@@ -21,6 +21,7 @@ function handle(message) {
 		initializeProcessId = message.params?.processId;
 		const respond = () => send({ id: message.id, result: { capabilities: {
 			workspaceSymbolProvider: true,
+			...(mode === "ssh" ? { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } } : {}),
 			...(mode === "notification-timeout" ? { textDocumentSync: { openClose: true, change: 1 } } : {}),
 		} } });
 		if (mode.startsWith("stderr")) {
@@ -33,7 +34,13 @@ function handle(message) {
 	if (message.method === "initialized") {
 		if (typeof metadataPath === "string") writeFileSync(metadataPath, `${process.pid}\n${String(initializeProcessId)}`);
 		send({ method: "window/logMessage", params: { type: 3, message: `pid:${process.pid};parent:${String(initializeProcessId)}` } });
+		if (mode === "ssh") writeFileSync(metadataPath, JSON.stringify({ root: process.cwd(), home: process.env.HOME, parent: initializeProcessId }));
 		if (mode === "notification-timeout") process.stdin.pause();
+		return;
+	}
+	if (mode === "ssh" && message.method === "textDocument/diagnostic") {
+		send({ id: message.id, result: { kind: "full", items: [{ message: "remote diagnostic", severity: 1,
+			range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }] } });
 		return;
 	}
 	if (message.method === "workspace/symbol") {

@@ -1,4 +1,4 @@
-import path from "node:path";
+import { lspPaths, workspaceRelativePath } from "../../lsp/protocol/uri.ts";
 import type { AnalyzeCode, PrepareCodeAnalysis } from "../../code-index/types.ts";
 import type { LspDiagnosticsSummary } from "../../lsp/types.ts";
 import type { LoadLsp, LspMutationInput } from "../../lsp/file-operations.ts";
@@ -11,6 +11,7 @@ import type { MutationPostProcessObserver } from "./progress.ts";
 export function bindFileLsp(invocation: FileToolsInvocation, load: LoadLsp) {
 	const bridge = invocation.nativeBridge;
 	const root = bridge.root;
+	const path = lspPaths(root.nativePath);
 	const prepareCodeAnalysis: PrepareCodeAnalysis = async (input) => {
 		if (input.signal?.aborted === true) return;
 		const paths = input.paths.filter(isWorkspaceLogicalPath);
@@ -26,9 +27,8 @@ export function bindFileLsp(invocation: FileToolsInvocation, load: LoadLsp) {
 				const document = await input.load(relativePath);
 				if (document === undefined) return undefined;
 				const filePath = path.resolve(root.nativePath, relativePath);
-				const relative = path.relative(root.nativePath, filePath);
 				// Windows 的盘符相对路径也可能跳出根，必须校验解析后的结果。
-				if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return undefined;
+				if (workspaceRelativePath(root.nativePath, filePath) === undefined) return undefined;
 				return { ...document, filePath };
 			},
 		});
@@ -88,9 +88,9 @@ export function bindFileLsp(invocation: FileToolsInvocation, load: LoadLsp) {
 			},
 		};
 	}
-}
 
-function isWorkspaceLogicalPath(value: string): boolean {
-	if (path.isAbsolute(value) || /^[a-z][a-z0-9+.-]*:\/\//iu.test(value)) return false;
-	return value.replaceAll("\\", "/").split("/").every((segment) => segment !== "..");
+	function isWorkspaceLogicalPath(value: string): boolean {
+		if (path.isAbsolute(value) || /^[a-z][a-z0-9+.-]*:\/\//iu.test(value)) return false;
+		return value.split(path.sep).join("/").split("/").every(segment => segment !== "..");
+	}
 }

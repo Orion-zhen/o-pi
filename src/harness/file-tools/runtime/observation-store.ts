@@ -17,7 +17,7 @@ export class ObservationStore {
 	private readonly observations = new Map<string, ObservationEntry>();
 	private disposed = false;
 
-	constructor(initial: readonly ObservationEntry[] = []) {
+	constructor(initial: readonly ObservationEntry[], private readonly platform: NodeJS.Platform) {
 		for (const observation of initial) this.remember(observation.canonicalPath, observation.version);
 	}
 
@@ -33,7 +33,7 @@ export class ObservationStore {
 			},
 			get: (ref) => {
 				const path = canonicalPath(ref);
-				const entry = path === undefined ? undefined : this.observations.get(canonicalKey(path));
+				const entry = path === undefined ? undefined : this.observations.get(this.canonicalKey(path));
 				return entry === undefined ? undefined : copyVersion(entry.version);
 			},
 		};
@@ -53,12 +53,12 @@ export class ObservationStore {
 	}
 
 	private remember(canonicalPath: string, version: ContentVersion): void {
-		this.observations.set(canonicalKey(canonicalPath), { canonicalPath, version: copyVersion(version) });
+		this.observations.set(this.canonicalKey(canonicalPath), { canonicalPath, version: copyVersion(version) });
 	}
-}
 
-function canonicalKey(canonicalPath: string): string {
-	return process.platform === "win32" ? canonicalPath.toLocaleLowerCase() : canonicalPath;
+	private canonicalKey(canonicalPath: string): string {
+		return this.platform === "win32" ? canonicalPath.toLocaleLowerCase() : canonicalPath;
+	}
 }
 
 function copyVersion(version: ContentVersion): ContentVersion {

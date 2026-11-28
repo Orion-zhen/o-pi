@@ -2,7 +2,7 @@ import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePipeline, tokenize } from "../../../src/harness/subagent/commands.ts";
-import { exceedsTokenLimit, formatFileHandoff, formatResultForContext, getRunDir, persistResult, sanitizeFileName } from "../../../src/harness/subagent/output.ts";
+import { exceedsTokenLimit, formatFileHandoff, formatResultForContext, persistResult, sanitizeFileName } from "../../../src/harness/subagent/output.ts";
 import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
 import type { UnpersistedSubagentRunResult } from "../../../src/harness/subagent/types.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
@@ -54,8 +54,6 @@ describe("subagent output", () => {
 		const dir = temp.path;
 		await mkdir(path.join(dir, ".pi"), { recursive: true });
 		const expectedRunDir = path.join(dir, ".pi", "subagents", "runs", "run-1");
-
-		expect(getRunDir(dir, "run-1")).toBe(expectedRunDir);
 
 		const result = await persistResult(runResult(), {
 			cwd: dir,

@@ -1,13 +1,17 @@
 import { type ExtensionCommandContext, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { collectStatsSnapshot, type StatsPiApi } from "../stats/collector.ts";
+import type { StatsSnapshot } from "../stats/types.ts";
+import type { PromptWorkspace } from "../system-prompt/service.ts";
 import { readCurrentSystemPrompt } from "../system-prompt/current.ts";
 import { canPresent, type Presenter } from "../presentation.ts";
 
-export async function collectContextStats(ctx: ExtensionCommandContext, pi: StatsPiApi) {
-	const systemPrompt = await readCurrentSystemPrompt(ctx);
+export type StatsPresenter = Presenter<(ctx: ExtensionCommandContext, snapshot: StatsSnapshot) => Promise<void>>;
+
+export async function collectContextStats(ctx: ExtensionCommandContext, pi: StatsPiApi, workspace?: PromptWorkspace) {
+	const systemPrompt = await readCurrentSystemPrompt(ctx, workspace);
 	return collectStatsSnapshot({
-		cwd: ctx.cwd,
+		cwd: workspace?.root ?? ctx.cwd,
 		model: ctx.model,
 		getEntries: () => ctx.sessionManager.getEntries(),
 		getBranch: () => ctx.sessionManager.getBranch(),
@@ -24,7 +28,8 @@ const STATS_COMMAND_DESCRIPTION = "Show current session stats.";
 /** 注册 /stats：TUI 只读浮层展示当前会话统计，不写入会话历史。 */
 export default function statsExtension(
 	pi: Pick<ExtensionAPI, "registerCommand"> & StatsPiApi,
-	present?: Presenter<(ctx: ExtensionCommandContext, snapshot: Awaited<ReturnType<typeof collectStatsSnapshot>>) => Promise<void>>,
+	present?: StatsPresenter,
+	workspace?: PromptWorkspace,
 ): void {
 	pi.registerCommand("stats", {
 		description: STATS_COMMAND_DESCRIPTION,
@@ -34,7 +39,7 @@ export default function statsExtension(
 				return;
 			}
 
-			const snapshot = await collectContextStats(ctx, pi);
+			const snapshot = await collectContextStats(ctx, pi, workspace);
 			await present.show(ctx, snapshot);
 		},
 	});

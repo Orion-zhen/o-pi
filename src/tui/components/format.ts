@@ -4,7 +4,8 @@ import { joinParts } from "./text.ts";
 import type { TuiSnapshot } from "../shell/types.ts";
 
 /** $HOME 下使用 ~，保留路径边界，避免把相似前缀误认为子目录。 */
-export function formatWorkspace(cwd: string): string {
+export function formatWorkspace(cwd: string, sshHost?: string): string {
+	if (sshHost) return `${sshHost}:${cwd}`;
 	const home = process.env["HOME"] || process.env["USERPROFILE"];
 	if (!home) return cwd;
 	const relative = path.relative(path.resolve(home), path.resolve(cwd));
@@ -15,7 +16,7 @@ export function formatWorkspace(cwd: string): string {
 
 export function formatProject(snapshot: TuiSnapshot, theme: Pick<Theme, "fg">): string {
 	return joinParts([
-		theme.fg("accent", formatWorkspace(snapshot.cwd)),
+		theme.fg("accent", formatWorkspace(snapshot.cwd, snapshot.sshHost)),
 		snapshot.git ? theme.fg("success", snapshot.git) : undefined,
 	], theme.fg("dim", " · "));
 }

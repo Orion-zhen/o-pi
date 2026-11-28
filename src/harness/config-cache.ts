@@ -12,12 +12,12 @@ export class ConfigCache<T> {
 
 	constructor(
 		private readonly definition: ConfigDefinition,
-		private readonly read: (cwd: string) => Promise<ConfigSnapshot<T>>,
+		private readonly read: (projectCwd?: string) => Promise<ConfigSnapshot<T>>,
 	) {}
 
-	async load(cwd: string): Promise<T> {
+	async load(projectCwd?: string): Promise<T> {
 		const entries = this.entries;
-		const paths = resolveConfigLayerPaths(this.definition, cwd);
+		const paths = resolveConfigLayerPaths(this.definition, projectCwd);
 		const key = paths.map((source) => source.path).join("\0");
 		const fingerprint = await configLayerFingerprint(paths);
 		const cached = entries.get(key);
@@ -25,7 +25,7 @@ export class ConfigCache<T> {
 		const pendingKey = `${key}\0${fingerprint}`;
 		let pending = this.pending.get(pendingKey);
 		if (pending === undefined) {
-			pending = this.read(cwd);
+			pending = this.read(projectCwd);
 			this.pending.set(pendingKey, pending);
 		}
 		try {

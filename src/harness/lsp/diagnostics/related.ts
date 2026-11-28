@@ -16,7 +16,7 @@ export function relatedDiagnostics(
 	for (const report of [...reports].sort((left, right) => left.uri < right.uri ? -1 : left.uri > right.uri ? 1 : 0)) {
 		if (remaining <= 0 || result.length === 3) break;
 		if (excluded.has(report.uri)) continue;
-		const filePath = fileUriToPath(report.uri);
+		const filePath = fileUriToPath(report.uri, workspace.root);
 		if (filePath === undefined || workspace.sourceForFile(filePath) !== report.source) continue;
 		const path = workspaceRelativePath(workspace.root, filePath);
 		if (path === undefined) continue;

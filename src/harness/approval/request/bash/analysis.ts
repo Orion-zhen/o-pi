@@ -1,4 +1,3 @@
-import { getShellConfig } from "@earendil-works/pi-coding-agent";
 import { gitScopeVariable } from "../../rules/command-syntax.ts";
 import { isOrdinaryVariable, seedStartupVariables, type StartupFacts } from "./startup.ts";
 import { expansionWrite, invalidateAssignedVariables, invalidateCommandState, literalTest, plainDeclaration, recordAssignment, traceableBlock, updateUnset } from "./bindings.ts";
@@ -7,7 +6,6 @@ import { TREE_SITTER_LANGUAGES } from "../../../syntax-tree/grammars.ts";
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../../../syntax-tree/parser.ts";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
 import type { ApprovalUnit, ShellArgv, ShellPipeline } from "../../types.ts";
-import { isSystemTemporaryDescendant, normalizeTargetPath } from "../path.ts";
 import {
 	commandUnit,
 	dynamicCommandUnit,
@@ -44,23 +42,26 @@ function initialVariables(bash: boolean): Map<string, ResolvedShellValue> {
 	return new Map(bash ? BASH_NUMBERS.map((name) => [name, { value: NUMERIC_FIELD, temporary: false }]) : []);
 }
 
+export interface BashRuntime extends Pick<BashAnalysisContext, "bash" | "pathApi" | "isTemporaryPath"> {
+	readonly mayReadBashrc: boolean;
+}
+
 export async function analyzeBashScript(
 	script: string,
 	cwd: string,
 	output: Pick<BashAnalysisState, "units" | "pipelines" | "signal">,
 	startup: StartupFacts | undefined,
 	inspectSudo: boolean,
+	{ bash, pathApi, isTemporaryPath, mayReadBashrc }: BashRuntime,
 ): Promise<{ askpassCommand: string | undefined } | undefined> {
-	const value = normalizeTargetPath(".", cwd);
-	const bash = /(?:^|[/\\])bash(?:\.exe)?$/iu.test(getShellConfig().shell);
-	// Windows Bash 可能转换环境路径。SSH 启动的非交互 Bash 也可能读取 bashrc。
-	const localStartup = startup !== undefined && startup.env.SSH_CLIENT === undefined && startup.env.SSH2_CLIENT === undefined;
-	const canNarrow = localStartup && bash;
+	const knownStartup = startup !== undefined && !mayReadBashrc;
+	const canNarrow = knownStartup && bash;
 	try {
 		const askpassCommand = await analyzeScript(script, {
-			functionNames: new Set(), definitions: new Map(), plainBindings: canNarrow, bash, cwd: [{ value, temporary: isSystemTemporaryDescendant(value) }],
+			functionNames: new Set(), definitions: new Map(), plainBindings: canNarrow, bash,
+			pathApi, isTemporaryPath, cwd: [{ value: cwd, temporary: isTemporaryPath(cwd) }],
 			variables: initialVariables(bash), exitTrap: undefined,
-			gitEnvKnown: localStartup && !Object.keys(startup.env).some(name => gitScopeVariable.test(name)),
+			gitEnvKnown: knownStartup && !Object.keys(startup.env).some(name => gitScopeVariable.test(name)),
 			...(startup && { usedEnvironment: startup.used }),
 		}, 0, output, undefined, startup && { ...startup, canNarrow, inspectSudo });
 		return { askpassCommand };
@@ -89,7 +90,7 @@ async function analyzeScript(
 		const context = {
 			...entry,
 			functionNames: new Set([...entry.functionNames, ...state.functions.keys()]),
-			simpleSites: startup?.canNarrow ? simpleExpansionSites(document.root.namedChildren, document.control.check) : undefined,
+			simpleSites: startup?.canNarrow ? simpleExpansionSites(document.root.namedChildren, document.control.check, entry.pathApi.sep === "/") : undefined,
 		};
 		if (startup) seedStartupVariables(document.root, document.control.check, context.variables, startup.env);
 		const paths = await analyzeNode(document.root, [context], state, document.control.check);
@@ -246,7 +247,7 @@ async function analyzeCommand(
 		const nestedContext: BashAnalysisContext = {
 			functionNames: context.functionNames, definitions: new Map(), plainBindings: false, bash: command.nestedShell.bash,
 			gitEnvKnown: false,
-			cwd: context.cwd,
+			pathApi: context.pathApi, isTemporaryPath: context.isTemporaryPath, cwd: context.cwd,
 			variables: initialVariables(command.nestedShell.bash),
 			exitTrap: undefined,
 		};
@@ -316,7 +317,7 @@ async function analyzeCaseStatement(
 	const subject = requiredField(node, "value");
 	const selected = selectedCaseBody(node, subject, context, check);
 	if (selected !== undefined) {
-		const branch = { ...context, simpleSites: simpleExpansionSites(selected, check) };
+		const branch = { ...context, simpleSites: simpleExpansionSites(selected, check, context.pathApi.sep === "/") };
 		const paths = await analyzeNodes(selected, [branch], state, check);
 		return paths.map((path) => ({ ...path, simpleSites: context.simpleSites }));
 	}

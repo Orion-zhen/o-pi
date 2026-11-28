@@ -1,9 +1,8 @@
-import path from "node:path";
 import type { Diagnostic, DiagnosticRelatedInformation } from "vscode-languageserver-protocol";
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
 import type { LspDiagnosticItem, LspDiagnosticSnapshot, LspDiagnosticsSummary, LspSeverityName } from "../types.ts";
-import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
+import { lspPaths, fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
 
 const severityOrder: Record<LspSeverityName, number> = {
 	error: 1,
@@ -89,7 +88,7 @@ export class DiagnosticsLedger {
 		let count = 0;
 		for (const entry of this.entries.values()) {
 			if (entry.source !== source) continue;
-			const filePath = fileUriToPath(entry.uri);
+			const filePath = fileUriToPath(entry.uri, root);
 			if (filePath !== undefined && workspaceRelativePath(root, filePath) !== undefined) count += entry.items.length;
 		}
 		return count;
@@ -153,7 +152,7 @@ export class DiagnosticsLedger {
 }
 
 export function diagnosticSourceKey(root: string, serverId: string): string {
-	return `${path.resolve(root)}\0${serverId}`;
+	return `${lspPaths(root).resolve(root)}\0${serverId}`;
 }
 
 function knownBaseline(
@@ -263,8 +262,8 @@ function toItem(source: string, diagnostic: Diagnostic, maxRelatedLocations: num
 }
 
 function formatRelatedInformation(source: string, information: DiagnosticRelatedInformation): string {
-	const filePath = fileUriToPath(information.location.uri);
 	const root = source.slice(0, source.lastIndexOf("\0"));
+	const filePath = fileUriToPath(information.location.uri, root);
 	const location = filePath === undefined
 		? information.location.uri
 		: workspaceRelativePath(root, filePath) ?? filePath;

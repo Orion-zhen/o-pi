@@ -67,10 +67,10 @@ export function collectShellFacts(
 			if (!matchesShell(matcher)) continue;
 			if ("pipeline" in matcher) {
 				if (pipelines.length === 0) continue;
-				const patterns = matcher.pipeline.map(stage => matchCommand(stage, powerShell));
+				const patterns = matcher.pipeline.map(stage => matchCommand(stage, powerShell, policy.windows === true));
 				for (const { stages, unit } of pipelines) add(unit, matcher.classifier, matchPipeline(stages, patterns));
 			} else {
-				const matchesCommand = matchCommand(matcher, powerShell);
+				const matchesCommand = matchCommand(matcher, powerShell, policy.windows === true);
 				for (const { unit, views } of commands) add(unit, matcher.classifier, matchesCommand(views));
 			}
 		}

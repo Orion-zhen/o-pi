@@ -1,4 +1,7 @@
 import { expect, it } from "vitest";
+import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
+import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
+import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { bashRequest, commandCwd, usePolicyFixture } from "./policy-fixture.ts";
 
 const fixture = usePolicyFixture();
@@ -74,6 +77,22 @@ it.skipIf(process.platform === "win32")("case 按可达写入目标审批", asyn
 	expect(dev.allowSessionMemory).toBe(false);
 	expect(decide(await inspect("prod"), config).kind).toBe("deny");
 	expect(decide(await inspect("dev", { SSH_CLIENT: "192.0.2.1 4000 22" }), config).kind).toBe("ask");
+});
+
+it.skipIf(process.platform !== "linux")("相同启动条件下，SSH Bash 与本地 Bash 生成相同的审批事实和决定", async () => {
+	const config = withPathFact(`${commandCwd}/protected`);
+	const workspace = remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+	for (const [command, env] of [
+		["cat report", {}], ["git push", {}], ['echo >"$OUT"', { OUT: "protected" }],
+		['case "$MODE" in dev) echo >report;; *) echo >protected;; esac', { MODE: "dev" }],
+		["cat report", { BASH_ENV: "init.sh" }], ["cat report", { "BASH_FUNC_cat%%": "() { :; }" }],
+	] as const) {
+		const local = await bashRequest(command, env);
+		const call = { command, cwd: commandCwd, env: { ...env, SSH_CLIENT: "192.0.2.1 4000 22" } };
+		const remote = await buildBashApprovalRequest(command, bashExecutionInput(call, workspace));
+		expect(remote).toEqual(local);
+		expect(decide(remote, config)).toEqual(decide(local, config));
+	}
 });
 
 it("分支重定向的每个目标都匹配路径规则", async () => {

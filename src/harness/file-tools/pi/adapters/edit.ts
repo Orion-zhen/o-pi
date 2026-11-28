@@ -15,10 +15,10 @@ export async function executeEdit(
 ) {
 	return withFileToolsInvocation(runtime, async (opened) => {
 		const progress = createMutationProgress(runtime.onUpdate);
-		const diagnostics = bindFileLsp(opened, runtime.lsp).diagnostics(progress, runtime.batch);
+		const diagnostics = runtime.lsp && bindFileLsp(opened, runtime.lsp).diagnostics(progress, runtime.batch);
 		const result = await editFile(params, {
 			...opened,
-			diagnostics,
+			...(diagnostics && { diagnostics }),
 			diff: generateDiffString,
 			onPrepared(preview) {
 				progress.prepared({ status: "editing", diff: preview.diff, replacements: preview.replacements });

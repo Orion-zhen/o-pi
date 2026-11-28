@@ -9,6 +9,7 @@ import {
 	userAgentConfigPath,
 	validateConfigLayer,
 } from "../../config-loader.ts";
+import { resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts";
 import { mergeConfigValues } from "../../config-values.ts";
 import { validateServerRoutes } from "./routing.ts";
 import type { LoadedLspConfig, LspConfig, LspJsonValue, LspLanguageRoute, LspServerConfig, LspTransport } from "../types.ts";
@@ -39,8 +40,8 @@ interface CompleteLspConfig extends Omit<LspConfig, "servers"> {
 }
 
 /** 读取全局与项目级 LSP JSONC 配置；项目配置按字段覆盖全局配置。 */
-export async function loadLspConfig(cwd = process.cwd()): Promise<LoadedLspConfig> {
-	const loaded = await loadConfigLayers(CONFIG_DEFINITIONS.lsp, cwd);
+export async function loadLspConfig(cwd = process.cwd(), remoteHome?: string): Promise<LoadedLspConfig> {
+	const loaded = await loadConfigLayers(CONFIG_DEFINITIONS.lsp, remoteHome === undefined ? cwd : undefined);
 	let raw: RawLspConfig = {};
 	for (const layer of loaded.layers) {
 		if (layer.kind === "default") {
@@ -52,7 +53,7 @@ export async function loadLspConfig(cwd = process.cwd()): Promise<LoadedLspConfi
 	}
 	const configPath = loaded.layers.at(-1)?.path ?? loaded.layers[0].path;
 	validateRawConfig(raw, configPath);
-	return { path: configPath, config: materializeConfig(raw as CompleteLspConfig) };
+	return { path: configPath, config: materializeConfig(raw as CompleteLspConfig, cwd, remoteHome) };
 }
 
 export function resolveLspConfigPath(): string {
@@ -85,10 +86,11 @@ function mergeRawConfig(base: RawLspConfig, overlay: RawLspConfig): RawLspConfig
 	return merged;
 }
 
-function materializeConfig(raw: CompleteLspConfig): LspConfig {
+function materializeConfig(raw: CompleteLspConfig, root: string, remoteHome?: string): LspConfig {
 	return {
 		...raw,
-		exclude_paths: raw.exclude_paths.map(normalizeExcludePath),
+		exclude_paths: raw.exclude_paths.map(input => remoteHome === undefined ? normalizeExcludePath(input)
+			: resolveNativeInputPath(root, input, remoteHome, path.posix)),
 		servers: normalizeServers(raw.servers),
 	};
 }

@@ -1,4 +1,3 @@
-import path from "node:path";
 
 import { relatedDiagnostics } from "./related.ts";
 import type { LspClient } from "../client/client.ts";
@@ -17,7 +16,7 @@ import type {
 	LspErrorDiagnostic,
 	LspLineRange,
 } from "../types.ts";
-import { fileUriToPath, pathToFileUri, workspaceRelativePath } from "../protocol/uri.ts";
+import { lspPaths, fileUriToPath, pathToFileUri, workspaceRelativePath } from "../protocol/uri.ts";
 
 export interface LspWriteInput {
 	readonly root: string;
@@ -153,7 +152,7 @@ export async function knownDiagnostics(
 	root: string,
 	filePath?: string,
 ): Promise<Array<{ path: string; items: LspDiagnosticsSummary["items"] }>> {
-	const normalizedRoot = path.resolve(root);
+	const normalizedRoot = lspPaths(root).resolve(root);
 	const workspace = await context.workspace(normalizedRoot);
 	if (workspace === undefined) return [];
 	const registryServers = new Map(workspace.config.servers.map((server) => [diagnosticSourceKey(normalizedRoot, server.id), server]));
@@ -173,7 +172,7 @@ function baselineState(baseline: LspDiagnosticSnapshot | undefined, source: stri
 }
 
 function uriToWorkspacePath(root: string, uri: string): { path: string; relative: string } | undefined {
-	const absolute = fileUriToPath(uri);
+	const absolute = fileUriToPath(uri, root);
 	if (absolute === undefined) return undefined;
 	const relative = workspaceRelativePath(root, absolute);
 	if (relative === undefined) return undefined;

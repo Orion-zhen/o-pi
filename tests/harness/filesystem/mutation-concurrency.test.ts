@@ -15,7 +15,7 @@ beforeEach(() => { workspace = test.workspace; });
 
 describe("filesystem mutation concurrency", () => {
 	it("releases active queue entries and rejects waiters and new work when disposed", async () => {
-		const queue = new MutationQueue();
+		const queue = new MutationQueue(process.platform);
 		const entered = deferred();
 		const release = deferred();
 		const active = queue.run("same", undefined, async () => {
@@ -32,7 +32,7 @@ describe("filesystem mutation concurrency", () => {
 		release.resolve();
 		await expect(active).resolves.toBe("active");
 
-		const abortedQueue = new MutationQueue();
+		const abortedQueue = new MutationQueue(process.platform);
 		const before = new AbortController();
 		before.abort();
 		await expect(abortedQueue.run("before", before.signal, async () => "unexpected")).rejects.toMatchObject({ reason: "aborted" });

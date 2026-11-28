@@ -1,14 +1,15 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { BuildSystemPromptOptions, SlashCommandInfo } from "@earendil-works/pi-coding-agent";
+import { loadSkillsFromDir, type Skill, type SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { collectModelInvocableSkillIndex, collectSkillCandidates, loadSkill } from "../../../src/harness/skill-context/loader.ts";
+import { projectSkillHeaders } from "../../../src/harness/skill-context/project-headers.ts";
+import { RemoteProjectSkills } from "../../../src/harness/skill-context/remote-project.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
 let tempDir: string;
 const temp = useTempDir("o-pi-skill-loader-");
-const firstSkillPath = path.resolve("first", "SKILL.md");
-const secondSkillPath = path.resolve("second", "SKILL.md");
 const userSkillPath = path.resolve("user", "SKILL.md");
 const projectSkillPath = path.resolve("project", "SKILL.md");
 
@@ -19,36 +20,17 @@ beforeEach(() => {
 describe("skill loader", () => {
 	it("从 getCommands() 的 skill source 发现并 strip skill: 前缀", () => {
 		const skillPath = path.join(tempDir, "demo", "SKILL.md");
-		const candidates = collectSkillCandidates(undefined, [skillCommand("skill:demo", skillPath)]);
+		const candidates = collectSkillCandidates([skillCommand("skill:demo", skillPath)]);
 		expect(candidates).toMatchObject([{ name: "demo", path: skillPath, scope: "user" }]);
-	});
-
-	it("优先保留 systemPromptOptions.skills 中当前可见的第一个候选", () => {
-		const options: BuildSystemPromptOptions = {
-			cwd: tempDir,
-			skills: [
-				{
-					name: "demo",
-					description: "first",
-					filePath: firstSkillPath,
-					baseDir: path.dirname(firstSkillPath),
-					sourceInfo: { path: firstSkillPath, source: "user", scope: "user", origin: "top-level" },
-					disableModelInvocation: false,
-				},
-			],
-		};
-		const candidates = collectSkillCandidates(options, [skillCommand("skill:demo", secondSkillPath)]);
-		expect(candidates).toHaveLength(1);
-		expect(candidates[0]).toMatchObject({ name: "demo", path: firstSkillPath, description: "first" });
 	});
 
 	it("同名时 project skill 始终覆盖 user skill", () => {
 		const user = skillCommand("skill:demo", userSkillPath, "user");
 		const project = skillCommand("skill:demo", projectSkillPath, "project");
-		expect(collectSkillCandidates(undefined, [user, project])).toMatchObject([
+		expect(collectSkillCandidates([user, project])).toMatchObject([
 			{ name: "demo", path: projectSkillPath, scope: "project" },
 		]);
-		expect(collectSkillCandidates(undefined, [project, user])).toMatchObject([
+		expect(collectSkillCandidates([project, user])).toMatchObject([
 			{ name: "demo", path: projectSkillPath, scope: "project" },
 		]);
 	});
@@ -60,7 +42,7 @@ describe("skill loader", () => {
 		await writeFile(skillPath, "---\nname: demo\ndescription: desc\ndisable-model-invocation: false\n---\n\nbody\n");
 		const loaded = await loadSkill({ name: "demo", path: skillPath, scope: "user" });
 		expect(loaded).toMatchObject({ name: "demo", description: "desc", path: skillPath, root: dir, body: "body", scope: "user" });
-		expect(loaded).not.toHaveProperty("disableModelInvocation");
+		expect(loaded.disableModelInvocation).toBe(false);
 		expect(loaded.contentHash).toMatch(/^[a-f0-9]{64}$/);
 	});
 
@@ -75,15 +57,50 @@ describe("skill loader", () => {
 	});
 
 	it("模型索引直接使用 Pi 已解析的调用策略", () => {
-		const options: BuildSystemPromptOptions = {
-			cwd: tempDir,
-			skills: [piSkill("allowed", false), piSkill("hidden", true)],
-		};
-		expect(collectModelInvocableSkillIndex(options)).toEqual([{ name: "allowed", description: "allowed desc" }]);
+		const skills = [piSkill("allowed", false), piSkill("hidden", true)];
+		expect(collectModelInvocableSkillIndex(skills)).toEqual([{ name: "allowed", description: "allowed desc" }]);
+	});
+
+	it.skipIf(process.platform === "win32")("远端发现遵循 Pi 的三种忽略文件，只发送技能头部并跳过符号链接", async () => {
+		const dir = path.join(tempDir, ".pi", "skills");
+		const names = ["git-hidden", "group/ignored", "group/fd-hidden", "group/keep", "other"];
+		for (const name of names) {
+			await mkdir(path.join(dir, name), { recursive: true });
+			await writeFile(path.join(dir, name, "SKILL.md"), `---\r\nname: ${path.basename(name)}\r\ndescription: test\r\n---\r\nprivate body`);
+		}
+		await writeFile(path.join(dir, ".gitignore"), "/git-hidden/\n");
+		await writeFile(path.join(dir, "group/.ignore"), "ignored/\nkeep/\n");
+		await writeFile(path.join(dir, "group/.fdignore"), "!keep/\nfd-hidden/\n");
+		const expected = loadSkillsFromDir({ dir, source: "project" }).skills.map(skill => skill.filePath).sort();
+		expect(expected).toEqual(["group/keep", "other"].map(name => path.join(dir, name, "SKILL.md")));
+		await symlink(path.join(dir, "other"), path.join(dir, "linked"), "dir");
+		const headers = await projectSkillHeaders(tempDir);
+		expect(headers.map(file => file.path).sort()).toEqual(expected);
+		expect(headers.every(file => !file.content.includes("private body"))).toBe(true);
+	});
+
+	it.skipIf(process.platform === "win32")("远端技能的 SDK 命令索引保留名称，撤销信任后排除暂存副本", async () => {
+		const project = new RemoteProjectSkills({ host: "test", root: tempDir, native: new NodeNativeFileSystem(), skillHeaders: () => projectSkillHeaders(tempDir) });
+		const dir = path.join(tempDir, ".pi", "skills");
+		await mkdir(dir, { recursive: true });
+		await mkdir(path.join(tempDir, ".git"));
+		await writeFile(path.join(dir, "SKILL.md"), '---\nname: "true"\ndescription: Remote skill\n---\nremote body');
+		try {
+			const [indexFile] = await project.discover(new Set(), (message) => { throw new Error(message); });
+			if (!indexFile) throw new Error("Missing SDK skill index");
+			const { skills } = loadSkillsFromDir({ dir: path.dirname(indexFile), source: "project" });
+			expect(skills.map(skill => skill.name)).toEqual(["true"]);
+			const [candidate] = collectSkillCandidates(skills, project, true);
+			if (!candidate) throw new Error("Missing remote skill");
+			expect((await loadSkill(candidate)).body).toBe("remote body");
+			expect(collectModelInvocableSkillIndex(skills, project, false)).toEqual([]);
+		} finally {
+			await project.dispose();
+		}
 	});
 });
 
-function piSkill(name: string, disableModelInvocation: boolean): NonNullable<BuildSystemPromptOptions["skills"]>[number] {
+function piSkill(name: string, disableModelInvocation: boolean): Skill {
 	const filePath = path.join(tempDir, name, "SKILL.md");
 	return {
 		name,

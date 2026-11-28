@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { bashExecutionInput } from "../../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../../src/harness/approval/request/bash/parse.ts";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
 import type { GuiAction } from "../../../../src/gui/shared/protocol/actions.ts";
@@ -9,7 +10,7 @@ test("拒绝推送并将说明返回给代理，原草稿不丢失", async ({ pa
 	const channel = await replayTranscript(page, guiSnapshot());
 	const dialogs = new GuiDialogs((event) => channel.accept(event), () => 0, { get: () => "", set: () => {} });
 	const command = "git push origin main";
-	const request = await buildBashApprovalRequest(command, { command, cwd: "/project", env: {} }, { askpass: false });
+	const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/project", env: {} }));
 	await page.route("**/api/action", async (route) => {
 		const { value } = route.request().postDataJSON() as { value: GuiAction };
 		if (value.action !== "dialog") return route.fallback();

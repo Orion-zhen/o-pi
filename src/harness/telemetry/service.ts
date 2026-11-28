@@ -89,9 +89,11 @@ export interface TelemetryServiceSnapshot {
 	records: TelemetryRecord[];
 }
 
-export function registerTelemetry(pi: TelemetryPi): TelemetryService {
-	const service = new TelemetryService(pi);
-	attachTelemetryService(pi, service);
+type GitWorkspace = Pick<import("../ssh/workspace.ts").SshWorkspace, "root" | "git">;
+
+export function registerTelemetry(pi: TelemetryPi, workspace?: GitWorkspace): TelemetryService {
+	const service = new TelemetryService(pi, workspace?.git);
+	attachTelemetryService(pi, service, workspace?.root);
 	return service;
 }
 
@@ -105,7 +107,7 @@ export class TelemetryService {
 	#turn: TurnContext | undefined;
 	#nextCallIndex = 0;
 
-	constructor(private readonly pi: Pick<TelemetryPi, "getAllTools" | "getThinkingLevel">) {}
+	constructor(private readonly pi: Pick<TelemetryPi, "getAllTools" | "getThinkingLevel">, private readonly git?: GitWorkspace["git"]) {}
 
 	registerTool(registration: TelemetryToolRegistration): void {
 		this.#tools.set(registration.definition.name, registration);
@@ -321,7 +323,7 @@ export class TelemetryService {
 		try {
 			const [{ JsonlTelemetryWriter }, { captureGitRevision }] = await Promise.all([import("./writer.ts"), import("./revision.ts")]);
 			writer = await JsonlTelemetryWriter.open(run.id, () => this.disableRun(run));
-			const git = await captureGitRevision(run.header.cwd);
+			const git = await captureGitRevision(run.header.cwd, this.git);
 			if (!run.enabled) {
 				await writer.close().catch(() => undefined);
 				return;

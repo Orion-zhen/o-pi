@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
 import type { GuiQuery } from "../../../../src/gui/shared/protocol/queries.ts";
+import { bashExecutionInput } from "../../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../../src/harness/approval/request/bash/parse.ts";
 import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
@@ -17,7 +18,7 @@ test("展开相关变量不读取敏感值，收起后变量和目标重新隐�
 	});
 	try {
 		const command = 'echo > "$OUT_DIR/${REPORT_TOKEN}${SUFFIX:-}${EXT:-.txt}"';
-		const request = await buildBashApprovalRequest(command, { command, cwd: "/workspace/demo", env: { OUT_DIR: "reports", REPORT_TOKEN: "demo-only", SUFFIX: "" } }, { askpass: false });
+		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/workspace/demo", env: { OUT_DIR: "reports", REPORT_TOKEN: "demo-only", SUFFIX: "" } }));
 		const unit = request.units.find(({ action }) => action === "write_redirect");
 		if (!unit) throw new Error("缺少重定向目标");
 		void dialogs.approve(request, { kind: "ask", reason: "写入文件", items: [{ unit, reason: "需要确认写入目标。" }] }, ["Allow once", "Deny", "Deny with instruction"]);

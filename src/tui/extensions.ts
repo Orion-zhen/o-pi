@@ -1,10 +1,7 @@
 import type { ExtensionCommandContext, InlineExtension } from "@earendil-works/pi-coding-agent";
-import { createHarnessExtensions } from "../harness/extensions.ts";
-import { createToolsExtension } from "../harness/extensions/cmd-slash-tools.ts";
+import { createHarnessExtensions, type ExtensionProfile } from "../harness/extensions.ts";
 import { createPruneExtension } from "../harness/extensions/prune.ts";
-import stats from "../harness/extensions/stats.ts";
 import { createSubagentExtension } from "../harness/extensions/subagent.ts";
-import systemPrompt from "../harness/extensions/system-prompt.ts";
 import telemetry from "../harness/extensions/telemetry.ts";
 import usage from "../harness/extensions/usage.ts";
 import type { Presenter } from "../harness/presentation.ts";
@@ -13,7 +10,6 @@ import type { LiveTelemetryReport } from "../harness/telemetry-report/live.ts";
 import type { UsageSnapshot } from "../harness/usage/types.ts";
 import tui from "./shell/extension.ts";
 import terminalNotifications from "./notification.ts";
-import type { ToolStartupOptions } from "../harness/tool-defaults/initial.ts";
 
 function tuiPresenter<T>(show: T): Presenter<T> { return { mode: "tui", show }; }
 
@@ -68,35 +64,32 @@ export const presentation = {
 	}),
 };
 
-export function createTuiExtensions(startup: ToolStartupOptions = {}): InlineExtension[] {
-	const views: InlineExtension[] = [
-		{ name: "cmd-slash-tools", factory: createToolsExtension({ loadTui: presentation.tools, startup }) },
-		{ name: "prune", factory: createPruneExtension(presentation.prune) },
-		{ name: "stats", factory: (pi) => stats(pi, presentation.stats) },
-		{ name: "system-prompt", factory: (pi) => systemPrompt(pi, presentation.systemPrompt) },
-		{ name: "usage", factory: (pi) => usage(pi, presentation.usage) },
-	];
+export function createTuiExtensions(profile: ExtensionProfile): InlineExtension[] {
+	const { ssh } = profile;
 	const extensions = createHarnessExtensions({
-		startup,
+		...profile,
+		factories: {
+			prune: createPruneExtension(presentation.prune),
+			usage: pi => usage(pi, presentation.usage),
+		},
+		tools: { loadTui: presentation.tools },
 		approvalPresenter: presentation.approvalGate,
-		subagent: createSubagentExtension(presentation.subagent),
+		statsPresenter: presentation.stats,
+		systemPresenter: presentation.systemPrompt,
+		subagent: createSubagentExtension(presentation.subagent, undefined, ssh),
 		telemetry: (pi, service) => telemetry(pi, service, presentation.telemetry),
-	}).map(
-		(extension) => views.find((view) => view.name === extension.name) ?? extension,
-	);
-	extensions.splice(
-		extensions.findIndex((extension) => extension.name === "usage"),
-		0,
+	});
+	return [
+		...extensions,
 		{ name: "tool-renderers", factory: (pi) => {
 			let loaded: Promise<void> | undefined;
 			pi.on("session_start", async (_event, ctx) => {
 				if (ctx.mode !== "tui") return;
-				loaded ??= import("./chat/tool-renderers.ts").then(({ registerToolRenderers }) => registerToolRenderers(pi));
+				loaded ??= import("./chat/tool-renderers.ts").then(({ registerToolRenderers }) => registerToolRenderers(pi, ssh === undefined));
 				await loaded;
 			});
 		} },
-		{ name: "tui", factory: tui },
+		{ name: "tui", factory: pi => tui(pi, ssh?.workspace) },
 		{ name: "notifications", factory: terminalNotifications },
-	);
-	return extensions;
+	];
 }

@@ -1,9 +1,15 @@
-import path from "node:path";
+import { lspPaths } from "../protocol/uri.ts";
+import type { connectLspTransport } from "../protocol/transport.ts";
 
 import { loadLspConfig, resolveLspConfigPath } from "../config/loader.ts";
 import { DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import type { LspStatus } from "../types.ts";
 import { LspWorkspace } from "./workspace.ts";
+
+export interface RemoteLspSite {
+	readonly homeDirectory: string;
+	readonly connectLsp: typeof connectLspTransport;
+}
 
 type WorkspaceLoad =
 	| { workspace: LspWorkspace }
@@ -11,6 +17,7 @@ type WorkspaceLoad =
 
 /** 进程内共享工作区，reload 阻止新操作并等待活动操作结束。 */
 export class LspManagerRuntime {
+	constructor(private readonly remote?: RemoteLspSite) {}
 	private readonly workspaces = new Map<string, Promise<WorkspaceLoad>>();
 	private reloadPromise: Promise<void> | undefined;
 	private activeClientOperations = 0;
@@ -57,11 +64,11 @@ export class LspManagerRuntime {
 	}
 
 	private loadWorkspace(root: string): Promise<WorkspaceLoad> {
-		const normalizedRoot = path.resolve(root);
+		const normalizedRoot = lspPaths(root).resolve(root);
 		let pending = this.workspaces.get(normalizedRoot);
 		if (pending === undefined) {
-			pending = loadLspConfig(normalizedRoot).then(
-				(loaded): WorkspaceLoad => ({ workspace: new LspWorkspace(normalizedRoot, loaded, this.diagnostics) }),
+			pending = loadLspConfig(normalizedRoot, this.remote?.homeDirectory).then(
+				(loaded): WorkspaceLoad => ({ workspace: new LspWorkspace(normalizedRoot, loaded, this.diagnostics, this.remote?.connectLsp) }),
 				(error: unknown): WorkspaceLoad => ({
 					error: error instanceof Error ? error.message : String(error),
 					configPath: resolveLspConfigPath(),

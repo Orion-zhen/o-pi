@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SymbolKind, type Range } from "vscode-languageserver-protocol";
 import { analyzeCodeFile } from "../../../src/harness/code-index/parser.ts";
@@ -25,11 +26,13 @@ describe("code structure anchors and bindings", () => {
 	it("平面符号校验所属文档，等价文件 URI 可关联，外部 URI 不注入当前文件", () => {
 		const text = "function Target() {}";
 		const location = span(text, 9, 15);
-		const documentUri = pathToFileUri("a.ts");
+		const filePath = path.resolve("a.ts");
+		const documentUri = pathToFileUri(filePath);
 		const semantic = analyzeLspDocument({ path: "a.ts", text }, [
 			{ name: "Target", kind: SymbolKind.Function, location: { uri: new URL("%61.ts", documentUri).href, range: location } },
+			{ name: "Invalid", kind: SymbolKind.Function, location: { uri: "invalid", range: location } },
 			{ name: "Foreign", kind: SymbolKind.Function, location: { uri: pathToFileUri("other.ts"), range: location } },
-		], documentUri);
+		], filePath, process.cwd());
 		expect(semantic?.units.map((unit) => unit.name)).toEqual(["Target"]);
 	});
 
@@ -39,7 +42,7 @@ describe("code structure anchors and bindings", () => {
 		const second = text.lastIndexOf("function same");
 		const end = text.indexOf("}", second) + 1;
 		const declaration = { name: "same", kind: SymbolKind.Function, range: span(text, second, end), selectionRange: span(text, second + 9, second + 13) };
-		const semantic = analyzeLspDocument({ path: "a.ts", text }, [declaration], "file:///a.ts");
+		const semantic = analyzeLspDocument({ path: "a.ts", text }, [declaration], "/a.ts", "/");
 		const merged = mergeCodeStructure(syntax, semantic);
 		const same = merged.units.filter((unit) => unit.name === "same");
 		expect(same).toHaveLength(2);
@@ -56,7 +59,7 @@ describe("code structure anchors and bindings", () => {
 		const semantic = analyzeLspDocument({ path: "a.ts", text }, [{
 			name: "callback", kind: SymbolKind.Function, range,
 			selectionRange: range,
-		}], "file:///a.ts");
+		}], "/a.ts", "/");
 		const merged = mergeCodeStructure(syntax, semantic);
 		expect(merged.units).toHaveLength(1);
 		expect(merged.units[0]).toMatchObject({ name: "callback", syntax: callback.syntax, symbol: { type: "document" } });
@@ -71,7 +74,7 @@ describe("code structure anchors and bindings", () => {
 			name: "执行", kind: SymbolKind.Function,
 			range: span(text, text.indexOf("function"), text.trimEnd().length),
 			selectionRange: span(text, start, start + 2),
-		}], "file:///a.ts");
+		}], "/a.ts", "/");
 		const merged = mergeCodeStructure(syntax, semantic);
 		expect(merged.units).toHaveLength(1);
 		expect(callOwner(merged, text, "调用")).toBe(named(merged, "执行").id);

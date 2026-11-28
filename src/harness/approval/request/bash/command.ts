@@ -72,20 +72,20 @@ function successfulCdTarget(raw: CommandFacts, context: BashAnalysisContext, exa
 	}
 	const target = destination;
 	// 裸目录名还可能通过 CDPATH 查找，不能只枚举 cwd 下的路径。
-	const directories = context.cwd.map((cwd) => resolvePath(target, cwd) ?? UNKNOWN_DIRECTORY);
-	if (!target.temporary && !path.isAbsolute(target.value) && !/^\.{1,2}(?:\/|$)/u.test(target.value)) {
+	const directories = context.cwd.map((cwd) => resolvePath(target, cwd, context) ?? UNKNOWN_DIRECTORY);
+	if (!target.temporary && !context.pathApi.isAbsolute(target.value) && !/^\.{1,2}(?:\/|$)/u.test(target.value)) {
 		const search = readVariable("CDPATH", context);
 		const choices: readonly (ResolvedShellValue | typeof UNSET | undefined)[] = search !== undefined && search !== UNSET && "choices" in search ? search.choices : [search];
 		for (const value of choices) {
 			if (value === UNSET) continue;
-			if (value === undefined || value.value.includes("\0") || process.platform === "win32" && value.value !== "") {
+			if (value === undefined || value.value.includes("\0") || context.pathApi.sep === "\\" && value.value !== "") {
 				directories.push(UNKNOWN_DIRECTORY);
 				continue;
 			}
 			for (const prefix of value.value.split(":")) {
 				if (!prefix) continue;
 				const candidate = shellArgumentValue(`${prefix}/${target.value}`);
-				for (const cwd of context.cwd) directories.push(resolvePath(candidate, cwd) ?? UNKNOWN_DIRECTORY);
+				for (const cwd of context.cwd) directories.push(resolvePath(candidate, cwd, context) ?? UNKNOWN_DIRECTORY);
 			}
 		}
 	}
@@ -106,7 +106,7 @@ export function temporaryPathAssignment(node: SyntaxNode, context: BashAnalysisC
 	if (facts.program !== "mktemp" || !facts.args.every((arg) => typeof arg === "string")) return undefined;
 	const directory = mktempDirectoryMode(facts.args);
 	if (directory === undefined) return undefined;
-	const fileDirectory = directory ? undefined : absoluteTemplateDirectory(command);
+	const fileDirectory = directory ? undefined : absoluteTemplateDirectory(command, context.pathApi);
 	return {
 		...(fileDirectory === undefined ? {} : { fileDirectory }),
 		value: directory ? TEMPORARY_DIRECTORY_PATH : TEMPORARY_FILE_PATH,
@@ -114,13 +114,13 @@ export function temporaryPathAssignment(node: SyntaxNode, context: BashAnalysisC
 	};
 }
 
-function absoluteTemplateDirectory(command: SyntaxNode): string | undefined {
-	if (process.platform === "win32" || command.namedChildren.length !== 2) return undefined;
+function absoluteTemplateDirectory(command: SyntaxNode, paths: typeof path.posix): string | undefined {
+	if (paths.sep === "\\" || command.namedChildren.length !== 2) return undefined;
 	const [program, argument] = commandWords(command);
 	const template = argument?.literal;
-	if (program?.literal !== "mktemp" || template === undefined || !path.isAbsolute(template)
+	if (program?.literal !== "mktemp" || template === undefined || !paths.isAbsolute(template)
 		|| /[\\\0*?[{}]/u.test(template) || template.split("/").includes("..")) return undefined;
-	return path.resolve(path.dirname(template));
+	return paths.resolve(paths.dirname(template));
 }
 
 function mktempDirectoryMode(args: readonly string[]): boolean | undefined {
@@ -276,12 +276,12 @@ export function redirectUnits(node: SyntaxNode, context: BashAnalysisContext): A
 	const resolved = resolveShellWord(destination, context, false, true);
 	if (resolved === undefined || resolved.value === "") return [dynamicRedirectUnit(node)];
 	if (operator === ">&" && (resolved.value === "-" || /^\d+$/u.test(resolved.value))) return [];
-	if (path.sep === "\\" && resolved.value.startsWith("/") && !resolved.value.startsWith("//") && !resolved.value.includes("\\")) {
+	if (context.pathApi.sep === "\\" && resolved.value.startsWith("/") && !resolved.value.startsWith("//") && !resolved.value.includes("\\")) {
 		// 未展开的文件名模式和数字占位符不能作为精确路径匹配。
 		if (resolved.value.includes("\0") || resolveShellWord(destination, context) === undefined) return [dynamicRedirectUnit(node)];
 		return [{ action: "write_redirect", target: { kind: "path", value: path.posix.resolve(resolved.value), unmapped: true }, remember: false }];
 	}
-	return context.cwd.flatMap((cwd) => resolvePathCandidates(resolved, cwd)).map((target) => target === undefined ? dynamicRedirectUnit(node) : {
+	return context.cwd.flatMap((cwd) => resolvePathCandidates(resolved, cwd, context)).map((target) => target === undefined ? dynamicRedirectUnit(node) : {
 		action: "write_redirect",
 		target: {
 			kind: "path", value: displayTemporaryPath(target.value),
@@ -318,14 +318,14 @@ function commandEffectsStayTemporary(facts: CommandFacts, context: BashAnalysisC
 		if (operands.length === 0) return false;
 		return operands.every((operand) => {
 			const temporary = isSyntheticTemporaryPath(operand);
-			return context.cwd.every(cwd => resolvePath({ value: operand, temporary }, cwd)?.temporary === true);
+			return context.cwd.every(cwd => resolvePath({ value: operand, temporary }, cwd, context)?.temporary === true);
 		});
 	}
 	if (!direct || !context.gitEnvKnown || context.functionNames.has("git")) return false;
 	const directories = temporaryGitDirectories(facts.args);
 	return directories !== undefined && context.cwd.every(cwd => {
 		for (const dest of directories) {
-			const resolved = resolvePath(shellArgumentValue(dest), cwd);
+			const resolved = resolvePath(shellArgumentValue(dest), cwd, context);
 			if (!resolved) return false;
 			cwd = resolved;
 		}

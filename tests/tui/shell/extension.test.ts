@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { TuiSshWorkspace } from "../../../src/tui/shell/extension.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
@@ -29,10 +30,10 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-async function start(mode: "tui" | "rpc" | "print" = "tui") {
+async function start(mode: "tui" | "rpc" | "print" = "tui", workspace?: TuiSshWorkspace) {
 	const { default: extension } = await import("../../../src/tui/shell/extension.ts");
 	let name = "initial";
-	const { handlers } = registerExtension(extension, {
+	const { handlers } = registerExtension(pi => extension(pi, workspace), {
 		getThinkingLevel: () => "off", getSessionName: () => name,
 		getAllTools: () => [], getActiveTools: () => [], getCommands: () => [],
 	});
@@ -72,6 +73,11 @@ it("标题、运行和审批状态随会话更新，退出恢复界面", async (
 	expect(ui.setFooter.mock.lastCall).toEqual([undefined]);
 	expect(ui.getEditorComponent()).toBeUndefined();
 	expect(ui.setStatus.mock.lastCall?.[1]).toBeUndefined();
+});
+
+it("SSH 标题显示远端主机、目录和分支", async () => {
+	const { ui } = await start("tui", { host: "devbox", root: "/srv/app", git: async () => Buffer.from("topic\n") });
+	expect(ui.setTitle.mock.lastCall?.[0]).toMatch(/devbox:\/srv\/app.*topic/u);
 });
 
 it.each(["rpc", "print"] as const)("%s 不安装终端界面", async (mode) => {

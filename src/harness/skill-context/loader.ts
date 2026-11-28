@@ -1,38 +1,32 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
-import { loadSkillsFromDir, type BuildSystemPromptOptions, type SlashCommandInfo } from "@earendil-works/pi-coding-agent";
+import { loadSkillsFromDir, type Skill, type SlashCommandInfo } from "@earendil-works/pi-coding-agent";
+import type { RemoteProjectSkills } from "./remote-project.ts";
 import { parseSkillFile } from "./frontmatter.ts";
 import type { LoadedSkill, SkillCandidate } from "./types.ts";
 
-/** 合并框架的提示词技能与斜杠命令发现结果，同名时 project 覆盖 user。 */
-export function collectSkillCandidates(options: BuildSystemPromptOptions | undefined, commands: SlashCommandInfo[]): SkillCandidate[] {
-	const candidates: SkillCandidate[] = [];
-	for (const skill of options?.skills ?? []) {
-		candidates.push({
-			name: skill.name,
-			path: skill.filePath,
-			description: skill.description,
-			disableModelInvocation: skill.disableModelInvocation,
-			scope: skill.sourceInfo.scope,
-		});
+/** 合并 SDK 发现结果和受信任的项目技能。同名时优先项目原件，暂存的命令索引不能加载。 */
+export function collectSkillCandidates(
+	sources: readonly Skill[] | readonly SlashCommandInfo[], project?: RemoteProjectSkills, trusted = false,
+): SkillCandidate[] {
+	const selected = new Map<string, SkillCandidate>();
+	if (project && trusted) {
+		for (const skill of project.candidates) selected.set(skill.name, skill);
 	}
-	for (const command of commands) {
-		if (command.source !== "skill") continue;
-		const candidate = candidateFromCommand(command);
-		if (candidate !== undefined) candidates.push(candidate);
+	for (const source of sources) {
+		const candidate = candidateFromSource(source);
+		if (!candidate || project?.isIndexFile(candidate.path)) continue;
+		const existing = selected.get(candidate.name);
+		if (!existing || existing.scope === "user" && candidate.scope === "project") selected.set(candidate.name, candidate);
 	}
-	return preferredCandidatePerName(candidates);
+	return [...selected.values()];
 }
 
-export function findSkillCandidate(name: string, candidates: SkillCandidate[]): SkillCandidate | undefined {
-	return candidates.find((candidate) => candidate.name === name);
-}
-
-/** 在宿主侧读取并校验技能文件，返回的正文不含前置元数据。 */
+/** 从技能所在的文件系统读取正文并校验发现时记录的名称。 */
 export async function loadSkill(candidate: SkillCandidate): Promise<LoadedSkill> {
-	const skillPath = await realpath(candidate.path);
-	const raw = await readFile(skillPath, "utf8");
+	const skillPath = candidate.remote ? candidate.path : await realpath(candidate.path);
+	const raw = candidate.remote ? await candidate.remote.read(skillPath) : await readFile(skillPath, "utf8");
 	const parsed = parseSkillFile(raw, candidate.name);
 	if (parsed.name !== candidate.name) {
 		throw new Error(`skill frontmatter name "${parsed.name}" does not match discovered name "${candidate.name}".`);
@@ -41,8 +35,9 @@ export async function loadSkill(candidate: SkillCandidate): Promise<LoadedSkill>
 		name: parsed.name,
 		description: parsed.description,
 		path: skillPath,
-		root: path.dirname(skillPath),
+		root: (candidate.remote ? path.posix : path).dirname(skillPath),
 		body: parsed.body,
+		disableModelInvocation: parsed.disableModelInvocation,
 		contentHash: createHash("sha256").update(raw).digest("hex"),
 		scope: candidate.scope,
 	};
@@ -50,9 +45,9 @@ export async function loadSkill(candidate: SkillCandidate): Promise<LoadedSkill>
 
 /** 使用 Pi 已解析的字段生成模型可调用索引，不再次读取 SKILL.md。 */
 export function collectModelInvocableSkillIndex(
-	options: BuildSystemPromptOptions | undefined,
+	skills: readonly Skill[], project?: RemoteProjectSkills, trusted = false,
 ): Array<Pick<LoadedSkill, "name" | "description">> {
-	return collectSkillCandidates(options, [])
+	return collectSkillCandidates(skills, project, trusted)
 		.filter((candidate): candidate is SkillCandidate & { description: string } => (
 			candidate.disableModelInvocation === false && candidate.description !== undefined
 		))
@@ -61,7 +56,7 @@ export function collectModelInvocableSkillIndex(
 
 /** 命令元数据不含 disableModelInvocation，按目录读取一次完整技能元数据。 */
 export function collectSkillSummary(commands: SlashCommandInfo[]): { totalCount: number; modelInvocableCount: number } | undefined {
-	const candidates = collectSkillCandidates(undefined, commands);
+	const candidates = collectSkillCandidates(commands);
 	if (candidates.length === 0) return undefined;
 	const directories = new Map<string, SkillCandidate["scope"]>();
 	for (const candidate of candidates) directories.set(path.dirname(candidate.path), candidate.scope);
@@ -77,30 +72,22 @@ export function collectSkillSummary(commands: SlashCommandInfo[]): { totalCount:
 	};
 }
 
-function candidateFromCommand(command: SlashCommandInfo): SkillCandidate | undefined {
-	const filePath = command.sourceInfo.path;
-	const rawName = command.name.startsWith("skill:") ? command.name.slice("skill:".length) : command.name;
+function candidateFromSource(source: Skill | SlashCommandInfo): SkillCandidate | undefined {
+	if ("filePath" in source) return {
+		name: source.name,
+		path: source.filePath,
+		description: source.description,
+		disableModelInvocation: source.disableModelInvocation,
+		scope: source.sourceInfo.scope,
+	};
+	if (source.source !== "skill") return undefined;
+	const filePath = source.sourceInfo.path;
+	const rawName = source.name.slice("skill:".length);
 	if (rawName.length === 0 || filePath.length === 0) return undefined;
 	return {
 		name: rawName,
 		path: filePath,
-		...(command.description !== undefined ? { description: command.description } : {}),
-		scope: command.sourceInfo.scope,
+		...(source.description !== undefined ? { description: source.description } : {}),
+		scope: source.sourceInfo.scope,
 	};
-}
-
-function preferredCandidatePerName(candidates: SkillCandidate[]): SkillCandidate[] {
-	const selected: SkillCandidate[] = [];
-	const indexByName = new Map<string, number>();
-	for (const candidate of candidates) {
-		const existingIndex = indexByName.get(candidate.name);
-		if (existingIndex === undefined) {
-			indexByName.set(candidate.name, selected.length);
-			selected.push(candidate);
-			continue;
-		}
-		const existing = selected[existingIndex];
-		if (existing?.scope === "user" && candidate.scope === "project") selected[existingIndex] = candidate;
-	}
-	return selected;
 }

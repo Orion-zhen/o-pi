@@ -70,7 +70,7 @@ export class RelationLocations {
 	}
 
 	private snapshot(uri: string): Promise<Snapshot | undefined> {
-		const native = fileUriToPath(uri);
+		const native = fileUriToPath(uri, this.input.root);
 		const path = native === undefined ? undefined : workspaceRelativePath(this.input.root, native);
 		if (path === undefined) { this.failures.add("skipped"); return Promise.resolve(undefined); }
 		const cached = this.snapshots.get(path);

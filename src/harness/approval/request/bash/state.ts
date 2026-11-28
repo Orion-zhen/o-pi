@@ -1,10 +1,9 @@
-import path from "node:path";
 import { IncompleteBashAnalysis, UNKNOWN_DIRECTORY, UNSET, readVariable, type BashAnalysisContext, type KnownValue, type ResolvedShellValue } from "./branches.ts";
 import { decodeShellWord } from "../../../syntax-tree/bash.ts";
 
 import type { ShellArg, NumericFileName } from "../../types.ts";
 import { NUMERIC_FIELD } from "./syntax.ts";
-import { isSystemTemporaryDescendant, isUnmappedBashPath, normalizeTargetPath, rulePath } from "../path.ts";
+import { isUnmappedBashPath, normalizeTargetPath, rulePath } from "../path.ts";
 
 // NUL 不可能出现在 shell 参数中，用作不可由输入伪造的内部路径根。
 export const TEMPORARY_DIRECTORY_PATH = "\0temporary-directory";
@@ -13,6 +12,7 @@ const TEMPORARY_PATH_DISPLAY = "<temporary>";
 export const MAX_EXPANDED_FIELDS = 4096;
 export const MAX_BINDING_LENGTH = 65536;
 
+type PathContext = Pick<BashAnalysisContext, "pathApi" | "isTemporaryPath">;
 type Variables = BashAnalysisContext["variables"];
 
 export function isPositionalVariable(key: string): boolean {
@@ -65,18 +65,19 @@ export function singleValue<T>(values: readonly T[]): T | undefined {
 export function resolvePath(
 	input: ResolvedShellValue,
 	cwd: ResolvedShellValue,
+	context: PathContext,
 ): ResolvedShellValue | undefined {
-	if (input.temporary && isSyntheticTemporaryValue(input.value)) return normalizeSyntheticTemporaryPath(input.value);
+	if (input.temporary && isSyntheticTemporaryValue(input.value)) return normalizeSyntheticTemporaryPath(input.value, context);
 	if (input.value.startsWith("skill://")) return { value: input.value, temporary: false };
-	if (isUnmappedBashPath(input.value)) return undefined;
-	if (path.isAbsolute(input.value)) return resolvedConcretePath(input.value, cwd.value);
+	if (isUnmappedBashPath(input.value, context.pathApi)) return undefined;
+	if (context.pathApi.isAbsolute(input.value)) return resolvedConcretePath(input.value, cwd.value, context);
 	if (cwd.value === UNKNOWN_DIRECTORY.value) return undefined;
 	if (cwd.temporary && isSyntheticTemporaryValue(cwd.value)) {
 		return isSyntheticTemporaryDirectory(cwd.value)
-			? normalizeSyntheticTemporaryPath(`${cwd.value}/${input.value}`)
+			? normalizeSyntheticTemporaryPath(`${cwd.value}/${input.value}`, context)
 			: undefined;
 	}
-	return resolvedConcretePath(input.value, cwd.value);
+	return resolvedConcretePath(input.value, cwd.value, context);
 }
 
 interface PathCandidate {
@@ -86,43 +87,43 @@ interface PathCandidate {
 	temporary: boolean;
 }
 
-export function resolvePathCandidates(input: ResolvedShellValue, cwd: ResolvedShellValue): Array<PathCandidate | undefined> {
-	if (input.value.includes(NUMERIC_FIELD)) return [numericPathCandidate(input, cwd)];
-	if (input.fileDirectory === undefined) return [resolvePath(input, cwd)];
+export function resolvePathCandidates(input: ResolvedShellValue, cwd: ResolvedShellValue, context: PathContext): Array<PathCandidate | undefined> {
+	if (input.value.includes(NUMERIC_FIELD)) return [numericPathCandidate(input, cwd, context)];
+	if (input.fileDirectory === undefined) return [resolvePath(input, cwd, context)];
 	const suffix = input.value.slice(TEMPORARY_FILE_PATH.length);
-	const value = path.join(input.fileDirectory, `<generated>${suffix}`);
-	const generated = { value, directory: input.fileDirectory, temporary: input.temporary || isSystemTemporaryDescendant(value) };
+	const value = context.pathApi.join(input.fileDirectory, `<generated>${suffix}`);
+	const generated = { value, directory: input.fileDirectory, temporary: input.temporary || context.isTemporaryPath(value) };
 	// 空文件名不能成为写入目标。拼接后非空的另一种结果按当前目录解析。
 	if (suffix === "") return [generated];
-	return [generated, resolvePath({ value: suffix, temporary: false }, cwd)];
+	return [generated, resolvePath({ value: suffix, temporary: false }, cwd, context)];
 }
 
-function numericPathCandidate(input: ResolvedShellValue, cwd: ResolvedShellValue): PathCandidate | undefined {
-	if (path.dirname(input.value).includes(NUMERIC_FIELD) || input.value.startsWith("skill://")) return undefined;
-	const target = resolvePath(input, cwd);
+function numericPathCandidate(input: ResolvedShellValue, cwd: ResolvedShellValue, context: PathContext): PathCandidate | undefined {
+	if (context.pathApi.dirname(input.value).includes(NUMERIC_FIELD) || input.value.startsWith("skill://")) return undefined;
+	const target = resolvePath(input, cwd, context);
 	if (target === undefined || isSyntheticTemporaryPath(target.value)) return undefined;
 	if ([input.value, target.value].some((value) => /[*?[\]{}()<>`]/u.test(value))) return undefined;
-	const [prefix, suffix, extra] = path.basename(target.value).split(NUMERIC_FIELD);
+	const [prefix, suffix, extra] = context.pathApi.basename(target.value).split(NUMERIC_FIELD);
 	if (prefix === undefined || suffix === undefined || extra !== undefined) return undefined;
 	return {
 		value: target.value.replace(NUMERIC_FIELD, "<number>"),
-		directory: rulePath(path.dirname(target.value)),
+		directory: rulePath(context.pathApi.dirname(target.value), context.pathApi),
 		numericName: { prefix, suffix },
 		temporary: target.temporary,
 	};
 }
 
-function resolvedConcretePath(value: string, cwd: string): ResolvedShellValue {
-	const normalized = normalizeTargetPath(value, cwd);
-	return { value: normalized, temporary: isSystemTemporaryDescendant(normalized) };
+function resolvedConcretePath(value: string, cwd: string, context: PathContext): ResolvedShellValue {
+	const normalized = normalizeTargetPath(value, cwd, context.pathApi);
+	return { value: normalized, temporary: context.isTemporaryPath(normalized) };
 }
 
-function normalizeSyntheticTemporaryPath(value: string): ResolvedShellValue | undefined {
+function normalizeSyntheticTemporaryPath(value: string, context: PathContext): ResolvedShellValue | undefined {
 	if (value === TEMPORARY_FILE_PATH) return { value, temporary: true };
 	if (!isSyntheticTemporaryDirectory(value)) return undefined;
 	const suffix = value.slice(TEMPORARY_DIRECTORY_PATH.length);
 	const segments: string[] = [];
-	for (const segment of suffix.split(path.sep === "\\" ? /[/\\]/u : "/")) {
+	for (const segment of suffix.split(context.pathApi.sep === "\\" ? /[/\\]/u : "/")) {
 		if (segment.length === 0 || segment === ".") continue;
 		if (segment === "..") {
 			if (segments.length === 0) return undefined;
@@ -194,8 +195,8 @@ export function resolveShellToken(
 		if (/[/\\\0*?[{}]/u.test(suffix)) return undefined;
 		return { value: result, temporary: suffix === "", fileDirectory };
 	}
-	if (isSyntheticTemporaryValue(result)) return normalizeSyntheticTemporaryPath(result);
-	return path.isAbsolute(result) ? resolvePath({ value: result, temporary: false }, UNKNOWN_DIRECTORY) : undefined;
+	if (isSyntheticTemporaryValue(result)) return normalizeSyntheticTemporaryPath(result, context);
+	return context.pathApi.isAbsolute(result) ? resolvePath({ value: result, temporary: false }, UNKNOWN_DIRECTORY, context) : undefined;
 }
 
 function resolveVariableExpansion(
@@ -240,7 +241,7 @@ function variableValue(name: string, context: BashAnalysisContext): KnownValue |
 
 export function absoluteHome(context: BashAnalysisContext): string | undefined {
 	const home = variableValue("HOME", context);
-	return home !== undefined && home !== UNSET && !home.value.includes("\0") && path.isAbsolute(home.value) && !isUnmappedBashPath(home.value)
+	return home !== undefined && home !== UNSET && !home.value.includes("\0") && context.pathApi.isAbsolute(home.value) && !isUnmappedBashPath(home.value, context.pathApi)
 		? home.value : undefined;
 }
 

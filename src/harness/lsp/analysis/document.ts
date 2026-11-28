@@ -10,14 +10,13 @@ import type { LspDocumentSymbols } from "../types.ts";
 import { fileUriToPath } from "../protocol/uri.ts";
 
 /** 将 LSP documentSymbol 规范化为 grep/code-index 共用的代码单元。 */
-export function analyzeLspDocument(document: Pick<CodeDocument, "path" | "text">, symbols: LspDocumentSymbols, documentUri: string): AnalyzedFileIndex | undefined {
+export function analyzeLspDocument(document: Pick<CodeDocument, "path" | "text">, symbols: LspDocumentSymbols, filePath: string, root: string): AnalyzedFileIndex | undefined {
 	const sourceIndex = new SourceIndex(document.text);
 	const file = createFileIdentity(document.path);
-	const documentPath = fileUriToPath(documentUri);
 	const units = new Map<string, IndexedCodeUnit>();
 	const ids = new Map<NormalizedDocumentSymbol, string>();
 	for (const symbol of normalizeDocumentSymbols(symbols)) {
-		if (symbol.rangeKind === "location" && fileUriToPath(symbol.uri) !== documentPath) continue;
+		if (symbol.rangeKind === "location" && fileUriToPath(symbol.uri, root) !== filePath) continue;
 		const parentId = symbol.parent === undefined ? undefined : ids.get(symbol.parent);
 		const unit = indexedUnit(document, sourceIndex, symbol, file.id, parentId);
 		if (unit === undefined) return undefined;

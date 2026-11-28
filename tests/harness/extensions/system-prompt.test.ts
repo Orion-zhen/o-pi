@@ -1,14 +1,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { BuildSystemPromptOptions, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
-import {
-	buildRuntimeSystemPrompt,
-} from "../../../src/harness/system-prompt/service.ts";
-import { presentation } from "../../../src/tui/extensions.ts";
-import { registerSystemCommand } from "../../../src/harness/extensions/system-prompt.ts";
+import { prepareRuntimePrompt } from "../../../src/harness/system-prompt/service.ts";
+import { buildSystemPrompt, normalizeBuildSystemPromptOptions } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
+import { createTuiExtensions } from "../../../src/tui/extensions.ts";
+import { registerExtension } from "../../helpers/extension.ts";
 
 preserveEnv("PI_SUBAGENT_CHILD", "PI_SUBAGENT_FORK", "PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE", "PI_CODING_AGENT_DIR", "HOME", "USERPROFILE");
 const temp = useTempDir("o-pi-fork-system-prompt-");
@@ -19,6 +18,8 @@ beforeEach(async () => {
 	setTestHome(agentDir);
 	await mkdir(path.join(agentDir, "agent", "agents"), { recursive: true });
 });
+
+const build = async (options: BuildSystemPromptOptions) => buildSystemPrompt(await prepareRuntimePrompt(normalizeBuildSystemPromptOptions(options), options.cwd));
 
 describe("system prompt extension", () => {
 	it("各类 prompt 输入均可完成构建，但不把生成文案作为测试契约", async () => {
@@ -31,11 +32,11 @@ describe("system prompt extension", () => {
 			appendSystemPrompt: "Append this.",
 		};
 
-		await expect(buildRuntimeSystemPrompt({ ...base, customPrompt: "Custom role." }, "/repo")).resolves.toContain("Custom role.");
-		await expect(buildRuntimeSystemPrompt(base, "/repo")).resolves.toEqual(expect.any(String));
+		await expect(build({ ...base, customPrompt: "Custom role." })).resolves.toContain("Custom role.");
+		await expect(build(base)).resolves.toEqual(expect.any(String));
 
 		process.env.PI_SUBAGENT_CHILD = "1";
-		await expect(buildRuntimeSystemPrompt({ ...base, customPrompt: "---\nname: scout\ndescription: Inspect code\n---\nBody." }, "/repo"))
+		await expect(build({ ...base, customPrompt: "---\nname: scout\ndescription: Inspect code\n---\nBody." }))
 			.resolves.toEqual(expect.any(String));
 	});
 
@@ -47,31 +48,28 @@ describe("system prompt extension", () => {
 		process.env.PI_SUBAGENT_FORK = "1";
 		process.env.PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE = promptPath;
 
-		await expect(buildRuntimeSystemPrompt({ cwd: "/different" }, "/different")).resolves.toBe(prompt);
+		await expect(build({ cwd: "/different" })).resolves.toBe(prompt);
 	});
 
 	it("子进程缺少 Agent Markdown 时拒绝启动", async () => {
 		process.env.PI_SUBAGENT_CHILD = "1";
-		await expect(buildRuntimeSystemPrompt({ cwd: "/repo" }, "/repo")).rejects.toThrow();
+		await expect(build({ cwd: "/repo" })).rejects.toThrow();
 	});
 
-	it("/system 只通过只读浮层展示，不写入消息或编辑器", async () => {
-		type CommandOptions = Parameters<ExtensionAPI["registerCommand"]>[1];
-		let commandOptions: CommandOptions | undefined;
+	it("/system 展示当前工作区提示词，不写入消息或编辑器", async () => {
+		const extension = createTuiExtensions({}).find(({ name }) => name === "system-prompt");
+		if (!extension || typeof extension === "function") throw new Error("Missing named system-prompt extension");
+		const command = registerExtension(extension.factory).commands.get("system");
+		if (!command) throw new Error("Missing /system command");
 		let customCalled = false;
 		let writeCalled = false;
 
-		registerSystemCommand({
-			registerCommand(_name, options) {
-				commandOptions = options;
-			},
-		}, presentation.systemPrompt);
-
-		await commandOptions?.handler("", {
+		await command("", {
 			mode: "tui",
 			hasUI: true,
 			getSystemPromptOptions: () => ({ cwd: "/repo", selectedTools: ["read"] }),
 			isIdle: () => true,
+			isProjectTrusted: () => true,
 			sessionManager: { buildSessionProjection: () => ({ messages: [] }) },
 			ui: {
 				select: async () => undefined,
@@ -90,7 +88,7 @@ describe("system prompt extension", () => {
 						{} as never,
 						() => undefined,
 					) as { render(width: number): string[]; handleInput(data: string): void };
-					expect(viewer.render(80)).toEqual(expect.any(Array));
+					expect(viewer.render(80).join("\n")).toContain("Workspace: /repo");
 					viewer.handleInput("q");
 					return undefined;
 				},
@@ -98,7 +96,7 @@ describe("system prompt extension", () => {
 			sendMessage: () => {
 				writeCalled = true;
 			},
-		} as never);
+		});
 
 		expect(customCalled).toBe(true);
 		expect(writeCalled).toBe(false);

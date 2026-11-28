@@ -4,12 +4,10 @@ import { createGuiMcpExtension, type GuiMcpTools } from "./mcp-tools.ts";
 import { createHarnessExtensions } from "../../../harness/extensions.ts";
 import { registerAttention } from "../../../harness/attention.ts";
 import { collectContextStats } from "../../../harness/extensions/stats.ts";
-import systemPrompt from "../../../harness/extensions/system-prompt.ts";
 import usage from "../../../harness/extensions/usage.ts";
 import type { UsageService } from "../../../harness/usage/service.ts";
 import { createLiveTelemetryReport } from "../../../harness/telemetry-report/live.ts";
 import { createSubagentExtension } from "../../../harness/extensions/subagent.ts";
-import { createToolsExtension } from "../../../harness/extensions/cmd-slash-tools.ts";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
@@ -37,52 +35,38 @@ export interface GuiExtensionBindings {
 }
 
 export function createGuiExtensions({ dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, commandSignal, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
-	const views: InlineExtension[] = [
-		{ name: "model-services", factory: (pi) => modelServices(pi, bindModelServices) },
-		{ name: "mcp", builtin: true, factory: createGuiMcpExtension({
-			bind: bindMcp, changed: toolsChanged,
-			openUrl: (url) => emit({ type: "auth", value: { type: "auth_url", url } }),
-			showConfig: () => emit({ type: "panel", panel: { kind: "settings", category: "mcp" } }),
-		}) },
-		{ name: "auto-title", factory: (pi) => autoTitle(pi, { signal, changed: titleGenerationChanged, bind: bindAutoTitle }) },
-		// LSP 由宿主统一释放，回收单个会话不能重置其他会话的服务。
-		{ name: "lsp", factory: (pi) => {
-			registerLspCommands(pi, lspManager);
-			pi.on("session_shutdown", async (event) => { if (event.reason === "reload") await lspManager.reload(); });
-		} },
-		{
-			name: "stats",
-			factory: (pi) => {
-				reports.bindStats((ctx) => collectContextStats(ctx, pi));
+	const extensions = createHarnessExtensions({
+		factories: {
+			"model-services": pi => modelServices(pi, bindModelServices),
+			mcp: createGuiMcpExtension({
+				bind: bindMcp, changed: toolsChanged,
+				openUrl: url => emit({ type: "auth", value: { type: "auth_url", url } }),
+				showConfig: () => emit({ type: "panel", panel: { kind: "settings", category: "mcp" } }),
+			}),
+			"auto-title": pi => autoTitle(pi, { signal, changed: titleGenerationChanged, bind: bindAutoTitle }),
+			// LSP 由宿主统一释放，回收单个会话不能重置其他会话的服务。
+			lsp(pi) {
+				registerLspCommands(pi, lspManager);
+				pi.on("session_shutdown", async (event) => { if (event.reason === "reload") await lspManager.reload(); });
+			},
+			stats(pi) {
+				reports.bindStats(ctx => collectContextStats(ctx, pi));
 				pi.registerCommand("stats", {
 					description: "Show current session stats.",
 					handler: async () => emit({ type: "sessionTab", tab: "stats" }),
 				});
 			},
-		},
-		{
-			name: "system-prompt",
-			factory: (pi) => systemPrompt(pi, {
-				mode: "gui", show: async (_ctx, text) => emit({ type: "panel", panel: { kind: "system", text } }),
-			}),
-		},
-		{
-			name: "usage",
-			factory: (pi) => usage(pi, {
+			usage: pi => usage(pi, {
 				mode: "gui", show: async (_ctx, value) => emit({ type: "panel", panel: { kind: "usage", value } }),
 			}, usageService),
 		},
-		{
-			name: "cmd-slash-tools",
-			factory: createToolsExtension({
-				gui: { mode: "gui", show: () => emit({ type: "panel", panel: { kind: "tools" } }) },
-				bindController: bindTools,
-			}),
+		tools: {
+			gui: { mode: "gui", show: () => emit({ type: "panel", panel: { kind: "tools" } }) },
+			bindController: bindTools,
 		},
-	];
-	const extensions = createHarnessExtensions({
 		approvalPresenter: { mode: "gui", show: (_ui, ...args) => dialogs.approve(...args) },
 		approvalStore,
+		systemPresenter: { mode: "gui", show: async (_ctx, text) => emit({ type: "panel", panel: { kind: "system", text } }) },
 		subagent: createSubagentExtension(undefined, {
 			signal: commandSignal,
 			onProgress: ({ result }) => emit({ type: "panel", panel: { kind: "subagents", details: result.details } }),
@@ -99,6 +83,6 @@ export function createGuiExtensions({ dialogs, emit, bindTools, bindMcp, bindMod
 	return [
 		{ name: "notifications", factory: (pi) => registerAttention(pi, (value) => emit({ type: "notification", value })) },
 		{ name: "llama.cpp", builtin: true, factory: llamaExtension },
-		...extensions.map((extension) => views.find((view) => view.name === extension.name) ?? extension),
+		...extensions,
 	];
 }

@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import path from "node:path";
 import { expect } from "vitest";
 
 import type { ByteContent, LineScan, ReadOptions, TextContent } from "../../../src/harness/filesystem/contracts/content.ts";
@@ -5,10 +7,8 @@ import type { DirectoryRef, ExistingRef, FileRef } from "../../../src/harness/fi
 import type { FsResult } from "../../../src/harness/filesystem/contracts/result.ts";
 import type { VisibilityPolicy } from "../../../src/harness/filesystem/contracts/visibility.ts";
 import { createWorkspaceNamespace, type WorkspaceNamespaceKernel } from "../../../src/harness/filesystem/kernel/namespace.ts";
-import {
-	NodeNativeFileSystem,
-	type NativeFileSystem,
-} from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import type { NativeFileSystem } from "../../../src/harness/filesystem/contracts/native.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import type { WorkspaceFileSystem } from "../../../src/harness/filesystem/contracts/workspace.ts";
 import { WorkspaceContentService } from "../../../src/harness/filesystem/services/content.ts";
 import { WorkspaceDiscoveryService } from "../../../src/harness/filesystem/services/discovery.ts";
@@ -32,6 +32,7 @@ export async function openReadonly(
 	options: {
 		readonly native?: NativeFileSystem;
 		readonly blockedPaths?: readonly string[];
+		readonly homeDirectory?: string;
 		readonly policy?: VisibilityPolicy;
 		readonly ownerSignal?: AbortSignal;
 	} = {},
@@ -40,11 +41,12 @@ export async function openReadonly(
 	const context = { signal: options.ownerSignal ?? new AbortController().signal };
 	const namespace = expectFsOk(await createWorkspaceNamespace({
 		workspaceRoot: workspace,
+		pathApi: path, homeDirectory: options.homeDirectory ?? homedir(),
 		blockedPaths: options.blockedPaths ?? [],
 		native,
 		context,
 	}));
-	const visibility = await new WorkspaceVisibilityService(native).createOperations(
+	const visibility = await new WorkspaceVisibilityService(native, process.platform, path).createOperations(
 		workspace,
 		options.policy ?? createVisibilityPolicy({ ignore: { builtinProfile: "none" } }),
 		namespace,
@@ -104,7 +106,7 @@ export function overrideNativeFileSystem(
 		read: overrides.read ?? ((pathname, options) => base.read(pathname, options)),
 		open: overrides.open ?? ((pathname, options) => base.open(pathname, options)),
 		atomicReplace: overrides.atomicReplace ?? ((pathname, bytes, options) => base.atomicReplace(pathname, bytes, options)),
-		mkdir: overrides.mkdir ?? ((pathname, options) => base.mkdir(pathname, options)),
+		mkdirParents: overrides.mkdirParents ?? ((pathname, options) => base.mkdirParents(pathname, options)),
 	};
 }
 

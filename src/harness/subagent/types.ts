@@ -5,6 +5,13 @@ import type {
 	ToolInfo as PiToolInfo,
 } from "@earendil-works/pi-coding-agent";
 
+import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
+
+export interface SshAgentContext {
+	workspace: { host: string; root: string; native: NativeFileSystem };
+	trusted: boolean;
+}
+
 export type SubagentMode = "parallel" | "chain";
 export type SubagentSource = "user" | "project";
 export type ContextMode = "isolated" | "fork";
@@ -203,6 +210,7 @@ export interface ProcessRunProgress {
 }
 
 interface ExecutorContextBase {
+	ssh?: SshAgentContext;
 	cwd: string;
 	currentModel: ParentModel | undefined;
 	activeTools: readonly string[];

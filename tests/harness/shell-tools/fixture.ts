@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { BashOperations, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { beforeEach } from "vitest";
 import { SKILL_CONTEXT_ENTRY } from "../../../src/harness/skill-context/types.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
@@ -29,8 +29,8 @@ export function loadedSkill(root: string): SessionEntry[] {
 }
 
 export function runBash({ command, timeout = 300 }: { command: string; timeout?: number },
-	{ cwd, sessionId, limits, ...runtime }: ExecuteShellRuntime & { cwd: string; sessionId: string; limits: ShellLimits }) {
-	return executeShellCommand({ kind: "resolved", command, timeout, cwd, sessionId, limits, env: process.env }, runtime);
+	{ cwd, sessionId, limits, operations, ...runtime }: ExecuteShellRuntime & { cwd: string; sessionId: string; limits: ShellLimits; operations: BashOperations }) {
+	return executeShellCommand({ kind: "resolved", command, timeout, cwd, sessionId, limits, env: process.env, operations }, runtime);
 }
 
 export function bashToolConfig(): ShellToolsConfig {

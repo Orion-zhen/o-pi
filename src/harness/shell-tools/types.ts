@@ -1,39 +1,16 @@
-import type { ShellStructuredOutput } from "./structured-output.ts";
-import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import type { ShellExecutionResult } from "./output-schema.ts";
 
-export type ShellRunStatus = "exited" | "timed_out" | "aborted";
-export type ShellOutputState = "complete" | "compacted" | "truncated" | "capture_truncated";
-export type ShellOutputFormat = "text" | "json" | "xml" | "diff" | "binary";
+export type { ShellExecutionResult };
+export type ShellToolDetails = ShellExecutionResult["details"];
+export type ShellRunStatus = ShellToolDetails["status"];
+export type ShellOutputState = ShellToolDetails["output_state"];
+export type ShellOutputFormat = ShellToolDetails["output_format"];
 
-/** Shell 工具返回给模型和 UI 的稳定执行元数据。 */
-export interface ShellToolDetails {
-	status: ShellRunStatus;
-	exit_code?: number;
-	shell_exit_after_seconds?: number;
-	duration_ms: number;
-	output_state: ShellOutputState;
-	output_format: ShellOutputFormat;
-	total_lines: number;
-	returned_lines: number;
-	total_bytes: number;
-	returned_bytes: number;
-	full_output_path?: string;
-	full_output_error?: string;
-	capture_complete: boolean;
-}
-
-export interface ShellExecutionResult {
-	content: string;
-	details: ShellToolDetails;
-	structuredContent: ShellStructuredOutput;
-}
-
-export interface ExecuteShellRuntime {
+export type ExecuteShellRuntime = {
 	toolCallId: string;
 	signal?: AbortSignal;
-	operations: BashOperations;
 	onUpdate?: (content: string) => void;
-}
+};
 
 export type CapturedPreview =
 	| { kind: "complete"; bytes: Buffer }

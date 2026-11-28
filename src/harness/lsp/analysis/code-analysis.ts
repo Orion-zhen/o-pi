@@ -182,7 +182,7 @@ async function analyzeDocumentSelection(
 	const { document, syntax } = loaded.value;
 	const result = await client.withDocument(lspDocument(document.filePath, document.text, languageId), requests.signal, async (session) => {
 		const response = await session.symbols(requests.options);
-		const parsed = response.status === "ok" ? analyzeLspDocument(document, response.value, session.uri) : undefined;
+		const parsed = response.status === "ok" ? analyzeLspDocument(document, response.value, document.filePath, input.root) : undefined;
 		const symbols: CodeFeatureResult<AnalyzedFileIndex> = response.status !== "ok" ? response
 			: parsed === undefined ? { status: "unavailable" } : { status: "ok", value: parsed };
 		const analysis = mergeCodeStructure(syntax, symbols.status === "ok" ? symbols.value : undefined);

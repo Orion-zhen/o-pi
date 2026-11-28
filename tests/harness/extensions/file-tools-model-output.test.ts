@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import fileTools from "../../../src/harness/extensions/file-tools.ts";
-import { NativeFileSystemError, NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
 import { formatErrorModelResult } from "../../../src/harness/file-tools/pi/model-output.ts";
 import { formatEditModelResult } from "../../../src/harness/file-tools/edit/presenter.ts";

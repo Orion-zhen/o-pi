@@ -1,4 +1,4 @@
-import path from "node:path";
+import type path from "node:path";
 
 import type { FilesystemMount, FilesystemPathAccess } from "../contracts/access.ts";
 import type {
@@ -14,25 +14,21 @@ import { fsFailure, fsSuccess, type FsError, type FsOperationContext, type FsRes
 import {
 	expandHomePath,
 	normalizeLogicalPath,
-	resolveNativeInputPath,
+	relativePathWithin,
 	CompiledPathRuleMatcher,
 	type AccessCheckPhase,
 	type PathIdentity,
 } from "./access-policy.ts";
-import {
-	NodeNativeFileSystem,
-	type NativeFileSystem,
-	type NativeMetadata,
-	type NativePathKind,
-} from "../platform/node/native-filesystem.ts";
+import type { NativeFileSystem, NativeMetadata, NativePathKind } from "../contracts/native.ts";
 import { isNativeError, mapNativeError } from "./native-error.ts";
 
 export interface WorkspaceNamespaceOptions {
+	readonly pathApi: typeof path.posix;
 	readonly workspaceRoot: string;
 	readonly blockedPaths: readonly string[];
 	readonly pathAccess?: FilesystemPathAccess;
-	readonly homeDirectory?: string;
-	readonly native?: NativeFileSystem;
+	readonly homeDirectory: string;
+	readonly native: NativeFileSystem;
 	readonly context?: Partial<FsOperationContext>;
 }
 
@@ -74,6 +70,7 @@ export type ResolvedTargetPath =
 	};
 
 export interface WorkspaceNamespaceBridge {
+	readonly pathApi: typeof path.posix;
 	getNativeIdentity(ref: ExistingRef | TargetRef): NativePathIdentity | undefined;
 	resolveTargetPath(input: string): Promise<FsResult<ResolvedTargetPath>>;
 	revalidateExisting(ref: ExistingRef): Promise<FsResult<ResolvedExistingPath>>;
@@ -84,6 +81,7 @@ export interface WorkspaceNamespaceBridge {
 }
 
 export interface WorkspaceNamespaceKernel {
+	readonly homeDirectory: string;
 	readonly root: DirectoryRef;
 	readonly rootIdentity: NativePathIdentity;
 	readonly paths: PathOperations;
@@ -91,14 +89,14 @@ export interface WorkspaceNamespaceKernel {
 }
 
 export async function createWorkspaceNamespace(options: WorkspaceNamespaceOptions): Promise<FsResult<WorkspaceNamespaceKernel>> {
-	const workspaceRoot = path.resolve(options.workspaceRoot);
+	const { pathApi: paths, homeDirectory } = options;
+	const workspaceRoot = paths.resolve(options.workspaceRoot);
 	const context: FsOperationContext = { signal: options.context?.signal ?? new AbortController().signal };
-	const operations = new NamespacePathOperations({
-		workspaceRoot,
-		...(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory }),
+	const operations = new NamespacePathOperations(paths, {
+		workspaceRoot, homeDirectory,
 		blockedPaths: options.blockedPaths,
 		...(options.pathAccess === undefined ? {} : { pathAccess: options.pathAccess }),
-		native: options.native ?? new NodeNativeFileSystem(),
+		native: options.native,
 		context,
 	});
 	const rootResult = await operations.resolveExistingPath(
@@ -107,6 +105,7 @@ export async function createWorkspaceNamespace(options: WorkspaceNamespaceOption
 	);
 	if (!rootResult.ok) return rootResult;
 	return fsSuccess({
+		homeDirectory,
 		root: rootResult.value.ref,
 		rootIdentity: rootResult.value.identity,
 		paths: operations,
@@ -117,22 +116,20 @@ export async function createWorkspaceNamespace(options: WorkspaceNamespaceOption
 class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridge {
 	private readonly refs = new WeakMap<ExistingRef | TargetRef, NativePathIdentity>();
 	private readonly blockedPaths: CompiledPathRuleMatcher;
-	private readonly homeDirectory: string | undefined;
 	private readonly mounts: readonly FilesystemMount[];
 	private readonly managedSchemes: ReadonlySet<string>;
 
-	constructor(private readonly options: {
+	constructor(readonly pathApi: typeof path.posix, private readonly options: {
 		readonly workspaceRoot: string;
 		readonly blockedPaths: readonly string[];
 		readonly pathAccess?: FilesystemPathAccess;
-		readonly homeDirectory?: string;
+		readonly homeDirectory: string;
 		readonly native: NativeFileSystem;
 		readonly context: FsOperationContext;
 	}) {
-		this.homeDirectory = options.homeDirectory;
 		this.mounts = options.pathAccess?.mounts ?? [];
 		this.managedSchemes = new Set(options.pathAccess?.managedSchemes ?? []);
-		this.blockedPaths = new CompiledPathRuleMatcher(options.blockedPaths, options.homeDirectory);
+		this.blockedPaths = new CompiledPathRuleMatcher(options.blockedPaths, options.homeDirectory, this.pathApi);
 	}
 
 	resolveExisting(input: string, options: ResolveExistingOptions & { readonly expected: "file" }): Promise<FsResult<FileRef>>;
@@ -264,10 +261,8 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		const candidateIdentity = this.refs.get(candidate);
 		if (parentIdentity === undefined || candidateIdentity === undefined
 			|| parentIdentity.mountLogicalRoot !== candidateIdentity.mountLogicalRoot) return undefined;
-		const relative = path.relative(parentIdentity.canonicalPath, candidateIdentity.canonicalPath);
-		if (relative === "") return "";
-		if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return undefined;
-		return normalizeLogicalPath(relative);
+		const relative = relativePathWithin(parentIdentity.canonicalPath, candidateIdentity.canonicalPath, this.pathApi);
+		return relative === "." ? "" : relative;
 	}
 
 	isWithin(parent: DirectoryRef, candidate: ExistingRef | TargetRef): boolean {
@@ -286,11 +281,11 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 
 	async resolveChild(parent: DirectoryRef, name: string): Promise<FsResult<ResolvedExistingPath>> {
 		const parentIdentity = this.refs.get(parent);
-		if (parentIdentity === undefined || name.length === 0 || name === "." || name === ".." || path.basename(name) !== name) {
+		if (parentIdentity === undefined || name.length === 0 || name === "." || name === ".." || this.pathApi.basename(name) !== name) {
 			return fsFailure({ code: "invalid-path", message: "Directory entry is invalid.", path: parent.displayPath });
 		}
 		return await this.resolveExistingPath(
-			childNamespacePath(parentIdentity, name),
+			childNamespacePath(parentIdentity, name, this.pathApi),
 			{ expected: "any", followFinalSymlink: false },
 		);
 	}
@@ -307,19 +302,19 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		if (context.signal.aborted) {
 			return fsFailure({ code: "aborted", message: "Operation aborted.", path: parent.displayPath });
 		}
-		if (parentIdentity === undefined || name.length === 0 || name === "." || name === ".." || path.basename(name) !== name) {
+		if (parentIdentity === undefined || name.length === 0 || name === "." || name === ".." || this.pathApi.basename(name) !== name) {
 			return fsFailure({ code: "invalid-path", message: "Directory entry is invalid.", path: parent.displayPath });
 		}
-		const namespacePath = childNamespacePath(parentIdentity, name);
+		const namespacePath = childNamespacePath(parentIdentity, name, this.pathApi);
 		const resolved = this.resolveLexical(namespacePath);
 		if (!resolved.ok) return resolved;
 		const lexical = resolved.value;
 		const lexicalAccess = this.validateAccess(lexical, lexical.absolutePath, "lexical");
 		if (!lexicalAccess.ok) return lexicalAccess;
-		const canonicalPath = path.join(parentIdentity.canonicalPath, name);
+		const canonicalPath = this.pathApi.join(parentIdentity.canonicalPath, name);
 		const canonicalAccess = this.validateAccess(lexical, canonicalPath, "canonical");
 		if (!canonicalAccess.ok) return canonicalAccess;
-		const nativeIdentity = this.nativeIdentity(lexical, path.join(parentIdentity.nativePath, name), canonicalPath);
+		const nativeIdentity = this.nativeIdentity(lexical, this.pathApi.join(parentIdentity.nativePath, name), canonicalPath);
 		return kind === "file"
 			? fsSuccess(this.createExistingRef("file", lexical, nativeIdentity).ref)
 			: fsSuccess(this.createExistingRef("directory", lexical, nativeIdentity).ref);
@@ -342,7 +337,7 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 			}
 			return fsSuccess({
 				displayPath: input,
-				absolutePath: relativePath.length === 0 ? mount.nativeRoot : path.join(mount.nativeRoot, ...relativePath.split("/")),
+				absolutePath: relativePath.length === 0 ? mount.nativeRoot : this.pathApi.join(mount.nativeRoot, ...relativePath.split("/")),
 				namespacePath: input,
 				mountLogicalRoot: mount.logicalRoot,
 				mountNativeRoot: mount.nativeRoot,
@@ -355,11 +350,11 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 				? fsFailure({ code: "access-denied", message: "Mounted path is not authorized.", path: input })
 				: fsFailure({ code: "invalid-path", message: "Resource locators are not filesystem paths.", path: input });
 		}
-		const expanded = expandHomePath(input, this.homeDirectory);
-		const absolutePath = resolveNativeInputPath(this.options.workspaceRoot, input, this.homeDirectory);
-		const workspacePath = workspaceRelativePath(this.options.workspaceRoot, absolutePath);
+		const expanded = expandHomePath(input, this.options.homeDirectory, this.pathApi);
+		const absolutePath = this.pathApi.resolve(this.options.workspaceRoot, expanded);
+		const workspacePath = relativePathWithin(this.options.workspaceRoot, absolutePath, this.pathApi);
 		const displayPath = workspacePath
-			?? (path.isAbsolute(expanded) ? path.normalize(absolutePath) : normalizeLogicalPath(path.relative(this.options.workspaceRoot, absolutePath)));
+			?? (this.pathApi.isAbsolute(expanded) ? this.pathApi.normalize(absolutePath) : normalizeLogicalPath(this.pathApi.relative(this.options.workspaceRoot, absolutePath), this.pathApi));
 		return fsSuccess({
 			displayPath,
 			absolutePath,
@@ -372,9 +367,9 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		if (lexical.mountLogicalRoot !== undefined) {
 			return { displayPath: lexical.displayPath, absolutePath: canonicalPath };
 		}
-		const workspacePath = workspaceRelativePath(this.options.workspaceRoot, canonicalPath);
+		const workspacePath = relativePathWithin(this.options.workspaceRoot, canonicalPath, this.pathApi);
 		return {
-			displayPath: workspacePath ?? path.normalize(canonicalPath),
+			displayPath: workspacePath ?? this.pathApi.normalize(canonicalPath),
 			absolutePath: canonicalPath,
 			...(workspacePath === undefined ? {} : { workspacePath }),
 		};
@@ -409,7 +404,7 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 
 	private validateNamespaceAccess(lexical: LexicalPathIdentity, candidate: string): FsResult<void> {
 		if (lexical.mountNativeRoot !== undefined) {
-			if (isInsideOrEqualPath(lexical.mountNativeRoot, candidate)) return fsSuccess(undefined);
+			if (relativePathWithin(lexical.mountNativeRoot, candidate, this.pathApi) !== undefined) return fsSuccess(undefined);
 			return fsFailure({
 				code: "access-denied",
 				message: "Mounted path escapes its authorized root.",
@@ -432,7 +427,7 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 			visited.add(targetPath);
 			try {
 				const linkTarget = await this.options.native.readlink(targetPath, context);
-				targetPath = path.resolve(path.dirname(targetPath), linkTarget);
+				targetPath = this.pathApi.resolve(this.pathApi.dirname(targetPath), linkTarget);
 			} catch (error) {
 				return fsFailure(mapNativeError(error, identity.displayPath));
 			}
@@ -464,7 +459,7 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		if (!parent.ok) return parent;
 		const parentAccess = this.validateAccess(identity, parent.value.canonicalPath, "parent");
 		if (!parentAccess.ok) return parentAccess;
-		const canonicalPath = path.resolve(parent.value.canonicalPath, path.relative(parent.value.lexicalPath, targetPath));
+		const canonicalPath = this.pathApi.resolve(parent.value.canonicalPath, this.pathApi.relative(parent.value.lexicalPath, targetPath));
 		const targetAccess = this.validateNamespaceAccess(identity, canonicalPath);
 		if (!targetAccess.ok) return targetAccess;
 		return fsSuccess(this.createTargetPath(
@@ -479,7 +474,7 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		displayPath: string,
 	): Promise<FsResult<{ readonly lexicalPath: string; readonly canonicalPath: string }>> {
 		const context = this.options.context;
-		let current = path.dirname(targetPath);
+		let current = this.pathApi.dirname(targetPath);
 		while (true) {
 			try {
 				const canonicalPath = await this.options.native.realpath(current, context);
@@ -495,7 +490,7 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 				return fsSuccess({ lexicalPath: current, canonicalPath });
 			} catch (error) {
 				if (!isNativeError(error, "not-found")) return fsFailure(mapNativeError(error, displayPath));
-				const next = path.dirname(current);
+				const next = this.pathApi.dirname(current);
 				if (next === current) return fsFailure(mapNativeError(error, displayPath));
 				current = next;
 			}
@@ -555,28 +550,16 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		ref: TRef,
 		nativeIdentity: UnstoredNativePathIdentity,
 	): { readonly ref: TRef; readonly identity: NativePathIdentity } {
-		const identity = { ...nativeIdentity, parentPath: path.dirname(nativeIdentity.nativePath) };
+		const identity = { ...nativeIdentity, parentPath: this.pathApi.dirname(nativeIdentity.nativePath) };
 		this.refs.set(ref, identity);
 		return { ref, identity };
 	}
 }
 
-function childNamespacePath(parent: NativePathIdentity, name: string): string {
+function childNamespacePath(parent: NativePathIdentity, name: string, paths: typeof path.posix): string {
 	return parent.mountLogicalRoot === undefined
-		? path.join(parent.namespacePath, name)
+		? paths.join(parent.namespacePath, name)
 		: `${parent.namespacePath}/${name}`;
-}
-
-function isInsideOrEqualPath(root: string, candidate: string): boolean {
-	const relative = path.relative(root, candidate);
-	return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-}
-
-function workspaceRelativePath(workspaceRoot: string, candidate: string): string | undefined {
-	const relative = path.relative(workspaceRoot, candidate);
-	if (relative === "") return ".";
-	if (relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
-	return normalizeLogicalPath(relative);
 }
 
 function validateExpectedKind(

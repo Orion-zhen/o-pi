@@ -3,7 +3,8 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { FileSystemRuntime } from "../../../src/harness/filesystem/runtime.ts";
-import { NativeFileSystemError, NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { contentHash } from "../../../src/harness/filesystem/services/text.ts";
 import { deferredVoid as deferred } from "../../helpers/async.ts";
 import { expectFsOk as expectOk, overrideNativeFileSystem as nativeOverride, textBytes as bytes } from "./fixtures.ts";

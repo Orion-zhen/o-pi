@@ -10,7 +10,7 @@ import type { TargetRef } from "../contracts/path.ts";
 import { FileSystemError, fsValue, type FsOperationContext } from "../contracts/result.ts";
 import { isNativeError, mapNativeError } from "../kernel/native-error.ts";
 import type { NativePathIdentity, ResolvedTargetPath, WorkspaceNamespaceKernel } from "../kernel/namespace.ts";
-import type { NativeFileSystem, NativeMetadata } from "../platform/node/native-filesystem.ts";
+import type { NativeFileSystem, NativeMetadata } from "../contracts/native.ts";
 import { MutationQueue, MutationQueueUnavailableError } from "../platform/node/mutation-queue.ts";
 import { readStableFile } from "./content.ts";
 import { contentHash } from "./text.ts";
@@ -50,7 +50,7 @@ export class WorkspaceMutationService implements MutationOperations {
 				const queueKey = keyed.identity.canonicalPath;
 				const committed = await this.options.queue.run(queueKey, this.options.context.signal, async () => {
 					const current = await this.prepareTarget(initialIdentity.namespacePath, options.createParents);
-					if (!sameNativePath(current.identity.canonicalPath, queueKey)) return REKEY;
+					if (this.options.namespace.bridge.pathApi.relative(current.identity.canonicalPath, queueKey) !== "") return REKEY;
 					return this.runLocked(current, initialIdentity.namespacePath, options, prepare);
 				});
 				if (committed !== REKEY) return committed;
@@ -117,7 +117,7 @@ export class WorkspaceMutationService implements MutationOperations {
 	): Promise<TargetRef> {
 		this.checkAborted(current.target.displayPath);
 		const finalTarget = fsValue(await this.options.namespace.bridge.resolveTargetPath(lexicalPath));
-		if (!sameNativePath(finalTarget.identity.canonicalPath, current.identity.canonicalPath)) {
+		if (this.options.namespace.bridge.pathApi.relative(finalTarget.identity.canonicalPath, current.identity.canonicalPath) !== "") {
 			throw changed(current.target.displayPath, snapshot, undefined);
 		}
 		const live = await this.readSnapshot(finalTarget, options.maxSnapshotBytes);
@@ -141,7 +141,7 @@ export class WorkspaceMutationService implements MutationOperations {
 			if (!isNativeError(error, "not-found")) throw new FileSystemError(mapNativeError(error, prepared.target.displayPath));
 		}
 		try {
-			await this.options.native.mkdir(prepared.identity.parentPath, { ...context, recursive: true });
+			await this.options.native.mkdirParents(prepared.identity.parentPath, context);
 		} catch (error) {
 			throw new FileSystemError(mapNativeError(error, prepared.target.displayPath));
 		}
@@ -181,10 +181,6 @@ export class WorkspaceMutationService implements MutationOperations {
 function sameSnapshot(left: MutationSnapshot, right: MutationSnapshot): boolean {
 	if (left.exists !== right.exists) return false;
 	return !left.exists || !right.exists || (left.hash === right.hash && left.sizeBytes === right.sizeBytes);
-}
-
-function sameNativePath(left: string, right: string): boolean {
-	return process.platform === "win32" ? left.toLocaleLowerCase() === right.toLocaleLowerCase() : left === right;
 }
 
 function aborted(path: string): FileSystemError {

@@ -44,7 +44,7 @@ interface EditResultContext {
 	outputPad: number;
 }
 
-export function renderEditCall(args: unknown, theme: Theme, context: EditCallContext): Text | EditCallComponent {
+export function renderEditCall(args: unknown, theme: Theme, context: EditCallContext, previewLocal = true): Text | EditCallComponent {
 	if (context.isPartial === false) return new Text("", 0, 0);
 	const component = getEditCallComponent(context.state, context.lastComponent, context.outputPad);
 	const argsKey = context.argsComplete ? JSON.stringify(args) : undefined;
@@ -57,7 +57,7 @@ export function renderEditCall(args: unknown, theme: Theme, context: EditCallCon
 		component.postProcess = undefined;
 		component.progressDiff = undefined;
 	}
-	if (argsKey !== undefined && component.preview === undefined && !component.previewPending) {
+	if (previewLocal && argsKey !== undefined && component.preview === undefined && !component.previewPending) {
 		component.previewPending = true;
 		void import("../../../../harness/file-tools/pi/adapters/edit.ts")
 			.then(({ previewEditWorkspace }) => previewEditWorkspace(context.cwd, args))

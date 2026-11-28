@@ -1,17 +1,21 @@
 import type { FsError } from "../contracts/result.ts";
-import { NativeFileSystemError, type NativeFileSystemErrorCode } from "../platform/node/native-filesystem.ts";
+import { NativeFileSystemError, type NativeFileSystemErrorCode } from "../contracts/native.ts";
 
 const nativeCodes: Record<string, NativeFileSystemErrorCode> = {
 	ENOENT: "not-found", ENOTDIR: "not-directory", EISDIR: "is-directory",
 	EACCES: "access-denied", EPERM: "access-denied", EEXIST: "already-exists",
-	EINVAL: "invalid-path", ENAMETOOLONG: "invalid-path", ELOOP: "invalid-path", ABORT_ERR: "aborted",
+	EINVAL: "invalid-path", ENAMETOOLONG: "invalid-path", ELOOP: "invalid-path", ESTALE: "changed", ABORT_ERR: "aborted",
 };
+
+export function nativeSystemErrorCode(errno: string): NativeFileSystemErrorCode {
+	return nativeCodes[errno] ?? "io-error";
+}
 
 function errorCode(error: unknown): NativeFileSystemErrorCode | undefined {
 	if (error instanceof NativeFileSystemError) return error.code;
 	if (error instanceof Error && error.name === "AbortError") return "aborted";
 	if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "string") {
-		return nativeCodes[error.code] ?? ("syscall" in error ? "io-error" : undefined);
+		return "syscall" in error ? nativeSystemErrorCode(error.code) : nativeCodes[error.code];
 	}
 }
 

@@ -1,4 +1,5 @@
-import path from "node:path";
+import { normalizeLogicalPath } from "../../filesystem/kernel/access-policy.ts";
+import { lspPaths } from "../protocol/uri.ts";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import type { LspManager } from "../manager/manager.ts";
@@ -6,7 +7,7 @@ import type { LspManager } from "../manager/manager.ts";
 type LspCommandApi = Pick<ExtensionAPI, "registerCommand">;
 
 /** 注册用户调试命令；不注册任何模型可见 lsp tool。 */
-export function registerLspCommands(pi: LspCommandApi, manager: LspManager): void {
+export function registerLspCommands(pi: LspCommandApi, manager: LspManager, root?: string): void {
 	pi.registerCommand("lsp", {
 		description: "Show or reload internal LSP status",
 		getArgumentCompletions: (prefix) => [
@@ -15,15 +16,15 @@ export function registerLspCommands(pi: LspCommandApi, manager: LspManager): voi
 			{ value: "diagnostics", label: "diagnostics", description: "查看诊断，可追加文件路径" },
 		].filter((item) => item.value.startsWith(prefix.trimStart())),
 		async handler(args, ctx) {
-			await handleLspCommand(manager, args, ctx);
+			await handleLspCommand(manager, args, ctx, root ?? ctx.cwd);
 		},
 	});
 }
 
-async function handleLspCommand(manager: LspManager, args: string, ctx: ExtensionCommandContext): Promise<void> {
+async function handleLspCommand(manager: LspManager, args: string, ctx: ExtensionCommandContext, root: string): Promise<void> {
 	const [command, ...rest] = args.trim().split(/\s+/).filter(Boolean);
 	if (command === undefined || command === "status") {
-		ctx.ui.notify(formatStatus(await manager.status(ctx.cwd)), "info");
+		ctx.ui.notify(formatStatus(await manager.status(root)), "info");
 		return;
 	}
 	if (command === "reload") {
@@ -34,8 +35,8 @@ async function handleLspCommand(manager: LspManager, args: string, ctx: Extensio
 	if (command === "diagnostics") {
 		const target = rest.join(" ").trim();
 		const entries = await manager.knownDiagnostics(
-			ctx.cwd,
-			target.length > 0 ? normalizeTarget(ctx.cwd, target) : undefined,
+			root,
+			target.length > 0 ? normalizeTarget(root, target) : undefined,
 		);
 		ctx.ui.notify(
 			formatDiagnostics(entries),
@@ -78,7 +79,7 @@ function formatDiagnostics(entries: Array<{ path: string; items: Array<{ severit
 }
 
 function normalizeTarget(cwd: string, target: string): string {
+	const path = lspPaths(cwd);
 	const absolute = path.resolve(cwd, target);
-	const relative = path.relative(cwd, absolute);
-	return relative === "" ? "." : relative.replace(/\\/g, "/");
+	return normalizeLogicalPath(path.relative(cwd, absolute), path);
 }

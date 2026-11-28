@@ -3,7 +3,7 @@ import type ignoreFactory from "ignore";
 import type { ExistingPathKind } from "../../contracts/path.ts";
 import type { VisibilityIntent } from "../../contracts/visibility.ts";
 import type { PathIdentity } from "../../kernel/access-policy.ts";
-import { NativeFileSystemError } from "../../platform/node/native-filesystem.ts";
+import { NativeFileSystemError } from "../../contracts/native.ts";
 
 export type VisibilitySourceType = "builtin" | "gitignore" | "piignore" | "config";
 

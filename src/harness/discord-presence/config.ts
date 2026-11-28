@@ -13,8 +13,8 @@ type LoadedConfig = Omit<DiscordPresenceConfig, "profiles"> & {
 	profiles: Record<string, Partial<PresenceProfileConfig>>;
 };
 
-export async function loadDiscordPresenceConfig(cwd: string): Promise<DiscordPresenceConfig> {
-	const loaded = await loadValidatedMergedConfig<LoadedConfig>(CONFIG_DEFINITIONS.discordPresence, cwd);
+export async function loadDiscordPresenceConfig(projectCwd: string | undefined): Promise<DiscordPresenceConfig> {
+	const loaded = await loadValidatedMergedConfig<LoadedConfig>(CONFIG_DEFINITIONS.discordPresence, projectCwd);
 	const raw = loaded.merged;
 	// 通用加载器已经完成合并，只修正 details 的整对象替换语义。
 	for (const layer of loaded.layers) {

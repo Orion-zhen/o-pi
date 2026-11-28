@@ -2,8 +2,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { TokenCounterScope } from "../token-counter.ts";
-import { discoverAgents, hasWriteCapability, resolveSubagentTools } from "./agents.ts";
-import { loadSubagentConfig } from "./config.ts";
+import { loadAgentCatalog, hasWriteCapability, resolveSubagentTools } from "./agents.ts";
 import { formatModelReference } from "./model.ts";
 import { exceedsTokenLimit, formatFileHandoff, formatResultForContext, persistResult } from "./output.ts";
 import { runPiProcess } from "./process.ts";
@@ -70,8 +69,7 @@ export function pendingSubagentResult(tasks: NonEmptyArray<SubagentTask>): Subag
 }
 
 async function executeTasks(params: SubagentToolParams, context: ExecutorContext): Promise<SubagentToolResult> {
-	const config = await loadSubagentConfig(context.cwd);
-	const discovery = discoverAgents(context.cwd, config);
+	const { config, agents, warnings } = await loadAgentCatalog(context.cwd, context.ssh);
 	const mode = resolveMode(params.tasks);
 	if (mode === "parallel" && params.tasks.length > config.maxParallelTasks) {
 		throw new SubagentExecutionError(`Too many parallel tasks (${params.tasks.length}). Max is ${config.maxParallelTasks}.`);
@@ -83,8 +81,8 @@ async function executeTasks(params: SubagentToolParams, context: ExecutorContext
 	};
 	const runId = createRunId();
 	const tasks = cloneTasks(params.tasks);
-	const details = (results: SubagentRunResult[]): SubagentDetails => ({ mode, runId, tasks, results, warnings: discovery.warnings });
-	const selections = mapNonEmpty(params.tasks, (task) => ({ task, agent: requireAgent(task.agent, discovery.agents) }));
+	const details = (results: SubagentRunResult[]): SubagentDetails => ({ mode, runId, tasks, results, warnings });
+	const selections = mapNonEmpty(params.tasks, (task) => ({ task, agent: requireAgent(task.agent, agents) }));
 	let forkContext: ForkExecutionContext | undefined;
 
 	try {
@@ -143,13 +141,14 @@ async function prepareTasks(
 		let inputForTask: PreparedTask["inputForTask"];
 		if (selection.contextMode === "fork") {
 			const { fork } = selection;
-			execution = { contextMode, cwd: fork.cwd, tools: [...fork.activeTools], model: formatModelReference(fork.model) };
+			execution = { contextMode, cwd: context.ssh?.workspace.root ?? fork.cwd, tools: [...fork.activeTools], model: formatModelReference(fork.model) };
 			inputForTask = (text) => ({
 				...input, contextMode: "fork", forkContext: fork, task: text,
 				assignment: formatForkAssignment(agent.body, text),
 			});
 		} else {
-			const cwd = await resolveCwd(task.cwd ?? context.cwd, context.cwd);
+			const root = context.ssh?.workspace.root ?? context.cwd;
+			const cwd = await resolveCwd(task.cwd ?? root, root, context.ssh);
 			const tools = resolveTools(agent, config, registeredTools);
 			const model = resolveModel(agent, config, context);
 			const isolated = { contextMode: "isolated" as const, cwd, tools, ...(model === undefined ? {} : { model }) };
@@ -189,6 +188,7 @@ async function executeOne(
 			onProgress(runningResult(base, attempts));
 		}
 		output = await runPiProcess(processInput, {
+			...(context.ssh && { remote: { target: `${context.ssh.workspace.host}:${base.cwd}`, trusted: context.ssh.trusted, hostCwd: context.cwd } }),
 			...(context.signal === undefined ? {} : { signal: context.signal }),
 			onUpdate: (progress) => onProgress(runningResult(base, attempts, progress)),
 		});
@@ -202,7 +202,7 @@ async function executeOne(
 		output: output.output,
 		...(output.stderr === "" ? {} : { stderr: output.stderr }),
 		durationMs: output.durationMs, usage: output.usage, events: output.events,
-	}, { cwd: base.cwd, runId: base.runId, index });
+	}, { cwd: base.cwd, runId: base.runId, index }, context.ssh?.workspace.native);
 }
 
 async function executeChain(
@@ -280,12 +280,13 @@ async function confirmIfNeeded(
 	if (!approved) throw new SubagentExecutionError(`Canceled write-capable agent: ${agent.name}`);
 }
 
-async function resolveCwd(input: string, workspace: string): Promise<string> {
-	const workspaceReal = await realpath(workspace);
-	const raw = path.isAbsolute(input) ? input : path.join(workspaceReal, input);
-	const target = await realpath(raw);
-	const relative = path.relative(workspaceReal, target);
-	if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+async function resolveCwd(input: string, workspace: string, ssh: ExecutorContext["ssh"]): Promise<string> {
+	const paths = ssh ? path.posix : path;
+	const workspaceReal = ssh ? workspace : await realpath(workspace);
+	const raw = paths.resolve(workspaceReal, input);
+	const target = ssh ? await ssh.workspace.native.realpath(raw) : await realpath(raw);
+	const relative = paths.relative(workspaceReal, target);
+	if (relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)) {
 		throw new SubagentExecutionError(`cwd escapes workspace: ${input}`);
 	}
 	return target;

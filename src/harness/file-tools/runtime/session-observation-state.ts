@@ -21,11 +21,11 @@ export function createPersistedObservationState(
 }
 
 export function readPersistedObservationState(
-	entries: readonly ObservationStateBranchEntry[],
+	entries: readonly ObservationStateBranchEntry[], customType = FILE_TOOLS_OBSERVATION_STATE,
 ): PersistedObservationState | undefined {
 	let state: PersistedObservationState | undefined;
 	for (const entry of entries) {
-		if (entry.type !== "custom" || entry.customType !== FILE_TOOLS_OBSERVATION_STATE) continue;
+		if (entry.type !== "custom" || entry.customType !== customType) continue;
 		const parsed = parseState(entry.data);
 		if (parsed !== undefined) state = parsed;
 	}

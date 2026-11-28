@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadedSkillsByName } from "../skill-context/state.ts";
-import { resolveSkillResourceLocator, type SkillResourceError } from "../skill-context/resources.ts";
+import { resolveSkillResourceLocator, type RemoteSkillSite, type SkillResourceError, type SkillResourceResolution } from "../skill-context/resources.ts";
 import { containsDynamicShellNode, decodeShellWord } from "../syntax-tree/bash.ts";
 import { POWERSHELL_GRAMMAR, TREE_SITTER_LANGUAGES } from "../syntax-tree/grammars.ts";
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../syntax-tree/parser.ts";
@@ -12,10 +12,27 @@ interface SkillWord { start: number; end: number; locator: string; usage?: "invo
 
 /** 按各自语法选择完整参数，两种 Shell 共用本次调用的技能授权和路径替换流程。 */
 export async function resolveShellSkillPaths(
-	shell: ShellName, command: string, session: Pick<ExtensionContext["sessionManager"], "getBranch">, signal?: AbortSignal,
-): Promise<{ kind: "resolved"; command: string } | SkillResourceError> {
-	if (!command.includes("skill://")) return { kind: "resolved", command };
-	const loads = loadedSkillsByName(session.getBranch());
+	shell: ShellName, { command, workdir }: { command: string; workdir?: string },
+	ctx: Pick<ExtensionContext, "sessionManager" | "isProjectTrusted">, signal?: AbortSignal, remote?: RemoteSkillSite,
+): Promise<{ kind: "resolved"; command: string; workdir: string | undefined } | SkillResourceError> {
+	const rewrite = command.includes("skill://");
+	if (!rewrite && !workdir?.startsWith("skill://")) return { kind: "resolved", command, workdir };
+	const loads = loadedSkillsByName(ctx.sessionManager.getBranch());
+	const site = remote && { realpathExisting: remote.realpathExisting, projectId: ctx.isProjectTrusted() ? remote.projectId : undefined };
+	const resolve = (locator: string) => resolveSkillResourceLocator(locator, loads, site, signal);
+	if (workdir?.startsWith("skill://")) {
+		const dir = await resolve(workdir);
+		if (dir.kind === "error") return dir;
+		workdir = dir.filePath;
+	}
+	if (!rewrite) return { kind: "resolved", command, workdir };
+	const script = await resolveCommand(shell, command, resolve, signal);
+	return typeof script === "string" ? { kind: "resolved", command: script, workdir } : script;
+}
+
+async function resolveCommand(shell: ShellName, command: string,
+	resolve: (locator: string) => Promise<SkillResourceResolution | SkillResourceError>, signal?: AbortSignal,
+): Promise<string | SkillResourceError> {
 	const bash = shell === "bash";
 	const tree = await parseSyntaxTree(bash ? TREE_SITTER_LANGUAGES.bash.grammar : POWERSHELL_GRAMMAR, command, signal);
 	const invalid = (message: string): SkillResourceError => ({ kind: "error", code: "invalid-locator", message, path: command });
@@ -28,7 +45,7 @@ export async function resolveShellSkillPaths(
 		return invalid("Shell skill path analysis exceeded its deadline.");
 	} finally { tree?.dispose(); }
 	if (!words.length) return invalid("A skill resource must be a complete static shell argument.");
-	const resources = await Promise.all(words.map(async (word) => ({ word, resource: await resolveSkillResourceLocator(word.locator, loads) })));
+	const resources = await Promise.all(words.map(async (word) => ({ word, resource: await resolve(word.locator) })));
 	signal?.throwIfAborted();
 	let cursor = 0, script = "";
 	for (const { word: { start, end, usage }, resource } of resources) {
@@ -40,7 +57,7 @@ export async function resolveShellSkillPaths(
 		script += command.slice(cursor, start) + (usage === "invoke" ? "& " : "") + quoted;
 		cursor = end;
 	}
-	return { kind: "resolved", command: script + command.slice(cursor) };
+	return script + command.slice(cursor);
 }
 
 const bashWordTypes = new Set(["raw_string", "string", "word"]);

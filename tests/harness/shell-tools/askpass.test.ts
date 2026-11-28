@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
+import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { withAskpass } from "../../../src/harness/shell-runtime/askpass.ts";
 
@@ -9,7 +10,7 @@ const options = { env: {}, onData: vi.fn() };
 const source = "exec /usr/bin/sudo -A -- echo 'a b'";
 
 async function sudoCommand(command: string, env: NodeJS.ProcessEnv) {
-	return (await buildBashApprovalRequest(command, { command, cwd: "/", env }, { askpass: true })).askpassCommand;
+	return (await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/", env }), { askpass: true })).askpassCommand;
 }
 
 describe.skipIf(process.platform === "win32")("sudo askpass", () => {
@@ -66,7 +67,7 @@ describe.skipIf(process.platform === "win32")("sudo askpass", () => {
 	it("只替换实际执行脚本的 sudo，不接管启动钩子或内嵌 sudo", async () => {
 		const command = "sudo cat skill://demo/notes.txt";
 		const script = "sudo cat '/skills/demo with space/notes.txt'";
-		const request = await buildBashApprovalRequest(command, { command: script, cwd: "/", env: {} }, { askpass: true });
+		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command: script, cwd: "/", env: {} }), { askpass: true });
 		expect(request.detail.command).toBe(command);
 		expect(request.askpassCommand).toBe("exec /usr/bin/sudo -A -- cat '/skills/demo with space/notes.txt'");
 		expect(await sudoCommand("sudo id", { BASH_ENV: "init.sh" })).toBeUndefined();

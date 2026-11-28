@@ -1,7 +1,8 @@
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { collectAncestorDirs, isPathInside, safeRealpath, uniqueResolvedPaths } from "../resource-paths.ts";
+import { relativePathWithin } from "../filesystem/kernel/access-policy.ts";
+import { collectAncestorDirs, safeRealpath, uniqueResolvedPaths } from "../resource-paths.ts";
 
 export interface PromptResourceDiscoveryOptions {
 	cwd: string;
@@ -20,7 +21,6 @@ export function discoverAgentsPromptPaths(options: PromptResourceDiscoveryOption
 }
 
 function loadPromptFilesFromDir(dir: string, containmentRoot: string | undefined): string[] {
-	if (!existsSync(dir)) return [];
 	const rootReal = containmentRoot === undefined ? undefined : safeRealpath(containmentRoot);
 	if (containmentRoot !== undefined && rootReal === undefined) return [];
 	let entries;
@@ -37,7 +37,7 @@ function loadPromptFilesFromDir(dir: string, containmentRoot: string | undefined
 		const filePath = path.join(dir, entry.name);
 		if (rootReal !== undefined) {
 			const real = safeRealpath(filePath);
-			if (real === undefined || !isPathInside(real, rootReal)) continue;
+			if (real === undefined || relativePathWithin(rootReal, real, path) === undefined) continue;
 		}
 		files.push(filePath);
 	}

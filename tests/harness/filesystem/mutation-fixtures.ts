@@ -11,7 +11,7 @@ import type {
 import type { TargetRef } from "../../../src/harness/filesystem/contracts/path.ts";
 import type { FilesystemPolicy } from "../../../src/harness/filesystem/contracts/policy.ts";
 import { FileSystemRuntime, type WorkspaceFileSystemLease } from "../../../src/harness/filesystem/runtime.ts";
-import type { NativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import type { NativeFileSystem } from "../../../src/harness/filesystem/contracts/native.ts";
 import { createVisibilityPolicy } from "./policy-fixture.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 import { expectFsOk } from "./fixtures.ts";

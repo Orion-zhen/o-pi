@@ -88,7 +88,7 @@ async function connectStdio(command: string, args: readonly string[], cwd: strin
 }
 
 async function connectTcp(host: string, port: number, timeoutMs: number): Promise<LspTransportConnection> {
-	const socket = net.createConnection({ host, port });
+	const socket = net.createConnection({ host, port, noDelay: true });
 	try {
 		await withTimeout(waitForSocket(socket), timeoutMs);
 	} catch (error) {

@@ -5,11 +5,13 @@ import { canPresent, type Presenter } from "../presentation.ts";
 import { loadApprovalGateConfig } from "../approval/config.ts";
 import { APPROVAL_STATUS_CHANNEL, type ApprovalStatusEvent } from "../approval/events.ts";
 import { createApprovalGate, type ApprovalOutcome } from "../approval/index.ts";
+import { bashExecutionInput } from "../approval/pi/bash.ts";
 import { buildFileApprovalRequest, buildWebFetchApprovalRequest, isApprovalToolCall, type ApprovalToolCall } from "../approval/pi/request.ts";
+import type { RemoteApprovalPaths } from "../approval/request/path.ts";
 import { buildPowerShellApprovalRequest } from "../approval/request/powershell.ts";
 import { buildBashApprovalRequest } from "../approval/request/bash/parse.ts";
 import type { ShellName } from "../shell-runtime/platform.ts";
-import { prepareShellCall, saveShellCall, type ShellParams } from "../shell-runtime/prepare.ts";
+import { prepareShellCall, saveShellCall, type RemoteShellWorkspace, type ShellParams } from "../shell-runtime/prepare.ts";
 import { evaluateShellGatePolicy } from "../approval/rules/policy.ts";
 import { approvalText, formatShellPolicyEvaluation, formatApprovalPrompt, finishApprovalChoice } from "../approval/presentation.ts";
 import type { SessionApprovalStore } from "../approval/rules/store.ts";
@@ -17,26 +19,36 @@ import type { ApprovalRequest } from "../approval/types.ts";
 import { preflightWebFetch } from "../web-tools/fetch/approval-preflight.ts";
 import { prepareReview } from "../approval/pi/review.ts";
 import { DENIED_ENTRY } from "../approval/pi/review-context.ts";
+import type { SshWorkspace } from "../ssh/workspace.ts";
+import type { SshFileRoutes } from "../ssh/file-routes.ts";
+import { isFailed } from "../file-tools/shared/result.ts";
 import type { Askpass } from "../shell-runtime/askpass.ts";
+
+interface ApprovalWorkspace extends RemoteShellWorkspace, RemoteApprovalPaths {
+	readonly bash: SshWorkspace["bash"];
+	readonly label: string;
+	readonly files: SshFileRoutes;
+}
 
 type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string | undefined; onApproved?: ((askpass?: Askpass) => void) | undefined } | { error: string };
 
-async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: ExtensionContext, sudoToolCallId?: string) {
-	const call = await prepareShellCall(shell, input, ctx);
+async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: ExtensionContext, sudoToolCallId?: string, target?: ApprovalWorkspace) {
+	const call = await prepareShellCall(shell, input, ctx, ctx.signal, target);
 	if (call.kind === "error") return { error: call.message };
 	if (shell === "powershell") {
 		const request = await buildPowerShellApprovalRequest(input.command, call, ctx.signal);
 		return { request, onApproved: () => saveShellCall(input, call) };
 	}
-	const request = await buildBashApprovalRequest(input.command, call, { askpass: sudoToolCallId !== undefined, signal: ctx.signal });
+	const askpass = !target && sudoToolCallId !== undefined && (process.platform === "linux" || process.platform === "darwin");
+	const request = await buildBashApprovalRequest(input.command, bashExecutionInput(call, target), { askpass, signal: ctx.signal });
 	const command = request.askpassCommand;
 	if (command === undefined) return { request, onApproved: () => saveShellCall(input, call) };
 	return { request, sudoToolCallId, onApproved: (askpass?: Askpass) => saveShellCall(input, askpass ? { ...call, command, askpass } : call) };
 }
 
-async function prepareApproval(event: ApprovalToolCall, ctx: ExtensionContext, interactive: boolean): Promise<PreparedApproval> {
+async function prepareApproval(event: ApprovalToolCall, ctx: ExtensionContext, interactive: boolean, target?: ApprovalWorkspace, mountKey?: string): Promise<PreparedApproval> {
 	switch (event.toolName) {
-		case "bash": case "powershell": return inspectShellCall(event.toolName, event.input, ctx, interactive ? event.toolCallId : undefined);
+		case "bash": case "powershell": return inspectShellCall(event.toolName, event.input, ctx, interactive ? event.toolCallId : undefined, target);
 		case "webfetch": {
 			const web = await preflightWebFetch(event.input);
 			if (!("target" in web)) return web;
@@ -44,7 +56,7 @@ async function prepareApproval(event: ApprovalToolCall, ctx: ExtensionContext, i
 			return { request, onApproved: web.grantPrivateAccess };
 		}
 		case "write":
-		case "edit": return { request: buildFileApprovalRequest(event, ctx.cwd) };
+		case "edit": return { request: buildFileApprovalRequest(event, target?.root ?? ctx.cwd, target, mountKey) };
 	}
 }
 
@@ -53,7 +65,7 @@ export type ApprovalPresenter = Presenter<(
 	ui: ExtensionUIContext, ...args: ApprovalPresentationArgs
 ) => Promise<ApprovalAnswer>>;
 
-export default function approvalGateExtension(pi: ExtensionAPI, present?: ApprovalPresenter, store?: SessionApprovalStore): void {
+export default function approvalGateExtension(pi: ExtensionAPI, present?: ApprovalPresenter, store?: SessionApprovalStore, target?: ApprovalWorkspace): void {
 	const gate = createApprovalGate(store);
 	pi.registerCommand("approval-check", {
 		description: "Explain the shell gate decision without executing the command.",
@@ -66,8 +78,8 @@ export default function approvalGateExtension(pi: ExtensionAPI, present?: Approv
 				return;
 			}
 			const [config, inspection] = await Promise.all([
-				loadApprovalGateConfig(),
-				inspectShellCall(shell, { command }, ctx),
+				loadApprovalGateConfig(target, ctx.signal),
+				inspectShellCall(shell, { command }, ctx, undefined, target),
 			]);
 			if ("error" in inspection) return ctx.ui.notify(inspection.error, "warning");
 			const evaluation = evaluateShellGatePolicy(inspection.request, config.tools.shell, { matchesAllowRule: () => false });
@@ -80,10 +92,18 @@ export default function approvalGateExtension(pi: ExtensionAPI, present?: Approv
 	});
 	pi.on("tool_call", async (event, ctx) => {
 		if (!isApprovalToolCall(event)) return;
-		const config = await loadApprovalGateConfig();
+		let workspace = event.toolName === "webfetch" ? undefined : target;
+		let mountKey: string | undefined;
+		if (target && (event.toolName === "write" || event.toolName === "edit")) {
+			const route = target.files.resolve(ctx, event.input.path);
+			if (isFailed(route)) return { block: true, reason: route.error.message };
+			if (route.host === target.files.localSkills) workspace = undefined;
+			mountKey = route.mount?.key;
+		}
+		const config = await loadApprovalGateConfig(workspace, ctx.signal);
 		if (!config.enabled) return;
 		const presenter = ctx.hasUI && canPresent(ctx, present) ? present : undefined;
-		const prepared = await prepareApproval(event, ctx, presenter !== undefined);
+		const prepared = await prepareApproval(event, ctx, presenter !== undefined, workspace, mountKey);
 		if ("error" in prepared) return { block: true, reason: prepared.error };
 
 		let requested = false;
@@ -101,7 +121,7 @@ export default function approvalGateExtension(pi: ExtensionAPI, present?: Approv
 						const review = prepareReview(ctx, config.ai_review, event.parentToolCallId ?? event.toolCallId, request, decision);
 						return presenter.show(ctx.ui, request, decision, options, { ...opts, ...(ctx.signal && { signal: ctx.signal }), review }, prepared.sudoToolCallId);
 					}
-					const choice = await ctx.ui.select(formatApprovalPrompt(request, decision), [...options], { ...opts, blockedKind: "permission" });
+					const choice = await ctx.ui.select((workspace ? `${workspace.label}:${request.cwd}\n` : "") + formatApprovalPrompt(request, decision), [...options], { ...opts, blockedKind: "permission" });
 					return finishApprovalChoice(choice, ctx.ui, opts);
 				} : undefined,
 			);
@@ -109,6 +129,7 @@ export default function approvalGateExtension(pi: ExtensionAPI, present?: Approv
 				if (config.ai_review.enabled && event.toolName !== "webfetch") pi.appendEntry(DENIED_ENTRY, event.toolCallId);
 				return { block: true, reason: outcome.reason };
 			}
+			if (mountKey !== undefined) target?.files.approve(event.input, mountKey);
 			prepared.onApproved?.(outcome.askpass);
 		} finally {
 			if (requested) {

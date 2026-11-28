@@ -19,6 +19,7 @@ export interface FileToolsHostOpenOptions {
 	readonly sessionId: string;
 	readonly signal?: AbortSignal;
 	readonly pathAccess?: FilesystemPathAccess;
+	readonly trustedRemote?: boolean;
 }
 
 export interface FileToolsInvocation {
@@ -33,13 +34,15 @@ export interface FileToolsInvocation {
 
 /** 统一拥有配置、文件系统、调用租约和会话观测。 */
 export class FileToolsHost {
-	private readonly config = new FileToolsConfigProvider();
-	private readonly filesystem = new FileSystemRuntime();
+	constructor(
+		private readonly filesystem = new FileSystemRuntime(),
+		private readonly config = new FileToolsConfigProvider(),
+	) {}
 	private readonly sessions = new Map<string, ObservationStore>();
 	private disposed = false;
 
 	restoreSession(sessionId: string, observations: readonly ObservationEntry[]): void {
-		this.sessions.set(sessionId, new ObservationStore(observations));
+		this.sessions.set(sessionId, new ObservationStore(observations, this.filesystem.platform));
 	}
 
 	sessionObservations(sessionId: string): readonly ObservationEntry[] {
@@ -73,7 +76,7 @@ export class FileToolsHost {
 		if (this.disposed) return hostClosed();
 		if (isAborted(options.signal)) return operationAborted();
 
-		const config = await this.config.load(options.cwd);
+		const config = await this.config.load(options.cwd, options.trustedRemote);
 		if (this.disposed) return hostClosed();
 		if (!config.ok) return fail("CONFIG_ERROR", config.error.message, config.error.details === undefined ? {} : { details: config.error.details });
 		if (isAborted(options.signal)) return operationAborted();
@@ -94,7 +97,7 @@ export class FileToolsHost {
 		const lease = opened.value;
 		let store = this.sessions.get(options.sessionId);
 		if (store === undefined) {
-			store = new ObservationStore();
+			store = new ObservationStore([], this.filesystem.platform);
 			this.sessions.set(options.sessionId, store);
 		}
 		observation = store.bind(lease);

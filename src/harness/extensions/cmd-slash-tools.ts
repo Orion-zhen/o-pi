@@ -4,8 +4,9 @@ import {
 } from "../tool-defaults/controller.ts";
 import { canPresent, type Presenter } from "../presentation.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { discoverAgents } from "../subagent/agents.ts";
-import { loadSubagentConfig } from "../subagent/config.ts";
+import type { SshExtensionSession } from "./ssh-workspace.ts";
+import { isSshSessionCwd } from "../ssh/session-cwd.ts";
+import { loadAgentCatalog } from "../subagent/agents.ts";
 import { sessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
 
 interface ToolSelectorModule {
@@ -20,22 +21,29 @@ interface ToolSelectorModule {
 }
 type ToolSelectorLoader = () => Promise<ToolSelectorModule>;
 
-/** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
-export function createToolsExtension({ loadTui, gui, bindController, startup = {} }: {
+export interface ToolSelectorPresentation {
 	loadTui?: ToolSelectorLoader;
 	gui?: Presenter<(controller: ToolSelectionController) => void>;
 	bindController?: (controller: ToolSelectionController) => void;
+}
+
+/** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
+export function createToolsExtension({ loadTui, gui, bindController, ssh, startup = {} }: ToolSelectorPresentation & {
 	startup?: ToolStartupOptions;
+	ssh?: SshExtensionSession | undefined;
 } = {}): (pi: ExtensionAPI) => void {
 	// 重载会更换扩展实例，但沿用同一个 sessionManager。不把尚未发送的选择写入历史。
 	const reloadTools = new WeakMap<ExtensionContext["sessionManager"], string[]>();
 	return function toolsExtension(pi: ExtensionAPI): void {
-		const controller = new ToolSelectionController(pi);
+		const platform = ssh?.workspace.platform;
+		const controller = new ToolSelectionController(pi, platform);
 		bindController?.(controller);
 
 		const refresh = async (ctx: ExtensionContext, selection: readonly string[]): Promise<void> => {
-			const config = await loadSubagentConfig(ctx.cwd);
-			controller.refresh(discoverAgents(ctx.cwd, config).agents.length > 0, selection);
+			const catalog = await loadAgentCatalog(ctx.cwd, ssh && {
+				workspace: ssh.workspace, trusted: isSshSessionCwd(ctx.cwd, ssh.localState) && ctx.isProjectTrusted(),
+			});
+			controller.refresh(catalog.agents.length > 0, selection, ctx.sessionManager);
 		};
 
 		pi.registerCommand("tools", {
@@ -80,9 +88,9 @@ export function createToolsExtension({ loadTui, gui, bindController, startup = {
 		pi.on("session_start", (event, ctx) => {
 			const selection = reloadTools.get(ctx.sessionManager);
 			reloadTools.delete(ctx.sessionManager);
-			return refresh(ctx, selection ?? sessionToolSelection(pi, startup, ctx.sessionManager.getBranch(), event.type));
+			return refresh(ctx, selection ?? sessionToolSelection(pi, startup, ctx.sessionManager.getBranch(), event.type, platform));
 		});
-		pi.on("session_tree", (event, ctx) => refresh(ctx, sessionToolSelection(pi, startup, ctx.sessionManager.getBranch(), event.type)));
+		pi.on("session_tree", (event, ctx) => refresh(ctx, sessionToolSelection(pi, startup, ctx.sessionManager.getBranch(), event.type, platform)));
 	};
 }
 

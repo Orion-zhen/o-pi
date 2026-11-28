@@ -1,9 +1,11 @@
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createWorkspaceNamespace, type WorkspaceNamespaceKernel } from "../../../src/harness/filesystem/kernel/namespace.ts";
-import { NativeFileSystemError, NodeNativeFileSystem, type NativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { NativeFileSystemError, type NativeFileSystem } from "../../../src/harness/filesystem/contracts/native.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 import { expectFsOk, overrideNativeFileSystem } from "./fixtures.ts";
 
@@ -21,13 +23,21 @@ beforeEach(async () => {
 });
 
 describe("workspace namespace platform boundaries", () => {
+	it("以两个点开头的普通名称仍保留工作区身份", async () => {
+		await writeFile(path.join(workspace, "..cache"), "cache");
+		const namespace = await openNamespace();
+		const file = expectFsOk(await namespace.paths.resolveExisting("..cache", { expected: "file", followFinalSymlink: false }));
+		expect(file.workspacePath).toBe("..cache");
+		expect(namespace.paths.relative(namespace.root, file)).toBe("..cache");
+	});
+
 	it.skipIf(process.platform === "win32")("keeps lexical workspace display when realpath uses a different spelling", async () => {
 		const realWorkspace = path.join(root, "real-workspace");
 		const lexicalWorkspace = path.join(root, "lexical-workspace");
 		await mkdir(realWorkspace);
 		await writeFile(path.join(realWorkspace, "a.txt"), "a");
 		await symlink(realWorkspace, lexicalWorkspace, "dir");
-		const opened = expectFsOk(await createWorkspaceNamespace({ workspaceRoot: lexicalWorkspace, blockedPaths: [] }));
+		const opened = expectFsOk(await createWorkspaceNamespace({ workspaceRoot: lexicalWorkspace, pathApi: path, homeDirectory: homedir(), blockedPaths: [], native: new NodeNativeFileSystem() }));
 		const file = expectFsOk(await opened.paths.resolveExisting(
 			path.join(lexicalWorkspace, "a.txt"),
 			{ expected: "file", followFinalSymlink: true },
@@ -190,7 +200,7 @@ async function openNamespace(options: {
 	return expectFsOk(await createWorkspaceNamespace({
 		workspaceRoot: workspace,
 		blockedPaths: options.blockedPaths ?? [],
-		...(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory }),
-		...(options.native === undefined ? {} : { native: options.native }),
+		pathApi: path, homeDirectory: options.homeDirectory ?? homedir(),
+		native: options.native ?? new NodeNativeFileSystem(),
 	}));
 }

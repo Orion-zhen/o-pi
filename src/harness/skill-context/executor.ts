@@ -1,5 +1,5 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { findSkillCandidate, loadSkill } from "./loader.ts";
+import { loadSkill } from "./loader.ts";
 import { hasCurrentDisclosure } from "./state.ts";
 import { SKILL_CONTEXT_ENTRY, type SkillCandidate, type SkillLoadEntry, type SkillLoadResult } from "./types.ts";
 
@@ -42,13 +42,14 @@ export async function executeSkillLoad(
 	pi: SkillEntryWriter,
 	input: ExecuteSkillLoadInput,
 ): Promise<SkillLoadResult> {
-	const candidate = findSkillCandidate(input.name, input.candidates);
+	const candidate = input.candidates.find(skill => skill.name === input.name);
 	if (candidate === undefined) throw new SkillLoadError("SKILL_NOT_FOUND", `skill "${input.name}" was not found.`);
 	if (input.loadedBy === "agent" && candidate.disableModelInvocation !== false) {
 		throw new SkillLoadError("SKILL_NOT_LOADABLE", `skill "${candidate.name}" disables model invocation.`);
 	}
 
 	const loaded = await loadSkill(candidate);
+	if (input.loadedBy === "agent" && loaded.disableModelInvocation) throw new SkillLoadError("SKILL_NOT_LOADABLE", `skill "${candidate.name}" disables model invocation.`);
 
 	const candidateEntry: SkillLoadEntry = {
 		name: loaded.name,
@@ -56,6 +57,7 @@ export async function executeSkillLoad(
 		root: loaded.root,
 		contentHash: loaded.contentHash,
 		scope: loaded.scope,
+		...(candidate.remote && { remoteWorkspace: candidate.remote.id }),
 		loadedBy: input.loadedBy,
 		loadedAt: new Date().toISOString(),
 		...(input.loadedBy === "agent" ? { toolCallId: input.toolCallId } : {}),

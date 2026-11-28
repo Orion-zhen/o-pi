@@ -1,4 +1,7 @@
-import type { WriteStream } from "node:fs";
+import { once } from "node:events";
+import { rmSync, type WriteStream } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { chmod, mkdir, open, rm } from "node:fs/promises";
 import { shellOutputDirectory } from "../storage/paths.ts";
 import { retainStoragePath } from "../storage/active.ts";
@@ -8,9 +11,9 @@ import { finished } from "node:stream/promises";
 import type { CapturedOutput, CapturedPreview } from "./types.ts";
 import { decodeUtf8Prefix, takeTailBytes, trimLeadingUtf8Continuation } from "./utf8.ts";
 
-interface CaptureOptions {
-	sessionId: string;
-	toolCallId: string;
+export type CaptureLocation = { sessionId: string; toolCallId: string } | { temporary: true };
+
+type CaptureOptions = CaptureLocation & {
 	maxCaptureBytes: number;
 	previewBytes: number;
 }
@@ -22,16 +25,25 @@ function logFailure(error: unknown): { full_output_error: string } {
 }
 
 async function openCaptureLog(options: CaptureOptions): Promise<OpenLog> {
-	const dir = path.join(shellOutputDirectory(), sanitizePathPart(options.sessionId));
-	await mkdir(dir, { recursive: true, mode: 0o700 });
-	await chmodForPlatform(dir, 0o700);
-	const logPath = path.join(dir, `${sanitizePathPart(options.toolCallId)}.log`);
-	const file = await open(logPath, "w", 0o600);
+	let logPath: string;
+	const temporary = "temporary" in options;
+	if (temporary) {
+		logPath = path.resolve(tmpdir(), "opi-output-" + randomUUID().replaceAll("-", ""));
+	} else {
+		const dir = path.join(shellOutputDirectory(), sanitizePathPart(options.sessionId));
+		await mkdir(dir, { recursive: true, mode: 0o700 });
+		await chmodForPlatform(dir, 0o700);
+		logPath = path.join(dir, `${sanitizePathPart(options.toolCallId)}.log`);
+	}
+	const file = await open(logPath, temporary ? "wx" : "w", 0o600);
+	// helper 被断线终止时，尚在写入的日志无法交给调用方。
+	const onExit = () => { try { rmSync(logPath, { force: true }); } catch { /* 进程已退出。 */ } };
+	if (temporary) process.once("exit", onExit);
 	try {
-		await chmodForPlatform(logPath, 0o600);
+		if (!temporary) await chmodForPlatform(logPath, 0o600);
 		const stream = file.createWriteStream();
 		// 写入可能在命令退出前失败，立即监听并保留诊断。
-		const release = retainStoragePath(logPath);
+		const release = temporary ? () => process.off("exit", onExit) : retainStoragePath(logPath);
 		const closed = finished(stream, { cleanup: true }).then(
 			() => ({ full_output_path: logPath }),
 			async (error: unknown) => {
@@ -41,6 +53,7 @@ async function openCaptureLog(options: CaptureOptions): Promise<OpenLog> {
 		).finally(release);
 		return { path: logPath, stream, closed };
 	} catch (error) {
+		if (temporary) process.off("exit", onExit);
 		await file.close().catch(() => undefined);
 		await rm(logPath, { force: true }).catch(() => undefined);
 		throw error;
@@ -92,6 +105,13 @@ export class OutputCapture {
 		}
 		this.appendHead(data);
 		this.appendTail(data);
+	}
+
+	/** 远端从管道主动拉取输出，磁盘较慢时可暂停读取；日志错误由 finish 返回。 */
+	async waitForLog(): Promise<void> {
+		if ("stream" in this.log && this.log.stream.writableNeedDrain && !this.log.stream.destroyed) {
+			await once(this.log.stream, "drain").catch(() => {});
+		}
 	}
 
 	liveText(maxBytes: number): string {

@@ -11,8 +11,8 @@ function alternatives(word: string): string[] {
 	return /^\{[^,{}]+(?:,[^,{}]+)+\}$/u.test(word) ? word.slice(1, -1).split(",") : [word];
 }
 
-function compilePrefix({ command: [program, ...words], exact, arg_globs }: CommandRule, nocase: boolean, exception = false) {
-	const sc = process.platform === "win32" && alternatives(program).every((name) => /^sc(?:\.exe)?$/iu.test(name));
+function compilePrefix({ command: [program, ...words], exact, arg_globs }: CommandRule, nocase: boolean, windows: boolean, exception = false) {
+	const sc = windows && alternatives(program).every((name) => /^sc(?:\.exe)?$/iu.test(name));
 	const matchesProgram = picomatch(program, { dot: true, nonegate: true, nocase: nocase || sc });
 	const glob = arg_globs?.map(matchPathGlob);
 	const groups = words.map(alternatives);
@@ -93,9 +93,9 @@ function compilePrefix({ command: [program, ...words], exact, arg_globs }: Comma
 
 export type Match = "definite" | "possible" | "none";
 
-export function matchCommand(rule: CommandRule, nocase: boolean): (views: CommandView[]) => Match {
-	const main = compilePrefix(rule, nocase);
-	const exclusions = rule.except?.map(command => compilePrefix({ command }, nocase, true)) ?? [];
+export function matchCommand(rule: CommandRule, nocase: boolean, windows: boolean): (views: CommandView[]) => Match {
+	const main = compilePrefix(rule, nocase, windows);
+	const exclusions = rule.except?.map(command => compilePrefix({ command }, nocase, windows, true)) ?? [];
 	return views => {
 		let result: Match = "none";
 		for (const view of views) {

@@ -41,7 +41,12 @@ export function registerExtension<TTool = CapturedExtensionTool>(
 			commands.set(name, options.handler as ExtensionHandler);
 		},
 		on: ((name: string, handler: ExtensionHandler) => {
-			handlers.set(name, handler);
+			const previous = handlers.get(name);
+			handlers.set(name, previous ? async (...args) => {
+				const result = await previous(...args);
+				if (name === "tool_call" && result && typeof result === "object" && "block" in result && result.block) return result;
+				return await handler(...args) ?? result;
+			} : handler);
 		}) as ExtensionAPI["on"],
 	};
 	extension(host as ExtensionAPI);

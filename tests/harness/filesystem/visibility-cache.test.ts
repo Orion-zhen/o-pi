@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { homedir } from "node:os";
 import path from "node:path";
 import { writeFile } from "node:fs/promises";
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
@@ -26,7 +27,7 @@ describe("visibility Git shared state", () => {
 		if (!(await hasGit())) return;
 		await execFileAsync("git", ["init"], { cwd: workspace });
 		await writeFile(path.join(workspace, "tracked.txt"), "tracked");
-		const loader = new GitTrackedFilesLoader(new NodeNativeFileSystem());
+		const loader = new GitTrackedFilesLoader(new NodeNativeFileSystem(), path);
 		try {
 			expect((await loader.load(workspace)).paths.has("tracked.txt")).toBe(false);
 			await execFileAsync("git", ["add", "tracked.txt"], { cwd: workspace });
@@ -44,7 +45,7 @@ describe("visibility Git shared state", () => {
 		if (!(await hasGit())) return;
 		await execFileAsync("git", ["init"], { cwd: workspace });
 		const shared = controlledGitNative(workspace);
-		const loader = new GitTrackedFilesLoader(shared.native);
+		const loader = new GitTrackedFilesLoader(shared.native, path);
 		const firstController = new AbortController();
 		const secondController = new AbortController();
 		const first = loader.load(workspace, firstController.signal);
@@ -64,7 +65,7 @@ describe("visibility Git shared state", () => {
 		}
 
 		const cleared = controlledGitNative(workspace);
-		const clearedLoader = new GitTrackedFilesLoader(cleared.native);
+		const clearedLoader = new GitTrackedFilesLoader(cleared.native, path);
 		const pending = clearedLoader.load(workspace);
 		await cleared.started.promise;
 		clearedLoader.clear();
@@ -79,11 +80,11 @@ describe("visibility Git shared state", () => {
 		await execFileAsync("git", ["init"], { cwd: workspace });
 		const controlled = controlledGitNative(workspace);
 		const namespace = expectFsOk(await createWorkspaceNamespace({
-			workspaceRoot: workspace,
+			workspaceRoot: workspace, pathApi: path, homeDirectory: homedir(),
 			blockedPaths: [],
 			native: controlled.native,
 		}));
-		const service = new WorkspaceVisibilityService(controlled.native);
+		const service = new WorkspaceVisibilityService(controlled.native, process.platform, path);
 		const pending = service.createOperations(
 			path.resolve(workspace),
 			createVisibilityPolicy({ ignore: { builtinProfile: "none" } }),

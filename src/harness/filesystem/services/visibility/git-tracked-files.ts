@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
-import path from "node:path";
+import type path from "node:path";
 import { promisify } from "node:util";
 
-import { NativeFileSystemError, type NativeFileSystem } from "../../platform/node/native-filesystem.ts";
+import { NativeFileSystemError, type NativeFileSystem } from "../../contracts/native.ts";
 import { SharedBuild } from "./shared-build.ts";
 
 const execFileAsync = promisify(execFile);
+export type RunGit = (args: string[], signal?: AbortSignal) => Promise<Buffer>;
+const localGit: RunGit = async (args, signal) => (await execFileAsync("git", args, { encoding: "buffer", maxBuffer: 20 * 1024 * 1024, ...(signal && { signal }) })).stdout;
 
 export interface GitTrackedFiles {
 	paths: ReadonlySet<string>;
@@ -25,10 +27,10 @@ export class GitTrackedFilesLoader {
 	private readonly pending = new Map<string, SharedBuild<GitCacheEntry>>();
 	private epoch = 0;
 
-	constructor(private readonly native: NativeFileSystem) {}
+	constructor(private readonly native: NativeFileSystem, private readonly paths: typeof path.posix, private readonly git: RunGit = localGit) {}
 
 	async load(workspaceRoot: string, signal?: AbortSignal): Promise<GitTrackedFiles> {
-		const marker = await this.fileFingerprint(path.join(workspaceRoot, ".git"), signal);
+		const marker = await this.fileFingerprint(this.paths.join(workspaceRoot, ".git"), signal);
 		const cached = this.cache.get(workspaceRoot);
 		if (cached?.marker === marker) {
 			const stateFingerprint = await this.filesFingerprint(cached.statePaths, signal);
@@ -65,10 +67,10 @@ export class GitTrackedFilesLoader {
 	}
 
 	private async refreshGitState(workspaceRoot: string, marker: string, signal?: AbortSignal): Promise<GitCacheEntry> {
-		const statePaths = await resolveGitStatePaths(workspaceRoot, signal);
+		const statePaths = await resolveGitStatePaths(this.git, workspaceRoot, signal);
 		const [paths, ignoreCase, stateFingerprint] = await Promise.allSettled([
-			readTrackedPaths(workspaceRoot, signal),
-			readIgnoreCase(workspaceRoot, signal),
+			readTrackedPaths(this.git, workspaceRoot, signal),
+			readIgnoreCase(this.git, workspaceRoot, signal),
 			this.filesFingerprint(statePaths, signal),
 		]);
 		if (paths.status === "rejected") throw paths.reason;
@@ -97,12 +99,9 @@ export class GitTrackedFilesLoader {
 	}
 }
 
-async function resolveGitStatePaths(workspaceRoot: string, signal?: AbortSignal): Promise<string[]> {
+async function resolveGitStatePaths(git: RunGit, workspaceRoot: string, signal?: AbortSignal): Promise<string[]> {
 	try {
-		const { stdout } = await execFileAsync("git", ["--no-optional-locks", "-C", workspaceRoot, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "config"], {
-			encoding: "utf8",
-			...(signal === undefined ? {} : { signal }),
-		});
+		const stdout = (await git(["--no-optional-locks", "-C", workspaceRoot, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "config"], signal)).toString();
 		return stdout.split(/\r?\n/u).filter((value) => value.length > 0);
 	} catch (error) {
 		throwIfAborted(error, signal, workspaceRoot);
@@ -110,13 +109,9 @@ async function resolveGitStatePaths(workspaceRoot: string, signal?: AbortSignal)
 	}
 }
 
-async function readTrackedPaths(workspaceRoot: string, signal?: AbortSignal): Promise<ReadonlySet<string>> {
+async function readTrackedPaths(git: RunGit, workspaceRoot: string, signal?: AbortSignal): Promise<ReadonlySet<string>> {
 	try {
-		const { stdout } = await execFileAsync("git", ["--no-optional-locks", "-C", workspaceRoot, "ls-files", "-z"], {
-			encoding: "buffer",
-			maxBuffer: 20 * 1024 * 1024,
-			...(signal === undefined ? {} : { signal }),
-		});
+		const stdout = await git(["--no-optional-locks", "-C", workspaceRoot, "ls-files", "-z"], signal);
 		return new Set(stdout.toString("utf8").split("\0").filter((entry) => entry !== ""));
 	} catch (error) {
 		throwIfAborted(error, signal, workspaceRoot);
@@ -124,12 +119,9 @@ async function readTrackedPaths(workspaceRoot: string, signal?: AbortSignal): Pr
 	}
 }
 
-async function readIgnoreCase(workspaceRoot: string, signal?: AbortSignal): Promise<boolean | undefined> {
+async function readIgnoreCase(git: RunGit, workspaceRoot: string, signal?: AbortSignal): Promise<boolean | undefined> {
 	try {
-		const { stdout } = await execFileAsync("git", ["--no-optional-locks", "-C", workspaceRoot, "config", "--get", "core.ignoreCase"], {
-			encoding: "utf8",
-			...(signal === undefined ? {} : { signal }),
-		});
+		const stdout = (await git(["--no-optional-locks", "-C", workspaceRoot, "config", "--get", "core.ignoreCase"], signal)).toString();
 		const value = stdout.trim().toLowerCase();
 		if (value === "true") return true;
 		if (value === "false") return false;

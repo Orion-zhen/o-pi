@@ -1,9 +1,17 @@
-import * as os from "os";
-import { parseFrontmatter, type BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
-import { discoverAgents } from "../subagent/agents.ts";
-import { loadSubagentConfig } from "../subagent/config.ts";
+import { release } from "node:os";
+import { parseFrontmatter, type NormalizedBuildSystemPromptOptions as PromptOptions, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SshAgentContext } from "../subagent/types.ts";
+import { loadAgentCatalog } from "../subagent/agents.ts";
 import { loadForkSystemPrompt } from "../subagent/session-context.ts";
 import { collectModelInvocableSkillIndex } from "../skill-context/loader.ts";
+import type { RemoteProjectSkills } from "../skill-context/remote-project.ts";
+import { formatProjectContext } from "./project-context.ts";
+import { escapeXml, normalizeLineEndings } from "./render.ts";
+
+export interface PromptWorkspace {
+	readonly root: string;
+	prepare(options: PromptOptions, ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">): Promise<PromptOptions>;
+}
 
 type SkillIndex = Array<{ name: string; description: string }>;
 
@@ -15,24 +23,25 @@ const SKILL_POLICY = [
 
 /** 使用 Pi 的命名段落持久化提示词，避免每轮强制替换 leading prompt。 */
 function promptOptions(
-	options: BuildSystemPromptOptions,
+	options: PromptOptions,
 	preamble: string,
 	skills: SkillIndex,
+	platform: NodeJS.Platform,
 	extraSections: Record<string, string> = {},
-): BuildSystemPromptOptions {
-	const cwd = options.cwd.replace(/\\/g, "/");
+): PromptOptions {
+	const cwd = platform === "win32" ? options.cwd.replaceAll("\\", "/") : options.cwd;
 	const sections: Record<string, string> = { ...options.sections };
-	if (options.selectedTools?.length) sections.tool_policy = formatToolPolicy(options);
-	if (options.selectedTools?.includes("skill") && skills.length > 0) {
+	if (options.selectedTools.length) sections.tool_policy = formatToolPolicy(options);
+	if (options.selectedTools.includes("skill") && skills.length > 0) {
 		sections.skill_policy = SKILL_POLICY;
 		sections.skills = formatSkillIndex(skills);
 	}
-	const append = options.appendSystemPrompt?.trim();
+	const append = options.appendSystemPrompt.trim();
 	if (append) sections.append_system_prompt = normalizeLineEndings(append);
-	if (options.contextFiles?.length) sections.project_context = formatProjectContext(options.contextFiles, cwd);
+	if (options.contextFiles.length) sections.project_context = formatProjectContext(options.contextFiles, cwd, platform);
 	Object.assign(sections, extraSections);
 	// Pi 固定生成 cwd 段落，用同一段承载运行时信息，避免重复工作目录。
-	sections.cwd = `Date: ${formatLocalDate(new Date())}\nOS: ${escapeXml(getSystemInfo())}\nWorkspace: ${escapeXml(cwd)}`;
+	sections.cwd = `Date: ${formatLocalDate(new Date())}\nOS: ${escapeXml(getSystemInfo(platform))}\nWorkspace: ${escapeXml(cwd)}`;
 	return {
 		...options,
 		customPrompt: preamble,
@@ -43,13 +52,13 @@ function promptOptions(
 	};
 }
 
-function mainRole(options: BuildSystemPromptOptions): string {
+function mainRole(options: PromptOptions): string {
 	return options.customPrompt
 		? `<custom_prompt>\n${normalizeLineEndings(options.customPrompt)}\n</custom_prompt>`
 		: ROLE;
 }
 
-function subagentRole(options: BuildSystemPromptOptions): string {
+function subagentRole(options: PromptOptions): string {
 	if (!options.customPrompt) throw new Error("Subagent Agent Markdown is required.");
 	const { body } = parseFrontmatter(normalizeLineEndings(options.customPrompt));
 	return [
@@ -60,13 +69,13 @@ function subagentRole(options: BuildSystemPromptOptions): string {
 	].join("\n");
 }
 
-function formatToolPolicy(options: BuildSystemPromptOptions): string {
+function formatToolPolicy(options: PromptOptions): string {
 	const rules = [
 		"Use the narrowest suitable tool.",
 		"Parallelize independent tool calls. Sequence dependent calls.",
 		"Retrieve again only if context is incomplete or stale.",
-		...(options.selectedTools ?? []).flatMap((name) => options.toolGuidelines?.[name] ?? []),
-		...(options.promptGuidelines ?? []),
+		...options.selectedTools.flatMap((name) => options.toolGuidelines[name] ?? []),
+		...options.promptGuidelines,
 	].map((rule) => rule.trim()).filter(Boolean);
 	return [...new Set(rules)].map((rule) => `- ${rule}`).join("\n");
 }
@@ -75,64 +84,30 @@ function formatSkillIndex(skills: SkillIndex): string {
 	return skills.map(({ name, description }) => `- ${name}: ${escapeXml(description.replace(/\s+/g, " ").trim())}`).join("\n");
 }
 
-function formatProjectContext(files: NonNullable<BuildSystemPromptOptions["contextFiles"]>, cwd: string): string {
-	return files.map(({ path, content }) => {
-		const relative = path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
-		return `<file path="${escapeXml(relative.replace(/\\/g, "/"))}">\n${normalizeLineEndings(content).trim()}\n</file>`;
-	}).join("\n\n");
-}
-
-function getSystemInfo(): string {
-	const type = os.type();
-	const release = os.release();
-	if (type === "Linux") return "Linux";
-	if (type === "Darwin") return `macOS ${release.split(".")[0]}`;
-	if (type === "Windows_NT") return `Windows ${release}`;
-	return `${type} ${release}`;
+function getSystemInfo(platform: NodeJS.Platform): string {
+	if (platform === "linux") return "Linux";
+	if (platform === "darwin") return `macOS ${release().split(".")[0]}`;
+	if (platform === "win32") return `Windows ${release()}`;
+	return `${platform} ${release()}`;
 }
 
 function formatLocalDate(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function escapeXml(value: string): string {
-	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-function normalizeLineEndings(value: string): string {
-	return value.replace(/\r\n?/g, "\n");
-}
-
-async function runtimePromptOptions(options: BuildSystemPromptOptions, cwd: string, subagentToolAvailable: boolean): Promise<BuildSystemPromptOptions> {
+export async function prepareRuntimePrompt(options: PromptOptions, cwd: string, remote?: { ssh: SshAgentContext; project: RemoteProjectSkills | undefined }): Promise<PromptOptions> {
 	if (process.env.PI_SUBAGENT_FORK === "1") {
 		const file = process.env.PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE;
 		if (!file) throw new Error("fork setup error: PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE is unavailable");
 		// fork 必须逐字继承父请求，不按子进程环境重建指令。
 		return { ...options, forceSystemPrompt: await loadForkSystemPrompt(file) };
 	}
-	if (process.env.PI_SUBAGENT_CHILD === "1") return promptOptions(options, subagentRole(options), []);
+	const platform = remote ? "linux" : process.platform;
+	if (process.env.PI_SUBAGENT_CHILD === "1") return promptOptions(options, subagentRole(options), [], platform);
 	const extraSections: Record<string, string> = {};
-	if (subagentToolAvailable) {
-		const config = await loadSubagentConfig(cwd);
-		const { agents } = discoverAgents(cwd, config);
+	if (options.selectedTools.includes("subagent")) {
+		const { agents } = await loadAgentCatalog(cwd, remote?.ssh);
 		if (agents.length > 0) extraSections.subagents = agents.map((agent) => `- ${agent.name}: ${agent.description}`).join("\n");
 	}
-	return promptOptions(options, mainRole(options), collectModelInvocableSkillIndex(options), extraSections);
-}
-
-/** 首次输入前预览合成结果。段落顺序与 Pi 的 customPrompt + cwd + sections 一致。 */
-export async function buildRuntimeSystemPrompt(options: BuildSystemPromptOptions, cwd: string, subagentToolAvailable = true): Promise<string> {
-	const prepared = await runtimePromptOptions(options, cwd, subagentToolAvailable);
-	if (prepared.forceSystemPrompt !== undefined) return prepared.forceSystemPrompt;
-	const sections = { cwd: prepared.cwd, ...prepared.sections };
-	return [prepared.customPrompt, ...Object.entries(sections).filter(([, value]) => value.length > 0)
-		.map(([name, value]) => `<${name}>\n${value}\n</${name}>`)].filter(Boolean).join("\n\n");
-}
-
-export async function configureAgentSystemPrompt(input: {
-	options: BuildSystemPromptOptions;
-	cwd: string;
-	activeTools: readonly string[];
-}): Promise<void> {
-	Object.assign(input.options, await runtimePromptOptions(input.options, input.cwd, input.activeTools.includes("subagent")));
+	return promptOptions(options, mainRole(options), collectModelInvocableSkillIndex(options.skills, remote?.project, remote?.ssh.trusted), platform, extraSections);
 }

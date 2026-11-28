@@ -1,14 +1,15 @@
+import { posix } from "node:path";
 import { readFileSync } from "node:fs";
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	loadValidatedMergedConfig,
 } from "../config-loader.ts";
-import { resolvePathGlobs } from "./rules/path-match.ts";
+import { approvalGlobDirectory, resolvePathGlobs, type RemoteGlobVariables } from "./rules/path-match.ts";
 import { agentSchemaPath } from "../runtime/paths.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";
 import type {
-	ApprovalGateConfig, CommandRule, FileFact, NetworkFact, ShellCommandPrefix, ShellFactSettings,
+	ApprovalGateConfig, CommandRule, PathGlob, FileFact, NetworkFact, ShellCommandPrefix, ShellFactSettings,
 	ShellPolicyCombination, ShellPolicyCommandMatcher, ShellPolicyFact, ShellScope, ToolPolicy,
 } from "./types.ts";
 
@@ -30,12 +31,28 @@ interface ConfigFile extends Omit<ApprovalGateConfig, "tools"> {
 	};
 }
 
-export async function loadApprovalGateConfig(): Promise<ApprovalGateConfig> {
-	const loaded = await loadValidatedMergedConfig(CONFIG_DEFINITIONS.approvalGate, process.cwd());
-	return compileConfig(loaded.merged);
+interface RemoteApprovalEnvironment {
+	homeDirectory: string;
+	bash: { readEnvironment(names: readonly string[], signal?: AbortSignal): Promise<NodeJS.ProcessEnv> };
 }
 
-function compileConfig(value: unknown): ApprovalGateConfig {
+export async function loadApprovalGateConfig(target?: RemoteApprovalEnvironment, signal?: AbortSignal): Promise<ApprovalGateConfig> {
+	const loaded = await loadValidatedMergedConfig(CONFIG_DEFINITIONS.approvalGate, process.cwd());
+	if (!target) return compileConfig(loaded.merged, resolvePathGlobs, process.platform);
+	const bindings: Array<[name: string, glob: PathGlob]> = [];
+	const variables: RemoteGlobVariables = { homeDirectory: target.homeDirectory, bind: (name, glob) => { bindings.push([name, glob]); } };
+	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), "linux");
+	if (bindings.length) {
+		const names = new Set(bindings.map(([name]) => name));
+		const env = await target.bash.readEnvironment([...names], signal);
+		for (const [name, glob] of bindings) glob.directory = approvalGlobDirectory(name, env[name], posix);
+	}
+	return config;
+}
+
+type ResolveGlobs = (patterns: string[], use: "path" | "argument") => ReturnType<typeof resolvePathGlobs>;
+
+function compileConfig(value: unknown, globs: ResolveGlobs, platform: NodeJS.Platform): ApprovalGateConfig {
 	validateComplete ??= completeSchemaValidator();
 	if (!validateComplete.check(value)) {
 		throw new ConfigError("approval-gate merged config does not match schema.", { errors: validateComplete.errors(value) });
@@ -44,16 +61,16 @@ function compileConfig(value: unknown): ApprovalGateConfig {
 	return {
 		...file,
 		tools: {
-			write: compileTool(file.tools.write, compileFileFact),
-			edit: compileTool(file.tools.edit, compileFileFact),
+			write: compileTool(file.tools.write, fact => compileFileFact(fact, globs)),
+			edit: compileTool(file.tools.edit, fact => compileFileFact(fact, globs)),
 			webfetch: compileTool(file.tools.webfetch, fact => fact),
-			shell: compileShellPolicy(file.tools.shell),
+			shell: compileShellPolicy(file.tools.shell, globs, platform),
 		},
 	};
 }
 
-function compileFileFact(fact: FileFact<string>): FileFact {
-	return "path_globs" in fact ? { ...fact, path_globs: resolvePathGlobs(fact.path_globs, "path") } : fact;
+function compileFileFact(fact: FileFact<string>, globs: ResolveGlobs): FileFact {
+	return "path_globs" in fact ? { ...fact, path_globs: globs(fact.path_globs, "path") } : fact;
 }
 
 function compileTool<F extends object, R>(file: ToolPolicy<F | false>, compileFact: (fact: F) => R): ToolPolicy<R> {
@@ -64,22 +81,22 @@ function compileTool<F extends object, R>(file: ToolPolicy<F | false>, compileFa
 	return { default_action: file.default_action, facts };
 }
 
-function compileCommand(rule: CommandRule<string>): CommandRule {
+function compileCommand(rule: CommandRule<string>, globs: ResolveGlobs): CommandRule {
 	const { arg_globs, ...prefix } = rule;
-	return arg_globs ? { ...rule, arg_globs: resolvePathGlobs(arg_globs, "argument") } : prefix;
+	return arg_globs ? { ...rule, arg_globs: globs(arg_globs, "argument") } : prefix;
 }
 
-function compileMatcher(classifier: string, { shell, platform, ...rule }: ConfigMatcher): ShellPolicyCommandMatcher | undefined {
-	if (platform !== undefined && platform !== process.platform) return;
+function compileMatcher(classifier: string, { shell, platform, ...rule }: ConfigMatcher, globs: ResolveGlobs, target: NodeJS.Platform): ShellPolicyCommandMatcher | undefined {
+	if (platform !== undefined && platform !== target) return;
 	const scope = shell ? { classifier, shell } : { classifier };
 	if ("pipeline" in rule) {
-		const pipeline = rule.pipeline.map(stage => "command" in stage ? compileCommand(stage) : { command: stage });
+		const pipeline = rule.pipeline.map(stage => "command" in stage ? compileCommand(stage, globs) : { command: stage });
 		return { ...scope, pipeline };
 	}
-	return { ...scope, ...compileCommand(rule) };
+	return { ...scope, ...compileCommand(rule, globs) };
 }
 
-function compileShellPolicy(file: ShellPolicyFile): ApprovalGateConfig["tools"]["shell"] {
+function compileShellPolicy(file: ShellPolicyFile, globs: ResolveGlobs, platform: NodeJS.Platform): ApprovalGateConfig["tools"]["shell"] {
 	const facts: Record<string, ShellPolicyFact> = {};
 	for (const [factId, fact] of Object.entries(file.facts)) {
 		if (fact === false) continue;
@@ -87,10 +104,10 @@ function compileShellPolicy(file: ShellPolicyFile): ApprovalGateConfig["tools"][
 		const commands: ShellPolicyCommandMatcher[] = [];
 		for (const [classifier, rule] of Object.entries(rules)) {
 			if (rule === false) continue;
-			const matcher = compileMatcher(classifier, rule);
+			const matcher = compileMatcher(classifier, rule, globs, platform);
 			if (matcher) commands.push(matcher);
 		}
-		facts[factId] = { ...settings, commands, ...(path_globs && { path_globs: resolvePathGlobs(path_globs, "path") }) };
+		facts[factId] = { ...settings, commands, ...(path_globs && { path_globs: globs(path_globs, "path") }) };
 	}
 	const combinations: Record<string, ShellPolicyCombination> = {};
 	for (const [name, combination] of Object.entries(file.combinations)) {
@@ -102,7 +119,7 @@ function compileShellPolicy(file: ShellPolicyFile): ApprovalGateConfig["tools"][
 		}
 		if (combination.all.every((id) => Object.hasOwn(facts, id))) combinations[name] = combination;
 	}
-	return { default_action: file.default_action, facts, combinations };
+	return { default_action: file.default_action, facts, combinations, ...(platform === "win32" && { windows: true }) };
 }
 
 /** 覆盖层允许只修改部分字段，合并后则要求所有运行时必需字段存在。 */

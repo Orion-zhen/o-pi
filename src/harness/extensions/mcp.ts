@@ -1,5 +1,7 @@
-import { createMcpExtension, type ExtensionFactory, type McpExtensionOptions, type ToolInfo } from "@earendil-works/pi-coding-agent";
-import { isSearchableTool } from "../tool-search/loadout.ts";
+import { createMcpExtension, getAgentDir, type ExtensionFactory, type McpExtensionOptions, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import { mcpNamespace } from "@earendil-works/pi-mcp";
+import { loadMcpConfig } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
+import { isSearchableTool, pendingMcpNamespaces } from "../tool-search/loadout.ts";
 
 /** 从实际开放的 MCP 工具生成摘要，不复制连接状态，也不解析上游提示词。 */
 function serverSummary(tools: readonly ToolInfo[]): string {
@@ -23,14 +25,39 @@ function serverSummary(tools: readonly ToolInfo[]): string {
 /** 三端复用原生 MCP，仅接管发现入口和模型可见摘要。 */
 export function createModeMcpExtension(options: McpExtensionOptions = {}): ExtensionFactory {
 	return (pi) => {
-		createMcpExtension(options)({
+		// 首轮不会等间接工具连接。记录配置中仍未发布工具的服务，搜索时由 SDK 等待。
+		const undiscovered = new Set<string>();
+		createMcpExtension({
+			...options,
+			loadConfig(ctx) {
+				const loaded = options.loadConfig?.(ctx) ?? loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted: ctx.isProjectTrusted() });
+				const servers = new Map([...pi.getMcpServers(), ...loaded.servers].map(({ name, config }) => [mcpNamespace(name), config]));
+				undiscovered.clear();
+				for (const [name, config] of servers) {
+					if (config.enabled === false) continue;
+					const exposures = [config.exposure ?? "codemode", ...Object.values(config.toolExposure ?? {})];
+					if (exposures.some(exposure => exposure === "codemode" || exposure === "deferred")) undiscovered.add(name);
+				}
+				pendingMcpNamespaces.set(ctx.sessionManager, undiscovered);
+				return loaded;
+			},
+		})({
 			...pi,
+			registerTool(tool) {
+				if (tool.namespace) undiscovered.delete(tool.namespace.name);
+				pi.registerTool(tool);
+			},
 			setActiveTools(names) {
 				// MCP 只能改变自己的工具集合，不能将普通会话切换为脚本模式。
 				const active = pi.getActiveTools();
 				pi.setActiveTools(names.filter((name) => (name !== "codemode" && name !== "tool_search") || active.includes(name)));
 			},
 		});
+		pi.on("tool_call", (event, ctx) => {
+			// 原生搜索钩子已等完所有连接；空目录和连接失败的服务也已尝试。
+			if (event.toolName === "tool_search" && !ctx.signal?.aborted) undiscovered.clear();
+		});
+		pi.on("session_shutdown", () => { undiscovered.clear(); });
 		pi.on("before_agent_start", (event) => {
 			const summary = serverSummary(pi.getAllTools());
 			if (summary) event.systemPromptOptions.sections.mcp_servers = summary;

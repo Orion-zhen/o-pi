@@ -1,10 +1,11 @@
+import os from "node:os";
 import path from "node:path";
 import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import type { ShellParams } from "../../shell-runtime/prepare.ts";
 import type { WriteParams } from "../../file-tools/write/types.ts";
 import type { EditParams } from "../../file-tools/edit/types.ts";
 import { resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts";
-import { isSystemTemporaryDescendant, rulePath } from "../request/path.ts";
+import { isSystemTemporaryDescendant, rulePath, type RemoteApprovalPaths } from "../request/path.ts";
 import type { ApprovalUnit, SingleTargetRequest, WebFetchTarget } from "../types.ts";
 
 export type ApprovalToolCall = Pick<ToolCallEvent, "type" | "toolCallId"> & (
@@ -20,14 +21,16 @@ export function isApprovalToolCall(event: ToolCallEvent): event is ToolCallEvent
 	return event.toolName === "bash" || event.toolName === "powershell" || event.toolName === "write" || event.toolName === "edit" || event.toolName === "webfetch";
 }
 
-export function buildFileApprovalRequest(event: Extract<ApprovalToolCall, { toolName: "write" | "edit" }>, cwd: string): SingleTargetRequest {
+export function buildFileApprovalRequest(event: Extract<ApprovalToolCall, { toolName: "write" | "edit" }>, cwd: string, remote?: RemoteApprovalPaths, mountKey?: string): SingleTargetRequest {
 	const input = event.input.path;
-	cwd = rulePath(path.resolve(cwd));
-	const target = input.startsWith("skill://") ? input : rulePath(resolveNativeInputPath(cwd, input));
+	const paths = remote ? path.posix : path;
+	const temporary = remote?.isTemporaryPath ?? isSystemTemporaryDescendant;
+	cwd = rulePath(paths.resolve(cwd), paths);
+	const target = input.startsWith("skill://") ? input : rulePath(resolveNativeInputPath(cwd, input, remote?.homeDirectory ?? os.homedir(), paths), paths);
 	const unit: ApprovalUnit = {
 		action: event.toolName === "write" ? "write_file" : "edit_file",
-		target: { kind: "path", value: target },
-		...(isSystemTemporaryDescendant(target) && { effect_scope: "temporary" }),
+		target: { kind: "path", value: target, ...(mountKey !== undefined && { mountKey }) },
+		...(temporary(target) && { effect_scope: "temporary" }),
 		remember: true,
 	};
 	return event.toolName === "write"

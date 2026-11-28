@@ -1,5 +1,4 @@
-import os from "node:os";
-import path from "node:path";
+import type path from "node:path";
 
 export interface PathIdentity {
 	readonly displayPath: string;
@@ -13,13 +12,13 @@ export type AccessCheckPhase = "lexical" | "canonical" | "parent";
 export class CompiledPathRuleMatcher {
 	private readonly rules: readonly CompiledRule[];
 
-	constructor(rules: readonly string[], homeDirectory = os.homedir()) {
-		this.rules = rules.map((rule) => compileRule(rule, homeDirectory));
+	constructor(rules: readonly string[], homeDirectory: string, private readonly paths: typeof path.posix) {
+		this.rules = rules.map((rule) => compileRule(rule, homeDirectory, paths));
 	}
 
 	match(identity: PathIdentity): string | undefined {
 		if (this.rules.length === 0) return undefined;
-		const normalized = normalizeIdentity(identity);
+		const normalized = normalizeIdentity(identity, this.paths);
 		for (const rule of this.rules) {
 			if (rule.path.length > 0 && identityMatchesRule(normalized, rule)) return rule.source;
 		}
@@ -34,11 +33,11 @@ interface CompiledRule {
 	readonly directory: boolean;
 }
 
-function compileRule(rule: string, homeDirectory: string): CompiledRule {
-	const expanded = expandHomePath(rule, homeDirectory);
+function compileRule(rule: string, homeDirectory: string, paths: typeof path.posix): CompiledRule {
+	const expanded = expandHomePath(rule, homeDirectory, paths);
 	const directory = /[\\/]$/u.test(expanded);
-	const absolute = path.isAbsolute(expanded);
-	const normalized = normalizePath(expanded).replace(/\/+$/u, "");
+	const absolute = paths.isAbsolute(expanded);
+	const normalized = normalizePath(expanded, paths).replace(/\/+$/u, "");
 	return {
 		source: rule,
 		path: absolute ? normalized : normalized.replace(/^\/+/, ""),
@@ -53,11 +52,11 @@ interface NormalizedPathIdentity {
 	readonly workspacePath?: string;
 }
 
-function normalizeIdentity(identity: PathIdentity): NormalizedPathIdentity {
+function normalizeIdentity(identity: PathIdentity, paths: typeof path.posix): NormalizedPathIdentity {
 	return {
-		displayPath: normalizePath(identity.displayPath),
-		absolutePath: normalizePath(identity.absolutePath),
-		...(identity.workspacePath === undefined ? {} : { workspacePath: normalizePath(identity.workspacePath) }),
+		displayPath: normalizePath(identity.displayPath, paths),
+		absolutePath: normalizePath(identity.absolutePath, paths),
+		...(identity.workspacePath === undefined ? {} : { workspacePath: normalizePath(identity.workspacePath, paths) }),
 	};
 }
 
@@ -76,20 +75,27 @@ function matchCandidate(candidate: string, rule: string, directory: boolean): bo
 	return directory && candidate.includes(`/${rule}/`);
 }
 
-export function expandHomePath(value: string, homeDirectory = os.homedir()): string {
+export function expandHomePath(value: string, homeDirectory: string, paths: typeof path.posix): string {
 	if (value === "~") return homeDirectory;
-	if (value.startsWith("~/") || value.startsWith("~\\")) return path.join(homeDirectory, value.slice(2));
+	if (value.startsWith("~/") || paths.sep === "\\" && value.startsWith("~\\")) return paths.join(homeDirectory, value.slice(2));
 	return value;
 }
 
-export function resolveNativeInputPath(cwd: string, inputPath: string, homeDirectory = os.homedir()): string {
-	return path.resolve(cwd, expandHomePath(inputPath, homeDirectory));
+export function resolveNativeInputPath(cwd: string, inputPath: string, homeDirectory: string, paths: typeof path.posix): string {
+	return paths.resolve(cwd, expandHomePath(inputPath, homeDirectory, paths));
 }
 
-export function normalizeLogicalPath(value: string): string {
-	return value === "" ? "." : value.replaceAll("\\", "/");
+export function normalizeLogicalPath(value: string, paths: typeof path.posix): string {
+	return value === "" ? "." : value.split(paths.sep).join("/");
 }
 
-function normalizePath(value: string): string {
-	return path.normalize(value).replaceAll("\\", "/");
+/** 返回根内用 / 分隔的相对路径；根本身对应 "."。 */
+export function relativePathWithin(root: string, candidate: string, paths: typeof path.posix): string | undefined {
+	const relative = paths.relative(root, candidate);
+	if (relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)) return undefined;
+	return normalizeLogicalPath(relative, paths);
+}
+
+function normalizePath(value: string, paths: typeof path.posix): string {
+	return paths.normalize(value).split(paths.sep).join("/");
 }

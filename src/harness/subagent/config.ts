@@ -20,8 +20,8 @@ interface RawSubagentConfig {
 }
 
 /** 先校验各层权限并整体覆盖字段，最后只转换一次运行时配置。 */
-export async function loadSubagentConfig(cwd = process.cwd()): Promise<SubagentConfig> {
-	const { layers } = await loadValidatedConfigLayers(CONFIG_DEFINITIONS.subagent, cwd);
+export async function loadSubagentConfig(projectCwd: string | undefined): Promise<SubagentConfig> {
+	const { layers } = await loadValidatedConfigLayers(CONFIG_DEFINITIONS.subagent, projectCwd);
 	const [defaults, ...overlays] = layers;
 	const raw = defaults.value as RawSubagentConfig;
 	// agent_overrides 和数组沿用高层整体替换，不递归合并。

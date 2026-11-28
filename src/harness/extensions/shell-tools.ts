@@ -1,6 +1,4 @@
 import {
-	createLocalBashOperations,
-	createLocalPowerShellOperations,
 	type BashToolDetails as PiBashToolDetails,
 	type ExtensionAPI,
 	type TruncationResult,
@@ -8,10 +6,10 @@ import {
 import { Type } from "typebox";
 
 import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
-import { DEFAULT_SHELL_TOOL, SUPPORTED_SHELL_TOOLS } from "../shell-runtime/platform.ts";
-import { takeShellCall } from "../shell-runtime/prepare.ts";
+import { workspaceShells } from "../shell-runtime/platform.ts";
+import { takeShellCall, type RemoteShellWorkspace } from "../shell-runtime/prepare.ts";
 import { executeShellCommand } from "../shell-tools/execute.ts";
-import { shellOutputSchema } from "../shell-tools/structured-output.ts";
+import { shellOutputSchema } from "../shell-tools/output-schema.ts";
 import { shellTelemetry } from "../shell-tools/telemetry.ts";
 import type { ShellToolDetails } from "../shell-tools/types.ts";
 
@@ -30,14 +28,18 @@ const shellParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
-export default function shellTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink): void {
+interface ShellWorkspace extends RemoteShellWorkspace {
+	readonly platform: "linux";
+}
+
+export default function shellTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink, workspace?: ShellWorkspace): void {
 	const registerTool = createToolRegistrar(pi, telemetry);
-	for (const name of SUPPORTED_SHELL_TOOLS) {
-		const operations = name === "bash" ? createLocalBashOperations() : createLocalPowerShellOperations();
+	const shells = workspaceShells(workspace?.platform ?? process.platform);
+	for (const name of shells) {
 		registerTool<typeof shellParameters, NativeShellDetails | undefined>({
 			tool: {
 				name, label: name,
-				defaultActive: name === DEFAULT_SHELL_TOOL,
+				defaultActive: name === shells[0],
 				description: `Run commands in ${name}.`,
 				promptSnippet: `run commands in ${name}`,
 				promptGuidelines: [`Use ${name} only when no dedicated tool applies.`],
@@ -45,9 +47,9 @@ export default function shellTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySi
 				outputSchema: shellOutputSchema,
 				executionMode: "sequential",
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
-					const prepared = await takeShellCall(name, params, ctx, signal);
+					const prepared = await takeShellCall(name, params, ctx, signal, workspace);
 					const result = await executeShellCommand(prepared, {
-						toolCallId, operations,
+						toolCallId,
 						...(signal !== undefined ? { signal } : {}),
 						...(onUpdate ? { onUpdate: (text) => onUpdate({ content: [{ type: "text", text }], details: undefined }) } : {}),
 					});

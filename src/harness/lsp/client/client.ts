@@ -6,6 +6,7 @@ import type { LspClientSession } from "./session.ts";
 import { LspClientLifecycle } from "./lifecycle.ts";
 import { diagnosticSourceKey, DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import { requestWorkspaceSymbols, resolveWorkspaceSymbol } from "../protocol/features.ts";
+import type { connectLspTransport } from "../protocol/transport.ts";
 import { pathToFileUri } from "../protocol/uri.ts";
 import { diagnosticHints } from "../diagnostics/hints.ts";
 import { createOperationDeadline, waitUnlessAborted } from "../analysis/deadline.ts";
@@ -21,8 +22,9 @@ export class LspClient {
 		config: LspConfig,
 		private readonly ledger: DiagnosticsLedger,
 		onCrash: (message: string) => void,
+		remoteConnect?: typeof connectLspTransport,
 	) {
-		this.lifecycle = new LspClientLifecycle(root, server, config, ledger, onCrash);
+		this.lifecycle = new LspClientLifecycle(root, server, config, ledger, onCrash, remoteConnect);
 	}
 
 	withSession<T>(operation: (session: LspClientSession) => Promise<T>): Promise<T | undefined> {

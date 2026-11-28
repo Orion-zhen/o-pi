@@ -7,8 +7,8 @@ import type {
 } from "./service.ts";
 
 /** 把 Pi 生命周期和上下文映射为 telemetry 的窄输入。 */
-export function attachTelemetryService(pi: Pick<TelemetryPi, "on">, service: TelemetryService): void {
-	pi.on("session_start", (event, ctx) => service.onSessionStart(event, sessionContext(ctx)));
+export function attachTelemetryService(pi: Pick<TelemetryPi, "on">, service: TelemetryService, root?: string): void {
+	pi.on("session_start", (event, ctx) => service.onSessionStart(event, sessionContext(ctx, root)));
 	pi.on("turn_start", (event, ctx) => service.onTurnStart(event, {
 		...(ctx.model === undefined ? {} : { model: { provider: ctx.model.provider, id: ctx.model.id } }),
 	}));
@@ -19,9 +19,9 @@ export function attachTelemetryService(pi: Pick<TelemetryPi, "on">, service: Tel
 	pi.on("session_shutdown", (event) => service.onSessionShutdown(event));
 }
 
-function sessionContext(ctx: ExtensionContext): TelemetrySessionContext {
+function sessionContext(ctx: ExtensionContext, root?: string): TelemetrySessionContext {
 	return {
-		cwd: ctx.cwd,
+		cwd: root ?? ctx.cwd,
 		sessionId: ctx.sessionManager.getSessionId(),
 		notify(message) {
 			try {

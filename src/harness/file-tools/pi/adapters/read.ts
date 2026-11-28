@@ -4,12 +4,11 @@ import type { PdfDocumentSource } from "../../../media/pdf-types.ts";
 import { formatReadModelResult, formatReadPdfModelSummary, formatReadPdfPageMarker } from "../../read/presenter.ts";
 import type { ReadFileSuccess, ReadParams } from "../../read/types.ts";
 import { isFailed, type FailedResult } from "../../shared/result.ts";
-import type { LoadLsp } from "../../../lsp/file-operations.ts";
 import { parseSkillPath, type SkillPath } from "../../../skill-context/resources.ts";
 import { failedToolResult, withFileToolsInvocation, type FileToolRuntime } from "../invocation.ts";
 import { createReadStructureSource } from "../ports/read-structure.ts";
 
-export async function executeRead(params: ReadParams, options: FileToolRuntime & { lsp: LoadLsp }) {
+export async function executeRead(params: ReadParams, options: FileToolRuntime) {
 	const skill = params.path.startsWith("skill://") ? parseSkillPath(params.path) : undefined;
 	return withFileToolsInvocation<ReadFileSuccess | FailedResult>(options, async (opened) => {
 		const result = await readFile(

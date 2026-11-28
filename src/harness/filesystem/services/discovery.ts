@@ -19,7 +19,7 @@ import { fsFailure, fsSuccess, type FsError, type FsOperationContext, type FsRes
 import type { VisibilityAnnotation, VisibilityOperations } from "../contracts/visibility.ts";
 import { mapNativeError } from "../kernel/native-error.ts";
 import type { WorkspaceNamespaceKernel } from "../kernel/namespace.ts";
-import type { NativeDirectoryEntry, NativeFileSystem } from "../platform/node/native-filesystem.ts";
+import type { NativeDirectoryEntry, NativeFileSystem } from "../contracts/native.ts";
 import { DIRECTORY_ENTRY_CONCURRENCY } from "./concurrency.ts";
 import { compareLogicalPath } from "./path-order.ts";
 import { nativeIdentity } from "./ref.ts";
@@ -107,7 +107,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 	): Promise<FsResult<DiscoverySource>> {
 		const identity = nativeIdentity(this.dependencies.namespace.bridge, root);
 		if (!identity.ok) return identity;
-		const relativePath = path.basename(identity.value.lexicalPath);
+		const relativePath = this.dependencies.namespace.bridge.pathApi.basename(identity.value.lexicalPath);
 		if (selector !== undefined && !selector.matches(relativePath, "file")) return fsSuccess({ type: "events", events: [] });
 		if (options.maxEntries === 0) {
 			return fsSuccess({ type: "events", events: [{ type: "skip", path: root.displayPath, reason: "entry-limit", kind: "file" }] });

@@ -6,6 +6,7 @@ export const SKILL_CONTEXT_MESSAGE = "o-pi:skill";
 
 /** 框架发现的技能；路径只对宿主可见。 */
 export interface SkillCandidate {
+	readonly remote?: { readonly id: string; read(path: string): Promise<string> };
 	name: string;
 	path: string;
 	description?: string;
@@ -19,12 +20,14 @@ export interface LoadedSkill {
 	path: string;
 	root: string;
 	body: string;
+	disableModelInvocation: boolean;
 	contentHash: string;
 	scope: SkillCandidate["scope"];
 }
 
 /** 只追加的披露记录；仅保存资源授权和去重所需字段。 */
 export interface SkillLoadEntry {
+	readonly remoteWorkspace?: string;
 	name: string;
 	path: string;
 	root: string;

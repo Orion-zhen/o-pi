@@ -1,5 +1,5 @@
-import type { ExtensionAPI, ToolInfo } from "@earendil-works/pi-coding-agent";
-import { SUPPORTED_SHELL_TOOLS } from "../shell-runtime/platform.ts";
+import type { ExtensionAPI, ExtensionContext, ToolInfo } from "@earendil-works/pi-coding-agent";
+import { workspaceShells } from "../shell-runtime/platform.ts";
 import { saveUserToolDefaults } from "./config.ts";
 import { resolveToolDefaults, toolEntries } from "./initial.ts";
 import { needsToolSearch } from "../tool-search/loadout.ts";
@@ -12,13 +12,14 @@ export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposur
 export class ToolSelectionController {
 	private baseline: string[] | undefined;
 	private subagentAvailable = false;
+	private session: ExtensionContext["sessionManager"] | undefined;
 
-	constructor(private readonly pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools">) {}
+	constructor(private readonly pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools">, private readonly platform = process.platform) {}
 
 	/** 开关控制声明集合，不表示权限。脚本专用和延迟工具仍可嵌套调用。 */
 	listTools(tools = this.pi.getAllTools(), activeTools = this.pi.getActiveTools()): ToolSelectionItem[] {
 		const active = new Set(activeTools);
-		const searchAvailable = active.has("tool_search") && needsToolSearch(tools, active);
+		const searchAvailable = active.has("tool_search") && needsToolSearch(tools, active, this.session);
 		return tools.filter((tool) => tool.exposure !== "hidden").map(({ name, description, exposure }) => {
 			const available = name === "tool_search" ? searchAvailable : this.selectable({ name, exposure });
 			return { name, description, exposure, ...(available
@@ -28,7 +29,8 @@ export class ToolSelectionController {
 	}
 
 	/** 按当前注册表和本地可用性应用会话选择。 */
-	refresh(subagentAvailable: boolean, initialTools: readonly string[]): void {
+	refresh(subagentAvailable: boolean, initialTools: readonly string[], session: ExtensionContext["sessionManager"]): void {
+		this.session = session;
 		this.subagentAvailable = subagentAvailable;
 		this.apply(initialTools);
 		this.baseline ??= this.selectedNames();
@@ -69,7 +71,7 @@ export class ToolSelectionController {
 
 	private selectable(tool: Pick<ToolInfo, "name" | "exposure">): boolean {
 		return tool.name !== "tool_search" && tool.exposure !== "hidden"
-			&& (tool.name !== "powershell" || SUPPORTED_SHELL_TOOLS.includes("powershell"))
+			&& (tool.name !== "powershell" || workspaceShells(this.platform).includes("powershell"))
 			&& (tool.name !== "subagent" || this.subagentAvailable);
 	}
 

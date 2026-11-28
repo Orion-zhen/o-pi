@@ -4,11 +4,12 @@
 
 ## 发现
 
-用户技能来自 `~/.pi/agent/skills` 和 `~/.agents/skills`。受信任项目还会从当前目录向上发现 `.agents/skills` 和 `.pi/skills`，直到最近 Git 根目录，非 Git 目录则查到文件系统根。
+用户技能来自本机的 `~/.pi/agent/skills` 和 `~/.agents/skills`。信任项目后，opi 还会从工作目录向上查找项目技能，直到最近的 Git 根目录。同名时项目技能优先，同一范围保留最先发现的条目。
 
-Pi 负责当前目录的 `.pi/skills`，opi 补充祖先目录。技能扫描沿用 Pi 的递归、忽略和 `SKILL.md` 解析规则。
+- **本地项目**：Pi 发现当前目录的 `.pi/skills`，opi 补充祖先目录及 `.agents/skills`。非 Git 工作区查到文件系统根。扫描沿用 Pi 的递归、忽略和 `SKILL.md` 解析规则。
+- **SSH 项目**：在远端每层依次查找 `.pi/skills` 和 `.agents/skills`。非 Git 工作区只查工作目录。扫描跳过符号链接，遵循技能目录内的 `.gitignore`、`.ignore` 和 `.fdignore`。一次请求只返回技能头部，加载时才读取正文。
 
-同名技能中，项目级优先于用户级，同一范围保留最先发现的条目。
+`/reload` 刷新技能索引，`--no-skills` 关闭技能自动发现。
 
 ## SKILL.md
 
@@ -71,6 +72,8 @@ skill://review/references/checklist.md
 也可通过普通文件路径创建、读取和修改技能，无需先加载，仍受通用文件策略和审批约束。
 
 技能文件保留逻辑路径与版本观测，后续 edit 仍需满足版本校验。
+
+在 SSH 会话中，文件工具按当前分支的加载记录读写原件：本机技能在本机，远端项目技能在远端。对技能路径记住的审批许可只适用于当时的工作区和技能目录。`find`、`grep` 搜索本机技能和远端项目时须分开调用。
 
 Bash 和 PowerShell 可将完整静态参数解析为真实路径：
 

@@ -10,10 +10,10 @@ import type { MutationProgressCallback } from "./progress.ts";
 export interface FileToolRuntime extends FileToolsHostOpenOptions {
 	readonly host: FileToolsHost;
 	readonly pathAccess: FilesystemPathAccess;
+	readonly lsp?: LoadLsp;
 }
 
 export interface MutationRuntime extends FileToolRuntime {
-	readonly lsp: LoadLsp;
 	readonly onUpdate?: MutationProgressCallback;
 	readonly batch?: MutationBatchInvocation;
 }

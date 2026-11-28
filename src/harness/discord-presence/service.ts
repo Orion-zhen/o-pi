@@ -13,6 +13,7 @@ import type {
 } from "./types.ts";
 
 export interface PresenceStartContext {
+	remoteRoot?: string;
 	cwd: string;
 	model: { id: string; name: string } | undefined;
 	sessionName: string | undefined;
@@ -142,13 +143,13 @@ export class DiscordPresenceService {
 
 	private async activate(context: PresenceStartContext): Promise<void> {
 		const generation = ++this.generation;
-		const config = await loadDiscordPresenceConfig(context.cwd);
+		const config = await loadDiscordPresenceConfig(context.remoteRoot === undefined ? context.cwd : undefined);
 		if (generation !== this.generation) return;
 		if (this.runtimeProfile !== undefined && !Object.hasOwn(config.profiles, this.runtimeProfile)) {
 			this.runtimeProfile = undefined;
 		}
 		if (!context.idle) this.activity.startTurn();
-		const project = path.basename(context.cwd) || context.cwd;
+		const project = context.remoteRoot === undefined ? path.basename(context.cwd) || context.cwd : path.posix.basename(context.remoteRoot) || context.remoteRoot;
 		const session: PresenceSession = {
 			project,
 			model: context.model === undefined ? "No model" : modelDisplayName(context.model),

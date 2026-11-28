@@ -50,6 +50,8 @@ Pi 管理 `settings.json`、`models.json`、`keybindings.json`、认证、主题
 | LSP | 用户 `servers` 整体替换默认集合，项目 `servers` 按 ID 合并，`languages` 按语言 ID 合并 |
 | 子代理 | 项目层只接受并发、超时、重试和输出预算等运行参数 |
 
+SSH 会话从宿主读取默认配置和用户配置。仅当用户信任远端项目时，opi 才会从工作目录向上查找最近的 `.pi/` 目录，读取其中的 `configs/file-tools.jsonc`。opi 将 `blocked_path` 和 `ignored_path` 追加到宿主规则，其他远端项目配置不参与合并。
+
 本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具声明和原生模型配置组合保留 SDK 扩展接口的 TypeBox 类型边界。
 
 加载器接受 UTF-8 BOM。非法 JSONC、未知字段、错误类型和语义错误会使配置加载失败。模块决定如何呈现错误，例如文件工具返回 `CONFIG_ERROR`。
@@ -74,7 +76,7 @@ TUI 的 `/tools` 用 Enter 或空格切换，Ctrl+S 保存全局默认值。GUI 
 
 `/reload` 保留重载前的工具选择，即使尚未发送请求。重新打开会话或导航到已有请求的分支时，普通工具沿用该分支最后一次请求的选择，包括空选择。新安装的普通工具仍可在 `/tools` 中手动启用。切换模型不改变选择。
 
-Windows 默认启用 `powershell`，也可手动启用 `bash`。其他平台默认启用 `bash`，不支持 `powershell`。两种工具共用环境、超时、日志与结构化输出，见 [Shell 工具](../shell-tools/README.md)。
+Windows 本地工作区默认启用 `powershell`，也可手动启用 `bash`。Linux 和 macOS 本地工作区只提供 `bash`。SSH Linux 工作区同样默认启用 `bash`，不按宿主系统选择 Shell。两种工具共用环境、超时、日志与结构化输出，见 [Shell 工具](../shell-tools/README.md)。
 
 `codemode` 默认关闭。子代理工具取决于可用代理定义。Codemode 下脚本工具的可调用范围见 [Codemode](../codemode/README.md)。
 

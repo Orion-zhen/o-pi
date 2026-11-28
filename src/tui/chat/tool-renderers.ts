@@ -17,7 +17,6 @@ const renderers = new Map<string, ToolRenderers>([
 	["grep", { renderCall: renderGrepCall, renderResult: renderGrepResult }],
 	["read", { renderCall: renderReadCall, renderResult: renderReadResult }],
 	["write", { renderResult: renderWriteResult }],
-	["edit", { renderShell: "self", renderCall: renderEditCall, renderResult: renderEditResult }],
 	["bash", { renderCall: renderShellCall }],
 	["powershell", { renderCall: (args, theme, ctx) => renderShellCall(args, theme, ctx, "PS>") }],
 	["websearch", { renderCall: renderWebSearchCall, renderResult: renderWebSearchResult }],
@@ -30,9 +29,13 @@ const renderers = new Map<string, ToolRenderers>([
 ]);
 
 /** 展示独立于执行定义，未覆盖的插槽继续使用 SDK 或其他扩展的呈现器。 */
-export function registerToolRenderers(pi: Pick<ExtensionAPI, "registerToolRenderer" | "registerMessageRenderer" | "registerEntryRenderer">): void {
+export function registerToolRenderers(pi: Pick<ExtensionAPI, "registerToolRenderer" | "registerMessageRenderer" | "registerEntryRenderer">, previewLocal = true): void {
 	pi.registerToolRenderer((name, next) => {
 		const base = next();
+		if (name === "edit") return {
+			...base, renderShell: "self", renderResult: renderEditResult,
+			renderCall: (args, theme, ctx) => renderEditCall(args, theme, ctx, previewLocal),
+		};
 		const renderer = renderers.get(name);
 		return renderer === undefined ? base : { ...base, ...renderer };
 	});

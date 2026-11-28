@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import type { TuiSshWorkspace } from "./extension.ts";
 import { formatStartupBanner } from "../views/home/banner.ts";
 import { clearChrome, formatStatus, formatTitle, TUI_STATUS_KEY, workingIndicatorOptions } from "./chrome.ts";
 import { formatFooter } from "./footer.ts";
@@ -30,12 +31,15 @@ export class TuiSession {
 	private editorFactory: EditorFactory | undefined;
 	private previousEditorFactory: EditorFactory | undefined;
 	private disposed = false;
+	private branchQuery?: AbortController;
+	private branch: string | undefined;
 
 	constructor(
 		private readonly pi: ExtensionAPI,
 		private readonly ctx: ExtensionContext,
 		private readonly config: TuiConfig,
 		private readonly history: UserHistoryStore,
+		private readonly remote?: TuiSshWorkspace,
 	) {
 		this.state = collectSessionState(ctx, "ready");
 		this.homeVisible = config.home.enabled && !ctx.sessionManager.getEntries().some((entry) => entry.type === "message");
@@ -100,6 +104,19 @@ export class TuiSession {
 		ctx.ui.setEditorComponent(this.editorFactory);
 		ctx.ui.setWorkingIndicator(workingIndicatorOptions(config, ctx.ui.theme));
 		this.installChrome();
+		await this.refreshBranch();
+	}
+
+	async refreshBranch(): Promise<void> {
+		if (!this.remote || this.disposed) return;
+		this.branchQuery?.abort();
+		const query = new AbortController();
+		this.branchQuery = query;
+		// 非 Git 工作区和断线都没有可显示的分支。
+		const branch = await this.remote.git(["-C", this.remote.root, "branch", "--show-current"], query.signal).then(b => b.toString().trimEnd(), () => undefined);
+		if (query.signal.aborted) return;
+		this.branch = branch || undefined;
+		this.redraw();
 	}
 
 	refresh(status: TuiRunStatus = this.status): void {
@@ -123,6 +140,7 @@ export class TuiSession {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.branchQuery?.abort();
 		this.homeVisible = false;
 		this.editor?.dispose();
 		if (this.editorFactory !== undefined && this.ctx.ui.getEditorComponent() === this.editorFactory) {
@@ -136,13 +154,14 @@ export class TuiSession {
 
 	private readonly getSnapshot = (): TuiSnapshot => {
 		const sessionName = this.pi.getSessionName();
-		const git = this.footerData?.getGitBranch();
+		const git = this.remote ? this.branch : this.footerData?.getGitBranch();
 		return {
 			...this.state,
+			...(this.remote && { cwd: this.remote.root, sshHost: this.remote.host }),
 			thinkingLevel: this.pi.getThinkingLevel(),
 			availableProviderCount: countAvailableProviders(this.ctx),
 			hasPendingMessages: this.ctx.hasPendingMessages(),
-			tools: collectTools(this.pi),
+			tools: collectTools(this.pi, this.ctx.sessionManager),
 			...(sessionName === undefined ? {} : { sessionName }),
 			...(git === undefined || git === null ? {} : { git }),
 			...(this.skills === undefined ? {} : { skills: this.skills }),

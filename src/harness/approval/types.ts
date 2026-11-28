@@ -17,6 +17,8 @@ type ApprovalTarget =
 	}
 	| {
 		kind: "path";
+		/** 同一技能 URI 可绑定不同目录，会话许可随挂载隔离。 */
+		mountKey?: string;
 		/** 仅确定 Bash 绝对路径，未知其 Windows 宿主映射。 */
 		unmapped?: true;
 		/** 文件名不确定时记录父目录，此时 value 仅用于展示。 */
@@ -96,6 +98,7 @@ export type ShellCommandPrefix = readonly [program: string, ...args: string[]];
 
 /** directory 是配置加载时解析的字面目录，不参与 glob 匹配。 */
 export interface PathGlob {
+	posix?: true;
 	pattern: string;
 	directory?: string;
 }
@@ -128,6 +131,7 @@ export interface ToolPolicy<F> {
 }
 
 export interface ShellPolicyConfig extends ToolPolicy<ShellPolicyFact> {
+	windows?: true;
 	combinations: Record<string, ShellPolicyCombination>;
 }
 

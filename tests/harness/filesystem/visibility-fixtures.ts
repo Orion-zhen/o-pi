@@ -2,11 +2,8 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import {
-	NativeFileSystemError,
-	NodeNativeFileSystem,
-	type NativeFileSystem,
-} from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { NativeFileSystemError, type NativeFileSystem } from "../../../src/harness/filesystem/contracts/native.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { deferredVoid, type DeferredVoid } from "../../helpers/async.ts";
 import { overrideNativeFileSystem } from "./fixtures.ts";
 

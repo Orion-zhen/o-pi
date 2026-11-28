@@ -2,14 +2,41 @@ import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { hostServices, type AgentProcess } from "../runtime/host-services.ts";
 import { childInvocation } from "../runtime/invocation.ts";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { PiJsonProgressAccumulator, type PiJsonProgressSnapshot } from "./json-progress.ts";
 import { formatModelReference } from "./model.ts";
 import type { ProcessOutcome, ProcessRunInput, ProcessRunOutput, ProcessRunProgress } from "./types.ts";
 
-export async function runPiProcess(input: ProcessRunInput, options: { signal?: AbortSignal; onUpdate?: (progress: ProcessRunProgress) => void } = {}): Promise<ProcessRunOutput> {
+interface RunOptions {
+	signal?: AbortSignal;
+	onUpdate?: (progress: ProcessRunProgress) => void;
+	remote?: { target: string; trusted: boolean; hostCwd: string };
+}
+
+export async function runPiProcess(input: ProcessRunInput, options: RunOptions = {}): Promise<ProcessRunOutput> {
+	const run = async (agentFile: string) => {
+		const launch = await buildLaunch(input, agentFile);
+		if (options.remote) {
+			const { target, trusted, hostCwd } = options.remote;
+			launch.cwd = hostCwd;
+			launch.args.unshift("--ssh", target, trusted ? "--approve" : "--no-approve");
+		}
+		return runProcess(input.timeoutMs, launch, options);
+	};
+	if (!options.remote || input.contextMode !== "isolated" || input.agent.source !== "project") return run(input.agent.filePath);
+	// SDK 从宿主读取系统提示词，不能把项目 Agent 的远端路径交给它。
+	const temp = await mkdtemp(path.join(tmpdir(), "opi-agent-"));
+	try {
+		const file = path.join(temp, "agent.md");
+		await writeFile(file, `---\n---\n${input.agent.body}`, { mode: 0o600 });
+		return await run(file);
+	} finally { await rm(temp, { recursive: true, force: true }); }
+}
+
+async function runProcess(timeoutMs: number, launch: Awaited<ReturnType<typeof buildLaunch>>, options: RunOptions): Promise<ProcessRunOutput> {
 	const start = Date.now();
 	const progress = new PiJsonProgressAccumulator();
 	const stdoutDecoder = new StringDecoder("utf8");
@@ -20,10 +47,9 @@ export async function runPiProcess(input: ProcessRunInput, options: { signal?: A
 	let parseErrors = 0;
 	let termination: "timeout" | "aborted" | undefined;
 
-	const launch = await buildLaunch(input);
 	const invocation = childInvocation(launch.args);
 	const exitCode = await new Promise<number>((resolve, reject) => {
-		const env = { ...buildChildEnv(invocation.env ?? process.env), ...launch.env };
+		const env = { ...buildChildEnv(invocation.env ?? process.env, options.remote !== undefined), ...launch.env };
 		const proc: AgentProcess = hostServices
 			? hostServices.spawnAgent(launch.args, launch.cwd, env)
 			: spawn(invocation.command, invocation.args, {
@@ -134,7 +160,7 @@ export async function runPiProcess(input: ProcessRunInput, options: { signal?: A
 		const onError = (error: Error) => { processError = error.message; };
 		const onClose = (code: number | null) => finish(code === null ? 1 : code);
 
-		timeout = setTimeout(() => terminateProcess("timeout"), input.timeoutMs);
+		timeout = setTimeout(() => terminateProcess("timeout"), timeoutMs);
 		proc.stdout.on("data", onStdout);
 		proc.stderr.on("data", onStderr);
 		proc.on("error", onError);
@@ -187,9 +213,9 @@ function processOutcome(
 	return { kind: "success" };
 }
 
-async function buildLaunch(input: ProcessRunInput): Promise<{ args: string[]; cwd: string; env: NodeJS.ProcessEnv }> {
+async function buildLaunch(input: ProcessRunInput, agentFile: string): Promise<{ args: string[]; cwd: string; env: NodeJS.ProcessEnv }> {
 	if (input.contextMode === "isolated") {
-		const args = ["--mode", "json", "-p", "--no-session", "--system-prompt", input.agent.filePath];
+		const args = ["--mode", "json", "-p", "--no-session", "--system-prompt", agentFile];
 		if (input.model !== undefined) args.push("--model", input.model);
 		args.push("--tools", input.tools.join(","), `Task: ${input.task}`);
 		return { args, cwd: input.cwd, env: { PI_SUBAGENT_CHILD: "1" } };
@@ -220,8 +246,9 @@ async function buildLaunch(input: ProcessRunInput): Promise<{ args: string[]; cw
 	};
 }
 
-function buildChildEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function buildChildEnv(source: NodeJS.ProcessEnv, ssh: boolean): NodeJS.ProcessEnv {
 	const allowed = new Set(["ELECTRON_RUN_AS_NODE", "PATH", "PATHEXT", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TERM", "COLORTERM", "LANG", "LC_ALL"]);
+	if (ssh) for (const key of ["SSH_AUTH_SOCK", "USER", "USERNAME", "PROGRAMDATA"]) allowed.add(key);
 	const prefixes = ["OPENAI_", "ANTHROPIC_", "OLLAMA_", "PI_", "NO_PROXY", "HTTP_PROXY", "HTTPS_PROXY"];
 	const env: NodeJS.ProcessEnv = {};
 	for (const [key, value] of Object.entries(source)) {

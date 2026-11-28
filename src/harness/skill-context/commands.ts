@@ -6,13 +6,14 @@ import {
 import { findVisibleToolCallIds } from "../prune/prune.ts";
 import { executeSkillLoad } from "./executor.ts";
 import { isValidSkillName } from "./frontmatter.ts";
+import type { RemoteProjectSkills } from "./remote-project.ts";
 import { collectSkillCandidates } from "./loader.ts";
 import { querySkillStatus } from "./state.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "./types.ts";
 
 type CommandPi = Pick<ExtensionAPI, "appendEntry" | "getCommands" | "on" | "registerCommand" | "sendMessage">;
 
-export function registerSkillCommands(pi: CommandPi): void {
+export function registerSkillCommands(pi: CommandPi, project?: RemoteProjectSkills): void {
 	pi.registerCommand("skill", {
 		description: "Show skills disclosed on this branch",
 		async handler(args, ctx) {
@@ -28,7 +29,7 @@ export function registerSkillCommands(pi: CommandPi): void {
 		const invocation = parseSkillInvocation(event.text);
 		if (invocation === undefined) return;
 		try {
-			await loadSkillCommand(pi, invocation.name, ctx);
+			await loadSkillCommand(pi, invocation.name, ctx, project);
 		} catch (error) {
 			ctx.ui.notify(error instanceof Error ? error.message : "skill loading failed.", "error");
 			return { action: "handled" };
@@ -40,14 +41,15 @@ export function registerSkillCommands(pi: CommandPi): void {
 export async function loadSkillCommand(
 	pi: Pick<ExtensionAPI, "appendEntry" | "getCommands" | "sendMessage">,
 	name: string,
-	ctx: Pick<ExtensionContext, "sessionManager">,
+	ctx: Pick<ExtensionContext, "sessionManager" | "isProjectTrusted">,
+	project?: RemoteProjectSkills,
 ): Promise<void> {
 	const branch = ctx.sessionManager.getBranch();
 	const contextMessages = ctx.sessionManager.buildSessionProjection().messages;
 	const result = await executeSkillLoad(pi, {
 		name,
 		loadedBy: "manual",
-		candidates: collectSkillCandidates(undefined, pi.getCommands()),
+		candidates: collectSkillCandidates(pi.getCommands(), project, project && ctx.isProjectTrusted()),
 		branch,
 		visibleToolCallIds: findVisibleToolCallIds(contextMessages, branch),
 	});

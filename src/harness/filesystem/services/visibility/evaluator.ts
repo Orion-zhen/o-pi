@@ -1,3 +1,4 @@
+import type path from "node:path";
 import type { VisibilityPolicy } from "../../contracts/visibility.ts";
 import { CompiledPathRuleMatcher } from "../../kernel/access-policy.ts";
 import {
@@ -29,13 +30,14 @@ export class VisibilityEvaluator {
 		trackedPaths: ReadonlySet<string>,
 		policy: VisibilityPolicy,
 		private readonly caseInsensitive: boolean,
+		homeDirectory: string, paths: typeof path.posix,
 	) {
 		this.addRules(ruleSets);
 		this.trackedLookup = caseInsensitive
 			? new Set(Array.from(trackedPaths, (trackedPath) => trackedPath.toLowerCase()))
 			: trackedPaths;
 		this.trackedBypassEnabled = policy.ignore.gitignore.trackedFilesBypass;
-		this.configuredRules = new CompiledPathRuleMatcher(policy.ignoredPaths);
+		this.configuredRules = new CompiledPathRuleMatcher(policy.ignoredPaths, homeDirectory, paths);
 	}
 
 	addRules(rules: readonly CompiledVisibilityRuleSet[]): void {

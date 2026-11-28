@@ -1,19 +1,17 @@
-import { access, chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createLocalBashOperations, type BashOperations, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { compile } from "@earendil-works/pi-schema";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
-import { createExecutionEnvironment } from "../../../src/harness/shell-runtime/environment.ts";
+import { buildExecutionEnvironment, resolvePythonVirtualEnvironment } from "../../../src/harness/shell-runtime/environment.ts";
 import { OutputCapture } from "../../../src/harness/shell-tools/output-capture.ts";
 import { renderShellCall } from "../../../src/tui/chat/shell-tools/renderer.ts";
 import { loadShellToolsConfig } from "../../../src/harness/shell-runtime/config.ts";
 import { bashToolConfig, loadedSkill, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
 import { deferredVoid } from "../../helpers/async.ts";
-
-vi.mock("node:fs/promises", { spy: true });
 
 let workspace: string;
 let config = bashToolConfig();
@@ -120,9 +118,9 @@ describe("bash tool execution", () => {
 		expect(expandedOutput).toContain("command 9");
 	});
 
-	it.skipIf(process.platform !== "win32")("Windows PATH 大小写保持单一环境变量并保留原路径", async () => {
+	it.skipIf(process.platform !== "win32")("Windows PATH 大小写保持单一环境变量并保留原路径", () => {
 		process.env.Path = ["C:\\Existing\\bin", "c:\\existing\\bin"].join(path.delimiter);
-		const environment = await createExecutionEnvironment(workspace, { sessionId: "windows-session" }, config);
+		const environment = buildExecutionEnvironment({ sessionId: "windows-session" }, config.environment, undefined, path.join(workspace, "bin"));
 		const pathKeys = Object.keys(environment).filter((key) => key.toLowerCase() === "path");
 		const pathKey = pathKeys[0];
 		if (pathKey === undefined) throw new Error("PATH was not constructed");
@@ -175,8 +173,8 @@ describe("bash tool execution", () => {
 
 	it("默认环境策略过滤常见 API key", async () => {
 		process.env.OPENAI_API_KEY = "secret-key";
-		const environment = await createExecutionEnvironment(workspace, { sessionId: "session" }, await loadShellToolsConfig());
-		expect(environment.OPENAI_API_KEY).toBeUndefined();
+		const result = await runTool('test -z "$OPENAI_API_KEY"');
+		expect(result.isError).toBe(false);
 	});
 
 	it("按配置过滤继承环境并控制 PI_SESSION_FILE 暴露", async () => {
@@ -187,68 +185,34 @@ describe("bash tool execution", () => {
 		const pattern = process.platform === "win32" ? "^github_token$" : "^GITHUB_TOKEN$";
 		await writeFile(file, JSON.stringify({ environment: { remove_name_regex: [pattern] } }));
 		const config = await loadShellToolsConfig();
-		const environment = await createExecutionEnvironment(workspace, { sessionId: "session", sessionFile: "/private/session.jsonl" }, config);
+		const session = { sessionId: "session", sessionFile: "/private/session.jsonl" };
+		const environment = buildExecutionEnvironment(session, config.environment, undefined, path.join(workspace, "bin"));
 
 		expect(environment.GITHUB_TOKEN).toBeUndefined();
 		expect(environment.BASH_SAFE_VALUE).toBe("visible");
 		expect(environment.PI_SESSION_ID).toBe("session");
 		expect(environment.PI_SESSION_FILE).toBeUndefined();
 		config.environment.expose_pi_session_file = true;
-		const exposed = await createExecutionEnvironment(workspace, { sessionId: "session", sessionFile: "/private/session.jsonl" }, config);
+		const exposed = buildExecutionEnvironment(session, config.environment, undefined, path.join(workspace, "bin"));
 		expect(exposed.PI_SESSION_FILE).toBe("/private/session.jsonl");
 	});
 
 	it("虚拟环境优先于托管工具路径，并清除冲突的 PYTHONHOME", async () => {
 		const virtualEnv = await createFakeVirtualEnvironment(".venv");
 		const managedBin = path.join(workspace, "pi-agent", "bin");
-		process.env.PI_CODING_AGENT_DIR = path.dirname(managedBin);
 		process.env.PYTHONHOME = path.join(workspace, "global-python-home");
-		const env = await createExecutionEnvironment(workspace, { sessionId: "test" }, config);
+		const env = buildExecutionEnvironment({ sessionId: "test" }, config.environment, virtualEnv.root, managedBin);
+		const searchPath = Object.entries(env).find(([key]) => key.toUpperCase() === "PATH")?.[1];
+		expect(searchPath?.split(path.delimiter).slice(0, 2)).toEqual([virtualEnv.bin, managedBin]);
 		expect(env).toMatchObject({ VIRTUAL_ENV: virtualEnv.root, PIP_REQUIRE_VIRTUALENV: "1" });
-		expect(environmentPath(env)?.split(path.delimiter).slice(0, 2)).toEqual([virtualEnv.bin, managedBin]);
 		expect(env.PYTHONHOME).toBeUndefined();
 	});
 
-	it("并发探测真实虚拟环境，并保持目录配置优先级", async () => {
-		const directories = config.python_venv_paths;
-		await Promise.all(directories.map(createFakeVirtualEnvironment));
-		const fileSystem = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-		const gates = new Map(directories.map((directory) => [directory, deferredVoid()]));
-		const accessStarted: string[] = [];
-		const completionOrder: string[] = [];
-		await vi.mocked(access).withImplementation(async (target, mode) => {
-			await fileSystem.access(target, mode);
-			const directory = path.basename(path.dirname(path.dirname(target.toString())));
-			const gate = gates.get(directory);
-			if (gate === undefined) throw new Error(`无法识别探测路径: ${target}`);
-			accessStarted.push(directory);
-			await gate.promise;
-			completionOrder.push(directory);
-		}, async () => {
-			const resolving = createExecutionEnvironment(workspace, { sessionId: "probe" }, config);
-			try {
-				await vi.waitFor(() => expect(accessStarted).toHaveLength(directories.length));
-				expect(new Set(accessStarted)).toEqual(new Set(directories));
-				let settled = false;
-				void resolving.then(() => { settled = true; });
-				gates.get("venv")?.resolve();
-				await vi.waitFor(() => expect(completionOrder).toEqual(["venv"]));
-				expect(settled).toBe(false);
-				gates.get(".venv")?.resolve();
-				await expect(resolving).resolves.toMatchObject({ VIRTUAL_ENV: path.join(workspace, ".venv") });
-				expect(completionOrder).toEqual(["venv", ".venv"]);
-			} finally {
-				for (const gate of gates.values()) gate.resolve();
-				await resolving;
-			}
-		});
-	});
-
-	it("从 shell-tools 配置读取虚拟环境路径", async () => {
+	it("多个虚拟环境同时存在时，Bash 使用配置中靠前的路径", async () => {
 		await createFakeVirtualEnvironment(".venv");
 		const configuredVirtualEnv = await createFakeVirtualEnvironment("custom-venv");
 		const configPath = path.join(workspace, "shell-tools.jsonc");
-		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["custom-venv"] }));
+		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["custom-venv", ".venv"] }));
 		process.env.PI_SHELL_TOOLS_CONFIG = configPath;
 		const result = await runTool('node -p "process.env.VIRTUAL_ENV"');
 		expect(result.content[0]?.text).toContain(configuredVirtualEnv.root);
@@ -258,8 +222,7 @@ describe("bash tool execution", () => {
 		const root = path.join(workspace, ".venv");
 		await mkdir(path.join(root, process.platform === "win32" ? "Scripts" : "bin"), { recursive: true });
 		await writeFile(path.join(root, "pyvenv.cfg"), "home = /usr/bin\n");
-		const env = await createExecutionEnvironment(workspace, { sessionId: "test" }, config);
-		expect(env.VIRTUAL_ENV).toBeUndefined();
+		expect(await resolvePythonVirtualEnvironment(workspace, [".venv"])).toBeUndefined();
 	});
 
 	it.skipIf(process.platform === "win32")("真实本地后端优先解析虚拟环境中的 python/pip 变体", async () => {
@@ -558,11 +521,6 @@ async function createFakeVirtualEnvironment(directory: string): Promise<{ root: 
 	await writeFile(interpreter, "");
 	await chmod(interpreter, 0o700);
 	return { root, bin };
-}
-
-function environmentPath(env: NodeJS.ProcessEnv): string | undefined {
-	const key = Object.keys(env).find((candidate) => candidate.toLowerCase() === "path");
-	return key === undefined ? undefined : env[key];
 }
 
 function runtime(operations: BashOperations) {

@@ -23,7 +23,9 @@ export class SessionApprovalStore {
 function ruleKey(request: ApprovalRequest, unit: ApprovalUnit): string | undefined {
 	if (!unit.remember || ("units" in request && !request.allowSessionMemory)) return undefined;
 	const { kind, value } = unit.target;
-	return JSON.stringify([request.tool, kind, request.tool === "webfetch" ? request.detail.scope : kind === "command" ? request.cwd : null, value]);
+	const scope = request.tool === "webfetch" ? request.detail.scope
+		: kind === "command" ? request.cwd : kind === "path" ? unit.target.mountKey : undefined;
+	return JSON.stringify([request.tool, kind, scope, value]);
 }
 
 export type ApprovalRuleMatcher = Pick<SessionApprovalStore, "matchesAllowRule">;

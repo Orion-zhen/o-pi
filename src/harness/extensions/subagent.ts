@@ -1,6 +1,7 @@
-import { type ExtensionCommandContext, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { isSshSessionCwd } from "../ssh/session-cwd.ts";
+import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { type SubagentProgressCallback } from "../subagent/types.ts";
+import type { SshAgentContext, SubagentProgressCallback } from "../subagent/types.ts";
 
 import {
 	captureExecutorContext,
@@ -17,6 +18,7 @@ import {
 } from "../subagent/index.ts";
 import { subagentTelemetry } from "../subagent/telemetry.ts";
 import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
+import type { SshExtensionSession } from "./ssh-workspace.ts";
 import { readCurrentSystemPrompt } from "../system-prompt/current.ts";
 
 interface SubagentTuiModule {
@@ -52,7 +54,7 @@ const subagentParams = Type.Object(
 );
 
 /** 注册 subagent 工具和命令，/run 进度呈现按需加载。 */
-export function createSubagentExtension(loadTui?: () => Promise<SubagentTuiModule>, presentation?: SubagentCommandPresentation): (pi: ExtensionAPI, telemetry?: ToolTelemetrySink) => void {
+export function createSubagentExtension(loadTui?: () => Promise<SubagentTuiModule>, presentation?: SubagentCommandPresentation, remote?: SshExtensionSession): (pi: ExtensionAPI, telemetry?: ToolTelemetrySink) => void {
 	return function subagentExtension(pi: ExtensionAPI, telemetry?: ToolTelemetrySink): void {
 		const registerTool = createToolRegistrar(pi, telemetry);
 		const executions = new SubagentExecutionRegistry();
@@ -74,6 +76,7 @@ export function createSubagentExtension(loadTui?: () => Promise<SubagentTuiModul
 								pi,
 								{
 									cwd: ctx.cwd,
+									...agentContext(ctx, remote),
 									model: ctx.model,
 									sessionManager: ctx.sessionManager,
 									systemPrompt: ctx.getSystemPrompt(),
@@ -95,10 +98,7 @@ export function createSubagentExtension(loadTui?: () => Promise<SubagentTuiModul
 			telemetry: subagentTelemetry,
 		});
 
-		registerCommandAdapters(pi, executions, loadTui, presentation);
-		pi.on("session_shutdown", () => {
-			executions.abortAll();
-		});
+		registerCommandAdapters(pi, executions, loadTui, presentation, remote);
 	};
 }
 
@@ -107,17 +107,29 @@ function registerCommandAdapters(
 	executions: SubagentExecutionRegistry,
 	loadTui: (() => Promise<SubagentTuiModule>) | undefined,
 	presentation: SubagentCommandPresentation | undefined,
+	remote?: SshExtensionSession,
 ): void {
+	// SDK 补全回调只传前缀；保留活动会话，在补全时读取当前信任。
+	let active: ExtensionContext | undefined;
+	pi.on("session_start", (_event, ctx) => { active = ctx; });
+	pi.on("session_shutdown", () => {
+		active = undefined;
+		executions.abortAll();
+	});
 	pi.registerCommand("agents", {
 		description: "List available subagents",
 		handler: async (_args, ctx) => {
-			ctx.ui.notify(await queryAgentsSummary(pi, { cwd: ctx.cwd, model: ctx.model }), "info");
+			ctx.ui.notify(await queryAgentsSummary(pi, { cwd: ctx.cwd, model: ctx.model, ...agentContext(ctx, remote) }), "info");
 		},
 	});
 
 	pi.registerCommand("run", {
 		description: 'Run subagents: /run scout "task" | reviewer "task"',
-		getArgumentCompletions: (prefix) => completeAgents(prefix),
+		getArgumentCompletions(prefix) {
+			if (!active || (remote && !isSshSessionCwd(active.cwd, remote.localState))) return null;
+			// SDK 编辑器直接等待补全结果；目录不可用时仍允许用户继续输入。
+			return completeAgents(prefix, active.cwd, remote && { workspace: remote.workspace, trusted: active.isProjectTrusted() }).catch(() => null);
+		},
 		handler: async (args, ctx) => {
 			const parsed = parsePipeline(args);
 			if ("error" in parsed) {
@@ -137,9 +149,10 @@ function registerCommandAdapters(
 					pi,
 					{
 						cwd: ctx.cwd,
+						...agentContext(ctx, remote),
 						model: ctx.model,
 						sessionManager: ctx.sessionManager,
-						systemPrompt: await readCurrentSystemPrompt(ctx),
+						systemPrompt: await readCurrentSystemPrompt(ctx, remote?.prompt),
 						signal: lease.signal,
 						...(interaction === undefined ? {} : { interaction }),
 					},
@@ -166,9 +179,15 @@ function registerCommandAdapters(
 	pi.registerCommand("subagent-config", {
 		description: "Show subagent config summary",
 		handler: async (_args, ctx) => {
-			ctx.ui.notify(await querySubagentConfigSummary(ctx.cwd), "info");
+			ctx.ui.notify(await querySubagentConfigSummary(remote ? undefined : ctx.cwd), "info");
 		},
 	});
+}
+
+function agentContext(ctx: Pick<ExtensionCommandContext, "cwd" | "isProjectTrusted">, remote?: SshExtensionSession): { ssh?: SshAgentContext } {
+	if (!remote) return {};
+	if (!isSshSessionCwd(ctx.cwd, remote.localState)) throw new Error("Session belongs to a different workspace");
+	return { ssh: { workspace: remote.workspace, trusted: ctx.isProjectTrusted() } };
 }
 
 function createInteraction(ctx: {

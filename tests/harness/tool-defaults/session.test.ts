@@ -7,7 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
-import { extensions } from "../../../src/harness/extensions.ts";
+import { createHarnessExtensions } from "../../../src/harness/extensions.ts";
 import { createToolsExtension } from "../../../src/harness/extensions/cmd-slash-tools.ts";
 import type { ToolSelectionController } from "../../../src/harness/tool-defaults/controller.ts";
 import { startModelServer } from "../../cli/model-server.ts";
@@ -55,7 +55,7 @@ async function start(manager = SessionManager.create(cwd), tools?: string[], fix
 			resourceLoaderOptions: {
 				noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
 				extensionFactories: [
-					...extensions.filter((extension) => extension.name === "codemode" || extension.name === "tool-search"),
+					...createHarnessExtensions({}).filter((extension) => extension.name === "codemode" || extension.name === "tool-search"),
 					...(fixture ? [{ name: "fixture", factory: fixture }] : []),
 					{ name: "tools", factory: createToolsExtension({ bindController: (value) => { controller = value; }, startup: tools === undefined ? {} : { tools } }) },
 				],

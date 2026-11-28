@@ -70,6 +70,7 @@ export function hasCurrentDisclosure(
 	if (current?.contentHash !== skill.contentHash
 		|| current.path !== skill.path
 		|| current.root !== skill.root
+		|| current.remoteWorkspace !== skill.remoteWorkspace
 		|| current.scope !== skill.scope) return false;
 
 	if (current.loadedBy === "manual") return true;
@@ -80,6 +81,7 @@ function isSkillLoadEntry(value: unknown): value is SkillLoadEntry {
 	if (typeof value !== "object" || value === null) return false;
 	const entry = value as Partial<SkillLoadEntry>;
 	return typeof entry.name === "string"
+		&& (entry.remoteWorkspace === undefined || typeof entry.remoteWorkspace === "string")
 		&& typeof entry.root === "string"
 		&& typeof entry.path === "string"
 		&& typeof entry.contentHash === "string"

@@ -10,11 +10,11 @@ import { createMutationProgress } from "../progress.ts";
 export async function executeWrite(params: WriteParams, runtime: MutationRuntime) {
 	return withFileToolsInvocation(runtime, async (opened) => {
 		const progress = createMutationProgress(runtime.onUpdate);
-		const diagnostics = bindFileLsp(opened, runtime.lsp).diagnostics(progress, runtime.batch);
+		const diagnostics = runtime.lsp && bindFileLsp(opened, runtime.lsp).diagnostics(progress, runtime.batch);
 		const result = await writeFile(params, {
 			...opened,
 			diff: generateDiffString,
-			diagnostics,
+			...(diagnostics && { diagnostics }),
 			onPrepared(preview) {
 				progress.prepared({ status: "writing", diff: preview.diff });
 			},

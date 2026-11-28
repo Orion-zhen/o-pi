@@ -19,11 +19,12 @@ export class MutationQueueUnavailableError extends Error {
 
 /** Process-local keyed queue: one active mutation per canonical target. */
 export class MutationQueue {
+	constructor(private readonly platform: NodeJS.Platform) {}
 	private readonly entries = new Map<string, MutationQueueEntry>();
 	private disposed = false;
 
 	async run<T>(key: string, signal: AbortSignal | undefined, operation: () => Promise<T>): Promise<T> {
-		const queueKey = process.platform === "win32" ? key.toLocaleLowerCase() : key;
+		const queueKey = this.platform === "win32" ? key.toLocaleLowerCase() : key;
 		const release = await this.acquire(queueKey, signal);
 		try {
 			if (signal?.aborted === true) throw new MutationQueueUnavailableError("aborted", { cause: signal.reason });

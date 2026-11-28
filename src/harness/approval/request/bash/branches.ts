@@ -20,6 +20,8 @@ interface Column { readonly choices: readonly Binding[]; readonly rows: Rows }
 type VariableValue = Binding | Column;
 
 export interface BashAnalysisContext {
+	readonly pathApi: typeof import("node:path").posix;
+	isTemporaryPath(path: string): boolean;
 	readonly functionNames: ReadonlySet<string>;
 	definitions: ReadonlyMap<string, readonly (SyntaxNode | undefined)[]>;
 	locals?: ReadonlyMap<string, VariableValue | undefined>;

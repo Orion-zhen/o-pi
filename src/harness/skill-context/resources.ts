@@ -1,8 +1,14 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import type { FilesystemPathAccess } from "../filesystem/contracts/access.ts";
+import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import { isValidSkillName } from "./frontmatter.ts";
 import type { SkillLoadEntry } from "./types.ts";
+
+export interface RemoteSkillSite {
+	readonly projectId: string | undefined;
+	realpathExisting(path: string, signal?: AbortSignal): Promise<string>;
+}
 
 export interface SkillPath {
 	kind: "skill";
@@ -26,7 +32,7 @@ export interface SkillResourceError {
 export function buildSkillFilesystemAccess(
 	loads: ReadonlyMap<string, SkillLoadEntry>,
 ): FilesystemPathAccess {
-	const mounts = [...loads.values()].map((skill) => ({
+	const mounts = [...loads.values()].filter(skill => skill.remoteWorkspace === undefined).map((skill) => ({
 		logicalRoot: `skill://${skill.name}`,
 		nativeRoot: path.resolve(skill.root),
 	}));
@@ -40,21 +46,32 @@ export function buildSkillFilesystemAccess(
 export async function resolveSkillResourceLocator(
 	inputPath: string,
 	loads: ReadonlyMap<string, SkillLoadEntry>,
+	remote?: RemoteSkillSite,
+	signal?: AbortSignal,
 ): Promise<SkillResourceResolution | SkillResourceError> {
 	const parsed = parseSkillPath(inputPath);
 	if (parsed.kind === "error") return parsed;
 	const loaded = loads.get(parsed.skillName);
 	if (loaded === undefined) return denied(inputPath, `Skill "${parsed.skillName}" is not loaded on this branch.`);
 
-	let target: string;
+	if (remote) {
+		if (loaded.remoteWorkspace === undefined) return denied(inputPath, "Remote shell cannot access local host skills. Use file tools instead.");
+		if (loaded.remoteWorkspace !== remote.projectId) return denied(inputPath, "Skill is not authorized in this workspace.");
+	} else if (loaded.remoteWorkspace !== undefined) return denied(inputPath, "Remote skills are not available in the local shell.");
+	const paths = remote ? path.posix : path;
+	const pathname = paths.join(loaded.root, parsed.relativePath);
 	try {
-		target = await realpath(path.join(loaded.root, parsed.relativePath));
-	} catch {
-		return invalid(inputPath, "Skill resource does not exist.");
+		const target = remote ? await remote.realpathExisting(pathname, signal) : await realpath(pathname);
+		signal?.throwIfAborted();
+		const relative = paths.relative(loaded.root, target);
+		if (relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)) return denied(inputPath, "Skill resource escapes its skill root.");
+		return { ...parsed, filePath: target };
+	} catch (error) {
+		if (isNativeError(error, "not-found") || isNativeError(error, "not-directory")) return invalid(inputPath, "Skill resource does not exist.");
+		if (isNativeError(error, "invalid-path")) return invalid(inputPath, "Invalid skill resource path.");
+		if (isNativeError(error, "access-denied")) return denied(inputPath, "Skill resource cannot be accessed.");
+		throw error;
 	}
-	if (!isInsideOrEqual(loaded.root, target)) return denied(inputPath, "Skill resource escapes its skill root.");
-
-	return { ...parsed, filePath: target };
 }
 
 export function parseSkillPath(input: string): SkillPath | SkillResourceError {
@@ -71,11 +88,6 @@ export function parseSkillPath(input: string): SkillPath | SkillResourceError {
 		return invalid(input, "Skill resource path contains a forbidden segment.");
 	}
 	return { kind: "skill", logicalPath: input, skillName, relativePath: segments.join("/") };
-}
-
-function isInsideOrEqual(root: string, target: string): boolean {
-	const relative = path.relative(root, target);
-	return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
 function invalid(inputPath: string, message: string): SkillResourceError {

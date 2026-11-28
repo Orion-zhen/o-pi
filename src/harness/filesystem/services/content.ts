@@ -15,7 +15,7 @@ import type {
 	NativeFileSystem,
 	NativeMetadata,
 	NativeOpenFile,
-} from "../platform/node/native-filesystem.ts";
+} from "../contracts/native.ts";
 import { contentHash, decodeUtf8, describeText, hasUtf8Bom } from "./text.ts";
 import { nativeIdentity } from "./ref.ts";
 
@@ -383,8 +383,8 @@ async function revalidateOpenedFile(
 	}
 	if (
 		fresh.value.ref.kind !== "file"
-		|| !sameNativePath(fresh.value.identity.canonicalPath, expected.canonicalPath)
-		|| !sameNativePath(fresh.value.identity.nativePath, expected.nativePath)
+		|| bridge.pathApi.relative(fresh.value.identity.canonicalPath, expected.canonicalPath) !== ""
+		|| bridge.pathApi.relative(fresh.value.identity.nativePath, expected.nativePath) !== ""
 	) return changedDuringRead(file.displayPath, "read");
 	if (openedMetadata.kind !== "file") {
 		return fsFailure({ code: "not-file", message: "Path is not a regular file.", path: file.displayPath });
@@ -422,10 +422,6 @@ function sameSnapshot(metadata: NativeMetadata, expected: FileSnapshot): boolean
 	return metadata.identity === expected.identity
 		&& metadata.version === expected.version
 		&& metadata.sizeBytes === expected.sizeBytes;
-}
-
-function sameNativePath(left: string, right: string): boolean {
-	return process.platform === "win32" ? left.toLocaleLowerCase() === right.toLocaleLowerCase() : left === right;
 }
 
 function nativeChanged(error: unknown): boolean {

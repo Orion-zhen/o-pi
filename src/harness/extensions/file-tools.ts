@@ -5,7 +5,7 @@ import { grepParameters } from "../file-tools/grep/schema.ts";
 import { readParameters } from "../file-tools/read/schema.ts";
 import { writeParameters } from "../file-tools/write/schema.ts";
 import { editParameters } from "../file-tools/edit/schema.ts";
-import { type FileToolRuntime } from "../file-tools/pi/invocation.ts";
+import { failedToolResult, type MutationRuntime } from "../file-tools/pi/invocation.ts";
 import { FileToolsHost } from "../file-tools/runtime/host.ts";
 import { createGrepAdapter } from "../file-tools/pi/adapters/grep.ts";
 import { type SessionMutationScope } from "../file-tools/runtime/session-mutation.ts";
@@ -22,36 +22,55 @@ import { grepTelemetry } from "../file-tools/telemetry/grep.ts";
 import { lsTelemetry } from "../file-tools/telemetry/ls.ts";
 import { readTelemetry } from "../file-tools/telemetry/read.ts";
 import { writeTelemetry } from "../file-tools/telemetry/write.ts";
-import { type ToolOutcome } from "../file-tools/shared/result.ts";
+import { isFailed, type ToolOutcome } from "../file-tools/shared/result.ts";
 import { findOutputSchema, grepOutputSchema } from "../file-tools/pi/search-output.ts";
 import { readOutputSchema } from "../file-tools/pi/read-output.ts";
 import { MutationBatchCoordinator } from "../file-tools/pi/mutation-batch.ts";
-import { type MutationProgressDetails } from "../file-tools/pi/progress.ts";
+import { type MutationProgressCallback, type MutationProgressDetails } from "../file-tools/pi/progress.ts";
 import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
+import type { LoadLsp } from "../lsp/file-operations.ts";
+import type { SshFileRoutes } from "../ssh/file-routes.ts";
 import { buildSkillFilesystemAccess } from "../skill-context/resources.ts";
 import { SkillBranchState } from "../skill-context/state.ts";
 
-export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink): void {
+export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink, ssh?: { files: SshFileRoutes; lsp: LoadLsp }): void {
+	const remote = ssh?.files;
+	const lsp = ssh?.lsp ?? (async () => (await import("../lsp/index.ts")).lspManager);
 	const registerTool = createToolRegistrar(pi, telemetry);
-	const host = new FileToolsHost();
+	const host = remote?.workspace.host ?? new FileToolsHost();
+	const observationHosts = new Map([[FILE_TOOLS_OBSERVATION_STATE, host]]);
+	if (remote?.localSkills) observationHosts.set(`${FILE_TOOLS_OBSERVATION_STATE}.skills`, remote.localSkills);
 	const grep = createGrepAdapter();
-	const lsp = async () => (await import("../lsp/index.ts")).lspManager;
 	const mutationBatches = new MutationBatchCoordinator(lsp);
 	const sessionMutations = new Map<string, SessionMutationScope>();
 	const skills = new SkillBranchState();
 
-	const runtimeForInvocation = (
+	async function runFileTool<T>(
 		ctx: ExtensionContext,
 		signal: AbortSignal | undefined,
-	): FileToolRuntime => {
-		return {
-			cwd: ctx.cwd,
-			sessionId: ctx.sessionManager.getSessionId(),
-			...(signal === undefined ? {} : { signal }),
-			host,
-			pathAccess: buildSkillFilesystemAccess(skills.read(ctx.sessionManager)),
-		};
-	};
+		params: { path?: string | string[] },
+		execute: (runtime: MutationRuntime) => Promise<T>,
+		mutation?: { id: string; onUpdate: MutationProgressCallback | undefined },
+	) {
+		const batch = mutation && mutationBatches.invocation(mutation.id);
+		try {
+			const route = remote
+				? remote.resolveCall(ctx, params)
+				: { host, cwd: ctx.cwd, pathAccess: buildSkillFilesystemAccess(skills.read(ctx.sessionManager)) };
+			if (isFailed(route)) return failedToolResult(route);
+			return await execute({
+				...route,
+				sessionId: ctx.sessionManager.getSessionId(),
+				trustedRemote: !!remote && route.host === host && ctx.isProjectTrusted(),
+				...(route.host === host && { lsp }),
+				...(signal && { signal }),
+				...(batch && { batch }),
+				...(mutation?.onUpdate && { onUpdate: mutation.onUpdate }),
+			});
+		} finally {
+			batch?.settle();
+		}
+	}
 
 	registerTool({
 		tool: {
@@ -61,8 +80,8 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 			promptSnippet: "list one directory",
 			parameters: lsParameters,
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const [module, runtime] = await Promise.all([import("../file-tools/pi/adapters/ls.ts"), runtimeForInvocation(ctx, signal)]);
-				return module.executeLs(params, runtime);
+				return runFileTool(ctx, signal, params, async runtime =>
+					(await import("../file-tools/pi/adapters/ls.ts")).executeLs(params, runtime));
 			},
 		},
 		repair: { singleStringField: "path", pathFields: ["path"] },
@@ -79,8 +98,8 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 			outputSchema: findOutputSchema,
 			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const [module, runtime] = await Promise.all([import("../file-tools/pi/adapters/find.ts"), runtimeForInvocation(ctx, signal)]);
-				return module.executeFind(params, runtime);
+				return runFileTool(ctx, signal, params, async runtime =>
+					(await import("../file-tools/pi/adapters/find.ts")).executeFind(params, runtime));
 			},
 		},
 		repair: { singleStringField: "query", pathFields: ["path"], pathListFields: ["path"] },
@@ -97,12 +116,9 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 			outputSchema: grepOutputSchema,
 			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const runtime = runtimeForInvocation(ctx, signal);
-				return grep.execute(params, {
-					...runtime,
-					lsp,
-					tokenScope: ctx.model ? { provider: ctx.model.provider, modelId: ctx.model.id } : {},
-				});
+				return runFileTool(ctx, signal, params, runtime => grep.execute(params, {
+					...runtime, tokenScope: ctx.model ? { provider: ctx.model.provider, modelId: ctx.model.id } : {},
+				}));
 			},
 		},
 		repair: { singleStringField: "query", pathFields: ["path"], pathListFields: ["path"] },
@@ -118,8 +134,8 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 			parameters: readParameters,
 			outputSchema: readOutputSchema,
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const [module, runtime] = await Promise.all([import("../file-tools/pi/adapters/read.ts"), runtimeForInvocation(ctx, signal)]);
-				return module.executeRead(params, { ...runtime, lsp });
+				return runFileTool(ctx, signal, params, async runtime =>
+					(await import("../file-tools/pi/adapters/read.ts")).executeRead(params, runtime));
 			},
 		},
 		repair: {
@@ -137,18 +153,8 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 			promptSnippet: "write one whole file",
 			parameters: writeParameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
-				const batch = mutationBatches.invocation(toolCallId);
-				try {
-					const [module, runtime] = await Promise.all([import("../file-tools/pi/adapters/write.ts"), runtimeForInvocation(ctx, signal)]);
-					return await module.executeWrite(params, {
-						...runtime,
-						lsp,
-						...(onUpdate === undefined ? {} : { onUpdate }),
-						...(batch === undefined ? {} : { batch }),
-					});
-				} finally {
-					batch?.settle();
-				}
+				return runFileTool(ctx, signal, params, async runtime =>
+					(await import("../file-tools/pi/adapters/write.ts")).executeWrite(params, runtime), { id: toolCallId, onUpdate });
 			},
 		},
 		repair: {
@@ -169,18 +175,8 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 			promptSnippet: "edit one known file",
 			parameters: editParameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
-				const batch = mutationBatches.invocation(toolCallId);
-				try {
-					const [module, runtime] = await Promise.all([import("../file-tools/pi/adapters/edit.ts"), runtimeForInvocation(ctx, signal)]);
-					return await module.executeEdit(params, {
-						...runtime,
-						lsp,
-						...(onUpdate === undefined ? {} : { onUpdate }),
-						...(batch === undefined ? {} : { batch }),
-					});
-				} finally {
-					batch?.settle();
-				}
+				return runFileTool(ctx, signal, params, async runtime =>
+					(await import("../file-tools/pi/adapters/edit.ts")).executeEdit(params, runtime), { id: toolCallId, onUpdate });
 			},
 		},
 		repair: {
@@ -199,9 +195,12 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 	});
 
 	pi.on("session_start", (event, ctx) => {
-		const persisted =
-			event.reason === "reload" ? readPersistedObservationState(ctx.sessionManager.getBranch()) : undefined;
-		if (persisted !== undefined) host.restoreSession(ctx.sessionManager.getSessionId(), persisted.observations);
+		if (event.reason !== "reload") return;
+		const branch = ctx.sessionManager.getBranch();
+		for (const [key, owner] of observationHosts) {
+			const persisted = readPersistedObservationState(branch, key);
+			if (persisted) owner.restoreSession(ctx.sessionManager.getSessionId(), persisted.observations);
+		}
 	});
 
 	pi.on("message_end", (event) => {
@@ -214,11 +213,11 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 	// 嵌套调用在入队前发出 execution_start，参数校验和审批钩子才位于执行队列内。
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "bash" && event.toolName !== "powershell") return;
-		const pathAccess = buildSkillFilesystemAccess(skills.read(ctx.sessionManager));
 		const scope = await host.beginSessionMutation({
-			cwd: ctx.cwd,
+			cwd: remote?.workspace.cwd ?? ctx.cwd,
 			sessionId: ctx.sessionManager.getSessionId(),
-			pathAccess,
+			trustedRemote: !!remote && ctx.isProjectTrusted(),
+			...(ctx.signal && { signal: ctx.signal }),
 		});
 		if (scope) sessionMutations.set(event.toolCallId, scope);
 	});
@@ -235,15 +234,15 @@ export default function fileTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySin
 	});
 	pi.on("session_shutdown", (event, ctx) => {
 		if (event.reason === "reload") {
-			const observations = host.sessionObservations(ctx.sessionManager.getSessionId());
-			if (observations.length > 0) {
-				pi.appendEntry(FILE_TOOLS_OBSERVATION_STATE, createPersistedObservationState(observations));
+			for (const [key, owner] of observationHosts) {
+				const observations = owner.sessionObservations(ctx.sessionManager.getSessionId());
+				if (observations.length) pi.appendEntry(key, createPersistedObservationState(observations));
 			}
 		}
 		mutationBatches.dispose();
 		for (const scope of sessionMutations.values()) scope.dispose();
 		sessionMutations.clear();
 		grep.dispose();
-		host.dispose();
+		for (const owner of observationHosts.values()) owner.dispose();
 	});
 }

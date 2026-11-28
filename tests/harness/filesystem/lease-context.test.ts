@@ -5,11 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { FileRef, TargetRef } from "../../../src/harness/filesystem/contracts/path.ts";
 import type { FilesystemPolicy } from "../../../src/harness/filesystem/contracts/policy.ts";
 import { FileSystemRuntime, type WorkspaceFileSystemLease } from "../../../src/harness/filesystem/runtime.ts";
-import {
-	NativeFileSystemError,
-	NodeNativeFileSystem,
-	type NativeOpenFile,
-} from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { NativeFileSystemError, type NativeOpenFile } from "../../../src/harness/filesystem/contracts/native.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { createVisibilityPolicy } from "./policy-fixture.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";

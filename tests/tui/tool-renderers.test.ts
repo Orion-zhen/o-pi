@@ -34,7 +34,7 @@ async function start() {
 			cwd, agentDir,
 			resourceLoaderOptions: {
 				noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
-				extensionFactories: createTuiExtensions().filter((extension) => extensionNames.has(extension.name)),
+				extensionFactories: createTuiExtensions({}).filter((extension) => extensionNames.has(extension.name)),
 			},
 		});
 		return {

@@ -2,7 +2,7 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { Args, ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { applyToolModifiers, isToolModifier } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 
-import { DEFAULT_SHELL_TOOL } from "../shell-runtime/platform.ts";
+import { workspaceShells } from "../shell-runtime/platform.ts";
 
 export type ToolStartupOptions = Pick<Args, "tools" | "noTools" | "noBuiltinTools">;
 
@@ -25,14 +25,14 @@ export function resolveToolDefaults(active: readonly string[], entries: readonly
 }
 
 export function sessionToolSelection(pi: Pick<ExtensionAPI, "getActiveTools" | "getSettings">, options: ToolStartupOptions,
-	branch: readonly SessionEntry[], event: "session_start" | "session_tree"): string[] {
+	branch: readonly SessionEntry[], event: "session_start" | "session_tree", platform = process.platform): string[] {
 	const active = pi.getActiveTools();
 	if (options.noTools || options.noBuiltinTools || options.tools?.some((name) => !isToolModifier(name))) return active;
 	const entries = toolEntries(pi.getSettings().defaultTools);
 	const history = branch.flatMap((entry) => entry.type === "message" && entry.message.role === "system" ? [entry.message] : []);
 	if (!history.length) {
 		// 仅启动时移除 SDK 默认加入的 bash。导航时 active 是会话的当前选择。
-		const base = event === "session_start" && DEFAULT_SHELL_TOOL !== "bash" ? active.filter((name) => name !== "bash") : active;
+		const base = event === "session_start" && workspaceShells(platform)[0] !== "bash" ? active.filter((name) => name !== "bash") : active;
 		return resolveToolDefaults(base, entries, options.tools);
 	}
 

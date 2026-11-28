@@ -55,7 +55,7 @@ describe("Bash 模型输出", () => {
 		const result = view(text, { exitCode: 1, limits: { ...config.limits, failure_output_bytes: 220 } });
 		for (const marker of ["error: 1", "error: 38", "line 0\n", "line 39"]) expect(result.content.split(marker)).toHaveLength(2);
 		const complete = view("bad\n", { exitCode: 1 });
-		expect(complete.keepLog).toBe(true);
+		expect(complete.details.full_output_path).toBe(logPath);
 		expect(complete.content).not.toContain(`full=${logPath}`);
 	});
 

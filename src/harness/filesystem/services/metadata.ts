@@ -7,7 +7,7 @@ import type { DirectoryRef, ExistingRef } from "../contracts/path.ts";
 import { fsFailure, fsSuccess, type FsOperationContext, type FsResult } from "../contracts/result.ts";
 import { mapNativeError } from "../kernel/native-error.ts";
 import type { WorkspaceNamespaceBridge } from "../kernel/namespace.ts";
-import type { NativeFileSystem } from "../platform/node/native-filesystem.ts";
+import type { NativeFileSystem } from "../contracts/native.ts";
 import type { VisibilityOperations } from "../contracts/visibility.ts";
 import { DIRECTORY_ENTRY_CONCURRENCY } from "./concurrency.ts";
 import { compareLogicalPath } from "./path-order.ts";

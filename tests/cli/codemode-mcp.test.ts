@@ -36,7 +36,7 @@ it.each([
 		baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
 		models: [{ id: "test", name: "Test", reasoning: false, input: ["text", "image"], contextWindow: 128000, maxTokens: 4096,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
-	} } }));
+	} } }), { mode: 0o600 });
 	const imagePath = path.join(temp.path, "sample.png");
 	const canvas = createCanvas(2, 2);
 	canvas.getContext("2d").fillRect(0, 0, 2, 2);

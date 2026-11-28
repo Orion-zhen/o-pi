@@ -235,7 +235,7 @@ export async function writeConfig(
 }
 
 export function createProtocolServer(
-	fixture: TransportFixture,
+	fixture: Pick<TransportFixture, "fakeServers">,
 	options: ProtocolServerOptions,
 ): Promise<FakeServer> {
 	return createFakeServer(fixture, (message, socket) => {
@@ -265,7 +265,7 @@ export function createWorkspaceSymbolServer(
 	});
 }
 
-export async function createFakeServer(fixture: TransportFixture, handler: MessageHandler): Promise<FakeServer> {
+export async function createFakeServer(fixture: Pick<TransportFixture, "fakeServers">, handler: MessageHandler): Promise<FakeServer> {
 	const methods: string[] = [];
 	const messages: JsonRpcMessage[] = [];
 	const sockets = new Set<Socket>();

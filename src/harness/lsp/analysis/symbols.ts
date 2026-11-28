@@ -84,7 +84,7 @@ export function normalizeDocumentSymbols(symbols: LspDocumentSymbols, parent?: N
 export function workspaceSymbolSeed(root: string, query: string, symbol: SymbolInformation | WorkspaceSymbol): WorkspaceSymbolSeed | undefined {
 	const location = workspaceSymbolLocation(symbol);
 	if (location === undefined) return undefined;
-	const filePath = fileUriToPath(location.uri);
+	const filePath = fileUriToPath(location.uri, root);
 	if (filePath === undefined) return undefined;
 	const relative = workspaceRelativePath(root, filePath);
 	if (relative === undefined) return undefined;

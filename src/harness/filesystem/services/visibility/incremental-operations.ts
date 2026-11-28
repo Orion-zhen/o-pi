@@ -11,7 +11,7 @@ import type {
 } from "../../contracts/visibility.ts";
 import type { WorkspaceNamespaceKernel } from "../../kernel/namespace.ts";
 import { mapNativeError } from "../../kernel/native-error.ts";
-import type { NativeFileSystem } from "../../platform/node/native-filesystem.ts";
+import type { NativeFileSystem } from "../../contracts/native.ts";
 import { nativeIdentity } from "../ref.ts";
 import { VisibilityEvaluator } from "./evaluator.ts";
 import type { GitTrackedFiles } from "./git-tracked-files.ts";
@@ -34,7 +34,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 	private readonly evaluator: VisibilityEvaluator;
 
 	constructor(private readonly options: IncrementalVisibilityOptions) {
-		this.evaluator = new VisibilityEvaluator(options.base.ruleSets, options.tracked.paths, options.policy, options.caseInsensitive);
+		this.evaluator = new VisibilityEvaluator(options.base.ruleSets, options.tracked.paths, options.policy, options.caseInsensitive, options.namespace.homeDirectory, options.namespace.bridge.pathApi);
 	}
 
 	async evaluate(ref: ExistingRef, intent: VisibilityIntent): Promise<FsResult<VisibilityAnnotation>> {
@@ -67,7 +67,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 	private async prepareParentRules(ref: ExistingRef): Promise<FsResult<void>> {
 		const workspacePath = ref.workspacePath;
 		if (workspacePath === undefined || workspacePath === ".") return fsSuccess(undefined);
-		const parent = path.posix.dirname(workspacePath.replaceAll("\\", "/"));
+		const parent = path.posix.dirname(workspacePath);
 		const pending = this.prepared.get(parent);
 		if (pending !== undefined) return pending;
 
@@ -116,7 +116,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 		}
 		const files: VisibilityRuleFile[] = [];
 		for (const candidate of ruleCandidates(this.options.policy, entries)) {
-			const absolutePath = path.join(nativeDirectory, candidate.name);
+			const absolutePath = this.options.namespace.bridge.pathApi.join(nativeDirectory, candidate.name);
 			try {
 				const metadata = await this.options.native.lstat(absolutePath, context);
 				if (metadata.kind !== "file") continue;

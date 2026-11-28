@@ -1,4 +1,4 @@
-import { NativeFileSystemError, type NativeFileSystem, type NativeMetadata, type NativeOpenFile } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { NativeFileSystemError, type NativeFileSystem, type NativeMetadata, type NativeOpenFile } from "../../../src/harness/filesystem/contracts/native.ts";
 import { overrideNativeFileSystem } from "./fixtures.ts";
 
 export interface NativeOverrides {

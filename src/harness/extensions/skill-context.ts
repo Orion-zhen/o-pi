@@ -1,10 +1,11 @@
-import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type Skill } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import type { RemoteProjectSkills } from "../skill-context/remote-project.ts";
 import { registerSkillCommands } from "../skill-context/commands.ts";
 import { executeSkillLoad, SkillLoadError } from "../skill-context/executor.ts";
 import { collectSkillCandidates } from "../skill-context/loader.ts";
 import { findVisibleToolCallIds } from "../prune/prune.ts";
-import { type SkillCandidate, type SkillLoadDetails, type SkillToolErrorDetails } from "../skill-context/types.ts";
+import { type SkillLoadDetails, type SkillToolErrorDetails } from "../skill-context/types.ts";
 import type { ToolTelemetry } from "../telemetry/types.ts";
 import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
 
@@ -21,12 +22,12 @@ const skillParameters = Type.Object(
 type SkillToolDetails = SkillLoadDetails | SkillToolErrorDetails;
 
 /** 注册模型与手动技能披露，并维护分支内的资源权限。 */
-export default function skillContextExtension(pi: ExtensionAPI, telemetry?: ToolTelemetrySink): void {
+export default function skillContextExtension(pi: ExtensionAPI, telemetry?: ToolTelemetrySink, project?: RemoteProjectSkills): void {
 	const registerTool = createToolRegistrar(pi, telemetry);
-	registerSkillCommands(pi);
-	let modelCandidates: SkillCandidate[] = [];
+	registerSkillCommands(pi, project);
+	let modelSkills: readonly Skill[] = [];
 	pi.on("before_agent_start", (event) => {
-		modelCandidates = collectSkillCandidates(event.systemPromptOptions, []);
+		modelSkills = structuredClone(event.systemPromptOptions.skills);
 	});
 
 	registerTool({
@@ -51,7 +52,7 @@ export default function skillContextExtension(pi: ExtensionAPI, telemetry?: Tool
 					const result = await executeSkillLoad(pi, {
 						name: params.name,
 						loadedBy: "agent",
-						candidates: modelCandidates,
+						candidates: collectSkillCandidates(modelSkills, project, project && ctx.isProjectTrusted()),
 						branch,
 						toolCallId: _toolCallId,
 						visibleToolCallIds: findVisibleToolCallIds(contextMessages, branch),

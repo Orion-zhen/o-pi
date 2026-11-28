@@ -9,5 +9,5 @@ process.title = "opi";
 process.emitWarning = () => {};
 
 if (!(await runChildProcess())) {
-	await runPiCli(async (startup) => (await import("./extensions.ts")).createTuiExtensions(startup));
+	await runPiCli(async (profile) => (await import("./extensions.ts")).createTuiExtensions(profile));
 }

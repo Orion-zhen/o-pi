@@ -5,14 +5,14 @@ const COMMAND_NAME = "presence";
 const COMMAND_DESCRIPTION = "Control Discord rich presence.";
 const COMMAND_COMPLETIONS = ["on", "off", "status", "reload"] as const;
 
-export default function discordPresenceExtension(pi: ExtensionAPI): void {
+export default function discordPresenceExtension(pi: ExtensionAPI, remoteRoot?: string): void {
 	const service = new DiscordPresenceService();
 	pi.on("session_start", async (_event, ctx) => {
 		if (!ctx.hasUI) {
 			await service.shutdown();
 			return;
 		}
-		await service.startSession(startContext(ctx));
+		await service.startSession(startContext(ctx, remoteRoot));
 	});
 	pi.on("turn_start", () => service.onTurnStart());
 	pi.on("message_update", (event) => {
@@ -73,7 +73,7 @@ export default function discordPresenceExtension(pi: ExtensionAPI): void {
 				return;
 			}
 			if (command === "on") {
-				await service.enable(startContext(ctx));
+				await service.enable(startContext(ctx, remoteRoot));
 				notifyStatus(ctx, service);
 				return;
 			}
@@ -83,7 +83,7 @@ export default function discordPresenceExtension(pi: ExtensionAPI): void {
 				return;
 			}
 			if (command === "reload") {
-				await service.reload(startContext(ctx));
+				await service.reload(startContext(ctx, remoteRoot));
 				notifyStatus(ctx, service);
 				return;
 			}
@@ -98,9 +98,10 @@ export default function discordPresenceExtension(pi: ExtensionAPI): void {
 	});
 }
 
-function startContext(ctx: ExtensionContext): PresenceStartContext {
+function startContext(ctx: ExtensionContext, remoteRoot?: string): PresenceStartContext {
 	return {
 		cwd: ctx.cwd,
+		...(remoteRoot && { remoteRoot }),
 		model: ctx.model,
 		sessionName: ctx.sessionManager.getSessionName(),
 		idle: ctx.isIdle(),

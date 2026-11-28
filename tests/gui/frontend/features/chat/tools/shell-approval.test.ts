@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
 import type { ApprovalDecision, ApprovalUnit, ShellApprovalRequest } from "../../../../../../src/harness/approval/types.ts";
+import { bashExecutionInput } from "../../../../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../../../../src/harness/approval/request/powershell.ts";
 import { evaluateShellGatePolicy } from "../../../../../../src/harness/approval/rules/policy.ts";
@@ -74,7 +75,7 @@ describe("Shell 审批呈现", () => {
 
 	it("免密 sudo 执行结束时关闭原审批，期间没有密码框", async () => {
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
-		const request = await buildBashApprovalRequest("sudo id", { cwd: "/project", command: "sudo id", env: {} }, { askpass: true });
+		const request = await buildBashApprovalRequest("sudo id", bashExecutionInput({ cwd: "/project", command: "sudo id", env: {} }), { askpass: true });
 		const owner = { refreshDialogs() {} };
 		const pending = dialogs.approve(request, { kind: "ask", reason: "sudo", items: request.units.map((unit) => ({ unit, reason: "sudo" })) }, ["Allow once", "Deny", "Deny with instruction"], undefined, "call");
 		const [approval] = dialogs.list();
@@ -102,7 +103,7 @@ describe("Shell 审批呈现", () => {
 		const expression = shell === "bash" ? "${ACCESS_TOKEN#label-}" : "$env:ACCESS_TOKEN";
 		const command = `${shell === "bash" ? "echo" : "Write-Output ok"} >"${expression}.log"`;
 		const call = { cwd: "/project", command, env: { ACCESS_TOKEN: "label-private-value" } };
-		const request = shell === "bash" ? await buildBashApprovalRequest(command, call, { askpass: true }) : await buildPowerShellApprovalRequest(command, call);
+		const request = shell === "bash" ? await buildBashApprovalRequest(command, bashExecutionInput(call), { askpass: true }) : await buildPowerShellApprovalRequest(command, call);
 		const unit = request.units.find(({ action }) => action === "write_redirect");
 		if (!unit) throw new Error("缺少重定向");
 		const pending = dialogs.approve(request, { kind: "ask", reason: "target", items: [{ unit, reason: "target" }] }, ["Deny"]);

@@ -1,5 +1,5 @@
 import { LspClient } from "../client/client.ts";
-import { normalizeExcludePath } from "../config/loader.ts";
+import type { connectLspTransport } from "../protocol/transport.ts";
 import { LspServerRegistry } from "../config/registry.ts";
 import { diagnosticSourceKey, DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import { workspaceRelativePath } from "../protocol/uri.ts";
@@ -17,9 +17,10 @@ export class LspWorkspace {
 		readonly root: string,
 		private readonly loaded: LoadedLspConfig,
 		private readonly diagnostics: DiagnosticsLedger,
+		private readonly remoteConnect?: typeof connectLspTransport,
 	) {
 		this.config = loaded.config;
-		this.enabled = this.config.enabled && !this.config.exclude_paths.includes(normalizeExcludePath(root));
+		this.enabled = this.config.enabled && !this.config.exclude_paths.includes(root);
 		this.registry = new LspServerRegistry(this.config.servers);
 	}
 
@@ -67,7 +68,7 @@ export class LspWorkspace {
 	async client(server: LspServerConfig): Promise<LspClient | undefined> {
 		let client = this.clients.get(server.id);
 		if (client === undefined) {
-			client = new LspClient(this.root, server, this.config, this.diagnostics, (message) => this.recordError(message));
+			client = new LspClient(this.root, server, this.config, this.diagnostics, (message) => this.recordError(message), this.remoteConnect);
 			this.clients.set(server.id, client);
 		}
 		return await client.ensureReady() ? client : undefined;

@@ -6,43 +6,59 @@ import type { ApprovalUnit, NumericFileName, PathGlob } from "../types.ts";
 
 const globOptions = { dot: true, nonegate: true };
 
-function isHostAbsolute(value: string): boolean {
+function isHostAbsolute(value: string, paths = path): boolean {
 	// Win32 的单根路径依赖当前盘符，不是独立的目录标识。
-	return process.platform === "win32" ? /^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/iu.test(value) : path.isAbsolute(value);
+	return paths.sep === "\\" ? /^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/iu.test(value) : paths.isAbsolute(value);
+}
+
+export interface RemoteGlobVariables {
+	homeDirectory: string;
+	bind(name: string, glob: PathGlob): void;
 }
 
 // 仅展开首个完整路径段。变量的值不再参与变量展开或 glob 解析。
-export function resolvePathGlobs(patterns: string[], use: "path" | "argument"): PathGlob[] {
+export function resolvePathGlobs(patterns: string[], use: "path" | "argument", remote?: RemoteGlobVariables): PathGlob[] {
 	const result: PathGlob[] = [];
+	const paths = remote ? path.posix : path;
+	const scope = remote ? { posix: true as const } : {};
 	for (const pattern of patterns) {
 		const head = /^(?:%([\w()]+)%|\$\{((?:env:)?[A-Za-z_][\w()]*)\}|\$((?:env:)?[A-Za-z_]\w*))(?=[/\\]|$)/iu.exec(pattern);
 		if (!head) {
-			result.push({ pattern: use === "path" ? pattern.replaceAll("\\", "/") : pattern });
+			result.push({ ...scope, pattern: use === "path" ? pattern.replaceAll("\\", "/") : pattern });
 			continue;
 		}
 		const [, windows, braced, bare] = head;
-		if (windows && process.platform !== "win32") continue;
-		const name = windows ?? braced ?? bare;
-		const value = !windows && name === "HOME" ? os.homedir() : name && process.env[name.replace(/^env:/iu, "")];
-		if (!value || !isHostAbsolute(value)) throw new ConfigError(`Approval glob ${head[0]} requires an absolute host directory.`);
-		const suffix = pattern.slice(head[0].length).replaceAll("\\", "/");
-		result.push({ directory: path.resolve(value), pattern: suffix || "/" });
+		if (windows && paths.sep !== "\\") continue;
+		const reference = windows ?? braced ?? bare ?? "";
+		const name = reference.replace(/^env:/iu, "");
+		const glob: PathGlob = { ...scope, pattern: pattern.slice(head[0].length).replaceAll("\\", "/") || "/" };
+		if (remote && name !== "HOME") remote.bind(name, glob);
+		else {
+			const value = remote?.homeDirectory ?? (!windows && reference === "HOME" ? os.homedir() : process.env[name]);
+			glob.directory = approvalGlobDirectory(name, value, paths);
+		}
+		result.push(glob);
 	}
 	return result;
 }
 
-// 在目录内按 / 分隔的相对位置匹配后缀。目录本身对应 /。
-function withinDirectory(directory: string, value: string): string | undefined {
-	if (!isHostAbsolute(value)) return;
-	const relative = path.relative(directory, value);
-	if (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) return `/${relative.split(path.sep).join("/")}`;
+export function approvalGlobDirectory(name: string, value: string | undefined, paths: typeof path.posix): string {
+	if (!value || !isHostAbsolute(value, paths)) throw new ConfigError(`Approval glob $${name} requires an absolute directory.`);
+	return paths.resolve(value);
 }
 
-export function matchPathGlob({ directory, pattern }: PathGlob): (value: string) => boolean {
-	const matches = picomatch(pattern, globOptions);
+// 在目录内按 / 分隔的相对位置匹配后缀。目录本身对应 /。
+function withinDirectory(directory: string, value: string, paths = path): string | undefined {
+	if (!isHostAbsolute(value, paths)) return;
+	const relative = paths.relative(directory, value);
+	if (relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative)) return `/${relative.split(paths.sep).join("/")}`;
+}
+
+export function matchPathGlob({ directory, pattern, posix }: PathGlob): (value: string) => boolean {
+	const matches = picomatch(pattern, posix ? { ...globOptions, windows: false } : globOptions);
 	if (directory === undefined) return matches;
 	return value => {
-		const relative = withinDirectory(directory, value);
+		const relative = withinDirectory(directory, value, posix ? path.posix : path);
 		return relative !== undefined && matches(relative);
 	};
 }
@@ -80,37 +96,38 @@ export function matchesTargetPath(target: ApprovalUnit["target"], patterns: Path
 	if (guidPrefix !== undefined) return patterns.some(glob => mayMatchGuidGlob(glob, guidPrefix));
 	return patterns.some(glob => {
 		const { directory, pattern } = glob;
-		if (parent === undefined) return matchPathGlob(glob)(directory === undefined ? value.replaceAll("\\", "/") : value);
-		if (directory === undefined) return mayMatchChild(pattern, parent, numericName);
-		const relative = withinDirectory(directory, parent);
-		if (relative !== undefined) return pattern !== "/" && mayMatchChild(pattern, relative, numericName);
+		const paths = glob.posix ? path.posix : path;
+		if (parent === undefined) return matchPathGlob(glob)(directory === undefined && !glob.posix ? value.replaceAll("\\", "/") : value);
+		if (directory === undefined) return mayMatchChild(pattern, parent, numericName, paths);
+		const relative = withinDirectory(directory, parent, paths);
+		if (relative !== undefined) return pattern !== "/" && mayMatchChild(pattern, relative, numericName, paths);
 		// 文件名未知，但父目录已知。在变量目录外，唯一可能命中的子项是变量目录本身。
-		return path.relative(directory, parent) === ".." && picomatch(pattern, globOptions)("/")
-			&& (!numericName || matchesNumericName(path.basename(directory), numericName));
+		return paths.relative(directory, parent) === ".." && picomatch(pattern, globOptions)("/")
+			&& (!numericName || matchesNumericName(paths.basename(directory), numericName, paths));
 	});
 }
 
-const fold = (value: string) => path.sep === "\\" ? value.toLowerCase() : value;
+const fold = (value: string, paths = path) => paths.sep === "\\" ? value.toLowerCase() : value;
 
-function matchesNumericName(name: string, numeric: NumericFileName): boolean {
-	const value = fold(name), prefix = fold(numeric.prefix), suffix = fold(numeric.suffix);
+function matchesNumericName(name: string, numeric: NumericFileName, paths = path): boolean {
+	const value = fold(name, paths), prefix = fold(numeric.prefix, paths), suffix = fold(numeric.suffix, paths);
 	return value.startsWith(prefix) && value.endsWith(suffix) && value.length >= prefix.length + suffix.length
 		&& /^\d*$/u.test(value.slice(prefix.length, value.length - suffix.length));
 }
 
-function mayMatchNumericName(pattern: string, numeric: NumericFileName): boolean {
+function mayMatchNumericName(pattern: string, numeric: NumericFileName, paths = path): boolean {
 	const first = pattern.search(/[*?]/u);
-	if (first < 0) return matchesNumericName(pattern, numeric);
-	const prefix = fold(numeric.prefix), suffix = fold(numeric.suffix);
-	const start = fold(pattern.slice(0, first));
-	const end = fold(pattern.slice(Math.max(pattern.lastIndexOf("*"), pattern.lastIndexOf("?")) + 1));
+	if (first < 0) return matchesNumericName(pattern, numeric, paths);
+	const prefix = fold(numeric.prefix, paths), suffix = fold(numeric.suffix, paths);
+	const start = fold(pattern.slice(0, first), paths);
+	const end = fold(pattern.slice(Math.max(pattern.lastIndexOf("*"), pattern.lastIndexOf("?")) + 1), paths);
 	return (start.startsWith(prefix) || prefix.startsWith(start)) && (end.endsWith(suffix) || suffix.endsWith(end));
 }
 
-function mayMatchChild(glob: string, directory: string, numericName?: NumericFileName): boolean {
+function mayMatchChild(glob: string, directory: string, numericName: NumericFileName | undefined, paths: typeof path.posix): boolean {
 	if (numericName !== undefined && /^[\p{L}\p{M}\p{N}_ ./:*?-]+$/u.test(glob)) {
-		if (!/[*?]/u.test(glob) && fold(path.dirname(glob)) !== fold(directory)) return false;
-		if (!mayMatchNumericName(path.posix.basename(glob), numericName)) return false;
+		if (!/[*?]/u.test(glob) && fold(paths.dirname(glob), paths) !== fold(directory, paths)) return false;
+		if (!mayMatchNumericName(path.posix.basename(glob), numericName, paths)) return false;
 	}
 	// 只在能证明父目录不相交时排除规则。复杂模式不拿展示用的文件名去匹配。
 	if (!/^\/[\w./*?-]+$/u.test(glob)) return true;

@@ -1,6 +1,6 @@
 # 构建与资源
 
-构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。依赖使用 `latest`，仓库不提交锁文件。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
+构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。Pi Coding Agent 使用上游发布的 `latest` 版本。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
 
 ## 目标
 

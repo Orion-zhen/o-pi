@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach } from "vitest";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
+import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { resolvePathGlobs } from "../../../src/harness/approval/rules/path-match.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
@@ -13,7 +14,7 @@ import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 export const commandCwd = path.join(path.parse(process.cwd()).root, "workspace", "project").replaceAll("\\", "/");
 
 export function bashRequest(command: string, env: NodeJS.ProcessEnv = {}, cwd = commandCwd) {
-	return buildBashApprovalRequest(command, { command, cwd, env }, { askpass: false });
+	return buildBashApprovalRequest(command, bashExecutionInput({ command, cwd, env }));
 }
 
 export function usePolicyFixture() {

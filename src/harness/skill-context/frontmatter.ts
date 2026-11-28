@@ -4,6 +4,7 @@ export interface ParsedSkillFile {
 	name: string;
 	description: string;
 	body: string;
+	disableModelInvocation: boolean;
 }
 
 export class SkillFrontmatterError extends Error {
@@ -23,7 +24,7 @@ export function parseSkillFile(raw: string, fallbackName: string): ParsedSkillFi
 		throw new SkillFrontmatterError("skill description is required.");
 	}
 	if (description.length > 1024) throw new SkillFrontmatterError("skill description must be 1-1024 characters.");
-	return { name, description, body };
+	return { name, description, body, disableModelInvocation: frontmatter["disable-model-invocation"] === true };
 }
 
 function parseSkillFrontmatter(raw: string): { frontmatter: Record<string, unknown>; body: string } {

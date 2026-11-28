@@ -44,14 +44,18 @@ describe("agents prompt resource discovery", () => {
 		expect(discoverAgentsPromptPaths({ cwd: dir, projectTrusted: true })).toEqual([prompt]);
 	});
 
-	it.skipIf(process.platform === "win32")("拒绝项目 .agents/prompts 符号链接逃逸", async () => {
+	it.skipIf(process.platform === "win32")("项目模板链接可指向 .. 开头的子目录，越出模板目录则被忽略", async () => {
 		const project = path.join(dir, "repo");
 		const outside = path.join(dir, "outside.md");
 		const link = path.join(project, ".agents", "prompts", "outside.md");
+		const inside = path.join(path.dirname(link), "..shared", "ask.md");
+		const alias = path.join(path.dirname(link), "ask.md");
 		await writeFile(outside, "---\ndescription: Outside\n---\nOutside");
-		await mkdir(path.dirname(link), { recursive: true });
+		await mkdir(path.dirname(inside), { recursive: true });
+		await writeFile(inside, "Ask");
+		await symlink(inside, alias);
 		await symlink(outside, link);
 
-		expect(discoverAgentsPromptPaths({ cwd: project, projectTrusted: true })).not.toContain(link);
+		expect(discoverAgentsPromptPaths({ cwd: project, projectTrusted: true })).toEqual([alias]);
 	});
 });

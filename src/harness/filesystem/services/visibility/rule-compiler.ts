@@ -2,7 +2,7 @@ import ignoreFactory from "ignore";
 
 import type { FsOperationContext } from "../../contracts/result.ts";
 import type { IgnoreConfig } from "../../contracts/visibility.ts";
-import type { NativeFileSystem } from "../../platform/node/native-filesystem.ts";
+import type { NativeFileSystem } from "../../contracts/native.ts";
 import {
 	SOURCE_PRIORITY,
 	rethrowVisibilityAbort,
@@ -61,9 +61,9 @@ export async function compileVisibilityRuleFiles(
 	return { ruleSets };
 }
 
-export function resolveCaseInsensitive(gitIgnoreCase: boolean | undefined): boolean {
+export function resolveCaseInsensitive(gitIgnoreCase: boolean | undefined, platform: NodeJS.Platform): boolean {
 	if (gitIgnoreCase !== undefined) return gitIgnoreCase;
-	return process.platform === "win32" || process.platform === "darwin";
+	return platform === "win32" || platform === "darwin";
 }
 
 function compileRuleLines(input: {

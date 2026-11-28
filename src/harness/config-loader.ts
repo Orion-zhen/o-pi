@@ -67,7 +67,7 @@ async function readOptionalConfig(definition: ConfigDefinition, source: ConfigLa
 	return parseConfig(text, `${definition.label} ${source.kind}`, source.path, source.kind);
 }
 
-function parseConfig(text: string, label: string, filePath: string, layer?: ConfigLayerKind): unknown {
+export function parseConfig(text: string, label: string, filePath: string, layer?: ConfigLayerKind): unknown {
 	const errors: ParseError[] = [];
 	const value: unknown = parse(stripUtf8Bom(text), errors, { allowTrailingComma: true });
 	const first = errors[0];
@@ -88,9 +88,9 @@ export function validateConfigLayer(definition: ConfigDefinition, layer: LoadedC
 }
 
 /** 必需默认层与可选覆盖层来自同一个稳定的文件快照。 */
-export async function loadConfigLayers(definition: ConfigDefinition, cwd: string): Promise<LoadedConfigLayers> {
+export async function loadConfigLayers(definition: ConfigDefinition, projectCwd?: string): Promise<LoadedConfigLayers> {
 	for (let attempt = 0; attempt < 3; attempt += 1) {
-		const paths = resolveConfigLayerPaths(definition, cwd);
+		const paths = resolveConfigLayerPaths(definition, projectCwd);
 		const before = await configLayerFingerprint(paths);
 		const [defaultSource, ...optionalSources] = paths;
 		const defaultValue = await readOptionalConfig(definition, defaultSource);
@@ -106,33 +106,34 @@ export async function loadConfigLayers(definition: ConfigDefinition, cwd: string
 		if (before === after) return { layers, fingerprint: after };
 	}
 	throw new ConfigError(`${definition.label} config changed while being read.`, {
-		paths: resolveConfigLayerPaths(definition, cwd).map((source) => source.path),
+		paths: resolveConfigLayerPaths(definition, projectCwd).map((source) => source.path),
 	});
 }
 
-export async function loadValidatedConfigLayers(definition: ConfigDefinition, cwd: string): Promise<LoadedConfigLayers> {
-	const loaded = await loadConfigLayers(definition, cwd);
+export async function loadValidatedConfigLayers(definition: ConfigDefinition, projectCwd?: string): Promise<LoadedConfigLayers> {
+	const loaded = await loadConfigLayers(definition, projectCwd);
 	for (const layer of loaded.layers) validateConfigLayer(definition, layer);
 	return loaded;
 }
 
 export async function loadValidatedMergedConfig<T>(
 	definition: ConfigDefinition,
-	cwd: string,
+	projectCwd?: string,
 ): Promise<LoadedConfigLayers & { merged: T }> {
-	const loaded = await loadValidatedConfigLayers(definition, cwd);
+	const loaded = await loadValidatedConfigLayers(definition, projectCwd);
 	let merged: unknown = {};
 	for (const layer of loaded.layers) merged = mergeConfigValues(merged, layer.value);
 	return { ...loaded, merged: merged as T };
 }
 
-export function resolveConfigLayerPaths(definition: ConfigDefinition, cwd: string): [ConfigLayerPath, ...ConfigLayerPath[]] {
+/** 只有调用方提供宿主项目目录时，才读取对应的项目覆盖层。 */
+export function resolveConfigLayerPaths(definition: ConfigDefinition, projectCwd?: string): [ConfigLayerPath, ...ConfigLayerPath[]] {
 	const paths: [ConfigLayerPath, ...ConfigLayerPath[]] = [
 		{ kind: "default", path: defaultAgentConfigPath(definition.fileName) },
 		{ kind: "user", path: userAgentConfigPath(definition) },
 	];
-	if (definition.project === undefined) return paths;
-	const projectPath = projectAgentConfigPath(cwd, definition.fileName, definition.project.configEnv, definition.project.rootEnv);
+	if (projectCwd === undefined || definition.project === undefined) return paths;
+	const projectPath = projectAgentConfigPath(projectCwd, definition.fileName, definition.project.configEnv, definition.project.rootEnv);
 	if (projectPath !== undefined) paths.push({ kind: "project", path: projectPath });
 	return paths;
 }

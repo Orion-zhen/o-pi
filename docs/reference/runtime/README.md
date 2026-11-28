@@ -12,7 +12,7 @@ opi 通过 Pi SDK 提供 TUI、Web 和 Desktop。工具与业务扩展位于 `sr
 | `src/web/` | HTTP、WebSocket 和静态资源 |
 | `src/desktop/` | Electron 窗口、preload 和后台进程 |
 
-`src/harness/extensions.ts` 导出原生 `InlineExtension[]`。SDK 通过 `resourceLoaderOptions.extensionFactories` 加载，每个工厂创建会话状态。`tools-runtime` 工厂统一创建内置工具和遥测服务，通过参数传递依赖，重载和并存会话不共享状态。前端通过 `createHarnessExtensions()` 注入子代理和遥测呈现，其余界面在应用入口装配。
+`src/harness/extensions.ts` 的 `createHarnessExtensions(options)` 按工作区创建 `InlineExtension[]`。SDK 通过 `resourceLoaderOptions.extensionFactories` 加载扩展。`tools-runtime` 为每个会话创建内置工具和遥测服务，重载和并存会话不共享状态。前端通过 `options` 注入子代理和遥测的呈现方式。
 
 子代理和 Discord 协调进程使用 `src/harness/runtime/headless.ts`。单文件程序重启自身，Desktop 使用 Electron 的 Node 模式，源码开发由 Bun 运行共享入口。
 
@@ -20,7 +20,7 @@ opi 通过 Pi SDK 提供 TUI、Web 和 Desktop。工具与业务扩展位于 `sr
 
 ## 外部扩展
 
-CLI 沿用 Pi 的扩展发现规则：
+本地工作区的 CLI 沿用 Pi 的扩展发现规则：
 
 - 全局 `~/.pi/agent/extensions/`。
 - 受信任项目的 `.pi/extensions/`。
@@ -48,6 +48,7 @@ opi -ne -e ./my-extension.ts
 
 ## 专题
 
+- [SSH 工作区](ssh-workspace.md)：执行位置、项目信任与会话目录。
 - [配置分层与工具选择](configuration.md)
 - [构建与资源](build.md)
 - [HEIC 解码依赖](heic.md)

@@ -7,7 +7,7 @@ const parameter = /^\$(?:([A-Za-z_][A-Za-z_0-9]*)|\{([A-Za-z_][A-Za-z_0-9]*)\})$
 const plainNodes = new Set(["redirected_statement", "command", "command_name", "file_redirect", "file_descriptor", "word", "string", "raw_string", "string_content", "variable_name", "comment"]);
 
 // 只在启动选项和变量仍可确定的顶层前缀中收窄。未建模的语句之后沿用常规分析。
-export function simpleExpansionSites(statements: readonly SyntaxNode[], check: () => void): Set<number> {
+export function simpleExpansionSites(statements: readonly SyntaxNode[], check: () => void, posix: boolean): Set<number> {
 	const sites = new Set<number>();
 	const assigned = new Set<string>();
 	for (const statement of statements) {
@@ -19,7 +19,7 @@ export function simpleExpansionSites(statements: readonly SyntaxNode[], check: (
 			if (name && isOrdinaryVariable(name) && statement.text.startsWith(`${name}=`) && (!rhs || literal(rhs.text) !== undefined)) { assigned.add(name); continue; }
 		}
 		if (statement.type === "case_statement") {
-			if (process.platform !== "win32") sites.add(statement.id);
+			if (posix) sites.add(statement.id);
 			break;
 		}
 		if (statement.type !== "command" && statement.type !== "redirected_statement") break;
@@ -27,7 +27,7 @@ export function simpleExpansionSites(statements: readonly SyntaxNode[], check: (
 		for (const node of walkNamedNodes(statement, check)) {
 			const match = parameter.exec(node.text);
 			if (["simple_expansion", "expansion", "command_name"].includes(node.type) && match) {
-				if (process.platform !== "win32" || assigned.has(match[1] ?? match[2] ?? "")) fields.push(node.id);
+				if (posix || assigned.has(match[1] ?? match[2] ?? "")) fields.push(node.id);
 			}
 			else if (!plainNodes.has(node.type)) return sites;
 		}

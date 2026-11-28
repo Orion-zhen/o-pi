@@ -8,13 +8,14 @@ import {
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { extensions } from "../../src/harness/extensions.ts";
+import { createHarnessExtensions } from "../../src/harness/extensions.ts";
 import { readTelemetryDirectory } from "../../src/harness/telemetry-report/read.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../cli/model-server.ts";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";
 
+const extensions = createHarnessExtensions({});
 const temp = useTempDir("opi-sdk-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let cwd: string;

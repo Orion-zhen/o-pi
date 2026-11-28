@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { FileToolsConfigProvider } from "../../../src/harness/file-tools/config.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -58,6 +59,35 @@ describe("文件工具配置", () => {
 			},
 			limits: { write_max_file_bytes: 2048 },
 		});
+	});
+
+	it("用户范围读取本机用户配置，不应用项目覆盖", async () => {
+		await save({ limits: { ls_entries: 12 } });
+		const project = path.join(temp.path, "project.jsonc");
+		await writeFile(project, "invalid JSONC");
+		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = project;
+		const user = new FileToolsConfigProvider("user");
+		try {
+			await expect(user.load(temp.path)).resolves.toMatchObject({ ok: true, value: { limits: { ls_entries: 12 } } });
+			await expect(provider.load(temp.path)).resolves.toMatchObject({ ok: false, error: { details: { path: project } } });
+		} finally { user.dispose(); }
+	});
+
+	it.skipIf(process.platform === "win32")("远端保护追加到单次可信调用，最近的 .pi 决定项目层", async () => {
+		await save({ blocked_path: ["user"], limits: { ls_entries: 12 } });
+		const configs = path.join(temp.path, ".pi/configs");
+		await mkdir(configs, { recursive: true });
+		await writeFile(path.join(configs, "file-tools.jsonc"), JSON.stringify({ blocked_path: ["project"], limits: { ls_entries: 1 } }));
+		const subdirectory = path.join(temp.path, "sub");
+		await mkdir(subdirectory);
+		const remote = new FileToolsConfigProvider(new NodeNativeFileSystem());
+		const expected = (blockedPaths: string[]) => ({ ok: true, value: { filesystem: { blockedPaths }, limits: { ls_entries: 12 } } });
+		try {
+			expect(await remote.load(subdirectory, true)).toMatchObject(expected(["user", "project"]));
+			expect(await remote.load(subdirectory, false)).toMatchObject(expected(["user"]));
+			await mkdir(path.join(subdirectory, ".pi"));
+			expect(await remote.load(subdirectory, true)).toMatchObject(expected(["user"]));
+		} finally { remote.dispose(); }
 	});
 
 	it.each(["piignore", "gitignore", "git_tracked_files_bypass"])("项目不能改写用户开关 %s", async (field) => {

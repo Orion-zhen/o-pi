@@ -3,6 +3,8 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
+import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
+import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
@@ -16,7 +18,7 @@ beforeEach(() => { process.env.PI_APPROVAL_GATE_CONFIG = path.join(temp.path, "a
 
 function request(shell: ShellName, command: string, env: NodeJS.ProcessEnv = {}) {
 	const call = { command, cwd: temp.path, env };
-	return shell === "bash" ? buildBashApprovalRequest(command, call, { askpass: false }) : buildPowerShellApprovalRequest(command, call);
+	return shell === "bash" ? buildBashApprovalRequest(command, bashExecutionInput(call)) : buildPowerShellApprovalRequest(command, call);
 }
 
 it.each([
@@ -58,7 +60,24 @@ it("保护用户配置的规则引用未设置的目录时，配置加载报错"
 	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { write: { facts: {
 		protected: { action: "ask", reason: "保护用户配置", path_globs: ["$XDG_CONFIG_HOME/**"] },
 	} } } }));
-	await expect(loadApprovalGateConfig()).rejects.toThrow("$XDG_CONFIG_HOME requires an absolute host directory");
+	await expect(loadApprovalGateConfig()).rejects.toThrow("$XDG_CONFIG_HOME requires an absolute directory");
+});
+
+it("SSH 审批只查询当前平台规则引用的目录变量，按远端目录匹配", async () => {
+	process.env.XDG_CONFIG_HOME = "/host/config";
+	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+		hidden: { action: "deny", reason: "protected", path_globs: ["$XDG_CONFIG_HOME/**", "%APPDATA%/**"],
+			commands: { read: { command: ["cat"], arg_globs: ["${XDG_CONFIG_HOME}/**", "$env:HOME/first", "${env:HOME}/second"] } } },
+	} } } }));
+	const config = await loadApprovalGateConfig({ homeDirectory: "/home/dev", bash: { async readEnvironment(names) {
+		expect(names).toEqual(["XDG_CONFIG_HOME"]);
+		return { XDG_CONFIG_HOME: "/remote/config" };
+	} } });
+	for (const [file, kind] of [["/remote/config/file", "deny"], ["/host/config/file", "allow"], ["/home/dev/first", "deny"], ["/home/dev/second", "deny"]]) {
+		const command = `cat ${file}`;
+		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/app", env: {} }, remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" })));
+		expect(evaluateGatePolicy(request, config, new SessionApprovalStore()).kind).toBe(kind);
+	}
 });
 
 it.each(["bash", "powershell"] as const)("%s 单独推送需确认，读取环境文件后推送则拒绝", async (shell) => {

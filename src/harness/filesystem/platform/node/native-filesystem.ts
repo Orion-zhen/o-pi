@@ -16,71 +16,15 @@ import {
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export type NativePathKind = "file" | "directory" | "symlink" | "other";
-
-export interface NativeMetadata {
-	readonly kind: NativePathKind;
-	readonly sizeBytes: number;
-	readonly modifiedAtMs: number;
-	/** Stable identity of one filesystem object, independent of content changes. */
-	readonly identity: string;
-	/** Permission bits suitable for preserving an existing file's mode. */
-	readonly mode: number;
-	/** Stable metadata stamp used to detect control-plane file changes. */
-	readonly version: string;
-}
-
-export interface NativeDirectoryEntry {
-	readonly name: string;
-	readonly kind: NativePathKind;
-}
-
-export interface NativeOperationOptions {
-	readonly signal?: AbortSignal;
-}
-
-export interface NativeAtomicReplaceOptions<TCommit> extends NativeOperationOptions {
-	readonly mode?: number;
-	/** Runs after the temporary file is closed and immediately before rename. */
-	readonly beforeCommit: () => Promise<TCommit>;
-}
-
-export interface NativeOpenFile {
-	/** Metadata captured from the opened handle during the no-follow identity check. */
-	readonly metadata: NativeMetadata;
-	read(buffer: Uint8Array, offset: number, length: number, position: number, options?: NativeOperationOptions): Promise<number>;
-	close(): Promise<void>;
-}
-
-export type NativeFileSystemErrorCode =
-	| "not-found"
-	| "not-directory"
-	| "is-directory"
-	| "access-denied"
-	| "already-exists"
-	| "invalid-path"
-	| "changed"
-	| "aborted"
-	| "io-error";
-
-export class NativeFileSystemError extends Error {
-	constructor(
-		readonly code: NativeFileSystemErrorCode,
-		readonly operation: string,
-		readonly path: string,
-		options?: ErrorOptions,
-	) {
-		super(`${operation} failed for ${path}`, options);
-		this.name = "NativeFileSystemError";
-	}
-}
-
-export type NativeFileSystem = NodeNativeFileSystem;
+import {
+	NativeFileSystemError, type NativeAtomicReplaceOptions, type NativeDirectoryEntry, type NativeFileSystem,
+	type NativeMetadata, type NativeOpenFile, type NativeOperationOptions, type NativePathKind,
+} from "../../contracts/native.ts";
 
 const WINDOWS_IO_ATTEMPTS = 6;
 const WINDOWS_TRANSIENT_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
 
-export class NodeNativeFileSystem {
+export class NodeNativeFileSystem implements NativeFileSystem {
 	async lstat(pathname: string, options: NativeOperationOptions = {}): Promise<NativeMetadata> {
 		return runNative("lstat", pathname, options.signal, async () => metadataFromStats(await lstat(pathname, { bigint: true })));
 	}
@@ -116,7 +60,7 @@ export class NodeNativeFileSystem {
 			let handle: FileHandle | undefined;
 			try {
 				// Windows has no portable O_NOFOLLOW; the lstat/fstat identity sandwich rejects swaps before any read.
-				const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW;
+				const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 				handle = await open(pathname, flags);
 				const openedMetadata = metadataFromStats(await handle.stat({ bigint: true }));
 				const afterMetadata = metadataFromStats(await lstat(pathname, { bigint: true }));
@@ -164,9 +108,9 @@ export class NodeNativeFileSystem {
 		}, false);
 	}
 
-	async mkdir(pathname: string, options: NativeOperationOptions & { readonly recursive?: boolean } = {}): Promise<void> {
+	async mkdirParents(pathname: string, options: NativeOperationOptions = {}): Promise<void> {
 		await runNative("mkdir", pathname, options.signal, async () => {
-			await mkdir(pathname, { recursive: options.recursive ?? false });
+			await mkdir(pathname, { recursive: true });
 		}, false);
 	}
 }

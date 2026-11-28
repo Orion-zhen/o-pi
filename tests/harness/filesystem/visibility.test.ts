@@ -8,10 +8,8 @@ import type {
 	VisibilityAnnotation,
 	VisibilityIntent,
 } from "../../../src/harness/filesystem/contracts/visibility.ts";
-import {
-	NativeFileSystemError,
-	NodeNativeFileSystem,
-} from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
+import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { createVisibilityPolicy, type PartialIgnoreConfig } from "./policy-fixture.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 import {
@@ -57,8 +55,17 @@ async function write(relativePath: string, content = "\n"): Promise<void> {
 }
 
 describe("visibility rules", () => {
-
-
+	it("ignored_path 和 blocked_path 使用工作区的 home", async () => {
+		await write("hidden.txt");
+		await write("blocked.txt");
+		const opened = await openReadonly(workspace, {
+			homeDirectory: workspace, blockedPaths: ["~/blocked.txt"],
+			policy: createVisibilityPolicy({ ignoredPaths: ["~/hidden.txt"] }),
+		});
+		expect(await evaluate(opened, "hidden.txt")).toMatchObject({ ignored: true });
+		expect(await opened.namespace.paths.resolveExisting("blocked.txt", { expected: "file", followFinalSymlink: true }))
+			.toMatchObject({ ok: false, error: { code: "blocked" } });
+	});
 
 	it("按可达来源、目录层级和后置规则决定优先级", async () => {
 		await write(".gitignore", "dist/\n*.txt\nnode_modules/\n");

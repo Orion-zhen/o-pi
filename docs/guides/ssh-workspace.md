@@ -1,0 +1,44 @@
+# 通过 SSH 操作远端项目
+
+在本机运行 `opi`，直接编辑和测试远端 Linux 项目。本机无需克隆仓库，远端无需安装 opi。Linux、macOS 和原生 Windows 都使用系统 OpenSSH 客户端，不需要 WSL。
+
+## 准备 SSH 连接
+
+在本机 `~/.ssh/config` 中为远端主机和登录用户设置固定别名，例如：
+
+```sshconfig
+Host devbox
+    HostName build.example.net
+    User alice
+```
+
+如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。
+
+先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证，且非交互会话的 `PATH` 中必须有 `node` 和 `bash`。在本机验证：
+
+```bash
+ssh -o BatchMode=yes devbox node --version
+ssh -o BatchMode=yes devbox bash --version
+```
+
+## 打开项目
+
+```bash
+opi --ssh devbox:/srv/app
+```
+
+将 `/srv/app` 换成远端项目的绝对路径。只运行 `opi --ssh devbox` 会打开远端用户的主目录。TUI 会显示主机别名和工作目录。可以输入 `!pwd` 核对位置，再让模型读写文件或运行测试。项目依赖和测试命令都需要在远端安装。
+
+模型凭据和审批留在本机。信任远端项目后，opi 才会读取项目指令并发现项目技能。第三方扩展仍可访问本机文件，只启用你信任的扩展。
+
+## 继续会话
+
+要恢复某次会话，可复制 TUI 退出时打印的命令（Windows 上可粘贴到 PowerShell）。要继续同一工作区最近的会话，也可以运行：
+
+```bash
+opi --ssh devbox:/srv/app --continue
+```
+
+如果写文件或执行命令时断线，先检查远端结果再决定是否重试。opi 不会自动重放写入，也不会改在本机执行。
+
+各工具的执行位置、配置来源和会话目录见 [SSH 工作区参考](../reference/runtime/ssh-workspace.md)。

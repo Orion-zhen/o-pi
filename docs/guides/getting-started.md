@@ -21,7 +21,7 @@ bun run build:tui
 
 将产物放入 PATH 后可直接运行 `opi`。Windows 产物名为 `opi.exe`。
 
-进入项目目录后启动。用 `/login` 配置认证，用 `/model` 选择模型。自定义模型服务见[配置指南](configuration.md)。
+在本地项目目录启动，或[通过 SSH 打开远端项目](ssh-workspace.md)。用 `/login` 配置认证，用 `/model` 选择模型。自定义模型服务见[配置指南](configuration.md)。
 
 ## Web
 
@@ -85,6 +85,6 @@ bun install --no-save --no-cache
 bun run build:tui
 ```
 
-依赖跟随 `latest`，仓库不提交锁文件。验证产物后再替换原程序，运行中的实例需要重启。验证命令见[测试](../reference/runtime/testing.md)。
+仓库不提交锁文件，依赖版本以 `package.json` 为准。验证产物后再替换原程序，运行中的实例需要重启。验证命令见[测试](../reference/runtime/testing.md)。
 
 opi 沿用 Pi 的版本和更新提示。升级通过重新构建完成。Pi 的 `install`、`remove`、`uninstall`、`update`、`list`、`config` 包管理命令在 opi 中不可用。已有 settings 中的 `packages` 应移除或改为直接配置本地资源。

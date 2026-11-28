@@ -1,4 +1,4 @@
-import { discoverAgents, hasWriteCapability, resolveSubagentTools } from "./agents.ts";
+import { loadAgentCatalog, hasWriteCapability, resolveSubagentTools } from "./agents.ts";
 import { loadSubagentConfig } from "./config.ts";
 import { formatModelReference } from "./model.ts";
 import { executeSubagent } from "./executor.ts";
@@ -11,6 +11,7 @@ import type {
 	ParentSessionManager,
 	SubagentConfig,
 	SubagentInteractionPort,
+	SshAgentContext,
 	SubagentProgressCallback,
 	SubagentTask,
 	SubagentToolResult,
@@ -29,6 +30,7 @@ export interface SubagentRuntimePort {
 }
 
 export interface SubagentCommandContext {
+	ssh?: SshAgentContext;
 	cwd: string;
 	model: ParentModel | undefined;
 	sessionManager: ParentSessionManager;
@@ -57,19 +59,18 @@ export function runSubagentCommand(
 
 export async function queryAgentsSummary(
 	port: Pick<SubagentRuntimePort, "getActiveTools" | "getAllTools">,
-	input: { cwd: string; model: ParentModel | undefined },
+	input: { cwd: string; model: ParentModel | undefined; ssh?: SshAgentContext },
 ): Promise<string> {
-	const config = await loadSubagentConfig(input.cwd);
-	const discovery = discoverAgents(input.cwd, config);
-	return formatAgents(discovery.agents, config, registeredToolNames(port), {
+	const { config, agents } = await loadAgentCatalog(input.cwd, input.ssh);
+	return formatAgents(agents, config, registeredToolNames(port), {
 		model: formatModelReference(input.model),
 		tools: port.getActiveTools(),
-		cwd: input.cwd,
+		cwd: input.ssh?.workspace.root ?? input.cwd,
 	});
 }
 
-export async function querySubagentConfigSummary(cwd: string): Promise<string> {
-	const config = await loadSubagentConfig(cwd);
+export async function querySubagentConfigSummary(projectCwd: string | undefined): Promise<string> {
+	const config = await loadSubagentConfig(projectCwd);
 	return [
 		`max_parallel_tasks: ${config.maxParallelTasks}`,
 		`max_concurrency: ${config.maxConcurrency}`,
@@ -82,10 +83,9 @@ export async function querySubagentConfigSummary(cwd: string): Promise<string> {
 	].join("\n");
 }
 
-export async function completeAgents(prefix: string, cwd = process.cwd()): Promise<AutocompleteItem[] | null> {
-	const config = await loadSubagentConfig(cwd);
-	const discovery = discoverAgents(cwd, config);
-	const items = discovery.agents
+export async function completeAgents(prefix: string, cwd: string, ssh?: SshAgentContext): Promise<AutocompleteItem[] | null> {
+	const { agents } = await loadAgentCatalog(cwd, ssh);
+	const items = agents
 		.filter((agent) => agent.name.startsWith(prefix.trim()))
 		.map((agent) => ({ value: agent.name, label: `${agent.name} - ${agent.description}` }));
 	return items.length > 0 ? items : null;
@@ -166,10 +166,11 @@ export function formatAgents(
 
 type CapturedExecutorContext = Pick<
 	ExecutorContext,
-	"cwd" | "currentModel" | "activeTools" | "allTools" | "thinkingLevel" | "sessionManager" | "systemPrompt"
+	"ssh" | "cwd" | "currentModel" | "activeTools" | "allTools" | "thinkingLevel" | "sessionManager" | "systemPrompt"
 >;
 
 type ExecutorContextSource = {
+	ssh?: SshAgentContext;
 	cwd: string;
 	model: ParentModel | undefined;
 	sessionManager: ParentSessionManager;
@@ -182,6 +183,7 @@ export function captureExecutorContext(
 	invocation: ExecutorInvocation,
 ): CapturedExecutorContext & ExecutorInvocation {
 	return {
+		...(ctx.ssh && { ssh: ctx.ssh }),
 		cwd: ctx.cwd,
 		currentModel: ctx.model,
 		activeTools: port.getActiveTools(),
