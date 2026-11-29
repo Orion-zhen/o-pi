@@ -6,6 +6,7 @@ import { isValidSkillName } from "./frontmatter.ts";
 import type { SkillLoadEntry } from "./types.ts";
 
 export interface RemoteSkillSite {
+	readonly paths: typeof path;
 	readonly projectId: string | undefined;
 	realpathExisting(path: string, signal?: AbortSignal): Promise<string>;
 }
@@ -58,7 +59,7 @@ export async function resolveSkillResourceLocator(
 		if (loaded.remoteWorkspace === undefined) return denied(inputPath, "Remote shell cannot access local host skills. Use file tools instead.");
 		if (loaded.remoteWorkspace !== remote.projectId) return denied(inputPath, "Skill is not authorized in this workspace.");
 	} else if (loaded.remoteWorkspace !== undefined) return denied(inputPath, "Remote skills are not available in the local shell.");
-	const paths = remote ? path.posix : path;
+	const paths = remote?.paths ?? path;
 	const pathname = paths.join(loaded.root, parsed.relativePath);
 	try {
 		const target = remote ? await remote.realpathExisting(pathname, signal) : await realpath(pathname);

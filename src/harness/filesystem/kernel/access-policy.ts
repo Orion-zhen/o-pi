@@ -75,6 +75,15 @@ function matchCandidate(candidate: string, rule: string, directory: boolean): bo
 	return directory && candidate.includes(`/${rule}/`);
 }
 
+/** Win32 的单根路径依赖当前盘符，不能独立标识文件。 */
+export function isFullyQualifiedPath(value: string, paths: typeof path.posix): boolean {
+	return paths.sep === "\\" ? /^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/iu.test(value) : paths.isAbsolute(value);
+}
+
+export function hasPathSeparator(value: string, paths: typeof path.posix): boolean {
+	return paths.sep === "/" ? value.includes("/") : /[/\\]/u.test(value);
+}
+
 export function expandHomePath(value: string, homeDirectory: string, paths: typeof path.posix): string {
 	if (value === "~") return homeDirectory;
 	if (value.startsWith("~/") || paths.sep === "\\" && value.startsWith("~\\")) return paths.join(homeDirectory, value.slice(2));

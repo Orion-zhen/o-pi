@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, opendirSync, openSync, readSync, realpathSync, statSync, type BigIntStats, type Dirent } from "node:fs";
-import posix from "node:path/posix";
+import paths from "node:path";
 import { relativePathWithin } from "../harness/filesystem/kernel/access-policy.ts";
 import type { NativeDirectoryEntry, NativeMetadata, NativePathKind } from "../harness/filesystem/contracts/native.ts";
 import type { FileRequest, Value } from "./protocol.ts";
@@ -16,11 +16,11 @@ function metadata(s: BigIntStats): NativeMetadata {
 }
 
 function previewPath(root: string, name: string): string {
-	if (posix.isAbsolute(name)) throw new Error("文件路径必须相对当前工作区。");
-	const target = posix.resolve(root, name);
-	if (relativePathWithin(root, target, posix) === undefined) throw new Error("文件路径超出当前工作区。");
+	if (paths.isAbsolute(name)) throw new Error("文件路径必须相对当前工作区。");
+	const target = paths.resolve(root, name);
+	if (relativePathWithin(root, target, paths) === undefined) throw new Error("文件路径超出当前工作区。");
 	const resolved = realpathSync.native(target);
-	if (relativePathWithin(root, resolved, posix) === undefined) throw new Error("文件路径超出当前工作区。");
+	if (relativePathWithin(root, resolved, paths) === undefined) throw new Error("文件路径超出当前工作区。");
 	return resolved;
 }
 

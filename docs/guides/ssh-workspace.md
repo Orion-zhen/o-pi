@@ -1,6 +1,6 @@
 # 通过 SSH 操作远端项目
 
-在本机运行 `opi`，直接编辑和测试 Linux 或 macOS 主机上的项目。本机无需克隆项目，远端只需安装 `opi-remote-worker` 和项目所用的工具。Linux、macOS 和原生 Windows 都使用系统 OpenSSH 客户端，不需要 WSL。
+在本机运行 `opi`，直接编辑和测试 Linux、macOS 或 Windows 主机上的项目。本机无需克隆项目，远端只需安装 `opi-remote-worker` 和项目所用的工具。Linux、macOS 和原生 Windows 都使用系统 OpenSSH 客户端，不需要 WSL。
 
 ## 准备 SSH 连接
 
@@ -16,7 +16,7 @@ Host devbox
 
 如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。
 
-先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证。远端非交互会话的 `$HOME` 必须是绝对路径，`PATH` 中必须能找到 `bash` 和 `opi-remote-worker`。
+先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证。远端非交互会话必须能从 `PATH` 启动 `opi-remote-worker`。Linux 和 macOS 还需要绝对路径 `$HOME` 和 `PATH` 中的 `bash`。Windows 只用模型的 PowerShell 工具时无需安装 Bash。
 
 ## 构建并安装 worker
 
@@ -29,9 +29,9 @@ scp dist/linux-x64/remote-worker/opi-remote-worker devbox:.local/bin/opi-remote-
 ssh devbox 'chmod 755 ~/.local/bin/opi-remote-worker.new && mv ~/.local/bin/opi-remote-worker.new ~/.local/bin/opi-remote-worker'
 ```
 
-Linux 支持 `linux-x64`、`linux-arm64` 和对应的 `-musl` 目标。macOS 使用 `darwin-x64` 或 `darwin-arm64`。不指定 `--target` 时构建本机平台，产物是 `dist/remote-worker/opi-remote-worker`。只需复制可执行文件，远端无需另装 Node.js 或 Bun。
+Linux 支持 `linux-x64`、`linux-arm64` 和对应的 `-musl` 目标。macOS 使用 `darwin-x64` 或 `darwin-arm64`。Windows 使用 `windows-x64` 或 `windows-arm64`，将对应目录中的 `opi-remote-worker.exe` 放入登录用户的 `PATH`。不指定 `--target` 时构建本机平台，产物在 `dist/remote-worker/`。只需复制可执行文件，远端无需另装 Node.js 或 Bun。
 
-确保安装目录在非交互 SSH 的 `PATH` 中：
+验证 Unix 远端的安装：
 
 ```bash
 ssh -o BatchMode=yes devbox 'command -v opi-remote-worker && command -v bash'
@@ -41,7 +41,7 @@ ssh -o BatchMode=yes devbox 'command -v opi-remote-worker && command -v bash'
 
 ## 打开项目
 
-连接时，路径留空或填 `~` 都会打开远端登录用户的主目录。`repo/o-pi` 和 `~/repo/o-pi` 都指向远端的 `$HOME/repo/o-pi`。以 `/` 开头的是绝对路径，例如 `/srv/app`。
+连接时，路径留空或填 `~` 都会打开远端登录用户的主目录。`repo/o-pi` 和 `~/repo/o-pi` 都指向远端的 `$HOME/repo/o-pi`。也可指定远端原生绝对路径，例如 `opi --ssh devbox:/srv/app` 或 `opi --ssh "winbox:C:/My Projects/app"`。
 
 在 Web 或 Desktop 中，打开工作区选择器，选择“远程”→“连接 SSH 工作区…”。在“主机名”中填入 `devbox`，在“远端路径”中填入 `repo/o-pi`，然后点击“连接”。也可以用 `opi-web --cwd ssh://devbox:repo/o-pi` 或 `opi-desktop --workspace ssh://devbox:repo/o-pi` 打开同一项目。`ssh://devbox/srv/app` 仍指向绝对路径 `/srv/app`。Web 使用运行 opi-web 的机器的 SSH 配置。界面与文件预览见[工作区与文件](../reference/gui/workspace.md)。
 
@@ -51,7 +51,7 @@ ssh -o BatchMode=yes devbox 'command -v opi-remote-worker && command -v bash'
 opi --ssh devbox:repo/o-pi
 ```
 
-只运行 `opi --ssh devbox` 会打开远端用户的主目录。TUI 会显示主机别名和工作目录。可以输入 `!pwd` 核对位置，再让模型读写文件或运行测试。项目依赖和测试命令都需要在远端安装。
+只运行 `opi --ssh devbox` 会打开远端用户的主目录。TUI 会显示主机别名和工作目录。有 Bash 时可以输入 `!pwd` 核对位置。Windows 默认启用模型工具 `powershell`，也可启用 `bash`。手动 `!` 始终运行远端 Bash，未安装 Bash 时不改用 PowerShell。项目依赖和测试命令都需要在远端安装。
 
 模型凭据和审批留在本机。信任远端项目后，opi 才会读取项目指令并发现项目技能。第三方扩展仍可访问本机文件，只启用你信任的扩展。
 

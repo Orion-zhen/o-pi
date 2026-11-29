@@ -18,7 +18,7 @@ export async function resolveShellSkillPaths(
 	const rewrite = command.includes("skill://");
 	if (!rewrite && !workdir?.startsWith("skill://")) return { kind: "resolved", command, workdir };
 	const loads = loadedSkillsByName(ctx.sessionManager.getBranch());
-	const site = remote && { realpathExisting: remote.realpathExisting, projectId: ctx.isProjectTrusted() ? remote.projectId : undefined };
+	const site = remote && { ...remote, projectId: ctx.isProjectTrusted() ? remote.projectId : undefined };
 	const resolve = (locator: string) => resolveSkillResourceLocator(locator, loads, site, signal);
 	if (workdir?.startsWith("skill://")) {
 		const dir = await resolve(workdir);

@@ -12,7 +12,7 @@ const { values, positionals } = parseArgs({
 if (values.help) {
 	console.log(`bun scripts/build.mjs [tui web desktop remote-worker] [--target <platform>] [--dir]
 默认构建 TUI、Web 和 Desktop。仅指定 --target 时构建 TUI 和 Web。
-remote-worker 单独构建，目标平台为 Linux 或 macOS。
+remote-worker 单独构建。
 平台: ${supportedPlatforms.join(", ")}
 --dir 只生成桌面应用目录，不制作安装包。`);
 	process.exit(0);
@@ -23,7 +23,6 @@ for (const target of targets) {
 }
 if (values.dir && !targets.includes("desktop")) throw new Error("--dir 需要 desktop 目标。");
 const platform = values.target === undefined ? hostPlatform() : resolvePlatform(values.target);
-if (targets.includes("remote-worker") && platform.os === "win32") throw new Error("远端工作区仅支持 Linux 和 macOS。");
 if (targets.includes("desktop")) {
 	if (platform.libc === "musl") throw new Error("Electron 不支持 Linux musl，请使用 linux-x64 或 linux-arm64。");
 	if (!values.dir && platform.os === "darwin" && process.platform !== "darwin") {

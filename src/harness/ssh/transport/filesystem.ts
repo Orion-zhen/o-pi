@@ -1,12 +1,10 @@
 import { NativeFileSystemError, type NativeDirectoryEntry, type NativeMetadata, type NativeOpenFile, type NativeOperationOptions, type NativePathKind } from "../../filesystem/contracts/native.ts";
 import { nativeSystemErrorCode } from "../../filesystem/kernel/native-error.ts";
+import { hasPathSeparator } from "../../filesystem/kernel/access-policy.ts";
 import type { FileRequest } from "../../../remote-worker/protocol.ts";
 import { RemoteOperationError, type SshSession } from "./session.ts";
+import { readRemoteAbsolutePath } from "./path.ts";
 
-export function remoteString(value: unknown): string {
-	if (typeof value !== "string" || value.includes("\0")) throw new Error("Invalid remote path");
-	return value;
-}
 function isKind(v: unknown): v is NativePathKind { return v === "file" || v === "directory" || v === "symlink" || v === "other"; }
 function metadata(v: unknown): NativeMetadata {
 	if (!v || typeof v !== "object" || !("kind" in v && isKind(v.kind) && "sizeBytes" in v && typeof v.sizeBytes === "number" && "mode" in v && typeof v.mode === "number"
@@ -15,7 +13,7 @@ function metadata(v: unknown): NativeMetadata {
 }
 
 export class SshFileSystem {
-	constructor(private readonly session: SshSession) {}
+	constructor(private readonly session: SshSession, private readonly paths: typeof import("node:path")) {}
 	private async call(request: FileRequest, signal?: AbortSignal, data?: (b: Buffer) => void) {
 		const [op, path] = request;
 		if (signal?.aborted) throw new NativeFileSystemError("aborted", op, path);
@@ -42,14 +40,14 @@ export class SshFileSystem {
 	}
 	async lstat(path: string, o?: NativeOperationOptions) { return metadata(await this.call(["lstat", path], o?.signal)); }
 	async stat(path: string, o?: NativeOperationOptions) { return metadata(await this.call(["stat", path], o?.signal)); }
-	async realpath(path: string, o?: NativeOperationOptions) { return remoteString(await this.call(["realpath", path], o?.signal)); }
+	async realpath(path: string, o?: NativeOperationOptions) { return readRemoteAbsolutePath(await this.call(["realpath", path], o?.signal), this.paths); }
 	async readdir(path: string, o?: NativeOperationOptions) {
 		const entries: NativeDirectoryEntry[] = [];
 		await this.call(["list", path], o?.signal, b => {
 			const row: unknown = JSON.parse(b.toString());
 			if (!row || typeof row !== "object" || !("name" in row) || !("kind" in row)) throw new Error("Invalid remote directory entry");
 			const { name, kind } = row;
-			if (typeof name !== "string" || !name || /[\/\0]/u.test(name) || name === "." || name === ".." || !isKind(kind)) throw new Error("Invalid remote directory entry");
+			if (typeof name !== "string" || !name || name.includes("\0") || hasPathSeparator(name, this.paths) || name === "." || name === ".." || !isKind(kind)) throw new Error("Invalid remote directory entry");
 			entries.push({ name, kind });
 		});
 		return entries;

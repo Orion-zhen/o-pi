@@ -1,6 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { isAbsolute, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+import { hasPathSeparator, isFullyQualifiedPath } from "../harness/filesystem/kernel/access-policy.ts";
 import { captureGitRevision } from "../harness/telemetry/revision.ts";
 import { resolvePythonVirtualEnvironment } from "../harness/shell-runtime/environment.ts";
 import { worktreeGit } from "../harness/git-worktree/command.ts";
@@ -14,25 +15,26 @@ import { loadWorkspaceInstructions } from "../harness/system-prompt/project-cont
 import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
 import type { Request, Value } from "./protocol.ts";
 import { workspaceFiles } from "./file-service.ts";
-import { bashEnvironmentData, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
-import { executeBash, modelShell } from "./command.ts";
+import { shellEnvironmentData, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
+import { createModelShell, executeBash } from "./command.ts";
 import type { BoundWorkspace, Reply } from "./stdio.ts";
 import { fileRequest } from "./files.ts";
 import { hasRemoteTrustResources } from "./trust.ts";
 
 export function openWorkspace(input: string): BoundWorkspace {
-	const homeDirectory = process.env.HOME;
-	if (sep !== "/") throw new Error("SSH workspace requires POSIX paths");
-	if (!homeDirectory || !isAbsolute(homeDirectory)) throw new Error("SSH workspace requires an absolute HOME");
-	const bash = resolveBashExecutable();
+	const homeDirectory = process.platform === "win32" ? homedir() : process.env.HOME;
+	if (homeDirectory === undefined || !isFullyQualifiedPath(homeDirectory, path)) throw new Error("SSH workspace requires an absolute HOME");
+	const bashPath = process.platform === "win32" ? undefined : resolveBashExecutable();
 	// 不用 path.join 或 resolve，以免在解析符号链接前折叠 ..。
-	const absolute = isAbsolute(input) ? input : `${homeDirectory}/${input.replace(/^~(?:\/|$)/u, "")}`;
+	const fromHome = input === "~" || input.startsWith("~") && hasPathSeparator(input.slice(1, 2), path) ? input.slice(2) : input;
+	const absolute = path.isAbsolute(input) ? input : `${homeDirectory}${path.sep}${fromHome}`;
 	const root = realpathSync.native(absolute);
 	if (!statSync(root).isDirectory()) throw new Error(`Not a workspace directory: ${absolute}`);
 	const files = workspaceFiles(root);
+	const modelShell = createModelShell(bashPath);
 
-	async function handle(request: Request, controller: AbortController, { output, update }: Reply): Promise<Value | void> {
-		const { signal } = controller;
+	async function handle(request: Request, signal: AbortSignal, reply: Reply): Promise<Value | void> {
+		const { output, update } = reply;
 		const json = (value: unknown) => output(Buffer.from(JSON.stringify(value)));
 		async function record(value: unknown) {
 			await json(value);
@@ -61,16 +63,19 @@ export function openWorkspace(input: string): BoundWorkspace {
 				await output(Buffer.from(text));
 				return code;
 			}
-			case "bash": return executeBash(bash, request[1], root, signal, output);
-			case "model-shell": return modelShell(bash, request[1], controller, output, update);
+			case "bash": return executeBash(bashPath, request[1], root, signal, output);
+			case "model-shell": return modelShell(request[1], signal, reply);
 			case "read": case "list": case "preview-read": case "stat": case "lstat": case "realpath": case "preview-stat":
 				return fileRequest(root, request, output, signal);
-			case "environment": return output(bashEnvironmentData(process.env, request[1], false));
-			case "bash-environment": {
+			case "environment": {
+				const entries = request[1].flatMap(name => process.env[name] === undefined ? [] : [`${name}=${process.env[name]}\0`]);
+				return output(Buffer.from(entries.join("")));
+			}
+			case "shell-environment": {
 				const [, names, cwd, venvPaths, settings] = request;
 				const virtualEnv = await resolvePythonVirtualEnvironment(cwd, venvPaths);
 				const env = modelShellEnvironment({ ...settings, ...(virtualEnv && { virtualEnv }) });
-				await output(bashEnvironmentData(env, names, true));
+				await output(shellEnvironmentData(env, names));
 				return virtualEnv;
 			}
 			default: throw new Error("Unknown worker request");

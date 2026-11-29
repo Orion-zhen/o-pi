@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { rmSync, type WriteStream } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -105,13 +104,6 @@ export class OutputCapture {
 		}
 		this.appendHead(data);
 		this.appendTail(data);
-	}
-
-	/** 远端从管道主动拉取输出，磁盘较慢时可暂停读取；日志错误由 finish 返回。 */
-	async waitForLog(): Promise<void> {
-		if ("stream" in this.log && this.log.stream.writableNeedDrain && !this.log.stream.destroyed) {
-			await once(this.log.stream, "drain").catch(() => {});
-		}
 	}
 
 	liveText(maxBytes: number): string {

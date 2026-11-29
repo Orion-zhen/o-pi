@@ -42,9 +42,7 @@ function initialVariables(bash: boolean): Map<string, ResolvedShellValue> {
 	return new Map(bash ? BASH_NUMBERS.map((name) => [name, { value: NUMERIC_FIELD, temporary: false }]) : []);
 }
 
-export interface BashRuntime extends Pick<BashAnalysisContext, "bash" | "pathApi" | "isTemporaryPath"> {
-	readonly mayReadBashrc: boolean;
-}
+export type BashRuntime = Pick<BashAnalysisContext, "bash" | "pathApi" | "isTemporaryPath">;
 
 export async function analyzeBashScript(
 	script: string,
@@ -52,16 +50,15 @@ export async function analyzeBashScript(
 	output: Pick<BashAnalysisState, "units" | "pipelines" | "signal">,
 	startup: StartupFacts | undefined,
 	inspectSudo: boolean,
-	{ bash, pathApi, isTemporaryPath, mayReadBashrc }: BashRuntime,
+	{ bash, pathApi, isTemporaryPath }: BashRuntime,
 ): Promise<{ askpassCommand: string | undefined } | undefined> {
-	const knownStartup = startup !== undefined && !mayReadBashrc;
-	const canNarrow = knownStartup && bash;
+	const canNarrow = startup !== undefined && bash;
 	try {
 		const askpassCommand = await analyzeScript(script, {
 			functionNames: new Set(), definitions: new Map(), plainBindings: canNarrow, bash,
 			pathApi, isTemporaryPath, cwd: [{ value: cwd, temporary: isTemporaryPath(cwd) }],
 			variables: initialVariables(bash), exitTrap: undefined,
-			gitEnvKnown: knownStartup && !Object.keys(startup.env).some(name => gitScopeVariable.test(name)),
+			gitEnvKnown: startup !== undefined && !Object.keys(startup.env).some(name => gitScopeVariable.test(name)),
 			...(startup && { usedEnvironment: startup.used }),
 		}, 0, output, undefined, startup && { ...startup, canNarrow, inspectSudo });
 		return { askpassCommand };

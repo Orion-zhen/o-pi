@@ -18,17 +18,18 @@ export function resolveBashExecutable(): string {
 export function modelShellEnvironment(spec: RemoteShellEnvironment): NodeJS.ProcessEnv {
 	return buildExecutionEnvironment(spec.session, {
 		inherit: spec.inherit,
-		remove_name_regex: spec.removeNames.map(pattern => new RegExp(pattern, "u")),
+		remove_name_regex: spec.removeNames.map(pattern => new RegExp(pattern, process.platform === "win32" ? "iu" : "u")),
 		expose_pi_session_file: false,
 	}, spec.virtualEnv);
 }
 
-export function bashEnvironmentData(env: NodeJS.ProcessEnv, names: readonly string[], startup: boolean): Buffer {
-	const requested = new Set(names);
+export function shellEnvironmentData(env: NodeJS.ProcessEnv, names: readonly string[]): Buffer {
+	const key = (name: string) => process.platform === "win32" ? name.toUpperCase() : name;
+	const requested = new Set(names.map(key));
 	const entries = [];
 	for (const [name, value] of Object.entries(env)) {
-		if (requested.has(name)) entries.push(`${name}=${value}\0`);
-		else if (startup && (name.startsWith("BASH_FUNC_") || name.toUpperCase().startsWith("GIT_"))) entries.push(`${name}=\0`);
+		if (requested.has(key(name))) entries.push(`${name}=${value}\0`);
+		else if (name.startsWith("BASH_FUNC_") || name.toUpperCase().startsWith("GIT_")) entries.push(`${name}=\0`);
 	}
 	return Buffer.from(entries.join(""));
 }

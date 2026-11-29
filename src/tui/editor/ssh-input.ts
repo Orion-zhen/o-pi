@@ -3,13 +3,16 @@ import { basename } from "node:path";
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
 import { CustomEditor, type ExtensionUIContext, type InputEvent } from "@earendil-works/pi-coding-agent";
+import type { AutocompleteProvider } from "@earendil-works/pi-tui";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { readClipboardFilePaths, readClipboardText } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
 import { readClipboardImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard-image.js";
 import { detectSupportedImageMimeType } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/mime.js";
 import { processImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/image-process.js";
 import { escapeXml } from "../../harness/system-prompt/render.ts";
-import { sshPathCompletion } from "./ssh-paths.ts";
+import { hasPathSeparator } from "../../harness/filesystem/kernel/access-policy.ts";
+import { isNativeError } from "../../harness/filesystem/kernel/native-error.ts";
+import { completeWorkspacePaths, type CompletionWorkspace } from "../../harness/filesystem/services/path-completion.ts";
 
 const maxBytes = 32 * 1024 * 1024;
 type Attachment = { text: string; image?: ImageContent; size: number };
@@ -40,8 +43,33 @@ async function readClipboardFile(path: string, remaining: number): Promise<Attac
 	} finally { await file.close(); }
 }
 
+/** SDK 继续补全斜杠命令。文件候选只来自用户正在输入的远端目录。 */
+function sshPathCompletion(base: AutocompleteProvider, workspace: CompletionWorkspace, onError: (error: unknown) => void): AutocompleteProvider {
+	return {
+		getSuggestions: async (lines, row, col, options) => {
+			const line = (lines[row] ?? "").slice(0, col);
+			const prefix = /(?:^|[\s=([{])(@?"[^"]*|[^\s="([{]*)$/u.exec(line)?.[1] ?? "";
+			const at = prefix.startsWith("@"), raw = prefix.replace(/^@?"?/u, "");
+			if (!at && !options.force && line.trimStart().startsWith("/")) return line.includes("@") ? null : base.getSuggestions(lines, row, col, options);
+			if (!at && !options.force && !hasPathSeparator(raw, workspace.paths) && !raw.startsWith(".") && (raw || !line)) return null;
+			const entries = await completeWorkspacePaths(workspace, raw, path => !path.includes('"'), options.signal).catch(error => {
+				const expected = (["not-found", "not-directory", "access-denied", "invalid-path", "aborted"] as const).some(code => isNativeError(error, code));
+				if (!options.signal.aborted && !expected) onError(error);
+				return [];
+			});
+			if (options.signal.aborted) return null;
+			const items = entries.map(({ label, value }) => ({ label,
+				value: (at ? "@" : "") + (/\s/u.test(value) || prefix.includes('"') ? `"${value}"` : value),
+			}));
+			return items.length ? { prefix, items } : null;
+		},
+		applyCompletion: base.applyCompletion.bind(base),
+		...(base.shouldTriggerFileCompletion && { shouldTriggerFileCompletion: base.shouldTriggerFileCompletion.bind(base) }),
+	};
+}
+
 /** 粘贴只暂存用户选入的内容。编辑器中的标记不是路径，提交时无需再访问宿主文件。 */
-export function installSshInput(ui: Pick<ExtensionUIContext, "getEditorComponent" | "setEditorComponent" | "notify" | "addAutocompleteProvider">, workspace: Parameters<typeof sshPathCompletion>[1]) {
+export function installSshInput(ui: Pick<ExtensionUIContext, "getEditorComponent" | "setEditorComponent" | "notify" | "addAutocompleteProvider">, workspace: CompletionWorkspace) {
 	const pending = new Map<string, Attachment>();
 	let active = true;
 	let pastes = Promise.resolve();
@@ -91,7 +119,9 @@ export function installSshInput(ui: Pick<ExtensionUIContext, "getEditorComponent
 		};
 		return editor;
 	};
-	ui.addAutocompleteProvider(base => sshPathCompletion(base, workspace));
+	ui.addAutocompleteProvider(base => sshPathCompletion(base, workspace, error => {
+		if (active) ui.notify(`SSH path completion failed: ${String(error)}`, "error");
+	}));
 	ui.setEditorComponent(factory);
 	return {
 		input(event: InputEvent) {

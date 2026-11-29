@@ -10,7 +10,7 @@ const UPDATE_THROTTLE_MS = 100;
 /** 在命令所在机器落盘并生成预览，两种工作区共用输出预算与保留规则。 */
 export async function runCapturedShell(
 	limits: ShellLimits, timeout: number, location: CaptureLocation,
-	run: (onData: (bytes: Buffer) => void | Promise<void>) => Promise<{ exitCode: number | null }>,
+	run: (onData: (bytes: Buffer) => void) => Promise<{ exitCode: number | null }>,
 	onUpdate?: (text: string) => void,
 ): Promise<ShellExecutionResult> {
 	const outputBudget = Math.max(limits.success_output_bytes, limits.failure_output_bytes);
@@ -55,7 +55,6 @@ export async function runCapturedShell(
 			const result = await run(data => {
 				capture.append(data);
 				scheduleUpdate();
-				if ("temporary" in location) return capture.waitForLog();
 			});
 			exitCode = result.exitCode ?? undefined;
 		} catch (error) {

@@ -1,17 +1,17 @@
-import { posix } from "node:path";
+import type path from "node:path";
 import type { ProjectResourceRequest } from "../../../remote-worker/protocol.ts";
 import { PROJECT_RESOURCE_MAX_BYTES, type ProjectText } from "../../project-resources/text.ts";
 import type { SshSession } from "./session.ts";
+import { readRemoteAbsolutePath } from "./path.ts";
 
-function projectText(value: unknown): ProjectText {
-	if (typeof value !== "object" || value === null || !("content" in value && typeof value.content === "string")
-		|| !("path" in value && typeof value.path === "string" && posix.isAbsolute(value.path)) || value.path.includes("\0")) {
-		throw new Error("Invalid SSH project resource");
+export function sshProjectResources(session: SshSession, paths: typeof path) {
+	function projectText(value: unknown): ProjectText {
+		if (!value || typeof value !== "object" || !("content" in value && typeof value.content === "string" && "path" in value)) {
+			throw new Error("Invalid SSH project resource");
+		}
+		return { content: value.content, path: readRemoteAbsolutePath(value.path, paths) };
 	}
-	return { content: value.content, path: value.path };
-}
 
-export function sshProjectResources(session: SshSession) {
 	async function records<T>(request: ProjectResourceRequest, decode: (value: unknown) => T, add: (record: T) => void) {
 		// JSON 转义最多将内容扩展六倍，另留出文件路径和字段空间。
 		const { bytes } = await session.collect(request, 7 * PROJECT_RESOURCE_MAX_BYTES, undefined, chunk => {

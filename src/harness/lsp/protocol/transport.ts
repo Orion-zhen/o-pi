@@ -32,7 +32,7 @@ export async function connectLspTransport(transport: LspTransport, root: string,
 }
 
 function connectStdio(command: string, args: readonly string[], cwd: string, fail: (error: Error) => void, trackGroup?: TrackLspGroup) {
-	const child = spawn(command, [...args], { cwd, stdio: "pipe", detached: !!trackGroup });
+	const child = spawn(command, [...args], { cwd, stdio: "pipe", detached: !!trackGroup && process.platform !== "win32", windowsHide: true });
 	let stderr = Buffer.alloc(0);
 	child.stderr.on("data", (chunk: Buffer) => {
 		stderr = Buffer.concat([stderr, chunk]).subarray(-STDERR_TAIL_BYTES);

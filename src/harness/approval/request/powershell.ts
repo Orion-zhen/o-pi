@@ -1,16 +1,16 @@
 import { parsePowerShell } from "./powershell/syntax.ts";
 import { SyntaxAnalysisTimeoutError } from "../../syntax-tree/parser.ts";
 import type { ApprovalUnit, ShellApprovalRequest, ShellPipeline } from "../types.ts";
-import { normalizeTargetPath } from "./path.ts";
+import { localApprovalPaths, normalizeTargetPath } from "./path.ts";
 import { analyzePowerShell } from "./powershell/analysis.ts";
 import { IncompletePowerShellAnalysis } from "./powershell/locations.ts";
 import { initialFlow, type Environment } from "./powershell/flow.ts";
 import { pushUnit, writeRedirect, type AnalysisState } from "./powershell/units.ts";
 
-export async function buildPowerShellApprovalRequest(command: string, call: { cwd: string; command: string; env: Readonly<NodeJS.ProcessEnv> }, signal?: AbortSignal): Promise<ShellApprovalRequest> {
+export async function buildPowerShellApprovalRequest(command: string, call: { cwd: string; command: string; env: Readonly<NodeJS.ProcessEnv> }, signal?: AbortSignal, site = localApprovalPaths): Promise<ShellApprovalRequest> {
 	const units: ApprovalUnit[] = [], pipelines: ShellPipeline[] = [];
-	const cwd = normalizeTargetPath(".", call.cwd);
-	const env: Environment = { values: new Map(Object.entries(call.env).map(entry => [entry[0].toLowerCase(), entry])), used: new Map() };
+	const cwd = normalizeTargetPath(".", call.cwd, site.pathApi);
+	const env: Environment = { site, values: new Map(Object.entries(call.env).map(entry => [entry[0].toLowerCase(), entry])), used: new Map() };
 	let allowSessionMemory = command === call.command;
 	for (const script of new Set([command, call.command])) {
 		const start = units.length;

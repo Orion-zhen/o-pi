@@ -1,25 +1,30 @@
 import { parseGitRevision } from "../telemetry/projection.ts";
 import { RemoteFileTools } from "./transport/file-tools.ts";
-import { posix } from "node:path";
-import { isSshRoot, type SshTarget } from "./target.ts";
-import { sshBash } from "./transport/commands.ts";
-import { remoteString, SshFileSystem } from "./transport/filesystem.ts";
+import path from "node:path";
+import type { SshTarget } from "./target.ts";
+import { sshShell } from "./transport/commands.ts";
+import { SshFileSystem } from "./transport/filesystem.ts";
+import { readRemoteAbsolutePath, readRemotePathString } from "./transport/path.ts";
 import type { UnpersistedSubagentRunResult } from "../subagent/types.ts";
 import type { WorkspaceInfo } from "../../remote-worker/protocol.ts";
 import { startSshSession } from "./transport/session.ts";
 import { sshProjectResources } from "./transport/project-resources.ts";
 
-function workspaceInfo(value: unknown): WorkspaceInfo {
+function workspaceInfo(value: unknown): WorkspaceInfo & { paths: typeof path } {
 	if (!value || typeof value !== "object" || !("platform" in value && "homeDirectory" in value && "root" in value && "temporaryDirectory" in value)) {
 		throw new Error("Invalid SSH workspace");
 	}
 	const { platform } = value;
-	if (typeof platform !== "string" || !/^[a-z][a-z0-9]*$/u.test(platform) || platform === "win32") throw new Error("Invalid SSH workspace platform");
-	const homeDirectory = remoteString(value.homeDirectory);
-	const root = value.root;
-	if (!posix.isAbsolute(homeDirectory) || !isSshRoot(root)) throw new Error("Invalid SSH workspace paths");
-	// 标识由worker 提供，不按宿主已知的平台名筛选 Unix 工作区。
-	return { platform: platform as NodeJS.Platform, homeDirectory, root, temporaryDirectory: remoteString(value.temporaryDirectory) };
+	if (typeof platform !== "string" || !/^[a-z][a-z0-9]*$/u.test(platform)) throw new Error("Invalid SSH workspace platform");
+	const paths = platform === "win32" ? path.win32 : path.posix;
+	const root = readRemoteAbsolutePath(value.root, paths);
+	if (/[\r\n]/u.test(root)) throw new Error("Invalid SSH workspace directory");
+	return {
+		paths, platform: platform as NodeJS.Platform,
+		homeDirectory: readRemoteAbsolutePath(value.homeDirectory, paths),
+		root,
+		temporaryDirectory: readRemotePathString(value.temporaryDirectory),
+	};
 }
 
 export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) {
@@ -30,10 +35,9 @@ export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) 
 	signal?.addEventListener("abort", abort, { once: true });
 	try {
 		const info = workspaceInfo(await session.request(["open-workspace", target.path]));
-		const native = new SshFileSystem(session);
+		const native = new SshFileSystem(session, info.paths);
 		return {
 			...info,
-			paths: posix,
 			host,
 			native,
 			async hasTrustResources() {
@@ -41,19 +45,16 @@ export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) 
 				if (typeof result !== "boolean") throw new Error("Invalid SSH project resource check");
 				return result;
 			},
-			...sshProjectResources(session),
+			...sshProjectResources(session, info.paths),
 			async resolveAgentCwd(input: string, signal?: AbortSignal) {
 				const cwd = await session.request(["agent-cwd", input], undefined, signal);
 				signal?.throwIfAborted();
-				if (!isSshRoot(cwd)) throw new Error("Invalid SSH agent directory");
-				return cwd;
+				return readRemoteAbsolutePath(cwd, info.paths);
 			},
 			async writeAgentResult(result: UnpersistedSubagentRunResult, index: number) {
-				const file = remoteString(await session.request(["agent-result", result, index]));
-				if (!posix.isAbsolute(file)) throw new Error("Invalid SSH result path");
-				return file;
+				return readRemoteAbsolutePath(await session.request(["agent-result", result, index]), info.paths);
 			},
-			bash: sshBash(session),
+			shell: sshShell(session, info.paths),
 			async worktreeGit(args: string[], signal: AbortSignal) {
 				const { value: code, bytes } = await session.collect(["worktree-git", args], 4 * 1024 * 1024, signal);
 				signal.throwIfAborted();
@@ -62,7 +63,7 @@ export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) 
 			},
 			async executable(command: string) {
 				const value = await session.request(["which", command]);
-				return value === null ? null : remoteString(value);
+				return value === null ? null : readRemoteAbsolutePath(value, info.paths);
 			},
 			async gitRevision() {
 				const value = await session.request(["git-revision"]);

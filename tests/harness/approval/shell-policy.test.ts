@@ -72,12 +72,12 @@ it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审�
 		hidden: { action: "deny", reason: "protected", path_globs: ["$XDG_CONFIG_HOME/**", "%APPDATA%/**"],
 			commands: { read: { command: ["cat"], arg_globs: ["${XDG_CONFIG_HOME}/**", "$env:HOME/first", "${env:HOME}/second"] } } },
 	} } } }));
-	const config = await loadApprovalGateConfig({ platform, homeDirectory: "/home/dev", bash: { async readEnvironment(names) {
+	const config = await loadApprovalGateConfig({ platform, paths: path.posix, homeDirectory: "/home/dev", shell: { async readEnvironment(names) {
 		expect(names).toEqual(["XDG_CONFIG_HOME"]);
 		return { XDG_CONFIG_HOME: "/remote/config" };
 	} } });
 	async function decide(command: string) {
-		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: {} }, { runtime: remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" }) });
+		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: {} }, { runtime: remoteApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" }) });
 		return evaluateGatePolicy(request, config, new SessionApprovalStore()).kind;
 	}
 	expect(await decide("systemctl restart example")).toBe(platform === "linux" ? "ask" : "allow");
@@ -85,6 +85,18 @@ it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审�
 	for (const [file, kind] of [["/remote/config/file", "deny"], ["/host/config/file", "allow"], ["/home/dev/first", "deny"], ["/home/dev/second", "deny"]]) {
 		expect(await decide(`cat ${file}`)).toBe(kind);
 	}
+});
+
+it("远端 PowerShell 审批使用远端盘符、工作目录和临时目录", async () => {
+	const site = remoteApprovalPaths({ paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "D:\\Temp" });
+	const command = "Write-Output x > local.log; Write-Output x > $env:OUTFILE";
+	const call = { command, cwd: "C:\\Projects\\My App", env: { OutFile: "D:\\Temp\\out.log" } };
+	const request = await buildPowerShellApprovalRequest(command, call, undefined, site);
+	expect(request.cwd).toBe("C:/Projects/My App");
+	const targets = request.units.filter(unit => unit.action === "write_redirect");
+	expect(targets.map(unit => [unit.target.value, unit.effect_scope])).toEqual([
+		["C:/Projects/My App/local.log", undefined], ["D:/Temp/out.log", "temporary"],
+	]);
 });
 
 it.each(["bash", "powershell"] as const)("%s 单独推送需确认，读取环境文件后推送则拒绝", async (shell) => {

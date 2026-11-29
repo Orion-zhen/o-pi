@@ -1,7 +1,6 @@
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
 import type { PowerShellWord } from "../../../syntax-tree/powershell.ts";
 import { gitScopeVariable, temporaryGitDirectories } from "../../rules/command-syntax.ts";
-import { isSystemTemporaryDescendant } from "../path.ts";
 import { filePath } from "./locations.ts";
 import { variable, type Environment, type Flow, type Scalar } from "./flow.ts";
 import { scalar } from "./values.ts";
@@ -87,12 +86,12 @@ export function temporaryCommand(name: string, args: Scalar[], words: PowerShell
 		if (!directories || env.values.keys().some(k => gitScopeVariable.test(k)) || assigned.keys().some(k => gitScopeVariable.test(k))) return false;
 		let dirs = positions.map(p => p[0]);
 		for (const dest of directories) dirs = dirs.map(dir => filePath(dest, dir));
-		return dirs.every(dir => dir !== undefined && isSystemTemporaryDescendant(dir));
+		return dirs.every(dir => dir !== undefined && env.site.isTemporaryPath(dir));
 	}
 	if (name !== "remove-item") return false;
 	const operands = args.filter((a, i) => words[i]?.expression?.type !== "command_parameter" || !/^-(?:force|recurse|path|literalpath)$/iu.test(a));
 	return operands.length === 1 && operands.every(a => !a.startsWith("-") && positions.every(([cwd]) => {
 		const dest = filePath(a, cwd);
-		return dest !== undefined && isSystemTemporaryDescendant(dest);
+		return dest !== undefined && env.site.isTemporaryPath(dest);
 	}));
 }

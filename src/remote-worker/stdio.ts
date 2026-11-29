@@ -6,7 +6,7 @@ export interface Reply {
 	update(): Promise<void>;
 }
 
-type Handler = (request: Request, controller: AbortController, reply: Reply) => Promise<Value | void>;
+type Handler = (request: Request, signal: AbortSignal, reply: Reply) => Promise<Value | void>;
 
 export interface BoundWorkspace {
 	info: WorkspaceInfo;
@@ -65,10 +65,16 @@ export async function serve(lines: AsyncIterable<string>, openWorkspace: (input:
 			&& ("syscall" in e || e.code === "ABORT_ERR" || e.code === "ESTALE") ? e.code : null;
 		return send(id, "error", code, (e instanceof Error ? e.message : String(e)).slice(0, 1024));
 	}
-	async function respond(handle: Handler, id: number, request: Request, controller: AbortController) {
+	async function respond(handle: Handler, id: number, request: Request, signal: AbortSignal) {
 		let value: Value | void;
 		try {
-			value = await handle(request, controller, {
+			if (request[0] === "model-shell") {
+				const call: unknown = request[1];
+				if (!call || typeof call !== "object" || !("shell" in call) || call.shell !== "bash" && call.shell !== "powershell") {
+					throw new Error("Unknown model shell");
+				}
+			}
+			value = await handle(request, signal, {
 				async output(bytes) {
 					// 一帧不超过宿主的 64 KiB 上限。
 					for (let at = 0; at < bytes.length; at += 32768) {
@@ -107,7 +113,7 @@ export async function serve(lines: AsyncIterable<string>, openWorkspace: (input:
 			if (jobs.has(id)) throw new Error("Duplicate worker request ID");
 			const controller = new AbortController();
 			const { handle } = workspace;
-			const done = Promise.resolve().then(() => respond(handle, id, request, controller)).catch(failed).finally(() => { jobs.delete(id); });
+			const done = Promise.resolve().then(() => respond(handle, id, request, controller.signal)).catch(failed).finally(() => { jobs.delete(id); });
 			jobs.set(id, { controller, done });
 		}
 	} catch (error) {

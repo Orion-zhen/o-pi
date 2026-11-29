@@ -25,7 +25,7 @@ export async function stageCliFiles(args: string[], workspace: SshWorkspace) {
 	try {
 		for (const [i, arg] of args.entries()) {
 			if (!indices.has(i)) continue;
-			const remote = resolveNativeInputPath(workspace.root, arg.slice(1), workspace.homeDirectory, path.posix);
+			const remote = resolveNativeInputPath(workspace.root, arg.slice(1), workspace.homeDirectory, workspace.paths);
 			const file = await workspace.native.realpath(remote);
 			const bytes = await readBoundedFile(workspace.native, file, {
 				maxBytes: 32 * 1024 * 1024,

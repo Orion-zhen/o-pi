@@ -11,7 +11,7 @@ export class RemoteProjectSkills {
 	candidates: SkillCandidate[] = [];
 	private indexDir?: string;
 
-	constructor(private readonly workspace: Pick<SshWorkspace, "host" | "root" | "readSkill" | "skillHeaders">) {
+	constructor(private readonly workspace: Pick<SshWorkspace, "host" | "root" | "readSkill" | "skillHeaders" | "paths">) {
 		this.id = `${workspace.host}:${workspace.root}`;
 	}
 
@@ -24,7 +24,7 @@ export class RemoteProjectSkills {
 		const found = new Map<string, SkillCandidate>();
 		for (const { path: file, content } of await this.workspace.skillHeaders()) {
 			try {
-				const { name, description, disableModelInvocation } = parseSkillFile(content, path.posix.basename(path.posix.dirname(file)));
+				const { name, description, disableModelInvocation } = parseSkillFile(content, this.workspace.paths.basename(this.workspace.paths.dirname(file)));
 				if (!found.has(name)) found.set(name, { name, description, disableModelInvocation, path: file, scope: "project", source: this });
 			} catch (error) {
 				if (!(error instanceof SkillFrontmatterError)) throw error;
@@ -46,7 +46,7 @@ export class RemoteProjectSkills {
 	}
 
 	async readOriginal(file: string) {
-		return { path: file, root: path.posix.dirname(file), content: new TextDecoder().decode(await this.workspace.readSkill(file)) };
+		return { path: file, root: this.workspace.paths.dirname(file), content: new TextDecoder().decode(await this.workspace.readSkill(file)) };
 	}
 
 	async dispose() {

@@ -26,11 +26,11 @@ interface ResolvedShellCommand {
 }
 
 export function createShellCalls(remote?: {
-	workspace: Pick<SshWorkspace, "platform" | "root" | "bash">;
+	workspace: Pick<SshWorkspace, "platform" | "root" | "shell" | "paths">;
 	skills: RemoteSkillSite;
 }) {
 	const platform = remote?.workspace.platform ?? process.platform;
-	const paths = remote ? path.posix : path;
+	const paths = remote?.workspace.paths ?? path;
 	// Pi 在 tool_call 和 execute 中使用同一个参数对象。只执行一次已经审批的快照。
 	const saved = new WeakMap<ShellParams, ResolvedShellCommand>();
 
@@ -51,13 +51,13 @@ export function createShellCalls(remote?: {
 
 		if (remote) {
 			const { workspace } = remote;
-			const { env, environment } = await workspace.bash.prepareEnvironment(cwd, config.python_venv_paths, {
+			const { env, environment } = await workspace.shell.prepareEnvironment(shell, cwd, config.python_venv_paths, {
 				inherit: config.environment.inherit, removeNames: config.environment.remove_name_regex.map(rule => rule.source), session,
 			}, [params.command, script.command], signal);
 			return {
 				...call, env,
 				run(command, runtime) {
-					return workspace.bash.runModelShell({ command, cwd, timeout, limits: config.limits, environment }, runtime);
+					return workspace.shell.runModelShell({ shell, command, cwd, timeout, limits: config.limits, environment }, runtime);
 				},
 			};
 		}

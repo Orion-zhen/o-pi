@@ -1,50 +1,60 @@
+import { getShellConfig } from "../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
+import { createLocalBashOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js";
+import { createLocalPowerShellOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/powershell.js";
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
 import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { runCapturedShell } from "../harness/shell-tools/captured-command.ts";
 import { modelShellEnvironment } from "./environment.ts";
 import { stopProcessGroup } from "./process-group.ts";
 import type { ModelShellRequest } from "./protocol.ts";
+import type { Reply } from "./stdio.ts";
 
-/** 手动命令与模型 Bash 共用进程组生命周期，远端 stdin 保留给控制协议。 */
-export async function executeBash(executable: string, command: string, cwd: string, signal: AbortSignal,
-	output: (bytes: Buffer) => Promise<void> | void, environment?: NodeJS.ProcessEnv) {
+/** 手动 Bash 等待每块输出写入 SSH，避免慢连接积压。 */
+export async function executeBash(executable: string | undefined, command: string, cwd: string, signal: AbortSignal,
+	output: (bytes: Buffer) => Promise<void>) {
 	signal.throwIfAborted();
-	const args = ["--norc", "-c", `exec 2>&1; ${command}`];
-	const child = spawn(executable, args, { cwd, env: environment, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+	const config = getShellConfig(executable);
+	const script = `exec 2>&1; ${command}`;
+	const options = { cwd, detached: process.platform !== "win32", windowsHide: true };
+	const child = config.commandTransport === "stdin"
+		? spawn(config.shell, config.args, { ...options, stdio: "pipe" })
+		: spawn(config.shell, [...config.args, script], { ...options, stdio: ["ignore", "pipe", "pipe"] });
 	const stop = () => stopProcessGroup(child);
 	signal.addEventListener("abort", stop, { once: true });
 	const finished = new Promise<number>((resolve, reject) => {
 		child.once("error", reject);
-		child.once("close", (code, sig) => resolve(code ?? (sig ? 128 + constants.signals[sig] : 1)));
+		child.once("close", (code: number | null, sig: NodeJS.Signals | null) => resolve(code ?? (sig ? 128 + constants.signals[sig] : 1)));
 	});
 	async function pump(stream: Readable) {
 		try { for await (const chunk of stream) await output(chunk); }
 		catch (error) { if (!signal.aborted) throw error; }
 	}
 	try {
-		const [code] = await Promise.all([finished, pump(child.stdout), pump(child.stderr)]);
+		const sendScript = child.stdin && pipeline([script], child.stdin).catch(error => { if (!signal.aborted) throw error; });
+		const [code] = await Promise.all([finished, pump(child.stdout), pump(child.stderr), sendScript]);
 		return code;
+	} catch (error) {
+		stop();
+		throw error;
 	} finally { signal.removeEventListener("abort", stop); }
 }
 
-export async function modelShell(executable: string, call: ModelShellRequest, controller: AbortController, bytes: (data: Buffer) => Promise<void>, update: () => Promise<void>) {
-	let sending: Promise<void> | undefined;
-	const emit = call.live ? (text: string) => {
-		// 上一份预览尚未写完时，下一次更新会从最新输出取样。
-		if (!sending) {
-			sending = bytes(Buffer.from(text)).then(update).finally(() => { sending = undefined; });
-		}
-	} : undefined;
-	const timer = setTimeout(() => controller.abort(new Error(`timeout:${call.timeout}`)), call.timeout * 1000);
-	try {
-		const result = await runCapturedShell(call.limits, call.timeout, { temporary: true }, async onData => {
-			const env = modelShellEnvironment(call.environment);
-			const exitCode = await executeBash(executable, call.command, call.cwd, controller.signal, onData, env);
-			controller.signal.throwIfAborted();
-			return { exitCode };
-		}, emit);
+export function createModelShell(bashPath: string | undefined) {
+	const bash = createLocalBashOperations(bashPath === undefined ? undefined : { shellPath: bashPath });
+	const powershell = createLocalPowerShellOperations();
+	return async (call: ModelShellRequest, signal: AbortSignal, { output, update }: Reply) => {
+		const operations = call.shell === "bash" ? bash : powershell;
+		const env = modelShellEnvironment(call.environment);
+		let sending: Promise<void> | undefined;
+		const emit = call.live ? (text: string) => {
+			// 上一份预览尚未写完时，下一次更新会从最新输出取样。
+			sending ??= output(Buffer.from(text)).then(update).finally(() => { sending = undefined; });
+		} : undefined;
+		const result = await runCapturedShell(call.limits, call.timeout, { temporary: true }, onData =>
+			operations.exec(call.command, call.cwd, { env, onData, signal, timeout: call.timeout }), emit);
 		await sending;
-		await bytes(Buffer.from(JSON.stringify(result)));
-	} finally { clearTimeout(timer); }
+		await output(Buffer.from(JSON.stringify(result)));
+	};
 }

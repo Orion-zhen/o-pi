@@ -19,7 +19,6 @@ export async function buildBashApprovalRequest(command: string, { cwd: workdir, 
 	const runtime = options.runtime ?? {
 		bash: /(?:^|[/\\])bash(?:\.exe)?$/iu.test(getShellConfig().shell),
 		pathApi: path, isTemporaryPath: isSystemTemporaryDescendant,
-		mayReadBashrc: env.SSH_CLIENT !== undefined || env.SSH2_CLIENT !== undefined,
 	};
 	const cwd = normalizeTargetPath(".", workdir, runtime.pathApi);
 	const used = new Map<string, string | null>();

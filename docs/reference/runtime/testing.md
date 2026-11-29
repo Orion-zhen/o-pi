@@ -38,6 +38,8 @@ OPI_TEST_SSHD=1 bun run test tests/harness/ssh tests/cli/ssh.test.ts
 
 原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/ssh/native-windows.test.ts`。
 
+要从任意宿主验证只有 PowerShell 的 Windows 远端，将 `OPI_TEST_POWERSHELL_ONLY_SSH_TARGET` 设为该机的 SSH 别名，运行 `bun run vitest run tests/harness/ssh/powershell-only.test.ts`。
+
 ## Web 界面
 
 需要验证页面交互或打包资源时，选择对应文件运行无头测试：

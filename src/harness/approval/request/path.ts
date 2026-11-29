@@ -5,8 +5,8 @@ export const isSystemTemporaryDescendant = temporaryPathChecker(os.tmpdir());
 
 export const localApprovalPaths = { pathApi: path, get homeDirectory() { return os.homedir(); }, isTemporaryPath: isSystemTemporaryDescendant };
 
-export function remoteApprovalPaths({ homeDirectory, temporaryDirectory }: { homeDirectory: string; temporaryDirectory: string }) {
-	return { pathApi: path.posix, bash: true, mayReadBashrc: false, homeDirectory, isTemporaryPath: temporaryPathChecker(temporaryDirectory, path.posix) };
+export function remoteApprovalPaths({ homeDirectory, temporaryDirectory, paths }: { homeDirectory: string; temporaryDirectory: string; paths: typeof path }) {
+	return { pathApi: paths, bash: true, homeDirectory, isTemporaryPath: temporaryPathChecker(temporaryDirectory, paths) };
 }
 
 export function rulePath(nativePath: string, paths = path): string {

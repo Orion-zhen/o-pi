@@ -2,16 +2,13 @@ import os from "node:os";
 import path from "node:path";
 import picomatch from "picomatch";
 import { ConfigError } from "../../config/loader.ts";
+import { isFullyQualifiedPath } from "../../filesystem/kernel/access-policy.ts";
 import type { ApprovalUnit, NumericFileName, PathGlob } from "../types.ts";
 
 const globOptions = { dot: true, nonegate: true };
 
-function isHostAbsolute(value: string, paths = path): boolean {
-	// Win32 的单根路径依赖当前盘符，不是独立的目录标识。
-	return paths.sep === "\\" ? /^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/iu.test(value) : paths.isAbsolute(value);
-}
-
 interface RemoteGlobVariables {
+	paths: typeof path;
 	homeDirectory: string;
 	bindings: Array<[name: string, glob: PathGlob]>;
 }
@@ -19,19 +16,19 @@ interface RemoteGlobVariables {
 // 仅展开首个完整路径段。变量的值不再参与变量展开或 glob 解析。
 export function resolvePathGlobs(patterns: string[], use: "path" | "argument", remote?: RemoteGlobVariables): PathGlob[] {
 	const result: PathGlob[] = [];
-	const paths = remote ? path.posix : path;
-	const scope = remote ? { posix: true as const } : {};
+	const paths = remote?.paths ?? path;
+	const scope: Pick<PathGlob, "flavor"> = remote ? { flavor: paths.sep === "\\" ? "win32" : "posix" } : {};
 	for (const pattern of patterns) {
-		const head = /^(?:%([\w()]+)%|\$\{((?:env:)?[A-Za-z_][\w()]*)\}|\$((?:env:)?[A-Za-z_]\w*))(?=[/\\]|$)/iu.exec(pattern);
-		if (!head) {
+		const head = /^(?:%[\w()]+%|\$\{(?:env:)?[A-Za-z_][\w()]*\}|\$(?:env:)?[A-Za-z_]\w*)(?=[/\\]|$)/iu.exec(pattern)?.[0];
+		if (head === undefined) {
 			result.push({ ...scope, pattern: use === "path" ? pattern.replaceAll("\\", "/") : pattern });
 			continue;
 		}
-		const [, windows, braced, bare] = head;
+		const windows = head.startsWith("%");
 		if (windows && paths.sep !== "\\") continue;
-		const reference = windows ?? braced ?? bare ?? "";
+		const reference = windows ? head.slice(1, -1) : head.startsWith("${") ? head.slice(2, -1) : head.slice(1);
 		const name = reference.replace(/^env:/iu, "");
-		const glob: PathGlob = { ...scope, pattern: pattern.slice(head[0].length).replaceAll("\\", "/") || "/" };
+		const glob: PathGlob = { ...scope, pattern: pattern.slice(head.length).replaceAll("\\", "/") || "/" };
 		if (remote && name !== "HOME") remote.bindings.push([name, glob]);
 		else {
 			const value = remote?.homeDirectory ?? (!windows && reference === "HOME" ? os.homedir() : process.env[name]);
@@ -43,22 +40,22 @@ export function resolvePathGlobs(patterns: string[], use: "path" | "argument", r
 }
 
 export function approvalGlobDirectory(name: string, value: string | undefined, paths: typeof path.posix): string {
-	if (!value || !isHostAbsolute(value, paths)) throw new ConfigError(`Approval glob $${name} requires an absolute directory.`);
+	if (!value || !isFullyQualifiedPath(value, paths)) throw new ConfigError(`Approval glob $${name} requires an absolute directory.`);
 	return paths.resolve(value);
 }
 
 // 在目录内按 / 分隔的相对位置匹配后缀。目录本身对应 /。
 function withinDirectory(directory: string, value: string, paths = path): string | undefined {
-	if (!isHostAbsolute(value, paths)) return;
+	if (!isFullyQualifiedPath(value, paths)) return;
 	const relative = paths.relative(directory, value);
 	if (relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative)) return `/${relative.split(paths.sep).join("/")}`;
 }
 
-export function matchPathGlob({ directory, pattern, posix }: PathGlob): (value: string) => boolean {
-	const matches = picomatch(pattern, posix ? { ...globOptions, windows: false } : globOptions);
+export function matchPathGlob({ directory, pattern, flavor }: PathGlob): (value: string) => boolean {
+	const matches = picomatch(pattern, flavor ? { ...globOptions, windows: flavor === "win32" } : globOptions);
 	if (directory === undefined) return matches;
 	return value => {
-		const relative = withinDirectory(directory, value, posix ? path.posix : path);
+		const relative = withinDirectory(directory, value, flavor ? path[flavor] : path);
 		return relative !== undefined && matches(relative);
 	};
 }
@@ -68,17 +65,18 @@ export function matchesGuidValue(prefix: string, value: string): boolean {
 }
 
 /** 最后 32 个十六进制字符未知。只排除确定不相交的模式，不用展示模板匹配规则。 */
-export function mayMatchGuidGlob({ directory, pattern }: PathGlob, prefix: string): boolean {
+export function mayMatchGuidGlob({ directory, pattern, flavor }: PathGlob, prefix: string): boolean {
+	const paths = flavor ? path[flavor] : path;
 	if (directory !== undefined) {
-		if (!isHostAbsolute(prefix)) return false;
-		const parent = withinDirectory(directory, path.dirname(prefix));
-		if (parent === undefined) return matchesGuidValue(fold(path.resolve(prefix)), fold(directory)) && picomatch(pattern, globOptions)("/");
-		prefix = `${parent === "/" ? "" : parent}/${path.basename(prefix)}`;
+		if (!isFullyQualifiedPath(prefix, paths)) return false;
+		const parent = withinDirectory(directory, paths.dirname(prefix), paths);
+		if (parent === undefined) return matchesGuidValue(fold(paths.resolve(prefix), paths), fold(directory, paths)) && picomatch(pattern, globOptions)("/");
+		prefix = `${parent === "/" ? "" : parent}/${paths.basename(prefix)}`;
 	}
 	if (!/^[\w ./:*?-]+$/u.test(pattern)) return true;
-	prefix = fold(prefix);
+	prefix = fold(prefix, paths);
 	pattern = pattern.replace(/^(?:\.\/)+/u, "");
-	const literals = fold(pattern).split(/[*?]/u);
+	const literals = fold(pattern, paths).split(/[*?]/u);
 	const first = literals[0] ?? "", last = path.posix.basename(literals.at(-1) ?? "");
 	if (literals.length === 1) return matchesGuidValue(prefix, first);
 	return (first.startsWith(prefix) || prefix.startsWith(first)) && /^[0-9a-f]*$/iu.test(last.slice(-32)) && prefix.endsWith(last.slice(0, -32));
@@ -96,8 +94,8 @@ export function matchesTargetPath(target: ApprovalUnit["target"], patterns: Path
 	if (guidPrefix !== undefined) return patterns.some(glob => mayMatchGuidGlob(glob, guidPrefix));
 	return patterns.some(glob => {
 		const { directory, pattern } = glob;
-		const paths = glob.posix ? path.posix : path;
-		if (parent === undefined) return matchPathGlob(glob)(directory === undefined && !glob.posix ? value.replaceAll("\\", "/") : value);
+		const paths = glob.flavor ? path[glob.flavor] : path;
+		if (parent === undefined) return matchPathGlob(glob)(directory === undefined && glob.flavor !== "posix" ? value.replaceAll("\\", "/") : value);
 		if (directory === undefined) return mayMatchChild(pattern, parent, numericName, paths);
 		const relative = withinDirectory(directory, parent, paths);
 		if (relative !== undefined) return pattern !== "/" && mayMatchChild(pattern, relative, numericName, paths);

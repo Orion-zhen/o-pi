@@ -43,7 +43,7 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 		const call = await calls.prepare(shell, input, ctx);
 		if (call.kind === "error") return { error: call.message };
 		const request = shell === "powershell"
-			? await buildPowerShellApprovalRequest(input.command, call, ctx.signal)
+			? await buildPowerShellApprovalRequest(input.command, call, ctx.signal, remote?.paths)
 			: await buildBashApprovalRequest(input.command, call, {
 				askpass: calls.supportsAskpass && sudoToolCallId !== undefined, signal: ctx.signal, runtime: remote?.paths,
 			});

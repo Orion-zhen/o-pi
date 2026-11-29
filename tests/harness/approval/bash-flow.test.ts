@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, it } from "vitest";
 import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
@@ -75,12 +76,14 @@ it.skipIf(process.platform === "win32")("case 按可达写入目标审批", asyn
 	expect(dev.detail.environment).toEqual({ MODE: "dev" });
 	expect(dev.allowSessionMemory).toBe(false);
 	expect(decide(await inspect("prod"), config).kind).toBe("deny");
-	expect(decide(await inspect("dev", { SSH_CLIENT: "192.0.2.1 4000 22" }), config).kind).toBe("ask");
+	for (const marker of ["SSH_CLIENT", "SSH2_CLIENT"]) {
+		expect(await inspect("dev", { [marker]: "192.0.2.1 4000 22" })).toEqual(dev);
+	}
 });
 
 it.skipIf(process.platform !== "linux")("相同启动条件下，SSH Bash 与本地 Bash 生成相同的审批事实和决定", async () => {
 	const config = withPathFact(`${commandCwd}/protected`);
-	const workspace = remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+	const workspace = remoteApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
 	for (const [command, env] of [
 		["cat report", {}], ["git push", {}], ['echo >"$OUT"', { OUT: "protected" }],
 		['case "$MODE" in dev) echo >report;; *) echo >protected;; esac', { MODE: "dev" }],

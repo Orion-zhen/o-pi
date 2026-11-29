@@ -16,11 +16,11 @@ import { WORKSPACE_TOOLS } from "./workspace-tools.ts";
 import { collectModelInvocableSkillIndex } from "../skill-context/loader.ts";
 import { RemoteProjectSkills } from "../skill-context/remote-project.ts";
 
-const workspaceTools = new Set(["read", "ls", "find", "grep", "write", "edit", "bash", "skill"]);
+const workspaceTools = new Set(["read", "ls", "find", "grep", "write", "edit", "bash", "powershell", "skill"]);
 
 function canRunTool(tool: ToolInfo): boolean {
-	// 同名扩展优先级可能高于工作区，不让它替换文件工具、Bash 或技能加载器。
-	return tool.name !== "powershell" && (!workspaceTools.has(tool.name) || tool.sourceInfo.path === `<inline:${WORKSPACE_TOOLS}>`);
+	// 同名扩展优先级可能高于工作区，不让它替换文件工具、Shell 或技能加载器。
+	return !workspaceTools.has(tool.name) || tool.sourceInfo.path === `<inline:${WORKSPACE_TOOLS}>`;
 }
 
 export function createSshSession(workspace: SshWorkspace, localState: string, options: { contextFiles: boolean; skills: "off" | "explicit" | "discover" }) {
@@ -57,7 +57,7 @@ function bindSshWorkspace(pi: ExtensionAPI, workspace: SshWorkspace, localState:
 	const host = workspace.fileTools();
 	const localSkills = enableSkills ? new LocalFileTools() : undefined;
 	const files = new SshFileRoutes(host, localSkills, project?.id);
-	const skills = { realpathExisting: workspace.realpathExisting, projectId: project?.id };
+	const skills = { paths: workspace.paths, realpathExisting: workspace.realpathExisting, projectId: project?.id };
 	if (project) {
 		pi.on("resources_discover", async (_event, ctx) => {
 			if (!isSshSessionCwd(ctx.cwd, localState) || !ctx.isProjectTrusted()) return;
@@ -94,7 +94,7 @@ function bindSshWorkspace(pi: ExtensionAPI, workspace: SshWorkspace, localState:
 		if (!isSshSessionCwd(ctx.cwd, localState)) throw new Error("Session belongs to a different workspace");
 		const script = await resolveShellSkillPaths("bash", { command }, ctx, options.signal, skills);
 		if (script.kind === "error") throw new Error(script.message);
-		try { return await workspace.bash.exec(script.command, options.onData, options.signal); }
+		try { return await workspace.shell.execBash(script.command, options.onData, options.signal); }
 		finally { pi.events.emit("opi:ssh-user-bash-end", undefined); }
 	} } }));
 	pi.on("tool_call", (event, ctx) => {

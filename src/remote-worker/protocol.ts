@@ -5,6 +5,7 @@ import type { FilesystemPathAccess } from "../harness/filesystem/contracts/acces
 import type { NativeMetadata } from "../harness/filesystem/contracts/native.ts";
 import type { LspQuery } from "../harness/lsp/report.ts";
 import type { LspConfigResult } from "../harness/lsp/types.ts";
+import type { ShellName } from "../harness/shell-runtime/platform.ts";
 import type { ShellLimits } from "../harness/shell-runtime/config.ts";
 import type { ShellSessionMetadata } from "../harness/shell-runtime/environment.ts";
 import type { UnpersistedSubagentRunResult } from "../harness/subagent/types.ts";
@@ -51,6 +52,7 @@ export interface RemoteShellEnvironment extends RemoteShellSettings {
 }
 
 export interface ModelShellRequest {
+	shell: ShellName;
 	command: string;
 	cwd: string;
 	timeout: number;
@@ -76,7 +78,7 @@ export type Request =
 	| [op: "which", command: string]
 	| [op: "trust-resources"]
 	| [op: "environment", names: readonly string[]]
-	| [op: "bash-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
+	| [op: "shell-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
 	| [op: "bash", command: string];
 export type SessionRequest = Request | [op: "open-workspace", path: string];
 export type RequestFrame = [id: number, ...request: SessionRequest | [op: "cancel"]];

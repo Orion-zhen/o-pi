@@ -1,4 +1,4 @@
-import path from "node:path";
+import type { localApprovalPaths } from "../path.ts";
 import type { FunctionTable } from "./functions.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis, locations, type Location } from "./locations.ts";
 
@@ -8,6 +8,7 @@ const startup = Symbol("startup");
 type EnvValue = Scalar | typeof startup;
 
 export interface Environment {
+	site: typeof localApprovalPaths;
 	values: ReadonlyMap<string, readonly [string, string | undefined]>;
 	used: Map<string, string | null>;
 }
@@ -114,7 +115,7 @@ export function assign(flow: Flow, { scope, name }: Variable, binding: Binding):
 export function lookup(text: string, flow: Flow, env: Environment, interpolate = false): Scalar[] {
 	if (/^\$true$/iu.test(text)) return ["True"];
 	if (/^\$false$/iu.test(text)) return ["False"];
-	if (interpolate && /^\$(?:pwd|\{pwd\})$/iu.test(text)) return choices(flow.positions.map(([cwd]) => cwd && path.normalize(cwd)));
+	if (interpolate && /^\$(?:pwd|\{pwd\})$/iu.test(text)) return choices(flow.positions.map(([cwd]) => cwd && env.site.pathApi.normalize(cwd)));
 	const key = variable(text);
 	if (!key) return [undefined];
 	const values = key.scope === "local" ? flow.locals.get(key.name)?.values ?? [undefined]

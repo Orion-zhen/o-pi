@@ -7,7 +7,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `bun run build` | 构建 TUI、Web、Desktop |
-| `bun run build:remote-worker` | Linux 或 macOS 的 SSH 工作区单文件程序，见[部署步骤](../../guides/ssh-workspace.md#构建并安装-worker) |
+| `bun run build:remote-worker` | Linux、macOS 或 Windows 的 SSH 工作区单文件程序，见[部署步骤](../../guides/ssh-workspace.md#构建并安装-worker) |
 | `bun run build:tui` | TUI 单文件程序 |
 | `bun run build:web` | Web 单文件程序和内嵌前端 |
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |

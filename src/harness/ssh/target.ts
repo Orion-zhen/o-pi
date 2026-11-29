@@ -9,10 +9,6 @@ export function isSshHost(value: unknown): value is string {
 	return typeof value === "string" && /^\w[\w.-]*$/u.test(value);
 }
 
-export function isSshRoot(value: unknown): value is string {
-	return typeof value === "string" && /^\/[^\0\r\n]*$/u.test(value);
-}
-
 export function formatSshLocation(host: string, path: string): string {
 	return `ssh://${host}${path && !path.startsWith("/") ? ":" : ""}${path}`;
 }

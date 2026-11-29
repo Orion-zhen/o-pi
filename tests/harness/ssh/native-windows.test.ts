@@ -17,7 +17,7 @@ it.runIf(process.platform === "win32" && target)("原生 Windows OpenSSH 通过�
 		});
 		expect(result).toMatchObject({ status: "written" });
 		const chunks: Buffer[] = [];
-		expect(await ws.bash.exec(`cat ${file}`, b => chunks.push(b))).toEqual({ exitCode: 0 });
+		expect(await ws.shell.execBash(`cat ${file}`, b => chunks.push(b))).toEqual({ exitCode: 0 });
 		expect(Buffer.concat(chunks).toString()).toBe("中文\n");
-	} finally { try { await files.dispose(); await ws.bash.exec(`rm -f -- ${file}`, () => {}); } finally { await ws.dispose(); } }
+	} finally { try { await files.dispose(); await ws.shell.execBash(`rm -f -- ${file}`, () => {}); } finally { await ws.dispose(); } }
 }, 20000);

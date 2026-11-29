@@ -1,6 +1,5 @@
 import type { PowerShellRedirectTarget } from "../../../syntax-tree/powershell.ts";
 import type { ApprovalUnit, ShellPipeline } from "../../types.ts";
-import { isSystemTemporaryDescendant } from "../path.ts";
 import { wordValues } from "./commands.ts";
 import { choices, type Environment, type Flow } from "./flow.ts";
 import { filePath, IncompletePowerShellAnalysis } from "./locations.ts";
@@ -26,7 +25,7 @@ export function pushUnit(state: AnalysisState, unit: ApprovalUnit): void {
 export function writeRedirect(word: PowerShellRedirectTarget, flow: Flow, depth: number, state: AnalysisState): void {
 	const targets = word.value?.startsWith("skill://") ? [word.value]
 		: choices(wordValues(word, flow, state.env).flatMap(value => flow.positions.map(([cwd]) => filePath(value, cwd))));
-	const temporary = depth === 0 && !flow.uncertain && targets.every(p => p !== undefined && isSystemTemporaryDescendant(p));
+	const temporary = depth === 0 && !flow.uncertain && targets.every(p => p !== undefined && state.env.site.isTemporaryPath(p));
 	for (const target of targets) {
 		pushUnit(state, { action: "write_redirect", ...(depth === 0 && { source: word.source }), remember: false,
 			...(target === undefined ? { target: { kind: "command", value: word.source }, analysisFact: "shell.run-opaque-input", analysisNote: "Unresolved redirection target." }

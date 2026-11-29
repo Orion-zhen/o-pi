@@ -10,7 +10,7 @@ import { validTemplateName } from "./discovery.ts";
 export class SshPromptTemplates {
 	private dir?: string;
 
-	constructor(private readonly workspace: Pick<SshWorkspace, "promptTemplates">, private readonly localState: string) {}
+	constructor(private readonly workspace: Pick<SshWorkspace, "promptTemplates" | "paths">, private readonly localState: string) {}
 
 	async discover(cwd: string): Promise<string[]> {
 		if (!isSshSessionCwd(cwd, this.localState)) return [];
@@ -18,7 +18,7 @@ export class SshPromptTemplates {
 		const paths: string[] = [];
 		try {
 			await this.workspace.promptTemplates(({ path: file, content }) => {
-				const name = path.posix.basename(file);
+				const name = this.workspace.paths.basename(file);
 				if (!validTemplateName(name, process.platform === "win32")) throw new Error("Invalid SSH template name");
 				this.dir ??= mkdtempSync(path.join(tmpdir(), "opi-prompts-"));
 				const local = path.join(this.dir, name);

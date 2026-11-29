@@ -36,7 +36,7 @@ export class RemoteOperationError extends Error {
 
 /** 每个请求有独立编号。子进程关闭即终止整次会话，不建立后备连接。 */
 export function startSshSession(host: string) {
-	const child = spawn(sshProgram(), [...sshArgs(host), "exec opi-remote-worker"], { stdio: "pipe", env: sshEnv(), windowsHide: true });
+	const child = spawn(sshProgram(), [...sshArgs(host), "opi-remote-worker"], { stdio: "pipe", env: sshEnv(), windowsHide: true });
 	const pending = new Map<number, Pending>();
 	let next = 0, diagnostic = "";
 	let failure: Error | undefined;

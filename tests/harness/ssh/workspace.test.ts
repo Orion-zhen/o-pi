@@ -174,7 +174,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 					expect(await readFile(path.join(ws.root, "minimal.txt"), "utf8")).toBe("remote");
 				} finally { await files.dispose(); }
 				const output: Buffer[] = [];
-				expect(await ws.bash.exec('! command -v python3 && printf %s "$BASH"', chunk => output.push(chunk))).toEqual({ exitCode: 0 });
+				expect(await ws.shell.execBash('! command -v python3 && printf %s "$BASH"', chunk => output.push(chunk))).toEqual({ exitCode: 0 });
 				expect(Buffer.concat(output).toString()).toBe(path.join(bin, "bash"));
 			} finally { await ws.dispose(); }
 			await rm(path.join(bin, "opi-remote-worker"));
@@ -187,7 +187,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const file = `${root}/bulk.bin`;
 		await writeFile(file, bytes);
 		const chunks: Buffer[] = [];
-		const result = await workspace.bash.exec("printf A >&2; cat bulk.bin; printf Z >&2; exit 255", b => chunks.push(b));
+		const result = await workspace.shell.execBash("printf A >&2; cat bulk.bin; printf Z >&2; exit 255", b => chunks.push(b));
 		expect(result.exitCode).toBe(255);
 		expect(Buffer.concat(chunks).equals(Buffer.concat([Buffer.from("A"), bytes, Buffer.from("Z")]))).toBe(true);
 	});
@@ -276,7 +276,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		let log: string | undefined;
 		try {
 			const marker = `overdue-${status}`;
-			const result = await executeTool(registered, "bash", { command: `(sleep 1; touch ${marker}) & echo ready`, timeout: status === "timed_out" ? 0.4 : 5 }, ctx,
+			const result = await executeTool(registered, "bash", { command: `(sleep 1; touch ${marker}) & echo ready; wait`, timeout: status === "timed_out" ? 0.4 : 5 }, ctx,
 				stop.signal, event => { if (status === "aborted" && textResult(event).includes("ready")) stop.abort(); });
 			const details = result.details;
 			if (!details || typeof details !== "object" || !("full_output_path" in details) || typeof details.full_output_path !== "string") throw new Error("Missing remote log");
@@ -290,9 +290,18 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
 		}
 	});
+	it("模型 Bash 已退出时不等待安静的后台任务", async () => {
+		const session = createSshSession(workspace, dir, { contextFiles: false, skills: "off" });
+		const { registered, handlers } = registerExtension(sessionTools(session), { registerFlag() {} });
+		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isProjectTrusted: () => false };
+		try {
+			const result = await executeTool(registered, "bash", { command: "sleep 3 & echo ready", timeout: 1 }, ctx);
+			expect(result.structuredContent).toMatchObject({ status: "exited", exit_code: 0, output: "ready\n" });
+		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
+	});
 	it("Bash 解析命令失败时保留诊断和退出状态", async () => {
 		let diagnostic = "";
-		const result = await workspace.bash.exec("if (", b => { diagnostic += b; });
+		const result = await workspace.shell.execBash("if (", b => { diagnostic += b; });
 		expect(result.exitCode).toBe(2);
 		expect(diagnostic.trim()).not.toBe("");
 	});
@@ -630,7 +639,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await rename(path.join(venv, "removed.cfg"), path.join(venv, "pyvenv.cfg"));
 			expect(textResult(await tool({ ...input }))).toContain(`seen:||${venv}|${sessionManager.getSessionId()}`);
 			const data: Buffer[] = [];
-			await ws.bash.exec('printf "%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT"', b => data.push(b));
+			await ws.shell.execBash('printf "%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT"', b => data.push(b));
 			expect(Buffer.concat(data).toString()).toBe("fixture|remote");
 		} finally { vi.unstubAllEnvs(); await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await ws.dispose(); }
 	}, 15000);
@@ -682,7 +691,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	});
 	it("长任务等待期间同一工作区可以提交文件写入", async () => {
 		const ready = Promise.withResolvers<void>();
-		const command = workspace.bash.exec("echo ready; until test -f rendezvous; do sleep 0.05; done; cat rendezvous", () => ready.resolve(), AbortSignal.timeout(6000));
+		const command = workspace.shell.execBash("echo ready; until test -f rendezvous; do sleep 0.05; done; cat rendezvous", () => ready.resolve(), AbortSignal.timeout(6000));
 		await Promise.race([ready.promise, command]);
 		const files = workspace.fileTools();
 		try {
@@ -695,7 +704,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	it("远端连接进程退出后不重放已发出的命令", async () => {
 		const other = await openSshWorkspace({ host: "fixture", path: root });
 		try {
-			await expect(other.bash.exec('echo once >> journal; kill -TERM "$PPID"; sleep 3', () => {})).rejects.toThrow("outcome unknown");
+			await expect(other.shell.execBash('echo once >> journal; kill -TERM "$PPID"; sleep 3', () => {})).rejects.toThrow("outcome unknown");
 			await expect(other.native.open(`${root}/journal`)).rejects.toThrow("SSH connection closed");
 			expect(await readFile(path.join(root, "journal"), "utf8")).toBe("once\n");
 		} finally { await other.dispose(); }
@@ -703,7 +712,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	it("SSH 工作区断开时停止在途任务", async () => {
 		const other = await openSshWorkspace({ host: "fixture", path: root });
 		const ready = Promise.withResolvers<void>();
-		const running = other.bash.exec("echo ready; sleep 1; touch after-disconnect", () => ready.resolve());
+		const running = other.shell.execBash("echo ready; sleep 1; touch after-disconnect", () => ready.resolve());
 		const status = expect(running).rejects.toThrow("outcome unknown");
 		try {
 			await ready.promise;
@@ -715,7 +724,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	});
 	it("取消后远端进程组不再执行后续写入", async () => {
 		const abort = new AbortController();
-		const run = workspace.bash.exec("(sleep 0.4; touch unexpected) & echo ready; wait", () => abort.abort(), abort.signal);
+		const run = workspace.shell.execBash("(sleep 0.4; touch unexpected) & echo ready; wait", () => abort.abort(), abort.signal);
 		await expect(run).rejects.toMatchObject({ name: "AbortError" });
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await expect(readFile(path.join(root, "unexpected"))).rejects.toMatchObject({ code: "ENOENT" });

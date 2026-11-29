@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { evaluateShellGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
@@ -30,7 +31,7 @@ it.each([
 
 it("Windows 上审批远端写入和重定向时只使用 Linux 路径与 HOME", async () => {
 	const home = "/home/Dev", cwd = `${home}/repo`;
-	const remote = remoteApprovalPaths({ homeDirectory: home, temporaryDirectory: "/tmp" });
+	const remote = remoteApprovalPaths({ paths: path.posix, homeDirectory: home, temporaryDirectory: "/tmp" });
 	const file = buildFileApprovalRequest({ toolName: "write", type: "tool_call", toolCallId: "w", input: { path: "~/repo/OUT", content: "" } }, cwd, remote);
 	const command = 'echo ok >OUT';
 	const shell = await buildBashApprovalRequest(command, { command, cwd, env: {} }, { runtime: remote });
@@ -38,7 +39,7 @@ it("Windows 上审批远端写入和重定向时只使用 Linux 路径与 HOME",
 	expect(shell.cwd).toBe(cwd);
 	expect(file.unit.target).toEqual({ kind: "path", value: `${cwd}/OUT` });
 	expect(redirect?.target).toEqual(file.unit.target);
-	const variables = { homeDirectory: home, bindings: [] };
+	const variables = { paths: path.posix, homeDirectory: home, bindings: [] };
 	const globs = resolvePathGlobs(["$HOME/repo/**", "%SystemRoot%/**"], "path", variables);
 	expect(variables.bindings).toEqual([]);
 	expect(matchesTargetPath(file.unit.target, globs)).toBe(true);
@@ -50,7 +51,7 @@ it("Windows 宿主按远端 Linux 环境选择 Bash case 分支", async () => {
 	const host = process.platform;
 	Object.defineProperty(process, "platform", { value: "win32" });
 	try {
-		const workspace = remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+		const workspace = remoteApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
 		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: { MODE: "dev" } }, { runtime: workspace });
 		expect(request.units.filter(unit => unit.action === "write_redirect").map(unit => unit.target.value)).toEqual(["/app/report"]);
 	} finally { Object.defineProperty(process, "platform", { value: host }); }

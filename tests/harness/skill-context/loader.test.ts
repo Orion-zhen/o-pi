@@ -69,7 +69,7 @@ describe("skill loader", () => {
 	});
 
 	it.skipIf(process.platform === "win32")("远端技能的 SDK 命令索引保留名称，撤销信任后排除暂存副本", async () => {
-		const project = new RemoteProjectSkills({ host: "test", root: tempDir, readSkill: readProjectSkill, skillHeaders: () => Array.fromAsync(projectSkillHeaders(tempDir)) });
+		const project = new RemoteProjectSkills({ paths: path, host: "test", root: tempDir, readSkill: readProjectSkill, skillHeaders: () => Array.fromAsync(projectSkillHeaders(tempDir)) });
 		const dir = path.join(tempDir, ".pi", "skills");
 		await mkdir(dir, { recursive: true });
 		await mkdir(path.join(tempDir, ".git"));

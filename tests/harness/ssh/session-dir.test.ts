@@ -10,7 +10,7 @@ it("按主机和 SDK 目录名保存 SSH 会话，保留远端路径中的空格
 	const profile = await mkdtemp(path.join(tmpdir(), "opi-ssh-profile-"));
 	try {
 		const hostDir = path.join(profile, "ssh-workspaces", "devbox");
-		for (const [root, name] of [["/", "----"], ["/srv/app", "--srv-app--"], ["/仓库/项目 A:b\\c", "--仓库-项目 A-b-c--"]] as const) {
+		for (const [root, name] of [["C:\\Projects\\app", "--C--Projects-app--"], ["D:\\Projects\\app", "--D--Projects-app--"], ["/", "----"], ["/srv/app", "--srv-app--"], ["/仓库/项目 A:b\\c", "--仓库-项目 A-b-c--"]] as const) {
 			const open = () => prepareSshSessionDir(profile, "devbox", root);
 			const dir = path.join(hostDir, name);
 			expect(await Promise.all([open(), open()])).toEqual([dir, dir]);
