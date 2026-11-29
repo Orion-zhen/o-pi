@@ -41,38 +41,32 @@ import { Sheet, SheetTrigger } from "@/ui/sheet.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
 import { ImagePreviewProvider } from "@/ui/media/image-preview.tsx";
 
-/** 条件持续满足 delay 毫秒后才转真，避免正常启动时闪现工作区欢迎页。 */
-function useDelayed(value: boolean, delay: number): boolean {
-	const [delayed, setDelayed] = useState(false);
-	useEffect(() => {
-		if (!value) { setDelayed(false); return; }
-		const timer = setTimeout(() => setDelayed(true), delay);
-		return () => clearTimeout(timer);
-	}, [value, delay]);
-	return delayed;
-}
-
 export function App() {
 	const gui = useGui();
 	const { session, navigation, editor, panels, connection, config, auth } = gui;
 	const { status } = connection;
 	const { panel } = panels;
-	const snapshot = session?.snapshot ?? null;
+	const waiting = connection.navigating || status === "connecting" || status === "disconnected";
+	const startupError = !waiting && connection.connected && !session ? gui.startupError : null;
+	const placeholder = !waiting && connection.connected && !session && navigation.workspaceRoot ? "选择工作区" : "正在加载";
+	const contentSession = waiting && session?.state === "ready" ? null : session;
+	const snapshot = contentSession?.state === "ready" ? contentSession.snapshot : null;
+	const offline = contentSession?.state === "offline" ? contentSession.snapshot : null;
+	const history = contentSession?.snapshot;
 	const dialog = session?.dialogs[0];
 	const dialogCount = session?.dialogs.length ?? 0;
 	const [mobileOpen, setMobileOpen] = useState(false);
 	const [collapsed, setCollapsed] = useState(false);
 	const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
 	const closeSidebar = useCallback(() => setMobileOpen(false), []);
-	const transcript = useTranscriptScroll(snapshot?.sessionId, session?.view);
+	const transcript = useTranscriptScroll(history?.sessionId, contentSession?.view);
 	useLayoutEffect(() => { if (gui.changelog.changelog) transcript.readFromStart(); }, [gui.changelog.changelog]);
 	const [location, setLocation] = useState<{ sessionId: string; entryId: string }>();
 	useEffect(() => setLocation(undefined), [session?.target.id ?? null]);
-	const sessionId = snapshot?.sessionId;
-	const workspaceWelcome = useDelayed(!snapshot, 500);
+	const sessionId = history?.sessionId;
 	const locate = useCallback((entryId: string) => { if (sessionId) setLocation({ sessionId, entryId }); }, [sessionId]);
-	const target = location?.sessionId === snapshot?.sessionId ? location?.entryId : undefined;
-	const preview = snapshot ? isTranscriptPreview(snapshot, target) : false;
+	const target = location?.sessionId === sessionId ? location?.entryId : undefined;
+	const preview = history ? isTranscriptPreview(history, target) : false;
 	const completedAt = navigation.activity.find((item) => item.sessionId === sessionId)?.completedAt ?? 0;
 	useEffect(() => {
 		const check = () => {
@@ -96,9 +90,9 @@ export function App() {
 	const main = useRef<HTMLElement>(null);
 	const app = useRef<HTMLDivElement>(null);
 	const workspace = useRef<HTMLDivElement>(null);
-	const showWelcome = useMemo(() => snapshot ? !preview && !hasContextMessages(snapshot) : workspaceWelcome,
-		[snapshot?.entries, snapshot?.contextEntryIds, preview, workspaceWelcome]);
-	const startup = useStartupMotion(showWelcome, Boolean(snapshot));
+	const showWelcome = useMemo(() => snapshot !== null && !preview && !hasContextMessages(snapshot),
+		[snapshot?.entries, snapshot?.contextEntryIds, preview]);
+	const startup = useStartupMotion(showWelcome, Boolean(history));
 	const [entrances] = useState(() => new Set<StartupRegion>());
 	const restoreFocus = () => (panelContent.current ?? (isTouchInput() ? null : editor.input.current) ?? main.current)?.focus();
 	useEffect(() => {
@@ -109,8 +103,11 @@ export function App() {
 		desktop.addEventListener("change", closeMobileSidebar);
 		return () => desktop.removeEventListener("change", closeMobileSidebar);
 	}, []);
-	const state = !connection.connected ? connectionLabels[status] : dialogCount ? "等待操作" : snapshot?.compacting ? "正在压缩上下文" : snapshot?.running ? "运行中" : "就绪";
-	const active = state === "运行中" || state === "正在压缩上下文";
+	if (status === "restarted") return <main className="session-placeholder">
+		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
+	</main>;
+	const state = !connection.connected ? connectionLabels[status] : offline ? "SSH 未连接" : snapshot?.sshDisconnected ? "SSH 已断开" : dialogCount ? "等待操作" : startupError !== null ? "启动失败" : !snapshot ? placeholder : snapshot.compacting ? "正在压缩上下文" : snapshot.running ? "运行中" : "就绪";
+	const active = state === "正在加载" || state === "运行中" || state === "正在压缩上下文";
 	return (
 		<NotificationErrorContext value={gui.notifications.reportError}><GuiQueryContext value={config.query}><TooltipProvider delayDuration={350}>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
@@ -140,10 +137,10 @@ export function App() {
 									<PanelLeft />
 								</IconButton>
 							</SheetTrigger>
-							{snapshot ? (
-								<SessionHeading key={snapshot.sessionId} name={snapshot.name} titleGeneration={snapshot.titleGeneration} send={config.send} />
+							{history ? (
+								<SessionHeading key={history.sessionId} name={history.name} titleGeneration={snapshot?.titleGeneration} send={config.send} />
 							) : (
-								<div className="session-heading"><strong className="session-name">选择工作区</strong></div>
+								<div className="session-heading" />
 							)}
 							<div role="status" className="connection-status" data-state={state}>
 								<MorphIcon icon={active ? LoaderCircle : StatusDot} spring="smooth" size="1em" className={active ? "animate-spin" : undefined} />
@@ -154,13 +151,15 @@ export function App() {
 									<RefreshCw />
 								</IconButton>
 							)}
+							{connection.connected && snapshot?.sshDisconnected && <IconButton label="重新连接 SSH" disabled={!snapshot.canChangeSession}
+								onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></IconButton>}
 							{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} send={session.send} canSubmit={navigation.canSubmit}
 								canCopySession={gui.canCopySession} setPanel={panels.setPanel} notifications={gui.notifications} />
 								: <IconButton label="会话操作" disabled><Ellipsis /></IconButton>}
 							<IconButton
 								label={panels.sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
 								aria-expanded={panels.sessionPanelOpen}
-								disabled={!navigation.canSubmit}
+								disabled={!navigation.canSubmit && !offline}
 								onClick={() => {
 									if (panels.sessionPanelOpen) {
 										panels.setSessionPanelOpen(false);
@@ -179,10 +178,10 @@ export function App() {
 						</AnimatePresence>
 						<div className="transcript-shell">
 						<div className="transcript" ref={transcript.scroll} onScroll={transcript.onScroll} onClickCapture={transcript.onClickCapture} onWheel={transcript.onWheel} onTouchStart={transcript.onTouchStart} onPointerDown={transcript.onPointerDown} onKeyDown={transcript.onKeyDown}>
-							<div className="transcript-content" ref={transcript.content} key={snapshot?.sessionId ?? "loading"}>
+							<div className="transcript-content" ref={transcript.content} key={sessionId ?? "loading"}>
 								{transcript.highlight && <FeedbackHighlight key={transcript.highlight.key} style={transcript.highlight.bounds} />}
 								<RegionBoundary scope="messages">
-									<ConversationContent session={session} navigation={navigation} editor={editor} config={config} panels={panels} availableVersion={gui.availableVersion} changelog={gui.changelog} target={target} showWelcome={showWelcome} startup={startup} closeSidebar={closeSidebar}
+									<ConversationContent session={contentSession} placeholder={placeholder} startupError={startupError} navigation={navigation} editor={editor} config={config} panels={panels} availableVersion={gui.availableVersion} changelog={gui.changelog} target={target} showWelcome={showWelcome} startup={startup}
 										clearLocation={() => setLocation(undefined)} transcript={transcript} />
 								</RegionBoundary>
 							</div>
@@ -203,9 +202,14 @@ export function App() {
 						</Button></Fade>}
 						</AnimatePresence>
 						</div>
-						{session?.state === "ready" && <RegionBoundary scope="composer" key={session.target.id}><Composer {...startup.composer}
+						{offline && <Feedback variant="banner" tone="warning" message={`SSH 未连接，当前仅可查看已保存的历史。${offline.connectionError}`}>
+							<Button variant="outline" size="sm" disabled={!connection.connected || connection.navigating} onClick={() => {
+								void navigation.globalSend({ action: "workspace", path: navigation.cwd }).catch(navigation.setError);
+							}}>重新连接 SSH</Button>
+						</Feedback>}
+						{contentSession?.state === "ready" && <RegionBoundary scope="composer" key={contentSession.target.id}><Composer {...startup.composer}
 							gui={{ connected: connection.connected, canSubmit: navigation.canSubmit, workspaceMissing: navigation.workspaceMissing, setPanel: panels.setPanel, editor: editor.input, views: editor.views }}
-							session={session} preferences={config.document?.state === "ready" ? config.document.value : undefined} onSubmit={transcript.followLatest} referenceVersion={editor.referenceVersion} /></RegionBoundary>}
+							session={contentSession} preferences={config.document?.state === "ready" ? config.document.value : undefined} onSubmit={transcript.followLatest} referenceVersion={editor.referenceVersion} /></RegionBoundary>}
 						</div>
 						<Notifications items={gui.notifications.items} dismiss={gui.notifications.dismiss}
 							suspended={Boolean(panel) || Boolean(dialog) || mobileOpen} />
@@ -218,7 +222,7 @@ export function App() {
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - Math.min(20 * rem, available * 0.45) - 8), scale: -1 };
 					}} />
 					<aside className="session-sidebar" aria-label="会话信息" data-open={panels.sessionPanelOpen} inert={!panels.sessionPanelOpen} aria-hidden={!panels.sessionPanelOpen}>
-						{navigation.cwd && <RegionBoundary scope="session-sidebar" key={snapshot?.sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
+						{navigation.cwd && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
 					</aside>
 					</div>
 				</div>

@@ -12,7 +12,7 @@ export function guiModelFixture(overrides: Partial<GuiModel> = {}): GuiModel {
 export function guiSnapshot(): GuiSnapshot {
 	return {
 		cwd: "/fixture", leafId: null, sessionId: "fixture", name: "测试会话",
-		canSubmit: true, canChangeSession: true, running: false, commandRunning: false,
+		sshDisconnected: false, canSubmit: true, canChangeSession: true, running: false, commandRunning: false,
 		liveTools: [], streaming: false, retrying: false, compacting: false,
 		contextEntryIds: [], history: [], entries: [], streamingMessage: null,
 		model: null, codexSpeed: null, routedModel: null, models: [], scopedModels: [], modelScopeChanged: false, modelServicesRevision: 0,

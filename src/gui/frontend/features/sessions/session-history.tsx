@@ -17,9 +17,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collap
 import { HistorySessionRow } from "./history-session-row.tsx";
 import { ListScroll } from "@/ui/list-scroll.tsx";
 import { useVirtualRows } from "@/ui/use-virtual-rows.ts";
+import { workspaceLabel } from "@/ui/content/format.ts";
 import "./sessions.css";
 
-const workspaceName = (cwd: string) => cwd.split(/[/\\]/).filter(Boolean).at(-1) || cwd || "未记录工作区";
 interface HistoryGui {
 	cwd: string;
 	sessionRows: SessionListItem[];
@@ -59,7 +59,7 @@ export const SessionHistory = memo(function SessionHistory({ close, full = false
 				const rows = <SessionRows items={items} gui={gui} close={close} search={search} startup={!full && !search && gui.sessions !== undefined} />;
 				return full ? <Collapsible key={cwd} defaultOpen className="workspace-sessions">
 					<Hint content={cwd}><CollapsibleTrigger asChild><Button variant="ghost" className="workspace-toggle">
-						<ChevronRight className="workspace-chevron" /><FolderClosed /><span className="workspace-label">{workspaceName(cwd)}</span>
+						<ChevronRight className="workspace-chevron" /><FolderClosed /><span className="workspace-label">{workspaceLabel(cwd) || "未记录工作区"}</span>
 					</Button></CollapsibleTrigger></Hint>
 					<CollapsibleContent>{rows}</CollapsibleContent>
 				</Collapsible> : <div key={cwd}>{rows}</div>;

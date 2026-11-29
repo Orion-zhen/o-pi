@@ -16,6 +16,7 @@ import { assistant } from "../helpers/transcript-fixtures.ts";
 import { locateTranscript } from "../../../src/gui/frontend/features/chat/transcript/transcript-location.ts";
 import { historyDeletionTests } from "./catalog/deletion-cases.ts";
 import { sidebarTests } from "./catalog/sidebar-cases.ts";
+import { sshWorkspaceTests } from "./workspace/ssh-cases.ts";
 import { workbenchTests } from "./workspace/workbench-cases.ts";
 import { queueTests } from "./session/queue-cases.ts";
 import { compactionTests } from "./session/compaction-cases.ts";
@@ -112,6 +113,7 @@ const prompt = (text: string) => ({ action: "prompt", text, images: [], files: [
 historyDeletionTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), events }));
 sidebarTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), events }));
 workbenchTests(() => ({ host, cwd }));
+sshWorkspaceTests(() => ({ host, cwd }));
 queueTests(() => ({ host, agentDir: path.join(temp.path, ".pi", "agent") }));
 compactionTests(() => ({ host, events, setSummaryReply: (reply) => { titleReply = reply; } }));
 multiSessionTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent") }));

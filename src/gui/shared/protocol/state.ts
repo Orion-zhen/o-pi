@@ -58,7 +58,7 @@ export interface GuiModel {
 }
 export interface GuiWorkspaceInfo {
 	path: string;
-	exists: boolean;
+	exists: boolean | null;
 	home?: { username: string; suffix: string };
 }
 export interface GuiSessionActivity {
@@ -94,6 +94,7 @@ export interface GuiSnapshot {
 	sessionId: string;
 	name: string;
 	titleGeneration?: AutoTitleState;
+	sshDisconnected: boolean;
 	canSubmit: boolean;
 	canChangeSession: boolean;
 	running: boolean;
@@ -138,6 +139,7 @@ export interface GuiSnapshot {
 	bashCommand: string | null;
 	bashOutput: string;
 }
+export type GuiOfflineHistory = Pick<GuiSnapshot, "sessionId" | "name" | "entries" | "contextEntryIds" | "leafId"> & { connectionError: string };
 export type GuiSessionTab = "tree" | "stats" | "telemetry";
 export type GuiPanel =
 	| { kind: "model" | "tools" | "sessions" | "auth" | "import" | "help" }

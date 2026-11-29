@@ -129,6 +129,12 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(ws.root).toBe(path.join(root, "release"));
 		} finally { await ws.dispose(); }
 	});
+	it("取消连接时终止握手并返回取消原因", async () => {
+		const controller = new AbortController();
+		const opening = openSshWorkspace({ host: "fixture", root }, controller.signal);
+		controller.abort(new Error("取消打开 SSH 工作区"));
+		await expect(opening).rejects.toBe(controller.signal.reason);
+	});
 	it("远端 PATH 只有 Node.js 和 Bash 时仍可读写文件，缺少解释器则无法连接", async () => {
 		const server = await startTestSshd({ restrictPath: true });
 		const bin = path.join(server.dir, "bin");
@@ -140,6 +146,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await symlink("/bin/bash", path.join(bin, "bash"));
 			const ws = await open();
 			try {
+				expect(await ws.executable("bash")).toBe(path.join(bin, "bash"));
+				expect(await ws.executable("git")).toBeNull();
 				const file = path.join(ws.root, "minimal.txt");
 				await ws.native.atomicReplace(file, Buffer.from("remote"), { beforeCommit: async () => {} });
 				expect((await ws.native.read(file)).toString()).toBe("remote");

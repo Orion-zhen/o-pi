@@ -109,6 +109,7 @@ export class GuiReceiver {
 			return { type: "workspaces", value: this.workspaces };
 		}
 		if (event.type === "snapshot") this.snapshot = event.value;
+		if (event.type === "offlineHistory") this.snapshot = null;
 		if (event.type !== "patch") return event;
 		if (!this.snapshot || this.snapshot.sessionId !== event.sessionId) throw new Error("会话增量缺少初始状态。");
 		this.snapshot = applyPatch(this.snapshot, event);

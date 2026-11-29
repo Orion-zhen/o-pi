@@ -30,13 +30,17 @@ export class BackendClient {
 		});
 	}
 
-	request(request: { kind: "resource"; token: string }): Promise<FileResource>;
+	request(request: Extract<BackendCall, { kind: "resourceBlock" }> & { signal: AbortSignal }): Promise<Uint8Array>;
+	request(request: { kind: "resource"; token: string; signal: AbortSignal }): Promise<FileResource | null>;
 	request(request: { kind: "activeSessions" }): Promise<number>;
 	request(request: { kind: "action" | "query"; value: unknown }, submittedAt?: unknown): Promise<unknown>;
-	async request(request: BackendCall, submittedAt?: unknown): Promise<unknown> {
+	async request({ signal, ...request }: BackendCall & { signal?: AbortSignal }, submittedAt?: unknown): Promise<unknown> {
 		if (this.exited || this.stopping) throw new Error("SDK 后端不可用。");
 		const id = this.nextId++;
 		const traced = request.kind === "action" && this.diagnostics.request(String(id), request.value, submittedAt);
+		signal?.throwIfAborted();
+		const abort = () => this.send({ kind: "cancelResource", id });
+		signal?.addEventListener("abort", abort, { once: true });
 		let failed = true;
 		try {
 			const result = await new Promise<unknown>((resolve, reject) => {
@@ -47,6 +51,7 @@ export class BackendClient {
 			return result;
 		} finally {
 			if (traced) this.diagnostics.result(String(id), failed);
+			signal?.removeEventListener("abort", abort);
 			this.pending.delete(id);
 		}
 	}

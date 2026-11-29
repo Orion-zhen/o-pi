@@ -4,11 +4,13 @@ import type { GuiControl } from "../gui/shared/protocol/connection.ts";
 
 export type BackendCall =
 	| { kind: "action" | "query"; value: unknown }
+	| { kind: "resourceBlock"; token: string; position: number; length: number }
 	| { kind: "resource"; token: string }
 	| { kind: "activeSessions" };
 export type BackendRequest = BackendCall & { id: number; traced: boolean };
 
 export type BackendControl = GuiControl
+	| { kind: "cancelResource"; id: number }
 	| { kind: "subscribe" | "unsubscribe" }
 	| { kind: "feedback"; message: string; tone: FeedbackTone };
 

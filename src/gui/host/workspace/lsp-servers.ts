@@ -1,17 +1,18 @@
 import path from "node:path";
+import type { Worktree } from "./workspace-path.ts";
 import which from "which";
 import { loadLspConfig } from "../../../harness/lsp/config/loader.ts";
 import type { GuiLspServers } from "../../shared/lsp.ts";
 
-export async function readLspServers(cwd: string): Promise<GuiLspServers> {
-	const loaded = await loadLspConfig(cwd);
+export async function readLspServers(cwd: Worktree): Promise<GuiLspServers> {
+	const loaded = await loadLspConfig(cwd.root, "host" in cwd ? cwd.homeDirectory : undefined);
 	return {
 		path: loaded.path,
 		servers: await Promise.all(loaded.config.servers.map(async (server) => ({
 			id: server.id,
 			languages: server.routes.map((route) => route.languageId),
 			transport: server.transport.type === "stdio"
-				? { ...server.transport, executable: await findExecutable(server.transport.command, cwd) }
+				? { ...server.transport, executable: "host" in cwd ? await cwd.executable(server.transport.command) : await findExecutable(server.transport.command, cwd.root) }
 				: server.transport,
 		}))),
 	};

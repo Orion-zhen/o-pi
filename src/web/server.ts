@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { readFile } from "node:fs/promises";
@@ -7,6 +8,7 @@ import type { GuiHost } from "../gui/host/host.ts";
 import type { GuiClient } from "../gui/host/client.ts";
 import { decodeGuiRequest } from "../gui/host/request.ts";
 import { controlSchema } from "../gui/shared/protocol/connection.ts";
+import { WEB_SERVER_RESTARTED } from "../gui/shared/protocol/events.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { fileResourceResponse } from "../gui/host/workspace/file-resource.ts";
 import { Readable } from "node:stream";
@@ -22,6 +24,7 @@ export async function startWebServer(
 	gui: GuiHost,
 	options: { host: string; port: number; assets: string; tls?: { cert: Buffer; key: Buffer } },
 ) {
+	const serverId = randomUUID();
 	const clients = new Map<string, GuiClient>();
 	const secure = options.tls !== undefined;
 	const protocol = secure ? "https" : "http";
@@ -66,14 +69,16 @@ export async function startWebServer(
 			if (url.pathname === "/api/file") {
 				const client = clients.get(url.searchParams.get("client") ?? "");
 				if (!client || request.headers["sec-fetch-site"] === "cross-site") { response.writeHead(403).end(); return; }
-				const resource = client.resolveFileResource(url.searchParams.get("token") ?? "");
+				const token = url.searchParams.get("token") ?? "";
 				const controller = new AbortController();
 				const abort = () => controller.abort();
 				response.once("close", abort);
 				try {
+					const resource = await client.openFileResource(token, controller.signal);
 					const headers = new Headers();
 					if (request.headers.range) headers.set("range", request.headers.range);
-					const result = await fileResourceResponse(resource, new Request(url, { method: request.method ?? "GET", headers, signal: controller.signal }));
+					const result = await fileResourceResponse(resource, new Request(url, { method: request.method ?? "GET", headers, signal: controller.signal }),
+						(position, length, signal) => client.readResourceBlock(token, position, length, signal));
 					result.headers.forEach((value, key) => response.setHeader(key, value));
 					response.writeHead(result.status);
 					if (result.body) await pipeline(Readable.fromWeb(result.body as NodeReadableStream<Uint8Array>), response);
@@ -142,6 +147,8 @@ export async function startWebServer(
 			return;
 		}
 		sockets.handleUpgrade(request, socket, head, (ws) => {
+			const previous = url.searchParams.get("server");
+			if (previous !== null && previous !== serverId) { ws.close(WEB_SERVER_RESTARTED); return; }
 			const client = gui.createClient(url.searchParams.get("session") ?? undefined);
 			clients.set(client.id, client);
 			const connection = client.connect((delivery) => {
@@ -152,7 +159,7 @@ export async function startWebServer(
 				}
 				ws.send(JSON.stringify(delivery));
 			});
-			client.emit({ type: "client", id: client.id });
+			client.emit({ type: "client", id: client.id, serverId });
 			ws.on("message", (data) => {
 				try {
 					const value: unknown = JSON.parse(data.toString());

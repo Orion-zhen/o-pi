@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { constants, type BigIntStats } from "node:fs";
-import { open } from "node:fs/promises";
-import { workspacePath } from "./workspace-path.ts";
+import { isSshLocation } from "../../shared/workspace-location.ts";
+import { openPreviewSource, type PreviewSource } from "./preview-source.ts";
+import { localWorktree, workspacePath } from "./workspace-path.ts";
 
 export interface FileResource {
 	cwd: string;
@@ -11,9 +11,7 @@ export interface FileResource {
 	size: number;
 }
 
-export function fileVersion(stat: BigIntStats): string {
-	return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("-");
-}
+export const RESOURCE_BLOCK = 64 * 1024;
 
 /** 每个客户端独立签名，刷新同一版本时地址不变，不保留文件或授权缓存。 */
 export class FileResources {
@@ -47,19 +45,23 @@ function byteRange(value: string, size: number): [number, number] | undefined {
 }
 
 /** Web 和 Electron 共用有背压的读取，每个分段均核验同一文件版本。 */
-export async function fileResourceResponse(resource: FileResource, request: Request): Promise<Response> {
+export async function fileResourceResponse(resource: FileResource | null, request: Request, readRemote: PreviewSource["read"]): Promise<Response> {
 	if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405 });
 	request.signal.throwIfAborted();
-	const file = await workspacePath(resource.cwd, resource.path);
-	const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+	const changed = () => new Response("文件已变化，请刷新预览。", { status: 409 });
+	if (!resource) return changed();
+	let handle: Pick<PreviewSource, "read" | "close">;
+	if (isSshLocation(resource.cwd)) {
+		handle = { read: readRemote, async close() {} };
+	} else {
+		const tree = localWorktree(resource.cwd);
+		const source = await openPreviewSource(tree, await workspacePath(tree, resource.path), request.signal);
+		if (!source.file || source.version !== resource.version) { await source.close(); return changed(); }
+		handle = source;
+	}
 	let closing: Promise<void> | undefined;
 	const close = () => closing ??= handle.close();
 	try {
-		const stat = await handle.stat({ bigint: true });
-		if (!stat.isFile() || fileVersion(stat) !== resource.version) {
-			await close();
-			return new Response("文件已变化，请刷新预览。", { status: 409 });
-		}
 		const headers = new Headers({
 			"Content-Type": resource.mime, "Accept-Ranges": "bytes", "Cache-Control": "no-store",
 			"ETag": `"${resource.version}"`, "X-Content-Type-Options": "nosniff",
@@ -78,6 +80,8 @@ export async function fileResourceResponse(resource: FileResource, request: Requ
 		if (range) headers.set("Content-Range", `bytes ${position}-${end}/${resource.size}`);
 		const status = range ? 206 : 200;
 		if (request.method === "HEAD") { await close(); return new Response(null, { status, headers }); }
+		const reading = new AbortController();
+		const signal = AbortSignal.any([request.signal, reading.signal]);
 		let abort: () => void;
 		const body = new ReadableStream<Uint8Array>({
 			start(controller) {
@@ -88,13 +92,12 @@ export async function fileResourceResponse(resource: FileResource, request: Requ
 			async pull(controller) {
 				try {
 					request.signal.throwIfAborted();
-					const buffer = new Uint8Array(Math.min(64 * 1024, end - position + 1));
-					const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
-					if (!bytesRead || fileVersion(await handle.stat({ bigint: true })) !== resource.version)
+					const bytes = await handle.read(position, Math.min(RESOURCE_BLOCK, end - position + 1), signal);
+					if (!bytes.length)
 						throw new Error("文件在读取期间发生变化，请刷新预览。");
-					position += bytesRead;
+					position += bytes.length;
 					if (closing) return;
-					controller.enqueue(buffer.subarray(0, bytesRead));
+					controller.enqueue(bytes);
 					if (position > end) {
 						request.signal.removeEventListener("abort", abort);
 						await close(); controller.close();
@@ -105,7 +108,7 @@ export async function fileResourceResponse(resource: FileResource, request: Requ
 					await close();
 				}
 			},
-			async cancel() { request.signal.removeEventListener("abort", abort); await close(); },
+			async cancel() { reading.abort(); request.signal.removeEventListener("abort", abort); await close(); },
 		});
 		return new Response(body, { status, headers });
 	} catch (error) { await close(); throw error; }

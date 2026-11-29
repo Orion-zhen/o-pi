@@ -23,6 +23,9 @@ import type { GuiMcpTools } from "./mcp-tools.ts";
 import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import { applyToolPreset } from "../../../harness/tool-defaults/presets.ts";
 import { heicHints } from "../../../harness/media/heic.ts";
+import { localWorktree, type Worktree } from "../workspace/workspace-path.ts";
+import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
+import { createSshSession } from "../../../harness/extensions/ssh-workspace.ts";
 import { workspaceExists } from "../catalog/workspaces.ts";
 
 export interface SessionClient extends Pick<ExtensionCommandContext, "newSession" | "fork" | "switchSession"> {
@@ -62,13 +65,21 @@ export class GuiExecution {
 	readonly modelScope;
 
 	private constructor(readonly runtime: AgentSessionRuntime, private context: GuiExecutionContext,
+		readonly cwd: string, readonly tree: Worktree,
 		private toolset: { controller: ToolSelectionController }, private mcp: { tools: GuiMcpTools | null }) {
 		this.dialogs = context.dialogs;
 		this.usageService = context.usageService;
 		this.modelScope = context.modelScope;
 		context.tail = () => runtime.session.messages.length + (runtime.session.state.streamingMessage ? 1 : 0);
 		context.publish = () => this.schedule();
+		const remote = this.remote;
+		if (remote) void remote.closed.then(() => {
+			if (this.disposed) return;
+			this.dialogs.notify(`SSH ${remote.host} 已断开。重试命令或写入前，请先检查远端结果。`, "error");
+			this.schedule();
+		});
 	}
+	get remote() { return "host" in this.tree ? this.tree : undefined; }
 	get id(): string { return this.context.id; }
 	get titleGeneration() { return this.context.titleGeneration; }
 	get idle(): boolean {
@@ -100,13 +111,14 @@ export class GuiExecution {
 		return task.finally(() => { this.tasks.delete(task); this.context.changed(); });
 	}
 
-	static create(context: GuiExecutionContext, manager: SessionManager,
+	static create(context: GuiExecutionContext, manager: SessionManager, cwd: string,
 		permissions: { approvalStore: SessionApprovalStore; trust: Map<string, boolean> },
-		client: SessionClient | undefined, initial: { event: SessionStartEvent; models: string[] | undefined }): Promise<GuiExecution> {
+		client: SessionClient | undefined, initial: { event: SessionStartEvent; models: string[] | undefined }, remote: SshWorkspace | undefined): Promise<GuiExecution> {
 		const initialize = async () => {
 			let selection: { controller: ToolSelectionController } | undefined;
 			const mcp: { tools: GuiMcpTools | null } = { tools: null };
 			const runtime = await createGuiRuntime(manager.getCwd(), {
+				...(remote && { ssh: createSshSession(remote, manager.getCwd(), { contextFiles: true, skills: "discover" }) }),
 				dialogs: context.dialogs,
 				emit: (event) => context.emit(event),
 				bindTools: (controller) => {
@@ -122,12 +134,12 @@ export class GuiExecution {
 				bindAutoTitle: (generate) => { context.autoTitle = generate; },
 				titleGenerationChanged: (state) => { context.titleGeneration = state; context.publish(); },
 				signal: context.lifetime.signal,
-			}, manager, initial.event, initial.models, context.modelScope);
+			}, manager, initial.event, initial.models, context.modelScope).catch(async error => { await remote?.dispose(); throw error; });
 			if (!selection) {
-				await runtime.dispose();
+				try { await runtime.dispose(); } finally { await remote?.dispose(); }
 				throw new Error("工具选择扩展未完成装配。");
 			}
-			const execution = new GuiExecution(runtime, context, selection, mcp);
+			const execution = new GuiExecution(runtime, context, cwd, remote ?? localWorktree(cwd), selection, mcp);
 			try {
 				if (!context.lifetime.signal.aborted) await execution.bindSession();
 				return execution;
@@ -194,12 +206,14 @@ export class GuiExecution {
 	}
 
 	snapshot(): GuiSnapshot {
+		const sshDisconnected = this.remote?.disconnected() === true;
 		return collectGuiSnapshot(this.runtime, {
+			cwd: this.cwd,
 			titleGeneration: this.titleGeneration,
 			scopedModels: this.modelScope.ids,
 			modelScopeChanged: this.modelScope.hasDefaultChanges(this.runtime),
 			modelServicesRevision: this.context.modelServices.revision,
-			canSubmit: !this.changing,
+			sshDisconnected, canSubmit: !this.changing && !sshDisconnected,
 			canChangeSession: !this.changing && this.idle,
 			commandRunning: this.preparing > 0,
 			liveTools: this.liveTools.project(),
@@ -331,7 +345,8 @@ export class GuiExecution {
 				|| session.promptTemplates.some(({ name }) => name === templateName))
 				throw new Error("命令不支持附件，请移除附件后再执行。");
 		}
-		if (!await workspaceExists(runtime.cwd)) throw new Error("工作目录不存在或不是文件夹，无法发送消息。");
+		if (this.remote) await this.remote.native.stat(this.remote.root, { signal: this.context.commandController.signal });
+		else if (!await workspaceExists(runtime.cwd)) throw new Error("工作目录不存在或不是文件夹，无法发送消息。");
 		const text = normalizeHistoryText(action.text);
 		if (text) {
 			this.historyTexts = [...this.historyTexts.filter((entry) => entry !== text), text].slice(-100);
@@ -348,10 +363,15 @@ export class GuiExecution {
 				this.bashCommand = action.text.replace(/^!!?/, "");
 				this.publish();
 				this.context.submitted();
-				await session.executeBash(this.bashCommand, (chunk) => {
+				const command = this.bashCommand;
+				const excludeFromContext = action.text.startsWith("!!");
+				const override = await session.extensionRunner.emitUserBash({ type: "user_bash", command, excludeFromContext, cwd: runtime.cwd });
+				if (override?.result) { session.recordBashResult(command, override.result, { excludeFromContext }); return; }
+				if (this.remote && !override?.operations) throw new Error("SSH 命令执行器未绑定。");
+				await session.executeBash(command, (chunk) => {
 					this.bashOutput = (this.bashOutput + chunk).slice(-64_000);
 					this.schedule();
-				}, { excludeFromContext: action.text.startsWith("!!") });
+				}, { excludeFromContext, ...(override?.operations && { operations: override.operations }) });
 			} else {
 				const files = action.files.filter((file) => file.text.length > 0).map((file) =>
 					`<file name="${file.name}">\n${file.text.replace(/^\uFEFF/, "")}\n</file>\n`);
@@ -451,7 +471,8 @@ export class GuiExecution {
 		this.loginController?.abort();
 		this.runtime.session.abortBash();
 		// SDK 负责中止工具、关闭扩展和等待凭据写入，同时排空宿主任务。
-		await Promise.all([this.runtime.dispose(), Promise.allSettled([...this.tasks])]);
+		try { await Promise.all([this.runtime.dispose(), Promise.allSettled([...this.tasks])]); }
+		finally { await this.remote?.dispose(); }
 		this.unsubscribe?.();
 		await this.runtime.services.settingsManager.flush();
 		await this.history.flush();

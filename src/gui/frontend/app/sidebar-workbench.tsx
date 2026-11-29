@@ -4,7 +4,6 @@ import { AnimatePresence } from "motion/react";
 import { Fade } from "@/ui/motion/animated.tsx";
 import type { SidebarView } from "./controls.ts";
 import { SessionHistory } from "@/features/sessions/session-history.tsx";
-import { WorkspacePicker } from "@/features/workspace/workspace-picker.tsx";
 import { WorkspaceChanges, WorkspaceTree } from "@/features/workspace/workspace-tree.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -24,8 +23,7 @@ export const SidebarWorkbench = memo(function SidebarWorkbench({ gui, close }: {
 	const openFile = useCallback((path: string) => { gui.openFile(path); close(); }, [close, gui.openFile]);
 	const blocked = !gui.connected;
 	const proportions: CSSProperties & { "--session-share": string; "--file-share": string } = { "--session-share": `${ratio}fr`, "--file-share": `${100 - ratio}fr` };
-	return <div className="sidebar-workbench">
-		<div className="workbench-workspace"><WorkspacePicker gui={gui} close={close} /></div>
+	return <>
 		<div className="workbench-pane-tabs" aria-label="导航区域">
 			<Button variant="ghost" aria-pressed={pane === "sessions"} onClick={() => setPane("sessions")}>会话</Button>
 			<Button variant="ghost" aria-pressed={pane === "files"} onClick={() => { setPane("files"); setFilesOpen(true); }}>文件</Button>
@@ -80,5 +78,5 @@ export const SidebarWorkbench = memo(function SidebarWorkbench({ gui, close }: {
 				</div>
 			</section>
 		</div>
-	</div>;
+	</>;
 });

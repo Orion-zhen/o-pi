@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
+import { localWorktree } from "../../../../src/gui/host/workspace/workspace-path.ts";
 import { readLspServers } from "../../../../src/gui/host/workspace/lsp-servers.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
 import { createProtocolServer, useTransportFixture } from "../../../harness/lsp/transport/fixtures.ts";
@@ -36,7 +37,7 @@ it("检查全部有效配置的命令，包含禁用项和项目覆盖，不启�
 		remote: { tcp: { host: "127.0.0.1", port: fake.port }, languages: { go: "*.go" } },
 	} }));
 	for (let i = 0; i < 2; i++) {
-		expect(await readLspServers(fixture.workspace)).toEqual({
+		expect(await readLspServers(localWorktree(fixture.workspace))).toEqual({
 			path: path.join(project, "lsp.jsonc"),
 			servers: [
 				{ id: "local", languages: ["typescript", "javascript"], transport: { type: "stdio", command: process.execPath, args: command.slice(1), executable: process.execPath } },
@@ -60,7 +61,7 @@ it("按后端 PATH 顺序查找命令，相对 PATH 和命令路径以工作区�
 		byName: { command: [name], languages },
 		relative: { command: [`./second/${name}`], languages },
 	});
-	const result = await readLspServers(fixture.workspace);
+	const result = await readLspServers(localWorktree(fixture.workspace));
 	expect(result.servers).toMatchObject([
 		{ transport: { executable: path.join(fixture.workspace, "first bin", name) } },
 		{ transport: { executable: path.join(fixture.workspace, "second", name) } },
@@ -71,7 +72,7 @@ it("刷新重新读取已保存配置和文件，不缓存命令查找结果", a
 	const name = binaryName("new-lsp");
 	const executable = path.join(fixture.workspace, name);
 	const file = await configure({ local: { command: [`./${name}`], languages } });
-	const lookup = async () => (await readLspServers(fixture.workspace)).servers;
+	const lookup = async () => (await readLspServers(localWorktree(fixture.workspace))).servers;
 	expect(await lookup()).toMatchObject([{ transport: { executable: null } }]);
 	await writeFile(executable, "not executed", { mode: 0o755 });
 	expect(await lookup()).toMatchObject([{ transport: { executable } }]);
@@ -91,11 +92,11 @@ it.skipIf(process.platform === "win32")("非可执行文件和目录不算找到
 		directory: { command: [fixture.workspace], languages },
 		link: { command: [link], languages },
 	});
-	expect((await readLspServers(fixture.workspace)).servers).toMatchObject([
+	expect((await readLspServers(localWorktree(fixture.workspace))).servers).toMatchObject([
 		{ transport: { executable: null } }, { transport: { executable: null } }, { transport: { executable: null } },
 	]);
 	await chmod(file, 0o755);
-	expect((await readLspServers(fixture.workspace)).servers).toMatchObject([
+	expect((await readLspServers(localWorktree(fixture.workspace))).servers).toMatchObject([
 		{ transport: { executable: file } }, { transport: { executable: null } }, { transport: { executable: link } },
 	]);
 });
@@ -103,5 +104,5 @@ it.skipIf(process.platform === "win32")("非可执行文件和目录不算找到
 it("配置损坏向查询边界报错，不伪装成命令未找到", async () => {
 	const file = await configure({});
 	await writeFile(file, "{broken");
-	await expect(readLspServers(fixture.workspace)).rejects.toThrow();
+	await expect(readLspServers(localWorktree(fixture.workspace))).rejects.toThrow();
 });

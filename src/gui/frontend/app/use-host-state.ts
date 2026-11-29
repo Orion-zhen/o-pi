@@ -6,6 +6,7 @@ import { SessionViews } from "@/features/sessions/session-views.ts";
 import type { SessionState } from "@/features/sessions/session-state.ts";
 
 interface HostState {
+	startupError: string | null;
 	selection: SessionState | null;
 	activities: GuiSessionActivity[];
 	sessions: GuiSessionInfo[] | undefined;
@@ -16,7 +17,7 @@ interface HostState {
 /** 在事件入口确定归属，下游只读取当前会话的数据。 */
 class HostStore {
 	readonly views = new SessionViews();
-	private state: HostState = { selection: null, activities: [], sessions: undefined, workspaceRoot: "", workspaces: [] };
+	private state: HostState = { startupError: null, selection: null, activities: [], sessions: undefined, workspaceRoot: "", workspaces: [] };
 	private listeners = new Set<() => void>();
 	read = () => this.state;
 	subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -24,11 +25,16 @@ class HostStore {
 		const state = this.state;
 		const selected = state.selection;
 		switch (event.type) {
+			case "startupError": this.state = { ...state, startupError: event.message }; break;
 			case "selected":
 				this.state = { ...state, selection: event.session ? {
 					state: "loading", target: event.session, view: this.views.open(event.session, event.draftFrom), snapshot: null,
 					dialogs: [], notices: [], stats: undefined, telemetry: undefined,
 				} : null };
+				break;
+			case "offlineHistory":
+				if (!selected || selected.target.id !== event.value.sessionId) return;
+				this.state = { ...state, selection: { ...selected, state: "offline", snapshot: event.value } };
 				break;
 			case "snapshot":
 				if (!selected || event.value !== null && event.value.sessionId !== selected.target.id) return;
@@ -48,7 +54,7 @@ class HostStore {
 				break;
 			case "activity": this.state = { ...state, activities: event.value }; break;
 			case "sessions": this.state = { ...state, sessions: event.value }; break;
-			case "workspaceRoot": this.state = { ...state, workspaceRoot: event.path }; break;
+			case "workspaceRoot": this.state = { ...state, startupError: null, workspaceRoot: event.path }; break;
 			case "workspaces": this.state = { ...state, workspaces: event.value }; break;
 			case "sessionsDeleted": {
 				const ids = new Set(event.ids), paths = new Set(event.paths);

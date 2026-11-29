@@ -25,7 +25,10 @@ export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close }: 
 		</motion.div>
 		<motion.div className="sidebar-navigation" {...props}>
 			<div className="sidebar-expanded" inert={compact} aria-hidden={compact}>
-				<SidebarWorkbench key={gui.cwd} gui={gui} close={close} />
+				<div className="sidebar-workbench">
+					<div className="workbench-workspace"><WorkspacePicker gui={gui} close={close} /></div>
+					<SidebarWorkbench key={gui.cwd} gui={gui} close={close} />
+				</div>
 			</div>
 			{!mobile && <div className="sidebar-compact sidebar-scroll" inert={!compact} aria-hidden={!compact}>
 				<div className="workspace-controls" data-compact="true">

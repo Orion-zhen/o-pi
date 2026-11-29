@@ -29,10 +29,13 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	const root = useRef<HTMLDivElement>(null);
 	const { animation, interaction } = useSectionEntrance("right");
 	const highlightId = useId();
-	const { sessionTab, selectTab } = panels;
+	const { selectTab } = panels;
+	const offline = session?.state === "offline";
+	const history = session?.snapshot;
+	const sessionTab = offline ? "tree" : panels.sessionTab;
 	const { workbench } = workspace;
 	const loading = <p role="status">正在读取会话信息…</p>;
-	const active = panels.activeTab === "file" && !workbench.preview ? sessionTab : panels.activeTab;
+	const active = offline ? "tree" : panels.activeTab === "file" && !workbench.preview ? sessionTab : panels.activeTab;
 	return <Tabs.Root asChild value={active} onValueChange={(value) => {
 		if (value === "file") selectTab(value);
 		else {
@@ -43,10 +46,10 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	<motion.div ref={root} className="session-tabs" {...animation} {...interaction}>
 		<div className="session-sidebar-header">
 			<Tabs.List aria-label="会话信息" className="session-tab-list">
-				{tabs.map(({ id, title }) => <Tabs.Trigger key={id} value={id} className="animated-background-target">
+				{tabs.map(({ id, title }) => <Tabs.Trigger key={id} value={id} disabled={offline && id !== "tree"} className="animated-background-target">
 					<AnimatedBackground active={active === id} layoutId={highlightId} />{title}
 				</Tabs.Trigger>)}
-				{workbench.preview && <Tabs.Trigger value="file" className="animated-background-target">
+				{!offline && workbench.preview && <Tabs.Trigger value="file" className="animated-background-target">
 					<AnimatedBackground active={active === "file"} layoutId={highlightId} />文件
 				</Tabs.Trigger>}
 			</Tabs.List>
@@ -54,14 +57,14 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 		<Tabs.Content value={sessionTab} forceMount asChild>
 			<Fade initial={false} animate={{ opacity: active === "file" ? 0 : 1 }} className="session-tab-body" data-list-scroll data-active={active !== "file"} inert={active === "file"} aria-hidden={active === "file"}>
 			<TransitionPanel activeIndex={tabs.findIndex(({ id }) => id === sessionTab)}>
-				{sessionTab === "tree" ? session?.state === "ready" ? <SessionTree entries={session.snapshot.entries} leafId={session.snapshot.leafId} send={session.send} locate={locate} /> : loading
+				{sessionTab === "tree" ? history ? <SessionTree entries={history.entries} leafId={history.leafId} send={offline ? undefined : session?.send} locate={locate} /> : loading
 					: sessionTab === "stats" ? session?.stats ? <StatsReport value={session.stats} /> : loading
 					: session?.telemetry ? <TelemetryReport value={session.telemetry} /> : loading}
 			</TransitionPanel>
 			</Fade>
 		</Tabs.Content>
 		<AnimatePresence initial={false}>
-		{workbench.preview && <Tabs.Content value="file" forceMount asChild>
+		{!offline && workbench.preview && <Tabs.Content value="file" forceMount asChild>
 			<Fade animate={{ opacity: active === "file" ? 1 : 0 }} data-active={active === "file"} inert={active !== "file"} aria-hidden={active !== "file"} className="session-tab-body" data-file="true">
 			<AnimatePresence initial={false} mode="wait"><Fade key={workbench.preview.path} className="file-preview-frame">
 			<FilePreviewPanel cwd={workspace.cwd} setError={workspace.setError} preview={workbench.preview} referenceFile={workspace.referenceFile} close={() => {

@@ -2,14 +2,14 @@ import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
-import { homedir } from "node:os";
+import { userInfo } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 
 export async function startTestSshd({ restrictPath = false } = {}) {
-	const dir = await mkdtemp(path.join(homedir(), ".opi-test-sshd-"));
+	const dir = await mkdtemp(path.join(userInfo().homedir, ".opi-test-sshd-"));
 	const root = path.join(dir, "远程 'repo");
 	const client = path.join(dir, "client");
 	const originalPath = process.env.PATH;

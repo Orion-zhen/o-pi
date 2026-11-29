@@ -1,3 +1,4 @@
+import { isSshLocation } from "../../shared/workspace-location.ts";
 import { stat } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
@@ -16,6 +17,7 @@ export async function listWorkspaces(paths: string[], protectedPaths: string[]):
 	const username = userInfo().username;
 	const visible = [...new Set([...protectedPaths, ...paths].filter(Boolean))];
 	return Promise.all(visible.map(async (cwd) => {
+		if (isSshLocation(cwd)) return { path: cwd, exists: null };
 		const exists = await workspaceExists(cwd);
 		const fromHome = relative(homeDirectory, cwd);
 		const inHome = fromHome !== ".." && !fromHome.startsWith(`..${sep}`) && !isAbsolute(fromHome);

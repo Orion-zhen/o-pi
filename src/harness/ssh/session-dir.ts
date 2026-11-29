@@ -1,12 +1,29 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isSshSessionCwd } from "./session-cwd.ts";
+import { isSshHost, isSshRoot } from "./target.ts";
+
+const marker = path.join(".pi", "ssh-target.json");
+
+export const sshSessionRoot = (agentDir: string) => path.resolve(agentDir, "ssh-workspaces");
+
+function sshSessionDirectory(agentDir: string, host: string, root: string): string {
+	return path.join(sshSessionRoot(agentDir), host, `--${root.slice(1).replace(/[/\\:]/gu, "-")}--`);
+}
+
+export function readSshSessionTarget(agentDir: string, dir: string): { host: string; root: string } {
+	const record: unknown = JSON.parse(readFileSync(path.join(dir, marker), "utf8"));
+	if (Array.isArray(record) && record.length === 2) {
+		const [host, root] = record;
+		if (isSshHost(host) && isSshRoot(root) && isSshSessionCwd(sshSessionDirectory(agentDir, host, root), dir)) return { host, root };
+	}
+	throw new Error(`无效 SSH 会话目录：${dir}`);
+}
 
 export async function prepareSshSessionDir(agentDir: string, host: string, root: string): Promise<string> {
-	const parent = path.resolve(agentDir, "ssh-workspaces", host);
-	// 按 Pi SDK 规则编码远端真实路径，不让宿主路径解析器添加 Windows 盘符。
-	const dir = path.join(parent, `--${root.slice(1).replace(/[/\\:]/gu, "-")}--`);
-	const marker = path.join(".pi", "ssh-target.json");
+	const dir = sshSessionDirectory(agentDir, host, root);
+	const parent = path.dirname(dir);
 	const target = JSON.stringify([host, root]);
 	if (!existsSync(dir)) {
 		await mkdir(parent, { recursive: true, mode: 0o700 });

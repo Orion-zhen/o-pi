@@ -69,7 +69,7 @@ test("进入失效工作区，重命名并连续复制到已有工作区和其�
 		await expect(editor).toHaveValue("不能发送但保留草稿");
 		await openSession("待恢复二", "第二个历史问题");
 		await restore();
-		await page.getByRole("button", { name: "选择目录", exact: true }).click();
+		await page.getByRole("button", { name: "打开文件夹…", exact: true }).click();
 		const browser = page.getByRole("dialog", { name: "选择工作目录", exact: true });
 		await expect(browser.getByRole("button", { name: "前往", exact: true })).toBeEnabled();
 		await browser.getByRole("textbox", { name: "工作目录", exact: true }).fill(another);

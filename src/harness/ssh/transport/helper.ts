@@ -1,11 +1,12 @@
 import { bashEnvironmentData, modelShellEnvironment, resolveBashExecutable } from "./helper-environment.ts";
 import { resolvePythonVirtualEnvironment } from "../../shell-runtime/environment.ts";
+import { worktreeGit } from "../../worktree-git.ts";
 import { execute, modelShell } from "./helper-command.ts";
 import { once } from "node:events";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute } from "node:path/posix";
-import { feedLsp, serveLsp } from "./helper-lsp.ts";
+import { feedLsp, findLspExecutable, serveLsp } from "./helper-lsp.ts";
 import { jobs } from "./helper-jobs.ts";
 import { openWrite, appendWrite, sealWrite, finishWrite, discardStages, fileRequest } from "./helper-files.ts";
 import { loadWorkspaceInstructions } from "../../system-prompt/project-context.ts";
@@ -45,6 +46,12 @@ async function dispatch([id, ...request]: RequestFrame) {
 				await send(id, "ok", null); return;
 			}
 			case "cancel": jobs.get(id)?.stop(); return;
+			case "which": await send(id, "ok", await findLspExecutable(request[2], request[1])); return;
+			case "worktree-git": {
+				const result = await runJob(id, c => worktreeGit(request[1], request[2], c.signal));
+				await data(id, Buffer.from(result.code === 0 ? result.stdout : result.stderr));
+				await send(id, "ok", result.code); return;
+			}
 			case "exec": {
 				const [, program, args, cwd] = request;
 				await send(id, "ok", await runJob(id, c => execute(program, args, cwd, c.signal, b => data(id, b))));
@@ -53,7 +60,7 @@ async function dispatch([id, ...request]: RequestFrame) {
 			case "model-shell":
 				await runJob(id, c => modelShell(request[1], c, b => data(id, b), () => send(id, "update")));
 				await send(id, "ok", null); return;
-			case "read": case "list":
+			case "read": case "list": case "preview-read":
 				await send(id, "ok", await runJob(id, c => fileRequest(request, b => data(id, b), c.signal)));
 				return;
 			case "chunk": appendWrite(id, request[1]); return;

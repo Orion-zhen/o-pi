@@ -5,14 +5,14 @@ import { diffSnapshot, type GuiDelivery, type GuiWireEvent } from "../shared/pro
 
 /** 有界发送窗口允许连续推送。窗口满时保留最新状态，不积压 token 事件。 */
 export class GuiChannel {
-	private current: GuiSnapshot | null = null;
+	private current: Extract<GuiEvent, { type: "snapshot" | "offlineHistory" }> = { type: "snapshot", value: null };
 	private sent: GuiSnapshot | null = null;
 	private sessions: GuiSessionInfo[] | undefined;
 	private workspaces: GuiWorkspaceInfo[] | undefined;
 	private dirty = false;
 	// 本批混入替换后，发送时检查正文前缀。
 	private appendOnly = true;
-	private pending: Exclude<GuiEvent, { type: "snapshot" | "stream" | "notification" }>[] = [];
+	private pending: Exclude<GuiEvent, { type: "snapshot" | "offlineHistory" | "stream" | "notification" }>[] = [];
 	private sequence = 0;
 	private acknowledged = 0;
 	private scheduled = false;
@@ -24,14 +24,14 @@ export class GuiChannel {
 		if (this.closed) return;
 		// 提醒不进入绘制流控窗口，后台页面可能暂停确认快照。
 		if (event.type === "notification") { this.send({ kind: "notification", value: event.value }); return; }
-		if (event.type === "snapshot") {
-			if (this.current?.streamingMessage !== event.value?.streamingMessage) this.appendOnly = false;
-			this.current = event.value;
+		if (event.type === "snapshot" || event.type === "offlineHistory") {
+			if (this.current.type !== "snapshot" || event.type !== "snapshot" || this.current.value?.streamingMessage !== event.value?.streamingMessage) this.appendOnly = false;
+			this.current = event;
 			this.dirty = true;
 		} else if (event.type === "stream") {
-			if (!this.current || this.current.sessionId !== event.sessionId) return;
+			if (this.current.type !== "snapshot" || this.current.value?.sessionId !== event.sessionId) return;
 			this.appendOnly &&= event.appendOnly;
-			this.current = { ...this.current, streamingMessage: event.value };
+			this.current = { type: "snapshot", value: { ...this.current.value, streamingMessage: event.value } };
 			this.dirty = true;
 		} else {
 			if (event.type === "historyInvalidated") {
@@ -79,10 +79,9 @@ export class GuiChannel {
 			});
 			this.pending = [];
 			if (this.dirty) {
-				const event = this.sent && this.current && this.sent.sessionId === this.current.sessionId
-					? diffSnapshot(this.sent, this.current, this.appendOnly) : { type: "snapshot" as const, value: this.current };
-				events.push(event);
-				this.sent = this.current;
+				const live = this.current.type === "snapshot" ? this.current.value : null;
+				events.push(this.sent && live && this.sent.sessionId === live.sessionId ? diffSnapshot(this.sent, live, this.appendOnly) : this.current);
+				this.sent = live;
 				this.dirty = false;
 				this.appendOnly = true;
 			}
@@ -93,7 +92,8 @@ export class GuiChannel {
 	close(): void {
 		this.closed = true;
 		this.pending = [];
-		this.current = this.sent = null;
+		this.sent = null;
+		this.current = { type: "snapshot", value: null };
 		this.sessions = this.workspaces = undefined;
 	}
 }

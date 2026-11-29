@@ -13,12 +13,12 @@ import { summarizeSessionUsage } from "../../../harness/stats/usage.ts";
 
 type PresentationState = Pick<
 	GuiSnapshot,
-	"titleGeneration" | "canSubmit" | "canChangeSession" | "commandRunning" | "liveTools" | "history" | "bashCommand" | "bashOutput" | "scopedModels" | "modelScopeChanged" | "modelServicesRevision" | "streamingMessage"
+	"cwd" | "titleGeneration" | "sshDisconnected" | "canSubmit" | "canChangeSession" | "commandRunning" | "liveTools" | "history" | "bashCommand" | "bashOutput" | "scopedModels" | "modelScopeChanged" | "modelServicesRevision" | "streamingMessage"
 >;
 
 /** 从 SDK 当前状态投影界面快照，不保存另一份会话。 */
 export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: PresentationState, history: GuiHistory, selection: ToolSelectionController, mcpTools: GuiToolSelectionItem[]): GuiSnapshot {
-	const { session, services, cwd } = runtime;
+	const { session, services } = runtime;
 	const { usage } = summarizeSessionUsage(session.sessionManager.getEntries());
 	const routed = session.routedModel;
 	const defaults = services.settingsManager.getGlobalSettings();
@@ -45,7 +45,6 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 		if (!commands.has(command.name)) commands.set(command.name, command);
 	return {
 		...presentation,
-		cwd,
 		leafId: session.sessionManager.getLeafId(),
 		sessionId: session.sessionId,
 		name: session.sessionName ?? "未命名会话",

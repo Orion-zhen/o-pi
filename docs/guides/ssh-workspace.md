@@ -23,6 +23,10 @@ ssh -o BatchMode=yes devbox bash --version
 
 ## 打开项目
 
+在 Web 或 Desktop 中，点开工作区选择器，选择“远程”→“连接 SSH 工作区…”，在“主机名”中填入 `devbox`，在“远端路径”中填入 `/srv/app`，然后点击“连接”。路径留空时打开远端用户的主目录。也可以用 `opi-web --cwd ssh://devbox/srv/app` 或 `opi-desktop --workspace ssh://devbox/srv/app` 直接打开项目。省略 `/srv/app` 时使用远端主目录。Web 使用运行 opi-web 的机器的 SSH 配置。界面与文件预览见[工作区与文件](../reference/gui/workspace.md)。
+
+在 CLI 中运行：
+
 ```bash
 opi --ssh devbox:/srv/app
 ```

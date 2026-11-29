@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
+import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
@@ -9,6 +10,46 @@ import { readSnapshot } from "../read-snapshot.ts";
 
 export function recoveryTests(context: () => { host: GuiClient; cwd: string; agentDir: string; events: GuiEvent[] }) {
 	describe("失效工作区与会话恢复", () => {
+		it("补选启动工作区后，新客户端使用该工作区并监听外部历史", async () => {
+			const { cwd, agentDir } = context();
+			const gui = new GuiHost();
+			try {
+				const client = gui.createClient();
+				await gui.start(path.join(cwd, "absent")).catch(error => gui.reportStartupError(error));
+				await client.dispatch({ action: "workspace", path: cwd });
+				const fresh = gui.createClient();
+				expect(fresh.selected).toBe(client.selected);
+				expect(gui.workspaceRoot).toBe(cwd);
+				const replay: GuiEvent[] = [];
+				fresh.replay(event => replay.push(event));
+				expect(replay.some(event => event.type === "startupError")).toBe(false);
+				await gui.catalog.refresh();
+				const file = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "外部写入" });
+				await expect.poll(() => gui.catalog.value?.some(item => item.path === file)).toBe(true);
+			} finally { await gui.dispose(); }
+		});
+
+		it.each([true, false])("JSONL 导入优先使用原目录，仅在原目录不存在时使用当前工作区：原目录存在=%s", async (exists) => {
+			const { host, cwd, agentDir } = context();
+			const original = path.join(cwd, "source");
+			const file = await storeSession({ cwd: original, agentDir, provider: "gui-fixture" });
+			const content = await readFile(file, "utf8");
+			if (!exists) await rm(original, { recursive: true });
+			await host.dispatch({ action: "import", content });
+			expect(host.selected?.cwd).toBe(exists ? original : cwd);
+			expect(host.selected?.id).not.toBe(SessionManager.open(file).getSessionId());
+			expect(await readFile(file, "utf8")).toBe(content);
+		});
+
+		it("JSONL 导入不把普通文件当作不存在的目录", async () => {
+			const { host, cwd, agentDir } = context();
+			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
+			const header = SessionManager.open(file).getHeader();
+			const selected = host.selected;
+			await expect(host.dispatch({ action: "import", content: JSON.stringify({ ...header, cwd: file }) })).rejects.toThrow("工作目录不是文件夹");
+			expect(host.selected).toBe(selected);
+		});
+
 		it("恢复已移除模型的历史时提示实际使用的模型", async () => {
 			const { host, cwd, agentDir, events } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "removed" });

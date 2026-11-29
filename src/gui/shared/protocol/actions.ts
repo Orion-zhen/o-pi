@@ -7,6 +7,7 @@ import { TOOL_PRESETS } from "../../../harness/tool-defaults/types.ts";
 import { queueModes } from "./state.ts";
 import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 
+const navigationId = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
 const image = object({
 	name: short,
 	data: text,
@@ -44,10 +45,10 @@ export const actionSchema = union([
 		requestId: str({ minLength: 1, maxLength: 128 }),
 	}),
 	object({ action: lit("cancelSessionSearch"), id: short }),
-	object({ action: lit("workspace"), path: short }),
+	object({ action: lit("workspace"), path: short, navigationId }),
 	object({ action: lit("removeWorkspace"), path: short }),
-	object({ action: lit("openSession"), path: short }),
-	object({ action: lit("openSession"), id: short }),
+	object({ action: lit("openSession"), path: short, navigationId }),
+	object({ action: lit("openSession"), id: short, navigationId }),
 	object({ action: lit("observe"), visible: bool() }),
 	object({ action: lit("renameSession"), path: short, name: short }),
 	object({ action: lit("autoTitleSession"), path: short }),

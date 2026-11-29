@@ -1,10 +1,31 @@
 import type { NativeAtomicReplaceOptions } from "../../filesystem/contracts/native.ts";
 import { spawn } from "node:child_process";
-import { sshArgs, sshEnv, sshProgram } from "../target.ts";
+import { win32 } from "node:path";
 import { sshHelperModule } from "../../../../scripts/build/ssh-helper.ts" with { type: "macro" };
 import type { LspTransport } from "../../lsp/types.ts";
 import { lspStream } from "./lsp.ts";
 import type { Request, RequestFrame } from "./protocol.ts";
+
+function sshProgram(): string {
+	if (process.platform !== "win32") return "ssh";
+	const root = process.env.SystemRoot;
+	if (!root) throw new Error("Missing Windows SystemRoot");
+	return win32.join(root, "System32", "OpenSSH", "ssh.exe");
+}
+
+function sshEnv(): NodeJS.ProcessEnv {
+	if (process.platform === "win32") {
+		const { SystemRoot, USERPROFILE, USERNAME, PATH, TEMP, SSH_AUTH_SOCK, PROGRAMDATA } = process.env;
+		return { SystemRoot, USERPROFILE, USERNAME, PATH, TEMP, SSH_AUTH_SOCK, PROGRAMDATA };
+	}
+	const { HOME, USER, PATH, SSH_AUTH_SOCK, LANG } = process.env;
+	return { HOME, USER, PATH, SSH_AUTH_SOCK, LANG };
+}
+
+function sshArgs(host: string): string[] {
+	return ["-T", "-a", "-x", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes", "-oPermitLocalCommand=no", "-oConnectTimeout=10", "-oServerAliveInterval=15", "-oServerAliveCountMax=2",
+		"--", host];
+}
 
 interface Pending {
 	update?: () => void;
@@ -24,6 +45,7 @@ export function startSshSession(host: string) {
 	const pending = new Map<number, Pending>();
 	let next = 0, diagnostic = "";
 	let failure: Error | undefined;
+	let closing: Promise<void> | undefined;
 	const onExit = () => child.kill();
 	process.once("exit", onExit);
 	function invalidate(reason: string) {
@@ -107,15 +129,16 @@ export function startSshSession(host: string) {
 			throw error;
 		}
 	}
-	return { request, replaceFile, async connectLsp(transport: LspTransport, cwd: string) {
+	return { request, replaceFile, closed, disconnected: () => failure !== undefined, async connectLsp(transport: LspTransport, cwd: string) {
 		const id = ++next;
 		return lspStream(data => request(["lsp", transport, cwd], data, undefined, undefined, id),
 			bytes => request(["feed", id, bytes]), () => { if (!failure) write(id, "cancel"); });
-	}, async dispose() {
+	}, dispose() {
+		if (closing) return closing;
 		invalidate("Workspace closed");
 		child.stdin.end();
 		const deadline = setTimeout(() => child.kill(), 5000);
-		try { await closed; } finally { clearTimeout(deadline); }
+		return closing = closed.finally(() => clearTimeout(deadline));
 	} };
 }
 export type SshSession = ReturnType<typeof startSshSession>;

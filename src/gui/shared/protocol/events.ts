@@ -2,14 +2,18 @@ import type { Attention } from "../../../harness/attention.ts";
 import type { StatsSnapshot } from "../../../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../../../harness/telemetry-report/live.ts";
 import type { GuiConfigDocument } from "../config/preferences.ts";
-import type { GuiSessionActivity, GuiSessionTab, GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo, GuiDialog, GuiNotice, GuiPanel } from "./state.ts";
+import type { GuiOfflineHistory, GuiSessionActivity, GuiSessionTab, GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo, GuiDialog, GuiNotice, GuiPanel } from "./state.ts";
+
+export const WEB_SERVER_RESTARTED = 4001;
 
 export type FeedbackTone = "info" | "success" | "warning" | "error";
 
 export type GuiEvent =
 	| { type: "notification"; value: Attention }
-	| { type: "client"; id: string }
+	| { type: "client"; id: string; serverId: string }
 	| { type: "selected"; session: { id: string; cwd: string; path: string | null } | null; draftFrom?: string }
+	| { type: "navigationComplete"; id: number }
+	| { type: "startupError"; message: string }
 	| { type: "activity"; value: GuiSessionActivity[] }
 	| { type: "sessionsDeleted"; ids: string[]; paths: string[] }
 	| { type: "feedback"; message: string; tone: FeedbackTone }
@@ -18,6 +22,7 @@ export type GuiEvent =
 	| { type: "sessionStats"; sessionId: string; value: StatsSnapshot }
 	| { type: "telemetry"; sessionId: string; value: LiveTelemetryReport }
 	| { type: "sessionTab"; tab: GuiSessionTab }
+	| { type: "offlineHistory"; value: GuiOfflineHistory }
 	| { type: "snapshot"; value: GuiSnapshot | null }
 	// appendOnly 标记相对上次投影的纯追加，不进入传输协议。
 	| { type: "stream"; sessionId: string; value: GuiSnapshot["streamingMessage"]; appendOnly: boolean }

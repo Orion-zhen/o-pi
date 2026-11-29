@@ -4,6 +4,8 @@ import { mkdir, rm, utimes } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { prepareSshSessionDir } from "../../../../src/harness/ssh/session-dir.ts";
+import * as location from "../../../../src/gui/host/workspace/location.ts";
 import { readSessionIndex, readSessionPaths } from "../../../../src/gui/host/catalog/session-index.ts";
 import { GuiSessionCatalog } from "../../../../src/gui/host/catalog/sessions.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
@@ -27,6 +29,25 @@ afterEach(() => { vi.restoreAllMocks(); syncBuiltinESMExports(); expect(errors).
 const store = (name: string, timestamp = Date.now()) => storeSession({ cwd, agentDir, provider: "test", name, timestamp });
 
 describe("会话列表按范围直读磁盘", () => {
+	it("已有 SSH 历史缺少归属记录时报告读取错误", async () => {
+		const directory = await prepareSshSessionDir(agentDir, "fixture", "/project");
+		await fs.promises.writeFile(path.join(directory, "saved.jsonl"), JSON.stringify({ type: "session", cwd: directory }));
+		await rm(path.join(directory, ".pi", "ssh-target.json"));
+		await expect(readSessionIndex()).rejects.toMatchObject({ code: "ENOENT", path: path.join(directory, ".pi", "ssh-target.json") });
+	});
+
+	it("读取归属记录前 SSH 目录被移除时仍列出其他历史", async () => {
+		const local = await store("本机会话");
+		const dir = await prepareSshSessionDir(agentDir, "fixture", "/project");
+		await fs.promises.writeFile(path.join(dir, "saved.jsonl"), JSON.stringify({ type: "session", cwd: dir }));
+		const read = location.storedWorkspace;
+		vi.spyOn(location, "storedWorkspace").mockImplementationOnce(directory => {
+			fs.rmSync(directory, { recursive: true });
+			return read(directory);
+		});
+		expect((await readSessionIndex()).files).toEqual([{ path: local, cwd }]);
+	});
+
 	it("与 SDK 的标题和活动时间一致，不缓存对话正文", async () => {
 		const file = await store("初始标题", 1000);
 		SessionManager.open(file).appendSessionInfo("");

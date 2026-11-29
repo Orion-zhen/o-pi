@@ -42,13 +42,14 @@ export async function createGuiRuntime(
 			cwd,
 			agentDir,
 			settingsManager,
-			resourceLoaderOptions: { extensionFactories: createGuiExtensions(bindings) },
+			resourceLoaderOptions: { extensionFactories: createGuiExtensions(bindings), ...(bindings.ssh && { noContextFiles: true }) },
 			resourceLoaderReloadOptions: {
 				resolveProjectTrust: async ({ extensionsResult }) => {
 					const cached = decisions.get(cwd);
 					if (cached !== undefined) return cached;
 					const trusted = await resolveProjectTrusted({
 						cwd,
+						...(bindings.ssh && { sshLabel: `${bindings.ssh.workspace.host}:${bindings.ssh.workspace.root}` }),
 						trustStore: trust,
 						defaultProjectTrust: settingsManager.getDefaultProjectTrust(),
 						extensionsResult,

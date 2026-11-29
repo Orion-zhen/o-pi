@@ -1,7 +1,24 @@
 import { spawn } from "node:child_process";
 import { connect } from "node:net";
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { resolve } from "node:path/posix";
 import type { LspTransport } from "../../lsp/types.ts";
+import { loginPath } from "./helper-environment.ts";
 import { jobs, stopProcessGroup } from "./helper-jobs.ts";
+
+export async function findLspExecutable(command: string, cwd: string): Promise<string | null> {
+	for (const dir of command.includes("/") ? [""] : loginPath) {
+		const file = resolve(cwd, dir, command);
+		try {
+			await access(file, constants.X_OK);
+			if ((await stat(file)).isFile()) return file;
+		} catch (error) {
+			if (!(error instanceof Error && "code" in error && ["ENOENT", "EACCES", "ENOTDIR"].includes(String(error.code)))) throw error;
+		}
+	}
+	return null;
+}
 
 export async function feedLsp(id: number, bytes: string | null) {
 	const input = jobs.get(id)?.input;

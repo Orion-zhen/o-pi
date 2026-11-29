@@ -1,18 +1,23 @@
 import { existsSync, statSync } from "node:fs";
-import { stat } from "node:fs/promises";
 import { SessionManager, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
-import type { GuiSessionActivity } from "../../shared/protocol/state.ts";
+import { GuiPayloads } from "../projection/payloads.ts";
+import { GuiHistory } from "../projection/history.ts";
+import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protocol/state.ts";
 import type { Attention } from "../../../harness/attention.ts";
 import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
+import { sshLocation } from "../../shared/workspace-location.ts";
+import { localWorktree, type Worktree } from "../workspace/workspace-path.ts";
+import { connectWorkspace, managerWorkspace, SshConnectionError, type TakeSshWorkspace } from "../workspace/location.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
 
 type Listener = (event: GuiEvent) => void;
 type Resources =
-	| { state: "unloaded" }
-	| { state: "starting"; context: GuiExecutionContext; task: Promise<GuiExecution> }
+	| { state: "unloaded"; connectionError?: string }
+	| { state: "starting"; context: GuiExecutionContext; task: Promise<GuiExecution | undefined> }
+	| { state: "offline"; value: GuiOfflineHistory; payloads: GuiPayloads }
 	| { state: "ready"; execution: GuiExecution }
 	| { state: "closing"; task: Promise<void> };
 
@@ -20,6 +25,8 @@ type Resources =
 export class GuiSession {
 	readonly id: string;
 	readonly cwd: string;
+	readonly sdkCwd: string;
+	private readonly target: ReturnType<typeof sshLocation>;
 	readonly file: string;
 	private manager: SessionManager | undefined;
 	private resources: Resources = { state: "unloaded" };
@@ -49,7 +56,9 @@ export class GuiSession {
 		this.awaitingMessage = (startEvent.reason === "startup" || startEvent.reason === "new")
 			&& !manager.getEntries().some((entry) => entry.type === "message");
 		this.id = manager.getSessionId();
-		this.cwd = manager.getCwd();
+		this.cwd = managerWorkspace(manager);
+		this.sdkCwd = manager.getCwd();
+		this.target = sshLocation(this.cwd);
 		this.stamp = this.fileStamp();
 		const header = manager.getHeader();
 		if (!header) throw new Error("会话头不存在。");
@@ -59,6 +68,7 @@ export class GuiSession {
 	get execution(): GuiExecution | undefined {
 		return this.resources.state === "ready" ? this.resources.execution : undefined;
 	}
+	get offline() { return this.resources.state === "offline" ? this.resources : undefined; }
 	get dialogs() { return this.resources.state === "starting" ? this.resources.context.dialogs : this.execution?.dialogs; }
 	get activity(): GuiSessionActivity { return this.summary; }
 	get pending(): boolean { return this.awaitingMessage; }
@@ -72,9 +82,9 @@ export class GuiSession {
 	get removing(): boolean { return this.deleting; }
 	get canRelease(): boolean {
 		return !this.closed && !this.deleting && !this.observed && !this.holds
-			&& this.resources.state === "ready" && this.resources.execution.canRelease;
+			&& (this.resources.state === "offline" || this.resources.state === "ready" && this.resources.execution.canRelease);
 	}
-	get needsCollection(): boolean { return this.resources.state === "ready" && !this.observed; }
+	get needsCollection(): boolean { return (this.resources.state === "ready" || this.resources.state === "offline") && !this.observed; }
 
 	subscribe(listener: Listener): () => void {
 		this.listeners.add(listener);
@@ -92,7 +102,7 @@ export class GuiSession {
 		else {
 			listener({ type: "dialogs", value: this.dialogs?.list() ?? [] });
 			listener({ type: "notices", value: this.resources.state === "starting" ? [...this.resources.context.dialogs.notices] : [] });
-			listener({ type: "snapshot", value: null });
+			listener(this.offline ? { type: "offlineHistory", value: this.offline.value } : { type: "snapshot", value: null });
 		}
 	}
 	private touch(): void { this.used = Date.now(); this.notify(false); }
@@ -112,26 +122,46 @@ export class GuiSession {
 		}
 	}
 
-	async ensure(client?: SessionClient): Promise<GuiExecution> {
+	private readManager() {
+		if (!statSync(this.file).isFile()) throw new Error("会话记录不存在。");
+		const manager = SessionManager.open(this.file);
+		if (managerWorkspace(manager) !== this.cwd || manager.getSessionId() !== this.id) throw new Error("会话文件已被替换，请刷新列表。");
+		return manager;
+	}
+
+	showOffline(connectionError: string): void {
+		if (this.resources.state !== "unloaded") return;
+		const manager = this.readManager();
+		const payloads = new GuiPayloads();
+		const value = { ...new GuiHistory(payloads).project(manager), sessionId: this.id, leafId: manager.getLeafId(),
+			name: manager.getSessionName() ?? "未命名会话", connectionError };
+		this.resources = { state: "offline", value, payloads };
+		this.stamp = this.fileStamp();
+		this.manager = undefined;
+		for (const listener of this.listeners) listener({ type: "offlineHistory", value });
+	}
+
+	async ensure(client?: SessionClient, takeRemote?: TakeSshWorkspace): Promise<GuiExecution | undefined> {
 		this.assertOpen();
 		this.touch();
 		if (this.resources.state === "closing") await this.resources.task;
 		this.assertOpen();
 		if (this.resources.state === "starting") return this.resources.task;
+		if (this.resources.state === "offline") return undefined;
 		if (this.resources.state === "ready") return this.resources.execution;
+		if (this.resources.state === "unloaded" && this.resources.connectionError !== undefined) {
+			this.showOffline(this.resources.connectionError);
+			return undefined;
+		}
 		const context = new GuiExecutionContext(this.id, (event) => {
 			if (event.type === "notification") { this.attention(event.value); return; }
 			for (const listener of this.listeners) listener(event);
 		}, () => this.changed(), this.refreshHistory, () => this.submitted());
 		const initialize = async () => {
-			let manager = this.manager;
-			if (!manager) {
-				if (!(await stat(this.file)).isFile()) throw new Error("会话记录不存在。");
-				manager = SessionManager.open(this.file);
-				if (manager.getSessionId() !== this.id) throw new Error("会话文件已被替换，请刷新列表。");
-			}
-			this.assertOpen();
-			const execution = await GuiExecution.create(context, manager, { approvalStore: this.approvalStore, trust: this.projectTrust }, client, { event: this.startEvent, models: this.scopedModels });
+			const manager = this.manager ?? this.readManager();
+			const remote = takeRemote?.() ?? (this.target && await connectWorkspace(this.target, context.commandController.signal));
+			if (remote && remote.root !== this.target?.root) { await remote.dispose(); throw new Error("SSH 工作区路径已变化，请重新连接。"); }
+			const execution = await GuiExecution.create(context, manager, this.cwd, { approvalStore: this.approvalStore, trust: this.projectTrust }, client, { event: this.startEvent, models: this.scopedModels }, remote);
 			// 退出中的启动正常结算，但不重新挂载正在释放的资源。
 			if (!this.closed) {
 				this.resources = { state: "ready", execution };
@@ -144,7 +174,14 @@ export class GuiSession {
 		const task = initialize().catch(async (error: unknown) => {
 			context.close();
 			await context.reports.dispose();
-			if (this.resources.state === "starting") { this.resources = { state: "unloaded" }; this.changed(); }
+			if (this.resources.state === "starting") {
+				this.resources = { state: "unloaded" };
+				this.changed();
+				if (error instanceof SshConnectionError && this.summary.path !== null) {
+					this.showOffline(error.message);
+					return undefined;
+				}
+			}
 			throw error;
 		});
 		this.resources = { state: "starting", context, task };
@@ -160,9 +197,17 @@ export class GuiSession {
 	private assertOpen(): void {
 		if (this.closed || this.deleting) throw new Error("会话已关闭或正在删除。");
 	}
+	withWorktree<T>(client: SessionClient, operation: (tree: Worktree) => Promise<T>): Promise<T> {
+		if (!this.target) return operation(localWorktree(this.cwd));
+		return this.use(client, execution => operation(execution.tree));
+	}
 	async use<T>(client: SessionClient, operation: (execution: GuiExecution) => Promise<T>): Promise<T> {
 		this.holds++;
-		try { return await operation(await this.ensure(client)); }
+		try {
+			const execution = await this.ensure(client);
+			if (!execution) throw new Error("SSH 未连接，当前会话只读。");
+			return await operation(execution);
+		}
 		finally { this.holds--; this.captureFile(); this.touch(); }
 	}
 	private fileStamp(): string | undefined {
@@ -173,26 +218,45 @@ export class GuiSession {
 	private captureFile(): void {
 		if (this.execution?.canRelease) this.stamp = this.fileStamp() ?? this.stamp;
 	}
+	retryOfflineHistory(): void {
+		if (this.resources.state === "offline" || this.resources.state === "unloaded") this.resources = { state: "unloaded" };
+	}
+	prepareReconnect(): Promise<void> | undefined {
+		this.retryOfflineHistory();
+		if (this.execution?.remote?.disconnected()) {
+			if (this.holds || !this.execution.canRelease) throw new Error("请先停止或等待当前操作结束，再重新连接 SSH。");
+			return this.finish();
+		}
+	}
 	refreshCached(): Promise<void> | undefined {
-		if (this.canRelease && this.stamp !== this.fileStamp()) return this.finish();
+		if (this.canRelease && this.stamp !== this.fileStamp()) return this.release();
 	}
 	release(): Promise<void> {
-		return this.canRelease ? this.finish() : Promise.resolve();
+		if (!this.canRelease) return Promise.resolve();
+		if (this.resources.state !== "offline") return this.finish();
+		this.resources = { state: "unloaded", connectionError: this.resources.value.connectionError };
+		return Promise.resolve();
 	}
 
 	async rename(name: string, client: SessionClient, renameFile: () => Promise<void>): Promise<void> {
 		this.assertOpen();
-		if (this.resources.state !== "unloaded") await this.use(client, (execution) => execution.dispatch({ action: "rename", name }, client));
+		if (this.resources.state !== "unloaded" && this.resources.state !== "offline") await this.use(client, (execution) => execution.dispatch({ action: "rename", name }, client));
 		else {
 			if (this.manager && this.stamp === undefined && !existsSync(this.file)) this.manager.appendSessionInfo(name);
 			else { await renameFile(); this.manager = undefined; }
+			if (this.resources.state === "offline") {
+				this.stamp = this.fileStamp();
+				const value = { ...this.resources.value, name };
+				this.resources.value = value;
+				for (const listener of this.listeners) listener({ type: "offlineHistory", value });
+			}
 			this.summary = { ...this.summary, title: name };
 			this.notify(true);
 		}
 	}
 	reserveDeletion(): void {
 		this.assertOpen();
-		if (this.holds || this.resources.state !== "unloaded" && (this.resources.state !== "ready" || !this.resources.execution.canRelease))
+		if (this.holds || this.resources.state === "starting" || this.resources.state === "closing" || this.resources.state === "ready" && !this.resources.execution.canRelease)
 			throw new Error("请先停止或等待对应会话的操作结束。");
 		this.deleting = true;
 	}
@@ -212,14 +276,18 @@ export class GuiSession {
 	/** 准入由回收、删除、退出各自检查。这里只负责执行资源的收尾。 */
 	private finish(): Promise<void> {
 		const resources = this.resources;
-		if (resources.state === "unloaded") return Promise.resolve();
+		if (resources.state === "unloaded" || resources.state === "offline") {
+			this.resources = { state: "unloaded" };
+			return Promise.resolve();
+		}
 		if (resources.state === "closing") return resources.task;
 		const manager = resources.state === "ready" ? resources.execution.runtime.session.sessionManager : this.manager;
 		if (resources.state === "ready") this.scopedModels = resources.execution.modelScope.patterns(resources.execution.runtime);
 		else resources.context.close();
 		const task = Promise.resolve().then(async () => {
-			const execution = resources.state === "ready" ? resources.execution : await resources.task;
-			await execution.dispose();
+			// 被关闭的启动任务仍向发起方报告错误，启动阶段已自行清理资源。
+			const execution = resources.state === "ready" ? resources.execution : await resources.task.catch(() => undefined);
+			await execution?.dispose();
 			this.manager = this.stamp !== undefined || existsSync(this.file) ? undefined : manager;
 			this.resources = { state: "unloaded" };
 			this.changed();

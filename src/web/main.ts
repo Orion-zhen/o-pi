@@ -38,5 +38,5 @@ if (!(await runChildProcess())) {
 	});
 	void gui
 		.start(values.cwd)
-		.catch((error: unknown) => gui.reportError(error));
+		.catch((error: unknown) => gui.reportStartupError(error));
 }

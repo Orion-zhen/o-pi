@@ -14,10 +14,10 @@ export class GuiMcpTools {
 	private serverChoices = new Map<string, boolean>();
 	private configuredServers = new Map<string, McpServerConfig>();
 
-	constructor(private pi: ExtensionAPI, private changed: () => void) {}
+	constructor(private pi: ExtensionAPI, private changed: () => void, private readonly remote: boolean) {}
 
 	loadConfig(ctx: ExtensionContext) {
-		const loaded = loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted: ctx.isProjectTrusted() });
+		const loaded = loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted: !this.remote && ctx.isProjectTrusted() });
 		this.configuredServers = new Map(loaded.servers.map(({ name, config }) => [name, config]));
 		return loaded;
 	}
@@ -107,11 +107,12 @@ export class GuiMcpTools {
 	}
 }
 
-export function createGuiMcpExtension({ bind, changed, showConfig, openUrl }: {
+export function createGuiMcpExtension({ bind, changed, showConfig, openUrl, remote }: {
+	remote: boolean;
 	bind: (tools: GuiMcpTools | null) => void; changed: () => void; showConfig: () => void; openUrl: (url: string) => void;
 }): ExtensionFactory {
 	return (pi) => {
-		const tools = new GuiMcpTools(pi, changed);
+		const tools = new GuiMcpTools(pi, changed, remote);
 		bind(tools);
 		pi.on("session_shutdown", () => bind(null));
 		pi.on("session_start", (_event, ctx) => tools.restore(ctx));

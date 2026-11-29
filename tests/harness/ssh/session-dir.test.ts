@@ -1,8 +1,8 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { prepareSshSessionDir } from "../../../src/harness/ssh/session-dir.ts";
+import { prepareSshSessionDir, readSshSessionTarget } from "../../../src/harness/ssh/session-dir.ts";
 
 it("按主机和 SDK 目录名保存 SSH 会话，保留远端路径中的空格和中文", async () => {
 	const profile = await mkdtemp(path.join(tmpdir(), "opi-ssh-profile-"));
@@ -10,8 +10,21 @@ it("按主机和 SDK 目录名保存 SSH 会话，保留远端路径中的空格
 		const hostDir = path.join(profile, "ssh-workspaces", "devbox");
 		for (const [root, name] of [["/", "----"], ["/srv/app", "--srv-app--"], ["/仓库/项目 A:b\\c", "--仓库-项目 A-b-c--"]] as const) {
 			const open = () => prepareSshSessionDir(profile, "devbox", root);
-			expect(await Promise.all([open(), open()])).toEqual([path.join(hostDir, name), path.join(hostDir, name)]);
+			const dir = path.join(hostDir, name);
+			expect(await Promise.all([open(), open()])).toEqual([dir, dir]);
+			expect(readSshSessionTarget(profile, dir)).toEqual({ host: "devbox", root });
 		}
+	} finally { await rm(profile, { recursive: true, force: true }); }
+});
+
+it("不能用其他工作区的归属记录恢复 SSH 会话", async () => {
+	const profile = await mkdtemp(path.join(tmpdir(), "opi-ssh-profile-"));
+	try {
+		const original = await prepareSshSessionDir(profile, "devbox", "/srv/app");
+		const other = await prepareSshSessionDir(profile, "other", "/srv/app");
+		const marker = path.join(".pi", "ssh-target.json");
+		await copyFile(path.join(original, marker), path.join(other, marker));
+		expect(() => readSshSessionTarget(profile, other)).toThrow("无效 SSH 会话目录");
 	} finally { await rm(profile, { recursive: true, force: true }); }
 });
 

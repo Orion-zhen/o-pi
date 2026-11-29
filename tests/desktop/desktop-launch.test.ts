@@ -42,6 +42,16 @@ describe("Desktop 系统入口", () => {
 		]));
 		expect(report).not.toHaveBeenCalled();
 	});
+	it("启动参数与深链保留 SSH 路径原文，仅在外层系统链接解码一次", async () => {
+		const remote = "ssh://devbox/项目 %2F/app#1";
+		process.argv = ["electron", "app", "--workspace", remote];
+		const open = vi.fn<(action: GuiAction) => Promise<void>>().mockResolvedValue(undefined);
+		const report = vi.fn();
+		installDesktopLaunch(vi.fn(), report).ready(open);
+		app.emit("open-url", { preventDefault() {} }, `opi-desktop://workspace?path=${encodeURIComponent(remote)}`);
+		await vi.waitFor(() => expect(open.mock.calls).toEqual([[{ action: "workspace", path: remote }], [{ action: "workspace", path: remote }]]));
+		expect(report).not.toHaveBeenCalled();
+	});
 	it("系统文件关联按文件类型打开，file URL 保留含空格的路径", async () => {
 		const directory = path.join(temp.path, "工作区 with spaces");
 		const file = path.join(directory, "task.jsonl");
@@ -66,7 +76,7 @@ describe("Desktop 系统入口", () => {
 		launch.ready(open);
 		const invalid = ["opi://app/index.html", "opi-desktop://command?text=rm", "opi-desktop://workspace?path=relative",
 			"opi-desktop://workspace?path=/tmp&command=run", "opi-desktop://workspace?path=/tmp&path=/other",
-			"opi-desktop://session?id=", "opi-desktop://session?id=x#run", "opi-desktop://user@session?id=x", "opi-desktop://session/run?id=x"];
+			"opi-desktop://workspace?path=ssh%3A%2F%2F-bad", "opi-desktop://session?path=ssh%3A%2F%2Fdevbox", "opi-desktop://session?id=", "opi-desktop://session?id=x#run", "opi-desktop://user@session?id=x", "opi-desktop://session/run?id=x"];
 		for (const url of invalid) app.emit("open-url", { preventDefault: vi.fn() }, url);
 		app.emit("open-url", { preventDefault: vi.fn() }, `opi-desktop://workspace?path=${encodeURIComponent(workspace)}`);
 		app.emit("open-url", { preventDefault: vi.fn() }, `opi-desktop://session?path=${encodeURIComponent(session)}`);

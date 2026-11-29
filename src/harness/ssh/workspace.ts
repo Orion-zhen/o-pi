@@ -17,9 +17,12 @@ function workspacePaths(value: unknown): WorkspacePaths {
 	return { homeDirectory, root, temporaryDirectory: remoteString(value.temporaryDirectory) };
 }
 
-export async function openSshWorkspace(target: SshTarget) {
+export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) {
 	const { host } = target;
+	signal?.throwIfAborted();
 	const session = startSshSession(host);
+	const abort = () => { void session.dispose(); };
+	signal?.addEventListener("abort", abort, { once: true });
 	try {
 		const paths = workspacePaths(await session.request(["workspace", target.root ?? null]));
 		const native = new SshFileSystem(session);
@@ -31,16 +34,49 @@ export async function openSshWorkspace(target: SshTarget) {
 			instructions: () => projectTexts(session, "project-instructions", paths.root),
 			skillHeaders: () => projectTexts(session, "skill-headers", paths.root),
 			bash: sshBash(session, paths.root),
+			async worktreeGit(args: string[], signal: AbortSignal) {
+				const chunks: Buffer[] = [];
+				let size = 0;
+				const code = await session.request(["worktree-git", paths.root, args], bytes => {
+					if ((size += bytes.length) > 4 * 1024 * 1024) throw new Error("Oversized SSH Git response");
+					chunks.push(bytes);
+				}, signal);
+				signal.throwIfAborted();
+				if (typeof code !== "number" || !Number.isInteger(code)) throw new Error("Invalid Git exit status");
+				const text = Buffer.concat(chunks).toString();
+				return { code, stdout: code === 0 ? text : "", stderr: code !== 0 ? text : "" };
+			},
+			async previewVersion(name: string, signal: AbortSignal) {
+				const version = await session.request(["preview-version", paths.root, name], undefined, signal);
+				signal.throwIfAborted();
+				return version === null ? null : remoteString(version);
+			},
+			async readPreviewBlock(name: string, version: string, position: number, length: number, signal: AbortSignal) {
+				const buffer = Buffer.alloc(length);
+				let count = 0;
+				await session.request(["preview-read", paths.root, name, version, position, length], bytes => {
+					buffer.set(bytes, count);
+					count += bytes.length;
+				}, signal);
+				signal.throwIfAborted();
+				return buffer.subarray(0, count);
+			},
+			async executable(command: string) {
+				const value = await session.request(["which", paths.root, command]);
+				return value === null ? null : remoteString(value);
+			},
 			git: (args: string[], signal?: AbortSignal) => sshGit(session, paths.homeDirectory, args, signal),
 			runModelShell: modelShellClient(session),
 			realpathExisting: (path: string, signal?: AbortSignal) => native.realpath(path, signal && { signal }),
 			connectLsp: session.connectLsp,
+			closed: session.closed, disconnected: session.disconnected,
 			dispose: session.dispose,
 		};
 	} catch (error) {
 		await session.dispose();
+		signal?.throwIfAborted();
 		throw error;
-	}
+	} finally { signal?.removeEventListener("abort", abort); }
 }
 export type SshWorkspace = Awaited<ReturnType<typeof openSshWorkspace>>;
 

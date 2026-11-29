@@ -1,7 +1,7 @@
 import type { DesktopBridge } from "../../shared/protocol/desktop.ts";
 import type { ConfigAction, GlobalAction, GuiAction, GuiActionResult, WorkspaceAction } from "../../shared/protocol/actions.ts";
 import type { GuiConnection, GuiControl } from "../../shared/protocol/connection.ts";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import { WEB_SERVER_RESTARTED, type GuiEvent } from "../../shared/protocol/events.ts";
 import type { GuiQuery, GuiQueryResults } from "../../shared/protocol/queries.ts";
 import { GuiReceiver, type GuiDelivery, type GuiFrame } from "../../shared/protocol/sync.ts";
 import { diagnosticContext } from "@/diagnostics/diagnostics.ts";
@@ -10,14 +10,17 @@ import { notificationDestination, NOTIFICATION_PERMISSION_CHANGED } from "./noti
 export type Send<A extends GuiAction = Exclude<GuiAction, { action: "consumeCodexCredit" }>> = (action: A) => Promise<void>;
 export type GlobalSend = Send<GlobalAction | WorkspaceAction>;
 export type ConfigCommand = (action: ConfigAction) => Promise<void>;
-export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "closed";
+export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "closed" | "restarted";
 export const connectionLabels: Record<ConnectionStatus, string> = {
-	connecting: "连接中", connected: "已连接", disconnected: "已断开，后台任务不会因此停止", closed: "会话已关闭",
+	connecting: "连接中", connected: "已连接", disconnected: "已断开，后台任务不会因此停止", closed: "会话已关闭", restarted: "请刷新页面",
 };
 
 declare global {
 	interface Window { opi?: DesktopBridge }
 }
+
+// 标签页内的自动和手动重连都属于同一个服务实例，刷新后重新绑定。
+let pageServerId: string | undefined;
 
 export function connectGui(onStatus: (status: ConnectionStatus) => void): GuiConnection {
 	const listeners = new Set<(event: GuiEvent) => void>();
@@ -37,19 +40,19 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void): GuiCon
 			frame = undefined;
 			const batch = pending;
 			pending = [];
-			let snapshot: Extract<GuiEvent, { type: "snapshot" }> | undefined;
+			let snapshot: Extract<GuiEvent, { type: "snapshot" | "offlineHistory" }> | undefined;
 			for (const { delivery } of batch) for (const event of delivery.events) {
 				diagnosticContext({ deliveryId: delivery.id, lastEvent: event.type });
 				const value = receiver.accept(event);
 				if (value.type === "snapshot") diagnosticContext({ sessionId: value.value?.sessionId ?? null, running: value.value?.running ?? null });
-				if (value.type === "client") { clientId = value.id; onStatus("connected"); continue; }
+				if (value.type === "client") { clientId = value.id; pageServerId = value.serverId; onStatus("connected"); continue; }
 				if (value.type === "selected") {
 					selectedId = value.session?.id ?? null;
 					diagnosticContext({ sessionId: selectedId, running: null });
 					if (selectedId) sessionStorage.setItem("opi.session", selectedId);
 					else sessionStorage.removeItem("opi.session");
 				}
-				if (value.type === "snapshot") snapshot = value;
+				if (value.type === "snapshot" || value.type === "offlineHistory") snapshot = value;
 				else for (const listener of listeners) listener(value);
 			}
 			if (snapshot) for (const listener of listeners) listener(snapshot);
@@ -86,19 +89,27 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void): GuiCon
 	const open = () => {
 		if (closed) return;
 		onStatus("connecting");
-		const search = selectedId ? `?session=${encodeURIComponent(selectedId)}` : "";
-		const client = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/events${search}`);
+		const url = new URL("/api/events", location.href);
+		url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+		if (selectedId) url.searchParams.set("session", selectedId);
+		if (pageServerId) url.searchParams.set("server", pageServerId);
+		const client = new WebSocket(url);
 		socket = client;
 		client.onopen = () => { attempts = 0; reportAttention(); };
 		client.onmessage = (message: MessageEvent<string>) => receive(JSON.parse(message.data) as GuiDelivery, (id) => {
 			if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ kind: "ack", id } satisfies GuiControl));
 		});
-		client.onclose = () => {
+		client.onclose = (event) => {
 			cancelFrame();
 			clientId = "";
 			if (closed) return;
+			if (event.code === WEB_SERVER_RESTARTED) {
+				sessionStorage.removeItem("opi.session");
+				onStatus("restarted");
+				return;
+			}
 			onStatus("disconnected");
-			if (++attempts <= 6) timer = setTimeout(open, Math.min(1000 * attempts, 10_000));
+			timer = setTimeout(open, Math.min(1000 * ++attempts, 10_000));
 		};
 	};
 	const post = async (kind: "action" | "query", value: unknown): Promise<Response> => {

@@ -119,7 +119,8 @@ export default function approvalGateExtension(pi: ExtensionAPI, present?: Approv
 					} satisfies ApprovalStatusEvent);
 					if (presenter) {
 						const review = prepareReview(ctx, config.ai_review, event.parentToolCallId ?? event.toolCallId, request, decision);
-						return presenter.show(ctx.ui, request, decision, options, { ...opts, ...(ctx.signal && { signal: ctx.signal }), review }, prepared.sudoToolCallId);
+						const displayed = workspace ? { ...request, cwd: `${workspace.label}:${request.cwd}` } : request;
+						return presenter.show(ctx.ui, displayed, decision, options, { ...opts, ...(ctx.signal && { signal: ctx.signal }), review }, prepared.sudoToolCallId);
 					}
 					const choice = await ctx.ui.select((workspace ? `${workspace.label}:${request.cwd}\n` : "") + formatApprovalPrompt(request, decision), [...options], { ...opts, blockedKind: "permission" });
 					return finishApprovalChoice(choice, ctx.ui, opts);

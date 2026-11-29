@@ -50,17 +50,18 @@ export class SshFileSystem implements NativeFileSystem {
 	async open(path: string, o?: NativeOperationOptions): Promise<NativeOpenFile> {
 		const metadata = await this.lstat(path, o);
 		if (metadata.kind !== "file") throw new NativeFileSystemError("changed", "open", path);
-		return { metadata, read: async (buf, offset, length, pos, ctx) => {
-			const requested = Math.min(length, metadata.sizeBytes - pos);
-			if (requested <= 0) return 0;
-			let count = 0;
-			await this.call(["read", path, metadata.version, pos, requested], ctx?.signal, bytes => {
-				if (count + bytes.length > requested) throw new Error("Oversized remote read");
-				buf.set(bytes, offset + count);
-				count += bytes.length;
-			});
-			return count;
-		}, async close() {} };
+		return { metadata, read: (buf, offset, length, pos, ctx) => this.readVersion(path, metadata, buf, offset, length, pos, ctx), async close() {} };
+	}
+	async readVersion(path: string, metadata: NativeMetadata, buf: Uint8Array, offset: number, length: number, pos: number, ctx?: NativeOperationOptions) {
+		const requested = Math.min(length, metadata.sizeBytes - pos);
+		if (requested <= 0) return 0;
+		let count = 0;
+		await this.call(["read", path, metadata.version, pos, requested], ctx?.signal, bytes => {
+			if (count + bytes.length > requested) throw new Error("Oversized remote read");
+			buf.set(bytes, offset + count);
+			count += bytes.length;
+		});
+		return count;
 	}
 	async read(path: string, o?: NativeOperationOptions) {
 		const file = await this.open(path, o);

@@ -104,18 +104,31 @@ test("恢复历史会话后切换新会话，不重播欢迎入场", async ({ pa
 	} finally { channel.close(); }
 });
 
-test("尚无会话时显示工作区选择，交互后的首个会话直接可用", async ({ page }) => {
+test("等待初始快照或切换会话时显示加载页，就绪后显示对应会话", async ({ page }) => {
 	const channel = await replay(page, null);
 	try {
+		const loading = page.getByRole("heading", { name: "正在加载", exact: true });
 		await page.clock.runFor(600);
-		await expect(page.getByRole("heading", { name: "选择工作区", exact: true })).toBeVisible();
-		await page.keyboard.press("Tab");
-		await page.clock.runFor(32);
-		await expect(page.locator(".welcome-content")).toHaveCSS("opacity", "1");
+		await expect(loading).toBeVisible();
+		await expect(page.locator(".connection-status")).toHaveText("正在加载");
 		await selectSession(page, channel, welcomeSnapshot());
-		await page.clock.runFor(300);
-		await expect(page.locator(".session-name")).toHaveAccessibleName("测试会话");
+		await page.clock.runFor(1280);
 		await ready(page);
+		const next = { ...historySnapshot(), sessionId: "ssh-session", cwd: "ssh://lab/project" };
+		channel.accept({ type: "selected", session: { id: next.sessionId, cwd: next.cwd, path: null } });
+		await page.clock.runFor(600);
+		await expect(loading).toBeVisible();
+		await expect(page.locator(".composer")).toHaveCount(0);
+		await expect(page.getByRole("heading", { name: "选择工作区" })).toHaveCount(0);
+		channel.accept({ type: "snapshot", value: next });
+		await page.clock.runFor(600);
+		await expect(loading).toHaveCount(0);
+		await expect(page.getByRole("article")).toContainText("已有会话消息");
+		channel.accept({ type: "workspaceRoot", path: next.cwd });
+		channel.accept({ type: "selected", session: null });
+		await page.clock.runFor(600);
+		await expect(page.getByRole("heading", { name: "选择工作区" })).toBeVisible();
+		await expect(loading).toHaveCount(0);
 	} finally { channel.close(); }
 });
 

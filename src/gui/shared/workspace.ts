@@ -23,6 +23,7 @@ export interface WorkspacePreview {
 		| { kind: "unavailable"; reason: string }
 		| { kind: "deleted" };
 	diffs: { title: string; text: string }[];
+	diffError?: string;
 }
 export interface FilePreview extends Omit<WorkspacePreview, "content"> {
 	content: Exclude<WorkspacePreview["content"], FileMedia> | (FileMedia & { url: string });

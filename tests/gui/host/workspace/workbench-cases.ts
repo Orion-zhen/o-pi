@@ -8,6 +8,14 @@ import type { GuiClient } from "../../../../src/gui/host/client.ts";
 
 export function workbenchTests(context: () => { host: GuiClient; cwd: string }) {
 	describe("GUI 工作台读取边界", () => {
+		it.skipIf(process.platform === "win32")("本机补全只返回整条路径可插入草稿的候选", async () => {
+			const { host, cwd } = context();
+			const prefix = "it's here/";
+			await mkdir(path.join(cwd, prefix));
+			for (const name of ['say "yes"', "two\nlines", "ok.txt"]) await writeFile(path.join(cwd, prefix, name), "");
+			expect(await host.query({ query: "files", prefix })).toEqual([prefix + "ok.txt"]);
+		});
+
 		it("LSP 查询检查当前工作区的命令，切换后拒绝旧目录", async () => {
 			const { host, cwd } = context();
 			const config = await host.query({ query: "moduleConfig", id: "lsp" });

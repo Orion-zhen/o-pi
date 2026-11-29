@@ -1,7 +1,7 @@
 import path from "node:path";
 import { directory } from "./environment.ts";
 import { decodeGuiRequest } from "../gui/host/request.ts";
-import type { BackendCall, BackendCommand, BackendMessage, BackendRequest } from "./backend-contract.ts";
+import type { BackendCommand, BackendMessage, BackendRequest } from "./backend-contract.ts";
 
 await import("../harness/runtime/environment.ts");
 
@@ -51,6 +51,7 @@ if (!(await runChildProcess())) {
 		latestUser = { sessionId, timestamp: user.timestamp };
 		process.parentPort.postMessage({ kind: "userAvailable", sessionId, userTimestamp: user.timestamp, at: Date.now() } satisfies BackendMessage);
 	});
+	const resourceReads = new Map<number, AbortController>();
 	let connection: ReturnType<typeof client.connect> | undefined;
 	process.parentPort.on("message", ({ data }: { data: BackendCommand }) => {
 		switch (data.kind) {
@@ -67,12 +68,14 @@ if (!(await runChildProcess())) {
 				return;
 			case "feedback": client.emit({ type: "feedback", message: data.message, tone: data.tone }); return;
 			case "dispose":
+				for (const read of resourceReads.values()) read.abort();
 				void dispose().then(
 					() => process.exit(0),
 					(error: unknown) => { console.error(error); process.exit(1); },
 				);
 				return;
-			case "action": case "query": case "resource": case "activeSessions": void execute(data); return;
+			case "cancelResource": resourceReads.get(data.id)?.abort(); return;
+			case "action": case "query": case "resourceBlock": case "resource": case "activeSessions": void execute(data); return;
 			default: data satisfies never;
 		}
 	});
@@ -87,15 +90,22 @@ if (!(await runChildProcess())) {
 			} satisfies BackendMessage);
 		}
 	}
-	function call(request: BackendCall): unknown {
+	async function call(request: BackendRequest): Promise<unknown> {
+		if (request.kind === "resource" || request.kind === "resourceBlock") {
+			const controller = new AbortController();
+			resourceReads.set(request.id, controller);
+			try {
+				return request.kind === "resource" ? await client.openFileResource(request.token, controller.signal)
+					: await client.readResourceBlock(request.token, request.position, request.length, controller.signal);
+			} finally { resourceReads.delete(request.id); }
+		}
 		if (request.kind === "activeSessions") return [...gui.sessions.values()].filter((session) => session.activity.state !== "idle").length;
-		if (request.kind === "resource") return client.resolveFileResource(request.token);
 		const { value, sessionId } = decodeGuiRequest(request.value);
 		return request.kind === "query" ? client.query(value, sessionId) : client.dispatch(value, sessionId);
 	}
 	void gui
 		.start(cwd)
-		.catch((error: unknown) => gui.reportError(error))
+		.catch((error: unknown) => gui.reportStartupError(error))
 		.then(() => process.parentPort.postMessage({ kind: "ready" } satisfies BackendMessage));
 } else {
 	closeServices?.();

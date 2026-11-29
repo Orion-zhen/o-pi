@@ -1,8 +1,9 @@
+import { isSshLocation } from "../../../shared/workspace-location.ts";
 import type { HTMLAttributes } from "react";
 
 export function nativeFileEvents(cwd: string, path: string, file: boolean, report: (message: string) => void): HTMLAttributes<HTMLElement> {
 	const desktop = window.opi;
-	if (!desktop) return {};
+	if (!desktop || isSshLocation(cwd)) return {};
 	return {
 		draggable: file,
 		onContextMenu(event) {

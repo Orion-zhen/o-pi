@@ -36,7 +36,7 @@ function graphRows(roots: GuiTreeNode[]): GraphRow[] {
 }
 
 export const SessionTree = memo(function SessionTree({ entries, leafId, send, locate }: {
-	entries: GuiEntry[]; leafId: string | null; send: Send; locate: (id: string) => void;
+	entries: GuiEntry[]; leafId: string | null; send: Send | undefined; locate: (id: string) => void;
 }) {
 	const rows = useMemo(() => graphRows(sessionTree(entries, leafId)), [entries, leafId]);
 	const getKey = useCallback((index: number) => (rows[index] as GraphRow).node.entry.id, [rows]);
@@ -95,7 +95,7 @@ function MessagePreview({ message }: { message: EntryMessage }) {
 	return <p className="tree-message-preview">{preview || "无消息正文"}</p>;
 }
 
-function TreeMessage({ row, send, locate }: { row: GraphRow; send: Send; locate: (id: string) => void }) {
+function TreeMessage({ row, send, locate }: { row: GraphRow; send: Send | undefined; locate: (id: string) => void }) {
 	const { node } = row;
 	const entry = node.entry;
 	const id = entry.id;
@@ -112,7 +112,7 @@ function TreeMessage({ row, send, locate }: { row: GraphRow; send: Send; locate:
 		<div className="tree-row" role="listitem" data-role={message.role}>
 			<Graph row={row} />
 			<strong className="tree-role">{skill && <BookOpen aria-hidden="true" />}{skill ? "技能" : entryTitle(entry, message)}</strong>
-			{hasEntryActions(message) ? <EntryActions entry={entry} message={message} send={send}>{content}</EntryActions> : content}
+			{send && hasEntryActions(message) ? <EntryActions entry={entry} message={message} send={send}>{content}</EntryActions> : content}
 		</div>
 	);
 }

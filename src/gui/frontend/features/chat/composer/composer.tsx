@@ -1,3 +1,4 @@
+import { isSshLocation } from "../../../../shared/workspace-location.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { resize } from "motion";
 import { AnimatePresence, motion, type MotionStyle } from "motion/react";
@@ -32,7 +33,7 @@ import { useComposerQueries } from "./use-composer-queries.ts";
 import { useFileDrop } from "./use-file-drop.ts";
 import { useAttachments } from "./use-attachments.ts";
 import { AttachmentPreviews } from "./attachment-previews.tsx";
-import { fileReference } from "../../../../shared/file-reference.ts";
+import { fileReference, trailingFileReference } from "../../../../shared/file-reference.ts";
 
 interface ComposerControls {
 	connected: boolean;
@@ -79,7 +80,7 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 	const canPrompt = gui.canSubmit && !gui.workspaceMissing && hasContent && !attaching;
 	const setup = modelSetup(snapshot);
 	const queuedCount = snapshot.queue.steering.length + snapshot.queue.followUp.length;
-	const stopping = snapshot.compacting || running && !hasContent;
+	const stopping = snapshot.compacting || running && (!hasContent || snapshot.sshDisconnected);
 	const steering = behavior === "steer";
 	const behaviorIcon = steering ? CornerUpRight : ListEnd;
 	const behaviorLabel = steering ? "Steering" : "Follow-up";
@@ -105,7 +106,7 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 	};
 	const drop = async (files: File[]) => {
 		setError("");
-		if (!window.opi) { await attach(files); return; }
+		if (!window.opi || isSshLocation(snapshot.cwd)) { await attach(files); return; }
 		try {
 			const items = await window.opi.prepareDrop(snapshot.cwd, files);
 			const attachments = files.filter((_file, index) => items[index]?.kind === "attachment");
@@ -206,7 +207,8 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 								className="animated-background-target"
 								data-suggestion={`file:${file}`}
 								onClick={() => {
-									setDraft((text) => text.replace(/@[^\s]*$/, () => `@"${file}" `));
+									const reference = fileReference(file, file.endsWith("/"));
+									setDraft((text) => text.replace(trailingFileReference, () => reference));
 									clearFiles();
 									editor.current?.focus();
 								}}
@@ -249,10 +251,10 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 							submit();
 						}
 						if (event.key === "Tab") {
-							const match = /@([^\s]*)$/.exec(draft);
+							const match = trailingFileReference.exec(draft);
 							if (match) {
 								event.preventDefault();
-								void completeFiles(match[1] ?? "");
+								void completeFiles(match[0].replace(/^@["']?/, ""));
 							}
 						}
 					}}

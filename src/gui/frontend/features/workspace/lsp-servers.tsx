@@ -51,7 +51,7 @@ function ServerRow({ server }: { server: GuiLspServer }) {
 				: `${transport.host.includes(":") ? `[${transport.host}]` : transport.host}:${transport.port}`}</code></dd>
 				{transport.type === "stdio" && transport.executable !== null && <><dt>可执行文件</dt><dd><code>{transport.executable}</code></dd></>}
 			</dl>
-			{transport.type === "stdio" && transport.executable === null && <p className="settings-description">请确认命令已安装，且 GUI 后端能通过 PATH 或配置路径找到它。</p>}
+			{transport.type === "stdio" && transport.executable === null && <p className="settings-description">请确认工作区所在机器已安装该命令，且可通过 PATH 或配置路径找到。</p>}
 		</div></CollapsibleContent>
 	</article></Collapsible>;
 }

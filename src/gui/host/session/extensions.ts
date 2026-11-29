@@ -18,7 +18,10 @@ import modelServices from "../../../harness/extensions/model-services.ts";
 import type { ModelsConfig } from "../../../harness/model-services/schema.ts";
 import { lspManager, registerLspCommands } from "../../../harness/lsp/index.ts";
 
+import type { SshExtensionSession } from "../../../harness/extensions/ssh-workspace.ts";
+
 export interface GuiExtensionBindings {
+	ssh?: SshExtensionSession;
 	dialogs: GuiDialogs;
 	approvalStore: SessionApprovalStore;
 	signal: AbortSignal;
@@ -34,12 +37,13 @@ export interface GuiExtensionBindings {
 	usageService: UsageService;
 }
 
-export function createGuiExtensions({ dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, commandSignal, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
+export function createGuiExtensions({ ssh, dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, commandSignal, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
 	const extensions = createHarnessExtensions({
+		...(ssh && { ssh }),
 		factories: {
 			"model-services": pi => modelServices(pi, bindModelServices),
 			mcp: createGuiMcpExtension({
-				bind: bindMcp, changed: toolsChanged,
+				bind: bindMcp, changed: toolsChanged, remote: !!ssh,
 				openUrl: url => emit({ type: "auth", value: { type: "auth_url", url } }),
 				showConfig: () => emit({ type: "panel", panel: { kind: "settings", category: "mcp" } }),
 			}),
@@ -50,7 +54,7 @@ export function createGuiExtensions({ dialogs, emit, bindTools, bindMcp, bindMod
 				pi.on("session_shutdown", async (event) => { if (event.reason === "reload") await lspManager.reload(); });
 			},
 			stats(pi) {
-				reports.bindStats(ctx => collectContextStats(ctx, pi));
+				reports.bindStats(ctx => collectContextStats(ctx, pi, ssh?.prompt));
 				pi.registerCommand("stats", {
 					description: "Show current session stats.",
 					handler: async () => emit({ type: "sessionTab", tab: "stats" }),
@@ -71,7 +75,7 @@ export function createGuiExtensions({ dialogs, emit, bindTools, bindMcp, bindMod
 			signal: commandSignal,
 			onProgress: ({ result }) => emit({ type: "panel", panel: { kind: "subagents", details: result.details } }),
 			present: (result) => emit({ type: "panel", panel: { kind: "subagents", details: result.details } }),
-		}),
+		}, ssh),
 		telemetry(pi, service) {
 			pi.registerCommand("telemetry", {
 				description: "Show telemetry of current session.",

@@ -2,6 +2,8 @@ import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "
 import type { DesktopCommand } from "../gui/shared/protocol/desktop.ts";
 import type { GuiWorkspaceInfo } from "../gui/shared/protocol/state.ts";
 
+import { isSshLocation } from "../gui/shared/workspace-location.ts";
+
 export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?: string) => void) {
 	window.webContents.on("context-menu", (_event, params) => {
 		if (!params.isEditable && !params.selectionText) return;
@@ -19,7 +21,7 @@ export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?:
 	let currentDirectory: string | undefined;
 	const remember = (cwd: string) => {
 		if (cwd === currentDirectory) return false;
-		app.addRecentDocument(cwd);
+		if (!isSshLocation(cwd)) app.addRecentDocument(cwd);
 		currentDirectory = cwd;
 		return true;
 	};
@@ -31,7 +33,7 @@ export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?:
 	const command = (value: DesktopCommand) => window.webContents.send("gui:command", value);
 	const settings: MenuItemConstructorOptions = { label: "设置…", accelerator: "CmdOrCtrl+,", click: () => command("settings") };
 	const update = () => {
-		const recent: MenuItemConstructorOptions[] = workspaces.filter((item) => item.exists)
+		const recent: MenuItemConstructorOptions[] = workspaces.filter((item) => item.exists !== false)
 			.sort((a, b) => Number(b.path === currentDirectory) - Number(a.path === currentDirectory)).slice(0, 12).map((item) => ({
 				label: item.path.replaceAll("&", "&&"), click: () => openWorkspace(item.path),
 			}));

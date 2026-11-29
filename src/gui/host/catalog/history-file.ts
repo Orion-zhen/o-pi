@@ -1,12 +1,13 @@
 import path from "node:path";
 import { lstat, realpath } from "node:fs/promises";
 import { getSessionsDir } from "../../../harness/storage/sdk-paths.ts";
+import { isSshHistoryDir, sshHistoryRoot } from "../workspace/location.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { readSessionPaths } from "./session-index.ts";
 
 /** 历史修改仅接受共享目录中的普通文件，返回身份信息供并发修改检查。 */
 export async function inspectHistoryFile(file: string) {
-	const root = await realpath(getSessionsDir());
+	const root = await realpath(isSshHistoryDir(path.dirname(file)) ? sshHistoryRoot() : getSessionsDir());
 	const parent = await realpath(path.dirname(file));
 	const relative = path.relative(root, parent);
 	if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))

@@ -61,10 +61,10 @@ export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null)
 		socket.onMessage((message) => { const { ack } = JSON.parse(String(message)) as { ack: number }; channel.acknowledge(ack); });
 		socket.onClose(() => channel.close());
 		const events: GuiEvent[] = [
-			{ type: "client", id: "fixture" }, { type: "workspaceRoot", path: snapshot?.cwd ?? "/fixture" },
+			{ type: "client", id: "fixture", serverId: "fixture-server" },
 			{ type: "selected", session: snapshot ? { id: snapshot.sessionId, cwd: snapshot.cwd, path: null } : null },
 		];
-		if (snapshot) events.push({ type: "snapshot", value: snapshot });
+		if (snapshot) events.push({ type: "workspaceRoot", path: snapshot.cwd }, { type: "snapshot", value: snapshot });
 		events.push({ type: "sessions", value: [] });
 		for (const event of events) channel.accept(event);
 		connected.resolve(channel);

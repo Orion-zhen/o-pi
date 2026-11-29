@@ -20,10 +20,14 @@ import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readModelServices, saveModelServices } from "./config/model-services.ts";
 import { listDirectories } from "./workspace/directories.ts";
 import { completeFiles, importSession } from "./session/files.ts";
-import { FileResources } from "./workspace/file-resource.ts";
+import type { Worktree } from "./workspace/workspace-path.ts";
+import type { SshWorkspace } from "../../harness/ssh/workspace.ts";
+import { FileResources, RESOURCE_BLOCK } from "./workspace/file-resource.ts";
 import { GuiStorage } from "./storage/service.ts";
 import { SessionSearchTask } from "./catalog/search-task.ts";
 import { readSessionPaths } from "./catalog/session-index.ts";
+import { isSshLocation } from "../shared/workspace-location.ts";
+import { createWorkspaceManager, withWorkspaceLocation, SshConnectionError, type TakeSshWorkspace } from "./workspace/location.ts";
 import { workspaceExists } from "./catalog/workspaces.ts";
 
 const validateAction = compile(actionSchema).check;
@@ -35,9 +39,31 @@ export class GuiClient {
 	private readonly resources = new FileResources(this.id);
 	private readonly storage: GuiStorage;
 	private readonly search: SessionSearchTask;
-	resolveFileResource(token: string) {
+	private requireSelection(): GuiSession {
+		if (!this.selected) throw new Error("请先选择有效会话。");
+		return this.selected;
+	}
+	private resolveFileResource(token: string) {
 		if (this.closed) throw new Error("客户端已断开。");
-		return this.resources.resolve(token, this.selected?.cwd ?? this.host.workspaceRoot);
+		const session = this.requireSelection();
+		return { session, resource: this.resources.resolve(token, session.cwd) };
+	}
+	private withRemoteResource<T>(session: GuiSession, read: (workspace: SshWorkspace) => Promise<T>) {
+		return session.withWorktree(this.forSession(session), tree => {
+			if (!("host" in tree)) throw new Error("当前会话不是 SSH 工作区。");
+			return read(tree);
+		});
+	}
+	async openFileResource(token: string, signal: AbortSignal) {
+		const { session, resource } = this.resolveFileResource(token);
+		if (!isSshLocation(resource.cwd)) return resource;
+		const version = await this.withRemoteResource(session, remote => remote.previewVersion(resource.path, signal));
+		return resource.version === version ? resource : null;
+	}
+	readResourceBlock(token: string, position: number, length: number, signal: AbortSignal) {
+		const { session, resource } = this.resolveFileResource(token);
+		if (!Number.isSafeInteger(position) || position < 0 || !Number.isInteger(length) || length <= 0 || length > RESOURCE_BLOCK || position + length > resource.size) throw new Error("无效 SSH 预览区间。");
+		return this.withRemoteResource(session, remote => remote.readPreviewBlock(resource.path, resource.version, position, length, signal));
 	}
 	selected: GuiSession | undefined;
 	allSessions = false;
@@ -51,6 +77,8 @@ export class GuiClient {
 	get focused(): boolean { return this.attention?.focused === true; }
 	get notificationDestination(): string | null { return this.attention?.destination ?? null; }
 	private selection = 0;
+	private lifetime = new AbortController();
+	private connecting?: AbortController;
 	private drafts = new Map<string, string>();
 	private lastViewed = new Map<string, string>();
 	private pendingSessions = new Map<string, GuiSession>();
@@ -127,8 +155,15 @@ export class GuiClient {
 			this.selected.replay((event) => this.emit(event));
 		}
 	}
-	async select(session: GuiSession, draftFrom?: string): Promise<void> {
+	clearSelection(): void {
+		this.selection++;
+		this.unbind();
+		this.selected = undefined;
+		this.emit(this.selectionEvent());
+	}
+	async select(session: GuiSession, draftFrom?: string, takeRemote?: TakeSshWorkspace): Promise<void> {
 		if (this.closed) throw new Error("客户端已断开。");
+		this.connecting?.abort();
 		const previous = this.selected;
 		if (session !== previous) previous?.dialogs?.sudoFor(this.connection)?.close();
 		const version = ++this.selection;
@@ -145,12 +180,15 @@ export class GuiClient {
 		try {
 			if (refreshing) await refreshing;
 			if (version !== this.selection || this.closed) return;
-			await session.ensure(this.forSession(session));
-			if (version === this.selection) this.lastViewed.set(session.cwd, session.id);
+			await session.ensure(this.forSession(session), takeRemote);
+			if (version === this.selection) {
+				this.lastViewed.set(session.cwd, session.id);
+				this.host.acceptInitial(session);
+			}
 		} catch (error) {
 			if (version === this.selection) {
 				this.unbind();
-				this.selected = previous;
+				this.selected = previous && this.host.sessions.get(previous.id);
 				this.host.catalog.schedule();
 				this.emit(this.selectionEvent());
 				this.bind();
@@ -184,7 +222,7 @@ export class GuiClient {
 		return this.createSession(source, options);
 	}
 	private async createSession(source: GuiSession, options?: Parameters<ExtensionCommandContext["newSession"]>[0]) {
-		const manager = SessionManager.create(source.cwd);
+		const manager = createWorkspaceManager(source);
 		if (options?.parentSession) manager.newSession({ parentSession: options.parentSession });
 		await source.use(this.forSession(source), async (execution) => {
 			const { model, thinkingLevel } = execution.runtime.session;
@@ -206,6 +244,7 @@ export class GuiClient {
 	async openSession(target: SessionTarget): Promise<void> {
 		const session = "id" in target ? this.host.sessions.get(target.id) : await this.host.openFile(target.path);
 		if (!session) throw new Error("会话已不存在。");
+		session.retryOfflineHistory();
 		await this.select(session);
 	}
 	async switchSession(file: string, options?: Parameters<ExtensionCommandContext["switchSession"]>[1]) {
@@ -228,7 +267,7 @@ export class GuiClient {
 				manager = SessionManager.open(source.file);
 				manager.createBranchedSession(target);
 			} else {
-				manager = SessionManager.create(source.cwd);
+				manager = createWorkspaceManager(source);
 				manager.newSession({ parentSession: source.file });
 			}
 			const selectedText = position === "before" && entry.type === "message" && entry.message.role === "user"
@@ -274,22 +313,15 @@ export class GuiClient {
 			case "sessions":
 				this.allSessions = action.all === true;
 				await this.host.catalog.refresh(); return;
-			case "openSession": await this.openSession(action); return;
-			case "workspace": {
-				const cwd = path.resolve(sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd, action.path);
-				const remembered = this.lastViewed.get(cwd);
-				let recent = (remembered ? this.host.sessions.get(remembered) : undefined)
-					?? [...this.host.sessions.values()].filter((session) => session.cwd === cwd && !session.removing).sort((a, b) => b.lastUsed - a.lastUsed)[0];
-				if (!recent && !await workspaceExists(cwd)) {
-					const [file] = await readSessionPaths(cwd);
-					if (!file) throw new Error("工作目录不存在或不是文件夹。");
-					recent = await this.host.openFile(file);
-				}
-				await this.select(recent ?? this.host.newSession(cwd)); return;
+			case "openSession": case "workspace": {
+				if (action.action === "openSession") await this.openSession(action);
+				else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd);
+				if (action.navigationId !== undefined) this.emit({ type: "navigationComplete", id: action.navigationId });
+				return;
 			}
 			case "import": {
-				const cwd = sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd;
-				await this.select(this.host.register(await importSession(action.content, cwd)));
+				const workspace = this.resolveSession(sessionId ?? this.host.initial?.id ?? null);
+				await this.select(this.host.register(await importSession(action.content, workspace)));
 				return;
 			}
 			case "deleteSession": await this.host.remove([action.path]); return;
@@ -317,14 +349,16 @@ export class GuiClient {
 			this.drafts.set(source.id, action.text);
 			return;
 		}
+		if (action.action === "rename" && source.offline) return this.host.rename(source.file, action.name, this);
 		if (action.action === "new") { await this.newSession(source); return; }
 		if (action.action === "fork") { await this.fork(source, action.entryId); return; }
 		const client = this.forSession(source);
 		if (action.action === "restoreSession") {
 			await source.use(client, (execution) => execution.change(async () => {
-				const cwd = path.resolve(source.cwd, action.path);
-				if (!(await stat(cwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
-				SessionManager.forkFrom(source.file, cwd);
+				await withWorkspaceLocation(action.path, source.cwd, this.lifetime.signal, async ({ cwd, sdkCwd }) => {
+					if (!(await stat(sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
+					SessionManager.forkFrom(source.file, sdkCwd, isSshLocation(cwd) ? sdkCwd : undefined);
+				});
 				await this.host.catalog.refresh();
 			}));
 			return;
@@ -356,15 +390,17 @@ export class GuiClient {
 		if (query.query === "mcpConfig") return readMcpConfig();
 		if (query.query === "modelServices") return readModelServices();
 		if (query.query === "guiConfig") return readGuiConfig();
-		if (query.query === "startupChangelog") return this.host.changelog.read(this.id, this.host.workspaceRoot);
+		if (query.query === "startupChangelog") return this.host.changelog.read(this.id, this.host.localRoot);
 		if (query.query === "availableVersion") return this.host.checkVersion();
 		if (query.query === "moduleConfig") return readModuleConfig(query.id);
 		if (query.query === "searchApiKeyAvailable") return resolveSearchApiKey(query.config) !== undefined;
-		if (query.query === "directories") return listDirectories(path.resolve(this.host.workspaceRoot || process.cwd(), query.path));
+		if (query.query === "directories") return listDirectories(path.resolve(this.host.localRoot, query.path));
 		if (query.query === "workspaceFiles" || query.query === "workspaceGit" || query.query === "previewFile" || query.query === "lspServers") {
-			if (query.cwd !== (this.selected?.cwd ?? this.host.workspaceRoot)) throw new Error("工作区已切换，请刷新后重试。");
-			if (query.query !== "previewFile") return this.host.queryWorkspace(query);
-			const preview = await this.host.queryWorkspace(query);
+			const session = this.requireSelection();
+			if (query.cwd !== session.cwd) throw new Error("工作区已切换，请刷新后重试。");
+			const withTree = <T>(read: (tree: Worktree) => Promise<T>) => session.withWorktree(this.forSession(session), read);
+			if (query.query !== "previewFile") return withTree(tree => this.host.queryWorkspace(query, tree));
+			const preview = await withTree(tree => this.host.queryWorkspace(query, tree));
 			const content = preview.content;
 			return { ...preview, content: content.kind === "image" || content.kind === "pdf"
 				? { ...content, url: this.resources.url({ cwd: query.cwd, path: query.path, version: content.version, mime: content.mime, size: content.size }) }
@@ -375,8 +411,53 @@ export class GuiClient {
 			if (!session.dialogs) throw new Error("对话框已结束，请刷新当前状态。");
 			return session.dialogs.reveal(query.id);
 		}
-		if (query.query === "files") return completeFiles(session.cwd, query.prefix);
+		const offline = session.offline;
+		if (offline && query.query === "image") return offline.payloads.image(query.id);
+		if (offline && query.query === "toolOutput") return offline.payloads.toolOutput(query.id);
+		if (query.query === "files") return session.withWorktree(this.forSession(session), tree => completeFiles(tree, query.prefix));
 		return session.use(this.forSession(session), (execution) => execution.query(query));
+	}
+	private async selectWorkspace(input: string, base: string) {
+		const existing = this.selected?.cwd === input ? this.selected : this.recentSession(input);
+		if (existing && (existing !== this.selected || !existing.offline && !existing.execution?.remote?.disconnected())) {
+			existing.retryOfflineHistory();
+			return this.select(existing);
+		}
+		this.connecting?.abort();
+		const controller = new AbortController();
+		this.connecting = controller;
+		const signal = AbortSignal.any([controller.signal, this.lifetime.signal]);
+		try {
+			await withWorkspaceLocation(input, base, signal, async (workspace, takeRemote) => {
+				const { cwd } = workspace;
+				if (existing && existing.cwd !== cwd) throw new Error("SSH 工作区路径已变化，请重新选择目标。");
+				let recent = existing ?? this.recentSession(cwd);
+				if (!recent && !isSshLocation(cwd) && !await workspaceExists(cwd)) {
+					const [file] = await readSessionPaths(cwd);
+					if (!file) throw new Error("工作目录不存在或不是文件夹。");
+					recent = await this.host.openFile(file);
+				}
+				if (recent) await recent.prepareReconnect();
+				signal.throwIfAborted();
+				delete this.connecting;
+				await this.select(recent ?? this.host.newSession(workspace), undefined, takeRemote);
+			});
+		} catch (error) {
+			// 首次从工作区列表进入时尚未选择会话。复用这次失败，不再尝试第二次 SSH 连接。
+			if (existing || !(error instanceof SshConnectionError)) throw error;
+			const [file] = await readSessionPaths(input);
+			if (!file) throw error;
+			const session = await this.host.openFile(file);
+			signal.throwIfAborted();
+			delete this.connecting;
+			session.showOffline(error.message);
+			await this.select(session);
+		} finally { if (this.connecting === controller) delete this.connecting; }
+	}
+	private recentSession(cwd: string) {
+		const remembered = this.lastViewed.get(cwd);
+		return (remembered ? this.host.sessions.get(remembered) : undefined)
+			?? [...this.host.sessions.values()].filter(s => s.cwd === cwd && !s.removing).sort((a, b) => b.lastUsed - a.lastUsed)[0];
 	}
 	private resolveSession(id: string | null): GuiSession {
 		const session = id === null ? undefined : this.host.sessions.get(id);
@@ -387,6 +468,7 @@ export class GuiClient {
 	close(): void {
 		if (this.closed) return;
 		this.closed = true;
+		this.lifetime.abort();
 		this.connection?.close();
 		this.selection++;
 		this.unbind(); this.unsubscribeHost();

@@ -1,12 +1,12 @@
 import { app, clipboard, dialog, Menu, shell, type BrowserWindow } from "electron";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { workspacePath } from "../gui/host/workspace/workspace-path.ts";
+import { localWorktree, workspacePath } from "../gui/host/workspace/workspace-path.ts";
 import type { DesktopDrop } from "../gui/shared/protocol/desktop.ts";
 
 export async function desktopFile(cwd: unknown, name: unknown): Promise<string> {
 	if (typeof cwd !== "string" || !path.isAbsolute(cwd) || typeof name !== "string") throw new Error("无效文件路径");
-	return workspacePath(cwd, name);
+	return workspacePath(localWorktree(cwd), name);
 }
 
 export async function openDesktopFile(file: string): Promise<void> {

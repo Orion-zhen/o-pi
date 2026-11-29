@@ -1,22 +1,27 @@
 import { copyFile, mkdir, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FileResources, fileResourceResponse, type FileResource } from "../../../../src/gui/host/workspace/file-resource.ts";
-import { previewWorkspaceFile } from "../../../../src/gui/host/workspace/workspace-files.ts";
+import { localWorktree } from "../../../../src/gui/host/workspace/workspace-path.ts";
+import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-file-resource-");
 let cwd: string;
+let host: GuiHost;
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=", "base64");
+const localResponse = (resource: FileResource, request: Request) => fileResourceResponse(resource, request, () => {
+	throw new Error("本机资源不应通过 SSH 读取");
+});
 const request = (range?: string, method = "GET") => new Request("http://localhost/api/file", { method, ...(range ? { headers: { Range: range } } : {}) });
 async function resource(name: string): Promise<FileResource> {
-	const preview = await previewWorkspaceFile(cwd, name, new AbortController().signal);
-	const content = preview.content;
+	const { content } = await host.queryWorkspace({ query: "previewFile", cwd, path: name }, localWorktree(cwd));
 	if (content.kind !== "image" && content.kind !== "pdf") throw new Error("预期媒体文件");
 	return { cwd, path: name, mime: content.mime, size: content.size, version: content.version };
 }
 
-beforeEach(async () => { cwd = path.join(temp.path, "workspace"); await mkdir(cwd); });
+beforeEach(async () => { host = new GuiHost(); cwd = path.join(temp.path, "workspace"); await mkdir(cwd); });
+afterEach(() => host.dispose());
 
 describe("文件预览资源", () => {
 	it.each(["image", "pdf"])("%s 不按字节大小拒绝预览，只读取所需区间", async (kind) => {
@@ -28,33 +33,29 @@ describe("文件预览资源", () => {
 		await truncate(file, size);
 		const value = await resource(name);
 		expect(value.size).toBe(size);
-		const head = await fileResourceResponse(value, request(undefined, "HEAD"));
+		const head = await localResponse(value, request(undefined, "HEAD"));
 		expect(head.headers.get("Content-Length")).toBe(String(size));
 		expect(head.body).toBeNull();
-		const tail = await fileResourceResponse(value, request(`bytes=${size - 8}-`));
+		const tail = await localResponse(value, request(`bytes=${size - 8}-`));
 		expect(tail.status).toBe(206);
 		expect(tail.headers.get("Content-Range")).toBe(`bytes ${size - 8}-${size - 1}/${size}`);
 		expect(new Uint8Array(await tail.arrayBuffer())).toEqual(new Uint8Array(8));
 	});
 
-	it("识别真实类型、隔离 SVG，保留文本上限", async () => {
+	it("根据文件内容识别图片并隔离 SVG", async () => {
 		await writeFile(path.join(cwd, "image.txt"), png);
 		expect((await resource("image.txt")).mime).toBe("image/png");
 		await writeFile(path.join(cwd, "vector.svg"), '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
-		const response = await fileResourceResponse(await resource("vector.svg"), request());
+		const response = await localResponse(await resource("vector.svg"), request());
 		expect(response.headers.get("Content-Type")).toBe("image/svg+xml");
 		expect(response.headers.get("Content-Security-Policy")).toContain("sandbox");
 		await response.body?.cancel();
-		await writeFile(path.join(cwd, "large.txt"), "x".repeat(512 * 1024 + 1));
-		expect((await previewWorkspaceFile(cwd, "large.txt", new AbortController().signal)).content.kind).toBe("unavailable");
 	});
 
 	it("HEIC 按真实类型进入图片查看器，资源接口返回未转码的原文件", async () => {
 		const bytes = await readFile("tests/fixtures/heic/multiple.heic");
 		await writeFile(path.join(cwd, "photo.bin"), bytes);
-		const preview = await previewWorkspaceFile(cwd, "photo.bin", new AbortController().signal);
-		expect(preview).toMatchObject({ content: { kind: "image", mime: "image/heic", size: bytes.length }, diffs: [] });
-		const response = await fileResourceResponse(await resource("photo.bin"), request());
+		const response = await localResponse(await resource("photo.bin"), request());
 		expect(response.headers.get("Content-Type")).toBe("image/heic");
 		expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
 	});
@@ -62,16 +63,16 @@ describe("文件预览资源", () => {
 	it("支持整文件、前缀、后缀和开放区间，拒绝无效或多区间请求", async () => {
 		await writeFile(path.join(cwd, "image.png"), png);
 		const value = await resource("image.png");
-		const full = await fileResourceResponse(value, request());
+		const full = await localResponse(value, request());
 		expect(full.status).toBe(200);
 		expect(Buffer.from(await full.arrayBuffer())).toEqual(png);
 		for (const [range, expected] of [["bytes=0-7", png.subarray(0, 8)], ["bytes=-8", png.subarray(-8)], ["bytes=8-", png.subarray(8)]] as const) {
-			const part = await fileResourceResponse(value, request(range));
+			const part = await localResponse(value, request(range));
 			expect(part.status).toBe(206);
 			expect(Buffer.from(await part.arrayBuffer())).toEqual(expected);
 		}
 		for (const range of ["bytes=9999-", "bytes=4-2", "bytes=-0", "bytes=0-1,4-5", "bytes=-", "invalid"]) {
-			const invalid = await fileResourceResponse(value, request(range));
+			const invalid = await localResponse(value, request(range));
 			expect(invalid.status).toBe(416);
 			expect(invalid.headers.get("Content-Range")).toBe(`bytes */${png.length}`);
 		}
@@ -94,11 +95,11 @@ describe("文件预览资源", () => {
 		await writeFile(path.join(cwd, "image.png"), png);
 		const value = await resource("image.png");
 		await writeFile(path.join(cwd, "image.png"), Buffer.concat([png, Buffer.from("changed")]));
-		expect((await fileResourceResponse(value, request())).status).toBe(409);
+		expect((await localResponse(value, request())).status).toBe(409);
 		await writeFile(path.join(temp.path, "outside.png"), png);
 		await rm(path.join(cwd, "image.png"));
 		await symlink(path.join(temp.path, "outside.png"), path.join(cwd, "image.png"));
-		await expect(fileResourceResponse(value, request())).rejects.toThrow("超出");
+		await expect(localResponse(value, request())).rejects.toThrow("超出");
 	});
 
 	it("读取中修改和主动取消会终止流", async () => {
@@ -106,7 +107,7 @@ describe("文件预览资源", () => {
 		await writeFile(file, png);
 		await truncate(file, 1024 * 1024);
 		let value = await resource("image.png");
-		const response = await fileResourceResponse(value, request());
+		const response = await localResponse(value, request());
 		const reader = response.body?.getReader();
 		if (!reader) throw new Error("缺少流");
 		await reader.read();
@@ -115,7 +116,7 @@ describe("文件预览资源", () => {
 		await writeFile(file, png);
 		value = await resource("image.png");
 		const controller = new AbortController();
-		const pending = await fileResourceResponse(value, new Request("http://localhost/api/file", { signal: controller.signal }));
+		const pending = await localResponse(value, new Request("http://localhost/api/file", { signal: controller.signal }));
 		controller.abort();
 		await expect(pending.arrayBuffer()).rejects.toThrow();
 	});

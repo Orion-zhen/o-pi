@@ -5,7 +5,9 @@ import type { NativeMetadata } from "../../filesystem/contracts/native.ts";
 
 export type FileRequest =
 	| [op: "stat" | "lstat" | "realpath" | "readlink" | "list" | "mkdir", path: string]
-	| [op: "read", path: string, version: string, offset: number, length: number];
+	| [op: "read", path: string, version: string, offset: number, length: number]
+	| [op: "preview-version", root: string, name: string]
+	| [op: "preview-read", root: string, name: string, version: string, offset: number, length: number];
 
 export interface WorkspacePaths {
 	readonly homeDirectory: string;
@@ -39,6 +41,8 @@ export type Request =
 	| [op: "seal", transaction: number]
 	| [op: "finish-write", transaction: number, commit: boolean]
 	| [op: "model-shell", call: ModelShellRequest]
+	| [op: "worktree-git", cwd: string, args: string[]]
+	| [op: "which", cwd: string, command: string]
 	| [op: "workspace", root: string | null]
 	| [op: "project-instructions" | "skill-headers", root: string]
 	| [op: "lsp", transport: LspTransport, cwd: string]

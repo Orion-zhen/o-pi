@@ -3,6 +3,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuiSessionCatalog } from "../../../../src/gui/host/catalog/sessions.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
+import { prepareSshSessionDir } from "../../../../src/harness/ssh/session-dir.ts";
+import { renameHistoryFile } from "../../../../src/gui/host/catalog/history-file.ts";
+import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 
 const temp = useTempDir("opi-session-watch-");
@@ -43,6 +46,18 @@ describe("磁盘变更自动推送历史目录", () => {
 		await expect.poll(title).toBe("(no messages)");
 		await rm(file);
 		await expect.poll(() => catalog.value).toEqual([]);
+	});
+
+	it("离线发现 CLI 的 SSH 历史，改名和移除目录不要求能连接主机", async () => {
+		const location = "ssh://offline.invalid/srv/app";
+		const dir = await prepareSshSessionDir(agentDir, "offline.invalid", "/srv/app");
+		const file = path.join(dir, "history.jsonl");
+		await writeFile(file, JSON.stringify({ type: "session", version: 3, id: "ssh-history", cwd: dir, timestamp: new Date().toISOString() }) + "\n");
+		await expect.poll(() => catalog.workspaces).toContainEqual({ path: location, exists: null });
+		await renameHistoryFile(file, "离线会话");
+		expect((await readSessionIndex([location])).sessions[0]).toMatchObject({ cwd: location, title: "离线会话" });
+		await rm(path.join(agentDir, "ssh-workspaces"), { recursive: true });
+		await expect.poll(() => catalog.workspaces?.some(w => w.path === location)).toBe(false);
 	});
 
 	it("会话根目录删除和重建后继续监听", async () => {

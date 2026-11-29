@@ -54,8 +54,8 @@ html:has(#root), body:has(> #root) { block-size: 100%; overflow: clip; }
 :is(.history-session-row, .workspace-option-row) > .row-actions { align-self: center; margin: var(--space-1); }
 :is(.history-session-row, .workspace-option-row) .row-action-button { padding: 0.5em; }
 :is(.history-session-row, .workspace-option-row) .row-action-button > svg { inline-size: 1em; block-size: 1em; }
-/* 工作区按钮在欢迎内容的纵向布局中保持自然高度。 */
-.workspace-welcome .workspace-select { flex: 0 1 auto; justify-content: center; min-inline-size: min(100%, 20rem); max-inline-size: 100%; margin-block-start: var(--space-6); }
+.session-placeholder { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); padding: var(--space-6); text-align: center; }
+.session-placeholder h1 { font-size: var(--text-heading); font-weight: 500; }
 .sidebar-footer { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-3); border-block-start: 1px solid var(--divider); color: var(--muted-foreground); }
 .sidebar-footer > button:last-child { margin-left: auto; }
 .usage-button[aria-busy="true"] { color: var(--link); background: color-mix(in srgb, var(--primary) 10%, transparent); cursor: progress; }
@@ -74,7 +74,7 @@ html:has(#root), body:has(> #root) { block-size: 100%; overflow: clip; }
 .connection-status svg { inline-size: 1em; block-size: 1em; color: var(--status-color); }
 .connection-status[data-state="就绪"] { --status-color: var(--success); }
 .connection-status[data-state="运行中"] { --status-color: var(--link); }
-.connection-status:is([data-state="连接中"], [data-state="等待操作"]) { --status-color: var(--warning); }
+.connection-status:is([data-state="连接中"], [data-state="SSH 已断开"], [data-state="等待操作"]) { --status-color: var(--warning); }
 .auth-banner { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--content-inset); flex-shrink: 0; background: var(--secondary); border-block-end: thin solid var(--divider); }
 .auth-banner p { margin: 0; overflow-wrap: anywhere; }
 .auth-banner pre { margin: 0; }

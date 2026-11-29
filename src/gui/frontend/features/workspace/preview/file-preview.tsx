@@ -26,7 +26,7 @@ function FileDocument({ preview, diff, wrap }: { preview: Preview; diff: boolean
 		{preview.diffs.map((part) => <FileDiff key={part.title} path={preview.path} text={part.text} title={part.title} />)}
 	</Suspense>;
 	const content = preview.content;
-	if (content.kind === "deleted") return <p className="file-hint">文件已删除，可查看差异。</p>;
+	if (content.kind === "deleted") return <p className="file-hint">文件已删除。</p>;
 	if (content.kind === "unavailable") return <p className="file-hint">{content.reason}</p>;
 	if (content.kind === "image") return isHeicMimeType(content.mime)
 		? <Suspense fallback={<p className="file-hint" role="status">正在加载 HEIC 查看器…</p>}>
@@ -71,6 +71,7 @@ export function FilePreviewPanel({ cwd, setError, preview: selection, referenceF
 			<ReferenceFileButton path={selection.path} referenceFile={referenceFile} direction={-1} disabled={!preview || preview.content.kind === "deleted"} />
 			<IconButton label="关闭文件预览" size="icon-sm" onClick={close}><X /></IconButton>
 		</div>
+		{preview?.diffError && <Feedback compact tone="warning" message={`Git 差异不可用：${preview.diffError}`} />}
 		<div className="file-preview-body" tabIndex={0} aria-label="文件正文">
 			<AnimatePresence initial={false} mode="wait"><Fade key={`${result.state}-${diff}`}>
 			{result.state === "loading" ? <Feedback message="正在读取文件…" />

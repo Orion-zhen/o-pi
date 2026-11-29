@@ -1,12 +1,17 @@
-import type { Dirent } from "node:fs";
+import { statSync, type Dirent } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { getSessionsDir } from "../../../harness/storage/sdk-paths.ts";
 import pLimit from "p-limit";
 import type { GuiSessionInfo } from "../../shared/protocol/state.ts";
+import { historyWorkspace, sshHistoryRoot, storedWorkspace } from "../workspace/location.ts";
 import { readSessionFile } from "./session-reader.ts";
 
 const missing = (error: unknown) => error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
+async function directories(root: string): Promise<Dirent[]> {
+	try { return await readdir(root, { withFileTypes: true }); }
+	catch (error) { if (missing(error)) return []; throw error; }
+}
 interface IndexedSession { path: string; cwd: string; mtime: number; summary: GuiSessionInfo | undefined }
 
 async function finishAll<T>(tasks: Promise<T>[]): Promise<T[]> {
@@ -17,7 +22,7 @@ async function finishAll<T>(tasks: Promise<T>[]): Promise<T[]> {
 	});
 }
 
-async function summary(file: string, mtime: number, scope: ReadonlySet<string> | undefined, signal: AbortSignal | undefined, read: typeof readSessionFile): Promise<IndexedSession | null> {
+async function summary(file: string, mtime: number, scope: ReadonlySet<string> | undefined, signal: AbortSignal | undefined, read: typeof readSessionFile, remote: string | undefined): Promise<IndexedSession | null> {
 	let cwd: string | undefined;
 	let created = mtime;
 	let modified = 0;
@@ -34,7 +39,8 @@ async function summary(file: string, mtime: number, scope: ReadonlySet<string> |
 		record(entry) {
 			if (cwd === undefined) {
 				if (entry.type !== "session") return true;
-				cwd = entry.cwd;
+				cwd = historyWorkspace(path.dirname(file), entry.cwd, remote);
+				if (cwd === undefined) return true;
 				const time = Date.parse(entry.timestamp);
 				if (Number.isFinite(time)) created = time;
 				return scope !== undefined && !scope.has(cwd);
@@ -60,19 +66,30 @@ export async function readSessionIndex(workspaces?: readonly string[], signal?: 
 	const scope = workspaces === undefined ? undefined : new Set(workspaces);
 	const root = getSessionsDir();
 	const limit = pLimit(10);
-	let directories: Dirent[];
-	try { directories = await readdir(root, { withFileTypes: true }); }
-	catch (error) { if (!missing(error)) throw error; directories = []; }
-	const files = (await finishAll(directories.filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map((entry) => limit(async () => {
-		const directory = path.join(root, entry.name);
-		try { return (await readdir(directory)).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(directory, name)); }
-		catch (error) { if (missing(error)) return []; throw error; }
+	const local = (await directories(root)).filter(e => e.isDirectory() || e.isSymbolicLink()).map(e => path.join(root, e.name));
+	const sshRoot = sshHistoryRoot();
+	const remote = new Set((await finishAll((await directories(sshRoot)).filter(e => e.isDirectory()).map(async host => {
+		const parent = path.join(sshRoot, host.name);
+		return (await directories(parent)).filter(e => e.isDirectory() && e.name.startsWith("--")).map(e => path.join(parent, e.name));
+	}))).flat());
+	const files = (await finishAll([...local, ...remote].map(directory => limit(async () => {
+		const ssh = remote.has(directory);
+		const names = (await directories(directory)).filter(e => e.name.endsWith(".jsonl") && (e.isFile() || !ssh && e.isSymbolicLink()));
+		let workspace: string | undefined;
+		if (ssh && names.length) {
+			try { workspace = storedWorkspace(directory); }
+			catch (error) {
+				if (missing(error) && !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) return [];
+				throw error;
+			}
+		}
+		return names.map(e => ({ file: path.join(directory, e.name), workspace }));
 	})))).flat();
-	const values = await finishAll(files.map((file) => limit(async () => {
+	const values = await finishAll(files.map(({ file, workspace }) => limit(async () => {
 		try {
 			signal?.throwIfAborted();
 			const metadata = await stat(file);
-			return metadata.isFile() ? await summary(file, metadata.mtimeMs, scope, signal, read) : null;
+			return metadata.isFile() ? await summary(file, metadata.mtimeMs, scope, signal, read, workspace) : null;
 		} catch (error) { if (missing(error)) return null; throw error; }
 	})));
 	return {

@@ -15,6 +15,7 @@ interface TrustOption {
 /** 宿主优先复用会话决策，其余信任流程对齐 SDK。 */
 export async function resolveProjectTrusted(options: {
 	cwd: string;
+	sshLabel?: string;
 	trustStore: ProjectTrustStore;
 	defaultProjectTrust: DefaultProjectTrust;
 	extensionsResult: LoadExtensionsResult;
@@ -51,13 +52,13 @@ export async function resolveProjectTrusted(options: {
 	const parent = path.dirname(resolved);
 	const choices: TrustOption[] = [
 		{ label: "信任项目", trusted: true, updates: [{ path: resolved, decision: true }] },
-		...(parent === resolved ? [] : [{ label: `信任父目录 (${parent})`, trusted: true,
+		...(options.sshLabel || parent === resolved ? [] : [{ label: `信任父目录 (${parent})`, trusted: true,
 			updates: [{ path: parent, decision: true }, { path: resolved, decision: null }] }]),
 		{ label: "仅本次信任", trusted: true, updates: [] },
 		{ label: "不信任项目", trusted: false, updates: [{ path: resolved, decision: false }] },
 		{ label: "仅本次不信任", trusted: false, updates: [] },
 	];
-	const answer = await ctx.ui.select(`信任项目：${cwd}`, choices.map((choice) => choice.label));
+	const answer = await ctx.ui.select(`信任项目：${options.sshLabel ?? cwd}`, choices.map((choice) => choice.label));
 	const choice = choices.find(({ label }) => label === answer);
 	if (!choice) return false;
 	if (choice.updates.length) trustStore.setMany(choice.updates);

@@ -3,6 +3,7 @@ import { useEditor } from "./use-editor.ts";
 import { useSessionCommands } from "./use-session-commands.ts";
 import type { GlobalQuery, Query, WorkspaceQuery } from "../../shared/protocol/queries.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
+import { isSshLocation } from "../../shared/workspace-location.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { useLayout } from "./use-layout.ts";
@@ -90,14 +91,14 @@ export function useGui() {
 	}, [dispatch, allSessions]);
 	useEffect(() => { if (connected) void refreshSessions(); }, [connected, refreshSessions]);
 	useWindowRefresh(connected, refreshSessions);
-	const snapshot = session?.snapshot ?? null;
+	const snapshot = session?.state === "ready" ? session.snapshot : null;
 	const changelog = useStartupChangelog(connected, snapshot, selectedId, globalQuery, dispatch, setError);
-	const cwd = session?.target.cwd ?? host.workspaceRoot;
-	const workspaceMissing = host.workspaces.some((workspace) => workspace.path === cwd && !workspace.exists);
+	const cwd = session?.target.cwd ?? "";
+	const workspaceMissing = session?.state === "offline" || host.workspaces.some((workspace) => workspace.path === cwd && workspace.exists === false);
 	const canCopySession = activity.some((item) => item.sessionId === selectedId && item.path !== null);
 	const layout = useLayout(setError);
 	const sessionSearch = useSessionSearch(cwd, connected, globalQuery, dispatch, setError);
-	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing, activity.some((item) => item.cwd === cwd && item.state !== "idle"), sharedQuery);
+	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing && (!isSshLocation(cwd) || Boolean(snapshot && !snapshot.sshDisconnected)), activity.some((item) => item.cwd === cwd && item.state !== "idle"), sharedQuery);
 	const openFile = useCallback((path: string) => { workbench.openFile(path); panels.selectTab("file"); panels.setSessionPanelOpen(true); }, [workbench.openFile, panels.selectTab]);
 	const { referenceFile } = editor;
 	const canSubmit = connected && snapshot?.canSubmit === true;
@@ -126,9 +127,9 @@ export function useGui() {
 		workbench, sessionSearch, layout, openFile, referenceFile, send, globalSend, globalQuery, panels.setPanel, host.workspaceRoot, host.workspaces, setError]);
 	const boundSession = useMemo<SessionView | null>(() => session && { ...session, send, query }, [session, send, query]);
 	return {
-		session: boundSession, navigation, panels, changelog,
+		session: boundSession, startupError: host.startupError, navigation, panels, changelog,
 		editor: { input: editor.input, views, setDraft: editor.setDraft, referenceVersion: editor.referenceVersion },
-		connection: { connected, status: connection.status, reconnect: connection.reconnect },
+		connection: { connected, status: connection.status, reconnect: connection.reconnect, navigating: connection.navigating },
 		auth: { auth: auth.auth, authUrl: auth.authUrl, deviceCode: auth.deviceCode, error: auth.error, setError: auth.setError },
 		config: { document: config.document, refresh: config.refresh, query, send },
 		notifications, availableVersion, markRead, canCopySession,

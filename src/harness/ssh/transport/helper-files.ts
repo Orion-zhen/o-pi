@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, opendirSync, openSync, readlinkSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, type BigIntStats, type Dirent } from "node:fs";
-import { dirname, join } from "node:path/posix";
+import posix, { dirname, join } from "node:path/posix";
+import { relativePathWithin } from "../../filesystem/kernel/access-policy.ts";
 import type { NativeDirectoryEntry, NativeMetadata, NativePathKind } from "../../filesystem/contracts/native.ts";
 import type { FileRequest, Value } from "./protocol.ts";
 
@@ -74,6 +75,17 @@ export function discardStages() {
 export async function fileRequest(request: FileRequest, data: (bytes: Buffer) => Promise<void>, signal?: AbortSignal): Promise<Value> {
 	const path = request[1];
 	switch (request[0]) {
+		case "preview-version": case "preview-read": {
+			const [, root, name] = request;
+			if (posix.isAbsolute(name)) throw new Error("文件路径必须相对当前工作区。");
+			const target = posix.resolve(root, name);
+			if (relativePathWithin(root, target, posix) === undefined) throw new Error("文件路径超出当前工作区。");
+			const resolved = realpathSync.native(target);
+			if (relativePathWithin(root, resolved, posix) === undefined) throw new Error("文件路径超出当前工作区。");
+			if (request[0] === "preview-read") return fileRequest(["read", resolved, request[3], request[4], request[5]], data, signal);
+			const info = lstatSync(resolved, { bigint: true });
+			return info.isFile() ? metadata(info).version : null;
+		}
 		case "stat": return metadata(statSync(path, { bigint: true }));
 		case "lstat": return metadata(lstatSync(path, { bigint: true }));
 		case "realpath": return realpathSync.native(path);

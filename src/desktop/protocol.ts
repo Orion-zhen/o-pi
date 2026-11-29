@@ -15,8 +15,9 @@ export function installDesktopProtocol(directory: string, client: BackendClient)
 			try {
 				const token = url.searchParams.get("token");
 				if (token === null) throw new Error("无效文件授权。");
-				const resource = await client.request({ kind: "resource", token });
-				return await fileResourceResponse(resource, request);
+				const resource = await client.request({ kind: "resource", token, signal: request.signal });
+				return await fileResourceResponse(resource, request, (position, length, signal) =>
+					client.request({ kind: "resourceBlock", token, position, length, signal }));
 			} catch (error) {
 				return new Response(error instanceof Error ? error.message : String(error), { status: 403 });
 			}

@@ -9,7 +9,7 @@ export const test = base.extend<{ gui: { page: Page } }>({
 		const name = process.platform === "win32" ? "opi-web.exe" : "opi-web";
 		const binary = path.join(home, name);
 		await copyFile(process.env.OPI_GUI_TEST_BINARY ?? path.resolve("dist/web", name), binary);
-		const backend = startWebProcess(cwd, env, binary);
+		const backend = startWebProcess(cwd, env, { binary });
 		const errors: string[] = [];
 		page.on("pageerror", (error) => errors.push(error.message));
 		try {
