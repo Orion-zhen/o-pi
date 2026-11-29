@@ -24,7 +24,6 @@ export async function prepareNativeModules(platform, directory) {
 		const manifest = path.join(directory, "package.json");
 		await writeFile(manifest, JSON.stringify({ private: true, dependencies }));
 		const args = ["install", "--no-save", "--ignore-scripts", "--os", platform.os, "--cpu", platform.arch];
-		if (platform.libc) args.push("--libc", platform.libc);
 		console.log(`Installing native modules for ${platform.name}`);
 		await install(process.execPath, args, { cwd: directory });
 		resolve = createRequire(manifest).resolve;
