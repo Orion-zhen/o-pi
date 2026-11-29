@@ -29,13 +29,13 @@ bun run test tests/cli tests/rpc
 
 ## SSH 工作区
 
-Linux 上安装 OpenSSH 客户端和 `sshd` 后，可在本机启动临时 SSH 服务，验证文件传输、Bash、CLI 和 TUI 续聊：
+在 Linux 或 macOS 上，确保 `ssh`、`sshd` 和 `ssh-keygen` 在 `PATH` 中，且非交互 SSH 能运行 Node.js 和 Bash。以下测试在本机启动临时 SSH 服务，验证握手、文件传输、Bash 执行与取消，以及 CLI 续聊：
 
 ```bash
 OPI_TEST_SSHD=1 bun run test tests/harness/ssh tests/cli/ssh.test.ts
 ```
 
-原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已配置非交互认证的 Linux 主机别名，再运行 `bun run vitest run tests/harness/ssh/native-windows.test.ts`。
+原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/ssh/native-windows.test.ts`。
 
 ## Web 界面
 

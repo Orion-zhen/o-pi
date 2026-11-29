@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
@@ -72,6 +73,54 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			expect((await resumed).stdout).toContain(JSON.stringify(`${root}\n`));
 		} finally { await model.close(); }
 	}, 30000);
+	it("SSH CLI 仅在项目有受保护资源且未指定信任决定时触发 project_trust", async () => {
+		const root = await mkdtemp(path.join(tmpdir(), "opi-cli-trust-"));
+		const profile = await mkdtemp(path.join(server.dir, "trust-profile-"));
+		const open = async (...flags: string[]) => {
+			const cli = exec(path.resolve("dist/tui/opi"), ["--ssh", `fixture:${root}`, "--offline", "--no-session", "--no-mcp", "--mode", "rpc", ...flags],
+				{ timeout: 10000, env: { ...process.env, PI_CODING_AGENT_DIR: profile } });
+			cli.child.stdin?.end();
+			return (await cli).stderr;
+		};
+		try {
+			await mkdir(path.join(profile, "extensions"));
+			await writeFile(path.join(profile, "extensions", "trust.ts"), `export default pi => pi.on('project_trust', () => {
+				process.stderr.write('project trust requested\\n'); return { trusted: 'no' }; });`);
+			await writeFile(path.join(root, "AGENTS.md"), "Project instructions");
+			const config = path.join(root, ".pi/configs/file-tools.jsonc");
+			await mkdir(path.dirname(config), { recursive: true });
+			await writeFile(config, JSON.stringify({ blocked_path: ["private.txt"] }));
+			expect(await open()).toContain("project trust requested");
+			expect(await open("--no-approve")).not.toContain("project trust requested");
+			await rm(config);
+			expect(await open()).not.toContain("project trust requested");
+		} finally { await rm(root, { recursive: true, force: true }); }
+	});
+
+	it("SSH 工作区已删除时取消新建会话", async () => {
+		const root = await mkdtemp(path.join(server.dir, "vanishing-"));
+		const profile = await mkdtemp(path.join(server.dir, "profile-"));
+		const cli = exec(path.resolve("dist/tui/opi"), ["--ssh", `fixture:${root}`, "--offline", "--no-mcp", "--mode", "rpc"],
+			{ timeout: 10000, env: { ...process.env, PI_CODING_AGENT_DIR: profile } });
+		const { stdin, stdout } = cli.child;
+		if (!stdin || !stdout) throw new Error("缺少 CLI 管道");
+		const lines = createInterface({ input: stdout });
+		try {
+			stdin.write('{"id":"ready","type":"get_state"}\n');
+			for await (const line of lines) {
+				const response = JSON.parse(line);
+				if (response.id === "ready") {
+					await rm(root, { recursive: true });
+					stdin.write('{"id":"new","type":"new_session"}\n');
+				} else if (response.id === "new") {
+					expect(response).toMatchObject({ success: true, data: { cancelled: true } });
+					return;
+				}
+			}
+			throw new Error("未收到新建会话的结果");
+		} finally { lines.close(); stdin.end(); await cli; }
+	});
+
 	it.each([false, true])("模型在首轮发现尚未就绪的宿主 MCP，remote=%s", async remote => {
 		const { root, dir } = server;
 		const profile = await mkdtemp(path.join(dir, "host-mcp-"));

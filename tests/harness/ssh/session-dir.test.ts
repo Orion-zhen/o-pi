@@ -1,8 +1,10 @@
-import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { prepareSshSessionDir, readSshSessionTarget } from "../../../src/harness/ssh/session-dir.ts";
+import { hasRemoteTrustResources } from "../../../src/harness/ssh/trust-resources.ts";
+import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 it("按主机和 SDK 目录名保存 SSH 会话，保留远端路径中的空格和中文", async () => {
 	const profile = await mkdtemp(path.join(tmpdir(), "opi-ssh-profile-"));
@@ -41,4 +43,23 @@ it("并发打开同名工作区时只有一个目标可以使用该目录", asyn
 		}
 		expect(await readdir(path.join(profile, "ssh-workspaces/devbox"))).toEqual(["--srv-app-core--"]);
 	} finally { await rm(profile, { recursive: true, force: true }); }
+});
+
+describe("SSH 项目信任", () => {
+	const temp = useTempDir("opi-ssh-trust-");
+	preserveEnv("HOME", "USERPROFILE");
+
+	it("从子目录打开仓库时，只有仓库内的 .pi/skills 需要项目信任", async () => {
+		setTestHome(temp.path);
+		const repo = path.join(temp.path, "repo");
+		const root = path.join(repo, "src");
+		await mkdir(root, { recursive: true });
+		await mkdir(path.join(repo, ".git"));
+		await mkdir(path.join(temp.path, ".pi/skills"), { recursive: true });
+		expect(await hasRemoteTrustResources(root)).toBe(false);
+		const skill = path.join(repo, ".pi/skills/review/SKILL.md");
+		await mkdir(path.dirname(skill), { recursive: true });
+		await writeFile(skill, "---\nname: review\ndescription: Review files\n---\nReview the changes.");
+		expect(await hasRemoteTrustResources(root)).toBe(true);
+	});
 });

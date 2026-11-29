@@ -1,6 +1,7 @@
-import { lstat, readdir, realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import ignore from "ignore";
+import { remoteResourceDirs } from "../resource-paths.ts";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import { NodeNativeFileSystem } from "../filesystem/platform/node/native-filesystem.ts";
 import { readProjectResourceText, type ProjectText } from "../prompt-resources/project-text.ts";
@@ -10,19 +11,10 @@ const ignoreFiles = [".gitignore", ".ignore", ".fdignore"];
 
 /** 在项目所在机器扫描。只返回 frontmatter，正文在实际加载技能时读取。 */
 export async function projectSkillHeaders(root: string): Promise<ProjectText[]> {
-	const ancestors = [root];
-	for (let dir = root; ; dir = path.dirname(dir)) {
-		if (await lstat(path.join(dir, ".git")).catch(missing)) break;
-		const parent = path.dirname(dir);
-		if (parent === dir) { ancestors.length = 1; break; }
-		ancestors.push(parent);
-	}
+	const { skills } = await remoteResourceDirs(root, native, path);
 	const headers: ProjectText[] = [];
-	for (const ancestor of ancestors) {
-		for (const subdir of [".pi/skills", ".agents/skills"]) {
-			const dir = path.join(ancestor, subdir);
-			if (await realpath(dir).catch(missing) === dir) await scanSkills(dir, dir, ignore(), headers);
-		}
+	for (const dir of skills) {
+		if (await realpath(dir).catch(missing) === dir) await scanSkills(dir, dir, ignore(), headers);
 	}
 	return headers;
 }

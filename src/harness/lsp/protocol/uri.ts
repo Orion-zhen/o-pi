@@ -2,7 +2,7 @@ import path from "node:path";
 import { relativePathWithin } from "../../filesystem/kernel/access-policy.ts";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/** 工作区根已经规范化。远端 Linux 根不含 Windows 盘符或 UNC 前缀。 */
+/** 工作区根已经规范化。远端 POSIX 路径不含 Windows 盘符或 UNC 前缀。 */
 export function lspPaths(root: string) { return root.startsWith("/") ? path.posix : path; }
 
 export function pathToFileUri(filePath: string): string {

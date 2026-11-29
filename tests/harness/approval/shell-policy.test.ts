@@ -63,20 +63,28 @@ it("保护用户配置的规则引用未设置的目录时，配置加载报错"
 	await expect(loadApprovalGateConfig()).rejects.toThrow("$XDG_CONFIG_HOME requires an absolute directory");
 });
 
-it("SSH 审批只查询当前平台规则引用的目录变量，按远端目录匹配", async () => {
+it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审批规则", async platform => {
 	process.env.XDG_CONFIG_HOME = "/host/config";
 	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+		service: { action: "ask", reason: "service change", commands: {
+			restart: { platform: "linux", command: ["systemctl", "restart"] },
+			kickstart: { platform: "darwin", command: ["launchctl", "kickstart"] },
+		} },
 		hidden: { action: "deny", reason: "protected", path_globs: ["$XDG_CONFIG_HOME/**", "%APPDATA%/**"],
 			commands: { read: { command: ["cat"], arg_globs: ["${XDG_CONFIG_HOME}/**", "$env:HOME/first", "${env:HOME}/second"] } } },
 	} } } }));
-	const config = await loadApprovalGateConfig({ homeDirectory: "/home/dev", bash: { async readEnvironment(names) {
+	const config = await loadApprovalGateConfig({ platform, homeDirectory: "/home/dev", bash: { async readEnvironment(names) {
 		expect(names).toEqual(["XDG_CONFIG_HOME"]);
 		return { XDG_CONFIG_HOME: "/remote/config" };
 	} } });
-	for (const [file, kind] of [["/remote/config/file", "deny"], ["/host/config/file", "allow"], ["/home/dev/first", "deny"], ["/home/dev/second", "deny"]]) {
-		const command = `cat ${file}`;
+	async function decide(command: string) {
 		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/app", env: {} }, remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" })));
-		expect(evaluateGatePolicy(request, config, new SessionApprovalStore()).kind).toBe(kind);
+		return evaluateGatePolicy(request, config, new SessionApprovalStore()).kind;
+	}
+	expect(await decide("systemctl restart example")).toBe(platform === "linux" ? "ask" : "allow");
+	expect(await decide("launchctl kickstart system/example")).toBe(platform === "darwin" ? "ask" : "allow");
+	for (const [file, kind] of [["/remote/config/file", "deny"], ["/host/config/file", "allow"], ["/home/dev/first", "deny"], ["/home/dev/second", "deny"]]) {
+		expect(await decide(`cat ${file}`)).toBe(kind);
 	}
 });
 

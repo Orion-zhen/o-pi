@@ -2,7 +2,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import { copyFile, readFile, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
 import * as ssh from "../../../../src/harness/ssh/workspace.ts";
@@ -92,6 +92,35 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		expect(host.selected).toBe(local);
 	});
 
+	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 项目新增模板后重载才询问信任，拒绝后新会话不加载模板", async () => {
+		const { host } = context();
+		const sshd = await startTestSshd();
+		try {
+			const profile = getAgentDir();
+			const root = path.join(profile, "remote-project");
+			await mkdir(root);
+			await writeFile(path.join(root, "AGENTS.md"), "Project instructions");
+			const settingsFile = path.join(profile, "settings.json");
+			const settings = JSON.parse(await readFile(settingsFile, "utf8"));
+			await writeFile(settingsFile, JSON.stringify({ ...settings, defaultProjectTrust: "ask" }));
+			await host.dispatch({ action: "workspace", path: `ssh://fixture${root}` });
+			expect(host.execution.dialogs.list()).toEqual([]);
+
+			const prompts = path.join(root, ".agents/prompts");
+			await mkdir(prompts, { recursive: true });
+			await writeFile(path.join(prompts, "project-check.md"), "Check the project");
+			const opening = host.dispatch({ action: "reload" });
+			await expect.poll(() => host.selected?.dialogs?.list()[0]?.title).toBe(`信任项目：fixture:${root}`);
+			const dialog = host.selected?.dialogs?.list()[0];
+			if (!dialog) throw new Error("缺少项目信任确认");
+			await host.dispatch({ action: "dialog", id: dialog.id, value: "不信任项目" });
+			await opening;
+			expect(host.runtime.services.settingsManager.isProjectTrusted()).toBe(false);
+			await host.dispatch({ action: "new" });
+			expect(host.execution.snapshot().commands.map(command => command.name)).not.toContain("project-check");
+		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
+	});
+
 	it.runIf(process.env.OPI_TEST_SSHD === "1")("复制会话到 SSH 目录后释放临时连接，保留当前会话", async () => {
 		const { host, cwd } = context();
 		const sshd = await startTestSshd();
@@ -117,7 +146,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		const prompt = (text: string) => ({ action: "prompt", text, images: [], files: [], behavior: "followUp" } as const);
 		try {
 			await writeFile(path.join(sshd.root, "input.txt"), "remote marker\n");
-			await remote.dispatch({ action: "workspace", path: location });
+			await remote.dispatch({ action: "workspace", path: `ssh://fixture:${path.relative(sshd.dir, sshd.root)}` });
 			expect(remote.execution.snapshot().cwd).toBe(location);
 			expect(host.execution.snapshot().cwd).toBe(cwd);
 			await Promise.all([remote.dispatch(prompt("!pwd; cat input.txt")), host.dispatch(prompt("!pwd; cat input.txt"))]);
@@ -140,7 +169,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			expect((await readSessionIndex([location])).sessions).toEqual([expect.objectContaining({ cwd: location, path: file })]);
 			const id = remote.runtime.session.sessionId;
 			await remote.dispatch({ action: "new" });
-			const cli = promisify(execFile)("bun", [path.resolve("src/harness/runtime/headless.ts"), "--ssh", `fixture:${sshd.root}`, "--session", id,
+			const cli = promisify(execFile)("bun", [path.resolve("src/harness/runtime/headless.ts"), "--ssh", `fixture:~/${path.relative(sshd.dir, sshd.root)}`, "--session", id,
 				"--offline", "--no-approve", "--no-mcp", "--mode", "rpc"], { cwd, timeout: 8000 });
 			const { stdin, stdout } = cli.child;
 			if (!stdin || !stdout) throw new Error("缺少 CLI 管道");

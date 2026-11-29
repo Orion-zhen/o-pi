@@ -39,7 +39,5 @@ export async function prepareSshSessionDir(agentDir: string, host: string, root:
 	if (await readFile(path.join(dir, marker), "utf8") !== target) {
 		throw new Error(`SSH workspace directory name collision: ${dir}. Use a different SSH alias for ${host}:${root}.`);
 	}
-	// 空技能目录让 SDK 对远端项目执行正常的信任检查。
-	await mkdir(path.join(dir, ".pi", "skills"), { recursive: true, mode: 0o700 });
 	return dir;
 }

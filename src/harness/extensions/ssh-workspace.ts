@@ -35,7 +35,7 @@ export function createSshSession(workspace: SshWorkspace, localState: string, op
 			options.cwd = workspace.root;
 			options.contextFiles = [];
 			const prepared = await prepareRuntimePrompt(options, localState, {
-				ssh: { workspace, trusted }, project,
+				workspace, trusted, project,
 			});
 			Object.assign(options, prepared);
 			if (!includeContext || prepared.forceSystemPrompt !== undefined) return prepared;

@@ -7,6 +7,7 @@ import type { SessionQuery, GuiQueryResults } from "../../shared/protocol/querie
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import type { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
+import { GuiProjectTrust } from "./project-trust.ts";
 import { createGuiRuntime } from "./runtime.ts";
 import { exportSession, readConfig, saveConfig } from "./files.ts";
 import { runLogin } from "./login.ts";
@@ -65,7 +66,7 @@ export class GuiExecution {
 	readonly modelScope;
 
 	private constructor(readonly runtime: AgentSessionRuntime, private context: GuiExecutionContext,
-		readonly cwd: string, readonly tree: Worktree,
+		readonly cwd: string, readonly tree: Worktree, private projectTrust: GuiProjectTrust,
 		private toolset: { controller: ToolSelectionController }, private mcp: { tools: GuiMcpTools | null }) {
 		this.dialogs = context.dialogs;
 		this.usageService = context.usageService;
@@ -117,6 +118,7 @@ export class GuiExecution {
 		const initialize = async () => {
 			let selection: { controller: ToolSelectionController } | undefined;
 			const mcp: { tools: GuiMcpTools | null } = { tools: null };
+			const projectTrust = new GuiProjectTrust(permissions.trust, context.dialogs, remote);
 			const runtime = await createGuiRuntime(manager.getCwd(), {
 				...(remote && { ssh: createSshSession(remote, manager.getCwd(), { contextFiles: true, skills: "discover" }) }),
 				dialogs: context.dialogs,
@@ -130,7 +132,7 @@ export class GuiExecution {
 				toolsChanged: () => context.publish(),
 				commandSignal: () => context.commandController.signal,
 				reports: context.reports, usageService: context.usageService,
-				approvalStore: permissions.approvalStore, projectTrust: permissions.trust,
+				approvalStore: permissions.approvalStore, projectTrust,
 				bindAutoTitle: (generate) => { context.autoTitle = generate; },
 				titleGenerationChanged: (state) => { context.titleGeneration = state; context.publish(); },
 				signal: context.lifetime.signal,
@@ -139,7 +141,7 @@ export class GuiExecution {
 				try { await runtime.dispose(); } finally { await remote?.dispose(); }
 				throw new Error("工具选择扩展未完成装配。");
 			}
-			const execution = new GuiExecution(runtime, context, cwd, remote ?? localWorktree(cwd), selection, mcp);
+			const execution = new GuiExecution(runtime, context, cwd, remote ?? localWorktree(cwd), projectTrust, selection, mcp);
 			try {
 				if (!context.lifetime.signal.aborted) await execution.bindSession();
 				return execution;
@@ -393,7 +395,12 @@ export class GuiExecution {
 	}
 
 	private async reload(): Promise<void> {
-		const { session, services: { modelRuntime } } = this.runtime;
+		const { session, services: { cwd, modelRuntime, resourceLoader, settingsManager } } = this.runtime;
+		if (this.remote) {
+			const trusted = await this.projectTrust.known(cwd) ?? await this.projectTrust.decide(cwd, settingsManager.getDefaultProjectTrust(),
+				resourceLoader.getExtensions(), message => this.dialogs.notify(message, "warning"));
+			settingsManager.setProjectTrusted(trusted);
+		}
 		await session.reload({ beforeSessionStart: async () => {
 			const result = await modelRuntime.refresh({ allowNetwork: false, signal: this.context.commandController.signal });
 			if (result.aborted) throw new Error("模型配置重载已取消");

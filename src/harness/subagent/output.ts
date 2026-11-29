@@ -1,6 +1,6 @@
 import { NodeNativeFileSystem } from "../filesystem/platform/node/native-filesystem.ts";
 import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
-import { findAncestorDirectory } from "./agents.ts";
+import { findAncestorDirectory } from "../resource-paths.ts";
 import path from "node:path";
 import { countTextTokensSync, type TokenCounterScope } from "../token-counter.ts";
 import type { SubagentCompletedResult, UnpersistedSubagentRunResult } from "./types.ts";

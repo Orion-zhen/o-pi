@@ -32,6 +32,7 @@ interface ConfigFile extends Omit<ApprovalGateConfig, "tools"> {
 }
 
 interface RemoteApprovalEnvironment {
+	platform: NodeJS.Platform;
 	homeDirectory: string;
 	bash: { readEnvironment(names: readonly string[], signal?: AbortSignal): Promise<NodeJS.ProcessEnv> };
 }
@@ -41,7 +42,7 @@ export async function loadApprovalGateConfig(target?: RemoteApprovalEnvironment,
 	if (!target) return compileConfig(loaded.merged, resolvePathGlobs, process.platform);
 	const bindings: Array<[name: string, glob: PathGlob]> = [];
 	const variables: RemoteGlobVariables = { homeDirectory: target.homeDirectory, bind: (name, glob) => { bindings.push([name, glob]); } };
-	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), "linux");
+	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), target.platform);
 	if (bindings.length) {
 		const names = new Set(bindings.map(([name]) => name));
 		const env = await target.bash.readEnvironment([...names], signal);

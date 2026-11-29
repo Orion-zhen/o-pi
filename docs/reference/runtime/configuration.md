@@ -76,7 +76,7 @@ TUI 的 `/tools` 用 Enter 或空格切换，Ctrl+S 保存全局默认值。GUI 
 
 `/reload` 保留重载前的工具选择，即使尚未发送请求。重新打开会话或导航到已有请求的分支时，普通工具沿用该分支最后一次请求的选择，包括空选择。新安装的普通工具仍可在 `/tools` 中手动启用。切换模型不改变选择。
 
-Windows 本地工作区默认启用 `powershell`，也可手动启用 `bash`。Linux 和 macOS 本地工作区只提供 `bash`。SSH Linux 工作区同样默认启用 `bash`，不按宿主系统选择 Shell。两种工具共用环境、超时、日志与结构化输出，见 [Shell 工具](../shell-tools/README.md)。
+Windows 本地工作区默认启用 `powershell`，也可手动启用 `bash`。Linux 和 macOS 本地工作区只提供 `bash`。SSH 工作区同样默认启用 `bash`，不按宿主系统选择 Shell。两种工具共用环境、超时、日志与结构化输出，见 [Shell 工具](../shell-tools/README.md)。
 
 `codemode` 默认关闭。子代理工具取决于可用代理定义。Codemode 下脚本工具的可调用范围见 [Codemode](../codemode/README.md)。
 

@@ -2,6 +2,7 @@ import path from "node:path";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 import { prepareSshSessionDir, readSshSessionTarget, sshSessionRoot } from "../../../harness/ssh/session-dir.ts";
 import { isSshSessionCwd } from "../../../harness/ssh/session-cwd.ts";
+import { formatSshLocation } from "../../../harness/ssh/target.ts";
 import { openSshWorkspace, type SshWorkspace } from "../../../harness/ssh/workspace.ts";
 import { isSshLocation, sshLocation } from "../../shared/workspace-location.ts";
 
@@ -10,7 +11,7 @@ export const isSshHistoryDir = (dir: string) => isSshSessionCwd(path.dirname(pat
 
 export function storedWorkspace(dir: string): string {
 	const { host, root } = readSshSessionTarget(getAgentDir(), dir);
-	return `ssh://${host}${root}`;
+	return formatSshLocation(host, root);
 }
 
 export function historyWorkspace(dir: string, cwd: string, remote: string | undefined): string | undefined {
@@ -63,6 +64,6 @@ export async function withWorkspaceLocation<T>(input: string, base: string, sign
 	try {
 		const sdkCwd = await prepareSshSessionDir(getAgentDir(), host, root);
 		signal.throwIfAborted();
-		return await use({ cwd: `ssh://${host}${root}`, sdkCwd }, takeRemote);
+		return await use({ cwd: formatSshLocation(host, root), sdkCwd }, takeRemote);
 	} finally { await takeRemote()?.dispose(); }
 }

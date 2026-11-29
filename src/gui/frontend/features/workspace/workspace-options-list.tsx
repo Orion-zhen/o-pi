@@ -42,7 +42,7 @@ export function WorkspaceOptionsList({ cwd, workspaceRoot, workspaces, activity,
 							disabled={disabled || restore && exists === false} aria-description={state === "idle" ? undefined : status} onClick={() => select(path)}>
 							<span className="workspace-option-label"><span className="workspace-option-path"><bdi dir="ltr">{home
 								? <><span className="workspace-option-home"><Home aria-hidden="true" />{home.username}</span>{home.suffix}</>
-								: sshLocation(path)?.root ?? path}</bdi></span>{exists === false && <small>目录不存在</small>}</span>
+								: sshLocation(path)?.path ?? path}</bdi></span>{exists === false && <small>目录不存在</small>}</span>
 							{(path === cwd || state !== "idle") && <MorphIcon icon={path === cwd ? Check : state === "waiting" ? FilledShield : StatusDot}
 								spring="smooth" size="1em" data-activity={state} {...(path === cwd ? {} : { label: status })}
 								className={path === cwd ? undefined : state === "waiting" ? "approval-marker" : "workspace-option-status"} />}

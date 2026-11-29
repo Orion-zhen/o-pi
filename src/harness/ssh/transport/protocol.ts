@@ -9,7 +9,8 @@ export type FileRequest =
 	| [op: "preview-version", root: string, name: string]
 	| [op: "preview-read", root: string, name: string, version: string, offset: number, length: number];
 
-export interface WorkspacePaths {
+export interface WorkspaceInfo {
+	readonly platform: NodeJS.Platform;
 	readonly homeDirectory: string;
 	readonly root: string;
 	readonly temporaryDirectory: string;
@@ -43,13 +44,13 @@ export type Request =
 	| [op: "model-shell", call: ModelShellRequest]
 	| [op: "worktree-git", cwd: string, args: string[]]
 	| [op: "which", cwd: string, command: string]
-	| [op: "workspace", root: string | null]
-	| [op: "project-instructions" | "skill-headers", root: string]
+	| [op: "workspace", path: string]
+	| [op: "project-instructions" | "skill-headers" | "trust-resources", root: string]
 	| [op: "lsp", transport: LspTransport, cwd: string]
 	| [op: "feed", stream: number, bytes: string | null]
 	| [op: "environment", names: readonly string[]]
 	| [op: "bash-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
 	| [op: "exec", program: "git" | "bash", args: string[], cwd: string];
 export type RequestFrame = [id: number, ...request: Request | [op: "cancel"] | [op: "chunk", base64: string]];
-export type Value = string | number | NativeMetadata | WorkspacePaths | null;
+export type Value = boolean | string | number | NativeMetadata | WorkspaceInfo | null;
 export type ResponseFrame = [id: number, op: "update"] | [id: number, op: "ok", value: Value] | [id: number, op: "data", base64: string] | [id: number, op: "error", code: string | null, message: string];

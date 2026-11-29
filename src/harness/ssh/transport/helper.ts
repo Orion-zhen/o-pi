@@ -5,13 +5,14 @@ import { execute, modelShell } from "./helper-command.ts";
 import { once } from "node:events";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute } from "node:path/posix";
+import { isAbsolute, sep } from "node:path";
 import { feedLsp, findLspExecutable, serveLsp } from "./helper-lsp.ts";
 import { jobs } from "./helper-jobs.ts";
 import { openWrite, appendWrite, sealWrite, finishWrite, discardStages, fileRequest } from "./helper-files.ts";
 import { loadWorkspaceInstructions } from "../../system-prompt/project-context.ts";
 import { projectSkillHeaders } from "../../skill-context/project-headers.ts";
-import type { RequestFrame, ResponseFrame, WorkspacePaths } from "./protocol.ts";
+import { hasRemoteTrustResources } from "../trust-resources.ts";
+import type { RequestFrame, ResponseFrame, WorkspaceInfo } from "./protocol.ts";
 
 async function send(...frame: ResponseFrame) {
 	if (!process.stdout.write(JSON.stringify(frame) + "\n")) await once(process.stdout, "drain");
@@ -27,18 +28,22 @@ async function runJob<T>(id: number, run: (controller: AbortController) => Promi
 	finally { jobs.delete(id); }
 }
 
-function openWorkspace(requestedRoot: string | null): WorkspacePaths {
+function openWorkspace(input: string): WorkspaceInfo {
 	const homeDirectory = process.env.HOME;
-	if (process.platform !== "linux" || !homeDirectory || !isAbsolute(homeDirectory)) throw new Error("SSH workspace requires Linux with an absolute HOME");
+	if (sep !== "/") throw new Error("SSH workspace requires POSIX paths");
+	if (!homeDirectory || !isAbsolute(homeDirectory)) throw new Error("SSH workspace requires an absolute HOME");
 	resolveBashExecutable();
-	const root = realpathSync.native(requestedRoot ?? homeDirectory);
-	if (!statSync(root).isDirectory()) throw new Error(`Not a workspace directory: ${requestedRoot ?? homeDirectory}`);
-	return { homeDirectory, root, temporaryDirectory: tmpdir() };
+	// 不用 path.join 或 resolve，以免在解析符号链接前折叠 ..。
+	const absolute = isAbsolute(input) ? input : `${homeDirectory}/${input.replace(/^~(?:\/|$)/u, "")}`;
+	const root = realpathSync.native(absolute);
+	if (!statSync(root).isDirectory()) throw new Error(`Not a workspace directory: ${absolute}`);
+	return { platform: process.platform, homeDirectory, root, temporaryDirectory: tmpdir() };
 }
 
 async function dispatch([id, ...request]: RequestFrame) {
 	try {
 		switch (request[0]) {
+			case "trust-resources": await send(id, "ok", await hasRemoteTrustResources(request[1])); return;
 			case "project-instructions":
 			case "skill-headers": {
 				const files = await (request[0] === "project-instructions" ? loadWorkspaceInstructions : projectSkillHeaders)(request[1]);

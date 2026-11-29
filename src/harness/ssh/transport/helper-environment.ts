@@ -1,9 +1,9 @@
 import { accessSync, constants, statSync } from "node:fs";
-import { resolve } from "node:path/posix";
+import { delimiter, resolve } from "node:path";
 import { buildExecutionEnvironment } from "../../shell-runtime/environment.ts";
 import type { RemoteShellEnvironment } from "./protocol.ts";
 
-export const loginPath = process.env.PATH?.split(":") ?? [];
+export const loginPath = process.env.PATH?.split(delimiter) ?? [];
 let bashExecutable: string | undefined;
 
 /** 只按辅助进程的登录 PATH 选择解释器，虚拟环境和过滤设置仅作用于命令。 */

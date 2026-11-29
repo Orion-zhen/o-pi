@@ -25,10 +25,8 @@ function sessionTools(session: ReturnType<typeof createSshSession>) {
 	return (pi: ExtensionAPI) => registerWorkspaceTools(pi, session);
 }
 
-it("SSH 目标可省略目录，显式目录必须是绝对路径", () => {
-	expect(parseSshTarget("build")).toEqual({ host: "build" });
-	expect(parseSshTarget("dev-box:/srv/a b")).toEqual({ host: "dev-box", root: "/srv/a b" });
-	for (const input of ["", "build:", "build:relative", "dev@build", "[::1]", "-q:/tmp", ".:/tmp", "..:/tmp", "build:/tmp\nother"]) expect(() => parseSshTarget(input)).toThrow();
+it("SSH 入口拒绝无效别名和含换行符的路径", () => {
+	for (const input of ["", "dev@build", "[::1]", "-q:/tmp", ".:/tmp", "..:/tmp", "build:/tmp\nother"]) expect(() => parseSshTarget(input)).toThrow();
 });
 
 describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => {
@@ -70,8 +68,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(await session.prompt.prepare(structuredClone(localOptions), foreign)).toEqual(localOptions);
 		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
 	});
-	it("重复预览 SSH 提示词保留 SDK 的原始上下文与个人技能索引", async () => {
-		const session = createSshSession(workspace, dir, { contextFiles: false, skills: "explicit" });
+	it.each([["linux", "Linux"], ["darwin", "macOS"]] as const)("重复预览 %s 工作区提示词使用远端平台，保留原始上下文与个人技能索引", async (platform, os) => {
+		const session = createSshSession({ ...workspace, platform }, dir, { contextFiles: false, skills: "explicit" });
 		const filePath = path.join(dir, "preview", "SKILL.md");
 		const base: BuildSystemPromptOptions = {
 			cwd: dir, selectedTools: ["skill"], customPrompt: "custom preview",
@@ -83,6 +81,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isIdle: () => true,
 			isProjectTrusted: () => false, getSystemPrompt: () => "", getSystemPromptOptions: () => base };
 		const first = await readCurrentSystemPrompt(ctx, session.prompt);
+		expect(first).toContain(`OS: ${os}\nWorkspace: ${root}`);
 		expect(first).toContain("preview: preview skill");
 		expect(first).not.toContain("host preview instruction");
 		expect(await readCurrentSystemPrompt(ctx, session.prompt)).toBe(first);
@@ -119,26 +118,27 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(await complete("completion-")).toBeNull();
 		} finally { vi.unstubAllEnvs(); }
 	});
+	it("~ 打开远端主目录", async () => {
+		const ws = await openSshWorkspace(parseSshTarget("fixture:~"));
+		try { expect(ws).toMatchObject({ platform: process.platform, root: dir }); } finally { await ws.dispose(); }
+	});
 	it("工作区按别名登录，由远端解析符号链接之后的父目录", async () => {
 		await mkdir(path.join(root, "release", "current"), { recursive: true });
 		const link = path.join(root, "active");
 		await symlink("release/current", link);
-		const ws = await openSshWorkspace(parseSshTarget(`fixture:${link}/..`));
-		try {
-			expect(ws.host).toBe("fixture");
-			expect(ws.root).toBe(path.join(root, "release"));
-		} finally { await ws.dispose(); }
+		const ws = await openSshWorkspace(parseSshTarget(`fixture:${path.relative(dir, link)}/..`));
+		try { expect(ws.root).toBe(path.join(root, "release")); } finally { await ws.dispose(); }
 	});
 	it("取消连接时终止握手并返回取消原因", async () => {
 		const controller = new AbortController();
-		const opening = openSshWorkspace({ host: "fixture", root }, controller.signal);
+		const opening = openSshWorkspace({ host: "fixture", path: root }, controller.signal);
 		controller.abort(new Error("取消打开 SSH 工作区"));
 		await expect(opening).rejects.toBe(controller.signal.reason);
 	});
 	it("远端 PATH 只有 Node.js 和 Bash 时仍可读写文件，缺少解释器则无法连接", async () => {
 		const server = await startTestSshd({ restrictPath: true });
 		const bin = path.join(server.dir, "bin");
-		const open = () => openSshWorkspace({ host: "fixture", root: server.root });
+		const open = () => openSshWorkspace({ host: "fixture", path: server.root });
 		try {
 			await mkdir(bin);
 			await symlink(process.execPath, path.join(bin, "node"));
@@ -219,7 +219,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const unavailable = path.join(dir, "not-a-temp-directory");
 		await writeFile(unavailable, "");
 		await appendFile(clientConfig, "Host fixture-log\n SetEnv TMPDIR=.\n");
-		const ws = await openSshWorkspace({ host: "fixture-log", root });
+		const ws = await openSshWorkspace({ host: "fixture-log", path: root });
 		const session = createSshSession(ws, dir, { contextFiles: false, skills: "off" });
 		const { registered, handlers } = registerExtension(sessionTools(session), { registerFlag() {} });
 		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isProjectTrusted: () => false };
@@ -322,7 +322,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await handlers.get("before_agent_start")?.({ systemPromptOptions: options }, { ...ctx, isProjectTrusted: () => true });
 			expect(registered.find(tool => tool.name === "bash")).toMatchObject({ defaultActive: true });
 			expect(registered.some(tool => tool.name === "powershell")).toBe(false);
-			expect(options.sections.cwd).toContain(`OS: Linux\nWorkspace: ${root}`);
+			expect(options.sections.cwd).toContain(`OS: ${process.platform === "darwin" ? "macOS" : "Linux"}\nWorkspace: ${root}`);
 			expect(options.sections.project_context).toMatch(/parent project instruction[\s\S]*remote project instruction/u);
 			expect(options.sections.project_context).not.toContain("shadowed project instruction");
 			expect(options.sections.project_context).toMatch(/personal instruction[\s\S]*remote project instruction/u);
@@ -341,7 +341,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(await tool("bash", { command: "cat same.txt" })).toContain("edited sentinel updated elsewhere");
 			const logged = await executeTool(registered, "bash", { command: "echo retained; exit 1" }, ctx);
 			const log: unknown = logged.details && typeof logged.details === "object" && "full_output_path" in logged.details ? logged.details.full_output_path : undefined;
-			if (typeof log !== "string" || !/^\/tmp\/opi-output-[a-zA-Z0-9]+$/u.test(log)) throw new Error("Missing remote output log");
+			if (typeof log !== "string" || path.dirname(log) !== workspace.temporaryDirectory || !/^opi-output-[a-zA-Z0-9]+$/u.test(path.basename(log))) throw new Error("Missing remote output log");
 			try { expect(await tool("read", { path: log })).toContain("retained"); } finally { await rm(log); }
 			await tool("write", { path: "new.txt", content: "created" });
 			expect(await readFile(path.join(root, "new.txt"), "utf8")).toBe("created");
@@ -390,7 +390,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		} finally { vi.unstubAllEnvs(); await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await server.close(); }
 	}, 15000);
 	it("断开工作区会终止仍在等待输入的语言服务器", async () => {
-		const ws = await openSshWorkspace({ host: "fixture", root });
+		const ws = await openSshWorkspace({ host: "fixture", path: root });
 		const channel = await ws.connectLsp({ type: "stdio", command: "bash", args: ["-c", "echo $$; exec sleep 60"] }, root);
 		let pid = 0;
 		try {
@@ -422,7 +422,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		await writeFile(file, "---\nname: review\ndescription: Review project files\n---\nUse checklist.txt");
 		await writeFile(path.join(local, "private"), "outside the skill");
 		await symlink(local, path.join(skill, "escape"));
-		const connection = await openSshWorkspace({ host: "fixture", root });
+		const connection = await openSshWorkspace({ host: "fixture", path: root });
 		const manager = SessionManager.inMemory(local);
 		const ctx = { cwd: local, isProjectTrusted: () => true, sessionManager: manager };
 		const { registered, handlers } = registerExtension(sessionTools(createSshSession(connection, local, { contextFiles: true, skills: "explicit" })), {
@@ -458,7 +458,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await writeFile(path.join(directory, "SKILL.md"), `---\nname: review\ndescription: ${note}\n---\n${note}`);
 			await writeFile(path.join(directory, "note"), note);
 		}
-		const connection = await openSshWorkspace({ host: "fixture", root: cwd });
+		const connection = await openSshWorkspace({ host: "fixture", path: cwd });
 		const sessionManager = SessionManager.inMemory(dir);
 		let trusted = false;
 		const select = vi.fn(async () => "Allow for session");
@@ -533,7 +533,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		vi.stubEnv("LANG", "C");
 		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), hasUI: false, isProjectTrusted: () => false };
 		async function open() {
-			const ws = await openSshWorkspace({ host: "fixture-env", root });
+			const ws = await openSshWorkspace({ host: "fixture-env", path: root });
 			const session = createSshSession(ws, dir, { contextFiles: false, skills: "off" });
 			const { handlers, registered } = registerExtension(sessionTools(session), { registerFlag() {},
 				getAllTools: () => [{ name: "bash", sourceInfo: { path: "<inline:tools-runtime>" } }], appendEntry() {},
@@ -575,7 +575,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		await symlink(process.execPath, path.join(venv, "bin/python"));
 		await writeFile(shellConfig, "{}");
 		vi.stubEnv("PI_SHELL_TOOLS_CONFIG", shellConfig);
-		const ws = await openSshWorkspace({ host: "fixture-model", root: workdir });
+		const ws = await openSshWorkspace({ host: "fixture-model", path: workdir });
 		const session = createSshSession(ws, dir, { contextFiles: false, skills: "off" });
 		const { handlers, registered } = registerExtension(sessionTools(session), { registerFlag() {}, appendEntry() {},
 			getAllTools: () => [{ name: "bash", sourceInfo: { path: "<inline:tools-runtime>" } }],
@@ -650,7 +650,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		expect(await command).toEqual({ exitCode: 0 });
 	});
 	it("远端连接进程退出后不重放已发出的命令", async () => {
-		const other = await openSshWorkspace({ host: "fixture", root });
+		const other = await openSshWorkspace({ host: "fixture", path: root });
 		try {
 			await expect(other.bash.exec('echo once >> journal; kill -TERM "$PPID"; sleep 3', () => {})).rejects.toThrow("outcome unknown");
 			await expect(other.native.read(`${root}/journal`)).rejects.toThrow("SSH connection closed");
@@ -658,7 +658,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		} finally { await other.dispose(); }
 	});
 	it("SSH 工作区断开时清理待提交文件并停止在途任务", async () => {
-		const other = await openSshWorkspace({ host: "fixture", root });
+		const other = await openSshWorkspace({ host: "fixture", path: root });
 		const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
 		const running = other.bash.exec("echo ready; sleep 1; touch after-disconnect", () => ready.resolve());
 		const status = expect(running).rejects.toThrow("outcome unknown");

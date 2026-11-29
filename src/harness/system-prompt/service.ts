@@ -1,6 +1,6 @@
 import { release } from "node:os";
 import { parseFrontmatter, type NormalizedBuildSystemPromptOptions as PromptOptions, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SshAgentContext } from "../subagent/types.ts";
+import type { SshWorkspace } from "../ssh/workspace.ts";
 import { loadAgentCatalog } from "../subagent/agents.ts";
 import { loadForkSystemPrompt } from "../subagent/session-context.ts";
 import { collectModelInvocableSkillIndex } from "../skill-context/loader.ts";
@@ -86,28 +86,28 @@ function formatSkillIndex(skills: SkillIndex): string {
 
 function getSystemInfo(platform: NodeJS.Platform): string {
 	if (platform === "linux") return "Linux";
-	if (platform === "darwin") return `macOS ${release().split(".")[0]}`;
+	if (platform === "darwin") return "macOS";
 	if (platform === "win32") return `Windows ${release()}`;
-	return `${platform} ${release()}`;
+	return platform;
 }
 
 function formatLocalDate(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-export async function prepareRuntimePrompt(options: PromptOptions, cwd: string, remote?: { ssh: SshAgentContext; project: RemoteProjectSkills | undefined }): Promise<PromptOptions> {
+export async function prepareRuntimePrompt(options: PromptOptions, cwd: string, remote?: { workspace: SshWorkspace; trusted: boolean; project: RemoteProjectSkills | undefined }): Promise<PromptOptions> {
 	if (process.env.PI_SUBAGENT_FORK === "1") {
 		const file = process.env.PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE;
 		if (!file) throw new Error("fork setup error: PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE is unavailable");
 		// fork 必须逐字继承父请求，不按子进程环境重建指令。
 		return { ...options, forceSystemPrompt: await loadForkSystemPrompt(file) };
 	}
-	const platform = remote ? "linux" : process.platform;
+	const platform = remote?.workspace.platform ?? process.platform;
 	if (process.env.PI_SUBAGENT_CHILD === "1") return promptOptions(options, subagentRole(options), [], platform);
 	const extraSections: Record<string, string> = {};
 	if (options.selectedTools.includes("subagent")) {
-		const { agents } = await loadAgentCatalog(cwd, remote?.ssh);
+		const { agents } = await loadAgentCatalog(cwd, remote);
 		if (agents.length > 0) extraSections.subagents = agents.map((agent) => `- ${agent.name}: ${agent.description}`).join("\n");
 	}
-	return promptOptions(options, mainRole(options), collectModelInvocableSkillIndex(options.skills, remote?.project, remote?.ssh.trusted), platform, extraSections);
+	return promptOptions(options, mainRole(options), collectModelInvocableSkillIndex(options.skills, remote?.project, remote?.trusted), platform, extraSections);
 }

@@ -4,7 +4,8 @@ import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import { BoundedFileReadError } from "../filesystem/kernel/read-bounded-file.ts";
 import { readProjectResourceText } from "../prompt-resources/project-text.ts";
 import path from "node:path";
-import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import { findAncestorDirectory, projectAgentsDir } from "../resource-paths.ts";
+import { getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import type { AgentDefinition, AgentDiscovery, SshAgentContext, SubagentConfig, SubagentSource } from "./types.ts";
 import { loadSubagentConfig } from "./config.ts";
 
@@ -23,7 +24,7 @@ export async function discoverAgents(cwd: string, config: SubagentConfig, ssh?: 
 	const fs = ssh?.workspace.native ?? local;
 	const paths = ssh ? path.posix : path;
 	const projectDir = config.allowProjectAgents && (!ssh || ssh.trusted)
-		? await findAncestorDirectory(ssh?.workspace.root ?? cwd, paths.join(CONFIG_DIR_NAME, "agents"), fs, paths) : undefined;
+		? await findAncestorDirectory(ssh?.workspace.root ?? cwd, projectAgentsDir, fs, paths) : undefined;
 	const userAgents = await loadAgentsFromDir(userAgentsDir, "user", config, warnings, local, path);
 	const projectAgents = projectDir === undefined ? [] : await loadAgentsFromDir(projectDir, "project", config, warnings, fs, paths);
 
@@ -151,18 +152,6 @@ function parseTools(value: unknown, defaults: string[], filePath: string): strin
 	if (tools.some((tool) => /\s/.test(tool))) throw new Error(`tools contains an invalid name in ${filePath}.`);
 	if (new Set(tools).size !== tools.length) throw new Error("tools must not contain duplicates.");
 	return tools;
-}
-
-export async function findAncestorDirectory(cwd: string, directory: string, fs: NativeFileSystem, paths: typeof path.posix): Promise<string | undefined> {
-	for (let dir = paths.resolve(cwd); ; dir = paths.dirname(dir)) {
-		const candidate = paths.join(dir, directory);
-		try {
-			if ((await fs.stat(candidate)).kind === "directory") return candidate;
-		} catch (error) {
-			if (!isNativeError(error, "not-found") && !isNativeError(error, "not-directory")) throw error;
-		}
-		if (paths.dirname(dir) === dir) return undefined;
-	}
 }
 
 function optionalString(value: unknown, field: string): string | undefined {

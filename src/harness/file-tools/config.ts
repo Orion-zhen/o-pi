@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { remoteFileToolsConfigPath } from "../resource-paths.ts";
 import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import { readProjectResourceText } from "../prompt-resources/project-text.ts";
@@ -69,24 +69,15 @@ export class FileToolsConfigProvider {
 }
 
 async function remoteProjectConfig(fs: NativeFileSystem, cwd: string): Promise<RawFileToolsConfig | undefined> {
-	for (let dir = cwd; ; dir = posix.dirname(dir)) {
-		try {
-			await fs.stat(posix.join(dir, ".pi"));
-		} catch (error) {
-			if (!isNativeError(error, "not-found")) throw error;
-			if (dir === "/") return;
-			continue;
-		}
-		const path = posix.join(dir, ".pi/configs/file-tools.jsonc");
-		try {
-			const text = await readProjectResourceText(fs, await fs.realpath(path));
-			const value = parseConfig(text, "file-tools project", path, "project");
-			validateConfigLayer(CONFIG_DEFINITIONS.fileTools, { kind: "project", path, value });
-			return value as RawFileToolsConfig;
-		} catch (error) {
-			if (!isNativeError(error, "not-found")) throw error;
-			return;
-		}
+	const path = await remoteFileToolsConfigPath(cwd, fs);
+	if (!path) return;
+	try {
+		const text = await readProjectResourceText(fs, await fs.realpath(path));
+		const value = parseConfig(text, "file-tools project", path, "project");
+		validateConfigLayer(CONFIG_DEFINITIONS.fileTools, { kind: "project", path, value });
+		return value as RawFileToolsConfig;
+	} catch (error) {
+		if (!isNativeError(error, "not-found")) throw error;
 	}
 }
 

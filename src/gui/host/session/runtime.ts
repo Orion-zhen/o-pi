@@ -7,8 +7,6 @@ import {
 	createAgentSessionFromServices,
 	AgentSessionRuntime,
 	getAgentDir,
-	hasTrustRequiringProjectResources,
-	ProjectTrustStore,
 	type SessionManager,
 	SettingsManager,
 	resolveModelScopeWithDiagnostics,
@@ -17,7 +15,7 @@ import {
 	type SessionStartEvent,
 	type CreateAgentSessionRuntimeFactory,
 } from "@earendil-works/pi-coding-agent";
-import { resolveProjectTrusted } from "./project-trust.ts";
+import type { GuiProjectTrust } from "./project-trust.ts";
 import { createGuiExtensions, type GuiExtensionBindings } from "./extensions.ts";
 import type { GuiModelScope } from "./models.ts";
 import type { GuiModel } from "../../shared/protocol/state.ts";
@@ -26,41 +24,27 @@ EventEmitter.defaultMaxListeners = 20;
 
 export async function createGuiRuntime(
 	cwd: string,
-	bindings: GuiExtensionBindings & { projectTrust: Map<string, boolean> },
+	bindings: GuiExtensionBindings & { projectTrust: GuiProjectTrust },
 	sessionManager: SessionManager,
 	initialEvent: SessionStartEvent,
 	cachedScope: string[] | undefined,
 	modelScope: GuiModelScope,
 ) {
-	const { dialogs, projectTrust: decisions } = bindings;
+	const { dialogs, projectTrust } = bindings;
 	const agentDir = getAgentDir();
-	const trust = new ProjectTrustStore(agentDir);
 	const factory: CreateAgentSessionRuntimeFactory = async ({ cwd, sessionManager, sessionStartEvent }) => {
 		const diagnostics: AgentSessionRuntimeDiagnostic[] = [];
-		const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+		const known = await projectTrust.known(cwd);
+		const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: known ?? false });
 		const services = await createAgentSessionServices({
 			cwd,
 			agentDir,
 			settingsManager,
 			resourceLoaderOptions: { extensionFactories: createGuiExtensions(bindings), ...(bindings.ssh && { noContextFiles: true }) },
-			resourceLoaderReloadOptions: {
-				resolveProjectTrust: async ({ extensionsResult }) => {
-					const cached = decisions.get(cwd);
-					if (cached !== undefined) return cached;
-					const trusted = await resolveProjectTrusted({
-						cwd,
-						...(bindings.ssh && { sshLabel: `${bindings.ssh.workspace.host}:${bindings.ssh.workspace.root}` }),
-						trustStore: trust,
-						defaultProjectTrust: settingsManager.getDefaultProjectTrust(),
-						extensionsResult,
-						projectTrustContext: { cwd, mode: "print", hasUI: true, ui: dialogs.context() },
-						onExtensionError: (message) => diagnostics.push({ type: "warning", message }),
-					});
-					// 与原生入口一致，只缓存需要信任决策的项目。
-					if (hasTrustRequiringProjectResources(cwd)) decisions.set(cwd, trusted);
-					return trusted;
-				},
-			},
+			...(known === undefined && { resourceLoaderReloadOptions: {
+				resolveProjectTrust: ({ extensionsResult }) => projectTrust.decide(cwd, settingsManager.getDefaultProjectTrust(), extensionsResult,
+					message => diagnostics.push({ type: "warning", message })),
+			} }),
 		});
 		const defaultPatterns = settingsManager.getGlobalSettings().enabledModels ?? [];
 		const patterns = cachedScope ?? settingsManager.getEnabledModels() ?? [];

@@ -1,6 +1,6 @@
 # 通过 SSH 操作远端项目
 
-在本机运行 `opi`，直接编辑和测试远端 Linux 项目。本机无需克隆仓库，远端无需安装 opi。Linux、macOS 和原生 Windows 都使用系统 OpenSSH 客户端，不需要 WSL。
+在本机运行 `opi`，直接编辑和测试 Linux 或 macOS 主机上的项目。本机无需克隆仓库，远端无需安装 opi。Linux、macOS 和原生 Windows 都使用系统 OpenSSH 客户端，不需要 WSL。
 
 ## 准备 SSH 连接
 
@@ -14,7 +14,7 @@ Host devbox
 
 如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。
 
-先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证，且非交互会话的 `PATH` 中必须有 `node` 和 `bash`。在本机验证：
+先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证。远端非交互会话的 `$HOME` 必须是绝对路径，`PATH` 中必须有 `node` 和 `bash`。在本机验证：
 
 ```bash
 ssh -o BatchMode=yes devbox node --version
@@ -23,15 +23,17 @@ ssh -o BatchMode=yes devbox bash --version
 
 ## 打开项目
 
-在 Web 或 Desktop 中，点开工作区选择器，选择“远程”→“连接 SSH 工作区…”，在“主机名”中填入 `devbox`，在“远端路径”中填入 `/srv/app`，然后点击“连接”。路径留空时打开远端用户的主目录。也可以用 `opi-web --cwd ssh://devbox/srv/app` 或 `opi-desktop --workspace ssh://devbox/srv/app` 直接打开项目。省略 `/srv/app` 时使用远端主目录。Web 使用运行 opi-web 的机器的 SSH 配置。界面与文件预览见[工作区与文件](../reference/gui/workspace.md)。
+连接时，路径留空或填 `~` 都会打开远端登录用户的主目录。`repo/o-pi` 和 `~/repo/o-pi` 都指向远端的 `$HOME/repo/o-pi`。以 `/` 开头的是绝对路径，例如 `/srv/app`。
+
+在 Web 或 Desktop 中，打开工作区选择器，选择“远程”→“连接 SSH 工作区…”。在“主机名”中填入 `devbox`，在“远端路径”中填入 `repo/o-pi`，然后点击“连接”。也可以用 `opi-web --cwd ssh://devbox:repo/o-pi` 或 `opi-desktop --workspace ssh://devbox:repo/o-pi` 打开同一项目。`ssh://devbox/srv/app` 仍指向绝对路径 `/srv/app`。Web 使用运行 opi-web 的机器的 SSH 配置。界面与文件预览见[工作区与文件](../reference/gui/workspace.md)。
 
 在 CLI 中运行：
 
 ```bash
-opi --ssh devbox:/srv/app
+opi --ssh devbox:repo/o-pi
 ```
 
-将 `/srv/app` 换成远端项目的绝对路径。只运行 `opi --ssh devbox` 会打开远端用户的主目录。TUI 会显示主机别名和工作目录。可以输入 `!pwd` 核对位置，再让模型读写文件或运行测试。项目依赖和测试命令都需要在远端安装。
+只运行 `opi --ssh devbox` 会打开远端用户的主目录。TUI 会显示主机别名和工作目录。可以输入 `!pwd` 核对位置，再让模型读写文件或运行测试。项目依赖和测试命令都需要在远端安装。
 
 模型凭据和审批留在本机。信任远端项目后，opi 才会读取项目指令并发现项目技能。第三方扩展仍可访问本机文件，只启用你信任的扩展。
 
@@ -40,7 +42,7 @@ opi --ssh devbox:/srv/app
 要恢复某次会话，可复制 TUI 退出时打印的命令（Windows 上可粘贴到 PowerShell）。要继续同一工作区最近的会话，也可以运行：
 
 ```bash
-opi --ssh devbox:/srv/app --continue
+opi --ssh devbox:repo/o-pi --continue
 ```
 
 如果写文件或执行命令时断线，先检查远端结果再决定是否重试。opi 不会自动重放写入，也不会改在本机执行。

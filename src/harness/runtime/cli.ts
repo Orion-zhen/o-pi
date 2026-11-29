@@ -31,6 +31,6 @@ export async function runPiCli(loadExtensions: LoadExtensions): Promise<void> {
 		}
 		return;
 	}
-	if (parsed.help) console.log(`  --ssh ${SSH_TARGET_SYNTAX}   Use an OpenSSH host alias (default: remote $HOME)`);
+	if (parsed.help) console.log(`  --ssh ${SSH_TARGET_SYNTAX}   Use an OpenSSH host alias (paths relative to remote $HOME unless absolute)`);
 	await main(args, { extensionFactories: parsed.noExtensions ? [] : await loadExtensions({ startup: parsed }) });
 }

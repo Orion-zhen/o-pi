@@ -160,7 +160,7 @@ export class GuiSession {
 		const initialize = async () => {
 			const manager = this.manager ?? this.readManager();
 			const remote = takeRemote?.() ?? (this.target && await connectWorkspace(this.target, context.commandController.signal));
-			if (remote && remote.root !== this.target?.root) { await remote.dispose(); throw new Error("SSH 工作区路径已变化，请重新连接。"); }
+			if (remote && remote.root !== this.target?.path) { await remote.dispose(); throw new Error("SSH 工作区路径已变化，请重新连接。"); }
 			const execution = await GuiExecution.create(context, manager, this.cwd, { approvalStore: this.approvalStore, trust: this.projectTrust }, client, { event: this.startEvent, models: this.scopedModels }, remote);
 			// 退出中的启动正常结算，但不重新挂载正在释放的资源。
 			if (!this.closed) {

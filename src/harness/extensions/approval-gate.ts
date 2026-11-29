@@ -25,6 +25,7 @@ import { isFailed } from "../file-tools/shared/result.ts";
 import type { Askpass } from "../shell-runtime/askpass.ts";
 
 interface ApprovalWorkspace extends RemoteShellWorkspace, RemoteApprovalPaths {
+	readonly platform: NodeJS.Platform;
 	readonly bash: SshWorkspace["bash"];
 	readonly label: string;
 	readonly files: SshFileRoutes;

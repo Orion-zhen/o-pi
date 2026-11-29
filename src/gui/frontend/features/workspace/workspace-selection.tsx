@@ -5,6 +5,7 @@ import { FolderOpen, Search } from "lucide-react";
 import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { DesktopBridge } from "../../../shared/protocol/desktop.ts";
 import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
+import { formatSshLocation } from "../../../../harness/ssh/target.ts";
 import { isSshLocation } from "../../../shared/workspace-location.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
@@ -111,12 +112,12 @@ function SshForm({ disabled, pending, connect }: { disabled: boolean; pending: b
 	const [host, setHost] = useState("");
 	const [path, setPath] = useState("");
 	const label = pending ? "正在连接…" : "连接";
-	return <form className="workspace-ssh-form grid gap-2" onSubmit={event => { event.preventDefault(); connect(`ssh://${host}${path}`); }}>
+	return <form className="workspace-ssh-form grid gap-2" onSubmit={event => { event.preventDefault(); connect(formatSshLocation(host, path)); }}>
 		<label className="grid gap-1 text-sm">主机名
 			<Input autoFocus required placeholder="devbox" pattern={String.raw`\w[\w.\-]*`} value={host} onChange={event => setHost(event.target.value)} />
 		</label>
 		<label className="grid gap-1 text-sm">远端路径
-			<Input placeholder="/srv/app" pattern={String.raw`/[^\0\r\n]*`} value={path} onChange={event => setPath(event.target.value)} />
+			<Input placeholder="~/repo/o-pi" value={path} onChange={event => setPath(event.target.value)} />
 		</label>
 		<Button type="submit" disabled={disabled || !host}><Crossfade value={label}>{label}</Crossfade></Button>
 	</form>;

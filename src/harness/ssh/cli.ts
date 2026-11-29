@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { getAgentDir, main, parseArgs, SessionManager, type Args, type InlineExtension } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, main, parseArgs, SessionManager, type Args, type ExtensionContext, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { isLocalPath, resolvePath } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/paths.js";
 import { createSshSession } from "../extensions/ssh-workspace.ts";
 import { registerWorkspaceTools, WORKSPACE_TOOLS } from "../extensions/workspace-tools.ts";
@@ -8,6 +8,7 @@ import type { LoadExtensions } from "../runtime/cli.ts";
 import { stageCliFiles } from "./cli-files.ts";
 import { isSshSessionCwd } from "./session-cwd.ts";
 import { prepareSshSessionDir } from "./session-dir.ts";
+import { syncSshTrustResources } from "./trust-resources.ts";
 import { parseSshTarget, SSH_TARGET_SYNTAX } from "./target.ts";
 import { openSshWorkspace, type SshWorkspace } from "./workspace.ts";
 
@@ -87,6 +88,23 @@ async function runWorkspaceSession(workspace: SshWorkspace, localState: string, 
 			registerWorkspaceTools({ ...pi, registerTool(tool) { pi.registerTool({ ...tool, defaultActive: false }); } }, session);
 		} }] : await loadExtensions({ startup: parsed, ssh: session });
 		if (attachments) factories.unshift(attachments.extension);
+		if (parsed.projectTrustOverride === undefined) {
+			const syncTrust = async () => syncSshTrustResources(localState, await workspace.hasTrustResources());
+			await syncTrust();
+			factories.push({ name: "ssh-project-trust", factory(pi) {
+				const beforeSwitch = async (_event: unknown, ctx: ExtensionContext) => {
+					try { await syncTrust(); }
+					catch (error) {
+						ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+						return { cancel: true };
+					}
+				};
+				pi.on("session_before_switch", beforeSwitch);
+				pi.on("session_before_fork", beforeSwitch);
+				// 只有 TUI 会在原地重载后检查是否保存隐式信任。
+				pi.on("session_shutdown", async (event, ctx) => { if (event.reason === "reload" && ctx.mode === "tui") await syncTrust(); });
+			} });
+		}
 		factories.push(tui.extension);
 		await main(["--no-context-files", "--session-dir", localState, ...args], { extensionFactories: factories });
 	} finally {

@@ -29,7 +29,7 @@ const shellParameters = Type.Object(
 );
 
 interface ShellWorkspace extends RemoteShellWorkspace {
-	readonly platform: "linux";
+	readonly platform: NodeJS.Platform;
 }
 
 export default function shellTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink, workspace?: ShellWorkspace): void {

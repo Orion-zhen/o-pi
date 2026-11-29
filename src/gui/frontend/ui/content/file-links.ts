@@ -16,7 +16,7 @@ function segments(value: string): string[] | undefined {
 }
 
 export function fileLinkPath(href: string, cwd: string): string | undefined {
-	cwd = sshLocation(cwd)?.root ?? cwd;
+	cwd = sshLocation(cwd)?.path ?? cwd;
 	let target = href.trim();
 	if (!target || /^[#?]/.test(target) || /^(?:\/\/|\\\\)/.test(target)) return;
 	const windows = /^[a-z]:[/\\]/i.test(cwd);

@@ -2,7 +2,7 @@ import { sshLocation } from "../../../shared/workspace-location.ts";
 
 export function workspaceLabel(cwd: string): string {
 	const ssh = sshLocation(cwd);
-	if (ssh) return `${ssh.host}:${ssh.root?.split("/").filter(Boolean).at(-1) ?? "/"}`;
+	if (ssh) return `${ssh.host}:${ssh.path.split("/").filter(Boolean).at(-1) ?? "/"}`;
 	return cwd.split(/[/\\]/).filter(Boolean).at(-1) ?? cwd;
 }
 
