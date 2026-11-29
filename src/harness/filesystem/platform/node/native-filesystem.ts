@@ -20,21 +20,22 @@ import {
 	NativeFileSystemError, type NativeAtomicReplaceOptions, type NativeDirectoryEntry, type NativeFileSystem,
 	type NativeMetadata, type NativeOpenFile, type NativeOperationOptions, type NativePathKind,
 } from "../../contracts/native.ts";
+import { embeddedDocument, requireWritablePath } from "./embedded-documents.ts";
 
 const WINDOWS_IO_ATTEMPTS = 6;
 const WINDOWS_TRANSIENT_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
 
 export class NodeNativeFileSystem implements NativeFileSystem {
 	async lstat(pathname: string, options: NativeOperationOptions = {}): Promise<NativeMetadata> {
-		return runNative("lstat", pathname, options.signal, async () => metadataFromStats(await lstat(pathname, { bigint: true })));
+		return runNative("lstat", pathname, options.signal, async () => metadataFromStats(await lstat(pathname, { bigint: true }), pathname));
 	}
 
 	async stat(pathname: string, options: NativeOperationOptions = {}): Promise<NativeMetadata> {
-		return runNative("stat", pathname, options.signal, async () => metadataFromStats(await stat(pathname, { bigint: true })));
+		return runNative("stat", pathname, options.signal, async () => metadataFromStats(await stat(pathname, { bigint: true }), pathname));
 	}
 
 	async realpath(pathname: string, options: NativeOperationOptions = {}): Promise<string> {
-		return runNative("realpath", pathname, options.signal, () => realpath(pathname));
+		return runNative("realpath", pathname, options.signal, async () => embeddedDocument(pathname) !== undefined ? pathname : realpath(pathname));
 	}
 
 	async readdir(pathname: string, options: NativeOperationOptions = {}): Promise<readonly NativeDirectoryEntry[]> {
@@ -53,6 +54,9 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 	}
 
 	async open(pathname: string, options: NativeOperationOptions = {}): Promise<NativeOpenFile> {
+		const document = embeddedDocument(pathname);
+		if (document === null) throw new NativeFileSystemError("is-directory", "open", pathname);
+		if (document !== undefined) return openEmbeddedDocument(pathname, document, await this.lstat(pathname, options));
 		return runNative("open", pathname, options.signal, async () => {
 			const before = await lstat(pathname, { bigint: true });
 			const beforeMetadata = metadataFromStats(before);
@@ -84,6 +88,7 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 		options: NativeAtomicReplaceOptions<TCommit>,
 	): Promise<TCommit> {
 		return await runNative("atomic-replace", pathname, options.signal, async () => {
+			requireWritablePath(pathname, "atomic-replace");
 			const temporary = await createTemporaryFile(pathname, options.mode);
 			try {
 				try {
@@ -110,9 +115,22 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 
 	async mkdirParents(pathname: string, options: NativeOperationOptions = {}): Promise<void> {
 		await runNative("mkdir", pathname, options.signal, async () => {
+			requireWritablePath(pathname, "mkdir");
 			await mkdir(pathname, { recursive: true });
 		}, false);
 	}
+}
+
+function openEmbeddedDocument(pathname: string, blob: Blob, metadata: NativeMetadata): NativeOpenFile {
+	return {
+		metadata,
+		read: (buffer, offset, length, position, { signal } = {}) => runNative("read", pathname, signal, async () => {
+			const bytes = new Uint8Array(await blob.slice(position, position + length).arrayBuffer());
+			buffer.set(bytes, offset);
+			return bytes.length;
+		}),
+		async close() {},
+	};
 }
 
 class NodeNativeOpenFile implements NativeOpenFile {
@@ -219,8 +237,9 @@ function metadataFromStats(info: {
 	size: bigint;
 	mtimeMs: bigint;
 	ctimeMs: bigint;
-}): NativeMetadata {
-	const identity = `${info.dev}:${info.ino}`;
+}, pathname?: string): NativeMetadata {
+	// Bun 内嵌条目的 dev 和 ino 均为 0，按路径区分搜索快照。
+	const identity = pathname !== undefined && embeddedDocument(pathname) !== undefined ? pathname : `${info.dev}:${info.ino}`;
 	return {
 		kind: info.isSymbolicLink() ? "symlink" : info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
 		sizeBytes: Number(info.size),

@@ -2,7 +2,9 @@ import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { installationRoot } from "../runtime/paths.ts";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import { binaryResourceDir, installationRoot } from "../runtime/paths.ts";
 import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 
@@ -10,6 +12,12 @@ export type Askpass = (retry: boolean, signal: AbortSignal) => Promise<string | 
 
 export function withAskpass(operations: BashOperations, ask: Askpass): BashOperations {
 	return { async exec(command, cwd, options) {
+		// sudo 在 Bun 进程外执行助手，不能使用二进制内的虚拟路径。
+		const source = path.join(installationRoot(), "assets/sudo-askpass.sh");
+		await using directory = binaryResourceDir && process.versions.bun
+			? await fs.mkdtempDisposable(path.join(os.tmpdir(), "opi-askpass-")) : undefined;
+		const helper = directory ? path.join(directory.path, "sudo-askpass") : source;
+		if (directory) await fs.writeFile(helper, await fs.readFile(source), { mode: 0o700 });
 		const key = randomBytes(32).toString("hex");
 		const lifetime = new AbortController();
 		let pending = false;
@@ -32,7 +40,7 @@ export function withAskpass(operations: BashOperations, ask: Askpass): BashOpera
 		try {
 			const { port } = server.address() as AddressInfo;
 			return await operations.exec(command, cwd, { ...options, env: { ...options.env,
-				SUDO_ASKPASS: path.join(installationRoot(), "assets/sudo-askpass"), OPI_ASKPASS_RUNTIME: process.execPath,
+				SUDO_ASKPASS: helper, OPI_ASKPASS_RUNTIME: process.execPath,
 				OPI_ASKPASS_PORT: String(port), OPI_ASKPASS_KEY: key,
 			} });
 		} finally {

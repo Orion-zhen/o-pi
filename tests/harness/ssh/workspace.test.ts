@@ -1,5 +1,5 @@
 import { fileConfig } from "../../helpers/file-config.ts";
-import { appendFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, appendFile, copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createEventBus, createExtensionRuntime, SessionManager, type BuildSystemPromptOptions, type UserBashEventResult } from "@earendil-works/pi-coding-agent";
 import { loadExtensionFromFactory } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js";
@@ -180,6 +180,19 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await rm(path.join(bin, "opi-remote-worker"));
 			await expect(open()).rejects.toThrow(/opi-remote-worker/);
 		} finally { await server.dispose(); }
+	});
+	it("worker 不解包资源目录也能解析 TypeScript 和渲染 PDF", async () => {
+		await writeFile(path.join(root, "syntax.ts"), "export function greeting() { return 'hello'; }\n");
+		await copyFile(new URL("../file-tools/fixtures/read/two-page.pdf", import.meta.url), path.join(root, "two-page.pdf"));
+		const files = workspace.fileTools();
+		try {
+			const options = { sessionId: "assets", trustedRemote: false, config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
+			expect(await files.execute(["grep", { path: ["syntax.ts"], mode: "regex", query: "greet.ng" }], options))
+				.toMatchObject({ regions: [{ kind: "function", symbol: "greeting" }] });
+			expect(await files.execute(["read", { path: "two-page.pdf", pages: "1" }], options))
+				.toMatchObject({ total_pages: 2, pages: [{ image: { mime_type: "image/png", data: expect.stringMatching(/^iVBORw0KGgo/) } }] });
+			await expect(access(path.join(dir, ".pi/cache/opi"))).rejects.toMatchObject({ code: "ENOENT" });
+		} finally { await files.dispose(); }
 	});
 	it("跨多帧读取二进制文件，Bash 的标准输出和错误输出保持顺序", async () => {
 		const bytes = Buffer.alloc(600000);

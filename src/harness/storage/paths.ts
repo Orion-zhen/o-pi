@@ -1,7 +1,6 @@
 import os from "node:os";
 import path from "node:path";
 
-// 解包入口也使用这些路径，不能提前加载依赖解包资源的 SDK。
 const storageDirectory = () => path.join(os.homedir(), ".pi");
 const userCacheDirectory = () => path.join(storageDirectory(), "cache");
 export const resourceCacheDirectory = () => path.join(userCacheDirectory(), "opi");

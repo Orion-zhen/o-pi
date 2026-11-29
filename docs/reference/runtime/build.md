@@ -27,7 +27,7 @@ Mermaid 解析器的内部转导出合并为一个按需加载块。共享依赖
 
 ## 交叉编译
 
-`--target <平台>` 的可选值如下。SSH worker 仅支持 Linux 和 macOS。
+`--target <平台>` 的可选值如下。
 
 | 系统 | x64 | arm64 |
 | --- | --- | --- |
@@ -60,15 +60,11 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 
 ## 内嵌资源
 
-TUI 和 Web 包含 Bun 运行时、默认配置、schema、Pi 主题与文档、PDF 字体、WASM 和平台原生模块。首次启动提取到：
+TUI、Web 和 SSH worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。TUI 和 Web 也从二进制读取 Pi 主题、文档和 HTML 导出模板。Web 直接提供内嵌的前端文件。
 
-```text
-~/.pi/cache/opi/<内容哈希>/
-```
+本地会话的文件工具可以按提示中的路径读取内嵌文档，例如 `pi/docs/codemode.md`，也可以列出和搜索内嵌文档与示例。这些路径只读，不能交给外部 shell 当作安装目录。
 
-提取采用临时目录和原子重命名，可供并发启动复用。删除缓存后，下次启动会重建。
-
-SSH worker 在远端使用同样的缓存机制解包文件工具所需的语法、媒体资源和原生模块。无需上传资源目录。
+Bun 负责加载原生模块。在 Linux 上，加载 `.node` 文件时 Bun 会将其写入临时目录。Unix 上的 `sudo` 不能执行二进制内的脚本。TUI 和 Web 仅在使用 sudo 密码助手时将脚本写入私有临时目录，命令结束后删除。
 
 Desktop 包含 Electron 和应用资源，worker 与需要直接访问的原生资源按打包规则解包。
 

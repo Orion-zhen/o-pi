@@ -3,7 +3,7 @@ import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { createCanvas } from "@napi-rs/canvas";
 import { execFile } from "node:child_process";
 import { constants, writeFileSync } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -559,12 +559,33 @@ describe("standalone opi CLI", () => {
 			.rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("external-fixture-failed") });
 	});
 
-	it("并发首次启动原子发布同一个完整资源目录", async () => {
-		const results = await Promise.allSettled(Array.from({ length: 4 }, () => run(["--help"])));
-		for (const result of results) if (result.status === "rejected") throw result.reason;
-		const directories = await readdir(path.join(temp.path, ".pi", "cache", "opi"));
-		expect(directories).toHaveLength(1);
-		expect(directories[0]).toMatch(/^[a-f0-9]{64}$/);
+	it("codemode 按提示路径只读访问内嵌文档，不解包到用户缓存", async () => {
+		await writeFile(path.join(agentDir, "configs/file-tools.jsonc"), '{"blocked_path":["providers.md"]}');
+		respond = ({ tools, messages }) => {
+			if (messages.some(message => message.role === "tool")) return { text: "done" };
+			const description = tools?.find(tool => tool.function.name === "codemode")?.function.description;
+			const doc = description?.match(/Read ([^\n]+?codemode\.md) first\./)?.[1];
+			if (!doc) throw new Error("codemode 未提供文档路径");
+			return { tool: "codemode", args: { code: `
+				const path = ${JSON.stringify(doc)};
+				text(await tools.read({path, lines: "1-2"}));
+				const hits = await tools.grep({path: [${JSON.stringify(path.dirname(doc))}], glob: "{codemode,cli}.md", mode: "regex", query: "^# "});
+				text("Matched documents: " + new Set(hits.regions.map(region => region.path)).size);
+				await Promise.allSettled([tools.write({path, content: "replacement"}),
+					tools.read({path: ${JSON.stringify(path.join(path.dirname(doc), "providers.md"))}})]);
+			` } };
+		};
+		const events = await runJson(["--tools", "read,grep,write,codemode"]);
+		const [result] = toolResults(events);
+		expect(result).toMatchObject({ isError: false });
+		const output = JSON.stringify(result?.content);
+		expect(output).toContain("# Codemode");
+		expect(output).toContain("Matched documents: 2");
+		const failures = events.filter(event => event.type === "tool_execution_end" && event.isError === true);
+		for (const [tool, code] of [["write", "ACCESS_DENIED"], ["read", "PROTECTED_PATH"]]) {
+			expect(failures.find(event => event.toolName === tool)).toMatchObject({ result: { details: { error: { code } } } });
+		}
+		await expect(access(path.join(temp.path, ".pi/cache/opi"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
 	it.skipIf(process.platform !== "linux")("真实终端从无外部扩展启动，/reload 加载新增扩展", async () => {

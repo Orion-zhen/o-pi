@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
 import type { SettingsManager } from "@earendil-works/pi-coding-agent";
@@ -14,7 +14,7 @@ async function sdkVersions() {
 
 test.describe("更新日志", () => {
 
-	for (const collapsed of [false, true]) test(`启动日志内联展示、折叠和已读持久化 (${collapsed})`, async ({ gui: { page }, workspace: { agentDir } }, info) => {
+	for (const collapsed of [false, true]) test(`启动日志内联展示、折叠和已读持久化 (${collapsed})`, async ({ gui: { page }, workspace: { agentDir, home } }, info) => {
 		const file = path.join(agentDir, "settings.json");
 		const stored = async (): Promise<Settings> => JSON.parse(await readFile(file, "utf8"));
 		const { current, previous } = await sdkVersions();
@@ -30,6 +30,7 @@ test.describe("更新日志", () => {
 		});
 		await page.reload();
 		await expect(notice).toBeVisible();
+		await expect(access(path.join(home, ".pi/cache/opi"))).rejects.toMatchObject({ code: "ENOENT" });
 		const toggle = notice.getByRole("button");
 		await expect(toggle).toHaveAttribute("aria-expanded", String(!collapsed));
 		await expect(page.getByRole("dialog")).toHaveCount(0);
