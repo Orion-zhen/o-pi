@@ -1,8 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { completeSshPaths } from "../../../harness/ssh/path-completion.ts";
-import { canReferenceFile } from "../../shared/file-reference.ts";
-import type { Worktree } from "../workspace/workspace-path.ts";
 import { createWorkspaceManager, isSshHistoryDir, storedWorkspace, type WorkspaceLocation } from "../workspace/location.ts";
 import { exportDirectoryPrefix } from "../../../harness/storage/paths.ts";
 import { retainStoragePath } from "../../../harness/storage/active.ts";
@@ -14,22 +11,6 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
-
-export async function completeFiles(cwd: Worktree, prefix: string): Promise<string[]> {
-	if ("host" in cwd) return (await completeSshPaths(cwd, prefix, canReferenceFile)).map(item => item.value);
-	const directory = prefix.endsWith("/") ? prefix : path.dirname(prefix);
-	const base = prefix.endsWith("/") ? "" : path.basename(prefix);
-	const entries = await cwd.native.readdir(path.resolve(cwd.root, directory));
-	const parent = directory === "." ? "" : directory.endsWith("/") ? directory : `${directory}/`;
-	const files: string[] = [];
-	for (const entry of entries) {
-		if (!entry.name.startsWith(base)) continue;
-		const candidate = parent + entry.name + (entry.kind === "directory" ? "/" : "");
-		if (canReferenceFile(candidate)) files.push(candidate);
-		if (files.length === 100) break;
-	}
-	return files;
-}
 
 export async function exportSession(
 	session: AgentSession,

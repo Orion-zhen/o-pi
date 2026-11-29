@@ -7,6 +7,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `bun run build` | 构建 TUI、Web、Desktop |
+| `bun run build:remote-worker` | Linux 或 macOS 的 SSH 工作区单文件程序，见[部署步骤](../../guides/ssh-workspace.md#构建并安装-worker) |
 | `bun run build:tui` | TUI 单文件程序 |
 | `bun run build:web` | Web 单文件程序和内嵌前端 |
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
@@ -16,7 +17,7 @@
 
 默认构建时，每个应用只清理自己的 `dist/<应用>/`。指定 `--target` 时只清理 `dist/<平台>/<应用>/`，保留其他平台和默认构建的产物。同一次构建的 Web 和 Desktop 共用一次 Vite 构建，结束时删除临时资源。
 
-TUI 和 Web 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
+TUI、Web 和 SSH worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
 
 ## 前端分块
 
@@ -26,7 +27,7 @@ Mermaid 解析器的内部转导出合并为一个按需加载块。共享依赖
 
 ## 交叉编译
 
-`--target <平台>` 适用于三端，可选值：
+`--target <平台>` 的可选值如下。SSH worker 仅支持 Linux 和 macOS。
 
 | 系统 | x64 | arm64 |
 | --- | --- | --- |
@@ -42,9 +43,9 @@ bun run build:desktop --target windows-x64
 bun run build --target darwin-arm64
 ```
 
-指定 `--target` 且未指定应用时构建 TUI 和 Web，构建 Desktop 需显式指定应用。即使目标平台与本机相同，指定参数后也使用 `dist/<平台>/<应用>/` 输出目录。
+指定 `--target` 且未指定应用时构建 TUI 和 Web，构建 Desktop 或 SSH worker 需显式指定目标。即使目标平台与本机相同，指定参数后也使用 `dist/<平台>/<应用>/` 输出目录。
 
-TUI 和 Web 使用 Bun 原生的 `compile.target`。Windows 文件名带 `.exe`，其他平台不带扩展名。Bun 按需下载并缓存目标运行时。
+TUI、Web 和 SSH worker 使用 Bun 原生的 `compile.target`。Windows 文件名带 `.exe`，其他平台不带扩展名。Bun 按需下载并缓存目标运行时。
 
 Desktop 使用 electron-builder 按目标系统和架构打包：
 
@@ -66,6 +67,8 @@ TUI 和 Web 包含 Bun 运行时、默认配置、schema、Pi 主题与文档、
 ```
 
 提取采用临时目录和原子重命名，可供并发启动复用。删除缓存后，下次启动会重建。
+
+SSH worker 在远端使用同样的缓存机制解包文件工具所需的语法、媒体资源和原生模块。无需上传资源目录。
 
 Desktop 包含 Electron 和应用资源，worker 与需要直接访问的原生资源按打包规则解包。
 

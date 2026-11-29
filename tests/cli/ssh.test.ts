@@ -146,6 +146,20 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			expect(JSON.stringify(model.requests.at(-1)?.messages)).toContain(`host profile: ${profile}`);
 		} finally { await model.close(); }
 	}, 25000);
+	it("--no-extensions 下的首个请求仍使用受信任的 SSH 工作区和项目指令", async () => {
+		const project = await mkdtemp(path.join(server.root, "prompt-"));
+		const profile = await mkdtemp(path.join(server.dir, "prompt-profile-"));
+		const model = await startModelServer(() => ({ text: "finished" }));
+		try {
+			await setupCli(profile, model.url);
+			await writeFile(path.join(project, "AGENTS.md"), "remote-project-rule");
+			await runCli(profile, server.dir, ["--ssh", `fixture:${project}`, "--no-extensions", "-p", "Check workspace"]);
+			const request = JSON.stringify(model.requests[0]?.messages);
+			expect(request).toContain(`Workspace: ${project}`);
+			expect(request).toContain("remote-project-rule");
+			expect(request).not.toContain("ssh-workspaces/");
+		} finally { await model.close(); }
+	});
 	it("本地和 SSH 声明相同的默认工具，codemode 读取当前项目", async () => {
 		const { root, dir } = server;
 		const profile = await mkdtemp(path.join(dir, "parity-"));
@@ -237,7 +251,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			const runs = path.join(repo, ".pi/subagents/runs");
 			const [run] = await readdir(runs);
 			if (!run) throw new Error("Missing subagent run");
-			const result = await readFile(path.join(runs, run, "probe-1.md"), "utf8");
+			const outputFile = path.join(runs, run, "probe-1.md");
+			const result = await readFile(outputFile, "utf8");
+			expect(JSON.parse(await readFile(path.join(runs, run, "probe-1.json"), "utf8"))).toMatchObject({ outputFile, output: result, cwd });
 			expect(result).toContain("child remote marker");
 			expect(result).toContain(`ssh-home:${dir}:end`);
 		} finally { await model.close(); }

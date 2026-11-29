@@ -23,10 +23,16 @@ export function collectSkillCandidates(
 	return [...selected.values()];
 }
 
+const localSkillSource: SkillCandidate["source"] = {
+	async readOriginal(file) {
+		const target = await realpath(file);
+		return { path: target, root: path.dirname(target), content: await readFile(target, "utf8") };
+	},
+};
+
 /** 从技能所在的文件系统读取正文并校验发现时记录的名称。 */
 export async function loadSkill(candidate: SkillCandidate): Promise<LoadedSkill> {
-	const skillPath = candidate.remote ? candidate.path : await realpath(candidate.path);
-	const raw = candidate.remote ? await candidate.remote.read(skillPath) : await readFile(skillPath, "utf8");
+	const { path: skillPath, root, content: raw } = await candidate.source.readOriginal(candidate.path);
 	const parsed = parseSkillFile(raw, candidate.name);
 	if (parsed.name !== candidate.name) {
 		throw new Error(`skill frontmatter name "${parsed.name}" does not match discovered name "${candidate.name}".`);
@@ -35,7 +41,7 @@ export async function loadSkill(candidate: SkillCandidate): Promise<LoadedSkill>
 		name: parsed.name,
 		description: parsed.description,
 		path: skillPath,
-		root: (candidate.remote ? path.posix : path).dirname(skillPath),
+		root,
 		body: parsed.body,
 		disableModelInvocation: parsed.disableModelInvocation,
 		contentHash: createHash("sha256").update(raw).digest("hex"),
@@ -74,6 +80,7 @@ export function collectSkillSummary(commands: SlashCommandInfo[]): { totalCount:
 
 function candidateFromSource(source: Skill | SlashCommandInfo): SkillCandidate | undefined {
 	if ("filePath" in source) return {
+		source: localSkillSource,
 		name: source.name,
 		path: source.filePath,
 		description: source.description,
@@ -85,6 +92,7 @@ function candidateFromSource(source: Skill | SlashCommandInfo): SkillCandidate |
 	const rawName = source.name.slice("skill:".length);
 	if (rawName.length === 0 || filePath.length === 0) return undefined;
 	return {
+		source: localSkillSource,
 		name: rawName,
 		path: filePath,
 		...(source.description !== undefined ? { description: source.description } : {}),

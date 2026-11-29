@@ -1,33 +1,54 @@
-import { NodeNativeFileSystem } from "../../../harness/filesystem/platform/node/native-filesystem.ts";
-import { relativePathWithin } from "../../../harness/filesystem/kernel/access-policy.ts";
 import path from "node:path";
+import { homedir } from "node:os";
+import { NodeNativeFileSystem } from "../../../harness/filesystem/platform/node/native-filesystem.ts";
+import { isNativeError } from "../../../harness/filesystem/kernel/native-error.ts";
+import { relativePathWithin } from "../../../harness/filesystem/kernel/access-policy.ts";
 import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
 
 const native = new NodeNativeFileSystem();
-export const localWorktree = (root: string) => ({ root, native });
-export type Worktree = ReturnType<typeof localWorktree> | SshWorkspace;
-export function missingFile(error: unknown) {
-	return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "not-found");
+
+export function localWorktree(root: string) {
+	return { root, native, paths: path, homeDirectory: homedir() };
 }
 
-export async function workspacePath(workspace: Worktree, name: string, missing = false): Promise<string> {
-	const paths = "host" in workspace ? path.posix : path;
+export type Worktree = ReturnType<typeof localWorktree> | SshWorkspace;
+
+export function canonicalRoot(tree: Worktree) {
+	return "host" in tree ? tree.root : tree.native.realpath(tree.root);
+}
+
+export async function workspaceExists(tree: Worktree, signal?: AbortSignal) {
+	try { return (await tree.native.stat(tree.root, signal && { signal })).kind === "directory"; }
+	catch (error) {
+		if (!isNativeError(error, "not-found") && !isNativeError(error, "not-directory")) throw error;
+		return false;
+	}
+}
+
+async function workspaceTarget(tree: Worktree, name: string) {
+	const { paths } = tree;
 	if (paths.isAbsolute(name)) throw new Error("文件路径必须相对当前工作区。");
-	const root = "host" in workspace ? workspace.root : await workspace.native.realpath(workspace.root);
+	const root = await canonicalRoot(tree);
 	const inside = (target: string) => {
 		if (relativePathWithin(root, target, paths) === undefined) throw new Error("文件路径超出当前工作区。");
+		return target;
 	};
-	const target = paths.resolve(root, name);
-	inside(target);
-	let existing = target;
-	for (;;) {
+	return { root, target: inside(paths.resolve(root, name)), inside };
+}
+
+export async function workspacePath(tree: Worktree, name: string): Promise<string> {
+	const { target, inside } = await workspaceTarget(tree, name);
+	return inside(await tree.native.realpath(target));
+}
+
+export async function checkDeletedWorkspacePath(tree: Worktree, name: string, signal: AbortSignal): Promise<void> {
+	const { root, target, inside } = await workspaceTarget(tree, name);
+	for (let existing = target; ; existing = tree.paths.dirname(existing)) {
 		try {
-			const resolved = await workspace.native.realpath(existing);
-			inside(resolved);
-			return paths.resolve(resolved, paths.relative(existing, target));
+			inside(await tree.native.realpath(existing, { signal }));
+			return;
 		} catch (error) {
-			if (!missing || existing === root || !missingFile(error)) throw error;
-			existing = paths.dirname(existing);
+			if (existing === root || !isNativeError(error, "not-found")) throw error;
 		}
 	}
 }

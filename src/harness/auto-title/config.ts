@@ -9,6 +9,6 @@ export interface AutoTitleConfig {
 	system_prompt: string;
 }
 
-export async function loadAutoTitleConfig(cwd: string): Promise<AutoTitleConfig> {
-	return (await loadValidatedMergedConfig<AutoTitleConfig>(CONFIG_DEFINITIONS.autoTitle, cwd)).merged;
+export async function loadAutoTitleConfig(): Promise<AutoTitleConfig> {
+	return (await loadValidatedMergedConfig<AutoTitleConfig>(CONFIG_DEFINITIONS.autoTitle)).merged;
 }

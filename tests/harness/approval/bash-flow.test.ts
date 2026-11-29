@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
-import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { bashRequest, commandCwd, usePolicyFixture } from "./policy-fixture.ts";
 
@@ -89,7 +88,7 @@ it.skipIf(process.platform !== "linux")("相同启动条件下，SSH Bash 与本
 	] as const) {
 		const local = await bashRequest(command, env);
 		const call = { command, cwd: commandCwd, env: { ...env, SSH_CLIENT: "192.0.2.1 4000 22" } };
-		const remote = await buildBashApprovalRequest(command, bashExecutionInput(call, workspace));
+		const remote = await buildBashApprovalRequest(command, call, { runtime: workspace });
 		expect(remote).toEqual(local);
 		expect(decide(remote, config)).toEqual(decide(local, config));
 	}

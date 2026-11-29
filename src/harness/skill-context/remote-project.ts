@@ -1,8 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
-import { readProjectResourceText, type ProjectText } from "../prompt-resources/project-text.ts";
+import type { SshWorkspace } from "../ssh/workspace.ts";
 import { parseSkillFile, SkillFrontmatterError } from "./frontmatter.ts";
 import type { SkillCandidate } from "./types.ts";
 
@@ -12,7 +11,7 @@ export class RemoteProjectSkills {
 	candidates: SkillCandidate[] = [];
 	private indexDir?: string;
 
-	constructor(private readonly workspace: { host: string; root: string; native: NativeFileSystem; skillHeaders(): Promise<ProjectText[]> }) {
+	constructor(private readonly workspace: Pick<SshWorkspace, "host" | "root" | "readSkill" | "skillHeaders">) {
 		this.id = `${workspace.host}:${workspace.root}`;
 	}
 
@@ -26,7 +25,7 @@ export class RemoteProjectSkills {
 		for (const { path: file, content } of await this.workspace.skillHeaders()) {
 			try {
 				const { name, description, disableModelInvocation } = parseSkillFile(content, path.posix.basename(path.posix.dirname(file)));
-				if (!found.has(name)) found.set(name, { name, description, disableModelInvocation, path: file, scope: "project", remote: this });
+				if (!found.has(name)) found.set(name, { name, description, disableModelInvocation, path: file, scope: "project", source: this });
 			} catch (error) {
 				if (!(error instanceof SkillFrontmatterError)) throw error;
 				warn(`${file}: ${error.message}`);
@@ -46,10 +45,8 @@ export class RemoteProjectSkills {
 		} catch (error) { await this.dispose(); throw error; }
 	}
 
-	async read(file: string): Promise<string> {
-		const fs = this.workspace.native;
-		if (await fs.realpath(file) !== file) throw new Error(`Project skill path changed: ${file}`);
-		return readProjectResourceText(fs, file);
+	async readOriginal(file: string) {
+		return { path: file, root: path.posix.dirname(file), content: new TextDecoder().decode(await this.workspace.readSkill(file)) };
 	}
 
 	async dispose() {

@@ -1,6 +1,6 @@
 # 通过 SSH 操作远端项目
 
-在本机运行 `opi`，直接编辑和测试 Linux 或 macOS 主机上的项目。本机无需克隆仓库，远端无需安装 opi。Linux、macOS 和原生 Windows 都使用系统 OpenSSH 客户端，不需要 WSL。
+在本机运行 `opi`，直接编辑和测试 Linux 或 macOS 主机上的项目。本机无需克隆项目，远端只需安装 `opi-remote-worker` 和项目所用的工具。Linux、macOS 和原生 Windows 都使用系统 OpenSSH 客户端，不需要 WSL。
 
 ## 准备 SSH 连接
 
@@ -14,12 +14,28 @@ Host devbox
 
 如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。
 
-先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证。远端非交互会话的 `$HOME` 必须是绝对路径，`PATH` 中必须有 `node` 和 `bash`。在本机验证：
+先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证。远端非交互会话的 `$HOME` 必须是绝对路径，`PATH` 中必须能找到 `bash` 和 `opi-remote-worker`。
+
+## 构建并安装 worker
+
+在本地 opi 仓库中按**远端**平台构建。例如，远端使用 Linux x64 和 glibc：
 
 ```bash
-ssh -o BatchMode=yes devbox node --version
-ssh -o BatchMode=yes devbox bash --version
+bun run build:remote-worker --target linux-x64
+ssh devbox 'mkdir -p ~/.local/bin'
+scp dist/linux-x64/remote-worker/opi-remote-worker devbox:.local/bin/opi-remote-worker.new
+ssh devbox 'chmod 755 ~/.local/bin/opi-remote-worker.new && mv ~/.local/bin/opi-remote-worker.new ~/.local/bin/opi-remote-worker'
 ```
+
+Linux 支持 `linux-x64`、`linux-arm64` 和对应的 `-musl` 目标。macOS 使用 `darwin-x64` 或 `darwin-arm64`。不指定 `--target` 时构建本机平台，产物是 `dist/remote-worker/opi-remote-worker`。只需复制可执行文件，远端无需另装 Node.js 或 Bun。
+
+确保安装目录在非交互 SSH 的 `PATH` 中：
+
+```bash
+ssh -o BatchMode=yes devbox 'command -v opi-remote-worker && command -v bash'
+```
+
+更新 opi 时，从同一份源码重新构建并替换远端 worker，再打开新的 SSH 工作区。opi 不会上传或更新 worker，也不协商协议版本。
 
 ## 打开项目
 

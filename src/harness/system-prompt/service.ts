@@ -1,17 +1,19 @@
 import { release } from "node:os";
 import { parseFrontmatter, type NormalizedBuildSystemPromptOptions as PromptOptions, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SshWorkspace } from "../ssh/workspace.ts";
-import { loadAgentCatalog } from "../subagent/agents.ts";
+import { loadAgentCatalog, localAgentProject, type AgentProject } from "../subagent/agents.ts";
 import { loadForkSystemPrompt } from "../subagent/session-context.ts";
 import { collectModelInvocableSkillIndex } from "../skill-context/loader.ts";
-import type { RemoteProjectSkills } from "../skill-context/remote-project.ts";
 import { formatProjectContext } from "./project-context.ts";
 import { escapeXml, normalizeLineEndings } from "./render.ts";
 
 export interface PromptWorkspace {
-	readonly root: string;
-	prepare(options: PromptOptions, ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">): Promise<PromptOptions>;
+	readonly root?: string;
+	prepare(options: PromptOptions, ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">): Promise<void>;
 }
+
+export const localPrompt: PromptWorkspace = {
+	prepare: (options, ctx) => prepareRuntimePrompt(options, localAgentProject(ctx)),
+};
 
 type SkillIndex = Array<{ name: string; description: string }>;
 
@@ -22,13 +24,13 @@ const SKILL_POLICY = [
 ].map((rule) => `- ${rule}`).join("\n");
 
 /** 使用 Pi 的命名段落持久化提示词，避免每轮强制替换 leading prompt。 */
-function promptOptions(
+function applyPromptSections(
 	options: PromptOptions,
 	preamble: string,
 	skills: SkillIndex,
 	platform: NodeJS.Platform,
 	extraSections: Record<string, string> = {},
-): PromptOptions {
+): void {
 	const cwd = platform === "win32" ? options.cwd.replaceAll("\\", "/") : options.cwd;
 	const sections: Record<string, string> = { ...options.sections };
 	if (options.selectedTools.length) sections.tool_policy = formatToolPolicy(options);
@@ -42,14 +44,11 @@ function promptOptions(
 	Object.assign(sections, extraSections);
 	// Pi 固定生成 cwd 段落，用同一段承载运行时信息，避免重复工作目录。
 	sections.cwd = `Date: ${formatLocalDate(new Date())}\nOS: ${escapeXml(getSystemInfo(platform))}\nWorkspace: ${escapeXml(cwd)}`;
-	return {
-		...options,
-		customPrompt: preamble,
-		appendSystemPrompt: "",
-		contextFiles: [],
-		skills: [],
-		sections,
-	};
+	options.customPrompt = preamble;
+	options.appendSystemPrompt = "";
+	options.contextFiles = [];
+	options.skills = [];
+	options.sections = sections;
 }
 
 function mainRole(options: PromptOptions): string {
@@ -95,19 +94,20 @@ function formatLocalDate(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-export async function prepareRuntimePrompt(options: PromptOptions, cwd: string, remote?: { workspace: SshWorkspace; trusted: boolean; project: RemoteProjectSkills | undefined }): Promise<PromptOptions> {
+export async function prepareRuntimePrompt(options: PromptOptions, agentsProject: AgentProject, platform = process.platform,
+	skillIndex = () => collectModelInvocableSkillIndex(options.skills)): Promise<void> {
 	if (process.env.PI_SUBAGENT_FORK === "1") {
 		const file = process.env.PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE;
 		if (!file) throw new Error("fork setup error: PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE is unavailable");
 		// fork 必须逐字继承父请求，不按子进程环境重建指令。
-		return { ...options, forceSystemPrompt: await loadForkSystemPrompt(file) };
+		options.forceSystemPrompt = await loadForkSystemPrompt(file);
+		return;
 	}
-	const platform = remote?.workspace.platform ?? process.platform;
-	if (process.env.PI_SUBAGENT_CHILD === "1") return promptOptions(options, subagentRole(options), [], platform);
+	if (process.env.PI_SUBAGENT_CHILD === "1") return applyPromptSections(options, subagentRole(options), [], platform);
 	const extraSections: Record<string, string> = {};
 	if (options.selectedTools.includes("subagent")) {
-		const { agents } = await loadAgentCatalog(cwd, remote);
+		const { agents } = await loadAgentCatalog(agentsProject);
 		if (agents.length > 0) extraSections.subagents = agents.map((agent) => `- ${agent.name}: ${agent.description}`).join("\n");
 	}
-	return promptOptions(options, mainRole(options), collectModelInvocableSkillIndex(options.skills, remote?.project, remote?.trusted), platform, extraSections);
+	applyPromptSections(options, mainRole(options), skillIndex(), platform, extraSections);
 }

@@ -19,8 +19,10 @@ import { resolveSearchApiKey } from "../../harness/web-tools/search-providers/ap
 import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readModelServices, saveModelServices } from "./config/model-services.ts";
 import { listDirectories } from "./workspace/directories.ts";
-import { completeFiles, importSession } from "./session/files.ts";
-import type { Worktree } from "./workspace/workspace-path.ts";
+import { completeWorkspacePaths } from "../../harness/path-completion.ts";
+import { canReferenceFile } from "../shared/file-reference.ts";
+import { importSession } from "./session/files.ts";
+import { localWorktree, workspaceExists, type Worktree } from "./workspace/workspace-path.ts";
 import type { SshWorkspace } from "../../harness/ssh/workspace.ts";
 import { FileResources, RESOURCE_BLOCK } from "./workspace/file-resource.ts";
 import { GuiStorage } from "./storage/service.ts";
@@ -28,7 +30,6 @@ import { SessionSearchTask } from "./catalog/search-task.ts";
 import { readSessionPaths } from "./catalog/session-index.ts";
 import { isSshLocation } from "../shared/workspace-location.ts";
 import { createWorkspaceManager, withWorkspaceLocation, SshConnectionError, type TakeSshWorkspace } from "./workspace/location.ts";
-import { workspaceExists } from "./catalog/workspaces.ts";
 
 const validateAction = compile(actionSchema).check;
 const validateQuery = compile(querySchema).check;
@@ -48,7 +49,7 @@ export class GuiClient {
 		const session = this.requireSelection();
 		return { session, resource: this.resources.resolve(token, session.cwd) };
 	}
-	private withRemoteResource<T>(session: GuiSession, read: (workspace: SshWorkspace) => Promise<T>) {
+	private async withRemoteResource<T>(session: GuiSession, read: (workspace: SshWorkspace) => Promise<T>) {
 		return session.withWorktree(this.forSession(session), tree => {
 			if (!("host" in tree)) throw new Error("当前会话不是 SSH 工作区。");
 			return read(tree);
@@ -57,13 +58,13 @@ export class GuiClient {
 	async openFileResource(token: string, signal: AbortSignal) {
 		const { session, resource } = this.resolveFileResource(token);
 		if (!isSshLocation(resource.cwd)) return resource;
-		const version = await this.withRemoteResource(session, remote => remote.previewVersion(resource.path, signal));
-		return resource.version === version ? resource : null;
+		const stat = await this.withRemoteResource(session, ({ native }) => native.previewStat(resource.path, signal));
+		return stat.kind === "file" && resource.version === stat.version ? resource : null;
 	}
 	readResourceBlock(token: string, position: number, length: number, signal: AbortSignal) {
 		const { session, resource } = this.resolveFileResource(token);
 		if (!Number.isSafeInteger(position) || position < 0 || !Number.isInteger(length) || length <= 0 || length > RESOURCE_BLOCK || position + length > resource.size) throw new Error("无效 SSH 预览区间。");
-		return this.withRemoteResource(session, remote => remote.readPreviewBlock(resource.path, resource.version, position, length, signal));
+		return this.withRemoteResource(session, ({ native }) => native.readPreview(resource.path, resource.version, position, length, signal));
 	}
 	selected: GuiSession | undefined;
 	allSessions = false;
@@ -414,7 +415,8 @@ export class GuiClient {
 		const offline = session.offline;
 		if (offline && query.query === "image") return offline.payloads.image(query.id);
 		if (offline && query.query === "toolOutput") return offline.payloads.toolOutput(query.id);
-		if (query.query === "files") return session.withWorktree(this.forSession(session), tree => completeFiles(tree, query.prefix));
+		if (query.query === "files") return session.withWorktree(this.forSession(session), async tree =>
+			(await completeWorkspacePaths(tree, query.prefix, canReferenceFile)).map(item => item.value));
 		return session.use(this.forSession(session), (execution) => execution.query(query));
 	}
 	private async selectWorkspace(input: string, base: string) {
@@ -432,7 +434,7 @@ export class GuiClient {
 				const { cwd } = workspace;
 				if (existing && existing.cwd !== cwd) throw new Error("SSH 工作区路径已变化，请重新选择目标。");
 				let recent = existing ?? this.recentSession(cwd);
-				if (!recent && !isSshLocation(cwd) && !await workspaceExists(cwd)) {
+				if (!recent && !isSshLocation(cwd) && !await workspaceExists(localWorktree(cwd))) {
 					const [file] = await readSessionPaths(cwd);
 					if (!file) throw new Error("工作目录不存在或不是文件夹。");
 					recent = await this.host.openFile(file);

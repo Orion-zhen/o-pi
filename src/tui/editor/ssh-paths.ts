@@ -1,5 +1,5 @@
 import type { AutocompleteProvider } from "@earendil-works/pi-tui";
-import { completeSshPaths, type CompletionWorkspace } from "../../harness/ssh/path-completion.ts";
+import { completeWorkspacePaths, type CompletionWorkspace } from "../../harness/path-completion.ts";
 
 /** SDK 继续补全斜杠命令。文件候选只来自用户正在输入的远端目录。 */
 export function sshPathCompletion(base: AutocompleteProvider, workspace: CompletionWorkspace): AutocompleteProvider {
@@ -11,7 +11,7 @@ export function sshPathCompletion(base: AutocompleteProvider, workspace: Complet
 			if (!at && !options.force && line.trimStart().startsWith("/")) return line.includes("@") ? null : base.getSuggestions(lines, row, col, options);
 			if (!at && !options.force && !raw.includes("/") && !raw.startsWith(".") && (raw || !line)) return null;
 			// 目录消失、权限不足或取消补全时均没有候选，不转交宿主文件补全器。
-			const entries = await completeSshPaths(workspace, raw, path => !path.includes('"'), options.signal).catch(() => []);
+			const entries = await completeWorkspacePaths(workspace, raw, path => !path.includes('"'), options.signal).catch(() => []);
 			if (options.signal.aborted) return null;
 			const items = entries.map(({ label, value }) => ({ label,
 				value: (at ? "@" : "") + (/\s/u.test(value) || prefix.includes('"') ? `"${value}"` : value),

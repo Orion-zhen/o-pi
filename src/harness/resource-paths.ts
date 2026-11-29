@@ -1,15 +1,26 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import type { NativeFileSystem } from "./filesystem/contracts/native.ts";
+import { lstat, stat } from "node:fs/promises";
 import { isNativeError } from "./filesystem/kernel/native-error.ts";
+
+/** 从工作目录到文件系统根，按就近顺序遍历。 */
+export function* ancestorDirectories(cwd: string) {
+	for (let dir = path.resolve(cwd);;) {
+		yield dir;
+		const parent = path.dirname(dir);
+		if (parent === dir) return;
+		dir = parent;
+	}
+}
 
 /** 从 cwd 向上收集目录；位于 Git 仓库内时止于仓库根。 */
 export function collectAncestorDirs(startDir: string, ...segments: string[]): string[] {
 	const dirs: string[] = [];
-	for (let current = path.resolve(startDir); ; current = path.dirname(current)) {
+	for (const current of ancestorDirectories(startDir)) {
 		dirs.push(path.join(current, ...segments));
-		if (existsSync(path.join(current, ".git")) || path.dirname(current) === current) return dirs;
+		if (existsSync(path.join(current, ".git"))) break;
 	}
+	return dirs;
 }
 
 function missingResource(error: unknown): undefined {
@@ -17,41 +28,35 @@ function missingResource(error: unknown): undefined {
 }
 
 /** SSH 技能和模板都止于最近的 Git 根。非 Git 目录只向上发现模板。 */
-export async function remoteResourceDirs(root: string, fs: NativeFileSystem, paths = path.posix) {
-	const ancestors = [root];
-	let dir = root;
+export async function remoteResourceDirs(root: string) {
+	const ancestors: string[] = [];
 	let inRepo = false;
-	while (true) {
-		if (await fs.lstat(paths.join(dir, ".git")).catch(missingResource)) { inRepo = true; break; }
-		const parent = paths.dirname(dir);
-		if (parent === dir) break;
-		ancestors.push(parent);
-		dir = parent;
+	for (const dir of ancestorDirectories(root)) {
+		ancestors.push(dir);
+		if (await lstat(path.join(dir, ".git")).catch(missingResource)) { inRepo = true; break; }
 	}
 	return {
-		skills: (inRepo ? ancestors : [root]).flatMap(dir => [paths.join(dir, ".pi/skills"), paths.join(dir, ".agents/skills")]),
-		prompts: [paths.join(root, ".pi/prompts"), ...ancestors.map(dir => paths.join(dir, ".agents/prompts"))],
+		skills: (inRepo ? ancestors : [root]).flatMap(dir => [path.join(dir, ".pi/skills"), path.join(dir, ".agents/skills")]),
+		prompts: [path.join(root, ".pi/prompts"), ...ancestors.map(dir => path.join(dir, ".agents/prompts"))],
 	};
 }
 
-export async function findAncestorDirectory(cwd: string, directory: string, fs: NativeFileSystem, paths: typeof path.posix): Promise<string | undefined> {
-	for (let dir = paths.resolve(cwd); ; dir = paths.dirname(dir)) {
-		const candidate = paths.join(dir, directory);
+export async function findAncestorDirectory(cwd: string, directory: string): Promise<string | undefined> {
+	for (const dir of ancestorDirectories(cwd)) {
+		const candidate = path.join(dir, directory);
 		try {
-			if ((await fs.stat(candidate)).kind === "directory") return candidate;
+			if ((await stat(candidate)).isDirectory()) return candidate;
 		} catch (error) {
 			if (!isNativeError(error, "not-found") && !isNativeError(error, "not-directory")) throw error;
 		}
-		if (paths.dirname(dir) === dir) return;
 	}
 }
 
 export const projectAgentsDir = ".pi/agents";
 
-export async function remoteFileToolsConfigPath(cwd: string, fs: NativeFileSystem, paths = path.posix) {
-	for (let dir = cwd; ; dir = paths.dirname(dir)) {
-		if (await fs.stat(paths.join(dir, ".pi")).catch(missingResource)) return paths.join(dir, ".pi/configs/file-tools.jsonc");
-		if (paths.dirname(dir) === dir) return;
+export async function remoteFileToolsConfigPath(cwd: string) {
+	for (const dir of ancestorDirectories(cwd)) {
+		if (await stat(path.join(dir, ".pi")).catch(missingResource)) return path.join(dir, ".pi/configs/file-tools.jsonc");
 	}
 }
 
@@ -61,14 +66,4 @@ export function safeRealpath(filePath: string): string | undefined {
 	} catch {
 		return undefined;
 	}
-}
-
-export function uniqueResolvedPaths(paths: string[]): string[] {
-	const seen = new Set<string>();
-	return paths.filter((item) => {
-		const resolved = path.resolve(item);
-		if (seen.has(resolved)) return false;
-		seen.add(resolved);
-		return true;
-	});
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { formatGrepCall, formatGrepResult } from "../../../../src/tui/chat/file-tools/grep-format.ts";
-import type { GrepSuccess } from "../../../../src/harness/file-tools/grep/types.ts";
+import type { GrepDetails } from "../../../../src/harness/file-tools/grep/types.ts";
 
 const theme = {
 	fg(_name: string, text: string) { return text; },
@@ -14,7 +14,7 @@ describe("grep renderer", () => {
 		for (const value of ["authentication flow", "src"]) expect(call).toContain(value);
 
 		const base = success();
-		const limited: GrepSuccess = {
+		const limited: GrepDetails = {
 			...base,
 			truncated_by: ["entry_limit", "result_limit"],
 		};
@@ -50,7 +50,7 @@ describe("grep renderer", () => {
 		const base = success();
 		const first = base.regions[0];
 		if (first === undefined) throw new Error("missing fixture region");
-		const details: GrepSuccess = {
+		const details: GrepDetails = {
 			...base,
 			query: "read(input",
 			query_mode: "literal",
@@ -66,7 +66,7 @@ describe("grep renderer", () => {
 	});
 });
 
-function success(): GrepSuccess {
+function success(): GrepDetails {
 	return {
 		status: "success",
 		query: "authentication flow",

@@ -1,0 +1,48 @@
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, it } from "vitest";
+import { expandPromptTemplate, loadPromptTemplates } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/prompt-templates.js";
+import { createSshSession } from "../../../src/harness/extensions/ssh-workspace.ts";
+import agentsPrompts from "../../../src/harness/extensions/agents-prompts.ts";
+import { openSshWorkspace } from "../../../src/harness/ssh/workspace.ts";
+import { registerExtension } from "../../helpers/extension.ts";
+import { preserveEnv, setTestHome } from "../../helpers/lifecycle.ts";
+import { startTestSshd } from "../../helpers/sshd.ts";
+
+preserveEnv("HOME", "USERPROFILE");
+
+it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目模板并由 SDK 展开", async () => {
+	const server = await startTestSshd();
+	try {
+		const { dir, root } = server;
+		const cwd = path.join(root, "src"), pi = path.join(cwd, ".pi/prompts"), agents = path.join(root, ".agents/prompts");
+		const personal = path.join(dir, ".agents/prompts/personal.md");
+		for (const folder of [pi, agents, path.join(root, ".git"), path.dirname(personal)]) await mkdir(folder, { recursive: true });
+		setTestHome(dir);
+		await writeFile(personal, "Personal template");
+		await writeFile(path.join(pi, "body"), "---\ndescription: Inspect changes\nargument-hint: target\n---\nInspect $1 with ${2:-tests}");
+		await symlink("body", path.join(pi, "inspect.md"));
+		await symlink(path.join(pi, "body"), path.join(agents, "escape.md"));
+		await writeFile(path.join(agents, "inspect.md"), "shadowed");
+
+		const workspace = await openSshWorkspace({ host: "fixture", path: cwd });
+		const { handlers } = registerExtension(api => agentsPrompts(api, createSshSession(workspace, dir, { contextFiles: false, skills: "off" }).templates()));
+		const discover = (trusted: boolean, state = dir) => handlers.get("resources_discover")?.({ cwd: state }, { cwd: state, isProjectTrusted: () => trusted });
+		let staged: string[];
+		try {
+			expect(await discover(false)).toEqual({ promptPaths: [personal] });
+			expect(await discover(true, root)).toEqual({ promptPaths: [personal] });
+			const result = await discover(true);
+			if (!result || typeof result !== "object" || !("promptPaths" in result) || !Array.isArray(result.promptPaths)) throw new Error("未发现模板");
+			staged = result.promptPaths.filter(file => typeof file === "string" && file !== personal);
+			expect(staged.map(file => path.basename(file))).toEqual(["inspect.md"]);
+			const { templates, diagnostics } = loadPromptTemplates({ cwd: dir, agentDir: dir, includeDefaults: false, promptPaths: staged });
+			expect(diagnostics).toEqual([]);
+			expect(expandPromptTemplate('/inspect "two words"', templates).trim()).toBe("Inspect two words with tests");
+		} finally {
+			try { await handlers.get("session_shutdown")?.(); }
+			finally { await workspace.dispose(); }
+		}
+		for (const file of staged) await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+	} finally { await server.dispose(); }
+});

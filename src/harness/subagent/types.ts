@@ -5,12 +5,7 @@ import type {
 	ToolInfo as PiToolInfo,
 } from "@earendil-works/pi-coding-agent";
 
-import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
-
-export interface SshAgentContext {
-	workspace: { host: string; root: string; native: NativeFileSystem };
-	trusted: boolean;
-}
+import type { AgentWorkspace } from "./workspace.ts";
 
 export type SubagentMode = "parallel" | "chain";
 export type SubagentSource = "user" | "project";
@@ -141,10 +136,6 @@ export interface SubagentProgressEvent {
 
 export type SubagentProgressCallback = (event: SubagentProgressEvent) => void;
 
-export interface SubagentInteractionPort {
-	confirmWrite(title: string, message: string): Promise<boolean>;
-}
-
 export type ToolProgressStatus = "pending" | "running" | "completed" | "error";
 
 export type RenderEvent =
@@ -152,37 +143,28 @@ export type RenderEvent =
 	| { type: "tool"; name: string; args: Record<string, unknown>; status?: ToolProgressStatus };
 
 export interface ForkExecutionContext {
+	contextMode: "fork";
 	dispose(): Promise<void>;
 	snapshotPath: string;
 	systemPromptPath: string;
-	model: ParentModel;
-	activeTools: readonly string[];
+	model: string;
+	tools: string[];
 	thinkingLevel: string;
 	sessionId: string;
 	cwd: string;
 }
 
-interface ProcessRunBase {
-	runId: string;
-	mode: SubagentMode;
+export interface ProcessRunInput {
 	agent: AgentDefinition;
 	task: string;
 	timeoutMs: number;
-}
-
-export type ProcessRunInput = ProcessRunBase & (
-	| {
+	execution: ForkExecutionContext | {
 		contextMode: "isolated";
 		cwd: string;
-		model?: string;
+		model: string | undefined;
 		tools: string[];
-	}
-	| {
-		contextMode: "fork";
-		forkContext: ForkExecutionContext;
-		assignment: string;
-	}
-);
+	};
+}
 
 export type ProcessOutcome =
 	| { kind: "success" }
@@ -192,39 +174,25 @@ export type ProcessOutcome =
 		message: string;
 	};
 
-export interface ProcessRunOutput extends Omit<ProcessRunProgress, "error" | "parseErrors"> {
+export type ProcessRunProgress = Pick<SubagentRunBase, "output" | "stderr" | "usage" | "events" | "durationMs" | "stopReason" | "error">;
+
+export interface ProcessRunOutput extends Omit<ProcessRunProgress, "error"> {
 	exitCode: number;
 	outcome: ProcessOutcome;
-}
-
-export interface ProcessRunProgress {
-	output: string;
-	stderr: string;
-	usage: UsageStats;
-	events: RenderEvent[];
-	durationMs: number;
-	stopReason?: string;
-	error?: string;
-	parseErrors: number;
 	wrote: boolean;
 }
 
-interface ExecutorContextBase {
-	ssh?: SshAgentContext;
+export interface ExecutorContext {
+	toolCallId?: string;
+	workspace: AgentWorkspace;
 	cwd: string;
 	currentModel: ParentModel | undefined;
 	activeTools: readonly string[];
 	allTools: readonly ToolInfo[];
 	thinkingLevel: string;
 	sessionManager: ParentSessionManager;
-	systemPrompt: string;
-	signal?: AbortSignal;
-	interaction?: SubagentInteractionPort;
+	getSystemPrompt(): string | Promise<string>;
+	signal: AbortSignal;
+	confirmWrite?(title: string, message: string): Promise<boolean>;
 	onProgress?: SubagentProgressCallback;
 }
-
-export type ExecutorInvocation =
-	| { invocation: "tool"; toolCallId: string }
-	| { invocation: "command"; toolCallId?: never };
-
-export type ExecutorContext = ExecutorContextBase & ExecutorInvocation;

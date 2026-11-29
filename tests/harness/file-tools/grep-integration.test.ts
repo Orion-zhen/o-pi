@@ -2,7 +2,8 @@ import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
+import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
+import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts";
 import { clearGrepTestRuntime as clearGrepIndex } from "../../helpers/grep-tool.ts";
@@ -465,6 +466,6 @@ describe("grep integration", () => {
 		expect(result.truncated_by).toEqual([]);
 		expect(result.regions.every((region) => !("content" in region) && !("detail" in region))).toBe(true);
 		expect(result.regions.flatMap((region) => region.display_lines ?? []).every((line) => [...line.text].length <= 240)).toBe(true);
-		expect(result.approx_tokens).toBeGreaterThan(260);
+		expect(countTextTokensSync(formatCompactGrepResult(result)).tokens).toBeGreaterThan(260);
 	});
 });

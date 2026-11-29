@@ -1,3 +1,4 @@
+import { fileConfig, openTestFiles } from "../../helpers/file-config.ts";
 import { readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +23,7 @@ beforeEach(() => {
 afterEach(() => { host.dispose(); vi.restoreAllMocks(); });
 
 async function open(sessionId: string, signal?: AbortSignal) {
-	const result = await host.open({ cwd: temp.path, sessionId, ...(signal ? { signal } : {}) });
+	const result = await openTestFiles(host, { cwd: temp.path, sessionId, ...(signal ? { signal } : {}) });
 	if (isFailed(result)) throw new Error(result.error.message);
 	return result;
 }
@@ -35,13 +36,6 @@ async function edit(sessionId: string, file: string) {
 }
 
 describe("文件工具会话", () => {
-	it("配置错误可修复，失败打开不妨碍后续调用", async () => {
-		await writeFile(process.env.PI_FILE_TOOLS_CONFIG ?? "", '{"limits":{"ls_entries":0}}');
-		await expect(host.open({ cwd: temp.path, sessionId: "one" })).resolves.toMatchObject({ error: { code: "CONFIG_ERROR" } });
-		await writeFile(process.env.PI_FILE_TOOLS_CONFIG ?? "", "{}");
-		(await open("one")).dispose();
-	});
-
 	it.skipIf(process.platform === "win32")("同会话按真实路径共享已读版本，不同会话隔离", async () => {
 		await writeFile(path.join(temp.path, "file.txt"), "before");
 		await symlink(path.join(temp.path, "file.txt"), path.join(temp.path, "alias.txt"));
@@ -68,9 +62,10 @@ describe("文件工具会话", () => {
 	});
 
 	it("关闭宿主拒绝在途打开和新调用", async () => {
-		const opening = host.open({ cwd: temp.path, sessionId: "one" });
+		const config = await fileConfig(temp.path);
+		const opening = host.open({ config, cwd: temp.path, sessionId: "one" });
 		host.dispose();
 		await expect(opening).resolves.toMatchObject({ error: { code: "OPERATION_ABORTED" } });
-		await expect(host.open({ cwd: temp.path, sessionId: "two" })).resolves.toMatchObject({ error: { code: "OPERATION_ABORTED" } });
+		await expect(host.open({ config, cwd: temp.path, sessionId: "two" })).resolves.toMatchObject({ error: { code: "OPERATION_ABORTED" } });
 	});
 });

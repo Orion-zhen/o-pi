@@ -1,9 +1,9 @@
+import { localFileTools } from "../file-tools/extension-fixture.ts";
 import { createEventBus, type ExtensionAPI, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 
-import fileTools from "../../../src/harness/extensions/file-tools.ts";
 import subagentExtension from "../../../src/harness/extensions/subagent.ts";
 import { DEFAULT_MAX_PATH_COUNT, repairableTool, type RepairObservation } from "../../../src/harness/tool-repair/index.ts";
 import type { RepairableToolDefinition } from "../../../src/harness/tool-repair/repair.ts";
@@ -168,7 +168,7 @@ describe("tool-input repair", () => {
 	});
 
 	it("实际 file-tools 注册的 read/write/edit 均挂载 prepareArguments", () => {
-		const registered = new Map(registerExtension<ToolDefinition>(fileTools).registered.map((tool) => [tool.name, tool]));
+		const registered = new Map(registerExtension<ToolDefinition>(localFileTools).registered.map((tool) => [tool.name, tool]));
 		expect(registered.get("read")?.prepareArguments?.("@src/a.ts"))
 			.toEqual({ path: "src/a.ts" });
 		expect(registered.get("write")?.prepareArguments?.({

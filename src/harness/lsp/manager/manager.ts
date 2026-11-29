@@ -1,10 +1,10 @@
+import path from "node:path";
 import { FileChangeType } from "vscode-languageserver-protocol";
 import type { LspMutationInput, LspDocumentAnalysisInput } from "../file-operations.ts";
 
 import type { AnalyzedFileIndex, CodeAnalysis } from "../../code-index/types.ts";
 import { analyzeLspDocument } from "../analysis/document.ts";
 import { AnalysisRequests } from "../analysis/requests.ts";
-import { lspPaths } from "../protocol/uri.ts";
 import { lspDocument } from "../client/document-session.ts";
 import { codeAnalysis as runCodeAnalysis, type LspCodeAnalysisInput } from "../analysis/code-analysis.ts";
 import {
@@ -13,7 +13,7 @@ import {
 	knownDiagnostics as listKnownDiagnostics,
 } from "../diagnostics/operations.ts";
 import { waitUnlessAborted } from "../analysis/deadline.ts";
-import { LspManagerRuntime, type RemoteLspSite } from "./runtime.ts";
+import { LspManagerRuntime, type LspSite } from "./runtime.ts";
 import type {
 	LspMutationBaseline,
 	LspDiagnosticsSummary,
@@ -31,7 +31,7 @@ export interface LspCodeAnalysisPreparationInput {
 /** 进程内 LSP 管理器：负责对外协调各个专用服务。 */
 export class LspManager {
 	private readonly runtime: LspManagerRuntime;
-	constructor(remote?: RemoteLspSite) { this.runtime = new LspManagerRuntime(remote); }
+	constructor(site?: LspSite) { this.runtime = new LspManagerRuntime(site); }
 
 	status(root = process.cwd()): Promise<LspStatus> {
 		return this.runtime.status(root);
@@ -75,14 +75,7 @@ export class LspManager {
 		changes: readonly { root: string; filePath: string; type: FileChangeType }[],
 	): Promise<void> {
 		return this.runtime.withClientOperation(async () => {
-			const byRoot = new Map<string, Array<{ filePath: string; type: FileChangeType }>>();
-			for (const change of changes) {
-				const root = lspPaths(change.root).resolve(change.root);
-				const group = byRoot.get(root);
-				const item = { filePath: change.filePath, type: change.type };
-				if (group === undefined) byRoot.set(root, [item]);
-				else group.push(item);
-			}
+			const byRoot = Map.groupBy(changes, change => path.resolve(change.root));
 			await Promise.all(Array.from(byRoot, async ([root, grouped]) => {
 				const workspace = await this.runtime.workspace(root);
 				if (workspace === undefined) return;
@@ -102,13 +95,7 @@ export class LspManager {
 			filePath: input.filePath,
 			type: input.created ? FileChangeType.Created : FileChangeType.Changed,
 		})));
-		return collectWriteDiagnostics(this.runtime, inputs.map((input) => ({
-			root: input.workspaceRoot,
-			filePath: input.filePath,
-			text: input.content,
-			...(input.changed_ranges === undefined ? {} : { changed_ranges: input.changed_ranges }),
-			...(input.baseline === undefined ? {} : { baseline: input.baseline }),
-		})));
+		return collectWriteDiagnostics(this.runtime, inputs);
 	}
 
 	knownDiagnostics(root: string, filePath?: string): Promise<Array<{ path: string; items: LspDiagnosticsSummary["items"] }>> {
@@ -126,10 +113,9 @@ export class LspManager {
 				const client = await workspace.client(route.server);
 				if (client === undefined || requests.signal.aborted) return undefined;
 				const symbols = await client.documentSymbols(lspDocument(input.filePath, input.content, route.languageId), requests.options);
-				const paths = lspPaths(input.workspaceRoot);
 				return symbols.status === "ok" ? analyzeLspDocument({
-					path: paths.relative(input.workspaceRoot, input.filePath).split(paths.sep).join("/"), text: input.content,
-				}, symbols.value, input.filePath, input.workspaceRoot) : undefined;
+					path: path.relative(input.workspaceRoot, input.filePath).split(path.sep).join("/"), text: input.content,
+				}, symbols.value, input.filePath) : undefined;
 			});
 			return result.status === "ok" ? result.value : undefined;
 		} finally {

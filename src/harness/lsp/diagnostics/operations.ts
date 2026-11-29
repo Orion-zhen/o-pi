@@ -1,3 +1,4 @@
+import path from "node:path";
 
 import { relatedDiagnostics } from "./related.ts";
 import type { LspClient } from "../client/client.ts";
@@ -6,25 +7,16 @@ import {
 	diagnosticSourceKey,
 	emptySummary,
 	summarizeDiagnostics,
-	type DiagnosticSelection,
 } from "./ledger.ts";
 import type { LspManagerRuntime } from "../manager/runtime.ts";
+import type { LspMutationInput } from "../file-operations.ts";
 import type {
 	LspDiagnosticSnapshot,
 	LspMutationBaseline,
 	LspDiagnosticsSummary,
 	LspErrorDiagnostic,
-	LspLineRange,
 } from "../types.ts";
-import { lspPaths, fileUriToPath, pathToFileUri, workspaceRelativePath } from "../protocol/uri.ts";
-
-export interface LspWriteInput {
-	readonly root: string;
-	readonly filePath: string;
-	readonly text: string;
-	readonly changed_ranges?: readonly LspLineRange[];
-	readonly baseline?: LspMutationBaseline;
-}
+import { fileUriToPath, pathToFileUri, workspaceRelativePath } from "../protocol/uri.ts";
 
 export async function beforeDiagnostics(
 	context: LspManagerRuntime,
@@ -43,12 +35,12 @@ export async function beforeDiagnostics(
 
 export async function didWriteBatch(
 	context: LspManagerRuntime,
-	writes: readonly LspWriteInput[],
+	writes: readonly LspMutationInput[],
 ): Promise<readonly (LspDiagnosticsSummary | undefined)[]> {
 	return context.withClientOperation(async () => {
 		const results: Array<LspDiagnosticsSummary | undefined> = writes.map(() => undefined);
 		const pending = await Promise.all(writes.map(async (write, index) => {
-			const workspace = await context.workspace(write.root);
+			const workspace = await context.workspace(write.workspaceRoot);
 			if (workspace === undefined || !workspace.config.diagnostics.enabled) return undefined;
 			const config = workspace.config;
 			const route = workspace.routeForFile(write.filePath);
@@ -68,7 +60,7 @@ export async function didWriteBatch(
 				client,
 				source,
 				uri,
-				document: lspDocument(write.filePath, write.text, route.languageId),
+				document: lspDocument(write.filePath, write.content, route.languageId),
 				capturedRevision: context.diagnostics.revision(source, uri),
 			};
 		}));
@@ -89,30 +81,22 @@ export async function didWriteBatch(
 				{ timeoutMs: Math.max(1, diagnosticsConfig.max_wait_ms) },
 			);
 			const summaries = await Promise.all(collected.map(async ({ input: item, result: value }) => {
-				const selection: DiagnosticSelection | undefined = item.write.changed_ranges === undefined
-					? undefined
-					: { changedRanges: item.write.changed_ranges.map((range) => ({ startLine: range.start_line, endLine: range.end_line })) };
-				let summary: LspDiagnosticsSummary;
-				if (value.kind === "unavailable") {
-					summary = emptySummary("unavailable", baselineState(item.write.baseline, item.source, item.uri));
-				} else if (value.kind === "pull") {
+				let snapshot: LspDiagnosticSnapshot | undefined;
+				if (value.kind === "pull") {
 					const current = context.diagnostics.snapshot(item.source, item.uri);
-					const snapshot = value.snapshot ?? (current.revision > item.capturedRevision ? current : undefined);
-					summary = snapshot === undefined
-						? summarizeDiagnostics(current, item.write.baseline, diagnosticsConfig.max_items, "timeout", selection)
-						: summarizeDiagnostics(snapshot, item.write.baseline, diagnosticsConfig.max_items, undefined, selection);
-				} else {
-					const snapshot = await context.diagnostics.waitForNewer(
+					snapshot = value.snapshot ?? (current.revision > item.capturedRevision ? current : undefined);
+				} else if (value.kind === "publish") {
+					snapshot = await context.diagnostics.waitForNewer(
 						item.source,
 						item.uri,
 						item.capturedRevision,
 						Math.min(diagnosticsConfig.max_wait_ms, value.waitMs),
 						diagnosticsConfig.settle_ms,
 					);
-					summary = snapshot === undefined
-						? summarizeDiagnostics(context.diagnostics.snapshot(item.source, item.uri), item.write.baseline, diagnosticsConfig.max_items, "timeout", selection)
-						: summarizeDiagnostics(snapshot, item.write.baseline, diagnosticsConfig.max_items, undefined, selection);
 				}
+				const summary = snapshot === undefined
+					? emptySummary(value.kind === "unavailable" ? "unavailable" : "timeout", baselineState(item.write.baseline, item.source, item.uri))
+					: summarizeDiagnostics(snapshot, item.write.baseline, diagnosticsConfig.max_items, item.write.changedRanges);
 				return { item, value, summary };
 			}));
 			summaries.sort((left, right) => left.item.index - right.item.index);
@@ -136,7 +120,7 @@ export async function didWriteBatch(
 				const eligible = summary.items.filter((diagnostic): diagnostic is LspErrorDiagnostic => diagnostic.severity === "error" && diagnostic.change !== "existing");
 				if (eligible.length === 0) continue;
 				// 提示是独立增强，失败不能丢弃已经取得的诊断。
-				const hints = await client.diagnosticHints(item.write.filePath, item.write.text, eligible, { timeoutMs }).catch(() => []);
+				const hints = await client.diagnosticHints(item.write.filePath, item.write.content, eligible, { timeoutMs }).catch(() => []);
 				for (const [index, diagnostic] of eligible.entries()) {
 					const hint = hints[index];
 					if (hint !== undefined) diagnostic.hint = hint;
@@ -152,7 +136,7 @@ export async function knownDiagnostics(
 	root: string,
 	filePath?: string,
 ): Promise<Array<{ path: string; items: LspDiagnosticsSummary["items"] }>> {
-	const normalizedRoot = lspPaths(root).resolve(root);
+	const normalizedRoot = path.resolve(root);
 	const workspace = await context.workspace(normalizedRoot);
 	if (workspace === undefined) return [];
 	const registryServers = new Map(workspace.config.servers.map((server) => [diagnosticSourceKey(normalizedRoot, server.id), server]));
@@ -172,7 +156,7 @@ function baselineState(baseline: LspDiagnosticSnapshot | undefined, source: stri
 }
 
 function uriToWorkspacePath(root: string, uri: string): { path: string; relative: string } | undefined {
-	const absolute = fileUriToPath(uri, root);
+	const absolute = fileUriToPath(uri);
 	if (absolute === undefined) return undefined;
 	const relative = workspaceRelativePath(root, absolute);
 	if (relative === undefined) return undefined;

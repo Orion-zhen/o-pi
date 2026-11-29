@@ -1,44 +1,47 @@
-import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
-import { NodeNativeFileSystem } from "../filesystem/platform/node/native-filesystem.ts";
-import { isNativeError } from "../filesystem/kernel/native-error.ts";
-import { BoundedFileReadError } from "../filesystem/kernel/read-bounded-file.ts";
-import { readProjectResourceText } from "../prompt-resources/project-text.ts";
+import type { ProjectText } from "../prompt-resources/project-text.ts";
+import { agentFiles, projectAgentFiles } from "./definitions.ts";
 import path from "node:path";
-import { findAncestorDirectory, projectAgentsDir } from "../resource-paths.ts";
 import { getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import type { AgentDefinition, AgentDiscovery, SshAgentContext, SubagentConfig, SubagentSource } from "./types.ts";
+import type { AgentDefinition, AgentDiscovery, SubagentConfig, SubagentSource } from "./types.ts";
 import { loadSubagentConfig } from "./config.ts";
 
-export async function loadAgentCatalog(cwd: string, ssh?: SshAgentContext) {
-	const config = await loadSubagentConfig(ssh ? undefined : cwd);
-	return { config, ...await discoverAgents(cwd, config, ssh) };
+export interface AgentProject {
+	configCwd?: string;
+	projectAgents?(add: (file: ProjectText | string) => void): Promise<void>;
+}
+
+export function localAgentProject({ cwd }: { cwd: string }): AgentProject {
+	return { configCwd: cwd, async projectAgents(add) { for await (const file of projectAgentFiles(cwd)) add(file); } };
+}
+
+export async function loadAgentCatalog(project: AgentProject) {
+	const config = await loadSubagentConfig(project.configCwd);
+	return { config, ...await discoverAgents(project, config) };
 }
 
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls", "subagent"]);
 
 /** 发现用户级 Agent，并在用户配置允许时发现最近项目根目录下的 Agent。 */
-export async function discoverAgents(cwd: string, config: SubagentConfig, ssh?: SshAgentContext): Promise<AgentDiscovery> {
+async function discoverAgents(project: AgentProject, config: SubagentConfig): Promise<AgentDiscovery> {
 	const warnings: string[] = [];
 	const userAgentsDir = path.join(getAgentDir(), "agents");
-	const local = new NodeNativeFileSystem();
-	const fs = ssh?.workspace.native ?? local;
-	const paths = ssh ? path.posix : path;
-	const projectDir = config.allowProjectAgents && (!ssh || ssh.trusted)
-		? await findAncestorDirectory(ssh?.workspace.root ?? cwd, projectAgentsDir, fs, paths) : undefined;
-	const userAgents = await loadAgentsFromDir(userAgentsDir, "user", config, warnings, local, path);
-	const projectAgents = projectDir === undefined ? [] : await loadAgentsFromDir(projectDir, "project", config, warnings, fs, paths);
-
 	const byName = new Map<string, AgentDefinition>();
-	for (const agent of [...userAgents, ...projectAgents]) {
+	function add(file: ProjectText | string, source: SubagentSource) {
+		if (typeof file === "string") { warnings.push(file); return; }
+		let agent: AgentDefinition;
+		try { agent = parseAgentFile(file.content, file.path, source, config, warnings); }
+		catch (error) { warnings.push(`${file.path}: ${errorMessage(error)}`); return; }
 		if (byName.has(agent.name)) {
 			if (agent.source === "user" || !config.projectAgentsOverrideUser) {
 				warnings.push(`Duplicate ${agent.source} agent ignored: ${agent.name} (${agent.filePath})`);
-				continue;
+				return;
 			}
 			warnings.push(`Project agent overrides user agent: ${agent.name} (${agent.filePath})`);
 		}
 		byName.set(agent.name, agent);
 	}
+	for await (const file of agentFiles(userAgentsDir, "user")) add(file, "user");
+	if (config.allowProjectAgents) await project.projectAgents?.(file => add(file, "project"));
 	return {
 		agents: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)),
 		warnings,
@@ -58,60 +61,6 @@ export function resolveSubagentTools(
 	const configured = config.agentOverrides[agent.name]?.tools ?? agent.tools;
 	const registeredSet = new Set(registeredTools);
 	return configured.filter((tool) => tool !== "subagent" && registeredSet.has(tool));
-}
-
-function isAgentPathError(error: unknown): boolean {
-	const codes = ["not-found", "not-directory", "is-directory", "access-denied", "invalid-path", "changed"] as const;
-	return codes.some(code => isNativeError(error, code));
-}
-
-async function loadAgentsFromDir(
-	dir: string,
-	source: SubagentSource,
-	config: SubagentConfig,
-	warnings: string[],
-	fs: NativeFileSystem, paths: typeof path.posix,
-): Promise<AgentDefinition[]> {
-	let entries;
-	let root = dir;
-	try {
-		if (source === "project") root = await fs.realpath(dir);
-		entries = await fs.readdir(root);
-	} catch (error) {
-		if (isNativeError(error, "not-found")) return [];
-		if (!isAgentPathError(error)) throw error;
-		warnings.push(`Cannot read agents directory: ${dir}: ${errorMessage(error)}`);
-		return [];
-	}
-
-	const agents: AgentDefinition[] = [];
-	for (const entry of entries) {
-		if (!entry.name.endsWith(".md") || (entry.kind !== "file" && entry.kind !== "symlink")) continue;
-		const filePath = paths.join(dir, entry.name);
-		let content: string;
-		try {
-			if (source === "project") {
-				const real = await fs.realpath(paths.join(root, entry.name));
-				if (!real.startsWith(root + paths.sep)) {
-					warnings.push(`Project agent rejected outside project .pi/agents: ${filePath}`);
-					continue;
-				}
-				content = await readProjectResourceText(fs, real);
-			} else {
-				content = new TextDecoder().decode(await fs.read(filePath));
-			}
-		} catch (error) {
-			if (!(error instanceof BoundedFileReadError) && !isAgentPathError(error)) throw error;
-			warnings.push(`${filePath}: ${errorMessage(error)}`);
-			continue;
-		}
-		try {
-			agents.push(parseAgentFile(content, filePath, source, config, warnings));
-		} catch (error) {
-			warnings.push(`${filePath}: ${errorMessage(error)}`);
-		}
-	}
-	return agents;
 }
 
 function parseAgentFile(content: string, filePath: string, source: SubagentSource, config: SubagentConfig, warnings: string[]): AgentDefinition {

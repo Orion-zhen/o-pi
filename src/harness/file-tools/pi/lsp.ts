@@ -1,26 +1,26 @@
-import { lspPaths, workspaceRelativePath } from "../../lsp/protocol/uri.ts";
+import path from "node:path";
+import { workspaceRelativePath } from "../../lsp/protocol/uri.ts";
 import type { AnalyzeCode, PrepareCodeAnalysis } from "../../code-index/types.ts";
 import type { LspDiagnosticsSummary } from "../../lsp/types.ts";
-import type { LoadLsp, LspMutationInput } from "../../lsp/file-operations.ts";
+import type { LspFileOperations, LspMutationInput } from "../../lsp/file-operations.ts";
 import type { FileToolsInvocation } from "../runtime/host.ts";
 import type { MutationDiagnosticsSource } from "../shared/mutation-diagnostics.ts";
 import type { MutationBatchInvocation } from "./mutation-batch.ts";
 import type { MutationPostProcessObserver } from "./progress.ts";
 
 /** 每次调用只绑定一次路径边界。增强失败由命令的可选增强边界处理。 */
-export function bindFileLsp(invocation: FileToolsInvocation, load: LoadLsp) {
+export function bindFileLsp(invocation: FileToolsInvocation, lsp: LspFileOperations) {
 	const bridge = invocation.nativeBridge;
 	const root = bridge.root;
-	const path = lspPaths(root.nativePath);
 	const prepareCodeAnalysis: PrepareCodeAnalysis = async (input) => {
 		if (input.signal?.aborted === true) return;
 		const paths = input.paths.filter(isWorkspaceLogicalPath);
 		if (paths.length === 0) return;
-		await (await load()).prepareCodeAnalysis({ ...input, root: root.nativePath, paths });
+		await lsp.prepareCodeAnalysis({ ...input, root: root.nativePath, paths });
 	};
 	const analyzeCode: AnalyzeCode = async (input) => {
 		if (input.signal?.aborted === true || input.targets.some((target) => !isWorkspaceLogicalPath(target.path))) return undefined;
-		return (await load()).codeAnalysis({
+		return lsp.codeAnalysis({
 			...input,
 			root: root.nativePath,
 			async load(relativePath) {
@@ -49,41 +49,39 @@ export function bindFileLsp(invocation: FileToolsInvocation, load: LoadLsp) {
 		return related.length === 0 ? summary : { ...summary, related };
 	}
 
-	function diagnostics(progress?: MutationPostProcessObserver, batch?: MutationBatchInvocation): MutationDiagnosticsSource {
+	function diagnostics(progress: MutationPostProcessObserver, batch?: MutationBatchInvocation): MutationDiagnosticsSource {
 		return {
 			async beforeMutation(input) {
 				if (input.target.workspacePath === undefined) return undefined;
 				const target = bridge.getNativeIdentity(input.target);
-				return target === undefined ? undefined : (await load()).beforeMutation({
+				return target === undefined ? undefined : lsp.beforeMutation({
 					workspaceRoot: root.canonicalPath, filePath: target.canonicalPath,
 				});
 			},
 			async afterMutation(input) {
-				if (input.target.workspacePath === undefined) {
-					progress?.lspCompleted(undefined);
+				const target = input.target.workspacePath === undefined ? undefined : bridge.getNativeIdentity(input.target);
+				if (!target) {
+					progress.lspCompleted(undefined);
 					return undefined;
 				}
-				const target = bridge.getNativeIdentity(input.target);
-				const lspInput: LspMutationInput | undefined = target === undefined ? undefined : {
+				const lspInput: LspMutationInput = {
 					workspaceRoot: root.canonicalPath,
 					filePath: target.canonicalPath,
 					content: input.content,
 					created: input.created,
-					...(input.changedRanges === undefined ? {} : {
-						changed_ranges: input.changedRanges.map((range) => ({ start_line: range.startLine, end_line: range.endLine })),
-					}),
+					...(input.changedRanges !== undefined && { changedRanges: input.changedRanges }),
 					...(input.baseline === undefined ? {} : { baseline: input.baseline }),
 				};
-				progress?.lspStarted();
+				progress.lspStarted();
 				let result: LspDiagnosticsSummary | undefined;
 				try {
 					const diagnostics = batch !== undefined
 						? await batch.lsp(lspInput)
-						: lspInput === undefined ? undefined : await (await load()).afterMutation(lspInput);
+						: await lsp.afterMutation(lspInput);
 					result = await filterRelated(diagnostics);
 					return result;
 				} finally {
-					progress?.lspCompleted(result);
+					progress.lspCompleted(result);
 				}
 			},
 		};

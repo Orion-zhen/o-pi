@@ -1,4 +1,5 @@
 import "../approval/fixture.ts";
+import { createShellCalls } from "../../../src/harness/shell-runtime/prepare.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { LookupAddress } from "node:dns";
 import dns from "node:dns/promises";
@@ -7,11 +8,11 @@ import path from "node:path";
 import type { ExtensionAPI, ExtensionContext, Theme, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { presentation } from "../../../src/tui/extensions.ts";
-import { loadedSkill, registeredShellTool } from "../shell-tools/fixture.ts";
+import { bindLocalWorkspaceTools, registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
+import { loadedSkill } from "../shell-tools/fixture.ts";
 import approvalGate from "../../../src/harness/extensions/approval-gate.ts";
 import { APPROVAL_STATUS_CHANNEL } from "../../../src/harness/approval/events.ts";
 import { formatApprovalPrompt } from "../../../src/harness/approval/presentation.ts";
-import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { buildFileApprovalRequest, type ApprovalToolCall } from "../../../src/harness/approval/pi/request.ts";
@@ -49,10 +50,12 @@ describe("approval gate", () => {
 		const ui = fakeUi(["Allow once"], undefined, () => { process.env.OPI_REPORT = "changed"; });
 		const select = vi.spyOn(ui, "select");
 		const context = ctx(ui);
-		expect(await handle(event, context)).toBeUndefined();
+		const { handlers, registered } = registerExtension(pi => registerWorkspaceTools(pi, bindLocalWorkspaceTools(pi), undefined, presentation.approvalGate));
+		expect(await handlers.get("tool_call")?.(event, context)).toBeUndefined();
 		expect(select.mock.calls[0]?.[0]).toContain('OPI_REPORT="approved"');
 		expect(JSON.stringify(event.input)).not.toContain("approved");
-		const tool = registeredShellTool(event.toolName);
+		const tool = registered.find(tool => tool.name === event.toolName);
+		if (!tool) throw new Error("Missing Bash");
 		const result = await tool.execute(event.toolCallId, event.input, undefined, undefined, context);
 		expect(result.content[0]?.text).toContain("approved/build");
 		expect(result.content[0]?.text).not.toContain("changed");
@@ -95,8 +98,10 @@ describe("approval gate", () => {
 		await mkdir(path.join(dir, "sub"));
 		const context = ctx(fakeUi(["Allow once"], undefined, () => { process.env.OPI_REPORT = "after"; }));
 		const event = { type: "tool_call", toolName: "powershell", toolCallId: "snapshot", input: { command: "(Get-Location).Path; $env:OPI_REPORT", workdir: "sub" } } as const;
-		expect(await handle(event, context)).toBeUndefined();
-		const tool = registeredShellTool(event.toolName);
+		const { handlers, registered } = registerExtension(pi => registerWorkspaceTools(pi, bindLocalWorkspaceTools(pi), undefined, presentation.approvalGate));
+		expect(await handlers.get("tool_call")?.(event, context)).toBeUndefined();
+		const tool = registered.find(tool => tool.name === event.toolName);
+		if (!tool) throw new Error("Missing PowerShell");
 		const result = await tool.execute(event.toolCallId, event.input, undefined, undefined, context);
 		expect(result.content[0]?.text).toContain(path.join(dir, "sub"));
 		expect(result.content[0]?.text).toContain("before");
@@ -505,7 +510,7 @@ describe("approval gate", () => {
 		const command = shell === "bash" ? 'bash -c "$SCRIPT_TOKEN"' : 'Invoke-Expression $env:SCRIPT_TOKEN';
 		const script = "echo demo-only";
 		const call = { cwd: dir, command, env: { SCRIPT_TOKEN: script } };
-		const request = shell === "bash" ? await buildBashApprovalRequest(command, bashExecutionInput(call)) : await buildPowerShellApprovalRequest(command, call);
+		const request = shell === "bash" ? await buildBashApprovalRequest(command, call) : await buildPowerShellApprovalRequest(command, call);
 		const unit = request.units.find(({ target }) => target.value === script);
 		if (!unit) throw new Error("缺少子脚本单元");
 		const ask: Extract<ApprovalDecision, { kind: "ask" }> = { kind: "ask", reason: "script", items: [{ unit, reason: "script" }] };
@@ -589,7 +594,7 @@ describe("approval gate", () => {
 
 	it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("TUI 自动允许 sudo 时不启用人工密码输入", async () => {
 		const command = "sudo id";
-		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: dir, env: {} }), { askpass: true });
+		const request = await buildBashApprovalRequest(command, { command, cwd: dir, env: {} }, { askpass: true });
 		const [unit] = request.units;
 		if (!unit) throw new Error("missing unit");
 		vi.useFakeTimers();
@@ -645,7 +650,7 @@ async function createDialog(
 }
 
 async function requiredRequest(event: DialogToolCall): Promise<ApprovalRequest> {
-	if (event.toolName === "bash") return buildBashApprovalRequest(event.input.command, bashExecutionInput({ cwd: dir, command: event.input.command, env: {} }));
+	if (event.toolName === "bash") return buildBashApprovalRequest(event.input.command, { cwd: dir, command: event.input.command, env: {} });
 	return buildFileApprovalRequest(event, dir);
 }
 
@@ -658,7 +663,7 @@ function handle(event: ToolCallEvent, context: TestContext): Promise<ToolCallEve
 }
 
 function approvalGateExtension(pi: ExtensionAPI) {
-	approvalGate(pi, presentation.approvalGate);
+	approvalGate(pi, { shell: createShellCalls() }, presentation.approvalGate);
 }
 
 function captureExtensionHandler(

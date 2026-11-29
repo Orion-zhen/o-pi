@@ -1,6 +1,7 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import { localAgentWorkspace } from "../../../src/harness/subagent/workspace.ts";
 import { createForkExecutionContext } from "../../../src/harness/subagent/session-context.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -23,8 +24,9 @@ describe("fork 模型上下文", () => {
 		const original = structuredClone(manager.getEntries());
 		const expected = manager.buildSessionContext().messages;
 		const fork = await createForkExecutionContext({
-			invocation: "command", cwd: temp.path, currentModel: model, activeTools: [], allTools: [],
-			thinkingLevel: "off", systemPrompt: "instructions", sessionManager: manager,
+			cwd: temp.path, workspace: localAgentWorkspace({ cwd: temp.path }), currentModel: model, activeTools: [], allTools: [],
+			signal: new AbortController().signal,
+			thinkingLevel: "off", getSystemPrompt: () => "instructions", sessionManager: manager,
 		});
 		try {
 			const child = SessionManager.open(fork.snapshotPath);
@@ -48,8 +50,9 @@ describe("fork 模型上下文", () => {
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 		});
 		const fork = await createForkExecutionContext({
-			invocation: "tool", toolCallId: "fork-call", cwd: temp.path, currentModel: model,
-			activeTools: [], allTools: [], thinkingLevel: "off", systemPrompt: "instructions", sessionManager: manager,
+			toolCallId: "fork-call", cwd: temp.path, workspace: localAgentWorkspace({ cwd: temp.path }), currentModel: model,
+			signal: new AbortController().signal,
+			activeTools: [], allTools: [], thinkingLevel: "off", getSystemPrompt: () => "instructions", sessionManager: manager,
 		});
 		try {
 			expect(SessionManager.open(fork.snapshotPath).buildSessionContext().messages).toEqual(expected);

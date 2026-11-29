@@ -1,8 +1,9 @@
 import path from "node:path";
 import { fileTypeFromBuffer } from "file-type";
 import { isHeicMimeType } from "../../../harness/media/heic.ts";
+import { isNativeError } from "../../../harness/filesystem/kernel/native-error.ts";
 import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../shared/workspace.ts";
-import { missingFile, workspacePath, type Worktree } from "./workspace-path.ts";
+import { checkDeletedWorkspacePath, workspacePath, type Worktree } from "./workspace-path.ts";
 import { openPreviewSource } from "./preview-source.ts";
 import { gitOutput } from "./workspace-git.ts";
 
@@ -17,10 +18,10 @@ export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<W
 	})).sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name));
 }
 
-async function previewContent(cwd: Worktree, file: string, signal: AbortSignal): Promise<WorkspacePreview["content"]> {
-	const handle = await openPreviewSource(cwd, file, signal);
+async function previewContent(cwd: Worktree, name: string, signal: AbortSignal): Promise<WorkspacePreview["content"]> {
+	const handle = await openPreviewSource(cwd, name, signal);
+	if (!handle) return { kind: "unavailable", reason: "仅支持预览普通文件。" };
 	try {
-		if (!handle.file) return { kind: "unavailable", reason: "仅支持预览普通文件。" };
 		const prefix = Buffer.from(await handle.read(0, Math.min(8192, handle.size), signal));
 		const type = await fileTypeFromBuffer(prefix);
 		const svg = (!type || type.mime === "application/xml") && /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE\s+svg[^>]*>\s*)?<svg[\s>]/i.test(prefix.toString("utf8"));
@@ -50,14 +51,13 @@ export async function previewWorkspaceFile(cwd: Worktree, name: string, signal: 
 		diffError = error instanceof Error ? error.message : String(error);
 		return null;
 	};
-	const [file, git] = await Promise.all([workspacePath(cwd, name, true), gitStatus.catch(gitFailed)]);
-	const change = git?.changes.find((item) => item.path === name);
-	let content: WorkspacePreview["content"];
-	try { content = await previewContent(cwd, file, signal); }
-	catch (error) {
-		if (change?.status !== "D" || !missingFile(error)) throw error;
-		content = { kind: "deleted" };
-	}
+	const gitChange = gitStatus.catch(gitFailed).then(git => git?.changes.find(item => item.path === name));
+	const body = previewContent(cwd, name, signal).catch(async error => {
+		if (!isNativeError(error, "not-found") || (await gitChange)?.status !== "D") throw error;
+		await checkDeletedWorkspacePath(cwd, name, signal);
+		return { kind: "deleted" } as const;
+	});
+	const [content, change] = await Promise.all([body, gitChange]);
 	const diffs: WorkspacePreview["diffs"] = [];
 	if (change?.status === "?" && content.kind === "text") {
 		const lines = content.text.split("\n");

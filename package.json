@@ -7,6 +7,7 @@
 	"private": true,
 	"scripts": {
 		"build": "bun scripts/build.mjs",
+		"build:remote-worker": "bun scripts/build.mjs remote-worker",
 		"build:tui": "bun scripts/build.mjs tui",
 		"typecheck": "tsc",
 		"test": "bun run build:tui && vitest run",

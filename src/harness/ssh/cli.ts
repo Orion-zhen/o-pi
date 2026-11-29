@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { getAgentDir, main, parseArgs, SessionManager, type Args, type ExtensionContext, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { isLocalPath, resolvePath } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/paths.js";
+import { registerPromptPreparation } from "../extensions/system-prompt.ts";
 import { createSshSession } from "../extensions/ssh-workspace.ts";
 import { registerWorkspaceTools, WORKSPACE_TOOLS } from "../extensions/workspace-tools.ts";
 import type { LoadExtensions } from "../runtime/cli.ts";
@@ -85,7 +86,8 @@ async function runWorkspaceSession(workspace: SshWorkspace, localState: string, 
 	try {
 		const factories: InlineExtension[] = parsed.noExtensions ? [{ name: WORKSPACE_TOOLS, factory(pi) {
 			// 适配器替换 SDK 的工具实现，不把这些工具额外加入默认选择。
-			registerWorkspaceTools({ ...pi, registerTool(tool) { pi.registerTool({ ...tool, defaultActive: false }); } }, session);
+			registerWorkspaceTools({ ...pi, registerTool(tool) { pi.registerTool({ ...tool, defaultActive: false }); } }, session.bind(pi));
+			registerPromptPreparation(pi, session.prompt);
 		} }] : await loadExtensions({ startup: parsed, ssh: session });
 		if (attachments) factories.unshift(attachments.extension);
 		if (parsed.projectTrustOverride === undefined) {

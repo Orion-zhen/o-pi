@@ -21,6 +21,7 @@ bun run build:tui # 本命令构建 TUI 软件
 | TUI | `bun run build:tui` | `dist/tui/opi`，Windows 为 `opi.exe` |
 | Web | `bun run build:web` | `dist/web/opi-web`，Windows 为 `opi-web.exe` |
 | Desktop | `bun run build:desktop` | `dist/desktop/release/` 下的平台安装包 |
+| [SSH worker](docs/guides/ssh-workspace.md#构建并安装-worker) | `bun run build:remote-worker` | `dist/remote-worker/opi-remote-worker` |
 
 配置和会话沿用 `~/.pi/agent/`。完整步骤见[安装与启动](docs/guides/getting-started.md)。
 

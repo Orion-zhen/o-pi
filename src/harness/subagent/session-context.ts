@@ -10,18 +10,21 @@ import {
 	type SessionHeader,
 } from "@earendil-works/pi-coding-agent";
 import type { ExecutorContext, ForkExecutionContext } from "./types.ts";
+import { formatModelReference } from "./model.ts";
 
 export async function createForkExecutionContext(context: ExecutorContext): Promise<ForkExecutionContext> {
 	if (context.currentModel === undefined) throw new Error("current model is unavailable");
-	const cwd = await realpath(context.cwd);
 	const sessionId = context.sessionManager.getSessionId();
 	const entries = selectSnapshotEntries(context);
+	const [sessionCwd, cwd, systemPrompt] = await Promise.all([
+		realpath(context.cwd), context.workspace.resolveCwd(".", context.signal), context.getSystemPrompt(),
+	]);
 	const header: SessionHeader = {
 		type: "session",
 		version: CURRENT_SESSION_VERSION,
 		id: sessionId,
 		timestamp: new Date().toISOString(),
-		cwd,
+		cwd: sessionCwd,
 	};
 	const root = await mkdtemp(forkDirectoryPrefix());
 	const release = retainStoragePath(root);
@@ -34,13 +37,14 @@ export async function createForkExecutionContext(context: ExecutorContext): Prom
 
 	try {
 		await writePrivateFile(snapshotPath, serializeJsonl([header, ...entries]));
-		await writePrivateFile(systemPromptPath, context.systemPrompt);
+		await writePrivateFile(systemPromptPath, systemPrompt);
 		return {
+			contextMode: "fork",
 			dispose,
 			snapshotPath,
 			systemPromptPath,
-			model: context.currentModel,
-			activeTools: [...context.activeTools],
+			model: formatModelReference(context.currentModel),
+			tools: [...context.activeTools],
 			thinkingLevel: context.thinkingLevel,
 			sessionId,
 			cwd,
@@ -73,7 +77,7 @@ function selectSnapshotEntries(context: ExecutorContext): SessionEntry[] {
 	const manager = context.sessionManager;
 	const entries = manager.getEntries();
 	const byId = new Map(entries.map((entry) => [entry.id, entry]));
-	const leafId = context.invocation === "tool"
+	const leafId = context.toolCallId !== undefined
 		? toolForkBoundary(manager.getLeafEntry(), context.toolCallId, byId)
 		: manager.getLeafId();
 	// 保留原始消息及编辑记录，让子会话由 SDK 重建相同的模型上下文。

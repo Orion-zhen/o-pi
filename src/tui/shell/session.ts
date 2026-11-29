@@ -113,7 +113,7 @@ export class TuiSession {
 		const query = new AbortController();
 		this.branchQuery = query;
 		// 非 Git 工作区和断线都没有可显示的分支。
-		const branch = await this.remote.git(["-C", this.remote.root, "branch", "--show-current"], query.signal).then(b => b.toString().trimEnd(), () => undefined);
+		const branch = await this.remote.worktreeGit(["branch", "--show-current"], query.signal).then(result => result.code === 0 ? result.output.trimEnd() : undefined, () => undefined);
 		if (query.signal.aborted) return;
 		this.branch = branch || undefined;
 		this.redraw();

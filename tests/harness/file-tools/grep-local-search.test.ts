@@ -2,7 +2,7 @@ import { mkdir, rename, rm, symlink, utimes, writeFile } from "node:fs/promises"
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
+import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import type {

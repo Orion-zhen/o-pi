@@ -1,4 +1,4 @@
-import type { GrepRegion, GrepSuccess, TruncationReason } from "../grep/types.ts";
+import type { GrepDetails, GrepRegion, GrepSuccess, TruncationReason } from "../grep/types.ts";
 import type { FailedResult } from "../shared/result.ts";
 
 const GREP_MATCHED_BY = new Set([
@@ -17,7 +17,11 @@ export function isFailedDetails(value: unknown): value is FailedResult {
 	return typeof error["code"] === "string" && typeof error["message"] === "string";
 }
 
-export function isGrepSuccessDetails(value: unknown): value is GrepSuccess {
+export function isGrepSuccessDetails(value: unknown): value is GrepDetails {
+	return isGrepSuccess(value) && "approx_tokens" in value && isNumber(value.approx_tokens);
+}
+
+export function isGrepSuccess(value: unknown): value is GrepSuccess {
 	return isPlainRecord(value)
 		&& value["status"] === "success"
 		&& typeof value["query"] === "string"
@@ -28,10 +32,9 @@ export function isGrepSuccessDetails(value: unknown): value is GrepSuccess {
 		&& isNumber(value["total_candidates"])
 		&& isNumber(value["returned_regions"])
 		&& isNumber(value["returned_files"])
-		&& isNumber(value["approx_tokens"])
 		&& isGrepStats(value["stats"])
-			&& isTruncationReasons(value["truncated_by"])
-			&& isGrepRegions(value["regions"]);
+		&& isTruncationReasons(value["truncated_by"])
+		&& isGrepRegions(value["regions"]);
 }
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {

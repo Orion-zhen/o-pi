@@ -7,7 +7,6 @@ import { collectContextStats } from "../../../harness/extensions/stats.ts";
 import usage from "../../../harness/extensions/usage.ts";
 import type { UsageService } from "../../../harness/usage/service.ts";
 import { createLiveTelemetryReport } from "../../../harness/telemetry-report/live.ts";
-import { createSubagentExtension } from "../../../harness/extensions/subagent.ts";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
@@ -16,7 +15,6 @@ import type { SessionApprovalStore } from "../../../harness/approval/rules/store
 import autoTitle, { type AutoTitleGenerator, type AutoTitleState } from "../../../harness/extensions/auto-title.ts";
 import modelServices from "../../../harness/extensions/model-services.ts";
 import type { ModelsConfig } from "../../../harness/model-services/schema.ts";
-import { lspManager, registerLspCommands } from "../../../harness/lsp/index.ts";
 
 import type { SshExtensionSession } from "../../../harness/extensions/ssh-workspace.ts";
 
@@ -40,6 +38,8 @@ export interface GuiExtensionBindings {
 export function createGuiExtensions({ ssh, dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, commandSignal, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
 	const extensions = createHarnessExtensions({
 		...(ssh && { ssh }),
+		// 宿主关闭时统一回收本地 LSP，单个会话退出不能影响其他会话。
+		sharedLsp: true,
 		factories: {
 			"model-services": pi => modelServices(pi, bindModelServices),
 			mcp: createGuiMcpExtension({
@@ -48,11 +48,6 @@ export function createGuiExtensions({ ssh, dialogs, emit, bindTools, bindMcp, bi
 				showConfig: () => emit({ type: "panel", panel: { kind: "settings", category: "mcp" } }),
 			}),
 			"auto-title": pi => autoTitle(pi, { signal, changed: titleGenerationChanged, bind: bindAutoTitle }),
-			// LSP 由宿主统一释放，回收单个会话不能重置其他会话的服务。
-			lsp(pi) {
-				registerLspCommands(pi, lspManager);
-				pi.on("session_shutdown", async (event) => { if (event.reason === "reload") await lspManager.reload(); });
-			},
 			stats(pi) {
 				reports.bindStats(ctx => collectContextStats(ctx, pi, ssh?.prompt));
 				pi.registerCommand("stats", {
@@ -71,11 +66,11 @@ export function createGuiExtensions({ ssh, dialogs, emit, bindTools, bindMcp, bi
 		approvalPresenter: { mode: "gui", show: (_ui, ...args) => dialogs.approve(...args) },
 		approvalStore,
 		systemPresenter: { mode: "gui", show: async (_ctx, text) => emit({ type: "panel", panel: { kind: "system", text } }) },
-		subagent: createSubagentExtension(undefined, {
+		subagent: { presentation: {
 			signal: commandSignal,
 			onProgress: ({ result }) => emit({ type: "panel", panel: { kind: "subagents", details: result.details } }),
 			present: (result) => emit({ type: "panel", panel: { kind: "subagents", details: result.details } }),
-		}, ssh),
+		} },
 		telemetry(pi, service) {
 			pi.registerCommand("telemetry", {
 				description: "Show telemetry of current session.",

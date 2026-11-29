@@ -2,7 +2,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import { copyFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
 import * as ssh from "../../../../src/harness/ssh/workspace.ts";
@@ -195,8 +195,20 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			expect(await remote.query({ query: "previewFile", cwd: location, path: "input.txt" })).toMatchObject({ content: { text: "remote marker\n" }, diffs: [{ title: "未跟踪" }] });
 			await symlink(cwd, path.join(sshd.root, "outside"));
 			await expect(remote.query({ query: "previewFile", cwd: location, path: "outside/input.txt" })).rejects.toThrow("超出");
+			await mkdir(path.join(sshd.root, "docs"));
+			await writeFile(path.join(sshd.root, "docs", "tracked.txt"), "tracked\n");
+			const git = (...args: string[]) => promisify(execFile)("git", args, { cwd: sshd.root });
+			await git("add", "docs");
+			await git("-c", "user.name=GUI Test", "-c", "user.email=gui@example.invalid", "commit", "-m", "Track docs");
+			await rm(path.join(sshd.root, "docs"), { recursive: true });
+			const deleted = { query: "previewFile", cwd: location, path: "docs/tracked.txt" } as const;
+			await expect(remote.query(deleted)).resolves.toMatchObject({ content: { kind: "deleted" }, diffs: [{ title: "未暂存" }] });
+			await symlink(cwd, path.join(sshd.root, "docs"));
+			await expect(remote.query(deleted)).rejects.toThrow("超出");
 			await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", path.join(sshd.root, "test.pdf"));
-			const { content } = await remote.query({ query: "previewFile", cwd: location, path: "test.pdf" });
+			const link = path.join(sshd.root, "linked.pdf");
+			await symlink("test.pdf", link);
+			const { content } = await remote.query({ query: "previewFile", cwd: location, path: "linked.pdf" });
 			if (content.kind !== "pdf") throw new Error("缺少 PDF 资源");
 			const url = new URL(content.url, "http://localhost");
 			const token = url.searchParams.get("token") ?? "";
@@ -208,6 +220,13 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			await writeFile(path.join(sshd.root, "test.pdf"), "changed");
 			expect((await serve(new Request(url))).status).toBe(409);
 			await expect(read(0, 4, new AbortController().signal)).rejects.toThrow(/changed/i);
+			await rm(link);
+			await symlink(path.join(cwd, "input.txt"), link);
+			await expect(serve(new Request(url))).rejects.toThrow("超出");
+			await expect(read(0, 4, new AbortController().signal)).rejects.toThrow("超出");
+			await rename(sshd.root, `${sshd.root}-moved`);
+			await writeFile(sshd.root, "not a directory");
+			await expect(remote.dispatch(prompt("!pwd"))).rejects.toThrow("工作目录不存在或不是文件夹");
 		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
 	});
 }

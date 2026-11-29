@@ -4,7 +4,6 @@ import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
 import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
-import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
@@ -18,7 +17,7 @@ beforeEach(() => { process.env.PI_APPROVAL_GATE_CONFIG = path.join(temp.path, "a
 
 function request(shell: ShellName, command: string, env: NodeJS.ProcessEnv = {}) {
 	const call = { command, cwd: temp.path, env };
-	return shell === "bash" ? buildBashApprovalRequest(command, bashExecutionInput(call)) : buildPowerShellApprovalRequest(command, call);
+	return shell === "bash" ? buildBashApprovalRequest(command, call) : buildPowerShellApprovalRequest(command, call);
 }
 
 it.each([
@@ -78,7 +77,7 @@ it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审�
 		return { XDG_CONFIG_HOME: "/remote/config" };
 	} } });
 	async function decide(command: string) {
-		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/app", env: {} }, remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" })));
+		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: {} }, { runtime: remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" }) });
 		return evaluateGatePolicy(request, config, new SessionApprovalStore()).kind;
 	}
 	expect(await decide("systemctl restart example")).toBe(platform === "linux" ? "ask" : "allow");

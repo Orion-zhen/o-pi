@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { readFile, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { prepareSshSessionDir } from "../../../../../src/harness/ssh/session-dir.ts";
@@ -12,8 +12,6 @@ test("SSH 启动无需 Git，断线后保留草稿直到重新连接", async ({ 
 	const bin = path.join(sshd.dir, "bin");
 	let backend: ReturnType<typeof startWebProcess> | undefined;
 	try {
-		await mkdir(bin);
-		await symlink(process.execPath, path.join(bin, "node"));
 		await symlink("/bin/bash", path.join(bin, "bash"));
 		await writeFile(path.join(sshd.root, "notes.txt"), "无 Git 的正文");
 		backend = startWebProcess(cwd, { ...env, PATH: process.env.PATH ?? "" }, { workspace: `ssh://fixture${sshd.root}` });
@@ -30,14 +28,14 @@ test("SSH 启动无需 Git，断线后保留草稿直到重新连接", async ({ 
 		await editor.fill("检查 @~/bi"); await editor.press("Tab");
 		await page.getByRole("button", { name: "~/bin/", exact: true }).click();
 		await editor.press("Tab");
-		await page.getByRole("button", { name: "~/bin/node", exact: true }).click();
-		await expect(editor).toHaveValue("检查 @~/bin/node ");
-		await editor.fill('!echo "$PPID" > helper.pid');
+		await page.getByRole("button", { name: "~/bin/opi-remote-worker", exact: true }).click();
+		await expect(editor).toHaveValue("检查 @~/bin/opi-remote-worker ");
+		await editor.fill('!echo "$PPID" > worker.pid');
 		await page.getByRole("button", { name: "执行命令", exact: true }).click();
 		const status = page.locator(".connection-status");
-		await expect.poll(() => readFile(path.join(sshd.root, "helper.pid"), "utf8").catch(() => "")).toMatch(/^\d+\n$/);
+		await expect.poll(() => readFile(path.join(sshd.root, "worker.pid"), "utf8").catch(() => "")).toMatch(/^\d+\n$/);
 		await editor.fill("断线时的草稿");
-		process.kill(Number(await readFile(path.join(sshd.root, "helper.pid"), "utf8")), "SIGTERM");
+		process.kill(Number(await readFile(path.join(sshd.root, "worker.pid"), "utf8")), "SIGTERM");
 		await expect(status).toHaveText("SSH 已断开");
 		const send = page.getByRole("button", { name: "发送", exact: true });
 		await expect(send).toBeDisabled();

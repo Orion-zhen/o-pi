@@ -7,7 +7,6 @@ import {
 	StreamMessageWriter,
 	type Message,
 	type MessageConnection,
-	type MessageWriter,
 	type RequestType,
 	type RequestParam,
 } from "vscode-jsonrpc/node";
@@ -18,7 +17,7 @@ import {
 
 import type { LspTransportConnection } from "../protocol/transport.ts";
 import type { LspFeatureSession } from "../protocol/features.ts";
-import { withTimeout } from "../protocol/timeout.ts";
+import { settleUntil, withTimeout } from "../protocol/timeout.ts";
 import { LspProtocolInfrastructure, LspProtocolValidationError } from "../protocol/infrastructure.ts";
 import type { LspRequestOptions, LspRequestResult } from "../types.ts";
 
@@ -31,13 +30,12 @@ export type ReadyLspConnection = LspClientConnection & LspFeatureSession;
 /** 一代协议连接独占请求取消、故障信号、writer 和底层资源。 */
 export class LspClientConnection {
 	readonly rpc: MessageConnection;
-	private readonly failure: Promise<never>;
+	private readonly failure = Promise.withResolvers<never>();
 	private readonly failureHandled: Promise<void>;
 	private readonly writer: DrainingMessageWriter;
 	private closePromise: Promise<void> | undefined;
 	private usable = true;
 	private requestError: string | undefined;
-	private readonly localFailure = Promise.withResolvers<never>();
 
 	constructor(
 		private readonly transport: LspTransportConnection,
@@ -45,12 +43,9 @@ export class LspClientConnection {
 		readonly protocol: LspProtocolInfrastructure,
 		onFailure: (message: string) => Promise<void>,
 	) {
-		this.failure = Promise.race([this.localFailure.promise, transport.failure]);
-		this.failureHandled = this.failure.catch(async (error: unknown) => {
-			this.usable = false;
-			await onFailure(errorMessage(error));
-		});
-		this.writer = new DrainingMessageWriter(new StreamMessageWriter(transport.writer));
+		void transport.failure.then(error => this.fail(error));
+		this.failureHandled = this.failure.promise.catch((error: unknown) => onFailure(errorMessage(error)));
+		this.writer = new DrainingMessageWriter(transport.writer);
 		this.rpc = createMessageConnection(new StreamMessageReader(transport.reader), this.writer);
 		this.rpc.onError(([error]) => this.fail(error));
 		this.rpc.onClose(() => this.fail(new Error("connection closed")));
@@ -66,7 +61,7 @@ export class LspClientConnection {
 
 	async initialize(params: InitializeParams, timeoutMs: number): Promise<ReadyLspConnection> {
 		const result = await withTimeout(Promise.race([
-			this.rpc.sendRequest(InitializeRequest.type, params), this.failure,
+			this.rpc.sendRequest(InitializeRequest.type, params), this.failure.promise,
 		]), timeoutMs);
 		return Object.assign(this, { capabilities: () => result.capabilities });
 	}
@@ -86,7 +81,7 @@ export class LspClientConnection {
 		try {
 			return await Promise.race([
 				this.rpc.sendRequest(type, params, source.token).then((value) => ({ status: "ok" as const, value })),
-				this.failure, cancelled.promise,
+				this.failure.promise, cancelled.promise,
 			]);
 		} catch (error) {
 			this.requestError = errorMessage(error);
@@ -101,7 +96,7 @@ export class LspClientConnection {
 	async notify(factory: (rpc: MessageConnection) => Promise<void>): Promise<boolean> {
 		if (!this.usable) return false;
 		try {
-			await withTimeout(Promise.race([factory(this.rpc), this.failure]), this.requestTimeoutMs);
+			await withTimeout(Promise.race([factory(this.rpc), this.failure.promise]), this.requestTimeoutMs);
 			return this.usable;
 		} catch (error) {
 			this.fail(error);
@@ -118,7 +113,7 @@ export class LspClientConnection {
 	private fail(error: unknown): void {
 		if (!this.usable) return;
 		this.usable = false;
-		this.localFailure.reject(error);
+		this.failure.reject(error);
 	}
 
 	lastErrorMessage(): string | undefined {
@@ -126,7 +121,7 @@ export class LspClientConnection {
 	}
 
 	stderrTail(): string | undefined {
-		return this.transport.stderrTail();
+		return this.transport.stderrTail?.();
 	}
 
 	/** 发送 shutdown/exit 并给 server 一个共享的绝对退出期限。 */
@@ -140,15 +135,11 @@ export class LspClientConnection {
 	}
 
 	private startClose(graceful: boolean, timeoutMs: number): Promise<void> {
-		if (this.closePromise !== undefined) return this.closePromise;
 		this.stop();
-		const pending = this.performClose(graceful, timeoutMs);
-		this.closePromise = pending;
-		return pending;
+		return this.closePromise ??= this.performClose(graceful, timeoutMs);
 	}
 
 	private async performClose(graceful: boolean, timeoutMs: number): Promise<void> {
-		this.transport.beginClose();
 		try {
 			if (graceful) await this.performProtocolClose(timeoutMs);
 		} finally {
@@ -182,46 +173,26 @@ export class LspClientConnection {
 }
 
 /** 关闭连接前等待未完成的写入，写入错误交由 RPC 处理。 */
-class DrainingMessageWriter implements MessageWriter {
+class DrainingMessageWriter extends StreamMessageWriter {
 	private pendingWrites = 0;
-	private readonly drainWaiters = new Set<() => void>();
+	private drained: PromiseWithResolvers<void> | undefined;
 
-	constructor(private readonly inner: MessageWriter) {}
-
-	get onError(): MessageWriter["onError"] {
-		return this.inner.onError;
-	}
-
-	get onClose(): MessageWriter["onClose"] {
-		return this.inner.onClose;
-	}
-
-	async write(message: Message): Promise<void> {
+	override async write(message: Message): Promise<void> {
 		this.pendingWrites += 1;
 		try {
-			await this.inner.write(message);
+			await super.write(message);
 		} finally {
 			this.pendingWrites -= 1;
 			if (this.pendingWrites === 0) {
-				for (const resolve of this.drainWaiters) resolve();
-				this.drainWaiters.clear();
+				this.drained?.resolve();
+				this.drained = undefined;
 			}
 		}
 	}
 
 	drain(): Promise<void> {
 		if (this.pendingWrites === 0) return Promise.resolve();
-		return new Promise<void>((resolve) => {
-			this.drainWaiters.add(resolve);
-		});
-	}
-
-	end(): void {
-		this.inner.end();
-	}
-
-	dispose(): void {
-		this.inner.dispose();
+		return (this.drained ??= Promise.withResolvers<void>()).promise;
 	}
 }
 
@@ -236,26 +207,4 @@ function validatedProtocolResult<T>(factory: () => T): T {
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
-}
-
-async function settleUntil(promise: Promise<unknown>, deadline: number): Promise<boolean> {
-	const remainingMs = deadline - Date.now();
-	if (remainingMs <= 0) {
-		void promise.catch(() => undefined);
-		return false;
-	}
-	let timer: NodeJS.Timeout | undefined;
-	try {
-		return await Promise.race([
-			promise.then(
-				() => true,
-				() => true,
-			),
-			new Promise<false>((resolve) => {
-				timer = setTimeout(() => resolve(false), remainingMs);
-			}),
-		]);
-	} finally {
-		if (timer !== undefined) clearTimeout(timer);
-	}
 }

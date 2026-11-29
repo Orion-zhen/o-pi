@@ -3,11 +3,11 @@ import path from "node:path";
 
 export const isSystemTemporaryDescendant = temporaryPathChecker(os.tmpdir());
 
-export function remoteApprovalPaths({ homeDirectory, temporaryDirectory }: { homeDirectory: string; temporaryDirectory: string }) {
-	return { homeDirectory, isTemporaryPath: temporaryPathChecker(temporaryDirectory, path.posix) };
-}
+export const localApprovalPaths = { pathApi: path, get homeDirectory() { return os.homedir(); }, isTemporaryPath: isSystemTemporaryDescendant };
 
-export type RemoteApprovalPaths = ReturnType<typeof remoteApprovalPaths>;
+export function remoteApprovalPaths({ homeDirectory, temporaryDirectory }: { homeDirectory: string; temporaryDirectory: string }) {
+	return { pathApi: path.posix, bash: true, mayReadBashrc: false, homeDirectory, isTemporaryPath: temporaryPathChecker(temporaryDirectory, path.posix) };
+}
 
 export function rulePath(nativePath: string, paths = path): string {
 	return paths.sep === "\\" ? nativePath.replaceAll("\\", "/") : nativePath;

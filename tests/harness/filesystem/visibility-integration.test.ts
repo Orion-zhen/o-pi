@@ -1,3 +1,4 @@
+import { openTestFiles } from "../../helpers/file-config.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -26,7 +27,7 @@ afterEach(() => {
 });
 
 async function listWorkspaceDirectory(cwd: string, params: LsParams): Promise<ToolOutcome<LsSuccess>> {
-	const opened = await host.open({ cwd, sessionId: "visibility-test" });
+	const opened = await openTestFiles(host, { cwd, sessionId: "visibility-test" });
 	if (isFailed(opened)) return opened;
 	try {
 		return await listDirectory(params, opened);
@@ -40,7 +41,7 @@ function readWorkspaceFile(cwd: string, params: Parameters<typeof readWorkspaceF
 }
 
 async function editWorkspace(cwd: string, params: EditParams): Promise<ToolOutcome<EditSuccess>> {
-	const opened = await host.open({ cwd, sessionId: "visibility-test" });
+	const opened = await openTestFiles(host, { cwd, sessionId: "visibility-test" });
 	if (isFailed(opened)) return opened;
 	try {
 		return await editFile(params, {

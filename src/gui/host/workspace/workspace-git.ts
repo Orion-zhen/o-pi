@@ -1,36 +1,35 @@
 import { worktreeGit } from "../../../harness/worktree-git.ts";
-import type { Worktree } from "./workspace-path.ts";
-import path from "node:path";
-import { realpath } from "node:fs/promises";
 import type { GitChange, GitStatus, WorkspaceGit } from "../../shared/workspace.ts";
+import { canonicalRoot, type Worktree } from "./workspace-path.ts";
 
 function runGit(cwd: Worktree, args: string[], signal: AbortSignal) {
 	return "host" in cwd ? cwd.worktreeGit(args, signal) : worktreeGit(cwd.root, args, signal);
 }
+
 export async function gitOutput(cwd: Worktree, args: string[], signal: AbortSignal): Promise<string> {
 	const result = await runGit(cwd, args, signal);
-	if (result.code !== 0) throw new Error(result.stderr.trim() || `Git 退出码 ${result.code}`);
-	return result.stdout;
+	if (result.code !== 0) throw new Error(result.output.trim() || `Git 退出码 ${result.code}`);
+	return result.output;
 }
 
-export async function gitRoot(cwd: Worktree, signal: AbortSignal): Promise<string | null> {
+async function gitRoot(cwd: Worktree, signal: AbortSignal): Promise<string | null> {
 	const result = await runGit(cwd, ["rev-parse", "--show-toplevel"], signal);
-	if (result.code === 128 && result.stderr.includes("not a git repository")) return null;
-	if (result.code !== 0) throw new Error(result.stderr.trim());
-	return result.stdout.trimEnd();
+	if (result.code === 128 && result.output.includes("not a git repository")) return null;
+	if (result.code !== 0) throw new Error(result.output.trim());
+	return result.output.trimEnd();
 }
 
 export async function readWorkspaceGit(cwd: Worktree, signal: AbortSignal): Promise<WorkspaceGit | null> {
-	const directory = "host" in cwd ? cwd.root : await realpath(cwd.root);
-	const paths = "host" in cwd ? path.posix : path;
+	const directory = await canonicalRoot(cwd);
+	const { paths } = cwd;
 	const root = await gitRoot(cwd, signal);
 	if (!root) return null;
 	const [branch, output] = await Promise.all([
 		runGit(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"], signal),
 		gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", "."], signal),
 	]);
-	if (branch.code !== 0 && branch.code !== 1) throw new Error(branch.stderr.trim());
-	const label = branch.code === 0 ? branch.stdout.trimEnd()
+	if (branch.code !== 0 && branch.code !== 1) throw new Error(branch.output.trim());
+	const label = branch.code === 0 ? branch.output.trimEnd()
 		: `detached ${ (await gitOutput(cwd, ["rev-parse", "--short", "HEAD"], signal)).trimEnd() }`;
 	const relative = (name: string) => paths.relative(directory, paths.resolve(root, name)).split(paths.sep).join("/").replace(/\/$/, "");
 	const changes: GitChange[] = [];

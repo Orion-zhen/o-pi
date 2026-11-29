@@ -7,8 +7,7 @@ import { Type } from "typebox";
 
 import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
 import { workspaceShells } from "../shell-runtime/platform.ts";
-import { takeShellCall, type RemoteShellWorkspace } from "../shell-runtime/prepare.ts";
-import { executeShellCommand } from "../shell-tools/execute.ts";
+import type { ShellCalls } from "../shell-runtime/prepare.ts";
 import { shellOutputSchema } from "../shell-tools/output-schema.ts";
 import { shellTelemetry } from "../shell-tools/telemetry.ts";
 import type { ShellToolDetails } from "../shell-tools/types.ts";
@@ -28,13 +27,9 @@ const shellParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
-interface ShellWorkspace extends RemoteShellWorkspace {
-	readonly platform: NodeJS.Platform;
-}
-
-export default function shellTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink, workspace?: ShellWorkspace): void {
+export default function shellTools(pi: ExtensionAPI, shell: ShellCalls, telemetry?: ToolTelemetrySink): void {
 	const registerTool = createToolRegistrar(pi, telemetry);
-	const shells = workspaceShells(workspace?.platform ?? process.platform);
+	const shells = workspaceShells(shell.platform);
 	for (const name of shells) {
 		registerTool<typeof shellParameters, NativeShellDetails | undefined>({
 			tool: {
@@ -47,8 +42,7 @@ export default function shellTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySi
 				outputSchema: shellOutputSchema,
 				executionMode: "sequential",
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
-					const prepared = await takeShellCall(name, params, ctx, signal, workspace);
-					const result = await executeShellCommand(prepared, {
+					const result = await shell.execute(name, params, ctx, {
 						toolCallId,
 						...(signal !== undefined ? { signal } : {}),
 						...(onUpdate ? { onUpdate: (text) => onUpdate({ content: [{ type: "text", text }], details: undefined }) } : {}),

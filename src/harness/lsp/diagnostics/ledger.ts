@@ -1,8 +1,10 @@
+import path from "node:path";
 import type { Diagnostic, DiagnosticRelatedInformation } from "vscode-languageserver-protocol";
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
+import type { MutationLineRange } from "../../file-tools/shared/mutation-diagnostics.ts";
 import type { LspDiagnosticItem, LspDiagnosticSnapshot, LspDiagnosticsSummary, LspSeverityName } from "../types.ts";
-import { lspPaths, fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
+import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
 
 const severityOrder: Record<LspSeverityName, number> = {
 	error: 1,
@@ -12,15 +14,6 @@ const severityOrder: Record<LspSeverityName, number> = {
 };
 
 type DiagnosticsListener = (snapshot: LspDiagnosticSnapshot) => void;
-
-export interface DiagnosticLineRange {
-	startLine: number;
-	endLine: number;
-}
-
-export interface DiagnosticSelection {
-	changedRanges: readonly DiagnosticLineRange[];
-}
 
 /** 保存按 client source+URI 分区的诊断快照，并提供事件驱动等待和 compact diff。 */
 export class DiagnosticsLedger {
@@ -88,7 +81,7 @@ export class DiagnosticsLedger {
 		let count = 0;
 		for (const entry of this.entries.values()) {
 			if (entry.source !== source) continue;
-			const filePath = fileUriToPath(entry.uri, root);
+			const filePath = fileUriToPath(entry.uri);
 			if (filePath !== undefined && workspaceRelativePath(root, filePath) !== undefined) count += entry.items.length;
 		}
 		return count;
@@ -152,7 +145,7 @@ export class DiagnosticsLedger {
 }
 
 export function diagnosticSourceKey(root: string, serverId: string): string {
-	return `${lspPaths(root).resolve(root)}\0${serverId}`;
+	return `${path.resolve(root)}\0${serverId}`;
 }
 
 function knownBaseline(
@@ -167,12 +160,10 @@ export function summarizeDiagnostics(
 	after: LspDiagnosticSnapshot,
 	baseline: LspDiagnosticSnapshot | undefined,
 	maxItems: number,
-	overrideStatus?: "unavailable" | "timeout",
-	selection?: DiagnosticSelection,
+	changedRanges?: readonly MutationLineRange[],
 ): LspDiagnosticsSummary {
 	const matchingBaseline = knownBaseline(baseline, after);
 	const baselineKnown = matchingBaseline !== undefined;
-	if (overrideStatus !== undefined) return emptySummary(overrideStatus, baselineKnown ? "known" : "unknown");
 	const beforeItems = matchingBaseline === undefined ? [] : matchingBaseline.items;
 	const beforeKeys = countKeys(beforeItems);
 	const afterKeys = countKeys(after.items);
@@ -181,9 +172,9 @@ export function summarizeDiagnostics(
 	const fileWarnings = after.items.filter((item) => item.severity === "warning").length;
 	const added = new Set(newDiagnosticItems(after.items, beforeItems));
 	const selected = after.items
-		.filter((item) => selection === undefined || item.severity === "error"
+		.filter((item) => changedRanges === undefined || item.severity === "error"
 			|| baselineKnown && added.has(item) && item.severity === "warning"
-				&& selection.changedRanges.some((range) => item.line >= range.startLine && item.line <= range.endLine))
+				&& changedRanges.some((range) => item.line >= range.startLine && item.line <= range.endLine))
 		.sort((left, right) => severityOrder[left.severity] - severityOrder[right.severity]
 			|| Number(!added.has(left)) - Number(!added.has(right)));
 	return {
@@ -263,7 +254,7 @@ function toItem(source: string, diagnostic: Diagnostic, maxRelatedLocations: num
 
 function formatRelatedInformation(source: string, information: DiagnosticRelatedInformation): string {
 	const root = source.slice(0, source.lastIndexOf("\0"));
-	const filePath = fileUriToPath(information.location.uri, root);
+	const filePath = fileUriToPath(information.location.uri);
 	const location = filePath === undefined
 		? information.location.uri
 		: workspaceRelativePath(root, filePath) ?? filePath;

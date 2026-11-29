@@ -1,66 +1,70 @@
-import path from "node:path";
-
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	configSchema,
-	expandHomePath,
 	loadConfigLayers,
 	userAgentConfigPath,
 	validateConfigLayer,
 } from "../../config-loader.ts";
-import { resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts";
 import { mergeConfigValues } from "../../config-values.ts";
 import { validateServerRoutes } from "./routing.ts";
-import type { LoadedLspConfig, LspConfig, LspJsonValue, LspLanguageRoute, LspServerConfig, LspTransport } from "../types.ts";
+import type { LoadedLspConfig, LspConfig, LspConfigResult, LspJsonValue, LspLanguageRoute, LspServerConfig, LspTransport } from "../types.ts";
 
 type RawSelectors = string | string[];
 
-interface RawLspServer {
+type TcpEndpoint = { host: string; port: number };
+type ServerTransport = { command: [string, ...string[]]; tcp?: TcpEndpoint } | { command?: never; tcp: TcpEndpoint };
+
+type ConfiguredServer = ServerTransport & {
 	enabled?: boolean;
 	fallback?: boolean;
-	command?: [string, ...string[]];
-	tcp?: {
-		host: string;
-		port: number;
-	};
 	languages: Record<string, RawSelectors>;
 	init?: LspJsonValue;
 	settings?: LspJsonValue;
-}
+};
 
 interface RawLspConfig extends Partial<Omit<LspConfig, "diagnostics" | "grep" | "servers">> {
 	diagnostics?: Partial<LspConfig["diagnostics"]>;
 	grep?: Partial<LspConfig["grep"]>;
-	servers?: Record<string, RawLspServer>;
+	servers?: Record<string, Partial<ConfiguredServer>>;
 }
 
 interface CompleteLspConfig extends Omit<LspConfig, "servers"> {
-	servers: Record<string, RawLspServer>;
+	servers: Record<string, ConfiguredServer>;
 }
 
-/** 读取全局与项目级 LSP JSONC 配置；项目配置按字段覆盖全局配置。 */
-export async function loadLspConfig(cwd = process.cwd(), remoteHome?: string): Promise<LoadedLspConfig> {
-	const loaded = await loadConfigLayers(CONFIG_DEFINITIONS.lsp, remoteHome === undefined ? cwd : undefined);
-	let raw: RawLspConfig = {};
-	for (const layer of loaded.layers) {
-		if (layer.kind === "default") {
-			validateConfigLayer(CONFIG_DEFINITIONS.lsp, layer);
+/** 项目配置可选，排除路径在工作区所在的机器上解析。 */
+export async function loadLspConfig(projectCwd?: string): Promise<LoadedLspConfig> {
+	const { layers: [defaults, ...overrides] } = await loadConfigLayers(CONFIG_DEFINITIONS.lsp, projectCwd);
+	validateConfigLayer(CONFIG_DEFINITIONS.lsp, defaults);
+	let raw = defaults.value as RawLspConfig;
+	let configPath = defaults.path;
+	for (const layer of overrides) {
+		const overlay = layer.value as RawLspConfig;
+		if (layer.kind === "user" && overlay.servers !== undefined) delete raw.servers;
+		raw = mergeConfigValues(raw, overlay) as RawLspConfig;
+		if (layer.kind === "project") {
+			// 项目层按服务器合并，但 TCP 端点必须整体替换。
+			for (const [id, server] of Object.entries(overlay.servers ?? {})) {
+				const target = raw.servers?.[id];
+				if (target && server.tcp !== undefined) target.tcp = server.tcp;
+			}
 		}
-		raw = layer.kind === "project"
-			? mergeRawConfig(raw, layer.value as RawLspConfig)
-			: mergeUserRawConfig(raw, layer.value as RawLspConfig);
+		configPath = layer.path;
 	}
-	const configPath = loaded.layers.at(-1)?.path ?? loaded.layers[0].path;
 	validateRawConfig(raw, configPath);
-	return { path: configPath, config: materializeConfig(raw as CompleteLspConfig, cwd, remoteHome) };
+	return { path: configPath, config: { ...raw, servers: normalizeServers(raw.servers) } };
 }
 
-export function resolveLspConfigPath(): string {
-	return userAgentConfigPath(CONFIG_DEFINITIONS.lsp);
+export async function loadLspConfigResult(projectCwd?: string): Promise<LspConfigResult> {
+	try {
+		return await loadLspConfig(projectCwd);
+	} catch (error) {
+		return { path: userAgentConfigPath(CONFIG_DEFINITIONS.lsp), error: error instanceof Error ? error.message : String(error) };
+	}
 }
 
-function validateRawConfig(raw: RawLspConfig, configPath: string): void {
+function validateRawConfig(raw: RawLspConfig, configPath: string): asserts raw is CompleteLspConfig {
 	const { validator } = configSchema(CONFIG_DEFINITIONS.lsp);
 	if (!validator.check(raw)) {
 		throw new ConfigError("lsp config does not match schema.", {
@@ -70,36 +74,7 @@ function validateRawConfig(raw: RawLspConfig, configPath: string): void {
 	}
 }
 
-function mergeUserRawConfig(defaults: RawLspConfig, user: RawLspConfig): RawLspConfig {
-	const merged = mergeRawConfig(defaults, user);
-	if (user.servers !== undefined) merged.servers = user.servers;
-	return merged;
-}
-
-function mergeRawConfig(base: RawLspConfig, overlay: RawLspConfig): RawLspConfig {
-	const merged = mergeConfigValues(base, overlay) as RawLspConfig;
-	for (const [id, server] of Object.entries(overlay.servers ?? {})) {
-		const target = merged.servers?.[id];
-		// TCP 端点整体替换，不能从上一层补齐缺失的 host 或 port。
-		if (target !== undefined && server.tcp !== undefined) target.tcp = server.tcp;
-	}
-	return merged;
-}
-
-function materializeConfig(raw: CompleteLspConfig, root: string, remoteHome?: string): LspConfig {
-	return {
-		...raw,
-		exclude_paths: raw.exclude_paths.map(input => remoteHome === undefined ? normalizeExcludePath(input)
-			: resolveNativeInputPath(root, input, remoteHome, path.posix)),
-		servers: normalizeServers(raw.servers),
-	};
-}
-
-export function normalizeExcludePath(input: string): string {
-	return path.resolve(expandHomePath(input));
-}
-
-function normalizeServers(servers: NonNullable<RawLspConfig["servers"]>): LspServerConfig[] {
+function normalizeServers(servers: Record<string, ConfiguredServer>): LspServerConfig[] {
 	const entries = Object.entries(servers);
 	if (entries.length > 50) throw new ConfigError("LSP config cannot define more than 50 servers");
 	const normalized = entries.map(([id, server]) => ({
@@ -119,16 +94,13 @@ function normalizeServers(servers: NonNullable<RawLspConfig["servers"]>): LspSer
 	return normalized;
 }
 
-function normalizeTransport(id: string, server: RawLspServer): LspTransport {
-	if (server.command !== undefined && server.tcp !== undefined) {
-		throw new ConfigError(`LSP server "${id}" cannot combine command with tcp`);
-	}
+function normalizeTransport(id: string, server: ServerTransport): LspTransport {
 	if (server.command !== undefined) {
+		if (server.tcp !== undefined) throw new ConfigError(`LSP server "${id}" cannot combine command with tcp`);
 		const [command, ...args] = server.command;
 		return { type: "stdio", command, args };
 	}
-	if (server.tcp !== undefined) return { type: "tcp", host: server.tcp.host, port: server.tcp.port };
-	throw new ConfigError(`LSP server "${id}" is missing command or tcp`);
+	return { type: "tcp", ...server.tcp };
 }
 
 function normalizeLanguages(serverId: string, input: Record<string, RawSelectors>): LspLanguageRoute[] {

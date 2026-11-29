@@ -48,6 +48,14 @@ export function fail(code: FileToolErrorCode, message: string, options: FailureO
 	return { status: "failed", error: { code, message, ...options } };
 }
 
+export function operationAborted(): FailedResult {
+	return fail("OPERATION_ABORTED", "Operation aborted.");
+}
+
+export function fileToolsClosed(): FailedResult {
+	return fail("OPERATION_ABORTED", "File-tools host is shut down.");
+}
+
 export function isFailed(result: unknown): result is Readonly<FailedResult> {
 	return typeof result === "object" && result !== null && "status" in result && result.status === "failed";
 }

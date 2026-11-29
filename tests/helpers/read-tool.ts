@@ -1,3 +1,4 @@
+import { openTestFiles } from "./file-config.ts";
 import { readFile } from "../../src/harness/file-tools/read/command.ts";
 import type { InlineImageProcessor, ReadStructureSource } from "../../src/harness/file-tools/read/ports.ts";
 import type { PdfDocumentSource } from "../../src/harness/media/pdf-types.ts";
@@ -24,7 +25,7 @@ export async function readWorkspaceFile(
 	const host = options.host ?? new FileToolsHost();
 	const ownsHost = options.host === undefined;
 	try {
-		const opened = await host.open({ cwd, sessionId: options.sessionId ?? "test-read", ...(options.signal === undefined ? {} : { signal: options.signal }) });
+		const opened = await openTestFiles(host, { cwd, sessionId: options.sessionId ?? "test-read", ...(options.signal === undefined ? {} : { signal: options.signal }) });
 		if ("status" in opened) return opened;
 		try {
 			return await readFile(params, {

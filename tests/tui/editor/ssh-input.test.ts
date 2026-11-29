@@ -12,7 +12,7 @@ import { readClipboardFilePaths } from "../../../node_modules/@earendil-works/pi
 
 vi.mock("../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js", () => ({ readClipboardFilePaths: vi.fn(), readClipboardText: vi.fn() }));
 const tmp = useTempDir("opi-ssh-input-");
-const workspace = () => ({ root: tmp.path, homeDirectory: tmp.path, native: new NodeNativeFileSystem() });
+const workspace = () => ({ paths: path.posix, root: tmp.path, homeDirectory: tmp.path, native: new NodeNativeFileSystem() });
 
 it("路径补全查工作区，命令名仍由 SDK 补全", async () => {
 	await writeFile(path.join(tmp.path, "remote marker"), "remote");
@@ -26,7 +26,7 @@ it("路径补全查工作区，命令名仍由 SDK 补全", async () => {
 it("双引号文件名不占用 TUI 可插入的补全名额", async () => {
 	const names = [...Array.from({ length: 40 }, (_, i) => `a"${i}`), "z file"];
 	const native = { readdir: async () => names.map(name => ({ name, kind: "file" as const })) };
-	const provider = sshPathCompletion(new CombinedAutocompleteProvider([], "/"), { root: "/repo", homeDirectory: "/home", native });
+	const provider = sshPathCompletion(new CombinedAutocompleteProvider([], "/"), { paths: path.posix, root: "/repo", homeDirectory: "/home", native });
 	const result = await provider.getSuggestions(["@"], 0, 1, { signal: new AbortController().signal });
 	expect(result?.items).toEqual([{ label: "z file", value: '@"z file"' }]);
 });

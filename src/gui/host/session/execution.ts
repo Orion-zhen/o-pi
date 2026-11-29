@@ -24,10 +24,9 @@ import type { GuiMcpTools } from "./mcp-tools.ts";
 import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import { applyToolPreset } from "../../../harness/tool-defaults/presets.ts";
 import { heicHints } from "../../../harness/media/heic.ts";
-import { localWorktree, type Worktree } from "../workspace/workspace-path.ts";
+import { localWorktree, workspaceExists, type Worktree } from "../workspace/workspace-path.ts";
 import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
 import { createSshSession } from "../../../harness/extensions/ssh-workspace.ts";
-import { workspaceExists } from "../catalog/workspaces.ts";
 
 export interface SessionClient extends Pick<ExtensionCommandContext, "newSession" | "fork" | "switchSession"> {
 	emit(event: GuiEvent): void;
@@ -347,8 +346,8 @@ export class GuiExecution {
 				|| session.promptTemplates.some(({ name }) => name === templateName))
 				throw new Error("命令不支持附件，请移除附件后再执行。");
 		}
-		if (this.remote) await this.remote.native.stat(this.remote.root, { signal: this.context.commandController.signal });
-		else if (!await workspaceExists(runtime.cwd)) throw new Error("工作目录不存在或不是文件夹，无法发送消息。");
+		if (!await workspaceExists(this.tree, this.context.commandController.signal))
+			throw new Error("工作目录不存在或不是文件夹，无法发送消息。");
 		const text = normalizeHistoryText(action.text);
 		if (text) {
 			this.historyTexts = [...this.historyTexts.filter((entry) => entry !== text), text].slice(-100);

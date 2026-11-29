@@ -5,6 +5,10 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { listWorkspaceFiles } from "../../../../src/gui/host/workspace/workspace-files.ts";
+import { startTestSshd } from "../../../helpers/sshd.ts";
+import { openSshWorkspace } from "../../../../src/harness/ssh/workspace.ts";
+import { completeWorkspacePaths } from "../../../../src/harness/path-completion.ts";
+import { canReferenceFile } from "../../../../src/gui/shared/file-reference.ts";
 import { localWorktree } from "../../../../src/gui/host/workspace/workspace-path.ts";
 import { readWorkspaceGit } from "../../../../src/gui/host/workspace/workspace-git.ts";
 import { fileGitState, indexWorkspaceGit } from "../../../../src/gui/frontend/features/workspace/git.ts";
@@ -44,6 +48,24 @@ async function repository() {
 }
 
 describe("工作台文件与 Git 只读流程", () => {
+	it.each(["local", ...(process.env.OPI_TEST_SSHD === "1" ? ["ssh"] : [])])("%s 工作区按同一规则补全并返回 Git 状态", async mode => {
+		const sshd = mode === "ssh" ? await startTestSshd() : undefined;
+		try {
+			const workspace = sshd && await openSshWorkspace({ host: "fixture", path: sshd.root });
+			try {
+				const project = workspace ?? tree;
+				const complete = async (prefix: string) => (await completeWorkspacePaths(project, prefix, canReferenceFile)).map(item => item.value);
+				await mkdir(path.join(project.root, "sub"));
+				const names = Array.from({ length: 45 }, (_, i) => `part-File-${100 + i}`);
+				await Promise.all(names.map(name => writeFile(path.join(project.root, "sub", name), "")));
+				expect(await complete("sub/fILe")).toEqual(names.slice(0, 40).map(name => `sub/${name}`));
+				await promisify(execFile)("git", ["init", "-b", "main"], { cwd: project.root });
+				expect(await complete("")).toEqual(["sub/"]);
+				expect(await readWorkspaceGit(project, signal)).toEqual({ branch: "main", changes: names.map(name => ({ path: `sub/${name}`, status: "?" })), ignored: [] });
+			} finally { await workspace?.dispose(); }
+		} finally { await sshd?.dispose(); }
+	});
+
 	it("普通目录正常浏览、预览，文件和目录按层加载", async () => {
 		const text = "export const answer = 42;\n" + "中文内容".repeat(1000);
 		await put("src/main.ts", text);
@@ -152,6 +174,16 @@ describe("工作台文件与 Git 只读流程", () => {
 		await expect(previewFile("external-dir/missing.txt")).rejects.toThrow();
 		await expect(previewFile(path.join(cwd, "safe.txt"))).rejects.toThrow();
 		expect((await previewFile("internal")).content).toEqual({ kind: "text", text: "inside\n" });
+	});
+
+	it("Git 删除项的父目录被换成外部链接时仍拒绝预览", async () => {
+		await repository();
+		await rm(path.join(cwd, "docs"), { recursive: true });
+		await symlink(temp.path, path.join(cwd, "docs"), "dir");
+		await expect(readWorkspaceGit(tree, signal)).resolves.toMatchObject({
+			changes: expect.arrayContaining([{ path: "docs/deleted.md", status: "D" }]),
+		});
+		await expect(previewFile("docs/deleted.md")).rejects.toThrow("超出当前工作区");
 	});
 
 	it("文本边界完整预览，超限和非法编码明确拒绝，取消会终止读取", async () => {

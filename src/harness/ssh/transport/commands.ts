@@ -1,4 +1,7 @@
-import type { RemoteShellEnvironment, RemoteShellSettings } from "./protocol.ts";
+import { Check } from "typebox/value";
+import type { ModelShellRequest, RemoteShellEnvironment, RemoteShellSettings } from "../../../remote-worker/protocol.ts";
+import { shellResultSchema } from "../../shell-tools/output-schema.ts";
+import type { ExecuteShellRuntime } from "../../shell-tools/types.ts";
 import { isOrdinaryVariable } from "../../approval/request/bash/startup.ts";
 import { posix } from "node:path";
 import type { SshSession } from "./session.ts";
@@ -23,48 +26,33 @@ function decodeBashEnvironment(bytes: Buffer): NodeJS.ProcessEnv {
 	return env;
 }
 
-async function exec(
-	session: SshSession, program: "bash" | "git", args: string[], cwd: string,
-	onData: (bytes: Buffer) => void, signal?: AbortSignal,
-) {
-	const code = await session.request(["exec", program, args, cwd], onData, signal);
-	signal?.throwIfAborted();
-	if (typeof code !== "number" || !Number.isInteger(code)) throw new Error("Missing remote exit status");
-	return code;
-}
-
-export function sshBash(session: SshSession, root: string) {
+export function sshBash(session: SshSession) {
 	return {
+		async runModelShell(call: Omit<ModelShellRequest, "live">, { signal, onUpdate }: ExecuteShellRuntime) {
+			// 模型摘要和结构化正文各自最多 1 MiB，另留出 JSON 转义与元数据空间。
+			const { bytes } = await session.collect(["model-shell", { ...call, live: !!onUpdate }],
+				16 * 1024 * 1024, signal, onUpdate && (preview => onUpdate(preview.toString())));
+			const result: unknown = JSON.parse(bytes.toString());
+			if (!Check(shellResultSchema, result)) throw new Error("Invalid remote shell result");
+			return result;
+		},
 		async exec(command: string, onData: (bytes: Buffer) => void, signal?: AbortSignal) {
-			const args = ["--norc", "-c", `exec 2>&1; ${command}`];
-			return { exitCode: await exec(session, "bash", args, root, onData, signal) };
+			const exitCode = await session.request(["bash", command], onData, signal);
+			signal?.throwIfAborted();
+			if (typeof exitCode !== "number" || !Number.isInteger(exitCode)) throw new Error("Missing remote exit status");
+			return { exitCode };
 		},
 		async readEnvironment(names: readonly string[], signal?: AbortSignal) {
-			const chunks: Buffer[] = [];
-			await session.request(["environment", names], b => chunks.push(b), signal);
+			const { bytes } = await session.collect(["environment", names], Infinity, signal);
 			signal?.throwIfAborted();
-			return decodeBashEnvironment(Buffer.concat(chunks));
+			return decodeBashEnvironment(bytes);
 		},
 		async prepareEnvironment(cwd: string, venvPaths: string[], settings: RemoteShellSettings, sources: readonly string[], signal?: AbortSignal) {
-			const chunks: Buffer[] = [];
-			const root = await session.request(["bash-environment", startupNames(sources), cwd, venvPaths, settings], chunk => chunks.push(chunk), signal);
+			const { value: root, bytes } = await session.collect(["bash-environment", startupNames(sources), cwd, venvPaths, settings], Infinity, signal);
 			signal?.throwIfAborted();
 			if (root !== null && (typeof root !== "string" || !posix.isAbsolute(root))) throw new Error("Invalid remote virtual environment");
 			const environment: RemoteShellEnvironment = { ...settings, ...(root && { virtualEnv: root }) };
-			return { env: decodeBashEnvironment(Buffer.concat(chunks)), environment };
+			return { env: decodeBashEnvironment(bytes), environment };
 		},
 	};
-}
-
-export async function sshGit(session: SshSession, cwd: string, args: string[], signal?: AbortSignal) {
-	const limit = new AbortController();
-	const chunks: Buffer[] = [];
-	let size = 0;
-	const code = await exec(session, "git", args, cwd, bytes => {
-		size += bytes.length;
-		if (size <= 20 * 1024 * 1024) chunks.push(bytes);
-		else limit.abort(new Error("Remote git output too large"));
-	}, signal ? AbortSignal.any([signal, limit.signal]) : limit.signal);
-	if (code !== 0) throw new Error(`Remote git exited with ${code}`);
-	return Buffer.concat(chunks);
 }

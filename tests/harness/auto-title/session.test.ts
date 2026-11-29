@@ -34,7 +34,7 @@ beforeEach(async () => {
 	await mkdir(cwd, { recursive: true });
 	await mkdir(path.join(agentDir, "configs"), { recursive: true });
 	await config();
-	systemPrompt = (await loadAutoTitleConfig(cwd)).system_prompt;
+	systemPrompt = (await loadAutoTitleConfig()).system_prompt;
 	titleRequests = [];
 	answerTitle = () => ({ text: "修复登录错误" });
 	server = await startModelServer((request) => {

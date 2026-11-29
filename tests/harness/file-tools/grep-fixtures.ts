@@ -1,3 +1,4 @@
+import { openTestFiles } from "../../helpers/file-config.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, expect } from "vitest";
@@ -90,7 +91,7 @@ export async function withFileToolsInvocation<T>(
 	const host = new FileToolsHost();
 	let opened: FileToolsInvocation | undefined;
 	try {
-		opened = expectSuccess(await host.open({ cwd: workspace, sessionId }));
+		opened = expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId }));
 		return await run(opened);
 	} finally {
 		opened?.dispose();
@@ -118,7 +119,7 @@ export async function withGrepRuntime<T>(
 	const tool = new GrepTool();
 	let opened: FileToolsInvocation | undefined;
 	try {
-		opened = expectSuccess(await host.open({ cwd: workspace, sessionId }));
+		opened = expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId }));
 		const context: GrepExecutionContext = {
 			filesystem: opened.filesystem,
 			operation: opened.operation,
@@ -178,7 +179,7 @@ export async function grepWithAnalyzer(
 ): Promise<ToolOutcome<GrepSuccess>> {
 	const host = new FileToolsHost();
 	const tool = new GrepTool();
-	const opened = await host.open({ cwd: workspace, sessionId: "grep-analyzer" });
+	const opened = await openTestFiles(host, { cwd: workspace, sessionId: "grep-analyzer" });
 	if (isFailed(opened)) {
 		tool.dispose();
 		host.dispose();

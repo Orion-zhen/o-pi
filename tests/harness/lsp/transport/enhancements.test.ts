@@ -89,7 +89,7 @@ describe("lsp mutation enhancements", () => {
 		if (baseline === undefined) throw new Error("missing baseline");
 		const result = await manager.afterMutation({
 			workspaceRoot: transport.workspace, created: false, filePath, content: "Foo();\nconst value = 1;\n", baseline,
-			...(tool === "edit" ? { changed_ranges: [{ start_line: 2, end_line: 2 }] } : {}),
+			...(tool === "edit" ? { changedRanges: [{ startLine: 2, endLine: 2 }] } : {}),
 		});
 		expect(result?.items[0]).toMatchObject({ message: "missing Foo", change: "existing" });
 		expect(result?.items[0]).not.toHaveProperty("hint");

@@ -1,128 +1,77 @@
-import type { LoadLsp, LspMutationInput } from "../../lsp/file-operations.ts";
+import type { LspFileOperations, LspMutationInput } from "../../lsp/file-operations.ts";
 import type { LspDiagnosticsSummary } from "../../lsp/types.ts";
 
-interface LspSubmission {
-	order: number;
-	input: LspMutationInput | undefined;
-	deferred: PromiseWithResolvers<LspDiagnosticsSummary | undefined>;
-}
-
-interface MutationCall {
-	id: string;
-	state: { kind: "pending" } | { kind: "submitted"; submission: LspSubmission } | { kind: "settled" };
-}
-
 interface MutationBatch {
-	calls: readonly MutationCall[];
-	started: number;
-	mode: "pending" | "active" | "disabled" | "finalizing";
+	pending: Set<string>;
+	awaitingStart: number;
+	files: Map<string, { index: number; input: LspMutationInput }>;
+	diagnostics: PromiseWithResolvers<readonly (LspDiagnosticsSummary | undefined)[]>;
 }
 
 export interface MutationBatchInvocation {
-	lsp(input: LspMutationInput | undefined): Promise<LspDiagnosticsSummary | undefined>;
+	lsp(input: LspMutationInput): Promise<LspDiagnosticsSummary | undefined>;
 	settle(): void;
 }
 
-/** 协调同一并行工具批次中的文件提交，并在全部提交后统一执行增强处理。 */
+/** 同批修改同一个文件时，使用最后提交的内容，让各次调用共享诊断结果。 */
 export class MutationBatchCoordinator {
-	private readonly calls = new Map<string, { batch: MutationBatch; call: MutationCall }>();
-	private nextSubmissionOrder = 0;
+	private readonly calls = new Map<string, MutationBatch>();
 	private disposed = false;
 
-	constructor(private readonly loadLsp: LoadLsp) {}
+	constructor(private readonly lsp: LspFileOperations) {}
 
-	capture(toolCalls: readonly { id: string; name: string }[]): void {
+	capture(ids: readonly string[]): void {
 		if (this.disposed) return;
-		const calls: MutationCall[] = toolCalls
-			.filter((call) => call.name === "write" || call.name === "edit")
-			.map(({ id }) => ({ id, state: { kind: "pending" } }));
-		if (calls.length < 2) return;
-		const batch: MutationBatch = { calls, started: 0, mode: "pending" };
-		for (const call of calls) this.calls.set(call.id, { batch, call });
+		const batch: MutationBatch = {
+			pending: new Set(ids), awaitingStart: ids.length, files: new Map(), diagnostics: Promise.withResolvers(),
+		};
+		for (const id of ids) this.calls.set(id, batch);
 	}
 
-	started(toolCallId: string): void {
-		const entry = this.calls.get(toolCallId);
-		if (entry !== undefined) entry.batch.started += 1;
+	started(id: string): void {
+		const batch = this.calls.get(id);
+		if (batch) batch.awaitingStart--;
 	}
 
-	ended(toolCallId: string): void {
-		const entry = this.calls.get(toolCallId);
-		if (entry === undefined) return;
-		this.calls.delete(toolCallId);
-		this.settle(entry.batch, entry.call);
-	}
-
-	invocation(toolCallId: string): MutationBatchInvocation | undefined {
-		const entry = this.calls.get(toolCallId);
-		if (entry === undefined) return undefined;
-		const { batch, call } = entry;
-		if (batch.mode === "pending") {
-			// 并行执行在首个 execute 前发出全部启动事件，顺序执行不能互相等待。
-			batch.mode = batch.started === batch.calls.length ? "active" : "disabled";
+	ended(id: string): void {
+		const batch = this.calls.get(id);
+		if (batch) {
+			this.calls.delete(id);
+			this.settle(batch, id);
 		}
-		if (batch.mode === "disabled") return undefined;
+	}
+
+	invocation(id: string): MutationBatchInvocation | undefined {
+		const batch = this.calls.get(id);
+		if (!batch) return;
+		// 并行执行会在首个 execute 前发出全部启动事件。顺序执行直接使用单文件诊断。
+		if (batch.awaitingStart > 0) {
+			for (const pendingId of batch.pending) this.calls.delete(pendingId);
+			return;
+		}
 		return {
 			lsp: (input) => {
 				if (this.disposed) return Promise.resolve(undefined);
-				const deferred = Promise.withResolvers<LspDiagnosticsSummary | undefined>();
-				call.state = { kind: "submitted", submission: { order: this.nextSubmissionOrder++, input, deferred } };
-				this.maybeFinalize(batch);
-				return deferred.promise;
+				const key = `${input.workspaceRoot}\0${input.filePath}`;
+				const index = batch.files.get(key)?.index ?? batch.files.size;
+				batch.files.set(key, { input, index });
+				this.settle(batch, id);
+				return batch.diagnostics.promise.then(results => results[index]);
 			},
-			settle: () => this.settle(batch, call),
+			settle: () => this.settle(batch, id),
 		};
 	}
 
 	dispose(): void {
 		this.disposed = true;
-		for (const { call } of this.calls.values()) {
-			if (call.state.kind === "submitted") call.state.submission.deferred.resolve(undefined);
-		}
+		for (const batch of new Set(this.calls.values())) batch.diagnostics.resolve([]);
 		this.calls.clear();
 	}
 
-	private settle(batch: MutationBatch, call: MutationCall): void {
-		call.state = { kind: "settled" };
-		this.maybeFinalize(batch);
-	}
-
-	private maybeFinalize(batch: MutationBatch): void {
-		if (this.disposed || batch.mode !== "active" || batch.calls.some((call) => call.state.kind === "pending")) return;
-		batch.mode = "finalizing";
-		const submissions = batch.calls.flatMap((call) => call.state.kind === "submitted" ? [call.state.submission] : [])
-			.sort((left, right) => left.order - right.order);
-		void processLspSubmissions(submissions, this.loadLsp);
-	}
-}
-
-async function processLspSubmissions(submissions: readonly LspSubmission[], loadLsp: LoadLsp): Promise<void> {
-	const files = new Map<string, { input: LspMutationInput; submissions: LspSubmission[] }>();
-	for (const submission of submissions) {
-		const input = submission.input;
-		if (input === undefined) {
-			submission.deferred.resolve(undefined);
-			continue;
-		}
-		const key = `${input.workspaceRoot}\0${input.filePath}`;
-		const file = files.get(key);
-		if (file === undefined) files.set(key, { input, submissions: [submission] });
-		else {
-			file.input = input;
-			file.submissions.push(submission);
-		}
-	}
-	if (files.size === 0) return;
-	const batches = [...files.values()];
-	try {
-		const results = await (await loadLsp()).afterMutationBatch(batches.map((file) => file.input));
-		for (const [index, file] of batches.entries()) {
-			for (const submission of file.submissions) submission.deferred.resolve(results[index]);
-		}
-	} catch (error) {
-		// 批处理只转交失败，是否隔离由每次文件调用的增强边界决定。
-		for (const file of batches) {
-			for (const submission of file.submissions) submission.deferred.reject(error);
+	private settle(batch: MutationBatch, id: string) {
+		if (batch.pending.delete(id) && batch.pending.size === 0 && batch.files.size > 0 && !this.disposed) {
+			const inputs = [...batch.files.values()].map(file => file.input);
+			void this.lsp.afterMutationBatch(inputs).then(batch.diagnostics.resolve, batch.diagnostics.reject);
 		}
 	}
 }

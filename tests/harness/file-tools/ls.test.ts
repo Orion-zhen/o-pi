@@ -1,12 +1,13 @@
+import { openTestFiles } from "../../helpers/file-config.ts";
 import { chmod, mkdir, readFile, readdir, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listDirectory } from "../../../src/harness/file-tools/ls/command.ts";
 import { isLsSuccess } from "../../../src/harness/file-tools/ls/guards.ts";
 import { formatCompactLsResult } from "../../../src/harness/file-tools/ls/presenter.ts";
-import { executeLs } from "../../../src/harness/file-tools/pi/adapters/ls.ts";
+import { invokeFile } from "../../helpers/file-invocation.ts";
 import type { LsParams, LsSuccess } from "../../../src/harness/file-tools/ls/types.ts";
-import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
+import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 import { readWorkspaceFile } from "../../helpers/read-tool.ts";
@@ -14,7 +15,7 @@ import { expectFailure } from "./result-fixtures.ts";
 
 let workspace: string;
 let outside: string;
-let host: FileToolsHost;
+let host: LocalFileTools;
 const workspaceTemp = useTempDir("o-pi-ls-workspace-");
 const outsideTemp = useTempDir("o-pi-ls-outside-");
 const pathAccess = { mounts: [], managedSchemes: ["skill"] } as const;
@@ -23,7 +24,7 @@ preserveEnv("PI_FILE_TOOLS_CONFIG");
 beforeEach(() => {
 	workspace = workspaceTemp.path;
 	outside = outsideTemp.path;
-	host = new FileToolsHost();
+	host = new LocalFileTools();
 });
 
 afterEach(() => { host.dispose(); });
@@ -34,7 +35,7 @@ function expectLsSuccess(result: ToolOutcome<LsSuccess>): LsSuccess {
 }
 
 async function listWorkspaceDirectory(cwd: string, params: LsParams): Promise<ToolOutcome<LsSuccess>> {
-	const opened = await host.open({ cwd, sessionId: "ls-test" });
+	const opened = await openTestFiles(host, { cwd, sessionId: "ls-test" });
 	if (isFailed(opened)) return opened;
 	try {
 		return await listDirectory(params, opened);
@@ -57,7 +58,7 @@ describe("ls", () => {
 			expect(commandResult).not.toHaveProperty("entryLimitReached");
 			expect(commandResult).toMatchObject({ continuation_hint: 'find path=["."] with a narrower query/glob' });
 
-			const piResult = await executeLs({}, { cwd: workspace, sessionId: "native-details", host, pathAccess });
+			const piResult = await invokeFile(["ls", {}], { cwd: workspace, sessionId: "native-details", host, pathAccess });
 			expect(piResult.details).toMatchObject({ truncated: true, entryLimitReached: 1 });
 			await mkdir(path.join(workspace, "nested"));
 			const withDirectory = await listWorkspaceDirectory(workspace, {});
@@ -71,7 +72,7 @@ describe("ls", () => {
 	it("在打开 invocation 前响应取消", async () => {
 		const controller = new AbortController();
 		controller.abort();
-		const result = await executeLs({}, {
+		const result = await invokeFile(["ls", {}], {
 			cwd: workspace,
 			sessionId: "aborted-ls",
 			signal: controller.signal,

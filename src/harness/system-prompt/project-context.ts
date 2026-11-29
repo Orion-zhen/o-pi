@@ -1,30 +1,27 @@
 import path from "node:path";
-import { NodeNativeFileSystem } from "../filesystem/platform/node/native-filesystem.ts";
+import { realpath, stat } from "node:fs/promises";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import type { BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { readProjectResourceText } from "../prompt-resources/project-text.ts";
+import { ancestorDirectories } from "../resource-paths.ts";
 import { escapeXml, normalizeLineEndings } from "./render.ts";
 
 const contextNames = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
-
-const fs = new NodeNativeFileSystem();
 
 export async function directoryInstruction(dir: string) {
 	for (const name of contextNames) {
 		const file = path.join(dir, name);
 		try {
-			const target = await fs.realpath(file);
-			if ((await fs.stat(target)).kind === "file") return { path: file, content: await readProjectResourceText(fs, target) };
+			const target = await realpath(file);
+			if ((await stat(target)).isFile()) return { path: file, content: await readProjectResourceText(target) };
 		} catch (error) { if (!isNativeError(error, "not-found")) throw error; }
 	}
 }
 
-export async function loadWorkspaceInstructions(root: string) {
-	const files: { path: string; content: string }[] = [];
-	for (let dir = root; ; dir = path.dirname(dir)) {
+export async function* loadWorkspaceInstructions(root: string) {
+	for (const dir of [...ancestorDirectories(root)].reverse()) {
 		const file = await directoryInstruction(dir);
-		if (file) files.unshift(file);
-		if (path.dirname(dir) === dir) return files;
+		if (file) yield file;
 	}
 }
 

@@ -1,19 +1,19 @@
+import { openTestFiles } from "../../helpers/file-config.ts";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SessionEntry, SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import fileTools from "../../../src/harness/extensions/file-tools.ts";
 import type { FilesystemPathAccess } from "../../../src/harness/filesystem/contracts/access.ts";
 import {
 	buildSkillFilesystemAccess,
 	resolveSkillResourceLocator,
 } from "../../../src/harness/skill-context/resources.ts";
 import { loadedSkillsByName } from "../../../src/harness/skill-context/state.ts";
-import { executeRead } from "../../../src/harness/file-tools/pi/adapters/read.ts";
+import { invokeFile } from "../../helpers/file-invocation.ts";
 import { isFailed } from "../../../src/harness/file-tools/shared/result.ts";
-import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
+import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import { SKILL_CONTEXT_ENTRY, type SkillLoadEntry } from "../../../src/harness/skill-context/types.ts";
-import { executeTool } from "../file-tools/extension-fixture.ts";
+import { localFileTools, executeTool } from "../file-tools/extension-fixture.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 import { lspOperations } from "../../helpers/lsp.ts";
@@ -52,15 +52,14 @@ describe("技能资源定位符", () => {
 
 	it("read 输出只展示逻辑 URI、跳过 LSP 并记录可编辑版本", async () => {
 		const enhanceRead = vi.fn();
-		const host = new FileToolsHost();
-		const result = await executeRead({ path: "skill://demo/references/testing.md" }, {
+		const host = new LocalFileTools(lspOperations({ documentAnalysis: enhanceRead }));
+		const result = await invokeFile(["read", { path: "skill://demo/references/testing.md" }], {
 			cwd: temp.path,
 			sessionId: "skill-read",
 			host,
-			lsp: async () => lspOperations({ documentAnalysis: enhanceRead }),
 			pathAccess,
 		});
-		const opened = await host.open({ cwd: temp.path, sessionId: "skill-read" });
+		const opened = await openTestFiles(host, { cwd: temp.path, sessionId: "skill-read" });
 		if (isFailed(opened)) throw new Error(opened.error.message);
 		const file = await opened.filesystem.paths.resolveExisting(path.join(root, "references", "testing.md"), { expected: "file", followFinalSymlink: true });
 		expect(file.ok && opened.observation.get(file.value)).toMatchObject({ sizeBytes: 7 });
@@ -84,7 +83,7 @@ describe("技能资源定位符", () => {
 			source: "skill",
 			sourceInfo: { path: path.join(root, "SKILL.md"), scope: "project" },
 		} as SlashCommandInfo;
-		const { registered, handlers } = registerExtension(fileTools, { getCommands: () => [command] });
+		const { registered, handlers } = registerExtension(localFileTools, { getCommands: () => [command] });
 		const ctx = {
 			cwd: temp.path,
 			sessionManager: { getSessionId: () => "skill-filesystem", getBranch: () => branch,
@@ -135,13 +134,12 @@ describe("技能资源定位符", () => {
 	it("read PDF 输出重写为 Skill 逻辑地址并保留逐页图片", async () => {
 		const pdfPath = path.join(root, "references", "document.pdf");
 		await writeFile(pdfPath, await readFile(new URL("../file-tools/fixtures/read/two-page.pdf", import.meta.url)));
-		const host = new FileToolsHost();
+		const host = new LocalFileTools();
 		try {
-			const result = await executeRead({ path: "skill://demo/references/document.pdf", pages: "2" }, {
+			const result = await invokeFile(["read", { path: "skill://demo/references/document.pdf", pages: "2" }], {
 				cwd: temp.path,
 				sessionId: "skill-pdf-read",
 				host,
-				lsp: async () => lspOperations(),
 				pathAccess,
 			});
 			expect(result.content).toHaveLength(3);

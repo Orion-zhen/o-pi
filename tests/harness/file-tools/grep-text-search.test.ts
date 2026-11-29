@@ -5,8 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { buildScopeInventory } from "../../../src/harness/file-tools/grep/inventory.ts";
 import { scanInventoryText } from "../../../src/harness/file-tools/grep/text-scanner.ts";
-import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
-import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
+import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { compactDisplayLine } from "../../../src/harness/file-tools/grep/display.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
@@ -421,7 +420,6 @@ describe("grep text search", () => {
 		expect(result.regions).toHaveLength(1);
 		expect(firstRegion(result).declaration).toHaveLength(240);
 		expect(result.truncated_by).toEqual([]);
-		expect(result.approx_tokens).toBe(countTextTokensSync(formatCompactGrepResult(result)).tokens);
 	});
 
 	it("结果限制保留相关性头部，相关性接近的后续候选分散到不同文件", async () => {

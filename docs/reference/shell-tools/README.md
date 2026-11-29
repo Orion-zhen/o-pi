@@ -37,7 +37,7 @@
 
 每次调用更新 `PI_SESSION_ID`、`PI_PROVIDER`、`PI_MODEL` 和 `PI_REASONING_LEVEL`。本地执行启用会话文件暴露且文件存在时设置 `PI_SESSION_FILE`。会话文件保存在宿主，SSH 命令环境清除该变量。缺失的可选值会清除。
 
-这些变量只用于模型 Shell 工具。用户 `!`、`!!` 和 RPC 直接 Bash 使用 SDK 的执行流程。在 SSH 工作区，内置手动命令继承远端辅助进程的环境。
+这些变量只用于模型 Shell 工具。用户 `!`、`!!` 和 RPC 直接 Bash 使用 SDK 的执行流程。在 SSH 工作区，内置手动命令继承远端 worker的环境。
 
 虚拟环境须包含 `pyvenv.cfg` 和可执行 Python。首个有效环境的 `bin` 或 `Scripts` 放到 PATH 首位，同时设置 `VIRTUAL_ENV`、`PIP_REQUIRE_VIRTUALENV=1` 并删除 `PYTHONHOME`。候选相对路径按工作目录解析，空数组关闭探测。
 
@@ -98,6 +98,6 @@ Codemode 读取最多 1 MiB 的独立原始文本结果，超限保留头尾。�
 
 命令成功且模型、脚本输出均完整时删除日志。压缩、截断、非零退出、超时或取消会保留日志，模型状态头只在截断或捕获不完整时显示路径。
 
-本地命令的超时和取消由 Pi 本地后端管理，SSH 命令由远端辅助进程处理。日志创建或写入失败不改变命令状态和内存预览。需要保留日志时，结果用 `full_output_error` 返回失败原因，不提供日志路径。
+本地命令的超时和取消由 Pi 本地后端管理，SSH 命令由远端 worker处理。日志创建或写入失败不改变命令状态和内存预览。需要保留日志时，结果用 `full_output_error` 返回失败原因，不提供日志路径。
 
 实现位于 `src/harness/shell-tools/`。输出捕获、清理和预览分别由 `output-capture.ts`、`output-view.ts`、`output-preview.ts` 管理。

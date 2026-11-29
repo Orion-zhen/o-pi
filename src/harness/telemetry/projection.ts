@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { Candidate, Fields, FieldValue, Resource, TelemetryFacts } from "./types.ts";
+import type { Candidate, Fields, FieldValue, GitRevision, Resource, TelemetryFacts } from "./types.ts";
 
 const MAX_FIELDS = 48;
 const MAX_FIELD_STRING_CHARS = 256;
@@ -39,6 +39,14 @@ export function textFields(prefix: string, value: unknown): Fields {
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseGitRevision(value: unknown): GitRevision | undefined {
+	if (!isRecord(value)) return;
+	const { root, commit, dirty, dirty_diff_hash } = value;
+	if (typeof root !== "string" || typeof commit !== "string") return;
+	if (dirty === false) return { root, commit, dirty };
+	if (dirty === true && typeof dirty_diff_hash === "string") return { root, commit, dirty, dirty_diff_hash };
 }
 
 export function stableHash(value: unknown): string {

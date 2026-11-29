@@ -11,9 +11,9 @@ function isHostAbsolute(value: string, paths = path): boolean {
 	return paths.sep === "\\" ? /^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/iu.test(value) : paths.isAbsolute(value);
 }
 
-export interface RemoteGlobVariables {
+interface RemoteGlobVariables {
 	homeDirectory: string;
-	bind(name: string, glob: PathGlob): void;
+	bindings: Array<[name: string, glob: PathGlob]>;
 }
 
 // 仅展开首个完整路径段。变量的值不再参与变量展开或 glob 解析。
@@ -32,7 +32,7 @@ export function resolvePathGlobs(patterns: string[], use: "path" | "argument", r
 		const reference = windows ?? braced ?? bare ?? "";
 		const name = reference.replace(/^env:/iu, "");
 		const glob: PathGlob = { ...scope, pattern: pattern.slice(head[0].length).replaceAll("\\", "/") || "/" };
-		if (remote && name !== "HOME") remote.bind(name, glob);
+		if (remote && name !== "HOME") remote.bindings.push([name, glob]);
 		else {
 			const value = remote?.homeDirectory ?? (!windows && reference === "HOME" ? os.homedir() : process.env[name]);
 			glob.directory = approvalGlobDirectory(name, value, paths);

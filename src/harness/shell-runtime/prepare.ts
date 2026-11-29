@@ -1,12 +1,14 @@
-import type { SshWorkspace } from "../ssh/workspace.ts";
 import path from "node:path";
-import type { Askpass } from "./askpass.ts";
 import { createLocalBashOperations, createLocalPowerShellOperations, getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { runLocalShell, skillResourceErrorResult } from "../shell-tools/execute.ts";
+import type { ExecuteShellRuntime, ShellExecutionResult } from "../shell-tools/types.ts";
+import type { RemoteSkillSite, SkillResourceError } from "../skill-context/resources.ts";
+import type { SshWorkspace } from "../ssh/workspace.ts";
+import type { Askpass } from "./askpass.ts";
 import { loadShellToolsConfig } from "./config.ts";
 import { buildExecutionEnvironment, resolvePythonVirtualEnvironment } from "./environment.ts";
 import type { ShellName } from "./platform.ts";
 import { resolveShellSkillPaths } from "./skill-paths.ts";
-import type { RemoteSkillSite } from "../skill-context/resources.ts";
 
 export interface ShellParams {
 	command: string;
@@ -14,51 +16,76 @@ export interface ShellParams {
 	workdir?: string;
 }
 
-export interface RemoteShellWorkspace extends RemoteSkillSite, Pick<SshWorkspace, "runModelShell"> {
-	readonly bash: Pick<SshWorkspace["bash"], "prepareEnvironment">;
-	readonly root: string;
+interface ResolvedShellCommand {
+	kind: "resolved";
+	command: string;
+	cwd: string;
+	env: NodeJS.ProcessEnv;
+	askpass?: Askpass;
+	run(command: string, runtime: ExecuteShellRuntime, askpass?: Askpass): Promise<ShellExecutionResult>;
 }
 
-export async function prepareShellCall(shell: ShellName, params: ShellParams, ctx: ExtensionContext, signal = ctx.signal, remote?: RemoteShellWorkspace) {
-	const config = await loadShellToolsConfig();
-	const script = await resolveShellSkillPaths(shell, params, ctx, signal, remote);
-	if (script.kind === "error") return { ...script, shell };
-	const cwd = remote ? path.posix.resolve(remote.root, script.workdir ?? ".") : path.resolve(ctx.cwd, script.workdir ?? ".");
-	const call = {
-		kind: "resolved" as const, command: script.command, cwd, timeout: params.timeout ?? config.default_timeout_seconds,
-		limits: config.limits, sessionId: ctx.sessionManager.getSessionId(),
-	};
-	const session = {
-		sessionId: call.sessionId,
-		...(ctx.model === undefined ? {} : { provider: ctx.model.provider, model: ctx.model.id }),
-		...(ctx.thinkingLevel === undefined ? {} : { reasoningLevel: ctx.thinkingLevel }),
-	};
-	if (remote) {
-		const environment = await remote.bash.prepareEnvironment(cwd, config.python_venv_paths, {
-			inherit: config.environment.inherit, removeNames: config.environment.remove_name_regex.map(rule => rule.source), session,
-		}, [params.command, script.command], signal);
-		return { ...call, ...environment, runModelShell: remote.runModelShell };
+export function createShellCalls(remote?: {
+	workspace: Pick<SshWorkspace, "platform" | "root" | "bash">;
+	skills: RemoteSkillSite;
+}) {
+	const platform = remote?.workspace.platform ?? process.platform;
+	const paths = remote ? path.posix : path;
+	// Pi 在 tool_call 和 execute 中使用同一个参数对象。只执行一次已经审批的快照。
+	const saved = new WeakMap<ShellParams, ResolvedShellCommand>();
+
+	async function prepare(shell: ShellName, params: ShellParams, ctx: ExtensionContext, signal = ctx.signal): Promise<ResolvedShellCommand | SkillResourceError> {
+		const script = await resolveShellSkillPaths(shell, params, ctx, signal, remote?.skills);
+		if (script.kind === "error") return script;
+
+		const config = await loadShellToolsConfig();
+		const cwd = paths.resolve(remote?.workspace.root ?? ctx.cwd, script.workdir ?? ".");
+		const timeout = params.timeout ?? config.default_timeout_seconds;
+		const { sessionManager, model, thinkingLevel } = ctx;
+		const session = {
+			sessionId: sessionManager.getSessionId(),
+			...(model && { provider: model.provider, model: model.id }),
+			...(thinkingLevel !== undefined && { reasoningLevel: thinkingLevel }),
+		};
+		const call = { kind: script.kind, command: script.command, cwd };
+
+		if (remote) {
+			const { workspace } = remote;
+			const { env, environment } = await workspace.bash.prepareEnvironment(cwd, config.python_venv_paths, {
+				inherit: config.environment.inherit, removeNames: config.environment.remove_name_regex.map(rule => rule.source), session,
+			}, [params.command, script.command], signal);
+			return {
+				...call, env,
+				run(command, runtime) {
+					return workspace.bash.runModelShell({ command, cwd, timeout, limits: config.limits, environment }, runtime);
+				},
+			};
+		}
+
+		const sessionFile = sessionManager.getSessionFile();
+		const venv = await resolvePythonVirtualEnvironment(cwd, config.python_venv_paths);
+		const env = buildExecutionEnvironment({ ...session, ...(sessionFile && { sessionFile }) }, config.environment, venv, path.join(getAgentDir(), "bin"));
+		const operations = shell === "bash" ? createLocalBashOperations() : createLocalPowerShellOperations();
+		return {
+			...call, env,
+			run(command, runtime, askpass) {
+				return runLocalShell({ command, cwd, env, timeout, limits: config.limits, sessionId: session.sessionId, operations }, runtime, askpass);
+			},
+		};
 	}
-	const sessionFile = ctx.sessionManager.getSessionFile();
-	const venv = await resolvePythonVirtualEnvironment(cwd, config.python_venv_paths);
-	const env = buildExecutionEnvironment({ ...session, ...(sessionFile && { sessionFile }) }, config.environment, venv, path.join(getAgentDir(), "bin"));
-	const operations = shell === "bash" ? createLocalBashOperations() : createLocalPowerShellOperations();
-	return { ...call, env, operations };
+
+	return {
+		platform,
+		supportsAskpass: !remote && (platform === "linux" || platform === "darwin"),
+		prepare,
+		save(input: ShellParams, call: ResolvedShellCommand) { saved.set(input, call); },
+		async execute(shell: ShellName, input: ShellParams, ctx: ExtensionContext, runtime: ExecuteShellRuntime) {
+			const approved = saved.get(input);
+			saved.delete(input);
+			const call = approved ?? await prepare(shell, input, ctx, runtime.signal);
+			return call.kind === "error" ? skillResourceErrorResult(shell, call) : call.run(call.command, runtime, call.askpass);
+		},
+	};
 }
 
-type ShellPreparation = Awaited<ReturnType<typeof prepareShellCall>>;
-type ResolvedShellCommand = Extract<ShellPreparation, { kind: "resolved" }> & { askpass?: Askpass };
-export type PreparedShellCommand = Extract<ShellPreparation, { kind: "error" }> | ResolvedShellCommand;
-
-// Pi 将同一个校验后的参数对象交给 tool_call 和 execute。快照不随参数序列化。
-const saved = new WeakMap<ShellParams, ResolvedShellCommand>();
-
-export function saveShellCall(input: ShellParams, call: ResolvedShellCommand): void {
-	saved.set(input, call);
-}
-
-export async function takeShellCall(shell: ShellName, params: ShellParams, ctx: ExtensionContext, signal?: AbortSignal, remote?: RemoteShellWorkspace): Promise<PreparedShellCommand> {
-	const call = saved.get(params);
-	saved.delete(params);
-	return call ?? prepareShellCall(shell, params, ctx, signal, remote);
-}
+export type ShellCalls = ReturnType<typeof createShellCalls>;

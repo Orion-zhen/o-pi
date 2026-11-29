@@ -1,15 +1,16 @@
-import { posix } from "node:path";
 import { readFileSync } from "node:fs";
+import { posix } from "node:path";
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	loadValidatedMergedConfig,
 } from "../config-loader.ts";
-import { approvalGlobDirectory, resolvePathGlobs, type RemoteGlobVariables } from "./rules/path-match.ts";
+import { approvalGlobDirectory, resolvePathGlobs } from "./rules/path-match.ts";
+import type { SshWorkspace } from "../ssh/workspace.ts";
 import { agentSchemaPath } from "../runtime/paths.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";
 import type {
-	ApprovalGateConfig, CommandRule, PathGlob, FileFact, NetworkFact, ShellCommandPrefix, ShellFactSettings,
+	ApprovalGateConfig, CommandRule, FileFact, NetworkFact, PathGlob, ShellCommandPrefix, ShellFactSettings,
 	ShellPolicyCombination, ShellPolicyCommandMatcher, ShellPolicyFact, ShellScope, ToolPolicy,
 } from "./types.ts";
 
@@ -31,21 +32,18 @@ interface ConfigFile extends Omit<ApprovalGateConfig, "tools"> {
 	};
 }
 
-interface RemoteApprovalEnvironment {
-	platform: NodeJS.Platform;
-	homeDirectory: string;
-	bash: { readEnvironment(names: readonly string[], signal?: AbortSignal): Promise<NodeJS.ProcessEnv> };
-}
+type ApprovalEnvironment = Pick<SshWorkspace, "platform" | "homeDirectory"> & { bash: Pick<SshWorkspace["bash"], "readEnvironment"> };
 
-export async function loadApprovalGateConfig(target?: RemoteApprovalEnvironment, signal?: AbortSignal): Promise<ApprovalGateConfig> {
-	const loaded = await loadValidatedMergedConfig(CONFIG_DEFINITIONS.approvalGate, process.cwd());
-	if (!target) return compileConfig(loaded.merged, resolvePathGlobs, process.platform);
+export async function loadApprovalGateConfig(remote?: ApprovalEnvironment, signal?: AbortSignal): Promise<ApprovalGateConfig> {
+	const loaded = await loadValidatedMergedConfig(CONFIG_DEFINITIONS.approvalGate);
+	if (!remote) return compileConfig(loaded.merged, resolvePathGlobs, process.platform);
+
 	const bindings: Array<[name: string, glob: PathGlob]> = [];
-	const variables: RemoteGlobVariables = { homeDirectory: target.homeDirectory, bind: (name, glob) => { bindings.push([name, glob]); } };
-	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), target.platform);
+	const variables = { homeDirectory: remote.homeDirectory, bindings };
+	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), remote.platform);
 	if (bindings.length) {
 		const names = new Set(bindings.map(([name]) => name));
-		const env = await target.bash.readEnvironment([...names], signal);
+		const env = await remote.bash.readEnvironment([...names], signal);
 		for (const [name, glob] of bindings) glob.directory = approvalGlobDirectory(name, env[name], posix);
 	}
 	return config;

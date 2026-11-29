@@ -1,8 +1,13 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { discoverAgentsPromptPaths } from "../../../src/harness/prompt-resources/discovery.ts";
+import agentsPrompts from "../../../src/harness/extensions/agents-prompts.ts";
+import { registerExtension } from "../../helpers/extension.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
+
+function discover(cwd: string, trusted: boolean) {
+	return registerExtension(agentsPrompts).handlers.get("resources_discover")?.({ cwd }, { cwd, isProjectTrusted: () => trusted });
+}
 
 let dir: string;
 const temp = useTempDir("o-pi-prompt-resources-");
@@ -19,7 +24,7 @@ describe("agents prompt resource discovery", () => {
 		await mkdir(path.dirname(prompt), { recursive: true });
 		await writeFile(prompt, "---\ndescription: Ask\n---\nAsk $ARGUMENTS");
 
-		expect(discoverAgentsPromptPaths({ cwd: dir, projectTrusted: false })).toEqual([prompt]);
+		expect(await discover(dir, false)).toEqual({ promptPaths: [prompt] });
 	});
 
 	it("projectTrusted 开启后加载祖先 .agents/prompts", async () => {
@@ -31,8 +36,8 @@ describe("agents prompt resource discovery", () => {
 		await mkdir(nested, { recursive: true });
 		await writeFile(prompt, "---\ndescription: Plan\n---\nPlan $1");
 
-		expect(discoverAgentsPromptPaths({ cwd: nested, projectTrusted: false })).not.toContain(prompt);
-		expect(discoverAgentsPromptPaths({ cwd: nested, projectTrusted: true })).toContain(prompt);
+		expect(await discover(nested, false)).toEqual({ promptPaths: [] });
+		expect(await discover(nested, true)).toEqual({ promptPaths: [prompt] });
 	});
 
 	it("项目扫描排除全局 ~/.agents/prompts", async () => {
@@ -41,7 +46,7 @@ describe("agents prompt resource discovery", () => {
 		await mkdir(path.join(dir, ".git"), { recursive: true });
 		await writeFile(prompt, "---\ndescription: Home\n---\nHome");
 
-		expect(discoverAgentsPromptPaths({ cwd: dir, projectTrusted: true })).toEqual([prompt]);
+		expect(await discover(dir, true)).toEqual({ promptPaths: [prompt] });
 	});
 
 	it.skipIf(process.platform === "win32")("项目模板链接可指向 .. 开头的子目录，越出模板目录则被忽略", async () => {
@@ -56,6 +61,6 @@ describe("agents prompt resource discovery", () => {
 		await symlink(inside, alias);
 		await symlink(outside, link);
 
-		expect(discoverAgentsPromptPaths({ cwd: project, projectTrusted: true })).toEqual([alias]);
+		expect(await discover(project, true)).toEqual({ promptPaths: [alias] });
 	});
 });

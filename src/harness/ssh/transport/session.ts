@@ -1,10 +1,6 @@
-import type { NativeAtomicReplaceOptions } from "../../filesystem/contracts/native.ts";
 import { spawn } from "node:child_process";
 import { win32 } from "node:path";
-import { sshHelperModule } from "../../../../scripts/build/ssh-helper.ts" with { type: "macro" };
-import type { LspTransport } from "../../lsp/types.ts";
-import { lspStream } from "./lsp.ts";
-import type { Request, RequestFrame } from "./protocol.ts";
+import type { Request, RequestFrame, SessionRequest } from "../../../remote-worker/protocol.ts";
 
 function sshProgram(): string {
 	if (process.platform !== "win32") return "ssh";
@@ -31,7 +27,14 @@ interface Pending {
 	update?: () => void;
 	data(bytes: Buffer): void;
 	resolve(value: unknown): void;
-	reject(error: Error): void;
+	reject(cause: unknown): void;
+	consumerError?: { cause: unknown };
+}
+
+/** 消费失败后排空到本请求的结束帧，其他请求仍可使用同一连接。 */
+function deliver(pending: Pending, consume: () => void) {
+	if (pending.consumerError) return;
+	try { consume(); } catch (cause) { pending.consumerError = { cause }; }
 }
 
 export class RemoteOperationError extends Error {
@@ -40,8 +43,7 @@ export class RemoteOperationError extends Error {
 
 /** 每个请求有独立编号。子进程关闭即终止整次会话，不建立后备连接。 */
 export function startSshSession(host: string) {
-	const bootstrap = `exec node --input-type=module -e 'import {createInterface} from "node:readline"; const lines=createInterface({input:process.stdin})[Symbol.asyncIterator](); const helper=await import((await lines.next()).value); await helper.serve(lines)'`;
-	const child = spawn(sshProgram(), [...sshArgs(host), bootstrap], { stdio: "pipe", env: sshEnv(), windowsHide: true });
+	const child = spawn(sshProgram(), [...sshArgs(host), "exec opi-remote-worker"], { stdio: "pipe", env: sshEnv(), windowsHide: true });
 	const pending = new Map<number, Pending>();
 	let next = 0, diagnostic = "";
 	let failure: Error | undefined;
@@ -58,9 +60,9 @@ export function startSshSession(host: string) {
 		invalidate(reason);
 		child.kill();
 	}
-	const closed = new Promise<void>(resolve => child.once("close", () => {
+	const closed = new Promise<void>(resolve => child.once("close", code => {
 		process.off("exit", onExit);
-		invalidate(diagnostic.trim()); resolve();
+		invalidate(code === 127 ? `Install opi-remote-worker in the remote SSH PATH. ${diagnostic.trim()}` : diagnostic.trim()); resolve();
 	}));
 	child.on("error", e => end("code" in e && e.code === "ENOENT" ? `OpenSSH client not found: ${sshProgram()}` : e.message));
 	child.stdin.on("error", e => end(e.message));
@@ -72,9 +74,12 @@ export function startSshSession(host: string) {
 		const [id, op, v, message]: unknown[] = frame;
 		const p = typeof id === "number" && pending.get(id);
 		if (!p || typeof id !== "number") throw new Error("Unexpected SSH response id");
-		if (op === "update" && p.update) { p.update(); return; }
-		if (op === "data" && typeof v === "string") { p.data(Buffer.from(v, "base64")); return; }
-		if (op === "ok") p.resolve(v);
+		if (op === "update" && p.update) { deliver(p, p.update); return; }
+		if (op === "data" && typeof v === "string") { deliver(p, () => p.data(Buffer.from(v, "base64"))); return; }
+		if (op === "ok") {
+			if (p.consumerError) p.reject(p.consumerError.cause);
+			else p.resolve(v);
+		}
 		else if (op === "error" && (v === null || typeof v === "string") && typeof message === "string") p.reject(new RemoteOperationError(v, message));
 		else throw new Error("Invalid SSH response");
 		pending.delete(id);
@@ -91,9 +96,9 @@ export function startSshSession(host: string) {
 			}
 		} catch (e) { end(String(e)); }
 	});
-	child.stdin.write(sshHelperModule() + "\n");
 	function write(...frame: RequestFrame) { child.stdin.write(JSON.stringify(frame) + "\n"); }
-	function request(command: Request, data: (b: Buffer) => void = () => {}, signal?: AbortSignal, update?: () => void, id = ++next): Promise<unknown> {
+	function request(command: SessionRequest, data: (b: Buffer) => void = () => {}, signal?: AbortSignal, update?: () => void): Promise<unknown> {
+		const id = ++next;
 		if (failure) return Promise.reject(failure);
 		signal?.throwIfAborted();
 		const abort = () => { if (!failure) write(id, "cancel"); };
@@ -103,37 +108,27 @@ export function startSshSession(host: string) {
 			write(id, ...command);
 		}).finally(() => signal?.removeEventListener("abort", abort));
 	}
-	async function upload(id: number, bytes: Uint8Array, signal?: AbortSignal) {
-		const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-		for (let offset = 0; offset < buffer.length; offset += 32768) {
-			if (failure) throw failure;
-			signal?.throwIfAborted();
-			const frame: RequestFrame = [id, "chunk", buffer.subarray(offset, offset + 32768).toString("base64")];
-			// 等本地管道接收当前帧，不等远端逐块回复；seal 在所有数据帧之后确认写入。
-			await new Promise<void>((resolve, reject) => child.stdin.write(JSON.stringify(frame) + "\n", error => error ? reject(failure ?? error) : resolve()));
+	/** 每个 update 和最终结果独立限长，流式命令仍直接用 request 消费原始块。 */
+	async function collect(command: Request, maxBytes: number, signal?: AbortSignal, onUpdate?: (bytes: Buffer) => void) {
+		let chunks: Buffer[] = [];
+		let size = 0;
+		function take() {
+			const bytes = Buffer.concat(chunks, size);
+			chunks = [];
+			size = 0;
+			return bytes;
 		}
+		const value = await request(command, chunk => {
+			size += chunk.length;
+			if (size > maxBytes) {
+				chunks = [];
+				throw new Error(`Oversized SSH response: ${command[0]}`);
+			}
+			chunks.push(chunk);
+		}, signal, onUpdate && (() => onUpdate(take())));
+		return { value, bytes: take() };
 	}
-	async function replaceFile<T>(path: string, bytes: Uint8Array, options: NativeAtomicReplaceOptions<T>): Promise<T> {
-		const id = ++next;
-		const { signal } = options;
-		await request(["write", path, options.mode ?? null], undefined, signal, undefined, id);
-		try {
-			await upload(id, bytes, signal);
-			await request(["seal", id], undefined, signal);
-			signal?.throwIfAborted();
-			const result = await options.beforeCommit();
-			await request(["finish-write", id, true], undefined, signal);
-			return result;
-		} catch (error) {
-			await request(["finish-write", id, false]).catch(() => {});
-			throw error;
-		}
-	}
-	return { request, replaceFile, closed, disconnected: () => failure !== undefined, async connectLsp(transport: LspTransport, cwd: string) {
-		const id = ++next;
-		return lspStream(data => request(["lsp", transport, cwd], data, undefined, undefined, id),
-			bytes => request(["feed", id, bytes]), () => { if (!failure) write(id, "cancel"); });
-	}, dispose() {
+	return { request, collect, closed, disconnected: () => failure !== undefined, dispose() {
 		if (closing) return closing;
 		invalidate("Workspace closed");
 		child.stdin.end();

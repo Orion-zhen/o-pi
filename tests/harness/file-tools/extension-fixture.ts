@@ -1,4 +1,10 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+import fileTools from "../../../src/harness/extensions/file-tools.ts";
+import { localFileWorkspace } from "../../../src/harness/file-tools/pi/workspace.ts";
+import { lspManager } from "../../../src/harness/lsp/index.ts";
+
+export function localFileTools(pi: ExtensionAPI) { fileTools(pi, localFileWorkspace(lspManager)); }
 
 export type ExecuteResult = { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; details?: unknown; structuredContent?: unknown };
 export interface ExecuteToolContext {

@@ -2,20 +2,56 @@ import { readSnapshot } from "../read-snapshot.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type ExtensionRunner } from "@earendil-works/pi-coding-agent";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { GuiStream } from "../../../../src/gui/host/projection/stream.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiDialog } from "../../../../src/gui/shared/protocol/state.ts";
-import { takeShellCall } from "../../../../src/harness/shell-runtime/prepare.ts";
+import * as shellExecution from "../../../../src/harness/shell-tools/execute.ts";
 import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 
 const prompt = (text: string) => ({ action: "prompt", text, images: [], files: [], behavior: "followUp" });
 
+async function approvedBash(runner: ExtensionRunner, id: string, input: { command: string }) {
+	const tool = runner.getToolDefinition("bash");
+	if (!tool) throw new Error("缺少 Bash 工具");
+	const stop = new Error("不执行 sudo");
+	const execute = vi.spyOn(shellExecution, "runLocalShell").mockRejectedValue(stop);
+	try {
+		await expect(tool.execute(id, input, undefined, undefined, runner.createToolContext(id, undefined))).rejects.toBe(stop);
+		const call = execute.mock.calls[0];
+		if (!call) throw new Error("缺少执行计划");
+		return { command: call[0].command, askpass: call[2] };
+	} finally { execute.mockRestore(); }
+}
+
 export function multiSessionTests(context: () => { host: GuiClient; cwd: string; agentDir: string }) {
 	describe("多会话执行与客户端隔离", () => {
 		afterEach(() => { vi.useRealTimers(); });
+
+		it("回收同工作区的另一会话不会重置 LSP，显式重载才应用新配置", async () => {
+			const { host, agentDir } = context();
+			const config = path.join(agentDir, "configs", "lsp.jsonc");
+			const status = async () => {
+				await host.dispatch(prompt("/lsp status"));
+				return host.execution.dialogs.notices.at(-1)?.text;
+			};
+			await writeFile(config, '{"enabled":false}');
+			expect(await status()).toContain("LSP disabled");
+			const other = host.host.createClient();
+			try {
+				await other.dispatch({ action: "new" });
+				const slot = other.selected;
+				if (!slot?.execution || slot === host.selected) throw new Error("缺少第二个活动会话");
+				await writeFile(config, '{"enabled":true}');
+				await other.dispatch({ action: "deleteSession", path: slot.file });
+				expect(slot.execution).toBeUndefined();
+				expect(await status()).toContain("LSP disabled");
+				await host.dispatch(prompt("/lsp reload"));
+				expect(await status()).toContain("LSP enabled");
+			} finally { other.close(); }
+		});
 
 		it("无人观察时不投影流式消息，恢复观察后结果完整", async () => {
 			const { host } = context();
@@ -134,8 +170,8 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 				expect(approval.options.map(({ value }) => value)).toEqual(["Allow once", "Deny", "Deny with instruction"]);
 				await other.dispatch({ action: "dialog", id: approval.id, value: "Allow once" });
 				await expect(approving).resolves.toBeUndefined();
-				const plan = await takeShellCall("bash", input, runner.createContext());
-				if (plan.kind !== "resolved" || !plan.askpass) throw new Error("缺少 sudo 执行计划");
+				const plan = await approvedBash(runner, "sudo-call", input);
+				if (!plan.askpass) throw new Error("缺少 sudo 密码回调");
 				expect(plan.command).toBe("exec /usr/bin/sudo -A -- id");
 				const askpass = plan.askpass;
 				const signal = new AbortController().signal;
@@ -169,9 +205,8 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			const runner = host.runtime.session.extensionRunner;
 			const input = { command: "sudo id" };
 			await expect(runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "auto", input })).resolves.toBeUndefined();
-			const plan = await takeShellCall("bash", input, runner.createContext());
-			expect(plan).toMatchObject({ kind: "resolved", command: input.command });
-			expect(plan).not.toHaveProperty("askpass");
+			const plan = await approvedBash(runner, "auto", input);
+			expect(plan).toEqual({ command: input.command, askpass: undefined });
 		});
 
 		it("停止 B 不取消后台 A，停止后旧审批不能恢复任务", async () => {

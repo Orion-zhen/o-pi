@@ -112,7 +112,6 @@ export interface GrepSuccess {
 	total_candidates: number;
 	returned_regions: number;
 	returned_files: number;
-	approx_tokens: number;
 	stats: GrepStats;
 	truncated_by: TruncationReason[];
 	navigation?: SearchNavigation;
@@ -121,4 +120,8 @@ export interface GrepSuccess {
 	/** 每个目标的 LSP 分析状态，不影响正文命中的完整性。 */
 	analysis?: readonly CodeAnalysisCoverage[];
 	structure_issues?: readonly CodeStructureIssue[];
+}
+
+export interface GrepDetails extends GrepSuccess {
+	approx_tokens: number;
 }

@@ -9,17 +9,6 @@ import { useTempDir } from "../../helpers/lifecycle.ts";
 const temp = useTempDir("o-pi-telemetry-revision-");
 
 describe("telemetry git revision", () => {
-	it("SSH 只记录远端 Git 数据，查询失败不尝试宿主同名仓库", async () => {
-		await initializeGitRepository(temp.path);
-		const calls: string[][] = [];
-		const revision = await captureGitRevision(temp.path, async args => {
-			calls.push(args);
-			return Buffer.from(args.includes("rev-parse") ? "/srv/remote\nremote-commit\n" : "");
-		});
-		expect(revision).toEqual({ root: "/srv/remote", commit: "remote-commit", dirty: false });
-		expect(calls.every(args => args[2] === temp.path)).toBe(true);
-		expect(await captureGitRevision(temp.path, async () => { throw new Error("Disconnected"); })).toBeUndefined();
-	});
 	it("采集版本信息不刷新 index 或创建 optional lock", async () => {
 		const trackedFile = await initializeGitRepository(temp.path);
 		const indexPath = path.join(temp.path, ".git", "index");

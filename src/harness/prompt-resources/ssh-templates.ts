@@ -1,37 +1,30 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
-import { isNativeError } from "../filesystem/kernel/native-error.ts";
-import { remoteResourceDirs } from "../resource-paths.ts";
-import { readProjectResourceText } from "./project-text.ts";
+import type { SshWorkspace } from "../ssh/workspace.ts";
+import { isSshSessionCwd } from "../ssh/session-cwd.ts";
+import { validTemplateName } from "./discovery.ts";
 
-/** SDK 只接受宿主模板路径。只暂存受信任项目中实际发现的 Markdown。 */
+/** SDK 从文件名注册模板。保留别名和原始 Markdown，解析及参数展开交给 SDK。 */
 export class SshPromptTemplates {
 	private dir?: string;
 
-	async discover(root: string, fs: NativeFileSystem): Promise<string[]> {
+	constructor(private readonly workspace: Pick<SshWorkspace, "promptTemplates">, private readonly localState: string) {}
+
+	async discover(cwd: string): Promise<string[]> {
+		if (!isSshSessionCwd(cwd, this.localState)) return [];
 		await this.dispose();
-		const templates = new Map<string, string>();
-		const { prompts } = await remoteResourceDirs(root, fs);
-		for (const dir of prompts) {
-			if (await fs.realpath(dir).catch(missing) !== dir) continue;
-			for (const entry of await fs.readdir(dir).catch(missing) ?? []) {
-				const { name } = entry;
-				if (!name.endsWith(".md") || entry.kind !== "file" && entry.kind !== "symlink" || templates.has(name)) continue;
-				if (process.platform === "win32" && (/[<>:"\\|?*\x00-\x1f]/u.test(name) || /^(?:aux|con|prn|nul|com[1-9]|lpt[1-9])\./iu.test(name))) continue;
-				const file = await fs.realpath(path.posix.join(dir, name)).catch(missing);
-				if (file?.startsWith(dir + "/")) templates.set(name, file);
-			}
-		}
 		const paths: string[] = [];
 		try {
-			for (const [name, file] of templates) {
-				this.dir ??= await mkdtemp(path.join(tmpdir(), "opi-prompts-"));
+			await this.workspace.promptTemplates(({ path: file, content }) => {
+				const name = path.posix.basename(file);
+				if (!validTemplateName(name, process.platform === "win32")) throw new Error("Invalid SSH template name");
+				this.dir ??= mkdtempSync(path.join(tmpdir(), "opi-prompts-"));
 				const local = path.join(this.dir, name);
-				await writeFile(local, await readProjectResourceText(fs, file), { mode: 0o600, flag: "wx" });
+				writeFileSync(local, content, { mode: 0o600, flag: "wx" });
 				paths.push(local);
-			}
+			});
 			return paths;
 		} catch (error) { await this.dispose(); throw error; }
 	}
@@ -40,8 +33,4 @@ export class SshPromptTemplates {
 		if (this.dir) await rm(this.dir, { recursive: true, force: true });
 		delete this.dir;
 	}
-}
-
-function missing(error: unknown): undefined {
-	if (!isNativeError(error, "not-found")) throw error;
 }

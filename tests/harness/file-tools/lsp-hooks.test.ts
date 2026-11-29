@@ -1,3 +1,4 @@
+import { openTestFiles } from "../../helpers/file-config.ts";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -6,9 +7,10 @@ import { FileChangeType } from "vscode-languageserver-protocol";
 
 import { editFile } from "../../../src/harness/file-tools/edit/command.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
-import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
+import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import { generateDiffString } from "@earendil-works/pi-coding-agent";
 import { bindFileLsp } from "../../../src/harness/file-tools/pi/lsp.ts";
+import { createMutationProgress } from "../../../src/harness/file-tools/pi/progress.ts";
 import { readWorkspaceFile } from "../../helpers/read-tool.ts";
 import { writeFile as writeFileCommand } from "../../../src/harness/file-tools/write/command.ts";
 import type { ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
@@ -16,7 +18,7 @@ import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts"
 import { summarizeDiagnostics } from "../../../src/harness/lsp/diagnostics/ledger.ts";
 import type { LspFileOperations } from "../../../src/harness/lsp/file-operations.ts";
 import * as diagnosticOperations from "../../../src/harness/lsp/diagnostics/operations.ts";
-import { executeRead } from "../../../src/harness/file-tools/pi/adapters/read.ts";
+import { invokeFile } from "../../helpers/file-invocation.ts";
 import { LspManager } from "../../../src/harness/lsp/manager/manager.ts";
 import type { LspDiagnosticSnapshot } from "../../../src/harness/lsp/types.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
@@ -24,7 +26,8 @@ import { lspOperations } from "../../helpers/lsp.ts";
 
 let workspace: string;
 let outside: string;
-let host: FileToolsHost;
+let host: LocalFileTools;
+const documentAnalysis = vi.fn<LspFileOperations["documentAnalysis"]>();
 const workspaceTemp = useTempDir("o-pi-lsp-hooks-");
 const configTemp = useTempDir("o-pi-lsp-hooks-config-");
 preserveEnv("PI_FILE_TOOLS_CONFIG", "PI_LSP_CONFIG");
@@ -35,7 +38,8 @@ beforeEach(async () => {
 	const config = path.join(outside, "file-tools.jsonc");
 	await writeFile(config, JSON.stringify({ ignore: { builtin_profile: "none", gitignore: false } }));
 	process.env.PI_FILE_TOOLS_CONFIG = config;
-	host = new FileToolsHost();
+	documentAnalysis.mockReset().mockResolvedValue(undefined);
+	host = new LocalFileTools(lspOperations({ documentAnalysis }));
 });
 
 afterEach(() => { host.dispose(); vi.restoreAllMocks(); });
@@ -43,11 +47,9 @@ afterEach(() => { host.dispose(); vi.restoreAllMocks(); });
 describe("file-tools lsp hooks", () => {
 	it("read 只为 partial 或截断内容请求结构，完整读取不启动分析", async () => {
 		await writeFile(path.join(workspace, "a.ts"), "function demo() {\n  return 1;\n}\n");
-		const documentAnalysis = vi.fn<LspFileOperations["documentAnalysis"]>().mockResolvedValue(undefined);
-		const read = (lines?: string) => executeRead({ path: "a.ts", ...(lines === undefined ? {} : { lines }) }, {
+		const read = (lines?: string) => invokeFile(["read", { path: "a.ts", ...(lines === undefined ? {} : { lines }) }], {
 			host, cwd: workspace, sessionId: "read-hooks",
 			pathAccess: { mounts: [], managedSchemes: [] },
-			lsp: async () => lspOperations({ documentAnalysis }),
 		});
 		await read("2");
 		expect(documentAnalysis).toHaveBeenCalledTimes(1);
@@ -142,18 +144,7 @@ describe("file-tools lsp hooks", () => {
 					updatedAt: Date.now(),
 					items: [...current.items, { severity: "error", line: 1, column: 1, message }],
 				};
-				return summarizeDiagnostics(
-					current,
-					input.baseline,
-					8,
-					undefined,
-					input.changed_ranges === undefined ? undefined : {
-						changedRanges: input.changed_ranges.map((range) => ({
-							startLine: range.start_line,
-							endLine: range.end_line,
-						})),
-					},
-				);
+				return summarizeDiagnostics(current, input.baseline, 8, input.changedRanges);
 			},
 		};
 
@@ -186,7 +177,7 @@ describe("file-tools lsp hooks", () => {
 				afterCalled = true;
 				expect(input.created).toBe(false);
 				expect(input.baseline?.known).toBe(true);
-				expect(input.changed_ranges).toEqual([{ start_line: 1, end_line: 1 }]);
+				expect(input.changedRanges).toEqual([{ startLine: 1, endLine: 1 }]);
 				return diagnostics("warnings");
 			},
 		};
@@ -203,10 +194,10 @@ describe("file-tools lsp hooks", () => {
 		const source = "top\nalpha\nmiddle-a\nmiddle-b\ndelete\nomega\nend\n";
 		await writeFile(path.join(workspace, "ranges.ts"), source);
 		await readWorkspaceFile(workspace, { path: "ranges.ts" }, { host, sessionId: "lsp-hooks" });
-		const changedRanges: Array<readonly { start_line: number; end_line: number }[]> = [];
+		const changedRanges: Array<readonly { startLine: number; endLine: number }[]> = [];
 		const hooks: Partial<LspFileOperations> = {
 			async afterMutation(input) {
-				changedRanges.push(input.changed_ranges ?? []);
+				changedRanges.push(input.changedRanges ?? []);
 				return undefined;
 			},
 		};
@@ -220,7 +211,7 @@ describe("file-tools lsp hooks", () => {
 			],
 		}, hooks)).resolves.toMatchObject({ status: "applied", replacements: 3 });
 
-		expect(changedRanges).toEqual([[{ start_line: 2, end_line: 3 }, { start_line: 6, end_line: 7 }]]);
+		expect(changedRanges).toEqual([[{ startLine: 2, endLine: 3 }, { startLine: 6, endLine: 7 }]]);
 	});
 
 	it("afterMutation 对无源码路由的配置文件仍转发 watched-file create/change", async () => {
@@ -257,10 +248,7 @@ describe("file-tools lsp hooks", () => {
 			{ root: workspace, filePath: path.join(workspace, "b.ts"), type: FileChangeType.Changed },
 		]);
 		expect(diagnosticsBatch).toHaveBeenCalledTimes(1);
-		expect(diagnosticsBatch).toHaveBeenCalledWith(expect.anything(), [
-			{ root: workspace, filePath: path.join(workspace, "a.ts"), text: "a\n" },
-			{ root: workspace, filePath: path.join(workspace, "b.ts"), text: "b\n" },
-		]);
+		expect(diagnosticsBatch).toHaveBeenCalledWith(expect.anything(), inputs);
 	});
 
 	it("beforeMutation 使用调用方已解析的 absolutePath 和 workspace source", async () => {
@@ -315,10 +303,10 @@ describe("file-tools lsp hooks", () => {
 });
 
 async function writeWithHooks(params: { path: string; content: string }, hooks: Partial<LspFileOperations>) {
-	const opened = await host.open({ cwd: workspace, sessionId: "lsp-hooks" });
+	const opened = await openTestFiles(host, { cwd: workspace, sessionId: "lsp-hooks" });
 	if ("status" in opened) return opened;
 	try {
-		const diagnostics = bindFileLsp(opened, async () => lspOperations(hooks)).diagnostics();
+		const diagnostics = bindFileLsp(opened, lspOperations(hooks)).diagnostics(createMutationProgress(undefined));
 		return await writeFileCommand(params, {
 			...opened,
 			diff: generateDiffString,
@@ -330,10 +318,10 @@ async function writeWithHooks(params: { path: string; content: string }, hooks: 
 }
 
 async function editWithHooks(params: { path: string; edits: Array<{ old: string; new: string }> }, hooks: Partial<LspFileOperations>) {
-	const opened = await host.open({ cwd: workspace, sessionId: "lsp-hooks" });
+	const opened = await openTestFiles(host, { cwd: workspace, sessionId: "lsp-hooks" });
 	if ("status" in opened) return opened;
 	try {
-		const diagnostics = bindFileLsp(opened, async () => lspOperations(hooks)).diagnostics();
+		const diagnostics = bindFileLsp(opened, lspOperations(hooks)).diagnostics(createMutationProgress(undefined));
 		return await editFile(params, {
 			...opened,
 			diff: generateDiffString,

@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { AnalyzeCode, CodeAuthority, CodeNavigation } from "../../../src/harness/code-index/types.ts";
-import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
+import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import { createGrepTestContext, expectGrepSuccess, grepWithAnalyzer, overrideContent } from "./grep-fixtures.ts";

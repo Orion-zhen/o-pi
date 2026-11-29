@@ -1,7 +1,4 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import type { Writable } from "node:stream";
-
-export const jobs = new Map<number, { stop(): void; input?: Writable }>();
 
 export function stopProcessGroup(child: Pick<ChildProcessWithoutNullStreams, "pid" | "stdout" | "stderr">): void {
 	if (child.pid !== undefined) {

@@ -48,8 +48,3 @@ export interface FindDetails {
 	truncated_by: FindTruncationReason[];
 	navigation?: SearchNavigation;
 }
-
-export interface FindSuccess {
-	content: string;
-	details: FindDetails;
-}

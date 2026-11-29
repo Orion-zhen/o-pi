@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 
 import type { RepairObservation } from "../tool-repair/types.ts";
 import type { TelemetryToolDefinition, TelemetryToolRegistration } from "./types.ts";
-import { mergeFacts, safeProject, stableHash } from "./projection.ts";
+import { isRecord, mergeFacts, safeProject, stableHash } from "./projection.ts";
 import type {
 	CallBatch,
 	CallRecord,
@@ -89,10 +89,11 @@ export interface TelemetryServiceSnapshot {
 	records: TelemetryRecord[];
 }
 
-type GitWorkspace = Pick<import("../ssh/workspace.ts").SshWorkspace, "root" | "git">;
+type ReadRevision = typeof import("./revision.ts").captureGitRevision;
+const localRevision: ReadRevision = async cwd => (await import("./revision.ts")).captureGitRevision(cwd);
 
-export function registerTelemetry(pi: TelemetryPi, workspace?: GitWorkspace): TelemetryService {
-	const service = new TelemetryService(pi, workspace?.git);
+export function registerTelemetry(pi: TelemetryPi, workspace?: { root: string; gitRevision: ReadRevision }): TelemetryService {
+	const service = new TelemetryService(pi, workspace?.gitRevision);
 	attachTelemetryService(pi, service, workspace?.root);
 	return service;
 }
@@ -107,7 +108,7 @@ export class TelemetryService {
 	#turn: TurnContext | undefined;
 	#nextCallIndex = 0;
 
-	constructor(private readonly pi: Pick<TelemetryPi, "getAllTools" | "getThinkingLevel">, private readonly git?: GitWorkspace["git"]) {}
+	constructor(private readonly pi: Pick<TelemetryPi, "getAllTools" | "getThinkingLevel">, private readonly readRevision = localRevision) {}
 
 	registerTool(registration: TelemetryToolRegistration): void {
 		this.#tools.set(registration.definition.name, registration);
@@ -321,9 +322,9 @@ export class TelemetryService {
 	private async initializeRun(run: RunState): Promise<void> {
 		let writer: TelemetryWriter | undefined;
 		try {
-			const [{ JsonlTelemetryWriter }, { captureGitRevision }] = await Promise.all([import("./writer.ts"), import("./revision.ts")]);
+			const { JsonlTelemetryWriter } = await import("./writer.ts");
 			writer = await JsonlTelemetryWriter.open(run.id, () => this.disableRun(run));
-			const git = await captureGitRevision(run.header.cwd, this.git);
+			const git = await this.readRevision(run.header.cwd).catch(() => undefined);
 			if (!run.enabled) {
 				await writer.close().catch(() => undefined);
 				return;
@@ -462,8 +463,4 @@ function definitionHash(tool: TelemetryToolDefinition): string {
 		...(tool.promptSnippet === undefined ? {} : { prompt_snippet: tool.promptSnippet }),
 		...(tool.promptGuidelines === undefined ? {} : { prompt_guidelines: tool.promptGuidelines }),
 	});
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

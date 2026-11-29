@@ -3,7 +3,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
-import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildFileApprovalRequest } from "../../../src/harness/approval/pi/request.ts";
 
@@ -79,7 +78,7 @@ describe("approval request builder", () => {
 
 	it("启动状态未知且子脚本解析失败时，只为原命令追加一个 opaque unit", async () => {
 		const command = `bash -c 'echo "unfinished'`;
-		const request = await buildBashApprovalRequest(command, bashExecutionInput({ cwd, command, env: { BASH_ENV: "init.sh" } }));
+		const request = await buildBashApprovalRequest(command, { cwd, command, env: { BASH_ENV: "init.sh" } });
 		expect(request.units.map(({ analysisFact }) => analysisFact)).toEqual([undefined, "shell.run-opaque-input"]);
 		expect(request.allowSessionMemory).toBe(false);
 	});
@@ -98,7 +97,7 @@ describe("approval request builder", () => {
 		const command = 'echo >"skill://demo/result"';
 		const resolved = `${cwd.replaceAll("\\", "/")}/skills/demo/result`;
 		const script = `echo >'${resolved}'`;
-		const request = await buildBashApprovalRequest(command, bashExecutionInput({ cwd, command: script, env: {} }));
+		const request = await buildBashApprovalRequest(command, { cwd, command: script, env: {} });
 		expect(request.detail.command).toBe(command);
 		expect(request.units.filter((unit) => unit.action === "write_redirect").map((unit) => unit.target.value))
 			.toEqual(["skill://demo/result", resolved]);
@@ -297,10 +296,10 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 		expect(buildFileApprovalRequest(write(file), cwd, remote).unit.effect_scope).toBeUndefined();
 		expect(buildFileApprovalRequest(edit("/remote/temp/job/out"), cwd, remote).unit.effect_scope).toBe("temporary");
 		const command = 'echo value > out; rm out';
-		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: runtimeTempChild, env: {} }, remote));
+		const request = await buildBashApprovalRequest(command, { command, cwd: runtimeTempChild, env: {} }, { runtime: remote });
 		expect(request.units.map(unit => unit.target.value)).toContain(file);
 		expect(request.units.some(unit => unit.effect_scope === "temporary")).toBe(false);
-		const inRemoteTemp = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/remote/temp/job", env: {} }, remote));
+		const inRemoteTemp = await buildBashApprovalRequest(command, { command, cwd: "/remote/temp/job", env: {} }, { runtime: remote });
 		expect(inRemoteTemp.units.find(unit => unit.action === "write_redirect")?.effect_scope).toBe("temporary");
 	});
 
@@ -309,7 +308,7 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 		const command = "echo ok > out";
 		const cwd = "/app/relative-temp";
 		expect(buildFileApprovalRequest(write("out"), cwd, remote).unit.effect_scope).toBeUndefined();
-		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd, env: { TMPDIR: "/app" } }, remote));
+		const request = await buildBashApprovalRequest(command, { command, cwd, env: { TMPDIR: "/app" } }, { runtime: remote });
 		expect(request.units.find(unit => unit.action === "write_redirect")?.effect_scope).toBeUndefined();
 	});
 
@@ -346,7 +345,7 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 });
 
 function bashRequest(command: string, cwd: string) {
-	return buildBashApprovalRequest(command, bashExecutionInput({ command, cwd, env: {} }));
+	return buildBashApprovalRequest(command, { command, cwd, env: {} });
 }
 
 function nestedShellCommand(depth: number): string {

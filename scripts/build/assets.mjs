@@ -10,7 +10,7 @@ import { prepareNativeModules } from "./native.mjs";
 
 const require = createRequire(import.meta.url);
 const piRoot = fileURLToPath(new URL("../", import.meta.resolve("@earendil-works/pi-coding-agent")));
-export async function collectAssets(root, staging, { target = "bun", platform = hostPlatform(), extra = [] } = {}) {
+export async function collectAssets(root, staging, { target = "bun", platform = hostPlatform(), worker = false, extra = [] } = {}) {
 	const files = [];
 	async function add(source, destination) {
 		const metadata = await stat(source);
@@ -24,13 +24,15 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 		files.push({ path: destination, source: target, executable: (metadata.mode & 0o111) !== 0 });
 	}
 	for (const directory of ["defaults", "schemas"]) await add(path.join(root, "agent", directory), `agent/${directory}`);
-	if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass"), "assets/sudo-askpass");
-	for (const name of ["package.json", "README.md", "LICENSE"]) await add(path.join(root, name), name);
-	await add(path.join(root, "docs"), "docs");
-	for (const name of ["package.json", "README.md", "CHANGELOG.md", "docs", "examples"]) await add(path.join(piRoot, name), `pi/${name}`);
-	await add(path.join(piRoot, "dist/modes/interactive/theme"), target === "node" ? "pi/dist/modes/interactive/theme" : "pi/theme");
-	await add(path.join(piRoot, "dist/modes/interactive/assets"), target === "node" ? "pi/dist/modes/interactive/assets" : "pi/assets");
-	await add(path.join(piRoot, "dist/core/export-html"), target === "node" ? "pi/dist/core/export-html" : "pi/export-html");
+	if (!worker) {
+		if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass"), "assets/sudo-askpass");
+		for (const name of ["package.json", "README.md", "LICENSE"]) await add(path.join(root, name), name);
+		await add(path.join(root, "docs"), "docs");
+		for (const name of ["package.json", "README.md", "CHANGELOG.md", "docs", "examples"]) await add(path.join(piRoot, name), `pi/${name}`);
+		await add(path.join(piRoot, "dist/modes/interactive/theme"), target === "node" ? "pi/dist/modes/interactive/theme" : "pi/theme");
+		await add(path.join(piRoot, "dist/modes/interactive/assets"), target === "node" ? "pi/dist/modes/interactive/assets" : "pi/assets");
+		await add(path.join(piRoot, "dist/core/export-html"), target === "node" ? "pi/dist/core/export-html" : "pi/export-html");
+	}
 	const wasmSpecs = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);
 	for (const spec of wasmSpecs) await add(require.resolve(spec), `wasm/${spec}`);
 	await add(require.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm"), "wasm/photon_rs_bg.wasm");

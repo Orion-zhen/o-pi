@@ -1,19 +1,16 @@
-import { isSshSessionCwd } from "../ssh/session-cwd.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { SshWorkspace } from "../ssh/workspace.ts";
-import { SshPromptTemplates } from "../prompt-resources/ssh-templates.ts";
-import { discoverAgentsPromptPaths } from "../prompt-resources/discovery.ts";
+import { projectPromptPaths, userPromptPaths } from "../prompt-resources/discovery.ts";
 
-/** 让 Pi prompt templates 额外发现 ~/.agents/prompts 和受信任项目的 .agents/prompts。 */
-export default function agentsPromptsExtension(pi: Pick<ExtensionAPI, "on">, ssh?: { workspace: SshWorkspace; localState: string }): void {
-	const templates = ssh && new SshPromptTemplates();
-	if (templates) pi.on("session_shutdown", () => templates.dispose());
-	pi.on("resources_discover", async (event, ctx) => {
-		const trusted = ctx.isProjectTrusted();
-		const promptPaths = discoverAgentsPromptPaths({ cwd: event.cwd, projectTrusted: !ssh && trusted });
-		if (ssh && templates && trusted && isSshSessionCwd(ctx.cwd, ssh.localState)) {
-			promptPaths.push(...await templates.discover(ssh.workspace.root, ssh.workspace.native));
-		}
+interface ProjectTemplates {
+	discover(cwd: string): string[] | Promise<string[]>;
+	dispose?(): Promise<void>;
+}
+
+export default function agentsPromptsExtension(pi: Pick<ExtensionAPI, "on">, project: ProjectTemplates = { discover: projectPromptPaths }): void {
+	if (project.dispose) pi.on("session_shutdown", project.dispose.bind(project));
+	pi.on("resources_discover", async (_event, ctx) => {
+		const promptPaths = userPromptPaths();
+		if (ctx.isProjectTrusted()) promptPaths.push(...await project.discover(ctx.cwd));
 		return { promptPaths };
 	});
 }

@@ -1,3 +1,4 @@
+import { openTestFiles } from "./file-config.ts";
 import { GrepTool } from "../../src/harness/file-tools/grep/command.ts";
 import type { GrepParams, GrepSuccess } from "../../src/harness/file-tools/grep/types.ts";
 import { bindFileLsp } from "../../src/harness/file-tools/pi/lsp.ts";
@@ -20,13 +21,13 @@ export async function grepWorkspaceFiles(
 	signal?: AbortSignal,
 	runtime: GrepTestRuntime = {},
 ): Promise<ToolOutcome<GrepSuccess>> {
-	const opened = await host.open({ cwd, sessionId: "grep-test", ...(signal === undefined ? {} : { signal }) });
+	const opened = await openTestFiles(host, { cwd, sessionId: "grep-test", ...(signal === undefined ? {} : { signal }) });
 	if (isFailed(opened)) return opened;
 	const lsp = runtime.lsp === undefined ? undefined : lspOperations(runtime.lsp);
 	try {
 			return await tool.execute(params, {
 				...opened,
-				...(lsp === undefined ? {} : bindFileLsp(opened, async () => lsp)),
+				...(lsp === undefined ? {} : bindFileLsp(opened, lsp)),
 			});
 	} finally { opened.dispose(); }
 }

@@ -58,7 +58,7 @@ export default function autoTitle(pi: ExtensionAPI, options: {
 		options.changed?.(undefined);
 		eligible = undefined;
 		if (process.env.PI_SUBAGENT_CHILD === "1") return;
-		const config = await loadAutoTitleConfig(ctx.cwd);
+		const config = await loadAutoTitleConfig();
 		if (config.enabled && pi.getSessionName() === undefined
 			&& !ctx.sessionManager.getEntries().some((entry) => entry.type === "message" && entry.message.role === "user")) eligible = config;
 		options.bind?.(() => {

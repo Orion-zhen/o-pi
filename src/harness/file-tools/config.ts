@@ -1,5 +1,6 @@
+import { fail, type ToolOutcome } from "./shared/result.ts";
 import { remoteFileToolsConfigPath } from "../resource-paths.ts";
-import type { NativeFileSystem } from "../filesystem/contracts/native.ts";
+import { realpath } from "node:fs/promises";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import { readProjectResourceText } from "../prompt-resources/project-text.ts";
 import {
@@ -36,30 +37,20 @@ interface CompleteFileToolsConfig extends Required<RawFileToolsConfig> {
 	ignore: Required<NonNullable<RawFileToolsConfig["ignore"]>>;
 }
 
-type FileToolsConfigResult =
-	| { readonly ok: true; readonly value: FileToolsConfig }
-	| { readonly ok: false; readonly error: ConfigError };
+function configFailure(error: unknown) {
+	if (!(error instanceof ConfigError)) throw error;
+	return fail("CONFIG_ERROR", error.message, error.details && { details: error.details });
+}
 
 /** 拥有一个文件工具运行时的配置元数据缓存。 */
 export class FileToolsConfigProvider {
 	private readonly cache = new ConfigCache(CONFIG_DEFINITIONS.fileTools, loadMergedConfig);
 
-	constructor(private readonly scope: "project" | "user" | NativeFileSystem = "project") {}
-
-	async load(cwd: string, trustedRemote = false): Promise<FileToolsConfigResult> {
+	async load(projectCwd?: string): Promise<ToolOutcome<FileToolsConfig>> {
 		try {
-			const config = await this.cache.load(this.scope === "project" ? cwd : undefined);
-			if (typeof this.scope !== "string" && trustedRemote) {
-				const project = await remoteProjectConfig(this.scope, cwd);
-				if (project) {
-					config.blocked_path = appendUnique(config.blocked_path, project.blocked_path);
-					config.ignored_path = appendUnique(config.ignored_path, project.ignored_path);
-				}
-			}
-			return { ok: true, value: materializeConfig(config) };
+			return materializeConfig(await this.cache.load(projectCwd));
 		} catch (error) {
-			if (!(error instanceof ConfigError)) throw error;
-			return { ok: false, error };
+			return configFailure(error);
 		}
 	}
 
@@ -68,11 +59,25 @@ export class FileToolsConfigProvider {
 	}
 }
 
-async function remoteProjectConfig(fs: NativeFileSystem, cwd: string): Promise<RawFileToolsConfig | undefined> {
-	const path = await remoteFileToolsConfigPath(cwd, fs);
+export async function applyRemoteProjectConfig(base: FileToolsConfig, cwd: string, trusted: boolean): Promise<ToolOutcome<FileToolsConfig>> {
+	try {
+		const project = trusted && await remoteProjectConfig(cwd);
+		if (!project) return base;
+		const { filesystem } = base;
+		return { limits: base.limits, filesystem: {
+			blockedPaths: appendUnique(filesystem.blockedPaths, project.blocked_path),
+			visibility: { ...filesystem.visibility, ignoredPaths: appendUnique(filesystem.visibility.ignoredPaths, project.ignored_path) },
+		} };
+	} catch (error) {
+		return configFailure(error);
+	}
+}
+
+async function remoteProjectConfig(cwd: string): Promise<RawFileToolsConfig | undefined> {
+	const path = await remoteFileToolsConfigPath(cwd);
 	if (!path) return;
 	try {
-		const text = await readProjectResourceText(fs, await fs.realpath(path));
+		const text = await readProjectResourceText(await realpath(path));
 		const value = parseConfig(text, "file-tools project", path, "project");
 		validateConfigLayer(CONFIG_DEFINITIONS.fileTools, { kind: "project", path, value });
 		return value as RawFileToolsConfig;

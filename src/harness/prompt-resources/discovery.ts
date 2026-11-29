@@ -1,45 +1,65 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { relativePathWithin } from "../filesystem/kernel/access-policy.ts";
-import { collectAncestorDirs, safeRealpath, uniqueResolvedPaths } from "../resource-paths.ts";
+import { isNativeError } from "../filesystem/kernel/native-error.ts";
+import { collectAncestorDirs, remoteResourceDirs, safeRealpath } from "../resource-paths.ts";
+import { readProjectResourceText, type ProjectText } from "./project-text.ts";
 
-export interface PromptResourceDiscoveryOptions {
-	cwd: string;
-	projectTrusted: boolean;
+export function userPromptPaths(): string[] {
+	const dir = path.join(os.homedir(), ".agents", "prompts");
+	return templateEntries(dir).map(entry => path.join(dir, entry.name));
 }
 
-export function discoverAgentsPromptPaths(options: PromptResourceDiscoveryOptions): string[] {
-	const userPromptsDir = path.join(os.homedir(), ".agents", "prompts");
-	const paths = [...loadPromptFilesFromDir(userPromptsDir, undefined)];
-	if (options.projectTrusted) {
-		for (const dir of collectAncestorDirs(options.cwd, ".agents", "prompts").filter((candidate) => path.resolve(candidate) !== path.resolve(userPromptsDir))) {
-			paths.push(...loadPromptFilesFromDir(dir, dir));
+export function projectPromptPaths(cwd: string): string[] {
+	const userDir = path.join(os.homedir(), ".agents", "prompts");
+	return collectAncestorDirs(cwd, ".agents", "prompts").filter(dir => dir !== userDir)
+		.flatMap(dir => projectFiles(dir).map(file => file.path));
+}
+
+export function validTemplateName(name: string, windows: boolean): boolean {
+	return name.endsWith(".md") && !(windows && (/[<>:"\\|?*\x00-\x1f]/u.test(name) || /^(?:aux|con|prn|nul|com[1-9]|lpt[1-9])\./iu.test(name)));
+}
+
+export async function* projectPromptTemplates(cwd: string, windows: boolean): AsyncGenerator<ProjectText> {
+	const seen = new Set<string>();
+	const { prompts } = await remoteResourceDirs(cwd);
+	for (const dir of prompts) {
+		for (const file of projectFiles(dir, true)) {
+			const name = path.basename(file.path);
+			if (!validTemplateName(name, windows) || seen.has(name)) continue;
+			seen.add(name);
+			yield { path: file.path, content: await readProjectResourceText(file.real) };
 		}
 	}
-	return uniqueResolvedPaths(paths);
 }
 
-function loadPromptFilesFromDir(dir: string, containmentRoot: string | undefined): string[] {
-	const rootReal = containmentRoot === undefined ? undefined : safeRealpath(containmentRoot);
-	if (containmentRoot !== undefined && rootReal === undefined) return [];
-	let entries;
+function templateEntries(dir: string, staged = false) {
 	try {
-		entries = readdirSync(dir, { withFileTypes: true });
-	} catch {
+		return readdirSync(dir, { withFileTypes: true })
+			.filter(entry => entry.name.endsWith(".md") && (entry.isFile() || entry.isSymbolicLink()));
+	} catch (error) {
+		if (staged && !isNativeError(error, "not-found")) throw error;
 		return [];
 	}
+}
 
-	const files: string[] = [];
-	for (const entry of entries) {
-		if (!entry.name.endsWith(".md")) continue;
-		if (!entry.isFile() && !entry.isSymbolicLink()) continue;
-		const filePath = path.join(dir, entry.name);
-		if (rootReal !== undefined) {
-			const real = safeRealpath(filePath);
-			if (real === undefined || relativePathWithin(rootReal, real, path) === undefined) continue;
-		}
-		files.push(filePath);
+function projectFiles(dir: string, staged = false) {
+	const resolve = staged ? existingRealpath : safeRealpath;
+	const root = resolve(dir);
+	if (root === undefined || (staged && dir !== root)) return [];
+	const files: { path: string; real: string }[] = [];
+	for (const entry of templateEntries(root, staged)) {
+		const file = path.join(dir, entry.name);
+		const real = resolve(file);
+		if (!real || relativePathWithin(root, real, path) === undefined) continue;
+		if (entry.isSymbolicLink() && !statSync(real, { throwIfNoEntry: false })?.isFile()) continue;
+		files.push({ path: file, real });
 	}
 	return files;
+}
+
+function existingRealpath(file: string) {
+	try { return realpathSync.native(file); }
+	catch (error) { if (!isNativeError(error, "not-found")) throw error; }
 }

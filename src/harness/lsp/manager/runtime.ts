@@ -1,57 +1,49 @@
-import { lspPaths } from "../protocol/uri.ts";
-import type { connectLspTransport } from "../protocol/transport.ts";
+import path from "node:path";
+import type { TrackLspGroup } from "../protocol/transport.ts";
 
-import { loadLspConfig, resolveLspConfigPath } from "../config/loader.ts";
+import { loadLspConfigResult } from "../config/loader.ts";
 import { DiagnosticsLedger } from "../diagnostics/ledger.ts";
-import type { LspStatus } from "../types.ts";
+import type { LspConfigFailure, LspConfigResult, LspStatus } from "../types.ts";
 import { LspWorkspace } from "./workspace.ts";
 
-export interface RemoteLspSite {
-	readonly homeDirectory: string;
-	readonly connectLsp: typeof connectLspTransport;
+export interface LspSite {
+	readonly config: (root: string) => Promise<LspConfigResult>;
+	readonly trackGroup?: TrackLspGroup;
 }
 
-type WorkspaceLoad =
-	| { workspace: LspWorkspace }
-	| { error: string; configPath: string };
+type WorkspaceLoad = LspWorkspace | LspConfigFailure;
 
 /** 进程内共享工作区，reload 阻止新操作并等待活动操作结束。 */
 export class LspManagerRuntime {
-	constructor(private readonly remote?: RemoteLspSite) {}
+	constructor(private readonly site: LspSite = { config: loadLspConfigResult }) {}
 	private readonly workspaces = new Map<string, Promise<WorkspaceLoad>>();
 	private reloadPromise: Promise<void> | undefined;
 	private activeClientOperations = 0;
 	private clientDrainResolve: (() => void) | undefined;
 	readonly diagnostics = new DiagnosticsLedger();
 
-	async status(root = process.cwd()): Promise<LspStatus> {
+	async status(root: string): Promise<LspStatus> {
 		const loaded = await this.loadWorkspace(root);
-		return "workspace" in loaded ? loaded.workspace.status() : {
+		return "error" in loaded ? {
 			enabled: false,
-			config_path: loaded.configPath,
+			config_path: loaded.path,
 			last_error: loaded.error,
 			servers: [],
-		};
+		} : loaded.status();
 	}
 
 	async workspace(root: string): Promise<LspWorkspace | undefined> {
 		const loaded = await this.loadWorkspace(root);
-		return "workspace" in loaded && loaded.workspace.enabled ? loaded.workspace : undefined;
+		return "enabled" in loaded && loaded.enabled ? loaded : undefined;
 	}
 
-	async reload(): Promise<void> {
-		if (this.reloadPromise !== undefined) return this.reloadPromise;
-		const pending = Promise.resolve().then(() => this.performReload());
-		this.reloadPromise = pending;
-		try {
-			await pending;
-		} finally {
-			if (this.reloadPromise === pending) this.reloadPromise = undefined;
-		}
+	reload(): Promise<void> {
+		return this.reloadPromise ??= this.performReload().finally(() => { this.reloadPromise = undefined; });
 	}
 
 	async withClientOperation<T>(operation: () => Promise<T>): Promise<T> {
-		await this.admitClientOperation();
+		while (this.reloadPromise) await this.reloadPromise;
+		this.activeClientOperations += 1;
 		try {
 			return await operation();
 		} finally {
@@ -64,16 +56,11 @@ export class LspManagerRuntime {
 	}
 
 	private loadWorkspace(root: string): Promise<WorkspaceLoad> {
-		const normalizedRoot = lspPaths(root).resolve(root);
+		const normalizedRoot = path.resolve(root);
 		let pending = this.workspaces.get(normalizedRoot);
 		if (pending === undefined) {
-			pending = loadLspConfig(normalizedRoot, this.remote?.homeDirectory).then(
-				(loaded): WorkspaceLoad => ({ workspace: new LspWorkspace(normalizedRoot, loaded, this.diagnostics, this.remote?.connectLsp) }),
-				(error: unknown): WorkspaceLoad => ({
-					error: error instanceof Error ? error.message : String(error),
-					configPath: resolveLspConfigPath(),
-				}),
-			);
+			pending = this.site.config(normalizedRoot).then(loaded => "error" in loaded
+				? loaded : new LspWorkspace(normalizedRoot, loaded, this.diagnostics, this.site.trackGroup));
 			this.workspaces.set(normalizedRoot, pending);
 		}
 		return pending;
@@ -85,20 +72,9 @@ export class LspManagerRuntime {
 		}
 		await Promise.all([...this.workspaces.values()].map(async (pending) => {
 			const loaded = await pending;
-			if ("workspace" in loaded) await loaded.workspace.shutdown();
+			if (!("error" in loaded)) await loaded.shutdown();
 		}));
 		this.workspaces.clear();
 		this.diagnostics.clear();
-	}
-
-	private async admitClientOperation(): Promise<void> {
-		while (true) {
-			const pending = this.reloadPromise;
-			if (pending === undefined) {
-				this.activeClientOperations += 1;
-				return;
-			}
-			await pending;
-		}
 	}
 }

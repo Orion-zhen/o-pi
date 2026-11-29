@@ -1,3 +1,4 @@
+import { openTestFiles } from "../../helpers/file-config.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach } from "vitest";
@@ -36,7 +37,7 @@ export function createCrudTestContext(): CrudTestContext {
 	afterEach(() => host.dispose());
 
 	async function open(signal?: AbortSignal): Promise<ToolOutcome<FileToolsInvocation>> {
-		return await host.open({ cwd: workspaceTemp.path, sessionId: "crud", ...(signal === undefined ? {} : { signal }) });
+		return await openTestFiles(host, { cwd: workspaceTemp.path, sessionId: "crud", ...(signal === undefined ? {} : { signal }) });
 	}
 
 	return {

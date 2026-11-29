@@ -1,12 +1,12 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { validateToolCall, type Tool } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, vi } from "vitest";
-import fileTools from "../../../src/harness/extensions/file-tools.ts";
 import { lspManager } from "../../../src/harness/lsp/index.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
-import { executeTool } from "../file-tools/extension-fixture.ts";
+import { executeTool, localFileTools, textResult } from "../file-tools/extension-fixture.ts";
 
 const workspace = useTempDir("opi-file-batch-");
 afterEach(() => vi.restoreAllMocks());
@@ -15,13 +15,13 @@ it.each([
 	["write", { content: "text" }],
 	["edit", { edits: [{ old: "a", new: "b" }] }],
 ] as const)("%s 在 Pi 参数校验时拒绝空路径", (name, params) => {
-	const { registered } = registerExtension<Tool>(fileTools);
+	const { registered } = registerExtension<Tool>(localFileTools);
 	const call = { type: "toolCall" as const, id: "file", name, arguments: { ...params, path: "" } };
 	expect(() => validateToolCall(registered, call)).toThrow(/path:/u);
 });
 
 it.each([false, true])("文件修改不受进度通知异常影响，并发和顺序诊断对应各自文件：%s", async (parallel) => {
-	const { registered, handlers } = registerExtension(fileTools);
+	const { registered, handlers } = registerExtension(localFileTools);
 	const cwd = workspace.path;
 	const ctx = { cwd, sessionManager: { getSessionId: () => "batch", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };
 	const diagnostics = (message: string) => ({
@@ -63,4 +63,46 @@ it.each([false, true])("文件修改不受进度通知异常影响，并发和�
 			expect(await readFile(join(cwd, file), "utf8")).toBe("updated\n");
 		}
 	} finally { await handlers.get("session_shutdown")?.({}, ctx); }
+});
+
+it("同一批次多次写入同一文件时共享最终内容的诊断", async () => {
+	const cwd = workspace.path;
+	const ctx = { cwd, sessionManager: SessionManager.inMemory(cwd) };
+	const { registered, handlers } = registerExtension(localFileTools);
+	const batch = vi.spyOn(lspManager, "afterMutationBatch").mockImplementation(async (inputs) => inputs.map(() => ({
+		status: "clean", file_errors: 0, file_warnings: 0, new_errors: 0, new_warnings: 0,
+		resolved_errors: 0, resolved_warnings: 0, baseline: "unknown", total_items: 0, items: [],
+	})));
+	try {
+		const write = registered.find(tool => tool.name === "write");
+		if (!write) throw new Error("未注册 write");
+		const ids = ["one", "two"];
+		const calls = [...ids, "blocked"];
+		await handlers.get("message_end")?.({ message: { role: "assistant",
+			content: calls.map(id => ({ type: "toolCall", id, name: "write", arguments: {} })) } });
+		for (const toolCallId of calls) await handlers.get("tool_execution_start")?.({ toolCallId });
+		await handlers.get("tool_execution_end")?.({ toolCallId: "blocked" });
+		const results = await Promise.all(ids.map(id => write.execute(id, { path: "a.ts", content: id }, undefined, undefined, ctx)));
+		for (const result of results) expect(result.details).toMatchObject({ status: "written", lsp: { diagnostics: { status: "clean" } } });
+		expect(batch).toHaveBeenCalledOnce();
+		expect(batch.mock.calls[0]?.[0]).toEqual([expect.objectContaining({ content: await readFile(join(cwd, "a.ts"), "utf8") })]);
+	} finally { await handlers.get("session_shutdown")?.({}, ctx); }
+});
+
+it("重载后可以继续编辑此前读过的文件", async () => {
+	const cwd = workspace.path;
+	const sessionManager = SessionManager.inMemory(cwd);
+	const ctx = { cwd, sessionManager };
+	const first = registerExtension(localFileTools, { appendEntry: sessionManager.appendCustomEntry.bind(sessionManager) });
+	await writeFile(join(cwd, "note.txt"), "before");
+	try {
+		expect(textResult(await executeTool(first.registered, "read", { path: "note.txt" }, ctx))).toContain("before");
+	} finally { await first.handlers.get("session_shutdown")?.({ reason: "reload" }, ctx); }
+	const reloaded = registerExtension(localFileTools);
+	try {
+		await reloaded.handlers.get("session_start")?.({ reason: "reload" }, ctx);
+		const edit = await executeTool(reloaded.registered, "edit", { path: "note.txt", edits: [{ old: "before", new: "after" }] }, ctx);
+		expect(edit.details).toMatchObject({ status: "applied" });
+		expect(await readFile(join(cwd, "note.txt"), "utf8")).toBe("after");
+	} finally { await reloaded.handlers.get("session_shutdown")?.({}, ctx); }
 });

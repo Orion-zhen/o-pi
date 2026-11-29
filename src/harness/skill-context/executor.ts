@@ -57,7 +57,7 @@ export async function executeSkillLoad(
 		root: loaded.root,
 		contentHash: loaded.contentHash,
 		scope: loaded.scope,
-		...(candidate.remote && { remoteWorkspace: candidate.remote.id }),
+		...(candidate.source.id !== undefined && { remoteWorkspace: candidate.source.id }),
 		loadedBy: input.loadedBy,
 		loadedAt: new Date().toISOString(),
 		...(input.loadedBy === "agent" ? { toolCallId: input.toolCallId } : {}),

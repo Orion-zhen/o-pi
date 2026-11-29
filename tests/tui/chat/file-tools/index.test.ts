@@ -178,7 +178,7 @@ describe("file-tools extension renderers", () => {
 		await vi.waitFor(() => expect(invalidContext.invalidate).toHaveBeenCalledOnce());
 		const failedPreview = edit?.renderCall?.(invalidArgs, theme, renderContext({ ...invalidContext, lastComponent: invalidCall }));
 		expect(failedPreview?.render(80).join("\n")).toContain("INVALID_OPERATION");
-		await expect((await import("../../../../src/harness/file-tools/pi/adapters/edit.ts")).previewEditWorkspace(cwd, {
+		await expect((await import("../../../../src/harness/file-tools/pi/preview-edit.ts")).previewEditWorkspace(cwd, {
 			path: "app.ts",
 			edits: [{ old: "", new: "new" }],
 		})).resolves.toMatchObject({ status: "failed", error: { code: "INVALID_OPERATION" } });

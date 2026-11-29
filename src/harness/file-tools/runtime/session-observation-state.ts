@@ -1,70 +1,31 @@
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { ObservationEntry } from "./observation-store.ts";
 
 export const FILE_TOOLS_OBSERVATION_STATE = "o-pi.file-tools.observations.v1";
 
-export interface PersistedObservationState {
-	readonly observations: readonly ObservationEntry[];
-}
-
-export interface ObservationStateBranchEntry {
-	readonly type: string;
-	readonly customType?: string;
-	readonly data?: unknown;
-}
-
-export function createPersistedObservationState(
-	observations: readonly ObservationEntry[],
-): PersistedObservationState {
-	return {
-		observations: observations.map(copyObservation),
-	};
-}
-
-export function readPersistedObservationState(
-	entries: readonly ObservationStateBranchEntry[], customType = FILE_TOOLS_OBSERVATION_STATE,
-): PersistedObservationState | undefined {
-	let state: PersistedObservationState | undefined;
-	for (const entry of entries) {
-		if (entry.type !== "custom" || entry.customType !== customType) continue;
-		const parsed = parseState(entry.data);
-		if (parsed !== undefined) state = parsed;
+/** 损坏的持久化条目不覆盖分支上较早的有效观测。 */
+export function readPersistedObservations(entries: readonly SessionEntry[], key: string) {
+	for (let index = entries.length - 1; index >= 0; index--) {
+		const entry = entries[index];
+		if (entry?.type !== "custom" || entry.customType !== key || !isRecord(entry.data)) continue;
+		const observations = parseObservations(entry.data.observations);
+		if (observations) return observations;
 	}
-	return state;
 }
 
-function parseState(value: unknown): PersistedObservationState | undefined {
-	if (!isRecord(value) || !Array.isArray(value["observations"])) return undefined;
+export function parseObservations(value: unknown): ObservationEntry[] | undefined {
+	if (!Array.isArray(value)) return;
 	const observations: ObservationEntry[] = [];
-	for (const candidate of value["observations"]) {
-		if (!isRecord(candidate)) return undefined;
-		const canonicalPath = candidate["canonicalPath"];
-		const version = candidate["version"];
-		if (
-			typeof canonicalPath !== "string"
-			|| canonicalPath.length === 0
-			|| !isRecord(version)
-			|| typeof version["hash"] !== "string"
-			|| !/^sha256:[0-9a-f]{64}$/u.test(version["hash"])
-			|| typeof version["sizeBytes"] !== "number"
-			|| !Number.isSafeInteger(version["sizeBytes"])
-			|| version["sizeBytes"] < 0
-		) return undefined;
-		observations.push({
-			canonicalPath,
-			version: { hash: version["hash"], sizeBytes: version["sizeBytes"] },
-		});
+	for (const item of value) {
+		if (!isRecord(item)) return;
+		const { canonicalPath, version } = item;
+		if (typeof canonicalPath !== "string" || canonicalPath.length === 0 || !isRecord(version)) return;
+		const { hash, sizeBytes } = version;
+		if (typeof hash !== "string" || !/^sha256:[0-9a-f]{64}$/u.test(hash) ||
+			typeof sizeBytes !== "number" || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0) return;
+		observations.push({ canonicalPath, version: { hash, sizeBytes } });
 	}
-	return { observations };
-}
-
-function copyObservation(observation: ObservationEntry): ObservationEntry {
-	return {
-		canonicalPath: observation.canonicalPath,
-		version: {
-			hash: observation.version.hash,
-			sizeBytes: observation.version.sizeBytes,
-		},
-	};
+	return observations;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

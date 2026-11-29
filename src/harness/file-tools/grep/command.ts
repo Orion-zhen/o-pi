@@ -3,12 +3,11 @@ import type { AnalyzeCode, PrepareCodeAnalysis } from "../../code-index/types.ts
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import type { FileToolLimits } from "../../file-tool-limits.ts";
-import type { TokenCounterScope } from "../../token-counter.ts";
 import { fail, isFailed, type FailedResult, type ToolOutcome } from "../shared/result.ts";
 import { GrepContentCache, type GrepContentCacheLease } from "./content-cache.ts";
 import { buildScopeInventory, type ScopeInventory } from "./inventory.ts";
 import { buildRankedRegions, semanticParsePriority } from "./local.ts";
-import { packGrepResults, renderGrepSuccess } from "./packer.ts";
+import { packGrepResults } from "./packer.ts";
 import { createQueryPlan, type QueryPlan } from "./query-plan.ts";
 import { mergeGrepSkippedFiles } from "./skipped.ts";
 import { regionize } from "./regionizer.ts";
@@ -23,7 +22,6 @@ type GrepSkippedStats = NonNullable<GrepSuccess["stats"]["skipped_files"]>;
 export interface GrepCommandContext {
 	readonly filesystem: WorkspaceFileSystem;
 	readonly operation: FsOperationContext;
-	readonly tokenScope?: TokenCounterScope;
 	readonly limits: Pick<FileToolLimits,
 		"grep_max_depth" | "grep_max_entries" | "grep_max_search_bytes" | "grep_ast_max_file_bytes" | "grep_content_cache_bytes" | "grep_content_cache_entries" | "grep_result_limit" | "grep_related_result_limit" | "grep_regional_display_limit">;
 	readonly prepareCodeAnalysis?: PrepareCodeAnalysis;
@@ -104,9 +102,8 @@ export class GrepTool {
 		return packGrepResults({
 			query: plan.query,
 			queryMode: plan.queryMode,
-			path: scope.paths[0],
 			paths: scope.paths,
-			...(scope.errors.length === 0 ? {} : { scopeErrors: scope.errors }),
+			scopeErrors: scope.errors,
 			regions,
 			analysis: analyzed.coverage,
 			structureIssues: regionized.files.flatMap((file) => structureIssues(file.analysis)),
@@ -123,7 +120,7 @@ export class GrepTool {
 			resultLimit: context.limits.grep_result_limit,
 			relatedResultLimit: context.limits.grep_related_result_limit,
 			regionalDisplayLimit: context.limits.grep_regional_display_limit,
-		}, context.tokenScope);
+		});
 	}
 }
 
@@ -194,10 +191,6 @@ function withGrepScopeErrors(result: FailedResult, paths: string[], scopeErrors:
 			details: { ...(result.error.details ?? {}), paths, scope_errors: scopeErrors },
 		},
 	};
-}
-
-export function formatCompactGrepResult(result: GrepSuccess): string {
-	return renderGrepSuccess(result);
 }
 
 function aborted(path?: string): ReturnType<typeof fail> {

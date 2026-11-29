@@ -1,21 +1,14 @@
-import { loadAgentCatalog, hasWriteCapability, resolveSubagentTools } from "./agents.ts";
+import { loadAgentCatalog, hasWriteCapability, resolveSubagentTools, type AgentProject } from "./agents.ts";
+import type { AgentWorkspace } from "./workspace.ts";
 import { loadSubagentConfig } from "./config.ts";
 import { formatModelReference } from "./model.ts";
-import { executeSubagent } from "./executor.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type {
 	AgentDefinition,
-	ExecutorContext,
-	ExecutorInvocation,
 	NonEmptyArray,
 	ParentModel,
-	ParentSessionManager,
 	SubagentConfig,
-	SubagentInteractionPort,
-	SshAgentContext,
-	SubagentProgressCallback,
 	SubagentTask,
-	SubagentToolResult,
-	ToolInfo,
 } from "./types.ts";
 
 export interface AutocompleteItem {
@@ -23,49 +16,15 @@ export interface AutocompleteItem {
 	label: string;
 }
 
-export interface SubagentRuntimePort {
-	getActiveTools(): string[];
-	getAllTools(): ToolInfo[];
-	getThinkingLevel(): string;
-}
-
-export interface SubagentCommandContext {
-	ssh?: SshAgentContext;
-	cwd: string;
-	model: ParentModel | undefined;
-	sessionManager: ParentSessionManager;
-	systemPrompt: string;
-	signal?: AbortSignal;
-	interaction?: SubagentInteractionPort;
-}
-
-/** 执行 /run application 流程；结果保存和展示由 adapter 决定。 */
-export function runSubagentCommand(
-	port: SubagentRuntimePort,
-	context: SubagentCommandContext,
-	tasks: NonEmptyArray<SubagentTask>,
-	onProgress?: SubagentProgressCallback,
-): Promise<SubagentToolResult> {
-	return executeSubagent(
-		{ tasks },
-		{
-			...captureExecutorContext(port, context, { invocation: "command" }),
-			...(context.signal === undefined ? {} : { signal: context.signal }),
-			...(context.interaction === undefined ? {} : { interaction: context.interaction }),
-			...(onProgress === undefined ? {} : { onProgress }),
-		},
-	);
-}
-
 export async function queryAgentsSummary(
-	port: Pick<SubagentRuntimePort, "getActiveTools" | "getAllTools">,
-	input: { cwd: string; model: ParentModel | undefined; ssh?: SshAgentContext },
+	port: Pick<ExtensionAPI, "getActiveTools" | "getAllTools">,
+	input: { model: ParentModel | undefined; workspace: AgentWorkspace },
 ): Promise<string> {
-	const { config, agents } = await loadAgentCatalog(input.cwd, input.ssh);
-	return formatAgents(agents, config, registeredToolNames(port), {
+	const { config, agents } = await loadAgentCatalog(input.workspace);
+	return formatAgents(agents, config, port.getAllTools().map(tool => tool.name), {
 		model: formatModelReference(input.model),
 		tools: port.getActiveTools(),
-		cwd: input.ssh?.workspace.root ?? input.cwd,
+		cwd: input.workspace.root,
 	});
 }
 
@@ -83,8 +42,8 @@ export async function querySubagentConfigSummary(projectCwd: string | undefined)
 	].join("\n");
 }
 
-export async function completeAgents(prefix: string, cwd: string, ssh?: SshAgentContext): Promise<AutocompleteItem[] | null> {
-	const { agents } = await loadAgentCatalog(cwd, ssh);
+export async function completeAgents(prefix: string, project: AgentProject): Promise<AutocompleteItem[] | null> {
+	const { agents } = await loadAgentCatalog(project);
 	const items = agents
 		.filter((agent) => agent.name.startsWith(prefix.trim()))
 		.map((agent) => ({ value: agent.name, label: `${agent.name} - ${agent.description}` }));
@@ -162,41 +121,6 @@ export function formatAgents(
 			].join("\n");
 		})
 		.join("\n\n");
-}
-
-type CapturedExecutorContext = Pick<
-	ExecutorContext,
-	"ssh" | "cwd" | "currentModel" | "activeTools" | "allTools" | "thinkingLevel" | "sessionManager" | "systemPrompt"
->;
-
-type ExecutorContextSource = {
-	ssh?: SshAgentContext;
-	cwd: string;
-	model: ParentModel | undefined;
-	sessionManager: ParentSessionManager;
-	systemPrompt: string;
-};
-
-export function captureExecutorContext(
-	port: SubagentRuntimePort,
-	ctx: ExecutorContextSource,
-	invocation: ExecutorInvocation,
-): CapturedExecutorContext & ExecutorInvocation {
-	return {
-		...(ctx.ssh && { ssh: ctx.ssh }),
-		cwd: ctx.cwd,
-		currentModel: ctx.model,
-		activeTools: port.getActiveTools(),
-		allTools: port.getAllTools(),
-		thinkingLevel: port.getThinkingLevel(),
-		sessionManager: ctx.sessionManager,
-		systemPrompt: ctx.systemPrompt,
-		...invocation,
-	};
-}
-
-function registeredToolNames(port: Pick<SubagentRuntimePort, "getAllTools">): string[] {
-	return port.getAllTools().map((tool) => tool.name);
 }
 
 function splitPipeline(input: string): string[] {

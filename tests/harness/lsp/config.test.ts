@@ -1,13 +1,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { loadLspConfig } from "../../../src/harness/lsp/config/loader.ts";
+import { LspManager } from "../../../src/harness/lsp/manager/manager.ts";
 import { LspServerRegistry } from "../../../src/harness/lsp/config/registry.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-lsp-config-");
-preserveEnv("PI_LSP_CONFIG", "PI_LSP_PROJECT_CONFIG", "PI_LSP_PROJECT_ROOT");
+preserveEnv("HOME", "USERPROFILE", "PI_LSP_CONFIG", "PI_LSP_PROJECT_CONFIG", "PI_LSP_PROJECT_ROOT");
 
 async function load(value: unknown) {
 	const file = path.join(temp.path, "lsp.jsonc");
@@ -53,9 +53,26 @@ it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖�
 });
 
 it("读取带 BOM、注释和尾随逗号的稀疏配置，展开排除路径", async () => {
+	setTestHome(temp.path);
 	const config = await load('\uFEFF{ // local settings\n "exclude_paths": ["~", "~/demo"], "request_timeout_ms": 700, }');
 	expect(config.request_timeout_ms).toBe(700);
-	expect(config.exclude_paths).toEqual([path.resolve(os.homedir()), path.join(os.homedir(), "demo")]);
+	const manager = new LspManager();
+	expect((await manager.status(temp.path)).enabled).toBe(false);
+	expect((await manager.status(path.join(temp.path, "demo"))).enabled).toBe(false);
+});
+
+it("本地按当前工作区排除相对路径，SSH 配置只从宿主读取用户层和默认层", async () => {
+	const root = temp.path;
+	const project = path.join(root, ".pi", "configs", "lsp.jsonc");
+	await mkdir(path.dirname(project), { recursive: true });
+	await writeFile(project, JSON.stringify({ request_timeout_ms: 900 }));
+	process.env.PI_LSP_PROJECT_CONFIG = project;
+	const local = await load({ exclude_paths: [".", "sub", "~/demo"], request_timeout_ms: 700 });
+	expect((await new LspManager().status(root)).enabled).toBe(false);
+	expect(local.request_timeout_ms).toBe(900);
+	const { config } = await loadLspConfig();
+	expect(config.exclude_paths).toEqual([".", "sub", "~/demo"]);
+	expect(config.request_timeout_ms).toBe(700);
 });
 
 it("路径选择、候补服务、禁用服务和大小写均影响路由", async () => {
@@ -103,6 +120,10 @@ it.each([
 
 it.each(["!*.demo", "../*.demo", "./*.demo", "C:/*.demo", "dir\\*.demo", "@(foo).demo"])("拒绝不支持的选择规则 %s", async (selector) => {
 	await expect(load({ servers: { demo: { ...server, languages: { demo: selector } } } })).rejects.toThrow();
+});
+
+it.each([null, { languages: { demo: "*.demo" } }])("在配置边界拒绝无传输方式的服务 %j", async (demo) => {
+	await expect(load({ servers: { demo } })).rejects.toMatchObject({ name: "ConfigError", message: "lsp config does not match schema." });
 });
 
 it.each([

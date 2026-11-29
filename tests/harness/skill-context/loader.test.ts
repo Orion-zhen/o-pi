@@ -1,11 +1,10 @@
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadSkillsFromDir, type Skill, type SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { collectModelInvocableSkillIndex, collectSkillCandidates, loadSkill } from "../../../src/harness/skill-context/loader.ts";
-import { projectSkillHeaders } from "../../../src/harness/skill-context/project-headers.ts";
+import { projectSkillHeaders, readProjectSkill } from "../../../src/harness/skill-context/project-headers.ts";
 import { RemoteProjectSkills } from "../../../src/harness/skill-context/remote-project.ts";
-import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
 let tempDir: string;
@@ -35,25 +34,15 @@ describe("skill loader", () => {
 		]);
 	});
 
-	it("host 侧读取 SKILL.md，body 不含 frontmatter", async () => {
-		const dir = path.join(tempDir, "demo");
+	it("从 SDK 发现的技能加载完整正文，不带 frontmatter", async () => {
+		const dir = path.join(tempDir, "review");
 		await mkdir(dir);
 		const skillPath = path.join(dir, "SKILL.md");
-		await writeFile(skillPath, "---\nname: demo\ndescription: desc\ndisable-model-invocation: false\n---\n\nbody\n");
-		const loaded = await loadSkill({ name: "demo", path: skillPath, scope: "user" });
-		expect(loaded).toMatchObject({ name: "demo", description: "desc", path: skillPath, root: dir, body: "body", scope: "user" });
-		expect(loaded.disableModelInvocation).toBe(false);
-		expect(loaded.contentHash).toMatch(/^[a-f0-9]{64}$/);
-	});
-
-	it("始终完整加载正文，不使用配置或长度上限", async () => {
-		const dir = path.join(tempDir, "large");
-		await mkdir(dir);
-		const skillPath = path.join(dir, "SKILL.md");
-		const body = "x".repeat(25_000);
-		await writeFile(skillPath, `---\nname: large\ndescription: desc\ndisable-model-invocation: false\n---\n${body}\n`);
-		const loaded = await loadSkill({ name: "large", path: skillPath, scope: "project" });
-		expect(loaded.body).toBe(body);
+		const body = "Review the changes and summarize the findings.\n".repeat(600).trimEnd();
+		await writeFile(skillPath, `---\nname: review\ndescription: Review changes\n---\n${body}\n`);
+		const [candidate] = collectSkillCandidates(loadSkillsFromDir({ dir, source: "user" }).skills);
+		if (!candidate) throw new Error("未发现 review 技能");
+		await expect(loadSkill(candidate)).resolves.toMatchObject({ name: "review", path: skillPath, scope: "user", body });
 	});
 
 	it("模型索引直接使用 Pi 已解析的调用策略", () => {
@@ -74,13 +63,13 @@ describe("skill loader", () => {
 		const expected = loadSkillsFromDir({ dir, source: "project" }).skills.map(skill => skill.filePath).sort();
 		expect(expected).toEqual(["group/keep", "other"].map(name => path.join(dir, name, "SKILL.md")));
 		await symlink(path.join(dir, "other"), path.join(dir, "linked"), "dir");
-		const headers = await projectSkillHeaders(tempDir);
+		const headers = await Array.fromAsync(projectSkillHeaders(tempDir));
 		expect(headers.map(file => file.path).sort()).toEqual(expected);
 		expect(headers.every(file => !file.content.includes("private body"))).toBe(true);
 	});
 
 	it.skipIf(process.platform === "win32")("远端技能的 SDK 命令索引保留名称，撤销信任后排除暂存副本", async () => {
-		const project = new RemoteProjectSkills({ host: "test", root: tempDir, native: new NodeNativeFileSystem(), skillHeaders: () => projectSkillHeaders(tempDir) });
+		const project = new RemoteProjectSkills({ host: "test", root: tempDir, readSkill: readProjectSkill, skillHeaders: () => Array.fromAsync(projectSkillHeaders(tempDir)) });
 		const dir = path.join(tempDir, ".pi", "skills");
 		await mkdir(dir, { recursive: true });
 		await mkdir(path.join(tempDir, ".git"));
@@ -94,6 +83,9 @@ describe("skill loader", () => {
 			if (!candidate) throw new Error("Missing remote skill");
 			expect((await loadSkill(candidate)).body).toBe("remote body");
 			expect(collectModelInvocableSkillIndex(skills, project, false)).toEqual([]);
+			await rename(candidate.path, path.join(dir, "moved.md"));
+			await symlink("moved.md", candidate.path);
+			await expect(loadSkill(candidate)).rejects.toThrow("Project skill path changed");
 		} finally {
 			await project.dispose();
 		}

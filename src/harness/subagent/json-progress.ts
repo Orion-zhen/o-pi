@@ -1,15 +1,6 @@
 import type { Usage } from "@earendil-works/pi-ai";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { RenderEvent, ToolProgressStatus, UsageStats } from "./types.ts";
-
-export interface PiJsonProgressSnapshot {
-	output: string;
-	usage: UsageStats;
-	events: RenderEvent[];
-	stopReason?: string;
-	error?: string;
-	wrote: boolean;
-}
+import type { ProcessRunProgress, RenderEvent, ToolProgressStatus, UsageStats } from "./types.ts";
 
 interface AssistantTurn {
 	start: number;
@@ -26,7 +17,7 @@ export class PiJsonProgressAccumulator {
 	private output = "";
 	private stopReason: string | undefined;
 	private error: string | undefined;
-	private wrote = false;
+	wrote = false;
 	private readonly events: RenderEvent[] = [];
 	private readonly tools = new Map<string, Extract<RenderEvent, { type: "tool" }>>();
 
@@ -56,14 +47,13 @@ export class PiJsonProgressAccumulator {
 		}
 	}
 
-	snapshot(): PiJsonProgressSnapshot {
+	snapshot(): Omit<ProcessRunProgress, "durationMs" | "stderr"> {
 		return {
 			output: this.output,
 			usage: combineUsage(this.committedUsage, this.turn),
 			events: this.events.map(cloneRenderEvent),
 			...(this.stopReason !== undefined ? { stopReason: this.stopReason } : {}),
 			...(this.error !== undefined ? { error: this.error } : {}),
-			wrote: this.wrote,
 		};
 	}
 
@@ -214,7 +204,7 @@ function combineUsage(committed: UsageStats, turn: AssistantTurn | undefined): U
 	};
 }
 
-function emptyUsage(): UsageStats {
+export function emptyUsage(): UsageStats {
 	return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, contextTokens: 0, turns: 0 };
 }
 

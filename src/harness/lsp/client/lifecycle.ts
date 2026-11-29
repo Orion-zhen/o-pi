@@ -10,7 +10,7 @@ import { LspClientConnection, type ReadyLspConnection } from "./connection.ts";
 import { LspClientSession } from "./session.ts";
 import type { DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import { LspProtocolInfrastructure } from "../protocol/infrastructure.ts";
-import { connectLspTransport } from "../protocol/transport.ts";
+import { connectLspTransport, type TrackLspGroup } from "../protocol/transport.ts";
 import type { LspConfig, LspServerConfig, LspServerStatus } from "../types.ts";
 import { pathToFileUri } from "../protocol/uri.ts";
 
@@ -39,7 +39,7 @@ export class LspClientLifecycle {
 		private readonly config: LspConfig,
 		private readonly ledger: DiagnosticsLedger,
 		private readonly onCrash: (message: string) => void,
-		private readonly remoteConnect?: typeof connectLspTransport,
+		private readonly trackGroup?: TrackLspGroup,
 	) {}
 
 	status(): LspServerStatus["status"] {
@@ -168,7 +168,7 @@ export class LspClientLifecycle {
 	private async start(connecting: ConnectingState): Promise<LspClientSession | undefined> {
 		let transport: Awaited<ReturnType<typeof connectLspTransport>>;
 		try {
-			transport = await (this.remoteConnect ?? connectLspTransport)(this.server.transport, this.root, this.config.startup_timeout_ms);
+			transport = await connectLspTransport(this.server.transport, this.root, this.config.startup_timeout_ms, this.trackGroup);
 		} catch (error) {
 			if (this.state === connecting) this.state = {
 				kind: "unavailable", error: compactError(errorMessage(error)), closed: Promise.resolve(),
@@ -190,7 +190,7 @@ export class LspClientLifecycle {
 		connection.rpc.listen();
 		let ready: ReadyLspConnection;
 		try {
-			ready = await connection.initialize(initializeParams(this.root, this.server, connection, this.remoteConnect !== undefined), this.config.startup_timeout_ms);
+			ready = await connection.initialize(initializeParams(this.root, this.server, connection, transport.parentProcessId), this.config.startup_timeout_ms);
 		} catch (error) {
 			await this.markTransportFailure(connection, errorMessage(error));
 			return undefined;
@@ -229,9 +229,9 @@ export class LspClientLifecycle {
 	}
 }
 
-function initializeParams(root: string, server: LspServerConfig, connection: LspClientConnection, remote: boolean): InitializeParams {
+function initializeParams(root: string, server: LspServerConfig, connection: LspClientConnection, processId: number | null): InitializeParams {
 	return {
-		processId: remote || server.transport.type === "tcp" ? null : process.pid,
+		processId,
 		rootUri: pathToFileUri(root),
 		workspaceFolders: connection.protocol.workspaceFolders(),
 		capabilities: {

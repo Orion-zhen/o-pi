@@ -8,8 +8,7 @@ import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from 
 import { createFindQueryPlan } from "./query.ts";
 import { createLimitedFindRanker } from "./ranker.ts";
 import { recordIncomplete, SearchScopeCounts } from "../shared/search-navigation.ts";
-import { renderFindResults } from "./renderer.ts";
-import type { FindEntry, FindParams, FindScopeError, FindStats, FindSuccess } from "./types.ts";
+import type { FindEntry, FindParams, FindScopeError, FindStats, FindDetails } from "./types.ts";
 
 interface NormalizedFindParams {
 	readonly query: string;
@@ -37,7 +36,7 @@ export interface FindCommandContext {
 }
 
 /** 路径发现与排名只使用本次调用的状态和取消信号。 */
-export async function findFiles(params: FindParams, context: FindCommandContext): Promise<ToolOutcome<FindSuccess>> {
+export async function findFiles(params: FindParams, context: FindCommandContext): Promise<ToolOutcome<FindDetails>> {
 	const normalized = validateFindParams(params);
 	if (isFailed(normalized)) return normalized;
 	const plan = createFindQueryPlan(normalized.query);
@@ -83,7 +82,8 @@ export async function findFiles(params: FindParams, context: FindCommandContext)
 		}
 	}
 	if (context.operation.signal.aborted) return aborted();
-	if (discoveries.length === 0) {
+	const firstDiscovery = discoveries[0];
+	if (firstDiscovery === undefined) {
 		const first = scopeErrors[0];
 		if (first === undefined) return fail("PATH_NOT_FOUND", "No searchable scope was provided.");
 		return withScopeErrors({ status: "failed", error: first.error }, normalized.paths, scopeErrors);
@@ -93,21 +93,25 @@ export async function findFiles(params: FindParams, context: FindCommandContext)
 	const selected = ranking.ranked;
 	const matches = selected.map(({ entry }) => ({ path: entry.path, kind: entry.kind }));
 	const paths = discoveries.map(({ scope }) => scope.root.displayPath);
-	return renderFindResults({
+	const truncatedBy: FindDetails["truncated_by"] = [];
+	if (discoveries.some(({ result }) => result.depthLimited)) truncatedBy.push("depth_limit");
+	if (discoveries.some(({ result }) => result.entryLimited)) truncatedBy.push("entry_limit");
+	if (selected.length < ranking.totalMatches) truncatedBy.push("result_limit");
+	return {
+		status: "success",
 		query: normalized.query,
-		path: paths[0] ?? ".",
+		path: firstDiscovery.scope.root.displayPath,
 		paths,
 		...(normalized.glob === undefined ? {} : { glob: normalized.glob }),
-		...(scopeErrors.length === 0 ? {} : { scopeErrors }),
-		totalCandidates,
-		totalMatches: ranking.totalMatches,
+		...(scopeErrors.length === 0 ? {} : { scope_errors: scopeErrors }),
+		total_candidates: totalCandidates,
+		total_matches: ranking.totalMatches,
+		returned_matches: matches.length,
 		matches,
 		stats: sumStats(discoveries),
-		depthLimited: discoveries.some(({ result }) => result.depthLimited),
-		entryLimited: discoveries.some(({ result }) => result.entryLimited),
-		resultLimited: selected.length < ranking.totalMatches,
-		navigation: { narrow: scopeCounts.result(), incomplete },
-	});
+		truncated_by: truncatedBy,
+		...(truncatedBy.length > 0 && { navigation: { narrow: scopeCounts.result(), incomplete } }),
+	};
 }
 
 function validateFindParams(params: FindParams): ToolOutcome<NormalizedFindParams> {

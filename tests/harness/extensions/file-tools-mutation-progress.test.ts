@@ -2,12 +2,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import fileTools from "../../../src/harness/extensions/file-tools.ts";
 import { lspManager as lspFileHooks } from "../../../src/harness/lsp/index.ts";
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../../src/harness/lsp/types.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
-import { executeTool, type ExecuteResult } from "../file-tools/extension-fixture.ts";
+import { localFileTools, executeTool, type ExecuteResult } from "../file-tools/extension-fixture.ts";
 
 const cleanDiagnostics: DiagnosticsSummary = {
 	status: "clean",
@@ -26,7 +25,7 @@ describe("file-tools extension mutation progress", () => {
 	const workspace = useTempDir("o-pi-mutation-progress-");
 
 	it("edit/write 在提交前报告实时 diff，并报告 LSP 后处理状态", async () => {
-		const { registered, handlers } = registerExtension(fileTools);
+		const { registered, handlers } = registerExtension(localFileTools);
 		const cwd = workspace.path;
 		const ctx = { cwd, sessionManager: { getSessionId: () => "mutation-progress", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };
 		const originalAfterMutation = lspFileHooks.afterMutation;
@@ -54,6 +53,11 @@ describe("file-tools extension mutation progress", () => {
 					return cleanDiagnostics;
 				};
 				const updates: ExecuteResult[] = [];
+				const toolCallId = `${operation.tool}-1`;
+				await handlers.get("message_end")?.({ message: { role: "assistant", content: [
+					{ type: "toolCall", id: toolCallId, name: operation.tool, arguments: operation.params },
+				] } });
+				await handlers.get("tool_execution_start")?.({ toolCallId });
 				const pending = executeTool(registered, operation.tool, operation.params, ctx, undefined, (update) => updates.push(update));
 				await vi.waitFor(() => {
 					expect(updates).toEqual(expect.arrayContaining([

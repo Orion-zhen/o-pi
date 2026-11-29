@@ -8,10 +8,12 @@ import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import type { JsonAgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runSubagentCommand } from "../../../src/harness/subagent/commands.ts";
+import { localAgentWorkspace } from "../../../src/harness/subagent/workspace.ts";
+import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
+import { registerExtension } from "../../helpers/extension.ts";
 import { executeSubagent, resolveMode } from "../../../src/harness/subagent/executor.ts";
 import { PiJsonProgressAccumulator } from "../../../src/harness/subagent/json-progress.ts";
-import { runPiProcess } from "../../../src/harness/subagent/process.ts";
+import { runPiProcess } from "../../../src/harness/subagent/launch.ts";
 import { createForkExecutionContext } from "../../../src/harness/subagent/session-context.ts";
 import type {
 	AgentDefinition,
@@ -82,30 +84,29 @@ describe("subagent execution", () => {
 		setOutputSpawn(() => "manual run done");
 		const updates: SubagentProgressEvent[] = [];
 
-		const result = await runSubagentCommand(
-			{
-				getActiveTools: () => ["read"],
-				getAllTools: () => [toolInfo("read")],
-				getThinkingLevel: () => "off",
-			},
-			{
-				cwd: workspace,
-				model: undefined,
-				sessionManager: emptySessionManager(),
-				systemPrompt: "parent prompt",
-				interaction: { confirmWrite: async () => true },
-			},
-			[{ agent: "scout", task: "manual inspect" }],
-			(update) => updates.push(update),
-		);
+		const present = vi.fn();
+		const { commands } = registerExtension(createSubagentExtension({ presentation: {
+			signal: () => new AbortController().signal,
+			onProgress: update => updates.push(update),
+			present,
+		} }), {
+			getActiveTools: () => ["read"],
+			getAllTools: () => [toolInfo("read")],
+			getThinkingLevel: () => "off",
+		});
+		const getSystemPrompt = vi.fn();
+		await commands.get("run")?.('scout "manual inspect"', {
+			cwd: workspace, sessionManager: emptySessionManager(), getSystemPrompt, isIdle: () => false,
+		});
 
+		expect(getSystemPrompt).not.toHaveBeenCalled();
 		expect(updates[0]).toMatchObject({ phase: "starting", result: { details: { runId: "pending" } } });
 		expect(updates).toContainEqual(expect.objectContaining({ phase: "running" }));
 		expect(updates.at(-1)).toMatchObject({
 			phase: "completed",
 			result: { details: { results: [{ output: "manual run done" }] } },
 		});
-		expect(result.details.results[0]?.output).toBe("manual run done");
+		expect(present).toHaveBeenCalledWith(updates.at(-1)?.result);
 	});
 
 	it("通过 --system-prompt 直接传递原始 Agent Markdown 路径", async () => {
@@ -272,7 +273,7 @@ describe("subagent execution", () => {
 		childProcess.spawn.mockImplementation(spawn);
 
 		await expect(runTasks([{ agent: "forker", task: "inspect" }], forkExecutorContext({ toolCallId: "wrong-call" })))
-			.rejects.toThrow();
+			.rejects.toMatchObject({ name: "Error", message: "current session branch does not contain the subagent tool call" });
 		expect(spawn).not.toHaveBeenCalled();
 	});
 
@@ -296,8 +297,18 @@ describe("subagent execution", () => {
 		childProcess.spawn.mockImplementation(spawn);
 
 		await expect(runTasks([{ agent: "forker", task: "inspect" }], forkExecutorContext({ currentModel: undefined })))
-			.rejects.toThrow();
+			.rejects.toMatchObject({ name: "Error", message: "current model is unavailable" });
 		expect(spawn).not.toHaveBeenCalled();
+	});
+
+	it("fork 准备失败时向调用方返回工作区的原始错误", async () => {
+		await writeAgent("forker", "read", { fork: true });
+		const parent = forkExecutorContext();
+		const disconnected = new Error("SSH connection closed");
+		vi.spyOn(parent.workspace, "resolveCwd").mockRejectedValue(disconnected);
+
+		await expect(runTasks([{ agent: "forker", task: "inspect" }], parent)).rejects.toBe(disconnected);
+		expect(childProcess.spawn).not.toHaveBeenCalled();
 	});
 
 	it("fork 链的快照保留到最后一个子进程结束，然后统一清理", async () => {
@@ -366,6 +377,20 @@ describe("subagent execution", () => {
 		expect(result.details.results[0]).toMatchObject({ attempts: 2, output: "recovered" });
 	});
 
+	it("重试等待期间取消时不再启动子进程", async () => {
+		await writeConfig({ retry_delay_ms: 1_000 });
+		const controller = new AbortController();
+		childProcess.spawn.mockImplementation(() => {
+			const proc = completedProcess();
+			proc.once("close", () => setImmediate(() => controller.abort()));
+			return proc;
+		});
+
+		await expect(runTasks([{ agent: "scout", task: "inspect" }], context({ signal: controller.signal })))
+			.rejects.toMatchObject({ name: "SubagentExecutionError", message: "subagent aborted" });
+		expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+	});
+
 	it("provider 错误由 SDK 处理，外层不因空输出重跑任务", async () => {
 		await writeConfig({ retry_delay_ms: 0 });
 		let calls = 0;
@@ -396,7 +421,7 @@ describe("subagent execution", () => {
 			[{ agent: "worker", task: "write once" }],
 			context({
 				allTools: [toolInfo("read"), toolInfo("edit")],
-				interaction: { confirmWrite: async () => true },
+				confirmWrite: async () => true,
 			}),
 		);
 
@@ -435,7 +460,7 @@ describe("subagent execution", () => {
 			[{ agent: "worker", task: "write" }],
 			context({
 				allTools: [toolInfo("read"), toolInfo("edit")],
-				interaction: { confirmWrite: async () => false },
+				confirmWrite: async () => false,
 			}),
 		)).rejects.toThrow();
 		expect(spawn).not.toHaveBeenCalled();
@@ -450,7 +475,7 @@ describe("subagent execution", () => {
 			[{ agent: "worker", task: "update files" }],
 			context({
 				allTools: [toolInfo("read"), toolInfo("edit")],
-				interaction: { confirmWrite },
+				confirmWrite,
 			}),
 		);
 
@@ -592,10 +617,8 @@ describe("subagent execution", () => {
 			{ input: 1, output: 1, totalTokens: 2 },
 			{ type: "toolcall_start", contentIndex: 0, id: "call-1", toolName: "edit" },
 		));
-		expect(progress.snapshot()).toMatchObject({
-			wrote: true,
-			events: [{ type: "tool", name: "edit", args: {}, status: "pending" }],
-		});
+		expect(progress.wrote).toBe(true);
+		expect(progress.snapshot().events).toEqual([{ type: "tool", name: "edit", args: {}, status: "pending" }]);
 
 		progress.consume(messageUpdate(
 			{ input: 1, output: 2, totalTokens: 3 },
@@ -641,10 +664,7 @@ describe("subagent execution", () => {
 	});
 });
 
-type CommandExecutorContext = Extract<ExecutorContext, { invocation: "command" }>;
-type ToolExecutorContext = Extract<ExecutorContext, { invocation: "tool" }>;
-
-function forkExecutorContext(overrides: Partial<Omit<ToolExecutorContext, "invocation">> = {}): ToolExecutorContext {
+function forkExecutorContext(overrides: Partial<ExecutorContext> = {}): ExecutorContext {
 	const entries = [
 		{ type: "message", id: "user-1", parentId: null, timestamp: "2026-01-01T00:00:00.000Z", message: { role: "user", content: "Parent request", timestamp: 1 } },
 		{ type: "custom", id: "custom-1", parentId: "user-1", timestamp: "2026-01-01T00:00:01.000Z", customType: "ui", data: { hidden: true } },
@@ -660,23 +680,23 @@ function forkExecutorContext(overrides: Partial<Omit<ToolExecutorContext, "invoc
 		} },
 		{ type: "message", id: "sibling", parentId: "user-1", timestamp: "2026-01-01T00:00:03.000Z", message: { role: "user", content: "Sibling", timestamp: 3 } },
 	] satisfies SessionEntry[];
-	const { toolCallId = "call-1", ...contextOverrides } = overrides;
 	return {
 		cwd: workspace,
+		workspace: localAgentWorkspace({ cwd: workspace }),
 		currentModel: testModel(),
 		activeTools: ["read", "subagent"],
 		allTools: [toolInfo("read"), toolInfo("subagent")],
 		thinkingLevel: "medium",
-		systemPrompt: "Exact parent system prompt",
+		signal: new AbortController().signal,
+		getSystemPrompt: () => "Exact parent system prompt",
 		sessionManager: {
 			getSessionId: () => "parent-session",
 			getLeafId: () => "assistant-call",
 			getLeafEntry: () => entries[2],
 			getEntries: () => entries,
 		},
-		...contextOverrides,
-		invocation: "tool",
-		toolCallId,
+		toolCallId: "call-1",
+		...overrides,
 	};
 }
 
@@ -690,17 +710,18 @@ function toolInfo(name: string): NonNullable<Parameters<typeof executeSubagent>[
 	};
 }
 
-function context(overrides: Partial<Omit<CommandExecutorContext, "invocation" | "toolCallId">> = {}): CommandExecutorContext {
+function context(overrides: Partial<ExecutorContext> = {}): ExecutorContext {
 	return {
 		cwd: workspace,
+		workspace: localAgentWorkspace({ cwd: workspace }),
 		currentModel: testModel(),
 		activeTools: ["read"],
 		allTools: [toolInfo("read")],
 		thinkingLevel: "off",
 		sessionManager: emptySessionManager(),
-		systemPrompt: "Parent system prompt",
+		signal: new AbortController().signal,
+		getSystemPrompt: () => "Parent system prompt",
 		...overrides,
-		invocation: "command",
 	};
 }
 
@@ -826,13 +847,9 @@ function wireUsage(overrides: Partial<Usage> = {}): Usage {
 
 function input(): ProcessRunInput {
 	return {
-		contextMode: "isolated",
-		runId: "run-1",
-		mode: "parallel",
 		agent: agent(),
 		task: "inspect renderer",
-		cwd: process.cwd(),
-		tools: ["read"],
+		execution: { contextMode: "isolated", cwd: process.cwd(), model: undefined, tools: ["read"] },
 		timeoutMs: 1000,
 	};
 }

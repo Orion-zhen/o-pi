@@ -1,3 +1,4 @@
+import path from "node:path";
 import picomatch, { type Matcher } from "picomatch";
 import {
 	DidChangeConfigurationNotification,
@@ -8,7 +9,7 @@ import {
 } from "vscode-languageserver-protocol";
 
 import type { LspJsonValue } from "../types.ts";
-import { fileUriToPath, lspPaths, pathToFileUri, workspaceRelativePath } from "./uri.ts";
+import { fileUriToPath, pathToFileUri, workspaceRelativePath } from "./uri.ts";
 
 const MAX_CONFIG_ITEMS = 100;
 const MAX_REGISTRATIONS = 128;
@@ -49,7 +50,7 @@ export class LspProtocolInfrastructure {
 		private readonly root: string,
 		private readonly settings: LspJsonValue | undefined,
 	) {
-		this.workspaceFolder = { uri: pathToFileUri(root), name: lspPaths(root).basename(root) || root };
+		this.workspaceFolder = { uri: pathToFileUri(root), name: path.basename(root) || root };
 	}
 
 	workspaceFolders(): WorkspaceFolder[] {
@@ -64,7 +65,7 @@ export class LspProtocolInfrastructure {
 			if (!isRecord(item)) throw new LspProtocolValidationError("workspace/configuration item is invalid");
 			if (item.scopeUri !== undefined) {
 				if (typeof item.scopeUri !== "string") throw new LspProtocolValidationError("configuration scopeUri must be a URI");
-				const scopePath = fileUriToPath(item.scopeUri, this.root);
+				const scopePath = fileUriToPath(item.scopeUri);
 				if (scopePath === undefined || workspaceRelativePath(this.root, scopePath) === undefined) return null;
 			}
 			if (item.section !== undefined && typeof item.section !== "string") {
@@ -162,7 +163,7 @@ function parseGlobPattern(root: string, value: unknown): { basePath: string; pat
 		? value.baseUri
 		: isRecord(value.baseUri) && typeof value.baseUri.uri === "string" ? value.baseUri.uri : undefined;
 	if (baseUri === undefined) throw new LspProtocolValidationError("watched-files relative pattern baseUri is invalid");
-	const basePath = fileUriToPath(baseUri, root);
+	const basePath = fileUriToPath(baseUri);
 	if (basePath === undefined || workspaceRelativePath(root, basePath) === undefined) {
 		throw new LspProtocolValidationError("watched-files relative pattern must stay inside the workspace");
 	}

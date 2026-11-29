@@ -6,7 +6,10 @@ export const SKILL_CONTEXT_MESSAGE = "o-pi:skill";
 
 /** 框架发现的技能；路径只对宿主可见。 */
 export interface SkillCandidate {
-	readonly remote?: { readonly id: string; read(path: string): Promise<string> };
+	readonly source: {
+		readonly id?: string;
+		readOriginal(path: string): Promise<{ path: string; root: string; content: string }>;
+	};
 	name: string;
 	path: string;
 	description?: string;

@@ -4,9 +4,7 @@ import {
 } from "../tool-defaults/controller.ts";
 import { canPresent, type Presenter } from "../presentation.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SshExtensionSession } from "./ssh-workspace.ts";
-import { isSshSessionCwd } from "../ssh/session-cwd.ts";
-import { loadAgentCatalog } from "../subagent/agents.ts";
+import { localAgentProject, loadAgentCatalog, type AgentProject } from "../subagent/agents.ts";
 import { sessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
 
 interface ToolSelectorModule {
@@ -28,21 +26,19 @@ export interface ToolSelectorPresentation {
 }
 
 /** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
-export function createToolsExtension({ loadTui, gui, bindController, ssh, startup = {} }: ToolSelectorPresentation & {
+export function createToolsExtension({ loadTui, gui, bindController, platform = process.platform, agentProject = localAgentProject, startup = {} }: ToolSelectorPresentation & {
 	startup?: ToolStartupOptions;
-	ssh?: SshExtensionSession | undefined;
+	platform?: NodeJS.Platform;
+	agentProject?: (ctx: ExtensionContext) => AgentProject;
 } = {}): (pi: ExtensionAPI) => void {
 	// 重载会更换扩展实例，但沿用同一个 sessionManager。不把尚未发送的选择写入历史。
 	const reloadTools = new WeakMap<ExtensionContext["sessionManager"], string[]>();
 	return function toolsExtension(pi: ExtensionAPI): void {
-		const platform = ssh?.workspace.platform;
 		const controller = new ToolSelectionController(pi, platform);
 		bindController?.(controller);
 
 		const refresh = async (ctx: ExtensionContext, selection: readonly string[]): Promise<void> => {
-			const catalog = await loadAgentCatalog(ctx.cwd, ssh && {
-				workspace: ssh.workspace, trusted: isSshSessionCwd(ctx.cwd, ssh.localState) && ctx.isProjectTrusted(),
-			});
+			const catalog = await loadAgentCatalog(agentProject(ctx));
 			controller.refresh(catalog.agents.length > 0, selection, ctx.sessionManager);
 		};
 

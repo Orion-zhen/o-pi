@@ -1,22 +1,15 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
-import { buildExecutionEnvironment } from "../../shell-runtime/environment.ts";
+import { buildExecutionEnvironment } from "../harness/shell-runtime/environment.ts";
 import type { RemoteShellEnvironment } from "./protocol.ts";
 
-export const loginPath = process.env.PATH?.split(delimiter) ?? [];
-let bashExecutable: string | undefined;
-
-/** 只按辅助进程的登录 PATH 选择解释器，虚拟环境和过滤设置仅作用于命令。 */
+/** 只按worker的登录 PATH 选择解释器，虚拟环境和过滤设置仅作用于命令。 */
 export function resolveBashExecutable(): string {
-	if (bashExecutable) return bashExecutable;
-	for (const dir of loginPath) {
+	for (const dir of process.env.PATH?.split(delimiter) ?? []) {
 		const file = resolve(dir, "bash");
 		try {
 			accessSync(file, constants.X_OK);
-			if (statSync(file).isFile()) {
-				bashExecutable = file;
-				return file;
-			}
+			if (statSync(file).isFile()) return file;
 		} catch { /* 继续检查后续 PATH 项。 */ }
 	}
 	throw new Error("SSH workspace requires Bash in PATH");

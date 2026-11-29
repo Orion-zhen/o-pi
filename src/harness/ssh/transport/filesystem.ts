@@ -1,6 +1,6 @@
-import { NativeFileSystemError, type NativeFileSystem, type NativeDirectoryEntry, type NativeMetadata, type NativeOpenFile, type NativeOperationOptions, type NativeAtomicReplaceOptions, type NativePathKind } from "../../filesystem/contracts/native.ts";
+import { NativeFileSystemError, type NativeDirectoryEntry, type NativeMetadata, type NativeOpenFile, type NativeOperationOptions, type NativePathKind } from "../../filesystem/contracts/native.ts";
 import { nativeSystemErrorCode } from "../../filesystem/kernel/native-error.ts";
-import type { FileRequest } from "./protocol.ts";
+import type { FileRequest } from "../../../remote-worker/protocol.ts";
 import { RemoteOperationError, type SshSession } from "./session.ts";
 
 export function remoteString(value: unknown): string {
@@ -14,15 +14,13 @@ function metadata(v: unknown): NativeMetadata {
 	return { kind: v.kind, sizeBytes: v.sizeBytes, mode: v.mode, modifiedAtMs: v.modifiedAtMs, identity: v.identity, version: v.version };
 }
 
-export class SshFileSystem implements NativeFileSystem {
+export class SshFileSystem {
 	constructor(private readonly session: SshSession) {}
 	private async call(request: FileRequest, signal?: AbortSignal, data?: (b: Buffer) => void) {
-		return this.run(request[0], request[1], signal, () => this.session.request(request, data, signal));
-	}
-	private async run<T>(op: string, path: string, signal: AbortSignal | undefined, work: () => Promise<T>) {
+		const [op, path] = request;
 		if (signal?.aborted) throw new NativeFileSystemError("aborted", op, path);
 		try {
-			const result = await work();
+			const result = await this.session.request(request, data, signal);
 			if (op === "list" || op === "read") signal?.throwIfAborted();
 			return result;
 		} catch (error) {
@@ -32,9 +30,18 @@ export class SshFileSystem implements NativeFileSystem {
 			throw new NativeFileSystemError(code, op, path, { cause: error });
 		}
 	}
+	async previewStat(name: string, signal: AbortSignal) {
+		const value = await this.session.request(["preview-stat", name], undefined, signal);
+		signal.throwIfAborted();
+		return metadata(value);
+	}
+	async readPreview(name: string, version: string, position: number, length: number, signal: AbortSignal) {
+		const { bytes } = await this.session.collect(["preview-read", name, version, position, length], length, signal);
+		signal.throwIfAborted();
+		return bytes;
+	}
 	async lstat(path: string, o?: NativeOperationOptions) { return metadata(await this.call(["lstat", path], o?.signal)); }
 	async stat(path: string, o?: NativeOperationOptions) { return metadata(await this.call(["stat", path], o?.signal)); }
-	async readlink(path: string, o?: NativeOperationOptions) { return remoteString(await this.call(["readlink", path], o?.signal)); }
 	async realpath(path: string, o?: NativeOperationOptions) { return remoteString(await this.call(["realpath", path], o?.signal)); }
 	async readdir(path: string, o?: NativeOperationOptions) {
 		const entries: NativeDirectoryEntry[] = [];
@@ -52,7 +59,7 @@ export class SshFileSystem implements NativeFileSystem {
 		if (metadata.kind !== "file") throw new NativeFileSystemError("changed", "open", path);
 		return { metadata, read: (buf, offset, length, pos, ctx) => this.readVersion(path, metadata, buf, offset, length, pos, ctx), async close() {} };
 	}
-	async readVersion(path: string, metadata: NativeMetadata, buf: Uint8Array, offset: number, length: number, pos: number, ctx?: NativeOperationOptions) {
+	private async readVersion(path: string, metadata: NativeMetadata, buf: Uint8Array, offset: number, length: number, pos: number, ctx?: NativeOperationOptions) {
 		const requested = Math.min(length, metadata.sizeBytes - pos);
 		if (requested <= 0) return 0;
 		let count = 0;
@@ -62,14 +69,5 @@ export class SshFileSystem implements NativeFileSystem {
 			count += bytes.length;
 		});
 		return count;
-	}
-	async read(path: string, o?: NativeOperationOptions) {
-		const file = await this.open(path, o);
-		const buf = Buffer.alloc(file.metadata.sizeBytes);
-		return buf.subarray(0, await file.read(buf, 0, buf.length, 0, o));
-	}
-	async mkdirParents(path: string, o?: NativeOperationOptions) { await this.call(["mkdir", path], o?.signal); }
-	atomicReplace<T>(path: string, bytes: Uint8Array, options: NativeAtomicReplaceOptions<T>) {
-		return this.run("atomic-replace", path, options.signal, () => this.session.replaceFile(path, bytes, options));
 	}
 }

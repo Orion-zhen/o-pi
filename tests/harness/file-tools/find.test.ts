@@ -1,3 +1,5 @@
+import { openTestFiles } from "../../helpers/file-config.ts";
+import { formatFindResult } from "../../../src/harness/file-tools/find/renderer.ts";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +9,7 @@ import { createFindQueryPlan } from "../../../src/harness/file-tools/find/query.
 import { createLimitedFindRanker } from "../../../src/harness/file-tools/find/ranker.ts";
 import type { PathDiscovery } from "../../../src/harness/filesystem/contracts/discovery.ts";
 import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
-import type { FindParams, FindSuccess } from "../../../src/harness/file-tools/find/types.ts";
+import type { FindParams, FindDetails } from "../../../src/harness/file-tools/find/types.ts";
 import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
 import { findWorkspaceFiles } from "../../helpers/find-tool.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
@@ -40,7 +42,7 @@ function expectSuccess<T>(result: ToolOutcome<T>): T {
 	return result;
 }
 
-async function find(params: FindParams): Promise<FindSuccess> {
+async function find(params: FindParams): Promise<FindDetails> {
 	return expectSuccess(await findWorkspaceFiles(workspace, params));
 }
 
@@ -48,8 +50,8 @@ async function findPaths(params: FindParams): Promise<string[]> {
 	return paths(await find(params));
 }
 
-function paths(result: FindSuccess): string[] {
-	return result.details.matches.map((match) => match.path);
+function paths(result: FindDetails): string[] {
+	return result.matches.map((match) => match.path);
 }
 
 type Fixture = string | readonly [path: string, content: string];
@@ -89,32 +91,32 @@ describe("find", () => {
 		await writeFixtures("root/alpha/a.ts", "root/alpha/b.ts", "root/beta/c.ts", "root/hidden/secret.ts", "root/docs/readme.md");
 		await useConfig("navigation", { ignored_path: ["root/hidden/"], limits: { find_result_limit: 1 } });
 		const result = await find({ path: ["root"], query: ".ts$" });
-		expect(result.details.navigation).toEqual({
+		expect(result.navigation).toEqual({
 			narrow: [{ path: "root/alpha", count: 2 }, { path: "root/beta", count: 1 }],
 			incomplete: [],
 		});
-		expect(result.content).not.toContain("hidden");
-		expect(result.content).not.toContain("docs");
+		expect(formatFindResult(result)).not.toContain("hidden");
+		expect(formatFindResult(result)).not.toContain("docs");
 		const complete = await find({ path: ["root/beta"], query: ".ts$" });
-		expect(complete.details).not.toHaveProperty("navigation");
-		expect(complete.content).not.toContain("next:");
+		expect(complete).not.toHaveProperty("navigation");
+		expect(formatFindResult(complete)).not.toContain("next:");
 	});
 
 	it("零命中且深度截断时返回已知未搜索子目录", async () => {
 		await writeFixtures("root/deep/a.ts");
 		await useConfig("depth-navigation", { limits: { find_max_depth: 1 } });
 		const result = await find({ path: ["root"], query: ".ts$" });
-		expect(result.details.truncated_by).toContain("depth_limit");
-		expect(result.details.navigation?.incomplete).toEqual(["root/deep"]);
-		expect(result.content).toContain('incomplete: ["root/deep"]');
+		expect(result.truncated_by).toContain("depth_limit");
+		expect(result.navigation?.incomplete).toEqual(["root/deep"]);
+		expect(formatFindResult(result)).toContain('incomplete: ["root/deep"]');
 	});
 
 	it("共享遍历预算耗尽时指出尚未开始的后续范围", async () => {
 		await writeFixtures("one/a.ts", "one/b.ts", "two/c.ts");
 		await useConfig("entry-navigation", { limits: { find_max_entries: 1 } });
 		const result = await find({ path: ["one", "two"], query: ".ts$" });
-		expect(result.details.navigation?.incomplete).toEqual(["one", "two"]);
-		expect(result.content).toContain('incomplete: ["one","two"]');
+		expect(result.navigation?.incomplete).toEqual(["one", "two"]);
+		expect(formatFindResult(result)).toContain('incomplete: ["one","two"]');
 	});
 
 	it("校验 query 语法、NUL、换行和 glob 领域约束", async () => {
@@ -138,7 +140,7 @@ describe("find", () => {
 
 		const terms = await find({ query: "auth service" });
 		expect(paths(terms)).toEqual(["src/auth/service.ts"]);
-		expect(terms.details).toMatchObject({
+		expect(terms).toMatchObject({
 			total_candidates: 8,
 			total_matches: 1,
 			truncated_by: [],
@@ -199,12 +201,12 @@ describe("find", () => {
 		await writeFixtures("src/auth.ts", "src/auth.tsx", "docs/auth.md");
 
 		const filtered = await find({ query: "auth", glob: "**/*.ts" });
-		expect(filtered.details.glob).toBe("**/*.ts");
+		expect(filtered.glob).toBe("**/*.ts");
 		expect(paths(filtered)).toEqual(["src/auth.ts"]);
 		expect(await findPaths({ query: "auth", glob: "src/**/*.ts" })).toEqual(["src/auth.ts"]);
 
 		const notInferred = await find({ query: "*.ts" });
-		expect(notInferred.details.total_matches).toBe(0);
+		expect(notInferred.total_matches).toBe(0);
 	});
 
 	it("basename glob 递归筛选，文件和目录都可成为结果", async () => {
@@ -214,19 +216,19 @@ describe("find", () => {
 		expect(await findPaths({ query: "auth", glob: "*.ts" })).toEqual(["src/deep/auth.ts"]);
 
 		const directory = await find({ query: "packages auth" });
-		expect(directory.details.matches).toContainEqual({ path: "packages/auth", kind: "directory" });
+		expect(formatFindResult(directory)).toBe("packages/auth/");
 	});
 
 	it("多个 scope 按 union 合并、scope-relative 评分并去重嵌套 scope", async () => {
 		await writeFixtures("src/lib/auth.ts", "src/session.ts", "tests/auth.test.ts");
 
 		const union = await find({ query: "auth", path: ["src", "tests"] });
-		expect(union.details.paths).toEqual(["src", "tests"]);
-		expect(paths(union)).toEqual(["src/lib/auth.ts", "tests/auth.test.ts"]);
+		expect(union.paths).toEqual(["src", "tests"]);
+		expect(formatFindResult(union)).toBe("src/lib/auth.ts\ntests/auth.test.ts");
 
 		const nested = await find({ query: "ts", path: ["src/lib", "src", path.join(workspace, "src"), "src"] });
-		expect(nested.details.paths).toEqual(["src"]);
-		expect(new Set(paths(nested)).size).toBe(nested.details.matches.length);
+		expect(nested.paths).toEqual(["src"]);
+		expect(new Set(paths(nested)).size).toBe(nested.matches.length);
 	});
 
 	it("部分 scope 失败时保留结果，全部失败时返回结构化错误", async () => {
@@ -234,9 +236,13 @@ describe("find", () => {
 
 		const partial = await find({ query: "available", path: ["src", "missing"] });
 		expect(paths(partial)).toEqual(["src/available.ts"]);
-		expect(partial.details.scope_errors).toMatchObject([
+		expect(partial.scope_errors).toMatchObject([
 			{ path: "missing", error: { code: "PATH_NOT_FOUND" } },
 		]);
+
+		const empty = formatFindResult(await find({ query: "no-match", path: ["src", "missing"] }));
+		expect(empty).toContain("missing:PATH_NOT_FOUND\nnone\nsearched=1");
+		expect(empty).toContain("next: refine query/path/glob");
 
 		expectFailure(await findWorkspaceFiles(workspace, {
 			query: "available",
@@ -248,8 +254,8 @@ describe("find", () => {
 		await writeFixtures([".piignore", "ignored/\n"], "ignored/auth.ts");
 
 		const automatic = await find({ query: "auth" });
-		expect(automatic.details.matches).toEqual([]);
-		expect(automatic.details.stats.ignored_entries).toBeGreaterThan(0);
+		expect(automatic.matches).toEqual([]);
+		expect(automatic.stats.ignored_entries).toBeGreaterThan(0);
 
 		const explicit = await find({ query: "auth", path: ["ignored"] });
 		expect(paths(explicit)).toEqual(["ignored/auth.ts"]);
@@ -325,9 +331,9 @@ describe("find", () => {
 
 		const result = await find({ query: "auth", path: ["first", "second"] });
 		expect(paths(result)).toEqual(["first/auth-a.ts", "second/auth-b.ts"]);
-		expect(result.details.total_candidates).toBe(2);
-		expect(result.details.truncated_by).toEqual(["entry_limit"]);
-		expect(result.content).toContain("truncated=entry_limit");
+		expect(result.total_candidates).toBe(2);
+		expect(result.truncated_by).toEqual(["entry_limit"]);
+		expect(formatFindResult(result)).toContain("truncated=entry_limit");
 	});
 
 	it("结果和深度限制来自配置，截断原因准确且顺序稳定", async () => {
@@ -349,9 +355,9 @@ describe("find", () => {
 		const first = await find({ query: "auth" });
 		const second = await find({ query: "auth" });
 		expect(first).toEqual(second);
-		expect(first.details.total_matches).toBe(20);
-		expect(first.details.returned_matches).toBe(3);
-		expect(first.details.truncated_by).toEqual(["depth_limit", "result_limit"]);
+		expect(first.total_matches).toBe(20);
+		expect(first.returned_matches).toBe(3);
+		expect(first.truncated_by).toEqual(["depth_limit", "result_limit"]);
 		expect(paths(first)).not.toContain("many/deep/auth-hidden.ts");
 	});
 
@@ -368,8 +374,8 @@ describe("find", () => {
 		const result = await find({ query: "'authentication | 'id !test", glob: "*.ts" });
 		expect(paths(result).slice(0, 4)).toEqual(head.slice(0, 4));
 		expect(paths(result)[4]).toBe("id.ts");
-		expect(result.details.total_matches).toBe(9);
-		expect(result.details.truncated_by).toEqual(["result_limit"]);
+		expect(result.total_matches).toBe(9);
+		expect(result.truncated_by).toEqual(["result_limit"]);
 		expect(await findPaths({ query: "'authentication | 'id !test", glob: "*.ts" })).toEqual(paths(result));
 	});
 
@@ -401,7 +407,7 @@ describe("find", () => {
 		expectFailure(await findWorkspaceFiles(workspace, { query: "auth" }, controller.signal), { code: "OPERATION_ABORTED" });
 
 		const host = track(new FileToolsHost());
-		const opened = track(expectSuccess(await host.open({ cwd: workspace, sessionId: "disposed-find" })));
+		const opened = track(expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId: "disposed-find" })));
 		opened.dispose();
 		opened.dispose();
 		expectFailure(await findFiles({ query: "auth" }, {
@@ -415,7 +421,7 @@ describe("find", () => {
 		await writeFixtures(...Array.from({ length: 600 }, (_value, index) => `parser-runtime-${index}.ts`));
 		const controller = new AbortController();
 		const host = track(new FileToolsHost());
-		const opened = track(expectSuccess(await host.open({ cwd: workspace, sessionId: "find-ranking-cancel", signal: controller.signal })));
+		const opened = track(expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId: "find-ranking-cancel", signal: controller.signal })));
 		let visited = 0;
 		let closed = false;
 		const discovery = opened.filesystem.discovery;

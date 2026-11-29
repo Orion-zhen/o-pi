@@ -130,7 +130,7 @@ export async function resolveWorkspaceSymbolSeeds(
 }
 
 function relativePathForUri(root: string, uri: string): string | undefined {
-	const filePath = fileUriToPath(uri, root);
+	const filePath = fileUriToPath(uri);
 	return filePath === undefined ? undefined : workspaceRelativePath(root, filePath);
 }
 

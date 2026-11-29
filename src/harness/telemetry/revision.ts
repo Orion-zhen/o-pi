@@ -10,10 +10,14 @@ const GIT_TIMEOUT_MS = 2_000;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 
 /** Git 状态仅用于遥测；查询失败时省略版本信息。 */
-export async function captureGitRevision(cwd: string, remoteGit?: typeof localGit): Promise<GitRevision | undefined> {
+export async function captureGitRevision(cwd: string): Promise<GitRevision | undefined> {
 	const signal = AbortSignal.timeout(GIT_TIMEOUT_MS);
-	const run = remoteGit ?? localGit;
-	const git = async (args: string[]) => (await run(["--no-optional-locks", "-C", cwd, ...args], signal)).toString("utf8");
+	const git = async (args: string[]) => {
+		const { stdout } = await execFileAsync("git", ["--no-optional-locks", "-C", cwd, ...args], {
+			encoding: "buffer", signal, maxBuffer: GIT_MAX_BUFFER, windowsHide: true,
+		});
+		return stdout.toString("utf8");
+	};
 	try {
 		const [identity, status] = await Promise.all([
 			git(["rev-parse", "--show-toplevel", "HEAD"]),
@@ -21,7 +25,7 @@ export async function captureGitRevision(cwd: string, remoteGit?: typeof localGi
 		]);
 		const separator = identity.lastIndexOf("\n", identity.length - 2);
 		if (separator < 0) return undefined;
-		const root = (remoteGit ? path.posix : path).normalize(identity.slice(0, separator));
+		const root = path.normalize(identity.slice(0, separator));
 		const commit = identity.slice(separator + 1).trim();
 		const dirty = status.length > 0;
 		if (!dirty) return { root, commit, dirty: false };
@@ -35,13 +39,4 @@ export async function captureGitRevision(cwd: string, remoteGit?: typeof localGi
 	} catch {
 		return undefined;
 	}
-}
-
-async function localGit(args: string[], signal: AbortSignal): Promise<Buffer> {
-	const result = await execFileAsync("git", args, {
-		encoding: "buffer", signal,
-		maxBuffer: GIT_MAX_BUFFER,
-		windowsHide: true,
-	});
-	return result.stdout;
 }

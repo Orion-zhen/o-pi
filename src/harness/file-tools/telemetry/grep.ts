@@ -1,6 +1,6 @@
 import { fields } from "../../telemetry/projection.ts";
 import type { Candidate, Fields, ToolTelemetry } from "../../telemetry/types.ts";
-import type { GrepParams, GrepRegionRanking, GrepSuccess } from "../grep/types.ts";
+import type { GrepParams, GrepRegionRanking, GrepDetails } from "../grep/types.ts";
 import { isFailed, type ToolOutcome } from "../shared/result.ts";
 import { failureFields, failureScopeFields, projectFileInput } from "./common.ts";
 
@@ -12,9 +12,9 @@ export const grepTelemetry = {
 		}
 		return { fields: grepResultFields(details), candidates: grepCandidates(details) };
 	},
-} satisfies ToolTelemetry<GrepParams, ToolOutcome<GrepSuccess>>;
+} satisfies ToolTelemetry<GrepParams, ToolOutcome<GrepDetails>>;
 
-function grepResultFields(details: GrepSuccess): Fields {
+function grepResultFields(details: GrepDetails): Fields {
 	const ranking = details.ranking;
 	return fields({
 		status: details.status,
@@ -53,7 +53,7 @@ function grepResultFields(details: GrepSuccess): Fields {
 	});
 }
 
-function grepCandidates(details: GrepSuccess): Candidate[] {
+function grepCandidates(details: GrepDetails): Candidate[] {
 	return details.regions.map((region, index) => {
 		const ranking = rankingRegion(details, index);
 		return {
@@ -75,14 +75,14 @@ function grepCandidates(details: GrepSuccess): Candidate[] {
 	});
 }
 
-function rankingRegion(details: GrepSuccess, index: number): GrepRegionRanking | undefined {
+function rankingRegion(details: GrepDetails, index: number): GrepRegionRanking | undefined {
 	if (details.ranking === undefined) return undefined;
 	const region = details.ranking.regions[index];
 	if (region === undefined) throw new Error("Grep ranking does not match displayed regions");
 	return region;
 }
 
-function skippedCount(skipped: GrepSuccess["stats"]["skipped_files"]): number | undefined {
+function skippedCount(skipped: GrepDetails["stats"]["skipped_files"]): number | undefined {
 	if (skipped === undefined) return undefined;
 	let total = 0;
 	for (const value of Object.values(skipped)) {

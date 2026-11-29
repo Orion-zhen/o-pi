@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
+import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import { createGrepTestContext, expectGrepSuccess } from "./grep-fixtures.ts";
 import { createManager, createProtocolServer, send, useTransportFixture } from "../lsp/transport/fixtures.ts";

@@ -1,0 +1,84 @@
+import type { FileToolsConfig } from "../harness/file-tools/config.ts";
+import type { FileCall } from "../harness/file-tools/pi/calls.ts";
+import type { ObservationEntry } from "../harness/file-tools/runtime/observation-store.ts";
+import type { FilesystemPathAccess } from "../harness/filesystem/contracts/access.ts";
+import type { NativeMetadata } from "../harness/filesystem/contracts/native.ts";
+import type { LspQuery } from "../harness/lsp/report.ts";
+import type { LspConfigResult } from "../harness/lsp/types.ts";
+import type { ShellLimits } from "../harness/shell-runtime/config.ts";
+import type { ShellSessionMetadata } from "../harness/shell-runtime/environment.ts";
+import type { UnpersistedSubagentRunResult } from "../harness/subagent/types.ts";
+import type { GitRevision } from "../harness/telemetry/types.ts";
+
+export type FileRequest =
+	| [op: "stat" | "lstat" | "realpath" | "list", path: string]
+	| [op: "read", path: string, version: string, offset: number, length: number]
+	| [op: "preview-stat", name: string]
+	| [op: "preview-read", name: string, version: string, offset: number, length: number];
+
+export interface FileContext {
+	sessionId: string;
+	config: FileToolsConfig;
+	trustedRemote: boolean;
+}
+
+export type FileServiceRequest = ["open", config: LspConfigResult] | ["close"] | FileOperation;
+export type FileOperation =
+	| ["call", call: FileCall, context: FileContext, access: FilesystemPathAccess, mutation: { id: string; live: boolean } | null]
+	| ["begin-mutation", id: string, context: FileContext]
+	| ["end-mutation", id: string, finished: boolean]
+	| ["observations", sessionId: string]
+	| ["restore", sessionId: string, entries: readonly ObservationEntry[]]
+	| ["lsp-report", query: LspQuery] | ["lsp-reload", config: LspConfigResult]
+	| ["batch", ids: string[]] | ["started" | "ended", id: string];
+
+export interface WorkspaceInfo {
+	readonly platform: NodeJS.Platform;
+	readonly homeDirectory: string;
+	readonly root: string;
+	readonly temporaryDirectory: string;
+}
+
+export interface RemoteShellSettings {
+	readonly inherit: boolean;
+	readonly removeNames: string[];
+	readonly session: Omit<ShellSessionMetadata, "sessionFile">;
+}
+
+/** 审批时确定虚拟环境，执行时沿用同一 worker 的环境和过滤设置。 */
+export interface RemoteShellEnvironment extends RemoteShellSettings {
+	readonly virtualEnv?: string;
+}
+
+export interface ModelShellRequest {
+	command: string;
+	cwd: string;
+	timeout: number;
+	limits: ShellLimits;
+	environment: RemoteShellEnvironment;
+	live: boolean;
+}
+
+export type ProjectResourceRequest =
+	| [op: "project-instructions" | "skill-headers" | "project-agents"]
+	| [op: "prompt-templates", windowsHost: boolean];
+
+export type Request =
+	| FileRequest
+	| ProjectResourceRequest
+	| [op: "files", operation: FileServiceRequest]
+	| [op: "skill-content", path: string]
+	| [op: "agent-cwd", input: string]
+	| [op: "agent-result", result: UnpersistedSubagentRunResult, index: number]
+	| [op: "model-shell", call: ModelShellRequest]
+	| [op: "git-revision"]
+	| [op: "worktree-git", args: string[]]
+	| [op: "which", command: string]
+	| [op: "trust-resources"]
+	| [op: "environment", names: readonly string[]]
+	| [op: "bash-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
+	| [op: "bash", command: string];
+export type SessionRequest = Request | [op: "open-workspace", path: string];
+export type RequestFrame = [id: number, ...request: SessionRequest | [op: "cancel"]];
+export type Value = boolean | string | number | NativeMetadata | WorkspaceInfo | GitRevision | null;
+export type ResponseFrame = [id: number, op: "update"] | [id: number, op: "ok", value: Value] | [id: number, op: "data", base64: string] | [id: number, op: "error", code: string | null, message: string];

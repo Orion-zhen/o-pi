@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
-import { FileToolsConfigProvider } from "../../../src/harness/file-tools/config.ts";
+import { isFailed } from "../../../src/harness/file-tools/shared/result.ts";
+import { applyRemoteProjectConfig, FileToolsConfigProvider } from "../../../src/harness/file-tools/config.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-file-config-");
@@ -18,8 +18,8 @@ afterEach(() => provider.dispose());
 const save = (config: unknown) => writeFile(path.join(temp.path, "user.jsonc"), JSON.stringify(config));
 async function load(cwd = temp.path) {
 	const result = await provider.load(cwd);
-	if (!result.ok) throw new Error(result.error.message);
-	return result.value;
+	if (isFailed(result)) throw new Error(result.error.message);
+	return result;
 }
 
 describe("文件工具配置", () => {
@@ -27,7 +27,7 @@ describe("文件工具配置", () => {
 		const defaults = await load();
 		expect(defaults.filesystem.blockedPaths).toEqual(expect.arrayContaining(["~/.ssh/id_*", "~/.aws/credentials", ".env"]));
 		await save({ limits: { ls_entries: 0 } });
-		await expect(provider.load(temp.path)).resolves.toMatchObject({ ok: false });
+		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed" });
 		await save({ limits: { ls_entries: 12 } });
 		expect((await load()).limits).toEqual({ ...defaults.limits, ls_entries: 12 });
 	});
@@ -35,7 +35,7 @@ describe("文件工具配置", () => {
 	it.each([{ unknown: true }, { limits: { read_max_file_bytes: 1023 } }, { limits: { read_pdf_pages: 101 } }, { limits: { read_outline_symbols: -1 } }, { limits: { read_outline_symbols: 201 } }])(
 		"拒绝非法配置 %j", async (config) => {
 			await save(config);
-			await expect(provider.load(temp.path)).resolves.toMatchObject({ ok: false });
+			await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed" });
 		},
 	);
 
@@ -66,11 +66,8 @@ describe("文件工具配置", () => {
 		const project = path.join(temp.path, "project.jsonc");
 		await writeFile(project, "invalid JSONC");
 		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = project;
-		const user = new FileToolsConfigProvider("user");
-		try {
-			await expect(user.load(temp.path)).resolves.toMatchObject({ ok: true, value: { limits: { ls_entries: 12 } } });
-			await expect(provider.load(temp.path)).resolves.toMatchObject({ ok: false, error: { details: { path: project } } });
-		} finally { user.dispose(); }
+		await expect(provider.load()).resolves.toMatchObject({ limits: { ls_entries: 12 } });
+		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed", error: { details: { path: project } } });
 	});
 
 	it.skipIf(process.platform === "win32")("远端保护追加到单次可信调用，最近的 .pi 决定项目层", async () => {
@@ -80,14 +77,13 @@ describe("文件工具配置", () => {
 		await writeFile(path.join(configs, "file-tools.jsonc"), JSON.stringify({ blocked_path: ["project"], limits: { ls_entries: 1 } }));
 		const subdirectory = path.join(temp.path, "sub");
 		await mkdir(subdirectory);
-		const remote = new FileToolsConfigProvider(new NodeNativeFileSystem());
-		const expected = (blockedPaths: string[]) => ({ ok: true, value: { filesystem: { blockedPaths }, limits: { ls_entries: 12 } } });
-		try {
-			expect(await remote.load(subdirectory, true)).toMatchObject(expected(["user", "project"]));
-			expect(await remote.load(subdirectory, false)).toMatchObject(expected(["user"]));
-			await mkdir(path.join(subdirectory, ".pi"));
-			expect(await remote.load(subdirectory, true)).toMatchObject(expected(["user"]));
-		} finally { remote.dispose(); }
+		const base = await provider.load();
+		if (isFailed(base)) throw new Error(base.error.message);
+		const expected = (blockedPaths: string[]) => ({ filesystem: { blockedPaths }, limits: { ls_entries: 12 } });
+		expect(await applyRemoteProjectConfig(base, subdirectory, true)).toMatchObject(expected(["user", "project"]));
+		expect(await applyRemoteProjectConfig(base, subdirectory, false)).toMatchObject(expected(["user"]));
+		await mkdir(path.join(subdirectory, ".pi"));
+		expect(await applyRemoteProjectConfig(base, subdirectory, true)).toMatchObject(expected(["user"]));
 	});
 
 	it.each(["piignore", "gitignore", "git_tracked_files_bypass"])("项目不能改写用户开关 %s", async (field) => {
@@ -96,7 +92,7 @@ describe("文件工具配置", () => {
 		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = project;
 		await writeFile(project, JSON.stringify({ ignore: { [field]: true } }));
 		await expect(provider.load(temp.path)).resolves.toMatchObject({
-			ok: false, error: { details: { path: project, fields: [`ignore.${field}`] } },
+			status: "failed", error: { details: { path: project, fields: [`ignore.${field}`] } },
 		});
 	});
 });

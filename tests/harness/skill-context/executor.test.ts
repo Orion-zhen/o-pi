@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { loadSkillsFromDir, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executeSkillLoad } from "../../../src/harness/skill-context/executor.ts";
+import { collectSkillCandidates } from "../../../src/harness/skill-context/loader.ts";
 import { SKILL_CONTEXT_ENTRY, type SkillCandidate, type SkillLoadEntry } from "../../../src/harness/skill-context/types.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -146,7 +147,9 @@ async function candidate(name: string, disableModelInvocation: boolean, body: st
 	await mkdir(dir, { recursive: true });
 	const file = path.join(dir, "SKILL.md");
 	await writeSkill(file, name, disableModelInvocation, body);
-	return { name, path: file, disableModelInvocation, scope: "project" };
+	const [found] = collectSkillCandidates(loadSkillsFromDir({ dir, source: "project" }).skills);
+	if (!found) throw new Error(`未发现技能：${name}`);
+	return found;
 }
 
 async function writeSkill(file: string, name: string, disableModelInvocation: boolean, body: string): Promise<void> {

@@ -1,7 +1,6 @@
 import type { ExtensionCommandContext, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { createHarnessExtensions, type ExtensionProfile } from "../harness/extensions.ts";
 import { createPruneExtension } from "../harness/extensions/prune.ts";
-import { createSubagentExtension } from "../harness/extensions/subagent.ts";
 import telemetry from "../harness/extensions/telemetry.ts";
 import usage from "../harness/extensions/usage.ts";
 import type { Presenter } from "../harness/presentation.ts";
@@ -76,7 +75,7 @@ export function createTuiExtensions(profile: ExtensionProfile): InlineExtension[
 		approvalPresenter: presentation.approvalGate,
 		statsPresenter: presentation.stats,
 		systemPresenter: presentation.systemPrompt,
-		subagent: createSubagentExtension(presentation.subagent, undefined, ssh),
+		subagent: { loadTui: presentation.subagent },
 		telemetry: (pi, service) => telemetry(pi, service, presentation.telemetry),
 	});
 	return [

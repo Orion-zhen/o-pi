@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
+import { isRecord, parseGitRevision } from "../telemetry/projection.ts";
 import type { CallRecord, Candidate, Fields, Resource, RunRecord, TelemetryRecord } from "../telemetry/types.ts";
 
 const MAX_JSONL_LINE_CHARS = 1_000_000;
@@ -66,7 +67,7 @@ function isTelemetryRecord(value: unknown): value is TelemetryRecord {
 
 function runRecord(value: Record<string, unknown>): value is Record<string, unknown> & RunRecord {
 	return text(value["session_id"]) && RUN_REASONS.has(value["reason"] as RunRecord["reason"]) && text(value["cwd"])
-		&& (value["git"] === undefined || gitRevision(value["git"]));
+		&& (value["git"] === undefined || parseGitRevision(value["git"]) !== undefined);
 }
 
 function callRecord(value: Record<string, unknown>): value is Record<string, unknown> & CallRecord {
@@ -81,11 +82,6 @@ function callRecord(value: Record<string, unknown>): value is Record<string, unk
 		&& (value["candidates"] === undefined || candidates(value["candidates"]))
 		&& (value["batch"] === undefined || batch(value["batch"]))
 		&& (value["repair"] === undefined || repair(value["repair"]));
-}
-
-function gitRevision(value: unknown): boolean {
-	return isRecord(value) && text(value["root"]) && text(value["commit"])
-		&& (value["dirty"] === false || (value["dirty"] === true && text(value["dirty_diff_hash"])));
 }
 
 function telemetryFields(value: unknown): value is Fields {
@@ -170,8 +166,4 @@ function positiveInteger(value: unknown): value is number {
 
 function optionalPositiveInteger(value: unknown): boolean {
 	return value === undefined || positiveInteger(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

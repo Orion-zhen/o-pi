@@ -2,6 +2,7 @@ import path from "node:path";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { describe, it, expect } from "vitest";
+import { createShellCalls } from "../../../src/harness/shell-runtime/prepare.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
@@ -16,7 +17,7 @@ function run(command: string, params: { workdir?: string; timeout?: number } = {
 }
 
 it("仅在 Windows 注册 PowerShell 工具", () => {
-	const { registered } = registerExtension(shellTools);
+	const { registered } = registerExtension(pi => shellTools(pi, createShellCalls()));
 	expect(registered.map((tool) => tool.name).sort()).toEqual(process.platform === "win32" ? ["bash", "powershell"] : ["bash"]);
 });
 

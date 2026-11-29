@@ -76,7 +76,7 @@ it("标题、运行和审批状态随会话更新，退出恢复界面", async (
 });
 
 it("SSH 标题显示远端主机、目录和分支", async () => {
-	const { ui } = await start("tui", { host: "devbox", root: "/srv/app", git: async () => Buffer.from("topic\n") });
+	const { ui } = await start("tui", { host: "devbox", root: "/srv/app", worktreeGit: async () => ({ code: 0, output: "topic\n" }) });
 	expect(ui.setTitle.mock.lastCall?.[0]).toMatch(/devbox:\/srv\/app.*topic/u);
 });
 

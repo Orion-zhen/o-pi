@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SshWorkspace } from "../../harness/ssh/workspace.ts";
 import type { TuiRuntime } from "./lifecycle.ts";
 
-export type TuiSshWorkspace = Pick<SshWorkspace, "host" | "root" | "git">;
+export type TuiSshWorkspace = Pick<SshWorkspace, "host" | "root" | "worktreeGit">;
 
 /** Pi 为每次扩展初始化提供独立 API，非 TUI 模式不加载运行时。 */
 export default function tuiExtension(pi: ExtensionAPI, workspace?: TuiSshWorkspace): void {

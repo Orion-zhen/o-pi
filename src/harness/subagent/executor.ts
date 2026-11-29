@@ -1,12 +1,10 @@
-import { realpath } from "node:fs/promises";
-import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { TokenCounterScope } from "../token-counter.ts";
 import { loadAgentCatalog, hasWriteCapability, resolveSubagentTools } from "./agents.ts";
 import { formatModelReference } from "./model.ts";
-import { exceedsTokenLimit, formatFileHandoff, formatResultForContext, persistResult } from "./output.ts";
-import { runPiProcess } from "./process.ts";
-import { createForkExecutionContext, formatForkAssignment } from "./session-context.ts";
+import { emptyUsage } from "./json-progress.ts";
+import { exceedsTokenLimit, formatFileHandoff, formatResultForContext } from "./output.ts";
+import { createForkExecutionContext } from "./session-context.ts";
 import type {
 	AgentDefinition,
 	ExecutorContext,
@@ -24,7 +22,6 @@ import type {
 	SubagentTask,
 	SubagentToolParams,
 	SubagentToolResult,
-	UsageStats,
 } from "./types.ts";
 
 export class SubagentExecutionError extends Error {
@@ -39,19 +36,6 @@ interface TaskSelection {
 	agent: AgentDefinition;
 }
 
-type SelectedTask = TaskSelection & (
-	| { contextMode: "isolated" }
-	| { contextMode: "fork"; fork: ForkExecutionContext }
-);
-
-type RunIdentity = Pick<SubagentRunningResult, "runId" | "mode" | "contextMode" | "agent" | "source" | "task" | "cwd" | "model" | "tools">;
-
-interface PreparedTask {
-	identity: RunIdentity;
-	maxAttempts: number;
-	inputForTask(task: string): ProcessRunInput;
-}
-
 /** 工具与 slash command 共用的执行入口。 */
 export async function executeSubagent(params: SubagentToolParams, context: ExecutorContext): Promise<SubagentToolResult> {
 	context.onProgress?.({ phase: "starting", result: pendingSubagentResult(params.tasks) });
@@ -64,12 +48,12 @@ export async function executeSubagent(params: SubagentToolParams, context: Execu
 export function pendingSubagentResult(tasks: NonEmptyArray<SubagentTask>): SubagentToolResult {
 	return {
 		content: [{ type: "text", text: "Subagents starting" }],
-		details: { mode: resolveMode(tasks), runId: "pending", tasks: cloneTasks(tasks), results: [], warnings: [] },
+		details: { mode: resolveMode(tasks), runId: "pending", tasks: structuredClone(tasks), results: [], warnings: [] },
 	};
 }
 
 async function executeTasks(params: SubagentToolParams, context: ExecutorContext): Promise<SubagentToolResult> {
-	const { config, agents, warnings } = await loadAgentCatalog(context.cwd, context.ssh);
+	const { config, agents, warnings } = await loadAgentCatalog(context.workspace);
 	const mode = resolveMode(params.tasks);
 	if (mode === "parallel" && params.tasks.length > config.maxParallelTasks) {
 		throw new SubagentExecutionError(`Too many parallel tasks (${params.tasks.length}). Max is ${config.maxParallelTasks}.`);
@@ -79,36 +63,27 @@ async function executeTasks(params: SubagentToolParams, context: ExecutorContext
 		modelId: context.currentModel.id,
 		baseUrl: context.currentModel.baseUrl,
 	};
-	const runId = createRunId();
-	const tasks = cloneTasks(params.tasks);
-	const details = (results: SubagentRunResult[]): SubagentDetails => ({ mode, runId, tasks, results, warnings });
+	const batch = { mode, runId: createRunId() };
+	const tasks = structuredClone(params.tasks);
+	const details = (results: SubagentRunResult[]): SubagentDetails => ({ ...batch, tasks, results, warnings });
 	const selections = mapNonEmpty(params.tasks, (task) => ({ task, agent: requireAgent(task.agent, agents) }));
-	let forkContext: ForkExecutionContext | undefined;
+	const fork = selections.some(({ agent }) => agent.fork) ? await createForkExecutionContext(context) : undefined;
 
 	try {
-		let selected: NonEmptyArray<SelectedTask>;
-		if (selections.some(({ agent }) => agent.fork)) {
-			const fork = await requireForkContext(context);
-			forkContext = fork;
-			selected = mapNonEmpty(selections, (selection) => selection.agent.fork
-				? { ...selection, contextMode: "fork", fork }
-				: { ...selection, contextMode: "isolated" });
-		} else {
-			selected = mapNonEmpty(selections, (selection) => ({ ...selection, contextMode: "isolated" }));
-		}
-		const preparedTasks = await prepareTasks(selected, context, config, runId, mode);
+		const preparedTasks = await prepareTasks(selections, fork, context, config);
+		const liveResults: Array<SubagentRunResult | undefined> = [];
+		const execute = async (input: ProcessRunInput, index: number) => {
+			const update = (result: SubagentRunResult) => {
+				liveResults[index] = result;
+				emitUpdate(context, details, liveResults.filter(item => item !== undefined));
+			};
+			const result = await executeOne(input, index, batch, config, context, update);
+			update(result);
+			return result;
+		};
 		if (mode === "parallel") {
-			const liveResults: Array<SubagentRunResult | undefined> = new Array(preparedTasks.length);
-			emitUpdate(context, details, compactResults(liveResults));
-			const results = await mapWithConcurrency(preparedTasks, config.maxConcurrency, async (prepared, index) => {
-				const persisted = await executeOne(prepared, prepared.identity.task, index, config, context, (partial) => {
-					liveResults[index] = partial;
-					emitUpdate(context, details, compactResults(liveResults));
-				});
-				liveResults[index] = persisted;
-				emitUpdate(context, details, compactResults(liveResults));
-				return persisted;
-			});
+			emitUpdate(context, details, []);
+			const results = await mapWithConcurrency(preparedTasks, config.maxConcurrency, execute);
 			const success = results.filter((result) => result.error === undefined).length;
 			const [first, ...remaining] = results;
 			const text = remaining.length === 0
@@ -116,9 +91,9 @@ async function executeTasks(params: SubagentToolParams, context: ExecutorContext
 				: [`Subagents: ${success}/${results.length} succeeded`, "", ...results.map((result) => `### ${result.agent}\n\n${resultToContent(result, config, tokenScope)}`)].join("\n");
 			return { content: [{ type: "text", text }], details: details(results) };
 		}
-		return await executeChain(preparedTasks, config, context, details, tokenScope);
+		return await executeChain(preparedTasks, execute, config, details, tokenScope);
 	} finally {
-		if (forkContext !== undefined) await forkContext.dispose();
+		await fork?.dispose();
 	}
 }
 
@@ -127,100 +102,81 @@ export function resolveMode(tasks: readonly SubagentTask[]): SubagentMode {
 }
 
 async function prepareTasks(
-	selections: NonEmptyArray<SelectedTask>,
+	selections: NonEmptyArray<TaskSelection>,
+	fork: ForkExecutionContext | undefined,
 	context: ExecutorContext,
 	config: SubagentConfig,
-	runId: string,
-	mode: SubagentMode,
-): Promise<NonEmptyArray<PreparedTask>> {
+): Promise<NonEmptyArray<ProcessRunInput>> {
 	const registeredTools = context.allTools.map((tool) => tool.name);
-	const prepare = async (selection: SelectedTask): Promise<PreparedTask> => {
-		const { task, agent, contextMode } = selection;
-		const input = { runId, mode, agent, timeoutMs: agent.timeoutMs ?? config.timeoutMs };
-		let execution: Pick<RunIdentity, "contextMode" | "cwd" | "tools" | "model">;
-		let inputForTask: PreparedTask["inputForTask"];
-		if (selection.contextMode === "fork") {
-			const { fork } = selection;
-			execution = { contextMode, cwd: context.ssh?.workspace.root ?? fork.cwd, tools: [...fork.activeTools], model: formatModelReference(fork.model) };
-			inputForTask = (text) => ({
-				...input, contextMode: "fork", forkContext: fork, task: text,
-				assignment: formatForkAssignment(agent.body, text),
-			});
-		} else {
-			const root = context.ssh?.workspace.root ?? context.cwd;
-			const cwd = await resolveCwd(task.cwd ?? root, root, context.ssh);
-			const tools = resolveTools(agent, config, registeredTools);
-			const model = resolveModel(agent, config, context);
-			const isolated = { contextMode: "isolated" as const, cwd, tools, ...(model === undefined ? {} : { model }) };
-			execution = isolated;
-			inputForTask = (text) => ({ ...input, ...isolated, task: text });
-		}
-		await confirmIfNeeded(agent, task.task, execution.cwd, execution.tools, config, context);
-		return {
-			identity: { runId, mode, agent: agent.name, source: agent.source, task: task.task, ...execution },
-			maxAttempts: (agent.retries ?? config.retries) + 1,
-			inputForTask,
+	const prepare = async ({ task, agent }: TaskSelection): Promise<ProcessRunInput> => {
+		const execution = agent.fork && fork ? fork : {
+			contextMode: "isolated" as const,
+			cwd: await context.workspace.resolveCwd(task.cwd ?? ".", context.signal),
+			tools: resolveTools(agent, config, registeredTools),
+			model: resolveModel(agent, config, context),
 		};
+		await confirmIfNeeded(agent, task.task, execution.cwd, execution.tools, config, context);
+		return { agent, task: task.task, timeoutMs: agent.timeoutMs ?? config.timeoutMs, execution };
 	};
 	const [first, ...remaining] = selections;
-	const prepared: NonEmptyArray<PreparedTask> = [await prepare(first)];
+	const prepared: NonEmptyArray<ProcessRunInput> = [await prepare(first)];
 	for (const selection of remaining) prepared.push(await prepare(selection));
 	return prepared;
 }
 
 async function executeOne(
-	prepared: PreparedTask,
-	taskText: string,
+	input: ProcessRunInput,
 	index: number,
+	batch: Pick<SubagentDetails, "mode" | "runId">,
 	config: SubagentConfig,
 	context: ExecutorContext,
 	onProgress: (result: SubagentRunningResult) => void,
 ): Promise<SubagentCompletedResult> {
-	const base: RunIdentity = { ...prepared.identity, task: taskText };
-	const processInput = prepared.inputForTask(taskText);
+	const { agent, task, execution } = input;
+	const { contextMode, cwd, tools, model } = execution;
+	const base = {
+		...batch, agent: agent.name, source: agent.source, task, contextMode, cwd, tools: [...tools],
+		...(model === undefined ? {} : { model }),
+	};
+	const maxAttempts = (agent.retries ?? config.retries) + 1;
 	let attempts = 0;
 	let output: ProcessRunOutput;
-	onProgress(runningResult(base, 0));
+	const report = (progress: ProcessRunProgress = { output: "", events: [], usage: emptyUsage(), durationMs: 0 }) =>
+		onProgress({ ...base, status: "running", attempts, ...progress });
+	report();
 	while (true) {
 		attempts += 1;
 		if (attempts > 1) {
 			await retryDelay(config.retryDelayMs, context.signal);
-			onProgress(runningResult(base, attempts));
+			report();
 		}
-		output = await runPiProcess(processInput, {
-			...(context.ssh && { remote: { target: `${context.ssh.workspace.host}:${base.cwd}`, trusted: context.ssh.trusted, hostCwd: context.cwd } }),
-			...(context.signal === undefined ? {} : { signal: context.signal }),
-			onUpdate: (progress) => onProgress(runningResult(base, attempts, progress)),
+		output = await context.workspace.runProcess(input, {
+			signal: context.signal,
+			onUpdate: report,
 		});
-		if (!shouldRetry(output, attempts, prepared.maxAttempts, base.tools, config)) break;
+		if (!shouldRetry(output, attempts, maxAttempts, tools, config)) break;
 	}
-	return persistResult({
-		...base,
-		status: "completed", attempts, exitCode: output.exitCode,
-		...(output.stopReason === undefined ? {} : { stopReason: output.stopReason }),
-		...(output.outcome.kind === "failed" ? { error: output.outcome.message } : {}),
-		output: output.output,
-		...(output.stderr === "" ? {} : { stderr: output.stderr }),
-		durationMs: output.durationMs, usage: output.usage, events: output.events,
-	}, { cwd: base.cwd, runId: base.runId, index }, context.ssh?.workspace.native);
+	const { outcome, wrote, ...summary } = output;
+	const result = {
+		...base, ...summary, status: "completed" as const, attempts,
+		...(outcome.kind === "failed" && { error: outcome.message }),
+	};
+	return { ...result, outputFile: await context.workspace.writeAgentResult(result, index) };
 }
 
 async function executeChain(
-	preparedTasks: NonEmptyArray<PreparedTask>,
+	preparedTasks: NonEmptyArray<ProcessRunInput>,
+	execute: (input: ProcessRunInput, index: number) => Promise<SubagentCompletedResult>,
 	config: SubagentConfig,
-	context: ExecutorContext,
 	details: (results: SubagentRunResult[]) => SubagentDetails,
 	tokenScope: TokenCounterScope,
 ): Promise<SubagentToolResult> {
 	const results: SubagentCompletedResult[] = [];
 	let previous = "";
 	for (const [index, prepared] of preparedTasks.entries()) {
-		const taskText = prepared.identity.task.replace(/\{previous\}/g, previous);
-		const persisted = await executeOne(prepared, taskText, index, config, context, (partial) => {
-			emitUpdate(context, details, [...results, partial]);
-		});
+		const task = prepared.task.replace(/\{previous\}/g, previous);
+		const persisted = await execute({ ...prepared, task }, index);
 		results.push(persisted);
-		emitUpdate(context, details, results);
 		if (persisted.error !== undefined) {
 			return {
 				content: [{ type: "text", text: `Chain stopped at step ${index + 1} (${persisted.agent}): ${persisted.error}` }],
@@ -247,14 +203,6 @@ function resolveModel(agent: AgentDefinition, config: SubagentConfig, context: E
 	return config.agentOverrides[agent.name]?.model ?? agent.model ?? config.defaultModel ?? formatModelReference(context.currentModel);
 }
 
-async function requireForkContext(context: ExecutorContext): Promise<ForkExecutionContext> {
-	try {
-		return await createForkExecutionContext(context);
-	} catch (error) {
-		throw new SubagentExecutionError(`fork setup error: ${errorMessage(error)}`);
-	}
-}
-
 function requireAgent(name: string, agents: AgentDefinition[]): AgentDefinition {
 	const agent = agents.find((candidate) => candidate.name === name);
 	if (agent !== undefined) return agent;
@@ -272,24 +220,12 @@ async function confirmIfNeeded(
 ): Promise<void> {
 	if (agent.source === "user" && agent.autoConfirm === true) return;
 	if (!config.confirmWriteAgents || !hasWriteCapability(tools)) return;
-	if (context.interaction === undefined) throw new SubagentExecutionError(`Agent "${agent.name}" needs write-capable tools but confirmation UI is unavailable.`);
-	const approved = await context.interaction.confirmWrite(
+	if (context.confirmWrite === undefined) throw new SubagentExecutionError(`Agent "${agent.name}" needs write-capable tools but confirmation UI is unavailable.`);
+	const approved = await context.confirmWrite(
 		"Run write-capable subagent?",
 		[`Agent: ${agent.name}`, `Source: ${agent.source} (${agent.filePath})`, `cwd: ${cwd}`, `Tools: ${tools.join(", ")}`, "", task].join("\n"),
 	);
 	if (!approved) throw new SubagentExecutionError(`Canceled write-capable agent: ${agent.name}`);
-}
-
-async function resolveCwd(input: string, workspace: string, ssh: ExecutorContext["ssh"]): Promise<string> {
-	const paths = ssh ? path.posix : path;
-	const workspaceReal = ssh ? workspace : await realpath(workspace);
-	const raw = paths.resolve(workspaceReal, input);
-	const target = ssh ? await ssh.workspace.native.realpath(raw) : await realpath(raw);
-	const relative = paths.relative(workspaceReal, target);
-	if (relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)) {
-		throw new SubagentExecutionError(`cwd escapes workspace: ${input}`);
-	}
-	return target;
 }
 
 function shouldRetry(
@@ -304,14 +240,13 @@ function shouldRetry(
 		|| output.outcome.reason === "empty" && config.retryOnEmptyOutput;
 }
 
-async function retryDelay(ms: number, signal: AbortSignal | undefined): Promise<void> {
-	if (signal?.aborted) throw new SubagentExecutionError("subagent aborted");
+async function retryDelay(ms: number, signal: AbortSignal): Promise<void> {
+	if (signal.aborted) throw new SubagentExecutionError("subagent aborted");
 	if (ms === 0) return;
 	try {
-		if (signal === undefined) await sleep(ms);
-		else await sleep(ms, undefined, { signal });
+		await sleep(ms, undefined, { signal });
 	} catch (error) {
-		if (signal?.aborted) throw new SubagentExecutionError("subagent aborted");
+		if (signal.aborted) throw new SubagentExecutionError("subagent aborted");
 		throw error;
 	}
 }
@@ -325,33 +260,6 @@ function emitUpdate(context: ExecutorContext, makeDetails: (results: SubagentRun
 	context.onProgress?.({ phase: "running", result: {
 		content: [{ type: "text", text: `Subagents ${results.length} updated` }], details: makeDetails(results),
 	} });
-}
-
-function runningResult(input: RunIdentity, attempts: number, progress: ProcessRunProgress = emptyProgress()): SubagentRunningResult {
-	return {
-		...input,
-		status: "running",
-		attempts,
-		...(progress.stopReason === undefined ? {} : { stopReason: progress.stopReason }),
-		...(progress.error === undefined ? {} : { error: progress.error }),
-		output: progress.output,
-		...(progress.stderr === "" ? {} : { stderr: progress.stderr }),
-		durationMs: progress.durationMs,
-		usage: progress.usage,
-		events: progress.events,
-	};
-}
-
-function compactResults(results: Array<SubagentRunResult | undefined>): SubagentRunResult[] {
-	return results.filter((result): result is SubagentRunResult => result !== undefined);
-}
-
-function cloneTasks(tasks: NonEmptyArray<SubagentTask>): NonEmptyArray<SubagentTask> {
-	return mapNonEmpty(tasks, (task) => ({
-		agent: task.agent,
-		task: task.task,
-		...(task.cwd === undefined ? {} : { cwd: task.cwd }),
-	}));
 }
 
 function mapNonEmpty<T, R>(items: NonEmptyArray<T>, map: (item: T) => R): NonEmptyArray<R> {
@@ -390,27 +298,7 @@ function createRunId(): string {
 	return `${stamp}-${suffix}`;
 }
 
-function emptyProgress(): ProcessRunProgress {
-	return {
-		output: "",
-		stderr: "",
-		usage: emptyUsage(),
-		events: [],
-		durationMs: 0,
-		parseErrors: 0,
-		wrote: false,
-	};
-}
-
-function emptyUsage(): UsageStats {
-	return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, contextTokens: 0, turns: 0 };
-}
-
 function truncateError(text: string): string {
 	const trimmed = text.trim();
 	return trimmed.length <= 4000 ? trimmed : `${trimmed.slice(0, 4000)}\n[stderr truncated]`;
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }

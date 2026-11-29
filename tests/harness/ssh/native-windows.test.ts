@@ -1,3 +1,4 @@
+import { fileConfig } from "../../helpers/file-config.ts";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { openSshWorkspace } from "../../../src/harness/ssh/workspace.ts";
@@ -9,10 +10,14 @@ it.runIf(process.platform === "win32" && target)("原生 Windows OpenSSH 通过�
 	if (!target) throw new Error("Missing OPI_TEST_WINDOWS_SSH_TARGET");
 	const ws = await openSshWorkspace(parseSshTarget(target));
 	const file = `/tmp/opi-test-${randomUUID()}`;
+	const files = ws.fileTools();
 	try {
-		await ws.native.atomicReplace(file, Buffer.from("中文\n"), { beforeCommit: async () => {} });
+		const result = await files.execute(["write", { path: file, content: "中文\n" }], {
+			sessionId: "windows", pathAccess: { mounts: [], managedSchemes: [] }, trustedRemote: false, config: await fileConfig(),
+		});
+		expect(result).toMatchObject({ status: "written" });
 		const chunks: Buffer[] = [];
 		expect(await ws.bash.exec(`cat ${file}`, b => chunks.push(b))).toEqual({ exitCode: 0 });
 		expect(Buffer.concat(chunks).toString()).toBe("中文\n");
-	} finally { try { await ws.bash.exec(`rm -f -- ${file}`, () => {}); } finally { await ws.dispose(); } }
+	} finally { try { await files.dispose(); await ws.bash.exec(`rm -f -- ${file}`, () => {}); } finally { await ws.dispose(); } }
 }, 20000);

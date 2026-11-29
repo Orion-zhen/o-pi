@@ -4,6 +4,7 @@ import type { BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
+import { localAgentProject } from "../../../src/harness/subagent/agents.ts";
 import { prepareRuntimePrompt } from "../../../src/harness/system-prompt/service.ts";
 import { buildSystemPrompt, normalizeBuildSystemPromptOptions } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
 import { createTuiExtensions } from "../../../src/tui/extensions.ts";
@@ -19,7 +20,11 @@ beforeEach(async () => {
 	await mkdir(path.join(agentDir, "agent", "agents"), { recursive: true });
 });
 
-const build = async (options: BuildSystemPromptOptions) => buildSystemPrompt(await prepareRuntimePrompt(normalizeBuildSystemPromptOptions(options), options.cwd));
+async function build(options: BuildSystemPromptOptions) {
+	const normalized = normalizeBuildSystemPromptOptions(options);
+	await prepareRuntimePrompt(normalized, localAgentProject(options));
+	return buildSystemPrompt(normalized);
+}
 
 describe("system prompt extension", () => {
 	it("各类 prompt 输入均可完成构建，但不把生成文案作为测试契约", async () => {

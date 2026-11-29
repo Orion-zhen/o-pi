@@ -1,8 +1,9 @@
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePipeline, tokenize } from "../../../src/harness/subagent/commands.ts";
-import { exceedsTokenLimit, formatFileHandoff, formatResultForContext, persistResult, sanitizeFileName } from "../../../src/harness/subagent/output.ts";
+import { exceedsTokenLimit, formatFileHandoff, formatResultForContext } from "../../../src/harness/subagent/output.ts";
+import { writeAgentResult } from "../../../src/harness/subagent/persist.ts";
 import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
 import type { UnpersistedSubagentRunResult } from "../../../src/harness/subagent/types.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
@@ -28,10 +29,6 @@ describe("subagent commands", () => {
 });
 
 describe("subagent output", () => {
-	it("清理输出文件名", () => {
-		expect(sanitizeFileName('a/b:c*"d')).toBe("a_b_c_d");
-	});
-
 	it("自动 inline 短输出，超限时只给一行文件路径", () => {
 		const outputFile = path.join(workspace, ".pi", "subagents", "runs", "run-1", "scout-1.md");
 		const result = { ...runResult(), output: "secret full output", outputFile };
@@ -50,22 +47,14 @@ describe("subagent output", () => {
 		expect(handoffText).not.toContain("secret full output");
 	});
 
-	it("默认运行日志写入项目 .pi/subagents", async () => {
-		const dir = temp.path;
-		await mkdir(path.join(dir, ".pi"), { recursive: true });
-		const expectedRunDir = path.join(dir, ".pi", "subagents", "runs", "run-1");
+	it("带冒号的 Agent 名称仍能在项目 .pi 下保存运行结果", async () => {
+		const result = { ...runResult(), cwd: temp.path, agent: "scout:review" };
+		await mkdir(path.join(result.cwd, ".pi"));
+		const file = path.join(result.cwd, ".pi", "subagents", "runs", result.runId, "scout_review-1");
 
-		const result = await persistResult(runResult(), {
-			cwd: dir,
-			runId: "run-1",
-			index: 0,
-		});
-		const outputFile = result.outputFile;
-		if (outputFile === undefined) throw new Error("persistResult did not return outputFile");
-
-		expect(outputFile).toBe(path.join(expectedRunDir, "scout-1.md"));
-		await expect(stat(outputFile)).resolves.toMatchObject({ isFile: expect.any(Function) });
-		await expect(stat(path.join(dir, "subagents", "runs", "run-1", "scout-1.md"))).rejects.toMatchObject({ code: "ENOENT" });
+		expect(await writeAgentResult(result, 0)).toBe(`${file}.md`);
+		await expect(readFile(`${file}.md`, "utf8")).resolves.toBe(result.output);
+		expect(JSON.parse(await readFile(`${file}.json`, "utf8"))).toMatchObject({ agent: result.agent, outputFile: `${file}.md` });
 	});
 });
 

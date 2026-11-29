@@ -1,6 +1,5 @@
 import type { Component } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
-import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { openApprovalDialog } from "../../../src/tui/views/approval/dialog.ts";
 import { requestSudoPassword } from "../../../src/tui/views/approval/sudo-password.ts";
@@ -10,7 +9,7 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")("
 	it("允许一次后按需索密，输入不回显，重试不沿用上次密码", async () => {
 		const open = vi.fn((dialog: Component) => dialog.handleInput?.("\r"));
 		const ui = dialogUi(open);
-		const request = await buildBashApprovalRequest("sudo id", bashExecutionInput({ cwd: "/", command: "sudo id", env: {} }), { askpass: true });
+		const request = await buildBashApprovalRequest("sudo id", { cwd: "/", command: "sudo id", env: {} }, { askpass: true });
 		const decision = { kind: "ask" as const, reason: "sudo", items: request.units.map((unit) => ({ unit, reason: "sudo" })) };
 		const response = await openApprovalDialog({ ...ui, input: vi.fn() }, request, decision, ["Allow once", "Deny", "Deny with instruction"], undefined, "call");
 		if (response.kind !== "approved" || !response.askpass) throw new Error("缺少 sudo 认证");

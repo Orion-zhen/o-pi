@@ -2,10 +2,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import fileTools from "../../../src/harness/extensions/file-tools.ts";
 import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
-import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
+import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { formatErrorModelResult } from "../../../src/harness/file-tools/pi/model-output.ts";
 import { formatEditModelResult } from "../../../src/harness/file-tools/edit/presenter.ts";
 import { formatWriteModelResult } from "../../../src/harness/file-tools/write/presenter.ts";
@@ -16,7 +15,7 @@ import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
 import { lspManager as lspFileHooks } from "../../../src/harness/lsp/index.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
-import { executeTool, textResult } from "../file-tools/extension-fixture.ts";
+import { localFileTools, executeTool, textResult } from "../file-tools/extension-fixture.ts";
 
 describe("file-tools extension model output", () => {
 	const workspace = useTempDir("o-pi-file-output-");
@@ -86,7 +85,7 @@ describe("file-tools extension model output", () => {
 	});
 
 	it("写入失败沿用简短提示，不泄漏原生操作、异常名或内部路径", async () => {
-		const { registered, handlers } = registerExtension(fileTools);
+		const { registered, handlers } = registerExtension(localFileTools);
 		const ctx = { cwd: workspace.path, sessionManager: { getSessionId: () => "failed-write", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };
 		vi.spyOn(NodeNativeFileSystem.prototype, "atomicReplace").mockRejectedValue(
 			new NativeFileSystemError("access-denied", "internal-atomic-operation", "/private/internal-path"),
@@ -102,7 +101,7 @@ describe("file-tools extension model output", () => {
 	});
 
 	it("多范围 read 通过扩展返回有原始坐标的片段，不输出间隔正文", async () => {
-		const { registered } = registerExtension(fileTools);
+		const { registered } = registerExtension(localFileTools);
 		const cwd = workspace.path;
 		await writeFile(join(cwd, "ranges.txt"), "one\nskipped\nthree\nfour\n");
 		const ctx = { cwd, sessionManager: { getSessionId: () => "ranges", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };
@@ -111,7 +110,7 @@ describe("file-tools extension model output", () => {
 	});
 
 	it("read/edit 成功结果给模型返回紧凑文本，完整结构留在 details", async () => {
-		const { registered } = registerExtension(fileTools);
+		const { registered } = registerExtension(localFileTools);
 		const cwd = workspace.path;
 		const originalAfterMutation = lspFileHooks.afterMutation;
 		try {
@@ -146,7 +145,7 @@ describe("file-tools extension model output", () => {
 	});
 
 	it("PDF 模型内容按摘要、物理页码标记和图片交替返回", async () => {
-		const { registered } = registerExtension(fileTools);
+		const { registered } = registerExtension(localFileTools);
 		const cwd = workspace.path;
 		const pdfBytes = await readFile(new URL("../file-tools/fixtures/read/two-page.pdf", import.meta.url));
 		await writeFile(join(cwd, "document.pdf"), pdfBytes);
@@ -226,7 +225,7 @@ describe("file-tools extension model output", () => {
 	});
 
 	it("OpenAI completions 视觉模型保留图片和 PDF 页面，交由 provider 转换", async () => {
-		const { registered } = registerExtension(fileTools);
+		const { registered } = registerExtension(localFileTools);
 		const cwd = workspace.path;
 		await writeFile(join(cwd, "a.txt"), "text\n", "utf8");
 		const imageBytes = Buffer.from("R0lGODlhAQABAIABAP///wAAACwAAAAAAQABAAACAkQBADs=", "base64");
@@ -319,7 +318,7 @@ describe("file-tools extension model output", () => {
 	});
 
 	it("文件工具失败结果给模型返回紧凑 error tag", async () => {
-		const { registered } = registerExtension(fileTools);
+		const { registered } = registerExtension(localFileTools);
 		const cwd = workspace.path;
 		await writeFile(join(cwd, "a.ts"), "const one = 1;\n", "utf8");
 		const ctx = { cwd, sessionManager: { getSessionId: () => "session-1", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };

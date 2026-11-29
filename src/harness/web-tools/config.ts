@@ -15,11 +15,11 @@ const configCache = new ConfigCache(CONFIG_DEFINITIONS.webTools, loadConfigFile)
 
 /** 读取 Web 工具 JSONC 配置；配置错误直接失败，避免凭据或网络策略静默降级。 */
 export function loadWebToolsConfig(): Promise<WebToolsConfig> {
-	return configCache.load(process.cwd());
+	return configCache.load();
 }
 
 async function loadConfigFile(): Promise<ConfigSnapshot<WebToolsConfig>> {
-	const loaded = await loadValidatedMergedConfig<WebToolsConfig>(CONFIG_DEFINITIONS.webTools, process.cwd());
+	const loaded = await loadValidatedMergedConfig<WebToolsConfig>(CONFIG_DEFINITIONS.webTools);
 	return { fingerprint: loaded.fingerprint, value: materializeConfig(loaded.merged) };
 }
 

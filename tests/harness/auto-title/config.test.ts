@@ -13,7 +13,7 @@ beforeEach(() => {
 
 describe("自动标题配置", () => {
 	it("默认关闭，使用当前模型，提示词来自默认配置", async () => {
-		const config = await loadAutoTitleConfig(temp.path);
+		const config = await loadAutoTitleConfig();
 		expect(config).toMatchObject({ enabled: false, model: null, max_messages: 5 });
 		expect(config.system_prompt).toContain("session title");
 	});
@@ -21,11 +21,11 @@ describe("自动标题配置", () => {
 		await writeFile(path.join(temp.path, "auto-title.jsonc"), JSON.stringify({
 			model: "local/small", max_messages: 3, system_prompt: "只输出标题。",
 		}));
-		expect(await loadAutoTitleConfig(temp.path)).toMatchObject({
+		expect(await loadAutoTitleConfig()).toMatchObject({
 			enabled: false, model: "local/small", max_messages: 3, system_prompt: "只输出标题。",
 		});
 		await writeFile(path.join(temp.path, "auto-title.jsonc"), '{"enabled":true}');
-		expect(await loadAutoTitleConfig(temp.path)).toMatchObject({ enabled: true, model: null });
+		expect(await loadAutoTitleConfig()).toMatchObject({ enabled: true, model: null });
 	});
 	it.each([
 		{ model: { provider: "local", id: "small" } }, { model: "small" },
@@ -34,6 +34,6 @@ describe("自动标题配置", () => {
 		{ max_messages: 0 }, { max_messages: -1 }, { max_messages: 1.5 }, { max_messages: "5" }, { max_messages: null },
 	])("拒绝无效配置 %j", async (value) => {
 		await writeFile(path.join(temp.path, "auto-title.jsonc"), JSON.stringify(value));
-		await expect(loadAutoTitleConfig(temp.path)).rejects.toThrow();
+		await expect(loadAutoTitleConfig()).rejects.toThrow();
 	});
 });

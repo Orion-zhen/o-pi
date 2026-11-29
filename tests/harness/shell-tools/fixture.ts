@@ -2,11 +2,12 @@ import path from "node:path";
 import type { BashOperations, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { beforeEach } from "vitest";
 import { SKILL_CONTEXT_ENTRY } from "../../../src/harness/skill-context/types.ts";
+import { createShellCalls } from "../../../src/harness/shell-runtime/prepare.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
 import type { ShellName } from "../../../src/harness/shell-runtime/platform.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
-import { executeShellCommand } from "../../../src/harness/shell-tools/execute.ts";
+import { runLocalShell } from "../../../src/harness/shell-tools/execute.ts";
 import type { ShellLimits, ShellToolsConfig } from "../../../src/harness/shell-runtime/config.ts";
 import type { ExecuteShellRuntime } from "../../../src/harness/shell-tools/types.ts";
 
@@ -18,7 +19,7 @@ export function useShellWorkspace(prefix: string) {
 }
 
 export function registeredShellTool(name: ShellName) {
-	const tool = registerExtension(shellTools).registered.find((tool) => tool.name === name);
+	const tool = registerExtension(pi => shellTools(pi, createShellCalls())).registered.find((tool) => tool.name === name);
 	if (!tool) throw new Error(`未注册 ${name}`);
 	return tool;
 }
@@ -30,7 +31,7 @@ export function loadedSkill(root: string): SessionEntry[] {
 
 export function runBash({ command, timeout = 300 }: { command: string; timeout?: number },
 	{ cwd, sessionId, limits, operations, ...runtime }: ExecuteShellRuntime & { cwd: string; sessionId: string; limits: ShellLimits; operations: BashOperations }) {
-	return executeShellCommand({ kind: "resolved", command, timeout, cwd, sessionId, limits, env: process.env, operations }, runtime);
+	return runLocalShell({ command, timeout, cwd, sessionId, limits, env: process.env, operations }, runtime);
 }
 
 export function bashToolConfig(): ShellToolsConfig {

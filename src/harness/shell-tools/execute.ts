@@ -1,23 +1,24 @@
-import { withAskpass } from "../shell-runtime/askpass.ts";
-import type { PreparedShellCommand } from "../shell-runtime/prepare.ts";
+import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import type { ShellLimits } from "../shell-runtime/config.ts";
+import { withAskpass, type Askpass } from "../shell-runtime/askpass.ts";
+import type { ShellName } from "../shell-runtime/platform.ts";
+import type { SkillResourceError } from "../skill-context/resources.ts";
 import { runCapturedShell } from "./captured-command.ts";
 import type { ShellExecutionResult, ExecuteShellRuntime } from "./types.ts";
 
-export async function executeShellCommand(prepared: PreparedShellCommand, runtime: ExecuteShellRuntime): Promise<ShellExecutionResult> {
-	if (prepared.kind === "error") return skillResourceErrorResult(prepared);
-	if ("runModelShell" in prepared) return prepared.runModelShell(prepared, runtime.signal, runtime.onUpdate);
-	const operations = prepared.askpass ? withAskpass(prepared.operations, prepared.askpass) : prepared.operations;
+export function runLocalShell(prepared: { command: string; cwd: string; env: NodeJS.ProcessEnv; operations: BashOperations; limits: ShellLimits; timeout: number; sessionId: string }, runtime: ExecuteShellRuntime, askpass?: Askpass) {
+	const operations = askpass ? withAskpass(prepared.operations, askpass) : prepared.operations;
 	return runCapturedShell(prepared.limits, prepared.timeout, { sessionId: prepared.sessionId, toolCallId: runtime.toolCallId },
 		onData => operations.exec(prepared.command, prepared.cwd, {
 			onData, env: prepared.env, timeout: prepared.timeout, ...(runtime.signal && { signal: runtime.signal }),
 		}), runtime.onUpdate);
 }
 
-function skillResourceErrorResult(error: Extract<PreparedShellCommand, { kind: "error" }>): ShellExecutionResult {
+export function skillResourceErrorResult(shell: ShellName, error: SkillResourceError): ShellExecutionResult {
 	const code = error.code === "invalid-locator" ? "INVALID_SKILL_RESOURCE" : "SKILL_RESOURCE_ACCESS_DENIED";
 	return {
 		content: [
-			`<error tool="${error.shell}" code="${code}">`,
+			`<error tool="${shell}" code="${code}">`,
 			escapeXmlText(error.message),
 			`Path: ${escapeXmlText(error.path)}`,
 			"</error>",

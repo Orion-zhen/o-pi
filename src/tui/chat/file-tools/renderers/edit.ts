@@ -59,7 +59,7 @@ export function renderEditCall(args: unknown, theme: Theme, context: EditCallCon
 	}
 	if (previewLocal && argsKey !== undefined && component.preview === undefined && !component.previewPending) {
 		component.previewPending = true;
-		void import("../../../../harness/file-tools/pi/adapters/edit.ts")
+		void import("../../../../harness/file-tools/pi/preview-edit.ts")
 			.then(({ previewEditWorkspace }) => previewEditWorkspace(context.cwd, args))
 			.catch(previewException)
 			.then((preview) => {

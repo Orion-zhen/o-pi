@@ -5,14 +5,13 @@ import type { PathGlob, ShellPolicyConfig } from "../../../src/harness/approval/
 import { buildFileApprovalRequest } from "../../../src/harness/approval/pi/request.ts";
 import { matchesTargetPath, resolvePathGlobs } from "../../../src/harness/approval/rules/path-match.ts";
 import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
-import { bashExecutionInput } from "../../../src/harness/approval/pi/bash.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 
 vi.mock("node:path", async (load) => ({ default: (await load<typeof import("node:path")>()).win32 }));
 vi.mock("node:os", async (load) => ({ default: { ...(await load<typeof import("node:os")>()), tmpdir: () => "D:\\Temp" } }));
 
 function bashRequest(command: string, cwd: string) {
-	return buildBashApprovalRequest(command, bashExecutionInput({ command, cwd, env: {} }));
+	return buildBashApprovalRequest(command, { command, cwd, env: {} });
 }
 
 it.each([
@@ -34,12 +33,14 @@ it("Windows 上审批远端写入和重定向时只使用 Linux 路径与 HOME",
 	const remote = remoteApprovalPaths({ homeDirectory: home, temporaryDirectory: "/tmp" });
 	const file = buildFileApprovalRequest({ toolName: "write", type: "tool_call", toolCallId: "w", input: { path: "~/repo/OUT", content: "" } }, cwd, remote);
 	const command = 'echo ok >OUT';
-	const shell = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd, env: {} }, remote));
+	const shell = await buildBashApprovalRequest(command, { command, cwd, env: {} }, { runtime: remote });
 	const redirect = shell.units.find(u => u.action === "write_redirect");
 	expect(shell.cwd).toBe(cwd);
 	expect(file.unit.target).toEqual({ kind: "path", value: `${cwd}/OUT` });
 	expect(redirect?.target).toEqual(file.unit.target);
-	const globs = resolvePathGlobs(["$HOME/repo/**", "%SystemRoot%/**"], "path", { homeDirectory: home, bind: () => { throw new Error("Unexpected variable"); } });
+	const variables = { homeDirectory: home, bindings: [] };
+	const globs = resolvePathGlobs(["$HOME/repo/**", "%SystemRoot%/**"], "path", variables);
+	expect(variables.bindings).toEqual([]);
 	expect(matchesTargetPath(file.unit.target, globs)).toBe(true);
 	expect(matchesTargetPath({ kind: "path", value: "/home/dev/repo/OUT" }, globs)).toBe(false);
 });
@@ -50,7 +51,7 @@ it("Windows 宿主按远端 Linux 环境选择 Bash case 分支", async () => {
 	Object.defineProperty(process, "platform", { value: "win32" });
 	try {
 		const workspace = remoteApprovalPaths({ homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
-		const request = await buildBashApprovalRequest(command, bashExecutionInput({ command, cwd: "/app", env: { MODE: "dev" } }, workspace));
+		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: { MODE: "dev" } }, { runtime: workspace });
 		expect(request.units.filter(unit => unit.action === "write_redirect").map(unit => unit.target.value)).toEqual(["/app/report"]);
 	} finally { Object.defineProperty(process, "platform", { value: host }); }
 });

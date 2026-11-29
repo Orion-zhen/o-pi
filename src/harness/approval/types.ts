@@ -70,6 +70,7 @@ export interface ShellApprovalRequest {
 	units: ApprovalUnit[];
 	pipelines: ShellPipeline[];
 	allowSessionMemory: boolean;
+	askpassCommand?: string;
 	detail: { command: string; environment?: Readonly<Record<string, string | null>> };
 }
 

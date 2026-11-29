@@ -1,9 +1,10 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { userInfo } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
@@ -29,7 +30,9 @@ export async function startTestSshd({ restrictPath = false } = {}) {
 		socket.close(); await once(socket, "close");
 		await writeFile(`${dir}/known`, `[127.0.0.1]:${port} ${await readFile(`${dir}/host.pub`, "utf8")}`);
 		// 登录 shell 可能重写 PATH，在它启动后再限定测试命令能使用的程序。
-		const restrict = restrictPath ? 'ForceCommand /usr/bin/env PATH="$HOME/bin" /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n' : "";
+		await mkdir(path.join(dir, "bin"));
+		await symlink(fileURLToPath(new URL("../../dist/remote-worker/opi-remote-worker", import.meta.url)), path.join(dir, "bin/opi-remote-worker"));
+		const restrict = `ForceCommand /usr/bin/env PATH="$HOME/bin${restrictPath ? "" : ":$PATH"}" /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n`;
 		await writeFile(`${dir}/sshd`, `ListenAddress 127.0.0.1\nPort ${port}\nHostKey ${dir}/host\nPidFile ${dir}/pid\nAuthorizedKeysFile ${dir}/user.pub\nAuthenticationMethods publickey\nPasswordAuthentication no\nUsePAM no\nAcceptEnv OPI_TEST_* BASH_ENV LANG TMPDIR\nSetEnv HOME=${dir}\nDisableForwarding yes\n${restrict}`);
 		await mkdir(client);
 		await writeFile(`${client}/ssh`, '#!/bin/sh\nexec "$(command -p -v ssh)" -F "${0%/*}/config" "$@"\n', { mode: 0o700 });

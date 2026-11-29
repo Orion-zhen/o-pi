@@ -12,20 +12,22 @@ async function runRegistrationBenchmark() {
 	const handlers = new Map();
 	const started = performance.now();
 	const extension = await loadTypeScript("src/harness/extensions/file-tools.ts", { defaultExport: true });
+	const { localFileWorkspace } = await loadTypeScript("src/harness/file-tools/pi/workspace.ts");
+	const { lspManager } = await loadTypeScript("src/harness/lsp/index.ts");
 	extension({
 		registerTool(tool) { tools.set(tool.name, tool); },
 		on(event, handler) { handlers.set(event, handler); },
 		getCommands() { return []; },
 		// 基准不运行遥测扩展，也不预热 Pi 模块。
 		events: { emit() {}, on() { return () => {}; } },
-	});
+	}, localFileWorkspace(lspManager));
 	const registered = performance.now();
 	const ls = tools.get("ls");
 	if (ls === undefined) throw new Error("ls was not registered");
 	const ctx = {
 		cwd: fromRoot(""),
 		sessionManager: {
-			getBranch: () => [],
+			getLeafId: () => null,
 			getSessionId: () => "file-tools-benchmark",
 		},
 	};
@@ -46,14 +48,15 @@ async function runSearchBenchmark() {
 	const { FileSystemRuntime } = await loadTypeScript("src/harness/filesystem/runtime.ts");
 	const { NodeNativeFileSystem } = await loadTypeScript("src/harness/filesystem/platform/node/native-filesystem.ts");
 
+	const { FileToolsConfigProvider } = await loadTypeScript("src/harness/file-tools/config.ts");
+	const config = await new FileToolsConfigProvider().load(fromRoot(""));
+	if (config.status === "failed") throw new Error(config.error.message);
 	const host = new FileToolsHost();
-	const latencyHost = new FileToolsHost({
-		filesystem: new FileSystemRuntime({ native: withOperationDelay(new NodeNativeFileSystem(), 2) }),
-	});
+	const latencyHost = new FileToolsHost(new FileSystemRuntime({ native: withOperationDelay(new NodeNativeFileSystem(), 2) }));
 	let grepHost = new FileToolsHost();
 	let grepTool = new GrepTool();
 	const find = async (params) => {
-		const opened = await host.open({ cwd: fromRoot(""), sessionId: "benchmark-find" });
+		const opened = await host.open({ config, cwd: fromRoot(""), sessionId: "benchmark-find" });
 		if (opened.status === "failed") return opened;
 		try {
 			return await findFiles(params, opened);
@@ -62,7 +65,7 @@ async function runSearchBenchmark() {
 		}
 	};
 	const latencyFind = async (params) => {
-		const opened = await latencyHost.open({ cwd: fromRoot(""), sessionId: "benchmark-latency-find" });
+		const opened = await latencyHost.open({ config, cwd: fromRoot(""), sessionId: "benchmark-latency-find" });
 		if (opened.status === "failed") return opened;
 		try {
 			return await findFiles(params, opened);
@@ -71,7 +74,7 @@ async function runSearchBenchmark() {
 		}
 	};
 	const grep = async (params) => {
-		const opened = await grepHost.open({ cwd: fromRoot(""), sessionId: "benchmark-grep" });
+		const opened = await grepHost.open({ config, cwd: fromRoot(""), sessionId: "benchmark-grep" });
 		if (opened.status === "failed") return opened;
 		try {
 			return await grepTool.execute(params, opened);

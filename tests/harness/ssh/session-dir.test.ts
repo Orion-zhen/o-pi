@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { prepareSshSessionDir, readSshSessionTarget } from "../../../src/harness/ssh/session-dir.ts";
-import { hasRemoteTrustResources } from "../../../src/harness/ssh/trust-resources.ts";
+import { hasRemoteTrustResources } from "../../../src/remote-worker/trust.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 it("按主机和 SDK 目录名保存 SSH 会话，保留远端路径中的空格和中文", async () => {

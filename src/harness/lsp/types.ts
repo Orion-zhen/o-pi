@@ -93,6 +93,12 @@ export interface LoadedLspConfig {
 	config: LspConfig;
 }
 
+export interface LspConfigFailure {
+	path: string;
+	error: string;
+}
+export type LspConfigResult = LoadedLspConfig | LspConfigFailure;
+
 /** 紧凑诊断项，用于 file-tools details 和 /lsp diagnostics。 */
 export interface LspDiagnosticItem {
 	severity: LspSeverityName;
@@ -107,11 +113,6 @@ export interface LspDiagnosticItem {
 }
 
 export type LspErrorDiagnostic = LspDiagnosticItem & { severity: "error" };
-
-export interface LspLineRange {
-	readonly start_line: number;
-	readonly end_line: number;
-}
 
 /** 写入/编辑后返回的诊断摘要。 */
 export interface LspDiagnosticsSummary {

@@ -76,6 +76,20 @@ describe("遥测收集与真实写盘", () => {
 		expect(saved).toEqual(service.snapshot().records);
 	});
 
+	it("工作区 Git 查询失败不改查宿主，也不丢弃调用记录", async () => {
+		const local = vi.spyOn(revision, "captureGitRevision");
+		const git = vi.fn(async () => { throw new Error("SSH connection closed"); });
+		service = new TelemetryService({ getAllTools: () => [], getThinkingLevel: () => "off" }, git);
+		service.onSessionStart({ type: "session_start", reason: "startup" }, { cwd: "/remote/repo", sessionId: "ssh", notify: vi.fn() });
+		finish("remote-call");
+		const saved = await records();
+		expect(git).toHaveBeenCalledWith("/remote/repo");
+		expect(local).not.toHaveBeenCalled();
+		expect(saved[0]).toMatchObject({ cwd: "/remote/repo", session_id: "ssh" });
+		expect(saved[0]).not.toHaveProperty("git");
+		expect(saved[1]).toMatchObject({ call_id: "remote-call" });
+	});
+
 	it("响应模型随轮次更新，嵌套调用继承模型并保留父 ID", async () => {
 		for (const [index, model] of ["fast", "precise"].entries()) {
 			service.onTurnStart({ type: "turn_start", turnIndex: index, timestamp: index }, { model: { provider: "router", id: "auto" } });

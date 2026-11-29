@@ -22,50 +22,29 @@ export interface MutationPostProcessProgressDetails {
 }
 
 export type MutationProgressDetails = MutationContentProgressDetails | MutationPostProcessProgressDetails;
-
-export interface MutationProgressResult {
-	content: [];
-	details: MutationProgressDetails;
-}
-
-export type MutationProgressCallback = (result: MutationProgressResult) => void;
+export type MutationProgressCallback = (details: MutationProgressDetails) => void;
 
 export interface MutationPostProcessObserver {
 	lspStarted(): void;
 	lspCompleted(diagnostics: DiagnosticsSummary | undefined): void;
 }
 
-interface MutationProgressContext {
-	diff?: string;
-	replacements?: number;
-}
-
-interface MutationProgressObserver extends MutationPostProcessObserver {
-	prepared(details: MutationContentProgressDetails): void;
-}
-
-/** 进度通知只在适配边界隔离异常，不影响文件提交和诊断。 */
-export function createMutationProgress(onUpdate: MutationProgressCallback | undefined): MutationProgressObserver {
-	let context: MutationProgressContext = {};
-	const emit = (details: MutationProgressDetails): void => {
-		try {
-			onUpdate?.({ content: [], details });
-		} catch {}
-	};
+export function createMutationProgress(onUpdate: MutationProgressCallback | undefined) {
+	let context: Omit<MutationContentProgressDetails, "status">;
 	return {
-		prepared(details) {
+		prepared(details: MutationContentProgressDetails) {
 			const { status: _status, ...preview } = details;
 			context = preview;
-			emit(details);
+			onUpdate?.(details);
 		},
 		lspStarted() {
-			emit({ status: "post-processing", ...context, lsp: { status: "running", errors: 0, warnings: 0 } });
+			onUpdate?.({ status: "post-processing", ...context, lsp: { status: "running", errors: 0, warnings: 0 } });
 		},
-		lspCompleted(diagnostics) {
+		lspCompleted(diagnostics: DiagnosticsSummary | undefined) {
 			const lsp: MutationLspProgress = diagnostics === undefined
 				? { status: "unavailable", errors: 0, warnings: 0 }
 				: { status: diagnostics.status, errors: diagnostics.file_errors, warnings: diagnostics.file_warnings };
-			emit({ status: "post-processing", ...context, lsp });
+			onUpdate?.({ status: "post-processing", ...context, lsp });
 		},
 	};
 }

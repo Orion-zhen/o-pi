@@ -1,12 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { executeRead } from "../../../src/harness/file-tools/pi/adapters/read.ts";
-import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { invokeFile } from "../../helpers/file-invocation.ts";
+import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import { isReadSuccess } from "../../../src/harness/file-tools/read/guards.ts";
 import { formatReadTextContent } from "../../../src/harness/file-tools/read/presenter.ts";
-import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/command.ts";
+import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import { deferred } from "../../helpers/async.ts";
 import { lspOperations } from "../../helpers/lsp.ts";
@@ -15,9 +15,8 @@ import { createManager, createProtocolServer, send, useTransportFixture } from "
 
 const context = createGrepTestContext();
 const transport = useTransportFixture();
-let host: FileToolsHost;
-beforeEach(() => { host = new FileToolsHost(); });
-afterEach(() => host.dispose());
+let host: LocalFileTools;
+afterEach(() => host?.dispose());
 
 const text = [
 	"/** docs */",
@@ -51,11 +50,11 @@ async function setup(options: Parameters<typeof createProtocolServer>[1] = {}, s
 		},
 	});
 	const manager = await createManager(transport, server, settings);
+	host = new LocalFileTools(manager);
 	return {
 		server,
-		read: (lines?: string, signal?: AbortSignal) => executeRead({ path: "code.ts", ...(lines === undefined ? {} : { lines }) }, {
+		read: (lines?: string, signal?: AbortSignal) => invokeFile(["read", { path: "code.ts", ...(lines === undefined ? {} : { lines }) }], {
 			host, cwd: context.workspace, sessionId: "structure", pathAccess: { mounts: [], managedSchemes: [] },
-			lsp: async () => manager,
 			...(signal === undefined ? {} : { signal }),
 		}),
 		grep: async (query: string) => expectGrepSuccess(await grepWorkspaceFiles(context.workspace, { query }, undefined, {
@@ -64,7 +63,7 @@ async function setup(options: Parameters<typeof createProtocolServer>[1] = {}, s
 	};
 }
 
-function readDetails(result: Awaited<ReturnType<typeof executeRead>>) {
+function readDetails(result: { details: unknown }) {
 	if (!isReadSuccess(result.details)) throw new Error(`read failed: ${JSON.stringify(result.details)}`);
 	return result.details;
 }
@@ -78,10 +77,11 @@ describe("shared read/grep structure", () => {
 		await context.useConfig({ read_lines: 1 });
 		await writeFile(path.join(context.workspace, file), ["# 🧪", `${outer} {`, `  ${inner} {`,
 			`    ${command} 'needle A'`, `    ${command} 'needle B'`, "  }", "  Invoke-Inner", "}"].join("\r\n"));
-		const runtime = { host, cwd: context.workspace, sessionId: "shell-structure", pathAccess: { mounts: [], managedSchemes: [] }, lsp: async () => lspOperations() };
-		const partial = readDetails(await executeRead({ path: file, lines: "4" }, runtime));
+		host = new LocalFileTools();
+		const runtime = { host, cwd: context.workspace, sessionId: "shell-structure", pathAccess: { mounts: [], managedSchemes: [] } };
+		const partial = readDetails(await invokeFile(["read", { path: file, lines: "4" }], runtime));
 		expect(partial.segments[0]?.structure?.enclosing_symbol).toEqual({ name: "Invoke-Outer.Invoke-Inner", kind: "function", line: 3, end_line: 6 });
-		const full = readDetails(await executeRead({ path: file }, runtime));
+		const full = readDetails(await invokeFile(["read", { path: file }], runtime));
 		expect(full.segments[0]?.structure?.remaining_symbols).toEqual([{ name: "Invoke-Outer", kind: "function", line: 2, end_line: 8 }]);
 		const grep = expectGrepSuccess(await grepWorkspaceFiles(context.workspace, { query: "needle" }));
 		expect(grep.regions).toMatchObject([{ symbol: "Invoke-Outer.Invoke-Inner", start_line: 3, end_line: 6, match_lines: [4, 5], declaration: inner }]);
@@ -231,13 +231,13 @@ describe("shared read/grep structure", () => {
 		expect(tools.server.connections).toBe(1);
 	});
 
-	it("LSP 模块加载失败时，语法大纲仍按 read 自身预算返回", async () => {
+	it("LSP 文档分析失败时，语法大纲仍按 read 自身预算返回", async () => {
 		await context.useConfig({ read_lines: 1, read_outline_symbols: 1 });
 		await writeFile(path.join(context.workspace, "code.ts"), "// header\nfunction first() {}\nfunction second() {}\n");
-		const result = await executeRead({ path: "code.ts" }, {
+		host = new LocalFileTools(lspOperations({ async documentAnalysis() { throw new Error("LSP unavailable"); } }));
+		const result = await invokeFile(["read", { path: "code.ts" }], {
 			host, cwd: context.workspace, sessionId: "outline-fallback",
 			pathAccess: { mounts: [], managedSchemes: [] },
-			lsp: async () => { throw new Error("LSP unavailable"); },
 		});
 		expect(readDetails(result).segments[0]?.structure?.remaining_symbols).toEqual([
 			{ name: "first", kind: "function", line: 2, end_line: 2 },
