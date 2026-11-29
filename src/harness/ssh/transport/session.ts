@@ -1,13 +1,6 @@
 import { spawn } from "node:child_process";
-import { win32 } from "node:path";
 import type { Request, RequestFrame, SessionRequest } from "../../../remote-worker/protocol.ts";
-
-function sshProgram(): string {
-	if (process.platform !== "win32") return "ssh";
-	const root = process.env.SystemRoot;
-	if (!root) throw new Error("Missing Windows SystemRoot");
-	return win32.join(root, "System32", "OpenSSH", "ssh.exe");
-}
+import { sshProgram } from "../program.ts";
 
 function sshEnv(): NodeJS.ProcessEnv {
 	if (process.platform === "win32") {

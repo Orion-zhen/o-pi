@@ -18,6 +18,7 @@ import { LspServers } from "@/features/workspace/lsp-servers.tsx";
 import { McpSettings } from "@/features/mcp/mcp-settings.tsx";
 import { ModelServicesSettings } from "@/features/models/services/model-services-settings.tsx";
 import { StorageSettings } from "@/features/storage/storage-settings.tsx";
+import { SshSettings } from "@/features/ssh/ssh-settings.tsx";
 import { SettingsActions, SettingsHeading, SettingsSection } from "@/forms/settings-controls.tsx";
 import { settingsCategories, type SettingsCategory } from "./navigation.ts";
 import { SettingsCategoryContext, SettingsStateContext, useSettingsCoordinator } from "@/forms/drafts.tsx";
@@ -77,6 +78,7 @@ export function Settings({ snapshot, guiConfig, dispatch, query, globalQuery, di
 				<GuiSettings title="桌面 Web 访问" section="desktopWeb" />
 				{module("discordPresence", "Discord 状态")}
 			</>;
+			case "ssh": return <SshSettings query={globalQuery} send={dispatch} disabled={!connected} />;
 			case "storage": return <StorageSettings query={globalQuery} send={dispatch} connected={connected} active={category === "storage"} />;
 			case "terminal": return module("tui", "终端界面");
 		}

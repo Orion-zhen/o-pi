@@ -1,0 +1,36 @@
+import type { GuiAction } from "../../../../../src/gui/shared/protocol/actions.ts";
+import type { GuiQuery } from "../../../../../src/gui/shared/protocol/queries.ts";
+import { test, expect } from "../../../helpers/fixture.ts";
+import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
+
+test("搜索已有 SSH 主机，修改地址并添加端口后保存", async ({ gui: { page } }) => {
+	const original = "Host devbox\n    HostName build.example.net # keep\n\nHost *\n    User alice\n";
+	await page.route("**/api/query", (route) => {
+		const { value } = route.request().postDataJSON() as { value: GuiQuery };
+		return value.query === "sshConfig" ? route.fulfill({ json: original }) : route.fallback();
+	});
+	const saves: GuiAction[] = [];
+	await page.route("**/api/action", (route) => {
+		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		if (value.action !== "saveSshConfig") return route.fallback();
+		saves.push(value);
+		return route.fulfill({ status: 204 });
+	});
+
+	if (test.info().project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
+	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await selectSettingsCategory(page, "SSH 配置");
+	const settings = page.getByRole("dialog", { name: "设置", exact: true });
+	await settings.getByRole("textbox", { name: "搜索主机" }).fill("build.example.net");
+	await expect(settings.getByRole("button", { name: "展开 *", exact: true })).toBeHidden();
+	await settings.getByRole("button", { name: "展开 devbox", exact: true }).click();
+	await settings.getByRole("textbox", { name: "HostName", exact: true }).fill("new.example.net");
+	await settings.getByRole("button", { name: "添加字段" }).click();
+	await page.getByRole("button", { name: "Port", exact: true }).click();
+	await settings.getByRole("textbox", { name: "Port", exact: true }).fill("2222");
+	await settings.getByRole("button", { name: "保存", exact: true }).click();
+
+	await expect(settings.getByRole("status", { name: "已保存" })).toBeVisible();
+	expect(saves).toEqual([{ action: "saveSshConfig", original,
+		content: "Host devbox\n    HostName new.example.net # keep\n    Port 2222\n\nHost *\n    User alice\n" }]);
+});

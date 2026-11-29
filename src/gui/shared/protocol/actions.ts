@@ -92,6 +92,7 @@ export const actionSchema = union([
 	object({ action: lit("draft"), text }),
 	object({ action: lit("removeStorage"), ids: arr(short, { minItems: 1, maxItems: 1000, uniqueItems: true }) }),
 	object({ action: lit("saveMcpConfig"), original: text, content: text }),
+	object({ action: lit("saveSshConfig"), original: text, content: text }),
 	object({ action: lit("saveModelServices"), original: text, content: text }),
 	object({ action: lit("saveModuleConfig"), id: moduleConfigId, original: text, content: text }),
 	object({ action: lit("saveGuiConfig"), original: text, content: text }),
@@ -100,9 +101,9 @@ export const actionSchema = union([
 ]);
 export type GuiAction = Static<typeof actionSchema>;
 export type DialogResponse = Omit<Extract<GuiAction, { action: "dialog" }>, "action">;
-export type ConfigAction = Extract<GuiAction, { action: "saveGuiConfig" | "saveMcpConfig" | "saveModelServices" | "saveModuleConfig" | "saveConfig" | "settings" }>;
+export type ConfigAction = Extract<GuiAction, { action: "saveGuiConfig" | "saveMcpConfig" | "saveSshConfig" | "saveModelServices" | "saveModuleConfig" | "saveConfig" | "settings" }>;
 export type GlobalAction = Extract<GuiAction, { action:
-	| "observe" | "cancelSessionSearch" | "removeStorage" | "saveMcpConfig" | "saveModelServices" | "saveModuleConfig"
+	| "observe" | "cancelSessionSearch" | "removeStorage" | "saveMcpConfig" | "saveSshConfig" | "saveModelServices" | "saveModuleConfig"
 	| "saveGuiConfig" | "startupChangelog" | "sessions" | "openSession" | "import" | "deleteSession" | "removeWorkspace" | "renameSession" | "autoTitleSession"
 }>;
 export type WorkspaceAction = Extract<GuiAction, { action: "workspace" }>;

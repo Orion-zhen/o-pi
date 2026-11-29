@@ -19,6 +19,7 @@ export const querySchema = union([
 	object({ query: lit("searchApiKeyAvailable"), config: str({ maxLength: 4096 }) }),
 	object({ query: lit("guiConfig") }),
 	object({ query: lit("mcpConfig") }),
+	object({ query: lit("sshConfig") }),
 	object({ query: lit("modelServices") }),
 	object({ query: lit("modelServiceCatalog"), provider: short }),
 	object({ query: lit("startupChangelog") }),
@@ -36,7 +37,7 @@ export const querySchema = union([
 	object({ query: lit("config"), file: lit("settings.json") }),
 ]);
 export type GuiQuery = Static<typeof querySchema>;
-export type GlobalQuery = Extract<GuiQuery, { query: "guiConfig" | "moduleConfig" | "searchApiKeyAvailable" | "directories" | "startupChangelog" | "availableVersion" | "mcpConfig" | "modelServices" | "storage" | "searchSessions" | "continueSessionSearch" }>;
+export type GlobalQuery = Extract<GuiQuery, { query: "guiConfig" | "moduleConfig" | "searchApiKeyAvailable" | "directories" | "startupChangelog" | "availableVersion" | "mcpConfig" | "sshConfig" | "modelServices" | "storage" | "searchSessions" | "continueSessionSearch" }>;
 export type WorkspaceQuery = Extract<GuiQuery, { query: "workspaceFiles" | "workspaceGit" | "previewFile" | "lspServers" }>;
 export type SessionQuery = Exclude<GuiQuery, GlobalQuery | WorkspaceQuery | { query: "files" | "approvalDetails" }>;
 export interface GuiQueryResults {
@@ -44,6 +45,7 @@ export interface GuiQueryResults {
 	continueSessionSearch: SessionSearchPage;
 	storage: StorageSnapshot;
 	mcpConfig: McpConfigDocument;
+	sshConfig: string;
 	modelServices: ModelServicesDocument;
 	modelServiceCatalog: ModelServiceCatalog;
 	moduleConfig: ModuleConfigDocument;
