@@ -42,7 +42,7 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 
 	const nativePackages = path.join(staging, "native-packages");
 	try {
-		for (const [name, source] of await prepareNativeModules(platform, nativePackages)) {
+		for (const [name, source] of await prepareNativeModules(platform, nativePackages, worker)) {
 			await add(source, `native/${name}.node`);
 		}
 	} finally {

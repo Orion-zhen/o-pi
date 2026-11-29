@@ -39,8 +39,8 @@ await import(${JSON.stringify(path.join(root, "src", target, worker ? "main.ts" 
 		},
 		format: "esm",
 		minify: true,
-		bytecode: true,
-		sourcemap: "linked",
+		bytecode: !worker,
+		sourcemap: worker ? "none" : "linked",
 		plugins: [runtimePlugin(), {
 			name: "opi-asset-manifest",
 			setup(build) {
