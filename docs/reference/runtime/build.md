@@ -54,7 +54,7 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 - Electron 不支持 Linux musl。macOS 安装包需在 macOS 上构建，Linux 安装包需在 Linux 或 macOS 上构建。
 - `--dir` 只生成目标平台的应用代码和资源到 `dist/<平台>/desktop/app/`，不包含 Electron，也不制作安装包。跨系统生成的目录不能直接用本机 Electron 运行。
 
-`platform.mjs` 统一映射 Bun 目标和原生包后缀。跨平台时，`native.mjs` 读取当前安装的 Canvas、resvg 包声明的对应平台依赖版本，通过 `bun install --os/--cpu/--libc` 安装到临时目录，再将 `.node` 文件内嵌到产物，删除临时安装目录。安装禁用生命周期脚本，不改动仓库的 `package.json`、锁文件或 `node_modules`。目标平台与本机相同时复用已安装的原生包。
+`platform.mjs` 统一映射 Bun 目标和原生包后缀。跨平台时，`native.mjs` 按平台后缀（包括 Linux 的 `-gnu` 或 `-musl`）选定 Canvas、resvg 的原生包，从当前安装的包读取声明的依赖版本，通过 `bun install --os/--cpu` 安装到临时目录，再将 `.node` 文件内嵌到产物，删除临时安装目录。安装禁用生命周期脚本，不改动仓库的 `package.json`、锁文件或 `node_modules`。目标平台与本机相同时复用已安装的原生包。
 
 构建成功只说明生成了目标格式的程序。启动、原生模块和 worker 仍需在目标系统上验证。macOS 产物未配置开发者签名和公证。
 
