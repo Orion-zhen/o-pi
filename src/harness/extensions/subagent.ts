@@ -12,7 +12,7 @@ import { SUBAGENT_COMMAND_ENTRY } from "../subagent/constants.ts";
 import { SubagentExecutionRegistry } from "../subagent/execution-lifecycle.ts";
 import { executeSubagent } from "../subagent/executor.ts";
 import { subagentTelemetry } from "../subagent/telemetry.ts";
-import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
+import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
 import type { PromptWorkspace } from "../system-prompt/service.ts";
 import { readCurrentSystemPrompt } from "../system-prompt/current.ts";
 

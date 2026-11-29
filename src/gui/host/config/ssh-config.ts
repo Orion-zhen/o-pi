@@ -4,8 +4,8 @@ import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { replaceConfigFile } from "../../../harness/config-file.ts";
-import { isNotFound } from "../../../harness/config-loader.ts";
+import { replaceConfigFile } from "../../../harness/config/file.ts";
+import { isNotFound } from "../../../harness/config/loader.ts";
 import { sshProgram } from "../../../harness/ssh/program.ts";
 
 const run = promisify(execFile);

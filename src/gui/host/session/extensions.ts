@@ -1,8 +1,8 @@
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import llamaExtension from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/llama/index.js";
 import { createGuiMcpExtension, type GuiMcpTools } from "./mcp-tools.ts";
-import { createHarnessExtensions } from "../../../harness/extensions.ts";
-import { registerAttention } from "../../../harness/attention.ts";
+import { createHarnessExtensions } from "../../../harness/extensions/index.ts";
+import { registerAttention } from "../../../harness/notification/attention.ts";
 import { collectContextStats } from "../../../harness/extensions/stats.ts";
 import usage from "../../../harness/extensions/usage.ts";
 import type { UsageService } from "../../../harness/usage/service.ts";

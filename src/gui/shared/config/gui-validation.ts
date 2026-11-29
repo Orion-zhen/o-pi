@@ -1,7 +1,7 @@
 import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import schema from "../../../../agent/schemas/gui.schema.json" with { type: "json" };
 import { compile } from "@earendil-works/pi-schema";
-import { mergeConfigValues } from "../../../harness/config-values.ts";
+import { mergeConfigValues } from "../../../harness/config/values.ts";
 import type { GuiPreferences } from "./preferences.ts";
 
 const validator = compile(schema);

@@ -7,7 +7,7 @@ import { collectSkillCandidates } from "../skill-context/loader.ts";
 import { findVisibleToolCallIds } from "../prune/prune.ts";
 import { type SkillLoadDetails, type SkillToolErrorDetails } from "../skill-context/types.ts";
 import type { ToolTelemetry } from "../telemetry/types.ts";
-import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
+import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
 
 const skillParameters = Type.Object(
 	{

@@ -1,5 +1,5 @@
 import type { PdfDocumentHandle } from "../../media/pdf-types.ts";
-import { formatReadRanges, mergeReadRanges, parseReadRanges, type ResolvedReadRange } from "../../content-ranges.ts";
+import { formatReadRanges, mergeReadRanges, parseReadRanges, type ResolvedReadRange } from "../../read-ranges/index.ts";
 import type { WebFetchPdf } from "../content/types.ts";
 import type { SnapshotStatus, WebFetchMedia, WebFetchParams, WebFetchRange, WebFetchResult, WebFetchSuccessDetails } from "../core/types.ts";
 import type { HttpClientOptions } from "../network/http-client.ts";

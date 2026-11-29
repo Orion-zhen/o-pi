@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DesktopDiagnostics } from "../../src/desktop/diagnostics.ts";
+import { DesktopDiagnostics } from "../../src/desktop/diagnostics/recorder.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-desktop-diagnostics-");

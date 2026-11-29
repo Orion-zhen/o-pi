@@ -2,7 +2,7 @@ import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	loadValidatedMergedConfig,
-} from "../config-loader.ts";
+} from "../config/loader.ts";
 import { PRESENCE_TEMPLATE_KEYS, PRESENCE_TEMPLATE_PATTERN, type DiscordPresenceConfig, type PresenceProfileConfig } from "./types.ts";
 
 const TEMPLATE_KEYS = new Set<string>(PRESENCE_TEMPLATE_KEYS);

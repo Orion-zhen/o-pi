@@ -1,7 +1,7 @@
 import { utilityProcess } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
-import { forkDesktopWorker } from "../../src/desktop/worker-services.ts";
-import type { ServiceCall, ServiceRequest } from "../../src/desktop/services-contract.ts";
+import { forkDesktopWorker } from "../../src/desktop/backend/services/host.ts";
+import type { ServiceCall, ServiceRequest } from "../../src/desktop/backend/services/contract.ts";
 
 const channels = vi.hoisted(() => [] as Electron.MessageChannelMain[]);
 

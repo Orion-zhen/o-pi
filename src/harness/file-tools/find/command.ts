@@ -3,7 +3,7 @@ import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import type { DirectoryRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
-import type { FileToolLimits } from "../../file-tool-limits.ts";
+import type { FileToolLimits } from "../limits.ts";
 import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from "../shared/result.ts";
 import { createFindQueryPlan } from "./query.ts";
 import { createLimitedFindRanker } from "./ranker.ts";

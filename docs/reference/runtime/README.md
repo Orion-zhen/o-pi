@@ -12,11 +12,24 @@ opi 通过 Pi SDK 提供 TUI、Web 和 Desktop。工具与业务扩展位于 `sr
 | `src/web/` | HTTP、WebSocket 和静态资源 |
 | `src/desktop/` | Electron 窗口、preload 和后台进程 |
 
-`src/harness/extensions.ts` 的 `createHarnessExtensions(options)` 按工作区创建 `InlineExtension[]`。SDK 通过 `resourceLoaderOptions.extensionFactories` 加载扩展。`tools-runtime` 为每个会话创建内置工具和遥测服务，重载和并存会话不共享状态。前端通过 `options` 注入子代理和遥测的呈现方式。
+`src/harness/extensions/index.ts` 的 `createHarnessExtensions(options)` 按工作区创建 `InlineExtension[]`。SDK 通过 `resourceLoaderOptions.extensionFactories` 加载扩展。`tools-runtime` 为每个会话创建内置工具和遥测服务，重载和并存会话不共享状态。前端通过 `options` 注入子代理和遥测的呈现方式。
 
 子代理和 Discord 协调进程使用 `src/harness/runtime/headless.ts`。单文件程序重启自身，Desktop 使用 Electron 的 Node 模式，源码开发由 Bun 运行共享入口。
 
 会话、消息队列、重试、压缩、模型调用和工具执行由 SDK 管理。GUI 的实例与连接管理见 [GUI 架构](../gui/architecture.md)。
+
+## Harness 模块边界
+
+`src/harness/` 根目录只放模块目录。新的源码归入负责该行为的模块。跨模块调用使用具名入口，不经通用工具目录转接。
+
+| 模块 | 职责 |
+| --- | --- |
+| `runtime/`、`extensions/` | 前者负责进程启动与安装资源。后者把业务模块接入 Pi，组合工具注册、参数修复与遥测，不负责实现各工具的业务规则。 |
+| `config/` | 负责配置分层、校验、缓存和写入。`values.ts` 只合并、比较配置值，可在浏览器使用。 |
+| `project-resources/` | 确定项目资源查找路径、识别需要信任的资源、限量读取文本。`prompt-resources/`、`skill-context/`、`subagent/` 分别解释提示词、技能和子代理资源。 |
+| `filesystem/`、`file-tools/` | 前者负责文件系统访问和路径补全。后者负责模型文件工具的参数、限额和结果。 |
+| `read-ranges/`、`token-counter/`、`git-worktree/` | 分别提供行页区间解析与合并、词元计数、工作树 Git 命令执行。各自独立于调用它们的工具或宿主。 |
+| `notification/`、`presentation/`、`storage/` | 分别负责会话提醒事件、扩展呈现契约与终端文本清理、持久化状态。通知投递和界面实现由宿主负责。 |
 
 ## 外部扩展
 
@@ -42,7 +55,7 @@ opi -ne -e ./my-extension.ts
 
 ## 工具注册
 
-`src/harness/register-tool.ts` 组合工具定义、参数修复和遥测投影。执行结果同时提供模型可见的 `content` 和宿主使用的 `details`，支持结构化返回的工具还声明 `outputSchema`。
+`src/harness/extensions/register-tool.ts` 组合工具定义、参数修复和遥测投影。执行结果同时提供模型可见的 `content` 和宿主使用的 `details`，支持结构化返回的工具还声明 `outputSchema`。
 
 工具呈现器由各前端装配。JSON、print 和 RPC 入口按各自协议返回结果。
 

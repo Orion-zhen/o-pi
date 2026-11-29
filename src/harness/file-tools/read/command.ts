@@ -1,4 +1,4 @@
-import type { FileToolLimits } from "../../file-tool-limits.ts";
+import type { FileToolLimits } from "../limits.ts";
 import type { ByteContent, ContentVersion } from "../../filesystem/contracts/content.ts";
 import type { FileRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
@@ -8,7 +8,7 @@ import { detectFileType } from "./media.ts";
 import { suggestPaths } from "./path-suggestions.ts";
 import type { InlineImageProcessor, ReadStructureSource } from "./ports.ts";
 import type { PdfDocumentHandle, PdfDocumentSource } from "../../media/pdf-types.ts";
-import { formatReadRanges, parseReadRanges, type ReadRange } from "../../content-ranges.ts";
+import { formatReadRanges, parseReadRanges, type ReadRange } from "../../read-ranges/index.ts";
 import { resolveReadRanges } from "./range.ts";
 import { readTextRanges } from "./text.ts";
 import type { ReadFileSuccess, ReadParams, ReadPdfMetadata, ReadPdfPage, ReadPdfSuccess } from "./types.ts";

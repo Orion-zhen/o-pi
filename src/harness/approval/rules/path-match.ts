@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import picomatch from "picomatch";
-import { ConfigError } from "../../config-loader.ts";
+import { ConfigError } from "../../config/loader.ts";
 import type { ApprovalUnit, NumericFileName, PathGlob } from "../types.ts";
 
 const globOptions = { dot: true, nonegate: true };

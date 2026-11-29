@@ -8,5 +8,5 @@ if (process.argv[2] === "--opi-discord-daemon") {
 	EventEmitter.defaultMaxListeners = 20;
 	process.emitWarning = () => {};
 	const { runPiCli } = await import("./cli.ts");
-	await runPiCli(async (profile) => (await import("../extensions.ts")).createHarnessExtensions(profile));
+	await runPiCli(async (profile) => (await import("../extensions/index.ts")).createHarnessExtensions(profile));
 }

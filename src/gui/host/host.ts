@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Worktree } from "./workspace/workspace-path.ts";
 import { isSshLocation } from "../shared/workspace-location.ts";
 import { createWorkspaceManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
-import type { Attention } from "../../harness/attention.ts";
+import type { Attention } from "../../harness/notification/attention.ts";
 import { stat } from "node:fs/promises";
 import { SessionManager, VERSION, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { checkForNewPiVersion } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/version-check.js";

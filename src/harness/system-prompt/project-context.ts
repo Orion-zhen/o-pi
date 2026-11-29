@@ -2,8 +2,8 @@ import path from "node:path";
 import { realpath, stat } from "node:fs/promises";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import type { BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
-import { readProjectResourceText } from "../prompt-resources/project-text.ts";
-import { ancestorDirectories } from "../resource-paths.ts";
+import { readProjectResourceText } from "../project-resources/text.ts";
+import { ancestorDirectories } from "../project-resources/paths.ts";
 import { escapeXml, normalizeLineEndings } from "./render.ts";
 
 const contextNames = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];

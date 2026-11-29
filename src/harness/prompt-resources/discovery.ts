@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { relativePathWithin } from "../filesystem/kernel/access-policy.ts";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
-import { collectAncestorDirs, remoteResourceDirs, safeRealpath } from "../resource-paths.ts";
-import { readProjectResourceText, type ProjectText } from "./project-text.ts";
+import { collectAncestorDirs, remoteResourceDirs, safeRealpath } from "../project-resources/paths.ts";
+import { readProjectResourceText, type ProjectText } from "../project-resources/text.ts";
 
 export function userPromptPaths(): string[] {
 	const dir = path.join(os.homedir(), ".agents", "prompts");

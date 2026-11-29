@@ -1,6 +1,6 @@
 import { type ExtensionCommandContext, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { canPresent, type Presenter } from "../presentation.ts";
+import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { UsageService } from "../usage/service.ts";
 import { UsageRequestError, type UsageSnapshot } from "../usage/types.ts";
 

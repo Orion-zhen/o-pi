@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installDesktopLaunch } from "../../src/desktop/launch.ts";
+import { installDesktopLaunch } from "../../src/desktop/app/launch.ts";
 import type { GuiAction } from "../../src/gui/shared/protocol/actions.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 

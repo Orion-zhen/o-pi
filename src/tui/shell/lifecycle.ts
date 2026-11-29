@@ -6,7 +6,7 @@ import { MathInitialization } from "../chat/math/initialization.ts";
 import { recordUserMessageTimestamp, resetUserMessageTimestamps } from "../chat/message-timestamp.ts";
 import { TuiSession } from "./session.ts";
 import { collectUserMessages } from "./snapshot.ts";
-import { UserHistoryStore } from "../../harness/user-history.ts";
+import { UserHistoryStore } from "../../harness/storage/user-history.ts";
 import { CODEX_SPEED_CHANGED } from "../../harness/codex-speed/state.ts";
 
 export interface TuiRuntime {

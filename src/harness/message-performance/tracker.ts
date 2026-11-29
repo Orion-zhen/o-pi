@@ -1,5 +1,5 @@
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
-import { countTextTokensSync } from "../token-counter.ts";
+import { countTextTokensSync } from "../token-counter/count.ts";
 import type { MeasuredAssistantMessage } from "./types.ts";
 
 interface TextMeasurement {

@@ -1,4 +1,4 @@
-import type { FileToolLimits } from "../../file-tool-limits.ts";
+import type { FileToolLimits } from "../limits.ts";
 import type { ContentVersion, TextContent } from "../../filesystem/contracts/content.ts";
 import type { MutationSnapshot } from "../../filesystem/contracts/mutation.ts";
 import type { FileRef, TargetRef } from "../../filesystem/contracts/path.ts";

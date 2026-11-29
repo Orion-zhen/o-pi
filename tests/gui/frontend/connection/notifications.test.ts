@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
-import type { Attention } from "../../../../src/harness/attention.ts";
+import type { Attention } from "../../../../src/harness/notification/attention.ts";
 import type { GuiControl } from "../../../../src/gui/shared/protocol/connection.ts";
 import { GuiChannel } from "../../../../src/gui/host/channel.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
@@ -18,7 +18,7 @@ vi.mock("electron", () => ({ BrowserWindow: class extends EventEmitter {
 	constructor(readonly options: unknown) { super(); electron.instances.push(this); }
 	show() { electron.shown(this.options); }
 } }));
-import { showDesktopNotification, trackDesktopAttention } from "../../../../src/desktop/notifications.ts";
+import { showDesktopNotification, trackDesktopAttention } from "../../../../src/desktop/native/notifications.ts";
 import { BrowserWindow } from "electron";
 
 const value: Attention = { kind: "completed", sessionId: "background", name: undefined, firstMessage: "检查后台任务" };
@@ -41,7 +41,7 @@ it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达
 	});
 	vi.stubGlobal("window", new EventTarget());
 	vi.stubGlobal("document", new EventTarget());
-	vi.stubGlobal("location", { protocol: "https:", host: "opi.test" });
+	vi.stubGlobal("location", new URL("https://opi.test/"));
 	vi.stubGlobal("sessionStorage", { getItem: () => null });
 	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { draw = callback; return 1; });
 	vi.stubGlobal("cancelAnimationFrame", vi.fn());

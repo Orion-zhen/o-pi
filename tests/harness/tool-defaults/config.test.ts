@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 
 import { saveUserToolDefaults } from "../../../src/harness/tool-defaults/config.ts";
-import { replaceConfigFile } from "../../../src/harness/config-file.ts";
+import { replaceConfigFile } from "../../../src/harness/config/file.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-tool-defaults-");

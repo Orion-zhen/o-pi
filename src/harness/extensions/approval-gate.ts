@@ -1,6 +1,6 @@
 import type { ExtensionContext, ExtensionUIContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ApprovalAnswer, ApprovalInteraction } from "../approval/runtime/interaction.ts";
-import { canPresent, type Presenter } from "../presentation.ts";
+import { canPresent, type Presenter } from "../presentation/presenter.ts";
 
 import { loadApprovalGateConfig } from "../approval/config.ts";
 import { remoteApprovalPaths } from "../approval/request/path.ts";

@@ -1,9 +1,9 @@
 import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import ignore from "ignore";
-import { remoteResourceDirs } from "../resource-paths.ts";
+import { remoteResourceDirs } from "../project-resources/paths.ts";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
-import { readProjectResource, readProjectResourceText, type ProjectText } from "../prompt-resources/project-text.ts";
+import { readProjectResource, readProjectResourceText, type ProjectText } from "../project-resources/text.ts";
 
 const ignoreFiles = [".gitignore", ".ignore", ".fdignore"];
 

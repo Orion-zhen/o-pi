@@ -10,7 +10,7 @@ import { Disclosure } from "@/ui/disclosure.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { equalConfigValues } from "../../../harness/config-values.ts";
+import { equalConfigValues } from "../../../harness/config/values.ts";
 import "./settings.css";
 
 export function SettingsHeading({ title, children }: { title: string; children?: ReactNode }) {

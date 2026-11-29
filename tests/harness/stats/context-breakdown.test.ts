@@ -1,7 +1,7 @@
 import type { SessionEntry, ToolInfo } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { countTextTokens } from "../../../src/harness/token-counter.ts";
+import { countTextTokens } from "../../../src/harness/token-counter/count.ts";
 import { buildContextBreakdown } from "../../../src/harness/stats/context-breakdown.ts";
 import { assistantToolCall, toolResult, userMessage } from "./message-fixtures.ts";
 import { SKILL_CONTEXT_MESSAGE } from "../../../src/harness/skill-context/types.ts";

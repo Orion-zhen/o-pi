@@ -1,4 +1,4 @@
-import type { FileToolLimits } from "../../file-tool-limits.ts";
+import type { FileToolLimits } from "../limits.ts";
 import type { DirectoryEntry } from "../../filesystem/contracts/metadata.ts";
 import type { DirectoryRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";

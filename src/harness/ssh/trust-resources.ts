@@ -1,6 +1,6 @@
 import { mkdir, rmdir } from "node:fs/promises";
 import path from "node:path";
-import { hasPiResources, isSkillsPlaceholder, resourceExists } from "../project-trust-resources.ts";
+import { hasPiResources, isSkillsPlaceholder, resourceExists } from "../project-resources/trust.ts";
 
 export function hasSshSessionResources(dir: string) { return hasPiResources(dir, true); }
 

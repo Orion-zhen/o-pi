@@ -45,7 +45,7 @@
 
 ## 注册与遥测
 
-`src/harness/extensions.ts` 在同一个 factory 内创建工具和遥测服务。`src/harness/register-tool.ts` 直接绑定服务，为工具组合严格采样、修复和遥测，不使用注册广播或就绪握手。默认采样为 `constrainedSampling: { type: "json_schema", strict: "prefer" }`，工具可覆盖。
+`src/harness/extensions/index.ts` 在同一个 factory 内创建工具和遥测服务。`src/harness/extensions/register-tool.ts` 直接绑定服务，为工具组合严格采样、修复和遥测，不使用注册广播或就绪握手。默认采样为 `constrainedSampling: { type: "json_schema", strict: "prefer" }`，工具可覆盖。
 
 修复观察器只报告是否改写、操作和路径列表数量摘要。`accepted` 表示未做扩展修复，`repaired` 表示执行了扩展修复，均不表示已通过 SDK 校验。原始参数不由修复层落盘。工具执行计时沿用 SDK。
 

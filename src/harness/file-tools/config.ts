@@ -1,19 +1,19 @@
 import { fail, type ToolOutcome } from "./shared/result.ts";
-import { remoteFileToolsConfigPath } from "../resource-paths.ts";
+import { remoteFileToolsConfigPath } from "../project-resources/paths.ts";
 import { realpath } from "node:fs/promises";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
-import { readProjectResourceText } from "../prompt-resources/project-text.ts";
+import { readProjectResourceText } from "../project-resources/text.ts";
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	loadValidatedConfigLayers,
 	parseConfig,
 	validateConfigLayer,
-} from "../config-loader.ts";
-import { ConfigCache, type ConfigSnapshot } from "../config-cache.ts";
+} from "../config/loader.ts";
+import { ConfigCache, type ConfigSnapshot } from "../config/cache.ts";
 import type { FilesystemPolicy } from "../filesystem/contracts/policy.ts";
 import type { BuiltinIgnoreProfile } from "../filesystem/contracts/visibility.ts";
-import type { FileToolLimits } from "../file-tool-limits.ts";
+import type { FileToolLimits } from "./limits.ts";
 
 export interface FileToolsConfig {
 	filesystem: FilesystemPolicy;

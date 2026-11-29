@@ -5,8 +5,8 @@ import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	loadValidatedMergedConfig,
-} from "../config-loader.ts";
-import { ConfigCache, type ConfigSnapshot } from "../config-cache.ts";
+} from "../config/loader.ts";
+import { ConfigCache, type ConfigSnapshot } from "../config/cache.ts";
 import type { WebToolsConfig } from "./config-types.ts";
 import { guardPublicHttpUrlLiteral } from "./network/url-guard.ts";
 import { normalizeDomains } from "./search-providers/query.ts";

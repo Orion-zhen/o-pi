@@ -1,5 +1,5 @@
 import type { AutocompleteProvider } from "@earendil-works/pi-tui";
-import { completeWorkspacePaths, type CompletionWorkspace } from "../../harness/path-completion.ts";
+import { completeWorkspacePaths, type CompletionWorkspace } from "../../harness/filesystem/services/path-completion.ts";
 
 /** SDK 继续补全斜杠命令。文件候选只来自用户正在输入的远端目录。 */
 export function sshPathCompletion(base: AutocompleteProvider, workspace: CompletionWorkspace): AutocompleteProvider {

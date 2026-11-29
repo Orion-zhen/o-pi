@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, loadValidatedMergedConfig } from "../../harness/config-loader.ts";
+import { CONFIG_DEFINITIONS, loadValidatedMergedConfig } from "../../harness/config/loader.ts";
 import type { TuiConfig } from "./types.ts";
 
 /** 配置加载器负责校验、合并和复制，这里只剔除文件元数据。 */

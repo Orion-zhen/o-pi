@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { TokenCounterScope } from "../token-counter.ts";
+import type { TokenCounterScope } from "../token-counter/count.ts";
 import { loadAgentCatalog, hasWriteCapability, resolveSubagentTools } from "./agents.ts";
 import { formatModelReference } from "./model.ts";
 import { emptyUsage } from "./json-progress.ts";

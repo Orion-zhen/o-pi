@@ -1,6 +1,6 @@
 import { parse, type ParseError } from "jsonc-parser";
 import type { Validator } from "@earendil-works/pi-schema";
-import { mergeConfigValues } from "../../../../harness/config-values.ts";
+import { mergeConfigValues } from "../../../../harness/config/values.ts";
 
 export function readModuleConfig(text: string): Record<string, unknown> {
 	const errors: ParseError[] = [];

@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SessionApprovalStore } from "../approval/rules/store.ts";
-import type { ToolTelemetrySink } from "../register-tool.ts";
+import type { ToolTelemetrySink } from "./register-tool.ts";
 import { createShellCalls } from "../shell-runtime/prepare.ts";
 import { localFileWorkspace, type FileWorkspace } from "../file-tools/pi/workspace.ts";
 import { localLspCommands, lspManager, registerLspCommands } from "../lsp/index.ts";

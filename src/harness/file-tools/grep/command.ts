@@ -2,7 +2,7 @@ import { structureIssues } from "../../code-index/structure.ts";
 import type { AnalyzeCode, PrepareCodeAnalysis } from "../../code-index/types.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
-import type { FileToolLimits } from "../../file-tool-limits.ts";
+import type { FileToolLimits } from "../limits.ts";
 import { fail, isFailed, type FailedResult, type ToolOutcome } from "../shared/result.ts";
 import { GrepContentCache, type GrepContentCacheLease } from "./content-cache.ts";
 import { buildScopeInventory, type ScopeInventory } from "./inventory.ts";

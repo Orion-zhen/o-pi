@@ -4,7 +4,7 @@ import { sliceTextByLineRange } from "../../filesystem/services/text.ts";
 import { fail, isFailed, mapFsError, type ToolOutcome } from "../shared/result.ts";
 import type { ReadCommandContext } from "./command.ts";
 import { formatReadSegment, formatReadStructureContext } from "./presenter.ts";
-import { formatReadRanges, type ReadRange, type ResolvedReadRange } from "../../content-ranges.ts";
+import { formatReadRanges, type ReadRange, type ResolvedReadRange } from "../../read-ranges/index.ts";
 import { resolveReadRanges } from "./range.ts";
 import type { ReadStructureContext, ReadSuccess, ReadTextSegment } from "./types.ts";
 

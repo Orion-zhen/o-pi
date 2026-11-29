@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, ConfigError, loadValidatedMergedConfig } from "../config-loader.ts";
+import { CONFIG_DEFINITIONS, ConfigError, loadValidatedMergedConfig } from "../config/loader.ts";
 
 export interface ShellLimits {
 	success_output_bytes: number;

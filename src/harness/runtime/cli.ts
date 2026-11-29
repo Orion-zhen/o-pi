@@ -1,6 +1,6 @@
 import { main, parseArgs, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { applyAgentDirArg } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/cli/agent-dir-arg.js";
-import type { ExtensionProfile } from "../extensions.ts";
+import type { ExtensionProfile } from "../extensions/index.ts";
 import { SSH_TARGET_SYNTAX } from "../ssh/target.ts";
 
 export type LoadExtensions = (profile: ExtensionProfile) => Promise<InlineExtension[]>;

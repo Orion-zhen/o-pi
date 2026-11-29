@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
 import { createShellCalls } from "../../../src/harness/shell-runtime/prepare.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
-import { createHarnessExtensions } from "../../../src/harness/extensions.ts";
+import { createHarnessExtensions } from "../../../src/harness/extensions/index.ts";
 import { createToolsExtension } from "../../../src/harness/extensions/cmd-slash-tools.ts";
 import type { ToolSelectionController } from "../../../src/harness/tool-defaults/controller.ts";
 import { startModelServer } from "../../cli/model-server.ts";

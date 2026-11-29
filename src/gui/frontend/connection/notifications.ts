@@ -1,4 +1,4 @@
-import type { Attention } from "../../../harness/attention.ts";
+import type { Attention } from "../../../harness/notification/attention.ts";
 import { notificationContent } from "../../shared/notification.ts";
 
 export const NOTIFICATION_PERMISSION_CHANGED = "opi:notification-permission";

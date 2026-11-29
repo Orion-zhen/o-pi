@@ -2,7 +2,7 @@ import { type ExtensionCommandContext, type ExtensionAPI } from "@earendil-works
 
 import { localPrompt, type PromptWorkspace } from "../system-prompt/service.ts";
 import { readCurrentSystemPrompt } from "../system-prompt/current.ts";
-import { canPresent, type Presenter } from "../presentation.ts";
+import { canPresent, type Presenter } from "../presentation/presenter.ts";
 
 export type SystemPresenter = Presenter<(ctx: ExtensionCommandContext, prompt: string) => Promise<void>>;
 

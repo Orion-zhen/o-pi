@@ -4,10 +4,10 @@ import { readFile } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
 import { app, BrowserWindow, dialog, utilityProcess } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BackendClient } from "../../src/desktop/backend-client.ts";
-import type { BackendCommand, BackendMessage } from "../../src/desktop/backend-contract.ts";
-import { DesktopDiagnostics } from "../../src/desktop/diagnostics.ts";
-import { installDesktopShutdown } from "../../src/desktop/shutdown.ts";
+import { BackendClient } from "../../src/desktop/backend/client.ts";
+import type { BackendCommand, BackendMessage } from "../../src/desktop/backend/contract.ts";
+import { DesktopDiagnostics } from "../../src/desktop/diagnostics/recorder.ts";
+import { installDesktopShutdown } from "../../src/desktop/app/shutdown.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 
 vi.mock("electron", async () => {

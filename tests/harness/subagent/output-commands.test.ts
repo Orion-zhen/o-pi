@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parsePipeline, tokenize } from "../../../src/harness/subagent/commands.ts";
 import { exceedsTokenLimit, formatFileHandoff, formatResultForContext } from "../../../src/harness/subagent/output.ts";
 import { writeAgentResult } from "../../../src/harness/subagent/persist.ts";
-import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
+import { countTextTokensSync } from "../../../src/harness/token-counter/count.ts";
 import type { UnpersistedSubagentRunResult } from "../../../src/harness/subagent/types.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 

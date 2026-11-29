@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { parse } from "jsonc-parser";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { CONFIG_DEFINITIONS } from "../../../../src/harness/config-loader.ts";
+import { CONFIG_DEFINITIONS } from "../../../../src/harness/config/loader.ts";
 import { moduleConfigOptions } from "../../../../src/gui/shared/config/module-schema.ts";
 import { moduleConfigIds } from "../../../../src/gui/shared/config/modules.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";

@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import type { ProjectResourceRequest } from "../../../remote-worker/protocol.ts";
-import { PROJECT_RESOURCE_MAX_BYTES, type ProjectText } from "../../prompt-resources/project-text.ts";
+import { PROJECT_RESOURCE_MAX_BYTES, type ProjectText } from "../../project-resources/text.ts";
 import type { SshSession } from "./session.ts";
 
 function projectText(value: unknown): ProjectText {

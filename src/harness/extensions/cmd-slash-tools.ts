@@ -2,7 +2,7 @@ import {
 	type ToolSelectionItem,
 	ToolSelectionController,
 } from "../tool-defaults/controller.ts";
-import { canPresent, type Presenter } from "../presentation.ts";
+import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { localAgentProject, loadAgentCatalog, type AgentProject } from "../subagent/agents.ts";
 import { createSessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";

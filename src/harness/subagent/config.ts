@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, loadValidatedConfigLayers } from "../config-loader.ts";
+import { CONFIG_DEFINITIONS, loadValidatedConfigLayers } from "../config/loader.ts";
 import type { AgentOverride, SubagentConfig } from "./types.ts";
 
 interface RawSubagentConfig {

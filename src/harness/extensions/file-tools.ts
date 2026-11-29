@@ -22,7 +22,7 @@ import type { ToolOutcome } from "../file-tools/shared/result.ts";
 import { findOutputSchema, grepOutputSchema } from "../file-tools/pi/search-output.ts";
 import { readOutputSchema } from "../file-tools/pi/read-output.ts";
 import { type MutationProgressDetails } from "../file-tools/pi/progress.ts";
-import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
+import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
 import type { FileWorkspace } from "../file-tools/pi/workspace.ts";
 
 function fileMutation(id: string, update: AgentToolUpdateCallback<MutationProgressDetails> | undefined): FileMutation {

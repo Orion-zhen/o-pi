@@ -2,8 +2,8 @@ import path from "node:path";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import { BoundedFileReadError } from "../filesystem/kernel/read-bounded-file.ts";
 import { NodeNativeFileSystem } from "../filesystem/platform/node/native-filesystem.ts";
-import { readProjectResourceText, type ProjectText } from "../prompt-resources/project-text.ts";
-import { findAncestorDirectory, projectAgentsDir } from "../resource-paths.ts";
+import { readProjectResourceText, type ProjectText } from "../project-resources/text.ts";
+import { findAncestorDirectory, projectAgentsDir } from "../project-resources/paths.ts";
 import type { SubagentSource } from "./types.ts";
 
 const fs = new NodeNativeFileSystem();

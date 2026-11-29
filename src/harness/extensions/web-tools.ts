@@ -1,8 +1,8 @@
 import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
-import { READ_RANGE_PATTERN } from "../content-ranges.ts";
+import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
+import { READ_RANGE_PATTERN } from "../read-ranges/index.ts";
 import { webFetchTelemetry } from "../web-tools/telemetry/webfetch.ts";
 import { webSearchTelemetry } from "../web-tools/telemetry/websearch.ts";
 import {

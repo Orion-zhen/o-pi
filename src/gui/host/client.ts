@@ -20,7 +20,7 @@ import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readSshConfig, saveSshConfig } from "./config/ssh-config.ts";
 import { readModelServices, saveModelServices } from "./config/model-services.ts";
 import { listDirectories } from "./workspace/directories.ts";
-import { completeWorkspacePaths } from "../../harness/path-completion.ts";
+import { completeWorkspacePaths } from "../../harness/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../shared/file-reference.ts";
 import { importSession } from "./session/files.ts";
 import { localWorktree, workspaceExists, type Worktree } from "./workspace/workspace-path.ts";

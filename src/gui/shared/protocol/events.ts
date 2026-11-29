@@ -1,4 +1,4 @@
-import type { Attention } from "../../../harness/attention.ts";
+import type { Attention } from "../../../harness/notification/attention.ts";
 import type { StatsSnapshot } from "../../../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../../../harness/telemetry-report/live.ts";
 import type { GuiConfigDocument } from "../config/preferences.ts";

@@ -4,7 +4,7 @@ import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	loadValidatedMergedConfig,
-} from "../config-loader.ts";
+} from "../config/loader.ts";
 import { approvalGlobDirectory, resolvePathGlobs } from "./rules/path-match.ts";
 import type { SshWorkspace } from "../ssh/workspace.ts";
 import { agentSchemaPath } from "../runtime/paths.ts";

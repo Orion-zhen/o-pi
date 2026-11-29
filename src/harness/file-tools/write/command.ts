@@ -1,4 +1,4 @@
-import type { FileToolLimits } from "../../file-tool-limits.ts";
+import type { FileToolLimits } from "../limits.ts";
 import type { MutationSnapshot } from "../../filesystem/contracts/mutation.ts";
 import { FileSystemError, type FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";

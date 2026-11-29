@@ -4,8 +4,8 @@ import { defaultModelsPath } from "../../../harness/model-services/config.ts";
 import { modelsConfigSchema } from "../../../harness/model-services/schema.ts";
 import { parseModelsDocument } from "../../../harness/model-services/document.ts";
 import { modelsConfigIssues } from "../../../harness/model-services/validation.ts";
-import { isNotFound } from "../../../harness/config-loader.ts";
-import { replaceConfigFile } from "../../../harness/config-file.ts";
+import { isNotFound } from "../../../harness/config/loader.ts";
+import { replaceConfigFile } from "../../../harness/config/file.ts";
 import type { ModelServicesDocument } from "../../shared/config/model-services.ts";
 
 export async function readModelServices(): Promise<ModelServicesDocument> {

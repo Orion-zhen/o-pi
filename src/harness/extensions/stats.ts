@@ -4,7 +4,7 @@ import { collectStatsSnapshot, type StatsPiApi } from "../stats/collector.ts";
 import type { StatsSnapshot } from "../stats/types.ts";
 import type { PromptWorkspace } from "../system-prompt/service.ts";
 import { readCurrentSystemPrompt } from "../system-prompt/current.ts";
-import { canPresent, type Presenter } from "../presentation.ts";
+import { canPresent, type Presenter } from "../presentation/presenter.ts";
 
 export type StatsPresenter = Presenter<(ctx: ExtensionCommandContext, snapshot: StatsSnapshot) => Promise<void>>;
 

@@ -1,4 +1,4 @@
-import type { ProjectText } from "../prompt-resources/project-text.ts";
+import type { ProjectText } from "../project-resources/text.ts";
 import { agentFiles, projectAgentFiles } from "./definitions.ts";
 import path from "node:path";
 import { getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";

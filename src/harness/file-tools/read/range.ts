@@ -1,4 +1,4 @@
-import { mergeReadRanges, type ReadRange, type ReadRangeField, type ResolvedReadRange } from "../../content-ranges.ts";
+import { mergeReadRanges, type ReadRange, type ReadRangeField, type ResolvedReadRange } from "../../read-ranges/index.ts";
 import { fail, type ToolOutcome } from "../shared/result.ts";
 
 /** 先验证所有起点，再裁剪末端并合并相邻、重叠区间。 */

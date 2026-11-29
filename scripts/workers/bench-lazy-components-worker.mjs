@@ -6,7 +6,7 @@ if (mode !== "tokenizer" && mode !== "math") throw new Error("mode must be token
 
 const started = performance.now();
 if (mode === "tokenizer") {
-	const module = await loadTypeScript("src/harness/token-counter.ts");
+	const module = await loadTypeScript("src/harness/token-counter/count.ts");
 	const imported = performance.now();
 	const firstO200k = await module.countTextTokens("benchmark English 中文 mixed input", { provider: "openai", modelId: "gpt-5" });
 	const firstO200kCompleted = performance.now();

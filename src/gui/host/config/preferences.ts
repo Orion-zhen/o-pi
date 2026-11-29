@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import {
 	CONFIG_DEFINITIONS, isNotFound, readDefaultJsoncConfigSync, userAgentConfigPath,
-} from "../../../harness/config-loader.ts";
+} from "../../../harness/config/loader.ts";
 import { parseGuiPreferences } from "../../shared/config/gui-validation.ts";
 import type { GuiConfigDocument, GuiPreferences } from "../../shared/config/preferences.ts";
-import { replaceConfigFile } from "../../../harness/config-file.ts";
+import { replaceConfigFile } from "../../../harness/config/file.ts";
 
 const definition = CONFIG_DEFINITIONS.gui;
 

@@ -2,7 +2,7 @@ import { buildSessionProjection, convertToLlm, type BuildSystemPromptOptions, ty
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, ImageContent, Message, Model, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
-import { countContentTokens, countTextTokens, type TokenCounterScope } from "../token-counter.ts";
+import { countContentTokens, countTextTokens, type TokenCounterScope } from "../token-counter/count.ts";
 import type { ContextBreakdownItem, ContextStats } from "./types.ts";
 import { SKILL_CONTEXT_MESSAGE } from "../skill-context/types.ts";
 

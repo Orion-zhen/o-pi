@@ -4,21 +4,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
 import type { GuiEvent } from "../gui/shared/protocol/events.ts";
-import { GUI_BACKGROUNDS } from "../gui/shared/theme.ts";
-import { BackendClient } from "./backend-client.ts";
-import type { BackendMessage } from "./backend-contract.ts";
-import { showDesktopNotification } from "./notifications.ts";
-import { resolveShellEnvironment } from "./shell-environment.ts";
-import { forkDesktopWorker } from "./worker-services.ts";
-import { DesktopDiagnostics } from "./diagnostics.ts";
-import { installDesktopShutdown } from "./shutdown.ts";
-import { createDesktopWindowState } from "./window-state.ts";
-import { installDesktopMenu } from "./menu.ts";
-import { DesktopTaskStatus } from "./task-status.ts";
-import { installDesktopPower } from "./power.ts";
-import { desktopScheme, installDesktopLaunch, parseLaunchUrl } from "./launch.ts";
-import { installDesktopIpc } from "./ipc.ts";
-import { desktopEntryUrl, installDesktopProtocol } from "./protocol.ts";
+import { desktopScheme, installDesktopLaunch, parseLaunchUrl } from "./app/launch.ts";
+import { installDesktopPower } from "./app/power.ts";
+import { resolveShellEnvironment } from "./app/shell-environment.ts";
+import { installDesktopShutdown } from "./app/shutdown.ts";
+import { BackendClient } from "./backend/client.ts";
+import type { BackendMessage } from "./backend/contract.ts";
+import { forkDesktopWorker } from "./backend/services/host.ts";
+import { installDesktopIpc } from "./bridge/ipc.ts";
+import { desktopEntryUrl, installDesktopProtocol } from "./bridge/protocol.ts";
+import { DesktopDiagnostics } from "./diagnostics/recorder.ts";
+import { installDesktopMenu } from "./native/menu.ts";
+import { showDesktopNotification } from "./native/notifications.ts";
+import { DesktopTaskStatus } from "./native/task-status.ts";
+import { createDesktopWindow } from "./native/window.ts";
 
 takeProgramResumeToken();
 protocol.registerSchemesAsPrivileged([
@@ -69,24 +68,7 @@ async function startDesktop(): Promise<void> {
 		}
 	}
 	const diagnostics = new DesktopDiagnostics(path.join(app.getPath("logs"), "gui-timing.jsonl"), process.env.OPI_GUI_DEBUG === "1");
-	const windowState = createDesktopWindowState();
-	const window = new BrowserWindow({
-		...windowState.options,
-		title: "opi-desktop",
-		icon,
-		backgroundColor: GUI_BACKGROUNDS.dark,
-		transparent: process.platform === "linux",
-		// macOS 需在创建时初始化半透明合成，避免后期开启材质时文字动画触发闪烁。
-		...(process.platform === "darwin" ? { vibrancy: "hud" } : {}),
-		visualEffectState: "followWindow",
-		webPreferences: {
-			preload: path.join(directory, "preload.cjs"),
-			sandbox: true,
-			contextIsolation: true,
-			nodeIntegration: false,
-		},
-	});
-	windowState.install(window);
+	const window = createDesktopWindow(icon, path.join(directory, "preload.cjs"));
 	const backendDirectory = path.basename(directory) === "app.asar" ? `${directory}.unpacked` : directory;
 	const backend = forkDesktopWorker(path.join(backendDirectory, "backend.mjs"), [app.getPath("home")], {
 		stdio: "pipe", serviceName: "opi-desktop SDK", env: { ...environment, OPI_GUI_DEBUG: diagnostics.debug ? "1" : "0" },

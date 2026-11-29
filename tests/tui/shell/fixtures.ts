@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../src/harness/config-loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../src/harness/config/loader.ts";
 import type { TuiConfig, TuiSnapshot } from "../../../src/tui/shell/types.ts";
 
 export function defaultTuiConfig(): TuiConfig {

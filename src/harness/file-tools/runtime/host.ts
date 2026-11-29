@@ -7,7 +7,7 @@ import {
 } from "../../filesystem/runtime.ts";
 import type { FileToolsConfig } from "../config.ts";
 import { fileToolsClosed, mapFsError, operationAborted, type ToolOutcome } from "../shared/result.ts";
-import type { FileToolLimits } from "../../file-tool-limits.ts";
+import type { FileToolLimits } from "../limits.ts";
 import { ObservationStore, type FileObservations, type ObservationEntry } from "./observation-store.ts";
 
 export interface FileToolsHostOpenOptions {

@@ -5,7 +5,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { createToolRegistrar, type ToolTelemetrySink } from "../register-tool.ts";
+import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
 import { workspaceShells } from "../shell-runtime/platform.ts";
 import type { ShellCalls } from "../shell-runtime/prepare.ts";
 import { shellOutputSchema } from "../shell-tools/output-schema.ts";

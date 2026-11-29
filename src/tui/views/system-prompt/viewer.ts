@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type Component, visibleWidth } from "@earendil-works/pi-tui";
-import { countTextTokensSync, type TokenCounterScope } from "../../../harness/token-counter.ts";
+import { countTextTokensSync, type TokenCounterScope } from "../../../harness/token-counter/count.ts";
 import { borderedPanelContentWidth, renderBorderedPanel, ScrollPosition } from "../../components/scroll-viewer.ts";
 
 const MIN_BORDERED_PANEL_WIDTH = 4;

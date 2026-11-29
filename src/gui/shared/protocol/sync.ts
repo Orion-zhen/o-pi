@@ -23,7 +23,7 @@ export type GuiWireEvent = Exclude<GuiEvent, { type: "stream" | "notification" }
 	| { type: "sessionsPatch"; value: ListPatch<GuiSessionInfo> }
 	| { type: "workspacesPatch"; value: ListPatch<GuiWorkspaceInfo> };
 export interface GuiFrame { kind: "frame"; id: number; events: GuiWireEvent[] }
-export type GuiDelivery = GuiFrame | { kind: "notification"; value: import("../../../harness/attention.ts").Attention };
+export type GuiDelivery = GuiFrame | { kind: "notification"; value: import("../../../harness/notification/attention.ts").Attention };
 
 function tail<T>(before: T[], after: T[]): Tail<T> | undefined {
 	if (before === after) return undefined;

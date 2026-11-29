@@ -7,7 +7,7 @@ import type { StorageEntry } from "../../../../src/gui/shared/storage.ts";
 import { JsonlTelemetryWriter } from "../../../../src/harness/telemetry/writer.ts";
 import { shellOutputDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../../src/harness/storage/paths.ts";
 import { OutputCapture } from "../../../../src/harness/shell-tools/output-capture.ts";
-import { UserHistoryStore } from "../../../../src/harness/user-history.ts";
+import { UserHistoryStore } from "../../../../src/harness/storage/user-history.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 

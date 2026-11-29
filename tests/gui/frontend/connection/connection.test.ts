@@ -12,12 +12,12 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 		static OPEN = 1;
 		readyState = 0;
 		onopen: (() => void) | undefined;
-		onclose: (() => void) | undefined;
+		onclose: ((event: Pick<CloseEvent, "code">) => void) | undefined;
 		readonly sent: GuiControl[] = [];
 		constructor() { sockets.push(this); }
 		open() { this.readyState = Socket.OPEN; this.onopen?.(); }
 		send(data: string) { this.sent.push(JSON.parse(data) as GuiControl); }
-		close() { this.readyState = 3; this.onclose?.(); }
+		close() { this.readyState = 3; this.onclose?.({ code: 1000 }); }
 	}
 	const permission = { permission: "granted" };
 	const page = Object.assign(new EventTarget(), { isSecureContext: true, Notification: permission });
@@ -26,7 +26,7 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 	vi.stubGlobal("document", document);
 	vi.stubGlobal("Notification", permission);
 	vi.stubGlobal("WebSocket", Socket);
-	vi.stubGlobal("location", { protocol: "https:", host: "opi.test" });
+	vi.stubGlobal("location", new URL("https://opi.test/"));
 	vi.stubGlobal("sessionStorage", { getItem: () => null });
 	vi.stubGlobal("localStorage", { getItem: () => "browser" });
 	const fetch = vi.fn();

@@ -7,7 +7,7 @@ import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { listWorkspaceFiles } from "../../../../src/gui/host/workspace/workspace-files.ts";
 import { startTestSshd } from "../../../helpers/sshd.ts";
 import { openSshWorkspace } from "../../../../src/harness/ssh/workspace.ts";
-import { completeWorkspacePaths } from "../../../../src/harness/path-completion.ts";
+import { completeWorkspacePaths } from "../../../../src/harness/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../../../../src/gui/shared/file-reference.ts";
 import { localWorktree } from "../../../../src/gui/host/workspace/workspace-path.ts";
 import { readWorkspaceGit } from "../../../../src/gui/host/workspace/workspace-git.ts";

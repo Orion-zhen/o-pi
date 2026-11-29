@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userHistoryPath } from "../../../src/harness/storage/paths.ts";
-import { buildInitialHistory, UserHistoryStore, type UserHistoryRecord } from "../../../src/harness/user-history.ts";
+import { buildInitialHistory, UserHistoryStore, type UserHistoryRecord } from "../../../src/harness/storage/user-history.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-user-history-");

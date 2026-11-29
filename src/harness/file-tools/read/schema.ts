@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import { READ_RANGE_PATTERN } from "../../content-ranges.ts";
+import { READ_RANGE_PATTERN } from "../../read-ranges/index.ts";
 
 export const readParameters = Type.Object(
 	{

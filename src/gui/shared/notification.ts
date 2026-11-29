@@ -1,4 +1,4 @@
-import type { Attention } from "../../harness/attention.ts";
+import type { Attention } from "../../harness/notification/attention.ts";
 
 export function notificationContent(event: Attention): { title: string; body: string; silent: boolean } {
 	const text = (event.name?.trim() || event.firstMessage).replace(/\s+/gu, " ").trim() || "新会话";

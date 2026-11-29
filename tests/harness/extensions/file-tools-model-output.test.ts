@@ -11,7 +11,7 @@ import { formatWriteModelResult } from "../../../src/harness/file-tools/write/pr
 import { formatReadPdfModelSummary, formatReadPdfPageMarker, formatReadStructureContext } from "../../../src/harness/file-tools/read/presenter.ts";
 import type { ReadPdfSuccess } from "../../../src/harness/file-tools/read/types.ts";
 import { isGrepSuccessDetails } from "../../../src/harness/file-tools/pi/guards.ts";
-import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
+import { countTextTokensSync } from "../../../src/harness/token-counter/count.ts";
 import { lspManager as lspFileHooks } from "../../../src/harness/lsp/index.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";

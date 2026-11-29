@@ -24,7 +24,7 @@ import type {
 	SubagentProgressEvent,
 	SubagentTask,
 } from "../../../src/harness/subagent/types.ts";
-import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
+import { countTextTokensSync } from "../../../src/harness/token-counter/count.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const childProcess = vi.hoisted(() => ({

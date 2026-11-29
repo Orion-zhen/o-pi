@@ -1,4 +1,4 @@
-import { worktreeGit } from "../../../harness/worktree-git.ts";
+import { worktreeGit } from "../../../harness/git-worktree/command.ts";
 import type { GitChange, GitStatus, WorkspaceGit } from "../../shared/workspace.ts";
 import { canonicalRoot, type Worktree } from "./workspace-path.ts";
 

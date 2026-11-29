@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isNotFound } from "../config-loader.ts";
+import { isNotFound } from "../config/loader.ts";
 import { modelsConfigSchema, type ModelsConfig } from "./schema.ts";
 import { parseModelsDocument } from "./document.ts";
 import { modelsConfigIssues } from "./validation.ts";

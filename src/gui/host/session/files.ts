@@ -3,7 +3,7 @@ import path from "node:path";
 import { createWorkspaceManager, isSshHistoryDir, storedWorkspace, type WorkspaceLocation } from "../workspace/location.ts";
 import { exportDirectoryPrefix } from "../../../harness/storage/paths.ts";
 import { retainStoragePath } from "../../../harness/storage/active.ts";
-import { replaceConfigFile } from "../../../harness/config-file.ts";
+import { replaceConfigFile } from "../../../harness/config/file.ts";
 import {
 	getAgentDir,
 	parseSessionEntries,

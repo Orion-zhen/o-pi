@@ -1,4 +1,4 @@
-import { equalConfigValues } from "../config-values.ts";
+import { equalConfigValues } from "../config/values.ts";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { MERGED_COMPAT_FIELDS, serviceCompatSettings } from "./compat-settings.ts";
 import { configObject, type ConfigObject, type ModelsDocument } from "./document.ts";

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerAttention, type Attention } from "../harness/attention.ts";
+import { registerAttention, type Attention } from "../harness/notification/attention.ts";
 
 function notificationCommand(event: Attention): { file: string; args: string[]; env: NodeJS.ProcessEnv } | undefined {
 	const text = (event.name?.trim() || event.firstMessage).replace(/\s+/gu, " ").trim() || "新会话";

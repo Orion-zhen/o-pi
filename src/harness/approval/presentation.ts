@@ -1,7 +1,7 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { answerForChoice, DENY_WITH_INSTRUCTION, type ApprovalAnswer, type ApprovalDialogOptions } from "./runtime/interaction.ts";
 import type { ShellFactEvaluation } from "./rules/shell-facts.ts";
-import { stripTerminalSequences } from "../terminal-text.ts";
+import { stripTerminalSequences } from "../presentation/terminal-text.ts";
 import type { ApprovalDecision, ApprovalRequest, ApprovalUnit, ShellApprovalRequest, SingleTargetRequest, TargetApprovalDetails } from "./types.ts";
 
 type AskDecision = Extract<ApprovalDecision, { kind: "ask" }>;

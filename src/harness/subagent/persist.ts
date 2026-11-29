@@ -1,6 +1,6 @@
 import path from "node:path";
 import { NodeNativeFileSystem } from "../filesystem/platform/node/native-filesystem.ts";
-import { findAncestorDirectory } from "../resource-paths.ts";
+import { findAncestorDirectory } from "../project-resources/paths.ts";
 import type { UnpersistedSubagentRunResult } from "./types.ts";
 
 function sanitizeFileName(name: string): string {

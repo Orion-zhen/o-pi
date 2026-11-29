@@ -12,13 +12,13 @@ export async function buildDesktop({ root, ui, platform, output, directoryOnly }
 	const piRoot = new URL("../", import.meta.resolve("@earendil-works/pi-coding-agent"));
 	const backendEntry = path.join(output, "backend-entry.ts");
 	await writeFile(backendEntry, `import { fileURLToPath } from "node:url";
-import ${JSON.stringify(path.join(root, "src/desktop/environment.ts"))};
+import ${JSON.stringify(path.join(root, "src/desktop/backend/environment.ts"))};
 const { setEmbeddedQuickJSWasmPath } = await import(${JSON.stringify(fileURLToPath(new URL("dist/config.js", piRoot)))});
 setEmbeddedQuickJSWasmPath(fileURLToPath(new URL("./resources/wasm/quickjs.wasm", import.meta.url)));
-await import(${JSON.stringify(path.join(root, "src/desktop/backend.ts"))});\n`);
+await import(${JSON.stringify(path.join(root, "src/desktop/backend/entry.ts"))});\n`);
 	for (const [source, filename, format] of [
 		[path.join(root, "src/desktop/main.ts"), "main.mjs", "esm"],
-		[path.join(root, "src/desktop/preload.ts"), "preload.cjs", "cjs"],
+		[path.join(root, "src/desktop/bridge/preload.ts"), "preload.cjs", "cjs"],
 		[backendEntry, "backend.mjs", "esm"],
 		[fileURLToPath(new URL("dist/extensions/codemode/worker.js", piRoot)), "codemode-worker.js", "esm"],
 		[fileURLToPath(new URL("dist/utils/image-resize-worker.js", piRoot)), "image-resize-worker.js", "esm"],

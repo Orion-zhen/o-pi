@@ -1,4 +1,4 @@
-import { formatReadRanges, mergeReadRanges } from "../../content-ranges.ts";
+import { formatReadRanges, mergeReadRanges } from "../../read-ranges/index.ts";
 import type {
 	ReadPdfPage,
 	ReadPdfSuccess,

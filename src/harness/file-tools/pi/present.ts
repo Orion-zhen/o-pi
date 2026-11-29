@@ -1,4 +1,4 @@
-import { countTextTokensSync } from "../../token-counter.ts";
+import { countTextTokensSync } from "../../token-counter/count.ts";
 import type { GrepDetails } from "../grep/types.ts";
 import { formatErrorModelResult } from "./model-output.ts";
 import { presentReadResult } from "./present-read.ts";

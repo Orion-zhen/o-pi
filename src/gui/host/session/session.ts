@@ -4,7 +4,7 @@ import type { GuiEvent } from "../../shared/protocol/events.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiHistory } from "../projection/history.ts";
 import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protocol/state.ts";
-import type { Attention } from "../../../harness/attention.ts";
+import type { Attention } from "../../../harness/notification/attention.ts";
 import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
 import { sshLocation } from "../../shared/workspace-location.ts";

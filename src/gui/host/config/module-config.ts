@@ -3,9 +3,9 @@ import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import {
 	CONFIG_DEFINITIONS, configSchema, isNotFound,
 	userAgentConfigPath,
-} from "../../../harness/config-loader.ts";
+} from "../../../harness/config/loader.ts";
 import { defaultAgentConfigPath } from "../../../harness/runtime/paths.ts";
-import { replaceConfigFile } from "../../../harness/config-file.ts";
+import { replaceConfigFile } from "../../../harness/config/file.ts";
 import { type ModuleConfigId, type ModuleConfigDocument } from "../../shared/config/modules.ts";
 
 function paths(id: ModuleConfigId) {

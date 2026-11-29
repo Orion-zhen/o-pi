@@ -5,8 +5,8 @@ import {
 	loadConfigLayers,
 	userAgentConfigPath,
 	validateConfigLayer,
-} from "../../config-loader.ts";
-import { mergeConfigValues } from "../../config-values.ts";
+} from "../../config/loader.ts";
+import { mergeConfigValues } from "../../config/values.ts";
 import { validateServerRoutes } from "./routing.ts";
 import type { LoadedLspConfig, LspConfig, LspConfigResult, LspJsonValue, LspLanguageRoute, LspServerConfig, LspTransport } from "../types.ts";
 

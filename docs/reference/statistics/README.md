@@ -17,4 +17,4 @@
 - [上下文裁剪](prune.md)
 - [工具遥测](../telemetry/README.md)
 
-实现位于 `src/harness/stats/`、`usage/`、`prune/` 和 `token-counter.ts`。
+实现位于 `src/harness/stats/`、`usage/`、`prune/` 和 `token-counter/`。

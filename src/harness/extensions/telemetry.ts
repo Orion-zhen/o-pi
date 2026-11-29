@@ -1,6 +1,6 @@
 import { type ExtensionCommandContext, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type createLiveTelemetryReport } from "../telemetry-report/live.ts";
-import { canPresent, type Presenter } from "../presentation.ts";
+import { canPresent, type Presenter } from "../presentation/presenter.ts";
 type TelemetryPresenter = Presenter<(
 	ctx: ExtensionCommandContext,
 	report: ReturnType<typeof createLiveTelemetryReport>,

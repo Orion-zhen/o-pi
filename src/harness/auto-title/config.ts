@@ -1,5 +1,5 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { CONFIG_DEFINITIONS, loadValidatedMergedConfig } from "../config-loader.ts";
+import { CONFIG_DEFINITIONS, loadValidatedMergedConfig } from "../config/loader.ts";
 
 export interface AutoTitleConfig {
 	enabled: boolean;

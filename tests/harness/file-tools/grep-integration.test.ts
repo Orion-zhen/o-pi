@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { countTextTokensSync } from "../../../src/harness/token-counter.ts";
+import { countTextTokensSync } from "../../../src/harness/token-counter/count.ts";
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts";

@@ -1,9 +1,9 @@
 import type { ExtensionCommandContext, InlineExtension } from "@earendil-works/pi-coding-agent";
-import { createHarnessExtensions, type ExtensionProfile } from "../harness/extensions.ts";
+import { createHarnessExtensions, type ExtensionProfile } from "../harness/extensions/index.ts";
 import { createPruneExtension } from "../harness/extensions/prune.ts";
 import telemetry from "../harness/extensions/telemetry.ts";
 import usage from "../harness/extensions/usage.ts";
-import type { Presenter } from "../harness/presentation.ts";
+import type { Presenter } from "../harness/presentation/presenter.ts";
 import type { StatsSnapshot } from "../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../harness/telemetry-report/live.ts";
 import type { UsageSnapshot } from "../harness/usage/types.ts";

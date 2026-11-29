@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useTempDir } from "../helpers/lifecycle.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "./model-server.ts";
-import { countTextTokensSync } from "../../src/harness/token-counter.ts";
+import { countTextTokensSync } from "../../src/harness/token-counter/count.ts";
 
 const exec = promisify(execFile);
 const builtCli = path.resolve(process.platform === "win32" ? "dist/tui/opi.exe" : "dist/tui/opi");

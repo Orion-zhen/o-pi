@@ -1,6 +1,6 @@
 # 词元估算
 
-`src/harness/token-counter.ts` 用于 harness 的上下文组成部分的估算、裁剪成本预览、grep 输出观测和子代理结果预算。
+`src/harness/token-counter/count.ts` 用于 harness 的上下文组成部分的估算、裁剪成本预览、grep 输出观测和子代理结果预算。
 
 提供方已返回 `usage` 时优先使用该值。估算项在界面中使用 `~` 标记。
 

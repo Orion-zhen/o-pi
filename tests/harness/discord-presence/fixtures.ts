@@ -1,6 +1,6 @@
 import type { CoordinatedPresenceConfig } from "../../../src/harness/discord-presence/coordinator-protocol.ts";
 import type { DiscordCoordinatorOutput } from "../../../src/harness/discord-presence/output.ts";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../src/harness/config-loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../src/harness/config/loader.ts";
 import type { DiscordPresenceTransport } from "../../../src/harness/discord-presence/transport.ts";
 import type { DiscordActivityPayload, DiscordPresenceConfig, PresenceProfileConfig, PresenceConnectionStatus } from "../../../src/harness/discord-presence/types.ts";
 

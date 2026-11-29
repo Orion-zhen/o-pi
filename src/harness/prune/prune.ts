@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getSystemMessageText, type Api, type Model, type ModelCostRates, type Usage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
-import { countTextTokensSync, type TokenCounterConfidence, type TokenCounterScope } from "../token-counter.ts";
+import { countTextTokensSync, type TokenCounterConfidence, type TokenCounterScope } from "../token-counter/count.ts";
 
 export const PRUNE_STATE = "prune";
 export const COST_CLOSE_RATIO = 0.1;

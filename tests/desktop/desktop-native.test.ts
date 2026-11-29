@@ -3,10 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, Menu, powerMonitor, powerSaveBlocker, session, shell } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { desktopFile, openDesktopFile, prepareFileDrop, showFileMenu, startFileDrag } from "../../src/desktop/file-integration.ts";
-import { installDesktopMenu } from "../../src/desktop/menu.ts";
-import { DesktopTaskStatus } from "../../src/desktop/task-status.ts";
-import { installDesktopPower } from "../../src/desktop/power.ts";
+import { desktopFile, openDesktopFile, prepareFileDrop, showFileMenu, startFileDrag } from "../../src/desktop/native/file-integration.ts";
+import { installDesktopMenu } from "../../src/desktop/native/menu.ts";
+import { DesktopTaskStatus } from "../../src/desktop/native/task-status.ts";
+import { installDesktopPower } from "../../src/desktop/app/power.ts";
 import type { GuiSessionActivity } from "../../src/gui/shared/protocol/state.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 

@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
-import { replaceConfigFile } from "../config-file.ts";
-import { isNotFound } from "../config-loader.ts";
+import { replaceConfigFile } from "../config/file.ts";
+import { isNotFound } from "../config/loader.ts";
 import { isSearchModifier, toolEntries } from "./initial.ts";
 
 /** 将当前选择写入 Pi 原生字段，默认值解析交给 SDK。 */

@@ -1,4 +1,4 @@
-import { countTextTokensSync, type TokenCounterScope } from "../token-counter.ts";
+import { countTextTokensSync, type TokenCounterScope } from "../token-counter/count.ts";
 import type { SubagentCompletedResult } from "./types.ts";
 
 export function formatResultForContext(result: SubagentCompletedResult, maxInlineOutputTokens: number, tokenScope: TokenCounterScope = {}): string {
