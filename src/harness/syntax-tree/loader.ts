@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import { binaryResourceDir } from "../runtime/paths.ts";
+import { packagedResourceDir } from "../runtime/paths.ts";
 import type { ParseCallback, ParseOptions, Tree } from "web-tree-sitter";
 import type { GrammarSpec } from "./types.ts";
 
@@ -20,7 +20,7 @@ export function loadGrammar(spec: GrammarSpec): Promise<ParseGrammar> {
 }
 
 function resolveWasm(spec: string): string {
-	return binaryResourceDir === undefined ? require.resolve(spec) : path.join(binaryResourceDir, "wasm", spec);
+	return packagedResourceDir === undefined ? require.resolve(spec) : path.join(packagedResourceDir, "wasm", spec);
 }
 
 async function initializeRuntime() {

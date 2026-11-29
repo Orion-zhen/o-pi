@@ -31,6 +31,16 @@ ssh devbox 'chmod 755 ~/.local/bin/opi-remote-worker.new && mv ~/.local/bin/opi-
 
 Linux 支持 `linux-x64`、`linux-arm64` 和对应的 `-musl` 目标。macOS 使用 `darwin-x64` 或 `darwin-arm64`。Windows 使用 `windows-x64` 或 `windows-arm64`，将对应目录中的 `opi-remote-worker.exe` 放入登录用户的 `PATH`。不指定 `--target` 时构建本机平台，产物在 `dist/remote-worker/`。只需复制可执行文件，远端无需另装 Node.js 或 Bun。
 
+如果远端已有 Node 或 Bun，可改用[不含运行时的归档](../reference/runtime/build.md#使用系统运行时)。更新归档前先关闭使用旧 worker 的 SSH 工作区。下面将 Linux x64 glibc 包安装到用户目录，并把启动器链接到非交互 SSH 的 `PATH`：
+
+```bash
+bun run tar:remote-worker --target linux-x64
+scp dist/linux-x64/remote-worker/opi-remote-worker-linux-x64.tar.zst devbox:worker.tar.zst
+ssh devbox 'mkdir -p ~/.local/lib/opi-worker ~/.local/bin && tar --zstd -xf ~/worker.tar.zst -C ~/.local/lib/opi-worker && ln -sfn ~/.local/lib/opi-worker/app/opi-remote-worker ~/.local/bin/opi-remote-worker'
+```
+
+远端需要能解压 zstd 的 tar。启动器优先使用 `PATH` 中的 Node，找不到时使用 Bun。此方式不继承构建机 Bun 的 glibc 要求，但目标系统仍须能加载包中的原生模块。
+
 验证 Unix 远端的安装：
 
 ```bash

@@ -34,11 +34,10 @@ bun run build:web
 
 ## Desktop
 
-先构建应用目录并预览：
+构建应用目录并启动桌面预览：
 
 ```bash
-bun run build:desktop --dir
-bun run desktop
+bun run dev:desktop
 ```
 
 制作当前平台的安装包：

@@ -6,20 +6,27 @@
 	"type": "module",
 	"private": true,
 	"scripts": {
-		"build": "bun scripts/build.mjs",
-		"build:remote-worker": "bun scripts/build.mjs remote-worker",
-		"build:tui": "bun scripts/build.mjs tui",
-		"typecheck": "tsc",
-		"test": "bun run build:tui && vitest run",
-		"bench": "bun run build:tui && bun scripts/bench.mjs",
 		"dev:tui": "bun src/tui/main.ts",
 		"dev:web": "bun run build:gui && bun src/web/main.ts",
-		"build:gui": "vite build --config vite.gui.config.ts",
+		"dev:desktop": "bun run tar:desktop --dir && electron dist/desktop/app",
+
+		"build": "bun scripts/build.mjs",
+		"build:tui": "bun scripts/build.mjs tui",
 		"build:web": "bun scripts/build.mjs web",
 		"build:desktop": "bun scripts/build.mjs desktop",
-		"desktop": "electron dist/desktop/app",
+		"build:remote-worker": "bun scripts/build.mjs remote-worker",
+		"build:gui": "vite build --config vite.gui.config.ts",
+
+		"tar:tui": "bun scripts/build.mjs tar tui",
+		"tar:web": "bun scripts/build.mjs tar web",
+		"tar:desktop": "bun scripts/build.mjs tar desktop",
+		"tar:remote-worker": "bun scripts/build.mjs tar remote-worker",
+
+		"typecheck": "tsc",
+		"test": "bun run build:tui && vitest run",
 		"test:gui": "bun scripts/build.mjs web && playwright test --config playwright.gui.config.ts",
-		"test:desktop": "bun scripts/build.mjs desktop --dir && playwright test --config playwright.desktop.config.ts"
+		"test:desktop": "bun run tar:desktop --dir && playwright test --config playwright.desktop.config.ts",
+		"bench": "bun run build:tui && bun scripts/bench.mjs"
 	},
 	"devDependencies": {
 		"@playwright/test": "latest",

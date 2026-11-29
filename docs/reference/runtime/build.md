@@ -11,13 +11,25 @@
 | `bun run build:tui` | TUI 单文件程序 |
 | `bun run build:web` | Web 单文件程序和内嵌前端 |
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
-| `bun run build:desktop --dir` | 只生成桌面应用目录 |
 | `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` |
-| `bun scripts/build.mjs web desktop --dir` | 构建 Web 和桌面应用目录 |
+| `bun run tar:tui`、`tar:web`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
+| `bun run tar:desktop` | 依赖系统 Electron 的 `.tar.zst` 包 |
+| `bun run tar:desktop --dir` | 只生成 `dist/desktop/app/` |
+| `bun run dev:desktop` | 重新构建应用目录，成功后启动 Electron |
 
-默认构建时，每个应用只清理自己的 `dist/<应用>/`。指定 `--target` 时只清理 `dist/<平台>/<应用>/`，保留其他平台和默认构建的产物。同一次构建的 Web 和 Desktop 共用一次 Vite 构建，结束时删除临时资源。
+默认输出到 `dist/<应用>/`，指定 `--target` 时输出到 `dist/<平台>/<应用>/`。单文件、安装包、运行时归档和未压缩目录可并存。同一次构建的 Web 和 Desktop 共用一次 Vite 构建，结束时删除临时资源。
 
 TUI、Web 和 SSH worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
+
+## 使用系统运行时
+
+四个 `tar:*` 命令都接受 `--target`。不加 `--dir` 时，tar 调用 `PATH` 中的 `zstd` 生成 `<启动命令>-<平台>.tar.zst`。加 `--dir` 时，输出相同的 `app/` 目录并跳过压缩，无需 tar 或 zstd。原生模块仍需匹配目标 CPU、操作系统和 libc。
+
+压缩固定使用 `zstd -T0 --auto-threads=logical`，按逻辑 CPU 数设置线程数。默认使用 zstd 的压缩等级，通常为 3。可用 `bun run tar:remote-worker --target linux-x64 --level 9` 指定等级。`--level` 接受 1 至 22 的整数，不能与 `--dir` 同用。低等级优先压缩速度，20 至 22 启用 `--ultra`，需要更多内存。
+
+例如在空目录用 `tar --zstd -xf /path/to/opi-web-linux-x64.tar.zst` 解压，再运行 `./app/opi-web`。不要单独复制启动器。Unix 启动命令为 `opi`、`opi-web`、`opi-remote-worker` 和 `opi-desktop`，Windows 启动器带 `.cmd` 后缀。
+
+TUI、Web 和 SSH worker 优先用 `PATH` 中的 Node，找不到时用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
 
 ## 前端分块
 
@@ -52,7 +64,6 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 - Linux、Windows 和 macOS 分别生成 AppImage、NSIS 安装程序 `.exe` 和 DMG，位于 `dist/<平台>/desktop/release/`。
 - Linux 交叉构建 Windows 安装包需要在 PATH 中安装系统 Wine。构建脚本设置 `USE_SYSTEM_WINE=true`，不下载 Wine，不使用 Docker。不要设置覆盖系统 Wine 的 `ELECTRON_BUILDER_WINE_TOOLSET_DIR`。
 - Electron 不支持 Linux musl。macOS 安装包需在 macOS 上构建，Linux 安装包需在 Linux 或 macOS 上构建。
-- `--dir` 只生成目标平台的应用代码和资源到 `dist/<平台>/desktop/app/`，不包含 Electron，也不制作安装包。跨系统生成的目录不能直接用本机 Electron 运行。
 
 `platform.mjs` 统一映射 Bun 目标和原生包后缀。跨平台时，`native.mjs` 按平台后缀（包括 Linux 的 `-gnu` 或 `-musl`）选定 Canvas、resvg 的原生包，从当前安装的包读取声明的依赖版本，通过 `bun install --os/--cpu` 安装到临时目录，再将 `.node` 文件内嵌到产物，删除临时安装目录。安装禁用生命周期脚本，不改动仓库的 `package.json`、锁文件或 `node_modules`。目标平台与本机相同时复用已安装的原生包。
 

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { binaryResourceDir } from "../runtime/paths.ts";
+import { packagedResourceDir } from "../runtime/paths.ts";
 import type { Canvas } from "@napi-rs/canvas";
 import type {
 	PDFDocumentLoadingTask,
@@ -208,16 +208,16 @@ async function loadPdfRuntime(): Promise<PdfRuntime> {
 		import("pdfjs-dist/legacy/build/pdf.mjs"),
 		import("@napi-rs/canvas"),
 	]);
-	if (binaryResourceDir !== undefined) {
-		pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(path.join(binaryResourceDir, "pdf", "pdf.worker.mjs")).href;
+	if (packagedResourceDir !== undefined) {
+		pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(path.join(packagedResourceDir, "pdf", "pdf.worker.mjs")).href;
 	}
 	return { pdfjs, createCanvas: canvas.createCanvas };
 }
 
 function pdfAssetUrl(directory: string): string {
-	const directoryPath = binaryResourceDir === undefined
+	const directoryPath = packagedResourceDir === undefined
 		? path.join(path.dirname(fileURLToPath(import.meta.resolve("pdfjs-dist/package.json"))), directory)
-		: path.join(binaryResourceDir, "pdf", directory);
+		: path.join(packagedResourceDir, "pdf", directory);
 	return directoryPath.replace(/[\\/]$/, "") + "/";
 }
 

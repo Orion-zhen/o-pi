@@ -440,12 +440,12 @@ describe("standalone opi CLI", () => {
 		expect(JSON.stringify(results)).toContain('"image"');
 	});
 
+	const archive = process.env.OPI_TEST_TUI_ARCHIVE;
 	it.each([
-		{ fork: false, source: false },
-		{ fork: true, source: false },
-		{ fork: false, source: true },
-		{ fork: true, source: true },
-	])("子代理使用原配置，fork=$fork source=$source", async ({ fork, source }) => {
+		{ fork: false, runtime: "binary" }, { fork: true, runtime: "binary" },
+		{ fork: false, runtime: "source" }, { fork: true, runtime: "source" },
+		...(archive ? [{ fork: false, runtime: "node" }, { fork: false, runtime: "bun" }] : []),
+	])("子代理使用原配置，fork=$fork runtime=$runtime", async ({ fork, runtime }) => {
 		await writeFile(path.join(agentDir, "agents", "scout.md"), `---\nname: scout\ndescription: Read a file\ntools: read\nfork: ${fork}\n---\nInspect the file.\n`);
 		respond = (request) => {
 			const parent = !request.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes("Read sample.ts"));
@@ -454,8 +454,13 @@ describe("standalone opi CLI", () => {
 				: { tool: "read", args: { path: "sample.ts" } };
 		};
 		let events: Record<string, unknown>[];
-		if (source) {
-			const child = exec("bun", [path.resolve("src/tui/main.ts"), "--mode", "json", "-p", "--offline", "--approve", "--no-session", "--tools", "read,subagent", "Run the fixture"], { cwd, env, timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
+		if (runtime !== "binary") {
+			let entry = path.resolve("src/tui/main.ts");
+			if (runtime !== "source" && archive) {
+				await exec("tar", ["--zstd", "-xf", path.resolve(archive), "-C", temp.path]);
+				entry = path.join(temp.path, "app", "main.mjs");
+			}
+			const child = exec(runtime === "source" ? "bun" : runtime, [entry, "--mode", "json", "-p", "--offline", "--approve", "--no-session", "--tools", "read,subagent", "Run the fixture"], { cwd, env, timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
 			child.child.stdin?.end();
 			const { stdout, stderr } = await child;
 			expect(stderr).toBe("");

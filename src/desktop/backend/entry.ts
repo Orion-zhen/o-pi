@@ -1,5 +1,4 @@
 import path from "node:path";
-import { directory } from "./environment.ts";
 import { decodeGuiRequest } from "../../gui/host/request.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";
 
@@ -23,7 +22,7 @@ if (!(await runChildProcess())) {
 		const { enabled, host, port } = config.value.desktopWeb;
 		if (!enabled) return;
 		const { startWebServer } = await import("../../web/server.ts");
-		const server = await startWebServer(gui, { host, port, assets: path.join(directory, "ui") });
+		const server = await startWebServer(gui, { host, port, assets: path.join(import.meta.dirname, "ui") });
 		console.log(`opi-desktop web: ${server.url}/`);
 		return server;
 	})().catch((error: unknown) => {

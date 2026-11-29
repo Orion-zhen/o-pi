@@ -68,6 +68,13 @@ bun run test:desktop tests/desktop/desktop-runtime.integration.ts
 
 ## 独立产物
 
+验证 Linux x64 的 TUI 归档能在 Node 和 Bun 下启动子代理：
+
+```bash
+bun run tar:tui
+OPI_TEST_TUI_ARCHIVE=dist/tui/opi-linux-x64.tar.zst bun run test tests/cli/cli.test.ts -t '子代理使用原配置'
+```
+
 Linux 可通过 Podman 检查无 Node/Bun、无仓库挂载时的二进制运行：
 
 ```bash

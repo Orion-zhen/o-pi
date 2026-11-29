@@ -23,6 +23,8 @@ bun run build:tui # 本命令构建 TUI 软件
 | Desktop | `bun run build:desktop` | `dist/desktop/release/` 下的平台安装包 |
 | [SSH worker](docs/guides/ssh-workspace.md#构建并安装-worker) | `bun run build:remote-worker` | `dist/remote-worker/opi-remote-worker` |
 
+要使用系统运行时，可用 `bun run tar:tui`、`tar:web`、`tar:remote-worker` 或 `tar:desktop` 生成 `.tar.zst`，加 `--dir` 则只生成可运行目录。前三种使用 Node 或 Bun，Desktop 使用 Electron。见[构建与资源](docs/reference/runtime/build.md#使用系统运行时)。
+
 配置和会话沿用 `~/.pi/agent/`。完整步骤见[安装与启动](docs/guides/getting-started.md)。
 
 ## 文档

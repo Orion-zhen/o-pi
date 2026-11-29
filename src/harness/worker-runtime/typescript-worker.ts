@@ -1,9 +1,9 @@
 import { Worker } from "node:worker_threads";
 import path from "node:path";
-import { binaryResourceDir } from "../runtime/paths.ts";
+import { packagedResourceDir } from "../runtime/paths.ts";
 
 export function createTypeScriptWorker(entry: URL): Worker {
-	return new Worker(binaryResourceDir === undefined
+	return new Worker(packagedResourceDir === undefined
 		? entry
-		: path.join(binaryResourceDir, "workers", `${path.basename(entry.pathname, ".ts")}.mjs`));
+		: path.join(packagedResourceDir, "workers", `${path.basename(entry.pathname, ".ts")}.mjs`));
 }

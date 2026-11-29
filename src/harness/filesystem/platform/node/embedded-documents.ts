@@ -1,10 +1,9 @@
 import path from "node:path";
-import { binaryResourceDir } from "../../../runtime/paths.ts";
+import { embeddedResourceDir as root } from "../../../runtime/paths.ts";
 import { NativeFileSystemError } from "../../contracts/native.ts";
 import { relativePathWithin } from "../../kernel/access-policy.ts";
 
 declare const Bun: { readonly embeddedFiles: readonly (Blob & { readonly name: string })[] };
-const root = process.versions.bun ? binaryResourceDir : undefined;
 let documents: Map<string, Blob | null> | undefined;
 
 // 只为二进制实际携带的文档和上级目录提供规范路径，不按前缀放行宿主文件。
