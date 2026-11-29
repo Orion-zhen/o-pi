@@ -29,6 +29,14 @@ it("禁用时不提交预设，点击已选预设不取消或重复提交", asyn
 	expect(send).not.toHaveBeenCalled();
 });
 
+it("SSH 工作区可应用会话预设，但不显示保存默认入口", async () => {
+	const send = vi.fn<Send>().mockResolvedValue(undefined);
+	await render(<ToolSelection snapshot={{ ...snapshot, toolDefaultsChanged: null }} send={send} disabled={false} />);
+	expect(document.querySelector('button[title="保存为用户默认"]')).toBeNull();
+	await act(async () => button("Offline").click());
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "toolPreset", preset: "offline" });
+});
+
 it.each([
 	{ label: "Offline", action: { action: "toolPreset", preset: "offline" } as const, success: true },
 	{ label: "保存默认", action: { action: "persistTools" } as const, success: false },

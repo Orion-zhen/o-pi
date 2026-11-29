@@ -6,6 +6,7 @@ import { registerPromptPreparation } from "../extensions/system-prompt.ts";
 import { createSshSession } from "../extensions/ssh-workspace.ts";
 import { registerWorkspaceTools, WORKSPACE_TOOLS } from "../extensions/workspace-tools.ts";
 import type { LoadExtensions } from "../runtime/cli.ts";
+import { createSessionToolSelection } from "../tool-defaults/initial.ts";
 import { stageCliFiles } from "./cli-files.ts";
 import { isSshSessionCwd } from "./session-cwd.ts";
 import { prepareSshSessionDir } from "./session-dir.ts";
@@ -84,11 +85,18 @@ async function runWorkspaceSession(workspace: SshWorkspace, localState: string, 
 	const tui = sshTui(workspace, parseArgs(args).resumeFlags);
 	const attachments = parsed.fileArgs.length ? await stageCliFiles(args, workspace) : undefined;
 	try {
-		const factories: InlineExtension[] = parsed.noExtensions ? [{ name: WORKSPACE_TOOLS, factory(pi) {
-			// 适配器替换 SDK 的工具实现，不把这些工具额外加入默认选择。
-			registerWorkspaceTools({ ...pi, registerTool(tool) { pi.registerTool({ ...tool, defaultActive: false }); } }, session.bind(pi));
-			registerPromptPreparation(pi, session.prompt);
-		} }] : await loadExtensions({ startup: parsed, ssh: session });
+		let factories: InlineExtension[];
+		if (parsed.noExtensions) {
+			const bindSelection = createSessionToolSelection(parsed, { platform: workspace.platform, noExtensions: true });
+			factories = [{ name: WORKSPACE_TOOLS, factory(pi) {
+				// 适配器替换 SDK 的工具实现，不把这些工具额外加入默认选择。
+				registerWorkspaceTools({ ...pi, registerTool(tool) { pi.registerTool({ ...tool, defaultActive: false }); } }, session.bind(pi));
+				registerPromptPreparation(pi, session.prompt);
+				bindSelection(pi, (_ctx, selection) => pi.setActiveTools(selection));
+			} }];
+		} else {
+			factories = await loadExtensions({ startup: parsed, ssh: session });
+		}
 		if (attachments) factories.unshift(attachments.extension);
 		if (parsed.projectTrustOverride === undefined) {
 			const syncTrust = async () => syncSshTrustResources(localState, await workspace.hasTrustResources());

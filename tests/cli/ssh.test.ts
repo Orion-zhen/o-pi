@@ -185,6 +185,36 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			}
 		} finally { await model.close(); }
 	}, 30000);
+	it("SSH 新会话忽略两端的工具设置，CLI 仍可覆盖平台默认工具", async () => {
+		const { root, dir } = server;
+		const profile = await mkdtemp(path.join(dir, "tool-defaults-"));
+		const model = await startModelServer(() => ({ text: "finished" }));
+		const defaults = ["bash", "edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
+		const remoteProfile = path.join(dir, ".pi", "agent");
+		try {
+			await setupCli(profile, model.url);
+			const settingsFile = path.join(profile, "settings.json");
+			const settings = JSON.parse(await readFile(settingsFile, "utf8"));
+			await writeFile(settingsFile, JSON.stringify({ ...settings, defaultTools: ["codemode", "-tool_search"] }));
+			await mkdir(remoteProfile, { recursive: true });
+			await writeFile(path.join(remoteProfile, "settings.json"), JSON.stringify({ defaultTools: ["write"] }));
+			for (const { flags, expected } of [
+				{ flags: [], expected: ["codemode"] },
+				{ flags: ["--ssh", `fixture:${root}`], expected: defaults },
+				{ flags: ["--ssh", `fixture:${root}`, "--tools", "-bash", "--exclude-tools", "write"], expected: defaults.filter(name => name !== "bash" && name !== "write") },
+				{ flags: ["--ssh", `fixture:${root}`, "--tools", "read"], expected: ["read"] },
+				{ flags: ["--ssh", `fixture:${root}`, "--no-tools"], expected: [] },
+				{ flags: ["--ssh", `fixture:${root}`, "--no-extensions"], expected: ["bash", "edit", "read", "write"] },
+			]) {
+				await runCli(profile, dir, [...flags, "--no-mcp", "-p", "Check tool selection"]);
+				expect(model.requests.at(-1)?.tools?.map(t => t.function.name).sort() ?? [], flags.join(" ")).toEqual(expected);
+			}
+		} finally {
+			await rm(remoteProfile, { recursive: true, force: true });
+			await model.close();
+		}
+	}, 30000);
+
 	it("目录名冲突的项目使用不同 SSH 别名，CLI 附件只读取指定远端文件", async () => {
 		const { root, dir } = server;
 		const profile = await mkdtemp(path.join(dir, "attachments-"));

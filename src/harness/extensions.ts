@@ -64,7 +64,7 @@ export function createHarnessExtensions({ startup = {}, ssh, factories = {}, ...
 			(bindings.telemetry ?? telemetry)(pi, service);
 			webTools(pi, service);
 		} },
-		{ name: "cmd-slash-tools", factory: createToolsExtension({ ...bindings.tools, startup, ...(ssh && { platform: ssh.workspace.platform, agentProject: ssh.agentProject }) }) },
+		{ name: "cmd-slash-tools", factory: createToolsExtension({ ...bindings.tools, startup, ...(ssh && { sshPlatform: ssh.workspace.platform, agentProject: ssh.agentProject }) }) },
 		{ name: "codex-speed", factory: codexSpeed },
 		{ name: "discord-presence", factory: pi => discordPresence(pi, ssh?.workspace.root) },
 		...(ssh || startup.noSkills ? [] : [{ name: "project-skills", factory: projectSkills }]),

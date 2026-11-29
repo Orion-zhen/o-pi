@@ -58,12 +58,12 @@ export function ToolSelection({ snapshot, send, disabled: blocked }: { snapshot:
 			<div className="tool-selection-search">
 				<SearchInput icon={Search} aria-label="筛选工具" placeholder="筛选工具或 MCP 服务" value={filter} onValueChange={setFilter} />
 			</div>
-			<Button title="保存为用户默认" disabled={disabled || !snapshot.toolDefaultsChanged} aria-busy={saving} onClick={() => void persist()}>
+			{snapshot.toolDefaultsChanged !== null && <Button title="保存为用户默认" disabled={disabled || !snapshot.toolDefaultsChanged} aria-busy={saving} onClick={() => void persist()}>
 				<MorphIcon icon={saving ? LoaderCircle : Save} spring="smooth" size="1em" className={saving ? "animate-spin" : undefined} />保存默认
-			</Button>
+			</Button>}
 		</div>
 		<Feedback compact message={error} tone="error" />
-		<Feedback message={saved && !snapshot.toolDefaultsChanged ? "已保存默认工具" : ""} tone="success" />
+		<Feedback message={saved && snapshot.toolDefaultsChanged === false ? "已保存默认工具" : ""} tone="success" />
 		<ToggleGroup className="tool-selection-presets" type="single" size="sm" value={snapshot.toolPreset ?? ""}
 			disabled={disabled} aria-label="内置工具预设" aria-busy={applying}
 			onValueChange={(value) => {

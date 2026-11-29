@@ -22,12 +22,12 @@ import type { ToolSelectionItem } from "../../../harness/tool-defaults/controlle
 export interface ToolSelectorOptions {
 	tools: readonly ToolSelectionItem[];
 	onChange(toolName: string, enabled: boolean): ToolSelectionItem[];
-	onPersist(): Promise<boolean>;
+	onPersist?(): Promise<boolean>;
 }
 
 interface ToolSelectorCallbacks {
 	onChange(toolName: string, enabled: boolean): ToolSelectionItem[];
-	onPersist(): Promise<boolean>;
+	onPersist?(): Promise<boolean>;
 	onCancel(): void;
 	requestRender(): void;
 }
@@ -75,7 +75,7 @@ export async function openToolSelector(
 		theme,
 		{
 			onChange: options.onChange,
-			onPersist: options.onPersist,
+			...(options.onPersist && { onPersist: options.onPersist }),
 			onCancel: () => done(undefined),
 			requestRender: () => tui.requestRender(),
 		},
@@ -117,7 +117,7 @@ export class ToolSelectorComponent extends Container implements Focusable {
 		this.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
 		this.addChild(new Spacer(1));
 		this.addChild(new Text(theme.fg("accent", theme.bold("Tool Configuration")), 0, 0));
-		this.addChild(new Text(theme.fg("muted", "Model tool selection, not permissions. Codemode/deferred stay callable. Ctrl+S saves defaults."), 0, 0));
+		this.addChild(new Text(theme.fg("muted", "Model tool selection, not permissions. Codemode/deferred stay callable."), 0, 0));
 		this.addChild(new Spacer(1));
 		this.addChild(this.searchInput);
 		this.addChild(new Spacer(1));
@@ -182,7 +182,7 @@ export class ToolSelectorComponent extends Container implements Focusable {
 	}
 
 	private persist(): void {
-		if (this.saving) return;
+		if (!this.callbacks.onPersist || this.saving) return;
 		const revision = this.revision;
 		this.saving = true;
 		this.footerText.setText(this.getFooterText());
@@ -241,14 +241,14 @@ export class ToolSelectorComponent extends Container implements Focusable {
 
 	private getFooterText(): string {
 		const enabledCount = this.tools.filter((tool) => tool.enabled).length;
-		const state = this.saving
+		const state = !this.callbacks.onPersist ? "" : this.saving
 			? " · saving…"
 			: this.revision !== this.persistedRevision
 				? " · (unsaved)"
 				: "";
 		return this.theme.fg(
 			"dim",
-			`  Enter/Space toggle · Ctrl+S save · ${enabledCount}/${this.tools.length} enabled${state}`,
+			`  Enter/Space toggle${this.callbacks.onPersist ? " · Ctrl+S save" : ""} · ${enabledCount}/${this.tools.length} enabled${state}`,
 		);
 	}
 }

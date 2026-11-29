@@ -133,7 +133,7 @@ export interface GuiSnapshot {
 	commands: { name: string; description: string }[];
 	tools: (GuiToolSelectionItem & { callable: boolean })[];
 	modelTools: string[];
-	toolDefaultsChanged: boolean;
+	toolDefaultsChanged: boolean | null;
 	toolPreset: ToolPreset | null;
 	providers: { id: string; name: string; apiKey: boolean; oauth: boolean; authenticated: boolean }[];
 	bashCommand: string | null;

@@ -121,6 +121,38 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
 	});
 
+	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 工具选择只影响会话，不继承或改写宿主默认值", async () => {
+		const { host } = context();
+		const sshd = await startTestSshd();
+		const remote = host.host.createClient();
+		const file = path.join(getAgentDir(), "settings.json");
+		const settings = JSON.parse(await readFile(file, "utf8"));
+		const original = JSON.stringify({ ...settings, defaultTools: ["read", "-tool_search"] });
+		const defaults = ["bash", "edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
+		try {
+			await writeFile(file, original);
+			await host.dispatch({ action: "new" });
+			await remote.dispatch({ action: "workspace", path: `ssh://fixture${sshd.root}` });
+			expect(host.execution.snapshot().modelTools).toEqual(["read"]);
+			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(defaults);
+			await remote.dispatch({ action: "tool", name: "bash", enabled: false });
+			expect(remote.execution.snapshot().toolDefaultsChanged).toBeNull();
+			await expect(remote.dispatch({ action: "persistTools" })).rejects.toThrow("SSH");
+			expect(await readFile(file, "utf8")).toBe(original);
+			await remote.dispatch({ action: "reload" });
+			const selected = defaults.filter(name => name !== "bash");
+			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(selected);
+			await writeFile(path.join(sshd.root, "input.txt"), "remote marker\n");
+			await remote.dispatch({ action: "prompt", text: "Copy input", images: [], files: [], behavior: "followUp" });
+			const sessionFile = remote.runtime.session.sessionFile;
+			if (!sessionFile) throw new Error("缺少 SSH 会话文件");
+			await remote.dispatch({ action: "new" });
+			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(defaults);
+			await remote.dispatch({ action: "openSession", path: sessionFile });
+			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(selected);
+		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
+	});
+
 	it.runIf(process.env.OPI_TEST_SSHD === "1")("复制会话到 SSH 目录后释放临时连接，保留当前会话", async () => {
 		const { host, cwd } = context();
 		const sshd = await startTestSshd();

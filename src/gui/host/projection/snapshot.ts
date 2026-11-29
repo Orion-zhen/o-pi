@@ -83,7 +83,7 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 		// 启用工具展示 loadout 处理后的声明，未启用工具保留注册描述。
 		tools: [...ordinaryTools, ...mcpTools].map((tool) => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callableTools.has(tool.name) })),
 		modelTools: activeTools.filter((name) => !hidden.has(name)),
-		toolDefaultsChanged: selection.hasUserDefaultChanges(defaults.defaultTools),
+		toolDefaultsChanged: selection.canPersistUserDefaults ? selection.hasUserDefaultChanges(defaults.defaultTools) : null,
 		toolPreset: matchingToolPreset(session, ordinaryTools),
 		providers: services.modelRuntime
 			.getProviders()

@@ -5,7 +5,7 @@ import {
 import { canPresent, type Presenter } from "../presentation.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { localAgentProject, loadAgentCatalog, type AgentProject } from "../subagent/agents.ts";
-import { sessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
+import { createSessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
 
 interface ToolSelectorModule {
 	openToolSelector(
@@ -13,7 +13,7 @@ interface ToolSelectorModule {
 		options: {
 			tools: readonly ToolSelectionItem[];
 			onChange(toolName: string, enabled: boolean): ToolSelectionItem[];
-			onPersist(): Promise<boolean>;
+			onPersist?(): Promise<boolean>;
 		},
 	): Promise<void>;
 }
@@ -26,21 +26,20 @@ export interface ToolSelectorPresentation {
 }
 
 /** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
-export function createToolsExtension({ loadTui, gui, bindController, platform = process.platform, agentProject = localAgentProject, startup = {} }: ToolSelectorPresentation & {
+export function createToolsExtension({ loadTui, gui, bindController, sshPlatform, agentProject = localAgentProject, startup = {} }: ToolSelectorPresentation & {
 	startup?: ToolStartupOptions;
-	platform?: NodeJS.Platform;
+	sshPlatform?: NodeJS.Platform;
 	agentProject?: (ctx: ExtensionContext) => AgentProject;
 } = {}): (pi: ExtensionAPI) => void {
-	// 重载会更换扩展实例，但沿用同一个 sessionManager。不把尚未发送的选择写入历史。
-	const reloadTools = new WeakMap<ExtensionContext["sessionManager"], string[]>();
+	const bindSelection = createSessionToolSelection(startup, sshPlatform === undefined ? undefined : { platform: sshPlatform });
 	return function toolsExtension(pi: ExtensionAPI): void {
-		const controller = new ToolSelectionController(pi, platform);
+		const controller = new ToolSelectionController(pi, sshPlatform);
 		bindController?.(controller);
 
-		const refresh = async (ctx: ExtensionContext, selection: readonly string[]): Promise<void> => {
+		bindSelection(pi, async (ctx, selection) => {
 			const catalog = await loadAgentCatalog(agentProject(ctx));
 			controller.refresh(catalog.agents.length > 0, selection, ctx.sessionManager);
-		};
+		});
 
 		pi.registerCommand("tools", {
 			description: "Enable/disable tools",
@@ -61,32 +60,21 @@ export function createToolsExtension({ loadTui, gui, bindController, platform = 
 						controller.set(toolName, enabled);
 						return controller.listTools();
 					},
-					async onPersist() {
-						try {
-							const filePath = await controller.persistUserDefaults();
-							ctx.ui.notify(`Tool defaults saved to ${filePath}`);
-							return true;
-						} catch (error) {
-							ctx.ui.notify(
-								`Could not save tool defaults: ${error instanceof Error ? error.message : String(error)}`,
-								"error",
-							);
-							return false;
-						}
-					},
+					...(controller.canPersistUserDefaults && {
+						async onPersist() {
+							try {
+								const filePath = await controller.persistUserDefaults();
+								ctx.ui.notify(`Tool defaults saved to ${filePath}`);
+								return true;
+							} catch (error) {
+								ctx.ui.notify(`Could not save tool defaults: ${error instanceof Error ? error.message : String(error)}`, "error");
+								return false;
+							}
+						},
+					}),
 				});
 			},
 		});
-
-		pi.on("session_shutdown", (event, ctx) => {
-			if (event.reason === "reload") reloadTools.set(ctx.sessionManager, pi.getActiveTools());
-		});
-		pi.on("session_start", (event, ctx) => {
-			const selection = reloadTools.get(ctx.sessionManager);
-			reloadTools.delete(ctx.sessionManager);
-			return refresh(ctx, selection ?? sessionToolSelection(pi, startup, ctx.sessionManager.getBranch(), event.type, platform));
-		});
-		pi.on("session_tree", (event, ctx) => refresh(ctx, sessionToolSelection(pi, startup, ctx.sessionManager.getBranch(), event.type, platform)));
 	};
 }
 

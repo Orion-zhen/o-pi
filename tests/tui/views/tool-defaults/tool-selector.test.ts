@@ -127,6 +127,18 @@ describe("ToolSelectorComponent", () => {
 		expect(attempts).toBe(2);
 	});
 
+	it("SSH 工具选择器能切换工具，但不提供保存快捷键", () => {
+		const tool = { name: "bash", description: "Run commands", exposure: "direct", enabled: true, available: true } as const;
+		const onChange = vi.fn(() => [{ ...tool, enabled: false }]);
+		const component = new ToolSelectorComponent([tool], theme, { onChange, onCancel() {}, requestRender() {} });
+		component.handleInput("\r");
+		component.handleInput("\u0013");
+		expect(onChange).toHaveBeenCalledExactlyOnceWith("bash", false);
+		const rendered = component.render(120).join("\n");
+		expect(rendered).toContain("0/1 enabled");
+		expect(rendered).not.toMatch(/Ctrl\+S|unsaved/u);
+	});
+
 	it("仅在 Ctrl+S 时调用用户默认值保存回调", async () => {
 		let persistCount = 0;
 		let cancelled = false;

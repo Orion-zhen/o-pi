@@ -14,7 +14,11 @@ export class ToolSelectionController {
 	private subagentAvailable = false;
 	private session: ExtensionContext["sessionManager"] | undefined;
 
-	constructor(private readonly pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools">, private readonly platform = process.platform) {}
+	constructor(private readonly pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools">, private readonly sshPlatform?: NodeJS.Platform) {}
+
+	get canPersistUserDefaults(): boolean {
+		return this.sshPlatform === undefined;
+	}
 
 	/** 开关控制声明集合，不表示权限。脚本专用和延迟工具仍可嵌套调用。 */
 	listTools(tools = this.pi.getAllTools(), activeTools = this.pi.getActiveTools()): ToolSelectionItem[] {
@@ -60,7 +64,8 @@ export class ToolSelectionController {
 		return current.length !== expected.size || current.some((name) => !expected.has(name));
 	}
 
-	persistUserDefaults(): Promise<string> {
+	async persistUserDefaults(): Promise<string> {
+		if (!this.canPersistUserDefaults) throw new Error("Cannot save user tool defaults from an SSH workspace.");
 		return saveUserToolDefaults(this.selectedNames());
 	}
 
@@ -71,7 +76,7 @@ export class ToolSelectionController {
 
 	private selectable(tool: Pick<ToolInfo, "name" | "exposure">): boolean {
 		return tool.name !== "tool_search" && tool.exposure !== "hidden"
-			&& (tool.name !== "powershell" || workspaceShells(this.platform).includes("powershell"))
+			&& (tool.name !== "powershell" || workspaceShells(this.sshPlatform ?? process.platform).includes("powershell"))
 			&& (tool.name !== "subagent" || this.subagentAvailable);
 	}
 
