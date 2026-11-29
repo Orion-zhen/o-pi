@@ -1,6 +1,6 @@
 import type { localApprovalPaths } from "../path.ts";
 import type { FunctionTable } from "./functions.ts";
-import { CHOICE_LIMIT, IncompletePowerShellAnalysis, locations, type Location } from "./locations.ts";
+import { CHOICE_LIMIT, IncompletePowerShellAnalysis, locations, unknownFileDirectory, type Location } from "./locations.ts";
 
 export type Scalar = string | undefined;
 export interface Binding { values: Scalar[]; type: "string" | "unknown"; guidPrefix?: string }
@@ -76,7 +76,11 @@ export function widenIteration(entry: Flow, joined: Flow): Flow {
 	}
 	for (const [name, all] of joined.env) result.env.set(name, values(entry.env.get(name), all));
 	result.args = joined.args.map((all, i) => values(entry.args[i], all));
-	if (joined.positions.length > entry.positions.length) result.positions = locations([...entry.positions, [undefined]]);
+	if (joined.positions.length > entry.positions.length) {
+		// 栈深也发生变化时，后续 Pop-Location 可能恢复未知的提供程序。
+		const cwd = joined.positions.every(p => p.length === 1 && p[0] !== undefined) ? unknownFileDirectory : undefined;
+		result.positions = locations([...entry.positions, [cwd]]);
+	}
 	return result;
 }
 
@@ -94,6 +98,11 @@ export function variable(text: string): Variable | undefined {
 	const key = (match?.[1] ?? match?.[2])?.toLowerCase();
 	if (!key || managed.test(key) || key === "env:psmodulepath") return;
 	return key.startsWith("env:") ? { scope: "env", name: key.slice(4) } : { scope: "local", name: key };
+}
+
+export function guidDirectoryPrefix(text: string | undefined, flow: Flow): string | undefined {
+	const key = text && variable(text);
+	return !flow.uncertain && key && key.scope === "local" ? flow.locals.get(key.name)?.guidPrefix : undefined;
 }
 
 export function variableType(text: string, flow: Flow): Binding["type"] {
@@ -115,7 +124,7 @@ export function assign(flow: Flow, { scope, name }: Variable, binding: Binding):
 export function lookup(text: string, flow: Flow, env: Environment, interpolate = false): Scalar[] {
 	if (/^\$true$/iu.test(text)) return ["True"];
 	if (/^\$false$/iu.test(text)) return ["False"];
-	if (interpolate && /^\$(?:pwd|\{pwd\})$/iu.test(text)) return choices(flow.positions.map(([cwd]) => cwd && env.site.pathApi.normalize(cwd)));
+	if (interpolate && /^\$(?:pwd|\{pwd\})$/iu.test(text)) return choices(flow.positions.map(([cwd]) => typeof cwd === "string" ? env.site.pathApi.normalize(cwd) : undefined));
 	const key = variable(text);
 	if (!key) return [undefined];
 	const values = key.scope === "local" ? flow.locals.get(key.name)?.values ?? [undefined]

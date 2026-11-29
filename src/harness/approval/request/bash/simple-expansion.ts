@@ -33,7 +33,20 @@ export function simpleExpansionSites(statements: readonly SyntaxNode[], check: (
 		}
 		for (const id of fields) sites.add(id);
 		const command = statement.type === "command" ? statement : statement.childForFieldName("body");
-		if (!/^(?:echo|:|true|false)$/u.test(command?.childForFieldName("name")?.text ?? "")) break;
+		const name = command?.childForFieldName("name")?.text;
+		if (command && name === "bash" && command.childrenForFieldName("argument")[0]?.text === "-c") sites.add(command.id);
+		if (!/^(?:echo|:|true|false)$/u.test(name ?? "")) break;
+	}
+	return sites;
+}
+
+// 子 Bash 不继承普通绑定。首条命令的重定向先于命令本身执行。
+export function initialRedirectSites(statements: readonly SyntaxNode[]): Set<number> {
+	const first = statements.find(statement => statement.type !== "comment");
+	const sites = new Set<number>();
+	if (first?.type === "redirected_statement" && first.childForFieldName("body")?.type === "command") {
+		const redirect = first.childrenForFieldName("redirect")[0];
+		if (redirect?.type === "file_redirect") sites.add(redirect.id);
 	}
 	return sites;
 }
@@ -49,8 +62,11 @@ function scalar(source: string, context: BashAnalysisContext): string | undefine
 export function singleField(node: SyntaxNode, context: BashAnalysisContext): string | undefined {
 	if (!context.simpleSites?.has(node.id)) return undefined;
 	const value = scalar(node.text, context);
-	// 这些路径字符不含默认 IFS，也不引入文件名模式。
-	return value !== undefined && /^[\p{L}\p{M}\p{N}_./:@%+=,-]+$/u.test(value) ? value : undefined;
+	return value !== undefined && isPlainPathField(value) ? value : undefined;
+}
+
+export function isPlainPathField(value: string): boolean {
+	return /^[\p{L}\p{M}\p{N}_./:@%+=,-]+$/u.test(value);
 }
 
 function literal(source: string): string | undefined {

@@ -2,7 +2,7 @@ import path from "node:path";
 import type { ApprovalUnit } from "../../types.ts";
 import type { PowerShellWord } from "../../../syntax-tree/powershell.ts";
 import { filePath, IncompletePowerShellAnalysis } from "./locations.ts";
-import { choices, variable, type Binding, type Flow, type Scalar } from "./flow.ts";
+import { choices, guidDirectoryPrefix, type Binding, type Flow, type Scalar } from "./flow.ts";
 import { MAX_STRING_LENGTH } from "./interpolation.ts";
 
 interface PathResult {
@@ -31,7 +31,7 @@ function joinedPath(words: PowerShellWord[], args: Scalar[]): string | undefined
 }
 
 export function pathResult(name: string, words: PowerShellWord[], variants: Scalar[][], flow: Flow): PathResult | undefined {
-	if (name === "join-path" && flow.positions.every(([cwd]) => cwd !== undefined)) {
+	if (name === "join-path" && flow.positions.every(([cwd]) => typeof cwd === "string")) {
 		const paths = variants.map(args => joinedPath(words, args));
 		if (paths.every(p => p !== undefined)) return { output: { type: "string", values: choices(paths) } };
 		const child = words[1]?.expression;
@@ -46,8 +46,7 @@ export function pathResult(name: string, words: PowerShellWord[], variants: Scal
 	if (words.length !== 3 && !(words.length === 4 && option(2, "-path"))) return;
 	const index = words.length - 1, operand = words[index];
 	if (!operand || operand.expression?.type === "command_parameter") return;
-	const key = variable(operand.source);
-	const prefix = key?.scope === "local" && flow.locals.get(key.name)?.guidPrefix;
+	const prefix = guidDirectoryPrefix(operand.source, flow);
 	if (prefix) {
 		const guidPrefix = path.win32.normalize(prefix).replaceAll("\\", "/");
 		return { guidOperand: { index, prefix }, directories: [{ kind: "path", guidPrefix, value: `${guidPrefix}<guid:N>` }] };

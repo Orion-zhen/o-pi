@@ -1,6 +1,6 @@
 import { interpretCommand, type CommandView } from "./command-syntax.ts";
 import { matchCommand, type Match } from "./command-match.ts";
-import { matchesTargetPath, mayMatchWindowsPath } from "./path-match.ts";
+import { matchShellPath } from "./path-match.ts";
 import type {
 	ApprovalUnit,
 	ShellApprovalRequest,
@@ -55,12 +55,7 @@ export function collectShellFacts(
 		if (fact.match_all) {
 			for (const unit of request.units) add(unit, "match_all");
 		} else if (fact.path_globs) {
-			for (const unit of request.units) {
-				if (matchesTargetPath(unit.target, fact.path_globs)) add(unit, "path_globs");
-				else if (unit.target.kind === "path" && unit.target.unmapped && fact.path_globs.some(mayMatchWindowsPath)) {
-					add(unit, "path_globs", "possible");
-				}
-			}
+			for (const unit of request.units) add(unit, "path_globs", matchShellPath(unit.target, fact.path_globs));
 		}
 		for (const unit of request.units) if (unit.analysisFact === factId) add(unit, "analysis");
 		for (const matcher of fact.commands) {

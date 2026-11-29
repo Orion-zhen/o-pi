@@ -4,6 +4,7 @@ import picomatch from "picomatch";
 import { ConfigError } from "../../config/loader.ts";
 import { isFullyQualifiedPath } from "../../filesystem/kernel/access-policy.ts";
 import type { ApprovalUnit, NumericFileName, PathGlob } from "../types.ts";
+import type { Match } from "./command-match.ts";
 
 const globOptions = { dot: true, nonegate: true };
 
@@ -82,10 +83,46 @@ export function mayMatchGuidGlob({ directory, pattern, flavor }: PathGlob, prefi
 	return (first.startsWith(prefix) || prefix.startsWith(first)) && /^[0-9a-f]*$/iu.test(last.slice(-32)) && prefix.endsWith(last.slice(0, -32));
 }
 
-export function mayMatchWindowsPath({ directory, pattern }: PathGlob): boolean {
+/** 从文件名向上比较已知路径段。跨目录通配或复杂模式无法排除时保留可能命中。 */
+function matchPathSuffix(suffix: string, { directory, pattern, flavor }: PathGlob): Match {
+	const windows = (flavor ? path[flavor] : path).sep === "\\";
+	if (directory && pattern === "/") {
+		const candidate = windows ? directory.replaceAll("\\", "/").toLowerCase() : directory;
+		return candidate.endsWith(`/${windows ? suffix.toLowerCase() : suffix}`) ? "possible" : "none";
+	}
+	// 后缀不包含卷根。盘符或字面 UNC 根只能约束未知的前缀。
+	if (windows && !directory) pattern = pattern.replace(/^(?:[a-z]:|\/\/[\w.-]+\/[\w.$-]+)(?=\/)/iu, "");
+	if (!/^[\p{L}\p{M}\p{N}_. /*?-]+$/u.test(pattern) || pattern.endsWith("/")) return "possible";
+	const known = suffix.split("/"), parts = pattern.split("/");
+	for (let i = parts.length - 1; i >= 0; i--) {
+		const part = parts[i];
+		if (part === "**") return directory === undefined && i === 0 ? "definite" : "possible";
+		if (i === 0 && part === "" && directory === undefined && known.length) return "none";
+		const name = known.pop();
+		if (!part || part.includes("**") || name === undefined) break;
+		if (!picomatch(part, globOptions)(name)) return "none";
+	}
+	return "possible";
+}
+
+function mayMatchWindowsPath({ directory, pattern }: PathGlob): boolean {
 	if (directory !== undefined || pattern.startsWith("//") || /^[a-z]:\//iu.test(pattern)) return true;
 	// 单根模式只检查 Bash 路径。未锚定的 glob 也可能匹配挂载点背后的宿主目录。
 	return !pattern.startsWith("/") && !pattern.startsWith("skill://") && picomatch.scan(pattern).isGlob;
+}
+
+export function matchShellPath(target: ApprovalUnit["target"], patterns: PathGlob[]): Match {
+	if (target.kind === "path-suffix") {
+		let result: Match = "none";
+		for (const glob of patterns) {
+			const match = matchPathSuffix(target.value, glob);
+			if (match === "definite") return match;
+			if (match === "possible") result = match;
+		}
+		return result;
+	}
+	if (matchesTargetPath(target, patterns)) return "definite";
+	return target.kind === "path" && target.unmapped && patterns.some(mayMatchWindowsPath) ? "possible" : "none";
 }
 
 export function matchesTargetPath(target: ApprovalUnit["target"], patterns: PathGlob[]): boolean {

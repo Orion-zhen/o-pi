@@ -21,15 +21,14 @@ export function containsDynamicShellNode(root: SyntaxNode): boolean {
 
 interface ShellWordOptions {
 	ansiQuotes?: boolean;
-	allowUnquotedExpansion?: boolean;
 	allowGlob?: boolean;
 	resolveHome?: () => string | undefined;
-	resolveExpansion?: (source: string, start: number, prefix: string) => { value: string; end: number } | undefined;
+	resolveExpansion?: (source: string, start: number, prefix: string, quoted: boolean) => { value: string; end: number } | undefined;
 }
 
 /** 解码单个 Shell word。引号与转义共用一套规则，动态展开由调用方提供。 */
-export function decodeShellWord(source: string, options: ShellWordOptions = {}): string | undefined {
-	let result = "";
+export function expandShellWord(source: string, options: ShellWordOptions): { value: string; glob: boolean; expansions: number } | undefined {
+	let result = "", glob = false, expansions = 0;
 	let quote: "'" | "\"" | undefined;
 	for (let index = 0; index < source.length; index += 1) {
 		const character = source.charAt(index);
@@ -56,6 +55,7 @@ export function decodeShellWord(source: string, options: ShellWordOptions = {}):
 			continue;
 		}
 		if (character === "$") {
+			expansions++;
 			if (options.ansiQuotes && quote === undefined && source[index + 1] === "'") {
 				const ansi = /^\$'((?:[^'\\]|\\[abefnrtv\\'"])*)'/u.exec(source.slice(index));
 				if (!ansi || ansi[1] === undefined) return;
@@ -64,15 +64,17 @@ export function decodeShellWord(source: string, options: ShellWordOptions = {}):
 				index += ansi[0].length - 1;
 				continue;
 			}
-			if (quote === undefined && options.allowUnquotedExpansion !== true) return undefined;
-			const expansion = options.resolveExpansion?.(source, index, result);
-			if (expansion === undefined) return undefined;
+			const expansion = options.resolveExpansion?.(source, index, result, quote !== undefined);
+			if (!expansion) return undefined;
 			result += expansion.value;
 			index = expansion.end;
 			continue;
 		}
 		if (character === "`") return undefined;
-		if (quote === undefined && (character === "*" || character === "?" || character === "[") && options.allowGlob !== true) return undefined;
+		if (quote === undefined && (character === "*" || character === "?" || character === "[")) {
+			if (!options.allowGlob) return undefined;
+			glob = true;
+		}
 		if (quote === undefined && character === "{") {
 			const group = /^\{[\w./-]*\}/u.exec(source.slice(index))?.[0];
 			if (!group || group.includes("..")) return;
@@ -87,5 +89,9 @@ export function decodeShellWord(source: string, options: ShellWordOptions = {}):
 		}
 		result += character;
 	}
-	return quote === undefined ? result : undefined;
+	return quote === undefined ? { value: result, glob, expansions } : undefined;
+}
+
+export function decodeShellWord(source: string): string | undefined {
+	return expandShellWord(source, {})?.value;
 }

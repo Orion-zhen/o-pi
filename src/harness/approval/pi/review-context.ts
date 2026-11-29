@@ -1,6 +1,6 @@
 import type { NestedToolCallRecord } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { approvalItemReason, approvalText } from "../presentation.ts";
+import { approvalItemReason, approvalTarget } from "../presentation.ts";
 import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
 
 export const DENIED_ENTRY = "approval-gate:denied";
@@ -87,7 +87,7 @@ export function reviewContext(branch: readonly SessionEntry[], currentId: string
 		: `<${item.role}>${text(item.body)}</${item.role}>`);
 	const args = "units" in request ? { command: request.detail.command } : request.tool === "webfetch" ? { url: request.detail.url, scope: request.detail.scope } : request.detail;
 	const findings = decision.items.map(item => {
-		const target = "units" in request ? approvalText(item.unit.target.value) : item.unit.target.value;
+		const target = "units" in request ? approvalTarget(request, item.unit) : item.unit.target.value;
 		return `<gate_finding>${json({ action: item.unit.action, target, reason: approvalItemReason(item) })}</gate_finding>`;
 	});
 	return ["<history>", ...lines, "</history>", `<pending_call tool="${request.tool}" cwd="${text(request.cwd).replaceAll('"', "&quot;")}">`, `<args>${json(args)}</args>`,

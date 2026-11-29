@@ -121,11 +121,11 @@ it.each([
 	['if test -n "$X"; then op=printf; else op=echo; fi; "$op" ok | cat', "ask"],
 	['if test -n "$X"; then script="echo ok"; else script="git push"; fi; bash -c "$script"', "ask"],
 	['if test -n "$X"; then out=a; fi; echo >"$out"', "ask"],
-	['if test -n "$X"; then out=a; else out=b; fi; echo >$out', "ask"],
+	['if test -n "$X"; then out=a; else out=b; fi; echo >$out', process.platform === "win32" ? "ask" : "allow"],
 	['if test -n "$X"; then out=a; else out=b; fi; read out <input; echo >"$out"', "ask"],
 	['if test -n "$X"; then out=a; else out=b; fi & echo >"$out"', "ask"],
 	['if test -n "$X"; then out=a; else out=b; fi | cat; echo >"$out"', "ask"],
-	['read unknown; cd "$unknown" && echo >file', "ask"],
+	['read unknown; cd "$unknown" && echo >file', process.platform === "win32" ? "ask" : "allow"],
 	['if test -n "$X"; then script="echo a"; else script="echo b"; fi; bash -c "$script"', "allow"],
 	[`case "$X" in ${Array.from({ length: 8 }, (_, i) => `${i}) out=${i};;`).join(" ")} *) out=other;; esac; echo >"$out"`, "ask"],
 ] as const)("按可能的分支判定: %s", async (command, kind) => {

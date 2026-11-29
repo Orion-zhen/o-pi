@@ -59,7 +59,8 @@ export function changesCommandBindings(name: string, args: Scalar[]): boolean {
 export function writesSessionState(name: string, args: Scalar[], flow: Flow): boolean {
 	const cmd = name.slice(name.lastIndexOf("\\") + 1);
 	return /^(?:(?:set|new|remove|clear)-variable|sv|set|nv|rv|clv)$/u.test(cmd)
-		|| providerWriters.has(cmd) && (flow.positions.some(([cwd]) => cwd === undefined)
+		|| /^(?:new-psdrive|remove-psdrive|ndr|rdr|mount)$/u.test(cmd)
+		|| providerWriters.has(cmd) && (flow.positions.some(([cwd]) => typeof cwd !== "string")
 			|| args.some(a => a === undefined || /(?:^|\\|::)(?:env|variable):/iu.test(a)));
 }
 
@@ -86,7 +87,7 @@ export function temporaryCommand(name: string, args: Scalar[], words: PowerShell
 		if (!directories || env.values.keys().some(k => gitScopeVariable.test(k)) || assigned.keys().some(k => gitScopeVariable.test(k))) return false;
 		let dirs = positions.map(p => p[0]);
 		for (const dest of directories) dirs = dirs.map(dir => filePath(dest, dir));
-		return dirs.every(dir => dir !== undefined && env.site.isTemporaryPath(dir));
+		return dirs.every(dir => typeof dir === "string" && env.site.isTemporaryPath(dir));
 	}
 	if (name !== "remove-item") return false;
 	const operands = args.filter((a, i) => words[i]?.expression?.type !== "command_parameter" || !/^-(?:force|recurse|path|literalpath)$/iu.test(a));

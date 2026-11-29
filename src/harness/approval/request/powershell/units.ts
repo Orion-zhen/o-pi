@@ -1,8 +1,11 @@
 import type { PowerShellRedirectTarget } from "../../../syntax-tree/powershell.ts";
 import type { ApprovalUnit, ShellPipeline } from "../../types.ts";
+import { rulePath } from "../path.ts";
+import { directoryVariableSuffix, pidRedirectName } from "./interpolation.ts";
+import { unwrap } from "./values.ts";
 import { wordValues } from "./commands.ts";
-import { choices, type Environment, type Flow } from "./flow.ts";
-import { filePath, IncompletePowerShellAnalysis } from "./locations.ts";
+import type { Environment, Flow } from "./flow.ts";
+import { CHOICE_LIMIT, filePath, IncompletePowerShellAnalysis, relativeFileSuffix, unknownFileDirectory, type Location } from "./locations.ts";
 
 interface Input { code: string; flow: Flow; depth: number }
 export type ScriptInput = Input & { kind: "final-script" | "script" };
@@ -23,12 +26,35 @@ export function pushUnit(state: AnalysisState, unit: ApprovalUnit): void {
 }
 
 export function writeRedirect(word: PowerShellRedirectTarget, flow: Flow, depth: number, state: AnalysisState): void {
-	const targets = word.value?.startsWith("skill://") ? [word.value]
-		: choices(wordValues(word, flow, state.env).flatMap(value => flow.positions.map(([cwd]) => filePath(value, cwd))));
-	const temporary = depth === 0 && !flow.uncertain && targets.every(p => p !== undefined && state.env.site.isTemporaryPath(p));
+	const { site } = state.env;
+	const expr = word.value === undefined && word.expression && !flow.uncertain ? unwrap(word.expression) : undefined;
+	const pid = expr && pidRedirectName(expr, flow, state.env);
+	const values = pid?.paths ?? wordValues(word, flow, state.env);
+	const allowSuffix = !pid && !flow.uncertain && site.pathApi.sep === "\\";
+	const variableSuffix = allowSuffix && expr && values.includes(undefined) ? directoryVariableSuffix(expr, flow) : undefined;
+	function resolve(value: string | undefined, cwd: Location[0]): ApprovalUnit["target"] | undefined {
+		const path = word.value?.startsWith("skill://") ? word.value : filePath(value, cwd);
+		if (path === undefined) {
+			const suffix = value === undefined ? variableSuffix : allowSuffix && cwd === unknownFileDirectory ? relativeFileSuffix(value) : undefined;
+			return suffix ? { kind: "path-suffix", value: suffix } : undefined;
+		}
+		if (!pid) return { kind: "path", value: path };
+		const directory = rulePath(site.pathApi.dirname(path), site.pathApi);
+		// UNC 共享名属于路径根，不是文件名。
+		if (directory.includes("<number>")) return;
+		return { kind: "path", value: path, directory, numericName: pid.numericName };
+	}
+	const unique = new Map<string | undefined, ApprovalUnit["target"] | undefined>();
+	for (const value of values) for (const [cwd] of flow.positions) {
+		const target = resolve(value, cwd);
+		unique.set(target && `${target.kind}\0${target.value}`, target);
+		if (unique.size > CHOICE_LIMIT) throw new IncompletePowerShellAnalysis();
+	}
+	const targets = [...unique.values()];
+	const temporary = depth === 0 && !flow.uncertain && targets.every(t => t?.kind === "path" && site.isTemporaryPath(t.value));
 	for (const target of targets) {
 		pushUnit(state, { action: "write_redirect", ...(depth === 0 && { source: word.source }), remember: false,
 			...(target === undefined ? { target: { kind: "command", value: word.source }, analysisFact: "shell.run-opaque-input", analysisNote: "Unresolved redirection target." }
-				: { target: { kind: "path", value: target } }), ...(temporary && { effect_scope: "temporary" }) });
+				: { target }), ...(temporary && { effect_scope: "temporary" }) });
 	}
 }

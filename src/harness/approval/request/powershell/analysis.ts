@@ -9,7 +9,7 @@ import { pathResult } from "./queries.ts";
 import { fileRead } from "./file-read.ts";
 import { bindFunction, collectFunctions, declareFunction, visibleFunctions } from "./functions.ts";
 import { CHOICE_LIMIT, filePath, IncompletePowerShellAnalysis, locationChange, locations, type Location } from "./locations.ts";
-import { assign, fork, invalidate, merge, variable, type Binding, type Flow, type Scalar } from "./flow.ts";
+import { assign, fork, guidDirectoryPrefix, invalidate, merge, variable, type Binding, type Flow, type Scalar } from "./flow.ts";
 import { INPUT_LIMIT, pushUnit, writeRedirect, type AnalysisState, type ScriptInput } from "./units.ts";
 import { conditionValue, dataMethod, loopValues, scalar, unwrap } from "./values.ts";
 
@@ -20,7 +20,8 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 	const { code: source } = input;
 	const { check } = tree.control;
 	const active = new Set<number>();
-	const processCwd = input.depth === 0 ? input.flow.positions[0]?.[0] : undefined;
+	const entryCwd = input.flow.positions[0]?.[0];
+	const processCwd = input.depth === 0 && typeof entryCwd === "string" ? entryCwd : undefined;
 
 	function describe(reason: string, start: number, end: number) {
 		const location = ` at ${source.slice(0, start).split("\n").length}:${start - source.lastIndexOf("\n", start - 1)}`;
@@ -110,9 +111,10 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		const codeInputs = { expression: new Set<string>(), child: new Set<string>(), "static-child": new Set<string>() };
 		let changesBindings = false;
 		const before = flow.positions;
+		const generatedDirectory = direct && guidDirectoryPrefix(args.at(-1)?.source, flow) !== undefined;
 		let changesState = !literalName || operator === ".", stays = false, allTemporary = !input.depth && simple && node.parent?.text.trim() === node.text.trim();
 		for (const key of keys) {
-			if (/[/\\:]/u.test(key) && flow.positions.some(([cwd]) => cwd === undefined) && filePath(key, undefined) === undefined) reason ??= describe("Unresolved executable path", name.start, name.end);
+			if (/[/\\:]/u.test(key) && flow.positions.some(([cwd]) => typeof cwd !== "string") && filePath(key, undefined) === undefined) reason ??= describe("Unresolved executable path", name.start, name.end);
 			const { bodies: definitions, definite } = visibleFunctions(key, flow.functions);
 			const local = definitions.length === 1 && definite && !flow.uncertain;
 			changesBindings ||= definitions.length > 0 && !local;
@@ -139,7 +141,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 					reason ??= describe("Command bindings may change", name.start, name.end);
 				}
 				changesBindings ||= key.endsWith(".ps1") || /(?:^|\\)update-typedata$/u.test(key);
-				const next = locationChange(key, values, flow.positions);
+				const next = locationChange(key, values, before, generatedDirectory);
 				if (next) movements.push(...next);
 				else stays = true;
 				changesState ||= code?.mode === "expression" || writesSessionState(key, values, flow);

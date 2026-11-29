@@ -1,6 +1,6 @@
 import { IncompleteBashAnalysis, UNKNOWN_DIRECTORY, UNSET, readVariable, type BashAnalysisContext, type KnownValue, type ResolvedShellValue } from "./branches.ts";
-import { decodeShellWord } from "../../../syntax-tree/bash.ts";
-
+import { expandShellWord } from "../../../syntax-tree/bash.ts";
+import { isPlainPathField } from "./simple-expansion.ts";
 import type { ShellArg, NumericFileName } from "../../types.ts";
 import { NUMERIC_FIELD } from "./syntax.ts";
 import { isUnmappedBashPath, normalizeTargetPath, rulePath } from "../path.ts";
@@ -11,6 +11,7 @@ export const TEMPORARY_FILE_PATH = "\0temporary-file";
 const TEMPORARY_PATH_DISPLAY = "<temporary>";
 export const MAX_EXPANDED_FIELDS = 4096;
 export const MAX_BINDING_LENGTH = 65536;
+export const DEFAULT_IFS = " \t\n";
 
 type PathContext = Pick<BashAnalysisContext, "pathApi" | "isTemporaryPath">;
 type Variables = BashAnalysisContext["variables"];
@@ -158,25 +159,35 @@ export function displayTemporaryPath(value: string): string {
 		: value;
 }
 
+export type WordUse = "argument" | "pattern" | "assignment" | "redirect" | "numeric-redirect";
+
 export function resolveShellToken(
 	source: string,
 	context: BashAnalysisContext,
-	allowUnquotedExpansion: boolean,
-	allowGlob: boolean,
+	use: WordUse,
 ): ResolvedShellValue | undefined {
 	let temporary = false;
 	let fileDirectory: string | undefined;
 	const tilde = source.startsWith("~");
 	// 赋值右侧的冒号还可能引入另一个波浪号展开。
-	if (tilde && (allowUnquotedExpansion && source.includes(":~") || /[<>()]/u.test(source))) return undefined;
-	const result = decodeShellWord(source, {
-		allowUnquotedExpansion,
+	if (tilde && (use === "assignment" && source.includes(":~") || /[<>()]/u.test(source))) return undefined;
+	const redirect = use === "redirect" || use === "numeric-redirect";
+	const plainPaths = use === "redirect" && context.plainBindings && context.pathApi.sep === "/";
+	const defaultIFS = use === "numeric-redirect" || redirect && context.plainBindings && plainParameter("IFS", context)?.value === DEFAULT_IFS;
+	let bare = false;
+	const decoded = expandShellWord(source, {
 		ansiQuotes: context.bash,
-		allowGlob: allowGlob && !tilde,
+		allowGlob: use !== "argument" && !tilde,
 		resolveHome: () => absoluteHome(context),
-		resolveExpansion(text, start, prefix) {
-			const expansion = resolveVariableExpansion(text, start, context);
-			if (expansion === undefined) return undefined;
+		resolveExpansion(text, start, prefix, quoted) {
+			if (!quoted && use !== "assignment" && !defaultIFS) return;
+			const unknown = plainPaths && quoted && !prefix ? UNKNOWN_DIRECTORY : undefined;
+			const expansion = resolveVariableExpansion(text, start, context, unknown);
+			if (!expansion) return;
+			if (!quoted && redirect) {
+				bare = true;
+				if (expansion.value.value !== NUMERIC_FIELD && !(plainPaths && isPlainPathField(expansion.value.value))) return;
+			}
 			if (expansion.value.temporary || expansion.value.fileDirectory !== undefined) {
 				if (prefix.length > 0 || temporary) return undefined;
 				temporary = true;
@@ -185,7 +196,11 @@ export function resolveShellToken(
 			return { value: expansion.value.value, end: expansion.end };
 		},
 	});
-	if (result === undefined) return undefined;
+	if (!decoded) return;
+	const { value: result, glob } = decoded;
+	if (bare && (glob || tilde && source.includes(":~"))) return;
+	if (result.startsWith(UNKNOWN_DIRECTORY.value) && (decoded.expansions !== 1 || glob)) return;
+	if (redirect && glob && isUnmappedBashPath(result, context.pathApi)) return;
 	if (result.includes(NUMERIC_FIELD)) {
 		return fileDirectory !== undefined || isSyntheticTemporaryValue(result) ? undefined : { value: result, temporary: false };
 	}
@@ -203,31 +218,24 @@ function resolveVariableExpansion(
 	source: string,
 	start: number,
 	context: BashAnalysisContext,
+	unknownScalar: ResolvedShellValue | undefined,
 ): { value: ResolvedShellValue; end: number } | undefined {
-	const next = source[start + 1];
-	if (next === "{") {
-		const end = source.indexOf("}", start + 2);
-		if (end < 0) return undefined;
-		const expression = source.slice(start + 2, end);
-		const match = expression.match(/^([A-Za-z_][A-Za-z0-9_]*|[0-9]+)(.*)$/u);
-		const name = match?.[1];
-		const modifier = match?.[2];
-		if (name === undefined || modifier === undefined) return undefined;
-		if (modifier.includes("{") || modifier.includes("\\")) return undefined;
-		const stored = variableValue(name, context);
-		const index = /^\[(0|[1-9]\d*)\]$/u.exec(modifier)?.[1];
-		if (index !== undefined && stored && stored !== UNSET && stored.elements) {
-			const item = stored.elements[Number(index)];
-			return item === undefined ? undefined : { value: shellArgumentValue(item), end };
-		}
-		const value = parameterValue(stored, modifier, context);
-		return value === undefined ? undefined : { value, end };
+	const pattern = source[start + 1] === "{" ? /^\$\{([A-Za-z_]\w*|\d+|[$?])(.*?)\}/u : /^\$([A-Za-z_]\w*|[0-9$?])/u;
+	const match = pattern.exec(source.slice(start));
+	const name = match?.[1];
+	if (!match || !name) return;
+	const end = start + match[0].length - 1;
+	const modifier = match[2] ?? "";
+	if (name === "$" || name === "?") return modifier ? undefined : { value: shellArgumentValue(NUMERIC_FIELD), end };
+	if (modifier.includes("{") || modifier.includes("\\")) return;
+	const stored = variableValue(name, context);
+	const index = /^\[(0|[1-9]\d*)\]$/u.exec(modifier)?.[1];
+	if (index !== undefined && stored && stored !== UNSET && stored.elements) {
+		const item = stored.elements[Number(index)];
+		return item === undefined ? undefined : { value: shellArgumentValue(item), end };
 	}
-	const match = source.slice(start + 1).match(/^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9])/u);
-	const name = match?.[0];
-	if (name === undefined) return undefined;
-	const value = plainParameter(name, context);
-	return value === undefined ? undefined : { value, end: start + name.length };
+	const value = parameterValue(stored, modifier, context) ?? (!modifier && !/^\d/u.test(name) ? unknownScalar : undefined);
+	return value === undefined ? undefined : { value, end };
 }
 
 function variableValue(name: string, context: BashAnalysisContext): KnownValue | undefined {

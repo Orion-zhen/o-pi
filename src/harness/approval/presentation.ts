@@ -88,7 +88,8 @@ export function hasSensitiveEnvironment(request: ShellApprovalRequest): boolean 
 
 export function approvalTarget(request: ShellApprovalRequest, unit: ApprovalUnit, reveal = false): string {
 	// 嵌套脚本可能来自启动变量，隐藏时只展示原始输入。
-	return approvalText(!reveal && hasSensitiveEnvironment(request) ? unit.source ?? request.detail.command : unit.target.value);
+	if (!reveal && hasSensitiveEnvironment(request)) return approvalText(unit.source ?? request.detail.command);
+	return approvalText(unit.target.kind === "path-suffix" ? `<unknown-dir>/${unit.target.value}` : unit.target.value);
 }
 
 export type ApprovalVariable = { name: string } & ({ kind: "value"; value: string } | { kind: "hidden" | "unset" });

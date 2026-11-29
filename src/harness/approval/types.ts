@@ -10,6 +10,7 @@ export interface NumericFileName {
 }
 
 type ApprovalTarget =
+	| { kind: "path-suffix"; value: string }
 	| {
 		kind: "command";
 		/** 用于展示和精确批准匹配的规范值。 */

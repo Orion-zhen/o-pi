@@ -11,10 +11,10 @@ export function recordAssignment(node: SyntaxNode, context: BashAnalysisContext)
 	const lhs = requiredField(node, "name");
 	const name = lhs.type === "subscript" ? requiredField(lhs, "name").text : lhs.text;
 	if (gitScopeVariable.test(name)) context.gitEnvKnown = false;
+	if (lhs.type !== "variable_name" || name !== "IFS" && !isOrdinaryVariable(name)) { context.variables.delete(name); return; }
 	const rhs = node.childForFieldName("value");
 	const append = node.children.some(c => c.type === "+=");
 	const old = append && context.plainBindings ? plainParameter(name, context) : undefined;
-	if (lhs.type !== "variable_name" || ["RANDOM", "BASHPID", "PPID", "UID", "EUID"].includes(name)) { context.variables.delete(name); return; }
 	if (rhs?.type === "array") {
 		const elements = rhs.namedChildren.filter(n => n.type !== "comment").map(n =>
 			["word", "number", "raw_string", "string", "concatenation", "ansi_c_string"].includes(n.type) && !n.text.startsWith("[") ? resolveShellWord(n, context)?.value : undefined);
@@ -24,7 +24,7 @@ export function recordAssignment(node: SyntaxNode, context: BashAnalysisContext)
 		} else context.variables.delete(name);
 		return;
 	}
-	const value = rhs ? resolveShellWord(rhs, context, true, true) : shellArgumentValue("");
+	const value = rhs ? resolveShellWord(rhs, context, "assignment") : shellArgumentValue("");
 	if (value && !append) context.variables.set(name, value);
 	else if (old && value && !old.elements && !old.temporary && !old.value.includes("\0") && !value.value.includes("\0")) {
 		if (old.value.length + value.value.length > MAX_BINDING_LENGTH) throw new IncompleteBashAnalysis();

@@ -179,6 +179,33 @@ it("PowerShell 重定向到受保护文件时拒绝，无法确定写入目标�
 	expect(evaluateGatePolicy(await request("powershell", "Write-Output ok >> $log"), config, store).kind).toBe("ask");
 });
 
+it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件", async () => {
+	const site = remoteApprovalPaths({ paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" });
+	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+		protected: { action: "deny", reason: "保护报告", path_globs: ["C:/reports/run-314.log"] },
+	} } } }));
+	const config = await loadApprovalGateConfig({ platform: "win32", paths: path.win32, homeDirectory: "C:/Users/Dev", shell: { async readEnvironment() { return {}; } } });
+	const inspect = (command: string) => buildPowerShellApprovalRequest(command, { command, cwd: "C:/repo", env: { OUT: "C:/reports" } }, undefined, site);
+	const decide = (r: Awaited<ReturnType<typeof inspect>>) => evaluateGatePolicy(r, config, new SessionApprovalStore()).kind;
+	for (const command of ['Write-Output ok > "$env:OUT/run-$PID.log"', 'Write-Output ok >> "C:/reports/run-${pId}.log"', 'Write-Output ok >"C:/reports/run-$Pid.log"']) {
+		const r = await inspect(command);
+		expect(r.units.filter(u => u.action === "write_redirect")).toMatchObject([{ remember: false, target: {
+			kind: "path", value: "C:/reports/run-<number>.log", directory: "C:/reports", numericName: { prefix: "run-", suffix: ".log" },
+		} }]);
+		expect(decide(r)).toBe("deny");
+	}
+	for (const word of ['"D:/reports/run-$PID.log"', '"C:/reports/log-$PID.log"', "'C:/reports/run-$PID.log'", '"C:/reports/run-`$PID.log"']) {
+		expect(decide(await inspect(`Write-Output ok > ${word}`)), word).toBe("allow");
+	}
+	for (const word of ['"$unknown/run-$PID.log"', '"C:/reports/$PID/out.log"', '"run-$PID-$PID.log"', '"run-$PID*.log"', '"//server/share-$PID"']) {
+		expect(decide(await inspect(`Write-Output ok > ${word}`)), word).toBe("ask");
+	}
+	const mixed = await inspect('Set-Location $unknown; Write-Output ok > "run-$PID.log"');
+	expect(mixed.units.filter(u => u.action === "write_redirect")).toMatchObject([
+		{ target: { directory: "C:/repo" } }, { analysisFact: "shell.run-opaque-input" },
+	]);
+});
+
 it("PowerShell 批量脚本超出分析预算时必须询问且不可记忆", async () => {
 	const script = Array.from({ length: 300 }, (_, i) => `Get-FileHash 'artifacts/part-${i}.zip'`).join("\n");
 	const batch = await request("powershell", script), store = new SessionApprovalStore();

@@ -1,7 +1,7 @@
 import { gitScopeVariable } from "../../rules/command-syntax.ts";
 import { isOrdinaryVariable, seedStartupVariables, type StartupFacts } from "./startup.ts";
 import { expansionWrite, invalidateAssignedVariables, invalidateCommandState, literalTest, plainDeclaration, recordAssignment, traceableBlock, updateUnset } from "./bindings.ts";
-import { selectedCaseBody, simpleExpansionSites } from "./simple-expansion.ts";
+import { initialRedirectSites, selectedCaseBody, simpleExpansionSites } from "./simple-expansion.ts";
 import { TREE_SITTER_LANGUAGES } from "../../../syntax-tree/grammars.ts";
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../../../syntax-tree/parser.ts";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
@@ -9,13 +9,13 @@ import type { ApprovalUnit, ShellArgv, ShellPipeline } from "../../types.ts";
 import {
 	commandUnit,
 	dynamicCommandUnit,
-	redirectUnits,
 	resolveShellWord,
 	type CommandFacts,
 } from "./command.ts";
+import { redirectUnits } from "./redirect.ts";
 import { UNKNOWN_DIRECTORY, IncompleteBashAnalysis, cloneContext, contextsForReads, joinPaths, joinDirectories,
 	type Directories, type BashAnalysisContext, type ResolvedShellValue } from "./branches.ts";
-import { allDefined, isPositionalVariable, positionalValues, restorePositionalVariables, setPositionalVariables, shellArgumentValue } from "./state.ts";
+import { DEFAULT_IFS, allDefined, isPositionalVariable, positionalValues, restorePositionalVariables, setPositionalVariables, shellArgumentValue } from "./state.ts";
 import { NUMERIC_FIELD, requiredField, staticSudoCommand, walkNamedNodes, walkCurrentScope } from "./syntax.ts";
 
 const MAX_BASH_UNITS = 256;
@@ -39,7 +39,7 @@ type Paths = BashAnalysisContext[];
 
 const BASH_NUMBERS = ["RANDOM", "BASHPID", "PPID", "UID", "EUID"];
 function initialVariables(bash: boolean): Map<string, ResolvedShellValue> {
-	return new Map(bash ? BASH_NUMBERS.map((name) => [name, { value: NUMERIC_FIELD, temporary: false }]) : []);
+	return new Map(bash ? BASH_NUMBERS.map((name) => [name, shellArgumentValue(NUMERIC_FIELD)]) : []);
 }
 
 export type BashRuntime = Pick<BashAnalysisContext, "bash" | "pathApi" | "isTemporaryPath">;
@@ -53,14 +53,16 @@ export async function analyzeBashScript(
 	{ bash, pathApi, isTemporaryPath }: BashRuntime,
 ): Promise<{ askpassCommand: string | undefined } | undefined> {
 	const canNarrow = startup !== undefined && bash;
+	const variables = initialVariables(bash);
+	if (canNarrow) variables.set("IFS", shellArgumentValue(DEFAULT_IFS));
 	try {
 		const askpassCommand = await analyzeScript(script, {
 			functionNames: new Set(), definitions: new Map(), plainBindings: canNarrow, bash,
 			pathApi, isTemporaryPath, cwd: [{ value: cwd, temporary: isTemporaryPath(cwd) }],
-			variables: initialVariables(bash), exitTrap: undefined,
+			variables, exitTrap: undefined,
 			gitEnvKnown: startup !== undefined && !Object.keys(startup.env).some(name => gitScopeVariable.test(name)),
 			...(startup && { usedEnvironment: startup.used }),
-		}, 0, output, undefined, startup && { ...startup, canNarrow, inspectSudo });
+		}, 0, output, startup ? { startup: { ...startup, canNarrow, inspectSudo } } : {});
 		return { askpassCommand };
 	} catch (error) {
 		if (error instanceof IncompleteBashAnalysis || error instanceof SyntaxAnalysisTimeoutError) return;
@@ -70,7 +72,11 @@ export async function analyzeBashScript(
 
 async function analyzeScript(
 	script: string, entry: BashAnalysisContext, depth: number, output: Pick<BashAnalysisState, "units" | "pipelines" | "signal">,
-	inherited?: Pick<BashAnalysisState, "functions" | "attributedDeclarations">, startup?: StartupFacts & { canNarrow: boolean; inspectSudo: boolean },
+	{ inherited, startup, cleanChild }: {
+		inherited?: Pick<BashAnalysisState, "functions" | "attributedDeclarations">;
+		startup?: StartupFacts & { canNarrow: boolean; inspectSudo: boolean };
+		cleanChild?: boolean;
+	},
 ): Promise<string | undefined> {
 	if (script.includes("\0") || depth > MAX_NESTED_SHELL_DEPTH) throw new IncompleteBashAnalysis();
 	const document = await parseSyntaxTree(BASH_GRAMMAR, script, output.signal);
@@ -87,7 +93,8 @@ async function analyzeScript(
 		const context = {
 			...entry,
 			functionNames: new Set([...entry.functionNames, ...state.functions.keys()]),
-			simpleSites: startup?.canNarrow ? simpleExpansionSites(document.root.namedChildren, document.control.check, entry.pathApi.sep === "/") : undefined,
+			simpleSites: startup?.canNarrow ? simpleExpansionSites(document.root.namedChildren, document.control.check, entry.pathApi.sep === "/")
+				: cleanChild ? initialRedirectSites(document.root.namedChildren) : undefined,
 		};
 		if (startup) seedStartupVariables(document.root, document.control.check, context.variables, startup.env);
 		const paths = await analyzeNode(document.root, [context], state, document.control.check);
@@ -249,7 +256,8 @@ async function analyzeCommand(
 			exitTrap: undefined,
 		};
 		setPositionalVariables(nestedContext.variables, command.nestedShell.args);
-		await analyzeScript(command.nestedShell.script, nestedContext, state.depth + 1, state);
+		const cleanChild = context.simpleSites?.has(node.id) === true && !context.functionNames.has("bash");
+		await analyzeScript(command.nestedShell.script, nestedContext, state.depth + 1, state, { cleanChild });
 	}
 	await analyzeEmbeddedShell(node, context, state, check);
 	handleExitTrap(command.invoked, context);
@@ -380,10 +388,10 @@ async function analyzeForStatement(
 	const words = node.childrenForFieldName("value");
 	for (const word of words) await analyzeEmbeddedShell(word, context, state, check);
 	const values = !words.length && !node.children.some(n => n.type === "in") ? positionalValues(context)?.map(shellArgumentValue) : words.map(word => resolveShellWord(word, context));
-	if (!values || !allDefined(values)) {
+	if (values?.length === 0) return [context];
+	if (!values || !allDefined(values) || variable !== "IFS" && !isOrdinaryVariable(variable)) {
 		return analyzeUncertainLoop(node, [body], context, state, check);
 	}
-	if (!values.length) return [context];
 	if (traceableBlock(body, context, check) && isOrdinaryVariable(variable)) {
 		let paths = [cloneContext(context)];
 		for (const value of values) {
@@ -562,7 +570,7 @@ async function analyzeExitTraps(paths: Paths, state: BashAnalysisState): Promise
 	for (const context of paths) {
 		const action = context.exitTrap;
 		if (action === undefined) continue;
-		await analyzeScript(action, { ...context, exitTrap: undefined }, state.depth + 1, state, state);
+		await analyzeScript(action, { ...context, exitTrap: undefined }, state.depth + 1, state, { inherited: state });
 	}
 }
 

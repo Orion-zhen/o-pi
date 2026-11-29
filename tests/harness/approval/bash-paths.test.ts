@@ -41,11 +41,18 @@ it.each([
 	'readonly out=locked; unset out; echo >"${out:-report.log}"', 'unset RANDOM; echo >"log-$RANDOM"', 'RANDOM=42; echo >"log-$RANDOM"',
 	'sh -c \'echo >"$RANDOM.log"\'', 'set -- a b; set -- x; echo >"$2"', 'set -- a b; read count; shift "$count"; echo >"$1"',
 	'set -- *.log last; echo >"$2"', 'set -- a; f() { echo >"$1"; }; f',
+])("不能证明文件名时仍审批: %s", async (script) => {
+	expect(decide(await bashRequest(script)).kind).toBe("ask");
+});
+
+it.each([
 	'read CDPATH; cd build; echo >report.log', 'cd ./build-*; echo >report.log', 'cd ./build; popd; echo >report.log',
 	'while test -n "$more"; do cd ./build; done; echo >report.log',
 	'cd ./a; cd ./b; cd ./c; cd ./d; echo >report.log',
-])("不能证明取值时仍审批: %s", async (script) => {
-	expect(decide(await bashRequest(script)).kind).toBe("ask");
+])("工作目录未知时仍检查文件名规则: %s", async (script) => {
+	const r = await bashRequest(script);
+	expect(decide(r).kind).toBe(process.platform === "win32" ? "ask" : "allow");
+	expect(decide(r, withPathFact("/protected/report.log")).kind).toBe("ask");
 });
 
 it("测试日志重定向按 PID 文件名而非精确路径审批", async () => {
@@ -113,10 +120,11 @@ it("波浪号和无参数 cd 使用当前 HOME，失败路径保留原目录", a
 	}
 });
 
-it.each(['echo >~/a', 'cd && echo >a', 'unset HOME; echo >~/a', 'read HOME; cd && echo >a', 'echo >~user/a'])("HOME 不确定或波浪号指向其他用户时仍审批: %s", async (command) => {
+it.each(['echo >~/a', 'cd && echo >a', 'unset HOME; echo >~/a', 'read HOME; cd && echo >a', 'echo >~user/a'])("HOME 不确定时区分未知波浪号与相对写入: %s", async (command) => {
 	const env = command.startsWith("unset") || command.startsWith("read") ? { HOME: commandCwd } : {};
 	const request = await bashRequest(command, env);
-	expect(decide(request).kind).toBe("ask");
+	expect(decide(request).kind).toBe(process.platform !== "win32" && command.includes("cd &&") ? "allow" : "ask");
+	expect(decide(request, withPathFact("/protected/a")).kind).toBe("ask");
 });
 
 it.each([
@@ -133,11 +141,12 @@ it.each([
 });
 
 it("启动环境只参与初值判断，赋值、失效和 Shell 自有变量不回读快照", async () => {
+	const suffixAction = process.platform === "win32" ? "ask" : "allow";
 	for (const [command, action] of [
 		['echo >"$OUT/report"', "allow"], ['OUT=local; echo >"$OUT/report"', "allow"],
-		['read OUT; echo >"$OUT/report"', "ask"], ['source init.sh; echo >"$OUT/report"', "ask"],
-		['echo >"$SECONDS"', "ask"], [': "${OUT:=changed}"; echo >"$OUT/report"', "ask"],
-		['((OUT++)); echo >"$OUT/report"', "ask"], ['bash -c \'echo >"$OUT/report"\'', "ask"],
+		['read OUT; echo >"$OUT/report"', suffixAction], ['source init.sh; echo >"$OUT/report"', "ask"],
+		['echo >"$SECONDS"', "ask"], [': "${OUT:=changed}"; echo >"$OUT/report"', suffixAction],
+		['((OUT++)); echo >"$OUT/report"', suffixAction], ['bash -c \'echo >"$OUT/report"\'', "ask"],
 	] as const) {
 		const request = await bashRequest(command, { OUT: "initial", SECONDS: "initial" });
 		expect(decide(request).kind).toBe(action);

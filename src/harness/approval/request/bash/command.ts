@@ -1,4 +1,4 @@
-import path from "node:path";
+import type path from "node:path";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
 import type { ApprovalUnit, ShellArg, ShellArgv } from "../../types.ts";
 import { IncompleteBashAnalysis, UNKNOWN_DIRECTORY, UNSET, readVariable, joinDirectories,
@@ -8,18 +8,17 @@ import {
 	TEMPORARY_DIRECTORY_PATH,
 	TEMPORARY_FILE_PATH,
 	absoluteHome,
-	displayTemporaryPath,
 	isSyntheticTemporaryPath,
 	resolvePath,
-	resolvePathCandidates,
 	resolveShellToken,
 	positionalValues,
 	shellArgumentValue,
 	singleValue,
+	type WordUse,
 } from "./state.ts";
 import { temporaryGitDirectories } from "../../rules/command-syntax.ts";
 import { singleField } from "./simple-expansion.ts";
-import { NUMERIC_FIELD, commandWords, normalizeCommandNode, normalizeSource, shellWordSource } from "./syntax.ts";
+import { NUMERIC_FIELD, commandWords, normalizeCommandNode } from "./syntax.ts";
 
 const SHELL_PROGRAMS = new Set(["bash", "dash", "ksh", "sh", "zsh"]);
 const NO_OPTIONS_WITH_VALUE = new Set<string>();
@@ -240,12 +239,12 @@ function resolveCommand(node: SyntaxNode, context: BashAnalysisContext) {
 	let exactWords = true;
 	const values = words.map((word, index) => {
 		if (word.literal !== undefined) return { value: word.literal, field: word.literal };
-		const resolve = (allowGlob: boolean) => word.source === word.node.text
-			? resolveShellWord(word.node, context, false, allowGlob)
-			: resolveShellToken(word.source, context, false, allowGlob);
-		const exact = resolve(false);
+		const resolve = (use: "argument" | "pattern") => word.source === word.node.text
+			? resolveShellWord(word.node, context, use)
+			: resolveShellToken(word.source, context, use);
+		const exact = resolve("argument");
 		if (exact === undefined) exactWords = false;
-		const resolved = exact ?? (index > 0 ? resolve(true) : undefined);
+		const resolved = exact ?? (index > 0 ? resolve("pattern") : undefined);
 		if (resolved !== undefined) contextResolved = true;
 		if (!resolved || resolved.value.includes(NUMERIC_FIELD) || (resolved.fileDirectory !== undefined && !resolved.temporary)) {
 			// 简单双引号标量即使值未知也只占一个参数；"$@" 和裸展开没有这个保证。
@@ -265,48 +264,6 @@ function resolveCommand(node: SyntaxNode, context: BashAnalysisContext) {
 	const globVariant = values.some((word) => word.glob !== undefined)
 		? { ...facts, args: values.slice(1).map((word) => word.glob ?? word.value) } : undefined;
 	return { facts, invoked: { program: typeof program === "string" ? program : undefined, args }, globVariant, contextResolved, exactWords, fields };
-}
-
-export function redirectUnits(node: SyntaxNode, context: BashAnalysisContext): ApprovalUnit[] {
-	const operator = node.children.find((child) => !child.isNamed)?.text;
-	if (operator === undefined || !writesFile(operator, node)) return [];
-	const destination = node.childForFieldName("destination");
-	if (destination === null) return [dynamicRedirectUnit(node)];
-	if (destination.type === "process_substitution") return [];
-	const resolved = resolveShellWord(destination, context, false, true);
-	if (resolved === undefined || resolved.value === "") return [dynamicRedirectUnit(node)];
-	if (operator === ">&" && (resolved.value === "-" || /^\d+$/u.test(resolved.value))) return [];
-	if (context.pathApi.sep === "\\" && resolved.value.startsWith("/") && !resolved.value.startsWith("//") && !resolved.value.includes("\\")) {
-		// 未展开的文件名模式和数字占位符不能作为精确路径匹配。
-		if (resolved.value.includes("\0") || resolveShellWord(destination, context) === undefined) return [dynamicRedirectUnit(node)];
-		return [{ action: "write_redirect", target: { kind: "path", value: path.posix.resolve(resolved.value), unmapped: true }, remember: false }];
-	}
-	return context.cwd.flatMap((cwd) => resolvePathCandidates(resolved, cwd, context)).map((target) => target === undefined ? dynamicRedirectUnit(node) : {
-		action: "write_redirect",
-		target: {
-			kind: "path", value: displayTemporaryPath(target.value),
-			...(target.directory === undefined ? {} : { directory: target.directory }),
-			...(target.numericName === undefined ? {} : { numericName: target.numericName }),
-		},
-		...(target.temporary ? { effect_scope: "temporary" } : {}),
-		remember: target.directory === undefined,
-	});
-}
-
-function dynamicRedirectUnit(node: SyntaxNode): ApprovalUnit {
-	const value = normalizeSource(node.text);
-	return {
-		action: "write_redirect",
-		target: { kind: "command", value },
-		analysisFact: "shell.run-opaque-input",
-		remember: false,
-	};
-}
-
-function writesFile(operator: string, node: SyntaxNode): boolean {
-	if (operator === ">" || operator === ">>" || operator === ">|" || operator === "&>" || operator === "&>>") return true;
-	if (operator === ">&") return node.childForFieldName("descriptor") === null;
-	return false;
 }
 
 function commandEffectsStayTemporary(facts: CommandFacts, context: BashAnalysisContext, direct: boolean): boolean {
@@ -355,18 +312,16 @@ function commandOperands(args: string[]): string[] {
 export function resolveShellWord(
 	node: SyntaxNode,
 	context: BashAnalysisContext,
-	allowUnquotedExpansion = false,
-	allowGlob = false,
+	use: WordUse = "argument",
 ): ResolvedShellValue | undefined {
 	const field = singleField(node, context);
 	if (field !== undefined) return shellArgumentValue(field);
 	const temporary = temporaryPathAssignment(node, context);
 	if (temporary !== undefined) {
 		const quoted = node.text.startsWith("\"") && node.text.endsWith("\"");
-		return allowUnquotedExpansion || quoted ? temporary : undefined;
+		return use === "assignment" || quoted ? temporary : undefined;
 	}
-	const source = shellWordSource(node);
-	return source === undefined ? undefined : resolveShellToken(source, context, allowUnquotedExpansion, allowGlob);
+	return resolveShellToken(node.text, context, use);
 }
 
 function unwrapCommand(input: CommandFacts): CommandFacts {
