@@ -98,7 +98,7 @@ function expectFullscreenImageOrder(output: string): void {
 }
 
 describe("standalone opi CLI", () => {
-	it.each([["--version"], ["--help", "-ne"], ["--thinking", "invalid"], ["--session-id", "invalid"]])("保留 Pi 的参数和输出: %j", async (...args) => {
+	it.each([["--version"], ["--thinking", "invalid"], ["--session-id", "invalid"]])("保留 Pi 的参数和输出: %j", async (...args) => {
 		const original = exec(process.execPath, [piCli, ...args], { cwd, env, timeout: 15_000 });
 		original.child.stdin?.end();
 		const capture = async (promise: Promise<{ stdout: string | Buffer; stderr: string | Buffer }>) => promise.then(
@@ -106,6 +106,21 @@ describe("standalone opi CLI", () => {
 			(error: { stdout: string; stderr: string; code: number }) => ({ stdout: error.stdout, stderr: error.stderr, code: error.code }),
 		);
 		expect(await capture(run(args))).toEqual(await capture(original));
+	});
+
+	it("--help 同时列出 SSH 工作区和 Pi 的会话选项", async () => {
+		const { stdout } = await run(["--help"]);
+		expect(stdout).toContain("--ssh alias[:path]");
+		expect(stdout).toContain("--session-dir");
+	});
+
+	it("--export 将保存的会话导出为 HTML", async () => {
+		const session = path.join(temp.path, "export.jsonl");
+		const html = path.join(cwd, "export.html");
+		await run(["--offline", "--approve", "--session", session, "-p", "export fixture"]);
+		const result = await run(["--export", session, html]);
+		expect(result.stdout).toContain(`Exported to: ${html}`);
+		expect(await readFile(html, "utf8")).toMatch(/<!doctype html>/i);
 	});
 
 	it.each([true, false])("--agent-dir 在子命令前后都不开放包管理（前置：%s）", async (first) => {

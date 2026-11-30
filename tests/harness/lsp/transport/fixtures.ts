@@ -6,8 +6,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { StreamMessageReader, type Message } from "vscode-jsonrpc/node";
 
 import { analyzeCodeFile } from "../../../../src/harness/code-index/parser.ts";
-import { lspDocument, LspDocumentSession } from "../../../../src/harness/lsp/client/document-session.ts";
-import { lspOk, mockDocumentSessions } from "../mock-document-session.ts";
+import { lspDocument } from "../../../../src/harness/lsp/client/document-session.ts";
 import { LspClient } from "../../../../src/harness/lsp/client/client.ts";
 import { DiagnosticsLedger } from "../../../../src/harness/lsp/diagnostics/ledger.ts";
 import { LspManager } from "../../../../src/harness/lsp/manager/manager.ts";
@@ -94,7 +93,6 @@ export function createClientConfig(): LspConfig {
 			enabled: true,
 			max_wait_ms: 3000,
 			settle_ms: 150,
-			max_items: 8,
 			max_related_locations: 3,
 			min_severity: "warning",
 		},
@@ -108,7 +106,6 @@ export function directClient(
 	fake: FakeServer,
 	maxOpenDocuments = 64,
 	idleTimeoutMs?: number,
-	diagnostics = new DiagnosticsLedger(),
 ): LspClient {
 	const config = createClientConfig();
 	config.max_open_documents = maxOpenDocuments;
@@ -124,7 +121,7 @@ export function directClient(
 			{ languageId: "javascript", selectors: ["*.js"] },
 			{ languageId: "javascriptreact", selectors: ["*.jsx"] },
 		],
-	}, config, diagnostics, () => undefined);
+	}, config, new DiagnosticsLedger(), () => undefined);
 	fixture.directClients.push(client);
 	return client;
 }
@@ -166,40 +163,24 @@ export function diagnostic(message: string, line: number): Record<string, unknow
 }
 
 export async function queryManagerSymbols(manager: LspManager, root: string, query: string, signal?: AbortSignal) {
-	mockDocumentSessions();
-	vi.spyOn(LspClient.prototype, "documentSymbols").mockResolvedValue(lspOk([{
-		name: "target",
-		kind: 12,
-		range: { start: { line: 2, character: 0 }, end: { line: 2, character: 6 } },
-		selectionRange: { start: { line: 2, character: 0 }, end: { line: 2, character: 6 } },
-	}]));
-	vi.spyOn(LspDocumentSession.prototype, "incomingCalls").mockResolvedValue(lspOk([]));
-	vi.spyOn(LspDocumentSession.prototype, "references").mockResolvedValue(lspOk([]));
 	const analysis = await manager.codeAnalysis({
 		syntax: (document) => analyzeCodeFile(document.path, document.text),
 		root,
 		query,
-		targets: ["src/target.ts", "src/def.ts", "src/use.ts", "a.ts"].map((targetPath) => ({ path: targetPath, ranges: [] })),
+		targets: [{ path: "src/target.ts", ranges: [] }],
 		allowRelated: true,
 		limit: 8,
 		...(signal === undefined ? {} : { signal }),
 		async load(relativePath) {
 			return {
 				path: relativePath,
-				text: "\n\n      target\n",
+				text: "\n\nfunction target() {}\n",
 				hash: `hash:${relativePath}`,
 				filePath: path.join(root, relativePath),
 			};
 		},
 	});
-	return analysis?.results.flatMap(({ file }) => file === undefined ? [] : file.analysis.units.map((unit) => ({
-		path: file.analysis.path,
-		start_line: unit.startLine,
-		end_line: unit.endLine,
-		kind: unit.kind,
-		symbol: unit.name,
-		origin: "workspace-symbol" as const,
-	}))) ?? [];
+	return analysis?.results.flatMap(({ file }) => file?.analysis.units ?? []) ?? [];
 }
 
 export async function createManager(
@@ -255,12 +236,7 @@ export function createWorkspaceSymbolServer(
 	handler: MessageHandler,
 ): Promise<FakeServer> {
 	return createProtocolServer(fixture, {
-		capabilities: {
-			workspaceSymbolProvider: true,
-			documentSymbolProvider: true,
-			referencesProvider: true,
-			callHierarchyProvider: true,
-		},
+		capabilities: { workspaceSymbolProvider: true },
 		routes: { "workspace/symbol": handler },
 	});
 }

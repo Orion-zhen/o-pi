@@ -3,21 +3,19 @@ import type { AnalyzeCode, PrepareCodeAnalysis } from "../../code-index/types.ts
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import type { FileToolLimits } from "../limits.ts";
-import { fail, isFailed, type FailedResult, type ToolOutcome } from "../shared/result.ts";
+import { fail, isFailed, searchScopeFailure, type ToolOutcome } from "../shared/result.ts";
 import { GrepContentCache, type GrepContentCacheLease } from "./content-cache.ts";
 import { buildScopeInventory, type ScopeInventory } from "./inventory.ts";
-import { buildRankedRegions, semanticParsePriority } from "./local.ts";
+import { buildRankedRegions } from "./local.ts";
 import { packGrepResults } from "./packer.ts";
 import { createQueryPlan, type QueryPlan } from "./query-plan.ts";
 import { mergeGrepSkippedFiles } from "./skipped.ts";
-import { regionize } from "./regionizer.ts";
+import { completeAnalysis } from "./regionizer.ts";
 import { GrepDocuments } from "./documents.ts";
 import { GrepSyntax } from "./syntax.ts";
 import { analyzeSymbols } from "./symbol-analysis.ts";
-import { scanInventoryText } from "./text-scanner.ts";
+import { scanInventoryText, type TextScanStats } from "./text-scanner.ts";
 import type { GrepParams, GrepScopeError, GrepStats, GrepSuccess } from "./types.ts";
-
-type GrepSkippedStats = NonNullable<GrepSuccess["stats"]["skipped_files"]>;
 
 export interface GrepCommandContext {
 	readonly filesystem: WorkspaceFileSystem;
@@ -89,32 +87,22 @@ export class GrepTool {
 			documents,
 		});
 		if (isFailed(scanned)) return scanned;
-		const analysisFiles = semanticParsePriority(inventory, scanned);
-		const analyzed = await analyzeSymbols(plan, documents, scanned, analysisFiles.map((file) => file.path), context);
-		if (isFailed(analyzed)) return analyzed;
-		const syntaxPaths = new Set(analyzed.syntaxPaths);
-		const regionized = await regionize(documents, scanned.hits,
-			analysisFiles.filter((file) => syntaxPaths.has(file.path)), analyzed.files, scanned.totalHits === 0, context.operation.signal);
-		if (isFailed(regionized)) return regionized;
-		const scope = successfulScopeState(plan, inventory, scanned.scopeErrors, regionized.scopeErrors);
+		const symbols = await analyzeSymbols(plan, documents, scanned, context);
+		if (isFailed(symbols)) return symbols;
+		const analysis = await completeAnalysis(documents, symbols.syntaxFiles, symbols.files, context.operation.signal);
+		if (isFailed(analysis)) return analysis;
+		const scope = successfulScopeState(plan, inventory, scanned.scopeErrors);
 		if (isFailed(scope)) return scope;
-		const regions = buildRankedRegions(plan, scanned, regionized, context.limits.grep_regional_display_limit);
+		const regions = buildRankedRegions(plan, scanned, analysis.files, symbols.files, context.limits.grep_regional_display_limit);
 		return packGrepResults({
 			query: plan.query,
 			queryMode: plan.queryMode,
 			paths: scope.paths,
 			scopeErrors: scope.errors,
 			regions,
-			analysis: analyzed.coverage,
-			structureIssues: regionized.files.flatMap((file) => structureIssues(file.analysis)),
-			stats: grepStats(
-				inventory,
-				scanned.stats,
-				scanned.totalHits,
-				regionized.files.length,
-				regionized.astSkippedOversizedFiles,
-				regionized.skipped,
-			),
+			analysis: symbols.coverage,
+			structureIssues: analysis.files.flatMap((file) => structureIssues(file.analysis)),
+			stats: grepStats(inventory, scanned.stats, scanned.totalHits, analysis.files.length, analysis.astSkippedOversizedFiles),
 			truncationReasons: inventory.truncationReasons,
 			incomplete: inventory.incomplete,
 			resultLimit: context.limits.grep_result_limit,
@@ -138,38 +126,22 @@ function successfulScopeState(
 	plan: QueryPlan,
 	inventory: ScopeInventory,
 	scanErrors: readonly GrepScopeError[],
-	regionErrors: readonly GrepScopeError[],
 ): ToolOutcome<{ readonly paths: [string, ...string[]]; readonly errors: GrepScopeError[] }> {
-	const errors = [...inventory.scopeErrors, ...scanErrors, ...regionErrors];
-	const failures = new Map([...scanErrors, ...regionErrors].map((item) => [item.path, item.error]));
-	const [first, ...rest] = inventory.scopes;
-	const firstFailure = failures.get(first.input);
-	let result: ToolOutcome<{ paths: [string, ...string[]]; errors: GrepScopeError[] }> = firstFailure === undefined
-		? { paths: [first.root.displayPath], errors }
-		: withGrepScopeErrors({ status: "failed", error: errors[0]?.error ?? firstFailure }, [...plan.paths], errors);
-	for (const scope of rest) {
-		if (failures.has(scope.input)) continue;
-		if (isFailed(result)) result = { paths: [scope.root.displayPath], errors };
-		else if (!result.paths.includes(scope.root.displayPath)) result.paths.push(scope.root.displayPath);
-	}
-	return result;
+	const errors = [...inventory.scopeErrors, ...scanErrors];
+	const failed = new Set(scanErrors.map(item => item.path));
+	const paths = new Set(inventory.scopes.filter(scope => !failed.has(scope.input)).map(scope => scope.root.displayPath));
+	const [first, ...rest] = paths;
+	return first === undefined ? searchScopeFailure(plan.paths, errors) : { paths: [first, ...rest], errors };
 }
 
 function grepStats(
 	inventory: ScopeInventory,
-	scan: {
-		readonly searchedFiles: number;
-		readonly searchedBytes: number;
-		readonly droppedTextHits: number;
-		readonly droppedRelatedAnchors: number;
-		readonly skipped: GrepSkippedStats;
-	},
+	scan: TextScanStats,
 	textHits: number,
 	parsedFiles: number,
 	astSkippedOversizedFiles: number,
-	regionSkipped: GrepSkippedStats,
 ): Omit<GrepStats, "dropped_related_results"> {
-	const skipped = mergeGrepSkippedFiles([inventory.skipped, scan.skipped, regionSkipped]);
+	const skipped = mergeGrepSkippedFiles([inventory.skipped, scan.skipped]);
 	return {
 		traversed_entries: inventory.traversedEntries,
 		searched_files: scan.searchedFiles,
@@ -180,16 +152,6 @@ function grepStats(
 		dropped_related_anchors: scan.droppedRelatedAnchors,
 		ast_skipped_oversized_files: astSkippedOversizedFiles,
 		...(Object.keys(skipped).length === 0 ? {} : { skipped_files: skipped }),
-	};
-}
-
-function withGrepScopeErrors(result: FailedResult, paths: string[], scopeErrors: GrepScopeError[]): FailedResult {
-	return {
-		...result,
-		error: {
-			...result.error,
-			details: { ...(result.error.details ?? {}), paths, scope_errors: scopeErrors },
-		},
 	};
 }
 

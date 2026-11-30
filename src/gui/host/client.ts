@@ -1,4 +1,5 @@
 import path from "node:path";
+import { readLspServers } from "./workspace/lsp-servers.ts";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { SessionManager, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -15,6 +16,7 @@ import type { GuiExecution, SessionClient } from "./session/execution.ts";
 import { GuiChannel } from "./channel.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
 import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
+import { CODEX_SPEED_ENTRY, getCodexSpeed } from "../../harness/codex-speed/state.ts";
 import { resolveSearchApiKey } from "../../harness/web-tools/search-providers/api-key.ts";
 import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readSshConfig, saveSshConfig } from "./config/ssh-config.ts";
@@ -60,7 +62,7 @@ export class GuiClient {
 		const { session, resource } = this.resolveFileResource(token);
 		if (!isSshLocation(resource.cwd)) return resource;
 		const stat = await this.withRemoteResource(session, ({ native }) => native.previewStat(resource.path, signal));
-		return stat.kind === "file" && resource.version === stat.version ? resource : null;
+		return stat?.version === resource.version ? resource : null;
 	}
 	readResourceBlock(token: string, position: number, length: number, signal: AbortSignal) {
 		const { session, resource } = this.resolveFileResource(token);
@@ -227,9 +229,11 @@ export class GuiClient {
 		const manager = createWorkspaceManager(source);
 		if (options?.parentSession) manager.newSession({ parentSession: options.parentSession });
 		await source.use(this.forSession(source), async (execution) => {
-			const { model, thinkingLevel } = execution.runtime.session;
+			const { model, thinkingLevel, sessionManager } = execution.runtime.session;
 			if (model) manager.appendModelChange(model.provider, model.id);
 			manager.appendThinkingLevelChange(thinkingLevel);
+			const speed = getCodexSpeed(model?.provider, sessionManager.getBranch());
+			if (speed !== null && speed !== "normal") manager.appendCustomEntry(CODEX_SPEED_ENTRY, speed);
 		});
 		if (options?.setup) await options.setup(manager);
 		const session = this.host.register(manager, { type: "session_start", reason: "new", previousSessionFile: source.file });
@@ -403,6 +407,7 @@ export class GuiClient {
 			const session = this.requireSelection();
 			if (query.cwd !== session.cwd) throw new Error("工作区已切换，请刷新后重试。");
 			const withTree = <T>(read: (tree: Worktree) => Promise<T>) => session.withWorktree(this.forSession(session), read);
+			if (query.query === "lspServers") return withTree(readLspServers);
 			if (query.query !== "previewFile") return withTree(tree => this.host.queryWorkspace(query, tree));
 			const preview = await withTree(tree => this.host.queryWorkspace(query, tree));
 			const content = preview.content;

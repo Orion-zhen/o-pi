@@ -1,7 +1,5 @@
-import path from "node:path";
-import { getShellConfig } from "@earendil-works/pi-coding-agent";
 import type { ApprovalUnit, ShellApprovalRequest, ShellPipeline } from "../../types.ts";
-import { isSystemTemporaryDescendant, normalizeTargetPath } from "../path.ts";
+import { normalizeTargetPath } from "../path.ts";
 import { analyzeBashScript, type BashRuntime } from "./analysis.ts";
 import { hasStartupHooks } from "./startup.ts";
 import { normalizeSource } from "./syntax.ts";
@@ -13,13 +11,8 @@ interface BashExecutionInput {
 }
 
 export async function buildBashApprovalRequest(command: string, { cwd: workdir, command: script, env }: BashExecutionInput,
-	options: { askpass?: boolean; signal?: AbortSignal | undefined; runtime?: BashRuntime | undefined } = {},
+	{ runtime, askpass = false, signal }: { runtime: BashRuntime; askpass?: boolean; signal?: AbortSignal | undefined },
 ): Promise<ShellApprovalRequest> {
-	const { askpass = false, signal } = options;
-	const runtime = options.runtime ?? {
-		bash: /(?:^|[/\\])bash(?:\.exe)?$/iu.test(getShellConfig().shell),
-		pathApi: path, isTemporaryPath: isSystemTemporaryDescendant,
-	};
 	const cwd = normalizeTargetPath(".", workdir, runtime.pathApi);
 	const used = new Map<string, string | null>();
 	const unknownStartup = hasStartupHooks(env);

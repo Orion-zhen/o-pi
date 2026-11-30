@@ -1,13 +1,12 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { formatErrorModelResult } from "../../../src/harness/file-tools/pi/model-output.ts";
-import { formatEditModelResult } from "../../../src/harness/file-tools/edit/presenter.ts";
-import { formatWriteModelResult } from "../../../src/harness/file-tools/write/presenter.ts";
 import { formatReadPdfModelSummary, formatReadPdfPageMarker, formatReadStructureContext } from "../../../src/harness/file-tools/read/presenter.ts";
 import type { ReadPdfSuccess } from "../../../src/harness/file-tools/read/types.ts";
 import { isGrepSuccessDetails } from "../../../src/harness/file-tools/pi/guards.ts";
@@ -270,51 +269,26 @@ describe("file-tools extension model output", () => {
 		})).toBe('<structure enclosing="function outer 1-4"/>\n<remaining_symbols>\nline 6-9: function next\n</remaining_symbols>');
 	});
 
-	it("write 模型结果保留有界诊断摘要，不暴露 LSP 状态", () => {
-		const text = formatWriteModelResult({
-			status: "written", path: "bad.ts", bytes: 4, action: "create", after_version: "new", after_size_bytes: 4, diff: "",
-			lsp: { diagnostics: {
-				status: "errors", file_errors: 2, file_warnings: 4, new_errors: 1, new_warnings: 0,
-				resolved_errors: 0, resolved_warnings: 0, baseline: "known", total_items: 2,
-				items: [
-					{ severity: "error", line: 12, column: 5, message: "Cannot find name 'foo'.", code: "TS2304", hint: "Import foo from <module>" },
-					{ severity: "error", line: 40, column: 1, message: "hidden" },
-				],
-			} },
-		});
-		for (const value of ["errors=2 warnings=4", "Cannot find name 'foo'.", "hidden", "hint: Import foo from &lt;module&gt;"]) expect(text).toContain(value);
-		expect(text).not.toContain("lsp=");
-	});
-
-	it("edit/write 展示当前有界错误清单，不展示已修复计数或诊断服务状态", () => {
-		const diagnostics = {
-			status: "errors" as const, file_errors: 3, file_warnings: 0, new_errors: 1, new_warnings: 0,
-			resolved_errors: 2, resolved_warnings: 0, baseline: "known" as const, total_items: 3,
-			items: [
-				{ severity: "error" as const, line: 8, column: 1, message: "new problem", change: "new" as const },
-				{ severity: "error" as const, line: 3, column: 1, message: "still broken", change: "existing" as const },
-			],
-		};
-		const edit = {
-			status: "applied" as const, path: "a.ts", replacements: 1, old_version: "old", new_version: "new",
-			old_size_bytes: 1, new_size_bytes: 1, diff: "",
-		};
-		const write = {
-			status: "written" as const, path: "a.ts", bytes: 1, action: "modify" as const, after_version: "new", after_size_bytes: 1, diff: "",
-		};
-		for (const output of [formatEditModelResult({ ...edit, lsp: { diagnostics } }), formatWriteModelResult({ ...write, lsp: { diagnostics } })]) {
-			expect(output).toContain("errors=3");
-			expect(output).toContain("still broken");
-			expect(output).not.toMatch(/resolved|clean|lsp=/u);
-		}
-		const cleared = { ...diagnostics, status: "clean" as const, file_errors: 0, new_errors: 0, total_items: 0, items: [] };
-		expect(formatEditModelResult({ ...edit, lsp: { diagnostics: cleared } })).toBe('<edit path="a.ts" replacements="1"/>');
-		expect(formatWriteModelResult({ ...write, lsp: { diagnostics: cleared } })).toBe('<write path="a.ts"/>');
-		for (const status of ["timeout", "unavailable"] as const) {
-			const failed = { ...cleared, status };
-			expect(formatEditModelResult({ ...edit, lsp: { diagnostics: failed } })).toBe('<edit path="a.ts" replacements="1"/>');
-			expect(formatWriteModelResult({ ...write, lsp: { diagnostics: failed } })).toBe('<write path="a.ts"/>');
-		}
+	it("写入后逐条展示诊断与修复提示，编辑修好后不再输出诊断", async () => {
+		const { registered, handlers } = registerExtension(localFileTools);
+		const ctx = { cwd: workspace.path, sessionManager: SessionManager.inMemory(workspace.path) };
+		const calls = Array.from({ length: 10 }, (_, i) => `run(${i});`);
+		vi.spyOn(lspFileHooks, "afterMutation")
+			.mockResolvedValueOnce({ status: "errors", file_errors: calls.length, file_warnings: 0, baseline: "unknown",
+				items: calls.map((_, i) => ({ severity: "error", line: i + 1, column: 1, message: "Cannot find name 'run'",
+					...(i === 0 ? { hint: "Import run from <module>" } : {}) })) })
+			.mockResolvedValueOnce({ status: "clean", file_errors: 0, file_warnings: 0, baseline: "known", items: [] });
+		try {
+			const path = "app.ts";
+			await writeFile(join(ctx.cwd, "runner.ts"), "export const run = (n: number) => n;");
+			const result = await executeTool(registered, "write", { path, content: calls.join("\n") }, ctx);
+			const lines = textResult(result).split("\n").slice(1, -1);
+			expect(lines).toHaveLength(calls.length + 1);
+			expect(lines[1]).toBe("hint: Import run from &lt;module&gt;");
+			for (let i = 1; i <= calls.length; i++) expect(lines).toContain(`error ${i}:1 (causality uncertain): Cannot find name 'run'`);
+			const fixed = await executeTool(registered, "edit", { path, edits: [{ old: "run(0);", new: 'import { run } from "./runner";\nrun(0);' }] }, ctx);
+			expect(textResult(fixed)).toMatch(/^<edit [^\n]+\/>$/u);
+		} finally { await handlers.get("session_shutdown")?.({}, ctx); }
 	});
 
 	it("文件工具失败结果给模型返回紧凑 error tag", async () => {

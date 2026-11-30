@@ -2,30 +2,19 @@ import type { FsResult } from "./result.ts";
 
 export type ExistingPathKind = "file" | "directory" | "symlink" | "other";
 
-interface PathRefBase {
+export interface PathRef<K extends ExistingPathKind | "target" = ExistingPathKind | "target"> {
+	readonly kind: K;
 	readonly displayPath: string;
 	readonly workspacePath?: string;
 }
 
-export interface FileRef extends PathRefBase {
-	readonly kind: "file";
-}
-
-export interface DirectoryRef extends PathRefBase {
-	readonly kind: "directory";
-}
-
-export interface SymlinkRef extends PathRefBase {
-	readonly kind: "symlink";
-}
-
-export interface OtherRef extends PathRefBase {
-	readonly kind: "other";
-}
+export type FileRef = PathRef<"file">;
+export type DirectoryRef = PathRef<"directory">;
+export type SymlinkRef = PathRef<"symlink">;
+export type OtherRef = PathRef<"other">;
 
 /** A guarded mutation destination. It may not exist yet. */
-export interface TargetRef extends PathRefBase {
-	readonly kind: "target";
+export interface TargetRef extends PathRef<"target"> {
 	readonly existingKind?: ExistingPathKind;
 }
 

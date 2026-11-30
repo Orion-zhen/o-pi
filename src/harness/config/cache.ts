@@ -1,6 +1,9 @@
-import { configLayerFingerprint, resolveConfigLayerPaths, type ConfigDefinition } from "./loader.ts";
+import {
+	configLayerFingerprint, loadLocalConfigSnapshot, loadValidatedConfigLayers, resolveConfigLayerPaths,
+	validateConfigLayer, type ConfigDefinition, type ConfigLayers, type ConfigProject,
+} from "./loader.ts";
 
-export interface ConfigSnapshot<T> {
+interface ConfigSnapshot<T> {
 	fingerprint: string;
 	value: T;
 }
@@ -12,10 +15,11 @@ export class ConfigCache<T> {
 
 	constructor(
 		private readonly definition: ConfigDefinition,
-		private readonly read: (projectCwd?: string) => Promise<ConfigSnapshot<T>>,
+		private readonly materialize: (layers: ConfigLayers) => T,
 	) {}
 
-	async load(projectCwd?: string): Promise<T> {
+	async load(projectCwd?: ConfigProject): Promise<T> {
+		if (typeof projectCwd === "function") return this.materialize(await loadValidatedConfigLayers(this.definition, projectCwd));
 		const entries = this.entries;
 		const paths = resolveConfigLayerPaths(this.definition, projectCwd);
 		const key = paths.map((source) => source.path).join("\0");
@@ -25,7 +29,10 @@ export class ConfigCache<T> {
 		const pendingKey = `${key}\0${fingerprint}`;
 		let pending = this.pending.get(pendingKey);
 		if (pending === undefined) {
-			pending = this.read(projectCwd);
+			pending = loadLocalConfigSnapshot(this.definition, projectCwd).then(({ layers, fingerprint }) => {
+				for (const layer of layers) validateConfigLayer(this.definition, layer);
+				return { fingerprint, value: this.materialize(layers) };
+			});
 			this.pending.set(pendingKey, pending);
 		}
 		try {

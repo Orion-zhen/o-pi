@@ -1,109 +1,93 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-
-import { bashToolConfig, runBash, useShellWorkspace } from "./fixture.ts";
+import type { ShellLimits } from "../../../src/harness/shell-runtime/config.ts";
+import { runBash, useShellWorkspace } from "./fixture.ts";
 
 const temp = useShellWorkspace("o-pi-bash-output-");
 
-async function execute(output: Buffer, options: { successBudget?: number; failureBudget?: number; liveBudget?: number; exitCode?: number } = {}) {
-	const config = bashToolConfig();
-	config.limits.success_output_bytes = options.successBudget ?? 32_768;
-	config.limits.failure_output_bytes = options.failureBudget ?? 1_024;
-	config.limits.live_output_bytes = options.liveBudget ?? 1_024;
-	return runBash({ command: "output-fixture" }, {
-		cwd: temp.path,
-		sessionId: "session",
-		toolCallId: "output",
-		limits: config.limits,
-		operations: {
-			async exec(_command, _cwd, { onData }) {
-				onData(output);
-				return { exitCode: options.exitCode ?? 0 };
-			},
-		},
-	});
+async function readOutput(output: string | Buffer, limits: Partial<ShellLimits> = {}) {
+	await writeFile(path.join(temp.path, "output.log"), output);
+	return runBash(temp.path, "cat output.log", { limits });
 }
 
-describe("bash 输出链路", () => {
-	it("脚本收到未压缩原文，即使模型只看到头尾摘要", async () => {
-		const text = "same\n".repeat(2_000);
-		const result = await execute(Buffer.from(text), { successBudget: 1_024 });
-		expect(result.structuredContent).toMatchObject({ output: text, truncated: false, exit_code: 0 });
-		expect(result.content.length).toBeLessThan(text.length);
+describe("Bash 输出链路", () => {
+	it("下载进度、重复行和空行只在模型正文中折叠，脚本和日志保留原文", async () => {
+		const text = "下载 10%\r下载 100%\n重试\n重试\n重试\n\n\n\n完成\n";
+		const result = await readOutput(text);
+		expect(result.content).toMatch(/output=compacted\]\n下载 100% \[1 progress updates omitted\]\n重试\n\[same line repeated 2 more times\]\n\n\n完成\n$/);
+		expect(result.structuredContent).toMatchObject({ output: text, truncated: false });
+		if (!result.details.full_output_path) throw new Error("缺少日志");
+		expect(await readFile(result.details.full_output_path, "utf8")).toBe(text);
 	});
 
-	it("脚本输出独立限制为 1 MiB，保留头尾及原始日志", async () => {
-		const text = `HEAD${"😀".repeat(300_000)}TAIL`;
-		const result = await execute(Buffer.from(text));
-		const output = result.structuredContent;
-		expect(output.truncated).toBe(true);
-		expect(Buffer.byteLength(output.output)).toBeLessThanOrEqual(1024 * 1024);
-		expect(output.output.startsWith("HEAD")).toBe(true);
-		expect(output.output.endsWith("TAIL")).toBe(true);
-		expect(output.output).not.toContain("�");
-		if (!output.full_output_path) throw new Error("missing log path");
-		expect(await readFile(output.full_output_path, "utf8")).toBe(text);
+	it.each([
+		["json", '{"status":"ok"}\n'.repeat(3)],
+		["xml", `<results>\n${"<pass/>\n".repeat(3)}</results>\n`],
+		["diff", `--- a/log\n+++ b/log\n@@ -0,0 +1,3 @@\n${"+ok\n".repeat(3)}`],
+	])("%s 中的重复行不折叠", async (format, text) => {
+		const result = await readOutput(text);
+		expect(result.details).toMatchObject({ output_format: format, output_state: "complete" });
+		expect(result.content.endsWith(`\n${text}`)).toBe(true);
 	});
 
-	it("脚本空输出为空字符串，失败保留退出码", async () => {
-		const result = await execute(Buffer.alloc(0), { exitCode: 9 });
-		expect(result.structuredContent).toMatchObject({ output: "", exit_code: 9, truncated: false });
+	it("日志写满后模型仍说明中间有缺口并返回最后一行，脚本仍拿到原文", async () => {
+		const text = `开始\n${"正在等待\n".repeat(4_000)}已完成\n`;
+		const result = await readOutput(text, { success_output_bytes: 1024, failure_output_bytes: 1024, live_output_bytes: 1024, max_capture_bytes: 1024 });
+		expect(result.details).toMatchObject({ output_state: "capture_truncated", capture_complete: false, total_lines: 4_002 });
+		expect(result.content).toMatch(/开始\n[\s\S]*raw bytes outside preview[\s\S]*已完成\n$/);
+		expect(result.structuredContent).toMatchObject({ output: text, truncated: false });
+		if (!result.details.full_output_path) throw new Error("缺少日志");
+		expect(await readFile(result.details.full_output_path)).toEqual(Buffer.from(text).subarray(0, 1024));
 	});
 
-	it("成功预算大于失败预算时，不提前裁剪预算内输出", async () => {
-		const text = `${"a".repeat(3_000)}MID${"z".repeat(3_000)}`;
-		const result = await execute(Buffer.from(text));
-		expect(result.details.output_state).toBe("complete");
-		expect(result.content.slice(result.content.indexOf("\n") + 1)).toBe(text);
-		expect(result.details.full_output_path).toBeUndefined();
-	});
-
-	it("无效 UTF-8 解码膨胀时，预算内的完整文本不会被隐式裁剪", async () => {
-		const output = Buffer.alloc(4_000, 0xff);
-		const result = await execute(output);
-		expect(result.details).toMatchObject({ output_state: "complete", total_bytes: 4_000, returned_bytes: 12_000 });
-		expect(result.content.slice(result.content.indexOf("\n") + 1)).toBe(output.toString("utf8"));
-	});
-
-	it("无效 UTF-8 解码后超预算时标记截断并保留原始字节", async () => {
-		const output = Buffer.alloc(1_000, 0xff);
-		const result = await execute(output, { successBudget: 1_024 });
-		expect(result.details.output_state).toBe("truncated");
-		expect(result.details.returned_bytes).toBeLessThanOrEqual(1_024);
-		const logPath = result.details.full_output_path;
-		if (logPath === undefined) throw new Error("missing log path");
-		expect(await readFile(logPath)).toEqual(output);
-	});
-
-	it("头尾压缩后即使小于预算，也明确显示原始缺口", async () => {
-		const text = "same\n".repeat(2_000);
-		const result = await execute(Buffer.from(text), { successBudget: 1_024 });
-		expect(result.details.output_state).toBe("truncated");
-		expect(result.content.match(/same line repeated/g)).toHaveLength(2);
-		expect(result.details.returned_bytes).toBeLessThan(1_024);
-	});
-
-	it("原始窗口截在多字节字符中间时，不制造替代字符", async () => {
-		const text = `HEAD\n${"x".repeat(2_042)}😀${"m".repeat(5_000)}😀${"y".repeat(2_037)}😀\nTAIL`;
-		const result = await execute(Buffer.from(text), { successBudget: 1_024 });
-		expect(result.details.output_state).toBe("truncated");
-		expect(result.content).toContain("HEAD\n");
-		expect(result.content.endsWith("😀\nTAIL")).toBe(true);
+	it("大 JSON 的模型摘要标明不完整，脚本单独保留 1 MiB 内的首尾", async () => {
+		const text = JSON.stringify({ start: true, entries: Array(100_000).fill("检查通过😀"), end: true });
+		const result = await readOutput(text, { success_output_bytes: 1024 });
+		expect(result.details).toMatchObject({ output_format: "json", output_state: "truncated", total_bytes: Buffer.byteLength(text) });
+		expect(result.content).toContain("not a complete JSON document");
 		expect(result.content).not.toContain("�");
-		expect(result.details.returned_bytes).toBeLessThanOrEqual(1_024);
+		expect(result.details.returned_bytes).toBeLessThanOrEqual(1024);
+		const script = result.structuredContent;
+		expect(script.truncated).toBe(true);
+		expect(script.output).toMatch(/^\{"start":true[\s\S]*"end":true\}$/);
+		expect(script.output).not.toContain("�");
+		expect(Buffer.byteLength(script.output)).toBeLessThanOrEqual(1024 * 1024);
+		if (!script.full_output_path) throw new Error("缺少日志");
+		expect(await readFile(script.full_output_path, "utf8")).toBe(text);
 	});
 
-	it("结构化输出即使清理后很短，原始预览有缺口时仍声明不完整", async () => {
-		const text = `{"start":1,${"\u001b[31m".repeat(2_000)}"end":2}`;
-		const result = await execute(Buffer.from(text), { successBudget: 1_024 });
-		expect(result.details).toMatchObject({ output_state: "truncated", output_format: "json" });
-		expect(result.details.returned_bytes).toBeLessThanOrEqual(1_024);
+	it("彩色测试报告去色后能完整展示，只有脚本截断时也保留日志", async () => {
+		const text = Array.from({ length: 50_000 }, (_, i) => `\x1b[32mPASS\x1b[0m test ${i}\n`).join("");
+		const result = await readOutput(text, { success_output_bytes: 1024 * 1024 });
+		expect(result.content).toContain("output=complete]\nPASS test 0\n");
+		expect(result.content.endsWith("PASS test 49999\n")).toBe(true);
+		const log = result.structuredContent.full_output_path;
+		if (!log) throw new Error("缺少脚本日志");
+		expect(result.structuredContent.truncated).toBe(true);
+		expect(result.details.full_output_path).toBe(log);
+		expect(await readFile(log, "utf8")).toBe(text);
 	});
 
-	it("长上下文超预算时优先保留错误行，不在选中诊断后再次裁剪", async () => {
-		const text = Array.from({ length: 40 }, (_, index) => index === 20 ? "Fatal error: boom" : `line ${index} ${"x".repeat(180)}`).join("\n");
-		const result = await execute(Buffer.from(text), { exitCode: 1, liveBudget: 8_192 });
-		expect(result.content).toContain("Fatal error: boom");
-		expect(result.details.returned_bytes).toBeLessThanOrEqual(1_024);
+	it("非 UTF-8 日志以解码后的大小限制脚本输出，磁盘保留原始编码", async () => {
+		const bytes = Buffer.from("résumé: pièce enregistrée\n".repeat(35_000), "latin1");
+		const result = await readOutput(bytes);
+		expect(result.structuredContent.truncated).toBe(true);
+		expect(Buffer.byteLength(result.structuredContent.output)).toBeLessThanOrEqual(1024 * 1024);
+		const log = result.details.full_output_path;
+		if (!log) throw new Error("缺少日志");
+		expect(result.content).toContain(` full=${log}]`);
+		expect(await readFile(log)).toEqual(bytes);
+	});
+
+	it("构建失败的长日志保留首尾及中间诊断，不重复重叠的错误上下文", async () => {
+		const text = Array.from({ length: 100 }, (_, i) => i === 1 || i === 50 ? `error: target ${i} failed` : `compiling package ${i}`).join("\n");
+		await writeFile(path.join(temp.path, "build.log"), text);
+		const result = await runBash(temp.path, "cat build.log >&2; exit 1", { limits: { failure_output_bytes: 1024 } });
+		expect(result.details).toMatchObject({ exit_code: 1, output_state: "truncated" });
+		expect(result.details.returned_bytes).toBeLessThanOrEqual(1024);
+		for (const line of ["compiling package 0", "error: target 1 failed", "error: target 50 failed", "compiling package 99"]) {
+			expect(result.content.split("\n").filter(value => value === line)).toHaveLength(1);
+		}
 	});
 });

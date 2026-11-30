@@ -5,7 +5,7 @@ import {
 	loadValidatedMergedConfig,
 } from "../config/loader.ts";
 import { approvalGlobDirectory, resolvePathGlobs } from "./rules/path-match.ts";
-import type { SshWorkspace } from "../ssh/workspace.ts";
+import type { WorkspaceSite } from "../workspace/site.ts";
 import { agentSchemaPath } from "../runtime/paths.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";
 import type {
@@ -31,19 +31,18 @@ interface ConfigFile extends Omit<ApprovalGateConfig, "tools"> {
 	};
 }
 
-type ApprovalEnvironment = Pick<SshWorkspace, "platform" | "homeDirectory" | "paths"> & { shell: Pick<SshWorkspace["shell"], "readEnvironment"> };
+type ApprovalEnvironment = Pick<WorkspaceSite, "platform" | "paths" | "homeDirectory" | "readEnvironment">;
 
-export async function loadApprovalGateConfig(remote?: ApprovalEnvironment, signal?: AbortSignal): Promise<ApprovalGateConfig> {
+export async function loadApprovalGateConfig(environment: ApprovalEnvironment, signal?: AbortSignal): Promise<ApprovalGateConfig> {
 	const loaded = await loadValidatedMergedConfig(CONFIG_DEFINITIONS.approvalGate);
-	if (!remote) return compileConfig(loaded.merged, resolvePathGlobs, process.platform);
 
 	const bindings: Array<[name: string, glob: PathGlob]> = [];
-	const variables = { homeDirectory: remote.homeDirectory, paths: remote.paths, bindings };
-	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), remote.platform);
+	const variables = { homeDirectory: environment.homeDirectory, paths: environment.paths, bindings };
+	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), environment.platform);
 	if (bindings.length) {
 		const names = new Set(bindings.map(([name]) => name));
-		const env = await remote.shell.readEnvironment([...names], signal);
-		for (const [name, glob] of bindings) glob.directory = approvalGlobDirectory(name, env[name], remote.paths);
+		const env = await environment.readEnvironment([...names], signal);
+		for (const [name, glob] of bindings) glob.directory = approvalGlobDirectory(name, env[name], environment.paths);
 	}
 	return config;
 }

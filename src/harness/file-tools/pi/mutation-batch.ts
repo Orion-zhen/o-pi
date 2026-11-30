@@ -4,7 +4,7 @@ import type { LspDiagnosticsSummary } from "../../lsp/types.ts";
 interface MutationBatch {
 	pending: Set<string>;
 	awaitingStart: number;
-	files: Map<string, { index: number; input: LspMutationInput }>;
+	inputs: LspMutationInput[];
 	diagnostics: PromiseWithResolvers<readonly (LspDiagnosticsSummary | undefined)[]>;
 }
 
@@ -13,7 +13,7 @@ export interface MutationBatchInvocation {
 	settle(): void;
 }
 
-/** 同批修改同一个文件时，使用最后提交的内容，让各次调用共享诊断结果。 */
+/** 收齐并行修改，按提交顺序分发批量诊断。 */
 export class MutationBatchCoordinator {
 	private readonly calls = new Map<string, MutationBatch>();
 	private disposed = false;
@@ -23,7 +23,7 @@ export class MutationBatchCoordinator {
 	capture(ids: readonly string[]): void {
 		if (this.disposed) return;
 		const batch: MutationBatch = {
-			pending: new Set(ids), awaitingStart: ids.length, files: new Map(), diagnostics: Promise.withResolvers(),
+			pending: new Set(ids), awaitingStart: ids.length, inputs: [], diagnostics: Promise.withResolvers(),
 		};
 		for (const id of ids) this.calls.set(id, batch);
 	}
@@ -52,9 +52,7 @@ export class MutationBatchCoordinator {
 		return {
 			lsp: (input) => {
 				if (this.disposed) return Promise.resolve(undefined);
-				const key = `${input.workspaceRoot}\0${input.filePath}`;
-				const index = batch.files.get(key)?.index ?? batch.files.size;
-				batch.files.set(key, { input, index });
+				const index = batch.inputs.push(input) - 1;
 				this.settle(batch, id);
 				return batch.diagnostics.promise.then(results => results[index]);
 			},
@@ -69,9 +67,8 @@ export class MutationBatchCoordinator {
 	}
 
 	private settle(batch: MutationBatch, id: string) {
-		if (batch.pending.delete(id) && batch.pending.size === 0 && batch.files.size > 0 && !this.disposed) {
-			const inputs = [...batch.files.values()].map(file => file.input);
-			void this.lsp.afterMutationBatch(inputs).then(batch.diagnostics.resolve, batch.diagnostics.reject);
+		if (batch.pending.delete(id) && batch.pending.size === 0 && batch.inputs.length > 0 && !this.disposed) {
+			void this.lsp.afterMutationBatch(batch.inputs).then(batch.diagnostics.resolve, batch.diagnostics.reject);
 		}
 	}
 }

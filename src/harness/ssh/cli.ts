@@ -3,7 +3,7 @@ import path from "node:path";
 import { getAgentDir, main, parseArgs, SessionManager, type Args, type ExtensionContext, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { isLocalPath, resolvePath } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/paths.js";
 import { registerPromptPreparation } from "../extensions/system-prompt.ts";
-import { createSshSession } from "../extensions/ssh-workspace.ts";
+import { createSshSession } from "./extension-session.ts";
 import { registerWorkspaceTools, WORKSPACE_TOOLS } from "../extensions/workspace-tools.ts";
 import type { LoadExtensions } from "../runtime/cli.ts";
 import { createSessionToolSelection } from "../tool-defaults/initial.ts";
@@ -81,13 +81,13 @@ export async function runSshCli(args: string[], parsed: Args, value: string | bo
 
 async function runWorkspaceSession(workspace: SshWorkspace, localState: string, args: string[], parsed: Args, loadExtensions: LoadExtensions) {
 	const skills = !parsed.noSkills ? "discover" : parsed.skills?.length ? "explicit" : "off";
-	const session = createSshSession(workspace, localState, { contextFiles: !parsed.noContextFiles, skills });
+	const session = createSshSession(workspace, localState, { ...parsed, contextFiles: !parsed.noContextFiles, skills });
 	const tui = sshTui(workspace, parseArgs(args).resumeFlags);
 	const attachments = parsed.fileArgs.length ? await stageCliFiles(args, workspace) : undefined;
 	try {
 		let factories: InlineExtension[];
 		if (parsed.noExtensions) {
-			const bindSelection = createSessionToolSelection(parsed, session);
+			const bindSelection = createSessionToolSelection(parsed, session.loadDefaults);
 			factories = [{ name: WORKSPACE_TOOLS, factory(pi) {
 				// 适配器替换 SDK 的工具实现，不把这些工具额外加入默认选择。
 				registerWorkspaceTools({ ...pi, registerTool(tool) { pi.registerTool({ ...tool, defaultActive: false }); } }, session.bind(pi));
@@ -95,7 +95,7 @@ async function runWorkspaceSession(workspace: SshWorkspace, localState: string, 
 				bindSelection(pi, (_ctx, selection) => pi.setActiveTools(selection));
 			} }];
 		} else {
-			factories = await loadExtensions({ startup: parsed, ssh: session });
+			factories = await loadExtensions({ startup: parsed, workspace: session }, { ...workspace, project: session.project });
 		}
 		if (attachments) factories.unshift(attachments.extension);
 		if (parsed.projectTrustOverride === undefined) {

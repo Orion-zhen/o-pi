@@ -3,8 +3,8 @@ import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import type { ShellParams } from "../../shell-runtime/prepare.ts";
 import type { WriteParams } from "../../file-tools/write/types.ts";
 import type { EditParams } from "../../file-tools/edit/types.ts";
-import { resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts";
-import { localApprovalPaths, rulePath } from "../request/path.ts";
+import { normalizeMountRoot, resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts";
+import { rulePath, type ApprovalPaths } from "../request/path.ts";
 import type { ApprovalUnit, SingleTargetRequest, WebFetchTarget } from "../types.ts";
 
 export type ApprovalToolCall = Pick<ToolCallEvent, "type" | "toolCallId"> & (
@@ -20,11 +20,11 @@ export function isApprovalToolCall(event: ToolCallEvent): event is ToolCallEvent
 	return event.toolName === "bash" || event.toolName === "powershell" || event.toolName === "write" || event.toolName === "edit" || event.toolName === "webfetch";
 }
 
-export function buildFileApprovalRequest(event: Extract<ApprovalToolCall, { toolName: "write" | "edit" }>, cwd: string, site = localApprovalPaths, mountKey?: string): SingleTargetRequest {
+export function buildFileApprovalRequest(event: Extract<ApprovalToolCall, { toolName: "write" | "edit" }>, cwd: string, site: ApprovalPaths, mountKey?: string): SingleTargetRequest {
 	const input = event.input.path;
 	const { pathApi: paths, homeDirectory, isTemporaryPath } = site;
 	cwd = rulePath(paths.resolve(cwd), paths);
-	const target = input.startsWith("skill://") ? input : rulePath(resolveNativeInputPath(cwd, input, homeDirectory, paths), paths);
+	const target = input.startsWith("skill://") ? normalizeMountRoot(input) : rulePath(resolveNativeInputPath(cwd, input, homeDirectory, paths), paths);
 	const unit: ApprovalUnit = {
 		action: event.toolName === "write" ? "write_file" : "edit_file",
 		target: { kind: "path", value: target, ...(mountKey !== undefined && { mountKey }) },

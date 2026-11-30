@@ -8,29 +8,35 @@ export interface ObservationEntry {
 }
 
 export interface FileObservations {
+	beginRead(ref: AnyPathRef): (version: ContentVersion) => void;
 	remember(ref: AnyPathRef, version: ContentVersion): void;
 	get(ref: AnyPathRef): ContentVersion | undefined;
 }
 
-/** 会话只保存规范路径和版本，每次调用独立绑定自己的路径引用。 */
+/** 按规范路径共享版本。读操作在取快照前领取序号，写操作在提交时领取序号。 */
 export class ObservationStore {
-	private readonly observations = new Map<string, ObservationEntry>();
+	private readonly observations = new Map<string, ObservationEntry & { order: number }>();
+	private order = 0;
 	private disposed = false;
 
 	constructor(initial: readonly ObservationEntry[], private readonly platform: NodeJS.Platform) {
-		for (const observation of initial) this.remember(observation.canonicalPath, observation.version);
+		for (const observation of initial) this.remember(observation.canonicalPath, observation.version, 0);
 	}
 
 	bind(lease: Pick<WorkspaceFileSystemLease, "nativeBridge" | "disposed">): FileObservations {
 		const canonicalPath = (ref: AnyPathRef): string | undefined => this.disposed || lease.disposed
 			? undefined
 			: lease.nativeBridge.getNativeIdentity(ref)?.canonicalPath;
+		const remember = (ref: AnyPathRef, version: ContentVersion, order: number) => {
+			const path = canonicalPath(ref);
+			if (path !== undefined) this.remember(path, version, order);
+		};
 		return {
-			remember: (ref, version) => {
-				const path = canonicalPath(ref);
-				if (path === undefined) return;
-				this.remember(path, version);
+			beginRead: (ref) => {
+				const order = ++this.order;
+				return (version) => remember(ref, version, order);
 			},
+			remember: (ref, version) => remember(ref, version, ++this.order),
 			get: (ref) => {
 				const path = canonicalPath(ref);
 				const entry = path === undefined ? undefined : this.observations.get(this.canonicalKey(path));
@@ -40,7 +46,7 @@ export class ObservationStore {
 	}
 
 	entries(): readonly ObservationEntry[] {
-		return [...this.observations.values()];
+		return [...this.observations.values()].map(({ canonicalPath, version }) => ({ canonicalPath, version }));
 	}
 
 	get size(): number {
@@ -52,8 +58,11 @@ export class ObservationStore {
 		this.observations.clear();
 	}
 
-	private remember(canonicalPath: string, version: ContentVersion): void {
-		this.observations.set(this.canonicalKey(canonicalPath), { canonicalPath, version: copyVersion(version) });
+	private remember(canonicalPath: string, version: ContentVersion, order: number): void {
+		const key = this.canonicalKey(canonicalPath);
+		const current = this.observations.get(key);
+		if (current && current.order > order) return;
+		this.observations.set(key, { canonicalPath, version: copyVersion(version), order });
 	}
 
 	private canonicalKey(canonicalPath: string): string {

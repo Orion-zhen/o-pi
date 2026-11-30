@@ -1,5 +1,5 @@
-import { MAX_TOKENS_FIELDS } from "../../../../../harness/model-services/compat-options.ts";
-import type { ServiceCompatSettings } from "../../../../../harness/model-services/compat-settings.ts";
+import { MAX_TOKENS_FIELDS } from "./compat-options.ts";
+import type { ServiceCompatSettings } from "./compat-settings.ts";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import type { ChangeConfig } from "./service-draft.ts";
 import { ServiceBoolean, ServiceChoice } from "./service-fields.tsx";

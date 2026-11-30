@@ -1,4 +1,3 @@
-import { POWERSHELL_GRAMMAR } from "../../../syntax-tree/grammars.ts";
 import { parseSyntaxTree } from "../../../syntax-tree/parser.ts";
 import { quotedWordNewlines } from "../../../syntax-tree/powershell.ts";
 import type { SyntaxNode, SyntaxTreeDocument } from "../../../syntax-tree/types.ts";
@@ -22,7 +21,7 @@ export async function parsePowerShell(input: AnalysisInput, signal?: AbortSignal
 			return { kind: "opaque", reason: input.depth ? `Nested PowerShell: ${reason}` : reason,
 				...(tree?.root.hasError && input.kind !== "redirect" && { commands: partialCmdInputs(tree, code) }) };
 		}
-		if (input.kind !== "redirect") code = quotedWordNewlines(tree.root, code, tree.control.check);
+		if (input.kind !== "redirect") code = quotedWordNewlines(tree.root, code, tree.check);
 		if (code !== input.code) {
 			const repaired = await parseWithPathRecovery(code, signal);
 			tree.dispose();
@@ -37,14 +36,14 @@ export async function parsePowerShell(input: AnalysisInput, signal?: AbortSignal
 
 /** grammar 可能把参数模式的 $dir/file.ts 当作表达式。只恢复重解析后占据完整命令参数的普通路径。 */
 async function parseWithPathRecovery(code: string, signal?: AbortSignal): Promise<SyntaxTreeDocument | undefined> {
-	const original = await parseSyntaxTree(POWERSHELL_GRAMMAR, code, signal);
+	const original = await parseSyntaxTree("powershell", code, signal);
 	if (!original?.root.hasError) return original;
 	let repaired: SyntaxTreeDocument | undefined;
 	try {
 		const ranges = new Map<number, number>();
 		const tail = /(?:\/[\w.-]+)+(?=$|[\s;|])/uy;
 		for (const v of original.root.descendantsOfType("variable")) {
-			original.control.check();
+			original.check();
 			if (!/^\$(?:env:)?[a-z_]\w*$/iu.test(v.text) || !/[ \t]/u.test(code.charAt(v.startIndex - 1)) || code[v.startIndex - 2] === "`") continue;
 			if (!isCommandOperand(v)) continue;
 			tail.lastIndex = v.endIndex;
@@ -54,11 +53,11 @@ async function parseWithPathRecovery(code: string, signal?: AbortSignal): Promis
 		const masked = code.replace(/\$/gu, (dollar, index: number) => ranges.has(index) ? "_" : dollar);
 		// 同一回调也为 Node.text 提供文本。建树后恢复原文，保留偏移、插值和审批目标。
 		let text = masked;
-		repaired = await parseSyntaxTree(POWERSHELL_GRAMMAR, i => text.slice(i, i + 4096), signal);
+		repaired = await parseSyntaxTree("powershell", i => text.slice(i, i + 4096), signal);
 		text = code;
 		if (!repaired || repaired.root.hasError) return original;
 		for (const [start, end] of ranges) {
-			repaired.control.check();
+			repaired.check();
 			const word = repaired.root.descendantForIndex(start, end);
 			if (word?.type !== "generic_token" || word.parent?.type !== "command_elements" || word.startIndex !== start || word.endIndex !== end) return original;
 		}
@@ -92,14 +91,14 @@ async function hasDefiniteSyntaxError(tree: SyntaxTreeDocument, code: string, si
 	if (error.firstChild?.type !== "}" || !/^[\w./ \t-]*\{[a-z][\w-]*(?:,[\w-]+)+$/iu.test(prefix)
 		|| !/^\}[\w./ \t-]*$/u.test(error.text)) return false;
 	const body = prefix.slice(prefix.indexOf("{") + 1);
-	const block = await parseSyntaxTree(POWERSHELL_GRAMMAR, body, signal);
+	const block = await parseSyntaxTree("powershell", body, signal);
 	if (!block) return false;
 	try {
 		// 命令名后紧跟逗号，缺少首个参数。数值数组和语言关键字不按命令处理。
 		const command = block.root.descendantsOfType("command")[0];
 		const name = command?.childForFieldName("command_name");
 		const sep = command?.childForFieldName("command_elements")?.firstChild;
-		block.control.check();
+		block.check();
 		return command?.text === body && name?.endIndex === body.indexOf(",") && sep?.firstChild?.isMissing === true;
 	} finally { block.dispose(); }
 }
@@ -107,7 +106,7 @@ async function hasDefiniteSyntaxError(tree: SyntaxTreeDocument, code: string, si
 function syntaxFailure(tree: SyntaxTreeDocument): string {
 	let node = tree.root;
 	while (!node.isError && !node.isMissing) {
-		tree.control.check();
+		tree.check();
 		const next = node.children.find(c => c.hasError || c.isMissing);
 		if (!next) break;
 		node = next;

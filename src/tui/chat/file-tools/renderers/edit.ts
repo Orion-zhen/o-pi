@@ -7,7 +7,7 @@ import type { EditPreviewSuccess } from "../../../../harness/file-tools/edit/typ
 import type { FailedResult } from "../../../../harness/file-tools/shared/result.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
 import { isMutationProgress, type MutationPostProcessProgressDetails } from "../../../../harness/file-tools/pi/progress.ts";
-import { formatDiffStats, formatEditDiagnostics, formatLspSummary, formatMutationPostProcessSummary } from "./diagnostics.ts";
+import { formatDiffStats, formatLspDiagnostics, formatLspSummary, formatMutationPostProcessSummary } from "./diagnostics.ts";
 import { formatFailureCard } from "./shared.ts";
 
 type EditPreview = EditPreviewSuccess | FailedResult;
@@ -158,7 +158,7 @@ function formatEditResult(details: unknown, theme: Theme, args: unknown, expande
 	}, theme);
 	const diff = details.diff === "" ? undefined : renderDiff(details.diff);
 	if (!expanded) return header;
-	const diagnostics = formatEditDiagnostics(details.lsp?.diagnostics, theme);
+	const diagnostics = formatLspDiagnostics(details.lsp?.diagnostics, theme);
 	return [header, diff, diagnostics].filter((part): part is string => part !== undefined).join("\n\n");
 }
 

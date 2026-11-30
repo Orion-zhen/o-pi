@@ -3,6 +3,7 @@ import type { DirectoryEntry } from "../../filesystem/contracts/metadata.ts";
 import type { DirectoryRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
+import { shortIgnoreSource } from "../shared/ignore-source.ts";
 import { mapFsError, type ToolOutcome } from "../shared/result.ts";
 import type { LsEntry, LsEntryType, LsParams, LsSuccess } from "./types.ts";
 
@@ -95,13 +96,4 @@ function compareEntries(left: LsEntry, right: LsEntry): number {
 
 function compareStableString(left: string, right: string): number {
 	return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function shortIgnoreSource(source: string): string {
-	const normalized = source.replaceAll("\\", "/");
-	if (normalized.endsWith("/.git/info/exclude") || normalized === ".git/info/exclude") return ".git/info/exclude";
-	if (normalized.endsWith("/.piignore") || normalized === ".piignore") return ".piignore";
-	if (normalized.endsWith("/.gitignore") || normalized === ".gitignore") return ".gitignore";
-	if (normalized.endsWith("/file-tools.jsonc") || normalized === "file-tools.jsonc" || normalized === "config") return "file-tools.jsonc";
-	return source;
 }

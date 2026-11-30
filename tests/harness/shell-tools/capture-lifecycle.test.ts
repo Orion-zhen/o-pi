@@ -5,22 +5,15 @@ import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { bashToolConfig, runBash, useShellWorkspace } from "./fixture.ts";
+import { runBash, useShellWorkspace } from "./fixture.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 
 const temp = useShellWorkspace("o-pi-bash-capture-");
-const sessionId = "session";
-const logPath = () => path.join(shellOutputDirectory(), sessionId, "capture.log");
+const logPath = () => path.join(shellOutputDirectory(), "session", "capture.log");
 afterEach(() => { vi.restoreAllMocks(); });
 
-async function execute(exec: BashOperations["exec"]) {
-	return runBash({ command: "capture-fixture" }, {
-		cwd: temp.path,
-		sessionId,
-		toolCallId: "capture",
-		limits: bashToolConfig().limits,
-		operations: { exec },
-	});
+function execute(exec: BashOperations["exec"]) {
+	return runBash(temp.path, "capture-fixture", { exec });
 }
 
 async function expectLogDeleted(): Promise<void> {

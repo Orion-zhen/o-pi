@@ -16,11 +16,11 @@ import type {
 	NativeMetadata,
 	NativeOpenFile,
 } from "../contracts/native.ts";
-import { contentHash, decodeUtf8, describeText, hasUtf8Bom } from "./text.ts";
+import { Utf8LineDecoder } from "./line-decoder.ts";
+import { contentHash, decodeText } from "./text.ts";
 import { nativeIdentity } from "./ref.ts";
 
 const READ_CHUNK_BYTES = 64 * 1024;
-const UTF8_BOM_BYTES = 3;
 
 /** Bounded, stable content access over guarded filesystem refs. */
 export class WorkspaceContentService implements ContentOperations {
@@ -38,44 +38,21 @@ export class WorkspaceContentService implements ContentOperations {
 	async readText(file: FileRef, options: ReadOptions): Promise<FsResult<TextContent>> {
 		const loaded = await this.readBytes(file, options);
 		if (!loaded.ok) return loaded;
-		return this.decodeText(loaded.value, file.displayPath);
+		return decodeText(loaded.value, file.displayPath);
 	}
 
-	decodeText(content: ByteContent, path: string): FsResult<TextContent> {
-		const decoded = decodeUtf8(content.bytes, path);
-		if (!decoded.ok) return decoded;
-		return fsSuccess({ ...content, text: decoded.value, ...describeText(content.bytes, decoded.value) });
-	}
-
-	async scanLines(file: FileRef, options: ReadOptions): Promise<FsResult<LineScan>> {
+	async scanLines(file: FileRef, snapshot: FileSnapshot): Promise<FsResult<LineScan>> {
 		const context = this.context;
 		const identity = nativeIdentity(this.bridge, file);
 		if (!identity.ok) return identity;
 		const opened = await openValidatedFile(this.native, this.bridge, file, identity.value, context);
 		if (!opened.ok) return opened;
 		const { handle, metadata: before } = opened.value;
-		if (options.expectedSnapshot !== undefined && !sameSnapshot(before, options.expectedSnapshot)) {
+		if (!sameSnapshot(before, snapshot)) {
 			await closeQuietly(handle);
 			return changedDuringRead(file.displayPath, "scan");
 		}
-		try {
-			if (options.maxBytes !== undefined && before.sizeBytes > options.maxBytes) {
-				await closeQuietly(handle);
-				return tooLarge(file.displayPath, options.maxBytes, before.sizeBytes);
-			}
-			return fsSuccess(new NativeLineScan(
-				this.bridge,
-				file,
-				handle,
-				before,
-				identity.value,
-				options,
-				context,
-			));
-		} catch (error) {
-			await closeQuietly(handle);
-			return fsFailure(mapNativeError(error, file.displayPath));
-		}
+		return fsSuccess(new NativeLineScan(this.bridge, file, handle, before, identity.value, context));
 	}
 }
 
@@ -94,7 +71,6 @@ class NativeLineScan implements LineScan {
 		private readonly handle: NativeOpenFile,
 		private readonly before: NativeMetadata,
 		private readonly identity: NativePathIdentity,
-		private readonly options: ReadOptions,
 		private readonly context: FsOperationContext,
 	) {
 		if (context.signal.aborted) this.onAbort();
@@ -123,28 +99,8 @@ class NativeLineScan implements LineScan {
 	private async *iterate(): AsyncGenerator<FsResult<ScannedLine>> {
 		const displayPath = this.file.displayPath;
 		let position = 0;
-		const pendingSegments: Uint8Array[] = [];
-		let pendingBytes = 0;
-		let pendingStart = 0;
-		let pendingCrOffset: number | undefined;
-		let line = 1;
-		let bodyBomBytes = 0;
+		const lines = new Utf8LineDecoder(displayPath);
 		let yieldedAbort = false;
-		const appendPending = (segment: Uint8Array): void => {
-			if (segment.byteLength === 0) return;
-			pendingSegments.push(segment);
-			pendingBytes += segment.byteLength;
-		};
-		const takePending = (): Uint8Array => {
-			const bytes = materializeSegments(pendingSegments, pendingBytes);
-			pendingSegments.length = 0;
-			pendingBytes = 0;
-			return bytes;
-		};
-		const decodeLineBytes = (bytes: Uint8Array): FsResult<ScannedLine> => {
-			if (line === 1 && hasUtf8Bom(bytes)) bodyBomBytes = UTF8_BOM_BYTES;
-			return decodeScannedLine(bytes, pendingStart, line, bodyBomBytes, displayPath);
-		};
 		try {
 			if (this.isAborted()) {
 				yieldedAbort = true;
@@ -157,85 +113,25 @@ class NativeLineScan implements LineScan {
 					yield fsFailure({ code: "aborted", message: "Operation aborted.", path: displayPath });
 					return;
 				}
-				const buffer = new Uint8Array(readBufferSize(position, this.options.maxBytes, this.before.sizeBytes));
+				const buffer = new Uint8Array(readBufferSize(position, this.before.sizeBytes, READ_CHUNK_BYTES));
 				const bytesRead = await this.handle.read(buffer, 0, buffer.byteLength, position, this.context);
 				if (bytesRead === 0) break;
-				const chunkStart = position;
-				const chunk = buffer.subarray(0, bytesRead);
 				position += bytesRead;
-				if (this.options.maxBytes !== undefined && position > this.options.maxBytes) {
-					yield tooLarge(displayPath, this.options.maxBytes, position);
-					return;
-				}
-
-				let index = 0;
-				if (pendingCrOffset !== undefined) {
-					const hasLf = chunk[0] === 0x0a;
-					const decoded = decodeLineBytes(takePending());
-					if (!decoded.ok) {
-						yield decoded;
-						return;
-					}
-					yield decoded;
-					line += 1;
-					pendingStart = pendingCrOffset + (hasLf ? 2 : 1);
-					pendingCrOffset = undefined;
-					if (hasLf) index = 1;
-				}
-
-				let segmentStart = index;
-				while (index < chunk.byteLength) {
-					const byte = chunk[index];
-					if (byte !== 0x0a && byte !== 0x0d) {
-						index += 1;
-						continue;
-					}
-					appendPending(chunk.subarray(segmentStart, index));
-					if (byte === 0x0d && index + 1 === chunk.byteLength) {
-						pendingCrOffset = chunkStart + index;
-						index += 1;
-						segmentStart = index;
-						break;
-					}
-
-					const terminatorBytes = byte === 0x0d && chunk[index + 1] === 0x0a ? 2 : 1;
-					const decoded = decodeLineBytes(takePending());
-					if (!decoded.ok) {
-						yield decoded;
-						return;
-					}
-					yield decoded;
-					line += 1;
-					index += terminatorBytes;
-					pendingStart = chunkStart + index;
-					segmentStart = index;
-				}
-				appendPending(chunk.subarray(segmentStart));
-			}
-
-			if (!this.stopped && (pendingBytes > 0 || pendingCrOffset !== undefined)) {
-				const trailingCr = pendingCrOffset !== undefined;
-				const payload = takePending();
-				if (!(line === 1 && !trailingCr && payload.byteLength === UTF8_BOM_BYTES && hasUtf8Bom(payload))) {
-					const decoded = decodeLineBytes(payload);
-					if (!decoded.ok) {
-						yield decoded;
-						return;
-					}
-					yield decoded;
+				for (const line of lines.push(buffer.subarray(0, bytesRead))) {
+					yield line;
+					if (!line.ok) return;
 				}
 			}
-			if (!this.stopped) {
-				const stable = await verifyStable(
-					this.bridge,
-					this.file,
-					this.handle.metadata,
-					this.identity,
-					this.before,
-				);
-				if (!stable.ok) yield stable;
-				else if (!stable.value) yield changedDuringRead(displayPath, "scan");
+
+			if (this.stopped) return;
+			const last = lines.finish();
+			if (last !== undefined) {
+				yield last;
+				if (!last.ok || this.stopped) return;
 			}
+			const stable = await verifyStable(this.bridge, this.file, this.handle.metadata, this.identity, this.before);
+			if (!stable.ok) yield stable;
+			else if (!stable.value) yield changedDuringRead(displayPath, "scan");
 		} catch (error) {
 			if (!yieldedAbort && this.isAborted()) {
 				yield fsFailure({ code: "aborted", message: "Operation aborted.", path: displayPath });
@@ -272,7 +168,7 @@ export async function readStableFile(
 	try {
 		if (options.expectedSnapshot !== undefined && !sameSnapshot(metadata, options.expectedSnapshot)) {
 			outcome = changedDuringRead(file.displayPath, "read");
-		} else if (options.maxBytes !== undefined && metadata.sizeBytes > options.maxBytes) {
+		} else if (metadata.sizeBytes > options.maxBytes) {
 			outcome = tooLarge(file.displayPath, options.maxBytes, metadata.sizeBytes);
 		} else {
 			const loaded = await readHandleBytes(handle, options.maxBytes, metadata.sizeBytes, context, file.displayPath);
@@ -299,7 +195,7 @@ export async function readStableFile(
 
 async function readHandleBytes(
 	handle: NativeOpenFile,
-	maxBytes: number | undefined,
+	maxBytes: number,
 	sizeHint: number,
 	context: FsOperationContext,
 	displayPath: string,
@@ -307,32 +203,14 @@ async function readHandleBytes(
 	const chunks: Uint8Array[] = [];
 	let total = 0;
 	while (true) {
-		const buffer = new Uint8Array(readBufferSize(total, maxBytes, sizeHint));
+		const buffer = new Uint8Array(readBufferSize(total, sizeHint, Math.min(READ_CHUNK_BYTES, maxBytes - total + 1)));
 		const bytesRead = await handle.read(buffer, 0, buffer.byteLength, total, context);
 		if (bytesRead === 0) break;
 		total += bytesRead;
-		if (maxBytes !== undefined && total > maxBytes) return tooLarge(displayPath, maxBytes, total);
+		if (total > maxBytes) return tooLarge(displayPath, maxBytes, total);
 		chunks.push(buffer.subarray(0, bytesRead));
 	}
 	return fsSuccess(concatChunks(chunks, total));
-}
-
-function decodeScannedLine(
-	bytes: Uint8Array,
-	rawStart: number,
-	line: number,
-	bodyBomBytes: number,
-	displayPath: string,
-): FsResult<ScannedLine> {
-	const leadingBomBytes = line === 1 && hasUtf8Bom(bytes) ? bodyBomBytes : 0;
-	const decoded = decodeUtf8(bytes.subarray(leadingBomBytes), displayPath);
-	if (!decoded.ok) return decoded;
-	return fsSuccess({
-		line,
-		text: decoded.value,
-		byteStart: Math.max(0, rawStart - bodyBomBytes),
-		byteEnd: rawStart + bytes.byteLength - bodyBomBytes,
-	});
 }
 
 function toByteContent(bytes: Uint8Array): ByteContent {
@@ -407,8 +285,7 @@ async function verifyStable(
 	return fsSuccess(sameVersion(before, after.value));
 }
 
-function readBufferSize(position: number, maxBytes: number | undefined, sizeHint: number): number {
-	const budget = maxBytes === undefined ? READ_CHUNK_BYTES : Math.min(READ_CHUNK_BYTES, maxBytes - position + 1);
+function readBufferSize(position: number, sizeHint: number, budget: number): number {
 	if (position < sizeHint) return Math.max(1, Math.min(budget, sizeHint - position));
 	if (position === sizeHint) return 1;
 	return Math.max(1, budget);
@@ -443,12 +320,6 @@ function tooLarge(displayPath: string, limit: number, size: number): FsResult<ne
 		path: displayPath,
 		details: { limit, size },
 	});
-}
-
-function materializeSegments(segments: readonly Uint8Array[], total: number): Uint8Array {
-	const only = segments[0];
-	if (segments.length === 1 && only !== undefined) return only;
-	return concatChunks(segments, total);
 }
 
 function concatChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {

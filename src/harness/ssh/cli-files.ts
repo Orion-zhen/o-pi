@@ -3,8 +3,6 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs, type InlineExtension } from "@earendil-works/pi-coding-agent";
-import { resolveNativeInputPath } from "../filesystem/kernel/access-policy.ts";
-import { readBoundedFile } from "../filesystem/kernel/read-bounded-file.ts";
 import { escapeXml } from "../system-prompt/render.ts";
 import type { SshWorkspace } from "./workspace.ts";
 
@@ -25,13 +23,7 @@ export async function stageCliFiles(args: string[], workspace: SshWorkspace) {
 	try {
 		for (const [i, arg] of args.entries()) {
 			if (!indices.has(i)) continue;
-			const remote = resolveNativeInputPath(workspace.root, arg.slice(1), workspace.homeDirectory, workspace.paths);
-			const file = await workspace.native.realpath(remote);
-			const bytes = await readBoundedFile(workspace.native, file, {
-				maxBytes: 32 * 1024 * 1024,
-				tooLarge: `Attachment exceeds 32 MiB: ${remote}`,
-				incomplete: `Incomplete attachment: ${remote}`,
-			});
+			const { path: remote, bytes } = await workspace.readAttachment(arg.slice(1));
 			const local = path.join(dir, String(i));
 			await writeFile(local, bytes, { mode: 0o600 });
 			names.set(`<file name="${local}">`, `<file name="${escapeXml(remote)}">`);

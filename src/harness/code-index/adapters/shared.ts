@@ -1,34 +1,25 @@
-import type { AnalysisControl, SyntaxNode } from "../../syntax-tree/types.ts";
+import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import { compactDeclaration } from "../text.ts";
-import type { RawUnit } from "./types.ts";
+import type { LanguageExtractor, RawUnit } from "./types.ts";
 
-export interface UnitRules {
-	extract(node: SyntaxNode, scope: string | undefined, text: string): RawUnit | undefined;
-	childScope(node: SyntaxNode, unit: RawUnit | undefined, current: string | undefined): string | undefined;
-	isContainer(node: SyntaxNode, unit: RawUnit): boolean;
-}
-
-export function collectUnits(root: SyntaxNode, text: string, rules: UnitRules, control: AnalysisControl): RawUnit[] {
+export function collectUnits(root: SyntaxNode, text: string, rules: LanguageExtractor, check: () => void): RawUnit[] {
 	const units: RawUnit[] = [];
-	const stack: Array<{ node: SyntaxNode; scope?: string; nested: boolean; ownedCallable?: number }> = [{ node: root, nested: false }];
+	const stack: Array<{ node: SyntaxNode; scope: string | undefined; nested: boolean; ownedCallable: number | undefined }> = [
+		{ node: root, scope: undefined, nested: false, ownedCallable: undefined },
+	];
 	for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
-		control.check();
+		check();
 		const { node, scope } = current;
 		let unit = node.id === current.ownedCallable ? undefined : rules.extract(node, scope, text);
 		// 函数内继续收集嵌套声明和回调，不将普通局部变量拆成搜索区域。
 		if (current.nested && unit?.kind === "declaration" && unit.callableNode === undefined) unit = undefined;
 		if (unit !== undefined) units.push(unit);
-		const callable = unit?.callableNode;
-		const childScope = callable !== undefined ? unit?.qualifiedName ?? scope : rules.childScope(node, unit, scope);
+		const childScope = (unit?.callableNode === undefined ? rules.childScope?.(node, unit, scope) : unit.qualifiedName) ?? scope;
+		const nested = current.nested || (unit !== undefined && (unit.callableNode !== undefined || !rules.isContainer?.(node, unit)));
 		const children = node.namedChildren;
 		for (let index = children.length - 1; index >= 0; index -= 1) {
 			const child = children[index];
-			if (child !== undefined) stack.push({
-				node: child,
-				nested: current.nested || (unit !== undefined && !rules.isContainer(node, unit)) || callable !== undefined,
-				...(childScope === undefined ? {} : { scope: childScope }),
-				...(unit?.ownedCallable === undefined ? {} : { ownedCallable: unit.ownedCallable }),
-			});
+			if (child !== undefined) stack.push({ node: child, scope: childScope, nested, ownedCallable: unit?.ownedCallable });
 		}
 	}
 	return units.sort((left, right) => left.startChar - right.startChar || left.endChar - right.endChar || left.kind.localeCompare(right.kind));
@@ -62,17 +53,19 @@ export function rawUnit(node: SyntaxNode, kind: string, name: string | undefined
 /** 单标识符绑定和匿名表达式共用范围投影，绑定及调用前缀由语言适配器识别。 */
 export function functionUnit(node: SyntaxNode, scope: string | undefined, text: string, body: SyntaxNode | null,
 	binding?: { name: SyntaxNode; declaration: SyntaxNode }, call?: SyntaxNode | null): RawUnit {
+	if (binding !== undefined) {
+		return {
+			...rawUnit(node, "function", binding.name.text, scope, { name: binding.name, body, callable: node }),
+			startChar: binding.declaration.startIndex,
+		};
+	}
 	let start = call?.startIndex ?? node.startIndex;
 	const lineStart = text.lastIndexOf("\n", start - 1) + 1;
 	if (/^\s*(?:return\s+)?$/u.test(text.slice(lineStart, start))) start = lineStart;
 	const end = body?.startIndex ?? node.endIndex;
-	return {
-		...rawUnit(node, "function", binding?.name.text, scope, {
-			...(binding === undefined ? { context: compactDeclaration(text.slice(start, end + (text[end] === "{" ? 1 : 0))) } : { name: binding.name }),
-			body, callable: node,
-		}),
-		startChar: binding?.declaration.startIndex ?? node.startIndex,
-	};
+	return rawUnit(node, "function", undefined, scope, {
+		context: compactDeclaration(text.slice(start, end + (text[end] === "{" ? 1 : 0))), body, callable: node,
+	});
 }
 
 export function nameField(node: SyntaxNode): string | undefined {

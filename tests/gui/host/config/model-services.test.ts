@@ -4,9 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getApiProviders } from "@earendil-works/pi-ai/compat";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { parseModelsDocument } from "../../../../src/harness/model-services/document.ts";
-import { modelsConfigIssues } from "../../../../src/harness/model-services/validation.ts";
-import { editModelsDocument } from "../../../../src/harness/model-services/config-edits.ts";
-import { configuredModels } from "../../../../src/harness/model-services/model-settings.ts";
+import { editModelsDocument } from "../../../../src/gui/frontend/features/models/services/service-draft.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-model-services-");
@@ -30,20 +28,25 @@ it("无会话时保存全局服务，保留注释、未知字段和非 OpenAI �
 	if (process.platform !== "win32") expect((await stat(initial.path)).mode & 0o777).toBe(0o600);
 });
 
-it("保存不执行密钥命令，前后端共用 SDK 与扩展字段校验", async () => {
+it("保存配置不执行密钥命令", async () => {
 	const marker = path.join(temp.path, "executed");
 	const content = JSON.stringify({ providers: { local: { ...provider, apiKey: `!touch ${marker}`, extraBody: { custom: true } } } });
-	const document = await client.query({ query: "modelServices" });
-	expect(modelsConfigIssues(parseModelsDocument(content), document.schema)).toEqual([]);
 	await client.dispatch({ action: "saveModelServices", original: "", content });
 	await expect(access(marker)).rejects.toThrow();
+});
+
+it("拒绝 SDK 无法读取的块注释，保留字符串内的注释标记、行注释和尾逗号", async () => {
+	const document = await client.query({ query: "modelServices" });
+	const content = '\uFEFF{\n// 行注释\n"providers":{"local":{"name":"/* literal */",},},\n}';
+	await expect(client.dispatch({ action: "saveModelServices", original: "", content: "/* 块 */" + content.trimStart() })).rejects.toThrow();
+	await client.dispatch({ action: "saveModelServices", original: "", content });
+	expect(await readFile(document.path, "utf8")).toBe(content);
 });
 
 it("保存保留模型级 Anthropic API", async () => {
 	const api = "anthropic-messages";
 	const content = JSON.stringify({ providers: { local: { ...provider, models: [{ id: "model", api }] } } });
 	const document = await client.query({ query: "modelServices" });
-	expect(modelsConfigIssues(parseModelsDocument(content), document.schema)).toEqual([]);
 	await client.dispatch({ action: "saveModelServices", original: "", content });
 	expect(await readFile(document.path, "utf8")).toBe(content);
 });
@@ -52,10 +55,8 @@ it.each([
 	{ maxRetries: -1 },
 	{ models: [{ id: "model", contextWindow: 0 }] },
 	{ extraBody: { model: "other" } },
-])("前后端均拒绝无效配置 %j，不泄露密钥或写入文件", async (patch) => {
+])("保存时拒绝无效配置 %j，不泄露密钥或写入文件", async (patch) => {
 	const content = JSON.stringify({ providers: { local: { ...provider, apiKey: "secret-value", ...patch } } });
-	const document = await client.query({ query: "modelServices" });
-	expect(modelsConfigIssues(parseModelsDocument(content), document.schema).length).toBeGreaterThan(0);
 	const result = client.dispatch({ action: "saveModelServices", original: "", content });
 	await expect(result).rejects.toThrow();
 	await expect(result).rejects.not.toThrow("secret-value");
@@ -73,20 +74,6 @@ it("修复损坏配置后，拒绝覆盖外部修改", async () => {
 	await writeFile(document.path, external);
 	await expect(client.dispatch({ action: "saveModelServices", original: '{"providers":{}}', content })).rejects.toThrow("已被修改");
 	expect(await readFile(document.path, "utf8")).toBe(external);
-});
-
-it("模型列表只展示显式配置，保留原生覆盖优先级，新增模型写入 models", () => {
-	const config = { ...provider, models: [{ id: "manual", maxTokens: 10 }], modelOverrides: { manual: { maxTokens: 20 }, offline: { name: "离线" } } };
-	const models = configuredModels(config);
-	expect(models.map(({ id, path }) => [id, path])).toEqual([["manual", ["modelOverrides", "manual"]], ["offline", ["modelOverrides", "offline"]]]);
-	expect(models[0]?.configured.maxTokens).toBe(20);
-	expect(models[0]?.defaults?.maxTokens).toBe(10);
-	const original = JSON.stringify({ providers: { local: config } });
-	const added = { id: "remote", contextWindow: 4096 };
-	const edited = editModelsDocument(original, ["providers", "local", "models", 1], added);
-	expect(parseModelsDocument(edited).providers.local).toMatchObject({ models: [...config.models, added], modelOverrides: config.modelOverrides });
-	const reset = editModelsDocument(edited, ["providers", "local", "modelOverrides", "manual"], undefined);
-	expect(parseModelsDocument(reset).providers.local).toMatchObject({ models: [...config.models, added], modelOverrides: { offline: { name: "离线" } } });
 });
 
 async function startSession(config: Record<string, unknown>, ids = ["local"]) {
@@ -133,6 +120,27 @@ it("添加并保存后仍可获取候选、继续添加，统一重载才注册�
 	await client.dispatch({ action: "reload" });
 	expect((await catalog()).candidates).toEqual(candidates);
 	expect(runtime.getModel("local", "remote")).toBeUndefined();
+});
+
+it("磁盘模型字段损坏不影响检测已加载的连接", async () => {
+	await startSession(provider);
+	const document = await client.query({ query: "modelServices" });
+	await writeFile(document.path, editModelsDocument(document.content, ["providers", "local", "models", 0, "contextWindow"], -1));
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id: "candidate" }] }));
+	expect(await client.query({ query: "modelServiceCatalog", provider: "local" })).toMatchObject({
+		changes: "models", candidates: [{ id: "candidate" }], connection: { status: "connected" },
+	});
+});
+
+it("服务已指定地址和协议时，模型排序和模型地址修改仅标记模型待重载", async () => {
+	const one = { id: "model", api: "openai-completions" };
+	const two = { id: "two", baseUrl: "https://two.test/v1" };
+	await startSession({ ...provider, models: [one, two] });
+	const document = await client.query({ query: "modelServices" });
+	const content = editModelsDocument(document.content, ["providers", "local", "models"], [{ ...two, baseUrl: "https://new.test/v1" }, one]);
+	await client.dispatch({ action: "saveModelServices", original: document.content, content });
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
+	expect(await client.query({ query: "modelServiceCatalog", provider: "local" })).toMatchObject({ changes: "models", connection: { status: "connected" } });
 });
 
 it("待重载时查询仍使用会话的地址和认证，重载后才切换连接", async () => {

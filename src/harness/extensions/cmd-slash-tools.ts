@@ -4,9 +4,9 @@ import {
 } from "../tool-defaults/controller.ts";
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { localAgentProject, loadAgentCatalog } from "../subagent/agents.ts";
+import { loadAgentCatalog, type AgentProject } from "../subagent/agents.ts";
 import { createSessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
-import type { SshExtensionSession } from "./ssh-workspace.ts";
+import type { LoadToolDefaults } from "../tool-defaults/source.ts";
 
 interface ToolSelectorModule {
 	openToolSelector(
@@ -27,18 +27,20 @@ export interface ToolSelectorPresentation {
 }
 
 /** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
-export function createToolsExtension({ loadTui, gui, bindController, ssh, startup = {} }: ToolSelectorPresentation & {
-	startup?: ToolStartupOptions;
-	ssh?: SshExtensionSession;
-} = {}): (pi: ExtensionAPI) => void {
-	const bindSelection = createSessionToolSelection(startup, ssh,
+export function createToolsExtension({ loadTui, gui, bindController, loadDefaults, platform, agentProject, startup }: ToolSelectorPresentation & {
+	startup: ToolStartupOptions;
+	loadDefaults: LoadToolDefaults;
+	platform: NodeJS.Platform;
+	agentProject(ctx: ExtensionContext): AgentProject;
+}): (pi: ExtensionAPI) => void {
+	const bindSelection = createSessionToolSelection(startup, loadDefaults,
 		ctx => canPresent(ctx, gui) || ctx.mode === "tui" && loadTui !== undefined);
 	return function toolsExtension(pi: ExtensionAPI): void {
-		const controller = new ToolSelectionController(pi, ssh?.workspace.platform);
+		const controller = new ToolSelectionController(pi, platform);
 		bindController?.(controller);
 
 		bindSelection(pi, async (ctx, selection, project) => {
-			const catalog = await loadAgentCatalog(ssh ? ssh.agentProject(ctx) : localAgentProject(ctx));
+			const catalog = await loadAgentCatalog(agentProject(ctx));
 			controller.refresh(catalog.agents.length > 0, selection, ctx.sessionManager, project);
 		});
 
@@ -78,5 +80,3 @@ export function createToolsExtension({ loadTui, gui, bindController, ssh, startu
 		});
 	};
 }
-
-export default createToolsExtension();

@@ -1,4 +1,4 @@
-import { collectUnits, firstNamedChildText, functionUnit, nameField, rawUnit, type UnitRules } from "./shared.ts";
+import { firstNamedChildText, functionUnit, nameField, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor } from "./types.ts";
 
@@ -8,7 +8,7 @@ const TS_UNIT_KINDS = new Set([
 ]);
 const FUNCTION_EXPRESSIONS = new Set(["arrow_function", "function_expression", "generator_function"]);
 
-const javascriptRules: UnitRules = {
+export const javascriptExtractor: LanguageExtractor = {
 	extract(node, scope, text) {
 		if (FUNCTION_EXPRESSIONS.has(node.type)) {
 			const name = node.childForFieldName("name");
@@ -35,13 +35,19 @@ const javascriptRules: UnitRules = {
 			...(callable === undefined || callable.id === node.id || nameField(callable) !== undefined ? {} : { ownedCallable: callable.id }),
 		});
 	},
+	call(node) {
+		const callee = node.type === "call_expression" ? node.childForFieldName("function")
+			: node.type === "new_expression" ? node.childForFieldName("constructor") : undefined;
+		if (callee == null) return undefined;
+		const lookup = calleeIdentifier(callee);
+		return { callee, ...(lookup === undefined ? {} : { lookup }) };
+	},
 	childScope(node, unit, current) {
 		if (node.childForFieldName("value")?.type === "object") {
 			const name = nameField(node) ?? node.childForFieldName("key")?.text;
 			if (name !== undefined) return current === undefined ? name : `${current}.${name}`;
 		}
-		if (unit === undefined || (unit.kind !== "class" && unit.kind !== "interface")) return current;
-		return unit.qualifiedName;
+		return unit?.kind === "class" || unit?.kind === "interface" ? unit.qualifiedName : undefined;
 	},
 	isContainer(_node, unit) {
 		return unit.kind === "class" || unit.kind === "interface";
@@ -64,14 +70,3 @@ function calleeIdentifier(node: SyntaxNode): SyntaxNode | undefined {
 		: node.type === "parenthesized_expression" ? node.namedChildren[0] : undefined;
 	return child == null ? undefined : calleeIdentifier(child);
 }
-
-export const javascriptExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, javascriptRules, control),
-	call(node) {
-		const callee = node.type === "call_expression" ? node.childForFieldName("function")
-			: node.type === "new_expression" ? node.childForFieldName("constructor") : undefined;
-		if (callee == null) return undefined;
-		const lookup = calleeIdentifier(callee);
-		return { callee, ...(lookup === undefined ? {} : { lookup }) };
-	},
-};

@@ -4,6 +4,8 @@ import type { FileRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import { fail, isFailed, mapFsError, type ToolOutcome } from "../shared/result.ts";
+import { shortIgnoreSource } from "../shared/ignore-source.ts";
+import { decodeText } from "../../filesystem/services/text.ts";
 import { detectFileType } from "./media.ts";
 import { suggestPaths } from "./path-suggestions.ts";
 import type { InlineImageProcessor, ReadStructureSource } from "./ports.ts";
@@ -13,10 +15,8 @@ import { resolveReadRanges } from "./range.ts";
 import { readTextRanges } from "./text.ts";
 import type { ReadFileSuccess, ReadParams, ReadPdfMetadata, ReadPdfPage, ReadPdfSuccess } from "./types.ts";
 
-const PATH_SUGGESTION_ENTRY_LIMIT = 10_000;
-
 export interface ReadObservationStore {
-	remember(file: FileRef, version: ContentVersion): void;
+	beginRead(file: FileRef): (version: ContentVersion) => void;
 }
 
 export interface ReadCommandContext {
@@ -44,7 +44,7 @@ export async function readFile(
 	);
 	if (!resolved.ok) {
 		if (resolved.error.code !== "not-found") return mapFsError(resolved.error, { notFound: "file" });
-		const suggestions = await missingPathSuggestions(params.path, context);
+		const suggestions = await suggestPaths(context.filesystem, params.path, context.limits.read_suggestion_limit);
 		if (context.operation.signal.aborted) return aborted(params.path);
 		return mapFsError(resolved.error, {
 			notFound: "file",
@@ -56,8 +56,10 @@ export async function readFile(
 
 	const visibility = await context.filesystem.visibility.evaluate(file, "explicit-read");
 	if (!visibility.ok) return mapFsError(visibility.error);
-	const ignoreSource = visibility.value.ignored ? shortIgnoreSource(visibility.value.source) : undefined;
+	const { ignored, source } = visibility.value;
+	const ignoreSource = ignored && source !== undefined ? shortIgnoreSource(source) : undefined;
 
+	const remember = context.observation.beginRead(file);
 	const loaded = await context.filesystem.content.readBytes(
 		file,
 		{ maxBytes: context.limits.read_max_file_bytes },
@@ -65,14 +67,27 @@ export async function readFile(
 	if (!loaded.ok) return mapFsError(loaded.error, { notFound: "file" });
 	if (context.operation.signal.aborted) return aborted(file.displayPath);
 
-	const detected = await detectFileType(loaded.value.bytes);
+	const result = await readContent(file, loaded.value, ranges, context);
+	if (isFailed(result)) return result;
+	remember(loaded.value);
+	if (ignoreSource !== undefined) {
+		result.ignored = true;
+		result.ignore_source = ignoreSource;
+	}
+	return result;
+}
+
+async function readContent(
+	file: FileRef, content: ByteContent, ranges: ParsedReadRanges, context: ReadCommandContext,
+): Promise<ToolOutcome<ReadFileSuccess>> {
+	const detected = await detectFileType(content.bytes);
 	if (context.operation.signal.aborted) return aborted(file.displayPath);
 	if (detected?.kind === "image") {
 		if (ranges.lines !== undefined || ranges.pages !== undefined) {
 			return fail("INVALID_OPERATION", "Range parameters do not apply to image files.", { path: file.displayPath });
 		}
 		const image = await processImage(context.image, context.operation, {
-			bytes: loaded.value.bytes,
+			bytes: content.bytes,
 			mimeType: detected.mime,
 			path: file.displayPath,
 			signal: context.operation.signal,
@@ -84,30 +99,23 @@ export async function readFile(
 				details: { mime_type: image.mimeType },
 			});
 		}
-		context.observation.remember(file, loaded.value);
 		const processed = image.value;
-		const result: ReadFileSuccess = {
+		return {
 			path: file.displayPath,
 			media_type: "image",
 			mime_type: detected.mime,
 			content: [`Read image file [${processed.mimeType}]`, ...processed.hints].join("\n"),
-			size_bytes: loaded.value.sizeBytes,
-			version: loaded.value.hash,
+			size_bytes: content.sizeBytes,
+			version: content.hash,
 			image: { data: processed.data, mime_type: processed.mimeType },
 			...(processed.hints.length === 0 ? {} : { hints: [...processed.hints] }),
 		};
-		applyIgnore(result, ignoreSource);
-		return result;
 	}
 	if (detected?.kind === "pdf") {
 		if (ranges.lines !== undefined) {
 			return fail("INVALID_OPERATION", "Line ranges apply only to text files.", { path: file.displayPath });
 		}
-		const pdf = await readPdf(file.displayPath, loaded.value, ranges.pages, context);
-		if ("status" in pdf) return pdf;
-		context.observation.remember(file, loaded.value);
-		applyIgnore(pdf, ignoreSource);
-		return pdf;
+		return readPdf(file.displayPath, content, ranges.pages, context);
 	}
 	if (detected !== undefined) {
 		if (ranges.lines !== undefined) {
@@ -125,14 +133,9 @@ export async function readFile(
 		return fail("INVALID_OPERATION", "Page ranges apply only to PDF files.", { path: file.displayPath });
 	}
 
-	const decoded = context.filesystem.content.decodeText(loaded.value, file.displayPath);
+	const decoded = decodeText(content, file.displayPath);
 	if (!decoded.ok) return mapFsError(decoded.error, { notFound: "file" });
-	context.observation.remember(file, decoded.value);
-
-	const result = await readTextRanges(file, decoded.value, ranges.lines, context);
-	if (isFailed(result)) return result;
-	applyIgnore(result, ignoreSource);
-	return result;
+	return readTextRanges(file, decoded.value, ranges.lines, context);
 }
 
 async function readPdf(
@@ -270,19 +273,6 @@ async function safeDisposePdf(document: PdfDocumentHandle): Promise<void> {
 	}
 }
 
-async function missingPathSuggestions(input: string, context: ReadCommandContext): Promise<string[]> {
-	const target = await context.filesystem.paths.resolveTarget(input);
-	if (!target.ok || target.value.workspacePath === undefined || context.operation.signal.aborted) return [];
-	const suggestions = await suggestPaths(
-		context.filesystem.discovery,
-		context.filesystem.root,
-		target.value.workspacePath,
-		{ limit: context.limits.read_suggestion_limit, maxEntries: PATH_SUGGESTION_ENTRY_LIMIT },
-	);
-	if (!suggestions.ok) return [];
-	return uniquePaths(suggestions.value.map((candidate) => candidate.ref.workspacePath ?? candidate.ref.displayPath), context.limits.read_suggestion_limit);
-}
-
 async function processImage(
 	processor: InlineImageProcessor,
 	operation: FsOperationContext,
@@ -294,22 +284,6 @@ async function processImage(
 		if (!operation.signal.aborted) throw error;
 		return undefined;
 	}
-}
-
-function applyIgnore(result: ReadFileSuccess, ignoreSource: string | undefined): void {
-	if (ignoreSource === undefined) return;
-	result.ignored = true;
-	result.ignore_source = ignoreSource;
-}
-
-function shortIgnoreSource(source: string | undefined): string | undefined {
-	if (source === undefined) return undefined;
-	const normalized = source.replaceAll("\\", "/");
-	if (normalized.endsWith("/.git/info/exclude") || normalized === ".git/info/exclude") return ".git/info/exclude";
-	if (normalized.endsWith("/.piignore") || normalized === ".piignore") return ".piignore";
-	if (normalized.endsWith("/.gitignore") || normalized === ".gitignore") return ".gitignore";
-	if (normalized.endsWith("/file-tools.jsonc") || normalized === "file-tools.jsonc" || normalized === "config") return "file-tools.jsonc";
-	return source;
 }
 
 function parseRanges(params: ReadParams): ParsedReadRanges | ToolOutcome<never> {
@@ -332,10 +306,6 @@ function parseRanges(params: ReadParams): ParsedReadRanges | ToolOutcome<never> 
 interface ParsedReadRanges {
 	readonly lines?: readonly ReadRange[];
 	readonly pages?: readonly ReadRange[];
-}
-
-function uniquePaths(paths: readonly string[], limit: number): string[] {
-	return [...new Set(paths.filter((path) => path.length > 0))].slice(0, limit);
 }
 
 function aborted(path: string) {

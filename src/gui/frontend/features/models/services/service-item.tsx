@@ -1,13 +1,13 @@
 import { ChevronRight } from "lucide-react";
-import { editModelsDocument } from "../../../../../harness/model-services/config-edits.ts";
+import { editModelsDocument, type ChangeDraft } from "./service-draft.ts";
 import type { ConfigObject } from "../../../../../harness/model-services/document.ts";
-import { serviceConnectionKey } from "../../../../../harness/model-services/service-connection.ts";
+import type { DraftProvider } from "./model-settings.ts";
+import { sameServiceConnection } from "../../../../../harness/model-services/service-connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { ServiceForm } from "./service-form.tsx";
-import type { ChangeDraft } from "./service-draft.ts";
 import { textValue } from "./service-fields.tsx";
 import { ServiceConnectionBadge, type ServiceConnectionState } from "./service-connection-badge.tsx";
 import { useServiceCatalog, type CatalogQuery, type ServiceCatalogState } from "./use-service-catalog.ts";
@@ -34,7 +34,7 @@ function catalogMessage({ phase, value }: ServiceCatalogState): string {
 
 interface ServiceItemProps {
 	id: string;
-	config: ConfigObject;
+	config: DraftProvider;
 	disabled: boolean;
 	open: boolean;
 	setOpen: (open: boolean) => void;
@@ -47,7 +47,7 @@ interface ServiceItemProps {
 }
 
 export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, sessionId, sessionRevision, sessionReady, query, changeDraft }: ServiceItemProps) {
-	const connectionDirty = serviceConnectionKey(config) !== serviceConnectionKey(savedConfig);
+	const connectionDirty = !sameServiceConnection(config, savedConfig);
 	const catalog = useServiceCatalog({ id, sessionId, revision: sessionRevision, savedContent: JSON.stringify(savedConfig ?? null),
 		enabled: !connectionDirty, ready: sessionReady && !disabled, query });
 	const connection: ServiceConnectionState = !sessionId ? { status: "unchecked" } : connectionDirty ? { status: "unsaved" }

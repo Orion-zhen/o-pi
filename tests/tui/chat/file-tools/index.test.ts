@@ -39,6 +39,16 @@ describe("file-tools extension renderers", () => {
 		expect(partial).not.toContain("error");
 	});
 
+	rendererTest("展开 edit 和 write 卡片可看到超过八条的所有诊断", ({ registered }) => {
+		const items = Array.from({ length: 12 }, (_, i) => ({ severity: "error", line: i + 1, column: 1, message: `problem [${i}]` }));
+		const diagnostics = { status: "errors", baseline: "unknown", file_errors: items.length, file_warnings: 0, items };
+		for (const [tool, details] of [["edit", { status: "applied", replacements: 1 }], ["write", { status: "written", bytes: 10 }]] as const) {
+			const output = renderToolResult(registered, tool, { ...details, path: "a.ts", diff: "", lsp: { diagnostics } }, { expanded: true });
+			for (const item of items) expect(output).toContain(item.message);
+			expect(output).not.toContain("more diagnostics");
+		}
+	});
+
 	rendererTest("edit 自绘卡片在创建和复用时应用 outputPad", ({ registered }) => {
 		const edit = registered.find((tool) => tool.name === "edit");
 		const args = { path: "app.ts", edits: [] };

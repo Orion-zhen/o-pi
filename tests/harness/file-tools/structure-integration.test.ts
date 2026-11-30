@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { invokeFile } from "../../helpers/file-invocation.ts";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
-import { isReadSuccess } from "../../../src/harness/file-tools/read/guards.ts";
+import { isReadFileSuccess } from "../../../src/harness/file-tools/read/guards.ts";
 import { formatReadTextContent } from "../../../src/harness/file-tools/read/presenter.ts";
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
@@ -64,7 +64,7 @@ async function setup(options: Parameters<typeof createProtocolServer>[1] = {}, s
 }
 
 function readDetails(result: { details: unknown }) {
-	if (!isReadSuccess(result.details)) throw new Error(`read failed: ${JSON.stringify(result.details)}`);
+	if (!isReadFileSuccess(result.details) || !("segments" in result.details)) throw new Error(`read failed: ${JSON.stringify(result.details)}`);
 	return result.details;
 }
 

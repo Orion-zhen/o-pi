@@ -2,9 +2,8 @@ import { useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Plus } from "lucide-react";
 import type { ModelCandidate } from "../../../../../harness/model-services/model-candidates.ts";
-import { configuredModels } from "../../../../../harness/model-services/model-settings.ts";
-import type { ConfigObject } from "../../../../../harness/model-services/document.ts";
-import { modelSettingsView } from "../../../../../harness/model-services/settings-view.ts";
+import { configuredModels, type DraftProvider } from "./model-settings.ts";
+import { modelSettingsView } from "./settings-view.ts";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
@@ -14,7 +13,7 @@ import { ModelItem } from "./model-item.tsx";
 
 export function ServiceModels({ providerId, provider, candidates, disabled, change, actions, status }: {
 	providerId: string;
-	provider: ConfigObject;
+	provider: DraftProvider;
 	candidates: ModelCandidate[];
 	disabled: boolean;
 	change: ChangeConfig;
@@ -26,18 +25,18 @@ export function ServiceModels({ providerId, provider, candidates, disabled, chan
 	const cancel = () => { setAdding(false); addButton.current?.focus(); };
 	const [expanded, setExpanded] = useState<string>();
 	const models = configuredModels(provider);
-	const definitions = models.filter((model) => model.manualIndex !== undefined).map(({ id }) => id);
+	const definitions = provider.models ?? [];
+	const ids = definitions.map(({ id }) => id);
 	const move = (index: number, direction: -1 | 1) => {
-		const next = [...provider.models as ConfigObject[]];
+		const next = [...definitions];
 		next.splice(index + direction, 0, ...next.splice(index, 1));
 		change(["models"], next);
 	};
-	const defined = new Set(definitions);
+	const defined = new Set(ids);
 	const available = candidates.filter(({ id }) => !defined.has(id));
 	const add = (id: string) => {
 		const model = available.find((model) => model.id === id) ?? { id };
-		const index = Array.isArray(provider.models) ? provider.models.length : 0;
-		change(["models", index], model);
+		change(["models", definitions.length], model);
 		setAdding(false);
 		setExpanded(id);
 	};
@@ -54,7 +53,7 @@ export function ServiceModels({ providerId, provider, candidates, disabled, chan
 		</header>
 		{status && <p className="service-tag" role="status">{status}</p>}
 		<AnimatePresence initial={false}>{adding && <Reveal key="add">
-			<AddServiceItem label="模型 ID" disabled={disabled} existing={definitions}
+			<AddServiceItem label="模型 ID" disabled={disabled} existing={ids}
 				suggestions={available.map(({ id }) => id)} cancel={cancel} add={add} />
 		</Reveal>}</AnimatePresence>
 		<div className="service-model-list"><AnimatePresence initial={false}>

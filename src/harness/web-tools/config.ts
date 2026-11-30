@@ -4,23 +4,18 @@ import ipaddr from "ipaddr.js";
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
-	loadValidatedMergedConfig,
+	mergeConfigLayers,
 } from "../config/loader.ts";
-import { ConfigCache, type ConfigSnapshot } from "../config/cache.ts";
+import { ConfigCache } from "../config/cache.ts";
 import type { WebToolsConfig } from "./config-types.ts";
 import { guardPublicHttpUrlLiteral } from "./network/url-guard.ts";
 import { normalizeDomains } from "./search-providers/query.ts";
 
-const configCache = new ConfigCache(CONFIG_DEFINITIONS.webTools, loadConfigFile);
+const configCache = new ConfigCache(CONFIG_DEFINITIONS.webTools, layers => materializeConfig(mergeConfigLayers<WebToolsConfig>(layers)));
 
 /** 读取 Web 工具 JSONC 配置；配置错误直接失败，避免凭据或网络策略静默降级。 */
 export function loadWebToolsConfig(): Promise<WebToolsConfig> {
 	return configCache.load();
-}
-
-async function loadConfigFile(): Promise<ConfigSnapshot<WebToolsConfig>> {
-	const loaded = await loadValidatedMergedConfig<WebToolsConfig>(CONFIG_DEFINITIONS.webTools);
-	return { fingerprint: loaded.fingerprint, value: materializeConfig(loaded.merged) };
 }
 
 export function defaultCookiePath(): string {

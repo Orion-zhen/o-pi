@@ -1,156 +1,82 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { buildSessionProjection, createEventBus, type BuildSystemPromptOptions, type ExtensionAPI, type ExtensionContext, type ExtensionToolContext, type InputEvent, type InputEventResult, type SessionEntry, type SlashCommandInfo, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { loadSkillsFromDir, SessionManager } from "@earendil-works/pi-coding-agent";
+import { expect, it, vi } from "vitest";
 import skillContextExtension from "../../../src/harness/extensions/skill-context.ts";
-import { registerSkillCommands } from "../../../src/harness/skill-context/commands.ts";
-import { SKILL_CONTEXT_ENTRY, type SkillLoadEntry } from "../../../src/harness/skill-context/types.ts";
-import { useTempDir } from "../../helpers/lifecycle.ts";
+import { PRUNE_STATE } from "../../../src/harness/prune/prune.ts";
+import { assistant, pruneState, toolResult } from "../prune/fixtures.ts";
 import { registerExtension } from "../../helpers/extension.ts";
+import { useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-skill-command-");
-let tempDir: string;
+const header = '<invoked_skill root="skill://demo"/>';
 
-beforeEach(() => { tempDir = temp.path; });
-
-describe("技能命令", () => {
-	it("业务扩展只注册静态工具、管理命令和事件钩子", () => {
-		const { registered: tools, commands, handlers } = registerExtension(skillContextExtension);
-		expect(tools.map((tool) => tool.name)).toEqual(["skill"]);
-		expect(JSON.stringify(tools[0]?.parameters)).not.toContain("enum");
-		expect(tools[0]?.renderCall).toBeUndefined();
-		expect([...commands.keys()]).toEqual(["skill"]);
-		expect(handlers.has("input")).toBe(true);
-		for (const event of ["session_start", "tool_result", "context", "tool_call"]) expect(handlers.has(event)).toBe(false);
+async function start(disabled = false) {
+	const write = (body: string, manualOnly = false) => writeFile(path.join(temp.path, "SKILL.md"),
+		`---\nname: demo\ndescription: Demo skill\ndisable-model-invocation: ${manualOnly}\n---\n${body}`);
+	await write("first version", disabled);
+	const { skills } = loadSkillsFromDir({ dir: temp.path, source: "project" });
+	const sessionManager = SessionManager.inMemory(temp.path);
+	const notify = vi.fn(), sendMessage = vi.fn();
+	const ctx = { cwd: temp.path, sessionManager, ui: { notify } };
+	const { handlers, commands, registered } = registerExtension(skillContextExtension, {
+		getCommands: () => skills.map(({ name, sourceInfo }) => ({ name: `skill:${name}`, source: "skill", sourceInfo })),
+		appendEntry: sessionManager.appendCustomEntry.bind(sessionManager), sendMessage,
 	});
-
-	it("/skill:name 使用共享手动执行器且不触发模型轮次", async () => {
-		const skillPath = await writeSkill("hidden", true);
-		const entries: SkillLoadEntry[] = [];
-		const messages: Array<{ content: unknown; options: unknown }> = [];
-		let inputHandler: ((event: InputEvent, ctx: ExtensionContext) => Promise<InputEventResult | void>) | undefined;
-		registerSkillCommands({
-			registerCommand() {},
-			appendEntry<T>(_type: string, entry?: T) { if (isSkillLoadEntry(entry)) entries.push(entry); },
-			getCommands: () => [skillCommand("hidden", skillPath)],
-			sendMessage(message, options) { messages.push({ content: message.content, options }); },
-			on(event: string, handler: unknown) {
-				if (event === "input") inputHandler = handler as typeof inputHandler;
-				return () => {};
-			},
-		});
-
-		const result = await inputHandler?.({ type: "input", text: "/skill:hidden", source: "interactive" }, fakeCtx([]));
-		expect(result).toEqual({ action: "handled" });
-		expect(entries[0]).toMatchObject({ name: "hidden", loadedBy: "manual" });
-		expect(entries[0]).not.toHaveProperty("disableModelInvocation");
-		expect(messages).toHaveLength(1);
-		expect(messages[0]?.options).toEqual({ triggerTurn: false });
-	});
-
-	it("加载失败时不继续处理任务", async () => {
-		const { handlers } = registerExtension(skillContextExtension);
-		const ctx = fakeCtx([]);
-		const result = await handlers.get("input")?.({ type: "input", text: "/skill:missing 执行任务", source: "interactive" }, ctx);
-		expect(result).toEqual({ action: "handled" });
-		expect(ctx.ui.notify).toHaveBeenCalledWith('skill "missing" was not found.', "error");
-	});
-
-	it("skill 工具执行模型权限、写入分支记录并标记失败结果", async () => {
-		const allowedPath = await writeSkill("allowed", false);
-		const hiddenPath = await writeSkill("hidden", true);
-		const branch: SessionEntry[] = [];
-		let tool: ToolDefinition | undefined;
-		let beforeAgentStart: ((event: { systemPromptOptions: BuildSystemPromptOptions }) => void) | undefined;
-		const pi = {
-			registerTool(value: ToolDefinition) { tool = value; },
-			registerCommand() {},
-			registerMessageRenderer() {},
-			appendEntry<T>(_type: string, entry?: T) {
-				if (!isSkillLoadEntry(entry)) return;
-				branch.push({ type: "custom", id: String(branch.length + 1), parentId: null, timestamp: "t", customType: SKILL_CONTEXT_ENTRY, data: entry });
-			},
-			getCommands: () => [skillCommand("allowed", allowedPath), skillCommand("hidden", hiddenPath)],
-			getAllTools: () => [],
-			getThinkingLevel: () => "off",
-			events: createEventBus(),
-			on(name: string, handler: unknown) {
-				if (name === "before_agent_start" && typeof handler === "function") beforeAgentStart = handler as typeof beforeAgentStart;
-			},
-		};
-		skillContextExtension(pi as unknown as ExtensionAPI);
-		if (tool === undefined) throw new Error("skill tool was not registered");
-		beforeAgentStart?.({
-			systemPromptOptions: {
-				cwd: tempDir,
-				skills: [piSkill("allowed", allowedPath, false), piSkill("hidden", hiddenPath, true)],
-			},
-		});
-
-		const allowed = await tool.execute("skill-1", { name: "allowed" }, undefined, undefined, fakeCtx(branch));
-		expect(allowed.details).toMatchObject({ name: "allowed", loadedBy: "agent", deduplicated: false });
-		expect(branch).toHaveLength(1);
-
-		const hidden = await tool.execute("skill-2", { name: "hidden" }, undefined, undefined, fakeCtx(branch));
-		expect(hidden.details).toMatchObject({ status: "failed", error: { code: "SKILL_NOT_LOADABLE" } });
-		expect(hidden.isError).toBe(true);
-		expect(tool.exposure).toBe("model-only");
-
-		const resourcePath = "skill://allowed/references/testing.md";
-		const resource = await tool.execute("skill-3", { name: resourcePath }, undefined, undefined, fakeCtx(branch));
-		expect(resource.details).toMatchObject({ status: "failed", error: { code: "SKILL_PATH_USE_FILESYSTEM" } });
-		expect(resource.content[0]).toMatchObject({ type: "text", text: expect.stringContaining(`filesystem tool with path "${resourcePath}"`) });
-		expect(branch).toHaveLength(1);
-	});
-
-	it("/skill clear 不再执行清理", async () => {
-		let handler: ((args: string, ctx: never) => Promise<void>) | undefined;
-		const notify = vi.fn();
-		registerSkillCommands({
-			registerCommand(_name, options) { handler = options.handler as typeof handler; },
-			appendEntry() { throw new Error("must not append"); },
-			getCommands: () => [], sendMessage() {}, on() { return () => {}; },
-		});
-		await handler?.("clear", { ui: { notify }, sessionManager: { getBranch: () => [] } } as never);
-		expect(notify).toHaveBeenCalledWith("usage: /skill", "warning");
-	});
-});
-
-async function writeSkill(name: string, disableModelInvocation: boolean): Promise<string> {
-	const dir = path.join(tempDir, name);
-	await mkdir(dir, { recursive: true });
-	const file = path.join(dir, "SKILL.md");
-	await writeFile(file, `---\nname: ${name}\ndescription: desc\ndisable-model-invocation: ${disableModelInvocation}\n---\nbody\n`);
-	return file;
-}
-
-function skillCommand(name: string, file: string): SlashCommandInfo {
-	return { name: `skill:${name}`, description: "desc", source: "skill", sourceInfo: { path: file, source: "project", scope: "project", origin: "top-level" } };
-}
-
-function piSkill(name: string, filePath: string, disableModelInvocation: boolean): NonNullable<BuildSystemPromptOptions["skills"]>[number] {
-	return {
-		name,
-		description: "desc",
-		filePath,
-		baseDir: path.dirname(filePath),
-		disableModelInvocation,
-		sourceInfo: { path: filePath, source: "project", scope: "project", origin: "top-level" },
+	await handlers.get("before_agent_start")?.({ systemPromptOptions: { skills } }, ctx);
+	const tool = registered.find(t => t.name === "skill");
+	if (!tool) throw new Error("Missing skill tool");
+	let calls = 0;
+	const agent = async (name = "demo") => {
+		const id = `skill-${++calls}`;
+		sessionManager.appendMessage(assistant([{ type: "toolCall", id, name: "skill", arguments: { name } }]));
+		const result = await tool.execute(id, { name }, undefined, undefined, ctx);
+		sessionManager.appendMessage({ ...toolResult(id, result.content[0]?.text ?? ""), toolName: "skill", isError: result.isError === true });
+		return result;
+	};
+	return { agent, write, notify, sendMessage, sessionManager,
+		input: (text: string) => handlers.get("input")?.({ type: "input", text, source: "interactive" }, ctx),
+		status: () => commands.get("skill")?.("", ctx),
 	};
 }
 
-function fakeCtx(branch: SessionEntry[]): ExtensionToolContext {
-	return {
-		tools: [],
-		executeTool: async () => { throw new Error("No nested tools registered"); },
-		sessionManager: {
-			getBranch: () => branch,
-			buildSessionProjection: () => buildSessionProjection(branch),
-		},
-		ui: { notify: vi.fn() },
-	} as never;
-}
+it("手动加载模型不可用的技能并更新 /skill；只有加载成功才继续任务", async () => {
+	const { agent, input, status, notify, sendMessage, write } = await start(true);
+	await status();
+	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  none", "info");
+	expect(await input("/skill:missing 检查代码")).toEqual({ action: "handled" });
+	expect(notify).toHaveBeenLastCalledWith('skill "missing" was not found.', "error");
+	expect(sendMessage).not.toHaveBeenCalled();
+	await write("updated");
+	expect((await agent()).details).toMatchObject({ error: { code: "SKILL_NOT_LOADABLE" } });
+	expect(await input("/skill:demo")).toEqual({ action: "handled" });
+	expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ content: `${header}\n\nupdated` }), { triggerTurn: false });
+	expect(await input("/skill:demo 检查代码")).toEqual({ action: "transform", text: "检查代码" });
+	expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ content: header }), { triggerTurn: false });
+	await status();
+	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  demo · project · manual", "info");
+});
 
-function isSkillLoadEntry(value: unknown): value is SkillLoadEntry {
-	return typeof value === "object" && value !== null && "loadedBy" in value;
-}
+it("模型不能加载已改为仅手动的原件，也不能把资源地址当技能名", async () => {
+	const { agent, write, status, notify } = await start();
+	await write("manual only", true);
+	expect(await agent()).toMatchObject({ isError: true, details: { error: { code: "SKILL_NOT_LOADABLE" } } });
+	expect(await agent("skill://demo/checklist.md")).toMatchObject({ isError: true, details: { error: { code: "SKILL_PATH_USE_FILESYSTEM" } } });
+	await status();
+	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  none", "info");
+});
+
+it("跨入口只披露一次正文；prune 移除工具结果或文件版本变化后重新披露", async () => {
+	const { agent, input, sendMessage, sessionManager, write } = await start();
+	expect((await agent()).content[0]?.text).toBe(`${header}\n\nfirst version`);
+	await input("/skill:demo");
+	expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ content: header }), { triggerTurn: false });
+	sessionManager.appendCustomEntry(PRUNE_STATE, pruneState(["skill-1"]));
+	await input("/skill:demo");
+	expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ content: `${header}\n\nfirst version` }), { triggerTurn: false });
+	expect((await agent()).content[0]?.text).toBe(header);
+	await write("second version");
+	expect((await agent()).content[0]?.text).toBe(`${header}\n\nsecond version`);
+	await write("first version");
+	expect((await agent()).content[0]?.text).toBe(`${header}\n\nfirst version`);
+});

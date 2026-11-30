@@ -66,6 +66,8 @@
 - `grep_related_result_limit`：稳定排序后最多保留的相关区域数，默认配置为 8，取值范围为 0 到 50。`0` 表示禁用相关结果。模型输出不会提示该限制，截断信息也不包含该限制。
 - `grep_regional_display_limit`：每个语法区域最多展示的匹配或证据源码行数，默认配置为 3，取值范围为 1 到 20。不裁剪完整的 `match_lines` 记录。
 
+`find_max_entries` 和 `grep_max_entries` 按实际遍历的目录项计数，已用数量见 `stats.traversed_entries`。受阻条目不计数，未匹配 `glob` 的条目仍计数。恰好用完预算且没有剩余条目时，不报告 `entry_limit`。
+
 配置只接受以上列出的 `grep_` 限制字段。`grep_max_entries` 限制文件清单构建，`grep_max_search_bytes` 限制正文扫描。`grep_ast_max_file_bytes` 只控制单个文件的语法增强。正文缓存限制只控制跨调用复用。系统先应用相关结果上限，但不在模型输出中提示该限制。剩余候选再受 `grep_result_limit` 限制。
 
 ### `ignore` 字段

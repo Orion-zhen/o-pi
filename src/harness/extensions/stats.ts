@@ -8,10 +8,10 @@ import { canPresent, type Presenter } from "../presentation/presenter.ts";
 
 export type StatsPresenter = Presenter<(ctx: ExtensionCommandContext, snapshot: StatsSnapshot) => Promise<void>>;
 
-export async function collectContextStats(ctx: ExtensionCommandContext, pi: StatsPiApi, workspace?: PromptWorkspace) {
+export async function collectContextStats(ctx: ExtensionCommandContext, pi: StatsPiApi, workspace: PromptWorkspace) {
 	const systemPrompt = await readCurrentSystemPrompt(ctx, workspace);
 	return collectStatsSnapshot({
-		cwd: workspace?.root ?? ctx.cwd,
+		cwd: workspace.cwd(ctx),
 		model: ctx.model,
 		getEntries: () => ctx.sessionManager.getEntries(),
 		getBranch: () => ctx.sessionManager.getBranch(),
@@ -28,8 +28,8 @@ const STATS_COMMAND_DESCRIPTION = "Show current session stats.";
 /** 注册 /stats：TUI 只读浮层展示当前会话统计，不写入会话历史。 */
 export default function statsExtension(
 	pi: Pick<ExtensionAPI, "registerCommand"> & StatsPiApi,
-	present?: StatsPresenter,
-	workspace?: PromptWorkspace,
+	present: StatsPresenter | undefined,
+	workspace: PromptWorkspace,
 ): void {
 	pi.registerCommand("stats", {
 		description: STATS_COMMAND_DESCRIPTION,

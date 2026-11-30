@@ -28,7 +28,7 @@ it("默认配置能按实际文件名路由，而不锁定全部默认字段", a
 });
 
 it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖字段", async () => {
-	await load({ request_timeout_ms: 700, diagnostics: { max_items: 3 }, servers: {
+	await load({ request_timeout_ms: 700, diagnostics: { settle_ms: 30 }, servers: {
 		demo: {
 			...server,
 			settings: { lint: { enabled: true, rules: ["old"] }, format: true },
@@ -43,7 +43,7 @@ it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖�
 	}));
 	const config = (await loadLspConfig(temp.path)).config;
 	expect(config.request_timeout_ms).toBe(900);
-	expect(config.diagnostics).toMatchObject({ max_items: 3, min_severity: "error" });
+	expect(config.diagnostics).toMatchObject({ settle_ms: 30, min_severity: "error" });
 	expect(config.servers).toEqual([expect.objectContaining({
 		id: "demo", transport: { type: "stdio", command: "demo", args: ["--stdio"] },
 		settings: { lint: { enabled: true, rules: ["new"] }, format: null },

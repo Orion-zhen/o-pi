@@ -9,7 +9,6 @@ const transport = useTransportFixture();
 describe("lsp transport stdio", () => {
 	it("stdio drain 大量 stderr并保留有界尾部", async () => {
 		const client = stdioClient(transport, "stderr-crash");
-		expect(await client.ensureReady()).toBe(true);
 		await expect(client.workspaceSymbols("crash")).resolves.toEqual({ status: "unavailable" });
 		const status = client.status();
 		expect(status).toMatchObject({
@@ -24,7 +23,6 @@ describe("lsp transport stdio", () => {
 	it("文档同步 backpressure 超时后进入 crash cleanup", async () => {
 		const workspace = transport.workspace;
 		const client = stdioClient(transport, "notification-timeout");
-		expect(await client.ensureReady()).toBe(true);
 		await expect(client.documentSymbols(testDocument(path.join(workspace, "large.ts"), "x".repeat(16 * 1024 * 1024)))).resolves.toEqual({ status: "unavailable" });
 		expect(client.status()).toMatchObject({ status: "crashed", open_documents: 0 });
 	});
@@ -37,7 +35,7 @@ describe("lsp transport stdio", () => {
 		};
 		process.on("unhandledRejection", onUnhandled);
 		try {
-			expect(await client.ensureReady()).toBe(true);
+			await client.prewarm();
 			const blocked = client.documentSymbols(testDocument(path.join(workspace, "large.ts"), "x".repeat(16 * 1024 * 1024)));
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			await Promise.allSettled([blocked, client.shutdown()]);
@@ -50,7 +48,7 @@ describe("lsp transport stdio", () => {
 	it("stdio 顽固 child 在 shutdown 后被强制终止", async () => {
 		const configDir = transport.configDir;
 		const client = stdioClient(transport, "stubborn");
-		expect(await client.ensureReady()).toBe(true);
+		await client.prewarm();
 		const metadata = (await readFile(path.join(configDir, "stdio-stubborn.meta"), "utf8")).trim().split("\n");
 		const pid = Number(metadata[0]);
 		expect(Number.isInteger(pid)).toBe(true);

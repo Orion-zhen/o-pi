@@ -5,4 +5,5 @@ import { createInterface } from "node:readline";
 // PDF 等依赖的诊断不能混入 stdout 协议帧。
 globalThis.console = new Console(process.stderr);
 const { openWorkspace } = await import("./server.ts");
-await serve(createInterface({ input: process.stdin, crlfDelay: Infinity }), openWorkspace);
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+await serve(lines[Symbol.asyncIterator](), openWorkspace);

@@ -94,6 +94,15 @@ export function resolveNativeInputPath(cwd: string, inputPath: string, homeDirec
 	return paths.resolve(cwd, expandHomePath(inputPath, homeDirectory, paths));
 }
 
+/** 仅将 scheme://name/ 归一为挂载根，不改写后代路径。 */
+export function normalizeMountRoot(locator: string): string {
+	return locator.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/]+)\/$/iu, "$1");
+}
+
+export function isValidMountSegment(segment: string): boolean {
+	return segment !== "" && segment !== "." && segment !== ".." && !/[\\\0?#%]/u.test(segment);
+}
+
 export function normalizeLogicalPath(value: string, paths: typeof path.posix): string {
 	return value === "" ? "." : value.split(paths.sep).join("/");
 }

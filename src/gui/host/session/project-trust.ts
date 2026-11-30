@@ -4,7 +4,7 @@ import {
 	getAgentDir, hasTrustRequiringProjectResources, ProjectTrustStore, type DefaultProjectTrust, type LoadExtensionsResult,
 	type ProjectTrustEventResult, type ProjectTrustUpdate,
 } from "@earendil-works/pi-coding-agent";
-import { hasSshSessionResources } from "../../../harness/ssh/trust-resources.ts";
+import { hasSshSessionResources } from "../../../harness/project-resources/trust.ts";
 import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 

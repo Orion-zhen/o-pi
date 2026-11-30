@@ -1,9 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeEach, onTestFinished } from "vitest";
 
 import type {
-	MutationOptions,
 	CommittedMutation,
 	MutationSnapshot,
 	PreparedMutation,
@@ -16,13 +15,14 @@ import { createVisibilityPolicy } from "./policy-fixture.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 import { expectFsOk } from "./fixtures.ts";
 
+export const mutationOptions = { createParents: false, maxBytes: 1024 };
+
 export function commitBytes(
 	opened: WorkspaceFileSystemLease,
 	target: TargetRef,
 	bytes: Uint8Array,
-	options: MutationOptions,
 ): Promise<CommittedMutation<undefined>> {
-	return opened.filesystem.mutations.run(target, options, () => ({ bytes, prepared: undefined }));
+	return opened.filesystem.mutations.run(target, mutationOptions, () => ({ bytes, prepared: undefined }));
 }
 
 type OpenMutationOptions = Readonly<{
@@ -35,25 +35,18 @@ type OpenMutationOptions = Readonly<{
 export function useMutationFixture(prefix: string) {
 	const temp = useTempDir(prefix);
 	let workspace: string;
-	let runtimes: FileSystemRuntime[];
+	let runtime: FileSystemRuntime;
 
 	beforeEach(async () => {
 		workspace = path.join(temp.path, "workspace");
 		await mkdir(workspace);
-		runtimes = [];
+		runtime = new FileSystemRuntime();
 	});
-	afterEach(() => {
-		for (const runtime of runtimes) runtime.dispose();
-	});
+	afterEach(() => runtime.dispose());
 
 	function policy(blockedPaths: readonly string[] = []): FilesystemPolicy {
 		const visibility = createVisibilityPolicy();
 		return { blockedPaths, visibility };
-	}
-
-	function track(runtime: FileSystemRuntime): FileSystemRuntime {
-		runtimes.push(runtime);
-		return runtime;
 	}
 
 	async function openRuntime(
@@ -61,8 +54,9 @@ export function useMutationFixture(prefix: string) {
 		native?: NativeFileSystem,
 		signal?: AbortSignal,
 	): Promise<WorkspaceFileSystemLease> {
-		const runtime = track(new FileSystemRuntime(native === undefined ? {} : { native }));
-		return expectFsOk(await runtime.open({
+		const owner = native ? new FileSystemRuntime({ native }) : runtime;
+		if (native) onTestFinished(() => owner.dispose());
+		return expectFsOk(await owner.open({
 			cwd: workspace,
 			policy: policy(blockedPaths),
 			...(signal === undefined ? {} : { context: { signal } }),
@@ -78,26 +72,19 @@ export function useMutationFixture(prefix: string) {
 		const opened = await openRuntime(options.blockedPaths, options.native, options.signal);
 		const target = await resolveTarget(opened, input);
 		return {
-			opened,
 			run<TPrepared>(
-				mutationOptions: MutationOptions,
 				transform: (snapshot: MutationSnapshot) => PreparedMutation<TPrepared> | Promise<PreparedMutation<TPrepared>>,
 			) { return opened.filesystem.mutations.run(target, mutationOptions, transform); },
-			commit: (bytes: Uint8Array, mutationOptions: MutationOptions) => commitBytes(opened, target, bytes, mutationOptions),
+			commit: (bytes: Uint8Array) => commitBytes(opened, target, bytes),
 		};
 	}
 
 	return {
 		get root() { return temp.path; },
 		get workspace() { return workspace; },
-		policy,
-		track,
+		get runtime() { return runtime; },
 		openRuntime,
 		resolveTarget,
 		openMutation,
-		async commitPath(opened: WorkspaceFileSystemLease, input: string, bytes: Uint8Array, options: MutationOptions) {
-			const target = expectFsOk(await opened.filesystem.paths.resolveTarget(input));
-			return await commitBytes(opened, target, bytes, options);
-		},
 	};
 }

@@ -1,5 +1,5 @@
 import { analyzeCodeFile } from "../../code-index/parser.ts";
-import type { AnalyzedFileIndex } from "../../code-index/types.ts";
+import type { SyntaxFileIndex } from "../../code-index/types.ts";
 import { DEFAULT_WORKER_CONCURRENCY } from "../../worker-runtime/concurrency.ts";
 import { createTypeScriptWorker } from "../../worker-runtime/typescript-worker.ts";
 import { WorkerTaskAbortedError, WorkerTaskPool } from "../../worker-runtime/worker-task-pool.ts";
@@ -13,9 +13,9 @@ export interface GrepParseFile {
 }
 export interface GrepParsedFile<T extends GrepParseFile> {
 	readonly file: T;
-	readonly analysis: AnalyzedFileIndex;
+	readonly analysis: SyntaxFileIndex;
 }
-type GrepParserWorkerPool = WorkerTaskPool<GrepParseFile[], AnalyzedFileIndex[]>;
+type GrepParserWorkerPool = WorkerTaskPool<GrepParseFile[], SyntaxFileIndex[]>;
 
 const MAIN_THREAD_MAX_PARSE_BYTES = 256 * 1024;
 const LOCAL_FILE_COST_MS = 0.4;

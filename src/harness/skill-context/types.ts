@@ -12,32 +12,27 @@ export interface SkillCandidate {
 	};
 	name: string;
 	path: string;
-	description?: string;
-	disableModelInvocation?: boolean;
 	scope: "user" | "project" | "temporary";
 }
 
-export interface LoadedSkill {
-	name: string;
+export interface ProjectSkillIndex {
+	select<T extends SkillCandidate>(skills: readonly T[], trusted: boolean): (T | IndexedSkill)[];
+}
+
+export interface IndexedSkill extends SkillCandidate {
 	description: string;
-	path: string;
-	root: string;
-	body: string;
 	disableModelInvocation: boolean;
-	contentHash: string;
-	scope: SkillCandidate["scope"];
 }
 
 /** 只追加的披露记录；仅保存资源授权和去重所需字段。 */
 export interface SkillLoadEntry {
-	readonly remoteWorkspace?: string;
+	readonly sourceId?: string;
 	name: string;
 	path: string;
 	root: string;
 	contentHash: string;
 	scope: SkillCandidate["scope"];
 	loadedBy: "agent" | "manual";
-	loadedAt: string;
 	/** Agent 披露所属的 tool transaction；手动披露不设置。 */
 	toolCallId?: string;
 }
@@ -63,12 +58,4 @@ export interface SkillToolErrorDetails {
 		code: "SKILL_NOT_FOUND" | "SKILL_NOT_LOADABLE" | "SKILL_PATH_USE_FILESYSTEM" | "SKILL_INVALID";
 		message: string;
 	};
-}
-
-export interface SkillStatusSnapshot {
-	skills: Array<{
-		name: string;
-		scope: SkillCandidate["scope"];
-		loadedBy: SkillLoadEntry["loadedBy"];
-	}>;
 }

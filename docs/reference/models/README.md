@@ -66,4 +66,4 @@ Google 候选过滤不支持 `generateContent` 的模型，并移除资源名的
 
 加速可能增加费用或套餐消耗，可用性取决于模型和账号。界面显示请求档位，实际服务由提供方决定。
 
-实现位于 `src/harness/model-services/`、`thinking-level/` 和 `codex-speed/`。
+会话与配置实现位于 `src/harness/model-services/`、`thinking-level/` 和 `codex-speed/`。GUI 模型服务表单位于 `src/gui/frontend/features/models/services/`。

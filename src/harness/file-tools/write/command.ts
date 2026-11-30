@@ -8,7 +8,7 @@ import {
 	type MutationDiagnosticsSource,
 } from "../shared/mutation-diagnostics.ts";
 import { fail, isFailed, mapFsError, type ToolOutcome } from "../shared/result.ts";
-import type { TextDiffGenerator } from "../shared/text-diff.ts";
+import { normalizeDiffText, type TextDiffGenerator } from "../shared/text-diff.ts";
 import type { WriteParams, WritePreviewSuccess, WriteSuccess } from "./types.ts";
 
 const encoder = new TextEncoder();
@@ -38,11 +38,10 @@ export async function writeFile(params: WriteParams, context: WriteCommandContex
 		target.value,
 		{
 			createParents: true,
-			maxSnapshotBytes: context.limits.write_max_file_bytes,
-			maxOutputBytes: context.limits.write_max_file_bytes,
+			maxBytes: context.limits.write_max_file_bytes,
 		},
 		async (current) => {
-			const renderedDiff = await context.diff(normalizeLineEndings(snapshotText(current)), normalizeLineEndings(params.content));
+			const renderedDiff = await context.diff(normalizeDiffText(snapshotText(current)), normalizeDiffText(params.content));
 			context.onPrepared?.({
 				status: "preview",
 				path: target.value.displayPath,
@@ -93,8 +92,4 @@ function fileTooLarge(path: string, limit: number, size: number) {
 
 function snapshotText(snapshot: MutationSnapshot): string {
 	return snapshot.exists ? decoder.decode(snapshot.bytes) : "";
-}
-
-function normalizeLineEndings(text: string): string {
-	return text.replace(/\r\n/gu, "\n").replace(/\r/gu, "\n");
 }

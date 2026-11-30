@@ -2,7 +2,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CallHierarchyItem, CallHierarchyPrepareParams, DefinitionParams, DocumentSymbol, Range } from "vscode-languageserver-protocol";
 import { analyzeCodeFile } from "../../../../src/harness/code-index/parser.ts";
-import type { CodeCallRelation } from "../../../../src/harness/code-index/relation-types.ts";
 import { pathToFileUri } from "../../../../src/harness/lsp/protocol/uri.ts";
 import { deferred } from "../../../helpers/async.ts";
 import { createManager, createProtocolServer, directClient, send, useTransportFixture } from "./fixtures.ts";
@@ -36,7 +35,10 @@ async function setup(text: string, symbol: DocumentSymbol[], options: Options = 
 	const texts = new Map(Object.entries({ "main.ts": text, ...extra }));
 	const analyze = (signal?: AbortSignal, paths = ["main.ts"]) => manager.codeAnalysis({
 		...(signal === undefined ? {} : { signal }),
-		root: transport.workspace, query: "run", targets: paths.map((path) => ({ path, ranges: [{ startByte: Buffer.byteLength(text.slice(0, text.indexOf("run"))), endByte: Buffer.byteLength(text.slice(0, text.indexOf("run"))) + 3 }] })),
+		root: transport.workspace, query: "run", targets: paths.map(path => ({ path, ranges: Array.from((texts.get(path) ?? "").matchAll(/run/g), match => {
+			const startByte = Buffer.byteLength(match.input.slice(0, match.index));
+			return { startByte, endByte: startByte + 3 };
+		}) })),
 		allowRelated: false, limit: 8,
 		syntax: (document, signal) => analyzeCodeFile(document.path, document.text, signal),
 		async load(file) {
@@ -45,10 +47,6 @@ async function setup(text: string, symbol: DocumentSymbol[], options: Options = 
 		},
 	});
 	return { server, analyze };
-}
-
-function calls(analysis: Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["analyze"]>>): CodeCallRelation[] {
-	return analysis?.relations.filter((relation): relation is CodeCallRelation => relation.kind === "call") ?? [];
 }
 
 describe("LSP relation evidence", () => {
@@ -67,8 +65,6 @@ describe("LSP relation evidence", () => {
 			}] }),
 		} }, { "other.ts": text, "caller.ts": callerText });
 		const analysis = await tools.analyze(undefined, ["main.ts", "other.ts"]);
-		expect(calls(analysis)).toHaveLength(2);
-		expect(calls(analysis).every((call) => call.resolution === "ambiguous")).toBe(true);
 		expect(analysis?.results.map((result) => result.file?.analysis.units[0]?.authority)).toEqual(["defined", "defined"]);
 		expect(analysis?.results.every((result) => result.file?.analysis.units[0]?.navigation?.[0]?.ambiguous === true)).toBe(true);
 	});
@@ -84,7 +80,9 @@ describe("LSP relation evidence", () => {
 	});
 
 	it("调用层次缺失时在精确调用点解析导入别名，接受 DefinitionLink", async () => {
-		const text = "import { send as deliver } from './dep';\nfunction run() {\n  deliver();\n}\n";
+		const call = '  if (kind === "📦") 投递();';
+		const text = ["import { send as 投递 } from './dep';", "function run(kind: string) {", call, "}"].join("\r\n");
+		const column = call.indexOf("投递");
 		const tools = await setup(text, [runSymbol(3, 1, 1)], {
 			capabilities: { callHierarchyProvider: false },
 			routes: { "textDocument/definition": (message, socket) => send(socket, { id: message.id, result: [{
@@ -92,9 +90,10 @@ describe("LSP relation evidence", () => {
 			}] }) },
 		});
 		const analysis = await tools.analyze();
-		expect(calls(analysis)).toMatchObject([{ source: "definition", resolution: "resolved", site: { line: 3, column: 3 }, targets: [{ status: "ok", binding: "callable", location: { path: "dep.ts", line: 1, column: 17 } }] }]);
-		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([{ kind: "callee", source: "definition", path: "dep.ts" }]);
-		expect(tools.server.messages.find((message) => message.method === "textDocument/definition")?.params).toMatchObject({ position: { line: 2, character: 2 } });
+		const unit = analysis?.results[0]?.file?.analysis.units[0];
+		expect(unit).toMatchObject({ name: "run", symbol: { type: "document" }, navigation: [{ kind: "callee", source: "definition", path: "dep.ts" }] });
+		expect(unit?.navigation?.[0]).toMatchObject({ line: 1, column: 17 });
+		expect(tools.server.messages.find((message) => message.method === "textDocument/definition")?.params).toMatchObject({ position: { line: 2, character: column } });
 		expect(tools.server.methods).not.toContain("textDocument/prepareCallHierarchy");
 	});
 
@@ -102,7 +101,7 @@ describe("LSP relation evidence", () => {
 		const tools = await setup("function run() { send(); }\n", [], { capabilities: { documentSymbolProvider: false, callHierarchyProvider: false } });
 		const analysis = await tools.analyze();
 		expect(analysis?.results.map((result) => result.coverage)).toEqual([{ path: "main.ts", symbols: "unsupported" }]);
-		expect(calls(analysis)).toMatchObject([{ source: "definition", resolution: "resolved" }]);
+		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([{ kind: "callee", source: "definition", path: "dep.ts" }]);
 		expect(tools.server.methods).not.toContain("textDocument/documentSymbol");
 	});
 
@@ -123,8 +122,10 @@ describe("LSP relation evidence", () => {
 		} }, { "dep.ts": dep, "other.ts": dep });
 		const analysis = await tools.analyze();
 		expect(tools.server.messages.filter((message) => message.method === "callHierarchy/outgoingCalls").map((message) => message.params)).toEqual(prepared.map((item) => ({ item })));
-		expect(calls(analysis)).toHaveLength(2);
-		expect(calls(analysis).every((call) => call.source === "hierarchy" && call.resolution === "ambiguous")).toBe(true);
+		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([
+			{ kind: "callee", source: "hierarchy", path: "dep.ts", ambiguous: true },
+			{ kind: "callee", source: "hierarchy", path: "other.ts", ambiguous: true },
+		]);
 		expect(analysis?.results[0]?.file?.analysis.units[0]?.relationStatus).toMatchObject({ incomingCalls: "unavailable", outgoingCalls: "ok" });
 		expect(tools.server.methods).not.toContain("textDocument/definition");
 	});
@@ -175,8 +176,7 @@ describe("LSP relation evidence", () => {
 			"callHierarchy/outgoingCalls": (message, socket) => send(socket, { id: message.id, result: [{ to: item, fromRanges: [range(0, 17, 20)] }] }),
 		} });
 		const analysis = await tools.analyze();
-		expect(calls(analysis)).toHaveLength(1);
-		expect(calls(analysis)[0]).toMatchObject({ source: "hierarchy", resolution: "resolved", caller: { path: "main.ts" }, targets: [{ location: { path: "main.ts" } }] });
+		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([{ kind: "callee", source: "hierarchy", path: "main.ts" }]);
 		expect(analysis?.results[0]?.file?.analysis.units[0]?.authority).toBe("defined");
 	});
 
@@ -191,23 +191,18 @@ describe("LSP relation evidence", () => {
 			},
 		} });
 		const analysis = await tools.analyze();
-		const edges = calls(analysis);
-		expect(edges).toHaveLength(4);
-		expect(edges[0]).toMatchObject({ source: "definition", resolution: "indirect", targets: [{ binding: "indirect" }] });
 		const outer = analysis?.results[0]?.file?.analysis.units.find((unit) => unit.name === "run");
 		const callback = analysis?.results[0]?.file?.analysis.units.find((unit) => unit.name === undefined && unit.kind === "function");
-		expect(callback).toBeDefined();
-		expect(edges.at(-1)?.caller?.unitId).toBe(callback?.id);
-		expect(edges[0]?.caller?.unitId).toBe(outer?.id);
+		expect(callback?.navigation).toMatchObject([{ kind: "callee", path: "dep.ts" }]);
+		expect(outer?.navigation).toMatchObject([{ kind: "callee", path: "dep.ts" }, { kind: "callee", path: "dep.ts" }]);
 		expect(tools.server.messages.filter((message) => message.method === "textDocument/definition")).toHaveLength(4);
 	});
 
 	it("动态返回值调用保持未知，不把内层工厂误认作外层调用目标", async () => {
 		const text = "function run() { factory()(); }\n";
 		const tools = await setup(text, [runSymbol(0, text.trimEnd().length)]);
-		const edges = calls(await tools.analyze());
-		expect(edges).toHaveLength(2);
-		expect(edges.filter((edge) => edge.source === "syntax")).toMatchObject([{ resolution: "unknown", targets: [] }]);
+		const analysis = await tools.analyze();
+		expect(analysis?.results[0]?.file?.analysis.units[0]).toMatchObject({ relationStatus: { definitions: "skipped" }, navigation: [{ kind: "callee", path: "dep.ts" }] });
 		expect(tools.server.messages.filter((message) => message.method === "textDocument/definition")).toHaveLength(1);
 	});
 
@@ -220,14 +215,13 @@ describe("LSP relation evidence", () => {
 			] }),
 		} });
 		const analysis = await tools.analyze();
-		expect(calls(analysis)).toMatchObject([{ resolution: "ambiguous", targets: [{ status: "ok" }, { status: "unavailable" }] }]);
 		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([{ kind: "callee", ambiguous: true, path: "dep.ts" }]);
 	});
 
 	it("Unicode 和 CRLF 下查询成员名而不是接收者", async () => {
 		const lines = ["function run() {", "  const emoji = '😀'; client.send();", "}"];
 		const tools = await setup(lines.join("\r\n"), [runSymbol(2, 1)]);
-		expect(calls(await tools.analyze())[0]?.resolution).toBe("resolved");
+		expect((await tools.analyze())?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([{ kind: "callee", source: "definition" }]);
 		const request = tools.server.messages.find((message) => message.method === "textDocument/definition");
 		expect(request?.params).toMatchObject({ position: { line: 1, character: lines[1]?.indexOf("send") } });
 	});
@@ -236,8 +230,7 @@ describe("LSP relation evidence", () => {
 		const lines = ["function run() {", ...Array.from({ length: 20 }, () => "  send();"), "}"];
 		const tools = await setup(lines.join("\n"), [runSymbol(21, 1)]);
 		const analysis = await tools.analyze();
-		expect(calls(analysis)).toHaveLength(20);
-		expect(calls(analysis).filter((call) => call.status === "skipped")).toHaveLength(4);
+		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toHaveLength(16);
 		expect(tools.server.messages.filter((message) => message.method === "textDocument/definition")).toHaveLength(16);
 		expect(analysis?.results[0]?.file?.analysis.units[0]?.relationStatus?.definitions).toBe("skipped");
 	});
@@ -248,15 +241,18 @@ describe("LSP relation evidence", () => {
 			"textDocument/definition": (message, socket) => send(socket, { id: message.id, result: { uri: uri("main.ts"), range: range(0, 9, 12) } }),
 		} });
 		const analysis = await tools.analyze();
-		expect(calls(analysis)).toMatchObject([{ source: "definition", resolution: "resolved", caller: { line: 2 } }]);
+		expect(analysis?.results[0]?.file?.analysis.units.find(unit => unit.name === "run")?.navigation).toMatchObject([{ kind: "caller", line: 2 }]);
 		expect(analysis?.results[0]?.file?.analysis.units.find((unit) => unit.name === "run")?.authority).toBe("called");
 	});
 
-	it("模块初始化调用没有函数归属，但仍保存静态目标", async () => {
-		const tools = await setup("run();\n", []);
-		const edges = calls(await tools.analyze());
-		expect(edges).toMatchObject([{ source: "definition", resolution: "resolved", site: { line: 1, column: 1 } }]);
-		expect(edges[0]?.caller).toBeUndefined();
+	it("模块初始化调用也为目标定义提供调用方导航", async () => {
+		const tools = await setup("run();\n", [], { routes: {
+			"textDocument/definition": (message, socket) => send(socket, { id: message.id, result: { uri: uri("dep.ts"), range: range(0, 16, 19) } }),
+		} }, { "dep.ts": "export function run() {}\n" });
+		const analysis = await tools.analyze(undefined, ["main.ts", "dep.ts"]);
+		expect(analysis?.results.find(result => result.coverage.path === "dep.ts")?.file?.analysis.units[0]).toMatchObject({
+			authority: "called", navigation: [{ kind: "caller", path: "main.ts", line: 1, column: 1 }],
+		});
 	});
 
 	it("格式错误的定义响应只使该调用保持未知，已取得的引用仍保留", async () => {
@@ -268,7 +264,7 @@ describe("LSP relation evidence", () => {
 			"textDocument/references": (message, socket) => send(socket, { id: message.id, result: [{ uri: uri("caller.ts"), range: range(0, 0, 3) }] }),
 		} }, { "dep.ts": dep, "caller.ts": "run;\n" });
 		const analysis = await tools.analyze();
-		expect(calls(analysis)).toMatchObject([{ source: "syntax", status: "unavailable", resolution: "unknown", targets: [] }]);
+		expect(analysis?.results[0]?.file?.analysis.units[0]?.relationStatus?.definitions).toBe("unavailable");
 		expect(analysis?.results[0]?.file?.analysis.units[0]).toMatchObject({ authority: "referenced", navigation: [{ kind: "reference", path: "caller.ts" }] });
 	});
 
@@ -284,7 +280,7 @@ describe("LSP relation evidence", () => {
 			}] }),
 		} });
 		const analysis = await tools.analyze();
-		expect(calls(analysis)).toMatchObject([{ source: "definition", resolution: "resolved", site: { line: 1 } }]);
+		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([{ kind: "callee", source: "definition", path: "dep.ts" }]);
 		expect(analysis?.results[0]?.file?.analysis.units.find((unit) => unit.name === "run")?.relationStatus?.outgoingCalls).toBe("unavailable");
 	});
 
@@ -308,7 +304,6 @@ describe("LSP relation evidence", () => {
 	it("关系请求结束后才关闭临时文档，并将并发新版查询排在同 URI 队列后", async () => {
 		const entered = deferred<void>();
 		const release = deferred<void>();
-		const file = path.join(transport.workspace, "main.ts");
 		const oldText = "function run() { send(); }";
 		const newText = "function run() {}";
 		const item = { ...runSymbol(0, oldText.length), uri: uri("main.ts") };
@@ -322,7 +317,7 @@ describe("LSP relation evidence", () => {
 			"callHierarchy/outgoingCalls": (message, socket) => send(socket, { id: message.id, result: [] }),
 		} });
 		const client = directClient(transport, server, 1);
-		const first = client.withDocument({ path: file, uri: uri("main.ts"), text: oldText, languageId: "typescript" }, undefined, async (document) => {
+		const first = client.withDocument({ uri: uri("main.ts"), text: oldText, languageId: "typescript" }, undefined, async (document) => {
 			await document.symbols();
 			const candidates = await document.prepareCalls({ line: 0, character: 9 });
 			const selected = candidates.status === "ok" ? candidates.value[0] : undefined;
@@ -332,7 +327,7 @@ describe("LSP relation evidence", () => {
 			return "old snapshot";
 		});
 		await entered.promise;
-		const second = client.documentSymbols({ path: file, uri: uri("main.ts"), text: newText, languageId: "typescript" });
+		const second = client.documentSymbols({ uri: uri("main.ts"), text: newText, languageId: "typescript" });
 		release.resolve();
 		expect(await first).toBe("old snapshot");
 		expect(await second).toEqual({ status: "ok", value: [] });

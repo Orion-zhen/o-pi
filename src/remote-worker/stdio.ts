@@ -3,6 +3,7 @@ import type { Request, RequestFrame, ResponseFrame, Value, WorkspaceInfo } from 
 
 export interface Reply {
 	output(bytes: Buffer): Promise<void>;
+	json(value: unknown): Promise<void>;
 	update(): Promise<void>;
 }
 
@@ -24,9 +25,9 @@ function parseFrame(line: string): RequestFrame {
 	return frame as RequestFrame;
 }
 
-export async function serve(lines: AsyncIterable<string>, openWorkspace: (input: string) => BoundWorkspace) {
+export async function serve(lines: AsyncIterableIterator<string>, openWorkspace: (input: string) => BoundWorkspace) {
 	const shutdown = new AbortController();
-	let workspace: BoundWorkspace | null | undefined;
+	let workspace: BoundWorkspace | undefined;
 	const jobs = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	function cancel(controller: AbortController) {
 		controller.abort(Object.assign(new Error("aborted"), { code: "ABORT_ERR" }));
@@ -66,21 +67,17 @@ export async function serve(lines: AsyncIterable<string>, openWorkspace: (input:
 		return send(id, "error", code, (e instanceof Error ? e.message : String(e)).slice(0, 1024));
 	}
 	async function respond(handle: Handler, id: number, request: Request, signal: AbortSignal) {
+		async function output(bytes: Buffer) {
+			// 一帧不超过宿主的 64 KiB 上限。
+			for (let at = 0; at < bytes.length; at += 32768) {
+				await send(id, "data", bytes.subarray(at, at + 32768).toString("base64"));
+			}
+		}
 		let value: Value | void;
 		try {
-			if (request[0] === "model-shell") {
-				const call: unknown = request[1];
-				if (!call || typeof call !== "object" || !("shell" in call) || call.shell !== "bash" && call.shell !== "powershell") {
-					throw new Error("Unknown model shell");
-				}
-			}
 			value = await handle(request, signal, {
-				async output(bytes) {
-					// 一帧不超过宿主的 64 KiB 上限。
-					for (let at = 0; at < bytes.length; at += 32768) {
-						await send(id, "data", bytes.subarray(at, at + 32768).toString("base64"));
-					}
-				},
+				output,
+				json: value => output(Buffer.from(JSON.stringify(value))),
 				update: () => send(id, "update"),
 			});
 		} catch (error) {
@@ -90,21 +87,22 @@ export async function serve(lines: AsyncIterable<string>, openWorkspace: (input:
 	}
 
 	try {
+		const first = await lines.next();
+		if (first.done || shutdown.signal.aborted) return;
+		const [handshakeId, ...handshake] = parseFrame(first.value);
+		if (handshake[0] !== "open-workspace") throw new Error("Expected workspace handshake");
+		try { workspace = openWorkspace(handshake[1]); }
+		catch (error) {
+			await sendError(handshakeId, error);
+			await new Promise<void>(resolve => process.stdout.end(resolve));
+			return;
+		}
+		const { handle, info } = workspace;
+		await send(handshakeId, "ok", info);
 		for await (const line of lines) {
 			if (shutdown.signal.aborted) break;
 			const [id, ...request] = parseFrame(line);
-			if (workspace === undefined) {
-				if (request[0] !== "open-workspace") throw new Error("Expected workspace handshake");
-				try { workspace = openWorkspace(request[1]); }
-				catch (error) {
-					workspace = null;
-					await sendError(id, error);
-					continue;
-				}
-				await send(id, "ok", workspace.info);
-				continue;
-			}
-			if (workspace === null || request[0] === "open-workspace") throw new Error("Unexpected request after workspace handshake");
+			if (request[0] === "open-workspace") throw new Error("Unexpected request after workspace handshake");
 			if (request[0] === "cancel") {
 				const job = jobs.get(id);
 				if (job) cancel(job.controller);
@@ -112,13 +110,11 @@ export async function serve(lines: AsyncIterable<string>, openWorkspace: (input:
 			}
 			if (jobs.has(id)) throw new Error("Duplicate worker request ID");
 			const controller = new AbortController();
-			const { handle } = workspace;
 			const done = Promise.resolve().then(() => respond(handle, id, request, controller.signal)).catch(failed).finally(() => { jobs.delete(id); });
 			jobs.set(id, { controller, done });
 		}
 	} catch (error) {
 		console.error(error);
 		stop(1);
-	}
-	stop(0);
+	} finally { stop(0); }
 }

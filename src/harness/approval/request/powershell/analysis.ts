@@ -18,7 +18,7 @@ interface CommandResult { commands: ShellArgv[]; output: Binding | undefined }
 export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, state: AnalysisState, script: string): void {
 	const { pipelines, pending, env } = state;
 	const { code: source } = input;
-	const { check } = tree.control;
+	const { check } = tree;
 	const active = new Set<number>();
 	const entryCwd = input.flow.positions[0]?.[0];
 	const processCwd = input.depth === 0 && typeof entryCwd === "string" ? entryCwd : undefined;

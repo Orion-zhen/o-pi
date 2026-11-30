@@ -1,7 +1,6 @@
 import type { FileSnapshot } from "./metadata.ts";
-import type { DirectoryRef, ExistingRef, FileRef } from "./path.ts";
+import type { DirectoryRef, FileRef } from "./path.ts";
 import type { FsError, FsResult } from "./result.ts";
-import type { VisibilityAnnotation } from "./visibility.ts";
 
 export type DiscoveryRoot = FileRef | DirectoryRef;
 export type DiscoveryRef = FileRef | DirectoryRef;
@@ -15,23 +14,18 @@ export interface PathDiscoveryEntryEvent {
 	readonly ref: DiscoveryRef;
 	/** 相对原始 discovery root、以 `/` 规范化的路径。 */
 	readonly relativePath: string;
-	/** 相对原始 root 的深度。 */
-	readonly depth: number;
-	readonly visibility: VisibilityAnnotation;
 }
 
 export interface DiscoverySkipEvent {
 	readonly type: "skip";
 	readonly path: string;
 	readonly reason: "blocked" | "ignored" | "symlink" | "entry-limit" | "depth-limit";
-	readonly kind?: ExistingRef["kind"];
 }
 
 export interface DiscoveryErrorEvent {
 	readonly type: "error";
 	readonly path: string;
 	readonly error: FsError;
-	readonly kind?: ExistingRef["kind"];
 }
 
 export type DiscoveryEvent = DiscoveryEntryEvent | DiscoverySkipEvent | DiscoveryErrorEvent;
@@ -41,16 +35,12 @@ export interface DiscoveryOptions {
 	/** 相对 root 的安全 selector；不含 `/` 的 pattern 递归匹配 basename。 */
 	readonly glob?: string;
 	readonly maxDepth?: number;
-	readonly maxEntries?: number;
+	/** 同一次搜索的所有范围共享此预算，仅遍历器扣减。 */
+	readonly entryBudget: { remaining: number };
 }
 
-export interface Discovery extends AsyncIterable<DiscoveryEvent> {
-	close(): Promise<void>;
-}
-
-export interface PathDiscovery extends AsyncIterable<PathDiscoveryEvent> {
-	close(): Promise<void>;
-}
+export type Discovery = AsyncIterable<DiscoveryEvent>;
+export type PathDiscovery = AsyncIterable<PathDiscoveryEvent>;
 
 export interface DiscoveryOperations {
 	discover(root: DiscoveryRoot, options: DiscoveryOptions): Promise<FsResult<Discovery>>;

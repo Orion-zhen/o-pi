@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { relativePathWithin } from "../filesystem/kernel/access-policy.ts";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
-import { collectAncestorDirs, remoteResourceDirs, safeRealpath } from "../project-resources/paths.ts";
+import { collectAncestorDirs, projectResourceDirs, safeRealpath } from "../project-resources/paths.ts";
 import { readProjectResourceText, type ProjectText } from "../project-resources/text.ts";
 
 export function userPromptPaths(): string[] {
@@ -23,7 +23,7 @@ export function validTemplateName(name: string, windows: boolean): boolean {
 
 export async function* projectPromptTemplates(cwd: string, windows: boolean): AsyncGenerator<ProjectText> {
 	const seen = new Set<string>();
-	const { prompts } = await remoteResourceDirs(cwd);
+	const { prompts } = await projectResourceDirs(cwd);
 	for (const dir of prompts) {
 		for (const file of projectFiles(dir, true)) {
 			const name = path.basename(file.path);

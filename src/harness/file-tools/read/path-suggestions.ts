@@ -1,40 +1,37 @@
-import type { DirectoryRef, FileRef } from "../../filesystem/contracts/path.ts";
-import { fsFailure, fsSuccess, type FsResult } from "../../filesystem/contracts/result.ts";
-import type { DiscoveryOperations } from "../../filesystem/contracts/discovery.ts";
+import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 
-interface PathSuggestion {
-	readonly ref: FileRef;
-	readonly similarity: number;
-}
+const PATH_SUGGESTION_ENTRY_LIMIT = 10_000;
 
 /** 文件系统只提供候选事实，read 自己决定拼写建议和排名。 */
 export async function suggestPaths(
-	discovery: DiscoveryOperations,
-	root: DirectoryRef,
-	query: string,
-	options: { readonly limit: number; readonly maxEntries: number },
-): Promise<FsResult<readonly PathSuggestion[]>> {
-	if (options.limit === 0 || normalizePath(query) === "") return fsSuccess([]);
-	const opened = await discovery.discover(root, { maxEntries: options.maxEntries });
-	if (!opened.ok) return opened;
-	const candidates: PathSuggestion[] = [];
+	filesystem: WorkspaceFileSystem,
+	input: string,
+	limit: number,
+): Promise<string[]> {
+	const target = await filesystem.paths.resolveTarget(input);
+	if (!target.ok || target.value.workspacePath === undefined) return [];
+	const query = normalizePath(target.value.workspacePath);
+	if (query === "") return [];
+	const opened = await filesystem.discovery.discover(filesystem.root, { entryBudget: { remaining: PATH_SUGGESTION_ENTRY_LIMIT } });
+	if (!opened.ok) return [];
+	const candidates: Array<{ path: string; similarity: number }> = [];
 	for await (const event of opened.value) {
 		if (event.type === "error") {
-			if (event.error.code === "aborted") return fsFailure(event.error);
+			if (event.error.code === "aborted") return [];
 			continue;
 		}
 		if (event.type !== "entry" || event.ref.kind !== "file") continue;
-		const similarity = pathNameSimilarity(query, event.ref.workspacePath ?? event.ref.displayPath);
-		if (similarity >= 0.42) candidates.push({ ref: event.ref, similarity });
+		const path = event.ref.workspacePath ?? event.ref.displayPath;
+		const similarity = pathNameSimilarity(query, path);
+		if (similarity >= 0.42) candidates.push({ path, similarity });
 	}
-	return fsSuccess(candidates.sort((left, right) => right.similarity - left.similarity
-		|| comparePath(left.ref.displayPath, right.ref.displayPath)).slice(0, options.limit));
+	return candidates.sort((left, right) => right.similarity - left.similarity || comparePath(left.path, right.path))
+		.slice(0, limit).map(candidate => candidate.path);
 }
 
-function pathNameSimilarity(query: string, candidate: string): number {
-	const queryPath = normalizePath(query);
+function pathNameSimilarity(queryPath: string, candidate: string): number {
 	const candidatePath = normalizePath(candidate);
-	if (queryPath === "" || candidatePath === "") return 0;
+	if (candidatePath === "") return 0;
 	if (queryPath === candidatePath) return 1;
 	const queryBase = basename(queryPath);
 	const candidateBase = basename(candidatePath);

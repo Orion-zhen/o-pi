@@ -1,6 +1,6 @@
 import { SessionManager, type UserBashEventResult } from "@earendil-works/pi-coding-agent";
 import { expect, it } from "vitest";
-import { createSshSession } from "../../../src/harness/extensions/ssh-workspace.ts";
+import { createSshSession } from "../../../src/harness/ssh/extension-session.ts";
 import { registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
 import { parseSshTarget } from "../../../src/harness/ssh/target.ts";
 import { openSshWorkspace } from "../../../src/harness/ssh/workspace.ts";

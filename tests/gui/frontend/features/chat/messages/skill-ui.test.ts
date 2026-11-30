@@ -5,7 +5,6 @@ import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../../src/harness/skill-context/types.ts";
-import { formatSkillDisclosure } from "../../../../../../src/harness/skill-context/executor.ts";
 import { GuiPayloads } from "../../../../../../src/gui/host/projection/payloads.ts";
 import { Message } from "../../../../../../src/gui/frontend/features/chat/messages/message.tsx";
 import { ToolActivity } from "../../../../../../src/gui/frontend/features/chat/tools/tool-activity.tsx";
@@ -16,13 +15,14 @@ import { DisclosureMemory } from "../../../../../../src/gui/frontend/ui/disclosu
 import { assistant, source, emptyTranscriptProps } from "../../../../helpers/transcript-fixtures.ts";
 
 const body = "# 检查任务\n\n先收集证据，再修改代码。";
+const header = '<invoked_skill root="skill://debugging"/>';
 const details: SkillLoadDetails = {
 	name: "debugging", root: "skill://debugging", contentHash: "test-hash", scope: "user", loadedBy: "agent", deduplicated: false, chars: body.length,
 };
 const call = { type: "toolCall", id: "skill-1", name: "skill", arguments: { name: details.name } } as const;
 const result: ToolResultMessage<SkillLoadDetails> = {
 	role: "toolResult", toolCallId: call.id, toolName: "skill", isError: false, timestamp: 101,
-	content: [{ type: "text", text: formatSkillDisclosure(details.name, body) }], details,
+	content: [{ type: "text", text: `${header}\n\n${body}` }], details,
 };
 const document = (element: Parameters<typeof renderWithMemory>[0], memory?: DisclosureMemory) =>
 	parseHTML(renderWithMemory(element, memory)).document;
@@ -35,7 +35,7 @@ describe("技能语义展示", () => {
 	it("手动引用与模型调用都显示紧凑卡片，默认不挂载正文或原始数据", () => {
 		const manual = document(createElement(Message, { entryId: "manual-1", value: {
 			role: "custom", customType: SKILL_CONTEXT_MESSAGE, display: true, timestamp: 100,
-			content: formatSkillDisclosure(details.name, body), details: { ...details, loadedBy: "manual" },
+			content: `${header}\n\n${body}`, details: { ...details, loadedBy: "manual" },
 		} }));
 		for (const doc of [manual, renderTool()]) {
 			expect(doc.querySelector(".activity-state > svg")).not.toBeNull();
@@ -79,7 +79,7 @@ describe("技能语义展示", () => {
 
 	it("大体积结果的首屏保留技能状态，正文仍通过原有接口按需读取", () => {
 		const payloads = new GuiPayloads();
-		const full = { ...result, details: { ...details, chars: body.length * 10_000 }, content: [{ type: "text" as const, text: formatSkillDisclosure(details.name, body.repeat(10_000)) }] };
+		const full = { ...result, details: { ...details, chars: body.length * 10_000 }, content: [{ type: "text" as const, text: `${header}\n\n${body.repeat(10_000)}` }] };
 		const projected = payloads.message(full);
 		if (projected.role !== "toolResult" || projected.output.kind !== "reference") throw new Error("缺少载荷引用");
 		expect(projected.output.preview.details).toMatchObject({ name: "debugging", loadedBy: "agent", deduplicated: false });

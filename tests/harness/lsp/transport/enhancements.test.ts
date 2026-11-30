@@ -1,9 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { deferred } from "../../../helpers/async.ts";
+import { invokeFile } from "../../../helpers/file-invocation.ts";
+import { LocalFileTools } from "../../../../src/harness/file-tools/pi/local-tools.ts";
 import { pathToFileUri } from "../../../../src/harness/lsp/protocol/uri.ts";
-import { testDocument, createManager, createProtocolServer, diagnostic, directClient, send, useTransportFixture } from "./fixtures.ts";
+import { createManager, createProtocolServer, diagnostic, send, useTransportFixture } from "./fixtures.ts";
 
 const transport = useTransportFixture();
 const capabilities = {
@@ -73,27 +75,32 @@ describe("lsp mutation enhancements", () => {
 		expect(fake.methods).not.toContain("workspace/executeCommand");
 	});
 
-	it.each(["write", "edit"] as const)("%s 重复展示原有错误，但不重复请求修复提示", async (tool) => {
-		const filePath = path.join(transport.workspace, "a.ts");
-		const uri = pathToFileUri(filePath);
+	it("写入再编辑时沿用诊断基线：新错误排在原有错误前，不重复请求原有错误的修复提示", async () => {
+		const file = path.join(transport.workspace, "a.ts");
 		const fake = await createProtocolServer(transport, {
 			capabilities,
 			routes: {
-				"textDocument/diagnostic": (message, socket) => send(socket, { id: message.id, result: { kind: "full", items: [diagnostic("missing Foo", 0)] } }),
-				"textDocument/codeAction": (message, socket) => send(socket, { id: message.id, result: [quickfix(uri)] }),
+				"textDocument/diagnostic": async (message, socket) => {
+					const items = [diagnostic("missing Foo", 0)];
+					if ((await readFile(file, "utf8")).includes("Bar();")) items.push(diagnostic("missing Bar", 1));
+					send(socket, { id: message.id, result: { kind: "full", items } });
+				},
+				"textDocument/codeAction": (message, socket) => send(socket, { id: message.id, result: [] }),
 			},
 		});
-		const manager = await createManager(transport, fake);
-		await manager.afterMutation({ workspaceRoot: transport.workspace, created: false, filePath, content: "Foo();\n" });
-		const baseline = await manager.beforeMutation({ workspaceRoot: transport.workspace, filePath });
-		if (baseline === undefined) throw new Error("missing baseline");
-		const result = await manager.afterMutation({
-			workspaceRoot: transport.workspace, created: false, filePath, content: "Foo();\nconst value = 1;\n", baseline,
-			...(tool === "edit" ? { changedRanges: [{ startLine: 2, endLine: 2 }] } : {}),
-		});
-		expect(result?.items[0]).toMatchObject({ message: "missing Foo", change: "existing" });
-		expect(result?.items[0]).not.toHaveProperty("hint");
-		expect(fake.methods.filter((method) => method === "textDocument/codeAction")).toHaveLength(1);
+		const host = new LocalFileTools(await createManager(transport, fake));
+		const ctx = { host, cwd: transport.workspace, sessionId: "diagnostics", pathAccess: { mounts: [], managedSchemes: [] } };
+		try {
+			await expect(invokeFile(["write", { path: "a.ts", content: "Foo();\n" }], ctx)).resolves.toMatchObject({ details: { status: "written" } });
+			const edited = await invokeFile(["edit", { path: "a.ts", edits: [{ old: "Foo();", new: "Foo();\nBar();" }] }], ctx);
+			expect(edited.details).toMatchObject({ status: "applied", lsp: { diagnostics: { items: [
+				{ message: "missing Bar", change: "new" }, { message: "missing Foo", change: "existing" },
+			] } } });
+			expect(fake.messages.filter(message => message.method === "textDocument/codeAction")).toMatchObject([
+				{ params: { context: { diagnostics: [{ message: "missing Foo" }] } } },
+				{ params: { context: { diagnostics: [{ message: "missing Bar" }] } } },
+			]);
+		} finally { host.dispose(); }
 	});
 
 	it("每个文件最多为三个可见错误请求提示，警告不占名额", async () => {
@@ -131,63 +138,44 @@ describe("lsp mutation enhancements", () => {
 		await fake.cancelled;
 	});
 
-	it("后续修改已同步时，不为旧正文请求修复提示", async () => {
-		const fake = await createProtocolServer(transport, {
-			capabilities,
-			routes: { "textDocument/diagnostic": (message, socket) => send(socket, { id: message.id, result: { kind: "full", items: [] } }) },
-		});
-		const client = directClient(transport, fake);
-		const filePath = path.join(transport.workspace, "a.ts");
-		await client.saveAndCollectDiagnosticsBatch([testDocument(filePath, "const fixed = 1;\n")], {});
-		expect(await client.diagnosticHints(filePath, "Foo();\n", [{ severity: "error", line: 1, column: 1, message: "missing Foo" }], { timeoutMs: 300 })).toEqual([]);
-		expect(fake.methods).not.toContain("textDocument/codeAction");
-	});
-
-	it("提示预算包含同文件队列等待，不阻塞在下一次修改的诊断后面", async () => {
-		const entered = deferred<void>();
-		const release = deferred<void>();
+	it("同文件的下一次保存仍在诊断时，前一次写入按提示预算返回，不为旧正文请求 quickfix", async () => {
+		const firstPull = deferred<void>();
+		const releaseFirst = deferred<void>();
+		const releaseSecond = deferred<void>();
 		let pulls = 0;
 		const fake = await createProtocolServer(transport, {
 			capabilities,
-			routes: { "textDocument/diagnostic": (message, socket) => {
-				const respond = () => send(socket, { id: message.id, result: { kind: "full", items: [] } });
-				if (++pulls === 1) respond();
-				else { entered.resolve(); void release.promise.then(respond); }
+			routes: { "textDocument/diagnostic": async (message, socket) => {
+				const first = ++pulls === 1;
+				if (first) firstPull.resolve();
+				await (first ? releaseFirst : releaseSecond).promise;
+				send(socket, { id: message.id, result: { kind: "full", items: first ? [diagnostic("missing Foo", 0)] : [] } });
 			} },
 		});
-		const client = directClient(transport, fake);
-		const filePath = path.join(transport.workspace, "a.ts");
-		await client.saveAndCollectDiagnosticsBatch([testDocument(filePath, "Foo();\n")], {});
-		const saving = client.saveAndCollectDiagnosticsBatch([testDocument(filePath, "fixed();\n")], { timeoutMs: 3000 });
-		await entered.promise;
-		vi.useFakeTimers();
-		let completed = false;
-		const hints = client.diagnosticHints(filePath, "Foo();\n", [{ severity: "error", line: 1, column: 1, message: "missing Foo" }], { timeoutMs: 20 })
-			.then((value) => { completed = true; return value; });
-		try {
-			await vi.advanceTimersByTimeAsync(21);
-			expect(completed).toBe(true);
-			expect(await hints).toEqual([]);
-		} finally {
-			vi.useRealTimers();
-			release.resolve();
-			await saving;
-			await hints;
-		}
+		const manager = await createManager(transport, fake);
+		const write = { workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, "a.ts"), content: "Foo();", created: true };
+		const first = manager.afterMutation(write);
+		await firstPull.promise;
+		const second = manager.afterMutation({ ...write, created: false, content: "" });
+		releaseFirst.resolve();
+		try { expect(await first).toMatchObject({ status: "errors", items: [{ message: "missing Foo" }] }); }
+		finally { releaseSecond.resolve(); }
+		expect(await second).toMatchObject({ status: "clean" });
 		expect(fake.methods).not.toContain("textDocument/codeAction");
 	});
 
-	it("关联报告只返回新增错误，未知基线标记不确定，并限制文件数和总条数", async () => {
+	it("当前文件和所有关联文件的诊断不按数量截断，关联错误仍按基线筛选", async () => {
 		const root = transport.workspace;
 		const filePath = path.join(root, "api.ts");
 		const callerUri = pathToFileUri(path.join(root, "a-caller.ts"));
+		const local = Array.from({ length: 12 }, (_, line) => diagnostic(`local error ${line}`, line));
 		const report = (message: string, line: number) => ({ kind: "full", items: [diagnostic(message, line)] });
 		let pulls = 0;
 		const fake = await createProtocolServer(transport, {
-			capabilities,
+			capabilities: { ...capabilities, codeActionProvider: false },
 			routes: { "textDocument/diagnostic": (message, socket) => {
 				pulls += 1;
-				send(socket, { id: message.id, result: { kind: "full", items: [], relatedDocuments: pulls === 1
+				send(socket, { id: message.id, result: { kind: "full", items: pulls === 1 ? [] : local, relatedDocuments: pulls === 1
 					? { [callerUri]: report("old error", 0) }
 					: {
 						[callerUri]: { kind: "full", items: [diagnostic("old error", 4), diagnostic("argument type changed", 5)] },
@@ -197,17 +185,16 @@ describe("lsp mutation enhancements", () => {
 				} });
 			} },
 		});
-		const manager = await createManager(transport, fake, { diagnostics: { max_items: 3 } });
-		await manager.afterMutation({ workspaceRoot: root, created: false, filePath, content: "export function api(value: string) {}\n" });
+		const manager = await createManager(transport, fake);
+		await manager.afterMutation({ workspaceRoot: root, created: false, filePath: path.join(root, "types.ts"), content: "export type Value = string;\n" });
 		const baseline = await manager.beforeMutation({ workspaceRoot: root, filePath });
 		if (baseline === undefined) throw new Error("missing baseline");
 		const result = await manager.afterMutation({ workspaceRoot: root, created: false, filePath, content: "export function api(value: number) {}\n", baseline });
-		expect(result).toMatchObject({ status: "clean", items: [], related: [
+		expect(result?.items.map((item) => item.message)).toEqual(local.map((item) => item.message));
+		expect(result).toMatchObject({ status: "errors", baseline: "unknown", related: [
 			{ path: "a-caller.ts", baseline: "known", items: [{ message: "argument type changed" }] },
-			{ path: "b.ts", baseline: "unknown", items: [{ message: "newly observed error" }] },
-			{ path: "c.ts", baseline: "unknown", items: [{ message: "newly observed error" }] },
+			...["b.ts", "c.ts", "d.ts", "e.ts"].map((path) => ({ path, baseline: "unknown", items: [{ message: "newly observed error" }] })),
 		] });
-		expect(result?.related).toHaveLength(3);
 		expect(fake.methods.filter((method) => method === "textDocument/diagnostic")).toHaveLength(2);
 		expect(fake.methods).not.toContain("workspace/diagnostic");
 	});

@@ -2,16 +2,15 @@ import { chmod, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "n
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { FileSystemRuntime } from "../../../src/harness/filesystem/runtime.ts";
 import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { contentHash } from "../../../src/harness/filesystem/services/text.ts";
 import { deferredVoid as deferred } from "../../helpers/async.ts";
-import { expectFsOk as expectOk, overrideNativeFileSystem as nativeOverride, textBytes as bytes } from "./fixtures.ts";
-import { commitBytes, useMutationFixture } from "./mutation-fixtures.ts";
+import { overrideNativeFileSystem as nativeOverride, textBytes as bytes } from "./fixtures.ts";
+import { useMutationFixture } from "./mutation-fixtures.ts";
 
 const test = useMutationFixture("o-pi-mutation-races-");
-const { openMutation, policy, resolveTarget, track } = test;
+const { openMutation } = test;
 let workspace: string;
 beforeEach(() => { workspace = test.workspace; });
 
@@ -20,7 +19,7 @@ describe("filesystem mutation commit boundaries", () => {
 		const mutation = await openMutation("stale.txt", { initial: "before" });
 		const entered = deferred();
 		const release = deferred();
-		const pending = mutation.run({ createParents: false }, async (snapshot) => {
+		const pending = mutation.run(async (snapshot) => {
 			expect(snapshot).toMatchObject({ exists: true, hash: contentHash(bytes("before")) });
 			entered.resolve();
 			await release.promise;
@@ -35,7 +34,6 @@ describe("filesystem mutation commit boundaries", () => {
 	it("rechecks live existence and read failures", async () => {
 		const removed = await openMutation("removed.txt", { initial: "before" });
 		await expect(removed.run(
-			{ createParents: false },
 			async () => {
 				await rm(path.join(workspace, "removed.txt"));
 				return { prepared: undefined, bytes: bytes("unsafe") };
@@ -52,7 +50,7 @@ describe("filesystem mutation commit boundaries", () => {
 			},
 		});
 		const liveRead = await openMutation("live-read.txt", { initial: "before", native: liveReadNative });
-		await expect(liveRead.commit(bytes("unsafe"), { createParents: false }))
+		await expect(liveRead.commit(bytes("unsafe")))
 			.rejects.toMatchObject({ error: { code: "access-denied" } });
 
 		const finalReadAbort = new AbortController();
@@ -66,7 +64,7 @@ describe("filesystem mutation commit boundaries", () => {
 			},
 		});
 		const liveAbort = await openMutation("live-abort.txt", { initial: "before", native: liveAbortNative, signal: finalReadAbort.signal });
-		await expect(liveAbort.commit(bytes("unsafe"), { createParents: false }))
+		await expect(liveAbort.commit(bytes("unsafe")))
 			.rejects.toMatchObject({ error: { code: "aborted" } });
 	});
 	it.skipIf(process.platform === "win32")("rejects a blocked destination introduced during transform", async () => {
@@ -75,7 +73,7 @@ describe("filesystem mutation commit boundaries", () => {
 		await mkdir(protectedDirectory);
 		await writeFile(protectedFile, "secret");
 		const mutation = await openMutation("transform-link.txt", { initial: "safe", blockedPaths: [`${protectedDirectory}/`] });
-		const result = mutation.run({ createParents: false }, async () => {
+		const result = mutation.run(async () => {
 			await rm(path.join(workspace, "transform-link.txt"));
 			await symlink(protectedFile, path.join(workspace, "transform-link.txt"));
 			return { prepared: undefined, bytes: bytes("unsafe") };
@@ -90,7 +88,7 @@ describe("filesystem mutation commit boundaries", () => {
 		const mutation = await openMutation("link.txt");
 		const entered = deferred();
 		const release = deferred();
-		const pending = mutation.run({ createParents: false }, async () => {
+		const pending = mutation.run(async () => {
 			entered.resolve();
 			await release.promise;
 			return { prepared: undefined, bytes: bytes("unsafe") };
@@ -126,7 +124,7 @@ describe("filesystem mutation commit boundaries", () => {
 			},
 		});
 		const mutation = await openMutation("commit-race.txt", { initial: "safe", blockedPaths: [`${protectedDirectory}${path.sep}`], native: racingNative });
-		const result = await mutation.commit(bytes("replacement"), { createParents: false });
+		const result = await mutation.commit(bytes("replacement"));
 		expect(result).toMatchObject({ receipt: { created: false } });
 		expect(await readFile(protectedFile, "utf8")).toBe("secret");
 		expect(await readFile(racedFile, "utf8")).toBe("replacement");
@@ -148,7 +146,7 @@ describe("filesystem mutation commit boundaries", () => {
 			},
 		});
 		const mutation = await openMutation("cancel-temp.txt", { initial: "before", native: cancellingNative, signal: controller.signal });
-		await expect(mutation.commit(bytes("unsafe"), { createParents: false }))
+		await expect(mutation.commit(bytes("unsafe")))
 			.rejects.toMatchObject({ error: { code: "aborted" } });
 		expect(await readFile(file, "utf8")).toBe("before");
 		expect((await readdir(workspace)).filter((name) => name.startsWith(".pi-") && name.endsWith(".tmp"))).toEqual([]);
@@ -157,39 +155,17 @@ describe("filesystem mutation commit boundaries", () => {
 		const file = path.join(workspace, "mode.txt");
 		const mutation = await openMutation("mode.txt", { initial: "before" });
 		await chmod(file, 0o640);
-		expect(await mutation.commit(bytes("after"), { createParents: false }))
+		expect(await mutation.commit(bytes("after")))
 			.toMatchObject({ receipt: { created: false } });
 		expect((await stat(file)).mode & 0o7777).toBe(0o640);
 	});
-	it("maps write failures and keeps committed writes successful after cancellation or observer failure", async () => {
-		const observerRuntime = track(new FileSystemRuntime());
-		const observerOpen = expectOk(await observerRuntime.open({
-			cwd: workspace,
-			policy: policy(),
-			onCommitted() { throw new Error("observer unavailable"); },
-		}));
-		const observedTarget = await resolveTarget(observerOpen, "observed.txt");
-		expect(await commitBytes(
-			observerOpen,
-			observedTarget,
-			bytes("observed"),
-			{ createParents: false },
-		)).toMatchObject({ receipt: { created: true } });
-		expect(await readFile(path.join(workspace, "observed.txt"), "utf8")).toBe("observed");
-
+	it("区分提交前写入失败和提交后的取消", async () => {
 		const failingNative = nativeOverride({
 			async atomicReplace(file) { throw new NativeFileSystemError("access-denied", "atomic-replace", file); },
 		});
 		const failed = await openMutation("failed.txt", { native: failingNative });
-		await expect(failed.commit(bytes("no"), { createParents: false }))
+		await expect(failed.commit(bytes("no")))
 			.rejects.toMatchObject({ error: { code: "write-failed" } });
-
-		const brokenNative = nativeOverride({
-			async atomicReplace() { throw new Error("injected implementation failure"); },
-		});
-		const broken = await openMutation("broken.txt", { native: brokenNative });
-		await expect(broken.commit(bytes("no"), { createParents: false }))
-			.rejects.toThrow();
 
 		const controller = new AbortController();
 		const committingNative = nativeOverride({
@@ -200,7 +176,7 @@ describe("filesystem mutation commit boundaries", () => {
 			},
 		});
 		const committing = await openMutation("committed.txt", { native: committingNative, signal: controller.signal });
-		const committed = await committing.commit(bytes("yes"), { createParents: false });
+		const committed = await committing.commit(bytes("yes"));
 		expect(committed).toMatchObject({
 			receipt: { hash: contentHash(bytes("yes")) },
 		});

@@ -1,14 +1,14 @@
 import path from "node:path";
 import { expect, it } from "vitest";
-import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
+import { workspaceApprovalPaths } from "../../../src/harness/approval/request/path.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { resolvePathGlobs } from "../../../src/harness/approval/rules/path-match.ts";
 import { evaluateShellGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
 
-const site = remoteApprovalPaths({ paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "C:\\Temp" });
+const site = workspaceApprovalPaths({ bash: true, paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "C:\\Temp" });
 function inspect(command: string) {
-	return buildPowerShellApprovalRequest(command, { command, cwd: "C:/Temp/repo", env: {} }, undefined, site);
+	return buildPowerShellApprovalRequest(command, { command, cwd: "C:/Temp/repo", env: {} }, site);
 }
 function decide(request: Awaited<ReturnType<typeof inspect>>, pattern: string) {
 	const path_globs = resolvePathGlobs([pattern], "path", { paths: path.win32, homeDirectory: site.homeDirectory, bindings: [] });

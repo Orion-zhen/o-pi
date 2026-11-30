@@ -1,16 +1,15 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import { packagedResourceDir } from "../runtime/paths.ts";
+import { installationRoot, packaging } from "../runtime/paths.ts";
 import type { ParseCallback, ParseOptions, Tree } from "web-tree-sitter";
-import type { GrammarSpec } from "./types.ts";
 
 type ParseGrammar = (text: string | ParseCallback, options: ParseOptions) => Tree | null;
 const require = createRequire(import.meta.url);
 let runtime: Promise<typeof import("web-tree-sitter")> | undefined;
-const grammars = new Map<GrammarSpec, Promise<ParseGrammar>>();
+const grammars = new Map<string, Promise<ParseGrammar>>();
 
 /** 初始化失败也保留 Promise，不重复加载不可用的运行时或语法。 */
-export function loadGrammar(spec: GrammarSpec): Promise<ParseGrammar> {
+export function loadGrammar(spec: string): Promise<ParseGrammar> {
 	let pending = grammars.get(spec);
 	if (pending === undefined) {
 		pending = initializeGrammar(spec);
@@ -20,7 +19,7 @@ export function loadGrammar(spec: GrammarSpec): Promise<ParseGrammar> {
 }
 
 function resolveWasm(spec: string): string {
-	return packagedResourceDir === undefined ? require.resolve(spec) : path.join(packagedResourceDir, "wasm", spec);
+	return packaging === "source" ? require.resolve(spec) : path.join(installationRoot(), "wasm", spec);
 }
 
 async function initializeRuntime() {
@@ -30,7 +29,7 @@ async function initializeRuntime() {
 	return module;
 }
 
-async function initializeGrammar(spec: GrammarSpec): Promise<ParseGrammar> {
+async function initializeGrammar(spec: string): Promise<ParseGrammar> {
 	const module = await (runtime ??= initializeRuntime());
 	const language = await module.Language.load(resolveWasm(spec));
 	return (text, options) => {

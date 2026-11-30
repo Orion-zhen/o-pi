@@ -2,9 +2,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { SshWorkspace } from "../ssh/workspace.ts";
-import { isSshSessionCwd } from "../ssh/session-cwd.ts";
-import { validTemplateName } from "./discovery.ts";
+import type { SshWorkspace } from "./workspace.ts";
+import { isSshSessionCwd } from "./session-cwd.ts";
+import { validTemplateName } from "../prompt-resources/discovery.ts";
 
 /** SDK 从文件名注册模板。保留别名和原始 Markdown，解析及参数展开交给 SDK。 */
 export class SshPromptTemplates {

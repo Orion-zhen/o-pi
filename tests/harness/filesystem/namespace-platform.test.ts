@@ -37,7 +37,7 @@ describe("workspace namespace platform boundaries", () => {
 		await mkdir(realWorkspace);
 		await writeFile(path.join(realWorkspace, "a.txt"), "a");
 		await symlink(realWorkspace, lexicalWorkspace, "dir");
-		const opened = expectFsOk(await createWorkspaceNamespace({ workspaceRoot: lexicalWorkspace, pathApi: path, homeDirectory: homedir(), blockedPaths: [], native: new NodeNativeFileSystem() }));
+		const opened = expectFsOk(await createWorkspaceNamespace({ workspaceRoot: lexicalWorkspace, pathApi: path, homeDirectory: homedir(), blockedPaths: [], native: new NodeNativeFileSystem(), context: { signal: new AbortController().signal } }));
 		const file = expectFsOk(await opened.paths.resolveExisting(
 			path.join(lexicalWorkspace, "a.txt"),
 			{ expected: "file", followFinalSymlink: true },
@@ -194,13 +194,12 @@ describe("workspace namespace platform boundaries", () => {
 
 async function openNamespace(options: {
 	readonly blockedPaths?: readonly string[];
-	readonly homeDirectory?: string;
 	readonly native?: NativeFileSystem;
 } = {}): Promise<WorkspaceNamespaceKernel> {
 	return expectFsOk(await createWorkspaceNamespace({
 		workspaceRoot: workspace,
 		blockedPaths: options.blockedPaths ?? [],
-		pathApi: path, homeDirectory: options.homeDirectory ?? homedir(),
+		pathApi: path, homeDirectory: homedir(), context: { signal: new AbortController().signal },
 		native: options.native ?? new NodeNativeFileSystem(),
 	}));
 }

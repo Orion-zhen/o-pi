@@ -28,7 +28,7 @@ function missingResource(error: unknown): undefined {
 }
 
 /** SSH 技能和模板都止于最近的 Git 根。非 Git 目录只向上发现模板。 */
-export async function remoteResourceDirs(root: string) {
+export async function projectResourceDirs(root: string) {
 	const ancestors: string[] = [];
 	let inRepo = false;
 	for (const dir of ancestorDirectories(root)) {
@@ -53,12 +53,6 @@ export async function findAncestorDirectory(cwd: string, directory: string): Pro
 }
 
 export const projectAgentsDir = ".pi/agents";
-
-export async function remoteFileToolsConfigPath(cwd: string) {
-	for (const dir of ancestorDirectories(cwd)) {
-		if (await stat(path.join(dir, ".pi")).catch(missingResource)) return path.join(dir, ".pi/configs/file-tools.jsonc");
-	}
-}
 
 export function safeRealpath(filePath: string): string | undefined {
 	try {

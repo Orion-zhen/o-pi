@@ -1,8 +1,6 @@
 import { mkdir, rmdir } from "node:fs/promises";
 import path from "node:path";
-import { hasPiResources, isSkillsPlaceholder, resourceExists } from "../project-resources/trust.ts";
-
-export function hasSshSessionResources(dir: string) { return hasPiResources(dir, true); }
+import { isSkillsPlaceholder, resourceExists } from "../project-resources/trust.ts";
 
 /** SDK 只检查宿主 cwd，用空目录标记远端有受保护资源。 */
 export async function syncSshTrustResources(dir: string, required: boolean): Promise<void> {

@@ -1,7 +1,7 @@
 import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import ignore from "ignore";
-import { remoteResourceDirs } from "../project-resources/paths.ts";
+import { projectResourceDirs } from "../project-resources/paths.ts";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 import { readProjectResource, readProjectResourceText, type ProjectText } from "../project-resources/text.ts";
 
@@ -9,7 +9,7 @@ const ignoreFiles = [".gitignore", ".ignore", ".fdignore"];
 
 /** 在项目所在机器扫描。只返回 frontmatter，正文在实际加载技能时读取。 */
 export async function* projectSkillHeaders(root: string): AsyncGenerator<ProjectText> {
-	const { skills } = await remoteResourceDirs(root);
+	const { skills } = await projectResourceDirs(root);
 	for (const dir of skills) {
 		if (await realpath(dir).catch(missing) === dir) yield* scanSkills(dir, dir, ignore());
 	}

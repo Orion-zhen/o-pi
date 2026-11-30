@@ -29,7 +29,7 @@ describe("lsp transport manager and protocol", () => {
 		});
 		const manager = await createManager(transport, fake);
 		await expect(queryManagerSymbols(manager, workspace, "target")).resolves.toEqual([
-			expect.objectContaining({ path: "src/target.ts", origin: "workspace-symbol" }),
+			expect.objectContaining({ path: "src/target.ts", name: "target" }),
 		]);
 		const firstReload = manager.reload();
 		const secondReload = manager.reload();
@@ -74,7 +74,7 @@ describe("lsp transport manager and protocol", () => {
 		const results = await Promise.all(roots.map((root) => manager.documentAnalysis({
 			workspaceRoot: root, filePath: path.join(root, "a.ts"), content: "function outer() {\n  return 1;\n}\n",
 		})));
-		expect(results).toMatchObject(roots.map(() => ({ units: [{ name: "outer", kind: "function", startLine: 1, endLine: 3, symbol: { type: "document" } }] })));
+		expect(results).toMatchObject(roots.map(() => [{ name: "outer", kind: "function", startLine: 1, endLine: 3, symbol: { type: "document" } }]));
 		expect(fake.connections).toBe(2);
 		for (const root of roots) {
 			await expect(manager.status(root)).resolves.toMatchObject({ servers: [{ root: path.resolve(root), status: "ready" }] });
@@ -140,7 +140,7 @@ describe("lsp transport manager and protocol", () => {
 		}, config, new DiagnosticsLedger(), () => undefined);
 		transport.directClients.push(client);
 
-		expect(await client.ensureReady()).toBe(true);
+		await client.prewarm();
 		await responsesReceived.promise;
 		const response = (id: number) => fake.messages.find((message) => message.method === undefined && message.id === id);
 		expect(response(81)).toMatchObject({ result: [{ quoteStyle: "single" }, null, null] });
@@ -153,12 +153,12 @@ describe("lsp transport manager and protocol", () => {
 			params: { settings: { typescript: { preferences: { quoteStyle: "single" } } } },
 		});
 
-		expect(await client.didChangeWatchedFiles([
+		await client.didChangeWatchedFiles([
 			{ filePath: path.join(workspace, "nested", "tsconfig.json"), type: FileChangeType.Changed },
 			{ filePath: path.join(workspace, "package.json"), type: FileChangeType.Created },
 			{ filePath: path.join(workspace, "pyproject.toml"), type: FileChangeType.Changed },
 			{ filePath: path.join(configDir, "tsconfig.json"), type: FileChangeType.Changed },
-		])).toBe(true);
+		]);
 		await watchedNotificationReceived.promise;
 		expect(fake.messages.filter((message) => message.method === "workspace/didChangeWatchedFiles")).toMatchObject([
 			{ params: { changes: [
@@ -176,7 +176,7 @@ describe("lsp transport manager and protocol", () => {
 			onInitialized: (_message, socket) => send(socket, { id: 90, method: "client/registerCapability", params: { registrations: [{
 				id: "project-config",
 				method: "workspace/didChangeWatchedFiles",
-				registerOptions: { watchers: [{ globPattern: "**/tsconfig.json", kind: 2 }] },
+				registerOptions: { watchers: [{ globPattern: "**/tsconfig.json", kind: 3 }] },
 			}] } }),
 			routes: {
 				"workspace/symbol": (message, socket) => send(socket, { id: message.id, result: [] }),
@@ -184,24 +184,22 @@ describe("lsp transport manager and protocol", () => {
 			},
 			onMessage: (message) => { if (message.method === undefined && message.id === 90) registered.resolve(); },
 		});
-		const manager = await createManager(transport, fake);
+		const manager = await createManager(transport, fake, { diagnostics: { enabled: false } });
 		const configFile = path.join(workspace, "nested", "tsconfig.json");
 		const secondConfigFile = path.join(workspace, "other", "tsconfig.json");
 
-		await manager.didChangeWatchedFiles([{ root: workspace, filePath: configFile, type: FileChangeType.Changed }]);
+		const write = { workspaceRoot: workspace, filePath: configFile, content: "{}", created: false };
+		await manager.afterMutation(write);
 		expect(fake.connections).toBe(0);
 		await queryManagerSymbols(manager, workspace, "start");
 		await registered.promise;
-		await manager.didChangeWatchedFiles([
-			{ root: workspace, filePath: configFile, type: FileChangeType.Changed },
-			{ root: workspace, filePath: secondConfigFile, type: FileChangeType.Changed },
-		]);
+		expect(await manager.afterMutationBatch([write, { ...write, filePath: secondConfigFile, created: true }])).toEqual([undefined, undefined]);
 		await watched.promise;
 
 		expect(fake.messages.filter((message) => message.method === "workspace/didChangeWatchedFiles")).toMatchObject([{
 			params: { changes: [
 				{ uri: pathToFileUri(configFile), type: FileChangeType.Changed },
-				{ uri: pathToFileUri(secondConfigFile), type: FileChangeType.Changed },
+				{ uri: pathToFileUri(secondConfigFile), type: FileChangeType.Created },
 			] },
 		}]);
 	});
@@ -210,7 +208,7 @@ describe("lsp transport manager and protocol", () => {
 		const uri = pathToFileUri(path.join(workspace, "src", "target.ts"));
 		const data = { serverKey: "target-1", nested: { revision: 3 } };
 		const fake = await createProtocolServer(transport, {
-			capabilities: { workspaceSymbolProvider: { resolveProvider: true }, documentSymbolProvider: true, referencesProvider: true, callHierarchyProvider: true },
+			capabilities: { workspaceSymbolProvider: { resolveProvider: true } },
 			routes: {
 				"workspace/symbol": (message, socket) => send(socket, { id: message.id, result: [{ name: "target", kind: 12, location: { uri }, data }] }),
 				"workspaceSymbol/resolve": (message, socket) => send(socket, { id: message.id, result: {
@@ -222,7 +220,7 @@ describe("lsp transport manager and protocol", () => {
 		});
 		const manager = await createManager(transport, fake);
 		await expect(queryManagerSymbols(manager, workspace, "target")).resolves.toEqual([
-			expect.objectContaining({ path: "src/target.ts", start_line: 3, end_line: 3, origin: "workspace-symbol" }),
+			expect.objectContaining({ path: "src/target.ts", name: "target", startLine: 3, endLine: 3 }),
 		]);
 		expect(fake.messages.find((message) => message.method === "workspaceSymbol/resolve")).toMatchObject({
 			params: { name: "target", kind: 12, location: { uri }, data },
@@ -335,23 +333,15 @@ describe("lsp transport manager and protocol", () => {
 			initializationOptions: ["strict", { feature: true }],
 		}, config, new DiagnosticsLedger(), () => undefined);
 
-		expect(await client.ensureReady()).toBe(true);
-		expect(await client.withSession(async (session) => session.connection.capabilities().workspaceSymbolProvider)).toBe(true);
 		await expect(client.workspaceSymbols("slow")).resolves.toEqual({ status: "timeout" });
 		await fake.cancelled;
-		await fake.response;
-		await expect(client.saveAndCollectDiagnosticsBatch([{
-			path: path.join(workspace, "a.ts"), uri: pathToFileUri(path.join(workspace, "a.ts")),
-			text: "const a = 1;\n", languageId: "typescript",
-		}], {})).resolves.toMatchObject([{ result: { kind: "publish" } }]);
+		await expect(fake.response).resolves.toMatchObject({ id: 77, error: { code: -32601 } });
 		await client.shutdown();
 		await fake.closed;
 
 		expect(fake.messages.find((message) => message.method === "initialize")).toMatchObject({
 			params: { initializationOptions: ["strict", { feature: true }] },
 		});
-		expect(fake.methods).toContain("textDocument/didOpen");
-		await expect(fake.response).resolves.toMatchObject({ id: 77, error: { code: -32601 } });
 	});
 	it("capability 不支持时不发送不适用的 feature request", async () => {
 		const workspace = transport.workspace;

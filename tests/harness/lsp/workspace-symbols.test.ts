@@ -1,366 +1,120 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ServerCapabilities, SymbolInformation } from "vscode-languageserver-protocol";
-
-import { analyzeCodeFile } from "../../../src/harness/code-index/parser.ts";
-import { LspDocumentSession } from "../../../src/harness/lsp/client/document-session.ts";
-import { lspOk, mockDocumentSessions } from "./mock-document-session.ts";
-import { LspClient } from "../../../src/harness/lsp/client/client.ts";
+import { describe, expect, it } from "vitest";
+import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
+import { isGrepSuccess } from "../../../src/harness/file-tools/pi/guards.ts";
+import { invokeFile } from "../../helpers/file-invocation.ts";
+import { deferred } from "../../helpers/async.ts";
 import { LspManager } from "../../../src/harness/lsp/manager/manager.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { pathToFileUri } from "../../../src/harness/lsp/protocol/uri.ts";
+import { createProtocolServer, createWorkspaceSymbolServer, send, useTransportFixture } from "./transport/fixtures.ts";
 
-let workspace: string;
-let configDir: string;
-const workspaceTemp = useTempDir("o-pi-lsp-symbol-workspace-");
-const configTemp = useTempDir("o-pi-lsp-symbol-config-");
-preserveEnv("PI_LSP_CONFIG");
+const transport = useTransportFixture();
+const uri = (file: string) => pathToFileUri(path.join(transport.workspace, file));
+const symbol = (file: string, name: string, start = 9) => ({ name, kind: 12, location: { uri: uri(file), range: {
+	start: { line: 0, character: start }, end: { line: 0, character: start + name.length },
+} } });
+const route = (server: { port: number }, selector = "*.ts") => ({ tcp: { host: "127.0.0.1", port: server.port }, languages: { code: selector } });
 
-beforeEach(() => {
-	workspace = workspaceTemp.path;
-	configDir = configTemp.path;
+async function managerWith(servers: Record<string, unknown>, config: Record<string, unknown> = {}) {
+	const file = path.join(transport.configDir, "lsp.jsonc");
+	await writeFile(file, JSON.stringify({ servers, ...config }));
+	process.env.PI_LSP_CONFIG = file;
+	return transport.manager = new LspManager();
+}
+
+async function search(manager: LspManager, query: string, files: Record<string, string>) {
+	const cwd = transport.workspace;
+	for (const [file, text] of Object.entries(files)) await writeFile(path.join(cwd, file), text);
+	const host = new LocalFileTools(manager);
+	try {
+		const result = await invokeFile(["grep", { query, path: Object.keys(files) }], { cwd, host, sessionId: "search", pathAccess: { mounts: [], managedSchemes: [] } });
+		if (!isGrepSuccess(result.details)) throw new Error(JSON.stringify(result.details));
+		expect(result.details.stats.text_hits).toBe(0);
+		return result.details.regions;
+	} finally { host.dispose(); }
+}
+
+describe("工作区符号搜索", () => {
+	it("排除的工作区不启动读、写或搜索增强", async () => {
+		const fake = await createProtocolServer(transport, {});
+		const root = transport.workspace;
+		const manager = await managerWith({ ts: route(fake) }, { exclude_paths: [root] });
+		const document = { workspaceRoot: root, filePath: path.join(root, "a.ts"), content: "const a = 1;" };
+		expect(await manager.documentAnalysis(document)).toBeUndefined();
+		expect(await manager.afterMutation({ ...document, created: true })).toBeUndefined();
+		expect(await search(manager, "target", { "a.ts": document.content })).toEqual([]);
+		expect(fake.connections).toBe(0);
+	});
+
+	it("启动程序缺失或文件路由歧义时，状态说明无法增强的原因", async () => {
+		const missing = { command: ["definitely-missing-o-pi-lsp"], languages: { typescript: "*.ts" } };
+		const files = { "a.ts": "function target() {}" };
+		const manager = await managerWith({ ts: missing, js: missing });
+		expect(await search(manager, "absent", files)).toEqual([]);
+		expect(await manager.status(transport.workspace)).toMatchObject({ last_error: expect.stringContaining("matches multiple"), servers: [] });
+		await writeFile(path.join(transport.configDir, "lsp.jsonc"), JSON.stringify({ servers: { ts: missing } }));
+		await manager.reload();
+		expect(await search(manager, "absent", files)).toEqual([]);
+		expect(await manager.status(transport.workspace)).toMatchObject({ servers: [{ id: "ts", status: "unavailable" }] });
+	});
+
+	it("同名定义受配置上限约束", async () => {
+		const paths = ["a.ts", "b.ts", "c.ts"];
+		const fake = await createWorkspaceSymbolServer(transport, (message, socket) => send(socket, { id: message.id, result: paths.map(file => symbol(file, "Target")) }));
+		const manager = await managerWith({ ts: route(fake) }, { grep: { max_exact_leaf_symbols: 2 } });
+		const regions = await search(manager, "target", Object.fromEntries(paths.map(file => [file, "function Target() {}"])));
+		expect(regions.filter(region => region.symbol === "Target").map(region => region.path)).toEqual(["a.ts", "b.ts"]);
+		expect(regions.find(region => region.path === "c.ts")?.kind).toBe("text");
+	});
+
+	it("限定名查询选取匹配容器中的方法", async () => {
+		const files = { "parser.ts": "class Parser { parse() {} }", "lexer.ts": "class Lexer { parse() {} }" };
+		const fake = await createWorkspaceSymbolServer(transport, (message, socket) => send(socket, { id: message.id, result: [
+			{ ...symbol("lexer.ts", "parse", 14), containerName: "Lexer" }, { ...symbol("parser.ts", "parse", 15), containerName: "Parser" },
+		] }));
+		const manager = await managerWith({ ts: route(fake) });
+		expect(await search(manager, "Parser.parse", files)).toMatchObject([{ path: "parser.ts", symbol: "Parser.parse" }]);
+	});
+
+	it("专用和 fallback 服务器分别处理归属路径，忽略对方报告的候选", async () => {
+		const files = { "special.ts": "function targetA() {}", "other.ts": "function targetB() {}" };
+		const symbols = [symbol("special.ts", "targetA"), symbol("other.ts", "targetB")];
+		const dedicated = await createWorkspaceSymbolServer(transport, (message, socket) => send(socket, { id: message.id, result: symbols }));
+		const fallback = await createWorkspaceSymbolServer(transport, (message, socket) => send(socket, { id: message.id, result: symbols }));
+		const manager = await managerWith({ dedicated: route(dedicated, "special.ts"), fallback: { ...route(fallback), fallback: true } });
+		expect(await search(manager, "Target", { "special.ts": files["special.ts"] })).toMatchObject([{ symbol: "targetA" }]);
+		expect(fallback.connections).toBe(0);
+		expect((await search(manager, "Target", files)).map(region => region.symbol).sort()).toEqual(["targetA", "targetB"]);
+	});
+
+	it("一台服务器查询失败时仍保留并行取得的另一种语言的定义", async () => {
+		const pythonRequested = deferred<void>();
+		const ts = await createWorkspaceSymbolServer(transport, async (message, socket) => {
+			await pythonRequested.promise;
+			send(socket, { id: message.id, result: [symbol("a.ts", "getTarget")] });
+		});
+		const py = await createWorkspaceSymbolServer(transport, (message, socket) => {
+			pythonRequested.resolve();
+			send(socket, { id: message.id, error: { code: -32603, message: "index unavailable" } });
+		});
+		const manager = await managerWith({ ts: route(ts), py: route(py, "*.py") });
+		expect(await search(manager, "gettarget", { "a.ts": "function getTarget() {}", "b.py": "def run(): pass" })).toMatchObject([{ path: "a.ts", symbol: "getTarget" }]);
+	});
+
+	it("只 resolve 搜索范围和预算内的候选", async () => {
+		const files = { "a.ts": "function targetA() {}", "b.ts": "function targetB() {}" };
+		const candidates = ["outside", "a", "b"].map(file => ({ name: `target${file.toUpperCase()}`, kind: 12, location: { uri: uri(`${file}.ts`) } }));
+		const fake = await createProtocolServer(transport, {
+			capabilities: { workspaceSymbolProvider: { resolveProvider: true } },
+			routes: {
+				"workspace/symbol": (message, socket) => send(socket, { id: message.id, result: candidates }),
+				"workspaceSymbol/resolve": (message, socket) => send(socket, { id: message.id, result: symbol("a.ts", "targetA") }),
+			},
+		});
+		const manager = await managerWith({ ts: route(fake) }, { grep: { max_symbols: 1 } });
+		const regions = await search(manager, "Target", files);
+		expect(regions.filter(region => region.symbol !== undefined)).toMatchObject([{ path: "a.ts", symbol: "targetA" }]);
+		expect(fake.messages.filter(message => message.method === "workspaceSymbol/resolve").map(message => message.params)).toEqual([candidates[1]]);
+	});
 });
-
-afterEach(() => {
-	vi.restoreAllMocks();
-});
-
-const fullCapabilities: ServerCapabilities = {
-	workspaceSymbolProvider: { resolveProvider: true },
-	documentSymbolProvider: true,
-	referencesProvider: true,
-	callHierarchyProvider: true,
-};
-
-const documentSymbolNames = [
-	"Target",
-	"parse",
-	"ComposeTarget",
-	"YamlTarget",
-	"WrongService",
-	"DuplicateCompose",
-	"outside",
-	"fail",
-	"good",
-	"complete",
-	"extra",
-	"tsFirst",
-	"pySecond",
-	"target",
-];
-
-describe("lsp workspace symbols through code analysis", () => {
-	it("root 命中 exclude_paths 时不启动 LSP", async () => {
-		await writeConfig({
-			enabled: true,
-			exclude_paths: [workspace],
-			servers: { fake: testServer("missing-lsp", ["ts"]) },
-		});
-		await withManager(async (manager) => {
-			await expect(queryWorkspaceSymbols(manager, "target")).resolves.toEqual([]);
-			await expect(manager.afterMutationBatch([{ workspaceRoot: workspace, filePath: path.join(workspace, "a.ts"), content: "const x = 1;\n", created: false }])).resolves.toEqual([undefined]);
-			await expect(manager.status(workspace)).resolves.toMatchObject({ enabled: false, servers: [] });
-		});
-	});
-
-	it("server binary 缺失时退化为 unavailable", async () => {
-		await writeConfig({
-			enabled: true,
-			startup_timeout_ms: 200,
-			servers: { missing: testServer("definitely-missing-o-pi-lsp", ["ts"]) },
-		});
-		const status = await withManager(async (manager) => {
-			await expect(queryWorkspaceSymbols(manager, "target")).resolves.toEqual([]);
-			return manager.status(workspace);
-		});
-		expect(status.servers[0]).toMatchObject({ id: "missing", status: "unavailable" });
-	});
-
-	it("workspace symbols 按 scope 文件 selector 路由且空 scope 不启动 server", async () => {
-		await writeConfig({
-			servers: {
-				ts: testServer("unused-ts", ["ts"]),
-				python: testServer("unused-python", ["py"]),
-				disabled: testServer("unused-go", ["go"], false),
-			},
-		});
-		const requests: string[] = [];
-		mockReady();
-		vi.spyOn(LspClient.prototype, "workspaceSymbols").mockImplementation(async function (this: LspClient) {
-			requests.push(this.server.id);
-			return lspOk([]);
-		});
-
-		await withManager(async (manager) => {
-			await expect(queryWorkspaceSymbols(manager, "target", ["src/target.ts"])).resolves.toEqual([]);
-			await expect(queryWorkspaceSymbols(manager, "target", ["src/target.ts", "src/target.py"])).resolves.toEqual([]);
-			await expect(queryWorkspaceSymbols(manager, "target", [])).resolves.toEqual([]);
-			await expect(queryWorkspaceSymbols(manager, "target", ["src/target.go"])).resolves.toEqual([]);
-		});
-
-		expect(requests).toEqual(["ts", "ts", "python"]);
-	});
-
-	it("LSP 禁用时文档分析不启动 client", async () => {
-		await writeConfig({
-			enabled: false,
-			servers: { fake: testServer("unused", ["ts"]) },
-		});
-		const ensureReady = mockReady();
-		const documentSymbols = vi.spyOn(LspClient.prototype, "documentSymbols").mockResolvedValue(lspOk([]));
-
-		const result = await withManager((manager) => manager.documentAnalysis({
-			workspaceRoot: workspace,
-			filePath: path.join(workspace, "a.ts"),
-			content: "const value = 1;\n",
-		}));
-
-		expect(result).toBeUndefined();
-		expect(ensureReady).not.toHaveBeenCalled();
-		expect(documentSymbols).not.toHaveBeenCalled();
-	});
-
-	it("workspace symbol 按配置限制同名 exact leaf", async () => {
-		await writeConfig({
-			enabled: true,
-			grep: { workspace_symbols: true, max_symbols: 10, max_exact_leaf_symbols: 2 },
-			servers: { fake: testServer("unused-lsp", ["ts"]) },
-		});
-		mockReady();
-		vi.spyOn(LspClient.prototype, "workspaceSymbols").mockResolvedValue(lspOk([
-			0, 1, 2, 3,
-		].map((index) => ({
-			name: "Target",
-			kind: 12,
-			location: { uri: pathToUri(path.join(workspace, "src", `target${index}.ts`)), range: range(index) },
-		}))));
-
-		const hits = await withManager((manager) => queryWorkspaceSymbols(
-			manager,
-			"Target",
-			["src/target0.ts", "src/target1.ts", "src/target2.ts", "src/target3.ts"],
-		));
-
-		expect(hits).toHaveLength(2);
-		expect(hits.every((hit) => hit.origin === "workspace-symbol")).toBe(true);
-	});
-
-	it("workspace symbol 保留 exact qualified symbol", async () => {
-		await writeConfig({ servers: { fake: testServer("unused-lsp", ["ts"]) } });
-		mockReady();
-		vi.spyOn(LspClient.prototype, "workspaceSymbols").mockResolvedValue(lspOk([{
-			name: "parse",
-			containerName: "Parser",
-			kind: 6,
-			location: { uri: pathToFileURL(path.join(workspace, "src", "parser.ts")).toString(), range: range(0) },
-		}]));
-
-		const hits = await withManager((manager) => queryWorkspaceSymbols(manager, "Parser.parse", ["src/parser.ts"]));
-
-		expect(hits).toEqual([expect.objectContaining({ symbol: "parse", qualified_symbol: "Parser.parse", exact: true })]);
-	});
-
-	it("专用 server 覆盖 fallback，workspace symbol 只接收归属路径", async () => {
-		await writeConfig({
-			servers: {
-				compose: { command: ["unused-compose"], languages: { dockercompose: "compose.yaml" } },
-				yaml: { fallback: true, command: ["unused-yaml"], languages: { yaml: "*.{yaml,yml}" } },
-			},
-		});
-		const composeUri = pathToUri(path.join(workspace, "deploy", "compose.yaml"));
-		const yamlUri = pathToUri(path.join(workspace, "deploy", "service.yaml"));
-		const requests: string[] = [];
-		mockReady();
-		vi.spyOn(LspClient.prototype, "workspaceSymbols").mockImplementation(async function (this: LspClient) {
-			requests.push(this.server.id);
-			return lspOk(this.server.id === "compose"
-				? [
-					{ name: "ComposeTarget", kind: 12, location: { uri: composeUri, range: range(0) } },
-					{ name: "WrongService", kind: 12, location: { uri: yamlUri, range: range(0) } },
-				]
-				: [
-					{ name: "DuplicateCompose", kind: 12, location: { uri: composeUri, range: range(0) } },
-					{ name: "YamlTarget", kind: 12, location: { uri: yamlUri, range: range(0) } },
-				]);
-		});
-
-		const hits = await withManager((manager) =>
-			queryWorkspaceSymbols(manager, "Target", ["deploy/compose.yaml", "deploy/service.yaml"]));
-
-		expect(requests).toEqual(["compose", "yaml"]);
-		expect(hits.map((hit) => `${hit.symbol}:${hit.path}`)).toEqual([
-			"ComposeTarget:deploy/compose.yaml",
-			"YamlTarget:deploy/service.yaml",
-		]);
-	});
-
-	it("歧义路由不启动 server 并暴露到 status", async () => {
-		await writeConfig({
-			servers: {
-				one: { command: ["unused-one"], languages: { one: "*.ts" } },
-				two: { command: ["unused-two"], languages: { two: "*.ts" } },
-			},
-		});
-		const ensureReady = mockReady();
-
-		await withManager(async (manager) => {
-			await expect(queryWorkspaceSymbols(manager, "target", ["src/target.ts"])).resolves.toEqual([]);
-			await expect(manager.status(workspace)).resolves.toMatchObject({
-				last_error: expect.stringContaining("matches multiple"),
-				servers: [],
-			});
-		});
-		expect(ensureReady).not.toHaveBeenCalled();
-	});
-
-	it("scope 前置过滤、resolve 成功且不请求预算外候选", async () => {
-		await writeConfig({
-			enabled: true,
-			grep: { workspace_symbols: true, max_symbols: 2 },
-			servers: { fake: testServer("unused", ["ts"]) },
-		});
-		const uri = (name: string) => pathToUri(path.join(workspace, "src", name));
-		mockReady();
-		vi.spyOn(LspClient.prototype, "workspaceSymbols").mockResolvedValue(lspOk([
-			{ name: "outside", kind: 12, location: { uri: pathToUri(path.join(workspace, "outside.ts")) } },
-			{ name: "fail", kind: 12, location: { uri: uri("fail.ts") } },
-			{ name: "good", kind: 12, location: { uri: uri("good.ts") }, data: { id: 1 } },
-			{ name: "complete", kind: 12, location: { uri: uri("complete.ts"), range: range(3) } },
-			{ name: "extra", kind: 12, location: { uri: uri("extra.ts") }, data: { id: 2 } },
-		]));
-		const resolved: string[] = [];
-		vi.spyOn(LspClient.prototype, "resolveWorkspaceSymbol").mockImplementation(async (symbol) => {
-			resolved.push(symbol.name);
-			return lspOk({ ...symbol, location: { uri: uri(`${symbol.name}.ts`), range: range(2) } });
-		});
-
-		const hits = await withManager((manager) => queryWorkspaceSymbols(
-			manager,
-			"target",
-			["src/fail.ts", "src/good.ts", "src/complete.ts", "src/extra.ts"],
-		));
-		expect(hits.map((hit) => hit.path)).toEqual(["src/fail.ts", "src/good.ts"]);
-		expect(resolved).toEqual(["fail", "good"]);
-	});
-
-	it.each([false, true])("多 server 并行且稳定合并，单台查询失败=%s", async (failPython) => {
-		await writeConfig({
-			enabled: true,
-			grep: { workspace_symbols: true, max_symbols: 4 },
-			servers: {
-				ts: testServer("unused-ts", ["ts"]),
-				py: testServer("unused-py", ["py"]),
-			},
-		});
-		mockReady();
-		let releaseTs: () => void = () => undefined;
-		const tsGate = new Promise<void>((resolve) => {
-			releaseTs = resolve;
-		});
-		let markPythonStarted: () => void = () => undefined;
-		const pythonStarted = new Promise<void>((resolve) => {
-			markPythonStarted = resolve;
-		});
-		vi.spyOn(LspClient.prototype, "workspaceSymbols").mockImplementation(async function (this: LspClient) {
-			if (this.server.id === "ts") {
-				await tsGate;
-				return lspOk([{ name: "tsFirst", kind: 12, location: { uri: pathToUri(path.join(workspace, "src", "a.ts")), range: range(0) } }]);
-			}
-			markPythonStarted();
-			return failPython ? { status: "unavailable" } : lspOk([{ name: "pySecond", kind: 12, location: { uri: pathToUri(path.join(workspace, "src", "b.py")), range: range(0) } }]);
-		});
-
-		const hits = await withManager(async (manager) => {
-			const pending = queryWorkspaceSymbols(manager, "target", ["src/b.py", "src/a.ts"]);
-			await pythonStarted;
-			releaseTs();
-			return pending;
-		});
-		expect(hits.map((hit) => hit.symbol)).toEqual(failPython ? ["tsFirst"] : ["tsFirst", "pySecond"]);
-	});
-
-});
-
-async function writeConfig(config: unknown): Promise<void> {
-	const configPath = path.join(configDir, "lsp.jsonc");
-	await writeFile(configPath, JSON.stringify(config));
-	process.env.PI_LSP_CONFIG = configPath;
-}
-
-function mockReady() {
-	mockDocumentSessions(fullCapabilities);
-	const ensureReady = vi.spyOn(LspClient.prototype, "ensureReady").mockResolvedValue(true);
-	vi.spyOn(LspClient.prototype, "documentSymbols").mockImplementation(async (document) => lspOk(defaultDocumentSymbols(document.path)));
-	vi.spyOn(LspDocumentSession.prototype, "incomingCalls").mockResolvedValue(lspOk([]));
-	vi.spyOn(LspDocumentSession.prototype, "references").mockResolvedValue(lspOk([]));
-	return ensureReady;
-}
-
-async function withManager<T>(run: (manager: LspManager) => Promise<T>): Promise<T> {
-	const manager = new LspManager();
-	try { return await run(manager); } finally { await manager.reload(); }
-}
-
-async function queryWorkspaceSymbols(
-	manager: LspManager,
-	query: string,
-	paths: readonly string[] = ["src/def.ts", "src/use.ts", "src/target.ts"],
-) {
-	const analysis = await manager.codeAnalysis({
-		syntax: (document) => analyzeCodeFile(document.path, document.text),
-		root: workspace,
-		query,
-		targets: paths.map((targetPath) => ({ path: targetPath, ranges: [] })),
-		allowRelated: true,
-		limit: 8,
-		async load(relativePath) {
-			return {
-				path: relativePath,
-				text: `${"x".repeat(64)}\n`,
-				hash: `hash:${relativePath}`,
-				filePath: path.join(workspace, relativePath),
-			};
-		},
-	});
-	if (analysis === undefined) return [];
-	return analysis.results.flatMap(({ file }) => file === undefined ? [] : file.analysis.units.map((unit) => ({
-		path: file.analysis.path,
-		start_line: unit.startLine,
-		end_line: unit.endLine,
-		kind: unit.kind,
-		symbol: unit.name,
-		...(unit.qualifiedName === undefined ? {} : { qualified_symbol: unit.qualifiedName }),
-		exact: unit.name === query || unit.qualifiedName === query,
-		origin: "workspace-symbol" as const,
-	})));
-}
-
-function defaultDocumentSymbols(filePath: string): SymbolInformation[] {
-	return documentSymbolNames.map((name) => {
-		const range = { start: { line: 0, character: 0 }, end: { line: 0, character: name.length } };
-		return {
-			name,
-			kind: 12,
-			location: { uri: pathToUri(filePath), range },
-			...(name === "parse" ? { containerName: "Parser" } : {}),
-		};
-	});
-}
-
-function testServer(command: string, extensions: readonly string[], enabled = true) {
-	const selectors = extensions.map((extension) => `*.${extension}`);
-	return {
-		...(enabled ? {} : { enabled: false }),
-		command: [command],
-		languages: { test: selectors.length === 1 ? selectors[0] : selectors },
-	};
-}
-
-function range(line: number) {
-	return { start: { line, character: 0 }, end: { line, character: 6 } };
-}
-
-function pathToUri(filePath: string): string {
-	return pathToFileURL(path.resolve(filePath)).toString();
-}

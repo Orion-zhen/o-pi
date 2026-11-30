@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isFailed } from "../../../src/harness/file-tools/shared/result.ts";
-import { applyRemoteProjectConfig, FileToolsConfigProvider } from "../../../src/harness/file-tools/config.ts";
+import { FileToolsConfigProvider } from "../../../src/harness/file-tools/config.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-file-config-");
@@ -70,20 +70,16 @@ describe("文件工具配置", () => {
 		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed", error: { details: { path: project } } });
 	});
 
-	it.skipIf(process.platform === "win32")("远端保护追加到单次可信调用，最近的 .pi 决定项目层", async () => {
+	it("最近的 .pi 决定项目层，项目可覆盖文件数量限制", async () => {
 		await save({ blocked_path: ["user"], limits: { ls_entries: 12 } });
 		const configs = path.join(temp.path, ".pi/configs");
 		await mkdir(configs, { recursive: true });
 		await writeFile(path.join(configs, "file-tools.jsonc"), JSON.stringify({ blocked_path: ["project"], limits: { ls_entries: 1 } }));
 		const subdirectory = path.join(temp.path, "sub");
 		await mkdir(subdirectory);
-		const base = await provider.load();
-		if (isFailed(base)) throw new Error(base.error.message);
-		const expected = (blockedPaths: string[]) => ({ filesystem: { blockedPaths }, limits: { ls_entries: 12 } });
-		expect(await applyRemoteProjectConfig(base, subdirectory, true)).toMatchObject(expected(["user", "project"]));
-		expect(await applyRemoteProjectConfig(base, subdirectory, false)).toMatchObject(expected(["user"]));
+		expect(await provider.load(subdirectory)).toMatchObject({ filesystem: { blockedPaths: ["user", "project"] }, limits: { ls_entries: 1 } });
 		await mkdir(path.join(subdirectory, ".pi"));
-		expect(await applyRemoteProjectConfig(base, subdirectory, true)).toMatchObject(expected(["user"]));
+		expect(await provider.load(subdirectory)).toMatchObject({ filesystem: { blockedPaths: ["user"] }, limits: { ls_entries: 12 } });
 	});
 
 	it.each(["piignore", "gitignore", "git_tracked_files_bypass"])("项目不能改写用户开关 %s", async (field) => {

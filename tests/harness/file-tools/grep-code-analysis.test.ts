@@ -165,7 +165,7 @@ function codeAnalyzer(files: readonly { path: string; authority: CodeAuthority; 
 				},
 			};
 		}));
-		return { relations: [], results: input.targets.map((target) => {
+		return { results: input.targets.map((target) => {
 			const file = analyzed.find((file) => file.analysis.path === target.path);
 			return { coverage: { path: target.path, symbols: "ok" }, ...(file === undefined ? {} : { file }) };
 		}) };

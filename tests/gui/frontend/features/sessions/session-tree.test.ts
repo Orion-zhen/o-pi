@@ -3,7 +3,6 @@ import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { SessionManager, type CustomMessageEntry, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/skill-context/types.ts";
-import { formatSkillDisclosure } from "../../../../../src/harness/skill-context/executor.ts";
 import { sessionTree } from "../../../../../src/gui/frontend/features/sessions/tree.ts";
 import { GuiPayloads } from "../../../../../src/gui/host/projection/payloads.ts";
 import { GuiHistory } from "../../../../../src/gui/host/projection/history.ts";
@@ -12,9 +11,10 @@ import { SessionTree } from "../../../../../src/gui/frontend/features/sessions/s
 import { renderWithMemory } from "../../../helpers/render.ts";
 
 const body = "先检查任务范围。";
+const header = '<invoked_skill root="skill://development"/>';
 const skill: CustomMessageEntry<SkillLoadDetails> = {
 	type: "custom_message", id: "skill-entry", parentId: null, timestamp: "2026-09-20T00:00:00.000Z",
-	customType: SKILL_CONTEXT_MESSAGE, display: true, content: formatSkillDisclosure("development", body),
+	customType: SKILL_CONTEXT_MESSAGE, display: true, content: `${header}\n\n${body}`,
 	details: { name: "development", root: "skill://development", scope: "user", loadedBy: "manual", contentHash: "hash", deduplicated: false, chars: body.length },
 };
 
@@ -101,7 +101,7 @@ describe("会话树技能消息", () => {
 	});
 
 	it("重复加载使用去重状态，不显示空正文或协议标签", () => {
-		const doc = render({ ...skill, content: formatSkillDisclosure("development", ""), details: { ...skill.details, deduplicated: true, chars: 0 } });
+		const doc = render({ ...skill, content: header, details: { ...skill.details, deduplicated: true, chars: 0 } });
 		expect(doc.toString()).not.toContain("invoked_skill");
 	});
 

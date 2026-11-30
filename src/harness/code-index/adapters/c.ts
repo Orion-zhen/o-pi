@@ -1,8 +1,9 @@
-import { collectUnits, firstNamedChildText, type UnitRules } from "./shared.ts";
+import { firstNamedChildText } from "./shared.ts";
 import { cCall, cUnit, declaratorName, functionDeclaratorName, hasSimpleFunctionDeclarator } from "./c-family.ts";
 import type { LanguageExtractor } from "./types.ts";
 
-const cRules: UnitRules = {
+export const cExtractor: LanguageExtractor = {
+	call: cCall,
 	extract(node, scope) {
 		switch (node.type) {
 			case "function_definition": {
@@ -31,15 +32,7 @@ const cRules: UnitRules = {
 				return undefined;
 		}
 	},
-	childScope(_node, _unit, current) {
-		return current;
-	},
 	isContainer(node) {
 		return node.type === "type_definition" || node.type === "declaration";
 	},
-};
-
-export const cExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, cRules, control),
-	call: cCall,
 };

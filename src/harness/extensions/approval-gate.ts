@@ -3,7 +3,8 @@ import type { ApprovalAnswer, ApprovalInteraction } from "../approval/runtime/in
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
 
 import { loadApprovalGateConfig } from "../approval/config.ts";
-import { remoteApprovalPaths } from "../approval/request/path.ts";
+import { hostSite, type WorkspaceSite } from "../workspace/site.ts";
+import { workspaceApprovalPaths } from "../approval/request/path.ts";
 import { APPROVAL_STATUS_CHANNEL, type ApprovalStatusEvent } from "../approval/events.ts";
 import { createApprovalGate, type ApprovalOutcome } from "../approval/index.ts";
 import { buildFileApprovalRequest, buildWebFetchApprovalRequest, isApprovalToolCall } from "../approval/pi/request.ts";
@@ -20,12 +21,12 @@ import { prepareReview } from "../approval/pi/review.ts";
 import { DENIED_ENTRY } from "../approval/pi/review-context.ts";
 import { isFailed } from "../file-tools/shared/result.ts";
 import type { Askpass } from "../shell-runtime/askpass.ts";
-import type { SshFileRoutes } from "../ssh/file-routes.ts";
-import type { SshWorkspace } from "../ssh/workspace.ts";
+import type { FileWorkspace } from "../file-tools/pi/workspace.ts";
 
 export interface ApprovalWorkspace {
 	shell: ShellCalls;
-	ssh?: { workspace: SshWorkspace; files: SshFileRoutes; label: string };
+	site: WorkspaceSite;
+	files: Pick<FileWorkspace, "inspect">;
 }
 
 type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string | undefined; onApproved?: ((askpass?: Askpass) => void) | undefined } | { error: string };
@@ -35,21 +36,24 @@ export type ApprovalPresenter = Presenter<(
 	ui: ExtensionUIContext, ...args: ApprovalPresentationArgs
 ) => Promise<ApprovalAnswer>>;
 
-export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, ssh }: ApprovalWorkspace, present?: ApprovalPresenter, store?: SessionApprovalStore): void {
+export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, site: workspace, files }: ApprovalWorkspace, present?: ApprovalPresenter, store?: SessionApprovalStore): void {
 	const gate = createApprovalGate(store);
-	const remote = ssh && { ...ssh, paths: remoteApprovalPaths(ssh.workspace) };
+	const paths = workspaceApprovalPaths(workspace);
 
 	async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: ExtensionContext, sudoToolCallId?: string) {
 		const call = await calls.prepare(shell, input, ctx);
 		if (call.kind === "error") return { error: call.message };
 		const request = shell === "powershell"
-			? await buildPowerShellApprovalRequest(input.command, call, ctx.signal, remote?.paths)
+			? await buildPowerShellApprovalRequest(input.command, call, paths, ctx.signal)
 			: await buildBashApprovalRequest(input.command, call, {
-				askpass: calls.supportsAskpass && sudoToolCallId !== undefined, signal: ctx.signal, runtime: remote?.paths,
+				runtime: paths, askpass: call.withAskpass !== undefined && sudoToolCallId !== undefined, signal: ctx.signal,
 			});
 		const command = request.askpassCommand;
 		return { request, sudoToolCallId: command === undefined ? undefined : sudoToolCallId,
-			onApproved: (askpass?: Askpass) => calls.save(input, command && askpass ? { ...call, command, askpass } : call) };
+			onApproved(ask?: Askpass) {
+				const run = command && ask && call.withAskpass ? call.withAskpass(command, ask) : call.run;
+				calls.save(input, run);
+			} };
 	}
 
 	pi.registerCommand("approval-check", {
@@ -63,7 +67,7 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 				return;
 			}
 			const [config, inspection] = await Promise.all([
-				loadApprovalGateConfig(ssh?.workspace, ctx.signal),
+				loadApprovalGateConfig(workspace, ctx.signal),
 				inspectShellCall(shell, { command }, ctx),
 			]);
 			if ("error" in inspection) return ctx.ui.notify(inspection.error, "warning");
@@ -77,39 +81,34 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 	});
 	pi.on("tool_call", async (event, ctx) => {
 		if (!isApprovalToolCall(event)) return;
-		let site = event.toolName === "webfetch" ? undefined : remote;
-		let mount: { key: string; approve(): void } | undefined;
-		if (remote && (event.toolName === "write" || event.toolName === "edit")) {
-			const { input } = event;
-			const route = remote.files.resolve(ctx, input.path);
-			if (isFailed(route)) return { block: true, reason: route.error.message };
-			if (route.host === remote.files.localSkills) site = undefined;
-			if (route.mount) {
-				const { key } = route.mount;
-				mount = { key, approve: () => remote.files.approve(input, key) };
-			}
-		}
-		const config = await loadApprovalGateConfig(site?.workspace, ctx.signal);
-		if (!config.enabled) return;
-
 		const presenter = ctx.hasUI && canPresent(ctx, present) ? present : undefined;
-		let prepared: PreparedApproval;
+		let site: WorkspaceSite;
+		let prepare: () => PreparedApproval | Promise<PreparedApproval>;
 		switch (event.toolName) {
-			case "bash": case "powershell":
-				prepared = await inspectShellCall(event.toolName, event.input, ctx, presenter && event.toolCallId);
-				break;
-			case "webfetch": {
-				const web = await preflightWebFetch(event.input);
-				if (!("target" in web)) return { block: true, reason: web.error };
-				prepared = { request: buildWebFetchApprovalRequest(ctx.cwd, web.target), onApproved: web.grantPrivateAccess };
+			case "write": case "edit": {
+				const file = files.inspect(ctx, event.input);
+				if (isFailed(file)) return { block: true, reason: file.error.message };
+				site = file.site;
+				prepare = () => ({ request: buildFileApprovalRequest(event, file.cwd, workspaceApprovalPaths(file.site), file.key), onApproved: file.approve });
 				break;
 			}
-			case "write": case "edit":
-				prepared = { request: buildFileApprovalRequest(event, site?.workspace.root ?? ctx.cwd, site?.paths, mount?.key), onApproved: mount?.approve };
+			case "webfetch":
+				site = hostSite;
+				prepare = async () => {
+					const web = await preflightWebFetch(event.input);
+					return "target" in web ? { request: buildWebFetchApprovalRequest(ctx.cwd, web.target), onApproved: web.grantPrivateAccess } : { error: web.error };
+				};
+				break;
+			case "bash": case "powershell":
+				site = workspace;
+				prepare = () => inspectShellCall(event.toolName, event.input, ctx, presenter && event.toolCallId);
 		}
+		const config = await loadApprovalGateConfig(site, ctx.signal);
+		if (!config.enabled) return;
+		const prepared = await prepare();
 		if ("error" in prepared) return { block: true, reason: prepared.error };
 
-		const label = site?.label;
+		const label = site.label;
 		let requested = false;
 		let outcome: ApprovalOutcome | undefined;
 		try {

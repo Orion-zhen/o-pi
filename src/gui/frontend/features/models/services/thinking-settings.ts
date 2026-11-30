@@ -1,14 +1,14 @@
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models";
-import type { Model, ThinkingLevelMap } from "@earendil-works/pi-ai";
+import type { Model } from "@earendil-works/pi-ai";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
-import type { ModelSettings } from "./model-settings.ts";
+import type { DraftFields } from "./model-settings.ts";
 import type { ThinkingCapabilities } from "./thinking-capabilities.ts";
 
 export type ThinkingSettings = ReturnType<typeof thinkingSettings>;
 
-export function thinkingSettings({ id, defaults, configured }: Pick<ModelSettings, "id" | "defaults" | "configured">, capabilities: ThinkingCapabilities | undefined) {
-	const base = (defaults?.thinkingLevelMap as ThinkingLevelMap | undefined) ?? {};
-	const map = (configured.thinkingLevelMap as ThinkingLevelMap | undefined) ?? {};
+export function thinkingSettings(id: string, configured: DraftFields, defaults: DraftFields | undefined, capabilities: ThinkingCapabilities | undefined) {
+	const base = defaults?.thinkingLevelMap ?? {};
+	const map = configured.thinkingLevelMap ?? {};
 	// SDK 的能力接口要求完整 Model，能力判断只使用 reasoning 和 thinkingLevelMap。
 	const model: Model<"openai-completions"> = {
 		id, name: id, provider: "", api: "openai-completions", baseUrl: "",
@@ -33,7 +33,6 @@ export function thinkingSettings({ id, defaults, configured }: Pick<ModelSetting
 			modified: own !== undefined && (defaults === undefined || enabled.includes(level) !== inherited.includes(level)
 				|| typeof own === "string" && own !== defaultValue),
 			value: typeof own === "string" ? own : "",
-			defaultValue,
 			placeholder: defaultValue ?? (defaults === undefined || capabilities === undefined ? "使用 SDK 默认映射" : "不发送等级值"),
 			mapsEffort,
 			effect,

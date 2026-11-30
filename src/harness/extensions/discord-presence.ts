@@ -1,18 +1,19 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { WorkspaceSite } from "../workspace/site.ts";
 import { DiscordPresenceService, type PresenceStartContext } from "../discord-presence/service.ts";
 
 const COMMAND_NAME = "presence";
 const COMMAND_DESCRIPTION = "Control Discord rich presence.";
 const COMMAND_COMPLETIONS = ["on", "off", "status", "reload"] as const;
 
-export default function discordPresenceExtension(pi: ExtensionAPI, remoteRoot?: string): void {
+export default function discordPresenceExtension(pi: ExtensionAPI, site: WorkspaceSite): void {
 	const service = new DiscordPresenceService();
 	pi.on("session_start", async (_event, ctx) => {
 		if (!ctx.hasUI) {
 			await service.shutdown();
 			return;
 		}
-		await service.startSession(startContext(ctx, remoteRoot));
+		await service.startSession(startContext(ctx, site));
 	});
 	pi.on("turn_start", () => service.onTurnStart());
 	pi.on("message_update", (event) => {
@@ -73,7 +74,7 @@ export default function discordPresenceExtension(pi: ExtensionAPI, remoteRoot?: 
 				return;
 			}
 			if (command === "on") {
-				await service.enable(startContext(ctx, remoteRoot));
+				await service.enable(startContext(ctx, site));
 				notifyStatus(ctx, service);
 				return;
 			}
@@ -83,7 +84,7 @@ export default function discordPresenceExtension(pi: ExtensionAPI, remoteRoot?: 
 				return;
 			}
 			if (command === "reload") {
-				await service.reload(startContext(ctx, remoteRoot));
+				await service.reload(startContext(ctx, site));
 				notifyStatus(ctx, service);
 				return;
 			}
@@ -98,10 +99,10 @@ export default function discordPresenceExtension(pi: ExtensionAPI, remoteRoot?: 
 	});
 }
 
-function startContext(ctx: ExtensionContext, remoteRoot?: string): PresenceStartContext {
+function startContext(ctx: ExtensionContext, site: WorkspaceSite): PresenceStartContext {
+	const cwd = site.cwd(ctx);
 	return {
-		cwd: ctx.cwd,
-		...(remoteRoot && { remoteRoot }),
+		project: site.paths.basename(cwd) || cwd, configProject: site.configProject(ctx),
 		model: ctx.model,
 		sessionName: ctx.sessionManager.getSessionName(),
 		idle: ctx.isIdle(),

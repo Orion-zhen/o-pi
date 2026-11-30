@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, loadValidatedConfigLayers } from "../config/loader.ts";
+import { CONFIG_DEFINITIONS, loadValidatedConfigLayers, type ConfigProject } from "../config/loader.ts";
 import type { AgentOverride, SubagentConfig } from "./types.ts";
 
 interface RawSubagentConfig {
@@ -20,9 +20,8 @@ interface RawSubagentConfig {
 }
 
 /** 先校验各层权限并整体覆盖字段，最后只转换一次运行时配置。 */
-export async function loadSubagentConfig(projectCwd: string | undefined): Promise<SubagentConfig> {
-	const { layers } = await loadValidatedConfigLayers(CONFIG_DEFINITIONS.subagent, projectCwd);
-	const [defaults, ...overlays] = layers;
+export async function loadSubagentConfig(projectCwd: ConfigProject | undefined): Promise<SubagentConfig> {
+	const [defaults, ...overlays] = await loadValidatedConfigLayers(CONFIG_DEFINITIONS.subagent, projectCwd);
 	const raw = defaults.value as RawSubagentConfig;
 	// agent_overrides 和数组沿用高层整体替换，不递归合并。
 	for (const layer of overlays) Object.assign(raw, layer.value);

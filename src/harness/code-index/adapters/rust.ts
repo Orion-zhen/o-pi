@@ -1,4 +1,4 @@
-import { collectUnits, firstNamedChildText, functionUnit, nameField, rawUnit, type UnitRules } from "./shared.ts";
+import { firstNamedChildText, functionUnit, nameField, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor, RawUnit } from "./types.ts";
 
@@ -7,7 +7,7 @@ const RUST_UNIT_KINDS = new Set([
 	"trait_item", "impl_item", "const_item", "static_item", "mod_item",
 ]);
 
-const rustRules: UnitRules = {
+export const rustExtractor: LanguageExtractor = {
 	extract(node, scope, text) {
 		if (node.type === "closure_expression") {
 			const parent = node.parent;
@@ -26,9 +26,15 @@ const rustRules: UnitRules = {
 		const unitScope = node.type === "function_item" || node.type === "function_signature_item" || node.type === "mod_item" ? scope : undefined;
 		return rustUnit(node, normalizeRustKind(node.type), name, unitScope);
 	},
-	childScope(node, unit, current) {
-		if (unit === undefined || (node.type !== "impl_item" && node.type !== "trait_item" && node.type !== "mod_item")) return current;
-		return unit.qualifiedName;
+	call(node) {
+		const callee = node.type === "call_expression" ? node.childForFieldName("function") : undefined;
+		if (callee == null) return undefined;
+		const lookup = calleeIdentifier(callee);
+		return { callee, ...(lookup === undefined ? {} : { lookup }) };
+	},
+	childScope(node, unit) {
+		if (node.type !== "impl_item" && node.type !== "trait_item" && node.type !== "mod_item") return undefined;
+		return unit?.qualifiedName;
 	},
 	isContainer(node) {
 		return node.type === "impl_item" || node.type === "trait_item" || node.type === "mod_item";
@@ -51,7 +57,7 @@ function normalizeRustKind(kind: string): string {
 	if (kind === "function_item" || kind === "function_signature_item") return "function";
 	if (kind === "struct_item" || kind === "enum_item" || kind === "type_item") return "type";
 	if (kind === "trait_item") return "trait";
-	if (kind === "impl_item" || kind === "mod_item") return "module";
+	if (kind === "mod_item") return "module";
 	return "declaration";
 }
 
@@ -63,13 +69,3 @@ function calleeIdentifier(node: SyntaxNode): SyntaxNode | undefined {
 		: node.type === "parenthesized_expression" ? node.namedChildren[0] : undefined;
 	return child == null ? undefined : calleeIdentifier(child);
 }
-
-export const rustExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, rustRules, control),
-	call(node) {
-		const callee = node.type === "call_expression" ? node.childForFieldName("function") : undefined;
-		if (callee == null) return undefined;
-		const lookup = calleeIdentifier(callee);
-		return { callee, ...(lookup === undefined ? {} : { lookup }) };
-	},
-};

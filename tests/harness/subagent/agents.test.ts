@@ -3,6 +3,7 @@ import path from "node:path";
 import { createEventBus, createExtensionRuntime } from "@earendil-works/pi-coding-agent";
 import { loadExtensionFromFactory } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js";
 import { beforeEach, describe, expect, it } from "vitest";
+import { localSession } from "../../../src/harness/extensions/session.ts";
 import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
 import { formatAgents } from "../../../src/harness/subagent/commands.ts";
 import { loadAgentCatalog, localAgentProject, resolveSubagentTools } from "../../../src/harness/subagent/agents.ts";
@@ -129,7 +130,7 @@ describe("subagent agent discovery", () => {
 
 	it("/run 补全在代理配置损坏时仍允许继续输入", async () => {
 		await saveConfig("{");
-		const extension = await loadExtensionFromFactory(createSubagentExtension(), dir, createEventBus(), createExtensionRuntime());
+		const extension = await loadExtensionFromFactory(createSubagentExtension(localSession()), dir, createEventBus(), createExtensionRuntime());
 		for (const handler of extension.handlers.get("session_start") ?? []) {
 			await handler({ type: "session_start", reason: "resume" }, { cwd: dir });
 		}

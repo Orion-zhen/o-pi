@@ -1,18 +1,19 @@
-import { closeSync, constants, fstatSync, lstatSync, opendirSync, openSync, readSync, realpathSync, statSync, type BigIntStats, type Dirent } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from "node:fs";
+import { opendir } from "node:fs/promises";
 import paths from "node:path";
-import { relativePathWithin } from "../harness/filesystem/kernel/access-policy.ts";
-import type { NativeDirectoryEntry, NativeMetadata, NativePathKind } from "../harness/filesystem/contracts/native.ts";
-import type { FileRequest, Value } from "./protocol.ts";
+import { relativePathWithin, resolveNativeInputPath } from "../harness/filesystem/kernel/access-policy.ts";
+import type { NativeDirectoryEntry } from "../harness/filesystem/contracts/native.ts";
+import { ATTACHMENT_MAX_BYTES, type PreviewFileStat } from "./protocol.ts";
 
 type Output = (bytes: Buffer) => Promise<void>;
 
-function kind(s: Pick<Dirent, "isDirectory" | "isFile" | "isSymbolicLink">): NativePathKind {
-	return s.isSymbolicLink() ? "symlink" : s.isDirectory() ? "directory" : s.isFile() ? "file" : "other";
+function fileVersion(s: BigIntStats): string {
+	return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 }
-function metadata(s: BigIntStats): NativeMetadata {
-	const identity = `${s.dev}:${s.ino}`;
-	return { identity, kind: kind(s), mode: Number(s.mode & 0o7777n), sizeBytes: Number(s.size), modifiedAtMs: Number(s.mtimeMs),
-		version: `${identity}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` };
+
+function regularFileStat(file: string): PreviewFileStat | null {
+	const s = lstatSync(file, { bigint: true });
+	return s.isFile() ? { sizeBytes: Number(s.size), version: fileVersion(s) } : null;
 }
 
 function previewPath(root: string, name: string): string {
@@ -28,12 +29,13 @@ async function readVersionedFile(path: string, version: string, offset: number, 
 	const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
 	function verifyVersion() {
 		const stats = fstatSync(fd, { bigint: true });
-		if (!stats.isFile() || metadata(stats).version !== version) throw Object.assign(new Error("File changed"), { code: "ESTALE" });
+		if (!stats.isFile() || fileVersion(stats) !== version) throw Object.assign(new Error("File changed"), { code: "ESTALE" });
 	}
 	try {
 		verifyVersion();
 		const buf = Buffer.allocUnsafe(Math.min(32768, length));
-		for (let count = 0; count < length;) {
+		let count = 0;
+		while (count < length) {
 			signal.throwIfAborted();
 			const n = readSync(fd, buf, 0, Math.min(buf.length, length - count), offset + count);
 			if (!n) break;
@@ -41,32 +43,33 @@ async function readVersionedFile(path: string, version: string, offset: number, 
 			count += n;
 		}
 		verifyVersion();
+		return count;
 	} finally { closeSync(fd); }
 }
 
-export async function fileRequest(root: string, request: FileRequest, output: Output, signal: AbortSignal): Promise<Value> {
-	const path = request[1];
-	switch (request[0]) {
-		case "preview-stat": return metadata(lstatSync(previewPath(root, path), { bigint: true }));
-		case "preview-read": case "read": {
-			const [op, , version, offset, length] = request;
-			await readVersionedFile(op === "preview-read" ? previewPath(root, path) : path, version, offset, length, output, signal);
-			break;
-		}
-		case "stat": return metadata(statSync(path, { bigint: true }));
-		case "lstat": return metadata(lstatSync(path, { bigint: true }));
-		case "realpath": return realpathSync.native(path);
-		case "list": {
-			const dir = opendirSync(path);
-			try {
-				for (let e = dir.readSync(); e; e = dir.readSync()) {
-					signal.throwIfAborted();
-					const entry: NativeDirectoryEntry = { name: e.name, kind: kind(e) };
-					await output(Buffer.from(JSON.stringify(entry)));
-				}
-			} finally { dir.closeSync(); }
-			break;
-		}
+export async function readAttachment(root: string, home: string, input: string, output: Output, signal: AbortSignal) {
+	const name = resolveNativeInputPath(root, input, home, paths);
+	const file = realpathSync.native(name);
+	const stat = regularFileStat(file);
+	if (!stat) throw new Error(`Not a regular attachment: ${name}`);
+	const { sizeBytes, version } = stat;
+	if (sizeBytes > ATTACHMENT_MAX_BYTES) throw new Error(`Attachment exceeds 32 MiB: ${name}`);
+	if (await readVersionedFile(file, version, 0, sizeBytes, output, signal) !== sizeBytes) throw new Error(`Incomplete attachment: ${name}`);
+	return name;
+}
+
+export function previewStat(root: string, name: string) {
+	return regularFileStat(previewPath(root, name));
+}
+
+export async function readPreview(root: string, name: string, version: string, offset: number, length: number, output: Output, signal: AbortSignal) {
+	await readVersionedFile(previewPath(root, name), version, offset, length, output, signal);
+}
+
+export async function listDirectory(path: string, json: (entry: NativeDirectoryEntry) => Promise<void>, signal: AbortSignal) {
+	for await (const entry of await opendir(path)) {
+		signal.throwIfAborted();
+		const kind = entry.isSymbolicLink() ? "symlink" : entry.isDirectory() ? "directory" : entry.isFile() ? "file" : "other";
+		await json({ name: entry.name, kind });
 	}
-	return null;
 }

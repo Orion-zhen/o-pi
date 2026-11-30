@@ -3,7 +3,7 @@ import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-sch
 import { Type, type Static } from "typebox";
 
 const modelExtensions = {
-	defaultThinkingLevel: Type.Optional(Type.Union(MODEL_THINKING_LEVELS.map((level) => Type.Literal(level)))),
+	defaultThinkingLevel: Type.Optional(Type.Enum(MODEL_THINKING_LEVELS)),
 	dropParams: Type.Optional(Type.Array(Type.String())),
 };
 

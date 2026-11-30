@@ -50,7 +50,7 @@ Pi 管理 `settings.json`、`models.json`、`keybindings.json`、认证、主题
 | LSP | 用户 `servers` 整体替换默认集合，项目 `servers` 按 ID 合并，`languages` 按语言 ID 合并 |
 | 子代理 | 项目层只接受并发、超时、重试和输出预算等运行参数 |
 
-SSH 会话从宿主读取默认配置和用户配置。仅当用户信任远端项目时，opi 才会从工作目录向上查找最近的 `.pi/` 目录，读取其中的 `configs/file-tools.jsonc`。opi 将 `blocked_path` 和 `ignored_path` 追加到宿主规则，其他远端项目配置不参与合并。
+SSH 会话从宿主读取默认配置和用户配置，从远端工作区读取模块的项目配置，与本地一样不要求项目信任。文件工具、LSP、子代理和 Discord Presence 沿用各自的项目层合并规则。项目路径和项目路径环境变量在工作区一端解析，不从宿主启动目录查找。
 
 本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具声明和原生模型配置组合保留 SDK 扩展接口的 TypeBox 类型边界。
 

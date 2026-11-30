@@ -1,4 +1,4 @@
-const IDENTIFIER = /[A-Za-z_$][\w$]*|[A-Za-z_][A-Za-z0-9_]*[-_][A-Za-z0-9_-]+|\d+/g;
+const IDENTIFIER = /[A-Za-z_$][\w$]*|\d+/g;
 const DECLARATION_CODE_POINT_LIMIT = 240;
 const EMPTY_TEXT_TOKENS: readonly string[] = [];
 

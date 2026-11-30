@@ -16,7 +16,7 @@ export function normalizeRelationEvidence(relations: readonly CodeRelation[]): C
 		targets.set(key, values);
 	}
 	return unique.map((relation) => relation.kind === "call" && relation.site !== undefined
-		&& (targets.get(siteKey(relation.site))?.size ?? 0) > 1 ? { ...relation, resolution: "ambiguous" } : relation);
+		&& (targets.get(siteKey(relation.site))?.size ?? 0) > 1 ? { ...relation, ambiguous: true } : relation);
 }
 
 /** 按声明位置分发关系，保留每个单元原有的证据顺序。 */
@@ -62,15 +62,14 @@ export function applyRelationEvidence(analysis: AnalyzedFileIndex, relations: re
 		const incoming = new Set(targets.flatMap((target) => [...matching(target)]));
 		for (const state of incoming) {
 			if (!outsideUnit(caller, state.unit)) continue;
-			if (relation.resolution === "resolved" && relation.status === "ok") state.authority = "called";
-			if (relation.site !== undefined && relation.source !== "syntax") {
-				state.navigation.push(navigate("caller", relation.source, relation.site, relation.resolution === "ambiguous"));
+			if (!relation.ambiguous && relation.status === "ok") state.authority = "called";
+			if (relation.site !== undefined) {
+				state.navigation.push(navigate("caller", relation.source, relation.site, relation.ambiguous));
 			}
 		}
-		if (relation.source === "syntax") continue;
 		for (const state of matching(caller)) {
 			for (const target of targets) {
-				state.navigation.push(navigate("callee", relation.source, target, relation.resolution === "ambiguous"));
+				state.navigation.push(navigate("callee", relation.source, target, relation.ambiguous));
 			}
 		}
 	}

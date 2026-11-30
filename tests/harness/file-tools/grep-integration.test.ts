@@ -427,12 +427,30 @@ describe("grep integration", () => {
 		expect(formatCompactGrepResult(result)).toContain("partial; scope_errors=missing:PATH_NOT_FOUND");
 	});
 
-	it("所有 scope 失败时返回 FailedResult", async () => {
-		const result = await grepWorkspaceFiles(testContext.workspace, { query: "needle", path: ["missing", "also-missing"] });
-		expect(result).toMatchObject({
-			status: "failed",
-			error: { code: "PATH_NOT_FOUND", details: { scope_errors: expect.any(Array) } },
-		});
+	it("所有路径都不可搜索时报告缺失文件和编码错误", async () => {
+		await writeFile(path.join(testContext.workspace, "invalid.txt"), Buffer.from([0xff]));
+		const result = await grepWorkspaceFiles(testContext.workspace, { query: "needle", path: ["invalid.txt", "missing"] });
+		expect(result).toMatchObject({ status: "failed", error: { code: "PATH_NOT_FOUND", details: { scope_errors: [
+			{ path: "missing", error: { code: "PATH_NOT_FOUND" } },
+			{ path: "invalid.txt", error: { code: "ENCODING_UNSUPPORTED" } },
+		] } } });
+	});
+
+	it("glob 未命中的目录项计入共享预算，显式文件不消耗目录预算", async () => {
+		await testContext.useConfig({ grep_max_entries: 2 });
+		const workspace = testContext.workspace;
+		await mkdir(path.join(workspace, "first"));
+		await mkdir(path.join(workspace, "second"));
+		for (const file of ["direct.txt", "first/a.md", "first/b.md", "second/keep.txt"]) {
+			await writeFile(path.join(workspace, file), "needle\n");
+		}
+		const result = expectGrepSuccess(await grepWorkspaceFiles(workspace, {
+			query: "needle", glob: "*.txt", path: ["direct.txt", "first", "second"],
+		}));
+		expect(result.regions.map(region => region.path)).toEqual(["direct.txt"]);
+		expect(result.stats).toMatchObject({ traversed_entries: 2, searched_files: 1 });
+		expect(result.truncated_by).toEqual(["entry_limit"]);
+		expect(result.navigation?.incomplete).toEqual(["second"]);
 	});
 
 	it("多个 scope 共享 grep 结果限制", async () => {

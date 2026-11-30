@@ -1,6 +1,7 @@
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
+	type ConfigProject,
 	configSchema,
 	loadConfigLayers,
 	userAgentConfigPath,
@@ -34,8 +35,8 @@ interface CompleteLspConfig extends Omit<LspConfig, "servers"> {
 }
 
 /** 项目配置可选，排除路径在工作区所在的机器上解析。 */
-export async function loadLspConfig(projectCwd?: string): Promise<LoadedLspConfig> {
-	const { layers: [defaults, ...overrides] } = await loadConfigLayers(CONFIG_DEFINITIONS.lsp, projectCwd);
+export async function loadLspConfig(projectCwd?: ConfigProject): Promise<LoadedLspConfig> {
+	const [defaults, ...overrides] = await loadConfigLayers(CONFIG_DEFINITIONS.lsp, projectCwd);
 	validateConfigLayer(CONFIG_DEFINITIONS.lsp, defaults);
 	let raw = defaults.value as RawLspConfig;
 	let configPath = defaults.path;
@@ -56,7 +57,7 @@ export async function loadLspConfig(projectCwd?: string): Promise<LoadedLspConfi
 	return { path: configPath, config: { ...raw, servers: normalizeServers(raw.servers) } };
 }
 
-export async function loadLspConfigResult(projectCwd?: string): Promise<LspConfigResult> {
+export async function loadLspConfigResult(projectCwd?: ConfigProject): Promise<LspConfigResult> {
 	try {
 		return await loadLspConfig(projectCwd);
 	} catch (error) {

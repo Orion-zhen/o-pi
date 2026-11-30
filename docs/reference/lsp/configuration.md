@@ -25,7 +25,6 @@
 | `enabled` | true | 修改后诊断 |
 | `max_wait_ms` | 3000 | 拉取或等待诊断的上限 |
 | `settle_ms` | 150 | 发布式诊断的稳定等待时间 |
-| `max_items` | 8 | 展示条数 |
 | `max_related_locations` | 3 | 每条诊断附加位置上限 |
 | `min_severity` | `warning` | 最低严重程度 |
 

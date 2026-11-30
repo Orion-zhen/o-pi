@@ -1,7 +1,6 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { LspClient } from "../../../../src/harness/lsp/client/client.ts";
 import { LspManager } from "../../../../src/harness/lsp/manager/manager.ts";
 import { pathToFileUri } from "../../../../src/harness/lsp/protocol/uri.ts";
 import { deferred } from "../../../helpers/async.ts";
@@ -77,7 +76,7 @@ describe("lsp transport lifecycle", () => {
 		await expect(pending).resolves.toEqual([]);
 		expect(settledAfterCancellation).toBe(true);
 	});
-	it("并发 ensureReady 共享一次启动，TCP initialize 使用 null processId", async () => {
+	it("预热和符号查询共享一次启动，TCP initialize 使用 null processId", async () => {
 		let releaseInitialize: () => void = () => undefined;
 		const initializeSeen = deferred<void>();
 		const fake = await createFakeServer(transport, (message, socket) => {
@@ -87,12 +86,14 @@ describe("lsp transport lifecycle", () => {
 			}
 		});
 		const client = directClient(transport, fake);
-		const starts = Array.from({ length: 8 }, () => client.ensureReady());
+		const starting = client.prewarm();
+		const query = client.workspaceSymbols("target");
 		await initializeSeen.promise;
 		expect(fake.connections).toBe(1);
 		expect(fake.methods.filter((method) => method === "initialize")).toHaveLength(1);
 		releaseInitialize();
-		await expect(Promise.all(starts)).resolves.toEqual(Array.from({ length: 8 }, () => true));
+		await starting;
+		await expect(query).resolves.toMatchObject({ status: "unsupported" });
 		expect(fake.messages.find((message) => message.method === "initialize")).toMatchObject({
 			params: { processId: null },
 		});
@@ -136,11 +137,10 @@ describe("lsp transport lifecycle", () => {
 				releaseRequest = () => send(socket, { id: message.id, result: [] });
 		});
 		const client = directClient(transport, fake, 64, 10);
-		expect(await client.ensureReady()).toBe(true);
+		await client.prewarm();
 		// 只推进空闲超时，让真实 socket 的异步消息解码继续运行。
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		try {
-			expect(await client.ensureReady()).toBe(true);
 			const pending = client.workspaceSymbols("target");
 			await vi.advanceTimersByTimeAsync(0);
 			await requestSeen.promise;
@@ -181,6 +181,23 @@ describe("lsp transport lifecycle", () => {
 		expect(fake.connections).toBe(2);
 		expect(fake.methods.filter((method) => method === "initialize")).toHaveLength(2);
 	});
+	it("一批写入的文件通知和诊断使用 reload 前的同一份配置", async () => {
+		const fake = await createProtocolServer(transport, {
+			capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } },
+			routes: { "textDocument/diagnostic": (message, socket) => send(socket, { id: message.id, result: { kind: "full", items: [] } }) },
+		});
+		const manager = await createManager(transport, fake, { enabled: false });
+		const root = transport.workspace;
+		expect((await manager.status(root)).enabled).toBe(false);
+		await writeConfig(transport, { type: "tcp", host: "127.0.0.1", port: fake.port });
+		const write = { workspaceRoot: root, filePath: path.join(root, "a.ts"), content: "", created: false };
+		const saving = manager.afterMutation(write);
+		const reload = manager.reload();
+		expect(await saving).toBeUndefined();
+		await reload;
+		expect(await manager.afterMutation(write)).toMatchObject({ status: "clean" });
+	});
+
 	it("operation 与连续 reload 同 tick 时先登记活动操作", async () => {
 		const workspace = transport.workspace;
 		let symbolRequests = 0;
@@ -210,25 +227,6 @@ describe("lsp transport lifecycle", () => {
 
 		await expect(queryManagerSymbols(manager, workspace, "fresh")).resolves.toEqual([]);
 		expect(fake.connections).toBe(2);
-	});
-	it("分析回调的意外错误向上传播后仍释放 reload drain", async () => {
-		const workspace = transport.workspace;
-		const fake = await createWorkspaceSymbolServer(transport, (message, socket) => {
-				send(socket, { id: message.id, result: [] });
-		});
-		const manager = await createManager(transport, fake);
-		await expect(queryManagerSymbols(manager, workspace, "warmup")).resolves.toEqual([]);
-		const request = vi.spyOn(LspClient.prototype, "workspaceSymbols").mockRejectedValueOnce(new Error("injected failure"));
-		try {
-			const failed = queryManagerSymbols(manager, workspace, "failed");
-			const failure = expect(failed).rejects.toThrow("injected failure");
-			const reloading = manager.reload();
-			await failure;
-			await reloading;
-			expect(fake.methods).toContain("shutdown");
-		} finally {
-			request.mockRestore();
-		}
 	});
 	it("活动操作取消后释放 reload drain", async () => {
 		const workspace = transport.workspace;
@@ -276,7 +274,7 @@ describe("lsp transport lifecycle", () => {
 
 		await manager.reload();
 		await expect(queryManagerSymbols(manager, workspace, "target")).resolves.toEqual([
-			expect.objectContaining({ path: "src/target.ts", symbol: "target" }),
+			expect.objectContaining({ path: "src/target.ts", name: "target" }),
 		]);
 		expect(fake.connections).toBe(2);
 		await expect(manager.status(workspace)).resolves.toMatchObject({ servers: [{ status: "ready" }] });

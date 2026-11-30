@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useIsPresent } from "motion/react";
 import { Pencil, Plus } from "lucide-react";
 import type { ChatTemplateKwargValue } from "@earendil-works/pi-ai/providers/compat-schema";
-import { TEMPLATE_VARIABLES as variables } from "../../../../../harness/model-services/compat-options.ts";
+import { TEMPLATE_VARIABLES as variables } from "./compat-options.ts";
 import { equalConfigValues } from "../../../../../harness/config/values.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";

@@ -74,7 +74,6 @@ export interface LspConfig {
 		enabled: boolean;
 		max_wait_ms: number;
 		settle_ms: number;
-		max_items: number;
 		max_related_locations: number;
 		min_severity: LspSeverityName;
 	};
@@ -119,13 +118,7 @@ export interface LspDiagnosticsSummary {
 	status: "clean" | "warnings" | "errors" | "unavailable" | "timeout";
 	file_errors: number;
 	file_warnings: number;
-	new_errors: number;
-	new_warnings: number;
-	resolved_errors: number;
-	resolved_warnings: number;
 	baseline: "known" | "unknown";
-	/** 展示过滤后的诊断总数，items 只保留前 max_items 条。 */
-	total_items: number;
 	items: LspDiagnosticItem[];
 	/** 服务端本次明确关联的其他文件，只报告错误，不代表工作区检查完整。 */
 	related?: LspRelatedDiagnostics[];
@@ -138,24 +131,21 @@ export interface LspRelatedDiagnostics {
 }
 
 /** diagnostics ledger 中某个 client source+URI 的快照。 */
-interface LspDiagnosticSnapshotBase {
-	source: string;
-	uri: string;
-	items: LspDiagnosticItem[];
+export interface LspDiagnosticSnapshot {
+	readonly source: string;
+	readonly uri: string;
+	readonly items: readonly Readonly<LspDiagnosticItem>[];
 	/** 保留服务器诊断及 data，仅用于后续代码操作请求。 */
-	diagnostics: readonly Diagnostic[];
-	revision: number;
-	version?: number;
+	readonly diagnostics: readonly Diagnostic[];
+	readonly revision: number;
+	readonly updatedAt: number;
 }
 
-export type LspDiagnosticSnapshot =
-	| (LspDiagnosticSnapshotBase & { known: false })
-	| (LspDiagnosticSnapshotBase & { known: true; updatedAt: number });
-
 /** 修改前同时捕获同源的有界跨文件基线。 */
-export type LspMutationBaseline = LspDiagnosticSnapshot & {
+export interface LspMutationBaseline {
+	readonly file: LspDiagnosticSnapshot | undefined;
 	readonly related: readonly LspDiagnosticSnapshot[];
-};
+}
 
 /** /lsp status 展示的单个 server 状态。 */
 export interface LspServerStatus {
@@ -178,7 +168,6 @@ export interface LspStatus {
 /** 已打开或即将同步给 LSP 的文档上下文。 */
 export interface LspClientDocumentContext {
 	uri: string;
-	path: string;
 	text: string;
 	languageId: string;
 }

@@ -2,14 +2,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { validateToolCall, type Tool } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { lspManager } from "../../../src/harness/lsp/index.ts";
 import { registerExtension } from "../../helpers/extension.ts";
-import { useTempDir } from "../../helpers/lifecycle.ts";
+import { createProtocolServer, diagnostic, send, useTransportFixture, writeConfig } from "../lsp/transport/fixtures.ts";
 import { executeTool, localFileTools, textResult } from "../file-tools/extension-fixture.ts";
 
-const workspace = useTempDir("opi-file-batch-");
-afterEach(() => vi.restoreAllMocks());
+const transport = useTransportFixture();
 
 it.each([
 	["write", { content: "text" }],
@@ -22,11 +21,10 @@ it.each([
 
 it.each([false, true])("文件修改不受进度通知异常影响，并发和顺序诊断对应各自文件：%s", async (parallel) => {
 	const { registered, handlers } = registerExtension(localFileTools);
-	const cwd = workspace.path;
+	const cwd = transport.workspace;
 	const ctx = { cwd, sessionManager: { getSessionId: () => "batch", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };
 	const diagnostics = (message: string) => ({
-		status: "errors" as const, file_errors: 1, file_warnings: 0, new_errors: 1, new_warnings: 0,
-		resolved_errors: 0, resolved_warnings: 0, baseline: "unknown" as const, total_items: 1,
+		status: "errors" as const, file_errors: 1, file_warnings: 0, baseline: "unknown" as const,
 		items: [{ severity: "error" as const, line: 1, column: 1, message }],
 	});
 	vi.spyOn(lspManager, "afterMutation").mockImplementation(async (input) => diagnostics(basename(input.filePath)));
@@ -66,13 +64,19 @@ it.each([false, true])("文件修改不受进度通知异常影响，并发和�
 });
 
 it("同一批次多次写入同一文件时共享最终内容的诊断", async () => {
-	const cwd = workspace.path;
+	const cwd = transport.workspace;
 	const ctx = { cwd, sessionManager: SessionManager.inMemory(cwd) };
 	const { registered, handlers } = registerExtension(localFileTools);
-	const batch = vi.spyOn(lspManager, "afterMutationBatch").mockImplementation(async (inputs) => inputs.map(() => ({
-		status: "clean", file_errors: 0, file_warnings: 0, new_errors: 0, new_warnings: 0,
-		resolved_errors: 0, resolved_warnings: 0, baseline: "unknown", total_items: 0, items: [],
-	})));
+	let openedText: string | undefined;
+	const server = await createProtocolServer(transport, {
+		capabilities: { textDocumentSync: 1, diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } },
+		routes: {
+			"textDocument/didOpen": message => { openedText = (message.params as { textDocument: { text: string } }).textDocument.text; },
+			"textDocument/diagnostic": (message, socket) => send(socket, { id: message.id, result: { kind: "full", items: [diagnostic(openedText ?? "not opened", 0)] } }),
+		},
+	});
+	await writeConfig(transport, { type: "tcp", host: "127.0.0.1", port: server.port });
+	transport.manager = lspManager;
 	try {
 		const write = registered.find(tool => tool.name === "write");
 		if (!write) throw new Error("未注册 write");
@@ -83,14 +87,14 @@ it("同一批次多次写入同一文件时共享最终内容的诊断", async (
 		for (const toolCallId of calls) await handlers.get("tool_execution_start")?.({ toolCallId });
 		await handlers.get("tool_execution_end")?.({ toolCallId: "blocked" });
 		const results = await Promise.all(ids.map(id => write.execute(id, { path: "a.ts", content: id }, undefined, undefined, ctx)));
-		for (const result of results) expect(result.details).toMatchObject({ status: "written", lsp: { diagnostics: { status: "clean" } } });
-		expect(batch).toHaveBeenCalledOnce();
-		expect(batch.mock.calls[0]?.[0]).toEqual([expect.objectContaining({ content: await readFile(join(cwd, "a.ts"), "utf8") })]);
+		const finalContent = await readFile(join(cwd, "a.ts"), "utf8");
+		for (const result of results) expect(result.details).toMatchObject({ status: "written", lsp: { diagnostics: { items: [{ message: finalContent }] } } });
+		expect(server.methods.filter(method => method === "textDocument/diagnostic")).toHaveLength(1);
 	} finally { await handlers.get("session_shutdown")?.({}, ctx); }
 });
 
 it("重载后可以继续编辑此前读过的文件", async () => {
-	const cwd = workspace.path;
+	const cwd = transport.workspace;
 	const sessionManager = SessionManager.inMemory(cwd);
 	const ctx = { cwd, sessionManager };
 	const first = registerExtension(localFileTools, { appendEntry: sessionManager.appendCustomEntry.bind(sessionManager) });

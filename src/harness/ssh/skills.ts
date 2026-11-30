@@ -1,14 +1,14 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { SshWorkspace } from "../ssh/workspace.ts";
-import { parseSkillFile, SkillFrontmatterError } from "./frontmatter.ts";
-import type { SkillCandidate } from "./types.ts";
+import type { SshWorkspace } from "./workspace.ts";
+import { parseSkillFile, SkillFrontmatterError } from "../skill-context/frontmatter.ts";
+import type { IndexedSkill, SkillCandidate } from "../skill-context/types.ts";
 
 /** SDK 只能从本机 Markdown 发现斜杠命令。临时索引只含元数据，不保存正文或资源。 */
 export class RemoteProjectSkills {
 	readonly id: string;
-	candidates: SkillCandidate[] = [];
+	private candidates = new Map<string, IndexedSkill>();
 	private indexDir?: string;
 
 	constructor(private readonly workspace: Pick<SshWorkspace, "host" | "root" | "readSkill" | "skillHeaders" | "paths">) {
@@ -19,9 +19,16 @@ export class RemoteProjectSkills {
 		return path.dirname(file) === this.indexDir;
 	}
 
+	/** 暂存文件只供 SDK 注册命令。仅在项目受信任时用远端原件覆盖同名技能。 */
+	select<T extends SkillCandidate>(local: readonly T[], trusted: boolean): (T | IndexedSkill)[] {
+		const originals = local.filter(skill => !this.isIndexFile(skill.path));
+		if (!trusted) return originals;
+		return [...this.candidates.values(), ...originals.filter(skill => !this.candidates.has(skill.name))];
+	}
+
 	async discover(existingNames: Set<string>, warn: (message: string) => void): Promise<string[]> {
 		await this.dispose();
-		const found = new Map<string, SkillCandidate>();
+		const found = new Map<string, IndexedSkill>();
 		for (const { path: file, content } of await this.workspace.skillHeaders()) {
 			try {
 				const { name, description, disableModelInvocation } = parseSkillFile(content, this.workspace.paths.basename(this.workspace.paths.dirname(file)));
@@ -40,7 +47,7 @@ export class RemoteProjectSkills {
 				await writeFile(file, `---\nname: ${JSON.stringify(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\ndisable-model-invocation: ${skill.disableModelInvocation}\n---\n`);
 				paths.push(file);
 			}
-			this.candidates = [...found.values()];
+			this.candidates = found;
 			return paths;
 		} catch (error) { await this.dispose(); throw error; }
 	}
@@ -50,7 +57,7 @@ export class RemoteProjectSkills {
 	}
 
 	async dispose() {
-		this.candidates = [];
+		this.candidates.clear();
 		if (this.indexDir) await rm(this.indexDir, { recursive: true, force: true });
 		delete this.indexDir;
 	}

@@ -12,6 +12,14 @@ function render(name: string, details: unknown, state: ToolActivity["state"] = "
 	return parseHTML(renderWithMemory(createElement(ToolResult, { tool }))).document;
 }
 
+it("编辑函数后，变更卡片也列出调用方的类型错误", () => {
+	const item = { severity: "error", line: 3, column: 2, message: "Expected 2 arguments, but got 1." };
+	const doc = render("edit", { diff: "+1 function run(a, b) {}", lsp: { diagnostics: {
+		baseline: "known", items: [], related: [{ path: "caller.ts", baseline: "known", items: [item] }],
+	} } });
+	expect(doc.querySelector('pre[aria-label="代码检查"]')?.textContent).toBe(`related new error caller.ts:3:2: ${item.message}`);
+});
+
 describe("文件列表图标", () => {
 	it("没有正文片段的搜索区域仍展示路径和声明", () => {
 		const doc = render("grep", { regions: [{ path: "src/main.ts", declaration: "function main()" }] });

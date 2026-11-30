@@ -112,25 +112,17 @@ export function buildEditNotFoundRecovery(
 
 function findIntroducingEdit(text: string, old: string, previous: readonly EditReplacement[]): number | undefined {
 	let simulated = text;
-	for (let index = 0; index < previous.length; index += 1) {
-		const replacement = previous[index];
-		if (replacement === undefined) continue;
+	for (const [index, replacement] of previous.entries()) {
 		const starts = findAll(simulated, replacement.old);
 		if (starts.length === 0 || (starts.length > 1 && replacement.replace_all !== true)) return undefined;
-		simulated = replaceAtStarts(simulated, replacement.old, replacement.new, starts);
+		simulated = simulated.replaceAll(replacement.old, () => replacement.new);
 		if (simulated.includes(old)) return index;
 	}
 	return undefined;
 }
 
-function replaceAtStarts(text: string, old: string, replacement: string, starts: readonly number[]): string {
-	let output = "";
-	let cursor = 0;
-	for (const start of starts) {
-		output += text.slice(cursor, start) + replacement;
-		cursor = start + old.length;
-	}
-	return output + text.slice(cursor);
+function normalizeLine(line: string): string {
+	return line.trim().replace(/\s+/gu, " ");
 }
 
 interface NormalizedSource {
@@ -143,27 +135,25 @@ interface NormalizedSource {
 }
 
 function findUniqueFormatCandidate(text: string, old: string): { line: number; old: string } | undefined {
-	const source = normalizeFormatting(text);
-	const normalizedOld = normalizeFormatting(old).text;
+	const normalizedOld = old.split(/\r\n|[\r\n]/u).map(normalizeLine).join("\n");
 	if (normalizedOld.length === 0) return undefined;
-	let exactShape: { line: number; old: string } | undefined;
-	for (const candidate of normalizedCandidates(text, source, normalizedOld)) {
-		if (exactShape !== undefined) return undefined;
-		exactShape = candidate;
-	}
-	if (exactShape !== undefined) return exactShape;
-
-	const boundaryCandidates = new Map<string, { line: number; old: string }>();
-	for (const variant of boundaryLineVariants(normalizedOld)) {
-		for (const candidate of normalizedCandidates(text, source, variant)) {
-			boundaryCandidates.set(`${candidate.line}\0${candidate.old}`, candidate);
-			if (boundaryCandidates.size > 1) return undefined;
+	const source = indexFormatting(text);
+	for (const variants of [[normalizedOld], boundaryLineVariants(normalizedOld)]) {
+		let candidate: { start: number; end: number } | undefined;
+		for (const variant of variants) {
+			for (const range of normalizedRanges(source, variant)) {
+				if (candidate && (range.start !== candidate.start || range.end !== candidate.end)) return undefined;
+				candidate = range;
+			}
 		}
+		if (!candidate) continue;
+		const original = text.slice(candidate.start, candidate.end);
+		if (!isUniqueOccurrenceAt(text, original, candidate.start)) return undefined;
+		return { line: lineNumber(text, candidate.start), old: original };
 	}
-	return boundaryCandidates.size === 1 ? boundaryCandidates.values().next().value : undefined;
 }
 
-function normalizeFormatting(source: string): NormalizedSource {
+function indexFormatting(source: string): NormalizedSource {
 	const chunks: string[] = [];
 	const checkpointOffsets = [0];
 	const checkpointDeltas = [0];
@@ -232,22 +222,9 @@ function isHorizontalWhitespace(value: string | undefined): boolean {
 	return value !== undefined && value !== "\r" && value !== "\n" && /\s/u.test(value);
 }
 
-function* normalizedCandidates(
-	original: string,
-	normalized: NormalizedSource,
-	needle: string,
-): Generator<{ line: number; old: string }> {
-	let cursor = 0;
-	let line = 1;
-	for (let start = normalized.text.indexOf(needle); start !== -1; start = normalized.text.indexOf(needle, start + needle.length)) {
-		const sourceStart = sourceStartAt(normalized, start);
-		const sourceEnd = sourceEndAt(normalized, start + needle.length);
-		while (cursor < sourceStart) {
-			const end = lineEndingEnd(original, cursor);
-			if (end !== undefined) line += 1;
-			cursor = end ?? cursor + 1;
-		}
-		yield { line, old: original.slice(sourceStart, sourceEnd) };
+function* normalizedRanges(source: NormalizedSource, needle: string) {
+	for (let i = source.text.indexOf(needle); i !== -1; i = source.text.indexOf(needle, i + needle.length)) {
+		yield { start: sourceStartAt(source, i), end: sourceEndAt(source, i + needle.length) };
 	}
 }
 
@@ -411,13 +388,13 @@ function splitLines(text: string): SourceLine[] {
 			continue;
 		}
 		const value = text.slice(start, index);
-		lines.push({ start, end: newlineEnd, text: value, normalized: normalizeFormatting(value).text });
+		lines.push({ start, end: newlineEnd, text: value, normalized: normalizeLine(value) });
 		start = newlineEnd;
 		index = newlineEnd;
 	}
 	if (start < text.length || text.length === 0) {
 		const value = text.slice(start);
-		lines.push({ start, end: text.length, text: value, normalized: normalizeFormatting(value).text });
+		lines.push({ start, end: text.length, text: value, normalized: normalizeLine(value) });
 	}
 	return lines;
 }

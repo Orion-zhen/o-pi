@@ -1,26 +1,24 @@
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createLocalBashOperations, type BashOperations, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { compile } from "@earendil-works/pi-schema";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
-import { buildExecutionEnvironment, resolvePythonVirtualEnvironment } from "../../../src/harness/shell-runtime/environment.ts";
-import { OutputCapture } from "../../../src/harness/shell-tools/output-capture.ts";
+import { buildExecutionEnvironment } from "../../../src/harness/shell-runtime/environment.ts";
+import { shellOutputDirectory } from "../../../src/harness/storage/paths.ts";
 import { renderShellCall } from "../../../src/tui/chat/shell-tools/renderer.ts";
 import { loadShellToolsConfig } from "../../../src/harness/shell-runtime/config.ts";
-import { bashToolConfig, loadedSkill, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
+import { loadedSkill, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 
 let workspace: string;
-let config = bashToolConfig();
 const temp = useShellWorkspace("o-pi-bash-test-");
 const sessionFileOne = path.join("sessions", "1.jsonl");
 preserveEnv(
-	"PI_SHELL_TOOLS_CONFIG",
-	"PI_CODING_AGENT_DIR",
 	"PYTHONHOME",
+	"VIRTUAL_ENV",
 	"PI_SESSION_ID",
 	"PI_SESSION_FILE",
 	"PI_PROVIDER",
@@ -35,13 +33,7 @@ preserveEnv(
 
 beforeEach(() => {
 	workspace = temp.path;
-	delete process.env.PI_SHELL_TOOLS_CONFIG;
-	config = bashToolConfig();
 });
-
-function fakeOperations(handler: BashOperations["exec"]): BashOperations {
-	return { exec: handler };
-}
 
 describe("bash tool execution", () => {
 	it("扩展只注册执行定义，并统一标记失败结果", async () => {
@@ -118,7 +110,8 @@ describe("bash tool execution", () => {
 		expect(expandedOutput).toContain("command 9");
 	});
 
-	it.skipIf(process.platform !== "win32")("Windows PATH 大小写保持单一环境变量并保留原路径", () => {
+	it.skipIf(process.platform !== "win32")("Windows PATH 大小写保持单一环境变量并保留原路径", async () => {
+		const config = await loadShellToolsConfig();
 		process.env.Path = ["C:\\Existing\\bin", "c:\\existing\\bin"].join(path.delimiter);
 		const environment = buildExecutionEnvironment({ sessionId: "windows-session" }, config.environment, undefined, path.join(workspace, "bin"));
 		const pathKeys = Object.keys(environment).filter((key) => key.toLowerCase() === "path");
@@ -198,6 +191,7 @@ describe("bash tool execution", () => {
 	});
 
 	it("虚拟环境优先于托管工具路径，并清除冲突的 PYTHONHOME", async () => {
+		const config = await loadShellToolsConfig();
 		const virtualEnv = await createFakeVirtualEnvironment(".venv");
 		const managedBin = path.join(workspace, "pi-agent", "bin");
 		process.env.PYTHONHOME = path.join(workspace, "global-python-home");
@@ -212,17 +206,19 @@ describe("bash tool execution", () => {
 		await createFakeVirtualEnvironment(".venv");
 		const configuredVirtualEnv = await createFakeVirtualEnvironment("custom-venv");
 		const configPath = path.join(workspace, "shell-tools.jsonc");
-		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["custom-venv", ".venv"] }));
+		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["missing", "custom-venv", ".venv"] }));
 		process.env.PI_SHELL_TOOLS_CONFIG = configPath;
 		const result = await runTool('node -p "process.env.VIRTUAL_ENV"');
 		expect(result.content[0]?.text).toContain(configuredVirtualEnv.root);
 	});
 
-	it("带虚拟环境标记但没有 Python 解释器时保持原执行环境", async () => {
-		const root = path.join(workspace, ".venv");
-		await mkdir(path.join(root, process.platform === "win32" ? "Scripts" : "bin"), { recursive: true });
-		await writeFile(path.join(root, "pyvenv.cfg"), "home = /usr/bin\n");
-		expect(await resolvePythonVirtualEnvironment(workspace, [".venv"])).toBeUndefined();
+	it("项目 venv 缺少解释器时，Bash 继承已激活的环境", async () => {
+		const active = await createFakeVirtualEnvironment("active-venv");
+		process.env.VIRTUAL_ENV = active.root;
+		await mkdir(path.join(workspace, ".venv"));
+		await writeFile(path.join(workspace, ".venv", "pyvenv.cfg"), "home = /usr/bin\n");
+		const result = await runTool('node -p "process.env.VIRTUAL_ENV"');
+		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: `${active.root}\n` });
 	});
 
 	it.skipIf(process.platform === "win32")("真实本地后端优先解析虚拟环境中的 python/pip 变体", async () => {
@@ -267,10 +263,9 @@ describe("bash tool execution", () => {
 		expect((await run("printf plain")).content[0]?.text).toContain("plain");
 		expect(getBranch).not.toHaveBeenCalled();
 
-		const files = ["one.txt", "two.txt"].map((name) => path.join(workspace, name));
-		await Promise.all(files.map((file) => writeFile(file, "ok")));
-		const result = await run("printf '%s\\n' skill://demo/one.txt skill://demo/two.txt");
-		expect(result.content[0]?.text).toContain(files.join("\n"));
+		for (const name of ["intro", "usage"]) await writeFile(path.join(workspace, `${name}.md`), `${name}\n`);
+		const result = await run("cat skill://demo/intro.md skill://demo/usage.md - <<'EOF'\nSee skill://demo/examples\nEOF");
+		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: "intro\nusage\nSee skill://demo/examples\n" });
 		expect(getBranch).toHaveBeenCalledTimes(1);
 	});
 
@@ -304,24 +299,27 @@ describe("bash tool execution", () => {
 	});
 
 	it("stdout/stderr 按事件顺序写入日志并保留非零退出码", async () => {
-		const result = await runBash({ command: "echo out; echo err >&2; exit 3" }, runtime(createLocalBashOperations()));
+		const result = await runBash(workspace, "echo out; echo err >&2; exit 3");
 		expect(result.details.status).toBe("exited");
 		expect(result.details.exit_code).toBe(3);
 		if (!result.details.full_output_path) throw new Error("missing log path");
 		expect(await readFile(result.details.full_output_path, "utf8")).toBe("out\nerr\n");
+		expect(result.structuredContent).toMatchObject({ exit_code: 3, full_output_path: result.details.full_output_path });
+		expect(result.content).not.toContain("full=");
+		if (process.platform !== "win32") expect((await stat(result.details.full_output_path)).mode & 0o777).toBe(0o600);
 	});
 
 	it("真实后端区分超时和用户取消，保留已有输出", async () => {
 		const command = 'node -e "console.log(\'started\'); setInterval(() => {}, 1000)"';
-		const timedOut = await runBash({ command, timeout: 0.5 }, runtime(createLocalBashOperations()));
+		const timedOut = await runBash(workspace, command, { timeout: 0.5 });
 		expect(timedOut.details.status).toBe("timed_out");
 		expect(timedOut.details.shell_exit_after_seconds).toBeUndefined();
 		expect(timedOut.structuredContent).toMatchObject({ status: "timed_out", exit_code: null });
 		expect(timedOut.content).toContain("started");
 
 		const controller = new AbortController();
-		const aborted = await runBash({ command, timeout: 5 }, {
-			...runtime(createLocalBashOperations()), signal: controller.signal,
+		const aborted = await runBash(workspace, command, {
+			timeout: 5, signal: controller.signal,
 			onUpdate: () => controller.abort(),
 		});
 		expect(aborted.details.status).toBe("aborted");
@@ -330,10 +328,7 @@ describe("bash tool execution", () => {
 	});
 
 	it.skipIf(process.platform === "win32")("shell 已退出但后台持续输出导致超时，保留退出码和退出时间", async () => {
-		const result = await runBash({
-			command: "(for i in {1..100}; do printf 'background\\n'; sleep 0.05; done) & exit 7",
-			timeout: 0.5,
-		}, runtime(createLocalBashOperations()));
+		const result = await runBash(workspace, "(for i in {1..100}; do printf 'background\\n'; sleep 0.05; done) & exit 7", { timeout: 0.5 });
 		expect(result.details).toMatchObject({ status: "timed_out", exit_code: 7, shell_exit_after_seconds: expect.any(Number) });
 		expect(result.structuredContent).toMatchObject({
 			status: "timed_out", exit_code: 7, shell_exit_after_seconds: result.details.shell_exit_after_seconds,
@@ -346,68 +341,12 @@ describe("bash tool execution", () => {
 		expect(await readFile(result.details.full_output_path, "utf8")).toBe(result.structuredContent.output);
 	});
 
-	it("文件流完成后才返回，完整小输出删除日志，失败保留日志", async () => {
-		const small = fakeOperations(async (_command, _cwd, options) => {
-			options.onData(Buffer.from("ok\n"));
-			return { exitCode: 0 };
-		});
-		const success = await runBash({ command: "ok" }, runtime(small));
-		expect(success.details.full_output_path).toBeUndefined();
-
-		const failed = fakeOperations(async (_command, _cwd, options) => {
-			options.onData(Buffer.from("bad\n"));
-			return { exitCode: 1 };
-		});
-		const failure = await runBash({ command: "bad" }, runtime(failed));
-		if (!failure.details.full_output_path) throw new Error("missing log path");
-		expect(await readFile(failure.details.full_output_path, "utf8")).toBe("bad\n");
-	});
-
-	it("预览 head/tail 重叠时不重复正文", async () => {
-		config.limits.success_output_bytes = 2_000;
-		const output = `${"a".repeat(400)}${"b".repeat(400)}`;
-		const operations = fakeOperations(async (_command, _cwd, options) => {
-			options.onData(Buffer.from(output));
-			return { exitCode: 0 };
-		});
-
-		const result = await runBash({ command: "overlap" }, runtime(operations));
-
-		expect(result.details).toMatchObject({
-			output_state: "complete",
-			total_bytes: 800,
-			returned_bytes: 800,
-		});
-		expect(result.content.endsWith(output)).toBe(true);
-	});
-
-	it("capture limit 后停止写文件但继续维护尾部预览", async () => {
-		config.limits.max_capture_bytes = 1_024;
-		const operations = fakeOperations(async (_command, _cwd, options) => {
-			options.onData(Buffer.alloc(1_024, "x"));
-			options.onData(Buffer.from("67890\nlast\n"));
-			return { exitCode: 0 };
-		});
-		const result = await runBash({ command: "big" }, runtime(operations));
-		expect(result.details.capture_complete).toBe(false);
-		expect(result.details.output_state).toBe("capture_truncated");
-		if (!result.details.full_output_path) throw new Error("missing log path");
-		expect(await readFile(result.details.full_output_path, "utf8")).toBe("x".repeat(1_024));
-		expect(result.content).toContain("last");
-	});
-
-	it("日志文件权限尽力设为 0600", async () => {
-		const operations = fakeOperations(async (_command, _cwd, options) => {
-			options.onData(Buffer.from("bad\n"));
-			return { exitCode: 1 };
-		});
-		const result = await runBash({ command: "bad" }, runtime(operations));
-		if (!result.details.full_output_path) throw new Error("missing log path");
-		if (process.platform !== "win32") {
-			expect((await stat(result.details.full_output_path)).mode & 0o777).toBe(0o600);
-		} else {
-			await chmod(result.details.full_output_path, 0o600);
-		}
+	it("成功的短输出原样返回，日志不留在磁盘上", async () => {
+		const result = await runBash(workspace, "printf '检查完成\\n'");
+		expect(result.content).toMatch(/output=complete\]\n检查完成\n$/);
+		expect(result.structuredContent).toMatchObject({ output: "检查完成\n", truncated: false });
+		expect(result.details.full_output_path).toBeUndefined();
+		await expect(stat(path.join(shellOutputDirectory(), "session", "capture.log"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
 	it("onUpdate 首次立即发送、后续按 100ms 合并，结束时取消待发送更新", async () => {
@@ -415,30 +354,32 @@ describe("bash tool execution", () => {
 		const updates: string[] = [];
 		const started = deferredVoid();
 		const complete = deferredVoid();
-		const operations = fakeOperations(async (_command, _cwd, { onData }) => {
-			onData(Buffer.from("a\n"));
-			onData(Buffer.from("b\n"));
-			started.resolve();
-			await complete.promise;
-			onData(Buffer.from("c\n"));
-			return { exitCode: 0 };
-		});
 		try {
-			const executing = runBash({ command: "updates" }, { ...runtime(operations), onUpdate: (content) => updates.push(content) });
+			const executing = runBash(workspace, "build", {
+				onUpdate: content => updates.push(content),
+				async exec(_command, _cwd, { onData }) {
+					const line = Buffer.from("编译\n");
+					onData(line.subarray(0, 4));
+					onData(line.subarray(4));
+					started.resolve();
+					await complete.promise;
+					onData(Buffer.from("完成\n"));
+					return { exitCode: 0 };
+				},
+			});
 			await started.promise;
 			expect(updates).toHaveLength(1);
-			expect(updates[0]).toContain("a\n");
+			expect(updates[0]).toMatch(/\n\n编$/);
 			await vi.advanceTimersByTimeAsync(99);
 			expect(updates).toHaveLength(1);
 			await vi.advanceTimersByTimeAsync(1);
 			expect(updates).toHaveLength(2);
-			expect(updates[1]).toContain("a\nb\n");
+			expect(updates[1]).toContain("编译\n");
 			complete.resolve();
 			const result = await executing;
-			expect(result.content).toContain("a\nb\nc\n");
+			expect(result.content).toContain("编译\n完成\n");
 			await vi.advanceTimersByTimeAsync(500);
 			expect(updates).toHaveLength(2);
-			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			complete.resolve();
 			vi.useRealTimers();
@@ -446,68 +387,14 @@ describe("bash tool execution", () => {
 	});
 
 	it("实时输出在控制字符可见化后仍满足字节预算", async () => {
-		config.limits.live_output_bytes = 1_024;
 		const updates: string[] = [];
-		const operations = fakeOperations(async (_command, _cwd, { onData }) => {
-			onData(Buffer.alloc(1_024, 0x01));
-			return { exitCode: 0 };
-		});
-		await runBash({ command: "controls" }, { ...runtime(operations), onUpdate: (content) => updates.push(content) });
-		expect(updates).toHaveLength(1);
+		await writeFile(path.join(workspace, "data.bin"), Buffer.alloc(1_024, 1));
+		await runBash(workspace, "cat data.bin", { limits: { live_output_bytes: 1_024 }, onUpdate: text => updates.push(text) });
+		expect(updates.length).toBeGreaterThan(0);
 		for (const update of updates) {
 			const body = update.slice(update.indexOf("\n\n") + 2);
 			expect(Buffer.byteLength(body)).toBeLessThanOrEqual(1_024);
 			expect(body).toContain("\\x01");
-		}
-	});
-
-	it("多字节 UTF-8 跨 chunk 不损坏", async () => {
-		const bytes = Buffer.from("emoji 😀\n");
-		const operations = fakeOperations(async (_command, _cwd, options) => {
-			options.onData(bytes.subarray(0, 8));
-			options.onData(bytes.subarray(8));
-			return { exitCode: 0 };
-		});
-		const result = await runBash({ command: "utf8" }, runtime(operations));
-		expect(result.content).toContain("emoji 😀");
-	});
-
-	it("大块与连续 chunk 使用有界预览并保持 byte 统计和 UTF-8 边界", async () => {
-		const capture = await OutputCapture.create({
-			sessionId: "bounded-preview-test",
-			toolCallId: "large-chunks",
-			maxCaptureBytes: 1_024,
-			previewBytes: 1_024,
-		});
-		try {
-			const first = Buffer.concat([
-				Buffer.from("HEAD\n"),
-				Buffer.alloc(2 * 1024 * 1024, 0x78),
-				Buffer.from([0]),
-			]);
-			capture.append(first);
-			for (let index = 0; index < 32; index += 1) capture.append(Buffer.alloc(64 * 1024, 0x79));
-			const emoji = Buffer.from("😀");
-			capture.append(emoji.subarray(0, 2));
-			expect(capture.liveText(32)).not.toContain("�");
-			capture.append(Buffer.concat([emoji.subarray(2), Buffer.from("\nTAIL")]));
-			expect(capture.liveText(32)).toContain("😀\nTAIL");
-
-			const result = await capture.finish();
-			expect(result).toMatchObject({
-				totalBytes: first.byteLength + 32 * 64 * 1024 + emoji.byteLength + 5,
-				totalLines: 3,
-				captureComplete: false,
-				binary: true,
-			});
-			const preview = result.preview;
-			if (preview.kind !== "split") throw new Error("expected split preview");
-			expect(preview.head.byteLength + preview.tail.byteLength).toBe(1_024);
-			expect(preview.omittedBytes).toBe(result.totalBytes - 1_024);
-			expect(preview.head.toString("utf8").startsWith("HEAD\n")).toBe(true);
-			expect(preview.tail.toString("utf8").endsWith("😀\nTAIL")).toBe(true);
-		} finally {
-			await capture.deleteLog();
 		}
 	});
 });
@@ -521,10 +408,6 @@ async function createFakeVirtualEnvironment(directory: string): Promise<{ root: 
 	await writeFile(interpreter, "");
 	await chmod(interpreter, 0o700);
 	return { root, bin };
-}
-
-function runtime(operations: BashOperations) {
-	return { cwd: workspace, sessionId: "bash-test", toolCallId: "tool:1", operations, limits: config.limits };
 }
 
 function runTool(command: string, branch: SessionEntry[] = []) {

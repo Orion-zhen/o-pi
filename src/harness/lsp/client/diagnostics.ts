@@ -7,34 +7,27 @@ import {
 	type UnchangedDocumentDiagnosticReport,
 } from "vscode-languageserver-protocol";
 
+import { finishBatch } from "../file-operations.ts";
 import { diagnosticSourceKey, DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import { LspClientDocuments } from "./documents.ts";
 import type {
 	LspClientDocumentContext,
 	LspConfig,
 	LspDiagnosticSnapshot,
-	LspRequestOptions,
 	LspServerConfig,
 } from "../types.ts";
 
 const DIAGNOSTIC_REQUEST_CONCURRENCY = 4;
 
-export type LspSaveDiagnosticsResult =
+type LspSaveDiagnosticsResult =
 	| { kind: "unavailable" }
 	| { kind: "publish"; waitMs: number }
 	| { kind: "pull"; snapshot?: LspDiagnosticSnapshot; related?: readonly LspDiagnosticSnapshot[] };
 
-export type LspDiagnosticInput = LspClientDocumentContext;
-
-export interface LspSavedDiagnostics<T extends LspDiagnosticInput> {
-	readonly input: T;
+export interface LspSaveReceipt {
+	readonly capturedRevision: number;
 	readonly result: LspSaveDiagnosticsResult;
 }
-
-type DiagnosticsBucket<T> = {
-	document: LspClientDocumentContext;
-	inputs: T[];
-};
 
 /** 保存、发布和 pull diagnostics 的 client 内部状态。 */
 export class LspClientDiagnostics {
@@ -61,41 +54,22 @@ export class LspClientDiagnostics {
 			params.uri,
 			params.diagnostics,
 			this.config.diagnostics.min_severity,
-			params.version,
 			this.config.diagnostics.max_related_locations,
 		);
 	}
 
-	async collect<T extends LspDiagnosticInput>(
-		inputs: readonly T[],
-		options: LspRequestOptions,
-	): Promise<readonly LspSavedDiagnostics<T>[]> {
-		if (inputs.length === 0) return [];
+	async collect(documents: readonly LspClientDocumentContext[]): Promise<ReadonlyMap<string, LspSaveReceipt>> {
 		const connection = this.documents.connection;
-
-		const buckets = new Map<string, DiagnosticsBucket<T>>();
-		for (const input of inputs) {
-			const { uri, path, text, languageId } = input;
-			const document: LspClientDocumentContext = { uri, path, text, languageId };
-			const bucket = buckets.get(document.uri);
-			if (bucket === undefined) buckets.set(document.uri, { document, inputs: [input] });
-			else {
-				bucket.document = document;
-				bucket.inputs.push(input);
-			}
-		}
-
-		const unique = Array.from(buckets.values());
-		let remainingSyncs = unique.length;
+		let remainingSyncs = documents.length;
 		const synchronized = Promise.withResolvers<void>();
 		let diagnosticDeadline = 0;
 		const diagnosticLimit = pLimit(DIAGNOSTIC_REQUEST_CONCURRENCY);
 		const provider = connection.capabilities().diagnosticProvider;
 		const pullProvider = typeof provider === "object" && provider !== null ? provider : undefined;
-		const timeoutMs = options.timeoutMs ?? this.config.request_timeout_ms;
+		const timeoutMs = Math.max(1, this.config.diagnostics.max_wait_ms);
 
-		const collected = await Promise.all(unique.map(async (bucket) => {
-			const { document } = bucket;
+		const pending = documents.map(async (document) => {
+			const capturedRevision = this.diagnostics.revision(this.source, document.uri);
 			const result = await this.documents.enqueue(
 				document.uri,
 				async (): Promise<LspSaveDiagnosticsResult> => {
@@ -115,23 +89,25 @@ export class LspClientDiagnostics {
 					if (pullProvider === undefined) return { kind: "publish", waitMs: remainingMs() };
 					return diagnosticLimit(async () => {
 						const availableMs = remainingMs();
-						if (availableMs <= 0 || options.signal?.aborted === true) return { kind: "pull" };
+						if (availableMs <= 0) return { kind: "pull" };
 						const previousResultId = this.resultIds.get(document.uri);
 						const report = await connection.request(DocumentDiagnosticRequest.type, {
 							textDocument: { uri: document.uri },
 							...(pullProvider.identifier === undefined ? {} : { identifier: pullProvider.identifier }),
 							...(previousResultId === undefined ? {} : { previousResultId }),
-						}, { ...options, timeoutMs: availableMs });
+						}, { timeoutMs: availableMs });
 						if (report.status !== "ok") return { kind: "pull" };
 						return this.applyDocumentDiagnosticReport(document.uri, report.value);
 					});
 				},
 			);
-			return { bucket, result };
-		}));
-
-		for (const { document } of unique) await this.documents.trim(document.uri);
-		return collected.flatMap(({ bucket, result }) => bucket.inputs.map((input) => ({ input, result })));
+			return [document.uri, { capturedRevision, result }] as const;
+		});
+		try {
+			return new Map(await finishBatch(pending));
+		} finally {
+			for (const document of documents) await this.documents.trim(document.uri);
+		}
 	}
 
 	private applyDocumentDiagnosticReport(uri: string, report: DocumentDiagnosticReport): LspSaveDiagnosticsResult {
@@ -150,7 +126,7 @@ export class LspClientDiagnostics {
 	): LspDiagnosticSnapshot | undefined {
 		if (report.kind === "unchanged") {
 			const snapshot = this.diagnostics.snapshot(this.source, uri);
-			if (!snapshot.known) return undefined;
+			if (!snapshot) return undefined;
 			this.resultIds.set(uri, report.resultId);
 			return snapshot;
 		}
@@ -161,7 +137,6 @@ export class LspClientDiagnostics {
 			uri,
 			report.items,
 			this.config.diagnostics.min_severity,
-			this.documents.currentVersion(uri),
 			this.config.diagnostics.max_related_locations,
 		);
 	}

@@ -3,7 +3,7 @@ import type { FsOperationContext } from "../../contracts/result.ts";
 import type { VisibilityPolicy } from "../../contracts/visibility.ts";
 import type { WorkspaceNamespaceKernel } from "../../kernel/namespace.ts";
 import type { NativeFileSystem } from "../../contracts/native.ts";
-import { GitTrackedFilesLoader, type RunGit } from "./git-tracked-files.ts";
+import { GitTrackedFilesLoader } from "./git-tracked-files.ts";
 import {
 	compileBaseVisibilityRules,
 	resolveCaseInsensitive,
@@ -15,9 +15,9 @@ export class WorkspaceVisibilityService {
 	private readonly native: NativeFileSystem;
 	private readonly git: GitTrackedFilesLoader;
 
-	constructor(native: NativeFileSystem, private readonly platform: NodeJS.Platform, paths: typeof path.posix, git?: RunGit) {
+	constructor(native: NativeFileSystem, private readonly platform: NodeJS.Platform, paths: typeof path.posix) {
 		this.native = native;
-		this.git = new GitTrackedFilesLoader(native, paths, git);
+		this.git = new GitTrackedFilesLoader(native, paths);
 	}
 
 	async createOperations(
@@ -26,13 +26,18 @@ export class WorkspaceVisibilityService {
 		namespace: WorkspaceNamespaceKernel,
 		context: FsOperationContext,
 	): Promise<IncrementalVisibilityOperations> {
-		const tracked = await this.git.load(root, context.signal);
-		const caseInsensitive = resolveCaseInsensitive(tracked.ignoreCase, this.platform);
+		const { gitignore, piignore, builtinProfile } = policy.ignore;
+		const directoryRules = gitignore.enabled || piignore.enabled;
+		const git = directoryRules || builtinProfile !== "none"
+			? await this.git.load(root, gitignore.enabled && gitignore.trackedFilesBypass ? "tracked" : "config", context.signal)
+			: undefined;
+		const caseInsensitive = resolveCaseInsensitive(git?.ignoreCase, this.platform);
 		return new IncrementalVisibilityOperations({
 			policy,
 			native: this.native,
 			namespace,
-			tracked,
+			directoryRules,
+			trackedPaths: git?.paths ?? new Set(),
 			caseInsensitive,
 			base: compileBaseVisibilityRules(policy.ignore, caseInsensitive),
 			context,

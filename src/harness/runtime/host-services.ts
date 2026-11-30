@@ -13,7 +13,7 @@ export interface AgentProcess {
 
 export interface HostServices {
 	spawnAgent(args: string[], cwd: string, env: NodeJS.ProcessEnv): AgentProcess;
-	resolveProxy(url: string, signal?: AbortSignal): Promise<string>;
+	resolveProxy(url: string, signal?: AbortSignal): Promise<string | undefined>;
 }
 
 // 仅 Desktop 安装宿主能力，TUI/Web 保留原有运行时。

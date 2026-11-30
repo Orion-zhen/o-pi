@@ -28,7 +28,7 @@ export async function queryAgentsSummary(
 	});
 }
 
-export async function querySubagentConfigSummary(projectCwd: string | undefined): Promise<string> {
+export async function querySubagentConfigSummary(projectCwd: AgentProject["configProject"]): Promise<string> {
 	const config = await loadSubagentConfig(projectCwd);
 	return [
 		`max_parallel_tasks: ${config.maxParallelTasks}`,

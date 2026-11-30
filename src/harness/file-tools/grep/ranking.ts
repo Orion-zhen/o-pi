@@ -101,9 +101,9 @@ export function selectRankedRegions<T extends RankedRegion>(
 	candidates: readonly T[],
 	limit: number,
 ): T[] {
-	if (limit <= 0 || candidates.length === 0) return [];
-	const target = Math.min(limit, candidates.length);
-	const headCount = Math.min(GREP_RELEVANCE_HEAD_SIZE, target);
+	if (limit <= 0) return [];
+	if (candidates.length <= limit) return [...candidates];
+	const headCount = Math.min(GREP_RELEVANCE_HEAD_SIZE, limit);
 	const selected = candidates.slice(0, headCount);
 	const remaining = candidates.slice(headCount).map((candidate, index) => ({
 		candidate,
@@ -111,7 +111,7 @@ export function selectRankedRegions<T extends RankedRegion>(
 		redundancy: 0,
 		evaluated: 0,
 	}));
-	while (selected.length < target) {
+	while (selected.length < limit) {
 		const first = remaining[0];
 		if (first === undefined) break;
 		let bestIndex = -1;

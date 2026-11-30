@@ -1,10 +1,8 @@
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { Args, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { applyToolModifiers, isToolModifier } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
-import { workspaceShells } from "../shell-runtime/platform.ts";
-import { isSearchModifier, toolEntries } from "./settings.ts";
-import type { SshExtensionSession } from "../extensions/ssh-workspace.ts";
-import { loadSshToolDefaults, type SshToolDefaults } from "./ssh.ts";
+import { isSearchModifier } from "./settings.ts";
+import type { LoadToolDefaults, ToolDefaults } from "./source.ts";
 
 export type ToolStartupOptions = Pick<Args, "tools" | "noTools" | "noBuiltinTools" | "noExtensions">;
 
@@ -16,16 +14,16 @@ export function resolveToolDefaults(active: readonly string[], entries: readonly
 	return applyToolModifiers([...new Set(base)], [...entries, ...cli]);
 }
 
-export function createSessionToolSelection(options: ToolStartupOptions, ssh?: SshExtensionSession, hasSelector?: (ctx: ExtensionContext) => boolean) {
+export function createSessionToolSelection(options: ToolStartupOptions, load: LoadToolDefaults, hasSelector?: (ctx: ExtensionContext) => boolean) {
 	const cli = options.tools ?? [];
 	const fixedTools = options.noTools || options.noBuiltinTools || cli.some(name => !isToolModifier(name));
 	// 重载会更换扩展实例，但沿用同一个 sessionManager。不把尚未发送的选择写入历史。
 	const reloadTools = new WeakMap<ExtensionContext["sessionManager"], string[]>();
-	return (pi: ExtensionAPI, apply: (ctx: ExtensionContext, selection: string[], project: SshToolDefaults | undefined) => void | Promise<void>): void => {
-		let project: SshToolDefaults | undefined;
+	return (pi: ExtensionAPI, apply: (ctx: ExtensionContext, selection: string[], defaults: ToolDefaults) => void | Promise<void>): void => {
+		let defaults: ToolDefaults;
 		function select(ctx: ExtensionContext, active: string[], base = active) {
 			if (fixedTools) return active;
-			const entries = project ? project.entries : toolEntries(pi.getSettings().defaultTools);
+			const { entries } = defaults;
 			const history = ctx.sessionManager.getBranch().flatMap(entry => entry.type === "message" && entry.message.role === "system" ? [entry.message] : []);
 			if (!history.length) return resolveToolDefaults(base, entries, cli);
 
@@ -41,14 +39,9 @@ export function createSessionToolSelection(options: ToolStartupOptions, ssh?: Ss
 			const selection = reloadTools.get(ctx.sessionManager);
 			reloadTools.delete(ctx.sessionManager);
 			const active = pi.getActiveTools();
-			if (fixedTools && !hasSelector?.(ctx)) return apply(ctx, selection ?? active, undefined);
-			let base = active;
-			if (ssh) {
-				project = await loadSshToolDefaults(ssh, ctx, active, options.noExtensions);
-				base = project.base;
-			} else if (workspaceShells(process.platform)[0] !== "bash") base = active.filter(name => name !== "bash");
-			return apply(ctx, selection ?? select(ctx, active, base), project);
+			defaults = await load({ pi, ctx, active, noExtensions: !!options.noExtensions, readSettings: !fixedTools || !!hasSelector?.(ctx) });
+			return apply(ctx, selection ?? select(ctx, active, defaults.base), defaults);
 		});
-		pi.on("session_tree", (_event, ctx) => apply(ctx, select(ctx, pi.getActiveTools()), project));
+		pi.on("session_tree", (_event, ctx) => apply(ctx, select(ctx, pi.getActiveTools()), defaults));
 	};
 }

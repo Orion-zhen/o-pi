@@ -24,8 +24,7 @@ export interface CommittedMutation<T> {
 
 export interface MutationOptions {
 	readonly createParents: boolean;
-	readonly maxSnapshotBytes?: number;
-	readonly maxOutputBytes?: number;
+	readonly maxBytes: number;
 }
 
 export interface MutationOperations {

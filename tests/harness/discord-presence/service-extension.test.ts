@@ -3,6 +3,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hostSite } from "../../../src/harness/workspace/site.ts";
 import discordPresenceExtension from "../../../src/harness/extensions/discord-presence.ts";
 import * as configModule from "../../../src/harness/discord-presence/config.ts";
 import * as endpointModule from "../../../src/harness/discord-presence/endpoint.ts";
@@ -34,7 +35,7 @@ afterEach(() => {
 describe("Discord presence 服务与 Pi 适配", () => {
 	it("禁用时保留档位，启用校验配置，重载移除的档位后使用默认值", async () => {
 		const service = new DiscordPresenceService();
-		const context = { cwd: "/workspace/o-pi", model: undefined, sessionName: undefined, idle: true };
+		const context = { project: "o-pi", configProject: "/workspace/o-pi", model: undefined, sessionName: undefined, idle: true };
 		expect(service.status()).toEqual({ enabled: false, profile: undefined, connection: "disabled" });
 		expect(service.profileNames()).toEqual([]);
 
@@ -66,7 +67,7 @@ describe("Discord presence 服务与 Pi 适配", () => {
 			registerCommand() {},
 		} as unknown as ExtensionAPI;
 		vi.mocked(configModule.loadDiscordPresenceConfig).mockRejectedValue(new Error("invalid presence config"));
-		discordPresenceExtension(pi);
+		discordPresenceExtension(pi, hostSite);
 		const start = handlers.get("session_start");
 		if (start === undefined) throw new Error("session_start handler missing");
 
@@ -90,7 +91,7 @@ describe("Discord presence 服务与 Pi 适配", () => {
 		vi.spyOn(endpointModule, "defaultCoordinatorEndpoint").mockReturnValue(path.join(blockedDirectory, "coordinator.sock"));
 		const service = new DiscordPresenceService();
 		await expect(service.startSession({
-			cwd: "/workspace/o-pi", model: undefined, sessionName: undefined, idle: true,
+			project: "o-pi", configProject: "/workspace/o-pi", model: undefined, sessionName: undefined, idle: true,
 		})).rejects.toThrow();
 		expect(service.status()).toMatchObject({ enabled: false, connection: "disabled" });
 	});
@@ -99,7 +100,7 @@ describe("Discord presence 服务与 Pi 适配", () => {
 		const processStartedAt = Math.floor(performance.timeOrigin);
 		const service = new DiscordPresenceService();
 		const context = {
-			cwd: "/workspace/o-pi", model: { id: "gpt", name: "GPT" }, sessionName: "Session", idle: true,
+			project: "o-pi", configProject: "/workspace/o-pi", model: { id: "gpt", name: "GPT" }, sessionName: "Session", idle: true,
 		};
 		await service.startSession(context);
 		vi.setSystemTime(new Date("2026-08-21T11:00:00Z"));
@@ -141,7 +142,7 @@ describe("Discord presence 服务与 Pi 适配", () => {
 					},
 					registerCommand() {},
 				} as unknown as ExtensionAPI;
-				discordPresenceExtension(pi);
+				discordPresenceExtension(pi, hostSite);
 				return handlers;
 			};
 
@@ -165,7 +166,7 @@ describe("Discord presence 服务与 Pi 适配", () => {
 	it("合并快速事件、切换 profile，并在 settled 与 shutdown 时更新和清理", async () => {
 		const service = new DiscordPresenceService();
 		await service.startSession({
-			cwd: "/workspace/o-pi",
+			project: "o-pi", configProject: "/workspace/o-pi",
 			model: { id: "gpt", name: "GPT" },
 			sessionName: "Rich Presence",
 			idle: true,
@@ -197,7 +198,7 @@ describe("Discord presence 服务与 Pi 适配", () => {
 
 	it("reload 保留流式工具记录和已稳定元数据", async () => {
 		const service = new DiscordPresenceService();
-		const context = { cwd: "/workspace/o-pi", model: undefined, sessionName: undefined, idle: false };
+		const context = { project: "o-pi", configProject: "/workspace/o-pi", model: undefined, sessionName: undefined, idle: false };
 		await service.startSession(context);
 		const stream = { messageKey: "message", contentIndex: 0, call: { id: "write", name: "write", arguments: {} } };
 		service.onToolStream({ ...stream, phase: "start" });
@@ -231,7 +232,7 @@ describe("Discord presence 服务与 Pi 适配", () => {
 			},
 		} as unknown as ExtensionAPI;
 		vi.mocked(configModule.loadDiscordPresenceConfig).mockResolvedValue(extensionConfig);
-		discordPresenceExtension(pi);
+		discordPresenceExtension(pi, hostSite);
 		const ctx = {
 			cwd: "/workspace/o-pi",
 			mode,

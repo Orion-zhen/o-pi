@@ -2,7 +2,6 @@ import type { SyntaxNode } from "./types.ts";
 
 const DYNAMIC_NODE_TYPES = new Set([
 	"arithmetic_expansion",
-	"brace_expansion",
 	"command_substitution",
 	"expansion",
 	"extglob_pattern",

@@ -1,8 +1,8 @@
-import { collectUnits, functionUnit, rawUnit, type UnitRules } from "./shared.ts";
+import { functionUnit, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor } from "./types.ts";
 
-const pythonRules: UnitRules = {
+export const pythonExtractor: LanguageExtractor = {
 	extract(node, scope, text) {
 		if (node.type === "lambda") {
 			const parent = node.parent;
@@ -20,8 +20,14 @@ const pythonRules: UnitRules = {
 			...(node.type === "function_definition" ? { callable: node } : {}),
 		});
 	},
-	childScope(_node, unit, current) {
-		return unit?.kind === "class" ? unit.qualifiedName : current;
+	call(node) {
+		const callee = node.type === "call" ? node.childForFieldName("function") : undefined;
+		if (callee == null) return undefined;
+		const lookup = calleeIdentifier(callee);
+		return { callee, ...(lookup === undefined ? {} : { lookup }) };
+	},
+	childScope(_node, unit) {
+		return unit?.kind === "class" ? unit.qualifiedName : undefined;
 	},
 	isContainer(_node, unit) {
 		return unit.kind === "class";
@@ -34,13 +40,3 @@ function calleeIdentifier(node: SyntaxNode): SyntaxNode | undefined {
 		: node.type === "parenthesized_expression" ? node.namedChildren[0] : undefined;
 	return child == null ? undefined : calleeIdentifier(child);
 }
-
-export const pythonExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, pythonRules, control),
-	call(node) {
-		const callee = node.type === "call" ? node.childForFieldName("function") : undefined;
-		if (callee == null) return undefined;
-		const lookup = calleeIdentifier(callee);
-		return { callee, ...(lookup === undefined ? {} : { lookup }) };
-	},
-};

@@ -1,8 +1,7 @@
 import type { FileChangeType, SymbolInformation, WorkspaceSymbol } from "vscode-languageserver-protocol";
 
-import type { LspDiagnosticInput, LspSavedDiagnostics } from "./diagnostics.ts";
+import type { LspSaveReceipt } from "./diagnostics.ts";
 import type { LspDocumentSession } from "./document-session.ts";
-import type { LspClientSession } from "./session.ts";
 import { LspClientLifecycle } from "./lifecycle.ts";
 import { diagnosticSourceKey, DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import { requestWorkspaceSymbols, resolveWorkspaceSymbol } from "../protocol/features.ts";
@@ -27,10 +26,6 @@ export class LspClient {
 		this.lifecycle = new LspClientLifecycle(root, server, config, ledger, onCrash, trackGroup);
 	}
 
-	withSession<T>(operation: (session: LspClientSession) => Promise<T>): Promise<T | undefined> {
-		return this.lifecycle.withSession(operation);
-	}
-
 	diagnosticSource(): string {
 		return diagnosticSourceKey(this.root, this.server.id);
 	}
@@ -45,56 +40,54 @@ export class LspClient {
 		};
 	}
 
-	async ensureReady(): Promise<boolean> {
-		return await this.lifecycle.ensureReady() !== undefined;
+	async prewarm(): Promise<void> {
+		await this.lifecycle.ensureReady();
 	}
 
 	shutdown(): Promise<void> {
 		return this.lifecycle.shutdown();
 	}
 
-	async saveAndCollectDiagnosticsBatch<T extends LspDiagnosticInput>(inputs: readonly T[], options: LspRequestOptions): Promise<readonly LspSavedDiagnostics<T>[]> {
-		if (inputs.length === 0) return [];
-		return await this.withSession((session) => session.diagnostics.collect(inputs, options))
-			?? inputs.map((input) => ({ input, result: { kind: "unavailable" as const } }));
+	async saveAndCollectDiagnosticsBatch(documents: readonly LspClientDocumentContext[]): Promise<ReadonlyMap<string, LspSaveReceipt>> {
+		return await this.lifecycle.withSession(session => session.diagnostics.collect(documents)) ?? new Map();
 	}
 
 	async diagnosticHints(
 		filePath: string,
 		text: string,
 		errors: readonly LspErrorDiagnostic[],
-		options: LspRequestOptions & { timeoutMs: number },
+		timeoutMs: number,
 	): Promise<readonly (string | undefined)[]> {
 		const uri = pathToFileUri(filePath);
-		const operation = createOperationDeadline(options.signal, options.timeoutMs);
+		const operation = createOperationDeadline(undefined, timeoutMs);
 		try {
-			return await this.withSession((session) => waitUnlessAborted(session.documents.enqueue(uri, async () => {
+			return await this.lifecycle.withSession((session) => waitUnlessAborted(session.documents.enqueue(uri, async () => {
 				if (operation.signal.aborted || !session.documents.hasContent(uri, text)) return [];
 				const snapshot = this.ledger.snapshot(this.diagnosticSource(), uri);
-				return diagnosticHints(session.connection, uri, snapshot.diagnostics, errors, operation.requestOptions());
-			}), operation.signal)) ?? [];
+				return snapshot ? diagnosticHints(session.connection, uri, snapshot.diagnostics, errors, operation.requestOptions()) : [];
+			}), operation.signal), operation.signal) ?? [];
 		} finally {
 			operation.dispose();
 		}
 	}
 
-	didChangeWatchedFiles(changes: readonly { filePath: string; type: FileChangeType }[]): Promise<boolean> {
+	didChangeWatchedFiles(changes: readonly { filePath: string; type: FileChangeType }[]): Promise<void> {
 		return this.lifecycle.didChangeWatchedFiles(changes);
 	}
 
 	async documentSymbols(document: LspClientDocumentContext, options?: LspRequestOptions): Promise<LspRequestResult<LspDocumentSymbols>> {
-		return await this.withSession((session) => session.documents.documentSymbols(document, options)) ?? { status: "unavailable" };
+		return await this.lifecycle.withSession((session) => session.documents.documentSymbols(document, options), options?.signal) ?? { status: "unavailable" };
 	}
 
 	async workspaceSymbols(query: string, options?: LspRequestOptions): Promise<LspRequestResult<Array<SymbolInformation | WorkspaceSymbol>>> {
-		return await this.withSession((session) => requestWorkspaceSymbols(session.connection, query, options)) ?? { status: "unavailable" };
+		return await this.lifecycle.withSession((session) => requestWorkspaceSymbols(session.connection, query, options), options?.signal) ?? { status: "unavailable" };
 	}
 
 	async resolveWorkspaceSymbol(symbol: WorkspaceSymbol, options?: LspRequestOptions): Promise<LspRequestResult<WorkspaceSymbol>> {
-		return await this.withSession((session) => resolveWorkspaceSymbol(session.connection, symbol, options)) ?? { status: "unavailable" };
+		return await this.lifecycle.withSession((session) => resolveWorkspaceSymbol(session.connection, symbol, options), options?.signal) ?? { status: "unavailable" };
 	}
 
 	withDocument<T>(document: LspClientDocumentContext, signal: AbortSignal | undefined, operation: (session: LspDocumentSession) => Promise<T>): Promise<T | undefined> {
-		return this.withSession((session) => session.documents.withDocument(document, signal, operation));
+		return this.lifecycle.withSession((session) => session.documents.withDocument(document, signal, operation), signal);
 	}
 }

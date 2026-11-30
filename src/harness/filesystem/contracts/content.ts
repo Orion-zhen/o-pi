@@ -21,7 +21,7 @@ export interface TextContent extends ByteContent {
 }
 
 export interface ReadOptions {
-	readonly maxBytes?: number;
+	readonly maxBytes: number;
 	/** Requires the opened file to equal this caller-captured snapshot before reading begins. */
 	readonly expectedSnapshot?: FileSnapshot;
 }
@@ -58,7 +58,5 @@ export interface LineScan extends AsyncIterable<FsResult<ScannedLine>> {
 export interface ContentOperations {
 	readBytes(file: FileRef, options: ReadOptions): Promise<FsResult<ByteContent>>;
 	readText(file: FileRef, options: ReadOptions): Promise<FsResult<TextContent>>;
-	/** Decodes bytes already loaded through this filesystem without a second disk read. */
-	decodeText(content: ByteContent, path: string): FsResult<TextContent>;
-	scanLines(file: FileRef, options: ReadOptions): Promise<FsResult<LineScan>>;
+	scanLines(file: FileRef, snapshot: FileSnapshot): Promise<FsResult<LineScan>>;
 }

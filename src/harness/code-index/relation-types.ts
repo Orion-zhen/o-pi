@@ -1,4 +1,4 @@
-import type { CodeAnalysisStatus, SourceRange } from "./types.ts";
+import type { SourceRange } from "./types.ts";
 
 /** 已校验快照的位置。行列为 1-based，列按 UTF-16 计数。 */
 export interface CodeRelationLocation {
@@ -24,18 +24,17 @@ export type CodeRelationTarget = {
 
 export interface CodeCallRelation {
 	readonly kind: "call";
-	readonly source: "hierarchy" | "definition" | "syntax";
+	readonly source: "hierarchy" | "definition";
 	/** 调用层次可能不提供调用位置，但仍保留 caller/target 关系。 */
 	readonly site?: CodeRelationLocation;
 	readonly caller?: CodeRelationLocation;
 	readonly targets: readonly CodeRelationTarget[];
-	readonly status: CodeAnalysisStatus;
-	readonly resolution: "resolved" | "ambiguous" | "indirect" | "unknown";
+	readonly status: "ok" | "unavailable";
+	readonly ambiguous: boolean;
 }
 
 export interface CodeReferenceRelation {
 	readonly kind: "reference";
-	readonly source: "references";
 	readonly site: CodeRelationLocation;
 	readonly target: CodeRelationLocation;
 }

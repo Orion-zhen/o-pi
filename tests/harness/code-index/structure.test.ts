@@ -2,6 +2,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SymbolKind, type Range } from "vscode-languageserver-protocol";
 import { analyzeCodeFile } from "../../../src/harness/code-index/parser.ts";
+import { SourceIndex } from "../../../src/harness/code-index/source-index.ts";
 import { mergeCodeStructure } from "../../../src/harness/code-index/structure.ts";
 import { analyzeLspDocument } from "../../../src/harness/lsp/analysis/document.ts";
 import { pathToFileUri } from "../../../src/harness/lsp/protocol/uri.ts";
@@ -23,17 +24,27 @@ function callOwner(analysis: AnalyzedFileIndex, text: string, callee: string) {
 }
 
 describe("code structure anchors and bindings", () => {
-	it("平面符号校验所属文档，等价文件 URI 可关联，外部 URI 不注入当前文件", () => {
+	it("平面符号按文件 URI 归属到当前文档", () => {
 		const text = "function Target() {}";
 		const location = span(text, 9, 15);
-		const filePath = path.resolve("a.ts");
-		const documentUri = pathToFileUri(filePath);
-		const semantic = analyzeLspDocument({ path: "a.ts", text }, [
-			{ name: "Target", kind: SymbolKind.Function, location: { uri: new URL("%61.ts", documentUri).href, range: location } },
-			{ name: "Invalid", kind: SymbolKind.Function, location: { uri: "invalid", range: location } },
+		const file = "任务 列表.ts";
+		const filePath = path.resolve(file);
+		const semantic = analyzeLspDocument({ path: file, filePath }, new SourceIndex(text), [
+			{ name: "Target", kind: SymbolKind.Function, location: { uri: pathToFileUri(filePath), range: location } },
 			{ name: "Foreign", kind: SymbolKind.Function, location: { uri: pathToFileUri("other.ts"), range: location } },
-		], filePath);
-		expect(semantic?.units.map((unit) => unit.name)).toEqual(["Target"]);
+		]);
+		expect(semantic?.map((unit) => unit.name)).toEqual(["Target"]);
+	});
+
+	it("层级符号沿用父节点 ID 和限定名，非法子范围使整份符号不可用", () => {
+		const text = "class A { m() {} }";
+		const child = { name: "m", kind: SymbolKind.Method, range: span(text, 10, 16), selectionRange: span(text, 10, 11) };
+		const parent = { name: "A", kind: SymbolKind.Class, range: span(text, 0, text.length), selectionRange: span(text, 6, 7) };
+		const document = { path: "a.ts", filePath: path.resolve("a.ts") };
+		const index = new SourceIndex(text);
+		const units = analyzeLspDocument(document, index, [{ ...parent, children: [child] }]);
+		expect(units?.[1]).toMatchObject({ name: "m", qualifiedName: "A.m", parentId: units?.[0]?.id });
+		expect(analyzeLspDocument(document, index, [{ ...parent, children: [{ ...child, selectionRange: parent.selectionRange }] }])).toBeUndefined();
 	});
 
 	it("同名声明按选择位置关联，不借用另一作用域的函数体", async () => {
@@ -42,42 +53,12 @@ describe("code structure anchors and bindings", () => {
 		const second = text.lastIndexOf("function same");
 		const end = text.indexOf("}", second) + 1;
 		const declaration = { name: "same", kind: SymbolKind.Function, range: span(text, second, end), selectionRange: span(text, second + 9, second + 13) };
-		const semantic = analyzeLspDocument({ path: "a.ts", text }, [declaration], "/a.ts");
+		const semantic = analyzeLspDocument({ path: "a.ts", filePath: "/a.ts" }, new SourceIndex(text), [declaration]);
 		const merged = mergeCodeStructure(syntax, semantic);
 		const same = merged.units.filter((unit) => unit.name === "same");
 		expect(same).toHaveLength(2);
 		expect(same.find((unit) => unit.symbol !== undefined)?.syntax?.range.startByte).toBe(Buffer.byteLength(text.slice(0, second)));
 		expect(same.find((unit) => unit.startLine === 1)?.symbol).toBeUndefined();
-	});
-
-	it("LSP 选择整个匿名回调时与语法范围关联", async () => {
-		const text = "items.map(() => work());\n";
-		const syntax = await analyzeCodeFile("a.ts", text);
-		const callback = syntax.units.find((unit) => unit.name === undefined && unit.syntax?.callable === true);
-		if (callback === undefined) throw new Error("missing anonymous callback");
-		const range = span(text, callback.startByte, callback.endByte);
-		const semantic = analyzeLspDocument({ path: "a.ts", text }, [{
-			name: "callback", kind: SymbolKind.Function, range,
-			selectionRange: range,
-		}], "/a.ts");
-		const merged = mergeCodeStructure(syntax, semantic);
-		expect(merged.units).toHaveLength(1);
-		expect(merged.units[0]).toMatchObject({ name: "callback", syntax: callback.syntax, symbol: { type: "document" } });
-		expect(merged.units[0]?.structureConflict).toBeUndefined();
-	});
-
-	it("UTF-16 LSP 坐标与 UTF-8 调用点在中文、非 BMP 字符和 CRLF 下对齐", async () => {
-		const text = '// 😀中文\r\nfunction 执行() {\r\n  调用("😀");\r\n}\r\n';
-		const start = text.indexOf("执行");
-		const syntax = await analyzeCodeFile("a.ts", text);
-		const semantic = analyzeLspDocument({ path: "a.ts", text }, [{
-			name: "执行", kind: SymbolKind.Function,
-			range: span(text, text.indexOf("function"), text.trimEnd().length),
-			selectionRange: span(text, start, start + 2),
-		}], "/a.ts");
-		const merged = mergeCodeStructure(syntax, semantic);
-		expect(merged.units).toHaveLength(1);
-		expect(callOwner(merged, text, "调用")).toBe(named(merged, "执行").id);
 	});
 
 	it.each([

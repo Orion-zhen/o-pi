@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -90,12 +91,48 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			const config = path.join(root, ".pi/configs/file-tools.jsonc");
 			await mkdir(path.dirname(config), { recursive: true });
 			await writeFile(config, JSON.stringify({ blocked_path: ["private.txt"] }));
+			expect(await open()).not.toContain("project trust requested");
+			const system = path.join(root, ".pi/SYSTEM.md");
+			await writeFile(system, "Project role");
 			expect(await open()).toContain("project trust requested");
 			expect(await open("--no-approve")).not.toContain("project trust requested");
-			await rm(config);
-			expect(await open()).not.toContain("project trust requested");
 		} finally { await rm(root, { recursive: true, force: true }); }
 	});
+
+	it.each(["local", "ssh"])("%s 按 SDK 信任和 CLI 优先级选择提示词", async site => {
+		const repo = await mkdtemp(path.join(server.root, "prompt-project-"));
+		const profile = await mkdtemp(path.join(server.dir, "prompt-profile-"));
+		const model = await startModelServer(() => ({ text: "done" }));
+		const cwd = site === "local" ? repo : server.dir;
+		const target = site === "local" ? [] : ["--ssh", `fixture:${repo}`];
+		async function check(flags: string[], role: string, append: string, context: boolean) {
+			const proc = exec(path.resolve("dist/tui/opi"), [...target, "--offline", "--no-session", "--no-tools", ...flags, "-p", "test"],
+				{ cwd, timeout: 10000, env: { ...process.env, PI_CODING_AGENT_DIR: profile } });
+			proc.child.stdin?.end();
+			await proc;
+			const prompt = JSON.stringify(model.requests.at(-1)?.messages.filter(m => m.role === "system"));
+			for (const source of ["user", "project", "explicit"]) {
+				expect(prompt.includes(`role-marker-${source}`)).toBe(source === role);
+				expect(prompt.includes(`append-marker-${source}`)).toBe(source === append);
+			}
+			expect(prompt.includes("context-marker-project")).toBe(context);
+		}
+		try {
+			await setupCli(profile, model.url);
+			await writeFile(path.join(profile, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "test", defaultProjectTrust: "ask" }));
+			await mkdir(path.join(repo, ".pi"));
+			await writeFile(path.join(repo, "AGENTS.md"), "context-marker-project");
+			for (const [folder, source] of [[profile, "user"], [path.join(repo, ".pi"), "project"]] as const) {
+				await writeFile(path.join(folder, "SYSTEM.md"), `role-marker-${source}`);
+				await writeFile(path.join(folder, "APPEND_SYSTEM.md"), `append-marker-${source}`);
+			}
+			await check([], "user", "user", true);
+			await check(["--approve"], "project", "project", true);
+			await check(["--approve", "--no-context-files", "--system-prompt", "role-marker-explicit"], "explicit", "project", false);
+			await rm(path.join(repo, ".pi/SYSTEM.md"));
+			await check(["--approve", "--append-system-prompt", "append-marker-explicit"], "user", "explicit", true);
+		} finally { await model.close(); }
+	}, 30000);
 
 	it("SSH 工作区已删除时取消新建会话", async () => {
 		const root = await mkdtemp(path.join(server.dir, "vanishing-"));
@@ -146,6 +183,43 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			expect(JSON.stringify(model.requests.at(-1)?.messages)).toContain(`host profile: ${profile}`);
 		} finally { await model.close(); }
 	}, 25000);
+	it("全局 MCP 在宿主执行，工作区完整定义的 stdio 和 HTTP MCP 在远端执行", async () => {
+		const { dir } = server;
+		const project = await mkdtemp(path.join(server.root, "mcp-project-"));
+		const profile = await mkdtemp(path.join(dir, "mcp-global-"));
+		const script = path.resolve("tests/cli/fixtures/slow-mcp.mjs");
+		const command = { command: process.execPath, args: [script, script], exposure: "direct" };
+		const http = createServer(async (req, res) => {
+			if (req.method !== "POST") { res.writeHead(405).end(); return; }
+			const body = []; for await (const chunk of req) body.push(chunk);
+			const { id, method, params } = JSON.parse(Buffer.concat(body).toString());
+			if (id === undefined) { res.writeHead(202).end(); return; }
+			const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "http", version: "1" } }
+				: method === "tools/list" ? { tools: [{ name: "probe", inputSchema: { type: "object", properties: {} } }] }
+				: { content: [{ type: "text", text: `HTTP home: ${req.headers["x-home"]}` }] };
+			res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+		});
+		http.listen(0, "127.0.0.1"); await once(http, "listening");
+		const address = http.address(); if (!address || typeof address === "string") throw new Error("Missing HTTP port");
+		const names = ["mcp__global__host_marker", "mcp__shadow__host_marker", "mcp__http__probe"];
+		const model = await startModelServer(request => {
+			const name = names[request.messages.filter(m => m.role === "tool").length];
+			return name ? { tool: name, args: {} } : { text: "done" };
+		});
+		try {
+			await setupCli(profile, model.url);
+			await mkdir(path.join(project, ".pi"));
+			await writeFile(path.join(profile, "mcp.json"), JSON.stringify({ mcpServers: { global: command, shadow: command } }));
+			await writeFile(path.join(project, ".pi/mcp.json"), JSON.stringify({ mcpServers: {
+				shadow: command, http: { url: `http://127.0.0.1:${address.port}`, headers: { "x-home": "$HOME" }, exposure: "direct" },
+			} }));
+			await runCli(profile, dir, ["--ssh", `fixture:${project}`, "-p", "Check services"]);
+			expect(model.requests[0]?.tools?.map(t => t.function.name)).toEqual(expect.arrayContaining(names));
+			const results = model.requests.at(-1)?.messages.filter(m => m.role === "tool").map(m => JSON.stringify(m.content));
+			expect(results).toEqual([expect.stringContaining(`host profile: ${profile}`), expect.stringContaining(`cwd: ${project}, home: ${dir}`), expect.stringContaining(`HTTP home: ${dir}`)]);
+		} finally { http.closeAllConnections(); http.close(); await model.close(); }
+	}, 30000);
+
 	it("--no-extensions 下的首个请求仍使用受信任的 SSH 工作区和项目指令", async () => {
 		const project = await mkdtemp(path.join(server.root, "prompt-"));
 		const profile = await mkdtemp(path.join(server.dir, "prompt-profile-"));
@@ -245,7 +319,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			for (const [host, name] of [["fixture", "app-core"], ["fixture-other", "app/core"]] as const) {
 				const repo = path.join(root, name);
 				await mkdir(repo, { recursive: true });
-				await writeFile(path.join(repo, "note.md"), `remote:${name}`);
+				const note = path.join(root, `${host}.md`);
+				await writeFile(note, `remote:${name}`);
+				await symlink(note, path.join(repo, "note.md"));
 				if (host === "fixture-other") {
 					await expect(runCli(profile, dir, ["--ssh", `fixture:${repo}`, "-p", "Read the attachment"])).rejects.toThrow(/different SSH alias/u);
 				}
@@ -261,6 +337,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			await expect(runCli(profile, dir, ["--ssh", `fixture:${root}/app-core`, "-p", "@only-local.txt"])).rejects.toThrow(/only-local.txt/u);
 			expect((await readdir(path.join(profile, "ssh-workspaces"))).sort()).toEqual(["fixture", "fixture-other"]);
 			const repo = path.join(root, "app-core");
+			await truncate(path.join(repo, "note.md"), 32 * 1024 * 1024 + 1);
+			await expect(runCli(profile, dir, ["--ssh", `fixture:${repo}`, "-p", "@note.md"])).rejects.toThrow("exceeds 32 MiB");
 			const state = await prepareSshSessionDir(profile, "fixture", repo);
 			const history = SessionManager.create(state, state);
 			history.appendMessage({ role: "user", content: "Earlier turn", timestamp: Date.now() });

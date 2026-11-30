@@ -6,16 +6,16 @@ import type { AgentDefinition, AgentDiscovery, SubagentConfig, SubagentSource } 
 import { loadSubagentConfig } from "./config.ts";
 
 export interface AgentProject {
-	configCwd?: string;
+	configProject?: import("../config/loader.ts").ConfigProject;
 	projectAgents?(add: (file: ProjectText | string) => void): Promise<void>;
 }
 
 export function localAgentProject({ cwd }: { cwd: string }): AgentProject {
-	return { configCwd: cwd, async projectAgents(add) { for await (const file of projectAgentFiles(cwd)) add(file); } };
+	return { configProject: cwd, async projectAgents(add) { for await (const file of projectAgentFiles(cwd)) add(file); } };
 }
 
 export async function loadAgentCatalog(project: AgentProject) {
-	const config = await loadSubagentConfig(project.configCwd);
+	const config = await loadSubagentConfig(project.configProject);
 	return { config, ...await discoverAgents(project, config) };
 }
 

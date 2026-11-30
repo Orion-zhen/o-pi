@@ -17,7 +17,6 @@ export async function fetchModelCandidates(models: ModelRuntime, id: string, con
 	candidates: ModelCandidate[];
 	connection: ServiceConnectionCheck;
 }> {
-	const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(serviceConnectionTimeoutMs)]);
 	const started = performance.now();
 	let httpStatus: number | null = null;
 	let failure: ServiceConnectionCheck["status"] = "auth-failed";
@@ -38,11 +37,12 @@ export async function fetchModelCandidates(models: ModelRuntime, id: string, con
 		const candidates = catalog.map(({ id, contextWindow, input }) => ({ id, contextWindow, input }));
 		return result(candidates.length ? "catalog" : "unsupported", candidates);
 	}
+	const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(serviceConnectionTimeoutMs)]);
 	try {
-		requestSignal.throwIfAborted();
 		const resolved = await models.getAuth(id, { signal: requestSignal });
 		if (!resolved) return result("auth-failed");
 		const headers = catalogHeaders(protocol, resolved.auth);
+		failure = "invalid-address";
 		const url = catalogUrl(protocol, resolved.auth.baseUrl ?? address);
 		const candidates: ModelCandidate[] = [];
 		const ids = new Set<string>();

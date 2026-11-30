@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, it } from "vitest";
-import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
+import { workspaceApprovalPaths } from "../../../src/harness/approval/request/path.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { bashRequest, commandCwd, usePolicyFixture } from "./policy-fixture.ts";
 
@@ -83,7 +83,7 @@ it.skipIf(process.platform === "win32")("case 按可达写入目标审批", asyn
 
 it.skipIf(process.platform !== "linux")("相同启动条件下，SSH Bash 与本地 Bash 生成相同的审批事实和决定", async () => {
 	const config = withPathFact(`${commandCwd}/protected`);
-	const workspace = remoteApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+	const workspace = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
 	for (const [command, env] of [
 		["cat report", {}], ["git push", {}], ['echo >"$OUT"', { OUT: "protected" }],
 		['case "$MODE" in dev) echo >report;; *) echo >protected;; esac', { MODE: "dev" }],

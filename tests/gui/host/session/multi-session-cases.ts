@@ -13,17 +13,15 @@ import { storeSession } from "../../helpers/session-fixture.ts";
 
 const prompt = (text: string) => ({ action: "prompt", text, images: [], files: [], behavior: "followUp" });
 
-async function approvedBash(runner: ExtensionRunner, id: string, input: { command: string }) {
+function replaceSudo(command: string) {
+	const execute = shellExecution.executeShell;
+	return vi.spyOn(shellExecution, "executeShell").mockImplementation((call, ...args) => execute({ ...call, command }, ...args));
+}
+
+function approvedBash(runner: ExtensionRunner, id: string, input: { command: string }) {
 	const tool = runner.getToolDefinition("bash");
 	if (!tool) throw new Error("缺少 Bash 工具");
-	const stop = new Error("不执行 sudo");
-	const execute = vi.spyOn(shellExecution, "runLocalShell").mockRejectedValue(stop);
-	try {
-		await expect(tool.execute(id, input, undefined, undefined, runner.createToolContext(id, undefined))).rejects.toBe(stop);
-		const call = execute.mock.calls[0];
-		if (!call) throw new Error("缺少执行计划");
-		return { command: call[0].command, askpass: call[2] };
-	} finally { execute.mockRestore(); }
+	return tool.execute(id, input, undefined, undefined, runner.createToolContext(id, undefined));
 }
 
 export function multiSessionTests(context: () => { host: GuiClient; cwd: string; agentDir: string }) {
@@ -162,6 +160,7 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			};
 			try {
 				const runner = host.runtime.session.extensionRunner;
+				using exec = replaceSudo('test "$("$SUDO_ASKPASS")" = test-only && "$SUDO_ASKPASS"');
 				const input = { command: "sudo id" };
 				const approving = runner.emitToolCall({ type: "tool_call", toolCallId: "sudo-call", toolName: "bash", input });
 				await expect.poll(() => visibleDialogs(other).length).toBe(1);
@@ -170,29 +169,22 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 				expect(approval.options.map(({ value }) => value)).toEqual(["Allow once", "Deny", "Deny with instruction"]);
 				await other.dispatch({ action: "dialog", id: approval.id, value: "Allow once" });
 				await expect(approving).resolves.toBeUndefined();
-				const plan = await approvedBash(runner, "sudo-call", input);
-				if (!plan.askpass) throw new Error("缺少 sudo 密码回调");
-				expect(plan.command).toBe("exec /usr/bin/sudo -A -- id");
-				const askpass = plan.askpass;
-				const signal = new AbortController().signal;
 				expect(visibleDialogs(other)).toMatchObject([{ id: approval.id, stage: { kind: "waiting" } }]);
 				await other.dispatch({ action: "dialog", id: approval.id, value: null });
 				expect(visibleDialogs(other)).toEqual([]);
-				const password = askpass(false, signal);
+				const running = approvedBash(runner, "sudo-call", input);
+				await expect.poll(() => visibleDialogs(other)).toMatchObject([{ stage: { kind: "prompting" } }]);
+				expect(exec.mock.calls[0]?.[0].command).toBe("exec /usr/bin/sudo -A -- id");
 				const [challenge] = visibleDialogs(other);
 				if (challenge?.kind !== "shellApproval" || challenge.stage.kind !== "prompting") throw new Error("缺少密码框");
 				expect(challenge.id).toBe(approval.id);
 				expect(visibleDialogs(host)).toEqual([]);
 				await expect(host.dispatch({ action: "dialog", id: approval.id, token: challenge.stage.token, value: "wrong client" })).rejects.toThrow();
 				await other.dispatch({ action: "dialog", id: approval.id, token: challenge.stage.token, value: "test-only" });
-				await expect(password).resolves.toBe("test-only");
-				expect(visibleDialogs(other)[0]).toMatchObject({ id: approval.id, stage: { kind: "submitted" } });
-				const retry = askpass(true, signal);
-				const [retried] = visibleDialogs(other);
-				expect(retried).toMatchObject({ id: approval.id, stage: { kind: "prompting", retry: true } });
-				expect(retried).not.toHaveProperty("stage.token", challenge.stage.token);
+				await expect.poll(() => visibleDialogs(other)).toMatchObject([{ id: approval.id, stage: { kind: "prompting", retry: true } }]);
+				expect(visibleDialogs(other)[0]).not.toHaveProperty("stage.token", challenge.stage.token);
 				connection.close();
-				await expect(retry).resolves.toBeUndefined();
+				await expect(running).resolves.toMatchObject({ structuredContent: { exit_code: 1, output: "" } });
 				other.connect(() => {});
 				expect(visibleDialogs(other)).toEqual([]);
 			} finally { other.close(); }
@@ -203,10 +195,11 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"ui":{"timeout_seconds":1},"tools":{"shell":{"facts":{"sudo":false}}}}');
 			await writeFile(path.join(agentDir, "configs", "shell-tools.jsonc"), '{"environment":{"inherit":false}}');
 			const runner = host.runtime.session.extensionRunner;
+			using exec = replaceSudo('test -z "$SUDO_ASKPASS"');
 			const input = { command: "sudo id" };
 			await expect(runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "auto", input })).resolves.toBeUndefined();
-			const plan = await approvedBash(runner, "auto", input);
-			expect(plan).toEqual({ command: input.command, askpass: undefined });
+			await expect(approvedBash(runner, "auto", input)).resolves.toMatchObject({ structuredContent: { exit_code: 0 } });
+			expect(exec.mock.calls[0]?.[0].command).toBe(input.command);
 		});
 
 		it("停止 B 不取消后台 A，停止后旧审批不能恢复任务", async () => {

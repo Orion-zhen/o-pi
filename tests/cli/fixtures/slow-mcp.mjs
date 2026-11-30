@@ -17,6 +17,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 		});
 		reply = { tools: [{ name: "host_marker", description: "host_marker", inputSchema: { type: "object", properties: {} } }] };
 	}
-	if (method === "tools/call") reply = { content: [{ type: "text", text: "host profile: " + process.env.PI_CODING_AGENT_DIR }] };
+	if (method === "tools/call") reply = { content: [{ type: "text", text: `host profile: ${process.env.PI_CODING_AGENT_DIR}, cwd: ${process.cwd()}, home: ${process.env.HOME}` }] };
 	console.log(JSON.stringify({ jsonrpc: "2.0", id, result: reply }));
 }

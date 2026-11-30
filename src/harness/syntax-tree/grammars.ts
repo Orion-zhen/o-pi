@@ -1,6 +1,3 @@
-import type { GrammarSpec } from "./types.ts";
-
-export const POWERSHELL_GRAMMAR = "tree-sitter-powershell/tree-sitter-powershell.wasm";
 const javascriptGrammar = "tree-sitter-javascript/tree-sitter-javascript.wasm";
 
 /** 语言和扩展名的唯一目录，不依赖代码提取器或 Tree-sitter 运行时。 */
@@ -15,8 +12,8 @@ export const TREE_SITTER_LANGUAGES = {
 	c: { extensions: [".c"], grammar: "tree-sitter-c/tree-sitter-c.wasm" },
 	cpp: { extensions: [".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"], grammar: "tree-sitter-cpp/tree-sitter-cpp.wasm" },
 	bash: { extensions: [".sh", ".bash"], grammar: "tree-sitter-bash/tree-sitter-bash.wasm" },
-	powershell: { extensions: [".ps1", ".psm1"], grammar: POWERSHELL_GRAMMAR },
-} as const satisfies Record<string, { extensions: readonly string[]; grammar: GrammarSpec }>;
+	powershell: { extensions: [".ps1", ".psm1"], grammar: "tree-sitter-powershell/tree-sitter-powershell.wasm" },
+} as const satisfies Record<string, { extensions: readonly string[]; grammar: string }>;
 
 export type TreeSitterLanguage = keyof typeof TREE_SITTER_LANGUAGES;
 
@@ -26,8 +23,6 @@ for (const language of Object.keys(TREE_SITTER_LANGUAGES) as TreeSitterLanguage[
 }
 
 export function languageFromPath(filePath: string): TreeSitterLanguage | "text" {
-	const normalized = filePath.toLowerCase().replaceAll("\\", "/");
-	const fileName = normalized.slice(normalized.lastIndexOf("/") + 1);
-	const extensionStart = fileName.lastIndexOf(".");
-	return extensionStart < 0 ? "text" : languagesByExtension.get(fileName.slice(extensionStart)) ?? "text";
+	const dot = filePath.lastIndexOf(".");
+	return dot < 0 ? "text" : languagesByExtension.get(filePath.slice(dot).toLowerCase()) ?? "text";
 }

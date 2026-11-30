@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { localAgentWorkspace, type AgentWorkspace } from "../subagent/workspace.ts";
+import type { HarnessWorkspace } from "./session.ts";
 import type { ExecutorContext, SubagentProgressCallback, SubagentToolParams, SubagentToolResult } from "../subagent/types.ts";
 import {
 	completeAgents,
@@ -13,15 +13,12 @@ import { SubagentExecutionRegistry } from "../subagent/execution-lifecycle.ts";
 import { executeSubagent } from "../subagent/executor.ts";
 import { subagentTelemetry } from "../subagent/telemetry.ts";
 import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
-import type { PromptWorkspace } from "../system-prompt/service.ts";
 import { readCurrentSystemPrompt } from "../system-prompt/current.ts";
 
 type SubagentCall = Pick<ExecutorContext, "toolCallId" | "getSystemPrompt"> & {
 	signal: AbortSignal | undefined;
 	onProgress: SubagentProgressCallback | undefined;
 };
-
-type AgentBinding = (ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">) => AgentWorkspace;
 
 interface SubagentTuiModule {
 	createSubagentCommandProgressAdapter(ui: ExtensionCommandContext["ui"]): {
@@ -62,10 +59,9 @@ export interface SubagentExtensionOptions {
 
 /** 注册 subagent 工具和命令，/run 进度呈现按需加载。 */
 export function createSubagentExtension(
+	{ agentWorkspace: workspace, prompt }: Pick<HarnessWorkspace, "agentWorkspace" | "prompt">,
 	{ loadTui, presentation }: SubagentExtensionOptions = {},
-	binding?: { agentWorkspace: AgentBinding; prompt: PromptWorkspace },
 ): (pi: ExtensionAPI, telemetry?: ToolTelemetrySink) => void {
-	const workspace = binding?.agentWorkspace ?? localAgentWorkspace;
 	return function subagentExtension(pi, telemetry): void {
 		const registerTool = createToolRegistrar(pi, telemetry);
 		const executions = new SubagentExecutionRegistry();
@@ -139,7 +135,7 @@ export function createSubagentExtension(
 				const signal = presentation?.signal();
 				try {
 					const result = await run(parsed, ctx, {
-						getSystemPrompt: () => readCurrentSystemPrompt(ctx, binding?.prompt),
+						getSystemPrompt: () => readCurrentSystemPrompt(ctx, prompt),
 						signal: signal && ctx.signal ? AbortSignal.any([signal, ctx.signal]) : signal ?? ctx.signal,
 						onProgress: presentation?.onProgress ?? progressAdapter?.onProgress,
 					});
@@ -161,10 +157,8 @@ export function createSubagentExtension(
 		pi.registerCommand("subagent-config", {
 			description: "Show subagent config summary",
 			handler: async (_args, ctx) => {
-				ctx.ui.notify(await querySubagentConfigSummary(workspace(ctx).configCwd), "info");
+				ctx.ui.notify(await querySubagentConfigSummary(workspace(ctx).configProject), "info");
 			},
 		});
 	};
 }
-
-export default createSubagentExtension();

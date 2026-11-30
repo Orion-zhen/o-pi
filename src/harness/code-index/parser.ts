@@ -1,33 +1,34 @@
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../syntax-tree/parser.ts";
-import { TREE_SITTER_LANGUAGES, languageFromPath } from "../syntax-tree/grammars.ts";
-import type { AnalysisControl, SyntaxNode, SyntaxTreeDocument } from "../syntax-tree/types.ts";
+import { languageFromPath } from "../syntax-tree/grammars.ts";
+import type { SyntaxNode, SyntaxTreeDocument } from "../syntax-tree/types.ts";
 import { createFileIdentity, createSymbolId } from "./identity.ts";
+import { collectUnits } from "./adapters/shared.ts";
 import { LANGUAGE_EXTRACTORS } from "./language-registry.ts";
 import { extractCallSites } from "./relations.ts";
 import { SourceIndex } from "./source-index.ts";
 import { compactDeclaration } from "./text.ts";
 import { linkCodeUnits } from "./structure.ts";
 import { RangeIndex } from "./range-index.ts";
-import type { AnalyzedFileIndex, IndexedCodeUnit, SourceRange } from "./types.ts";
+import type { SourceRange, SyntaxCodeUnit, SyntaxFileIndex } from "./types.ts";
 
 /** 解析结果保留错误区域。取消直接传播，调用方不把恢复节点当作可靠边界。 */
-export async function analyzeCodeFile(filePath: string, text: string, signal?: AbortSignal): Promise<AnalyzedFileIndex> {
+export async function analyzeCodeFile(filePath: string, text: string, signal?: AbortSignal): Promise<SyntaxFileIndex> {
 	const file = createFileIdentity(filePath);
 	const language = languageFromPath(filePath);
-	const empty: AnalyzedFileIndex = { path: file.path, language, status: "unsupported", units: [] };
+	const empty: SyntaxFileIndex = { path: file.path, status: "unsupported", units: [] };
 	if (language === "text") return empty;
 	const extractor = LANGUAGE_EXTRACTORS[language];
 	let document: SyntaxTreeDocument | undefined;
 	try {
-		document = await parseSyntaxTree(TREE_SITTER_LANGUAGES[language].grammar, text, signal);
+		document = await parseSyntaxTree(language, text, signal);
 		if (document === undefined) return { ...empty, status: "error" };
-		const { root, control } = document;
-		const sourceIndex = new SourceIndex(text, control);
-		const parseErrors = syntaxErrors(root, sourceIndex, control);
+		const { root, check } = document;
+		const sourceIndex = new SourceIndex(text, check);
+		const parseErrors = syntaxErrors(root, sourceIndex, check);
 		const errors = new RangeIndex(parseErrors, (range) => range);
-		const rawUnits = extractor.extractUnits(root, text, control);
+		const rawUnits = collectUnits(root, text, extractor, check);
 		const owners = new Map<number, string>();
-		const units: IndexedCodeUnit[] = rawUnits.map((unit) => {
+		const units: SyntaxCodeUnit[] = rawUnits.map((unit) => {
 			const range = sourceIndex.range(unit.startChar, unit.endChar);
 			const declarationEnd = unit.declarationEndChar ?? unit.endChar;
 			const id = createSymbolId({ fileId: file.id, kind: unit.kind, symbolName: unit.qualifiedName ?? "", startByte: range.startByte });
@@ -51,9 +52,9 @@ export async function analyzeCodeFile(filePath: string, text: string, signal?: A
 			};
 		});
 		return {
-			path: file.path, language, status: "parsed", units: linkCodeUnits(units),
+			path: file.path, status: "parsed", units: linkCodeUnits(units),
 			parseErrors,
-			callSites: extractCallSites(root, owners, sourceIndex, extractor.call, control),
+			callSites: extractCallSites(root, owners, sourceIndex, extractor.call, check),
 		};
 	} catch (error) {
 		if (error instanceof SyntaxAnalysisTimeoutError) return { ...empty, status: "error" };
@@ -63,11 +64,11 @@ export async function analyzeCodeFile(filePath: string, text: string, signal?: A
 	}
 }
 
-function syntaxErrors(root: SyntaxNode, source: SourceIndex, control: AnalysisControl): SourceRange[] {
+function syntaxErrors(root: SyntaxNode, source: SourceIndex, check: () => void): SourceRange[] {
 	const errors: SourceRange[] = [];
 	const stack = [root];
 	for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-		control.check();
+		check();
 		if (node.isError || node.isMissing) errors.push(source.range(node.startIndex, node.endIndex));
 		else if (node.hasError) for (const child of [...node.children].reverse()) stack.push(child);
 	}

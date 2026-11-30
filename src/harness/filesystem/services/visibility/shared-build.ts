@@ -19,21 +19,19 @@ export class SharedBuild<T> {
 		);
 	}
 
-	async consume(signal?: AbortSignal): Promise<T> {
+	async consume(signal: AbortSignal): Promise<T> {
 		this.cancelScheduledAbort();
 		this.consumers += 1;
 		let onAbort: (() => void) | undefined;
 		try {
-			if (signal === undefined) return await this.promise;
 			if (signal.aborted) throw this.options.createConsumerAbort();
 			const canceled = new Promise<T>((_resolve, reject) => {
 				onAbort = () => reject(this.options.createConsumerAbort());
 				signal.addEventListener("abort", onAbort, { once: true });
-				if (signal.aborted) onAbort();
 			});
 			return await Promise.race([this.promise, canceled]);
 		} finally {
-			if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
+			if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
 			this.consumers -= 1;
 			if (this.consumers === 0 && !this.settled) {
 				this.abortTimer = setImmediate(() => {

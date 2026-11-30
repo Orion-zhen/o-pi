@@ -1,6 +1,6 @@
-import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ExtensionFactory, type McpServerConfig, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { getMcpToolExposure, loadMcpConfig } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
-import { createModeMcpExtension } from "../../../harness/extensions/mcp.ts";
+import { type ExtensionAPI, type ExtensionContext, type ExtensionFactory, type McpServerConfig, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { getMcpToolExposure } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
+import { createModeMcpExtension, type WorkspaceMcp } from "../../../harness/extensions/mcp.ts";
 import type { GuiToolSelectionItem } from "../../shared/config/mcp.ts";
 
 const ENTRY = "gui-mcp-tools";
@@ -14,10 +14,10 @@ export class GuiMcpTools {
 	private serverChoices = new Map<string, boolean>();
 	private configuredServers = new Map<string, McpServerConfig>();
 
-	constructor(private pi: ExtensionAPI, private changed: () => void, private readonly remote: boolean) {}
+	constructor(private pi: ExtensionAPI, private changed: () => void, private readonly config: WorkspaceMcp["loadConfig"]) {}
 
-	loadConfig(ctx: ExtensionContext) {
-		const loaded = loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted: !this.remote && ctx.isProjectTrusted() });
+	async loadConfig(ctx: ExtensionContext) {
+		const loaded = await this.config(ctx);
 		this.configuredServers = new Map(loaded.servers.map(({ name, config }) => [name, config]));
 		return loaded;
 	}
@@ -107,17 +107,17 @@ export class GuiMcpTools {
 	}
 }
 
-export function createGuiMcpExtension({ bind, changed, showConfig, openUrl, remote }: {
-	remote: boolean;
+export function createGuiMcpExtension({ bind, changed, showConfig, openUrl, mcp }: {
+	mcp: WorkspaceMcp;
 	bind: (tools: GuiMcpTools | null) => void; changed: () => void; showConfig: () => void; openUrl: (url: string) => void;
 }): ExtensionFactory {
 	return (pi) => {
-		const tools = new GuiMcpTools(pi, changed, remote);
+		const tools = new GuiMcpTools(pi, changed, mcp.loadConfig);
 		bind(tools);
 		pi.on("session_shutdown", () => bind(null));
 		pi.on("session_start", (_event, ctx) => tools.restore(ctx));
 		pi.on("session_tree", (_event, ctx) => tools.restore(ctx));
-		return createModeMcpExtension({ openUrl, loadConfig: (ctx) => tools.loadConfig(ctx) })({
+		return createModeMcpExtension({ ...mcp, openUrl, loadConfig: (ctx) => tools.loadConfig(ctx) })({
 			...pi,
 			registerTool: tools.register,
 			registerCommand(name, command) {

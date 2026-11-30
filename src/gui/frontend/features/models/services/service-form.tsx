@@ -1,12 +1,11 @@
 import { LoaderCircle, RefreshCw } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { editModelsDocument } from "../../../../../harness/model-services/config-edits.ts";
-import { serviceCompatSettings } from "../../../../../harness/model-services/compat-settings.ts";
-import type { ConfigObject } from "../../../../../harness/model-services/document.ts";
+import { editModelsDocument, type ChangeConfig, type ChangeDraft } from "./service-draft.ts";
+import { serviceCompatSettings } from "./compat-settings.ts";
+import type { DraftProvider } from "./model-settings.ts";
 import { Button } from "@/ui/button.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { ServiceApi, ServiceBoolean, ServiceText } from "./service-fields.tsx";
-import type { ChangeConfig, ChangeDraft } from "./service-draft.ts";
 import { ServiceCompat } from "./service-compat.tsx";
 import { ServiceThinkingFormat } from "./service-thinking-format.tsx";
 import { ServiceModels } from "./service-models.tsx";
@@ -14,7 +13,7 @@ import type { ServiceCatalogState } from "./use-service-catalog.ts";
 
 interface ServiceFormProps {
 	id: string;
-	config: ConfigObject;
+	config: DraftProvider;
 	disabled: boolean;
 	catalog: ServiceCatalogState;
 	status: string;

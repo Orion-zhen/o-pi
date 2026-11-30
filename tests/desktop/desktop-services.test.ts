@@ -1,5 +1,6 @@
-import { utilityProcess } from "electron";
+import { MessageChannelMain, utilityProcess } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
+import { openServiceChannel } from "../../src/desktop/backend/services/client.ts";
 import { forkDesktopWorker } from "../../src/desktop/backend/services/host.ts";
 import type { ServiceCall, ServiceRequest } from "../../src/desktop/backend/services/contract.ts";
 
@@ -25,6 +26,15 @@ vi.mock("electron", async () => {
 });
 
 beforeEach(() => { vi.clearAllMocks(); channels.length = 0; });
+
+it("系统优先使用 SOCKS5 时，网页请求不走备用直连", async () => {
+	const { port1 } = new MessageChannelMain();
+	const { host } = openServiceChannel(port1);
+	vi.mocked(port1.postMessage).mockImplementationOnce(({ id }: ServiceCall) => {
+		port1.emit("message", { data: { id, kind: "proxy", value: "SOCKS5 proxy.test:1080; DIRECT" } });
+	});
+	await expect(host.resolveProxy("https://example.test")).resolves.toBe("socks5://proxy.test:1080");
+});
 
 it.each(["websocket", "spawn"] as const)("%s 创建失败返回请求错误，不交付失效端口并释放通道", (kind) => {
 	const child = forkDesktopWorker("backend.mjs", [], { stdio: "pipe" });

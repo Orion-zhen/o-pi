@@ -106,7 +106,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			await host.dispatch({ action: "workspace", path: `ssh://fixture${root}` });
 			expect(host.execution.dialogs.list()).toEqual([]);
 
-			const prompts = path.join(root, ".agents/prompts");
+			const prompts = path.join(root, ".pi/prompts");
 			await mkdir(prompts, { recursive: true });
 			await writeFile(path.join(prompts, "project-check.md"), "Check the project");
 			const opening = host.dispatch({ action: "reload" });
@@ -208,7 +208,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			expect((await readSessionIndex([location])).sessions).toEqual([expect.objectContaining({ cwd: location, path: file })]);
 			const id = remote.runtime.session.sessionId;
 			await remote.dispatch({ action: "new" });
-			const cli = promisify(execFile)("bun", [path.resolve("src/harness/runtime/headless.ts"), "--ssh", `fixture:~/${path.relative(sshd.dir, sshd.root)}`, "--session", id,
+			const cli = promisify(execFile)("bun", [path.resolve("src/tui/main.ts"), "--ssh", `fixture:~/${path.relative(sshd.dir, sshd.root)}`, "--session", id,
 				"--offline", "--no-approve", "--no-mcp", "--mode", "rpc"], { cwd, timeout: 8000 });
 			const { stdin, stdout } = cli.child;
 			if (!stdin || !stdout) throw new Error("缺少 CLI 管道");
@@ -235,6 +235,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			await symlink(cwd, path.join(sshd.root, "outside"));
 			await expect(remote.query({ query: "previewFile", cwd: location, path: "outside/input.txt" })).rejects.toThrow("超出");
 			await mkdir(path.join(sshd.root, "docs"));
+			expect(await remote.query({ query: "previewFile", cwd: location, path: "docs" })).toMatchObject({ content: { kind: "unavailable" } });
 			await writeFile(path.join(sshd.root, "docs", "tracked.txt"), "tracked\n");
 			const git = (...args: string[]) => promisify(execFile)("git", args, { cwd: sshd.root });
 			await git("add", "docs");

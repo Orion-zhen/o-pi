@@ -2,6 +2,8 @@ import "./fixture.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach } from "vitest";
+import { localApprovalPaths } from "../../helpers/approval-paths.ts";
+import { hostSite } from "../../../src/harness/workspace/site.ts";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { resolvePathGlobs } from "../../../src/harness/approval/rules/path-match.ts";
@@ -13,7 +15,7 @@ import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 export const commandCwd = path.join(path.parse(process.cwd()).root, "workspace", "project").replaceAll("\\", "/");
 
 export function bashRequest(command: string, env: NodeJS.ProcessEnv = {}, cwd = commandCwd) {
-	return buildBashApprovalRequest(command, { command, cwd, env });
+	return buildBashApprovalRequest(command, { command, cwd, env }, { runtime: localApprovalPaths });
 }
 
 export function usePolicyFixture() {
@@ -23,20 +25,21 @@ export function usePolicyFixture() {
 	preserveEnv("PI_APPROVAL_GATE_CONFIG");
 	beforeEach(async () => {
 		process.env.PI_APPROVAL_GATE_CONFIG = configPath();
-		config = await loadApprovalGateConfig();
+		config = await loadApprovalGateConfig(hostSite);
 	});
 	return {
 		get config() { return config; },
 		async loadOverrides(tools: Record<string, unknown>) {
 			await writeFile(configPath(), JSON.stringify({ tools }));
-			return loadApprovalGateConfig();
+			return loadApprovalGateConfig(hostSite);
 		},
 		decide(request: ApprovalRequest, policy = config) {
 			return evaluateGatePolicy(request, policy, new SessionApprovalStore());
 		},
 		withPathFact(glob: string, action: "ask" | "deny" = "deny") {
 			const policy = structuredClone(config);
-			policy.tools.shell.facts.protected = { path_globs: resolvePathGlobs([glob], "path"), commands: [], action, reason: "protected" };
+			const path_globs = resolvePathGlobs([glob], "path", { paths: hostSite.paths, homeDirectory: hostSite.homeDirectory, bindings: [] });
+			policy.tools.shell.facts.protected = { path_globs, commands: [], action, reason: "protected" };
 			return policy;
 		},
 	};

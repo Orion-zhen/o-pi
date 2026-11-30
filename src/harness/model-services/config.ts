@@ -4,7 +4,9 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { isNotFound } from "../config/loader.ts";
 import { modelsConfigSchema, type ModelsConfig } from "./schema.ts";
 import { parseModelsDocument } from "./document.ts";
-import { modelsConfigIssues } from "./validation.ts";
+import { createModelsValidator } from "./validation.ts";
+
+const validate = createModelsValidator(modelsConfigSchema);
 
 function invalidModelsConfig(path: string, reason: string): Error {
 	return new Error(`Invalid ${path}:\n${reason}`);
@@ -27,12 +29,8 @@ export async function loadModelsConfig(configPath: string): Promise<ModelsConfig
 }
 
 export function parseModelsConfig(text: string, configPath: string): ModelsConfig {
-	let source;
-	try { source = parseModelsDocument(text); }
+	try { return validate(parseModelsDocument(text)); }
 	catch (error) { throw invalidModelsConfig(configPath, error instanceof Error ? error.message : String(error)); }
-	const issues = modelsConfigIssues(source, modelsConfigSchema);
-	if (issues.length) throw invalidModelsConfig(configPath, issues.join("\n"));
-	return source as ModelsConfig;
 }
 
 export async function ensure_private_config_permissions(configPath: string): Promise<string | undefined> {

@@ -6,23 +6,20 @@ import type { AgentProject } from "../subagent/agents.ts";
 import { buildAgentLaunch } from "../subagent/launch.ts";
 import { runAgentProcess } from "../subagent/process.ts";
 import type { AgentWorkspace } from "../subagent/workspace.ts";
-import { isSshSessionCwd, isTrustedSshProject } from "./session-cwd.ts";
+import { isSshSessionCwd } from "./session-cwd.ts";
 import type { SshWorkspace } from "./workspace.ts";
 
 type Session = Pick<ExtensionContext, "cwd" | "isProjectTrusted">;
 
-export function sshAgentProject(workspace: SshWorkspace, trusted: boolean): AgentProject {
-	return trusted ? { projectAgents: workspace.projectAgents } : {};
-}
-
 export function bindSshAgents(workspace: SshWorkspace, localState: string) {
+	const project: AgentProject = { projectAgents: workspace.projectAgents, configProject: workspace.configProject };
 	return {
-		agentProject: (ctx: Session) => sshAgentProject(workspace, isTrustedSshProject(localState, ctx)),
+		agentProject: (ctx: Session) => isSshSessionCwd(ctx.cwd, localState) ? project : {},
 		agentWorkspace(ctx: Session): AgentWorkspace {
 			if (!isSshSessionCwd(ctx.cwd, localState)) throw new Error("Session belongs to a different workspace");
 			const trusted = ctx.isProjectTrusted();
 			return {
-				...sshAgentProject(workspace, trusted),
+				...project,
 				root: workspace.root,
 				resolveCwd: workspace.resolveAgentCwd,
 				writeAgentResult: workspace.writeAgentResult,

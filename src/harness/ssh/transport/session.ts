@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { Request, RequestFrame, SessionRequest } from "../../../remote-worker/protocol.ts";
+import type { SshTarget } from "../target.ts";
 import { sshProgram } from "../program.ts";
 
 function sshEnv(): NodeJS.ProcessEnv {
@@ -34,8 +35,16 @@ export class RemoteOperationError extends Error {
 	constructor(readonly code: string | null, message: string) { super(message); }
 }
 
-/** 每个请求有独立编号。子进程关闭即终止整次会话，不建立后备连接。 */
-export function startSshSession(host: string) {
+export interface SshSession {
+	request(command: Request, data?: (bytes: Buffer) => void, signal?: AbortSignal): Promise<unknown>;
+	collect(command: Request, maxBytes: number, signal?: AbortSignal, onUpdate?: (bytes: Buffer) => void): Promise<{ value: unknown; bytes: Buffer }>;
+	closed: Promise<void>;
+	disconnected(): boolean;
+	dispose(): Promise<void>;
+}
+
+/** 握手是第一个请求。断线后不重连或重放。 */
+export function startSshSession({ host, path }: SshTarget) {
 	const child = spawn(sshProgram(), [...sshArgs(host), "opi-remote-worker"], { stdio: "pipe", env: sshEnv(), windowsHide: true });
 	const pending = new Map<number, Pending>();
 	let next = 0, diagnostic = "";
@@ -121,12 +130,14 @@ export function startSshSession(host: string) {
 		}, signal, onUpdate && (() => onUpdate(take())));
 		return { value, bytes: take() };
 	}
-	return { request, collect, closed, disconnected: () => failure !== undefined, dispose() {
+	function dispose() {
 		if (closing) return closing;
 		invalidate("Workspace closed");
 		child.stdin.end();
 		const deadline = setTimeout(() => child.kill(), 5000);
 		return closing = closed.finally(() => clearTimeout(deadline));
-	} };
+	}
+	const session: SshSession = { request, collect, closed, disconnected: () => failure !== undefined, dispose };
+	const handshake = request(["open-workspace", path]).then(info => ({ info, session }));
+	return { handshake, dispose };
 }
-export type SshSession = ReturnType<typeof startSshSession>;

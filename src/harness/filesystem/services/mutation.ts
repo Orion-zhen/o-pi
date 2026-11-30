@@ -9,9 +9,9 @@ import type {
 import type { TargetRef } from "../contracts/path.ts";
 import { FileSystemError, fsValue, type FsOperationContext } from "../contracts/result.ts";
 import { isNativeError, mapNativeError } from "../kernel/native-error.ts";
-import type { NativePathIdentity, ResolvedTargetPath, WorkspaceNamespaceKernel } from "../kernel/namespace.ts";
+import type { ResolvedTargetPath, WorkspaceNamespaceKernel } from "../kernel/namespace.ts";
 import type { NativeFileSystem, NativeMetadata } from "../contracts/native.ts";
-import { MutationQueue, MutationQueueUnavailableError } from "../platform/node/mutation-queue.ts";
+import type { MutationQueue } from "../platform/node/mutation-queue.ts";
 import { readStableFile } from "./content.ts";
 import { contentHash } from "./text.ts";
 
@@ -60,7 +60,8 @@ export class WorkspaceMutationService implements MutationOperations {
 				path: target.displayPath, details: { expected: "stable-target", actual: "changing-target" },
 			});
 		} catch (error) {
-			if (error instanceof MutationQueueUnavailableError) throw aborted(target.displayPath);
+			const { signal } = this.options.context;
+			if (signal.aborted && error === signal.reason) throw aborted(target.displayPath);
 			throw error;
 		}
 	}
@@ -72,14 +73,14 @@ export class WorkspaceMutationService implements MutationOperations {
 		prepare: PrepareMutation<T>,
 	): Promise<CommittedMutation<T>> {
 		const context = this.options.context;
-		const parent = current.parentMetadata ?? await this.readParentMetadata(current.identity, current.target.displayPath);
-		const { snapshot, metadata } = await this.readSnapshot(current, options.maxSnapshotBytes);
+		const parent = current.parentMetadata ?? await this.readParentMetadata(current);
+		const { snapshot, metadata } = await this.readSnapshot(current, options.maxBytes);
 		this.checkAborted(current.target.displayPath);
 		const prepared = await prepare(snapshot.exists ? { ...snapshot, bytes: snapshot.bytes.slice() } : snapshot);
-		if (options.maxOutputBytes !== undefined && prepared.bytes.byteLength > options.maxOutputBytes) {
+		if (prepared.bytes.byteLength > options.maxBytes) {
 			throw new FileSystemError({
 				code: "too-large", message: "File exceeds the configured byte limit.", path: current.target.displayPath,
-				details: { limit: options.maxOutputBytes, size: prepared.bytes.byteLength },
+				details: { limit: options.maxBytes, size: prepared.bytes.byteLength },
 			});
 		}
 		const bytes = prepared.bytes.slice();
@@ -100,11 +101,7 @@ export class WorkspaceMutationService implements MutationOperations {
 			hash: contentHash(bytes), sizeBytes: bytes.byteLength, target, created: !snapshot.exists,
 			...(snapshot.exists ? { before: { hash: snapshot.hash, sizeBytes: snapshot.sizeBytes } } : {}),
 		};
-		try {
-			this.options.onCommitted?.(receipt);
-		} catch {
-			// 文件已提交，观察回调失败不能改写提交结果。
-		}
+		this.options.onCommitted?.(receipt);
 		return { receipt, prepared: prepared.prepared };
 	}
 
@@ -120,9 +117,9 @@ export class WorkspaceMutationService implements MutationOperations {
 		if (this.options.namespace.bridge.pathApi.relative(finalTarget.identity.canonicalPath, current.identity.canonicalPath) !== "") {
 			throw changed(current.target.displayPath, snapshot, undefined);
 		}
-		const live = await this.readSnapshot(finalTarget, options.maxSnapshotBytes);
+		const live = await this.readSnapshot(finalTarget, options.maxBytes);
 		if (!sameSnapshot(snapshot, live.snapshot)) throw changed(current.target.displayPath, snapshot, live.snapshot);
-		const parentAfter = await this.readParentMetadata(finalTarget.identity, current.target.displayPath);
+		const parentAfter = await this.readParentMetadata(finalTarget);
 		if (parentBefore.kind !== parentAfter.kind || parentBefore.identity !== parentAfter.identity) {
 			throw changed(current.target.displayPath, snapshot, undefined);
 		}
@@ -134,24 +131,26 @@ export class WorkspaceMutationService implements MutationOperations {
 		const context = this.options.context;
 		const prepared = fsValue(await this.options.namespace.bridge.resolveTargetPath(lexicalPath));
 		if (!createParents) return prepared;
+		const parentPath = this.options.namespace.bridge.pathApi.dirname(prepared.identity.nativePath);
 		try {
-			const parentMetadata = await this.options.native.lstat(prepared.identity.parentPath, context);
+			const parentMetadata = await this.options.native.lstat(parentPath, context);
 			if (parentMetadata.kind === "directory") return { ...prepared, parentMetadata };
 		} catch (error) {
 			if (!isNativeError(error, "not-found")) throw new FileSystemError(mapNativeError(error, prepared.target.displayPath));
 		}
 		try {
-			await this.options.native.mkdirParents(prepared.identity.parentPath, context);
+			await this.options.native.mkdirParents(parentPath, context);
 		} catch (error) {
 			throw new FileSystemError(mapNativeError(error, prepared.target.displayPath));
 		}
 		return fsValue(await this.options.namespace.bridge.resolveTargetPath(lexicalPath));
 	}
 
-	private async readParentMetadata(identity: NativePathIdentity, displayPath: string): Promise<NativeMetadata> {
+	private async readParentMetadata({ identity, target: { displayPath } }: ResolvedTargetPath): Promise<NativeMetadata> {
+		const parentPath = this.options.namespace.bridge.pathApi.dirname(identity.nativePath);
 		let metadata: NativeMetadata;
 		try {
-			metadata = await this.options.native.lstat(identity.parentPath, this.options.context);
+			metadata = await this.options.native.lstat(parentPath, this.options.context);
 		} catch (error) {
 			throw new FileSystemError(mapNativeError(error, displayPath));
 		}
@@ -161,14 +160,14 @@ export class WorkspaceMutationService implements MutationOperations {
 		return metadata;
 	}
 
-	private async readSnapshot(target: PreparedTarget, maxBytes: number | undefined): Promise<SnapshotState> {
+	private async readSnapshot(target: PreparedTarget, maxBytes: number): Promise<SnapshotState> {
 		if (!("existing" in target)) return { snapshot: { exists: false } };
 		if (target.existing.kind !== "file") {
 			throw new FileSystemError({ code: "not-file", message: "Mutation target is not a regular file.", path: target.target.displayPath });
 		}
 		const { bytes, metadata } = fsValue(await readStableFile(
 			this.options.native, this.options.namespace.bridge, target.existing, this.options.context,
-			maxBytes === undefined ? {} : { maxBytes },
+			{ maxBytes },
 		));
 		return { snapshot: { exists: true, bytes, hash: contentHash(bytes), sizeBytes: bytes.byteLength }, metadata };
 	}

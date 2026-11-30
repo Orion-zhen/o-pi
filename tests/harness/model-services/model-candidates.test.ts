@@ -94,6 +94,16 @@ it("空模型列表也表示已连接，HTML 页面不能确认连接", async ()
 	expect(await query()).toMatchObject({ candidates: [], connection: { status: "invalid-response" } });
 });
 
+it("认证成功后地址无效不误报认证失败，也不泄露地址", async () => {
+	const config = { ...connection, baseUrl: "not-a-url?key=sk-secret" };
+	const { runtime } = await setup(config);
+	const fetch = vi.spyOn(globalThis, "fetch");
+	const result = await fetchModelCandidates(runtime, "local", config, new AbortController().signal);
+	expect(result.connection.status).toBe("invalid-address");
+	expect(JSON.stringify(result)).not.toContain("sk-secret");
+	expect(fetch).not.toHaveBeenCalled();
+});
+
 it("探测超时返回超时状态", async () => {
 	const { runtime } = await setup();
 	const timeout = new AbortController();

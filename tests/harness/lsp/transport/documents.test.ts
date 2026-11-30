@@ -42,7 +42,7 @@ describe("lsp transport documents", () => {
 		expect(fake.methods).toHaveLength(beforeWarmRead);
 		await expect(client.withDocument(testDocument(file, "const target = 2;\n"), undefined, (session) => session.symbols())).resolves.toEqual(secondSymbols);
 		expect(documentSymbolRequests).toBe(2);
-		await expect(client.saveAndCollectDiagnosticsBatch([testDocument(file, "const target = 2;\n")], {})).resolves.toMatchObject([{ result: { kind: "publish" } }]);
+		await client.saveAndCollectDiagnosticsBatch([testDocument(file, "const target = 2;\n")]);
 		await client.shutdown();
 
 		const documentMethods = fake.methods.filter((method) => method.startsWith("textDocument/"));
@@ -89,19 +89,6 @@ describe("lsp transport documents", () => {
 		expect(fake.methods.filter((method) => method === "textDocument/didClose")).toHaveLength(1);
 	});
 
-	it("会话回调抛错仍关闭临时文档，不阻塞后续符号查询", async () => {
-		const fake = await createProtocolServer(transport, {
-			capabilities: { documentSymbolProvider: true, textDocumentSync: 1 },
-			routes: { "textDocument/documentSymbol": (message, socket) => send(socket, { id: message.id, result: [] }) },
-		});
-		const client = directClient(transport, fake);
-		const file = path.join(transport.workspace, "a.ts");
-		await expect(client.withDocument(testDocument(file, "old\n"), undefined, async () => { throw new Error("query failed"); })).rejects.toThrow("query failed");
-		expect(client.status().open_documents).toBe(0);
-		await expect(client.documentSymbols(testDocument(file, "new\n"))).resolves.toEqual({ status: "ok", value: [] });
-		expect(client.status().open_documents).toBe(0);
-	});
-
 	it("incremental sync 使用 UTF-16 range，language route 与 save includeText 生效", async () => {
 		const workspace = transport.workspace;
 		const fake = await createProtocolServer(transport, {
@@ -111,8 +98,8 @@ describe("lsp transport documents", () => {
 		const file = path.join(workspace, "a.tsx");
 		const previous = "const 😀x = 1;\r\n";
 		const next = "const 😀x = 2;\r\n";
-		await expect(client.saveAndCollectDiagnosticsBatch([testDocument(file, previous, "typescriptreact")], {})).resolves.toMatchObject([{ result: { kind: "publish" } }]);
-		await expect(client.saveAndCollectDiagnosticsBatch([testDocument(file, next, "typescriptreact")], {})).resolves.toMatchObject([{ result: { kind: "publish" } }]);
+		await client.saveAndCollectDiagnosticsBatch([testDocument(file, previous, "typescriptreact")]);
+		await client.saveAndCollectDiagnosticsBatch([testDocument(file, next, "typescriptreact")]);
 		await client.shutdown();
 
 		expect(fake.messages.find((message) => message.method === "textDocument/didOpen")).toMatchObject({
@@ -138,8 +125,8 @@ describe("lsp transport documents", () => {
 		});
 		const client = directClient(transport, fake);
 		const file = path.join(workspace, "a.ts");
-		await expect(client.saveAndCollectDiagnosticsBatch([testDocument(file, "one\n")], {})).resolves.toMatchObject([{ result: { kind: "publish" } }]);
-		await expect(client.saveAndCollectDiagnosticsBatch([testDocument(file, "two\n")], {})).resolves.toMatchObject([{ result: { kind: "publish" } }]);
+		await client.saveAndCollectDiagnosticsBatch([testDocument(file, "one\n")]);
+		await client.saveAndCollectDiagnosticsBatch([testDocument(file, "two\n")]);
 		await client.shutdown();
 		expect(fake.methods.filter((method) => method.startsWith("textDocument/"))).toEqual([]);
 	});

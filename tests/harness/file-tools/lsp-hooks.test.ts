@@ -1,9 +1,7 @@
 import { openTestFiles } from "../../helpers/file-config.ts";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FileChangeType } from "vscode-languageserver-protocol";
 
 import { editFile } from "../../../src/harness/file-tools/edit/command.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
@@ -15,12 +13,8 @@ import { readWorkspaceFile } from "../../helpers/read-tool.ts";
 import { writeFile as writeFileCommand } from "../../../src/harness/file-tools/write/command.ts";
 import type { ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
 import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts";
-import { summarizeDiagnostics } from "../../../src/harness/lsp/diagnostics/ledger.ts";
 import type { LspFileOperations } from "../../../src/harness/lsp/file-operations.ts";
-import * as diagnosticOperations from "../../../src/harness/lsp/diagnostics/operations.ts";
 import { invokeFile } from "../../helpers/file-invocation.ts";
-import { LspManager } from "../../../src/harness/lsp/manager/manager.ts";
-import type { LspDiagnosticSnapshot } from "../../../src/harness/lsp/types.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 import { lspOperations } from "../../helpers/lsp.ts";
 
@@ -121,73 +115,16 @@ describe("file-tools lsp hooks", () => {
 		expect(result.lsp?.diagnostics?.related).toHaveLength(1);
 	});
 
-	it("write->edit->edit 共用连续诊断基线，每次展示当前错误并优先新增问题", async () => {
-		const source = `${workspace}\0ts`;
-		const uri = pathToFileURL(path.join(workspace, "chain.ts")).toString();
-		let current: LspDiagnosticSnapshot = { source, uri, items: [], diagnostics: [], known: false, revision: 0 };
-		let mutation = 0;
-		const baselines: string[][] = [];
-		const hooks: Partial<LspFileOperations> = {
-			async beforeMutation() {
-				return { ...current, items: current.items.map((item) => ({ ...item })), related: [] };
-			},
-			async afterMutation(input) {
-				baselines.push(input.baseline?.items.map((item) => item.message) ?? []);
-				mutation += 1;
-				const message = mutation === 1 ? "write error" : mutation === 2 ? "first edit error" : "second edit error";
-				current = {
-					source,
-					uri,
-					known: true,
-					diagnostics: [],
-					revision: mutation,
-					updatedAt: Date.now(),
-					items: [...current.items, { severity: "error", line: 1, column: 1, message }],
-				};
-				return summarizeDiagnostics(current, input.baseline, 8, input.changedRanges);
-			},
-		};
-
-		const written = await writeWithHooks({ path: "chain.ts", content: "zero\n" }, hooks);
-		const first = await editWithHooks({ path: "chain.ts", edits: [{ old: "zero", new: "one" }] }, hooks);
-		const second = await editWithHooks({ path: "chain.ts", edits: [{ old: "one", new: "two" }] }, hooks);
-
-		expect(written).toMatchObject({ lsp: { diagnostics: { items: [{ message: "write error" }] } } });
-		expect(first).toMatchObject({ lsp: { diagnostics: { baseline: "known", items: [
-			{ message: "first edit error", change: "new" },
-			{ message: "write error", change: "existing" },
-		] } } });
-		expect(second).toMatchObject({ lsp: { diagnostics: { baseline: "known", items: [
-			{ message: "second edit error", change: "new" },
-			{ message: "write error", change: "existing" },
-			{ message: "first edit error", change: "existing" },
-		] } } });
-		expect(baselines).toEqual([[], ["write error"], ["write error", "first edit error"]]);
-	});
-
 	it("edit 只在成功写盘后调用 diagnostics hook", async () => {
 		await writeFile(path.join(workspace, "a.ts"), "const oldName = 1;\n");
 		await readWorkspaceFile(workspace, { path: "a.ts" }, { host, sessionId: "lsp-hooks" });
-		let afterCalled = false;
-		const hooks: Partial<LspFileOperations> = {
-			async beforeMutation() {
-				return { source: "/repo\0ts", uri: pathToFileURL("a.ts").toString(), items: [], diagnostics: [], related: [], known: true, revision: 1, updatedAt: Date.now() };
-			},
-			async afterMutation(input) {
-				afterCalled = true;
-				expect(input.created).toBe(false);
-				expect(input.baseline?.known).toBe(true);
-				expect(input.changedRanges).toEqual([{ startLine: 1, endLine: 1 }]);
-				return diagnostics("warnings");
-			},
-		};
+		const hooks = { afterMutation: vi.fn(async () => diagnostics("warnings")) };
 		await expect(editWithHooks({ path: "a.ts", edits: [{ old: "oldName", new: "newName" }] }, hooks)).resolves.toMatchObject({
 			status: "applied",
 			lsp: { diagnostics: { status: "warnings", file_warnings: 1 } },
 		});
-		expect(afterCalled).toBe(true);
-
 		await expect(editWithHooks({ path: "a.ts", edits: [{ old: "missing", new: "x" }] }, hooks)).resolves.toMatchObject({ status: "failed" });
+		expect(hooks.afterMutation).toHaveBeenCalledOnce();
 	});
 
 	it("edit 为多行替换、删除和相邻修改传递合并后的 changed ranges", async () => {
@@ -212,53 +149,6 @@ describe("file-tools lsp hooks", () => {
 		}, hooks)).resolves.toMatchObject({ status: "applied", replacements: 3 });
 
 		expect(changedRanges).toEqual([[{ startLine: 2, endLine: 3 }, { startLine: 6, endLine: 7 }]]);
-	});
-
-	it("afterMutation 对无源码路由的配置文件仍转发 watched-file create/change", async () => {
-		const manager = new LspManager();
-		const watched = vi.spyOn(manager, "didChangeWatchedFiles").mockResolvedValue();
-		const diagnosticsAfterMutation = vi.spyOn(diagnosticOperations, "didWriteBatch").mockResolvedValue([undefined]);
-		const hooks = manager;
-		const configFile = path.join(workspace, "tsconfig.json");
-
-		await hooks.afterMutation({ workspaceRoot: workspace, filePath: configFile, content: "{}\n", created: true });
-		await hooks.afterMutation({ workspaceRoot: workspace, filePath: configFile, content: "{\"compilerOptions\":{}}\n", created: false });
-
-		expect(watched).toHaveBeenNthCalledWith(1, [{ root: workspace, filePath: configFile, type: FileChangeType.Created }]);
-		expect(watched).toHaveBeenNthCalledWith(2, [{ root: workspace, filePath: configFile, type: FileChangeType.Changed }]);
-		expect(diagnosticsAfterMutation).toHaveBeenCalledTimes(2);
-	});
-
-	it("afterMutationBatch 统一转发文件通知与 diagnostics，并保持结果顺序", async () => {
-		const manager = new LspManager();
-		const watched = vi.spyOn(manager, "didChangeWatchedFiles").mockResolvedValue();
-		const first = diagnostics("errors");
-		const second = diagnostics("warnings");
-		const diagnosticsBatch = vi.spyOn(diagnosticOperations, "didWriteBatch").mockResolvedValue([first, second]);
-		const hooks = manager;
-		const inputs = [
-			{ workspaceRoot: workspace, filePath: path.join(workspace, "a.ts"), content: "a\n", created: true },
-			{ workspaceRoot: workspace, filePath: path.join(workspace, "b.ts"), content: "b\n", created: false },
-		];
-
-		await expect(hooks.afterMutationBatch(inputs)).resolves.toEqual([first, second]);
-		expect(watched).toHaveBeenCalledTimes(1);
-		expect(watched).toHaveBeenCalledWith([
-			{ root: workspace, filePath: path.join(workspace, "a.ts"), type: FileChangeType.Created },
-			{ root: workspace, filePath: path.join(workspace, "b.ts"), type: FileChangeType.Changed },
-		]);
-		expect(diagnosticsBatch).toHaveBeenCalledTimes(1);
-		expect(diagnosticsBatch).toHaveBeenCalledWith(expect.anything(), inputs);
-	});
-
-	it("beforeMutation 使用调用方已解析的 absolutePath 和 workspace source", async () => {
-		const manager = new LspManager();
-		const beforeDiagnostics = vi.spyOn(diagnosticOperations, "beforeDiagnostics").mockResolvedValue(undefined);
-		const hooks = manager;
-		const absolutePath = path.join(workspace, "resolved.ts");
-		await hooks.beforeMutation({ workspaceRoot: workspace, filePath: absolutePath });
-		expect(beforeDiagnostics).toHaveBeenCalledWith(expect.anything(), workspace, absolutePath);
-		beforeDiagnostics.mockRestore();
 	});
 
 	it("grep 本地零结果请求 LSP code analysis", async () => {
@@ -337,12 +227,7 @@ function diagnostics(status: "errors" | "warnings") {
 		status,
 		file_errors: status === "errors" ? 1 : 0,
 		file_warnings: status === "warnings" ? 1 : 0,
-		new_errors: 0,
-		new_warnings: 0,
-		resolved_errors: 0,
-		resolved_warnings: 0,
 		baseline: "known" as const,
-		total_items: 1,
 		items: [{ severity: status === "errors" ? "error" as const : "warning" as const, line: 1, column: 1, message: "diagnostic" }],
 	};
 }

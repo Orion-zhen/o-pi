@@ -1,8 +1,3 @@
-import type { CodeRelation } from "./relation-types.ts";
-import type { TreeSitterLanguage } from "../syntax-tree/grammars.ts";
-
-export type CodeLanguage = TreeSitterLanguage | "text";
-
 /** 行范围为 1-based inclusive，字节范围为 UTF-8 [startByte, endByte)。 */
 export interface SourceRange {
 	startLine: number;
@@ -39,7 +34,7 @@ export interface CodeAnalysisInput {
 	readonly signal?: AbortSignal;
 	load(path: string): Promise<CodeDocument | undefined>;
 	/** 复用调用方的有界语法缓存，不触发额外文件读取。 */
-	syntax(document: CodeDocument, signal?: AbortSignal): Promise<AnalyzedFileIndex>;
+	syntax(document: CodeDocument, signal?: AbortSignal): Promise<SyntaxFileIndex>;
 }
 
 interface CodeAnalysisPreparationInput {
@@ -83,7 +78,6 @@ export interface CodeFileAnalysis {
 /** 按目标保留结果，关系在整次查询内归一化。用户取消时返回 undefined。 */
 export interface CodeAnalysis {
 	readonly results: readonly CodeFileAnalysis[];
-	readonly relations: readonly CodeRelation[];
 }
 
 export type AnalyzeCode = (input: CodeAnalysisInput) => Promise<CodeAnalysis | undefined>;
@@ -145,18 +139,31 @@ interface CodeUnitBase extends SourceRange {
 	relationStatus?: CodeRelationStatus;
 }
 
-/** 源码区域与语义符号分开保存。组合后顶层范围仍优先采用有效的 LSP 符号范围。 */
-export type IndexedCodeUnit = CodeUnitBase & (
-	| { syntax: CodeSyntaxStructure; symbol?: CodeSymbolStructure }
-	| { symbol: CodeSymbolStructure; syntax?: CodeSyntaxStructure }
-);
+export interface SyntaxCodeUnit extends CodeUnitBase {
+	syntax: CodeSyntaxStructure;
+	signature: string;
+	declarationEndByte: number;
+}
+
+export interface SymbolCodeUnit extends CodeUnitBase {
+	symbol: CodeSymbolStructure;
+	name: string;
+}
+
+/** 合并后保留两种来源，有效的 LSP 符号范围优先。 */
+export type IndexedCodeUnit =
+	| (SyntaxCodeUnit & { symbol?: CodeSymbolStructure })
+	| (SymbolCodeUnit & { syntax?: CodeSyntaxStructure });
 
 export interface AnalyzedFileIndex {
-	path: string;
-	language: CodeLanguage;
-	status: "parsed" | "unsupported" | "error";
-	units: IndexedCodeUnit[];
+	readonly path: string;
+	readonly status: "parsed" | "unsupported" | "error";
+	readonly units: readonly IndexedCodeUnit[];
 	/** 仅语法分析提供，缺失不代表语法无错。 */
-	parseErrors?: readonly SourceRange[];
-	callSites?: readonly CodeCallSite[];
+	readonly parseErrors?: readonly SourceRange[];
+	readonly callSites?: readonly CodeCallSite[];
+}
+
+export interface SyntaxFileIndex extends AnalyzedFileIndex {
+	readonly units: readonly SyntaxCodeUnit[];
 }

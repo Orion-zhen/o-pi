@@ -1,0 +1,92 @@
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { WorkspaceSite } from "../../workspace/site.ts";
+import type { FilesystemMount, FilesystemPathAccess } from "../../filesystem/contracts/access.ts";
+import { parseSkillPath } from "../../skill-context/resources.ts";
+import { SkillBranchState } from "../../skill-context/state.ts";
+import type { FileToolsHostOpenOptions } from "../runtime/host.ts";
+import type { ObservationEntry } from "../runtime/observation-store.ts";
+import { fail, isFailed, type ToolOutcome } from "../shared/result.ts";
+import type { FileCall, FileOutcome } from "./calls.ts";
+import type { FileMutation } from "./local-tools.ts";
+
+export interface FileEndpoint {
+	execute<C extends FileCall>(call: C, options: FileToolsHostOpenOptions & { pathAccess: FilesystemPathAccess }, mutation?: FileMutation): Promise<FileOutcome<C>>;
+	sessionObservations(session: string): readonly ObservationEntry[] | Promise<readonly ObservationEntry[]>;
+	restoreSession(session: string, entries: readonly ObservationEntry[]): void | Promise<void>;
+	dispose(): void | Promise<void>;
+}
+
+export interface WorkspaceEndpoint extends FileEndpoint {
+	batches: {
+		capture(ids: string[]): void | Promise<void>;
+		started(id: string): void | Promise<void>;
+		ended(id: string): void | Promise<void>;
+	};
+	mayTrackMutation(session: string): boolean;
+	beginMutation(id: string, options: FileToolsHostOpenOptions): Promise<boolean>;
+	endMutation(id: string, finished: boolean): Promise<void>;
+}
+
+export interface FileSite<T extends FileEndpoint = FileEndpoint> {
+	host: T;
+	location: WorkspaceSite;
+}
+
+type Route = { site: FileSite; mount?: FilesystemMount & { key: string } };
+
+/** 普通路径属于工作区。技能路径属于本分支已加载的原件。 */
+export class FileRoutes {
+	private readonly branch = new SkillBranchState();
+	private readonly approved = new WeakMap<object, { path: string; cwd: string; key: string | undefined }>();
+
+	constructor(readonly workspace: FileSite<WorkspaceEndpoint>, readonly personal: FileSite | undefined, private readonly projectId?: string) {}
+
+	skillSite(sourceId: string | undefined, isTrusted: () => boolean): FileSite | undefined {
+		return sourceId === undefined ? this.personal : sourceId === this.projectId && isTrusted() ? this.workspace : undefined;
+	}
+
+	private resolve(ctx: ExtensionContext, path: string): ToolOutcome<Route> {
+		if (!path.startsWith("skill://")) return { site: this.workspace };
+		const locator = parseSkillPath(path);
+		if (locator.kind === "error") return fail("INVALID_PATH", locator.message, { path });
+		const skill = this.branch.read(ctx.sessionManager).get(locator.skillName);
+		const denied = () => fail("ACCESS_DENIED", "Mounted path is not authorized.", { path });
+		if (!skill) return denied();
+		const site = this.skillSite(skill.sourceId, () => ctx.isProjectTrusted());
+		if (!site) return denied();
+		return { site, mount: { logicalRoot: `skill://${skill.name}`, nativeRoot: skill.root, key: JSON.stringify([skill.sourceId, skill.root]) } };
+	}
+
+	inspect(ctx: ExtensionContext, input: { path: string }) {
+		const { path } = input;
+		const route = this.resolve(ctx, path);
+		if (isFailed(route)) return route;
+		const site = route.site.location, cwd = site.cwd(ctx), key = route.mount?.key;
+		return { site, cwd, key, approve: () => this.approved.set(input, { path, cwd, key }) };
+	}
+
+	resolveCall(ctx: ExtensionContext, [tool, input]: FileCall) {
+		const paths = typeof input.path === "string" ? [input.path] : input.path ?? [];
+		const approved = this.approved.get(input);
+		if (approved && approved.path !== input.path) return fail("ACCESS_DENIED", "File path changed after approval.", { path: approved.path });
+		const mounts: FilesystemMount[] = [];
+		let target: FileSite | undefined;
+		const search = tool === "find" || tool === "grep";
+		for (const path of paths) {
+			const locator = search && path.startsWith("skill://") ? path.split("/", 3).join("/") : path;
+			const route = this.resolve(ctx, locator);
+			if (isFailed(route)) {
+				// 搜索按范围报告错误。未授权的技能不挂载，也不参与端点选择。
+				if (search) continue;
+				return route;
+			}
+			if (approved && approved.key !== route.mount?.key) return fail("ACCESS_DENIED", "Skill mount changed after approval.", { path });
+			if (target && target !== route.site) return fail("INVALID_OPERATION", "Search resources on different filesystems in separate calls.");
+			target = route.site;
+			if (route.mount) mounts.push(route.mount);
+		}
+		const site = target ?? this.workspace, cwd = site.location.cwd(ctx);
+		if (approved && approved.cwd !== cwd) return fail("ACCESS_DENIED", "File path changed after approval.", { path: approved.path });
+		return { host: site.host, cwd, pathAccess: { mounts, managedSchemes: ["skill"] } };
+	}
+}

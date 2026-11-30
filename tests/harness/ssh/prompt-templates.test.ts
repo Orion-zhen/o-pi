@@ -2,7 +2,7 @@ import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { expandPromptTemplate, loadPromptTemplates } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/prompt-templates.js";
-import { createSshSession } from "../../../src/harness/extensions/ssh-workspace.ts";
+import { createSshSession } from "../../../src/harness/ssh/extension-session.ts";
 import agentsPrompts from "../../../src/harness/extensions/agents-prompts.ts";
 import { openSshWorkspace } from "../../../src/harness/ssh/workspace.ts";
 import { registerExtension } from "../../helpers/extension.ts";

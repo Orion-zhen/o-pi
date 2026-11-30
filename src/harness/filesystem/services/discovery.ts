@@ -97,7 +97,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 			? await this.prepareFile(root, options, selector)
 			: await this.prepareDirectory(root, options, selector);
 		if (!source.ok) return source;
-		return fsSuccess(new NativeDiscovery(this.dependencies, root, options, mode, selector, source.value));
+		return fsSuccess(new NativeDiscovery(this.dependencies, root, options, mode, selector).iterate(source.value));
 	}
 
 	private async prepareFile(
@@ -109,16 +109,15 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		if (!identity.ok) return identity;
 		const relativePath = this.dependencies.namespace.bridge.pathApi.basename(identity.value.lexicalPath);
 		if (selector !== undefined && !selector.matches(relativePath, "file")) return fsSuccess({ type: "events", events: [] });
-		if (options.maxEntries === 0) {
-			return fsSuccess({ type: "events", events: [{ type: "skip", path: root.displayPath, reason: "entry-limit", kind: "file" }] });
+		if (options.entryBudget.remaining === 0) {
+			return fsSuccess({ type: "events", events: [{ type: "skip", path: root.displayPath, reason: "entry-limit" }] });
 		}
 		const visibility = await this.dependencies.visibility.evaluate(root, "search");
 		if (!visibility.ok) return visibility;
 		const metadata = await this.metadata.stat(root);
 		if (!metadata.ok) return metadata;
 		const event: DiscoveryEntryEvent = {
-			type: "entry", ref: root, relativePath, depth: 0,
-			snapshot: toFileSnapshot(metadata.value), visibility: visibility.value,
+			type: "entry", ref: root, relativePath, snapshot: toFileSnapshot(metadata.value),
 		};
 		return fsSuccess({ type: "events", events: [event] });
 	}
@@ -137,7 +136,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		if (start.value === undefined) return fsSuccess({ type: "events", events: [] });
 		if ("type" in start.value) return fsSuccess({ type: "events", events: [start.value] });
 		if (options.maxDepth !== undefined && start.value.depthOffset > options.maxDepth) {
-			return fsSuccess({ type: "events", events: [{ type: "skip", path: start.value.root.displayPath, reason: "depth-limit", kind: "directory" }] });
+			return fsSuccess({ type: "events", events: [{ type: "skip", path: start.value.root.displayPath, reason: "depth-limit" }] });
 		}
 		const visibility = await this.dependencies.visibility.evaluate(start.value.root, "search");
 		if (!visibility.ok) return visibility;
@@ -157,7 +156,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 				return child;
 			}
 			if (child.value.ref.kind === "symlink") {
-				return fsSuccess({ type: "skip", path: child.value.ref.displayPath, reason: "symlink", kind: "symlink" });
+				return fsSuccess({ type: "skip", path: child.value.ref.displayPath, reason: "symlink" });
 			}
 			if (child.value.ref.kind !== "directory") return fsSuccess(undefined);
 			current = child.value.ref;
@@ -166,47 +165,22 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 	}
 }
 
-/** 每次发现只拥有一个单次流和扫描预算，关闭不会影响同一租约中的其他发现。 */
-class NativeDiscovery implements PathDiscovery {
-	private stopped = false;
-	private scannedEntries = 0;
-
+class NativeDiscovery {
 	constructor(
 		private readonly dependencies: DiscoveryDependencies,
 		private readonly root: DiscoveryRoot,
 		private readonly options: DiscoveryOptions,
 		private readonly mode: DiscoveryMode,
 		private readonly selector: GlobSelector | undefined,
-		private readonly source: DiscoverySource,
 	) {}
 
-	[Symbol.asyncIterator](): AsyncIterator<PathDiscoveryEvent> {
-		return this.iterate();
-	}
-
-	async close(): Promise<void> {
-		this.stopped = true;
-	}
-
-	private async *iterate(): AsyncGenerator<PathDiscoveryEvent> {
-		try {
-			if (this.stopped) return;
-			if (this.dependencies.context.signal.aborted) {
-				yield abortedEvent(this.root.displayPath);
-				return;
-			}
-			if (this.source.type === "events") {
-				for (const event of this.source.events) {
-					if (this.stopped) return;
-					yield event;
-				}
-			} else {
-				const { start, entries, bypassVisibility } = this.source;
-				yield* this.walkBreadthFirst(start, entries, bypassVisibility);
-			}
-		} finally {
-			await this.close();
+	async *iterate(source: DiscoverySource): AsyncGenerator<PathDiscoveryEvent> {
+		if (this.dependencies.context.signal.aborted) {
+			yield abortedEvent(this.root.displayPath);
+			return;
 		}
+		if (source.type === "events") yield* source.events;
+		else yield* this.walkBreadthFirst(source.start, source.entries, source.bypassVisibility);
 	}
 
 	private async *walkBreadthFirst(
@@ -215,99 +189,88 @@ class NativeDiscovery implements PathDiscovery {
 		bypassVisibility: boolean,
 	): AsyncGenerator<PathDiscoveryEvent> {
 		let nextLevel: DirectoryStart[] = [];
-		yield* this.walkDirectory(root.root, entries, root.depthOffset + 1, root.relativePrefix, bypassVisibility, nextLevel);
+		if ((yield* this.walkDirectory(root, entries, bypassVisibility, nextLevel)) === "stop") return;
 		while (nextLevel.length > 0) {
 			const level = nextLevel;
 			nextLevel = [];
 			// 队列只保存目录引用，出队时按小批次读取，避免缓存整层目录的条目。
 			for (let start = 0; start < level.length; start += DIRECTORY_ENTRY_CONCURRENCY) {
-				if (this.stopped) return;
 				const batch = await Promise.all(level.slice(start, start + DIRECTORY_ENTRY_CONCURRENCY).map(async (directory) => ({
 					directory, entries: await readDirectory(this.dependencies, directory.root, bypassVisibility),
 				})));
 				for (const { directory, entries: children } of batch) {
-					if (this.stopped) return;
 					if (!children.ok) {
-						if (children.error.code === "aborted") this.stopped = true;
 						yield { type: "error", path: directory.root.displayPath, error: children.error };
+						if (children.error.code === "aborted") return;
 						continue;
 					}
-					yield* this.walkDirectory(
-						directory.root, children.value, directory.depthOffset + 1, directory.relativePrefix, bypassVisibility, nextLevel,
-					);
+					if ((yield* this.walkDirectory(directory, children.value, bypassVisibility, nextLevel)) === "stop") return;
 				}
 			}
 		}
 	}
 
 	private async *walkDirectory(
-		directory: DirectoryRef,
+		{ root: directory, depthOffset, relativePrefix }: DirectoryStart,
 		entries: readonly NativeDirectoryEntry[],
-		depth: number,
-		relativeDirectory: string,
 		bypassVisibility: boolean,
 		nextLevel: DirectoryStart[],
-	): AsyncGenerator<PathDiscoveryEvent> {
+	): AsyncGenerator<PathDiscoveryEvent, "stop" | void> {
+		const depth = depthOffset + 1;
 		if (this.options.maxDepth !== undefined && depth > this.options.maxDepth) {
-			if (entries.length > 0) yield { type: "skip", path: directory.displayPath, reason: "depth-limit", kind: "directory" };
+			if (entries.length > 0) yield { type: "skip", path: directory.displayPath, reason: "depth-limit" };
 			return;
 		}
+		const { entryBudget } = this.options;
 		const sorted = [...entries].sort((left, right) => compareLogicalPath(left.name, right.name));
 		for (let start = 0; start < sorted.length;) {
-			if (this.stopped) return;
 			if (this.dependencies.context.signal.aborted) {
-				this.stopped = true;
 				yield abortedEvent(directory.displayPath);
-				return;
+				return "stop";
 			}
-			const batchSize = this.options.maxEntries === undefined ? DIRECTORY_ENTRY_CONCURRENCY
-				: Math.max(1, Math.min(DIRECTORY_ENTRY_CONCURRENCY, this.options.maxEntries - this.scannedEntries));
+			const batchSize = Math.max(1, Math.min(DIRECTORY_ENTRY_CONCURRENCY, entryBudget.remaining));
 			const batch = await Promise.all(sorted.slice(start, start + batchSize).map(async (entry) => ({
 				entry, prepared: await this.prepareChild(directory, entry, bypassVisibility),
 			})));
 			start += batchSize;
 			for (const { entry, prepared } of batch) {
-				if (this.stopped) return;
 				if (this.dependencies.context.signal.aborted) {
-					this.stopped = true;
 					yield abortedEvent(directory.displayPath);
-					return;
+					return "stop";
 				}
 				if (prepared.type === "error" && prepared.stage === "resolve" && prepared.error.code === "blocked") {
-					yield { type: "skip", path: prepared.error.path ?? entry.name, reason: "blocked", kind: entry.kind };
+					yield { type: "skip", path: prepared.error.path ?? entry.name, reason: "blocked" };
 					continue;
 				}
 				// 受阻条目不计入扫描预算，glob 未命中的条目仍消耗预算。
-				if (this.options.maxEntries !== undefined && this.scannedEntries >= this.options.maxEntries) {
-					this.stopped = true;
-					yield { type: "skip", path: directory.displayPath, reason: "entry-limit", kind: "directory" };
-					return;
+				if (entryBudget.remaining === 0) {
+					yield { type: "skip", path: directory.displayPath, reason: "entry-limit" };
+					return "stop";
 				}
-				this.scannedEntries += 1;
+				entryBudget.remaining -= 1;
 				if (prepared.type === "error") {
-					if (prepared.error.code === "aborted") this.stopped = true;
-					yield { type: "error", path: prepared.error.path ?? entry.name, error: prepared.error,
-						...(prepared.stage === "resolve" ? { kind: entry.kind } : {}) };
+					yield { type: "error", path: prepared.error.path ?? entry.name, error: prepared.error };
+					if (prepared.error.code === "aborted") return "stop";
 					continue;
 				}
 				if (prepared.type === "symlink") {
-					yield { type: "skip", path: prepared.ref.displayPath, reason: "symlink", kind: "symlink" };
+					yield { type: "skip", path: prepared.ref.displayPath, reason: "symlink" };
 					continue;
 				}
 				const { child, visibility } = prepared;
 				const ref = child.ref;
-				const relativePath = relativeDirectory === "" ? entry.name : `${relativeDirectory}/${entry.name}`;
+				const relativePath = relativePrefix === "" ? entry.name : `${relativePrefix}/${entry.name}`;
 				if (visibility.ignored) {
-					yield { type: "skip", path: ref.displayPath, reason: "ignored", kind: ref.kind };
+					yield { type: "skip", path: ref.displayPath, reason: "ignored" };
 					if (ref.kind !== "directory" || visibility.prune) continue;
 				} else if (ref.kind === "file" || ref.kind === "directory") {
 					const selectedPath = child.type === "snapshot" && this.root.kind === "directory"
 						? this.dependencies.namespace.paths.relative(this.root, ref) : relativePath;
 					if (selectedPath === undefined) {
-						yield { type: "error", path: ref.displayPath, kind: ref.kind,
+						yield { type: "error", path: ref.displayPath,
 							error: { code: "invalid-path", message: "Discovered path is outside its root.", path: ref.displayPath } };
 					} else if (this.selector === undefined || this.selector.matches(selectedPath, ref.kind)) {
-						const event: PathDiscoveryEntryEvent = { type: "entry", ref, relativePath: selectedPath, depth, visibility };
+						const event: PathDiscoveryEntryEvent = { type: "entry", ref, relativePath: selectedPath };
 						const selected: PathDiscoveryEntryEvent | DiscoveryEntryEvent = child.type === "snapshot"
 							? { ...event, snapshot: child.snapshot } : event;
 						yield selected;
@@ -334,8 +297,7 @@ class NativeDiscovery implements PathDiscovery {
 	private async resolveChild(directory: DirectoryRef, entry: NativeDirectoryEntry): Promise<FsResult<DiscoveryChild>> {
 		const bridge = this.dependencies.namespace.bridge;
 		if (this.mode === "paths" && (entry.kind === "file" || entry.kind === "directory")) {
-			const projected = entry.kind === "file" ? bridge.projectListedChild(directory, entry.name, "file")
-				: bridge.projectListedChild(directory, entry.name, "directory");
+			const projected = bridge.projectListedChild(directory, entry.name, entry.kind);
 			return projected.ok ? fsSuccess({ type: "path", ref: projected.value }) : projected;
 		}
 		const resolved = await bridge.resolveChild(directory, entry.name);

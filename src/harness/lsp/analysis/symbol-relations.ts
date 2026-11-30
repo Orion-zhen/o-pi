@@ -1,7 +1,7 @@
 import pLimit from "p-limit";
 import type { CallHierarchyItem, Position } from "vscode-languageserver-protocol";
 import type { CodeAnalysisStatus, CodeRelationStatus, IndexedCodeUnit } from "../../code-index/types.ts";
-import type { CodeCallRelation, CodeRelation, CodeRelationTarget } from "../../code-index/relation-types.ts";
+import type { CodeCallRelation, CodeRelation } from "../../code-index/relation-types.ts";
 import type { LspDocumentSession } from "../client/document-session.ts";
 import { combinedStatus, type AnalysisRequests } from "./requests.ts";
 import { queryAnchor } from "../../code-index/units.ts";
@@ -45,7 +45,7 @@ export async function symbolRelations(session: LspDocumentSession, position: Pos
 		const target = locations.local(queryAnchor(unit), unit.id);
 		for (const reference of references.value) {
 			const site = await locations.location(reference.uri, reference.range);
-			if (site !== undefined) relations.push({ kind: "reference", source: "references", site, target });
+			if (site !== undefined) relations.push({ kind: "reference", site, target });
 		}
 	}
 	return {
@@ -66,16 +66,10 @@ async function hierarchyRelations(caller: CallHierarchyItem, target: CallHierarc
 		kind: "call" as const, source: "hierarchy" as const,
 		targets: [to],
 		status: to.status === "ok" && from !== undefined ? "ok" as const : "unavailable" as const,
-		resolution: ambiguous ? "ambiguous" as const : resolution([to]),
+		ambiguous,
 		...(from === undefined ? {} : { caller: from }),
 	};
 	if (sites.length === 0) return [base];
 	return sites.map((site) => site === undefined ? { ...base, status: "unavailable" } : { ...base, site });
-}
-
-export function resolution(targets: readonly CodeRelationTarget[]): CodeCallRelation["resolution"] {
-	if (targets.length > 1) return "ambiguous";
-	const target = targets[0];
-	return target?.status !== "ok" ? "unknown" : target.binding === "callable" ? "resolved" : "indirect";
 }
 

@@ -42,19 +42,21 @@ export async function executeBash(executable: string | undefined, command: strin
 }
 
 export function createModelShell(bashPath: string | undefined) {
-	const bash = createLocalBashOperations(bashPath === undefined ? undefined : { shellPath: bashPath });
-	const powershell = createLocalPowerShellOperations();
-	return async (call: ModelShellRequest, signal: AbortSignal, { output, update }: Reply) => {
-		const operations = call.shell === "bash" ? bash : powershell;
+	const shells = {
+		bash: createLocalBashOperations(bashPath === undefined ? undefined : { shellPath: bashPath }),
+		powershell: createLocalPowerShellOperations(),
+	};
+	return async (call: ModelShellRequest, signal: AbortSignal, { output, update, json }: Reply) => {
+		const shell = call?.shell;
+		if (shell !== "bash" && shell !== "powershell") throw new Error("Unknown model shell");
+		const operations = shells[shell];
 		const env = modelShellEnvironment(call.environment);
 		let sending: Promise<void> | undefined;
 		const emit = call.live ? (text: string) => {
 			// 上一份预览尚未写完时，下一次更新会从最新输出取样。
 			sending ??= output(Buffer.from(text)).then(update).finally(() => { sending = undefined; });
 		} : undefined;
-		const result = await runCapturedShell(call.limits, call.timeout, { temporary: true }, onData =>
-			operations.exec(call.command, call.cwd, { env, onData, signal, timeout: call.timeout }), emit);
-		await sending;
-		await output(Buffer.from(JSON.stringify(result)));
+		const result = await runCapturedShell({ ...call, env, operations }, { temporary: true }, signal, emit).finally(() => sending);
+		return json(result);
 	};
 }

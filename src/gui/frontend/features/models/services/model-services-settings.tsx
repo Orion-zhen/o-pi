@@ -2,9 +2,9 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Plus } from "lucide-react";
 import type { Query } from "../../../../shared/protocol/queries.ts";
-import { editModelsDocument } from "../../../../../harness/model-services/config-edits.ts";
+import { editModelsDocument, parseServiceDraft, serviceDraftChanged } from "./service-draft.ts";
 import { emptyModelsDocument } from "../../../../../harness/model-services/document.ts";
-import { modelsConfigIssues } from "../../../../../harness/model-services/validation.ts";
+import { createModelsValidator } from "../../../../../harness/model-services/validation.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import type { ModelServicesDocument } from "../../../../shared/config/model-services.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
@@ -16,7 +16,7 @@ import { SettingsHeading, SettingsSourceButton } from "@/forms/settings-controls
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { AddServiceItem } from "./add-service-item.tsx";
-import { parseServiceDraft, serviceDraftChanged } from "./service-draft.ts";
+import type { DraftProvider } from "./model-settings.ts";
 import { ServiceItem } from "./service-item.tsx";
 import { ModelApiChoicesContext } from "./service-fields.tsx";
 import type { CatalogQuery } from "./use-service-catalog.ts";
@@ -44,14 +44,13 @@ function ModelServicesEditor({ initial, query, send, disabled, sessionId, sessio
 	const addButton = useRef<HTMLButtonElement>(null);
 	const cancel = () => { setAdding(false); addButton.current?.focus(); };
 	const [expanded, setExpanded] = useState<string>();
-	const parsed = useMemo(() => parseServiceDraft(draft === "" && document.content === "" ? emptyModelsDocument : draft),
-		[draft, document.content]);
-	const issues = useMemo(() => parsed.value ? modelsConfigIssues(parsed.value, document.schema) : [], [parsed.value, document]);
-	const saved = useMemo(() => parseServiceDraft(document.content || emptyModelsDocument).value, [document.content]);
+	const validate = useMemo(() => createModelsValidator(document.schema), [document.schema]);
+	const saved = useMemo(() => parseServiceDraft(document.content || emptyModelsDocument, validate), [document.content, validate]);
+	const parsed = useMemo(() => draft === document.content ? saved : parseServiceDraft(draft, validate), [draft, document.content, saved, validate]);
 	const dirty = useMemo(() => draft !== document.content
-		&& (editor.sourceEdited || serviceDraftChanged(saved, parsed.value)), [document, draft, editor.sourceEdited, saved, parsed.value]);
+		&& (editor.sourceEdited || serviceDraftChanged(saved.value, parsed.value)), [document, draft, editor.sourceEdited, saved, parsed.value]);
 	const blocked = disabled || saving;
-	const invalid = !!parsed.error || issues.length > 0;
+	const invalid = !parsed.value;
 	const [sourceView, setSource] = useState(invalid);
 
 	async function save() {
@@ -62,7 +61,7 @@ function ModelServicesEditor({ initial, query, send, disabled, sessionId, sessio
 	}
 	function discard() {
 		editor.discard();
-		if (!saved || modelsConfigIssues(saved, document.schema).length > 0) setSource(true);
+		if (!saved.value) setSource(true);
 		setAdding(false);
 	}
 	function toggleSource() {
@@ -79,7 +78,8 @@ function ModelServicesEditor({ initial, query, send, disabled, sessionId, sessio
 		title: "模型服务", blocked: disabled,
 		plan: !dirty ? { state: "clean" } : invalid ? { state: "invalid" } : { state: "ready", save }, discard,
 	});
-	const providers = parsed.value?.providers ?? {};
+	// 只有通过校验的源码能进入表单。此后表单只会产生已知字段的编辑中间态。
+	const providers: Record<string, DraftProvider> = sourceView ? {} : parsed.document?.providers ?? {};
 	const services = Object.entries(providers);
 
 	return <section className="settings-module" aria-label="模型服务">
@@ -95,12 +95,12 @@ function ModelServicesEditor({ initial, query, send, disabled, sessionId, sessio
 				<div className="model-service-list"><AnimatePresence initial={false}>
 					{services.map(([id, config]) => <ServiceItem key={id} id={id} config={config} disabled={blocked}
 						open={expanded === id} setOpen={(open) => setExpanded(open ? id : undefined)}
-						savedConfig={saved?.providers[id]} sessionId={sessionId} sessionRevision={sessionRevision} sessionReady={sessionReady}
+						savedConfig={saved.document?.providers[id]} sessionId={sessionId} sessionRevision={sessionRevision} sessionReady={sessionReady}
 						query={query} changeDraft={editor.change} />)}
 				</AnimatePresence></div>
 				<Feedback message={!services.length && !adding ? "暂无服务" : ""} />
 			</>}
-			<Feedback message={[parsed.error, ...issues].filter(Boolean).join("\n")} tone="error" />
+			<Feedback message={parsed.error} tone="error" />
 		</ModelApiChoicesContext></div>
 	</section>;
 }

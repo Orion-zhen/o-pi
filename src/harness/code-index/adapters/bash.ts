@@ -1,7 +1,7 @@
-import { collectUnits, rawUnit, type UnitRules } from "./shared.ts";
+import { rawUnit } from "./shared.ts";
 import type { LanguageExtractor } from "./types.ts";
 
-const bashRules: UnitRules = {
+export const bashExtractor: LanguageExtractor = {
 	extract(node, scope) {
 		if (node.type !== "function_definition") return undefined;
 		const name = node.childForFieldName("name");
@@ -9,12 +9,6 @@ const bashRules: UnitRules = {
 			name, body: node.childForFieldName("body"), callable: node,
 		});
 	},
-	childScope(_node, _unit, current) { return current; },
-	isContainer() { return false; },
-};
-
-export const bashExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, bashRules, control),
 	call(node) {
 		const callee = node.type === "command" ? node.childForFieldName("name") : undefined;
 		if (callee == null) return undefined;

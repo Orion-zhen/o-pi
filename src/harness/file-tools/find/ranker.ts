@@ -4,7 +4,6 @@ import type { FindQueryPlan, FindQueryTerm } from "./query.ts";
 export interface RankedFindEntry {
 	readonly entry: FindEntry;
 	readonly score: number;
-	readonly positions: readonly number[];
 	readonly basenameMatches: number;
 	readonly span: number;
 	readonly branches: readonly number[];
@@ -73,7 +72,7 @@ export function createLimitedFindRanker(plan: FindQueryPlan, limit: number): Lim
 			return true;
 		},
 		result() {
-			return { ranked: totalMatches > limit ? coverBranches(ranked, branches) : [...ranked], totalMatches };
+			return { ranked: totalMatches > limit && branches.size > 0 ? coverBranches(ranked, branches) : [...ranked], totalMatches };
 		},
 	};
 }
@@ -100,7 +99,6 @@ function rankEntry(entry: FindEntry, plan: CompiledFindQueryPlan): RankedFindEnt
 	return {
 		entry,
 		score,
-		positions: sortedPositions,
 		basenameMatches: sortedPositions.filter((position) => position >= basenameStart).length,
 		span: matchSpan(sortedPositions),
 		branches,

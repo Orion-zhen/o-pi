@@ -1,6 +1,7 @@
 import type { FileToolLimits } from "../limits.ts";
 import type { ContentVersion, TextContent } from "../../filesystem/contracts/content.ts";
 import type { MutationSnapshot } from "../../filesystem/contracts/mutation.ts";
+import { decodeText } from "../../filesystem/services/text.ts";
 import type { FileRef, TargetRef } from "../../filesystem/contracts/path.ts";
 import { FileSystemError, type FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
@@ -11,7 +12,7 @@ import {
 	type MutationDiagnosticsSource,
 } from "../shared/mutation-diagnostics.ts";
 import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from "../shared/result.ts";
-import type { TextDiffGenerator } from "../shared/text-diff.ts";
+import { normalizeDiffText, type TextDiffGenerator } from "../shared/text-diff.ts";
 import { validateReplacements } from "./validation.ts";
 import type { EditLineRange, EditParams, EditPreviewSuccess, EditReplacement, EditSuccess } from "./types.ts";
 
@@ -61,8 +62,7 @@ export async function editFile(params: EditParams, context: EditCommandContext):
 		target,
 		{
 			createParents: false,
-			maxSnapshotBytes: context.limits.edit_max_file_bytes,
-			maxOutputBytes: context.limits.edit_max_file_bytes,
+			maxBytes: context.limits.edit_max_file_bytes,
 		},
 		async (snapshot) => {
 			const file = validateSnapshot(snapshot, target, context);
@@ -107,12 +107,7 @@ export async function editFile(params: EditParams, context: EditCommandContext):
 export async function previewEdit(params: EditParams, context: EditPreviewContext): Promise<ToolOutcome<EditPreviewSuccess>> {
 	const file = await resolveEditFile(params.path, context.filesystem);
 	if (isFailed(file)) return file;
-	const loaded = await context.filesystem.content.readBytes(
-		file,
-		{ maxBytes: context.limits.edit_max_file_bytes },
-	);
-	if (!loaded.ok) return mapFsError(loaded.error, { notFound: "file" });
-	const decoded = context.filesystem.content.decodeText(loaded.value, file.displayPath);
+	const decoded = await context.filesystem.content.readText(file, { maxBytes: context.limits.edit_max_file_bytes });
 	if (!decoded.ok) return mapFsError(decoded.error, { notFound: "file" });
 	const prepared = await prepareEdit(decoded.value, file.displayPath, params.edits, context);
 	return isFailed(prepared) ? prepared : prepared.preview;
@@ -129,7 +124,7 @@ async function prepareEdit(
 	if (isFailed(updated)) return updated;
 	const outputError = validateTextSize(updated.text, file.hasBom, path, context.limits.edit_max_file_bytes);
 	if (outputError !== undefined) return outputError;
-	const rendered = await context.diff(normalizeLineEndings(file.text), normalizeLineEndings(updated.text));
+	const rendered = await context.diff(normalizeDiffText(file.text), normalizeDiffText(updated.text));
 	return {
 		file,
 		updatedText: updated.text,
@@ -173,10 +168,7 @@ function validateSnapshot(
 	context: EditCommandContext,
 ): ToolOutcome<TextContent> {
 	if (!snapshot.exists) return fail("FILE_NOT_FOUND", "File does not exist.", { path: target.displayPath });
-	const file = context.filesystem.content.decodeText(
-		{ bytes: snapshot.bytes, hash: snapshot.hash, sizeBytes: snapshot.sizeBytes },
-		target.displayPath,
-	);
+	const file = decodeText(snapshot, target.displayPath);
 	if (!file.ok) return mapFsError(file.error, { notFound: "file" });
 	const expected = context.observation.get(target);
 	if (expected === undefined) {
@@ -260,10 +252,6 @@ function appendChangedRange(ranges: EditLineRange[], startLine: number, endLine:
 		return;
 	}
 	previous.endLine = Math.max(previous.endLine, endLine);
-}
-
-function normalizeLineEndings(text: string): string {
-	return text.replace(/\r\n/gu, "\n").replace(/\r/gu, "\n");
 }
 
 function mapMutationError(error: Parameters<typeof mapFsError>[0]): FailedResult {

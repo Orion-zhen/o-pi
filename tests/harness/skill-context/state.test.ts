@@ -5,7 +5,7 @@ import { SKILL_CONTEXT_ENTRY, type SkillLoadEntry } from "../../../src/harness/s
 
 function load(name: string, root: string): SkillLoadEntry {
 	return { name, root, path: `${root}/SKILL.md`, contentHash: root,
-		scope: "project", loadedBy: "manual", loadedAt: "2026-01-01T00:00:00Z" };
+		scope: "project", loadedBy: "manual" };
 }
 
 it("技能授权随加载、重新加载、分支切换和新会话更新", () => {

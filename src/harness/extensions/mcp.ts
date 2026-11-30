@@ -1,4 +1,4 @@
-import { createMcpExtension, getAgentDir, type ExtensionFactory, type McpExtensionOptions, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import { createMcpExtension, getAgentDir, type ExtensionContext, type ExtensionFactory, type McpExtensionOptions, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { mcpNamespace } from "@earendil-works/pi-mcp";
 import { loadMcpConfig } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
 import { isSearchableTool, pendingMcpNamespaces } from "../tool-search/loadout.ts";
@@ -23,14 +23,22 @@ function serverSummary(tools: readonly ToolInfo[]): string {
 }
 
 /** 三端复用原生 MCP，仅接管发现入口和模型可见摘要。 */
-export function createModeMcpExtension(options: McpExtensionOptions = {}): ExtensionFactory {
+export interface WorkspaceMcp extends Omit<McpExtensionOptions, "loadConfig"> {
+	loadConfig(ctx: ExtensionContext): ReturnType<typeof sessionMcpConfig> | Promise<ReturnType<typeof sessionMcpConfig>>;
+}
+
+export function createModeMcpExtension(options: WorkspaceMcp): ExtensionFactory {
 	return (pi) => {
 		// 首轮不会等间接工具连接。记录配置中仍未发布工具的服务，搜索时由 SDK 等待。
 		const undiscovered = new Set<string>();
+		let loaded: ReturnType<typeof sessionMcpConfig>;
+		pi.on("session_start", async (_event, ctx) => {
+			try { loaded = await options.loadConfig(ctx); }
+			catch (error) { loaded = { servers: [], errors: [String(error)] }; }
+		});
 		createMcpExtension({
 			...options,
 			loadConfig(ctx) {
-				const loaded = options.loadConfig?.(ctx) ?? loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted: ctx.isProjectTrusted() });
 				const servers = new Map([...pi.getMcpServers(), ...loaded.servers].map(({ name, config }) => [mcpNamespace(name), config]));
 				undiscovered.clear();
 				for (const [name, config] of servers) {
@@ -57,7 +65,7 @@ export function createModeMcpExtension(options: McpExtensionOptions = {}): Exten
 			// 原生搜索钩子已等完所有连接；空目录和连接失败的服务也已尝试。
 			if (event.toolName === "tool_search" && !ctx.signal?.aborted) undiscovered.clear();
 		});
-		pi.on("session_shutdown", () => { undiscovered.clear(); });
+		pi.on("session_shutdown", () => undiscovered.clear());
 		pi.on("before_agent_start", (event) => {
 			const summary = serverSummary(pi.getAllTools());
 			if (summary) event.systemPromptOptions.sections.mcp_servers = summary;
@@ -66,4 +74,6 @@ export function createModeMcpExtension(options: McpExtensionOptions = {}): Exten
 	};
 }
 
-export default createModeMcpExtension();
+export function sessionMcpConfig(ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">, projectTrusted = ctx.isProjectTrusted()) {
+	return loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted });
+}

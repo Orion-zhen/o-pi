@@ -1,5 +1,5 @@
 import path from "node:path";
-import { embeddedResourceDir as root } from "../../../runtime/paths.ts";
+import { installationRoot, packaging } from "../../../runtime/paths.ts";
 import { NativeFileSystemError } from "../../contracts/native.ts";
 import { relativePathWithin } from "../../kernel/access-policy.ts";
 
@@ -20,10 +20,12 @@ function indexDocuments(root: string) {
 }
 
 export function embeddedDocument(pathname: string): Blob | null | undefined {
-	if (!root || !pathname.startsWith(root + path.sep)) return undefined;
+	if (packaging !== "binary") return undefined;
+	const root = installationRoot();
+	if (!pathname.startsWith(root + path.sep)) return undefined;
 	return (documents ??= indexDocuments(root)).get(pathname);
 }
 
 export function requireWritablePath(pathname: string, operation: string): void {
-	if (root && relativePathWithin(root, pathname, path) !== undefined) throw new NativeFileSystemError("access-denied", operation, pathname);
+	if (packaging === "binary" && relativePathWithin(installationRoot(), pathname, path) !== undefined) throw new NativeFileSystemError("access-denied", operation, pathname);
 }

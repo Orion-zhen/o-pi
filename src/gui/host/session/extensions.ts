@@ -16,10 +16,10 @@ import autoTitle, { type AutoTitleGenerator, type AutoTitleState } from "../../.
 import modelServices from "../../../harness/extensions/model-services.ts";
 import type { ModelsConfig } from "../../../harness/model-services/schema.ts";
 
-import type { SshExtensionSession } from "../../../harness/extensions/ssh-workspace.ts";
+import { localSession, type HarnessWorkspace } from "../../../harness/extensions/session.ts";
 
 export interface GuiExtensionBindings {
-	ssh?: SshExtensionSession;
+	workspace?: HarnessWorkspace;
 	dialogs: GuiDialogs;
 	approvalStore: SessionApprovalStore;
 	signal: AbortSignal;
@@ -35,21 +35,19 @@ export interface GuiExtensionBindings {
 	usageService: UsageService;
 }
 
-export function createGuiExtensions({ ssh, dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, commandSignal, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
+export function createGuiExtensions({ workspace = localSession({ sharedLsp: true }), dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, commandSignal, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
 	const extensions = createHarnessExtensions({
-		...(ssh && { ssh }),
-		// 宿主关闭时统一回收本地 LSP，单个会话退出不能影响其他会话。
-		sharedLsp: true,
+		workspace,
 		factories: {
 			"model-services": pi => modelServices(pi, bindModelServices),
 			mcp: createGuiMcpExtension({
-				bind: bindMcp, changed: toolsChanged, remote: !!ssh,
+				bind: bindMcp, changed: toolsChanged, mcp: workspace.mcp,
 				openUrl: url => emit({ type: "auth", value: { type: "auth_url", url } }),
 				showConfig: () => emit({ type: "panel", panel: { kind: "settings", category: "mcp" } }),
 			}),
 			"auto-title": pi => autoTitle(pi, { signal, changed: titleGenerationChanged, bind: bindAutoTitle }),
 			stats(pi) {
-				reports.bindStats(ctx => collectContextStats(ctx, pi, ssh?.prompt));
+				reports.bindStats(ctx => collectContextStats(ctx, pi, workspace.prompt));
 				pi.registerCommand("stats", {
 					description: "Show current session stats.",
 					handler: async () => emit({ type: "sessionTab", tab: "stats" }),

@@ -10,6 +10,7 @@ import type {
 	TurnStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
+import type { WorkspaceSite } from "../workspace/site.ts";
 
 import type { RepairObservation } from "../tool-repair/types.ts";
 import type { TelemetryToolDefinition, TelemetryToolRegistration } from "./types.ts";
@@ -90,11 +91,10 @@ export interface TelemetryServiceSnapshot {
 }
 
 type ReadRevision = typeof import("./revision.ts").captureGitRevision;
-const localRevision: ReadRevision = async cwd => (await import("./revision.ts")).captureGitRevision(cwd);
 
-export function registerTelemetry(pi: TelemetryPi, workspace?: { root: string; gitRevision: ReadRevision }): TelemetryService {
-	const service = new TelemetryService(pi, workspace?.gitRevision);
-	attachTelemetryService(pi, service, workspace?.root);
+export function registerTelemetry(pi: TelemetryPi, workspace: { site: Pick<WorkspaceSite, "cwd">; gitRevision: ReadRevision }): TelemetryService {
+	const service = new TelemetryService(pi, workspace.gitRevision);
+	attachTelemetryService(pi, service, workspace.site.cwd);
 	return service;
 }
 
@@ -108,7 +108,7 @@ export class TelemetryService {
 	#turn: TurnContext | undefined;
 	#nextCallIndex = 0;
 
-	constructor(private readonly pi: Pick<TelemetryPi, "getAllTools" | "getThinkingLevel">, private readonly readRevision = localRevision) {}
+	constructor(private readonly pi: Pick<TelemetryPi, "getAllTools" | "getThinkingLevel">, private readonly readRevision: ReadRevision) {}
 
 	registerTool(registration: TelemetryToolRegistration): void {
 		this.#tools.set(registration.definition.name, registration);

@@ -13,7 +13,7 @@ export async function openPreviewSource(tree: Worktree, name: string, signal: Ab
 	if (!("host" in tree)) return openLocalPreview(tree, name, signal);
 	const { native } = tree;
 	const stat = await native.previewStat(name, signal);
-	if (stat.kind !== "file") return null;
+	if (stat === null) return null;
 	return { size: stat.sizeBytes, version: stat.version,
 		read: (position, length, signal) => native.readPreview(name, stat.version, position, length, signal),
 		async close() {} };

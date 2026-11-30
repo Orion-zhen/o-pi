@@ -44,10 +44,8 @@ export function forkDesktopWorker(entry: string, args: string[], options: ForkOp
 }
 
 function serveProcess(entry: string, port: MessagePortMain, request: Extract<ServiceRequest, { kind: "spawn" }>): () => void {
-	const env = { ...request.env };
-	delete env.ELECTRON_RUN_AS_NODE;
 	const child = forkDesktopWorker(entry, request.args, {
-		cwd: request.cwd, env, stdio: "pipe", serviceName: "opi-desktop subagent",
+		cwd: request.cwd, env: request.env, stdio: "pipe", serviceName: "opi-desktop subagent",
 	});
 	child.stdout?.on("data", (data: Buffer) => port.postMessage({ kind: "stdout", data } satisfies ProcessEvent));
 	child.stderr?.on("data", (data: Buffer) => port.postMessage({ kind: "stderr", data } satisfies ProcessEvent));

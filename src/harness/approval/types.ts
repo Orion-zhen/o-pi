@@ -100,7 +100,7 @@ export type ShellCommandPrefix = readonly [program: string, ...args: string[]];
 
 /** directory 是配置加载时解析的字面目录，不参与 glob 匹配。 */
 export interface PathGlob {
-	flavor?: "win32" | "posix";
+	flavor: "win32" | "posix";
 	pattern: string;
 	directory?: string;
 }

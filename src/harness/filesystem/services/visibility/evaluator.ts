@@ -22,7 +22,6 @@ export class VisibilityEvaluator {
 	private sources: readonly CompiledVisibilitySource[] = [];
 	private negatedRuleSets: readonly CompiledVisibilityRuleSet[] = [];
 	private readonly trackedLookup: ReadonlySet<string>;
-	private readonly trackedBypassEnabled: boolean;
 	private readonly configuredRules: CompiledPathRuleMatcher;
 
 	constructor(
@@ -36,7 +35,6 @@ export class VisibilityEvaluator {
 		this.trackedLookup = caseInsensitive
 			? new Set(Array.from(trackedPaths, (trackedPath) => trackedPath.toLowerCase()))
 			: trackedPaths;
-		this.trackedBypassEnabled = policy.ignore.gitignore.trackedFilesBypass;
 		this.configuredRules = new CompiledPathRuleMatcher(policy.ignoredPaths, homeDirectory, paths);
 	}
 
@@ -52,7 +50,7 @@ export class VisibilityEvaluator {
 	evaluate(input: VisibilityEvaluateInput): VisibilityDecision {
 		const workspacePath = input.workspacePath;
 		const normalized = normalizeIgnorePath(workspacePath ?? input.displayPath);
-		const tracked = workspacePath !== undefined && this.trackedBypassEnabled && this.isTracked(normalized);
+		const tracked = workspacePath !== undefined && this.isTracked(normalized);
 		let winner: VisibilitySourceMatch | undefined;
 		if (workspacePath !== undefined) {
 			for (const source of this.sources) {

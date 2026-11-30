@@ -11,7 +11,7 @@ import type {
 import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { createVisibilityPolicy, type PartialIgnoreConfig } from "./policy-fixture.ts";
-import { useTempDir } from "../../helpers/lifecycle.ts";
+import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import {
 	expectFsOk,
 	openReadonly,
@@ -21,6 +21,7 @@ import {
 import { hasGit } from "./visibility-fixtures.ts";
 
 const execFileAsync = promisify(execFile);
+preserveEnv("HOME", "USERPROFILE");
 const workspaceTemp = useTempDir("o-pi-ignore-");
 const outsideTemp = useTempDir("o-pi-ignore-outside-");
 let workspace: string;
@@ -58,12 +59,13 @@ describe("visibility rules", () => {
 	it("ignored_path 和 blocked_path 使用工作区的 home", async () => {
 		await write("hidden.txt");
 		await write("blocked.txt");
+		setTestHome(workspace);
 		const opened = await openReadonly(workspace, {
-			homeDirectory: workspace, blockedPaths: ["~/blocked.txt"],
+			blockedPaths: ["~/blocked.txt"],
 			policy: createVisibilityPolicy({ ignoredPaths: ["~/hidden.txt"] }),
 		});
 		expect(await evaluate(opened, "hidden.txt")).toMatchObject({ ignored: true });
-		expect(await opened.namespace.paths.resolveExisting("blocked.txt", { expected: "file", followFinalSymlink: true }))
+		expect(await opened.services.paths.resolveExisting("blocked.txt", { expected: "file", followFinalSymlink: true }))
 			.toMatchObject({ ok: false, error: { code: "blocked" } });
 	});
 

@@ -53,12 +53,12 @@ function partialString(source: string): string | undefined {
 export function partialCmdInputs(tree: SyntaxTreeDocument, code: string): ShellArgv[] {
 	const commands: ShellArgv[] = [];
 	for (const node of tree.root.descendantsOfType("command")) {
-		tree.control.check();
+		tree.check();
 		if (node.hasError || code[node.endIndex] !== "$") continue;
 		let parent = node.parent;
 		while (parent && ["ERROR", "pipeline", "pipeline_chain", "statement_list", "program"].includes(parent.type)) parent = parent.parent;
 		if (parent) continue;
-		const { name, args } = powerShellCommand(node, code, tree.control.check), last = args.at(-1);
+		const { name, args } = powerShellCommand(node, code, tree.check), last = args.at(-1);
 		if (name.value && last?.value !== undefined && /^".*"$/su.test(last.source) && last.end === node.endIndex) {
 			commands.push(...cmdInput(name.value, args, [...args.map(a => a.value), undefined], [[undefined]]));
 		}

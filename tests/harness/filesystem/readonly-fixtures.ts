@@ -1,48 +1,30 @@
-import { NativeFileSystemError, type NativeFileSystem, type NativeMetadata, type NativeOpenFile } from "../../../src/harness/filesystem/contracts/native.ts";
+import type { NativeFileSystem } from "../../../src/harness/filesystem/contracts/native.ts";
 import { overrideNativeFileSystem } from "./fixtures.ts";
 
-export interface NativeOverrides {
+interface NativeOverrides {
 	readonly tracker?: { opened: number; closed: number };
 	readonly beforeOpen?: (path: string) => Promise<void>;
-	readonly stat?: (metadata: NativeMetadata) => NativeMetadata;
-	readonly lstat?: (path: string, metadata: NativeMetadata) => NativeMetadata | void;
-	readonly readdir?: (path: string) => void;
-	readonly closeError?: boolean;
-	readonly readError?: boolean;
-	readonly beforeRead?: () => void;
+	readonly afterFirstRead?: () => Promise<void>;
 }
 
 export function wrapNative(base: NativeFileSystem, overrides: NativeOverrides): NativeFileSystem {
 	return overrideNativeFileSystem({
-		async lstat(pathname, options) {
-			const metadata = await base.lstat(pathname, options);
-			return overrides.lstat?.(pathname, metadata) ?? metadata;
-		},
-		async readdir(pathname, options) {
-			overrides.readdir?.(pathname);
-			return await base.readdir(pathname, options);
-		},
 		async open(pathname, options) {
 			await overrides.beforeOpen?.(pathname);
 			const handle = await base.open(pathname, options);
-			overrides.tracker && (overrides.tracker.opened += 1);
-			return wrapHandle(handle, overrides);
+			if (overrides.tracker) overrides.tracker.opened += 1;
+			return {
+				metadata: handle.metadata,
+				async read(buffer, offset, length, position, options) {
+					const count = await handle.read(buffer, offset, length, position, options);
+					if (position === 0 && count > 0) await overrides.afterFirstRead?.();
+					return count;
+				},
+				async close() {
+					if (overrides.tracker) overrides.tracker.closed += 1;
+					await handle.close();
+				},
+			};
 		},
 	}, base);
-}
-
-function wrapHandle(handle: NativeOpenFile, overrides: NativeOverrides): NativeOpenFile {
-	return {
-		metadata: overrides.stat?.(handle.metadata) ?? handle.metadata,
-		async read(buffer, offset, length, position, options) {
-			overrides.beforeRead?.();
-			if (overrides.readError === true) throw new NativeFileSystemError("io-error", "read", "test");
-			return await handle.read(buffer, offset, length, position, options);
-		},
-		async close() {
-			overrides.tracker && (overrides.tracker.closed += 1);
-			await handle.close();
-			if (overrides.closeError === true) throw new NativeFileSystemError("io-error", "close", "test");
-		},
-	};
 }

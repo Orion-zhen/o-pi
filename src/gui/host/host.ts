@@ -10,8 +10,6 @@ import type { GuiEvent } from "../shared/protocol/events.ts";
 import type { WorkspaceQuery } from "../shared/protocol/queries.ts";
 import type { GuiConfigDocument } from "../shared/config/preferences.ts";
 import { lspManager } from "../../harness/lsp/index.ts";
-import type { GuiLspServers } from "../shared/lsp.ts";
-import { readLspServers } from "./workspace/lsp-servers.ts";
 import { GuiSession } from "./session/session.ts";
 import { GuiSessionCatalog } from "./catalog/sessions.ts";
 import { readSessionPaths } from "./catalog/session-index.ts";
@@ -139,10 +137,8 @@ export class GuiHost {
 		this.emit({ type: "guiConfig", value: document });
 	}
 	queryWorkspace(query: Extract<WorkspaceQuery, { query: "previewFile" }>, tree: Worktree): Promise<WorkspacePreview>;
-	queryWorkspace(query: Extract<WorkspaceQuery, { query: "lspServers" }>, tree: Worktree): Promise<GuiLspServers>;
-	queryWorkspace(query: Extract<WorkspaceQuery, { query: "workspaceFiles" | "workspaceGit" | "lspServers" }>, tree: Worktree): Promise<WorkspaceEntry[] | WorkspaceGit | GuiLspServers | null>;
-	async queryWorkspace(query: WorkspaceQuery, tree: Worktree) {
-		if (query.query === "lspServers") return readLspServers(tree);
+	queryWorkspace(query: Extract<WorkspaceQuery, { query: "workspaceFiles" | "workspaceGit" }>, tree: Worktree): Promise<WorkspaceEntry[] | WorkspaceGit | null>;
+	async queryWorkspace(query: Exclude<WorkspaceQuery, { query: "lspServers" }>, tree: Worktree) {
 		const signal = this.workbenchController.signal;
 		const git = () => {
 			let pending = this.pendingGit.get(query.cwd);

@@ -2,6 +2,8 @@ import "./fixture.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
+import { localApprovalPaths } from "../../helpers/approval-paths.ts";
+import { hostSite } from "../../../src/harness/workspace/site.ts";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
@@ -13,8 +15,8 @@ preserveEnv("PI_APPROVAL_GATE_CONFIG");
 beforeEach(() => { process.env.PI_APPROVAL_GATE_CONFIG = path.join(temp.path, "config.jsonc"); });
 
 async function decide(command: string, env: NodeJS.ProcessEnv = {}) {
-	const request = await buildPowerShellApprovalRequest(command, { command, cwd: temp.path, env });
-	return evaluateGatePolicy(request, await loadApprovalGateConfig(), new SessionApprovalStore());
+	const request = await buildPowerShellApprovalRequest(command, { command, cwd: temp.path, env }, localApprovalPaths);
+	return evaluateGatePolicy(request, await loadApprovalGateConfig(hostSite), new SessionApprovalStore());
 }
 
 it("逐个检查仓库文件的行数和尾随空白，按路径审批而不预读内容", async () => {

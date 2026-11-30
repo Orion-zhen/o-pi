@@ -13,6 +13,13 @@ export interface ProcessRunOptions {
 	onUpdate?: (progress: ProcessRunProgress) => void;
 }
 
+function spawnAgent({ args, cwd, env }: AgentLaunch, inherit: readonly string[]): AgentProcess {
+	const childEnv = { ...buildChildEnv(inherit), ...env };
+	if (hostServices) return hostServices.spawnAgent(args, cwd, childEnv);
+	const invocation = childInvocation(args);
+	return spawn(invocation.command, invocation.args, { cwd, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
+}
+
 export async function runAgentProcess(timeoutMs: number, launch: AgentLaunch, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunOutput> {
 	const start = Date.now();
 	const progress = new PiJsonProgressAccumulator();
@@ -27,14 +34,8 @@ export async function runAgentProcess(timeoutMs: number, launch: AgentLaunch, op
 		...progress.snapshot(), ...(stderr && { stderr }), durationMs: Date.now() - start,
 	});
 
-	const invocation = childInvocation(launch.args);
 	const exitCode = await new Promise<number>((resolve, reject) => {
-		const env = { ...buildChildEnv(invocation.env ?? process.env, inherit), ...launch.env };
-		const proc: AgentProcess = hostServices
-			? hostServices.spawnAgent(launch.args, launch.cwd, env)
-			: spawn(invocation.command, invocation.args, {
-				cwd: launch.cwd, shell: false, stdio: ["ignore", "pipe", "pipe"], env,
-			});
+		const proc = spawnAgent(launch, inherit);
 		let settled = false;
 		let terminating = false;
 		let progressError: { error: unknown } | undefined;
@@ -164,11 +165,11 @@ function processOutcome(
 	return { kind: "success" };
 }
 
-function buildChildEnv(source: NodeJS.ProcessEnv, inherit: readonly string[]): NodeJS.ProcessEnv {
-	const allowed = new Set(["ELECTRON_RUN_AS_NODE", "PATH", "PATHEXT", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TERM", "COLORTERM", "LANG", "LC_ALL", ...inherit]);
+function buildChildEnv(inherit: readonly string[]): NodeJS.ProcessEnv {
+	const allowed = new Set(["PATH", "PATHEXT", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TERM", "COLORTERM", "LANG", "LC_ALL", ...inherit]);
 	const prefixes = ["OPENAI_", "ANTHROPIC_", "OLLAMA_", "PI_", "NO_PROXY", "HTTP_PROXY", "HTTPS_PROXY"];
 	const env: NodeJS.ProcessEnv = {};
-	for (const [key, value] of Object.entries(source)) {
+	for (const [key, value] of Object.entries(process.env)) {
 		if (value === undefined) continue;
 		if (allowed.has(key) || prefixes.some((prefix) => key.startsWith(prefix))) env[key] = value;
 	}

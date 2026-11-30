@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type {
+	ByteContent,
 	NewlineKind,
 	ScannedLine,
 	TextContent,
@@ -9,7 +10,7 @@ import type {
 } from "../contracts/content.ts";
 import { fsFailure, fsSuccess, type FsResult } from "../contracts/result.ts";
 
-const UTF8_BOM = new Uint8Array([0xef, 0xbb, 0xbf]);
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
 
 export function contentHash(bytes: Uint8Array): string {
@@ -20,15 +21,21 @@ export function decodeUtf8(bytes: Uint8Array, path: string): FsResult<string> {
 	if (bytes.includes(0)) {
 		return fsFailure({ code: "binary", message: "Binary content is not supported.", path });
 	}
-	const payload = hasUtf8Bom(bytes) ? bytes.subarray(UTF8_BOM.byteLength) : bytes;
 	try {
-		return fsSuccess(new TextDecoder("utf-8", { fatal: true }).decode(payload));
+		return fsSuccess(decoder.decode(bytes));
 	} catch {
 		return fsFailure({ code: "invalid-utf8", message: "Content is not valid UTF-8.", path });
 	}
 }
 
-export function describeText(bytes: Uint8Array, text: string): Pick<TextContent, "totalLines" | "newline" | "hasBom"> {
+export function decodeText(content: ByteContent, path: string): FsResult<TextContent> {
+	const bomBytes = utf8BomLength(content.bytes);
+	const decoded = decodeUtf8(content.bytes.subarray(bomBytes), path);
+	if (!decoded.ok) return decoded;
+	return fsSuccess({ ...content, text: decoded.value, hasBom: bomBytes !== 0, ...describeText(decoded.value) });
+}
+
+function describeText(text: string): Pick<TextContent, "totalLines" | "newline"> {
 	let totalLines = 0;
 	let hasLf = false;
 	let hasCrlf = false;
@@ -51,7 +58,7 @@ export function describeText(bytes: Uint8Array, text: string): Pick<TextContent,
 	if (hasBareCr || (hasLf && hasCrlf)) newline = "mixed";
 	else if (hasCrlf) newline = "crlf";
 	else if (hasLf) newline = "lf";
-	return { totalLines, newline, hasBom: hasUtf8Bom(bytes) };
+	return { totalLines, newline };
 }
 
 /** 在已稳定读取的正文上复用 streaming scan 的 logical-line 与 UTF-8 坐标语义。 */
@@ -153,11 +160,8 @@ export function sliceTextByLineRange(file: TextContent, options: TextSliceOption
 	});
 }
 
-export function hasUtf8Bom(bytes: Uint8Array): boolean {
-	return bytes.byteLength >= UTF8_BOM.byteLength
-		&& bytes[0] === UTF8_BOM[0]
-		&& bytes[1] === UTF8_BOM[1]
-		&& bytes[2] === UTF8_BOM[2];
+export function utf8BomLength(bytes: Uint8Array): number {
+	return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
 }
 
 function splitsSurrogatePair(text: string, offset: number): boolean {

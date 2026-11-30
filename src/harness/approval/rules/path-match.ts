@@ -1,4 +1,3 @@
-import os from "node:os";
 import path from "node:path";
 import picomatch from "picomatch";
 import { ConfigError } from "../../config/loader.ts";
@@ -8,33 +7,29 @@ import type { Match } from "./command-match.ts";
 
 const globOptions = { dot: true, nonegate: true };
 
-interface RemoteGlobVariables {
+interface GlobVariables {
 	paths: typeof path;
 	homeDirectory: string;
 	bindings: Array<[name: string, glob: PathGlob]>;
 }
 
 // 仅展开首个完整路径段。变量的值不再参与变量展开或 glob 解析。
-export function resolvePathGlobs(patterns: string[], use: "path" | "argument", remote?: RemoteGlobVariables): PathGlob[] {
+export function resolvePathGlobs(patterns: string[], use: "path" | "argument", { paths, homeDirectory, bindings }: GlobVariables): PathGlob[] {
 	const result: PathGlob[] = [];
-	const paths = remote?.paths ?? path;
-	const scope: Pick<PathGlob, "flavor"> = remote ? { flavor: paths.sep === "\\" ? "win32" : "posix" } : {};
+	const flavor = paths.sep === "\\" ? "win32" : "posix";
 	for (const pattern of patterns) {
 		const head = /^(?:%[\w()]+%|\$\{(?:env:)?[A-Za-z_][\w()]*\}|\$(?:env:)?[A-Za-z_]\w*)(?=[/\\]|$)/iu.exec(pattern)?.[0];
 		if (head === undefined) {
-			result.push({ ...scope, pattern: use === "path" ? pattern.replaceAll("\\", "/") : pattern });
+			result.push({ flavor, pattern: use === "path" ? pattern.replaceAll("\\", "/") : pattern });
 			continue;
 		}
 		const windows = head.startsWith("%");
 		if (windows && paths.sep !== "\\") continue;
 		const reference = windows ? head.slice(1, -1) : head.startsWith("${") ? head.slice(2, -1) : head.slice(1);
 		const name = reference.replace(/^env:/iu, "");
-		const glob: PathGlob = { ...scope, pattern: pattern.slice(head.length).replaceAll("\\", "/") || "/" };
-		if (remote && name !== "HOME") remote.bindings.push([name, glob]);
-		else {
-			const value = remote?.homeDirectory ?? (!windows && reference === "HOME" ? os.homedir() : process.env[name]);
-			glob.directory = approvalGlobDirectory(name, value, paths);
-		}
+		const glob: PathGlob = { flavor, pattern: pattern.slice(head.length).replaceAll("\\", "/") || "/" };
+		if (name === "HOME") glob.directory = approvalGlobDirectory(name, homeDirectory, paths);
+		else bindings.push([name, glob]);
 		result.push(glob);
 	}
 	return result;
@@ -46,17 +41,17 @@ export function approvalGlobDirectory(name: string, value: string | undefined, p
 }
 
 // 在目录内按 / 分隔的相对位置匹配后缀。目录本身对应 /。
-function withinDirectory(directory: string, value: string, paths = path): string | undefined {
+function withinDirectory(directory: string, value: string, paths: typeof path.posix): string | undefined {
 	if (!isFullyQualifiedPath(value, paths)) return;
 	const relative = paths.relative(directory, value);
 	if (relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative)) return `/${relative.split(paths.sep).join("/")}`;
 }
 
 export function matchPathGlob({ directory, pattern, flavor }: PathGlob): (value: string) => boolean {
-	const matches = picomatch(pattern, flavor ? { ...globOptions, windows: flavor === "win32" } : globOptions);
+	const matches = picomatch(pattern, { ...globOptions, windows: flavor === "win32" });
 	if (directory === undefined) return matches;
 	return value => {
-		const relative = withinDirectory(directory, value, flavor ? path[flavor] : path);
+		const relative = withinDirectory(directory, value, path[flavor]);
 		return relative !== undefined && matches(relative);
 	};
 }
@@ -67,7 +62,7 @@ export function matchesGuidValue(prefix: string, value: string): boolean {
 
 /** 最后 32 个十六进制字符未知。只排除确定不相交的模式，不用展示模板匹配规则。 */
 export function mayMatchGuidGlob({ directory, pattern, flavor }: PathGlob, prefix: string): boolean {
-	const paths = flavor ? path[flavor] : path;
+	const paths = path[flavor];
 	if (directory !== undefined) {
 		if (!isFullyQualifiedPath(prefix, paths)) return false;
 		const parent = withinDirectory(directory, paths.dirname(prefix), paths);
@@ -85,7 +80,7 @@ export function mayMatchGuidGlob({ directory, pattern, flavor }: PathGlob, prefi
 
 /** 从文件名向上比较已知路径段。跨目录通配或复杂模式无法排除时保留可能命中。 */
 function matchPathSuffix(suffix: string, { directory, pattern, flavor }: PathGlob): Match {
-	const windows = (flavor ? path[flavor] : path).sep === "\\";
+	const windows = flavor === "win32";
 	if (directory && pattern === "/") {
 		const candidate = windows ? directory.replaceAll("\\", "/").toLowerCase() : directory;
 		return candidate.endsWith(`/${windows ? suffix.toLowerCase() : suffix}`) ? "possible" : "none";
@@ -131,8 +126,8 @@ export function matchesTargetPath(target: ApprovalUnit["target"], patterns: Path
 	if (guidPrefix !== undefined) return patterns.some(glob => mayMatchGuidGlob(glob, guidPrefix));
 	return patterns.some(glob => {
 		const { directory, pattern } = glob;
-		const paths = glob.flavor ? path[glob.flavor] : path;
-		if (parent === undefined) return matchPathGlob(glob)(directory === undefined && glob.flavor !== "posix" ? value.replaceAll("\\", "/") : value);
+		const paths = path[glob.flavor];
+		if (parent === undefined) return matchPathGlob(glob)(directory === undefined && glob.flavor === "win32" ? value.replaceAll("\\", "/") : value);
 		if (directory === undefined) return mayMatchChild(pattern, parent, numericName, paths);
 		const relative = withinDirectory(directory, parent, paths);
 		if (relative !== undefined) return pattern !== "/" && mayMatchChild(pattern, relative, numericName, paths);
@@ -142,15 +137,15 @@ export function matchesTargetPath(target: ApprovalUnit["target"], patterns: Path
 	});
 }
 
-const fold = (value: string, paths = path) => paths.sep === "\\" ? value.toLowerCase() : value;
+const fold = (value: string, paths: typeof path.posix) => paths.sep === "\\" ? value.toLowerCase() : value;
 
-function matchesNumericName(name: string, numeric: NumericFileName, paths = path): boolean {
+function matchesNumericName(name: string, numeric: NumericFileName, paths: typeof path.posix): boolean {
 	const value = fold(name, paths), prefix = fold(numeric.prefix, paths), suffix = fold(numeric.suffix, paths);
 	return value.startsWith(prefix) && value.endsWith(suffix) && value.length >= prefix.length + suffix.length
 		&& /^\d*$/u.test(value.slice(prefix.length, value.length - suffix.length));
 }
 
-function mayMatchNumericName(pattern: string, numeric: NumericFileName, paths = path): boolean {
+function mayMatchNumericName(pattern: string, numeric: NumericFileName, paths: typeof path.posix): boolean {
 	const first = pattern.search(/[*?]/u);
 	if (first < 0) return matchesNumericName(pattern, numeric, paths);
 	const prefix = fold(numeric.prefix, paths), suffix = fold(numeric.suffix, paths);

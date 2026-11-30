@@ -1,13 +1,12 @@
-import os from "node:os";
+import type { WorkspaceSite } from "../../workspace/site.ts";
 import path from "node:path";
 
-export const isSystemTemporaryDescendant = temporaryPathChecker(os.tmpdir());
-
-export const localApprovalPaths = { pathApi: path, get homeDirectory() { return os.homedir(); }, isTemporaryPath: isSystemTemporaryDescendant };
-
-export function remoteApprovalPaths({ homeDirectory, temporaryDirectory, paths }: { homeDirectory: string; temporaryDirectory: string; paths: typeof path }) {
-	return { pathApi: paths, bash: true, homeDirectory, isTemporaryPath: temporaryPathChecker(temporaryDirectory, paths) };
+export function workspaceApprovalPaths(site: Pick<WorkspaceSite, "homeDirectory" | "temporaryDirectory" | "paths" | "bash">) {
+	return { pathApi: site.paths, get bash() { return site.bash; }, get homeDirectory() { return site.homeDirectory; },
+		isTemporaryPath: temporaryPathChecker(site.temporaryDirectory, site.paths) };
 }
+
+export type ApprovalPaths = ReturnType<typeof workspaceApprovalPaths>;
 
 export function rulePath(nativePath: string, paths = path): string {
 	return paths.sep === "\\" ? nativePath.replaceAll("\\", "/") : nativePath;
@@ -25,7 +24,7 @@ export function isUnmappedBashPath(value: string, paths = path): boolean {
 	return /^[a-z]:(?!\/)/iu.test(normalized);
 }
 
-function temporaryPathChecker(value: string, paths = path): (filePath: string) => boolean {
+function temporaryPathChecker(value: string, paths: typeof path): (filePath: string) => boolean {
 	if (!paths.isAbsolute(value) || isUnmappedBashPath(value, paths)) return () => false;
 	const root = paths.resolve(value);
 	if (paths.dirname(root) === root) return () => false;

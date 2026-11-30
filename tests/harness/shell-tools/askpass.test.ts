@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
+import { localApprovalPaths } from "../../helpers/approval-paths.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { withAskpass } from "../../../src/harness/shell-runtime/askpass.ts";
 
@@ -9,7 +10,7 @@ const options = { env: {}, onData: vi.fn() };
 const source = "exec /usr/bin/sudo -A -- echo 'a b'";
 
 async function sudoCommand(command: string, env: NodeJS.ProcessEnv) {
-	return (await buildBashApprovalRequest(command, { command, cwd: "/", env }, { askpass: true })).askpassCommand;
+	return (await buildBashApprovalRequest(command, { command, cwd: "/", env }, { runtime: localApprovalPaths, askpass: true })).askpassCommand;
 }
 
 describe.skipIf(process.platform === "win32")("sudo askpass", () => {
@@ -66,7 +67,7 @@ describe.skipIf(process.platform === "win32")("sudo askpass", () => {
 	it("只替换实际执行脚本的 sudo，不接管启动钩子或内嵌 sudo", async () => {
 		const command = "sudo cat skill://demo/notes.txt";
 		const script = "sudo cat '/skills/demo with space/notes.txt'";
-		const request = await buildBashApprovalRequest(command, { command: script, cwd: "/", env: {} }, { askpass: true });
+		const request = await buildBashApprovalRequest(command, { command: script, cwd: "/", env: {} }, { runtime: localApprovalPaths, askpass: true });
 		expect(request.detail.command).toBe(command);
 		expect(request.askpassCommand).toBe("exec /usr/bin/sudo -A -- cat '/skills/demo with space/notes.txt'");
 		expect(await sudoCommand("sudo id", { BASH_ENV: "init.sh" })).toBeUndefined();
@@ -75,13 +76,6 @@ describe.skipIf(process.platform === "win32")("sudo askpass", () => {
 
 	it("SSH 会话中的静态 sudo 仍使用 askpass", async () => {
 		expect(await sudoCommand("sudo id", { SSH_CLIENT: "192.0.2.1 4000 22" })).toBe("exec /usr/bin/sudo -A -- id");
-	});
-
-	it("源码不使用从已安装程序继承的助手路径", async () => {
-		const { stdout } = await run("bun", ["-e", `import { installationRoot } from "./src/harness/runtime/paths.ts"; console.log(installationRoot())`], {
-			env: { ...process.env, PI_OPI_RESOURCE_DIR: "/old-install/resources" },
-		});
-		expect(stdout.trim()).toBe(process.cwd());
 	});
 
 	it.each(["sudo -n id", "sudo cat \"$HOME/report\"", "sudo id | cat", "sudo id >report"])("原样执行 %s", async (command) => {

@@ -31,6 +31,10 @@ opi 通过 Pi SDK 提供 TUI、Web 和 Desktop。工具与业务扩展位于 `sr
 | `read-ranges/`、`token-counter/`、`git-worktree/` | 分别提供行页区间解析与合并、词元计数、工作树 Git 命令执行。各自独立于调用它们的工具或宿主。 |
 | `notification/`、`presentation/`、`storage/` | 分别负责会话提醒事件、扩展呈现契约与终端文本清理、持久化状态。通知投递和界面实现由宿主负责。 |
 
+会话入口通过 `HarnessWorkspace`（`extensions/session.ts`）绑定工作区能力。工具只接收所需的文件、Shell 或项目资源接口。本地与 SSH 会话通过 `bindWorkspaceTools` 装配同一套工具和审批流程，通过 `workspacePrompt` 组装提示词。需要项目路径时使用 `site.cwd(ctx)` 和 `site.paths`。`ctx.cwd` 是 SDK 的会话目录，在 SSH 会话中位于宿主，不能把它当作远端项目目录。
+
+本地实现直接调用文件系统和进程。`ssh/` 负责把整次操作交给 worker、检查连接和暂存 SDK 必须从宿主读取的资源。宿主与工作区的资源划分见 [SSH 工作区](ssh-workspace.md)。
+
 ## 外部扩展
 
 本地工作区的 CLI 沿用 Pi 的扩展发现规则：

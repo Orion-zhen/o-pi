@@ -1,18 +1,15 @@
 import path from "node:path";
-import { decodeGuiRequest } from "../../gui/host/request.ts";
+import { runChildProcess } from "../../harness/runtime/invocation.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";
-
-await import("../../harness/runtime/environment.ts");
 
 const closeServices = process.type === "utility"
 	? await (await import("./services/runtime.ts")).initializeDesktopWorker() : undefined;
 
-const { runChildProcess } = await import("../../harness/runtime/invocation.ts");
 if (!(await runChildProcess())) {
 	const cwd = process.argv[2];
 	if (!cwd) throw new Error("Desktop 缺少启动目录。");
-	const [{ GuiHost }, { readGuiConfig }] = await Promise.all([
-		import("../../gui/host/host.ts"), import("../../gui/host/config/preferences.ts"),
+	const [{ GuiHost }, { readGuiConfig }, { decodeGuiRequest }] = await Promise.all([
+		import("../../gui/host/host.ts"), import("../../gui/host/config/preferences.ts"), import("../../gui/host/request.ts"),
 	]);
 	const gui = new GuiHost();
 	const client = gui.createClient();

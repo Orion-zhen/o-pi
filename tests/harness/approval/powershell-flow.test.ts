@@ -2,6 +2,8 @@ import "./fixture.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
+import { localApprovalPaths } from "../../helpers/approval-paths.ts";
+import { hostSite } from "../../../src/harness/workspace/site.ts";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
@@ -19,8 +21,8 @@ beforeEach(async () => {
 });
 
 async function decide(command: string, env: NodeJS.ProcessEnv = {}, store = new SessionApprovalStore()) {
-	const request = await buildPowerShellApprovalRequest(command, { command, cwd: temp.path, env });
-	return evaluateGatePolicy(request, await loadApprovalGateConfig(), store);
+	const request = await buildPowerShellApprovalRequest(command, { command, cwd: temp.path, env }, localApprovalPaths);
+	return evaluateGatePolicy(request, await loadApprovalGateConfig(hostSite), store);
 }
 
 it("按本次环境选择输出文件，只拒绝覆盖已发布报告的分支", async () => {
@@ -203,8 +205,8 @@ it("紧贴操作符的目标取重定向发生时的变量快照", async () => {
 it("会话内已同意的推送不适用于切换目录或启动子 PowerShell 后的推送", async () => {
 	const store = new SessionApprovalStore();
 	const command = "git push";
-	const request = await buildPowerShellApprovalRequest(command, { command, cwd: temp.path, env: {} });
-	const decision = evaluateGatePolicy(request, await loadApprovalGateConfig(), store);
+	const request = await buildPowerShellApprovalRequest(command, { command, cwd: temp.path, env: {} }, localApprovalPaths);
+	const decision = evaluateGatePolicy(request, await loadApprovalGateConfig(hostSite), store);
 	if (decision.kind !== "ask") throw new Error("推送应当询问");
 	store.prepareGrant(request, decision.items.map(({ unit }) => unit))?.();
 	expect((await decide(command, {}, store)).kind).toBe("allow");

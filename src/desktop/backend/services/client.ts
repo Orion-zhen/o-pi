@@ -43,8 +43,19 @@ export function openServiceChannel(port: Electron.MessagePortMain): { open: Open
 	}
 	return { open: requestService, host: {
 		spawnAgent: (args, cwd, env) => new RemoteProcess(requestService({ kind: "spawn", args, cwd, env })),
-		resolveProxy: (url, signal) => requestService({ kind: "proxy", url }, signal),
+		resolveProxy: async (url, signal) => systemProxyUrl(await requestService({ kind: "proxy", url }, signal)),
 	} };
+}
+
+/** 只使用 PAC 的首选路由，不在失败时擅自直连。 */
+function systemProxyUrl(result: string): string | undefined {
+	const [first = ""] = result.split(";", 1);
+	const route = first.trim();
+	if (route === "DIRECT") return undefined;
+	const match = /^(PROXY|HTTPS|SOCKS5|SOCKS)\s+(\S+)$/.exec(route);
+	if (!match) throw new Error(`Unsupported system proxy route: ${route}`);
+	const protocol = match[1] === "PROXY" ? "http" : match[1] === "HTTPS" ? "https" : "socks5";
+	return new URL(`${protocol}://${match[2]}`).href;
 }
 
 class RemoteProcess extends EventEmitter implements AgentProcess {

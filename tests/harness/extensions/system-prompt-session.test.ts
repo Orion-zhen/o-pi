@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { localPrompt } from "../../../src/harness/system-prompt/service.ts";
 import systemPrompt from "../../../src/harness/extensions/system-prompt.ts";
 import { startModelServer } from "../../cli/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
@@ -75,7 +76,7 @@ async function start(entries?: FileEntry[]) {
 					} },
 					{ name: "system-prompt", factory: (pi) => systemPrompt(pi, {
 						mode: "tui", show: async (_ctx, prompt) => { shown = prompt; },
-					}) },
+					}, localPrompt) },
 				],
 			},
 		});

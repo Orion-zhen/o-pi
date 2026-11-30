@@ -4,7 +4,7 @@ import { pathToFileUri } from "../protocol/uri.ts";
 import type { LspClientDocumentContext, LspDocumentSymbols, LspRequestOptions, LspRequestResult } from "../types.ts";
 
 export function lspDocument(filePath: string, text: string, languageId: string): LspClientDocumentContext {
-	return { uri: pathToFileUri(filePath), path: filePath, text, languageId };
+	return { uri: pathToFileUri(filePath), text, languageId };
 }
 
 /** 查询绑定同一连接与文档队列，只在 withDocument 回调期间使用。 */

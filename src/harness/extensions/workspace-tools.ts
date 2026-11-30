@@ -1,10 +1,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SessionApprovalStore } from "../approval/rules/store.ts";
 import type { ToolTelemetrySink } from "./register-tool.ts";
-import { createShellCalls } from "../shell-runtime/prepare.ts";
-import { localFileWorkspace, type FileWorkspace } from "../file-tools/pi/workspace.ts";
-import { localLspCommands, lspManager, registerLspCommands } from "../lsp/index.ts";
-import type { RemoteProjectSkills } from "../skill-context/remote-project.ts";
+import type { FileRoutes } from "../file-tools/pi/routes.ts";
+import type { SkillSite } from "../skill-context/resources.ts";
+import { createShellCalls, type ShellWorkspace } from "../shell-runtime/prepare.ts";
+import { bindFileWorkspace, type FileWorkspace } from "../file-tools/pi/workspace.ts";
+import { registerLspCommands, type LspCommands } from "../lsp/adapters/commands.ts";
+import type { ProjectSkillIndex } from "../skill-context/types.ts";
 import approvalGate, { type ApprovalPresenter, type ApprovalWorkspace } from "./approval-gate.ts";
 import fileTools from "./file-tools.ts";
 import shellTools from "./shell-tools.ts";
@@ -12,22 +14,29 @@ import skillContext from "./skill-context.ts";
 
 export const WORKSPACE_TOOLS = "tools-runtime";
 
-interface WorkspaceTools extends ApprovalWorkspace {
+export interface WorkspaceTools extends ApprovalWorkspace {
 	files: FileWorkspace;
-	lsp: typeof localLspCommands;
-	project?: RemoteProjectSkills | undefined;
+	lsp: LspCommands;
+	project?: ProjectSkillIndex | undefined;
 }
 
-export function bindLocalWorkspaceTools(pi: ExtensionAPI, sharedLsp = false): WorkspaceTools {
-	pi.on("session_shutdown", async ({ reason }) => {
-		if (reason === "reload" || reason === "quit" && !sharedLsp) await localLspCommands.reload();
-	});
-	return { shell: createShellCalls(), files: localFileWorkspace(lspManager), lsp: localLspCommands };
+export function bindWorkspaceTools(routes: FileRoutes, lsp: LspCommands, prepare: ShellWorkspace["prepare"],
+	project?: ProjectSkillIndex): WorkspaceTools {
+	const site = routes.workspace.location;
+	const skills: SkillSite = {
+		paths: site.paths, realpathExisting: site.realpathExisting,
+		denial(source, trusted) {
+			const owner = routes.skillSite(source, trusted);
+			if (owner === routes.workspace) return;
+			return owner ? "Shell cannot access skills on another filesystem. Use file tools instead." : "Skill is not authorized in this workspace.";
+		},
+	};
+	return { site, shell: createShellCalls({ ...site, prepare, skills }), files: bindFileWorkspace(routes), lsp, project };
 }
 
 export function registerWorkspaceTools(pi: ExtensionAPI, target: WorkspaceTools, telemetry?: ToolTelemetrySink,
 	presenter?: ApprovalPresenter, store?: SessionApprovalStore): void {
-	registerLspCommands(pi, target.lsp);
+	registerLspCommands(pi, target.lsp, target.site.cwd);
 	approvalGate(pi, target, presenter, store);
 	shellTools(pi, target.shell, telemetry);
 	fileTools(pi, target.files, telemetry);

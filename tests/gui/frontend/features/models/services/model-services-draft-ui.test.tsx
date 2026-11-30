@@ -47,11 +47,8 @@ function View({ query, send, catalogQuery = sessionQuery, sessionId, revision = 
 	</SettingsStateContext.Provider></TooltipProvider>;
 }
 
-it.each([
-	"{",
-	JSON.stringify({ providers: { local: { api: "openai-completions", compat: null } } }),
-	JSON.stringify({ providers: { local: { api: "openai-completions", compat: { thinkingFormat: "chat-template", chatTemplateKwargs: { enabled: [] } } } } }),
-])("加载未通过校验的配置只能编辑源码 %#", async (content) => {
+it("手写配置中的模型 ID 重复时只能编辑源码，不能保存", async () => {
+	const content = JSON.stringify({ providers: { local: { models: [{ id: "m" }, { id: "m" }] } } });
 	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) });
 	const send = vi.fn<ConfigCommand>();
 	await render(<View query={query} send={send} />);
@@ -59,7 +56,7 @@ it.each([
 	expect(named("表单")?.disabled).toBe(true);
 	expect(named("添加服务")).toBeUndefined();
 	expect(button("编辑服务 local")).toBeNull();
-	expect(document.querySelector('[role="alert"]')).not.toBeNull();
+	expect(document.querySelector('[role="alert"]')?.textContent).toContain("重复的模型 ID");
 	expect(named("保存")?.disabled).toBe(true);
 	expect(send).not.toHaveBeenCalled();
 });

@@ -1,10 +1,11 @@
 import { localFileTools } from "../file-tools/extension-fixture.ts";
-import { createEventBus, type ExtensionAPI, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 
-import subagentExtension from "../../../src/harness/extensions/subagent.ts";
+import { localSession } from "../../../src/harness/extensions/session.ts";
+import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
 import { DEFAULT_MAX_PATH_COUNT, repairableTool, type RepairObservation } from "../../../src/harness/tool-repair/index.ts";
 import type { RepairableToolDefinition } from "../../../src/harness/tool-repair/repair.ts";
 import { registerExtension } from "../../helpers/extension.ts";
@@ -183,18 +184,8 @@ describe("tool-input repair", () => {
 	});
 
 	it("实际 subagent 注册支持 tasks 单对象和嵌套 cwd 路径", () => {
-		let registered: ToolDefinition | undefined;
-		subagentExtension({
-			registerTool(tool: ToolDefinition) {
-				registered = tool;
-			},
-			registerCommand() {},
-			registerEntryRenderer() {},
-			on() {},
-			events: createEventBus(),
-		} as unknown as ExtensionAPI);
-
-		expect(registered?.prepareArguments?.({
+		const { registered: [tool] } = registerExtension<ToolDefinition>(createSubagentExtension(localSession()));
+		expect(tool?.prepareArguments?.({
 			tasks: { agent: "scout", task: "inspect", cwd: "@pkg" },
 		})).toEqual({
 			tasks: [{ agent: "scout", task: "inspect", cwd: "pkg" }],

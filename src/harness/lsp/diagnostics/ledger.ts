@@ -26,8 +26,7 @@ export class DiagnosticsLedger {
 		uri: string,
 		diagnostics: readonly Diagnostic[],
 		minSeverity: LspSeverityName,
-		version?: number,
-		maxRelatedLocations = 0,
+		maxRelatedLocations: number,
 	): LspDiagnosticSnapshot {
 		this.nextRevision += 1;
 		const snapshot: LspDiagnosticSnapshot = {
@@ -36,29 +35,18 @@ export class DiagnosticsLedger {
 			items: diagnostics
 				.map((diagnostic) => toItem(source, diagnostic, maxRelatedLocations))
 				.filter((item) => severityOrder[item.severity] <= severityOrder[minSeverity]),
-			known: true,
-			diagnostics: [...diagnostics],
+			diagnostics,
 			revision: this.nextRevision,
 			updatedAt: Date.now(),
-			...(version !== undefined ? { version } : {}),
 		};
 		const key = entryKey(source, uri);
 		this.entries.set(key, snapshot);
-		for (const listener of this.listeners.get(key) ?? []) listener(cloneSnapshot(snapshot));
-		return cloneSnapshot(snapshot);
+		for (const listener of this.listeners.get(key) ?? []) listener(snapshot);
+		return snapshot;
 	}
 
-	clear(): void {
-		this.entries.clear();
-		this.listeners.clear();
-		this.nextRevision = 0;
-	}
-
-	snapshot(source: string, uri: string): LspDiagnosticSnapshot {
-		const snapshot = this.entries.get(entryKey(source, uri));
-		return snapshot === undefined
-			? { source, uri, items: [], diagnostics: [], known: false, revision: 0 }
-			: cloneSnapshot(snapshot);
+	snapshot(source: string, uri: string): LspDiagnosticSnapshot | undefined {
+		return this.entries.get(entryKey(source, uri));
 	}
 
 	revision(source: string, uri: string): number {
@@ -66,15 +54,14 @@ export class DiagnosticsLedger {
 	}
 
 	all(): LspDiagnosticSnapshot[] {
-		return Array.from(this.entries.values(), cloneSnapshot);
+		return [...this.entries.values()];
 	}
 
 	recent(source: string, limit: number): LspDiagnosticSnapshot[] {
 		return [...this.entries.values()]
 			.filter((entry) => entry.source === source)
 			.sort((left, right) => right.revision - left.revision)
-			.slice(0, limit)
-			.map(cloneSnapshot);
+			.slice(0, limit);
 	}
 
 	count(source: string, root: string): number {
@@ -95,7 +82,7 @@ export class DiagnosticsLedger {
 		settleMs: number,
 	): Promise<LspDiagnosticSnapshot | undefined> {
 		const current = this.snapshot(source, uri);
-		if (maxWaitMs <= 0) return Promise.resolve(current.revision > afterRevision ? current : undefined);
+		if (maxWaitMs <= 0) return Promise.resolve(current && current.revision > afterRevision ? current : undefined);
 
 		return new Promise((resolve) => {
 			let finished = false;
@@ -114,7 +101,7 @@ export class DiagnosticsLedger {
 			const scheduleSettle = (snapshot: LspDiagnosticSnapshot): void => {
 				if (snapshot.revision <= afterRevision) return;
 				if (settleTimer !== undefined) clearTimeout(settleTimer);
-				const elapsed = snapshot.known ? Math.max(0, Date.now() - snapshot.updatedAt) : 0;
+				const elapsed = Math.max(0, Date.now() - snapshot.updatedAt);
 				const remaining = Math.max(0, settleMs - elapsed);
 				if (remaining === 0) {
 					finish(snapshot);
@@ -125,7 +112,7 @@ export class DiagnosticsLedger {
 
 			unsubscribe = this.subscribe(source, uri, scheduleSettle);
 			deadlineTimer = setTimeout(() => finish(undefined), maxWaitMs);
-			scheduleSettle(current);
+			if (current) scheduleSettle(current);
 		});
 	}
 
@@ -148,29 +135,15 @@ export function diagnosticSourceKey(root: string, serverId: string): string {
 	return `${path.resolve(root)}\0${serverId}`;
 }
 
-function knownBaseline(
-	baseline: LspDiagnosticSnapshot | undefined,
-	after: LspDiagnosticSnapshot,
-): Extract<LspDiagnosticSnapshot, { known: true }> | undefined {
-	if (baseline?.known !== true || baseline.source !== after.source || baseline.uri !== after.uri) return undefined;
-	return baseline;
-}
-
 export function summarizeDiagnostics(
 	after: LspDiagnosticSnapshot,
 	baseline: LspDiagnosticSnapshot | undefined,
-	maxItems: number,
 	changedRanges?: readonly MutationLineRange[],
 ): LspDiagnosticsSummary {
-	const matchingBaseline = knownBaseline(baseline, after);
-	const baselineKnown = matchingBaseline !== undefined;
-	const beforeItems = matchingBaseline === undefined ? [] : matchingBaseline.items;
-	const beforeKeys = countKeys(beforeItems);
-	const afterKeys = countKeys(after.items);
-	const diff = diffCounts(beforeKeys, afterKeys);
+	const baselineKnown = baseline !== undefined;
 	const fileErrors = after.items.filter((item) => item.severity === "error").length;
 	const fileWarnings = after.items.filter((item) => item.severity === "warning").length;
-	const added = new Set(newDiagnosticItems(after.items, beforeItems));
+	const added = new Set(newDiagnosticItems(after.items, baseline?.items ?? []));
 	const selected = after.items
 		.filter((item) => changedRanges === undefined || item.severity === "error"
 			|| baselineKnown && added.has(item) && item.severity === "warning"
@@ -181,13 +154,8 @@ export function summarizeDiagnostics(
 		status: fileErrors > 0 ? "errors" : fileWarnings > 0 ? "warnings" : "clean",
 		file_errors: fileErrors,
 		file_warnings: fileWarnings,
-		new_errors: diff.new_errors,
-		new_warnings: diff.new_warnings,
-		resolved_errors: diff.resolved_errors,
-		resolved_warnings: diff.resolved_warnings,
 		baseline: baselineKnown ? "known" : "unknown",
-		total_items: selected.length,
-		items: selected.slice(0, maxItems).map((item) => ({
+		items: selected.map((item) => ({
 			...item,
 			...(baselineKnown ? { change: added.has(item) ? "new" as const : "existing" as const } : {}),
 		})),
@@ -211,12 +179,7 @@ export function emptySummary(status: "unavailable" | "timeout", baseline: "known
 		status,
 		file_errors: 0,
 		file_warnings: 0,
-		new_errors: 0,
-		new_warnings: 0,
-		resolved_errors: 0,
-		resolved_warnings: 0,
 		baseline,
-		total_items: 0,
 		items: [],
 	};
 }
@@ -226,10 +189,6 @@ export function severityName(value: DiagnosticSeverity | undefined): LspSeverity
 	if (value === DiagnosticSeverity.Warning) return "warning";
 	if (value === DiagnosticSeverity.Information) return "information";
 	return "hint";
-}
-
-function cloneSnapshot(snapshot: LspDiagnosticSnapshot): LspDiagnosticSnapshot {
-	return { ...snapshot, items: snapshot.items.map((item) => ({ ...item })), diagnostics: [...snapshot.diagnostics] };
 }
 
 function entryKey(source: string, uri: string): string {
@@ -267,31 +226,6 @@ function countKeys(items: readonly LspDiagnosticItem[]): Map<string, number> {
 	const result = new Map<string, number>();
 	for (const item of items) result.set(diffKey(item), (result.get(diffKey(item)) ?? 0) + 1);
 	return result;
-}
-
-function diffCounts(before: Map<string, number>, after: Map<string, number>) {
-	let newErrors = 0;
-	let newWarnings = 0;
-	let resolvedErrors = 0;
-	let resolvedWarnings = 0;
-	for (const [key, afterCount] of after.entries()) {
-		const delta = afterCount - (before.get(key) ?? 0);
-		if (delta <= 0) continue;
-		if (key.startsWith("error|")) newErrors += delta;
-		else if (key.startsWith("warning|")) newWarnings += delta;
-	}
-	for (const [key, beforeCount] of before.entries()) {
-		const delta = beforeCount - (after.get(key) ?? 0);
-		if (delta <= 0) continue;
-		if (key.startsWith("error|")) resolvedErrors += delta;
-		else if (key.startsWith("warning|")) resolvedWarnings += delta;
-	}
-	return {
-		new_errors: newErrors,
-		new_warnings: newWarnings,
-		resolved_errors: resolvedErrors,
-		resolved_warnings: resolvedWarnings,
-	};
 }
 
 function diffKey(item: LspDiagnosticItem): string {

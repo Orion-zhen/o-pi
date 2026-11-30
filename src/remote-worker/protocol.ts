@@ -1,36 +1,39 @@
+import type { JsonRpcMessage } from "@earendil-works/pi-mcp";
 import type { FileToolsConfig } from "../harness/file-tools/config.ts";
 import type { FileCall } from "../harness/file-tools/pi/calls.ts";
 import type { ObservationEntry } from "../harness/file-tools/runtime/observation-store.ts";
 import type { FilesystemPathAccess } from "../harness/filesystem/contracts/access.ts";
-import type { NativeMetadata } from "../harness/filesystem/contracts/native.ts";
 import type { LspQuery } from "../harness/lsp/report.ts";
 import type { LspConfigResult } from "../harness/lsp/types.ts";
 import type { ShellName } from "../harness/shell-runtime/platform.ts";
 import type { ShellLimits } from "../harness/shell-runtime/config.ts";
 import type { ShellSessionMetadata } from "../harness/shell-runtime/environment.ts";
 import type { UnpersistedSubagentRunResult } from "../harness/subagent/types.ts";
+import type { PromptFileSelection } from "../harness/system-prompt/project-context.ts";
 import type { GitRevision } from "../harness/telemetry/types.ts";
 
-export type FileRequest =
-	| [op: "stat" | "lstat" | "realpath" | "list", path: string]
-	| [op: "read", path: string, version: string, offset: number, length: number]
-	| [op: "preview-stat", name: string]
-	| [op: "preview-read", name: string, version: string, offset: number, length: number];
+export const ATTACHMENT_MAX_BYTES = 32 * 1024 * 1024;
+export interface PreviewFileStat {
+	sizeBytes: number;
+	version: string;
+}
 
 export interface FileContext {
 	sessionId: string;
 	config: FileToolsConfig;
-	trustedRemote: boolean;
 }
 
 export type FileServiceRequest = ["open", config: LspConfigResult] | ["close"] | FileOperation;
-export type FileOperation =
+export type FileOperation = FileJsonOperation | FileControlOperation;
+export type FileJsonOperation =
 	| ["call", call: FileCall, context: FileContext, access: FilesystemPathAccess, mutation: { id: string; live: boolean } | null]
+	| ["observations", sessionId: string]
+	| ["lsp-report", query: LspQuery];
+export type FileControlOperation =
 	| ["begin-mutation", id: string, context: FileContext]
 	| ["end-mutation", id: string, finished: boolean]
-	| ["observations", sessionId: string]
 	| ["restore", sessionId: string, entries: readonly ObservationEntry[]]
-	| ["lsp-report", query: LspQuery] | ["lsp-reload", config: LspConfigResult]
+	| ["lsp-reload", config: LspConfigResult]
 	| ["batch", ids: string[]] | ["started" | "ended", id: string];
 
 export interface WorkspaceInfo {
@@ -62,11 +65,17 @@ export interface ModelShellRequest {
 }
 
 export type ProjectResourceRequest =
-	| [op: "project-instructions" | "skill-headers" | "project-agents"]
+	| [op: "project-prompt", inputs: PromptFileSelection]
+	| [op: "skill-headers" | "project-agents"]
 	| [op: "prompt-templates", windowsHost: boolean];
 
 export type Request =
-	| FileRequest
+	| [op: "realpath" | "list", path: string]
+	| [op: "preview-stat", name: string]
+	| [op: "preview-read", name: string, version: string, offset: number, length: number]
+	| [op: "read-attachment", path: string]
+	| [op: "project-config", file: string]
+	| [op: "mcp", request: McpRequest]
 	| ProjectResourceRequest
 	| [op: "files", operation: FileServiceRequest]
 	| [op: "skill-content", path: string]
@@ -76,12 +85,14 @@ export type Request =
 	| [op: "git-revision"]
 	| [op: "worktree-git", args: string[]]
 	| [op: "which", command: string]
-	| [op: "project-tool-defaults" | "trust-resources"]
+	| [op: "project-tool-defaults" | "trust-resources" | "workspace-is-directory"]
 	| [op: "save-project-tool-defaults", tools: readonly string[]]
 	| [op: "environment", names: readonly string[]]
 	| [op: "shell-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
 	| [op: "bash", command: string];
+export type McpRequest = ["catalog"] | ["open", id: string, server: string]
+	| ["send", id: string, message: JsonRpcMessage] | ["version", id: string, version: string];
 export type SessionRequest = Request | [op: "open-workspace", path: string];
 export type RequestFrame = [id: number, ...request: SessionRequest | [op: "cancel"]];
-export type Value = boolean | string | number | NativeMetadata | WorkspaceInfo | GitRevision | null;
+export type Value = boolean | string | number | PreviewFileStat | WorkspaceInfo | GitRevision | null;
 export type ResponseFrame = [id: number, op: "update"] | [id: number, op: "ok", value: Value] | [id: number, op: "data", base64: string] | [id: number, op: "error", code: string | null, message: string];

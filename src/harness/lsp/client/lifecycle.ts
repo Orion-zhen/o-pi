@@ -6,6 +6,7 @@ import {
 	type InitializeParams,
 } from "vscode-languageserver-protocol";
 
+import { waitUnlessAborted } from "../analysis/deadline.ts";
 import { LspClientConnection, type ReadyLspConnection } from "./connection.ts";
 import { LspClientSession } from "./session.ts";
 import type { DiagnosticsLedger } from "../diagnostics/ledger.ts";
@@ -96,22 +97,24 @@ export class LspClientLifecycle {
 		return pending;
 	}
 
-	withSession<T>(operation: (session: LspClientSession) => Promise<T>): Promise<T | undefined> {
+	withSession<T>(operation: (session: LspClientSession) => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+		if (signal?.aborted) return Promise.resolve(undefined);
 		return this.withOperation(async () => {
-			const session = await this.ensureReady();
-			return session === undefined ? undefined : operation(session);
+			const starting = this.ensureReady();
+			const session = await (signal ? waitUnlessAborted(starting, signal) : starting);
+			return session && !signal?.aborted ? operation(session) : undefined;
 		});
 	}
 
-	async didChangeWatchedFiles(changes: readonly { filePath: string; type: FileChangeType }[]): Promise<boolean> {
-		if (this.state.kind !== "ready") return false;
+	async didChangeWatchedFiles(changes: readonly { filePath: string; type: FileChangeType }[]): Promise<void> {
+		if (this.state.kind !== "ready") return;
 		const { connection } = this.state.session;
 		const events = changes.flatMap((change) => {
 			const event = connection.protocol.watchedFileEvent(change.filePath, change.type);
 			return event === undefined ? [] : [event];
 		});
-		if (events.length === 0) return false;
-		return this.withOperation(() => connection.notify((rpc) => rpc.sendNotification(
+		if (events.length === 0) return;
+		await this.withOperation(() => connection.notify((rpc) => rpc.sendNotification(
 			DidChangeWatchedFilesNotification.type, { changes: events },
 		)));
 	}

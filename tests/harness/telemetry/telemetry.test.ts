@@ -17,7 +17,7 @@ const shutdown = () => service.onSessionShutdown({ type: "session_shutdown", rea
 beforeEach(() => {
 	setTestHome(temp.path);
 	notifications = [];
-	service = new TelemetryService({ getAllTools: () => [], getThinkingLevel: () => "off" });
+	service = new TelemetryService({ getAllTools: () => [], getThinkingLevel: () => "off" }, cwd => revision.captureGitRevision(cwd));
 	service.onSessionStart({ type: "session_start", reason: "startup" }, {
 		cwd: temp.path, sessionId: "session", notify: (message) => notifications.push(message),
 	});

@@ -1,14 +1,15 @@
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 
+import type { DiscoveryOptions } from "../../filesystem/contracts/discovery.ts";
 import type { DirectoryRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import type { FileToolLimits } from "../limits.ts";
-import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from "../shared/result.ts";
+import { fail, isFailed, mapFsError, searchScopeFailure, type FailedResult, type ToolOutcome } from "../shared/result.ts";
 import { createFindQueryPlan } from "./query.ts";
 import { createLimitedFindRanker } from "./ranker.ts";
 import { recordIncomplete, SearchScopeCounts } from "../shared/search-navigation.ts";
-import type { FindEntry, FindParams, FindScopeError, FindStats, FindDetails } from "./types.ts";
+import type { FindEntry, FindParams, FindScopeError, FindDetails } from "./types.ts";
 
 interface NormalizedFindParams {
 	readonly query: string;
@@ -22,8 +23,8 @@ interface NormalizedFindScope {
 }
 
 interface ScopeDiscovery {
-	readonly stats: FindStats;
-	readonly consumedEntries: number;
+	readonly ignoredEntries: number;
+	readonly skippedEntries: number;
 	readonly depthLimited: boolean;
 	readonly entryLimited: boolean;
 	readonly incomplete: readonly string[];
@@ -61,10 +62,14 @@ export async function findFiles(params: FindParams, context: FindCommandContext)
 	const incomplete: string[] = [];
 	let totalCandidates = 0;
 	const discoveries: Array<{ scope: NormalizedFindScope; result: ScopeDiscovery }> = [];
-	let remainingEntries = context.limits.find_max_entries;
+	const discoveryOptions: DiscoveryOptions = {
+		entryBudget: { remaining: context.limits.find_max_entries },
+		maxDepth: context.limits.find_max_depth,
+		...(normalized.glob === undefined ? {} : { glob: normalized.glob }),
+	};
 	for (const [scopeIndex, scope] of scopes.entries()) {
 		if (context.operation.signal.aborted) return aborted();
-		const result = await discoverScope(scope, normalized.glob, remainingEntries, context, (entry) => {
+		const result = await discoverScope(scope, discoveryOptions, context, (entry) => {
 			if (seenPaths.has(entry.path)) return;
 			seenPaths.add(entry.path);
 			totalCandidates += 1;
@@ -73,7 +78,6 @@ export async function findFiles(params: FindParams, context: FindCommandContext)
 		if (isFailed(result)) scopeErrors.push({ path: scope.root.displayPath, error: result.error });
 		else {
 			discoveries.push({ scope, result });
-			remainingEntries = Math.max(0, remainingEntries - result.consumedEntries);
 			for (const path of result.incomplete) recordIncomplete(incomplete, path);
 			if (result.entryLimited) {
 				for (const pending of scopes.slice(scopeIndex + 1)) recordIncomplete(incomplete, pending.root.displayPath);
@@ -83,11 +87,7 @@ export async function findFiles(params: FindParams, context: FindCommandContext)
 	}
 	if (context.operation.signal.aborted) return aborted();
 	const firstDiscovery = discoveries[0];
-	if (firstDiscovery === undefined) {
-		const first = scopeErrors[0];
-		if (first === undefined) return fail("PATH_NOT_FOUND", "No searchable scope was provided.");
-		return withScopeErrors({ status: "failed", error: first.error }, normalized.paths, scopeErrors);
-	}
+	if (firstDiscovery === undefined) return searchScopeFailure(normalized.paths, scopeErrors);
 
 	const ranking = ranker.result();
 	const selected = ranking.ranked;
@@ -108,7 +108,11 @@ export async function findFiles(params: FindParams, context: FindCommandContext)
 		total_matches: ranking.totalMatches,
 		returned_matches: matches.length,
 		matches,
-		stats: sumStats(discoveries),
+		stats: {
+			traversed_entries: context.limits.find_max_entries - discoveryOptions.entryBudget.remaining,
+			ignored_entries: discoveries.reduce((sum, { result }) => sum + result.ignoredEntries, 0),
+			skipped_entries: discoveries.reduce((sum, { result }) => sum + result.skippedEntries, 0),
+		},
 		truncated_by: truncatedBy,
 		...(truncatedBy.length > 0 && { navigation: { narrow: scopeCounts.result(), incomplete } }),
 	};
@@ -163,73 +167,49 @@ function resolveEffectiveScopes(
 
 async function discoverScope(
 	scope: NormalizedFindScope,
-	glob: string | undefined,
-	maxEntries: number,
+	options: DiscoveryOptions,
 	context: FindCommandContext,
 	onEntry: (entry: FindEntry) => void,
 ): Promise<ToolOutcome<ScopeDiscovery>> {
-	const opened = await context.filesystem.discovery.discoverPaths(scope.root, {
-		maxDepth: context.limits.find_max_depth,
-		maxEntries,
-		...(glob === undefined ? {} : { glob }),
-	});
+	const opened = await context.filesystem.discovery.discoverPaths(scope.root, options);
 	if (!opened.ok) return mapFsError(opened.error, { message: "Directory cannot be searched." });
-	let traversedEntries = 0;
 	let ignoredEntries = 0;
 	let skippedEntries = 0;
-	let consumedEntries = 0;
 	let depthLimited = false;
 	let entryLimited = false;
 	const incomplete: string[] = [];
 	let processedEvents = 0;
-	try {
-		for await (const event of opened.value) {
-			processedEvents += 1;
-			if (processedEvents % 256 === 0) {
-				await yieldToEventLoop();
-				if (context.operation.signal.aborted) return aborted(scope.root.displayPath);
-			}
-			if (event.type === "entry") {
-				consumedEntries += 1;
-				if (event.ref.kind === "file" || event.ref.kind === "directory") {
-					traversedEntries += 1;
-					onEntry({
-						path: normalizeOutputPath(event.ref.displayPath),
-						searchPath: event.relativePath,
-						kind: event.ref.kind,
-						scopeOrder: scope.order,
-					});
-				}
-				continue;
-			}
-			if (event.type === "skip") {
-				if (event.reason === "depth-limit") {
-					depthLimited = true;
-					recordIncomplete(incomplete, event.path);
-				} else if (event.reason === "entry-limit") {
-					entryLimited = true;
-					recordIncomplete(incomplete, event.path);
-				}
-				else if (event.reason === "ignored") {
-					consumedEntries += 1;
-					ignoredEntries += 1;
-				} else if (event.reason === "symlink") consumedEntries += 1;
-				continue;
-			}
-			if (event.error.code === "aborted") return aborted(scope.root.displayPath);
-			if (event.kind !== undefined) consumedEntries += 1;
-			skippedEntries += 1;
+	for await (const event of opened.value) {
+		processedEvents += 1;
+		if (processedEvents % 256 === 0) {
+			await yieldToEventLoop();
+			if (context.operation.signal.aborted) return aborted(scope.root.displayPath);
 		}
-	} finally {
-		await opened.value.close();
+		if (event.type === "entry") {
+			onEntry({
+				path: normalizeOutputPath(event.ref.displayPath),
+				searchPath: event.relativePath,
+				kind: event.ref.kind,
+				scopeOrder: scope.order,
+			});
+			continue;
+		}
+		if (event.type === "skip") {
+			if (event.reason === "depth-limit") {
+				depthLimited = true;
+				recordIncomplete(incomplete, event.path);
+			} else if (event.reason === "entry-limit") {
+				entryLimited = true;
+				recordIncomplete(incomplete, event.path);
+			} else if (event.reason === "ignored") ignoredEntries += 1;
+			continue;
+		}
+		if (event.error.code === "aborted") return aborted(scope.root.displayPath);
+		skippedEntries += 1;
 	}
 	return {
-		stats: {
-			traversed_entries: traversedEntries,
-			ignored_entries: ignoredEntries,
-			skipped_entries: skippedEntries,
-		},
-		consumedEntries,
+		ignoredEntries,
+		skippedEntries,
 		depthLimited,
 		entryLimited,
 		incomplete,
@@ -238,28 +218,6 @@ async function discoverScope(
 
 function normalizeOutputPath(value: string): string {
 	return value.replaceAll("\\", "/");
-}
-
-function sumStats(discoveries: readonly { result: ScopeDiscovery }[]): FindStats {
-	return discoveries.reduce<FindStats>((stats, { result }) => ({
-		traversed_entries: stats.traversed_entries + result.stats.traversed_entries,
-		ignored_entries: stats.ignored_entries + result.stats.ignored_entries,
-		skipped_entries: stats.skipped_entries + result.stats.skipped_entries,
-	}), { traversed_entries: 0, ignored_entries: 0, skipped_entries: 0 });
-}
-
-function withScopeErrors(
-	result: FailedResult,
-	paths: readonly string[],
-	scopeErrors: FindScopeError[],
-): FailedResult {
-	return {
-		...result,
-		error: {
-			...result.error,
-			details: { ...(result.error.details ?? {}), paths: [...paths], scope_errors: scopeErrors },
-		},
-	};
 }
 
 function aborted(path?: string): FailedResult {

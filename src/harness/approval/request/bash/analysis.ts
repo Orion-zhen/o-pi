@@ -2,7 +2,6 @@ import { gitScopeVariable } from "../../rules/command-syntax.ts";
 import { isOrdinaryVariable, seedStartupVariables, type StartupFacts } from "./startup.ts";
 import { expansionWrite, invalidateAssignedVariables, invalidateCommandState, literalTest, plainDeclaration, recordAssignment, traceableBlock, updateUnset } from "./bindings.ts";
 import { initialRedirectSites, selectedCaseBody, simpleExpansionSites } from "./simple-expansion.ts";
-import { TREE_SITTER_LANGUAGES } from "../../../syntax-tree/grammars.ts";
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../../../syntax-tree/parser.ts";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
 import type { ApprovalUnit, ShellArgv, ShellPipeline } from "../../types.ts";
@@ -20,7 +19,6 @@ import { NUMERIC_FIELD, requiredField, staticSudoCommand, walkNamedNodes, walkCu
 
 const MAX_BASH_UNITS = 256;
 const MAX_NESTED_SHELL_DEPTH = 8;
-const BASH_GRAMMAR = TREE_SITTER_LANGUAGES.bash.grammar;
 
 type FunctionBodies = ReadonlyMap<string, readonly SyntaxNode[]>;
 
@@ -79,7 +77,7 @@ async function analyzeScript(
 	},
 ): Promise<string | undefined> {
 	if (script.includes("\0") || depth > MAX_NESTED_SHELL_DEPTH) throw new IncompleteBashAnalysis();
-	const document = await parseSyntaxTree(BASH_GRAMMAR, script, output.signal);
+	const document = await parseSyntaxTree("bash", script, output.signal);
 	if (document === undefined) throw new IncompleteBashAnalysis();
 	try {
 		if (document.root.hasError) throw new IncompleteBashAnalysis();
@@ -87,17 +85,17 @@ async function analyzeScript(
 			attributedDeclarations: inherited?.attributedDeclarations === true || document.root.descendantsOfType("declaration_command").length > 0,
 			depth,
 			units: output.units, pipelines: output.pipelines, signal: output.signal,
-			functions: collectFunctions(document.root, document.control.check, inherited?.functions),
+			functions: collectFunctions(document.root, document.check, inherited?.functions),
 			activeFunctions: new Set(),
 		};
 		const context = {
 			...entry,
 			functionNames: new Set([...entry.functionNames, ...state.functions.keys()]),
-			simpleSites: startup?.canNarrow ? simpleExpansionSites(document.root.namedChildren, document.control.check, entry.pathApi.sep === "/")
+			simpleSites: startup?.canNarrow ? simpleExpansionSites(document.root.namedChildren, document.check, entry.pathApi.sep === "/")
 				: cleanChild ? initialRedirectSites(document.root.namedChildren) : undefined,
 		};
-		if (startup) seedStartupVariables(document.root, document.control.check, context.variables, startup.env);
-		const paths = await analyzeNode(document.root, [context], state, document.control.check);
+		if (startup) seedStartupVariables(document.root, document.check, context.variables, startup.env);
+		const paths = await analyzeNode(document.root, [context], state, document.check);
 		await analyzeExitTraps(paths, state);
 		if (startup?.inspectSudo) return staticSudoCommand(script, document.root);
 	} finally {

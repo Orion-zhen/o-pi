@@ -1,7 +1,6 @@
 import { ArrowDown, ArrowUp, ChevronRight, RotateCcw } from "lucide-react";
-import { configObject } from "../../../../../harness/model-services/document.ts";
-import type { ModelSettings } from "../../../../../harness/model-services/model-settings.ts";
-import type { ModelSettingsView } from "../../../../../harness/model-services/settings-view.ts";
+import type { ModelSettings } from "./model-settings.ts";
+import type { ModelSettingsView } from "./settings-view.ts";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
@@ -24,14 +23,16 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 	modelCount: number;
 	move: (index: number, direction: -1 | 1) => void;
 }) {
-	const { defaults, compat, thinking, overrides, api } = settings;
-	const { id, configured: fields, manualIndex } = model;
+	const { defaults, compat, thinking, overrides } = settings;
+	const { id, configured: fields } = model;
+	const manualIndex = model.kind === "definition" ? model.index : model.definition?.index;
+	const fieldPath = model.kind === "definition" ? ["models", model.index] : ["modelOverrides", id];
 	const name = textValue(fields.name) || textValue(defaults.name) || id;
-	const sampling = configObject(fields.samplingParams) ? fields.samplingParams : {};
-	const defaultSampling = configObject(defaults.samplingParams) ? defaults.samplingParams : {};
-	const edit: ChangeConfig = (path, value) => change([...model.path, ...path], value);
+	const sampling = fields.samplingParams ?? {};
+	const defaultSampling = defaults.samplingParams ?? {};
+	const edit: ChangeConfig = (path, value) => change([...fieldPath, ...path], value);
 	const outputHint = defaults.maxTokens !== undefined ? `继承：${textValue(defaults.maxTokens)}`
-		: api === "openai-completions" || api === "openai-responses" ? "不限制（由服务端决定）" : "继承 SDK 输出预算";
+		: compat.api === "openai-completions" || compat.api === "openai-responses" ? "不限制（由服务端决定）" : "继承 SDK 输出预算";
 	const defaultLevel = fields.defaultThinkingLevel ?? defaults.defaultThinkingLevel;
 	const defaultUnavailable = defaultLevel !== undefined && !thinking.rows.some((row) => row.level === defaultLevel && row.available);
 
@@ -48,7 +49,7 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 						<IconButton label={`下移 ${id}`} tooltip="下移" size="icon-sm"
 							disabled={disabled || manualIndex === modelCount - 1} onClick={() => move(manualIndex, 1)}><ArrowDown /></IconButton>
 					</>}
-					{model.overridden && Object.keys(overrides).length > 0 && <IconButton size="icon-sm"
+					{model.kind === "override" && Object.keys(overrides).length > 0 && <IconButton size="icon-sm"
 						label={`还原模型设置 ${id}`} tooltip="还原模型设置" disabled={disabled}
 						onClick={() => change(["modelOverrides", id], undefined)}><RotateCcw /></IconButton>}
 					{manualIndex !== undefined && <ConfirmAction label={`删除模型 ${id}`} disabled={disabled}

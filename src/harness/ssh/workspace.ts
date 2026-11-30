@@ -1,51 +1,66 @@
 import { parseGitRevision } from "../telemetry/projection.ts";
+import type { LspConfigResult } from "../lsp/types.ts";
 import { RemoteFileTools } from "./transport/file-tools.ts";
 import path from "node:path";
 import type { SshTarget } from "./target.ts";
+import { sshMcp } from "./transport/mcp.ts";
 import { sshShell } from "./transport/commands.ts";
 import { SshFileSystem } from "./transport/filesystem.ts";
 import { readRemoteAbsolutePath, readRemotePathString } from "./transport/path.ts";
 import type { UnpersistedSubagentRunResult } from "../subagent/types.ts";
-import type { WorkspaceInfo } from "../../remote-worker/protocol.ts";
+import { ATTACHMENT_MAX_BYTES, type WorkspaceInfo } from "../../remote-worker/protocol.ts";
 import { startSshSession } from "./transport/session.ts";
 import { sshProjectResources } from "./transport/project-resources.ts";
 
-function workspaceInfo(value: unknown): WorkspaceInfo & { paths: typeof path } {
+function workspaceInfo(value: unknown) {
 	if (!value || typeof value !== "object" || !("platform" in value && "homeDirectory" in value && "root" in value && "temporaryDirectory" in value)) {
 		throw new Error("Invalid SSH workspace");
 	}
 	const { platform } = value;
-	if (typeof platform !== "string" || !/^[a-z][a-z0-9]*$/u.test(platform)) throw new Error("Invalid SSH workspace platform");
+	if (platform !== "linux" && platform !== "darwin" && platform !== "win32") throw new Error("Invalid SSH workspace platform");
 	const paths = platform === "win32" ? path.win32 : path.posix;
 	const root = readRemoteAbsolutePath(value.root, paths);
 	if (/[\r\n]/u.test(root)) throw new Error("Invalid SSH workspace directory");
 	return {
-		paths, platform: platform as NodeJS.Platform,
+		paths, platform,
 		homeDirectory: readRemoteAbsolutePath(value.homeDirectory, paths),
 		root,
 		temporaryDirectory: readRemotePathString(value.temporaryDirectory),
-	};
+	} satisfies WorkspaceInfo & { paths: typeof path };
 }
 
 export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) {
 	const { host } = target;
 	signal?.throwIfAborted();
-	const session = startSshSession(host);
-	const abort = () => { void session.dispose(); };
+	const connection = startSshSession(target);
+	const abort = () => { void connection.dispose(); };
 	signal?.addEventListener("abort", abort, { once: true });
 	try {
-		const info = workspaceInfo(await session.request(["open-workspace", target.path]));
+		const { info: handshake, session } = await connection.handshake;
+		signal?.throwIfAborted();
+		const info = workspaceInfo(handshake);
 		const native = new SshFileSystem(session, info.paths);
+		const resources = sshProjectResources(session, info.paths);
 		return {
 			...info,
 			host,
 			native,
+			async isWorkspaceDirectory(signal?: AbortSignal) {
+				const result = await session.request(["workspace-is-directory"], undefined, signal);
+				if (typeof result !== "boolean") throw new Error("Invalid SSH workspace directory check");
+				return result;
+			},
+			async readAttachment(input: string) {
+				const { value, bytes } = await session.collect(["read-attachment", input], ATTACHMENT_MAX_BYTES);
+				return { path: readRemoteAbsolutePath(value, info.paths), bytes };
+			},
 			async hasTrustResources() {
 				const result = await session.request(["trust-resources"]);
 				if (typeof result !== "boolean") throw new Error("Invalid SSH project resource check");
 				return result;
 			},
-			...sshProjectResources(session, info.paths),
+			...resources,
+			mcp: (trusted: Parameters<typeof sshMcp>[2]) => sshMcp(session, `${host}:${info.paths.join(info.root, ".pi", "mcp.json")}`, trusted),
 			async resolveAgentCwd(input: string, signal?: AbortSignal) {
 				const cwd = await session.request(["agent-cwd", input], undefined, signal);
 				signal?.throwIfAborted();
@@ -73,12 +88,12 @@ export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) 
 				return revision;
 			},
 			realpathExisting: (path: string, signal?: AbortSignal) => native.realpath(path, signal && { signal }),
-			fileTools: () => new RemoteFileTools(session),
+			fileTools: (loadLsp: () => Promise<LspConfigResult>) => new RemoteFileTools(session, loadLsp),
 			closed: session.closed, disconnected: session.disconnected,
 			dispose: session.dispose,
 		};
 	} catch (error) {
-		await session.dispose();
+		await connection.dispose();
 		signal?.throwIfAborted();
 		throw error;
 	} finally { signal?.removeEventListener("abort", abort); }

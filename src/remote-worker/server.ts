@@ -11,15 +11,17 @@ import type { ProjectText } from "../harness/project-resources/text.ts";
 import { projectAgentFiles } from "../harness/subagent/definitions.ts";
 import { resolveAgentCwd } from "../harness/subagent/cwd.ts";
 import { writeAgentResult } from "../harness/subagent/persist.ts";
-import { loadWorkspaceInstructions } from "../harness/system-prompt/project-context.ts";
+import { workspacePromptFiles } from "../harness/system-prompt/project-context.ts";
 import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
 import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tool-defaults/project.ts";
 import type { Request, Value } from "./protocol.ts";
+import { workspaceMcp } from "./mcp.ts";
 import { workspaceFiles } from "./file-service.ts";
-import { shellEnvironmentData, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
+import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
 import { createModelShell, executeBash } from "./command.ts";
 import type { BoundWorkspace, Reply } from "./stdio.ts";
-import { fileRequest } from "./files.ts";
+import { listDirectory, previewStat, readAttachment, readPreview } from "./files.ts";
+import { sendProjectConfig } from "./project-config.ts";
 import { hasRemoteTrustResources } from "./trust.ts";
 
 export function openWorkspace(input: string): BoundWorkspace {
@@ -32,30 +34,29 @@ export function openWorkspace(input: string): BoundWorkspace {
 	const root = realpathSync.native(absolute);
 	if (!statSync(root).isDirectory()) throw new Error(`Not a workspace directory: ${absolute}`);
 	const files = workspaceFiles(root);
+	const mcp = workspaceMcp(root);
 	const modelShell = createModelShell(bashPath);
 
-	async function handle(request: Request, signal: AbortSignal, reply: Reply): Promise<Value | void> {
-		const { output, update } = reply;
-		const json = (value: unknown) => output(Buffer.from(JSON.stringify(value)));
-		async function record(value: unknown) {
-			await json(value);
-			await update();
-		}
+	const handle = async (request: Request, signal: AbortSignal, reply: Reply): Promise<Value | void> => {
+		const { output, json, update } = reply;
 		async function resources(entries: AsyncIterable<ProjectText | string>) {
 			for await (const entry of entries) {
 				signal.throwIfAborted();
-				await record(entry);
+				await json(entry);
+				await update();
 			}
 		}
 		switch (request[0]) {
-			case "files": return json(await files.handle(request[1], signal, record));
+			case "files": return files.handle(request[1], signal, reply);
+			case "project-config": return sendProjectConfig(root, request[1], reply);
+			case "mcp": return mcp(request[1], signal, reply);
 			case "project-tool-defaults": return json((await readProjectToolDefaults(root)) ?? null);
 			case "save-project-tool-defaults": {
 				const tools = request[1];
 				if (!Array.isArray(tools) || !tools.every(name => typeof name === "string")) throw new Error("Invalid tool selection");
 				return json(await saveProjectToolDefaults(root, tools, signal));
 			}
-			case "project-instructions": return resources(loadWorkspaceInstructions(root));
+			case "project-prompt": return resources(workspacePromptFiles(root, request[1]));
 			case "skill-headers": return resources(projectSkillHeaders(root));
 			case "prompt-templates": return resources(projectPromptTemplates(root, request[1]));
 			case "project-agents": return resources(projectAgentFiles(root));
@@ -72,22 +73,26 @@ export function openWorkspace(input: string): BoundWorkspace {
 			}
 			case "bash": return executeBash(bashPath, request[1], root, signal, output);
 			case "model-shell": return modelShell(request[1], signal, reply);
-			case "read": case "list": case "preview-read": case "stat": case "lstat": case "realpath": case "preview-stat":
-				return fileRequest(root, request, output, signal);
-			case "environment": {
-				const entries = request[1].flatMap(name => process.env[name] === undefined ? [] : [`${name}=${process.env[name]}\0`]);
-				return output(Buffer.from(entries.join("")));
+			case "read-attachment": return readAttachment(root, homeDirectory, request[1], output, signal);
+			case "workspace-is-directory": return statSync(root).isDirectory();
+			case "list": return listDirectory(request[1], json, signal);
+			case "realpath": return realpathSync.native(request[1]);
+			case "preview-stat": return previewStat(root, request[1]);
+			case "preview-read": {
+				const [, name, version, offset, length] = request;
+				return readPreview(root, name, version, offset, length, output, signal);
 			}
+			case "environment": return json(Object.fromEntries(request[1].filter(name => Object.hasOwn(process.env, name)).map(name => [name, process.env[name]])));
 			case "shell-environment": {
 				const [, names, cwd, venvPaths, settings] = request;
 				const virtualEnv = await resolvePythonVirtualEnvironment(cwd, venvPaths);
 				const env = modelShellEnvironment({ ...settings, ...(virtualEnv && { virtualEnv }) });
-				await output(shellEnvironmentData(env, names));
+				await json(shellEnvironmentVariables(env, names));
 				return virtualEnv;
 			}
 			default: throw new Error("Unknown worker request");
 		}
-	}
+	};
 
 	return { info: { platform: process.platform, homeDirectory, root, temporaryDirectory: tmpdir() }, handle, dispose: files.dispose };
 }

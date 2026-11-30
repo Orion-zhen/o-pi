@@ -1,7 +1,7 @@
 import { Check } from "typebox/value";
-import type { ModelShellRequest, RemoteShellEnvironment, RemoteShellSettings } from "../../../remote-worker/protocol.ts";
+import type { RemoteShellEnvironment, RemoteShellSettings } from "../../../remote-worker/protocol.ts";
 import { shellResultSchema } from "../../shell-tools/output-schema.ts";
-import type { ExecuteShellRuntime } from "../../shell-tools/types.ts";
+import type { ShellWorkspace } from "../../shell-runtime/prepare.ts";
 import { isOrdinaryVariable } from "../../approval/request/bash/startup.ts";
 import type { ShellName } from "../../shell-runtime/platform.ts";
 import type path from "node:path";
@@ -17,27 +17,33 @@ function startupNames(shell: ShellName, sources: readonly string[]): string[] {
 }
 
 function decodeEnvironment(bytes: Buffer): NodeJS.ProcessEnv {
+	const values: unknown = JSON.parse(bytes.toString());
+	if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Invalid remote shell environment");
 	const env: NodeJS.ProcessEnv = Object.create(null);
-	const entries = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes).split("\0");
-	if (entries.pop() !== "") throw new Error("Incomplete remote shell environment");
-	for (const entry of entries) {
-		const equals = entry.indexOf("=");
-		if (equals <= 0) throw new Error("Invalid remote shell environment");
-		env[entry.slice(0, equals)] = entry.slice(equals + 1);
+	for (const [name, value] of Object.entries(values)) {
+		if (typeof value !== "string") throw new Error("Invalid remote shell environment");
+		env[name] = value;
 	}
 	return env;
 }
 
 export function sshShell(session: SshSession, paths: typeof path) {
-	return {
-		async runModelShell(call: Omit<ModelShellRequest, "live">, { signal, onUpdate }: ExecuteShellRuntime) {
+	const prepare: ShellWorkspace["prepare"] = async ({ shell, command, source, cwd, config, session: metadata, signal, timeout }) => {
+		const settings: RemoteShellSettings = { inherit: config.environment.inherit, removeNames: config.environment.remove_name_regex.map(rule => rule.source), session: metadata };
+		const { value: root, bytes } = await session.collect(["shell-environment", startupNames(shell, [source, command]), cwd, config.python_venv_paths, settings], Infinity, signal);
+		signal?.throwIfAborted();
+		const environment: RemoteShellEnvironment = root === null ? settings : { ...settings, virtualEnv: readRemoteAbsolutePath(root, paths) };
+		return { env: decodeEnvironment(bytes), async run({ signal, onUpdate }) {
 			// 模型摘要和结构化正文各自最多 1 MiB，另留出 JSON 转义与元数据空间。
-			const { bytes } = await session.collect(["model-shell", { ...call, live: !!onUpdate }],
+			const { bytes } = await session.collect(["model-shell", { shell, command, cwd, timeout, limits: config.limits, environment, live: !!onUpdate }],
 				16 * 1024 * 1024, signal, onUpdate && (preview => onUpdate(preview.toString())));
 			const result: unknown = JSON.parse(bytes.toString());
 			if (!Check(shellResultSchema, result)) throw new Error("Invalid remote shell result");
 			return result;
-		},
+		} };
+	};
+	return {
+		prepare,
 		async execBash(command: string, onData: (bytes: Buffer) => void, signal?: AbortSignal) {
 			const exitCode = await session.request(["bash", command], onData, signal);
 			signal?.throwIfAborted();
@@ -48,12 +54,6 @@ export function sshShell(session: SshSession, paths: typeof path) {
 			const { bytes } = await session.collect(["environment", names], Infinity, signal);
 			signal?.throwIfAborted();
 			return decodeEnvironment(bytes);
-		},
-		async prepareEnvironment(shell: ShellName, cwd: string, venvPaths: string[], settings: RemoteShellSettings, sources: readonly string[], signal?: AbortSignal) {
-			const { value: root, bytes } = await session.collect(["shell-environment", startupNames(shell, sources), cwd, venvPaths, settings], Infinity, signal);
-			signal?.throwIfAborted();
-			const environment: RemoteShellEnvironment = root === null ? settings : { ...settings, virtualEnv: readRemoteAbsolutePath(root, paths) };
-			return { env: decodeEnvironment(bytes), environment };
 		},
 	};
 }

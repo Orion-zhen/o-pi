@@ -1,6 +1,7 @@
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
+	type ConfigProject,
 	loadValidatedMergedConfig,
 } from "../config/loader.ts";
 import { PRESENCE_TEMPLATE_KEYS, PRESENCE_TEMPLATE_PATTERN, type DiscordPresenceConfig, type PresenceProfileConfig } from "./types.ts";
@@ -13,7 +14,7 @@ type LoadedConfig = Omit<DiscordPresenceConfig, "profiles"> & {
 	profiles: Record<string, Partial<PresenceProfileConfig>>;
 };
 
-export async function loadDiscordPresenceConfig(projectCwd: string | undefined): Promise<DiscordPresenceConfig> {
+export async function loadDiscordPresenceConfig(projectCwd: ConfigProject | undefined): Promise<DiscordPresenceConfig> {
 	const loaded = await loadValidatedMergedConfig<LoadedConfig>(CONFIG_DEFINITIONS.discordPresence, projectCwd);
 	const raw = loaded.merged;
 	// 通用加载器已经完成合并，只修正 details 的整对象替换语义。

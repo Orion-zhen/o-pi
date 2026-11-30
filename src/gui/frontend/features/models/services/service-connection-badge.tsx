@@ -16,6 +16,7 @@ const states: Record<ServiceConnectionState["status"], { label: string; tone: st
 	catalog: { label: "SDK 目录", tone: "muted", detail: "候选来自 Pi SDK 模型目录，不代表已验证服务连接。" },
 	connected: { label: "已连接", tone: "success", detail: "已成功读取模型列表。" },
 	"auth-failed": { label: "认证失败", tone: "error", detail: "无法解析认证，或服务拒绝了当前凭据。" },
+	"invalid-address": { label: "地址无效", tone: "error", detail: "无法解析候选模型列表的 API 地址。" },
 	"network-error": { label: "连接失败", tone: "error", detail: "无法连接 API，请检查地址、网络和证书。" },
 	timeout: { label: "连接超时", tone: "error", detail: `检测未在 ${serviceConnectionTimeoutMs / 1000} 秒内完成。` },
 	"server-error": { label: "服务异常", tone: "error", detail: "服务返回了服务器错误。" },

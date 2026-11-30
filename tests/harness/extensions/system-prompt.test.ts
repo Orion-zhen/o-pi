@@ -4,8 +4,7 @@ import type { BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
-import { localAgentProject } from "../../../src/harness/subagent/agents.ts";
-import { prepareRuntimePrompt } from "../../../src/harness/system-prompt/service.ts";
+import { localPrompt } from "../../../src/harness/system-prompt/service.ts";
 import { buildSystemPrompt, normalizeBuildSystemPromptOptions } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
 import { createTuiExtensions } from "../../../src/tui/extensions.ts";
 import { registerExtension } from "../../helpers/extension.ts";
@@ -22,27 +21,16 @@ beforeEach(async () => {
 
 async function build(options: BuildSystemPromptOptions) {
 	const normalized = normalizeBuildSystemPromptOptions(options);
-	await prepareRuntimePrompt(normalized, localAgentProject(options));
+	await localPrompt.prepare(normalized, { cwd: options.cwd, isProjectTrusted: () => true });
 	return buildSystemPrompt(normalized);
 }
 
 describe("system prompt extension", () => {
-	it("各类 prompt 输入均可完成构建，但不把生成文案作为测试契约", async () => {
-		const base: BuildSystemPromptOptions = {
-			cwd: "/repo",
-			selectedTools: ["read", "bash"],
-			toolSnippets: { read: "read files", bash: "run commands" },
-			promptGuidelines: ["Prefer direct tools."],
-			contextFiles: [{ path: "AGENTS.md", content: "Project rule." }],
-			appendSystemPrompt: "Append this.",
-		};
-
-		await expect(build({ ...base, customPrompt: "Custom role." })).resolves.toContain("Custom role.");
-		await expect(build(base)).resolves.toEqual(expect.any(String));
-
+	it("子代理提示词采用 Agent Markdown 正文，不包含 frontmatter", async () => {
 		process.env.PI_SUBAGENT_CHILD = "1";
-		await expect(build({ ...base, customPrompt: "---\nname: scout\ndescription: Inspect code\n---\nBody." }))
-			.resolves.toEqual(expect.any(String));
+		const prompt = await build({ cwd: "/repo", customPrompt: "---\nname: scout\ndescription: Scout agent\n---\nInspect the workspace." });
+		expect(prompt).toContain("Inspect the workspace.");
+		expect(prompt).not.toContain("description: Scout agent");
 	});
 
 	it("fork 子进程逐字读取父 system prompt 且不要求 Agent Markdown", async () => {
@@ -70,7 +58,7 @@ describe("system prompt extension", () => {
 		let writeCalled = false;
 
 		await command("", {
-			mode: "tui",
+			mode: "tui", cwd: "/repo",
 			hasUI: true,
 			getSystemPromptOptions: () => ({ cwd: "/repo", selectedTools: ["read"] }),
 			isIdle: () => true,

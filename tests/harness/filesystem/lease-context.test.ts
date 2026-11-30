@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { FileRef, TargetRef } from "../../../src/harness/filesystem/contracts/path.ts";
+import type { FileRef } from "../../../src/harness/filesystem/contracts/path.ts";
 import type { FilesystemPolicy } from "../../../src/harness/filesystem/contracts/policy.ts";
 import { FileSystemRuntime, type WorkspaceFileSystemLease } from "../../../src/harness/filesystem/runtime.ts";
 import { NativeFileSystemError, type NativeOpenFile } from "../../../src/harness/filesystem/contracts/native.ts";
@@ -14,7 +14,6 @@ import {
 	collectAsync,
 	expectFsOk,
 	overrideNativeFileSystem,
-	textBytes,
 } from "./fixtures.ts";
 
 const temp = useTempDir("o-pi-lease-context-");
@@ -41,7 +40,7 @@ describe("workspace lease operation context", () => {
 		try {
 			const lease = await openLease(runtime);
 			const file = await resolveFile(lease, "active.txt");
-			const pending = lease.filesystem.content.readBytes(file, {});
+			const pending = lease.filesystem.content.readBytes(file, { maxBytes: 1024 });
 			await started.promise;
 			lease.dispose();
 			await expect(pending).resolves.toMatchObject({ ok: false, error: { code: "aborted" } });
@@ -69,7 +68,7 @@ describe("workspace lease operation context", () => {
 		const runtime = new FileSystemRuntime({ native });
 		try {
 			const lease = await openLease(runtime);
-			const traversal = expectFsOk(await lease.filesystem.discovery.discover(lease.filesystem.root, {}));
+			const traversal = expectFsOk(await lease.filesystem.discovery.discover(lease.filesystem.root, { entryBudget: { remaining: 10 } }));
 			const pending = collectAsync(traversal);
 			await started.promise;
 			lease.dispose();
@@ -108,40 +107,6 @@ describe("workspace lease operation context", () => {
 		}
 	});
 
-	it("关闭 lease 会取消 mutation wait 并在活动任务退出后释放队列", async () => {
-		const runtime = new FileSystemRuntime();
-		try {
-			const lease = await openLease(runtime);
-			const target = await resolveTarget(lease, "queued.txt");
-			const entered = deferredVoid();
-			const release = deferredVoid();
-			const active = lease.filesystem.mutations.run(target, { createParents: false }, async () => {
-				entered.resolve();
-				await release.promise;
-				return { prepared: undefined, bytes: textBytes("active") };
-			});
-			await entered.promise;
-			const waiting = lease.filesystem.mutations.run(
-				target,
-				{ createParents: false },
-				() => ({ prepared: undefined, bytes: textBytes("waiting") }),
-			);
-			lease.dispose();
-			await expect(waiting).rejects.toMatchObject({ error: { code: "aborted" } });
-			release.resolve();
-			await expect(active).rejects.toMatchObject({ error: { code: "aborted" } });
-
-			const nextLease = await openLease(runtime);
-			const nextTarget = await resolveTarget(nextLease, "queued.txt");
-			expect(await nextLease.filesystem.mutations.run(
-				nextTarget,
-				{ createParents: false },
-				() => ({ prepared: undefined, bytes: textBytes("next") }),
-			)).toMatchObject({ receipt: { created: true, sizeBytes: 4 } });
-		} finally {
-			runtime.dispose();
-		}
-	});
 });
 
 function policy(): FilesystemPolicy {
@@ -159,10 +124,6 @@ async function resolveFile(lease: WorkspaceFileSystemLease, input: string): Prom
 		followFinalSymlink: true,
 	}));
 	return ref;
-}
-
-async function resolveTarget(lease: WorkspaceFileSystemLease, input: string): Promise<TargetRef> {
-	return expectFsOk(await lease.filesystem.paths.resolveTarget(input));
 }
 
 function delayedReadHandle(

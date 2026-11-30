@@ -15,6 +15,9 @@ export class ConfigError extends Error {
 	}
 }
 
+export type ReadProjectConfig = (definition: ConfigDefinition) => Promise<import("../project-resources/text.ts").ProjectText | undefined>;
+export type ConfigProject = string | ReadProjectConfig;
+
 export type ConfigLayerKind = "default" | "user" | "project";
 
 export interface ConfigDefinition {
@@ -34,10 +37,7 @@ export interface LoadedConfigLayer extends ConfigLayerPath {
 	value: unknown;
 }
 
-export interface LoadedConfigLayers {
-	layers: [LoadedConfigLayer, ...LoadedConfigLayer[]];
-	fingerprint: string;
-}
+export type ConfigLayers = [LoadedConfigLayer, ...LoadedConfigLayer[]];
 
 /** 配置范围与 schema 的唯一装配入口。 */
 export const CONFIG_DEFINITIONS = {
@@ -87,8 +87,15 @@ export function validateConfigLayer(definition: ConfigDefinition, layer: LoadedC
 	}
 }
 
-/** 必需默认层与可选覆盖层来自同一个稳定的文件快照。 */
-export async function loadConfigLayers(definition: ConfigDefinition, projectCwd?: string): Promise<LoadedConfigLayers> {
+export async function loadConfigLayers(definition: ConfigDefinition, project?: ConfigProject): Promise<ConfigLayers> {
+	if (typeof project !== "function") return (await loadLocalConfigSnapshot(definition, project)).layers;
+	const [{ layers }, file] = await Promise.all([loadLocalConfigSnapshot(definition), definition.project && project(definition)]);
+	if (file) layers.push({ kind: "project", path: file.path, value: parseConfig(file.content, `${definition.label} project`, file.path, "project") });
+	return layers;
+}
+
+/** 本地各层读取前后的指纹必须一致，缓存使用这次实际读取的指纹。 */
+export async function loadLocalConfigSnapshot(definition: ConfigDefinition, projectCwd?: string) {
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		const paths = resolveConfigLayerPaths(definition, projectCwd);
 		const before = await configLayerFingerprint(paths);
@@ -97,7 +104,7 @@ export async function loadConfigLayers(definition: ConfigDefinition, projectCwd?
 		if (defaultValue === undefined) {
 			throw new ConfigError(`${definition.label} default config is missing.`, { layer: defaultSource.kind, path: defaultSource.path });
 		}
-		const layers: [LoadedConfigLayer, ...LoadedConfigLayer[]] = [{ ...defaultSource, value: defaultValue }];
+		const layers: ConfigLayers = [{ ...defaultSource, value: defaultValue }];
 		for (const source of optionalSources) {
 			const value = await readOptionalConfig(definition, source);
 			if (value !== undefined) layers.push({ ...source, value });
@@ -110,20 +117,24 @@ export async function loadConfigLayers(definition: ConfigDefinition, projectCwd?
 	});
 }
 
-export async function loadValidatedConfigLayers(definition: ConfigDefinition, projectCwd?: string): Promise<LoadedConfigLayers> {
-	const loaded = await loadConfigLayers(definition, projectCwd);
-	for (const layer of loaded.layers) validateConfigLayer(definition, layer);
-	return loaded;
+export async function loadValidatedConfigLayers(definition: ConfigDefinition, project?: ConfigProject) {
+	const layers = await loadConfigLayers(definition, project);
+	for (const layer of layers) validateConfigLayer(definition, layer);
+	return layers;
 }
 
 export async function loadValidatedMergedConfig<T>(
 	definition: ConfigDefinition,
-	projectCwd?: string,
-): Promise<LoadedConfigLayers & { merged: T }> {
-	const loaded = await loadValidatedConfigLayers(definition, projectCwd);
+	projectCwd?: ConfigProject,
+) {
+	const layers = await loadValidatedConfigLayers(definition, projectCwd);
+	return { layers, merged: mergeConfigLayers<T>(layers) };
+}
+
+export function mergeConfigLayers<T>(layers: ConfigLayers): T {
 	let merged: unknown = {};
-	for (const layer of loaded.layers) merged = mergeConfigValues(merged, layer.value);
-	return { ...loaded, merged: merged as T };
+	for (const layer of layers) merged = mergeConfigValues(merged, layer.value);
+	return merged as T;
 }
 
 /** 只有调用方提供宿主项目目录时，才读取对应的项目覆盖层。 */
@@ -132,8 +143,8 @@ export function resolveConfigLayerPaths(definition: ConfigDefinition, projectCwd
 		{ kind: "default", path: defaultAgentConfigPath(definition.fileName) },
 		{ kind: "user", path: userAgentConfigPath(definition) },
 	];
-	if (projectCwd === undefined || definition.project === undefined) return paths;
-	const projectPath = projectAgentConfigPath(projectCwd, definition.fileName, definition.project.configEnv, definition.project.rootEnv);
+	if (projectCwd === undefined) return paths;
+	const projectPath = projectAgentConfigPath(projectCwd, definition);
 	if (projectPath !== undefined) paths.push({ kind: "project", path: projectPath });
 	return paths;
 }
@@ -219,9 +230,11 @@ export function userAgentConfigPath({ fileName, userEnv }: ConfigDefinition): st
 	return process.env[userEnv] ?? path.join(getAgentDir(), "configs", fileName);
 }
 
-function projectAgentConfigPath(cwd: string, fileName: string, configEnvName: string, rootEnvName: string): string | undefined {
-	if (process.env[configEnvName]) return process.env[configEnvName];
-	const root = process.env[rootEnvName] ?? findNearestProjectRoot(cwd);
+export function projectAgentConfigPath(cwd: string, { fileName, project }: ConfigDefinition): string | undefined {
+	if (!project) return;
+	const explicit = process.env[project.configEnv];
+	if (explicit) return explicit;
+	const root = process.env[project.rootEnv] ?? findNearestProjectRoot(cwd);
 	return root === undefined ? undefined : path.join(root, ".pi", "configs", fileName);
 }
 

@@ -26,7 +26,7 @@ import { applyToolPreset } from "../../../harness/tool-defaults/presets.ts";
 import { heicHints } from "../../../harness/media/heic.ts";
 import { localWorktree, workspaceExists, type Worktree } from "../workspace/workspace-path.ts";
 import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
-import { createSshSession } from "../../../harness/extensions/ssh-workspace.ts";
+import { createSshSession } from "../../../harness/ssh/extension-session.ts";
 
 export interface SessionClient extends Pick<ExtensionCommandContext, "newSession" | "fork" | "switchSession"> {
 	emit(event: GuiEvent): void;
@@ -119,7 +119,7 @@ export class GuiExecution {
 			const mcp: { tools: GuiMcpTools | null } = { tools: null };
 			const projectTrust = new GuiProjectTrust(permissions.trust, context.dialogs, remote);
 			const runtime = await createGuiRuntime(manager.getCwd(), {
-				...(remote && { ssh: createSshSession(remote, manager.getCwd(), { contextFiles: true, skills: "discover" }) }),
+				...(remote && { noContextFiles: true, workspace: createSshSession(remote, manager.getCwd(), { contextFiles: true, skills: "discover" }) }),
 				dialogs: context.dialogs,
 				emit: (event) => context.emit(event),
 				bindTools: (controller) => {

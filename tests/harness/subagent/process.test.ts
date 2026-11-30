@@ -9,6 +9,7 @@ import type { JsonAgentSessionEvent, SessionEntry } from "@earendil-works/pi-cod
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localAgentWorkspace } from "../../../src/harness/subagent/workspace.ts";
+import { localSession } from "../../../src/harness/extensions/session.ts";
 import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { executeSubagent, resolveMode } from "../../../src/harness/subagent/executor.ts";
@@ -85,7 +86,7 @@ describe("subagent execution", () => {
 		const updates: SubagentProgressEvent[] = [];
 
 		const present = vi.fn();
-		const { commands } = registerExtension(createSubagentExtension({ presentation: {
+		const { commands } = registerExtension(createSubagentExtension(localSession(), { presentation: {
 			signal: () => new AbortController().signal,
 			onProgress: update => updates.push(update),
 			present,

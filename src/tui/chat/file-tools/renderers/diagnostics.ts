@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../../../harness/lsp/types.ts";
-import { relatedDiagnosticLines } from "../../../../harness/file-tools/shared/mutation-presenter.ts";
+import { diagnosticLines } from "../../../../harness/file-tools/shared/mutation-presenter.ts";
 import type { MutationPostProcessProgressDetails } from "../../../../harness/file-tools/pi/progress.ts";
 
 export function formatDiffStats(diff: string): string {
@@ -33,42 +33,11 @@ export function formatMutationPostProcessSummary(progress: MutationPostProcessPr
 			: formatLspStatus(progress.lsp.status, progress.lsp.errors, progress.lsp.warnings);
 }
 
-export function formatEditDiagnostics(
-	diagnostics: DiagnosticsSummary | undefined,
-	theme: Pick<Theme, "fg">,
-): string | undefined {
-	if (diagnostics === undefined) return undefined;
-	const uncertain = diagnostics.baseline === "unknown";
-	const lines = diagnostics.items
-		.filter((item) => item.severity === "error" || item.severity === "warning")
-		.flatMap((item) => {
-			const prefix = item.change === undefined ? item.severity : `${item.change} ${item.severity}`;
-			const certainty = uncertain ? " (causality uncertain)" : "";
-			const code = item.code === undefined ? "" : ` (${item.code})`;
-			return [
-				theme.fg("toolOutput", `${prefix} at line ${item.line}${certainty}: ${item.message}${code}`),
-				...(item.hint === undefined ? [] : [theme.fg("toolOutput", `hint: ${item.hint}`)]),
-			];
-		});
-	const remaining = Math.max(0, diagnostics.total_items - diagnostics.items.length);
-	if (remaining > 0) lines.push(theme.fg("toolOutput", `... ${remaining} more diagnostics`));
-	lines.push(...relatedDiagnosticLines(diagnostics).map((line) => theme.fg("toolOutput", line)));
-	return lines.length === 0 ? undefined : lines.join("\n");
-}
-
 export function formatLspDiagnostics(
 	diagnostics: DiagnosticsSummary | undefined,
 	theme: Pick<Theme, "fg">,
 ): string | undefined {
-	if (diagnostics === undefined) return undefined;
-	if (diagnostics.status !== "errors" && diagnostics.status !== "warnings" && (diagnostics.related?.length ?? 0) === 0) return undefined;
-	const lines = diagnostics.items.flatMap((item) => [
-		theme.fg("toolOutput", `${item.change === undefined ? "" : `${item.change} `}${item.severity} ${item.line}:${item.column} ${item.message}${item.code !== undefined ? ` (${item.code})` : ""}`),
-		...(item.hint === undefined ? [] : [theme.fg("toolOutput", `hint: ${item.hint}`)]),
-	]);
-	const remaining = Math.max(0, diagnostics.total_items - diagnostics.items.length);
-	if (remaining > 0) lines.push(theme.fg("toolOutput", `... ${remaining} more diagnostics`));
-	lines.push(...relatedDiagnosticLines(diagnostics).map((line) => theme.fg("toolOutput", line)));
+	const lines = diagnosticLines(diagnostics).map((line) => theme.fg("toolOutput", line));
 	return lines.length === 0 ? undefined : lines.join("\n");
 }
 

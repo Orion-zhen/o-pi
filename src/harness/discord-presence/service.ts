@@ -1,4 +1,3 @@
-import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { PresenceActivityTracker, type ToolStreamEvent } from "./activity-tracker.ts";
 import { loadDiscordPresenceConfig } from "./config.ts";
@@ -13,8 +12,8 @@ import type {
 } from "./types.ts";
 
 export interface PresenceStartContext {
-	remoteRoot?: string;
-	cwd: string;
+	project: string;
+	configProject: import("../config/loader.ts").ConfigProject | undefined;
 	model: { id: string; name: string } | undefined;
 	sessionName: string | undefined;
 	idle: boolean;
@@ -143,13 +142,13 @@ export class DiscordPresenceService {
 
 	private async activate(context: PresenceStartContext): Promise<void> {
 		const generation = ++this.generation;
-		const config = await loadDiscordPresenceConfig(context.remoteRoot === undefined ? context.cwd : undefined);
+		const config = await loadDiscordPresenceConfig(context.configProject);
 		if (generation !== this.generation) return;
 		if (this.runtimeProfile !== undefined && !Object.hasOwn(config.profiles, this.runtimeProfile)) {
 			this.runtimeProfile = undefined;
 		}
 		if (!context.idle) this.activity.startTurn();
-		const project = context.remoteRoot === undefined ? path.basename(context.cwd) || context.cwd : path.posix.basename(context.remoteRoot) || context.remoteRoot;
+		const { project } = context;
 		const session: PresenceSession = {
 			project,
 			model: context.model === undefined ? "No model" : modelDisplayName(context.model),

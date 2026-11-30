@@ -1,3 +1,4 @@
+import { findLspExecutable } from "../../../harness/lsp/executable.ts";
 import path from "node:path";
 import { homedir } from "node:os";
 import { NodeNativeFileSystem } from "../../../harness/filesystem/platform/node/native-filesystem.ts";
@@ -8,7 +9,7 @@ import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
 const native = new NodeNativeFileSystem();
 
 export function localWorktree(root: string) {
-	return { root, native, paths: path, homeDirectory: homedir() };
+	return { root, native, paths: path, homeDirectory: homedir(), configProject: root, executable: (command: string) => findLspExecutable(command, root) };
 }
 
 export type Worktree = ReturnType<typeof localWorktree> | SshWorkspace;
@@ -18,8 +19,10 @@ export function canonicalRoot(tree: Worktree) {
 }
 
 export async function workspaceExists(tree: Worktree, signal?: AbortSignal) {
-	try { return (await tree.native.stat(tree.root, signal && { signal })).kind === "directory"; }
-	catch (error) {
+	try {
+		if ("host" in tree) return await tree.isWorkspaceDirectory(signal);
+		return (await tree.native.stat(tree.root, signal && { signal })).kind === "directory";
+	} catch (error) {
 		if (!isNativeError(error, "not-found") && !isNativeError(error, "not-directory")) throw error;
 		return false;
 	}

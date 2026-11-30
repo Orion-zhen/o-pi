@@ -1,3 +1,5 @@
+import type { PromptFileSelection } from "../../system-prompt/project-context.ts";
+import type { ConfigDefinition } from "../../config/loader.ts";
 import type path from "node:path";
 import type { ProjectResourceRequest } from "../../../remote-worker/protocol.ts";
 import { PROJECT_RESOURCE_MAX_BYTES, type ProjectText } from "../../project-resources/text.ts";
@@ -20,9 +22,9 @@ export function sshProjectResources(session: SshSession, paths: typeof path) {
 		if (bytes.length) throw new Error("Incomplete SSH project resource");
 	}
 
-	async function texts(op: "project-instructions" | "skill-headers") {
+	async function texts(request: ProjectResourceRequest) {
 		const files: ProjectText[] = [];
-		await records([op], projectText, file => files.push(file));
+		await records(request, projectText, file => files.push(file));
 		return files;
 	}
 
@@ -31,7 +33,13 @@ export function sshProjectResources(session: SshSession, paths: typeof path) {
 		return value;
 	}
 
+	async function optionalText(request: ["project-config", string]) {
+		const { bytes, value } = await session.collect(request, PROJECT_RESOURCE_MAX_BYTES);
+		if (value !== null) return { path: readRemoteAbsolutePath(value, paths), content: bytes.toString() };
+	}
+
 	return {
+		configProject: (definition: ConfigDefinition) => optionalText(["project-config", definition.fileName]),
 		async readToolDefaults() {
 			const { bytes } = await session.collect(["project-tool-defaults"], PROJECT_RESOURCE_MAX_BYTES);
 			const entries: unknown = JSON.parse(bytes.toString());
@@ -41,8 +49,8 @@ export function sshProjectResources(session: SshSession, paths: typeof path) {
 			const { bytes } = await session.collect(["save-project-tool-defaults", tools], PROJECT_RESOURCE_MAX_BYTES);
 			return toolNames(JSON.parse(bytes.toString()));
 		},
-		instructions: () => texts("project-instructions"),
-		skillHeaders: () => texts("skill-headers"),
+		promptFiles: (inputs: PromptFileSelection) => texts(["project-prompt", inputs]),
+		skillHeaders: () => texts(["skill-headers"]),
 		async readSkill(file: string): Promise<Buffer> {
 			const { bytes } = await session.collect(["skill-content", file], PROJECT_RESOURCE_MAX_BYTES);
 			return bytes;

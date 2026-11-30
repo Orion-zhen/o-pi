@@ -2,7 +2,6 @@ import path from "node:path";
 import type { TrackLspGroup } from "../protocol/transport.ts";
 
 import { loadLspConfigResult } from "../config/loader.ts";
-import { DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import type { LspConfigFailure, LspConfigResult, LspStatus } from "../types.ts";
 import { LspWorkspace } from "./workspace.ts";
 
@@ -20,7 +19,6 @@ export class LspManagerRuntime {
 	private reloadPromise: Promise<void> | undefined;
 	private activeClientOperations = 0;
 	private clientDrainResolve: (() => void) | undefined;
-	readonly diagnostics = new DiagnosticsLedger();
 
 	async status(root: string): Promise<LspStatus> {
 		const loaded = await this.loadWorkspace(root);
@@ -60,7 +58,7 @@ export class LspManagerRuntime {
 		let pending = this.workspaces.get(normalizedRoot);
 		if (pending === undefined) {
 			pending = this.site.config(normalizedRoot).then(loaded => "error" in loaded
-				? loaded : new LspWorkspace(normalizedRoot, loaded, this.diagnostics, this.site.trackGroup));
+				? loaded : new LspWorkspace(normalizedRoot, loaded, this.site.trackGroup));
 			this.workspaces.set(normalizedRoot, pending);
 		}
 		return pending;
@@ -75,6 +73,5 @@ export class LspManagerRuntime {
 			if (!("error" in loaded)) await loaded.shutdown();
 		}));
 		this.workspaces.clear();
-		this.diagnostics.clear();
 	}
 }

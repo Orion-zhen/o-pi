@@ -6,10 +6,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
-import { createShellCalls } from "../../../src/harness/shell-runtime/prepare.ts";
+import { localSession } from "../../../src/harness/extensions/session.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
 import { createHarnessExtensions } from "../../../src/harness/extensions/index.ts";
-import { createToolsExtension } from "../../../src/harness/extensions/cmd-slash-tools.ts";
 import type { ToolSelectionController } from "../../../src/harness/tool-defaults/controller.ts";
 import { startModelServer } from "../../cli/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
@@ -56,9 +55,10 @@ async function start(manager = SessionManager.create(cwd), tools?: string[], fix
 			resourceLoaderOptions: {
 				noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
 				extensionFactories: [
-					...createHarnessExtensions({}).filter((extension) => extension.name === "codemode" || extension.name === "tool-search"),
+					...createHarnessExtensions({
+						tools: { bindController: value => { controller = value; } }, startup: tools === undefined ? {} : { tools },
+					}).filter(({ name }) => ["codemode", "tool-search", "cmd-slash-tools"].includes(name)),
 					...(fixture ? [{ name: "fixture", factory: fixture }] : []),
-					{ name: "tools", factory: createToolsExtension({ bindController: (value) => { controller = value; }, startup: tools === undefined ? {} : { tools } }) },
 				],
 			},
 		});
@@ -88,7 +88,7 @@ function requestedTools(): string[] {
 
 describe("工具选择与 SDK 状态", () => {
 	it.skipIf(process.platform !== "win32")("Windows 从工具面板启用 PowerShell 后向模型声明", async () => {
-		const { session, controller } = await start(SessionManager.create(cwd), undefined, pi => shellTools(pi, createShellCalls()));
+		const { session, controller } = await start(SessionManager.create(cwd), undefined, pi => shellTools(pi, localSession().bind(pi).shell));
 		expect(controller.listTools().find((tool) => tool.name === "powershell")).toMatchObject({ available: true, enabled: false });
 		controller.set("powershell", true);
 		await session.prompt("查询工具");
@@ -99,7 +99,7 @@ describe("工具选择与 SDK 状态", () => {
 		const file = path.join(agentDir, "settings.json");
 		const { defaultTools: _defaults, ...settings } = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(file, JSON.stringify(settings));
-		const { session, controller } = await start(SessionManager.create(cwd), undefined, pi => shellTools(pi, createShellCalls()));
+		const { session, controller } = await start(SessionManager.create(cwd), undefined, pi => shellTools(pi, localSession().bind(pi).shell));
 		const beforeRequest = session.sessionManager.getLeafId();
 		if (!beforeRequest) throw new Error("缺少会话起始节点");
 		expect(selected(controller)).toContain("powershell");

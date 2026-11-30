@@ -2,7 +2,6 @@ import { hasStructuralRange } from "../../code-index/structure.ts";
 import { codeRegionMetadata } from "./unit-metadata.ts";
 import { compareCodeUnitNesting } from "../../code-index/units.ts";
 import { createTextTokenMatcher, tokenizeText } from "../../code-index/text.ts";
-import { languageFromPath } from "../../syntax-tree/grammars.ts";
 import type { IndexedCodeUnit } from "../../code-index/types.ts";
 import { compactDisplayLine, firstTermFocus } from "./display.ts";
 import {
@@ -13,12 +12,11 @@ import {
 	type RankedRegion,
 	type RegionEvidence,
 	type SemanticMainRegion,
-	type VerifiedCodeRegion,
 } from "./candidates.ts";
-import type { ScopeInventory, ScopedFile } from "./inventory.ts";
 import type { QueryPlan } from "./query-plan.ts";
 import { rankCodeRegions } from "./ranking.ts";
-import type { RegionizationResult } from "./regionizer.ts";
+import { relatedRegions, verifiedRegions, type SemanticRegionizedFile } from "./regionizer.ts";
+import type { ParsedGrepDocument } from "./syntax.ts";
 import type { TextScanResult } from "./text-scanner.ts";
 import type { GrepDisplayLine } from "./types.ts";
 
@@ -27,53 +25,21 @@ interface LocalEntry {
 	readonly region: SemanticMainRegion;
 }
 
-/** 有正文命中时只解析命中文件；零命中时解析代码 scope，为 related 回退提供 live AST。 */
-export function semanticParsePriority(
-	inventory: ScopeInventory,
-	scan: TextScanResult,
-): ScopedFile[] {
-	const evidenceByPath = new Map(scan.fileEvidence.map((item) => [item.path, item]));
-	const hitCount = new Map<string, number>();
-	for (const hit of scan.hits) hitCount.set(hit.path, (hitCount.get(hit.path) ?? 0) + 1);
-	return inventory.files
-		.filter((file) => languageFromPath(file.path) !== "text")
-		.filter((file) => scan.totalHits === 0
-			? evidenceByPath.has(file.path)
-			: (hitCount.get(file.path) ?? 0) > 0)
-		.map((file) => {
-			const evidence = evidenceByPath.get(file.path);
-			const covered = evidence?.matchedTerms.length ?? 0;
-			const phrase = evidence?.anchors.filter((anchor) => anchor.phrase).length ?? 0;
-			const exact = hitCount.get(file.path) ?? 0;
-			return {
-				file,
-				score: exact * 1_000_000 + phrase * 100_000 + covered * 10_000,
-				size: file.snapshot.sizeBytes,
-			};
-		})
-		.sort((left, right) => right.score - left.score || left.size - right.size || compareString(left.file.path, right.file.path))
-		.map((item) => item.file);
-}
-
 /** 正文命中优先；仅在整次零命中时将词法 anchor 转成明确标记的 related 候选。 */
 export function buildRankedRegions(
 	plan: QueryPlan,
 	scan: TextScanResult,
-	regionized: RegionizationResult,
+	files: readonly ParsedGrepDocument[],
+	semantic: readonly SemanticRegionizedFile[],
 	displayLimit: number,
 ): RankedRegion[] {
 	if (scan.totalHits > 0) {
-		const regions = new Map(regionized.regions.map((region) => [
-			region.id,
-			region.queryMatch === "verified" ? enrichVerifiedRegion(region) : region,
-		]));
+		const regions = new Map(verifiedRegions(scan.hits, files).map(region => [region.id, region]));
 		return rankCodeRegions(plan, [...regions.values()]);
 	}
-	const byId = new Map(regionized.regions
-		.filter((region): region is SemanticMainRegion => region.queryMatch === "semantic")
-		.map((region) => [region.id, region]));
-
-	const units = regionized.files.flatMap((file) => file.analysis.units).filter(hasStructuralRange);
+	const relatedIds = new Set(semantic.flatMap(file => file.selectedIds));
+	const byId = new Map(relatedRegions(files, relatedIds).map(region => [region.id, region]));
+	const units = files.flatMap((file) => file.analysis.units).filter(hasStructuralRange);
 	const queryTerms = uniqueTerms(plan.targetTerms.length > 0 ? plan.targetTerms : [plan.query]);
 	const groupedAnchors = groupLexicalAnchors(scan.fileEvidence, units);
 	const entries = [
@@ -82,13 +48,6 @@ export function buildRankedRegions(
 	];
 	mergeEntries(byId, entries);
 	return rankCodeRegions(plan, [...byId.values()]);
-}
-
-function enrichVerifiedRegion(region: VerifiedCodeRegion): VerifiedCodeRegion {
-	const declarationEndByte = region.declarationEndByte;
-	const definitionHit = declarationEndByte !== undefined
-		&& region.verifiedHits.some((hit) => hit.byteStart < declarationEndByte);
-	return definitionHit ? { ...region, symbolRole: "definition" } : region;
 }
 
 function anchoredUnitCandidates(

@@ -3,7 +3,6 @@ import { isIP } from "node:net";
 import type { Dispatcher } from "undici";
 
 import { hostServices } from "../../runtime/host-services.ts";
-import { systemProxyUrl } from "../../runtime/system-proxy.ts";
 import type { WebToolsConfig } from "../config-types.ts";
 import { createSecureLookup, resolveAllowedAddresses, type SecureLookupOptions } from "./network-policy.ts";
 
@@ -16,7 +15,7 @@ export type NetworkDispatcherOptions = SecureLookupOptions;
 
 export async function resolveWebProxy(url: URL, proxy: NetworkConfig["proxy"], signal?: AbortSignal): Promise<NetworkConfig["proxy"]> {
 	if (proxy.enabled || !hostServices) return proxy;
-	const endpoint = systemProxyUrl(await hostServices.resolveProxy(url.href, signal));
+	const endpoint = await hostServices.resolveProxy(url.href, signal);
 	signal?.throwIfAborted();
 	return endpoint === undefined ? proxy : { enabled: true, http_proxy: endpoint, https_proxy: endpoint, socks5_proxy: "" };
 }

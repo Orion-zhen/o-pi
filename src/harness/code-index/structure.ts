@@ -1,4 +1,4 @@
-import type { AnalyzedFileIndex, CodeStructureIssue, CodeSymbolStructure, CodeSyntaxStructure, IndexedCodeUnit, SourceRange } from "./types.ts";
+import type { AnalyzedFileIndex, CodeStructureIssue, CodeSymbolStructure, CodeSyntaxStructure, IndexedCodeUnit, SourceRange, SymbolCodeUnit, SyntaxFileIndex } from "./types.ts";
 import { RangeIndex } from "./range-index.ts";
 
 export function containsRange(outer: SourceRange, inner: SourceRange): boolean {
@@ -10,7 +10,7 @@ export function hasStructuralRange(unit: IndexedCodeUnit): boolean {
 	return unit.symbol?.type === "document" || unit.syntax !== undefined && unit.syntax.errors.length === 0;
 }
 
-export function linkCodeUnits(units: readonly IndexedCodeUnit[]): IndexedCodeUnit[] {
+export function linkCodeUnits<T extends IndexedCodeUnit>(units: readonly T[]): T[] {
 	const ids = new Set(units.map((unit) => unit.id));
 	const stack: IndexedCodeUnit[] = [];
 	const parents = new Map<string, string>();
@@ -29,28 +29,31 @@ export function linkCodeUnits(units: readonly IndexedCodeUnit[]): IndexedCodeUni
 	return units.map((unit) => {
 		const declaredParent = unit.symbol?.parentId;
 		const parentId = declaredParent !== undefined && ids.has(declaredParent) ? declaredParent : parents.get(unit.id);
-		const { parentId: _previous, ...value } = unit;
-		return { ...value, ...(parentId === undefined ? {} : { parentId }) };
+		if (parentId === unit.parentId) return unit;
+		const linked = { ...unit };
+		if (parentId === undefined) delete linked.parentId;
+		else linked.parentId = parentId;
+		return linked;
 	});
 }
 
 /** 同一快照内按声明锚点关联。LSP 范围优先，冲突和歧义保留双方，不按名称猜测。 */
-export function mergeCodeStructure(syntax: AnalyzedFileIndex, semantic?: AnalyzedFileIndex): AnalyzedFileIndex {
+export function mergeCodeStructure(syntax: SyntaxFileIndex, semantic?: readonly SymbolCodeUnit[]): AnalyzedFileIndex {
 	if (semantic === undefined) return syntax;
 	const anchors = syntax.units.flatMap((unit) => {
 		const value = unit.syntax;
-		if (value === undefined || value.errors.length > 0) return [];
+		if (value.errors.length > 0) return [];
 		const range = value.nameRange ?? (value.body === undefined ? undefined
 			: value.callable === true ? value.range : { ...value.range, endByte: value.body.startByte });
-		return range === undefined ? [] : [{ unit, syntax: value, range }];
+		return range === undefined ? [] : [{ unit, range }];
 	});
 	const index = new RangeIndex(anchors, (item) => item.range);
 	const owners = new Map<string, number>();
 	const conflicts = new Map<string, "range" | "ambiguous">();
-	const matches = semantic.units.map((unit) => {
+	const matches = semantic.map((unit) => {
 		const symbol = unit.symbol;
-		const candidates = symbol === undefined ? [] : [...index.intersecting(symbol.type === "document" ? symbol.selection : symbol.range)]
-			.filter((item) => matchesAnchor(symbol, item.syntax)).map((item) => item.unit);
+		const candidates = [...index.intersecting(symbol.type === "document" ? symbol.selection : symbol.range)]
+			.filter((item) => matchesAnchor(symbol, item.unit.syntax)).map((item) => item.unit);
 		for (const candidate of candidates) {
 			owners.set(candidate.id, (owners.get(candidate.id) ?? 0) + 1);
 			if (candidates.length > 1) conflicts.set(candidate.id, "ambiguous");
@@ -64,7 +67,7 @@ export function mergeCodeStructure(syntax: AnalyzedFileIndex, semantic?: Analyze
 			conflicts.set(candidate.id, "ambiguous");
 			return { ...unit, structureConflict: "ambiguous" };
 		}
-		if (unit.symbol?.type === "document" && candidate.syntax?.body !== undefined
+		if (unit.symbol.type === "document" && candidate.syntax.body !== undefined
 			&& !containsRange(unit, candidate.syntax.body)) {
 			conflicts.set(candidate.id, "range");
 			return { ...unit, structureConflict: "range" };
@@ -72,9 +75,9 @@ export function mergeCodeStructure(syntax: AnalyzedFileIndex, semantic?: Analyze
 		consumed.set(candidate.id, unit.id);
 		return {
 			...candidate, ...unit,
-			...(unit.symbol?.type === "location" ? candidate.syntax?.range : {}),
-			...(candidate.signature === undefined ? {} : { signature: candidate.signature }),
-			...(candidate.declarationEndByte === undefined ? {} : { declarationEndByte: candidate.declarationEndByte }),
+			...(unit.symbol.type === "location" ? candidate.syntax.range : {}),
+			signature: candidate.signature,
+			declarationEndByte: candidate.declarationEndByte,
 		};
 	});
 	for (const unit of syntax.units) {
@@ -83,7 +86,7 @@ export function mergeCodeStructure(syntax: AnalyzedFileIndex, semantic?: Analyze
 		units.push(conflict === undefined ? unit : { ...unit, structureConflict: conflict });
 	}
 	return {
-		...syntax, status: semantic.status,
+		...syntax, status: "parsed",
 		units: linkCodeUnits(units).sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte || a.id.localeCompare(b.id)),
 		...(syntax.callSites === undefined ? {} : { callSites: syntax.callSites.map((call) => ({
 			...call,

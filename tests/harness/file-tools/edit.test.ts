@@ -216,17 +216,17 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("ALPHA BETA\n");
 	});
 
-	it("所有 old 都针对原始文件匹配，并诊断依赖前序 replacement 的 old", async () => {
-		await writeFile(path.join(workspace, "a.txt"), "a b c\n");
-		const before = await testContext.read({ path: "a.txt" });
-		if (!("version" in before)) throw new Error("read failed");
+	it("同批 edit 不能将前一项刚写入的文本作为 old", async () => {
+		const source = 'value.replace(/id/, "id");\n';
+		await writeFile(path.join(workspace, "a.js"), source);
+		await testContext.read({ path: "a.js" });
 
 		expect(
 			await testContext.edit({
-				path: "a.txt",
+				path: "a.js",
 				edits: [
-					{ old: "a", new: "x" },
-					{ old: "x", new: "y" },
+					{ old: '"id"', new: '"$&"' },
+					{ old: '"$&"', new: '"[$&]"' },
 				],
 			}),
 		).toMatchObject({
@@ -239,7 +239,7 @@ describe("edit", () => {
 				details: { reason: "dependent_edit", after_edit_index: 0 },
 			},
 		});
-		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("a b c\n");
+		expect(await readFile(path.join(workspace, "a.js"), "utf8")).toBe(source);
 	});
 
 	it.each([
@@ -453,8 +453,8 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "checklist.md"), "utf8")).toBe(source.replace("检查配置", "检查完成"));
 	});
 
-	it("边界恢复不会把同一行的重复候选和后续行误判为唯一候选", async () => {
-		await writeFile(path.join(workspace, "boundary.txt"), "target target\r\ntarget\r\n");
+	it("丢弃错误上下文后，同一行出现两次的文本不能作为唯一候选重试", async () => {
+		await writeFile(path.join(workspace, "boundary.txt"), "target target\n");
 		await testContext.read({ path: "boundary.txt" });
 		const result = expectFailure(await testContext.edit({ path: "boundary.txt", edits: [{ old: "missing\ntarget", new: "replacement" }] }), "OLD_TEXT_NOT_FOUND");
 		expect(result.error.details?.["reason"]).not.toBe("format_drift");

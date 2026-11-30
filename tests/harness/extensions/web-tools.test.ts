@@ -74,12 +74,12 @@ it("网页搜索经过真实 HTTP 边界，脚本结果只保留检索证据", a
 
 it("回环直连可读取本机服务，系统路由改为代理后不能复用直连授权", async () => {
 	await writeFile(path.join(temp.path, "web-tools.jsonc"), "{}");
-	const resolveProxy = vi.fn(async () => "DIRECT");
+	const resolveProxy = vi.fn<host.HostServices["resolveProxy"]>().mockResolvedValue(undefined);
 	const services = vi.spyOn(host, "hostServices", "get").mockReturnValue({ spawnAgent: vi.fn(), resolveProxy });
 	try {
 		expect((await execute("webfetch", await approved("/text"))).content[0]?.text).toContain("needle Ω");
 		const params = await approved("/text");
-		resolveProxy.mockResolvedValue(`PROXY ${new URL(origin).host}`);
+		resolveProxy.mockResolvedValue(origin);
 		expect((await execute("webfetch", params)).content[0]?.text).toContain("BLOCKED_ADDRESS");
 		expect(await preflightWebFetch(params)).toMatchObject({ target: { scope: "private" } });
 	} finally { services.mockRestore(); }

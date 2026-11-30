@@ -7,32 +7,30 @@ import { retainStoragePath } from "../storage/active.ts";
 import path from "node:path";
 import { finished } from "node:stream/promises";
 
-import type { CapturedOutput, CapturedPreview } from "./types.ts";
+import type { ShellLimits } from "../shell-runtime/config.ts";
+import { SHELL_STRUCTURED_BYTES } from "./structured-output.ts";
+import type { CapturedPreview } from "./types.ts";
 import { decodeUtf8Prefix, takeTailBytes, trimLeadingUtf8Continuation } from "./utf8.ts";
 
 export type CaptureLocation = { sessionId: string; toolCallId: string } | { temporary: true };
 
-type CaptureOptions = CaptureLocation & {
-	maxCaptureBytes: number;
-	previewBytes: number;
-}
-
-type OpenLog = { path: string; stream: WriteStream; closed: Promise<CapturedOutput["log"]> };
+type LogResult = { full_output_path: string } | { full_output_error: string };
+type OpenLog = { path: string; stream: WriteStream; closed: Promise<LogResult> };
 
 function logFailure(error: unknown): { full_output_error: string } {
 	return { full_output_error: error instanceof Error ? error.message : String(error) };
 }
 
-async function openCaptureLog(options: CaptureOptions): Promise<OpenLog> {
+async function openCaptureLog(location: CaptureLocation): Promise<OpenLog> {
 	let logPath: string;
-	const temporary = "temporary" in options;
+	const temporary = "temporary" in location;
 	if (temporary) {
 		logPath = path.resolve(tmpdir(), "opi-output-" + randomUUID().replaceAll("-", ""));
 	} else {
-		const dir = path.join(shellOutputDirectory(), sanitizePathPart(options.sessionId));
+		const dir = path.join(shellOutputDirectory(), sanitizePathPart(location.sessionId));
 		await mkdir(dir, { recursive: true, mode: 0o700 });
 		await chmodForPlatform(dir, 0o700);
-		logPath = path.join(dir, `${sanitizePathPart(options.toolCallId)}.log`);
+		logPath = path.join(dir, `${sanitizePathPart(location.toolCallId)}.log`);
 	}
 	const file = await open(logPath, temporary ? "wx" : "w", 0o600);
 	// helper 被断线终止时，尚在写入的日志无法交给调用方。
@@ -61,34 +59,32 @@ async function openCaptureLog(options: CaptureOptions): Promise<OpenLog> {
 
 /** 从第一字节开始落盘，内存中只保留固定大小的原始头尾窗口。 */
 export class OutputCapture {
-	private readonly head: Buffer;
+	private readonly modelPreviewBytes: number;
+	private readonly window: Buffer;
 	private readonly tail: Buffer;
 	private totalBytes = 0;
-	private capturedBytes = 0;
 	private lineBreaks = 0;
 	private lastByteWasNewline = false;
-	private headLength = 0;
-	private tailLength = 0;
-	private tailWriteOffset = 0;
 	private binary = false;
 
 	private constructor(
 		private readonly log: OpenLog | { full_output_error: string },
-		private readonly maxCaptureBytes: number,
-		previewBytes: number,
+		private readonly limits: ShellLimits,
 	) {
-		const headLimit = Math.floor(previewBytes / 2);
-		this.head = Buffer.alloc(headLimit);
-		this.tail = Buffer.alloc(previewBytes - headLimit);
+		const outputBudget = Math.max(limits.success_output_bytes, limits.failure_output_bytes);
+		this.modelPreviewBytes = Math.max(outputBudget * 4, limits.live_output_bytes * 2);
+		this.window = Buffer.alloc(Math.max(SHELL_STRUCTURED_BYTES, this.modelPreviewBytes));
+		this.tail = this.window.subarray(this.window.length / 2);
 	}
 
-	static async create(options: CaptureOptions): Promise<OutputCapture> {
-		const log = await openCaptureLog(options).catch(logFailure);
-		return new OutputCapture(log, options.maxCaptureBytes, options.previewBytes);
+	static async create(location: CaptureLocation, limits: ShellLimits): Promise<OutputCapture> {
+		const log = await openCaptureLog(location).catch(logFailure);
+		return new OutputCapture(log, limits);
 	}
 
 	append(data: Buffer): void {
 		if (data.byteLength === 0) return;
+		const offset = this.totalBytes;
 		this.totalBytes += data.byteLength;
 		for (const byte of data) {
 			if (byte === 0x0a) this.lineBreaks += 1;
@@ -96,31 +92,50 @@ export class OutputCapture {
 		}
 		this.lastByteWasNewline = data[data.byteLength - 1] === 0x0a;
 
-		if ("stream" in this.log && !this.log.stream.destroyed && this.capturedBytes < this.maxCaptureBytes) {
-			const remaining = this.maxCaptureBytes - this.capturedBytes;
-			const chunk = data.byteLength <= remaining ? data : data.subarray(0, remaining);
-			this.log.stream.write(chunk);
-			this.capturedBytes += chunk.byteLength;
+		if ("stream" in this.log && !this.log.stream.destroyed && offset < this.limits.max_capture_bytes) {
+			this.log.stream.write(data.subarray(0, this.limits.max_capture_bytes - offset));
 		}
-		this.appendHead(data);
-		this.appendTail(data);
+
+		// 写满前保持连续。溢出后只在后半段循环写入，跳过本块中已被覆盖的字节。
+		const prefix = offset < this.window.length ? data.copy(this.window, offset) : 0;
+		if (prefix === data.length) return;
+		const from = Math.max(prefix, data.length - this.tail.length);
+		const writeAt = (offset + from - this.window.length) % this.tail.length;
+		const copied = data.copy(this.tail, writeAt, from);
+		if (from + copied < data.length) data.copy(this.tail, 0, from + copied);
 	}
 
-	liveText(maxBytes: number): string {
-		const tail = this.orderedTail();
+	liveText(): string {
+		const tail = this.recentBytes(this.tail.length);
 		const bytes = this.totalBytes <= tail.byteLength ? tail : trimLeadingUtf8Continuation(tail);
-		return takeTailBytes(decodeUtf8Prefix(bytes), maxBytes);
+		return takeTailBytes(decodeUtf8Prefix(bytes), this.limits.live_output_bytes);
 	}
 
-	async finish(): Promise<CapturedOutput> {
+	private preview(budget: number): CapturedPreview {
+		if (this.totalBytes <= budget) return { kind: "complete", bytes: this.window.subarray(0, this.totalBytes) };
+		const head = this.window.subarray(0, budget / 2);
+		return { kind: "split", head, tail: this.recentBytes(budget - head.length), omittedBytes: this.totalBytes - budget };
+	}
+
+	private recentBytes(count: number): Buffer {
+		if (this.totalBytes <= this.window.length) return this.window.subarray(Math.max(0, this.totalBytes - count), this.totalBytes);
+		// end 是环中下一个写入位置。若最近的 count 个字节跨过环首，则先读环末的一段。
+		const end = (this.totalBytes - this.window.length) % this.tail.length;
+		if (end >= count) return this.tail.subarray(end - count, end);
+		const suffix = this.tail.subarray(end - count);
+		return end === 0 ? suffix : Buffer.concat([suffix, this.tail.subarray(0, end)]);
+	}
+
+	async finish() {
 		if ("stream" in this.log) this.log.stream.end();
 		const log = "closed" in this.log ? await this.log.closed : this.log;
 		return {
-			preview: this.preview(),
+			modelPreview: this.preview(this.modelPreviewBytes),
+			scriptPreview: this.preview(this.window.length),
 			totalBytes: this.totalBytes,
 			totalLines: this.totalBytes === 0 ? 0 : this.lineBreaks + (this.lastByteWasNewline ? 0 : 1),
 			log,
-			captureComplete: "full_output_path" in log && this.capturedBytes === this.totalBytes,
+			captureComplete: "full_output_path" in log && this.totalBytes <= this.limits.max_capture_bytes,
 			binary: this.binary,
 		};
 	}
@@ -135,54 +150,6 @@ export class OutputCapture {
 	async deleteLog(): Promise<void> {
 		if ("path" in this.log) await rm(this.log.path, { force: true });
 	}
-
-	private appendHead(data: Buffer): void {
-		const copied = Math.min(this.head.byteLength - this.headLength, data.byteLength);
-		data.copy(this.head, this.headLength, 0, copied);
-		this.headLength += copied;
-	}
-
-	private appendTail(data: Buffer): void {
-		const capacity = this.tail.byteLength;
-		if (data.byteLength >= capacity) {
-			data.copy(this.tail, 0, data.byteLength - capacity);
-			this.tailLength = capacity;
-			this.tailWriteOffset = 0;
-			return;
-		}
-		const firstLength = Math.min(data.byteLength, capacity - this.tailWriteOffset);
-		data.copy(this.tail, this.tailWriteOffset, 0, firstLength);
-		if (firstLength < data.byteLength) data.copy(this.tail, 0, firstLength);
-		this.tailWriteOffset = (this.tailWriteOffset + data.byteLength) % capacity;
-		this.tailLength = Math.min(capacity, this.tailLength + data.byteLength);
-	}
-
-	private orderedTail(): Buffer {
-		if (this.tailLength < this.tail.byteLength) return this.tail.subarray(0, this.tailLength);
-		if (this.tailWriteOffset === 0) return this.tail;
-		return Buffer.concat([this.tail.subarray(this.tailWriteOffset), this.tail.subarray(0, this.tailWriteOffset)]);
-	}
-
-	private preview(): CapturedPreview {
-		const head = this.head.subarray(0, this.headLength);
-		const tail = this.orderedTail();
-		const omittedBytes = this.totalBytes - head.byteLength - tail.byteLength;
-		if (omittedBytes > 0) return { kind: "split", head, tail, omittedBytes };
-		return { kind: "complete", bytes: Buffer.concat([head, tail.subarray(-omittedBytes)]) };
-	}
-}
-
-/** 从共享原始窗口投影更小的模型窗口，不改变原来的截断与压缩语义。 */
-export function limitCapturedPreview(preview: CapturedPreview, maxBytes: number): CapturedPreview {
-	if (preview.kind === "complete" && preview.bytes.byteLength <= maxBytes) return preview;
-	const headBytes = Math.floor(maxBytes / 2);
-	const tailBytes = maxBytes - headBytes;
-	const sourceHead = preview.kind === "complete" ? preview.bytes : preview.head;
-	const sourceTail = preview.kind === "complete" ? preview.bytes : preview.tail;
-	const total = preview.kind === "complete" ? preview.bytes.byteLength : preview.head.byteLength + preview.tail.byteLength + preview.omittedBytes;
-	const head = sourceHead.subarray(0, headBytes);
-	const tail = sourceTail.subarray(-tailBytes);
-	return { kind: "split", head, tail, omittedBytes: total - head.byteLength - tail.byteLength };
 }
 
 function sanitizePathPart(value: string): string {

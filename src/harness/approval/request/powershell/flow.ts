@@ -1,4 +1,4 @@
-import type { localApprovalPaths } from "../path.ts";
+import type { ApprovalPaths } from "../path.ts";
 import type { FunctionTable } from "./functions.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis, locations, unknownFileDirectory, type Location } from "./locations.ts";
 
@@ -8,7 +8,7 @@ const startup = Symbol("startup");
 type EnvValue = Scalar | typeof startup;
 
 export interface Environment {
-	site: typeof localApprovalPaths;
+	site: ApprovalPaths;
 	values: ReadonlyMap<string, readonly [string, string | undefined]>;
 	used: Map<string, string | null>;
 }

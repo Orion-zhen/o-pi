@@ -1,13 +1,15 @@
 import { availableParallelism } from "node:os";
 
 import { createTextTokenMatcher, splitTokens } from "../../code-index/text.ts";
-import type { ScannedLine, TextContent } from "../../filesystem/contracts/content.ts";
+import type { CodeDocument } from "../../code-index/types.ts";
+import { languageFromPath } from "../../syntax-tree/grammars.ts";
+import type { ScannedLine } from "../../filesystem/contracts/content.ts";
 import { scannedTextLines, utf8ByteOffset } from "../../filesystem/services/text.ts";
-import type { FsError, FsOperationContext } from "../../filesystem/contracts/result.ts";
+import type { FsError, FsOperationContext, FsResult } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import { fail, mapFsError, type ToolOutcome } from "../shared/result.ts";
 import type { LexicalTextAnchor, TextFileEvidence, TextHit } from "./candidates.ts";
-import type { GrepDocuments } from "./documents.ts";
+import type { GrepDocuments, ScanSource } from "./documents.ts";
 import type { ScopeInventory, ScopedFile } from "./inventory.ts";
 import type { QueryPlan } from "./query-plan.ts";
 import { compactGrepSkippedFiles, createGrepSkippedFiles, recordSkippedFile } from "./skipped.ts";
@@ -28,7 +30,14 @@ export interface TextScanStats {
 	readonly skipped: GrepSkippedFiles;
 }
 
+export interface ScannedCodeFile {
+	readonly path: string;
+	readonly size: number;
+	readonly document: CodeDocument | undefined;
+}
+
 export interface TextScanResult {
+	readonly analysisFiles: readonly ScannedCodeFile[];
 	readonly hits: readonly TextHit[];
 	readonly totalHits: number;
 	readonly fileEvidence: readonly TextFileEvidence[];
@@ -51,6 +60,7 @@ interface PreparedTextQuery {
 }
 
 interface FileScanSuccess {
+	readonly document: CodeDocument | undefined;
 	readonly hits: TextHit[];
 	readonly totalHits: number;
 	readonly evidence: TextFileEvidence;
@@ -77,6 +87,7 @@ export async function scanInventoryText(
 async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, context: TextScannerContext): Promise<ToolOutcome<TextScanResult>> {
 	const hits: TextHit[] = [];
 	const fileEvidence: TextFileEvidence[] = [];
+	const codeEvidence = new Map<string, { document: CodeDocument | undefined; hits: number; priority: number }>();
 	const scopeErrors: GrepScopeError[] = [];
 	const skipped = createGrepSkippedFiles();
 	let searchedFiles = 0;
@@ -119,14 +130,27 @@ async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, con
 			hits.push(...retainedHits);
 			droppedTextHits += scanned.value.totalHits - retainedHits.length;
 			const retainedAnchors = scanned.value.evidence.anchors.slice(0, Math.max(0, MAX_STORED_LEXICAL_ANCHORS - storedAnchors));
-			fileEvidence.push({ ...scanned.value.evidence, anchors: retainedAnchors });
+			const evidence = { ...scanned.value.evidence, anchors: retainedAnchors };
+			fileEvidence.push(evidence);
+			if (languageFromPath(file.path) !== "text") {
+				const exact = (codeEvidence.get(file.path)?.hits ?? 0) + retainedHits.length;
+				const phrases = retainedAnchors.filter(anchor => anchor.phrase).length;
+				const priority = exact * 1_000_000 + phrases * 100_000 + evidence.matchedTerms.length * 10_000;
+				codeEvidence.set(file.path, { document: scanned.value.document, hits: exact, priority });
+			}
 			storedAnchors += retainedAnchors.length;
 			droppedRelatedAnchors += scanned.value.totalAnchors - retainedAnchors.length;
 		}
 	}
 	if (totalHits > 0) context.documents?.retain(new Set(hits.map((hit) => hit.path)));
 
+	const analysisFiles = inventory.files.flatMap(({ path, snapshot }) => {
+		const evidence = codeEvidence.get(path);
+		if (!evidence || (totalHits > 0 && evidence.hits === 0)) return [];
+		return [{ path, size: snapshot.sizeBytes, document: evidence.document, priority: evidence.priority }];
+	}).sort((a, b) => b.priority - a.priority || a.size - b.size || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	return {
+		analysisFiles,
 		hits,
 		totalHits,
 		fileEvidence,
@@ -145,12 +169,12 @@ async function scanFile(
 	file: ScopedFile,
 	query: PreparedTextQuery,
 	context: TextScannerContext,
-): Promise<{ readonly ok: true; readonly value: FileScanSuccess } | { readonly ok: false; readonly error: FsError }> {
-	let retained: TextContent | undefined;
+): Promise<FsResult<FileScanSuccess>> {
+	let source: ScanSource | undefined;
 	if (context.documents?.eligible(file.path)) {
-		const loaded = await context.documents.text(file);
+		const loaded = await context.documents.source(file);
 		if (!loaded.ok) return loaded;
-		retained = loaded.value;
+		source = loaded.value;
 	}
 	const fileHits: TextHit[] = [];
 	const anchors: LexicalTextAnchor[] = [];
@@ -190,16 +214,13 @@ async function scanFile(
 		pending = [];
 		pendingChars = 0;
 	};
-	if (retained !== undefined) {
-		for (const line of scannedTextLines(retained.text)) {
+	if (source !== undefined) {
+		for (const line of scannedTextLines(source.text)) {
 			if (context.operation.signal.aborted) throw new WorkerTaskAbortedError();
 			if (appendLine(line)) await flush();
 		}
 	} else {
-		const opened = await context.filesystem.content.scanLines(
-			file.ref,
-			{ expectedSnapshot: file.snapshot },
-		);
+		const opened = await context.filesystem.content.scanLines(file.ref, file.snapshot);
 		if (!opened.ok) return opened;
 		let failure: FsError | undefined;
 		try {
@@ -219,6 +240,7 @@ async function scanFile(
 	return {
 		ok: true,
 		value: {
+			document: source?.document,
 			hits: fileHits,
 			totalHits,
 			totalAnchors,

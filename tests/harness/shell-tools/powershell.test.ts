@@ -2,7 +2,7 @@ import path from "node:path";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { describe, it, expect } from "vitest";
-import { createShellCalls } from "../../../src/harness/shell-runtime/prepare.ts";
+import { localSession } from "../../../src/harness/extensions/session.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
@@ -17,7 +17,7 @@ function run(command: string, params: { workdir?: string; timeout?: number } = {
 }
 
 it("仅在 Windows 注册 PowerShell 工具", () => {
-	const { registered } = registerExtension(pi => shellTools(pi, createShellCalls()));
+	const { registered } = registerExtension(pi => shellTools(pi, localSession().bind(pi).shell));
 	expect(registered.map((tool) => tool.name).sort()).toEqual(process.platform === "win32" ? ["bash", "powershell"] : ["bash"]);
 });
 
@@ -25,6 +25,7 @@ describe.runIf(process.platform === "win32")("PowerShell 本地后端", () => {
 	it.each([
 		["Get-Content 'skill://absent/README.md'", "SKILL_RESOURCE_ACCESS_DENIED"],
 		['Get-Content skill://demo/SKILL.md; Get-Content "skill://demo/$file"', "INVALID_SKILL_RESOURCE"],
+		["Get-Content 'skill://demo/SKILL.md' # See skill://demo/examples", "INVALID_SKILL_RESOURCE"],
 		["Write-Output ok > 'skill://demo/missing'", "INVALID_SKILL_RESOURCE"],
 		["pwsh -Command { Get-Content 'skill://demo/SKILL.md' }", "INVALID_SKILL_RESOURCE"],
 	])("技能路径不被允许时拒绝整条命令：%s", async (command, code) => {

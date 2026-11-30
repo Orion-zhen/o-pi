@@ -7,7 +7,7 @@ import type { Presenter } from "../harness/presentation/presenter.ts";
 import type { StatsSnapshot } from "../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../harness/telemetry-report/live.ts";
 import type { UsageSnapshot } from "../harness/usage/types.ts";
-import tui from "./shell/extension.ts";
+import tui, { type TuiSshWorkspace } from "./shell/extension.ts";
 import terminalNotifications from "./notification.ts";
 
 function tuiPresenter<T>(show: T): Presenter<T> { return { mode: "tui", show }; }
@@ -63,8 +63,7 @@ export const presentation = {
 	}),
 };
 
-export function createTuiExtensions(profile: ExtensionProfile): InlineExtension[] {
-	const { ssh } = profile;
+export function createTuiExtensions(profile: ExtensionProfile, ssh?: TuiSshWorkspace): InlineExtension[] {
 	const extensions = createHarnessExtensions({
 		...profile,
 		factories: {
@@ -88,7 +87,7 @@ export function createTuiExtensions(profile: ExtensionProfile): InlineExtension[
 				await loaded;
 			});
 		} },
-		{ name: "tui", factory: pi => tui(pi, ssh?.workspace) },
+		{ name: "tui", factory: pi => tui(pi, ssh) },
 		{ name: "notifications", factory: terminalNotifications },
 	];
 }

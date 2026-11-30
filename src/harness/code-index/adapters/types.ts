@@ -1,4 +1,4 @@
-import type { AnalysisControl, SyntaxNode } from "../../syntax-tree/types.ts";
+import type { SyntaxNode } from "../../syntax-tree/types.ts";
 
 export interface RawUnit {
 	readonly kind: string;
@@ -22,6 +22,8 @@ export interface RawCall {
 }
 
 export interface LanguageExtractor {
-	extractUnits(root: SyntaxNode, text: string, control: AnalysisControl): RawUnit[];
+	extract(node: SyntaxNode, scope: string | undefined, text: string): RawUnit | undefined;
+	childScope?(node: SyntaxNode, unit: RawUnit | undefined, scope: string | undefined): string | undefined;
+	isContainer?(node: SyntaxNode, unit: RawUnit): boolean;
 	call(node: SyntaxNode): RawCall | undefined;
 }

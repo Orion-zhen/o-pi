@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
+import { localApprovalPaths } from "../../../../../helpers/approval-paths.ts";
 import type { ApprovalDecision, ApprovalUnit, ShellApprovalRequest } from "../../../../../../src/harness/approval/types.ts";
 import { buildBashApprovalRequest } from "../../../../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../../../../src/harness/approval/request/powershell.ts";
@@ -43,7 +44,7 @@ describe("Shell 审批呈现", () => {
 	it("PowerShell 的命令和语法标识通过同一审批面板传递", async () => {
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
 		const command = "git push origin main";
-		const request = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} });
+		const request = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} }, localApprovalPaths);
 		const reason = "确认推送到远端";
 		const pending = dialogs.approve(request, { kind: "ask", reason, items: request.units.map((unit) => ({ unit, reason })) },
 			["Allow once", "Allow for session", "Deny", "Deny with instruction"]);
@@ -59,7 +60,7 @@ describe("Shell 审批呈现", () => {
 
 	it("整条 PowerShell 命令需确认时显示无法确定的源参数", async () => {
 		const command = "Get-Content $report";
-		const r = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} });
+		const r = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} }, localApprovalPaths);
 		const { decision } = evaluateShellGatePolicy(r, { default_action: "allow", combinations: {}, facts: {
 			review: { match_all: true, action: "ask", reason: "确认读取", commands: [] },
 		} }, new SessionApprovalStore());
@@ -74,7 +75,7 @@ describe("Shell 审批呈现", () => {
 
 	it("免密 sudo 执行结束时关闭原审批，期间没有密码框", async () => {
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
-		const request = await buildBashApprovalRequest("sudo id", { cwd: "/project", command: "sudo id", env: {} }, { askpass: true });
+		const request = await buildBashApprovalRequest("sudo id", { cwd: "/project", command: "sudo id", env: {} }, { runtime: localApprovalPaths, askpass: true });
 		const owner = { refreshDialogs() {} };
 		const pending = dialogs.approve(request, { kind: "ask", reason: "sudo", items: request.units.map((unit) => ({ unit, reason: "sudo" })) }, ["Allow once", "Deny", "Deny with instruction"], undefined, "call");
 		const [approval] = dialogs.list();
@@ -102,7 +103,7 @@ describe("Shell 审批呈现", () => {
 		const expression = shell === "bash" ? "${ACCESS_TOKEN#label-}" : "$env:ACCESS_TOKEN";
 		const command = `${shell === "bash" ? "echo" : "Write-Output ok"} >"${expression}.log"`;
 		const call = { cwd: "/project", command, env: { ACCESS_TOKEN: "label-private-value" } };
-		const request = shell === "bash" ? await buildBashApprovalRequest(command, call, { askpass: true }) : await buildPowerShellApprovalRequest(command, call);
+		const request = shell === "bash" ? await buildBashApprovalRequest(command, call, { runtime: localApprovalPaths, askpass: true }) : await buildPowerShellApprovalRequest(command, call, localApprovalPaths);
 		const unit = request.units.find(({ action }) => action === "write_redirect");
 		if (!unit) throw new Error("缺少重定向");
 		const pending = dialogs.approve(request, { kind: "ask", reason: "target", items: [{ unit, reason: "target" }] }, ["Deny"]);

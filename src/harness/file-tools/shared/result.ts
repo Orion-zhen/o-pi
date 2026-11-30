@@ -48,6 +48,13 @@ export function fail(code: FileToolErrorCode, message: string, options: FailureO
 	return { status: "failed", error: { code, message, ...options } };
 }
 
+export function searchScopeFailure(paths: readonly string[], errors: readonly { path: string; error: FileToolError }[]): FailedResult {
+	const first = errors[0];
+	if (first === undefined) return fail("PATH_NOT_FOUND", "No searchable scope was provided.");
+	const { error } = first;
+	return { status: "failed", error: { ...error, details: { ...error.details, paths: [...paths], scope_errors: [...errors] } } };
+}
+
 export function operationAborted(): FailedResult {
 	return fail("OPERATION_ABORTED", "Operation aborted.");
 }

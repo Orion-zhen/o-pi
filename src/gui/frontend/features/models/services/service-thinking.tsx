@@ -1,5 +1,5 @@
 import { ArrowRight, RotateCcw } from "lucide-react";
-import type { ThinkingSettings } from "../../../../../harness/model-services/thinking-settings.ts";
+import type { ThinkingSettings } from "./thinking-settings.ts";
 import { Checkbox } from "@/ui/checkbox.tsx";
 import { Input } from "@/ui/input.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";

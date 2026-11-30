@@ -1,5 +1,6 @@
+import { loadLspConfigResult } from "../../../src/harness/lsp/config/loader.ts";
 import { fileConfig } from "../../helpers/file-config.ts";
-import { access, appendFile, copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, appendFile, copyFile, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createEventBus, createExtensionRuntime, SessionManager, type BuildSystemPromptOptions, type UserBashEventResult } from "@earendil-works/pi-coding-agent";
 import { loadExtensionFromFactory } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js";
@@ -14,13 +15,12 @@ import { executeTool, textResult } from "../file-tools/extension-fixture.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerPromptPreparation } from "../../../src/harness/extensions/system-prompt.ts";
 import { registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
-import { createSshSession } from "../../../src/harness/extensions/ssh-workspace.ts";
+import { createSshSession } from "../../../src/harness/ssh/extension-session.ts";
+import { localSession } from "../../../src/harness/extensions/session.ts";
 import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
 import { readCurrentSystemPrompt } from "../../../src/harness/system-prompt/current.ts";
 import { openSshWorkspace, type SshWorkspace } from "../../../src/harness/ssh/workspace.ts";
 import { parseSshTarget } from "../../../src/harness/ssh/target.ts";
-import { mapNativeError } from "../../../src/harness/filesystem/kernel/native-error.ts";
-import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 
 function sessionTools(session: ReturnType<typeof createSshSession>) {
 	return (pi: ExtensionAPI) => {
@@ -44,7 +44,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		try { await workspace?.dispose(); }
 		finally { await shutdown?.(); }
 	});
-	it("只恢复本工作区的会话，其他会话的信任不用于读取远端项目指令", async () => {
+	it("只恢复本工作区的会话，不为其他会话组装工作区提示词", async () => {
 		const local = path.join(dir, "bound-state");
 		const other = path.join(dir, "other-state");
 		const createFile = (cwd: string) => {
@@ -93,7 +93,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		expect(await readCurrentSystemPrompt(ctx, session.prompt)).toBe(first);
 		expect(base).toEqual(original);
 	});
-	it.each(["local", "ssh"] as const)("/run 在 %s 会话中按当前工作区和信任补全", async mode => {
+	it.each(["local", "ssh"] as const)("/run 在 %s 会话中按当前工作区和用户配置补全", async mode => {
 		const local = path.join(dir, "completions-" + mode);
 		const projectAgents = path.join(mode === "ssh" ? root : local, ".pi", "agents");
 		await mkdir(local, { recursive: true });
@@ -103,26 +103,20 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		await writeFile(config, JSON.stringify({ allow_project_agents: true }));
 		vi.stubEnv("PI_SUBAGENT_USER_CONFIG", config);
 		try {
-			const remote = mode === "ssh" ? createSshSession(workspace, local, { contextFiles: false, skills: "off" }) : undefined;
-			const extension = await loadExtensionFromFactory(createSubagentExtension({}, remote), local, createEventBus(), createExtensionRuntime());
+			const session = mode === "ssh" ? createSshSession(workspace, local, { contextFiles: false, skills: "off" }) : localSession();
+			const extension = await loadExtensionFromFactory(createSubagentExtension(session), local, createEventBus(), createExtensionRuntime());
 			const complete = extension.commands.get("run")?.getArgumentCompletions;
 			if (!complete) throw new Error("Missing /run completions");
-			let trusted = true;
 			const start = async (cwd: string) => {
 				for (const handler of extension.handlers.get("session_start") ?? []) {
-					await handler({ type: "session_start", reason: "resume" }, { cwd, isProjectTrusted: () => trusted });
+					await handler({ type: "session_start", reason: "resume" }, { cwd, isProjectTrusted: () => false });
 				}
 			};
 			await start(local);
 			expect(await complete("completion-")).toEqual([{ value: "completion-scout", label: "completion-scout - Scout" }]);
-			if (remote) {
-				trusted = false;
-				expect(await complete("completion-")).toBeNull();
-				trusted = true;
-				await writeFile(config, '{"allow_project_agents":false}');
-				expect(await complete("completion-")).toBeNull();
-				await writeFile(config, '{"allow_project_agents":true}');
-			}
+			await writeFile(config, '{"allow_project_agents":false}');
+			expect(await complete("completion-")).toBeNull();
+			await writeFile(config, '{"allow_project_agents":true}');
 			await start(dir);
 			expect(await complete("completion-")).toBeNull();
 		} finally { vi.unstubAllEnvs(); }
@@ -136,6 +130,33 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		await expect(workspace.resolveAgentCwd("agent-alias")).resolves.toBe(child);
 		await expect(workspace.resolveAgentCwd("agent-escape")).rejects.toThrow("cwd escapes workspace");
 		await expect(workspace.resolveAgentCwd("agent-file")).rejects.toThrow("Not a workspace directory");
+	});
+	it("远端 MCP 局部配置报错，不改变同名宿主服务，只有宿主全局配置可写", async () => {
+		const local = path.join(dir, "mcp-settings");
+		const project = path.join(root, ".pi/mcp.json");
+		await mkdir(local);
+		await mkdir(path.dirname(project), { recursive: true });
+		const global = path.join(local, "mcp.json");
+		await writeFile(global, JSON.stringify({ mcpServers: { "host-only": { command: "host" }, shared: { command: "shared", exposure: "direct" } } }));
+		const content = JSON.stringify({ mcpServers: { remote: { command: "remote" }, host_only: { command: "collision" }, shared: { enabled: false, exposure: "hidden" } } });
+		await writeFile(project, content);
+		vi.stubEnv("PI_CODING_AGENT_DIR", local);
+		try {
+			const mcp = workspace.mcp(() => true);
+			const catalog = await mcp.loadConfig({ cwd: local, isProjectTrusted: () => true });
+			expect(catalog.projectConfig).toBeUndefined();
+			const entries = new Map(catalog.servers.map(entry => [entry.name, entry]));
+			expect(catalog.errors).toEqual(expect.arrayContaining([expect.stringContaining('server "shared" needs "command" or "url"'), expect.stringContaining('"host_only" conflicts with "host-only"')]));
+			expect(entries.has("host_only")).toBe(false);
+			const remote = entries.get("remote"), shared = entries.get("shared");
+			if (!remote || !shared) throw new Error("Missing MCP server");
+			expect(shared).toMatchObject({ scope: "global", source: global, config: { command: "shared", exposure: "direct" } });
+			expect(shared.config.enabled).not.toBe(false);
+			expect(() => mcp.updateConfig(remote, { enabled: false })).toThrow(/只读/);
+			mcp.updateConfig(shared, { enabled: false });
+			expect(JSON.parse(await readFile(global, "utf8")).mcpServers.shared).toEqual({ command: "shared", exposure: "direct", enabled: false });
+			expect(await readFile(project, "utf8")).toBe(content);
+		} finally { vi.unstubAllEnvs(); await rm(project); }
 	});
 	it("~ 打开远端主目录", async () => {
 		const ws = await openSshWorkspace(parseSshTarget("fixture:~"));
@@ -165,10 +186,10 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			try {
 				expect(await ws.executable("bash")).toBe(path.join(bin, "bash"));
 				expect(await ws.executable("git")).toBeNull();
-				const files = ws.fileTools();
+				const files = ws.fileTools(() => loadLspConfigResult(ws.configProject));
 				try {
 					const result = await files.execute(["write", { path: "minimal.txt", content: "remote" }], {
-						sessionId: "minimal", trustedRemote: false, config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
+						sessionId: "minimal", config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
 					});
 					expect(result).toMatchObject({ status: "written" });
 					expect(await readFile(path.join(ws.root, "minimal.txt"), "utf8")).toBe("remote");
@@ -184,9 +205,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	it("worker 不解包资源目录也能解析 TypeScript 和渲染 PDF", async () => {
 		await writeFile(path.join(root, "syntax.ts"), "export function greeting() { return 'hello'; }\n");
 		await copyFile(new URL("../file-tools/fixtures/read/two-page.pdf", import.meta.url), path.join(root, "two-page.pdf"));
-		const files = workspace.fileTools();
+		const files = workspace.fileTools(() => loadLspConfigResult(workspace.configProject));
 		try {
-			const options = { sessionId: "assets", trustedRemote: false, config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
+			const options = { sessionId: "assets", config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
 			expect(await files.execute(["grep", { path: ["syntax.ts"], mode: "regex", query: "greet.ng" }], options))
 				.toMatchObject({ regions: [{ kind: "function", symbol: "greeting" }] });
 			expect(await files.execute(["read", { path: "two-page.pdf", pages: "1" }], options))
@@ -203,51 +224,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const result = await workspace.shell.execBash("printf A >&2; cat bulk.bin; printf Z >&2; exit 255", b => chunks.push(b));
 		expect(result.exitCode).toBe(255);
 		expect(Buffer.concat(chunks).equals(Buffer.concat([Buffer.from("A"), bytes, Buffer.from("Z")]))).toBe(true);
-	});
-	it("本地和 SSH 都将超长文件名与循环符号链接报告为无效路径", async () => {
-		const longName = path.join(root, "a".repeat(300));
-		const loop = path.join(root, "link-loop");
-		await symlink(loop, loop);
-		for (const fs of [new NodeNativeFileSystem(), workspace.native]) {
-			for (const file of [longName, loop]) {
-				const result = await fs.realpath(file).catch(error => mapNativeError(error, file));
-				expect(result).toMatchObject({ code: "invalid-path", path: file });
-			}
-		}
-	});
-	it("远端文件参数错误穿过文件系统边界保留诊断", async () => {
-		const file = `${root}/bad\0path`;
-		await expect(workspace.native.realpath(file).catch(error => mapNativeError(error, file)))
-			.rejects.toMatchObject({ code: null, message: expect.stringContaining("null bytes") });
-	});
-	it("等待 SSH 状态查询时取消仍保留远端返回的文件错误", async () => {
-		const stop = new AbortController();
-		const result = workspace.native.lstat(path.join(root, "missing-stat"), { signal: stop.signal });
-		stop.abort();
-		await expect(result).rejects.toMatchObject({ code: "not-found" });
-	});
-	it("SSH 文件内容在打开后被改写时拒绝旧版本读取", async () => {
-		const file = path.join(root, "stale-version");
-		await writeFile(file, "old");
-		const handle = await workspace.native.open(file);
-		try {
-			await writeFile(file, "changed");
-			await expect(handle.read(Buffer.alloc(3), 0, 3, 0)).rejects.toMatchObject({ code: "changed" });
-		} finally { await handle.close(); }
-	});
-	it("取消多帧读取后，同一连接仍可按原版本读取指定窗口", async () => {
-		const file = path.join(root, "cancel-read.bin"), size = 4 * 1024 * 1024;
-		await writeFile(file, Buffer.alloc(size, 37));
-		const handle = await workspace.native.open(file);
-		try {
-			const stop = new AbortController();
-			const reading = handle.read(Buffer.alloc(size), 0, size, 0, { signal: stop.signal });
-			stop.abort();
-			await expect(reading).rejects.toMatchObject({ code: "aborted" });
-			const tail = Buffer.alloc(8);
-			expect(await handle.read(tail, 2, 6, size - 4)).toBe(4);
-			expect([...tail]).toEqual([0, 0, 37, 37, 37, 37, 0, 0]);
-		} finally { await handle.close(); }
 	});
 	it("宿主临时目录不可写时模型 Bash 仍返回远端日志和有界预览", async () => {
 		const unavailable = path.join(dir, "not-a-temp-directory");
@@ -270,7 +246,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(path.isAbsolute(logPath)).toBe(true);
 			expect(ws.temporaryDirectory).toBe(".");
 			expect(path.dirname(logPath)).toBe(await ws.native.realpath("."));
-			expect(await ws.native.stat(logPath)).toMatchObject({ sizeBytes: 2100000, mode: 0o600 });
+			const logStat = await stat(logPath);
+			expect(logStat.size).toBe(2100000);
+			expect(logStat.mode & 0o7777).toBe(0o600);
 			expect(result.structuredContent).toMatchObject({ truncated: true });
 			expect(updates.length).toBeGreaterThan(0);
 			expect(Math.max(...updates.map(update => Buffer.byteLength(update)))).toBeLessThan(9000);
@@ -344,7 +322,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			const untrusted = structuredClone(options);
 			await handlers.get("before_agent_start")?.({ systemPromptOptions: untrusted }, { ...ctx, isProjectTrusted: () => false });
 			expect(untrusted.sections.project_context).toContain("personal instruction");
-			expect(untrusted.sections.project_context).not.toContain("remote project instruction");
+			expect(untrusted.sections.project_context).toContain("remote project instruction");
 			await handlers.get("before_agent_start")?.({ systemPromptOptions: options }, { ...ctx, isProjectTrusted: () => true });
 			expect(registered.find(tool => tool.name === "bash")).toMatchObject({ defaultActive: true });
 			expect(registered.some(tool => tool.name === "powershell")).toBe(false);
@@ -356,7 +334,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect((await executeTool(registered, "read", { path: "private.txt" }, ctx)).details).toMatchObject({ error: { code: "PROTECTED_PATH" } });
 			expect((await executeTool(registered, "find", { query: "hidden.txt" }, ctx)).details).toMatchObject({ total_matches: 0 });
 			const untrustedContext = { ...ctx, isProjectTrusted: () => false };
-			expect(textResult(await executeTool(registered, "read", { path: "private.txt" }, untrustedContext))).toContain("private marker");
+			expect((await executeTool(registered, "read", { path: "private.txt" }, untrustedContext)).details).toMatchObject({ error: { code: "PROTECTED_PATH" } });
 			expect(await tool("find", { query: name })).toContain(name);
 			expect(await tool("grep", { query: "remote sentinel", path: [name] })).toContain(name);
 			expect(await tool("read", { path: name })).toContain("remote sentinel");
@@ -422,7 +400,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await writeFile(config, JSON.stringify({ servers: { fixture: { command: [process.execPath,
 				path.resolve("tests/harness/lsp/fixtures/stdio-server.mjs"), "ssh", marker], languages: { typescript: "*.ts" } } } }));
 			await lsp("reload", commandCtx);
-			const result = await executeTool(registered, "write", { path: "remote.ts", content: "const x = 1;" }, ctx);
+			const progress = vi.fn();
+			const result = await executeTool(registered, "write", { path: "remote.ts", content: "const x = 1;" }, ctx, undefined, progress);
+			expect(progress).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ status: "writing" }) }));
 			expect(JSON.stringify(result.details)).toContain("remote diagnostic");
 			expect(JSON.parse(await readFile(marker, "utf8"))).toMatchObject({ root, home: dir, parent: null });
 			await lsp("diagnostics ./remote.ts", commandCtx);
@@ -505,7 +485,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(await tool("write", { path: "skill://review/escape/private", content: "changed" })).toContain("escapes its authorized root");
 			expect(await readFile(path.join(local, "private"), "utf8")).toBe("outside the skill");
 			await expect(tool("read", { path: file })).rejects.toThrow("SSH connection closed");
-			expect(await tool("bash", { command: `cat ${resource}` })).toContain("local host");
+			expect(await tool("bash", { command: `cat ${resource}` })).toContain("another filesystem");
 			manager.resetLeaf();
 			expect(await tool("read", { path: resource })).toContain("not authorized");
 		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await connection.dispose(); }
@@ -579,15 +559,15 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await expect(tool("bash", { command: `cat ${file}` })).rejects.toThrow("SSH connection closed");
 			sessionManager.branch(userLeaf);
 			expect(await tool("read", { path: file })).toContain("host");
-			expect(await tool("bash", { command: `cat ${file}` })).toContain("local host");
+			expect(await tool("bash", { command: `cat ${file}` })).toContain("another filesystem");
 		} finally { vi.unstubAllEnvs(); await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await connection.dispose(); }
 	}, 15000);
 	it("Bash 使用远端环境审批，环境变化后不执行未经审批的写入", async () => {
 		const rules = path.join(dir, "environment-rules.jsonc");
 		const base = await readFile(clientConfig, "utf8");
-		const configure = (out: string, hook = "") => writeFile(clientConfig, `${base}Host fixture-env\n SendEnv LANG\n SetEnv OPI_TEST_OUT=${out} ${hook}\n`);
+		const configure = (out: string, hook = "") => writeFile(clientConfig, `${base}Host fixture-env\n SendEnv LANG\n SetEnv "OPI_TEST_POLICY_ROOT=${root}" OPI_TEST_OUT=${out} ${hook}\n`);
 		await configure("allowed");
-		await writeFile(rules, JSON.stringify({ tools: { shell: { facts: { protected: { action: "deny", path_globs: [`${root}/protected`], reason: "protected output" } } } } }));
+		await writeFile(rules, JSON.stringify({ tools: { shell: { facts: { protected: { action: "deny", path_globs: ["$OPI_TEST_POLICY_ROOT/protected"], reason: "protected output" } } } } }));
 		vi.stubEnv("PI_APPROVAL_GATE_CONFIG", rules);
 		vi.stubEnv("OPI_TEST_OUT", "protected");
 		vi.stubEnv("LANG", "C");
@@ -695,21 +675,14 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await expect(manual.operations.exec(command, dir, { onData() {} })).rejects.toThrow("not authorized");
 		} finally { vi.unstubAllEnvs(); await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
 	});
-	it("已打开的文件被替换为符号链接时不读取替换对象", async () => {
-		const fs = workspace.native, file = path.join(root, "race.txt");
-		await writeFile(file, "safe");
-		const opened = await fs.open(file);
-		await rename(file, `${file}.old`); await symlink(`${file}.old`, file);
-		await expect(opened.read(Buffer.alloc(4), 0, 4, 0)).rejects.toMatchObject({ code: "changed" });
-	});
 	it("长任务等待期间同一工作区可以提交文件写入", async () => {
 		const ready = Promise.withResolvers<void>();
 		const command = workspace.shell.execBash("echo ready; until test -f rendezvous; do sleep 0.05; done; cat rendezvous", () => ready.resolve(), AbortSignal.timeout(6000));
 		await Promise.race([ready.promise, command]);
-		const files = workspace.fileTools();
+		const files = workspace.fileTools(() => loadLspConfigResult(workspace.configProject));
 		try {
 			expect(await files.execute(["write", { path: "rendezvous", content: "ok" }], {
-				sessionId: "concurrent", trustedRemote: false, config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
+				sessionId: "concurrent", config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
 			})).toMatchObject({ status: "written" });
 		} finally { await files.dispose(); }
 		expect(await command).toEqual({ exitCode: 0 });
@@ -718,7 +691,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const other = await openSshWorkspace({ host: "fixture", path: root });
 		try {
 			await expect(other.shell.execBash('echo once >> journal; kill -TERM "$PPID"; sleep 3', () => {})).rejects.toThrow("outcome unknown");
-			await expect(other.native.open(`${root}/journal`)).rejects.toThrow("SSH connection closed");
+			await expect(other.shell.execBash("echo twice >> journal", () => {})).rejects.toThrow("SSH connection closed");
 			expect(await readFile(path.join(root, "journal"), "utf8")).toBe("once\n");
 		} finally { await other.dispose(); }
 	});

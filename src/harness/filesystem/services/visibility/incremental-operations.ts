@@ -14,7 +14,6 @@ import { mapNativeError } from "../../kernel/native-error.ts";
 import type { NativeFileSystem } from "../../contracts/native.ts";
 import { nativeIdentity } from "../ref.ts";
 import { VisibilityEvaluator } from "./evaluator.ts";
-import type { GitTrackedFiles } from "./git-tracked-files.ts";
 import { rethrowVisibilityAbort, type VisibilityRuleFile } from "./model.ts";
 import { compileVisibilityRuleFiles, type CompiledVisibilityRules } from "./rule-compiler.ts";
 
@@ -22,7 +21,8 @@ interface IncrementalVisibilityOptions {
 	readonly policy: VisibilityPolicy;
 	readonly native: NativeFileSystem;
 	readonly namespace: WorkspaceNamespaceKernel;
-	readonly tracked: GitTrackedFiles;
+	readonly trackedPaths: ReadonlySet<string>;
+	readonly directoryRules: boolean;
 	readonly caseInsensitive: boolean;
 	readonly base: CompiledVisibilityRules;
 	readonly context: FsOperationContext;
@@ -34,7 +34,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 	private readonly evaluator: VisibilityEvaluator;
 
 	constructor(private readonly options: IncrementalVisibilityOptions) {
-		this.evaluator = new VisibilityEvaluator(options.base.ruleSets, options.tracked.paths, options.policy, options.caseInsensitive, options.namespace.homeDirectory, options.namespace.bridge.pathApi);
+		this.evaluator = new VisibilityEvaluator(options.base.ruleSets, options.trackedPaths, options.policy, options.caseInsensitive, options.namespace.homeDirectory, options.namespace.bridge.pathApi);
 	}
 
 	async evaluate(ref: ExistingRef, intent: VisibilityIntent): Promise<FsResult<VisibilityAnnotation>> {
@@ -66,7 +66,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 
 	private async prepareParentRules(ref: ExistingRef): Promise<FsResult<void>> {
 		const workspacePath = ref.workspacePath;
-		if (workspacePath === undefined || workspacePath === ".") return fsSuccess(undefined);
+		if (!this.options.directoryRules || workspacePath === undefined || workspacePath === ".") return fsSuccess(undefined);
 		const parent = path.posix.dirname(workspacePath);
 		const pending = this.prepared.get(parent);
 		if (pending !== undefined) return pending;
@@ -90,6 +90,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 		if (key === undefined) return fsSuccess(undefined);
 		const identity = nativeIdentity(this.options.namespace.bridge, directory);
 		if (!identity.ok) return identity;
+		if (!this.options.directoryRules) return fsSuccess(undefined);
 		const cached = this.prepared.get(key);
 		if (cached !== undefined) return cached;
 		// 在等待 I/O 前登记整个加载任务，并在同一处处理失败和失效。

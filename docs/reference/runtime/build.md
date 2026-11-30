@@ -83,9 +83,9 @@ Desktop 包含 Electron 和应用资源，worker 与需要直接访问的原生�
 
 ## 启动环境
 
-二进制入口在加载 Pi 配置模块前设置资源目录。子进程和 worker 继承该目录。编译产物关闭当前工作目录的 `.env` 和 `bunfig.toml` 自动加载，用户进程环境仍传给 Pi。
+单文件程序和目录包在加载 Pi 配置模块前设置 `PI_OPI_RESOURCE_DIR`。子进程和 worker 继承该目录。源码运行始终从仓库读取资源，不使用继承的 `PI_OPI_RESOURCE_DIR`。编译产物关闭当前工作目录的 `.env` 和 `bunfig.toml` 自动加载，用户进程环境仍传给 Pi。
 
-TUI 的 `main.ts` 调用上游 `main(args, { extensionFactories })`。Web 直接创建 GUI 宿主，Desktop 通过 utility process 运行后端。
+启动入口先分流 Discord 协调进程和无界面子代理。正常启动时，TUI 运行 Pi CLI，Web 创建 GUI 宿主，Desktop 在 Electron Utility Process 中运行后端。Desktop 子代理同样使用 Utility Process，协调进程则使用 Electron 的 Node 模式。
 
 ## TypeScript 与测试
 

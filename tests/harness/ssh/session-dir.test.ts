@@ -49,7 +49,7 @@ describe("SSH 项目信任", () => {
 	const temp = useTempDir("opi-ssh-trust-");
 	preserveEnv("HOME", "USERPROFILE");
 
-	it("从子目录打开仓库时，只有仓库内的 .pi/skills 需要项目信任", async () => {
+	it("祖先的 .pi/skills 不触发 SDK 信任流程，项目内的 .agents/skills 会触发", async () => {
 		setTestHome(temp.path);
 		const repo = path.join(temp.path, "repo");
 		const root = path.join(repo, "src");
@@ -60,6 +60,8 @@ describe("SSH 项目信任", () => {
 		const skill = path.join(repo, ".pi/skills/review/SKILL.md");
 		await mkdir(path.dirname(skill), { recursive: true });
 		await writeFile(skill, "---\nname: review\ndescription: Review files\n---\nReview the changes.");
+		expect(await hasRemoteTrustResources(root)).toBe(false);
+		await mkdir(path.join(repo, ".agents/skills"), { recursive: true });
 		expect(await hasRemoteTrustResources(root)).toBe(true);
 	});
 });

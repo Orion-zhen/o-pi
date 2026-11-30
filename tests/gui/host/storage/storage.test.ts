@@ -5,8 +5,8 @@ import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { StorageEntry } from "../../../../src/gui/shared/storage.ts";
 import { JsonlTelemetryWriter } from "../../../../src/harness/telemetry/writer.ts";
-import { shellOutputDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../../src/harness/storage/paths.ts";
-import { OutputCapture } from "../../../../src/harness/shell-tools/output-capture.ts";
+import { telemetryRunsDirectory, userHistoryPath } from "../../../../src/harness/storage/paths.ts";
+import { runBash } from "../../../harness/shell-tools/fixture.ts";
 import { UserHistoryStore } from "../../../../src/harness/storage/user-history.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
@@ -54,10 +54,9 @@ describe("GUI 存储清理", () => {
 	});
 
 	it("临时文件分组保留最近 24 小时的 Shell 日志，过期后可清理", async () => {
-		const capture = await OutputCapture.create({ sessionId: "session", toolCallId: "command", maxCaptureBytes: 1024, previewBytes: 128 });
-		capture.append(Buffer.from("shell output"));
-		const file = path.join(shellOutputDirectory(), "session", "command.log");
-		expect((await capture.finish()).log).toEqual({ full_output_path: file });
+		const result = await runBash(temp.path, "echo 'build failed' >&2; exit 1");
+		const file = result.details.full_output_path;
+		if (!file) throw new Error("缺少失败命令的日志");
 		expect(entryAt(await entries(), file).blocked).toContain("24 小时");
 		const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
 		await utimes(file, twoDaysAgo, twoDaysAgo);

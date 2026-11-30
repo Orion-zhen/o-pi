@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { promises as fs } from "node:fs";
 import os from "node:os";
-import { embeddedResourceDir, installationRoot } from "../runtime/paths.ts";
+import { installationRoot, packaging } from "../runtime/paths.ts";
 import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 
@@ -14,7 +14,7 @@ export function withAskpass(operations: BashOperations, ask: Askpass): BashOpera
 	return { async exec(command, cwd, options) {
 		// sudo 在 Bun 进程外执行助手，不能使用二进制内的虚拟路径。
 		const source = path.join(installationRoot(), "assets/sudo-askpass.sh");
-		await using directory = embeddedResourceDir
+		await using directory = packaging === "binary"
 			? await fs.mkdtempDisposable(path.join(os.tmpdir(), "opi-askpass-")) : undefined;
 		const helper = directory ? path.join(directory.path, "sudo-askpass") : source;
 		if (directory) await fs.writeFile(helper, await fs.readFile(source), { mode: 0o700 });
@@ -23,16 +23,29 @@ export function withAskpass(operations: BashOperations, ask: Askpass): BashOpera
 		let pending = false;
 		let retry = false;
 		// 此端口只供本次 sudo 的助手回调，不属于 WebUI 的监听地址或部署配置。
-		const server = createServer((request, response) => {
-			if (request.headers.authorization !== key || pending || lifetime.signal.aborted) { response.writeHead(403).end(); return; }
+		const server = createServer(async function handleRequest(request, response) {
+			if (request.headers.authorization !== key || pending || lifetime.signal.aborted) {
+				response.writeHead(403).end();
+				return;
+			}
 			pending = true;
 			const closed = new AbortController();
 			response.once("close", () => closed.abort());
 			const signal = AbortSignal.any([lifetime.signal, closed.signal, ...(options.signal ? [options.signal] : [])]);
-			void ask(retry, signal).then((value) => {
-				if (value === undefined || signal.aborted) { lifetime.abort(); response.writeHead(403).end(); }
-				else { retry = true; response.end(`${value}\n`); }
-			}, () => response.writeHead(500).end()).finally(() => { pending = false; });
+			try {
+				const value = await ask(retry, signal);
+				if (value === undefined || signal.aborted) {
+					lifetime.abort();
+					response.writeHead(403).end();
+					return;
+				}
+				retry = true;
+				response.end(`${value}\n`);
+			} catch {
+				response.writeHead(500).end();
+			} finally {
+				pending = false;
+			}
 		});
 		const ready = once(server, "listening");
 		server.listen(0, "127.0.0.1");

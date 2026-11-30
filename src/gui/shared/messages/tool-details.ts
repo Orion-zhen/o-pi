@@ -12,9 +12,15 @@ const read = obj({
 	segments: arr(obj({ content: str(), start_line: num(), end_line: num() }, { open: true })),
 	truncated: opt(bool()), continuation: opt(obj({ lines: str() }, { open: true })),
 }, { open: true });
-const diff = obj({
-	diff: str(), lsp: opt(obj({ diagnostics: opt(obj({ file_errors: num(), file_warnings: num() }, { open: true })) }, { open: true })),
+const diagnostic = obj({
+	severity: oneOf(["error", "warning", "information", "hint"]), line: num(), column: num(), message: str(),
+	change: opt(oneOf(["new", "existing"])), code: opt(str()), hint: opt(str()),
 }, { open: true });
+const baseline = oneOf(["known", "unknown"]);
+const diagnostics = obj({
+	baseline, items: arr(diagnostic), related: opt(arr(obj({ path: str(), baseline, items: arr(diagnostic) }, { open: true }))),
+}, { open: true });
+const diff = obj({ diff: str(), lsp: opt(obj({ diagnostics: opt(diagnostics) }, { open: true })) }, { open: true });
 const grep = obj({
 	regions: arr(obj({
 		path: str(), declaration: opt(str()),

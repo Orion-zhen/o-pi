@@ -1,4 +1,5 @@
 import { File } from "lucide-react";
+import { diagnosticLines } from "../../../../../harness/file-tools/shared/mutation-presenter.ts";
 import { FileIcon } from "@/ui/file-icon.tsx";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { fileLanguage } from "@/ui/content/code-highlight.ts";
@@ -49,10 +50,13 @@ export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { ou
 				text={segment.content} language={fileLanguage(output.details.path)} startLine={segment.start_line} />)}
 			{output.details.truncated && <p className="tool-note">内容已截断{output.details.continuation ? `，后续行号：${output.details.continuation.lines}` : ""}</p>}
 		</>;
-		case "diff": return <>
-			{output.details.diff ? <CodeBlock label="变更" text={output.details.diff} diff /> : <p className="tool-note">文件内容没有变化</p>}
-			{output.details.lsp?.diagnostics && <p className="tool-note">代码检查：{output.details.lsp.diagnostics.file_errors} 个错误，{output.details.lsp.diagnostics.file_warnings} 个警告</p>}
-		</>;
+		case "diff": {
+			const lines = diagnosticLines(output.details.lsp?.diagnostics);
+			return <>
+				{output.details.diff ? <CodeBlock label="变更" text={output.details.diff} diff /> : <p className="tool-note">文件内容没有变化</p>}
+				{lines.length > 0 && <CodeBlock label="代码检查" text={lines.join("\n")} highlight={false} />}
+			</>;
+		}
 		case "grep": return <>
 			<div className="search-results">{output.details.regions.map((region, index) => <div className="search-result" key={index}>
 				<div className="result-path"><File aria-hidden="true" /><code>{region.path}</code></div>

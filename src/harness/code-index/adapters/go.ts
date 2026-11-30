@@ -1,10 +1,10 @@
-import { collectUnits, firstNamedChildText, functionUnit, nameField, rawUnit, type UnitRules } from "./shared.ts";
+import { firstNamedChildText, functionUnit, nameField, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor } from "./types.ts";
 
 const GO_UNIT_KINDS = new Set(["function_declaration", "method_declaration", "type_spec", "var_spec", "const_spec"]);
 
-const goRules: UnitRules = {
+export const goExtractor: LanguageExtractor = {
 	extract(node, scope, text) {
 		if (node.type === "func_literal") {
 			return functionUnit(node, scope, text, node.childForFieldName("body"), functionBinding(node),
@@ -22,8 +22,12 @@ const goRules: UnitRules = {
 			...(kind === "function" || kind === "method" ? { callable: node } : {}),
 		});
 	},
-	childScope(_node, _unit, current) { return current; },
-	isContainer() { return false; },
+	call(node) {
+		const callee = node.type === "call_expression" ? node.childForFieldName("function") : undefined;
+		if (callee == null) return undefined;
+		const lookup = calleeIdentifier(callee);
+		return { callee, ...(lookup === undefined ? {} : { lookup }) };
+	},
 };
 
 function functionBinding(node: SyntaxNode): { name: SyntaxNode; declaration: SyntaxNode } | undefined {
@@ -64,13 +68,3 @@ function calleeIdentifier(node: SyntaxNode): SyntaxNode | undefined {
 		: node.type === "parenthesized_expression" ? node.namedChildren[0] : undefined;
 	return child == null ? undefined : calleeIdentifier(child);
 }
-
-export const goExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, goRules, control),
-	call(node) {
-		const callee = node.type === "call_expression" ? node.childForFieldName("function") : undefined;
-		if (callee == null) return undefined;
-		const lookup = calleeIdentifier(callee);
-		return { callee, ...(lookup === undefined ? {} : { lookup }) };
-	},
-};

@@ -3,53 +3,37 @@ import { open, readFile, unlink, type FileHandle } from "node:fs/promises";
 import { createConnection } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { createPresenceCoordinatorServer, type PresenceCoordinatorServer } from "./coordinator-server.ts";
+import { createPresenceCoordinatorServer } from "./coordinator-server.ts";
 import { prepareCoordinatorEndpoint } from "./endpoint.ts";
 
 const STARTUP_IDLE_TIMEOUT_MS = 5_000;
-const endpoint = process.argv[2];
-if (endpoint === undefined || endpoint.length === 0) throw new Error("Discord presence coordinator endpoint is required.");
 
-await prepareCoordinatorEndpoint(endpoint);
-const lockPath = coordinatorLockPath(endpoint);
-const lock = await acquireLock(lockPath, endpoint);
-if (lock === undefined) process.exit(0);
+export async function runCoordinator(endpoint: string): Promise<void> {
+	await prepareCoordinatorEndpoint(endpoint);
+	const lockPath = coordinatorLockPath(endpoint);
+	const lock = await acquireLock(lockPath, endpoint);
+	if (!lock) return;
 
-let server: PresenceCoordinatorServer | undefined;
-let closing: Promise<void> | undefined;
-const close = (): Promise<void> => {
-	if (closing !== undefined) return closing;
-	closing = (async () => {
-		await server?.close().catch(() => undefined);
+	const { promise: stopped, resolve: stop } = Promise.withResolvers<void>();
+	const server = createPresenceCoordinatorServer({ endpoint, onEmpty: stop });
+	process.once("SIGTERM", stop);
+	process.once("SIGINT", stop);
+	try {
+		if (process.platform !== "win32") await unlinkIfExists(endpoint);
+		await server.listen();
+		const timer = setTimeout(() => {
+			if (server.participantCount() === 0) stop();
+		}, STARTUP_IDLE_TIMEOUT_MS).unref();
+		await stopped;
+		clearTimeout(timer);
+	} finally {
+		await server.close().catch(() => undefined);
 		await lock.close().catch(() => undefined);
 		await unlink(lockPath).catch(() => undefined);
-	})().finally(() => {
-		process.exitCode = 0;
-	});
-	return closing;
-};
-
-if (process.platform !== "win32") await unlinkIfExists(endpoint);
-server = createPresenceCoordinatorServer({
-	endpoint,
-	onEmpty: () => {
-		void close();
-	},
-});
-try {
-	await server.listen();
-} catch (error) {
-	await close();
-	throw error;
+		process.off("SIGTERM", stop);
+		process.off("SIGINT", stop);
+	}
 }
-
-const startupTimer = setTimeout(() => {
-	if (server?.participantCount() === 0) void close();
-}, STARTUP_IDLE_TIMEOUT_MS);
-startupTimer.unref();
-
-process.once("SIGTERM", () => void close());
-process.once("SIGINT", () => void close());
 
 function coordinatorLockPath(socketPath: string): string {
 	if (process.platform !== "win32") return `${socketPath}.lock`;

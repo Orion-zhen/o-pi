@@ -2,7 +2,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { remoteApprovalPaths } from "../../../src/harness/approval/request/path.ts";
+import { localApprovalPaths } from "../../helpers/approval-paths.ts";
+import { workspaceApprovalPaths } from "../../../src/harness/approval/request/path.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildFileApprovalRequest } from "../../../src/harness/approval/pi/request.ts";
 
@@ -78,7 +79,7 @@ describe("approval request builder", () => {
 
 	it("启动状态未知且子脚本解析失败时，只为原命令追加一个 opaque unit", async () => {
 		const command = `bash -c 'echo "unfinished'`;
-		const request = await buildBashApprovalRequest(command, { cwd, command, env: { BASH_ENV: "init.sh" } });
+		const request = await buildBashApprovalRequest(command, { cwd, command, env: { BASH_ENV: "init.sh" } }, { runtime: localApprovalPaths });
 		expect(request.units.map(({ analysisFact }) => analysisFact)).toEqual([undefined, "shell.run-opaque-input"]);
 		expect(request.allowSessionMemory).toBe(false);
 	});
@@ -97,7 +98,7 @@ describe("approval request builder", () => {
 		const command = 'echo >"skill://demo/result"';
 		const resolved = `${cwd.replaceAll("\\", "/")}/skills/demo/result`;
 		const script = `echo >'${resolved}'`;
-		const request = await buildBashApprovalRequest(command, { cwd, command: script, env: {} });
+		const request = await buildBashApprovalRequest(command, { cwd, command: script, env: {} }, { runtime: localApprovalPaths });
 		expect(request.detail.command).toBe(command);
 		expect(request.units.filter((unit) => unit.action === "write_redirect").map((unit) => unit.target.value))
 			.toEqual(["skill://demo/result", resolved]);
@@ -278,12 +279,12 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 		["write", write(path.join(runtimeTempRoot, "pi-approval", "file"))],
 		["edit", edit(path.join(runtimeTempRoot, "pi-approval", "file"))],
 	] as const)("%s 工具把系统临时目录后代标成 temporary", async (_tool, event) => {
-		const request = buildFileApprovalRequest(event, cwd);
+		const request = buildFileApprovalRequest(event, cwd, localApprovalPaths);
 		expect(request.unit.effect_scope).toBe("temporary");
 	});
 
 	it.each([write("~/.config/approval-test"), edit("~/.config/approval-test")])("文件工具审批与实际路径解析使用相同的 home 展开", async (event) => {
-		const request = buildFileApprovalRequest(event, cwd);
+		const request = buildFileApprovalRequest(event, cwd, localApprovalPaths);
 		expect(request.unit.target).toEqual({
 			kind: "path",
 			value: path.join(os.homedir(), ".config", "approval-test").replaceAll("\\", "/"),
@@ -292,7 +293,7 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 
 	it.runIf(process.platform === "linux")("过滤掉 TMPDIR 后远端文件与 Bash 审批仍使用同一远端临时根", async () => {
 		const file = path.join(runtimeTempChild, "out");
-		const remote = remoteApprovalPaths({ paths: path.posix, homeDirectory: "/remote/home", temporaryDirectory: "/remote/temp" });
+		const remote = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/remote/home", temporaryDirectory: "/remote/temp" });
 		expect(buildFileApprovalRequest(write(file), cwd, remote).unit.effect_scope).toBeUndefined();
 		expect(buildFileApprovalRequest(edit("/remote/temp/job/out"), cwd, remote).unit.effect_scope).toBe("temporary");
 		const command = 'echo value > out; rm out';
@@ -304,7 +305,7 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 	});
 
 	it.each(["relative-temp", "/"])("远端临时根 %s 不产生路径豁免", async (temporaryDirectory) => {
-		const remote = remoteApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory });
+		const remote = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory });
 		const command = "echo ok > out";
 		const cwd = "/app/relative-temp";
 		expect(buildFileApprovalRequest(write("out"), cwd, remote).unit.effect_scope).toBeUndefined();
@@ -321,22 +322,23 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 	});
 
 	it("write /etc/hosts 生成路径审批单元", async () => {
-		const request = buildFileApprovalRequest(write(systemPath), cwd);
+		const request = buildFileApprovalRequest(write(systemPath), cwd, localApprovalPaths);
 		expect(request).toMatchObject({ tool: "write" });
 		expect(request.unit).toMatchObject({ action: "write_file", remember: true });
 		expect(request.unit.target).toEqual({ kind: "path", value: systemPath.replace(/\\/g, "/") });
 	});
 
 	it.each([
+		[write("skill://demo/"), "skill://demo"],
 		[write("skill://demo/SKILL.md"), "skill://demo/SKILL.md"],
 		[edit("skill://demo/references/testing.md"), "skill://demo/references/testing.md"],
-	] as const)("技能逻辑路径保持原样供审批规则匹配", async (event, expected) => {
-		const request = buildFileApprovalRequest(event, cwd);
+	] as const)("审批规则匹配规范的技能逻辑路径", async (event, expected) => {
+		const request = buildFileApprovalRequest(event, cwd, localApprovalPaths);
 		expect(request.unit.target).toMatchObject({ kind: "path", value: expected });
 	});
 
 	it("edit 普通项目文件生成路径审批单元", async () => {
-		const request = buildFileApprovalRequest(edit("src/index.ts"), cwd);
+		const request = buildFileApprovalRequest(edit("src/index.ts"), cwd, localApprovalPaths);
 		expect(request).toMatchObject({ tool: "edit" });
 		expect(request.unit).toMatchObject({ action: "edit_file", remember: true });
 		expect(request.unit.target).toEqual({ kind: "path", value: path.join(cwd, "src", "index.ts").replace(/\\/g, "/") });
@@ -345,7 +347,7 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 });
 
 function bashRequest(command: string, cwd: string) {
-	return buildBashApprovalRequest(command, { command, cwd, env: {} });
+	return buildBashApprovalRequest(command, { command, cwd, env: {} }, { runtime: localApprovalPaths });
 }
 
 function nestedShellCommand(depth: number): string {

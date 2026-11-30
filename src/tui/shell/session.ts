@@ -10,7 +10,7 @@ import { configureMessageTimestampRenderer, resetUserMessageTimestamps } from ".
 import { SessionEditor } from "../editor/editor.ts";
 import {
 	collectSessionState,
-	collectSkills,
+	homeSkillSummary,
 	collectTools,
 	collectUserMessages,
 	countAvailableProviders,
@@ -24,7 +24,7 @@ type EditorFactory = NonNullable<ReturnType<ExtensionContext["ui"]["getEditorCom
 /** 一次活动会话拥有全部界面资源，组件只读取快照和当前 Home 可见性。 */
 export class TuiSession {
 	private state: ReturnType<typeof collectSessionState>;
-	private readonly skills: TuiSkillsSnapshot | undefined;
+	private readonly skills: () => TuiSkillsSnapshot | undefined;
 	private homeVisible: boolean;
 	private footerData: ReadonlyFooterDataProvider | undefined;
 	private editor: SessionEditor | undefined;
@@ -43,7 +43,7 @@ export class TuiSession {
 	) {
 		this.state = collectSessionState(ctx, "ready");
 		this.homeVisible = config.home.enabled && !ctx.sessionManager.getEntries().some((entry) => entry.type === "message");
-		this.skills = this.homeVisible ? collectSkills(pi) : undefined;
+		this.skills = homeSkillSummary(pi, ctx, remote?.project);
 	}
 
 	get status(): TuiRunStatus {
@@ -155,6 +155,7 @@ export class TuiSession {
 	private readonly getSnapshot = (): TuiSnapshot => {
 		const sessionName = this.pi.getSessionName();
 		const git = this.remote ? this.branch : this.footerData?.getGitBranch();
+		const skills = this.homeVisible ? this.skills() : undefined;
 		return {
 			...this.state,
 			...(this.remote && { cwd: this.remote.root, sshHost: this.remote.host }),
@@ -164,7 +165,7 @@ export class TuiSession {
 			tools: collectTools(this.pi, this.ctx.sessionManager),
 			...(sessionName === undefined ? {} : { sessionName }),
 			...(git === undefined || git === null ? {} : { git }),
-			...(this.skills === undefined ? {} : { skills: this.skills }),
+			...(skills && { skills }),
 		};
 	};
 

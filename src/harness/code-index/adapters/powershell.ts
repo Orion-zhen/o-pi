@@ -1,8 +1,8 @@
 import { staticPowerShellWord } from "../../syntax-tree/powershell.ts";
-import { collectUnits, rawUnit, type UnitRules } from "./shared.ts";
+import { rawUnit } from "./shared.ts";
 import type { LanguageExtractor } from "./types.ts";
 
-const powerShellRules: UnitRules = {
+export const powerShellExtractor: LanguageExtractor = {
 	extract(node, scope) {
 		if (node.type !== "function_statement") return undefined;
 		const children = node.children;
@@ -16,12 +16,6 @@ const powerShellRules: UnitRules = {
 			...(opening && { declarationEndChar: opening.startIndex }),
 		};
 	},
-	childScope(_node, _unit, current) { return current; },
-	isContainer() { return false; },
-};
-
-export const powerShellExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, powerShellRules, control),
 	call(node) {
 		const callee = node.type === "command" ? node.childForFieldName("command_name") : null;
 		return callee && staticPowerShellWord(callee) ? { callee, lookup: callee } : undefined;

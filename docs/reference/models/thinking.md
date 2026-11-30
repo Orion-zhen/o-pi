@@ -42,7 +42,7 @@ chat-template 使用 `compat.chatTemplateKwargs`，baseten 使用 `compat.chatTe
 
 Chat Completions 显示“思考格式”选择器，模型内位于“思考能力”下方。选择结果写入 `compat.thinkingFormat`，重置删除本层覆盖并恢复继承。Responses 不显示此选择器。
 
-模型的有效 API 不是 `openai-completions` 或 `openai-responses` 时，不显示 OpenAI 协议控件和思考等级映射表，也不推导这两种协议的默认值。原配置保留并交由 SDK 处理，默认思考等级仍可设置。
+模型的有效 API 不是 `openai-completions` 或 `openai-responses` 时，不显示 OpenAI 协议控件，也不推导这两种协议的默认值。思考等级映射表仍可编辑，未配置的映射使用 SDK 默认值。原配置保留并交由 SDK 处理，默认思考等级仍可设置。
 
 `chatTemplateKwargs` 和 `chatTemplateArgs` 使用参数表单，表头为“模板参数”和“取值类型”。参数名、变量名和 `omitWhenOff` 保留英文标识。可快捷添加 `enable_thinking`、`reasoning_effort` 和布尔值为 `true` 的 `preserve_thinking`，也可新增自定义参数。取值支持三种 `thinking.*` 变量，以及 string、number、boolean、null。
 

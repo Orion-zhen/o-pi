@@ -1,8 +1,9 @@
-import { collectUnits, firstNamedChildText, functionUnit, type UnitRules } from "./shared.ts";
+import { firstNamedChildText, functionUnit } from "./shared.ts";
 import { cCall, cUnit, declaratorName, functionDeclaratorName, hasAncestorType, hasSimpleFunctionDeclarator } from "./c-family.ts";
 import type { LanguageExtractor } from "./types.ts";
 
-const cppRules: UnitRules = {
+export const cppExtractor: LanguageExtractor = {
+	call: cCall,
 	extract(node, scope, text) {
 		switch (node.type) {
 			case "lambda_expression": {
@@ -59,16 +60,11 @@ const cppRules: UnitRules = {
 				return undefined;
 		}
 	},
-	childScope(node, unit, current) {
-		if (node.type !== "namespace_definition" && node.type !== "class_specifier" && node.type !== "struct_specifier") return current;
-		return unit === undefined ? current : unit.qualifiedName;
+	childScope(node, unit) {
+		if (node.type !== "namespace_definition" && node.type !== "class_specifier" && node.type !== "struct_specifier") return undefined;
+		return unit?.qualifiedName;
 	},
 	isContainer(node) {
 		return node.type === "namespace_definition" || node.type === "class_specifier" || node.type === "struct_specifier" || node.type === "declaration" || node.type === "type_definition";
 	},
-};
-
-export const cppExtractor: LanguageExtractor = {
-	extractUnits: (root, text, control) => collectUnits(root, text, cppRules, control),
-	call: cCall,
 };

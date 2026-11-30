@@ -5,7 +5,6 @@ import type { Page } from "@playwright/test";
 import { parse } from "jsonc-parser";
 import { test, expect } from "../../../../helpers/fixture.ts";
 import { selectSetting, selectSettingsCategory } from "../../../../helpers/settings-steps.ts";
-import { THINKING_FORMATS } from "../../../../../../src/harness/model-services/compat-options.ts";
 
 const settings = (page: Page) => page.getByRole("dialog", { name: "设置", exact: true });
 const services = (page: Page) => settings(page).getByRole("region", { name: "模型服务", exact: true });
@@ -150,7 +149,6 @@ test("开启思考能力后编辑映射，保留原生格式和模型覆盖层",
 	await model.getByRole("textbox", { name: "opi xhigh 对应的服务商值", exact: true }).fill("max");
 	await model.getByRole("button", { name: "协议与思考", exact: true }).click();
 	await model.getByRole("combobox", { name: "思考格式", exact: true }).click();
-	await expect(page.getByRole("option")).toHaveText(THINKING_FORMATS);
 	await page.getByRole("option", { name: "deepseek", exact: true }).click();
 	await save(page);
 	expect(parse(await readFile(file, "utf8")).providers.local).toMatchObject({
@@ -265,7 +263,6 @@ test("原生思考格式切换保留模板参数，重置恢复继承", async ({
 	await expect(model.getByRole("textbox", { name: "opi off 对应的服务商值", exact: true })).toHaveCount(0);
 	for (const value of ["qwen-chat-template", "baseten"]) {
 		await format.click();
-		await expect(page.getByRole("option")).toHaveText(THINKING_FORMATS);
 		await page.getByRole("option", { name: value, exact: true }).click();
 		await expect(format).toHaveText(value);
 		await expect(format).toBeEnabled();
@@ -494,6 +491,7 @@ test("损坏配置可修复，冲突和非法字段保留草稿", async ({ gui: 
 	repaired.providers.local.models[0].contextWindow = 8192;
 	await source.fill(JSON.stringify(repaired));
 	await form.click();
+	await pane.getByRole("button", { name: "编辑模型 base", exact: true }).click();
 	await expect(tokens).toHaveValue("8192");
 	await writeFile(file, '{"providers":{}}');
 	await settings(page).getByRole("button", { name: "保存", exact: true }).click();

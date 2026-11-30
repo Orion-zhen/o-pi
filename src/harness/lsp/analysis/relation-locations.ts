@@ -5,7 +5,6 @@ import { compareCodeUnitNesting, matchesDeclaration } from "../../code-index/uni
 import type { AnalyzedFileIndex, CodeAnalysisStatus, CodeDocument, IndexedCodeUnit, SourceRange } from "../../code-index/types.ts";
 import type { CodeRelationLocation, CodeRelationTarget } from "../../code-index/relation-types.ts";
 import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
-import { sourceRange } from "./document.ts";
 import type { LspCodeAnalysisInput } from "./code-analysis.ts";
 import { combinedStatus, type AnalysisRequests } from "./requests.ts";
 
@@ -31,7 +30,7 @@ export class RelationLocations {
 	async location(uri: string, range: Range): Promise<CodeRelationLocation | undefined> {
 		const snapshot = await this.snapshot(uri);
 		if (snapshot === undefined) return undefined;
-		const extent = sourceRange(snapshot.document.text, snapshot.index, range);
+		const extent = snapshot.index.rangeForPositions(range);
 		if (extent === undefined) { this.failures.add("unavailable"); return undefined; }
 		let units = this.orderedUnits.get(snapshot);
 		if (units === undefined) {
@@ -46,7 +45,7 @@ export class RelationLocations {
 		const candidate = { uri, range };
 		const snapshot = await this.snapshot(uri);
 		if (snapshot === undefined) return { ...candidate, status: "unavailable" };
-		const extent = sourceRange(snapshot.document.text, snapshot.index, range);
+		const extent = snapshot.index.rangeForPositions(range);
 		if (extent === undefined) { this.failures.add("unavailable"); return { ...candidate, status: "unavailable" }; }
 		const units = snapshot.analysis.units.filter((unit) => matchesDeclaration(unit, extent));
 		const unit = units.length === 1 ? units[0] : undefined;
@@ -61,7 +60,6 @@ export class RelationLocations {
 
 	private at(snapshot: Snapshot, range: SourceRange, unitId?: string): CodeRelationLocation {
 		const position = snapshot.index.positionForByte(range.startByte);
-		if (position === undefined) throw new RangeError("Invalid source boundary");
 		return {
 			path: snapshot.document.path, hash: snapshot.document.hash, range,
 			line: position.line + 1, column: position.character + 1,

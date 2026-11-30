@@ -3,7 +3,7 @@ import pLimit from "p-limit";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelsConfig } from "../../../harness/model-services/schema.ts";
 import { parseModelsDocument } from "../../../harness/model-services/document.ts";
-import { serviceConnectionKey } from "../../../harness/model-services/service-connection.ts";
+import { sameServiceConnection } from "../../../harness/model-services/service-connection.ts";
 import type { ModelServiceCatalog } from "../../shared/config/model-services.ts";
 import { readModelServices } from "../config/model-services.ts";
 import { fetchModelCandidates } from "../../../harness/model-services/fetch-candidates.ts";
@@ -12,7 +12,7 @@ async function readCatalog(models: ModelRuntime, loaded: ModelsConfig | undefine
 	const document = await readModelServices();
 	const saved = document.content === "" ? undefined : parseModelsDocument(document.content).providers[id];
 	const config = loaded?.providers[id];
-	const changes = serviceConnectionKey(config) !== serviceConnectionKey(saved) ? "connection"
+	const changes = !sameServiceConnection(config, saved) ? "connection"
 		: isDeepStrictEqual(config, saved) ? "none" : "models";
 	if (!config) {
 		return { changes, candidates: [], connection: { status: "unavailable" } };

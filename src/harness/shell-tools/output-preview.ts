@@ -3,8 +3,7 @@ import { takeHeadBytes, takeTailBytes } from "./utf8.ts";
 
 const ERROR_ANCHORS = /\b(error|fatal|failed|failure|panic|exception|traceback|assertion)\b/i;
 
-export function renderOutputPreview(text: string, format: ShellOutputFormat, budget: number, failed: boolean): string {
-	if (Buffer.byteLength(text) <= budget) return text;
+export function renderTruncatedPreview(text: string, format: ShellOutputFormat, budget: number, failed: boolean): string {
 	const label = format === "text" ? "" : structuredLabel(format);
 	return label + fitFragment(text, format, budget - Buffer.byteLength(label), failed);
 }

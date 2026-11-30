@@ -1,5 +1,5 @@
-import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { SKILL_CONTEXT_ENTRY, type SkillLoadEntry, type SkillStatusSnapshot } from "./types.ts";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { SKILL_CONTEXT_ENTRY, type SkillLoadEntry } from "./types.ts";
 
 /** 追加分支只读取新增条目，切换分支或会话时从当前叶节点重建。 */
 export class SkillBranchState {
@@ -24,62 +24,37 @@ export class SkillBranchState {
 			cursor = entry.parentId;
 		}
 		if (cursor !== this.leafId) this.loads.clear();
-		for (const entry of pending.reverse()) {
-			if (entry.type === "custom" && entry.customType === SKILL_CONTEXT_ENTRY && isSkillLoadEntry(entry.data)) {
-				this.loads.set(entry.data.name, entry.data);
-			}
-		}
+		applySkillLoads(this.loads, pending.reverse());
 		this.leafId = leaf;
 		return this.loads;
 	}
 }
 
-export function extractSkillLoads(branchEntries: SessionEntry[]): SkillLoadEntry[] {
-	const loads: SkillLoadEntry[] = [];
-	for (const entry of branchEntries) {
-		if (entry.type !== "custom" || entry.customType !== SKILL_CONTEXT_ENTRY) continue;
-		if (isSkillLoadEntry(entry.data)) loads.push(entry.data);
+function applySkillLoads(loads: Map<string, SkillLoadEntry>, entries: SessionEntry[]) {
+	for (const entry of entries) {
+		if (entry.type === "custom" && entry.customType === SKILL_CONTEXT_ENTRY && isStoredSkill(entry.data)) {
+			const { remoteWorkspace, ...skill } = entry.data;
+			loads.set(skill.name, remoteWorkspace === undefined ? skill : { ...skill, sourceId: remoteWorkspace });
+		}
 	}
 	return loads;
 }
 
 /** 返回当前分支中每个精确技能名称最后披露的版本。 */
 export function loadedSkillsByName(branchEntries: SessionEntry[]): Map<string, SkillLoadEntry> {
-	const loaded = new Map<string, SkillLoadEntry>();
-	for (const entry of extractSkillLoads(branchEntries)) loaded.set(entry.name, entry);
-	return loaded;
+	return applySkillLoads(new Map(), branchEntries);
 }
 
-/** 返回 adapter-facing 的当前分支技能披露快照。 */
-export function querySkillStatus(branchEntries: SessionEntry[]): SkillStatusSnapshot {
-	return {
-		skills: [...loadedSkillsByName(branchEntries).values()].map((load) => ({
-			name: load.name,
-			scope: load.scope,
-			loadedBy: load.loadedBy,
-		})),
-	};
+/** 会话文件沿用原字段名，运行时只按技能来源路由。 */
+type StoredSkill = Omit<SkillLoadEntry, "sourceId"> & { remoteWorkspace?: string };
+
+export function appendSkillLoad(pi: Pick<ExtensionAPI, "appendEntry">, { sourceId, ...skill }: SkillLoadEntry) {
+	pi.appendEntry(SKILL_CONTEXT_ENTRY, sourceId === undefined ? skill : { ...skill, remoteWorkspace: sourceId });
 }
 
-export function hasCurrentDisclosure(
-	branchEntries: SessionEntry[],
-	skill: SkillLoadEntry,
-	visibleToolCallIds?: ReadonlySet<string>,
-): boolean {
-	const current = loadedSkillsByName(branchEntries).get(skill.name);
-	if (current?.contentHash !== skill.contentHash
-		|| current.path !== skill.path
-		|| current.root !== skill.root
-		|| current.remoteWorkspace !== skill.remoteWorkspace
-		|| current.scope !== skill.scope) return false;
-
-	if (current.loadedBy === "manual") return true;
-	return current.toolCallId !== undefined && visibleToolCallIds?.has(current.toolCallId) === true;
-}
-
-function isSkillLoadEntry(value: unknown): value is SkillLoadEntry {
+function isStoredSkill(value: unknown): value is StoredSkill {
 	if (typeof value !== "object" || value === null) return false;
-	const entry = value as Partial<SkillLoadEntry>;
+	const entry = value as Partial<StoredSkill>;
 	return typeof entry.name === "string"
 		&& (entry.remoteWorkspace === undefined || typeof entry.remoteWorkspace === "string")
 		&& typeof entry.root === "string"

@@ -10,6 +10,7 @@ import type { LoadedLspConfig, LspConfig, LspFileRoute, LspServerConfig, LspStat
 
 /** 同一工作区的配置、文件路由和客户端，只在 reload 时整体替换。 */
 export class LspWorkspace {
+	readonly diagnostics = new DiagnosticsLedger();
 	readonly config: LspConfig;
 	readonly enabled: boolean;
 	private readonly registry: LspServerRegistry;
@@ -19,7 +20,6 @@ export class LspWorkspace {
 	constructor(
 		readonly root: string,
 		private readonly loaded: LoadedLspConfig,
-		private readonly diagnostics: DiagnosticsLedger,
 		private readonly trackGroup?: TrackLspGroup,
 	) {
 		this.config = loaded.config;
@@ -68,13 +68,13 @@ export class LspWorkspace {
 		return [...this.clients.values()];
 	}
 
-	async client(server: LspServerConfig): Promise<LspClient | undefined> {
+	client(server: LspServerConfig): LspClient {
 		let client = this.clients.get(server.id);
 		if (client === undefined) {
 			client = new LspClient(this.root, server, this.config, this.diagnostics, (message) => this.recordError(message), this.trackGroup);
 			this.clients.set(server.id, client);
 		}
-		return await client.ensureReady() ? client : undefined;
+		return client;
 	}
 
 	async shutdown(): Promise<void> {

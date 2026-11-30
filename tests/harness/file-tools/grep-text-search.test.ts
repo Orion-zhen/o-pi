@@ -227,6 +227,17 @@ describe("grep text search", () => {
 		expect(anchorless.regions.map((region) => region.match_lines)).toEqual([[3]]);
 	});
 
+	it("行首 U+FEFF 在流式文本和整文件代码搜索中都可匹配", async () => {
+		for (const file of ["lines.txt", "lines.ts"]) {
+			await writeFile(path.join(testContext.workspace, file), "\uFEFF\uFEFFneedle\nneedle\n\uFEFFneedle\n");
+		}
+		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "^\\uFEFFneedle$" }));
+		for (const path of ["lines.ts", "lines.txt"]) {
+			const lines = result.regions.filter(region => region.path === path).flatMap(region => region.match_lines ?? []);
+			expect(lines.sort((a, b) => a - b)).toEqual([1, 3]);
+		}
+	});
+
 	it("中文注释 regex 只返回携带可复核 match_lines 的真实文本行", async () => {
 		const query = "代码索引使用的详细结果；保留 parser 失败状态与文件级 import 事实。";
 		await writeFile(path.join(testContext.workspace, "design.ts"), `export const unrelated = true;\n// ${query}\nexport function lexicalOnly() { return unrelated; }\n`);
@@ -256,7 +267,7 @@ describe("grep text search", () => {
 	});
 
 	it("TextScanner 以正文 UTF-8 坐标存储 BOM 后的多字节命中并观测未保存命中数", async () => {
-		const lines = "你😀hit\n".repeat(10_003);
+		const lines = `你😀hit\n\uFEFF你😀hit\n${"你😀hit\n".repeat(10_001)}`;
 		await writeFile(path.join(testContext.workspace, "hits.txt"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(lines)]));
 		await withFileToolsInvocation(testContext.workspace, "grep-hit-limit", async (opened) => {
 			const inventory = expectInventorySuccess(await buildScopeInventory({ paths: ["hits.txt"] }, {
@@ -278,6 +289,7 @@ describe("grep text search", () => {
 				matchStart: 3,
 				matchEnd: 6,
 			});
+			expect(scanned.hits[1]).toMatchObject({ line: 2, byteStart: 21, byteEnd: 24, matchStart: 4, matchEnd: 7 });
 			expect(scanned.hits.at(-1)).toMatchObject({ line: 10_000 });
 			expect(scanned.totalHits).toBe(10_003);
 			expect(scanned.fileEvidence[0]?.anchors).toHaveLength(64);

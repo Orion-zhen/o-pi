@@ -1,9 +1,9 @@
-import type { DiscoveryEvent } from "../../filesystem/contracts/discovery.ts";
+import type { DiscoveryEvent, DiscoveryOptions } from "../../filesystem/contracts/discovery.ts";
 import type { FileSnapshot } from "../../filesystem/contracts/metadata.ts";
 import type { DirectoryRef, FileRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
-import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from "../shared/result.ts";
+import { fail, isFailed, mapFsError, searchScopeFailure, type FailedResult, type ToolOutcome } from "../shared/result.ts";
 import { recordIncomplete } from "../shared/search-navigation.ts";
 import { compactGrepSkippedFiles, createGrepSkippedFiles, type MutableGrepSkippedFiles } from "./skipped.ts";
 import type { GrepScopeError, GrepSkippedFiles, TruncationReason } from "./types.ts";
@@ -41,14 +41,13 @@ export interface ScopeInventoryContext {
 
 interface MutableInventoryState {
 	readonly context: ScopeInventoryContext;
-	readonly glob?: string;
+	readonly discoveryOptions: DiscoveryOptions;
 	readonly scopes: InventoryScope[];
 	readonly files: Map<string, ScopedFile>;
 	readonly scopeErrors: GrepScopeError[];
 	readonly skipped: MutableGrepSkippedFiles;
 	readonly truncationReasons: Set<TruncationReason>;
 	readonly incomplete: string[];
-	traversedEntries: number;
 	reservedSearchBytes: number;
 }
 
@@ -57,16 +56,20 @@ export async function buildScopeInventory(
 	input: { readonly paths: readonly string[]; readonly glob?: string },
 	context: ScopeInventoryContext,
 ): Promise<ToolOutcome<ScopeInventory>> {
+	const entryBudget = { remaining: context.maxEntries };
 	const state: MutableInventoryState = {
 		context,
-		...(input.glob === undefined ? {} : { glob: input.glob }),
+		discoveryOptions: {
+			entryBudget,
+			maxDepth: context.maxDepth,
+			...(input.glob === undefined ? {} : { glob: input.glob }),
+		},
 		scopes: [],
 		files: new Map(),
 		scopeErrors: [],
 		skipped: createGrepSkippedFiles(),
 		truncationReasons: new Set(),
 		incomplete: [],
-		traversedEntries: 0,
 		reservedSearchBytes: 0,
 	};
 
@@ -103,18 +106,14 @@ export async function buildScopeInventory(
 	}
 
 	const [firstScope, ...otherScopes] = state.scopes;
-	if (firstScope === undefined) {
-		const first = state.scopeErrors[0];
-		if (first === undefined) return fail("PATH_NOT_FOUND", "No searchable scope was provided.");
-		return withScopeErrors({ status: "failed", error: first.error }, input.paths, state.scopeErrors);
-	}
+	if (firstScope === undefined) return searchScopeFailure(input.paths, state.scopeErrors);
 	return {
 		scopes: [firstScope, ...otherScopes],
 		incomplete: state.incomplete,
 		files: [...state.files.values()],
 		scopeErrors: state.scopeErrors,
 		skipped: compactGrepSkippedFiles(state.skipped),
-		traversedEntries: state.traversedEntries,
+		traversedEntries: context.maxEntries - entryBudget.remaining,
 		truncationReasons: (["depth_limit", "entry_limit", "byte_limit"] as const)
 			.filter((reason) => state.truncationReasons.has(reason)),
 	};
@@ -133,26 +132,18 @@ async function resolveScope(input: string, context: ScopeInventoryContext): Prom
 }
 
 async function discoverScope(scope: InventoryScope, state: MutableInventoryState): Promise<ToolOutcome<void>> {
-	const opened = await state.context.filesystem.discovery.discover(scope.root, {
-		maxDepth: state.context.maxDepth,
-		maxEntries: Math.max(0, state.context.maxEntries - state.traversedEntries),
-		...(state.glob === undefined ? {} : { glob: state.glob }),
-	});
+	const opened = await state.context.filesystem.discovery.discover(scope.root, state.discoveryOptions);
 	if (!opened.ok) {
 		return mapFsError(opened.error, {
 			...(scope.root.kind === "file" ? { notFound: "file" as const } : { message: "Path cannot be searched." }),
 			path: scope.root.displayPath,
 		});
 	}
-	try {
-		for await (const event of opened.value) {
-			if (state.context.operation.signal.aborted) return aborted(scope.root.displayPath);
-			const consumed = consumeDiscoveryEvent(event, scope, state);
-			if (consumed === "byte-limit") break;
-			if (consumed !== undefined) return consumed;
-		}
-	} finally {
-		await opened.value.close();
+	for await (const event of opened.value) {
+		if (state.context.operation.signal.aborted) return aborted(scope.root.displayPath);
+		const consumed = consumeDiscoveryEvent(event, scope, state);
+		if (consumed === "byte-limit") break;
+		if (consumed !== undefined) return consumed;
 	}
 }
 
@@ -166,18 +157,14 @@ function consumeDiscoveryEvent(
 			state.truncationReasons.add(event.reason === "depth-limit" ? "depth_limit" : "entry_limit");
 			recordIncomplete(state.incomplete, event.path);
 		}
-		else if (scope.root.kind === "directory" && event.reason !== "blocked") state.traversedEntries += 1;
 		return;
 	}
 	if (event.type === "error") {
 		if (event.error.code === "aborted") return aborted(scope.root.displayPath);
 		if (event.error.code === "access-denied") state.skipped.access_denied += 1;
 		else if (event.error.code === "not-found" || event.error.code === "not-file") state.skipped.changed += 1;
-		// 子项解析错误消耗一个 traversal entry；目录读取错误对应已统计的目录 entry。
-		if (scope.root.kind === "directory" && event.kind !== undefined) state.traversedEntries += 1;
 		return;
 	}
-	if (scope.root.kind === "directory") state.traversedEntries += 1;
 	if (event.ref.kind !== "file") return;
 	return addFile(event.ref, event.snapshot, scope, state)
 		? undefined
@@ -220,14 +207,4 @@ function addFile(
 
 function aborted(path?: string): FailedResult {
 	return fail("OPERATION_ABORTED", "Operation aborted.", path === undefined ? {} : { path });
-}
-
-function withScopeErrors(result: FailedResult, paths: readonly string[], scopeErrors: readonly GrepScopeError[]): FailedResult {
-	return {
-		...result,
-		error: {
-			...result.error,
-			details: { ...(result.error.details ?? {}), paths: [...paths], scope_errors: [...scopeErrors] },
-		},
-	};
 }

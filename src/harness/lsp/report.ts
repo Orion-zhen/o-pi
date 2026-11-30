@@ -31,7 +31,7 @@ function formatStatus(status: Awaited<ReturnType<LspManager["status"]>>): string
 	return lines.join("\n");
 }
 
-function formatDiagnostics(entries: Array<{ path: string; items: Array<{ severity: string; line: number; column: number; message: string; code?: string; source?: string }> }>): string {
+function formatDiagnostics(entries: Awaited<ReturnType<LspManager["knownDiagnostics"]>>): string {
 	if (entries.length === 0) return "LSP diagnostics: none known";
 	const lines = ["LSP diagnostics:"];
 	for (const entry of entries) {

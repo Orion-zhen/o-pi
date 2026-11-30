@@ -1,7 +1,6 @@
 import { lspReport, type LspQuery } from "./report.ts";
 import { LspManager } from "./manager/manager.ts";
 
-export { registerLspCommands } from "./adapters/commands.ts";
 export type { LspFileOperations, LspMutationInput, LspDocumentAnalysisInput } from "./file-operations.ts";
 export type { LspDiagnosticsSummary } from "./types.ts";
 

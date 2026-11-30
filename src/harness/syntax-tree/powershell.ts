@@ -47,12 +47,11 @@ export function staticPowerShellWord(node: SyntaxNode): string | undefined {
 		if (node.namedChildCount !== 1 || !child || child.startIndex !== node.startIndex || child.endIndex !== node.endIndex) return;
 		node = child;
 	}
-	const text = node.text;
 	switch (node.type) {
-		case "verbatim_string_characters": return singleQuoted(text);
-		case "expandable_string_literal": return node.namedChildCount ? undefined : decodeWord(text, true);
-		case "generic_token": case "command_parameter": case "command_name": case "path_command_name_token": return decodeWord(text, false);
-		case "decimal_integer_literal": return /^(?:0|[1-9]\d*)$/u.test(text) ? text : undefined;
+		case "verbatim_string_characters": return singleQuoted(node.text);
+		case "expandable_string_literal": return node.namedChildCount ? undefined : decodeWord(node.text, true);
+		case "generic_token": case "command_parameter": case "command_name": case "path_command_name_token": return decodeWord(node.text, false);
+		case "decimal_integer_literal": return /^(?:0|[1-9]\d*)$/u.exec(node.text)?.[0];
 	}
 }
 
@@ -62,7 +61,6 @@ interface WordSpan {
 	end: number;
 	source: string;
 	value: string | undefined;
-	bounded: boolean;
 }
 
 export type PowerShellWord = WordSpan & (
@@ -72,11 +70,8 @@ export type PowerShellWord = WordSpan & (
 );
 
 function word(node: SyntaxNode, check: () => void): PowerShellWord {
-	const value = staticPowerShellWord(node), source = node.text;
-	const array = node.type === "array_literal_expression";
-	const span: WordSpan = { expression: node, start: node.startIndex, end: node.endIndex, source, value,
-		bounded: value !== undefined || array && !/[\u2018-\u201e]/u.test(source) };
-	if (array && node.namedChildCount > 1) {
+	const span: WordSpan = { expression: node, start: node.startIndex, end: node.endIndex, source: node.text, value: staticPowerShellWord(node) };
+	if (node.type === "array_literal_expression" && node.namedChildCount > 1) {
 		return { ...span, kind: "list", elements: node.namedChildren.map(child => { check(); return word(child, check); }) };
 	}
 	return { ...span, kind: "word" };
@@ -113,19 +108,25 @@ export function quotedWordNewlines(root: SyntaxNode, script: string, check: () =
 
 function joinedWord(script: string, start: number, end: number, bare = false): PowerShellWord {
 	const source = script.slice(start, end), value = bare ? decodeWord(source, false) : undefined;
-	return { kind: "word", start, end, source, value, bounded: value !== undefined };
+	return { kind: "word", start, end, source, value };
 }
 
-type Separator = { text: "," | ":"; left: PowerShellWord };
+type PendingSeparator = { kind: "separator"; text: "," | ":"; left: PowerShellWord; end: number };
 
-function bindWord(script: string, { text, left }: Separator, right: PowerShellWord): PowerShellWord {
-	const span = joinedWord(script, left.start, right.end);
-	if (text === ":") return left.expression?.type === "command_parameter" ? { ...span, kind: "parameter", name: left, argument: right } : span;
+function completeWord(script: string, current: PowerShellWord | PendingSeparator): PowerShellWord {
+	return current.kind === "separator" ? joinedWord(script, current.left.start, current.end) : current;
+}
+
+function bindWord(script: string, { text, left }: PendingSeparator, right: PowerShellWord): PowerShellWord {
+	if (text === ":") {
+		const span = joinedWord(script, left.start, right.end);
+		return left.expression?.type === "command_parameter" ? { ...span, kind: "parameter", name: left, argument: right } : span;
+	}
 	const operand = left.kind === "parameter" ? left.argument : left;
 	const elements = operand.kind === "list" ? operand.elements : [operand];
 	elements.push(right);
 	const list: PowerShellWord = { ...joinedWord(script, operand.start, right.end), kind: "list", elements };
-	return left.kind === "parameter" ? { ...span, kind: "parameter", name: left.name, argument: list } : list;
+	return left.kind === "parameter" ? { ...joinedWord(script, left.start, right.end), kind: "parameter", name: left.name, argument: list } : list;
 }
 
 export function powerShellCommand(command: SyntaxNode, script: string, check: () => void) {
@@ -133,11 +134,12 @@ export function powerShellCommand(command: SyntaxNode, script: string, check: ()
 	if (!name) throw new Error("Missing PowerShell command_name field.");
 	const operator = command.namedChildren.find((child) => child.type === "command_invokation_operator")?.text;
 	const args: PowerShellWord[] = [], redirects: PowerShellRedirect[] = [];
-	let pending: Separator | undefined, last: PowerShellWord | undefined;
+	let current: PowerShellWord | PendingSeparator | undefined;
 	let separated = true, redirectEnd = 0, hasRedirection = false;
 	function finishWord() {
-		if (last) args.push(last);
-		last = undefined; pending = undefined;
+		if (!current) return;
+		args.push(completeWord(script, current));
+		current = undefined;
 	}
 	for (const node of command.childForFieldName("command_elements")?.children ?? []) {
 		check();
@@ -149,44 +151,44 @@ export function powerShellCommand(command: SyntaxNode, script: string, check: ()
 			if (target) redirects.push(target);
 			finishWord(); separated = true; continue;
 		}
-		// grammar 不一定为参数间的空白产生节点。反引号只转义第一个空白，其余仍分词。
-		const gap = last ? script.slice(last.end, node.startIndex) : "";
+		// 语法树可能省略词间空白。反引号只转义第一个空白，其余仍分词。
+		const gap = current ? script.slice(current.end, node.startIndex) : "";
 		const horizontal = /^[ \t]+$/u.test(gap);
-		if (horizontal) separated = true;
-		let escapedSpace = last && separated && /(?:^|[^`])(?:``)*`$/u.test(last.source);
-		if (last && escapedSpace && horizontal && gap.length > 1) {
-			last = joinedWord(script, last.start, last.end + 1, true);
-			escapedSpace = false;
+		let startsWord = separated || horizontal;
+		separated = false;
+		if (startsWord && current && current.kind !== "separator" && /(?:^|[^`])(?:``)*`$/u.test(current.source)) {
+			if (horizontal && gap.length > 1) current = joinedWord(script, current.start, current.end + 1, true);
+			else startsWord = false;
+		}
+		if (current && (node.type === "," || node.type === "command_argument_sep")) {
+			current = { kind: "separator", text: node.type === "," ? "," : ":", left: completeWord(script, current), end: node.endIndex };
+			continue;
+		}
+		if (current?.kind === "separator") {
+			current = bindWord(script, current, word(node, check));
+			continue;
 		}
 		// grammar 把紧贴文件名的重定向（如 2>>log）词化为单个 generic_token。
-		const attached = node.type === "generic_token" && separated && !pending && !escapedSpace && /^(?:[1-6*])?>>?(.+)$/su.exec(node.text);
-		if (attached && attached[1]) {
+		const attached = node.type === "generic_token" && startsWord ? /^(?:[1-6*])?>>?(.+)$/su.exec(node.text)?.[1] : undefined;
+		if (attached !== undefined) {
 			hasRedirection = true;
-			if (attached[1].toLowerCase() !== "$null") {
-				const range = scanStaticPowerShellWord(script, node.endIndex - attached[1].length);
+			if (attached.toLowerCase() !== "$null") {
+				const range = scanStaticPowerShellWord(script, node.endIndex - attached.length);
 				if (range && range.end >= node.endIndex && range.end <= command.endIndex) {
 					// 紧贴的带引号目标可能被 grammar 按空格拆开，其余片段不是新参数。
 					redirectEnd = range.end;
 					redirects.push({ source: script.slice(node.startIndex, range.end), value: range.value, range });
-				} else redirects.push({ source: node.text, attachedOperand: attached[1] });
+				} else redirects.push({ source: node.text, attachedOperand: attached });
 			}
 			finishWord(); separated = true; continue;
 		}
-		// 逗号列表、冒号绑定或紧邻的片段不是多个独立的静态参数。
-		if (last && (node.type === "," || node.type === "command_argument_sep")) {
-			pending = { text: node.type === "," ? "," : ":", left: last };
-			last = joinedWord(script, last.start, node.endIndex);
-		} else if (pending) {
-			last = bindWord(script, pending, word(node, check));
-			pending = undefined;
-		} else if (last && (!separated || escapedSpace)) {
-			const bare = !!escapedSpace && horizontal && (node.type === "generic_token" || node.type === "command_parameter");
-			last = joinedWord(script, last.start, node.endIndex, bare);
+		if (current && !startsWord) {
+			const bare = horizontal && (node.type === "generic_token" || node.type === "command_parameter");
+			current = joinedWord(script, current.start, node.endIndex, bare);
 		} else {
 			finishWord();
-			last = word(node, check);
+			current = word(node, check);
 		}
-		separated = false;
 	}
 	finishWord();
 	return { name: word(name, check), operator, args, redirects, hasRedirection };

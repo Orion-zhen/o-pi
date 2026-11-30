@@ -5,46 +5,34 @@ export function formatMutationResult(
 	attrs: readonly string[],
 	diagnostics: DiagnosticsSummary | undefined,
 ): string {
-	if (diagnostics === undefined || diagnostics.status === "timeout" || diagnostics.status === "unavailable") {
-		return `<${tool} ${attrs.join(" ")}/>`;
-	}
-	return [
-		`<${tool} ${attrs.join(" ")}>`,
-		`errors=${diagnostics.file_errors} warnings=${diagnostics.file_warnings}`,
-		...formatDiagnosticItems(diagnostics.items, diagnostics.total_items),
-		...relatedDiagnosticLines(diagnostics).map(escapeXmlText),
-		`</${tool}>`,
-	].join("\n");
+	const tag = `${tool} ${attrs.join(" ")}`;
+	const lines = diagnosticLines(diagnostics);
+	return lines.length === 0 ? `<${tag}/>` : [`<${tag}>`, ...lines.map(escapeXmlText), `</${tool}>`].join("\n");
 }
 
-export function visibleDiagnostics(diagnostics: DiagnosticsSummary | undefined): DiagnosticsSummary | undefined {
-	return diagnostics !== undefined && (diagnostics.status !== "clean" || (diagnostics.related?.length ?? 0) > 0) ? diagnostics : undefined;
-}
-
-export function relatedDiagnosticLines(diagnostics: DiagnosticsSummary | undefined): string[] {
-	return (diagnostics?.related ?? []).flatMap((file) => file.items.map((item) => {
-		const certainty = file.baseline === "known" ? "new error" : "error (causality uncertain)";
+export function diagnosticLines(diagnostics: Pick<DiagnosticsSummary, "baseline" | "items" | "related"> | undefined): string[] {
+	if (!diagnostics) return [];
+	const certainty = diagnostics.baseline === "unknown" ? " (causality uncertain)" : "";
+	const lines = diagnostics.items.flatMap((item) => {
+		const prefix = item.change === undefined ? item.severity : `${item.change} ${item.severity}`;
 		const code = item.code === undefined ? "" : ` (${item.code})`;
-		return `related ${certainty} ${file.path}:${item.line}:${item.column}: ${item.message}${code}`;
-	}));
+		return [
+			`${prefix} ${item.line}:${item.column}${certainty}: ${item.message}${code}`,
+			...(item.hint === undefined ? [] : [`hint: ${item.hint}`]),
+		];
+	});
+	for (const file of diagnostics.related ?? []) {
+		const prefix = file.baseline === "known" ? "new error" : "error (causality uncertain)";
+		for (const item of file.items) {
+			const code = item.code === undefined ? "" : ` (${item.code})`;
+			lines.push(`related ${prefix} ${file.path}:${item.line}:${item.column}: ${item.message}${code}`);
+		}
+	}
+	return lines;
 }
 
 export function escapeXmlAttribute(value: string): string {
-	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-function formatDiagnosticItems(items: DiagnosticsSummary["items"], totalItems: number): string[] {
-	const visible = items.flatMap((item) => {
-		const code = item.code === undefined ? "" : ` (${item.code})`;
-		const prefix = item.change === undefined ? item.severity : `${item.change} ${item.severity}`;
-		return [
-			`diag ${prefix} ${item.line}:${item.column} ${escapeXmlText(item.message)}${escapeXmlText(code)}`,
-			...(item.hint === undefined ? [] : [`hint: ${escapeXmlText(item.hint)}`]),
-		];
-	});
-	const remaining = Math.max(0, totalItems - items.length);
-	if (remaining > 0) visible.push(`... ${remaining} more diagnostics`);
-	return visible;
+	return escapeXmlText(value).replace(/"/g, "&quot;");
 }
 
 function escapeXmlText(value: string): string {

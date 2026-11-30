@@ -24,7 +24,7 @@ EventEmitter.defaultMaxListeners = 20;
 
 export async function createGuiRuntime(
 	cwd: string,
-	bindings: GuiExtensionBindings & { projectTrust: GuiProjectTrust },
+	bindings: GuiExtensionBindings & { projectTrust: GuiProjectTrust; noContextFiles?: boolean },
 	sessionManager: SessionManager,
 	initialEvent: SessionStartEvent,
 	cachedScope: string[] | undefined,
@@ -40,7 +40,7 @@ export async function createGuiRuntime(
 			cwd,
 			agentDir,
 			settingsManager,
-			resourceLoaderOptions: { extensionFactories: createGuiExtensions(bindings), ...(bindings.ssh && { noContextFiles: true }) },
+			resourceLoaderOptions: { extensionFactories: createGuiExtensions(bindings), noContextFiles: !!bindings.noContextFiles },
 			...(known === undefined && { resourceLoaderReloadOptions: {
 				resolveProjectTrust: ({ extensionsResult }) => projectTrust.decide(cwd, settingsManager.getDefaultProjectTrust(), extensionsResult,
 					message => diagnostics.push({ type: "warning", message })),

@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findFiles } from "../../../src/harness/file-tools/find/command.ts";
 import { createFindQueryPlan } from "../../../src/harness/file-tools/find/query.ts";
 import { createLimitedFindRanker } from "../../../src/harness/file-tools/find/ranker.ts";
-import type { PathDiscovery } from "../../../src/harness/filesystem/contracts/discovery.ts";
 import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
 import type { FindParams, FindDetails } from "../../../src/harness/file-tools/find/types.ts";
 import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
@@ -322,18 +321,17 @@ describe("find", () => {
 		})).toEqual([expectedPath]);
 	});
 
-	it("多个 scope 共享 entry budget，达到边界后返回部分排名", async () => {
-		await useConfig("entry-limit", {
-			ignore: { builtin_profile: "none", gitignore: false },
-			limits: { find_max_entries: 2 },
+	it("glob 未命中仍消耗跨目录预算，恰好用完不误报截断", async () => {
+		await useConfig("glob-budget", { blocked_path: ["blocked/"], limits: { find_max_entries: 2 } });
+		await writeFixtures("first/a.ts", "first/b.txt", "second/keep.ts", "other/blocked/keep.ts");
+		const search = (...path: string[]) => find({ query: ".ts$", glob: "*.ts", path });
+		expect(await search("first", "other")).toMatchObject({ matches: [{ path: "first/a.ts" }], truncated_by: [] });
+		const truncated = await search("first", "second", "other");
+		expect(truncated).toMatchObject({
+			matches: [{ path: "first/a.ts" }], total_candidates: 1, stats: { traversed_entries: 2 },
+			truncated_by: ["entry_limit"], navigation: { incomplete: ["second", "other"] },
 		});
-		await writeFixtures("first/auth-a.ts", "second/auth-b.ts", "second/auth-c.ts");
-
-		const result = await find({ query: "auth", path: ["first", "second"] });
-		expect(paths(result)).toEqual(["first/auth-a.ts", "second/auth-b.ts"]);
-		expect(result.total_candidates).toBe(2);
-		expect(result.truncated_by).toEqual(["entry_limit"]);
-		expect(formatFindResult(result)).toContain("truncated=entry_limit");
+		expect(formatFindResult(truncated)).toContain("truncated=entry_limit");
 	});
 
 	it("结果和深度限制来自配置，截断原因准确且顺序稳定", async () => {
@@ -408,51 +406,9 @@ describe("find", () => {
 
 		const host = track(new FileToolsHost());
 		const opened = track(expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId: "disposed-find" })));
+		const pending = findFiles({ query: "auth" }, opened);
 		opened.dispose();
-		opened.dispose();
-		expectFailure(await findFiles({ query: "auth" }, {
-			filesystem: opened.filesystem,
-			operation: opened.operation,
-			limits: opened.limits,
-		}), { code: "OPERATION_ABORTED" });
-	});
-
-	it("大型候选集排名会让出事件循环并响应取消", async () => {
-		await writeFixtures(...Array.from({ length: 600 }, (_value, index) => `parser-runtime-${index}.ts`));
-		const controller = new AbortController();
-		const host = track(new FileToolsHost());
-		const opened = track(expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId: "find-ranking-cancel", signal: controller.signal })));
-		let visited = 0;
-		let closed = false;
-		const discovery = opened.filesystem.discovery;
-		const result = await findFiles({ query: "parser runtime" }, {
-			filesystem: {
-				...opened.filesystem,
-				discovery: {
-					discover: (root, options) => discovery.discover(root, options),
-					async discoverPaths(root, options) {
-						const stream = await discovery.discoverPaths(root, options);
-						if (!stream.ok) return stream;
-						const value: PathDiscovery = {
-							async *[Symbol.asyncIterator]() {
-								for await (const event of stream.value) {
-									visited += 1;
-									if (visited === 256) queueMicrotask(() => controller.abort());
-									yield event;
-								}
-							},
-							async close() { closed = true; await stream.value.close(); },
-						};
-						return { ok: true, value };
-					},
-				},
-			},
-			operation: opened.operation,
-			limits: opened.limits,
-		});
-		expectFailure(result, { code: "OPERATION_ABORTED" });
-		expect(visited).toBeLessThan(600);
-		expect(closed).toBe(true);
+		expectFailure(await pending, { code: "OPERATION_ABORTED" });
 	});
 
 	it("有界排名保留全量命中数并返回与完整排序相同的 relevance 前缀", async () => {

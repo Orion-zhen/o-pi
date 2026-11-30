@@ -2,7 +2,7 @@ import type { ModuleConfigId } from "../../../shared/config/modules.ts";
 
 export interface ConfigField {
 	path: string;
-	type?: "model" | "thinking" | "tools" | "profile" | "searchProviders" | "radio";
+	type?: "model" | "thinking" | "tools" | "profile" | "searchProviders" | "radio" | "millisecondsAsSeconds";
 	enabledBy?: string;
 	optionLabels?: Record<string, string>;
 }
@@ -68,8 +68,9 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 	lsp: [{ title: "代码智能", fields: [
 		field("enabled"), field("diagnostics.enabled"),
 		field("diagnostics.min_severity", "radio"),
-		field("grep.workspace_symbols"),
-	], disclosure: { title: "高级选项", fields: [field("exclude_paths"), field("request_timeout_ms")] } }],
+		field("grep.workspace_symbols"), field("exclude_paths"),
+		field("request_timeout_ms", "millisecondsAsSeconds"),
+	] }],
 	discordPresence: [{
 		title: "Discord 状态", fields: [field("enabled"), { ...field("profile", "profile"), enabledBy: "enabled" }],
 		disclosure: { title: "高级选项", fields: [field("application_id"), field("update_interval_ms"), field("retry_interval_ms")] },

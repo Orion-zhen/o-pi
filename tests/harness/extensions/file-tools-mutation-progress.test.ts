@@ -12,12 +12,7 @@ const cleanDiagnostics: DiagnosticsSummary = {
 	status: "clean",
 	file_errors: 0,
 	file_warnings: 0,
-	new_errors: 0,
-	new_warnings: 0,
-	resolved_errors: 0,
-	resolved_warnings: 0,
 	baseline: "unknown",
-	total_items: 0,
 	items: [],
 };
 

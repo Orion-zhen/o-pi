@@ -2,11 +2,10 @@ import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { MutationQueue } from "../../../src/harness/filesystem/platform/node/mutation-queue.ts";
 import { contentHash } from "../../../src/harness/filesystem/services/text.ts";
 import { deferredVoid as deferred } from "../../helpers/async.ts";
 import { textBytes as bytes } from "./fixtures.ts";
-import { commitBytes, useMutationFixture } from "./mutation-fixtures.ts";
+import { commitBytes, mutationOptions, useMutationFixture } from "./mutation-fixtures.ts";
 
 const test = useMutationFixture("o-pi-mutation-concurrency-");
 const { openMutation, openRuntime, resolveTarget } = test;
@@ -14,33 +13,24 @@ let workspace: string;
 beforeEach(() => { workspace = test.workspace; });
 
 describe("filesystem mutation concurrency", () => {
-	it("releases active queue entries and rejects waiters and new work when disposed", async () => {
-		const queue = new MutationQueue(process.platform);
+	it("运行时关闭会取消活动租约中的写入与等待", async () => {
+		const lease = await openRuntime();
+		const other = await openRuntime();
+		const target = await resolveTarget(lease, "same");
 		const entered = deferred();
 		const release = deferred();
-		const active = queue.run("same", undefined, async () => {
+		const active = lease.filesystem.mutations.run(target, mutationOptions, async () => {
 			entered.resolve();
 			await release.promise;
-			return "active";
+			return { bytes: bytes("active"), prepared: undefined };
 		});
 		await entered.promise;
-		const waiting = queue.run("same", undefined, async () => "waiting");
-		queue.dispose();
-		queue.dispose();
-		await expect(waiting).rejects.toMatchObject({ reason: "disposed" });
-		await expect(queue.run("new", undefined, async () => "new")).rejects.toMatchObject({ reason: "disposed" });
-		release.resolve();
-		await expect(active).resolves.toBe("active");
-
-		const abortedQueue = new MutationQueue(process.platform);
-		const before = new AbortController();
-		before.abort();
-		await expect(abortedQueue.run("before", before.signal, async () => "unexpected")).rejects.toMatchObject({ reason: "aborted" });
-		const controller = new AbortController();
-		const aborted = abortedQueue.run("aborted", controller.signal, async () => "unexpected");
-		controller.abort();
-		await expect(aborted).rejects.toMatchObject({ reason: "aborted" });
-		abortedQueue.dispose();
+		const waiting = commitBytes(other, await resolveTarget(other, "same"), bytes("waiting"));
+		test.runtime.dispose();
+		try {
+			await expect(waiting).rejects.toMatchObject({ error: { code: "aborted" } });
+		} finally { release.resolve(); }
+		await expect(active).rejects.toMatchObject({ error: { code: "aborted" } });
 	});
 	it("serializes the same target, runs different targets concurrently, and releases after exceptions", async () => {
 		const opened = await openRuntime();
@@ -49,19 +39,19 @@ describe("filesystem mutation concurrency", () => {
 		const firstEntered = deferred();
 		const firstRelease = deferred();
 		let secondEntered = false;
-		const first = opened.filesystem.mutations.run(same, { createParents: false }, async () => {
+		const first = opened.filesystem.mutations.run(same, mutationOptions, async () => {
 			firstEntered.resolve();
 			await firstRelease.promise;
 			return { prepared: undefined, bytes: bytes("one") };
 		});
 		await firstEntered.promise;
-		const second = opened.filesystem.mutations.run(same, { createParents: false }, () => {
+		const second = opened.filesystem.mutations.run(same, mutationOptions, () => {
 			secondEntered = true;
 			return { prepared: undefined, bytes: bytes("two") };
 		});
 		const otherEntered = deferred();
 		const otherRelease = deferred();
-		const parallel = opened.filesystem.mutations.run(other, { createParents: false }, async () => {
+		const parallel = opened.filesystem.mutations.run(other, mutationOptions, async () => {
 			otherEntered.resolve();
 			await otherRelease.promise;
 			return { prepared: undefined, bytes: bytes("parallel") };
@@ -76,13 +66,13 @@ describe("filesystem mutation concurrency", () => {
 
 		const failureEntered = deferred();
 		const failureRelease = deferred();
-		const failure = opened.filesystem.mutations.run(same, { createParents: false }, async () => {
+		const failure = opened.filesystem.mutations.run(same, mutationOptions, async () => {
 			failureEntered.resolve();
 			await failureRelease.promise;
 			throw new Error("transform failed");
 		});
 		await failureEntered.promise;
-		const afterFailure = commitBytes(opened, same, bytes("recovered"), { createParents: false });
+		const afterFailure = commitBytes(opened, same, bytes("recovered"));
 		failureRelease.resolve();
 		await expect(failure).rejects.toThrow();
 		expect(await afterFailure).toMatchObject({
@@ -90,27 +80,28 @@ describe("filesystem mutation concurrency", () => {
 		});
 	});
 	it("cancels queued work with its lease without blocking later mutations", async () => {
-		const controller = new AbortController();
-		const mutation = await openMutation("queued.txt", { signal: controller.signal });
+		const activeLease = await openRuntime();
+		const leaving = await openRuntime();
+		const target = await resolveTarget(activeLease, "queued.txt");
+		const otherTarget = await resolveTarget(leaving, "queued.txt");
 		const activeEntered = deferred();
 		const activeRelease = deferred();
-		const active = mutation.run({ createParents: false }, async () => {
+		const active = activeLease.filesystem.mutations.run(target, mutationOptions, async () => {
 			activeEntered.resolve();
 			await activeRelease.promise;
 			return { prepared: undefined, bytes: bytes("active") };
 		});
 		await activeEntered.promise;
 
-		const cancelled = mutation.commit(bytes("cancelled"), { createParents: false });
-		controller.abort();
-		await expect(cancelled).rejects.toMatchObject({ error: { code: "aborted" } });
-		activeRelease.resolve();
-		await expect(active).rejects.toMatchObject({ error: { code: "aborted" } });
-		const laterMutation = await openMutation("queued.txt");
-		const later = laterMutation.commit(bytes("later"), { createParents: false });
-		expect(await later).toMatchObject({
-			receipt: { hash: contentHash(bytes("later")) },
-		});
+		const cancelled = commitBytes(leaving, otherTarget, bytes("cancelled"));
+		const next = await openRuntime();
+		const later = commitBytes(next, await resolveTarget(next, "queued.txt"), bytes("later"));
+		leaving.dispose();
+		try {
+			await expect(cancelled).rejects.toMatchObject({ error: { code: "aborted" } });
+		} finally { activeRelease.resolve(); }
+		await Promise.all([active, later]);
+		expect(await readFile(path.join(workspace, "queued.txt"), "utf8")).toBe("later");
 	});
 	it.skipIf(process.platform === "win32")("rechecks a queued target after it becomes a blocked symlink", async () => {
 		const protectedDirectory = path.join(test.root, "protected");
@@ -120,13 +111,13 @@ describe("filesystem mutation concurrency", () => {
 		const mutation = await openMutation("queued.txt", { initial: "safe", blockedPaths: [`${protectedDirectory}/`] });
 		const entered = deferred();
 		const release = deferred();
-		const active = mutation.run({ createParents: false }, async () => {
+		const active = mutation.run(async () => {
 			entered.resolve();
 			await release.promise;
 			return { prepared: undefined, bytes: bytes("unsafe") };
 		});
 		await entered.promise;
-		const queued = mutation.commit(bytes("unsafe"), { createParents: false });
+		const queued = mutation.commit(bytes("unsafe"));
 		await rm(path.join(workspace, "queued.txt"));
 		await symlink(protectedFile, path.join(workspace, "queued.txt"));
 		release.resolve();
@@ -162,8 +153,8 @@ describe("filesystem mutation concurrency", () => {
 			return { prepared: undefined, bytes: bytes("updated") };
 		};
 		const results = await Promise.all([
-			opened.filesystem.mutations.run(first, { createParents: false }, transform),
-			opened.filesystem.mutations.run(second, { createParents: false }, transform),
+			opened.filesystem.mutations.run(first, mutationOptions, transform),
+			opened.filesystem.mutations.run(second, mutationOptions, transform),
 		]);
 		for (const result of results) expect(result.receipt.hash).toBe(contentHash(bytes("updated")));
 		expect(maxActive).toBe(1);

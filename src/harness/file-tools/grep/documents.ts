@@ -1,4 +1,4 @@
-import type { AnalyzedFileIndex, CodeDocument } from "../../code-index/types.ts";
+import type { SyntaxFileIndex, CodeDocument } from "../../code-index/types.ts";
 import type { TextContent } from "../../filesystem/contracts/content.ts";
 import type { FsResult } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
@@ -7,20 +7,20 @@ import type { GrepContentCacheLease } from "./content-cache.ts";
 import type { ScopeInventory, ScopedFile } from "./inventory.ts";
 import { GrepSyntax, type ParsedGrepDocument } from "./syntax.ts";
 
-export interface GrepDocument extends CodeDocument {
-	readonly file: ScopedFile;
+export interface ScanSource {
+	readonly text: string;
+	readonly document: CodeDocument | undefined;
 }
 
 interface SyntaxTask {
 	readonly signal: AbortSignal;
-	readonly pending: Promise<AnalyzedFileIndex>;
+	readonly pending: Promise<SyntaxFileIndex>;
 }
 
 /** 本次搜索统一加载稳定正文，并共享未取消的语法任务。 */
 export class GrepDocuments {
 	private readonly files: ReadonlyMap<string, ScopedFile>;
-	private readonly contents = new Map<string, Promise<FsResult<TextContent>>>();
-	private readonly loads = new Map<string, Promise<FsResult<GrepDocument | undefined>>>();
+	private readonly contents = new Map<string, Promise<FsResult<ScanSource>>>();
 	private readonly analyses = new Map<string, SyntaxTask>();
 
 	constructor(
@@ -40,10 +40,15 @@ export class GrepDocuments {
 		return this.files.has(path);
 	}
 
-	text(file: ScopedFile): Promise<FsResult<TextContent>> {
+	source(file: ScopedFile): Promise<FsResult<ScanSource>> {
 		let pending = this.contents.get(file.path);
 		if (pending === undefined) {
-			pending = this.readText(file);
+			pending = this.readText(file).then(loaded => {
+				if (!loaded.ok) return loaded;
+				const { text, hash } = loaded.value;
+				const document = /\r(?!\n)/u.test(text) ? undefined : { path: file.path, text, hash };
+				return { ok: true, value: { text, document } };
+			});
 			this.contents.set(file.path, pending);
 		}
 		return pending;
@@ -53,16 +58,14 @@ export class GrepDocuments {
 		for (const path of this.contents.keys()) if (!paths.has(path)) this.contents.delete(path);
 	}
 
-	load(path: string): Promise<FsResult<GrepDocument | undefined>> {
-		let pending = this.loads.get(path);
-		if (pending === undefined) {
-			pending = this.read(path);
-			this.loads.set(path, pending);
-		}
-		return pending;
+	async load(path: string): Promise<CodeDocument | undefined> {
+		const file = this.files.get(path);
+		if (file === undefined) return undefined;
+		const loaded = await this.source(file);
+		return loaded.ok ? loaded.value.document : undefined;
 	}
 
-	async syntax(document: CodeDocument, signal = this.signal): Promise<AnalyzedFileIndex> {
+	async syntax(document: CodeDocument, signal = this.signal): Promise<SyntaxFileIndex> {
 		const existing = this.analyses.get(document.path);
 		if (existing !== undefined && !existing.signal.aborted) return existing.pending;
 		const pending = this.parser.analyze([document], this.filesystem.identity, signal).then(([parsed]) => {
@@ -79,9 +82,9 @@ export class GrepDocuments {
 		}
 	}
 
-	async analyze(documents: readonly GrepDocument[]): Promise<ParsedGrepDocument<GrepDocument>[]> {
-		const pending: GrepDocument[] = [];
-		const existing: Array<Promise<ParsedGrepDocument<GrepDocument>>> = [];
+	async analyze(documents: readonly CodeDocument[]): Promise<ParsedGrepDocument<SyntaxFileIndex>[]> {
+		const pending: CodeDocument[] = [];
+		const existing: Array<Promise<ParsedGrepDocument<SyntaxFileIndex>>> = [];
 		for (const document of documents) {
 			const task = this.analyses.get(document.path);
 			if (task !== undefined && !task.signal.aborted) existing.push(task.pending.then((analysis) => ({ document, analysis })));
@@ -90,16 +93,6 @@ export class GrepDocuments {
 		const fresh = await this.parser.analyze(pending, this.filesystem.identity, this.signal);
 		for (const { document, analysis } of fresh) this.analyses.set(document.path, { signal: this.signal, pending: Promise.resolve(analysis) });
 		return [...fresh, ...await Promise.all(existing)];
-	}
-
-	private async read(path: string): Promise<FsResult<GrepDocument | undefined>> {
-		const file = this.files.get(path);
-		if (file === undefined) return { ok: true, value: undefined };
-		const loaded = await this.text(file);
-		if (!loaded.ok) return loaded;
-		const content = loaded.value;
-		if (/\r(?!\n)/u.test(content.text)) return { ok: true, value: undefined };
-		return { ok: true, value: { path, text: content.text, hash: content.hash, file } };
 	}
 
 	private async readText(file: ScopedFile): Promise<FsResult<TextContent>> {

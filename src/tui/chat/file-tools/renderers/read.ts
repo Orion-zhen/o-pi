@@ -4,7 +4,7 @@ import { formatToolCard } from "../../../components/tool-card.ts";
 import { compactWhitespace, formatBytes, formatChars, joinParts, truncateEnd } from "../../../components/text.ts";
 import type { ReadImageSuccess, ReadPdfSuccess, ReadSuccess } from "../../../../harness/file-tools/read/types.ts";
 import { formatReadTextContent, readPdfRangeLabel, readTextRangeLabel } from "../../../../harness/file-tools/read/presenter.ts";
-import { isReadFileSuccess, isReadImageSuccess, isReadPdfSuccess, isReadSuccess } from "../../../../harness/file-tools/read/guards.ts";
+import { isReadFileSuccess } from "../../../../harness/file-tools/read/guards.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
 import type { PartialTextRenderContext, TextRenderContext, ToolReadResult } from "./contracts.ts";
 import { displayToolPath, fallbackTextResult, formatFailureCard, stringArg, textComponent } from "./shared.ts";
@@ -50,14 +50,14 @@ function formatReadResult(
 	args: unknown,
 	cwd: string,
 ): string {
-	const target = isReadFileSuccess(result.details) ? result.details.path : readTarget(args, cwd);
+	const details = isReadFileSuccess(result.details) ? result.details : undefined;
+	const target = details?.path ?? readTarget(args, cwd);
 	if (isPartial) return formatToolCard({ tool: "read", status: "running", target, summary: "reading file" }, theme);
 	const failure = formatFailureCard("read", target, result.details, args, expanded, theme);
 	if (failure !== undefined) return failure;
-	if (isReadImageSuccess(result.details)) return formatReadImageResult(result.details, expanded, theme);
-	if (isReadPdfSuccess(result.details)) return formatReadPdfResult(result.details, expanded, theme);
-	if (!isReadSuccess(result.details)) return fallbackTextResult(result, expanded, theme, 10);
-	return formatReadTextResult(result.details, expanded, theme);
+	if (!details) return fallbackTextResult(result, expanded, theme, 10);
+	if (!("media_type" in details)) return formatReadTextResult(details, expanded, theme);
+	return details.media_type === "image" ? formatReadImageResult(details, expanded, theme) : formatReadPdfResult(details, expanded, theme);
 }
 
 function formatReadImageResult(

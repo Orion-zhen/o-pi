@@ -1,4 +1,4 @@
-import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+import { stripJsonComments } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/json.js";
 
 export type ConfigObject = Record<string, unknown>;
 export type ModelsDocument = ConfigObject & { providers: Record<string, ConfigObject> };
@@ -10,12 +10,14 @@ export function configObject(value: unknown): value is ConfigObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isModelsDocument(value: unknown): value is ModelsDocument {
+	return configObject(value) && configObject(value.providers) && Object.values(value.providers).every(configObject);
+}
+
 export function parseModelsDocument(content: string): ModelsDocument {
-	const errors: ParseError[] = [];
-	const value: unknown = parse(content.replace(/^\uFEFF/, ""), errors, { allowTrailingComma: true });
-	if (errors[0]) throw new Error(`JSON: ${printParseErrorCode(errors[0].error)}`);
-	if (!configObject(value) || !configObject(value.providers) || !Object.values(value.providers).every(configObject)) {
-		throw new Error("providers 必须是服务对象集合");
-	}
-	return { ...value, providers: value.providers as Record<string, ConfigObject> };
+	let value: unknown;
+	try { value = JSON.parse(stripJsonComments(content.replace(/^\uFEFF/, ""))); }
+	catch { throw new Error("models.json 语法错误，只支持 // 行注释和尾逗号"); }
+	if (!isModelsDocument(value)) throw new Error("providers 必须是服务对象集合");
+	return value;
 }

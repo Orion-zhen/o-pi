@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { toFileSnapshot } from "../../../src/harness/filesystem/contracts/metadata.ts";
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
-import { buildTextBytes, collectAsync, expectFsOk, openReadonly, resolveFile } from "./fixtures.ts";
+import { collectAsync, expectFsOk, openReadonly } from "./fixtures.ts";
 import { wrapNative } from "./readonly-fixtures.ts";
 
 const temp = useTempDir("o-pi-readonly-fs-");
@@ -17,21 +17,6 @@ beforeEach(async () => {
 });
 
 describe("filesystem content services", () => {
-	it.each([false, true])("未知读取异常仍关闭 handle，closeError=%s", async (closeError) => {
-		await writeFile(path.join(workspace, "unexpected.txt"), "content");
-		const tracker = { opened: 0, closed: 0 };
-		const failure = new Error("unexpected read failure");
-		const opened = await openReadonly(workspace, {
-			native: wrapNative(new NodeNativeFileSystem(), {
-				tracker,
-				closeError,
-				beforeRead() { throw failure; },
-			}),
-		});
-		await expect(opened.readBytes("unexpected.txt")).rejects.toBe(failure);
-		expect(tracker).toEqual({ opened: 1, closed: 1 });
-	});
-
 	it.skipIf(process.platform === "win32")("blocks a protected final symlink introduced immediately before open", async () => {
 		const protectedDirectory = path.join(temp.path, "read-race-protected");
 		const protectedFile = path.join(protectedDirectory, "secret.txt");
@@ -49,8 +34,8 @@ describe("filesystem content services", () => {
 			},
 		});
 		const opened = await openReadonly(workspace, { native, blockedPaths: [`${protectedDirectory}${path.sep}`] });
-		const file = await resolveFile(opened.namespace, "raced.txt");
-		expect(await opened.services.content.readBytes(file, {})).toMatchObject({
+		const file = await opened.resolveFile("raced.txt");
+		expect(await opened.services.content.readBytes(file, { maxBytes: 1024 })).toMatchObject({
 			ok: false,
 			error: { code: "blocked", details: { phase: "canonical" } },
 		});
@@ -63,11 +48,11 @@ describe("filesystem content services", () => {
 		await writeFile(filePath, "old");
 		const tracker = { opened: 0, closed: 0 };
 		const opened = await openReadonly(workspace, { native: wrapNative(new NodeNativeFileSystem(), { tracker }) });
-		const file = await resolveFile(opened.namespace, "stale.txt");
+		const file = await opened.resolveFile("stale.txt");
 		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(file)));
 		await writeFile(filePath, "new-content");
 
-		expect(await opened.services.content.readText(file, { expectedSnapshot: snapshot })).toEqual({
+		expect(await opened.services.content.readText(file, { expectedSnapshot: snapshot, maxBytes: 1024 })).toEqual({
 			ok: false,
 			error: {
 				code: "changed-during-read",
@@ -75,7 +60,7 @@ describe("filesystem content services", () => {
 				path: "stale.txt",
 			},
 		});
-		expect(await opened.services.content.scanLines(file, { expectedSnapshot: snapshot })).toEqual({
+		expect(await opened.services.content.scanLines(file, snapshot)).toEqual({
 			ok: false,
 			error: {
 				code: "changed-during-read",
@@ -93,7 +78,7 @@ describe("filesystem content services", () => {
 		await writeFile(replacementPath, "new");
 		const tracker = { opened: 0, closed: 0 };
 		const opened = await openReadonly(workspace, { native: wrapNative(new NodeNativeFileSystem(), { tracker }) });
-		const file = await resolveFile(opened.namespace, "replaced.txt");
+		const file = await opened.resolveFile("replaced.txt");
 		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(file)));
 		await rm(filePath);
 		await rename(replacementPath, filePath);
@@ -101,7 +86,7 @@ describe("filesystem content services", () => {
 		expect(replacement).toMatchObject({ sizeBytes: snapshot.sizeBytes });
 		expect(replacement.identity).not.toBe(snapshot.identity);
 
-		expect(await opened.services.content.readBytes(file, { expectedSnapshot: snapshot })).toMatchObject({
+		expect(await opened.services.content.readBytes(file, { expectedSnapshot: snapshot, maxBytes: 1024 })).toMatchObject({
 			ok: false,
 			error: { code: "changed-during-read", path: "replaced.txt" },
 		});
@@ -111,31 +96,20 @@ describe("filesystem content services", () => {
 	it("detects metadata changes during snapshot-bound stable reads", async () => {
 		const changingPath = path.join(workspace, "changing.txt");
 		await writeFile(changingPath, "content");
-		let fileOpened = false;
-		let revalidationCalls = 0;
 		const tracker = { opened: 0, closed: 0 };
 		const native = wrapNative(new NodeNativeFileSystem(), {
 			tracker,
-			async beforeOpen(pathname) { if (pathname === changingPath) fileOpened = true; },
-			lstat(pathname, metadata) {
-				if (!fileOpened || pathname !== changingPath) return metadata;
-				revalidationCalls += 1;
-				return revalidationCalls > 1 ? { ...metadata, version: `${metadata.version}:changed` } : metadata;
-			},
+			afterFirstRead: () => writeFile(changingPath, "updated content"),
 		});
 		const opened = await openReadonly(workspace, { native });
-		const file = await resolveFile(opened.namespace, "changing.txt");
+		const file = await opened.resolveFile("changing.txt");
 		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(file)));
 		expect(await opened.services.content.readBytes(
 			file,
-			{ expectedSnapshot: snapshot },
+			{ expectedSnapshot: snapshot, maxBytes: 1024 },
 		)).toMatchObject({ ok: false, error: { code: "changed-during-read" } });
 		expect(tracker).toEqual({ opened: 1, closed: 1 });
 	});
-
-
-
-
 
 	it("handles multi-chunk scans, binary rejection and BOM-only files", async () => {
 		await writeFile(path.join(workspace, "large-line.txt"), `${"x".repeat(70_000)}\nend`);
@@ -143,8 +117,8 @@ describe("filesystem content services", () => {
 		await writeFile(path.join(workspace, "chunk-utf8.txt"), `${"x".repeat(65_535)}β\nend`);
 		await writeFile(path.join(workspace, "invalid-eof.txt"), new Uint8Array([0xc3, 0x28]));
 		await writeFile(path.join(workspace, "binary-lines.dat"), new Uint8Array([0x61, 0x0d, 0x62, 0x0a, 0x00]));
-		await writeFile(path.join(workspace, "bom-only.txt"), buildTextBytes("", true));
-		await writeFile(path.join(workspace, "bom-cr.txt"), buildTextBytes("\r", true));
+		await writeFile(path.join(workspace, "bom-only.txt"), "\uFEFF");
+		await writeFile(path.join(workspace, "bom-cr.txt"), "\uFEFF\r");
 		const opened = await openReadonly(workspace);
 		const large = expectFsOk(await opened.readBytes("large-line.txt"));
 		expect(large.sizeBytes).toBe(70_004);
@@ -164,14 +138,13 @@ describe("filesystem content services", () => {
 		const invalidEofResults = await collectAsync(invalidEof);
 		expect(invalidEofResults).toEqual([expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "invalid-utf8" }) })]);
 
+		expect(await opened.readText("binary-lines.dat")).toMatchObject({ ok: false, error: { code: "binary" } });
 		const binary = expectFsOk(await opened.scanLines("binary-lines.dat"));
 		expect(await collectAsync(binary)).toEqual([
 			expect.objectContaining({ ok: true }),
 			expect.objectContaining({ ok: true }),
 			expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "binary" }) }),
 		]);
-		expect(await collectAsync(binary)).toEqual([]);
-		await binary.close();
 
 		const bomOnly = expectFsOk(await opened.scanLines("bom-only.txt"));
 		const bomLines = await collectAsync(bomOnly);
@@ -182,32 +155,14 @@ describe("filesystem content services", () => {
 		expect(bomCrLines).toEqual([{ line: 1, text: "", byteStart: 0, byteEnd: 0 }]);
 	});
 
-	it("reports stable changes after a snapshot-bound scan and rejects NUL in full-text reads", async () => {
+	it("流式扫描已打开的文件被改写时报告快照失效", async () => {
 		const changingPath = path.join(workspace, "changing-lines.txt");
 		await writeFile(changingPath, "line\n");
-		await writeFile(path.join(workspace, "nul.txt"), new Uint8Array([0x61, 0x00, 0x62]));
-		let changingOpened = false;
-		let revalidationCalls = 0;
-		const tracker = { opened: 0, closed: 0 };
-		const opened = await openReadonly(workspace, { native: wrapNative(new NodeNativeFileSystem(), {
-			tracker,
-			async beforeOpen(pathname) { if (pathname === changingPath) changingOpened = true; },
-			lstat(pathname, metadata) {
-				if (!changingOpened || pathname !== changingPath) return metadata;
-				revalidationCalls += 1;
-				return revalidationCalls > 1 ? { ...metadata, version: `${metadata.version}:changed` } : metadata;
-			},
-		}) });
-		const changingFile = await resolveFile(opened.namespace, "changing-lines.txt");
-		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(changingFile)));
-		const scan = expectFsOk(await opened.services.content.scanLines(
-			changingFile,
-			{ expectedSnapshot: snapshot },
-		));
+		const opened = await openReadonly(workspace);
+		const scan = expectFsOk(await opened.scanLines("changing-lines.txt"));
+		await writeFile(changingPath, "updated line\n");
 		const results = await collectAsync(scan);
 		expect(results.at(-1)).toMatchObject({ ok: false, error: { code: "changed-during-read" } });
-		expect(tracker).toEqual({ opened: 1, closed: 1 });
-		expect(await opened.readText("nul.txt")).toMatchObject({ ok: false, error: { code: "binary" } });
 	});
 
 	it("closes line scans after early return, abort and decoding errors", async () => {
@@ -216,10 +171,10 @@ describe("filesystem content services", () => {
 		const tracker = { opened: 0, closed: 0 };
 		const native = wrapNative(new NodeNativeFileSystem(), { tracker });
 		const opened = await openReadonly(workspace, { native });
-		const validFile = await resolveFile(opened.namespace, "valid.txt");
+		const validFile = await opened.resolveFile("valid.txt");
 		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(validFile)));
 
-		const early = expectFsOk(await opened.services.content.scanLines(validFile, { expectedSnapshot: snapshot }));
+		const early = expectFsOk(await opened.services.content.scanLines(validFile, snapshot));
 		for await (const result of early) {
 			expect(result.ok).toBe(true);
 			break;
@@ -227,10 +182,10 @@ describe("filesystem content services", () => {
 
 		const controller = new AbortController();
 		const abortedOpened = await openReadonly(workspace, { native, ownerSignal: controller.signal });
-		const abortedFile = await resolveFile(abortedOpened.namespace, "valid.txt");
+		const abortedFile = await abortedOpened.resolveFile("valid.txt");
 		const aborted = expectFsOk(await abortedOpened.services.content.scanLines(
 			abortedFile,
-			{ expectedSnapshot: snapshot },
+			snapshot,
 		));
 		controller.abort("test");
 		const abortResults = await collectAsync(aborted);

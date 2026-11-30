@@ -3,17 +3,14 @@ import {
 	type ExtensionCommandContext,
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { findVisibleToolCallIds } from "../prune/prune.ts";
-import { executeSkillLoad } from "./executor.ts";
+import { executeSkillLoad, findSkill } from "./executor.ts";
 import { isValidSkillName } from "./frontmatter.ts";
-import type { RemoteProjectSkills } from "./remote-project.ts";
-import { collectSkillCandidates } from "./loader.ts";
-import { querySkillStatus } from "./state.ts";
+import type { ProjectSkillIndex } from "./types.ts";
+import { commandSkills } from "./loader.ts";
+import { loadedSkillsByName } from "./state.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "./types.ts";
 
-type CommandPi = Pick<ExtensionAPI, "appendEntry" | "getCommands" | "on" | "registerCommand" | "sendMessage">;
-
-export function registerSkillCommands(pi: CommandPi, project?: RemoteProjectSkills): void {
+export function registerSkillCommands(pi: ExtensionAPI, project?: ProjectSkillIndex): void {
 	pi.registerCommand("skill", {
 		description: "Show skills disclosed on this branch",
 		async handler(args, ctx) {
@@ -38,20 +35,16 @@ export function registerSkillCommands(pi: CommandPi, project?: RemoteProjectSkil
 	});
 }
 
-export async function loadSkillCommand(
+async function loadSkillCommand(
 	pi: Pick<ExtensionAPI, "appendEntry" | "getCommands" | "sendMessage">,
 	name: string,
 	ctx: Pick<ExtensionContext, "sessionManager" | "isProjectTrusted">,
-	project?: RemoteProjectSkills,
+	project?: ProjectSkillIndex,
 ): Promise<void> {
-	const branch = ctx.sessionManager.getBranch();
-	const contextMessages = ctx.sessionManager.buildSessionProjection().messages;
-	const result = await executeSkillLoad(pi, {
-		name,
-		loadedBy: "manual",
-		candidates: collectSkillCandidates(pi.getCommands(), project, project && ctx.isProjectTrusted()),
-		branch,
-		visibleToolCallIds: findVisibleToolCallIds(contextMessages, branch),
+	const local = commandSkills(pi.getCommands());
+	const skills = project?.select(local, ctx.isProjectTrusted()) ?? local;
+	const result = await executeSkillLoad(pi, ctx.sessionManager, {
+		loadedBy: "manual", candidate: findSkill(skills, name),
 	});
 	pi.sendMessage<SkillLoadDetails>({
 		customType: SKILL_CONTEXT_MESSAGE,
@@ -61,9 +54,9 @@ export async function loadSkillCommand(
 	}, { triggerTurn: false });
 }
 
-export function showSkillStatus(ctx: Pick<ExtensionCommandContext, "sessionManager" | "ui">): void {
-	const snapshot = querySkillStatus(ctx.sessionManager.getBranch());
-	const lines = snapshot.skills.map((load) => `  ${load.name} · ${load.scope} · ${load.loadedBy}`);
+function showSkillStatus(ctx: Pick<ExtensionCommandContext, "sessionManager" | "ui">): void {
+	const loads = loadedSkillsByName(ctx.sessionManager.getBranch());
+	const lines = [...loads.values()].map((load) => `  ${load.name} · ${load.scope} · ${load.loadedBy}`);
 	ctx.ui.notify(["Disclosed skills:", ...(lines.length > 0 ? lines : ["  none"])].join("\n"), "info");
 }
 
