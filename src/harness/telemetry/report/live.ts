@@ -1,4 +1,4 @@
-import type { TelemetryServiceSnapshot } from "../telemetry/service.ts";
+import type { TelemetryServiceSnapshot } from "../service.ts";
 import { aggregateTelemetry } from "./aggregate.ts";
 import type { TelemetryReport } from "./types.ts";
 

@@ -20,10 +20,21 @@ import {
 	NativeFileSystemError, type NativeAtomicReplaceOptions, type NativeDirectoryEntry, type NativeFileSystem,
 	type NativeMetadata, type NativeOpenFile, type NativeOperationOptions, type NativePathKind,
 } from "../../contracts/native.ts";
+import { isNativeError } from "../../kernel/native-error.ts";
 import { embeddedDocument, requireWritablePath } from "./embedded-documents.ts";
 
 const WINDOWS_IO_ATTEMPTS = 6;
 const WINDOWS_TRANSIENT_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
+
+export function directoryExists(pathname: string, signal?: AbortSignal): Promise<boolean> {
+	return runNative("stat", pathname, signal, async () => {
+		try { return (await stat(pathname)).isDirectory(); }
+		catch (error) {
+			if (isNativeError(error, "not-found") || isNativeError(error, "not-directory")) return false;
+			throw error;
+		}
+	});
+}
 
 export class NodeNativeFileSystem implements NativeFileSystem {
 	async lstat(pathname: string, options: NativeOperationOptions = {}): Promise<NativeMetadata> {

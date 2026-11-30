@@ -6,7 +6,7 @@ import { registerAttention } from "../../../harness/notification/attention.ts";
 import { collectContextStats } from "../../../harness/extensions/stats.ts";
 import usage from "../../../harness/extensions/usage.ts";
 import type { UsageService } from "../../../harness/usage/service.ts";
-import { createLiveTelemetryReport } from "../../../harness/telemetry-report/live.ts";
+import { createLiveTelemetryReport } from "../../../harness/telemetry/report/live.ts";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";

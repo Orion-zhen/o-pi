@@ -1,6 +1,6 @@
 import { fields, textFields } from "../telemetry/projection.ts";
 import type { ToolTelemetry } from "../telemetry/types.ts";
-import type { ShellParams } from "../shell-runtime/prepare.ts";
+import type { ShellParams } from "./prepare.ts";
 import type { ShellToolDetails } from "./types.ts";
 
 export const shellTelemetry = {

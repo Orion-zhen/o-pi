@@ -1,9 +1,9 @@
 import path from "node:path";
 import { createLocalBashOperations, createLocalPowerShellOperations, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { runCapturedShell } from "../shell-tools/captured-command.ts";
-import type { ExecuteShellRuntime } from "../shell-tools/types.ts";
-import { withAskpass, type Askpass } from "./askpass.ts";
-import { buildExecutionEnvironment, resolvePythonVirtualEnvironment } from "./environment.ts";
+import { runCapturedShell } from "./captured-command.ts";
+import type { ExecuteShellRuntime } from "./types.ts";
+import { withAskpass, type Askpass } from "./runtime/askpass.ts";
+import { buildExecutionEnvironment, resolvePythonVirtualEnvironment } from "./runtime/environment.ts";
 import type { ShellWorkspace } from "./prepare.ts";
 
 export const prepareLocalShell: ShellWorkspace["prepare"] = async ({ shell, command, cwd, config, timeout, session, hostSessionFile }) => {

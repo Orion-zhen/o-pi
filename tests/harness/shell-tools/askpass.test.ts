@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import { localApprovalPaths } from "../../helpers/approval-paths.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
-import { withAskpass } from "../../../src/harness/shell-runtime/askpass.ts";
+import { withAskpass } from "../../../src/harness/shell-tools/runtime/askpass.ts";
 
 const run = promisify(execFile);
 const options = { env: {}, onData: vi.fn() };

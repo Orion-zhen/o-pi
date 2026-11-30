@@ -1,5 +1,5 @@
 import { createCodemodeExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { codemodeHiddenDeclarations } from "../codemode/loadout.ts";
+import { codemodeHiddenDeclarations } from "../tool-loadout/codemode.ts";
 
 /** 沿用原生提示词和执行器，只收紧 only 模式的声明与顶层调用。 */
 export default function codemode(pi: ExtensionAPI): void {

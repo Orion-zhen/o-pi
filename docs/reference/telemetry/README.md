@@ -63,4 +63,4 @@ bun scripts/generate-telemetry-report.mjs --input /path/to/runs --output /path/t
 
 投影有数量和长度上限，只读取所需数据。修复观察器提供结构操作摘要，执行计时使用 SDK 事件。
 
-实现位于 `src/harness/telemetry/` 和 `telemetry-report/`。排序含义见[文件工具排序](../file-tools/ranking.md)，计数方法见[词元估算](../statistics/token-counter.md)。
+采集实现位于 `src/harness/telemetry/`，报表实现在其 `report/` 子目录。排序含义见[文件工具排序](../file-tools/ranking.md)，计数方法见[词元估算](../statistics/token-counter.md)。

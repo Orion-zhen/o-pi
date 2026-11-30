@@ -3,8 +3,8 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
-import { isRecord, parseGitRevision } from "../telemetry/projection.ts";
-import type { CallRecord, Candidate, Fields, Resource, RunRecord, TelemetryRecord } from "../telemetry/types.ts";
+import { isRecord, parseGitRevision } from "../projection.ts";
+import type { CallRecord, Candidate, Fields, Resource, RunRecord, TelemetryRecord } from "../types.ts";
 
 const MAX_JSONL_LINE_CHARS = 1_000_000;
 const RUN_REASONS = new Set<RunRecord["reason"]>(["startup", "reload", "new", "resume", "fork"]);

@@ -1,5 +1,5 @@
 import { isSshLocation } from "../../shared/workspace-location.ts";
-import { localWorktree, workspaceExists } from "../workspace/workspace-path.ts";
+import { directoryExists } from "../../../harness/filesystem/platform/node/native-filesystem.ts";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 import type { GuiWorkspaceInfo } from "../../shared/protocol/state.ts";
@@ -10,7 +10,7 @@ export async function listWorkspaces(paths: string[], protectedPaths: string[]):
 	const visible = [...new Set([...protectedPaths, ...paths].filter(Boolean))];
 	return Promise.all(visible.map(async (cwd) => {
 		if (isSshLocation(cwd)) return { path: cwd, exists: null };
-		const exists = await workspaceExists(localWorktree(cwd));
+		const exists = await directoryExists(cwd);
 		const fromHome = relative(homeDirectory, cwd);
 		const inHome = fromHome !== ".." && !fromHome.startsWith(`..${sep}`) && !isAbsolute(fromHome);
 		return {

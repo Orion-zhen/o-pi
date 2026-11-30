@@ -1,4 +1,4 @@
-import { telemetryRunsDirectory, telemetryReportDirectory } from "../storage/paths.ts";
+import { telemetryRunsDirectory, telemetryReportDirectory } from "../../storage/paths.ts";
 import path from "node:path";
 
 import type { TelemetryReport, TelemetryReportQuery } from "./types.ts";

@@ -5,7 +5,7 @@ import telemetry from "../harness/extensions/telemetry.ts";
 import usage from "../harness/extensions/usage.ts";
 import type { Presenter } from "../harness/presentation/presenter.ts";
 import type { StatsSnapshot } from "../harness/stats/types.ts";
-import type { LiveTelemetryReport } from "../harness/telemetry-report/live.ts";
+import type { LiveTelemetryReport } from "../harness/telemetry/report/live.ts";
 import type { UsageSnapshot } from "../harness/usage/types.ts";
 import tui, { type TuiSshWorkspace } from "./shell/extension.ts";
 import terminalNotifications from "./notification.ts";

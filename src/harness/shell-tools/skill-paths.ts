@@ -5,7 +5,7 @@ import { containsDynamicShellNode, decodeShellWord } from "../syntax-tree/bash.t
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../syntax-tree/parser.ts";
 import { powerShellCodeInput, powerShellCommand, powerShellRedirect, type PowerShellRedirectTarget, type PowerShellWord } from "../syntax-tree/powershell.ts";
 import type { SyntaxTreeDocument } from "../syntax-tree/types.ts";
-import type { ShellName } from "./platform.ts";
+import type { ShellName } from "./runtime/platform.ts";
 
 interface SkillWord { start: number; end: number; locator: string; usage?: "invoke" | "redirect" }
 

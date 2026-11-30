@@ -25,7 +25,8 @@ import { listDirectories } from "./workspace/directories.ts";
 import { completeWorkspacePaths } from "../../harness/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../shared/file-reference.ts";
 import { importSession } from "./session/files.ts";
-import { localWorktree, workspaceExists, type Worktree } from "./workspace/workspace-path.ts";
+import { directoryExists } from "../../harness/filesystem/platform/node/native-filesystem.ts";
+import type { Worktree } from "./workspace/worktree.ts";
 import type { SshWorkspace } from "../../harness/ssh/workspace.ts";
 import { FileResources, RESOURCE_BLOCK } from "./workspace/file-resource.ts";
 import { GuiStorage } from "./storage/service.ts";
@@ -53,9 +54,9 @@ export class GuiClient {
 		return { session, resource: this.resources.resolve(token, session.cwd) };
 	}
 	private async withRemoteResource<T>(session: GuiSession, read: (workspace: SshWorkspace) => Promise<T>) {
-		return session.withWorktree(this.forSession(session), tree => {
-			if (!("host" in tree)) throw new Error("当前会话不是 SSH 工作区。");
-			return read(tree);
+		return session.use(this.forSession(session), ({ remote }) => {
+			if (!remote) throw new Error("当前会话不是 SSH 工作区。");
+			return read(remote);
 		});
 	}
 	async openFileResource(token: string, signal: AbortSignal) {
@@ -442,7 +443,7 @@ export class GuiClient {
 				const { cwd } = workspace;
 				if (existing && existing.cwd !== cwd) throw new Error("SSH 工作区路径已变化，请重新选择目标。");
 				let recent = existing ?? this.recentSession(cwd);
-				if (!recent && !isSshLocation(cwd) && !await workspaceExists(localWorktree(cwd))) {
+				if (!recent && !isSshLocation(cwd) && !await directoryExists(cwd, signal)) {
 					const [file] = await readSessionPaths(cwd);
 					if (!file) throw new Error("工作目录不存在或不是文件夹。");
 					recent = await this.host.openFile(file);

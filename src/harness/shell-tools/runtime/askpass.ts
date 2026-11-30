@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { promises as fs } from "node:fs";
 import os from "node:os";
-import { installationRoot, packaging } from "../runtime/paths.ts";
+import { installationRoot, packaging } from "../../runtime/paths.ts";
 import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 

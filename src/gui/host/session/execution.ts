@@ -24,7 +24,7 @@ import type { GuiMcpTools } from "./mcp-tools.ts";
 import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import { applyToolPreset } from "../../../harness/tool-defaults/presets.ts";
 import { heicHints } from "../../../harness/media/heic.ts";
-import { localWorktree, workspaceExists, type Worktree } from "../workspace/workspace-path.ts";
+import { localWorktree, type Worktree } from "../workspace/worktree.ts";
 import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
 import { createSshSession } from "../../../harness/ssh/extension-session.ts";
 
@@ -64,22 +64,22 @@ export class GuiExecution {
 	readonly usageService;
 	readonly modelScope;
 
+	readonly tree: Worktree;
 	private constructor(readonly runtime: AgentSessionRuntime, private context: GuiExecutionContext,
-		readonly cwd: string, readonly tree: Worktree, private projectTrust: GuiProjectTrust,
+		readonly cwd: string, readonly remote: SshWorkspace | undefined, private projectTrust: GuiProjectTrust,
 		private toolset: { controller: ToolSelectionController }, private mcp: { tools: GuiMcpTools | null }) {
 		this.dialogs = context.dialogs;
 		this.usageService = context.usageService;
 		this.modelScope = context.modelScope;
 		context.tail = () => runtime.session.messages.length + (runtime.session.state.streamingMessage ? 1 : 0);
 		context.publish = () => this.schedule();
-		const remote = this.remote;
+		this.tree = remote ?? localWorktree(cwd);
 		if (remote) void remote.closed.then(() => {
 			if (this.disposed) return;
 			this.dialogs.notify(`SSH ${remote.host} 已断开。重试命令或写入前，请先检查远端结果。`, "error");
 			this.schedule();
 		});
 	}
-	get remote() { return "host" in this.tree ? this.tree : undefined; }
 	get id(): string { return this.context.id; }
 	get titleGeneration() { return this.context.titleGeneration; }
 	get idle(): boolean {
@@ -140,7 +140,7 @@ export class GuiExecution {
 				try { await runtime.dispose(); } finally { await remote?.dispose(); }
 				throw new Error("工具选择扩展未完成装配。");
 			}
-			const execution = new GuiExecution(runtime, context, cwd, remote ?? localWorktree(cwd), projectTrust, selection, mcp);
+			const execution = new GuiExecution(runtime, context, cwd, remote, projectTrust, selection, mcp);
 			try {
 				if (!context.lifetime.signal.aborted) await execution.bindSession();
 				return execution;
@@ -346,7 +346,7 @@ export class GuiExecution {
 				|| session.promptTemplates.some(({ name }) => name === templateName))
 				throw new Error("命令不支持附件，请移除附件后再执行。");
 		}
-		if (!await workspaceExists(this.tree, this.context.commandController.signal))
+		if (!await this.tree.isWorkspaceDirectory(this.context.commandController.signal))
 			throw new Error("工作目录不存在或不是文件夹，无法发送消息。");
 		const text = normalizeHistoryText(action.text);
 		if (text) {

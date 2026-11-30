@@ -10,7 +10,7 @@ import { buildBashApprovalRequest } from "../../../src/harness/approval/request/
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
-import type { ShellName } from "../../../src/harness/shell-runtime/platform.ts";
+import type { ShellName } from "../../../src/harness/shell-tools/runtime/platform.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-shell-policy-");

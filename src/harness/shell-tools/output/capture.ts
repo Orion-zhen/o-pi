@@ -2,14 +2,14 @@ import { rmSync, type WriteStream } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { chmod, mkdir, open, rm } from "node:fs/promises";
-import { shellOutputDirectory } from "../storage/paths.ts";
-import { retainStoragePath } from "../storage/active.ts";
+import { shellOutputDirectory } from "../../storage/paths.ts";
+import { retainStoragePath } from "../../storage/active.ts";
 import path from "node:path";
 import { finished } from "node:stream/promises";
 
-import type { ShellLimits } from "../shell-runtime/config.ts";
-import { SHELL_STRUCTURED_BYTES } from "./structured-output.ts";
-import type { CapturedPreview } from "./types.ts";
+import type { ShellLimits } from "../runtime/config.ts";
+import { SHELL_STRUCTURED_BYTES } from "./structured.ts";
+import type { CapturedPreview } from "../types.ts";
 import { decodeUtf8Prefix, takeTailBytes, trimLeadingUtf8Continuation } from "./utf8.ts";
 
 export type CaptureLocation = { sessionId: string; toolCallId: string } | { temporary: true };

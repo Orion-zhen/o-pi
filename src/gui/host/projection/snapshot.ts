@@ -2,7 +2,7 @@ import { DEFAULT_COMPACTION_SETTINGS, type AgentSessionRuntime } from "@earendil
 import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiToolSelectionItem } from "../../shared/config/mcp.ts";
-import { codemodeHiddenDeclarations } from "../../../harness/codemode/loadout.ts";
+import { codemodeHiddenDeclarations } from "../../../harness/tool-loadout/codemode.ts";
 import { getCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import { guiModel } from "../session/runtime.ts";

@@ -5,7 +5,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { localFileRoutes } from "../../../src/harness/file-tools/pi/workspace.ts";
 import { bindWorkspaceTools, registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
 import { localLspCommands } from "../../../src/harness/lsp/index.ts";
-import { prepareLocalShell } from "../../../src/harness/shell-runtime/local.ts";
+import { prepareLocalShell } from "../../../src/harness/shell-tools/local.ts";
 import { executeTool } from "../file-tools/extension-fixture.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";

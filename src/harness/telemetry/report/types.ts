@@ -1,4 +1,4 @@
-import type { RunRecord } from "../telemetry/types.ts";
+import type { RunRecord } from "../types.ts";
 
 export interface TelemetryReportQuery {
 	tools?: string[];

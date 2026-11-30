@@ -1,4 +1,4 @@
-import type { CallRecord, Candidate } from "../../telemetry/types.ts";
+import type { CallRecord, Candidate } from "../../types.ts";
 import { ratio } from "../shared.ts";
 import type {
 	AdoptionWindowStatistics,

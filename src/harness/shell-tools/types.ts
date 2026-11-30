@@ -1,4 +1,4 @@
-import type { ShellExecutionResult } from "./output-schema.ts";
+import type { ShellExecutionResult } from "./output/schema.ts";
 
 export type { ShellExecutionResult };
 export type ShellToolDetails = ShellExecutionResult["details"];

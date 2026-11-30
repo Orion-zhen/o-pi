@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionContext, ToolInfo } from "@earendil-works/pi-coding-agent";
-import { workspaceShells } from "../shell-runtime/platform.ts";
+import { workspaceShells } from "../shell-tools/runtime/platform.ts";
 import { resolveToolDefaults } from "./initial.ts";
 import { toolEntries } from "./settings.ts";
 import type { ToolDefaults } from "./source.ts";
-import { needsToolSearch } from "../tool-search/loadout.ts";
+import { needsToolSearch } from "../tool-loadout/search.ts";
 
 export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposure"> & (
 	| { available: true; enabled: boolean }

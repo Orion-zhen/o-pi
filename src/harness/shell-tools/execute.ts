@@ -1,6 +1,6 @@
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
-import type { ShellLimits } from "../shell-runtime/config.ts";
-import type { ShellName } from "../shell-runtime/platform.ts";
+import type { ShellLimits } from "./runtime/config.ts";
+import type { ShellName } from "./runtime/platform.ts";
 import type { SkillResourceError } from "../skill-context/resources.ts";
 import type { ShellExecutionResult } from "./types.ts";
 

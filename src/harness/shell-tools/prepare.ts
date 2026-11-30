@@ -1,12 +1,12 @@
 import type { WorkspaceSite } from "../workspace/site.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { skillResourceErrorResult } from "../shell-tools/execute.ts";
-import type { ExecuteShellRuntime, ShellExecutionResult } from "../shell-tools/types.ts";
+import { skillResourceErrorResult } from "./execute.ts";
+import type { ExecuteShellRuntime, ShellExecutionResult } from "./types.ts";
 import type { SkillSite } from "../skill-context/resources.ts";
-import type { Askpass } from "./askpass.ts";
-import { loadShellToolsConfig, type ShellToolsConfig } from "./config.ts";
-import type { ShellSessionMetadata } from "./environment.ts";
-import type { ShellName } from "./platform.ts";
+import type { Askpass } from "./runtime/askpass.ts";
+import { loadShellToolsConfig, type ShellToolsConfig } from "./runtime/config.ts";
+import type { ShellSessionMetadata } from "./runtime/environment.ts";
+import type { ShellName } from "./runtime/platform.ts";
 import { resolveShellSkillPaths } from "./skill-paths.ts";
 
 export interface ShellParams {

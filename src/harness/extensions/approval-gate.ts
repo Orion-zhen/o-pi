@@ -10,8 +10,8 @@ import { createApprovalGate, type ApprovalOutcome } from "../approval/index.ts";
 import { buildFileApprovalRequest, buildWebFetchApprovalRequest, isApprovalToolCall } from "../approval/pi/request.ts";
 import { buildPowerShellApprovalRequest } from "../approval/request/powershell.ts";
 import { buildBashApprovalRequest } from "../approval/request/bash/parse.ts";
-import type { ShellName } from "../shell-runtime/platform.ts";
-import type { ShellCalls, ShellParams } from "../shell-runtime/prepare.ts";
+import type { ShellName } from "../shell-tools/runtime/platform.ts";
+import type { ShellCalls, ShellParams } from "../shell-tools/prepare.ts";
 import { evaluateShellGatePolicy } from "../approval/rules/policy.ts";
 import { approvalText, formatShellPolicyEvaluation, formatApprovalPrompt, finishApprovalChoice } from "../approval/presentation.ts";
 import type { SessionApprovalStore } from "../approval/rules/store.ts";
@@ -20,7 +20,7 @@ import { preflightWebFetch } from "../web-tools/fetch/approval-preflight.ts";
 import { prepareReview } from "../approval/pi/review.ts";
 import { DENIED_ENTRY } from "../approval/pi/review-context.ts";
 import { isFailed } from "../file-tools/shared/result.ts";
-import type { Askpass } from "../shell-runtime/askpass.ts";
+import type { Askpass } from "../shell-tools/runtime/askpass.ts";
 import type { FileWorkspace } from "../file-tools/pi/workspace.ts";
 
 export interface ApprovalWorkspace {

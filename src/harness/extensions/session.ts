@@ -3,7 +3,7 @@ import { hostSite, type WorkspaceSite } from "../workspace/site.ts";
 import type { ProjectTemplates } from "./agents-prompts.ts";
 import { projectPromptPaths } from "../prompt-resources/discovery.ts";
 import { localFileRoutes } from "../file-tools/pi/workspace.ts";
-import { prepareLocalShell } from "../shell-runtime/local.ts";
+import { prepareLocalShell } from "../shell-tools/local.ts";
 import { localLspCommands, lspManager } from "../lsp/index.ts";
 import { bindWorkspaceTools, type WorkspaceTools } from "./workspace-tools.ts";
 import { sessionMcpConfig, type WorkspaceMcp } from "./mcp.ts";

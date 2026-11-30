@@ -4,11 +4,11 @@ import { beforeEach } from "vitest";
 import { SKILL_CONTEXT_ENTRY } from "../../../src/harness/skill-context/types.ts";
 import { localSession } from "../../../src/harness/extensions/session.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
-import type { ShellName } from "../../../src/harness/shell-runtime/platform.ts";
+import type { ShellName } from "../../../src/harness/shell-tools/runtime/platform.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 import { runCapturedShell } from "../../../src/harness/shell-tools/captured-command.ts";
-import { loadShellToolsConfig, type ShellLimits } from "../../../src/harness/shell-runtime/config.ts";
+import { loadShellToolsConfig, type ShellLimits } from "../../../src/harness/shell-tools/runtime/config.ts";
 import type { ExecuteShellRuntime } from "../../../src/harness/shell-tools/types.ts";
 
 export function useShellWorkspace(prefix: string) {

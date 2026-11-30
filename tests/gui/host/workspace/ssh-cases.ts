@@ -265,6 +265,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			await expect(serve(new Request(url))).rejects.toThrow("超出");
 			await expect(read(0, 4, new AbortController().signal)).rejects.toThrow("超出");
 			await rename(sshd.root, `${sshd.root}-moved`);
+			await expect(remote.dispatch(prompt("!pwd"))).rejects.toThrow("工作目录不存在或不是文件夹");
 			await writeFile(sshd.root, "not a directory");
 			await expect(remote.dispatch(prompt("!pwd"))).rejects.toThrow("工作目录不存在或不是文件夹");
 		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }

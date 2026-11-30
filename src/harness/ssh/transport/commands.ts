@@ -1,9 +1,9 @@
 import { Check } from "typebox/value";
 import type { RemoteShellEnvironment, RemoteShellSettings } from "../../../remote-worker/protocol.ts";
-import { shellResultSchema } from "../../shell-tools/output-schema.ts";
-import type { ShellWorkspace } from "../../shell-runtime/prepare.ts";
+import { shellResultSchema } from "../../shell-tools/output/schema.ts";
+import type { ShellWorkspace } from "../../shell-tools/prepare.ts";
 import { isOrdinaryVariable } from "../../approval/request/bash/startup.ts";
-import type { ShellName } from "../../shell-runtime/platform.ts";
+import type { ShellName } from "../../shell-tools/runtime/platform.ts";
 import type path from "node:path";
 import type { SshSession } from "./session.ts";
 import { readRemoteAbsolutePath } from "./path.ts";

@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isSshLocation } from "../../shared/workspace-location.ts";
-import { openLocalPreview, type PreviewSource } from "./preview-source.ts";
-import { localWorktree } from "./workspace-path.ts";
+import type { PreviewSource } from "../../../harness/filesystem/contracts/native.ts";
+import { localWorktree } from "./worktree.ts";
 
 export interface FileResource {
 	cwd: string;
@@ -54,7 +54,7 @@ export async function fileResourceResponse(resource: FileResource | null, reques
 	if (isSshLocation(resource.cwd)) {
 		handle = { read: readRemote, async close() {} };
 	} else {
-		const source = await openLocalPreview(localWorktree(resource.cwd), resource.path, request.signal);
+		const source = await localWorktree(resource.cwd).openPreview(resource.path, request.signal);
 		if (!source) return changed();
 		if (source.version !== resource.version) { await source.close(); return changed(); }
 		handle = source;

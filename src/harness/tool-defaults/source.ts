@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { workspaceShells } from "../shell-runtime/platform.ts";
+import { workspaceShells } from "../shell-tools/runtime/platform.ts";
 import { saveUserToolDefaults } from "./config.ts";
 import { toolEntries } from "./settings.ts";
 

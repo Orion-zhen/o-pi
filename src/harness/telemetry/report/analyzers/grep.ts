@@ -1,4 +1,4 @@
-import type { CallRecord } from "../../telemetry/types.ts";
+import type { CallRecord } from "../../types.ts";
 import { compare, numericSummary, rateSummary } from "../shared.ts";
 import type {
 	GrepCandidateChannelStatistics,

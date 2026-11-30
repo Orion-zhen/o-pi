@@ -5,10 +5,10 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { compile } from "@earendil-works/pi-schema";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
-import { buildExecutionEnvironment } from "../../../src/harness/shell-runtime/environment.ts";
+import { buildExecutionEnvironment } from "../../../src/harness/shell-tools/runtime/environment.ts";
 import { shellOutputDirectory } from "../../../src/harness/storage/paths.ts";
 import { renderShellCall } from "../../../src/tui/chat/shell-tools/renderer.ts";
-import { loadShellToolsConfig } from "../../../src/harness/shell-runtime/config.ts";
+import { loadShellToolsConfig } from "../../../src/harness/shell-tools/runtime/config.ts";
 import { loadedSkill, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
 import { deferredVoid } from "../../helpers/async.ts";

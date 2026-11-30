@@ -1,3 +1,5 @@
+import type { PreviewSource } from "../filesystem/contracts/native.ts";
+import { checkDeletedWorkspacePath, resolveWorkspacePath } from "../filesystem/kernel/workspace-path.ts";
 import { parseGitRevision } from "../telemetry/projection.ts";
 import type { LspConfigResult } from "../lsp/types.ts";
 import { RemoteFileTools } from "./transport/file-tools.ts";
@@ -41,12 +43,16 @@ export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) 
 		const info = workspaceInfo(handshake);
 		const native = new SshFileSystem(session, info.paths);
 		const resources = sshProjectResources(session, info.paths);
+		const realpathExisting = (target: string, signal?: AbortSignal) => native.realpath(target, signal && { signal });
 		return {
 			...info,
 			host,
 			native,
-			async isWorkspaceDirectory(signal?: AbortSignal) {
+			workspacePath: (name: string) => resolveWorkspacePath(info.root, name, info.paths, realpathExisting),
+			checkDeletedPath: (name: string, signal: AbortSignal) => checkDeletedWorkspacePath(info.root, name, info.paths, target => realpathExisting(target, signal)),
+			async isWorkspaceDirectory(signal: AbortSignal) {
 				const result = await session.request(["workspace-is-directory"], undefined, signal);
+				signal.throwIfAborted();
 				if (typeof result !== "boolean") throw new Error("Invalid SSH workspace directory check");
 				return result;
 			},
@@ -87,7 +93,14 @@ export async function openSshWorkspace(target: SshTarget, signal?: AbortSignal) 
 				if (!revision) throw new Error("Invalid remote Git revision");
 				return revision;
 			},
-			realpathExisting: (path: string, signal?: AbortSignal) => native.realpath(path, signal && { signal }),
+			realpathExisting,
+			async openPreview(name: string, signal: AbortSignal): Promise<PreviewSource | null> {
+				const stat = await native.previewStat(name, signal);
+				if (!stat) return null;
+				return { size: stat.sizeBytes, version: stat.version,
+					read: (position, length, signal) => native.readPreview(name, stat.version, position, length, signal),
+					async close() {} };
+			},
 			fileTools: (loadLsp: () => Promise<LspConfigResult>) => new RemoteFileTools(session, loadLsp),
 			closed: session.closed, disconnected: session.disconnected,
 			dispose: session.dispose,

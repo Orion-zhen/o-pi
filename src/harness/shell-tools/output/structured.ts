@@ -1,5 +1,5 @@
-import type { ShellStructuredOutput } from "./output-schema.ts";
-import type { CapturedPreview } from "./types.ts";
+import type { ShellStructuredOutput } from "./schema.ts";
+import type { CapturedPreview } from "../types.ts";
 import { decodeUtf8Prefix, takeHeadBytes, takeTailBytes, trimLeadingUtf8Continuation } from "./utf8.ts";
 
 export const SHELL_STRUCTURED_BYTES = 1024 * 1024;

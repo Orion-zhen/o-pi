@@ -1,8 +1,8 @@
 import { stripVTControlCharacters } from "node:util";
 
-import { countLogicalLines, renderTruncatedPreview, renderSplitPreview } from "./output-preview.ts";
+import { countLogicalLines, renderTruncatedPreview, renderSplitPreview } from "./preview.ts";
 import { decodeUtf8Prefix, trimLeadingUtf8Continuation } from "./utf8.ts";
-import type { CapturedPreview, ShellOutputFormat, ShellToolDetails } from "./types.ts";
+import type { CapturedPreview, ShellOutputFormat, ShellToolDetails } from "../types.ts";
 
 export function renderModelPreview(preview: CapturedPreview, binary: boolean, budget: number, failed: boolean) {
 	function result(body: string, format: ShellOutputFormat, state: "complete" | "compacted" | "truncated") {

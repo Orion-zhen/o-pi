@@ -5,7 +5,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { needsToolSearch } from "../../harness/tool-search/loadout.ts";
+import { needsToolSearch } from "../../harness/tool-loadout/search.ts";
 import { commandSkills } from "../../harness/skill-context/loader.ts";
 import type { ProjectSkillIndex } from "../../harness/skill-context/types.ts";
 import { summarizeSessionUsage } from "../../harness/stats/usage.ts";

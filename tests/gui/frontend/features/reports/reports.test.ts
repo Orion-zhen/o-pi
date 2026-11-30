@@ -6,7 +6,7 @@ import { StatsReport } from "../../../../../src/gui/frontend/features/reports/st
 import { UsageReport } from "../../../../../src/gui/frontend/features/reports/usage-report.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { TelemetryReport } from "../../../../../src/gui/frontend/features/reports/telemetry-report.tsx";
-import { createLiveTelemetryReport } from "../../../../../src/harness/telemetry-report/live.ts";
+import { createLiveTelemetryReport } from "../../../../../src/harness/telemetry/report/live.ts";
 import { statsReport, telemetryReport, usageReport } from "./report-fixtures.ts";
 
 const usageActions = {

@@ -6,9 +6,9 @@ import {
 import { Type } from "typebox";
 
 import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
-import { workspaceShells } from "../shell-runtime/platform.ts";
-import type { ShellCalls } from "../shell-runtime/prepare.ts";
-import { shellOutputSchema } from "../shell-tools/output-schema.ts";
+import { workspaceShells } from "../shell-tools/runtime/platform.ts";
+import type { ShellCalls } from "../shell-tools/prepare.ts";
+import { shellOutputSchema } from "../shell-tools/output/schema.ts";
 import { shellTelemetry } from "../shell-tools/telemetry.ts";
 import type { ShellToolDetails } from "../shell-tools/types.ts";
 

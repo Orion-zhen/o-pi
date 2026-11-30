@@ -1,8 +1,8 @@
 import { executeShell, type ShellCommand } from "./execute.ts";
-import { shellStructuredPreview } from "./structured-output.ts";
-import { OutputCapture, type CaptureLocation } from "./output-capture.ts";
-import { cleanForModel, formatHeader, renderModelPreview } from "./output-view.ts";
-import { takeTailBytes } from "./utf8.ts";
+import { shellStructuredPreview } from "./output/structured.ts";
+import { OutputCapture, type CaptureLocation } from "./output/capture.ts";
+import { cleanForModel, formatHeader, renderModelPreview } from "./output/view.ts";
+import { takeTailBytes } from "./output/utf8.ts";
 import type { ShellExecutionResult, ShellToolDetails } from "./types.ts";
 
 const UPDATE_THROTTLE_MS = 100;

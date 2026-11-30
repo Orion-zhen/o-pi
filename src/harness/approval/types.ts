@@ -1,7 +1,7 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { EditParams } from "../file-tools/edit/types.ts";
 import type { WriteParams } from "../file-tools/write/types.ts";
-import type { ShellName } from "../shell-runtime/platform.ts";
+import type { ShellName } from "../shell-tools/runtime/platform.ts";
 import type { NetworkScope } from "../web-tools/network/network-policy.ts";
 
 export interface NumericFileName {

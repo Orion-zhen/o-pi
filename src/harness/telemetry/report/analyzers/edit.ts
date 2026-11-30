@@ -1,4 +1,4 @@
-import type { CallRecord } from "../../telemetry/types.ts";
+import type { CallRecord } from "../../types.ts";
 import { numericSummary, requireRunCwd, resourceKey } from "../shared.ts";
 import type { EditBatchStatistics, EditReport } from "../types.ts";
 

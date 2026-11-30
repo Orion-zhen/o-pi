@@ -1,9 +1,12 @@
 import { realpathSync, statSync } from "node:fs";
+import { realpath } from "node:fs/promises";
+import { resolveWorkspacePath } from "../harness/filesystem/kernel/workspace-path.ts";
+import { directoryExists } from "../harness/filesystem/platform/node/native-filesystem.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { hasPathSeparator, isFullyQualifiedPath } from "../harness/filesystem/kernel/access-policy.ts";
 import { captureGitRevision } from "../harness/telemetry/revision.ts";
-import { resolvePythonVirtualEnvironment } from "../harness/shell-runtime/environment.ts";
+import { resolvePythonVirtualEnvironment } from "../harness/shell-tools/runtime/environment.ts";
 import { worktreeGit } from "../harness/git-worktree/command.ts";
 import { findLspExecutable } from "../harness/lsp/executable.ts";
 import { projectPromptTemplates } from "../harness/prompt-resources/discovery.ts";
@@ -20,7 +23,7 @@ import { workspaceFiles } from "./file-service.ts";
 import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
 import { createModelShell, executeBash } from "./command.ts";
 import type { BoundWorkspace, Reply } from "./stdio.ts";
-import { listDirectory, previewStat, readAttachment, readPreview } from "./files.ts";
+import { listDirectory, regularFileStat, readAttachment, readVersionedFile } from "./files.ts";
 import { sendProjectConfig } from "./project-config.ts";
 import { hasRemoteTrustResources } from "./trust.ts";
 
@@ -33,6 +36,7 @@ export function openWorkspace(input: string): BoundWorkspace {
 	const absolute = path.isAbsolute(input) ? input : `${homeDirectory}${path.sep}${fromHome}`;
 	const root = realpathSync.native(absolute);
 	if (!statSync(root).isDirectory()) throw new Error(`Not a workspace directory: ${absolute}`);
+	const workspacePath = (name: string) => resolveWorkspacePath(root, name, path, realpath);
 	const files = workspaceFiles(root);
 	const mcp = workspaceMcp(root);
 	const modelShell = createModelShell(bashPath);
@@ -74,13 +78,14 @@ export function openWorkspace(input: string): BoundWorkspace {
 			case "bash": return executeBash(bashPath, request[1], root, signal, output);
 			case "model-shell": return modelShell(request[1], signal, reply);
 			case "read-attachment": return readAttachment(root, homeDirectory, request[1], output, signal);
-			case "workspace-is-directory": return statSync(root).isDirectory();
+			case "workspace-is-directory": return directoryExists(root, signal);
 			case "list": return listDirectory(request[1], json, signal);
 			case "realpath": return realpathSync.native(request[1]);
-			case "preview-stat": return previewStat(root, request[1]);
+			case "preview-stat": return regularFileStat(await workspacePath(request[1]));
 			case "preview-read": {
 				const [, name, version, offset, length] = request;
-				return readPreview(root, name, version, offset, length, output, signal);
+				await readVersionedFile(await workspacePath(name), version, offset, length, output, signal);
+				return;
 			}
 			case "environment": return json(Object.fromEntries(request[1].filter(name => Object.hasOwn(process.env, name)).map(name => [name, process.env[name]])));
 			case "shell-environment": {

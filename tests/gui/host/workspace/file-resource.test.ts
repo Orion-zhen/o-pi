@@ -2,7 +2,7 @@ import { copyFile, mkdir, readFile, rm, symlink, truncate, writeFile } from "nod
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FileResources, fileResourceResponse, type FileResource } from "../../../../src/gui/host/workspace/file-resource.ts";
-import { localWorktree } from "../../../../src/gui/host/workspace/workspace-path.ts";
+import { localWorktree } from "../../../../src/gui/host/workspace/worktree.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 

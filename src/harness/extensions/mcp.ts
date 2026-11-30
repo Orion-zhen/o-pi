@@ -1,7 +1,7 @@
 import { createMcpExtension, getAgentDir, type ExtensionContext, type ExtensionFactory, type McpExtensionOptions, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { mcpNamespace } from "@earendil-works/pi-mcp";
 import { loadMcpConfig } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
-import { isSearchableTool, pendingMcpNamespaces } from "../tool-search/loadout.ts";
+import { isSearchableTool, pendingMcpNamespaces } from "../tool-loadout/search.ts";
 
 /** 从实际开放的 MCP 工具生成摘要，不复制连接状态，也不解析上游提示词。 */
 function serverSummary(tools: readonly ToolInfo[]): string {

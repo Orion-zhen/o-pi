@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { Worktree } from "./workspace/workspace-path.ts";
+import type { Worktree } from "./workspace/worktree.ts";
 import { isSshLocation } from "../shared/workspace-location.ts";
 import { createWorkspaceManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
 import type { Attention } from "../../harness/notification/attention.ts";

@@ -9,7 +9,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarnessExtensions } from "../../../src/harness/extensions/index.ts";
-import { readTelemetryDirectory } from "../../../src/harness/telemetry-report/read.ts";
+import { readTelemetryDirectory } from "../../../src/harness/telemetry/report/read.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../../cli/model-server.ts";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import type { ImageContent } from "@earendil-works/pi-ai";

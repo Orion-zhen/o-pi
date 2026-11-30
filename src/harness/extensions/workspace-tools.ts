@@ -3,7 +3,7 @@ import type { SessionApprovalStore } from "../approval/rules/store.ts";
 import type { ToolTelemetrySink } from "./register-tool.ts";
 import type { FileRoutes } from "../file-tools/pi/routes.ts";
 import type { SkillSite } from "../skill-context/resources.ts";
-import { createShellCalls, type ShellWorkspace } from "../shell-runtime/prepare.ts";
+import { createShellCalls, type ShellWorkspace } from "../shell-tools/prepare.ts";
 import { bindFileWorkspace, type FileWorkspace } from "../file-tools/pi/workspace.ts";
 import { registerLspCommands, type LspCommands } from "../lsp/adapters/commands.ts";
 import type { ProjectSkillIndex } from "../skill-context/types.ts";

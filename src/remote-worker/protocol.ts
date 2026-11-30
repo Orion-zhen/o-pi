@@ -5,9 +5,9 @@ import type { ObservationEntry } from "../harness/file-tools/runtime/observation
 import type { FilesystemPathAccess } from "../harness/filesystem/contracts/access.ts";
 import type { LspQuery } from "../harness/lsp/report.ts";
 import type { LspConfigResult } from "../harness/lsp/types.ts";
-import type { ShellName } from "../harness/shell-runtime/platform.ts";
-import type { ShellLimits } from "../harness/shell-runtime/config.ts";
-import type { ShellSessionMetadata } from "../harness/shell-runtime/environment.ts";
+import type { ShellName } from "../harness/shell-tools/runtime/platform.ts";
+import type { ShellLimits } from "../harness/shell-tools/runtime/config.ts";
+import type { ShellSessionMetadata } from "../harness/shell-tools/runtime/environment.ts";
 import type { UnpersistedSubagentRunResult } from "../harness/subagent/types.ts";
 import type { PromptFileSelection } from "../harness/system-prompt/project-context.ts";
 import type { GitRevision } from "../harness/telemetry/types.ts";

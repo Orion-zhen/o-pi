@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
-import type { ShellParams } from "../../shell-runtime/prepare.ts";
+import type { ShellParams } from "../../shell-tools/prepare.ts";
 import type { WriteParams } from "../../file-tools/write/types.ts";
 import type { EditParams } from "../../file-tools/edit/types.ts";
 import { normalizeMountRoot, resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts";

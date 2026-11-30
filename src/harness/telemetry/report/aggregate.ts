@@ -1,4 +1,4 @@
-import type { CallRecord, RunRecord, TelemetryRecord } from "../telemetry/types.ts";
+import type { CallRecord, RunRecord, TelemetryRecord } from "../types.ts";
 import { collectCandidateObservations } from "./analyzers/candidate-observations.ts";
 import { summarizeCandidateRanking } from "./analyzers/candidate-ranking.ts";
 import { analyzeEdits } from "./analyzers/edit.ts";

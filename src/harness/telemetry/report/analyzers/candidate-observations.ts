@@ -1,4 +1,4 @@
-import type { CallRecord, Candidate, Resource } from "../../telemetry/types.ts";
+import type { CallRecord, Candidate, Resource } from "../../types.ts";
 import { callsByRun, requireRunCwd, resourceKey, sameBatch, withinMillis } from "../shared.ts";
 import { markReadThenMutationProductive } from "./productive-attributions.ts";
 

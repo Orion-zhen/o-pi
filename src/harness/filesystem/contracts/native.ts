@@ -27,6 +27,13 @@ export interface NativeAtomicReplaceOptions<TCommit> extends NativeOperationOpti
 	readonly beforeCommit: () => Promise<TCommit>;
 }
 
+export interface PreviewSource {
+	readonly size: number;
+	readonly version: string;
+	read(position: number, length: number, signal: AbortSignal): Promise<Uint8Array>;
+	close(): Promise<void>;
+}
+
 export interface NativeOpenFile {
 	/** 不跟随符号链接，后续读取须对应此元数据标识的文件。 */
 	readonly metadata: NativeMetadata;

@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, ConfigError, loadValidatedMergedConfig } from "../config/loader.ts";
+import { CONFIG_DEFINITIONS, ConfigError, loadValidatedMergedConfig } from "../../config/loader.ts";
 import { compileEnvironmentNamePattern } from "./environment.ts";
 
 export interface ShellLimits {

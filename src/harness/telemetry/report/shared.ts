@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { CallRecord, Resource } from "../telemetry/types.ts";
+import type { CallRecord, Resource } from "../types.ts";
 import type { NumericSummary, RateSummary } from "./types.ts";
 
 export function compare(left: string, right: string): number {

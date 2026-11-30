@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ShellLimits } from "../../../src/harness/shell-runtime/config.ts";
+import type { ShellLimits } from "../../../src/harness/shell-tools/runtime/config.ts";
 import { runBash, useShellWorkspace } from "./fixture.ts";
 
 const temp = useShellWorkspace("o-pi-bash-output-");

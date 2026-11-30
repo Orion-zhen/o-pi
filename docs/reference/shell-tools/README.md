@@ -100,4 +100,4 @@ Codemode 读取最多 1 MiB 的独立原始文本结果，超限保留头尾。�
 
 本地和 SSH 工作区的模型 Shell 都使用 Pi SDK 处理执行、超时和取消。主 Shell 退出后，如果后台进程不再输出，SDK 不会等它退出。需要把后台任务纳入命令的超时与取消时，在脚本中使用 `wait`。SSH 手动 `!` 由 worker 执行，逐块等待输出写入连接。日志创建或写入失败不改变命令状态和内存预览。需要保留日志时，结果用 `full_output_error` 返回失败原因，不提供日志路径。
 
-实现位于 `src/harness/shell-tools/`。输出捕获、清理和预览分别由 `output-capture.ts`、`output-view.ts`、`output-preview.ts` 管理。
+Shell 实现位于 `src/harness/shell-tools/`。`runtime/` 管理运行环境，`output/` 下的 `capture.ts`、`view.ts` 和 `preview.ts` 分别处理输出捕获、清理和预览。

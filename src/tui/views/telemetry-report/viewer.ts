@@ -1,7 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
 import { BorderedScrollViewer } from "../../components/scroll-viewer.ts";
-import type { LiveTelemetryReport } from "../../../harness/telemetry-report/live.ts";
+import type { LiveTelemetryReport } from "../../../harness/telemetry/report/live.ts";
 import { renderLiveTelemetry } from "./render-live.ts";
 
 const VIEWER_BODY_ROWS_RATIO = 0.8;

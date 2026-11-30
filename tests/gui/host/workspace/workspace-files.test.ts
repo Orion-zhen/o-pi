@@ -9,7 +9,7 @@ import { startTestSshd } from "../../../helpers/sshd.ts";
 import { openSshWorkspace } from "../../../../src/harness/ssh/workspace.ts";
 import { completeWorkspacePaths } from "../../../../src/harness/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../../../../src/gui/shared/file-reference.ts";
-import { localWorktree } from "../../../../src/gui/host/workspace/workspace-path.ts";
+import { localWorktree } from "../../../../src/gui/host/workspace/worktree.ts";
 import { readWorkspaceGit } from "../../../../src/gui/host/workspace/workspace-git.ts";
 import { fileGitState, indexWorkspaceGit } from "../../../../src/gui/frontend/features/workspace/git.ts";
 import { workspaceTreeRows } from "../../../../src/gui/frontend/features/workspace/workspace-tree-rows.ts";
@@ -152,6 +152,10 @@ describe("工作台文件与 Git 只读流程", () => {
 		const linked = path.join(temp.path, "linked-project");
 		await symlink(cwd, linked, "dir");
 		expect((await readWorkspaceGit(localWorktree(linked), signal))?.changes).toEqual([{ path: "src/修改.ts", status: "M" }]);
+		await git("mv", "src/修改.ts", "src/新名字.ts");
+		expect((await readWorkspaceGit(localWorktree(path.join(linked, "src")), signal))?.changes).toEqual([
+			{ path: "新名字.ts", originalPath: "修改.ts", status: "R" },
+		]);
 	});
 
 	it("尚无提交的仓库可显示分支和暂存差异，特殊文件名不作为 Git 参数解析", async () => {

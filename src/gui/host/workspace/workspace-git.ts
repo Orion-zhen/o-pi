@@ -1,37 +1,31 @@
-import { worktreeGit } from "../../../harness/git-worktree/command.ts";
+import { posix } from "node:path";
 import type { GitChange, GitStatus, WorkspaceGit } from "../../shared/workspace.ts";
-import { canonicalRoot, type Worktree } from "./workspace-path.ts";
-
-function runGit(cwd: Worktree, args: string[], signal: AbortSignal) {
-	return "host" in cwd ? cwd.worktreeGit(args, signal) : worktreeGit(cwd.root, args, signal);
-}
+import type { Worktree } from "./worktree.ts";
 
 export async function gitOutput(cwd: Worktree, args: string[], signal: AbortSignal): Promise<string> {
-	const result = await runGit(cwd, args, signal);
+	const result = await cwd.worktreeGit(args, signal);
 	if (result.code !== 0) throw new Error(result.output.trim() || `Git 退出码 ${result.code}`);
 	return result.output;
 }
 
-async function gitRoot(cwd: Worktree, signal: AbortSignal): Promise<string | null> {
-	const result = await runGit(cwd, ["rev-parse", "--show-toplevel"], signal);
+async function gitPrefix(cwd: Worktree, signal: AbortSignal): Promise<string | null> {
+	const result = await cwd.worktreeGit(["rev-parse", "--show-prefix"], signal);
 	if (result.code === 128 && result.output.includes("not a git repository")) return null;
 	if (result.code !== 0) throw new Error(result.output.trim());
 	return result.output.trimEnd();
 }
 
 export async function readWorkspaceGit(cwd: Worktree, signal: AbortSignal): Promise<WorkspaceGit | null> {
-	const directory = await canonicalRoot(cwd);
-	const { paths } = cwd;
-	const root = await gitRoot(cwd, signal);
-	if (!root) return null;
+	const prefix = await gitPrefix(cwd, signal);
+	if (prefix === null) return null;
 	const [branch, output] = await Promise.all([
-		runGit(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"], signal),
+		cwd.worktreeGit(["symbolic-ref", "--quiet", "--short", "HEAD"], signal),
 		gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", "."], signal),
 	]);
 	if (branch.code !== 0 && branch.code !== 1) throw new Error(branch.output.trim());
 	const label = branch.code === 0 ? branch.output.trimEnd()
 		: `detached ${ (await gitOutput(cwd, ["rev-parse", "--short", "HEAD"], signal)).trimEnd() }`;
-	const relative = (name: string) => paths.relative(directory, paths.resolve(root, name)).split(paths.sep).join("/").replace(/\/$/, "");
+	const relative = (name: string) => posix.relative(`/${prefix}`, `/${name}`);
 	const changes: GitChange[] = [];
 	const ignored: string[] = [];
 	const records = output.split("\0");

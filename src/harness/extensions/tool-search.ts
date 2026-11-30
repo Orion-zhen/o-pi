@@ -1,5 +1,5 @@
 import { createToolSearchExtension, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { needsToolSearch } from "../tool-search/loadout.ts";
+import { needsToolSearch } from "../tool-loadout/search.ts";
 
 /** 保留原生搜索与加载行为，只投影当前请求需要的声明。 */
 export default function toolSearch(pi: ExtensionAPI): void {

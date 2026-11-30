@@ -3,14 +3,13 @@ import { fileTypeFromBuffer } from "file-type";
 import { isHeicMimeType } from "../../../harness/media/heic.ts";
 import { isNativeError } from "../../../harness/filesystem/kernel/native-error.ts";
 import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../shared/workspace.ts";
-import { checkDeletedWorkspacePath, workspacePath, type Worktree } from "./workspace-path.ts";
-import { openPreviewSource } from "./preview-source.ts";
+import type { Worktree } from "./worktree.ts";
 import { gitOutput } from "./workspace-git.ts";
 
 const MAX_PREVIEW = 512 * 1024;
 
 export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<WorkspaceEntry[]> {
-	const directory = await workspacePath(cwd, name);
+	const directory = await cwd.workspacePath(name);
 	const entries = await cwd.native.readdir(directory);
 	return entries.filter((entry) => entry.name !== ".git").map((entry): WorkspaceEntry => ({
 		path: path.posix.join(name, entry.name), name: entry.name,
@@ -19,7 +18,7 @@ export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<W
 }
 
 async function previewContent(cwd: Worktree, name: string, signal: AbortSignal): Promise<WorkspacePreview["content"]> {
-	const handle = await openPreviewSource(cwd, name, signal);
+	const handle = await cwd.openPreview(name, signal);
 	if (!handle) return { kind: "unavailable", reason: "仅支持预览普通文件。" };
 	try {
 		const prefix = Buffer.from(await handle.read(0, Math.min(8192, handle.size), signal));
@@ -54,7 +53,7 @@ export async function previewWorkspaceFile(cwd: Worktree, name: string, signal: 
 	const gitChange = gitStatus.catch(gitFailed).then(git => git?.changes.find(item => item.path === name));
 	const body = previewContent(cwd, name, signal).catch(async error => {
 		if (!isNativeError(error, "not-found") || (await gitChange)?.status !== "D") throw error;
-		await checkDeletedWorkspacePath(cwd, name, signal);
+		await cwd.checkDeletedPath(name, signal);
 		return { kind: "deleted" } as const;
 	});
 	const [content, change] = await Promise.all([body, gitChange]);

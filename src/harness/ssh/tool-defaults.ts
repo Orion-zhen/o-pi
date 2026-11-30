@@ -1,7 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_TOOL_NAMES } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 import { isMcpToolName } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/mcp-servers.js";
-import { workspaceShells } from "../shell-runtime/platform.ts";
+import { workspaceShells } from "../shell-tools/runtime/platform.ts";
 import type { LoadToolDefaults, ToolDefaults } from "../tool-defaults/source.ts";
 import type { SshWorkspace } from "./workspace.ts";
 

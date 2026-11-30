@@ -8,7 +8,7 @@ import type { Attention } from "../../../harness/notification/attention.ts";
 import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
 import { sshLocation } from "../../shared/workspace-location.ts";
-import { localWorktree, type Worktree } from "../workspace/workspace-path.ts";
+import { localWorktree, type Worktree } from "../workspace/worktree.ts";
 import { connectWorkspace, managerWorkspace, SshConnectionError, type TakeSshWorkspace } from "../workspace/location.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
