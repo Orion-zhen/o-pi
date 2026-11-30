@@ -82,7 +82,7 @@ export async function openToolSelector(
 	));
 }
 
-/** 工具选择组件。切换立即影响会话，只有显式保存才写入用户配置。 */
+/** 工具选择组件。切换立即影响会话，只有显式保存才写入默认配置。 */
 export class ToolSelectorComponent extends Container implements Focusable {
 	private tools: ToolSelectionItem[];
 	private filteredTools: ToolSelectionItem[];

@@ -105,9 +105,8 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, tools
 		{source || parsed.state === "invalid" || !dirty && parsed.error !== "" ? <SettingsSection key="main" title={title} actions={sourceButton} source={source}>
 			<Feedback message={parsed.error} tone="error" />
 			{source && <SourceEditor file={document.path} label={`${id} 全局 JSONC`} value={draft} disabled={blocked} onChange={editor.changeSource} />}
-		</SettingsSection> : moduleGroups[id].map((group, index) => group.advanced
-			? <SettingsDisclosure key={group.title} title={group.title}>{fields(group.fields)}</SettingsDisclosure>
-			: <SettingsSection key={index === 0 ? "main" : group.title} title={group.title} actions={<>
+		</SettingsSection> : moduleGroups[id].map((group, index) =>
+			<SettingsSection key={index === 0 ? "main" : group.title} title={group.title} actions={<>
 				{index === 0 && sourceButton}
 				{group.fields.filter((field) => field.type === "searchProviders").map((field) => {
 					const paths = [field.path, field.path.replace(/primary_providers$/, "auxiliary_providers")];
@@ -121,6 +120,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, tools
 				{index === 0 && <Feedback message={parsed.error} tone="error" />}
 				{id === "approvalGate" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === false ? "权限审批已关闭。" : valueAt("ui.non_interactive") === "allow" ? "非交互操作将直接放行。" : ""} />}
 				{id === "discordPresence" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === true && valueAt("profile") === "detailed" ? "将向 Discord 展示项目名和文件名。" : ""} />}
+				{group.disclosure && <SettingsDisclosure title={group.disclosure.title}>{fields(group.disclosure.fields)}</SettingsDisclosure>}
 			</SettingsSection>)}
 	</div>;
 }

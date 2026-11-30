@@ -29,10 +29,17 @@ it("禁用时不提交预设，点击已选预设不取消或重复提交", asyn
 	expect(send).not.toHaveBeenCalled();
 });
 
-it("SSH 工作区可应用会话预设，但不显示保存默认入口", async () => {
+it("受信任的 SSH 工作区显示项目保存入口", async () => {
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
-	await render(<ToolSelection snapshot={{ ...snapshot, toolDefaultsChanged: null }} send={send} disabled={false} />);
-	expect(document.querySelector('button[title="保存为用户默认"]')).toBeNull();
+	await render(<ToolSelection snapshot={{ ...snapshot, cwd: "ssh://dev/project" }} send={send} disabled={false} />);
+	await act(async () => button("保存项目默认").click());
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "persistTools" });
+});
+
+it("未信任的 SSH 工作区可应用会话预设，但不显示保存默认入口", async () => {
+	const send = vi.fn<Send>().mockResolvedValue(undefined);
+	await render(<ToolSelection snapshot={{ ...snapshot, cwd: "ssh://dev/project", toolDefaultsChanged: null }} send={send} disabled={false} />);
+	expect(document.querySelector('button[title^="保存为"]')).toBeNull();
 	await act(async () => button("Offline").click());
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "toolPreset", preset: "offline" });
 });

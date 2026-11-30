@@ -22,14 +22,14 @@ export function McpField({ label, field, issues = [], hint, children, inline = f
 	</div>;
 }
 
-export function McpTextField({ label, value, onChange, secret = false, hint, issues = [], field, placeholder, numeric = false, inline = false }: {
+export function McpTextField({ label, value, onChange, secret = false, hint, issues = [], field, placeholder, numeric = false, unit, inline = false }: {
 	label: string; value: unknown; onChange: (value: string) => void; secret?: boolean; hint?: string; issues?: readonly McpIssue[];
-	field: string; placeholder?: string; numeric?: boolean; inline?: boolean;
+	field: string; placeholder?: string; numeric?: boolean; unit?: string; inline?: boolean;
 }) {
 	const id = useId();
 	return <div className={`mcp-field${inline ? " mcp-field-inline" : ""}`}><label htmlFor={id}>{label}</label>
 		{secret ? <McpSecret id={id} label={label} value={mcpText(value)} change={onChange} />
-			: numeric ? <McpNumberInput id={id} label={label} value={value} change={onChange} placeholder={placeholder} invalid={issues.some((issue) => issue.field === field)} />
+			: numeric ? <McpNumberInput id={id} label={label} unit={unit} value={value} change={onChange} placeholder={placeholder} invalid={issues.some((issue) => issue.field === field)} />
 				: <Input id={id} aria-label={label} value={mcpText(value)} placeholder={placeholder}
 					aria-invalid={issues.some((issue) => issue.field === field)} onChange={(event) => onChange(event.target.value)} />}
 		<Feedback tone="warning" message={secret && typeof value === "string" && value.startsWith("!") ? "命令取值：连接时执行，编辑时不执行。" : ""} />
@@ -38,13 +38,14 @@ export function McpTextField({ label, value, onChange, secret = false, hint, iss
 	</div>;
 }
 
-function McpNumberInput({ id, label, value, change, placeholder, invalid }: {
-	id: string; label: string; value: unknown; change: (value: string) => void; placeholder: string | undefined; invalid: boolean;
+function McpNumberInput({ id, label, value, change, placeholder, invalid, unit }: {
+	id: string; label: string; value: unknown; change: (value: string) => void; placeholder: string | undefined; invalid: boolean; unit: string | undefined;
 }) {
 	const [text, setText] = useState(mcpText(value));
 	useEffect(() => setText(mcpText(value)), [value]);
-	return <Input id={id} aria-label={label} value={text} inputMode="decimal" placeholder={placeholder} aria-invalid={invalid}
+	const input = <Input id={id} aria-label={label} aria-description={unit} value={text} inputMode="decimal" placeholder={placeholder} aria-invalid={invalid}
 		onChange={(event) => { setText(event.target.value); change(event.target.value); }} />;
+	return unit ? <div className="settings-number-control">{input}<span>{unit}</span></div> : input;
 }
 
 export function McpSecret({ id, label, value, change }: { id?: string; label: string; value: string; change: (value: string) => void }) {

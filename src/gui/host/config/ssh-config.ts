@@ -44,8 +44,8 @@ export async function saveSshConfig(original: string, content: string): Promise<
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
-	await replaceConfigFile(file, original, content, (target) => {
+	await replaceConfigFile(file, original, content, { readCurrent(target) {
 		requireRegularFile(lstatSync(target));
 		return decoder.decode(readFileSync(target));
-	});
+	} });
 }

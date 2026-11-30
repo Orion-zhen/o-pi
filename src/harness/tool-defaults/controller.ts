@@ -1,7 +1,9 @@
 import type { ExtensionAPI, ExtensionContext, ToolInfo } from "@earendil-works/pi-coding-agent";
 import { workspaceShells } from "../shell-runtime/platform.ts";
 import { saveUserToolDefaults } from "./config.ts";
-import { resolveToolDefaults, toolEntries } from "./initial.ts";
+import { resolveToolDefaults } from "./initial.ts";
+import { toolEntries } from "./settings.ts";
+import type { SshToolDefaults } from "./ssh.ts";
 import { needsToolSearch } from "../tool-search/loadout.ts";
 
 export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposure"> & (
@@ -11,13 +13,14 @@ export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposur
 
 export class ToolSelectionController {
 	private baseline: string[] | undefined;
+	private project: SshToolDefaults | undefined;
 	private subagentAvailable = false;
 	private session: ExtensionContext["sessionManager"] | undefined;
 
 	constructor(private readonly pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools">, private readonly sshPlatform?: NodeJS.Platform) {}
 
-	get canPersistUserDefaults(): boolean {
-		return this.sshPlatform === undefined;
+	get canPersistDefaults(): boolean {
+		return !this.sshPlatform || this.project?.save !== undefined;
 	}
 
 	/** 开关控制声明集合，不表示权限。脚本专用和延迟工具仍可嵌套调用。 */
@@ -33,11 +36,12 @@ export class ToolSelectionController {
 	}
 
 	/** 按当前注册表和本地可用性应用会话选择。 */
-	refresh(subagentAvailable: boolean, initialTools: readonly string[], session: ExtensionContext["sessionManager"]): void {
+	refresh(subagentAvailable: boolean, initialTools: readonly string[], session: ExtensionContext["sessionManager"], project: SshToolDefaults | undefined): void {
+		this.project = project;
 		this.session = session;
 		this.subagentAvailable = subagentAvailable;
 		this.apply(initialTools);
-		this.baseline ??= this.selectedNames();
+		if (!this.sshPlatform) this.baseline ??= this.selectedNames();
 	}
 
 	set(name: string, enabled: boolean): void {
@@ -55,18 +59,23 @@ export class ToolSelectionController {
 		this.apply([...names]);
 	}
 
-	hasUserDefaultChanges(defaultTools: string[] | undefined): boolean {
-		const baseline = this.baseline;
-		if (!baseline) return false;
-		const defaults = resolveToolDefaults(baseline, toolEntries(defaultTools));
-		const expected = new Set(defaults.filter((name) => name !== "tool_search"));
-		const current = this.selectedNames();
-		return current.length !== expected.size || current.some((name) => !expected.has(name));
+	defaultChanges(tools: readonly ToolSelectionItem[], userDefaults: string[] | undefined): boolean | null {
+		if (this.sshPlatform) {
+			if (!this.project?.save) return null;
+			const expected = new Set(resolveToolDefaults(this.project.base, this.project.entries));
+			return tools.some(tool => tool.available && tool.name !== "tool_search" && tool.enabled !== expected.has(tool.name));
+		}
+		if (!this.baseline) return false;
+		const expected = new Set(resolveToolDefaults(this.baseline, toolEntries(userDefaults)));
+		expected.delete("tool_search");
+		const current = tools.filter(tool => tool.enabled && tool.name !== "tool_search");
+		return current.length !== expected.size || current.some(tool => !expected.has(tool.name));
 	}
 
-	async persistUserDefaults(): Promise<string> {
-		if (!this.canPersistUserDefaults) throw new Error("Cannot save user tool defaults from an SSH workspace.");
-		return saveUserToolDefaults(this.selectedNames());
+	async persistDefaults(): Promise<string> {
+		if (!this.sshPlatform) return saveUserToolDefaults(this.selectedNames());
+		if (!this.project?.save) throw new Error("SSH project tool defaults are unavailable.");
+		return this.project.save(this.selectedNames());
 	}
 
 	private selectedNames(): string[] {

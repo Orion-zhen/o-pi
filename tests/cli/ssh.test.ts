@@ -185,7 +185,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			}
 		} finally { await model.close(); }
 	}, 30000);
-	it("SSH 新会话忽略两端的工具设置，CLI 仍可覆盖平台默认工具", async () => {
+	it("SSH 新会话忽略两端的全局工具设置，CLI 仍可覆盖平台默认工具", async () => {
 		const { root, dir } = server;
 		const profile = await mkdtemp(path.join(dir, "tool-defaults-"));
 		const model = await startModelServer(() => ({ text: "finished" }));
@@ -213,6 +213,26 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			await rm(remoteProfile, { recursive: true, force: true });
 			await model.close();
 		}
+	}, 30000);
+
+	it("仅信任时采用当前远端项目的工具设置，CLI 仍可覆盖", async () => {
+		const { root, dir } = server;
+		const project = await mkdtemp(path.join(root, "tool-project-"));
+		const profile = await mkdtemp(path.join(dir, "project-defaults-"));
+		const model = await startModelServer(() => ({ text: "finished" }));
+		try {
+			await setupCli(profile, model.url);
+			await mkdir(path.join(project, ".pi"));
+			await writeFile(path.join(project, ".pi/settings.json"), JSON.stringify({ defaultTools: ["read", "grep"], defaultModel: "not-a-host-model" }));
+			for (const { flags, expected } of [
+				{ flags: [], expected: ["grep", "read"] },
+				{ flags: ["--no-extensions", "--tools", "-grep,+write"], expected: ["read", "write"] },
+				{ flags: ["--no-approve", "--no-extensions"], expected: ["bash", "edit", "read", "write"] },
+			]) {
+				await runCli(profile, dir, ["--ssh", `fixture:${project}`, ...flags, "--no-mcp", "-p", "Check tools"]);
+				expect(model.requests.at(-1)?.tools?.map(t => t.function.name).sort() ?? [], flags.join(" ")).toEqual(expected);
+			}
+		} finally { await model.close(); }
 	}, 30000);
 
 	it("目录名冲突的项目使用不同 SSH 别名，CLI 附件只读取指定远端文件", async () => {

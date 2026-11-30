@@ -96,7 +96,7 @@
 							"default": "https://api.search.brave.com/res/v1/llm/context"
 						},
 						"api_key": { "title": "API Key", "type": "string", "maxLength": 4096, "default": "$BRAVE_SEARCH_API_KEY" },
-						"timeout_seconds": { "title": "超时（秒）", "type": "integer", "minimum": 1, "maximum": 60, "default": 8 },
+						"timeout_seconds": { "title": "超时", "type": "integer", "minimum": 1, "maximum": 60, "default": 8 },
 						"response_bytes": { "title": "响应上限（字节）", "type": "integer", "minimum": 65536, "maximum": 5242880, "default": 2097152 }
 					}
 				},
@@ -108,7 +108,7 @@
 						"max_results": { "title": "结果条数上限", "type": "integer", "minimum": 1, "maximum": 20, "default": 5 },
 						"endpoint": { "title": "接口地址", "type": "string", "pattern": "^https?://", "default": "https://api.exa.ai/search" },
 						"api_key": { "title": "API Key", "type": "string", "maxLength": 4096, "default": "$EXA_API_KEY" },
-						"timeout_seconds": { "title": "超时（秒）", "type": "integer", "minimum": 1, "maximum": 60, "default": 10 },
+						"timeout_seconds": { "title": "超时", "type": "integer", "minimum": 1, "maximum": 60, "default": 10 },
 						"response_bytes": { "title": "响应上限（字节）", "type": "integer", "minimum": 65536, "maximum": 5242880, "default": 2097152 }
 					}
 				},
@@ -120,7 +120,7 @@
 						"enabled": { "type": "boolean", "default": true },
 						"max_results": { "title": "结果条数上限", "type": "integer", "minimum": 1, "maximum": 20, "default": 8 },
 						"endpoint": { "title": "接口地址", "type": "string", "pattern": "^https?://", "default": "https://mcp.exa.ai/mcp" },
-						"timeout_seconds": { "title": "超时（秒）", "type": "integer", "minimum": 1, "maximum": 60, "default": 10 },
+						"timeout_seconds": { "title": "超时", "type": "integer", "minimum": 1, "maximum": 60, "default": 10 },
 						"response_bytes": { "title": "响应上限（字节）", "type": "integer", "minimum": 65536, "maximum": 5242880, "default": 2097152 }
 					}
 				},
@@ -132,7 +132,7 @@
 						"max_results": { "title": "结果条数上限", "type": "integer", "minimum": 1, "maximum": 20, "default": 5 },
 						"endpoint": { "title": "接口地址", "type": "string", "pattern": "^https?://", "default": "https://api.tavily.com/search" },
 						"api_key": { "title": "API Key", "type": "string", "maxLength": 4096, "default": "$TAVILY_API_KEY" },
-						"timeout_seconds": { "title": "超时（秒）", "type": "integer", "minimum": 1, "maximum": 60, "default": 10 },
+						"timeout_seconds": { "title": "超时", "type": "integer", "minimum": 1, "maximum": 60, "default": 10 },
 						"response_bytes": { "title": "响应上限（字节）", "type": "integer", "minimum": 65536, "maximum": 5242880, "default": 2097152 }
 					}
 				},
@@ -144,7 +144,7 @@
 						"max_results": { "title": "结果条数上限", "type": "integer", "minimum": 1, "maximum": 20, "default": 5 },
 						"endpoint": { "title": "接口地址", "type": "string", "pattern": "^https?://", "default": "https://api.search.tinyfish.ai" },
 						"api_key": { "title": "API Key", "type": "string", "maxLength": 4096, "default": "$TINYFISH_API_KEY" },
-						"timeout_seconds": { "title": "超时（秒）", "type": "integer", "minimum": 1, "maximum": 60, "default": 8 },
+						"timeout_seconds": { "title": "超时", "type": "integer", "minimum": 1, "maximum": 60, "default": 8 },
 						"response_bytes": { "title": "响应上限（字节）", "type": "integer", "minimum": 65536, "maximum": 5242880, "default": 2097152 }
 					}
 				},
@@ -156,7 +156,7 @@
 						"max_results": { "title": "结果条数上限", "type": "integer", "minimum": 1, "maximum": 10, "default": 5 },
 						"endpoint": { "title": "接口地址", "type": "string", "pattern": "^https?://", "default": "https://api.anysearch.com/v1/search" },
 						"api_key": { "title": "API Key", "description": "为空或无法解析时匿名访问。密钥被拒绝或额度耗尽时重试一次匿名请求。", "type": "string", "maxLength": 4096, "default": "$ANYSEARCH_API_KEY" },
-						"timeout_seconds": { "title": "超时（秒）", "type": "integer", "minimum": 1, "maximum": 60, "default": 8 },
+						"timeout_seconds": { "title": "超时", "type": "integer", "minimum": 1, "maximum": 60, "default": 8 },
 						"response_bytes": { "title": "响应上限（字节）", "type": "integer", "minimum": 65536, "maximum": 5242880, "default": 2097152 }
 					}
 				}

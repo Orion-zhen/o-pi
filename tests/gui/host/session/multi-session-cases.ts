@@ -200,7 +200,7 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 
 		it("策略直接放行的 sudo 保留原命令，不绑定密码输入", async () => {
 			const { host, agentDir } = context();
-			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"ui":{"timeout_ms":200},"tools":{"shell":{"facts":{"sudo":false}}}}');
+			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"ui":{"timeout_seconds":1},"tools":{"shell":{"facts":{"sudo":false}}}}');
 			await writeFile(path.join(agentDir, "configs", "shell-tools.jsonc"), '{"environment":{"inherit":false}}');
 			const runner = host.runtime.session.extensionRunner;
 			const input = { command: "sudo id" };

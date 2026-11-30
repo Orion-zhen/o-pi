@@ -1,4 +1,4 @@
-import { type AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_COMPACTION_SETTINGS, type AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiToolSelectionItem } from "../../shared/config/mcp.ts";
@@ -22,12 +22,14 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 	const { usage } = summarizeSessionUsage(session.sessionManager.getEntries());
 	const routed = session.routedModel;
 	const defaults = services.settingsManager.getGlobalSettings();
+	const compaction = { ...DEFAULT_COMPACTION_SETTINGS, ...defaults.compaction };
 	const allTools = session.getAllTools();
 	const activeTools = session.getActiveToolNames();
 	const descriptions = new Map(session.state.tools.map((tool) => [tool.name, tool.description]));
 	// 重载期间新的扩展 API 尚未绑定，工具列表直接取会话，controller 只投影可用性。
 	const mcpNames = new Set(mcpTools.map((tool) => tool.name));
-	const ordinaryTools = selection.listTools(allTools, activeTools).filter((tool) => !mcpNames.has(tool.name));
+	const selectionTools = selection.listTools(allTools, activeTools);
+	const ordinaryTools = selectionTools.filter((tool) => !mcpNames.has(tool.name));
 	const callableTools = new Set(session.getCallableToolNames());
 	const hidden = new Set(activeTools.includes("codemode") ? codemodeHiddenDeclarations(allTools) : []);
 	if (!ordinaryTools.some((tool) => tool.name === "tool_search" && tool.enabled)) hidden.add("tool_search");
@@ -73,6 +75,8 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 		settings: {
 			cacheWarming: services.settingsManager.getCacheWarmingMode(),
 			compaction: session.autoCompactionEnabled,
+			reserveTokens: compaction.reserveTokens,
+			keepRecentTokens: compaction.keepRecentTokens,
 			retry: session.autoRetryEnabled,
 			steering: session.steeringMode,
 			followUp: session.followUpMode,
@@ -83,7 +87,7 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 		// 启用工具展示 loadout 处理后的声明，未启用工具保留注册描述。
 		tools: [...ordinaryTools, ...mcpTools].map((tool) => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callableTools.has(tool.name) })),
 		modelTools: activeTools.filter((name) => !hidden.has(name)),
-		toolDefaultsChanged: selection.canPersistUserDefaults ? selection.hasUserDefaultChanges(defaults.defaultTools) : null,
+		toolDefaultsChanged: selection.defaultChanges(selectionTools, defaults.defaultTools),
 		toolPreset: matchingToolPreset(session, ordinaryTools),
 		providers: services.modelRuntime
 			.getProviders()

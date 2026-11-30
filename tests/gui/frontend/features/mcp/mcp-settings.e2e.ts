@@ -163,9 +163,9 @@ test("表单添加本地服务、字段校验、跨分类草稿与无损保存",
 	await expect(mcp(page).getByRole("button", { name: "JSON", exact: true })).toBeDisabled();
 	await mcp(page).getByRole("button", { name: "删除环境变量 2", exact: true }).click();
 	await mcp(page).getByRole("button", { name: "工具与高级设置", exact: true }).click();
-	await form(page).getByLabel("请求超时（秒）", { exact: true }).click();
-	await form(page).getByLabel("请求超时（秒）", { exact: true }).pressSequentially("1.5");
-	await expect(form(page).getByLabel("请求超时（秒）", { exact: true })).toHaveValue("1.5");
+	await form(page).getByLabel("请求超时", { exact: true }).click();
+	await form(page).getByLabel("请求超时", { exact: true }).pressSequentially("1.5");
+	await expect(form(page).getByLabel("请求超时", { exact: true })).toHaveValue("1.5");
 	await form(page).getByLabel("服务名称", { exact: true }).fill("docs");
 	await expect(save).toBeDisabled();
 	await form(page).getByLabel("服务名称", { exact: true }).fill("filesystem");

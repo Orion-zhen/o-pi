@@ -17,6 +17,7 @@ import { settle } from "@/ui/motion/transitions.ts";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { McpExposureLabel } from "@/features/mcp/mcp-exposure.tsx";
+import { isSshLocation } from "../../../../shared/workspace-location.ts";
 
 type Tool = GuiSnapshot["tools"][number];
 type McpGroup = { name: string; enabled: boolean; tools: Tool[] };
@@ -25,7 +26,8 @@ const presetLabels: Record<ToolPreset, string> = {
 	vanilla: "Vanilla", "web-chat": "Web Chat", offline: "Offline", "no-tools": "No Tools",
 };
 
-export function ToolSelection({ snapshot, send, disabled: blocked }: { snapshot: Pick<GuiSnapshot, "tools" | "modelTools" | "toolDefaultsChanged" | "toolPreset">; send: Send; disabled: boolean }) {
+export function ToolSelection({ snapshot, send, disabled: blocked }: { snapshot: Pick<GuiSnapshot, "cwd" | "tools" | "modelTools" | "toolDefaultsChanged" | "toolPreset">; send: Send; disabled: boolean }) {
+	const remote = isSshLocation(snapshot.cwd);
 	const groupId = useId();
 	const presetHighlightId = useId();
 	const [filter, setFilter] = useState("");
@@ -58,8 +60,8 @@ export function ToolSelection({ snapshot, send, disabled: blocked }: { snapshot:
 			<div className="tool-selection-search">
 				<SearchInput icon={Search} aria-label="筛选工具" placeholder="筛选工具或 MCP 服务" value={filter} onValueChange={setFilter} />
 			</div>
-			{snapshot.toolDefaultsChanged !== null && <Button title="保存为用户默认" disabled={disabled || !snapshot.toolDefaultsChanged} aria-busy={saving} onClick={() => void persist()}>
-				<MorphIcon icon={saving ? LoaderCircle : Save} spring="smooth" size="1em" className={saving ? "animate-spin" : undefined} />保存默认
+			{snapshot.toolDefaultsChanged !== null && <Button title={remote ? "保存为远端项目默认" : "保存为用户默认"} disabled={disabled || !snapshot.toolDefaultsChanged} aria-busy={saving} onClick={() => void persist()}>
+				<MorphIcon icon={saving ? LoaderCircle : Save} spring="smooth" size="1em" className={saving ? "animate-spin" : undefined} />{remote ? "保存项目默认" : "保存默认"}
 			</Button>}
 		</div>
 		<Feedback compact message={error} tone="error" />

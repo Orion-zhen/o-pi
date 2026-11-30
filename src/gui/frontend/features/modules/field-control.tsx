@@ -27,7 +27,7 @@ export function FieldControl({ field, label, schema, value, options, disabled, m
 	switch (schema.type) {
 		case "boolean": if (typeof value === "boolean") return <Switch aria-label={label} checked={value} disabled={disabled} onCheckedChange={change} />; break;
 		case "integer": case "number": if (typeof value === "number") return <SettingsNumber label={label} value={value} disabled={disabled}
-			min={schema.minimum} max={schema.maximum} step={schema.type === "integer" ? 1 : "any"} change={change} />; break;
+			unit={field.path.endsWith("_seconds") ? "秒" : undefined} min={schema.minimum} max={schema.maximum} step={schema.type === "integer" ? 1 : "any"} change={change} />; break;
 		case "array":
 			if (Array.isArray(value) && value.every((item: unknown): item is string => typeof item === "string")) return field.type === "tools"
 				? <SubagentToolPicker label={label} value={value} tools={tools} disabled={disabled} change={change} />

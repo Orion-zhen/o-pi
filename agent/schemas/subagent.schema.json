@@ -7,7 +7,7 @@
 		"default_model": { "title": "默认模型", "type": ["string", "null"], "pattern": "\\S" },
 		"max_parallel_tasks": { "title": "最大并行任务数", "type": "integer", "minimum": 1, "maximum": 32 },
 		"max_concurrency": { "title": "单任务并发数", "type": "integer", "minimum": 1, "maximum": 8 },
-		"timeout_ms": { "title": "超时（毫秒）", "type": "integer", "minimum": 1000, "maximum": 3600000 },
+		"timeout_seconds": { "title": "超时", "type": "integer", "minimum": 1, "maximum": 3600 },
 		"retries": { "title": "重试次数", "type": "integer", "minimum": 0, "maximum": 5 },
 		"retry_delay_ms": { "type": "integer", "minimum": 0, "maximum": 60000 },
 		"retry_on_empty_output": { "title": "空输出时重试", "type": "boolean" },

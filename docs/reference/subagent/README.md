@@ -22,7 +22,7 @@ tools: read, grep, find, ls
 | `fork` | 严格布尔值，默认 false |
 | `model` | 隔离模式模型 |
 | `tools` | 隔离模式工具，逗号分隔，省略时使用只读默认工具 |
-| `timeout_ms`、`retries` | 该代理的超时和重试覆盖 |
+| `timeout_seconds`、`retries` | 该代理的超时（秒）和重试次数覆盖 |
 | `auto_confirm` | 可信用户定义可跳过写能力确认 |
 
 主代理只接收名称和描述索引，正文用于子代理任务。
@@ -64,7 +64,7 @@ subagent({ tasks: [{ agent: "scout", task: "定位认证入口", cwd: "src" }] }
 项目层只接受：
 
 ```text
-max_parallel_tasks, max_concurrency, timeout_ms, retries,
+max_parallel_tasks, max_concurrency, timeout_seconds, retries,
 retry_delay_ms, retry_on_empty_output, retry_on_timeout,
 max_inline_output_tokens, max_handoff_tokens
 ```

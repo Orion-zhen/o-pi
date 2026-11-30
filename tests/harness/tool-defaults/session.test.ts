@@ -163,7 +163,7 @@ describe("工具选择与 SDK 状态", () => {
 	it("SDK 显式工具选择优先于已保存的默认值", async () => {
 		let host = await start();
 		host.controller.set("bash", false);
-		await host.controller.persistUserDefaults();
+		await host.controller.persistDefaults();
 		await runtime?.dispose();
 		host = await start(SessionManager.create(cwd), ["bash"]);
 		expect(selected(host.controller)).toEqual(["bash"]);
@@ -174,7 +174,7 @@ describe("工具选择与 SDK 状态", () => {
 	it("保存 codemode 后由 SDK 在新会话启用", async () => {
 		let host = await start();
 		host.controller.set("codemode", true);
-		await host.controller.persistUserDefaults();
+		await host.controller.persistDefaults();
 		await runtime?.dispose();
 		host = await start();
 		expect(selected(host.controller)).toContain("codemode");
@@ -185,7 +185,7 @@ describe("工具选择与 SDK 状态", () => {
 	it("保存全局默认值后，新会话使用保存的选择，旧会话仍使用分支选择", async () => {
 		let host = await start();
 		host.controller.set("bash", false);
-		await host.controller.persistUserDefaults();
+		await host.controller.persistDefaults();
 		host.controller.set("read", false);
 		await host.session.prompt("保存分支选择");
 		const file = host.session.sessionFile;

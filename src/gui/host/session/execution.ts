@@ -9,7 +9,7 @@ import type { SessionApprovalStore } from "../../../harness/approval/rules/store
 import { GuiExecutionContext } from "./execution-context.ts";
 import { GuiProjectTrust } from "./project-trust.ts";
 import { createGuiRuntime } from "./runtime.ts";
-import { exportSession, readConfig, saveConfig } from "./files.ts";
+import { exportSession, readConfig, saveCompactionTokens, saveConfig } from "./files.ts";
 import { runLogin } from "./login.ts";
 import { builtinCommands, completeCommand, runBuiltin } from "./commands.ts";
 import { openView, consumeUsageCredit } from "./views.ts";
@@ -441,7 +441,8 @@ export class GuiExecution {
 				session.setSteeringMode(action.steering); session.setFollowUpMode(action.followUp);
 				runtime.services.settingsManager.setImageAutoResize(action.autoResize); runtime.services.settingsManager.setBlockImages(action.blockImages);
 				session.setCacheWarmingMode(action.cacheWarming);
-				await runtime.services.settingsManager.flush(); return;
+				await runtime.services.settingsManager.flush();
+				await saveCompactionTokens(runtime.services.settingsManager, action); return;
 			case "mcpServers":
 				if (this.mcp.tools === null) throw new Error("MCP 已禁用。");
 				this.mcp.tools.setServers(action.names, action.enabled);
@@ -455,8 +456,9 @@ export class GuiExecution {
 				return;
 			}
 			case "persistTools":
-				await this.toolset.controller.persistUserDefaults();
-				await runtime.services.settingsManager.reload(); return;
+				await this.toolset.controller.persistDefaults();
+				if (!this.remote) await runtime.services.settingsManager.reload();
+				return;
 			case "saveConfig":
 				await runtime.services.settingsManager.flush(); await saveConfig(action.file, action.original, action.content);
 				await this.reload(); return;

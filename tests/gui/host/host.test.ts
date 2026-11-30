@@ -670,7 +670,7 @@ describe("GUI 直接使用 SDK", () => {
 
 	it("会话切到后台后仍采纳指定模型的拒绝意见，并将理由交还主代理", async () => {
 		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "approval-gate.jsonc"), JSON.stringify({ ai_review: {
-			enabled: true, model: "gui-fixture/second", auto_apply_seconds: 1 }, ui: { timeout_ms: 5000 }, tools: { write: { default_action: "ask" } } }));
+			enabled: true, model: "gui-fixture/second", auto_apply_seconds: 1 }, ui: { timeout_seconds: 5 }, tools: { write: { default_action: "ask" } } }));
 		const pending = host.dispatch(prompt("只预览，不要写入。"));
 		await expect.poll(() => host.execution.dialogs.list().length).toBe(1);
 		await host.dispatch({ action: "new" });

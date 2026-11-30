@@ -3,7 +3,7 @@
 	"default_model": null,
 	"max_parallel_tasks": 4,
 	"max_concurrency": 1,
-	"timeout_ms": 600000,
+	"timeout_seconds": 600,
 	"retries": 1,
 	"retry_delay_ms": 1000,
 	"retry_on_empty_output": true,

@@ -19,7 +19,7 @@ describe("subagent config", () => {
 		expect(await loadSubagentConfig(dir)).toEqual({
 			maxParallelTasks: 4,
 			maxConcurrency: 1,
-			timeoutMs: 600_000,
+			timeoutSeconds: 600,
 			retries: 1,
 			retryDelayMs: 1_000,
 			retryOnEmptyOutput: true,

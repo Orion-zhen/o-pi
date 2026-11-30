@@ -87,7 +87,7 @@ async function runWorkspaceSession(workspace: SshWorkspace, localState: string, 
 	try {
 		let factories: InlineExtension[];
 		if (parsed.noExtensions) {
-			const bindSelection = createSessionToolSelection(parsed, { platform: workspace.platform, noExtensions: true });
+			const bindSelection = createSessionToolSelection(parsed, session);
 			factories = [{ name: WORKSPACE_TOOLS, factory(pi) {
 				// 适配器替换 SDK 的工具实现，不把这些工具额外加入默认选择。
 				registerWorkspaceTools({ ...pi, registerTool(tool) { pi.registerTool({ ...tool, defaultActive: false }); } }, session.bind(pi));

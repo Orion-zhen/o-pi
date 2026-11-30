@@ -148,7 +148,7 @@ export interface ApprovalGateConfig {
 		max_tool_calls: number;
 	};
 	ui: {
-		timeout_ms: number;
+		timeout_seconds: number;
 		non_interactive: "block" | "allow";
 	};
 	tools: {

@@ -1,7 +1,7 @@
 {
 	"enabled": true,
 	"ai_review": { "enabled": false, "model": null, "thinking_level": "off", "auto_apply_seconds": 0, "max_turns": 3, "max_tool_calls": 20 },
-	"ui": { "timeout_ms": 0, "non_interactive": "block" },
+	"ui": { "timeout_seconds": 0, "non_interactive": "block" },
 	"tools": {
 		"shell": {
 			"default_action": "allow",

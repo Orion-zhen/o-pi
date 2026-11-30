@@ -67,14 +67,14 @@ function parseAgentFile(content: string, filePath: string, source: SubagentSourc
 	const parsed = parseFrontmatter<Record<string, unknown>>(content);
 	const frontmatter: unknown = parsed.frontmatter;
 	if (!isRecord(frontmatter)) throw new Error("frontmatter must be an object.");
-	const known = new Set(["name", "description", "fork", "model", "tools", "timeout_ms", "retries", "auto_confirm"]);
+	const known = new Set(["name", "description", "fork", "model", "tools", "timeout_seconds", "retries", "auto_confirm"]);
 	for (const key of Object.keys(frontmatter)) {
 		if (!known.has(key)) warnings.push(`${filePath}: ignored unknown frontmatter field "${key}"`);
 	}
 	const tools = parseTools(frontmatter["tools"], config.defaultTools, filePath);
 	const fork = parseFork(frontmatter["fork"]);
 	const model = optionalString(frontmatter["model"], "model");
-	const timeoutMs = optionalTimeout(frontmatter["timeout_ms"]);
+	const timeoutSeconds = optionalTimeout(frontmatter["timeout_seconds"]);
 	const retries = optionalRetries(frontmatter["retries"]);
 	const autoConfirm = optionalBoolean(frontmatter["auto_confirm"], "auto_confirm");
 	return {
@@ -84,7 +84,7 @@ function parseAgentFile(content: string, filePath: string, source: SubagentSourc
 		fork,
 		...(model !== undefined ? { model } : {}),
 		tools,
-		...(timeoutMs !== undefined ? { timeoutMs } : {}),
+		...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
 		...(retries !== undefined ? { retries } : {}),
 		...(autoConfirm !== undefined ? { autoConfirm } : {}),
 		source,
@@ -128,8 +128,8 @@ function parseFork(value: unknown): boolean {
 
 function optionalTimeout(value: unknown): number | undefined {
 	if (value === undefined) return undefined;
-	if (typeof value === "number" && Number.isInteger(value) && value >= 1_000 && value <= 3_600_000) return value;
-	throw new Error("timeout_ms must be an integer between 1000 and 3600000.");
+	if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 3600) return value;
+	throw new Error("timeout_seconds must be an integer between 1 and 3600.");
 }
 
 function optionalRetries(value: unknown): number | undefined {

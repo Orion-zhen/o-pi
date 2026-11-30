@@ -58,7 +58,7 @@ describe("subagent agent discovery", () => {
 
 	it.each([
 		["model: null", "model must be a non-empty string"],
-		["timeout_ms: 0", "timeout_ms must be an integer between"],
+		["timeout_seconds: 0", "timeout_seconds must be an integer between"],
 		["retries: 6", "retries must be an integer between"],
 		["tools: read, read", "tools must not contain duplicates"],
 	])("在 frontmatter 边界拒绝无效可选字段 (%s)", async (line, message) => {
@@ -76,7 +76,7 @@ describe("subagent agent discovery", () => {
 	it("统一解析 Agent Markdown 的执行元数据", async () => {
 		await writeFile(
 			path.join(dir, "agent", "agents", "worker.md"),
-			"---\nname: worker\ndescription: Worker\nmodel: provider/model\ntools: read, edit\ntimeout_ms: 120000\nretries: 2\nauto_confirm: true\n---\nImplement the task.",
+			"---\nname: worker\ndescription: Worker\nmodel: provider/model\ntools: read, edit\ntimeout_seconds: 120\nretries: 2\nauto_confirm: true\n---\nImplement the task.",
 		);
 
 		const found = await loadAgentCatalog(localAgentProject({ cwd: dir }));
@@ -88,7 +88,7 @@ describe("subagent agent discovery", () => {
 			fork: false,
 			model: "provider/model",
 			tools: ["read", "edit"],
-			timeoutMs: 120000,
+			timeoutSeconds: 120,
 			retries: 2,
 			autoConfirm: true,
 		});

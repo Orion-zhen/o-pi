@@ -10,7 +10,7 @@
 		"max_tool_calls": 20
 	},
 	"ui": {
-		"timeout_ms": 0,
+		"timeout_seconds": 0,
 		"non_interactive": "block"
 	},
 	// 事实和组合按「领域.行为」命名，commands 下用局部短名。按 ID 覆盖字段，设为 false 可禁用。

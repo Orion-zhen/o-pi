@@ -6,7 +6,7 @@
 		"$schema": { "type": "string" },
 		"max_parallel_tasks": { "type": "integer", "minimum": 1, "maximum": 32 },
 		"max_concurrency": { "type": "integer", "minimum": 1, "maximum": 8 },
-		"timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 3600000 },
+		"timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
 		"retries": { "type": "integer", "minimum": 0, "maximum": 5 },
 		"retry_delay_ms": { "type": "integer", "minimum": 0, "maximum": 60000 },
 		"retry_on_empty_output": { "type": "boolean" },

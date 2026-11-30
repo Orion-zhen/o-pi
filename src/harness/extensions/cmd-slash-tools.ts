@@ -4,8 +4,9 @@ import {
 } from "../tool-defaults/controller.ts";
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { localAgentProject, loadAgentCatalog, type AgentProject } from "../subagent/agents.ts";
+import { localAgentProject, loadAgentCatalog } from "../subagent/agents.ts";
 import { createSessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
+import type { SshExtensionSession } from "./ssh-workspace.ts";
 
 interface ToolSelectorModule {
 	openToolSelector(
@@ -26,19 +27,19 @@ export interface ToolSelectorPresentation {
 }
 
 /** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
-export function createToolsExtension({ loadTui, gui, bindController, sshPlatform, agentProject = localAgentProject, startup = {} }: ToolSelectorPresentation & {
+export function createToolsExtension({ loadTui, gui, bindController, ssh, startup = {} }: ToolSelectorPresentation & {
 	startup?: ToolStartupOptions;
-	sshPlatform?: NodeJS.Platform;
-	agentProject?: (ctx: ExtensionContext) => AgentProject;
+	ssh?: SshExtensionSession;
 } = {}): (pi: ExtensionAPI) => void {
-	const bindSelection = createSessionToolSelection(startup, sshPlatform === undefined ? undefined : { platform: sshPlatform });
+	const bindSelection = createSessionToolSelection(startup, ssh,
+		ctx => canPresent(ctx, gui) || ctx.mode === "tui" && loadTui !== undefined);
 	return function toolsExtension(pi: ExtensionAPI): void {
-		const controller = new ToolSelectionController(pi, sshPlatform);
+		const controller = new ToolSelectionController(pi, ssh?.workspace.platform);
 		bindController?.(controller);
 
-		bindSelection(pi, async (ctx, selection) => {
-			const catalog = await loadAgentCatalog(agentProject(ctx));
-			controller.refresh(catalog.agents.length > 0, selection, ctx.sessionManager);
+		bindSelection(pi, async (ctx, selection, project) => {
+			const catalog = await loadAgentCatalog(ssh ? ssh.agentProject(ctx) : localAgentProject(ctx));
+			controller.refresh(catalog.agents.length > 0, selection, ctx.sessionManager, project);
 		});
 
 		pi.registerCommand("tools", {
@@ -60,10 +61,10 @@ export function createToolsExtension({ loadTui, gui, bindController, sshPlatform
 						controller.set(toolName, enabled);
 						return controller.listTools();
 					},
-					...(controller.canPersistUserDefaults && {
+					...(controller.canPersistDefaults && {
 						async onPersist() {
 							try {
-								const filePath = await controller.persistUserDefaults();
+								const filePath = await controller.persistDefaults();
 								ctx.ui.notify(`Tool defaults saved to ${filePath}`);
 								return true;
 							} catch (error) {

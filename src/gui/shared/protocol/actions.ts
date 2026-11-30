@@ -7,6 +7,7 @@ import { TOOL_PRESETS } from "../../../harness/tool-defaults/types.ts";
 import { queueModes } from "./state.ts";
 import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 
+const tokenCount = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const navigationId = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
 const image = object({
 	name: short,
@@ -71,6 +72,8 @@ export const actionSchema = union([
 		action: lit("settings"),
 		cacheWarming: oneOf(CACHE_WARMING_MODES),
 		compaction: bool(),
+		reserveTokens: tokenCount,
+		keepRecentTokens: tokenCount,
 		retry: bool(),
 		steering: oneOf(queueModes),
 		followUp: oneOf(queueModes),

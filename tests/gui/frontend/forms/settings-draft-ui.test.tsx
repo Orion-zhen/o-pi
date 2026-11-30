@@ -123,7 +123,7 @@ it("AI 审批可分别重置采纳延迟和两项历史上限，保存不改动�
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="approvalGate" title="权限与安全" query={query} send={send} disabled={false} models={[]} tools={null} currentModel={null} /></View>);
 	for (const [label, saved, fallback] of [
-		["自动采纳延迟（秒，0 不自动采纳）", "5", approvalDefaults.ai_review.auto_apply_seconds],
+		["自动采纳延迟（0 不自动采纳）", "5", approvalDefaults.ai_review.auto_apply_seconds],
 		["对话轮数上限", "1", approvalDefaults.ai_review.max_turns], ["历史工具调用数上限", "0", approvalDefaults.ai_review.max_tool_calls],
 	] as const) {
 		const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);

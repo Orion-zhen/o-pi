@@ -118,16 +118,17 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			expect(host.runtime.services.settingsManager.isProjectTrusted()).toBe(false);
 			await host.dispatch({ action: "new" });
 			expect(host.execution.snapshot().commands.map(command => command.name)).not.toContain("project-check");
+			expect(host.execution.snapshot().toolDefaultsChanged).toBeNull();
 		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
 	});
 
-	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 工具选择只影响会话，不继承或改写宿主默认值", async () => {
+	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 保存到远端项目，新会话使用项目默认值，续聊保留分支选择", async () => {
 		const { host } = context();
 		const sshd = await startTestSshd();
 		const remote = host.host.createClient();
 		const file = path.join(getAgentDir(), "settings.json");
 		const settings = JSON.parse(await readFile(file, "utf8"));
-		const original = JSON.stringify({ ...settings, defaultTools: ["read", "-tool_search"] });
+		const original = JSON.stringify({ ...settings, defaultProjectTrust: "always", defaultTools: ["read", "-tool_search"] });
 		const defaults = ["bash", "edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
 		try {
 			await writeFile(file, original);
@@ -136,20 +137,26 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			expect(host.execution.snapshot().modelTools).toEqual(["read"]);
 			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(defaults);
 			await remote.dispatch({ action: "tool", name: "bash", enabled: false });
-			expect(remote.execution.snapshot().toolDefaultsChanged).toBeNull();
-			await expect(remote.dispatch({ action: "persistTools" })).rejects.toThrow("SSH");
+			expect(remote.execution.snapshot().toolDefaultsChanged).toBe(true);
+			await remote.dispatch({ action: "persistTools" });
+			expect(remote.execution.snapshot().toolDefaultsChanged).toBe(false);
+			const selected = defaults.filter(name => name !== "bash");
+			const projectFile = path.join(sshd.root, ".pi/settings.json");
+			expect(JSON.parse(await readFile(projectFile, "utf8")).defaultTools.toSorted()).toEqual(selected);
+			await remote.dispatch({ action: "tool", name: "websearch", enabled: false });
 			expect(await readFile(file, "utf8")).toBe(original);
 			await remote.dispatch({ action: "reload" });
-			const selected = defaults.filter(name => name !== "bash");
-			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(selected);
+			const branch = selected.filter(name => name !== "websearch");
+			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(branch);
 			await writeFile(path.join(sshd.root, "input.txt"), "remote marker\n");
 			await remote.dispatch({ action: "prompt", text: "Copy input", images: [], files: [], behavior: "followUp" });
 			const sessionFile = remote.runtime.session.sessionFile;
 			if (!sessionFile) throw new Error("缺少 SSH 会话文件");
 			await remote.dispatch({ action: "new" });
-			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(defaults);
-			await remote.dispatch({ action: "openSession", path: sessionFile });
 			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(selected);
+			await remote.dispatch({ action: "openSession", path: sessionFile });
+			expect(remote.execution.snapshot().modelTools.toSorted()).toEqual(branch);
+			expect(remote.execution.snapshot().toolDefaultsChanged).toBe(true);
 		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
 	});
 

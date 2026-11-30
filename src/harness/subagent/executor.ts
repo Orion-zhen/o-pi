@@ -116,7 +116,7 @@ async function prepareTasks(
 			model: resolveModel(agent, config, context),
 		};
 		await confirmIfNeeded(agent, task.task, execution.cwd, execution.tools, config, context);
-		return { agent, task: task.task, timeoutMs: agent.timeoutMs ?? config.timeoutMs, execution };
+		return { agent, task: task.task, timeoutMs: (agent.timeoutSeconds ?? config.timeoutSeconds) * 1000, execution };
 	};
 	const [first, ...remaining] = selections;
 	const prepared: NonEmptyArray<ProcessRunInput> = [await prepare(first)];

@@ -60,7 +60,7 @@ export async function handleAskDecision(
 }
 
 function dialogOptions(config: ApprovalGateConfig): ApprovalDialogOptions | undefined {
-	return config.ui.timeout_ms > 0 ? { timeout: config.ui.timeout_ms } : undefined;
+	return config.ui.timeout_seconds > 0 ? { timeout: config.ui.timeout_seconds * 1000 } : undefined;
 }
 
 function formatDenyReason(instruction: string | undefined): string {

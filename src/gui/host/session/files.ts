@@ -5,8 +5,11 @@ import { exportDirectoryPrefix } from "../../../harness/storage/paths.ts";
 import { retainStoragePath } from "../../../harness/storage/active.ts";
 import { replaceConfigFile } from "../../../harness/config/file.ts";
 import {
+	DEFAULT_COMPACTION_SETTINGS,
 	getAgentDir,
 	parseSessionEntries,
+	type CompactionSettings,
+	type SettingsManager,
 	type AgentSession,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
@@ -75,4 +78,14 @@ export async function saveConfig(file: "settings.json", original: string, conten
 	const parsed: unknown = JSON.parse(content);
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("设置必须是 JSON 对象。");
 	await replaceConfigFile(path.join(getAgentDir(), file), original, content);
+}
+
+export async function saveCompactionTokens(manager: SettingsManager, { reserveTokens, keepRecentTokens }: Pick<typeof DEFAULT_COMPACTION_SETTINGS, "reserveTokens" | "keepRecentTokens">): Promise<void> {
+	const current = { ...DEFAULT_COMPACTION_SETTINGS, ...manager.getGlobalSettings().compaction };
+	if (reserveTokens === current.reserveTokens && keepRecentTokens === current.keepRecentTokens) return;
+	const original = await readConfig("settings.json");
+	const config: { compaction?: CompactionSettings } = JSON.parse(original);
+	config.compaction = { ...config.compaction, reserveTokens, keepRecentTokens };
+	await saveConfig("settings.json", original, JSON.stringify(config, null, 2) + "\n");
+	await manager.reload();
 }

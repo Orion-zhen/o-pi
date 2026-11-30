@@ -11,7 +11,7 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 	test.beforeEach(async ({ workspace: { agentDir } }) => {
 		await mkdir(path.join(agentDir, "agents"), { recursive: true });
 		await writeFile(path.join(agentDir, "agents", "proxy-scout.md"), "---\nname: proxy-scout\ndescription: 代理验证\ntools: proxy_socket\nauto_confirm: true\nretries: 0\n---\n完成任务。\n");
-		await writeFile(path.join(agentDir, "configs", "subagent.jsonc"), '{"timeout_ms":15000,"retries":0}');
+		await writeFile(path.join(agentDir, "configs", "subagent.jsonc"), '{"timeout_seconds":15,"retries":0}');
 		model = await startModelServer((request) => {
 			const text = JSON.stringify(request.messages.findLast((message) => message.role === "user")?.content);
 			if (text.includes("系统代理子任务取消")) return { text: "", intervalMs: 50, chunks: Array.from({ length: 200 }, () => "子任务处理中") };

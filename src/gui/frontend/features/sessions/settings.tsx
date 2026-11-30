@@ -6,6 +6,7 @@ import { Switch } from "@/ui/switch.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { Label } from "@/ui/label.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
+import { SettingsNumber } from "@/forms/number.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { SettingsRow, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
@@ -86,7 +87,13 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 			<SettingsSection title="图片处理"><div className="settings-fields">{toggles([["autoResize", "自动缩放图片"], ["blockImages", "阻止图片发送"]])}</div></SettingsSection>
 			<SettingsSection title="会话维护">
 				<div className="settings-fields">
-				{toggles([["compaction", "自动压缩"], ["retry", "自动重试"]])}
+				{toggles([["compaction", "自动压缩"]])}
+				{([["reserveTokens", "压缩触发阈值（剩余量）"], ["keepRecentTokens", "保留近期对话"]] as const).map(([key, label]) =>
+					<SettingsRow key={key} label={label}>
+						<SettingsNumber label={label} value={settings[key]} min={0} max={Number.MAX_SAFE_INTEGER} step={1} unit="token" disabled={blocked}
+							change={(value) => change({ ...settings, [key]: value })} />
+					</SettingsRow>)}
+				{toggles([["retry", "自动重试"]])}
 				<SettingsRow label="缓存保温" layout="choice">
 					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label="缓存保温" value={settings.cacheWarming} disabled={blocked}
 						onValueChange={(value) => change({ ...settings, cacheWarming: value as GuiSnapshot["settings"]["cacheWarming"] })}>

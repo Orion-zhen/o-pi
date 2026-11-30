@@ -26,7 +26,21 @@ export function sshProjectResources(session: SshSession, paths: typeof path) {
 		return files;
 	}
 
+	function toolNames(value: unknown): string[] {
+		if (!Array.isArray(value) || !value.every((name): name is string => typeof name === "string")) throw new Error("Invalid SSH project tool defaults");
+		return value;
+	}
+
 	return {
+		async readToolDefaults() {
+			const { bytes } = await session.collect(["project-tool-defaults"], PROJECT_RESOURCE_MAX_BYTES);
+			const entries: unknown = JSON.parse(bytes.toString());
+			return entries === null ? undefined : toolNames(entries);
+		},
+		async saveToolDefaults(tools: readonly string[]) {
+			const { bytes } = await session.collect(["save-project-tool-defaults", tools], PROJECT_RESOURCE_MAX_BYTES);
+			return toolNames(JSON.parse(bytes.toString()));
+		},
 		instructions: () => texts("project-instructions"),
 		skillHeaders: () => texts("skill-headers"),
 		async readSkill(file: string): Promise<Buffer> {

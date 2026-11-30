@@ -48,7 +48,7 @@ async function* scanSkills(root: string, dir: string, matcher: ignore.Ignore): A
 
 export async function readProjectSkill(file: string): Promise<Buffer> {
 	if (await realpath(file) !== file) throw new Error(`Project skill path changed: ${file}`);
-	return readProjectResource(file);
+	return (await readProjectResource(file)).bytes;
 }
 
 async function skillHeader(file: string): Promise<ProjectText> {

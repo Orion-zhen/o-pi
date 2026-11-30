@@ -5,7 +5,7 @@ interface RawSubagentConfig {
 	default_model: string | null;
 	max_parallel_tasks: number;
 	max_concurrency: number;
-	timeout_ms: number;
+	timeout_seconds: number;
 	retries: number;
 	retry_delay_ms: number;
 	retry_on_empty_output: boolean;
@@ -30,7 +30,7 @@ export async function loadSubagentConfig(projectCwd: string | undefined): Promis
 		...(raw.default_model === null ? {} : { defaultModel: raw.default_model.trim() }),
 		maxParallelTasks: raw.max_parallel_tasks,
 		maxConcurrency: raw.max_concurrency,
-		timeoutMs: raw.timeout_ms,
+		timeoutSeconds: raw.timeout_seconds,
 		retries: raw.retries,
 		retryDelayMs: raw.retry_delay_ms,
 		retryOnEmptyOutput: raw.retry_on_empty_output,

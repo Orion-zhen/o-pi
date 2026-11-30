@@ -52,7 +52,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 		const { tools } = readDefaultJsoncConfigSync<{ tools: { shell: { facts: object } } }>(CONFIG_DEFINITIONS.approvalGate);
 		await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), JSON.stringify({
-			enabled: true, ai_review: { enabled: false }, ui: { timeout_ms: 0 },
+			enabled: true, ai_review: { enabled: false }, ui: { timeout_seconds: 0 },
 			tools: { shell: { default_action: "ask", facts: Object.fromEntries(Object.keys(tools.shell.facts).map(id => [id, false])) } },
 		}));
 		await storeSession({ cwd, agentDir, provider: "gui-test", name: "项目 A 历史" });

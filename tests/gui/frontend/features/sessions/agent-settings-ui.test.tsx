@@ -20,7 +20,7 @@ beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 });
 const settings: ComponentProps<typeof AgentSettings>["settings"] = {
-	cacheWarming: "idle", compaction: true, retry: true, steering: "one-at-a-time", followUp: "one-at-a-time", autoResize: true, blockImages: false,
+	cacheWarming: "idle", compaction: true, reserveTokens: 16384, keepRecentTokens: 20000, retry: true, steering: "one-at-a-time", followUp: "one-at-a-time", autoResize: true, blockImages: false,
 };
 const onDirty = vi.fn();
 function View({ send, query, current = settings }: Pick<ComponentProps<typeof AgentSettings>, "send" | "query"> & { current?: typeof settings }) {

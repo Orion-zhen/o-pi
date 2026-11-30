@@ -76,7 +76,8 @@ export type Request =
 	| [op: "git-revision"]
 	| [op: "worktree-git", args: string[]]
 	| [op: "which", command: string]
-	| [op: "trust-resources"]
+	| [op: "project-tool-defaults" | "trust-resources"]
+	| [op: "save-project-tool-defaults", tools: readonly string[]]
 	| [op: "environment", names: readonly string[]]
 	| [op: "shell-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
 	| [op: "bash", command: string];

@@ -41,7 +41,7 @@ export interface SubagentConfig {
 	defaultModel?: string;
 	maxParallelTasks: number;
 	maxConcurrency: number;
-	timeoutMs: number;
+	timeoutSeconds: number;
 	retries: number;
 	retryDelayMs: number;
 	retryOnEmptyOutput: boolean;
@@ -62,7 +62,7 @@ export interface AgentDefinition {
 	fork: boolean;
 	model?: string;
 	tools: string[];
-	timeoutMs?: number;
+	timeoutSeconds?: number;
 	retries?: number;
 	autoConfirm?: boolean;
 	source: SubagentSource;

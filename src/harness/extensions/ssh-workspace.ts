@@ -4,7 +4,7 @@ import { bindFileWorkspace } from "../file-tools/pi/workspace.ts";
 import { LocalFileTools } from "../file-tools/pi/local-tools.ts";
 import { resolveShellSkillPaths } from "../shell-runtime/skill-paths.ts";
 import { directoryInstruction, formatProjectContext } from "../system-prompt/project-context.ts";
-import { isSshSessionCwd } from "../ssh/session-cwd.ts";
+import { isSshSessionCwd, isTrustedSshProject } from "../ssh/session-cwd.ts";
 import { SSH_TARGET_SYNTAX } from "../ssh/target.ts";
 import type { SshWorkspace } from "../ssh/workspace.ts";
 import { SshFileRoutes } from "../ssh/file-routes.ts";
@@ -46,7 +46,11 @@ export function createSshSession(workspace: SshWorkspace, localState: string, op
 			}
 		},
 	};
-	return { ...agents, prompt, workspace, templates: () => new SshPromptTemplates(workspace, localState), bind: (pi: ExtensionAPI) => bindSshWorkspace(pi, workspace, localState, skills !== "off", project) };
+	return {
+		...agents, prompt, workspace, isProjectTrusted: isTrustedSshProject.bind(null, localState),
+		templates: () => new SshPromptTemplates(workspace, localState),
+		bind: (pi: ExtensionAPI) => bindSshWorkspace(pi, workspace, localState, skills !== "off", project),
+	};
 }
 
 export type SshExtensionSession = ReturnType<typeof createSshSession>;
@@ -60,7 +64,7 @@ function bindSshWorkspace(pi: ExtensionAPI, workspace: SshWorkspace, localState:
 	const skills = { paths: workspace.paths, realpathExisting: workspace.realpathExisting, projectId: project?.id };
 	if (project) {
 		pi.on("resources_discover", async (_event, ctx) => {
-			if (!isSshSessionCwd(ctx.cwd, localState) || !ctx.isProjectTrusted()) return;
+			if (!isTrustedSshProject(localState, ctx)) return;
 			const existing = new Set(pi.getCommands().filter(c => c.source === "skill" && !project.isIndexFile(c.sourceInfo.path)).map(c => c.name.slice("skill:".length)));
 			return { skillPaths: await project.discover(existing, message => ctx.ui.notify(message, "warning")) };
 		});

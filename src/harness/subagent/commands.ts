@@ -33,7 +33,7 @@ export async function querySubagentConfigSummary(projectCwd: string | undefined)
 	return [
 		`max_parallel_tasks: ${config.maxParallelTasks}`,
 		`max_concurrency: ${config.maxConcurrency}`,
-		`timeout_ms: ${config.timeoutMs}`,
+		`timeout_seconds: ${config.timeoutSeconds}`,
 		`max_inline_output_tokens: ${config.maxInlineOutputTokens}`,
 		`max_handoff_tokens: ${config.maxHandoffTokens}`,
 		`allow_project_agents: ${config.allowProjectAgents}`,

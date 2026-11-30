@@ -13,6 +13,7 @@ import { resolveAgentCwd } from "../harness/subagent/cwd.ts";
 import { writeAgentResult } from "../harness/subagent/persist.ts";
 import { loadWorkspaceInstructions } from "../harness/system-prompt/project-context.ts";
 import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
+import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tool-defaults/project.ts";
 import type { Request, Value } from "./protocol.ts";
 import { workspaceFiles } from "./file-service.ts";
 import { shellEnvironmentData, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
@@ -48,6 +49,12 @@ export function openWorkspace(input: string): BoundWorkspace {
 		}
 		switch (request[0]) {
 			case "files": return json(await files.handle(request[1], signal, record));
+			case "project-tool-defaults": return json((await readProjectToolDefaults(root)) ?? null);
+			case "save-project-tool-defaults": {
+				const tools = request[1];
+				if (!Array.isArray(tools) || !tools.every(name => typeof name === "string")) throw new Error("Invalid tool selection");
+				return json(await saveProjectToolDefaults(root, tools, signal));
+			}
 			case "project-instructions": return resources(loadWorkspaceInstructions(root));
 			case "skill-headers": return resources(projectSkillHeaders(root));
 			case "prompt-templates": return resources(projectPromptTemplates(root, request[1]));

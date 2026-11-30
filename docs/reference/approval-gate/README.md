@@ -66,7 +66,7 @@ TUI 的方向键选择操作，PageUp/PageDown 浏览内容，Enter 确认，Esc
 | 字段 | 含义 |
 | --- | --- |
 | `enabled` | 总开关 |
-| `ui.timeout_ms` | 确认超时，0 表示不限时 |
+| `ui.timeout_seconds` | 审批超时，单位为秒，0 表示不超时 |
 | `ui.non_interactive` | 无界面时 block 或 allow，默认 block |
 | `ai_review.enabled` | AI 辅助审批，默认关闭。只在 GUI 或 TUI 弹窗中运行，RPC 和无界面调用沿用原策略 |
 | `ai_review.model` | `null` 使用当前会话模型，也可指定 `provider/model` |
@@ -98,7 +98,7 @@ TUI 的方向键选择操作，PageUp/PageDown 浏览内容，Enter 确认，Esc
 { "ai_review": { "enabled": true } }
 ```
 
-审批开始时并行请求模型。默认只展示建议，仍按 `ui.timeout_ms` 等待用户决定。若 `auto_apply_seconds` 为正数，且在超时前收到有效建议，宿主会用自动采纳倒计时替换原期限。GUI 会话在后台或弹窗尚未显示时，倒计时也会生效。手动选择立即终止 AI 审批。
+审批开始时并行请求模型。默认只展示建议，仍按 `ui.timeout_seconds` 等待用户决定。若 `auto_apply_seconds` 为正数，且在超时前收到有效建议，宿主会用自动采纳倒计时替换原期限。GUI 会话在后台或弹窗尚未显示时，倒计时也会生效。手动选择立即终止 AI 审批。
 
 若 Shell 分析用到了非空的敏感环境变量，或 webfetch 对查询参数做了脱敏，审批器直接等待人工决定，不读取历史或请求评审模型。模型不可用、上下文超限、回复格式不符或理由为空白时也保留原期限。
 
