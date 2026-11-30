@@ -1,6 +1,6 @@
 import { arr, bool, int, lit, nul, oneOf, opt, str, union, type Static } from "@earendil-works/pi-schema";
 import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
-import { CODEX_SPEEDS } from "../../../harness/codex-speed/state.ts";
+import { CODEX_SPEEDS } from "../../../harness/codex-speed/types.ts";
 import type { UsageResetOutcome } from "../../../harness/usage/types.ts";
 import { moduleConfigId, object, short, text } from "./schema.ts";
 import { TOOL_PRESETS } from "../../../harness/tool-defaults/types.ts";

@@ -1,7 +1,7 @@
 import type { PromptFileSelection } from "../../system-prompt/project-context.ts";
 import type { ConfigDefinition } from "../../config/loader.ts";
 import type path from "node:path";
-import type { ProjectResourceRequest } from "../../../remote-worker/protocol.ts";
+import type { ProjectResourceRequest } from "../protocol.ts";
 import { PROJECT_RESOURCE_MAX_BYTES, type ProjectText } from "../../project-resources/text.ts";
 import type { SshSession } from "./session.ts";
 import { readRemoteAbsolutePath } from "./path.ts";

@@ -1,6 +1,6 @@
 import type { Attention } from "../../../harness/notification/attention.ts";
 import type { StatsSnapshot } from "../../../harness/stats/types.ts";
-import type { LiveTelemetryReport } from "../../../harness/telemetry/report/live.ts";
+import type { LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
 import type { GuiConfigDocument } from "../config/preferences.ts";
 import type { GuiOfflineHistory, GuiSessionActivity, GuiSessionTab, GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo, GuiDialog, GuiNotice, GuiPanel } from "./state.ts";
 

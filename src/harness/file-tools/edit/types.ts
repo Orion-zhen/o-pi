@@ -1,12 +1,9 @@
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../lsp/types.ts";
-import type { MutationLineRange } from "../shared/mutation-diagnostics.ts";
 
 import type { Static } from "typebox";
 import type { editParameters } from "./schema.ts";
 
 export type EditReplacement = EditParams["edits"][number];
-
-export type EditLineRange = MutationLineRange;
 
 export interface EditMatchHint {
 	line: number;

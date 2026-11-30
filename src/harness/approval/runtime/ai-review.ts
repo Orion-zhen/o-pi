@@ -1,5 +1,5 @@
-export interface ReviewOpinion { decision: "allow" | "deny"; reason: string }
-export type ReviewState = { kind: "running" } | { kind: "unavailable"; retryable: boolean } | ({ kind: "ready"; start: number; end: number | null } & ReviewOpinion);
+import type { ReviewOpinion, ReviewState } from "../dialog-types.ts";
+
 export type ReviewPlan = "unavailable" | { delay: number; run(signal: AbortSignal): Promise<ReviewOpinion> };
 
 /** 每个弹窗只有一个到期动作：结束人工等待，或采纳已经返回的建议。 */

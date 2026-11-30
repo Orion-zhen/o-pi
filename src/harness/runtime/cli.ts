@@ -1,19 +1,12 @@
 import "./environment.ts";
 import { EventEmitter } from "node:events";
-import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { applyAgentDirArg } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/cli/agent-dir-arg.js";
-import type { ExtensionProfile } from "../extensions/index.ts";
+import type { CliExtensions } from "../ssh/cli.ts";
 import { SSH_TARGET_SYNTAX } from "../ssh/target.ts";
-import type { SshWorkspace } from "../ssh/workspace.ts";
-import type { ProjectSkillIndex } from "../skill-context/types.ts";
 
-export type CliSshWorkspace = Pick<SshWorkspace, "host" | "root" | "worktreeGit"> & { project?: ProjectSkillIndex | undefined };
-
-export type LoadExtensions = (profile: ExtensionProfile, display?: CliSshWorkspace) => Promise<InlineExtension[]>;
-
-const loadHarnessExtensions: LoadExtensions = async profile => (await import("../extensions/index.ts")).createHarnessExtensions(profile);
-
-export async function runPiCli(loadExtensions = loadHarnessExtensions): Promise<void> {
+export async function runPiCli(extensions: CliExtensions = {
+	load: async profile => (await import("../extensions/index.ts")).createHarnessExtensions(profile),
+}): Promise<void> {
 	EventEmitter.defaultMaxListeners = 20;
 	process.emitWarning = () => {};
 	const profile = applyAgentDirArg(process.argv.slice(2));
@@ -36,12 +29,12 @@ export async function runPiCli(loadExtensions = loadHarnessExtensions): Promise<
 	if (ssh !== undefined && !parsed.help && parsed.listModels === undefined) {
 		try {
 			const { runSshCli } = await import("../ssh/cli.ts");
-			await runSshCli(args, parsed, ssh, loadExtensions);
+			await runSshCli(args, parsed, ssh, extensions);
 		} catch (error) {
 			console.error(error instanceof Error ? error.message : error);
 			process.exitCode = 1;
 		}
 		return;
 	}
-	await main(args, { extensionFactories: parsed.noExtensions ? [] : await loadExtensions({ startup: parsed }) });
+	await main(args, { extensionFactories: parsed.noExtensions ? [] : await extensions.load({ startup: parsed }) });
 }

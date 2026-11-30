@@ -1,5 +1,5 @@
 import type { ContextUsage, ThemeColor } from "@earendil-works/pi-coding-agent";
-import type { CodexSpeed } from "../../harness/codex-speed/state.ts";
+import type { CodexSpeed } from "../../harness/codex-speed/types.ts";
 
 /** TUI 状态图标来源。 */
 export type TuiIconMode = "unicode" | "ascii" | "nerd";

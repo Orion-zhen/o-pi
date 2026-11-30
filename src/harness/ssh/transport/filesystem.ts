@@ -1,7 +1,7 @@
 import { NativeFileSystemError, type NativeDirectoryEntry, type NativeOperationOptions, type NativePathKind } from "../../filesystem/contracts/native.ts";
 import { nativeSystemErrorCode } from "../../filesystem/kernel/native-error.ts";
 import { hasPathSeparator } from "../../filesystem/kernel/access-policy.ts";
-import type { PreviewFileStat } from "../../../remote-worker/protocol.ts";
+import type { PreviewFileStat } from "../protocol.ts";
 import { RemoteOperationError, type SshSession } from "./session.ts";
 import { readRemoteAbsolutePath } from "./path.ts";
 

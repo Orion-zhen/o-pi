@@ -6,7 +6,7 @@ import { localFileRoutes } from "../file-tools/pi/workspace.ts";
 import { prepareLocalShell } from "../shell-tools/local.ts";
 import { localLspCommands, lspManager } from "../lsp/index.ts";
 import { bindWorkspaceTools, type WorkspaceTools } from "./workspace-tools.ts";
-import { sessionMcpConfig, type WorkspaceMcp } from "./mcp.ts";
+import { sessionMcpConfig, type WorkspaceMcp } from "../workspace/mcp.ts";
 import projectSkills from "./project-skills.ts";
 import { localAgentWorkspace, type AgentWorkspace } from "../subagent/workspace.ts";
 import { localAgentProject, type AgentProject } from "../subagent/agents.ts";

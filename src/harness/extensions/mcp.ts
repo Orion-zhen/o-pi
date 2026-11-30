@@ -1,6 +1,6 @@
-import { createMcpExtension, getAgentDir, type ExtensionContext, type ExtensionFactory, type McpExtensionOptions, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import { createMcpExtension, type ExtensionFactory, type LoadedMcpConfig, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { mcpNamespace } from "@earendil-works/pi-mcp";
-import { loadMcpConfig } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
+import type { WorkspaceMcp } from "../workspace/mcp.ts";
 import { isSearchableTool, pendingMcpNamespaces } from "../tool-loadout/search.ts";
 
 /** 从实际开放的 MCP 工具生成摘要，不复制连接状态，也不解析上游提示词。 */
@@ -23,15 +23,11 @@ function serverSummary(tools: readonly ToolInfo[]): string {
 }
 
 /** 三端复用原生 MCP，仅接管发现入口和模型可见摘要。 */
-export interface WorkspaceMcp extends Omit<McpExtensionOptions, "loadConfig"> {
-	loadConfig(ctx: ExtensionContext): ReturnType<typeof sessionMcpConfig> | Promise<ReturnType<typeof sessionMcpConfig>>;
-}
-
 export function createModeMcpExtension(options: WorkspaceMcp): ExtensionFactory {
 	return (pi) => {
 		// 首轮不会等间接工具连接。记录配置中仍未发布工具的服务，搜索时由 SDK 等待。
 		const undiscovered = new Set<string>();
-		let loaded: ReturnType<typeof sessionMcpConfig>;
+		let loaded: LoadedMcpConfig;
 		pi.on("session_start", async (_event, ctx) => {
 			try { loaded = await options.loadConfig(ctx); }
 			catch (error) { loaded = { servers: [], errors: [String(error)] }; }
@@ -72,8 +68,4 @@ export function createModeMcpExtension(options: WorkspaceMcp): ExtensionFactory 
 			else delete event.systemPromptOptions.sections.mcp_servers;
 		});
 	};
-}
-
-export function sessionMcpConfig(ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">, projectTrusted = ctx.isProjectTrusted()) {
-	return loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted });
 }

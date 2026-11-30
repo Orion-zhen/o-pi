@@ -111,6 +111,11 @@ export interface LspDiagnosticItem {
 	source?: string;
 }
 
+export interface MutationLineRange {
+	startLine: number;
+	endLine: number;
+}
+
 export type LspErrorDiagnostic = LspDiagnosticItem & { severity: "error" };
 
 /** 写入/编辑后返回的诊断摘要。 */

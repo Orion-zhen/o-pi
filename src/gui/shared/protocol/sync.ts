@@ -1,4 +1,5 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { Attention } from "../../../harness/notification/attention.ts";
 import { applyList, type ListPatch } from "./list-patch.ts";
 import type { GuiEvent } from "./events.ts";
 import type { GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo } from "./state.ts";
@@ -23,7 +24,7 @@ export type GuiWireEvent = Exclude<GuiEvent, { type: "stream" | "notification" }
 	| { type: "sessionsPatch"; value: ListPatch<GuiSessionInfo> }
 	| { type: "workspacesPatch"; value: ListPatch<GuiWorkspaceInfo> };
 export interface GuiFrame { kind: "frame"; id: number; events: GuiWireEvent[] }
-export type GuiDelivery = GuiFrame | { kind: "notification"; value: import("../../../harness/notification/attention.ts").Attention };
+export type GuiDelivery = GuiFrame | { kind: "notification"; value: Attention };
 
 function tail<T>(before: T[], after: T[]): Tail<T> | undefined {
 	if (before === after) return undefined;

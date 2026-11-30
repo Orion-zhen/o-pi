@@ -3,7 +3,8 @@ import type { ExtensionUIDialogOptions, ExtensionUIContext } from "@earendil-wor
 import { RETRY_APPROVAL_REVIEW, type GuiApprovalContent, type GuiShellApproval, type GuiDialog, type GuiDialogContent, type GuiNotice } from "../../shared/protocol/state.ts";
 import type { DialogResponse } from "../../shared/protocol/actions.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
-import { ALLOW_ONCE, DENY_WITH_INSTRUCTION, answerForChoice, answerForReview, type ApprovalAnswer, type ApprovalChoice } from "../../../harness/approval/runtime/interaction.ts";
+import { ALLOW_ONCE, DENY_WITH_INSTRUCTION, type ApprovalChoice } from "../../../harness/approval/dialog-types.ts";
+import { answerForChoice, answerForReview, type ApprovalAnswer } from "../../../harness/approval/runtime/interaction.ts";
 import { approvalText, approvalTarget, approvalEnvironment, approvalItemReason, targetApprovalDetails } from "../../../harness/approval/presentation.ts";
 import type { ApprovalPresentationArgs } from "../../../harness/extensions/approval-gate.ts";
 import { DialogTiming } from "../../../harness/approval/runtime/ai-review.ts";

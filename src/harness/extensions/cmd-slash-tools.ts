@@ -1,7 +1,5 @@
-import {
-	type ToolSelectionItem,
-	ToolSelectionController,
-} from "../tool-defaults/controller.ts";
+import type { ToolSelectionItem } from "../tool-defaults/types.ts";
+import { ToolSelectionController } from "../tool-defaults/controller.ts";
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadAgentCatalog, type AgentProject } from "../subagent/agents.ts";

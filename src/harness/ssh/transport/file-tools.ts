@@ -9,7 +9,7 @@ import type { FileMutation } from "../../file-tools/pi/local-tools.ts";
 import type { FileCall } from "../../file-tools/pi/calls.ts";
 import type { FilesystemPathAccess } from "../../filesystem/contracts/access.ts";
 import type { FileToolsHostOpenOptions } from "../../file-tools/runtime/host.ts";
-import type { FileControlOperation, FileJsonOperation } from "../../../remote-worker/protocol.ts";
+import type { FileControlOperation, FileJsonOperation } from "../protocol.ts";
 import { fileResult } from "./file-results.ts";
 import type { SshSession } from "./session.ts";
 

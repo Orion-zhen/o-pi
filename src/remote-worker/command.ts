@@ -8,7 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { runCapturedShell } from "../harness/shell-tools/captured-command.ts";
 import { modelShellEnvironment } from "./environment.ts";
 import { stopProcessGroup } from "./process-group.ts";
-import type { ModelShellRequest } from "./protocol.ts";
+import type { ModelShellRequest } from "../harness/ssh/protocol.ts";
 import type { Reply } from "./stdio.ts";
 
 /** 手动 Bash 等待每块输出写入 SSH，避免慢连接积压。 */

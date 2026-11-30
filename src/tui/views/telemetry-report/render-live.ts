@@ -1,7 +1,6 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-import type { CandidateRankingStatistics, GrepReport, SourceContributionStatistics, ToolStatistics } from "../../../harness/telemetry/report/types.ts";
-import type { LiveTelemetryReport } from "../../../harness/telemetry/report/live.ts";
+import type { CandidateRankingStatistics, GrepReport, SourceContributionStatistics, ToolStatistics, LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
 
 const WIDE_WIDTH = 76;
 

@@ -4,8 +4,7 @@ import { mcpNamespace, parseJsonRpcMessage, type JsonRpcMessage, type McpTranspo
 import { DEFAULT_MAX_MESSAGE_BYTES, TransportEvents } from "../../../../node_modules/@earendil-works/pi-mcp/dist/transports/transport.js";
 import { createDefaultTransport } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
 import { updateMcpServerConfig } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
-import { sessionMcpConfig, type WorkspaceMcp } from "../../extensions/mcp.ts";
-import type { McpCatalog } from "../../workspace/mcp.ts";
+import { sessionMcpConfig, type McpCatalog, type WorkspaceMcp } from "../../workspace/mcp.ts";
 import type { SshSession } from "./session.ts";
 
 /** 只转发 SDK 消息。worker 按服务名在工作区创建真正的传输。 */

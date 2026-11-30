@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CODEX_SPEED_CHANGED, CODEX_SPEEDS, getCodexSpeed, isCodexSpeed, setCodexSpeed } from "../codex-speed/state.ts";
+import { CODEX_SPEED_CHANGED, getCodexSpeed, setCodexSpeed } from "../codex-speed/state.ts";
+import { CODEX_SPEEDS, isCodexSpeed } from "../codex-speed/types.ts";
 
 export default function codexSpeedExtension(pi: ExtensionAPI): void {
 	pi.registerCommand("codex-speed", {

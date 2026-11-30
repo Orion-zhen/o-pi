@@ -1,17 +1,10 @@
-import type { ReviewOpinion, ReviewPlan } from "./ai-review.ts";
+import type { ReviewPlan } from "./ai-review.ts";
+import { ALLOW_ONCE, ALLOW_SESSION, APPROVAL_OPTIONS, DENY, DENY_WITH_INSTRUCTION, type ApprovalOptions, type ReviewOpinion } from "../dialog-types.ts";
 import type { Askpass } from "../../shell-tools/runtime/askpass.ts";
 import type { SessionApprovalStore } from "../rules/store.ts";
 import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
 
-export const ALLOW_ONCE = "Allow once";
-export const ALLOW_SESSION = "Allow for session";
-const DENY = "Deny";
-export const DENY_WITH_INSTRUCTION = "Deny with instruction";
 const USER_DENIED_REASON = "User denied this tool call.";
-
-const APPROVAL_OPTIONS = [ALLOW_ONCE, ALLOW_SESSION, DENY, DENY_WITH_INSTRUCTION] as const;
-export type ApprovalChoice = (typeof APPROVAL_OPTIONS)[number];
-export type ApprovalOptions = readonly [ApprovalChoice, ...ApprovalChoice[]];
 
 export interface ApprovalDialogOptions {
 	timeout?: number;

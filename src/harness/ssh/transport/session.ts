@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { Request, RequestFrame, SessionRequest } from "../../../remote-worker/protocol.ts";
+import type { Request, RequestFrame, SessionRequest } from "../protocol.ts";
 import type { SshTarget } from "../target.ts";
 import { sshProgram } from "../program.ts";
 

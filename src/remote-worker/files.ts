@@ -4,7 +4,7 @@ import paths from "node:path";
 import { previewFileStat, previewOpenFlags } from "../harness/filesystem/platform/node/preview-file.ts";
 import { resolveNativeInputPath } from "../harness/filesystem/kernel/access-policy.ts";
 import type { NativeDirectoryEntry } from "../harness/filesystem/contracts/native.ts";
-import { ATTACHMENT_MAX_BYTES, type PreviewFileStat } from "./protocol.ts";
+import { ATTACHMENT_MAX_BYTES, type PreviewFileStat } from "../harness/ssh/protocol.ts";
 
 type Output = (bytes: Buffer) => Promise<void>;
 

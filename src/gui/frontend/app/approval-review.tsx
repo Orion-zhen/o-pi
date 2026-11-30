@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { Bot, Plus, RotateCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import type { ReviewState } from "../../../harness/approval/runtime/ai-review.ts";
+import type { ReviewState } from "../../../harness/approval/dialog-types.ts";
 import { RETRY_APPROVAL_REVIEW, type GuiApprovalContent } from "../../shared/protocol/state.ts";
 import type { ResponseControls } from "./approval-actions.tsx";
 import { Button } from "@/ui/button.tsx";

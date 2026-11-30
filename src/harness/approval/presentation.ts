@@ -1,5 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { answerForChoice, DENY_WITH_INSTRUCTION, type ApprovalAnswer, type ApprovalDialogOptions } from "./runtime/interaction.ts";
+import { DENY_WITH_INSTRUCTION, type ApprovalVariable } from "./dialog-types.ts";
+import { answerForChoice, type ApprovalAnswer, type ApprovalDialogOptions } from "./runtime/interaction.ts";
 import type { ShellFactEvaluation } from "./rules/shell-facts.ts";
 import { stripTerminalSequences } from "../presentation/terminal-text.ts";
 import type { ApprovalDecision, ApprovalRequest, ApprovalUnit, ShellApprovalRequest, SingleTargetRequest, TargetApprovalDetails } from "./types.ts";
@@ -91,8 +92,6 @@ export function approvalTarget(request: ShellApprovalRequest, unit: ApprovalUnit
 	if (!reveal && hasSensitiveEnvironment(request)) return approvalText(unit.source ?? request.detail.command);
 	return approvalText(unit.target.kind === "path-suffix" ? `<unknown-dir>/${unit.target.value}` : unit.target.value);
 }
-
-export type ApprovalVariable = { name: string } & ({ kind: "value"; value: string } | { kind: "hidden" | "unset" });
 
 export function approvalEnvironment(environment: ShellApprovalRequest["detail"]["environment"], reveal: boolean): ApprovalVariable[] {
 	const secrets = reveal ? [] : sensitiveValues(environment);

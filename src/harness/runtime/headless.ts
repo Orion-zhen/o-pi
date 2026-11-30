@@ -1,3 +1,3 @@
-import { runChildProcess } from "./invocation.ts";
+import { runChildProcess } from "./child-entry.ts";
 
 await runChildProcess();

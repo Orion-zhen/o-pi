@@ -17,7 +17,7 @@ import { writeAgentResult } from "../harness/subagent/persist.ts";
 import { workspacePromptFiles } from "../harness/system-prompt/project-context.ts";
 import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
 import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tool-defaults/project.ts";
-import type { Request, Value } from "./protocol.ts";
+import type { Request, Value } from "../harness/ssh/protocol.ts";
 import { workspaceMcp } from "./mcp.ts";
 import { workspaceFiles } from "./file-service.ts";
 import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ReviewOpinion } from "../../../../src/harness/approval/runtime/ai-review.ts";
+import type { ReviewOpinion } from "../../../../src/harness/approval/dialog-types.ts";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
 import type { SingleTargetRequest } from "../../../../src/harness/approval/types.ts";
 

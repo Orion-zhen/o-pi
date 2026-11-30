@@ -1,16 +1,16 @@
 import type { JsonRpcMessage } from "@earendil-works/pi-mcp";
-import type { FileToolsConfig } from "../harness/file-tools/config.ts";
-import type { FileCall } from "../harness/file-tools/pi/calls.ts";
-import type { ObservationEntry } from "../harness/file-tools/runtime/observation-store.ts";
-import type { FilesystemPathAccess } from "../harness/filesystem/contracts/access.ts";
-import type { LspQuery } from "../harness/lsp/report.ts";
-import type { LspConfigResult } from "../harness/lsp/types.ts";
-import type { ShellName } from "../harness/shell-tools/runtime/platform.ts";
-import type { ShellLimits } from "../harness/shell-tools/runtime/config.ts";
-import type { ShellSessionMetadata } from "../harness/shell-tools/runtime/environment.ts";
-import type { UnpersistedSubagentRunResult } from "../harness/subagent/types.ts";
-import type { PromptFileSelection } from "../harness/system-prompt/project-context.ts";
-import type { GitRevision } from "../harness/telemetry/types.ts";
+import type { FileToolsConfig } from "../file-tools/config.ts";
+import type { FileCall } from "../file-tools/pi/calls.ts";
+import type { ObservationEntry } from "../file-tools/runtime/observation-store.ts";
+import type { FilesystemPathAccess } from "../filesystem/contracts/access.ts";
+import type { LspQuery } from "../lsp/report.ts";
+import type { LspConfigResult } from "../lsp/types.ts";
+import type { ShellName } from "../shell-tools/runtime/platform.ts";
+import type { ShellLimits } from "../shell-tools/runtime/config.ts";
+import type { ShellSessionMetadata } from "../shell-tools/runtime/environment.ts";
+import type { UnpersistedSubagentRunResult } from "../subagent/types.ts";
+import type { PromptFileSelection } from "../system-prompt/project-context.ts";
+import type { GitRevision } from "../telemetry/types.ts";
 
 export const ATTACHMENT_MAX_BYTES = 32 * 1024 * 1024;
 export interface PreviewFileStat {

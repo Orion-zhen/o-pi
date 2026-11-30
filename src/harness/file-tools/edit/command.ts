@@ -5,7 +5,7 @@ import { decodeText } from "../../filesystem/services/text.ts";
 import type { FileRef, TargetRef } from "../../filesystem/contracts/path.ts";
 import { FileSystemError, type FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
-import type { LspMutationBaseline as DiagnosticSnapshot } from "../../lsp/types.ts";
+import type { LspMutationBaseline as DiagnosticSnapshot, MutationLineRange } from "../../lsp/types.ts";
 import {
 	captureMutationDiagnostics,
 	collectMutationDiagnostics,
@@ -14,7 +14,7 @@ import {
 import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from "../shared/result.ts";
 import { normalizeDiffText, type TextDiffGenerator } from "../shared/text-diff.ts";
 import { validateReplacements } from "./validation.ts";
-import type { EditLineRange, EditParams, EditPreviewSuccess, EditReplacement, EditSuccess } from "./types.ts";
+import type { EditParams, EditPreviewSuccess, EditReplacement, EditSuccess } from "./types.ts";
 
 const encoder = new TextEncoder();
 const UTF8_BOM = new Uint8Array([0xef, 0xbb, 0xbf]);
@@ -22,7 +22,7 @@ const UTF8_BOM = new Uint8Array([0xef, 0xbb, 0xbf]);
 interface EditedContent {
 	readonly file: TextContent;
 	readonly updatedText: string;
-	readonly changedRanges: readonly EditLineRange[];
+	readonly changedRanges: readonly MutationLineRange[];
 	readonly preview: EditPreviewSuccess;
 }
 
@@ -193,11 +193,11 @@ function applyReplacements(
 	replacements: readonly EditReplacement[],
 	path: string,
 	hintLimit: number,
-): ToolOutcome<{ text: string; replacements: number; changedRanges: readonly EditLineRange[] }> {
+): ToolOutcome<{ text: string; replacements: number; changedRanges: readonly MutationLineRange[] }> {
 	const matches = validateReplacements(text, replacements, path, hintLimit);
 	if (isFailed(matches)) return matches;
 	const outputChunks: string[] = [];
-	const changedRanges: EditLineRange[] = [];
+	const changedRanges: MutationLineRange[] = [];
 	let cursor = 0;
 	let outputLine = 1;
 	for (const match of matches) {
@@ -245,7 +245,7 @@ function countLineFeeds(text: string): number {
 	return count;
 }
 
-function appendChangedRange(ranges: EditLineRange[], startLine: number, endLine: number): void {
+function appendChangedRange(ranges: MutationLineRange[], startLine: number, endLine: number): void {
 	const previous = ranges.at(-1);
 	if (previous === undefined || startLine > previous.endLine + 1) {
 		ranges.push({ startLine, endLine });

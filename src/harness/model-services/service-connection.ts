@@ -3,13 +3,6 @@ import { configObject, type ConfigObject } from "./document.ts";
 
 export const serviceConnectionTimeoutMs = 8_000;
 
-export interface ServiceConnectionCheck {
-	status: "connected" | "catalog" | "auth-failed" | "invalid-address" | "network-error" | "timeout" | "server-error" | "rate-limited" | "unsupported" | "invalid-response" | "http-error";
-	httpStatus: number | null;
-	checkedAt: number;
-	latencyMs: number;
-}
-
 // 磁盘文档可能正待修复。候选查询只比较连接字段，认证仍取自已加载的会话。
 function connectionFields(config: ConfigObject | undefined) {
 	if (!config) return undefined;

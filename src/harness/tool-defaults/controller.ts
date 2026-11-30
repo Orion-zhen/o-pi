@@ -4,11 +4,7 @@ import { resolveToolDefaults } from "./initial.ts";
 import { toolEntries } from "./settings.ts";
 import type { ToolDefaults } from "./source.ts";
 import { needsToolSearch } from "../tool-loadout/search.ts";
-
-export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposure"> & (
-	| { available: true; enabled: boolean }
-	| { available: false; enabled: false }
-);
+import type { ToolSelectionItem } from "./types.ts";
 
 export class ToolSelectionController {
 	private baseline: string[] | undefined;

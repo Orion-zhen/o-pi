@@ -1,13 +1,8 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { isCodexSpeed, type CodexSpeed } from "./types.ts";
 
-export const CODEX_SPEEDS = ["normal", "fast", "ultrafast"] as const;
-export type CodexSpeed = typeof CODEX_SPEEDS[number];
 export const CODEX_SPEED_ENTRY = "codex-speed";
 export const CODEX_SPEED_CHANGED = "opi:codex-speed-changed";
-
-export function isCodexSpeed(value: unknown): value is CodexSpeed {
-	return CODEX_SPEEDS.some((speed) => speed === value);
-}
 
 /** 只读取当前分支，不为其他提供方应用速度偏好。 */
 export function getCodexSpeed(provider: string | undefined, branch: readonly SessionEntry[]): CodexSpeed | null {

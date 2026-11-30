@@ -1,14 +1,6 @@
 import type { TelemetryServiceSnapshot } from "../service.ts";
 import { aggregateTelemetry } from "./aggregate.ts";
-import type { TelemetryReport } from "./types.ts";
-
-export interface LiveTelemetryReport {
-	report: TelemetryReport;
-	run_id?: string;
-	session_id?: string;
-	enabled: boolean;
-	pending_calls: number;
-}
+import type { LiveTelemetryReport } from "./types.ts";
 
 /** Analyze the current collector snapshot with the same kernel as the offline report. */
 export function createLiveTelemetryReport(

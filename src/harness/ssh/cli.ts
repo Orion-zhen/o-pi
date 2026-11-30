@@ -5,7 +5,8 @@ import { isLocalPath, resolvePath } from "../../../node_modules/@earendil-works/
 import { registerPromptPreparation } from "../extensions/system-prompt.ts";
 import { createSshSession } from "./extension-session.ts";
 import { registerWorkspaceTools, WORKSPACE_TOOLS } from "../extensions/workspace-tools.ts";
-import type { LoadExtensions } from "../runtime/cli.ts";
+import type { ExtensionProfile } from "../extensions/index.ts";
+import type { ProjectSkillIndex } from "../skill-context/types.ts";
 import { createSessionToolSelection } from "../tool-defaults/initial.ts";
 import { stageCliFiles } from "./cli-files.ts";
 import { isSshSessionCwd } from "./session-cwd.ts";
@@ -32,27 +33,14 @@ function resolveHostArgs(args: string[], original: string): string[] {
 	return sdkArgs;
 }
 
-function sshTui(workspace: SshWorkspace, resumeFlags: string[]) {
-	let restoreOutput: (() => void) | undefined;
-	const extension: InlineExtension = { name: "ssh-input", factory(pi) {
-		let editor: ReturnType<typeof import("../../tui/editor/ssh-input.ts").installSshInput> | undefined;
-		pi.on("session_start", async (_event, ctx) => {
-			if (ctx.mode === "tui") editor = (await import("../../tui/editor/ssh-input.ts")).installSshInput(ctx.ui, workspace);
-		});
-		pi.on("input", event => editor?.input(event));
-		pi.on("session_shutdown", async (event, ctx) => {
-			editor?.dispose();
-			editor = undefined;
-			if (event.reason === "quit" && ctx.mode === "tui" && process.stdout.isTTY) {
-				const { bindSshResumeHint } = await import("../../tui/shell/ssh-resume.ts");
-				restoreOutput = bindSshResumeHint(ctx.sessionManager, `${workspace.host}:${workspace.root}`, resumeFlags);
-			}
-		});
-	} };
-	return { extension, dispose: () => restoreOutput?.() };
+export type CliSshWorkspace = Pick<SshWorkspace, "host" | "root" | "worktreeGit"> & { project?: ProjectSkillIndex | undefined };
+
+export interface CliExtensions {
+	load(profile: ExtensionProfile, display?: CliSshWorkspace): Promise<InlineExtension[]>;
+	bindSsh?(workspace: SshWorkspace, resumeFlags: string[]): { extension: InlineExtension; dispose(): void };
 }
 
-export async function runSshCli(args: string[], parsed: Args, value: string | boolean, loadExtensions: LoadExtensions): Promise<void> {
+export async function runSshCli(args: string[], parsed: Args, value: string | boolean, extensions: CliExtensions): Promise<void> {
 	if (typeof value !== "string") throw new Error(`Expected --ssh ${SSH_TARGET_SYNTAX}`);
 	if (parsed.fileArgs.length && parsed.mode === "rpc") throw new Error("@file arguments are not supported in RPC mode");
 	const original = process.cwd();
@@ -72,17 +60,17 @@ export async function runSshCli(args: string[], parsed: Args, value: string | bo
 					throw new Error("Session belongs to another workspace. Use --fork to start a branch here.");
 				}
 			}
-			await runWorkspaceSession(workspace, localState, sdkArgs, parsed, loadExtensions);
+			await runWorkspaceSession(workspace, localState, sdkArgs, parsed, extensions);
 		} finally { process.chdir(original); }
 	} finally {
 		await workspace.dispose();
 	}
 }
 
-async function runWorkspaceSession(workspace: SshWorkspace, localState: string, args: string[], parsed: Args, loadExtensions: LoadExtensions) {
+async function runWorkspaceSession(workspace: SshWorkspace, localState: string, args: string[], parsed: Args, extensions: CliExtensions) {
 	const skills = !parsed.noSkills ? "discover" : parsed.skills?.length ? "explicit" : "off";
 	const session = createSshSession(workspace, localState, { ...parsed, contextFiles: !parsed.noContextFiles, skills });
-	const tui = sshTui(workspace, parseArgs(args).resumeFlags);
+	const binding = extensions.bindSsh?.(workspace, parseArgs(args).resumeFlags);
 	const attachments = parsed.fileArgs.length ? await stageCliFiles(args, workspace) : undefined;
 	try {
 		let factories: InlineExtension[];
@@ -95,7 +83,7 @@ async function runWorkspaceSession(workspace: SshWorkspace, localState: string, 
 				bindSelection(pi, (_ctx, selection) => pi.setActiveTools(selection));
 			} }];
 		} else {
-			factories = await loadExtensions({ startup: parsed, workspace: session }, { ...workspace, project: session.project });
+			factories = await extensions.load({ startup: parsed, workspace: session }, { ...workspace, project: session.project });
 		}
 		if (attachments) factories.unshift(attachments.extension);
 		if (parsed.projectTrustOverride === undefined) {
@@ -115,10 +103,10 @@ async function runWorkspaceSession(workspace: SshWorkspace, localState: string, 
 				pi.on("session_shutdown", async (event, ctx) => { if (event.reason === "reload" && ctx.mode === "tui") await syncTrust(); });
 			} });
 		}
-		factories.push(tui.extension);
+		if (binding) factories.push(binding.extension);
 		await main(["--no-context-files", "--session-dir", localState, ...args], { extensionFactories: factories });
 	} finally {
-		tui.dispose();
+		binding?.dispose();
 		await attachments?.dispose();
 	}
 }

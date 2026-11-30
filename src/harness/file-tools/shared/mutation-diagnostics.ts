@@ -1,10 +1,5 @@
 import type { TargetRef } from "../../filesystem/contracts/path.ts";
-import type { LspMutationBaseline as DiagnosticSnapshot, LspDiagnosticsSummary as DiagnosticsSummary } from "../../lsp/types.ts";
-
-export interface MutationLineRange {
-	startLine: number;
-	endLine: number;
-}
+import type { LspMutationBaseline as DiagnosticSnapshot, LspDiagnosticsSummary as DiagnosticsSummary, MutationLineRange } from "../../lsp/types.ts";
 
 /** 所有文件 mutation 共用的尽力而为诊断生命周期。 */
 export interface MutationDiagnosticsSource {

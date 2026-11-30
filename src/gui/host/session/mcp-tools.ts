@@ -1,6 +1,7 @@
 import { type ExtensionAPI, type ExtensionContext, type ExtensionFactory, type McpServerConfig, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { getMcpToolExposure } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
-import { createModeMcpExtension, type WorkspaceMcp } from "../../../harness/extensions/mcp.ts";
+import { createModeMcpExtension } from "../../../harness/extensions/mcp.ts";
+import type { WorkspaceMcp } from "../../../harness/workspace/mcp.ts";
 import type { GuiToolSelectionItem } from "../../shared/config/mcp.ts";
 
 const ENTRY = "gui-mcp-tools";

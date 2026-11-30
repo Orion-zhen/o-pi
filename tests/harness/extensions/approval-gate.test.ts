@@ -17,7 +17,8 @@ import { formatApprovalPrompt } from "../../../src/harness/approval/presentation
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { buildFileApprovalRequest, type ApprovalToolCall } from "../../../src/harness/approval/pi/request.ts";
-import type { ApprovalDialogOptions, ApprovalOptions } from "../../../src/harness/approval/runtime/interaction.ts";
+import type { ApprovalDialogOptions } from "../../../src/harness/approval/runtime/interaction.ts";
+import type { ApprovalOptions } from "../../../src/harness/approval/dialog-types.ts";
 import { ApprovalDialog, openApprovalDialog } from "../../../src/tui/views/approval/dialog.ts";
 import type { ApprovalDecision, ApprovalRequest } from "../../../src/harness/approval/types.ts";
 import { readPrivateNetworkGrant } from "../../../src/harness/web-tools/network/private-network-grant.ts";

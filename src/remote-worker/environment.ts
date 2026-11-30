@@ -1,7 +1,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
 import { buildExecutionEnvironment, compileEnvironmentNamePattern } from "../harness/shell-tools/runtime/environment.ts";
-import type { RemoteShellEnvironment } from "./protocol.ts";
+import type { RemoteShellEnvironment } from "../harness/ssh/protocol.ts";
 
 /** 只按worker的登录 PATH 选择解释器，虚拟环境和过滤设置仅作用于命令。 */
 export function resolveBashExecutable(): string {

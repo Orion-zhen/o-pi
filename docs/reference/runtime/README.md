@@ -8,8 +8,8 @@ opi 通过 Pi SDK 提供 TUI、Web 和 Desktop。工具与业务扩展位于 `sr
 | --- | --- |
 | `src/harness/` | 工具、配置、审批、技能、子代理和共享业务 |
 | `src/tui/` | 调用 Pi `main()`，装配终端界面 |
-| `src/gui/` | 共享 React 界面、SDK 会话宿主和通信契约 |
-| `src/web/` | HTTP、WebSocket 和静态资源 |
+| `src/gui/` | 共享 React 界面、SDK 会话宿主、通信契约和 HTTP/WebSocket 服务 |
+| `src/web/` | 解析命令行参数，启动和关闭独立 Web 服务 |
 | `src/desktop/` | Electron 窗口、preload 和后台进程 |
 
 `src/harness/extensions/index.ts` 的 `createHarnessExtensions(options)` 按工作区创建 `InlineExtension[]`。SDK 通过 `resourceLoaderOptions.extensionFactories` 加载扩展。`tools-runtime` 为每个会话创建内置工具和遥测服务，重载和并存会话不共享状态。前端通过 `options` 注入子代理和遥测的呈现方式。

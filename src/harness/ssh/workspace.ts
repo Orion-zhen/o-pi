@@ -10,7 +10,7 @@ import { sshShell } from "./transport/commands.ts";
 import { SshFileSystem } from "./transport/filesystem.ts";
 import { readRemoteAbsolutePath, readRemotePathString } from "./transport/path.ts";
 import type { UnpersistedSubagentRunResult } from "../subagent/types.ts";
-import { ATTACHMENT_MAX_BYTES, type WorkspaceInfo } from "../../remote-worker/protocol.ts";
+import { ATTACHMENT_MAX_BYTES, type WorkspaceInfo } from "./protocol.ts";
 import { startSshSession } from "./transport/session.ts";
 import { sshProjectResources } from "./transport/project-resources.ts";
 

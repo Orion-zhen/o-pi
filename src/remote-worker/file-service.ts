@@ -3,7 +3,7 @@ import { lspReport } from "../harness/lsp/report.ts";
 import { LspManager } from "../harness/lsp/manager/manager.ts";
 import type { LspConfigResult } from "../harness/lsp/types.ts";
 import { WorkspaceFileTools } from "../harness/file-tools/pi/local-tools.ts";
-import type { FileContext, FileOperation, FileServiceRequest } from "./protocol.ts";
+import type { FileContext, FileOperation, FileServiceRequest } from "../harness/ssh/protocol.ts";
 import type { TrackLspGroup } from "../harness/lsp/protocol/transport.ts";
 import { stopProcessGroup } from "./process-group.ts";
 import type { Reply } from "./stdio.ts";

@@ -1,6 +1,5 @@
 import type { LspManager } from "./manager/manager.ts";
-import type { MutationLineRange } from "../file-tools/shared/mutation-diagnostics.ts";
-import type { LspMutationBaseline } from "./types.ts";
+import type { LspMutationBaseline, MutationLineRange } from "./types.ts";
 
 export interface LspDocumentAnalysisInput {
 	readonly workspaceRoot: string;

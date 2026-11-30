@@ -1,5 +1,5 @@
 import path from "node:path";
-import { runChildProcess } from "../../harness/runtime/invocation.ts";
+import { runChildProcess } from "../../harness/runtime/child-entry.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";
 
 const closeServices = process.type === "utility"
@@ -18,7 +18,7 @@ if (!(await runChildProcess())) {
 		if (config.state === "error") throw new Error(config.message);
 		const { enabled, host, port } = config.value.desktopWeb;
 		if (!enabled) return;
-		const { startWebServer } = await import("../../web/server.ts");
+		const { startWebServer } = await import("../../gui/host/web-server.ts");
 		const server = await startWebServer(gui, { host, port, assets: path.join(import.meta.dirname, "ui") });
 		console.log(`opi-desktop web: ${server.url}/`);
 		return server;

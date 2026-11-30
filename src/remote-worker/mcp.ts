@@ -5,7 +5,7 @@ import { isJsonRpcRequest, type McpTransport } from "@earendil-works/pi-mcp";
 import { loadMcpConfig } from "../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
 import { createDefaultTransport } from "../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
 import { mcpPresentation, type McpCatalog } from "../harness/workspace/mcp.ts";
-import type { McpRequest } from "./protocol.ts";
+import type { McpRequest } from "../harness/ssh/protocol.ts";
 import type { Reply } from "./stdio.ts";
 
 export function workspaceMcp(root: string) {

@@ -3,11 +3,12 @@ import { Key, matchesKey, truncateToWidth, wrapTextWithAnsi, type Component } fr
 import { borderedPanelContentWidth, renderBorderedPanel } from "../../components/scroll-viewer.ts";
 import { buildApprovalContent, finishApprovalChoice, type ApprovalDisplayLine, type ApprovalLineStyle } from "../../../harness/approval/presentation.ts";
 import {
-	ALLOW_ONCE, ALLOW_SESSION, DENY_WITH_INSTRUCTION, answerForReview,
-	type ApprovalAnswer, type ApprovalChoice, type ApprovalDialogOptions, type ApprovalOptions,
-} from "../../../harness/approval/runtime/interaction.ts";
+	ALLOW_ONCE, ALLOW_SESSION, DENY_WITH_INSTRUCTION,
+	type ApprovalChoice, type ApprovalOptions, type ReviewOpinion, type ReviewState,
+} from "../../../harness/approval/dialog-types.ts";
+import { answerForReview, type ApprovalAnswer, type ApprovalDialogOptions } from "../../../harness/approval/runtime/interaction.ts";
 import type { ApprovalDecision, ApprovalRequest } from "../../../harness/approval/types.ts";
-import { DialogTiming, type ReviewOpinion, type ReviewState } from "../../../harness/approval/runtime/ai-review.ts";
+import { DialogTiming } from "../../../harness/approval/runtime/ai-review.ts";
 import { requestSudoPassword } from "./sudo-password.ts";
 
 const HEIGHT_RATIO = 0.9;

@@ -1,5 +1,5 @@
 import type { McpExposure } from "@earendil-works/pi-coding-agent";
-import type { ToolSelectionItem } from "../../../harness/tool-defaults/controller.ts";
+import type { ToolSelectionItem } from "../../../harness/tool-defaults/types.ts";
 
 export interface McpConfigDocument {
 	path: string;

@@ -2,7 +2,8 @@ import { clampThinkingLevel, type AssistantMessage, type Tool } from "@earendil-
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { compile, obj, oneOf, str } from "@earendil-works/pi-schema";
 import { approvalText, hasSensitiveEnvironment } from "../presentation.ts";
-import type { ReviewOpinion, ReviewPlan } from "../runtime/ai-review.ts";
+import type { ReviewOpinion } from "../dialog-types.ts";
+import type { ReviewPlan } from "../runtime/ai-review.ts";
 import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
 import { reviewContext, reviewPrompt } from "./review-context.ts";
 

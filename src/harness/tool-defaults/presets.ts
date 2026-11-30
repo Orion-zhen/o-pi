@@ -1,6 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import type { ToolSelectionController, ToolSelectionItem } from "./controller.ts";
-import { TOOL_PRESETS, type ToolPreset } from "./types.ts";
+import type { ToolSelectionController } from "./controller.ts";
+import { TOOL_PRESETS, type ToolPreset, type ToolSelectionItem } from "./types.ts";
 
 type ToolPresets = Record<ToolPreset, string[]>;
 const webTools = new Set(["websearch", "webfetch"]);

@@ -2,8 +2,7 @@ import path from "node:path";
 import type { Diagnostic, DiagnosticRelatedInformation } from "vscode-languageserver-protocol";
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
-import type { MutationLineRange } from "../../file-tools/shared/mutation-diagnostics.ts";
-import type { LspDiagnosticItem, LspDiagnosticSnapshot, LspDiagnosticsSummary, LspSeverityName } from "../types.ts";
+import type { LspDiagnosticItem, LspDiagnosticSnapshot, LspDiagnosticsSummary, LspSeverityName, MutationLineRange } from "../types.ts";
 import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
 
 const severityOrder: Record<LspSeverityName, number> = {

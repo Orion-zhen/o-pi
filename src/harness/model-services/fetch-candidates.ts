@@ -1,8 +1,8 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ProviderConfig } from "./schema.ts";
-import type { ModelCandidate } from "./model-candidates.ts";
+import type { ModelCandidate, ServiceConnectionCheck } from "./model-candidates.ts";
 import { catalogHeaders, catalogProtocol, catalogUrl, parseCandidatePage } from "./candidate-protocol.ts";
-import { serviceConnectionTimeoutMs, type ServiceConnectionCheck } from "./service-connection.ts";
+import { serviceConnectionTimeoutMs } from "./service-connection.ts";
 
 function httpFailure(status: number): ServiceConnectionCheck["status"] {
 	if (status === 401 || status === 403) return "auth-failed";
