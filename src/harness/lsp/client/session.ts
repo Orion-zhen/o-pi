@@ -12,14 +12,13 @@ export class LspClientSession {
 	readonly diagnostics: LspClientDiagnostics;
 
 	constructor(
-		root: string,
 		server: LspServerConfig,
 		config: LspConfig,
 		ledger: DiagnosticsLedger,
 		readonly connection: ReadyLspConnection,
 	) {
 		this.documents = new LspClientDocuments(config, connection);
-		this.diagnostics = new LspClientDiagnostics(root, server, config, ledger, this.documents);
+		this.diagnostics = new LspClientDiagnostics(server.id, config, ledger, this.documents);
 		connection.rpc.onNotification(PublishDiagnosticsNotification.type, (params) => this.diagnostics.publish({
 			uri: params.uri,
 			diagnostics: params.diagnostics as Diagnostic[],

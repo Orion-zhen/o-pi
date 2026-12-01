@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import type { Request, RequestFrame, ResponseFrame, Value, WorkspaceInfo } from "../harness/ssh/protocol.ts";
+import type { Request, RequestFrame, ResponseFrame, Value, WorkspaceInfo } from "../harness/remote-workspaces/protocol.ts";
 
 export interface Reply {
 	output(bytes: Buffer): Promise<void>;

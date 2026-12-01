@@ -1,4 +1,3 @@
-import type { Dispatcher } from "undici";
 import type { WebHttpFetch } from "../network/types.ts";
 import type { WebToolsConfig } from "../config-types.ts";
 
@@ -12,13 +11,11 @@ import type {
 } from "./types.ts";
 
 export interface WebCapabilityOptions {
-	getDispatcher(
+	bindFetch(
 		network: WebToolsConfig["network"],
 		privateNetworkGrant?: WebFetchExecutionContext["privateNetworkGrant"],
-	): Promise<Dispatcher>;
-	fetchImpl: WebHttpFetch;
+	): WebHttpFetch;
 	loadConfig(): Promise<WebToolsConfig>;
-	now: () => number;
 }
 
 export interface WebSearchCapability {

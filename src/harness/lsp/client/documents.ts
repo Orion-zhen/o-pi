@@ -14,7 +14,7 @@ import { waitUnlessAborted } from "../analysis/deadline.ts";
 import { incrementalContentChange } from "./text-change.ts";
 import { requestDocumentSymbols } from "../protocol/features.ts";
 import type { ReadyLspConnection } from "./connection.ts";
-import type { LspClientDocumentContext, LspConfig, LspDocumentSymbols, LspRequestOptions, LspRequestResult } from "../types.ts";
+import type { LspClientDocumentContext, LspConfig, LspDocumentSymbols, LspRequestResult } from "../types.ts";
 
 interface DocumentState extends LspClientDocumentContext {
 	readonly version: number;
@@ -67,41 +67,41 @@ export class LspClientDocuments {
 		}
 	}
 
-	async documentSymbols(document: LspClientDocumentContext, options?: LspRequestOptions): Promise<LspRequestResult<LspDocumentSymbols>> {
-		return await this.query(document.uri, options?.signal, async () => {
+	async documentSymbols(document: LspClientDocumentContext, signal: AbortSignal): Promise<LspRequestResult<LspDocumentSymbols>> {
+		return await this.query(document.uri, signal, async () => {
 			const previous = this.states.get(document.uri);
 			if (previous?.text === document.text && previous.languageId === document.languageId && previous.cachedSymbols !== undefined) {
 				previous.lastUsed = ++this.clock;
 				return { status: "ok" as const, value: previous.cachedSymbols };
 			}
-			return this.withSynchronizedDocument(document, options?.signal, (session) => session.symbols(options));
+			return this.withSynchronizedDocument(document, signal, (session) => session.symbols());
 		}) ?? { status: "unavailable" };
 	}
 
 	/** 同 URI 的保存和其他分析排队，临时文档在全部查询结束后才关闭。 */
-	withDocument<T>(document: LspClientDocumentContext, signal: AbortSignal | undefined, operation: (session: LspDocumentSession) => Promise<T>): Promise<T | undefined> {
+	withDocument<T>(document: LspClientDocumentContext, signal: AbortSignal, operation: (session: LspDocumentSession) => Promise<T>): Promise<T | undefined> {
 		return this.query(document.uri, signal, () => this.withSynchronizedDocument(document, signal, operation));
 	}
 
-	private query<T>(uri: string, signal: AbortSignal | undefined, operation: () => Promise<T>): Promise<T | undefined> {
-		const pending = this.enqueue(uri, async () => signal?.aborted ? undefined : operation());
+	private query<T>(uri: string, signal: AbortSignal, operation: () => Promise<T>): Promise<T | undefined> {
+		const pending = this.enqueue(uri, async () => signal.aborted ? undefined : operation());
 		const cleaned = pending.finally(() => this.trim(uri));
-		return signal === undefined ? cleaned : waitUnlessAborted(cleaned, signal);
+		return waitUnlessAborted(cleaned, signal);
 	}
 
-	private async withSynchronizedDocument<T>(document: LspClientDocumentContext, signal: AbortSignal | undefined, operation: (session: LspDocumentSession) => Promise<T>): Promise<T | undefined> {
+	private async withSynchronizedDocument<T>(document: LspClientDocumentContext, signal: AbortSignal, operation: (session: LspDocumentSession) => Promise<T>): Promise<T | undefined> {
 		if (!await this.synchronizeDocument(document, false)) return undefined;
 		const state = this.states.get(document.uri);
 		if (state === undefined) return undefined;
-		const session = new LspDocumentSession(document.uri, this.connection, async (options) => {
+		const session = new LspDocumentSession(document.uri, this.connection, signal, async () => {
 			if (state.cachedSymbols !== undefined) return { status: "ok", value: state.cachedSymbols };
-			const symbols = await requestDocumentSymbols(this.connection, document.uri, options);
+			const symbols = await requestDocumentSymbols(this.connection, document.uri, signal);
 			if (symbols.status === "ok" && this.states.get(document.uri) === state) state.cachedSymbols = symbols.value;
 			return symbols;
 		});
 		try {
 			const result = await operation(session);
-			return !signal?.aborted && this.states.get(document.uri) === state ? result : undefined;
+			return !signal.aborted && this.states.get(document.uri) === state ? result : undefined;
 		} finally {
 			if (this.states.get(document.uri) === state && !state.persistent) await this.closeDocument(document.uri, true);
 		}

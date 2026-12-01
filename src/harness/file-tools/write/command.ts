@@ -1,6 +1,6 @@
 import type { FileToolLimits } from "../limits.ts";
 import type { MutationSnapshot } from "../../filesystem/contracts/mutation.ts";
-import { FileSystemError, type FsOperationContext } from "../../filesystem/contracts/result.ts";
+import { FileSystemError } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import {
 	captureMutationDiagnostics,
@@ -8,19 +8,17 @@ import {
 	type MutationDiagnosticsSource,
 } from "../shared/mutation-diagnostics.ts";
 import { fail, isFailed, mapFsError, type ToolOutcome } from "../shared/result.ts";
-import { normalizeDiffText, type TextDiffGenerator } from "../shared/text-diff.ts";
-import type { WriteParams, WritePreviewSuccess, WriteSuccess } from "./types.ts";
+import { textDiff } from "../shared/text-diff.ts";
+import type { WriteParams, WriteSuccess } from "./types.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 
-export interface WriteCommandContext {
+interface WriteCommandContext {
 	readonly filesystem: WorkspaceFileSystem;
-	readonly operation: FsOperationContext;
 	readonly limits: Readonly<Pick<FileToolLimits, "write_max_file_bytes">>;
-	readonly diff: TextDiffGenerator;
 	readonly diagnostics?: MutationDiagnosticsSource;
-	readonly onPrepared?: (preview: WritePreviewSuccess) => void;
+	readonly onPrepared: (diff: string) => void;
 }
 
 /** Creates or fully overwrites one guarded UTF-8 file. */
@@ -41,14 +39,9 @@ export async function writeFile(params: WriteParams, context: WriteCommandContex
 			maxBytes: context.limits.write_max_file_bytes,
 		},
 		async (current) => {
-			const renderedDiff = await context.diff(normalizeDiffText(snapshotText(current)), normalizeDiffText(params.content));
-			context.onPrepared?.({
-				status: "preview",
-				path: target.value.displayPath,
-				diff: renderedDiff.diff,
-				...(renderedDiff.firstChangedLine === undefined ? {} : { firstChangedLine: renderedDiff.firstChangedLine }),
-			});
-			const baseline = await captureMutationDiagnostics(context.diagnostics, target.value, context.operation.signal);
+			const renderedDiff = textDiff(snapshotText(current), params.content);
+			context.onPrepared(renderedDiff.diff);
+			const baseline = await captureMutationDiagnostics(context.diagnostics, target.value);
 			return { bytes, prepared: { renderedDiff, baseline } };
 		},
 	).catch((error: unknown) => {
@@ -77,7 +70,6 @@ export async function writeFile(params: WriteParams, context: WriteCommandContex
 		content: params.content,
 		created: receipt.created,
 		...(baseline === undefined ? {} : { baseline }),
-		signal: context.operation.signal,
 	});
 	if (diagnostics !== undefined) result.lsp = { diagnostics };
 	return result;

@@ -5,7 +5,7 @@ import type { WriteParams } from "../../file-tools/write/types.ts";
 import type { EditParams } from "../../file-tools/edit/types.ts";
 import { normalizeMountRoot, resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts";
 import { rulePath, type ApprovalPaths } from "../request/path.ts";
-import type { ApprovalUnit, SingleTargetRequest, WebFetchTarget } from "../types.ts";
+import type { FileApprovalRequest, WebFetchApprovalRequest, WebFetchTarget } from "../types.ts";
 
 export type ApprovalToolCall = Pick<ToolCallEvent, "type" | "toolCallId"> & (
 	| { toolName: "bash"; input: ShellParams }
@@ -20,23 +20,22 @@ export function isApprovalToolCall(event: ToolCallEvent): event is ToolCallEvent
 	return event.toolName === "bash" || event.toolName === "powershell" || event.toolName === "write" || event.toolName === "edit" || event.toolName === "webfetch";
 }
 
-export function buildFileApprovalRequest(event: Extract<ApprovalToolCall, { toolName: "write" | "edit" }>, cwd: string, site: ApprovalPaths, mountKey?: string): SingleTargetRequest {
+export function buildFileApprovalRequest(event: Extract<ApprovalToolCall, { toolName: "write" | "edit" }>, cwd: string, site: ApprovalPaths, mountKey?: string): FileApprovalRequest {
 	const input = event.input.path;
 	const { pathApi: paths, homeDirectory, isTemporaryPath } = site;
 	cwd = rulePath(paths.resolve(cwd), paths);
 	const target = input.startsWith("skill://") ? normalizeMountRoot(input) : rulePath(resolveNativeInputPath(cwd, input, homeDirectory, paths), paths);
-	const unit: ApprovalUnit = {
-		action: event.toolName === "write" ? "write_file" : "edit_file",
+	const file = {
 		target: { kind: "path", value: target, ...(mountKey !== undefined && { mountKey }) },
-		...(isTemporaryPath(target) && { effect_scope: "temporary" }),
+		...(isTemporaryPath(target) && { effect_scope: "temporary" as const }),
 		remember: true,
-	};
+	} as const;
 	return event.toolName === "write"
-		? { tool: "write", cwd, unit, detail: { path: target, content: event.input.content } }
-		: { tool: "edit", cwd, unit, detail: { path: target, edits: event.input.edits } };
+		? { tool: "write", cwd, unit: { ...file, action: "write_file" }, detail: { path: target, content: event.input.content } }
+		: { tool: "edit", cwd, unit: { ...file, action: "edit_file" }, detail: { path: target, edits: event.input.edits } };
 }
 
-export function buildWebFetchApprovalRequest(cwd: string, target: WebFetchTarget): SingleTargetRequest {
+export function buildWebFetchApprovalRequest(cwd: string, target: WebFetchTarget): WebFetchApprovalRequest {
 	return {
 		tool: "webfetch", cwd: rulePath(path.resolve(cwd)), detail: target,
 		unit: { action: "fetch_url", target: { kind: "url", value: target.origin }, remember: true },

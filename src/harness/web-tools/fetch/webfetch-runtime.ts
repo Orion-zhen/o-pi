@@ -7,7 +7,7 @@ import { executeWebFetch } from "./webfetch-tool.ts";
 
 /** Fetch-only session state. Search-only sessions never import CookieJar or the fetch execution graph. */
 export function createWebFetchRuntime(options: WebCapabilityOptions): WebFetchCapability {
-	const snapshots = new SnapshotCache(options.now);
+	const snapshots = new SnapshotCache();
 	const cookieStore = createLazyCookieStore();
 
 	return {
@@ -18,21 +18,12 @@ export function createWebFetchRuntime(options: WebCapabilityOptions): WebFetchCa
 			} catch (error) {
 				return runtimeConfigFailure("webfetch", error);
 			}
-			const [dispatcher, privateNetworkDispatcher] = await Promise.all([
-				options.getDispatcher(config.network),
-				context.privateNetworkGrant === undefined
-					? undefined
-					: options.getDispatcher(config.network, context.privateNetworkGrant),
-			]);
 			return executeWebFetch(params, {
-				dispatcher,
-				...(privateNetworkDispatcher !== undefined ? { privateNetworkDispatcher } : {}),
-				fetchImpl: options.fetchImpl,
+				fetchImpl: options.bindFetch(config.network, context.privateNetworkGrant),
 				cookieStore,
 				snapshots,
 				config,
 				context,
-				now: options.now,
 			});
 		},
 		async close() {
@@ -58,7 +49,6 @@ function createLazyCookieStore(): LazyCookieStore {
 			return (await getStore()).getCookieAccess(url);
 		},
 		async storeFromResponse(url, headers) {
-			if (headers.length === 0) return undefined;
 			return (await getStore()).storeFromResponse(url, headers);
 		},
 		clear() {

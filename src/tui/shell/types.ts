@@ -72,7 +72,7 @@ export type TuiRunStatus = "ready" | "running" | "waiting";
 /** 活动会话的界面快照，供标题、Home、输入框和页脚共同读取。 */
 export interface TuiSnapshot {
 	cwd: string;
-	sshHost?: string;
+	remoteHost?: string;
 	sessionName?: string;
 	hasPendingMessages: boolean;
 	git?: string;

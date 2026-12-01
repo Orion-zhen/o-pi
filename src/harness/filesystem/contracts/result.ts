@@ -16,7 +16,7 @@ export type FsErrorCode =
 export interface FsError {
 	readonly code: FsErrorCode;
 	readonly message: string;
-	readonly path?: string;
+	readonly path: string;
 	readonly details?: Readonly<Record<string, unknown>>;
 }
 

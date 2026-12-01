@@ -1,35 +1,27 @@
-import { matchServerLanguage } from "./routing.ts";
-import type { LspFileRoute, LspServerConfig } from "../types.ts";
-
-/** 运行时文件路由冲突。 */
-export class LspServerRegistryError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "LspServerRegistryError";
-	}
-}
+import { AmbiguousLspRoute, compileServerRoutes } from "./routing.ts";
+import type { LoadedLspConfig, LspFileRoute, LspServerConfig } from "../types.ts";
 
 /** 按规范化配置查找 server 和文件路由，避免出现第二套筛选规则。 */
 export class LspServerRegistry {
-	readonly servers: readonly LspServerConfig[];
+	private readonly entries;
 
-	constructor(servers: readonly LspServerConfig[]) {
-		this.servers = servers;
+	constructor({ config, path }: LoadedLspConfig) {
+		this.entries = config.servers.filter(server => server.enabled).map(server => ({ server, match: compileServerRoutes(server, path) }));
 	}
 
 	route(relativePath: string): LspFileRoute | undefined {
+		const normalized = relativePath.replace(/\\/g, "/").replace(/^\.\//, "");
 		const candidates: LspFileRoute[] = [];
-		for (const server of this.servers) {
-			if (!server.enabled) continue;
-			const languageId = matchServerLanguage(server, relativePath);
+		for (const { server, match } of this.entries) {
+			const languageId = match(normalized);
 			if (languageId !== undefined) candidates.push({ server, languageId });
 		}
-		const preferred = candidates.filter((candidate) => !candidate.server.fallback);
-		if (preferred.length === 1) return preferred[0];
-		if (preferred.length > 1) throw ambiguousRoute(relativePath, preferred, false);
-		if (candidates.length === 1) return candidates[0];
-		if (candidates.length > 1) throw ambiguousRoute(relativePath, candidates, true);
-		return undefined;
+		const preferred = candidates.filter(candidate => !candidate.server.fallback);
+		const routes = preferred.length ? preferred : candidates;
+		if (routes.length > 1) throw new AmbiguousLspRoute(
+			`LSP path "${relativePath}" matches multiple ${preferred.length ? "" : "fallback "}servers: ${routes.map(({ server }) => server.id).join(", ")}`,
+		);
+		return routes[0];
 	}
 
 	/** 查找 scope 中实际文件会使用的 enabled server，按配置顺序去重。 */
@@ -39,12 +31,6 @@ export class LspServerRegistry {
 			const route = this.route(filePath);
 			if (route !== undefined) selected.add(route.server);
 		}
-		return this.servers.filter((server) => selected.has(server));
+		return this.entries.flatMap(({ server }) => selected.has(server) ? [server] : []);
 	}
-}
-
-function ambiguousRoute(relativePath: string, candidates: readonly LspFileRoute[], fallback: boolean): LspServerRegistryError {
-	return new LspServerRegistryError(
-		`LSP path "${relativePath}" matches multiple ${fallback ? "fallback " : ""}servers: ${candidates.map((candidate) => candidate.server.id).join(", ")}`,
-	);
 }

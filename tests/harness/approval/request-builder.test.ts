@@ -148,6 +148,7 @@ rm -f "$log"
 	it.each([
 		`log=$(mktemp)\nprintf content > "$log/child"`,
 		`log=$(mktemp -u)\nprintf content > "$log"`,
+		`log=$(mktemp --dry-run)\nprintf content > "$log"`,
 	])("不把未证明由 mktemp 独占的新路径标成 temporary: %s", async (command) => {
 		const request = await bashRequest(command, cwd);
 		const redirect = request.units.find((unit) => unit.action === "write_redirect");

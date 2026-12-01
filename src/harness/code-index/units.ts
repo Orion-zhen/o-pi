@@ -1,18 +1,18 @@
-import type { IndexedCodeUnit, SourceRange } from "./types.ts";
+import type { ByteRange, IndexedCodeUnit } from "./types.ts";
 
 /** 声明身份使用语义选择范围，平面符号优先采用语法名称范围。 */
-export function declarationAnchor(unit: IndexedCodeUnit): SourceRange | undefined {
+export function declarationAnchor(unit: IndexedCodeUnit): ByteRange | undefined {
 	return unit.symbol?.type === "document" ? unit.symbol.selection : unit.syntax?.nameRange ?? unit.symbol?.range;
 }
 
-export function matchesDeclaration(unit: IndexedCodeUnit, range: SourceRange): boolean {
+export function matchesDeclaration(unit: IndexedCodeUnit, range: ByteRange): boolean {
 	const anchor = declarationAnchor(unit);
 	return anchor !== undefined && range.startByte === anchor.startByte && range.endByte >= anchor.endByte
 		|| unit.syntax !== undefined && range.startByte === unit.syntax.range.startByte && range.endByte === unit.syntax.range.endByte;
 }
 
 /** 匿名单元没有声明锚点时，从单元起点查询。 */
-export function queryAnchor(unit: IndexedCodeUnit): SourceRange {
+export function queryAnchor(unit: IndexedCodeUnit): ByteRange {
 	return declarationAnchor(unit) ?? unit;
 }
 

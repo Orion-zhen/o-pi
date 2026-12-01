@@ -1,132 +1,47 @@
-import { openTestFiles } from "../../helpers/file-config.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { editFile } from "../../../src/harness/file-tools/edit/command.ts";
-import type { EditParams, EditSuccess } from "../../../src/harness/file-tools/edit/types.ts";
-import { listDirectory } from "../../../src/harness/file-tools/ls/command.ts";
-import type { LsParams, LsSuccess } from "../../../src/harness/file-tools/ls/types.ts";
-import { generateDiffString } from "@earendil-works/pi-coding-agent";
-import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
-import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
-import { readWorkspaceFile as readWorkspaceFileTest } from "../../helpers/read-tool.ts";
+import { workspaceTools } from "./fixtures.ts";
 
-let workspace: string;
-let host: FileToolsHost;
-const workspaceTemp = useTempDir("o-pi-visibility-integration-");
+const temp = useTempDir("o-pi-visibility-integration-");
 
-beforeEach(() => {
-	workspace = workspaceTemp.path;
-	host = new FileToolsHost();
-});
-
-afterEach(() => {
-	host.dispose();
-});
-
-async function listWorkspaceDirectory(cwd: string, params: LsParams): Promise<ToolOutcome<LsSuccess>> {
-	const opened = await openTestFiles(host, { cwd, sessionId: "visibility-test" });
-	if (isFailed(opened)) return opened;
-	try {
-		return await listDirectory(params, opened);
-	} finally {
-		opened.dispose();
-	}
-}
-
-function readWorkspaceFile(cwd: string, params: Parameters<typeof readWorkspaceFileTest>[1]) {
-	return readWorkspaceFileTest(cwd, params, { host, sessionId: "visibility-test" });
-}
-
-async function editWorkspace(cwd: string, params: EditParams): Promise<ToolOutcome<EditSuccess>> {
-	const opened = await openTestFiles(host, { cwd, sessionId: "visibility-test" });
-	if (isFailed(opened)) return opened;
-	try {
-		return await editFile(params, {
-			...opened,
-			diff: generateDiffString,
+describe("文件工具的可见性", () => {
+	it("软忽略目录在 ls 中标记，显式 read 和 edit 仍可访问", async () => {
+		const run = workspaceTools(temp.path);
+		const file = path.join(temp.path, "dist", "schema.json");
+		await mkdir(path.dirname(file));
+		await writeFile(path.join(temp.path, ".piignore"), "dist/\n");
+		await writeFile(file, "{\"a\":1}\n");
+		expect(await run("ls", { path: "." })).toMatchObject({ entries: expect.arrayContaining([
+			expect.objectContaining({ name: "dist", ignored: true, ignore_source: ".piignore" }),
+		]) });
+		expect(await run("read", { path: "dist/schema.json" })).toMatchObject({
+			segments: [{ content: "{\"a\":1}\n" }], ignored: true, ignore_source: ".piignore",
 		});
-	} finally {
-		opened.dispose();
-	}
-}
-
-describe("visibility tool integration", () => {
-	it("工具集成：ls 标记 ignored，read 允许读取，edit 不因 soft ignore 拒绝", async () => {
-		await mkdir(path.join(workspace, "dist"));
-		await writeFile(path.join(workspace, ".piignore"), "dist/\n");
-		await writeFile(path.join(workspace, "dist", "schema.json"), "{\"a\":1}\n");
-
-		expect(await listWorkspaceDirectory(workspace, { path: "." })).toMatchObject({
-			entries: [
-				{ name: "dist", path: "dist", type: "directory", ignored: true, ignore_source: ".piignore" },
-				{ name: ".piignore", path: ".piignore", type: "file" },
-			],
-		});
-		expect(await listWorkspaceDirectory(workspace, { path: "dist" })).toMatchObject({
-			path: "dist",
-			entries: [{ name: "schema.json", path: "dist/schema.json", type: "file", ignored: true, ignore_source: ".piignore" }],
-		});
-		const read = await readWorkspaceFile(workspace, { path: "dist/schema.json" });
-		expect(read).toMatchObject({ segments: [{ content: "{\"a\":1}\n" }], ignored: true, ignore_source: ".piignore" });
-		if (!("version" in read)) throw new Error("read failed");
-		expect(
-			await editWorkspace(workspace, {
-				path: "dist/schema.json",
-				edits: [{ old: "{\"a\":1}", new: "{\"a\":2}" }],
-			}),
-		).toMatchObject({ status: "applied" });
-		expect(await readFile(path.join(workspace, "dist", "schema.json"), "utf8")).toBe("{\"a\":2}\n");
-
-		await mkdir(path.join(workspace, ".git"));
-		await writeFile(path.join(workspace, ".git", "config"), "[core]\n");
-		const withGit = await listWorkspaceDirectory(workspace, { path: "." });
-		if ("status" in withGit) throw new Error("ls failed");
-		expect(withGit.entries.find((entry) => entry.name === ".git")).toBeUndefined();
-		expect(await readWorkspaceFile(workspace, { path: ".git/config" })).toMatchObject({
-			status: "failed",
-			error: { code: "PROTECTED_PATH" },
-		});
+		expect(await run("edit", { path: "dist/schema.json", edits: [{ old: "1", new: "2" }] })).toMatchObject({ status: "applied" });
+		expect(await readFile(file, "utf8")).toBe("{\"a\":2}\n");
 	});
 
-	it("工具集成：可见目录中的嵌套规则按枚举路径增量加载", async () => {
-		await mkdir(path.join(workspace, "packages"), { recursive: true });
-		for (let index = 0; index < 10; index += 1) {
-			const directory = path.join(workspace, "packages", `pkg-${index}`);
-			await mkdir(directory);
-			await writeFile(path.join(directory, ".piignore"), "generated.txt\n");
-			await writeFile(path.join(directory, "generated.txt"), "generated\n");
-		}
-
-		const root = await listWorkspaceDirectory(workspace, { path: "." });
-		if ("status" in root) throw new Error("root listing failed");
-		expect(root.entries.find((entry) => entry.name === "packages")).not.toHaveProperty("ignored");
-		const nested = await listWorkspaceDirectory(workspace, { path: "packages/pkg-9" });
-		if ("status" in nested) throw new Error("nested listing failed");
-		expect(nested.entries.find((entry) => entry.name === "generated.txt")).toMatchObject({
-			ignored: true,
-			ignore_source: ".piignore",
-		});
+	it("find 遍历被忽略的目录时，只返回被更高优先级规则重新纳入的文件", async () => {
+		const run = workspaceTools(temp.path);
+		await mkdir(path.join(temp.path, "pkg", "generated"), { recursive: true });
+		await writeFile(path.join(temp.path, ".gitignore"), "generated/\n");
+		await writeFile(path.join(temp.path, "pkg", ".piignore"), "!generated/keep.txt\n");
+		for (const name of ["keep.txt", "drop.txt"]) await writeFile(path.join(temp.path, "pkg", "generated", name), name);
+		expect(await run("find", { query: ".txt$" })).toMatchObject({ matches: [{ path: "pkg/generated/keep.txt" }] });
 	});
 
-	it("成功 edit 修改 .piignore 后，后续工具调用使用新规则", async () => {
-		await writeFile(path.join(workspace, ".piignore"), "old.txt\n");
-		await writeFile(path.join(workspace, "old.txt"), "old\n");
-		await writeFile(path.join(workspace, "new.txt"), "new\n");
-		const before = await readWorkspaceFile(workspace, { path: ".piignore" });
-		if (!("version" in before)) throw new Error("read failed");
-		await editWorkspace(workspace, {
-			path: ".piignore",
-			edits: [{ old: "old.txt", new: "new.txt" }],
-		});
-		const listed = await listWorkspaceDirectory(workspace, { path: "." });
-		expect(listed).toMatchObject({
-			entries: [{ name: ".piignore" }, { name: "new.txt", ignored: true }, { name: "old.txt" }],
-		});
-		if ("status" in listed) throw new Error("ls failed");
-		expect(listed.entries.find((entry) => entry.name === ".piignore")).not.toHaveProperty("ignored");
-		expect(listed.entries.find((entry) => entry.name === "old.txt")).not.toHaveProperty("ignored");
+	it("edit 修改 .piignore 后，下一次 ls 使用新规则", async () => {
+		const run = workspaceTools(temp.path);
+		await writeFile(path.join(temp.path, ".piignore"), "old.txt\n");
+		for (const name of ["old.txt", "new.txt"]) await writeFile(path.join(temp.path, name), name);
+		await run("read", { path: ".piignore" });
+		expect(await run("edit", { path: ".piignore", edits: [{ old: "old.txt", new: "new.txt" }] })).toMatchObject({ status: "applied" });
+		const listed = await run("ls", { path: "." });
+		if ("error" in listed) throw new Error(listed.error.message);
+		expect(listed.entries.filter(entry => entry.ignored).map(entry => entry.name)).toEqual(["new.txt"]);
+		expect(listed.entries.map(entry => entry.name)).toContain("old.txt");
 	});
 });

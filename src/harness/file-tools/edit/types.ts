@@ -1,51 +1,20 @@
-import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../lsp/types.ts";
-
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+import { diagnosticsSchema } from "../../lsp/diagnostic-schema.ts";
+import type { EditAnchorCandidate, EditFormatCandidate } from "../shared/errors.ts";
 import type { editParameters } from "./schema.ts";
 
+export type EditParams = Static<typeof editParameters>;
 export type EditReplacement = EditParams["edits"][number];
-
-export interface EditMatchHint {
-	line: number;
-	old: string;
-	new: string;
-}
-
-export interface EditFormatCandidate {
-	line: number;
-	old: string;
-}
-
-export interface EditAnchorCandidate {
-	line: number;
-	text: string;
-}
-
 export type EditNotFoundRecovery =
 	| { kind: "dependent"; afterEditIndex: number }
 	| { kind: "format"; candidate: EditFormatCandidate }
 	| { kind: "anchors"; candidates: EditAnchorCandidate[] }
 	| { kind: "none" };
 
-export type EditParams = Static<typeof editParameters>;
-
-export interface EditSuccess {
-	status: "applied";
-	path: string;
-	replacements: number;
-	old_version: string;
-	new_version: string;
-	old_size_bytes: number;
-	new_size_bytes: number;
-	diff: string;
-	firstChangedLine?: number;
-	lsp?: { diagnostics?: DiagnosticsSummary };
-}
-
-export interface EditPreviewSuccess {
-	status: "preview";
-	path: string;
-	replacements: number;
-	diff: string;
-	firstChangedLine?: number;
-}
+export const editResultSchema = Type.Object({
+	status: Type.Literal("applied"), path: Type.String(), replacements: Type.Number(), diff: Type.String(),
+	old_version: Type.String(), new_version: Type.String(), old_size_bytes: Type.Number(), new_size_bytes: Type.Number(),
+	firstChangedLine: Type.Optional(Type.Number()), lsp: Type.Optional(Type.Object({ diagnostics: Type.Optional(diagnosticsSchema) })),
+});
+export type EditSuccess = Static<typeof editResultSchema>;
+export type EditPreviewSuccess = Pick<EditSuccess, "path" | "replacements" | "diff" | "firstChangedLine"> & { status: "preview" };

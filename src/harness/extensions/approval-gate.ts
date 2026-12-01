@@ -1,12 +1,12 @@
 import type { ExtensionContext, ExtensionUIContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ApprovalAnswer, ApprovalInteraction } from "../approval/runtime/interaction.ts";
+import type { ApprovalAnswer, ApprovalInteraction, ApprovalOutcome } from "../approval/runtime/interaction.ts";
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
 
 import { loadApprovalGateConfig } from "../approval/config.ts";
 import { hostSite, type WorkspaceSite } from "../workspace/site.ts";
 import { workspaceApprovalPaths } from "../approval/request/path.ts";
 import { APPROVAL_STATUS_CHANNEL, type ApprovalStatusEvent } from "../approval/events.ts";
-import { createApprovalGate, type ApprovalOutcome } from "../approval/index.ts";
+import { authorize } from "../approval/runtime/gate.ts";
 import { buildFileApprovalRequest, buildWebFetchApprovalRequest, isApprovalToolCall } from "../approval/pi/request.ts";
 import { buildPowerShellApprovalRequest } from "../approval/request/powershell.ts";
 import { buildBashApprovalRequest } from "../approval/request/bash/parse.ts";
@@ -14,7 +14,7 @@ import type { ShellName } from "../shell-tools/runtime/platform.ts";
 import type { ShellCalls, ShellParams } from "../shell-tools/prepare.ts";
 import { evaluateShellGatePolicy } from "../approval/rules/policy.ts";
 import { approvalText, formatShellPolicyEvaluation, formatApprovalPrompt, finishApprovalChoice } from "../approval/presentation.ts";
-import type { SessionApprovalStore } from "../approval/rules/store.ts";
+import { SessionApprovalStore } from "../approval/rules/store.ts";
 import type { ApprovalRequest } from "../approval/types.ts";
 import { preflightWebFetch } from "../web-tools/fetch/approval-preflight.ts";
 import { prepareReview } from "../approval/pi/review.ts";
@@ -29,31 +29,29 @@ export interface ApprovalWorkspace {
 	files: Pick<FileWorkspace, "inspect">;
 }
 
-type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string | undefined; onApproved?: ((askpass?: Askpass) => void) | undefined } | { error: string };
+type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onApproved?: ((askpass?: Askpass) => void) | undefined } | { error: string };
 
 export type ApprovalPresentationArgs = [...Parameters<ApprovalInteraction>, sudoToolCallId?: string];
 export type ApprovalPresenter = Presenter<(
 	ui: ExtensionUIContext, ...args: ApprovalPresentationArgs
 ) => Promise<ApprovalAnswer>>;
 
-export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, site: workspace, files }: ApprovalWorkspace, present?: ApprovalPresenter, store?: SessionApprovalStore): void {
-	const gate = createApprovalGate(store);
+export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, site: workspace, files }: ApprovalWorkspace, present?: ApprovalPresenter, store = new SessionApprovalStore()): void {
 	const paths = workspaceApprovalPaths(workspace);
 
 	async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: ExtensionContext, sudoToolCallId?: string) {
 		const call = await calls.prepare(shell, input, ctx);
 		if (call.kind === "error") return { error: call.message };
-		const request = shell === "powershell"
-			? await buildPowerShellApprovalRequest(input.command, call, paths, ctx.signal)
-			: await buildBashApprovalRequest(input.command, call, {
-				runtime: paths, askpass: call.withAskpass !== undefined && sudoToolCallId !== undefined, signal: ctx.signal,
-			});
+		const onApproved = () => call.approve(call.run);
+		if (shell === "powershell") return { request: await buildPowerShellApprovalRequest(input.command, call, paths, ctx.signal), onApproved };
+
+		const inspectBash = (askpass: boolean) => buildBashApprovalRequest(input.command, call, { runtime: paths, askpass, signal: ctx.signal });
+		const { withAskpass } = call;
+		if (!withAskpass || sudoToolCallId === undefined) return { request: await inspectBash(false), onApproved };
+		const request = await inspectBash(true);
 		const command = request.askpassCommand;
-		return { request, sudoToolCallId: command === undefined ? undefined : sudoToolCallId,
-			onApproved(ask?: Askpass) {
-				const run = command && ask && call.withAskpass ? call.withAskpass(command, ask) : call.run;
-				calls.save(input, run);
-			} };
+		if (command === undefined) return { request, onApproved };
+		return { request, sudoToolCallId, onApproved(ask?: Askpass) { call.approve(ask ? withAskpass(command, ask) : call.run); } };
 	}
 
 	pi.registerCommand("approval-check", {
@@ -112,9 +110,8 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 		let requested = false;
 		let outcome: ApprovalOutcome | undefined;
 		try {
-			outcome = await gate.authorize(
-				prepared.request,
-				config,
+			outcome = await authorize(
+				prepared.request, config, store,
 				ctx.hasUI ? async (request, decision, options, opts) => {
 					requested = true;
 					pi.events.emit(APPROVAL_STATUS_CHANNEL, {

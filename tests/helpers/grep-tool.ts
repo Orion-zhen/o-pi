@@ -1,40 +1,21 @@
-import { openTestFiles } from "./file-config.ts";
-import { GrepTool } from "../../src/harness/file-tools/grep/command.ts";
-import type { GrepParams, GrepSuccess } from "../../src/harness/file-tools/grep/types.ts";
-import { bindFileLsp } from "../../src/harness/file-tools/pi/lsp.ts";
-import { FileToolsHost } from "../../src/harness/file-tools/runtime/host.ts";
-import { isFailed, type ToolOutcome } from "../../src/harness/file-tools/shared/result.ts";
+import { LocalFileTools } from "../../src/harness/file-tools/pi/local-tools.ts";
+import type { GrepParams } from "../../src/harness/file-tools/grep/types.ts";
 import type { LspFileOperations } from "../../src/harness/lsp/file-operations.ts";
-
+import { executeFile } from "./file-invocation.ts";
 import { lspOperations } from "./lsp.ts";
 
-let host = new FileToolsHost();
-let tool = new GrepTool();
+let host = new LocalFileTools();
 
-export interface GrepTestRuntime {
-	readonly lsp?: Partial<LspFileOperations>;
-}
-
-export async function grepWorkspaceFiles(
-	cwd: string,
-	params: GrepParams,
-	signal?: AbortSignal,
-	runtime: GrepTestRuntime = {},
-): Promise<ToolOutcome<GrepSuccess>> {
-	const opened = await openTestFiles(host, { cwd, sessionId: "grep-test", ...(signal === undefined ? {} : { signal }) });
-	if (isFailed(opened)) return opened;
-	const lsp = runtime.lsp === undefined ? undefined : lspOperations(runtime.lsp);
+export async function grepWorkspaceFiles(cwd: string, params: GrepParams, signal?: AbortSignal, runtime?: { lsp: Partial<LspFileOperations> }) {
+	const endpoint = runtime ? new LocalFileTools(lspOperations(runtime.lsp)) : host;
 	try {
-			return await tool.execute(params, {
-				...opened,
-				...(lsp === undefined ? {} : bindFileLsp(opened, lsp)),
-			});
-	} finally { opened.dispose(); }
+		return await executeFile(["grep", params], { host: endpoint, cwd, sessionId: "grep-test", ...(signal && { signal }) });
+	} finally {
+		if (runtime) endpoint.dispose();
+	}
 }
 
 export function clearGrepTestRuntime(): void {
-	tool.dispose();
 	host.dispose();
-	tool = new GrepTool();
-	host = new FileToolsHost();
+	host = new LocalFileTools();
 }

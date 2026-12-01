@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { formatGrepCall, formatGrepResult } from "../../../../src/tui/chat/file-tools/grep-format.ts";
-import type { GrepDetails } from "../../../../src/harness/file-tools/grep/types.ts";
 
 const theme = {
 	fg(_name: string, text: string) { return text; },
@@ -14,7 +13,7 @@ describe("grep renderer", () => {
 		for (const value of ["authentication flow", "src"]) expect(call).toContain(value);
 
 		const base = success();
-		const limited: GrepDetails = {
+		const limited = {
 			...base,
 			truncated_by: ["entry_limit", "result_limit"],
 		};
@@ -50,7 +49,7 @@ describe("grep renderer", () => {
 		const base = success();
 		const first = base.regions[0];
 		if (first === undefined) throw new Error("missing fixture region");
-		const details: GrepDetails = {
+		const details = {
 			...base,
 			query: "read(input",
 			query_mode: "literal",
@@ -66,26 +65,17 @@ describe("grep renderer", () => {
 	});
 });
 
-function success(): GrepDetails {
+function success() {
 	return {
 		status: "success",
 		query: "authentication flow",
 		query_mode: "regex",
 		path: ".",
-		total_candidates: 3,
 		returned_regions: 1,
 		returned_files: 1,
-		approx_tokens: 120,
 		stats: {
 			traversed_entries: 4,
 			searched_files: 4,
-			searched_bytes: 200,
-			text_hits: 2,
-			parsed_files: 2,
-			dropped_text_hits: 0,
-			dropped_related_anchors: 0,
-			dropped_related_results: 0,
-			ast_skipped_oversized_files: 0,
 		},
 		truncated_by: ["result_limit"],
 		regions: [{

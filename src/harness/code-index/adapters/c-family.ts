@@ -2,22 +2,11 @@ import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import { rawUnit } from "./shared.ts";
 import type { RawCall, RawUnit } from "./types.ts";
 
-export function cUnit(node: SyntaxNode, kind: string, name: string, scope?: string): RawUnit {
-	const nameNode = declarationNameNode(node, name);
+export function cUnit(node: SyntaxNode, kind: string, name: SyntaxNode, scope?: string): RawUnit {
 	return rawUnit(node, kind, name, scope, {
-		...(nameNode === undefined ? {} : { name: nameNode }),
 		body: node.childForFieldName("body") ?? node.childForFieldName("type")?.childForFieldName("body"),
 		...(kind === "function" || kind === "method" ? { callable: node } : {}),
 	});
-}
-
-function declarationNameNode(node: SyntaxNode, name: string): SyntaxNode | undefined {
-	const named = node.childForFieldName("name");
-	if (named !== null && named.text === name) return named;
-	for (let current = node.childForFieldName("declarator"); current !== null; current = current.childForFieldName("declarator")) {
-		if (current.text === name) return current;
-	}
-	return node.namedChildren.find((child) => child.text === name && /identifier|name/u.test(child.type));
 }
 
 export function cCall(node: SyntaxNode): RawCall | undefined {
@@ -31,22 +20,21 @@ export function cCall(node: SyntaxNode): RawCall | undefined {
 function calleeIdentifier(node: SyntaxNode): SyntaxNode | undefined {
 	if (node.namedChildCount === 0 && node.type.includes("identifier")) return node;
 	const child = node.type === "field_expression" ? node.childForFieldName("field")
-		: node.type === "qualified_identifier" || node.type === "scoped_identifier" ? node.childForFieldName("name")
-		: node.type === "template_function" ? node.childForFieldName("name")
+		: node.type === "qualified_identifier" || node.type === "template_function" ? node.childForFieldName("name")
 		: node.type === "parenthesized_expression" ? node.namedChildren[0] : undefined;
 	return child == null ? undefined : calleeIdentifier(child);
 }
 
 const DECLARATOR_NAME_TYPES = new Set([
-	"identifier", "field_identifier", "type_identifier", "qualified_identifier", "scoped_identifier", "operator_name", "destructor_name",
+	"identifier", "field_identifier", "type_identifier", "qualified_identifier", "operator_name", "destructor_name",
 ]);
 
-export function declaratorName(node: SyntaxNode): string | undefined {
+export function declaratorName(node: SyntaxNode): SyntaxNode | undefined {
 	const declarator = node.childForFieldName("declarator");
 	return declarator === null ? undefined : namedDeclarator(declarator);
 }
 
-export function functionDeclaratorName(node: SyntaxNode): string | undefined {
+export function functionDeclaratorName(node: SyntaxNode): SyntaxNode | undefined {
 	const declarator = findFunctionDeclarator(node);
 	return declarator === undefined ? undefined : namedDeclarator(declarator);
 }
@@ -63,9 +51,9 @@ function findFunctionDeclarator(node: SyntaxNode): SyntaxNode | undefined {
 	return undefined;
 }
 
-function namedDeclarator(node: SyntaxNode): string | undefined {
+function namedDeclarator(node: SyntaxNode): SyntaxNode | undefined {
 	for (let current: SyntaxNode | null = node; current !== null; current = current.childForFieldName("declarator")) {
-		if (DECLARATOR_NAME_TYPES.has(current.type)) return current.text;
+		if (DECLARATOR_NAME_TYPES.has(current.type)) return current;
 	}
 	return undefined;
 }

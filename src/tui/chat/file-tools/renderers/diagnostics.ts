@@ -26,11 +26,9 @@ export function formatLspSummary(diagnostics: DiagnosticsSummary | undefined): s
 }
 
 export function formatMutationPostProcessSummary(progress: MutationPostProcessProgressDetails): string {
-	return progress.lsp.status === "pending"
-		? "LSP pending"
-		: progress.lsp.status === "running"
-			? "LSP checking"
-			: formatLspStatus(progress.lsp.status, progress.lsp.errors, progress.lsp.warnings);
+	return progress.lsp.status === "running"
+		? "LSP checking"
+		: formatLspStatus(progress.lsp.status, progress.lsp.errors, progress.lsp.warnings);
 }
 
 export function formatLspDiagnostics(

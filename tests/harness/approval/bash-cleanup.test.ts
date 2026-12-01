@@ -28,7 +28,7 @@ it.skipIf(process.platform === "win32")("变量别名和已知片段保留目录
 	const command = 'f=$(mktemp "/etc/app.XXXXXX"); ext=.status; name="${f}${ext}"; alias="$name"; echo ok >"$alias"';
 	const request = await bashRequest(command);
 	expect(decide(request, withPathFact("/etc/**", "ask"))).toMatchObject({ kind: "ask", items: [{ unit: {
-		target: { kind: "path", directory: "/etc" }, remember: false,
+		target: { kind: "path", shape: { directory: "/etc" } }, remember: false,
 	} }] });
 	expect(request.units).toContainEqual(expect.objectContaining({ target: { kind: "path", value: path.join(commandCwd, ".status") } }));
 });

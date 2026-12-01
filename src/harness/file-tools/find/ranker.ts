@@ -10,7 +10,6 @@ export interface RankedFindEntry {
 }
 
 interface TermMatch {
-	readonly matched: boolean;
 	readonly score: number;
 	readonly positions: readonly number[];
 }
@@ -86,7 +85,7 @@ function rankEntry(entry: FindEntry, plan: CompiledFindQueryPlan): RankedFindEnt
 		let best: TermMatch | undefined;
 		for (const term of alternatives) {
 			const candidate = matchTerm(search, term);
-			if (!candidate.matched) continue;
+			if (candidate === undefined) continue;
 			if (term.branch !== undefined) branches.push(term.branch);
 			if (best === undefined || compareTermMatches(candidate, best) < 0) best = candidate;
 		}
@@ -105,20 +104,18 @@ function rankEntry(entry: FindEntry, plan: CompiledFindQueryPlan): RankedFindEnt
 	};
 }
 
-function matchTerm(search: SearchText, term: CompiledFindQueryTerm): TermMatch {
+function matchTerm(search: SearchText, term: CompiledFindQueryTerm): TermMatch | undefined {
 	const text = term.caseSensitive ? search.sensitive : search.folded;
 	const positive = term.type === "fuzzy"
 		? fuzzyMatch(search, text, term.pattern)
 		: exactMatch(search, text, term.pattern, term.type);
 	if (!term.inverse) return positive;
-	return positive.matched
-		? { matched: false, score: 0, positions: [] }
-		: { matched: true, score: 0, positions: [] };
+	return positive === undefined ? { score: 0, positions: [] } : undefined;
 }
 
-function fuzzyMatch(search: SearchText, text: readonly string[], pattern: readonly string[]): TermMatch {
+function fuzzyMatch(search: SearchText, text: readonly string[], pattern: readonly string[]): TermMatch | undefined {
 	if (pattern.length === 0 || pattern.length > text.length || !isSubsequence(text, pattern)) {
-		return { matched: false, score: 0, positions: [] };
+		return undefined;
 	}
 	// 评分和连续奖励只依赖上一行；仅回溯前驱需要保留全部行。
 	let scores = new Float64Array(text.length).fill(NEGATIVE_INFINITY);
@@ -196,14 +193,14 @@ function fuzzyMatch(search: SearchText, text: readonly string[], pattern: readon
 			end = column;
 		}
 	}
-	if (end < 0 || !Number.isFinite(score)) return { matched: false, score: 0, positions: [] };
+	if (end < 0 || !Number.isFinite(score)) return undefined;
 	const positions = new Array<number>(pattern.length);
 	let column = end;
 	for (let row = pattern.length - 1; row >= 0; row -= 1) {
 		positions[row] = column;
 		column = previous[row - 1]?.[column] ?? -1;
 	}
-	return { matched: true, score, positions };
+	return { score, positions };
 }
 
 function exactMatch(
@@ -211,8 +208,8 @@ function exactMatch(
 	text: readonly string[],
 	pattern: readonly string[],
 	type: Exclude<FindQueryTerm["type"], "fuzzy">,
-): TermMatch {
-	if (pattern.length === 0 || pattern.length > text.length) return { matched: false, score: 0, positions: [] };
+): TermMatch | undefined {
+	if (pattern.length === 0 || pattern.length > text.length) return undefined;
 	const starts: number[] = [];
 	if (type === "prefix" || type === "equal") starts.push(0);
 	else if (type === "suffix") starts.push(text.length - pattern.length);
@@ -227,10 +224,10 @@ function exactMatch(
 		if (type === "boundary" && !isBoundaryMatch(search.original, start, end)) continue;
 		const positions = Array.from({ length: pattern.length }, (_value, index) => start + index);
 		const score = contiguousScore(search.bonuses, positions);
-		const candidate = { matched: true, score, positions } satisfies TermMatch;
+		const candidate = { score, positions } satisfies TermMatch;
 		if (best === undefined || compareTermMatches(candidate, best) < 0) best = candidate;
 	}
-	return best ?? { matched: false, score: 0, positions: [] };
+	return best;
 }
 
 function contiguousScore(bonuses: readonly number[], positions: readonly number[]): number {

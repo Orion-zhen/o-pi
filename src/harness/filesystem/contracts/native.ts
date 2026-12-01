@@ -3,7 +3,6 @@ export type NativePathKind = "file" | "directory" | "symlink" | "other";
 export interface NativeMetadata {
 	readonly kind: NativePathKind;
 	readonly sizeBytes: number;
-	readonly modifiedAtMs: number;
 	/** 文件对象标识，不随内容变化。 */
 	readonly identity: string;
 	/** 替换文件时保留的权限位。 */

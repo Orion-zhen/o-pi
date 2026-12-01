@@ -75,7 +75,7 @@ interface TwitterFacts {
 }
 
 /** 从已解析页面提取正文、元数据和图片候选，不保留 DOM 节点或脚本源码。 */
-export function analyzeHtmlPage(document: Document, finalUrl: string, mime: string, mediaEnabled = true): PageAnalysis {
+export function analyzeHtmlPage(document: Document, finalUrl: string, mime: string, mediaEnabled: boolean): PageAnalysis {
 	const standardElements = [...document.querySelectorAll(
 		'base[href], meta, title, script[type="application/ld+json"]',
 	)];
@@ -202,9 +202,7 @@ function collectJsonLd(jsonLdElements: readonly Element[], baseUrl: string, medi
 			continue;
 		}
 		const pending: Array<{ value: unknown; depth: number; pageEntity: boolean }> = [{ value: parsed, depth: 0, pageEntity: true }];
-		while (pending.length > 0) {
-			const item = pending.pop();
-			if (item === undefined) break;
+		for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
 			nodeCount += 1;
 			if (nodeCount > JSON_LD_MAX_NODES) {
 				facts.limited = true;

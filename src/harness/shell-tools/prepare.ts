@@ -1,8 +1,7 @@
 import type { WorkspaceSite } from "../workspace/site.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { skillResourceErrorResult } from "./execute.ts";
 import type { ExecuteShellRuntime, ShellExecutionResult } from "./types.ts";
-import type { SkillSite } from "../skill-context/resources.ts";
+import type { ShellSkillSite, SkillResourceError } from "./skill-resource.ts";
 import type { Askpass } from "./runtime/askpass.ts";
 import { loadShellToolsConfig, type ShellToolsConfig } from "./runtime/config.ts";
 import type { ShellSessionMetadata } from "./runtime/environment.ts";
@@ -24,7 +23,7 @@ interface PreparedShell {
 }
 
 export interface ShellWorkspace extends Pick<WorkspaceSite, "platform" | "paths" | "cwd"> {
-	skills: SkillSite;
+	skills: ShellSkillSite;
 	prepare(call: { shell: ShellName; command: string; source: string; cwd: string; timeout: number; config: ShellToolsConfig;
 		session: Omit<ShellSessionMetadata, "sessionFile">; hostSessionFile: string | undefined; signal: AbortSignal | undefined }): Promise<PreparedShell>;
 }
@@ -47,12 +46,14 @@ export function createShellCalls(site: ShellWorkspace) {
 			...(model && { provider: model.provider, model: model.id }), ...(thinkingLevel !== undefined && { reasoningLevel: thinkingLevel }) };
 		const bound = await site.prepare({ shell, command: script.command, source: params.command, cwd, config, session, hostSessionFile: sessionManager.getSessionFile(), signal,
 			timeout: params.timeout ?? config.default_timeout_seconds });
-		return { kind: script.kind, command: script.command, cwd, ...bound };
+		return {
+			...bound, kind: script.kind, command: script.command, cwd,
+			approve(run: RunShell) { saved.set(params, run); },
+		};
 	}
 
 	return {
 		platform: site.platform, prepare, resolveSkills,
-		save(input: ShellParams, run: RunShell) { saved.set(input, run); },
 		async execute(shell: ShellName, input: ShellParams, ctx: ExtensionContext, runtime: ExecuteShellRuntime) {
 			const approved = saved.get(input);
 			if (approved) {
@@ -66,3 +67,28 @@ export function createShellCalls(site: ShellWorkspace) {
 }
 
 export type ShellCalls = ReturnType<typeof createShellCalls>;
+
+function skillResourceErrorResult(shell: ShellName, error: SkillResourceError): ShellExecutionResult {
+	const code = error.code === "invalid-locator" ? "INVALID_SKILL_RESOURCE" : "SKILL_RESOURCE_ACCESS_DENIED";
+	return {
+		content: [
+			`<error tool="${shell}" code="${code}">`,
+			escapeXmlText(error.message),
+			`Path: ${escapeXmlText(error.path)}`,
+			"</error>",
+		].join("\n"),
+		structuredContent: {
+			output: error.message, status: "exited", exit_code: 126,
+			wall_time_seconds: 0, truncated: false, capture_complete: true,
+		},
+		details: {
+			status: "exited", exit_code: 126, duration_ms: 0,
+			output_state: "complete", output_format: "text", total_lines: 0,
+			returned_lines: 0, total_bytes: 0, returned_bytes: 0, capture_complete: true,
+		},
+	};
+}
+
+function escapeXmlText(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}

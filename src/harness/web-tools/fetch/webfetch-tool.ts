@@ -7,13 +7,14 @@ import type {
 	WebFetchResult,
 	WebFetchSuccessDetails,
 } from "../core/types.ts";
+import type { WebToolsConfig } from "../config-types.ts";
 import type { ContentConversion, WebFetchPage, WebFetchPdf } from "../content/types.ts";
 import { fetchHttpUrl, type HttpClientOptions } from "../network/http-client.ts";
 import { validateRequestUrl } from "../network/network-policy.ts";
 import type { PrivateNetworkGrant } from "../network/private-network-grant.ts";
 import type { ValidatedUrl } from "../network/types.ts";
 import { directImageConversion, resolvePrimaryMedia } from "./webfetch-media.ts";
-import { selectText } from "./text-selection.ts";
+import { emptySelection, selectText, type FetchIntent } from "./text-selection.ts";
 import type { SnapshotCache } from "./snapshot-cache.ts";
 
 import { executePdfFetch, isPdfResponse } from "./webfetch-pdf.ts";
@@ -24,18 +25,14 @@ export interface ExecuteWebFetchRuntime extends Omit<HttpClientOptions, "started
 }
 
 export async function executeWebFetch(params: WebFetchParams, runtime: ExecuteWebFetchRuntime): Promise<WebFetchResult> {
-	const options: HttpClientOptions = { ...runtime, startedAt: runtime.now() };
-	const mode = params.mode ?? "readable";
-	const offset = params.offset ?? 0;
-	const limit = Math.max(runtime.config.webfetch.limits.default_output_chars, params.find?.length ?? 0);
-	const textOnly = params.find !== undefined;
+	const options = { ...runtime, startedAt: Date.now() };
 	if (runtime.context.signal?.aborted) return failureResult({ status: "failed", error: { code: "ABORTED", message: "webfetch was aborted." } });
-	if (mode === "image" && (params.find !== undefined || params.offset !== undefined)) {
-		return failureResult({ status: "failed", error: { code: "INVALID_ARGUMENT", message: "image mode does not accept find or offset." } });
-	}
+	const intent = fetchIntent(params, runtime.config.webfetch.limits);
+	if ("status" in intent) return failureResult(intent);
+	const { mode } = intent;
 	const requested = validateRequestUrl(params.url, runtime.context.privateNetworkGrant?.origin);
 	if ("status" in requested) {
-		return failureResult({ ...requested, duration_ms: runtime.now() - options.startedAt });
+		return failureResult({ ...requested, duration_ms: Date.now() - options.startedAt });
 	}
 	const mediaPolicy = runtime.config.webfetch.media.mode;
 	const mediaEnabled = mediaPolicy === "on" || mediaPolicy === "auto" && mode === "image";
@@ -46,46 +43,45 @@ export async function executeWebFetch(params: WebFetchParams, runtime: ExecuteWe
 		return failureResult({ status: "failed", error: { code: "UNSUPPORTED_CONTENT_TYPE", message: "Current model does not support images. Use readable mode for text." } });
 	}
 	const textMode = mode === "source" ? "source" : "readable";
-	const canReturnImages = !textOnly && textMode === "readable" && offset === 0 && mediaEnabled && runtime.context.acceptsImages === true;
+	const finding = params.find !== undefined;
+	const firstPage = (params.offset ?? 0) === 0;
+	const includeMedia = !finding && firstPage && mediaEnabled;
+	const canReturnImages = includeMedia && textMode === "readable" && runtime.context.acceptsImages === true;
 	const snapshotKey = snapshotKeyFor(requested, textMode, mediaEnabled, runtime.context.privateNetworkGrant);
 	const pdfKey = `pdf\0${snapshotKeyFor(requested, "readable", false, runtime.context.privateNetworkGrant)}`;
-	const useSnapshot = params.offset !== undefined || textOnly || params.pages !== undefined || mode === "image";
+	const useSnapshot = params.offset !== undefined || finding || params.pages !== undefined || mode === "image";
 	const cached = useSnapshot ? runtime.snapshots.get(snapshotKey) ?? runtime.snapshots.getPdf(pdfKey) : undefined;
 	let snapshotStatus: SnapshotStatus = !useSnapshot ? "not_needed" : cached === undefined ? "refetched" : "hit";
 	const page = cached ?? await readPage(requested, textMode, mediaEnabled, canReturnImages, options);
 	if ("status" in page) return failureResult(page);
-	if ("bytes" in page) return executePdfFetch(params, page, options, runtime.snapshots, pdfKey, snapshotStatus);
+	if ("bytes" in page) return executePdfFetch(intent, params.pages, page, options, pdfKey, snapshotStatus);
 	if (params.pages !== undefined) {
 		return failureResult({ status: "failed", error: { code: "INVALID_ARGUMENT", message: "pages requires a PDF response." } });
 	}
-	if (textOnly && page.format === "image") {
+	if (finding && page.format === "image") {
 		return failureResult({
 			status: "failed", error: { code: "UNSUPPORTED_CONTENT_TYPE", message: "find requires text content, not an image response." },
 			requested_url: page.response.requestedUrl, final_url: page.response.finalUrl, http_status: page.response.httpStatus,
 		});
 	}
 
-	const selected = selectText(mode === "image" ? "" : page.text, offset, limit, params.find === undefined
-		? undefined
-		: { text: params.find, maxPassages: runtime.config.webfetch.limits.find_max_passages });
+	const selected = intent.mode === "image" ? emptySelection() : selectText(page.text, intent);
 	if (snapshotStatus !== "hit" && page.format !== "image") {
 		const stored = runtime.snapshots.set(snapshotKey, page);
-		if (stored && offset === 0) snapshotStatus = "created";
+		if (stored && firstPage) snapshotStatus = "created";
 	}
 
-	const mediaResult = !textOnly && mediaEnabled ? await resolvePrimaryMedia(page, offset, options) : {};
+	const mediaResult = includeMedia ? await resolvePrimaryMedia(page, options) : {};
 	if (mode === "image" && mediaResult.media === undefined) {
 		return failureResult({ status: "failed", error: {
 			code: mediaResult.omission === undefined ? "UNSUPPORTED_CONTENT_TYPE" : "CONVERSION_FAILED",
 			message: mediaResult.omission === undefined ? "No primary image found. Use readable mode for text." : `Image not returned: ${mediaResult.omission.reason}.`,
 		}, requested_url: page.response.requestedUrl, final_url: page.response.finalUrl, http_status: page.response.httpStatus });
 	}
-	const omissions = mode === "image" ? [] : collectOmissions(page, mediaResult.omission, !textOnly);
+	const omissions = mode === "image" ? [] : collectOmissions(page, mediaResult.omission, !finding);
 	if (
-		!textOnly
+		includeMedia
 		&& page.analysis.pageKind === "image"
-		&& offset === 0
-		&& mediaEnabled
 		&& mediaResult.media === undefined
 		&& !omissions.some((item) => item.kind === "primary_media")
 	) {
@@ -118,13 +114,28 @@ export async function executeWebFetch(params: WebFetchParams, runtime: ExecuteWe
 			discovered: page.directMedia !== undefined || page.analysis.primaryMedia !== undefined ? 1 : 0,
 			returned: mediaResult.media !== undefined ? 1 : 0,
 		},
-		duration_ms: runtime.now() - options.startedAt,
-		preview: preview(textOnly || mode === "image" ? selected.text : page.text),
+		duration_ms: Date.now() - options.startedAt,
+		preview: preview(finding || mode === "image" ? selected.text : page.text),
 	};
 	return {
 		content: successContent(details, selected.text),
 		details,
 		...(mediaResult.media !== undefined ? { media: [mediaResult.media] } : {}),
+	};
+}
+
+function fetchIntent(params: WebFetchParams, limits: WebToolsConfig["webfetch"]["limits"]): FetchIntent | WebFetchFailureDetails {
+	const mode = params.mode ?? "readable";
+	if (mode === "image") {
+		if (params.find !== undefined || params.offset !== undefined) {
+			return { status: "failed", error: { code: "INVALID_ARGUMENT", message: "image mode does not accept find or offset." } };
+		}
+		return { mode };
+	}
+	return {
+		mode, offset: params.offset ?? 0,
+		limit: Math.max(limits.default_output_chars, params.find?.length ?? 0),
+		find: params.find === undefined ? undefined : { text: params.find, maxPassages: limits.find_max_passages },
 	};
 }
 
@@ -135,23 +146,18 @@ async function readPage(
 	canReturnImages: boolean,
 	options: HttpClientOptions,
 ): Promise<WebFetchPage | WebFetchPdf | WebFetchFailureDetails> {
-	const converterPromise = import("../content/content-converter.ts");
 	const fetched = await fetchHttpUrl(requested, options, {
 		imageMaxBytes: options.config.webfetch.media.response_bytes,
 		preferHtmlForFragment: mode === "readable",
 		omitSupportedImageBody: !canReturnImages,
 	});
-	if (fetched.status === "failed") {
-		void converterPromise.catch(() => undefined);
-		return fetched.details;
-	}
+	if (fetched.status === "failed") return fetched.details;
 	options.context.onUpdate?.({ content: "Converting...", details: { status: "progress", phase: "converting", http_status: fetched.httpStatus } });
 	const response = {
 		requestedUrl: fetched.requestedUrl, finalUrl: fetched.finalUrl, httpStatus: fetched.httpStatus,
 		authenticated: fetched.authenticated, redirectCount: fetched.redirectCount, downloadedBytes: fetched.downloadedBytes,
 	};
 	if (isPdfResponse(fetched)) {
-		void converterPromise.catch(() => undefined);
 		if (fetched.fragment !== "" && mode !== "source") return {
 			status: "failed", error: { code: "ANCHOR_NOT_FOUND", message: "PDF selection uses pages, not URL fragments. Remove the fragment and set pages." },
 			requested_url: fetched.requestedUrl, final_url: fetched.finalUrl, http_status: fetched.httpStatus,
@@ -161,8 +167,7 @@ async function readPage(
 	const direct = mode === "readable" && fetched.fragment !== ""
 		? undefined
 		: await directImageConversion(fetched, mode, options.config.webfetch.media.response_bytes, mediaEnabled);
-	if (direct !== undefined) void converterPromise.catch(() => undefined);
-	const converted = direct ?? await (await converterPromise).convertContent(
+	const converted = direct ?? await (await import("../content/content-converter.ts")).convertContent(
 		fetched.body,
 		fetched.headers,
 		`${fetched.finalUrl}${fetched.fragment}`,
@@ -178,7 +183,7 @@ async function readPage(
 			http_status: fetched.httpStatus,
 			authenticated: fetched.authenticated,
 			redirect_count: fetched.redirectCount,
-			duration_ms: options.now() - options.startedAt,
+			duration_ms: Date.now() - options.startedAt,
 		};
 	}
 	return { ...converted, response };

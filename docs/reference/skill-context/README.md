@@ -45,7 +45,7 @@ disable-model-invocation: false
 技能正文
 ```
 
-每个版本写入宿主可见的分支记录，保存内容哈希、路径、逻辑根、作用域和加载来源。模型加载还记录工具调用 ID。
+每个披露的版本写入宿主可见的分支记录，保存内容哈希、文件路径、技能根目录、作用域和加载来源。远端项目技能还记录所属工作区。模型加载必须记录工具调用 ID，恢复分支时会忽略缺少该 ID 的模型记录。
 
 资源授权取当前分支中每个名称的最新记录。正文去重按来源判断：
 
@@ -83,4 +83,4 @@ python "skill://review/scripts/check.py"
 
 动态拼接或交给解释器再次解析的代码字符串中的定位符会被拒绝。PowerShell 支持在函数和脚本块里的命令中使用静态路径，详见 [Shell 工具](../shell-tools/README.md#技能路径)。命令输出可能包含真实路径。
 
-实现位于 `src/harness/skill-context/`，授权状态由 `state.ts` 从分支记录恢复。
+`src/harness/skill-context/state.ts` 从当前分支恢复授权。文件工具将 `skill://` 挂载到技能所属的文件系统。Shell 由 `src/harness/shell-tools/skill-resource.ts` 解析当前文件系统上已存在的资源。

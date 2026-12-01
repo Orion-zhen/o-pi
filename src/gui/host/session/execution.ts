@@ -25,8 +25,8 @@ import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import { applyToolPreset } from "../../../harness/tool-defaults/presets.ts";
 import { heicHints } from "../../../harness/media/heic.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
-import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
-import { createSshSession } from "../../../harness/ssh/extension-session.ts";
+import type { RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
+import { createRemoteSession } from "../../../harness/remote-workspaces/extensions/session.ts";
 
 export interface SessionClient extends Pick<ExtensionCommandContext, "newSession" | "fork" | "switchSession"> {
 	emit(event: GuiEvent): void;
@@ -66,7 +66,7 @@ export class GuiExecution {
 
 	readonly tree: Worktree;
 	private constructor(readonly runtime: AgentSessionRuntime, private context: GuiExecutionContext,
-		readonly cwd: string, readonly remote: SshWorkspace | undefined, private projectTrust: GuiProjectTrust,
+		readonly cwd: string, readonly remote: RemoteWorkspace | undefined, private projectTrust: GuiProjectTrust,
 		private toolset: { controller: ToolSelectionController }, private mcp: { tools: GuiMcpTools | null }) {
 		this.dialogs = context.dialogs;
 		this.usageService = context.usageService;
@@ -76,7 +76,7 @@ export class GuiExecution {
 		this.tree = remote ?? localWorktree(cwd);
 		if (remote) void remote.closed.then(() => {
 			if (this.disposed) return;
-			this.dialogs.notify(`SSH ${remote.host} 已断开。重试命令或写入前，请先检查远端结果。`, "error");
+			this.dialogs.notify(`${remote.label} 已断开。重试命令或写入前，请先检查远端结果。`, "error");
 			this.schedule();
 		});
 	}
@@ -113,13 +113,13 @@ export class GuiExecution {
 
 	static create(context: GuiExecutionContext, manager: SessionManager, cwd: string,
 		permissions: { approvalStore: SessionApprovalStore; trust: Map<string, boolean> },
-		client: SessionClient | undefined, initial: { event: SessionStartEvent; models: string[] | undefined }, remote: SshWorkspace | undefined): Promise<GuiExecution> {
+		client: SessionClient | undefined, initial: { event: SessionStartEvent; models: string[] | undefined }, remote: RemoteWorkspace | undefined): Promise<GuiExecution> {
 		const initialize = async () => {
 			let selection: { controller: ToolSelectionController } | undefined;
 			const mcp: { tools: GuiMcpTools | null } = { tools: null };
 			const projectTrust = new GuiProjectTrust(permissions.trust, context.dialogs, remote);
 			const runtime = await createGuiRuntime(manager.getCwd(), {
-				...(remote && { noContextFiles: true, workspace: createSshSession(remote, manager.getCwd(), { contextFiles: true, skills: "discover" }) }),
+				...(remote && { noContextFiles: true, workspace: createRemoteSession(remote, manager.getCwd(), { contextFiles: true, skills: "discover" }) }),
 				dialogs: context.dialogs,
 				emit: (event) => context.emit(event),
 				bindTools: (controller) => {
@@ -207,14 +207,14 @@ export class GuiExecution {
 	}
 
 	snapshot(): GuiSnapshot {
-		const sshDisconnected = this.remote?.disconnected() === true;
+		const remoteDisconnected = this.remote?.disconnected() === true;
 		return collectGuiSnapshot(this.runtime, {
 			cwd: this.cwd,
 			titleGeneration: this.titleGeneration,
 			scopedModels: this.modelScope.ids,
 			modelScopeChanged: this.modelScope.hasDefaultChanges(this.runtime),
 			modelServicesRevision: this.context.modelServices.revision,
-			sshDisconnected, canSubmit: !this.changing && !sshDisconnected,
+			remoteDisconnected, canSubmit: !this.changing && !remoteDisconnected,
 			canChangeSession: !this.changing && this.idle,
 			commandRunning: this.preparing > 0,
 			liveTools: this.liveTools.project(),
@@ -368,7 +368,7 @@ export class GuiExecution {
 				const excludeFromContext = action.text.startsWith("!!");
 				const override = await session.extensionRunner.emitUserBash({ type: "user_bash", command, excludeFromContext, cwd: runtime.cwd });
 				if (override?.result) { session.recordBashResult(command, override.result, { excludeFromContext }); return; }
-				if (this.remote && !override?.operations) throw new Error("SSH 命令执行器未绑定。");
+				if (this.remote && !override?.operations) throw new Error("远程命令执行器未绑定。");
 				await session.executeBash(command, (chunk) => {
 					this.bashOutput = (this.bashOutput + chunk).slice(-64_000);
 					this.schedule();

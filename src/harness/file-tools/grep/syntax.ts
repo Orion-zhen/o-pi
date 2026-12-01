@@ -1,9 +1,11 @@
-import type { AnalyzedFileIndex, CodeDocument, SyntaxFileIndex } from "../../code-index/types.ts";
+import type { AnalyzedFileIndex, CodeDocument, QueryCodeUnit, SyntaxFileIndex } from "../../code-index/types.ts";
 import { AbortGrepParse, GrepParser } from "./parser-pool.ts";
 
 const AST_CACHE_MAX_ENTRIES = 2_048;
 
-export interface ParsedGrepDocument<T extends AnalyzedFileIndex = AnalyzedFileIndex> {
+export type GrepCodeUnit = SyntaxFileIndex["units"][number] | QueryCodeUnit;
+
+export interface ParsedGrepDocument<T extends AnalyzedFileIndex = AnalyzedFileIndex<GrepCodeUnit>> {
 	readonly document: CodeDocument;
 	readonly analysis: T;
 }

@@ -92,7 +92,7 @@ Codemode 读取最多 1 MiB 的独立原始文本结果，超限保留头尾。�
 
 ## 日志与取消
 
-本地模型命令的日志位于 `<tmp>/o-pi/shell/<session-id>/<tool-call-id>.log`。目录请求 `0700`，文件请求 `0600`，Windows 按平台权限处理。
+本地模型命令的日志位于 `<tmp>/o-pi/shell/<session-id>/<tool-call-id>.log`。目录请求 `0700`，文件请求 `0600`，Windows 按平台权限处理。如果会话或调用标识转成文件名后为空、`.` 或 `..`，命令仍会执行，但不创建日志。
 
 在 SSH 工作区，模型 Shell 将日志写入远端系统临时目录下的 `opi-output-*` 文件，可用 `read` 查看。保留的文件由远端临时文件策略或用户清理。手动 `!` 命令不同：Pi 将截断输出的完整日志保存在宿主，仅供用户查看。要让模型读取完整输出，可将其重定向到远端文件，如 `!make test > test.log 2>&1`。
 
@@ -100,4 +100,4 @@ Codemode 读取最多 1 MiB 的独立原始文本结果，超限保留头尾。�
 
 本地和 SSH 工作区的模型 Shell 都使用 Pi SDK 处理执行、超时和取消。主 Shell 退出后，如果后台进程不再输出，SDK 不会等它退出。需要把后台任务纳入命令的超时与取消时，在脚本中使用 `wait`。SSH 手动 `!` 由 worker 执行，逐块等待输出写入连接。日志创建或写入失败不改变命令状态和内存预览。需要保留日志时，结果用 `full_output_error` 返回失败原因，不提供日志路径。
 
-Shell 实现位于 `src/harness/shell-tools/`。`runtime/` 管理运行环境，`output/` 下的 `capture.ts`、`view.ts` 和 `preview.ts` 分别处理输出捕获、清理和预览。
+Shell 实现位于 `src/harness/shell-tools/`。`runtime/` 管理运行环境，`output/capture.ts` 保留内存中的输出窗口，`output/log.ts` 管理磁盘日志。`output/view.ts` 和 `output/preview.ts` 清理并渲染模型预览。

@@ -17,6 +17,7 @@ Pi 扩展与前端呈现
 | --- | --- |
 | `src/harness/extensions/file-tools.ts` | 注册工具、绑定遥测和管理资源 |
 | `src/harness/file-tools/*/schema.ts` | 参数 schema，参数类型由 schema 推导 |
+| `src/harness/file-tools/*/types.ts` | 成功结果的结构定义，同时用于 TypeScript 类型推导和 SSH 解码校验 |
 | `src/harness/file-tools/pi/` | Pi、LSP、技能与媒体适配 |
 | `src/harness/file-tools/runtime/` | 主机、版本观测与 Bash 变更作用域 |
 | `src/harness/filesystem/contracts/` | 路径引用和能力契约 |
@@ -31,7 +32,10 @@ Pi 扩展与前端呈现
 2. 本机调用读取用户和项目配置。SSH 会话只在宿主读取用户配置，远端 worker 仅在项目受信任时追加项目保护路径和忽略路径。
 3. 文件所在端点用本次配置打开文件系统，绑定路径、策略和取消信号。
 4. 本机和 worker 执行相同的工具命令，并在调用结束后释放租约。SSH 按工具调用传输结果，不逐项发起文件系统请求。
-5. 宿主从结果生成 `content`、`details` 和结构化输出。`grep` 使用最终正文和当前模型计算 `approx_tokens`。
+5. SSH 宿主在解码时校验完整的成功或失败结果。
+6. 宿主从结果生成 `content`、`details` 和结构化输出。`grep` 使用最终正文和当前模型计算 `approx_tokens`。
+
+TUI 只校验展示所需的字段。历史搜索和修改记录不需要包含排序诊断或文件版本。
 
 路径引用由命名空间通过对象身份管理。原生路径只在适配边界读取，其他命名空间的引用会被拒绝。
 
@@ -39,8 +43,8 @@ Pi 扩展与前端呈现
 
 ## 工具端口
 
-- `read` 使用结构、图片和 PDF 端口，缺失路径建议由自身排名。
-- `write`、`edit` 直接使用 SDK `generateDiffString`，保留可替换的差异函数和诊断端口。
+- `read` 使用结构、图片和 PDF 端口，缺失路径建议由自身排名。`read` 和 `webfetch` 通过 `withPdf` 读页。文档绑定本次调用的取消信号，回调结束后释放。
+- `write`、`edit` 和编辑预览使用 SDK 的 `generateDiffString` 生成差异。写入和编辑通过 LSP 端口收集诊断。
 - `grep` 使用绑定范围与快照的代码分析端口。
 - `find` 在路径发现结果上执行本地 fzf 排名。
 
@@ -68,9 +72,9 @@ SDK `withFileMutationQueue` 不提供等待取消和宿主关闭接口，因此�
 
 ## 代码分析
 
-`code-index/parser.ts` 编排单文件分析，各语言提取器识别声明、函数、回调和调用位置。`code-index/structure.ts` 组合 LSP 与语法结构，有效语义范围优先，冲突与歧义保留在结果中。
+`code-index/parser.ts` 按文件解析语法。各语言提取器在同一次遍历中识别声明和调用点，调用点归属于最内层的函数。语法错误范围只在文件索引中保存一份。
 
-语法缓存按正文快照保存结构，关系证据由当次 LSP 查询生成。`SourceIndex` 统一转换 UTF-16 与 UTF-8 坐标。解析与 AST 分析共用固定截止时间，解析器和语法树在结束时释放。
+`code-index/structure.ts` 按声明锚点匹配 LSP 符号与语法单元。只有匹配唯一且范围相容时才合并。合并后优先使用 LSP 文档符号的范围，平面符号的位置不覆盖语法范围。语法缓存只保存正文快照的结构，调用等级、导航和关系状态只写入本次查询的结果。`SourceIndex` 统一转换 UTF-16 与 UTF-8 坐标。解析与 AST 分析共用固定截止时间，解析器和语法树在结束时释放。
 
 ## 关闭
 

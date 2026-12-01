@@ -11,7 +11,6 @@ export interface FileSnapshot {
 
 export interface FileMetadata extends FileSnapshot {
 	readonly kind: ExistingPathKind;
-	readonly modifiedAtMs: number;
 }
 
 /** Projects backend metadata into the public snapshot used to bind later content reads. */

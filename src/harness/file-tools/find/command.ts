@@ -5,15 +5,16 @@ import type { DirectoryRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import type { FileToolLimits } from "../limits.ts";
-import { fail, isFailed, mapFsError, searchScopeFailure, type FailedResult, type ToolOutcome } from "../shared/result.ts";
+import { fail, isFailed, mapFsError, type BasicFailure, type ToolOutcome } from "../shared/result.ts";
 import { createFindQueryPlan } from "./query.ts";
 import { createLimitedFindRanker } from "./ranker.ts";
+import { normalizeSearchPaths, searchScopeFailure, type SearchPaths } from "../shared/search-scopes.ts";
 import { recordIncomplete, SearchScopeCounts } from "../shared/search-navigation.ts";
 import type { FindEntry, FindParams, FindScopeError, FindDetails } from "./types.ts";
 
 interface NormalizedFindParams {
 	readonly query: string;
-	readonly paths: readonly string[];
+	readonly paths: SearchPaths;
 	readonly glob?: string;
 }
 
@@ -119,16 +120,8 @@ export async function findFiles(params: FindParams, context: FindCommandContext)
 }
 
 function validateFindParams(params: FindParams): ToolOutcome<NormalizedFindParams> {
-	const rawPaths = params.path ?? ["."];
-	const paths: string[] = [];
-	const seen = new Set<string>();
-	for (const searchPath of rawPaths) {
-		if (searchPath.includes("\0")) return fail("INVALID_PATH", "path must not contain NUL bytes.", { path: searchPath });
-		if (!seen.has(searchPath)) {
-			seen.add(searchPath);
-			paths.push(searchPath);
-		}
-	}
+	const paths = normalizeSearchPaths(params.path && new Set(params.path));
+	if (isFailed(paths)) return paths;
 	if (params.glob !== undefined && (params.glob.includes("\0") || /[\r\n]/u.test(params.glob))) {
 		return fail("INVALID_PATH", "glob must be a single-line string without NUL bytes.");
 	}
@@ -139,7 +132,7 @@ function validateFindParams(params: FindParams): ToolOutcome<NormalizedFindParam
 	};
 }
 
-async function resolveSearchRoot(input: string, context: FindCommandContext): Promise<ToolOutcome<DirectoryRef>> {
+async function resolveSearchRoot(input: string, context: FindCommandContext): Promise<DirectoryRef | BasicFailure> {
 	if (input === ".") return context.filesystem.root;
 	const resolved = await context.filesystem.paths.resolveExisting(
 		input,
@@ -170,7 +163,7 @@ async function discoverScope(
 	options: DiscoveryOptions,
 	context: FindCommandContext,
 	onEntry: (entry: FindEntry) => void,
-): Promise<ToolOutcome<ScopeDiscovery>> {
+): Promise<ScopeDiscovery | BasicFailure> {
 	const opened = await context.filesystem.discovery.discoverPaths(scope.root, options);
 	if (!opened.ok) return mapFsError(opened.error, { message: "Directory cannot be searched." });
 	let ignoredEntries = 0;
@@ -220,6 +213,6 @@ function normalizeOutputPath(value: string): string {
 	return value.replaceAll("\\", "/");
 }
 
-function aborted(path?: string): FailedResult {
+function aborted(path?: string): BasicFailure {
 	return fail("OPERATION_ABORTED", "find was aborted.", path === undefined ? {} : { path });
 }

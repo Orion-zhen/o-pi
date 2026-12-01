@@ -4,7 +4,7 @@ import paths from "node:path";
 import { previewFileStat, previewOpenFlags } from "../harness/filesystem/platform/node/preview-file.ts";
 import { resolveNativeInputPath } from "../harness/filesystem/kernel/access-policy.ts";
 import type { NativeDirectoryEntry } from "../harness/filesystem/contracts/native.ts";
-import { ATTACHMENT_MAX_BYTES, type PreviewFileStat } from "../harness/ssh/protocol.ts";
+import { ATTACHMENT_MAX_BYTES, type PreviewFileStat } from "../harness/remote-workspaces/protocol.ts";
 
 type Output = (bytes: Buffer) => Promise<void>;
 
@@ -45,10 +45,9 @@ export async function readAttachment(root: string, home: string, input: string, 
 	return name;
 }
 
-export async function listDirectory(path: string, json: (entry: NativeDirectoryEntry) => Promise<void>, signal: AbortSignal) {
+export async function* listDirectory(path: string): AsyncGenerator<NativeDirectoryEntry> {
 	for await (const entry of await opendir(path)) {
-		signal.throwIfAborted();
 		const kind = entry.isSymbolicLink() ? "symlink" : entry.isDirectory() ? "directory" : entry.isFile() ? "file" : "other";
-		await json({ name: entry.name, kind });
+		yield { name: entry.name, kind };
 	}
 }

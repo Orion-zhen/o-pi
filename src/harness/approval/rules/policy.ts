@@ -1,7 +1,7 @@
-import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest, ApprovalUnit, ShellApprovalRequest, ShellPolicyConfig, FileFact, NetworkFact, SingleTargetRequest, ToolPolicy } from "../types.ts";
+import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest, ApprovalUnit, ShellUnit, ShellApprovalRequest, ShellPolicyConfig, FileFact, NetworkFact, SingleTargetRequest, ToolPolicy } from "../types.ts";
 import type { ApprovalRuleMatcher } from "./store.ts";
 import { collectShellFacts, type ShellFactEvaluation } from "./shell-facts.ts";
-import { matchesTargetPath } from "./path-match.ts";
+import { matchesExactPath } from "./path-match.ts";
 
 const defaultAskReason = "This tool requires approval by default.";
 
@@ -11,7 +11,7 @@ export function evaluateGatePolicy(request: ApprovalRequest, config: ApprovalGat
 		return decideTarget(request, config.tools.webfetch, store, (fact) => "match_all" in fact || fact.network_scope === request.detail.scope);
 	}
 	return decideTarget(request, config.tools[request.tool], store,
-		(fact) => "match_all" in fact || matchesTargetPath(request.unit.target, fact.path_globs));
+		(fact) => "match_all" in fact || matchesExactPath(request.unit.target.value, fact.path_globs));
 }
 
 function decideTarget<F extends FileFact | NetworkFact>(
@@ -52,8 +52,8 @@ function decideShell(
 	}
 	if (defaultAction === "deny") return { kind: "deny", reason: `default ${request.tool} fact policy`, rule_name: `default-${request.tool}-policy` };
 
-	const asked = new Map<string, { unit: ApprovalUnit; reasons: Set<string> }>();
-	function ask(unit: ApprovalUnit, reason?: string): void {
+	const asked = new Map<string, { unit: ShellUnit; reasons: Set<string> }>();
+	function ask(unit: ShellUnit, reason?: string): void {
 		if (isExempt(request, unit, store)) return;
 		const key = `${unit.action}\0${unit.target.kind}\0${unit.target.value}`;
 		const existing = asked.get(key);

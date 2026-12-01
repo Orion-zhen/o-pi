@@ -18,7 +18,7 @@ export class GrepLineMatcher {
 		}
 	}
 
-	async match(lines: readonly string[], signal?: AbortSignal): Promise<Array<LineMatch | undefined>> {
+	async match(lines: readonly string[], signal: AbortSignal): Promise<Array<LineMatch | undefined>> {
 		if (this.pool !== undefined) return this.pool.run({ source: this.regex.source, lines }, signal);
 		return lines.map((line) => {
 			const match = this.regex.exec(line);

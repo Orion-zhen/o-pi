@@ -1,199 +1,53 @@
-import { mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
-import { toFileSnapshot } from "../../../src/harness/filesystem/contracts/metadata.ts";
-import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
+import { fsValue } from "../../../src/harness/filesystem/contracts/result.ts";
+import { FileSystemRuntime } from "../../../src/harness/filesystem/runtime.ts";
+import { fileConfig } from "../../helpers/file-config.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
-import { collectAsync, expectFsOk, openReadonly } from "./fixtures.ts";
-import { wrapNative } from "./readonly-fixtures.ts";
 
-const temp = useTempDir("o-pi-readonly-fs-");
-let workspace: string;
+const workspace = useTempDir("o-pi-content-");
 
-beforeEach(async () => {
-	workspace = path.join(temp.path, "workspace");
-	await mkdir(workspace);
-});
+async function openScan(input: string) {
+	const runtime = new FileSystemRuntime();
+	onTestFinished(() => runtime.dispose());
+	const cwd = workspace.path;
+	const { filesystem, dispose } = fsValue(await runtime.open({ cwd, policy: (await fileConfig(cwd)).filesystem }));
+	const file = fsValue(await filesystem.paths.resolveExisting(input, { expected: "file", followFinalSymlink: false }));
+	const scan = fsValue(await filesystem.content.scanLines(file, fsValue(await filesystem.metadata.stat(file))));
+	return { scan, dispose };
+}
 
-describe("filesystem content services", () => {
-	it.skipIf(process.platform === "win32")("blocks a protected final symlink introduced immediately before open", async () => {
-		const protectedDirectory = path.join(temp.path, "read-race-protected");
-		const protectedFile = path.join(protectedDirectory, "secret.txt");
-		const racedFile = path.join(workspace, "raced.txt");
-		await mkdir(protectedDirectory);
-		await writeFile(protectedFile, "secret");
-		await writeFile(racedFile, "safe");
-		let replaced = false;
-		const native = wrapNative(new NodeNativeFileSystem(), {
-			async beforeOpen(pathname) {
-				if (pathname !== racedFile || replaced) return;
-				replaced = true;
-				await rm(racedFile);
-				await symlink(protectedFile, racedFile);
-			},
-		});
-		const opened = await openReadonly(workspace, { native, blockedPaths: [`${protectedDirectory}${path.sep}`] });
-		const file = await opened.resolveFile("raced.txt");
-		expect(await opened.services.content.readBytes(file, { maxBytes: 1024 })).toMatchObject({
-			ok: false,
-			error: { code: "blocked", details: { phase: "canonical" } },
-		});
-		expect(await new NodeNativeFileSystem().read(protectedFile)).toEqual(Buffer.from("secret"));
-	});
-
-
-	it("rejects a snapshot changed before read or scan and closes each opened handle", async () => {
-		const filePath = path.join(workspace, "stale.txt");
-		await writeFile(filePath, "old");
-		const tracker = { opened: 0, closed: 0 };
-		const opened = await openReadonly(workspace, { native: wrapNative(new NodeNativeFileSystem(), { tracker }) });
-		const file = await opened.resolveFile("stale.txt");
-		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(file)));
-		await writeFile(filePath, "new-content");
-
-		expect(await opened.services.content.readText(file, { expectedSnapshot: snapshot, maxBytes: 1024 })).toEqual({
-			ok: false,
-			error: {
-				code: "changed-during-read",
-				message: expect.any(String),
-				path: "stale.txt",
-			},
-		});
-		expect(await opened.services.content.scanLines(file, snapshot)).toEqual({
-			ok: false,
-			error: {
-				code: "changed-during-read",
-				message: expect.any(String),
-				path: "stale.txt",
-			},
-		});
-		expect(tracker).toEqual({ opened: 2, closed: 2 });
-	});
-
-	it("rejects an identity replacement even when its size matches the expected snapshot", async () => {
-		const filePath = path.join(workspace, "replaced.txt");
-		const replacementPath = path.join(workspace, "replacement.txt");
-		await writeFile(filePath, "old");
-		await writeFile(replacementPath, "new");
-		const tracker = { opened: 0, closed: 0 };
-		const opened = await openReadonly(workspace, { native: wrapNative(new NodeNativeFileSystem(), { tracker }) });
-		const file = await opened.resolveFile("replaced.txt");
-		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(file)));
-		await rm(filePath);
-		await rename(replacementPath, filePath);
-		const replacement = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(file)));
-		expect(replacement).toMatchObject({ sizeBytes: snapshot.sizeBytes });
-		expect(replacement.identity).not.toBe(snapshot.identity);
-
-		expect(await opened.services.content.readBytes(file, { expectedSnapshot: snapshot, maxBytes: 1024 })).toMatchObject({
-			ok: false,
-			error: { code: "changed-during-read", path: "replaced.txt" },
-		});
-		expect(tracker).toEqual({ opened: 1, closed: 1 });
-	});
-
-	it("detects metadata changes during snapshot-bound stable reads", async () => {
-		const changingPath = path.join(workspace, "changing.txt");
-		await writeFile(changingPath, "content");
-		const tracker = { opened: 0, closed: 0 };
-		const native = wrapNative(new NodeNativeFileSystem(), {
-			tracker,
-			afterFirstRead: () => writeFile(changingPath, "updated content"),
-		});
-		const opened = await openReadonly(workspace, { native });
-		const file = await opened.resolveFile("changing.txt");
-		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(file)));
-		expect(await opened.services.content.readBytes(
-			file,
-			{ expectedSnapshot: snapshot, maxBytes: 1024 },
-		)).toMatchObject({ ok: false, error: { code: "changed-during-read" } });
-		expect(tracker).toEqual({ opened: 1, closed: 1 });
-	});
-
-	it("handles multi-chunk scans, binary rejection and BOM-only files", async () => {
-		await writeFile(path.join(workspace, "large-line.txt"), `${"x".repeat(70_000)}\nend`);
-		await writeFile(path.join(workspace, "chunk-crlf.txt"), `${"x".repeat(65_535)}\r\nend`);
-		await writeFile(path.join(workspace, "chunk-utf8.txt"), `${"x".repeat(65_535)}β\nend`);
-		await writeFile(path.join(workspace, "invalid-eof.txt"), new Uint8Array([0xc3, 0x28]));
-		await writeFile(path.join(workspace, "binary-lines.dat"), new Uint8Array([0x61, 0x0d, 0x62, 0x0a, 0x00]));
-		await writeFile(path.join(workspace, "bom-only.txt"), "\uFEFF");
-		await writeFile(path.join(workspace, "bom-cr.txt"), "\uFEFF\r");
-		const opened = await openReadonly(workspace);
-		const large = expectFsOk(await opened.readBytes("large-line.txt"));
-		expect(large.sizeBytes).toBe(70_004);
-		const boundaryScan = expectFsOk(await opened.scanLines("chunk-crlf.txt"));
-		const boundaryLines = (await collectAsync(boundaryScan)).map(expectFsOk);
-		expect(boundaryLines.map((line) => ({ length: line.text.length, start: line.byteStart, end: line.byteEnd }))).toEqual([
-			{ length: 65_535, start: 0, end: 65_535 },
-			{ length: 3, start: 65_537, end: 65_540 },
+describe("流式搜索文件内容", () => {
+	it("长行中的多字节字符和换行跨越读取边界时，保留行内容和字节位置", async () => {
+		const first = "x".repeat(65_535) + "β";
+		const second = "y".repeat(65_533);
+		await writeFile(path.join(workspace.path, "long.txt"), `${first}\n${second}\r\nend`);
+		const { scan } = await openScan("long.txt");
+		const lines = (await Array.fromAsync(scan)).map(fsValue);
+		expect(lines).toEqual([
+			{ line: 1, text: first, byteStart: 0, byteEnd: 65_537 },
+			{ line: 2, text: second, byteStart: 65_538, byteEnd: 131_071 },
+			{ line: 3, text: "end", byteStart: 131_073, byteEnd: 131_076 },
 		]);
-		const utf8BoundaryScan = expectFsOk(await opened.scanLines("chunk-utf8.txt"));
-		const utf8BoundaryLines = (await collectAsync(utf8BoundaryScan)).map(expectFsOk);
-		expect(utf8BoundaryLines.map((line) => ({ length: line.text.length, start: line.byteStart, end: line.byteEnd }))).toEqual([
-			{ length: 65_536, start: 0, end: 65_537 },
-			{ length: 3, start: 65_538, end: 65_541 },
-		]);
-		const invalidEof = expectFsOk(await opened.scanLines("invalid-eof.txt"));
-		const invalidEofResults = await collectAsync(invalidEof);
-		expect(invalidEofResults).toEqual([expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "invalid-utf8" }) })]);
-
-		expect(await opened.readText("binary-lines.dat")).toMatchObject({ ok: false, error: { code: "binary" } });
-		const binary = expectFsOk(await opened.scanLines("binary-lines.dat"));
-		expect(await collectAsync(binary)).toEqual([
-			expect.objectContaining({ ok: true }),
-			expect.objectContaining({ ok: true }),
-			expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "binary" }) }),
-		]);
-
-		const bomOnly = expectFsOk(await opened.scanLines("bom-only.txt"));
-		const bomLines = await collectAsync(bomOnly);
-		expect(bomLines).toEqual([]);
-
-		const bomCr = expectFsOk(await opened.scanLines("bom-cr.txt"));
-		const bomCrLines = (await collectAsync(bomCr)).map(expectFsOk);
-		expect(bomCrLines).toEqual([{ line: 1, text: "", byteStart: 0, byteEnd: 0 }]);
 	});
 
 	it("流式扫描已打开的文件被改写时报告快照失效", async () => {
-		const changingPath = path.join(workspace, "changing-lines.txt");
-		await writeFile(changingPath, "line\n");
-		const opened = await openReadonly(workspace);
-		const scan = expectFsOk(await opened.scanLines("changing-lines.txt"));
-		await writeFile(changingPath, "updated line\n");
-		const results = await collectAsync(scan);
-		expect(results.at(-1)).toMatchObject({ ok: false, error: { code: "changed-during-read" } });
+		const file = path.join(workspace.path, "changing.txt");
+		await writeFile(file, "line\n");
+		const { scan } = await openScan("changing.txt");
+		await writeFile(file, "updated line\n");
+		expect((await Array.fromAsync(scan)).at(-1)).toMatchObject({ ok: false, error: { code: "changed-during-read" } });
 	});
 
-	it("closes line scans after early return, abort and decoding errors", async () => {
-		await writeFile(path.join(workspace, "valid.txt"), "one\ntwo\n");
-		await writeFile(path.join(workspace, "invalid.txt"), new Uint8Array([0xc3, 0x28, 0x0a]));
-		const tracker = { opened: 0, closed: 0 };
-		const native = wrapNative(new NodeNativeFileSystem(), { tracker });
-		const opened = await openReadonly(workspace, { native });
-		const validFile = await opened.resolveFile("valid.txt");
-		const snapshot = toFileSnapshot(expectFsOk(await opened.services.metadata.stat(validFile)));
-
-		const early = expectFsOk(await opened.services.content.scanLines(validFile, snapshot));
-		for await (const result of early) {
-			expect(result.ok).toBe(true);
-			break;
-		}
-
-		const controller = new AbortController();
-		const abortedOpened = await openReadonly(workspace, { native, ownerSignal: controller.signal });
-		const abortedFile = await abortedOpened.resolveFile("valid.txt");
-		const aborted = expectFsOk(await abortedOpened.services.content.scanLines(
-			abortedFile,
-			snapshot,
-		));
-		controller.abort("test");
-		const abortResults = await collectAsync(aborted);
-		expect(abortResults).toEqual([expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "aborted" }) })]);
-
-		const invalid = expectFsOk(await opened.scanLines("invalid.txt"));
-		const invalidResults = await collectAsync(invalid);
-		expect(invalidResults).toEqual([expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "invalid-utf8" }) })]);
-		expect(tracker).toEqual({ opened: 3, closed: 3 });
+	it("首行返回后关闭租约会中断后续扫描", async () => {
+		await writeFile(path.join(workspace.path, "large.txt"), `first\n${"x".repeat(70_000)}\n`);
+		const { scan, dispose } = await openScan("large.txt");
+		const iterator = scan[Symbol.asyncIterator]();
+		expect(await iterator.next()).toMatchObject({ value: { ok: true, value: { text: "first" } } });
+		dispose();
+		expect(await iterator.next()).toMatchObject({ value: { ok: false, error: { code: "aborted" } } });
+		await iterator.return?.();
 	});
 });

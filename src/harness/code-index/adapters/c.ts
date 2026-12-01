@@ -1,4 +1,4 @@
-import { firstNamedChildText } from "./shared.ts";
+import { firstNamedChild } from "./shared.ts";
 import { cCall, cUnit, declaratorName, functionDeclaratorName, hasSimpleFunctionDeclarator } from "./c-family.ts";
 import type { LanguageExtractor } from "./types.ts";
 
@@ -11,11 +11,11 @@ export const cExtractor: LanguageExtractor = {
 				return name === undefined ? undefined : cUnit(node, "function", name, scope);
 			}
 			case "struct_specifier": {
-				const name = node.childForFieldName("name")?.text ?? firstNamedChildText(node, ["type_identifier"]);
+				const name = node.childForFieldName("name") ?? firstNamedChild(node, ["type_identifier"]);
 				return name === undefined ? undefined : cUnit(node, "struct", name);
 			}
 			case "enum_specifier": {
-				const name = node.childForFieldName("name")?.text ?? firstNamedChildText(node, ["type_identifier"]);
+				const name = node.childForFieldName("name") ?? firstNamedChild(node, ["type_identifier"]);
 				return name === undefined ? undefined : cUnit(node, "enum", name);
 			}
 			case "type_definition": {
@@ -23,7 +23,7 @@ export const cExtractor: LanguageExtractor = {
 				return name === undefined ? undefined : cUnit(node, "typedef", name);
 			}
 			case "declaration": {
-				const name = declaratorName(node) ?? firstNamedChildText(node, ["identifier", "field_identifier"]);
+				const name = declaratorName(node) ?? firstNamedChild(node, ["identifier", "field_identifier"]);
 				if (name === undefined) return undefined;
 				const functionDeclaration = hasSimpleFunctionDeclarator(node);
 				return cUnit(node, functionDeclaration ? "function" : "declaration", name);

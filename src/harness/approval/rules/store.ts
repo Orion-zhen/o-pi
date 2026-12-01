@@ -24,7 +24,7 @@ function ruleKey(request: ApprovalRequest, unit: ApprovalUnit): string | undefin
 	if (!unit.remember || ("units" in request && !request.allowSessionMemory)) return undefined;
 	const { kind, value } = unit.target;
 	const scope = request.tool === "webfetch" ? request.detail.scope
-		: kind === "command" ? request.cwd : kind === "path" ? unit.target.mountKey : undefined;
+		: kind === "command" ? request.cwd : "mountKey" in unit.target ? unit.target.mountKey : undefined;
 	return JSON.stringify([request.tool, kind, scope, value]);
 }
 

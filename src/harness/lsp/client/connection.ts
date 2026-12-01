@@ -18,7 +18,7 @@ import {
 import type { LspTransportConnection } from "../protocol/transport.ts";
 import type { LspFeatureSession } from "../protocol/features.ts";
 import { settleUntil, withTimeout } from "../protocol/timeout.ts";
-import { LspProtocolInfrastructure, LspProtocolValidationError } from "../protocol/infrastructure.ts";
+import { LspProtocolInfrastructure } from "../protocol/infrastructure.ts";
 import type { LspRequestOptions, LspRequestResult } from "../types.ts";
 
 const MIN_GRACEFUL_CLOSE_MS = 1000;
@@ -33,7 +33,6 @@ export class LspClientConnection {
 	private readonly failure = Promise.withResolvers<never>();
 	private readonly failureHandled: Promise<void>;
 	private readonly writer: DrainingMessageWriter;
-	private closePromise: Promise<void> | undefined;
 	private usable = true;
 	private requestError: string | undefined;
 
@@ -52,11 +51,9 @@ export class LspClientConnection {
 		this.rpc.onRequest((method) => {
 			throw new ResponseError(ErrorCodes.MethodNotFound, `Unsupported server request: ${method}`);
 		});
-		this.rpc.onRequest(ConfigurationRequest.type, (params) => validatedProtocolResult(() => protocol.configuration(params)));
-		this.rpc.onRequest(WorkspaceFoldersRequest.type, () => protocol.workspaceFolders());
-		this.rpc.onRequest(RegistrationRequest.type, (params) => {
-			validatedProtocolResult(() => protocol.registerCapabilities(params));
-		});
+		this.rpc.onRequest(ConfigurationRequest.type, (params) => protocol.configuration(params));
+		this.rpc.onRequest(WorkspaceFoldersRequest.type, () => protocol.workspaceFolders);
+		this.rpc.onRequest(RegistrationRequest.type, (params) => protocol.registerCapabilities(params));
 	}
 
 	async initialize(params: InitializeParams, timeoutMs: number): Promise<ReadyLspConnection> {
@@ -66,7 +63,7 @@ export class LspClientConnection {
 		return Object.assign(this, { capabilities: () => result.capabilities });
 	}
 
-	async request<P, R, E>(type: RequestType<P, R, E>, params: NoInfer<RequestParam<P>>, options: LspRequestOptions = {}): Promise<LspRequestResult<R>> {
+	async request<P, R, E>(type: RequestType<P, R, E>, params: NoInfer<RequestParam<P>>, options: LspRequestOptions): Promise<LspRequestResult<R>> {
 		if (!this.usable || options.signal?.aborted) return { status: "unavailable" };
 		const source = new CancellationTokenSource();
 		const cancelled = Promise.withResolvers<LspRequestResult<R>>();
@@ -125,35 +122,31 @@ export class LspClientConnection {
 	}
 
 	/** 发送 shutdown/exit 并给 server 一个共享的绝对退出期限。 */
-	close(timeoutMs: number): Promise<void> {
-		return this.startClose(true, timeoutMs);
+	async close(): Promise<void> {
+		try {
+			await this.performProtocolClose();
+		} finally {
+			await this.disposeTransport();
+		}
 	}
 
 	/** transport 已失败时跳过协议握手，直接回收本代连接。 */
 	abort(): Promise<void> {
-		return this.startClose(false, 0);
-	}
-
-	private startClose(graceful: boolean, timeoutMs: number): Promise<void> {
 		this.stop();
-		return this.closePromise ??= this.performClose(graceful, timeoutMs);
+		return this.disposeTransport();
 	}
 
-	private async performClose(graceful: boolean, timeoutMs: number): Promise<void> {
+	private async disposeTransport(): Promise<void> {
+		this.rpc.dispose();
 		try {
-			if (graceful) await this.performProtocolClose(timeoutMs);
+			await this.transport.close();
 		} finally {
-			this.rpc.dispose();
-			try {
-				await this.transport.close();
-			} finally {
-				await settleUntil(this.writer.drain(), Date.now() + POST_CLOSE_DRAIN_MS);
-			}
+			await settleUntil(this.writer.drain(), Date.now() + POST_CLOSE_DRAIN_MS);
 		}
 	}
 
-	private async performProtocolClose(timeoutMs: number): Promise<void> {
-		const graceMs = Math.min(MAX_GRACEFUL_CLOSE_MS, Math.max(MIN_GRACEFUL_CLOSE_MS, timeoutMs));
+	private async performProtocolClose(): Promise<void> {
+		const graceMs = Math.min(MAX_GRACEFUL_CLOSE_MS, Math.max(MIN_GRACEFUL_CLOSE_MS, this.requestTimeoutMs));
 		const deadline = Date.now() + graceMs;
 		const shutdownDeadline = Math.min(deadline, Date.now() + Math.min(1000, Math.floor(graceMs / 2)));
 		const shutdown = Promise.resolve().then(() => this.rpc.sendRequest(ShutdownRequest.type, undefined));
@@ -193,15 +186,6 @@ class DrainingMessageWriter extends StreamMessageWriter {
 	drain(): Promise<void> {
 		if (this.pendingWrites === 0) return Promise.resolve();
 		return (this.drained ??= Promise.withResolvers<void>()).promise;
-	}
-}
-
-function validatedProtocolResult<T>(factory: () => T): T {
-	try {
-		return factory();
-	} catch (error) {
-		if (error instanceof LspProtocolValidationError) throw new ResponseError(ErrorCodes.InvalidParams, error.message);
-		throw error;
 	}
 }
 

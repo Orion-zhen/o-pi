@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import ignore from "ignore";
@@ -7,7 +8,7 @@ import { readProjectResource, readProjectResourceText, type ProjectText } from "
 
 const ignoreFiles = [".gitignore", ".ignore", ".fdignore"];
 
-/** 在项目所在机器扫描。只返回 frontmatter，正文在实际加载技能时读取。 */
+/** 在项目所在机器扫描，发现时只传回技能头部。 */
 export async function* projectSkillHeaders(root: string): AsyncGenerator<ProjectText> {
 	const { skills } = await projectResourceDirs(root);
 	for (const dir of skills) {
@@ -15,9 +16,7 @@ export async function* projectSkillHeaders(root: string): AsyncGenerator<Project
 	}
 }
 
-async function* scanSkills(root: string, dir: string, matcher: ignore.Ignore): AsyncGenerator<ProjectText> {
-	const entries = await readdir(dir, { withFileTypes: true });
-	const relative = path.relative(root, dir);
+async function addIgnoreRules(matcher: ignore.Ignore, dir: string, relative: string, entries: Dirent[]) {
 	for (const name of ignoreFiles) {
 		if (!entries.some(entry => entry.name === name && entry.isFile())) continue;
 		const rules = await readProjectResourceText(path.join(dir, name));
@@ -29,6 +28,12 @@ async function* scanSkills(root: string, dir: string, matcher: ignore.Ignore): A
 			matcher.add((negative ? "!" : "") + (relative ? relative + "/" : "") + rule);
 		}
 	}
+}
+
+async function* scanSkills(root: string, dir: string, matcher: ignore.Ignore): AsyncGenerator<ProjectText> {
+	const entries = await readdir(dir, { withFileTypes: true });
+	const relative = path.relative(root, dir);
+	await addIgnoreRules(matcher, dir, relative, entries);
 	const visible = entries.filter(entry => !entry.name.startsWith(".") && entry.name !== "node_modules"
 		&& !matcher.ignores(path.join(relative, entry.name) + (entry.isDirectory() ? "/" : "")));
 	const declared = visible.find(entry => entry.name === "SKILL.md" && entry.isFile());

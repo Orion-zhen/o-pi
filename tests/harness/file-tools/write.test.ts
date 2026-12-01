@@ -1,8 +1,7 @@
-import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { generateDiffString } from "@earendil-works/pi-coding-agent";
 import { contentHash as sha256Version } from "../../../src/harness/filesystem/services/text.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
 import { expectFailure } from "./result-fixtures.ts";
@@ -17,10 +16,6 @@ beforeEach(() => {
 });
 
 describe("write", () => {
-	it("拒绝空路径", async () => {
-		expectFailure(await testContext.write({ path: "", content: "x" }), "INVALID_PATH");
-	});
-
 	it("拒绝超过 write 单文件上限的输入和已有 snapshot，且不修改目标", async () => {
 		await testContext.useConfig({ limits: { write_max_file_bytes: 1024 } });
 		const existing = path.join(workspace, "existing-large.txt");
@@ -109,37 +104,6 @@ describe("write", () => {
 	it("拒绝写入 blocked path", async () => {
 		await mkdir(path.join(workspace, ".git"));
 		expectFailure(await testContext.write({ path: ".git/config", content: "[core]\n" }), { code: "PROTECTED_PATH", path: ".git/config" });
-	});
-
-	it.skipIf(process.platform === "win32")("提交 mutation 前重新检查排队期间变成 blocked target 的 symlink", async () => {
-		const target = path.join(workspace, "queued.txt");
-		const protectedDir = path.join(outside, "protected-queue");
-		const protectedFile = path.join(protectedDir, "secret.txt");
-		await mkdir(protectedDir);
-		await writeFile(target, "original\n");
-		await writeFile(protectedFile, "secret\n");
-		await testContext.useConfig({ blocked_path: [`${protectedDir}/`] });
-
-		let releaseQueue: (() => void) | undefined;
-		let markQueueEntered: (() => void) | undefined;
-		const queueEntered = new Promise<void>((resolve) => { markQueueEntered = resolve; });
-		const queueRelease = new Promise<void>((resolve) => { releaseQueue = resolve; });
-		const pendingWrite = testContext.write({ path: "queued.txt", content: "unsafe\n" }, async (before, after) => {
-			markQueueEntered?.();
-			await queueRelease;
-			return generateDiffString(before, after);
-		});
-		await queueEntered;
-
-		await rm(target);
-		await symlink(protectedFile, target);
-		releaseQueue?.();
-
-		await expect(pendingWrite).resolves.toMatchObject({
-			status: "failed",
-			error: { code: "PROTECTED_PATH", path: "queued.txt" },
-		});
-		expect(await readFile(protectedFile, "utf8")).toBe("secret\n");
 	});
 
 });

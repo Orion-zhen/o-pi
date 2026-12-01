@@ -2,7 +2,6 @@ import { hasStructuralRange } from "../../code-index/structure.ts";
 import { codeRegionMetadata } from "./unit-metadata.ts";
 import { compareCodeUnitNesting } from "../../code-index/units.ts";
 import { createTextTokenMatcher, tokenizeText } from "../../code-index/text.ts";
-import type { IndexedCodeUnit } from "../../code-index/types.ts";
 import { compactDisplayLine, firstTermFocus } from "./display.ts";
 import {
 	createSemanticCodeRegion,
@@ -13,10 +12,11 @@ import {
 	type RegionEvidence,
 	type SemanticMainRegion,
 } from "./candidates.ts";
+import type { FileToolLimits } from "../limits.ts";
 import type { QueryPlan } from "./query-plan.ts";
 import { rankCodeRegions } from "./ranking.ts";
 import { relatedRegions, verifiedRegions, type SemanticRegionizedFile } from "./regionizer.ts";
-import type { ParsedGrepDocument } from "./syntax.ts";
+import type { GrepCodeUnit, ParsedGrepDocument } from "./syntax.ts";
 import type { TextScanResult } from "./text-scanner.ts";
 import type { GrepDisplayLine } from "./types.ts";
 
@@ -31,11 +31,11 @@ export function buildRankedRegions(
 	scan: TextScanResult,
 	files: readonly ParsedGrepDocument[],
 	semantic: readonly SemanticRegionizedFile[],
-	displayLimit: number,
-): RankedRegion[] {
+	limits: Pick<FileToolLimits, "grep_related_result_limit" | "grep_regional_display_limit">,
+): { regions: RankedRegion[]; droppedRelated: number } {
 	if (scan.totalHits > 0) {
 		const regions = new Map(verifiedRegions(scan.hits, files).map(region => [region.id, region]));
-		return rankCodeRegions(plan, [...regions.values()]);
+		return { regions: rankCodeRegions(plan, [...regions.values()]), droppedRelated: 0 };
 	}
 	const relatedIds = new Set(semantic.flatMap(file => file.selectedIds));
 	const byId = new Map(relatedRegions(files, relatedIds).map(region => [region.id, region]));
@@ -43,16 +43,18 @@ export function buildRankedRegions(
 	const queryTerms = uniqueTerms(plan.targetTerms.length > 0 ? plan.targetTerms : [plan.query]);
 	const groupedAnchors = groupLexicalAnchors(scan.fileEvidence, units);
 	const entries = [
-		...anchoredUnitCandidates(groupedAnchors.byUnit, units, queryTerms, displayLimit),
+		...anchoredUnitCandidates(groupedAnchors.byUnit, units, queryTerms, limits.grep_regional_display_limit),
 		...lexicalAnchorCandidates(groupedAnchors.outside, queryTerms),
 	];
 	mergeEntries(byId, entries);
-	return rankCodeRegions(plan, [...byId.values()]);
+	const ranked = rankCodeRegions(plan, [...byId.values()]);
+	const regions = ranked.slice(0, limits.grep_related_result_limit);
+	return { regions, droppedRelated: ranked.length - regions.length };
 }
 
 function anchoredUnitCandidates(
 	anchorsByUnit: ReadonlyMap<string, readonly LexicalTextAnchor[]>,
-	units: readonly IndexedCodeUnit[],
+	units: readonly GrepCodeUnit[],
 	queryTerms: readonly string[],
 	displayLimit: number,
 ): LocalEntry[] {
@@ -93,9 +95,9 @@ function anchoredUnitCandidates(
 
 function groupLexicalAnchors(
 	evidence: readonly { readonly path: string; readonly anchors: readonly LexicalTextAnchor[] }[],
-	units: readonly IndexedCodeUnit[],
+	units: readonly GrepCodeUnit[],
 ): { readonly byUnit: ReadonlyMap<string, readonly LexicalTextAnchor[]>; readonly outside: readonly LexicalTextAnchor[] } {
-	const unitsByPath = new Map<string, IndexedCodeUnit[]>();
+	const unitsByPath = new Map<string, GrepCodeUnit[]>();
 	for (const item of units) {
 		const grouped = unitsByPath.get(item.path);
 		if (grouped === undefined) unitsByPath.set(item.path, [item]);
@@ -121,7 +123,7 @@ function groupLexicalAnchors(
 	return { byUnit, outside };
 }
 
-function smallestEnclosingUnit(units: readonly IndexedCodeUnit[], anchor: LexicalTextAnchor): IndexedCodeUnit | undefined {
+function smallestEnclosingUnit(units: readonly GrepCodeUnit[], anchor: LexicalTextAnchor): GrepCodeUnit | undefined {
 	return units.find((item) => item.startLine <= anchor.line && anchor.line <= item.endLine);
 }
 
@@ -153,8 +155,8 @@ function lexicalAnchorCandidates(
 }
 
 function localEntry(
-	item: IndexedCodeUnit,
-	units: ReadonlyMap<string, IndexedCodeUnit>,
+	item: GrepCodeUnit,
+	units: ReadonlyMap<string, GrepCodeUnit>,
 	quality: number,
 	signals: readonly [CandidateSignal, ...CandidateSignal[]],
 	displayLines: readonly GrepDisplayLine[] = [],
@@ -171,8 +173,6 @@ function localEntry(
 			kind: item.kind,
 			...codeRegionMetadata(item, units),
 			symbolRole: "definition",
-			authority: item.authority,
-			...(item.relationStatus === undefined ? {} : { relationStatus: item.relationStatus }),
 			signals,
 			displayLines,
 		}),

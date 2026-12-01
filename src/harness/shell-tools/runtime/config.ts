@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, ConfigError, loadValidatedMergedConfig } from "../../config/loader.ts";
+import { CONFIG_DEFINITIONS, ConfigError, loadMergedConfig } from "../../config/loader.ts";
 import { compileEnvironmentNamePattern } from "./environment.ts";
 
 export interface ShellLimits {
@@ -23,8 +23,7 @@ export type ShellToolsConfig = ShellConfig<RegExp>;
 
 /** 加载配置时编译环境变量过滤规则。 */
 export async function loadShellToolsConfig(): Promise<ShellToolsConfig> {
-	const loaded = await loadValidatedMergedConfig<ShellConfig<string> & { $schema?: string }>(CONFIG_DEFINITIONS.shellTools);
-	const { $schema: _schema, environment, ...config } = loaded.merged;
+	const { $schema: _schema, environment, ...config } = await loadMergedConfig<ShellConfig<string> & { $schema?: string }>(CONFIG_DEFINITIONS.shellTools);
 	const deniedNames = environment.remove_name_regex.map((rule) => {
 		try {
 			return compileEnvironmentNamePattern(rule);

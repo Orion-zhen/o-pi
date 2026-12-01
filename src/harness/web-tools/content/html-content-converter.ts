@@ -37,45 +37,41 @@ export function htmlToMarkdown(
 	charset: string | undefined,
 	mediaEnabled: boolean,
 ): ContentConversion | WebFetchFailureDetails {
-	try {
-		let { document } = parseHTML(html);
-		const fragment = new URL(finalUrl).hash;
-		let anchor: string | undefined;
-		if (fragment !== "") {
-			const selection = selectHtmlAnchor(document, fragment);
-			if ("status" in selection) return selection;
-			document = selection.document;
-			anchor = selection.anchor;
-		}
-		const analysis = analyzeHtmlPage(document, finalUrl, mime, mediaEnabled);
-		const deferred = extractDeferredContent(document);
-		const deferredFragments = deferred.evidence;
-		const selected = selectDocumentBody(document, finalUrl, options, analysis, mediaEnabled, anchor !== undefined);
-		const title = analysis.metadata.heading ?? selected.title ?? analysis.metadata.title;
-		const deferredSections = deferred.fragments
-			.map((fragment) => fragmentToMarkdown(fragment, document, finalUrl))
-			.filter((fragment) => fragment.length > 0);
-		const text = composeSections(title, selected, analysis, deferredSections);
-		const primaryImage = mediaEnabled ? selectPrimaryImage(analysis.imageCandidates, selected.mediaUrls) : undefined;
-		const primaryMediaUrl = primaryImage?.secureUrl ?? primaryImage?.url;
-		return {
-			text,
-			format: "markdown",
-			analysis: {
-				pageKind: analysis.pageKind,
-				textSource: selected.source,
-				omissions: analysis.omissions,
-				deferredFragments,
-				...(primaryMediaUrl !== undefined ? { primaryMedia: { url: primaryMediaUrl } } : {}),
-			},
-			contentType: mime,
-			...(charset ? { charset } : {}),
-			...(title ? { title } : {}),
-			...(anchor !== undefined ? { anchor } : {}),
-		};
-	} catch (error) {
-		return { status: "failed", error: { code: "CONVERSION_FAILED", message: error instanceof Error ? error.message : String(error) } };
+	let { document } = parseHTML(html);
+	const fragment = new URL(finalUrl).hash;
+	let anchor: string | undefined;
+	if (fragment !== "") {
+		const selection = selectHtmlAnchor(document, fragment);
+		if ("status" in selection) return selection;
+		document = selection.document;
+		anchor = selection.anchor;
 	}
+	const analysis = analyzeHtmlPage(document, finalUrl, mime, mediaEnabled);
+	const deferred = extractDeferredContent(document);
+	const deferredFragments = deferred.evidence;
+	const selected = selectDocumentBody(document, finalUrl, options, analysis, mediaEnabled, anchor !== undefined);
+	const title = analysis.metadata.heading ?? selected.title ?? analysis.metadata.title;
+	const deferredSections = deferred.fragments
+		.map((fragment) => fragmentToMarkdown(fragment, document, finalUrl))
+		.filter((fragment) => fragment.length > 0);
+	const text = composeSections(title, selected, analysis, deferredSections);
+	const primaryImage = mediaEnabled ? selectPrimaryImage(analysis.imageCandidates, selected.mediaUrls) : undefined;
+	const primaryMediaUrl = primaryImage?.secureUrl ?? primaryImage?.url;
+	return {
+		text,
+		format: "markdown",
+		analysis: {
+			pageKind: analysis.pageKind,
+			textSource: selected.source,
+			omissions: analysis.omissions,
+			deferredFragments,
+			...(primaryMediaUrl !== undefined ? { primaryMedia: { url: primaryMediaUrl } } : {}),
+		},
+		contentType: mime,
+		...(charset ? { charset } : {}),
+		...(title ? { title } : {}),
+		...(anchor !== undefined ? { anchor } : {}),
+	};
 }
 
 interface SelectedBody {

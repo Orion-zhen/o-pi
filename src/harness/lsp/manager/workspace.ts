@@ -4,13 +4,15 @@ import { resolveNativeInputPath } from "../../filesystem/kernel/access-policy.ts
 import { LspClient } from "../client/client.ts";
 import type { TrackLspGroup } from "../protocol/transport.ts";
 import { LspServerRegistry } from "../config/registry.ts";
-import { diagnosticSourceKey, DiagnosticsLedger } from "../diagnostics/ledger.ts";
+import { AmbiguousLspRoute } from "../config/routing.ts";
+import { finishBatch } from "../file-operations.ts";
+import { DiagnosticsLedger } from "../diagnostics/ledger.ts";
 import { workspaceRelativePath } from "../protocol/uri.ts";
 import type { LoadedLspConfig, LspConfig, LspFileRoute, LspServerConfig, LspStatus } from "../types.ts";
 
 /** 同一工作区的配置、文件路由和客户端，只在 reload 时整体替换。 */
 export class LspWorkspace {
-	readonly diagnostics = new DiagnosticsLedger();
+	readonly diagnostics: DiagnosticsLedger;
 	readonly config: LspConfig;
 	readonly enabled: boolean;
 	private readonly registry: LspServerRegistry;
@@ -23,8 +25,9 @@ export class LspWorkspace {
 		private readonly trackGroup?: TrackLspGroup,
 	) {
 		this.config = loaded.config;
+		this.diagnostics = new DiagnosticsLedger(root, this.config.diagnostics);
 		this.enabled = this.config.enabled && !this.config.exclude_paths.some(input => resolveNativeInputPath(root, input, homedir(), path) === root);
-		this.registry = new LspServerRegistry(this.config.servers);
+		this.registry = new LspServerRegistry(loaded);
 	}
 
 	status(): LspStatus {
@@ -45,7 +48,7 @@ export class LspWorkspace {
 		try {
 			return this.registry.route(relativePath);
 		} catch (error) {
-			this.recordError(error);
+			this.recordRouteConflict(error);
 			return undefined;
 		}
 	}
@@ -54,14 +57,9 @@ export class LspWorkspace {
 		try {
 			return this.registry.forPaths(paths);
 		} catch (error) {
-			this.recordError(error);
+			this.recordRouteConflict(error);
 			return [];
 		}
-	}
-
-	sourceForFile(filePath: string): string | undefined {
-		const route = this.routeForFile(filePath);
-		return route === undefined ? undefined : diagnosticSourceKey(this.root, route.server.id);
 	}
 
 	startedClients(): readonly LspClient[] {
@@ -71,17 +69,18 @@ export class LspWorkspace {
 	client(server: LspServerConfig): LspClient {
 		let client = this.clients.get(server.id);
 		if (client === undefined) {
-			client = new LspClient(this.root, server, this.config, this.diagnostics, (message) => this.recordError(message), this.trackGroup);
+			client = new LspClient(this.root, server, this.config, this.diagnostics, message => { this.lastError = message; }, this.trackGroup);
 			this.clients.set(server.id, client);
 		}
 		return client;
 	}
 
 	async shutdown(): Promise<void> {
-		await Promise.allSettled(this.startedClients().map((client) => client.shutdown()));
+		await finishBatch(this.startedClients().map((client) => client.shutdown()));
 	}
 
-	private recordError(error: unknown): void {
-		this.lastError = error instanceof Error ? error.message : String(error);
+	private recordRouteConflict(error: unknown): void {
+		if (!(error instanceof AmbiguousLspRoute)) throw error;
+		this.lastError = error.message;
 	}
 }

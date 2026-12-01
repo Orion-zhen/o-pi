@@ -3,20 +3,20 @@ import type { CallHierarchyItem, Position } from "vscode-languageserver-protocol
 import type { CodeAnalysisStatus, CodeRelationStatus, IndexedCodeUnit } from "../../code-index/types.ts";
 import type { CodeCallRelation, CodeRelation } from "../../code-index/relation-types.ts";
 import type { LspDocumentSession } from "../client/document-session.ts";
-import { combinedStatus, type AnalysisRequests } from "./requests.ts";
+import { combinedStatus } from "./requests.ts";
 import { queryAnchor } from "../../code-index/units.ts";
 import type { RelationLocations } from "./relation-locations.ts";
 
-export interface SymbolRelations {
+interface SymbolRelations {
 	readonly relations: readonly CodeRelation[];
 	readonly status: Pick<CodeRelationStatus, "incomingCalls" | "outgoingCalls" | "references">;
 }
 
 /** 准备全部候选，传入、传出和引用请求独立保留成功结果。 */
-export async function symbolRelations(session: LspDocumentSession, position: Position, unit: IndexedCodeUnit, locations: RelationLocations, requests: AnalysisRequests): Promise<SymbolRelations> {
+export async function symbolRelations(session: LspDocumentSession, position: Position, unit: IndexedCodeUnit, locations: RelationLocations): Promise<SymbolRelations> {
 	const [prepared, references] = await Promise.all([
-		session.prepareCalls(position, requests.options),
-		session.references(position, requests.options),
+		session.prepareCalls(position),
+		session.references(position),
 	]);
 	const relations: CodeRelation[] = [];
 	const incoming: CodeAnalysisStatus[] = [];
@@ -25,8 +25,8 @@ export async function symbolRelations(session: LspDocumentSession, position: Pos
 		const limit = pLimit(2);
 		const results = await limit.map(prepared.value, async (item) => {
 			const [calls, callees] = await Promise.all([
-				session.incomingCalls(item, requests.options),
-				session.outgoingCalls(item, requests.options),
+				session.incomingCalls(item),
+				session.outgoingCalls(item),
 			]);
 			return { item, calls, callees };
 		});

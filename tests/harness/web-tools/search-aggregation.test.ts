@@ -30,7 +30,7 @@ describe("主辅搜索流程", () => {
 			if (url.hostname === "api.search.tinyfish.ai") return auxiliary.promise;
 			return response("exa_api", ["exa"]);
 		});
-		const pending = runtime.search({ query: "pi docs" }, { toolCallId: "parallel" });
+		const pending = runtime.search({ query: "pi docs" }, {});
 		try {
 			await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
 		} finally {
@@ -48,19 +48,32 @@ describe("主辅搜索流程", () => {
 			if (url.hostname === "api.exa.ai") return response("exa_api", ["docs"]);
 			return httpResponse(503, "unavailable");
 		});
-		await expect(fixture.runtime.search({ query: "site:example.com pi" }, { toolCallId: "filtered-fallback" }))
+		await expect(fixture.runtime.search({ query: "site:example.com pi" }, {}))
 			.resolves.toMatchObject({ details: { providers: ["exa_api"], attempts: [
 				{ provider: "brave_api", result_count: 0 }, { provider: "exa_api", result_count: 1 },
 				{ provider: "tinyfish", error: { code: "HTTP_ERROR" } },
 			] } });
 	});
 
+	it("主组响应缺少结果列表时继续回退，并保留解析错误", async () => {
+		const { config, runtime, fetchImpl } = fixture;
+		config.websearch.primary_providers = ["exa_api", "brave_api", "tavily", "exa_mcp"];
+		config.websearch.tinyfish.enabled = false;
+		fetchImpl.mockResolvedValueOnce(httpResponse(200, "{}")).mockResolvedValueOnce(response("brave_api", ["docs"]));
+		await expect(runtime.search({ query: "pi" }, {})).resolves.toMatchObject({ details: {
+			status: "success", providers: ["brave_api"], attempts: [
+				{ provider: "exa_api", status: "failed", error: { code: "PARSE_FAILED" } },
+				{ provider: "brave_api", status: "success", result_count: 1 },
+			],
+		} });
+	});
+
 	it("主组全部失败时仍返回辅助结果，全部失败时保留错误和尝试记录", async () => {
 		fixture.fetchImpl.mockImplementation(async (url) => url.hostname === "api.search.tinyfish.ai" ? response("tinyfish", ["docs"]) : httpResponse(429, "limited"));
-		await expect(fixture.runtime.search({ query: "pi" }, { toolCallId: "auxiliary-only" }))
+		await expect(fixture.runtime.search({ query: "pi" }, {}))
 			.resolves.toMatchObject({ details: { status: "success", providers: ["tinyfish"] } });
 		fixture.fetchImpl.mockResolvedValue(httpResponse(503, "unavailable"));
-		await expect(fixture.runtime.search({ query: "pi" }, { toolCallId: "all-failed" }))
+		await expect(fixture.runtime.search({ query: "pi" }, {}))
 			.resolves.toMatchObject({ details: { status: "failed", error: { code: "HTTP_ERROR" }, attempts: [
 				{ provider: "brave_api", http_status: 503 }, { provider: "exa_api", http_status: 503 }, { provider: "tinyfish", http_status: 503 },
 			] } });
@@ -73,7 +86,7 @@ describe("主辅搜索流程", () => {
 			if (provider === completed) return response(provider, ["docs"]);
 			return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
 		});
-		const pending = fixture.runtime.search({ query: "pi" }, { toolCallId: "deadline" });
+		const pending = fixture.runtime.search({ query: "pi" }, {});
 		await expect(pending).resolves.toMatchObject({ details: { status: "success", providers: [completed], attempts: expect.arrayContaining([
 			expect.objectContaining({ provider: completed, status: "success", result_count: 1 }),
 			expect.objectContaining({ status: "failed", error: { code: "TIMEOUT", message: "websearch deadline exceeded." } }),
@@ -90,7 +103,7 @@ describe("主辅搜索流程", () => {
 			return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
 		});
 		if (phase === "before") controller.abort();
-		const pending = fixture.runtime.search({ query: "pi" }, { toolCallId: "cancel", signal: controller.signal });
+		const pending = fixture.runtime.search({ query: "pi" }, { signal: controller.signal });
 		if (phase === "during") { await started.promise; controller.abort(); }
 		await expect(pending).resolves.toMatchObject({ details: { status: "failed", error: { code: "ABORTED" } } });
 		expect(fixture.fetchImpl).toHaveBeenCalledTimes(phase === "before" ? 0 : 2);

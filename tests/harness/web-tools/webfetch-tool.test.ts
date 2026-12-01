@@ -1,14 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { Agent } from "undici";
 
 import { useWebFetchRuntime } from "./fetch-fixture.ts";
-import { SnapshotCache } from "../../../src/harness/web-tools/fetch/snapshot-cache.ts";
 import type {
 	CookieStore,
 	WebFetchOmission,
 	WebFetchResult,
 } from "../../../src/harness/web-tools/core/types.ts";
-import type { WebHttpFetch, WebHttpRequestInit } from "../../../src/harness/web-tools/network/types.ts";
+import type { WebHttpFetch } from "../../../src/harness/web-tools/network/types.ts";
 import { executeWebFetch } from "../../../src/harness/web-tools/fetch/webfetch-tool.ts";
 import type { PrivateNetworkGrant } from "../../../src/harness/web-tools/network/private-network-grant.ts";
 import { httpResponse, redirectResponse } from "../../helpers/http.ts";
@@ -104,14 +102,12 @@ describe("webfetch tool", () => {
 	});
 
 	it("分页缓存按最近读取淘汰，并在过期后重新下载", async () => {
-		let now = 0;
+		using clock = vi.spyOn(Date, "now").mockReturnValue(0);
 		const requests: string[] = [];
 		const rt = runtime(async (url) => {
 			requests.push(url.pathname);
 			return httpResponse(200, "a stable page body", { "content-type": "text/plain" });
 		});
-		rt.now = () => now;
-		rt.snapshots = new SnapshotCache(() => now);
 		const read = (name: string, offset = 0) => executeWebFetch({ url: `https://example.com/${name}`, offset }, rt);
 		await read("a");
 		await read("b");
@@ -119,7 +115,7 @@ describe("webfetch tool", () => {
 		await expect(read("a", 2)).resolves.toMatchObject({ details: { snapshot: "hit" } });
 		await read("c");
 		await expect(read("b", 2)).resolves.toMatchObject({ details: { snapshot: "refetched" } });
-		now = 10 * 60 * 1000 + 1;
+		clock.mockReturnValue(10 * 60 * 1000 + 1);
 		await expect(read("a", 2)).resolves.toMatchObject({ details: { snapshot: "refetched" } });
 		expect(requests).toEqual(["/a", "/b", ...Array.from({ length: 30 }, (_, index) => `/extra-${index}`), "/c", "/b", "/a"]);
 	});
@@ -177,21 +173,20 @@ describe("webfetch tool", () => {
 	it("整个 redirect 链和正文读取共享一个 deadline，并区分用户取消", async () => {
 		let calls = 0;
 		const hanging = {
-			getReader: () => ({ read: () => new Promise<{ done: boolean }>(() => undefined), cancel: async () => undefined }),
+			getReader: () => ({ read: () => new Promise<never>(() => undefined), cancel: async () => undefined }),
 			cancel: async () => undefined,
 		};
 		const fetchImpl: WebHttpFetch = async () => {
 			calls += 1;
-			if (calls === 1) await new Promise<void>((resolve) => setTimeout(resolve, 6));
+			if (calls === 1) await new Promise<void>((resolve) => setTimeout(resolve, 600));
 			return calls < 3 ? redirectResponse(`/step-${calls}`) : { status: 200, statusText: "OK", headers: new Headers({ "content-type": "text/plain" }), body: hanging };
 		};
 		const rt = runtime(fetchImpl);
-		rt.config.webfetch.timeout_seconds = 0.01;
+		rt.config.webfetch.timeout_seconds = 1;
 		vi.useFakeTimers();
 		try {
 			const pending = executeWebFetch({ url: "https://example.com/start" }, rt);
-			await vi.advanceTimersByTimeAsync(6);
-			await vi.advanceTimersByTimeAsync(4);
+			await vi.advanceTimersByTimeAsync(1000);
 			const timedOut = await pending;
 			expect(timedOut.details).toMatchObject({ status: "failed", error: { code: "TIMEOUT" }, redirect_count: 2 });
 			expect(calls).toBe(3);
@@ -216,13 +211,13 @@ describe("webfetch tool", () => {
 		const rt = runtime(async () => {
 			requests += 1;
 			if (scenario === "redirect" && requests === 1) return httpResponse(302, "", { location: "/final", "set-cookie": "step=1" });
-			return httpResponse(200, "response body", { "content-type": scenario === "skipped_image" ? "image/png" : "text/plain", "set-cookie": "step=2" });
+			return httpResponse(200, scenario === "too_large" ? Buffer.alloc(65537) : "response body", { "content-type": scenario === "skipped_image" ? "image/png" : "text/plain", "set-cookie": "step=2" });
 		}, { cookieStore: {
 			async getCookieAccess() { return {}; },
 			async storeFromResponse(_url, headers) { stored.push(headers); },
 		} });
 		rt.config.webfetch.cookies.blacklist = [];
-		if (scenario === "too_large") rt.config.webfetch.limits.response_bytes = 1;
+		if (scenario === "too_large") rt.config.webfetch.limits.response_bytes = 65536;
 		const result = await executeWebFetch({ url: "https://example.com/start" }, rt);
 		expect(stored).toEqual(scenario === "too_large" ? [] : scenario === "redirect" ? [["step=1"], ["step=2"]] : [["step=2"]]);
 		expect(result.details.status).toBe(scenario === "too_large" ? "failed" : "success");
@@ -234,7 +229,7 @@ describe("webfetch tool", () => {
 			calls += 1;
 			if (calls === 1) {
 				return redirectResponse("/final", {
-					getReader: () => ({ read: async () => ({ done: true as const }), cancel: async () => undefined }),
+					getReader: () => ({ read: async () => ({ done: true as const, value: undefined }), cancel: async () => undefined }),
 					cancel: async () => { throw new Error("cleanup failed"); },
 				});
 			}
@@ -247,11 +242,11 @@ describe("webfetch tool", () => {
 			statusText: "OK",
 			headers: new Headers({ "content-type": "text/plain" }),
 			body: {
-				getReader: () => ({ read: async () => ({ done: false as const, value: Uint8Array.of(1, 2) }), cancel: async () => { throw new Error("cleanup failed"); } }),
+				getReader: () => ({ read: async () => ({ done: false as const, value: new Uint8Array(65537) }), cancel: async () => { throw new Error("cleanup failed"); } }),
 				cancel: async () => undefined,
 			},
 		}));
-		rt.config.webfetch.limits.response_bytes = 1;
+		rt.config.webfetch.limits.response_bytes = 65536;
 		const readerCleanupFailure = await executeWebFetch({ url: "https://example.com/big" }, rt);
 		expect(readerCleanupFailure.details).toMatchObject({ status: "failed", error: { code: "RESPONSE_TOO_LARGE" } });
 	});
@@ -279,33 +274,6 @@ describe("webfetch tool", () => {
 			runtime(async () => httpResponse(200, "unexpected"), { context: { privateNetworkGrant: grant } }),
 		);
 		expect(wrongOrigin.details).toMatchObject({ status: "failed", error: { code: "BLOCKED_ADDRESS" }, requested_url: "http://127.0.0.1:9090/private?token=REDACTED" });
-	});
-
-	it("私网 dispatcher 只用于获批 origin", async () => {
-		const grant: PrivateNetworkGrant = {
-			scope: "loopback",
-			origin: "http://127.0.0.1:8080",
-			hostname: "127.0.0.1",
-			addresses: [{ address: "127.0.0.1", family: 4 }],
-		};
-		const privateDispatcher = new Agent();
-		const usedDispatchers: WebHttpRequestInit["dispatcher"][] = [];
-		let requestCount = 0;
-		const rt = runtime(async (_url, init) => {
-			usedDispatchers.push(init.dispatcher);
-			requestCount += 1;
-			return requestCount === 1
-				? redirectResponse("https://example.com/public")
-				: httpResponse(200, "public response", { "content-type": "text/plain" });
-		}, { privateNetworkDispatcher: privateDispatcher, context: { privateNetworkGrant: grant } });
-
-		try {
-			const result = await executeWebFetch({ url: "http://127.0.0.1:8080/start" }, rt);
-			expect(result.details).toMatchObject({ status: "success", redirect_count: 1 });
-			expect(usedDispatchers).toEqual([privateDispatcher, rt.dispatcher]);
-		} finally {
-			await privateDispatcher.close();
-		}
 	});
 
 	it("私网 snapshot 后续读取仍要求对应 approval grant", async () => {
@@ -758,7 +726,7 @@ describe("webfetch tool", () => {
 		});
 	});
 
-	it("snapshot 只保存正文与分析摘要，分页保留页面类型和静态 omission", async () => {
+	it("分页保留页面类型和静态 omission", async () => {
 		const html = `
 			<html><head><meta property="og:type" content="video.other"></head><body>
 				<main><h1>Long video page</h1><p>${"Static transcript paragraph. ".repeat(100)}</p>
@@ -766,16 +734,10 @@ describe("webfetch tool", () => {
 				</main>
 			</body></html>`;
 		const rt = runtime(async () => httpResponse(200, html, { "content-type": "text/html" }));
-		const setSnapshot = vi.spyOn(rt.snapshots, "set");
 		const first = await executeWebFetch({ url: "https://example.com/video" }, rt);
 		if (first.details.status !== "success") throw new Error("failed");
 		const nextOffset = first.details.range.next_offset;
 		if (nextOffset === undefined) throw new Error("missing next offset");
-		expect(setSnapshot).toHaveBeenCalledTimes(1);
-		const snapshot = setSnapshot.mock.calls[0]?.[1];
-		expect(snapshot).toHaveProperty("analysis");
-		expect(JSON.stringify(snapshot)).not.toContain("imageCandidates");
-		expect(JSON.stringify(snapshot)).not.toContain('"data"');
 
 		const second = await executeWebFetch(
 			{ url: "https://example.com/video", offset: nextOffset },

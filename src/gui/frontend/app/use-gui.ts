@@ -3,7 +3,7 @@ import { useEditor } from "./use-editor.ts";
 import { useSessionCommands } from "./use-session-commands.ts";
 import type { GlobalQuery, Query, WorkspaceQuery } from "../../shared/protocol/queries.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
-import { isSshLocation } from "../../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { useLayout } from "./use-layout.ts";
@@ -98,7 +98,7 @@ export function useGui() {
 	const canCopySession = activity.some((item) => item.sessionId === selectedId && item.path !== null);
 	const layout = useLayout(setError);
 	const sessionSearch = useSessionSearch(cwd, connected, globalQuery, dispatch, setError);
-	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing && (!isSshLocation(cwd) || Boolean(snapshot && !snapshot.sshDisconnected)), activity.some((item) => item.cwd === cwd && item.state !== "idle"), sharedQuery);
+	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing && (!isRemoteLocation(cwd) || Boolean(snapshot && !snapshot.remoteDisconnected)), activity.some((item) => item.cwd === cwd && item.state !== "idle"), sharedQuery);
 	const openFile = useCallback((path: string) => { workbench.openFile(path); panels.selectTab("file"); panels.setSessionPanelOpen(true); }, [workbench.openFile, panels.selectTab]);
 	const { referenceFile } = editor;
 	const canSubmit = connected && snapshot?.canSubmit === true;

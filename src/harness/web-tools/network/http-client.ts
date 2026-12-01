@@ -1,4 +1,3 @@
-import type { Dispatcher } from "undici";
 import type { HttpFetchResult, HttpFetchSuccess, ValidatedUrl, WebHttpFetch, WebHttpResponse } from "./types.ts";
 import type { WebToolsConfig } from "../config-types.ts";
 
@@ -19,14 +18,11 @@ const HTML_ACCEPT_HEADER = "text/html, application/xhtml+xml;q=0.9, */*;q=0.1";
 const ACCEPT_HEADER = "text/markdown, text/plain;q=0.9, application/json;q=0.9, application/xml;q=0.8, text/html;q=0.8, */*;q=0.1";
 
 export interface HttpClientOptions {
-	dispatcher: Dispatcher;
-	privateNetworkDispatcher?: Dispatcher;
 	fetchImpl: WebHttpFetch;
 	cookieStore: CookieStore;
 	config: Pick<WebToolsConfig, "webfetch">;
 	context: WebFetchExecutionContext;
 	startedAt: number;
-	now: () => number;
 }
 
 export interface HttpResourceOptions {
@@ -38,7 +34,7 @@ export interface HttpResourceOptions {
 }
 
 /** 首次目标由调用边界校验，重定向在请求链内逐跳校验。 */
-export async function fetchHttpUrl(requested: ValidatedUrl, options: HttpClientOptions, resource: HttpResourceOptions = {}): Promise<HttpFetchResult> {
+export async function fetchHttpUrl(requested: ValidatedUrl, options: HttpClientOptions, resource: HttpResourceOptions): Promise<HttpFetchResult> {
 	const deadline = createDeadline(options.config.webfetch.timeout_seconds * 1000);
 	const requestSignal = options.context.signal === undefined ? deadline.signal : AbortSignal.any([options.context.signal, deadline.signal]);
 	try {
@@ -69,7 +65,7 @@ async function fetchWithinDeadline(
 				...(httpStatus !== undefined ? { http_status: httpStatus } : {}),
 				authenticated,
 				redirect_count: redirectCount,
-				duration_ms: options.now() - options.startedAt,
+				duration_ms: Date.now() - options.startedAt,
 			},
 		};
 	}
@@ -116,7 +112,6 @@ async function fetchWithinDeadline(
 				response = await waitForAbort(options.fetchImpl(currentUrl, {
 					method: "GET",
 					redirect: "manual",
-					dispatcher: dispatcherFor(currentUrl, options),
 					signal,
 					headers: {
 						"User-Agent": options.config.webfetch.user_agent,
@@ -179,7 +174,7 @@ async function fetchWithinDeadline(
 				maxBytes,
 				signal,
 				onProgress(receivedBytes) {
-					const now = options.now();
+					const now = Date.now();
 					if (now - lastUpdate < 500) return;
 					lastUpdate = now;
 					options.context.onUpdate?.({
@@ -217,21 +212,16 @@ async function fetchWithinDeadline(
 	}
 }
 
-function dispatcherFor(url: URL, options: HttpClientOptions): Dispatcher {
-	return options.privateNetworkDispatcher !== undefined && options.context.privateNetworkGrant?.origin === url.origin
-		? options.privateNetworkDispatcher : options.dispatcher;
-}
-
 function createDeadline(durationMs: number): { signal: AbortSignal; dispose: () => void } {
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(new DOMException("webfetch deadline exceeded.", "TimeoutError")), Math.max(0, durationMs));
+	const timer = setTimeout(() => controller.abort(new DOMException("webfetch deadline exceeded.", "TimeoutError")), durationMs);
 	return { signal: controller.signal, dispose: () => clearTimeout(timer) };
 }
 
 function waitForAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-	if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+	if (signal.aborted) return Promise.reject(signal.reason);
 	return new Promise((resolve, reject) => {
-		const onAbort = () => reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+		const onAbort = () => reject(signal.reason);
 		const cleanup = () => signal.removeEventListener("abort", onAbort);
 		signal.addEventListener("abort", onAbort, { once: true });
 		void promise.then(

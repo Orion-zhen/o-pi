@@ -37,19 +37,19 @@ function grepResultFields(details: GrepDetails): Fields {
 		returned_verified_candidate_count: details.regions.filter((region) => region.query_match === "verified").length,
 		returned_related_candidate_count: details.regions.filter((region) => region.query_match === "semantic").length,
 		skipped_file_count: skippedCount(details.stats.skipped_files),
-		scope_count: (details.paths?.length ?? 1) + (details.scope_errors?.length ?? 0),
+		scope_count: details.paths.length + (details.scope_errors?.length ?? 0),
 		scope_error_count: details.scope_errors?.length ?? 0,
-		ranking_algorithm: ranking?.algorithm,
-		ranking_candidate_count: ranking?.candidate_count,
-		ranking_eligible_candidate_count: ranking?.eligible_candidate_count,
-		ranking_selected_candidate_count: ranking?.selected_candidate_count,
-		ranking_head_size: ranking?.relevance_head_size,
-		ranking_tier_count: ranking?.tier_count,
-		ranking_top_tier_candidate_count: ranking?.top_tier_candidate_count,
-		ranking_mmr_selected_count: ranking?.mmr_selected_count,
-		ranking_mmr_replacement_count: ranking?.mmr_replacement_count,
-		ranking_relevance_prefix_file_count: ranking?.relevance_prefix_file_count,
-		ranking_selected_file_count: ranking?.selected_file_count,
+		ranking_algorithm: ranking.algorithm,
+		ranking_candidate_count: ranking.candidate_count,
+		ranking_eligible_candidate_count: ranking.eligible_candidate_count,
+		ranking_selected_candidate_count: ranking.selected_candidate_count,
+		ranking_head_size: ranking.relevance_head_size,
+		ranking_tier_count: ranking.tier_count,
+		ranking_top_tier_candidate_count: ranking.top_tier_candidate_count,
+		ranking_mmr_selected_count: ranking.mmr_selected_count,
+		ranking_mmr_replacement_count: ranking.mmr_replacement_count,
+		ranking_relevance_prefix_file_count: ranking.relevance_prefix_file_count,
+		ranking_selected_file_count: ranking.selected_file_count,
 	});
 }
 
@@ -64,19 +64,16 @@ function grepCandidates(details: GrepDetails): Candidate[] {
 			sources: [...new Set(region.sources)].sort(),
 			start_line: region.start_line,
 			end_line: region.end_line,
-			...(ranking === undefined ? {} : {
-				relevance_rank: ranking.relevance_rank,
-				ranking_tier: ranking.tier,
-				ranking_score: ranking.primary_score,
-				ranking_aux_score: ranking.auxiliary_score,
-				selection: ranking.selection,
-			}),
+			relevance_rank: ranking.relevance_rank,
+			ranking_tier: ranking.tier,
+			ranking_score: ranking.primary_score,
+			ranking_aux_score: ranking.auxiliary_score,
+			selection: ranking.selection,
 		};
 	});
 }
 
-function rankingRegion(details: GrepDetails, index: number): GrepRegionRanking | undefined {
-	if (details.ranking === undefined) return undefined;
+function rankingRegion(details: GrepDetails, index: number): GrepRegionRanking {
 	const region = details.ranking.regions[index];
 	if (region === undefined) throw new Error("Grep ranking does not match displayed regions");
 	return region;

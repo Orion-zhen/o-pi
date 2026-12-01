@@ -1,23 +1,10 @@
-import type ignoreFactory from "ignore";
-
 import type { ExistingPathKind } from "../../contracts/path.ts";
 import type { VisibilityIntent } from "../../contracts/visibility.ts";
 import type { PathIdentity } from "../../kernel/access-policy.ts";
-import { NativeFileSystemError } from "../../contracts/native.ts";
-
-export type VisibilitySourceType = "builtin" | "gitignore" | "piignore" | "config";
-
-export const SOURCE_PRIORITY: Readonly<Record<VisibilitySourceType, number>> = {
-	builtin: 0,
-	gitignore: 1,
-	piignore: 2,
-	config: 3,
-};
 
 export interface MatchedIgnoreRule {
-	readonly sourceType: VisibilitySourceType;
-	readonly sourcePath?: string | undefined;
-	readonly pattern: string;
+	readonly source: string;
+	readonly directoryOnly: boolean;
 	readonly negated: boolean;
 }
 
@@ -29,41 +16,13 @@ export interface VisibilityRuleFile {
 }
 
 export interface CompiledVisibilityRuleSet {
-	readonly sourceType: VisibilitySourceType;
-	readonly sourcePath?: string | undefined;
+	readonly sourceType: "builtin" | "gitignore" | "piignore";
 	readonly baseDirectory: string;
-	readonly priority: number;
-	readonly matcher: ReturnType<typeof ignoreFactory>;
-	readonly rules: readonly CompiledVisibilityRule[];
 	readonly hasNegatedRule: boolean;
-}
-
-export interface CompiledVisibilityRule {
-	readonly rule: MatchedIgnoreRule;
-	readonly matcher: ReturnType<typeof ignoreFactory>;
-	readonly directoryOnly: boolean;
-}
-
-export interface VisibilitySourceMatch {
-	readonly state: "ignore" | "include";
-	readonly rule: MatchedIgnoreRule;
+	match(relative: string, directory: boolean, previous: MatchedIgnoreRule | undefined): MatchedIgnoreRule | undefined;
 }
 
 export interface VisibilityEvaluateInput extends PathIdentity {
 	readonly kind: ExistingPathKind;
 	readonly intent: VisibilityIntent;
-}
-
-export interface VisibilityDecision {
-	readonly ignored: boolean;
-	readonly prune: boolean;
-	readonly matchedRule?: MatchedIgnoreRule;
-}
-
-export function pathDepth(relativePath: string): number {
-	return relativePath === "." ? 0 : relativePath.split("/").length;
-}
-
-export function rethrowVisibilityAbort(error: unknown): void {
-	if (error instanceof NativeFileSystemError && error.code === "aborted") throw error;
 }

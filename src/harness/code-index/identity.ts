@@ -1,12 +1,8 @@
 import path from "node:path";
 
 /** 生成不依赖 cwd 或文件系统状态的索引内部路径。 */
-export function normalizeIndexPath(filePath: string): string {
-	return path.posix.normalize(filePath.replaceAll("\\", "/"));
-}
-
 export function createFileIdentity(filePath: string): { id: string; path: string } {
-	const normalizedPath = normalizeIndexPath(filePath);
+	const normalizedPath = path.posix.normalize(filePath.replaceAll("\\", "/"));
 	return { id: `file:${normalizedPath}`, path: normalizedPath };
 }
 

@@ -9,22 +9,22 @@ import type {
 	VisibilityOperations,
 	VisibilityPolicy,
 } from "../../contracts/visibility.ts";
-import type { WorkspaceNamespaceKernel } from "../../kernel/namespace.ts";
-import { mapNativeError } from "../../kernel/native-error.ts";
+import type { WorkspaceNamespace } from "../../kernel/namespace.ts";
+import { mapNativeError, skipNativeIoError } from "../../kernel/native-error.ts";
 import type { NativeFileSystem } from "../../contracts/native.ts";
 import { nativeIdentity } from "../ref.ts";
 import { VisibilityEvaluator } from "./evaluator.ts";
-import { rethrowVisibilityAbort, type VisibilityRuleFile } from "./model.ts";
-import { compileVisibilityRuleFiles, type CompiledVisibilityRules } from "./rule-compiler.ts";
+import type { CompiledVisibilityRuleSet, VisibilityRuleFile } from "./model.ts";
+import { compileVisibilityRuleFiles } from "./rule-compiler.ts";
 
 interface IncrementalVisibilityOptions {
 	readonly policy: VisibilityPolicy;
 	readonly native: NativeFileSystem;
-	readonly namespace: WorkspaceNamespaceKernel;
+	readonly namespace: WorkspaceNamespace;
 	readonly trackedPaths: ReadonlySet<string>;
 	readonly directoryRules: boolean;
 	readonly caseInsensitive: boolean;
-	readonly base: CompiledVisibilityRules;
+	readonly base: readonly CompiledVisibilityRuleSet[];
 	readonly context: FsOperationContext;
 }
 
@@ -34,28 +34,22 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 	private readonly evaluator: VisibilityEvaluator;
 
 	constructor(private readonly options: IncrementalVisibilityOptions) {
-		this.evaluator = new VisibilityEvaluator(options.base.ruleSets, options.trackedPaths, options.policy, options.caseInsensitive, options.namespace.homeDirectory, options.namespace.bridge.pathApi);
+		this.evaluator = new VisibilityEvaluator(options.base, options.trackedPaths, options.policy, options.caseInsensitive, options.namespace.homeDirectory, options.namespace.pathApi);
 	}
 
 	async evaluate(ref: ExistingRef, intent: VisibilityIntent): Promise<FsResult<VisibilityAnnotation>> {
 		if (this.options.context.signal.aborted) return aborted(ref.displayPath);
-		const identity = nativeIdentity(this.options.namespace.bridge, ref);
+		const identity = nativeIdentity(this.options.namespace, ref);
 		if (!identity.ok) return identity;
 		const prepared = await this.prepareParentRules(ref);
 		if (!prepared.ok) return prepared;
-		const decision = this.evaluator.evaluate({
+		return fsSuccess(this.evaluator.evaluate({
 			displayPath: ref.displayPath,
 			absolutePath: identity.value.lexicalPath,
 			...(ref.workspacePath === undefined ? {} : { workspacePath: ref.workspacePath }),
 			kind: ref.kind,
 			intent,
-		});
-		const rule = decision.matchedRule;
-		return fsSuccess({
-			ignored: decision.ignored,
-			prune: decision.prune,
-			...(rule === undefined ? {} : { source: rule.sourcePath ?? rule.sourceType, rule: rule.pattern }),
-		});
+		}));
 	}
 
 	async prepareDirectory(directory: DirectoryRef, entries: readonly VisibilityDirectoryEntry[]): Promise<FsResult<void>> {
@@ -76,7 +70,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 			for (const segment of parent.split("/")) {
 				const prepared = await this.ensureDirectoryPrepared(current);
 				if (!prepared.ok) return prepared;
-				const resolved = await this.options.namespace.bridge.resolveChild(current, segment);
+				const resolved = await this.options.namespace.resolveChild(current, segment);
 				if (!resolved.ok) return resolved.error.code === "aborted" ? resolved : fsSuccess(undefined);
 				if (resolved.value.ref.kind !== "directory") return fsSuccess(undefined);
 				current = resolved.value.ref;
@@ -88,7 +82,7 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 	private async ensureDirectoryPrepared(directory: DirectoryRef, entries?: readonly VisibilityDirectoryEntry[]): Promise<FsResult<void>> {
 		const key = directory.workspacePath;
 		if (key === undefined) return fsSuccess(undefined);
-		const identity = nativeIdentity(this.options.namespace.bridge, directory);
+		const identity = nativeIdentity(this.options.namespace, directory);
 		if (!identity.ok) return identity;
 		if (!this.options.directoryRules) return fsSuccess(undefined);
 		const cached = this.prepared.get(key);
@@ -107,33 +101,23 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 
 	private async loadDirectoryRules(nativeDirectory: string, baseDirectory: string, entries?: readonly VisibilityDirectoryEntry[]): Promise<void> {
 		const context = this.options.context;
-		if (entries === undefined) {
-			try {
-				entries = await this.options.native.readdir(nativeDirectory, context);
-			} catch (error) {
-				rethrowVisibilityAbort(error);
-				return;
-			}
-		}
+		entries ??= await this.options.native.readdir(nativeDirectory, context).catch(skipNativeIoError);
+		if (entries === undefined) return;
 		const files: VisibilityRuleFile[] = [];
 		for (const candidate of ruleCandidates(this.options.policy, entries)) {
-			const absolutePath = this.options.namespace.bridge.pathApi.join(nativeDirectory, candidate.name);
-			try {
-				const metadata = await this.options.native.lstat(absolutePath, context);
-				if (metadata.kind !== "file") continue;
-				files.push({
-					sourceType: candidate.sourceType,
-					sourcePath: baseDirectory === "." ? candidate.name : `${baseDirectory}/${candidate.name}`,
-					absolutePath,
-					baseDirectory,
-				});
-			} catch (error) {
-				rethrowVisibilityAbort(error);
-			}
+			const absolutePath = this.options.namespace.pathApi.join(nativeDirectory, candidate.name);
+			const metadata = await this.options.native.lstat(absolutePath, context).catch(skipNativeIoError);
+			if (metadata?.kind !== "file") continue;
+			files.push({
+				sourceType: candidate.sourceType,
+				sourcePath: baseDirectory === "." ? candidate.name : `${baseDirectory}/${candidate.name}`,
+				absolutePath,
+				baseDirectory,
+			});
 		}
 		if (files.length === 0) return;
 		const compiled = await compileVisibilityRuleFiles(this.options.native, files, this.options.caseInsensitive, context);
-		this.evaluator.addRules(compiled.ruleSets);
+		this.evaluator.addRules(compiled);
 	}
 }
 

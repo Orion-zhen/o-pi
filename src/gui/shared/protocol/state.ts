@@ -6,7 +6,8 @@ import type { CodexSpeed } from "../../../harness/codex-speed/types.ts";
 import type { UsageSnapshot } from "../../../harness/usage/types.ts";
 import type { SubagentDetails } from "../../../harness/subagent/types.ts";
 import type { ApprovalVariable, ApprovalChoice, ReviewState } from "../../../harness/approval/dialog-types.ts";
-import type { TargetApprovalDetails, ApprovalUnit } from "../../../harness/approval/types.ts";
+import type { targetApprovalDetails } from "../../../harness/approval/presentation.ts";
+import type { ApprovalUnit } from "../../../harness/approval/types.ts";
 import type { GuiEntry, GuiMessage, GuiNestedCalls, GuiToolOutput } from "../messages/types.ts";
 import type { GuiToolSelectionItem } from "../config/mcp.ts";
 import type { ToolPreset } from "../../../harness/tool-defaults/types.ts";
@@ -27,7 +28,7 @@ export const RETRY_APPROVAL_REVIEW = "Retry review";
 type ApprovalStage = { kind: "choose"; review?: ReviewState } | { kind: "instruction"; token: string };
 export type GuiSudoStage = { kind: "waiting" } | { kind: "prompting"; token: string; account: string; retry: boolean } | { kind: "submitted"; account: string };
 export type GuiApprovalContent = { title: string; options: readonly GuiDialogOption<ApprovalChoice>[] } & (
-	| { kind: "toolApproval"; stage: ApprovalStage; approval: TargetApprovalDetails; reason: string }
+	| { kind: "toolApproval"; stage: ApprovalStage; approval: ReturnType<typeof targetApprovalDetails>; reason: string }
 	| { kind: "shellApproval"; approval: GuiShellApproval; stage: ApprovalStage | GuiSudoStage }
 );
 export type GuiDialogContent = GuiApprovalContent | { title: string } & (
@@ -92,7 +93,7 @@ export interface GuiSnapshot {
 	sessionId: string;
 	name: string;
 	titleGeneration?: AutoTitleState;
-	sshDisconnected: boolean;
+	remoteDisconnected: boolean;
 	canSubmit: boolean;
 	canChangeSession: boolean;
 	running: boolean;

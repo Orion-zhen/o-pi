@@ -7,7 +7,7 @@ export function normalizeProviderResponse(id: WebSearchProviderId, raw: unknown,
 		return searchFailure("PARSE_FAILED", id === "exa_mcp" ? "exa_mcp returned an invalid search response." : `${id} response is not an object.`);
 	}
 	const rows = responseRows(id, raw);
-	if (rows === undefined) return searchFailure("PARSE_FAILED", `${id} returned an invalid search response.`);
+	if (!Array.isArray(rows)) return searchFailure("PARSE_FAILED", `${id} returned an invalid search response.`);
 	const results: WebSearchItem[] = [];
 	const seen = new Set<string>();
 	for (const row of rows) {
@@ -28,7 +28,7 @@ export function normalizeProviderResponse(id: WebSearchProviderId, raw: unknown,
 	return { status: "success", results, downloadedBytes };
 }
 
-function responseRows(id: WebSearchProviderId, raw: Record<string, unknown>): unknown[] | undefined {
+function responseRows(id: WebSearchProviderId, raw: Record<string, unknown>): unknown {
 	switch (id) {
 		case "brave_api": {
 			const grounding = raw["grounding"];
@@ -37,12 +37,13 @@ function responseRows(id: WebSearchProviderId, raw: Record<string, unknown>): un
 		}
 		case "anysearch": {
 			const data = raw["data"];
-			return raw["code"] === 0 && record(data) && Array.isArray(data["results"]) ? data["results"] : undefined;
+			return raw["code"] === 0 && record(data) ? data["results"] : undefined;
 		}
 		case "exa_mcp":
-			return Array.isArray(raw["results"]) ? raw["results"] : undefined;
-		default:
-			return array(raw["results"]);
+		case "exa_api":
+		case "tavily":
+		case "tinyfish":
+			return raw["results"];
 	}
 }
 

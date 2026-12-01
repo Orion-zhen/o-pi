@@ -1,4 +1,4 @@
-import { functionUnit, rawUnit } from "./shared.ts";
+import { functionUnit, identifierBinding, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor } from "./types.ts";
 
@@ -6,16 +6,16 @@ export const pythonExtractor: LanguageExtractor = {
 	extract(node, scope, text) {
 		if (node.type === "lambda") {
 			const parent = node.parent;
-			const name = parent?.type === "assignment" && parent.childForFieldName("right")?.id === node.id ? parent.childForFieldName("left") : undefined;
-			const binding = name?.type === "identifier" && parent !== null ? { name, declaration: parent } : undefined;
+			const binding = parent?.type === "assignment" && parent.childForFieldName("right")?.id === node.id
+				? identifierBinding(parent, parent.childForFieldName("left")) : undefined;
 			const call = parent?.type === "argument_list" ? parent.parent : undefined;
 			return functionUnit(node, scope, text, node.childForFieldName("body"), binding, call);
 		}
 		if (node.type !== "function_definition" && node.type !== "class_definition") return undefined;
 		const name = node.childForFieldName("name");
 		if (name === null) return undefined;
-		return rawUnit(node, node.type === "class_definition" ? "class" : "function", name.text, scope, {
-			name, body: node.childForFieldName("body"),
+		return rawUnit(node, node.type === "class_definition" ? "class" : "function", name, scope, {
+			body: node.childForFieldName("body"),
 			range: node.parent?.type === "decorated_definition" ? node.parent : node,
 			...(node.type === "function_definition" ? { callable: node } : {}),
 		});

@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import type { TuiSshWorkspace } from "./extension.ts";
+import type { TuiRemoteWorkspace } from "./extension.ts";
 import { formatStartupBanner } from "../views/home/banner.ts";
 import { clearChrome, formatStatus, formatTitle, TUI_STATUS_KEY, workingIndicatorOptions } from "./chrome.ts";
 import { formatFooter } from "./footer.ts";
@@ -39,7 +39,7 @@ export class TuiSession {
 		private readonly ctx: ExtensionContext,
 		private readonly config: TuiConfig,
 		private readonly history: UserHistoryStore,
-		private readonly remote?: TuiSshWorkspace,
+		private readonly remote?: TuiRemoteWorkspace,
 	) {
 		this.state = collectSessionState(ctx, "ready");
 		this.homeVisible = config.home.enabled && !ctx.sessionManager.getEntries().some((entry) => entry.type === "message");
@@ -158,7 +158,7 @@ export class TuiSession {
 		const skills = this.homeVisible ? this.skills() : undefined;
 		return {
 			...this.state,
-			...(this.remote && { cwd: this.remote.root, sshHost: this.remote.host }),
+			...(this.remote && { cwd: this.remote.target.path, remoteHost: this.remote.target.authority }),
 			thinkingLevel: this.pi.getThinkingLevel(),
 			availableProviderCount: countAvailableProviders(this.ctx),
 			hasPendingMessages: this.ctx.hasPendingMessages(),

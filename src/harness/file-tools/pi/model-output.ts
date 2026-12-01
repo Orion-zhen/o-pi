@@ -1,62 +1,23 @@
-import type { FailedResult, FileToolError } from "../shared/result.ts";
-import { isPlainRecord } from "./guards.ts";
+import type { FailedResult } from "../shared/result.ts";
 
-/** File-tool failure body; complete structured details stay outside model text. */
-export function formatErrorModelResult(result: FailedResult): string {
-	const errors = [result.error, ...(result.error.errors ?? [])];
-	const body = errors.map(formatErrorBody).join("\n");
-	const next = [...new Set(errors.flatMap((error) => error.next === undefined ? [] : [error.next]))]
-		.map((hint) => `\nnext: ${escapeXmlText(hint)}`).join("");
-	return `<error>\n${body}${next}\n</error>`;
+export function formatErrorModelResult({ error }: FailedResult): string {
+	const errors = error.code === "EDIT_VALIDATION_FAILED" ? [error, ...error.errors] : [error];
+	const body = errors.flatMap(item => [item.message, ...hintLines(item)]).map(escapeXmlText);
+	const next = new Set(errors.flatMap(item => item.next === undefined ? [] : [item.next]));
+	for (const hint of next) body.push(`next: ${escapeXmlText(hint)}`);
+	return `<error>\n${body.join("\n")}\n</error>`;
 }
 
-function formatErrorBody(error: FileToolError): string {
-	const hints = error.code === "OLD_TEXT_NOT_UNIQUE"
-		? formatEditMatchHints(error.details)
-		: error.code === "OLD_TEXT_NOT_FOUND"
-			? formatEditNotFoundHints(error.details)
-			: "";
-	return `${escapeXmlText(error.message)}${hints}`;
-}
-
-function formatEditMatchHints(details: Record<string, unknown> | undefined): string {
-	if (details === undefined || !Array.isArray(details["hints"])) return "";
-	const hints = details["hints"].filter(isEditMatchHint);
-	if (hints.length === 0) return "";
-	return `\n${hints.map((hint) => `line ${hint.line} old=${JSON.stringify(hint.old)} new=${JSON.stringify(hint.new)}`).map(escapeXmlText).join("\n")}`;
-}
-
-function formatEditNotFoundHints(details: Record<string, unknown> | undefined): string {
-	if (details === undefined || !Array.isArray(details["candidates"])) return "";
-	const reason = details["reason"];
-	if (reason === "format_drift") {
-		const candidates = details["candidates"].filter(isEditFormatCandidate);
-		return formatHintLines(candidates.map((candidate) => `line ${candidate.line} old=${JSON.stringify(candidate.old)}`));
+function hintLines(error: FailedResult["error"]): string[] {
+	if (error.code === "OLD_TEXT_NOT_UNIQUE") {
+		return error.details.hints.map(hint => `line ${hint.line} old=${JSON.stringify(hint.old)} new=${JSON.stringify(hint.new)}`);
 	}
-	if (reason === "anchor_candidates") {
-		const candidates = details["candidates"].filter(isEditAnchorCandidate);
-		return formatHintLines(candidates.map((candidate) => `near line ${candidate.line} text=${JSON.stringify(candidate.text)}`));
+	if (error.code === "OLD_TEXT_NOT_FOUND") {
+		const details = error.details;
+		if (details?.reason === "format_drift") return details.candidates.map(c => `line ${c.line} old=${JSON.stringify(c.old)}`);
+		if (details?.reason === "anchor_candidates") return details.candidates.map(c => `near line ${c.line} text=${JSON.stringify(c.text)}`);
 	}
-	return "";
-}
-
-function formatHintLines(lines: readonly string[]): string {
-	return lines.length === 0 ? "" : `\n${lines.map(escapeXmlText).join("\n")}`;
-}
-
-function isEditFormatCandidate(value: unknown): value is { line: number; old: string } {
-	return isPlainRecord(value) && typeof value["line"] === "number" && typeof value["old"] === "string";
-}
-
-function isEditAnchorCandidate(value: unknown): value is { line: number; text: string } {
-	return isPlainRecord(value) && typeof value["line"] === "number" && typeof value["text"] === "string";
-}
-
-function isEditMatchHint(value: unknown): value is { line: number; old: string; new: string } {
-	return isPlainRecord(value)
-		&& typeof value["line"] === "number"
-		&& typeof value["old"] === "string"
-		&& typeof value["new"] === "string";
+	return [];
 }
 
 function escapeXmlText(value: string): string {

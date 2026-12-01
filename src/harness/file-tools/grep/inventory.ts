@@ -3,10 +3,11 @@ import type { FileSnapshot } from "../../filesystem/contracts/metadata.ts";
 import type { DirectoryRef, FileRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
-import { fail, isFailed, mapFsError, searchScopeFailure, type FailedResult, type ToolOutcome } from "../shared/result.ts";
+import { fail, isFailed, mapFsError, type BasicFailure, type ToolOutcome } from "../shared/result.ts";
+import { searchScopeFailure, type SearchPaths } from "../shared/search-scopes.ts";
 import { recordIncomplete } from "../shared/search-navigation.ts";
-import { compactGrepSkippedFiles, createGrepSkippedFiles, type MutableGrepSkippedFiles } from "./skipped.ts";
-import type { GrepScopeError, GrepSkippedFiles, TruncationReason } from "./types.ts";
+import { createGrepSkippedFiles, type GrepSkipCounts } from "./skipped.ts";
+import type { GrepScopeError, TruncationReason } from "./types.ts";
 
 export interface InventoryScope {
 	readonly input: string;
@@ -17,15 +18,14 @@ export interface ScopedFile {
 	readonly ref: FileRef;
 	readonly path: string;
 	readonly snapshot: FileSnapshot;
-	readonly scopeInput: string;
-	readonly explicitFile: boolean;
+	readonly explicitInputs: string[];
 }
 
 export interface ScopeInventory {
 	readonly scopes: readonly [InventoryScope, ...InventoryScope[]];
 	readonly files: readonly ScopedFile[];
 	readonly scopeErrors: readonly GrepScopeError[];
-	readonly skipped: GrepSkippedFiles;
+	readonly skipped: GrepSkipCounts;
 	readonly traversedEntries: number;
 	readonly truncationReasons: readonly TruncationReason[];
 	readonly incomplete: readonly string[];
@@ -45,7 +45,7 @@ interface MutableInventoryState {
 	readonly scopes: InventoryScope[];
 	readonly files: Map<string, ScopedFile>;
 	readonly scopeErrors: GrepScopeError[];
-	readonly skipped: MutableGrepSkippedFiles;
+	readonly skipped: GrepSkipCounts;
 	readonly truncationReasons: Set<TruncationReason>;
 	readonly incomplete: string[];
 	reservedSearchBytes: number;
@@ -53,7 +53,7 @@ interface MutableInventoryState {
 
 /** 只聚合每个 scope 的 discovery 事实，不读取正文或实现文件发现策略。 */
 export async function buildScopeInventory(
-	input: { readonly paths: readonly string[]; readonly glob?: string },
+	input: { readonly paths: SearchPaths; readonly glob?: string },
 	context: ScopeInventoryContext,
 ): Promise<ToolOutcome<ScopeInventory>> {
 	const entryBudget = { remaining: context.maxEntries };
@@ -112,14 +112,14 @@ export async function buildScopeInventory(
 		incomplete: state.incomplete,
 		files: [...state.files.values()],
 		scopeErrors: state.scopeErrors,
-		skipped: compactGrepSkippedFiles(state.skipped),
+		skipped: state.skipped,
 		traversedEntries: context.maxEntries - entryBudget.remaining,
 		truncationReasons: (["depth_limit", "entry_limit", "byte_limit"] as const)
 			.filter((reason) => state.truncationReasons.has(reason)),
 	};
 }
 
-async function resolveScope(input: string, context: ScopeInventoryContext): Promise<ToolOutcome<FileRef | DirectoryRef>> {
+async function resolveScope(input: string, context: ScopeInventoryContext): Promise<FileRef | DirectoryRef | BasicFailure> {
 	const resolved = await context.filesystem.paths.resolveExisting(
 		input,
 		{ expected: "any", followFinalSymlink: true },
@@ -131,7 +131,7 @@ async function resolveScope(input: string, context: ScopeInventoryContext): Prom
 	return resolved.value;
 }
 
-async function discoverScope(scope: InventoryScope, state: MutableInventoryState): Promise<ToolOutcome<void>> {
+async function discoverScope(scope: InventoryScope, state: MutableInventoryState): Promise<void | BasicFailure> {
 	const opened = await state.context.filesystem.discovery.discover(scope.root, state.discoveryOptions);
 	if (!opened.ok) {
 		return mapFsError(opened.error, {
@@ -151,7 +151,7 @@ function consumeDiscoveryEvent(
 	event: DiscoveryEvent,
 	scope: InventoryScope,
 	state: MutableInventoryState,
-): FailedResult | "byte-limit" | undefined {
+): BasicFailure | "byte-limit" | undefined {
 	if (event.type === "skip") {
 		if (event.reason === "depth-limit" || event.reason === "entry-limit") {
 			state.truncationReasons.add(event.reason === "depth-limit" ? "depth_limit" : "entry_limit");
@@ -184,9 +184,7 @@ function addFile(
 	const existing = state.files.get(snapshot.identity);
 	const explicitFile = scope.root.kind === "file";
 	if (existing !== undefined) {
-		if (explicitFile && !existing.explicitFile) {
-			state.files.set(snapshot.identity, { ...existing, scopeInput: scope.input, explicitFile: true });
-		}
+		if (explicitFile && !existing.explicitInputs.includes(scope.input)) existing.explicitInputs.push(scope.input);
 		return true;
 	}
 	if (snapshot.sizeBytes > state.context.maxSearchBytes - state.reservedSearchBytes) {
@@ -199,12 +197,11 @@ function addFile(
 		ref,
 		path: normalizeOutputPath(ref.displayPath),
 		snapshot,
-		scopeInput: scope.input,
-		explicitFile,
+		explicitInputs: explicitFile ? [scope.input] : [],
 	});
 	return true;
 }
 
-function aborted(path?: string): FailedResult {
+function aborted(path?: string): BasicFailure {
 	return fail("OPERATION_ABORTED", "Operation aborted.", path === undefined ? {} : { path });
 }

@@ -1,16 +1,9 @@
-import { openTestFiles } from "../../helpers/file-config.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, expect } from "vitest";
 
-import type { ContentOperations } from "../../../src/harness/filesystem/contracts/content.ts";
-import type { WorkspaceFileSystem } from "../../../src/harness/filesystem/contracts/workspace.ts";
 import { clearGrepTestRuntime as clearGrepIndex } from "../../helpers/grep-tool.ts";
-import type { ScopeInventory } from "../../../src/harness/file-tools/grep/inventory.ts";
-import { GrepTool } from "../../../src/harness/file-tools/grep/command.ts";
-import type { AnalyzeCode, PrepareCodeAnalysis } from "../../../src/harness/code-index/types.ts";
 import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts";
-import { FileToolsHost, type FileToolsInvocation } from "../../../src/harness/file-tools/runtime/host.ts";
 import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -71,132 +64,8 @@ export async function writeConfig(configPath: string, limits: Record<string, num
 }
 
 export function expectGrepSuccess(result: ToolOutcome<GrepSuccess>): GrepSuccess {
-	return expectSuccess(result);
-}
-
-export function expectInventorySuccess(result: ToolOutcome<ScopeInventory>): ScopeInventory {
-	return expectSuccess(result);
-}
-
-export function expectSuccess<T>(result: ToolOutcome<T>): T {
 	if (isFailed(result)) throw new Error(`${result.error.code}: ${result.error.message}`);
 	return result;
-}
-
-export async function withFileToolsInvocation<T>(
-	workspace: string,
-	sessionId: string,
-	run: (opened: FileToolsInvocation) => Promise<T>,
-): Promise<T> {
-	const host = new FileToolsHost();
-	let opened: FileToolsInvocation | undefined;
-	try {
-		opened = expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId }));
-		return await run(opened);
-	} finally {
-		opened?.dispose();
-		host.dispose();
-	}
-}
-
-type GrepExecutionContext = Parameters<GrepTool["execute"]>[1];
-
-export interface GrepRuntimeFixture {
-	readonly tool: GrepTool;
-	readonly opened: FileToolsInvocation;
-	execute(
-		params: Parameters<GrepTool["execute"]>[0],
-		overrides?: Partial<GrepExecutionContext>,
-	): ReturnType<GrepTool["execute"]>;
-}
-
-export async function withGrepRuntime<T>(
-	workspace: string,
-	sessionId: string,
-	run: (runtime: GrepRuntimeFixture) => Promise<T>,
-): Promise<T> {
-	const host = new FileToolsHost();
-	const tool = new GrepTool();
-	let opened: FileToolsInvocation | undefined;
-	try {
-		opened = expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId }));
-		const context: GrepExecutionContext = {
-			filesystem: opened.filesystem,
-			operation: opened.operation,
-			limits: opened.limits,
-		};
-		return await run({
-			tool,
-			opened,
-			execute: (params, overrides = {}) => tool.execute(params, { ...context, ...overrides }),
-		});
-	} finally {
-		tool.dispose();
-		opened?.dispose();
-		host.dispose();
-	}
-}
-
-export function overrideContent(
-	filesystem: WorkspaceFileSystem,
-	build: (content: ContentOperations) => Partial<ContentOperations>,
-): WorkspaceFileSystem {
-	const content = filesystem.content;
-	return {
-		...filesystem,
-		content: {
-			readBytes: content.readBytes.bind(content),
-			readText: content.readText.bind(content),
-			scanLines: content.scanLines.bind(content),
-			...build(content),
-		},
-	};
-}
-
-export function countContentReads(filesystem: WorkspaceFileSystem) {
-	const counts = { fullReads: 0, lineScans: 0 };
-	return {
-		counts,
-		filesystem: overrideContent(filesystem, (content) => ({
-			async readText(file, options) {
-				counts.fullReads += 1;
-				return await content.readText(file, options);
-			},
-			async scanLines(file, options) {
-				counts.lineScans += 1;
-				return await content.scanLines(file, options);
-			},
-		})),
-	};
-}
-
-export async function grepWithAnalyzer(
-	workspace: string,
-	params: Parameters<GrepTool["execute"]>[0],
-	sources: { readonly prepareCodeAnalysis?: PrepareCodeAnalysis; readonly analyzeCode?: AnalyzeCode },
-	mapFilesystem: (filesystem: WorkspaceFileSystem) => WorkspaceFileSystem = (filesystem) => filesystem,
-): Promise<ToolOutcome<GrepSuccess>> {
-	const host = new FileToolsHost();
-	const tool = new GrepTool();
-	const opened = await openTestFiles(host, { cwd: workspace, sessionId: "grep-analyzer" });
-	if (isFailed(opened)) {
-		tool.dispose();
-		host.dispose();
-		return opened;
-	}
-	try {
-		return await tool.execute(params, {
-			filesystem: mapFilesystem(opened.filesystem),
-				operation: opened.operation,
-				limits: opened.limits,
-				...(sources.prepareCodeAnalysis === undefined ? {} : { prepareCodeAnalysis: sources.prepareCodeAnalysis }),
-				...(sources.analyzeCode === undefined ? {} : { analyzeCode: sources.analyzeCode }),
-		});
-	} finally {
-		tool.dispose();
-		opened.dispose();
-		host.dispose();
-	}
 }
 
 export function firstRegion(result: GrepSuccess) {

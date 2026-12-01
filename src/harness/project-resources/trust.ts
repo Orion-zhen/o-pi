@@ -10,7 +10,7 @@ export function isSkillsPlaceholder(skills: string): boolean {
 }
 
 /** Pi 要求信任的资源。宿主 SSH 会话目录中的空 skills 只是 CLI 占位，不是技能。 */
-export function hasSshSessionResources(cwd: string): boolean {
+export function hasRemoteSessionResources(cwd: string): boolean {
 	const root = realpathSync(cwd);
 	const pi = path.join(root, ".pi");
 	if (["settings.json", "mcp.json", "extensions", "prompts", "themes", "SYSTEM.md", "APPEND_SYSTEM.md"].some(name => resourceExists(path.join(pi, name)))) return true;

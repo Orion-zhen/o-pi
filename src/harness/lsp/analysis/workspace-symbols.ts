@@ -1,7 +1,7 @@
 import type { WorkspaceSymbol } from "vscode-languageserver-protocol";
 
-import type { CodeAnalysisStatus } from "../../code-index/types.ts";
-import { LspClient } from "../client/client.ts";
+import type { CodeAnalysisStatus, CodeAnalysisTarget } from "../../code-index/types.ts";
+import type { LspClient } from "../client/client.ts";
 import { combinedStatus, type AnalysisRequests } from "./requests.ts";
 import {
 	normalizeSymbolText,
@@ -10,123 +10,118 @@ import {
 	workspaceSymbolSeed,
 	type WorkspaceSymbolSeed,
 } from "./symbols.ts";
-import type { LspConfig } from "../types.ts";
+import type { LspFileRoute } from "../types.ts";
+import type { LspWorkspace } from "../manager/workspace.ts";
 import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
 
 const RESOLVE_CONCURRENCY = 4;
 
-export interface WorkspaceSymbolSeedsInput {
-	readonly root: string;
-	readonly query: string;
-	readonly owners: ReadonlyMap<string, { readonly serverId: string; readonly languageId: string }>;
+export interface RoutedTarget {
+	readonly target: CodeAnalysisTarget;
+	readonly route: LspFileRoute;
 }
 
-export interface ResolvedWorkspaceSymbol {
+export interface WorkspaceSymbolFile {
+	readonly path: string;
 	readonly client: LspClient;
 	readonly languageId: string;
+	status: CodeAnalysisStatus;
+}
+
+interface SymbolHit {
+	readonly file: WorkspaceSymbolFile;
 	readonly seed: WorkspaceSymbolSeed;
 }
 
-export interface WorkspaceSymbolSeeds {
-	readonly seeds: readonly ResolvedWorkspaceSymbol[];
-	readonly coverage: ReadonlyMap<string, CodeAnalysisStatus>;
-}
-
 type SymbolCandidate =
-	| ({ kind: "complete" } & ResolvedWorkspaceSymbol)
-	| { kind: "resolve"; client: LspClient; path: string; symbol: WorkspaceSymbol };
+	| ({ kind: "complete" } & SymbolHit)
+	| { kind: "resolve"; file: WorkspaceSymbolFile; symbol: WorkspaceSymbol };
 
-/** 各服务器和 resolve 请求独立返回结果，共用候选预算和稳定选择顺序。 */
+/** 候选始终绑定所属文件，查询和解析失败只更新该文件的覆盖状态。 */
 export async function resolveWorkspaceSymbolSeeds(
-	input: WorkspaceSymbolSeedsInput,
-	config: LspConfig["grep"],
-	requests: AnalysisRequests,
-	clients: readonly LspClient[],
-): Promise<WorkspaceSymbolSeeds> {
-	const serverResults = await Promise.all(clients.map(async (client) => ({
-		client,
-		result: await client.workspaceSymbols(input.query, requests.options),
+	workspace: LspWorkspace, query: string, routes: readonly RoutedTarget[], requests: AnalysisRequests,
+) {
+	const { root } = workspace;
+	const config = workspace.config.grep;
+	const byServer = Map.groupBy(routes, ({ route }) => route.server);
+	const groups = workspace.config.servers.flatMap(server => {
+		const targets = byServer.get(server);
+		return targets ? [{ client: workspace.client(server), targets }] : [];
+	});
+	const serverResults = await Promise.all(groups.map(async ({ client, targets }) => ({
+		client, targets, result: await client.workspaceSymbols(query, requests.signal),
 	})));
-	const coverage = new Map<string, CodeAnalysisStatus>();
+	const owners = new Map<string, WorkspaceSymbolFile>();
 	const candidates: SymbolCandidate[] = [];
 	const seenRaw = new Set<string>();
-	for (const { client, result } of serverResults) {
-		for (const [path, owner] of input.owners) {
-			if (owner.serverId === client.server.id) coverage.set(path, result.status);
+	for (const { client, targets, result } of serverResults) {
+		for (const { target: { path }, route: { languageId } } of targets) {
+			owners.set(path, { path, languageId, client, status: result.status });
 		}
 		if (result.status !== "ok") continue;
 		for (const symbol of result.value) {
-			if (requests.signal?.aborted === true) break;
-			const location = workspaceSymbolLocation(symbol);
-			if (location !== undefined) {
-				const seed = workspaceSymbolSeed(input.root, input.query, symbol);
-				if (seed === undefined) continue;
-				const owner = input.owners.get(seed.path);
-				if (owner === undefined || owner.serverId !== client.server.id) continue;
-				const key = symbolHitKey(seed);
+			if (requests.signal.aborted) break;
+			if (workspaceSymbolLocation(symbol) !== undefined) {
+				const hit = ownedHit(client, symbol);
+				if (!hit) continue;
+				const key = symbolHitKey(hit.seed);
 				if (seenRaw.has(key)) continue;
 				seenRaw.add(key);
-				candidates.push({ kind: "complete", client, seed, languageId: owner.languageId });
-				continue;
+				candidates.push({ kind: "complete", ...hit });
+			} else {
+				const relative = relativePathForUri(root, symbol.location.uri);
+				const file = relative === undefined ? undefined : owners.get(relative);
+				if (file?.client === client) candidates.push({ kind: "resolve", file, symbol });
 			}
-			const relative = relativePathForUri(input.root, symbol.location.uri);
-			if (relative === undefined || input.owners.get(relative)?.serverId !== client.server.id) continue;
-			candidates.push({ kind: "resolve", client, path: relative, symbol });
 		}
 	}
 
-	candidates.sort((left, right) => symbolCandidatePriority(input.query, left) - symbolCandidatePriority(input.query, right));
-	const accepted: ResolvedWorkspaceSymbol[] = [];
+	candidates.sort((left, right) => symbolCandidatePriority(query, left) - symbolCandidatePriority(query, right));
+	const accepted: SymbolHit[] = [];
 	const seenHits = new Set<string>();
 	let exactLeafCount = 0;
-	let candidateIndex = 0;
-	while (
-		accepted.length < config.max_symbols
-		&& candidateIndex < candidates.length
-		&& requests.signal?.aborted !== true
-	) {
-		const remaining = config.max_symbols - accepted.length;
-		const batchSize = Math.min(RESOLVE_CONCURRENCY, remaining, candidates.length - candidateIndex);
-		const batch = candidates.slice(candidateIndex, candidateIndex + batchSize);
-		candidateIndex += batchSize;
-		const resolved = await Promise.all(batch.map(async (candidate) => {
+	let index = 0;
+	while (accepted.length < config.max_symbols && index < candidates.length && !requests.signal.aborted) {
+		const size = Math.min(RESOLVE_CONCURRENCY, config.max_symbols - accepted.length);
+		const batch = candidates.slice(index, index + size);
+		index += batch.length;
+		const resolved = await Promise.all(batch.map(async candidate => {
 			if (candidate.kind === "complete") return candidate;
-			const result = await candidate.client.resolveWorkspaceSymbol(candidate.symbol, requests.options);
-			if (result.status !== "ok") {
-				coverage.set(candidate.path, combinedStatus([coverage.get(candidate.path) ?? "ok", result.status]));
-				return undefined;
+			const { file, symbol } = candidate;
+			const result = await file.client.resolveWorkspaceSymbol(symbol, requests.signal);
+			if (result.status === "ok") {
+				const hit = ownedHit(file.client, result.value);
+				if (hit) return hit;
 			}
-			const seed = workspaceSymbolSeed(input.root, input.query, result.value);
-			const owner = seed === undefined ? undefined : input.owners.get(seed.path);
-			if (seed === undefined || owner === undefined || owner.serverId !== candidate.client.server.id) {
-				coverage.set(candidate.path, combinedStatus([coverage.get(candidate.path) ?? "ok", "unavailable"]));
-				return undefined;
-			}
-			return { client: candidate.client, seed, languageId: owner.languageId };
+			file.status = combinedStatus([file.status, result.status === "ok" ? "unavailable" : result.status]);
 		}));
-		for (const result of resolved) {
-			if (result === undefined) continue;
-			const exactLeaf = isExactLeafQuery(input.query, result.seed);
+		for (const hit of resolved) {
+			if (!hit) continue;
+			const exactLeaf = isExactLeafQuery(query, hit.seed);
 			if (exactLeaf && exactLeafCount >= config.max_exact_leaf_symbols) {
-				markSkipped(result.seed.path);
+				markSkipped(hit.file);
 				continue;
 			}
-			const key = symbolHitKey(result.seed);
+			const key = symbolHitKey(hit.seed);
 			if (seenHits.has(key)) continue;
 			seenHits.add(key);
-			accepted.push(result);
+			accepted.push(hit);
 			if (exactLeaf) exactLeafCount += 1;
-			if (accepted.length >= config.max_symbols) break;
 		}
 	}
-	for (const candidate of candidates.slice(candidateIndex)) {
-		markSkipped(candidate.kind === "complete" ? candidate.seed.path : candidate.path);
-	}
-	return { seeds: accepted, coverage };
+	for (const candidate of candidates.slice(index)) markSkipped(candidate.file);
+	return { hits: accepted, files: owners.values() };
 
-	function markSkipped(path: string): void {
-		if (coverage.get(path) === "ok") coverage.set(path, "skipped");
+	function ownedHit(client: LspClient, symbol: WorkspaceSymbol): SymbolHit | undefined {
+		const seed = workspaceSymbolSeed(root, query, symbol);
+		if (!seed) return undefined;
+		const file = owners.get(seed.path);
+		return file?.client === client ? { file, seed } : undefined;
 	}
+}
+
+function markSkipped(file: WorkspaceSymbolFile): void {
+	if (file.status === "ok") file.status = "skipped";
 }
 
 function relativePathForUri(root: string, uri: string): string | undefined {

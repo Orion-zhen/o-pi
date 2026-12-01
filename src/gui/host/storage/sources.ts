@@ -4,7 +4,7 @@ import { lstat } from "node:fs/promises";
 import { getAgentDir, getSessionsDir, getDebugLogPath } from "../../../harness/storage/sdk-paths.ts";
 import { shellOutputDirectory, exportDirectoryPrefix, forkDirectoryPrefix, resourceCacheDirectory, telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../harness/storage/paths.ts";
 import type { StorageSourceId } from "../../shared/storage.ts";
-import { isSshHistoryDir, sshHistoryRoot } from "../workspace/location.ts";
+import { historyRoot, remoteHistoryRoots } from "../workspace/location.ts";
 import { readSessionIndex } from "../catalog/session-index.ts";
 import { missingStorage, storageChildren } from "./files.ts";
 
@@ -30,8 +30,8 @@ export function storageSources(): StorageSource[] {
 	return [
 		{
 			id: "sessions", title: "会话历史",
-			paths: [getSessionsDir(), sshHistoryRoot()], async candidates() {
-				return (await readSessionIndex()).sessions.map((entry) => candidate(isSshHistoryDir(path.dirname(entry.path)) ? sshHistoryRoot() : getSessionsDir(), entry.path, entry.title));
+			paths: [getSessionsDir(), ...remoteHistoryRoots()], async candidates() {
+				return (await readSessionIndex()).sessions.map((entry) => candidate(historyRoot(path.dirname(entry.path)), entry.path, entry.title));
 			},
 		},
 		{

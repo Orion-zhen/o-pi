@@ -1,9 +1,24 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { formatToolCard } from "../../components/tool-card.ts";
 import { joinParts } from "../../components/text.ts";
-import { isGrepSuccessDetails } from "../../../harness/file-tools/pi/guards.ts";
+import { Type, type Static } from "typebox";
+import { Check } from "typebox/value";
 import { formatSearchNavigation } from "../../../harness/file-tools/shared/search-navigation.ts";
-import type { GrepParams, GrepRegion, TruncationReason } from "../../../harness/file-tools/grep/types.ts";
+import { grepRegionSchema, grepResultSchema, grepStatsSchema, type GrepParams, type TruncationReason } from "../../../harness/file-tools/grep/types.ts";
+
+import { scopeErrorsField } from "./renderers/shared.ts";
+
+const regionCard = Type.Pick(grepRegionSchema, [
+	"path", "start_line", "end_line", "kind", "symbol", "enclosing_symbol", "roles", "matched_by", "match_lines", "query_match", "display_lines", "navigation",
+]);
+type GrepRegion = Static<typeof regionCard>;
+const grepCard = Type.Object({
+	...Type.Pick(grepResultSchema, ["status", "query", "query_mode", "path", "returned_regions", "returned_files", "truncated_by", "navigation"]).properties,
+	paths: Type.Optional(grepResultSchema.properties.paths),
+	scope_errors: scopeErrorsField,
+	stats: Type.Pick(grepStatsSchema, ["searched_files", "traversed_entries", "skipped_files"]),
+	regions: Type.Array(regionCard),
+});
 
 const LIMIT_LABELS: Record<TruncationReason, string> = {
 	depth_limit: "depth",
@@ -26,7 +41,7 @@ export function formatGrepCall(args: unknown, theme: Pick<Theme, "fg" | "bold">)
 
 /** 渲染 grep 结果；展开态压缩展示 text 匹配行，不展开代码区域正文或内部评分。 */
 export function formatGrepResult(details: unknown, expanded: boolean, theme: Pick<Theme, "fg" | "bold">): string {
-	if (!isGrepSuccessDetails(details)) return "";
+	if (!Check(grepCard, details)) return "";
 	const scope = (details.paths ?? [details.path]).join(", ");
 	const header = formatToolCard({
 		tool: "grep",

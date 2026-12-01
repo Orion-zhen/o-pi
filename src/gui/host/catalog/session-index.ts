@@ -4,7 +4,7 @@ import path from "node:path";
 import { getSessionsDir } from "../../../harness/storage/sdk-paths.ts";
 import pLimit from "p-limit";
 import type { GuiSessionInfo } from "../../shared/protocol/state.ts";
-import { historyWorkspace, sshHistoryRoot, storedWorkspace } from "../workspace/location.ts";
+import { historyWorkspace, remoteHistoryRoots, storedWorkspace } from "../workspace/location.ts";
 import { readSessionFile } from "./session-reader.ts";
 
 const missing = (error: unknown) => error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
@@ -67,16 +67,18 @@ export async function readSessionIndex(workspaces?: readonly string[], signal?: 
 	const root = getSessionsDir();
 	const limit = pLimit(10);
 	const local = (await directories(root)).filter(e => e.isDirectory() || e.isSymbolicLink()).map(e => path.join(root, e.name));
-	const sshRoot = sshHistoryRoot();
-	const remote = new Set((await finishAll((await directories(sshRoot)).filter(e => e.isDirectory()).map(async host => {
-		const parent = path.join(sshRoot, host.name);
-		return (await directories(parent)).filter(e => e.isDirectory() && e.name.startsWith("--")).map(e => path.join(parent, e.name));
+	const remote = new Set((await finishAll(remoteHistoryRoots().map(async root => {
+		const hosts = (await directories(root)).filter(e => e.isDirectory());
+		return (await finishAll(hosts.map(async host => {
+			const parent = path.join(root, host.name);
+			return (await directories(parent)).filter(e => e.isDirectory() && e.name.startsWith("--")).map(e => path.join(parent, e.name));
+		}))).flat();
 	}))).flat());
 	const files = (await finishAll([...local, ...remote].map(directory => limit(async () => {
-		const ssh = remote.has(directory);
-		const names = (await directories(directory)).filter(e => e.name.endsWith(".jsonl") && (e.isFile() || !ssh && e.isSymbolicLink()));
+		const isRemote = remote.has(directory);
+		const names = (await directories(directory)).filter(e => e.name.endsWith(".jsonl") && (e.isFile() || !isRemote && e.isSymbolicLink()));
 		let workspace: string | undefined;
-		if (ssh && names.length) {
+		if (isRemote && names.length) {
 			try { workspace = storedWorkspace(directory); }
 			catch (error) {
 				if (missing(error) && !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) return [];

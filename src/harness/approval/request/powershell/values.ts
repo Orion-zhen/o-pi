@@ -29,7 +29,7 @@ function createsGuid(node: SyntaxNode): boolean {
 
 /** 只判断方法本身。接收方和参数仍按表达式检查，不推断方法的返回值。 */
 export function dataMethod(node: SyntaxNode, flow: Flow): boolean {
-	if (flow.uncertain === "bindings" || node.type !== "invokation_expression") return false;
+	if (flow.uncertain === "bindings") return false;
 	if (createsGuid(node)) return true;
 	const [receiver, op, member] = node.children;
 	if (!receiver || op?.text !== "." || member?.firstNamedChild?.type !== "simple_name") return false;

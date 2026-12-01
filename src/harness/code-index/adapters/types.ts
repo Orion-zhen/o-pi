@@ -2,18 +2,17 @@ import type { SyntaxNode } from "../../syntax-tree/types.ts";
 
 export interface RawUnit {
 	readonly kind: string;
-	readonly name?: string;
-	readonly qualifiedName?: string;
-	readonly nameNode?: SyntaxNode;
-	readonly bodyNode?: SyntaxNode;
-	readonly callableNode?: SyntaxNode;
+	readonly name: string | undefined;
+	readonly qualifiedName: string | undefined;
+	readonly nameNode: SyntaxNode | undefined;
+	readonly bodyNode: SyntaxNode | null | undefined;
+	readonly callableNode: SyntaxNode | undefined;
 	/** 外部声明已拥有的匿名函数，不重复提取。 */
-	readonly ownedCallable?: number;
-	readonly context?: string;
+	readonly skipCallable: boolean;
+	readonly context: string | undefined;
 	readonly startChar: number;
 	readonly endChar: number;
-	/** 实现开始处，缺失时整个单元都是声明。 */
-	readonly declarationEndChar?: number;
+	readonly declarationEndChar: number;
 }
 
 export interface RawCall {

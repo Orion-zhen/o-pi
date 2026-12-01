@@ -4,8 +4,8 @@ import {
 	getAgentDir, hasTrustRequiringProjectResources, ProjectTrustStore, type DefaultProjectTrust, type LoadExtensionsResult,
 	type ProjectTrustEventResult, type ProjectTrustUpdate,
 } from "@earendil-works/pi-coding-agent";
-import { hasSshSessionResources } from "../../../harness/project-resources/trust.ts";
-import type { SshWorkspace } from "../../../harness/ssh/workspace.ts";
+import { hasRemoteSessionResources } from "../../../harness/project-resources/trust.ts";
+import type { RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 
 interface TrustOption {
@@ -17,13 +17,13 @@ interface TrustOption {
 export class GuiProjectTrust {
 	private store = new ProjectTrustStore(getAgentDir());
 
-	constructor(private decisions: Map<string, boolean>, private dialogs: GuiDialogs, private ssh?: SshWorkspace) {}
+	constructor(private decisions: Map<string, boolean>, private dialogs: GuiDialogs, private remote?: RemoteWorkspace) {}
 
 	/** undefined 表示需要进入信任流程。空项目的隐式决定不缓存。 */
 	async known(cwd: string): Promise<boolean | undefined> {
 		const cached = this.decisions.get(cwd);
 		if (cached !== undefined) return cached;
-		const required = this.ssh ? hasSshSessionResources(cwd) || await this.ssh.hasTrustResources() : hasTrustRequiringProjectResources(cwd);
+		const required = this.remote ? hasRemoteSessionResources(cwd) || await this.remote.hasTrustResources() : hasTrustRequiringProjectResources(cwd);
 		if (!required) return this.store.get(cwd) ?? true;
 	}
 
@@ -60,13 +60,13 @@ export class GuiProjectTrust {
 		const parent = path.dirname(resolved);
 		const choices: TrustOption[] = [
 			{ label: "信任项目", trusted: true, updates: [{ path: resolved, decision: true }] },
-			...(!this.ssh && parent !== resolved ? [{ label: `信任父目录 (${parent})`, trusted: true,
+			...(!this.remote && parent !== resolved ? [{ label: `信任父目录 (${parent})`, trusted: true,
 				updates: [{ path: parent, decision: true }, { path: resolved, decision: null }] }] : []),
 			{ label: "仅本次信任", trusted: true, updates: [] },
 			{ label: "不信任项目", trusted: false, updates: [{ path: resolved, decision: false }] },
 			{ label: "仅本次不信任", trusted: false, updates: [] },
 		];
-		const label = this.ssh ? `${this.ssh.host}:${this.ssh.root}` : cwd;
+		const label = this.remote ? `${this.remote.target.authority}:${this.remote.root}` : cwd;
 		const answer = await this.dialogs.context().select(`信任项目：${label}`, choices.map(choice => choice.label));
 		const choice = choices.find(choice => choice.label === answer);
 		if (!choice) return false;

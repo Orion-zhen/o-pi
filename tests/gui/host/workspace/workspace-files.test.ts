@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { listWorkspaceFiles } from "../../../../src/gui/host/workspace/workspace-files.ts";
 import { startTestSshd } from "../../../helpers/sshd.ts";
-import { openSshWorkspace } from "../../../../src/harness/ssh/workspace.ts";
+import { openRemoteWorkspace } from "../../../../src/harness/remote-workspaces/workspace.ts";
 import { completeWorkspacePaths } from "../../../../src/harness/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../../../../src/gui/shared/file-reference.ts";
 import { localWorktree } from "../../../../src/gui/host/workspace/worktree.ts";
@@ -51,7 +51,7 @@ describe("工作台文件与 Git 只读流程", () => {
 	it.each(["local", ...(process.env.OPI_TEST_SSHD === "1" ? ["ssh"] : [])])("%s 工作区按同一规则补全并返回 Git 状态", async mode => {
 		const sshd = mode === "ssh" ? await startTestSshd() : undefined;
 		try {
-			const workspace = sshd && await openSshWorkspace({ host: "fixture", path: sshd.root });
+			const workspace = sshd && await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: sshd.root });
 			try {
 				const project = workspace ?? tree;
 				const complete = async (prefix: string) => (await completeWorkspacePaths(project, prefix, canReferenceFile)).map(item => item.value);

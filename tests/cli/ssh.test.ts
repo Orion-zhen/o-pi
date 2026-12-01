@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { createGrepTool, createReadTool, SessionManager } from "@earendil-works/pi-coding-agent";
 import { beforeAll, describe, expect, it } from "vitest";
-import { prepareSshSessionDir } from "../../src/harness/ssh/session-dir.ts";
+import { prepareRemoteSessionDir } from "../../src/harness/remote-workspaces/session-state/directory.ts";
 import { startModelServer } from "./model-server.ts";
 import { startTestSshd } from "../helpers/sshd.ts";
 
 const exec = promisify(execFile);
+const sshDefaultTools = ["bash", "edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
 
 async function setupCli(profile: string, url: string) {
 	await writeFile(path.join(profile, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "test" }));
@@ -39,7 +40,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 		const model = await startModelServer(() => ({ text: "resumed" }));
 		try {
 			await setupCli(profile, model.url);
-			const state = await prepareSshSessionDir(profile, "fixture", root);
+			const state = await prepareRemoteSessionDir(profile, { protocol: "ssh", authority: "fixture", path: root });
 			const session = SessionManager.create(state, state);
 			session.appendMessage({ role: "user", content: "resume-hint-marker", timestamp: Date.now() });
 			const cliDir = path.resolve("dist/tui");
@@ -263,7 +264,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 		const { root, dir } = server;
 		const profile = await mkdtemp(path.join(dir, "tool-defaults-"));
 		const model = await startModelServer(() => ({ text: "finished" }));
-		const defaults = ["bash", "edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
 		const remoteProfile = path.join(dir, ".pi", "agent");
 		try {
 			await setupCli(profile, model.url);
@@ -274,8 +274,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			await writeFile(path.join(remoteProfile, "settings.json"), JSON.stringify({ defaultTools: ["write"] }));
 			for (const { flags, expected } of [
 				{ flags: [], expected: ["codemode"] },
-				{ flags: ["--ssh", `fixture:${root}`], expected: defaults },
-				{ flags: ["--ssh", `fixture:${root}`, "--tools", "-bash", "--exclude-tools", "write"], expected: defaults.filter(name => name !== "bash" && name !== "write") },
+				{ flags: ["--ssh", `fixture:${root}`], expected: sshDefaultTools },
+				{ flags: ["--ssh", `fixture:${root}`, "--tools", "-bash", "--exclude-tools", "write"], expected: sshDefaultTools.filter(name => name !== "bash" && name !== "write") },
 				{ flags: ["--ssh", `fixture:${root}`, "--tools", "read"], expected: ["read"] },
 				{ flags: ["--ssh", `fixture:${root}`, "--no-tools"], expected: [] },
 				{ flags: ["--ssh", `fixture:${root}`, "--no-extensions"], expected: ["bash", "edit", "read", "write"] },
@@ -339,7 +339,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			const repo = path.join(root, "app-core");
 			await truncate(path.join(repo, "note.md"), 32 * 1024 * 1024 + 1);
 			await expect(runCli(profile, dir, ["--ssh", `fixture:${repo}`, "-p", "@note.md"])).rejects.toThrow("exceeds 32 MiB");
-			const state = await prepareSshSessionDir(profile, "fixture", repo);
+			const state = await prepareRemoteSessionDir(profile, { protocol: "ssh", authority: "fixture", path: repo });
 			const history = SessionManager.create(state, state);
 			history.appendMessage({ role: "user", content: "Earlier turn", timestamp: Date.now() });
 			history.appendMessage({ role: "bashExecution", command: "make", output: "retained tail", truncated: true, cancelled: false, exitCode: 0,
@@ -389,7 +389,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 	it.each([
 		{ mode: "显式路径", flags: ["--approve"] },
 		{ mode: "省略路径", flags: ["--no-extensions"] },
-		{ mode: "只读默认工具", flags: ["--approve"] },
+		{ mode: "恢复只读工具", flags: ["--approve"] },
 		{ mode: "省略路径", flags: ["--tools", "read,grep"] },
 		{ mode: "省略路径", flags: ["--no-mcp", "--no-skills", "--no-prompt-templates", "--approve"] },
 		{ mode: "省略路径", flags: ["--no-skills", "--approve", "--skill", "./explicit-review.md"] },
@@ -412,9 +412,12 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			await symlink(profile, link);
 			profileEnv = path.relative(dir, link);
 		}
-		if (mode === "只读默认工具") await writeFile(path.join(profile, "settings.json"), JSON.stringify({ defaultTools: ["read", "grep"] }));
-		const sessionDir = await prepareSshSessionDir(profile, host, cwd);
+		const sessionDir = await prepareRemoteSessionDir(profile, { protocol: "ssh", authority: host, path: cwd });
 		const session = SessionManager.create(sessionDir, sessionDir);
+		if (mode === "恢复只读工具") {
+			const toolsAdded = [createReadTool(cwd), createGrepTool(cwd)].map(({ name, description, parameters }) => ({ name, description, parameters }));
+			session.appendMessage({ role: "system", content: "", toolsAdded, timestamp: Date.now() });
+		}
 		session.appendMessage({ role: "user", content: "saved conversation", timestamp: Date.now() });
 		const file = session.getSessionFile();
 		if (!file) throw new Error("Expected a persisted session");
@@ -464,12 +467,10 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			if (hasExtensions) {
 				expect(await response({ type: "prompt", message: "/local-marker" })).toMatchObject({ success: true });
 				const active = SessionManager.open(file).getBranch().findLast(e => e.type === "custom" && e.customType === "fixture.active");
-				if (mode === "只读默认工具" || flags.includes("--tools")) {
-					expect(active).toMatchObject({ data: expect.arrayContaining(["read", "grep"]) });
-					const names = active?.type === "custom" && active.data;
-					expect(Array.isArray(names) && names.filter(n => mode !== "只读默认工具" || n !== "tool_search").sort()).toEqual(["grep", "read"]);
-				}
-				else expect(active).toMatchObject({ data: expect.arrayContaining(["read", "edit", "write", "bash", "fixture_tool", "websearch", "webfetch"]) });
+				const names = active?.type === "custom" && active.data;
+				const explicit = flags.includes("--tools");
+				const expected = explicit || mode === "恢复只读工具" ? ["grep", "read"] : sshDefaultTools;
+				expect(Array.isArray(names) && names.filter(name => explicit || name !== "tool_search").sort()).toEqual(expected);
 			}
 			if (hasSkills) {
 				expect(await response({ type: "prompt", message: "/skill:review" })).toMatchObject({ success: true });

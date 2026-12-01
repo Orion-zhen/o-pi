@@ -46,8 +46,8 @@ export class GrepParser {
 	private pool: GrepParserWorkerPool | undefined;
 	private disposed = false;
 
-	async analyzeFiles<T extends GrepParseFile>(files: readonly T[], signal: AbortSignal | undefined): Promise<GrepParsedFile<T>[]> {
-		if (this.disposed || signal?.aborted === true) throw new AbortGrepParse();
+	async analyzeFiles<T extends GrepParseFile>(files: readonly T[], signal: AbortSignal): Promise<GrepParsedFile<T>[]> {
+		if (this.disposed || signal.aborted) throw new AbortGrepParse();
 		if (!shouldOffloadGrepParsing(files, this.pool !== undefined)) return await analyzeLocally(files, signal);
 		try {
 			this.pool ??= new WorkerTaskPool({
@@ -67,15 +67,11 @@ export class GrepParser {
 				});
 			}))).flat();
 		} catch (error) {
-			if (this.isDisposed() || isAborted(signal) || error instanceof AbortGrepParse || error instanceof WorkerTaskAbortedError) {
+			if (this.disposed || signal.aborted || error instanceof WorkerTaskAbortedError) {
 				throw new AbortGrepParse();
 			}
 			throw error;
 		}
-	}
-
-	private isDisposed(): boolean {
-		return this.disposed;
 	}
 
 	dispose(): void {
@@ -88,22 +84,18 @@ export class GrepParser {
 
 export class AbortGrepParse extends Error {}
 
-async function analyzeLocally<T extends GrepParseFile>(files: readonly T[], signal?: AbortSignal): Promise<GrepParsedFile<T>[]> {
+async function analyzeLocally<T extends GrepParseFile>(files: readonly T[], signal: AbortSignal): Promise<GrepParsedFile<T>[]> {
 	const result: GrepParsedFile<T>[] = [];
 	try {
 		for (const file of files) {
-			if (signal?.aborted === true) throw new AbortGrepParse();
+			if (signal.aborted) throw new AbortGrepParse();
 			result.push({ file, analysis: await analyzeCodeFile(file.path, file.text, signal) });
 		}
 		return result;
 	} catch (error) {
-		if (signal?.aborted === true) throw new AbortGrepParse();
+		if (signal.aborted) throw new AbortGrepParse();
 		throw error;
 	}
-}
-
-function isAborted(signal: AbortSignal | undefined): boolean {
-	return signal?.aborted === true;
 }
 
 function chunk<T>(values: readonly T[], size: number): T[][] {

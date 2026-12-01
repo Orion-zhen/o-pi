@@ -2,8 +2,9 @@ import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	type ConfigProject,
-	loadValidatedMergedConfig,
+	loadValidatedConfigLayers,
 } from "../config/loader.ts";
+import { mergeConfigValues } from "../config/values.ts";
 import { PRESENCE_TEMPLATE_KEYS, PRESENCE_TEMPLATE_PATTERN, type DiscordPresenceConfig, type PresenceProfileConfig } from "./types.ts";
 
 const TEMPLATE_KEYS = new Set<string>(PRESENCE_TEMPLATE_KEYS);
@@ -15,14 +16,14 @@ type LoadedConfig = Omit<DiscordPresenceConfig, "profiles"> & {
 };
 
 export async function loadDiscordPresenceConfig(projectCwd: ConfigProject | undefined): Promise<DiscordPresenceConfig> {
-	const loaded = await loadValidatedMergedConfig<LoadedConfig>(CONFIG_DEFINITIONS.discordPresence, projectCwd);
-	const raw = loaded.merged;
-	// 通用加载器已经完成合并，只修正 details 的整对象替换语义。
-	for (const layer of loaded.layers) {
-		const overlay = layer.value as Partial<LoadedConfig>;
-		for (const [name, profile] of Object.entries(overlay.profiles ?? {})) {
-			if (profile.details !== undefined) raw.profiles[name] = { ...raw.profiles[name], details: profile.details };
-		}
+	const [defaults, ...overrides] = await loadValidatedConfigLayers(CONFIG_DEFINITIONS.discordPresence, projectCwd);
+	const raw = defaults.value as LoadedConfig;
+	for (const layer of overrides) {
+		const { profiles, assets, ...fields } = layer.value as Partial<LoadedConfig>;
+		Object.assign(raw, fields);
+		if (assets) raw.assets = mergeConfigValues(raw.assets, assets) as LoadedConfig["assets"];
+		// 档位按字段覆盖，details 整体替换。
+		for (const [name, profile] of Object.entries(profiles ?? {})) raw.profiles[name] = { ...raw.profiles[name], ...profile };
 	}
 	const { $schema: _schema, profiles, ...rest } = raw;
 	validateProfiles(profiles);

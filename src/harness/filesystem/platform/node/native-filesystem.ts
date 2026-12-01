@@ -201,9 +201,7 @@ async function unlinkTemporaryWithWindowsRetry(pathname: string): Promise<void> 
 			await unlink(pathname);
 			return;
 		} catch (error) {
-			const code = nodeErrorCode(error);
-			if (code === "ENOENT") return;
-			if (attempt + 1 === attempts || !WINDOWS_TRANSIENT_CODES.has(code ?? "")) throw error;
+			if (attempt + 1 === attempts || !WINDOWS_TRANSIENT_CODES.has(nodeErrorCode(error) ?? "")) throw error;
 			await delay(10 * 2 ** attempt);
 		}
 	}
@@ -254,7 +252,6 @@ function metadataFromStats(info: {
 	return {
 		kind: info.isSymbolicLink() ? "symlink" : info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
 		sizeBytes: Number(info.size),
-		modifiedAtMs: Number(info.mtimeMs),
 		identity,
 		mode: Number(info.mode & 0o7777n),
 		version: `${identity}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`,

@@ -32,7 +32,7 @@ export class LocalFileTools extends FileToolsHost {
 			switch (call[0]) {
 				case "ls": return await listDirectory(call[1], opened);
 				case "find": return await findFiles(call[1], opened);
-				case "grep": return await this.grep.execute(call[1], { ...opened, ...(lsp && bindFileLsp(opened, lsp)) });
+				case "grep": return await this.grep.execute(call[1], { ...opened, ...(lsp && { analysis: bindFileLsp(opened, lsp) }) });
 				case "read": {
 					const { executeRead } = await import("./adapters/read.ts");
 					return await executeRead(call[1], opened, lsp);

@@ -9,53 +9,38 @@ export interface NumericFileName {
 	suffix: string;
 }
 
-type ApprovalTarget =
-	| { kind: "path-suffix"; value: string }
-	| {
-		kind: "command";
-		/** 用于展示和精确批准匹配的规范值。 */
-		value: string;
-	}
-	| {
-		kind: "path";
-		/** 同一技能 URI 可绑定不同目录，会话许可随挂载隔离。 */
-		mountKey?: string;
-		/** 仅确定 Bash 绝对路径，未知其 Windows 宿主映射。 */
-		unmapped?: true;
-		/** 文件名不确定时记录父目录，此时 value 仅用于展示。 */
-		directory?: string;
-		numericName?: NumericFileName;
-		guidPrefix?: string;
-		value: string;
-	}
-	| {
-		kind: "url";
-		/** 网络审批以 origin 为目标。 */
-		value: string;
-	};
+type CommandTarget = { kind: "command"; value: string };
+export type GeneratedFile = { directory: string; numericName?: NumericFileName };
+export interface ShellPathTarget {
+	kind: "path";
+	value: string;
+	/** 未映射的 Bash 路径仍可按原路径匹配。生成路径的 value 仅用于展示。 */
+	shape?: "unmapped" | GeneratedFile | { guidPrefix: string };
+}
 
 /** 未知参数保留源词，不作为字面值。 */
 export type ShellArg = string | { source: string; singleField?: true; unresolved?: true; guidPrefix?: string; elements?: readonly string[] };
 export type ShellArgv = readonly [program: string, ...args: ShellArg[]];
 
 export interface ShellPipeline {
-	unit: ApprovalUnit;
+	unit: ShellUnit;
 	/** 每个阶段可有多组静态展开结果。 */
 	stages: ShellArgv[][];
 }
 
-export interface ApprovalUnit {
-	commands?: ShellArgv[];
+export type ShellUnit = (
+	| { action: "execute"; target: CommandTarget; commands?: ShellArgv[] }
+	| { action: "write_redirect"; target: CommandTarget | ShellPathTarget | { kind: "path-suffix"; value: string }; commands?: never }
+	| { action: "create_directory"; target: ShellPathTarget; commands?: never }
+) & {
 	analysisFact?: "shell.run-opaque-input" | "system.disrupt-host";
 	analysisNote?: string;
 	/** 顶层源表达式。嵌套脚本可能已展开敏感值，不作为脱敏展示来源。 */
 	source?: string;
-	action: "execute" | "write_redirect" | "create_directory" | "write_file" | "edit_file" | "fetch_url";
-	target: ApprovalTarget;
 	/** 已证明脚本无法执行或副作用仅限临时目录，无需交互确认。 */
 	effect_scope?: "none" | "temporary";
 	remember: boolean;
-}
+};
 
 export interface WebFetchTarget {
 	scope: NetworkScope;
@@ -68,20 +53,35 @@ export interface WebFetchTarget {
 export interface ShellApprovalRequest {
 	tool: ShellName;
 	cwd: string;
-	units: ApprovalUnit[];
+	units: ShellUnit[];
 	pipelines: ShellPipeline[];
 	allowSessionMemory: boolean;
 	askpassCommand?: string;
 	detail: { command: string; environment?: Readonly<Record<string, string | null>> };
 }
 
-export type TargetApprovalDetails = { cwd: string } & (
-	| { tool: "write"; detail: WriteParams }
-	| { tool: "edit"; detail: EditParams }
-	| { tool: "webfetch"; detail: WebFetchTarget }
+type FileUnit<Action extends "write_file" | "edit_file"> = {
+	action: Action;
+	/** 同一技能 URI 可绑定不同目录，会话许可随挂载隔离。 */
+	target: { kind: "path"; value: string; mountKey?: string };
+	effect_scope?: "temporary";
+	remember: true;
+};
+
+export type FileApprovalRequest = { cwd: string } & (
+	| { tool: "write"; detail: WriteParams; unit: FileUnit<"write_file"> }
+	| { tool: "edit"; detail: EditParams; unit: FileUnit<"edit_file"> }
 );
 
-export type SingleTargetRequest = TargetApprovalDetails & { unit: ApprovalUnit };
+export interface WebFetchApprovalRequest {
+	tool: "webfetch";
+	cwd: string;
+	detail: WebFetchTarget;
+	unit: { action: "fetch_url"; target: { kind: "url"; value: string }; remember: true; effect_scope?: never };
+}
+
+export type SingleTargetRequest = FileApprovalRequest | WebFetchApprovalRequest;
+export type ApprovalUnit = ShellUnit | SingleTargetRequest["unit"];
 export type ApprovalRequest = ShellApprovalRequest | SingleTargetRequest;
 
 interface ApprovalAskItem {
@@ -133,7 +133,7 @@ export interface ToolPolicy<F> {
 }
 
 export interface ShellPolicyConfig extends ToolPolicy<ShellPolicyFact> {
-	windows?: true;
+	windows: boolean;
 	combinations: Record<string, ShellPolicyCombination>;
 }
 

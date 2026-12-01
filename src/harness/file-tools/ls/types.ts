@@ -1,34 +1,16 @@
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
 import type { lsParameters } from "./schema.ts";
 
 export type LsParams = Static<typeof lsParameters>;
-
-export type LsEntryType = "directory" | "file" | "symlink" | "other";
-
-export interface LsEntry {
-	name: string;
-	path: string;
-	type: LsEntryType;
-	/** Raw symlink target for display only; it is not followed or authorized here. */
-	link_target?: string;
-	ignored?: boolean;
-	ignore_source?: string;
-}
-
-interface LsSuccessBase {
-	path: string;
-	entries: LsEntry[];
-}
-
-export interface LsCompleteSuccess extends LsSuccessBase {
-	truncated: false;
-}
-
-export interface LsTruncatedSuccess extends LsSuccessBase {
-	truncated: true;
-	returned_entries: number;
-	total_entries: number;
-	continuation_hint: string;
-}
-
-export type LsSuccess = LsCompleteSuccess | LsTruncatedSuccess;
+export const lsEntrySchema = Type.Object({
+	name: Type.String(), path: Type.String(), type: Type.Enum(["directory", "file", "symlink", "other"]),
+	link_target: Type.Optional(Type.String()), ignored: Type.Optional(Type.Boolean()), ignore_source: Type.Optional(Type.String()),
+});
+const fields = { path: Type.String(), entries: Type.Array(lsEntrySchema) };
+export const lsResultSchema = Type.Union([
+	Type.Object({ ...fields, truncated: Type.Literal(false) }),
+	Type.Object({ ...fields, truncated: Type.Literal(true), returned_entries: Type.Number(), total_entries: Type.Number(), continuation_hint: Type.String() }),
+]);
+export type LsEntry = Static<typeof lsEntrySchema>;
+export type LsEntryType = LsEntry["type"];
+export type LsSuccess = Static<typeof lsResultSchema>;

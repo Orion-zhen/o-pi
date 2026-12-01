@@ -41,8 +41,22 @@ describe("Bash 输出链路", () => {
 		expect(await readFile(result.details.full_output_path)).toEqual(Buffer.from(text).subarray(0, 1024));
 	});
 
+	it("日志恰好写满时仍完整，超过一个字节就保留受限日志", async () => {
+		const prefix = "x".repeat(1024);
+		const limits = { max_capture_bytes: 1024 };
+		const exact = await readOutput(prefix, limits);
+		expect(exact.details).toMatchObject({ output_state: "complete", capture_complete: true });
+		expect(exact.details.full_output_path).toBeUndefined();
+
+		const over = await readOutput(prefix + "!", limits);
+		expect(over.details).toMatchObject({ output_state: "capture_truncated", capture_complete: false });
+		expect(over.structuredContent).toMatchObject({ output: prefix + "!", truncated: false });
+		if (!over.details.full_output_path) throw new Error("缺少日志");
+		expect(await readFile(over.details.full_output_path, "utf8")).toBe(prefix);
+	});
+
 	it("大 JSON 的模型摘要标明不完整，脚本单独保留 1 MiB 内的首尾", async () => {
-		const text = JSON.stringify({ start: true, entries: Array(100_000).fill("检查通过😀"), end: true });
+		const text = JSON.stringify({ start: true, entries: Array.from({ length: 100_000 }, (_, i) => `检查 ${i} 通过😀`), end: true });
 		const result = await readOutput(text, { success_output_bytes: 1024 });
 		expect(result.details).toMatchObject({ output_format: "json", output_state: "truncated", total_bytes: Buffer.byteLength(text) });
 		expect(result.content).toContain("not a complete JSON document");
@@ -50,8 +64,9 @@ describe("Bash 输出链路", () => {
 		expect(result.details.returned_bytes).toBeLessThanOrEqual(1024);
 		const script = result.structuredContent;
 		expect(script.truncated).toBe(true);
-		expect(script.output).toMatch(/^\{"start":true[\s\S]*"end":true\}$/);
-		expect(script.output).not.toContain("�");
+		const [head, tail] = script.output.split("\n[output omitted]\n");
+		expect(head && text.startsWith(head)).toBe(true);
+		expect(tail && text.endsWith(tail)).toBe(true);
 		expect(Buffer.byteLength(script.output)).toBeLessThanOrEqual(1024 * 1024);
 		if (!script.full_output_path) throw new Error("缺少日志");
 		expect(await readFile(script.full_output_path, "utf8")).toBe(text);

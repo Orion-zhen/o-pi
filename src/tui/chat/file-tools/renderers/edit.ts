@@ -2,13 +2,16 @@ import { renderDiff, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, Spacer, Text } from "@earendil-works/pi-tui";
 import { formatToolCard } from "../../../components/tool-card.ts";
 import { formatChars, joinParts } from "../../../components/text.ts";
-import { isEditSuccess, isFailedEdit } from "../../../../harness/file-tools/edit/guards.ts";
-import type { EditPreviewSuccess } from "../../../../harness/file-tools/edit/types.ts";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { editResultSchema, type EditPreviewSuccess } from "../../../../harness/file-tools/edit/types.ts";
 import type { FailedResult } from "../../../../harness/file-tools/shared/result.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
 import { isMutationProgress, type MutationPostProcessProgressDetails } from "../../../../harness/file-tools/pi/progress.ts";
 import { formatDiffStats, formatLspDiagnostics, formatLspSummary, formatMutationPostProcessSummary } from "./diagnostics.ts";
-import { formatFailureCard } from "./shared.ts";
+import { formatFailureCard, isFailedDetails } from "./shared.ts";
+
+const editCard = Type.Pick(editResultSchema, ["status", "path", "diff", "replacements", "lsp"]);
 
 type EditPreview = EditPreviewSuccess | FailedResult;
 
@@ -91,7 +94,7 @@ export function renderEditResult(
 		return new Text("", 0, 0);
 	}
 
-	if (isFailedEdit(details)) {
+	if (isFailedDetails(details)) {
 		callComponent.settledError = true;
 	}
 	buildEditCallComponent(callComponent, context.args, theme, options.expanded);
@@ -118,7 +121,7 @@ function buildEditCallComponent(component: EditCallComponent, args: unknown, the
 	component.clear();
 	component.addChild(new Text(formatEditCall(component, args, theme), 0, 0));
 	if (!expanded) return component;
-	if (component.preview !== undefined && isFailedEdit(component.preview)) {
+	if (component.preview?.status === "failed") {
 		component.addChild(new Spacer(1));
 		component.addChild(new Text(theme.fg("error", formatEditError(component.preview)), 0, 0));
 		return component;
@@ -136,20 +139,20 @@ function editHeaderBg(
 	settledError: boolean,
 	theme: Theme,
 ): ((text: string) => string) | undefined {
-	if (preview !== undefined && isFailedEdit(preview)) return (text) => theme.bg("toolErrorBg", text);
+	if (preview?.status === "failed") return (text) => theme.bg("toolErrorBg", text);
 	if (settledError) return (text) => theme.bg("toolErrorBg", text);
 	return (text) => theme.bg("toolPendingBg", text);
 }
 
 function editResultBg(details: unknown, theme: Theme): (text: string) => string {
-	if (isFailedEdit(details)) return (text) => theme.bg("toolErrorBg", text);
-	if (isEditSuccess(details)) return (text) => theme.bg("toolSuccessBg", text);
+	if (isFailedDetails(details)) return (text) => theme.bg("toolErrorBg", text);
+	if (Check(editCard, details)) return (text) => theme.bg("toolSuccessBg", text);
 	return (text) => theme.bg("toolPendingBg", text);
 }
 
 function formatEditResult(details: unknown, theme: Theme, args: unknown, expanded: boolean): string | undefined {
-	if (isFailedEdit(details)) return formatFailureCard("edit", editTarget(args), details, args, expanded, theme);
-	if (!isEditSuccess(details)) return undefined;
+	if (isFailedDetails(details)) return formatFailureCard("edit", editTarget(args), details, args, expanded, theme);
+	if (!Check(editCard, details)) return undefined;
 	const header = formatToolCard({
 		tool: "edit",
 		status: "success",
@@ -178,7 +181,7 @@ function previewException(error: unknown): FailedResult {
 
 function formatEditCall(component: EditCallComponent, args: unknown, theme: Pick<Theme, "fg" | "bold">): string {
 	const input = editInputStats(args);
-	const diff = component.progressDiff ?? (component.preview !== undefined && !isFailedEdit(component.preview) ? component.preview.diff : undefined);
+	const diff = component.progressDiff ?? (component.preview?.status === "preview" ? component.preview.diff : undefined);
 	return formatToolCard({
 		tool: "edit",
 		status: "running",

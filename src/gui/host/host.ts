@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Worktree } from "./workspace/worktree.ts";
-import { isSshLocation } from "../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
 import { createWorkspaceManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
 import type { Attention } from "../../harness/notification/attention.ts";
 import { stat } from "node:fs/promises";
@@ -49,7 +49,7 @@ export class GuiHost {
 	readonly sessionSearch = new SessionSearch();
 	private startupError: string | null = null;
 	workspaceRoot = "";
-	get localRoot() { return isSshLocation(this.workspaceRoot) || !this.workspaceRoot ? process.cwd() : this.workspaceRoot; }
+	get localRoot() { return isRemoteLocation(this.workspaceRoot) || !this.workspaceRoot ? process.cwd() : this.workspaceRoot; }
 	initial: GuiSession | undefined;
 	private listeners = new Set<(event: GuiEvent) => void>();
 	private tasks = new Set<Promise<unknown>>();
@@ -89,7 +89,7 @@ export class GuiHost {
 		this.catalog.watch();
 		this.applyGuiConfig(await readGuiConfig());
 		await withWorkspaceLocation(cwd, process.cwd(), this.workbenchController.signal, async (workspace, takeRemote) => {
-			if (!isSshLocation(workspace.cwd) && !(await stat(workspace.sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
+			if (!isRemoteLocation(workspace.cwd) && !(await stat(workspace.sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
 			const session = this.newSession(workspace, { type: "session_start", reason: "startup" });
 			// 启动期间连接的页面也需要收到项目信任等交互。
 			if (!this.initial) this.initial = session;

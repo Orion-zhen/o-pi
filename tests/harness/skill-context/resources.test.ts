@@ -36,6 +36,7 @@ async function start() {
 it("加载后可列出、搜索和读写资源；路径用规范的技能地址显示", async () => {
 	const { root, load, run, documentAnalysis, session } = await start();
 	const resource = "skill://demo/references/checklist.md";
+	const beforeLoad = session.appendMessage({ role: "user", content: "检查清单", timestamp: Date.now() });
 	await writeFile(path.join(root, "references/checklist.md"), "before");
 	expect((await run("ls", { path: "skill://demo/" })).details).toMatchObject({ error: { code: "ACCESS_DENIED" } });
 	await load();
@@ -60,7 +61,7 @@ it("加载后可列出、搜索和读写资源；路径用规范的技能地址�
 	for (const path of ["skill://demo//", "skill://demo/references/", "skill://demo/../other", "skill://demo/%2e%2e/other"]) {
 		expect((await run("ls", { path })).details).toMatchObject({ error: { code: "INVALID_PATH" } });
 	}
-	session.resetLeaf();
+	session.branch(beforeLoad);
 	expect((await run("read", { path: notes })).details).toMatchObject({ error: { code: "ACCESS_DENIED" } });
 });
 

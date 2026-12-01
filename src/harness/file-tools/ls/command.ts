@@ -1,9 +1,9 @@
+import { basename } from "node:path";
 import type { FileToolLimits } from "../limits.ts";
 import type { DirectoryEntry } from "../../filesystem/contracts/metadata.ts";
 import type { DirectoryRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
-import { shortIgnoreSource } from "../shared/ignore-source.ts";
 import { mapFsError, type ToolOutcome } from "../shared/result.ts";
 import type { LsEntry, LsEntryType, LsParams, LsSuccess } from "./types.ts";
 
@@ -77,7 +77,7 @@ function toLsEntry(
 		path: childDisplayPath(directory.displayPath, entry.name),
 		type: entry.ref.kind,
 		...(entry.linkTarget === undefined ? {} : { link_target: entry.linkTarget }),
-		...(ignored ? { ignored: true, ...(ignoreSource === undefined ? {} : { ignore_source: shortIgnoreSource(ignoreSource) }) } : {}),
+		...(ignored ? { ignored: true, ...(ignoreSource === undefined ? {} : { ignore_source: basename(ignoreSource) }) } : {}),
 	};
 }
 

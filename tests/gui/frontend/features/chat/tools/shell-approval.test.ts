@@ -61,7 +61,7 @@ describe("Shell 审批呈现", () => {
 	it("整条 PowerShell 命令需确认时显示无法确定的源参数", async () => {
 		const command = "Get-Content $report";
 		const r = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} }, localApprovalPaths);
-		const { decision } = evaluateShellGatePolicy(r, { default_action: "allow", combinations: {}, facts: {
+		const { decision } = evaluateShellGatePolicy(r, { windows: process.platform === "win32", default_action: "allow", combinations: {}, facts: {
 			review: { match_all: true, action: "ask", reason: "确认读取", commands: [] },
 		} }, new SessionApprovalStore());
 		if (decision.kind !== "ask") throw new Error("读取应当询问");

@@ -1,19 +1,19 @@
+import { basename } from "node:path";
 import type { FileToolLimits } from "../limits.ts";
 import type { ByteContent, ContentVersion } from "../../filesystem/contracts/content.ts";
 import type { FileRef } from "../../filesystem/contracts/path.ts";
 import type { FsOperationContext } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import { fail, isFailed, mapFsError, type ToolOutcome } from "../shared/result.ts";
-import { shortIgnoreSource } from "../shared/ignore-source.ts";
 import { decodeText } from "../../filesystem/services/text.ts";
 import { detectFileType } from "./media.ts";
 import { suggestPaths } from "./path-suggestions.ts";
-import type { InlineImageProcessor, ReadStructureSource } from "./ports.ts";
-import type { PdfDocumentHandle, PdfDocumentSource } from "../../media/pdf-types.ts";
+import type { ProcessInlineImage, ReadStructureSource } from "./ports.ts";
+import { PdfError, type PdfDocument, type withPdf } from "../../media/pdf.ts";
 import { formatReadRanges, parseReadRanges, type ReadRange } from "../../read-ranges/index.ts";
 import { resolveReadRanges } from "./range.ts";
 import { readTextRanges } from "./text.ts";
-import type { ReadFileSuccess, ReadParams, ReadPdfMetadata, ReadPdfPage, ReadPdfSuccess } from "./types.ts";
+import type { ReadFileSuccess, ReadParams, ReadPdfPage, ReadPdfSuccess } from "./types.ts";
 
 export interface ReadObservationStore {
 	beginRead(file: FileRef): (version: ContentVersion) => void;
@@ -25,9 +25,9 @@ export interface ReadCommandContext {
 	readonly observation: ReadObservationStore;
 	readonly limits: Readonly<Pick<FileToolLimits,
 		"read_bytes" | "read_max_file_bytes" | "read_lines" | "read_pdf_pages" | "read_suggestion_limit">>;
-	readonly structure?: ReadStructureSource;
-	readonly image: InlineImageProcessor;
-	readonly pdf: PdfDocumentSource;
+	readonly structure: ReadStructureSource;
+	readonly processImage: ProcessInlineImage;
+	readonly withPdf: typeof withPdf;
 }
 
 /** Reads one guarded workspace file and composes only read-owned optional ports. */
@@ -57,7 +57,7 @@ export async function readFile(
 	const visibility = await context.filesystem.visibility.evaluate(file, "explicit-read");
 	if (!visibility.ok) return mapFsError(visibility.error);
 	const { ignored, source } = visibility.value;
-	const ignoreSource = ignored && source !== undefined ? shortIgnoreSource(source) : undefined;
+	const ignoreSource = ignored && source !== undefined ? basename(source) : undefined;
 
 	const remember = context.observation.beginRead(file);
 	const loaded = await context.filesystem.content.readBytes(
@@ -86,20 +86,21 @@ async function readContent(
 		if (ranges.lines !== undefined || ranges.pages !== undefined) {
 			return fail("INVALID_OPERATION", "Range parameters do not apply to image files.", { path: file.displayPath });
 		}
-		const image = await processImage(context.image, context.operation, {
-			bytes: content.bytes,
-			mimeType: detected.mime,
-			path: file.displayPath,
-			signal: context.operation.signal,
-		});
-		if (image === undefined || context.operation.signal.aborted) return aborted(file.displayPath);
-		if (!image.ok) {
+		const { signal } = context.operation;
+		let processed;
+		try {
+			processed = await context.processImage(content.bytes, detected.mime, signal);
+		} catch (error) {
+			if (signal.aborted) return aborted(file.displayPath);
+			throw error;
+		}
+		if (signal.aborted) return aborted(file.displayPath);
+		if (!processed) {
 			return fail("BINARY_FILE_UNSUPPORTED", "Image cannot be converted to an inline model-supported format.", {
 				path: file.displayPath,
-				details: { mime_type: image.mimeType },
+				details: { mime_type: detected.mime },
 			});
 		}
-		const processed = image.value;
 		return {
 			path: file.displayPath,
 			media_type: "image",
@@ -144,63 +145,24 @@ async function readPdf(
 	ranges: readonly ReadRange[] | undefined,
 	context: ReadCommandContext,
 ): Promise<ToolOutcome<ReadPdfSuccess>> {
-	const opened = await context.pdf.open({
-		bytes: content.bytes,
-		signal: context.operation.signal,
-	});
-	if (!opened.ok) {
-		if (opened.reason === "aborted" || context.operation.signal.aborted) return aborted(path);
-		return fail("BINARY_FILE_UNSUPPORTED", opened.message, {
-			path,
-			details: { mime_type: "application/pdf", stage: "parse", reason: opened.reason },
+	const { signal } = context.operation;
+	try {
+		return await context.withPdf(content.bytes, signal, readPages);
+	} catch (error) {
+		if (signal.aborted) return aborted(path);
+		if (!(error instanceof PdfError)) throw error;
+		return fail("BINARY_FILE_UNSUPPORTED", error.message, {
+			path, details: { mime_type: "application/pdf", ...error.details },
 		});
 	}
 
-	const document = opened.value;
-	try {
-		if (context.operation.signal.aborted) return aborted(path);
+	async function readPages(document: PdfDocument): Promise<ToolOutcome<ReadPdfSuccess>> {
 		const selected = selectPdfPages(ranges, document.pageCount, context.limits.read_pdf_pages, path);
 		if (isFailed(selected)) return selected;
 
 		const pages: ReadPdfPage[] = [];
 		for (const pageNumber of selected.numbers) {
-			if (context.operation.signal.aborted) return aborted(path);
-			const rendered = await document.renderPage({
-				pageNumber,
-				signal: context.operation.signal,
-			});
-			if (!rendered.ok) {
-				if (rendered.reason === "aborted" || context.operation.signal.aborted) return aborted(path);
-				return fail("BINARY_FILE_UNSUPPORTED", rendered.message, {
-					path,
-					details: {
-						mime_type: "application/pdf",
-						stage: "render",
-						page: pageNumber,
-						reason: rendered.reason,
-					},
-				});
-			}
-
-			const processed = await processImage(context.image, context.operation, {
-				bytes: rendered.value.bytes,
-				mimeType: rendered.value.mimeType,
-				path: `${path}#page=${pageNumber}`,
-				signal: context.operation.signal,
-			});
-			if (processed === undefined || context.operation.signal.aborted) return aborted(path);
-			if (!processed.ok) {
-				return fail("BINARY_FILE_UNSUPPORTED", `PDF page ${pageNumber} cannot be converted to an inline model-supported format.`, {
-					path,
-					details: {
-						mime_type: processed.mimeType,
-						stage: "image-process",
-						page: pageNumber,
-					},
-				});
-			}
-
-			const page = rendered.value;
+			const page = await document.renderPage(pageNumber);
 			const label = document.pageLabels?.[pageNumber - 1];
 			pages.push({
 				number: pageNumber,
@@ -208,8 +170,7 @@ async function readPdf(
 				width_points: page.widthPoints,
 				height_points: page.heightPoints,
 				rotation: page.rotation,
-				image: { data: processed.value.data, mime_type: processed.value.mimeType },
-				...(processed.value.hints.length === 0 ? {} : { hints: [...processed.value.hints] }),
+				image: { data: page.bytes.toString("base64"), mime_type: page.mimeType },
 			});
 		}
 
@@ -222,11 +183,9 @@ async function readPdf(
 			total_pages: document.pageCount,
 			truncated: selected.continuation !== undefined,
 			...(selected.continuation === undefined ? {} : { continuation: { pages: selected.continuation } }),
-			metadata: readPdfMetadata(document),
+			metadata: document.metadata,
 			pages,
 		};
-	} finally {
-		await safeDisposePdf(document);
 	}
 }
 
@@ -248,42 +207,6 @@ function selectPdfPages(
 		}
 	}
 	return { numbers };
-}
-
-function readPdfMetadata(document: PdfDocumentHandle): ReadPdfMetadata {
-	const metadata = document.metadata;
-	return {
-		...(metadata.title === undefined ? {} : { title: metadata.title }),
-		...(metadata.author === undefined ? {} : { author: metadata.author }),
-		...(metadata.subject === undefined ? {} : { subject: metadata.subject }),
-		...(metadata.keywords === undefined ? {} : { keywords: metadata.keywords }),
-		...(metadata.creator === undefined ? {} : { creator: metadata.creator }),
-		...(metadata.producer === undefined ? {} : { producer: metadata.producer }),
-		...(metadata.creationDate === undefined ? {} : { creation_date: metadata.creationDate }),
-		...(metadata.modificationDate === undefined ? {} : { modification_date: metadata.modificationDate }),
-		...(metadata.pdfVersion === undefined ? {} : { pdf_version: metadata.pdfVersion }),
-	};
-}
-
-async function safeDisposePdf(document: PdfDocumentHandle): Promise<void> {
-	try {
-		await document.dispose();
-	} catch {
-		// 清理失败不能覆盖解析、渲染或图片处理的原始结果。
-	}
-}
-
-async function processImage(
-	processor: InlineImageProcessor,
-	operation: FsOperationContext,
-	input: Parameters<InlineImageProcessor["process"]>[0],
-) {
-	try {
-		return await processor.process(input);
-	} catch (error) {
-		if (!operation.signal.aborted) throw error;
-		return undefined;
-	}
 }
 
 function parseRanges(params: ReadParams): ParsedReadRanges | ToolOutcome<never> {

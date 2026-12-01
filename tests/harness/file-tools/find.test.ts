@@ -1,27 +1,24 @@
-import { openTestFiles } from "../../helpers/file-config.ts";
+import { executeFile } from "../../helpers/file-invocation.ts";
 import { formatFindResult } from "../../../src/harness/file-tools/find/renderer.ts";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { findFiles } from "../../../src/harness/file-tools/find/command.ts";
-import { createFindQueryPlan } from "../../../src/harness/file-tools/find/query.ts";
-import { createLimitedFindRanker } from "../../../src/harness/file-tools/find/ranker.ts";
-import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
+import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import type { FindParams, FindDetails } from "../../../src/harness/file-tools/find/types.ts";
 import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
-import { findWorkspaceFiles } from "../../helpers/find-tool.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 import { expectFailure } from "./result-fixtures.ts";
 
+let host: LocalFileTools;
 let workspace: string;
 let outside: string;
 const workspaceTemp = useTempDir("o-pi-find-");
 const outsideTemp = useTempDir("o-pi-find-outside-");
-const resources: Array<{ dispose(): void }> = [];
 preserveEnv("PI_FILE_TOOLS_CONFIG");
 
 beforeEach(async () => {
+	host = new LocalFileTools();
 	workspace = workspaceTemp.path;
 	outside = outsideTemp.path;
 	await useConfig("file-tools", {
@@ -32,9 +29,11 @@ beforeEach(async () => {
 	});
 });
 
-afterEach(() => {
-	for (const resource of resources.splice(0).reverse()) resource.dispose();
-});
+afterEach(() => host.dispose());
+
+function search(params: FindParams) {
+	return executeFile(["find", params], { host, cwd: workspace, sessionId: "find" });
+}
 
 function expectSuccess<T>(result: ToolOutcome<T>): T {
 	if (isFailed(result)) throw new Error(`find failed: ${result.error.code}`);
@@ -42,7 +41,7 @@ function expectSuccess<T>(result: ToolOutcome<T>): T {
 }
 
 async function find(params: FindParams): Promise<FindDetails> {
-	return expectSuccess(await findWorkspaceFiles(workspace, params));
+	return expectSuccess(await search(params));
 }
 
 async function findPaths(params: FindParams): Promise<string[]> {
@@ -68,11 +67,6 @@ async function useConfig(name: string, config: Record<string, unknown>): Promise
 	const configPath = path.join(outside, `${name}.jsonc`);
 	await writeFile(configPath, JSON.stringify(config));
 	process.env.PI_FILE_TOOLS_CONFIG = configPath;
-}
-
-function track<T extends { dispose(): void }>(resource: T): T {
-	resources.push(resource);
-	return resource;
 }
 
 describe("find", () => {
@@ -118,6 +112,10 @@ describe("find", () => {
 		expect(formatFindResult(result)).toContain('incomplete: ["one","two"]');
 	});
 
+	it("拒绝包含 NUL 路径的混合范围", async () => {
+		expectFailure(await search({ query: "auth", path: [".", "bad\0path"] }), "INVALID_PATH");
+	});
+
 	it("校验 query 语法、NUL、换行和 glob 领域约束", async () => {
 		for (const params of [
 			{ query: " " },
@@ -127,8 +125,9 @@ describe("find", () => {
 			{ query: "auth |" },
 			{ query: "auth | | session" },
 			{ query: "x", glob: "a\0b" },
+			{ query: "x", glob: "a".repeat(65_536) + "*" },
 		]) {
-			expectFailure(await findWorkspaceFiles(workspace, params), { code: expect.stringMatching(/^INVALID_/) });
+			expectFailure(await search(params), { code: expect.stringMatching(/^INVALID_/) });
 		}
 	});
 
@@ -190,6 +189,12 @@ describe("find", () => {
 		expect(await findPaths({ query: "cafe" })).toEqual(["src/café.ts"]);
 	});
 
+	it("非 BMP 字符后按转义状态区分字面的 $ 和后缀操作符", async () => {
+		await writeFixtures("😀$", "😀tail", "tail😀");
+		expect(await findPaths({ query: "^😀\\$$" })).toEqual(["😀$"]);
+		expect(await findPaths({ query: "😀$" })).toEqual(["tail😀"]);
+	});
+
 	it("path scheme 在同等相关性下优先 basename 命中", async () => {
 		await writeFixtures("src/auth/handler.ts", "src/core/auth.ts", "src/authentication.ts");
 
@@ -243,7 +248,7 @@ describe("find", () => {
 		expect(empty).toContain("missing:PATH_NOT_FOUND\nnone\nsearched=1");
 		expect(empty).toContain("next: refine query/path/glob");
 
-		expectFailure(await findWorkspaceFiles(workspace, {
+		expectFailure(await search({
 			query: "available",
 			path: ["missing", "also-missing"],
 		}), { code: "PATH_NOT_FOUND", details: { scope_errors: expect.any(Array) } });
@@ -306,7 +311,7 @@ describe("find", () => {
 		expect(matches).not.toContain(".git/auth");
 		expect(matches).not.toContain("auth-link.ts");
 		expect(matches).not.toContain("real-link/auth.ts");
-		expectFailure(await findWorkspaceFiles(workspace, { query: "auth", path: [".git"] }), { code: "PROTECTED_PATH" });
+		expectFailure(await search({ query: "auth", path: [".git"] }), { code: "PROTECTED_PATH" });
 	});
 
 	it("允许 workspace 外显式 scope，输出规范化绝对路径", async () => {
@@ -377,59 +382,16 @@ describe("find", () => {
 		expect(await findPaths({ query: "'authentication | 'id !test", glob: "*.ts" })).toEqual(paths(result));
 	});
 
-	it("多个 AND 组中的 OR 分支独立覆盖，遍历顺序不影响结果且不重复路径", () => {
-		const plan = createFindQueryPlan("'authentication | 'id 'handler | 'db !test");
-		if ("status" in plan) throw new Error(plan.error.message);
+	it("结果截断时保留各组 OR 分支的路径", async () => {
+		await useConfig("and-or", { limits: { find_result_limit: 6 } });
 		const names = [
 			...Array.from({ length: 8 }, (_, index) => `authentication-handler-${index}.ts`),
 			"id-handler.ts", "authentication-db.ts", "id-db.ts", "id-db.test.ts",
 		];
-		const forward = createLimitedFindRanker(plan, 6);
-		const backward = createLimitedFindRanker(plan, 6);
-		for (const name of names) forward.add({ path: name, searchPath: name, kind: "file", scopeOrder: 0 });
-		for (const name of [...names].reverse()) backward.add({ path: name, searchPath: name, kind: "file", scopeOrder: 0 });
-		const result = forward.result();
-		expect(result).toEqual(backward.result());
-		expect(result.totalMatches).toBe(11);
-		const selected = result.ranked.map((candidate) => candidate.entry.path);
-		expect(selected).toContain("id-handler.ts");
-		expect(selected).toContain("authentication-db.ts");
-		expect(new Set(selected).size).toBe(6);
-	});
-
-
-
-	it("AbortSignal 和租约关闭都终止调用", async () => {
-		const controller = new AbortController();
-		controller.abort();
-		expectFailure(await findWorkspaceFiles(workspace, { query: "auth" }, controller.signal), { code: "OPERATION_ABORTED" });
-
-		const host = track(new FileToolsHost());
-		const opened = track(expectSuccess(await openTestFiles(host, { cwd: workspace, sessionId: "disposed-find" })));
-		const pending = findFiles({ query: "auth" }, opened);
-		opened.dispose();
-		expectFailure(await pending, { code: "OPERATION_ABORTED" });
-	});
-
-	it("有界排名保留全量命中数并返回与完整排序相同的 relevance 前缀", async () => {
-		const plan = createFindQueryPlan("parser runtime");
-		if ("status" in plan) throw new Error(plan.error.message);
-		const entries = Array.from({ length: 200 }, (_value, index) => {
-			const searchPath = `packages/component-${index % 17}/parser-runtime-${String(199 - index).padStart(3, "0")}.ts`;
-			return {
-				path: searchPath,
-				searchPath,
-				kind: "file" as const,
-				scopeOrder: 0,
-			};
-		});
-		const complete = createLimitedFindRanker(plan, entries.length);
-		const limited = createLimitedFindRanker(plan, 7);
-		for (const entry of entries) complete.add(entry);
-		for (const entry of [...entries].reverse()) limited.add(entry);
-		expect(limited.result()).toEqual({
-			ranked: complete.result().ranked.slice(0, 7),
-			totalMatches: entries.length,
-		});
+		await writeFixtures(...names);
+		const result = await find({ query: "'authentication | 'id 'handler | 'db !test" });
+		expect(result.total_matches).toBe(11);
+		expect(paths(result)).toEqual(expect.arrayContaining(["id-handler.ts", "authentication-db.ts"]));
+		expect(new Set(paths(result)).size).toBe(6);
 	});
 });

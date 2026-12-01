@@ -1,4 +1,4 @@
-import { isSshLocation } from "../../../../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../../../../harness/remote-workspaces/connections/target.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { resize } from "motion";
 import { AnimatePresence, motion, type MotionStyle } from "motion/react";
@@ -80,7 +80,7 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 	const canPrompt = gui.canSubmit && !gui.workspaceMissing && hasContent && !attaching;
 	const setup = modelSetup(snapshot);
 	const queuedCount = snapshot.queue.steering.length + snapshot.queue.followUp.length;
-	const stopping = snapshot.compacting || running && (!hasContent || snapshot.sshDisconnected);
+	const stopping = snapshot.compacting || running && (!hasContent || snapshot.remoteDisconnected);
 	const steering = behavior === "steer";
 	const behaviorIcon = steering ? CornerUpRight : ListEnd;
 	const behaviorLabel = steering ? "Steering" : "Follow-up";
@@ -106,7 +106,7 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 	};
 	const drop = async (files: File[]) => {
 		setError("");
-		if (!window.opi || isSshLocation(snapshot.cwd)) { await attach(files); return; }
+		if (!window.opi || isRemoteLocation(snapshot.cwd)) { await attach(files); return; }
 		try {
 			const items = await window.opi.prepareDrop(snapshot.cwd, files);
 			const attachments = files.filter((_file, index) => items[index]?.kind === "attachment");

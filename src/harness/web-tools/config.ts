@@ -69,19 +69,13 @@ function validateProxyUrl(field: string, value: string, protocols: ReadonlySet<s
 	if (
 		!protocols.has(url.protocol)
 		|| url.hostname === ""
-		|| !isValidProxyPort(url.port)
+		|| url.port === "0"
 		|| (url.pathname !== "" && url.pathname !== "/")
 		|| url.search !== ""
 		|| url.hash !== ""
 	) {
 		throw new ConfigError(`network.proxy.${field} must be a valid proxy URL.`);
 	}
-}
-
-function isValidProxyPort(port: string): boolean {
-	if (port === "") return true;
-	const value = Number(port);
-	return Number.isInteger(value) && value >= 1 && value <= 65_535;
 }
 
 function validateProviderUrl(provider: string, value: string): void {

@@ -1,4 +1,3 @@
-import { generateDiffString } from "@earendil-works/pi-coding-agent";
 import type { LspFileOperations } from "../../../lsp/file-operations.ts";
 import { editFile } from "../../edit/command.ts";
 import { writeFile } from "../../write/command.ts";
@@ -18,13 +17,12 @@ export function executeMutation(
 	const progress = createMutationProgress(onUpdate);
 	const context = {
 		...opened,
-		diff: generateDiffString,
 		...(lsp && { diagnostics: bindFileLsp(opened, lsp).diagnostics(progress, batch) }),
 	};
 	if (call[0] === "write") {
 		return writeFile(call[1], {
 			...context,
-			onPrepared: ({ diff }) => progress.prepared({ status: "writing", diff }),
+			onPrepared: (diff) => progress.prepared({ status: "writing", diff }),
 		});
 	}
 	return editFile(call[1], {

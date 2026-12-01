@@ -1,6 +1,8 @@
-interface ByteRange {
-	readonly startByte: number;
-	readonly endByte: number;
+import type { ByteRange } from "./types.ts";
+
+/** 恢复节点可以是零宽，范围端点相接也算命中。 */
+export function touchesRange(left: ByteRange, right: ByteRange): boolean {
+	return left.startByte <= right.endByte && right.startByte <= left.endByte;
 }
 
 interface Node<T> {
@@ -29,12 +31,16 @@ export class RangeIndex<T> {
 		this.root = build(0, ordered.length);
 	}
 
+	intersects(range: ByteRange): boolean {
+		return this.root !== undefined && !this.intersecting(range).next().done;
+	}
+
 	*intersecting(range: ByteRange): Generator<T> {
 		function* visit(node: Node<T> | undefined): Generator<T> {
 			if (node === undefined || node.maxEnd < range.startByte) return;
 			yield* visit(node.left);
 			if (node.range.startByte > range.endByte) return;
-			if (node.range.endByte >= range.startByte) yield node.value;
+			if (touchesRange(node.range, range)) yield node.value;
 			yield* visit(node.right);
 		}
 		yield* visit(this.root);

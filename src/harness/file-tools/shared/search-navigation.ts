@@ -1,13 +1,12 @@
-export interface SearchScopeCount {
-	readonly path: string;
-	readonly count: number;
-}
+import { Type, type Static } from "typebox";
 
-export interface SearchNavigation {
-	readonly narrow?: readonly SearchScopeCount[];
-	/** 已知未完成的范围，不代表完整的未搜索清单。 */
-	readonly incomplete?: readonly string[];
-}
+const scopeCount = Type.Object({ path: Type.String(), count: Type.Number() });
+export const searchNavigationSchema = Type.Object({
+	narrow: Type.Optional(Type.Immutable(Type.Array(scopeCount))),
+	incomplete: Type.Optional(Type.Immutable(Type.Array(Type.String()))),
+});
+export type SearchScopeCount = Static<typeof scopeCount>;
+export type SearchNavigation = Static<typeof searchNavigationSchema>;
 
 export const SEARCH_HINT_LIMIT = 3;
 

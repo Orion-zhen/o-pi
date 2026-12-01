@@ -22,7 +22,7 @@ export interface PinnedAddressSet {
 }
 
 export interface LookupOptions {
-	allowedFakeIpRanges?: readonly string[];
+	allowedFakeIpRanges: readonly string[];
 	pinnedAddressSet?: PinnedAddressSet;
 }
 
@@ -94,13 +94,13 @@ function parseRequestUrl(rawUrl: string, base?: URL): ValidatedUrl | WebFetchFai
 }
 
 /** 解析全部地址并要求每个结果都是公网地址，或显式配置的本机代理 fake-ip。 */
-export async function resolveAllowedAddresses(hostname: string, options: LookupOptions = {}): Promise<ResolvedAddresses> {
+export async function resolveAllowedAddresses(hostname: string, options: LookupOptions): Promise<ResolvedAddresses> {
 	const normalizedHostname = normalizeHostname(hostname);
 	const pinned = options.pinnedAddressSet;
 	if (pinned?.hostname === normalizedHostname) return pinned.addresses;
 	const resolved = await resolveAddresses(normalizedHostname);
 	// 字面 IP 不能借 DNS fake-ip 白名单放行。
-	const allowedFakeIpRanges = ipaddr.isValid(normalizedHostname) ? [] : options.allowedFakeIpRanges ?? [];
+	const allowedFakeIpRanges = ipaddr.isValid(normalizedHostname) ? [] : options.allowedFakeIpRanges;
 	const blocked = resolved.find((item) => !isAllowedResolvedAddress(item.address, allowedFakeIpRanges));
 	if (blocked !== undefined) throw blockedAddressError(blocked.address, !ipaddr.isValid(normalizedHostname));
 	return resolved;
@@ -119,20 +119,14 @@ function isAllowedResolvedAddress(address: string, allowedFakeIpRanges: readonly
 	return allowedFakeIpRanges.some((range) => parsed.match(ipaddr.parseCIDR(range)));
 }
 
-export function createSecureLookup(
-	getAllowedFakeIpRanges: () => readonly string[] = () => [],
-	resolveOptions: SecureLookupOptions = {},
-) {
+export function createSecureLookup(options: LookupOptions) {
 	return (
 		hostname: string,
 		lookupOptions: dns.LookupOneOptions | dns.LookupAllOptions | number,
 		callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
 	): void => {
 		const all = typeof lookupOptions === "object" && "all" in lookupOptions && lookupOptions.all === true;
-		resolveAllowedAddresses(hostname, {
-			...resolveOptions,
-			allowedFakeIpRanges: getAllowedFakeIpRanges(),
-		})
+		resolveAllowedAddresses(hostname, options)
 			.then((addresses) => {
 				if (all) {
 					callback(null, addresses);

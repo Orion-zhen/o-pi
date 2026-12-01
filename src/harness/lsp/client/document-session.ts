@@ -1,7 +1,7 @@
 import type { CallHierarchyItem, Position } from "vscode-languageserver-protocol";
 import { prepareCalls, requestDefinition, requestIncomingCalls, requestOutgoingCalls, requestReferences, type LspFeatureSession } from "../protocol/features.ts";
 import { pathToFileUri } from "../protocol/uri.ts";
-import type { LspClientDocumentContext, LspDocumentSymbols, LspRequestOptions, LspRequestResult } from "../types.ts";
+import type { LspClientDocumentContext, LspDocumentSymbols, LspRequestResult } from "../types.ts";
 
 export function lspDocument(filePath: string, text: string, languageId: string): LspClientDocumentContext {
 	return { uri: pathToFileUri(filePath), text, languageId };
@@ -12,26 +12,27 @@ export class LspDocumentSession {
 	constructor(
 		readonly uri: string,
 		private readonly connection: LspFeatureSession,
-		readonly symbols: (options?: LspRequestOptions) => Promise<LspRequestResult<LspDocumentSymbols>>,
+		private readonly signal: AbortSignal,
+		readonly symbols: () => Promise<LspRequestResult<LspDocumentSymbols>>,
 	) {}
 
-	prepareCalls(position: Position, options?: LspRequestOptions) {
-		return prepareCalls(this.connection, this.uri, position, options);
+	prepareCalls(position: Position) {
+		return prepareCalls(this.connection, this.uri, position, this.signal);
 	}
 
-	incomingCalls(item: CallHierarchyItem, options?: LspRequestOptions) {
-		return requestIncomingCalls(this.connection, item, options);
+	incomingCalls(item: CallHierarchyItem) {
+		return requestIncomingCalls(this.connection, item, this.signal);
 	}
 
-	outgoingCalls(item: CallHierarchyItem, options?: LspRequestOptions) {
-		return requestOutgoingCalls(this.connection, item, options);
+	outgoingCalls(item: CallHierarchyItem) {
+		return requestOutgoingCalls(this.connection, item, this.signal);
 	}
 
-	definition(position: Position, options?: LspRequestOptions) {
-		return requestDefinition(this.connection, this.uri, position, options);
+	definition(position: Position) {
+		return requestDefinition(this.connection, this.uri, position, this.signal);
 	}
 
-	references(position: Position, options?: LspRequestOptions) {
-		return requestReferences(this.connection, this.uri, position, options);
+	references(position: Position) {
+		return requestReferences(this.connection, this.uri, position, this.signal);
 	}
 }

@@ -20,7 +20,7 @@ export async function analyzeSymbols(
 	context: GrepCommandContext,
 ): Promise<SymbolAnalysisAttempt | FailedResult> {
 	const empty: SymbolAnalysisAttempt = { files: [], coverage: [], syntaxFiles: scan.analysisFiles };
-	if (context.analyzeCode === undefined) return empty;
+	if (context.analysis === undefined) return empty;
 	const targets = codeAnalysisTargets(scan).filter((target) => documents.eligible(target.path));
 	const unavailable: SymbolAnalysisAttempt = {
 		...empty,
@@ -28,7 +28,7 @@ export async function analyzeSymbols(
 	};
 	let analysis;
 	try {
-		analysis = await context.analyzeCode({
+		analysis = await context.analysis.analyzeCode({
 			query: plan.targetQuery.length === 0 ? plan.query : plan.targetQuery,
 			targets,
 			allowRelated: scan.totalHits === 0,

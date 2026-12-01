@@ -41,8 +41,7 @@ async function loadSkillCommand(
 	ctx: Pick<ExtensionContext, "sessionManager" | "isProjectTrusted">,
 	project?: ProjectSkillIndex,
 ): Promise<void> {
-	const local = commandSkills(pi.getCommands());
-	const skills = project?.select(local, ctx.isProjectTrusted()) ?? local;
+	const skills = commandSkills(pi.getCommands(), ctx, project);
 	const result = await executeSkillLoad(pi, ctx.sessionManager, {
 		loadedBy: "manual", candidate: findSkill(skills, name),
 	});

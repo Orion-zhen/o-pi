@@ -1,5 +1,5 @@
 import path from "node:path";
-import { createLocalBashOperations, type BashOperations, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { createLocalBashOperations, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { beforeEach } from "vitest";
 import { SKILL_CONTEXT_ENTRY } from "../../../src/harness/skill-context/types.ts";
 import { localSession } from "../../../src/harness/extensions/session.ts";
@@ -34,10 +34,10 @@ export function loadedSkill(root: string): SessionEntry[] {
 }
 
 export async function runBash(cwd: string, command: string, options: Pick<ExecuteShellRuntime, "signal" | "onUpdate"> & {
-	timeout?: number; limits?: Partial<ShellLimits>; exec?: BashOperations["exec"];
+	timeout?: number; limits?: Partial<ShellLimits>;
 } = {}) {
 	const config = await loadShellToolsConfig();
 	return runCapturedShell({ command, cwd, env: process.env, timeout: options.timeout ?? config.default_timeout_seconds,
-		limits: { ...config.limits, ...options.limits }, operations: options.exec ? { exec: options.exec } : createLocalBashOperations(),
+		limits: { ...config.limits, ...options.limits }, operations: createLocalBashOperations(),
 	}, { sessionId: "session", toolCallId: "capture" }, options.signal, options.onUpdate);
 }

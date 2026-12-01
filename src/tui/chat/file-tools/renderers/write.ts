@@ -2,12 +2,16 @@ import { renderDiff, type Theme } from "@earendil-works/pi-coding-agent";
 import type { Text } from "@earendil-works/pi-tui";
 import { formatToolCard } from "../../../components/tool-card.ts";
 import { formatBytes, joinParts } from "../../../components/text.ts";
-import { isWriteSuccess } from "../../../../harness/file-tools/write/guards.ts";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { writeResultSchema } from "../../../../harness/file-tools/write/types.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
 import { isMutationProgress } from "../../../../harness/file-tools/pi/progress.ts";
 import type { TextRenderContext, ToolTextResult } from "./contracts.ts";
 import { formatDiffStats, formatLspDiagnostics, formatLspSummary, formatMutationPostProcessSummary } from "./diagnostics.ts";
 import { displayToolPath, fallbackTextResult, formatFailureCard, stringArg, textComponent } from "./shared.ts";
+
+const writeCard = Type.Pick(writeResultSchema, ["status", "path", "bytes", "diff", "lsp"]);
 
 /** 调用预览和高亮交给 SDK，结果保留差异、LSP 进度与错误正文。 */
 export function renderWriteResult(
@@ -36,7 +40,7 @@ function formatWriteResult(
 	expanded: boolean,
 ): string {
 	const details = result.details;
-	if (!isWriteSuccess(details)) {
+	if (!Check(writeCard, details)) {
 		return formatFailureCard("write", writeTarget(args, cwd), details, args, expanded, theme)
 			?? fallbackTextResult(result, expanded, theme, 10);
 	}

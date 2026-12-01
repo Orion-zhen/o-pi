@@ -134,6 +134,6 @@ async function prepareRuntimePrompt(options: PromptOptions, agentsProject: Agent
 		const { agents } = await loadAgentCatalog(agentsProject);
 		if (agents.length > 0) extraSections.subagents = agents.map((agent) => `- ${agent.name}: ${agent.description}`).join("\n");
 	}
-	const skills = collectModelInvocableSkillIndex(options.skills, project, project !== undefined && ctx.isProjectTrusted());
+	const skills = collectModelInvocableSkillIndex(options.skills, ctx, project);
 	applyPromptSections(options, mainRole(options), skills, platform, extraSections);
 }

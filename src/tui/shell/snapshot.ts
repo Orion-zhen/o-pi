@@ -59,8 +59,7 @@ export function collectTools(pi: ExtensionAPI, session: ExtensionContext["sessio
 export function homeSkillSummary(pi: Pick<ExtensionAPI, "getCommands">, ctx: Pick<ExtensionContext, "isProjectTrusted">, project?: ProjectSkillIndex) {
 	const invocable = new Map<string, boolean>();
 	return (): TuiSkillsSnapshot | undefined => {
-		const local = commandSkills(pi.getCommands());
-		const skills = project?.select(local, ctx.isProjectTrusted()) ?? local;
+		const skills = commandSkills(pi.getCommands(), ctx, project);
 		if (!skills.length) return undefined;
 		const modelInvocable = skills.filter(skill => {
 			if ("disableModelInvocation" in skill) return !skill.disableModelInvocation;

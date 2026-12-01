@@ -2,7 +2,8 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import type { FilesystemMount, FilesystemPathAccess } from "../../filesystem/contracts/access.ts";
 import { parseSkillPath } from "../../skill-context/resources.ts";
-import { SkillBranchState } from "../../skill-context/state.ts";
+import { loadedSkillsByName } from "../../skill-context/state.ts";
+import type { SkillLoadEntry } from "../../skill-context/types.ts";
 import type { FileToolsHostOpenOptions } from "../runtime/host.ts";
 import type { ObservationEntry } from "../runtime/observation-store.ts";
 import { fail, isFailed, type ToolOutcome } from "../shared/result.ts";
@@ -36,30 +37,32 @@ type Route = { site: FileSite; mount?: FilesystemMount & { key: string } };
 
 /** 普通路径属于工作区。技能路径属于本分支已加载的原件。 */
 export class FileRoutes {
-	private readonly branch = new SkillBranchState();
 	private readonly approved = new WeakMap<object, { path: string; cwd: string; key: string | undefined }>();
 
 	constructor(readonly workspace: FileSite<WorkspaceEndpoint>, readonly personal: FileSite | undefined, private readonly projectId?: string) {}
 
-	skillSite(sourceId: string | undefined, isTrusted: () => boolean): FileSite | undefined {
-		return sourceId === undefined ? this.personal : sourceId === this.projectId && isTrusted() ? this.workspace : undefined;
+	skillSite(remoteWorkspace: string | undefined, isTrusted: () => boolean): FileSite | undefined {
+		if (remoteWorkspace === undefined) return this.personal;
+		if (remoteWorkspace === this.projectId && isTrusted()) return this.workspace;
 	}
 
-	private resolve(ctx: ExtensionContext, path: string): ToolOutcome<Route> {
-		if (!path.startsWith("skill://")) return { site: this.workspace };
-		const locator = parseSkillPath(path);
-		if (locator.kind === "error") return fail("INVALID_PATH", locator.message, { path });
-		const skill = this.branch.read(ctx.sessionManager).get(locator.skillName);
-		const denied = () => fail("ACCESS_DENIED", "Mounted path is not authorized.", { path });
-		if (!skill) return denied();
-		const site = this.skillSite(skill.sourceId, () => ctx.isProjectTrusted());
-		if (!site) return denied();
-		return { site, mount: { logicalRoot: `skill://${skill.name}`, nativeRoot: skill.root, key: JSON.stringify([skill.sourceId, skill.root]) } };
+	private pathResolver(ctx: ExtensionContext) {
+		let loads: Map<string, SkillLoadEntry> | undefined;
+		return (path: string): ToolOutcome<Route> => {
+			if (!path.startsWith("skill://")) return { site: this.workspace };
+			const locator = parseSkillPath(path);
+			if (locator.kind === "error") return fail("INVALID_PATH", locator.message, { path });
+			loads ??= loadedSkillsByName(ctx.sessionManager.getBranch());
+			const skill = loads.get(locator.skillName);
+			const site = skill && this.skillSite(skill.remoteWorkspace, () => ctx.isProjectTrusted());
+			if (!skill || !site) return fail("ACCESS_DENIED", "Mounted path is not authorized.", { path });
+			return { site, mount: { logicalRoot: `skill://${skill.name}`, nativeRoot: skill.root, key: JSON.stringify([skill.remoteWorkspace, skill.root]) } };
+		};
 	}
 
 	inspect(ctx: ExtensionContext, input: { path: string }) {
 		const { path } = input;
-		const route = this.resolve(ctx, path);
+		const route = this.pathResolver(ctx)(path);
 		if (isFailed(route)) return route;
 		const site = route.site.location, cwd = site.cwd(ctx), key = route.mount?.key;
 		return { site, cwd, key, approve: () => this.approved.set(input, { path, cwd, key }) };
@@ -72,9 +75,10 @@ export class FileRoutes {
 		const mounts: FilesystemMount[] = [];
 		let target: FileSite | undefined;
 		const search = tool === "find" || tool === "grep";
+		const resolve = this.pathResolver(ctx);
 		for (const path of paths) {
 			const locator = search && path.startsWith("skill://") ? path.split("/", 3).join("/") : path;
-			const route = this.resolve(ctx, locator);
+			const route = resolve(locator);
 			if (isFailed(route)) {
 				// 搜索按范围报告错误。未授权的技能不挂载，也不参与端点选择。
 				if (search) continue;

@@ -1,5 +1,6 @@
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { compile } from "@earendil-works/pi-schema";
@@ -11,25 +12,10 @@ import { renderShellCall } from "../../../src/tui/chat/shell-tools/renderer.ts";
 import { loadShellToolsConfig } from "../../../src/harness/shell-tools/runtime/config.ts";
 import { loadedSkill, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
-import { deferredVoid } from "../../helpers/async.ts";
 
 let workspace: string;
 const temp = useShellWorkspace("o-pi-bash-test-");
-const sessionFileOne = path.join("sessions", "1.jsonl");
-preserveEnv(
-	"PYTHONHOME",
-	"VIRTUAL_ENV",
-	"PI_SESSION_ID",
-	"PI_SESSION_FILE",
-	"PI_PROVIDER",
-	"PI_MODEL",
-	"PI_REASONING_LEVEL",
-	"GITHUB_TOKEN",
-	"OPENAI_API_KEY",
-	"BASH_SAFE_VALUE",
-	"PATH",
-	"Path",
-);
+preserveEnv("PYTHONHOME", "VIRTUAL_ENV", "PI_MODEL", "OPENAI_API_KEY", "BASH_SAFE_VALUE", "Path");
 
 beforeEach(() => {
 	workspace = temp.path;
@@ -122,94 +108,37 @@ describe("bash tool execution", () => {
 		expect(environment[pathKey]).toContain("C:\\Existing\\bin");
 	});
 
-	it("扩展每次 execute 重新读取 session、model 和 thinking metadata", async () => {
-		process.env.PI_SESSION_ID = "stale-session";
-		process.env.PI_SESSION_FILE = "stale.jsonl";
-		process.env.PI_PROVIDER = "stale-provider";
+	it("子进程只收到允许继承的变量和本次会话元数据", async () => {
 		process.env.PI_MODEL = "stale-model";
-		process.env.PI_REASONING_LEVEL = "stale-level";
-		const tool = registeredShellTool("bash");
-		let state: {
-			id: string;
-			file?: string;
-			model?: { provider: string; id: string };
-			thinking?: string;
-		} = {
-			id: "session-1",
-			file: sessionFileOne,
-			model: { provider: "provider-1", id: "model-1" },
-			thinking: "high",
-		};
-		const context = {
-			cwd: workspace,
-			sessionManager: {
-				getSessionId: () => state.id,
-				getSessionFile: () => state.file,
-				getBranch: () => [],
-			},
-			get model() { return state.model; },
-			get thinkingLevel() { return state.thinking; },
-		};
-		const command = "node -e \"process.stdout.write([process.env.PI_SESSION_ID,process.env.PI_SESSION_FILE,process.env.PI_PROVIDER,process.env.PI_MODEL,process.env.PI_REASONING_LEVEL].join('|'))\"";
-		const execute = tool.execute;
-		const updates: Array<{ details: unknown }> = [];
-		const first = await execute("tool:extension-1", { command }, undefined, (partial: { details: unknown }) => updates.push(partial), context as Parameters<typeof execute>[4]);
-		expect(updates.length).toBeGreaterThan(0);
-		expect(updates.every((partial) => partial.details === undefined)).toBe(true);
-		state = { id: "session-2", thinking: "low" };
-		const second = await execute("tool:extension-2", { command }, undefined, undefined, context as Parameters<typeof execute>[4]);
-
-		expect(first.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("session-1||provider-1|model-1|high") });
-		expect(first.details).toMatchObject({ status: "exited", exit_code: 0, output_state: "complete" });
-		expect(second.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("session-2||||low") });
-	});
-
-	it("默认环境策略过滤常见 API key", async () => {
 		process.env.OPENAI_API_KEY = "secret-key";
-		const result = await runTool('test -z "$OPENAI_API_KEY"');
-		expect(result.isError).toBe(false);
-	});
-
-	it("按配置过滤继承环境并控制 PI_SESSION_FILE 暴露", async () => {
-		process.env.GITHUB_TOKEN = "secret-token";
 		process.env.BASH_SAFE_VALUE = "visible";
+		const tool = registeredShellTool("bash");
+		const command = 'printf "%s\\n" "$PI_SESSION_ID|$PI_SESSION_FILE|$PI_PROVIDER|$PI_MODEL|$PI_REASONING_LEVEL|$OPENAI_API_KEY|$BASH_SAFE_VALUE"';
+		const run = (id: string, thinkingLevel: string, model?: { provider: string; id: string }) => tool.execute(id, { command }, undefined, undefined, {
+			cwd: workspace, model, thinkingLevel, sessionManager: { getSessionId: () => id, getSessionFile: () => `${id}.jsonl`, getBranch: () => [] },
+		});
+
+		const first = await run("first", "high", { provider: "provider-1", id: "model-1" });
+		expect(first.structuredContent).toMatchObject({ output: "first||provider-1|model-1|high||visible\n", exit_code: 0 });
+
 		const file = path.join(workspace, "shell-tools.jsonc");
+		const pattern = process.platform === "win32" ? "^bash_safe_value$" : "^BASH_SAFE_VALUE$";
+		await writeFile(file, JSON.stringify({ environment: { remove_name_regex: ["^OPENAI_API_KEY$", pattern], expose_pi_session_file: true } }));
 		process.env.PI_SHELL_TOOLS_CONFIG = file;
-		const pattern = process.platform === "win32" ? "^github_token$" : "^GITHUB_TOKEN$";
-		await writeFile(file, JSON.stringify({ environment: { remove_name_regex: [pattern] } }));
-		const config = await loadShellToolsConfig();
-		const session = { sessionId: "session", sessionFile: "/private/session.jsonl" };
-		const environment = buildExecutionEnvironment(session, config.environment, undefined, path.join(workspace, "bin"));
-
-		expect(environment.GITHUB_TOKEN).toBeUndefined();
-		expect(environment.BASH_SAFE_VALUE).toBe("visible");
-		expect(environment.PI_SESSION_ID).toBe("session");
-		expect(environment.PI_SESSION_FILE).toBeUndefined();
-		config.environment.expose_pi_session_file = true;
-		const exposed = buildExecutionEnvironment(session, config.environment, undefined, path.join(workspace, "bin"));
-		expect(exposed.PI_SESSION_FILE).toBe("/private/session.jsonl");
+		const second = await run("second", "low");
+		expect(second.structuredContent).toMatchObject({ output: "second|second.jsonl|||low||\n", exit_code: 0 });
 	});
 
-	it("虚拟环境优先于托管工具路径，并清除冲突的 PYTHONHOME", async () => {
-		const config = await loadShellToolsConfig();
-		const virtualEnv = await createFakeVirtualEnvironment(".venv");
-		const managedBin = path.join(workspace, "pi-agent", "bin");
+	it("Bash 激活首个有效 venv，使用其工具路径并清除冲突的 PYTHONHOME", async () => {
 		process.env.PYTHONHOME = path.join(workspace, "global-python-home");
-		const env = buildExecutionEnvironment({ sessionId: "test" }, config.environment, virtualEnv.root, managedBin);
-		const searchPath = Object.entries(env).find(([key]) => key.toUpperCase() === "PATH")?.[1];
-		expect(searchPath?.split(path.delimiter).slice(0, 2)).toEqual([virtualEnv.bin, managedBin]);
-		expect(env).toMatchObject({ VIRTUAL_ENV: virtualEnv.root, PIP_REQUIRE_VIRTUALENV: "1" });
-		expect(env.PYTHONHOME).toBeUndefined();
-	});
-
-	it("多个虚拟环境同时存在时，Bash 使用配置中靠前的路径", async () => {
 		await createFakeVirtualEnvironment(".venv");
 		const configuredVirtualEnv = await createFakeVirtualEnvironment("custom-venv");
 		const configPath = path.join(workspace, "shell-tools.jsonc");
 		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["missing", "custom-venv", ".venv"] }));
 		process.env.PI_SHELL_TOOLS_CONFIG = configPath;
-		const result = await runTool('node -p "process.env.VIRTUAL_ENV"');
-		expect(result.content[0]?.text).toContain(configuredVirtualEnv.root);
+		const result = await runTool(`node -p "[process.env.VIRTUAL_ENV, process.env.PIP_REQUIRE_VIRTUALENV, process.env.PYTHONHOME, process.env.PATH].join('|')"`);
+		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining(`${configuredVirtualEnv.root}|1||`) });
+		expect(result.structuredContent).toMatchObject({ output: expect.stringContaining([configuredVirtualEnv.bin, path.join(workspace, "agent", "bin")].join(path.delimiter)) });
 	});
 
 	it("项目 venv 缺少解释器时，Bash 继承已激活的环境", async () => {
@@ -349,53 +278,20 @@ describe("bash tool execution", () => {
 		await expect(stat(path.join(shellOutputDirectory(), "session", "capture.log"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
-	it("onUpdate 首次立即发送、后续按 100ms 合并，结束时取消待发送更新", async () => {
-		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	it("运行中推送有界的可读预览，命令结束后不再推送", async () => {
 		const updates: string[] = [];
-		const started = deferredVoid();
-		const complete = deferredVoid();
-		try {
-			const executing = runBash(workspace, "build", {
-				onUpdate: content => updates.push(content),
-				async exec(_command, _cwd, { onData }) {
-					const line = Buffer.from("编译\n");
-					onData(line.subarray(0, 4));
-					onData(line.subarray(4));
-					started.resolve();
-					await complete.promise;
-					onData(Buffer.from("完成\n"));
-					return { exitCode: 0 };
-				},
-			});
-			await started.promise;
-			expect(updates).toHaveLength(1);
-			expect(updates[0]).toMatch(/\n\n编$/);
-			await vi.advanceTimersByTimeAsync(99);
-			expect(updates).toHaveLength(1);
-			await vi.advanceTimersByTimeAsync(1);
-			expect(updates).toHaveLength(2);
-			expect(updates[1]).toContain("编译\n");
-			complete.resolve();
-			const result = await executing;
-			expect(result.content).toContain("编译\n完成\n");
-			await vi.advanceTimersByTimeAsync(500);
-			expect(updates).toHaveLength(2);
-		} finally {
-			complete.resolve();
-			vi.useRealTimers();
-		}
-	});
-
-	it("实时输出在控制字符可见化后仍满足字节预算", async () => {
-		const updates: string[] = [];
-		await writeFile(path.join(workspace, "data.bin"), Buffer.alloc(1_024, 1));
-		await runBash(workspace, "cat data.bin", { limits: { live_output_bytes: 1_024 }, onUpdate: text => updates.push(text) });
-		expect(updates.length).toBeGreaterThan(0);
+		await writeFile(path.join(workspace, "data.bin"), Buffer.alloc(128 * 1024, 1));
+		const result = await runBash(workspace, "cat data.bin; printf 'done\\n'", { limits: { live_output_bytes: 1_024 }, onUpdate: text => updates.push(text) });
+		expect(result.structuredContent.output.endsWith("done\n")).toBe(true);
+		const count = updates.length;
+		expect(count).toBeGreaterThan(0);
+		expect(updates[0]).toContain("\\x01");
 		for (const update of updates) {
 			const body = update.slice(update.indexOf("\n\n") + 2);
 			expect(Buffer.byteLength(body)).toBeLessThanOrEqual(1_024);
-			expect(body).toContain("\\x01");
 		}
+		await delay(150);
+		expect(updates).toHaveLength(count);
 	});
 });
 

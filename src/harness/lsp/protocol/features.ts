@@ -27,14 +27,14 @@ import type { LspDocumentSymbols, LspRequestOptions, LspRequestResult } from "..
 /** 能力检查、原始响应校验和结果分类只在协议边界执行。 */
 export interface LspFeatureSession {
 	capabilities(): ServerCapabilities;
-	request<P, R, E>(type: RequestType<P, R, E>, params: NoInfer<RequestParam<P>>, options?: LspRequestOptions): Promise<LspRequestResult<R>>;
+	request<P, R, E>(type: RequestType<P, R, E>, params: NoInfer<RequestParam<P>>, options: LspRequestOptions): Promise<LspRequestResult<R>>;
 }
 
 const providerEnabled = (provider: unknown): boolean => provider !== undefined && provider !== false;
 
-export async function requestDocumentSymbols(session: LspFeatureSession, uri: string, options?: LspRequestOptions): Promise<LspRequestResult<LspDocumentSymbols>> {
+export async function requestDocumentSymbols(session: LspFeatureSession, uri: string, signal: AbortSignal): Promise<LspRequestResult<LspDocumentSymbols>> {
 	if (!providerEnabled(session.capabilities().documentSymbolProvider)) return { status: "unsupported" };
-	const result = await session.request(DocumentSymbolRequest.type, { textDocument: { uri } }, options);
+	const result = await session.request(DocumentSymbolRequest.type, { textDocument: { uri } }, { signal });
 	if (result.status !== "ok") return result;
 	const value: unknown = result.value;
 	if (value === null) return { status: "ok", value: [] };
@@ -44,9 +44,9 @@ export async function requestDocumentSymbols(session: LspFeatureSession, uri: st
 	return { status: "unavailable" };
 }
 
-export async function requestWorkspaceSymbols(session: LspFeatureSession, query: string, options?: LspRequestOptions): Promise<LspRequestResult<Array<SymbolInformation | WorkspaceSymbol>>> {
+export async function requestWorkspaceSymbols(session: LspFeatureSession, query: string, signal: AbortSignal): Promise<LspRequestResult<Array<SymbolInformation | WorkspaceSymbol>>> {
 	if (!providerEnabled(session.capabilities().workspaceSymbolProvider)) return { status: "unsupported" };
-	const result = await session.request(WorkspaceSymbolRequest.type, { query }, options);
+	const result = await session.request(WorkspaceSymbolRequest.type, { query }, { signal });
 	if (result.status !== "ok") return result;
 	const value: unknown = result.value;
 	if (value === null) return { status: "ok", value: [] };
@@ -55,10 +55,10 @@ export async function requestWorkspaceSymbols(session: LspFeatureSession, query:
 	return { status: "ok", value: symbols.filter(isWorkspaceSymbol) };
 }
 
-export async function resolveWorkspaceSymbol(session: LspFeatureSession, symbol: WorkspaceSymbol, options?: LspRequestOptions): Promise<LspRequestResult<WorkspaceSymbol>> {
+export async function resolveWorkspaceSymbol(session: LspFeatureSession, symbol: WorkspaceSymbol, signal: AbortSignal): Promise<LspRequestResult<WorkspaceSymbol>> {
 	const provider = session.capabilities().workspaceSymbolProvider;
 	if (typeof provider !== "object" || provider === null || provider.resolveProvider !== true) return { status: "unsupported" };
-	const result = await session.request(WorkspaceSymbolResolveRequest.type, symbol, options);
+	const result = await session.request(WorkspaceSymbolResolveRequest.type, symbol, { signal });
 	if (result.status !== "ok") return result;
 	return isWorkspaceSymbol(result.value) ? { status: "ok", value: result.value } : { status: "unavailable" };
 }
@@ -67,35 +67,35 @@ export async function requestReferences(
 	session: LspFeatureSession,
 	uri: string,
 	position: Position,
-	options?: LspRequestOptions,
+	signal: AbortSignal,
 ): Promise<LspRequestResult<Location[]>> {
 	if (!providerEnabled(session.capabilities().referencesProvider)) return { status: "unsupported" };
 	const result = await session.request(ReferencesRequest.type, {
 		textDocument: { uri }, position, context: { includeDeclaration: false },
-	}, options);
+	}, { signal });
 	return resultArray(result, Location.is);
 }
 
-export async function prepareCalls(session: LspFeatureSession, uri: string, position: Position, options?: LspRequestOptions): Promise<LspRequestResult<CallHierarchyItem[]>> {
+export async function prepareCalls(session: LspFeatureSession, uri: string, position: Position, signal: AbortSignal): Promise<LspRequestResult<CallHierarchyItem[]>> {
 	if (!providerEnabled(session.capabilities().callHierarchyProvider)) return { status: "unsupported" };
-	return resultArray(await session.request(CallHierarchyPrepareRequest.type, { textDocument: { uri }, position }, options), isHierarchyItem);
+	return resultArray(await session.request(CallHierarchyPrepareRequest.type, { textDocument: { uri }, position }, { signal }), isHierarchyItem);
 }
 
-export async function requestIncomingCalls(session: LspFeatureSession, item: CallHierarchyItem, options?: LspRequestOptions): Promise<LspRequestResult<CallHierarchyIncomingCall[]>> {
-	return resultArray(await session.request(CallHierarchyIncomingCallsRequest.type, { item }, options),
+export async function requestIncomingCalls(session: LspFeatureSession, item: CallHierarchyItem, signal: AbortSignal): Promise<LspRequestResult<CallHierarchyIncomingCall[]>> {
+	return resultArray(await session.request(CallHierarchyIncomingCallsRequest.type, { item }, { signal }),
 		(value): value is CallHierarchyIncomingCall => isRecord(value)
 			&& isHierarchyItem(value.from) && isRanges(value.fromRanges) && rangesInside(value.fromRanges, value.from.range));
 }
 
-export async function requestOutgoingCalls(session: LspFeatureSession, item: CallHierarchyItem, options?: LspRequestOptions): Promise<LspRequestResult<CallHierarchyOutgoingCall[]>> {
-	return resultArray(await session.request(CallHierarchyOutgoingCallsRequest.type, { item }, options),
+export async function requestOutgoingCalls(session: LspFeatureSession, item: CallHierarchyItem, signal: AbortSignal): Promise<LspRequestResult<CallHierarchyOutgoingCall[]>> {
+	return resultArray(await session.request(CallHierarchyOutgoingCallsRequest.type, { item }, { signal }),
 		(value): value is CallHierarchyOutgoingCall => isRecord(value)
 			&& isHierarchyItem(value.to) && isRanges(value.fromRanges) && rangesInside(value.fromRanges, item.range));
 }
 
-export async function requestDefinition(session: LspFeatureSession, uri: string, position: Position, options?: LspRequestOptions): Promise<LspRequestResult<readonly (Location | DefinitionLink)[]>> {
+export async function requestDefinition(session: LspFeatureSession, uri: string, position: Position, signal: AbortSignal): Promise<LspRequestResult<readonly (Location | DefinitionLink)[]>> {
 	if (!providerEnabled(session.capabilities().definitionProvider)) return { status: "unsupported" };
-	const result = await session.request(DefinitionRequest.type, { textDocument: { uri }, position }, options);
+	const result = await session.request(DefinitionRequest.type, { textDocument: { uri }, position }, { signal });
 	if (result.status !== "ok") return result;
 	if (Location.is(result.value)) return { status: "ok", value: [result.value] };
 	return resultArray(result, (value): value is Location | DefinitionLink => Location.is(value)

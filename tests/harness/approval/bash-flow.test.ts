@@ -31,6 +31,14 @@ it.each([
 	expect(decide(request)).toMatchObject({ kind: "ask", reason: "确认发布目标" });
 });
 
+it("已选中的 if 分支不再审批后面的 elif 和 else，但继续检查分支后的写入", async () => {
+	const command = 'if true; then file=report; elif git push; then file=published; else git push; fi; echo >"$file"';
+	const runtime = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+	const request = await buildBashApprovalRequest(command, { command, cwd: "/repo", env: {} }, { runtime });
+	expect(decide(request).kind).toBe("allow");
+	expect(decide(request, withPathFact("**/report")).kind).toBe("deny");
+});
+
 it("发布脚本只按同一分支实际可能写入的报告路径审批", async () => {
 	const script = 'if test -f release; then dir=dist; file=report.csv; else dir=preview; file=draft.csv; fi; echo done >"$dir/$file"';
 	const request = await bashRequest(script);

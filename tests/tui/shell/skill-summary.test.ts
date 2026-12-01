@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadSkills, type SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import { expect, it, onTestFinished } from "vitest";
-import { RemoteProjectSkills } from "../../../src/harness/ssh/skills.ts";
+import { RemoteProjectSkills } from "../../../src/harness/remote-workspaces/extensions/skills.ts";
 import { homeSkillSummary } from "../../../src/tui/shell/snapshot.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -14,7 +14,7 @@ it("首页统计发现后的显式技能，SSH 同名原件按当前信任计数
 	const { skills } = loadSkills({ cwd: temp.path, agentDir: temp.path, skillPaths, includeDefaults: false });
 	const commands: SlashCommandInfo[] = [];
 	let trusted = false;
-	const project = new RemoteProjectSkills({ host: "test", root: "/project", paths: path.posix,
+	const project = new RemoteProjectSkills({ skillSourceId: "test:/project", paths: path.posix,
 		skillHeaders: async () => [{ path: "/project/extra/SKILL.md", content: "---\nname: extra\ndescription: remote\ndisable-model-invocation: true\n---" }],
 		readSkill: async () => { throw new Error("统计时不应读取远端正文"); },
 	});

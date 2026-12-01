@@ -1,15 +1,13 @@
-import path from "node:path";
-import { powerShellCodeInput, powerShellCommand, powerShellRedirect, staticPowerShellWord, type PowerShellRedirect, type PowerShellWord } from "../../../syntax-tree/powershell.ts";
+import { powerShellCommand, powerShellRedirect, staticPowerShellWord, type PowerShellRedirect, type PowerShellWord } from "../../../syntax-tree/powershell.ts";
 import type { SyntaxNode, SyntaxTreeDocument } from "../../../syntax-tree/types.ts";
 import type { ShellArgv } from "../../types.ts";
-import { argumentsFor, changesCommandBindings, modeledCmdlets, outputVariables, standalone, temporaryCommand, wordValues, writesSessionState } from "./commands.ts";
+import { wordValues } from "./commands.ts";
+import { inspectInvocation } from "./invocation.ts";
 import { callbacks, forEach, scoped, statementBlock, tryStatement, type Branch, type Evaluation, type Execution } from "./control.ts";
-import { cmdInput } from "./cmd-input.ts";
-import { pathResult } from "./queries.ts";
 import { fileRead } from "./file-read.ts";
-import { bindFunction, collectFunctions, declareFunction, visibleFunctions } from "./functions.ts";
-import { CHOICE_LIMIT, filePath, IncompletePowerShellAnalysis, locationChange, locations, type Location } from "./locations.ts";
-import { assign, fork, guidDirectoryPrefix, invalidate, merge, variable, type Binding, type Flow, type Scalar } from "./flow.ts";
+import { bindFunction, collectFunctions, declareFunction } from "./functions.ts";
+import { CHOICE_LIMIT, IncompletePowerShellAnalysis } from "./locations.ts";
+import { assign, fork, invalidate, merge, variable, type Binding, type Flow, type Scalar } from "./flow.ts";
 import { INPUT_LIMIT, pushUnit, writeRedirect, type AnalysisState, type ScriptInput } from "./units.ts";
 import { conditionValue, dataMethod, loopValues, scalar, unwrap } from "./values.ts";
 
@@ -69,128 +67,27 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 	}
 
 	function* command(node: SyntaxNode, branch: Branch, depth: number, piped: boolean): Evaluation<CommandResult> {
-		const { flow } = branch;
-		yield ["error", flow];
-		const { operator, name, args: rawArgs, redirects, hasRedirection } = powerShellCommand(node, script, check);
-		const literalName = name.value?.toLowerCase();
-		const literalFunction = literalName === undefined ? undefined : visibleFunctions(literalName, flow.functions);
-		const cmdletName = literalName === "select" ? "select-object" : literalName;
-		const unshadowed = cmdletName !== undefined && flow.uncertain !== "bindings" && !literalFunction?.bodies.length
-			&& (cmdletName === literalName || !visibleFunctions(cmdletName, flow.functions).bodies.length);
-		const direct = unshadowed && !operator;
-		const cmdlet = direct && modeledCmdlets.has(cmdletName);
-		const bind = cmdlet || !flow.uncertain && literalFunction?.definite;
-		const args = bind ? rawArgs.flatMap(a => a.kind === "parameter" ? [a.name, a.argument] : [a]) : rawArgs;
-		// 未识别的命令仍可能绑定公共参数。只有已识别且未被重定义的原生程序不会写输出变量。
-		const native = unshadowed && operator !== "." && /(?:\.(?:exe|com|cmd|bat)$|^(?:bun|node|git|pwsh|powershell)$)/u.test(cmdletName);
-		const outputs = native ? [] : outputVariables(rawArgs, flow, env);
-		const names = wordValues(name, flow, env);
-		const keys = names.flatMap(n => n ? [n.toLowerCase()] : []);
-		if (keys.includes("select") && !keys.includes("select-object")) keys.push("select-object");
-		const variants = argumentsFor(args, flow, env, Math.floor(CHOICE_LIMIT / Math.max(1, keys.length)));
-		const commands: ShellArgv[] = [];
-		if (name.value && rawArgs.some(arg => arg.value === undefined)) {
-			const operands = rawArgs.map(arg => arg.value ?? { source: arg.source });
-			for (const key of keys) commands.push([path.win32.basename(key), ...operands]);
-		}
-		const plain = direct && !hasRedirection;
-		const paths = plain && !flow.uncertain && !piped ? pathResult(cmdletName, args, variants, flow) : undefined;
-		const guid = paths?.guidOperand;
-		const modeledArgs = args.map((arg, i) => {
-			if (i === guid?.index) return { source: arg.source, guidPrefix: guid.prefix };
-			if (cmdlet && arg.kind === "list") {
-				const elements = arg.elements.map(word => word.value);
-				if (elements.every(value => value !== undefined)) return { source: arg.source, elements };
-			}
-		});
-		let reason = names.some(n => !n) || operator === "." ? describe("Dynamic command or script", name.start, name.end) : undefined;
-		let argumentNote: string | undefined;
-		let simple = !reason && !flow.uncertain && !redirects.length;
-		const movements: Location[] = [], bodies = new Map<number, SyntaxNode>();
-		const literalArgs = args.every(a => a.value !== undefined);
-		const codeInputs = { expression: new Set<string>(), child: new Set<string>(), "static-child": new Set<string>() };
-		let changesBindings = false;
-		const before = flow.positions;
-		const generatedDirectory = direct && guidDirectoryPrefix(args.at(-1)?.source, flow) !== undefined;
-		let changesState = !literalName || operator === ".", stays = false, allTemporary = !input.depth && simple && node.parent?.text.trim() === node.text.trim();
-		for (const key of keys) {
-			if (/[/\\:]/u.test(key) && flow.positions.some(([cwd]) => typeof cwd !== "string") && filePath(key, undefined) === undefined) reason ??= describe("Unresolved executable path", name.start, name.end);
-			const { bodies: definitions, definite } = visibleFunctions(key, flow.functions);
-			const local = definitions.length === 1 && definite && !flow.uncertain;
-			changesBindings ||= definitions.length > 0 && !local;
-			for (const body of definitions) bodies.set(body.id, body);
-			for (const values of variants) {
-				commands.push([path.win32.basename(key), ...args.map((arg, i) => values[i] ?? modeledArgs[i] ?? { source: arg.source, unresolved: true as const })]);
-				if (!local) {
-					const inner = cmdInput(key, args, values, flow.positions);
-					commands.push(...inner);
-					if (inner.some(argv => argv.some(arg => typeof arg !== "string"))) simple = false;
-				}
-				const code = powerShellCodeInput(key, args, values);
-				const staticChild = plain && literalArgs && code?.mode === "child" && code.staticScript;
-				if (code) simple = false;
-				const unresolved = args.find((_, i) => values[i] === undefined && !modeledArgs[i]);
-				if (unresolved) {
-					argumentNote ??= describe("Unresolved argument", unresolved.start, unresolved.end);
-					if (key === "new-item") reason ??= argumentNote;
-				}
-				if (code && !staticChild) reason ??= describe("Unresolved script input", node.startIndex, node.endIndex);
-				if (code?.script !== undefined) codeInputs[staticChild ? "static-child" : code.mode].add(code.script);
-				if (changesCommandBindings(key, values)) {
-					changesBindings = true;
-					reason ??= describe("Command bindings may change", name.start, name.end);
-				}
-				changesBindings ||= key.endsWith(".ps1") || /(?:^|\\)update-typedata$/u.test(key);
-				const next = locationChange(key, values, before, generatedDirectory);
-				if (next) movements.push(...next);
-				else stays = true;
-				changesState ||= code?.mode === "expression" || writesSessionState(key, values, flow);
-				allTemporary &&= !definitions.length && !code && temporaryCommand(key, values, args, flow, env);
-			}
-		}
-		const analysisNote = reason ?? argumentNote;
-		simple &&= !reason && !bodies.size && name.value !== undefined && literalArgs;
-		pushUnit(state, { action: "execute", target: { kind: "command", value: source.slice(node.startIndex, node.endIndex).trim() }, commands,
-			remember: simple && !input.depth && standalone(node) && flow.independent,
-			...(reason && { analysisFact: "shell.run-opaque-input" }), ...(analysisNote && { analysisNote }),
-			...(allTemporary && !reason && { effect_scope: "temporary" }) });
-		for (const target of paths?.directories ?? []) {
-			pushUnit(state, { action: "create_directory", target,
-				...(!input.depth && source === state.display && { source: node.text.trim() }), remember: false });
-		}
+		yield ["error", branch.flow];
+		const syntax = powerShellCommand(node, script, check);
+		const call = inspectInvocation(node, syntax, branch.flow, piped, input, state, describe);
+
 		for (const child of node.namedChildren) yield* embedded(child, branch, depth + 1);
-		for (const target of redirects) redirect(target, branch.flow);
-		children: for (const [mode, scripts] of Object.entries(codeInputs)) for (const code of scripts) {
+		for (const target of syntax.redirects) redirect(target, branch.flow);
+		children: for (const [mode, scripts] of Object.entries(call.scripts)) for (const code of scripts) {
 			if (input.depth >= 8 || pending.length >= INPUT_LIMIT) { opaque(node, "Nested script limit reached"); break children; }
 			const child = fork(branch.flow, mode === "expression" ? "detached" : "process");
 			if (mode !== "static-child") invalidate(child);
 			pending.push({ kind: "script", code, depth: input.depth + 1, flow: child });
 		}
-		if (bodies.size) {
-			const completed: Flow[] = [];
-			for (const body of bodies.values()) {
-				const normal = yield* invoke(body, args, variants, branch, depth, operator === ".");
-				if (normal) completed.push(normal);
-			}
-			// 默认别名可能优先于本地函数，调用者的路径也可能继续。
-			branch.flow = merge(branch.flow, ...completed);
+		const completed: Flow[] = [];
+		for (const body of call.bodies) {
+			const normal = yield* invoke(body, call.args, call.variants, branch, depth, syntax.operator === ".");
+			if (normal) completed.push(normal);
 		}
-		const after = branch.flow;
-		if (movements.length) {
-			if (stays) movements.push(...before);
-			if (changesState || bodies.size || after.positions !== before) movements.push(...after.positions);
-			after.positions = locations(movements);
-			after.independent = false;
-		}
-		for (const name of outputs) {
-			if (!name || !/^\w+$/u.test(name)) { changesState = true; continue; }
-			// 写入可能失败，已知旧值和新产生的未知值都要保留。
-			const previous = after.locals.get(name);
-			if (previous) after.locals.set(name, { type: "unknown", values: [...new Set([...previous.values, undefined])] });
-			after.independent = false;
-		}
-		if (changesBindings || changesState) invalidate(after, changesBindings || !keys.length || operator === "." ? "bindings" : "state");
-		return { commands, output: paths?.output };
+		// 默认别名可能优先于本地函数，调用者的路径也可能继续。
+		branch.flow = merge(branch.flow, ...completed);
+		call.applyEffects(branch.flow);
+		return { commands: call.commands, output: call.output };
 	}
 
 	function guard(depth: number) { check(); if (depth > 96) throw new IncompletePowerShellAnalysis(); }
@@ -243,7 +140,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 	function* pipeline(node: SyntaxNode, branch: Branch, depth: number): Evaluation<ShellArgv[]> {
 		guard(depth);
 		const [first, ...tail] = node.namedChildren.filter(n => n.type !== "pipeline_chain_tail" && n.type !== "comment");
-		if (!first) return [];
+		if (!first) throw new Error("Missing PowerShell pipeline head.");
 		if (first.type === "assignment_expression") { yield* visit(first, branch, depth + 1); return []; }
 		const head = yield* pipelineChain(first, branch, depth + 1);
 		for (const part of tail) {

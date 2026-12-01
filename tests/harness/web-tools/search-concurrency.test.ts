@@ -25,11 +25,11 @@ describe("并发搜索共享请求", () => {
 		const secondUpdate = vi.fn(() => joined.resolve());
 		const firstSettled = vi.fn();
 		const secondSettled = vi.fn();
-		const first = fixture.runtime.search(params, { toolCallId: "first", signal: firstController.signal, onUpdate: firstUpdate })
+		const first = fixture.runtime.search(params, { signal: firstController.signal, onUpdate: firstUpdate })
 			.then((result) => { firstSettled(result); return result; });
 		await started.promise;
 		if (cancelled === "before-joining") secondController.abort();
-		const second = fixture.runtime.search(params, { toolCallId: "second", signal: secondController.signal, onUpdate: secondUpdate })
+		const second = fixture.runtime.search(params, { signal: secondController.signal, onUpdate: secondUpdate })
 			.then((result) => { secondSettled(result); return result; });
 		if (cancelled !== "before-joining") await joined.promise;
 		const cancelledUpdate = cancelled === "first" ? firstUpdate : secondUpdate;
@@ -71,21 +71,21 @@ describe("并发搜索共享请求", () => {
 		});
 		const firstController = new AbortController();
 		const secondController = new AbortController();
-		const first = fixture.runtime.search(params, { toolCallId: "first", signal: firstController.signal });
+		const first = fixture.runtime.search(params, { signal: firstController.signal });
 		await oldStarted.promise;
-		const second = fixture.runtime.search(params, { toolCallId: "second", signal: secondController.signal, onUpdate: () => joined.resolve() });
+		const second = fixture.runtime.search(params, { signal: secondController.signal, onUpdate: () => joined.resolve() });
 		await joined.promise;
 		firstController.abort();
 		secondController.abort();
 		try {
 			expect(fixture.fetchImpl.mock.calls[0]?.[1].signal.aborted).toBe(true);
-			const retried = fixture.runtime.search(params, { toolCallId: "retry" });
+			const retried = fixture.runtime.search(params, {});
 			await vi.waitFor(() => expect(fixture.fetchImpl).toHaveBeenCalledTimes(2));
 			oldCleanup.resolve();
 			await Promise.all([first, second]);
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			const repeatedJoined = deferredVoid();
-			const repeated = fixture.runtime.search(params, { toolCallId: "repeated-retry", onUpdate: () => repeatedJoined.resolve() });
+			const repeated = fixture.runtime.search(params, { onUpdate: () => repeatedJoined.resolve() });
 			await repeatedJoined.promise;
 			releaseNew.resolve();
 			const results = await Promise.all([retried, repeated]);
@@ -109,7 +109,7 @@ describe("并发搜索共享请求", () => {
 		});
 		const controller = new AbortController();
 		const settled = vi.fn();
-		const pending = fixture.runtime.search(params, { toolCallId: "cancel-then-close", signal: controller.signal }).then(settled);
+		const pending = fixture.runtime.search(params, { signal: controller.signal }).then(settled);
 		await started.promise;
 		controller.abort();
 		try {

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { matchesDomainRule } from "../../../src/harness/web-tools/network/url-utils.ts";
 import { NetscapeCookieStore } from "../../../src/harness/web-tools/fetch/cookie-store.ts";
-import { Agent } from "undici";
 import * as configModule from "../../../src/harness/web-tools/config.ts";
 import { createWebFetchRuntime } from "../../../src/harness/web-tools/fetch/webfetch-runtime.ts";
 import { defaultWebToolsConfig } from "./config-fixture.ts";
@@ -30,25 +29,22 @@ describe("webfetch cookies", () => {
 		const config = defaultWebToolsConfig();
 		config.webfetch.cookies = { enabled: true, blacklist: ["other.com"] };
 		const loadPath = vi.spyOn(configModule, "defaultCookiePath").mockReturnValue(path.join(dir, "missing.txt"));
-		const dispatcher = new Agent();
+
 		const runtime = createWebFetchRuntime({
-			getDispatcher: async () => dispatcher,
-			fetchImpl: async () => httpResponse(200, "page", { "content-type": "text/plain" }),
+			bindFetch: () => async () => httpResponse(200, "page", { "content-type": "text/plain" }),
 			loadConfig: async () => config,
-			now: () => Date.now(),
 		});
 		try {
-			await runtime.fetch({ url: "https://other.com/" }, { toolCallId: "public" });
+			await runtime.fetch({ url: "https://other.com/" }, {});
 			expect(loadPath).not.toHaveBeenCalled();
 			const results = await Promise.all([
-				runtime.fetch({ url: "https://example.com/one" }, { toolCallId: "cookie-1" }),
-				runtime.fetch({ url: "https://example.com/two" }, { toolCallId: "cookie-2" }),
+				runtime.fetch({ url: "https://example.com/one" }, {}),
+				runtime.fetch({ url: "https://example.com/two" }, {}),
 			]);
 			expect(results.every((result) => result.details.status === "success")).toBe(true);
 			expect(loadPath).toHaveBeenCalledTimes(1);
 		} finally {
 			await runtime.close();
-			await dispatcher.close();
 			loadPath.mockRestore();
 		}
 	});
@@ -81,8 +77,8 @@ describe("webfetch cookies", () => {
 		await writeFile(file, ".example.com\tTRUE\t/\tFALSE\t0\ta\t1\n");
 		if (process.platform !== "win32") await chmod(file, 0o600);
 		const store = new NetscapeCookieStore(file);
-		await store.storeFromResponse(new URL("http://example.com/"), ["b=2; Path=/"]);
-		expect("header" in await store.getCookieAccess(new URL("http://example.com/"))).toBe(true);
+		await store.storeFromResponse(new URL("http://example.com/"), [";", "wrong=domain; Domain=com", "b=2; Path=/"]);
+		expect(await store.getCookieAccess(new URL("http://example.com/"))).toEqual({ header: "a=1; b=2" });
 
 		const later = new Date(Date.now() + 2000);
 		await writeFile(file, ".example.com\tTRUE\t/\tFALSE\t0\ta\t3\n");

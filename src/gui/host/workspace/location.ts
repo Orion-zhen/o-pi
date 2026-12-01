@@ -1,69 +1,74 @@
 import path from "node:path";
+import { getSessionsDir } from "../../../harness/storage/sdk-paths.ts";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
-import { prepareSshSessionDir, readSshSessionTarget, sshSessionRoot } from "../../../harness/ssh/session-dir.ts";
-import { isSshSessionCwd } from "../../../harness/ssh/session-cwd.ts";
-import { formatSshLocation } from "../../../harness/ssh/target.ts";
-import { openSshWorkspace, type SshWorkspace } from "../../../harness/ssh/workspace.ts";
-import { isSshLocation, sshLocation } from "../../shared/workspace-location.ts";
+import { prepareRemoteSessionDir, readRemoteSessionTarget, remoteSessionRoot, sessionProtocol } from "../../../harness/remote-workspaces/session-state/directory.ts";
+import { isRemoteSessionCwd } from "../../../harness/remote-workspaces/session-state/cwd.ts";
+import { remoteProtocols } from "../../../harness/remote-workspaces/connections/registry.ts";
+import { formatRemoteLocation, isRemoteLocation, remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
+import { openRemoteWorkspace, type RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
 
-export const sshHistoryRoot = () => sshSessionRoot(getAgentDir());
-export const isSshHistoryDir = (dir: string) => isSshSessionCwd(path.dirname(path.dirname(dir)), sshHistoryRoot());
+export const remoteHistoryRoots = () => remoteProtocols.map(protocol => remoteSessionRoot(getAgentDir(), protocol.name));
+export const isRemoteHistoryDir = (dir: string) => sessionProtocol(getAgentDir(), dir) !== undefined;
+export function historyRoot(dir: string) {
+	const agentDir = getAgentDir();
+	const protocol = sessionProtocol(agentDir, dir);
+	return protocol ? remoteSessionRoot(agentDir, protocol.name) : getSessionsDir();
+}
 
 export function storedWorkspace(dir: string): string {
-	const { host, root } = readSshSessionTarget(getAgentDir(), dir);
-	return formatSshLocation(host, root);
+	return formatRemoteLocation(readRemoteSessionTarget(getAgentDir(), dir));
 }
 
 export function historyWorkspace(dir: string, cwd: string, remote: string | undefined): string | undefined {
-	if (remote !== undefined) return isSshSessionCwd(cwd, dir) ? remote : undefined;
-	return isSshLocation(cwd) || isSshHistoryDir(cwd) ? undefined : cwd;
+	if (remote !== undefined) return isRemoteSessionCwd(cwd, dir) ? remote : undefined;
+	return isRemoteLocation(cwd) || isRemoteHistoryDir(cwd) ? undefined : cwd;
 }
 
 export function managerWorkspace(manager: SessionManager): string {
 	const cwd = manager.getCwd();
 	const dir = manager.getSessionDir();
-	const remote = isSshHistoryDir(dir) ? storedWorkspace(dir) : undefined;
+	const remote = isRemoteHistoryDir(dir) ? storedWorkspace(dir) : undefined;
 	const location = historyWorkspace(dir, manager.getHeader()?.cwd ?? cwd, remote);
 	if (location === undefined) throw new Error("会话与历史目录中的工作区不匹配。");
 	return remote ?? cwd;
 }
 
 export interface WorkspaceLocation { cwd: string; sdkCwd: string }
-export type TakeSshWorkspace = () => SshWorkspace | undefined;
+export type TakeRemoteWorkspace = () => RemoteWorkspace | undefined;
 
 export function createWorkspaceManager({ cwd, sdkCwd }: WorkspaceLocation) {
-	return SessionManager.create(sdkCwd, isSshLocation(cwd) ? sdkCwd : undefined);
+	return SessionManager.create(sdkCwd, isRemoteLocation(cwd) ? sdkCwd : undefined);
 }
 
-export class SshConnectionError extends Error {}
+export class RemoteConnectionError extends Error {}
 
-export async function connectWorkspace(target: Parameters<typeof openSshWorkspace>[0], signal: AbortSignal) {
-	try { return await openSshWorkspace(target, signal); }
+export async function connectWorkspace(target: Parameters<typeof openRemoteWorkspace>[0], signal: AbortSignal) {
+	try { return await openRemoteWorkspace(target, signal); }
 	catch (error) {
 		signal.throwIfAborted();
-		throw new SshConnectionError(error instanceof Error ? error.message : String(error), { cause: error });
+		throw new RemoteConnectionError(error instanceof Error ? error.message : String(error), { cause: error });
 	}
 }
 
 export async function withWorkspaceLocation<T>(input: string, base: string, signal: AbortSignal,
-	use: (location: WorkspaceLocation, takeRemote?: TakeSshWorkspace) => Promise<T>) {
-	const target = sshLocation(input);
+	use: (location: WorkspaceLocation, takeRemote?: TakeRemoteWorkspace) => Promise<T>) {
+	const target = remoteLocation(input);
 	if (!target) {
-		if (sshLocation(base) && !path.isAbsolute(input)) throw new Error("请选择宿主机上的绝对路径。");
+		if (remoteLocation(base) && !path.isAbsolute(input)) throw new Error("请选择宿主机上的绝对路径。");
 		const cwd = path.resolve(base, input);
-		if (isSshHistoryDir(cwd)) throw new Error("请通过 SSH 工作区入口打开项目。");
+		if (isRemoteHistoryDir(cwd)) throw new Error("请通过远程工作区入口打开项目。");
 		return use({ cwd, sdkCwd: cwd });
 	}
-	let unclaimed: SshWorkspace | undefined = await connectWorkspace(target, signal);
-	const { host, root } = unclaimed;
+	let unclaimed: RemoteWorkspace | undefined = await connectWorkspace(target, signal);
+	const resolved = unclaimed.target;
 	const takeRemote = () => {
 		const workspace = unclaimed;
 		unclaimed = undefined;
 		return workspace;
 	};
 	try {
-		const sdkCwd = await prepareSshSessionDir(getAgentDir(), host, root);
+		const sdkCwd = await prepareRemoteSessionDir(getAgentDir(), resolved);
 		signal.throwIfAborted();
-		return await use({ cwd: formatSshLocation(host, root), sdkCwd }, takeRemote);
+		return await use({ cwd: formatRemoteLocation(resolved), sdkCwd }, takeRemote);
 	} finally { await takeRemote()?.dispose(); }
 }

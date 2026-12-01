@@ -1,7 +1,6 @@
 import type { FileToolsInvocation } from "../../runtime/host.ts";
 import { readFile } from "../../read/command.ts";
-import type { InlineImageProcessor } from "../../read/ports.ts";
-import type { PdfDocumentSource } from "../../../media/pdf-types.ts";
+import { withPdf } from "../../../media/pdf.ts";
 import type { ReadFileSuccess, ReadParams } from "../../read/types.ts";
 import { isFailed, type FailedResult } from "../../shared/result.ts";
 import { parseSkillPath, type SkillPath } from "../../../skill-context/resources.ts";
@@ -14,28 +13,17 @@ export async function executeRead(params: ReadParams, opened: FileToolsInvocatio
 		params,
 		{
 			...opened,
-			image: lazyInlineImageProcessor,
-			pdf: lazyPdfDocumentSource,
+			async processImage(bytes, mimeType, signal) {
+				const { processInlineImage } = await import("../ports/read-image.ts");
+				return processInlineImage(bytes, mimeType, signal);
+			},
+			withPdf,
 			structure: createReadStructureSource(opened, lsp),
 		},
 	);
 	if (skill?.kind === "skill") applySkillResolution(result, skill);
 	return result;
 }
-
-const lazyInlineImageProcessor: InlineImageProcessor = {
-	async process(input) {
-		const { createInlineImageProcessor } = await import("../ports/read-image.ts");
-		return await createInlineImageProcessor().process(input);
-	},
-};
-
-const lazyPdfDocumentSource: PdfDocumentSource = {
-	async open(input) {
-		const { createPdfDocumentSource } = await import("../../../media/pdf.ts");
-		return await createPdfDocumentSource().open(input);
-	},
-};
 
 function applySkillResolution(
 	result: ReadFileSuccess | FailedResult,

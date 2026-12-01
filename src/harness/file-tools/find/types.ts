@@ -1,50 +1,22 @@
-import type { SearchNavigation } from "../shared/search-navigation.ts";
-import type { FileToolError } from "../shared/result.ts";
-
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+import { scopeErrorSchema } from "../shared/errors.ts";
+import { searchNavigationSchema } from "../shared/search-navigation.ts";
 import type { findParameters } from "./schema.ts";
 
 export type FindParams = Static<typeof findParameters>;
-
-export type FindEntryKind = "file" | "directory";
-
-export interface FindEntry {
-	path: string;
+const match = Type.Object({ path: Type.String(), kind: Type.Enum(["file", "directory"]) });
+export type FindMatch = Static<typeof match>;
+export type FindScopeError = Static<typeof scopeErrorSchema>;
+export interface FindEntry extends FindMatch {
 	searchPath: string;
-	kind: FindEntryKind;
 	scopeOrder: number;
 }
 
-export interface FindMatch {
-	path: string;
-	kind: FindEntryKind;
-}
-
-export interface FindScopeError {
-	path: string;
-	error: FileToolError;
-}
-
-export type FindTruncationReason = "depth_limit" | "entry_limit" | "result_limit";
-
-export interface FindStats {
-	traversed_entries: number;
-	ignored_entries: number;
-	skipped_entries: number;
-}
-
-export interface FindDetails {
-	status: "success";
-	query: string;
-	path: string;
-	paths: string[];
-	glob?: string;
-	scope_errors?: FindScopeError[];
-	total_candidates: number;
-	total_matches: number;
-	returned_matches: number;
-	matches: FindMatch[];
-	stats: FindStats;
-	truncated_by: FindTruncationReason[];
-	navigation?: SearchNavigation;
-}
+export const findResultSchema = Type.Object({
+	status: Type.Literal("success"), query: Type.String(), path: Type.String(), paths: Type.Array(Type.String()),
+	glob: Type.Optional(Type.String()), scope_errors: Type.Optional(Type.Array(scopeErrorSchema)),
+	total_candidates: Type.Number(), total_matches: Type.Number(), returned_matches: Type.Number(), matches: Type.Array(match),
+	stats: Type.Object({ traversed_entries: Type.Number(), ignored_entries: Type.Number(), skipped_entries: Type.Number() }),
+	truncated_by: Type.Array(Type.Enum(["depth_limit", "entry_limit", "result_limit"])), navigation: Type.Optional(searchNavigationSchema),
+});
+export type FindDetails = Static<typeof findResultSchema>;

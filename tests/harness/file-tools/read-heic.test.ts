@@ -1,9 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { contentHash } from "../../../src/harness/filesystem/services/text.ts";
-import { createInlineImageProcessor } from "../../../src/harness/file-tools/pi/ports/read-image.ts";
+import * as heic from "../../../src/harness/media/heic-convert.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
 
 const context = createCrudTestContext();
@@ -35,15 +35,25 @@ describe("read HEIC", () => {
 	});
 
 	it("取消正在转换的图片后，后续转换仍正常完成", async () => {
-		const bytes = await fixture("split");
-		const processor = createInlineImageProcessor();
+		await writeFile(path.join(context.workspace, "photo.heic"), await fixture("split"));
 		const controller = new AbortController();
-		const pending = processor.process({ bytes, mimeType: "image/heic", path: "photo.heic", signal: controller.signal });
-		controller.abort();
-		await expect(pending).rejects.toThrow("aborted");
-		expect(await processor.process({ bytes, mimeType: "image/heic", path: "photo.heic" })).toMatchObject({
-			ok: true, value: { mimeType: "image/png" },
+		const convert = heic.convertHeicToPng;
+		const spy = vi.spyOn(heic, "convertHeicToPng").mockImplementationOnce((bytes, signal) => {
+			const pending = convert(bytes, signal);
+			controller.abort();
+			return pending;
 		});
+		try {
+			expect(await context.read({ path: "photo.heic" }, controller.signal)).toMatchObject({ error: { code: "OPERATION_ABORTED" } });
+		} finally { spy.mockRestore(); }
+		expect(await context.read({ path: "photo.heic" })).toMatchObject({ image: { mime_type: "image/png" } });
+	});
+
+	it("主图超出像素上限时读取失败，不返回图片", async () => {
+		await writeFile(path.join(context.workspace, "oversized.heic"), await fixture("oversized"));
+		const result = await context.read({ path: "oversized.heic" });
+		expect(result).toMatchObject({ status: "failed", error: { code: "BINARY_FILE_UNSUPPORTED" } });
+		expect(result).not.toHaveProperty("image");
 	});
 
 	it("损坏的 HEIC 返回转换失败，不按文本或其他格式重试", async () => {

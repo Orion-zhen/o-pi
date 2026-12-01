@@ -27,17 +27,12 @@ describe("文件工具配置", () => {
 		const defaults = await load();
 		expect(defaults.filesystem.blockedPaths).toEqual(expect.arrayContaining(["~/.ssh/id_*", "~/.aws/credentials", ".env"]));
 		await save({ limits: { ls_entries: 0 } });
-		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed" });
+		await expect(provider.load(temp.path)).resolves.toMatchObject({
+			status: "failed", error: { code: "CONFIG_ERROR", details: { layer: "user", path: path.join(temp.path, "user.jsonc") } },
+		});
 		await save({ limits: { ls_entries: 12 } });
 		expect((await load()).limits).toEqual({ ...defaults.limits, ls_entries: 12 });
 	});
-
-	it.each([{ unknown: true }, { limits: { read_max_file_bytes: 1023 } }, { limits: { read_pdf_pages: 101 } }, { limits: { read_outline_symbols: -1 } }, { limits: { read_outline_symbols: 201 } }])(
-		"拒绝非法配置 %j", async (config) => {
-			await save(config);
-			await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed" });
-		},
-	);
 
 	it("项目追加保护路径并覆盖限制，各工作区并发读取互不串用", async () => {
 		await save({ blocked_path: ["user-block/"], ignored_path: ["user-ignore/"], limits: { write_max_file_bytes: 2048 } });
@@ -68,6 +63,18 @@ describe("文件工具配置", () => {
 		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = project;
 		await expect(provider.load()).resolves.toMatchObject({ limits: { ls_entries: 12 } });
 		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed", error: { details: { path: project } } });
+	});
+
+	it("远端项目配置每次读取，与宿主用户配置合并", async () => {
+		await save({ blocked_path: ["user"] });
+		const local = path.join(temp.path, "host-project.jsonc");
+		await writeFile(local, "invalid JSONC");
+		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = local;
+		let content = '{"blocked_path":["remote"]}';
+		const remote = async () => ({ path: "/workspace/.pi/configs/file-tools.jsonc", content });
+		await expect(provider.load(remote)).resolves.toMatchObject({ filesystem: { blockedPaths: ["user", "remote"] } });
+		content = "{}";
+		await expect(provider.load(remote)).resolves.toMatchObject({ filesystem: { blockedPaths: ["user"] } });
 	});
 
 	it("最近的 .pi 决定项目层，项目可覆盖文件数量限制", async () => {

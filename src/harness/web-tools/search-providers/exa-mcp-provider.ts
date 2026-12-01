@@ -1,7 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CallToolResultSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
-import type { Dispatcher } from "undici";
 
 import type { WebToolsConfig } from "../config-types.ts";
 import { classifyNetworkError } from "../network/errors.ts";
@@ -13,11 +12,10 @@ import type { NormalizedSearchParams, SearchProviderContext, SearchProviderResul
 
 export async function searchExaMcp(options: {
 	config: WebToolsConfig["websearch"]["exa_mcp"];
-	dispatcher: () => Promise<Dispatcher>;
 	fetchImpl: WebHttpFetch;
 }, params: NormalizedSearchParams, context: SearchProviderContext): Promise<SearchProviderResult> {
 	const { config } = options;
-	const now = context.now();
+	const now = Date.now();
 	const remaining = context.deadlineAt - now;
 	if (remaining <= 0) return searchFailure("TIMEOUT", "websearch deadline exceeded.");
 	const timeout = AbortSignal.timeout(Math.min(config.timeout_seconds * 1000, remaining));
@@ -71,7 +69,7 @@ export async function searchExaMcp(options: {
 		return normalizeProviderResponse("exa_mcp", raw, downloadedBytes);
 	} catch (error) {
 		if (context.userSignal?.aborted) return searchFailure("ABORTED", "websearch request was aborted.");
-		if (timeout.aborted || context.now() >= context.deadlineAt) return searchFailure("TIMEOUT", "websearch deadline exceeded.");
+		if (timeout.aborted || Date.now() >= context.deadlineAt) return searchFailure("TIMEOUT", "websearch deadline exceeded.");
 		return failureFromError(controller.signal.aborted ? controller.signal.reason : error);
 	} finally {
 		closing = true;

@@ -17,30 +17,23 @@ export async function convertContent(
 	readability: HtmlReadabilityOptions,
 	mediaEnabled: boolean,
 ): Promise<ContentConversion | WebFetchFailureDetails> {
-	const contentTypeHeader = headers.get("content-type") ?? "text/plain";
-	const parsedContentType = parseContentType(contentTypeHeader);
-	if ("status" in parsedContentType) return parsedContentType;
-	const { mime, charset } = parsedContentType;
-	const kind = shouldTreatUrlAsHtml(finalUrl, mode) ? "html" : classifyMime(mime);
-	if (mode === "readable" && new URL(finalUrl).hash !== "" && kind !== "html") {
-		return failure("ANCHOR_NOT_FOUND", "Native anchors require HTML. Retry without the fragment to read this response.");
+	const { type: mime, parameters } = parseContentTypeHeader(headers.get("content-type") ?? "text/plain");
+	let kind = classifyMime(mime);
+	if (mode === "readable") {
+		const url = new URL(finalUrl);
+		// 部分站点为 HTML 文件发送纯文本或二进制类型。
+		if (/\.html?$/i.test(url.pathname)) kind = "html";
+		if (url.hash !== "" && kind !== "html") {
+			return failure("ANCHOR_NOT_FOUND", "Native anchors require HTML. Retry without the fragment to read this response.");
+		}
 	}
 	if (kind === "binary") return failure("UNSUPPORTED_CONTENT_TYPE", `${mime || "binary content"} is not supported.`);
 	if (hasBinaryNul(body)) return failure("UNSUPPORTED_CONTENT_TYPE", "binary content is not supported.");
 
-	const decoded = decodeBytes(body, charset);
-	if ("status" in decoded) return decoded;
+	const decoded = decodeBytes(body, parameters["charset"]);
 	const normalized = normalizeLineEndings(decoded.text);
-	if (mode === "source") {
-		return {
-			text: normalized,
-			format: "source",
-			analysis: genericAnalysis(),
-			...(mime ? { contentType: mime } : {}),
-			...(decoded.charset ? { charset: decoded.charset } : {}),
-		};
-	}
-	if (kind === "html") {
+	const format = mode === "source" ? "source" : kind;
+	if (format === "html") {
 		try {
 			return (await import("./html-content-converter.ts")).htmlToMarkdown(normalized, finalUrl, mime, readability, decoded.charset, mediaEnabled);
 		} catch (error) {
@@ -49,10 +42,10 @@ export async function convertContent(
 	}
 	return {
 		text: normalized,
-		format: kind,
+		format,
 		analysis: genericAnalysis(),
 		...(mime ? { contentType: mime } : {}),
-		...(decoded.charset ? { charset: decoded.charset } : {}),
+		charset: decoded.charset,
 	};
 }
 
@@ -65,19 +58,6 @@ function genericAnalysis(): ContentConversion["analysis"] {
 	};
 }
 
-function parseContentType(header: string): { mime: string; charset?: string } | WebFetchFailureDetails {
-	try {
-		const parsed = parseContentTypeHeader(header);
-		const charset = parsed.parameters["charset"]?.toLowerCase();
-		return {
-			mime: parsed.type.toLowerCase(),
-			...(charset ? { charset } : {}),
-		};
-	} catch {
-		return failure("UNSUPPORTED_CONTENT_TYPE", "Content-Type header is invalid.");
-	}
-}
-
 function classifyMime(mime: string): WebFetchOutputFormat | "html" | "binary" {
 	if (mime === "" || mime === "application/octet-stream") return "binary";
 	if (mime === "text/html" || mime === "application/xhtml+xml") return "html";
@@ -87,19 +67,8 @@ function classifyMime(mime: string): WebFetchOutputFormat | "html" | "binary" {
 	return "binary";
 }
 
-/** Some sites serve static HTML as text/plain or octet-stream. */
-function shouldTreatUrlAsHtml(finalUrl: string, mode: Exclude<WebFetchMode, "image">): boolean {
-	if (mode !== "readable") return false;
-	try {
-		const pathname = new URL(finalUrl).pathname.toLowerCase();
-		return pathname.endsWith(".html") || pathname.endsWith(".htm");
-	} catch {
-		return false;
-	}
-}
-
-function decodeBytes(body: Uint8Array, charset?: string): { text: string; charset: string } | WebFetchFailureDetails {
-	const normalized = (charset ?? "utf-8").toLowerCase();
+function decodeBytes(body: Uint8Array, charset?: string): { text: string; charset: string } {
+	const normalized = (charset || "utf-8").toLowerCase();
 	const label = normalized === "utf8" ? "utf-8" : normalized;
 	try {
 		let bytes = body;

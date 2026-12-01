@@ -1,6 +1,6 @@
 import type path from "node:path";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
-import type { ApprovalUnit, ShellArg, ShellArgv } from "../../types.ts";
+import type { ShellUnit, ShellArg, ShellArgv } from "../../types.ts";
 import { IncompleteBashAnalysis, UNKNOWN_DIRECTORY, UNSET, readVariable, joinDirectories,
 	type Directories, type BashAnalysisContext, type ResolvedShellValue } from "./branches.ts";
 import {
@@ -39,7 +39,7 @@ interface NestedShell {
 }
 
 interface ParsedCommand {
-	unit: ApprovalUnit & { commands: ShellArgv[] };
+	unit: ShellUnit & { commands: ShellArgv[] };
 	checkWithoutVariables: boolean;
 	concreteExecution: boolean;
 	invoked: CommandFacts;
@@ -146,7 +146,6 @@ function mktempDirectoryMode(args: readonly string[]): boolean | undefined {
 			continue;
 		}
 		if (argument === "--quiet" || argument === "--tmpdir" || argument.startsWith("--tmpdir=")) continue;
-		if (argument === "--dry-run") return undefined;
 		if (argument.startsWith("--suffix=")) continue;
 		if (argument === "--suffix") {
 			if (index + 1 >= args.length) return undefined;
@@ -158,7 +157,6 @@ function mktempDirectoryMode(args: readonly string[]): boolean | undefined {
 		for (const [optionIndex, option] of [...options].entries()) {
 			if (option === "d") directory = true;
 			else if (option === "q") continue;
-			else if (option === "u" || option === "t") return undefined;
 			else if (option === "p") {
 				if (optionIndex + 1 < options.length) break;
 				if (index + 1 >= args.length) return undefined;
@@ -192,7 +190,7 @@ export function commandUnit(node: SyntaxNode, context: BashAnalysisContext, invo
 	};
 }
 
-export function dynamicCommandUnit(node: SyntaxNode, context: BashAnalysisContext): ApprovalUnit | undefined {
+export function dynamicCommandUnit(node: SyntaxNode, context: BashAnalysisContext): ShellUnit | undefined {
 	const { facts: raw, globVariant } = resolveCommand(node, context);
 	const facts = unwrapCommand(raw);
 	const effective = effectiveCommand(facts);
@@ -386,10 +384,6 @@ function commandAfterEnv(args: ShellArg[]): CommandFacts {
 		}
 		if (value === "-u" || value === "--unset" || value === "-C" || value === "--chdir") {
 			index += 2;
-			continue;
-		}
-		if (value.startsWith("--unset=") || value.startsWith("--chdir=")) {
-			index += 1;
 			continue;
 		}
 		if (value.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)) {

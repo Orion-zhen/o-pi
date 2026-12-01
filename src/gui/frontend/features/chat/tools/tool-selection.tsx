@@ -17,7 +17,7 @@ import { settle } from "@/ui/motion/transitions.ts";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { McpExposureLabel } from "@/features/mcp/mcp-exposure.tsx";
-import { isSshLocation } from "../../../../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../../../../harness/remote-workspaces/connections/target.ts";
 
 type Tool = GuiSnapshot["tools"][number];
 type McpGroup = { name: string; enabled: boolean; tools: Tool[] };
@@ -27,7 +27,7 @@ const presetLabels: Record<ToolPreset, string> = {
 };
 
 export function ToolSelection({ snapshot, send, disabled: blocked }: { snapshot: Pick<GuiSnapshot, "cwd" | "tools" | "modelTools" | "toolDefaultsChanged" | "toolPreset">; send: Send; disabled: boolean }) {
-	const remote = isSshLocation(snapshot.cwd);
+	const remote = isRemoteLocation(snapshot.cwd);
 	const groupId = useId();
 	const presetHighlightId = useId();
 	const [filter, setFilter] = useState("");

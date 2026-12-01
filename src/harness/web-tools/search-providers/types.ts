@@ -31,7 +31,6 @@ export type ResolvedSearchProvider = ResolvedApiProvider | { id: "exa_mcp"; conf
 export interface SearchProviderContext {
 	signal: AbortSignal;
 	userSignal?: AbortSignal;
-	now: () => number;
 	onUpdate?: WebSearchExecutionContext["onUpdate"];
 	deadlineAt: number;
 }

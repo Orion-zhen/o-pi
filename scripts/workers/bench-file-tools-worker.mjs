@@ -45,30 +45,20 @@ async function runSearchBenchmark() {
 	const { findFiles } = await loadTypeScript("src/harness/file-tools/find/command.ts");
 	const { GrepTool } = await loadTypeScript("src/harness/file-tools/grep/command.ts");
 	const { FileToolsHost } = await loadTypeScript("src/harness/file-tools/runtime/host.ts");
-	const { FileSystemRuntime } = await loadTypeScript("src/harness/filesystem/runtime.ts");
 	const { NodeNativeFileSystem } = await loadTypeScript("src/harness/filesystem/platform/node/native-filesystem.ts");
 
 	const { FileToolsConfigProvider } = await loadTypeScript("src/harness/file-tools/config.ts");
 	const config = await new FileToolsConfigProvider().load(fromRoot(""));
 	if (config.status === "failed") throw new Error(config.error.message);
 	const host = new FileToolsHost();
-	const latencyHost = new FileToolsHost(new FileSystemRuntime({ native: withOperationDelay(new NodeNativeFileSystem(), 2) }));
+	const latencyHost = new FileToolsHost();
 	let grepHost = new FileToolsHost();
 	let grepTool = new GrepTool();
-	const find = async (params) => {
-		const opened = await host.open({ config, cwd: fromRoot(""), sessionId: "benchmark-find" });
+	const find = async (findHost) => {
+		const opened = await findHost.open({ config, cwd: fromRoot(""), sessionId: "benchmark-find" });
 		if (opened.status === "failed") return opened;
 		try {
-			return await findFiles(params, opened);
-		} finally {
-			opened.dispose();
-		}
-	};
-	const latencyFind = async (params) => {
-		const opened = await latencyHost.open({ config, cwd: fromRoot(""), sessionId: "benchmark-latency-find" });
-		if (opened.status === "failed") return opened;
-		try {
-			return await findFiles(params, opened);
+			return await findFiles({ query: "file tools config" }, opened);
 		} finally {
 			opened.dispose();
 		}
@@ -80,9 +70,9 @@ async function runSearchBenchmark() {
 			return await grepTool.execute(params, opened);
 		} finally { opened.dispose(); }
 	};
-	const coldFindMs = await measure(() => find({ query: "file tools config" }));
-	const warmFindMs = await measure(() => find({ query: "file tools config" }));
-	const latencyFindMs = await measure(() => latencyFind({ query: "file tools config" }));
+	const coldFindMs = await measure(() => find(host));
+	const warmFindMs = await measure(() => find(host));
+	const latencyFindMs = await withOperationDelay(NodeNativeFileSystem.prototype, () => measure(() => find(latencyHost)));
 	const coldGrepMs = await measure(() => grep({ query: "createRetryableLoader" }));
 	const warmGrepMs = await measure(() => grep({ query: "createRetryableLoader" }));
 
@@ -114,15 +104,20 @@ async function measure(operation) {
 	return performance.now() - started;
 }
 
-function withOperationDelay(base, milliseconds) {
-	return new Proxy(base, {
-		get(target, property) {
-			const value = Reflect.get(target, property, target);
-			if (typeof value !== "function") return value;
-			return async (...args) => {
-				await new Promise((resolve) => setTimeout(resolve, milliseconds));
-				return await value.apply(target, args);
+async function withOperationDelay(prototype, measureFind) {
+	const originals = new Map();
+	try {
+		for (const name of Object.getOwnPropertyNames(prototype)) {
+			if (name === "constructor") continue;
+			const method = prototype[name];
+			originals.set(name, method);
+			prototype[name] = async function (...args) {
+				await new Promise(resolve => setTimeout(resolve, 2));
+				return method.apply(this, args);
 			};
-		},
-	});
+		}
+		return await measureFind();
+	} finally {
+		for (const [name, method] of originals) prototype[name] = method;
+	}
 }

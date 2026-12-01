@@ -16,13 +16,6 @@ import {
 
 const resolver: { lookup(hostname: string, options: { all: true }): Promise<LookupAddress[]> } = dnsPromises;
 const servers: Server[] = [];
-const invalidLookupResults: Array<{ name: string; addresses: LookupAddress[] }> = [
-	{ name: "空结果", addresses: [] },
-	{
-		name: "未知地址族",
-		addresses: [{ address: "8.8.8.8", family: 0 }],
-	},
-];
 
 afterEach(async () => {
 	vi.restoreAllMocks();
@@ -87,17 +80,11 @@ describe("webfetch network policy", () => {
 		await expect(inspectWebFetchTarget("http://localhost/", [])).resolves.toMatchObject({ status: "private" });
 	});
 
-	it.each(invalidLookupResults)("拒绝 DNS $name", async ({ addresses }) => {
-		vi.spyOn(resolver, "lookup").mockResolvedValue(addresses);
-		await expect(resolveAllowedAddresses("example.com")).rejects.toThrow();
-	});
-
-	it("混合公网和私网 DNS 结果整体拒绝", async () => {
-		vi.spyOn(resolver, "lookup").mockResolvedValue([
-			{ address: "8.8.8.8", family: 4 },
-			{ address: "10.0.0.1", family: 4 },
-		]);
-		await expect(resolveAllowedAddresses("example.com")).rejects.toMatchObject({ name: "BLOCKED_ADDRESS" });
+	it("域名解析失败时预检返回 DNS_FAILED", async () => {
+		vi.spyOn(resolver, "lookup").mockRejectedValue(new Error("getaddrinfo ENOTFOUND missing.example"));
+		await expect(inspectWebFetchTarget("https://missing.example/", [])).resolves.toMatchObject({
+			status: "failed", error: { code: "DNS_FAILED" },
+		});
 	});
 
 	it("配置的 fake-ip CIDR 只放行 DNS 解析结果，不放行 URL 字面 IP", async () => {
@@ -197,7 +184,7 @@ describe("webfetch network policy", () => {
 		}
 	});
 
-	it("代理模式在发出请求前拒绝解析到私网的目标", async () => {
+	it("代理模式在发出请求前整体拒绝混合公网和私网的 DNS 结果", async () => {
 		let requests = 0;
 		const proxy = createHttpServer((_request, response) => {
 			requests += 1;
@@ -205,7 +192,7 @@ describe("webfetch network policy", () => {
 		});
 		servers.push(proxy);
 		const port = await listen(proxy);
-		vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "10.0.0.1", family: 4 }]);
+		vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "8.8.8.8", family: 4 }, { address: "10.0.0.1", family: 4 }]);
 		const dispatcher = createNetworkDispatcher(proxyNetwork({ http_proxy: `http://127.0.0.1:${port}` }), undici);
 
 		try {

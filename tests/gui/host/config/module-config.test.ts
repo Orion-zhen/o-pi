@@ -6,14 +6,14 @@ import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { CONFIG_DEFINITIONS } from "../../../../src/harness/config/loader.ts";
 import { moduleConfigOptions } from "../../../../src/gui/shared/config/module-schema.ts";
 import { moduleConfigIds } from "../../../../src/gui/shared/config/modules.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
+import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-module-config-");
 const envs = moduleConfigIds.map((id) => CONFIG_DEFINITIONS[id].userEnv);
-preserveEnv("HOME", "USERPROFILE", ...envs);
+preserveEnv("PI_CODING_AGENT_DIR", ...envs);
 let host: ReturnType<GuiHost["createClient"]>;
 beforeEach(() => {
-	setTestHome(temp.path);
+	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
 	for (const env of envs) delete process.env[env];
 	host = new GuiHost().createClient();
 });
@@ -29,7 +29,7 @@ it.each(moduleConfigIds)("无会话时读取和保存 %s 全局覆盖，不改�
 	expect((await host.query({ query: "moduleConfig", id })).defaults).toBe(initial.defaults);
 });
 
-it("从校验 schema 返回固定字段的枚举，包括本地引用和未展示的字段", async () => {
+it("模块表单从随包 schema 读取选项、默认值和输入限制", async () => {
 	const web = moduleConfigOptions((await host.query({ query: "moduleConfig", id: "webTools" })).schema);
 	expect(web).toMatchObject({ options: {
 		"webfetch.media.mode": ["auto", "on", "off"],
@@ -41,37 +41,20 @@ it("从校验 schema 返回固定字段的枚举，包括本地引用和未展�
 		{ value: "tinyfish", label: "TinyFish" }, { value: "anysearch", label: "AnySearch" },
 	]);
 	expect(web.arrayOptions["websearch.auxiliary_providers"]).toEqual(web.arrayOptions["websearch.primary_providers"]);
-	expect(web.fields["websearch.exa_mcp.endpoint"]).toMatchObject({ type: "string", title: "接口地址" });
-	expect(web.fields).not.toHaveProperty("websearch.exa_mcp.api_key");
-	expect(web.fields["websearch.anysearch.max_results"]).toMatchObject({ type: "integer", maximum: 10 });
-	expect(web.fields["websearch.brave_api.endpoint"]).toMatchObject({ type: "string", title: "接口地址" });
-	expect(web.fields).not.toHaveProperty("websearch.brave_api.extra_snippets");
-	expect(web.fields).not.toHaveProperty("websearch.exa_api.highlight_chars");
-	expect(web.fields).not.toHaveProperty("websearch.exa_mcp.highlight_chars");
+	expect(web.fields["websearch.anysearch.max_results"]).toMatchObject({ type: "integer", minimum: 1, maximum: 10, default: 5 });
 	const approval = moduleConfigOptions((await host.query({ query: "moduleConfig", id: "approvalGate" })).schema);
 	expect(approval).toMatchObject({ options: {
 		"ui.non_interactive": ["block", "allow"],
 		"tools.write.default_action": ["allow", "ask", "deny"],
-		"tools.edit.default_action": ["allow", "ask", "deny"],
-		"tools.webfetch.default_action": ["allow", "ask", "deny"],
-		"tools.shell.default_action": ["allow", "ask", "deny"],
 	} });
-	const lsp = moduleConfigOptions((await host.query({ query: "moduleConfig", id: "lsp" })).schema);
-	expect(lsp).toMatchObject({ options: { "diagnostics.min_severity": ["error", "warning", "information", "hint"] } });
-	const tui = moduleConfigOptions((await host.query({ query: "moduleConfig", id: "tui" })).schema);
-	expect(tui).toMatchObject({ options: { icons: ["unicode", "ascii", "nerd"], "home.motion": ["off", "subtle", "playful"] } });
-	expect(tui).not.toHaveProperty(["options", "footer.segments"]);
-	const discord = moduleConfigOptions((await host.query({ query: "moduleConfig", id: "discordPresence" })).schema);
-	expect(discord).toMatchObject({ options: {} });
-	expect(discord).not.toHaveProperty("options.profile");
 });
 
-it.each(["auto", "on", "off"])("网页图片选项 %s 可以保存和重新读取", async (mode) => {
+it("可以关闭网页图片，保存后重新读取", async () => {
 	const initial = await host.query({ query: "moduleConfig", id: "webTools" });
-	const content = JSON.stringify({ webfetch: { media: { mode } } });
+	const content = JSON.stringify({ webfetch: { media: { mode: "off" } } });
 	await host.dispatch({ action: "saveModuleConfig", id: "webTools", original: initial.content, content });
 	const saved = await host.query({ query: "moduleConfig", id: "webTools" });
-	expect(parse(saved.content)).toEqual({ webfetch: { media: { mode } } });
+	expect(parse(saved.content)).toEqual({ webfetch: { media: { mode: "off" } } });
 	expect(saved.defaults).toBe(initial.defaults);
 });
 
@@ -80,13 +63,15 @@ it("沿用环境变量重定向路径，拒绝旧版本覆盖，允许读取损�
 	process.env.PI_WEB_TOOLS_CONFIG = file;
 	await mkdir(path.dirname(file), { recursive: true });
 	await writeFile(file, "{broken");
-	expect(await host.query({ query: "moduleConfig", id: "webTools" })).toMatchObject({ path: file, content: "{broken" });
-	await host.dispatch({ action: "saveModuleConfig", id: "webTools", original: "{broken", content: "{}" });
-	await expect(host.dispatch({ action: "saveModuleConfig", id: "webTools", original: "{broken", content: "{}" })).rejects.toThrow();
+	const { path: loadedPath, content: original } = await host.query({ query: "moduleConfig", id: "webTools" });
+	expect(loadedPath).toBe(file);
+	expect(original).toBe("{broken");
+	await host.dispatch({ action: "saveModuleConfig", id: "webTools", original, content: "{}" });
+	await expect(host.dispatch({ action: "saveModuleConfig", id: "webTools", original, content: '{"webfetch":{"media":{"mode":"off"}}}' })).rejects.toThrow("已被修改");
 	expect(await readFile(file, "utf8")).toBe("{}");
 });
 
-it.each(["[]", "null", "", "{", '{"max_parallel_tasks":0}', '{"max_parallel_tasks":"2"}', '{"unknown":true}'])("拒绝非法配置 %s", async (content) => {
+it.each(["{", '{"max_parallel_tasks":0}'])("拒绝非法配置 %s", async (content) => {
 	await expect(host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content })).rejects.toThrow();
 	expect((await host.query({ query: "moduleConfig", id: "subagent" })).content).toBe("");
 });

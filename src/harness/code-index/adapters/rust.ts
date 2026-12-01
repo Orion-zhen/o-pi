@@ -1,4 +1,4 @@
-import { firstNamedChildText, functionUnit, nameField, rawUnit } from "./shared.ts";
+import { functionUnit, identifierBinding, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor, RawUnit } from "./types.ts";
 
@@ -11,18 +11,20 @@ export const rustExtractor: LanguageExtractor = {
 	extract(node, scope, text) {
 		if (node.type === "closure_expression") {
 			const parent = node.parent;
-			const name = parent?.type === "let_declaration" && parent.childForFieldName("value")?.id === node.id ? parent.childForFieldName("pattern") : undefined;
-			const binding = name?.type === "identifier" && parent !== null ? { name, declaration: parent } : undefined;
+			const binding = parent?.type === "let_declaration" && parent.childForFieldName("value")?.id === node.id
+				? identifierBinding(parent, parent.childForFieldName("pattern")) : undefined;
 			return functionUnit(node, scope, text, node.childForFieldName("body"), binding,
 				parent?.type === "arguments" ? parent.parent : undefined);
 		}
 		if (!RUST_UNIT_KINDS.has(node.type)) return undefined;
 		if (node.type === "impl_item") {
-			const target = node.childForFieldName("type")?.text ?? node.childForFieldName("trait")?.text;
-			return rustUnit(node, "module", target ?? "impl", scope);
+			const target = node.childForFieldName("type");
+			if (target === null) return undefined;
+			const name = target.type === "type_identifier" || target.type === "scoped_type_identifier" ? target : target.text;
+			return rustUnit(node, "module", name, scope);
 		}
-		const name = nameField(node) ?? firstNamedChildText(node, ["identifier", "type_identifier"]);
-		if (name === undefined) return undefined;
+		const name = node.childForFieldName("name");
+		if (name === null) return undefined;
 		const unitScope = node.type === "function_item" || node.type === "function_signature_item" || node.type === "mod_item" ? scope : undefined;
 		return rustUnit(node, normalizeRustKind(node.type), name, unitScope);
 	},
@@ -41,15 +43,13 @@ export const rustExtractor: LanguageExtractor = {
 	},
 };
 
-function rustUnit(node: SyntaxNode, kind: string, name: string, scope?: string): RawUnit {
-	const nameNode = node.namedChildren.find((child) => child.text === name && /identifier|name/u.test(child.type));
+function rustUnit(node: SyntaxNode, kind: string, name: SyntaxNode | string, scope?: string): RawUnit {
 	const value = node.childForFieldName("value");
 	const callable = value?.type === "closure_expression" ? value : kind === "function" ? node : undefined;
 	return rawUnit(node, kind, name, scope, {
-		...(nameNode === undefined ? {} : { name: nameNode }),
 		body: (callable ?? node).childForFieldName("body"),
 		...(callable === undefined ? {} : { callable }),
-		...(callable === undefined || callable.id === node.id ? {} : { ownedCallable: callable.id }),
+		...(callable === undefined || callable.id === node.id ? {} : { skipCallable: true }),
 	});
 }
 

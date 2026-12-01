@@ -5,8 +5,6 @@ import type {
 	NewlineKind,
 	ScannedLine,
 	TextContent,
-	TextSlice,
-	TextSliceOptions,
 } from "../contracts/content.ts";
 import { fsFailure, fsSuccess, type FsResult } from "../contracts/result.ts";
 
@@ -102,64 +100,6 @@ export function utf8ByteOffset(text: string, codeUnitOffset: number): number | u
 	return encoder.encode(text.slice(0, codeUnitOffset)).byteLength;
 }
 
-/** Slices logical lines while preserving each selected line's original terminator. */
-export function sliceTextByLineRange(file: TextContent, options: TextSliceOptions): FsResult<TextSlice> {
-	if (file.totalLines === 0) return fsSuccess({ content: "", startLine: 1, endLine: 0, truncated: false });
-
-	const requestedStart = options.startLine ?? 1;
-	if (requestedStart > file.totalLines) {
-		return fsFailure({
-			code: "invalid-path",
-			message: "Start line is beyond the end of the file.",
-			path: options.path,
-		});
-	}
-	const requestedEnd = Math.min(options.endLine ?? file.totalLines, file.totalLines);
-	let recordStart = 0;
-	for (let line = 1; line < requestedStart; line += 1) {
-		recordStart = lineRecordEnd(file.text, recordStart);
-	}
-
-	const selectedStart = recordStart;
-	let selectedEnd = recordStart;
-	let selectedLines = 0;
-	let outputBytes = 0;
-	let nextLine: number | undefined;
-
-	for (let line = requestedStart; line <= requestedEnd; line += 1) {
-		if (selectedLines >= options.maxLines || outputBytes === options.maxBytes) {
-			nextLine = line;
-			break;
-		}
-		const recordEnd = lineRecordEnd(file.text, recordStart);
-		const recordBytes = encoder.encode(file.text.slice(recordStart, recordEnd)).byteLength;
-		if (recordBytes > options.maxBytes) {
-			return fsFailure({
-				code: "too-large",
-				message: "A single line exceeds the output limit.",
-				path: options.path,
-			});
-		}
-		if (outputBytes + recordBytes > options.maxBytes) {
-			nextLine = line;
-			break;
-		}
-		selectedEnd = recordEnd;
-		selectedLines += 1;
-		outputBytes += recordBytes;
-		recordStart = recordEnd;
-	}
-
-	const endLine = selectedLines === 0 ? requestedStart - 1 : requestedStart + selectedLines - 1;
-	return fsSuccess({
-		content: file.text.slice(selectedStart, selectedEnd),
-		startLine: requestedStart,
-		endLine,
-		truncated: nextLine !== undefined,
-		...(nextLine === undefined ? {} : { continuation: { startLine: nextLine } }),
-	});
-}
-
 export function utf8BomLength(bytes: Uint8Array): number {
 	return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
 }
@@ -169,12 +109,4 @@ function splitsSurrogatePair(text: string, offset: number): boolean {
 	const previous = text.charCodeAt(offset - 1);
 	const current = text.charCodeAt(offset);
 	return previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff;
-}
-
-function lineRecordEnd(text: string, start: number): number {
-	for (let index = start; index < text.length; index += 1) {
-		if (text[index] === "\r") return text[index + 1] === "\n" ? index + 2 : index + 1;
-		if (text[index] === "\n") return index + 1;
-	}
-	return text.length;
 }

@@ -1,9 +1,9 @@
-import { isSshLocation } from "../../../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
 import type { HTMLAttributes } from "react";
 
 export function nativeFileEvents(cwd: string, path: string, file: boolean, report: (message: string) => void): HTMLAttributes<HTMLElement> {
 	const desktop = window.opi;
-	if (!desktop || isSshLocation(cwd)) return {};
+	if (!desktop || isRemoteLocation(cwd)) return {};
 	return {
 		draggable: file,
 		onContextMenu(event) {

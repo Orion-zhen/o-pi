@@ -9,7 +9,7 @@ import type { FileToolsInvocation } from "../../runtime/host.ts";
 /** 同次 read 的范围和预算重算复用一份组合索引，不重新读取正文。 */
 export function createReadStructureSource(invocation: FileToolsInvocation, lsp: LspFileOperations | undefined): ReadStructureSource {
 	const bridge = invocation.nativeBridge;
-	const root = bridge.root;
+	const root = bridge.rootIdentity;
 	const maxSymbols = invocation.limits.read_outline_symbols;
 	let pending: Promise<AnalyzedFileIndex | undefined> | undefined;
 	return {
@@ -25,7 +25,7 @@ export function createReadStructureSource(invocation: FileToolsInvocation, lsp: 
 				const sourcePath = file === undefined ? input.file.displayPath : path.relative(root.canonicalPath, file.canonicalPath).replaceAll(path.sep, "/");
 				const semantic = file === undefined || !lsp ? undefined : await lsp.documentAnalysis({
 					content: input.content, workspaceRoot: root.canonicalPath, filePath: file.canonicalPath,
-					...(input.signal === undefined ? {} : { signal: input.signal }),
+					signal: input.signal,
 				}).catch(() => undefined);
 				const { analyzeCodeFile } = await import("../../../code-index/parser.ts");
 				const syntax = await analyzeCodeFile(sourcePath, input.content, input.signal);

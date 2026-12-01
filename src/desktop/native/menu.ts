@@ -2,7 +2,7 @@ import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "
 import type { DesktopCommand } from "../../gui/shared/protocol/desktop.ts";
 import type { GuiWorkspaceInfo } from "../../gui/shared/protocol/state.ts";
 
-import { isSshLocation } from "../../gui/shared/workspace-location.ts";
+import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
 
 export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?: string) => void) {
 	window.webContents.on("context-menu", (_event, params) => {
@@ -21,7 +21,7 @@ export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?:
 	let currentDirectory: string | undefined;
 	const remember = (cwd: string) => {
 		if (cwd === currentDirectory) return false;
-		if (!isSshLocation(cwd)) app.addRecentDocument(cwd);
+		if (!isRemoteLocation(cwd)) app.addRecentDocument(cwd);
 		currentDirectory = cwd;
 		return true;
 	};

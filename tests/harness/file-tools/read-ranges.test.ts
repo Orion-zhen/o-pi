@@ -1,8 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatReadModelResult, formatReadTextContent } from "../../../src/harness/file-tools/read/presenter.ts";
-import { deferredVoid } from "../../helpers/async.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
 import { expectFailure } from "./result-fixtures.ts";
 
@@ -66,52 +65,10 @@ describe("read 多范围", () => {
 		expectFailure(await context.edit(params), "STALE_READ");
 	});
 
-	it("慢读返回自己的快照，但不覆盖期间同会话提交的版本", async () => {
-		const target = "snapshot.ts";
-		await writeFile(path.join(context.workspace, target), "export const value = 1;\n");
-		const analyzing = deferredVoid();
-		const resume = deferredVoid();
-		const reading = context.read({ path: target, lines: "1" }, {
-			structure: { async context() { analyzing.resolve(); await resume.promise; return undefined; } },
-		});
-		await analyzing.promise;
-		try { await context.write({ path: target, content: "export const value = 2;\n" }); }
-		finally { resume.resolve(); }
-		expect(await reading).toMatchObject({ segments: [{ content: "export const value = 1;\n" }] });
-		expect(await context.edit({ path: target, edits: [{ old: "value = 2", new: "value = 3" }] }))
-			.toMatchObject({ status: "applied" });
-	});
-
-	it("每个片段复用同一快照，结构增强期间的外部写入不混入正文", async () => {
-		const file = path.join(context.workspace, "snapshot.ts");
-		await writeFile(file, source);
-		const ranges: number[] = [];
-		const result = await context.read({ path: "snapshot.ts", lines: "1,7" }, {
-			structure: {
-				async context(input) {
-					ranges.push(input.startLine);
-					expect(input.content).toBe(source);
-					await writeFile(file, "external\n");
-					return undefined;
-				},
-			},
-		});
-		expect(ranges).toEqual([1, 7]);
-		expect(result).toMatchObject({ segments: [{ content: "one\n" }, { content: "seven\n" }] });
-		expect(await readFile(file, "utf8")).toBe("external\n");
-		expectFailure(await context.edit({ path: "snapshot.ts", edits: [{ old: "external", new: "overwrite" }] }), "STALE_READ");
-	});
-
 	it.each([1, 2, 3])("read_lines=%i 只计正文，结构提示和分段标记不占行数", async (limit) => {
 		await context.useConfig({ limits: { read_lines: limit } });
 		await writeFile(path.join(context.workspace, "structure.ts"), "function first() {\nwork();\n}\n\n\nfunction second() {\nwork();\n}\n");
-		const result = await context.read({ path: "structure.ts", lines: "2,7-8" }, {
-			structure: { async context(input) {
-				return { enclosing_symbol: input.startLine === 2
-					? { name: "first", kind: "function", line: 1, end_line: 3 }
-					: { name: "second", kind: "function", line: 6, end_line: 8 } };
-			} },
-		});
+		const result = await context.read({ path: "structure.ts", lines: "2,7-8" });
 		if (!("segments" in result)) throw new Error("read failed");
 		expect(result.segments).toMatchObject([
 			{ start_line: 2, end_line: 2, structure: { enclosing_symbol: { name: "first" } } },
@@ -137,17 +94,5 @@ describe("read 多范围", () => {
 		for (const lines of ["1,9", "1-,9", "1,4-3", "1,9007199254740992"]) {
 			expectFailure(await context.read({ path: "ranges.txt", lines }), "INVALID_PATH");
 		}
-	});
-
-	it("片段间取消不返回部分成功", async () => {
-		await writeFile(path.join(context.workspace, "cancel.ts"), source);
-		const controller = new AbortController();
-		let calls = 0;
-		const result = await context.read({ path: "cancel.ts", lines: "1,7" }, {
-			signal: controller.signal,
-			structure: { async context() { calls += 1; controller.abort(); return undefined; } },
-		});
-		expectFailure(result, "OPERATION_ABORTED");
-		expect(calls).toBe(1);
 	});
 });

@@ -1,7 +1,7 @@
 import { runtimeConfigFailure } from "../core/runtime-errors.ts";
 import type { WebSearchCapability, WebCapabilityOptions } from "../core/runtime-types.ts";
 import type { WebSearchProviderId } from "../core/types.ts";
-import { SearchFlights, searchFlightKey } from "./search-flights.ts";
+import { abortedSearch, SearchFlights, searchFlightKey } from "./search-flights.ts";
 import { resolveSearchApiKey } from "../search-providers/api-key.ts";
 import { searchApiProvider } from "../search-providers/api-provider.ts";
 import { normalizeSearchParams } from "../search-providers/query.ts";
@@ -21,40 +21,46 @@ export function createWebSearchRuntime(options: WebCapabilityOptions): WebSearch
 			} catch (error) {
 				return runtimeConfigFailure("websearch", error);
 			}
-			const primary = resolveProviders(config.websearch, config.websearch.primary_providers);
-			const auxiliary = resolveProviders(config.websearch, config.websearch.auxiliary_providers);
-			const startedAt = options.now();
+			const validatingAt = Date.now();
 			const normalization = normalizeSearchParams(params, config.websearch.default_results, {
 				includeDomains: config.websearch.include_domains,
 				excludeDomains: config.websearch.exclude_domains,
 			});
-			if (normalization.status === "failed") return webSearchResult({ ...normalization, duration_ms: options.now() - startedAt });
+			if (normalization.status === "failed") return webSearchResult({ ...normalization, duration_ms: Date.now() - validatingAt });
 			const normalized = normalization.params;
+			const requesting = () => context.onUpdate?.({ content: "Searching...", details: { status: "progress", phase: "requesting" } });
+			if (context.signal?.aborted) {
+				requesting();
+				return webSearchResult({ ...abortedSearch(), query: normalized.query, duration_ms: Date.now() - validatingAt });
+			}
+			const primary = resolveProviders(config.websearch, config.websearch.primary_providers);
+			const auxiliary = resolveProviders(config.websearch, config.websearch.auxiliary_providers);
+			const startedAt = Date.now();
 			const key = searchFlightKey(normalized, config, [...primary, ...auxiliary]);
-			context.onUpdate?.({ content: "Searching...", details: { status: "progress", phase: "requesting" } });
-			const shared = { dispatcher: () => options.getDispatcher(config.network), fetchImpl: options.fetchImpl };
+			requesting();
+			const fetchImpl = options.bindFetch(config.network);
 			const bindProvider = (provider: ResolvedSearchProvider): WebSearchProvider => ({
 				id: provider.id, maxResults: provider.config.max_results,
 				async search(params, context) {
 					if (provider.id === "exa_mcp") {
 						const { searchExaMcp } = await import("../search-providers/exa-mcp-provider.ts");
-						return searchExaMcp({ config: provider.config, ...shared }, params, context);
+						return searchExaMcp({ config: provider.config, fetchImpl }, params, context);
 					}
-					return searchApiProvider({ ...provider, ...shared }, params, context);
+					return searchApiProvider({ ...provider, fetchImpl }, params, context);
 				},
 			});
 			const routed = await searches.run(key, context, ({ signal: userSignal, onUpdate }) => {
 				// 超时属于共享任务，后来加入的调用不重置预算。
 				const deadlineAt = startedAt + config.websearch.total_deadline_seconds * 1000;
-				const deadlineSignal = AbortSignal.timeout(Math.max(1, deadlineAt - options.now()));
+				const deadlineSignal = AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()));
 				return searchProviders({
 					primary: primary.map(bindProvider), auxiliary: auxiliary.map(bindProvider),
 				}, normalized, {
 					signal: AbortSignal.any([userSignal, deadlineSignal]), userSignal,
-					now: options.now, onUpdate, deadlineAt,
+					onUpdate, deadlineAt,
 				});
 			});
-			return webSearchResult({ ...routed, query: normalized.query, duration_ms: options.now() - startedAt });
+			return webSearchResult({ ...routed, query: normalized.query, duration_ms: Date.now() - startedAt });
 		},
 		async close() {
 			await searches.close();

@@ -31,7 +31,7 @@ it.each([
 
 it.each(["$?", "${?}", "$RANDOM", "$BASHPID", "$PPID", "$UID", "$EUID"])("数字 %s 不是精确路径", async (field) => {
 	const request = await bashRequest(`bash -c 'echo >"run-${field}.log"'`);
-	expect(request.units.at(-1)).toMatchObject({ target: { numericName: { prefix: "run-", suffix: ".log" } }, remember: false });
+	expect(request.units.at(-1)).toMatchObject({ target: { shape: { numericName: { prefix: "run-", suffix: ".log" } } }, remember: false });
 	expect(decide(request, withPathFact(`${request.cwd}/run-42.log`)).kind).toBe("deny");
 	expect(decide(request, withPathFact(`${request.cwd}/run-x.log`)).kind).toBe("allow");
 });
@@ -61,7 +61,7 @@ it("测试日志重定向按 PID 文件名而非精确路径审批", async () =>
 	const command = `bun x vitest run tests/harness/approval > ${log}; tail -12 ${log}`;
 	const request = await bashRequest(command);
 	const redirect = request.units.find((unit) => unit.action === "write_redirect");
-	expect(redirect).toMatchObject({ target: { kind: "path", directory: shellTempRoot }, effect_scope: "temporary", remember: false });
+	expect(redirect).toMatchObject({ target: { kind: "path", shape: { directory: shellTempRoot } }, effect_scope: "temporary", remember: false });
 	expect(decide(request).kind).toBe("allow");
 	for (const [name, kind] of [
 		["opi-approval-baseline-12345.log", "deny"], ["opi-approval-baseline-*.log", "deny"],

@@ -3,7 +3,7 @@ import type { ContentVersion, TextContent } from "../../filesystem/contracts/con
 import type { MutationSnapshot } from "../../filesystem/contracts/mutation.ts";
 import { decodeText } from "../../filesystem/services/text.ts";
 import type { FileRef, TargetRef } from "../../filesystem/contracts/path.ts";
-import { FileSystemError, type FsOperationContext } from "../../filesystem/contracts/result.ts";
+import { FileSystemError } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import type { LspMutationBaseline as DiagnosticSnapshot, MutationLineRange } from "../../lsp/types.ts";
 import {
@@ -12,7 +12,7 @@ import {
 	type MutationDiagnosticsSource,
 } from "../shared/mutation-diagnostics.ts";
 import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from "../shared/result.ts";
-import { normalizeDiffText, type TextDiffGenerator } from "../shared/text-diff.ts";
+import { textDiff } from "../shared/text-diff.ts";
 import { validateReplacements } from "./validation.ts";
 import type { EditParams, EditPreviewSuccess, EditReplacement, EditSuccess } from "./types.ts";
 
@@ -40,17 +40,15 @@ interface EditObservationStore {
 	get(target: TargetRef): ContentVersion | undefined;
 }
 
-export interface EditCommandContext extends EditPreviewContext {
+interface EditCommandContext extends EditPreviewContext {
 	readonly observation: EditObservationStore;
 	readonly diagnostics?: MutationDiagnosticsSource;
-	readonly onPrepared?: (preview: EditPreviewSuccess) => void;
+	readonly onPrepared: (preview: EditPreviewSuccess) => void;
 }
 
-export interface EditPreviewContext {
+interface EditPreviewContext {
 	readonly filesystem: WorkspaceFileSystem;
-	readonly operation: FsOperationContext;
 	readonly limits: Readonly<Pick<FileToolLimits, "edit_max_file_bytes" | "edit_match_hint_limit">>;
-	readonly diff: TextDiffGenerator;
 }
 
 /** Applies exact replacements against the queued current snapshot. */
@@ -67,11 +65,11 @@ export async function editFile(params: EditParams, context: EditCommandContext):
 		async (snapshot) => {
 			const file = validateSnapshot(snapshot, target, context);
 			if (isFailed(file)) throw new EditPreparationError(file);
-			const prepared = await prepareEdit(file, target.displayPath, params.edits, context);
+			const prepared = prepareEdit(file, target.displayPath, params.edits, context);
 			if (isFailed(prepared)) throw new EditPreparationError(prepared);
 			const bytes = buildTextBytes(prepared.updatedText, file.hasBom);
-			context.onPrepared?.({ ...prepared.preview });
-			const baseline = await captureMutationDiagnostics(context.diagnostics, target, context.operation.signal);
+			context.onPrepared(prepared.preview);
+			const baseline = await captureMutationDiagnostics(context.diagnostics, target);
 			return { bytes, prepared: { ...prepared, baseline } };
 		},
 	).catch((error: unknown) => {
@@ -97,7 +95,6 @@ export async function editFile(params: EditParams, context: EditCommandContext):
 		created: false,
 		changedRanges,
 		...(baseline === undefined ? {} : { baseline }),
-		signal: context.operation.signal,
 	});
 	if (diagnostics !== undefined) result.lsp = { diagnostics };
 	return result;
@@ -109,22 +106,22 @@ export async function previewEdit(params: EditParams, context: EditPreviewContex
 	if (isFailed(file)) return file;
 	const decoded = await context.filesystem.content.readText(file, { maxBytes: context.limits.edit_max_file_bytes });
 	if (!decoded.ok) return mapFsError(decoded.error, { notFound: "file" });
-	const prepared = await prepareEdit(decoded.value, file.displayPath, params.edits, context);
+	const prepared = prepareEdit(decoded.value, file.displayPath, params.edits, context);
 	return isFailed(prepared) ? prepared : prepared.preview;
 }
 
 /** 预览与提交共用替换、字节上限及 diff 准备；只在提交时编码输出。 */
-async function prepareEdit(
+function prepareEdit(
 	file: TextContent,
 	path: string,
 	edits: readonly EditReplacement[],
 	context: EditPreviewContext,
-): Promise<ToolOutcome<EditedContent>> {
+): ToolOutcome<EditedContent> {
 	const updated = applyReplacements(file.text, edits, path, context.limits.edit_match_hint_limit);
 	if (isFailed(updated)) return updated;
 	const outputError = validateTextSize(updated.text, file.hasBom, path, context.limits.edit_max_file_bytes);
 	if (outputError !== undefined) return outputError;
-	const rendered = await context.diff(normalizeDiffText(file.text), normalizeDiffText(updated.text));
+	const rendered = textDiff(file.text, updated.text);
 	return {
 		file,
 		updatedText: updated.text,
@@ -259,7 +256,7 @@ function mapMutationError(error: Parameters<typeof mapFsError>[0]): FailedResult
 	const expected = typeof error.details?.["expected"] === "string" ? error.details["expected"] : undefined;
 	const actual = typeof error.details?.["actual"] === "string" ? error.details["actual"] : undefined;
 	return fail("STALE_READ", "The file changed after it was read. Read the file again before editing.", {
-		...(error.path === undefined ? {} : { path: error.path }),
+		path: error.path,
 		next: "Read the file again, then create a new edit operation.",
 		...(expected === undefined ? {} : { expected }),
 		...(actual === undefined ? {} : { actual }),

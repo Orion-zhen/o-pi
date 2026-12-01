@@ -1,6 +1,6 @@
 import { enclosingCodeUnits } from "../../code-index/enclosing-units.ts";
 import { hasStructuralRange } from "../../code-index/structure.ts";
-import type { CodeDocument, IndexedCodeUnit } from "../../code-index/types.ts";
+import type { CodeDocument } from "../../code-index/types.ts";
 import { fail, type ToolOutcome } from "../shared/result.ts";
 import {
 	createSemanticCodeRegion,
@@ -12,7 +12,7 @@ import {
 	type VerifiedCodeRegion,
 } from "./candidates.ts";
 import type { GrepDocuments } from "./documents.ts";
-import type { ParsedGrepDocument } from "./syntax.ts";
+import type { GrepCodeUnit, ParsedGrepDocument } from "./syntax.ts";
 import type { ScannedCodeFile } from "./text-scanner.ts";
 import { AbortGrepParse } from "./parser-pool.ts";
 import { codeRegionMetadata } from "./unit-metadata.ts";
@@ -82,9 +82,7 @@ export function relatedRegions(files: readonly ParsedGrepDocument[], relatedIds:
 				kind: unit.kind,
 				...codeRegionMetadata(unit, units),
 				symbolRole: "definition",
-				authority: unit.authority,
 				...(unit.navigation === undefined ? {} : { navigation: unit.navigation }),
-				...(unit.relationStatus === undefined ? {} : { relationStatus: unit.relationStatus }),
 				signals: ["related_symbol"],
 			}));
 		}
@@ -110,12 +108,12 @@ function groupHits(hits: readonly TextHit[]): Map<string, [TextHit, ...TextHit[]
 function parsedRegions(
 	path: string,
 	hits: readonly [TextHit, ...TextHit[]],
-	units: ReadonlyMap<string, IndexedCodeUnit>,
+	units: ReadonlyMap<string, GrepCodeUnit>,
 ): VerifiedCodeRegion[] {
 	const enclosing = enclosingCodeUnits([...units.values()].filter(hasStructuralRange),
 		hits.map((hit) => ({ startByte: hit.byteStart, endByte: hit.byteEnd })));
 	const regions: VerifiedCodeRegion[] = [];
-	const grouped = new Map<string, { readonly unit: IndexedCodeUnit; readonly hits: [TextHit, ...TextHit[]] }>();
+	const grouped = new Map<string, { readonly unit: GrepCodeUnit; readonly hits: [TextHit, ...TextHit[]] }>();
 	for (const [index, hit] of hits.entries()) {
 		const unit = enclosing[index];
 		if (unit === undefined) {
@@ -135,9 +133,7 @@ function parsedRegions(
 			startByte: unit.startByte, endByte: unit.endByte,
 			...metadata,
 			symbolRole: end !== undefined && hits.some(hit => hit.byteStart < end) ? "definition" : "enclosing",
-			authority: unit.authority,
 			...(unit.navigation === undefined ? {} : { navigation: unit.navigation }),
-			...(unit.relationStatus === undefined ? {} : { relationStatus: unit.relationStatus }),
 			signals: ["verified_enclosing_region"],
 			evidence: textEvidence(hits[0].matchMode),
 		}, hits));

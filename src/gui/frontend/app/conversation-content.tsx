@@ -1,4 +1,4 @@
-import { isSshLocation } from "../../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { useCallback, useMemo } from "react";
 import { AnimatePresence } from "motion/react";
 import type { useStartupMotion } from "./welcome/use-startup-motion.ts";
@@ -47,7 +47,7 @@ function SessionConversation({ navigation, editor, config, panels, availableVers
 	const preferences = config.document;
 	const openFileLinksExternally = preferences?.state === "ready" && preferences.value.openFileLinksExternally;
 	const fileLinks = useMemo(() => ({ cwd, openFile: (path: string) => {
-		if (openFileLinksExternally && window.opi && !isSshLocation(cwd)) {
+		if (openFileLinksExternally && window.opi && !isRemoteLocation(cwd)) {
 			void window.opi.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
 		} else openFile(path);
 	} }), [cwd, openFile, setError, openFileLinksExternally]);

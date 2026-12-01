@@ -27,10 +27,10 @@ interface RawFileToolsConfig {
 	};
 }
 
-interface CompleteFileToolsConfig extends Required<RawFileToolsConfig> {
+type CompleteFileToolsConfig = Required<RawFileToolsConfig> & {
 	limits: FileToolLimits;
 	ignore: Required<NonNullable<RawFileToolsConfig["ignore"]>>;
-}
+};
 
 function configFailure(error: unknown) {
 	if (!(error instanceof ConfigError)) throw error;

@@ -9,7 +9,6 @@ import type {
 
 const PDF_METADATA_FIELD_CODE_POINTS = 256;
 const PDF_PAGE_LABEL_CODE_POINTS = 128;
-const PDF_PAGE_HINTS_CODE_POINTS = 512;
 
 /** Compact model-visible text for a successful UTF-8 read. */
 export function formatReadModelResult(result: ReadSuccess): string {
@@ -25,15 +24,15 @@ export function formatReadModelResult(result: ReadSuccess): string {
 	return `<read ${attrs.join(" ")}>\n${formatReadTextContent(result)}</read>`;
 }
 
-export function readTextRangeLabel(result: ReadSuccess): string {
+export function readTextRangeLabel(result: Pick<ReadSuccess, "segments">): string {
 	return result.segments.map((segment) => `${segment.start_line}-${segment.end_line}`).join(",");
 }
 
-export function readPdfRangeLabel(result: ReadPdfSuccess): string {
-	return formatReadRanges(mergeReadRanges(result.pages.map((page) => ({ start: page.number, end: page.number }))));
+export function readPdfRangeLabel(pages: readonly Pick<ReadPdfPage, "number">[]): string {
+	return formatReadRanges(mergeReadRanges(pages.map((page) => ({ start: page.number, end: page.number }))));
 }
 
-export function formatReadTextContent(result: ReadSuccess): string {
+export function formatReadTextContent(result: Pick<ReadSuccess, "segments">): string {
 	return result.segments.map((segment) => {
 		const structure = formatReadStructureContext(segment.structure);
 		let body = segment.content;
@@ -53,7 +52,7 @@ export function formatReadSegment(content: string, startLine: number, endLine: n
 export function formatReadPdfModelSummary(result: ReadPdfSuccess): string {
 	const attrs = [
 		`path="${escapeXmlAttribute(cleanXml(result.path))}"`,
-		`pages="${readPdfRangeLabel(result)}/${result.total_pages}"`,
+		`pages="${readPdfRangeLabel(result.pages)}/${result.total_pages}"`,
 	];
 	if (result.continuation !== undefined) attrs.push(`more="${result.continuation.pages}"`);
 	if (result.ignore_source !== undefined) attrs.push(`ignored="${escapeXmlAttribute(cleanXml(result.ignore_source))}"`);
@@ -75,12 +74,7 @@ export function formatReadPdfPageMarker(page: ReadPdfPage): string {
 		const label = truncateCodePoints(cleanXml(page.label), PDF_PAGE_LABEL_CODE_POINTS);
 		if (label.length > 0) attrs.push(`label="${escapeXmlAttribute(label)}"`);
 	}
-	const hints = truncateCodePoints(
-		cleanXml(page.hints?.join("\n") ?? ""),
-		PDF_PAGE_HINTS_CODE_POINTS,
-	);
-	if (hints.length === 0) return `<pdf_page ${attrs.join(" ")}/>`;
-	return `<pdf_page ${attrs.join(" ")}>\n${escapeXmlText(hints)}\n</pdf_page>`;
+	return `<pdf_page ${attrs.join(" ")}/>`;
 }
 
 export function formatReadStructureContext(structure: ReadStructureContext | undefined): string | undefined {

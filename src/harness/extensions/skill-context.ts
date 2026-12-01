@@ -1,10 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import type { ProjectSkillIndex } from "../skill-context/types.ts";
 import { registerSkillCommands } from "../skill-context/commands.ts";
 import { executeSkillLoad, findSkill, SkillLoadError } from "../skill-context/executor.ts";
-import { indexedSkills } from "../skill-context/loader.ts";
-import type { IndexedSkill, SkillLoadDetails, SkillToolErrorDetails } from "../skill-context/types.ts";
+import { indexedSkills, selectSkills } from "../skill-context/loader.ts";
+import type { IndexedSkill, ProjectSkillIndex, SkillLoadDetails, SkillToolErrorDetails } from "../skill-context/types.ts";
 import type { ToolTelemetry } from "../telemetry/types.ts";
 import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
 
@@ -46,7 +45,7 @@ export default function skillContextExtension(pi: ExtensionAPI, telemetry?: Tool
 							`Use a filesystem tool with path "${params.name}" instead.`,
 						);
 					}
-					const skills = project?.select(modelSkills, ctx.isProjectTrusted()) ?? modelSkills;
+					const skills = selectSkills(modelSkills, ctx, project);
 					const result = await executeSkillLoad(pi, ctx.sessionManager, {
 						loadedBy: "agent", toolCallId, candidate: findSkill(skills, params.name),
 					});

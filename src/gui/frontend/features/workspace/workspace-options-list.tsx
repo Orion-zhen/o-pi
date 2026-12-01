@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Home } from "lucide-react";
 import { Check } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { sshLocation } from "../../../shared/workspace-location.ts";
+import { remoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
 import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
 import { workspaceActivities, type SessionActivity } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";
@@ -23,9 +23,9 @@ export function WorkspaceOptionsList({ cwd, workspaceRoot, workspaces, activity,
 	const groups = new Map<string, GuiWorkspaceInfo[]>();
 	const query = filter.toLocaleLowerCase();
 	for (const workspace of workspaces) {
-		const target = sshLocation(workspace.path);
+		const target = remoteLocation(workspace.path);
 		if (!!target !== remote || !workspace.path.toLocaleLowerCase().includes(query)) continue;
-		const host = target?.host ?? "";
+		const host = target?.authority ?? "";
 		const group = groups.get(host);
 		if (group) group.push(workspace); else groups.set(host, [workspace]);
 	}
@@ -42,7 +42,7 @@ export function WorkspaceOptionsList({ cwd, workspaceRoot, workspaces, activity,
 							disabled={disabled || restore && exists === false} aria-description={state === "idle" ? undefined : status} onClick={() => select(path)}>
 							<span className="workspace-option-label"><span className="workspace-option-path"><bdi dir="ltr">{home
 								? <><span className="workspace-option-home"><Home aria-hidden="true" />{home.username}</span>{home.suffix}</>
-								: sshLocation(path)?.path ?? path}</bdi></span>{exists === false && <small>目录不存在</small>}</span>
+								: remoteLocation(path)?.path ?? path}</bdi></span>{exists === false && <small>目录不存在</small>}</span>
 							{(path === cwd || state !== "idle") && <MorphIcon icon={path === cwd ? Check : state === "waiting" ? FilledShield : StatusDot}
 								spring="smooth" size="1em" data-activity={state} {...(path === cwd ? {} : { label: status })}
 								className={path === cwd ? undefined : state === "waiting" ? "approval-marker" : "workspace-option-status"} />}

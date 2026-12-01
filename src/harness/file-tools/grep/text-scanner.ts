@@ -5,29 +5,29 @@ import type { CodeDocument } from "../../code-index/types.ts";
 import { languageFromPath } from "../../syntax-tree/grammars.ts";
 import type { ScannedLine } from "../../filesystem/contracts/content.ts";
 import { scannedTextLines, utf8ByteOffset } from "../../filesystem/services/text.ts";
-import type { FsError, FsOperationContext, FsResult } from "../../filesystem/contracts/result.ts";
+import type { FsOperationContext, FsResult } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import { fail, mapFsError, type ToolOutcome } from "../shared/result.ts";
 import type { LexicalTextAnchor, TextFileEvidence, TextHit } from "./candidates.ts";
 import type { GrepDocuments, ScanSource } from "./documents.ts";
 import type { ScopeInventory, ScopedFile } from "./inventory.ts";
 import type { QueryPlan } from "./query-plan.ts";
-import { compactGrepSkippedFiles, createGrepSkippedFiles, recordSkippedFile } from "./skipped.ts";
-import type { GrepScopeError, GrepSkippedFiles } from "./types.ts";
+import { recordSkippedFile, type GrepSkipCounts } from "./skipped.ts";
+import type { GrepScopeError } from "./types.ts";
 import { GrepLineMatcher, type LineMatch } from "./regex-matcher.ts";
 import { WorkerTaskAbortedError } from "../../worker-runtime/worker-task-pool.ts";
 
 const MAX_ANCHORS_PER_FILE = 64;
 const FILE_SCAN_CONCURRENCY = Math.max(1, Math.min(8, Math.floor(availableParallelism() / 2)));
-export const MAX_STORED_TEXT_HITS = 10_000;
-export const MAX_STORED_LEXICAL_ANCHORS = 10_000;
+const MAX_STORED_TEXT_HITS = 10_000;
+const MAX_STORED_LEXICAL_ANCHORS = 10_000;
 
 export interface TextScanStats {
 	readonly searchedFiles: number;
 	readonly searchedBytes: number;
 	readonly droppedTextHits: number;
 	readonly droppedRelatedAnchors: number;
-	readonly skipped: GrepSkippedFiles;
+	readonly skipped: GrepSkipCounts;
 }
 
 export interface ScannedCodeFile {
@@ -48,7 +48,7 @@ export interface TextScanResult {
 export interface TextScannerContext {
 	readonly filesystem: WorkspaceFileSystem;
 	readonly operation: FsOperationContext;
-	readonly documents?: GrepDocuments;
+	readonly documents: GrepDocuments;
 }
 
 interface PreparedTextQuery {
@@ -89,7 +89,7 @@ async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, con
 	const fileEvidence: TextFileEvidence[] = [];
 	const codeEvidence = new Map<string, { document: CodeDocument | undefined; hits: number; priority: number }>();
 	const scopeErrors: GrepScopeError[] = [];
-	const skipped = createGrepSkippedFiles();
+	const skipped = { ...inventory.skipped };
 	let searchedFiles = 0;
 	let searchedBytes = 0;
 	let totalHits = 0;
@@ -119,8 +119,10 @@ async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, con
 		for (const { file, scanned } of scannedBatch) {
 			if (!scanned.ok) {
 				if (scanned.error.code === "aborted") return aborted(file.path);
-				if (file.explicitFile) scopeErrors.push(scopeError(file, mapFsError(scanned.error, { notFound: "file", path: file.path })));
-				else if (!recordSkippedFile(skipped, scanned.error)) return mapFsError(scanned.error, { path: file.path });
+				if (file.explicitInputs.length > 0) {
+					const { error } = mapFsError(scanned.error, { notFound: "file", path: file.path });
+					for (const path of file.explicitInputs) scopeErrors.push({ path, error });
+				} else if (!recordSkippedFile(skipped, scanned.error)) return mapFsError(scanned.error, { path: file.path });
 				continue;
 			}
 			searchedFiles += 1;
@@ -142,7 +144,7 @@ async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, con
 			droppedRelatedAnchors += scanned.value.totalAnchors - retainedAnchors.length;
 		}
 	}
-	if (totalHits > 0) context.documents?.retain(new Set(hits.map((hit) => hit.path)));
+	if (totalHits > 0) context.documents.retain(new Set(hits.map((hit) => hit.path)));
 
 	const analysisFiles = inventory.files.flatMap(({ path, snapshot }) => {
 		const evidence = codeEvidence.get(path);
@@ -159,7 +161,7 @@ async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, con
 			searchedBytes,
 			droppedTextHits,
 			droppedRelatedAnchors,
-			skipped: compactGrepSkippedFiles(skipped),
+			skipped,
 		},
 		scopeErrors,
 	};
@@ -171,7 +173,7 @@ async function scanFile(
 	context: TextScannerContext,
 ): Promise<FsResult<FileScanSuccess>> {
 	let source: ScanSource | undefined;
-	if (context.documents?.eligible(file.path)) {
+	if (context.documents.eligible(file.path)) {
 		const loaded = await context.documents.source(file);
 		if (!loaded.ok) return loaded;
 		source = loaded.value;
@@ -222,19 +224,14 @@ async function scanFile(
 	} else {
 		const opened = await context.filesystem.content.scanLines(file.ref, file.snapshot);
 		if (!opened.ok) return opened;
-		let failure: FsError | undefined;
 		try {
 			for await (const result of opened.value) {
-				if (!result.ok) {
-					failure = result.error;
-					break;
-				}
+				if (!result.ok) return result;
 				if (appendLine(result.value)) await flush();
 			}
 		} finally {
 			await opened.value.close();
 		}
-		if (failure !== undefined) return { ok: false, error: failure };
 	}
 	await flush();
 	return {
@@ -308,11 +305,6 @@ function createLexicalAnchor(
 function uniqueLowerTerms(terms: readonly string[]): string[] {
 	return [...new Set(terms.map((term) => term.toLocaleLowerCase()).filter((term) => term.length > 0))];
 }
-
-function scopeError(file: ScopedFile, failure: ReturnType<typeof fail>): GrepScopeError {
-	return { path: file.scopeInput, error: failure.error };
-}
-
 
 function aborted(path: string): ReturnType<typeof fail> {
 	return fail("OPERATION_ABORTED", "Operation aborted.", { path });

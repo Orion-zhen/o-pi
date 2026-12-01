@@ -1,7 +1,7 @@
 import { IncompleteBashAnalysis, UNKNOWN_DIRECTORY, UNSET, readVariable, type BashAnalysisContext, type KnownValue, type ResolvedShellValue } from "./branches.ts";
 import { expandShellWord } from "../../../syntax-tree/bash.ts";
 import { isPlainPathField } from "./simple-expansion.ts";
-import type { ShellArg, NumericFileName } from "../../types.ts";
+import type { ShellArg, GeneratedFile } from "../../types.ts";
 import { NUMERIC_FIELD } from "./syntax.ts";
 import { isUnmappedBashPath, normalizeTargetPath, rulePath } from "../path.ts";
 
@@ -83,8 +83,7 @@ export function resolvePath(
 
 interface PathCandidate {
 	value: string;
-	directory?: string;
-	numericName?: NumericFileName;
+	generated?: GeneratedFile;
 	temporary: boolean;
 }
 
@@ -93,7 +92,7 @@ export function resolvePathCandidates(input: ResolvedShellValue, cwd: ResolvedSh
 	if (input.fileDirectory === undefined) return [resolvePath(input, cwd, context)];
 	const suffix = input.value.slice(TEMPORARY_FILE_PATH.length);
 	const value = context.pathApi.join(input.fileDirectory, `<generated>${suffix}`);
-	const generated = { value, directory: input.fileDirectory, temporary: input.temporary || context.isTemporaryPath(value) };
+	const generated = { value, generated: { directory: input.fileDirectory }, temporary: input.temporary || context.isTemporaryPath(value) };
 	// 空文件名不能成为写入目标。拼接后非空的另一种结果按当前目录解析。
 	if (suffix === "") return [generated];
 	return [generated, resolvePath({ value: suffix, temporary: false }, cwd, context)];
@@ -108,8 +107,7 @@ function numericPathCandidate(input: ResolvedShellValue, cwd: ResolvedShellValue
 	if (prefix === undefined || suffix === undefined || extra !== undefined) return undefined;
 	return {
 		value: target.value.replace(NUMERIC_FIELD, "<number>"),
-		directory: rulePath(context.pathApi.dirname(target.value), context.pathApi),
-		numericName: { prefix, suffix },
+		generated: { directory: rulePath(context.pathApi.dirname(target.value), context.pathApi), numericName: { prefix, suffix } },
 		temporary: target.temporary,
 	};
 }

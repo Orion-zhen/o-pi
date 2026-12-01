@@ -1,5 +1,5 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { CONFIG_DEFINITIONS, loadValidatedMergedConfig } from "../config/loader.ts";
+import { CONFIG_DEFINITIONS, loadMergedConfig } from "../config/loader.ts";
 
 export interface AutoTitleConfig {
 	enabled: boolean;
@@ -9,6 +9,6 @@ export interface AutoTitleConfig {
 	system_prompt: string;
 }
 
-export async function loadAutoTitleConfig(): Promise<AutoTitleConfig> {
-	return (await loadValidatedMergedConfig<AutoTitleConfig>(CONFIG_DEFINITIONS.autoTitle)).merged;
+export function loadAutoTitleConfig(): Promise<AutoTitleConfig> {
+	return loadMergedConfig(CONFIG_DEFINITIONS.autoTitle);
 }

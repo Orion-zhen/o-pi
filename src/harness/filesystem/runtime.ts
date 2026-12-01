@@ -8,7 +8,6 @@ import { fsFailure, fsSuccess, type FsOperationContext, type FsResult } from "./
 import type { WorkspaceFileSystem, WorkspaceIdentity } from "./contracts/workspace.ts";
 import { mapNativeError } from "./kernel/native-error.ts";
 import { createWorkspaceNamespace, type NativePathIdentity } from "./kernel/namespace.ts";
-import type { NativeFileSystem } from "./contracts/native.ts";
 import { NodeNativeFileSystem } from "./platform/node/native-filesystem.ts";
 import { MutationQueue } from "./platform/node/mutation-queue.ts";
 import { WorkspaceContentService } from "./services/content.ts";
@@ -18,7 +17,7 @@ import { WorkspaceMutationService } from "./services/mutation.ts";
 import { WorkspaceVisibilityService } from "./services/visibility/service.ts";
 
 export interface WorkspaceNativeBridge {
-	readonly root: NativePathIdentity;
+	readonly rootIdentity: NativePathIdentity;
 	getNativeIdentity(ref: ExistingRef | TargetRef): NativePathIdentity | undefined;
 }
 
@@ -41,17 +40,11 @@ export interface WorkspaceFileSystemLease {
 /** 共享可见性缓存和写队列，每次调用绑定独立的取消信号。 */
 export class FileSystemRuntime {
 	private readonly homeDirectory = homedir();
-	private readonly native: NativeFileSystem;
-	private readonly visibility: WorkspaceVisibilityService;
-	private readonly shutdown = new AbortController();
-	private readonly mutationQueue: MutationQueue;
 	readonly platform = process.platform;
-
-	constructor(options: { native?: NativeFileSystem } = {}) {
-		this.mutationQueue = new MutationQueue(this.platform);
-		this.native = options.native ?? new NodeNativeFileSystem();
-		this.visibility = new WorkspaceVisibilityService(this.native, this.platform, path);
-	}
+	private readonly native = new NodeNativeFileSystem();
+	private readonly visibility = new WorkspaceVisibilityService(this.native, this.platform, path);
+	private readonly mutationQueue = new MutationQueue(this.platform);
+	private readonly shutdown = new AbortController();
 
 	async open(options: OpenWorkspaceOptions): Promise<FsResult<WorkspaceFileSystemLease>> {
 		const controller = new AbortController();
@@ -75,14 +68,14 @@ export class FileSystemRuntime {
 				namespace.rootIdentity.canonicalPath, options.policy.visibility, namespace, context,
 			);
 			if (signal.aborted) return runtimeClosed(options.cwd);
-			const metadata = new WorkspaceMetadataService(this.native, namespace.bridge, visibility, context);
+			const metadata = new WorkspaceMetadataService(this.native, namespace, visibility, context);
 			return fsSuccess({
 				filesystem: {
 					identity: namespace.rootIdentity.canonicalPath as WorkspaceIdentity,
 					root: namespace.root,
-					paths: namespace.paths,
+					paths: namespace,
 					metadata,
-					content: new WorkspaceContentService(this.native, namespace.bridge, context),
+					content: new WorkspaceContentService(this.native, namespace, context),
 					visibility,
 					discovery: new WorkspaceDiscoveryService({ native: this.native, namespace, visibility, context }, metadata),
 					mutations: new WorkspaceMutationService({
@@ -91,7 +84,7 @@ export class FileSystemRuntime {
 					}),
 				},
 				context,
-				nativeBridge: { root: namespace.rootIdentity, getNativeIdentity: (ref) => namespace.bridge.getNativeIdentity(ref) },
+				nativeBridge: namespace,
 				get disposed() { return controller.signal.aborted || owner.aborted; },
 				dispose: () => controller.abort(new Error("Workspace filesystem lease is closed.")),
 			});

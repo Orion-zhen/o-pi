@@ -9,7 +9,7 @@ const fixture = useWebSearch();
 describe("websearch 输出", () => {
 	it("配置与查询的域名冲突在请求前返回 INVALID_ARGUMENT", async () => {
 		fixture.config.websearch.exclude_domains = ["example.com"];
-		await expect(fixture.runtime.search({ query: "site:example.com pi" }, { toolCallId: "conflict" }))
+		await expect(fixture.runtime.search({ query: "site:example.com pi" }, {}))
 			.resolves.toMatchObject({ details: { status: "failed", error: { code: "INVALID_ARGUMENT" } } });
 		expect(fixture.fetchImpl).not.toHaveBeenCalled();
 	});
@@ -22,7 +22,7 @@ describe("websearch 输出", () => {
 			{ title, url: "https://example.com/?a=1", snippets: [`\u001b[31m${snippet}\u001b[0m\u0000`] },
 			{ title: "Second", url: "https://example.org/" },
 		] } })));
-		const result = await fixture.runtime.search({ query: "pi docs" }, { toolCallId: "output" });
+		const result = await fixture.runtime.search({ query: "pi docs" }, {});
 		expect(result.details).toMatchObject({ status: "success", providers: ["brave_api"] });
 		expect(result.content).toBe([
 			"<websearch>", `[1] ${"😀 &lt;Title&gt;&amp; ".repeat(50).trim()}`, "https://example.com/?a=1",
@@ -39,7 +39,7 @@ describe("websearch 输出", () => {
 
 	it("HTTP 失败的模型正文不暴露响应内容和尝试记录", async () => {
 		fixture.fetchImpl.mockResolvedValue(httpResponse(503, "private upstream diagnostic"));
-		const result = await fixture.runtime.search({ query: "pi" }, { toolCallId: "failure" });
+		const result = await fixture.runtime.search({ query: "pi" }, {});
 		expect(result.details).toMatchObject({ status: "failed", provider: "brave_api", query: "pi", http_status: 503,
 			duration_ms: expect.any(Number), attempts: [
 				{ provider: "brave_api", role: "primary", status: "failed", duration_ms: expect.any(Number), error: { code: "HTTP_ERROR" }, http_status: 503 },

@@ -13,14 +13,15 @@ export class CompiledPathRuleMatcher {
 	private readonly rules: readonly CompiledRule[];
 
 	constructor(rules: readonly string[], homeDirectory: string, private readonly paths: typeof path.posix) {
-		this.rules = rules.map((rule) => compileRule(rule, homeDirectory, paths));
+		this.rules = rules.map((rule) => compileRule(rule, homeDirectory, paths)).filter(rule => rule.path.length > 0);
 	}
 
 	match(identity: PathIdentity): string | undefined {
 		if (this.rules.length === 0) return undefined;
-		const normalized = normalizeIdentity(identity, this.paths);
+		const display = normalizePath(identity.displayPath, this.paths);
+		const absolute = normalizePath(identity.absolutePath, this.paths);
 		for (const rule of this.rules) {
-			if (rule.path.length > 0 && identityMatchesRule(normalized, rule)) return rule.source;
+			if (matchCandidate(absolute, rule) || (!rule.absolute && matchCandidate(display, rule))) return rule.source;
 		}
 		return undefined;
 	}
@@ -46,33 +47,11 @@ function compileRule(rule: string, homeDirectory: string, paths: typeof path.pos
 	};
 }
 
-interface NormalizedPathIdentity {
-	readonly displayPath: string;
-	readonly absolutePath: string;
-	readonly workspacePath?: string;
-}
-
-function normalizeIdentity(identity: PathIdentity, paths: typeof path.posix): NormalizedPathIdentity {
-	return {
-		displayPath: normalizePath(identity.displayPath, paths),
-		absolutePath: normalizePath(identity.absolutePath, paths),
-		...(identity.workspacePath === undefined ? {} : { workspacePath: normalizePath(identity.workspacePath, paths) }),
-	};
-}
-
-function identityMatchesRule(identity: NormalizedPathIdentity, rule: CompiledRule): boolean {
-	if (rule.absolute) return matchCandidate(identity.absolutePath, rule.path, rule.directory);
-	return matchCandidate(identity.displayPath, rule.path, rule.directory)
-		|| (identity.workspacePath !== undefined && matchCandidate(identity.workspacePath, rule.path, rule.directory))
-		|| matchCandidate(identity.absolutePath, rule.path, rule.directory);
-}
-
-function matchCandidate(candidate: string, rule: string, directory: boolean): boolean {
-	if (rule.length === 0) return false;
-	if (candidate === rule) return true;
-	if (directory && candidate.startsWith(`${rule}/`)) return true;
-	if (candidate.endsWith(`/${rule}`)) return true;
-	return directory && candidate.includes(`/${rule}/`);
+function matchCandidate(candidate: string, { path, directory }: CompiledRule): boolean {
+	if (candidate === path) return true;
+	if (directory && candidate.startsWith(`${path}/`)) return true;
+	if (candidate.endsWith(`/${path}`)) return true;
+	return directory && candidate.includes(`/${path}/`);
 }
 
 /** Win32 的单根路径依赖当前盘符，不能独立标识文件。 */

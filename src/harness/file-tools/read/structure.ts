@@ -1,3 +1,4 @@
+import { touchesRange } from "../../code-index/range-index.ts";
 import { compareCodeUnitNesting } from "../../code-index/units.ts";
 import { codeUnitSymbol } from "../../code-index/unit-context.ts";
 import { hasStructuralRange, structureIssues } from "../../code-index/structure.ts";
@@ -27,7 +28,8 @@ export function readStructureContext(
 		}
 	}
 	const errors = analysis.parseErrors?.filter((error) => error.startLine <= range.endLine && error.endLine >= range.startLine
-		|| analysis.units.some((unit) => unit.startLine <= range.endLine && unit.endLine >= range.startLine && unit.syntax?.errors.includes(error)));
+		|| analysis.units.some(unit => unit.syntax?.hasErrors && unit.startLine <= range.endLine && unit.endLine >= range.startLine
+			&& touchesRange(unit.syntax.range, error)));
 	if (errors !== undefined && errors.length > 0) result.parse_errors = errors;
 	const conflicts = structureIssues(analysis).filter((issue) => issue.kind !== "parse"
 		&& issue.range.startLine <= range.endLine && issue.range.endLine >= range.startLine);

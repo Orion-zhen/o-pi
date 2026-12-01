@@ -37,6 +37,7 @@
 		},
 		"servers": {
 			"type": "object",
+			"maxProperties": 50,
 			"default": {},
 			"patternProperties": {
 				"^[A-Za-z][A-Za-z0-9_-]{0,63}$": {
@@ -63,6 +64,7 @@
 						},
 						"languages": {
 							"type": "object",
+							"minProperties": 1,
 							"patternProperties": {
 								"^\\S{1,128}$": {
 									"anyOf": [
@@ -82,7 +84,7 @@
 						"init": {},
 						"settings": {}
 					},
-					"anyOf": [
+					"oneOf": [
 						{ "required": ["command"] },
 						{ "required": ["tcp"] }
 					]

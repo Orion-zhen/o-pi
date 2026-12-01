@@ -3,13 +3,15 @@ import { expect } from "vitest";
 import {
 	isFailed,
 	type FailedResult,
-	type FileToolError,
 	type ToolOutcome,
 } from "../../../src/harness/file-tools/shared/result.ts";
 
+type ErrorBody = FailedResult["error"];
+export function expectFailure<T, C extends ErrorBody["code"]>(result: ToolOutcome<T>, code: C): FailedResult & { error: { code: C } };
+export function expectFailure<T>(result: ToolOutcome<T>, expected: Partial<ErrorBody>): FailedResult;
 export function expectFailure<T>(
 	result: ToolOutcome<T>,
-	expected: FileToolError["code"] | Partial<FileToolError>,
+	expected: ErrorBody["code"] | Partial<ErrorBody>,
 ): FailedResult {
 	const error = typeof expected === "string" ? { code: expected } : expected;
 	expect(result).toMatchObject({ status: "failed", error });

@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { ApprovalUnit } from "../../types.ts";
+import type { ShellPathTarget } from "../../types.ts";
 import type { PowerShellWord } from "../../../syntax-tree/powershell.ts";
 import { filePath, IncompletePowerShellAnalysis } from "./locations.ts";
 import { choices, guidDirectoryPrefix, type Binding, type Flow, type Scalar } from "./flow.ts";
@@ -8,7 +8,7 @@ import { MAX_STRING_LENGTH } from "./interpolation.ts";
 interface PathResult {
 	output?: Binding;
 	guidOperand?: { index: number; prefix: string };
-	directories?: Extract<ApprovalUnit["target"], { kind: "path" }>[];
+	directories?: ShellPathTarget[];
 }
 
 /** 仅处理普通文件系统路径，不调用提供程序，也不折叠路径段。 */
@@ -49,7 +49,7 @@ export function pathResult(name: string, words: PowerShellWord[], variants: Scal
 	const prefix = guidDirectoryPrefix(operand.source, flow);
 	if (prefix) {
 		const guidPrefix = path.win32.normalize(prefix).replaceAll("\\", "/");
-		return { guidOperand: { index, prefix }, directories: [{ kind: "path", guidPrefix, value: `${guidPrefix}<guid:N>` }] };
+		return { guidOperand: { index, prefix }, directories: [{ kind: "path", shape: { guidPrefix }, value: `${guidPrefix}<guid:N>` }] };
 	}
 	const paths = choices(variants.flatMap(args => flow.positions.map(([cwd]) => filePath(args[index], cwd))));
 	if (paths.every(p => p !== undefined)) return { directories: paths.map(value => ({ kind: "path", value })) };

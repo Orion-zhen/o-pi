@@ -1,9 +1,11 @@
 /** 深度合并 JSON 对象，数组和标量由覆盖值替换。 */
 export function mergeConfigValues(base: unknown, overlay: unknown): unknown {
 	if (!isRecord(base) || !isRecord(overlay)) return structuredClone(overlay);
-	const merged: Record<string, unknown> = structuredClone(base);
-	for (const [key, value] of Object.entries(overlay)) {
-		merged[key] = key in merged ? mergeConfigValues(merged[key], value) : structuredClone(value);
+	const merged = { ...base, ...overlay };
+	for (const key of Object.keys(merged)) {
+		merged[key] = Object.hasOwn(base, key) && Object.hasOwn(overlay, key)
+			? mergeConfigValues(base[key], overlay[key])
+			: structuredClone(merged[key]);
 	}
 	return merged;
 }
@@ -20,6 +22,6 @@ export function equalConfigValues(left: unknown, right: unknown): boolean {
 		&& keys.every((key) => Object.hasOwn(right, key) && equalConfigValues(left[key], right[key]));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

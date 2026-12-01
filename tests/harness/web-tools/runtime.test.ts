@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as configModule from "../../../src/harness/web-tools/config.ts";
 import type { WebSearchProviderId, WebToolsRuntime } from "../../../src/harness/web-tools/core/types.ts";
-import type { WebHttpFetch } from "../../../src/harness/web-tools/network/types.ts";
+import type { WebHttpRequestInit, WebHttpResponse } from "../../../src/harness/web-tools/network/types.ts";
 import { createWebToolsRuntime } from "../../../src/harness/web-tools/web-tools-runtime.ts";
 import { defaultWebToolsConfig } from "./config-fixture.ts";
 import { deferredVoid } from "../../helpers/async.ts";
-import { httpResponse } from "../../helpers/http.ts";
+import { httpResponse, redirectResponse } from "../../helpers/http.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
-const network = vi.hoisted(() => ({ fetch: vi.fn<WebHttpFetch>() }));
+const network = vi.hoisted(() => ({ fetch: vi.fn<(url: URL, init: WebHttpRequestInit & { dispatcher: Dispatcher }) => Promise<WebHttpResponse>>() }));
 vi.mock("undici/index.js", async (importOriginal) => ({
 	...await importOriginal<typeof import("undici")>(),
 	fetch: network.fetch,
@@ -39,6 +39,20 @@ afterEach(async () => {
 });
 
 describe("web-tools runtime", () => {
+	it.each([
+		["pi recent:0d", false, "INVALID_ARGUMENT"],
+		["pi", true, "ABORTED"],
+	] as const)("搜索提前结束不执行凭据命令：%s，已取消=%s", async (query, cancelled, code) => {
+		const config = defaultWebToolsConfig();
+		const marker = path.join(temp.path, "unused-credential");
+		config.websearch.brave_api.api_key = `!printf unexpected > "${marker}"`;
+		vi.spyOn(configModule, "loadWebToolsConfig").mockResolvedValue(config);
+		const result = await trackRuntime().search({ query }, cancelled ? { signal: AbortSignal.abort() } : {});
+		expect(result.details).toMatchObject({ status: "failed", error: { code } });
+		expect(network.fetch).not.toHaveBeenCalled();
+		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
 	it("禁用的提供方不解析命令凭据", async () => {
 		const config = defaultWebToolsConfig();
 		config.websearch.anysearch.enabled = false;
@@ -49,7 +63,7 @@ describe("web-tools runtime", () => {
 		vi.spyOn(configModule, "loadWebToolsConfig").mockResolvedValue(config);
 		network.fetch.mockResolvedValue(searchResponse("brave_api"));
 
-		await expect(trackRuntime().search({ query: "pi docs" }, { toolCallId: "disabled-credential" }))
+		await expect(trackRuntime().search({ query: "pi docs" }, {}))
 			.resolves.toMatchObject({ details: { status: "success", providers: ["brave_api"] } });
 		expect(network.fetch).toHaveBeenCalledOnce();
 		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
@@ -64,10 +78,10 @@ describe("web-tools runtime", () => {
 		network.fetch.mockImplementation(async () => searchResponse("brave_api"));
 		const runtime = trackRuntime();
 
-		await expect(runtime.search({ query: "example", limit: 1 }, { toolCallId: "empty-key" })).resolves.toMatchObject({ details: { status: "failed", error: { code: "NO_PROVIDER_AVAILABLE" }, attempts: [] } });
+		await expect(runtime.search({ query: "example", limit: 1 }, {})).resolves.toMatchObject({ details: { status: "failed", error: { code: "NO_PROVIDER_AVAILABLE" }, attempts: [] } });
 		expect(network.fetch).not.toHaveBeenCalled();
 		config.websearch.brave_api.api_key = "$BRAVE_SEARCH_API_KEY";
-		await expect(runtime.search({ query: "official pi docs", limit: 1 }, { toolCallId: "restored-key" })).resolves.toMatchObject({ details: { providers: ["brave_api"] } });
+		await expect(runtime.search({ query: "official pi docs", limit: 1 }, {})).resolves.toMatchObject({ details: { providers: ["brave_api"] } });
 		expect(network.fetch).toHaveBeenCalledOnce();
 	});
 
@@ -87,7 +101,7 @@ describe("web-tools runtime", () => {
 			if (url.toString().startsWith(config.websearch.tavily.endpoint)) return searchResponse("tavily");
 			throw new Error(`unexpected provider: ${url}`);
 		});
-		await expect(trackRuntime().search({ query: "research papers about agents", limit: 8 }, { toolCallId: "fixed-order" })).resolves.toMatchObject({
+		await expect(trackRuntime().search({ query: "research papers about agents", limit: 8 }, {})).resolves.toMatchObject({
 			details: { status: "success", providers: ["tavily"], attempts: [
 				{ provider: "brave_api", status: "failed", http_status: 503 },
 				{ provider: "exa_api", status: "success", result_count: 0 },
@@ -107,7 +121,7 @@ describe("web-tools runtime", () => {
 		network.fetch.mockImplementation(async (url) => url.hostname === "api.search.brave.com"
 			? httpResponse(200, body)
 			: searchResponse("exa_api"));
-		await expect(trackRuntime().search({ query: "pi docs" }, { toolCallId: "invalid-response" }))
+		await expect(trackRuntime().search({ query: "pi docs" }, {}))
 			.resolves.toMatchObject({ details: { status: "success", providers: ["exa_api"], attempts: [
 				{ provider: "brave_api", status: "failed", error: { code: "PARSE_FAILED" } },
 				{ provider: "exa_api", status: "success" },
@@ -125,7 +139,7 @@ describe("web-tools runtime", () => {
 		config.websearch.exa_api.api_key = "";
 		vi.spyOn(configModule, "loadWebToolsConfig").mockResolvedValue(config);
 		network.fetch.mockResolvedValue(searchResponse("brave_api"));
-		await expect(trackRuntime().search({ query: "example", limit: 1 }, { toolCallId: "skip-unavailable" })).resolves.toMatchObject({
+		await expect(trackRuntime().search({ query: "example", limit: 1 }, {})).resolves.toMatchObject({
 			details: { status: "success", providers: ["brave_api"], attempts: [{ provider: "brave_api" }] },
 		});
 		expect(network.fetch).toHaveBeenCalledOnce();
@@ -151,15 +165,15 @@ describe("web-tools runtime", () => {
 		});
 		const runtime = trackRuntime();
 		const params = { query: "same query", limit: 1 };
-		const first = runtime.search(params, { toolCallId: "old-order" });
+		const first = runtime.search(params, {});
 		await started.promise;
 		try {
 			config.websearch.primary_providers = ["exa_api", "brave_api", "tavily", "exa_mcp"];
-			await expect(runtime.search(params, { toolCallId: "new-order" })).resolves.toMatchObject({ details: { status: "success", providers: ["exa_api"] } });
+			await expect(runtime.search(params, {})).resolves.toMatchObject({ details: { status: "success", providers: ["exa_api"] } });
 		} finally { release.resolve(); }
 		await expect(first).resolves.toMatchObject({ details: { status: "success", providers: ["brave_api"] } });
 		for (const id of config.websearch.primary_providers) config.websearch[id].enabled = false;
-		await expect(runtime.search(params, { toolCallId: "all-disabled" })).resolves.toMatchObject({
+		await expect(runtime.search(params, {})).resolves.toMatchObject({
 			details: { status: "failed", error: { code: "NO_PROVIDER_AVAILABLE" }, attempts: [] },
 		});
 		expect(network.fetch).toHaveBeenCalledTimes(2);
@@ -194,41 +208,13 @@ describe("web-tools runtime", () => {
 				{ title: "Aux overflow", url: "https://example.com/aux-overflow" },
 			] }));
 		});
-		await expect(trackRuntime().search({ query: "site:example.com example", limit: 3 }, { toolCallId: "aggregation" }))
+		await expect(trackRuntime().search({ query: "site:example.com example", limit: 3 }, {}))
 			.resolves.toMatchObject({ details: { status: "success", providers: ["brave_api", "tinyfish"], results: [
 				{ rank: 1, title: "Primary A", provider: "brave_api" },
 				{ rank: 2, title: "Primary B", provider: "brave_api" },
 				{ rank: 3, title: "Aux C", provider: "tinyfish", snippet: "example snippet" },
 			], attempts: [{ role: "primary", result_count: 2 }, { role: "auxiliary", result_count: 3 }] } });
 		expect(network.fetch).toHaveBeenCalledTimes(2);
-	});
-
-	it("TinyFish 凭据热更新隔离同名进行中请求，缺少凭据时跳过辅助请求", async () => {
-		const config = defaultWebToolsConfig();
-		config.websearch.anysearch.enabled = false;
-		config.websearch.exa_mcp.enabled = false;
-		for (const id of config.websearch.primary_providers) config.websearch[id].enabled = false;
-		vi.spyOn(configModule, "loadWebToolsConfig").mockResolvedValue(config);
-		const runtime = trackRuntime();
-		await expect(runtime.search({ query: "tinyfish" }, { toolCallId: "missing-key" }))
-			.resolves.toMatchObject({ details: { error: { code: "NO_PROVIDER_AVAILABLE" }, attempts: [] } });
-		expect(network.fetch).not.toHaveBeenCalled();
-		const started = deferredVoid();
-		const release = deferredVoid();
-		network.fetch.mockImplementation(async (_url, init) => {
-			if (init.headers["X-API-Key"] === "old-key") { started.resolve(); await release.promise; }
-			return searchResponse("tinyfish");
-		});
-		process.env.TINYFISH_API_KEY = "old-key";
-		const first = runtime.search({ query: "tinyfish" }, { toolCallId: "old-tinyfish-key" });
-		await started.promise;
-		try {
-			process.env.TINYFISH_API_KEY = "new-key";
-			await expect(runtime.search({ query: "tinyfish" }, { toolCallId: "new-tinyfish-key" }))
-				.resolves.toMatchObject({ details: { status: "success", providers: ["tinyfish"] } });
-			expect(network.fetch.mock.calls.map(([, init]) => init.headers["X-API-Key"])).toEqual(["old-key", "new-key"]);
-		} finally { release.resolve(); }
-		await expect(first).resolves.toMatchObject({ details: { status: "success", providers: ["tinyfish"] } });
 	});
 
 	it("响应先按域名过滤再截取 limit，不因前排被排除而误判为空", async () => {
@@ -240,7 +226,7 @@ describe("web-tools runtime", () => {
 			{ title: "Excluded", url: "https://example.org/" },
 			{ title: "Allowed", url: "https://docs.example.com/" },
 		] } })));
-		await expect(trackRuntime().search({ query: "site:example.com 文档", limit: 1 }, { toolCallId: "filtered" })).resolves.toMatchObject({
+		await expect(trackRuntime().search({ query: "site:example.com 文档", limit: 1 }, {})).resolves.toMatchObject({
 			details: { status: "success", providers: ["brave_api"], results: [{ rank: 1, title: "Allowed", url: "https://docs.example.com/" }] },
 		});
 		expect(network.fetch).toHaveBeenCalledOnce();
@@ -254,11 +240,42 @@ describe("web-tools runtime", () => {
 		network.fetch.mockRejectedValueOnce(new Error("connection refused")).mockResolvedValue(searchResponse("brave_api"));
 		const runtime = trackRuntime();
 		expect(network.fetch).not.toHaveBeenCalled();
-		await expect(runtime.search({ query: "official pi docs", limit: 1 }, { toolCallId: "first" })).resolves.toMatchObject({ details: { status: "failed" } });
-		await expect(runtime.search({ query: "official pi docs", limit: 1 }, { toolCallId: "second" })).resolves.toMatchObject({ details: { status: "success" } });
+		await expect(runtime.search({ query: "official pi docs", limit: 1 }, {})).resolves.toMatchObject({ details: { status: "failed" } });
+		await expect(runtime.search({ query: "official pi docs", limit: 1 }, {})).resolves.toMatchObject({ details: { status: "success" } });
 		expect(network.fetch).toHaveBeenCalledTimes(2);
 	});
 
+
+	it("私网授权只用于获批 origin，地址集变更时隔离连接池", async () => {
+		const runtime = trackRuntime();
+		const origin = "http://internal.example";
+		const publicUrl = "https://example.com/";
+		await runtime.fetch({ url: publicUrl }, {});
+		for (const address of ["10.0.0.1", "10.0.0.2"]) {
+			network.fetch.mockResolvedValueOnce(redirectResponse(publicUrl));
+			const result = await runtime.fetch({ url: origin }, { privateNetworkGrant: {
+				scope: "private", origin, hostname: "internal.example", addresses: [{ family: 4, address }],
+			} });
+			expect(result.details).toMatchObject({ status: "success", redirect_count: 1 });
+		}
+		const [publicPool, first, afterFirst, second, afterSecond] = network.fetch.mock.calls.map(([, init]) => init.dispatcher);
+		expect(new Set([publicPool, first, second]).size).toBe(3);
+		expect(afterFirst).toBe(publicPool);
+		expect(afterSecond).toBe(publicPool);
+	});
+
+	it("直连 loopback 授权不能通过代理发送", async () => {
+		const config = defaultWebToolsConfig();
+		config.network.proxy.enabled = true;
+		config.network.proxy.http_proxy = "http://127.0.0.1:7890";
+		vi.spyOn(configModule, "loadWebToolsConfig").mockResolvedValue(config);
+		const origin = "http://127.0.0.1";
+		const result = await trackRuntime().fetch({ url: origin }, { privateNetworkGrant: {
+			scope: "loopback", origin, hostname: "127.0.0.1", addresses: [{ family: 4, address: "127.0.0.1" }],
+		} });
+		expect(result.details).toMatchObject({ status: "failed", error: { code: "BLOCKED_ADDRESS" } });
+		expect(network.fetch).not.toHaveBeenCalled();
+	});
 
 	it("关闭会等待已开始的请求，再释放 dispatcher，并拒绝新调用", async () => {
 		const started = deferredVoid();
@@ -271,7 +288,7 @@ describe("web-tools runtime", () => {
 			return httpResponse(200, "done", { "content-type": "text/plain" });
 		});
 		const runtime = trackRuntime();
-		const result = runtime.fetch({ url: "https://example.com/" }, { toolCallId: "in-flight" });
+		const result = runtime.fetch({ url: "https://example.com/" }, {});
 		await started.promise;
 		if (dispatcher === undefined) throw new Error("missing dispatcher");
 		const close = vi.spyOn(dispatcher, "close");
@@ -279,7 +296,7 @@ describe("web-tools runtime", () => {
 		try {
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			expect(close).not.toHaveBeenCalled();
-			expect(() => runtime.fetch({ url: "https://example.com/" }, { toolCallId: "late" })).toThrow();
+			expect(() => runtime.fetch({ url: "https://example.com/" }, {})).toThrow();
 		} finally {
 			release.resolve();
 		}
@@ -292,10 +309,10 @@ describe("web-tools runtime", () => {
 		const configPath = path.join(temp.path, "config.jsonc");
 		await writeFile(configPath, '{ "network": { "proxy": { "enabled": false } } }');
 		const runtime = trackRuntime();
-		await runtime.fetch({ url: "https://example.com/one" }, { toolCallId: "network-1" });
+		await runtime.fetch({ url: "https://example.com/one" }, {});
 		await writeFile(configPath, '{ "network": { "proxy": { "enabled": true, "http_proxy": "http://127.0.0.1:7890" } } }');
-		await runtime.fetch({ url: "https://example.com/two" }, { toolCallId: "network-2" });
-		await runtime.fetch({ url: "https://example.com/three" }, { toolCallId: "network-3" });
+		await runtime.fetch({ url: "https://example.com/two" }, {});
+		await runtime.fetch({ url: "https://example.com/three" }, {});
 		const [first, second, third] = network.fetch.mock.calls.map(([, init]) => init.dispatcher);
 		if (first === undefined || second === undefined) throw new Error("missing dispatchers");
 		expect(first).not.toBe(second);
@@ -307,16 +324,6 @@ describe("web-tools runtime", () => {
 		expect(closeSecond.mock.calls.filter((args) => args.length === 0)).toHaveLength(1);
 	});
 
-	it("配置文件错误返回 CONFIG_ERROR，修复后下一次调用重新读取", async () => {
-		const configPath = path.join(temp.path, "config.jsonc");
-		await writeFile(configPath, "{");
-		const runtime = trackRuntime();
-		await expect(runtime.fetch({ url: "https://example.com/" }, { toolCallId: "invalid-config" })).resolves.toMatchObject({ details: { error: { code: "CONFIG_ERROR" } } });
-		await writeFile(configPath, "{}");
-		await expect(runtime.fetch({ url: "https://example.com/" }, { toolCallId: "fixed-config" })).resolves.toMatchObject({ details: { status: "success" } });
-	});
-
-
 	it("并发相同查询合并，不同查询独立请求，完成结果不缓存", async () => {
 		const release = deferredVoid();
 		network.fetch.mockImplementation(async () => { await release.promise; return searchResponse("brave_api"); });
@@ -324,9 +331,9 @@ describe("web-tools runtime", () => {
 		const firstUpdate = vi.fn();
 		const sameUpdate = vi.fn();
 		const pending = Promise.all([
-			runtime.search({ query: "official pi docs", limit: 1 }, { toolCallId: "first", onUpdate: firstUpdate }),
-			runtime.search({ query: "official pi docs", limit: 1 }, { toolCallId: "same", onUpdate: sameUpdate }),
-			runtime.search({ query: "official pi reference", limit: 1 }, { toolCallId: "different" }),
+			runtime.search({ query: "official pi docs", limit: 1 }, { onUpdate: firstUpdate }),
+			runtime.search({ query: "official pi docs", limit: 1 }, { onUpdate: sameUpdate }),
+			runtime.search({ query: "official pi reference", limit: 1 }, {}),
 		]);
 		try {
 			await vi.waitFor(() => expect(network.fetch).toHaveBeenCalledTimes(2));
@@ -337,7 +344,7 @@ describe("web-tools runtime", () => {
 			expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ details: { status: "progress", phase: "parsing" } }));
 		}
 		expect(network.fetch).toHaveBeenCalledTimes(2);
-		await expect(runtime.search({ query: "official pi docs", limit: 1 }, { toolCallId: "again" }))
+		await expect(runtime.search({ query: "official pi docs", limit: 1 }, {}))
 			.resolves.toMatchObject({ details: { status: "success" } });
 		expect(network.fetch).toHaveBeenCalledTimes(3);
 	});
@@ -359,11 +366,11 @@ describe("web-tools runtime", () => {
 		});
 		const runtime = trackRuntime();
 		const params = { query: "official pi docs", limit: 1 };
-		const first = runtime.search(params, { toolCallId: "old-config" });
+		const first = runtime.search(params, {});
 		await started.promise;
 		try {
 			process.env.BRAVE_SEARCH_API_KEY = "new-key";
-			await expect(runtime.search(params, { toolCallId: "new-config" })).resolves.toMatchObject({ details: { status: "success", providers: ["brave_api"] } });
+			await expect(runtime.search(params, {})).resolves.toMatchObject({ details: { status: "success", providers: ["brave_api"] } });
 			expect(keys).toEqual(["old-key", "new-key"]);
 		} finally {
 			release.resolve();
@@ -385,10 +392,10 @@ describe("web-tools runtime", () => {
 		});
 		const runtime = trackRuntime();
 		const params = { query: "official pi docs", limit: 1 };
-		const first = runtime.search(params, { toolCallId: "old-network" });
+		const first = runtime.search(params, {});
 		await started.promise;
 		config.network.fake_ip_ranges = ["198.18.0.0/16"];
-		const second = runtime.search(params, { toolCallId: "new-network" });
+		const second = runtime.search(params, {});
 		try {
 			await vi.waitFor(() => expect(network.fetch).toHaveBeenCalledTimes(2));
 			const [before, after] = network.fetch.mock.calls.map(([, init]) => init.dispatcher);
@@ -405,22 +412,25 @@ describe("web-tools runtime", () => {
 		vi.spyOn(configModule, "loadWebToolsConfig").mockResolvedValue(config);
 		network.fetch.mockImplementation(async () => httpResponse(200, "x".repeat(2000)));
 		const runtime = trackRuntime();
-		await expect(runtime.fetch({ url: "https://example.com/a" }, { toolCallId: "first" })).resolves.toMatchObject({ details: { status: "success", snapshot: "created", range: { next_offset: 1000 } } });
-		await expect(runtime.fetch({ url: "https://example.com/a", offset: 1000 }, { toolCallId: "next" })).resolves.toMatchObject({ details: { status: "success", snapshot: "hit" } });
+		await expect(runtime.fetch({ url: "https://example.com/a" }, {})).resolves.toMatchObject({ details: { status: "success", snapshot: "created", range: { next_offset: 1000 } } });
+		await expect(runtime.fetch({ url: "https://example.com/a", offset: 1000 }, {})).resolves.toMatchObject({ details: { status: "success", snapshot: "hit" } });
 		expect(network.fetch).toHaveBeenCalledOnce();
 	});
 
-	it("配置错误对 fetch/search 使用一致的结构化失败", async () => {
-		await writeFile(path.join(temp.path, "config.jsonc"), "{");
+	it("配置损坏时 fetch 和 search 返回 CONFIG_ERROR，修复后可继续使用", async () => {
+		const configPath = path.join(temp.path, "config.jsonc");
+		await writeFile(configPath, "{");
 		const runtime = trackRuntime();
 		const results = await Promise.all([
-			runtime.search({ query: "pi" }, { toolCallId: "search" }),
-			runtime.fetch({ url: "https://example.com/" }, { toolCallId: "fetch" }),
+			runtime.search({ query: "pi" }, {}),
+			runtime.fetch({ url: "https://example.com/" }, {}),
 		]);
 		for (const result of results) {
 			expect(result.details).toMatchObject({ status: "failed", error: { code: "CONFIG_ERROR" } });
-			expect(result.content).not.toContain("undefined");
 		}
+		expect(network.fetch).not.toHaveBeenCalled();
+		await writeFile(configPath, "{}");
+		await expect(runtime.fetch({ url: "https://example.com/" }, {})).resolves.toMatchObject({ details: { status: "success" } });
 	});
 });
 

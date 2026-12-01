@@ -30,7 +30,7 @@ export interface FileToolsInvocation {
 
 /** 管理文件系统、调用租约和会话观测。 */
 export class FileToolsHost {
-	constructor(private readonly filesystem = new FileSystemRuntime()) {}
+	private readonly filesystem = new FileSystemRuntime();
 	private readonly sessions = new Map<string, ObservationStore>();
 	protected disposed = false;
 

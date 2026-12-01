@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { replaceConfigFile } from "../../../harness/config/file.ts";
 import { isNotFound } from "../../../harness/config/loader.ts";
-import { sshProgram } from "../../../harness/ssh/program.ts";
+import { sshProgram } from "../../../harness/remote-workspaces/connections/ssh/launch.ts";
 
 const run = promisify(execFile);
 const configPath = () => path.join(userInfo().homedir, ".ssh", "config");

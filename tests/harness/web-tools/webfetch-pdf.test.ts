@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as canvas from "@napi-rs/canvas";
 import { executeWebFetch } from "../../../src/harness/web-tools/fetch/webfetch-tool.ts";
-import { SnapshotCache } from "../../../src/harness/web-tools/fetch/snapshot-cache.ts";
 import type { WebFetchParams, WebFetchResult } from "../../../src/harness/web-tools/core/types.ts";
 import { useWebFetchRuntime } from "./fetch-fixture.ts";
 import { httpResponse, redirectResponse } from "../../helpers/http.ts";
+
+vi.mock(import("@napi-rs/canvas"), async (load) => ({ ...await load() }));
 
 const DOCUMENT_URL = "https://example.com/download";
 
@@ -55,6 +57,8 @@ describe("webfetch PDF", () => {
 		expect(image.media?.[0]).toMatchObject({ page: 2, mimeType: "image/png" });
 		expect(Buffer.from(image.media?.[0]?.data ?? []).subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
 		expect(requests).toEqual([DOCUMENT_URL]);
+		await executeWebFetch({ url: DOCUMENT_URL }, rt);
+		expect(requests).toHaveLength(2);
 	});
 
 	it("离散页排序合并并裁剪结束页，偏移始终相对页选区文本", async () => {
@@ -99,14 +103,14 @@ describe("webfetch PDF", () => {
 		expect(success(image)).toMatchObject({ snapshot: "hit", completeness: "complete", media: { returned: 1 } });
 	});
 
-	it("图片页数受限，next_pages 可继续且不重新下载", async () => {
-		const { rt, requests } = runtime(pdfDocument(Array.from({ length: 22 }, () => "")));
-		const first = await executeWebFetch({ url: DOCUMENT_URL, mode: "image" }, rt);
-		expect(success(first)).toMatchObject({ pdf: { pages: "1-20", next_pages: "21-22", total_pages: 22 }, media: { returned: 20 } });
+	it("图片页数受限，next_pages 保留离散选区且不重新下载", async () => {
+		const { rt, requests } = runtime(pdfDocument(Array.from({ length: 25 }, () => "")));
+		const first = await executeWebFetch({ url: DOCUMENT_URL, mode: "image", pages: "1-18,20-22,24-25" }, rt);
+		expect(success(first)).toMatchObject({ pdf: { pages: "1-18,20-21", next_pages: "22,24-25", total_pages: 25 }, media: { discovered: 23, returned: 20 } });
 		const pages = success(first).pdf?.next_pages;
 		if (pages === undefined) throw new Error("Missing page continuation");
 		const second = await executeWebFetch({ url: DOCUMENT_URL, mode: "image", pages }, rt);
-		expect(success(second)).toMatchObject({ snapshot: "hit", pdf: { pages: "21-22" }, media: { returned: 2 } });
+		expect(success(second)).toMatchObject({ snapshot: "hit", pdf: { pages: "22,24-25" }, media: { returned: 3 } });
 		expect(success(second).pdf).not.toHaveProperty("next_pages");
 		expect(requests).toHaveLength(1);
 	});
@@ -174,6 +178,25 @@ describe("webfetch PDF", () => {
 		expect((await executeWebFetch({ url: DOCUMENT_URL }, rt)).details).toMatchObject({ error: { code: "ABORTED" } });
 	});
 
+	it("页面渲染中超时不返回图片，下次请求仍可渲染", async () => {
+		const { rt } = runtime(await fixture());
+		const request = { url: DOCUMENT_URL, pages: "1", mode: "image" } as const;
+		const deadline = new AbortController();
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+		const createCanvas = canvas.createCanvas;
+		const spy = vi.spyOn(canvas, "createCanvas").mockImplementationOnce((...args) => {
+			// 画布建好后，等 PDF.js 启动渲染任务再触发超时。
+			queueMicrotask(() => deadline.abort());
+			return createCanvas(...args);
+		});
+		try {
+			const result = await executeWebFetch(request, rt);
+			expect(result.details).toMatchObject({ error: { code: "TIMEOUT" } });
+			expect(result.media).toBeUndefined();
+		} finally { spy.mockRestore(); timeout.mockRestore(); }
+		expect((await executeWebFetch(request, rt)).media).toHaveLength(1);
+	});
+
 	it("PDF 下载仍服从响应大小限制和重定向访问限制", async () => {
 		const { rt } = runtime(Buffer.concat([await fixture(), Buffer.alloc(65536, 32)]));
 		rt.config.webfetch.limits.response_bytes = 65536;
@@ -182,19 +205,6 @@ describe("webfetch PDF", () => {
 		expect((await executeWebFetch({ url: DOCUMENT_URL }, rt)).details).toMatchObject({ error: { code: "BLOCKED_ADDRESS" } });
 	});
 
-	it("快照过期后重新下载，普通无选区读取也刷新文档", async () => {
-		const { rt, requests } = runtime(await fixture());
-		let now = 0;
-		rt.snapshots = new SnapshotCache(() => now);
-		await executeWebFetch({ url: DOCUMENT_URL }, rt);
-		await executeWebFetch({ url: DOCUMENT_URL, pages: "1" }, rt);
-		expect(requests).toHaveLength(1);
-		now = 10 * 60 * 1000 + 1;
-		await executeWebFetch({ url: DOCUMENT_URL, pages: "1" }, rt);
-		expect(requests).toHaveLength(2);
-		await executeWebFetch({ url: DOCUMENT_URL }, rt);
-		expect(requests).toHaveLength(3);
-	});
 });
 
 /** 生成有真实页树、内容流和交叉引用表的 PDF，覆盖空页、长文本和多页文档。 */

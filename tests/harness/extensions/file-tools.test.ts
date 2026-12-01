@@ -5,7 +5,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
 import { lspManager } from "../../../src/harness/lsp/index.ts";
 import { registerExtension } from "../../helpers/extension.ts";
-import { createProtocolServer, diagnostic, send, useTransportFixture, writeConfig } from "../lsp/transport/fixtures.ts";
+import { createProtocolServer, diagnostic, send, tcpServer, useTransportFixture, writeConfig } from "../lsp/transport/fixtures.ts";
 import { executeTool, localFileTools, textResult } from "../file-tools/extension-fixture.ts";
 
 const transport = useTransportFixture();
@@ -75,7 +75,7 @@ it("同一批次多次写入同一文件时共享最终内容的诊断", async (
 			"textDocument/diagnostic": (message, socket) => send(socket, { id: message.id, result: { kind: "full", items: [diagnostic(openedText ?? "not opened", 0)] } }),
 		},
 	});
-	await writeConfig(transport, { type: "tcp", host: "127.0.0.1", port: server.port });
+	await writeConfig(transport, { servers: { tcp: tcpServer(server) } });
 	transport.manager = lspManager;
 	try {
 		const write = registered.find(tool => tool.name === "write");

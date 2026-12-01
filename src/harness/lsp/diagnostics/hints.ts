@@ -1,6 +1,6 @@
-import { CodeAction, CodeActionRequest, type Diagnostic, type TextEdit } from "vscode-languageserver-protocol";
+import { CodeAction, CodeActionRequest, TextEdit, type Diagnostic } from "vscode-languageserver-protocol";
 import type { LspFeatureSession } from "../protocol/features.ts";
-import type { LspErrorDiagnostic, LspRequestOptions } from "../types.ts";
+import type { LspErrorDiagnostic } from "../types.ts";
 
 /** 只展示唯一、已解析、单文件 quickfix 的标题，不执行编辑或命令。 */
 export async function diagnosticHints(
@@ -8,11 +8,11 @@ export async function diagnosticHints(
 	uri: string,
 	diagnostics: readonly Diagnostic[],
 	errors: readonly LspErrorDiagnostic[],
-	options: Required<Pick<LspRequestOptions, "signal" | "timeoutMs">>,
+	deadline: number,
+	signal: AbortSignal,
 ): Promise<readonly (string | undefined)[]> {
 	const provider = session.capabilities().codeActionProvider;
 	if (provider === undefined || provider === false) return [];
-	const deadline = Date.now() + options.timeoutMs;
 	const hints: Array<string | undefined> = [];
 	let requested = 0;
 	for (const [index, item] of errors.entries()) {
@@ -21,14 +21,15 @@ export async function diagnosticHints(
 		const diagnostic = matching[0];
 		const timeoutMs = deadline - Date.now();
 		if (diagnostic === undefined) continue;
-		if (requested >= 3 || timeoutMs <= 0 || options.signal.aborted) break;
+		if (requested >= 3 || timeoutMs <= 0 || signal.aborted) break;
 		requested += 1;
 		const actions = await session.request(CodeActionRequest.type, {
 			textDocument: { uri }, range: diagnostic.range,
 			context: { diagnostics: matching, only: ["quickfix"] },
-		}, { ...options, timeoutMs });
-		const candidates = (actions.status === "ok" ? actions.value ?? [] : []).flatMap((action) => {
-			if (!CodeAction.is(action) || action.disabled !== undefined || action.command !== undefined
+		}, { signal, timeoutMs });
+		if (actions.status !== "ok" || !Array.isArray(actions.value)) continue;
+		const candidates = actions.value.flatMap((action) => {
+			if (!isCodeAction(action) || action.disabled !== undefined || action.command !== undefined
 				|| !(action.kind === "quickfix" || action.kind?.startsWith("quickfix.") === true)
 				|| !simpleEdit(action, uri)) return [];
 			const title = action.title.replace(/\s+/gu, " ").trim();
@@ -39,21 +40,32 @@ export async function diagnosticHints(
 	return hints;
 }
 
-function simpleEdit(action: CodeAction, uri: string): boolean {
-	const edit = action.edit;
-	if (edit === undefined) return false;
-	const edits: TextEdit[] = [];
-	for (const [target, changes] of Object.entries(edit.changes ?? {})) {
-		if (target !== uri) return false;
-		edits.push(...changes);
+function isCodeAction(value: unknown): value is CodeAction {
+	// 协议库检查 documentChanges 时可能抛错，而不是返回 false。
+	try {
+		return CodeAction.is(value);
+	} catch (error) {
+		if (error instanceof TypeError) return false;
+		throw error;
 	}
-	for (const change of edit.documentChanges ?? []) {
-		if (!("textDocument" in change) || change.textDocument.uri !== uri) return false;
-		for (const textEdit of change.edits) {
-			if (!("newText" in textEdit)) return false;
-			edits.push(textEdit);
+}
+
+function simpleEdit({ edit }: CodeAction, uri: string): boolean {
+	if (!edit) return false;
+	let count = 0;
+	function accept(edits: unknown): boolean {
+		if (!Array.isArray(edits)) return false;
+		count += edits.length;
+		return count <= 4 && edits.every(value => TextEdit.is(value) && value.newText.length <= 2048);
+	}
+	if (edit.changes !== undefined) {
+		if (typeof edit.changes !== "object" || edit.changes === null || Array.isArray(edit.changes)) return false;
+		for (const [target, edits] of Object.entries(edit.changes)) {
+			if (target !== uri || !accept(edits)) return false;
 		}
 	}
-	return edits.length > 0 && edits.length <= 4
-		&& edits.every((value) => value.newText.length <= 2048);
+	for (const change of edit.documentChanges ?? []) {
+		if ("kind" in change || change.textDocument.uri !== uri || !accept(change.edits)) return false;
+	}
+	return count > 0;
 }

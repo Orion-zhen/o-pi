@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SessionApprovalStore } from "../approval/rules/store.ts";
 import type { ToolTelemetrySink } from "./register-tool.ts";
 import type { FileRoutes } from "../file-tools/pi/routes.ts";
-import type { SkillSite } from "../skill-context/resources.ts";
+import type { ShellSkillSite } from "../shell-tools/skill-resource.ts";
 import { createShellCalls, type ShellWorkspace } from "../shell-tools/prepare.ts";
 import { bindFileWorkspace, type FileWorkspace } from "../file-tools/pi/workspace.ts";
 import { registerLspCommands, type LspCommands } from "../lsp/adapters/commands.ts";
@@ -23,7 +23,7 @@ export interface WorkspaceTools extends ApprovalWorkspace {
 export function bindWorkspaceTools(routes: FileRoutes, lsp: LspCommands, prepare: ShellWorkspace["prepare"],
 	project?: ProjectSkillIndex): WorkspaceTools {
 	const site = routes.workspace.location;
-	const skills: SkillSite = {
+	const skills: ShellSkillSite = {
 		paths: site.paths, realpathExisting: site.realpathExisting,
 		denial(source, trusted) {
 			const owner = routes.skillSite(source, trusted);

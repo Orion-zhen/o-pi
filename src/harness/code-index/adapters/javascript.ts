@@ -1,10 +1,10 @@
-import { firstNamedChildText, functionUnit, nameField, rawUnit } from "./shared.ts";
+import { functionUnit, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor } from "./types.ts";
 
 const TS_UNIT_KINDS = new Set([
 	"function_declaration", "method_definition", "method_signature", "class_declaration",
-	"interface_declaration", "type_alias_declaration", "enum_declaration", "variable_declaration", "variable_declarator",
+	"interface_declaration", "type_alias_declaration", "enum_declaration", "variable_declarator",
 ]);
 const FUNCTION_EXPRESSIONS = new Set(["arrow_function", "function_expression", "generator_function"]);
 
@@ -19,20 +19,17 @@ export const javascriptExtractor: LanguageExtractor = {
 		if (!TS_UNIT_KINDS.has(node.type) && !property) return undefined;
 		const value = node.childForFieldName("value");
 		if (property && (value === null || !FUNCTION_EXPRESSIONS.has(value.type))) return undefined;
-		const name = nameField(node) ?? firstNamedChildText(node, ["identifier", "property_identifier", "type_identifier"]);
-		if (name === undefined) return undefined;
+		const nameField = node.type === "pair" ? "key" : node.type === "field_definition" ? "property" : "name";
+		const name = node.childForFieldName(nameField);
+		if (name === null || (nameField !== "name" && name.type !== "property_identifier")) return undefined;
 		const kind = normalizeTsKind(node.type);
 		const callable = value !== null && FUNCTION_EXPRESSIONS.has(value.type) ? value
 			: kind === "function" || kind === "method" ? node : undefined;
-		const declaredName = node.childForFieldName("name");
-		const nameNode = declaredName?.text === name ? declaredName
-			: node.namedChildren.find((child) => child.text === name && /identifier|name/u.test(child.type));
 		return rawUnit(node, kind, name, scope, {
 			range: node.parent?.type === "export_statement" ? node.parent : node,
-			...(nameNode === undefined ? {} : { name: nameNode }),
-			body: (callable ?? node).childForFieldName("body") ?? node.childForFieldName("type")?.childForFieldName("body"),
+			body: (callable ?? node).childForFieldName("body"),
 			...(callable === undefined ? {} : { callable }),
-			...(callable === undefined || callable.id === node.id || nameField(callable) !== undefined ? {} : { ownedCallable: callable.id }),
+			...(callable === undefined || callable.id === node.id || callable.childForFieldName("name") !== null ? {} : { skipCallable: true }),
 		});
 	},
 	call(node) {
@@ -44,7 +41,7 @@ export const javascriptExtractor: LanguageExtractor = {
 	},
 	childScope(node, unit, current) {
 		if (node.childForFieldName("value")?.type === "object") {
-			const name = nameField(node) ?? node.childForFieldName("key")?.text;
+			const name = (node.childForFieldName("name") ?? node.childForFieldName("key"))?.text;
 			if (name !== undefined) return current === undefined ? name : `${current}.${name}`;
 		}
 		return unit?.kind === "class" || unit?.kind === "interface" ? unit.qualifiedName : undefined;

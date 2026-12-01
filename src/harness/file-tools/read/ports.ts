@@ -8,8 +8,7 @@ export interface ReadStructureSource {
 		readonly startLine: number;
 		readonly endLine: number;
 		readonly partial: boolean;
-		readonly truncated: boolean;
-		readonly signal?: AbortSignal;
+		readonly signal: AbortSignal;
 	}): Promise<ReadStructureContext | undefined>;
 }
 
@@ -19,15 +18,4 @@ export interface ProcessedInlineImage {
 	readonly hints: readonly string[];
 }
 
-export type InlineImageProcessResult =
-	| { readonly ok: true; readonly value: ProcessedInlineImage }
-	| { readonly ok: false; readonly reason: "conversion"; readonly mimeType: string };
-
-export interface InlineImageProcessor {
-	process(input: {
-		readonly bytes: Uint8Array;
-		readonly mimeType: string;
-		readonly path: string;
-		readonly signal?: AbortSignal;
-	}): Promise<InlineImageProcessResult>;
-}
+export type ProcessInlineImage = (bytes: Uint8Array, mimeType: string, signal: AbortSignal) => Promise<ProcessedInlineImage | undefined>;

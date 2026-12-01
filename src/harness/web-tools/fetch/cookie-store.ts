@@ -28,11 +28,7 @@ export class NetscapeCookieStore implements CookieStore {
 		const loaded = await this.load();
 		if ("status" in loaded) return loaded;
 		for (const header of setCookieHeaders) {
-			try {
-				await loaded.jar.setCookie(header, url.toString(), { ignoreError: true, http: true });
-			} catch {
-				// 单个 Set-Cookie 格式不合规时忽略；远端响应不能使已有登录态整体失效。
-			}
+			await loaded.jar.setCookie(header, url.href, { ignoreError: true, http: true });
 		}
 		return undefined;
 	}
@@ -94,24 +90,17 @@ export class NetscapeCookieStore implements CookieStore {
 	}
 }
 
+function hasCookieFields(fields: string[]): fields is [string, string, string, string, string, string, string] {
+	return fields.length === 7;
+}
+
 function parseNetscapeCookieLine(line: string): { cookie: Cookie; url: string } | undefined {
 	if (line.trim() === "" || (line.startsWith("#") && !line.startsWith("#HttpOnly_"))) return undefined;
 	const httpOnly = line.startsWith("#HttpOnly_");
 	const normalizedLine = httpOnly ? line.slice("#HttpOnly_".length) : line;
 	const fields = normalizedLine.split("\t");
-	if (fields.length !== 7) return undefined;
+	if (!hasCookieFields(fields)) return undefined;
 	const [domainField, includeSubdomains, rawPath, secureField, expiresField, name, value] = fields;
-	if (
-		domainField === undefined ||
-		includeSubdomains === undefined ||
-		rawPath === undefined ||
-		secureField === undefined ||
-		expiresField === undefined ||
-		name === undefined ||
-		value === undefined
-	) {
-		return undefined;
-	}
 	const includeSubs = includeSubdomains.toUpperCase() === "TRUE";
 	const secure = secureField.toUpperCase() === "TRUE";
 	const domain = domainField.replace(/^\./, "");

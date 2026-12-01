@@ -24,6 +24,31 @@ describe("lsp transport diagnostics", () => {
 		expect(await manager.afterMutation({ ...write, created: false, content: "" })).toMatchObject({ status: "timeout", items: [] });
 	});
 
+	it("同一 URI 排队保存时，排队期间收到的旧诊断不属于新正文", async () => {
+		const workspaceRoot = transport.workspace;
+		const filePath = path.join(workspaceRoot, "queued.ts");
+		const uri = pathToFileUri(filePath);
+		const reading = deferred<void>();
+		const release = deferred<void>();
+		const fake = await createProtocolServer(transport, {
+			capabilities: { textDocumentSync: 1, documentSymbolProvider: true },
+			routes: { "textDocument/documentSymbol": async (message, socket) => {
+				reading.resolve();
+				await release.promise;
+				send(socket, { method: "textDocument/publishDiagnostics", params: { uri, version: 1, diagnostics: [diagnostic("old error", 0)] } });
+				send(socket, { id: message.id, result: [] });
+			} },
+		});
+		const manager = await createManager(transport, fake, { diagnostics: { max_wait_ms: 100, settle_ms: 0 } });
+		const read = manager.documentAnalysis({ workspaceRoot, filePath, content: "bad();" });
+		await reading.promise;
+		const save = manager.afterMutation({ workspaceRoot, filePath, content: "fixed();", created: false });
+		await new Promise<void>(resolve => setImmediate(resolve));
+		release.resolve();
+		await read;
+		expect(await save).toMatchObject({ status: "timeout", items: [] });
+	});
+
 	it("后续编辑用 previousResultId 拉取诊断，未变化报告沿用原有错误", async () => {
 		const workspaceRoot = transport.workspace;
 		const filePath = path.join(workspaceRoot, "a.ts");
@@ -51,37 +76,7 @@ describe("lsp transport diagnostics", () => {
 		]);
 	});
 
-	it("一份损坏的诊断报告不会让 reload 提前关闭同批仍在使用的连接", async () => {
-		const processed = deferred<void>();
-		const release = deferred<void>();
-		const fake = await createProtocolServer(transport, {
-			capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } },
-			routes: { "textDocument/diagnostic": async (message, socket) => {
-				if ((message.params as { textDocument: { uri: string } }).textDocument.uri.endsWith("/a.ts")) {
-					send(socket, { id: message.id, result: { kind: "full", items: null } });
-					send(socket, { id: 90, method: "workspace/workspaceFolders", params: null });
-				} else {
-					await release.promise;
-					send(socket, { id: message.id, result: { kind: "full", items: [] } });
-				}
-			} },
-			onMessage: message => { if (!message.method && message.id === 90) processed.resolve(); },
-		});
-		const manager = await createManager(transport, fake);
-		let settled = false;
-		const batch = manager.afterMutationBatch(["a.ts", "b.ts"].map(name => ({
-			workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, name), content: "", created: true,
-		}))).finally(() => { settled = true; });
-		const failure = expect(batch).rejects.toThrow();
-		const reload = manager.reload();
-		try {
-			await processed.promise;
-			expect(settled).toBe(false);
-			expect(fake.methods).not.toContain("shutdown");
-		} finally { release.resolve(); await failure; await reload; }
-	});
-
-	it("先同步同批全部文档，再按并发上限拉取各自的诊断", async () => {
+	it("并行写入先同步全部文档，reload 等本批诊断返回后才关闭连接", async () => {
 		const started = deferred<void>();
 		const release = deferred<void>();
 		let pulls = 0;
@@ -100,11 +95,14 @@ describe("lsp transport diagnostics", () => {
 			workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, name), content: "test();", created: true,
 		})));
 		await started.promise;
+		const reload = manager.reload();
 		try {
 			expect(fake.methods.filter(method => method.startsWith("textDocument/"))).toEqual([
 				...names.map(() => "textDocument/didOpen"), ...Array(4).fill("textDocument/diagnostic"),
 			]);
 		} finally { release.resolve(); }
 		expect((await batch).map(summary => summary?.items[0]?.message)).toEqual(names);
+		await reload;
+		expect((await manager.status(transport.workspace)).servers).toEqual([]);
 	});
 });

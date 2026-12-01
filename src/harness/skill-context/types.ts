@@ -8,7 +8,7 @@ export const SKILL_CONTEXT_MESSAGE = "o-pi:skill";
 export interface SkillCandidate {
 	readonly source: {
 		readonly id?: string;
-		readOriginal(path: string): Promise<{ path: string; root: string; content: string }>;
+		readOriginal(path: string): Promise<{ path: string; root: string; fallbackName: string; content: string }>;
 	};
 	name: string;
 	path: string;
@@ -25,17 +25,14 @@ export interface IndexedSkill extends SkillCandidate {
 }
 
 /** 只追加的披露记录；仅保存资源授权和去重所需字段。 */
-export interface SkillLoadEntry {
-	readonly sourceId?: string;
+export type SkillLoadEntry = {
+	readonly remoteWorkspace?: string;
 	name: string;
 	path: string;
 	root: string;
 	contentHash: string;
 	scope: SkillCandidate["scope"];
-	loadedBy: "agent" | "manual";
-	/** Agent 披露所属的 tool transaction；手动披露不设置。 */
-	toolCallId?: string;
-}
+} & ({ loadedBy: "manual"; toolCallId?: never } | { loadedBy: "agent"; toolCallId: string });
 
 export interface SkillLoadDetails {
 	name: string;

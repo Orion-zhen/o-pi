@@ -30,7 +30,7 @@ export function createNetworkDispatcher(
 	if (!network.proxy.enabled) {
 		return new undici.Agent({
 			connect: {
-				lookup: createSecureLookup(() => allowedFakeIpRanges, options),
+				lookup: createSecureLookup({ ...options, allowedFakeIpRanges }),
 			},
 		});
 	}
@@ -65,12 +65,9 @@ export function networkConfigSignature(network: NetworkConfig): string {
 }
 
 function selectProxyUrl(protocol: string, proxy: NetworkConfig["proxy"]): string {
-	const candidates = protocol === "http:"
-		? [proxy.http_proxy, proxy.socks5_proxy, proxy.https_proxy]
-		: [proxy.https_proxy, proxy.socks5_proxy, proxy.http_proxy];
-	const selected = candidates.find((value) => value !== "");
-	if (selected === undefined) throw new Error("enabled web proxy has no endpoint");
-	return selected;
+	return protocol === "http:"
+		? proxy.http_proxy || proxy.socks5_proxy || proxy.https_proxy
+		: proxy.https_proxy || proxy.socks5_proxy || proxy.http_proxy;
 }
 
 function targetServername(hostname: string): string | undefined {

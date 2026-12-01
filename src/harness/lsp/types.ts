@@ -1,9 +1,10 @@
 import type { Diagnostic, DocumentSymbol, SymbolInformation } from "vscode-languageserver-protocol";
 
-/** LSP 诊断严重级别名称，按 protocol 数值从高到低映射。 */
-export type LspSeverityName = "error" | "warning" | "information" | "hint";
+import type { LspDiagnosticItem, LspSeverityName } from "./diagnostic-schema.ts";
+export type { LspDiagnosticItem, LspDiagnosticsSummary, LspRelatedDiagnostics, LspSeverityName } from "./diagnostic-schema.ts";
+
 /** 单个 language server 进程的运行状态。 */
-export type LspRuntimeStatus = "idle" | "starting" | "ready" | "unavailable" | "crashed" | "stopped";
+type LspRuntimeStatus = "idle" | "starting" | "ready" | "unavailable" | "crashed" | "stopped";
 
 /** 可原样传入 LSP 协议的 JSON 值。 */
 export type LspJsonValue = null | boolean | number | string | LspJsonValue[] | { [key: string]: LspJsonValue };
@@ -98,19 +99,6 @@ export interface LspConfigFailure {
 }
 export type LspConfigResult = LoadedLspConfig | LspConfigFailure;
 
-/** 紧凑诊断项，用于 file-tools details 和 /lsp diagnostics。 */
-export interface LspDiagnosticItem {
-	severity: LspSeverityName;
-	line: number;
-	column: number;
-	message: string;
-	hint?: string;
-	/** 仅诊断摘要设置，基线未知时不标记。 */
-	change?: "new" | "existing";
-	code?: string;
-	source?: string;
-}
-
 export interface MutationLineRange {
 	startLine: number;
 	endLine: number;
@@ -118,26 +106,9 @@ export interface MutationLineRange {
 
 export type LspErrorDiagnostic = LspDiagnosticItem & { severity: "error" };
 
-/** 写入/编辑后返回的诊断摘要。 */
-export interface LspDiagnosticsSummary {
-	status: "clean" | "warnings" | "errors" | "unavailable" | "timeout";
-	file_errors: number;
-	file_warnings: number;
-	baseline: "known" | "unknown";
-	items: LspDiagnosticItem[];
-	/** 服务端本次明确关联的其他文件，只报告错误，不代表工作区检查完整。 */
-	related?: LspRelatedDiagnostics[];
-}
-
-export interface LspRelatedDiagnostics {
-	path: string;
-	baseline: "known" | "unknown";
-	items: LspDiagnosticItem[];
-}
-
-/** diagnostics ledger 中某个 client source+URI 的快照。 */
+/** 工作区账本中某台服务器对单个 URI 的诊断快照。 */
 export interface LspDiagnosticSnapshot {
-	readonly source: string;
+	readonly serverId: string;
 	readonly uri: string;
 	readonly items: readonly Readonly<LspDiagnosticItem>[];
 	/** 保留服务器诊断及 data，仅用于后续代码操作请求。 */
@@ -148,6 +119,7 @@ export interface LspDiagnosticSnapshot {
 
 /** 修改前同时捕获同源的有界跨文件基线。 */
 export interface LspMutationBaseline {
+	readonly serverId: string;
 	readonly file: LspDiagnosticSnapshot | undefined;
 	readonly related: readonly LspDiagnosticSnapshot[];
 }

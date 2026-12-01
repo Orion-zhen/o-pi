@@ -19,7 +19,6 @@ interface DeferredContext {
 	removedBaseNodes: Set<Element>;
 	discovered: number;
 	resolved: number;
-	processed: number;
 	limited: boolean;
 }
 
@@ -35,7 +34,6 @@ export function extractDeferredContent(document: Document): ExtractedDeferredCon
 		removedBaseNodes: new Set<Element>(),
 		discovered: 0,
 		resolved: 0,
-		processed: 0,
 		limited: false,
 	};
 	const fragments: DocumentFragment[] = [];
@@ -69,7 +67,7 @@ function extractTopLevelDeclaration(
 		if (targetId === undefined || targetId.length === 0) return undefined;
 		if (context.claimedTargets.has(targetId)) return undefined;
 		const targets = context.topLevelTargets.get(targetId) ?? [];
-		if (targets.length === 0 || targets.length !== 1) return undefined;
+		if (targets.length !== 1) return undefined;
 		const target = targets[0];
 		if (
 			target === undefined
@@ -81,21 +79,12 @@ function extractTopLevelDeclaration(
 		) return undefined;
 		context.claimedTargets.add(targetId);
 		context.removedBaseNodes.add(target);
-		const fragment = cloneTemplateContent(declaration);
-		expandNestedDeclarations(fragment, 1, context, new Set<string>());
-		recordResolved(context);
-		return fragment;
+	} else if (kind === "shadow_root" && !hasValidShadowMode(declaration)) {
+		return undefined;
 	}
-	if (kind === "shadow_root") {
-		if (!hasValidShadowMode(declaration)) return undefined;
-		const fragment = cloneTemplateContent(declaration);
-		expandNestedDeclarations(fragment, 1, context, new Set<string>());
-		recordResolved(context);
-		return fragment;
-	}
-	const fragment = cloneNoscriptContent(declaration, context.document);
+	const fragment = kind === "noscript" ? cloneNoscriptContent(declaration, context.document) : cloneTemplateContent(declaration);
 	expandNestedDeclarations(fragment, 1, context, new Set<string>());
-	recordResolved(context);
+	context.resolved += 1;
 	return fragment;
 }
 
@@ -107,11 +96,7 @@ function expandNestedDeclarations(
 ): void {
 	for (const declaration of topLevelDeclarations(root)) {
 		const kind = declarationKind(declaration);
-		if (!beginDeclaration(context)) {
-			declaration.remove();
-			continue;
-		}
-		if (kind === undefined) {
+		if (!beginDeclaration(context) || kind === undefined) {
 			declaration.remove();
 			continue;
 		}
@@ -132,13 +117,13 @@ function expandNestedDeclarations(
 			const fragment = cloneTemplateContent(declaration);
 			expandNestedDeclarations(fragment, depth + 1, context, new Set<string>());
 			declaration.replaceWith(fragment);
-			recordResolved(context);
+			context.resolved += 1;
 			continue;
 		}
 		const fragment = cloneNoscriptContent(declaration, context.document);
 		expandNestedDeclarations(fragment, depth + 1, context, claimedTargets);
 		declaration.replaceWith(fragment);
-		recordResolved(context);
+		context.resolved += 1;
 	}
 }
 
@@ -159,7 +144,7 @@ function expandNestedLinkedTemplate(
 		return;
 	}
 	const targets = exactIdMatches(root, targetId);
-	if (targets.length === 0 || targets.length !== 1) {
+	if (targets.length !== 1) {
 		declaration.remove();
 		return;
 	}
@@ -173,21 +158,14 @@ function expandNestedLinkedTemplate(
 	expandNestedDeclarations(fragment, depth + 1, context, new Set<string>());
 	target.replaceWith(fragment);
 	declaration.remove();
-	recordResolved(context);
+	context.resolved += 1;
 }
 
 function beginDeclaration(context: DeferredContext): boolean {
 	context.discovered += 1;
-	if (context.processed < MAX_DEFERRED_FRAGMENTS) {
-		context.processed += 1;
-		return true;
-	}
+	if (context.discovered <= MAX_DEFERRED_FRAGMENTS) return true;
 	context.limited = true;
 	return false;
-}
-
-function recordResolved(context: DeferredContext): void {
-	context.resolved += 1;
 }
 
 function declarationKind(declaration: Element): DeferredFragmentKind | undefined {

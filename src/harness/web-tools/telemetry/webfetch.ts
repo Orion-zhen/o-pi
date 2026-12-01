@@ -1,7 +1,6 @@
 import { fields, textFields } from "../../telemetry/projection.ts";
 import type { ToolTelemetry } from "../../telemetry/types.ts";
 import type { WebFetchDetails, WebFetchParams } from "../core/types.ts";
-import { webResultFields } from "./common.ts";
 
 export const webFetchTelemetry = {
 	input(params) {
@@ -16,9 +15,15 @@ export const webFetchTelemetry = {
 		};
 	},
 	result(_params, details) {
-		return { fields: {
-			...webResultFields(details),
-			...fields({ find_matches: details.status === "success" && details.range.kind === "find" ? details.range.matches : undefined }),
-		} };
+		const success = details.status === "success" ? details : undefined;
+		return { fields: fields({
+			status: details.status,
+			error_code: details.status === "failed" ? details.error.code : undefined,
+			http_status: details.http_status,
+			truncated: success?.range.has_more,
+			format: success?.format,
+			total_chars: success?.total_chars,
+			find_matches: success?.range.kind === "find" ? success.range.matches : undefined,
+		}) };
 	},
 } satisfies ToolTelemetry<WebFetchParams, WebFetchDetails>;

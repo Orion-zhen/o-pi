@@ -1,4 +1,4 @@
-import { firstNamedChildText, functionUnit, nameField, rawUnit } from "./shared.ts";
+import { functionUnit, identifierBinding, rawUnit } from "./shared.ts";
 import type { SyntaxNode } from "../../syntax-tree/types.ts";
 import type { LanguageExtractor } from "./types.ts";
 
@@ -11,14 +11,12 @@ export const goExtractor: LanguageExtractor = {
 				node.parent?.type === "argument_list" ? node.parent.parent : undefined);
 		}
 		if (!GO_UNIT_KINDS.has(node.type)) return undefined;
-		const name = nameField(node) ?? firstNamedChildText(node, ["identifier", "field_identifier", "type_identifier"]);
-		if (name === undefined) return undefined;
+		const name = node.childForFieldName("name");
+		if (name === null) return undefined;
 		const receiver = node.type === "method_declaration" ? receiverType(node) : undefined;
 		const kind = normalizeGoKind(node.type);
-		const nameNode = node.childForFieldName("name");
 		return rawUnit(node, kind, name, receiver ?? scope, {
-			...(nameNode === null ? {} : { name: nameNode }),
-			body: node.childForFieldName("body") ?? node.childForFieldName("type")?.childForFieldName("body"),
+			body: node.childForFieldName("body"),
 			...(kind === "function" || kind === "method" ? { callable: node } : {}),
 		});
 	},
@@ -34,14 +32,14 @@ function functionBinding(node: SyntaxNode): { name: SyntaxNode; declaration: Syn
 	const list = node.parent;
 	if (list?.type !== "expression_list" || list.namedChildCount !== 1) return undefined;
 	const declaration = list.parent;
-	let name: SyntaxNode | null | undefined;
 	if (declaration?.type === "short_var_declaration" && declaration.childForFieldName("right")?.id === list.id) {
 		const left = declaration.childForFieldName("left");
-		if (left?.namedChildCount === 1) name = left.namedChildren[0];
-	} else if (declaration?.type === "var_spec" && declaration.childForFieldName("value")?.id === list.id) {
-		name = declaration.childForFieldName("name");
+		if (left?.namedChildCount === 1) return identifierBinding(declaration, left.namedChildren[0]);
 	}
-	return name?.type === "identifier" && declaration !== null ? { name, declaration } : undefined;
+	if (declaration?.type === "var_spec" && declaration.childForFieldName("value")?.id === list.id) {
+		return identifierBinding(declaration, declaration.childForFieldName("name"));
+	}
+	return undefined;
 }
 
 function normalizeGoKind(kind: string): string {

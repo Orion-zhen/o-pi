@@ -25,12 +25,11 @@ export function splitTokens(value: string): string[] {
 	return [...tokens];
 }
 
-/** 只匹配已归一化的查询词，不为正文中的无关词项分配计数 Map。 */
+/** 按查询顺序匹配已归一化、去重的词。 */
 export function createTextTokenMatcher(queryTokens: readonly string[]): (value: string) => readonly string[] {
-	const ordered = [...new Set(queryTokens)];
-	const expected = new Set(ordered);
+	if (queryTokens.length === 0) return () => EMPTY_TEXT_TOKENS;
+	const expected = new Set(queryTokens);
 	return (value) => {
-		if (expected.size === 0) return EMPTY_TEXT_TOKENS;
 		let matched: Set<string> | undefined;
 		visitTokenOccurrences(value, (raw) => {
 			const normalized = raw.toLocaleLowerCase();
@@ -38,7 +37,7 @@ export function createTextTokenMatcher(queryTokens: readonly string[]): (value: 
 			return (matched?.size ?? 0) < expected.size;
 		});
 		const result = matched;
-		return result === undefined ? EMPTY_TEXT_TOKENS : ordered.filter((token) => result.has(token));
+		return result === undefined ? EMPTY_TEXT_TOKENS : queryTokens.filter((token) => result.has(token));
 	};
 }
 

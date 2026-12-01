@@ -1,4 +1,4 @@
-import { fail, type FileToolError, type ToolOutcome } from "../shared/result.ts";
+import type { FileToolError, ToolOutcome } from "../shared/result.ts";
 import { buildEditMatchHints, buildEditNotFoundRecovery } from "./hints.ts";
 import { findAll } from "./matches.ts";
 import type { EditReplacement } from "./types.ts";
@@ -17,9 +17,7 @@ type MatchProblem =
 	| { readonly kind: "ambiguous"; readonly index: number; readonly replacement: EditReplacement; readonly starts: readonly number[] }
 	| { readonly kind: "overlap"; readonly index: number; readonly previous: number };
 
-interface ProblemDescription extends FileToolError {
-	readonly hintsUsed: number;
-}
+type ProblemDescription = FileToolError & { readonly hintsUsed: number };
 
 /** 检查同一原文上的全部替换。错误数量与恢复候选分别使用共享预算。 */
 export function validateReplacements(
@@ -67,11 +65,10 @@ export function validateReplacements(
 		remainingHints -= hintsUsed;
 		if (problem.kind !== "overlap") remainingHintErrors -= 1;
 	}
-	return fail("EDIT_VALIDATION_FAILED", `${totalErrors} edit errors, ${errors.length} shown. No changes applied.`, {
-		path,
-		errors,
-		details: { total_errors: totalErrors, shown_errors: errors.length },
-	});
+	return { status: "failed", error: {
+		code: "EDIT_VALIDATION_FAILED", message: `${totalErrors} edit errors, ${errors.length} shown. No changes applied.`,
+		path, errors, details: { total_errors: totalErrors, shown_errors: errors.length },
+	} };
 }
 
 function describeProblem(

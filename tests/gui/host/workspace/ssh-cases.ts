@@ -5,8 +5,8 @@ import { promisify } from "node:util";
 import { copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
-import * as ssh from "../../../../src/harness/ssh/workspace.ts";
-import { prepareSshSessionDir } from "../../../../src/harness/ssh/session-dir.ts";
+import * as ssh from "../../../../src/harness/remote-workspaces/workspace.ts";
+import { prepareRemoteSessionDir } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 import { assistant, call, result } from "../../helpers/transcript-fixtures.ts";
 import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
@@ -18,7 +18,7 @@ import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index
 export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string }) {
 	it("SSH 离线时仍可查看历史附件和改名，但不能发送命令或预览远端文件", async () => {
 		const { host } = context();
-		const dir = await prepareSshSessionDir(getAgentDir(), "fixture", "/offline");
+		const dir = await prepareRemoteSessionDir(getAgentDir(), { protocol: "ssh", authority: "fixture", path: "/offline" });
 		const manager = SessionManager.create(dir, dir);
 		manager.appendMessage({ role: "user", timestamp: 99, content: [{ type: "text", text: "之前的问题" }, { type: "image", mimeType: "image/png", data: "YWJj" }] });
 		manager.appendMessage(assistant([call]));
@@ -28,7 +28,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		if (!file) throw new Error("会话未持久化");
 		const events: GuiEvent[] = [];
 		const unsubscribe = host.subscribe(event => events.push(event));
-		const connect = vi.spyOn(ssh, "openSshWorkspace").mockRejectedValue(new Error("测试主机不可达"));
+		const connect = vi.spyOn(ssh, "openRemoteWorkspace").mockRejectedValue(new Error("测试主机不可达"));
 		const location = "ssh://fixture/offline";
 		try {
 			await host.dispatch({ action: "workspace", path: location });
@@ -51,10 +51,10 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 
 	it("删除当前离线历史后，不回滚到已注销的会话", async () => {
 		const { host, cwd } = context();
-		const dir = await prepareSshSessionDir(getAgentDir(), "fixture", "/offline");
+		const dir = await prepareRemoteSessionDir(getAgentDir(), { protocol: "ssh", authority: "fixture", path: "/offline" });
 		const file = path.join(dir, "offline.jsonl");
 		await writeFile(file, JSON.stringify({ type: "session", version: 3, id: "offline", timestamp: new Date().toISOString(), cwd: dir }) + "\n");
-		const connect = vi.spyOn(ssh, "openSshWorkspace").mockRejectedValue(new Error("主机不可达"));
+		const connect = vi.spyOn(ssh, "openRemoteWorkspace").mockRejectedValue(new Error("主机不可达"));
 		try {
 			await host.dispatch({ action: "openSession", path: file });
 			await host.dispatch({ action: "deleteSession", path: file });
@@ -67,8 +67,8 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 
 	it("JSONL 导入保留原 SSH 工作区，原目录缺失时也可以回退到当前 SSH 工作区", async () => {
 		const { host, cwd } = context();
-		const dir = await prepareSshSessionDir(getAgentDir(), "fixture", "/archive");
-		const connect = vi.spyOn(ssh, "openSshWorkspace").mockRejectedValue(new Error("主机不可达"));
+		const dir = await prepareRemoteSessionDir(getAgentDir(), { protocol: "ssh", authority: "fixture", path: "/archive" });
+		const connect = vi.spyOn(ssh, "openRemoteWorkspace").mockRejectedValue(new Error("主机不可达"));
 		try {
 			for (const original of [dir, path.join(cwd, "missing")]) {
 				const header = { type: "session", version: 3, id: "source", timestamp: new Date().toISOString(), cwd: original };
@@ -84,7 +84,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		const { host } = context();
 		const local = host.selected;
 		if (!local) throw new Error("缺少本机会话");
-		const dir = await prepareSshSessionDir(getAgentDir(), "fixture", "/archive");
+		const dir = await prepareRemoteSessionDir(getAgentDir(), { protocol: "ssh", authority: "fixture", path: "/archive" });
 		const copy = path.join(path.dirname(local.file), "copied.jsonl");
 		await writeFile(copy, JSON.stringify({ type: "session", version: 3, id: "copied", timestamp: new Date().toISOString(), cwd: dir }) + "\n");
 		expect((await readSessionIndex()).files.map(entry => entry.path)).not.toContain(copy);
@@ -164,7 +164,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		const { host, cwd } = context();
 		const sshd = await startTestSshd();
 		const location = `ssh://fixture${sshd.root}`;
-		const connect = vi.spyOn(ssh, "openSshWorkspace");
+		const connect = vi.spyOn(ssh, "openRemoteWorkspace");
 		try {
 			const file = await storeSession({ cwd, agentDir: getAgentDir(), provider: "gui-fixture" });
 			await host.dispatch({ action: "openSession", path: file });

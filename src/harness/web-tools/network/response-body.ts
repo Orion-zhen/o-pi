@@ -1,4 +1,4 @@
-import type { WebHttpHeaders, WebHttpResponse } from "./types.ts";
+import type { WebHttpBodyReader, WebHttpHeaders, WebHttpResponse } from "./types.ts";
 
 /** 共享受限正文读取结果；失败码保持通用，由调用工具映射到自身错误结构。 */
 export type ResponseBodyReadResult =
@@ -18,11 +18,11 @@ export async function readLimitedResponseBody(
 	options: {
 		maxBytes: number;
 		onProgress?: (receivedBytes: number) => void;
-		signal?: AbortSignal;
+		signal: AbortSignal;
 	},
 ): Promise<ResponseBodyReadResult> {
 	const expected = responseContentLength(response.headers);
-	if (options.signal?.aborted) return abortedResult(options.signal.reason);
+	if (options.signal.aborted) return abortedResult(options.signal.reason);
 	if (expected !== undefined && expected > options.maxBytes) {
 		cancelBody(response.body);
 		return {
@@ -40,7 +40,6 @@ export async function readLimitedResponseBody(
 		while (true) {
 			const { done, value } = await readWithSignal(reader, options.signal);
 			if (done) break;
-			if (value === undefined) continue;
 			total += value.byteLength;
 			if (total > options.maxBytes) {
 				cancelBody(reader);
@@ -54,11 +53,11 @@ export async function readLimitedResponseBody(
 			options.onProgress?.(total);
 		}
 	} catch (error) {
-		if (options.signal?.aborted) return abortedResult(error);
+		if (options.signal.aborted) return abortedResult(error);
 		return { status: "failed", code: "CONNECTION_FAILED", message: errorMessage(error) };
 	}
 
-	if (options.signal?.aborted) return abortedResult(options.signal.reason);
+	if (options.signal.aborted) return abortedResult(options.signal.reason);
 	const bytes = new Uint8Array(total);
 	let offset = 0;
 	for (const chunk of chunks) {
@@ -78,18 +77,17 @@ export function cancelBody(resource: { cancel(): Promise<void> } | null): void {
 }
 
 async function readWithSignal(
-	reader: { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<void> },
-	signal: AbortSignal | undefined,
-): Promise<{ done: boolean; value?: Uint8Array }> {
-	if (signal === undefined) return reader.read();
+	reader: WebHttpBodyReader,
+	signal: AbortSignal,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
 	if (signal.aborted) {
 		cancelBody(reader);
-		throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+		throw signal.reason;
 	}
 	return new Promise((resolve, reject) => {
 		const onAbort = () => {
 			cancelBody(reader);
-			reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+			reject(signal.reason);
 		};
 		const cleanup = () => signal.removeEventListener("abort", onAbort);
 		signal.addEventListener("abort", onAbort, { once: true });

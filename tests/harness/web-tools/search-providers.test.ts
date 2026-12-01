@@ -32,7 +32,7 @@ describe("搜索提供方 HTTP 适配", () => {
 		config.websearch.exclude_domains = ["blocked.example"];
 		const rows = [{ title: "WidgetError reference", url: "https://example.com/docs", ...fields }];
 		fetchImpl.mockResolvedValue(httpResponse(200, JSON.stringify(id === "brave_api" ? { grounding: { generic: rows } } : { results: rows })));
-		const result = await runtime.search({ query, limit: 20 }, { toolCallId: id });
+		const result = await runtime.search({ query, limit: 20 }, {});
 		expect(fetchImpl).toHaveBeenCalledOnce();
 		const request = fetchImpl.mock.calls[0];
 		if (request === undefined) throw new Error("missing HTTP request");
@@ -44,6 +44,16 @@ describe("搜索提供方 HTTP 适配", () => {
 		if (result.details.status !== "success") throw new Error(result.details.error.message);
 		expect(result.content).toContain(snippet);
 		expect(webSearchStructuredOutput(result.details)).toEqual({ results: [{ title: "WidgetError reference", url: "https://example.com/docs", snippet }] });
+	});
+
+	it("唯一可用的提供方返回空列表时，记录请求成功但没有搜索结果", async () => {
+		const { config, runtime, fetchImpl } = fixture;
+		config.websearch.brave_api.enabled = false;
+		Object.assign(config.websearch.exa_api, { enabled: true, api_key: "test-key" });
+		fetchImpl.mockResolvedValue(httpResponse(200, '{"results":[]}'));
+		await expect(runtime.search({ query: "pi" }, {})).resolves.toMatchObject({ details: {
+			status: "failed", error: { code: "NO_PROVIDER_AVAILABLE" }, attempts: [{ provider: "exa_api", status: "success", result_count: 0 }],
+		} });
 	});
 
 	it("Brave 合并网页、地点和地图，按规范化 URL 去重并丢弃无效链接", async () => {
@@ -61,7 +71,7 @@ describe("搜索提供方 HTTP 适配", () => {
 			},
 			sources: { "https://example.com/docs": { description: "Metadata only" } },
 		})));
-		await expect(fixture.runtime.search({ query: "local places" }, { toolCallId: "places" })).resolves.toMatchObject({ details: { status: "success", results: [
+		await expect(fixture.runtime.search({ query: "local places" }, {})).resolves.toMatchObject({ details: { status: "success", results: [
 			{ rank: 1, title: "Guide", url: "https://example.com/docs", snippet: "Guide text" },
 			{ rank: 2, title: "Guide", url: "https://example.com/other" },
 			{ rank: 3, title: "Cafe", snippet: "Cafe details" },

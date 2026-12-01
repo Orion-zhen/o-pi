@@ -1,17 +1,15 @@
-import type { IndexedCodeUnit } from "./types.ts";
+import type { ByteRange, IndexedCodeUnit } from "./types.ts";
 import { compareCodeUnitNesting } from "./units.ts";
 
-type ByteRange = { readonly startByte: number; readonly endByte: number };
-
 /** 按起点扫描，Fenwick 树按终点保存最小包围单元。结果保持查询顺序。 */
-export function enclosingCodeUnits(
-	units: readonly IndexedCodeUnit[],
+export function enclosingCodeUnits<T extends IndexedCodeUnit>(
+	units: readonly T[],
 	ranges: readonly ByteRange[],
-): Array<IndexedCodeUnit | undefined> {
+): Array<T | undefined> {
 	const ordered = [...units].sort((a, b) => a.startByte - b.startByte);
 	const ends = [...new Set(units.map((unit) => unit.endByte))].sort((a, b) => a - b);
-	const best: Array<IndexedCodeUnit | undefined> = new Array(ends.length + 1);
-	const result: Array<IndexedCodeUnit | undefined> = new Array(ranges.length);
+	const best: Array<T | undefined> = new Array(ends.length + 1);
+	const result: Array<T | undefined> = new Array(ranges.length);
 	const queries = ranges.map((range, index) => ({ range, index })).sort((a, b) => a.range.startByte - b.range.startByte);
 	let cursor = 0;
 	for (const { range, index } of queries) {
@@ -21,7 +19,7 @@ export function enclosingCodeUnits(
 				if (current === undefined || compareCodeUnitNesting(unit, current) < 0) best[slot] = unit;
 			}
 		}
-		let selected: IndexedCodeUnit | undefined;
+		let selected: T | undefined;
 		for (let slot = ends.length - lowerBound(ends, range.endByte); slot > 0; slot -= slot & -slot) {
 			const unit = best[slot];
 			if (unit !== undefined && (selected === undefined || compareCodeUnitNesting(unit, selected) < 0)) selected = unit;

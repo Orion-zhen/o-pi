@@ -12,7 +12,7 @@ export const powerShellExtractor: LanguageExtractor = {
 		// script_block 不含花括号和前导注释；空函数甚至没有该节点。
 		const opening = children.find((child) => child.type === "{");
 		return {
-			...rawUnit(node, "function", name.text, scope, { name, body, callable: node }),
+			...rawUnit(node, "function", name, scope, { body, callable: node }),
 			...(opening && { declarationEndChar: opening.startIndex }),
 		};
 	},

@@ -4,7 +4,7 @@ import type { CallHierarchyItem, CallHierarchyPrepareParams, DefinitionParams, D
 import { analyzeCodeFile } from "../../../../src/harness/code-index/parser.ts";
 import { pathToFileUri } from "../../../../src/harness/lsp/protocol/uri.ts";
 import { deferred } from "../../../helpers/async.ts";
-import { createManager, createProtocolServer, directClient, send, useTransportFixture } from "./fixtures.ts";
+import { createManager, createProtocolServer, send, useTransportFixture } from "./fixtures.ts";
 
 const transport = useTransportFixture();
 const range = (line: number, start: number, end: number): Range => ({ start: { line, character: start }, end: { line, character: end } });
@@ -46,7 +46,7 @@ async function setup(text: string, symbol: DocumentSymbol[], options: Options = 
 			return content === undefined ? undefined : { path: file, text: content, hash: `hash:${content}`, filePath: path.join(transport.workspace, file) };
 		},
 	});
-	return { server, analyze };
+	return { server, manager, analyze };
 }
 
 describe("LSP relation evidence", () => {
@@ -67,16 +67,6 @@ describe("LSP relation evidence", () => {
 		const analysis = await tools.analyze(undefined, ["main.ts", "other.ts"]);
 		expect(analysis?.results.map((result) => result.file?.analysis.units[0]?.authority)).toEqual(["defined", "defined"]);
 		expect(analysis?.results.every((result) => result.file?.analysis.units[0]?.navigation?.[0]?.ambiguous === true)).toBe(true);
-	});
-
-	it.each([false, true])("关系位置的验证状态不受失败顺序影响，反序=%s", async (reverse) => {
-		const text = "function run() {}\n";
-		const references = ["file:///outside.ts", uri("missing.ts")].map((uri) => ({ uri, range: range(0, 0, 1) }));
-		const tools = await setup(text, [runSymbol(0, text.trimEnd().length)], { routes: {
-			"textDocument/references": (message, socket) => send(socket, { id: message.id, result: reverse ? references.reverse() : references }),
-		} });
-		const analysis = await tools.analyze();
-		expect(analysis?.results[0]?.file?.analysis.units[0]?.relationStatus?.validation).toBe("unavailable");
 	});
 
 	it("调用层次缺失时在精确调用点解析导入别名，接受 DefinitionLink", async () => {
@@ -173,10 +163,13 @@ describe("LSP relation evidence", () => {
 		const tools = await setup(text, [symbol], { routes: {
 			"textDocument/prepareCallHierarchy": (message, socket) => send(socket, { id: message.id, result: [item] }),
 			"callHierarchy/incomingCalls": (message, socket) => send(socket, { id: message.id, result: [{ from: item, fromRanges: [range(0, 17, 20)] }] }),
-			"callHierarchy/outgoingCalls": (message, socket) => send(socket, { id: message.id, result: [{ to: item, fromRanges: [range(0, 17, 20)] }] }),
+			"callHierarchy/outgoingCalls": (message, socket) => send(socket, { id: message.id, result: [{
+				to: { ...item, selectionRange: { end: item.selectionRange.end, start: item.selectionRange.start } },
+				fromRanges: [range(0, 17, 20)],
+			}] }),
 		} });
 		const analysis = await tools.analyze();
-		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toMatchObject([{ kind: "callee", source: "hierarchy", path: "main.ts" }]);
+		expect(analysis?.results[0]?.file?.analysis.units[0]?.navigation).toEqual([{ kind: "callee", source: "hierarchy", path: "main.ts", line: 1, column: 10 }]);
 		expect(analysis?.results[0]?.file?.analysis.units[0]?.authority).toBe("defined");
 	});
 
@@ -204,6 +197,20 @@ describe("LSP relation evidence", () => {
 		const analysis = await tools.analyze();
 		expect(analysis?.results[0]?.file?.analysis.units[0]).toMatchObject({ relationStatus: { definitions: "skipped" }, navigation: [{ kind: "callee", path: "dep.ts" }] });
 		expect(tools.server.messages.filter((message) => message.method === "textDocument/definition")).toHaveLength(1);
+	});
+
+	it("同一目标的坐标字段顺序不影响去重和调用等级", async () => {
+		const target = range(0, 16, 19);
+		const tools = await setup("function run() { runDep(); }\n", [], { routes: {
+			"textDocument/definition": (message, socket) => send(socket, { id: message.id, result: [
+				{ uri: uri("dep.ts"), range: target },
+				{ uri: uri("dep.ts"), range: { end: target.end, start: target.start } },
+			] }),
+		} }, { "dep.ts": "export function run() {}\n" });
+		const result = await tools.analyze(undefined, ["main.ts", "dep.ts"]);
+		const callee = result?.results.find(item => item.coverage.path === "dep.ts")?.file?.analysis.units[0];
+		expect(callee?.authority).toBe("called");
+		expect(callee?.navigation).toEqual([{ kind: "caller", source: "definition", path: "main.ts", line: 1, column: 18 }]);
 	});
 
 	it("多定义和 scope 外目标全部保留为候选，不能压成唯一目标", async () => {
@@ -305,10 +312,9 @@ describe("LSP relation evidence", () => {
 		const entered = deferred<void>();
 		const release = deferred<void>();
 		const oldText = "function run() { send(); }";
-		const newText = "function run() {}";
+		const newText = "function run() { save(); }";
 		const item = { ...runSymbol(0, oldText.length), uri: uri("main.ts") };
-		const server = await createProtocolServer(transport, { capabilities: { textDocumentSync: 1, documentSymbolProvider: true, callHierarchyProvider: true }, routes: {
-			"textDocument/documentSymbol": (message, socket) => send(socket, { id: message.id, result: [] }),
+		const { server, analyze, manager } = await setup(oldText, [item], { routes: {
 			"textDocument/prepareCallHierarchy": (message, socket) => send(socket, { id: message.id, result: [item] }),
 			"callHierarchy/incomingCalls": (message, socket) => {
 				entered.resolve();
@@ -316,21 +322,12 @@ describe("LSP relation evidence", () => {
 			},
 			"callHierarchy/outgoingCalls": (message, socket) => send(socket, { id: message.id, result: [] }),
 		} });
-		const client = directClient(transport, server, 1);
-		const first = client.withDocument({ uri: uri("main.ts"), text: oldText, languageId: "typescript" }, undefined, async (document) => {
-			await document.symbols();
-			const candidates = await document.prepareCalls({ line: 0, character: 9 });
-			const selected = candidates.status === "ok" ? candidates.value[0] : undefined;
-			if (selected === undefined) throw new Error("Missing prepared symbol");
-			await document.incomingCalls(selected);
-			await document.outgoingCalls(selected);
-			return "old snapshot";
-		});
+		const first = analyze();
 		await entered.promise;
-		const second = client.documentSymbols({ uri: uri("main.ts"), text: newText, languageId: "typescript" });
+		const second = manager.documentAnalysis({ workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, "main.ts"), content: newText });
 		release.resolve();
-		expect(await first).toBe("old snapshot");
-		expect(await second).toEqual({ status: "ok", value: [] });
+		expect((await first)?.results[0]?.file?.analysis.units[0]?.name).toBe("run");
+		expect(await second).toMatchObject([{ name: "run", signature: newText }]);
 		const close = server.methods.indexOf("textDocument/didClose");
 		expect(close).toBeGreaterThan(server.methods.indexOf("callHierarchy/outgoingCalls"));
 		expect(server.messages.filter((message) => message.method === "textDocument/didOpen").map((message) => message.params)).toMatchObject([

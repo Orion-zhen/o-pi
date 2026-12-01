@@ -1,14 +1,15 @@
 import type { AnalyzedFileIndex, CodeAnalysisStatus, IndexedCodeUnit } from "../../code-index/types.ts";
 import type { CodeCallRelation, CodeRelation } from "../../code-index/relation-types.ts";
+import { touchesRange } from "../../code-index/range-index.ts";
 import { containsRange } from "../../code-index/structure.ts";
 import type { LspDocumentSession } from "../client/document-session.ts";
-import { combinedStatus, type AnalysisRequests } from "./requests.ts";
-import type { RelationLocations } from "./relation-locations.ts";
+import { combinedStatus } from "./requests.ts";
+import { relationTargetKey, type RelationLocations } from "./relation-locations.ts";
 
 const DEFINITION_LIMIT = 16;
 
 /** 只解析调用点，不对回调传参、变量赋值或动态表达式做数据流推断。 */
-export async function definitionRelations(session: LspDocumentSession, analysis: AnalyzedFileIndex, selected: readonly IndexedCodeUnit[], hierarchy: readonly CodeRelation[], locations: RelationLocations, requests: AnalysisRequests) {
+export async function definitionRelations(session: LspDocumentSession, analysis: AnalyzedFileIndex, selected: readonly IndexedCodeUnit[], hierarchy: readonly CodeRelation[], locations: RelationLocations) {
 	const relations: CodeCallRelation[] = [];
 	const statuses = new Map<string, CodeAnalysisStatus[]>();
 	const owners = new Map(analysis.units.map((unit) => [unit.id, unit]));
@@ -18,10 +19,10 @@ export async function definitionRelations(session: LspDocumentSession, analysis:
 		if (hierarchy.some((relation) => relation.kind === "call" && relation.source === "hierarchy" && relation.site?.path === analysis.path
 			&& containsRange(call, relation.site.range) && relation.status === "ok")) continue;
 		const position = call.lookupByte === undefined ? undefined : locations.current.index.positionForByte(call.lookupByte);
-		const parseError = (analysis.parseErrors ?? []).some((error) => error.startByte <= call.endByte && call.startByte <= error.endByte);
+		const parseError = (analysis.parseErrors ?? []).some((error) => touchesRange(error, call));
 		const result = position === undefined || parseError || queried >= DEFINITION_LIMIT
 			? { status: "skipped" as const }
-			: await session.definition(position, requests.options);
+			: await session.definition(position);
 		if (result.status !== "skipped" && result.status !== "unsupported") queried += 1;
 		if (call.ownerId !== undefined) {
 			const values = statuses.get(call.ownerId) ?? [];
@@ -35,7 +36,7 @@ export async function definitionRelations(session: LspDocumentSession, analysis:
 		const candidates = result.value.map((value) => "targetUri" in value
 			? { uri: value.targetUri, range: value.targetSelectionRange }
 			: value);
-		const unique = new Map(candidates.map((value) => [JSON.stringify([value.uri, value.range]), value]));
+		const unique = new Map(candidates.map((value) => [relationTargetKey(value.uri, value.range), value]));
 		const targets = [];
 		for (const candidate of unique.values()) targets.push(await locations.target(candidate.uri, candidate.range, false));
 		relations.push({ kind: "call", source: "definition", site, ...(caller && { caller }), targets, status: "ok", ambiguous: targets.length > 1 });

@@ -11,14 +11,13 @@ import type {
 	DiscoverySkipEvent,
 	PathDiscovery,
 	PathDiscoveryEntryEvent,
-	PathDiscoveryEvent,
 } from "../contracts/discovery.ts";
-import { toFileSnapshot, type FileSnapshot, type MetadataOperations } from "../contracts/metadata.ts";
-import type { DirectoryRef, ExistingRef, SymlinkRef } from "../contracts/path.ts";
+import { toFileSnapshot, type MetadataOperations } from "../contracts/metadata.ts";
+import type { DirectoryRef, ExistingRef, FileRef, SymlinkRef } from "../contracts/path.ts";
 import { fsFailure, fsSuccess, type FsError, type FsOperationContext, type FsResult } from "../contracts/result.ts";
 import type { VisibilityAnnotation, VisibilityOperations } from "../contracts/visibility.ts";
 import { mapNativeError } from "../kernel/native-error.ts";
-import type { WorkspaceNamespaceKernel } from "../kernel/namespace.ts";
+import type { WorkspaceNamespace } from "../kernel/namespace.ts";
 import type { NativeDirectoryEntry, NativeFileSystem } from "../contracts/native.ts";
 import { DIRECTORY_ENTRY_CONCURRENCY } from "./concurrency.ts";
 import { compareLogicalPath } from "./path-order.ts";
@@ -35,32 +34,20 @@ interface DirectoryStart {
 	readonly relativePrefix: string;
 }
 
-type DiscoveryMode = "paths" | "snapshots";
-type DiscoverySource =
-	| { readonly type: "events"; readonly events: readonly PathDiscoveryEvent[] }
-	| {
-		readonly type: "directory";
-		readonly start: DirectoryStart;
-		readonly entries: readonly NativeDirectoryEntry[];
-		readonly bypassVisibility: boolean;
-	};
+type WalkEvent<T extends object> = (PathDiscoveryEntryEvent & T) | DiscoverySkipEvent | DiscoveryErrorEvent;
 
-type DiscoveryChild =
-	| { readonly type: "path"; readonly ref: ExistingRef }
-	| { readonly type: "snapshot"; readonly ref: ExistingRef; readonly snapshot: FileSnapshot };
+type ResolveEntry<T extends object> = (directory: DirectoryRef, entry: NativeDirectoryEntry, relativePath: string) =>
+	Promise<FsResult<{ ref: ExistingRef; relativePath: string | undefined; fields: T }>>;
 
-type PreparedChild =
-	| { readonly type: "error"; readonly error: FsError; readonly stage: "resolve" | "visibility" }
-	| { readonly type: "symlink"; readonly ref: SymlinkRef }
-	| {
-		readonly type: "entry";
-		readonly child: DiscoveryChild;
-		readonly visibility: VisibilityAnnotation;
-	};
+type PreparedChild<T extends object> =
+	| { type: "blocked"; path: string }
+	| { type: "error"; error: FsError }
+	| { type: "symlink"; ref: SymlinkRef }
+	| { type: "entry"; ref: ExistingRef; relativePath: string | undefined; fields: T; visibility: VisibilityAnnotation };
 
 interface DiscoveryDependencies {
 	readonly native: NativeFileSystem;
-	readonly namespace: WorkspaceNamespaceKernel;
+	readonly namespace: WorkspaceNamespace;
 	readonly visibility: VisibilityOperations;
 	readonly context: FsOperationContext;
 }
@@ -71,46 +58,58 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 
 	constructor(private readonly dependencies: DiscoveryDependencies, private readonly metadata: MetadataOperations) {}
 
-	discover(root: DiscoveryRoot, options: DiscoveryOptions): Promise<FsResult<Discovery>> {
-		return this.open(root, options, "snapshots");
+	async discover(root: DiscoveryRoot, options: DiscoveryOptions): Promise<FsResult<Discovery>> {
+		const selector = this.selector(root, options.glob);
+		if (!selector.ok) return selector;
+		if (root.kind === "file") return this.prepareFile(root, options, selector.value);
+		const { namespace } = this.dependencies;
+		return this.openDirectory(root, options, selector.value, async (directory, entry) => {
+			const child = await namespace.resolveChild(directory, entry.name);
+			if (!child.ok) return child;
+			const { ref, metadata } = child.value;
+			return fsSuccess({ ref, relativePath: namespace.relative(root, ref), fields: { snapshot: toFileSnapshot(metadata) } });
+		});
 	}
 
-	discoverPaths(root: DirectoryRef, options: DiscoveryOptions): Promise<FsResult<PathDiscovery>> {
-		return this.open(root, options, "paths");
-	}
-
-	private open(root: DiscoveryRoot, options: DiscoveryOptions, mode: "snapshots"): Promise<FsResult<Discovery>>;
-	private open(root: DirectoryRef, options: DiscoveryOptions, mode: "paths"): Promise<FsResult<PathDiscovery>>;
-	private async open(root: DiscoveryRoot, options: DiscoveryOptions, mode: DiscoveryMode): Promise<FsResult<PathDiscovery>> {
-		if (this.dependencies.context.signal.aborted) return aborted(root.displayPath);
-		let selector: GlobSelector | undefined;
-		if (options.glob !== undefined) {
-			if (this.cachedGlob?.input === options.glob) selector = this.cachedGlob.selector;
-			else {
-				const compiled = compileGlob(options.glob, root.displayPath);
-				if (!compiled.ok) return compiled;
-				selector = compiled.value;
-				this.cachedGlob = { input: options.glob, selector };
+	async discoverPaths(root: DirectoryRef, options: DiscoveryOptions): Promise<FsResult<PathDiscovery>> {
+		const selector = this.selector(root, options.glob);
+		if (!selector.ok) return selector;
+		const { namespace } = this.dependencies;
+		return this.openDirectory(root, options, selector.value, async (directory, entry, relativePath) => {
+			if (entry.kind === "file" || entry.kind === "directory") {
+				const ref = namespace.projectListedChild(directory, entry.name, entry.kind);
+				return ref.ok ? fsSuccess({ ref: ref.value, relativePath, fields: {} }) : ref;
 			}
-		}
-		const source = root.kind === "file"
-			? await this.prepareFile(root, options, selector)
-			: await this.prepareDirectory(root, options, selector);
-		if (!source.ok) return source;
-		return fsSuccess(new NativeDiscovery(this.dependencies, root, options, mode, selector).iterate(source.value));
+			const child = await namespace.resolveChild(directory, entry.name);
+			return child.ok ? fsSuccess({ ref: child.value.ref, relativePath, fields: {} }) : child;
+		});
+	}
+
+	private selector(root: DiscoveryRoot, glob?: string): FsResult<GlobSelector | undefined> {
+		if (this.dependencies.context.signal.aborted) return aborted(root.displayPath);
+		if (glob === undefined) return fsSuccess(undefined);
+		if (this.cachedGlob?.input === glob) return fsSuccess(this.cachedGlob.selector);
+		const compiled = compileGlob(glob, root.displayPath);
+		if (compiled.ok) this.cachedGlob = { input: glob, selector: compiled.value };
+		return compiled;
+	}
+
+	private async *singleEvent<E extends DiscoveryEntryEvent | DiscoverySkipEvent = never>(root: DiscoveryRoot, event?: E): AsyncGenerator<E | DiscoveryErrorEvent> {
+		if (this.dependencies.context.signal.aborted) yield abortedEvent(root.displayPath);
+		else if (event !== undefined) yield event;
 	}
 
 	private async prepareFile(
-		root: DiscoveryRoot & { readonly kind: "file" },
+		root: FileRef,
 		options: DiscoveryOptions,
 		selector: GlobSelector | undefined,
-	): Promise<FsResult<DiscoverySource>> {
-		const identity = nativeIdentity(this.dependencies.namespace.bridge, root);
+	): Promise<FsResult<Discovery>> {
+		const identity = nativeIdentity(this.dependencies.namespace, root);
 		if (!identity.ok) return identity;
-		const relativePath = this.dependencies.namespace.bridge.pathApi.basename(identity.value.lexicalPath);
-		if (selector !== undefined && !selector.matches(relativePath, "file")) return fsSuccess({ type: "events", events: [] });
+		const relativePath = this.dependencies.namespace.pathApi.basename(identity.value.lexicalPath);
+		if (selector !== undefined && !selector.matches(relativePath, "file")) return fsSuccess(this.singleEvent(root));
 		if (options.entryBudget.remaining === 0) {
-			return fsSuccess({ type: "events", events: [{ type: "skip", path: root.displayPath, reason: "entry-limit" }] });
+			return fsSuccess(this.singleEvent(root, { type: "skip", path: root.displayPath, reason: "entry-limit" }));
 		}
 		const visibility = await this.dependencies.visibility.evaluate(root, "search");
 		if (!visibility.ok) return visibility;
@@ -119,30 +118,33 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		const event: DiscoveryEntryEvent = {
 			type: "entry", ref: root, relativePath, snapshot: toFileSnapshot(metadata.value),
 		};
-		return fsSuccess({ type: "events", events: [event] });
+		return fsSuccess(this.singleEvent(root, event));
 	}
 
-	private async prepareDirectory(
+	private async openDirectory<T extends object>(
 		root: DirectoryRef,
 		options: DiscoveryOptions,
 		selector: GlobSelector | undefined,
-	): Promise<FsResult<DiscoverySource>> {
+		resolve: ResolveEntry<T>,
+	): Promise<FsResult<AsyncIterable<WalkEvent<T>>>> {
 		if (selector?.staticDirectoryPrefix !== undefined) {
 			const visibility = await this.dependencies.visibility.evaluate(root, "search");
 			if (!visibility.ok) return visibility;
 		}
 		const start = await this.resolveStart(root, selector?.staticDirectoryPrefix);
 		if (!start.ok) return start;
-		if (start.value === undefined) return fsSuccess({ type: "events", events: [] });
-		if ("type" in start.value) return fsSuccess({ type: "events", events: [start.value] });
+		if (start.value === undefined) return fsSuccess(this.singleEvent(root));
+		if ("type" in start.value) return fsSuccess(this.singleEvent(root, start.value));
 		if (options.maxDepth !== undefined && start.value.depthOffset > options.maxDepth) {
-			return fsSuccess({ type: "events", events: [{ type: "skip", path: start.value.root.displayPath, reason: "depth-limit" }] });
+			return fsSuccess(this.singleEvent(root, { type: "skip", path: start.value.root.displayPath, reason: "depth-limit" }));
 		}
 		const visibility = await this.dependencies.visibility.evaluate(start.value.root, "search");
 		if (!visibility.ok) return visibility;
 		const bypassVisibility = visibility.value.ignored;
 		const entries = await readDirectory(this.dependencies, start.value.root, bypassVisibility);
-		return entries.ok ? fsSuccess({ type: "directory", start: start.value, entries: entries.value, bypassVisibility }) : entries;
+		if (!entries.ok) return entries;
+		const walker = new DirectoryWalker(this.dependencies, options, selector, resolve);
+		return fsSuccess(walker.walk(root, start.value, entries.value, bypassVisibility));
 	}
 
 	private async resolveStart(root: DirectoryRef, prefix: string | undefined): Promise<FsResult<DirectoryStart | DiscoverySkipEvent | undefined>> {
@@ -150,7 +152,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		const segments = prefix.split("/");
 		let current = root;
 		for (const segment of segments) {
-			const child = await this.dependencies.namespace.bridge.resolveChild(current, segment);
+			const child = await this.dependencies.namespace.resolveChild(current, segment);
 			if (!child.ok) {
 				if (child.error.code === "not-found" || child.error.code === "not-directory" || child.error.code === "not-file") return fsSuccess(undefined);
 				return child;
@@ -165,31 +167,21 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 	}
 }
 
-class NativeDiscovery {
+class DirectoryWalker<T extends object> {
 	constructor(
 		private readonly dependencies: DiscoveryDependencies,
-		private readonly root: DiscoveryRoot,
 		private readonly options: DiscoveryOptions,
-		private readonly mode: DiscoveryMode,
 		private readonly selector: GlobSelector | undefined,
+		private readonly resolve: ResolveEntry<T>,
 	) {}
 
-	async *iterate(source: DiscoverySource): AsyncGenerator<PathDiscoveryEvent> {
+	async *walk(root: DirectoryRef, start: DirectoryStart, entries: readonly NativeDirectoryEntry[], bypassVisibility: boolean): AsyncGenerator<WalkEvent<T>> {
 		if (this.dependencies.context.signal.aborted) {
-			yield abortedEvent(this.root.displayPath);
+			yield abortedEvent(root.displayPath);
 			return;
 		}
-		if (source.type === "events") yield* source.events;
-		else yield* this.walkBreadthFirst(source.start, source.entries, source.bypassVisibility);
-	}
-
-	private async *walkBreadthFirst(
-		root: DirectoryStart,
-		entries: readonly NativeDirectoryEntry[],
-		bypassVisibility: boolean,
-	): AsyncGenerator<PathDiscoveryEvent> {
 		let nextLevel: DirectoryStart[] = [];
-		if ((yield* this.walkDirectory(root, entries, bypassVisibility, nextLevel)) === "stop") return;
+		if ((yield* this.walkDirectory(start, entries, bypassVisibility, nextLevel)) === "stop") return;
 		while (nextLevel.length > 0) {
 			const level = nextLevel;
 			nextLevel = [];
@@ -215,7 +207,7 @@ class NativeDiscovery {
 		entries: readonly NativeDirectoryEntry[],
 		bypassVisibility: boolean,
 		nextLevel: DirectoryStart[],
-	): AsyncGenerator<PathDiscoveryEvent, "stop" | void> {
+	): AsyncGenerator<WalkEvent<T>, "stop" | void> {
 		const depth = depthOffset + 1;
 		if (this.options.maxDepth !== undefined && depth > this.options.maxDepth) {
 			if (entries.length > 0) yield { type: "skip", path: directory.displayPath, reason: "depth-limit" };
@@ -229,17 +221,18 @@ class NativeDiscovery {
 				return "stop";
 			}
 			const batchSize = Math.max(1, Math.min(DIRECTORY_ENTRY_CONCURRENCY, entryBudget.remaining));
-			const batch = await Promise.all(sorted.slice(start, start + batchSize).map(async (entry) => ({
-				entry, prepared: await this.prepareChild(directory, entry, bypassVisibility),
-			})));
+			const batch = await Promise.all(sorted.slice(start, start + batchSize).map(async entry => {
+				const relativePath = relativePrefix === "" ? entry.name : `${relativePrefix}/${entry.name}`;
+				return { relativePath, prepared: await this.prepareChild(directory, entry, relativePath, bypassVisibility) };
+			}));
 			start += batchSize;
-			for (const { entry, prepared } of batch) {
+			for (const { relativePath, prepared } of batch) {
 				if (this.dependencies.context.signal.aborted) {
 					yield abortedEvent(directory.displayPath);
 					return "stop";
 				}
-				if (prepared.type === "error" && prepared.stage === "resolve" && prepared.error.code === "blocked") {
-					yield { type: "skip", path: prepared.error.path ?? entry.name, reason: "blocked" };
+				if (prepared.type === "blocked") {
+					yield { type: "skip", path: prepared.path, reason: "blocked" };
 					continue;
 				}
 				// 受阻条目不计入扫描预算，glob 未命中的条目仍消耗预算。
@@ -249,7 +242,7 @@ class NativeDiscovery {
 				}
 				entryBudget.remaining -= 1;
 				if (prepared.type === "error") {
-					yield { type: "error", path: prepared.error.path ?? entry.name, error: prepared.error };
+					yield { type: "error", path: prepared.error.path, error: prepared.error };
 					if (prepared.error.code === "aborted") return "stop";
 					continue;
 				}
@@ -257,23 +250,16 @@ class NativeDiscovery {
 					yield { type: "skip", path: prepared.ref.displayPath, reason: "symlink" };
 					continue;
 				}
-				const { child, visibility } = prepared;
-				const ref = child.ref;
-				const relativePath = relativePrefix === "" ? entry.name : `${relativePrefix}/${entry.name}`;
+				const { ref, visibility, relativePath: selectedPath } = prepared;
 				if (visibility.ignored) {
 					yield { type: "skip", path: ref.displayPath, reason: "ignored" };
 					if (ref.kind !== "directory" || visibility.prune) continue;
 				} else if (ref.kind === "file" || ref.kind === "directory") {
-					const selectedPath = child.type === "snapshot" && this.root.kind === "directory"
-						? this.dependencies.namespace.paths.relative(this.root, ref) : relativePath;
 					if (selectedPath === undefined) {
 						yield { type: "error", path: ref.displayPath,
 							error: { code: "invalid-path", message: "Discovered path is outside its root.", path: ref.displayPath } };
 					} else if (this.selector === undefined || this.selector.matches(selectedPath, ref.kind)) {
-						const event: PathDiscoveryEntryEvent = { type: "entry", ref, relativePath: selectedPath };
-						const selected: PathDiscoveryEntryEvent | DiscoveryEntryEvent = child.type === "snapshot"
-							? { ...event, snapshot: child.snapshot } : event;
-						yield selected;
+						yield { type: "entry", ref, relativePath: selectedPath, ...prepared.fields };
 					}
 				}
 				if (ref.kind === "directory") {
@@ -283,28 +269,15 @@ class NativeDiscovery {
 		}
 	}
 
-	private async prepareChild(directory: DirectoryRef, entry: NativeDirectoryEntry, bypassVisibility: boolean): Promise<PreparedChild> {
-		const resolved = await this.resolveChild(directory, entry);
-		if (!resolved.ok) return { type: "error", error: resolved.error, stage: "resolve" };
-		const child = resolved.value;
-		if (child.ref.kind === "symlink") return { type: "symlink", ref: child.ref };
-		const visibility = bypassVisibility ? fsSuccess({ ignored: false, prune: false })
-			: await this.dependencies.visibility.evaluate(child.ref, "search");
-		if (!visibility.ok) return { type: "error", error: visibility.error, stage: "visibility" };
-		return { type: "entry", child, visibility: visibility.value };
-	}
-
-	private async resolveChild(directory: DirectoryRef, entry: NativeDirectoryEntry): Promise<FsResult<DiscoveryChild>> {
-		const bridge = this.dependencies.namespace.bridge;
-		if (this.mode === "paths" && (entry.kind === "file" || entry.kind === "directory")) {
-			const projected = bridge.projectListedChild(directory, entry.name, entry.kind);
-			return projected.ok ? fsSuccess({ type: "path", ref: projected.value }) : projected;
-		}
-		const resolved = await bridge.resolveChild(directory, entry.name);
-		if (!resolved.ok) return resolved;
-		return this.mode === "snapshots"
-			? fsSuccess({ type: "snapshot", ref: resolved.value.ref, snapshot: toFileSnapshot(resolved.value.metadata) })
-			: fsSuccess({ type: "path", ref: resolved.value.ref });
+	private async prepareChild(directory: DirectoryRef, entry: NativeDirectoryEntry, relativePath: string, bypassVisibility: boolean): Promise<PreparedChild<T>> {
+		const child = await this.resolve(directory, entry, relativePath);
+		if (!child.ok) return child.error.code === "blocked"
+			? { type: "blocked", path: child.error.path } : { type: "error", error: child.error };
+		const { ref } = child.value;
+		if (ref.kind === "symlink") return { type: "symlink", ref };
+		const visibility = bypassVisibility ? fsSuccess({ ignored: false, prune: false }) : await this.dependencies.visibility.evaluate(ref, "search");
+		if (!visibility.ok) return { type: "error", error: visibility.error };
+		return { type: "entry", ...child.value, visibility: visibility.value };
 	}
 }
 
@@ -313,7 +286,7 @@ async function readDirectory(
 	directory: DirectoryRef,
 	bypassVisibility: boolean,
 ): Promise<FsResult<readonly NativeDirectoryEntry[]>> {
-	const identity = nativeIdentity(dependencies.namespace.bridge, directory);
+	const identity = nativeIdentity(dependencies.namespace, directory);
 	if (!identity.ok) return identity;
 	try {
 		const entries = await dependencies.native.readdir(identity.value.nativePath, dependencies.context);
@@ -347,7 +320,8 @@ function compileGlob(input: string, rootPath: string): FsResult<GlobSelector> {
 			},
 		});
 	} catch (error) {
-		return fsFailure({ code: "invalid-path", message: error instanceof Error ? error.message : "Discovery glob is invalid.", path: rootPath });
+		if (!(error instanceof SyntaxError)) throw error;
+		return fsFailure({ code: "invalid-path", message: error.message, path: rootPath });
 	}
 }
 

@@ -2,12 +2,11 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
-import { isGrepSuccess } from "../../../src/harness/file-tools/pi/guards.ts";
 import { invokeFile } from "../../helpers/file-invocation.ts";
 import { deferred } from "../../helpers/async.ts";
-import { LspManager } from "../../../src/harness/lsp/manager/manager.ts";
+import type { LspManager } from "../../../src/harness/lsp/manager/manager.ts";
 import { pathToFileUri } from "../../../src/harness/lsp/protocol/uri.ts";
-import { createProtocolServer, createWorkspaceSymbolServer, send, useTransportFixture } from "./transport/fixtures.ts";
+import { configuredManager, createProtocolServer, createWorkspaceSymbolServer, send, useTransportFixture } from "./transport/fixtures.ts";
 
 const transport = useTransportFixture();
 const uri = (file: string) => pathToFileUri(path.join(transport.workspace, file));
@@ -17,10 +16,7 @@ const symbol = (file: string, name: string, start = 9) => ({ name, kind: 12, loc
 const route = (server: { port: number }, selector = "*.ts") => ({ tcp: { host: "127.0.0.1", port: server.port }, languages: { code: selector } });
 
 async function managerWith(servers: Record<string, unknown>, config: Record<string, unknown> = {}) {
-	const file = path.join(transport.configDir, "lsp.jsonc");
-	await writeFile(file, JSON.stringify({ servers, ...config }));
-	process.env.PI_LSP_CONFIG = file;
-	return transport.manager = new LspManager();
+	return configuredManager(transport, { servers, ...config });
 }
 
 async function search(manager: LspManager, query: string, files: Record<string, string>) {
@@ -29,7 +25,7 @@ async function search(manager: LspManager, query: string, files: Record<string, 
 	const host = new LocalFileTools(manager);
 	try {
 		const result = await invokeFile(["grep", { query, path: Object.keys(files) }], { cwd, host, sessionId: "search", pathAccess: { mounts: [], managedSchemes: [] } });
-		if (!isGrepSuccess(result.details)) throw new Error(JSON.stringify(result.details));
+		if (result.details.status === "failed") throw new Error(JSON.stringify(result.details));
 		expect(result.details.stats.text_hits).toBe(0);
 		return result.details.regions;
 	} finally { host.dispose(); }
@@ -104,7 +100,7 @@ describe("工作区符号搜索", () => {
 
 	it("只 resolve 搜索范围和预算内的候选", async () => {
 		const files = { "a.ts": "function targetA() {}", "b.ts": "function targetB() {}" };
-		const candidates = ["outside", "a", "b"].map(file => ({ name: `target${file.toUpperCase()}`, kind: 12, location: { uri: uri(`${file}.ts`) } }));
+		const candidates = ["outside", "a", "b"].map(file => ({ name: `target${file.toUpperCase()}`, kind: 12, location: { uri: uri(`${file}.ts`) }, data: { symbolId: file } }));
 		const fake = await createProtocolServer(transport, {
 			capabilities: { workspaceSymbolProvider: { resolveProvider: true } },
 			routes: {

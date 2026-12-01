@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../../../helpers/async.ts";
 import { invokeFile } from "../../../helpers/file-invocation.ts";
 import { LocalFileTools } from "../../../../src/harness/file-tools/pi/local-tools.ts";
@@ -49,28 +49,37 @@ describe("lsp mutation enhancements", () => {
 		expect(await readFile(filePath, "utf8")).toBe(content);
 	});
 
-	it.each(["ambiguous", "command", "lazy", "cross-file", "disabled", "rpc-error"] as const)("%s 操作不产生提示，也不丢失诊断", async (mode) => {
+	it("有多个候选修复时不替用户选择，错误仍可见", async () => {
 		const filePath = path.join(transport.workspace, "a.ts");
 		const uri = pathToFileUri(filePath);
-		const action = quickfix(uri);
-		const actions = mode === "ambiguous" ? [action, quickfix(uri, 'Import Foo from "./other.js"')]
-			: mode === "command" ? [{ ...action, command: { title: "fix", command: "apply-fix" } }]
-			: mode === "lazy" ? [{ title: "Import Foo", kind: "quickfix", data: 42 }]
-			: mode === "cross-file" ? [quickfix(pathToFileUri(path.join(transport.workspace, "other.ts")))]
-			: mode === "disabled" ? [{ ...action, disabled: { reason: "not applicable" } }]
-			: [];
+		const actions = [quickfix(uri), quickfix(uri, 'Import Foo from "./other.js"')];
 		const fake = await createProtocolServer(transport, {
 			capabilities,
 			routes: {
 				"textDocument/diagnostic": (message, socket) => send(socket, { id: message.id, result: { kind: "full", items: [diagnostic("Cannot find name 'Foo'.", 0)] } }),
-				"textDocument/codeAction": (message, socket) => send(socket, mode === "rpc-error"
-					? { id: message.id, error: { code: -32603, message: "action failed" } }
-					: { id: message.id, result: actions }),
+				"textDocument/codeAction": (message, socket) => send(socket, { id: message.id, result: actions }),
 			},
 		});
 		const manager = await createManager(transport, fake);
 		const result = await manager.afterMutation({ workspaceRoot: transport.workspace, created: false, filePath, content: "Foo();\n" });
 		expect(result).toMatchObject({ status: "errors", items: [{ message: "Cannot find name 'Foo'." }] });
+		expect(result?.items[0]).not.toHaveProperty("hint");
+		expect(fake.methods).not.toContain("workspace/executeCommand");
+	});
+
+	it("需要执行服务器命令的修复不采用，不影响另一项可直接展示的提示", async () => {
+		const filePath = path.join(transport.workspace, "a.ts");
+		const fake = await createProtocolServer(transport, {
+			capabilities,
+			routes: {
+				"textDocument/diagnostic": (m, s) => send(s, { id: m.id, result: { kind: "full", items: [diagnostic("first", 0), diagnostic("second", 1)] } }),
+				"textDocument/codeAction": (m, s) => send(s, { id: m.id, result: (m.params as { range: { start: { line: number } } }).range.start.line === 0
+					? [{ title: "Fix first", command: "apply-fix" }] : [quickfix(pathToFileUri(filePath), "Fix second")] }),
+			},
+		});
+		const manager = await createManager(transport, fake);
+		const result = await manager.afterMutation({ workspaceRoot: transport.workspace, created: true, filePath, content: "a();\nb();" });
+		expect(result?.items).toMatchObject([{ message: "first" }, { message: "second", hint: "Fix second" }]);
 		expect(result?.items[0]).not.toHaveProperty("hint");
 		expect(fake.methods).not.toContain("workspace/executeCommand");
 	});
@@ -120,6 +129,25 @@ describe("lsp mutation enhancements", () => {
 		const result = await manager.afterMutation({ workspaceRoot: transport.workspace, created: false, filePath, content: "let value = 1;\nFoo();\nBar();\nBaz();\nQux();\n" });
 		expect(result?.items.filter((item) => item.hint !== undefined)).toHaveLength(3);
 		expect(fake.methods.filter((method) => method === "textDocument/codeAction")).toHaveLength(3);
+	});
+
+	it("诊断用完总预算时保留错误，但不再请求修复提示", async () => {
+		const filePath = path.join(transport.workspace, "a.ts");
+		const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+		const fake = await createProtocolServer(transport, {
+			capabilities,
+			routes: {
+				"textDocument/diagnostic": (message, socket) => {
+					clock.mockReturnValue(10_100);
+					send(socket, { id: message.id, result: { kind: "full", items: [diagnostic("missing Foo", 0)] } });
+				},
+				"textDocument/codeAction": (message, socket) => send(socket, { id: message.id, result: [quickfix(pathToFileUri(filePath))] }),
+			},
+		});
+		const manager = await createManager(transport, fake, { diagnostics: { max_wait_ms: 100 } });
+		const result = await manager.afterMutation({ workspaceRoot: transport.workspace, created: true, filePath, content: "Foo();" });
+		expect(result).toMatchObject({ status: "errors", items: [{ message: "missing Foo" }] });
+		expect(fake.methods).not.toContain("textDocument/codeAction");
 	});
 
 	it("修复提示超时只取消提示请求，不改变已取得的诊断", async () => {

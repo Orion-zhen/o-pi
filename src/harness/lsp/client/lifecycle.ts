@@ -132,7 +132,7 @@ export class LspClientLifecycle {
 
 	private bumpIdleTimer(): void {
 		this.clearIdleTimer();
-		if (this.state.kind !== "ready" || this.inFlightOperations > 0 || this.config.idle_timeout_ms <= 0) return;
+		if (this.state.kind !== "ready" || this.inFlightOperations > 0) return;
 		this.idleTimer = setTimeout(() => { void this.shutdown(); }, this.config.idle_timeout_ms);
 		this.idleTimer.unref();
 	}
@@ -151,7 +151,7 @@ export class LspClientLifecycle {
 					if (state.kind !== "ready") await state.pending;
 				} finally {
 					try {
-						await connection.close(this.config.request_timeout_ms);
+						await connection.close();
 					} finally {
 						if (state.kind !== "initializing") state.session.dispose();
 					}
@@ -199,11 +199,11 @@ export class LspClientLifecycle {
 			return undefined;
 		}
 		if (this.state !== initializing) return undefined;
-		const session = new LspClientSession(this.root, this.server, this.config, this.ledger, ready);
+		const session = new LspClientSession(this.server, this.config, this.ledger, ready);
 		const configuring = { kind: "configuring" as const, session, pending: connecting.pending };
 		this.state = configuring;
 		if (!await connection.notify((rpc) => rpc.sendNotification(InitializedNotification.type, {}))) return undefined;
-		const settings = connection.protocol.configurationSettings();
+		const settings = this.server.settings;
 		if (settings !== undefined && !await connection.notify((rpc) => rpc.sendNotification(DidChangeConfigurationNotification.type, { settings }))) return undefined;
 		if (this.state !== configuring) return undefined;
 		this.state = { kind: "ready", session };
@@ -236,7 +236,7 @@ function initializeParams(root: string, server: LspServerConfig, connection: Lsp
 	return {
 		processId,
 		rootUri: pathToFileUri(root),
-		workspaceFolders: connection.protocol.workspaceFolders(),
+		workspaceFolders: connection.protocol.workspaceFolders,
 		capabilities: {
 			textDocument: {
 				synchronization: { didSave: true },

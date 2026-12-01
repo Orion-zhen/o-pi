@@ -33,7 +33,7 @@ export class SearchFlights {
 	}
 
 	run(key: string, caller: SearchCaller, execute: SharedSearch): Promise<SearchRouterResult> {
-		if (caller.signal?.aborted) return Promise.resolve(aborted());
+		if (caller.signal?.aborted) return Promise.resolve(abortedSearch());
 		const flight = this.inFlight.get(key) ?? this.start(key, execute);
 		return new Promise((resolve, reject) => {
 			const listener = { onUpdate: caller.onUpdate };
@@ -47,7 +47,7 @@ export class SearchFlights {
 					if (this.inFlight.get(key) === flight) this.inFlight.delete(key);
 					flight.controller.abort();
 				}
-				resolve(aborted());
+				resolve(abortedSearch());
 			};
 			flight.listeners.add(listener);
 			caller.signal?.addEventListener("abort", onAbort, { once: true });
@@ -81,7 +81,7 @@ export class SearchFlights {
 	}
 }
 
-function aborted(): SearchRouterResult {
+export function abortedSearch(): Extract<SearchRouterResult, { status: "failed" }> {
 	return { status: "failed", error: { code: "ABORTED", message: "websearch request was aborted." }, attempts: [] };
 }
 

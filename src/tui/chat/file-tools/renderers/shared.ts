@@ -1,9 +1,12 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
 import { formatToolCard } from "../../../components/tool-card.ts";
 import { compactWhitespace } from "../../../components/text.ts";
-import { isFailedDetails } from "../../../../harness/file-tools/pi/guards.ts";
+import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
 import type { ToolTextResult } from "./contracts.ts";
+
+export const scopeErrorsField = Type.Optional(Type.Array(Type.Object({ path: Type.String(), error: Type.Object({ code: Type.String() }) })));
 
 export function textComponent(lastComponent: unknown): Text {
 	return lastComponent instanceof Text ? lastComponent : new Text("", 0, 0);
@@ -24,6 +27,11 @@ export function fallbackTextResult(
 	let text = displayLines.map((line) => theme.fg("toolOutput", line)).join("\n");
 	if (remaining > 0) text += theme.fg("muted", `\n... (${remaining} more lines)`);
 	return text;
+}
+
+export function isFailedDetails(value: unknown): value is { status: "failed"; error: Record<string, unknown> & { code: string; message: string } } {
+	return isPlainRecord(value) && value.status === "failed" && isPlainRecord(value.error)
+		&& typeof value.error.code === "string" && typeof value.error.message === "string";
 }
 
 export function formatFailureCard(
@@ -54,7 +62,7 @@ export function formatFailureCard(
 		header,
 		"",
 		...rows
-			.filter((row): row is [string, string | number] => row[1] !== undefined)
+			.filter(([, value]) => value !== undefined)
 			.map(([label, value]) => theme.fg("toolOutput", `${label} ${compactWhitespace(String(value))}`)),
 	].join("\n");
 }

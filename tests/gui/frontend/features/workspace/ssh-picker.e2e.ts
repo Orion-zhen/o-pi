@@ -1,7 +1,7 @@
 import { readFile, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { prepareSshSessionDir } from "../../../../../src/harness/ssh/session-dir.ts";
+import { prepareRemoteSessionDir } from "../../../../../src/harness/remote-workspaces/session-state/directory.ts";
 import { test, expect } from "../../../helpers/workspace.ts";
 import { startTestSshd } from "../../../../helpers/sshd.ts";
 import { startWebProcess } from "../../../../web/web-process.ts";
@@ -53,7 +53,7 @@ test("SSH 历史连接失败仍可阅读，重试成功后在原会话继续", a
 	const sshd = await startTestSshd();
 	const backend = startWebProcess(cwd, { ...env, PATH: process.env.PATH ?? "" });
 	try {
-		const dir = await prepareSshSessionDir(agentDir, "fixture", sshd.root);
+		const dir = await prepareRemoteSessionDir(agentDir, { protocol: "ssh", authority: "fixture", path: sshd.root });
 		const manager = SessionManager.create(dir, dir);
 		manager.appendSessionInfo("远端历史");
 		manager.appendMessage({ role: "user", content: "只读模式里的问题", timestamp: 1 });

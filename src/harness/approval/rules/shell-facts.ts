@@ -2,7 +2,7 @@ import { interpretCommand, type CommandView } from "./command-syntax.ts";
 import { matchCommand, type Match } from "./command-match.ts";
 import { matchShellPath } from "./path-match.ts";
 import type {
-	ApprovalUnit,
+	ShellUnit,
 	ShellApprovalRequest,
 	ShellPolicyCombination,
 	ShellPolicyConfig,
@@ -13,13 +13,13 @@ import type {
 interface ShellFactMatch {
 	fact: string;
 	classifier: string;
-	unit: ApprovalUnit;
+	unit: ShellUnit;
 	config: ShellPolicyFact;
 }
 
 export interface ShellFactEvaluation {
 	facts: string[];
-	unresolved: Array<{ unit: ApprovalUnit; rule: string; reason: string }>;
+	unresolved: Array<{ unit: ShellUnit; rule: string; reason: string }>;
 	matches: ShellFactMatch[];
 	combinations: Array<{ name: string; config: ShellPolicyCombination }>;
 }
@@ -49,7 +49,7 @@ export function collectShellFacts(
 	const pipelines = request.pipelines.map(({ unit, stages }) => ({ unit, stages: stages.map((stage) => stage.map(interpretCommand)) }));
 	for (const [factId, fact] of Object.entries(policy.facts)) {
 		if (!matchesShell(fact)) continue;
-		const add = (unit: ApprovalUnit, classifier: string, result: Match = "definite") => {
+		const add = (unit: ShellUnit, classifier: string, result: Match = "definite") => {
 			if (result !== "none") (result === "definite" ? matches : possible).push({ fact: factId, classifier, unit, config: fact });
 		};
 		if (fact.match_all) {
@@ -62,10 +62,10 @@ export function collectShellFacts(
 			if (!matchesShell(matcher)) continue;
 			if ("pipeline" in matcher) {
 				if (pipelines.length === 0) continue;
-				const patterns = matcher.pipeline.map(stage => matchCommand(stage, powerShell, policy.windows === true));
+				const patterns = matcher.pipeline.map(stage => matchCommand(stage, powerShell, policy.windows));
 				for (const { stages, unit } of pipelines) add(unit, matcher.classifier, matchPipeline(stages, patterns));
 			} else {
-				const matchesCommand = matchCommand(matcher, powerShell, policy.windows === true);
+				const matchesCommand = matchCommand(matcher, powerShell, policy.windows);
 				for (const { unit, views } of commands) add(unit, matcher.classifier, matchesCommand(views));
 			}
 		}

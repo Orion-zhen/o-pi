@@ -1,4 +1,3 @@
-import { Agent } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createWebSearchRuntime } from "../../../src/harness/web-tools/search/websearch-runtime.ts";
@@ -11,7 +10,6 @@ import { preserveEnv } from "../../helpers/lifecycle.ts";
 
 preserveEnv("BRAVE_SEARCH_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY", "ANYSEARCH_API_KEY");
 let config: ReturnType<typeof defaultWebToolsConfig>;
-let dispatcher: Agent;
 let runtime: WebSearchCapability;
 let format: "json" | "sse";
 const fetchImpl = vi.fn<WebHttpFetch>();
@@ -34,7 +32,7 @@ beforeEach(() => {
 	config = defaultWebToolsConfig();
 	config.websearch.anysearch.enabled = false;
 	format = "sse";
-	dispatcher = new Agent();
+
 	callResponse = async () => toolResult({ results: rows });
 	fetchImpl.mockReset().mockImplementation(async (_url, init) => {
 		if (init.method === "DELETE") return httpResponse(204, "");
@@ -45,12 +43,12 @@ beforeEach(() => {
 		if (request.method === "tools/call") return callResponse();
 		throw new Error(`unexpected request: ${init.body}`);
 	});
-	runtime = createWebSearchRuntime({ loadConfig: async () => structuredClone(config), getDispatcher: async () => dispatcher, fetchImpl, now: Date.now });
+	runtime = createWebSearchRuntime({ loadConfig: async () => structuredClone(config), bindFetch: () => fetchImpl });
 });
-afterEach(async () => { await runtime.close(); await dispatcher.close(); });
+afterEach(() => runtime.close());
 
 function search(signal?: AbortSignal) {
-	return runtime.search({ query: "site:example.com Pi", limit: 2 }, { toolCallId: "exa-mcp", ...(signal === undefined ? {} : { signal }) });
+	return runtime.search({ query: "site:example.com Pi", limit: 2 }, signal === undefined ? {} : { signal });
 }
 function calls(method: string) {
 	return fetchImpl.mock.calls.filter(([, init]) => init.method === "POST" && JSON.parse(init.body ?? "null").method === method);
@@ -76,7 +74,6 @@ describe("Exa MCP 免 key 搜索", () => {
 			enableHighlights: true,
 		} });
 		for (const [, init] of fetchImpl.mock.calls) {
-			expect(init.dispatcher).toBe(dispatcher);
 			expect(init.redirect).toBe("manual");
 			expect(init.headers).not.toHaveProperty("authorization");
 			expect(init.headers).not.toHaveProperty("x-api-key");
@@ -87,7 +84,7 @@ describe("Exa MCP 免 key 搜索", () => {
 	});
 
 	it("MCP 将日期范围转换为结构化参数", async () => {
-		await expect(runtime.search({ query: "Pi after:2026-01-01 before:2026-06-01" }, { toolCallId: "mcp-dates" }))
+		await expect(runtime.search({ query: "Pi after:2026-01-01 before:2026-06-01" }, {}))
 			.resolves.toMatchObject({ details: { status: "success" } });
 		expect(JSON.parse(calls("tools/call")[0]?.[1].body ?? "null").params.arguments).toEqual({
 			query: "Pi", numResults: config.websearch.exa_mcp.max_results, type: "auto", enableHighlights: true,
@@ -98,7 +95,7 @@ describe("Exa MCP 免 key 搜索", () => {
 
 	it("MCP 将 recent:7d 转换为滚动发布时间下界", async () => {
 		const startedAt = Date.now();
-		await expect(runtime.search({ query: "Pi recent:7d" }, { toolCallId: "mcp-recent" })).resolves.toMatchObject({ details: { status: "success" } });
+		await expect(runtime.search({ query: "Pi recent:7d" }, {})).resolves.toMatchObject({ details: { status: "success" } });
 		const args = JSON.parse(calls("tools/call")[0]?.[1].body ?? "null").params.arguments;
 		expect(args).toMatchObject({ query: "Pi", startPublishedDate: expect.any(String) });
 		const lowerBound = Date.parse(args.startPublishedDate);

@@ -4,7 +4,7 @@ import { evaluateShellGatePolicy } from "../../../src/harness/approval/rules/pol
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
 import type { ShellPolicyConfig } from "../../../src/harness/approval/types.ts";
 import { buildFileApprovalRequest } from "../../../src/harness/approval/pi/request.ts";
-import { matchesTargetPath, resolvePathGlobs } from "../../../src/harness/approval/rules/path-match.ts";
+import { matchesExactPath, resolvePathGlobs } from "../../../src/harness/approval/rules/path-match.ts";
 import { workspaceApprovalPaths } from "../../../src/harness/approval/request/path.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 
@@ -45,8 +45,8 @@ it("Windows 上审批远端写入和重定向时只使用 Linux 路径与 HOME",
 	const variables = { paths: path.posix, homeDirectory: home, bindings: [] };
 	const globs = resolvePathGlobs(["$HOME/repo/**", "%SystemRoot%/**"], "path", variables);
 	expect(variables.bindings).toEqual([]);
-	expect(matchesTargetPath(file.unit.target, globs)).toBe(true);
-	expect(matchesTargetPath({ kind: "path", value: "/home/dev/repo/OUT" }, globs)).toBe(false);
+	expect(matchesExactPath(file.unit.target.value, globs)).toBe(true);
+	expect(matchesExactPath("/home/dev/repo/OUT", globs)).toBe(false);
 });
 
 it("Windows 宿主按远端 Linux 环境选择 Bash case 分支", async () => {
@@ -65,7 +65,7 @@ it("Bash 单根绝对路径按 Shell 路径匹配，不推断宿主盘符或临�
 	expect(r.units.find(u => u.action === "write_redirect")).toMatchObject({
 		target: { kind: "path", value: "/reports/log" }, remember: false,
 	});
-	const decide = (...patterns: string[]) => evaluateShellGatePolicy(r, { default_action: "allow", combinations: {}, facts: {
+	const decide = (...patterns: string[]) => evaluateShellGatePolicy(r, { windows: true, default_action: "allow", combinations: {}, facts: {
 		protected: { action: "deny", reason: "protected", path_globs: pathGlobs(...patterns), commands: [] },
 	} }, new SessionApprovalStore()).decision;
 	expect(decide("/other/**").kind).toBe("allow");
@@ -76,7 +76,7 @@ it("Bash 单根绝对路径按 Shell 路径匹配，不推断宿主盘符或临�
 });
 
 it("仅当宿主路径事实可能改变组合决策时才询问", async () => {
-	const policy: ShellPolicyConfig = { default_action: "allow", facts: {
+	const policy: ShellPolicyConfig = { windows: true, default_action: "allow", facts: {
 		host: { path_globs: pathGlobs("C:/reports/**"), commands: [] },
 		push: { commands: [{ classifier: "push", command: ["git", "push"] }] },
 	}, combinations: { both: { action: "deny", reason: "both", all: ["host", "push"] } } };
@@ -94,7 +94,7 @@ it.each(['>/reports/*.log', '>"/reports/$(date)"', '>D:log', '>//?/D:/Temp/log']
 it("PID 文件名保留 Windows 临时目录约束，不推测 POSIX 挂载点", async () => {
 	const request = await bashRequest('echo ok >D:/Temp/log-$$.txt; echo ok >/Temp/log-$$.txt', 'D:/work');
 	expect(request.units.filter((unit) => unit.action === "write_redirect")).toMatchObject([
-		{ target: { directory: "D:/Temp", numericName: { prefix: "log-", suffix: ".txt" } }, effect_scope: "temporary" },
+		{ target: { shape: { directory: "D:/Temp", numericName: { prefix: "log-", suffix: ".txt" } } }, effect_scope: "temporary" },
 		{ analysisFact: "shell.run-opaque-input", target: { kind: "command", value: ">/Temp/log-$$.txt" } },
 	]);
 });

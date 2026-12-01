@@ -2,11 +2,15 @@ import type { Range } from "vscode-languageserver-protocol";
 import { SourceIndex } from "../../code-index/source-index.ts";
 import { containsRange, hasStructuralRange } from "../../code-index/structure.ts";
 import { compareCodeUnitNesting, matchesDeclaration } from "../../code-index/units.ts";
-import type { AnalyzedFileIndex, CodeAnalysisStatus, CodeDocument, IndexedCodeUnit, SourceRange } from "../../code-index/types.ts";
+import type { AnalyzedFileIndex, ByteRange, CodeAnalysisStatus, CodeDocument, IndexedCodeUnit } from "../../code-index/types.ts";
 import type { CodeRelationLocation, CodeRelationTarget } from "../../code-index/relation-types.ts";
 import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
 import type { LspCodeAnalysisInput } from "./code-analysis.ts";
 import { combinedStatus, type AnalysisRequests } from "./requests.ts";
+
+export function relationTargetKey(uri: string, { start, end }: Range): string {
+	return JSON.stringify([uri, start.line, start.character, end.line, end.character]);
+}
 
 interface Snapshot {
 	readonly document: CodeDocument;
@@ -42,26 +46,26 @@ export class RelationLocations {
 	}
 
 	async target(uri: string, range: Range, hierarchy: boolean): Promise<CodeRelationTarget> {
-		const candidate = { uri, range };
+		const key = relationTargetKey(uri, range);
 		const snapshot = await this.snapshot(uri);
-		if (snapshot === undefined) return { ...candidate, status: "unavailable" };
+		if (snapshot === undefined) return { key, status: "unavailable" };
 		const extent = snapshot.index.rangeForPositions(range);
-		if (extent === undefined) { this.failures.add("unavailable"); return { ...candidate, status: "unavailable" }; }
+		if (extent === undefined) { this.failures.add("unavailable"); return { key, status: "unavailable" }; }
 		const units = snapshot.analysis.units.filter((unit) => matchesDeclaration(unit, extent));
 		const unit = units.length === 1 ? units[0] : undefined;
-		const callable = hierarchy || unit !== undefined && ((unit.syntax?.errors.length ?? 0) === 0 && unit.syntax?.callable === true
+		const callable = hierarchy || unit !== undefined && (unit.syntax?.callable === true && !unit.syntax.hasErrors
 			|| unit.symbol !== undefined && ["function", "method", "constructor"].includes(unit.kind));
-		return { ...candidate, status: "ok", location: this.at(snapshot, extent, unit?.id), binding: callable ? "callable" : "indirect" };
+		return { key, status: "ok", location: this.at(snapshot, extent, unit?.id), binding: callable ? "callable" : "indirect" };
 	}
 
-	local(range: SourceRange, unitId?: string): CodeRelationLocation {
+	local(range: ByteRange, unitId?: string): CodeRelationLocation {
 		return this.at(this.current, range, unitId);
 	}
 
-	private at(snapshot: Snapshot, range: SourceRange, unitId?: string): CodeRelationLocation {
+	private at(snapshot: Snapshot, range: ByteRange, unitId?: string): CodeRelationLocation {
 		const position = snapshot.index.positionForByte(range.startByte);
 		return {
-			path: snapshot.document.path, hash: snapshot.document.hash, range,
+			path: snapshot.document.path, range,
 			line: position.line + 1, column: position.character + 1,
 			...(unitId === undefined ? {} : { unitId }),
 		};
@@ -77,10 +81,10 @@ export class RelationLocations {
 			this.failures.add("skipped");
 			return Promise.resolve(undefined);
 		}
-		const pending = this.requests.run(async (options) => {
+		const pending = this.requests.run(async (signal) => {
 			const document = await this.input.load(path);
-			if (document === undefined || options.signal.aborted) return undefined;
-			const analysis = await this.input.syntax(document, options.signal);
+			if (document === undefined || signal.aborted) return undefined;
+			const analysis = await this.input.syntax(document, signal);
 			return { document, analysis, index: new SourceIndex(document.text) };
 		}).then((result) => {
 			if (result.status === "ok") return result.value;

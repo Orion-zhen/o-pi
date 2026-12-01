@@ -13,7 +13,7 @@ import { summarizeSessionUsage } from "../../../harness/stats/usage.ts";
 
 type PresentationState = Pick<
 	GuiSnapshot,
-	"cwd" | "titleGeneration" | "sshDisconnected" | "canSubmit" | "canChangeSession" | "commandRunning" | "liveTools" | "history" | "bashCommand" | "bashOutput" | "scopedModels" | "modelScopeChanged" | "modelServicesRevision" | "streamingMessage"
+	"cwd" | "titleGeneration" | "remoteDisconnected" | "canSubmit" | "canChangeSession" | "commandRunning" | "liveTools" | "history" | "bashCommand" | "bashOutput" | "scopedModels" | "modelScopeChanged" | "modelServicesRevision" | "streamingMessage"
 >;
 
 /** 从 SDK 当前状态投影界面快照，不保存另一份会话。 */

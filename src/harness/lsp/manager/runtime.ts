@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { TrackLspGroup } from "../protocol/transport.ts";
 
+import { finishBatch } from "../file-operations.ts";
 import { loadLspConfigResult } from "../config/loader.ts";
 import type { LspConfigFailure, LspConfigResult, LspStatus } from "../types.ts";
 import { LspWorkspace } from "./workspace.ts";
@@ -40,7 +41,8 @@ export class LspManagerRuntime {
 	}
 
 	async withClientOperation<T>(operation: () => Promise<T>): Promise<T> {
-		while (this.reloadPromise) await this.reloadPromise;
+		// 新操作只等待旧工作区释放。关闭错误由 reload 的调用方接收。
+		while (this.reloadPromise) await Promise.allSettled([this.reloadPromise]);
 		this.activeClientOperations += 1;
 		try {
 			return await operation();
@@ -68,10 +70,13 @@ export class LspManagerRuntime {
 		if (this.activeClientOperations > 0) {
 			await new Promise<void>((resolve) => { this.clientDrainResolve = resolve; });
 		}
-		await Promise.all([...this.workspaces.values()].map(async (pending) => {
-			const loaded = await pending;
-			if (!("error" in loaded)) await loaded.shutdown();
-		}));
-		this.workspaces.clear();
+		try {
+			await finishBatch(Array.from(this.workspaces.values(), async pending => {
+				const loaded = await pending;
+				if (!("error" in loaded)) await loaded.shutdown();
+			}));
+		} finally {
+			this.workspaces.clear();
+		}
 	}
 }

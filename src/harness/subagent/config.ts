@@ -1,7 +1,7 @@
 import { CONFIG_DEFINITIONS, loadValidatedConfigLayers, type ConfigProject } from "../config/loader.ts";
 import type { AgentOverride, SubagentConfig } from "./types.ts";
 
-interface RawSubagentConfig {
+type RawSubagentConfig = {
 	default_model: string | null;
 	max_parallel_tasks: number;
 	max_concurrency: number;
@@ -17,7 +17,7 @@ interface RawSubagentConfig {
 	confirm_write_agents: boolean;
 	default_tools: string[];
 	agent_overrides: Record<string, AgentOverride>;
-}
+};
 
 /** 先校验各层权限并整体覆盖字段，最后只转换一次运行时配置。 */
 export async function loadSubagentConfig(projectCwd: ConfigProject | undefined): Promise<SubagentConfig> {

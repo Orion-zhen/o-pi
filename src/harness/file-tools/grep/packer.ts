@@ -28,26 +28,25 @@ const TRUNCATION_ORDER: readonly TruncationReason[] = [
 
 type SelectionCandidate = RankedRegion & { readonly relevanceRank: number };
 
-export interface GrepPackInput {
+interface GrepPackInput {
 	query: string;
 	queryMode: GrepQueryMode;
 	paths: [string, ...string[]];
 	scopeErrors: GrepScopeError[];
 	regions: readonly RankedRegion[];
+	droppedRelated: number;
 	analysis: readonly CodeAnalysisCoverage[];
 	structureIssues: readonly CodeStructureIssue[];
 	stats: Omit<GrepStats, "dropped_related_results">;
 	truncationReasons: readonly TruncationReason[];
 	incomplete: readonly string[];
 	resultLimit: number;
-	relatedResultLimit: number;
 	regionalDisplayLimit: number;
 }
 
 /** 先保留 relevance head，再从同 tier 候选中选择互补结果。 */
 export function packGrepResults(input: GrepPackInput): GrepSuccess {
-	const limited = limitRelatedResults(input.regions, input.relatedResultLimit);
-	const candidates = limited.regions.map((region, index) => ({ ...region, relevanceRank: index + 1 }));
+	const candidates = input.regions.map((region, index) => ({ ...region, relevanceRank: index + 1 }));
 	const selected = selectRankedRegions(candidates, input.resultLimit);
 	const regions = selected
 		.map((candidate, index) => publicRegion(candidate, input.regionalDisplayLimit, index < GREP_RELEVANCE_HEAD_SIZE));
@@ -55,8 +54,8 @@ export function packGrepResults(input: GrepPackInput): GrepSuccess {
 		...input.truncationReasons,
 		...(candidates.length > regions.length ? ["result_limit" as const] : []),
 	]);
-	const ranking = rankingDiagnostics(input.regions, candidates, selected, input.resultLimit);
-	const result = createSuccess(input, candidates.length, regions, reasons, limited.dropped, ranking);
+	const ranking = rankingDiagnostics(candidates.length + input.droppedRelated, candidates, selected, input.resultLimit);
+	const result = createSuccess(input, regions, reasons, ranking);
 	if (reasons.length > 0) {
 		const counts = new SearchScopeCounts();
 		const scopes = [...input.paths].sort((a, b) => b.length - a.length);
@@ -67,26 +66,6 @@ export function packGrepResults(input: GrepPackInput): GrepSuccess {
 		result.navigation = { narrow: counts.result(), incomplete: input.incomplete };
 	}
 	return result;
-}
-
-function limitRelatedResults(
-	regions: readonly RankedRegion[],
-	limit: number,
-): { regions: RankedRegion[]; dropped: number } {
-	const result: RankedRegion[] = [];
-	let related = 0;
-	let dropped = 0;
-	for (const region of regions) {
-		if (region.queryMatch === "semantic") {
-			if (related >= limit) {
-				dropped += 1;
-				continue;
-			}
-			related += 1;
-		}
-		result.push(region);
-	}
-	return { regions: result, dropped };
 }
 
 function publicRegion(candidate: RankedRegion, displayLimit: number, navigation: boolean): GrepRegion {
@@ -108,7 +87,7 @@ function publicRegion(candidate: RankedRegion, displayLimit: number, navigation:
 		...(candidate.enclosingSymbol === undefined ? {} : { enclosing_symbol: candidate.enclosingSymbol }),
 		...(candidate.context === undefined ? {} : { context: boundedDeclaration(candidate.context) }),
 		...(candidate.context !== undefined || candidate.declaration === undefined ? {} : { declaration: boundedDeclaration(candidate.declaration) }),
-		query_match: candidate.queryMatch === "verified" ? "verified" : "semantic",
+		query_match: candidate.queryMatch,
 		...(roles.length === 0 ? {} : { roles: unique(roles) }),
 		matched_by: [...candidate.matchedBy],
 		sources: candidate.evidence === undefined ? [] : [candidate.evidence.source],
@@ -130,10 +109,8 @@ function representativeLines(lines: readonly GrepDisplayLine[], limit: number): 
 
 function createSuccess(
 	input: GrepPackInput,
-	totalCandidates: number,
-	regions: readonly GrepRegion[],
-	reasons: readonly TruncationReason[],
-	droppedRelatedResults: number,
+	regions: GrepRegion[],
+	reasons: TruncationReason[],
 	ranking: GrepRankingDiagnostics,
 ): GrepSuccess {
 	return {
@@ -143,12 +120,12 @@ function createSuccess(
 		path: input.paths[0],
 		paths: input.paths,
 		...(input.scopeErrors.length > 0 && { scope_errors: input.scopeErrors }),
-		total_candidates: totalCandidates,
+		total_candidates: input.regions.length,
 		returned_regions: regions.length,
 		returned_files: new Set(regions.map((region) => region.path)).size,
-		stats: { ...input.stats, dropped_related_results: droppedRelatedResults },
-		truncated_by: [...reasons],
-		regions: [...regions],
+		stats: { ...input.stats, dropped_related_results: input.droppedRelated },
+		truncated_by: reasons,
+		regions,
 		ranking,
 		...(input.analysis.length > 0 && { analysis: input.analysis }),
 		...(input.structureIssues.length > 0 && { structure_issues: input.structureIssues }),
@@ -156,7 +133,7 @@ function createSuccess(
 }
 
 function rankingDiagnostics(
-	allCandidates: readonly RankedRegion[],
+	candidateCount: number,
 	eligible: readonly SelectionCandidate[],
 	selected: readonly SelectionCandidate[],
 	limit: number,
@@ -179,7 +156,7 @@ function rankingDiagnostics(
 	const topTier = eligible[0]?.tier;
 	return {
 		algorithm: GREP_RANKING_ALGORITHM,
-		candidate_count: allCandidates.length,
+		candidate_count: candidateCount,
 		eligible_candidate_count: eligible.length,
 		selected_candidate_count: selected.length,
 		relevance_head_size: headCount,

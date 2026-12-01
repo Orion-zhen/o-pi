@@ -1,16 +1,11 @@
-import { openTestFiles } from "../../helpers/file-config.ts";
 import { chmod, mkdir, readFile, readdir, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listDirectory } from "../../../src/harness/file-tools/ls/command.ts";
-import { isLsSuccess } from "../../../src/harness/file-tools/ls/guards.ts";
-import { formatCompactLsResult } from "../../../src/harness/file-tools/ls/presenter.ts";
-import { invokeFile } from "../../helpers/file-invocation.ts";
+import { executeFile, invokeFile } from "../../helpers/file-invocation.ts";
 import type { LsParams, LsSuccess } from "../../../src/harness/file-tools/ls/types.ts";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
-import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
+import type { ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
-import { readWorkspaceFile } from "../../helpers/read-tool.ts";
 import { expectFailure } from "./result-fixtures.ts";
 
 let workspace: string;
@@ -34,14 +29,8 @@ function expectLsSuccess(result: ToolOutcome<LsSuccess>): LsSuccess {
 	return result;
 }
 
-async function listWorkspaceDirectory(cwd: string, params: LsParams): Promise<ToolOutcome<LsSuccess>> {
-	const opened = await openTestFiles(host, { cwd, sessionId: "ls-test" });
-	if (isFailed(opened)) return opened;
-	try {
-		return await listDirectory(params, opened);
-	} finally {
-		opened.dispose();
-	}
+function listWorkspaceDirectory(cwd: string, params: LsParams) {
+	return executeFile(["ls", params], { host, cwd, sessionId: "ls-test" });
 }
 
 describe("ls", () => {
@@ -82,37 +71,6 @@ describe("ls", () => {
 		expect(result.details).toMatchObject({ status: "failed", error: { code: "OPERATION_ABORTED" } });
 	});
 
-	it("将成功结果渲染为紧凑 shell 风格文本，并展示 symlink 目标", () => {
-		expect(
-			formatCompactLsResult({
-				path: "src",
-				entries: [
-					{ name: "components", path: "src/components", type: "directory" },
-					{ name: "index.ts", path: "src/index.ts", type: "file", ignored: true, ignore_source: ".gitignore" },
-					{ name: "shared", path: "src/shared", type: "symlink", link_target: "../shared" },
-					{ name: "socket", path: "src/socket", type: "other" },
-				],
-				truncated: true,
-				returned_entries: 4,
-				total_entries: 9,
-				continuation_hint: "List a more specific subdirectory.",
-			}),
-		).toBe(["src 4/9 truncated", "components/", "index.ts !.gitignore", "shared@ -> ../shared", "socket?", "next: List a more specific subdirectory."].join("\n"));
-	});
-
-	it("只接受字段完整的截断结果", () => {
-		expect(isLsSuccess({ path: ".", entries: [], truncated: false })).toBe(true);
-		expect(isLsSuccess({
-			path: ".",
-			entries: [],
-			truncated: true,
-			returned_entries: 0,
-			total_entries: 1,
-			continuation_hint: "List a more specific subdirectory.",
-		})).toBe(true);
-		expect(isLsSuccess({ path: ".", entries: [], truncated: true })).toBe(false);
-	});
-
 	it("读取 file-tools 配置控制 blocked_path、ignored_path 和 ls_entries", async () => {
 		const previousConfigPath = process.env.PI_FILE_TOOLS_CONFIG;
 		const configPath = path.join(outside, "file-tools.jsonc");
@@ -140,12 +98,12 @@ describe("ls", () => {
 				total_entries: 2,
 				entries: [{ name: "ignored.txt", ignored: true, ignore_source: "file-tools.jsonc" }],
 			});
-			expect(await readWorkspaceFile(workspace, { path: "ignored.txt" })).toMatchObject({
+			expect(await executeFile(["read", { path: "ignored.txt" }], { host, cwd: workspace, sessionId: "ls-test" })).toMatchObject({
 				segments: [{ content: "ignored\n" }],
 				ignored: true,
 				ignore_source: "file-tools.jsonc",
 			});
-			expectFailure(await readWorkspaceFile(workspace, { path: "blocked/secret.txt" }), { code: "PROTECTED_PATH", path: "blocked/secret.txt" });
+			expectFailure(await executeFile(["read", { path: "blocked/secret.txt" }], { host, cwd: workspace, sessionId: "ls-test" }), { code: "PROTECTED_PATH", path: "blocked/secret.txt" });
 		} finally {
 			if (previousConfigPath === undefined) {
 				delete process.env.PI_FILE_TOOLS_CONFIG;
@@ -299,7 +257,9 @@ describe("ls", () => {
 		} catch {
 			return;
 		}
-		expect(await listWorkspaceDirectory(workspace, { path: "loop" })).toMatchObject({
+		const result = await invokeFile(["ls", { path: "loop" }], { host, cwd: workspace, sessionId: "ls-test" });
+		expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("self@ -> ") }]);
+		expect(result.details).toMatchObject({
 			entries: [{ name: "self", path: "loop/self", type: "symlink" }],
 			truncated: false,
 		});

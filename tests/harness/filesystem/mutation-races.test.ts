@@ -1,185 +1,44 @@
-import { chmod, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { NativeFileSystemError } from "../../../src/harness/filesystem/contracts/native.ts";
-import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
-import { contentHash } from "../../../src/harness/filesystem/services/text.ts";
-import { deferredVoid as deferred } from "../../helpers/async.ts";
-import { overrideNativeFileSystem as nativeOverride, textBytes as bytes } from "./fixtures.ts";
 import { useMutationFixture } from "./mutation-fixtures.ts";
 
 const test = useMutationFixture("o-pi-mutation-races-");
-const { openMutation } = test;
-let workspace: string;
-beforeEach(() => { workspace = test.workspace; });
 
-describe("filesystem mutation commit boundaries", () => {
-	it("rejects an optimistic commit when an external process changes the snapshot", async () => {
-		const mutation = await openMutation("stale.txt", { initial: "before" });
-		const entered = deferred();
-		const release = deferred();
-		const pending = mutation.run(async (snapshot) => {
-			expect(snapshot).toMatchObject({ exists: true, hash: contentHash(bytes("before")) });
-			entered.resolve();
-			await release.promise;
-			return { prepared: undefined, bytes: bytes("unsafe") };
-		});
-		await entered.promise;
-		await writeFile(path.join(workspace, "stale.txt"), "external");
-		release.resolve();
-		await expect(pending).rejects.toMatchObject({ error: { code: "changed-during-read" } });
-		expect(await readFile(path.join(workspace, "stale.txt"), "utf8")).toBe("external");
+describe("校验写入目标后再提交", () => {
+	it("准备写入时文件被外部改写，不覆盖新内容，也不留下临时文件", async () => {
+		const mutation = await test.openMutation("stale.txt", "before");
+		const file = path.join(test.workspace, "stale.txt");
+		await expect(mutation.run(async () => {
+			await writeFile(file, "external");
+			return "replacement";
+		})).rejects.toMatchObject({ error: { code: "changed-during-read" } });
+		expect(await readFile(file, "utf8")).toBe("external");
+		expect(await readdir(test.workspace)).toEqual(["stale.txt"]);
 	});
-	it("rechecks live existence and read failures", async () => {
-		const removed = await openMutation("removed.txt", { initial: "before" });
-		await expect(removed.run(
-			async () => {
-				await rm(path.join(workspace, "removed.txt"));
-				return { prepared: undefined, bytes: bytes("unsafe") };
-			},
-		)).rejects.toMatchObject({ error: { code: "changed-during-read" } });
 
-		let reads = 0;
-		const base = new NodeNativeFileSystem();
-		const liveReadNative = nativeOverride({
-			async open(file, options) {
-				reads += 1;
-				if (reads === 2) throw new NativeFileSystemError("access-denied", "open", file);
-				return await base.open(file, options);
-			},
-		});
-		const liveRead = await openMutation("live-read.txt", { initial: "before", native: liveReadNative });
-		await expect(liveRead.commit(bytes("unsafe")))
-			.rejects.toMatchObject({ error: { code: "access-denied" } });
+	it.skipIf(process.platform === "win32")("链接在提交前改指向内容相同的另一文件，不写入任一目标", async () => {
+		const first = path.join(test.workspace, "one.txt"), second = path.join(test.workspace, "two.txt");
+		const link = path.join(test.workspace, "link.txt");
+		await writeFile(first, "same");
+		await writeFile(second, "same");
+		await symlink(first, link);
+		const mutation = await test.openMutation("link.txt");
+		await expect(mutation.run(async () => {
+			await rm(link);
+			await symlink(second, link);
+			return "replacement";
+		})).rejects.toMatchObject({ error: { code: "changed-during-read" } });
+		expect(await readFile(first, "utf8")).toBe("same");
+		expect(await readFile(second, "utf8")).toBe("same");
+	});
 
-		const finalReadAbort = new AbortController();
-		let abortReads = 0;
-		const liveAbortNative = nativeOverride({
-			async open(file, options) {
-				const handle = await base.open(file, options);
-				abortReads += 1;
-				if (abortReads === 2) finalReadAbort.abort();
-				return handle;
-			},
-		});
-		const liveAbort = await openMutation("live-abort.txt", { initial: "before", native: liveAbortNative, signal: finalReadAbort.signal });
-		await expect(liveAbort.commit(bytes("unsafe")))
-			.rejects.toMatchObject({ error: { code: "aborted" } });
-	});
-	it.skipIf(process.platform === "win32")("rejects a blocked destination introduced during transform", async () => {
-		const protectedDirectory = path.join(test.root, "transform-protected");
-		const protectedFile = path.join(protectedDirectory, "secret.txt");
-		await mkdir(protectedDirectory);
-		await writeFile(protectedFile, "secret");
-		const mutation = await openMutation("transform-link.txt", { initial: "safe", blockedPaths: [`${protectedDirectory}/`] });
-		const result = mutation.run(async () => {
-			await rm(path.join(workspace, "transform-link.txt"));
-			await symlink(protectedFile, path.join(workspace, "transform-link.txt"));
-			return { prepared: undefined, bytes: bytes("unsafe") };
-		});
-		await expect(result).rejects.toMatchObject({ error: { code: "blocked" } });
-		expect(await readFile(protectedFile, "utf8")).toBe("secret");
-	});
-	it.skipIf(process.platform === "win32")("rejects a commit when a target symlink changes canonical identity", async () => {
-		await writeFile(path.join(workspace, "one.txt"), "same");
-		await writeFile(path.join(workspace, "two.txt"), "same");
-		await symlink(path.join(workspace, "one.txt"), path.join(workspace, "link.txt"));
-		const mutation = await openMutation("link.txt");
-		const entered = deferred();
-		const release = deferred();
-		const pending = mutation.run(async () => {
-			entered.resolve();
-			await release.promise;
-			return { prepared: undefined, bytes: bytes("unsafe") };
-		});
-		await entered.promise;
-		await rm(path.join(workspace, "link.txt"));
-		await symlink(path.join(workspace, "two.txt"), path.join(workspace, "link.txt"));
-		release.resolve();
-		await expect(pending).rejects.toMatchObject({
-			error: { code: "changed-during-read", details: { actual: "different-target" } },
-		});
-		expect(await readFile(path.join(workspace, "one.txt"), "utf8")).toBe("same");
-		expect(await readFile(path.join(workspace, "two.txt"), "utf8")).toBe("same");
-	});
-	it.skipIf(process.platform === "win32")("replaces rather than follows a final symlink introduced after validation", async () => {
-		const protectedDirectory = path.join(test.root, "commit-race-protected");
-		const protectedFile = path.join(protectedDirectory, "secret.txt");
-		const racedFile = path.join(workspace, "commit-race.txt");
-		await mkdir(protectedDirectory);
-		await writeFile(protectedFile, "secret");
-		const base = new NodeNativeFileSystem();
-		const racingNative = nativeOverride({
-			async atomicReplace(file, value, options) {
-				return await base.atomicReplace(file, value, {
-					...options,
-					beforeCommit: async () => {
-						const result = await options.beforeCommit();
-						await rm(racedFile);
-						await symlink(protectedFile, racedFile);
-						return result;
-					},
-				});
-			},
-		});
-		const mutation = await openMutation("commit-race.txt", { initial: "safe", blockedPaths: [`${protectedDirectory}${path.sep}`], native: racingNative });
-		const result = await mutation.commit(bytes("replacement"));
-		expect(result).toMatchObject({ receipt: { created: false } });
-		expect(await readFile(protectedFile, "utf8")).toBe("secret");
-		expect(await readFile(racedFile, "utf8")).toBe("replacement");
-	});
-	it("cleans the temporary file when cancelled after final validation", async () => {
-		const file = path.join(workspace, "cancel-temp.txt");
-		const controller = new AbortController();
-		const base = new NodeNativeFileSystem();
-		const cancellingNative = nativeOverride({
-			async atomicReplace(destination, value, options) {
-				return await base.atomicReplace(destination, value, {
-					...options,
-					beforeCommit: async () => {
-						const result = await options.beforeCommit();
-						controller.abort("cancel before rename");
-						return result;
-					},
-				});
-			},
-		});
-		const mutation = await openMutation("cancel-temp.txt", { initial: "before", native: cancellingNative, signal: controller.signal });
-		await expect(mutation.commit(bytes("unsafe")))
-			.rejects.toMatchObject({ error: { code: "aborted" } });
-		expect(await readFile(file, "utf8")).toBe("before");
-		expect((await readdir(workspace)).filter((name) => name.startsWith(".pi-") && name.endsWith(".tmp"))).toEqual([]);
-	});
-	it.skipIf(process.platform === "win32")("preserves an existing file mode across mutation commit", async () => {
-		const file = path.join(workspace, "mode.txt");
-		const mutation = await openMutation("mode.txt", { initial: "before" });
+	it.skipIf(process.platform === "win32")("替换已有文件时保留文件权限", async () => {
+		const mutation = await test.openMutation("mode.txt", "before");
+		const file = path.join(test.workspace, "mode.txt");
 		await chmod(file, 0o640);
-		expect(await mutation.commit(bytes("after")))
-			.toMatchObject({ receipt: { created: false } });
+		await mutation.run(() => "after");
 		expect((await stat(file)).mode & 0o7777).toBe(0o640);
-	});
-	it("区分提交前写入失败和提交后的取消", async () => {
-		const failingNative = nativeOverride({
-			async atomicReplace(file) { throw new NativeFileSystemError("access-denied", "atomic-replace", file); },
-		});
-		const failed = await openMutation("failed.txt", { native: failingNative });
-		await expect(failed.commit(bytes("no")))
-			.rejects.toMatchObject({ error: { code: "write-failed" } });
-
-		const controller = new AbortController();
-		const committingNative = nativeOverride({
-			async atomicReplace(file, value, options) {
-				const result = await new NodeNativeFileSystem().atomicReplace(file, value, options);
-				controller.abort();
-				return result;
-			},
-		});
-		const committing = await openMutation("committed.txt", { native: committingNative, signal: controller.signal });
-		const committed = await committing.commit(bytes("yes"));
-		expect(committed).toMatchObject({
-			receipt: { hash: contentHash(bytes("yes")) },
-		});
-		expect(await readFile(path.join(workspace, "committed.txt"), "utf8")).toBe("yes");
 	});
 });

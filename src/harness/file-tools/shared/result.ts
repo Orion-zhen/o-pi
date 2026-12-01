@@ -1,58 +1,12 @@
 import type { FsError } from "../../filesystem/contracts/result.ts";
+import type { BasicFileError, FailedResult } from "./errors.ts";
 
-/** Stable model-visible file-tool error codes. */
-export type FileToolErrorCode =
-	| "FILE_NOT_FOUND"
-	| "PATH_NOT_FOUND"
-	| "NOT_A_FILE"
-	| "NOT_A_DIRECTORY"
-	| "PROTECTED_PATH"
-	| "ACCESS_DENIED"
-	| "CONFIG_ERROR"
-	| "INVALID_PATH"
-	| "INVALID_OPERATION"
-	| "READ_REQUIRED"
-	| "STALE_READ"
-	| "OLD_TEXT_NOT_FOUND"
-	| "OLD_TEXT_NOT_UNIQUE"
-	| "OVERLAPPING_REPLACEMENTS"
-	| "EDIT_VALIDATION_FAILED"
-	| "ENCODING_UNSUPPORTED"
-	| "BINARY_FILE_UNSUPPORTED"
-	| "OUTPUT_LIMIT_EXCEEDED"
-	| "OPERATION_ABORTED"
-	| "INVALID_REGEX";
-
-export interface FileToolError {
-	code: FileToolErrorCode;
-	message: string;
-	next?: string;
-	path?: string;
-	edit_index?: number;
-	expected?: string;
-	actual?: string;
-	details?: Record<string, unknown>;
-	errors?: FileToolError[];
-}
-
-export interface FailedResult {
-	status: "failed";
-	error: FileToolError;
-}
-
+export type { FailedResult, FileToolError } from "./errors.ts";
 export type ToolOutcome<T> = T | FailedResult;
+export type BasicFailure = { status: "failed"; error: BasicFileError };
 
-export type FailureOptions = Omit<FileToolError, "code" | "message">;
-
-export function fail(code: FileToolErrorCode, message: string, options: FailureOptions = {}): FailedResult {
+export function fail(code: BasicFileError["code"], message: string, options: Omit<BasicFileError, "code" | "message"> = {}): BasicFailure {
 	return { status: "failed", error: { code, message, ...options } };
-}
-
-export function searchScopeFailure(paths: readonly string[], errors: readonly { path: string; error: FileToolError }[]): FailedResult {
-	const first = errors[0];
-	if (first === undefined) return fail("PATH_NOT_FOUND", "No searchable scope was provided.");
-	const { error } = first;
-	return { status: "failed", error: { ...error, details: { ...error.details, paths: [...paths], scope_errors: [...errors] } } };
 }
 
 export function operationAborted(): FailedResult {
@@ -74,19 +28,18 @@ export interface FsErrorMappingOptions {
 	readonly message?: string;
 }
 
-/** Maps neutral filesystem failures into the existing file-tool protocol. */
-export function mapFsError(error: FsError, options: FsErrorMappingOptions = {}): FailedResult {
+/** 将文件系统错误映射为工具错误。 */
+export function mapFsError(error: FsError, options: FsErrorMappingOptions = {}): BasicFailure {
 	const code = fileToolCode(error, options.notFound ?? "path");
-	const displayPath = options.path ?? error.path;
 	const message = options.message ?? error.message;
 	return fail(code, message, {
-		...(displayPath !== undefined ? { path: displayPath } : {}),
+		path: options.path ?? error.path,
 		...(options.next !== undefined ? { next: options.next } : {}),
 		...(error.details === undefined ? {} : { details: { ...error.details } }),
 	});
 }
 
-function fileToolCode(error: FsError, notFound: "file" | "path"): FileToolErrorCode {
+function fileToolCode(error: FsError, notFound: "file" | "path"): BasicFileError["code"] {
 	switch (error.code) {
 		case "invalid-path": return "INVALID_PATH";
 		case "not-found": return notFound === "file" ? "FILE_NOT_FOUND" : "PATH_NOT_FOUND";

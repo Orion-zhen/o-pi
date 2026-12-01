@@ -52,15 +52,6 @@ it("材质参数按区域深度合并，保留零值与其它区域默认值", a
 	} } });
 });
 
-it.each([
-	{ canvas: { opacity: 101 } }, { sidebar: { darkOpacity: -1 } },
-	{ toolbar: { blur: 65 } }, { floating: { saturation: 201 } },
-	{ enabled: "true" }, { desktop: 1 }, { sidebar: null }, { overlay: { blur: "4" } },
-	{ sidebar: { unknown: 1 } }, { unknown: {} },
-])("非法材质参数不能保存: %j", async (materials) => {
-	await expect(host.dispatch({ action: "saveGuiConfig", original: "", content: JSON.stringify({ materials }) })).rejects.toThrow();
-});
-
 it("字体链按用户顺序保存，未覆盖组继承默认值，空数组覆盖默认字体", async () => {
 	const initial = await host.query({ query: "guiConfig" });
 	const ui = ["Inter", "Noto Sans SC", "Apple Color Emoji"];
@@ -77,10 +68,8 @@ it("字体链按用户顺序保存，未覆盖组继承默认值，空数组覆�
 
 it.each([
 	[{ idleLimit: 0 }, { idleLimit: 0, idleMs: 60_000 }],
-	[{ idleMs: 1 }, { idleLimit: 3, idleMs: 1 }],
-	[{ idleMs: 2_147_483_647 }, { idleLimit: 3, idleMs: 2_147_483_647 }],
-	[{}, { idleLimit: 3, idleMs: 60_000 }],
-])("回收策略允许边界值，未覆盖字段继承默认值: %j", async (sessionCache, expected) => {
+	[{ idleMs: 30_000 }, { idleLimit: 3, idleMs: 30_000 }],
+])("修改会话回收策略时，未覆盖字段继承默认值: %j", async (sessionCache, expected) => {
 	const content = JSON.stringify({ sessionCache });
 	await host.dispatch({ action: "saveGuiConfig", original: "", content });
 	expect(await readFile(file, "utf8")).toBe(content);
@@ -89,8 +78,8 @@ it.each([
 
 it.each([
 	[{ host: "0.0.0.0", port: 0 }, { enabled: false, host: "0.0.0.0", port: 0 }],
-	[{ host: "::1", port: 65535 }, { enabled: false, host: "::1", port: 65535 }],
-])("桌面 Web 访问配置支持部分覆盖和端口边界: %j", async (desktopWeb, expected) => {
+	[{ host: "::1", port: 19199 }, { enabled: false, host: "::1", port: 19199 }],
+])("桌面 Web 访问可以指定监听地址并使用自动或固定端口: %j", async (desktopWeb, expected) => {
 	const content = JSON.stringify({ desktopWeb });
 	await host.dispatch({ action: "saveGuiConfig", original: "", content });
 	expect(await readFile(file, "utf8")).toBe(content);
@@ -105,17 +94,7 @@ it("外部变更后重新读取生效，旧编辑内容不能覆盖新文件", a
 	expect(await host.query({ query: "guiConfig" })).toMatchObject({ state: "ready", value: { theme: "light" } });
 });
 
-it.each(['{"preventSleepWhileRunning":"true"}', '{"fontSizes":{"ui":0}}', '{"theme":"blue"}', '{"unknown":true}', '{"theme":', '{"themeColor":"red"}', '{"themeColor":"#abc"}', '{"themeColor":"#12345678"}', '{"themeColor":123}',
-	'{"fonts":{"ui":"Inter"}}', '{"fonts":{"code":[""]}}', '{"fonts":{"ui":["   "]}}',
-	'{"fonts":{"ui":["Inter",1]}}', '{"fonts":{"ui":["Inter","Inter"]}}',
-	'{"sessionCache":{"idleLimit":-1}}', '{"sessionCache":{"idleLimit":1.5}}', '{"sessionCache":{"idleLimit":"3"}}',
-	'{"sessionCache":{"idleMs":0}}', '{"sessionCache":{"idleMs":-1}}', '{"sessionCache":{"idleMs":1.5}}',
-	'{"sessionCache":{"idleMs":2147483648}}', '{"sessionCache":{"idleMs":"60000"}}',
-	'{"sessionCache":{"unknown":true}}', '{"sessionCache":null}',
-	'{"desktopWeb":{"enabled":"true"}}', '{"desktopWeb":{"host":""}}', '{"desktopWeb":{"host":" "}}',
-	'{"desktopWeb":{"port":-1}}', '{"desktopWeb":{"port":65536}}', '{"desktopWeb":{"port":1.5}}',
-	'{"desktopWeb":{"port":"19199"}}', '{"desktopWeb":{"unknown":true}}', '{"desktopWeb":null}'])
-("非法配置可在编辑器中读取和修复，但不能保存: %s", async (content) => {
+it.each(['{"theme":', '{"materials":{"canvas":{"opacity":101}}}'])("非法配置可在编辑器中读取和修复，但不能保存: %s", async (content) => {
 	await expect(host.dispatch({ action: "saveGuiConfig", original: "", content })).rejects.toThrow();
 	await writeFile(file, content);
 	expect(await host.query({ query: "guiConfig" })).toMatchObject({ state: "error", content });

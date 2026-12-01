@@ -1,29 +1,15 @@
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { availableParallelism } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { buildScopeInventory } from "../../../src/harness/file-tools/grep/inventory.ts";
-import { scanInventoryText } from "../../../src/harness/file-tools/grep/text-scanner.ts";
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
-import { compactDisplayLine } from "../../../src/harness/file-tools/grep/display.ts";
-import { deferredVoid } from "../../helpers/async.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import {
 	assertStrictMatches,
 	createGrepTestContext,
 	expectGrepSuccess,
-	expectInventorySuccess,
-	expectSuccess,
 	firstRegion,
-	grepWithAnalyzer,
-	overrideContent,
-	withFileToolsInvocation,
 } from "./grep-fixtures.ts";
-import { createQueryPlan } from "../../../src/harness/file-tools/grep/query-plan.ts";
-
-const queryPlan = (query: string) => expectSuccess(createQueryPlan({ query }));
-
 const testContext = createGrepTestContext();
 
 describe("grep text search", () => {
@@ -65,6 +51,11 @@ describe("grep text search", () => {
 		});
 	});
 
+	it("拒绝包含 NUL 路径的混合范围", async () => {
+		await expect(grepWorkspaceFiles(testContext.workspace, { query: "needle", path: [".", "bad\0path"] }))
+			.resolves.toMatchObject({ status: "failed", error: { code: "INVALID_PATH" } });
+	});
+
 	it.each(["needle\nnext", "needle\rnext"])("拒绝 CR/LF 多行 query %j", async (query) => {
 		await expect(grepWorkspaceFiles(testContext.workspace, { query })).resolves.toMatchObject({
 			status: "failed",
@@ -86,11 +77,11 @@ describe("grep text search", () => {
 	it("显式 literal 按精确文本搜索，非法 regex 不再探测正文或启动分析", async () => {
 		await writeFile(path.join(testContext.workspace, "literal.ts"), "const value = read(input);\n");
 		const analyzeCode = vi.fn(async () => undefined);
-		const literal = expectGrepSuccess(await grepWithAnalyzer(testContext.workspace, {
+		const literal = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, {
 			path: ["literal.ts"],
 			query: "read(input",
 			mode: "literal",
-		}, { analyzeCode }));
+		}, undefined, { lsp: { codeAnalysis: analyzeCode } }));
 		expect(literal.query_mode).toBe("literal");
 		expect(firstRegion(literal)).toMatchObject({
 			query_match: "verified",
@@ -100,10 +91,10 @@ describe("grep text search", () => {
 		expect(formatCompactGrepResult(literal)).not.toContain("warning:");
 		await assertStrictMatches(testContext.workspace, literal, "read(input");
 
-		const malformedAlternation = await grepWithAnalyzer(testContext.workspace, {
+		const malformedAlternation = await grepWorkspaceFiles(testContext.workspace, {
 			path: ["literal.ts"],
 			query: "read(input",
-		}, { analyzeCode });
+		}, undefined, { lsp: { codeAnalysis: analyzeCode } });
 		expect(malformedAlternation).toMatchObject({
 			status: "failed",
 			error: {
@@ -182,34 +173,6 @@ describe("grep text search", () => {
 		expect(evidence?.endsWith("...")).toBe(true);
 	});
 
-	it.each([
-		{
-			name: "行首",
-			line: `needle目标${"后".repeat(400)}`,
-			start: 0,
-			end: 6,
-			assertion: (value: string) => value.startsWith("needle目标") && value.endsWith("..."),
-		},
-		{
-			name: "行尾",
-			line: `${"前".repeat(400)}目标needle`,
-			start: 402,
-			end: 408,
-			assertion: (value: string) => value.startsWith("...") && value.endsWith("目标needle"),
-		},
-		{
-			name: "超长匹配本身",
-			line: `prefix${"😀".repeat(300)}suffix`,
-			start: 6,
-			end: 606,
-			assertion: (value: string) => value.includes("😀".repeat(100)),
-		},
-	])("证据截取覆盖$name匹配", ({ line, start, end, assertion }) => {
-		const compact = compactDisplayLine(line, start, end);
-		expect([...compact]).toHaveLength(240);
-		expect(assertion(compact)).toBe(true);
-	});
-
 	it("regex 正确处理空行、UTF-8 BOM、逐行状态重置和无字面锚点表达式", async () => {
 		await writeFile(path.join(testContext.workspace, "empty.txt"), "value\n\n");
 		const empty = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { path: ["empty.txt"], query: "^$" }));
@@ -256,6 +219,19 @@ describe("grep text search", () => {
 		expect(result.stats.parsed_files).toBe(0);
 	});
 
+	it("同一坏文件的所有显式路径都失败，目录仍可独立成功", async () => {
+		await writeFile(path.join(testContext.workspace, "bad.txt"), Buffer.from([0xff]));
+		const paths = ["bad.txt", "./bad.txt"];
+		const scope_errors = paths.map(path => ({ path, error: { code: "ENCODING_UNSUPPORTED" } }));
+		const analyzeCode = vi.fn(async () => undefined);
+		const search = (path: string[]) => grepWorkspaceFiles(testContext.workspace, { path, query: "needle" }, undefined, { lsp: { codeAnalysis: analyzeCode } });
+		expect(await search(paths)).toMatchObject({ status: "failed", error: { details: { scope_errors } } });
+		expect(analyzeCode).not.toHaveBeenCalled();
+		expect(await search([".", ...paths])).toMatchObject({ status: "success", paths: ["."], scope_errors });
+		await writeFile(path.join(testContext.workspace, "bad.txt"), "needle");
+		expect(await search(paths)).toMatchObject({ paths: ["bad.txt"], stats: { searched_files: 1, text_hits: 1 } });
+	});
+
 	it("累计正文预算在下一文件前停止扫描并报告 byte_limit", async () => {
 		await testContext.useConfig({ grep_max_search_bytes: 1024 }, "byte-limit");
 		await writeFile(path.join(testContext.workspace, "a.txt"), `Needle42\n${"a".repeat(700)}`);
@@ -266,147 +242,12 @@ describe("grep text search", () => {
 		expect(result.truncated_by).toContain("byte_limit");
 	});
 
-	it("TextScanner 以正文 UTF-8 坐标存储 BOM 后的多字节命中并观测未保存命中数", async () => {
-		const lines = `你😀hit\n\uFEFF你😀hit\n${"你😀hit\n".repeat(10_001)}`;
-		await writeFile(path.join(testContext.workspace, "hits.txt"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(lines)]));
-		await withFileToolsInvocation(testContext.workspace, "grep-hit-limit", async (opened) => {
-			const inventory = expectInventorySuccess(await buildScopeInventory({ paths: ["hits.txt"] }, {
-				filesystem: opened.filesystem,
-				operation: opened.operation,
-				maxDepth: 12,
-				maxEntries: 100_000,
-				maxSearchBytes: Number.MAX_SAFE_INTEGER,
-			}));
-			const scanned = expectSuccess(await scanInventoryText(inventory, queryPlan("hit"), {
-				filesystem: opened.filesystem,
-				operation: opened.operation,
-			}));
-			expect(scanned.hits).toHaveLength(10_000);
-			expect(scanned.hits[0]).toMatchObject({
-				line: 1,
-				byteStart: 7,
-				byteEnd: 10,
-				matchStart: 3,
-				matchEnd: 6,
-			});
-			expect(scanned.hits[1]).toMatchObject({ line: 2, byteStart: 21, byteEnd: 24, matchStart: 4, matchEnd: 7 });
-			expect(scanned.hits.at(-1)).toMatchObject({ line: 10_000 });
-			expect(scanned.totalHits).toBe(10_003);
-			expect(scanned.fileEvidence[0]?.anchors).toHaveLength(64);
-			expect(scanned.stats).toMatchObject({
-				droppedTextHits: 3,
-				droppedRelatedAnchors: 10_003 - 64,
-			});
-		});
-	});
-
-	it("TextScanner 有界并发读取并按 inventory 顺序提交全局容量", async () => {
-		const paths = Array.from({ length: 158 }, (_, index) => `${String(index).padStart(3, "0")}.txt`);
-		await Promise.all(paths.map((file) => writeFile(path.join(testContext.workspace, file), "hit\n".repeat(64))));
-		await withFileToolsInvocation(testContext.workspace, "grep-concurrent-scan", async (opened) => {
-			const inventory = expectInventorySuccess(await buildScopeInventory({ paths: ["."] }, {
-				filesystem: opened.filesystem,
-				operation: opened.operation,
-				maxDepth: 12,
-				maxEntries: 100_000,
-				maxSearchBytes: Number.MAX_SAFE_INTEGER,
-			}));
-			const release = deferredVoid();
-			let active = 0;
-			let maxActive = 0;
-			const filesystem = overrideContent(opened.filesystem, (content) => ({
-				async scanLines(file, options) {
-					active += 1;
-					maxActive = Math.max(maxActive, active);
-					queueMicrotask(() => release.resolve());
-					await release.promise;
-					try {
-						return await content.scanLines(file, options);
-					} finally {
-						active -= 1;
-					}
-				},
-			}));
-			const pending = scanInventoryText(inventory, queryPlan("hit"), {
-				filesystem,
-				operation: opened.operation,
-			});
-			const scanned = expectSuccess(await pending);
-			expect(maxActive).toBeGreaterThanOrEqual(availableParallelism() >= 4 ? 2 : 1);
-			expect(maxActive).toBeLessThanOrEqual(8);
-			const retainedPaths = paths.flatMap((file) => Array<string>(64).fill(file)).slice(0, 10_000);
-			expect(scanned.hits.map((hit) => hit.path)).toEqual(retainedPaths);
-			expect(scanned.fileEvidence.flatMap((file) => file.anchors.map((anchor) => anchor.path))).toEqual(retainedPaths);
-			expect(scanned.totalHits).toBe(10_112);
-			expect(scanned.stats).toMatchObject({
-				droppedTextHits: 112,
-				droppedRelatedAnchors: 112,
-			});
-		});
-	});
-
-	it("inventory 后 identity 替换时 TextScanner 丢弃旧快照并区分递归跳过与显式错误", async () => {
-		const filePath = path.join(testContext.workspace, "snapshot-race.txt");
-		const replacementPath = path.join(testContext.outside, "snapshot-replacement.txt");
-		await withFileToolsInvocation(testContext.workspace, "grep-snapshot-race", async (opened) => {
-			for (const [paths, explicit] of [[["."], false], [["snapshot-race.txt"], true]] as const) {
-				await writeFile(filePath, "needle\n");
-				await writeFile(replacementPath, "current");
-				const inventory = expectInventorySuccess(await buildScopeInventory({ paths }, {
-					filesystem: opened.filesystem,
-					operation: opened.operation,
-					maxDepth: 12,
-					maxEntries: 100_000,
-					maxSearchBytes: Number.MAX_SAFE_INTEGER,
-				}));
-				await rm(filePath);
-				await rename(replacementPath, filePath);
-				const scanned = expectSuccess(await scanInventoryText(inventory, queryPlan("needle"), {
-					filesystem: opened.filesystem,
-					operation: opened.operation,
-				}));
-				expect(scanned.hits).toEqual([]);
-				expect(scanned.stats.searchedFiles).toBe(0);
-				if (explicit) expect(scanned.scopeErrors).toMatchObject([{ error: { code: "STALE_READ" } }]);
-				else expect(scanned.stats.skipped).toMatchObject({ changed: 1 });
-			}
-		});
-	});
-
-	it("TextScanner 丢弃 changed-during-read 的部分命中并区分递归跳过与显式错误", async () => {
-		await writeFile(path.join(testContext.workspace, "race.txt"), "needle\n");
-		await withFileToolsInvocation(testContext.workspace, "grep-changed-scan", async (opened) => {
-			let closes = 0;
-			const filesystem = overrideContent(opened.filesystem, () => ({
-				async scanLines() {
-					return { ok: true, value: {
-						async *[Symbol.asyncIterator]() {
-							yield { ok: true as const, value: { line: 1, text: "needle", byteStart: 0, byteEnd: 6 } };
-							yield { ok: false as const, error: { code: "changed-during-read" as const, message: "changed", path: "race.txt" } };
-						},
-						async close() { closes += 1; },
-					} };
-				},
-			}));
-			for (const [paths, explicit] of [[["."], false], [["race.txt"], true]] as const) {
-				const inventory = expectInventorySuccess(await buildScopeInventory({ paths }, {
-					filesystem,
-					operation: opened.operation,
-					maxDepth: 12,
-					maxEntries: 100_000,
-					maxSearchBytes: Number.MAX_SAFE_INTEGER,
-				}));
-				const scanned = await scanInventoryText(inventory, queryPlan("needle"), {
-					filesystem,
-					operation: opened.operation,
-				});
-				const success = expectSuccess(scanned);
-				expect(success.hits).toEqual([]);
-				if (explicit) expect(success.scopeErrors).toMatchObject([{ error: { code: "STALE_READ" } }]);
-				else expect(success.stats.skipped).toMatchObject({ changed: 1 });
-			}
-			expect(closes).toBe(2);
-		});
+	it("高频匹配达到保留上限时仍报告完整命中数", async () => {
+		await writeFile(path.join(testContext.workspace, "hits.txt"), "你😀hit\n".repeat(10_003));
+		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "hit" }));
+		expect(result.stats).toMatchObject({ text_hits: 10_003, dropped_text_hits: 3 });
+		expect(result.truncated_by).toContain("result_limit");
+		expect(firstRegion(result).display_lines?.[0]?.text).toBe("你😀hit");
 	});
 
 	it("代码结果保留声明和真实命中行，不附带无关函数正文", async () => {

@@ -7,7 +7,7 @@ import type { Presenter } from "../harness/presentation/presenter.ts";
 import type { StatsSnapshot } from "../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../harness/telemetry/report/types.ts";
 import type { UsageSnapshot } from "../harness/usage/types.ts";
-import tui, { type TuiSshWorkspace } from "./shell/extension.ts";
+import tui, { type TuiRemoteWorkspace } from "./shell/extension.ts";
 import terminalNotifications from "./notification.ts";
 
 function tuiPresenter<T>(show: T): Presenter<T> { return { mode: "tui", show }; }
@@ -63,7 +63,7 @@ export const presentation = {
 	}),
 };
 
-export function createTuiExtensions(profile: ExtensionProfile, ssh?: TuiSshWorkspace): InlineExtension[] {
+export function createTuiExtensions(profile: ExtensionProfile, remote?: TuiRemoteWorkspace): InlineExtension[] {
 	const extensions = createHarnessExtensions({
 		...profile,
 		factories: {
@@ -83,11 +83,11 @@ export function createTuiExtensions(profile: ExtensionProfile, ssh?: TuiSshWorks
 			let loaded: Promise<void> | undefined;
 			pi.on("session_start", async (_event, ctx) => {
 				if (ctx.mode !== "tui") return;
-				loaded ??= import("./chat/tool-renderers.ts").then(({ registerToolRenderers }) => registerToolRenderers(pi, ssh === undefined));
+				loaded ??= import("./chat/tool-renderers.ts").then(({ registerToolRenderers }) => registerToolRenderers(pi, remote === undefined));
 				await loaded;
 			});
 		} },
-		{ name: "tui", factory: pi => tui(pi, ssh) },
+		{ name: "tui", factory: pi => tui(pi, remote) },
 		{ name: "notifications", factory: terminalNotifications },
 	];
 }

@@ -11,7 +11,7 @@ import type { MutationPostProcessObserver } from "./progress.ts";
 /** 每次调用只绑定一次路径边界。增强失败由命令的可选增强边界处理。 */
 export function bindFileLsp(invocation: FileToolsInvocation, lsp: LspFileOperations) {
 	const bridge = invocation.nativeBridge;
-	const root = bridge.root;
+	const root = bridge.rootIdentity;
 	const prepareCodeAnalysis: PrepareCodeAnalysis = async (input) => {
 		if (input.signal?.aborted === true) return;
 		const paths = input.paths.filter(isWorkspaceLogicalPath);
@@ -51,9 +51,9 @@ export function bindFileLsp(invocation: FileToolsInvocation, lsp: LspFileOperati
 
 	function diagnostics(progress: MutationPostProcessObserver, batch?: MutationBatchInvocation): MutationDiagnosticsSource {
 		return {
-			async beforeMutation(input) {
-				if (input.target.workspacePath === undefined) return undefined;
-				const target = bridge.getNativeIdentity(input.target);
+			async beforeMutation(file) {
+				if (file.workspacePath === undefined) return undefined;
+				const target = bridge.getNativeIdentity(file);
 				return target === undefined ? undefined : lsp.beforeMutation({
 					workspaceRoot: root.canonicalPath, filePath: target.canonicalPath,
 				});

@@ -18,7 +18,7 @@ import { enclosingCodeUnits } from "../../code-index/enclosing-units.ts";
 import { LspClient } from "../client/client.ts";
 import { lspDocument } from "../client/document-session.ts";
 import { analyzeLspDocument } from "./document.ts";
-import { resolveWorkspaceSymbolSeeds, type ResolvedWorkspaceSymbol } from "./workspace-symbols.ts";
+import { resolveWorkspaceSymbolSeeds, type RoutedTarget, type WorkspaceSymbolFile } from "./workspace-symbols.ts";
 import type { LspWorkspace } from "../manager/workspace.ts";
 import { symbolRelations } from "./symbol-relations.ts";
 import { definitionRelations } from "./definition-relations.ts";
@@ -42,45 +42,39 @@ interface PendingFileAnalysis extends CodeFileAnalysis {
 	readonly relations: readonly CodeRelation[];
 }
 
-export interface LspCodeAnalysisInput extends Omit<CodeAnalysisInput, "load"> {
+export interface LspCodeAnalysisInput extends CodeAnalysisInput {
 	readonly root: string;
 	load(path: string): Promise<(CodeDocument & { readonly filePath: string }) | undefined>;
 }
 
 /** 每个目标独立保留结果，关系在全部文件完成后统一归一化。 */
 export async function codeAnalysis(workspace: LspWorkspace, input: LspCodeAnalysisInput): Promise<CodeAnalysis | undefined> {
-	const targetPaths = input.targets.map((target) => target.path);
-	if (input.signal?.aborted === true || new Set(targetPaths).size !== targetPaths.length
-		|| input.targets.some((target) => !validAnalysisTarget(target))) return undefined;
+	if (input.signal?.aborted) return undefined;
 	const requests = new AnalysisRequests(input.signal, workspace.config.request_timeout_ms);
 	try {
-		const results = new Map(targetPaths.map((path) => [path, fileResult({ path, symbols: "unsupported" })]));
-		const routes = input.targets.flatMap((target) => {
+		const routes: RoutedTarget[] = [];
+		const unsupported: CodeFileAnalysis[] = [];
+		const enabled = !input.allowRelated || workspace.config.grep.workspace_symbols && workspace.config.grep.max_symbols > 0;
+		for (const target of input.targets) {
 			const route = workspace.route(target.path);
-			if (route === undefined) return [];
-			return [{ target, route }];
-		});
-		let analyzed: PendingFileAnalysis[] = [];
-		if (!input.allowRelated) {
-			const limit = pLimit(CODE_ANALYSIS_CONCURRENCY);
-			analyzed = await limit.map(routes, async ({ target, route }) => {
-				const selection = await analyzeDocumentSelection(input, target.path, route.languageId, workspace.client(route.server), requests, (units) => unitsForRanges(units, target.ranges));
+			if (route && enabled) routes.push({ target, route });
+			else unsupported.push({ coverage: { path: target.path, symbols: "unsupported" } });
+		}
+		if (routes.length === 0) return { results: unsupported };
+		const analyzed = input.allowRelated
+			? await analyzeRelatedDocuments(workspace, input, routes, requests)
+			: await pLimit(CODE_ANALYSIS_CONCURRENCY).map(routes, async ({ target, route }) => {
+				const selection = await analyzeDocumentSelection(input, target.path, route.languageId, workspace.client(route.server), requests, units => unitsForRanges(units, target.ranges));
 				return selectionResult({ path: target.path, symbols: "unsupported" }, selection);
 			});
-		} else if (workspace.config.grep.workspace_symbols && workspace.config.grep.max_symbols > 0) {
-			const routed = new Set(routes.map(({ route }) => route.server));
-			const clients = workspace.config.servers.filter(server => routed.has(server)).map(server => workspace.client(server));
-			const owners = new Map(routes.map(({ target, route }) => [target.path, { serverId: route.server.id, languageId: route.languageId }]));
-			analyzed = await analyzeRelatedDocuments(workspace, input, clients, owners, requests);
-		}
-		for (const result of analyzed) results.delete(result.coverage.path);
 		if (requests.signal.aborted) return undefined;
 		const relations = normalizeRelationEvidence(analyzed.flatMap((result) => result.relations));
 		return {
-			results: [...analyzed, ...results.values()].map(({ coverage, file }) => ({
-				coverage,
-				...(file === undefined ? {} : { file: { ...file, analysis: applyRelationEvidence(file.analysis, relations, file.hash) } }),
-			})),
+			results: analyzed.map(({ coverage, file }): CodeFileAnalysis => {
+				if (file === undefined) return { coverage };
+				applyRelationEvidence(file.analysis, relations);
+				return { coverage, file };
+			}).concat(unsupported),
 		};
 	} finally {
 		requests.dispose();
@@ -90,31 +84,20 @@ export async function codeAnalysis(workspace: LspWorkspace, input: LspCodeAnalys
 async function analyzeRelatedDocuments(
 	workspace: LspWorkspace,
 	input: LspCodeAnalysisInput,
-	clients: readonly LspClient[],
-	owners: ReadonlyMap<string, { readonly serverId: string; readonly languageId: string }>,
+	routes: readonly RoutedTarget[],
 	requests: AnalysisRequests,
 ): Promise<PendingFileAnalysis[]> {
-	const config = workspace.config.grep;
-	const candidates = await resolveWorkspaceSymbolSeeds({ root: workspace.root, query: input.query, owners }, config, requests, clients);
-	const results = new Map([...candidates.coverage].map(([path, status]) => [path, fileResult({ path, symbols: status, workspaceSymbols: status })]));
-	const exact = candidates.seeds.filter(({ seed }) => seed.exact);
-	const prioritized = exact.length > 0 ? exact : candidates.seeds;
-	const selected = prioritized.slice(0, Math.min(CODE_ANALYSIS_SYMBOL_LIMIT, input.limit));
-	for (const { seed } of prioritized.slice(selected.length)) {
-		const current = results.get(seed.path);
-		if (current !== undefined) results.set(seed.path, fileResult({ ...current.coverage, symbols: "skipped" }));
-	}
-	const byPath = new Map<string, [ResolvedWorkspaceSymbol, ...ResolvedWorkspaceSymbol[]]>();
-	for (const item of selected) {
-		const grouped = byPath.get(item.seed.path);
-		if (grouped === undefined) byPath.set(item.seed.path, [item]);
-		else grouped.push(item);
-	}
-	const limit = pLimit(CODE_ANALYSIS_CONCURRENCY);
-	const analyzed = await limit.map(byPath, async ([path, grouped]) => {
-		const current = results.get(path);
-		if (current === undefined) throw new Error("Missing workspace symbol coverage");
-		const selection = await analyzeDocumentSelection(input, path, grouped[0].languageId, grouped[0].client, requests, (units) => {
+	const { hits, files } = await resolveWorkspaceSymbolSeeds(workspace, input.query, routes, requests);
+	const exact = hits.filter(({ seed }) => seed.exact);
+	const prioritized = exact.length > 0 ? exact : hits;
+	const limit = Math.min(CODE_ANALYSIS_SYMBOL_LIMIT, input.limit);
+	const selected = Map.groupBy(prioritized.slice(0, limit), hit => hit.file);
+	const skipped = new Set(prioritized.slice(limit).map(hit => hit.file));
+	const coverage = (file: WorkspaceSymbolFile): CodeAnalysisCoverage => ({
+		path: file.path, workspaceSymbols: file.status, symbols: skipped.has(file) ? "skipped" : file.status,
+	});
+	const analyzed = await pLimit(CODE_ANALYSIS_CONCURRENCY).map(selected, async ([file, grouped]) => {
+		const selection = await analyzeDocumentSelection(input, file.path, file.languageId, file.client, requests, (units) => {
 			const selected = new Map<string, IndexedCodeUnit>();
 			for (const { seed } of grouped) {
 				const unit = unitForSeed(units, seed);
@@ -123,10 +106,12 @@ async function analyzeRelatedDocuments(
 			}
 			return [...selected.values()];
 		});
-		return selectionResult(current.coverage, selection);
+		return selectionResult(coverage(file), selection);
 	});
-	for (const result of analyzed) results.delete(result.coverage.path);
-	return [...analyzed, ...results.values()];
+	for (const file of files) {
+		if (!selected.has(file)) analyzed.push(fileResult(coverage(file)));
+	}
+	return analyzed;
 }
 
 /** 仅保留分析事实，候选回退由搜索接纳边界决定。 */
@@ -151,16 +136,16 @@ async function analyzeDocumentSelection(
 	requests: AnalysisRequests,
 	select: (units: readonly IndexedCodeUnit[]) => readonly IndexedCodeUnit[] | undefined,
 ): Promise<CodeFeatureResult<DocumentSelection>> {
-	const loaded = await requests.run(async (options) => {
+	const loaded = await requests.run(async (signal) => {
 		const document = await input.load(relativePath);
-		if (document === undefined || options.signal.aborted) return undefined;
-		const syntax = await input.syntax(document, options.signal);
+		if (document === undefined || signal.aborted) return undefined;
+		const syntax = await input.syntax(document, signal);
 		return { document, syntax };
 	});
 	if (loaded.status !== "ok") return loaded;
 	const { document, syntax } = loaded.value;
 	const result = await client.withDocument(lspDocument(document.filePath, document.text, languageId), requests.signal, async (session) => {
-		const response = await session.symbols(requests.options);
+		const response = await session.symbols();
 		const index = new SourceIndex(document.text);
 		const parsed = response.status === "ok" ? analyzeLspDocument(document, index, response.value) : undefined;
 		const symbols = response.status === "ok" && parsed === undefined ? "unavailable" : response.status;
@@ -172,10 +157,10 @@ async function analyzeDocumentSelection(
 		const limit = pLimit(CODE_ANALYSIS_CONCURRENCY);
 		const enhanced = await limit.map(selected, async (unit) => {
 			const position = index.positionForByte(queryAnchor(unit).startByte);
-			return { id: unit.id, result: await symbolRelations(session, position, unit, locations, requests) };
+			return { id: unit.id, result: await symbolRelations(session, position, unit, locations) };
 		});
 		const relations = enhanced.flatMap((item) => item.result.relations);
-		const definitions = await definitionRelations(session, analysis, selected, relations, locations, requests);
+		const definitions = await definitionRelations(session, analysis, selected, relations, locations);
 		relations.push(...definitions.relations);
 		const statuses = new Map(enhanced.map((item) => [item.id, item.result.status]));
 		const selectedIds = new Set(selected.map((unit) => unit.id));
@@ -186,10 +171,10 @@ async function analyzeDocumentSelection(
 			}
 			return false;
 		};
-		return { symbols, relations, file: { hash: document.hash, selectedIds: [...selectedIds], analysis: {
+		return { symbols, relations, file: { selectedIds: [...selectedIds], analysis: {
 			...analysis,
 			units: analysis.units.filter((unit) => !input.allowRelated || inSelection(unit))
-				.map((unit) => ({ ...unit, relationStatus: {
+				.map((unit) => ({ ...unit, authority: "defined" as const, relationStatus: {
 					...(statuses.get(unit.id) ?? { incomingCalls: "skipped", outgoingCalls: "skipped", references: "skipped" }),
 					definitions: definitions.statuses.get(unit.id) ?? "skipped",
 					validation: locations.status,
@@ -220,11 +205,6 @@ function unitsForRanges(units: readonly IndexedCodeUnit[], ranges: CodeAnalysisT
 		if (unit !== undefined) selected.set(unit.id, unit);
 	}
 	return [...selected.values()];
-}
-
-function validAnalysisTarget(target: CodeAnalysisTarget): boolean {
-	return target.path.length > 0 && target.ranges.every((range) => Number.isSafeInteger(range.startByte)
-		&& Number.isSafeInteger(range.endByte) && range.startByte >= 0 && range.endByte >= range.startByte);
 }
 
 function compareString(left: string, right: string): number {

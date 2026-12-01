@@ -147,6 +147,7 @@ describe("file-tools extension renderers", () => {
 			],
 			width: 50,
 		});
+		expect(expanded).toContain("600x400");
 		expect(expanded).not.toContain("secret-page");
 	});
 
@@ -188,10 +189,13 @@ describe("file-tools extension renderers", () => {
 		await vi.waitFor(() => expect(invalidContext.invalidate).toHaveBeenCalledOnce());
 		const failedPreview = edit?.renderCall?.(invalidArgs, theme, renderContext({ ...invalidContext, lastComponent: invalidCall }));
 		expect(failedPreview?.render(80).join("\n")).toContain("INVALID_OPERATION");
-		await expect((await import("../../../../src/harness/file-tools/pi/preview-edit.ts")).previewEditWorkspace(cwd, {
-			path: "app.ts",
-			edits: [{ old: "", new: "new" }],
-		})).resolves.toMatchObject({ status: "failed", error: { code: "INVALID_OPERATION" } });
+		const { previewEditWorkspace } = await import("../../../../src/harness/file-tools/pi/preview-edit.ts");
+		for (const invalid of [
+			{ path: "app.ts", edits: [{ old: "", new: "new" }] },
+			{ path: "", edits: [{ old: "old", new: "new" }] },
+			{ path: "app.ts", edits: [{ old: "old", new: "new", extra: true }] },
+			{ path: "app.ts", edits: [{ old: "old", new: "new" }], extra: true },
+		]) await expect(previewEditWorkspace(cwd, invalid)).resolves.toMatchObject({ status: "failed", error: { code: "INVALID_OPERATION" } });
 
 		const args = { path: "app.ts", edits: [{ old: "old", new: "new" }] };
 		const state: { callComponent?: { postProcess?: unknown } } = {};

@@ -39,7 +39,7 @@ export function analyzeLspDocument(document: { path: string; filePath: string },
 		const signature = compactDeclaration(line.text);
 		const unit: SymbolCodeUnit = {
 			id: `lsp:${createSymbolId({ fileId, kind, symbolName: qualifiedName ?? symbol.name, startByte: range.startByte })}`,
-			path: document.path, kind, name: symbol.name, authority: "defined", ...range, symbol: structure,
+			path: document.path, kind, name: symbol.name, ...range, symbol: structure,
 			...(parentId === undefined ? {} : { parentId }),
 			...(qualifiedName === undefined ? {} : { qualifiedName }),
 			...(signature === "" ? {} : { signature, declarationEndByte: line.endByte }),

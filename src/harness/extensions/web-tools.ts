@@ -94,10 +94,9 @@ export default function webTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink
 			parameters: webSearchParameters,
 			outputSchema: webSearchOutputSchema,
 			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-			async execute(toolCallId, params, signal, onUpdate) {
+			async execute(_toolCallId, params, signal, onUpdate) {
 				const runtime = await getRuntime();
 				const result = await runtime.search(params, {
-					toolCallId,
 					...(signal !== undefined ? { signal } : {}),
 					...(onUpdate
 						? {
@@ -126,11 +125,10 @@ export default function webTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink
 			promptSnippet: "read a known URL",
 			promptGuidelines: [WEB_CONTENT_GUIDELINE],
 			parameters: webFetchParameters,
-			async execute(toolCallId, params, signal, onUpdate, ctx) {
+			async execute(_toolCallId, params, signal, onUpdate, ctx) {
 				const acceptsImages = ctx.model?.input.includes("image") === true;
 				const privateNetworkGrant = readPrivateNetworkGrant(params);
 				const executionContext = {
-					toolCallId,
 					...(privateNetworkGrant !== undefined ? { privateNetworkGrant } : {}),
 					...(signal !== undefined ? { signal } : {}),
 					...(onUpdate

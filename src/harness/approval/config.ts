@@ -1,19 +1,17 @@
-import { readFileSync } from "node:fs";
 import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
-	loadValidatedMergedConfig,
+	configSchema,
+	loadMergedConfig,
 } from "../config/loader.ts";
 import { approvalGlobDirectory, resolvePathGlobs } from "./rules/path-match.ts";
 import type { WorkspaceSite } from "../workspace/site.ts";
-import { agentSchemaPath } from "../runtime/paths.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";
 import type {
 	ApprovalGateConfig, CommandRule, FileFact, NetworkFact, PathGlob, ShellCommandPrefix, ShellFactSettings,
 	ShellPolicyCombination, ShellPolicyCommandMatcher, ShellPolicyFact, ShellScope, ToolPolicy,
 } from "./types.ts";
 
-const SCHEMA_PATH = agentSchemaPath("approval-gate.schema.json");
 let validateComplete: Validator | undefined;
 
 type ConfigStage = ShellCommandPrefix | { command: ShellCommandPrefix; arg_globs: string[] };
@@ -34,11 +32,11 @@ interface ConfigFile extends Omit<ApprovalGateConfig, "tools"> {
 type ApprovalEnvironment = Pick<WorkspaceSite, "platform" | "paths" | "homeDirectory" | "readEnvironment">;
 
 export async function loadApprovalGateConfig(environment: ApprovalEnvironment, signal?: AbortSignal): Promise<ApprovalGateConfig> {
-	const loaded = await loadValidatedMergedConfig(CONFIG_DEFINITIONS.approvalGate);
+	const merged = await loadMergedConfig(CONFIG_DEFINITIONS.approvalGate);
 
 	const bindings: Array<[name: string, glob: PathGlob]> = [];
 	const variables = { homeDirectory: environment.homeDirectory, paths: environment.paths, bindings };
-	const config = compileConfig(loaded.merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), environment.platform);
+	const config = compileConfig(merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), environment.platform);
 	if (bindings.length) {
 		const names = new Set(bindings.map(([name]) => name));
 		const env = await environment.readEnvironment([...names], signal);
@@ -116,30 +114,29 @@ function compileShellPolicy(file: ShellPolicyFile, globs: ResolveGlobs, platform
 		}
 		if (combination.all.every((id) => Object.hasOwn(facts, id))) combinations[name] = combination;
 	}
-	return { default_action: file.default_action, facts, combinations, ...(platform === "win32" && { windows: true }) };
+	return { default_action: file.default_action, facts, combinations, windows: platform === "win32" };
 }
 
 /** 覆盖层允许只修改部分字段，合并后则要求所有运行时必需字段存在。 */
 function completeSchemaValidator(): Validator {
-	const schema = JSON.parse(readFileSync(SCHEMA_PATH, "utf8")) as {
-		$defs: Record<string, object>;
-	};
+	const { schema } = configSchema(CONFIG_DEFINITIONS.approvalGate);
+	const defs = { ...(schema.$defs as Record<string, object>) };
 	for (const [name, required] of Object.entries({
 		filePolicy: ["default_action", "facts"], networkPolicy: ["default_action", "facts"],
 		fileFact: ["action"], networkFact: ["action"],
 		shellPolicy: ["default_action", "facts", "combinations"],
 		shellCombination: ["all", "action"],
-	})) schema.$defs[name] = { ...schema.$defs[name], required };
+	})) defs[name] = { ...defs[name], required };
 	for (const [name, selectors] of Object.entries({
 		fileFact: ["path_globs", "match_all"], networkFact: ["network_scope", "match_all"], shellFact: ["commands", "path_globs", "match_all"],
-	})) schema.$defs[name] = { ...schema.$defs[name], anyOf: selectors.map((key) => ({ required: [key] })) };
+	})) defs[name] = { ...defs[name], anyOf: selectors.map((key) => ({ required: [key] })) };
 	const actionRequiresReason = {
 		if: { required: ["action"] },
 		then: { required: ["reason"], properties: { reason: { pattern: "\\S" } } },
 	};
 	for (const name of ["fileFact", "networkFact", "shellFact", "shellCombination"]) {
-		schema.$defs[name] = { ...schema.$defs[name], allOf: [actionRequiresReason] };
+		defs[name] = { ...defs[name], allOf: [actionRequiresReason] };
 	}
-	schema.$defs.shellCommandMatcher = { ...schema.$defs.shellCommandMatcher, oneOf: [{ required: ["command"] }, { required: ["pipeline"] }] };
-	return compile(schema);
+	defs.shellCommandMatcher = { ...defs.shellCommandMatcher, oneOf: [{ required: ["command"] }, { required: ["pipeline"] }] };
+	return compile({ ...schema, $defs: defs });
 }

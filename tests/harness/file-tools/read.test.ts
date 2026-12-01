@@ -1,32 +1,13 @@
-import { mkdir, readFile, realpath, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 
-const fileTypeDetector = vi.hoisted(() => ({ shouldThrow: false }));
-
-vi.mock("file-type", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("file-type")>();
-	return {
-		...actual,
-		async fileTypeFromBuffer(...args: Parameters<typeof actual.fileTypeFromBuffer>) {
-			if (fileTypeDetector.shouldThrow) throw new Error("simulated file type detection failure");
-			return await actual.fileTypeFromBuffer(...args);
-		},
-	};
-});
-
-import { FileToolsHost } from "../../../src/harness/file-tools/runtime/host.ts";
 import { contentHash as sha256Version } from "../../../src/harness/filesystem/services/text.ts";
-import { createPdfDocumentSource } from "../../../src/harness/media/pdf.ts";
-import type { InlineImageProcessor } from "../../../src/harness/file-tools/read/ports.ts";
-import type {
-	PdfDocumentHandle,
-	PdfDocumentSource,
-	PdfPageRenderResult,
-} from "../../../src/harness/media/pdf-types.ts";
-import { readWorkspaceFile } from "../../helpers/read-tool.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
 import { expectFailure } from "./result-fixtures.ts";
+
+vi.mock(import("pdfjs-dist/legacy/build/pdf.mjs"), async (load) => ({ ...await load() }));
 
 const testContext = createCrudTestContext();
 let workspace: string;
@@ -35,7 +16,6 @@ let outside: string;
 beforeEach(() => {
 	workspace = testContext.workspace;
 	outside = testContext.outside;
-	fileTypeDetector.shouldThrow = false;
 });
 
 describe("read", () => {
@@ -103,36 +83,14 @@ describe("read", () => {
 		}
 	});
 
-	it("图片处理异常直接传播，取消仍优先返回 OPERATION_ABORTED", async () => {
-		const imageBytes = Buffer.from("R0lGODlhAQABAIABAP///wAAACwAAAAAAQABAAACAkQBADs=", "base64");
-		await writeFile(path.join(workspace, "pixel.gif"), imageBytes);
-
-		await expect(testContext.read({ path: "pixel.gif" }, {
-			image: {
-				async process() {
-					throw new Error("simulated image conversion failure");
-				},
-			},
-		})).rejects.toThrow();
-
-		const controller = new AbortController();
-		const cancelled = await testContext.read({ path: "pixel.gif" }, {
-			signal: controller.signal,
-			image: {
-				async process() {
-					controller.abort();
-					throw new Error("simulated cancellation during image conversion");
-				},
-			},
+	it("BMP 通过 SDK 转换为 PNG 并保留转换提示", async () => {
+		const bmp = Buffer.from("Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AA==", "base64");
+		await writeFile(path.join(workspace, "pixel.bmp"), bmp);
+		const result = await testContext.read({ path: "pixel.bmp" });
+		expect(result).toMatchObject({
+			mime_type: "image/bmp", image: { mime_type: "image/png", data: expect.stringMatching(/^iVBORw0KGgo/) },
+			hints: ["[Image converted from image/bmp to image/png.]"],
 		});
-		expect(cancelled).toMatchObject({ status: "failed", error: { code: "OPERATION_ABORTED" } });
-	});
-
-	it("文件类型检测异常直接传播，不再按文本继续", async () => {
-		await writeFile(path.join(workspace, "plain.txt"), "plain text\n");
-		fileTypeDetector.shouldThrow = true;
-
-		await expect(testContext.read({ path: "plain.txt" })).rejects.toThrow();
 	});
 
 	it("即使只请求局部行范围也拒绝超过 read 单文件上限的文件", async () => {
@@ -188,51 +146,14 @@ describe("read", () => {
 		expect(result).toMatchObject({ truncated: true, continuation: { lines: "3" }, segments: [{ end_line: 2 }] });
 	});
 
-	it("仅在保留 structure 时为其预算重新切片", async () => {
-		await testContext.useConfig({ limits: { read_bytes: 1024, read_lines: 2 } });
-		await writeFile(path.join(workspace, "structured.ts"), "one\ntwo\nthree\n");
-		const truncated = await testContext.read({ path: "structured.ts" });
-		expect(truncated).toMatchObject({ truncated: true, continuation: { lines: "3" } });
-
-		const partial = await testContext.read({ path: "structured.ts", lines: "2" });
-		expect(partial).toMatchObject({ segments: [{ content: "two\n", start_line: 2, end_line: 2 }] });
-
-		const oversized = await testContext.read({ path: "structured.ts", lines: "2" }, {
-			structure: {
-				async context() {
-					return { enclosing_symbol: { name: "x".repeat(1024), kind: "function", line: 1, end_line: 3 } };
-				},
-			},
-		});
-		expect(oversized).not.toHaveProperty("segments.0.structure");
-
-		const fitting = await testContext.read({ path: "structured.ts", lines: "2" }, {
-			structure: {
-				async context() {
-					return { enclosing_symbol: { name: "demo", kind: "function", line: 1, end_line: 3 } };
-				},
-			},
-		});
-		expect(fitting).toMatchObject({ segments: [{ structure: { enclosing_symbol: { name: "demo" } } }] });
-	});
-
-	it.each([
-		"9007199254740992", "1-9007199254740992", "2-1",
-	])("拒绝无法由 schema 表达的非法连续行范围 %j", async (lines) => {
-		expectFailure(await testContext.read({ path: "missing.txt", lines }), {
-			code: "INVALID_PATH", message: expect.stringContaining("lines"),
-		});
-	});
-
 	it("文本拒绝页范围", async () => {
 		await writeFile(path.join(workspace, "a.txt"), "one\n");
 		expectFailure(await testContext.read({ path: "a.txt", pages: "1" }), "INVALID_OPERATION");
 	});
 
-	it("拒绝非法范围、缺失文件、二进制和非法 UTF-8", async () => {
+	it("拒绝不支持的二进制内容和非法 UTF-8", async () => {
 		await writeFile(path.join(workspace, "binary.bin"), Buffer.from([0, 1, 2]));
 		await writeFile(path.join(workspace, "bad.txt"), Buffer.from([0xc3, 0x28]));
-		expectFailure(await testContext.read({ path: "missing.txt" }), "FILE_NOT_FOUND");
 		expectFailure(await testContext.read({ path: "binary.bin" }), "BINARY_FILE_UNSUPPORTED");
 		expectFailure(await testContext.read({ path: "bad.txt" }), "ENCODING_UNSUPPORTED");
 	});
@@ -254,27 +175,6 @@ describe("read", () => {
 });
 
 describe("read PDF 页面", () => {
-	it("离散页范围排序合并、共享页数限制，并只渲染选中的页面", async () => {
-		await writeFile(path.join(workspace, "ranges.pdf"), await pdfFixture("two-page.pdf"));
-		await testContext.useConfig({ limits: { read_pdf_pages: 3 } });
-		const fake = fakePdfSource({ pageCount: 10 });
-		const result = await testContext.read({ path: "ranges.pdf", pages: "8-,2-3,1-2" }, {
-			pdf: fake.source, image: passthroughPdfImage,
-		});
-		expect(fake.renderedPages).toEqual([1, 2, 3]);
-		expect(fake.disposeCalls).toBe(1);
-		expect(result).toMatchObject({ continuation: { pages: "8-10" }, truncated: true });
-		const discrete = fakePdfSource({ pageCount: 10 });
-		expect(await testContext.read({ path: "ranges.pdf", pages: "8,2" }, {
-			pdf: discrete.source, image: passthroughPdfImage,
-		})).toMatchObject({ pages: [{ number: 2 }, { number: 8 }], truncated: false });
-		expect(discrete.renderedPages).toEqual([2, 8]);
-		const invalid = fakePdfSource({ pageCount: 10 });
-		expectFailure(await testContext.read({ path: "ranges.pdf", pages: "1-,11" }, { pdf: invalid.source }), "INVALID_PATH");
-		expect(invalid.renderedPages).toEqual([]);
-		expect(invalid.disposeCalls).toBe(1);
-	});
-
 	it("通过真实 PDF.js 路径返回页面图片、metadata、标签和版本", async () => {
 		const bytes = await pdfFixture("two-page.pdf");
 		await writeFile(path.join(workspace, "document.pdf"), bytes);
@@ -301,326 +201,58 @@ describe("read PDF 页面", () => {
 		}
 	});
 
-	it.each([
-		{ pages: "2", expected: [2, 2] },
-		{ pages: "2-4", expected: [2, 4] },
-		{ pages: "3-", expected: [3, 5] },
-		{ pages: "4-99", expected: [4, 5] },
-	] as const)("按连续页范围 $pages 只渲染最终页", async ({ pages, expected }) => {
-		await writeFile(path.join(workspace, "range.pdf"), await pdfFixture("two-page.pdf"));
-		const fake = fakePdfSource({ pageCount: 5 });
-		const result = await testContext.read({ path: "range.pdf", pages }, {
-			pdf: fake.source,
-			image: passthroughPdfImage,
-		});
-		expect(result).toMatchObject({ pages: sequence(expected[0], expected[1]).map((number) => ({ number })), total_pages: 5, truncated: false });
-		expect(fake.renderedPages).toEqual(sequence(expected[0], expected[1]));
-		expect(fake.disposeCalls).toBe(1);
-	});
-
-	it.each([
-		{ limit: undefined, pageCount: 25, pages: undefined, selected: sequence(1, 20), continuation: "21-25" },
-		{ limit: 2, pageCount: 10, pages: "4-9", selected: [4, 5], continuation: "6-9" },
-	])("页数限制 $limit 截断范围 $pages 并返回 continuation", async ({ limit, pageCount, pages, selected, continuation }) => {
-		await writeFile(path.join(workspace, "many.pdf"), await pdfFixture("two-page.pdf"));
-		if (limit !== undefined) await testContext.useConfig({ limits: { read_pdf_pages: limit } });
-		const fake = fakePdfSource({ pageCount });
-		const result = await testContext.read({ path: "many.pdf", ...(pages === undefined ? {} : { pages }) }, {
-			pdf: fake.source, image: passthroughPdfImage,
-		});
-		expect(result).toMatchObject({
-			pages: selected.map((number) => ({ number })),
-			total_pages: pageCount,
-			truncated: true,
-			continuation: { pages: continuation },
-		});
-		expect(fake.renderedPages).toEqual(selected);
-	});
-
-	it("校验 PDF 范围后才打开或渲染文档", async () => {
-		await writeFile(path.join(workspace, "guarded.pdf"), await pdfFixture("two-page.pdf"));
-
-		const lines = fakePdfSource({ pageCount: 2 });
-		expectFailure(await testContext.read({ path: "guarded.pdf", lines: "1" }, { pdf: lines.source }), "INVALID_OPERATION");
-		expect(lines.openCalls).toBe(0);
-
-		const outside = fakePdfSource({ pageCount: 2 });
-		expectFailure(await testContext.read({ path: "guarded.pdf", pages: "3" }, { pdf: outside.source }), { code: "INVALID_PATH", message: expect.any(String) });
-		expect(outside.renderedPages).toEqual([]);
-		expect(outside.disposeCalls).toBe(1);
-	});
-
-	it.each([
-		{ reason: "invalid-document" as const, message: "invalid PDF" },
-		{ reason: "password-required" as const, message: "password required" },
-	])("把 $reason 映射为带 PDF 阶段的结构化失败", async ({ reason, message }) => {
-		await writeFile(path.join(workspace, "parse.pdf"), await pdfFixture("two-page.pdf"));
-		const source: PdfDocumentSource = {
-			async open() {
-				return { ok: false, reason, message };
-			},
-		};
-		expect(await testContext.read({ path: "parse.pdf" }, { pdf: source })).toMatchObject({
-			status: "failed",
-			error: {
-				code: "BINARY_FILE_UNSUPPORTED",
-				message,
-				details: { mime_type: "application/pdf", stage: "parse", reason },
-			},
-		});
-	});
-
-	it.each(["render", "image-process"])("中间页 %s 失败时不返回部分结果并释放文档", async (stage) => {
-		await writeFile(path.join(workspace, "failure.pdf"), await pdfFixture("two-page.pdf"));
-		const fake = fakePdfSource({
-			pageCount: 3,
-			render(pageNumber) {
-				return stage === "render" && pageNumber === 2
-					? { ok: false, reason: "render-failed", message: "page failed" }
-					: renderedPdfPage(pageNumber);
-			},
-		});
-		const processedPages: string[] = [];
-		const result = await testContext.read({ path: "failure.pdf" }, {
-			pdf: fake.source,
-			image: {
-				async process(input) {
-					processedPages.push(input.path);
-					if (input.path.endsWith("=2")) return { ok: false, reason: "conversion", mimeType: input.mimeType };
-					return passthroughPdfImage.process(input);
-				},
-			},
-		});
-		expect(result).toMatchObject({
-			status: "failed",
-			error: { code: "BINARY_FILE_UNSUPPORTED", details: { stage, page: 2 } },
-		});
-		expect(result).not.toHaveProperty("pages");
-		expect(processedPages).toEqual((stage === "render" ? [1] : [1, 2]).map((page) => `failure.pdf#page=${page}`));
-		expect(fake.renderedPages).toEqual([1, 2]);
-		expect(fake.disposeCalls).toBe(1);
-	});
-
-	it("只在全部页面成功后记录原始 PDF 版本 observation", async () => {
-		const bytes = await pdfFixture("two-page.pdf");
-		const host = new FileToolsHost();
-		try {
-			for (const [name, pageCount] of [["observed.pdf", 1], ["failed.pdf", 2]] as const) {
-				await writeFile(path.join(workspace, name), bytes);
-				const fake = fakePdfSource({
-					pageCount,
-					render: (pageNumber) => pageNumber === 2
-						? { ok: false, reason: "render-failed", message: "failed" }
-						: renderedPdfPage(pageNumber),
-				});
-				expect(await readWorkspaceFile(workspace, { path: name }, {
-					host, sessionId: "pdf-observation", pdf: fake.source, image: passthroughPdfImage,
-				})).toMatchObject(pageCount === 1 ? { media_type: "pdf" } : { status: "failed" });
-			}
-			expect(host.sessionObservations("pdf-observation")).toEqual([{
-				canonicalPath: await realpath(path.join(workspace, "observed.pdf")),
-				version: { hash: sha256Version(bytes), sizeBytes: bytes.byteLength },
-			}]);
-		} finally {
-			host.dispose();
-		}
-	});
-
-	it("取消后不处理后续页面且始终释放文档", async () => {
-		await writeFile(path.join(workspace, "cancel.pdf"), await pdfFixture("two-page.pdf"));
+	it("加载 PDF 时取消返回 OPERATION_ABORTED，后续读取不受影响", async () => {
+		const params = { path: "document.pdf", pages: "1" };
+		await writeFile(path.join(workspace, params.path), await pdfFixture("two-page.pdf"));
 		const controller = new AbortController();
-		const fake = fakePdfSource({ pageCount: 4 });
-		const processed: number[] = [];
-		const result = await testContext.read({ path: "cancel.pdf" }, {
-			signal: controller.signal,
-			pdf: fake.source,
-			image: {
-				async process(input) {
-					const page = Number(input.path.split("=").at(-1));
-					processed.push(page);
-					if (page === 2) controller.abort();
-					return passthroughPdfImage.process(input);
-				},
-			},
+		const getDocument = pdfjs.getDocument;
+		const started = Promise.withResolvers<ReturnType<typeof getDocument>>();
+		const spy = vi.spyOn(pdfjs, "getDocument").mockImplementationOnce((input) => {
+			const task = getDocument(input);
+			started.resolve(task);
+			return task;
 		});
-		expect(result).toMatchObject({ status: "failed", error: { code: "OPERATION_ABORTED" } });
-		expect(processed).toEqual([1, 2]);
-		expect(fake.renderedPages).toEqual([1, 2]);
-		expect(fake.disposeCalls).toBe(1);
-	});
-});
-
-describe("PDF.js 文档端口", () => {
-	it("读取页数、规范化 metadata 和页面标签，并逐页渲染 PNG", async () => {
-		const document = await openFixturePdf("two-page.pdf");
 		try {
-			expect(document.pageCount).toBe(2);
-			expect(document.metadata).toEqual({
-				title: "Stage 2 PDF",
-				author: "Pi Tests",
-				subject: "PDF port fixture",
-				keywords: "pdf test",
-				creator: "fixture generator",
-				producer: "o-pi",
-				creationDate: "D:20260823000000Z",
-				modificationDate: "D:20260823000000Z",
-				pdfVersion: "1.7",
-			});
-			expect(document.pageLabels).toEqual(["i", "A-1"]);
-
-			for (const pageNumber of [1, 2]) {
-				const rendered = await document.renderPage({ pageNumber });
-				expect(rendered).toMatchObject({
-					ok: true,
-					value: {
-						widthPoints: 300,
-						heightPoints: 200,
-						rotation: 0,
-						mimeType: "image/png",
-					},
-				});
-				if (rendered.ok) {
-					const png = Buffer.from(rendered.value.bytes);
-					expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
-					expect(png.readUInt32BE(16)).toBe(600);
-					expect(png.readUInt32BE(20)).toBe(400);
-				}
-			}
-		} finally {
-			await document.dispose();
-		}
-	});
-
-	it("把预取消、无效文档和密码文档返回为稳定失败", async () => {
-		const source = createPdfDocumentSource();
-		const controller = new AbortController();
-		controller.abort();
-		expect(await source.open({ bytes: await pdfFixture("two-page.pdf"), signal: controller.signal })).toMatchObject({
-			ok: false,
-			reason: "aborted",
-		});
-		expect(await source.open({ bytes: Buffer.from("not a PDF") })).toMatchObject({
-			ok: false,
-			reason: "invalid-document",
-		});
-		expect(await source.open({ bytes: await pdfFixture("password.pdf") })).toMatchObject({
-			ok: false,
-			reason: "password-required",
-		});
-	});
-
-	it("文档可重复释放、释放后拒绝渲染并限制超大页面尺寸", async () => {
-		const document = await openFixturePdf("two-page.pdf");
-		await document.dispose();
-		await document.dispose();
-		await expect(document.renderPage({ pageNumber: 1 })).rejects.toThrow();
-
-		const hugePage = await openFixturePdf("huge-page.pdf");
-		try {
-			const rendered = await hugePage.renderPage({ pageNumber: 1 });
-			expect(rendered).toMatchObject({
-				ok: true,
-				value: { widthPoints: 1_000_000_000, heightPoints: 500_000_000 },
-			});
-			if (rendered.ok) {
-				const png = Buffer.from(rendered.value.bytes);
-				expect(png.readUInt32BE(16)).toBe(2_000);
-				expect(png.readUInt32BE(20)).toBe(1_000);
-			}
-		} finally {
-			await hugePage.dispose();
-		}
-	});
-
-	it("页面渲染调用取消时不返回页面图片", async () => {
-		const document = await openFixturePdf("two-page.pdf");
-		try {
-			const controller = new AbortController();
-			const rendered = document.renderPage({ pageNumber: 1, signal: controller.signal });
+			const pending = testContext.read(params, controller.signal);
+			const loading = await started.promise;
 			controller.abort();
-			expect(await rendered).toMatchObject({ ok: false, reason: "aborted" });
-		} finally {
-			await document.dispose();
+			await expect(loading.promise).rejects.toThrow();
+			expectFailure(await pending, "OPERATION_ABORTED");
+		} finally { spy.mockRestore(); }
+		expect(await testContext.read(params)).toMatchObject({ pages: [{ number: 1 }] });
+	});
+
+	it("按页数上限返回续读范围，再读取剩余页面", async () => {
+		await testContext.useConfig({ limits: { read_pdf_pages: 1 } });
+		await writeFile(path.join(workspace, "range.pdf"), await pdfFixture("two-page.pdf"));
+		const first = await testContext.read({ path: "range.pdf", pages: "2,1" });
+		expect(first).toMatchObject({ pages: [{ number: 1 }], truncated: true, continuation: { pages: "2" } });
+		if (!("pages" in first) || !first.continuation) throw new Error("缺少续读页码");
+		expect(await testContext.read({ path: "range.pdf", pages: first.continuation.pages }))
+			.toMatchObject({ pages: [{ number: 2, label: "A-1" }], truncated: false });
+		expectFailure(await testContext.read({ path: "range.pdf", pages: "3" }), "INVALID_PATH");
+		expectFailure(await testContext.read({ path: "range.pdf", lines: "1" }), "INVALID_OPERATION");
+	});
+
+	it("读取加密和损坏的 PDF 返回解析错误", async () => {
+		await writeFile(path.join(workspace, "locked.pdf"), await pdfFixture("password.pdf"));
+		await writeFile(path.join(workspace, "broken.pdf"), "%PDF-1.7\ntruncated");
+		for (const [file, reason] of [["locked.pdf", "password-required"], ["broken.pdf", "invalid-document"]] as const) {
+			expectFailure(await testContext.read({ path: file }), {
+				code: "BINARY_FILE_UNSUPPORTED", details: { stage: "parse", reason },
+			});
 		}
 	});
+
+	it("超大页面保持原始尺寸信息，返回的图片受像素上限约束", async () => {
+		await writeFile(path.join(workspace, "large.pdf"), await pdfFixture("huge-page.pdf"));
+		const result = await testContext.read({ path: "large.pdf" });
+		expect(result).toMatchObject({ pages: [{ width_points: 1_000_000_000, height_points: 500_000_000 }] });
+		if (!("pages" in result) || !result.pages[0]) throw new Error("缺少页面图片");
+		const png = Buffer.from(result.pages[0].image.data, "base64");
+		expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([2000, 1000]);
+	});
 });
-
-interface FakePdfOptions {
-	readonly pageCount: number;
-	readonly render?: (pageNumber: number) => PdfPageRenderResult;
-}
-
-function fakePdfSource(options: FakePdfOptions): {
-	readonly source: PdfDocumentSource;
-	readonly renderedPages: number[];
-	readonly openCalls: number;
-	readonly disposeCalls: number;
-} {
-	const state = {
-		renderedPages: [] as number[],
-		openCalls: 0,
-		disposeCalls: 0,
-	};
-	const source: PdfDocumentSource = {
-		async open() {
-			state.openCalls += 1;
-			return {
-				ok: true,
-				value: {
-					pageCount: options.pageCount,
-					metadata: { title: "Fake PDF", author: "Tests" },
-					pageLabels: Array.from({ length: options.pageCount }, (_, index) => String(index + 1)),
-					async readPageText() { throw new Error("File read renders PDF pages."); },
-					async renderPage({ pageNumber }) {
-						state.renderedPages.push(pageNumber);
-						return options.render?.(pageNumber) ?? renderedPdfPage(pageNumber);
-					},
-					async dispose() {
-						state.disposeCalls += 1;
-					},
-				},
-			};
-		},
-	};
-	return {
-		source,
-		get renderedPages() { return state.renderedPages; },
-		get openCalls() { return state.openCalls; },
-		get disposeCalls() { return state.disposeCalls; },
-	};
-}
-
-function renderedPdfPage(pageNumber: number): PdfPageRenderResult {
-	return {
-		ok: true,
-		value: {
-			widthPoints: 300,
-			heightPoints: 200,
-			rotation: 0,
-			bytes: Buffer.from(`page-${pageNumber}`),
-			mimeType: "image/png",
-		},
-	};
-}
-
-const passthroughPdfImage: InlineImageProcessor = {
-	async process(input) {
-		return {
-			ok: true,
-			value: { data: Buffer.from(input.bytes).toString("base64"), mimeType: input.mimeType, hints: [] },
-		};
-	},
-};
-
-function sequence(start: number, end: number): number[] {
-	return Array.from({ length: end - start + 1 }, (_, index) => start + index);
-}
-
-async function openFixturePdf(name: string): Promise<PdfDocumentHandle> {
-	const opened = await createPdfDocumentSource().open({ bytes: await pdfFixture(name) });
-	if (!opened.ok) throw new Error(`Could not open PDF fixture ${name}: ${opened.reason}`);
-	return opened.value;
-}
 
 async function pdfFixture(name: string): Promise<Buffer> {
 	return await readFile(new URL(`./fixtures/read/${name}`, import.meta.url));

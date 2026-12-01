@@ -10,6 +10,7 @@ import { buildBashApprovalRequest } from "../../../src/harness/approval/request/
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
+import { authorize } from "../../../src/harness/approval/runtime/gate.ts";
 import type { ShellName } from "../../../src/harness/shell-tools/runtime/platform.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -192,7 +193,7 @@ it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件
 	for (const command of ['Write-Output ok > "$env:OUT/run-$PID.log"', 'Write-Output ok >> "C:/reports/run-${pId}.log"', 'Write-Output ok >"C:/reports/run-$Pid.log"']) {
 		const r = await inspect(command);
 		expect(r.units.filter(u => u.action === "write_redirect")).toMatchObject([{ remember: false, target: {
-			kind: "path", value: "C:/reports/run-<number>.log", directory: "C:/reports", numericName: { prefix: "run-", suffix: ".log" },
+			kind: "path", value: "C:/reports/run-<number>.log", shape: { directory: "C:/reports", numericName: { prefix: "run-", suffix: ".log" } },
 		} }]);
 		expect(decide(r)).toBe("deny");
 	}
@@ -204,7 +205,7 @@ it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件
 	}
 	const mixed = await inspect('Set-Location $unknown; Write-Output ok > "run-$PID.log"');
 	expect(mixed.units.filter(u => u.action === "write_redirect")).toMatchObject([
-		{ target: { directory: "C:/repo" } }, { analysisFact: "shell.run-opaque-input" },
+		{ target: { shape: { directory: "C:/repo" } } }, { analysisFact: "shell.run-opaque-input" },
 	]);
 });
 
@@ -287,6 +288,22 @@ it("多行标准输入按外层命令审批，双引号中的 PowerShell 命令�
 	expect(evaluateGatePolicy(script, custom, store)).toMatchObject({ kind: "ask", reason: "确认执行脚本" });
 	const redirect = await request("powershell", `${command} > bun.lock`);
 	expect(evaluateGatePolicy(redirect, custom, store)).toMatchObject({ kind: "deny", rule_name: "lockfile" });
+});
+
+it.each([["bash", true], ["powershell", false]] as const)("%s 技能路径改写后，按现有策略提供会话授权", async (shell, canRemember) => {
+	const config = await loadApprovalGateConfig(hostSite);
+	config.tools.shell.facts.report = { action: "ask", reason: "确认报告查询", commands: [{ classifier: "diff", command: ["git", "diff"] }] };
+	const source = "git diff -- 'skill://demo/report.txt'";
+	const resolved = path.join(temp.path, "skills", "demo", "report.txt").replaceAll("\\", "/");
+	const call = { command: `git diff -- '${resolved}'`, cwd: temp.path, env: {} };
+	const inspected = shell === "bash" ? await buildBashApprovalRequest(source, call, { runtime: localApprovalPaths })
+		: await buildPowerShellApprovalRequest(source, call, localApprovalPaths);
+	let offered: boolean | undefined;
+	await authorize(inspected, config, new SessionApprovalStore(), async (_request, _decision, options) => {
+		offered = options.includes("Allow for session");
+		return { kind: "denied" };
+	});
+	expect(offered).toBe(canRemember);
 });
 
 it("共享规则不共享会话批准记录", async () => {

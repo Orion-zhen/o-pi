@@ -1,16 +1,18 @@
 import { codeUnitSymbol, enclosingCodeSymbol } from "../../code-index/unit-context.ts";
-import type { IndexedCodeUnit } from "../../code-index/types.ts";
+import type { GrepCodeUnit } from "./syntax.ts";
 import type { CodeRegionBase } from "./candidates.ts";
 
 /** 匿名范围与具名归属分开，展示上下文不冒充符号或声明。 */
 export function codeRegionMetadata(
-	unit: IndexedCodeUnit,
-	units: ReadonlyMap<string, IndexedCodeUnit>,
-): Pick<CodeRegionBase, "symbol" | "qualifiedSymbol" | "enclosingSymbol" | "context" | "declaration" | "declarationEndByte"> {
+	unit: GrepCodeUnit,
+	units: ReadonlyMap<string, GrepCodeUnit>,
+): Pick<CodeRegionBase, "symbol" | "qualifiedSymbol" | "enclosingSymbol" | "context" | "declaration" | "declarationEndByte" | "authority" | "relationStatus"> {
 	const symbol = codeUnitSymbol(unit);
 	const enclosing = symbol === undefined ? enclosingCodeSymbol(unit, units) : undefined;
 	const context = symbol === undefined ? unit.syntax?.context : undefined;
 	return {
+		authority: unit.authority ?? "defined",
+		...(unit.relationStatus && { relationStatus: unit.relationStatus }),
 		...(symbol === undefined ? {} : { symbol }),
 		...(symbol === undefined || unit.qualifiedName === undefined ? {} : { qualifiedSymbol: unit.qualifiedName }),
 		...(enclosing === undefined ? {} : { enclosingSymbol: enclosing }),

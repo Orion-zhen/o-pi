@@ -8,13 +8,13 @@ import {
 	validateConfigLayer,
 } from "../../config/loader.ts";
 import { mergeConfigValues } from "../../config/values.ts";
-import { validateServerRoutes } from "./routing.ts";
+import { compileServerRoutes } from "./routing.ts";
 import type { LoadedLspConfig, LspConfig, LspConfigResult, LspJsonValue, LspLanguageRoute, LspServerConfig, LspTransport } from "../types.ts";
 
 type RawSelectors = string | string[];
 
 type TcpEndpoint = { host: string; port: number };
-type ServerTransport = { command: [string, ...string[]]; tcp?: TcpEndpoint } | { command?: never; tcp: TcpEndpoint };
+type ServerTransport = { command: [string, ...string[]]; tcp?: never } | { command?: never; tcp: TcpEndpoint };
 
 type ConfiguredServer = ServerTransport & {
 	enabled?: boolean;
@@ -54,14 +54,18 @@ export async function loadLspConfig(projectCwd?: ConfigProject): Promise<LoadedL
 		configPath = layer.path;
 	}
 	validateRawConfig(raw, configPath);
-	return { path: configPath, config: { ...raw, servers: normalizeServers(raw.servers) } };
+	return { path: configPath, config: { ...raw, servers: normalizeServers(raw.servers, configPath) } };
 }
 
 export async function loadLspConfigResult(projectCwd?: ConfigProject): Promise<LspConfigResult> {
 	try {
 		return await loadLspConfig(projectCwd);
 	} catch (error) {
-		return { path: userAgentConfigPath(CONFIG_DEFINITIONS.lsp), error: error instanceof Error ? error.message : String(error) };
+		const path = error instanceof ConfigError ? error.details?.path : undefined;
+		return {
+			path: typeof path === "string" ? path : userAgentConfigPath(CONFIG_DEFINITIONS.lsp),
+			error: error instanceof Error ? error.message : String(error),
+		};
 	}
 }
 
@@ -75,42 +79,34 @@ function validateRawConfig(raw: RawLspConfig, configPath: string): asserts raw i
 	}
 }
 
-function normalizeServers(servers: Record<string, ConfiguredServer>): LspServerConfig[] {
-	const entries = Object.entries(servers);
-	if (entries.length > 50) throw new ConfigError("LSP config cannot define more than 50 servers");
-	const normalized = entries.map(([id, server]) => ({
+function normalizeServers(servers: Record<string, ConfiguredServer>, configPath: string): LspServerConfig[] {
+	const normalized = Object.entries(servers).map(([id, server]) => ({
 		id,
 		enabled: server.enabled ?? true,
 		fallback: server.fallback ?? false,
-		transport: normalizeTransport(id, server),
-		routes: normalizeLanguages(id, server.languages),
+		transport: normalizeTransport(server),
+		routes: normalizeLanguages(id, server.languages, configPath),
 		...(server.init !== undefined ? { initializationOptions: server.init } : {}),
 		...(server.settings !== undefined ? { settings: server.settings } : {}),
 	}));
-	try {
-		for (const server of normalized) validateServerRoutes(server);
-	} catch (error) {
-		throw new ConfigError(error instanceof Error ? error.message : String(error));
-	}
+	for (const server of normalized) compileServerRoutes(server, configPath);
 	return normalized;
 }
 
-function normalizeTransport(id: string, server: ServerTransport): LspTransport {
+function normalizeTransport(server: ServerTransport): LspTransport {
 	if (server.command !== undefined) {
-		if (server.tcp !== undefined) throw new ConfigError(`LSP server "${id}" cannot combine command with tcp`);
 		const [command, ...args] = server.command;
 		return { type: "stdio", command, args };
 	}
 	return { type: "tcp", ...server.tcp };
 }
 
-function normalizeLanguages(serverId: string, input: Record<string, RawSelectors>): LspLanguageRoute[] {
+function normalizeLanguages(serverId: string, input: Record<string, RawSelectors>, configPath: string): LspLanguageRoute[] {
 	const routes = Object.entries(input).map(([languageId, value]) => ({
 		languageId,
 		selectors: typeof value === "string" ? [value] : value,
 	}));
 	const selectorCount = routes.reduce((total, route) => total + route.selectors.length, 0);
-	if (selectorCount === 0) throw new ConfigError(`LSP server "${serverId}" must define at least one file selector`);
-	if (selectorCount > 64) throw new ConfigError(`LSP server "${serverId}" cannot define more than 64 file selectors`);
+	if (selectorCount > 64) throw new ConfigError(`LSP server "${serverId}" cannot define more than 64 file selectors`, { path: configPath });
 	return routes;
 }

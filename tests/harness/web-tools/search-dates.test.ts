@@ -23,7 +23,7 @@ async function searchRequest(id: ApiProvider, query: string): Promise<unknown> {
 		id === "brave_api" ? { grounding: { generic: results } }
 			: id === "anysearch" ? { code: 0, data: { results } } : { results },
 	)));
-	await expect(fixture.runtime.search({ query }, { toolCallId: "dates" }))
+	await expect(fixture.runtime.search({ query }, {}))
 		.resolves.toMatchObject({ details: { status: "success", query, providers: [id] } });
 	expect(fixture.fetchImpl).toHaveBeenCalledOnce();
 	const request = fixture.fetchImpl.mock.calls[0];
@@ -73,10 +73,10 @@ describe("搜索日期语法", () => {
 			await release.promise;
 			return httpResponse(200, JSON.stringify({ results: [{ title: "Pi", url: "https://example.com/docs" }] }));
 		});
-		const first = fixture.runtime.search({ query: "Pi recent:7d" }, { toolCallId: "recent-first" });
+		const first = fixture.runtime.search({ query: "Pi recent:7d" }, {});
 		await started.promise;
 		vi.mocked(Date.now).mockReturnValue(now + 1000);
-		const second = fixture.runtime.search({ query: "Pi recent:7d" }, { toolCallId: "recent-second" });
+		const second = fixture.runtime.search({ query: "Pi recent:7d" }, {});
 		release.resolve();
 		await expect(Promise.all([first, second])).resolves.toMatchObject([
 			{ details: { status: "success" } }, { details: { status: "success" } },
@@ -89,7 +89,7 @@ describe("搜索日期语法", () => {
 		"Pi after:2026-06-01 before:2026-01-01", "Pi recent:7d after:2026-01-01",
 		"Pi after:2026-01-01 after:2026-02-01", "site:example.com after:2026-01-01",
 	])("非法日期查询 %s 在请求前返回 INVALID_ARGUMENT", async (query) => {
-		await expect(fixture.runtime.search({ query }, { toolCallId: "invalid-dates" }))
+		await expect(fixture.runtime.search({ query }, {}))
 			.resolves.toMatchObject({ details: { status: "failed", error: { code: "INVALID_ARGUMENT" } } });
 		expect(fixture.fetchImpl).not.toHaveBeenCalled();
 	});
@@ -104,7 +104,7 @@ describe("搜索日期语法", () => {
 			return httpResponse(200, JSON.stringify(url.hostname === "api.search.brave.com"
 				? { grounding: { generic: results } } : { code: 0, data: { results } }));
 		});
-		await expect(fixture.runtime.search({ query: "Pi after:2026-01-01" }, { toolCallId: "fallback-dates" }))
+		await expect(fixture.runtime.search({ query: "Pi after:2026-01-01" }, {}))
 			.resolves.toMatchObject({ details: { status: "success", providers: ["brave_api"] } });
 		expect(fixture.fetchImpl).toHaveBeenCalledTimes(3);
 		for (const [url, init] of fixture.fetchImpl.mock.calls) {

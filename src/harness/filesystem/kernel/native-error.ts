@@ -33,6 +33,13 @@ export function mapNativeError(error: unknown, path: string): FsError {
 	}
 }
 
+/** 可选文件不可读时跳过，取消与程序错误仍向上传播。 */
+export function skipNativeIoError(error: unknown): undefined {
+	const code = errorCode(error);
+	if (code === undefined || code === "aborted") throw error;
+	return undefined;
+}
+
 export function isNativeError(error: unknown, code: NativeFileSystemErrorCode): boolean {
 	return errorCode(error) === code;
 }

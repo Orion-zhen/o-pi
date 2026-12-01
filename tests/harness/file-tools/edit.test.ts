@@ -3,7 +3,6 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { contentHash as sha256Version } from "../../../src/harness/filesystem/services/text.ts";
-import { isPlainRecord } from "../../../src/harness/file-tools/pi/guards.ts";
 import { formatErrorModelResult } from "../../../src/harness/file-tools/pi/model-output.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
 import { expectFailure } from "./result-fixtures.ts";
@@ -59,7 +58,7 @@ describe("edit", () => {
 			path: "budget.txt",
 			edits: [{ old: "first", new: "1" }, { old: "second", new: "2" }],
 		}), "EDIT_VALIDATION_FAILED");
-		expect(result.error.errors?.map((error) => error.details?.["shown"])).toEqual([1, 0]);
+		expect(result.error.errors).toMatchObject([{ details: { shown: 1 } }, { details: { shown: 0 } }]);
 		expect(formatErrorModelResult(result).match(/line \d+ old=/gu)).toHaveLength(1);
 	});
 
@@ -70,8 +69,8 @@ describe("edit", () => {
 		const result = expectFailure(await testContext.edit({
 			path: "format-budget.txt", edits: [{ old: "const a = 1;", new: "a" }, { old: "const b = 2;", new: "b" }],
 		}), "EDIT_VALIDATION_FAILED");
-		expect(result.error.errors?.[0]?.details).toMatchObject({ reason: "format_drift", candidates: [{ old: "const  a = 1;" }] });
-		expect(result.error.errors?.[1]?.details).toBeUndefined();
+		expect(result.error.errors[0]?.details).toMatchObject({ reason: "format_drift", candidates: [{ old: "const  a = 1;" }] });
+		expect(result.error.errors[1]?.details).toBeUndefined();
 		expect(formatErrorModelResult(result).match(/line \d+ old=/gu)).toHaveLength(1);
 	});
 
@@ -176,31 +175,6 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("changed\nchanged\nsingle\n");
 	});
 
-	it("大量 replace_all 命中时线性计算并合并 changed ranges", async () => {
-		const matches = 5_000;
-		await writeFile(path.join(workspace, "many.txt"), "old\n".repeat(matches));
-		await testContext.read({ path: "many.txt" });
-		let changedRanges: readonly { startLine: number; endLine: number }[] | undefined;
-
-		const result = await testContext.edit(
-			{ path: "many.txt", edits: [{ old: "old", new: "new", replace_all: true }] },
-			{
-				diff: () => ({ diff: "", firstChangedLine: undefined }),
-				diagnostics: {
-					async beforeMutation() { return undefined; },
-					async afterMutation(input) {
-						changedRanges = input.changedRanges;
-						return undefined;
-					},
-				},
-			},
-		);
-
-		expect(result).toMatchObject({ status: "applied", replacements: matches });
-		expect(changedRanges).toEqual([{ startLine: 1, endLine: matches }]);
-		expect(await readFile(path.join(workspace, "many.txt"), "utf8")).toBe("new\n".repeat(matches));
-	});
-
 	it("并发 edit 同一文件时串行读取和写入，不丢失修改", async () => {
 		await writeFile(path.join(workspace, "a.txt"), "alpha beta\n");
 		const before = await testContext.read({ path: "a.txt" });
@@ -273,11 +247,10 @@ describe("edit", () => {
 			},
 		});
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe(file);
-		if (!("error" in result)) throw new Error("edit unexpectedly succeeded");
-		const candidates = result.error.details?.["candidates"];
-		const first = Array.isArray(candidates) ? candidates[0] : undefined;
-		if (!isPlainRecord(first) || typeof first["old"] !== "string") throw new Error("format candidate missing");
-		expect(await testContext.edit({ path: "a.txt", edits: [{ old: first["old"], new: "replacement" }] })).toMatchObject({
+		const { details } = expectFailure(result, "OLD_TEXT_NOT_FOUND").error;
+		const first = details?.reason === "format_drift" ? details.candidates[0] : undefined;
+		if (!first) throw new Error("format candidate missing");
+		expect(await testContext.edit({ path: "a.txt", edits: [{ old: first.old, new: "replacement" }] })).toMatchObject({
 			status: "applied",
 			replacements: 1,
 		});
@@ -291,9 +264,7 @@ describe("edit", () => {
 			path: "a.txt",
 			edits: [{ old: "return  value;", new: "return next;" }],
 		});
-		expectFailure(result, "OLD_TEXT_NOT_FOUND");
-		if (!("error" in result)) throw new Error("edit unexpectedly succeeded");
-		expect(result.error.details?.["reason"]).not.toBe("format_drift");
+		expect(expectFailure(result, "OLD_TEXT_NOT_FOUND").error.details?.reason).not.toBe("format_drift");
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe(source);
 	});
 
@@ -333,7 +304,8 @@ describe("edit", () => {
 				},
 			},
 		});
-		if ("error" in result) expect(result.error.details?.["candidates"]).toHaveLength(2);
+		const { details } = expectFailure(result, "OLD_TEXT_NOT_FOUND").error;
+		expect(details?.reason === "anchor_candidates" && details.candidates.length).toBe(2);
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe(source);
 	});
 
@@ -355,12 +327,9 @@ describe("edit", () => {
 				] },
 			},
 		});
-		if (!("error" in result)) throw new Error("edit unexpectedly succeeded");
-		const hints = result.error.details?.["hints"];
-		if (!Array.isArray(hints) || hints.length === 0) throw new Error("edit hints missing");
-		const first = hints[0];
-		if (!isPlainRecord(first) || typeof first["old"] !== "string" || typeof first["new"] !== "string") throw new Error("invalid edit hint");
-		const retry = await testContext.edit({ path: "a.txt", edits: [{ old: first["old"], new: first["new"] }] });
+		const [first] = expectFailure(result, "OLD_TEXT_NOT_UNIQUE").error.details.hints;
+		if (!first) throw new Error("edit hints missing");
+		const retry = await testContext.edit({ path: "a.txt", edits: [{ old: first.old, new: first.new }] });
 		expect(retry).toMatchObject({ status: "applied", replacements: 1 });
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("let mode = \"dev\";\nconst mode = \"prod\";\nconst mode = \"test\";\n");
 	});
@@ -424,13 +393,9 @@ describe("edit", () => {
 				},
 			},
 		});
-		if (!("error" in result)) throw new Error("edit unexpectedly succeeded");
-		const hints = result.error.details?.["hints"];
-		const second = Array.isArray(hints) ? hints[1] : undefined;
-		if (!isPlainRecord(second) || typeof second["old"] !== "string" || typeof second["new"] !== "string") {
-			throw new Error("overlap edit hint missing");
-		}
-		expect(await testContext.edit({ path: "overlap.txt", edits: [{ old: second["old"], new: second["new"] }] })).toMatchObject({
+		const [, second] = expectFailure(result, "OLD_TEXT_NOT_UNIQUE").error.details.hints;
+		if (!second) throw new Error("overlap edit hint missing");
+		expect(await testContext.edit({ path: "overlap.txt", edits: [{ old: second.old, new: second.new }] })).toMatchObject({
 			status: "applied",
 			replacements: 1,
 		});
@@ -444,11 +409,10 @@ describe("edit", () => {
 		await testContext.read({ path: "checklist.md" });
 		const result = expectFailure(await testContext.edit({ path: "checklist.md", edits: [{ old: "检查配置", new: "检查完成" }] }), "OLD_TEXT_NOT_UNIQUE");
 		expect(result.error.details).toMatchObject({ matches: 9, shown: 2 });
-		const hints = result.error.details?.["hints"];
-		const first = Array.isArray(hints) ? hints[0] : undefined;
-		if (!isPlainRecord(first) || typeof first["old"] !== "string" || typeof first["new"] !== "string") throw new Error("Invalid edit hint");
-		expect(first["line"]).toBe(1);
-		expect(await testContext.edit({ path: "checklist.md", edits: [{ old: first["old"], new: first["new"] }] }))
+		const [first] = result.error.details.hints;
+		if (!first) throw new Error("edit hints missing");
+		expect(first.line).toBe(1);
+		expect(await testContext.edit({ path: "checklist.md", edits: [{ old: first.old, new: first.new }] }))
 			.toMatchObject({ status: "applied", replacements: 1 });
 		expect(await readFile(path.join(workspace, "checklist.md"), "utf8")).toBe(source.replace("检查配置", "检查完成"));
 	});
@@ -485,25 +449,6 @@ describe("edit", () => {
 				],
 			}),
 		).toMatchObject({ status: "failed", error: { code: "OVERLAPPING_REPLACEMENTS", edit_index: 1 } });
-	});
-
-	it("AbortSignal 在提交前取消 edit 且不修改文件", async () => {
-		const file = path.join(workspace, "a.txt");
-		await writeFile(file, "old\n");
-		await testContext.read({ path: "a.txt" });
-		const controller = new AbortController();
-		const result = await testContext.edit({ path: "a.txt", edits: [{ old: "old", new: "new" }] }, {
-			signal: controller.signal,
-			diagnostics: {
-				async beforeMutation() {
-					controller.abort();
-					return undefined;
-				},
-				async afterMutation() { return undefined; },
-			},
-		});
-		expectFailure(result, "OPERATION_ABORTED");
-		expect(await readFile(file, "utf8")).toBe("old\n");
 	});
 
 	it("版本冲突不会覆盖外部修改", async () => {

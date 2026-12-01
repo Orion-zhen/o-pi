@@ -9,7 +9,8 @@ import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/pr
 import { formatErrorModelResult } from "../../../src/harness/file-tools/pi/model-output.ts";
 import { formatReadPdfModelSummary, formatReadPdfPageMarker, formatReadStructureContext } from "../../../src/harness/file-tools/read/presenter.ts";
 import type { ReadPdfSuccess } from "../../../src/harness/file-tools/read/types.ts";
-import { isGrepSuccessDetails } from "../../../src/harness/file-tools/pi/guards.ts";
+import { Check } from "typebox/value";
+import { grepResultSchema } from "../../../src/harness/file-tools/grep/types.ts";
 import { countTextTokensSync } from "../../../src/harness/token-counter/count.ts";
 import { lspManager as lspFileHooks } from "../../../src/harness/lsp/index.ts";
 import { registerExtension } from "../../helpers/extension.ts";
@@ -49,7 +50,7 @@ describe("file-tools extension model output", () => {
 			error: {
 				code: "OLD_TEXT_NOT_FOUND",
 				message: "edits[0].old was not found; one nearby candidate shown.",
-				details: { reason: "anchor_candidates", candidates: [{ line: 9, text: "before\ntarget\nafter\n" }] },
+				details: { reason: "anchor_candidates", shown: 1, candidates: [{ line: 9, text: "before\ntarget\nafter\n" }] },
 			},
 		});
 		for (const value of ["<error>", 'near line 9 text="before\\ntarget\\nafter\\n"', "</error>"]) {
@@ -215,10 +216,8 @@ describe("file-tools extension model output", () => {
 			height_points: 1,
 			rotation: 0,
 			image: { data: "secret-base64", mime_type: "image/png" },
-			hints: ["hint <safe>\u0000"],
 		});
-		expect(marker).toContain('label="章&lt;&amp;&quot;"');
-		expect(marker).toContain("hint &lt;safe&gt;");
+		expect(marker).toBe('<pdf_page number="2" label="章&lt;&amp;&quot;"/>');
 		expect(marker).not.toContain("\u0000");
 		expect(marker).not.toContain("secret-base64");
 	});
@@ -320,9 +319,8 @@ describe("file-tools extension model output", () => {
 			expect(grepText).not.toContain(metadata);
 		}
 		for (const legacy of ["lines omitted", "sig|"]) expect(grepText).not.toContain(legacy);
-		expect(isGrepSuccessDetails(grep.details)).toBe(true);
-		if (!isGrepSuccessDetails(grep.details)) throw new Error("missing grep success details");
-		expect(grep.details.approx_tokens).toBe(countTextTokensSync(grepText).tokens);
+		if (!Check(grepResultSchema, grep.details)) throw new Error("missing grep success details");
+		expect(grep.details).toHaveProperty("approx_tokens", countTextTokensSync(grepText).tokens);
 		expect(grep.details).toMatchObject({ truncated_by: [], stats: { searched_files: 1 }, regions: [expect.objectContaining({ roles: expect.any(Array) })] });
 		for (const status of ["ok", "unsupported", "unavailable", "timeout", "skipped"] as const) {
 			const enhanced = formatCompactGrepResult({

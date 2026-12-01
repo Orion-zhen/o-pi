@@ -12,7 +12,7 @@ function inspect(command: string) {
 }
 function decide(request: Awaited<ReturnType<typeof inspect>>, pattern: string) {
 	const path_globs = resolvePathGlobs([pattern], "path", { paths: path.win32, homeDirectory: site.homeDirectory, bindings: [] });
-	return evaluateShellGatePolicy(request, { default_action: "allow", combinations: {}, facts: {
+	return evaluateShellGatePolicy(request, { windows: true, default_action: "allow", combinations: {}, facts: {
 		protected: { action: "deny", reason: "protected", commands: [], path_globs },
 		"shell.run-opaque-input": { action: "ask", reason: "unknown", commands: [] },
 	} }, new SessionApprovalStore()).decision.kind;

@@ -64,12 +64,10 @@ export async function directImageConversion(
 /** 直接图片复用响应字节，HTML 主图通过同一安全 HTTP 链下载。 */
 export async function resolvePrimaryMedia(
 	conversion: ContentConversion,
-	offset: number,
 	options: HttpClientOptions,
 ): Promise<PrimaryMediaResult> {
 	const primary = conversion.directMedia ?? conversion.analysis.primaryMedia;
 	if (primary === undefined) return {};
-	if (offset > 0) return {};
 	if (options.context.acceptsImages !== true) {
 		return { omission: { kind: "primary_media", reason: "model_no_image_input" } };
 	}

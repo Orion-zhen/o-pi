@@ -10,13 +10,13 @@ import { Hint } from "@/ui/tooltip.tsx";
 import { type ActivityState } from "@/features/sessions/use-session-activity.ts";
 import { ActivityBorder } from "@/features/sessions/activity-border.tsx";
 import { workspaceLabel } from "@/ui/content/format.ts";
-import { isSshLocation } from "../../../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
 import { WorkspaceSelection, type WorkspaceSelectionMode, type WorkspaceSelectionView } from "./workspace-selection.tsx";
 
 export function WorkspacePicker({ gui, close, compact = false }: { gui: WorkspaceSelectionView; close: () => void; compact?: boolean }) {
 	const [mode, setMode] = useState<WorkspaceSelectionMode>("closed");
 	const cwd = gui.cwd;
-	const remote = isSshLocation(cwd);
+	const remote = isRemoteLocation(cwd);
 	const label = workspaceLabel(cwd) || "选择工作区";
 	const elsewhere = gui.activity.filter((item) => item.cwd !== cwd);
 	const elsewhereWaiting = elsewhere.some((item) => item.state === "waiting");

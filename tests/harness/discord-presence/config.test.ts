@@ -26,7 +26,7 @@ describe("Discord presence 配置", () => {
 			"profile": "standard",
 			"profiles": { "standard": { "details": { "thinking": "Considering options" } } }
 		}`);
-		await writeFile(projectConfig, '{ "profile": "minimal" }');
+		await writeFile(projectConfig, '{ "profile": "minimal", "profiles": { "standard": { "state": "Project state" } } }');
 		process.env["PI_DISCORD_PRESENCE_CONFIG"] = userConfig;
 
 		const config = await loadDiscordPresenceConfig(projectRoot);
@@ -38,6 +38,7 @@ describe("Discord presence 配置", () => {
 		});
 		const standard = configuredProfile(config, "standard");
 		expect(standard.details).toEqual({ thinking: "Considering options" });
+		expect(standard.state).toBe("Project state");
 	});
 
 	it("空 details 替换全部订阅，图片配置仍递归合并", async () => {

@@ -5,8 +5,7 @@ import { FolderOpen, Search } from "lucide-react";
 import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { DesktopBridge } from "../../../shared/protocol/desktop.ts";
 import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
-import { formatSshLocation } from "../../../../harness/ssh/target.ts";
-import { isSshLocation } from "../../../shared/workspace-location.ts";
+import { formatRemoteLocation, isRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import type { SessionActivity } from "@/features/sessions/use-session-activity.ts";
@@ -78,7 +77,7 @@ export function WorkspaceSelection({ gui, mode, onModeChange, purpose, select, c
 			</PopoverContent>
 		</Popover>
 		<AnimatePresence>
-		{mode === "browser" && <DirectoryBrowser gui={gui} initial={isSshLocation(gui.cwd) || gui.workspaces.some((workspace) => workspace.path === gui.cwd && workspace.exists === false) ? "." : gui.cwd}
+		{mode === "browser" && <DirectoryBrowser gui={gui} initial={isRemoteLocation(gui.cwd) || gui.workspaces.some((workspace) => workspace.path === gui.cwd && workspace.exists === false) ? "." : gui.cwd}
 			selection={selection} close={() => onModeChange("closed")} />}
 		</AnimatePresence>
 	</>;
@@ -88,7 +87,7 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 	gui: WorkspaceSelectionView; restore: boolean; search: Ref<HTMLInputElement>; disabled: boolean; pending: boolean;
 	select(path: string): void; remove(path: string): void; reset(): void; browse(): void;
 }) {
-	const [page, setPage] = useState<"local" | "remote" | "form">(() => isSshLocation(gui.cwd) ? "remote" : "local");
+	const [page, setPage] = useState<"local" | "remote" | "form">(() => isRemoteLocation(gui.cwd) ? "remote" : "local");
 	const [filter, setFilter] = useState("");
 	return <>
 		<ToggleGroup type="single" size="sm" value={page === "local" ? "local" : "remote"} aria-label="工作区位置" disabled={disabled}
@@ -112,7 +111,7 @@ function SshForm({ disabled, pending, connect }: { disabled: boolean; pending: b
 	const [host, setHost] = useState("");
 	const [path, setPath] = useState("");
 	const label = pending ? "正在连接…" : "连接";
-	return <form className="workspace-ssh-form grid gap-2" onSubmit={event => { event.preventDefault(); connect(formatSshLocation(host, path)); }}>
+	return <form className="workspace-ssh-form grid gap-2" onSubmit={event => { event.preventDefault(); connect(formatRemoteLocation({ protocol: "ssh", authority: host, path })); }}>
 		<label className="grid gap-1 text-sm">主机名
 			<Input autoFocus required placeholder="devbox" pattern={String.raw`\w[\w.\-]*`} value={host} onChange={event => setHost(event.target.value)} />
 		</label>

@@ -1,7 +1,7 @@
 import type path from "node:path";
 import type { FsOperationContext } from "../../contracts/result.ts";
 import type { VisibilityPolicy } from "../../contracts/visibility.ts";
-import type { WorkspaceNamespaceKernel } from "../../kernel/namespace.ts";
+import type { WorkspaceNamespace } from "../../kernel/namespace.ts";
 import type { NativeFileSystem } from "../../contracts/native.ts";
 import { GitTrackedFilesLoader } from "./git-tracked-files.ts";
 import {
@@ -23,7 +23,7 @@ export class WorkspaceVisibilityService {
 	async createOperations(
 		root: string,
 		policy: VisibilityPolicy,
-		namespace: WorkspaceNamespaceKernel,
+		namespace: WorkspaceNamespace,
 		context: FsOperationContext,
 	): Promise<IncrementalVisibilityOperations> {
 		const { gitignore, piignore, builtinProfile } = policy.ignore;

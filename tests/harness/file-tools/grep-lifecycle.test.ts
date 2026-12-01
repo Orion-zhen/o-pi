@@ -1,107 +1,58 @@
+import { renameSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
-import type { AnalyzeCode } from "../../../src/harness/code-index/types.ts";
+import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import { deferredVoid } from "../../helpers/async.ts";
-import { countContentReads, createGrepTestContext, expectGrepSuccess, overrideContent, withGrepRuntime } from "./grep-fixtures.ts";
+import { fileConfig } from "../../helpers/file-config.ts";
+import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
+import { lspOperations } from "../../helpers/lsp.ts";
+import { createGrepTestContext } from "./grep-fixtures.ts";
 
-const testContext = createGrepTestContext();
+const context = createGrepTestContext();
 
-async function largeCodeFile(): Promise<void> {
-	await writeFile(path.join(testContext.workspace, "large.ts"), "export function WorkerTarget() { return true; }\n//" + "x".repeat(256 * 1024));
-}
-
-describe("grep lifecycle", () => {
-	it("可选分析取消后，worker 仍为各文件返回正确的基础结构", async () => {
-		await largeCodeFile();
-		await writeFile(path.join(testContext.workspace, "other.ts"), "export function WorkerOther() {}\n");
-		await withGrepRuntime(testContext.workspace, "grep-analysis-deadline", async ({ execute, opened }) => {
-			const analyzeCode: AnalyzeCode = async (input) => {
-				const document = await input.load("large.ts");
-				if (document === undefined) throw new Error("missing document");
-				const deadline = new AbortController();
-				const pending = input.syntax(document, deadline.signal);
-				void pending.catch(() => undefined);
-				deadline.abort();
-				return undefined;
-			};
-			const result = expectGrepSuccess(await execute({ query: "Worker" }, {
-				analyzeCode, limits: { ...opened.limits, grep_ast_max_file_bytes: 300_000 },
-			}));
-			expect(result.regions).toHaveLength(2);
-			expect(result.regions).toEqual(expect.arrayContaining([
-				expect.objectContaining({ path: "large.ts", kind: "function", symbol: "WorkerTarget", match_lines: [1] }),
-				expect.objectContaining({ path: "other.ts", kind: "function", symbol: "WorkerOther", match_lines: [1] }),
-			]));
-		});
+describe("grep 生命周期", () => {
+	it("再次搜索时文件在枚举和读取之间被替换，不返回缓存的命中", async () => {
+		const cwd = context.workspace, file = path.join(cwd, "service.ts"), replacement = path.join(cwd, "replacement.tmp");
+		await writeFile(file, "export const before = 1;\n");
+		await writeFile(replacement, "export const latest = 2;\n");
+		let replace = false;
+		const host = new LocalFileTools(lspOperations({ async prepareCodeAnalysis() {
+			if (replace) renameSync(replacement, file);
+		} }));
+		try {
+			const options = { cwd, config: await fileConfig(cwd), sessionId: "search" };
+			const search = (query: string) => host.execute(["grep", { query, glob: "*.ts" }], options);
+			expect(await search("before")).toMatchObject({ regions: [{ path: "service.ts", symbol: "before" }] });
+			replace = true;
+			expect(await search("before")).toMatchObject({ regions: [], stats: { skipped_files: { changed: 1 } } });
+			replace = false;
+			expect(await search("latest")).toMatchObject({ regions: [{ symbol: "latest" }] });
+		} finally { host.dispose(); }
 	});
 
-	it("关闭 grep 取消活动解析，重复关闭安全且拒绝新调用", async () => {
-		await largeCodeFile();
-		await withGrepRuntime(testContext.workspace, "grep-owner-active", async ({ tool, execute, opened }) => {
-			const started = deferredVoid();
-			const analyzeCode: AnalyzeCode = async (input) => {
-				const document = await input.load("large.ts");
-				if (document === undefined) throw new Error("missing document");
-				const pending = input.syntax(document, input.signal);
-				started.resolve();
-				await pending;
-				return undefined;
-			};
-			const active = execute({ query: "WorkerTarget" }, {
-				analyzeCode, limits: { ...opened.limits, grep_ast_max_file_bytes: 300_000 },
-			});
+	it("宿主关闭时取消等待 LSP 的搜索", async () => {
+		const cwd = context.workspace, started = deferredVoid();
+		await writeFile(path.join(cwd, "service.ts"), "export const target = true;\n");
+		const host = new LocalFileTools(lspOperations({ async codeAnalysis({ signal }) {
+			if (!signal) throw new Error("缺少取消信号");
+			started.resolve();
+			await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+			return undefined;
+		} }));
+		try {
+			const search = host.execute(["grep", { query: "target" }], { cwd, config: await fileConfig(cwd), sessionId: "search" });
 			await started.promise;
-			tool.dispose();
-			tool.dispose();
-			await expect(active).resolves.toMatchObject({ status: "failed", error: { code: "OPERATION_ABORTED" } });
-			await expect(execute({ query: "WorkerTarget" })).resolves.toMatchObject({ status: "failed", error: { code: "OPERATION_ABORTED" } });
-		});
+			host.dispose();
+			await expect(search).resolves.toMatchObject({ error: { code: "OPERATION_ABORTED" } });
+		} finally { host.dispose(); }
 	});
 
-	it("多文件正则搜索可取消，取消后仍能执行后向引用查询", async () => {
-		await Promise.all(["a", "b", "c", "d"].map((name) =>
-			writeFile(path.join(testContext.workspace, `${name}.txt`), `${"a".repeat(40)}!\n`)));
-
-		await withGrepRuntime(testContext.workspace, "grep-regex-cancel", async ({ execute }) => {
-			const controller = new AbortController();
-			const pending = execute({ query: "^(a+)+$" }, { operation: { signal: controller.signal } });
-			const timer = setTimeout(() => controller.abort(), 100);
-			try {
-				await expect(pending).resolves.toMatchObject({ status: "failed", error: { code: "OPERATION_ABORTED" } });
-			} finally { clearTimeout(timer); }
-			await writeFile(path.join(testContext.workspace, "regex-cancel.txt"), "word word\nword other\n");
-			await expect(execute({ path: ["regex-cancel.txt"], query: "(?<term>word) \\k<term>" }))
-				.resolves.toMatchObject({ status: "success", returned_regions: 1 });
-		});
-	});
-
-	it("普通文本只执行流式扫描，不完整读取正文", async () => {
-		await writeFile(path.join(testContext.workspace, "stream.txt"), `needle\n${"tail\n".repeat(200)}`);
-		await withGrepRuntime(testContext.workspace, "grep-stream", async ({ execute, opened }) => {
-			const { counts, filesystem } = countContentReads(opened.filesystem);
-			const result = await execute({ path: ["stream.txt"], query: "needle" }, { filesystem });
-			expect(result).toMatchObject({ status: "success", regions: [expect.objectContaining({ path: "stream.txt" })] });
-			expect(counts).toEqual({ fullReads: 0, lineScans: 1 });
-		});
-	});
-
-	it("流式扫描取消后不返回部分命中", async () => {
-		await writeFile(path.join(testContext.workspace, "cancel.txt"), `${"line\n".repeat(20_000)}needle\n`);
-		await withGrepRuntime(testContext.workspace, "grep-strict-cancel", async ({ execute, opened }) => {
-			const controller = new AbortController();
-			const started = deferredVoid();
-			const filesystem = overrideContent(opened.filesystem, (content) => ({
-				async scanLines(file, options) {
-					started.resolve();
-					return content.scanLines(file, options);
-				},
-			}));
-			const active = execute({ path: ["cancel.txt"], query: "needle" }, { filesystem, operation: { signal: controller.signal } });
-			await started.promise;
-			controller.abort();
-			await expect(active).resolves.toMatchObject({ status: "failed", error: { code: "OPERATION_ABORTED" } });
-		});
+	it("取消耗时正则后仍能执行下一次搜索", async () => {
+		const cwd = context.workspace;
+		await writeFile(path.join(cwd, "words.txt"), `${"a".repeat(40)}!\nword word\n`);
+		const result = await grepWorkspaceFiles(cwd, { query: "^(a+)+$" }, AbortSignal.timeout(100));
+		expect(result).toMatchObject({ error: { code: "OPERATION_ABORTED" } });
+		expect(await grepWorkspaceFiles(cwd, { query: "(?<term>word) \\k<term>" })).toMatchObject({ regions: [{ match_lines: [2] }] });
 	});
 });

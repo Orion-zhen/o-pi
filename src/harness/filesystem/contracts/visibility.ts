@@ -30,7 +30,6 @@ export interface VisibilityAnnotation {
 	readonly ignored: boolean;
 	readonly prune: boolean;
 	readonly source?: string;
-	readonly rule?: string;
 }
 
 export interface VisibilityDirectoryEntry {

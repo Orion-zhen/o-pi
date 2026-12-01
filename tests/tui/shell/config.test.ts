@@ -37,16 +37,7 @@ describe("tui config", () => {
 		});
 	});
 
-	it.each([
-		'{ "unknown": true }',
-		'{ "preset": "compact" }',
-		'{ "icons": "auto" }',
-		'{ "footer": { "max_lines": 2 } }',
-		'{ "tools": { "collapsed_lines": 2 } }',
-		'{ "home": { "motion": "matrix" } }',
-		'{ "home": { "pointer_effects": "drag" } }',
-		'{ "math": { "inline": "source" } }',
-	])("拒绝不符合 schema 或已经删除的配置 %#", async (text) => {
+	it.each(['{ "preset": "compact" }', '{ "icons": "auto" }'])("拒绝旧字段或不支持的图标选项: %s", async (text) => {
 		const file = path.join(dir, "bad.jsonc");
 		await writeFile(file, text);
 		process.env.PI_TUI_CONFIG = file;

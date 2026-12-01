@@ -29,42 +29,24 @@ export class GrepContentCache {
 	private retainedCapacityBytes = 0;
 	private retainedCapacityEntries = 0;
 	private usedBytes = 0;
-	private disposed = false;
 
 	acquire(capacityBytes: number, capacityEntries: number): GrepContentCacheLease {
 		const id = Symbol("grep-content-cache-lease");
-		if (!this.disposed) {
-			this.retainedCapacityBytes = capacityBytes;
-			this.retainedCapacityEntries = capacityEntries;
-			this.activeLimits.set(id, { bytes: capacityBytes, entries: capacityEntries });
-			this.resize();
-		}
-		let released = false;
+		this.retainedCapacityBytes = capacityBytes;
+		this.retainedCapacityEntries = capacityEntries;
+		this.activeLimits.set(id, { bytes: capacityBytes, entries: capacityEntries });
+		this.resize();
 		return {
-			get: (file, filesystem, operation) => released
-				? Promise.resolve(undefined)
-				: this.get(id, file, filesystem, operation),
-			set: (file, filesystem, content) => {
-				if (!released) this.set(id, file, filesystem, content);
-			},
-			dispose: () => {
-				if (released) return;
-				released = true;
-				this.release(id);
-			},
+			get: (file, filesystem, operation) => this.get(id, file, filesystem, operation),
+			set: (file, filesystem, content) => this.set(id, file, filesystem, content),
+			dispose: () => { if (this.activeLimits.delete(id)) this.resize(); },
 		};
 	}
 
 	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
 		this.activeLimits.clear();
 		this.entries.clear();
 		this.usedBytes = 0;
-		this.capacityBytes = 0;
-		this.capacityEntries = 0;
-		this.retainedCapacityBytes = 0;
-		this.retainedCapacityEntries = 0;
 	}
 
 	private async get(
@@ -73,7 +55,7 @@ export class GrepContentCache {
 		filesystem: WorkspaceFileSystem,
 		operation: FsOperationContext,
 	): Promise<TextContent | undefined> {
-		if (!this.activeLimits.has(id) || this.disposed || this.capacityBytes === 0 || this.capacityEntries === 0) return undefined;
+		if (!this.activeLimits.has(id) || this.capacityBytes === 0) return undefined;
 		const key = cacheKey(file, filesystem);
 		const cached = this.entries.get(key);
 		if (cached === undefined) return undefined;
@@ -97,7 +79,7 @@ export class GrepContentCache {
 			return undefined;
 		}
 		// 其他 lease 的缩容或 owner dispose 可在 metadata I/O 期间触发淘汰。
-		if (this.disposed || this.capacityBytes === 0 || this.capacityEntries === 0 || this.entries.get(key) !== cached) return undefined;
+		if (this.capacityBytes === 0 || this.entries.get(key) !== cached) return undefined;
 		this.entries.delete(key);
 		this.entries.set(key, cached);
 		return cached.content;
@@ -106,7 +88,6 @@ export class GrepContentCache {
 	private set(id: symbol, file: ScopedFile, filesystem: WorkspaceFileSystem, content: TextContent): void {
 		if (
 			!this.activeLimits.has(id)
-			|| this.disposed
 			|| this.capacityBytes === 0
 			|| this.capacityEntries === 0
 			|| content.sizeBytes > this.capacityBytes
@@ -120,11 +101,6 @@ export class GrepContentCache {
 		this.evictOverflow();
 	}
 
-	private release(id: symbol): void {
-		if (!this.activeLimits.delete(id)) return;
-		this.resize();
-	}
-
 	private resize(): void {
 		this.capacityBytes = this.activeLimits.size === 0 ? this.retainedCapacityBytes : Number.MAX_SAFE_INTEGER;
 		this.capacityEntries = this.activeLimits.size === 0 ? this.retainedCapacityEntries : Number.MAX_SAFE_INTEGER;
@@ -136,10 +112,9 @@ export class GrepContentCache {
 	}
 
 	private evictOverflow(): void {
-		while (this.usedBytes > this.capacityBytes || this.entries.size > this.capacityEntries) {
-			const oldest = this.entries.entries().next().value;
-			if (oldest === undefined) break;
-			this.delete(oldest[0], oldest[1]);
+		for (const [key, cached] of this.entries) {
+			if (this.usedBytes <= this.capacityBytes && this.entries.size <= this.capacityEntries) break;
+			this.delete(key, cached);
 		}
 	}
 

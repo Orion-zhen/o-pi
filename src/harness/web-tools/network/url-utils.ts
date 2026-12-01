@@ -67,15 +67,15 @@ export function normalizeSearchText(value: string): string {
 		.trim();
 }
 
-export function normalizeSearchResultUrl(value: string | URL, options: { allowUserinfo?: boolean } = {}): URL | undefined {
+export function normalizeSearchResultUrl(value: string): URL | undefined {
 	let url: URL;
 	try {
-		url = new URL(value.toString());
+		url = new URL(value);
 	} catch {
 		return undefined;
 	}
 	if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-	if (options.allowUserinfo !== true && (url.username !== "" || url.password !== "")) return undefined;
+	if (url.username !== "" || url.password !== "") return undefined;
 	url.hash = "";
 	for (const name of SEARCH_TRACKING_QUERY_NAMES) url.searchParams.delete(name);
 	return url;

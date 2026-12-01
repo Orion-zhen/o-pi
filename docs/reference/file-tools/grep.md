@@ -28,6 +28,8 @@ query 区分大小写，逐逻辑行执行。mode 为 regex 或 literal，默认
 
 调用内的文档集合统一管理正文准入、稳定加载与语法任务。小型代码文件供扫描、LSP 与语法分析复用，并发关系查询共享加载与解析。普通文本和大文件逐行流式扫描。包含正则元字符的查询在 worker 中执行，取消时终止 worker。
 
+同一文件只扫描一次。显式指定的文件读取失败时，每个指向它的输入路径都报告错误。仅从目录中发现的文件遇到可跳过的错误时计入 `skipped_files`。所有范围均失败时直接返回错误。
+
 正文命中聚合到最小可靠代码单元。有效 LSP 范围优先，Tree-sitter 补充声明、函数体、嵌套与匿名回调。结构不可用时返回文本行。
 
 文档符号、引用、调用层次和定义分别判断能力。某文件或请求失败时保留其他成功结果。正文零命中时，工作区符号和受限词法锚点可以生成标记为 related 的结果。
@@ -48,9 +50,6 @@ src/auth/service.ts:41-88 AuthService.login
   async login(credentials: Credentials): Promise<Session>
   42: async login(credentials: Credentials): Promise<Session> {
   caller: src/http/login.ts:27:5
-
-src/session/cache.ts:12-46 SessionCache.restore [not match, related]
-  29: const cachedSession = await this.storage.load(key);
 </grep>
 ```
 

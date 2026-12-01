@@ -3,11 +3,22 @@ import type path from "node:path";
 import { promisify } from "node:util";
 
 import { NativeFileSystemError, type NativeFileSystem } from "../../contracts/native.ts";
+import { isNativeError, skipNativeIoError } from "../../kernel/native-error.ts";
 import { SharedBuild } from "./shared-build.ts";
 
 const execFileAsync = promisify(execFile);
-async function git(args: string[], signal: AbortSignal): Promise<Buffer> {
-	return (await execFileAsync("git", args, { encoding: "buffer", maxBuffer: 20 * 1024 * 1024, signal })).stdout;
+async function git(root: string, args: string[], signal: AbortSignal): Promise<string | undefined> {
+	try {
+		const { stdout } = await execFileAsync("git", ["--no-optional-locks", "-C", root, ...args], {
+			encoding: "utf8", maxBuffer: 20 * 1024 * 1024, signal,
+		});
+		return stdout;
+	} catch (error) {
+		if (signal.aborted || isNativeError(error, "aborted")) throw new NativeFileSystemError("aborted", "git", root, { cause: error });
+		// execFile 在启动或执行失败时给错误附加 cmd。
+		if (error instanceof Error && "cmd" in error) return undefined;
+		throw error;
+	}
 }
 
 interface GitTrackedFiles {
@@ -93,51 +104,24 @@ export class GitTrackedFilesLoader {
 	}
 
 	private async fileFingerprint(filePath: string, signal: AbortSignal): Promise<string> {
-		try {
-			const info = await this.native.lstat(filePath, { signal });
-			return `${filePath}:${info.version}`;
-		} catch (error) {
-			if (error instanceof NativeFileSystemError && error.code === "aborted") throw error;
-			return `${filePath}:missing`;
-		}
+		const info = await this.native.lstat(filePath, { signal }).catch(skipNativeIoError);
+		return `${filePath}:${info?.version ?? "missing"}`;
 	}
 }
 
 async function resolveGitStatePaths(workspaceRoot: string, mode: GitStateMode, signal: AbortSignal): Promise<string[]> {
-	try {
-		const stdout = (await git(["--no-optional-locks", "-C", workspaceRoot, "rev-parse", "--path-format=absolute", ...(mode === "tracked" ? ["--git-path", "index"] : []), "--git-path", "config"], signal)).toString();
-		return stdout.split(/\r?\n/u).filter((value) => value.length > 0);
-	} catch (error) {
-		throwIfAborted(error, signal, workspaceRoot);
-		return [];
-	}
+	const stdout = await git(workspaceRoot, ["rev-parse", "--path-format=absolute", ...(mode === "tracked" ? ["--git-path", "index"] : []), "--git-path", "config"], signal);
+	return stdout?.split(/\r?\n/u).filter(Boolean) ?? [];
 }
 
 async function readTrackedPaths(workspaceRoot: string, signal: AbortSignal): Promise<ReadonlySet<string>> {
-	try {
-		const stdout = await git(["--no-optional-locks", "-C", workspaceRoot, "ls-files", "-z"], signal);
-		return new Set(stdout.toString("utf8").split("\0").filter((entry) => entry !== ""));
-	} catch (error) {
-		throwIfAborted(error, signal, workspaceRoot);
-		return new Set();
-	}
+	const stdout = await git(workspaceRoot, ["ls-files", "-z"], signal);
+	return new Set(stdout?.split("\0").filter(Boolean));
 }
 
 async function readIgnoreCase(workspaceRoot: string, signal: AbortSignal): Promise<boolean | undefined> {
-	try {
-		const stdout = (await git(["--no-optional-locks", "-C", workspaceRoot, "config", "--get", "core.ignoreCase"], signal)).toString();
-		const value = stdout.trim().toLowerCase();
-		if (value === "true") return true;
-		if (value === "false") return false;
-		return undefined;
-	} catch (error) {
-		throwIfAborted(error, signal, workspaceRoot);
-		return undefined;
-	}
-}
-
-function throwIfAborted(error: unknown, signal: AbortSignal, workspaceRoot: string): void {
-	if (signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-		throw new NativeFileSystemError("aborted", "git", workspaceRoot, { cause: error });
-	}
+	const stdout = await git(workspaceRoot, ["config", "--get", "core.ignoreCase"], signal);
+	const value = stdout?.trim().toLowerCase();
+	if (value === "true") return true;
+	if (value === "false") return false;
 }

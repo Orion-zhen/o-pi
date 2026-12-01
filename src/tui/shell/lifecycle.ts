@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { TuiSshWorkspace } from "./extension.ts";
+import type { TuiRemoteWorkspace } from "./extension.ts";
 import { clearChrome } from "./chrome.ts";
 import { loadTuiConfig } from "./config.ts";
 import { MathInitialization } from "../chat/math/initialization.ts";
@@ -15,7 +15,7 @@ export interface TuiRuntime {
 }
 
 /** 原生 TUI 入口只协调事件，资源分别由活动会话和数学初始化器持有。 */
-export function createTuiRuntime(pi: ExtensionAPI, workspace?: TuiSshWorkspace): TuiRuntime {
+export function createTuiRuntime(pi: ExtensionAPI, workspace?: TuiRemoteWorkspace): TuiRuntime {
 	let session: TuiSession | undefined;
 	let sessionGeneration = 0;
 	const math = new MathInitialization();
@@ -52,7 +52,7 @@ export function createTuiRuntime(pi: ExtensionAPI, workspace?: TuiSshWorkspace):
 			session.refresh();
 		}
 	});
-	pi.events.on("opi:ssh-user-bash-end", () => { void session?.refreshBranch(); });
+	pi.events.on("opi:remote-user-bash-end", () => { void session?.refreshBranch(); });
 	pi.on("session_info_changed", () => session?.refresh());
 	pi.on("model_select", () => session?.refresh());
 	pi.on("thinking_level_select", () => session?.refresh());

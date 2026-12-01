@@ -1,10 +1,9 @@
-import type { SourceRange } from "./types.ts";
+import type { ByteRange } from "./types.ts";
 
 /** 已校验快照的位置。行列为 1-based，列按 UTF-16 计数。 */
 export interface CodeRelationLocation {
 	readonly path: string;
-	readonly hash: string;
-	readonly range: SourceRange;
+	readonly range: ByteRange;
 	readonly line: number;
 	readonly column: number;
 	readonly unitId?: string;
@@ -12,11 +11,7 @@ export interface CodeRelationLocation {
 
 /** 保留服务器返回的全部候选，包括当前 scope 内无法验证的目标。 */
 export type CodeRelationTarget = {
-	readonly uri: string;
-	readonly range: {
-		readonly start: { readonly line: number; readonly character: number };
-		readonly end: { readonly line: number; readonly character: number };
-	};
+	readonly key: string;
 } & (
 	| { readonly status: "ok"; readonly location: CodeRelationLocation; readonly binding: "callable" | "indirect" }
 	| { readonly status: "unavailable" }
@@ -33,7 +28,7 @@ export interface CodeCallRelation {
 	readonly ambiguous: boolean;
 }
 
-export interface CodeReferenceRelation {
+interface CodeReferenceRelation {
 	readonly kind: "reference";
 	readonly site: CodeRelationLocation;
 	readonly target: CodeRelationLocation;

@@ -4,7 +4,11 @@
 
 ## 连接与执行位置
 
-宿主通过 OpenSSH 执行远端 `PATH` 中预装的 `opi-remote-worker`。连接的第一条请求是握手，worker 返回远端平台、工作区根目录、主目录和临时目录。请求、结果和取消消息使用这条连接的标准输入输出。worker 随连接退出，不监听端口。断线时，已发出但未收到结果的操作报告为结果未知。opi 不自动重放写入，也不回退到宿主执行。
+在 `src/harness/remote-workspaces/` 中，`connections/registry.ts` 登记内置连接方式。`connections/ssh/` 解析 SSH 地址，在打开工作区时通过 OpenSSH 启动远端 `PATH` 中预装的 `opi-remote-worker`。`client/` 通过标准输入输出与 worker 通信，不依赖 SSH。
+
+启动器提供 worker 子进程。`openWorkerSession` 通过标准输入输出握手，校验远端平台、工作区根目录、主目录和临时目录。握手失败或取消时，客户端回收子进程。握手成功后，工作区负责关闭连接。
+
+后续请求、结果和取消消息复用同一条连接。目录项和项目资源发现结果按 JSON 记录传输：一条记录可跨多个 `data` 帧，以 `update` 帧结束。worker 随连接退出，不监听端口。断线时，已发出但未收到结果的操作报告为结果未知。opi 不自动重放写入，也不回退到宿主执行。
 
 | 功能 | 执行位置与行为 |
 | --- | --- |

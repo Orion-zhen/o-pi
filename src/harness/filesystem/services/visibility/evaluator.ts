@@ -1,156 +1,66 @@
 import type path from "node:path";
-import type { VisibilityPolicy } from "../../contracts/visibility.ts";
+import type { VisibilityAnnotation, VisibilityPolicy } from "../../contracts/visibility.ts";
 import { CompiledPathRuleMatcher } from "../../kernel/access-policy.ts";
-import {
-	pathDepth,
-	type CompiledVisibilityRuleSet,
-	type MatchedIgnoreRule,
-	type VisibilityDecision,
-	type VisibilityEvaluateInput,
-	type VisibilitySourceMatch,
-	type VisibilitySourceType,
-} from "./model.ts";
+import type { CompiledVisibilityRuleSet, MatchedIgnoreRule, VisibilityEvaluateInput } from "./model.ts";
 
-interface CompiledVisibilitySource {
-	readonly sourceType: VisibilitySourceType;
-	readonly ruleSets: readonly CompiledVisibilityRuleSet[];
-}
-
-/** 只评估已加载的可见性规则，不发现或读取规则文件。 */
+/** 只评估已加载的规则。调用方按目录增量加载规则文件。 */
 export class VisibilityEvaluator {
-	private readonly ruleSets: CompiledVisibilityRuleSet[] = [];
-	private sources: readonly CompiledVisibilitySource[] = [];
-	private negatedRuleSets: readonly CompiledVisibilityRuleSet[] = [];
-	private readonly trackedLookup: ReadonlySet<string>;
-	private readonly configuredRules: CompiledPathRuleMatcher;
+	private readonly sources: Record<CompiledVisibilityRuleSet["sourceType"], CompiledVisibilityRuleSet[]> = {
+		builtin: [], gitignore: [], piignore: [],
+	};
+	private readonly negatedBases = new Set<string>();
+	private readonly tracked: ReadonlySet<string>;
+	private readonly configured: CompiledPathRuleMatcher;
 
 	constructor(
-		ruleSets: readonly CompiledVisibilityRuleSet[],
-		trackedPaths: ReadonlySet<string>,
-		policy: VisibilityPolicy,
-		private readonly caseInsensitive: boolean,
-		homeDirectory: string, paths: typeof path.posix,
+		rules: readonly CompiledVisibilityRuleSet[], tracked: ReadonlySet<string>, policy: VisibilityPolicy,
+		private readonly caseInsensitive: boolean, homeDirectory: string, paths: typeof path.posix,
 	) {
-		this.addRules(ruleSets);
-		this.trackedLookup = caseInsensitive
-			? new Set(Array.from(trackedPaths, (trackedPath) => trackedPath.toLowerCase()))
-			: trackedPaths;
-		this.configuredRules = new CompiledPathRuleMatcher(policy.ignoredPaths, homeDirectory, paths);
+		this.addRules(rules);
+		this.tracked = caseInsensitive ? new Set(Array.from(tracked, p => p.toLowerCase())) : tracked;
+		this.configured = new CompiledPathRuleMatcher(policy.ignoredPaths, homeDirectory, paths);
 	}
 
 	addRules(rules: readonly CompiledVisibilityRuleSet[]): void {
-		this.ruleSets.push(...rules);
-		this.ruleSets.sort((left, right) => left.priority - right.priority
-			|| pathDepth(left.baseDirectory) - pathDepth(right.baseDirectory)
-			|| (left.sourcePath ?? "").localeCompare(right.sourcePath ?? ""));
-		this.sources = groupRuleSetsBySource(this.ruleSets);
-		this.negatedRuleSets = this.ruleSets.filter((ruleSet) => ruleSet.hasNegatedRule);
-	}
-
-	evaluate(input: VisibilityEvaluateInput): VisibilityDecision {
-		const workspacePath = input.workspacePath;
-		const normalized = normalizeIgnorePath(workspacePath ?? input.displayPath);
-		const tracked = workspacePath !== undefined && this.isTracked(normalized);
-		let winner: VisibilitySourceMatch | undefined;
-		if (workspacePath !== undefined) {
-			for (const source of this.sources) {
-				const sourceMatch = this.matchSource(source, normalized, input.kind);
-				if (sourceMatch === undefined || this.isBypassedTrackedIgnore(source.sourceType, sourceMatch, tracked)) continue;
-				winner = sourceMatch;
-			}
+		for (const set of rules) {
+			const source = this.sources[set.sourceType];
+			source.push(set);
+			// 只需保证祖先排在后代之前。兄弟目录的规则不会同时匹配同一路径。
+			source.sort((a, b) => baseLength(a) - baseLength(b));
+			if (set.hasNegatedRule) this.negatedBases.add(set.baseDirectory);
 		}
-		const configuredRule = this.matchConfiguredRule(input);
-		if (configuredRule !== undefined) winner = { state: "ignore", rule: configuredRule };
-		const ignored = winner?.state === "ignore";
-		const prune = ignored && input.intent === "search" && input.kind === "directory"
-			&& (configuredRule !== undefined || !this.hasNegatedRuleForDescendant(normalized));
-		return {
-			ignored,
-			prune,
-			...(winner === undefined ? {} : { matchedRule: winner.rule }),
-		};
 	}
 
-	private matchSource(
-		source: CompiledVisibilitySource,
-		pathname: string,
-		kind: VisibilityEvaluateInput["kind"],
-	): VisibilitySourceMatch | undefined {
-		let winner: VisibilitySourceMatch | undefined;
-		for (const ruleSet of source.ruleSets) {
-			if (!pathIsInsideBase(pathname, ruleSet.baseDirectory)) continue;
-			const relative = toBaseRelative(pathname, ruleSet.baseDirectory);
-			if (relative === "" || relative === ".") continue;
-			const testPath = kind === "directory" ? `${relative}/` : relative;
-			const ruleSetMatch = ruleSet.matcher.test(testPath);
-			if (!ruleSetMatch.ignored && !ruleSetMatch.unignored) continue;
-			let parentExcluded = winner?.state === "ignore" && ruleMatchesDirectoryAncestor(winner.rule, relative, kind);
-			for (const compiledRule of ruleSet.rules) {
-				if (!compiledRule.matcher.ignores(testPath)) continue;
-				if (compiledRule.rule.negated) {
-					if (!parentExcluded) winner = { state: "include", rule: compiledRule.rule };
-				} else {
-					winner = { state: "ignore", rule: compiledRule.rule };
-					if (compiledRule.directoryOnly && (kind !== "directory" || relative.includes("/"))) parentExcluded = true;
-				}
+	evaluate(input: VisibilityEvaluateInput): VisibilityAnnotation {
+		const searchDirectory = input.intent === "search" && input.kind === "directory";
+		if (this.configured.match(input) !== undefined) return { ignored: true, prune: searchDirectory, source: "file-tools.jsonc" };
+		const pathname = input.workspacePath;
+		if (pathname === undefined) return { ignored: false, prune: false };
+		const tracked = this.tracked.has(this.caseInsensitive ? pathname.toLowerCase() : pathname);
+		for (const source of ["piignore", "gitignore", "builtin"] as const) {
+			let winner: MatchedIgnoreRule | undefined;
+			for (const set of this.sources[source]) {
+				if (!inside(pathname, set.baseDirectory) || pathname === set.baseDirectory) continue;
+				const relative = set.baseDirectory === "." ? pathname : pathname.slice(set.baseDirectory.length + 1);
+				winner = set.match(relative, input.kind === "directory", winner);
 			}
+			if (!winner || (tracked && source === "gitignore" && !winner.negated)) continue;
+			const ignored = !winner.negated;
+			return { ignored, prune: ignored && searchDirectory && !this.mayIncludeDescendant(pathname), source: winner.source };
 		}
-		return winner;
+		return { ignored: false, prune: false };
 	}
 
-	private isBypassedTrackedIgnore(sourceType: VisibilitySourceType, match: VisibilitySourceMatch, tracked: boolean): boolean {
-		return sourceType === "gitignore" && tracked && match.state === "ignore";
-	}
-
-	private hasNegatedRuleForDescendant(pathname: string): boolean {
-		const descendant = `${pathname}/child`;
-		return this.negatedRuleSets.some((ruleSet) => pathIsInsideBase(descendant, ruleSet.baseDirectory));
-	}
-
-	private isTracked(pathname: string): boolean {
-		return this.trackedLookup.has(this.caseInsensitive ? pathname.toLowerCase() : pathname);
-	}
-
-	private matchConfiguredRule(input: VisibilityEvaluateInput): MatchedIgnoreRule | undefined {
-		const pattern = this.configuredRules.match(input);
-		if (pattern === undefined) return undefined;
-		return {
-			sourceType: "config",
-			sourcePath: "file-tools.jsonc",
-			pattern,
-			negated: false,
-		};
+	private mayIncludeDescendant(pathname: string): boolean {
+		for (const base of this.negatedBases) if (inside(`${pathname}/child`, base)) return true;
+		return false;
 	}
 }
 
-function groupRuleSetsBySource(ruleSets: readonly CompiledVisibilityRuleSet[]): CompiledVisibilitySource[] {
-	const grouped = new Map<VisibilitySourceType, CompiledVisibilityRuleSet[]>();
-	for (const ruleSet of ruleSets) {
-		const existing = grouped.get(ruleSet.sourceType);
-		if (existing === undefined) grouped.set(ruleSet.sourceType, [ruleSet]);
-		else existing.push(ruleSet);
-	}
-	return Array.from(grouped, ([sourceType, sourceRuleSets]) => ({ sourceType, ruleSets: sourceRuleSets }));
+function baseLength(set: CompiledVisibilityRuleSet): number {
+	return set.baseDirectory === "." ? 0 : set.baseDirectory.length;
 }
 
-function pathIsInsideBase(pathname: string, baseDirectory: string): boolean {
-	return baseDirectory === "." || pathname === baseDirectory || pathname.startsWith(`${baseDirectory}/`);
-}
-
-function toBaseRelative(pathname: string, baseDirectory: string): string {
-	return baseDirectory === "." ? pathname : pathname.slice(baseDirectory.length + 1);
-}
-
-function normalizeIgnorePath(pathname: string): string {
-	return pathname.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+/g, "/").replace(/\/$/, "") || ".";
-}
-
-function ruleMatchesDirectoryAncestor(
-	rule: MatchedIgnoreRule,
-	relative: string,
-	kind: VisibilityEvaluateInput["kind"],
-): boolean {
-	if (!rule.pattern.trimEnd().endsWith("/")) return false;
-	if (kind !== "directory") return true;
-	return relative.includes("/");
+function inside(path: string, base: string): boolean {
+	return base === "." || path === base || path.startsWith(`${base}/`);
 }

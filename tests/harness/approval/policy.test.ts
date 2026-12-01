@@ -51,7 +51,9 @@ it("自定义拒绝规则匹配 env 包装的安装命令", async () => {
 	fixture.config.tools.shell.facts["custom.package-deny"] = { action: "deny", reason: "Package installation is disabled.",
 		commands: [{ classifier: "npm", command: ["npm", "install"] }],
 	};
-	expect(decide(await bashRequest("env NODE_ENV=test npm --prefix app install lodash"))).toMatchObject({ kind: "deny", rule_name: "custom.package-deny" });
+	for (const command of ["env NODE_ENV=test npm --prefix app install lodash", "env --unset=NODE_ENV --chdir=app npm install lodash"]) {
+		expect(decide(await bashRequest(command))).toMatchObject({ kind: "deny", rule_name: "custom.package-deny" });
+	}
 	expect(decide(await bashRequest("npm --prefix app run install"))).toEqual({ kind: "allow" });
 });
 

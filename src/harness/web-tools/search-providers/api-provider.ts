@@ -1,5 +1,3 @@
-import type { Dispatcher } from "undici";
-
 import { classifyNetworkError } from "../network/errors.ts";
 import { readLimitedResponseBody } from "../network/response-body.ts";
 import type { WebHttpFetch, WebHttpResponse } from "../network/types.ts";
@@ -9,7 +7,6 @@ import { classifyHttpStatus, normalizeProviderResponse, searchFailure } from "./
 import type { NormalizedSearchParams, ResolvedApiProvider, SearchDateQuery, SearchProviderContext, SearchProviderFailure, SearchProviderResult } from "./types.ts";
 
 type ApiProviderOptions = ResolvedApiProvider & {
-	dispatcher: () => Promise<Dispatcher>;
 	fetchImpl: WebHttpFetch;
 };
 
@@ -24,7 +21,7 @@ type ProviderHttpResult = { status: "success"; httpStatus: number; bytes: Uint8A
 
 /** 配置和已解析凭据属于本次请求，提供方不保留会话状态。 */
 export async function searchApiProvider(options: ApiProviderOptions, params: NormalizedSearchParams, context: SearchProviderContext): Promise<SearchProviderResult> {
-	const now = context.now();
+	const now = Date.now();
 	const remaining = context.deadlineAt - now;
 	if (remaining <= 0) return searchFailure("TIMEOUT", "websearch deadline exceeded.");
 	const timeout = AbortSignal.timeout(Math.min(options.config.timeout_seconds * 1000, remaining));
@@ -56,7 +53,7 @@ export async function searchApiProvider(options: ApiProviderOptions, params: Nor
 		try {
 			signal.throwIfAborted();
 			response = await options.fetchImpl(request.url, {
-				method: request.method, redirect: "manual", dispatcher: await options.dispatcher(), signal,
+				method: request.method, redirect: "manual", signal,
 				headers: request.headers,
 				...(request.body === undefined ? {} : { body: request.body }),
 			});

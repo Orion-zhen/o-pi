@@ -48,7 +48,6 @@ export class SharedBuild<T> {
 	}
 
 	private settle(): void {
-		if (this.settled) return;
 		this.settled = true;
 		this.cancelScheduledAbort();
 		this.options.onSettled();

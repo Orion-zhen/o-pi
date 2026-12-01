@@ -2,7 +2,7 @@ import path from "node:path";
 import picomatch from "picomatch";
 import { ConfigError } from "../../config/loader.ts";
 import { isFullyQualifiedPath } from "../../filesystem/kernel/access-policy.ts";
-import type { ApprovalUnit, NumericFileName, PathGlob } from "../types.ts";
+import type { ShellUnit, GeneratedFile, NumericFileName, PathGlob } from "../types.ts";
 import type { Match } from "./command-match.ts";
 
 const globOptions = { dot: true, nonegate: true };
@@ -106,7 +106,7 @@ function mayMatchWindowsPath({ directory, pattern }: PathGlob): boolean {
 	return !pattern.startsWith("/") && !pattern.startsWith("skill://") && picomatch.scan(pattern).isGlob;
 }
 
-export function matchShellPath(target: ApprovalUnit["target"], patterns: PathGlob[]): Match {
+export function matchShellPath(target: ShellUnit["target"], patterns: PathGlob[]): Match {
 	if (target.kind === "path-suffix") {
 		let result: Match = "none";
 		for (const glob of patterns) {
@@ -116,25 +116,29 @@ export function matchShellPath(target: ApprovalUnit["target"], patterns: PathGlo
 		}
 		return result;
 	}
-	if (matchesTargetPath(target, patterns)) return "definite";
-	return target.kind === "path" && target.unmapped && patterns.some(mayMatchWindowsPath) ? "possible" : "none";
+	if (target.kind !== "path") return "none";
+	const { value, shape } = target;
+	if (shape === undefined || shape === "unmapped") {
+		if (matchesExactPath(value, patterns)) return "definite";
+		return shape === "unmapped" && patterns.some(mayMatchWindowsPath) ? "possible" : "none";
+	}
+	const matches = "guidPrefix" in shape ? patterns.some(glob => mayMatchGuidGlob(glob, shape.guidPrefix))
+		: patterns.some(glob => matchesGeneratedFile(shape, glob));
+	return matches ? "definite" : "none";
 }
 
-export function matchesTargetPath(target: ApprovalUnit["target"], patterns: PathGlob[]): boolean {
-	if (target.kind !== "path") return false;
-	const { value, directory: parent, numericName, guidPrefix } = target;
-	if (guidPrefix !== undefined) return patterns.some(glob => mayMatchGuidGlob(glob, guidPrefix));
-	return patterns.some(glob => {
-		const { directory, pattern } = glob;
-		const paths = path[glob.flavor];
-		if (parent === undefined) return matchPathGlob(glob)(directory === undefined && glob.flavor === "win32" ? value.replaceAll("\\", "/") : value);
-		if (directory === undefined) return mayMatchChild(pattern, parent, numericName, paths);
-		const relative = withinDirectory(directory, parent, paths);
-		if (relative !== undefined) return pattern !== "/" && mayMatchChild(pattern, relative, numericName, paths);
-		// 文件名未知，但父目录已知。在变量目录外，唯一可能命中的子项是变量目录本身。
-		return paths.relative(directory, parent) === ".." && picomatch(pattern, globOptions)("/")
-			&& (!numericName || matchesNumericName(paths.basename(directory), numericName, paths));
-	});
+export function matchesExactPath(value: string, patterns: PathGlob[]): boolean {
+	return patterns.some(glob => matchPathGlob(glob)(glob.directory === undefined && glob.flavor === "win32" ? value.replaceAll("\\", "/") : value));
+}
+
+function matchesGeneratedFile({ directory: parent, numericName }: GeneratedFile, { directory, pattern, flavor }: PathGlob): boolean {
+	const paths = path[flavor];
+	if (directory === undefined) return mayMatchChild(pattern, parent, numericName, paths);
+	const relative = withinDirectory(directory, parent, paths);
+	if (relative !== undefined) return pattern !== "/" && mayMatchChild(pattern, relative, numericName, paths);
+	// 文件名未知，但父目录已知。在变量目录外，唯一可能命中的子项是变量目录本身。
+	return paths.relative(directory, parent) === ".." && picomatch(pattern, globOptions)("/")
+		&& (!numericName || matchesNumericName(paths.basename(directory), numericName, paths));
 }
 
 const fold = (value: string, paths: typeof path.posix) => paths.sep === "\\" ? value.toLowerCase() : value;

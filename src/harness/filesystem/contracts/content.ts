@@ -35,22 +35,6 @@ export interface ScannedLine {
 	readonly byteEnd: number;
 }
 
-export interface TextSliceOptions {
-	readonly startLine?: number;
-	readonly endLine?: number;
-	readonly maxBytes: number;
-	readonly maxLines: number;
-	readonly path: string;
-}
-
-export interface TextSlice {
-	readonly content: string;
-	readonly startLine: number;
-	readonly endLine: number;
-	readonly truncated: boolean;
-	readonly continuation?: { readonly startLine: number };
-}
-
 export interface LineScan extends AsyncIterable<FsResult<ScannedLine>> {
 	close(): Promise<void>;
 }

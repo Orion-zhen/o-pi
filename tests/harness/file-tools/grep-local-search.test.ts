@@ -1,28 +1,14 @@
-import { mkdir, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
-import { deferredVoid } from "../../helpers/async.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
-import type {
-	DirectoryRef,
-	ExistingRef,
-	FileRef,
-	PathOperations,
-	ResolveExistingOptions,
-} from "../../../src/harness/filesystem/contracts/path.ts";
-import type { FsResult } from "../../../src/harness/filesystem/contracts/result.ts";
-import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts";
 import {
 	assertStrictMatches,
-	countContentReads,
 	createGrepTestContext,
 	expectGrepSuccess,
 	firstRegion,
-	overrideContent,
-	withGrepRuntime,
-	writeConfig,
 } from "./grep-fixtures.ts";
 
 const testContext = createGrepTestContext();
@@ -218,6 +204,7 @@ describe("grep local search", () => {
 			regions: [],
 		});
 		expect(related.stats.dropped_related_results).toBeGreaterThan(0);
+		expect(related.ranking).toMatchObject({ candidate_count: related.stats.dropped_related_results, eligible_candidate_count: 0 });
 		expect(formatCompactGrepResult(related)).not.toContain("truncated=");
 
 		const verified = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, {
@@ -378,103 +365,6 @@ describe("grep local search", () => {
 		expect(result.truncated_by).toEqual([]);
 	});
 
-	it("派生 AST cache 冷暖结果一致，修改、重命名和删除不会复用 stale range", async () => {
-		const originalPath = path.join(testContext.workspace, "cache.ts");
-		const renamedPath = path.join(testContext.workspace, "renamed.ts");
-		await writeFile(originalPath, "export function cached() {\n  return 'CacheNeedle';\n}\n");
-		const snapshot = (result: GrepSuccess) => result.regions.map(({ path: filePath, start_line, end_line, kind, symbol, match_lines }) => ({
-			path: filePath,
-			start_line,
-			end_line,
-			kind,
-			symbol,
-			match_lines,
-		}));
-
-		const cold = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "CacheNeedle" }));
-		const warm = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "CacheNeedle" }));
-		expect(snapshot(warm)).toEqual(snapshot(cold));
-		expect(firstRegion(warm)).toMatchObject({ kind: "function", symbol: "cached", match_lines: [2] });
-
-		await writeFile(originalPath, "// CacheNeedle moved outside every declaration\nexport const current = true;\n");
-		const modified = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "CacheNeedle" }));
-		expect(firstRegion(modified)).toMatchObject({ path: "cache.ts", kind: "text", match_lines: [1] });
-		expect(firstRegion(modified).symbol).toBeUndefined();
-
-		await rename(originalPath, renamedPath);
-		const renamed = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "CacheNeedle" }));
-		expect(renamed.regions.map((region) => region.path)).toEqual(["renamed.ts"]);
-		await rm(renamedPath);
-		const deleted = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "CacheNeedle" }));
-		expect(deleted.regions).toEqual([]);
-	});
-
-	it("regionizer 用 inventory snapshot 拒绝 stat 后发生的同 size 正文替换", async () => {
-		const filePath = path.join(testContext.workspace, "race-region.ts");
-		const hitLine = "  return 'RaceNeedle';";
-		const originalFirstLine = "export function before() {";
-		const replacementFirstLine = "export const changed = 1;".padEnd(originalFirstLine.length, " ");
-		const originalText = `${originalFirstLine}\n${hitLine}\n}\n`;
-		const replacementText = `${replacementFirstLine}\n${hitLine}\n}\n`;
-		expect(Buffer.byteLength(replacementText)).toBe(Buffer.byteLength(originalText));
-		await writeFile(filePath, originalText);
-		await withGrepRuntime(testContext.workspace, "grep-region-race", async ({ execute, opened }) => {
-			const metadata = opened.filesystem.metadata;
-			let changed = false;
-			let metadataReads = 0;
-			const filesystem = overrideContent(
-				{
-					...opened.filesystem,
-					metadata: {
-						...metadata,
-						async stat(ref) {
-							metadataReads += 1;
-							return await metadata.stat(ref);
-						},
-					},
-				},
-				(content) => ({
-					async readText(file, options) {
-						expect(options.expectedSnapshot).toBeDefined();
-						if (!changed) {
-							changed = true;
-							await writeFile(filePath, replacementText);
-							await utimes(filePath, new Date(946_684_800_000), new Date(946_684_800_000));
-						}
-						return await content.readText(file, options);
-					},
-				}),
-			);
-			const result = expectGrepSuccess(await execute({ query: "RaceNeedle" }, { filesystem }));
-			expect(result.regions).toEqual([]);
-			expect(result.stats.skipped_files).toMatchObject({ changed: 1 });
-			expect(metadataReads).toBe(0);
-		});
-	});
-
-	it("visibility fingerprint 变化后 cache 不会补回被 ignore 的文件", async () => {
-		const configPath = path.join(testContext.outside, "visibility-cache.jsonc");
-		await writeConfig(configPath);
-		process.env.PI_FILE_TOOLS_CONFIG = configPath;
-		await mkdir(path.join(testContext.workspace, "hidden"));
-		await writeFile(path.join(testContext.workspace, "hidden", "cached.ts"), "export function hidden() { return 'VisibilityNeedle'; }\n");
-		const visible = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "VisibilityNeedle" }));
-		expect(firstRegion(visible)).toMatchObject({ path: "hidden/cached.ts", kind: "function" });
-
-		await writeFile(configPath, JSON.stringify({
-			blocked_path: [".git/"],
-			ignored_path: ["hidden/"],
-			ignore: { builtin_profile: "none", gitignore: false },
-		}));
-		const ignored = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "VisibilityNeedle" }));
-		expect(ignored.regions).toEqual([]);
-		const explicit = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, {
-			path: ["hidden/cached.ts"],
-			query: "VisibilityNeedle",
-					}));
-		expect(firstRegion(explicit)).toMatchObject({ path: "hidden/cached.ts", kind: "function" });
-	});
-
 	it("regionizer 直接使用 scanner 与 AST 的正文 UTF-8 byte offset", async () => {
 		await writeFile(path.join(testContext.workspace, "utf8.ts"), Buffer.concat([
 			Buffer.from([0xef, 0xbb, 0xbf]),
@@ -492,187 +382,4 @@ describe("grep local search", () => {
 		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "RegionNewlineNeedle" }));
 		expect(firstRegion(result)).toMatchObject({ kind, match_lines: [2], query_match: "verified" });
 	});
-
-	it("regex 暖调用复用已按当前 snapshot 校验的代码正文", async () => {
-		await writeFile(path.join(testContext.workspace, "warm.ts"), "export function warm() { return 'WarmNeedle'; }\n");
-		await withGrepRuntime(testContext.workspace, "grep-strict-warm", async ({ execute, opened }) => {
-			const { counts, filesystem } = countContentReads(opened.filesystem);
-			const results: GrepSuccess[] = [];
-			for (let index = 0; index < 2; index += 1) {
-				results.push(expectGrepSuccess(await execute({ query: "WarmNeedle" }, { filesystem })));
-			}
-			expect(counts).toEqual({ fullReads: 1, lineScans: 0 });
-			expect(results[1]?.regions).toEqual(results[0]?.regions);
-		});
-	});
-
-	it.each([
-		["字节", "grep_content_cache_bytes"],
-		["文件数", "grep_content_cache_entries"],
-	] as const)("正文缓存%s上限为 0 时每次调用都稳定读取", async (_name, field) => {
-		await testContext.useConfig({ [field]: 0 }, `content-cache-disabled-${field}`);
-		await writeFile(path.join(testContext.workspace, "disabled.ts"), "export function disabled() { return 'DisabledCacheNeedle'; }\n");
-		await withGrepRuntime(testContext.workspace, "grep-cache-disabled", async ({ execute, opened }) => {
-			const { counts, filesystem } = countContentReads(opened.filesystem);
-			for (let index = 0; index < 2; index += 1) {
-				expectGrepSuccess(await execute({ query: "DisabledCacheNeedle" }, { filesystem }));
-			}
-			expect(counts.fullReads).toBe(2);
-		});
-	});
-
-	it("并发 invocation 结束后保留最后加载的正文缓存限制", async () => {
-		await writeFile(path.join(testContext.workspace, "concurrent-cache.ts"), "export const concurrent = 'ConcurrentCacheNeedle';\n");
-		await withGrepRuntime(testContext.workspace, "grep-cache-concurrent-limits", async ({ execute, opened }) => {
-			const readStarted = deferredVoid();
-			const continueRead = deferredVoid();
-			let blockFirstRead = true;
-			let observedReads = 0;
-			const filesystem = overrideContent(opened.filesystem, (service) => ({
-				async readText(file, options) {
-					observedReads += 1;
-					if (blockFirstRead) {
-						blockFirstRead = false;
-						readStarted.resolve();
-						await continueRead.promise;
-					}
-					return await service.readText(file, options);
-				},
-			}));
-			const warm = execute({ query: "ConcurrentCacheNeedle" }, { filesystem });
-			await readStarted.promise;
-			expectGrepSuccess(await execute({ query: "ConcurrentCacheNeedle" }, { limits: { ...opened.limits, grep_content_cache_entries: 0 } }));
-			continueRead.resolve();
-			expectGrepSuccess(await warm);
-			expectGrepSuccess(await execute({ query: "ConcurrentCacheNeedle" }, { filesystem }));
-			expect(observedReads).toBe(2);
-		});
-	});
-
-
-
-	it.each(["总字节", "文件数"] as const)("正文缓存按%s上限执行 LRU 淘汰并在命中时更新顺序", async (limit) => {
-		const content = (name: string) => `export const ${name} = 'LruCacheNeedle';\n`;
-		for (const name of ["a", "b", "c"]) {
-			await writeFile(path.join(testContext.workspace, `${name}.ts`), content(name));
-		}
-		const entryBytes = Buffer.byteLength(content("a"));
-		await withGrepRuntime(testContext.workspace, "grep-cache-lru", async ({ execute, opened }) => {
-			const fullReads: string[] = [];
-			const filesystem = overrideContent(opened.filesystem, (service) => ({
-				async readText(file, options) {
-					fullReads.push(file.displayPath);
-					return await service.readText(file, options);
-				},
-			}));
-			const limits = {
-				...opened.limits,
-				...(limit === "总字节"
-					? { grep_content_cache_bytes: entryBytes * 2 }
-					: { grep_content_cache_entries: 2 }),
-			};
-			for (const name of ["a", "b", "a", "c", "a", "b"]) {
-				expectGrepSuccess(await execute({ path: [`${name}.ts`], query: "LruCacheNeedle" }, { filesystem, limits }));
-			}
-			expect(fullReads).toEqual(["a.ts", "b.ts", "c.ts", "b.ts"]);
-		});
-	});
-
-	it("超过正文缓存总容量的单个文件不会驱逐已有条目", async () => {
-		const cached = "export const cached = 'OversizeCacheNeedle';\n";
-		const oversized = `export const oversized = 'OversizeCacheNeedle ${"x".repeat(128)}';\n`;
-		await writeFile(path.join(testContext.workspace, "cached.ts"), cached);
-		await writeFile(path.join(testContext.workspace, "oversized.ts"), oversized);
-		await withGrepRuntime(testContext.workspace, "grep-cache-oversized", async ({ execute, opened }) => {
-			const fullReads: string[] = [];
-			const filesystem = overrideContent(opened.filesystem, (service) => ({
-				async readText(file, options) {
-					fullReads.push(file.displayPath);
-					return await service.readText(file, options);
-				},
-			}));
-			const limits = { ...opened.limits, grep_content_cache_bytes: Buffer.byteLength(cached) };
-			for (const file of ["cached.ts", "oversized.ts", "cached.ts"]) {
-				expectGrepSuccess(await execute({ path: [file], query: "OversizeCacheNeedle" }, { filesystem, limits }));
-			}
-			expect(fullReads).toEqual(["cached.ts", "oversized.ts"]);
-		});
-	});
-
-	it("正文 cache hit 在 inventory 后发生替换时拒绝 stale 内容", async () => {
-		const filePath = path.join(testContext.workspace, "warm-race.ts");
-		await writeFile(filePath, "export function before() { return 'WarmRaceNeedle'; }\n");
-		await withGrepRuntime(testContext.workspace, "grep-cache-race", async ({ execute, opened }) => {
-			expect(firstRegion(expectGrepSuccess(await execute({ query: "WarmRaceNeedle" })))).toMatchObject({ symbol: "before" });
-
-			const paths = opened.filesystem.paths;
-			let changed = false;
-			const filesystem = {
-				...opened.filesystem,
-				paths: withFileResolveHook(paths, async () => {
-					if (changed) return;
-					changed = true;
-					await writeFile(filePath, "export const after = true; // replacement\n");
-				}),
-			};
-			const raced = expectGrepSuccess(await execute({ query: "WarmRaceNeedle" }, { filesystem }));
-			expect(changed).toBe(true);
-			expect(raced.regions).toEqual([]);
-			expect(raced.stats.skipped_files).toMatchObject({ changed: 1 });
-		});
-	});
-
-	it.skipIf(process.platform === "win32")("正文 cache hit 不接受 inventory 后出现的最终 symlink", async () => {
-		const filePath = path.join(testContext.workspace, "warm-link.ts");
-		const targetPath = path.join(testContext.workspace, "warm-target.ts");
-		await writeFile(filePath, "export const linked = 'WarmLinkCacheNeedle';\n");
-		await withGrepRuntime(testContext.workspace, "grep-cache-link-race", async ({ execute, opened }) => {
-			expectGrepSuccess(await execute({ query: "WarmLinkCacheNeedle" }));
-
-			const paths = opened.filesystem.paths;
-			let changed = false;
-			const filesystem = {
-				...opened.filesystem,
-				paths: withFileResolveHook(paths, async () => {
-					if (changed) return;
-					changed = true;
-					await rename(filePath, targetPath);
-					await symlink("warm-target.ts", filePath);
-				}),
-			};
-			const raced = expectGrepSuccess(await execute({ query: "WarmLinkCacheNeedle" }, { filesystem }));
-			expect(changed).toBe(true);
-			expect(raced.regions).toEqual([]);
-			expect(raced.stats.skipped_files).toMatchObject({ changed: 1 });
-		});
-	});
 });
-
-function withFileResolveHook(paths: PathOperations, hook: () => Promise<void>): PathOperations {
-	function resolveExisting(
-		input: string,
-		options: ResolveExistingOptions & { readonly expected: "file" },
-	): Promise<FsResult<FileRef>>;
-	function resolveExisting(
-		input: string,
-		options: ResolveExistingOptions & { readonly expected: "directory" },
-	): Promise<FsResult<DirectoryRef>>;
-	function resolveExisting(
-		input: string,
-		options: ResolveExistingOptions & { readonly expected: "any" },
-	): Promise<FsResult<ExistingRef>>;
-	async function resolveExisting(
-		input: string,
-		options: ResolveExistingOptions,
-	): Promise<FsResult<ExistingRef>> {
-		if (options.expected === "file") {
-			await hook();
-			return await paths.resolveExisting(input, { ...options, expected: "file" });
-		}
-		if (options.expected === "directory") {
-			return await paths.resolveExisting(input, { ...options, expected: "directory" });
-		}
-		return await paths.resolveExisting(input, { ...options, expected: "any" });
-	}
-	return { ...paths, resolveExisting };
-}

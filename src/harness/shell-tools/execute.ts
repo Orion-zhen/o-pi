@@ -1,8 +1,4 @@
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
-import type { ShellLimits } from "./runtime/config.ts";
-import type { ShellName } from "./runtime/platform.ts";
-import type { SkillResourceError } from "../skill-context/resources.ts";
-import type { ShellExecutionResult } from "./types.ts";
 
 export interface ShellCommand {
 	command: string;
@@ -10,7 +6,6 @@ export interface ShellCommand {
 	env: NodeJS.ProcessEnv;
 	operations: BashOperations;
 	timeout: number;
-	limits: ShellLimits;
 }
 
 type ShellOutcome =
@@ -31,36 +26,4 @@ export async function executeShell({ command, cwd, env, operations, timeout }: S
 		return shellExit ? { status: "timed_out", exit_code: shellExit.exitCode, shell_exit_after_seconds: shellExit.afterSeconds }
 			: { status: "timed_out", exit_code: null };
 	}
-}
-
-export function skillResourceErrorResult(shell: ShellName, error: SkillResourceError): ShellExecutionResult {
-	const code = error.code === "invalid-locator" ? "INVALID_SKILL_RESOURCE" : "SKILL_RESOURCE_ACCESS_DENIED";
-	return {
-		content: [
-			`<error tool="${shell}" code="${code}">`,
-			escapeXmlText(error.message),
-			`Path: ${escapeXmlText(error.path)}`,
-			"</error>",
-		].join("\n"),
-		structuredContent: {
-			output: error.message, status: "exited", exit_code: 126,
-			wall_time_seconds: 0, truncated: false, capture_complete: true,
-		},
-		details: {
-			status: "exited",
-			exit_code: 126,
-			duration_ms: 0,
-			output_state: "complete",
-			output_format: "text",
-			total_lines: 0,
-			returned_lines: 0,
-			total_bytes: 0,
-			returned_bytes: 0,
-			capture_complete: true,
-		},
-	};
-}
-
-function escapeXmlText(value: string): string {
-	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

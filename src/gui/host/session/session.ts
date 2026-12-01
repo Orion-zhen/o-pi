@@ -7,9 +7,9 @@ import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protoco
 import type { Attention } from "../../../harness/notification/attention.ts";
 import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
-import { sshLocation } from "../../shared/workspace-location.ts";
+import { remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
-import { connectWorkspace, managerWorkspace, SshConnectionError, type TakeSshWorkspace } from "../workspace/location.ts";
+import { connectWorkspace, managerWorkspace, RemoteConnectionError, type TakeRemoteWorkspace } from "../workspace/location.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
 
@@ -26,7 +26,7 @@ export class GuiSession {
 	readonly id: string;
 	readonly cwd: string;
 	readonly sdkCwd: string;
-	private readonly target: ReturnType<typeof sshLocation>;
+	private readonly target: ReturnType<typeof remoteLocation>;
 	readonly file: string;
 	private manager: SessionManager | undefined;
 	private resources: Resources = { state: "unloaded" };
@@ -58,7 +58,7 @@ export class GuiSession {
 		this.id = manager.getSessionId();
 		this.cwd = managerWorkspace(manager);
 		this.sdkCwd = manager.getCwd();
-		this.target = sshLocation(this.cwd);
+		this.target = remoteLocation(this.cwd);
 		this.stamp = this.fileStamp();
 		const header = manager.getHeader();
 		if (!header) throw new Error("会话头不存在。");
@@ -141,7 +141,7 @@ export class GuiSession {
 		for (const listener of this.listeners) listener({ type: "offlineHistory", value });
 	}
 
-	async ensure(client?: SessionClient, takeRemote?: TakeSshWorkspace): Promise<GuiExecution | undefined> {
+	async ensure(client?: SessionClient, takeRemote?: TakeRemoteWorkspace): Promise<GuiExecution | undefined> {
 		this.assertOpen();
 		this.touch();
 		if (this.resources.state === "closing") await this.resources.task;
@@ -160,7 +160,7 @@ export class GuiSession {
 		const initialize = async () => {
 			const manager = this.manager ?? this.readManager();
 			const remote = takeRemote?.() ?? (this.target && await connectWorkspace(this.target, context.commandController.signal));
-			if (remote && remote.root !== this.target?.path) { await remote.dispose(); throw new Error("SSH 工作区路径已变化，请重新连接。"); }
+			if (remote && remote.root !== this.target?.path) { await remote.dispose(); throw new Error("远程工作区路径已变化，请重新连接。"); }
 			const execution = await GuiExecution.create(context, manager, this.cwd, { approvalStore: this.approvalStore, trust: this.projectTrust }, client, { event: this.startEvent, models: this.scopedModels }, remote);
 			// 退出中的启动正常结算，但不重新挂载正在释放的资源。
 			if (!this.closed) {
@@ -177,7 +177,7 @@ export class GuiSession {
 			if (this.resources.state === "starting") {
 				this.resources = { state: "unloaded" };
 				this.changed();
-				if (error instanceof SshConnectionError && this.summary.path !== null) {
+				if (error instanceof RemoteConnectionError && this.summary.path !== null) {
 					this.showOffline(error.message);
 					return undefined;
 				}
@@ -205,7 +205,7 @@ export class GuiSession {
 		this.holds++;
 		try {
 			const execution = await this.ensure(client);
-			if (!execution) throw new Error("SSH 未连接，当前会话只读。");
+			if (!execution) throw new Error("远程工作区未连接，当前会话只读。");
 			return await operation(execution);
 		}
 		finally { this.holds--; this.captureFile(); this.touch(); }
@@ -224,7 +224,7 @@ export class GuiSession {
 	prepareReconnect(): Promise<void> | undefined {
 		this.retryOfflineHistory();
 		if (this.execution?.remote?.disconnected()) {
-			if (this.holds || !this.execution.canRelease) throw new Error("请先停止或等待当前操作结束，再重新连接 SSH。");
+			if (this.holds || !this.execution.canRelease) throw new Error("请先停止或等待当前操作结束，再重新连接远程工作区。");
 			return this.finish();
 		}
 	}

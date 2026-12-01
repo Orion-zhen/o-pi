@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { TuiSshWorkspace } from "../../../src/tui/shell/extension.ts";
+import type { TuiRemoteWorkspace } from "../../../src/tui/shell/extension.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
@@ -30,7 +30,7 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-async function start(mode: "tui" | "rpc" | "print" = "tui", workspace?: TuiSshWorkspace) {
+async function start(mode: "tui" | "rpc" | "print" = "tui", workspace?: TuiRemoteWorkspace) {
 	const { default: extension } = await import("../../../src/tui/shell/extension.ts");
 	let name = "initial";
 	const { handlers } = registerExtension(pi => extension(pi, workspace), {
@@ -76,7 +76,7 @@ it("标题、运行和审批状态随会话更新，退出恢复界面", async (
 });
 
 it("SSH 标题显示远端主机、目录和分支", async () => {
-	const { ui } = await start("tui", { host: "devbox", root: "/srv/app", worktreeGit: async () => ({ code: 0, output: "topic\n" }) });
+	const { ui } = await start("tui", { target: { protocol: "ssh", authority: "devbox", path: "/srv/app" }, worktreeGit: async () => ({ code: 0, output: "topic\n" }) });
 	expect(ui.setTitle.mock.lastCall?.[0]).toMatch(/devbox:\/srv\/app.*topic/u);
 });
 

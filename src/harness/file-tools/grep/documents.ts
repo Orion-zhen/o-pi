@@ -19,7 +19,7 @@ interface SyntaxTask {
 
 /** 本次搜索统一加载稳定正文，并共享未取消的语法任务。 */
 export class GrepDocuments {
-	private readonly files: ReadonlyMap<string, ScopedFile>;
+	private readonly files = new Map<string, ScopedFile | undefined>();
 	private readonly contents = new Map<string, Promise<FsResult<ScanSource>>>();
 	private readonly analyses = new Map<string, SyntaxTask>();
 
@@ -31,13 +31,15 @@ export class GrepDocuments {
 		private readonly parser: GrepSyntax,
 		private readonly signal: AbortSignal,
 	) {
-		this.files = new Map(inventory.files
-			.filter((file) => file.snapshot.sizeBytes <= maxFileBytes && languageFromPath(file.path) !== "text")
-			.map((file) => [file.path, file]));
+		// 展示路径相同的不同文件仍逐个扫描，但不能共用按路径索引的分析快照。
+		for (const file of inventory.files) {
+			const eligible = !this.files.has(file.path) && file.snapshot.sizeBytes <= maxFileBytes && languageFromPath(file.path) !== "text";
+			this.files.set(file.path, eligible ? file : undefined);
+		}
 	}
 
 	eligible(path: string): boolean {
-		return this.files.has(path);
+		return this.files.get(path) !== undefined;
 	}
 
 	source(file: ScopedFile): Promise<FsResult<ScanSource>> {

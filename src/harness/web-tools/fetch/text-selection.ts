@@ -8,7 +8,19 @@ export interface TextSelection {
 	range: WebFetchRange;
 }
 
-export function selectText(text: string, offset: number, limit: number, find?: { text: string; maxPassages: number }): TextSelection {
+export interface TextWindow {
+	offset: number;
+	limit: number;
+	find: { text: string; maxPassages: number } | undefined;
+}
+
+export type FetchIntent = { mode: "image" } | ({ mode: "readable" | "source" } & TextWindow);
+
+export function emptySelection(): TextSelection {
+	return { text: "", range: { kind: "read", start: 0, end: 0, total: 0, has_more: false } };
+}
+
+export function selectText(text: string, { offset, limit, find }: TextWindow): TextSelection {
 	const start = startBoundary(text, Math.min(text.length, offset));
 	if (find !== undefined) return findText(text, find.text, start, limit, find.maxPassages);
 	let end = startBoundary(text, Math.min(text.length, start + limit));

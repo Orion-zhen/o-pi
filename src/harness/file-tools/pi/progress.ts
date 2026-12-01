@@ -1,6 +1,6 @@
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../lsp/types.ts";
 
-export type MutationLspProgressStatus = "pending" | "running" | DiagnosticsSummary["status"];
+export type MutationLspProgressStatus = "running" | DiagnosticsSummary["status"];
 
 export interface MutationLspProgress {
 	status: MutationLspProgressStatus;
@@ -65,7 +65,7 @@ function hasCommonProgress(value: Record<string, unknown>): boolean {
 }
 
 function isLspStatus(value: unknown): value is MutationLspProgressStatus {
-	return value === "pending" || value === "running" || value === "clean" || value === "warnings"
+	return value === "running" || value === "clean" || value === "warnings"
 		|| value === "errors" || value === "unavailable" || value === "timeout";
 }
 

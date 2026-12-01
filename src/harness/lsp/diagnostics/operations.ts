@@ -4,11 +4,12 @@ import { finishBatch, type LspMutationInput } from "../file-operations.ts";
 import type { LspWorkspace } from "../manager/workspace.ts";
 import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
 import type { LspClientDocumentContext, LspDiagnosticsSummary, LspErrorDiagnostic } from "../types.ts";
-import { emptySummary, summarizeDiagnostics } from "./ledger.ts";
+import { emptySummary, summarizeDiagnostics, type DiagnosticsLedger } from "./ledger.ts";
 import { relatedDiagnostics } from "./related.ts";
 
 interface RoutedWrite {
-	write: LspMutationInput;
+	baseline: LspMutationInput["baseline"];
+	changedRanges: LspMutationInput["changedRanges"];
 	client: LspClient;
 	document: LspClientDocumentContext;
 }
@@ -22,36 +23,39 @@ export async function collectWriteDiagnostics(workspace: LspWorkspace, writes: R
 			results.set(uri, emptySummary("unavailable"));
 			continue;
 		}
-		routed.push({ write, client: workspace.client(route.server), document: {
-			uri, text: write.content, languageId: route.languageId,
-		} });
+		const baseline = write.baseline;
+		routed.push({
+			document: { uri, text: write.content, languageId: route.languageId }, client: workspace.client(route.server),
+			changedRanges: write.changedRanges,
+			baseline: baseline?.serverId === route.server.id ? baseline : undefined,
+		});
 	}
 
-	const config = workspace.config.diagnostics;
 	await finishBatch(Array.from(Map.groupBy(routed, item => item.client), async ([client, group]) => {
 		const documents = group.map(item => item.document);
 		const saved = await client.saveAndCollectDiagnosticsBatch(documents);
-		const summaries = await finishBatch(group.map(async ({ write, document: { uri } }) => {
-			const receipt = saved.get(uri);
-			const summary = await summarizeWrite(workspace, client.diagnosticSource(), uri, write, receipt);
-			results.set(uri, summary);
-			return { write, summary, result: receipt?.result };
+		const summaries = await finishBatch(group.map(async write => {
+			const receipt = saved.get(write.document.uri);
+			const summary = await summarizeWrite(workspace.diagnostics, write, receipt);
+			results.set(write.document.uri, summary);
+			return { write, summary, receipt };
 		}));
 		const excluded = new Set(documents.map(document => document.uri));
-		for (const { write, summary, result } of summaries) {
+		for (const { write, summary, receipt } of summaries) {
+			const result = receipt?.result;
 			if (result?.kind !== "pull" || !result.related || summary.status === "timeout") continue;
-			const current = result.related.filter(report => workspace.diagnostics.revision(report.source, report.uri) === report.revision);
+			const current = result.related.filter(report => workspace.diagnostics.revision(report.serverId, report.uri) === report.revision);
 			const related = relatedDiagnostics(workspace, current, write.baseline?.related ?? [], excluded);
 			if (related.length) summary.related = related;
 		}
-		const deadline = Date.now() + Math.min(300, config.max_wait_ms);
-		for (const { write, summary } of summaries) {
-			const timeoutMs = deadline - Date.now();
-			if (timeoutMs <= 0) break;
+		const hintDeadline = Date.now() + 300;
+		for (const { write, summary, receipt } of summaries) {
+			if (!receipt) continue;
+			const deadline = Math.min(hintDeadline, receipt.deadline);
+			if (Date.now() >= deadline) break;
 			const errors = summary.items.filter((item): item is LspErrorDiagnostic => item.severity === "error" && item.change !== "existing");
 			if (!errors.length) continue;
-			// 提示失败不丢弃已取得的诊断。
-			const hints = await client.diagnosticHints(write.filePath, write.content, errors, timeoutMs).catch(() => []);
+			const hints = await client.diagnosticHints(write.document, errors, deadline);
 			for (const [index, item] of errors.entries()) {
 				const hint = hints[index];
 				if (hint !== undefined) item.hint = hint;
@@ -61,17 +65,18 @@ export async function collectWriteDiagnostics(workspace: LspWorkspace, writes: R
 	return results;
 }
 
-async function summarizeWrite(workspace: LspWorkspace, source: string, uri: string, write: LspMutationInput, receipt: LspSaveReceipt | undefined) {
+async function summarizeWrite(ledger: DiagnosticsLedger, write: RoutedWrite, receipt: LspSaveReceipt | undefined) {
+	const { uri } = write.document;
+	const serverId = write.client.server.id;
 	const before = write.baseline?.file;
-	const baseline = before?.source === source && before.uri === uri ? before : undefined;
+	const baseline = before?.uri === uri ? before : undefined;
 	if (!receipt || receipt.result.kind === "unavailable") return emptySummary("unavailable", baseline ? "known" : "unknown");
 	const { result, capturedRevision } = receipt;
 	let snapshot;
 	if (result.kind === "publish") {
-		const { max_wait_ms, settle_ms } = workspace.config.diagnostics;
-		snapshot = await workspace.diagnostics.waitForNewer(source, uri, capturedRevision, Math.min(max_wait_ms, result.waitMs), settle_ms);
+		snapshot = await ledger.waitForNewer(serverId, uri, capturedRevision, receipt.deadline);
 	} else {
-		const current = workspace.diagnostics.snapshot(source, uri);
+		const current = ledger.snapshot(serverId, uri);
 		snapshot = result.snapshot ?? (current && current.revision > capturedRevision ? current : undefined);
 	}
 	return snapshot ? summarizeDiagnostics(snapshot, baseline, write.changedRanges) : emptySummary("timeout", baseline ? "known" : "unknown");
@@ -83,7 +88,7 @@ export function knownDiagnostics(workspace: LspWorkspace, filePath?: string) {
 		if (absolute === undefined) return [];
 		const relative = workspaceRelativePath(workspace.root, absolute);
 		if (relative === undefined || (filePath !== undefined && relative !== filePath)) return [];
-		if (workspace.sourceForFile(absolute) !== entry.source) return [];
+		if (workspace.route(relative)?.server.id !== entry.serverId) return [];
 		return [{ path: relative, items: entry.items }];
 	});
 }

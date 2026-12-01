@@ -1,334 +1,160 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Canvas, createCanvas } from "@napi-rs/canvas";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { installationRoot, packaging } from "../runtime/paths.ts";
-import type { Canvas } from "@napi-rs/canvas";
-import type {
-	PDFDocumentLoadingTask,
-	PDFDocumentProxy,
-	PDFPageProxy,
-	RenderTask,
-} from "pdfjs-dist";
-import type {
-	PdfDocumentHandle,
-	PdfDocumentOpenFailure,
-	PdfDocumentSource,
-	PdfMetadata,
-	PdfPageRenderResult,
-} from "./pdf-types.ts";
 
 const TARGET_SCALE = 2;
 const MAX_PAGE_DIMENSION = 2_000;
 const MAX_EMBEDDED_IMAGE_PIXELS = 16_000_000;
 const MAX_CANVAS_BYTES = MAX_PAGE_DIMENSION * MAX_PAGE_DIMENSION * 4;
 
-interface PdfRuntime {
-	readonly pdfjs: typeof import("pdfjs-dist/legacy/build/pdf.mjs");
-	readonly createCanvas: typeof import("@napi-rs/canvas").createCanvas;
+const METADATA_FIELDS = {
+	Title: "title", Author: "author", Subject: "subject", Keywords: "keywords", Creator: "creator", Producer: "producer",
+	CreationDate: "creation_date", ModDate: "modification_date", PDFFormatVersion: "pdf_version",
+} as const;
+type PdfMetadata = Partial<Record<(typeof METADATA_FIELDS)[keyof typeof METADATA_FIELDS], string>>;
+
+interface RenderedPdfPage {
+	widthPoints: number;
+	heightPoints: number;
+	rotation: number;
+	bytes: Buffer;
+	mimeType: "image/png";
 }
 
-export function createPdfDocumentSource(): PdfDocumentSource {
-	return {
-		async open(input) {
-			if (isAborted(input.signal)) return abortedOpen();
-			const runtime = await loadPdfRuntime();
-			if (isAborted(input.signal)) return abortedOpen();
-
-			const loadingTask = runtime.pdfjs.getDocument({
-				data: new Uint8Array(input.bytes),
-				cMapUrl: pdfAssetUrl("cmaps"),
-				cMapPacked: true,
-				standardFontDataUrl: pdfAssetUrl("standard_fonts"),
-				wasmUrl: pdfAssetUrl("wasm"),
-				useWorkerFetch: false,
-				maxImageSize: MAX_EMBEDDED_IMAGE_PIXELS,
-				canvasMaxAreaInBytes: MAX_CANVAS_BYTES,
-				stopAtErrors: true,
-			});
-			const removeAbortListener = cancelLoadingOnAbort(input.signal, loadingTask);
-			try {
-				const document = await loadingTask.promise;
-				const [rawMetadata, pageLabels] = await Promise.all([
-					document.getMetadata(),
-					document.getPageLabels(),
-				]);
-				if (isAborted(input.signal)) {
-					await destroyAfterFailure(loadingTask);
-					return abortedOpen();
-				}
-				return {
-					ok: true,
-					value: new PdfJsDocumentHandle(
-						loadingTask,
-						document,
-						normalizeMetadata(rawMetadata.info),
-						pageLabels ?? undefined,
-						runtime,
-					),
-				};
-			} catch (error) {
-				const failure = classifyOpenFailure(error, input.signal, runtime.pdfjs);
-				await destroyAfterFailure(loadingTask);
-				if (failure !== undefined) return failure;
-				throw error;
-			} finally {
-				removeAbortListener();
-			}
-		},
-	};
-}
-
-class PdfJsDocumentHandle implements PdfDocumentHandle {
+export interface PdfDocument {
 	readonly pageCount: number;
 	readonly metadata: PdfMetadata;
-	readonly pageLabels: readonly string[] | undefined;
-	private disposal: Promise<void> | undefined;
-
-	constructor(
-		private readonly loadingTask: PDFDocumentLoadingTask,
-		private readonly document: PDFDocumentProxy,
-		metadata: PdfMetadata,
-		pageLabels: readonly string[] | undefined,
-		private readonly runtime: PdfRuntime,
-	) {
-		this.pageCount = document.numPages;
-		this.metadata = metadata;
-		this.pageLabels = pageLabels;
-	}
-
-	async renderPage(input: {
-		readonly pageNumber: number;
-		readonly signal?: AbortSignal;
-	}): Promise<PdfPageRenderResult> {
-		if (this.disposal !== undefined) throw new Error("PDF document has been disposed.");
-		if (isAborted(input.signal)) return abortedPage();
-
-		let page: PDFPageProxy;
-		try {
-			page = await this.document.getPage(input.pageNumber);
-		} catch (error) {
-			if (isAborted(input.signal)) return abortedPage();
-			return renderFailure(input.pageNumber, error);
-		}
-
-		let canvas: Canvas | undefined;
-		try {
-			const baseViewport = page.getViewport({ scale: 1 });
-			if (!validDimension(baseViewport.width) || !validDimension(baseViewport.height)) {
-				return invalidDimensions(input.pageNumber);
-			}
-			const scale = Math.min(
-				TARGET_SCALE,
-				MAX_PAGE_DIMENSION / baseViewport.width,
-				MAX_PAGE_DIMENSION / baseViewport.height,
-			);
-			if (!validDimension(scale)) return invalidDimensions(input.pageNumber);
-			const viewport = page.getViewport({ scale });
-			if (!validDimension(viewport.width) || !validDimension(viewport.height)) {
-				return invalidDimensions(input.pageNumber);
-			}
-			const width = Math.min(MAX_PAGE_DIMENSION, Math.max(1, Math.ceil(viewport.width)));
-			const height = Math.min(MAX_PAGE_DIMENSION, Math.max(1, Math.ceil(viewport.height)));
-			canvas = this.runtime.createCanvas(width, height);
-
-			const renderTask = renderPdfPage(page, canvas, viewport, this.runtime.pdfjs.AnnotationMode.DISABLE);
-			const removeAbortListener = cancelRenderOnAbort(input.signal, renderTask);
-			try {
-				await renderTask.promise;
-			} catch (error) {
-				if (isAborted(input.signal)) return abortedPage();
-				return renderFailure(input.pageNumber, error);
-			} finally {
-				removeAbortListener();
-			}
-			if (isAborted(input.signal)) return abortedPage();
-			const bytes = await canvas.encode("png");
-			if (isAborted(input.signal)) return abortedPage();
-			return {
-				ok: true,
-				value: {
-					widthPoints: baseViewport.width,
-					heightPoints: baseViewport.height,
-					rotation: page.rotate,
-					bytes,
-					mimeType: "image/png",
-				},
-			};
-		} finally {
-			page.cleanup();
-			if (canvas !== undefined) {
-				canvas.width = 0;
-				canvas.height = 0;
-			}
-		}
-	}
-
-	async readPageText(input: { readonly pageNumber: number; readonly signal?: AbortSignal }): Promise<string> {
-		if (this.disposal !== undefined) throw new Error("PDF document has been disposed.");
-		input.signal?.throwIfAborted();
-		const removeAbortListener = cancelLoadingOnAbort(input.signal, this.loadingTask);
-		let page: PDFPageProxy | undefined;
-		try {
-			page = await this.document.getPage(input.pageNumber);
-			const content = await page.getTextContent();
-			input.signal?.throwIfAborted();
-			const parts: string[] = [];
-			for (const item of content.items) {
-				if ("str" in item) parts.push(item.str, item.hasEOL ? "\n" : "");
-			}
-			return parts.join("").replace(/[^\S\n]+\n/g, "\n").trim();
-		} finally {
-			removeAbortListener();
-			page?.cleanup();
-		}
-	}
-
-	dispose(): Promise<void> {
-		this.disposal ??= this.loadingTask.destroy();
-		return this.disposal;
-	}
+	readonly pageLabels: readonly string[] | null;
+	renderPage(pageNumber: number): Promise<RenderedPdfPage>;
+	readPageText(pageNumber: number): Promise<string>;
 }
 
-function renderPdfPage(
-	page: PDFPageProxy,
-	canvas: Canvas,
-	viewport: ReturnType<PDFPageProxy["getViewport"]>,
-	annotationMode: number,
-): RenderTask {
-	return page.render({
-		// PDF.js 使用同一 Node Canvas 实现，但其公开类型仍只声明浏览器 Canvas。
-		// @ts-expect-error @napi-rs/canvas 是 PDF.js NodeCanvasFactory 的运行时画布。
-		canvas,
-		viewport,
-		annotationMode,
-	});
+type PdfFailure =
+	| { stage: "parse"; reason: "invalid-document" | "password-required" }
+	| { stage: "render"; reason: "invalid-dimensions" | "render-failed"; page: number };
+
+export class PdfError extends Error {
+	constructor(message: string, readonly details: PdfFailure) { super(message); }
 }
 
-async function loadPdfRuntime(): Promise<PdfRuntime> {
-	const [pdfjs, canvas] = await Promise.all([
+export async function withPdf<T>(bytes: Uint8Array, signal: AbortSignal, read: (pdf: PdfDocument) => Promise<T>): Promise<T> {
+	signal.throwIfAborted();
+	const [pdfjs, { createCanvas }] = await Promise.all([
 		import("pdfjs-dist/legacy/build/pdf.mjs"),
 		import("@napi-rs/canvas"),
 	]);
-	if (packaging !== "source") {
-		pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(path.join(installationRoot(), "pdf", "pdf.worker.mjs")).href;
+	signal.throwIfAborted();
+	const assets = packaging === "source"
+		? path.dirname(fileURLToPath(import.meta.resolve("pdfjs-dist/package.json")))
+		: path.join(installationRoot(), "pdf");
+	if (packaging !== "source") pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(path.join(assets, "pdf.worker.mjs")).href;
+	const task = pdfjs.getDocument({
+		// PDF.js 会转移缓冲区，调用方仍持有原始字节。
+		data: new Uint8Array(bytes),
+		cMapUrl: path.join(assets, "cmaps") + "/",
+		standardFontDataUrl: path.join(assets, "standard_fonts") + "/",
+		wasmUrl: path.join(assets, "wasm") + "/",
+		maxImageSize: MAX_EMBEDDED_IMAGE_PIXELS,
+		canvasMaxAreaInBytes: MAX_CANVAS_BYTES,
+		stopAtErrors: true,
+	});
+	let disposal: Promise<void> | undefined;
+	// 销毁文档也会取消正在渲染的页面。取消与正常退出共用一次清理。
+	const destroy = () => disposal ??= task.destroy().catch(() => { /* 清理失败不覆盖读取结果。 */ });
+	signal.addEventListener("abort", destroy, { once: true });
+	try {
+		const doc = await task.promise.catch(parseFailure);
+		signal.throwIfAborted();
+		const [metadata, labels] = await Promise.all([doc.getMetadata(), doc.getPageLabels()]);
+		signal.throwIfAborted();
+		return await read({
+			pageCount: doc.numPages, metadata: normalizeMetadata(metadata.info), pageLabels: labels,
+			renderPage: (number) => renderPage(doc, number, signal, createCanvas, pdfjs.AnnotationMode.DISABLE),
+			readPageText: (number) => readPageText(doc, number, signal),
+		});
+	} finally {
+		signal.removeEventListener("abort", destroy);
+		await destroy();
+		signal.throwIfAborted();
 	}
-	return { pdfjs, createCanvas: canvas.createCanvas };
-}
 
-function pdfAssetUrl(directory: string): string {
-	const directoryPath = packaging === "source"
-		? path.join(path.dirname(fileURLToPath(import.meta.resolve("pdfjs-dist/package.json"))), directory)
-		: path.join(installationRoot(), "pdf", directory);
-	return directoryPath.replace(/[\\/]$/, "") + "/";
+	function parseFailure(error: unknown): never {
+		if (error instanceof pdfjs.PasswordException) {
+			throw new PdfError("Password-protected PDFs are not supported.", { stage: "parse", reason: "password-required" });
+		}
+		if (error instanceof pdfjs.InvalidPDFException) {
+			throw new PdfError(error.message, { stage: "parse", reason: "invalid-document" });
+		}
+		throw error;
+	}
 }
 
 function normalizeMetadata(info: object): PdfMetadata {
-	const title = ownString(info, "Title");
-	const author = ownString(info, "Author");
-	const subject = ownString(info, "Subject");
-	const keywords = ownString(info, "Keywords");
-	const creator = ownString(info, "Creator");
-	const producer = ownString(info, "Producer");
-	const creationDate = ownString(info, "CreationDate");
-	const modificationDate = ownString(info, "ModDate");
-	const pdfVersion = ownString(info, "PDFFormatVersion");
-	return {
-		...(title === undefined ? {} : { title }),
-		...(author === undefined ? {} : { author }),
-		...(subject === undefined ? {} : { subject }),
-		...(keywords === undefined ? {} : { keywords }),
-		...(creator === undefined ? {} : { creator }),
-		...(producer === undefined ? {} : { producer }),
-		...(creationDate === undefined ? {} : { creationDate }),
-		...(modificationDate === undefined ? {} : { modificationDate }),
-		...(pdfVersion === undefined ? {} : { pdfVersion }),
-	};
-}
-
-function ownString(value: object, key: string): string | undefined {
-	const descriptor = Object.getOwnPropertyDescriptor(value, key);
-	return typeof descriptor?.value === "string" && descriptor.value.length > 0
-		? descriptor.value
-		: undefined;
-}
-
-function classifyOpenFailure(
-	error: unknown,
-	signal: AbortSignal | undefined,
-	pdfjs: PdfRuntime["pdfjs"],
-): PdfDocumentOpenFailure | undefined {
-	if (isAborted(signal) || error instanceof pdfjs.AbortException) return abortedOpen();
-	if (error instanceof pdfjs.PasswordException) {
-		return { ok: false, reason: "password-required", message: "Password-protected PDFs are not supported." };
+	const metadata: PdfMetadata = {};
+	for (const [source, target] of Object.entries(METADATA_FIELDS)) {
+		const value: unknown = Reflect.get(info, source);
+		if (typeof value === "string" && value.length > 0) metadata[target] = value;
 	}
-	if (error instanceof pdfjs.InvalidPDFException) {
-		return { ok: false, reason: "invalid-document", message: errorMessage(error, "Invalid PDF document.") };
-	}
-	return undefined;
+	return metadata;
 }
 
-function cancelLoadingOnAbort(
-	signal: AbortSignal | undefined,
-	loadingTask: PDFDocumentLoadingTask,
-): () => void {
-	if (signal === undefined) return noop;
-	const cancel = () => {
-		loadingTask.destroy().catch(noop);
-	};
-	signal.addEventListener("abort", cancel, { once: true });
-	if (signal.aborted) cancel();
-	return () => signal.removeEventListener("abort", cancel);
-}
-
-function cancelRenderOnAbort(signal: AbortSignal | undefined, renderTask: RenderTask): () => void {
-	if (signal === undefined) return noop;
-	const cancel = () => renderTask.cancel();
-	signal.addEventListener("abort", cancel, { once: true });
-	if (signal.aborted) cancel();
-	return () => signal.removeEventListener("abort", cancel);
-}
-
-async function destroyAfterFailure(loadingTask: PDFDocumentLoadingTask): Promise<void> {
+async function renderPage(
+	doc: PDFDocumentProxy, pageNumber: number, signal: AbortSignal,
+	makeCanvas: typeof createCanvas, annotationMode: number,
+): Promise<RenderedPdfPage> {
+	signal.throwIfAborted();
+	const page = await doc.getPage(pageNumber).catch(renderFailure);
+	let canvas: Canvas | undefined;
 	try {
-		await loadingTask.destroy();
-	} catch {
-		// 清理失败不能覆盖原始的解析或取消结果。
+		signal.throwIfAborted();
+		const base = checkedViewport(page, 1);
+		const scale = Math.min(TARGET_SCALE, MAX_PAGE_DIMENSION / base.width, MAX_PAGE_DIMENSION / base.height);
+		const viewport = checkedViewport(page, scale);
+		const dimension = (size: number) => Math.min(MAX_PAGE_DIMENSION, Math.ceil(size));
+		canvas = makeCanvas(dimension(viewport.width), dimension(viewport.height));
+		const task = page.render({
+			// @ts-expect-error PDF.js 在 Node 中使用 @napi-rs/canvas，公开类型仅声明浏览器画布。
+			canvas, viewport, annotationMode,
+		});
+		await task.promise.catch(renderFailure);
+		signal.throwIfAborted();
+		const bytes = await canvas.encode("png");
+		signal.throwIfAborted();
+		return { widthPoints: base.width, heightPoints: base.height, rotation: page.rotate, bytes, mimeType: "image/png" };
+	} finally {
+		page.cleanup();
+		if (canvas) { canvas.width = 0; canvas.height = 0; }
+	}
+
+	function renderFailure(error: unknown): never {
+		const message = error instanceof Error && error.message ? error.message : `PDF page ${pageNumber} could not be rendered.`;
+		throw new PdfError(message, { stage: "render", reason: "render-failed", page: pageNumber });
 	}
 }
 
-function validDimension(value: number): boolean {
-	return Number.isFinite(value) && value > 0;
+function checkedViewport(page: PDFPageProxy, scale: number) {
+	const viewport = page.getViewport({ scale });
+	if (![viewport.width, viewport.height].every((size) => Number.isFinite(size) && size > 0)) {
+		throw new PdfError(`PDF page ${page.pageNumber} has invalid dimensions.`, { stage: "render", reason: "invalid-dimensions", page: page.pageNumber });
+	}
+	return viewport;
 }
 
-function abortedOpen(): PdfDocumentOpenFailure {
-	return { ok: false, reason: "aborted", message: "Operation aborted." };
+async function readPageText(doc: PDFDocumentProxy, number: number, signal: AbortSignal): Promise<string> {
+	signal.throwIfAborted();
+	const page = await doc.getPage(number);
+	try {
+		signal.throwIfAborted();
+		const content = await page.getTextContent();
+		signal.throwIfAborted();
+		const parts: string[] = [];
+		for (const item of content.items) {
+			if ("str" in item) parts.push(item.str, item.hasEOL ? "\n" : "");
+		}
+		return parts.join("").replace(/[^\S\n]+\n/g, "\n").trim();
+	} finally {
+		page.cleanup();
+	}
 }
-
-function abortedPage(): PdfPageRenderResult {
-	return { ok: false, reason: "aborted", message: "Operation aborted." };
-}
-
-function invalidDimensions(pageNumber: number): PdfPageRenderResult {
-	return {
-		ok: false,
-		reason: "invalid-dimensions",
-		message: `PDF page ${pageNumber} has invalid dimensions.`,
-	};
-}
-
-function renderFailure(pageNumber: number, error: unknown): PdfPageRenderResult {
-	return {
-		ok: false,
-		reason: "render-failed",
-		message: errorMessage(error, `PDF page ${pageNumber} could not be rendered.`),
-	};
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-	return error instanceof Error && error.message.length > 0 ? error.message : fallback;
-}
-
-function isAborted(signal: AbortSignal | undefined): boolean {
-	return signal?.aborted === true;
-}
-
-function noop(): void {}

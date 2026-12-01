@@ -17,7 +17,7 @@ export function normalizeTargetPath(filePath: string, cwd: string, paths = path)
 }
 
 /** Windows Bash 的单根路径可能挂载在任意位置，不能用当前盘符补全。 */
-export function isUnmappedBashPath(value: string, paths = path): boolean {
+export function isUnmappedBashPath(value: string, paths: typeof path): boolean {
 	if (paths.sep !== "\\") return false;
 	const normalized = value.replaceAll("\\", "/");
 	if (normalized.startsWith("/")) return !/^\/\/[^/?.][^/]*\/[^/]+(?:\/|$)/u.test(normalized);

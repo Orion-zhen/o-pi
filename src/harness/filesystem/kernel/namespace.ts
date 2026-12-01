@@ -66,62 +66,29 @@ export type ResolvedTargetPath =
 		readonly existing: ExistingRef;
 	};
 
-export interface WorkspaceNamespaceBridge {
-	readonly pathApi: typeof path.posix;
-	getNativeIdentity(ref: ExistingRef | TargetRef): NativePathIdentity | undefined;
-	resolveTargetPath(input: string): Promise<FsResult<ResolvedTargetPath>>;
-	revalidateExisting(ref: ExistingRef): Promise<FsResult<ResolvedExistingPath>>;
-	resolveChild(parent: DirectoryRef, name: string): Promise<FsResult<ResolvedExistingPath>>;
-	/** 从已枚举的普通条目生成引用，不再读取元数据。 */
-	projectListedChild(parent: DirectoryRef, name: string, kind: "file" | "directory"): FsResult<FileRef | DirectoryRef>;
-}
-
-export interface WorkspaceNamespaceKernel {
-	readonly homeDirectory: string;
+export type WorkspaceNamespace = NamespacePaths & {
 	readonly root: DirectoryRef;
 	readonly rootIdentity: NativePathIdentity;
-	readonly paths: PathOperations;
-	readonly bridge: WorkspaceNamespaceBridge;
+};
+
+export async function createWorkspaceNamespace(options: WorkspaceNamespaceOptions): Promise<FsResult<WorkspaceNamespace>> {
+	const paths = new NamespacePaths({ ...options, workspaceRoot: options.pathApi.resolve(options.workspaceRoot) });
+	const root = await paths.resolveExistingPath(".", { expected: "directory", followFinalSymlink: true });
+	if (!root.ok) return root;
+	return fsSuccess(Object.assign(paths, { root: root.value.ref, rootIdentity: root.value.identity }));
 }
 
-export async function createWorkspaceNamespace(options: WorkspaceNamespaceOptions): Promise<FsResult<WorkspaceNamespaceKernel>> {
-	const { pathApi: paths, homeDirectory } = options;
-	const workspaceRoot = paths.resolve(options.workspaceRoot);
-	const operations = new NamespacePathOperations(paths, {
-		workspaceRoot, homeDirectory,
-		blockedPaths: options.blockedPaths,
-		...(options.pathAccess === undefined ? {} : { pathAccess: options.pathAccess }),
-		native: options.native,
-		context: options.context,
-	});
-	const rootResult = await operations.resolveExistingPath(
-		".",
-		{ expected: "directory", followFinalSymlink: true },
-	);
-	if (!rootResult.ok) return rootResult;
-	return fsSuccess({
-		homeDirectory,
-		root: rootResult.value.ref,
-		rootIdentity: rootResult.value.identity,
-		paths: operations,
-		bridge: operations,
-	});
-}
-
-class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridge {
+class NamespacePaths implements PathOperations {
+	readonly pathApi: typeof path.posix;
+	readonly homeDirectory: string;
 	private readonly refs = new WeakMap<PathRef, NativePathIdentity>();
 	private readonly blockedPaths: CompiledPathRuleMatcher;
 	private readonly mounts: readonly FilesystemMount[];
 	private readonly managedSchemes: ReadonlySet<string>;
 
-	constructor(readonly pathApi: typeof path.posix, private readonly options: {
-		readonly workspaceRoot: string;
-		readonly blockedPaths: readonly string[];
-		readonly pathAccess?: FilesystemPathAccess;
-		readonly homeDirectory: string;
-		readonly native: NativeFileSystem;
-		readonly context: FsOperationContext;
-	}) {
+	constructor(private readonly options: WorkspaceNamespaceOptions) {
+		this.pathApi = options.pathApi;
+		this.homeDirectory = options.homeDirectory;
 		this.mounts = options.pathAccess?.mounts ?? [];
 		this.managedSchemes = new Set(options.pathAccess?.managedSchemes ?? []);
 		this.blockedPaths = new CompiledPathRuleMatcher(options.blockedPaths, options.homeDirectory, this.pathApi);
@@ -219,14 +186,8 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		return this.relative(parent, candidate) !== undefined;
 	}
 
-	async revalidateExisting(
-		ref: ExistingRef,
-	): Promise<FsResult<ResolvedExistingPath>> {
-		const stored = this.refs.get(ref);
-		if (stored === undefined) {
-			return fsFailure({ code: "invalid-path", message: "Path does not belong to this filesystem.", path: ref.displayPath });
-		}
-		return this.resolveExistingPath(stored.namespacePath, { expected: "any", followFinalSymlink: true });
+	revalidateExisting(identity: NativePathIdentity): Promise<FsResult<ResolvedExistingPath>> {
+		return this.resolveExistingPath(identity.namespacePath, { expected: "any", followFinalSymlink: true });
 	}
 
 	async resolveChild(parent: DirectoryRef, name: string): Promise<FsResult<ResolvedExistingPath>> {
@@ -333,7 +294,6 @@ class NamespacePathOperations implements PathOperations, WorkspaceNamespaceBridg
 		return {
 			displayPath: workspacePath ?? this.pathApi.normalize(canonicalPath),
 			absolutePath: canonicalPath,
-			...(workspacePath === undefined ? {} : { workspacePath }),
 		};
 	}
 

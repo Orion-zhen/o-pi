@@ -69,14 +69,14 @@ async function searchPrimary(providers: readonly WebSearchProvider[], params: No
 
 async function request(provider: WebSearchProvider, role: WebSearchProviderRole, params: NormalizedSearchParams, context: SearchProviderContext): Promise<ProviderOutcome | undefined> {
 	if (interruption(context) !== undefined) return undefined;
-	const started = context.now();
+	const started = Date.now();
 	const limit = Math.min(params.limit, provider.maxResults);
 	const response = await provider.search({ ...params, limit }, context);
 	const stopped = interruption(context);
 	const result: SearchProviderResult = stopped ?? (response.status === "success"
 		? { ...response, results: response.results.filter((item) => matchesDomains(item.url, params)).slice(0, limit) }
 		: response);
-	const duration_ms = context.now() - started;
+	const duration_ms = Date.now() - started;
 	const attempt: WebSearchProviderAttempt = result.status === "failed"
 		? { provider: provider.id, role, status: "failed", duration_ms, error: result.error,
 			...(result.http_status !== undefined ? { http_status: result.http_status } : {}) }
@@ -92,7 +92,7 @@ function matchesDomains(rawUrl: string, params: NormalizedSearchParams): boolean
 
 function interruption(context: SearchProviderContext): SearchProviderFailure | undefined {
 	if (context.userSignal?.aborted) return { status: "failed", error: { code: "ABORTED", message: "websearch request was aborted." } };
-	if (context.now() >= context.deadlineAt) return { status: "failed", error: { code: "TIMEOUT", message: "websearch deadline exceeded." } };
+	if (Date.now() >= context.deadlineAt) return { status: "failed", error: { code: "TIMEOUT", message: "websearch deadline exceeded." } };
 	if (context.signal.aborted) return { status: "failed", error: { code: "ABORTED", message: "websearch request was aborted." } };
 	return undefined;
 }

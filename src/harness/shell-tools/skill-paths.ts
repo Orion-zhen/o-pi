@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadedSkillsByName } from "../skill-context/state.ts";
-import { resolveSkillResourceLocator, type SkillSite, type SkillResourceError } from "../skill-context/resources.ts";
+import { invalidSkillPath, resolveShellSkillResource, type ShellSkillSite, type SkillResourceError } from "./skill-resource.ts";
 import { containsDynamicShellNode, decodeShellWord } from "../syntax-tree/bash.ts";
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../syntax-tree/parser.ts";
 import { powerShellCodeInput, powerShellCommand, powerShellRedirect, type PowerShellRedirectTarget, type PowerShellWord } from "../syntax-tree/powershell.ts";
@@ -12,12 +12,12 @@ interface SkillWord { start: number; end: number; locator: string; usage?: "invo
 /** 按各自语法选择完整参数，两种 Shell 共用本次调用的技能授权和路径替换流程。 */
 export async function resolveShellSkillPaths(
 	shell: ShellName, { command, workdir }: { command: string; workdir?: string },
-	ctx: Pick<ExtensionContext, "sessionManager" | "isProjectTrusted">, site: SkillSite, signal?: AbortSignal,
+	ctx: Pick<ExtensionContext, "sessionManager" | "isProjectTrusted">, site: ShellSkillSite, signal?: AbortSignal,
 ): Promise<{ kind: "resolved"; command: string; workdir: string | undefined } | SkillResourceError> {
 	const rewrite = command.includes("skill://");
 	if (!rewrite && !workdir?.startsWith("skill://")) return { kind: "resolved", command, workdir };
 	const loads = loadedSkillsByName(ctx.sessionManager.getBranch());
-	const resolve = (locator: string) => resolveSkillResourceLocator(locator, loads, site, () => ctx.isProjectTrusted(), signal);
+	const resolve = (locator: string) => resolveShellSkillResource(locator, loads, site, () => ctx.isProjectTrusted(), signal);
 	if (workdir?.startsWith("skill://")) {
 		const dir = await resolve(workdir);
 		if (dir.kind === "error") return dir;
@@ -33,7 +33,7 @@ export async function resolveShellSkillPaths(
 	for (const { word: { start, end, usage }, resource } of resources) {
 		if (resource.kind === "error") return resource;
 		// PowerShell 重定向会再次按通配模式解析路径，单引号不能使它指向同一个文件。
-		if (usage === "redirect" && /[`*?\[\]]/u.test(resource.filePath)) return invalid(command, "PowerShell redirection cannot use a resource path with wildcard syntax.");
+		if (usage === "redirect" && /[`*?\[\]]/u.test(resource.filePath)) return invalidSkillPath(command, "PowerShell redirection cannot use a resource path with wildcard syntax.");
 		// PowerShell 也把弯单引号当作分隔符，路径中的引号必须成对转义。
 		const quoted = shell === "bash" ? `'${resource.filePath.replaceAll("'", `'"'"'`)}'` : `'${resource.filePath.replace(/['\u2018-\u201b]/gu, "$&$&")}'`;
 		script += command.slice(cursor, start) + (usage === "invoke" ? "& " : "") + quoted;
@@ -42,19 +42,15 @@ export async function resolveShellSkillPaths(
 	return { kind: "resolved", command: script + command.slice(cursor), workdir };
 }
 
-function invalid(command: string, message: string): SkillResourceError {
-	return { kind: "error", code: "invalid-locator", message, path: command };
-}
-
 async function collectSkillWords(shell: ShellName, command: string, signal?: AbortSignal): Promise<SkillWord[] | SkillResourceError> {
 	const tree = await parseSyntaxTree(shell, command, signal);
 	try {
-		if (!tree || tree.root.hasError) return invalid(command, `${shell === "bash" ? "Bash" : "PowerShell"} command containing a skill resource must have valid shell syntax.`);
+		if (!tree || tree.root.hasError) return invalidSkillPath(command, `${shell === "bash" ? "Bash" : "PowerShell"} command containing a skill resource must have valid shell syntax.`);
 		const words = shell === "bash" ? bashSkillWords(tree) : powerShellSkillWords(tree, command);
-		return words?.length ? words : invalid(command, "A skill resource must be a complete static shell argument.");
+		return words?.length ? words : invalidSkillPath(command, "A skill resource must be a complete static shell argument.");
 	} catch (error) {
 		if (!(error instanceof SyntaxAnalysisTimeoutError)) throw error;
-		return invalid(command, "Shell skill path analysis exceeded its deadline.");
+		return invalidSkillPath(command, "Shell skill path analysis exceeded its deadline.");
 	} finally { tree?.dispose(); }
 }
 

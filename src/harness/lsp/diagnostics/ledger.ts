@@ -1,8 +1,7 @@
-import path from "node:path";
 import type { Diagnostic, DiagnosticRelatedInformation } from "vscode-languageserver-protocol";
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
-import type { LspDiagnosticItem, LspDiagnosticSnapshot, LspDiagnosticsSummary, LspSeverityName, MutationLineRange } from "../types.ts";
+import type { LspConfig, LspDiagnosticItem, LspDiagnosticSnapshot, LspDiagnosticsSummary, LspSeverityName, MutationLineRange } from "../types.ts";
 import { fileUriToPath, workspaceRelativePath } from "../protocol/uri.ts";
 
 const severityOrder: Record<LspSeverityName, number> = {
@@ -14,124 +13,111 @@ const severityOrder: Record<LspSeverityName, number> = {
 
 type DiagnosticsListener = (snapshot: LspDiagnosticSnapshot) => void;
 
-/** 保存按 client source+URI 分区的诊断快照，并提供事件驱动等待和 compact diff。 */
+interface DiagnosticEntry { current: LspDiagnosticSnapshot }
+
+/** 工作区内按服务器和 URI 查找诊断，列表保留首次发布顺序。 */
 export class DiagnosticsLedger {
-	private readonly entries = new Map<string, LspDiagnosticSnapshot>();
+	private readonly byServer = new Map<string, Map<string, DiagnosticEntry>>();
+	private readonly ordered: DiagnosticEntry[] = [];
 	private readonly listeners = new Map<string, Set<DiagnosticsListener>>();
 	private nextRevision = 0;
 
-	update(
-		source: string,
-		uri: string,
-		diagnostics: readonly Diagnostic[],
-		minSeverity: LspSeverityName,
-		maxRelatedLocations: number,
-	): LspDiagnosticSnapshot {
+	constructor(private readonly root: string, private readonly config: LspConfig["diagnostics"]) {}
+
+	update(serverId: string, uri: string, diagnostics: readonly Diagnostic[]): LspDiagnosticSnapshot {
 		this.nextRevision += 1;
 		const snapshot: LspDiagnosticSnapshot = {
-			source,
+			serverId,
 			uri,
 			items: diagnostics
-				.map((diagnostic) => toItem(source, diagnostic, maxRelatedLocations))
-				.filter((item) => severityOrder[item.severity] <= severityOrder[minSeverity]),
+				.map((diagnostic) => toItem(this.root, diagnostic, this.config.max_related_locations))
+				.filter((item) => severityOrder[item.severity] <= severityOrder[this.config.min_severity]),
 			diagnostics,
 			revision: this.nextRevision,
 			updatedAt: Date.now(),
 		};
-		const key = entryKey(source, uri);
-		this.entries.set(key, snapshot);
-		for (const listener of this.listeners.get(key) ?? []) listener(snapshot);
+		let entries = this.byServer.get(serverId);
+		if (!entries) {
+			entries = new Map();
+			this.byServer.set(serverId, entries);
+		}
+		const existing = entries.get(uri);
+		if (existing) existing.current = snapshot;
+		else {
+			const entry = { current: snapshot };
+			entries.set(uri, entry);
+			this.ordered.push(entry);
+		}
+		for (const listener of this.listeners.get(uri) ?? []) listener(snapshot);
 		return snapshot;
 	}
 
-	snapshot(source: string, uri: string): LspDiagnosticSnapshot | undefined {
-		return this.entries.get(entryKey(source, uri));
+	snapshot(serverId: string, uri: string): LspDiagnosticSnapshot | undefined {
+		return this.byServer.get(serverId)?.get(uri)?.current;
 	}
 
-	revision(source: string, uri: string): number {
-		return this.entries.get(entryKey(source, uri))?.revision ?? 0;
+	revision(serverId: string, uri: string): number {
+		return this.snapshot(serverId, uri)?.revision ?? 0;
 	}
 
 	all(): LspDiagnosticSnapshot[] {
-		return [...this.entries.values()];
+		return this.ordered.map(entry => entry.current);
 	}
 
-	recent(source: string, limit: number): LspDiagnosticSnapshot[] {
-		return [...this.entries.values()]
-			.filter((entry) => entry.source === source)
+	recent(serverId: string, limit: number): LspDiagnosticSnapshot[] {
+		return Array.from(this.byServer.get(serverId)?.values() ?? [], entry => entry.current)
 			.sort((left, right) => right.revision - left.revision)
 			.slice(0, limit);
 	}
 
-	count(source: string, root: string): number {
+	count(serverId: string): number {
 		let count = 0;
-		for (const entry of this.entries.values()) {
-			if (entry.source !== source) continue;
+		for (const { current: entry } of this.byServer.get(serverId)?.values() ?? []) {
 			const filePath = fileUriToPath(entry.uri);
-			if (filePath !== undefined && workspaceRelativePath(root, filePath) !== undefined) count += entry.items.length;
+			if (filePath !== undefined && workspaceRelativePath(this.root, filePath) !== undefined) count += entry.items.length;
 		}
 		return count;
 	}
 
 	waitForNewer(
-		source: string,
+		serverId: string,
 		uri: string,
 		afterRevision: number,
-		maxWaitMs: number,
-		settleMs: number,
+		deadline: number,
 	): Promise<LspDiagnosticSnapshot | undefined> {
-		const current = this.snapshot(source, uri);
+		const current = this.snapshot(serverId, uri);
+		const maxWaitMs = deadline - Date.now();
 		if (maxWaitMs <= 0) return Promise.resolve(current && current.revision > afterRevision ? current : undefined);
 
 		return new Promise((resolve) => {
-			let finished = false;
 			let settleTimer: NodeJS.Timeout | undefined;
-			let deadlineTimer: NodeJS.Timeout | undefined;
-			let unsubscribe = (): void => undefined;
 
 			const finish = (snapshot: LspDiagnosticSnapshot | undefined): void => {
-				if (finished) return;
-				finished = true;
-				if (settleTimer !== undefined) clearTimeout(settleTimer);
-				if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
-				unsubscribe();
+				clearTimeout(settleTimer);
+				clearTimeout(deadlineTimer);
+				listeners.delete(scheduleSettle);
+				if (listeners.size === 0) this.listeners.delete(uri);
 				resolve(snapshot);
 			};
 			const scheduleSettle = (snapshot: LspDiagnosticSnapshot): void => {
-				if (snapshot.revision <= afterRevision) return;
-				if (settleTimer !== undefined) clearTimeout(settleTimer);
+				if (snapshot.serverId !== serverId || snapshot.revision <= afterRevision) return;
+				clearTimeout(settleTimer);
 				const elapsed = Math.max(0, Date.now() - snapshot.updatedAt);
-				const remaining = Math.max(0, settleMs - elapsed);
+				const remaining = Math.max(0, this.config.settle_ms - elapsed);
 				if (remaining === 0) {
 					finish(snapshot);
 					return;
 				}
-				settleTimer = setTimeout(() => finish(this.snapshot(source, uri)), remaining);
+				settleTimer = setTimeout(() => finish(snapshot), remaining);
 			};
 
-			unsubscribe = this.subscribe(source, uri, scheduleSettle);
-			deadlineTimer = setTimeout(() => finish(undefined), maxWaitMs);
+			const listeners = this.listeners.get(uri) ?? new Set<DiagnosticsListener>();
+			this.listeners.set(uri, listeners);
+			listeners.add(scheduleSettle);
+			const deadlineTimer = setTimeout(() => finish(undefined), maxWaitMs);
 			if (current) scheduleSettle(current);
 		});
 	}
-
-	private subscribe(source: string, uri: string, listener: DiagnosticsListener): () => void {
-		const key = entryKey(source, uri);
-		let listeners = this.listeners.get(key);
-		if (listeners === undefined) {
-			listeners = new Set();
-			this.listeners.set(key, listeners);
-		}
-		listeners.add(listener);
-		return () => {
-			listeners?.delete(listener);
-			if (listeners?.size === 0) this.listeners.delete(key);
-		};
-	}
-}
-
-export function diagnosticSourceKey(root: string, serverId: string): string {
-	return `${path.resolve(root)}\0${serverId}`;
 }
 
 export function summarizeDiagnostics(
@@ -183,22 +169,18 @@ export function emptySummary(status: "unavailable" | "timeout", baseline: "known
 	};
 }
 
-export function severityName(value: DiagnosticSeverity | undefined): LspSeverityName {
+function severityName(value: DiagnosticSeverity | undefined): LspSeverityName {
 	if (value === DiagnosticSeverity.Error) return "error";
 	if (value === DiagnosticSeverity.Warning) return "warning";
 	if (value === DiagnosticSeverity.Information) return "information";
 	return "hint";
 }
 
-function entryKey(source: string, uri: string): string {
-	return `${source}\0${uri}`;
-}
-
-function toItem(source: string, diagnostic: Diagnostic, maxRelatedLocations: number): LspDiagnosticItem {
+function toItem(root: string, diagnostic: Diagnostic, maxRelatedLocations: number): LspDiagnosticItem {
 	const message = normalizeMessage(diagnosticMessage(diagnostic.message));
 	const related = diagnostic.relatedInformation
 		?.slice(0, maxRelatedLocations)
-		.map((information) => formatRelatedInformation(source, information));
+		.map((information) => formatRelatedInformation(root, information));
 	const item: LspDiagnosticItem = {
 		severity: severityName(diagnostic.severity),
 		line: diagnostic.range.start.line + 1,
@@ -210,8 +192,7 @@ function toItem(source: string, diagnostic: Diagnostic, maxRelatedLocations: num
 	return item;
 }
 
-function formatRelatedInformation(source: string, information: DiagnosticRelatedInformation): string {
-	const root = source.slice(0, source.lastIndexOf("\0"));
+function formatRelatedInformation(root: string, information: DiagnosticRelatedInformation): string {
 	const filePath = fileUriToPath(information.location.uri);
 	const location = filePath === undefined
 		? information.location.uri

@@ -1,5 +1,4 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { Agent } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createWebSearchRuntime } from "../../../src/harness/web-tools/search/websearch-runtime.ts";
@@ -12,7 +11,6 @@ import { preserveEnv } from "../../helpers/lifecycle.ts";
 
 preserveEnv("ANYSEARCH_API_KEY");
 let config: ReturnType<typeof defaultWebToolsConfig>;
-let dispatcher: Agent;
 let runtime: WebSearchCapability;
 const fetchImpl = vi.fn<WebHttpFetch>();
 const rows = [{ title: "Pi docs", url: "https://example.com/docs", content: "Pi reference", snippet: "Pi summary" }];
@@ -23,16 +21,16 @@ beforeEach(() => {
 	config = defaultWebToolsConfig();
 	for (const id of config.websearch.primary_providers) config.websearch[id].enabled = false;
 	config.websearch.tinyfish.enabled = false;
-	dispatcher = new Agent();
+
 	fetchImpl.mockReset().mockImplementation(async () => response());
 	runtime = createWebSearchRuntime({
-		loadConfig: async () => structuredClone(config), getDispatcher: async () => dispatcher,
-		fetchImpl, now: () => Date.now(),
+		loadConfig: async () => structuredClone(config),
+		bindFetch: () => fetchImpl,
 	});
 });
-afterEach(async () => { await runtime.close(); await dispatcher.close(); });
+afterEach(() => runtime.close());
 
-const search = (limit = 8) => runtime.search({ query: "site:example.com Pi", limit }, { toolCallId: "anysearch" });
+const search = (limit = 8) => runtime.search({ query: "site:example.com Pi", limit }, {});
 
 describe("AnySearch 辅助搜索", () => {
 	it.each(["", "$ANYSEARCH_API_KEY"])("凭据 %j 不可用时直接匿名访问", async (key) => {
@@ -97,7 +95,7 @@ describe("AnySearch 辅助搜索", () => {
 		config.websearch.anysearch.api_key = "key";
 		const controller = new AbortController();
 		fetchImpl.mockImplementation(async () => { controller.abort(); return httpResponse(401, "invalid key"); });
-		await expect(runtime.search({ query: "Pi" }, { toolCallId: "cancel", signal: controller.signal }))
+		await expect(runtime.search({ query: "Pi" }, { signal: controller.signal }))
 			.resolves.toMatchObject({ details: { error: { code: "ABORTED" } } });
 		expect(fetchImpl).toHaveBeenCalledOnce();
 	});

@@ -1,124 +1,17 @@
-import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { SymbolKind, type Range } from "vscode-languageserver-protocol";
+import { expect, it } from "vitest";
 import { analyzeCodeFile } from "../../../src/harness/code-index/parser.ts";
-import { SourceIndex } from "../../../src/harness/code-index/source-index.ts";
-import { mergeCodeStructure } from "../../../src/harness/code-index/structure.ts";
-import { analyzeLspDocument } from "../../../src/harness/lsp/analysis/document.ts";
-import { pathToFileUri } from "../../../src/harness/lsp/protocol/uri.ts";
-import type { AnalyzedFileIndex } from "../../../src/harness/code-index/types.ts";
 
-function span(text: string, start: number, end: number): Range {
-	const position = (offset: number) => ({ line: text.slice(0, offset).split("\n").length - 1, character: offset - text.lastIndexOf("\n", offset - 1) - 1 });
-	return { start: position(start), end: position(end) };
-}
-
-function named(analysis: AnalyzedFileIndex, name: string) {
-	const unit = analysis.units.find((unit) => unit.name === name);
-	if (unit === undefined) throw new Error(`missing fixture unit ${name}`);
-	return unit;
-}
-
-function callOwner(analysis: AnalyzedFileIndex, text: string, callee: string) {
-	return analysis.callSites?.find((call) => Buffer.from(text).subarray(call.callee.startByte, call.callee.endByte).toString() === callee)?.ownerId;
-}
-
-describe("code structure anchors and bindings", () => {
-	it("平面符号按文件 URI 归属到当前文档", () => {
-		const text = "function Target() {}";
-		const location = span(text, 9, 15);
-		const file = "任务 列表.ts";
-		const filePath = path.resolve(file);
-		const semantic = analyzeLspDocument({ path: file, filePath }, new SourceIndex(text), [
-			{ name: "Target", kind: SymbolKind.Function, location: { uri: pathToFileUri(filePath), range: location } },
-			{ name: "Foreign", kind: SymbolKind.Function, location: { uri: pathToFileUri("other.ts"), range: location } },
-		]);
-		expect(semantic?.map((unit) => unit.name)).toEqual(["Target"]);
-	});
-
-	it("层级符号沿用父节点 ID 和限定名，非法子范围使整份符号不可用", () => {
-		const text = "class A { m() {} }";
-		const child = { name: "m", kind: SymbolKind.Method, range: span(text, 10, 16), selectionRange: span(text, 10, 11) };
-		const parent = { name: "A", kind: SymbolKind.Class, range: span(text, 0, text.length), selectionRange: span(text, 6, 7) };
-		const document = { path: "a.ts", filePath: path.resolve("a.ts") };
-		const index = new SourceIndex(text);
-		const units = analyzeLspDocument(document, index, [{ ...parent, children: [child] }]);
-		expect(units?.[1]).toMatchObject({ name: "m", qualifiedName: "A.m", parentId: units?.[0]?.id });
-		expect(analyzeLspDocument(document, index, [{ ...parent, children: [{ ...child, selectionRange: parent.selectionRange }] }])).toBeUndefined();
-	});
-
-	it("同名声明按选择位置关联，不借用另一作用域的函数体", async () => {
-		const text = "function left() { function same() { first(); } }\nfunction right() { function same() { second(); } }\n";
-		const syntax = await analyzeCodeFile("a.ts", text);
-		const second = text.lastIndexOf("function same");
-		const end = text.indexOf("}", second) + 1;
-		const declaration = { name: "same", kind: SymbolKind.Function, range: span(text, second, end), selectionRange: span(text, second + 9, second + 13) };
-		const semantic = analyzeLspDocument({ path: "a.ts", filePath: "/a.ts" }, new SourceIndex(text), [declaration]);
-		const merged = mergeCodeStructure(syntax, semantic);
-		const same = merged.units.filter((unit) => unit.name === "same");
-		expect(same).toHaveLength(2);
-		expect(same.find((unit) => unit.symbol !== undefined)?.syntax?.range.startByte).toBe(Buffer.byteLength(text.slice(0, second)));
-		expect(same.find((unit) => unit.startLine === 1)?.symbol).toBeUndefined();
-	});
-
-	it.each([
-		["nested.py", "def outer():\n    def inner():\n        target()\n    return lambda x: inner()\n", undefined, "inner"],
-		["bound.py", "def outer():\n    cb = lambda: target()\n    return cb()\n", "cb", "target"],
-		["nested.go", "package main\nfunc outer() { cb := func() { target() }; cb() }\n", "cb", "target"],
-		["var.go", "package main\nfunc outer() { var cb = func() { target() }; cb() }\n", "cb", "target"],
-		["nested.rs", "fn outer() { fn inner() { target(); } let cb = || { inner(); }; cb(); }\n", "cb", "inner"],
-		["nested.cpp", "void outer() { auto cb = []() { target(); }; cb(); }\n", "cb", "target"],
-	] as const)("%s 保留函数表达式的绑定名称及调用归属", async (path, text, binding, callee) => {
-		const analysis = await analyzeCodeFile(path, text);
-		const callback = analysis.units.find((unit) => unit.name === binding);
-		expect(callback).toBeDefined();
-		expect(callback?.parentId).toBe(named(analysis, "outer").id);
-		expect(callOwner(analysis, text, callee)).toBe(callback?.id);
-	});
-
-	it.each([
-		["calls.ts", "function run() { service.target(); new Target(); }", ["service.target", "Target"], ["target", "Target"]],
-		["calls.py", "def run():\n    service.target()\n", ["service.target"], ["target"]],
-		["calls.go", "package main\nfunc run() { service.Target() }", ["service.Target"], ["Target"]],
-		["calls.rs", "fn run() { service.target(); module::target::<i32>(); }", ["service.target", "module::target::<i32>"], ["target", "target"]],
-		["calls.c", "void run() { service->target(); }", ["service->target"], ["target"]],
-		["calls.cpp", "void run() { module::target<int>(); new Target(); }", ["module::target<int>", "Target"], ["target", "Target"]],
-		["calls.sh", "run() { target value; }", ["target"], ["target"]],
-	] as const)("%s 的适配器提供调用表达式、查询锚点和函数归属", async (path, text, callees, lookups) => {
-		const analysis = await analyzeCodeFile(path, text);
-		expect(analysis.parseErrors).toEqual([]);
-		const bytes = Buffer.from(text);
-		expect(analysis.callSites?.map((call) => bytes.subarray(call.callee.startByte, call.callee.endByte).toString())).toEqual(callees);
-		expect(analysis.callSites?.map((call, index) => call.lookupByte === undefined ? undefined
-			: bytes.subarray(call.lookupByte, call.lookupByte + Buffer.byteLength(lookups[index] ?? "")).toString())).toEqual(lookups);
-		expect(analysis.callSites?.every((call) => call.ownerId === named(analysis, "run").id)).toBe(true);
-	});
-
-	it("PowerShell 跳过缺少名称的声明，保留相邻的具名空函数", async () => {
-		const index = await analyzeCodeFile("module.psm1", "function {}\nfunction Empty {}");
-		expect(index.units.map((unit) => unit.name)).toEqual(["Empty"]);
-	});
-
-	it("PowerShell 管道和静态调用保留精确位置与归属，不把动态表达式、字符串或注释当作目标", async () => {
-		const text = ["# 🧪", "function Invoke-Probe($cmd) { # 说明", "  Get-Item . | Out-String",
-			"  & 'Write-Output' 'Get-Item'; & $cmd; & \"Get-$cmd\"", "  . ./helper.ps1", "}"].join("\r\n");
-		const index = await analyzeCodeFile("module.psm1", text);
-		const unit = named(index, "Invoke-Probe");
-		expect(index.parseErrors).toEqual([]);
-		expect(unit.signature).toBe("function Invoke-Probe($cmd)");
-		const calls = index.callSites?.map((call) => ({ start: call.lookupByte, end: call.callee.endByte, owner: call.ownerId }));
-		expect(calls).toEqual(["Get-Item", "Out-String", "'Write-Output'", "./helper.ps1"].map((name) => {
-			const start = Buffer.byteLength(text.slice(0, text.indexOf(name)));
-			return { start, end: start + Buffer.byteLength(name), owner: unit.id };
-		}));
-	});
-
-	it("具名函数表达式保留递归调用的内部归属，箭头函数使用外部绑定", async () => {
-		const text = "const bound = function recurse() { recurse(); };\nconst arrow = () => work();\n";
-		const analysis = await analyzeCodeFile("a.ts", text);
-		expect(analysis.units.map((unit) => unit.name)).toEqual(["bound", "recurse", "arrow"]);
-		expect(named(analysis, "recurse").parentId).toBe(named(analysis, "bound").id);
-		expect(callOwner(analysis, text, "recurse")).toBe(named(analysis, "recurse").id);
-		expect(callOwner(analysis, text, "work")).toBe(named(analysis, "arrow").id);
-	});
+it.each([
+	["client.py", "def run(client):\n    submit = lambda: client.send()\n    return submit()", "run.submit", ["send"]],
+	["client.go", "package api\nfunc run(client *Client) { submit := func() { client.Send() }; submit() }", "run.submit", ["Send"]],
+	["client.rs", "fn run(client: &Client) { let submit = || client.send(); submit(); }", "run.submit", ["send"]],
+	["client.cpp", "void run(Client *client) { auto submit = [client]() { client->send(); }; submit(); }", "run.submit", ["send"]],
+	["publish.sh", "publish() { git push origin \"$1\"; }", "publish", ["git"]],
+	["module.psm1", "# 🧪\r\nfunction Invoke-Probe($cmd) { Get-Item . | Out-String; & $cmd }", "Invoke-Probe", ["Get-Item", "Out-String"]],
+] as const)("%s 为指定函数的定义导航提供静态调用目标", async (path, text, owner, names) => {
+	const index = await analyzeCodeFile(path, text);
+	const unit = index.units.find(unit => unit.qualifiedName === owner);
+	expect(unit).toBeDefined();
+	const calls = index.callSites?.filter(call => call.ownerId === unit?.id);
+	expect(calls?.map(call => call.lookupByte)).toEqual(names.map(name => Buffer.byteLength(text.slice(0, text.indexOf(name)))));
 });

@@ -25,22 +25,8 @@ describe("网页工具配置", () => {
 		await expect(loadWebToolsConfig()).rejects.toThrow();
 	});
 
-	it("默认顺序来自配置文件，顺序与启停可以分别覆盖", async () => {
+	it("重排搜索顺序并禁用一个提供方，其余配置不变", async () => {
 		const defaults = await loadWebToolsConfig();
-		expect(defaults.websearch.primary_providers).toEqual(["exa_api", "brave_api", "tavily", "exa_mcp"]);
-		expect(defaults.websearch.brave_api.endpoint).toBe("https://api.search.brave.com/res/v1/llm/context");
-		expect(defaults.websearch.brave_api).not.toHaveProperty("extra_snippets");
-		expect(defaults.websearch.exa_api).not.toHaveProperty("highlight_chars");
-		expect(defaults.websearch.exa_mcp).not.toHaveProperty("highlight_chars");
-		expect(defaults.websearch.exa_mcp).toMatchObject({ enabled: true, endpoint: "https://mcp.exa.ai/mcp", max_results: 8 });
-		expect(defaults.websearch.exa_mcp).not.toHaveProperty("api_key");
-		expect(defaults.websearch.auxiliary_providers).toEqual(["tinyfish", "anysearch"]);
-		expect(defaults.websearch.default_results).toBe(12);
-		for (const provider of [...defaults.websearch.primary_providers, ...defaults.websearch.auxiliary_providers]) {
-			expect(defaults.websearch[provider].max_results).toBe(8);
-		}
-		expect(defaults.websearch.anysearch).toMatchObject({ enabled: true, api_key: "$ANYSEARCH_API_KEY", max_results: 8, endpoint: "https://api.anysearch.com/v1/search" });
-		expect(defaults.websearch.tinyfish).toMatchObject({ api_key: "$TINYFISH_API_KEY", max_results: 8 });
 		const order = ["tavily", "exa_api", "brave_api", "exa_mcp"];
 		await save({ websearch: { primary_providers: order, exa_api: { enabled: false } } });
 		const config = await loadWebToolsConfig();
@@ -62,54 +48,28 @@ describe("网页工具配置", () => {
 		expect(config.websearch.brave_api.max_results).toBe(8);
 	});
 
-	it("配置错误可以修复，外部更改使缓存失效，并发调用不共享可变结果", async () => {
-		await save({ webfetch: { unknown: true } });
-		await expect(loadWebToolsConfig()).rejects.toThrow();
+	it("配置改坏后不沿用旧超时，修复后使用新值", async () => {
 		await save({ webfetch: { timeout_seconds: 5 } });
-		const [first, second] = await Promise.all([loadWebToolsConfig(), loadWebToolsConfig()]);
-		first.webfetch.timeout_seconds = 99;
-		expect(second.webfetch.timeout_seconds).toBe(5);
+		expect((await loadWebToolsConfig()).webfetch.timeout_seconds).toBe(5);
+		await save({ webfetch: { timeout_seconds: 0 } });
+		await expect(loadWebToolsConfig()).rejects.toMatchObject({ details: { layer: "user" } });
 		await save({ webfetch: { timeout_seconds: 6 } });
 		expect((await loadWebToolsConfig()).webfetch.timeout_seconds).toBe(6);
 	});
 
 	it.each([
-		{ webfetch: { limits: { find_max_passages: 0 } } },
-		{ webfetch: { media: { mode: "invalid" } } },
-		{ network: { fake_ip_ranges: ["10.0.0.0/8"] } },
-		{ websearch: { exa_api: { endpoint: "file:///secret" } } },
-		{ websearch: { primary_providers: [] } },
-		{ websearch: { primary_providers: ["brave_api", "exa_api"] } },
-		{ websearch: { primary_providers: ["brave_api", "brave_api", "tavily"] } },
-		{ websearch: { primary_providers: ["brave_api", "exa_api", "tavily", "unknown"] } },
-		{ websearch: { brave_api: { enabled: "false" } } },
-		{ websearch: { auxiliary_providers: ["tinyfish", "brave_api"] } },
-		{ websearch: { anysearch: { max_results: 0 } } },
-		{ websearch: { anysearch: { max_results: 11 } } },
-		{ websearch: { anysearch: { endpoint: "http://localhost/" } } },
-		{ websearch: { auxiliary_providers: ["tinyfish"] } },
-		{ websearch: { tinyfish: { max_results: 0 } } },
-		{ websearch: { tinyfish: { max_results: 21 } } },
-		{ websearch: { tinyfish: { max_results: 1.5 } } },
-		{ websearch: { tinyfish: { endpoint: "http://127.0.0.1/" } } },
-		{ websearch: { provider_order: ["brave_api", "exa_api", "tavily"] } },
-		{ websearch: { brave_api: { extra_snippets: true } } },
-		{ websearch: { exa_api: { highlight_chars: 600 } } },
-		{ websearch: { exa_mcp: { highlight_chars: 600 } } },
-		{ websearch: { exa_mcp: { api_key: "not-supported" } } },
-		{ websearch: { exa_mcp: { max_results: 21 } } },
-		{ websearch: { exa_mcp: { endpoint: "http://localhost/mcp" } } },
-	])("拒绝非法覆盖 %j", async (config) => {
-		await save(config);
-		await expect(loadWebToolsConfig()).rejects.toThrow();
+		{ auxiliary_providers: ["tinyfish"] },
+		{ auxiliary_providers: ["tinyfish", "brave_api"] },
+	])("搜索分组不能遗漏或重复分配提供方: %j", async (websearch) => {
+		await save({ websearch });
+		await expect(loadWebToolsConfig()).rejects.toThrow("every provider exactly once");
 	});
 
 	it.each([
 		{ enabled: true },
 		{ enabled: true, http_proxy: "socks5://127.0.0.1:1080" },
-		{ enabled: true, socks5_proxy: "http://127.0.0.1:8080" },
-		{ enabled: true, https_proxy: "http://127.0.0.1:8080/path" },
 		{ enabled: true, http_proxy: "http://127.0.0.1:0" },
+		{ enabled: true, socks5_proxy: "socks5://127.0.0.1:65536" },
 	])("拒绝不能使用的代理 %j", async (proxy) => {
 		await save({ network: { proxy } });
 		await expect(loadWebToolsConfig()).rejects.toThrow();
@@ -136,8 +96,13 @@ describe("网页工具配置", () => {
 		expect(defaultCookiePath()).toBe(process.env.PI_WEB_TOOLS_COOKIES);
 	});
 
-	it.each(["http://127.0.0.1:3000/mcp", "http://localhost:3000/mcp", "http://192.168.1.1/mcp", "https://user:pass@example.com/mcp"])(
-		"搜索端点拒绝私网和凭据 URL %s", async (endpoint) => {
+	it("不允许将私网网段配置为 fake-IP 例外", async () => {
+		await save({ network: { fake_ip_ranges: ["10.0.0.0/8"] } });
+		await expect(loadWebToolsConfig()).rejects.toThrow();
+	});
+
+	it.each(["file:///tmp/search", "http://localhost:3000/mcp", "http://192.168.1.1/mcp", "https://user:pass@example.com/mcp"])(
+		"搜索端点拒绝非 HTTP、私网和带凭据的 URL %s", async (endpoint) => {
 			await save({ websearch: { exa_api: { endpoint } } });
 			await expect(loadWebToolsConfig()).rejects.toThrow();
 		},

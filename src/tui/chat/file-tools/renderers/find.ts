@@ -2,9 +2,10 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { formatToolCard } from "../../../components/tool-card.ts";
 import { joinParts } from "../../../components/text.ts";
-import { isFindDetails } from "../../../../harness/file-tools/find/guards.ts";
+import { Type, type Static } from "typebox";
+import { Check } from "typebox/value";
 import { formatSearchNavigation } from "../../../../harness/file-tools/shared/search-navigation.ts";
-import type { FindDetails } from "../../../../harness/file-tools/find/types.ts";
+import { findResultSchema } from "../../../../harness/file-tools/find/types.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
 import type { PartialTextRenderContext, TextRenderContext, ToolTextResult } from "./contracts.ts";
 import {
@@ -12,9 +13,15 @@ import {
 	fallbackTextResult,
 	formatFailureCard,
 	pathArgs,
+	scopeErrorsField,
 	stringArg,
 	textComponent,
 } from "./shared.ts";
+
+const findCard = Type.Object({
+	...Type.Pick(findResultSchema, ["status", "query", "paths", "glob", "matches", "stats", "total_matches", "truncated_by", "navigation"]).properties,
+	scope_errors: scopeErrorsField,
+});
 
 export function renderFindCall(
 	args: unknown,
@@ -64,12 +71,12 @@ function formatFindResult(
 	}
 	const failure = formatFailureCard("find", findTarget(args, cwd), result.details, args, expanded, theme);
 	if (failure !== undefined) return failure;
-	if (isFindDetails(result.details)) return formatFindDetails(result.details, expanded, theme);
+	if (Check(findCard, result.details)) return formatFindDetails(result.details, expanded, theme);
 	return fallbackTextResult(result, expanded, theme, 20);
 }
 
 function formatFindDetails(
-	details: FindDetails,
+	details: Static<typeof findCard>,
 	expanded: boolean,
 	theme: Pick<Theme, "fg" | "bold">,
 ): string {

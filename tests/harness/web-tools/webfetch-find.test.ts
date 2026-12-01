@@ -218,7 +218,7 @@ describe("webfetch find", () => {
 		const result = await executeWebFetch({ url: URL, find: "Image response" }, runtime(async () => ({
 			status: 200, statusText: "OK", headers: new Headers({ "content-type": "image/png" }),
 			body: {
-				getReader() { return { async read() { reads += 1; return { done: true }; }, async cancel() { cancelled += 1; } }; },
+				getReader() { return { async read() { reads += 1; return { done: true, value: undefined }; }, async cancel() { cancelled += 1; } }; },
 				async cancel() { cancelled += 1; },
 			},
 		})));

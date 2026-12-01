@@ -1,8 +1,8 @@
 import "./environment.ts";
 import { EventEmitter } from "node:events";
 import { applyAgentDirArg } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/cli/agent-dir-arg.js";
-import type { CliExtensions } from "../ssh/cli.ts";
-import { SSH_TARGET_SYNTAX } from "../ssh/target.ts";
+import type { CliExtensions } from "../remote-workspaces/cli/run.ts";
+import { remoteProtocols } from "../remote-workspaces/connections/registry.ts";
 
 export async function runPiCli(extensions: CliExtensions = {
 	load: async profile => (await import("../extensions/index.ts")).createHarnessExtensions(profile),
@@ -23,13 +23,16 @@ export async function runPiCli(extensions: CliExtensions = {
 	}
 	const { main, parseArgs } = await import("@earendil-works/pi-coding-agent");
 	const parsed = parseArgs(args);
-	if (parsed.help) console.log(`  --ssh ${SSH_TARGET_SYNTAX}   Use an OpenSSH host alias (paths relative to remote $HOME unless absolute)`);
+	if (parsed.help) {
+		for (const { name, cliSyntax, cliHelp } of remoteProtocols) console.log(`  --${name} ${cliSyntax}   ${cliHelp}`);
+	}
 	if (parsed.version || parsed.export) return main(args);
-	const ssh = parsed.unknownFlags.get("ssh");
-	if (ssh !== undefined && !parsed.help && parsed.listModels === undefined) {
+	for (const protocol of remoteProtocols) {
+		const value = parsed.unknownFlags.get(protocol.name);
+		if (value === undefined || parsed.help || parsed.listModels !== undefined) continue;
 		try {
-			const { runSshCli } = await import("../ssh/cli.ts");
-			await runSshCli(args, parsed, ssh, extensions);
+			const { runRemoteCli } = await import("../remote-workspaces/cli/run.ts");
+			await runRemoteCli(args, parsed, protocol.parseCli(value), extensions);
 		} catch (error) {
 			console.error(error instanceof Error ? error.message : error);
 			process.exitCode = 1;

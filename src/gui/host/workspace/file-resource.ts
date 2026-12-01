@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { isSshLocation } from "../../shared/workspace-location.ts";
+import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import type { PreviewSource } from "../../../harness/filesystem/contracts/native.ts";
 import { localWorktree } from "./worktree.ts";
 
@@ -51,7 +51,7 @@ export async function fileResourceResponse(resource: FileResource | null, reques
 	const changed = () => new Response("文件已变化，请刷新预览。", { status: 409 });
 	if (!resource) return changed();
 	let handle: Pick<PreviewSource, "read" | "close">;
-	if (isSshLocation(resource.cwd)) {
+	if (isRemoteLocation(resource.cwd)) {
 		handle = { read: readRemote, async close() {} };
 	} else {
 		const source = await localWorktree(resource.cwd).openPreview(resource.path, request.signal);

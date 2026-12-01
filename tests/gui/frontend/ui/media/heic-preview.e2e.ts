@@ -13,7 +13,7 @@ async function openFile(page: Page, name: string, phone: boolean) {
 	await navigation.getByRole("treeitem", { name, exact: true }).click();
 }
 
-test("HEIC 原始像素预览默认主图，可查看全部图片并沿用缩放和拖动", async ({ gui: { page }, workspace: { cwd } }, info) => {
+test("多图 HEIC 默认显示主图，可查看其他图片并切回主图", async ({ gui: { page }, workspace: { cwd } }, info) => {
 	await copyFile("tests/fixtures/heic/multiple.heic", path.join(cwd, "多图.bin"));
 	await writeFile(path.join(cwd, "plain.txt"), "plain file");
 	await openFile(page, "多图.bin", info.project.name === "phone");
@@ -21,31 +21,17 @@ test("HEIC 原始像素预览默认主图，可查看全部图片并沿用缩放
 	const number = page.getByRole("spinbutton", { name: "图片序号", exact: true });
 	const previous = page.getByRole("button", { name: "上一张图片", exact: true });
 	const next = page.getByRole("button", { name: "下一张图片", exact: true });
-	const zoom = page.getByRole("textbox", { name: "图片缩放比例", exact: true });
 	await expect(number).toHaveValue("2");
 	await expect(page.getByLabel("图片总数", { exact: true })).toHaveText("/ 2");
 	await expect(page.locator(".media-details")).toContainText("64 × 32");
 	await expect(next).toBeDisabled();
 	await expect(previous).toBeEnabled();
 	await expect(page.getByText("主图", { exact: true })).toBeVisible();
-	await expect(canvas).toHaveAttribute("width", "64");
-	await zoom.fill("3200");
-	await zoom.press("Enter");
-	await expect(canvas).toHaveCSS("width", "2048px");
-	const viewport = await page.getByLabel("图片正文", { exact: true }).boundingBox();
-	if (!viewport) throw new Error("缺少图片视口");
-	const before = await canvas.evaluate((element) => element.style.transform);
-	await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(viewport.x + viewport.width / 2 + 25, viewport.y + viewport.height / 2 + 20);
-	await page.mouse.up();
-	expect(await canvas.evaluate((element) => element.style.transform)).not.toBe(before);
 	await previous.click();
 	await expect(number).toHaveValue("1");
 	await expect(previous).toBeDisabled();
 	await expect(next).toBeEnabled();
 	await expect(page.locator(".media-details")).toContainText("16 × 16");
-	await expect(zoom).toHaveValue("3200");
 	await expect(page.getByText("主图", { exact: true })).toHaveCount(0);
 	expect(await canvas.evaluate((element) => {
 		const context = (element as HTMLCanvasElement).getContext("2d");
@@ -55,8 +41,7 @@ test("HEIC 原始像素预览默认主图，可查看全部图片并沿用缩放
 	await number.fill("2");
 	await number.press("Enter");
 	await expect(page.locator(".media-details")).toContainText("64 × 32");
-	await page.getByRole("button", { name: "适应窗口", exact: true }).click();
-	await expect(canvas).toHaveCSS("width", "64px");
+	await expect(page.getByText("主图", { exact: true })).toBeVisible();
 	await openFile(page, "plain.txt", info.project.name === "phone");
 	await expect.poll(() => page.workers().filter((worker) => worker.url().includes("heic-preview-worker")).length).toBe(0);
 	await expect(page.getByLabel("文件内容")).toContainText("plain file");

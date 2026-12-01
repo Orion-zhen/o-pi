@@ -12,7 +12,7 @@ export function formatFooter(snapshot: TuiSnapshot, config: TuiFooterConfig, wid
 	const safeWidth = Math.max(1, Math.floor(width));
 	const segments = safeWidth >= NARROW_WIDTH ? config.segments : config.narrow_segments;
 	const separator = theme.fg("dim", " · ");
-	const workspace = theme.fg(config.style.workspace_color, truncateMiddle(formatWorkspace(snapshot.cwd, snapshot.sshHost), safeWidth > NARROW_WIDTH ? 40 : 22));
+	const workspace = theme.fg(config.style.workspace_color, truncateMiddle(formatWorkspace(snapshot.cwd, snapshot.remoteHost), safeWidth > NARROW_WIDTH ? 40 : 22));
 	const git = snapshot.git ? theme.fg(config.style.git_color, `${tuiIcon("git")} ${snapshot.git}`) : undefined;
 	const context = snapshot.context !== undefined && snapshot.context.percent !== null ? formatContext(snapshot, theme) : undefined;
 	const cost = snapshot.costUsd !== undefined || snapshot.usingSubscription

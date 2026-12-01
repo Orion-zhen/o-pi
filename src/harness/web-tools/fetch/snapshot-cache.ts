@@ -15,8 +15,6 @@ export class SnapshotCache {
 	private readonly entries = new Map<string, Snapshot>();
 	private totalBytes = 0;
 
-	constructor(private readonly now: () => number = () => Date.now()) {}
-
 	get(key: string): WebFetchPage | undefined {
 		const resource = this.getResource(key);
 		return resource !== undefined && "text" in resource ? resource : undefined;
@@ -44,7 +42,7 @@ export class SnapshotCache {
 	}
 
 	private getResource(key: string): CachedResource | undefined {
-		const now = this.now();
+		const now = Date.now();
 		for (const [key, entry] of this.entries) {
 			if (now - entry.createdAt > DEFAULT_TTL_MS) this.remove(key, entry);
 		}
@@ -59,12 +57,11 @@ export class SnapshotCache {
 		if (sizeBytes > DEFAULT_MAX_BYTES) return false;
 		const existing = this.entries.get(key);
 		if (existing !== undefined) this.remove(key, existing);
-		this.entries.set(key, { resource, createdAt: this.now(), sizeBytes });
+		this.entries.set(key, { resource, createdAt: Date.now(), sizeBytes });
 		this.totalBytes += sizeBytes;
-		while (this.entries.size > DEFAULT_MAX_ENTRIES || this.totalBytes > DEFAULT_MAX_BYTES) {
-			const first = this.entries.entries().next().value;
-			if (first === undefined) break;
-			this.remove(...first);
+		for (const [oldestKey, entry] of this.entries) {
+			if (this.entries.size <= DEFAULT_MAX_ENTRIES && this.totalBytes <= DEFAULT_MAX_BYTES) break;
+			this.remove(oldestKey, entry);
 		}
 		return true;
 	}

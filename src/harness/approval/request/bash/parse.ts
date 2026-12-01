@@ -1,5 +1,5 @@
-import type { ApprovalUnit, ShellApprovalRequest, ShellPipeline } from "../../types.ts";
-import { normalizeTargetPath } from "../path.ts";
+import type { ShellUnit, ShellApprovalRequest, ShellPipeline } from "../../types.ts";
+import { rulePath } from "../path.ts";
 import { analyzeBashScript, type BashRuntime } from "./analysis.ts";
 import { hasStartupHooks } from "./startup.ts";
 import { normalizeSource } from "./syntax.ts";
@@ -13,14 +13,14 @@ interface BashExecutionInput {
 export async function buildBashApprovalRequest(command: string, { cwd: workdir, command: script, env }: BashExecutionInput,
 	{ runtime, askpass = false, signal }: { runtime: BashRuntime; askpass?: boolean; signal?: AbortSignal | undefined },
 ): Promise<ShellApprovalRequest> {
-	const cwd = normalizeTargetPath(".", workdir, runtime.pathApi);
+	const cwd = rulePath(workdir, runtime.pathApi);
 	const used = new Map<string, string | null>();
 	const unknownStartup = hasStartupHooks(env);
 	const startup = unknownStartup ? undefined : { env, used };
 	const pipelines: ShellPipeline[] = [];
-	const units: ApprovalUnit[] = [];
+	const units: ShellUnit[] = [];
 	async function inspect(source: string, requireOpaque: boolean) {
-		const parsedUnits: ApprovalUnit[] = [];
+		const parsedUnits: ShellUnit[] = [];
 		const inspectSudo = source === script && askpass;
 		const parsed = await analyzeBashScript(source, cwd, { units: parsedUnits, pipelines, signal }, startup, inspectSudo, runtime);
 		const opaque = !parsed || requireOpaque;

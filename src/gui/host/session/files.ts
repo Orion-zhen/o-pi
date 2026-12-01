@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createWorkspaceManager, isSshHistoryDir, storedWorkspace, type WorkspaceLocation } from "../workspace/location.ts";
+import { createWorkspaceManager, isRemoteHistoryDir, storedWorkspace, type WorkspaceLocation } from "../workspace/location.ts";
 import { exportDirectoryPrefix } from "../../../harness/storage/paths.ts";
 import { retainStoragePath } from "../../../harness/storage/active.ts";
 import { replaceConfigFile } from "../../../harness/config/file.ts";
@@ -46,7 +46,7 @@ async function importWorkspace(sdkCwd: string, current: WorkspaceLocation): Prom
 		throw error;
 	}
 	const cwd = path.resolve(sdkCwd);
-	return { cwd: isSshHistoryDir(cwd) ? storedWorkspace(cwd) : cwd, sdkCwd };
+	return { cwd: isRemoteHistoryDir(cwd) ? storedWorkspace(cwd) : cwd, sdkCwd };
 }
 
 export async function importSession(content: string, current: WorkspaceLocation): Promise<SessionManager> {

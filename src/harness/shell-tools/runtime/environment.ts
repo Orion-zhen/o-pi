@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
 
+import { skipNativeIoError } from "../../filesystem/kernel/native-error.ts";
 import type { ShellToolsConfig } from "./config.ts";
 
 export interface ShellSessionMetadata {
@@ -75,6 +76,6 @@ export async function resolvePythonVirtualEnvironment(cwd: string, configuredPat
 			if (!(await stat(interpreter)).isFile()) continue;
 			await access(interpreter, constants.X_OK);
 			return root;
-		} catch { /* 候选不可用，继续检查下一项。 */ }
+		} catch (error) { skipNativeIoError(error); }
 	}
 }

@@ -37,7 +37,7 @@ interface Candidate {
 	title?: string;
 }
 
-type QualityFor = (root: Element) => ContentQuality;
+type ScoredRoot = Pick<Candidate, "root" | "quality">;
 
 const SEMANTIC_SELECTOR = 'main, [role="main"], article, [itemprop="articleBody"]';
 const OUTPUT_NOISE_SELECTORS = [
@@ -90,36 +90,27 @@ export function selectHtmlContent(
 	primaryTitle?: string,
 	documentTitle?: string,
 ): HtmlContentSelection {
-	const semanticRoots = [...document.querySelectorAll(SEMANTIC_SELECTOR)];
-	const qualityCache = new WeakMap<Element, ContentQuality>();
-	const qualityFor: QualityFor = (root) => {
-		const cached = qualityCache.get(root);
-		if (cached !== undefined) return cached;
-		const quality = analyzeQuality(root, primaryTitle);
-		qualityCache.set(root, quality);
-		return quality;
-	};
-	const readability = readabilityCandidate(document, options, primaryTitle, documentTitle, semanticRoots, qualityFor);
+	const semanticRoots = [...document.querySelectorAll(SEMANTIC_SELECTOR)].map((root) => ({ root, quality: analyzeQuality(root, primaryTitle) }));
+	const readability = readabilityCandidate(document, options, primaryTitle, documentTitle, semanticRoots);
 	if (readability !== undefined && passesQuality(readability.quality, "readability")) {
 		return { preferred: finishSelection(readability) };
 	}
 
-	const semantic = bestSemanticCandidate(semanticRoots, qualityFor);
+	const semantic = bestSemanticCandidate(semanticRoots);
 	if (semantic !== undefined) {
 		return { preferred: finishSelection(semantic) };
 	}
 
-	const quality = qualityFor(document.body);
+	const quality = analyzeQuality(document.body, primaryTitle);
 	return {
 		body: finishSelection(candidateFromElement("body", document.body, quality)),
 		bodyPassesQuality: passesQuality(quality, "body"),
 	};
 }
 
-function readabilityInputRoot(document: Document, semanticRoots: readonly Element[], qualityFor: QualityFor): Element {
+function readabilityInputRoot(document: Document, semanticRoots: readonly ScoredRoot[]): Element {
 	let best: { root: Element; score: number } | undefined;
-	for (const root of semanticRoots) {
-		const quality = qualityFor(root);
+	for (const { root, quality } of semanticRoots) {
 		if (!quality.hasPrimaryTitle) continue;
 		const score = qualityScore(quality);
 		if (best === undefined || score > best.score) best = { root, score };
@@ -155,12 +146,11 @@ function readabilityCandidate(
 	options: HtmlReadabilityOptions,
 	primaryTitle: string | undefined,
 	documentTitle: string | undefined,
-	semanticRoots: readonly Element[],
-	qualityFor: QualityFor,
+	semanticRoots: readonly ScoredRoot[],
 ): Candidate | undefined {
 	const readabilityDocument = syntheticReadabilityDocument(
 		document,
-		readabilityInputRoot(document, semanticRoots, qualityFor),
+		readabilityInputRoot(document, semanticRoots),
 		documentTitle,
 	);
 	if (!isProbablyReaderable(readabilityDocument)) return undefined;
@@ -172,7 +162,7 @@ function readabilityCandidate(
 	if (!readable?.content?.hasChildNodes()) return undefined;
 	const root = readable.content;
 	const quality = analyzeQuality(root, primaryTitle);
-	if (isDilutedByFocusedSemanticRoot(semanticRoots, quality, primaryTitle, qualityFor)) return undefined;
+	if (isDilutedByFocusedSemanticRoot(semanticRoots, quality, primaryTitle)) return undefined;
 	const title = normalizeText(readable.title);
 	return {
 		source: "readability",
@@ -183,24 +173,21 @@ function readabilityCandidate(
 }
 
 function isDilutedByFocusedSemanticRoot(
-	semanticRoots: readonly Element[],
+	semanticRoots: readonly ScoredRoot[],
 	readability: ContentQuality,
 	primaryTitle: string | undefined,
-	qualityFor: QualityFor,
 ): boolean {
 	if (primaryTitle === undefined) return false;
-	for (const root of semanticRoots) {
-		const quality = qualityFor(root);
+	for (const { quality } of semanticRoots) {
 		if (!quality.hasPrimaryTitle || quality.mediaCount === 0) continue;
 		if (readability.textLength > Math.max(quality.textLength * 4, quality.textLength + 400)) return true;
 	}
 	return false;
 }
 
-function bestSemanticCandidate(semanticRoots: readonly Element[], qualityFor: QualityFor): Candidate | undefined {
+function bestSemanticCandidate(semanticRoots: readonly ScoredRoot[]): Candidate | undefined {
 	let best: { candidate: Candidate; score: number } | undefined;
-	for (const root of semanticRoots) {
-		const quality = qualityFor(root);
+	for (const { root, quality } of semanticRoots) {
 		if (!passesQuality(quality, "semantic")) continue;
 		const candidate = candidateFromElement("semantic", root, quality);
 		const score = qualityScore(quality);

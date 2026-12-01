@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs";
 import path from "node:path";
-import { sshHistoryRoot } from "../workspace/location.ts";
+import { remoteHistoryRoots } from "../workspace/location.ts";
 import { getSessionsDir } from "../../../harness/storage/sdk-paths.ts";
 
 const missing = (error: unknown) => error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
@@ -54,30 +54,32 @@ export function watchSessionDirectory(changed: (directory: string | null) => voi
 			syncDirectories();
 		} catch (error) { stopRoot(); if (!missing(error)) throw error; }
 	}
-	const sshRoot = sshHistoryRoot();
-	let sshWatcher: FSWatcher | undefined;
-	function connectSsh() {
-		sshWatcher?.close();
+	const remoteRoots = remoteHistoryRoots();
+	const remoteWatchers = new Map<string, FSWatcher>();
+	function connectRemote(root: string) {
+		remoteWatchers.get(root)?.close();
+		remoteWatchers.delete(root);
 		try {
-			sshWatcher = watch(sshRoot, { recursive: true, persistent: false }, (event, name) => {
+			const watcher = watch(root, { recursive: true, persistent: false }, (event, name) => {
 				if (closed) return;
 				if (!name || event === "rename" && name.split(path.sep).length <= 2) changed(null);
-				else if (name.endsWith(".jsonl")) changed(path.dirname(path.join(sshRoot, name)));
+				else if (name.endsWith(".jsonl")) changed(path.dirname(path.join(root, name)));
 			});
-			sshWatcher.on("error", reportError);
+			watcher.on("error", reportError);
+			remoteWatchers.set(root, watcher);
 		} catch (error) { if (!missing(error)) throw error; }
 	}
 	const parentWatcher = watch(parent, { persistent: false }, (_event, name) => {
-		if (closed || name !== null && name !== path.basename(root) && name !== path.basename(sshRoot)) return;
+		if (closed || name !== null && name !== path.basename(root) && !remoteRoots.some(dir => name === path.basename(dir))) return;
 		try {
 			if (!name || name === path.basename(root)) connectRoot();
-			if (!name || name === path.basename(sshRoot)) connectSsh();
+			for (const dir of remoteRoots) if (!name || name === path.basename(dir)) connectRemote(dir);
 		}
 		catch (error) { reportError(error); }
 		changed(null);
 	});
 	parentWatcher.on("error", reportError);
-	const close = () => { closed = true; sshWatcher?.close(); parentWatcher.close(); stopRoot(); };
-	try { connectRoot(); connectSsh(); } catch (error) { close(); throw error; }
+	const close = () => { closed = true; for (const watcher of remoteWatchers.values()) watcher.close(); parentWatcher.close(); stopRoot(); };
+	try { connectRoot(); remoteRoots.forEach(connectRemote); } catch (error) { close(); throw error; }
 	return close;
 }

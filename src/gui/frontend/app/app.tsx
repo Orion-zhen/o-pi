@@ -29,6 +29,7 @@ import { SessionInspector } from "./session-inspector.tsx";
 import { SessionActions } from "@/features/sessions/session-actions.tsx";
 import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import { SessionHeading } from "@/features/sessions/session-heading.tsx";
+import { locationProtocol } from "../../../harness/remote-workspaces/connections/target.ts";
 import { useGui } from "./use-gui.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { StartupEntranceContext, type StartupRegion } from "./welcome/startup-entrance.tsx";
@@ -106,7 +107,8 @@ export function App() {
 	if (status === "restarted") return <main className="session-placeholder">
 		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
 	</main>;
-	const state = !connection.connected ? connectionLabels[status] : offline ? "SSH 未连接" : snapshot?.sshDisconnected ? "SSH 已断开" : dialogCount ? "等待操作" : startupError !== null ? "启动失败" : !snapshot ? placeholder : snapshot.compacting ? "正在压缩上下文" : snapshot.running ? "运行中" : "就绪";
+	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
+	const state = !connection.connected ? connectionLabels[status] : offline ? `${protocol} 未连接` : snapshot?.remoteDisconnected ? `${protocol} 已断开` : dialogCount ? "等待操作" : startupError !== null ? "启动失败" : !snapshot ? placeholder : snapshot.compacting ? "正在压缩上下文" : snapshot.running ? "运行中" : "就绪";
 	const active = state === "正在加载" || state === "运行中" || state === "正在压缩上下文";
 	return (
 		<NotificationErrorContext value={gui.notifications.reportError}><GuiQueryContext value={config.query}><TooltipProvider delayDuration={350}>
@@ -151,7 +153,7 @@ export function App() {
 									<RefreshCw />
 								</IconButton>
 							)}
-							{connection.connected && snapshot?.sshDisconnected && <IconButton label="重新连接 SSH" disabled={!snapshot.canChangeSession}
+							{connection.connected && snapshot?.remoteDisconnected && <IconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
 								onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></IconButton>}
 							{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} send={session.send} canSubmit={navigation.canSubmit}
 								canCopySession={gui.canCopySession} setPanel={panels.setPanel} notifications={gui.notifications} />
@@ -202,10 +204,10 @@ export function App() {
 						</Button></Fade>}
 						</AnimatePresence>
 						</div>
-						{offline && <Feedback variant="banner" tone="warning" message={`SSH 未连接，当前仅可查看已保存的历史。${offline.connectionError}`}>
+						{offline && <Feedback variant="banner" tone="warning" message={`${protocol} 未连接，当前仅可查看已保存的历史。${offline.connectionError}`}>
 							<Button variant="outline" size="sm" disabled={!connection.connected || connection.navigating} onClick={() => {
 								void navigation.globalSend({ action: "workspace", path: navigation.cwd }).catch(navigation.setError);
-							}}>重新连接 SSH</Button>
+							}}>重新连接 {protocol}</Button>
 						</Feedback>}
 						{contentSession?.state === "ready" && <RegionBoundary scope="composer" key={contentSession.target.id}><Composer {...startup.composer}
 							gui={{ connected: connection.connected, canSubmit: navigation.canSubmit, workspaceMissing: navigation.workspaceMissing, setPanel: panels.setPanel, editor: editor.input, views: editor.views }}

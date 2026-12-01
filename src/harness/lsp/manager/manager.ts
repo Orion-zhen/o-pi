@@ -21,9 +21,7 @@ import type {
 	LspStatus,
 } from "../types.ts";
 
-export type { LspCodeAnalysisInput } from "../analysis/code-analysis.ts";
-
-export interface LspCodeAnalysisPreparationInput {
+interface LspCodeAnalysisPreparationInput {
 	readonly root: string;
 	readonly paths: readonly string[];
 	readonly signal?: AbortSignal;
@@ -34,7 +32,7 @@ export class LspManager {
 	private readonly runtime: LspManagerRuntime;
 	constructor(site?: LspSite) { this.runtime = new LspManagerRuntime(site); }
 
-	status(root = process.cwd()): Promise<LspStatus> {
+	status(root: string): Promise<LspStatus> {
 		return this.runtime.status(root);
 	}
 
@@ -66,11 +64,12 @@ export class LspManager {
 	async beforeMutation({ workspaceRoot, filePath }: Pick<LspMutationInput, "workspaceRoot" | "filePath">): Promise<LspMutationBaseline | undefined> {
 		const workspace = await this.runtime.workspace(workspaceRoot);
 		if (!workspace?.config.diagnostics.enabled) return undefined;
-		const source = workspace.sourceForFile(filePath);
-		if (source === undefined) return undefined;
+		const serverId = workspace.routeForFile(filePath)?.server.id;
+		if (serverId === undefined) return undefined;
 		return {
-			file: workspace.diagnostics.snapshot(source, pathToFileUri(filePath)),
-			related: workspace.diagnostics.recent(source, 32),
+			serverId,
+			file: workspace.diagnostics.snapshot(serverId, pathToFileUri(filePath)),
+			related: workspace.diagnostics.recent(serverId, 32),
 		};
 	}
 
@@ -111,9 +110,9 @@ export class LspManager {
 		if (route === undefined) return undefined;
 		const requests = new AnalysisRequests(input.signal, workspace.config.request_timeout_ms);
 		try {
-			const result = await requests.run(async () => {
+			const result = await requests.run(async (signal) => {
 				const client = workspace.client(route.server);
-				const symbols = await client.documentSymbols(lspDocument(input.filePath, input.content, route.languageId), requests.options);
+				const symbols = await client.documentSymbols(lspDocument(input.filePath, input.content, route.languageId), signal);
 				return symbols.status === "ok" ? analyzeLspDocument({
 					path: path.relative(input.workspaceRoot, input.filePath).split(path.sep).join("/"), filePath: input.filePath,
 				}, new SourceIndex(input.content), symbols.value) : undefined;

@@ -1,4 +1,3 @@
-import type { Dispatcher } from "undici";
 import type { WebFetchFailureDetails } from "../core/types.ts";
 
 export interface ValidatedUrl {
@@ -44,7 +43,7 @@ export interface WebHttpBody {
 }
 
 export interface WebHttpBodyReader {
-	read(): Promise<{ done: boolean; value?: Uint8Array }>;
+	read(): Promise<ReadableStreamReadResult<Uint8Array>>;
 	cancel(): Promise<void>;
 }
 
@@ -52,7 +51,6 @@ export interface WebHttpBodyReader {
 export interface WebHttpRequestInit {
 	method: "GET" | "POST" | "DELETE";
 	redirect: "manual";
-	dispatcher: Dispatcher;
 	signal: AbortSignal;
 	headers: Record<string, string>;
 	body?: string;

@@ -27,12 +27,11 @@ export function parseSkillFile(raw: string, fallbackName: string): ParsedSkillFi
 	return { name, description, body, disableModelInvocation: frontmatter["disable-model-invocation"] === true };
 }
 
-function parseSkillFrontmatter(raw: string): { frontmatter: Record<string, unknown>; body: string } {
+function parseSkillFrontmatter(raw: string) {
 	try {
-		const parsed = parseFrontmatter(raw);
-		return { frontmatter: parsed.frontmatter, body: parsed.body.trim() };
+		return parseFrontmatter(raw);
 	} catch (error) {
-		const message = error instanceof Error ? error.message : "invalid frontmatter";
+		const message = error instanceof Error ? error.message : String(error);
 		throw new SkillFrontmatterError(`failed to parse skill frontmatter: ${message}`);
 	}
 }
@@ -43,8 +42,7 @@ function stringField(fields: Record<string, unknown>, key: string): string | und
 }
 
 export function isValidSkillName(name: string): boolean {
-	return name.length >= 1
-		&& name.length <= 64
+	return name.length <= 64
 		&& /^[a-z0-9-]+$/.test(name)
 		&& !name.startsWith("-")
 		&& !name.endsWith("-")

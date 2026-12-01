@@ -3,7 +3,7 @@ import { DENY_WITH_INSTRUCTION, type ApprovalVariable } from "./dialog-types.ts"
 import { answerForChoice, type ApprovalAnswer, type ApprovalDialogOptions } from "./runtime/interaction.ts";
 import type { ShellFactEvaluation } from "./rules/shell-facts.ts";
 import { stripTerminalSequences } from "../presentation/terminal-text.ts";
-import type { ApprovalDecision, ApprovalRequest, ApprovalUnit, ShellApprovalRequest, SingleTargetRequest, TargetApprovalDetails } from "./types.ts";
+import type { ApprovalDecision, ApprovalRequest, ApprovalUnit, ShellApprovalRequest, SingleTargetRequest } from "./types.ts";
 
 type AskDecision = Extract<ApprovalDecision, { kind: "ask" }>;
 export type ApprovalLineStyle = "text" | "dim" | "added" | "removed" | "warning";
@@ -65,7 +65,7 @@ export function buildApprovalContent(request: ApprovalRequest, decision: AskDeci
 	];
 }
 
-export function targetApprovalDetails(request: SingleTargetRequest): TargetApprovalDetails {
+export function targetApprovalDetails(request: SingleTargetRequest) {
 	const cwd = approvalText(request.cwd);
 	if (request.tool === "webfetch") return { tool: request.tool, cwd, detail: request.detail };
 	const path = approvalText(request.detail.path);
@@ -74,7 +74,7 @@ export function targetApprovalDetails(request: SingleTargetRequest): TargetAppro
 }
 
 export function approvalItemReason({ unit, reason }: AskDecision["items"][number]): string {
-	return approvalText(unit.analysisNote ? `${reason} ${unit.analysisNote}` : reason);
+	return approvalText("analysisNote" in unit && unit.analysisNote ? `${reason} ${unit.analysisNote}` : reason);
 }
 
 const sensitiveName = /TOKEN|SECRET|PASS(?:WORD|WD)?|CREDENTIAL|AUTH|(?:API|PRIVATE|ACCESS)_?KEY/iu;
@@ -89,7 +89,7 @@ export function hasSensitiveEnvironment(request: ShellApprovalRequest): boolean 
 
 export function approvalTarget(request: ShellApprovalRequest, unit: ApprovalUnit, reveal = false): string {
 	// 嵌套脚本可能来自启动变量，隐藏时只展示原始输入。
-	if (!reveal && hasSensitiveEnvironment(request)) return approvalText(unit.source ?? request.detail.command);
+	if (!reveal && hasSensitiveEnvironment(request)) return approvalText("source" in unit ? unit.source : request.detail.command);
 	return approvalText(unit.target.kind === "path-suffix" ? `<unknown-dir>/${unit.target.value}` : unit.target.value);
 }
 

@@ -6,18 +6,17 @@ import type {
 import type { DirectoryRef, ExistingRef } from "../contracts/path.ts";
 import { fsFailure, fsSuccess, type FsOperationContext, type FsResult } from "../contracts/result.ts";
 import { mapNativeError } from "../kernel/native-error.ts";
-import type { WorkspaceNamespaceBridge } from "../kernel/namespace.ts";
+import type { WorkspaceNamespace } from "../kernel/namespace.ts";
 import type { NativeFileSystem } from "../contracts/native.ts";
 import type { VisibilityOperations } from "../contracts/visibility.ts";
 import { DIRECTORY_ENTRY_CONCURRENCY } from "./concurrency.ts";
-import { compareLogicalPath } from "./path-order.ts";
 import { nativeIdentity } from "./ref.ts";
 
 /** Metadata and non-recursive enumeration over guarded refs. */
 export class WorkspaceMetadataService implements MetadataOperations {
 	constructor(
 		private readonly native: NativeFileSystem,
-		private readonly bridge: WorkspaceNamespaceBridge,
+		private readonly bridge: WorkspaceNamespace,
 		private readonly visibility: VisibilityOperations,
 		private readonly context: FsOperationContext,
 	) {}
@@ -50,9 +49,8 @@ export class WorkspaceMetadataService implements MetadataOperations {
 		if (!preparedVisibility.ok) return preparedVisibility;
 
 		const entries: DirectoryEntry[] = [];
-		const sorted = [...nativeEntries].sort((left, right) => compareLogicalPath(left.name, right.name));
-		for (let start = 0; start < sorted.length; start += DIRECTORY_ENTRY_CONCURRENCY) {
-			const batch = sorted.slice(start, start + DIRECTORY_ENTRY_CONCURRENCY);
+		for (let start = 0; start < nativeEntries.length; start += DIRECTORY_ENTRY_CONCURRENCY) {
+			const batch = nativeEntries.slice(start, start + DIRECTORY_ENTRY_CONCURRENCY);
 			const children = await Promise.all(batch.map(async (entry) => ({
 				entry,
 				resolved: await this.bridge.resolveChild(directory, entry.name),

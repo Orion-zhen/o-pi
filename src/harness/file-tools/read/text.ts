@@ -1,7 +1,7 @@
-import type { TextContent, TextSlice } from "../../filesystem/contracts/content.ts";
+import type { TextContent } from "../../filesystem/contracts/content.ts";
 import type { FileRef } from "../../filesystem/contracts/path.ts";
-import { sliceTextByLineRange } from "../../filesystem/services/text.ts";
-import { fail, isFailed, mapFsError, type ToolOutcome } from "../shared/result.ts";
+import { sliceText, type TextSlice } from "./slice.ts";
+import { fail, isFailed, type ToolOutcome } from "../shared/result.ts";
 import type { ReadCommandContext } from "./command.ts";
 import { formatReadSegment, formatReadStructureContext } from "./presenter.ts";
 import { formatReadRanges, type ReadRange, type ResolvedReadRange } from "../../read-ranges/index.ts";
@@ -29,17 +29,16 @@ export async function readTextRanges(
 			continuation = { lines: formatReadRanges(ranges.slice(index)) };
 			break;
 		}
-		const options = { startLine: range.start, endLine: range.end, maxBytes, maxLines: remainingLines, path: file.displayPath };
-		const initial = sliceTextByLineRange(content, options);
-		if (!initial.ok) {
+		const initial = sliceText(content.text, range, remainingLines, maxBytes);
+		if (!initial) {
 			// 前面的片段已消耗预算，下一整行留给后续调用，而不是丢弃已有结果。
-			if (initial.error.code === "too-large" && segments.length > 0) {
+			if (segments.length > 0) {
 				continuation = { lines: formatReadRanges(ranges.slice(index)) };
 				break;
 			}
-			return mapFsError(initial.error, { notFound: "file" });
+			return fail("OUTPUT_LIMIT_EXCEEDED", "A single line exceeds the output limit.", { path: file.displayPath });
 		}
-		let slice = initial.value;
+		let slice = initial;
 		let structure: ReadStructureContext | undefined;
 		let structureText: string | undefined;
 		while (true) {
@@ -49,20 +48,17 @@ export async function readTextRanges(
 			if (structureText === undefined) break;
 			const bytes = Buffer.byteLength(`${structureText}\n`);
 			const reserved = bytes < maxBytes
-				? sliceTextByLineRange(content, {
-					...options, maxBytes: maxBytes - bytes,
-					maxLines: slice.endLine - slice.startLine + 1,
-				})
+				? sliceText(content.text, range, slice.endLine - slice.startLine + 1, maxBytes - bytes)
 				: undefined;
-			if (!reserved?.ok) {
+			if (!reserved) {
 				structure = undefined;
 				structureText = undefined;
-				slice = initial.value;
+				slice = initial;
 				break;
 			}
 			// 正文只会缩短，直到导航与最终切片一致。
-			const unchanged = reserved.value.endLine === slice.endLine;
-			slice = reserved.value;
+			const unchanged = reserved.endLine === slice.endLine;
+			slice = reserved;
 			if (unchanged) break;
 		}
 		segments.push({
@@ -73,8 +69,8 @@ export async function readTextRanges(
 		});
 		remainingBytes -= wrapperBytes + Buffer.byteLength(slice.content) + (structureText === undefined ? 0 : Buffer.byteLength(`${structureText}\n`));
 		remainingLines -= slice.endLine - slice.startLine + 1;
-		if (slice.continuation !== undefined) {
-			continuation = { lines: formatReadRanges(remainingRanges(ranges, index, slice.continuation.startLine)) };
+		if (slice.truncated) {
+			continuation = { lines: formatReadRanges(remainingRanges(ranges, index, slice.endLine + 1)) };
 			break;
 		}
 	}
@@ -105,13 +101,12 @@ async function structureContext(
 ): Promise<ReadStructureContext | undefined> {
 	if (!partial && !slice.truncated) return undefined;
 	try {
-		return await context.structure?.context({
+		return await context.structure.context({
 			file,
 			content: content.text,
 			startLine: slice.startLine,
 			endLine: slice.endLine,
 			partial,
-			truncated: slice.truncated,
 			signal: context.operation.signal,
 		});
 	} catch {

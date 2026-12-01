@@ -50,8 +50,7 @@ function literalNodeText(node: SyntaxNode): string | undefined {
 
 /** Tree-sitter 会把单词中间的续行拆成相邻 word，这里恢复实际的参数边界。 */
 export function commandWords(node: SyntaxNode): Array<{ node: SyntaxNode; source: string; literal: string | undefined }> {
-	const name = node.childForFieldName("name");
-	const nodes = [...(name === null ? [] : [name]), ...node.childrenForFieldName("argument")];
+	const nodes = [requiredField(node, "name"), ...node.childrenForFieldName("argument")];
 	const words: Array<{ node: SyntaxNode; source: string; literal: string | undefined }> = [];
 	let end: number | undefined;
 	for (const child of nodes) {

@@ -3,27 +3,22 @@ import type { LspMutationBaseline as DiagnosticSnapshot, LspDiagnosticsSummary a
 
 /** 所有文件 mutation 共用的尽力而为诊断生命周期。 */
 export interface MutationDiagnosticsSource {
-	beforeMutation(input: {
-		readonly target: TargetRef;
-		readonly signal: AbortSignal;
-	}): Promise<DiagnosticSnapshot | undefined>;
+	beforeMutation(target: TargetRef): Promise<DiagnosticSnapshot | undefined>;
 	afterMutation(input: {
 		readonly target: TargetRef;
 		readonly content: string;
 		readonly created: boolean;
 		readonly changedRanges?: readonly MutationLineRange[];
 		readonly baseline?: DiagnosticSnapshot;
-		readonly signal: AbortSignal;
 	}): Promise<DiagnosticsSummary | undefined>;
 }
 
 export async function captureMutationDiagnostics(
 	source: MutationDiagnosticsSource | undefined,
 	target: TargetRef,
-	signal: AbortSignal,
 ): Promise<DiagnosticSnapshot | undefined> {
 	try {
-		return await source?.beforeMutation({ target, signal });
+		return await source?.beforeMutation(target);
 	} catch {
 		return undefined;
 	}

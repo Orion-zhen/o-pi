@@ -10,14 +10,13 @@ import { resolvePythonVirtualEnvironment } from "../harness/shell-tools/runtime/
 import { worktreeGit } from "../harness/git-worktree/command.ts";
 import { findLspExecutable } from "../harness/lsp/executable.ts";
 import { projectPromptTemplates } from "../harness/prompt-resources/discovery.ts";
-import type { ProjectText } from "../harness/project-resources/text.ts";
 import { projectAgentFiles } from "../harness/subagent/definitions.ts";
 import { resolveAgentCwd } from "../harness/subagent/cwd.ts";
 import { writeAgentResult } from "../harness/subagent/persist.ts";
 import { workspacePromptFiles } from "../harness/system-prompt/project-context.ts";
 import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
 import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tool-defaults/project.ts";
-import type { Request, Value } from "../harness/ssh/protocol.ts";
+import type { Request, Value } from "../harness/remote-workspaces/protocol.ts";
 import { workspaceMcp } from "./mcp.ts";
 import { workspaceFiles } from "./file-service.ts";
 import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
@@ -29,7 +28,7 @@ import { hasRemoteTrustResources } from "./trust.ts";
 
 export function openWorkspace(input: string): BoundWorkspace {
 	const homeDirectory = process.platform === "win32" ? homedir() : process.env.HOME;
-	if (homeDirectory === undefined || !isFullyQualifiedPath(homeDirectory, path)) throw new Error("SSH workspace requires an absolute HOME");
+	if (homeDirectory === undefined || !isFullyQualifiedPath(homeDirectory, path)) throw new Error("Remote workspace requires an absolute HOME");
 	const bashPath = process.platform === "win32" ? undefined : resolveBashExecutable();
 	// 不用 path.join 或 resolve，以免在解析符号链接前折叠 ..。
 	const fromHome = input === "~" || input.startsWith("~") && hasPathSeparator(input.slice(1, 2), path) ? input.slice(2) : input;
@@ -43,7 +42,7 @@ export function openWorkspace(input: string): BoundWorkspace {
 
 	const handle = async (request: Request, signal: AbortSignal, reply: Reply): Promise<Value | void> => {
 		const { output, json, update } = reply;
-		async function resources(entries: AsyncIterable<ProjectText | string>) {
+		async function records(entries: AsyncIterable<unknown>) {
 			for await (const entry of entries) {
 				signal.throwIfAborted();
 				await json(entry);
@@ -60,10 +59,10 @@ export function openWorkspace(input: string): BoundWorkspace {
 				if (!Array.isArray(tools) || !tools.every(name => typeof name === "string")) throw new Error("Invalid tool selection");
 				return json(await saveProjectToolDefaults(root, tools, signal));
 			}
-			case "project-prompt": return resources(workspacePromptFiles(root, request[1]));
-			case "skill-headers": return resources(projectSkillHeaders(root));
-			case "prompt-templates": return resources(projectPromptTemplates(root, request[1]));
-			case "project-agents": return resources(projectAgentFiles(root));
+			case "project-prompt": return records(workspacePromptFiles(root, request[1]));
+			case "skill-headers": return records(projectSkillHeaders(root));
+			case "prompt-templates": return records(projectPromptTemplates(root, request[1]));
+			case "project-agents": return records(projectAgentFiles(root));
 			case "agent-cwd": return resolveAgentCwd(root, request[1]);
 			case "agent-result": return writeAgentResult(request[1], request[2], signal);
 			case "trust-resources": return hasRemoteTrustResources(root);
@@ -79,7 +78,7 @@ export function openWorkspace(input: string): BoundWorkspace {
 			case "model-shell": return modelShell(request[1], signal, reply);
 			case "read-attachment": return readAttachment(root, homeDirectory, request[1], output, signal);
 			case "workspace-is-directory": return directoryExists(root, signal);
-			case "list": return listDirectory(request[1], json, signal);
+			case "list": return records(listDirectory(request[1]));
 			case "realpath": return realpathSync.native(request[1]);
 			case "preview-stat": return regularFileStat(await workspacePath(request[1]));
 			case "preview-read": {

@@ -1,4 +1,4 @@
-import { fields, isRecord, scalar, textFields } from "../../telemetry/projection.ts";
+import { fields, scalar, textFields } from "../../telemetry/projection.ts";
 import type { Fields, Resource, TelemetryFacts } from "../../telemetry/types.ts";
 import type { FailedResult } from "../shared/result.ts";
 
@@ -47,8 +47,8 @@ export function failureFields(result: FailedResult): Fields {
 }
 
 export function failureScopeFields(result: FailedResult): Fields {
-	const details = result.error.details;
-	if (!isRecord(details)) return {};
+	const details: Record<string, unknown> | undefined = result.error.details;
+	if (details === undefined) return {};
 	const paths = stringList(details["paths"]);
 	const scopeErrors = Array.isArray(details["scope_errors"]) ? details["scope_errors"].length : undefined;
 	return fields({

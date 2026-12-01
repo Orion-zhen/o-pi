@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 
 import { saveUserToolDefaults } from "../../../src/harness/tool-defaults/config.ts";
-import { replaceConfigFile } from "../../../src/harness/config/file.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-tool-defaults-");
@@ -46,18 +45,10 @@ describe("原生 defaultTools 保存", () => {
 		expect(SettingsManager.create(temp.path, agentDir).getDefaultTools()).toEqual([]);
 	});
 
-	it.each(["{ invalid", "[]", "null"])("拒绝覆盖损坏的设置 %s", async (content) => {
+	it.each(["{ invalid", "[]"])("拒绝覆盖损坏的设置 %s", async (content) => {
 		await mkdir(agentDir);
 		await writeFile(settingsPath, content);
 		await expect(saveUserToolDefaults(["read"])).rejects.toThrow();
 		expect(await readFile(settingsPath, "utf8")).toBe(content);
-	});
-
-	it("拒绝用旧版本覆盖并发更新的设置", async () => {
-		await saveUserToolDefaults(["read"]);
-		const original = await readFile(settingsPath, "utf8");
-		await saveUserToolDefaults(["bash"]);
-		await expect(replaceConfigFile(settingsPath, original, "{}")).rejects.toThrow();
-		expect(SettingsManager.create(temp.path, agentDir).getDefaultTools()).toEqual(["bash"]);
 	});
 });

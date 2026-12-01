@@ -1,5 +1,4 @@
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { Dispatcher } from "undici";
 
 import type { WebSearchErrorCode } from "../core/types.ts";
 import type { WebHttpFetch, WebHttpBody } from "../network/types.ts";
@@ -14,7 +13,6 @@ export class ExaMcpHttpError extends Error {
 /** SDK 负责协议，适配层只绑定共享网络策略和响应资源限制。 */
 export function createExaMcpFetch(options: {
 	fetchImpl: WebHttpFetch;
-	dispatcher: () => Promise<Dispatcher>;
 	signal: AbortSignal;
 	maxBytes: number;
 	onBytes: (bytes: number) => void;
@@ -29,7 +27,7 @@ export function createExaMcpFetch(options: {
 		const signal = init?.signal == null ? budget : AbortSignal.any([budget, init.signal]);
 		signal.throwIfAborted();
 		const response = await options.fetchImpl(new URL(input), {
-			method, redirect: "manual", dispatcher: await options.dispatcher(), signal,
+			method, redirect: "manual", signal,
 			headers: Object.fromEntries(new Headers(init?.headers)),
 			...(init?.body === undefined ? {} : { body: init.body }),
 		});
@@ -80,7 +78,6 @@ function limitedStream(body: WebHttpBody, signal: AbortSignal, maxBytes: number,
 					controller.close();
 					return;
 				}
-				if (value === undefined) return;
 				received += value.byteLength;
 				onBytes(value.byteLength);
 				if (received > maxBytes) throw tooLarge(maxBytes);

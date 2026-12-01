@@ -1,11 +1,7 @@
 import { findAll } from "./matches.ts";
 import { EditContextIndex, type CodePointRange } from "./common-context.ts";
-import type {
-	EditAnchorCandidate,
-	EditMatchHint,
-	EditNotFoundRecovery,
-	EditReplacement,
-} from "./types.ts";
+import type { EditAnchorCandidate, EditMatchHint } from "../shared/errors.ts";
+import type { EditNotFoundRecovery, EditReplacement } from "./types.ts";
 
 const MAX_ANCHORS = 8;
 const MAX_ANCHOR_OCCURRENCES = 64;
@@ -296,10 +292,8 @@ interface RankedAnchorCandidate extends EditAnchorCandidate {
 }
 
 function buildAnchorCandidates(text: string, old: string, limit: number): EditAnchorCandidate[] {
-	if (limit <= 0) return [];
 	const fileLines = splitLines(text);
 	const oldLines = splitLines(old);
-	if (fileLines.length === 0 || oldLines.length === 0) return [];
 	const anchors = collectAnchors(text, fileLines, oldLines).slice(0, MAX_ANCHORS);
 	const ranked = new Map<string, RankedAnchorCandidate>();
 	for (const anchor of anchors) {

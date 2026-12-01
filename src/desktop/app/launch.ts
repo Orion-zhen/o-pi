@@ -2,7 +2,7 @@ import { app } from "electron";
 import path from "node:path";
 import { stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { sshLocation } from "../../gui/shared/workspace-location.ts";
+import { remoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
 import type { GuiAction } from "../../gui/shared/protocol/actions.ts";
 
 type Navigation = Extract<GuiAction, { action: "workspace" | "openSession" }>;
@@ -18,7 +18,7 @@ export function parseLaunchUrl(value: string): Navigation {
 	if (entries.length !== 1 || !entry || !entry[1] || entry[1].includes("\0")) throw new Error("Desktop 链接只接受一个目标。");
 	const [key, target] = entry;
 	if (url.hostname === "session" && key === "id") return { action: "openSession", id: target };
-	if (url.hostname === "workspace" && key === "path" && (sshLocation(target) || path.isAbsolute(target))) return { action: "workspace", path: target };
+	if (url.hostname === "workspace" && key === "path" && (remoteLocation(target) || path.isAbsolute(target))) return { action: "workspace", path: target };
 	if (url.hostname === "session" && key === "path" && path.isAbsolute(target)) return { action: "openSession", path: target };
 	throw new Error("Desktop 链接仅支持本机绝对路径、SSH 工作区或会话 ID。");
 }
@@ -43,7 +43,7 @@ function parseLaunchArguments(args: string[], cwd: string): DesktopLaunch[] {
 		else if (arg === "--workspace" || arg === "--session") {
 			const value = args[++index];
 			if (!value || value.startsWith("--") || value.includes("\0")) throw new Error(`${arg} 需要路径。`);
-			const target = arg === "--workspace" && sshLocation(value) ? value : path.resolve(cwd, value);
+			const target = arg === "--workspace" && remoteLocation(value) ? value : path.resolve(cwd, value);
 			targets.push(arg === "--workspace" ? { action: "workspace", path: target } : { action: "openSession", path: target });
 		}
 	}

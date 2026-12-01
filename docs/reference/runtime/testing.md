@@ -33,12 +33,12 @@ bun run test tests/cli tests/rpc
 
 ```bash
 bun run build:remote-worker
-OPI_TEST_SSHD=1 bun run test tests/harness/ssh tests/cli/ssh.test.ts
+OPI_TEST_SSHD=1 bun run test tests/harness/remote-workspaces tests/cli/ssh.test.ts
 ```
 
-原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/ssh/native-windows.test.ts`。
+原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/remote-workspaces/native-windows.test.ts`。
 
-要从任意宿主验证只有 PowerShell 的 Windows 远端，将 `OPI_TEST_POWERSHELL_ONLY_SSH_TARGET` 设为该机的 SSH 别名，运行 `bun run vitest run tests/harness/ssh/powershell-only.test.ts`。
+要从任意宿主验证只有 PowerShell 的 Windows 远端，将 `OPI_TEST_POWERSHELL_ONLY_SSH_TARGET` 设为该机的 SSH 别名，运行 `bun run vitest run tests/harness/remote-workspaces/powershell-only.test.ts`。
 
 ## Web 界面
 

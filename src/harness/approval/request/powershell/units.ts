@@ -1,5 +1,5 @@
 import type { PowerShellRedirectTarget } from "../../../syntax-tree/powershell.ts";
-import type { ApprovalUnit, ShellPipeline } from "../../types.ts";
+import type { ShellUnit, ShellPipeline } from "../../types.ts";
 import { rulePath } from "../path.ts";
 import { directoryVariableSuffix, pidRedirectName } from "./interpolation.ts";
 import { unwrap } from "./values.ts";
@@ -12,7 +12,7 @@ export type ScriptInput = Input & { kind: "final-script" | "script" };
 export type AnalysisInput = ScriptInput | (Input & { kind: "redirect"; source: string });
 export const INPUT_LIMIT = 32;
 export interface AnalysisState {
-	units: ApprovalUnit[];
+	units: ShellUnit[];
 	pipelines: ShellPipeline[];
 	unitLimit: number;
 	pending: AnalysisInput[];
@@ -20,7 +20,7 @@ export interface AnalysisState {
 	env: Environment;
 }
 
-export function pushUnit(state: AnalysisState, unit: ApprovalUnit): void {
+export function pushUnit(state: AnalysisState, unit: ShellUnit): void {
 	if (state.units.length >= state.unitLimit) throw new IncompletePowerShellAnalysis();
 	state.units.push(unit);
 }
@@ -32,7 +32,7 @@ export function writeRedirect(word: PowerShellRedirectTarget, flow: Flow, depth:
 	const values = pid?.paths ?? wordValues(word, flow, state.env);
 	const allowSuffix = !pid && !flow.uncertain && site.pathApi.sep === "\\";
 	const variableSuffix = allowSuffix && expr && values.includes(undefined) ? directoryVariableSuffix(expr, flow) : undefined;
-	function resolve(value: string | undefined, cwd: Location[0]): ApprovalUnit["target"] | undefined {
+	function resolve(value: string | undefined, cwd: Location[0]): ShellUnit["target"] | undefined {
 		const path = word.value?.startsWith("skill://") ? word.value : filePath(value, cwd);
 		if (path === undefined) {
 			const suffix = value === undefined ? variableSuffix : allowSuffix && cwd === unknownFileDirectory ? relativeFileSuffix(value) : undefined;
@@ -42,9 +42,9 @@ export function writeRedirect(word: PowerShellRedirectTarget, flow: Flow, depth:
 		const directory = rulePath(site.pathApi.dirname(path), site.pathApi);
 		// UNC 共享名属于路径根，不是文件名。
 		if (directory.includes("<number>")) return;
-		return { kind: "path", value: path, directory, numericName: pid.numericName };
+		return { kind: "path", value: path, shape: { directory, numericName: pid.numericName } };
 	}
-	const unique = new Map<string | undefined, ApprovalUnit["target"] | undefined>();
+	const unique = new Map<string | undefined, ShellUnit["target"] | undefined>();
 	for (const value of values) for (const [cwd] of flow.positions) {
 		const target = resolve(value, cwd);
 		unique.set(target && `${target.kind}\0${target.value}`, target);

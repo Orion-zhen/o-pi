@@ -4,7 +4,7 @@ import { expansionWrite, invalidateAssignedVariables, invalidateCommandState, li
 import { initialRedirectSites, selectedCaseBody, simpleExpansionSites } from "./simple-expansion.ts";
 import { parseSyntaxTree, SyntaxAnalysisTimeoutError } from "../../../syntax-tree/parser.ts";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
-import type { ApprovalUnit, ShellArgv, ShellPipeline } from "../../types.ts";
+import type { ShellUnit, ShellArgv, ShellPipeline } from "../../types.ts";
 import {
 	commandUnit,
 	dynamicCommandUnit,
@@ -23,10 +23,11 @@ const MAX_NESTED_SHELL_DEPTH = 8;
 type FunctionBodies = ReadonlyMap<string, readonly SyntaxNode[]>;
 
 interface BashAnalysisState {
+	check(): void;
 	readonly attributedDeclarations: boolean;
 	signal: AbortSignal | undefined;
 	depth: number;
-	units: ApprovalUnit[];
+	units: ShellUnit[];
 	pipelines: ShellPipeline[];
 	stage?: { node: number; commands: ShellArgv[] };
 	functions: FunctionBodies;
@@ -83,7 +84,7 @@ async function analyzeScript(
 		if (document.root.hasError) throw new IncompleteBashAnalysis();
 		const state: BashAnalysisState = {
 			attributedDeclarations: inherited?.attributedDeclarations === true || document.root.descendantsOfType("declaration_command").length > 0,
-			depth,
+			depth, check: document.check,
 			units: output.units, pipelines: output.pipelines, signal: output.signal,
 			functions: collectFunctions(document.root, document.check, inherited?.functions),
 			activeFunctions: new Set(),
@@ -95,7 +96,7 @@ async function analyzeScript(
 				: cleanChild ? initialRedirectSites(document.root.namedChildren) : undefined,
 		};
 		if (startup) seedStartupVariables(document.root, document.check, context.variables, startup.env);
-		const paths = await analyzeNode(document.root, [context], state, document.check);
+		const paths = await analyzeNode(document.root, [context], state);
 		await analyzeExitTraps(paths, state);
 		if (startup?.inspectSudo) return staticSudoCommand(script, document.root);
 	} finally {
@@ -103,24 +104,24 @@ async function analyzeScript(
 	}
 }
 
-async function analyzeNodes(nodes: readonly SyntaxNode[], paths: Paths, state: BashAnalysisState, check: () => void): Promise<Paths> {
+async function analyzeNodes(nodes: readonly SyntaxNode[], paths: Paths, state: BashAnalysisState): Promise<Paths> {
 	for (const node of nodes) {
 		if (!paths.length) break;
-		paths = await analyzeNode(node, paths, state, check);
+		paths = await analyzeNode(node, paths, state);
 	}
 	return paths;
 }
 
-async function analyzeNode(node: SyntaxNode, paths: Paths, state: BashAnalysisState, check: () => void): Promise<Paths> {
+async function analyzeNode(node: SyntaxNode, paths: Paths, state: BashAnalysisState): Promise<Paths> {
 	const outcomes: Paths = [];
 	for (const path of paths) {
-		check();
-		outcomes.push(...await analyzeOne(node, path, state, check));
+		state.check();
+		outcomes.push(...await analyzeOne(node, path, state));
 	}
 	return node.nextSibling?.type === "&" ? paths : joinPaths(outcomes);
 }
 
-async function analyzeOne(node: SyntaxNode, context: BashAnalysisContext, state: BashAnalysisState, check: () => void): Promise<Paths> {
+async function analyzeOne(node: SyntaxNode, context: BashAnalysisContext, state: BashAnalysisState): Promise<Paths> {
 	const modified = expansionWrite(node, context);
 	if (modified) { context = cloneContext(context); context.variables.delete(modified); }
 	if (context.locals && node.type === "declaration_command" && node.firstChild?.type === "local") {
@@ -140,13 +141,13 @@ async function analyzeOne(node: SyntaxNode, context: BashAnalysisContext, state:
 			plainBindings: context.plainBindings && plain && (kind === "local" || ordinaryExport) };
 	}
 	if (node.type === "command" || node.type === "variable_assignment" || node.type === "file_redirect") {
-		return (await analyzeSimpleUnits(node, cloneContext(context), state, check)).paths;
+		return (await analyzeSimpleUnits(node, cloneContext(context), state)).paths;
 	}
 	if (node.type === "unset_command") {
-		const paths = await analyzeFunctionCall({ program: "unset", args: node.namedChildren.map((child) => ({ source: child.text })) }, cloneContext(context), state, check);
+		const paths = await analyzeFunctionCall({ program: "unset", args: node.namedChildren.map((child) => ({ source: child.text })) }, cloneContext(context), state);
 		for (const path of paths) {
 			updateUnset(node, path, !state.attributedDeclarations);
-			await analyzeEmbeddedShell(node, path, state, check);
+			await analyzeEmbeddedShell(node, path, state);
 		}
 		return paths;
 	}
@@ -154,12 +155,12 @@ async function analyzeOne(node: SyntaxNode, context: BashAnalysisContext, state:
 		const definitions = new Map(context.definitions).set(requiredField(node, "name").text, [requiredField(node, "body")]);
 		return [{ ...context, definitions }];
 	}
-	if (node.type === "if_statement") return analyzeIfStatement(node, context, state, check);
-	if (node.type === "case_statement") return analyzeCaseStatement(node, context, state, check);
-	if (node.type === "for_statement") return analyzeForStatement(node, context, state, check);
-	if (node.type === "while_statement" || node.type === "c_style_for_statement") return analyzeUncertainLoop(node, node.namedChildren, context, state, check);
+	if (node.type === "if_statement") return analyzeIfStatement(node, context, state);
+	if (node.type === "case_statement") return analyzeCaseStatement(node, context, state);
+	if (node.type === "for_statement") return analyzeForStatement(node, context, state);
+	if (node.type === "while_statement" || node.type === "c_style_for_statement") return analyzeUncertainLoop(node, node.namedChildren, context, state);
 	if (node.type === "list" || node.type === "redirected_statement") {
-		const [success, failure] = await analyzeOutcomes(node, [context], state, check);
+		const [success, failure] = await analyzeOutcomes(node, [context], state);
 		return joinPaths([...success, ...failure]);
 	}
 	if (node.type === "pipeline") {
@@ -170,7 +171,7 @@ async function analyzeOne(node: SyntaxNode, context: BashAnalysisContext, state:
 			if (child.type === "comment") continue;
 			const commands: ShellArgv[] = [];
 			stages.push(commands);
-			stage = await analyzeNode(child, [context], { ...state, stage: { node: child.id, commands } }, check);
+			stage = await analyzeNode(child, [context], { ...state, stage: { node: child.id, commands } });
 		}
 		if (node.nextSibling?.type === "&" && stages.filter((variants) => variants.some(([program]) => state.activeFunctions.has(program))).length >= 2) {
 			pushUnit(state, { action: "execute", target: { kind: "command", value: node.text }, analysisFact: "system.disrupt-host", remember: false });
@@ -179,21 +180,21 @@ async function analyzeOne(node: SyntaxNode, context: BashAnalysisContext, state:
 		return joinPaths([context, ...stage]);
 	}
 	if (node.type === "subshell" || isSubstitution(node)) {
-		const nested = await analyzeNodes(node.namedChildren, [{ ...context, exitTrap: undefined }], state, check);
+		const nested = await analyzeNodes(node.namedChildren, [{ ...context, exitTrap: undefined }], state);
 		await analyzeExitTraps(nested, state);
 		return [context];
 	}
-	return analyzeNodes(node.namedChildren, [context], state, check);
+	return analyzeNodes(node.namedChildren, [context], state);
 }
 
 async function analyzeSimpleUnits(
-	node: SyntaxNode, context: BashAnalysisContext, state: BashAnalysisState, check: () => void,
+	node: SyntaxNode, context: BashAnalysisContext, state: BashAnalysisState,
 ): Promise<{ paths: Paths; cdTarget?: Directories }> {
-	if (/[=+\-]/u.test(node.text)) for (const child of walkCurrentScope(node, check)) {
+	if (/[=+\-]/u.test(node.text)) for (const child of walkCurrentScope(node, state.check)) {
 		const modified = expansionWrite(child, context);
 		if (modified) context.variables.delete(modified);
 	}
-	const contexts = contextsForReads(context, variableReads(node, check));
+	const contexts = contextsForReads(context, variableReads(node, state.check));
 	if (node.type === "command") {
 		const assignments = node.namedChildren.filter((child) => child.type === "variable_assignment");
 		const calls = contexts.map((variant) => {
@@ -202,7 +203,7 @@ async function analyzeSimpleUnits(
 			return { variant, invocation, command: commandUnit(node, variant, invocation) };
 		});
 		const seenOpaque = new Set<string>();
-		function append(unit: ApprovalUnit | undefined): void {
+		function append(unit: ShellUnit | undefined): void {
 			if (!unit) return;
 			if (contexts.length > 1 && unit.analysisFact) {
 				const key = JSON.stringify([unit.commands, unit.remember, unit.effect_scope]);
@@ -217,14 +218,14 @@ async function analyzeSimpleUnits(
 		const destinations = [];
 		const paths: Paths = [];
 		for (const { variant, invocation, command } of calls) {
-			check();
+			state.check();
 			// 清空变量后，候选上下文之间只有工作目录会影响命令展开。
 			if (pipeline && context.usedEnvironment && command.checkWithoutVariables && !checkedDirectories.has(variant.cwd)) {
 				checkedDirectories.add(variant.cwd);
 				append(dynamicCommandUnit(node, { ...variant, variables: new Map() }));
 			}
 			append(command.unit);
-			paths.push(...await analyzeCommand(node, variant, invocation, command, state, check));
+			paths.push(...await analyzeCommand(node, variant, invocation, command, state));
 			// 同名函数可能取代内建 cd，不能按内建命令的退出状态收窄。
 			destinations.push(variant.functionNames.has(command.invoked.program ?? "") ? undefined : command.cdTarget);
 		}
@@ -234,7 +235,7 @@ async function analyzeSimpleUnits(
 		if (node.type === "file_redirect") {
 			for (const unit of redirectUnits(node, variant)) pushUnit(state, unit, node.text);
 		}
-		await analyzeEmbeddedShell(node, variant, state, check);
+		await analyzeEmbeddedShell(node, variant, state);
 		if (node.type === "variable_assignment") recordAssignment(node, variant);
 	}
 	return { paths: joinPaths(contexts) };
@@ -242,7 +243,7 @@ async function analyzeSimpleUnits(
 
 async function analyzeCommand(
 	node: SyntaxNode, context: BashAnalysisContext, invocation: BashAnalysisContext,
-	command: ReturnType<typeof commandUnit>, state: BashAnalysisState, check: () => void,
+	command: ReturnType<typeof commandUnit>, state: BashAnalysisState,
 ): Promise<Paths> {
 	if (state.stage && belongsToStage(node, state.stage.node)) state.stage.commands.push(...command.unit.commands);
 	if (command.nestedShell !== undefined) {
@@ -257,13 +258,13 @@ async function analyzeCommand(
 		const cleanChild = context.simpleSites?.has(node.id) === true && !context.functionNames.has("bash");
 		await analyzeScript(command.nestedShell.script, nestedContext, state.depth + 1, state, { cleanChild });
 	}
-	await analyzeEmbeddedShell(node, context, state, check);
+	await analyzeEmbeddedShell(node, context, state);
 	handleExitTrap(command.invoked, context);
 	if (command.invoked.program === "exit") {
 		await analyzeExitTraps([invocation], state);
 		if (terminatingExit(node, context)) return [];
 	}
-	const paths = await analyzeFunctionCall({ ...command.invoked, args: command.fields }, context, state, check, invocation);
+	const paths = await analyzeFunctionCall({ ...command.invoked, args: command.fields }, context, state, invocation);
 	for (const path of paths) {
 		const direct = node.childForFieldName("name")?.text === command.invoked.program;
 		invalidateCommandState(command.invoked, path, direct ? command.fields : undefined);
@@ -288,7 +289,6 @@ async function analyzeIfStatement(
 	node: SyntaxNode,
 	context: BashAnalysisContext,
 	state: BashAnalysisState,
-	check: () => void,
 ): Promise<Paths> {
 	let remaining = [context];
 	const branches: Paths = [];
@@ -297,17 +297,18 @@ async function analyzeIfStatement(
 		const then = children.findIndex((child) => child.type === "then");
 		const conditions = children.slice(0, then).filter((child) => child.isNamed && child.type !== "comment");
 		const last = conditions.pop();
-		if (!last) throw new IncompleteBashAnalysis();
-		const entry = await analyzeNodes(conditions, remaining, state, check);
+		if (!last) throw new Error(`Missing Bash condition in ${clause.type}.`);
+		const entry = await analyzeNodes(conditions, remaining, state);
 		const [ok, fail] = last.nextSibling?.type === "&"
-			? [await analyzeNode(last, entry, state, check), entry]
-			: await analyzeOutcomes(last, entry, state, check);
-		remaining = fail;
+			? [await analyzeNode(last, entry, state), entry]
+			: await analyzeOutcomes(last, entry, state);
 		const body = children.slice(then + 1).filter((child) => child.isNamed && child.type !== "elif_clause" && child.type !== "else_clause");
-		branches.push(...await analyzeNodes(body, ok, state, check));
+		branches.push(...await analyzeNodes(body, ok, state));
+		if (!fail.length) return joinPaths(branches);
+		remaining = fail;
 	}
 	const alternative = node.namedChildren.find((child) => child.type === "else_clause");
-	if (alternative !== undefined) remaining = await analyzeNode(alternative, remaining, state, check);
+	if (alternative !== undefined) remaining = await analyzeNode(alternative, remaining, state);
 	return joinPaths([...remaining, ...branches]);
 }
 
@@ -315,16 +316,15 @@ async function analyzeCaseStatement(
 	node: SyntaxNode,
 	context: BashAnalysisContext,
 	state: BashAnalysisState,
-	check: () => void,
 ): Promise<Paths> {
 	const subject = requiredField(node, "value");
-	const selected = selectedCaseBody(node, subject, context, check);
+	const selected = selectedCaseBody(node, subject, context, state.check);
 	if (selected !== undefined) {
-		const branch = { ...context, simpleSites: simpleExpansionSites(selected, check, context.pathApi.sep === "/") };
-		const paths = await analyzeNodes(selected, [branch], state, check);
+		const branch = { ...context, simpleSites: simpleExpansionSites(selected, state.check, context.pathApi.sep === "/") };
+		const paths = await analyzeNodes(selected, [branch], state);
 		return paths.map((path) => ({ ...path, simpleSites: context.simpleSites }));
 	}
-	await analyzeEmbeddedShell(subject, context, state, check);
+	await analyzeEmbeddedShell(subject, context, state);
 	const branches: Paths = [];
 	let exhaustive = false;
 	let fallthrough: Paths = [];
@@ -335,7 +335,7 @@ async function analyzeCaseStatement(
 				if (child.text === "*") exhaustive = true;
 				continue;
 			}
-			branch = await analyzeNode(child, branch, state, check);
+			branch = await analyzeNode(child, branch, state);
 		}
 		branches.push(...branch);
 		if (item.children.some((child) => child.type === ";&" || child.type === ";;&")) {
@@ -350,18 +350,17 @@ async function analyzeUncertainLoop(
 	children: readonly SyntaxNode[],
 	context: BashAnalysisContext,
 	state: BashAnalysisState,
-	check: () => void,
 ): Promise<Paths> {
 	// 轮数未知时，从每个 EXIT 动作新增的可达目录继续分析。
 	const initial = cloneContext(context);
 	if (node.descendantsOfType("function_definition").length) initial.plainBindings = false;
-	invalidateAssignedVariables(node, initial, check);
+	invalidateAssignedVariables(node, initial, state.check);
 	let reached = [initial];
 	let pending = reached;
 	while (pending.length) {
-		const outcomes = await analyzeNodes(children, pending, state, check);
+		const outcomes = await analyzeNodes(children, pending, state);
 		const widened = outcomes.map(cloneContext);
-		for (const path of widened) invalidateAssignedVariables(node, path, check);
+		for (const path of widened) invalidateAssignedVariables(node, path, state.check);
 		const next = joinPaths([...reached, ...widened]);
 		pending = [];
 		for (const path of next) {
@@ -379,22 +378,21 @@ async function analyzeForStatement(
 	node: SyntaxNode,
 	context: BashAnalysisContext,
 	state: BashAnalysisState,
-	check: () => void,
 ): Promise<Paths> {
 	const variable = requiredField(node, "variable").text;
 	const body = requiredField(node, "body");
 	const words = node.childrenForFieldName("value");
-	for (const word of words) await analyzeEmbeddedShell(word, context, state, check);
+	for (const word of words) await analyzeEmbeddedShell(word, context, state);
 	const values = !words.length && !node.children.some(n => n.type === "in") ? positionalValues(context)?.map(shellArgumentValue) : words.map(word => resolveShellWord(word, context));
 	if (values?.length === 0) return [context];
 	if (!values || !allDefined(values) || variable !== "IFS" && !isOrdinaryVariable(variable)) {
-		return analyzeUncertainLoop(node, [body], context, state, check);
+		return analyzeUncertainLoop(node, [body], context, state);
 	}
-	if (traceableBlock(body, context, check) && isOrdinaryVariable(variable)) {
+	if (traceableBlock(body, context, state.check) && isOrdinaryVariable(variable)) {
 		let paths = [cloneContext(context)];
 		for (const value of values) {
 			for (const path of paths) path.variables.set(variable, value);
-			paths = await analyzeNode(body, paths, state, check);
+			paths = await analyzeNode(body, paths, state);
 		}
 		return paths;
 	}
@@ -403,13 +401,13 @@ async function analyzeForStatement(
 	for (const value of values) {
 		const entry = joinPaths([cloneContext(context), ...prior]);
 		for (const path of entry) path.variables.set(variable, value);
-		prior = await analyzeNode(body, entry, state, check);
+		prior = await analyzeNode(body, entry, state);
 		iterations.push(...prior);
 	}
 	const paths = joinPaths(iterations);
 	for (const path of paths) {
 		path.variables.delete(variable);
-		invalidateAssignedVariables(body, path, check);
+		invalidateAssignedVariables(body, path, state.check);
 	}
 	return paths;
 }
@@ -418,37 +416,36 @@ async function analyzeOutcomes(
 	node: SyntaxNode,
 	entries: Paths,
 	state: BashAnalysisState,
-	check: () => void,
 	redirects: readonly SyntaxNode[] = [],
 ): Promise<[success: Paths, failure: Paths]> {
 	if (!entries.length) return [[], []];
-	check();
+	state.check();
 	if (node.type === "redirected_statement") {
 		const body = node.childForFieldName("body");
 		const pending = [...node.childrenForFieldName("redirect"), ...redirects];
-		if (body !== null) return analyzeOutcomes(body, entries, state, check, pending);
-		await analyzeNodes(pending, entries, state, check);
+		if (body !== null) return analyzeOutcomes(body, entries, state, pending);
+		await analyzeNodes(pending, entries, state);
 		return [entries, entries];
 	}
 	if (node.type === "list") {
 		const [left, right] = node.namedChildren.filter((child) => child.type !== "comment");
 		const and = node.children.some((child) => child.type === "&&");
 		if (left === undefined || right === undefined) throw new Error("Missing Bash list operand");
-		const [ok, fail] = await analyzeOutcomes(left, entries, state, check);
+		const [ok, fail] = await analyzeOutcomes(left, entries, state);
 		if (and) {
-			const [rightOk, rightFail] = await analyzeOutcomes(right, ok, state, check, redirects);
+			const [rightOk, rightFail] = await analyzeOutcomes(right, ok, state, redirects);
 			return [rightOk, joinPaths([...fail, ...rightFail])];
 		}
-		const [rightOk, rightFail] = await analyzeOutcomes(right, fail, state, check, redirects);
+		const [rightOk, rightFail] = await analyzeOutcomes(right, fail, state, redirects);
 		return [joinPaths([...ok, ...rightOk]), rightFail];
 	}
 	const success: Paths = [], failure: Paths = [];
 	for (const entry of entries) {
 		const { paths, cdTarget } = node.type === "command"
-			? await analyzeSimpleUnits(node, cloneContext(entry), state, check)
-			: { paths: await analyzeNode(node, [entry], state, check), cdTarget: undefined };
+			? await analyzeSimpleUnits(node, cloneContext(entry), state)
+			: { paths: await analyzeNode(node, [entry], state), cdTarget: undefined };
 		// 重定向在命令生效前展开。失败时命令可能没有执行。
-		await analyzeNodes(redirects, [entry], state, check);
+		await analyzeNodes(redirects, [entry], state);
 		if (!paths.length && !redirects.length) continue;
 		const constant = entry.plainBindings && !redirects.length;
 		const test = constant && !entry.functionNames.has(node.text) && /^(?::|true|false)$/u.test(node.text) ? node.text !== "false"
@@ -463,7 +460,7 @@ async function analyzeOutcomes(
 }
 
 function terminatingExit(node: SyntaxNode, context: BashAnalysisContext): boolean {
-	return node.type === "command" && context.plainBindings && !context.functionNames.has("exit") && context.exitTrap === undefined && /^exit(?:[ \t]+\d+)?$/u.test(node.text);
+	return context.plainBindings && !context.functionNames.has("exit") && context.exitTrap === undefined && /^exit(?:[ \t]+\d+)?$/u.test(node.text);
 }
 
 // 单个候选不能代表整条管道。
@@ -489,13 +486,12 @@ async function analyzeEmbeddedShell(
 	node: SyntaxNode,
 	context: BashAnalysisContext,
 	state: BashAnalysisState,
-	check: () => void,
 ): Promise<void> {
 	if (isSubstitution(node)) {
-		await analyzeNode(node, [context], state, check);
+		await analyzeNode(node, [context], state);
 		return;
 	}
-	for (const child of node.namedChildren) await analyzeEmbeddedShell(child, context, state, check);
+	for (const child of node.namedChildren) await analyzeEmbeddedShell(child, context, state);
 }
 
 function collectFunctions(root: SyntaxNode, check: () => void, inherited?: FunctionBodies): FunctionBodies {
@@ -515,7 +511,6 @@ async function analyzeFunctionCall(
 	facts: CommandFacts,
 	context: BashAnalysisContext,
 	state: BashAnalysisState,
-	check: () => void,
 	invocation = context,
 ): Promise<Paths> {
 	const name = facts.program;
@@ -528,9 +523,9 @@ async function analyzeFunctionCall(
 		if (!body) { outcomes.push(context); continue; }
 		const functionContext = cloneContext(invocation);
 		setPositionalVariables(functionContext.variables, facts.args);
-		const traced = invocation === context && traceableBlock(body, context, check);
+		const traced = invocation === context && traceableBlock(body, context, state.check);
 		if (traced) functionContext.locals = new Map(); else delete functionContext.locals;
-		const paths = await analyzeNode(body, [functionContext], state, check);
+		const paths = await analyzeNode(body, [functionContext], state);
 		if (traced) {
 			for (const path of paths) {
 				const variables = new Map(path.variables);
@@ -545,7 +540,7 @@ async function analyzeFunctionCall(
 			continue;
 		}
 		const caller = cloneContext(context);
-		invalidateAssignedVariables(body, caller, check, true);
+		invalidateAssignedVariables(body, caller, state.check, true);
 		for (const path of paths) {
 			// 位置参数恢复调用者的绑定。嵌套函数已使其失效的普通变量不能恢复。
 			const variables = new Map(caller.variables);
@@ -572,7 +567,7 @@ async function analyzeExitTraps(paths: Paths, state: BashAnalysisState): Promise
 	}
 }
 
-function pushUnit(state: BashAnalysisState, unit: ApprovalUnit, source = unit.target.value): void {
+function pushUnit(state: BashAnalysisState, unit: ShellUnit, source = unit.target.value): void {
 	if (state.units.length >= MAX_BASH_UNITS) throw new IncompleteBashAnalysis();
 	if (state.depth === 0) unit.source = source;
 	state.units.push(unit);

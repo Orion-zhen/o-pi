@@ -1,4 +1,4 @@
-import { sshLocation } from "../../../shared/workspace-location.ts";
+import { remoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
 import { createContext } from "react";
 
 export const FileLinksContext = createContext<{ cwd: string; openFile: (path: string) => void } | null>(null);
@@ -16,7 +16,7 @@ function segments(value: string): string[] | undefined {
 }
 
 export function fileLinkPath(href: string, cwd: string): string | undefined {
-	cwd = sshLocation(cwd)?.path ?? cwd;
+	cwd = remoteLocation(cwd)?.path ?? cwd;
 	let target = href.trim();
 	if (!target || /^[#?]/.test(target) || /^(?:\/\/|\\\\)/.test(target)) return;
 	const windows = /^[a-z]:[/\\]/i.test(cwd);

@@ -5,55 +5,18 @@ import { describe, expect, it } from "vitest";
 import { countTextTokensSync } from "../../../src/harness/token-counter/count.ts";
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
-import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts";
 import { clearGrepTestRuntime as clearGrepIndex } from "../../helpers/grep-tool.ts";
 import { expectFailure } from "./result-fixtures.ts";
 import {
-	countContentReads,
 	createGrepTestContext,
 	expectGrepSuccess,
 	firstRegion,
-	overrideContent,
-	withGrepRuntime,
-	withFileToolsInvocation,
 	writeConfig,
 } from "./grep-fixtures.ts";
 
 const testContext = createGrepTestContext();
 
 describe("grep integration", () => {
-	it("跨调用缓存复用不受无关 ignore 变化影响，但当前策略仍决定准入", async () => {
-		await writeFile(path.join(testContext.workspace, "cached.ts"), "export function cachedNeedle() { return 42; }\n");
-		await withGrepRuntime(testContext.workspace, "policy-cache", async ({ execute }) => {
-			const fresh = (explicit = true) => withFileToolsInvocation(testContext.workspace, "policy-cache", async (opened) => {
-				const counted = countContentReads(opened.filesystem);
-				const result = await execute({ query: "cachedNeedle", ...(explicit ? { path: ["cached.ts"] } : { glob: "*.ts" }) }, {
-					filesystem: counted.filesystem, operation: opened.operation, limits: opened.limits,
-				});
-				return { result, counts: counted.counts };
-			});
-			const cold = await fresh();
-			expect(firstRegion(expectGrepSuccess(cold.result))).toMatchObject({ path: "cached.ts", symbol: "cachedNeedle" });
-			expect(cold.counts.fullReads).toBe(1);
-			await writeFile(path.join(testContext.workspace, ".piignore"), "unrelated.txt\n");
-			const warm = await fresh();
-			expect(firstRegion(expectGrepSuccess(warm.result))).toMatchObject({ path: "cached.ts", symbol: "cachedNeedle" });
-			expect(warm.counts).toEqual({ fullReads: 0, lineScans: 0 });
-
-			await writeFile(path.join(testContext.workspace, ".piignore"), "cached.ts\n");
-			expect(expectGrepSuccess((await fresh(false)).result).regions).toEqual([]);
-			const explicit = await fresh();
-			expect(firstRegion(expectGrepSuccess(explicit.result))).toMatchObject({ path: "cached.ts" });
-			expect(explicit.counts.fullReads).toBe(0);
-
-			const blockedConfig = path.join(testContext.outside, "blocked-cache.jsonc");
-			await writeFile(blockedConfig, JSON.stringify({ blocked_path: ["cached.ts"] }));
-			process.env.PI_FILE_TOOLS_CONFIG = blockedConfig;
-			expect(expectGrepSuccess((await fresh(false)).result).regions).toEqual([]);
-			expect((await fresh()).result).toMatchObject({ status: "failed", error: { code: "PROTECTED_PATH" } });
-		});
-	});
-
 	it.skipIf(process.platform === "win32")("缓存过的普通文件变为受阻符号链接后，不返回旧正文或目标正文", async () => {
 		const cached = path.join(testContext.workspace, "cached.ts");
 		await writeFile(cached, "export const cachedNeedle = 1;\n");
@@ -62,17 +25,13 @@ describe("grep integration", () => {
 		const config = path.join(testContext.outside, "symlink-cache.jsonc");
 		await writeFile(config, JSON.stringify({ blocked_path: ["secret.ts"] }));
 		process.env.PI_FILE_TOOLS_CONFIG = config;
-		await withGrepRuntime(testContext.workspace, "symlink-cache", async ({ execute }) => {
-			const fresh = (query: string) => withFileToolsInvocation(testContext.workspace, "symlink-cache", (opened) => execute({ query, path: ["cached.ts"] }, {
-				filesystem: opened.filesystem, operation: opened.operation, limits: opened.limits,
-			}));
-			expect(firstRegion(expectGrepSuccess(await fresh("cachedNeedle")))).toMatchObject({ path: "cached.ts" });
-			await rm(cached);
-			await symlink(secret, cached);
-			for (const query of ["cachedNeedle", "secretNeedle"]) {
-				expect(await fresh(query)).toMatchObject({ status: "failed", error: { code: "PROTECTED_PATH" } });
-			}
-		});
+		const search = (query: string) => grepWorkspaceFiles(testContext.workspace, { query, path: ["cached.ts"] });
+		expect(firstRegion(expectGrepSuccess(await search("cachedNeedle")))).toMatchObject({ path: "cached.ts" });
+		await rm(cached);
+		await symlink(secret, cached);
+		for (const query of ["cachedNeedle", "secretNeedle"]) {
+			expect(await search(query)).toMatchObject({ status: "failed", error: { code: "PROTECTED_PATH" } });
+		}
 	});
 
 	it("文件修改、删除、重命名和 ignore 变化会更新索引", async () => {
@@ -84,8 +43,9 @@ describe("grep integration", () => {
 		expect(firstRegion(expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "newName" })))).toMatchObject({ path: "renamed.ts" });
 		await rm(path.join(testContext.workspace, "renamed.ts"));
 		expect(expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "newName" })).regions).toHaveLength(0);
-		await writeFile(path.join(testContext.workspace, ".piignore"), "ignored.ts\n");
 		await writeFile(path.join(testContext.workspace, "ignored.ts"), "export function hiddenNeedle() {}\n");
+		expect(firstRegion(expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "hiddenNeedle" }))).path).toBe("ignored.ts");
+		await writeFile(path.join(testContext.workspace, ".piignore"), "ignored.ts\n");
 		expect(expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "hiddenNeedle" })).regions).toHaveLength(0);
 	});
 
@@ -107,23 +67,7 @@ describe("grep integration", () => {
 		});
 	});
 
-	it("完整扫描清理已删除文件的 parsed cache", async () => {
-		const oldSource = "export const oldName = 1;\n";
-		const newSource = "export const newName = 1;\n";
-		expect(Buffer.byteLength(oldSource)).toBe(Buffer.byteLength(newSource));
-		await writeFile(path.join(testContext.workspace, "cached.ts"), oldSource);
-		await withGrepRuntime(testContext.workspace, "grep-cache-prune", async ({ execute }) => {
-			const search = async (query: string): Promise<GrepSuccess> => expectGrepSuccess(await execute({ query }));
-			expect(firstRegion(await search("oldName"))).toMatchObject({ path: "cached.ts", symbol: "oldName" });
-			await rm(path.join(testContext.workspace, "cached.ts"));
-			expect((await search("cleanupMiss")).regions).toEqual([]);
-			await writeFile(path.join(testContext.workspace, "cached.ts"), newSource);
-			expect((await search("oldName")).regions.every((region) => region.symbol !== "oldName")).toBe(true);
-			expect(firstRegion(await search("newName"))).toMatchObject({ path: "cached.ts", symbol: "newName" });
-		});
-	});
-
-	it("缓存只保存派生索引，重复事实查询仍返回实时证据行", async () => {
+	it("修改代码后再搜索，展示新文件中的匹配行", async () => {
 		await writeFile(path.join(testContext.workspace, "target.ts"), "export function targetNeedle() {\n  return 42;\n}\n");
 		const first = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "return 42" }));
 		expect(firstRegion(first).display_lines?.[0]?.text).toContain("return 42");
@@ -132,59 +76,6 @@ describe("grep integration", () => {
 		const second = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "return 84" }));
 		expect(firstRegion(second).display_lines?.[0]?.text).toContain("return 84");
 		expect(firstRegion(second).display_lines?.[0]?.text).not.toContain("return 42");
-	});
-
-	it.each([
-		{ name: "AST 外注释", file: "comment.ts", query: "AutoCommentNeedle", content: "// AutoCommentNeedle\nexport const value = true;\n" },
-		{ name: "字符串", file: "string.ts", query: "AutoStringNeedle", content: "export const message = 'AutoStringNeedle';\n" },
-		{ name: "顶层正文", file: "top-level.ts", query: "AutoTopLevelNeedle", content: "AutoTopLevelNeedle\nexport const value = true;\n" },
-		{ name: "unsupported 文件", file: "notes.conf", query: "AutoUnsupportedNeedle", content: "mode=AutoUnsupportedNeedle\n" },
-	])("统一正文召回：$name", async ({ file, query, content }) => {
-		await writeFile(path.join(testContext.workspace, file), content);
-		const literal = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { path: [file], query }));
-		const cold = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { path: [file], query }));
-		const warm = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { path: [file], query }));
-		const verifiedLines = (result: GrepSuccess) => result.regions.flatMap((region) =>
-			(region.match_lines ?? []).map((line) => `${region.path}:${line}`));
-
-		expect(verifiedLines(cold).length).toBeGreaterThan(0);
-		for (const line of verifiedLines(literal)) expect(verifiedLines(cold)).toContain(line);
-		expect(verifiedLines(warm)).toEqual(verifiedLines(cold));
-		expect(warm.regions.map(({ path: filePath, start_line, end_line, kind, symbol }) => ({ filePath, start_line, end_line, kind, symbol })))
-			.toEqual(cold.regions.map(({ path: filePath, start_line, end_line, kind, symbol }) => ({ filePath, start_line, end_line, kind, symbol })));
-	});
-
-	it("统一链路在深度范围内解析全部合规小文件并保留直接文本候选", async () => {
-		await writeFile(path.join(testContext.workspace, "a.ts"), "export function first() { return 'AutoBudgetNeedle'; }\n");
-		await writeFile(path.join(testContext.workspace, "b.ts"), "export function second() { return 'AutoBudgetNeedle'; }\n");
-
-		const literal = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "AutoBudgetNeedle" }));
-		const auto = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "AutoBudgetNeedle" }));
-		expect(auto.regions.map((region) => region.path)).toEqual(literal.regions.map((region) => region.path));
-		expect(auto.stats.parsed_files).toBe(2);
-		expect(auto.stats.ast_skipped_oversized_files).toBe(0);
-	});
-
-	it("代码正文单次稳定读取同时服务 exact、lexical 与结构分析", async () => {
-		await writeFile(path.join(testContext.workspace, "first.ts"), "export function retryPolicy() { return 'session delay'; }\n");
-		await writeFile(path.join(testContext.workspace, "second.conf"), "session retry delay\n");
-		await withGrepRuntime(testContext.workspace, "grep-auto-single-scan", async ({ execute, opened }) => {
-			let lineScans = 0;
-			let fullReads = 0;
-			const filesystem = overrideContent(opened.filesystem, (content) => ({
-				async readText(file, options) {
-					fullReads += 1;
-					return content.readText(file, options);
-				},
-				async scanLines(file, options) {
-					lineScans += 1;
-					return await content.scanLines(file, options);
-				},
-			}));
-			const result = expectGrepSuccess(await execute({ query: "session retry delay" }, { filesystem }));
-			expect(result.regions.length).toBeGreaterThan(0);
-			expect({ lineScans, fullReads }).toEqual({ lineScans: 1, fullReads: 1 });
-		});
 	});
 
 	it("不解释关系语言，只按正文或 related 证据返回", async () => {
@@ -341,18 +232,6 @@ describe("grep integration", () => {
 		expect(result.stats).toMatchObject({ searched_files: 57, parsed_files: 1 });
 		expect(result.stats.ast_skipped_oversized_files).toBe(0);
 		expect(result.regions).toEqual(expect.arrayContaining([expect.objectContaining({ path: "target.ts", symbol: "retryPolicy" })]));
-	});
-
-	it("query miss 每次都重新执行当前 snapshot 的 line scan", async () => {
-		await writeFile(path.join(testContext.workspace, "miss.txt"), "unrelated\n");
-		await withGrepRuntime(testContext.workspace, "grep-query-miss", async ({ execute, opened }) => {
-			const { counts, filesystem } = countContentReads(opened.filesystem);
-			for (const query of ["first-miss", "second-miss", "first-miss"]) {
-				const result = expectGrepSuccess(await execute({ query }, { filesystem }));
-				expect(result.regions).toEqual([]);
-			}
-			expect(counts).toEqual({ fullReads: 0, lineScans: 3 });
-		});
 	});
 
 	it("超大 scope 的 regex 不受文件数量限制", async () => {

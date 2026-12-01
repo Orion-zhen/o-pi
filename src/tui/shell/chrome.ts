@@ -15,8 +15,8 @@ export function workingIndicatorOptions(config: TuiConfig, theme: Pick<Theme, "f
 	}
 }
 
-export function formatTitle(snapshot: Pick<TuiSnapshot, "cwd" | "sshHost" | "sessionName" | "git" | "modelId" | "status">): string {
-	return joinParts(["π opi", snapshot.sessionName, snapshot.sshHost ? `${snapshot.sshHost}:${snapshot.cwd}` : path.basename(snapshot.cwd), snapshot.git, snapshot.modelId, snapshot.status], " · ");
+export function formatTitle(snapshot: Pick<TuiSnapshot, "cwd" | "remoteHost" | "sessionName" | "git" | "modelId" | "status">): string {
+	return joinParts(["π opi", snapshot.sessionName, snapshot.remoteHost ? `${snapshot.remoteHost}:${snapshot.cwd}` : path.basename(snapshot.cwd), snapshot.git, snapshot.modelId, snapshot.status], " · ");
 }
 
 export function formatStatus(status: TuiRunStatus, theme: Pick<Theme, "fg">): string {

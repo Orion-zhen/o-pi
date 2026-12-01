@@ -108,18 +108,25 @@ describe("shared read/grep structure", () => {
 		expect(result.regions[0]).toMatchObject({ start_line: 1, end_line: 11, declaration: "function outer( values: string[], )" });
 	});
 
-	it("平面符号的导航位置不能缩短实现范围，read 与 grep 均采用语法补全", async () => {
-		const uri = pathToFileURL(path.join(context.workspace, "code.ts")).toString();
+	it("平面符号按位置补全同名函数，read 和 grep 都定位到各自的函数体", async () => {
+		const file = path.join(context.workspace, "code.ts");
+		const uri = pathToFileURL(file).toString();
+		const symbols = ([["audit", 6], ["api", 1]] as const).map(([containerName, line]) => ({
+			name: "send", kind: 12, containerName, location: { uri, range: {
+				start: { line, character: 18 }, end: { line, character: 22 },
+			} },
+		}));
 		const tools = await setup({ routes: {
-			"textDocument/documentSymbol": (message, socket) => send(socket, { id: message.id, result: [{
-				name: "outer", kind: 12, location: { uri, range: outer.selectionRange },
-			}] }),
+			"textDocument/documentSymbol": (message, socket) => send(socket, { id: message.id, result: symbols }),
 		} });
-		const read = readDetails(await tools.read("3"));
-		expect(read.segments[0]?.structure?.enclosing_symbol).toMatchObject({ name: "outer", line: 2, end_line: 11 });
-		const grep = await tools.grep("values: string");
-		expect(grep.regions).toHaveLength(1);
-		expect(grep.regions[0]).toMatchObject({ symbol: "outer", start_line: 2, end_line: 11 });
+		await writeFile(file, [
+			"namespace api {", "  export function send() {", "    return post(request);", "  }", "}",
+			"namespace audit {", "  export function send() {", "    return log(request);", "  }", "}",
+		].join("\n"));
+		const read = readDetails(await tools.read("3,8"));
+		expect(read.segments.map(segment => segment.structure?.enclosing_symbol?.name)).toEqual(["api.send", "audit.send"]);
+		const grep = await tools.grep("log\\(request");
+		expect(grep.regions).toMatchObject([{ symbol: "audit.send", start_line: 7, end_line: 9, match_lines: [8] }]);
 	});
 
 	it("禁用 LSP 时 partial read 仍提供语法结构，完整 read 不启动分析服务", async () => {
@@ -184,6 +191,16 @@ describe("shared read/grep structure", () => {
 		expect(grep.regions[0]?.kind).toBe("text");
 		expect(grep.structure_issues?.some((issue) => issue.kind === "parse")).toBe(true);
 		expect(formatCompactGrepResult(grep).split("\n")[0]).toBe("<grep>");
+	});
+
+	it("局部读取报告同一函数其他行的零宽恢复错误，不影响相邻函数", async () => {
+		const tools = await setup({}, { enabled: false });
+		const code = "function broken() {\n  use(1;\n  return 42;\n}\nfunction good() {}";
+		await writeFile(path.join(context.workspace, "code.ts"), code);
+		const offset = code.indexOf(";");
+		const read = readDetails(await tools.read("3,5"));
+		expect(read.segments[0]?.structure?.parse_errors).toEqual([{ startLine: 2, endLine: 2, startByte: offset, endByte: offset }]);
+		expect(read.segments[1]?.structure?.parse_errors).toBeUndefined();
 	});
 
 	it("范围冲突只在 details 保留双方证据，不悄悄覆盖 LSP", async () => {

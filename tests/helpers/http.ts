@@ -10,7 +10,7 @@ class FakeBody {
 		return {
 			read: async () => {
 				const value = this.chunks[index++];
-				return value === undefined ? { done: true as const } : { done: false as const, value };
+				return value === undefined ? { done: true as const, value: undefined } : { done: false as const, value };
 			},
 			cancel: async () => undefined,
 		};

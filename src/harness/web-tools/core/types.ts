@@ -170,7 +170,6 @@ export interface WebSearchResult {
 }
 
 export interface WebFetchExecutionContext {
-	toolCallId: string;
 	/** 私网调用获准后签发，仅对本次调用有效。 */
 	privateNetworkGrant?: import("../network/private-network-grant.ts").PrivateNetworkGrant;
 	signal?: AbortSignal;
@@ -179,7 +178,6 @@ export interface WebFetchExecutionContext {
 }
 
 export interface WebSearchExecutionContext {
-	toolCallId: string;
 	signal?: AbortSignal;
 	onUpdate?: (partial: { content: string; details: WebSearchProgressDetails }) => void;
 }
