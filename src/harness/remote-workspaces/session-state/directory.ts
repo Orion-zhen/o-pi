@@ -51,7 +51,8 @@ export async function prepareRemoteSessionDir(agentDir: string, target: RemoteTa
 		} finally { await rm(staged, { recursive: true, force: true }); }
 	}
 	if (await readFile(path.join(dir, marker), "utf8") !== record) {
-		throw new Error(`${target.protocol.toUpperCase()} workspace directory name collision: ${dir}. Use a different ${target.protocol.toUpperCase()} alias for ${target.authority}:${target.path}.`);
+		const hint = target.protocol === "ssh" ? ` Use a different SSH alias for ${target.authority}:${target.path}.` : ` Target: ${target.authority}:${target.path}`;
+		throw new Error(`${target.protocol.toUpperCase()} workspace directory name collision: ${dir}.${hint}`);
 	}
 	return dir;
 }

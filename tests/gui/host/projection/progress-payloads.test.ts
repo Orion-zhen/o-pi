@@ -4,8 +4,8 @@ import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
 import type { GuiToolOutput } from "../../../../src/gui/shared/messages/types.ts";
 
 function reference(output: GuiToolOutput): string {
-	if (output.kind !== "reference") throw new Error("缺少载荷引用");
-	return output.id;
+	if (!output.fullId) throw new Error("缺少载荷引用");
+	return output.fullId;
 }
 const large = (text: string) => ({ content: [{ type: "text", text: text.repeat(70_000) }] });
 
@@ -28,7 +28,7 @@ describe("工具进度载荷", () => {
 		const id = reference(payloads.progress("call", "bash", large("log")));
 		const content = [{ type: "text" as const, text: "已完成" }];
 		const final = payloads.message({ role: "toolResult", toolCallId: "call", toolName: "bash", content, isError: false, timestamp: 1 });
-		expect(final).toMatchObject({ output: { kind: "inline", value: { content } } });
+		expect(final).toMatchObject({ output: { preview: { content } } });
 		expect(rawToolOutput(payloads.toolOutput(id))).toEqual({ content });
 	});
 
@@ -44,7 +44,7 @@ describe("工具进度载荷", () => {
 		expect(payloads.image(previous.imageId)).toBe("bmV4dA==");
 		expect(payloads.toolOutput(first)).toBe(payloads.toolOutput(next));
 		const result = payloads.complete("call", "extension", { content: [image("ZmluYWw=")] });
-		expect(result).toMatchObject({ kind: "inline", value: { content: [{ imageId: expect.any(String) }] } });
+		expect(result).toMatchObject({ preview: { content: [{ imageId: expect.any(String) }] } });
 		expect(payloads.image(previous.imageId)).toBe("ZmluYWw=");
 	});
 });

@@ -4,7 +4,7 @@ import { LoaderCircle, Save } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { LayoutGroup, motion } from "motion/react";
 import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
-import { TOOL_PRESETS, type ToolPreset } from "../../../../../harness/tool-defaults/types.ts";
+import { isEditableTool, TOOL_PRESETS, type ToolPreset } from "../../../../../harness/tool-defaults/types.ts";
 import type { Send } from "@/connection/connection.ts";
 import type { GuiAction } from "../../../../shared/protocol/actions.ts";
 import { useOperation } from "@/connection/use-operation.ts";
@@ -165,8 +165,8 @@ function ToolChoice({ tool, change, disabled, nested, showExposure = false }: { 
 	const id = useId();
 	const name = tool.mcpServer?.tool ?? tool.name;
 	const alwaysCallable = nested && !tool.mcp && (tool.exposure === "codemode" || tool.exposure === "deferred");
-	const locked = disabled || !tool.available || alwaysCallable || tool.name === "tool_search";
-	return <motion.div className="list-row" data-tool-option={tool.name} layout="position" layoutId={tool.name} transition={settle}>
+	const locked = disabled || !isEditableTool(tool) || alwaysCallable;
+	return <motion.div className="list-row" layout="position" layoutId={tool.name} transition={settle}>
 		<Checkbox id={id} aria-label={tool.name}
 			checked={alwaysCallable ? tool.callable : tool.enabled} disabled={locked}
 			onCheckedChange={(checked) => change(tool.name, checked === true)} />

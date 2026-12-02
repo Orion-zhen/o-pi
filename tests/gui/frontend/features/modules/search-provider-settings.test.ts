@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { expect, it } from "vitest";
-import { moduleConfigOptions } from "../../../../../src/gui/shared/config/module-schema.ts";
+import { moduleConfigFields } from "../../../../../src/gui/frontend/features/modules/module-schema.ts";
 import { SearchProviderSettings } from "../../../../../src/gui/frontend/features/modules/search-provider-settings.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 
@@ -10,12 +10,12 @@ function render(order: unknown, auxiliary: unknown = []) {
 	const schema = { properties: { websearch: { properties: { primary_providers: { type: "array", items: { oneOf: [
 		{ const: "index_a", title: "自定义索引 A" }, { const: "index_b", title: "自定义索引 B" },
 	] } } } } } };
-	const metadata = moduleConfigOptions(schema);
+	const metadata = moduleConfigFields(schema);
 	const values: Record<string, unknown> = {
 		"websearch.primary_providers": order, "websearch.auxiliary_providers": auxiliary, "websearch.index_a.enabled": true, "websearch.index_b.enabled": false,
 	};
 	const content = createElement(SearchProviderSettings, {
-		path: "websearch.primary_providers", choices: metadata.arrayOptions["websearch.primary_providers"],
+		path: "websearch.primary_providers", choices: metadata["websearch.primary_providers"]?.choices,
 		valueAt: (path) => values[path], defaultAt: (path) => path === "websearch.primary_providers" ? ["index_a", "index_b"] : true,
 		change() {}, changeGroups() {}, disabled: false, renderDetails: (prefix) => createElement("input", { "aria-label": `${prefix} detail` }),
 	});

@@ -1,8 +1,7 @@
-import { bool, int, lit, nul, union, unknown, type Static } from "@earendil-works/pi-schema";
+import { bool, int, lit, nul, union, type Static } from "@earendil-works/pi-schema";
 import { object, short } from "./schema.ts";
 import type { GuiAction, GuiActionResult } from "./actions.ts";
 import type { GuiQuery, GuiQueryResults } from "./queries.ts";
-import type { GuiEvent } from "./events.ts";
 
 const attentionSchema = object({
 	focused: bool(),
@@ -15,12 +14,8 @@ export const controlSchema = union([
 ]);
 export type GuiControl = Static<typeof controlSchema>;
 
-export const requestSchema = object({ sessionId: union([short, nul()]), value: unknown() });
-export type GuiRequest = Static<typeof requestSchema>;
-
 export interface GuiConnection {
 	send<A extends GuiAction>(action: A, sessionId: string | null): Promise<GuiActionResult<A>>;
 	query<Q extends GuiQuery>(query: Q, sessionId: string | null): Promise<GuiQueryResults[Q["query"]]>;
-	subscribe(listener: (event: GuiEvent) => void): () => void;
 	close(): void;
 }

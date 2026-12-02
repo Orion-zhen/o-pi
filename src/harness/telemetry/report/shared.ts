@@ -14,17 +14,16 @@ export function frequency(values: readonly string[]): Record<string, number> {
 }
 
 export function numericSummary(values: readonly number[]): NumericSummary {
-	const [min, ...remaining] = [...values].sort((left, right) => left - right);
+	const samples = values.length;
+	const sorted = [...values].sort((left, right) => left - right);
+	const min = sorted[0];
 	if (min === undefined) return { samples: 0 };
-	let max = min;
-	for (const value of remaining) max = value;
+	// 非空数组的最近秩索引始终位于 [0, samples) 内。
+	const percentile = (q: number) => sorted[Math.ceil(q * samples) - 1] as number;
 	return {
-		samples: values.length,
-		min,
-		max,
-		mean: values.reduce((sum, value) => sum + value, 0) / values.length,
-		p50: percentile(min, remaining, 0.5),
-		p95: percentile(min, remaining, 0.95),
+		samples, min, max: percentile(1),
+		mean: values.reduce((sum, value) => sum + value, 0) / samples,
+		p50: percentile(0.5), p95: percentile(0.95),
 	};
 }
 
@@ -36,17 +35,9 @@ export function ratio(numerator: number, denominator: number): number {
 	return denominator === 0 ? 0 : numerator / denominator;
 }
 
-type NonEmptyArray<T> = [T, ...T[]];
-
-export function callsByRun(calls: readonly CallRecord[]): Map<string, NonEmptyArray<CallRecord>> {
-	const result = new Map<string, NonEmptyArray<CallRecord>>();
-	for (const call of calls) {
-		const values = result.get(call.run_id);
-		if (values === undefined) result.set(call.run_id, [call]);
-		else values.push(call);
-	}
-	for (const values of result.values()) values.sort((left, right) => left.call_index - right.call_index || compare(left.at, right.at));
-	return result;
+export interface RunCalls {
+	cwd: string;
+	calls: CallRecord[];
 }
 
 export function sameBatch(left: CallRecord, right: CallRecord): boolean {
@@ -61,22 +52,6 @@ export function resourceKey(resource: Resource, cwd: string): string {
 	return resource.kind === "url" ? `url:${resource.value}` : normalizeResource(resource.value, cwd);
 }
 
-export function requireRunCwd(cwdByRun: ReadonlyMap<string, string>, runId: string): string {
-	const cwd = cwdByRun.get(runId);
-	if (cwd === undefined) throw new Error(`Missing cwd for telemetry run "${runId}".`);
-	return cwd;
-}
-
 function normalizeResource(value: string, cwd: string): string {
 	return path.normalize(path.isAbsolute(value) ? value : path.resolve(cwd, value));
-}
-
-function percentile(first: number, remaining: readonly number[], quantile: number): number {
-	const targetIndex = Math.ceil(quantile * (remaining.length + 1)) - 1;
-	let result = first;
-	for (const [index, value] of remaining.entries()) {
-		if (index + 1 > targetIndex) break;
-		result = value;
-	}
-	return result;
 }

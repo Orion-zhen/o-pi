@@ -3,8 +3,6 @@ import { EditContextIndex, type CodePointRange } from "./common-context.ts";
 import type { EditAnchorCandidate, EditMatchHint } from "../shared/errors.ts";
 import type { EditNotFoundRecovery, EditReplacement } from "./types.ts";
 
-const MAX_ANCHORS = 8;
-const MAX_ANCHOR_OCCURRENCES = 64;
 const CONTEXT_RADIUS = 2;
 const COMPARISON_RADIUS = 3;
 
@@ -14,12 +12,10 @@ export function buildEditMatchHints(
 	old: string,
 	replacement: string,
 	starts: readonly number[],
-	limit: number,
 ): EditMatchHint[] {
-	if (limit === 0) return [];
 	const index = new EditContextIndex(text);
 	const ranges = starts.map((offset) => ({ offset, start: index.pointIndex(offset), end: index.pointIndex(offset + old.length) }));
-	return ranges.slice(0, limit).map((range) => {
+	return ranges.map((range) => {
 		const context = shortestUniqueContext(text, index, range, ranges);
 		const relativeStart = range.offset - context.start;
 		return {
@@ -95,14 +91,12 @@ export function buildEditNotFoundRecovery(
 	text: string,
 	old: string,
 	previous: readonly EditReplacement[],
-	limit: number,
 ): EditNotFoundRecovery {
 	const afterEditIndex = findIntroducingEdit(text, old, previous);
 	if (afterEditIndex !== undefined) return { kind: "dependent", afterEditIndex };
-	if (limit <= 0) return { kind: "none" };
 	const formatCandidate = findUniqueFormatCandidate(text, old);
 	if (formatCandidate !== undefined) return { kind: "format", candidate: formatCandidate };
-	const candidates = buildAnchorCandidates(text, old, limit);
+	const candidates = buildAnchorCandidates(text, old);
 	return candidates.length === 0 ? { kind: "none" } : { kind: "anchors", candidates };
 }
 
@@ -291,17 +285,15 @@ interface RankedAnchorCandidate extends EditAnchorCandidate {
 	end: number;
 }
 
-function buildAnchorCandidates(text: string, old: string, limit: number): EditAnchorCandidate[] {
+function buildAnchorCandidates(text: string, old: string): EditAnchorCandidate[] {
 	const fileLines = splitLines(text);
 	const oldLines = splitLines(old);
-	const anchors = collectAnchors(text, fileLines, oldLines).slice(0, MAX_ANCHORS);
+	const anchors = collectAnchors(text, fileLines, oldLines);
 	const ranked = new Map<string, RankedAnchorCandidate>();
 	for (const anchor of anchors) {
-		let occurrences = 0;
-		for (let fileLine = 0; fileLine < fileLines.length && occurrences < MAX_ANCHOR_OCCURRENCES; fileLine += 1) {
+		for (let fileLine = 0; fileLine < fileLines.length; fileLine += 1) {
 			const candidateLine = fileLines[fileLine];
 			if (candidateLine === undefined || !lineHasAnchor(candidateLine, anchor)) continue;
-			occurrences += 1;
 			const snippetStartLine = Math.max(0, fileLine - CONTEXT_RADIUS);
 			const snippetEndLine = Math.min(fileLines.length - 1, fileLine + CONTEXT_RADIUS);
 			const first = fileLines[snippetStartLine];
@@ -321,22 +313,15 @@ function buildAnchorCandidates(text: string, old: string, limit: number): EditAn
 	}
 	return [...ranked.values()]
 		.sort((left, right) => right.score - left.score || left.start - right.start || left.end - right.end)
-		.slice(0, limit)
 		.map(({ line, text: candidateText }) => ({ line, text: candidateText }));
 }
 
 function collectAnchors(text: string, fileLines: readonly SourceLine[], oldLines: readonly SourceLine[]): Anchor[] {
 	const candidates: Array<Omit<Anchor, "count">> = [];
-	const longestLines = oldLines
-		.map((line, index) => ({ value: line.normalized, oldLine: index }))
-		.filter((line) => line.value.length > 0)
-		.sort((left, right) => right.value.length - left.value.length)
-		.slice(0, MAX_ANCHORS);
-	for (const line of longestLines) candidates.push({ kind: "line", value: line.value, oldLine: line.oldLine });
-
 	for (let oldLine = 0; oldLine < oldLines.length; oldLine += 1) {
 		const line = oldLines[oldLine];
 		if (line === undefined) continue;
+		if (line.normalized) candidates.push({ kind: "line", value: line.normalized, oldLine });
 		for (const value of line.text.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu) ?? []) {
 			if (value.length >= 3) candidates.push({ kind: "string", value, oldLine });
 		}
@@ -365,10 +350,7 @@ function collectAnchors(text: string, fileLines: readonly SourceLine[], oldLines
 				? lineCounts.get(candidate.value) ?? 0
 				: occurrences(candidate.value),
 		}))
-		.filter((anchor) => anchor.count > 0)
-		.sort((left, right) => left.count - right.count
-			|| anchorKindRank(right.kind) - anchorKindRank(left.kind)
-			|| right.value.length - left.value.length);
+		.filter((anchor) => anchor.count > 0);
 }
 
 function splitLines(text: string): SourceLine[] {

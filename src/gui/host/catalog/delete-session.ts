@@ -1,9 +1,10 @@
 import { lstat, unlink } from "node:fs/promises";
 import { inspectHistoryFile } from "./history-file.ts";
+import { readSessionPaths } from "./session-index.ts";
 
 // 整批验证后再删除，宿主登记但尚未落盘的会话只需释放。
-export async function prepareSessionDeletion(files: string[], registeredFiles: ReadonlySet<string>, historyPaths: () => Promise<Set<string>>) {
-	const indexed = await historyPaths();
+export async function prepareSessionDeletion(files: string[], registeredFiles: ReadonlySet<string>) {
+	const indexed = await readSessionPaths();
 	const targets: { file: string; stamp: Awaited<ReturnType<typeof inspectHistoryFile>> }[] = [];
 	for (const file of files) {
 		if (indexed.has(file)) {
@@ -22,7 +23,7 @@ export async function prepareSessionDeletion(files: string[], registeredFiles: R
 	}
 	return {
 		async verify() {
-			const latestPaths = await historyPaths();
+			const latestPaths = await readSessionPaths();
 			if (files.some((file) => indexed.has(file) !== latestPaths.has(file)))
 				throw new Error("历史记录已变更，请重新确认删除。");
 			for (const { file, stamp } of targets) {

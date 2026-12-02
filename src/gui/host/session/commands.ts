@@ -51,30 +51,29 @@ export async function completeCommand(session: AgentSession, text: string): Prom
 }
 
 /** 界面命令复用内部操作，扩展命令和模板继续交给 SDK prompt。 */
-export async function runBuiltin(host: GuiExecution, text: string, execute: (action: GuiAction) => Promise<void>): Promise<boolean> {
+export async function runBuiltin(host: GuiExecution, text: string): Promise<"sdk" | GuiAction | void> {
 	const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
-	if (!match) return false;
+	if (!match) return "sdk";
 	const name = match[1];
 	const args = match[2]?.trim() ?? "";
 	const session = host.runtime.session;
-	if (!name || session.extensionRunner.getCommand(name)) return false;
+	if (!name || session.extensionRunner.getCommand(name)) return "sdk";
 	const panel = (panel: GuiPanel) => host.emit({ type: "panel", panel });
 	switch (name) {
 		case "new":
-			await execute({ action: "new" });
-			break;
+			return { action: "new" };
 		case "resume":
-			if (args) await execute({ action: "openSession", path: path.resolve(host.runtime.cwd, args) });
-			else panel({ kind: "sessions" });
+			if (args) return { action: "openSession", path: path.resolve(host.runtime.cwd, args) };
+			panel({ kind: "sessions" });
 			break;
 		case "tree":
 		case "fork":
-			if (args) await execute({ action: "fork", entryId: args });
-			else host.emit({ type: "sessionTab", tab: "tree" });
+			if (args) return { action: "fork", entryId: args };
+			host.emit({ type: "sessionTab", tab: "tree" });
 			break;
 		case "name": {
 			const value = args || (await host.dialogs.ask({ kind: "input", title: "会话名称", placeholder: "", initial: session.sessionName ?? "" }));
-			if (value) await execute({ action: "rename", name: value });
+			if (value) return { action: "rename", name: value };
 			break;
 		}
 		case "model":
@@ -85,23 +84,23 @@ export async function runBuiltin(host: GuiExecution, text: string, execute: (act
 			if (args) {
 				const level = session.getAvailableThinkingLevels().find((level) => level === args);
 				if (!level) throw new Error("无效思考级别。");
-				await execute({ action: "thinking", level });
-			} else panel({ kind: "model" });
+				return { action: "thinking", level };
+			}
+			panel({ kind: "model" });
 			break;
 		case "settings": panel({ kind: "settings" }); break;
 		case "login":
 		case "logout": panel({ kind: "auth" }); break;
-		case "compact": await execute({ action: "compact", instructions: args }); break;
-		case "export": await execute({ action: "export", format: args === "jsonl" ? "jsonl" : "html" }); break;
+		case "compact": return { action: "compact", instructions: args };
+		case "export": return { action: "export", format: args === "jsonl" ? "jsonl" : "html" };
 		case "import":
-			if (args) await execute({ action: "import", content: await readFile(path.resolve(host.runtime.cwd, args), "utf8") });
-			else panel({ kind: "import" });
+			if (args) return { action: "import", content: await readFile(path.resolve(host.runtime.cwd, args), "utf8") };
+			panel({ kind: "import" });
 			break;
-		case "reload": await execute({ action: "reload" }); break;
+		case "reload": return { action: "reload" };
 		case "copy": panel({ kind: "lastReply", text: session.getLastAssistantText() ?? "" }); break;
 		case "help": panel({ kind: "help" }); break;
 		case "quit": host.emit({ type: "close" }); break;
-		default: return false;
+		default: return "sdk";
 	}
-	return true;
 }

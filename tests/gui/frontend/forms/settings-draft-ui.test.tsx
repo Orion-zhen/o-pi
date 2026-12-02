@@ -36,11 +36,10 @@ beforeEach(async () => {
 	window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
 	Preferences = (await import("../../../../src/gui/frontend/features/preferences/gui-settings.tsx")).GuiSettings;
 });
-const onDirty = vi.fn();
 function View({ children }: { children: ReactNode }) {
-	const state = useSettingsCoordinator(onDirty);
+	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext value={state}>{children}
-		<output aria-label="未保存页面">{[...state.dirtyPages].sort().join(",")}</output>
+		<output aria-label="未保存页面" data-dirty={state.dirty}>{[...state.dirtyPages].sort().join(",")}</output>
 		<SettingsActions count={state.dirtyPages.size} saving={state.saving} blocked={state.blocked} disabled={false}
 			error={state.error} status={state.status} save={state.save} discard={state.discard} />
 	</SettingsStateContext></TooltipProvider>;
@@ -54,7 +53,7 @@ async function click(element: HTMLButtonElement | undefined | null) {
 }
 function expectDirty(dirty: boolean) {
 	for (const label of ["保存", "放弃"]) expect(named(label)?.disabled, label).toBe(!dirty);
-	expect(onDirty).toHaveBeenLastCalledWith(dirty);
+	expect(document.querySelector('output[aria-label="未保存页面"]')?.getAttribute("data-dirty")).toBe(String(dirty));
 }
 
 it("模块开关改回初始值后无需保存，默认值隐藏重置", async () => {

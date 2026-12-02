@@ -1,132 +1,152 @@
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Type } from "typebox";
+import { writeTelemetry } from "../../../src/harness/file-tools/telemetry/write.ts";
+import { readTelemetryDirectory } from "../../../src/harness/telemetry/report/read.ts";
+import { captureGitRevision } from "../../../src/harness/telemetry/revision.ts";
 import { TelemetryService } from "../../../src/harness/telemetry/service.ts";
-import type { TelemetryRecord } from "../../../src/harness/telemetry/types.ts";
-import * as revision from "../../../src/harness/telemetry/revision.ts";
+import { webFetchTelemetry } from "../../../src/harness/web-tools/telemetry/webfetch.ts";
 import { assistant } from "../../gui/helpers/transcript-fixtures.ts";
 import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-telemetry-");
 preserveEnv("HOME", "USERPROFILE");
+const git = vi.fn(captureGitRevision);
+const notify = vi.fn();
 let service: TelemetryService;
-let notifications: string[];
-const shutdown = () => service.onSessionShutdown({ type: "session_shutdown", reason: "quit" });
 beforeEach(() => {
 	setTestHome(temp.path);
-	notifications = [];
-	service = new TelemetryService({ getAllTools: () => [], getThinkingLevel: () => "off" }, cwd => revision.captureGitRevision(cwd));
-	service.onSessionStart({ type: "session_start", reason: "startup" }, {
-		cwd: temp.path, sessionId: "session", notify: (message) => notifications.push(message),
-	});
+	git.mockReset();
+	notify.mockClear();
+	service = new TelemetryService({ getThinkingLevel: () => "off" }, git);
+	service.registerTool("write", writeTelemetry);
 });
-afterEach(async () => { await shutdown(); vi.restoreAllMocks(); });
+afterEach(() => service.onSessionShutdown());
 
-function finish(id: string, parentToolCallId?: string, isError = false, durationMs?: number) {
-	const parent = parentToolCallId === undefined ? {} : { parentToolCallId };
-	service.onToolExecutionStart({ type: "tool_execution_start", toolCallId: id, toolName: "external", args: {}, ...parent });
-	service.onToolResult({ type: "tool_result", toolCallId: id, toolName: "external", input: {}, details: {}, content: [], isError });
-	service.onToolExecutionEnd({
-		type: "tool_execution_end", toolCallId: id, toolName: "external", ...parent, isError,
-		result: { content: [{ type: "text", text: "secret output" }], details: {} },
-		...(durationMs === undefined ? {} : { durationMs }),
-	});
+function start(cwd = temp.path) {
+	service.onSessionStart({ type: "session_start", reason: "startup" }, { cwd, sessionId: "session", notify });
 }
-async function records(): Promise<TelemetryRecord[]> {
-	await shutdown();
-	const directory = path.join(temp.path, ".pi/telemetry/runs");
-	const [name] = await readdir(directory);
-	if (!name) throw new Error("缺少遥测文件");
-	const file = path.join(directory, name);
-	if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
-	const text = await readFile(file, "utf8");
-	expect(text).not.toContain("secret output");
-	return text.trim().split("\n").map((line) => JSON.parse(line) as TelemetryRecord);
+const input = { path: "note.txt", content: "private body" };
+function write(toolCallId: string, parentToolCallId?: string) {
+	const call = { toolCallId, toolName: "write", ...(parentToolCallId && { parentToolCallId }) };
+	const result = { content: [{ type: "text" as const, text: "written" }], details: {
+		status: "written", path: input.path, bytes: 12, after_size_bytes: 12, action: "create", after_version: "v1", diff: input.content,
+	} };
+	service.onToolExecutionStart({ type: "tool_execution_start", ...call, args: input });
+	service.onToolResult({ type: "tool_result", ...call, input, ...result, isError: false });
+	service.onToolExecutionEnd({ type: "tool_execution_end", ...call, result, durationMs: 12.5, isError: false });
+}
+async function saved() {
+	await service.onSessionShutdown();
+	const { records, invalid_lines } = await readTelemetryDirectory();
+	expect(invalid_lines).toBe(0);
+	return records;
 }
 
-describe("遥测收集与真实写盘", () => {
-	it("没有完成的工具调用就不创建日志", async () => {
-		service.onToolExecutionStart({ type: "tool_execution_start", toolCallId: "pending", toolName: "external", args: {} });
-		await shutdown();
-		await expect(readdir(path.join(temp.path, ".pi/telemetry/runs"))).rejects.toMatchObject({ code: "ENOENT" });
+describe("遥测收集与写盘", () => {
+	it("没有完成的工具调用不创建日志", async () => {
+		start();
+		service.onToolExecutionStart({ type: "tool_execution_start", toolCallId: "pending", toolName: "write", args: input });
+		await service.onSessionShutdown();
+		await expect(stat(path.join(temp.path, ".pi/telemetry/runs"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
-	it("耗时只使用 SDK 执行耗时，未执行调用不补零", async () => {
-		finish("executed", undefined, false, 12.5);
-		finish("zero", "executed", false, 0);
-		finish("blocked", undefined, true);
-		const saved = await records();
-		expect(saved[1]).toMatchObject({ duration_ms: 12.5 });
-		expect(saved[2]).toMatchObject({ duration_ms: 0, parent_call_id: "executed" });
-		expect(saved[3]).not.toHaveProperty("duration_ms");
+	it("执行完成只保存工具摘要，被拦截的调用没有执行耗时", async () => {
+		start();
+		write("executed");
+		const blocked = { toolCallId: "blocked", toolName: "write" };
+		service.onToolExecutionStart({ type: "tool_execution_start", ...blocked, args: input });
+		service.onToolExecutionEnd({ type: "tool_execution_end", ...blocked, isError: true,
+			result: { content: [{ type: "text", text: "Blocked by extension" }], details: {} } });
+		const [run, executed, rejected] = await saved();
+		expect(executed).toMatchObject({ duration_ms: 12.5, output_chars: 7, output_lines: 1, targets: [{ value: input.path }], fields: { input_content_chars: 12 } });
+		expect(rejected).toMatchObject({ call_id: "blocked", status: "error" });
+		expect(rejected).not.toHaveProperty("duration_ms");
+		const file = path.join(temp.path, `.pi/telemetry/runs/${run?.run_id}.jsonl`);
+		expect(await readFile(file, "utf8")).not.toContain(input.content);
+		if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 	});
 
-	it("Git 采集未完成时缓存调用，写盘时先写运行头并保留完成顺序", async () => {
-		const started = deferred<void>();
-		const release = deferred<undefined>();
-		vi.spyOn(revision, "captureGitRevision").mockImplementation(() => { started.resolve(); return release.promise; });
-		finish("first");
-		await started.promise;
-		finish("second");
-		release.resolve(undefined);
-		const saved = await records();
-		expect(saved.map((record) => record.type === "call" ? record.call_id : record.type)).toEqual(["run", "first", "second"]);
-		expect(saved).toEqual(service.snapshot().records);
+	it("会话切换前完成的调用按顺序写入旧文件，新快照不混入旧调用", async () => {
+		start();
+		const pending = deferred<undefined>();
+		git.mockReturnValueOnce(pending.promise);
+		const oldId = service.snapshot().run_id;
+		let closing: Promise<void>;
+		try {
+			write("old-1");
+			await expect.poll(() => git.mock.calls.length).toBe(1);
+			write("old-2");
+			closing = service.onSessionShutdown();
+			service.onSessionStart({ type: "session_start", reason: "new" }, { cwd: temp.path, sessionId: "new", notify });
+			write("new-1");
+		} finally { pending.resolve(undefined); }
+		await Promise.all([closing, service.onSessionShutdown()]);
+		const current = service.snapshot();
+		const log = async (id: string | undefined) => (await readFile(path.join(temp.path, `.pi/telemetry/runs/${id}.jsonl`), "utf8"))
+			.trimEnd().split("\n").map(line => JSON.parse(line) as unknown);
+		expect(await log(oldId)).toMatchObject([{ session_id: "session" }, { call_id: "old-1" }, { call_id: "old-2" }]);
+		expect(current.records).toMatchObject([{ session_id: "new" }, { call_id: "new-1", call_index: 0 }]);
+		expect(await log(current.run_id)).toEqual(current.records);
 	});
 
-	it("工作区 Git 查询失败不改查宿主，也不丢弃调用记录", async () => {
-		const local = vi.spyOn(revision, "captureGitRevision");
-		const git = vi.fn(async () => { throw new Error("SSH connection closed"); });
-		service = new TelemetryService({ getAllTools: () => [], getThinkingLevel: () => "off" }, git);
-		service.onSessionStart({ type: "session_start", reason: "startup" }, { cwd: "/remote/repo", sessionId: "ssh", notify: vi.fn() });
-		finish("remote-call");
-		const saved = await records();
+	it("远端 Git 查询失败仍保存工作区和调用", async () => {
+		git.mockRejectedValueOnce(new Error("SSH connection closed"));
+		start("/remote/repo");
+		write("remote");
+		const [run, call] = await saved();
 		expect(git).toHaveBeenCalledWith("/remote/repo");
-		expect(local).not.toHaveBeenCalled();
-		expect(saved[0]).toMatchObject({ cwd: "/remote/repo", session_id: "ssh" });
-		expect(saved[0]).not.toHaveProperty("git");
-		expect(saved[1]).toMatchObject({ call_id: "remote-call" });
+		expect(run).toMatchObject({ cwd: "/remote/repo", session_id: "session" });
+		expect(run).not.toHaveProperty("git");
+		expect(call).toMatchObject({ call_id: "remote" });
 	});
 
-	it("响应模型随轮次更新，嵌套调用继承模型并保留父 ID", async () => {
+	it("脚本子调用继承当轮响应模型，但不属于助手发起的批次", async () => {
+		start();
+		const args = { code: `await tools.write(${JSON.stringify(input)})` };
 		for (const [index, model] of ["fast", "precise"].entries()) {
+			const parent = { toolCallId: model, toolName: "codemode" };
 			service.onTurnStart({ type: "turn_start", turnIndex: index, timestamp: index }, { model: { provider: "router", id: "auto" } });
 			service.onMessageEnd({ type: "message_end", message: {
-				...assistant([{ type: "toolCall", id: model, name: "external", arguments: {} }]), provider: "physical", model,
+				...assistant([{ type: "toolCall", id: model, name: "codemode", arguments: args }]), provider: "physical", model,
 			} });
-			finish(model);
-			finish(`${model}/1`, model);
+			service.onToolExecutionStart({ type: "tool_execution_start", ...parent, args });
+			write(`${model}/1`, model);
+			service.onToolExecutionEnd({ type: "tool_execution_end", ...parent, result: { content: [], details: {} }, isError: false, durationMs: 20 });
 		}
-		const calls = (await records()).filter((record) => record.type === "call");
-		expect(calls.map((call) => call.model?.id)).toEqual(["fast", "fast", "precise", "precise"]);
-		expect(calls[0]).toMatchObject({ selected_model: { provider: "router", id: "auto" }, batch: { size: 1, index: 0 } });
-		expect(calls[1]).toMatchObject({ parent_call_id: "fast" });
-		expect(calls[1]).not.toHaveProperty("batch");
+		const calls = (await saved()).filter(record => record.type === "call");
+		expect(calls.map(call => call.model?.id)).toEqual(["fast", "fast", "precise", "precise"]);
+		expect(calls[0]).toMatchObject({ parent_call_id: "fast" });
+		expect(calls[0]).not.toHaveProperty("batch");
+		expect(calls[1]).toMatchObject({ selected_model: { provider: "router", id: "auto" }, batch: { size: 1, index: 0 } });
 	});
 
-	it("投影异常不影响工具结果，执行异常不调用结果投影", async () => {
-		const result = vi.fn(() => ({ fields: { status: "failed", error_code: "NOT_FOUND" } }));
-		service.registerTool({
-			definition: { name: "external", description: "External tool", parameters: Type.Object({}) },
-			input: () => { throw new RangeError("private input"); }, result,
-		});
-		finish("projected");
-		finish("execution-error", undefined, true);
-		const saved = await records();
-		expect(saved[1]).toMatchObject({ status: "error", error: { code: "NOT_FOUND" }, fields: { telemetry_input_error: "RangeError" } });
-		expect(result).toHaveBeenCalledOnce();
-		expect(saved[2]).toMatchObject({ status: "error" });
+	it("过长的 URL 只留哈希，仍记录请求错误码", async () => {
+		start();
+		service.registerTool("webfetch", webFetchTelemetry);
+		const input = { url: `https://example.com/?q=${"s".repeat(600)}` };
+		const call = { toolCallId: "fetch", toolName: "webfetch" };
+		const result = { content: [{ type: "text" as const, text: "Not found" }], details: {
+			status: "failed", http_status: 404, requested_url: input.url, error: { code: "HTTP_ERROR", message: "Not found" },
+		} };
+		service.onToolExecutionStart({ type: "tool_execution_start", ...call, args: input });
+		service.onToolResult({ type: "tool_result", ...call, input, ...result, isError: true });
+		service.onToolExecutionEnd({ type: "tool_execution_end", ...call, result, isError: true, durationMs: 20 });
+		const [, record] = await saved();
+		expect(record).toMatchObject({ status: "error", error: { code: "HTTP_ERROR" }, fields: { telemetry_input_limited: true },
+			targets: [{ kind: "url", value: expect.stringMatching(/^sha256:/u) }] });
+		expect(JSON.stringify(record)).not.toContain(input.url);
 	});
 
-	it("真实写入失败只通知一次，不阻止后续工具执行", async () => {
+	it("写盘失败只通知一次，后续工具调用不再采集", async () => {
+		start();
 		await mkdir(path.join(temp.path, ".pi"));
 		await writeFile(path.join(temp.path, ".pi/telemetry"), "not a directory");
-		finish("first");
-		await shutdown();
-		finish("later");
-		expect(notifications).toEqual(["Telemetry disabled for this run after a write failure."]);
-		expect(service.snapshot().enabled).toBe(false);
+		write("first");
+		await expect.poll(() => service.snapshot().enabled).toBe(false);
+		write("later");
+		expect(notify.mock.calls).toEqual([["Telemetry disabled for this run after a write failure."]]);
+		expect(service.snapshot()).toMatchObject({ records: [], pending_calls: 0 });
 	});
 });

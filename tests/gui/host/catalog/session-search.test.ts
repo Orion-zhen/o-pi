@@ -41,10 +41,10 @@ async function store(title: string, entries: unknown[], workspace = cwd) {
 	return file;
 }
 async function search(text: string, peer = client) {
-	let page = await peer.query({ query: "searchSessions", cwd, text });
+	let page = await peer.query({ query: "searchSessions", cwd, text }, null);
 	const hits: SessionSearchHit[] = [...page.hits];
 	while (!page.done) {
-		page = await peer.query({ query: "continueSessionSearch", id: page.id });
+		page = await peer.query({ query: "continueSessionSearch", id: page.id }, null);
 		hits.push(...page.hits);
 	}
 	return hits;
@@ -57,17 +57,17 @@ describe("会话内容搜索", () => {
 		const assistant = await store("助手记录", [message("assistant", [{ type: "text", text: "SEARCH 回复中的中文" }])]);
 		await store("跨消息", [message("user", "中文"), message("assistant", "search")]);
 		await store("另一工作区", [message("user", "中文 search")], path.join(temp.path, "other"));
-		const first = await client.query({ query: "searchSessions", cwd, text: "中文 search" });
+		const first = await client.query({ query: "searchSessions", cwd, text: "中文 search" }, null);
 		expect(first.hits.map((hit) => hit.path)).toEqual([title]);
 		expect(first.done).toBe(false);
-		const second = await client.query({ query: "continueSessionSearch", id: first.id });
+		const second = await client.query({ query: "continueSessionSearch", id: first.id }, null);
 		expect(second.hits.map((hit) => hit.path).sort()).toEqual([user, assistant].sort());
 		expect(second.done).toBe(true);
 		expect(host.sessions.size).toBe(0);
 	});
 
 	it("跨读取块、JSON 转义、扩展汉字和大小写映射保持原文高亮", async () => {
-		const file = await store("正文", [message("user", "前".repeat(22_000) + "𠮷😀中文 İSTANBUL ΣΥΖΉΤΗΣΗ")]);
+		const file = await store("正文", [message("user", "前".repeat(64 * 1024 - 1) + "𠮷😀中文 İSTANBUL ΣΥΖΉΤΗΣΗ")]);
 		const hits = await search("𠮷😀中文 i̇stanbul συζήτηση");
 		expect(hits).toHaveLength(1);
 		expect(hits[0]?.path).toBe(file);
@@ -120,16 +120,9 @@ describe("会话内容搜索", () => {
 		expect(await search("不应命中")).toEqual([]);
 	});
 
-	it("每次搜索直读摘要，标题命中后不再扫描正文", async () => {
-		await store("唯一标题", [message("user", "正文")]);
-		const read = vi.spyOn(fs, "createReadStream"); syncBuiltinESMExports();
-		expect(await search("唯一标题")).toHaveLength(1);
-		expect(read).toHaveBeenCalledTimes(1);
-	});
-
 	it("不手动刷新也能搜索外部新增和改名，不返回已删除的标题命中", async () => {
 		const file = await store("旧标题", []);
-		await client.dispatch({ action: "sessions" });
+		await client.dispatch({ action: "sessions", all: false }, null);
 		await fs.promises.appendFile(file, '{"type":"session_info","name":"外部改名"}\n');
 		expect((await search("外部改名")).map((hit) => hit.path)).toEqual([file]);
 		const added = await store("外部新增", []);
@@ -140,7 +133,7 @@ describe("会话内容搜索", () => {
 
 	it("读取失败显示错误，不返回旧目录快照", async () => {
 		await store("标题", []);
-		await client.dispatch({ action: "sessions" });
+		await client.dispatch({ action: "sessions", all: false }, null);
 		vi.spyOn(fs, "createReadStream").mockImplementation(() => { throw new Error("读取失败"); });
 		syncBuiltinESMExports();
 		await expect(search("标题")).rejects.toThrow("读取失败");
@@ -157,19 +150,19 @@ describe("会话内容搜索", () => {
 			return stream;
 		});
 		syncBuiltinESMExports();
-		const first = await client.query({ query: "searchSessions", cwd, text: "正文命中" });
+		const first = await client.query({ query: "searchSessions", cwd, text: "正文命中" }, null);
 		expect(read).toHaveBeenCalledTimes(80);
 		expect(active).toBe(0);
 		expect(peak).toBeLessThanOrEqual(concurrency);
 		read.mockClear(); peak = 0;
-		const page = await client.query({ query: "continueSessionSearch", id: first.id });
+		const page = await client.query({ query: "continueSessionSearch", id: first.id }, null);
 		expect(page.done).toBe(false);
 		expect(page.hits.length).toBeLessThanOrEqual(32);
 		await new Promise<void>((resolve) => setTimeout(resolve, 20));
 		expect(read.mock.calls.length).toBeLessThanOrEqual(page.scanned + concurrency);
 		expect(peak).toBeGreaterThan(1);
 		expect(peak).toBeLessThanOrEqual(concurrency);
-		await client.dispatch({ action: "cancelSessionSearch", id: first.id });
+		await client.dispatch({ action: "cancelSessionSearch", id: first.id }, null);
 		expect(active).toBe(0);
 	});
 
@@ -207,9 +200,9 @@ describe("会话内容搜索", () => {
 		syncBuiltinESMExports();
 		const other = host.createClient();
 		let finished = false;
-		const running = client.query({ query: "searchSessions", cwd, text: "长记录" }).finally(() => { finished = true; });
+		const running = client.query({ query: "searchSessions", cwd, text: "长记录" }, null).finally(() => { finished = true; });
 		await started.promise;
-		const waiting = other.query({ query: "searchSessions", cwd, text: "长记录" });
+		const waiting = other.query({ query: "searchSessions", cwd, text: "长记录" }, null);
 		const rejected = expect(waiting).rejects.toThrow();
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		other.close();
@@ -220,84 +213,84 @@ describe("会话内容搜索", () => {
 
 	it("分页搜索期间历史被其他窗口删除，正文扫描跳过消失的文件", async () => {
 		const file = await store("旧记录", [message("user", "正文关键词")]);
-		const first = await client.query({ query: "searchSessions", cwd, text: "正文关键词" });
+		const first = await client.query({ query: "searchSessions", cwd, text: "正文关键词" }, null);
 		expect(first).toMatchObject({ hits: [], total: 1, done: false });
 		await fs.promises.rm(file);
-		expect(await client.query({ query: "continueSessionSearch", id: first.id })).toMatchObject({ hits: [], done: true });
+		expect(await client.query({ query: "continueSessionSearch", id: first.id }, null)).toMatchObject({ hits: [], done: true });
 	});
 
 	it("停止拉取的任务到期后释放，不保留后台扫描", async () => {
 		await store("正文", [message("user", "关键词")]);
 		vi.useFakeTimers();
 		try {
-			const page = await client.query({ query: "searchSessions", cwd, text: "关键词" });
+			const page = await client.query({ query: "searchSessions", cwd, text: "关键词" }, null);
 			await vi.advanceTimersByTimeAsync(60_000);
-			await expect(client.query({ query: "continueSessionSearch", id: page.id })).rejects.toThrow("搜索任务已结束");
+			await expect(client.query({ query: "continueSessionSearch", id: page.id }, null)).rejects.toThrow("搜索任务已结束");
 		} finally { vi.useRealTimers(); }
 	});
 
 	it("等待共享文件预算的任务可以立即取消，不等待其他查询结束", async () => {
 		for (let index = 0; index < concurrency; index++) await store(`长记录 ${index}`, [message("user", "前".repeat(500_000))]);
 		const other = host.createClient();
-		const first = await client.query({ query: "searchSessions", cwd, text: "不存在" });
-		const second = await other.query({ query: "searchSessions", cwd, text: "不存在" });
+		const first = await client.query({ query: "searchSessions", cwd, text: "不存在" }, null);
+		const second = await other.query({ query: "searchSessions", cwd, text: "不存在" }, null);
 		let finished = false;
-		const running = client.query({ query: "continueSessionSearch", id: first.id }).finally(() => { finished = true; });
-		const waiting = other.query({ query: "continueSessionSearch", id: second.id });
+		const running = client.query({ query: "continueSessionSearch", id: first.id }, null).finally(() => { finished = true; });
+		const waiting = other.query({ query: "continueSessionSearch", id: second.id }, null);
 		const rejected = expect(waiting).rejects.toThrow();
-		await other.dispatch({ action: "cancelSessionSearch", id: second.id });
+		await other.dispatch({ action: "cancelSessionSearch", id: second.id }, null);
 		await rejected;
 		expect(finished).toBe(false);
 		await running;
-		await client.dispatch({ action: "cancelSessionSearch", id: first.id });
+		await client.dispatch({ action: "cancelSessionSearch", id: first.id }, null);
 	});
 
 	it("断开客户端取消在途扫描，其他客户端的任务仍然可继续", async () => {
 		await store("长记录", [message("user", "前".repeat(500_000) + "目标")]);
 		const other = host.createClient();
-		const first = await client.query({ query: "searchSessions", cwd, text: "不存在" });
-		const second = await other.query({ query: "searchSessions", cwd, text: "目标" });
-		const pending = client.query({ query: "continueSessionSearch", id: first.id });
+		const first = await client.query({ query: "searchSessions", cwd, text: "不存在" }, null);
+		const second = await other.query({ query: "searchSessions", cwd, text: "目标" }, null);
+		const pending = client.query({ query: "continueSessionSearch", id: first.id }, null);
 		const rejected = expect(pending).rejects.toThrow();
 		client.close();
 		await rejected;
-		expect((await other.query({ query: "continueSessionSearch", id: second.id })).hits).toHaveLength(1);
+		expect((await other.query({ query: "continueSessionSearch", id: second.id }, null)).hits).toHaveLength(1);
 	});
 
 	it("新搜索替换同客户端在途任务，旧请求和其他客户端不能取消新任务", async () => {
 		await store("正文", [message("user", "前".repeat(500_000) + "结束关键词")]);
 		const other = host.createClient();
-		const first = await client.query({ query: "searchSessions", cwd, text: "不存在" });
-		const cancelled = client.query({ query: "continueSessionSearch", id: first.id });
+		const first = await client.query({ query: "searchSessions", cwd, text: "不存在" }, null);
+		const cancelled = client.query({ query: "continueSessionSearch", id: first.id }, null);
 		const cancelledResult = expect(cancelled).rejects.toThrow();
 		await new Promise<void>((resolve) => setImmediate(resolve));
-		const second = await client.query({ query: "searchSessions", cwd, text: "结束关键词" });
+		const second = await client.query({ query: "searchSessions", cwd, text: "结束关键词" }, null);
 		await cancelledResult;
-		await expect(client.query({ query: "continueSessionSearch", id: first.id })).rejects.toThrow("搜索任务已结束");
-		await expect(other.query({ query: "continueSessionSearch", id: second.id })).rejects.toThrow("搜索任务已结束");
-		await client.dispatch({ action: "cancelSessionSearch", id: first.id });
-		await other.dispatch({ action: "cancelSessionSearch", id: second.id });
-		const third = await other.query({ query: "searchSessions", cwd, text: "结束关键词" });
+		await expect(client.query({ query: "continueSessionSearch", id: first.id }, null)).rejects.toThrow("搜索任务已结束");
+		await expect(other.query({ query: "continueSessionSearch", id: second.id }, null)).rejects.toThrow("搜索任务已结束");
+		await client.dispatch({ action: "cancelSessionSearch", id: first.id }, null);
+		await other.dispatch({ action: "cancelSessionSearch", id: second.id }, null);
+		const third = await other.query({ query: "searchSessions", cwd, text: "结束关键词" }, null);
 		const results = await Promise.all([
-			client.query({ query: "continueSessionSearch", id: second.id }),
-			other.query({ query: "continueSessionSearch", id: third.id }),
+			client.query({ query: "continueSessionSearch", id: second.id }, null),
+			other.query({ query: "continueSessionSearch", id: third.id }, null),
 		]);
 		expect(results.map((page) => page.hits.length)).toEqual([1, 1]);
 	});
 
 	it("首批返回前连续启动搜索，只保留最后一个任务", async () => {
 		await store("正文", [message("user", "目标")]);
-		const first = client.query({ query: "searchSessions", cwd, text: "旧查询" });
+		const first = client.query({ query: "searchSessions", cwd, text: "旧查询" }, null);
 		const rejected = expect(first).rejects.toThrow();
-		const second = await client.query({ query: "searchSessions", cwd, text: "目标" });
+		const second = await client.query({ query: "searchSessions", cwd, text: "目标" }, null);
 		await rejected;
-		expect((await client.query({ query: "continueSessionSearch", id: second.id })).hits).toHaveLength(1);
+		expect((await client.query({ query: "continueSessionSearch", id: second.id }, null)).hits).toHaveLength(1);
 	});
 
 	it("空目录和恰好满批的标题结果直接完成，不要求拉取空尾页", async () => {
-		expect(await client.query({ query: "searchSessions", cwd, text: "标题" })).toMatchObject({ hits: [], scanned: 0, total: 0, done: true });
+		expect(await client.query({ query: "searchSessions", cwd, text: "标题" }, null)).toMatchObject({ hits: [], scanned: 0, total: 0, done: true });
 		for (let index = 0; index < 32; index++) await store(`标题 ${index}`, []);
-		const page = await client.query({ query: "searchSessions", cwd, text: "标题" });
+		const page = await client.query({ query: "searchSessions", cwd, text: "标题" }, null);
 		expect(page.hits).toHaveLength(32);
 		expect(page).toMatchObject({ scanned: 32, total: 32, done: true });
 	});

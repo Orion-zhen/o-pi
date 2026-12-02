@@ -7,15 +7,13 @@ import { Check } from "typebox/value";
 import { formatSearchNavigation } from "../../../../harness/file-tools/shared/search-navigation.ts";
 import { findResultSchema } from "../../../../harness/file-tools/find/types.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
-import type { PartialTextRenderContext, TextRenderContext, ToolTextResult } from "./contracts.ts";
+import { fallbackTextResult, textComponent, type TextRenderContext, type ToolResult } from "../../text-result.ts";
 import {
 	displayToolPath,
-	fallbackTextResult,
 	formatFailureCard,
 	pathArgs,
 	scopeErrorsField,
 	stringArg,
-	textComponent,
 } from "./shared.ts";
 
 const findCard = Type.Object({
@@ -26,21 +24,21 @@ const findCard = Type.Object({
 export function renderFindCall(
 	args: unknown,
 	theme: Pick<Theme, "fg" | "bold">,
-	context: PartialTextRenderContext,
+	context: TextRenderContext,
 ): Text {
 	const text = textComponent(context.lastComponent);
-	text.setText(context.isPartial === false ? "" : formatFindCall(args, theme, context.cwd));
+	text.setText(context.isPartial ? formatFindCall(args, theme, context.cwd) : "");
 	return text;
 }
 
 export function renderFindResult(
-	result: ToolTextResult,
-	options: { expanded: boolean; isPartial: boolean },
+	result: ToolResult,
+	options: { expanded: boolean },
 	theme: Pick<Theme, "fg" | "bold">,
 	context: TextRenderContext,
 ): Text {
 	const text = textComponent(context.lastComponent);
-	text.setText(formatFindResult(result, options.expanded, options.isPartial, theme, context.args, context.cwd));
+	text.setText(formatFindResult(result, options.expanded, theme, context.args, context.cwd));
 	return text;
 }
 
@@ -54,25 +52,14 @@ function formatFindCall(args: unknown, theme: Pick<Theme, "fg" | "bold">, cwd: s
 }
 
 function formatFindResult(
-	result: ToolTextResult,
+	result: ToolResult,
 	expanded: boolean,
-	isPartial: boolean,
 	theme: Pick<Theme, "fg" | "bold">,
 	args: unknown,
 	cwd: string,
 ): string {
-	if (isPartial) {
-		return formatToolCard({
-			tool: "find",
-			status: "running",
-			target: findTarget(args, cwd),
-			summary: "fuzzy matching paths",
-		}, theme);
-	}
-	const failure = formatFailureCard("find", findTarget(args, cwd), result.details, args, expanded, theme);
-	if (failure !== undefined) return failure;
 	if (Check(findCard, result.details)) return formatFindDetails(result.details, expanded, theme);
-	return fallbackTextResult(result, expanded, theme, 20);
+	return formatFailureCard("find", findTarget(args, cwd), result.details, args, expanded, theme) ?? fallbackTextResult(result, expanded, theme, 20);
 }
 
 function formatFindDetails(

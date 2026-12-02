@@ -14,6 +14,7 @@ import { forkDesktopWorker } from "./backend/services/host.ts";
 import { installDesktopIpc } from "./bridge/ipc.ts";
 import { desktopEntryUrl, installDesktopProtocol } from "./bridge/protocol.ts";
 import { DesktopDiagnostics } from "./diagnostics/recorder.ts";
+import { chooseDirectory } from "./native/file-integration.ts";
 import { installDesktopMenu } from "./native/menu.ts";
 import { showDesktopNotification } from "./native/notifications.ts";
 import { DesktopTaskStatus } from "./native/task-status.ts";
@@ -32,7 +33,7 @@ async function saveDownload(event: Extract<GuiEvent, { type: "download" }>, clie
 	const result = await dialog.showSaveDialog({
 		defaultPath: path.join(app.getPath("downloads"), path.basename(event.name)),
 	});
-	if (result.canceled || !result.filePath) return;
+	if (result.canceled) return;
 	await writeFile(result.filePath, event.content, { mode: 0o600 });
 	client.send({ kind: "feedback", message: `已导出 ${path.basename(result.filePath)}`, tone: "success" });
 }
@@ -71,7 +72,7 @@ async function startDesktop(): Promise<void> {
 	const window = createDesktopWindow(icon, path.join(directory, "preload.cjs"));
 	const backendDirectory = path.basename(directory) === "app.asar" ? `${directory}.unpacked` : directory;
 	const backend = forkDesktopWorker(path.join(backendDirectory, "backend.mjs"), [app.getPath("home")], {
-		stdio: "pipe", serviceName: "opi-desktop SDK", env: { ...environment, OPI_GUI_DEBUG: diagnostics.debug ? "1" : "0" },
+		serviceName: "opi-desktop SDK", env: { ...environment, OPI_GUI_DEBUG: diagnostics.debug ? "1" : "0" },
 	});
 	const client = new BackendClient(backend, diagnostics);
 	const reportOperation = (error: unknown) => client.send({ kind: "feedback", message: error instanceof Error ? error.message : String(error), tone: "error" });
@@ -80,12 +81,20 @@ async function startDesktop(): Promise<void> {
 		(message) => client.send({ kind: "feedback", message, tone: "warning" }));
 	const menu = installDesktopMenu(window, async (directory) => {
 		try {
-			if (directory) { launches.enqueue({ action: "workspace", path: directory }); return; }
-			const { canceled, filePaths: [selected] } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
-			if (!canceled && selected) launches.enqueue({ action: "workspace", path: selected });
+			const selected = directory ?? await chooseDirectory(window);
+			if (selected !== null) launches.enqueue({ action: "workspace", path: selected });
 		} catch (error) { reportOperation(error); }
 	});
-	window.once("closed", () => power.dispose());
+	function updateWindow(message: BackendMessage): void {
+		switch (message.kind) {
+			case "activity": power.activity(taskStatus.update(message.value)); return;
+			case "preventSleep": power.configure(message.enabled); return;
+			case "selectedDirectory": menu.select(message.cwd); return;
+			case "workspaces": menu.workspaces?.(message.paths); return;
+		}
+	}
+	backend.on("message", updateWindow);
+	window.once("closed", () => { backend.off("message", updateWindow); power.dispose(); });
 	window.on("focus", () => window.flashFrame(false));
 	window.webContents.on("will-navigate", (event) => event.preventDefault());
 	window.webContents.setWindowOpenHandler(({ url }) => {
@@ -116,17 +125,6 @@ async function startDesktop(): Promise<void> {
 				}
 				return;
 			}
-			case "desktopState": {
-				if (window.isDestroyed()) return;
-				const event = message.value;
-				switch (event.type) {
-					case "activity": power.activity(taskStatus.update(event.value)); break;
-					case "guiConfig": if (event.value.state === "ready") power.configure(event.value.value.preventSleepWhileRunning); break;
-					case "selected": if (event.session) menu.select(event.session.cwd); break;
-					case "workspaces": menu.workspaces(event.value); break;
-				}
-				return;
-			}
 			case "webError":
 				void dialog.showMessageBox({
 					type: "warning", message: "Web 访问未启动",
@@ -148,7 +146,6 @@ async function startDesktop(): Promise<void> {
 	installDesktopProtocol(directory, client);
 	installDesktopIpc(window, client, diagnostics, taskStatus, openExternal);
 	installDesktopShutdown(window, client, diagnostics);
-	app.on("window-all-closed", () => app.quit());
 	await window.loadURL(desktopEntryUrl);
 }
 

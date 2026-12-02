@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ChevronsUpDown, Shield } from "lucide-react";
 import { FolderNetwork, FolderOpen } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { Crossfade } from "@/ui/motion/animated.tsx";
+import { AnimatePresence } from "motion/react";
+import { Crossfade, InlineFade } from "@/ui/motion/animated.tsx";
 import { FilledShield } from "@/ui/icon-shapes.ts";
 import { Button } from "@/ui/button.tsx";
 import { PopoverTrigger } from "@/ui/popover.tsx";
@@ -34,7 +35,9 @@ export function WorkspacePicker({ gui, close, compact = false }: { gui: Workspac
 		<MorphIcon icon={approvalIcon ? FilledShield : remote ? FolderNetwork : FolderOpen} spring="smooth" size="1em"
 			className={approvalIcon ? "approval-marker" : undefined} {...(approvalIcon ? { label: "其他工作区等待审批" } : {})} />
 		{!compact && <Crossfade value={label}>{label}</Crossfade>}
-		{!compact && elsewhereWaiting && <Shield className="approval-marker" fill="currentColor" role="img" aria-label="其他工作区等待审批" />}
+		<AnimatePresence initial={false}>{!compact && elsewhereWaiting && <InlineFade className="workspace-marker approval-marker">
+			<Shield fill="currentColor" role="img" aria-label="其他工作区等待审批" />
+		</InlineFade>}</AnimatePresence>
 		{!compact && <ChevronsUpDown />}
 	</Button></PopoverTrigger></Hint>}</WorkspaceSelection>;
 }

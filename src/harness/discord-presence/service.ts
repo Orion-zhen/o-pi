@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { PresenceActivityTracker, type ToolStreamEvent } from "./activity-tracker.ts";
-import { loadDiscordPresenceConfig } from "./config.ts";
+import { findPresenceProfile, loadDiscordPresenceConfig } from "./config.ts";
 import { DiscordPresenceCoordinatorClient } from "./coordinator-client.ts";
 import { renderDiscordActivity } from "./render.ts";
 import type {
@@ -8,7 +8,7 @@ import type {
 	DiscordPresenceConfig,
 	PresenceConnectionStatus,
 	PresenceSession,
-	PresenceProfileConfig,
+	SelectedPresenceProfile,
 } from "./types.ts";
 
 export interface PresenceStartContext {
@@ -23,11 +23,6 @@ interface PresenceStatusSnapshot {
 	enabled: boolean;
 	profile: string | undefined;
 	connection: PresenceConnectionStatus;
-}
-
-interface SelectedPresenceProfile {
-	name: string;
-	config: PresenceProfileConfig;
 }
 
 interface LoadedPresenceState {
@@ -62,27 +57,28 @@ export class DiscordPresenceService {
 	}
 
 	async enable(context: PresenceStartContext): Promise<void> {
-		this.runtimeEnabled = true;
-		await this.activate(context);
+		await this.activate(context, true);
 	}
 
 	async disable(): Promise<void> {
 		this.runtimeEnabled = false;
 		this.generation += 1;
-		await this.disposeActive();
+		if (this.state.kind === "active") await this.deactivate(this.state.loaded);
 	}
 
 	async shutdown(): Promise<void> {
 		this.generation += 1;
 		this.activity.clear();
-		await this.disposeActive();
-		this.state = { kind: "unloaded" };
+		await this.deactivate();
 	}
 
-	selectProfile(profile: string): void {
-		if (this.state.kind === "unloaded") throw new Error(`Unknown Discord presence profile: ${profile}`);
-		this.state.loaded.profile = selectProfile(this.state.loaded.config, profile);
-		this.runtimeProfile = profile;
+	selectProfile(name: string): void {
+		if (this.state.kind === "unloaded") throw new Error("Discord presence configuration is not loaded.");
+		const loaded = this.state.loaded;
+		const profile = findPresenceProfile(loaded.config.profiles, name);
+		if (!profile) throw new Error(`Unknown Discord presence profile: ${name}`);
+		loaded.profile = profile;
+		this.runtimeProfile = name;
 		this.publish();
 	}
 
@@ -140,14 +136,13 @@ export class DiscordPresenceService {
 		this.publish();
 	}
 
-	private async activate(context: PresenceStartContext): Promise<void> {
+	private async activate(context: PresenceStartContext, runtimeEnabled = this.runtimeEnabled): Promise<void> {
 		const generation = ++this.generation;
 		const config = await loadDiscordPresenceConfig(context.configProject);
 		if (generation !== this.generation) return;
-		if (this.runtimeProfile !== undefined && !Object.hasOwn(config.profiles, this.runtimeProfile)) {
-			this.runtimeProfile = undefined;
-		}
-		if (!context.idle) this.activity.startTurn();
+		const enabled = runtimeEnabled ?? config.enabled;
+		if (enabled && !config.application_id) throw new Error("application_id is required to enable Discord presence.");
+		const runtimeProfile = this.runtimeProfile === undefined ? undefined : findPresenceProfile(config.profiles, this.runtimeProfile);
 		const { project } = context;
 		const session: PresenceSession = {
 			project,
@@ -155,14 +150,13 @@ export class DiscordPresenceService {
 			session: context.sessionName ?? project,
 			startedAt: this.processStartedAt,
 		};
-		const loaded = { config, session, profile: selectProfile(config, this.runtimeProfile ?? config.profile) };
-		this.state = { kind: this.state.kind === "active" ? "active" : "inactive", loaded };
-		if (!(this.runtimeEnabled ?? config.enabled)) {
-			await this.disposeActive();
+		const loaded = { config, session, profile: runtimeProfile ?? config.profile };
+		if (!context.idle) this.activity.startTurn();
+		this.runtimeEnabled = runtimeEnabled;
+		this.runtimeProfile = runtimeProfile?.name;
+		if (!enabled) {
+			await this.deactivate(loaded);
 			return;
-		}
-		if (config.application_id.length === 0) {
-			throw new Error("application_id is required to enable Discord presence.");
 		}
 		const initialActivity = this.renderActivity(loaded);
 		this.state = { kind: "active", loaded };
@@ -173,10 +167,7 @@ export class DiscordPresenceService {
 				retryIntervalMs: config.retry_interval_ms,
 			}, session.startedAt, initialActivity);
 		} catch (error) {
-			if (generation === this.generation) {
-				this.state = { kind: "inactive", loaded };
-				await this.coordinator.deactivate().catch(() => undefined);
-			}
+			if (generation === this.generation) this.state = { kind: "inactive", loaded };
 			throw error;
 		}
 	}
@@ -190,10 +181,10 @@ export class DiscordPresenceService {
 		);
 	}
 
-	private async disposeActive(): Promise<void> {
-		if (this.state.kind !== "active") return;
-		this.state = { kind: "inactive", loaded: this.state.loaded };
-		await this.coordinator.deactivate();
+	private async deactivate(loaded?: LoadedPresenceState): Promise<void> {
+		const wasActive = this.state.kind === "active";
+		this.state = loaded ? { kind: "inactive", loaded } : { kind: "unloaded" };
+		if (wasActive) await this.coordinator.deactivate();
 	}
 
 	private publish(): void {
@@ -201,12 +192,6 @@ export class DiscordPresenceService {
 		const rendered = this.renderActivity(this.state.loaded);
 		if (rendered !== undefined) this.coordinator.request(rendered);
 	}
-}
-
-function selectProfile(config: DiscordPresenceConfig, name: string): SelectedPresenceProfile {
-	const profile = Object.hasOwn(config.profiles, name) ? config.profiles[name] : undefined;
-	if (profile === undefined) throw new Error(`Unknown Discord presence profile: ${name}`);
-	return { name, config: profile };
 }
 
 function modelDisplayName(model: { id: string; name: string }): string {

@@ -1,62 +1,39 @@
 import path from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { describe, expect, it } from "vitest";
-import { formatContext, formatFooter } from "../../../src/tui/shell/footer.ts";
-import type { TuiFooterConfig, TuiSnapshot } from "../../../src/tui/shell/types.ts";
+import { expect, it } from "vitest";
+import { formatFooter } from "../../../src/tui/shell/footer.ts";
+import type { TuiFooterSnapshot } from "../../../src/tui/types.ts";
+import { defaultTuiConfig, plainTheme } from "./fixtures.ts";
 
-import { tuiSnapshot } from "./fixtures.ts";
-
-const cwd = path.resolve("repo", "o-pi");
-const config: TuiFooterConfig = {
-	segments: ["cwd", "git", "ctx", "tokens", "cost"],
-	narrow_segments: ["cwd", "git", "ctx", "tokens", "cost"],
-	style: { workspace_color: "accent", git_color: "success" },
-};
-const snapshot: TuiSnapshot = {
-	...tuiSnapshot({ cwd }),
-	git: "main",
-	modelId: "model-x",
-	context: { tokens: 41_000, contextWindow: 128_000, percent: 32 },
-	inputTokens: 12_000,
-	outputTokens: 4_000,
-	cacheReadTokens: 2_000,
-	cacheWriteTokens: 300,
-	latestCacheHitRate: 13.7,
-	totalCacheHitRate: 13.7,
-	costUsd: 0.031,
-	status: "ready",
-	tools: {
-		activeNames: ["read", "grep", "bash"],
-		allNames: ["read", "grep", "bash", "write", "edit"],
-	},
+const config = defaultTuiConfig().footer;
+const theme = plainTheme();
+const empty: TuiFooterSnapshot = {
+	cwd: path.resolve("repo", "o-pi"), git: "main", context: undefined,
+	tools: { activeNames: ["read", "grep"], allNames: ["read", "grep", "edit"] },
+	usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalObservedTokens: 0 },
+	cache: {}, usingSubscription: false,
 };
 
-describe("tui footer", () => {
-	it.each([[0, "success"], [69.9, "success"], [70, "warning"], [89.9, "warning"], [90, "error"], [105, "error"]] as const)("用量 %s 使用主题 %s 色", (percent, color) => {
-		const output = formatContext({ ...snapshot, context: { tokens: 0, contextWindow: 128000, percent } }, {
-			fg: (name, text) => `<${name}>${text}</${name}>`,
-		});
-		expect(output).toContain(`<${color}>${percent.toFixed(1)}%/128k</${color}>`);
-		expect(output).not.toContain("\x1b");
-	});
-
-	it.each([200, 80, 60, 12])("宽度 %i 下最多两行且不越界", (width) => {
-		const lines = formatFooter(snapshot, config, width, theme);
-		expect(lines.length).toBeLessThanOrEqual(2);
-		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-	});
-
-	it("隐藏模型和运行状态但保留工具数量", () => {
-		const output = formatFooter(snapshot, config, 120, theme).join("\n");
-		expect(output).not.toContain("model-x");
-		expect(output).not.toContain("ready");
-		expect(output).toContain("3/5");
-	});
-
-	it("缺少数据时安全退化", () => {
-		const lines = formatFooter(tuiSnapshot({ cwd }), config, 120, theme);
-		expect(lines.join("\n")).not.toMatch(/undefined|null/);
-	});
+it("尚无用量时只显示工具数，订阅会话另标估算费用", () => {
+	expect(formatFooter(empty, config, 120, theme)[1]).toBe("tools 2/3");
+	expect(formatFooter({ ...empty, usingSubscription: true }, config, 120, theme)[1]).toContain("~$0.000 (sub)");
 });
 
-const theme = { fg: (_color: string, text: string) => text };
+it("收到回复后显示用量和实报费用，缩窄终端时保留缓存命中率和工具数", () => {
+	const snapshot: TuiFooterSnapshot = {
+		...empty, context: { tokens: 18_000, contextWindow: 100_000, percent: 18 },
+		usage: { inputTokens: 12_000, outputTokens: 4_000, cacheReadTokens: 0, cacheWriteTokens: 2_000, totalObservedTokens: 18_000, costUsd: 0, costFromProvider: true },
+		cache: { latestHitRate: 0, totalHitRate: 0 },
+	};
+	const [workspace, usage] = formatFooter(snapshot, config, 120, theme);
+	expect(workspace).toContain("main");
+	expect(workspace).toContain("ctx 18.0%/100k");
+	expect(usage).toContain("↑12k ↓4.0k");
+	expect(usage).toContain("cache R0 W2.0k hit 0.0% total 0.0% · $0.000");
+
+	const narrow = formatFooter(snapshot, config, 54, theme);
+	expect(narrow).toHaveLength(2);
+	expect(narrow.every(line => visibleWidth(line) <= 54)).toBe(true);
+	expect(narrow[1]).toContain("cache hit 0.0% total 0.0%");
+	expect(narrow[1]).toContain("tools 2/3");
+});

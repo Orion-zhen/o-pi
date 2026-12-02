@@ -5,7 +5,6 @@ import type { SourceEditor } from "../../../../../src/gui/frontend/forms/source-
 import { SettingsStateContext, useSettingsCoordinator } from "../../../../../src/gui/frontend/forms/drafts.tsx";
 import { SettingsActions } from "../../../../../src/gui/frontend/forms/settings-controls.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
-import type { ConfigCommand } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { CACHE_WARMING_MODES } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 
@@ -22,10 +21,11 @@ beforeEach(() => {
 const settings: ComponentProps<typeof AgentSettings>["settings"] = {
 	cacheWarming: "idle", compaction: true, reserveTokens: 16384, keepRecentTokens: 20000, retry: true, steering: "one-at-a-time", followUp: "one-at-a-time", autoResize: true, blockImages: false,
 };
-const onDirty = vi.fn();
+type AgentSend = ComponentProps<typeof AgentSettings>["send"];
 function View({ send, query, current = settings }: Pick<ComponentProps<typeof AgentSettings>, "send" | "query"> & { current?: typeof settings }) {
-	const state = useSettingsCoordinator(onDirty);
+	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext value={state}>
+		<output data-dirty={state.dirty} />
 		<AgentSettings settings={current} cacheWarmingModes={CACHE_WARMING_MODES} send={send} query={query} disabled={false} />
 		<SettingsActions count={state.dirtyPages.size} saving={state.saving} blocked={state.blocked} disabled={false}
 			error={state.error} status={state.status} save={state.save} discard={state.discard} />
@@ -45,7 +45,7 @@ async function input(content: string) {
 }
 
 it("表单草稿阻止打开源码，改回原值取消修改，保存使用会话设置操作", async () => {
-	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	const send = vi.fn<AgentSend>().mockResolvedValue(undefined);
 	const query = vi.fn();
 	await render(<View send={send} query={query} />);
 	await click(toggle());
@@ -60,7 +60,7 @@ it("表单草稿阻止打开源码，改回原值取消修改，保存使用会�
 });
 
 it("缓存保温选项按宿主顺序生成，修改、放弃和保存沿用表单草稿", async () => {
-	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	const send = vi.fn<AgentSend>().mockResolvedValue(undefined);
 	const query = vi.fn();
 	await render(<View send={send} query={query} />);
 	const choices = () => [...document.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="缓存保温"] [role="radio"]')];
@@ -102,13 +102,13 @@ it("源码跨视图保留草稿，失败不清空，保存和放弃使用精确�
 	const original = "{}\n";
 	const content = '\n{ "images": { "autoResize": false } }\n';
 	const query = vi.fn().mockResolvedValue(original);
-	const send = vi.fn<ConfigCommand>().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
+	const send = vi.fn<AgentSend>().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
 	await render(<View send={send} query={query} />);
 	await click(named("JSON"));
 	await input(content);
 	await click(named("表单"));
 	expect(toggle()?.disabled).toBe(true);
-	expect(onDirty).toHaveBeenLastCalledWith(true);
+	expect(document.querySelector("output")?.dataset.dirty).toBe("true");
 	await click(named("JSON"));
 	expect(query).toHaveBeenCalledTimes(1);
 	expect(source()?.defaultValue).toBe(content);
@@ -116,7 +116,7 @@ it("源码跨视图保留草稿，失败不清空，保存和放弃使用精确�
 	expect(source()?.defaultValue).toBe(content);
 	expect(named("保存")?.disabled).toBe(false);
 	await click(named("保存"));
-	expect(send).toHaveBeenLastCalledWith({ action: "saveConfig", file: "settings.json", original, content });
+	expect(send).toHaveBeenLastCalledWith({ action: "saveSettingsFile", original, content });
 	expect(named("保存")?.disabled).toBe(true);
 	await input(original);
 	await click(named("放弃"));
@@ -124,7 +124,7 @@ it("源码跨视图保留草稿，失败不清空，保存和放弃使用精确�
 	expect(named("保存")?.disabled).toBe(true);
 	await input(`\n${content}`);
 	await click(named("保存"));
-	expect(send).toHaveBeenLastCalledWith({ action: "saveConfig", file: "settings.json", original: content, content: `\n${content}` });
+	expect(send).toHaveBeenLastCalledWith({ action: "saveSettingsFile", original: content, content: `\n${content}` });
 });
 
 it("源码语法错误阻止保存和返回表单，放弃恢复原文", async () => {
@@ -137,7 +137,7 @@ it("源码语法错误阻止保存和返回表单，放弃恢复原文", async (
 	await click(named("放弃"));
 	expect(source()?.defaultValue).toBe("{}\n");
 	expect(named("表单")?.disabled).toBe(false);
-	expect(onDirty).toHaveBeenLastCalledWith(false);
+	expect(document.querySelector("output")?.dataset.dirty).toBe("false");
 });
 
 it("源码草稿在表单视图放弃后解除表单锁定", async () => {

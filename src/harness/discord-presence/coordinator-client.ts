@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { coordinatorInvocation } from "../runtime/invocation.ts";
 import { defaultCoordinatorEndpoint, prepareCoordinatorEndpoint } from "./endpoint.ts";
 import {
-	parseServerMessage,
+	isServerMessage,
 	readCoordinatorMessages,
 	writeCoordinatorMessage,
 	type CoordinatedActivity,
@@ -19,8 +19,7 @@ const HANDSHAKE_TIMEOUT_MS = 2_000;
 
 interface Registration {
 	config: CoordinatedPresenceConfig;
-	joinedAt: number;
-	continuityStartedAt: number | undefined;
+	startedAt: number;
 	presence: CoordinatedActivity | undefined;
 	controller: AbortController;
 	prepared: Promise<void>;
@@ -40,8 +39,7 @@ export class DiscordPresenceCoordinatorClient {
 		if (registration === undefined) {
 			registration = {
 				config,
-				joinedAt,
-				continuityStartedAt: undefined,
+				startedAt: joinedAt,
 				presence: undefined,
 				controller: new AbortController(),
 				prepared: prepareCoordinatorEndpoint(this.endpoint),
@@ -62,7 +60,7 @@ export class DiscordPresenceCoordinatorClient {
 		if (this.socket !== undefined) {
 			writeCoordinatorMessage(this.socket, { type: "configure", config: registration.config });
 			if (activity !== undefined && registration.presence !== undefined) {
-				writeCoordinatorMessage(this.socket, { type: "activity", ...registration.presence });
+				writeCoordinatorMessage(this.socket, { type: "activity", presence: registration.presence });
 			}
 		}
 	}
@@ -71,7 +69,7 @@ export class DiscordPresenceCoordinatorClient {
 		const registration = this.registration;
 		if (registration === undefined) throw new Error("Discord presence coordinator is not active.");
 		registration.presence = { activity, activeAt: Date.now() };
-		if (this.socket !== undefined) writeCoordinatorMessage(this.socket, { type: "activity", ...registration.presence });
+		if (this.socket !== undefined) writeCoordinatorMessage(this.socket, { type: "activity", presence: registration.presence });
 	}
 
 	async deactivate(): Promise<void> {
@@ -91,15 +89,12 @@ export class DiscordPresenceCoordinatorClient {
 		let nextSpawnAt = 0;
 		while (!signal.aborted) {
 			this.status = "connecting";
-			try {
-				await this.connect(registration);
-			} catch {
-				if (signal.aborted) return;
-				this.status = "disconnected";
-				if (Date.now() >= nextSpawnAt) {
-					spawnCoordinatorDaemon(this.endpoint);
-					nextSpawnAt = Date.now() + DAEMON_RETRY_MS;
-				}
+			const connected = await this.connect(registration);
+			if (signal.aborted) return;
+			this.status = "disconnected";
+			if (!connected && Date.now() >= nextSpawnAt) {
+				spawnCoordinatorDaemon(this.endpoint);
+				nextSpawnAt = Date.now() + DAEMON_RETRY_MS;
 			}
 			try {
 				await delay(CONNECT_RETRY_MS, undefined, { signal, ref: false });
@@ -109,55 +104,46 @@ export class DiscordPresenceCoordinatorClient {
 		}
 	}
 
-	private connect(registration: Registration): Promise<void> {
-		return new Promise((_resolve, reject) => {
+	private connect(registration: Registration): Promise<boolean> {
+		return new Promise(resolve => {
 			const { signal } = registration.controller;
 			const socket = createConnection({ path: this.endpoint, signal });
 			socket.unref();
-			let failure = new Error("Discord presence coordinator disconnected.");
+			let connected = false;
 			let sentConfig: CoordinatedPresenceConfig;
 			let sentPresence: CoordinatedActivity | undefined;
-			const timeout = setTimeout(() => {
-				socket.destroy(new Error("Discord presence coordinator handshake timed out."));
-			}, HANDSHAKE_TIMEOUT_MS);
+			const timeout = setTimeout(() => socket.destroy(), HANDSHAKE_TIMEOUT_MS);
 			timeout.unref();
-			const removeReader = readCoordinatorMessages(socket, (value) => {
+			readCoordinatorMessages(socket, message => {
 				if (signal.aborted) return;
-				try {
-					const message = parseServerMessage(value);
-					if (message.type === "error") throw new Error(message.message);
-					clearTimeout(timeout);
-					registration.continuityStartedAt = message.groupStartedAt;
-					this.status = message.status;
-					if (this.socket !== socket) {
-						this.socket = socket;
-						// 注册发出到握手完成之间可能收到配置和活动更新。
-						if (registration.config !== sentConfig) {
-							writeCoordinatorMessage(socket, { type: "configure", config: registration.config });
-						}
-						if (registration.presence !== undefined && registration.presence !== sentPresence) {
-							writeCoordinatorMessage(socket, { type: "activity", ...registration.presence });
-						}
-					}
-				} catch (error) {
-					socket.destroy(error instanceof Error ? error : new Error(String(error)));
+				if (!isServerMessage(message)) return socket.destroy();
+				clearTimeout(timeout);
+				registration.startedAt = message.groupStartedAt;
+				this.status = message.status;
+				if (this.socket === socket) return;
+				this.socket = socket;
+				// 注册发出到握手完成之间可能收到配置和活动更新。
+				if (registration.config !== sentConfig) {
+					writeCoordinatorMessage(socket, { type: "configure", config: registration.config });
 				}
-			}, (error) => socket.destroy(error));
+				if (registration.presence !== undefined && registration.presence !== sentPresence) {
+					writeCoordinatorMessage(socket, { type: "activity", presence: registration.presence });
+				}
+			});
 			socket.once("connect", () => {
+				connected = true;
 				sentConfig = registration.config;
 				sentPresence = registration.presence;
 				writeCoordinatorMessage(socket, {
-					type: "register", participantId: this.participantId, joinedAt: registration.joinedAt,
-					...(registration.continuityStartedAt === undefined ? {} : { continuityStartedAt: registration.continuityStartedAt }),
-					config: sentConfig, ...(sentPresence ?? {}),
+					type: "register", participantId: this.participantId, startedAt: registration.startedAt,
+					config: sentConfig, ...(sentPresence && { presence: sentPresence }),
 				});
 			});
-			socket.on("error", (error) => { failure = error; });
+			socket.on("error", () => {});
 			socket.once("close", () => {
 				clearTimeout(timeout);
-				removeReader();
 				if (this.socket === socket) this.socket = undefined;
-				reject(failure);
+				resolve(connected);
 			});
 		});
 	}

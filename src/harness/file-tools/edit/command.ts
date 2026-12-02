@@ -48,7 +48,7 @@ interface EditCommandContext extends EditPreviewContext {
 
 interface EditPreviewContext {
 	readonly filesystem: WorkspaceFileSystem;
-	readonly limits: Readonly<Pick<FileToolLimits, "edit_max_file_bytes" | "edit_match_hint_limit">>;
+	readonly limits: Readonly<Pick<FileToolLimits, "edit_max_file_bytes">>;
 }
 
 /** Applies exact replacements against the queued current snapshot. */
@@ -117,7 +117,7 @@ function prepareEdit(
 	edits: readonly EditReplacement[],
 	context: EditPreviewContext,
 ): ToolOutcome<EditedContent> {
-	const updated = applyReplacements(file.text, edits, path, context.limits.edit_match_hint_limit);
+	const updated = applyReplacements(file.text, edits, path);
 	if (isFailed(updated)) return updated;
 	const outputError = validateTextSize(updated.text, file.hasBom, path, context.limits.edit_max_file_bytes);
 	if (outputError !== undefined) return outputError;
@@ -189,9 +189,8 @@ function applyReplacements(
 	text: string,
 	replacements: readonly EditReplacement[],
 	path: string,
-	hintLimit: number,
 ): ToolOutcome<{ text: string; replacements: number; changedRanges: readonly MutationLineRange[] }> {
-	const matches = validateReplacements(text, replacements, path, hintLimit);
+	const matches = validateReplacements(text, replacements, path);
 	if (isFailed(matches)) return matches;
 	const outputChunks: string[] = [];
 	const changedRanges: MutationLineRange[] = [];

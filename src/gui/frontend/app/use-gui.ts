@@ -19,7 +19,6 @@ import { isTouchInput } from "@/ui/input-mode.ts";
 import type { SidebarView } from "./controls.ts";
 import type { DesktopCommand } from "../../shared/protocol/desktop.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
-import type { SessionView } from "@/features/sessions/session-state.ts";
 import { useNotifications } from "@/ui/notifications.tsx";
 
 /** 连接功能区域。草稿由编辑器订阅，宿主事件不持有本地交互状态。 */
@@ -55,15 +54,16 @@ export function useGui() {
 		}
 	});
 	const { connected, send: dispatch, query: readQuery } = connection;
-	const globalSend = useCallback<GlobalSend>(async (action) => { await dispatch(action, null); }, [dispatch]);
-	const { send, query, auth } = useSessionCommands(connection, selectedId, panels.closePanel);
+	const globalSend = useCallback<GlobalSend>((action) => dispatch(action, null), [dispatch]);
+	const { commands, auth } = useSessionCommands(connection, selectedId, panels.closePanel);
+	const send = commands?.send;
+	const boundSession = useMemo(() => session && commands && { ...session, ...commands }, [session, commands]);
 	const desktopCommand = useEffectEvent((command: DesktopCommand) => {
 		if (command === "settings") panels.setPanel({ kind: "settings" });
-		if (command === "new" && connected) void send({ action: "new" }).catch(setError);
+		if (command === "new" && connected && send) void send({ action: "new" }).catch(setError);
 	});
 	useEffect(() => window.opi?.onCommand(desktopCommand), []);
-	const sharedQuery = useCallback<Query<GlobalQuery | WorkspaceQuery>>((request) => readQuery(request, null), [readQuery]);
-	const globalQuery: Query<GlobalQuery> = sharedQuery;
+	const globalQuery = useCallback<Query<GlobalQuery | WorkspaceQuery>>((request) => readQuery(request, null), [readQuery]);
 	const config = useGuiConfig(connected, globalQuery, setError);
 	const versionChecked = useRef(false);
 	const [availableVersion, setAvailableVersion] = useState<string | null>(null);
@@ -73,32 +73,32 @@ export function useGui() {
 		void globalQuery({ query: "availableVersion" }).then(setAvailableVersion).catch((error: unknown) => setError(String(error)));
 	}, [connected, globalQuery]);
 	const observe = useEffectEvent(() => {
-		void dispatch({ action: "observe", visible: document.visibilityState === "visible" }, null).catch((error: unknown) => setError(String(error)));
+		void globalSend({ action: "observe", visible: document.visibilityState === "visible" }).catch((error: unknown) => setError(String(error)));
 	});
 	useEffect(() => {
 		if (!connected) return;
 		observe();
 		document.addEventListener("visibilitychange", observe);
 		return () => document.removeEventListener("visibilitychange", observe);
-	}, [connected, dispatch]);
+	}, [connected, globalSend]);
 	const [sessionsLoading, setSessionsLoading] = useState(false);
 	const allSessions = panels.panel?.kind === "sessions";
 	const refreshSessions = useCallback(async () => {
 		setSessionsLoading(true);
-		try { await dispatch({ action: "sessions", all: allSessions }, null); }
+		try { await globalSend({ action: "sessions", all: allSessions }); }
 		catch (error) { setError(String(error)); }
 		finally { setSessionsLoading(false); }
-	}, [dispatch, allSessions]);
+	}, [globalSend, allSessions, setError]);
 	useEffect(() => { if (connected) void refreshSessions(); }, [connected, refreshSessions]);
 	useWindowRefresh(connected, refreshSessions);
 	const snapshot = session?.state === "ready" ? session.snapshot : null;
-	const changelog = useStartupChangelog(connected, snapshot, selectedId, globalQuery, dispatch, setError);
+	const changelog = useStartupChangelog(connected, snapshot, selectedId, globalQuery, globalSend, setError);
 	const cwd = session?.target.cwd ?? "";
 	const workspaceMissing = session?.state === "offline" || host.workspaces.some((workspace) => workspace.path === cwd && workspace.exists === false);
 	const canCopySession = activity.some((item) => item.sessionId === selectedId && item.path !== null);
 	const layout = useLayout(setError);
-	const sessionSearch = useSessionSearch(cwd, connected, globalQuery, dispatch, setError);
-	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing && (!isRemoteLocation(cwd) || Boolean(snapshot && !snapshot.remoteDisconnected)), activity.some((item) => item.cwd === cwd && item.state !== "idle"), sharedQuery);
+	const sessionSearch = useSessionSearch(cwd, connected, globalQuery, globalSend, setError);
+	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing && (!isRemoteLocation(cwd) || Boolean(snapshot && !snapshot.remoteDisconnected)), activity.some((item) => item.cwd === cwd && item.state !== "idle"), globalQuery);
 	const openFile = useCallback((path: string) => { workbench.openFile(path); panels.selectTab("file"); panels.setSessionPanelOpen(true); }, [workbench.openFile, panels.selectTab]);
 	const { referenceFile } = editor;
 	const canSubmit = connected && snapshot?.canSubmit === true;
@@ -106,7 +106,7 @@ export function useGui() {
 	const [usageLoading, setUsageLoading] = useState(false);
 	const usagePending = useRef(false);
 	const openUsage = useCallback(async (mobile: boolean) => {
-		if (!canSubmit || usagePending.current) return;
+		if (!send || !canSubmit || usagePending.current) return;
 		usagePending.current = true;
 		setUsageLoading(true);
 		if (mobile) panels.setPanel({ kind: "usage", value: "loading" });
@@ -122,16 +122,15 @@ export function useGui() {
 	const sessionRows = useMemo(() => sessionList(host.sessions ?? [], activity, selectedId), [host.sessions, activity, selectedId]);
 	const navigation = useMemo<SidebarView>(() => ({
 		cwd, workspaceMissing, activity, sessionRows, sessions: host.sessions, sessionsLoading, refreshSessions, connected, canSubmit, canChangeSession, usageLoading, openUsage,
-		workbench, sessionSearch, layout, openFile, referenceFile, sessionAction: send, globalSend, globalQuery, setPanel: panels.setPanel, workspaceRoot: host.workspaceRoot, workspaces: host.workspaces, setError,
+		workbench, sessionSearch, layout, openFile, referenceFile, sessionAction: send, globalSend, globalQuery, setPanel: panels.setPanel, workspaceRoot: host.workspaceRoot, workspaces: host.workspaces, remoteProtocols: host.remoteProtocols, setError,
 	}), [cwd, workspaceMissing, activity, sessionRows, host.sessions, sessionsLoading, refreshSessions, connected, canSubmit, canChangeSession, usageLoading, openUsage,
-		workbench, sessionSearch, layout, openFile, referenceFile, send, globalSend, globalQuery, panels.setPanel, host.workspaceRoot, host.workspaces, setError]);
-	const boundSession = useMemo<SessionView | null>(() => session && { ...session, send, query }, [session, send, query]);
+		workbench, sessionSearch, layout, openFile, referenceFile, send, globalSend, globalQuery, panels.setPanel, host.workspaceRoot, host.workspaces, host.remoteProtocols, setError]);
 	return {
 		session: boundSession, startupError: host.startupError, navigation, panels, changelog,
 		editor: { input: editor.input, views, setDraft: editor.setDraft, referenceVersion: editor.referenceVersion },
 		connection: { connected, status: connection.status, reconnect: connection.reconnect, navigating: connection.navigating },
 		auth: { auth: auth.auth, authUrl: auth.authUrl, deviceCode: auth.deviceCode, error: auth.error, setError: auth.setError },
-		config: { document: config.document, refresh: config.refresh, query, send },
+		config,
 		notifications, availableVersion, markRead, canCopySession,
 	};
 }

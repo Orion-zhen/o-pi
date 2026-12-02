@@ -33,9 +33,7 @@ edit 进入规范目标队列后读取快照，再检查版本和替换。命令
 
 ## 验证与候选
 
-工具检查全部替换，所有验证通过后才写入。多错误使用 EDIT_VALIDATION_FAILED，最多展示 8 项，total_errors 保存总数。
-
-候选共享 `edit_match_hint_limit` 预算：
+工具检查全部替换，所有验证通过后才写入。多项验证失败时，`EDIT_VALIDATION_FAILED` 逐条列出全部错误和对应候选。
 
 - 重复匹配提供最短唯一 old/new 上下文。
 - 缺失匹配先检查是否依赖前序替换。
@@ -44,10 +42,10 @@ edit 进入规范目标队列后读取快照，再检查版本和替换。命令
 格式归一化用于建议，涵盖换行、行尾空白、缩进和水平空白。实际修改仍使用精确原文。
 
 ```text
-edits[0].old matched 6 locations, 2 shown.
+edits[0].old matched multiple locations.
 line 10 old="..." new="..."
 line 24 old="..." new="..."
-next: Retry with one shown old/new pair; read only if the file changed.
+next: Retry with one old/new pair, or use replace_all for every occurrence.
 ```
 
 候选不足以确认目标时重新读取。

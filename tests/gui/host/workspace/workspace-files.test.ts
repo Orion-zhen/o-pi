@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { listWorkspaceFiles } from "../../../../src/gui/host/workspace/workspace-files.ts";
+import { listWorkspaceFiles, previewWorkspaceFile } from "../../../../src/gui/host/workspace/workspace-files.ts";
 import { startTestSshd } from "../../../helpers/sshd.ts";
 import { openRemoteWorkspace } from "../../../../src/harness/remote-workspaces/workspace.ts";
 import { completeWorkspacePaths } from "../../../../src/harness/filesystem/services/path-completion.ts";
@@ -19,7 +19,7 @@ const temp = useTempDir("opi-workspace-files-");
 let cwd: string;
 let tree: ReturnType<typeof localWorktree>;
 let host: GuiHost;
-const previewFile = (name: string) => host.queryWorkspace({ query: "previewFile", cwd, path: name }, tree);
+const previewFile = (name: string) => previewWorkspaceFile(tree, name, host.workbenchSignal, host.workspaceGit(cwd, tree));
 const signal = new AbortController().signal;
 const git = async (...args: string[]) => promisify(execFile)("git", args, { cwd });
 const put = async (name: string, text: string | Buffer) => {
@@ -44,7 +44,7 @@ async function repository() {
 	await put("docs/deleted.md", "delete this\n");
 	await put("old name.txt", "rename this\n");
 	await git("add", ".");
-	await git("commit", "-m", "initial");
+	await git("commit", "--no-gpg-sign", "-m", "initial");
 }
 
 describe("工作台文件与 Git 只读流程", () => {
@@ -160,10 +160,11 @@ describe("工作台文件与 Git 只读流程", () => {
 
 	it("尚无提交的仓库可显示分支和暂存差异，特殊文件名不作为 Git 参数解析", async () => {
 		await git("init", "-b", "main");
-		await put(":(glob)*.txt", "literal file\n");
-		await git("--literal-pathspecs", "add", "--", ":(glob)*.txt");
+		const name = process.platform === "win32" ? "[ab].txt" : ":(glob)*.txt";
+		await put(name, "literal file\n");
+		await git("--literal-pathspecs", "add", "--", name);
 		expect((await readWorkspaceGit(tree, signal))?.branch).toBe("main");
-		expect((await previewFile(":(glob)*.txt")).diffs[0]?.text).toContain("+literal file");
+		expect((await previewFile(name)).diffs[0]?.text).toContain("+literal file");
 	});
 
 	it("拒绝越界和外部符号链接，内部文件链接可读", async () => {

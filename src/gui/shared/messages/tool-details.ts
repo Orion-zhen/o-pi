@@ -1,7 +1,8 @@
 import { arr, bool, compile, lit, map, num, obj, oneOf, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 
+import type { SkillLoadDetails } from "../../../harness/skill-context/types.ts";
+
 // 只校验展示会读取的字段，扩展的其他数据原样保留。
-const span = obj({ start: num(), end: num() }, { open: true });
 const pathKind = oneOf(["directory", "file", "symlink", "other"]);
 const searchNotes = {
 	truncated_by: opt(arr(unknown())),
@@ -33,7 +34,7 @@ const ls = obj({
 	truncated: bool(), continuation_hint: opt(str()),
 }, { open: true });
 const webSearch = obj({
-	status: lit("success"), query: str(),
+	status: lit("success"),
 	results: arr(obj({ rank: num(), url: str(), title: str(), snippet: opt(str()), provider: opt(str()) }, { open: true })),
 }, { open: true });
 const webFetch = obj({
@@ -41,7 +42,7 @@ const webFetch = obj({
 	format: str(), completeness: oneOf(["complete", "partial"]), http_status: num(),
 	range: union([
 		obj({ kind: lit("read"), start: num(), end: num(), total: num(), next_offset: opt(num()) }, { open: true }),
-		obj({ kind: lit("find"), matches: num(), passages: arr(span), next_offset: opt(num()) }, { open: true }),
+		obj({ kind: lit("find"), matches: num(), passages: arr(unknown()), next_offset: opt(num()) }, { open: true }),
 	]),
 }, { open: true });
 const run = {
@@ -68,6 +69,7 @@ export type GuiWebFetch = Static<typeof webFetch>;
 export type ToolDetails =
 	| { view: "raw" }
 	| { view: "progress" }
+	| { view: "skill"; details: SkillLoadDetails }
 	| { view: "read"; details: Static<typeof read> }
 	| { view: "diff"; details: Static<typeof diff> }
 	| { view: "grep"; details: Static<typeof grep> }

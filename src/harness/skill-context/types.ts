@@ -44,6 +44,17 @@ export interface SkillLoadDetails {
 	chars: number;
 }
 
+export function isSkillLoadDetails(value: unknown): value is SkillLoadDetails {
+	if (typeof value !== "object" || value === null) return false;
+	return "name" in value && typeof value.name === "string"
+		&& "root" in value && typeof value.root === "string"
+		&& "contentHash" in value && typeof value.contentHash === "string"
+		&& "scope" in value && (value.scope === "user" || value.scope === "project" || value.scope === "temporary")
+		&& "loadedBy" in value && (value.loadedBy === "manual" || value.loadedBy === "agent")
+		&& "deduplicated" in value && typeof value.deduplicated === "boolean"
+		&& "chars" in value && typeof value.chars === "number";
+}
+
 export interface SkillLoadResult {
 	content: string;
 	details: SkillLoadDetails;

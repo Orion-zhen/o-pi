@@ -1,17 +1,17 @@
+import { parseModuleObject } from "../../../shared/config/module-jsonc.ts";
 import { useCallback, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { applyEdits, modify } from "jsonc-parser";
-import { parseModuleDraft, readModuleConfig, configAt as at } from "./module-draft.ts";
+import { parseModuleDraft, configAt as at } from "./module-draft.ts";
 import { compile } from "@earendil-works/pi-schema";
-import { moduleConfigOptions } from "../../../shared/config/module-schema.ts";
+import { moduleConfigFields } from "./module-schema.ts";
 import { equalConfigValues } from "../../../../harness/config/values.ts";
 import type { GuiModel, GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { Query, GlobalQuery } from "../../../shared/protocol/queries.ts";
-import type { ModuleConfigId } from "../../../shared/config/modules.ts";
+import type { ModuleConfigDocument, ModuleConfigId } from "../../../shared/config/modules.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
-import type { ModuleConfigDocument } from "../../../shared/config/modules.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { moduleGroups, type ConfigField } from "./module-fields.ts";
@@ -31,13 +31,13 @@ export function ModuleSettings({ query, ...props }: Props) {
 }
 
 function ModuleEditor({ initial, title, id, query, send, disabled, models, tools, currentModel }: Props & { initial: ModuleConfigDocument }) {
-	const editor = useTextConfigDraft(initial);
+	const editor = useTextConfigDraft({ ...initial, content: initial.content ?? "{}\n", original: initial.content ?? "" });
 	const { document, draft } = editor;
 	const { saving } = useSettingsState();
 	const [source, setSource] = useState(false);
-	const defaults = useMemo(() => readModuleConfig(document.defaults), [document.defaults]);
+	const defaults = useMemo(() => parseModuleObject(document.defaults), [document.defaults]);
 	const validator = useMemo(() => compile(document.schema), [document.schema]);
-	const metadata = useMemo(() => moduleConfigOptions(document.schema), [document.schema]);
+	const metadata = useMemo(() => moduleConfigFields(document.schema), [document.schema]);
 	const saved = useMemo(() => parseModuleDraft(document.content, defaults, validator), [document.content, defaults, validator]);
 	const parsed = useMemo(() => parseModuleDraft(draft, defaults, validator), [draft, defaults, validator]);
 	const dirty = draft !== document.content && (editor.sourceEdited
@@ -45,15 +45,15 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, tools
 	useSettingsDraft(id, {
 		title, blocked: disabled,
 		plan: !dirty ? { state: "clean" } : parsed.error ? { state: "invalid" } : { state: "ready", save: () => editor.save(draft, async (document, content) => {
-			await send({ action: "saveModuleConfig", id, original: document.content, content });
-			return { ...document, content };
+			await send({ action: "saveModuleConfig", id, original: document.original, content });
+			return { ...document, content, original: content };
 		}) },
 		discard: editor.discard,
 	});
 	const blocked = disabled || saving;
 	const valueAt = (path: string) => at(parsed.value, path);
 	const changeFields = (changes: Record<string, unknown>) => {
-		let next = draft || "{}\n";
+		let next = draft;
 		for (const [path, value] of Object.entries(changes)) {
 			next = applyEdits(next, modify(next, path.split("."), value, { formattingOptions: { insertSpaces: false, tabSize: 4 } }));
 		}
@@ -62,17 +62,17 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, tools
 	const change = (path: string, value: unknown) => changeFields({ [path]: value });
 	const sourceButton = <SettingsSourceButton key="source" file={document.path} source={source} disabled={blocked || source && parsed.error !== ""} onClick={() => { if (!dirty) editor.discard(); setSource(!source); }} />;
 	const displayField = (path: string) => {
-		const schema = metadata.fields[path];
+		const schema = metadata[path];
 		if (!schema?.title) throw new Error(`设置字段缺少 schema 标题: ${path}`);
 		return { schema, label: schema.title };
 	};
 	const fields = (items: ConfigField[]) => <div className="settings-fields">{items.map((field) => {
-		if (field.type === "searchProviders") return <SearchProviderSettings key={field.path} path={field.path} choices={metadata.arrayOptions[field.path]}
+		const { schema, label } = displayField(field.path);
+		if (field.type === "searchProviders") return <SearchProviderSettings key={field.path} path={field.path} choices={schema.choices}
 			valueAt={valueAt} defaultAt={(path) => at(defaults, path)} change={change} changeGroups={changeFields} disabled={blocked}
-			renderDetails={(prefix) => fields(Object.keys(metadata.fields)
+			renderDetails={(prefix) => fields(Object.keys(metadata)
 				.filter((path) => path.startsWith(`${prefix}.`) && path !== `${prefix}.enabled`)
 				.map((path) => ({ path })))} />;
-		const { schema, label } = displayField(field.path);
 		const configuredDefault = at(defaults, field.path);
 		const defaultValue = configuredDefault === undefined ? schema.default : configuredDefault;
 		const configuredValue = valueAt(field.path);
@@ -81,7 +81,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, tools
 		let options = field.type === "profile"
 			? [...new Set([defaults.profiles, parsed.overrides?.profiles].flatMap((profiles) =>
 				typeof profiles === "object" && profiles !== null && !Array.isArray(profiles) ? Object.keys(profiles) : []))]
-			: metadata.options[field.path];
+			: schema.options;
 		let displayValue = value;
 		let controlDisabled = locked;
 		if (field.type === "thinking") {

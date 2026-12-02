@@ -47,6 +47,18 @@ function close(target: EventEmitter, event = "close") {
 }
 
 describe("Desktop 退出", () => {
+	it("默认不追踪操作，后端意外退出后仍能关闭窗口且不创建时间线", async () => {
+		const { child, client, window, diagnostics } = setup();
+		const request = client.request({ kind: "action", value: { sessionId: null, value: { action: "workspace", path: temp.path } } });
+		expect(child.postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: "action", traced: false }));
+		child.emit("exit", 1);
+		await expect(request).rejects.toThrow("后端已退出");
+		close(window);
+		await vi.waitFor(() => expect(app.quit).toHaveBeenCalledOnce());
+		expect(child.postMessage).not.toHaveBeenCalledWith({ kind: "dispose" });
+		await expect(readFile(diagnostics.file)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
 	it("取消后保持运行，再次确认才停止后端并退出", async () => {
 		const { window, respond, child } = setup();
 		expect(close(window).preventDefault).toHaveBeenCalledOnce();
@@ -87,22 +99,21 @@ describe("Desktop 退出", () => {
 
 	it("停止超时强制终止，等待实际退出并记录未完成请求失败", async () => {
 		vi.useFakeTimers();
-		const { child, client, diagnostics } = setup(true);
+		const { child, client, window, diagnostics, respond } = setup(true);
 		const request = client.request({ kind: "action", value: { sessionId: null, value: { action: "workspace", path: temp.path } } });
 		const failed = expect(request).rejects.toThrow("后端已退出");
-		const stopping = client.stop();
-		let stopped = false;
-		void stopping.then(() => { stopped = true; });
+		close(window);
+		respond(0);
+		await setImmediate();
+		expect(child.postMessage).toHaveBeenCalledWith({ kind: "dispose" });
 		await vi.advanceTimersByTimeAsync(10_000);
 		expect(child.kill).toHaveBeenCalledOnce();
-		expect(stopped).toBe(false);
+		expect(app.quit).not.toHaveBeenCalled();
 		child.emit("exit", 1);
-		await stopping;
 		await failed;
-		await diagnostics.close();
+		await vi.waitFor(() => expect(app.quit).toHaveBeenCalledOnce());
 		const settled = (await readFile(diagnostics.file, "utf8")).split("\n").filter((line) => line.includes('"phase":"request_settled"'));
 		expect(settled).toHaveLength(1);
 		expect(settled[0]).toContain('"failed":true');
-		expect(vi.getTimerCount()).toBe(0);
 	});
 });

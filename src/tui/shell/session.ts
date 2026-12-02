@@ -1,53 +1,42 @@
 import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import type { TuiRemoteWorkspace } from "./extension.ts";
+import type { CliRemoteWorkspace } from "../../harness/remote-workspaces/cli/run.ts";
 import { formatStartupBanner } from "../views/home/banner.ts";
 import { clearChrome, formatStatus, formatTitle, TUI_STATUS_KEY, workingIndicatorOptions } from "./chrome.ts";
 import { formatFooter } from "./footer.ts";
 import { formatHomeFooter, selectHomeTip } from "../views/home/home.ts";
 import { configureTuiIconMode } from "../components/icons.ts";
-import { configureMessageTimestampRenderer, resetUserMessageTimestamps } from "../chat/message-timestamp.ts";
+import { configureMessageTimestampRenderer, resetUserMessageTimestamps, userMessageText } from "../chat/message-timestamp.ts";
 import { SessionEditor } from "../editor/editor.ts";
-import {
-	collectSessionState,
-	homeSkillSummary,
-	collectTools,
-	collectUserMessages,
-	countAvailableProviders,
-	userMessageText,
-} from "./snapshot.ts";
-import type { TuiConfig, TuiRunStatus, TuiSkillsSnapshot, TuiSnapshot } from "./types.ts";
-import { buildInitialHistory, normalizeHistoryCwd, type UserHistoryRecord, type UserHistoryStore } from "../../harness/storage/user-history.ts";
+import { collectSessionState, homeSkillSummary, collectTools, collectUserMessages, countAvailableProviders } from "./snapshot.ts";
+import type { TuiConfig, TuiRunStatus, TuiHomeSnapshot, TuiWorkspace } from "../types.ts";
+import { buildInitialHistory, UserHistoryStore } from "../../harness/storage/user-history.ts";
 
 type EditorFactory = NonNullable<ReturnType<ExtensionContext["ui"]["getEditorComponent"]>>;
 
-/** 一次活动会话拥有全部界面资源，组件只读取快照和当前 Home 可见性。 */
 export class TuiSession {
 	private state: ReturnType<typeof collectSessionState>;
-	private readonly skills: () => TuiSkillsSnapshot | undefined;
+	private readonly skills: ReturnType<typeof homeSkillSummary>;
+	private readonly history = new UserHistoryStore();
 	private homeVisible: boolean;
 	private footerData: ReadonlyFooterDataProvider | undefined;
 	private editor: SessionEditor | undefined;
 	private editorFactory: EditorFactory | undefined;
 	private previousEditorFactory: EditorFactory | undefined;
-	private disposed = false;
 	private branchQuery?: AbortController;
 	private branch: string | undefined;
+	status: TuiRunStatus = "ready";
 
 	constructor(
 		private readonly pi: ExtensionAPI,
 		private readonly ctx: ExtensionContext,
 		private readonly config: TuiConfig,
-		private readonly history: UserHistoryStore,
-		private readonly remote?: TuiRemoteWorkspace,
+		private readonly remote: CliRemoteWorkspace | undefined,
+		private readonly isClosed: () => boolean,
 	) {
-		this.state = collectSessionState(ctx, "ready");
-		this.homeVisible = config.home.enabled && !ctx.sessionManager.getEntries().some((entry) => entry.type === "message");
+		this.state = collectSessionState(ctx);
+		this.homeVisible = config.home.enabled && !ctx.sessionManager.getEntries().some(entry => entry.type === "message");
 		this.skills = homeSkillSummary(pi, ctx, remote?.project);
-	}
-
-	get status(): TuiRunStatus {
-		return this.state.status;
 	}
 
 	async start(replaySessionMessages: boolean): Promise<void> {
@@ -60,44 +49,36 @@ export class TuiSession {
 		});
 		const messages = collectUserMessages(ctx);
 		resetUserMessageTimestamps(messages);
-		const sessionMessages = messages
-			.map((message) => ({ timestamp: message.timestamp, text: userMessageText(message) }))
-			.filter((message) => message.text.length > 0);
-		const cwd = normalizeHistoryCwd(ctx.cwd);
+		const sessionMessages = messages.map(message => ({ timestamp: message.timestamp, text: userMessageText(message) }));
+		const { cwd } = ctx;
 		const session = ctx.sessionManager.getSessionId();
-		let records: UserHistoryRecord[] = [];
 		let warned = false;
-		try {
-			records = await this.history.load(cwd);
-		} catch (error) {
+		const warnOnce = (operation: "loaded" | "saved", error: unknown) => {
+			if (warned) return;
 			warned = true;
-			if (!this.disposed) this.warnHistory("loaded", error);
-		}
-		if (this.disposed) return;
+			const message = error instanceof Error ? error.message : String(error);
+			ctx.ui.notify(`User history could not be ${operation}: ${message}`, "warning");
+		};
+		const records = await this.history.load(cwd).catch((error: unknown) => {
+			if (!this.isClosed()) warnOnce("loaded", error);
+			return [];
+		});
+		if (this.isClosed()) return;
 		const initialHistory = buildInitialHistory(records, sessionMessages, session);
-		const replayHistory = replaySessionMessages ? sessionMessages.map((message) => message.text) : [];
+		const replayHistory = replaySessionMessages ? sessionMessages.map(message => message.text) : [];
 		this.previousEditorFactory = ctx.ui.getEditorComponent();
 		this.editorFactory = (tui, theme, keybindings) => {
-			// 编辑器重建时释放旧实例的动画。
 			this.editor?.dispose();
 			this.editor = new SessionEditor(tui, theme, keybindings, {
-				initialHistory,
-				replayHistory,
-				getSnapshot: this.getSnapshot,
+				initialHistory, replayHistory,
+				getEditorSnapshot: () => this.editorSnapshot(),
+				hasPendingMessages: () => ctx.hasPendingMessages(),
 				getTheme: () => ctx.ui.theme,
-				record: (text) => {
-					void this.history.append({ cwd, session, text }).catch((error: unknown) => {
-						if (warned) return;
-						warned = true;
-						this.warnHistory("saved", error);
-					});
-				},
-				...(config.home.enabled ? { home: {
-					config: config.home,
-					isVisible: () => this.homeVisible,
-					onSubmit: () => this.leaveHome(),
-					tip: selectHomeTip(session),
-				} } : {}),
+				record: text => { void this.history.append({ cwd, session, text }).catch(error => warnOnce("saved", error)); },
+				home: this.homeVisible ? {
+					config: config.home, getSnapshot: () => this.homeSnapshot(),
+					onSubmit: () => this.leaveHome(), tip: selectHomeTip(session),
+				} : undefined,
 			});
 			return this.editor;
 		};
@@ -108,7 +89,7 @@ export class TuiSession {
 	}
 
 	async refreshBranch(): Promise<void> {
-		if (!this.remote || this.disposed) return;
+		if (!this.remote || this.isClosed()) return;
 		this.branchQuery?.abort();
 		const query = new AbortController();
 		this.branchQuery = query;
@@ -120,11 +101,12 @@ export class TuiSession {
 	}
 
 	refresh(status: TuiRunStatus = this.status): void {
-		this.state = collectSessionState(this.ctx, status);
+		this.status = status;
+		this.state = collectSessionState(this.ctx);
 		this.redraw();
 	}
 
-	/** setStatus 是 Pi 公开的重绘入口，组件无需为状态变化反复重建。 */
+	/** setStatus 是 Pi 公开的重绘入口。 */
 	redraw(): void {
 		this.updateTitle();
 		this.ctx.ui.setStatus(TUI_STATUS_KEY, formatStatus(this.status, this.ctx.ui.theme));
@@ -134,12 +116,10 @@ export class TuiSession {
 		if (!this.homeVisible) return;
 		this.homeVisible = false;
 		this.editor?.hideHome();
-		this.installChrome();
+		if (!this.config.chrome.header) this.ctx.ui.setHeader(undefined);
 	}
 
-	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
+	async dispose(): Promise<void> {
 		this.branchQuery?.abort();
 		this.homeVisible = false;
 		this.editor?.dispose();
@@ -150,58 +130,58 @@ export class TuiSession {
 		resetUserMessageTimestamps([]);
 		configureTuiIconMode("unicode");
 		clearChrome(this.ctx);
+		await this.history.flush();
 	}
 
-	private readonly getSnapshot = (): TuiSnapshot => {
-		const sessionName = this.pi.getSessionName();
-		const git = this.remote ? this.branch : this.footerData?.getGitBranch();
-		const skills = this.homeVisible ? this.skills() : undefined;
-		return {
-			...this.state,
-			...(this.remote && { cwd: this.remote.target.path, remoteHost: this.remote.target.authority }),
-			thinkingLevel: this.pi.getThinkingLevel(),
-			availableProviderCount: countAvailableProviders(this.ctx),
-			hasPendingMessages: this.ctx.hasPendingMessages(),
-			tools: collectTools(this.pi, this.ctx.sessionManager),
-			...(sessionName === undefined ? {} : { sessionName }),
-			...(git === undefined || git === null ? {} : { git }),
-			...(skills && { skills }),
-		};
-	};
+	private workspace(): TuiWorkspace {
+		return this.remote ? { cwd: this.remote.target.path, remoteHost: this.remote.target.authority, git: this.branch }
+			: { cwd: this.ctx.cwd, git: this.footerData?.getGitBranch() ?? undefined };
+	}
 
-	/** 只在启动和离开 Home 时安装组件，regular/fullscreen 的选择集中在这里。 */
+	private editorSnapshot() {
+		return { ...this.state.engine, sessionName: this.pi.getSessionName(), thinkingLevel: this.pi.getThinkingLevel() };
+	}
+
+	private homeSnapshot(): TuiHomeSnapshot {
+		return {
+			...this.workspace(), ...this.editorSnapshot(), status: this.status, context: this.state.context,
+			availableProviderCount: countAvailableProviders(this.ctx),
+			tools: collectTools(this.pi, this.ctx.sessionManager), skills: this.skills(),
+		};
+	}
+
+	private title(): string {
+		return formatTitle(this.workspace(), this.status, this.pi.getSessionName(), this.state.engine.model?.id);
+	}
+
 	private installChrome(): void {
 		const { ctx, config } = this;
 		ctx.ui.setFooter(config.chrome.footer ? (tui, theme, provider) => {
 			this.footerData = provider;
-			this.updateTitle();
 			const unsubscribe = provider.onBranchChange(() => {
 				this.updateTitle();
 				tui.requestRender();
 			});
 			return {
-				render: (width) => this.homeVisible && tui.mode === "fullscreen"
-					? formatHomeFooter(config.home, width, theme)
-					: formatFooter(this.getSnapshot(), config.footer, width, theme),
-				invalidate() {},
-				dispose: unsubscribe,
+				render: (width) => {
+					if (this.homeVisible && tui.mode === "fullscreen") return formatHomeFooter(config.home, width, theme);
+					const { usage, cache, usingSubscription, context } = this.state;
+					return formatFooter({ ...this.workspace(), usage, cache, usingSubscription, context,
+						tools: collectTools(this.pi, ctx.sessionManager) }, config.footer, width, theme);
+				},
+				invalidate() {}, dispose: unsubscribe,
 			};
 		} : undefined);
 		ctx.ui.setHeader(this.homeVisible || config.chrome.header ? (tui, theme) => ({
 			render: (width) => this.homeVisible
-				? tui.mode === "regular" ? formatStartupBanner(this.getSnapshot(), config.home, width, theme) : []
-				: new Text(theme.fg("dim", formatTitle(this.getSnapshot())), 0, 0).render(width),
+				? tui.mode === "regular" ? formatStartupBanner(this.homeSnapshot(), config.home, width, theme) : []
+				: new Text(theme.fg("dim", this.title()), 0, 0).render(width),
 			invalidate() {},
 		}) : undefined);
 		this.redraw();
 	}
 
 	private updateTitle(): void {
-		if (this.config.chrome.title) this.ctx.ui.setTitle(formatTitle(this.getSnapshot()));
-	}
-
-	private warnHistory(operation: "loaded" | "saved", error: unknown): void {
-		const message = error instanceof Error ? error.message : String(error);
-		this.ctx.ui.notify(`User history could not be ${operation}: ${message}`, "warning");
+		if (this.config.chrome.title) this.ctx.ui.setTitle(this.title());
 	}
 }

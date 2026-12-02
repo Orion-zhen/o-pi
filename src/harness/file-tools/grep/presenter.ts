@@ -1,6 +1,8 @@
 import { formatSearchNavigation } from "../shared/search-navigation.ts";
 import type { GrepDisplayLine, GrepRegion, GrepSkippedFiles, GrepSuccess } from "./types.ts";
 
+import { groupDisplayRegions } from "./display-groups.ts";
+
 const RELATED_MARKER = " [not match, related]";
 
 export function formatCompactGrepResult(result: GrepSuccess): string {
@@ -13,7 +15,9 @@ export function formatCompactGrepResult(result: GrepSuccess): string {
 	if (result.regions.length === 0) {
 		lines.push("none");
 	} else {
-		appendRenderedRegions(lines, result.regions);
+		for (const group of groupDisplayRegions(result.regions)) {
+			lines.push(group.length === 1 ? renderRegion(group[0]) : renderTextRegionGroup(group));
+		}
 	}
 	const omitted = Math.max(0, result.total_candidates - result.returned_regions);
 	if (omitted > 0) lines.push(`+${omitted} lower-ranked omitted`);
@@ -27,37 +31,8 @@ export function formatCompactGrepResult(result: GrepSuccess): string {
 	return lines.join("\n");
 }
 
-function appendRenderedRegions(output: string[], regions: readonly GrepRegion[]): void {
-	let index = 0;
-	while (index < regions.length) {
-		const region = regions[index];
-		if (region === undefined) break;
-		if (region.kind !== "text") {
-			output.push(renderRegion(region));
-			index += 1;
-			continue;
-		}
-		const grouped = [region];
-		let nextIndex = index + 1;
-		while (nextIndex < regions.length) {
-			const next = regions[nextIndex];
-			if (next === undefined || !sameTextDisplayGroup(region, next)) break;
-			grouped.push(next);
-			nextIndex += 1;
-		}
-		output.push(grouped.length === 1 ? renderRegion(region) : renderTextRegionGroup(region, grouped));
-		index = nextIndex;
-	}
-}
-
-function sameTextDisplayGroup(left: GrepRegion, right: GrepRegion): boolean {
-	return right.kind === "text"
-		&& left.path === right.path
-		&& left.query_match === right.query_match
-		&& left.matched_by.join("\0") === right.matched_by.join("\0");
-}
-
-function renderTextRegionGroup(first: GrepRegion, regions: readonly GrepRegion[]): string {
+function renderTextRegionGroup(regions: [GrepRegion, ...GrepRegion[]]): string {
+	const first = regions[0];
 	const related = first.query_match === "semantic" ? RELATED_MARKER : "";
 	const lines = [`${first.path}${related}:`];
 	for (const region of regions) {

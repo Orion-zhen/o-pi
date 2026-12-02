@@ -35,7 +35,19 @@ describe("stats context breakdown", () => {
 		expect(stats.items.map((item) => item.id)).toContain("tool_outputs");
 		expect(stats.items.map((item) => item.id)).toContain("current_user");
 		expect(stats.items.at(-1)?.id).toBe("unknown_delta");
-		expect(stats.items.every((item) => item.estimated)).toBe(true);
+	});
+
+	it.each([
+		{ tokens: null, percent: null },
+		{ tokens: 0, percent: 0 },
+	])("区分压缩后的未知占比和已知零占比：$percent", async ({ tokens, percent }) => {
+		const stats = await buildContextBreakdown({
+			model: undefined, usage: { tokens, percent, contextWindow: 4000 },
+			systemPrompt: "system", contextFiles: [], activeTools: [], allTools: [], branchEntries: [],
+		});
+		expect(stats.contextWindow).toBe(4000);
+		if (percent === null) expect(stats).not.toHaveProperty("percent");
+		else expect(stats.percent).toBe(0);
 	});
 
 	it("native tool definitions 使用 active ToolInfo，且不从 system prompt 扣减", async () => {

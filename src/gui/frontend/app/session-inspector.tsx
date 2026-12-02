@@ -21,7 +21,7 @@ const tabs: { id: GuiSessionTab; title: string }[] = [
 ];
 
 export function SessionInspector({ session, panels, workspace, locate }: {
-	session: SessionView | null;
+	session: SessionView;
 	panels: Pick<ReturnType<typeof usePanels>, "sessionTab" | "activeTab" | "selectTab">;
 	workspace: Pick<SidebarView, "cwd" | "setError" | "workbench" | "referenceFile">;
 	locate: (entryId: string) => void;
@@ -30,8 +30,8 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	const { animation, interaction } = useSectionEntrance("right");
 	const highlightId = useId();
 	const { selectTab } = panels;
-	const offline = session?.state === "offline";
-	const history = session?.snapshot;
+	const offline = session.state === "offline";
+	const history = session.snapshot;
 	const sessionTab = offline ? "tree" : panels.sessionTab;
 	const { workbench } = workspace;
 	const loading = <p role="status">正在读取会话信息…</p>;
@@ -57,9 +57,9 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 		<Tabs.Content value={sessionTab} forceMount asChild>
 			<Fade initial={false} animate={{ opacity: active === "file" ? 0 : 1 }} className="session-tab-body" data-list-scroll data-active={active !== "file"} inert={active === "file"} aria-hidden={active === "file"}>
 			<TransitionPanel activeIndex={tabs.findIndex(({ id }) => id === sessionTab)}>
-				{sessionTab === "tree" ? history ? <SessionTree entries={history.entries} leafId={history.leafId} send={offline ? undefined : session?.send} locate={locate} /> : loading
-					: sessionTab === "stats" ? session?.stats ? <StatsReport value={session.stats} /> : loading
-					: session?.telemetry ? <TelemetryReport value={session.telemetry} /> : loading}
+				{sessionTab === "tree" ? history ? <SessionTree entries={history.entries} leafId={history.leafId} send={offline ? undefined : session.send} locate={locate} /> : loading
+					: sessionTab === "stats" ? session.stats ? <StatsReport value={session.stats} /> : loading
+					: session.telemetry ? <TelemetryReport value={session.telemetry} /> : loading}
 			</TransitionPanel>
 			</Fade>
 		</Tabs.Content>

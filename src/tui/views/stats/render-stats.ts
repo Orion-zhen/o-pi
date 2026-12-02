@@ -1,15 +1,14 @@
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { formatWorkspace } from "../../components/format.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { formatTokens, formatWorkspace } from "../../components/format.ts";
 import { joinParts } from "../../components/text.ts";
 import type { ContextBreakdownItem, StatsSnapshot } from "../../../harness/stats/types.ts";
 
-/** 按终端宽度渲染 /stats 只读内容；返回行均不超过 width。 */
+/** 按宽度选择 /stats 布局，最终折行由查看器负责。 */
 export function renderStats(snapshot: StatsSnapshot, width: number): string[] {
-	const maxWidth = Math.max(1, width);
-	const lines = [
-		...renderContext(snapshot, maxWidth),
+	return [
+		...renderContext(snapshot, width),
 		"",
-		maxWidth < 70 ? "Usage" : "Session usage",
+		width < 70 ? "Usage" : "Session usage",
 		formatUsage(snapshot),
 		"",
 		"Cache · conversation requests",
@@ -22,7 +21,6 @@ export function renderStats(snapshot: StatsSnapshot, width: number): string[] {
 		formatToolsSummary(snapshot),
 		formatToolsByName(snapshot),
 	];
-	return lines.flatMap((line) => wrapAndFitLine(line, maxWidth));
 }
 
 function renderContext(snapshot: StatsSnapshot, width: number): string[] {
@@ -40,19 +38,19 @@ function renderContext(snapshot: StatsSnapshot, width: number): string[] {
 		alignLine(formatWorkspaceStatus(snapshot), formatModelStatus(snapshot), width),
 		formatSummaryLine(snapshot),
 		"",
-		`Context breakdown · ${wide ? "current request window · " : ""}${snapshot.context.confidence === "exact" ? "exact" : "~estimated"}`,
+		`Context breakdown · ${wide ? "current request window · " : ""}~estimated`,
 		renderBreakdownBar(snapshot.context.items),
 		"",
 		columns(["source", "tokens", wide ? "share" : "%", "note"], widths),
 		...snapshot.context.items.map((item) => columns([
-			wide ? item.label : shortLabel(item), formatTokens(item.tokens, item.estimated),
+			wide ? item.label : shortLabel(item), `~${formatTokens(item.tokens)}`,
 			formatShare(item.share, wide), wide ? item.note ?? "" : shortNote(item),
 		], widths)),
 	];
 }
 
 function formatWorkspaceStatus(snapshot: StatsSnapshot): string {
-	return joinParts([snapshot.session.cwd ? formatWorkspace(snapshot.session.cwd) : undefined, snapshot.session.git ? `⑂ ${snapshot.session.git}` : undefined, snapshot.session.status]);
+	return joinParts([formatWorkspace(snapshot.session.cwd), snapshot.session.status]);
 }
 
 function formatModelStatus(snapshot: StatsSnapshot): string {
@@ -63,8 +61,8 @@ function formatModelStatus(snapshot: StatsSnapshot): string {
 function formatSummaryLine(snapshot: StatsSnapshot): string {
 	const context = snapshot.context;
 	return joinParts([
-		context.totalTokens !== undefined && context.contextWindow !== undefined ? `ctx ${formatTokens(context.totalTokens, context.confidence !== "exact")} / ${formatTokens(context.contextWindow, false)}` : undefined,
-		context.percent !== undefined && context.percent !== null ? `${context.percent.toFixed(1)}%` : undefined,
+		context.totalTokens !== undefined && context.contextWindow !== undefined ? `ctx ~${formatTokens(context.totalTokens)} / ${formatTokens(context.contextWindow)}` : undefined,
+		context.percent !== undefined ? `${context.percent.toFixed(1)}%` : undefined,
 		snapshot.cache.latestHitRate !== undefined ? `cache hit ${snapshot.cache.latestHitRate.toFixed(1)}%` : undefined,
 		snapshot.usage.costUsd !== undefined ? `${snapshot.usage.costFromProvider ? "" : "~"}$${snapshot.usage.costUsd.toFixed(3)}` : undefined,
 		`${snapshot.tools.activeCount}/${snapshot.tools.totalCount} tools`,
@@ -79,25 +77,25 @@ function renderBreakdownBar(items: ContextBreakdownItem[]): string {
 function formatCompactContext(snapshot: StatsSnapshot): string {
 	const context = snapshot.context;
 	return joinParts([
-		context.totalTokens !== undefined && context.contextWindow !== undefined ? `Context · ${formatTokens(context.totalTokens, context.confidence !== "exact")}/${formatTokens(context.contextWindow, false)}` : "Context",
-		context.percent !== undefined && context.percent !== null ? `${context.percent.toFixed(1)}%` : undefined,
+		context.totalTokens !== undefined && context.contextWindow !== undefined ? `Context · ~${formatTokens(context.totalTokens)}/${formatTokens(context.contextWindow)}` : "Context",
+		context.percent !== undefined ? `${context.percent.toFixed(1)}%` : undefined,
 	]);
 }
 
 function compactBreakdownLine(item: ContextBreakdownItem): string {
-	return `${padEnd(shortLabel(item), 14)} ${padStart(formatTokens(item.tokens, item.estimated), 8)} ${padStart(formatShare(item.share, true), 6)}`;
+	return `${padEnd(shortLabel(item), 14)} ${padStart(`~${formatTokens(item.tokens)}`, 8)} ${padStart(formatShare(item.share, true), 6)}`;
 }
 
 function formatUsage(snapshot: StatsSnapshot): string {
 	const usage = snapshot.usage;
 	return joinParts([
-		`input ${formatTokens(usage.inputTokens, false)}`,
-		`output ${formatTokens(usage.outputTokens, false)}`,
-		`cache read ${formatTokens(usage.cacheReadTokens, false)}`,
-		`cache write ${formatTokens(usage.cacheWriteTokens, false)}`,
-		`observed ${formatTokens(usage.totalObservedTokens, false)}`,
-		usage.lastTurnTokens !== undefined ? `last turn ${formatTokens(usage.lastTurnTokens, false)}` : undefined,
-		usage.averageTokensPerAssistantTurn !== undefined ? `avg/turn ${formatTokens(usage.averageTokensPerAssistantTurn, false)}` : undefined,
+		`input ${formatTokens(usage.inputTokens)}`,
+		`output ${formatTokens(usage.outputTokens)}`,
+		`cache read ${formatTokens(usage.cacheReadTokens)}`,
+		`cache write ${formatTokens(usage.cacheWriteTokens)}`,
+		`observed ${formatTokens(usage.totalObservedTokens)}`,
+		usage.lastTurnTokens !== undefined ? `last turn ${formatTokens(usage.lastTurnTokens)}` : undefined,
+		usage.averageTokensPerAssistantTurn !== undefined ? `avg/turn ${formatTokens(usage.averageTokensPerAssistantTurn)}` : undefined,
 		`turns ${snapshot.session.assistantTurns}`,
 	]);
 }
@@ -116,7 +114,7 @@ function formatCost(snapshot: StatsSnapshot): string {
 	return joinParts([
 		snapshot.usage.costUsd !== undefined ? `total ${snapshot.usage.costFromProvider ? "" : "~"}$${snapshot.usage.costUsd.toFixed(3)}` : undefined,
 		snapshot.usage.lastCostUsd !== undefined ? `last ${snapshot.usage.lastCostFromProvider ? "" : "~"}$${snapshot.usage.lastCostUsd.toFixed(3)}` : undefined,
-		snapshot.usage.cacheWarming ? `cache warming ${snapshot.usage.cacheWarming.requests} requests / ${formatTokens(snapshot.usage.cacheWarming.tokens, false)} tokens / ${snapshot.usage.cacheWarming.costFromProvider ? "" : "~"}$${snapshot.usage.cacheWarming.costUsd.toFixed(3)}` : undefined,
+		snapshot.usage.cacheWarming ? `cache warming ${snapshot.usage.cacheWarming.requests} requests / ${formatTokens(snapshot.usage.cacheWarming.tokens)} tokens / ${snapshot.usage.cacheWarming.costFromProvider ? "" : "~"}$${snapshot.usage.cacheWarming.costUsd.toFixed(3)}` : undefined,
 	]) || "unknown";
 }
 
@@ -161,59 +159,12 @@ function alignLine(left: string, right: string, width: number): string {
 	return `${left}${" ".repeat(gap)}${right}`;
 }
 
-function wrapAndFitLine(line: string, width: number): string[] {
-	return wrapLine(line, width).map((part) => padEnd(truncateToWidth(part, width, ""), width));
-}
-
-function wrapLine(line: string, width: number): string[] {
-	if (line.length === 0) return [""];
-	const lines: string[] = [];
-	let rest = line;
-	while (visibleWidth(rest) > width) {
-		const split = findWrapSplit(rest, width);
-		lines.push(split.head);
-		rest = split.tail;
-		if (rest.length === 0) break;
-	}
-	if (rest.length > 0) lines.push(rest);
-	return lines.length > 0 ? lines : [""];
-}
-
-function findWrapSplit(text: string, width: number): { head: string; tail: string } {
-	let usedWidth = 0;
-	let headEnd = 0;
-	let lastSpaceEnd = -1;
-	for (const char of text) {
-		const charWidth = visibleWidth(char);
-		if (usedWidth + charWidth > width && headEnd > 0) break;
-		usedWidth += charWidth;
-		headEnd += char.length;
-		if (/\s/u.test(char)) lastSpaceEnd = headEnd;
-		if (usedWidth >= width) break;
-	}
-	const splitEnd = lastSpaceEnd > 0 && lastSpaceEnd < text.length ? lastSpaceEnd : Math.max(1, headEnd);
-	const head = text.slice(0, splitEnd).trimEnd();
-	const tail = text.slice(splitEnd).trimStart();
-	return { head: head.length > 0 ? head : text.slice(0, splitEnd), tail };
-}
-
 function padEnd(text: string, width: number): string {
 	return text + " ".repeat(Math.max(0, width - visibleWidth(text)));
 }
 
 function padStart(text: string, width: number): string {
 	return " ".repeat(Math.max(0, width - visibleWidth(text))) + text;
-}
-
-function formatTokens(value: number | undefined, estimated: boolean): string {
-	if (value === undefined) return "unknown";
-	const prefix = estimated ? "~" : "";
-	const abs = Math.abs(value);
-	if (abs < 1000) return `${prefix}${Math.round(value)}`;
-	if (abs < 10_000) return `${prefix}${(value / 1000).toFixed(1)}k`;
-	if (abs < 1_000_000) return `${prefix}${Math.round(value / 1000)}k`;
-	if (abs < 10_000_000) return `${prefix}${(value / 1_000_000).toFixed(1)}M`;
-	return `${prefix}${Math.round(value / 1_000_000)}M`;
 }
 
 function formatShare(value: number | undefined, withPercent: boolean): string {

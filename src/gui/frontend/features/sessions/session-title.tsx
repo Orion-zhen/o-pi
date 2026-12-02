@@ -5,7 +5,7 @@ import type { GuiSessionActivity } from "../../../shared/protocol/state.ts";
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const characters = (text: string) => Array.from(segmenter.segment(text), ({ segment }) => segment);
 
-export function SessionTitle({ title, state }: { title: string; state: GuiSessionActivity["titleGeneration"] }) {
+export function SessionTitle({ title, state }: { title: string; state: GuiSessionActivity["titleGeneration"] | null }) {
 	const previous = useRef(title);
 	const display = useMotionValue(title);
 	useLayoutEffect(() => {

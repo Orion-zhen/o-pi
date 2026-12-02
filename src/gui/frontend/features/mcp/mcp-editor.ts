@@ -1,3 +1,4 @@
+import { configDraftText } from "@/forms/use-config-draft.ts";
 import { equalConfigValues } from "../../../../harness/config/values.ts";
 import { mcpObject, parseMcpConfig, type McpConfig } from "../../../shared/config/mcp-validation.ts";
 import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, mcpMapFields, type McpDraft } from "./mcp-draft.ts";
@@ -8,9 +9,16 @@ export type McpEditor = { sourceEdited: boolean } & (
 	| { mode: "form"; draft: McpDraft; baselineDraft: McpDraft; source: string }
 );
 
-export function readMcpSource(content: string, original: string, sourceEdited = content !== original): Extract<McpEditor, { mode: "source" }> {
+type McpSource = Extract<McpEditor, { mode: "source" }>;
+
+export function savedMcpSource(original: string | null): McpSource {
+	const { content, formText } = configDraftText(original, "{}");
+	return { ...readMcpSource(formText), content };
+}
+
+export function readMcpSource(content: string, sourceEdited = false): McpSource {
 	try {
-		const value = parseMcpConfig(content === "" && original === "" ? "{}" : content);
+		const value = parseMcpConfig(content);
 		return { mode: "source", content, parsed: { state: "parsed", value }, sourceEdited };
 	} catch (error) {
 		// 损坏配置保留原文，交给 JSON 编辑器修复。
@@ -18,22 +26,22 @@ export function readMcpSource(content: string, original: string, sourceEdited = 
 	}
 }
 
-export function readMcpEditor(content: string, sourceEdited = false): McpEditor {
-	const source = readMcpSource(content, content, sourceEdited);
+export function mcpForm(source: McpSource): McpEditor {
 	if (source.parsed.state === "invalid") return source;
 	const draft = createMcpDraft(source.parsed.value);
-	return { mode: "form", draft, baselineDraft: draft, source: content, sourceEdited };
+	return { mode: "form", draft, baselineDraft: draft, source: source.content, sourceEdited: source.sourceEdited };
 }
 
-export function discardMcpEditor(content: string, editor: McpEditor): McpEditor {
-	if (editor.mode === "source") return readMcpSource(content, content);
-	if (content === editor.source) return { ...editor, draft: editor.baselineDraft, sourceEdited: false };
-	const restored = readMcpEditor(content);
+export function discardMcpEditor(saved: McpSource, editor: McpEditor): McpEditor {
+	if (editor.mode === "source") return saved;
+	if (saved.content === editor.source) return { ...editor, draft: editor.baselineDraft, sourceEdited: false };
+	const restored = mcpForm(saved);
 	if (restored.mode === "source") return restored;
 	const previous = new Map(editor.baselineDraft.servers.map((server) => [server.name, server]));
 	const draft: McpDraft = { ...restored.draft, servers: restored.draft.servers.map((server) => {
 		const original = previous.get(server.name);
 		if (!original) return server;
+		if ("raw" in server || "raw" in original) return { ...server, id: original.id };
 		const maps = { ...server.maps };
 		for (const field of mcpMapFields) {
 			const rows = maps[field];

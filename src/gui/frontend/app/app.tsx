@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { StatusDot } from "@/ui/icon-shapes.ts";
 import { Crossfade, Fade, Reveal } from "@/ui/motion/animated.tsx";
 import { FeedbackHighlight } from "@/ui/feedback-highlight.tsx";
-import { ConversationContent } from "./conversation-content.tsx";
+import { useConversation, conversationStatus } from "./use-conversation.ts";
+import { SessionConversation, ConversationPlaceholder } from "./conversation-content.tsx";
 import { RegionBoundary } from "@/diagnostics/region-boundary.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { NotificationErrorContext, Notifications } from "@/ui/notifications.tsx";
@@ -17,12 +18,10 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { AuthBanner } from "@/features/auth/auth-banner.tsx";
-import { hasContextMessages, isTranscriptPreview } from "@/features/chat/transcript/transcript-location.ts";
 import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { Dialog } from "./dialog.tsx";
 import { Panel } from "./panels.tsx";
 import { SettingsDialog } from "./settings/dialog.tsx";
-import { connectionLabels } from "@/connection/connection.ts";
 import { Composer } from "@/features/chat/composer/composer.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SessionInspector } from "./session-inspector.tsx";
@@ -47,27 +46,24 @@ export function App() {
 	const { session, navigation, editor, panels, connection, config, auth } = gui;
 	const { status } = connection;
 	const { panel } = panels;
-	const waiting = connection.navigating || status === "connecting" || status === "disconnected";
-	const startupError = !waiting && connection.connected && !session ? gui.startupError : null;
-	const placeholder = !waiting && connection.connected && !session && navigation.workspaceRoot ? "选择工作区" : "正在加载";
-	const contentSession = waiting && session?.state === "ready" ? null : session;
-	const snapshot = contentSession?.state === "ready" ? contentSession.snapshot : null;
-	const offline = contentSession?.state === "offline" ? contentSession.snapshot : null;
-	const history = contentSession?.snapshot;
+	const [location, setLocation] = useState<{ sessionId: string; entryId: string }>();
+	const content = useConversation(gui, location);
+	const { snapshot: history, located, entryId: target } = content;
+	const ready = content.state === "ready" ? content : null;
+	const snapshot = ready?.snapshot;
+	const offline = content.state === "offline" ? content.snapshot : null;
 	const dialog = session?.dialogs[0];
 	const dialogCount = session?.dialogs.length ?? 0;
 	const [mobileOpen, setMobileOpen] = useState(false);
 	const [collapsed, setCollapsed] = useState(false);
 	const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
 	const closeSidebar = useCallback(() => setMobileOpen(false), []);
-	const transcript = useTranscriptScroll(history?.sessionId, contentSession?.view);
+	const transcript = useTranscriptScroll(history?.sessionId, content.view);
 	useLayoutEffect(() => { if (gui.changelog.changelog) transcript.readFromStart(); }, [gui.changelog.changelog]);
-	const [location, setLocation] = useState<{ sessionId: string; entryId: string }>();
 	useEffect(() => setLocation(undefined), [session?.target.id ?? null]);
 	const sessionId = history?.sessionId;
 	const locate = useCallback((entryId: string) => { if (sessionId) setLocation({ sessionId, entryId }); }, [sessionId]);
-	const target = location?.sessionId === sessionId ? location?.entryId : undefined;
-	const preview = history ? isTranscriptPreview(history, target) : false;
+	const preview = located?.preview;
 	const completedAt = navigation.activity.find((item) => item.sessionId === sessionId)?.completedAt ?? 0;
 	useEffect(() => {
 		const check = () => {
@@ -91,8 +87,7 @@ export function App() {
 	const main = useRef<HTMLElement>(null);
 	const app = useRef<HTMLDivElement>(null);
 	const workspace = useRef<HTMLDivElement>(null);
-	const showWelcome = useMemo(() => snapshot !== null && !preview && !hasContextMessages(snapshot),
-		[snapshot?.entries, snapshot?.contextEntryIds, preview]);
+	const showWelcome = ready !== null && !ready.located.preview && ready.located.contextCount === 0;
 	const startup = useStartupMotion(showWelcome, Boolean(history));
 	const [entrances] = useState(() => new Set<StartupRegion>());
 	const restoreFocus = () => (panelContent.current ?? (isTouchInput() ? null : editor.input.current) ?? main.current)?.focus();
@@ -108,10 +103,9 @@ export function App() {
 		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
 	</main>;
 	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
-	const state = !connection.connected ? connectionLabels[status] : offline ? `${protocol} 未连接` : snapshot?.remoteDisconnected ? `${protocol} 已断开` : dialogCount ? "等待操作" : startupError !== null ? "启动失败" : !snapshot ? placeholder : snapshot.compacting ? "正在压缩上下文" : snapshot.running ? "运行中" : "就绪";
-	const active = state === "正在加载" || state === "运行中" || state === "正在压缩上下文";
+	const { label: state, spinning: active } = conversationStatus(gui, content, protocol);
 	return (
-		<NotificationErrorContext value={gui.notifications.reportError}><GuiQueryContext value={config.query}><TooltipProvider delayDuration={350}>
+		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider delayDuration={350}>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
 			<Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
 				<div className="app" data-collapsed={collapsed} ref={app} style={navigation.layout.style}>
@@ -139,8 +133,8 @@ export function App() {
 									<PanelLeft />
 								</IconButton>
 							</SheetTrigger>
-							{history ? (
-								<SessionHeading key={history.sessionId} name={history.name} titleGeneration={snapshot?.titleGeneration} send={config.send} />
+							{content.state !== "placeholder" ? (
+								<SessionHeading key={content.target.id} name={content.snapshot.name} titleGeneration={snapshot?.titleGeneration ?? null} send={content.send} />
 							) : (
 								<div className="session-heading" />
 							)}
@@ -183,8 +177,9 @@ export function App() {
 							<div className="transcript-content" ref={transcript.content} key={sessionId ?? "loading"}>
 								{transcript.highlight && <FeedbackHighlight key={transcript.highlight.key} style={transcript.highlight.bounds} />}
 								<RegionBoundary scope="messages">
-									<ConversationContent session={contentSession} placeholder={placeholder} startupError={startupError} navigation={navigation} editor={editor} config={config} panels={panels} availableVersion={gui.availableVersion} changelog={gui.changelog} target={target} showWelcome={showWelcome} startup={startup}
-										clearLocation={() => setLocation(undefined)} transcript={transcript} />
+									{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
+										: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} availableVersion={gui.availableVersion} changelog={gui.changelog} showWelcome={showWelcome} startup={startup}
+										clearLocation={() => setLocation(undefined)} transcript={transcript} />}
 								</RegionBoundary>
 							</div>
 						</div>
@@ -209,9 +204,9 @@ export function App() {
 								void navigation.globalSend({ action: "workspace", path: navigation.cwd }).catch(navigation.setError);
 							}}>重新连接 {protocol}</Button>
 						</Feedback>}
-						{contentSession?.state === "ready" && <RegionBoundary scope="composer" key={contentSession.target.id}><Composer {...startup.composer}
+						{ready && <RegionBoundary scope="composer" key={ready.target.id}><Composer {...startup.composer}
 							gui={{ connected: connection.connected, canSubmit: navigation.canSubmit, workspaceMissing: navigation.workspaceMissing, setPanel: panels.setPanel, editor: editor.input, views: editor.views }}
-							session={contentSession} preferences={config.document?.state === "ready" ? config.document.value : undefined} onSubmit={transcript.followLatest} referenceVersion={editor.referenceVersion} /></RegionBoundary>}
+							session={ready} contextCount={ready.located.contextCount} preferences={config.document?.state === "ready" ? config.document.value : undefined} onSubmit={transcript.followLatest} referenceVersion={editor.referenceVersion} /></RegionBoundary>}
 						</div>
 						<Notifications items={gui.notifications.items} dismiss={gui.notifications.dismiss}
 							suspended={Boolean(panel) || Boolean(dialog) || mobileOpen} />
@@ -224,32 +219,34 @@ export function App() {
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - Math.min(20 * rem, available * 0.45) - 8), scale: -1 };
 					}} />
 					<aside className="session-sidebar" aria-label="会话信息" data-open={panels.sessionPanelOpen} inert={!panels.sessionPanelOpen} aria-hidden={!panels.sessionPanelOpen}>
-						{navigation.cwd && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
+						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
 					</aside>
 					</div>
 				</div>
 			</Sheet>
 			<AnimatePresence mode="wait">
 			{panel?.kind === "settings" ? <RegionBoundary scope="settings" inline={false} key="settings" onFailure={panels.closePanel}>
-				<SettingsDialog ref={panelContent} close={panels.closePanel} initialCategory={panel.category} snapshot={snapshot} guiConfig={config.document} dispatch={config.send} query={config.query} globalQuery={navigation.globalQuery} disabled={!navigation.canChangeSession} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
+				<SettingsDialog ref={panelContent} close={panels.closePanel} initialCategory={panel.category} session={ready} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} disabled={!navigation.canChangeSession} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
 			</RegionBoundary> : panel && session?.state === "ready" && (
-				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><Panel
+				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><GuiQueryContext value={session.query}><Panel
 					ref={panelContent}
 					restoreFocus={restoreFocus}
 					panel={panel}
 					snapshot={session.snapshot}
 					sessionList={<SessionHistory cwd={navigation.cwd} sessionRows={navigation.sessionRows} sessions={navigation.sessions} sessionsLoading={navigation.sessionsLoading}
 						refreshSessions={navigation.refreshSessions} send={navigation.globalSend} connected={connection.connected} close={panels.closePanel} full />}
-					send={config.send}
+					send={session.send}
 					canSubmit={navigation.canSubmit}
 					close={panels.closePanel}
-				/></RegionBoundary>
+				/></GuiQueryContext></RegionBoundary>
 			)}
 			</AnimatePresence>
 			<AnimatePresence mode="wait">
-			{session && dialog && <RegionBoundary scope="dialog" inline={false} key={dialog.id}><Dialog restoreFocus={restoreFocus} dialog={dialog} send={session.send} /></RegionBoundary>}
+			{session && dialog && <RegionBoundary scope="dialog" inline={false} key={dialog.id}><GuiQueryContext value={session.query}>
+				<Dialog restoreFocus={restoreFocus} dialog={dialog} send={session.send} />
+			</GuiQueryContext></RegionBoundary>}
 			</AnimatePresence>
 			</StartupEntranceContext></ImagePreviewProvider>
-		</TooltipProvider></GuiQueryContext></NotificationErrorContext>
+		</TooltipProvider></NotificationErrorContext>
 	);
 }

@@ -8,6 +8,7 @@
 .approval-cwd, .approval-reason > strong { color: var(--muted-foreground); }
 .approval-reason { color: var(--foreground); }
 .approval-findings { display: grid; gap: var(--space-2); }
+.approval-findings > li + li { border-block-start: thin solid var(--divider); padding-block-start: var(--space-2); }
 .approval-target { white-space: pre-wrap; font-weight: 500; }
 .approval-findings li, .approval-command-code { display: grid; gap: var(--space-1); min-inline-size: 0; }
 .approval-command-code figcaption { font-size: var(--text-small); color: var(--muted-foreground); }
@@ -24,7 +25,6 @@
 .approval-choice-group:last-child { margin-inline-start: auto; }
 .approval-status { display: flex; align-items: center; gap: var(--space-2); padding-block-end: var(--space-3); color: var(--muted-foreground); font-size: var(--text-small); }
 .approval-review-copy { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; min-block-size: 2lh; flex: 1; overflow-wrap: anywhere; white-space: pre-wrap; }
-.approval-review-shimmer { color: transparent; background-image: linear-gradient(to right, var(--muted-foreground) 42%, var(--foreground) 50%, var(--muted-foreground) 58%); background-size: 300% 100%; background-clip: text; }
 .approval-deadline { margin-inline-start: auto; }
 .review-reason-detail { inline-size: min(48ch, 90vw); max-block-size: min(35dvh, var(--radix-popover-content-available-height)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-choice-icon { inline-size: 1.15em; opacity: 0; transition: opacity var(--motion-duration-2) var(--motion-ease); }

@@ -1,254 +1,123 @@
-import {
-	DynamicBorder,
-	type ExtensionCommandContext,
-	type Theme,
-} from "@earendil-works/pi-coding-agent";
-import {
-	Container,
-	fuzzyFilter,
-	getKeybindings,
-	Input,
-	Key,
-	matchesKey,
-	Spacer,
-	Text,
-	truncateToWidth,
-	visibleWidth,
-	type Focusable,
-} from "@earendil-works/pi-tui";
+import { DynamicBorder, type ExtensionCommandContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { Container, fuzzyFilter, getKeybindings, Input, Key, matchesKey, Spacer, Text, truncateToWidth, visibleWidth, type Focusable, type TUI } from "@earendil-works/pi-tui";
+import { isEditableTool, type ToolSelectionItem, type ToolSelectorOptions } from "../../../harness/tool-defaults/types.ts";
 
-import type { ToolSelectionItem } from "../../../harness/tool-defaults/types.ts";
+const MAX_VISIBLE = 15;
 
-export interface ToolSelectorOptions {
-	tools: readonly ToolSelectionItem[];
-	onChange(toolName: string, enabled: boolean): ToolSelectionItem[];
-	onPersist?(): Promise<boolean>;
+function renderToolRow(tool: ToolSelectionItem, selected: boolean, nameWidth: number, width: number, theme: Theme): string {
+	const icon = tool.enabled ? theme.fg("success", "✓") : theme.fg("dim", "✗");
+	const cursor = selected ? theme.fg("accent", "→ ") : "  ";
+	const name = truncateToWidth(tool.name, nameWidth, "");
+	const label = !tool.enabled ? theme.fg("dim", name) : selected ? theme.fg("accent", name) : name;
+	const leading = `${cursor}${icon} ${label}${" ".repeat(nameWidth - visibleWidth(name))}`;
+	const remaining = width - visibleWidth(leading) - 2;
+	if (remaining <= 0) return truncateToWidth(leading, width, "");
+	const description = tool.name === "tool_search"
+		? `Automatic discovery${tool.available ? "" : " (unavailable)"}.`
+		: tool.available ? `[${tool.exposure}] ${tool.description}` : `${tool.description} (unavailable)`;
+	return `${leading}  ${theme.fg("dim", truncateToWidth(description.replace(/[\r\n]+/gu, " ").trim(), remaining, ""))}`;
 }
 
-interface ToolSelectorCallbacks {
-	onChange(toolName: string, enabled: boolean): ToolSelectionItem[];
-	onPersist?(): Promise<boolean>;
-	onCancel(): void;
-	requestRender(): void;
+export function openToolSelector(ui: Pick<ExtensionCommandContext["ui"], "custom">, options: ToolSelectorOptions): Promise<void> {
+	return ui.custom<void>((tui, theme, _keys, done) => new ToolSelectorComponent(tui, theme, options, done));
 }
 
-type ToolSelectorTheme = Pick<Theme, "bold" | "fg">;
-
-class ToolRow {
-	constructor(
-		private readonly tool: ToolSelectionItem,
-		private readonly selected: boolean,
-		private readonly nameColumnWidth: number,
-		private readonly theme: ToolSelectorTheme,
-	) {}
-
-	render(width: number): string[] {
-		const icon = this.tool.enabled
-			? this.theme.fg("success", "✓")
-			: this.theme.fg("dim", "✗");
-		const cursor = this.selected ? this.theme.fg("accent", "→ ") : "  ";
-		const rawName = truncateToWidth(this.tool.name, this.nameColumnWidth, "");
-		let name = rawName;
-		if (!this.tool.enabled) name = this.theme.fg("dim", rawName);
-		else if (this.selected) name = this.theme.fg("accent", rawName);
-		const namePadding = " ".repeat(this.nameColumnWidth - visibleWidth(rawName));
-		const leading = `${cursor}${icon} ${name}${namePadding}`;
-		const descriptionWidth = width - visibleWidth(leading) - 2;
-		if (descriptionWidth <= 0) return [truncateToWidth(leading, width, "")];
-		const rawDescription = this.tool.name === "tool_search"
-			? `Automatic discovery${this.tool.available ? "" : " (unavailable)"}.`
-			: this.tool.available ? `[${this.tool.exposure}] ${this.tool.description}` : `${this.tool.description} (unavailable)`;
-		const description = truncateToWidth(rawDescription.replace(/[\r\n]+/gu, " ").trim(), descriptionWidth, "");
-		return [`${leading}  ${this.theme.fg("dim", description)}`];
-	}
-
-	invalidate(): void {}
-}
-
-/** 打开与 Pi scoped-models 选择器一致的工具多选界面。 */
-export async function openToolSelector(
-	ui: Pick<ExtensionCommandContext["ui"], "custom">,
-	options: ToolSelectorOptions,
-): Promise<void> {
-	await ui.custom<void>((tui, theme, _keybindings, done) => new ToolSelectorComponent(
-		options.tools,
-		theme,
-		{
-			onChange: options.onChange,
-			...(options.onPersist && { onPersist: options.onPersist }),
-			onCancel: () => done(undefined),
-			requestRender: () => tui.requestRender(),
-		},
-	));
-}
-
-/** 工具选择组件。切换立即影响会话，只有显式保存才写入默认配置。 */
-export class ToolSelectorComponent extends Container implements Focusable {
+/** 切换立即影响会话，只有显式保存才写入默认配置。 */
+class ToolSelectorComponent extends Container implements Focusable {
 	private tools: ToolSelectionItem[];
 	private filteredTools: ToolSelectionItem[];
 	private selectedIndex = 0;
 	private readonly searchInput = new Input();
-	private readonly listContainer = new Container();
 	private readonly footerText: Text;
 	private revision = 0;
 	private persistedRevision = 0;
 	private saving = false;
-	private _focused = false;
 
-	get focused(): boolean {
-		return this._focused;
-	}
+	get focused(): boolean { return this.searchInput.focused; }
+	set focused(value: boolean) { this.searchInput.focused = value; }
 
-	set focused(value: boolean) {
-		this._focused = value;
-		this.searchInput.focused = value;
-	}
-
-	constructor(
-		tools: readonly ToolSelectionItem[],
-		private readonly theme: ToolSelectorTheme,
-		private readonly callbacks: ToolSelectorCallbacks,
-		private readonly maxVisible = 15,
-	) {
+	constructor(private readonly tui: TUI, private readonly theme: Theme, private readonly options: ToolSelectorOptions, private readonly close: () => void) {
 		super();
-		this.tools = tools.map((tool) => ({ ...tool }));
+		this.tools = options.tools;
 		this.filteredTools = this.tools;
-
-		this.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
+		this.addChild(new DynamicBorder(text => theme.fg("accent", text)));
 		this.addChild(new Spacer(1));
 		this.addChild(new Text(theme.fg("accent", theme.bold("Tool Configuration")), 0, 0));
 		this.addChild(new Text(theme.fg("muted", "Model tool selection, not permissions. Codemode/deferred stay callable."), 0, 0));
 		this.addChild(new Spacer(1));
 		this.addChild(this.searchInput);
 		this.addChild(new Spacer(1));
-		this.addChild(this.listContainer);
+		this.addChild({ render: width => this.renderList(width), invalidate() {} });
 		this.addChild(new Spacer(1));
-		this.footerText = new Text(this.getFooterText(), 0, 0);
+		this.footerText = new Text(this.footer(), 0, 0);
 		this.addChild(this.footerText);
-		this.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
-		this.updateList();
+		this.addChild(new DynamicBorder(text => theme.fg("accent", text)));
 	}
 
 	handleInput(data: string): void {
-		const keybindings = getKeybindings();
-		if (keybindings.matches(data, "tui.select.up")) {
-			if (this.filteredTools.length === 0) return;
-			this.selectedIndex = this.selectedIndex === 0 ? this.filteredTools.length - 1 : this.selectedIndex - 1;
-			this.updateList();
-			return;
+		const keys = getKeybindings();
+		if (keys.matches(data, "tui.select.up")) this.move(-1);
+		else if (keys.matches(data, "tui.select.down")) this.move(1);
+		else if (keys.matches(data, "tui.select.confirm") || (matchesKey(data, Key.space) && !this.searchInput.getValue())) this.toggleSelected();
+		else if (matchesKey(data, Key.ctrl("s"))) void this.persist();
+		else if (matchesKey(data, Key.ctrl("c")) && this.searchInput.getValue()) {
+			this.searchInput.setValue("");
+			this.refresh();
+		} else if (matchesKey(data, Key.ctrl("c")) || matchesKey(data, Key.escape)) this.close();
+		else {
+			this.searchInput.handleInput(data);
+			this.refresh();
 		}
-		if (keybindings.matches(data, "tui.select.down")) {
-			if (this.filteredTools.length === 0) return;
-			this.selectedIndex = this.selectedIndex === this.filteredTools.length - 1 ? 0 : this.selectedIndex + 1;
-			this.updateList();
-			return;
-		}
-		if (
-			keybindings.matches(data, "tui.select.confirm")
-			|| (matchesKey(data, Key.space) && this.searchInput.getValue().length === 0)
-		) {
-			this.toggleSelected();
-			return;
-		}
-		if (matchesKey(data, Key.ctrl("s"))) {
-			this.persist();
-			return;
-		}
-		if (matchesKey(data, Key.ctrl("c"))) {
-			if (this.searchInput.getValue().length > 0) {
-				this.searchInput.setValue("");
-				this.refresh();
-			} else {
-				this.callbacks.onCancel();
-			}
-			return;
-		}
-		if (matchesKey(data, Key.escape)) {
-			this.callbacks.onCancel();
-			return;
-		}
+	}
 
-		this.searchInput.handleInput(data);
-		this.refresh();
+	private move(delta: number): void {
+		const count = this.filteredTools.length;
+		if (count) this.selectedIndex = (this.selectedIndex + delta + count) % count;
 	}
 
 	private toggleSelected(): void {
 		const tool = this.filteredTools[this.selectedIndex];
-		if (tool === undefined || !tool.available || tool.name === "tool_search") return;
-		this.tools = this.callbacks.onChange(tool.name, !tool.enabled);
-		this.revision += 1;
+		if (!tool || !isEditableTool(tool)) return;
+		this.tools = this.options.onChange(tool.name, !tool.enabled);
+		this.revision++;
 		this.refresh();
-		this.footerText.setText(this.getFooterText());
+		this.footerText.setText(this.footer());
 	}
 
-	private persist(): void {
-		if (!this.callbacks.onPersist || this.saving) return;
+	private async persist(): Promise<void> {
+		if (!this.options.onPersist || this.saving) return;
 		const revision = this.revision;
 		this.saving = true;
-		this.footerText.setText(this.getFooterText());
-		void this.callbacks.onPersist()
-			.then((saved) => {
-				if (saved) this.persistedRevision = revision;
-			})
-			.finally(() => {
-				this.saving = false;
-				this.footerText.setText(this.getFooterText());
-				this.callbacks.requestRender();
-			});
+		this.footerText.setText(this.footer());
+		try {
+			if (await this.options.onPersist()) this.persistedRevision = revision;
+		} finally {
+			this.saving = false;
+			this.footerText.setText(this.footer());
+			this.tui.requestRender();
+		}
 	}
 
 	private refresh(): void {
-		const query = this.searchInput.getValue();
-		this.filteredTools = query.length === 0
-			? this.tools
-			: fuzzyFilter(this.tools, query, (tool) => `${tool.name} ${tool.description}`);
+		this.filteredTools = fuzzyFilter(this.tools, this.searchInput.getValue(), tool => `${tool.name} ${tool.description}`);
 		this.selectedIndex = Math.min(this.selectedIndex, Math.max(0, this.filteredTools.length - 1));
-		this.updateList();
 	}
 
-	private updateList(): void {
-		this.listContainer.clear();
-		if (this.filteredTools.length === 0) {
-			this.listContainer.addChild(new Text(this.theme.fg("muted", "  No matching tools"), 0, 0));
-			return;
-		}
-
-		const startIndex = Math.max(
-			0,
-			Math.min(
-				this.selectedIndex - Math.floor(this.maxVisible / 2),
-				this.filteredTools.length - this.maxVisible,
-			),
-		);
-		const endIndex = Math.min(startIndex + this.maxVisible, this.filteredTools.length);
-		const nameColumnWidth = Math.min(30, Math.max(...this.filteredTools.map((tool) => visibleWidth(tool.name))));
-		for (const [offset, tool] of this.filteredTools.slice(startIndex, endIndex).entries()) {
-			this.listContainer.addChild(new ToolRow(
-				tool,
-				startIndex + offset === this.selectedIndex,
-				nameColumnWidth,
-				this.theme,
-			));
-		}
-		if (startIndex > 0 || endIndex < this.filteredTools.length) {
-			this.listContainer.addChild(new Text(
-				this.theme.fg("muted", `  (${this.selectedIndex + 1}/${this.filteredTools.length})`),
-				0,
-				0,
-			));
-		}
+	private renderList(width: number): readonly string[] {
+		const tools = this.filteredTools;
+		const muted = (text: string) => new Text(this.theme.fg("muted", text), 0, 0).render(width);
+		if (!tools.length) return muted("  No matching tools");
+		const start = Math.max(0, Math.min(this.selectedIndex - Math.floor(MAX_VISIBLE / 2), tools.length - MAX_VISIBLE));
+		const nameWidth = Math.min(30, Math.max(...tools.map(tool => visibleWidth(tool.name))));
+		const rows = tools.slice(start, start + MAX_VISIBLE).map((tool, i) => renderToolRow(tool, start + i === this.selectedIndex, nameWidth, width, this.theme));
+		if (tools.length > MAX_VISIBLE) rows.push(...muted(`  (${this.selectedIndex + 1}/${tools.length})`));
+		return rows;
 	}
 
-	private getFooterText(): string {
-		const enabledCount = this.tools.filter((tool) => tool.enabled).length;
-		const state = !this.callbacks.onPersist ? "" : this.saving
-			? " · saving…"
-			: this.revision !== this.persistedRevision
-				? " · (unsaved)"
-				: "";
-		return this.theme.fg(
-			"dim",
-			`  Enter/Space toggle${this.callbacks.onPersist ? " · Ctrl+S save" : ""} · ${enabledCount}/${this.tools.length} enabled${state}`,
-		);
+	private footer(): string {
+		const enabled = this.tools.filter(tool => tool.enabled).length;
+		const save = this.options.onPersist ? " · Ctrl+S save" : "";
+		const state = !save ? "" : this.saving ? " · saving…" : this.revision !== this.persistedRevision ? " · (unsaved)" : "";
+		return this.theme.fg("dim", `  Enter/Space toggle${save} · ${enabled}/${this.tools.length} enabled${state}`);
 	}
 }

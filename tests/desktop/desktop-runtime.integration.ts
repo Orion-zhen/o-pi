@@ -4,7 +4,7 @@ import { cp } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import path from "node:path";
 import { test, expect } from "../gui/helpers/workspace.ts";
-import { parseServerMessage, readCoordinatorMessages, writeCoordinatorMessage } from "../../src/harness/discord-presence/coordinator-protocol.ts";
+import { readCoordinatorMessages, writeCoordinatorMessage } from "../../src/harness/discord-presence/coordinator-protocol.ts";
 
 const executable: unknown = createRequire(import.meta.url)("electron");
 if (typeof executable !== "string") throw new Error("缺少 Electron 可执行文件路径");
@@ -32,8 +32,9 @@ test("打包后端可在 Node 模式启动协调进程并正常退出，无需�
 		if (!peer) throw new Error("协调进程未接受连接");
 		const socket = peer;
 		const status = new Promise<unknown>((resolve, reject) => {
-			const stop = readCoordinatorMessages(socket, (value) => { stop(); resolve(parseServerMessage(value)); }, reject);
-			writeCoordinatorMessage(socket, { type: "register", participantId: "probe", joinedAt: 100,
+			socket.once("close", () => reject(new Error("协调连接已关闭")));
+			readCoordinatorMessages(socket, resolve);
+			writeCoordinatorMessage(socket, { type: "register", participantId: "probe", startedAt: 100,
 				config: { applicationId: "123456789012345678", updateIntervalMs: 5000, retryIntervalMs: 30000 } });
 		});
 		expect(await status).toMatchObject({ type: "status", groupStartedAt: 100 });

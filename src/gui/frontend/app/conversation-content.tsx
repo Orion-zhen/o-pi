@@ -10,7 +10,8 @@ import { Button } from "@/ui/button.tsx";
 import { DisclosureMemoryContext } from "@/ui/disclosure-memory.ts";
 import { FileLinksContext } from "@/ui/content/file-links.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
-import { locateTranscript } from "@/features/chat/transcript/transcript-location.ts";
+import type { useConversation } from "./use-conversation.ts";
+import { GuiQueryContext } from "@/connection/query-context.ts";
 import type { TranscriptSource } from "@/features/chat/transcript/transcript-items.ts";
 import type { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { LoaderCircle } from "lucide-react";
@@ -19,29 +20,29 @@ import { Welcome } from "./welcome/welcome.tsx";
 import { WelcomeSurface } from "./welcome/welcome-surface.tsx";
 import { StartupChangelog } from "./welcome/startup-changelog.tsx";
 import type { useGui } from "./use-gui.ts";
-import type { SessionView } from "@/features/sessions/session-state.ts";
+type Content = ReturnType<typeof useConversation>;
 
-type Props = Pick<ReturnType<typeof useGui>, "session" | "startupError" | "navigation" | "editor" | "config" | "panels" | "availableVersion" | "changelog"> & {
-	target: string | undefined; showWelcome: boolean; placeholder: "正在加载" | "选择工作区";
+type Props = Pick<ReturnType<typeof useGui>, "navigation" | "editor" | "config" | "panels" | "availableVersion" | "changelog"> & {
+	session: Exclude<Content, { state: "placeholder" }>; showWelcome: boolean;
 	startup: Pick<ReturnType<typeof useStartupMotion>, "time" | "enterWelcome">;
 	clearLocation: () => void;
 	transcript: Pick<ReturnType<typeof useTranscriptScroll>, "toEntry" | "followLatest">;
 };
 
-/** 就绪会话拥有消息组件，加载阶段不构造半成品消息视图。 */
-export function ConversationContent(props: Props) {
-	const { session, navigation } = props;
-	if (session && session.state !== "loading") return <SessionConversation key={session.target.id} {...props} session={session} />;
+export function ConversationPlaceholder({ content, setError }: {
+	content: Extract<Content, { state: "placeholder" }>; setError: (error: unknown) => void;
+}) {
+	const { loading: session, error, label, spinning } = content;
 	return <>
-		{props.startupError !== null ? <div className="session-placeholder"><Feedback tone="error" message={props.startupError} /></div>
-		: <Fade className="session-placeholder" role="status">{props.placeholder === "正在加载" && <LoaderCircle className="animate-spin" aria-hidden="true" />}<h1>{props.placeholder}</h1></Fade>}
+		{error !== null ? <div className="session-placeholder"><Feedback tone="error" message={error} /></div>
+		: <Fade className="session-placeholder" role="status">{spinning && <LoaderCircle className="animate-spin" aria-hidden="true" />}<h1>{label}</h1></Fade>}
 		{session && groupNotices(session.notices).map((group) => <NoticeGroupView key={group.anchor} group={group} live
-			clear={(ids) => { void session.send({ action: "clearNotices", ids }).catch(navigation.setError); }} />)}
+			clear={(ids) => { void session.send({ action: "clearNotices", ids }).catch(setError); }} />)}
 	</>;
 }
 
-function SessionConversation({ navigation, editor, config, panels, availableVersion, changelog, session, target, showWelcome, startup, clearLocation, transcript }: Props & { session: Exclude<SessionView, { state: "loading" }> }) {
-	const { snapshot: history, notices, send, view } = session;
+export function SessionConversation({ navigation, editor, config, panels, availableVersion, changelog, session, showWelcome, startup, clearLocation, transcript }: Props) {
+	const { snapshot: history, notices, send, view, located, entryId: target } = session;
 	const snapshot = session.state === "ready" ? session.snapshot : null;
 	const { cwd, openFile, setError } = navigation;
 	const preferences = config.document;
@@ -51,7 +52,6 @@ function SessionConversation({ navigation, editor, config, panels, availableVers
 			void window.opi.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
 		} else openFile(path);
 	} }), [cwd, openFile, setError, openFileLinksExternally]);
-	const located = useMemo(() => locateTranscript(history, target), [history.entries, history.contextEntryIds, history.leafId, target]);
 	const source = useMemo(() => ({ ...(snapshot && !located.preview ? snapshot : {
 		models: snapshot?.models ?? [], streamingMessage: null, liveTools: [], streaming: false, retrying: false, compacting: false,
 	}), messages: located.messages,
@@ -62,7 +62,7 @@ function SessionConversation({ navigation, editor, config, panels, availableVers
 	const noticeTail = count + (snapshot?.streamingMessage ? 1 : 0);
 	const clearNoticeGroup = useCallback((ids: string[]) => { void send({ action: "clearNotices", ids }).catch(setError); }, [send, setError]);
 	const inlineNotices = !located.preview && count > 0;
-	return <>
+	return <GuiQueryContext value={session.query}>
 		{availableVersion && !located.preview && <div className="startup-version" role="status">Pi v{availableVersion} 版本可用</div>}
 		{changelog.changelog && !located.preview && <StartupChangelog value={changelog.changelog} shown={changelog.changelogShown} />}
 		<AnimatePresence initial={false} mode="wait" presenceAffectsLayout={false}>
@@ -82,5 +82,5 @@ function SessionConversation({ navigation, editor, config, panels, availableVers
 		{snapshot && !located.preview && snapshot.bashCommand !== null && <BashExecution command={snapshot.bashCommand} output={snapshot.bashOutput} />}
 		<AnimatePresence initial={false}>{!inlineNotices && noticeGroups.map((group) =>
 			<NoticeGroupView key={group.anchor} group={group} live={group.anchor >= noticeTail} clear={clearNoticeGroup} />)}</AnimatePresence>
-	</>;
+	</GuiQueryContext>;
 }

@@ -1,8 +1,10 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { ProcessTerminal, TuiAltScreen } from "@earendil-works/pi-tui";
+import { plainTheme } from "../../../src/gui/host/session/theme.ts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { TuiRemoteWorkspace } from "../../../src/tui/shell/extension.ts";
+import type { CliRemoteWorkspace } from "../../../src/harness/remote-workspaces/cli/run.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
@@ -30,12 +32,12 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-async function start(mode: "tui" | "rpc" | "print" = "tui", workspace?: TuiRemoteWorkspace) {
+async function createHost(mode: "tui" | "rpc" | "print", workspace?: CliRemoteWorkspace) {
 	const { default: extension } = await import("../../../src/tui/shell/extension.ts");
 	let name = "initial";
 	const { handlers } = registerExtension(pi => extension(pi, workspace), {
 		getThinkingLevel: () => "off", getSessionName: () => name,
-		getAllTools: () => [], getActiveTools: () => [], getCommands: () => [],
+		getAllTools: () => [{ name: "read" }, { name: "edit" }], getActiveTools: () => ["read"],
 	});
 	const ui = {
 		theme: { fg: (_name: string, text: string) => text, bg: (_name: string, text: string) => text },
@@ -45,17 +47,27 @@ async function start(mode: "tui" | "rpc" | "print" = "tui", workspace?: TuiRemot
 		setEditorComponent: vi.fn<ExtensionUIContext["setEditorComponent"]>(),
 		getEditorComponent: (): ReturnType<ExtensionUIContext["getEditorComponent"]> => ui.setEditorComponent.mock.calls.at(-1)?.[0],
 	};
-	const state = { idle: true, pending: false };
+	let idle = true;
 	const ctx = {
 		cwd: temp.path, mode, ui, model: undefined,
 		modelRegistry: { isUsingOAuth: () => false, getAvailable: () => [] },
 		sessionManager: SessionManager.inMemory(temp.path), getContextUsage: () => undefined,
-		isIdle: () => state.idle, hasPendingMessages: () => state.pending,
+		isIdle: () => idle, hasPendingMessages: () => false,
 	};
-	const emit = async (event: string, data = {}) => handlers.get(event)?.(data, ctx);
+	const emit = async (event: string, data = {}) => {
+		if (event === "agent_start") idle = false;
+		if (event === "agent_settled") idle = true;
+		await handlers.get(event)?.(data, ctx);
+		if (event === "session_shutdown") handlers.clear();
+	};
 	cleanups.push(() => emit("session_shutdown"));
-	await emit("session_start", { reason: "startup" });
-	return { ui, emit, state, rename(value: string) { name = value; } };
+	return { ui, emit, rename(value: string) { name = value; } };
+}
+
+async function start(mode: "tui" | "rpc" | "print" = "tui", workspace?: CliRemoteWorkspace, reason: "startup" | "reload" = "startup") {
+	const host = await createHost(mode, workspace);
+	await host.emit("session_start", { reason });
+	return host;
 }
 
 it("标题、运行和审批状态随会话更新，退出恢复界面", async () => {
@@ -63,16 +75,82 @@ it("标题、运行和审批状态随会话更新，退出恢复界面", async (
 	rename("检查变更");
 	await emit("session_info_changed");
 	expect(ui.setTitle.mock.lastCall?.[0]).toContain("检查变更");
-	await emit("ui_prompt_start");
+	expect(ui.setStatus.mock.lastCall?.[1]).toContain("ready");
 	await emit("agent_start");
+	expect(ui.setStatus.mock.lastCall?.[1]).toContain("running");
 	await emit("ui_prompt_start");
+	expect(ui.setStatus.mock.lastCall?.[1]).toContain("waiting");
 	await emit("ui_prompt_end");
+	expect(ui.setStatus.mock.lastCall?.[1]).toContain("running");
 	await emit("agent_settled");
+	expect(ui.setStatus.mock.lastCall?.[1]).toContain("ready");
 	await emit("session_shutdown");
 	expect(ui.setHeader.mock.lastCall).toEqual([undefined]);
 	expect(ui.setFooter.mock.lastCall).toEqual([undefined]);
 	expect(ui.getEditorComponent()).toBeUndefined();
 	expect(ui.setStatus.mock.lastCall?.[1]).toBeUndefined();
+});
+
+it("从全屏首页进入聊天后，页脚显示当前工具数，标题显示 Git 分支", async () => {
+	const { ui, emit } = await start();
+	const tui = new TuiAltScreen(new ProcessTerminal());
+	const footer = ui.setFooter.mock.lastCall?.[0]?.(tui, plainTheme, {
+		getGitBranch: () => "main", getAvailableProviderCount: () => 0,
+		getExtensionStatuses: () => new Map(), onBranchChange: () => () => {},
+	});
+	expect(footer?.render(120).join(" ")).toContain("O Pi v");
+	await emit("agent_start");
+	expect(ui.setHeader.mock.lastCall).toEqual([undefined]);
+	expect(ui.setTitle.mock.lastCall?.[0]).toContain("main");
+	expect(footer?.render(120).join(" ")).toContain("tools 1/2");
+});
+
+it("启动中退出后不安装界面", async () => {
+	const { ui, emit } = await createHost("tui");
+	const starting = emit("session_start", { reason: "startup" });
+	await emit("session_shutdown");
+	await starting;
+	expect(ui.setEditorComponent).not.toHaveBeenCalled();
+	expect(ui.setTitle).not.toHaveBeenCalled();
+});
+
+it("读取历史时退出，不再安装编辑器或重绘", async () => {
+	const { UserHistoryStore } = await import("../../../src/harness/storage/user-history.ts");
+	const reading = deferred<void>();
+	const resume = deferred<void>();
+	vi.spyOn(UserHistoryStore.prototype, "load").mockImplementation(async () => {
+		reading.resolve();
+		await resume.promise;
+		return [];
+	});
+	const { ui, emit } = await createHost("tui");
+	const starting = emit("session_start", { reason: "startup" });
+	await reading.promise;
+	await emit("session_shutdown");
+	const titles = ui.setTitle.mock.calls.length;
+	resume.resolve();
+	await starting;
+	expect(ui.setEditorComponent).not.toHaveBeenCalled();
+	expect(ui.setTitle).toHaveBeenCalledTimes(titles);
+});
+
+it("SSH 分支查询期间退出，过期结果不覆盖标题", async () => {
+	const requested = deferred<AbortSignal>();
+	const branch = deferred<{ code: number; output: string }>();
+	const { ui, emit } = await createHost("tui", {
+		target: { protocol: "ssh", authority: "devbox", path: "/srv/app" },
+		worktreeGit: (_args, signal) => { requested.resolve(signal); return branch.promise; },
+	});
+	const starting = emit("session_start", { reason: "startup" });
+	const signal = await requested.promise;
+	await emit("agent_start");
+	expect(ui.setStatus.mock.lastCall?.[1]).toContain("running");
+	await emit("session_shutdown");
+	expect(signal.aborted).toBe(true);
+	const titles = ui.setTitle.mock.calls.length;
+	branch.resolve({ code: 0, output: "old" });
+	await starting;
+	expect(ui.setTitle).toHaveBeenCalledTimes(titles);
 });
 
 it("SSH 标题显示远端主机、目录和分支", async () => {
@@ -86,31 +164,33 @@ it.each(["rpc", "print"] as const)("%s 不安装终端界面", async (mode) => {
 	expect(ui.setTitle.mock.calls).toEqual([]);
 });
 
-it("配置错误可修复，停用增强后不再安装编辑器", async () => {
+it("配置错误可修复，停用增强后不覆盖现有界面", async () => {
 	const file = path.join(temp.path, "tui.jsonc");
 	process.env.PI_TUI_CONFIG = file;
 	await writeFile(file, '{"enabled":"invalid"}');
 	await expect(start()).rejects.toMatchObject({ name: "ConfigError", details: {
 		path: file, errors: expect.arrayContaining([expect.objectContaining({ path: "/enabled", keyword: "type" })]),
 	} });
-	await writeFile(file, '{"enabled":true,"math":{"enabled":false}}');
+	await writeFile(file, '{"chrome":{"working_indicator":"off"}}');
 	const { ui, emit } = await start();
 	expect(ui.getEditorComponent()).toBeTypeOf("function");
+	expect(ui.setWorkingIndicator).toHaveBeenLastCalledWith({ frames: [] });
 	await writeFile(file, '{"enabled":false}');
-	await emit("session_start", { reason: "reload" });
+	await emit("session_shutdown", { reason: "reload" });
 	expect(ui.getEditorComponent()).toBeUndefined();
+	const next = await start("tui", undefined, "reload");
+	await next.emit("session_shutdown");
+	for (const setter of [next.ui.setEditorComponent, next.ui.setTitle, next.ui.setHeader, next.ui.setFooter, next.ui.setStatus, next.ui.setWorkingIndicator]) {
+		expect(setter).not.toHaveBeenCalled();
+	}
 });
 
-it.each(["running", "queued", "closed"])("%s 时不初始化数学渲染，恢复空闲后可继续", async (phase) => {
+it("启动后立即提问，等回复结束再启用数学渲染，退出时停用", async () => {
 	vi.useFakeTimers();
-	const { emit, state } = await start();
-	state.idle = phase !== "running";
-	state.pending = phase === "queued";
-	await emit(phase === "closed" ? "session_shutdown" : "agent_start");
+	const { emit } = await start();
+	await emit("agent_start");
 	await vi.advanceTimersByTimeAsync(1000);
-	expect(math.installMathMarkdownRenderer.mock.calls).toEqual([]);
-	if (phase === "closed") return;
-	state.idle = true; state.pending = false;
+	expect(math.installMathMarkdownRenderer).not.toHaveBeenCalled();
 	await emit("agent_settled");
 	await vi.advanceTimersByTimeAsync(1000);
 	expect(math.installMathMarkdownRenderer).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
@@ -118,21 +198,19 @@ it.each(["running", "queued", "closed"])("%s 时不初始化数学渲染，恢�
 	expect(math.installMathMarkdownRenderer).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
 });
 
-it.each(["reload", "running", "shutdown"])("数学初始化在 %s 后完成，不覆盖新会话或运行状态", async (phase) => {
+it("数学后端预热期间重载，预热完成后不重绘旧会话", async () => {
 	vi.useFakeTimers();
 	const pending = deferred<void>();
 	math.warmDisplayMathRenderer.mockImplementation(() => pending.promise);
-	const { emit, state, ui } = await start();
+	const { emit, ui } = await start();
 	await vi.advanceTimersByTimeAsync(1000);
-	if (phase === "reload") await emit("session_start", { reason: "reload" });
-	else {
-		state.idle = false;
-		await emit(phase === "running" ? "agent_start" : "session_shutdown");
-	}
-	const status = ui.setStatus.mock.lastCall;
+	expect(math.warmDisplayMathRenderer).toHaveBeenCalled();
+	await emit("session_shutdown", { reason: "reload" });
+	await start("tui", undefined, "reload");
+	ui.setStatus.mockClear();
 	pending.resolve();
 	await vi.advanceTimersByTimeAsync(0);
-	expect(ui.setStatus.mock.lastCall).toEqual(status);
+	expect(ui.setStatus).not.toHaveBeenCalled();
 });
 
 it("数学后端失败不影响会话，重载不重复警告", async () => {
@@ -141,8 +219,9 @@ it("数学后端失败不影响会话，重载不重复警告", async () => {
 	const { emit, ui } = await start();
 	await vi.advanceTimersByTimeAsync(1000);
 	expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("renderer unavailable"), "warning");
-	await emit("agent_start");
-	await emit("session_start", { reason: "reload" });
+	await emit("session_shutdown", { reason: "reload" });
+	const next = await start("tui", undefined, "reload");
 	await vi.advanceTimersByTimeAsync(1000);
-	expect(ui.notify.mock.calls).toHaveLength(1);
+	expect(next.ui.notify).not.toHaveBeenCalled();
+	expect(math.warmDisplayMathRenderer).toHaveBeenCalledTimes(1);
 });

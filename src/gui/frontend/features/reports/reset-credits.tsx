@@ -29,13 +29,13 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 	value: UsageResetCredits;
 	timeZone: string;
 	generatedAt: string;
-	action: ResetCreditAction | undefined;
+	action: ResetCreditAction;
 }) {
 	const confirmation = useConfirmation();
-	const activate = (id: string, control: ResetCreditAction) => {
+	const activate = (id: string) => {
 		if (confirmation.armed !== id) { confirmation.arm(id); return; }
 		confirmation.cancel();
-		void control.use(id);
+		void action.use(id);
 	};
 	return <section className="reset-credits" aria-label="重置额度">
 		<header><h4>重置额度</h4><span>{number(value.availableCount)} 次可用</span></header>
@@ -44,21 +44,21 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 				: <ol>{value.credits.map((credit, index) => {
 					const id = credit.id;
 					const confirming = id !== undefined && confirmation.armed === id;
-					const pending = id !== undefined && action?.pendingId === id;
+					const pending = id !== undefined && action.pendingId === id;
 					const expired = credit.expiresAt !== undefined && Date.parse(credit.expiresAt) <= Date.parse(generatedAt);
 					return <li className="reset-credit-row" key={id ?? index}>
 						{credit.status !== "available" && <span className="reset-credit-status">{credit.status}</span>}
 						<dl><dt>发放时间</dt><dd><time dateTime={credit.grantedAt}>{dateTime(credit.grantedAt, timeZone)}</time></dd></dl>
 						<dl><dt>到期时间</dt><dd>{credit.expiresAt === undefined ? "无到期时间" : <time dateTime={credit.expiresAt}>{dateTime(credit.expiresAt, timeZone)}</time>}</dd></dl>
 						<dl className="reset-credit-remaining"><dt>距到期</dt><dd>{expiryDistance(credit.expiresAt, generatedAt)}</dd></dl>
-						{action && id !== undefined && <Hint content={confirming ? "确定消耗这张重置卡" : "使用这张重置卡"} disabled={action.disabled}><Button
+						{id !== undefined && <Hint content={confirming ? "确定消耗这张重置卡" : "使用这张重置卡"} disabled={action.disabled}><Button
 							ref={confirming ? confirmation.button : undefined}
 							variant="outline" size="sm" className="reset-credit-use"
 							data-confirming={confirming || pending}
 							disabled={action.disabled || credit.status !== "available" || expired || value.availableCount === 0}
 							aria-busy={pending}
 							onBlur={() => { if (confirming) confirmation.cancel(); }}
-							onClick={() => activate(id, action)}
+							onClick={() => activate(id)}
 						>
 							<MorphIcon icon={pending ? LoaderCircle : confirming ? Check : Flame} spring="smooth" size="1em"
 								className={pending ? "animate-spin" : undefined} />

@@ -15,7 +15,7 @@ function delayedFile(name: string) {
 
 async function setup() {
 	const views = new SessionViews();
-	const original = views.open({ id: "a", path: null });
+	const original = views.open({ id: "a", path: "/a.jsonl" });
 	const setError = vi.fn();
 	let upload: ReturnType<typeof useAttachments> | undefined;
 	function Harness({ view }: { view: SessionViewState }) {
@@ -66,7 +66,7 @@ it("切换会话取消所有未完成的附件，不污染任何会话或显示�
 	const second = delayedFile("second.txt");
 	let tasks: Promise<void>[] = [];
 	await act(async () => { tasks = [upload.attach([first.file]), upload.attach([second.file])]; });
-	const next = views.open({ id: "b", path: null });
+	const next = views.open({ id: "b", path: "/b.jsonl" });
 	await render(next);
 	expect(pending()).toBe(false);
 	await act(async () => { first.finish("不应写入"); second.finish("也不应写入"); await Promise.all(tasks); });

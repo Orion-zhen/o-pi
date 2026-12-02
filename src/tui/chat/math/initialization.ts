@@ -1,37 +1,26 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { TuiMathConfig } from "../../shell/types.ts";
+import type { TuiMathConfig } from "../../types.ts";
 
 const IDLE_DELAY_MS = 750;
 
-type MathMarkdownModule = typeof import("./markdown.ts");
+// SDK 重载时会重新创建扩展，但数学模块和后端仍属于同一进程。
+let markdown: typeof import("./markdown.ts") | undefined;
+let backend: Promise<void> | undefined;
+let failureReported = false;
 
-interface MathSession {
-	ctx: ExtensionContext;
-	config: TuiMathConfig;
-	onReady(): void;
-}
-
-/** 加载结果跨会话复用，延迟任务只属于安排它的会话。 */
 export class MathInitialization {
-	private module: MathMarkdownModule | undefined;
-	private backendSettled = false;
-	private session: MathSession | undefined;
 	private timer: ReturnType<typeof setTimeout> | undefined;
+	private closed = false;
+	private ready = false;
 
-	configure(ctx: ExtensionContext, config: TuiMathConfig, onReady: () => void): void {
-		this.reset();
-		this.module?.installMathMarkdownRenderer(config);
-		if (config.enabled) this.session = { ctx, config, onReady };
+	constructor(private readonly ctx: ExtensionContext, private readonly config: TuiMathConfig, private readonly redraw: () => void) {
+		markdown?.installMathMarkdownRenderer(config);
 	}
 
 	schedule(): void {
 		this.cancel();
-		const session = this.session;
-		if (session === undefined || this.isComplete()) return;
-		this.timer = setTimeout(() => {
-			this.timer = undefined;
-			if (this.isIdle(session) && !this.isComplete()) void this.initialize(session);
-		}, IDLE_DELAY_MS);
+		if (!this.config.enabled || this.ready || failureReported) return;
+		this.timer = setTimeout(() => { void this.initialize(); }, IDLE_DELAY_MS);
 		this.timer.unref();
 	}
 
@@ -40,38 +29,30 @@ export class MathInitialization {
 		this.timer = undefined;
 	}
 
-	reset(): void {
+	dispose(): void {
+		this.closed = true;
 		this.cancel();
-		const previous = this.session;
-		this.session = undefined;
-		if (previous !== undefined) this.module?.installMathMarkdownRenderer({ ...previous.config, enabled: false });
+		if (this.config.enabled) markdown?.installMathMarkdownRenderer({ ...this.config, enabled: false });
 	}
 
-	private isComplete(): boolean {
-		return this.backendSettled || (this.module !== undefined && !this.module.supportsDisplayMathImages());
+	private isIdle(): boolean {
+		return !this.closed && this.ctx.isIdle() && !this.ctx.hasPendingMessages();
 	}
 
-	private isIdle(session: MathSession): boolean {
-		return this.session === session && session.ctx.isIdle() && !session.ctx.hasPendingMessages();
-	}
-
-	private async initialize(session: MathSession): Promise<void> {
+	private async initialize(): Promise<void> {
+		if (!this.isIdle()) return;
 		try {
-			const module = this.module ??= await import("./markdown.ts");
-			if (!this.isIdle(session)) return;
-			module.installMathMarkdownRenderer(session.config);
-			if (module.supportsDisplayMathImages()) {
-				await module.warmDisplayMathRenderer();
-				this.backendSettled = true;
-			}
-			if (this.isIdle(session)) session.onReady();
+			const renderer = markdown ??= await import("./markdown.ts");
+			if (!this.isIdle()) return;
+			renderer.installMathMarkdownRenderer(this.config);
+			if (renderer.supportsDisplayMathImages()) await (backend ??= renderer.warmDisplayMathRenderer());
+			this.ready = true;
+			if (this.isIdle()) this.redraw();
 		} catch (error) {
-			this.backendSettled = true;
-			if (this.session === session) {
-				const message = error instanceof Error ? error.message : String(error);
-				session.ctx.ui.notify(`Math renderer initialization failed: ${message}`, "warning");
-			}
+			if (this.closed || failureReported) return;
+			failureReported = true;
+			const message = error instanceof Error ? error.message : String(error);
+			this.ctx.ui.notify(`Math renderer initialization failed: ${message}`, "warning");
 		}
 	}
-
 }

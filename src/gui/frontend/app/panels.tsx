@@ -1,7 +1,8 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { ViewPanel } from "./use-panels.ts";
-import type { GuiAction, GuiActionResult } from "../../shared/protocol/actions.ts";
+import type { BoundAction } from "@/connection/connection.ts";
+import type { GuiActionResult } from "../../shared/protocol/actions.ts";
 import type { GuiPanel, GuiSnapshot } from "../../shared/protocol/state.ts";
 import { Content } from "@/features/chat/messages/content.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -26,7 +27,7 @@ export function Panel({ ref, panel, snapshot, sessionList, send, canSubmit, clos
 	panel: Exclude<ViewPanel, { kind: "settings" }>;
 	snapshot: GuiSnapshot;
 	sessionList: ReactNode;
-	send<A extends GuiAction>(action: A): Promise<GuiActionResult<A>>;
+	send<A extends BoundAction>(action: A): Promise<GuiActionResult<A>>;
 	canSubmit: boolean;
 	close: () => void;
 	restoreFocus: () => void;

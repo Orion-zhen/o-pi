@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+import { parseModuleObject } from "../../shared/config/module-jsonc.ts";
 import {
-	CONFIG_DEFINITIONS, configSchema, isNotFound,
+	CONFIG_DEFINITIONS, configSchema,
 	userAgentConfigPath,
 } from "../../../harness/config/loader.ts";
 import { defaultAgentConfigPath } from "../../../harness/runtime/paths.ts";
-import { replaceConfigFile } from "../../../harness/config/file.ts";
+import { readConfigText, replaceConfigFile } from "../../../harness/config/file.ts";
 import { type ModuleConfigId, type ModuleConfigDocument } from "../../shared/config/modules.ts";
 
 function paths(id: ModuleConfigId) {
@@ -20,18 +20,13 @@ export async function readModuleConfig(id: ModuleConfigId): Promise<ModuleConfig
 	const locations = paths(id);
 	const { schema } = configSchema(CONFIG_DEFINITIONS[id]);
 	const defaults = await readFile(locations.defaults, "utf8");
-	let content: string;
-	try { content = await readFile(locations.user, "utf8"); }
-	catch (error) { if (isNotFound(error)) content = ""; else throw error; }
 	return {
-		path: locations.user, content, defaults, schema,
+		path: locations.user, content: await readConfigText(locations.user), defaults, schema,
 	};
 }
 
 export async function saveModuleConfig(id: ModuleConfigId, original: string, content: string): Promise<void> {
-	const errors: ParseError[] = [];
-	const value: unknown = parse(content.replace(/^\uFEFF/, ""), errors, { allowTrailingComma: true });
-	if (errors.length) throw new Error(`JSONC 错误: ${errors.map((error) => `${printParseErrorCode(error.error)} @${error.offset}`).join(", ")}`);
+	const value = parseModuleObject(content);
 	const { validator } = configSchema(CONFIG_DEFINITIONS[id]);
 	if (!validator.check(value)) throw new Error(`配置不符合 schema: ${JSON.stringify(validator.errors(value))}`);
 	await replaceConfigFile(paths(id).user, original, content);

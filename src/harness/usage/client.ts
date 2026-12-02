@@ -1,149 +1,88 @@
-import type { AuthResult } from "@earendil-works/pi-ai";
-import { requestJson, UsageHttpError, type JsonRequestContext, type JsonRequestOptions } from "./request.ts";
+import { getUsageHeaders, type UsageContext } from "./auth.ts";
+import { fetchCodexUsage } from "./codex.ts";
 import {
-	UsageRequestError,
-	type ProviderUsage,
-	type ProviderUsageData,
-	type UsageBalance,
-	type UsageDetail,
-	type UsageProviderError,
-	type UsageProviderId,
-	type UsageResetCredit,
-	type UsageResetCredits,
-	type UsageSnapshot,
-	type UsageResetRequest,
-	type UsageResetOutcome,
-	type UsageWindow,
+	clampPercent, displayString, formatNumber, invalidResponse, MAX_LABEL_LENGTH, MAX_PROVIDER_ITEMS, optionalDate,
+	optionalNumber, optionalPercent, optionalRecord, providerItems, requiredPercent, requiredPositiveNumber,
+	requireRecord, SEVEN_DAYS_MINS, windowLabel,
+} from "./fields.ts";
+import { requestJson, requestOptionalJson, UsageHttpError, type JsonRequestContext } from "./request.ts";
+import {
+	UsageRequestError, type BalanceUsage, type PlanUsage, type UsageBalance, type UsageDetail, type UsageProviderError,
+	type UsageProviderId, type UsageSnapshot, type UsageWindow,
 } from "./types.ts";
 
-const DEFAULT_OPTIONAL_TIMEOUT_MS = 2_500;
-const FIVE_HOURS_MINS = 5 * 60;
-const SEVEN_DAYS_MINS = 7 * 24 * 60;
-const MAX_PROVIDER_ITEMS = 10;
-const MAX_RESET_CREDITS = 50;
-const MAX_LABEL_LENGTH = 80;
-const MAX_DETAIL_LENGTH = 200;
-
-export interface UsageContext {
-	modelRegistry: {
-		getProviderAuth(provider: string): Promise<AuthResult | undefined>;
-	};
-}
-
-export interface UsageClientOptions extends JsonRequestContext {
-	now: Date;
-}
-
-interface ProviderDefinition {
-	id: UsageProviderId;
-	name: string;
-	auth: "oauth" | "api_key";
-	fetchUsage(token: string, options: UsageClientOptions): Promise<ProviderUsageData>;
-}
-
-const PROVIDERS: readonly ProviderDefinition[] = [
-	{ id: "anthropic", name: "Claude", auth: "oauth", fetchUsage: fetchAnthropicUsage },
-	{ id: "openai-codex", name: "Codex", auth: "oauth", fetchUsage: fetchCodexUsage },
-	{ id: "kimi-coding", name: "Kimi", auth: "oauth", fetchUsage: fetchKimiUsage },
-	{ id: "xai", name: "Grok", auth: "oauth", fetchUsage: fetchXaiUsage },
-	{ id: "deepseek", name: "DeepSeek", auth: "api_key", fetchUsage: fetchDeepSeekBalance },
-];
-
-/** 并发读取官方套餐额度与 API 余额。单个 provider 失败不会遮蔽其他结果。 */
-export async function collectUsageSnapshot(context: UsageContext, options: UsageClientOptions): Promise<UsageSnapshot> {
-	const providers = await Promise.all(PROVIDERS.map((provider) => collectProviderUsage(provider, context, options)));
+/** 并发查询已配置的服务商，单家失败不影响其余结果。 */
+export async function collectUsageSnapshot(context: UsageContext): Promise<UsageSnapshot> {
+	const generatedAt = new Date().toISOString();
+	const { signal } = context;
+	async function collect<Id extends UsageProviderId, Data extends PlanUsage | BalanceUsage>(
+		id: Id, name: string, fetchUsage: (request: JsonRequestContext) => Promise<Data>,
+	) {
+		try {
+			const headers = await getUsageHeaders(context, id);
+			if (headers === undefined) return undefined;
+			return { id, name, ...await fetchUsage({ headers, signal }) };
+		} catch (error) {
+			if (error instanceof UsageRequestError && error.code === "aborted") throw error;
+			return { id, name, kind: "error" as const, error: toProviderError(error) };
+		}
+	}
+	const providers = await Promise.all([
+		collect("anthropic", "Claude", fetchAnthropicUsage),
+		collect("openai-codex", "Codex", fetchCodexUsage),
+		collect("kimi-coding", "Kimi", fetchKimiUsage),
+		collect("xai", "Grok", fetchXaiUsage),
+		collect("deepseek", "DeepSeek", fetchDeepSeekBalance),
+	]);
 	return {
-		generatedAt: options.now.toISOString(),
+		generatedAt,
 		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-		providers: providers.filter((provider) => provider !== undefined),
+		providers: providers.filter(provider => provider !== undefined),
 	};
 }
 
-async function collectProviderUsage(
-	provider: ProviderDefinition,
-	context: UsageContext,
-	options: UsageClientOptions,
-): Promise<ProviderUsage | undefined> {
-	let token: string | undefined;
-	try {
-		token = await getUsageToken(context, provider);
-	} catch {
-		return providerError(provider, { code: "auth" });
+function toProviderError(error: unknown): UsageProviderError {
+	if (error instanceof UsageHttpError) return { code: "http", httpStatus: error.status };
+	if (error instanceof UsageRequestError) {
+		const { code } = error;
+		if (code === "auth" || code === "timeout" || code === "response_too_large" || code === "invalid_response") return { code };
 	}
-	if (token === undefined) return undefined;
-
-	try {
-		const usage = await provider.fetchUsage(token, options);
-		return { id: provider.id, name: provider.name, status: "ok", ...usage };
-	} catch (error) {
-		if (error instanceof UsageRequestError && error.code === "aborted") throw error;
-		return providerError(provider, toProviderError(error));
-	}
+	return { code: "request_failed" };
 }
 
-async function getUsageToken(context: UsageContext, provider: Pick<ProviderDefinition, "id" | "auth">): Promise<string | undefined> {
-	const result = await context.modelRegistry.getProviderAuth(provider.id);
-	if (result === undefined || (result.source === "OAuth") !== (provider.auth === "oauth")) return undefined;
-	const token = provider.id === "kimi-coding" ? kimiBearerToken(result) : result.auth.apiKey;
-	if (typeof token !== "string" || token.length === 0) throw new Error(`Missing credentials for ${provider.id}`);
-	return token;
-}
-
-function kimiBearerToken(result: AuthResult): string | undefined {
-	const authorization = result.auth.headers?.Authorization;
-	return typeof authorization === "string" && authorization.startsWith("Bearer ")
-		? authorization.slice("Bearer ".length)
-		: undefined;
-}
-
-async function fetchAnthropicUsage(token: string, options: UsageClientOptions): Promise<ProviderUsageData> {
-	const usage = requireRecord(await requestJson(
-		"https://api.anthropic.com/api/oauth/usage",
-		token,
-		options,
-	));
+async function fetchAnthropicUsage(request: JsonRequestContext): Promise<PlanUsage> {
+	const usage = await requestJson("https://api.anthropic.com/api/oauth/usage", request);
 	const windows: UsageWindow[] = [];
-	pushAnthropicWindow(windows, "Session (5h)", usage.five_hour, FIVE_HOURS_MINS);
-	pushAnthropicWindow(windows, "Week (all models)", usage.seven_day, SEVEN_DAYS_MINS);
-
-	for (const value of optionalArray(usage.limits).slice(0, MAX_PROVIDER_ITEMS)) {
-		const limit = requireRecord(value);
+	for (const [label, raw, minutes] of [
+		["Session (5h)", usage.five_hour, 300], ["Week (all models)", usage.seven_day, SEVEN_DAYS_MINS],
+	] as const) {
+		const window = optionalRecord(raw);
+		if (!window) continue;
+		windows.push({
+			label,
+			usedPercent: optionalPercent(window.utilization),
+			windowDurationMins: minutes,
+			resetsAt: optionalDate(window.resets_at)?.toISOString(),
+		});
+	}
+	for (const raw of providerItems(usage.limits)) {
+		const limit = requireRecord(raw);
 		if (limit.kind !== "weekly_scoped") continue;
 		const scope = optionalRecord(limit.scope);
 		const model = optionalRecord(scope?.model);
 		const modelName = displayString(model?.display_name, MAX_LABEL_LENGTH);
 		if (modelName === undefined) continue;
 		windows.push({
-			label: `Week (${modelName})`,
-			usedPercent: requiredPercent(limit.percent),
-			windowDurationMins: SEVEN_DAYS_MINS,
-			resetsAt: toIsoString(optionalDate(limit.resets_at)),
+			label: `Week (${modelName})`, usedPercent: requiredPercent(limit.percent),
+			windowDurationMins: SEVEN_DAYS_MINS, resetsAt: optionalDate(limit.resets_at)?.toISOString(),
 		});
 	}
-
-	return {
-		kind: "plan",
-		plan: undefined,
-		windows,
-		details: anthropicDetails(usage),
-		resetCredits: undefined,
-	};
+	return { kind: "plan", plan: undefined, windows, details: anthropicDetails(usage.extra_usage) };
 }
 
-function pushAnthropicWindow(windows: UsageWindow[], label: string, value: unknown, durationMins: number): void {
-	const window = optionalRecord(value);
-	if (window === undefined) return;
-	windows.push({
-		label,
-		usedPercent: optionalPercent(window.utilization),
-		windowDurationMins: durationMins,
-		resetsAt: toIsoString(optionalDate(window.resets_at)),
-	});
-}
-
-function anthropicDetails(usage: Record<string, unknown>): UsageDetail[] {
-	const extra = optionalRecord(usage.extra_usage);
-	if (extra === undefined) return [];
+function anthropicDetails(raw: unknown): UsageDetail[] {
+	const extra = optionalRecord(raw);
+	if (!extra) return [];
 	if (typeof extra.is_enabled !== "boolean") invalidResponse();
 	const used = optionalNumber(extra.used_credits);
 	const limit = optionalNumber(extra.monthly_limit);
@@ -153,228 +92,98 @@ function anthropicDetails(usage: Record<string, unknown>): UsageDetail[] {
 	return [{ label: "Extra usage", value: extra.is_enabled ? amount : `disabled (${amount} spent)` }];
 }
 
-async function fetchCodexUsage(token: string, options: UsageClientOptions): Promise<ProviderUsageData> {
-	const accountId = codexAccountId(token);
-	const headers = { "ChatGPT-Account-Id": accountId };
-	const [usageValue, resetValue] = await Promise.all([
-		requestJson("https://chatgpt.com/backend-api/wham/usage", token, options, { headers }),
-		getOptionalJson(
-			"https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-			token,
-			options,
-			{ timeoutMs: DEFAULT_OPTIONAL_TIMEOUT_MS, headers },
-		),
-	]);
-	const usage = requireRecord(usageValue);
+async function fetchKimiUsage(request: JsonRequestContext): Promise<PlanUsage> {
+	const usage = await requestJson("https://api.kimi.com/coding/v1/usages", request);
 	const windows: UsageWindow[] = [];
-	pushCodexRateLimitWindows(windows, optionalRecord(usage.rate_limit), "Plan quota");
-	for (const value of optionalArray(usage.additional_rate_limits).slice(0, MAX_PROVIDER_ITEMS)) {
-		const entry = requireRecord(value);
-		const limitName = requireDisplayString(entry.limit_name, MAX_LABEL_LENGTH);
-		pushCodexRateLimitWindows(windows, optionalRecord(entry.rate_limit), `${limitName} quota`);
-	}
-
-	const details: UsageDetail[] = [];
-	const credits = optionalRecord(usage.credits);
-	if (credits !== undefined) {
-		if (typeof credits.unlimited !== "boolean" || typeof credits.has_credits !== "boolean") invalidResponse();
-		const balance = credits.unlimited ? "unlimited" : displayString(credits.balance, MAX_DETAIL_LENGTH);
-		const availability = credits.has_credits ? "available" : "unavailable";
-		const value = [balance, availability].filter((part): part is string => part !== undefined).join(" · ");
-		details.push({ label: "Account credits", value });
-	}
-	const summary = optionalRecord(usage.rate_limit_reset_credits);
-	const summaryCount = summary === undefined ? undefined : requiredCount(summary.available_count);
-
-	return {
-		kind: "plan",
-		plan: requireDisplayString(usage.plan_type, MAX_LABEL_LENGTH),
-		windows,
-		details,
-		resetCredits: parseResetCredits(resetValue, summaryCount),
-	};
-}
-
-export async function consumeCodexResetCredit(
-	context: UsageContext,
-	request: UsageResetRequest,
-	options: JsonRequestContext,
-): Promise<UsageResetOutcome> {
-	let token: string | undefined;
-	let accountId: string;
-	try {
-		token = await getUsageToken(context, { id: "openai-codex", auth: "oauth" });
-		if (token === undefined) throw new UsageRequestError("auth");
-		accountId = codexAccountId(token);
-	} catch {
-		throw new UsageRequestError("auth");
-	}
-	const payload = requireRecord(await requestJson(
-		"https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume", token, options, {
-			method: "POST",
-			headers: { "ChatGPT-Account-Id": accountId },
-			body: { credit_id: request.creditId, redeem_request_id: request.requestId },
-		},
-	));
-	const code = payload.code;
-	if (code !== "reset" && code !== "nothing_to_reset" && code !== "no_credit" && code !== "already_redeemed") invalidResponse();
-	return code;
-}
-
-function pushCodexRateLimitWindows(
-	windows: UsageWindow[],
-	rateLimit: Record<string, unknown> | undefined,
-	sectionLabel: string,
-): void {
-	for (const value of [rateLimit?.primary_window, rateLimit?.secondary_window]) {
-		const window = optionalRecord(value);
-		if (window === undefined) continue;
-		const durationSeconds = requiredPositiveNumber(window.limit_window_seconds);
-		const durationMins = durationSeconds / 60;
-		windows.push({
-			label: windowLabel(durationMins),
-			sectionLabel,
-			usedPercent: requiredPercent(window.used_percent),
-			windowDurationMins: durationMins,
-			resetsAt: requiredUnixSecondsDate(window.reset_at).toISOString(),
-		});
-	}
-}
-
-function parseResetCredits(value: unknown | undefined, fallbackCount: number | undefined): UsageResetCredits | undefined {
-	const payload = recordValue(value);
-	const endpointCount = safeCount(payload?.available_count);
-	const availableCount = endpointCount ?? fallbackCount;
-	if (availableCount === undefined) return undefined;
-	if (!Array.isArray(payload?.credits)) return { availableCount, credits: undefined };
-	const credits: UsageResetCredit[] = [];
-	for (const rawCredit of payload.credits.slice(0, MAX_RESET_CREDITS)) {
-		const credit = parseResetCredit(rawCredit);
-		if (credit !== undefined) credits.push(credit);
-	}
-	return { availableCount, credits };
-}
-
-function parseResetCredit(value: unknown): UsageResetCredit | undefined {
-	const credit = recordValue(value);
-	const status = displayString(credit?.status, MAX_LABEL_LENGTH);
-	const grantedAt = safeDateString(credit?.granted_at);
-	if (credit === undefined || status === undefined || grantedAt === undefined) return undefined;
-	return {
-		id: typeof credit.id === "string" && credit.id.length > 0 && credit.id.length <= 4096 ? credit.id : undefined,
-		status,
-		grantedAt,
-		expiresAt: safeDateString(credit.expires_at),
-	};
-}
-
-async function fetchKimiUsage(token: string, options: UsageClientOptions): Promise<ProviderUsageData> {
-	const usage = requireRecord(await requestJson(
-		"https://api.kimi.com/coding/v1/usages",
-		token,
-		options,
-	));
-	const windows: UsageWindow[] = [];
-	for (const value of optionalArray(usage.limits).slice(0, MAX_PROVIDER_ITEMS)) {
-		const limit = requireRecord(value);
+	for (const raw of providerItems(usage.limits)) {
+		const limit = requireRecord(raw);
 		const window = optionalRecord(limit.window);
 		if (window?.timeUnit !== "TIME_UNIT_MINUTE") continue;
-		const detail = requireRecord(limit.detail);
-		const duration = requiredPositiveNumber(window.duration);
-		windows.push({
-			label: windowLabel(duration),
-			usedPercent: decimalRatioPercent(detail.used, detail.limit),
-			windowDurationMins: duration,
-			resetsAt: toIsoString(optionalDate(detail.resetTime)),
-		});
+		const minutes = requiredPositiveNumber(window.duration);
+		windows.push(kimiWindow(windowLabel(minutes), minutes, requireRecord(limit.detail)));
 		break;
 	}
 	const weekly = optionalRecord(usage.usage);
-	if (weekly !== undefined) {
-		windows.push({
-			label: "Week",
-			usedPercent: decimalRatioPercent(weekly.used, weekly.limit),
-			windowDurationMins: SEVEN_DAYS_MINS,
-			resetsAt: toIsoString(optionalDate(weekly.resetTime)),
-		});
-	}
-	return { kind: "plan", plan: undefined, windows, details: [], resetCredits: undefined };
+	if (weekly) windows.push(kimiWindow("Week", SEVEN_DAYS_MINS, weekly));
+	return { kind: "plan", plan: undefined, windows, details: [] };
 }
 
-async function fetchXaiUsage(token: string, options: UsageClientOptions): Promise<ProviderUsageData> {
-	const headers = { "X-XAI-Token-Auth": "xai-grok-cli" };
-	const [creditsValue, settingsValue] = await Promise.all([
-		requestJson(
-			"https://cli-chat-proxy.grok.com/v1/billing?format=credits",
-			token,
-			options, { headers },
-		),
-		getOptionalJson(
-			"https://cli-chat-proxy.grok.com/v1/settings",
-			token,
-			options,
-			{ timeoutMs: DEFAULT_OPTIONAL_TIMEOUT_MS, headers },
-		),
-	]);
-	const payload = requireRecord(creditsValue);
-	const config = optionalRecord(payload.config);
-	const windows: UsageWindow[] = [];
-	const details: UsageDetail[] = [];
-
-	if (config !== undefined) {
-		const period = optionalRecord(config.currentPeriod);
-		const periodType = period?.type;
-		const periodStart = optionalDate(period?.start);
-		const periodEnd = optionalDate(period?.end);
-		const usedPercent = optionalPercent(config.creditUsagePercent);
-		if (period !== undefined || usedPercent !== undefined) {
-			windows.push({
-				label: xaiPeriodLabel(periodType),
-				usedPercent,
-				windowDurationMins: durationMinutes(periodStart, periodEnd),
-				resetsAt: toIsoString(periodEnd),
-			});
-		}
-
-		const monthlyUsed = optionalNumber(optionalRecord(config.used)?.val);
-		const monthlyLimit = optionalNumber(optionalRecord(config.monthlyLimit)?.val);
-		const monthlyStart = optionalDate(config.billingPeriodStart);
-		const monthlyEnd = optionalDate(config.billingPeriodEnd);
-		if (periodType !== "USAGE_PERIOD_TYPE_MONTHLY" && monthlyLimit !== undefined && monthlyLimit > 0) {
-			windows.push({
-				label: "Month (included allowance)",
-				usedPercent: ratioPercent(monthlyUsed, monthlyLimit),
-				windowDurationMins: durationMinutes(monthlyStart, monthlyEnd),
-				resetsAt: toIsoString(monthlyEnd),
-			});
-		}
-		if (monthlyUsed !== undefined) {
-			const absolute = monthlyLimit !== undefined && monthlyLimit > 0
-				? `${formatNumber(monthlyUsed)} / ${formatNumber(monthlyLimit)} used`
-				: `${formatNumber(monthlyUsed)} used; no limit reported`;
-			details.push({ label: "Monthly included credits", value: absolute });
-		}
-	}
-
-	const settings = recordValue(settingsValue);
+function kimiWindow(label: string, windowDurationMins: number, detail: Record<string, unknown>): UsageWindow {
+	const used = decimalNumber(detail.used);
+	const limit = decimalNumber(detail.limit);
 	return {
-		kind: "plan",
-		plan: displayString(settings?.subscription_tier_display, MAX_LABEL_LENGTH),
-		windows,
-		details,
-		resetCredits: undefined,
+		label, windowDurationMins,
+		usedPercent: used === undefined || limit === undefined || limit <= 0 ? undefined : clampPercent(used / limit * 100),
+		resetsAt: optionalDate(detail.resetTime)?.toISOString(),
 	};
 }
 
-async function fetchDeepSeekBalance(token: string, options: UsageClientOptions): Promise<ProviderUsageData> {
-	const usage = requireRecord(await requestJson(
-		"https://api.deepseek.com/user/balance",
-		token,
-		options,
-	));
+function decimalNumber(value: unknown): number | undefined {
+	return optionalNumber(typeof value === "string" && value.trim() !== "" ? Number(value) : value);
+}
+
+async function fetchXaiUsage(request: JsonRequestContext): Promise<PlanUsage> {
+	const [billing, settings] = await Promise.all([
+		requestJson("https://cli-chat-proxy.grok.com/v1/billing?format=credits", request),
+		requestOptionalJson("https://cli-chat-proxy.grok.com/v1/settings", request),
+	]);
+	const plan = displayString(settings?.subscription_tier_display, MAX_LABEL_LENGTH);
+	const windows: UsageWindow[] = [];
+	const details: UsageDetail[] = [];
+	const config = optionalRecord(billing.config);
+	if (!config) return { kind: "plan", plan, windows, details };
+
+	const period = optionalRecord(config.currentPeriod);
+	const periodStart = optionalDate(period?.start);
+	const periodEnd = optionalDate(period?.end);
+	const usedPercent = optionalPercent(config.creditUsagePercent);
+	if (period || usedPercent !== undefined) {
+		windows.push({
+			label: xaiPeriodLabel(period?.type), usedPercent,
+			windowDurationMins: durationMinutes(periodStart, periodEnd),
+			resetsAt: periodEnd?.toISOString(),
+		});
+	}
+	const used = optionalNumber(optionalRecord(config.used)?.val);
+	const limit = optionalNumber(optionalRecord(config.monthlyLimit)?.val);
+	const start = optionalDate(config.billingPeriodStart);
+	const end = optionalDate(config.billingPeriodEnd);
+	if (period?.type !== "USAGE_PERIOD_TYPE_MONTHLY" && limit !== undefined && limit > 0) {
+		windows.push({
+			label: "Month (included allowance)",
+			usedPercent: used === undefined ? undefined : clampPercent(used / limit * 100),
+			windowDurationMins: durationMinutes(start, end),
+			resetsAt: end?.toISOString(),
+		});
+	}
+	if (used !== undefined) {
+		const value = limit !== undefined && limit > 0
+			? `${formatNumber(used)} / ${formatNumber(limit)} used`
+			: `${formatNumber(used)} used; no limit reported`;
+		details.push({ label: "Monthly included credits", value });
+	}
+	return { kind: "plan", plan, windows, details };
+}
+
+function xaiPeriodLabel(value: unknown): string {
+	if (value == null) return "Included allowance";
+	if (value === "USAGE_PERIOD_TYPE_WEEKLY") return "Week (included allowance)";
+	if (value === "USAGE_PERIOD_TYPE_MONTHLY") return "Month (included allowance)";
+	return invalidResponse();
+}
+
+function durationMinutes(start: Date | undefined, end: Date | undefined): number | undefined {
+	if (!start || !end) return undefined;
+	const duration = (end.getTime() - start.getTime()) / 60_000;
+	if (duration < 0) invalidResponse();
+	return duration;
+}
+
+async function fetchDeepSeekBalance(request: JsonRequestContext): Promise<BalanceUsage> {
+	const usage = await requestJson("https://api.deepseek.com/user/balance", request);
 	if (typeof usage.is_available !== "boolean" || !Array.isArray(usage.balance_infos)) invalidResponse();
-	const balances = usage.balance_infos.slice(0, MAX_PROVIDER_ITEMS).map((value: unknown): UsageBalance => {
-		const balance = requireRecord(value);
+	const balances = usage.balance_infos.slice(0, MAX_PROVIDER_ITEMS).map((raw: unknown): UsageBalance => {
+		const balance = requireRecord(raw);
 		if (balance.currency !== "CNY" && balance.currency !== "USD") invalidResponse();
 		return {
 			currency: balance.currency,
@@ -389,198 +198,4 @@ async function fetchDeepSeekBalance(token: string, options: UsageClientOptions):
 function requiredAmount(value: unknown): string {
 	if (typeof value !== "string" || value.length > MAX_LABEL_LENGTH || !/^-?\d+(?:\.\d+)?$/u.test(value)) invalidResponse();
 	return value;
-}
-
-function xaiPeriodLabel(value: unknown): string {
-	if (value === undefined || value === null) return "Included allowance";
-	if (value === "USAGE_PERIOD_TYPE_WEEKLY") return "Week (included allowance)";
-	if (value === "USAGE_PERIOD_TYPE_MONTHLY") return "Month (included allowance)";
-	return invalidResponse();
-}
-
-function durationMinutes(start: Date | undefined, end: Date | undefined): number | undefined {
-	if (start === undefined || end === undefined) return undefined;
-	const duration = (end.getTime() - start.getTime()) / 60_000;
-	if (duration < 0) invalidResponse();
-	return duration;
-}
-
-async function getOptionalJson(
-	url: string,
-	token: string,
-	context: JsonRequestContext,
-	options: JsonRequestOptions,
-): Promise<unknown> {
-	try {
-		return await requestJson(url, token, context, options);
-	} catch (error) {
-		if (error instanceof UsageRequestError) {
-			if (error.code === "aborted") throw error;
-			return undefined;
-		}
-		if (error instanceof UsageHttpError) return undefined;
-		throw error;
-	}
-}
-
-function providerError(provider: ProviderDefinition, error: UsageProviderError): ProviderUsage {
-	return { id: provider.id, name: provider.name, status: "error", error };
-}
-
-function toProviderError(error: unknown): UsageProviderError {
-	if (error instanceof UsageHttpError) return { code: "http", httpStatus: error.status };
-	if (!(error instanceof UsageRequestError)) return { code: "request_failed" };
-	if (error.code === "timeout") return { code: "timeout" };
-	if (error.code === "response_too_large") return { code: "response_too_large" };
-	if (error.code === "invalid_response") return { code: "invalid_response" };
-	return { code: "request_failed" };
-}
-
-function codexAccountId(token: string): string {
-	const parts = token.split(".");
-	if (parts.length !== 3) throw new Error("Invalid Codex OAuth token");
-	const [, payloadPart] = parts as [string, string, string];
-	const payload = requireRecord(JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")) as unknown);
-	const auth = requireRecord(payload["https://api.openai.com/auth"]);
-	const accountId = auth.chatgpt_account_id;
-	if (typeof accountId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(accountId)) {
-		throw new Error("Invalid Codex account ID");
-	}
-	return accountId;
-}
-
-function windowLabel(durationMins: number): string {
-	if (durationMins === SEVEN_DAYS_MINS) return "Week";
-	if (durationMins % 1440 === 0) return `Session (${durationMins / 1440}d)`;
-	if (durationMins % 60 === 0) return `Session (${durationMins / 60}h)`;
-	return `Session (${formatNumber(durationMins)}m)`;
-}
-
-function requireRecord(value: unknown): Record<string, unknown> {
-	const record = recordValue(value);
-	if (record === undefined) invalidResponse();
-	return record;
-}
-
-function optionalRecord(value: unknown): Record<string, unknown> | undefined {
-	if (value === undefined || value === null) return undefined;
-	return requireRecord(value);
-}
-
-function recordValue(value: unknown): Record<string, unknown> | undefined {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? value as Record<string, unknown>
-		: undefined;
-}
-
-function optionalArray(value: unknown): unknown[] {
-	if (value === undefined || value === null) return [];
-	if (!Array.isArray(value)) invalidResponse();
-	return value;
-}
-
-function optionalNumber(value: unknown): number | undefined {
-	if (value === undefined || value === null) return undefined;
-	if (typeof value !== "number" || !Number.isFinite(value)) invalidResponse();
-	return value;
-}
-
-function requiredPositiveNumber(value: unknown): number {
-	const number = optionalNumber(value);
-	if (number === undefined || number <= 0) invalidResponse();
-	return number;
-}
-
-function optionalPercent(value: unknown): number | undefined {
-	const number = optionalNumber(value);
-	return number === undefined ? undefined : clampPercent(number);
-}
-
-function requiredPercent(value: unknown): number {
-	const percent = optionalPercent(value);
-	if (percent === undefined) invalidResponse();
-	return percent;
-}
-
-function decimalRatioPercent(usedValue: unknown, limitValue: unknown): number | undefined {
-	return ratioPercent(decimalNumber(usedValue), decimalNumber(limitValue));
-}
-
-function decimalNumber(value: unknown): number | undefined {
-	if (value === undefined || value === null) return undefined;
-	const number = typeof value === "number"
-		? value
-		: typeof value === "string" && value.trim() !== ""
-			? Number(value)
-			: Number.NaN;
-	if (!Number.isFinite(number)) invalidResponse();
-	return number;
-}
-
-function ratioPercent(used: number | undefined, limit: number | undefined): number | undefined {
-	return used === undefined || limit === undefined || limit <= 0
-		? undefined
-		: clampPercent((used / limit) * 100);
-}
-
-function clampPercent(value: number): number {
-	return Math.max(0, Math.min(100, value));
-}
-
-function safeCount(value: unknown): number | undefined {
-	return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
-}
-
-function requiredCount(value: unknown): number {
-	const count = safeCount(value);
-	if (count === undefined) invalidResponse();
-	return count;
-}
-
-function optionalDate(value: unknown): Date | undefined {
-	if (value === undefined || value === null) return undefined;
-	if (typeof value !== "string") invalidResponse();
-	const milliseconds = Date.parse(value);
-	if (!Number.isFinite(milliseconds)) invalidResponse();
-	return new Date(milliseconds);
-}
-
-function requiredUnixSecondsDate(value: unknown): Date {
-	if (typeof value !== "number" || !Number.isFinite(value)) invalidResponse();
-	const date = new Date(value * 1_000);
-	if (!Number.isFinite(date.getTime())) invalidResponse();
-	return date;
-}
-
-function safeDateString(value: unknown): string | undefined {
-	if (typeof value !== "string") return undefined;
-	const milliseconds = Date.parse(value);
-	return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : undefined;
-}
-
-function toIsoString(value: Date | undefined): string | undefined {
-	return value?.toISOString();
-}
-
-function requireDisplayString(value: unknown, maxLength: number): string {
-	const text = displayString(value, maxLength);
-	if (text === undefined) invalidResponse();
-	return text;
-}
-
-function displayString(value: unknown, maxLength: number): string | undefined {
-	if (typeof value !== "string") return undefined;
-	const clean = value
-		.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, "")
-		.trim()
-		.slice(0, maxLength);
-	return clean === "" ? undefined : clean;
-}
-
-function invalidResponse(): never {
-	throw new UsageRequestError("invalid_response");
-}
-
-function formatNumber(value: number): string {
-	return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
 }

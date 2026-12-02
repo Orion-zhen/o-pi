@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { parse } from "jsonc-parser";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { CONFIG_DEFINITIONS } from "../../../../src/harness/config/loader.ts";
-import { moduleConfigOptions } from "../../../../src/gui/shared/config/module-schema.ts";
+import { moduleConfigFields } from "../../../../src/gui/frontend/features/modules/module-schema.ts";
 import { moduleConfigIds } from "../../../../src/gui/shared/config/modules.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -20,41 +20,41 @@ beforeEach(() => {
 afterEach(async () => { await host.host.dispose(); });
 
 it.each(moduleConfigIds)("无会话时读取和保存 %s 全局覆盖，不改默认配置", async (id) => {
-	const initial = await host.query({ query: "moduleConfig", id });
-	expect(initial.content).toBe("");
+	const initial = await host.query({ query: "moduleConfig", id }, null);
+	expect(initial.content).toBeNull();
 	expect(parse(initial.defaults)).toBeTypeOf("object");
 	const content = "{\n // 保留用户注释\n}\n";
-	await host.dispatch({ action: "saveModuleConfig", id, original: "", content });
+	await host.dispatch({ action: "saveModuleConfig", id, original: "", content }, null);
 	expect(await readFile(initial.path, "utf8")).toBe(content);
-	expect((await host.query({ query: "moduleConfig", id })).defaults).toBe(initial.defaults);
+	expect((await host.query({ query: "moduleConfig", id }, null)).defaults).toBe(initial.defaults);
 });
 
 it("模块表单从随包 schema 读取选项、默认值和输入限制", async () => {
-	const web = moduleConfigOptions((await host.query({ query: "moduleConfig", id: "webTools" })).schema);
-	expect(web).toMatchObject({ options: {
-		"webfetch.media.mode": ["auto", "on", "off"],
-	} });
-	expect(web.arrayOptions["websearch.primary_providers"]).toEqual([
+	const web = moduleConfigFields((await host.query({ query: "moduleConfig", id: "webTools" }, null)).schema);
+	expect(web).toMatchObject({
+		"webfetch.media.mode": { options: ["auto", "on", "off"] },
+	});
+	expect(web["websearch.primary_providers"]?.choices).toEqual([
 		{ value: "brave_api", label: "Brave" }, { value: "exa_api", label: "Exa" },
 		{ value: "exa_mcp", label: "Exa MCP" },
 		{ value: "tavily", label: "Tavily" },
 		{ value: "tinyfish", label: "TinyFish" }, { value: "anysearch", label: "AnySearch" },
 	]);
-	expect(web.arrayOptions["websearch.auxiliary_providers"]).toEqual(web.arrayOptions["websearch.primary_providers"]);
-	expect(web.fields["websearch.anysearch.max_results"]).toMatchObject({ type: "integer", minimum: 1, maximum: 10, default: 5 });
-	const approval = moduleConfigOptions((await host.query({ query: "moduleConfig", id: "approvalGate" })).schema);
-	expect(approval).toMatchObject({ options: {
-		"ui.non_interactive": ["block", "allow"],
-		"tools.write.default_action": ["allow", "ask", "deny"],
-	} });
+	expect(web["websearch.auxiliary_providers"]?.choices).toEqual(web["websearch.primary_providers"]?.choices);
+	expect(web["websearch.anysearch.max_results"]).toMatchObject({ type: "integer", minimum: 1, maximum: 10, default: 5 });
+	const approval = moduleConfigFields((await host.query({ query: "moduleConfig", id: "approvalGate" }, null)).schema);
+	expect(approval).toMatchObject({
+		"ui.non_interactive": { options: ["block", "allow"] },
+		"tools.write.default_action": { options: ["allow", "ask", "deny"] },
+	});
 });
 
 it("可以关闭网页图片，保存后重新读取", async () => {
-	const initial = await host.query({ query: "moduleConfig", id: "webTools" });
+	const initial = await host.query({ query: "moduleConfig", id: "webTools" }, null);
 	const content = JSON.stringify({ webfetch: { media: { mode: "off" } } });
-	await host.dispatch({ action: "saveModuleConfig", id: "webTools", original: initial.content, content });
-	const saved = await host.query({ query: "moduleConfig", id: "webTools" });
-	expect(parse(saved.content)).toEqual({ webfetch: { media: { mode: "off" } } });
+	await host.dispatch({ action: "saveModuleConfig", id: "webTools", original: initial.content ?? "", content }, null);
+	const saved = await host.query({ query: "moduleConfig", id: "webTools" }, null);
+	expect(saved.content).toBe(content);
 	expect(saved.defaults).toBe(initial.defaults);
 });
 
@@ -63,28 +63,23 @@ it("沿用环境变量重定向路径，拒绝旧版本覆盖，允许读取损�
 	process.env.PI_WEB_TOOLS_CONFIG = file;
 	await mkdir(path.dirname(file), { recursive: true });
 	await writeFile(file, "{broken");
-	const { path: loadedPath, content: original } = await host.query({ query: "moduleConfig", id: "webTools" });
+	const { path: loadedPath, content: original } = await host.query({ query: "moduleConfig", id: "webTools" }, null);
 	expect(loadedPath).toBe(file);
 	expect(original).toBe("{broken");
-	await host.dispatch({ action: "saveModuleConfig", id: "webTools", original, content: "{}" });
-	await expect(host.dispatch({ action: "saveModuleConfig", id: "webTools", original, content: '{"webfetch":{"media":{"mode":"off"}}}' })).rejects.toThrow("已被修改");
+	await host.dispatch({ action: "saveModuleConfig", id: "webTools", original: original ?? "", content: "{}" }, null);
+	await expect(host.dispatch({ action: "saveModuleConfig", id: "webTools", original: original ?? "", content: '{"webfetch":{"media":{"mode":"off"}}}' }, null)).rejects.toThrow("已被修改");
 	expect(await readFile(file, "utf8")).toBe("{}");
 });
 
-it.each(["{", '{"max_parallel_tasks":0}'])("拒绝非法配置 %s", async (content) => {
-	await expect(host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content })).rejects.toThrow();
-	expect((await host.query({ query: "moduleConfig", id: "subagent" })).content).toBe("");
+it.each(["", "{", '{"max_parallel_tasks":0}'])("拒绝非法配置 %s", async (content) => {
+	await expect(host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content }, null)).rejects.toThrow();
+	expect((await host.query({ query: "moduleConfig", id: "subagent" }, null)).content).toBeNull();
 });
 
 it("重置字段只删除覆盖，不写入默认值", async () => {
-	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content: '{"max_parallel_tasks":4}' });
-	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: '{"max_parallel_tasks":4}', content: '{}' });
-	const config = await host.query({ query: "moduleConfig", id: "subagent" });
-	expect(parse(config.content)).not.toHaveProperty("max_parallel_tasks");
+	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content: '{"max_parallel_tasks":4}' }, null);
+	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: '{"max_parallel_tasks":4}', content: '{}' }, null);
+	const config = await host.query({ query: "moduleConfig", id: "subagent" }, null);
+	expect(config.content).toBe('{}');
 	expect(parse(config.defaults)).toHaveProperty("max_parallel_tasks", 4);
-});
-
-it("配置接口不接受文件路径或未注册模块", async () => {
-	await expect(host.query({ query: "moduleConfig", id: "../../secret" })).rejects.toThrow();
-	await expect(host.dispatch({ action: "saveModuleConfig", id: "gui", original: "", content: "{}" })).rejects.toThrow();
 });

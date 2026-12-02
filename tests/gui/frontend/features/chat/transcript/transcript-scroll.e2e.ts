@@ -5,7 +5,7 @@ import { assistant } from "../../../../helpers/transcript-fixtures.ts";
 
 function scrollSnapshot(turns: number) {
 	const entries: GuiEntry[] = [];
-	const append = (message: GuiMessage) => entries.push({
+	const append = (message: GuiMessage & { timestamp: number }) => entries.push({
 		id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
 	});
@@ -126,10 +126,10 @@ test("切换会话后恢复阅读位置", async ({ page }) => {
 		await expect(page.getByRole("button", { name: "回到最新", exact: true })).toBeVisible();
 		await page.waitForTimeout(200);
 		const top = await reader.evaluate((element) => element.scrollTop);
-		channel.accept({ type: "selected", session: { id: second.sessionId, cwd: second.cwd, path: null } });
+		channel.accept({ type: "selected", session: { id: second.sessionId, cwd: second.cwd, path: `${second.sessionId}.jsonl` } });
 		channel.accept({ type: "snapshot", value: second });
 		await expect(page.locator(".session-heading")).toContainText(second.name);
-		channel.accept({ type: "selected", session: { id: first.sessionId, cwd: first.cwd, path: null } });
+		channel.accept({ type: "selected", session: { id: first.sessionId, cwd: first.cwd, path: `${first.sessionId}.jsonl` } });
 		channel.accept({ type: "snapshot", value: first });
 		await expect(page.locator(".session-heading")).toContainText(first.name);
 		await expect.poll(async () => Math.abs(await reader.evaluate((element) => element.scrollTop) - top)).toBeLessThan(3);

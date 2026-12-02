@@ -42,7 +42,7 @@ export const Transcript = memo(function Transcript({ source, entryIds, groups, t
 				<AnimatePresence initial={false} presenceAffectsLayout={false}>
 					{row.kind === "message" ? <Message key={row.key} value={row.message} entryId={entryIds[row.messageIndex]} />
 						: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} />
-						: <InlineNotices key={row.group.notices.at(-1)?.id} group={row.group} live={row.group.anchor >= tail} clear={clear} />}
+						: <InlineNotices key={row.group.latestId} group={row.group} live={row.group.anchor >= tail} clear={clear} />}
 				</AnimatePresence>
 			</Fade>
 		)}</AnimatePresence>
@@ -50,7 +50,7 @@ export const Transcript = memo(function Transcript({ source, entryIds, groups, t
 });
 
 function InlineNotices({ group, live, clear }: { group: NoticeGroup; live: boolean; clear: (ids: string[]) => void }) {
-	const [open, setOpen] = useAutoFold(`notices:${group.notices.at(-1)?.id}`, live);
+	const [open, setOpen] = useAutoFold(`notices:${group.latestId}`, live);
 	return <NoticeGroupContent group={group} clear={clear} open={open} onOpenChange={setOpen} />;
 }
 
@@ -60,15 +60,14 @@ function rowLastIndex(row: TranscriptRow): number {
 
 const Reply = memo(function Reply({ reply, entryIds }: { reply: TranscriptReply; entryIds: (string | undefined)[] }) {
 	const running = reply.state === "running";
-	const hasAnswer = reply.answer.length > 0;
-	const lastAnswer = reply.answer.at(-1);
+	const { lastAnswer } = reply;
 	const outcome = reply.state === "failed" ? "回复失败" : reply.state === "stopped" ? "已停止" : reply.state === "continued" ? "已接续" : "未收到完整回复";
 	return <section className="assistant-reply" style={replyTiming} data-state={reply.state} data-entry-ids={reply.messageIndices.map((index) => entryIds[index]).filter(Boolean).join(" ")}>
 		<ReplyContent reply={reply} entryIds={entryIds} />
 		<AnimatePresence initial={false}>
 			{running ? <ReplyBreathing key="breathing" compacting={reply.compacting} />
 				: <Reveal key="result">
-					{reply.lastAssistant && !hasAnswer && <MessageIdentity name={reply.lastAssistant.model} timestamp={reply.lastAssistant.timestamp} />}
+					{reply.lastAssistant && !lastAnswer && <MessageIdentity name={reply.lastAssistant.model} timestamp={reply.lastAssistant.timestamp} />}
 					{reply.state !== "completed" && <div className="reply-outcome" role={reply.state === "failed" ? "alert" : "status"}>
 						<span>{outcome}</span>
 						{reply.error && <pre>{reply.error}</pre>}

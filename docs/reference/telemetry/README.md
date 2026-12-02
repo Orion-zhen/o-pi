@@ -13,7 +13,7 @@
 | 记录 | 内容 |
 | --- | --- |
 | run | 会话、工作目录、时间、Git 根目录、提交和差异哈希 |
-| call | 工具、状态、耗时、修复、批次和专属事实 |
+| call | 工具、状态、输出字符数与行数、耗时、修复、批次和专属事实 |
 
 采集器不保存提示词、工具结果正文、编辑文本、diff、搜索词和 Shell 命令原文。目标路径与 URL 等资源标识按投影规则保留。
 
@@ -41,12 +41,12 @@ TUI 显示浮层，GUI 显示会话信息页，其他交互入口返回通知。
 bun scripts/generate-telemetry-report.mjs --input /path/to/runs --output /path/to/report
 ```
 
-可按工具、提交、dirty 状态与起止时间筛选。输出 `report.json` 和 `report.html`。
+离线报告读取 JSONL 时跳过损坏或字段不合法的记录，并将时间统一为 UTC。可按工具、提交、工作区修改状态与起止时间筛选。输出 `report.json` 和 `report.html`。
 
 主要指标：
 
 - 调用量、成功率、错误码、耗时、截断和修复。
-- 搜索范围、部分失败和结果采用。
+- 搜索范围、部分失败和结果采用。扫描文件数只统计含 `searched_file_count` 的调用。候选的下游动作分为读取和修改。
 - edit 批次的多文件比例与失败情况。
 - grep 的正文命中、相关回退、结构增强、排序与容量。
 - 候选的 Hit@K、MRR、nDCG 和下游使用。
@@ -61,6 +61,6 @@ bun scripts/generate-telemetry-report.mjs --input /path/to/runs --output /path/t
 - `targets`：调用访问的文件、目录、区域或 URL。
 - `candidates`：模型实际看到的候选及顺序。
 
-投影有数量和长度上限，只读取所需数据。修复观察器提供结构操作摘要，执行计时使用 SDK 事件。
+`input(params)` 读取 SDK 校验后的参数，`result(details)` 仅读取结果详情。两种投影都限制数量和长度。修复观察器只记录修复状态和操作摘要。
 
 采集实现位于 `src/harness/telemetry/`，报表实现在其 `report/` 子目录。排序含义见[文件工具排序](../file-tools/ranking.md)，计数方法见[词元估算](../statistics/token-counter.md)。

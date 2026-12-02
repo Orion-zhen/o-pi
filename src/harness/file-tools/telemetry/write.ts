@@ -12,7 +12,7 @@ export const writeTelemetry = {
 			targets: [pathTarget(params.path, "file")],
 		};
 	},
-	result(_params, details) {
+	result(details) {
 		if (isFailed(details)) return { fields: failureFields(details) };
 		return {
 			fields: fields({

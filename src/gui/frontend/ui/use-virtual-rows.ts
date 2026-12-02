@@ -2,8 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } fr
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 /** 小列表保留自然布局，大列表只挂载视口附近的行。 */
-export function useVirtualRows<T extends HTMLElement>(count: number, getKey: (index: number) => string, estimateSize: number, threshold = 100) {
-	const root = useRef<T>(null);
+export function useVirtualRows<T extends object>(items: readonly T[], keyOf: (item: T) => string, estimateSize: number, threshold = 100) {
+	const root = useRef<HTMLElement>(null);
+	const count = items.length;
+	const itemAt = useCallback((index: number) => items[index] as T, [items]);
+	const getKey = useCallback((index: number) => keyOf(itemAt(index)), [itemAt, keyOf]);
 	const [scrollMargin, setScrollMargin] = useState(0);
 	const windowed = count > threshold;
 	const [focused, setFocused] = useState<{ key: string; index: number }>();
@@ -11,7 +14,7 @@ export function useVirtualRows<T extends HTMLElement>(count: number, getKey: (in
 	let focusedIndex = -1;
 	if (focused) {
 		if (focused.index < count && getKey(focused.index) === focused.key) focusedIndex = focused.index;
-		else for (let index = 0; index < count; index++) if (getKey(index) === focused.key) { focusedIndex = index; break; }
+		else focusedIndex = items.findIndex(item => keyOf(item) === focused.key);
 	}
 	const rangeExtractor = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) => {
 		const indexes = new Set(defaultRangeExtractor(range));
@@ -25,14 +28,14 @@ export function useVirtualRows<T extends HTMLElement>(count: number, getKey: (in
 		overscan: 8, scrollMargin, enabled: windowed, rangeExtractor,
 		directDomUpdates: true, directDomUpdatesMode: "position",
 	});
-	const containerRef = useCallback((element: T) => {
+	const containerRef = useCallback((element: HTMLElement | null) => {
 		root.current = element;
 		virtualizer.containerRef(windowed ? element : null);
 		return () => {
 			root.current = null;
 			virtualizer.containerRef(null);
 			// 自然布局恢复自动高度，行的 top 在静态定位下不生效，仍由虚拟器持有。
-			if (windowed) element.style.removeProperty("height");
+			if (windowed) element?.style.removeProperty("height");
 		};
 	}, [virtualizer, windowed]);
 	useLayoutEffect(() => {
@@ -53,7 +56,11 @@ export function useVirtualRows<T extends HTMLElement>(count: number, getKey: (in
 		const focus = (event: FocusEvent) => {
 			if (!(event.target instanceof HTMLElement)) return;
 			const row = event.target.closest<HTMLElement>("[data-index]");
-			if (row) { const index = Number(row.dataset.index); setFocused({ key: getKey(index), index }); }
+			if (row) {
+				const index = Number(row.dataset.index);
+				const item = items[index];
+				if (item) setFocused({ key: keyOf(item), index });
+			}
 		};
 		const blur = (event: FocusEvent) => {
 			if (!(event.relatedTarget instanceof Node) || !element.contains(event.relatedTarget)) setFocused(undefined);
@@ -79,8 +86,10 @@ export function useVirtualRows<T extends HTMLElement>(count: number, getKey: (in
 			document.removeEventListener("selectionchange", select);
 			element.removeEventListener("focusin", focus); element.removeEventListener("focusout", blur);
 		};
-	}, [windowed, getKey]);
-	const rows = windowed ? virtualizer.getVirtualItems() : Array.from({ length: count }, (_, index) => ({ index, key: getKey(index) }));
+	}, [windowed, items, keyOf]);
+	const rows = windowed
+		? virtualizer.getVirtualItems().map(({ index, key }) => ({ item: itemAt(index), index, key: String(key) }))
+		: items.map((item, index) => ({ item, index, key: keyOf(item) }));
 	const style: CSSProperties | undefined = windowed ? { position: "relative", display: "block" } : undefined;
 	const rowStyle = windowed ? { position: "absolute" as const, left: 0, width: "100%" } : undefined;
 	return { root, containerRef, rows, style, rowStyle, windowed, virtualizer };

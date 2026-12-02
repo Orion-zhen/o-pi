@@ -19,6 +19,17 @@ async function decide(command: string, env: NodeJS.ProcessEnv = {}) {
 	return evaluateGatePolicy(request, await loadApprovalGateConfig(hostSite), new SessionApprovalStore());
 }
 
+it("多组未引用的路径列表导致整段 PowerShell 语法错误时不询问", async () => {
+	const command = "git diff --check -- src/desktop/main.ts src/desktop/native/menu.ts src/desktop/diagnostics/recorder.ts tests/desktop/desktop-{diagnostics,faults,launch,native,shutdown}.test.ts tests/desktop/desktop-{macos-materials,materials,protocol,timing}.e2e.ts tests/desktop/desktop-fixture.ts";
+	expect((await decide(command)).kind).toBe("allow");
+	for (const paths of ["src/{one,two}.ts", "src/{one,two}.ts docs/{three,four}.md"]) {
+		expect((await decide(`git diff -- ${paths}`)).kind, paths).toBe("allow");
+	}
+	for (const paths of ["'src/{one,two}.ts' 'docs/{three,four}.md'", "src/{1,2}.ts docs/{3,4}.md"]) {
+		expect((await decide(`git push -- ${paths}`)).kind, paths).toBe("ask");
+	}
+});
+
 it("逐个检查仓库文件的行数和尾随空白，按路径审批而不预读内容", async () => {
 	const command = `git -c core.safecrlf=false diff --check -- tests/harness/approval/policy.test.ts; foreach ($file in 'policy.test.ts','bash-paths.test.ts','bash-flow.test.ts','bash-cleanup.test.ts','policy-fixture.ts') { $lines = [IO.File]::ReadAllLines("$PWD/tests/harness/approval/$file"); "\${file}: $($lines.Length) lines"; if ($lines -match '\\s+$') { throw "trailing whitespace: $file" } }; git status --short -- tests/harness/approval; git write-tree`;
 	expect((await decide(command)).kind).toBe("allow");

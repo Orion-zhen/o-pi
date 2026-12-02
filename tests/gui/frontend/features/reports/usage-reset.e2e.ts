@@ -7,7 +7,7 @@ import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 type ConsumeAction = Extract<GuiAction, { action: "consumeCodexCredit" }>;
 const refreshed = {
 	...usageReport,
-	providers: usageReport.providers.map((provider) => provider.id === "openai-codex" && provider.status === "ok" && provider.kind === "plan" ? {
+	providers: usageReport.providers.map((provider) => provider.id === "openai-codex" && provider.kind === "plan" ? {
 		...provider, windows: provider.windows.map((window) => ({ ...window, usedPercent: 0 })),
 		resetCredits: { availableCount: 2, credits: provider.resetCredits?.credits?.filter((credit) => credit.id !== "credit-1") },
 	} : provider),

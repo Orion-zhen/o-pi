@@ -25,11 +25,6 @@ export interface UsageResetCredits {
 	credits: UsageResetCredit[] | undefined;
 }
 
-interface ProviderIdentity {
-	id: UsageProviderId;
-	name: string;
-}
-
 export interface UsageBalance {
 	currency: "CNY" | "USD";
 	total: string;
@@ -37,26 +32,25 @@ export interface UsageBalance {
 	toppedUp: string;
 }
 
-export type ProviderUsageData =
-	| {
-		kind: "plan";
-		plan: string | undefined;
-		windows: UsageWindow[];
-		details: UsageDetail[];
-		resetCredits: UsageResetCredits | undefined;
-	}
-	| {
-		kind: "balance";
-		isAvailable: boolean;
-		balances: UsageBalance[];
-	};
+export interface PlanUsage {
+	kind: "plan";
+	plan: string | undefined;
+	windows: UsageWindow[];
+	details: UsageDetail[];
+}
 
-export type ProviderUsage =
-	| (ProviderIdentity & { status: "ok" } & ProviderUsageData)
-	| (ProviderIdentity & {
-		status: "error";
-		error: UsageProviderError;
-	});
+export interface BalanceUsage {
+	kind: "balance";
+	isAvailable: boolean;
+	balances: UsageBalance[];
+}
+
+export type ProviderUsage = { name: string } & (
+	| (PlanUsage & { id: Exclude<UsageProviderId, "deepseek" | "openai-codex">; resetCredits?: never })
+	| (PlanUsage & { id: "openai-codex"; resetCredits: UsageResetCredits | undefined })
+	| (BalanceUsage & { id: "deepseek" })
+	| { id: UsageProviderId; kind: "error"; error: UsageProviderError }
+);
 
 export type UsageProviderError =
 	| { code: "http"; httpStatus: number }

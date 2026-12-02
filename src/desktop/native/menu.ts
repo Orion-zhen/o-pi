@@ -1,7 +1,5 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "electron";
 import type { DesktopCommand } from "../../gui/shared/protocol/desktop.ts";
-import type { GuiWorkspaceInfo } from "../../gui/shared/protocol/state.ts";
-
 import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
 
 export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?: string) => void) {
@@ -27,15 +25,15 @@ export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?:
 	};
 	if (process.platform !== "darwin") {
 		Menu.setApplicationMenu(null);
-		return { workspaces(_value: GuiWorkspaceInfo[]) {}, select: remember };
+		return { select: remember };
 	}
-	let workspaces: GuiWorkspaceInfo[] = [];
+	let workspaces: string[] = [];
 	const command = (value: DesktopCommand) => window.webContents.send("gui:command", value);
 	const settings: MenuItemConstructorOptions = { label: "设置…", accelerator: "CmdOrCtrl+,", click: () => command("settings") };
 	const update = () => {
-		const recent: MenuItemConstructorOptions[] = workspaces.filter((item) => item.exists !== false)
-			.sort((a, b) => Number(b.path === currentDirectory) - Number(a.path === currentDirectory)).slice(0, 12).map((item) => ({
-				label: item.path.replaceAll("&", "&&"), click: () => openWorkspace(item.path),
+		const recent: MenuItemConstructorOptions[] = workspaces.toSorted((a, b) => Number(b === currentDirectory) - Number(a === currentDirectory))
+			.slice(0, 12).map((path) => ({
+				label: path.replaceAll("&", "&&"), click: () => openWorkspace(path),
 			}));
 		Menu.setApplicationMenu(Menu.buildFromTemplate([
 			{ label: app.name, submenu: [
@@ -58,7 +56,7 @@ export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?:
 	};
 	update();
 	return {
-		workspaces(value: GuiWorkspaceInfo[]) { workspaces = value; update(); },
+		workspaces(value: string[]) { workspaces = value; update(); },
 		select(cwd: string) { if (remember(cwd)) update(); },
 	};
 }

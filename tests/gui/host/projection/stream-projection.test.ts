@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
+import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import type { GuiSnapshot } from "../../../../src/gui/shared/protocol/state.ts";
 import { GuiChannel } from "../../../../src/gui/host/channel.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
@@ -28,8 +28,17 @@ function peer() {
 			if (received.type === "snapshot") snapshot = received.value;
 		}
 	});
-	return { channel, frames, snapshot: () => snapshot, push: async (event: GuiEvent) => { channel.accept(event); await Promise.resolve(); } };
+	return { channel, frames, snapshot: () => snapshot, push: async (event: GuiHostEvent) => { channel.accept(event); await Promise.resolve(); } };
 }
+
+it("取消自动标题后，JSON 增量清除正在生成的状态", async () => {
+	const client = peer(), snapshot = guiSnapshot();
+	try {
+		await client.push({ type: "snapshot", value: { ...snapshot, titleGeneration: "generating" } });
+		await client.push({ type: "snapshot", value: snapshot });
+		expect(client.snapshot()?.titleGeneration).toBeNull();
+	} finally { client.channel.close(); }
+});
 
 it("共享 partial 提前变化也只消费已到达的正文 delta，结束事件校准全文", () => {
 	const stream = new GuiStream(new GuiPayloads());
@@ -112,7 +121,7 @@ it("发送窗口满时合并追加，确认后以最后发送状态生成补丁�
 		expect(client.frames.at(-1)?.events).toMatchObject([{ type: "patch", streamingMessage: { kind: "content", blocks: [{ index: 0, field: "text", delta: "x".repeat(9) }] } }]);
 		await reconnect.push({ type: "snapshot", value: { ...initial, streamingMessage: stream.project() } });
 		const appendOnly = stream.update({ type: "text_delta", contentIndex: 0, delta: "尾部", partial });
-		const event: GuiEvent = { type: "stream", sessionId: initial.sessionId, value: stream.project(), appendOnly };
+		const event: GuiHostEvent = { type: "stream", sessionId: initial.sessionId, value: stream.project(), appendOnly };
 		await Promise.all([client.push(event), reconnect.push(event)]);
 		expect(client.snapshot()?.streamingMessage).toEqual(reconnect.snapshot()?.streamingMessage);
 		stream.end();

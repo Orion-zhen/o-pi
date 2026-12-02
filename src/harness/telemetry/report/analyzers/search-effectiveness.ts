@@ -31,7 +31,7 @@ function statistics(calls: readonly CallRecord[], observations: readonly Candida
 	const converted = observations.filter(hasConsumer);
 	const convertedProducers = new Set(converted.map((item) => callKey(item.producer)));
 	const scannedFileCounts = calls.flatMap((call) =>
-		scannedFileCount(call.fields?.["scanned_file_count"] ?? call.fields?.["searched_file_count"]) ?? []);
+		scannedFileCount(call.fields?.searched_file_count) ?? []);
 	return {
 		calls: calls.length,
 		calls_with_candidates: calls.filter((call) => (call.candidates?.length ?? 0) > 0).length,
@@ -67,7 +67,6 @@ function candidateUse(observations: readonly CandidateObservation[]): SearchCand
 		candidate_conversion_rate: ratio(converted.length, observations.length),
 		downstream_inspections: inspected,
 		downstream_mutations: mutated,
-		downstream_other: converted.length - inspected - mutated,
 	};
 }
 

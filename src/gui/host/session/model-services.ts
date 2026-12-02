@@ -10,7 +10,7 @@ import { fetchModelCandidates } from "../../../harness/model-services/fetch-cand
 
 async function readCatalog(models: ModelRuntime, loaded: ModelsConfig | undefined, id: string, signal: AbortSignal): Promise<ModelServiceCatalog> {
 	const document = await readModelServices();
-	const saved = document.content === "" ? undefined : parseModelsDocument(document.content).providers[id];
+	const saved = document.content ? parseModelsDocument(document.content).providers[id] : undefined;
 	const config = loaded?.providers[id];
 	const changes = !sameServiceConnection(config, saved) ? "connection"
 		: isDeepStrictEqual(config, saved) ? "none" : "models";

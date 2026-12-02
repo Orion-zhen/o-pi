@@ -29,6 +29,7 @@ export function registerExtension<TTool = CapturedExtensionTool>(
 ): { registered: TTool[]; handlers: Map<string, ExtensionHandler>; commands: Map<string, ExtensionHandler> } {
 	const registered: TTool[] = [];
 	const handlers = new Map<string, ExtensionHandler>();
+	const listeners = new Map<string, Set<ExtensionHandler>>();
 	const commands = new Map<string, ExtensionHandler>();
 	const host: Partial<ExtensionAPI> = {
 		events: createEventBus(),
@@ -41,12 +42,20 @@ export function registerExtension<TTool = CapturedExtensionTool>(
 			commands.set(name, options.handler as ExtensionHandler);
 		},
 		on: ((name: string, handler: ExtensionHandler) => {
-			const previous = handlers.get(name);
-			handlers.set(name, previous ? async (...args) => {
-				const result = await previous(...args);
-				if (name === "tool_call" && result && typeof result === "object" && "block" in result && result.block) return result;
-				return await handler(...args) ?? result;
-			} : handler);
+			const group = listeners.get(name) ?? new Set<ExtensionHandler>();
+			listeners.set(name, group);
+			const sync = () => {
+				if (!group.size) handlers.delete(name);
+				else handlers.set(name, [...group].reduce((previous, next) => async (...args) => {
+					const result = await previous(...args);
+					if (name === "tool_call" && result && typeof result === "object" && "block" in result && result.block) return result;
+					return await next(...args) ?? result;
+				}));
+			};
+			const listener: ExtensionHandler = (...args) => handler(...args);
+			group.add(listener);
+			sync();
+			return () => { group.delete(listener); sync(); };
 		}) as ExtensionAPI["on"],
 	};
 	extension(host as ExtensionAPI);

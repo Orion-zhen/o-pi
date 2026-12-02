@@ -35,26 +35,26 @@ export async function buildContextBreakdown(input: ContextBreakdownInput): Promi
 	const messageStats = await estimateMessages(model ? transformMessages(messages, model) : messages, counter);
 
 	const items: ContextBreakdownItem[] = [
-		item("system", "system prompt", systemTokens, true, input.systemPrompt ? "runtime prompt" : undefined),
-		item("tool_definitions", "tool definitions", toolDefinitionTokens, true, activeToolInfos.length > 0 ? `${activeToolInfos.length} active tools` : undefined),
-		item("project_context", "project context", projectContextTokens, true, formatContextFilesNote(input.contextFiles)),
-		item("subagents", "subagents", subagentTokens, true, subagentTokens > 0 ? "main-agent index" : undefined),
-		item("skills", "skills", skillStats.tokens, true, formatSkillContextNote(skillStats)),
-		item("conversation_history", "conversation history", messageStats.historyTokens, true, `${messageStats.historyMessages} messages`),
-		item("tool_calls", "tool calls", messageStats.toolCallTokens, true, messageStats.toolCalls > 0 ? `${messageStats.toolCalls} calls` : undefined),
-		item("tool_outputs", "tool outputs", messageStats.toolOutputTokens, true, messageStats.toolResults > 0 ? `${messageStats.toolResults} results` : undefined),
-		item("current_user", "current user input", messageStats.currentUserTokens, true, messageStats.currentUserTokens > 0 ? "latest user message" : undefined),
-	].filter((entry) => (entry.tokens ?? 0) > 0);
+		item("system", "system prompt", systemTokens, input.systemPrompt ? "runtime prompt" : undefined),
+		item("tool_definitions", "tool definitions", toolDefinitionTokens, activeToolInfos.length > 0 ? `${activeToolInfos.length} active tools` : undefined),
+		item("project_context", "project context", projectContextTokens, formatContextFilesNote(input.contextFiles)),
+		item("subagents", "subagents", subagentTokens, subagentTokens > 0 ? "main-agent index" : undefined),
+		item("skills", "skills", skillStats.tokens, formatSkillContextNote(skillStats)),
+		item("conversation_history", "conversation history", messageStats.historyTokens, `${messageStats.historyMessages} messages`),
+		item("tool_calls", "tool calls", messageStats.toolCallTokens, messageStats.toolCalls > 0 ? `${messageStats.toolCalls} calls` : undefined),
+		item("tool_outputs", "tool outputs", messageStats.toolOutputTokens, messageStats.toolResults > 0 ? `${messageStats.toolResults} results` : undefined),
+		item("current_user", "current user input", messageStats.currentUserTokens, messageStats.currentUserTokens > 0 ? "latest user message" : undefined),
+	].filter((entry) => entry.tokens > 0);
 
 	const knownTokens = sumTokens(items);
 	const displayTotal = totalTokens ?? knownTokens;
 	const unknownDelta = totalTokens !== undefined ? Math.max(0, totalTokens - knownTokens) : 0;
-	if (unknownDelta > 0) items.push(item("unknown_delta", "unknown delta", unknownDelta, true, "provider overhead / estimator drift"));
+	if (unknownDelta > 0) items.push(item("unknown_delta", "unknown delta", unknownDelta, "provider overhead / estimator drift"));
 
 	return {
 		...(displayTotal > 0 ? { totalTokens: displayTotal } : {}),
 		...(contextWindow !== undefined ? { contextWindow } : {}),
-		...(input.usage !== undefined ? { percent: input.usage.percent } : {}),
+		...(input.usage?.percent != null ? { percent: input.usage.percent } : {}),
 		...(contextWindow !== undefined && totalTokens !== undefined ? { remainingTokens: Math.max(0, contextWindow - totalTokens) } : {}),
 		confidence: totalTokens === undefined ? "estimated" : "mixed",
 		items: applyShares(items, displayTotal),
@@ -62,23 +62,22 @@ export async function buildContextBreakdown(input: ContextBreakdownInput): Promi
 	};
 }
 
-function item(id: ContextBreakdownItem["id"], label: string, tokens: number, estimated: boolean, note?: string): ContextBreakdownItem {
+function item(id: ContextBreakdownItem["id"], label: string, tokens: number, note?: string): ContextBreakdownItem {
 	return {
 		id,
 		label,
 		tokens: Math.max(0, Math.round(tokens)),
-		estimated,
 		...(note !== undefined ? { note } : {}),
 	};
 }
 
 function applyShares(items: ContextBreakdownItem[], totalTokens: number): ContextBreakdownItem[] {
 	if (totalTokens <= 0) return items;
-	return items.map((entry) => ({ ...entry, share: ((entry.tokens ?? 0) / totalTokens) * 100 }));
+	return items.map((entry) => ({ ...entry, share: (entry.tokens / totalTokens) * 100 }));
 }
 
 function sumTokens(items: ContextBreakdownItem[]): number {
-	return items.reduce((total, entry) => total + (entry.tokens ?? 0), 0);
+	return items.reduce((total, entry) => total + entry.tokens, 0);
 }
 
 function clampKnown(value: number): number {

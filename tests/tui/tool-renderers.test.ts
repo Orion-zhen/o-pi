@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
 	createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices,
-	initTheme, keyHint, keyText, SessionManager,
+	CustomMessageComponent, initTheme, keyHint, keyText, SessionManager,
 	type AgentSessionRuntime, type ExtensionContext, type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, Text } from "@earendil-works/pi-tui";
@@ -70,6 +70,19 @@ it("TUI 渲染器独立于执行定义，启动和恢复不重新注册工具", 
 	await session.reload();
 	expect(session.getToolDefinition("skill")?.renderCall).toBeUndefined();
 	expect(session.extensionRunner.resolveToolRenderers("skill", () => undefined)?.renderCall).toBeTypeOf("function");
+});
+
+it("手动技能回放只为完整记录渲染卡片，其余交给 Pi 显示正文", async () => {
+	const session = await start();
+	await session.bindExtensions({ mode: "tui" });
+	const renderer = session.extensionRunner.getMessageRenderer(SKILL_CONTEXT_MESSAGE);
+	const message = { role: "custom" as const, customType: SKILL_CONTEXT_MESSAGE, display: true, timestamp: 1, content: "saved skill body" };
+	const render = (details: unknown) => new CustomMessageComponent({ ...message, details }, renderer).render(120).map(stripTerminalSequences).join("\n");
+	expect(render(undefined)).toContain(message.content);
+	expect(render({ deduplicated: false })).toContain(message.content);
+	const card = render({ name: "review", root: "skill://review", contentHash: "hash", scope: "user", loadedBy: "manual", deduplicated: false, chars: 15 });
+	expect(card).toContain("review");
+	expect(card).not.toContain(message.content);
 });
 
 it("两种 shell 使用各自的命令前缀，保留原生结果渲染和其他工具的呈现器", async () => {

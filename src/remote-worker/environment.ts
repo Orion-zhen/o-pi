@@ -10,7 +10,11 @@ export function resolveBashExecutable(): string {
 		try {
 			accessSync(file, constants.X_OK);
 			if (statSync(file).isFile()) return file;
-		} catch { /* 继续检查后续 PATH 项。 */ }
+		} catch (error) {
+			if (error instanceof Error && "code" in error
+				&& ["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"].includes(String(error.code))) continue;
+			throw error;
+		}
 	}
 	throw new Error("Remote workspace requires Bash in PATH");
 }

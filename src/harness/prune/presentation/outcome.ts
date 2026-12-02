@@ -1,5 +1,6 @@
-import type { PruneOperationOutcome, PruneResultSummary } from "../service.ts";
-import type { PruneCostPreview } from "../prune.ts";
+import type { PruneOperationOutcome } from "../service.ts";
+import type { PruneCostPreview } from "../cost.ts";
+import type { PruneSummary } from "../prune.ts";
 
 export interface PruneNotice {
 	message: string;
@@ -9,9 +10,6 @@ export interface PruneNotice {
 /** 将结构化 prune 结果映射为命令通知。 */
 export function formatPruneOutcome(outcome: PruneOperationOutcome): PruneNotice {
 	switch (outcome.code) {
-		case "CANCELLED": return { message: "Prune cancelled.", type: "info" };
-		case "IDLE_WAIT_FAILED":
-		case "OPERATION_FAILED": return { message: `Prune failed: ${outcome.message}`, type: "error" };
 		case "MODEL_REQUIRED": return { message: "/prune requires an active model", type: "error" };
 		case "NO_CANDIDATES": return { message: "No completed tool transactions to prune.", type: "info" };
 		case "NO_RESTORE": return { message: "No /prune change to restore.", type: "info" };
@@ -41,7 +39,7 @@ export function formatPruneOutcome(outcome: PruneOperationOutcome): PruneNotice 
 	}
 }
 
-function formatSummary(result: PruneResultSummary): string {
+function formatSummary(result: PruneSummary): string {
 	return `${result.removedToolCalls} calls, ${result.removedToolResults} outputs, ${result.removedAssistantMessages} tool-only assistant messages`;
 }
 

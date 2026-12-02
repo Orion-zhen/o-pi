@@ -6,6 +6,7 @@ import { SessionViews } from "@/features/sessions/session-views.ts";
 import type { SessionState } from "@/features/sessions/session-state.ts";
 
 interface HostState {
+	remoteProtocols: Extract<GuiEvent, { type: "remoteProtocols" }>["value"];
 	startupError: string | null;
 	selection: SessionState | null;
 	activities: GuiSessionActivity[];
@@ -17,7 +18,7 @@ interface HostState {
 /** 在事件入口确定归属，下游只读取当前会话的数据。 */
 class HostStore {
 	readonly views = new SessionViews();
-	private state: HostState = { startupError: null, selection: null, activities: [], sessions: undefined, workspaceRoot: "", workspaces: [] };
+	private state: HostState = { startupError: null, selection: null, activities: [], sessions: undefined, workspaceRoot: "", workspaces: [], remoteProtocols: [] };
 	private listeners = new Set<() => void>();
 	read = () => this.state;
 	subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -55,13 +56,14 @@ class HostStore {
 			case "activity": this.state = { ...state, activities: event.value }; break;
 			case "sessions": this.state = { ...state, sessions: event.value }; break;
 			case "workspaceRoot": this.state = { ...state, startupError: null, workspaceRoot: event.path }; break;
+			case "remoteProtocols": this.state = { ...state, remoteProtocols: event.value }; break;
 			case "workspaces": this.state = { ...state, workspaces: event.value }; break;
 			case "sessionsDeleted": {
 				const ids = new Set(event.ids), paths = new Set(event.paths);
 				this.state = { ...state,
 					activities: state.activities.filter((item) => !ids.has(item.sessionId)),
 					sessions: state.sessions?.filter((item) => !paths.has(item.path)),
-					selection: selected && (ids.has(selected.target.id) || selected.target.path !== null && paths.has(selected.target.path)) ? null : selected,
+					selection: selected && (ids.has(selected.target.id) || paths.has(selected.target.path)) ? null : selected,
 				};
 				break;
 			}

@@ -21,7 +21,7 @@ test("展开相关变量不读取敏感值，收起后变量和目标重新隐�
 		const request = await buildBashApprovalRequest(command, { command, cwd: "/workspace/demo", env: { OUT_DIR: "reports", REPORT_TOKEN: "demo-only", SUFFIX: "" } }, { runtime: localApprovalPaths });
 		const unit = request.units.find(({ action }) => action === "write_redirect");
 		if (!unit) throw new Error("缺少重定向目标");
-		void dialogs.approve(request, { kind: "ask", reason: "写入文件", items: [{ unit, reason: "需要确认写入目标。" }] }, ["Allow once", "Deny", "Deny with instruction"]);
+		void dialogs.approve(request, { kind: "ask", reason: "写入文件", items: [{ unit, reason: "需要确认写入目标。" }] }, ["Allow once", "Deny", "Deny with instruction"], {});
 		const dialog = page.getByRole("dialog", { name: "执行 Bash 命令" });
 		const toggle = dialog.getByRole("button", { name: /相关变量.*4 项/ });
 		await expect(toggle).toHaveAttribute("aria-expanded", "false");

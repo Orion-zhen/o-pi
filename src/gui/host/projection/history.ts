@@ -1,5 +1,5 @@
 import { sessionEntryToContextMessages, type SessionEntry, type SessionManager } from "@earendil-works/pi-coding-agent";
-import { PRUNE_STATE, parsePruneState } from "../../../harness/prune/prune.ts";
+import { readPruneEntry } from "../../../harness/prune/prune.ts";
 import type { GuiEntry, GuiNestedCalls } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
 import { restoreNestedMutations } from "./nested-mutations.ts";
@@ -38,7 +38,7 @@ export class GuiHistory {
 			const label = manager.getLabel(entry.id);
 			let value = this.cache.get(entry);
 			if (!value) {
-				const pruned = entry.type === "custom" && entry.customType === PRUNE_STATE ? parsePruneState(entry.data) : undefined;
+				const pruned = readPruneEntry(entry);
 				value = { id: entry.id, parentId: entry.parentId, type: entry.type, timestamp: entry.timestamp, label,
 					messages: sessionEntryToContextMessages(entry).map((message) => {
 						const projected = this.payloads.message(message);

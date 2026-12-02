@@ -1,4 +1,5 @@
 import type { Worker } from "node:worker_threads";
+import { createTypeScriptWorker } from "./typescript-worker.ts";
 
 export class WorkerTaskAbortedError extends Error {
 	constructor() {
@@ -7,184 +8,106 @@ export class WorkerTaskAbortedError extends Error {
 	}
 }
 
-export type WorkerTaskResponse<TResult> =
-	| { readonly id: number; readonly result: TResult }
-	| { readonly id: number; readonly error: string };
+export type WorkerTaskResponse<TResult> = { readonly result: TResult } | { readonly error: string };
 
-export interface WorkerTaskRequest<TRequest> {
-	readonly id: number;
-	readonly request: TRequest;
-}
-
-interface WorkerTaskPoolOptions {
-	workerLimit: number;
-	createWorker: () => Worker;
-	workerName: string;
-}
-
-interface WorkerTask<TRequest, TResult> {
-	id: number;
+interface Task<TRequest, TResult> {
 	request: TRequest;
-	resolve(result: TResult): void;
-	reject(error: Error): void;
-	signal?: AbortSignal;
-	onAbort?: () => void;
-	settled: boolean;
+	signal: AbortSignal;
+	abort(): void;
+	resolve(value: TResult): void;
+	reject(error: unknown): void;
 }
 
-interface WorkerSlot<TRequest, TResult> {
-	worker: Worker;
-	task?: WorkerTask<TRequest, TResult>;
-	stopping: boolean;
-}
-
-/** 有界 worker 任务生命周期：队列、request ID、abort、崩溃、ref/unref 和 dispose。 */
 export class WorkerTaskPool<TRequest, TResult> {
-	private readonly queue = new Map<number, WorkerTask<TRequest, TResult>>();
-	private readonly slots = new Set<WorkerSlot<TRequest, TResult>>();
-	private nextTaskId = 1;
-	private disposed = false;
+	private readonly queue = new Set<Task<TRequest, TResult>>();
+	// 每个线程同时只执行一个任务。空闲时保留在表中，终止前移除。
+	private readonly workers = new Map<Worker, Task<TRequest, TResult> | undefined>();
 
-	constructor(private readonly options: WorkerTaskPoolOptions) {
-		if (!Number.isInteger(options.workerLimit) || options.workerLimit < 1) throw new Error("workerLimit must be positive");
-	}
+	constructor(private readonly entry: URL, private readonly limit: number) {}
 
-	run(request: TRequest, signal?: AbortSignal): Promise<TResult> {
-		if (this.disposed) return Promise.reject(new Error(`${this.options.workerName} pool is disposed`));
+	run(request: TRequest, signal: AbortSignal): Promise<TResult> {
+		if (signal.aborted) return Promise.reject(new WorkerTaskAbortedError());
 		return new Promise((resolve, reject) => {
-			const task: WorkerTask<TRequest, TResult> = {
-				id: this.nextTaskId,
-				request,
-				resolve,
-				reject,
-				...(signal !== undefined ? { signal } : {}),
-				settled: false,
+			const onAbort = () => task.abort();
+			const task: Task<TRequest, TResult> = {
+				request, signal,
+				abort: () => {
+					this.queue.delete(task);
+					task.reject(new WorkerTaskAbortedError());
+				},
+				resolve: value => { signal.removeEventListener("abort", onAbort); resolve(value); },
+				reject: error => { signal.removeEventListener("abort", onAbort); reject(error); },
 			};
-			this.nextTaskId += 1;
-			if (signal?.aborted) {
-				task.settled = true;
-				reject(new WorkerTaskAbortedError());
-				return;
-			}
-			if (signal !== undefined) {
-				task.onAbort = () => this.abortTask(task);
-				signal.addEventListener("abort", task.onAbort, { once: true });
-			}
-			this.queue.set(task.id, task);
+			signal.addEventListener("abort", onAbort);
+			this.queue.add(task);
 			this.dispatch();
 		});
 	}
 
 	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
-		for (const task of this.queue.values()) this.rejectTask(task, new WorkerTaskAbortedError());
-		this.queue.clear();
-		for (const slot of this.slots) {
-			if (slot.task !== undefined) this.rejectTask(slot.task, new WorkerTaskAbortedError());
-			slot.stopping = true;
-			void slot.worker.terminate();
-		}
-		this.slots.clear();
+		for (const task of this.queue) task.abort();
+		for (const worker of this.workers.keys()) this.retire(worker, new WorkerTaskAbortedError());
 	}
 
 	private dispatch(): void {
-		if (this.disposed) return;
-		let idleWorkers = Array.from(this.slots).filter((slot) => slot.task === undefined && !slot.stopping).length;
-		while (this.slots.size < this.options.workerLimit && idleWorkers < this.queue.size) {
-			try {
-				this.spawnWorker();
-				idleWorkers += 1;
-			} catch (error) {
-				const task = this.dequeue();
-				if (task !== undefined) this.rejectTask(task, error instanceof Error ? error : new Error(String(error)));
+		for (const task of this.queue) {
+			// 同一信号的其他取消监听器可能还未执行。
+			if (task.signal.aborted) {
+				task.abort();
+				continue;
 			}
-		}
-		for (const slot of this.slots) {
-			if (slot.task !== undefined || slot.stopping) continue;
-			const task = this.dequeue();
-			if (task === undefined) return;
-			slot.task = task;
-			slot.worker.ref();
+			const idle = this.workers.entries().find(([, active]) => active === undefined)?.[0];
+			if (!idle && this.workers.size >= this.limit) return;
+			this.queue.delete(task);
+			let worker: Worker;
 			try {
-				slot.worker.postMessage({ id: task.id, request: task.request } satisfies WorkerTaskRequest<TRequest>);
+				worker = idle ?? this.spawnWorker();
 			} catch (error) {
-				this.failWorker(slot, error instanceof Error ? error : new Error(String(error)));
+				task.reject(error);
+				continue;
+			}
+			this.workers.set(worker, task);
+			task.abort = () => this.failWorker(worker, new WorkerTaskAbortedError());
+			worker.ref();
+			try {
+				worker.postMessage(task.request);
+			} catch (error) {
+				this.retire(worker, error);
 			}
 		}
 	}
 
-	private dequeue(): WorkerTask<TRequest, TResult> | undefined {
-		const task = this.queue.values().next().value;
-		if (task !== undefined) this.queue.delete(task.id);
-		return task;
-	}
-
-	private spawnWorker(): void {
-		const worker = this.options.createWorker();
-		const slot: WorkerSlot<TRequest, TResult> = { worker, stopping: false };
-		this.slots.add(slot);
-		worker.on("message", (response: WorkerTaskResponse<TResult>) => this.finishTask(slot, response));
-		worker.on("error", (error: Error) => this.failWorker(slot, error));
-		worker.on("exit", (code: number) => {
-			if (!slot.stopping) this.failWorker(slot, new Error(`${this.options.workerName} worker exited with code ${code}`));
+	private spawnWorker(): Worker {
+		const worker = createTypeScriptWorker(this.entry);
+		worker.on("message", (response: WorkerTaskResponse<TResult>) => {
+			const task = this.workers.get(worker);
+			if (!task) return;
+			this.workers.set(worker, undefined);
+			worker.unref();
+			if ("error" in response) task.reject(new Error(response.error));
+			else task.resolve(response.result);
+			this.dispatch();
 		});
-		worker.unref();
+		worker.on("error", (error: Error) => this.failWorker(worker, error));
+		worker.on("exit", (code: number) => {
+			const task = this.workers.get(worker);
+			if (!this.workers.delete(worker)) return;
+			task?.reject(new Error(`${this.entry.pathname} exited with code ${code}`));
+			this.dispatch();
+		});
+		return worker;
 	}
 
-	private finishTask(slot: WorkerSlot<TRequest, TResult>, response: WorkerTaskResponse<TResult>): void {
-		const task = slot.task;
-		if (task === undefined || response.id !== task.id) {
-			this.failWorker(slot, new Error(`${this.options.workerName} worker returned an unexpected task`));
-			return;
-		}
-		delete slot.task;
-		slot.worker.unref();
-		if ("result" in response) this.resolveTask(task, response.result);
-		else this.rejectTask(task, new Error(response.error));
+	private failWorker(worker: Worker, error: Error): void {
+		if (!this.workers.has(worker)) return;
+		this.retire(worker, error);
 		this.dispatch();
 	}
 
-	private failWorker(slot: WorkerSlot<TRequest, TResult>, error: Error): void {
-		if (!this.slots.delete(slot)) return;
-		slot.stopping = true;
-		void slot.worker.terminate();
-		if (slot.task !== undefined) this.rejectTask(slot.task, error);
-		this.dispatch();
-	}
-
-	private abortTask(task: WorkerTask<TRequest, TResult>): void {
-		if (task.settled) return;
-		if (this.queue.delete(task.id)) {
-			this.rejectTask(task, new WorkerTaskAbortedError());
-			return;
-		}
-		const slot = Array.from(this.slots).find((candidate) => candidate.task === task);
-		if (slot === undefined) return;
-		this.slots.delete(slot);
-		slot.stopping = true;
-		delete slot.task;
-		this.rejectTask(task, new WorkerTaskAbortedError());
-		void slot.worker.terminate();
-		this.dispatch();
-	}
-
-	private resolveTask(task: WorkerTask<TRequest, TResult>, result: TResult): void {
-		if (task.settled) return;
-		task.settled = true;
-		this.removeAbortListener(task);
-		task.resolve(result);
-	}
-
-	private rejectTask(task: WorkerTask<TRequest, TResult>, error: Error): void {
-		if (task.settled) return;
-		task.settled = true;
-		this.removeAbortListener(task);
-		task.reject(error);
-	}
-
-	private removeAbortListener(task: WorkerTask<TRequest, TResult>): void {
-		if (task.signal !== undefined && task.onAbort !== undefined) task.signal.removeEventListener("abort", task.onAbort);
-		delete task.onAbort;
+	private retire(worker: Worker, error: unknown): void {
+		const task = this.workers.get(worker);
+		this.workers.delete(worker);
+		task?.reject(error);
+		void worker.terminate();
 	}
 }

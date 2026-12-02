@@ -1,4 +1,4 @@
-import { telemetryRunsDirectory, telemetryReportDirectory } from "../../storage/paths.ts";
+import { telemetryReportDirectory } from "../../storage/paths.ts";
 import path from "node:path";
 
 import type { TelemetryReport, TelemetryReportQuery } from "./types.ts";
@@ -6,7 +6,6 @@ import type { TelemetryReport, TelemetryReportQuery } from "./types.ts";
 export interface GenerateTelemetryReportOptions {
 	inputDirectory?: string;
 	outputDirectory?: string;
-	generatedAt?: string;
 	query?: TelemetryReportQuery;
 }
 
@@ -16,31 +15,20 @@ export interface GenerateTelemetryReportResult {
 }
 
 export async function generateTelemetryReport(options: GenerateTelemetryReportOptions = {}): Promise<GenerateTelemetryReportResult> {
-	const usesDefaultInput = options.inputDirectory === undefined;
-	const inputDirectory = path.resolve(options.inputDirectory ?? telemetryRunsDirectory());
+	const query = { ...options.query };
+	if (query.from !== undefined) query.from = normalizeTimestamp(query.from, "--from");
+	if (query.to !== undefined) query.to = normalizeTimestamp(query.to, "--to");
 	const outputDirectory = path.resolve(options.outputDirectory ?? telemetryReportDirectory());
-	const [{ mkdir, stat, writeFile }, { readTelemetryDirectory }, { aggregateTelemetry }, { renderTelemetryHtml }] = await Promise.all([
+	const [{ mkdir, writeFile }, { readTelemetryDirectory }, { aggregateTelemetry }, { renderTelemetryHtml }] = await Promise.all([
 		import("node:fs/promises"),
 		import("./read.ts"),
 		import("./aggregate.ts"),
 		import("./html.ts"),
 	]);
-	let defaultInputMissing = false;
-	if (usesDefaultInput) {
-		try {
-			await stat(inputDirectory);
-		} catch (error) {
-			if (!isMissingPath(error)) throw error;
-			defaultInputMissing = true;
-		}
-	}
-	const input = defaultInputMissing
-		? { records: [], invalid_lines: 0, files: [] }
-		: await readTelemetryDirectory(inputDirectory);
+	const input = await readTelemetryDirectory(options.inputDirectory);
 	const report = aggregateTelemetry(input.records, {
-		generatedAt: normalizeTimestamp(options.generatedAt),
-		query: options.query ?? {},
-		inputFiles: input.files.map((file) => path.relative(inputDirectory, file).replace(/\\/gu, "/")),
+		query,
+		inputFiles: input.files,
 		invalidLines: input.invalid_lines,
 	});
 	await mkdir(outputDirectory, { recursive: true, mode: 0o700 });
@@ -49,13 +37,8 @@ export async function generateTelemetryReport(options: GenerateTelemetryReportOp
 	return { report, output_directory: outputDirectory };
 }
 
-function normalizeTimestamp(value: string | undefined): string {
-	if (value === undefined) return new Date().toISOString();
+function normalizeTimestamp(value: string, name: string): string {
 	const timestamp = new Date(value);
-	if (!Number.isFinite(timestamp.getTime())) throw new Error("generatedAt must be a valid timestamp.");
+	if (!Number.isFinite(timestamp.getTime())) throw new Error(`${name} must be a valid timestamp.`);
 	return timestamp.toISOString();
-}
-
-function isMissingPath(error: unknown): boolean {
-	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

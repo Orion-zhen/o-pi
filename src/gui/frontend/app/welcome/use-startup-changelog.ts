@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GlobalQuery, GuiChangelog, Query } from "../../../shared/protocol/queries.ts";
-import type { GuiConnection } from "../../../shared/protocol/connection.ts";
+import type { GlobalSend } from "@/connection/connection.ts";
 import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
 import { hasContextMessages } from "@/features/chat/transcript/transcript-location.ts";
 
 export function useStartupChangelog(connected: boolean, snapshot: GuiSnapshot | null, selectedId: string | null,
-	query: Query<GlobalQuery>, send: GuiConnection["send"], onError: (message: string) => void) {
+	query: Query<GlobalQuery>, send: GlobalSend, onError: (message: string) => void) {
 	const started = useRef(false);
 	const displayed = useRef(false);
 	const selected = useRef(selectedId);
 	selected.current = selectedId;
 	const [notice, setNotice] = useState<{ sessionId: string; value: GuiChangelog }>();
 	const finish = useCallback((shown: boolean) => {
-		void send({ action: "startupChangelog", shown }, null).catch((error: unknown) => onError(String(error)));
+		void send({ action: "startupChangelog", shown }).catch((error: unknown) => onError(String(error)));
 	}, [send, onError]);
 
 	useEffect(() => {

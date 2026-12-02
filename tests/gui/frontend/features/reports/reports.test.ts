@@ -39,7 +39,7 @@ describe("报告数据呈现", () => {
 	});
 
 	it("重置卡缺少 ID 时只展示，已过期或已消费时禁用按钮", () => {
-		const value = { ...usageReport, providers: usageReport.providers.map((provider) => provider.id === "openai-codex" && provider.status === "ok" && provider.kind === "plan" ? {
+		const value = { ...usageReport, providers: usageReport.providers.map((provider) => provider.id === "openai-codex" && provider.kind === "plan" ? {
 			...provider, resetCredits: { availableCount: 1, credits: [
 				{ id: "available", status: "available", grantedAt: "2025-12-01T00:00:00Z", expiresAt: undefined },
 				{ id: undefined, status: "available", grantedAt: "2025-12-01T00:00:00Z", expiresAt: undefined },
@@ -71,7 +71,7 @@ describe("报告数据呈现", () => {
 
 	it("按返回币种显示多份余额，余额不足保留已连接状态", () => {
 		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: { ...usageReport, providers: [{
-			id: "deepseek", name: "DeepSeek", status: "ok", kind: "balance", isAvailable: false, balances: [
+			id: "deepseek", name: "DeepSeek", kind: "balance", isAvailable: false, balances: [
 				{ currency: "CNY", total: "0.00", granted: "0.00", toppedUp: "0.00" },
 				{ currency: "USD", total: "-0.00001", granted: "0", toppedUp: "-0.00001" },
 			],

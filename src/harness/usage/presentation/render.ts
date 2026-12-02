@@ -6,7 +6,7 @@ import type {
 	UsageSnapshot,
 	UsageWindow,
 } from "../types.ts";
-import { visibleTextWidth, wrapPresentationText } from "./text-layout.ts";
+import { visibleTextWidth, wrapPlainLine } from "./text-layout.ts";
 
 const WIDE_MIN_WIDTH = 80;
 const BAR_WIDTH = 20;
@@ -20,7 +20,8 @@ export interface UsageRenderOptions {
 }
 
 /** 渲染套餐剩余额度、重置卡和 API 余额。 */
-export function renderUsage(snapshot: UsageSnapshot, width: number, options: UsageRenderOptions = {}): string[] {
+export function renderUsage(snapshot: UsageSnapshot | "aborted", width: number, options: UsageRenderOptions = {}): string[] {
+	if (snapshot === "aborted") return ["Usage · Request cancelled", "", "The usage request was cancelled.", "", "Esc / Enter / q to close"];
 	const lines = [
 		`Usage · Queried ${formatDateTime(snapshot.generatedAt, snapshot.timeZone)}`,
 		`Timezone: ${snapshot.timeZone}`,
@@ -36,12 +37,12 @@ export function renderUsage(snapshot: UsageSnapshot, width: number, options: Usa
 		}
 	}
 	lines.push("", "Esc / Enter / q to close");
-	return lines.flatMap((line) => wrapPresentationText(line, width));
+	return lines;
 }
 
-export function renderUsageCancelled(width: number): string[] {
-	return ["Usage · Request cancelled", "", "The usage request was cancelled.", "", "Esc / Enter / q to close"]
-		.flatMap((line) => wrapPresentationText(line, width));
+export function renderUsageNotification(result: UsageSnapshot | "aborted"): string {
+	const width = 96;
+	return renderUsage(result, width).flatMap(line => wrapPlainLine(line, width)).join("\n");
 }
 
 function renderProvider(
@@ -50,7 +51,7 @@ function renderProvider(
 	width: number,
 	formatHeading: (heading: string) => string,
 ): string[] {
-	if (provider.status === "error") {
+	if (provider.kind === "error") {
 		return joinBlocks([[formatHeading(`${provider.name} · Request failed`)], [formatProviderError(provider.error)]]);
 	}
 
@@ -87,7 +88,7 @@ function renderResetCredits(resetCredits: UsageResetCredits, snapshot: UsageSnap
 
 function renderWideResetCredits(credits: UsageResetCredit[], snapshot: UsageSnapshot, width: number): string[] {
 	const fixedWidth = INDEX_WIDTH + STATE_WIDTH + TIME_WIDTH + TIME_WIDTH + visibleTextWidth(TABLE_GAP) * 4;
-	const detailsWidth = Math.max(visibleTextWidth("Expiry distance"), width - fixedWidth);
+	const detailsWidth = width - fixedWidth;
 	const lines = [
 		[padEnd("#", INDEX_WIDTH), padEnd("Status", STATE_WIDTH), padEnd("Granted", TIME_WIDTH), padEnd("Expires", TIME_WIDTH), "Expiry distance"].join(TABLE_GAP),
 		["-".repeat(INDEX_WIDTH), "-".repeat(STATE_WIDTH), "-".repeat(TIME_WIDTH), "-".repeat(TIME_WIDTH), "-".repeat(detailsWidth)].join(TABLE_GAP),
@@ -145,20 +146,18 @@ function identity(value: string): string {
 
 function renderWindow(window: UsageWindow, snapshot: UsageSnapshot): string {
 	const used = window.usedPercent;
-	const remaining = used === undefined ? undefined : 100 - used;
-	const bar = renderProgress(remaining);
 	const duration = window.windowDurationMins === undefined ? "window unknown" : formatWindowDuration(window.windowDurationMins);
 	const reset = window.resetsAt === undefined
 		? "unknown"
 		: `${formatDateTime(window.resetsAt, snapshot.timeZone)} (${formatUntil(window.resetsAt, snapshot.generatedAt)})`;
-	if (used === undefined || remaining === undefined) {
-		return `${window.label} ${bar} usage unavailable · ${duration} · resets ${reset}`;
+	if (used === undefined) {
+		return `${window.label} [${"-".repeat(BAR_WIDTH)}] usage unavailable · ${duration} · resets ${reset}`;
 	}
-	return `${window.label} ${bar} ${formatPercent(remaining)}% remaining · ${formatPercent(used)}% used · ${duration} · resets ${reset}`;
+	const remaining = 100 - used;
+	return `${window.label} ${renderProgress(remaining)} ${formatPercent(remaining)}% remaining · ${formatPercent(used)}% used · ${duration} · resets ${reset}`;
 }
 
-function renderProgress(percent: number | undefined): string {
-	if (percent === undefined) return `[${"-".repeat(BAR_WIDTH)}]`;
+function renderProgress(percent: number): string {
 	const filled = Math.round((percent / 100) * BAR_WIDTH);
 	return `[${"#".repeat(filled)}${"-".repeat(BAR_WIDTH - filled)}]`;
 }
@@ -205,14 +204,8 @@ function formatDuration(milliseconds: number): string {
 }
 
 function formatUntil(dateTimestamp: string, nowTimestamp: string): string {
-	const minutes = Math.max(0, Math.floor((Date.parse(dateTimestamp) - Date.parse(nowTimestamp)) / 60_000));
-	if (minutes < 1) return "now";
-	const days = Math.floor(minutes / 1440);
-	const hours = Math.floor((minutes % 1440) / 60);
-	const mins = minutes % 60;
-	if (days > 0) return hours > 0 ? `in ${days}d ${hours}h` : `in ${days}d`;
-	if (hours > 0) return mins > 0 ? `in ${hours}h ${mins}m` : `in ${hours}h`;
-	return `in ${mins}m`;
+	const delta = Date.parse(dateTimestamp) - Date.parse(nowTimestamp);
+	return delta < 60_000 ? "now" : `in ${formatDuration(delta)}`;
 }
 
 function formatWindowDuration(minutes: number): string {

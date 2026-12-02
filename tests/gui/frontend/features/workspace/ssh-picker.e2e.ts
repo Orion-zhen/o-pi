@@ -108,7 +108,7 @@ test("SSH 分组只切换列表，连接后显示主机并读取远端文件", a
 		const popover = page.locator(".workspace-options");
 		await popover.getByText("远程", { exact: true }).click();
 		await expect(picker).toHaveAttribute("aria-description", cwd);
-		await popover.getByRole("button", { name: "连接 SSH 工作区…" }).click();
+		await popover.getByRole("button", { name: "连接远程工作区", exact: true }).click();
 		const host = popover.getByRole("textbox", { name: "主机名" });
 		const remotePath = popover.getByRole("textbox", { name: "远端路径" });
 		const connect = popover.getByRole("button", { name: "连接", exact: true });
@@ -129,7 +129,8 @@ test("SSH 分组只切换列表，连接后显示主机并读取远端文件", a
 		await openSidebar();
 		await expect(picker).toContainText(`fixture:${path.basename(sshd.root)}`);
 		await picker.click();
-		await expect(popover.getByRole("group", { name: "fixture", exact: true }).getByRole("option")).toHaveText(sshd.root);
+		const selected = popover.getByRole("group", { name: "SSH fixture", exact: true }).getByRole("option", { selected: true });
+		await expect(selected).toHaveText(sshd.root);
 		await popover.getByText("本机", { exact: true }).click();
 		await expect(popover.getByRole("option", { name: cwd })).toBeVisible();
 		await page.keyboard.press("Escape");

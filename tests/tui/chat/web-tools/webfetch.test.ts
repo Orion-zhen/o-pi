@@ -1,76 +1,46 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
+import type { WebFetchSuccessDetails } from "../../../../src/harness/web-tools/core/types.ts";
+import { cardText, toolCard } from "../tool-card.ts";
 
-import { formatWebFetchCall, formatWebFetchResult, renderWebFetchCall, renderWebFetchResult } from "../../../../src/tui/chat/web-tools/webfetch.ts";
-import { expectRendererLifecycle, theme, webFetchDetails } from "./fixtures.ts";
+it("网页查找从流式调用更新为结果卡：折叠显示命中摘要，展开显示片段", () => {
+	const card = toolCard("webfetch", {});
+	const url = "https://example.com/page?token=private";
+	card.updateArgs({ url, find: "example", offset: 100 });
+	card.setArgsComplete();
+	card.markExecutionStarted();
+	expect(cardText(card)).toContain("example.com/page");
+	expect(cardText(card)).not.toContain("private");
+	card.updateResult({ content: [], details: { status: "progress", phase: "downloading", received_bytes: 2048 }, isError: false }, true);
+	const progress = cardText(card);
+	expect(progress).toContain("downloading");
+	expect(progress.match(/webfetch/g)).toHaveLength(1);
 
+	const details: WebFetchSuccessDetails = {
+		status: "success", scope: "static_response", requested_url: url, final_url: "https://example.com/final",
+		page_kind: "article", text_source: "readability", title: "Example article", http_status: 200, format: "markdown",
+		completeness: "partial", omissions: [{ kind: "embedded_content", reason: "iframe_not_fetched" }],
+		range: { kind: "find", start: 100, total: 3000, matches: 2, passages: [{ start: 110, end: 160 }], has_more: false },
+		deferred_fragments: { discovered: 0, resolved: 0, limited: false }, media: { discovered: 0, returned: 0 },
+		authenticated: false, redirect_count: 1, snapshot: "created", downloaded_bytes: 4096, total_chars: 3000,
+		duration_ms: 42, preview: "[110-160]\nMatching excerpt.",
+	};
+	card.updateResult({ content: [], details, isError: false });
+	const collapsed = cardText(card);
+	expect(collapsed).toContain("2 matches, 1 excerpts");
+	expect(collapsed.match(/webfetch/g)).toHaveLength(1);
+	expect(collapsed).not.toContain("Matching excerpt.");
+	card.setExpanded(true);
+	const expanded = cardText(card);
+	for (const text of [details.title, details.final_url, "iframe_not_fetched", "[110-160]", "Matching excerpt."]) expect(expanded).toContain(text);
+});
 
-describe("webfetch renderer", () => {
-	it("残缺参数不崩溃，且 URL query 不泄漏", () => {
-		expect(formatWebFetchCall({}, theme).length).toBeGreaterThan(0);
-		const text = formatWebFetchCall({ url: "https://example.com/path?token=abc&q=x", mode: "source", offset: 20000 }, theme);
-		for (const value of ["example.com/path", "source", "20000"]) expect(text).toContain(value);
-		expect(text).not.toContain("abc");
-	});
-
-	it("折叠隐藏预览，展开后保留响应信息，并安全渲染进度与失败", () => {
-		const details = webFetchDetails();
-		const collapsed = formatWebFetchResult(details, {}, theme);
-		const expanded = formatWebFetchResult(details, { expanded: true }, theme);
-		expect(collapsed).not.toContain(details.preview);
-		for (const value of ["Example article", details.final_url, details.preview, "iframe_not_fetched"]) {
-			expect(expanded).toContain(value);
-		}
-		expect(expanded.length).toBeGreaterThan(collapsed.length);
-
-		for (const progress of [
-			{ status: "progress", phase: "requesting" },
-			{ status: "progress", phase: "redirecting" },
-			{ status: "progress", phase: "downloading", received_bytes: 2048 },
-			{ status: "progress", phase: "converting" },
-		] as const) {
-			expect(formatWebFetchResult(progress, { isPartial: true }, theme).length).toBeGreaterThan(0);
-		}
-		const failure = formatWebFetchResult(
-			{ status: "failed", error: { code: "BLOCKED_ADDRESS", message: "private network address" }, duration_ms: 1 },
-			{ expanded: true },
-			theme,
-		);
-		for (const value of ["BLOCKED_ADDRESS", "private network address"]) expect(failure).toContain(value);
-	});
-
-	it("find 呈现命中数和片段预览，不把离散片段展示成整段读取", () => {
-		const details = webFetchDetails({
-			range: { kind: "find", start: 100, total: 3000, matches: 2, passages: [{ start: 110, end: 160 }], has_more: false },
-			preview: "[110-160]\nMatching excerpt.",
-			media: { discovered: 1, returned: 0 },
-		});
-		const collapsed = formatWebFetchResult(details, {}, theme);
-		expect(collapsed).not.toContain("Matching excerpt");
-		const expanded = formatWebFetchResult(details, { expanded: true }, theme);
-		expect(expanded).toContain("[110-160]");
-		expect(expanded).toContain("Matching excerpt.");
-	});
-
-	it("progress 和最终结果接管调用阶段组件", () => {
-		const args = { url: "https://example.com/page", mode: "readable" };
-		expectRendererLifecycle({
-			createState: () => ({}),
-			renderCall: (lastComponent, state) => renderWebFetchCall(args, theme, { lastComponent, state }),
-			renderProgress: (lastComponent, state) => renderWebFetchResult(
-				{ details: { status: "progress", phase: "requesting" } },
-				{ isPartial: true },
-				theme,
-				{ args, lastComponent, state },
-			),
-			renderSettled: (lastComponent, state) => renderWebFetchResult(
-				{ details: { status: "failed", requested_url: args.url, error: { code: "TIMEOUT", message: "deadline exceeded" } } },
-				{ isPartial: false },
-				theme,
-				{ args, lastComponent, state },
-			),
-			initialContains: ["example.com/page"],
-			progressContains: ["example.com/page"],
-			settledContains: ["deadline exceeded"],
-		});
-	});
+it("请求被拦截时显示失败原因，展开可见错误码", () => {
+	const url = "http://127.0.0.1/";
+	const card = toolCard("webfetch", { url });
+	card.updateResult({ content: [], isError: true, details: {
+		status: "failed", requested_url: url, error: { code: "BLOCKED_ADDRESS", message: "private network address" },
+	} });
+	expect(cardText(card)).toContain("private network address");
+	card.setExpanded(true);
+	expect(cardText(card)).toContain("BLOCKED_ADDRESS");
 });

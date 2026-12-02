@@ -43,7 +43,7 @@ function savePlan(drafts: Iterable<RegisteredDraft>): Write[] | null {
 	return writes.length ? writes : null;
 }
 
-export function useSettingsCoordinator(onDirty: (dirty: boolean) => void) {
+export function useSettingsCoordinator() {
 	const [drafts, setDrafts] = useState(new Map<string, RegisteredDraft>());
 	const active = useRef(true);
 	useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -68,7 +68,6 @@ export function useSettingsCoordinator(onDirty: (dirty: boolean) => void) {
 	const dirty = [...drafts.values()].filter((draft) => draft.state !== "clean");
 	const dirtyPages = new Set(dirty.flatMap((draft) => draft.categories));
 	const saving = operation.pending;
-	useEffect(() => { onDirty(dirty.length > 0 || saving); }, [dirty.length, saving, onDirty]);
 	const blocked = dirty.length === 0 || dirty.some((draft) => draft.blocked || draft.state === "invalid");
 	const save = () => { const writes = savePlan(drafts.values()); if (writes) operation.run(writes); };
 	const discard = () => operation.reset(() => {
@@ -77,5 +76,5 @@ export function useSettingsCoordinator(onDirty: (dirty: boolean) => void) {
 	const result = operation.state;
 	const error = result.state === "succeeded" && result.value.length ? `未保存：${result.value.join("、")}` : operation.error;
 	const status = result.state === "succeeded" && !result.value.length ? "已保存" : "";
-	return { setDraft, saving, dirtyPages, blocked, status, error, save, discard };
+	return { setDraft, saving, dirty: dirty.length > 0 || saving, dirtyPages, blocked, status, error, save, discard };
 }

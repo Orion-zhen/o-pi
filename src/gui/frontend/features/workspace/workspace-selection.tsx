@@ -1,24 +1,25 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { resize } from "motion";
 import { AnimatePresence, motion } from "motion/react";
-import { FolderOpen, Search } from "lucide-react";
+import { ChevronsRightLeftOffset, FolderOpen, Search } from "lucide-react";
 import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { DesktopBridge } from "../../../shared/protocol/desktop.ts";
 import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
-import { formatRemoteLocation, isRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
+import type { RemoteProtocol } from "../../../../harness/remote-workspaces/connections/registry.ts";
+import { isRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import type { SessionActivity } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import { Input } from "@/ui/input.tsx";
-import { Crossfade } from "@/ui/motion/animated.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
-import { settle } from "@/ui/motion/transitions.ts";
+import { Fade } from "@/ui/motion/animated.tsx";
+import { dismiss, fade, panelSlide, settle } from "@/ui/motion/transitions.ts";
 import { Popover, PopoverContent } from "@/ui/popover.tsx";
 import { SearchInput } from "@/ui/search-input.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
 import { DirectoryBrowser } from "./directory-browser.tsx";
+import { RemoteWorkspaceForm } from "./remote-workspace-form.tsx";
 import { WorkspaceOptionsList } from "./workspace-options-list.tsx";
 import "./workspace-picker.css";
 
@@ -27,6 +28,7 @@ export interface WorkspaceSelectionView {
 	activity: SessionActivity[];
 	workspaceRoot: string;
 	workspaces: GuiWorkspaceInfo[];
+	remoteProtocols: RemoteProtocol[];
 	globalSend: GlobalSend;
 	connected: boolean;
 	globalQuery: Query<GlobalQuery>;
@@ -87,37 +89,32 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 	gui: WorkspaceSelectionView; restore: boolean; search: Ref<HTMLInputElement>; disabled: boolean; pending: boolean;
 	select(path: string): void; remove(path: string): void; reset(): void; browse(): void;
 }) {
-	const [page, setPage] = useState<"local" | "remote" | "form">(() => isRemoteLocation(gui.cwd) ? "remote" : "local");
+	const [page, setPage] = useState<"local" | "remote">(() => isRemoteLocation(gui.cwd) ? "remote" : "local");
 	const [filter, setFilter] = useState("");
-	return <>
-		<ToggleGroup type="single" size="sm" value={page === "local" ? "local" : "remote"} aria-label="工作区位置" disabled={disabled}
+	const [protocol, setProtocol] = useState<RemoteProtocol>();
+	const addButton = useRef<HTMLButtonElement>(null);
+	const firstProtocol = gui.remoteProtocols[0];
+	return <div className="workspace-menu-pages"><motion.div className="workspace-menu-list" inert={!!protocol} aria-hidden={!!protocol} initial={false}
+		animate={protocol ? panelSlide.before : panelSlide.center}
+		transition={protocol ? dismiss : fade.transition}>
+		<ToggleGroup type="single" size="sm" value={page} aria-label="工作区位置" disabled={disabled}
 			onValueChange={value => { if (value === "local" || value === "remote") { setPage(value); setFilter(""); reset(); } }}>
 			<ToggleGroupItem value="local">本机</ToggleGroupItem><ToggleGroupItem value="remote">远程</ToggleGroupItem>
 		</ToggleGroup>
-		<TransitionPanel activeIndex={page === "local" ? 0 : page === "remote" ? 1 : 2}>
-			{page === "form" ? <SshForm disabled={disabled} pending={pending} connect={select} /> : <>
-				<SearchInput ref={search} icon={Search} aria-label="筛选工作区" placeholder="筛选工作区" value={filter} onValueChange={setFilter} />
-				<WorkspaceOptionsList cwd={gui.cwd} workspaceRoot={gui.workspaceRoot} workspaces={gui.workspaces} activity={gui.activity}
-					filter={filter} remote={page === "remote"} restore={restore} disabled={disabled} select={select} remove={remove} />
-				<Button variant="outline" disabled={disabled} onClick={page === "remote" ? () => setPage("form") : browse}>
-					<FolderOpen />{page === "remote" ? "连接 SSH 工作区…" : "打开文件夹…"}
-				</Button>
-			</>}
+		<TransitionPanel activeIndex={page === "local" ? 0 : 1}>
+			<SearchInput ref={search} icon={Search} aria-label="筛选工作区" placeholder="筛选工作区" value={filter} onValueChange={setFilter} />
+			<WorkspaceOptionsList cwd={gui.cwd} workspaceRoot={gui.workspaceRoot} workspaces={gui.workspaces} activity={gui.activity}
+				filter={filter} remote={page === "remote"} restore={restore} disabled={disabled} select={select} remove={remove} />
+			{page === "local" ? <Button variant="outline" disabled={disabled} onClick={browse}><FolderOpen />打开文件夹</Button>
+				: firstProtocol && <Button ref={addButton} variant="outline" disabled={disabled}
+					onClick={() => { reset(); setProtocol(firstProtocol); }}><ChevronsRightLeftOffset />连接远程工作区</Button>}
 		</TransitionPanel>
-	</>;
-}
-
-function SshForm({ disabled, pending, connect }: { disabled: boolean; pending: boolean; connect(path: string): void }) {
-	const [host, setHost] = useState("");
-	const [path, setPath] = useState("");
-	const label = pending ? "正在连接…" : "连接";
-	return <form className="workspace-ssh-form grid gap-2" onSubmit={event => { event.preventDefault(); connect(formatRemoteLocation({ protocol: "ssh", authority: host, path })); }}>
-		<label className="grid gap-1 text-sm">主机名
-			<Input autoFocus required placeholder="devbox" pattern={String.raw`\w[\w.\-]*`} value={host} onChange={event => setHost(event.target.value)} />
-		</label>
-		<label className="grid gap-1 text-sm">远端路径
-			<Input placeholder="~/repo/o-pi" value={path} onChange={event => setPath(event.target.value)} />
-		</label>
-		<Button type="submit" disabled={disabled || !host}><Crossfade value={label}>{label}</Crossfade></Button>
-	</form>;
+	</motion.div><AnimatePresence initial={false} mode="popLayout">{protocol &&
+		<Fade key="connect" className="grid gap-3" initial={panelSlide.after} animate={panelSlide.center} exit={{ ...panelSlide.after, transition: dismiss }}>
+			<RemoteWorkspaceForm protocol={protocol} protocols={gui.remoteProtocols} disabled={disabled} pending={pending}
+				change={value => { reset(); setProtocol(value); }} connect={select} back={() => {
+					reset(); setProtocol(undefined);
+					requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
+				}} />
+		</Fade>}</AnimatePresence></div>;
 }

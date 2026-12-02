@@ -6,7 +6,7 @@ import { failureFields, projectFileInput } from "./common.ts";
 
 export const lsTelemetry = {
 	input: projectFileInput<LsParams>(["path"], "directory"),
-	result(_params, details) {
+	result(details) {
 		if (isFailed(details)) return { fields: failureFields(details) };
 		return {
 			fields: fields({

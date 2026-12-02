@@ -16,8 +16,9 @@ export async function parsePowerShell(input: AnalysisInput, signal?: AbortSignal
 	let tree = await parseWithPathRecovery(code, signal);
 	try {
 		if (!tree || tree.root.hasError || code.includes("\0")) {
-			if (input.kind === "final-script" && tree?.root.hasError && await hasDefiniteSyntaxError(tree, code, signal)) return { kind: "invalid-script" };
-			const reason = tree?.root.hasError ? syntaxFailure(tree) : "PowerShell input could not be parsed.";
+			const error = tree?.root.hasError ? firstSyntaxError(tree) : undefined;
+			if (input.kind === "final-script" && error && await hasDefiniteSyntaxError(error, code, signal)) return { kind: "invalid-script" };
+			const reason = error ? `Syntax not recognized at line ${error.startPosition.row + 1}, column ${error.startPosition.column + 1}.` : "PowerShell input could not be parsed.";
 			return { kind: "opaque", reason: input.depth ? `Nested PowerShell: ${reason}` : reason,
 				...(tree?.root.hasError && input.kind !== "redirect" && { commands: partialCmdInputs(tree, code) }) };
 		}
@@ -76,21 +77,20 @@ function isCommandOperand(variable: SyntaxNode): boolean {
 }
 
 /** 只确认源码和错误节点共同证明的语法错误。恢复节点本身不能证明 PowerShell 会拒绝脚本。 */
-async function hasDefiniteSyntaxError(tree: SyntaxTreeDocument, code: string, signal?: AbortSignal): Promise<boolean> {
-	const error = tree.root.isError ? tree.root : tree.root.lastNamedChild;
-	if (!error?.isError || /[^ \t\r\n]/u.test(code.slice(error.endIndex))) return false;
+async function hasDefiniteSyntaxError(error: SyntaxNode, code: string, signal?: AbortSignal): Promise<boolean> {
+	if (!error.isError) return false;
 	const prefix = code.slice(0, error.startIndex);
 	// using module 等指令涉及解析期加载，不据此证明整段没有副作用。
 	if (/\busing\b/iu.test(prefix)) return false;
 	// 前文只含普通词和语句分隔符，不可能把末尾的括号当作字符串、注释或停止解析后的数据。
-	if (!/[^\w$.:/; \t\r\n-]/u.test(prefix)) {
+	if (!/[^\w$.:/; \t\r\n-]/u.test(prefix) && !/[^ \t\r\n]/u.test(code.slice(error.endIndex))) {
 		if (error.text === ")" || error.text === "}") return true;
 		if (/^if\s*\(\s*$/iu.test(error.text) && /(?:^|[;\n])[ \t]*$/u.test(prefix)) return true;
 	}
-	// 参数中的 { 开始脚本块。grammar 可能把它吃进前一个裸词，直到 } 才报错。
-	if (error.firstChild?.type !== "}" || !/^[\w./ \t-]*\{[a-z][\w-]*(?:,[\w-]+)+$/iu.test(prefix)
-		|| !/^\}[\w./ \t-]*$/u.test(error.text)) return false;
-	const body = prefix.slice(prefix.indexOf("{") + 1);
+	// 首组路径的 } 可能只标出局部错误。用源码检查后续参数，用第一组的内容确认缺少参数。
+	if (error.firstChild?.type !== "}" || !/^\}(?:[\w./ \t-]|\{[\w-]+(?:,[\w-]+)+\})*$/u.test(code.slice(error.startIndex).trimEnd())) return false;
+	const body = /^[\w./ \t-]*\{([a-z][\w-]*(?:,[\w-]+)+)$/iu.exec(prefix)?.[1];
+	if (!body) return false;
 	const block = await parseSyntaxTree("powershell", body, signal);
 	if (!block) return false;
 	try {
@@ -103,7 +103,7 @@ async function hasDefiniteSyntaxError(tree: SyntaxTreeDocument, code: string, si
 	} finally { block.dispose(); }
 }
 
-function syntaxFailure(tree: SyntaxTreeDocument): string {
+function firstSyntaxError(tree: SyntaxTreeDocument): SyntaxNode {
 	let node = tree.root;
 	while (!node.isError && !node.isMissing) {
 		tree.check();
@@ -111,5 +111,5 @@ function syntaxFailure(tree: SyntaxTreeDocument): string {
 		if (!next) break;
 		node = next;
 	}
-	return `Syntax not recognized at line ${node.startPosition.row + 1}, column ${node.startPosition.column + 1}.`;
+	return node;
 }

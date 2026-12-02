@@ -8,6 +8,7 @@ import type { ModelRequest, ModelResponse } from "../../../cli/model-server.ts";
 import { deferred } from "../../../helpers/async.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 import { readSnapshot } from "../read-snapshot.ts";
+import { dispatchCurrent } from "../current-session.ts";
 
 export function autoTitleTests(context: () => {
 	host: GuiClient; cwd: string; agentDir: string; requests: ModelRequest[];
@@ -18,14 +19,14 @@ export function autoTitleTests(context: () => {
 			const { host, cwd, agentDir } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "原标题" });
 			if (loaded) {
-				await host.dispatch({ action: "openSession", path: file });
-				await host.dispatch({ action: "new" });
+				await host.dispatch({ action: "openSession", path: file }, null);
+				await dispatchCurrent(host, { action: "new" });
 			}
 			const current = host.selected;
-			await host.dispatch({ action: "autoTitleSession", path: file });
+			await host.dispatch({ action: "autoTitleSession", path: file }, null);
 			expect(host.selected).toBe(current);
 			expect(SessionManager.open(file).getSessionName()).toBe("检查文件并写入结果");
-			await host.dispatch({ action: "openSession", path: file });
+			await host.dispatch({ action: "openSession", path: file }, null);
 			expect(readSnapshot(host).name).toBe("检查文件并写入结果");
 			expect(readSnapshot(host).titleGeneration).toBe("complete");
 		});
@@ -33,11 +34,12 @@ export function autoTitleTests(context: () => {
 		it("工具对话取最近五条正文，使用切换后的模型且不修改对话", async () => {
 			const { host, requests } = context();
 			for (const text of ["第一轮", "第二轮", "第三轮"]) {
-				await host.dispatch({ action: "prompt", text, images: [], files: [], behavior: "followUp" });
+				await dispatchCurrent(host, { action: "prompt", text, images: [], files: [], behavior: "followUp" });
 			}
-			await host.dispatch({ action: "model", provider: "gui-fixture", id: "second" });
+			await dispatchCurrent(host, { action: "model", provider: "gui-fixture", id: "second" });
 			const before = readSnapshot(host);
-			await host.dispatch({ action: "autoTitleSession", path: host.selected?.file });
+			if (!host.selected) throw new Error("缺少待命名会话");
+			await host.dispatch({ action: "autoTitleSession", path: host.selected.file }, null);
 			expect(requests.at(-1)).toMatchObject({ model: "second", messages: [
 				{ role: "system" },
 				{ role: "user", content: "<transcript>\nAssistant:\nGUI completed\n\nUser:\n第二轮\n\nAssistant:\nGUI completed\n\nUser:\n第三轮\n\nAssistant:\nGUI completed\n</transcript>" },
@@ -48,15 +50,16 @@ export function autoTitleTests(context: () => {
 		it("导航回旧分支后按配置截取正文，不包含另一分支", async () => {
 			const { host, agentDir, requests } = context();
 			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"max_messages":2}');
-			await host.dispatch({ action: "reload" });
-			await host.dispatch({ action: "prompt", text: "较早的请求", images: [], files: [], behavior: "followUp" });
-			await host.dispatch({ action: "prompt", text: "分支前的请求", images: [], files: [], behavior: "followUp" });
-			const leaf = host.runtime.session.sessionManager.getLeafId();
+			await dispatchCurrent(host, { action: "reload" });
+			await dispatchCurrent(host, { action: "prompt", text: "较早的请求", images: [], files: [], behavior: "followUp" });
+			await dispatchCurrent(host, { action: "prompt", text: "分支前的请求", images: [], files: [], behavior: "followUp" });
+			const leaf = readSnapshot(host).leafId;
 			if (!leaf) throw new Error("缺少分支节点");
-			await host.dispatch({ action: "prompt", text: "另一分支的请求", images: [], files: [], behavior: "followUp" });
-			await host.dispatch({ action: "navigate", entryId: leaf, summarize: false });
+			await dispatchCurrent(host, { action: "prompt", text: "另一分支的请求", images: [], files: [], behavior: "followUp" });
+			await dispatchCurrent(host, { action: "navigate", entryId: leaf, summarize: false });
 			const before = readSnapshot(host);
-			await host.dispatch({ action: "autoTitleSession", path: host.selected?.file });
+			if (!host.selected) throw new Error("缺少待命名会话");
+			await host.dispatch({ action: "autoTitleSession", path: host.selected.file }, null);
 			expect(requests.at(-1)?.messages.at(-1)?.content).toBe("<transcript>\nUser:\n分支前的请求\n\nAssistant:\nGUI completed\n</transcript>");
 			expect(readSnapshot(host).messages).toEqual(before.messages);
 		});
@@ -79,18 +82,18 @@ export function autoTitleTests(context: () => {
 			const unsubscribe = host.subscribe((event) => { if (event.type === "dialogs") visibleDialogs = event.value; });
 			try {
 				const current = host.selected;
-				const pending = host.dispatch({ action: "autoTitleSession", path: file });
+				const pending = host.dispatch({ action: "autoTitleSession", path: file }, null);
 				await expect.poll(() => [...host.host.sessions.values()].find((session) => session.file === file)?.activity.state).toBe("waiting");
 				expect(host.selected).toBe(current);
 				expect(visibleDialogs).toEqual([]);
 				expect(answer).not.toHaveBeenCalled();
 				await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
-				const opening = host.dispatch({ action: "openSession", path: file });
+				const opening = host.dispatch({ action: "openSession", path: file }, null);
 				await expect.poll(() => visibleDialogs[0]?.title).toBe(`信任项目：${other}`);
 				expect(host.selected?.file).toBe(file);
 				const dialog = visibleDialogs[0];
 				if (!dialog) throw new Error("缺少项目信任确认");
-				await host.dispatch({ action: "dialog", id: dialog.id, value: "仅本次信任" });
+				await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: "仅本次信任" });
 				await Promise.all([opening, pending]);
 				expect(await readFile(marker, "utf8")).toBe("executed");
 				expect(answer).toHaveBeenCalledTimes(1);
@@ -102,27 +105,27 @@ export function autoTitleTests(context: () => {
 		it("重载后使用新配置，失败保留原标题并可重新生成", async () => {
 			const { host, cwd, agentDir, setReply } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "原标题" });
-			await host.dispatch({ action: "openSession", path: file });
+			await host.dispatch({ action: "openSession", path: file }, null);
 			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"model":"missing/model","max_messages":2}');
-			await host.dispatch({ action: "reload" });
-			await expect(host.dispatch({ action: "autoTitleSession", path: file })).rejects.toThrow("model is unavailable");
+			await dispatchCurrent(host, { action: "reload" });
+			await expect(host.dispatch({ action: "autoTitleSession", path: file }, null)).rejects.toThrow("model is unavailable");
 			expect(readSnapshot(host).name).toBe("原标题");
-			expect(readSnapshot(host).titleGeneration).toBeUndefined();
+			expect(readSnapshot(host).titleGeneration).toBeNull();
 			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"max_messages":0}');
-			await host.dispatch({ action: "reload" });
-			await expect(host.dispatch({ action: "autoTitleSession", path: file })).rejects.toThrow("configuration is unavailable");
+			await dispatchCurrent(host, { action: "reload" });
+			await expect(host.dispatch({ action: "autoTitleSession", path: file }, null)).rejects.toThrow("configuration is unavailable");
 			expect(readSnapshot(host).name).toBe("原标题");
 			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-			await host.dispatch({ action: "reload" });
+			await dispatchCurrent(host, { action: "reload" });
 			setReply(() => ({ text: "重新生成的标题" }));
-			await host.dispatch({ action: "autoTitleSession", path: file });
+			await host.dispatch({ action: "autoTitleSession", path: file }, null);
 			expect(readSnapshot(host).name).toBe("重新生成的标题");
 		});
 
 		it("生成超时报告失败并保留原标题，之后仍可重新生成", async () => {
 			const { host, cwd, agentDir, setReply } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "原标题" });
-			await host.dispatch({ action: "openSession", path: file });
+			await host.dispatch({ action: "openSession", path: file }, null);
 			const started = deferred<void>();
 			const reply = deferred<ModelResponse>();
 			setReply(() => { started.resolve(); return reply.promise; });
@@ -134,19 +137,19 @@ export function autoTitleTests(context: () => {
 				return controller.signal;
 			});
 			try {
-				const result = host.dispatch({ action: "autoTitleSession", path: file }).catch((error: unknown) => error);
+				const result = host.dispatch({ action: "autoTitleSession", path: file }, null).catch((error: unknown) => error);
 				await started.promise;
 				await vi.advanceTimersByTimeAsync(30_000);
 				expect(await result).toMatchObject({ name: "TimeoutError" });
 				expect(readSnapshot(host).name).toBe("原标题");
-				expect(readSnapshot(host).titleGeneration).toBeUndefined();
+				expect(readSnapshot(host).titleGeneration).toBeNull();
 			} finally {
 				timeout.mockRestore();
 				vi.useRealTimers();
 				reply.resolve({ text: "过期标题" });
 			}
 			setReply(() => ({ text: "重试标题" }));
-			await host.dispatch({ action: "autoTitleSession", path: file });
+			await host.dispatch({ action: "autoTitleSession", path: file }, null);
 			expect(readSnapshot(host).name).toBe("重试标题");
 		});
 
@@ -156,12 +159,12 @@ export function autoTitleTests(context: () => {
 			const reply = deferred<ModelResponse>();
 			const answer = vi.fn(() => reply.promise);
 			setReply(answer);
-			const pending = host.dispatch({ action: "autoTitleSession", path: file });
+			const pending = host.dispatch({ action: "autoTitleSession", path: file }, null);
 			await expect.poll(() => answer.mock.calls.length).toBe(1);
 			const target = [...host.host.sessions.values()].find((session) => session.file === file);
 			await expect.poll(() => target?.activity.titleGeneration).toBe("generating");
-			await host.dispatch({ action: "rename", name: "当前会话" });
-			await host.dispatch({ action: "renameSession", path: file, name: "手动名称" });
+			await dispatchCurrent(host, { action: "rename", name: "当前会话" });
+			await host.dispatch({ action: "renameSession", path: file, name: "手动名称" }, null);
 			reply.resolve({ text: "过期标题" });
 			await pending;
 			expect(SessionManager.open(file).getSessionName()).toBe("手动名称");
@@ -174,7 +177,7 @@ export function autoTitleTests(context: () => {
 			const reply = deferred<ModelResponse>();
 			const answer = vi.fn(() => reply.promise);
 			setReply(answer);
-			const pending = host.dispatch({ action: "autoTitleSession", path: file });
+			const pending = host.dispatch({ action: "autoTitleSession", path: file }, null);
 			await expect.poll(() => answer.mock.calls.length).toBe(1);
 			await host.host.dispose();
 			await pending;

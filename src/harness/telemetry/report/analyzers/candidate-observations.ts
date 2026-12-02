@@ -1,12 +1,11 @@
 import type { CallRecord, Candidate, Resource } from "../../types.ts";
-import { callsByRun, requireRunCwd, resourceKey, sameBatch, withinMillis } from "../shared.ts";
+import { resourceKey, sameBatch, withinMillis, type RunCalls } from "../shared.ts";
 import { markReadThenMutationProductive } from "./productive-attributions.ts";
 
 const CALL_WINDOW = 10;
 const TIME_WINDOW_MS = 5 * 60_000;
 const SEARCH_TOOLS = new Set(["find", "grep", "websearch"]);
 const CONSUMER_TOOLS = new Set(["read", "edit", "write", "webfetch"]);
-const INSPECTION_TOOLS = new Set(["read", "webfetch"]);
 const MUTATION_TOOLS = new Set(["edit", "write"]);
 const PRIOR_ACCESS_TOOLS = new Set(["read", "edit", "write"]);
 
@@ -18,33 +17,6 @@ export interface NormalizedCandidate extends Candidate {
 	novel: boolean;
 }
 
-export interface CandidateAttribution {
-	producer: CallRecord;
-	candidate: NormalizedCandidate;
-	file_candidate: NormalizedCandidate;
-	consumer: CallRecord;
-	target: Resource;
-	immediate: boolean;
-	pre_refinement: boolean;
-	broad: boolean;
-	inspection: boolean;
-	mutation: boolean;
-	productive: boolean;
-	region_candidate?: NormalizedCandidate;
-	region_unknown: boolean;
-}
-
-export interface ProducerObservation {
-	producer: CallRecord;
-	chain_index: number;
-	fact_candidates: NormalizedCandidate[];
-	file_candidates: NormalizedCandidate[];
-	region_candidates: NormalizedCandidate[];
-	next_search_index?: number;
-	first_consumer_index?: number;
-}
-
-/** One normalized candidate with broad and current-window adoption facts. */
 export interface CandidateObservation {
 	producer: CallRecord;
 	candidate: NormalizedCandidate;
@@ -56,6 +28,36 @@ export interface CandidateObservation {
 	mutation: boolean;
 }
 
+interface CandidateFact {
+	candidate: NormalizedCandidate;
+	file: CandidateObservation & { hasRegions: boolean };
+	region?: CandidateObservation;
+}
+
+export interface CandidateAttribution {
+	producer: CallRecord;
+	file: CandidateObservation;
+	region?: CandidateObservation;
+	consumer: CallRecord;
+	immediate: boolean;
+	pre_refinement: boolean;
+	broad: boolean;
+	inspection: boolean;
+	mutation: boolean;
+	productive: boolean;
+	region_unknown: boolean;
+}
+
+interface ProducerObservation {
+	producer: CallRecord;
+	chain_index: number;
+	facts: CandidateFact[];
+	files: CandidateObservation[];
+	regions: CandidateObservation[];
+	next_search_index: number | undefined;
+	first_consumer_index: number | undefined;
+}
+
 export interface CandidateObservationSet {
 	producers: CallRecord[];
 	producer_observations: ProducerObservation[];
@@ -64,27 +66,26 @@ export interface CandidateObservationSet {
 	region_observations: CandidateObservation[];
 }
 
-/** Normalize candidate facts and attribute every successful downstream consumer at most once. */
-export function collectCandidateObservations(
-	calls: readonly CallRecord[],
-	cwdByRun: ReadonlyMap<string, string>,
-): CandidateObservationSet {
-	const producerObservations: ProducerObservation[] = [];
-	const attributions: CandidateAttribution[] = [];
-	for (const [runId, chain] of callsByRun(calls)) {
-		const cwd = requireRunCwd(cwdByRun, runId);
-		const producers = buildProducers(chain, cwd);
-		producerObservations.push(...producers);
-		attributions.push(...attributeConsumers(chain, producers, cwd));
-	}
-	const producers = producerObservations.map((item) => item.producer);
+function observationSet(producers: ProducerObservation[], attributions: CandidateAttribution[]): CandidateObservationSet {
 	return {
-		producers,
-		producer_observations: producerObservations,
-		attributions,
-		observations: candidateObservations(producerObservations, attributions, "file"),
-		region_observations: candidateObservations(producerObservations, attributions, "region"),
+		producers: producers.map(item => item.producer), producer_observations: producers, attributions,
+		observations: producers.flatMap(item => item.files), region_observations: producers.flatMap(item => item.regions),
 	};
+}
+
+export function filterObservations(set: CandidateObservationSet, accepts: (producer: CallRecord) => boolean) {
+	return observationSet(set.producer_observations.filter(item => accepts(item.producer)), set.attributions.filter(item => accepts(item.producer)));
+}
+
+export function collectCandidateObservations(runs: readonly RunCalls[]): CandidateObservationSet {
+	const producers: ProducerObservation[] = [];
+	const attributions: CandidateAttribution[] = [];
+	for (const { calls: chain, cwd } of runs) {
+		const items = buildProducers(chain, cwd);
+		producers.push(...items);
+		attributions.push(...attributeConsumers(chain, items, cwd));
+	}
+	return observationSet(producers, attributions);
 }
 
 function buildProducers(calls: readonly CallRecord[], cwd: string): ProducerObservation[] {
@@ -93,19 +94,10 @@ function buildProducers(calls: readonly CallRecord[], cwd: string): ProducerObse
 	const searches = nextOutsideBatch(calls, (call) => SEARCH_TOOLS.has(call.tool));
 	const consumers = nextOutsideBatch(calls, isConsumer);
 	for (const [index, producer] of calls.entries()) {
-		const candidates = producer.candidates;
-		if (candidates !== undefined && candidates.length > 0) {
-			const facts = normalizeCandidates(candidates, cwd, priorFiles, false);
-			const files = normalizeCandidates(candidates, cwd, priorFiles, true);
-			const next = searches[index];
-			const first = consumers[index];
-			result.push({
-				producer, chain_index: index, fact_candidates: facts, file_candidates: files,
-				region_candidates: facts.filter(hasRange),
-				...(next === undefined ? {} : { next_search_index: next }),
-				...(first === undefined ? {} : { first_consumer_index: first }),
-			});
-		}
+		if (producer.candidates?.length) result.push({
+			producer, chain_index: index, next_search_index: searches[index], first_consumer_index: consumers[index],
+			...normalizeCandidates(producer, producer.candidates, cwd, priorFiles),
+		});
 		if (producer.status === "success" && PRIOR_ACCESS_TOOLS.has(producer.tool)) {
 			for (const target of producer.targets ?? []) priorFiles.add(resourceKey(target, cwd));
 		}
@@ -113,79 +105,63 @@ function buildProducers(calls: readonly CallRecord[], cwd: string): ProducerObse
 	return result;
 }
 
-function normalizeCandidates(
-	candidates: readonly Candidate[],
-	cwd: string,
-	priorFiles: ReadonlySet<string>,
-	fileLevel: boolean,
-): NormalizedCandidate[] {
-	const merged = new Map<string, NormalizedCandidate>();
-	for (const candidate of candidates) {
-		const fileKey = resourceKey(candidate, cwd);
-		const factKey = fileLevel ? fileKey : `${fileKey}\0${candidate.start_line ?? ""}\0${candidate.end_line ?? ""}`;
-		const existing = merged.get(factKey);
-		if (existing === undefined) {
-			const normalized = fileLevel
-				? {
-					kind: candidate.kind === "url" ? "url" : "file",
-					value: candidate.value,
-					rank: candidate.rank,
-					...(candidate.group === undefined ? {} : { group: candidate.group }),
-					sources: candidate.sources,
-					...rankingFacts(candidate),
-				}
-				: candidate;
-			merged.set(factKey, {
-				...normalized,
-				sources: [...new Set(candidate.sources)].sort(),
-				file_key: fileKey,
-				fact_key: factKey,
-				novel: !priorFiles.has(fileKey),
-			});
+function observation(producer: CallRecord, candidate: NormalizedCandidate): CandidateObservation {
+	return { producer, candidate, immediate: false, pre_refinement: false, productive: false, inspection: false, mutation: false };
+}
+
+function mergeSources(candidate: Candidate, sources: string[]): void {
+	candidate.sources = [...new Set([...candidate.sources, ...sources])].sort();
+}
+
+function normalizeCandidates(producer: CallRecord, candidates: Candidate[], cwd: string, priorFiles: ReadonlySet<string>) {
+	const files = new Map<string, CandidateFact["file"]>();
+	const facts = new Map<string, CandidateFact>();
+	// 排名最靠前的候选决定分组及排序事实。重复曝光只合并来源。
+	for (const item of [...candidates].sort((a, b) => a.rank - b.rank)) {
+		const fileKey = resourceKey(item, cwd);
+		const factKey = `${fileKey}\0${item.start_line ?? ""}\0${item.end_line ?? ""}`;
+		const novel = !priorFiles.has(fileKey);
+		let file = files.get(fileKey);
+		if (!file) {
+			const { start_line, end_line, ...base } = item;
+			file = { ...observation(producer, { ...base, kind: item.kind === "url" ? "url" : "file",
+				file_key: fileKey, fact_key: fileKey, novel, sources: [] }), hasRegions: false };
+			files.set(fileKey, file);
+		}
+		mergeSources(file.candidate, item.sources);
+		const existing = facts.get(factKey);
+		if (existing) {
+			mergeSources(existing.candidate, item.sources);
 			continue;
 		}
-		existing.sources = [...new Set([...existing.sources, ...candidate.sources])].sort();
-		if (candidate.rank < existing.rank) {
-			existing.rank = candidate.rank;
-			if (candidate.group === undefined) delete existing.group;
-			else existing.group = candidate.group;
-			replaceRankingFacts(existing, candidate);
+		const candidate = { ...item, file_key: fileKey, fact_key: factKey, novel, sources: [...new Set(item.sources)].sort() };
+		const fact: CandidateFact = { candidate, file };
+		if (hasRange(item)) {
+			fact.region = observation(producer, candidate);
+			file.hasRegions = true;
 		}
+		facts.set(factKey, fact);
 	}
-	return [...merged.values()].sort((left, right) => left.rank - right.rank || left.fact_key.localeCompare(right.fact_key, "en"));
+	const byRank = (a: { candidate: NormalizedCandidate }, b: { candidate: NormalizedCandidate }) =>
+		a.candidate.rank - b.candidate.rank || a.candidate.fact_key.localeCompare(b.candidate.fact_key, "en");
+	const ordered = [...facts.values()].sort(byRank);
+	return { files: [...files.values()].sort(byRank), facts: ordered, regions: ordered.flatMap(fact => fact.region ?? []) };
 }
 
-function rankingFacts(candidate: Candidate): Pick<Candidate,
-	"relevance_rank" | "ranking_tier" | "ranking_score" | "ranking_aux_score" | "selection"> {
-	return {
-		...(candidate.relevance_rank === undefined ? {} : { relevance_rank: candidate.relevance_rank }),
-		...(candidate.ranking_tier === undefined ? {} : { ranking_tier: candidate.ranking_tier }),
-		...(candidate.ranking_score === undefined ? {} : { ranking_score: candidate.ranking_score }),
-		...(candidate.ranking_aux_score === undefined ? {} : { ranking_aux_score: candidate.ranking_aux_score }),
-		...(candidate.selection === undefined ? {} : { selection: candidate.selection }),
-	};
+interface Exposure { producer: ProducerObservation; fact: CandidateFact }
+interface AttributionMatch extends Exposure {
+	target: Resource;
+	windows: Pick<CandidateAttribution, "immediate" | "pre_refinement" | "broad">;
+	intersects: boolean;
 }
 
-function replaceRankingFacts(target: Candidate, source: Candidate): void {
-	for (const key of ["relevance_rank", "ranking_tier", "ranking_score", "ranking_aux_score", "selection"] as const) {
-		const value = source[key];
-		if (value === undefined) delete target[key];
-		else Object.assign(target, { [key]: value });
-	}
-}
-
-function attributeConsumers(
-	calls: readonly CallRecord[],
-	producers: readonly ProducerObservation[],
-	cwd: string,
-): CandidateAttribution[] {
+function attributeConsumers(calls: readonly CallRecord[], producers: readonly ProducerObservation[], cwd: string): CandidateAttribution[] {
 	const result: CandidateAttribution[] = [];
-	type Exposure = { producer: ProducerObservation; candidate: NormalizedCandidate };
 	const byFile = new Map<string, Set<Exposure>>();
 	const expires = new Map<number, Exposure[]>();
 	const starts = new Map<number, Exposure[]>();
 	for (const producer of producers) {
-		const items = producer.fact_candidates.map((candidate) => ({ producer, candidate }));
+		const items = producer.facts.map(fact => ({ producer, fact }));
 		starts.set(producer.chain_index + 1, items);
 		const end = Math.max(producer.next_search_index ?? calls.length,
 			(producer.first_consumer_index ?? -1) + 1, producer.chain_index + CALL_WINDOW + 1);
@@ -193,134 +169,84 @@ function attributeConsumers(
 		bucket.push(...items);
 		expires.set(end, bucket);
 	}
-	for (const [consumerIndex, consumer] of calls.entries()) {
-		for (const item of expires.get(consumerIndex) ?? []) {
-			const bucket = byFile.get(item.candidate.file_key);
+	for (const [index, consumer] of calls.entries()) {
+		for (const item of expires.get(index) ?? []) {
+			const key = item.fact.candidate.file_key;
+			const bucket = byFile.get(key);
 			bucket?.delete(item);
-			if (bucket?.size === 0) byFile.delete(item.candidate.file_key);
+			if (bucket?.size === 0) byFile.delete(key);
 		}
-		for (const item of starts.get(consumerIndex) ?? []) {
-			const bucket = byFile.get(item.candidate.file_key) ?? new Set<Exposure>();
+		for (const item of starts.get(index) ?? []) {
+			const key = item.fact.candidate.file_key;
+			const bucket = byFile.get(key) ?? new Set<Exposure>();
 			bucket.add(item);
-			byFile.set(item.candidate.file_key, bucket);
+			byFile.set(key, bucket);
 		}
 		if (!isConsumer(consumer)) continue;
 		let selected: AttributionMatch | undefined;
 		for (const target of consumer.targets) {
-			for (const { producer, candidate } of byFile.get(resourceKey(target, cwd)) ?? []) {
+			for (const { producer, fact } of byFile.get(resourceKey(target, cwd)) ?? []) {
 				if (sameBatch(producer.producer, consumer)) continue;
-				const windows = windowsFor(producer, producer.chain_index, consumer, consumerIndex);
+				const windows = {
+					immediate: producer.first_consumer_index === index,
+					pre_refinement: producer.next_search_index === undefined || index < producer.next_search_index,
+					broad: index - producer.chain_index <= CALL_WINDOW && withinMillis(producer.producer, consumer, TIME_WINDOW_MS),
+				};
 				if (!windows.immediate && !windows.pre_refinement && !windows.broad) continue;
-				const match = { producer, candidate, target, windows, intersects: rangesIntersect(candidate, target) };
-				if (selected === undefined || (compareMatches(match, selected)
-					|| producer.chain_index - selected.producer.chain_index) < 0) selected = match;
+				const match = { producer, fact, target, windows, intersects: rangesIntersect(fact.candidate, target) };
+				if (!selected || compareMatches(match, selected) < 0) selected = match;
 			}
 		}
-		if (selected === undefined) continue;
-		const fileCandidate = requireFileCandidate(selected.producer, selected.candidate.file_key);
-		const regionCandidate = selected.intersects && hasRange(selected.target) && hasRange(selected.candidate)
-			? selected.candidate
-			: undefined;
+		if (!selected) continue;
+		const { file, region } = selected.fact;
+		const mutation = MUTATION_TOOLS.has(consumer.tool);
 		result.push({
-			producer: selected.producer.producer,
-			candidate: selected.candidate,
-			file_candidate: fileCandidate,
-			consumer,
-			target: selected.target,
-			...selected.windows,
-			inspection: INSPECTION_TOOLS.has(consumer.tool),
-			mutation: MUTATION_TOOLS.has(consumer.tool),
-			productive: MUTATION_TOOLS.has(consumer.tool),
-			...(regionCandidate === undefined ? {} : { region_candidate: regionCandidate }),
-			region_unknown: !hasRange(selected.target)
-				&& selected.producer.region_candidates.some((item) => item.file_key === selected.candidate.file_key),
+			producer: selected.producer.producer, file, consumer, ...selected.windows,
+			inspection: !mutation, mutation, productive: mutation,
+			...(selected.intersects && region && { region }), region_unknown: !hasRange(selected.target) && file.hasRegions,
 		});
 	}
 	markReadThenMutationProductive(calls, result, cwd);
+	for (const item of result) {
+		updateObservation(item.file, item);
+		item.file.productive ||= item.productive;
+		item.file.mutation ||= item.mutation;
+		if (item.region) updateObservation(item.region, item);
+	}
 	return result;
 }
 
-interface AttributionMatch {
-	producer: ProducerObservation;
-	candidate: NormalizedCandidate;
-	target: Resource;
-	windows: Pick<CandidateAttribution, "immediate" | "pre_refinement" | "broad">;
-	intersects: boolean;
+function updateObservation(value: CandidateObservation, item: CandidateAttribution): void {
+	if (item.broad) value.consumer ??= item.consumer;
+	value.immediate ||= item.immediate;
+	value.pre_refinement ||= item.pre_refinement;
+	value.inspection ||= item.inspection;
 }
 
 function compareMatches(left: AttributionMatch, right: AttributionMatch): number {
+	const a = left.fact.candidate, b = right.fact.candidate;
 	return Number(right.intersects) - Number(left.intersects)
 		|| right.producer.producer.call_index - left.producer.producer.call_index
-		|| left.candidate.rank - right.candidate.rank
-		|| rangeSize(left.candidate) - rangeSize(right.candidate)
-		|| left.candidate.fact_key.localeCompare(right.candidate.fact_key, "en");
+		|| a.rank - b.rank || rangeSize(a) - rangeSize(b) || a.fact_key.localeCompare(b.fact_key, "en")
+		|| left.producer.chain_index - right.producer.chain_index;
 }
 
-function windowsFor(
-	producer: ProducerObservation,
-	producerIndex: number,
-	consumer: CallRecord,
-	consumerIndex: number,
-): Pick<CandidateAttribution, "immediate" | "pre_refinement" | "broad"> {
-	return {
-		immediate: producer.first_consumer_index === consumerIndex,
-		pre_refinement: producer.next_search_index === undefined || consumerIndex < producer.next_search_index,
-		broad: consumerIndex - producerIndex <= CALL_WINDOW && withinMillis(producer.producer, consumer, TIME_WINDOW_MS),
-	};
-}
-
-function candidateObservations(
-	producers: readonly ProducerObservation[],
-	attributions: readonly CandidateAttribution[],
-	level: CandidateLevel,
-): CandidateObservation[] {
-	const observed = new Map<NormalizedCandidate, CandidateObservation>();
-	for (const producer of producers) {
-		for (const candidate of level === "file" ? producer.file_candidates : producer.region_candidates) {
-			observed.set(candidate, { producer: producer.producer, candidate,
-				immediate: false, pre_refinement: false, productive: false, inspection: false, mutation: false });
-		}
-	}
-	for (const item of attributions) {
-		const candidate = level === "file" ? item.file_candidate : item.region_candidate;
-		if (candidate === undefined) continue;
-		// 归因保留规范化候选的原始引用，必定对应上面创建的观测。
-		const value = observed.get(candidate) as CandidateObservation;
-		if (item.broad && value.consumer === undefined) value.consumer = item.consumer;
-		value.immediate ||= item.immediate;
-		value.pre_refinement ||= item.pre_refinement;
-		value.productive ||= level === "file" && item.productive;
-		value.inspection ||= item.inspection;
-		value.mutation ||= level === "file" && item.mutation;
-	}
-	return [...observed.values()];
-}
-
-function requireFileCandidate(producer: ProducerObservation, fileKey: string): NormalizedCandidate {
-	const candidate = producer.file_candidates.find((item) => item.file_key === fileKey);
-	if (candidate === undefined) throw new Error("Candidate normalization did not produce a file-level candidate.");
-	return candidate;
-}
-
-/** 反向扫描只保留最近两个不同批次，避免逐个复制、搜索后缀。 */
+/** 反向扫描只保留最近两个不同批次，避免逐个搜索后缀。 */
 function nextOutsideBatch(calls: readonly CallRecord[], accepts: (call: CallRecord) => boolean): Array<number | undefined> {
-	const result: Array<number | undefined> = new Array(calls.length);
 	let first: { call: CallRecord; index: number } | undefined;
 	let second: typeof first;
-	for (let index = calls.length - 1; index >= 0; index -= 1) {
-		const call = calls[index];
-		if (call === undefined) continue;
+	return calls.reduceRight<Array<number | undefined>>((result, call, index) => {
 		result[index] = first !== undefined && sameBatch(call, first.call) ? second?.index : first?.index;
-		if (!accepts(call)) continue;
-		if (first !== undefined && !sameBatch(call, first.call)) second = first;
-		first = { call, index };
-	}
-	return result;
+		if (accepts(call)) {
+			if (first !== undefined && !sameBatch(call, first.call)) second = first;
+			first = { call, index };
+		}
+		return result;
+	}, new Array<number | undefined>(calls.length));
 }
 
-function isConsumer(call: CallRecord): call is CallRecord & { targets: [Resource, ...Resource[]] } {
-	return call.status === "success" && CONSUMER_TOOLS.has(call.tool)
-		&& call.targets !== undefined && call.targets.length > 0;
+function isConsumer(call: CallRecord): call is CallRecord & { targets: Resource[] } {
+	return call.status === "success" && CONSUMER_TOOLS.has(call.tool) && !!call.targets?.length;
 }
 
 function hasRange(resource: Resource): boolean {
@@ -328,15 +254,10 @@ function hasRange(resource: Resource): boolean {
 }
 
 function rangesIntersect(left: Resource, right: Resource): boolean {
-	if (!hasRange(left) || !hasRange(right)) return false;
-	const leftStart = left.start_line ?? 1;
-	const leftEnd = left.end_line ?? Number.POSITIVE_INFINITY;
-	const rightStart = right.start_line ?? 1;
-	const rightEnd = right.end_line ?? Number.POSITIVE_INFINITY;
-	return leftStart <= rightEnd && rightStart <= leftEnd;
+	return hasRange(left) && hasRange(right) && (left.start_line ?? 1) <= (right.end_line ?? Infinity)
+		&& (right.start_line ?? 1) <= (left.end_line ?? Infinity);
 }
 
 function rangeSize(resource: Resource): number {
-	if (!hasRange(resource)) return Number.POSITIVE_INFINITY;
-	return (resource.end_line ?? Number.MAX_SAFE_INTEGER) - (resource.start_line ?? 1);
+	return hasRange(resource) ? (resource.end_line ?? Number.MAX_SAFE_INTEGER) - (resource.start_line ?? 1) : Infinity;
 }

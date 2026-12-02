@@ -5,12 +5,13 @@ import {
 	loadValidatedConfigLayers,
 } from "../config/loader.ts";
 import { mergeConfigValues } from "../config/values.ts";
-import { PRESENCE_TEMPLATE_KEYS, PRESENCE_TEMPLATE_PATTERN, type DiscordPresenceConfig, type PresenceProfileConfig } from "./types.ts";
+import { PRESENCE_TEMPLATE_KEYS, PRESENCE_TEMPLATE_PATTERN, type DiscordPresenceConfig, type PresenceProfileConfig, type SelectedPresenceProfile } from "./types.ts";
 
 const TEMPLATE_KEYS = new Set<string>(PRESENCE_TEMPLATE_KEYS);
 
 // 分层 Schema 允许档位稀疏覆盖，合并后再检查每个档位是否完整。
-type LoadedConfig = Omit<DiscordPresenceConfig, "profiles"> & {
+type LoadedConfig = Omit<DiscordPresenceConfig, "profiles" | "profile"> & {
+	profile: string;
 	$schema?: string;
 	profiles: Record<string, Partial<PresenceProfileConfig>>;
 };
@@ -25,17 +26,21 @@ export async function loadDiscordPresenceConfig(projectCwd: ConfigProject | unde
 		// 档位按字段覆盖，details 整体替换。
 		for (const [name, profile] of Object.entries(profiles ?? {})) raw.profiles[name] = { ...raw.profiles[name], ...profile };
 	}
-	const { $schema: _schema, profiles, ...rest } = raw;
+	const { $schema: _schema, profiles, profile: name, ...rest } = raw;
 	validateProfiles(profiles);
-	const config: DiscordPresenceConfig = { ...rest, profiles };
-	if (config.enabled && config.application_id.length === 0) {
+	if (rest.enabled && rest.application_id.length === 0) {
 		throw new ConfigError("application_id is required when Discord presence is enabled.");
 	}
-	if (!Object.hasOwn(config.profiles, config.profile)) {
-		throw new ConfigError("Selected Discord presence profile does not exist.", { profile: config.profile });
-	}
+	const profile = findPresenceProfile(profiles, name);
+	if (!profile) throw new ConfigError("Selected Discord presence profile does not exist.", { profile: name });
+	const config = { ...rest, profiles, profile };
 	validateTemplates(config);
 	return config;
+}
+
+export function findPresenceProfile(profiles: DiscordPresenceConfig["profiles"], name: string): SelectedPresenceProfile | undefined {
+	const config = Object.hasOwn(profiles, name) ? profiles[name] : undefined;
+	return config && { name, config };
 }
 
 function validateProfiles(

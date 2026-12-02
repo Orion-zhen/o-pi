@@ -2,7 +2,7 @@ import type { ModelCandidate, ServiceConnectionCheck } from "../../../harness/mo
 
 export interface ModelServicesDocument {
 	path: string;
-	content: string;
+	content: string | null;
 	schema: object;
 	apis: string[];
 }

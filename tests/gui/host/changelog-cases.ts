@@ -1,3 +1,4 @@
+import { readSnapshot } from "./read-snapshot.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -33,8 +34,7 @@ export function changelogTests(context: () => { host: GuiClient; cwd: string; ag
 			const { host, cwd } = context();
 			const { current, previous, older } = await versions();
 			await configure({ lastChangelogVersion: older, collapseChangelog: collapsed, quietStartup: true });
-			const entries = host.runtime.session.sessionManager.getEntries();
-			const messages = host.runtime.session.messages;
+			const entries = readSnapshot(host).entries;
 			const result = await host.query({ query: "startupChangelog" }, null);
 			expect(result).toMatchObject({ version: current, collapsed });
 			expect(result?.markdown).toContain(`## [${current}]`);
@@ -48,8 +48,7 @@ export function changelogTests(context: () => { host: GuiClient; cwd: string; ag
 			await other.flush();
 			await host.dispatch({ action: "startupChangelog", shown: true }, null);
 			expect(await settings()).toMatchObject({ lastChangelogVersion: current, collapseChangelog: collapsed, quietStartup: false });
-			expect(host.runtime.session.sessionManager.getEntries()).toEqual(entries);
-			expect(host.runtime.session.messages).toEqual(messages);
+			expect(readSnapshot(host).entries).toEqual(entries);
 			expect(await host.query({ query: "startupChangelog" }, null)).toBeNull();
 			const restarted = new GuiHost();
 			try {

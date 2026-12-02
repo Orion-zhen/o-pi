@@ -1,223 +1,134 @@
-import { renderDiff, type Theme } from "@earendil-works/pi-coding-agent";
+import { renderDiff, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Box, Spacer, Text } from "@earendil-works/pi-tui";
+import { Type, type Static } from "typebox";
+import { Check } from "typebox/value";
 import { formatToolCard } from "../../../components/tool-card.ts";
 import { formatChars, joinParts } from "../../../components/text.ts";
-import { Type } from "typebox";
-import { Check } from "typebox/value";
-import { editResultSchema, type EditPreviewSuccess } from "../../../../harness/file-tools/edit/types.ts";
-import type { FailedResult } from "../../../../harness/file-tools/shared/result.ts";
+import { fallbackTextResult, type TextRenderContext, type ToolResult } from "../../text-result.ts";
+import { formatFileError } from "../../../../harness/file-tools/pi/model-output.ts";
+import { failureSchema } from "../../../../harness/file-tools/shared/errors.ts";
+import { editResultSchema } from "../../../../harness/file-tools/edit/types.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
-import { isMutationProgress, type MutationPostProcessProgressDetails } from "../../../../harness/file-tools/pi/progress.ts";
+import { isMutationProgress, type MutationProgressDetails } from "../../../../harness/file-tools/pi/progress.ts";
 import { formatDiffStats, formatLspDiagnostics, formatLspSummary, formatMutationPostProcessSummary } from "./diagnostics.ts";
-import { formatFailureCard, isFailedDetails } from "./shared.ts";
+import { formatFailureCard } from "./shared.ts";
 
 const editCard = Type.Pick(editResultSchema, ["status", "path", "diff", "replacements", "lsp"]);
-
-type EditPreview = EditPreviewSuccess | FailedResult;
-
-class EditCallComponent extends Box {
-	preview: EditPreview | undefined;
-	previewArgsKey: string | undefined;
-	previewPending = false;
-	settledError = false;
-	phase: "editing" = "editing";
-	postProcess: MutationPostProcessProgressDetails | undefined;
-	progressDiff: string | undefined;
-
-	constructor() {
-		super(1, 1);
-	}
-}
-
-interface EditCallContext {
-	lastComponent?: unknown;
-	state: { callComponent?: EditCallComponent };
+interface EditContext extends TextRenderContext {
+	state: { call?: EditCallComponent };
 	argsComplete: boolean;
-	cwd: string;
 	outputPad: number;
 	expanded: boolean;
-	isPartial: boolean;
 	invalidate(): void;
 }
 
-interface EditResultContext {
-	lastComponent?: unknown;
-	state: { callComponent?: EditCallComponent };
-	args: unknown;
-	outputPad: number;
+class EditCallComponent extends Box {
+	previewStarted = false;
+	preview: Awaited<ReturnType<typeof loadEditPreview>> | undefined;
+	progress: MutationProgressDetails | undefined;
 }
 
-export function renderEditCall(args: unknown, theme: Theme, context: EditCallContext, previewLocal = true): Text | EditCallComponent {
-	if (context.isPartial === false) return new Text("", 0, 0);
-	const component = getEditCallComponent(context.state, context.lastComponent, context.outputPad);
-	const argsKey = context.argsComplete ? JSON.stringify(args) : undefined;
-	if (component.previewArgsKey !== argsKey) {
-		component.preview = undefined;
-		component.previewArgsKey = argsKey;
-		component.previewPending = false;
-		component.settledError = false;
-		component.phase = "editing";
-		component.postProcess = undefined;
-		component.progressDiff = undefined;
+async function loadEditPreview(cwd: string, args: unknown) {
+	try {
+		const { previewEditWorkspace } = await import("../../../../harness/file-tools/pi/preview-edit.ts");
+		const result = await previewEditWorkspace(cwd, args);
+		return result.status === "failed" ? { error: `${result.error.code}: ${formatFileError(result)}` } : { diff: result.diff };
+	} catch (error) {
+		return { error: `Preview unavailable: ${error instanceof Error ? error.message : String(error)}` };
 	}
-	if (previewLocal && argsKey !== undefined && component.preview === undefined && !component.previewPending) {
-		component.previewPending = true;
-		void import("../../../../harness/file-tools/pi/preview-edit.ts")
-			.then(({ previewEditWorkspace }) => previewEditWorkspace(context.cwd, args))
-			.catch(previewException)
-			.then((preview) => {
-				if (component.previewArgsKey === argsKey) {
-					component.preview = preview;
-					component.previewPending = false;
-					context.invalidate();
-				}
-			});
-	}
-	return buildEditCallComponent(component, args, theme, context.expanded);
 }
 
-export function renderEditResult(
-	result: { details?: unknown },
-	options: { expanded: boolean; isPartial: boolean },
-	theme: Theme,
-	context: EditResultContext,
-): Text | Box {
+export function renderEditCall(args: unknown, theme: Theme, context: EditContext, previewLocal: boolean): Text | Box {
+	if (!context.isPartial) {
+		delete context.state.call;
+		return new Text("", 0, 0);
+	}
+	const component = context.state.call ??= new EditCallComponent(context.outputPad, 1);
+	component.setPaddingX(context.outputPad);
+	if (previewLocal && context.argsComplete && !component.previewStarted) {
+		component.previewStarted = true;
+		void loadEditPreview(context.cwd, args).then(preview => {
+			if (context.state.call !== component) return;
+			component.preview = preview;
+			context.invalidate();
+		});
+	}
+	updateEditCall(component, args, theme, context.expanded);
+	return component;
+}
+
+export function renderEditResult(result: ToolResult, { expanded, isPartial }: ToolRenderResultOptions, theme: Theme, context: EditContext): Text | Box {
 	const details = result.details;
-	const callComponent = getEditCallComponent(context.state, undefined, context.outputPad);
-	if (options.isPartial) {
-		if (isMutationProgress(details)) {
-			if (details.status === "editing") callComponent.postProcess = undefined;
-			else if (details.status === "post-processing") callComponent.postProcess = details;
-			if (details.diff !== undefined) callComponent.progressDiff = details.diff;
+	if (isPartial) {
+		const call = context.state.call;
+		if (call && isMutationProgress(details)) {
+			call.progress = details;
+			updateEditCall(call, context.args, theme, expanded);
 		}
-		buildEditCallComponent(callComponent, context.args, theme, options.expanded);
 		return new Text("", 0, 0);
 	}
 
-	if (isFailedDetails(details)) {
-		callComponent.settledError = true;
-	}
-	buildEditCallComponent(callComponent, context.args, theme, options.expanded);
-
-	const component = context.lastComponent instanceof Box ? context.lastComponent : new Box(context.outputPad, 1);
-	component.setPaddingX(context.outputPad);
-	component.clear();
-	component.setBgFn(editResultBg(details, theme));
-	const output = formatEditResult(details, theme, context.args, options.expanded);
-	if (output === undefined) return component;
-	component.addChild(new Text(output, 0, 0));
-	return component;
+	const box = context.lastComponent instanceof Box ? context.lastComponent : new Box(context.outputPad, 1);
+	box.clear();
+	box.setPaddingX(context.outputPad);
+	const success = Check(editCard, details);
+	const output = success ? formatEditSuccess(details, expanded, theme)
+		: Check(failureSchema, details) && (details.error.code === "EDIT_VALIDATION_FAILED" || details.error.edit_index !== undefined)
+			? [formatToolCard({ tool: "edit", status: "error", target: editTarget(context.args), summary: details.error.code }, theme), formatFileError(details)].join("\n")
+			: formatFailureCard("edit", editTarget(context.args), details, context.args, expanded, theme) ?? fallbackTextResult(result, true, theme);
+	box.setBgFn(text => theme.bg(success ? "toolSuccessBg" : "toolErrorBg", text));
+	box.addChild(new Text(output, 0, 0));
+	return box;
 }
 
-function getEditCallComponent(state: { callComponent?: EditCallComponent }, lastComponent: unknown, outputPad: number): EditCallComponent {
-	const component = lastComponent instanceof EditCallComponent ? lastComponent : state.callComponent ?? new EditCallComponent();
-	component.setPaddingX(outputPad);
-	state.callComponent = component;
-	return component;
-}
-
-function buildEditCallComponent(component: EditCallComponent, args: unknown, theme: Theme, expanded: boolean): EditCallComponent {
-	component.setBgFn(editHeaderBg(component.preview, component.settledError, theme));
-	component.clear();
-	component.addChild(new Text(formatEditCall(component, args, theme), 0, 0));
-	if (!expanded) return component;
-	if (component.preview?.status === "failed") {
-		component.addChild(new Spacer(1));
-		component.addChild(new Text(theme.fg("error", formatEditError(component.preview)), 0, 0));
-		return component;
-	}
-	const diff = component.progressDiff ?? component.preview?.diff;
-	if (diff !== undefined && diff !== "") {
-		component.addChild(new Spacer(1));
-		component.addChild(new Text(renderDiff(diff), 0, 0));
-	}
-	return component;
-}
-
-function editHeaderBg(
-	preview: EditPreview | undefined,
-	settledError: boolean,
-	theme: Theme,
-): ((text: string) => string) | undefined {
-	if (preview?.status === "failed") return (text) => theme.bg("toolErrorBg", text);
-	if (settledError) return (text) => theme.bg("toolErrorBg", text);
-	return (text) => theme.bg("toolPendingBg", text);
-}
-
-function editResultBg(details: unknown, theme: Theme): (text: string) => string {
-	if (isFailedDetails(details)) return (text) => theme.bg("toolErrorBg", text);
-	if (Check(editCard, details)) return (text) => theme.bg("toolSuccessBg", text);
-	return (text) => theme.bg("toolPendingBg", text);
-}
-
-function formatEditResult(details: unknown, theme: Theme, args: unknown, expanded: boolean): string | undefined {
-	if (isFailedDetails(details)) return formatFailureCard("edit", editTarget(args), details, args, expanded, theme);
-	if (!Check(editCard, details)) return undefined;
-	const header = formatToolCard({
-		tool: "edit",
-		status: "success",
-		target: details.path,
-		summary: joinParts(["done", formatDiffStats(details.diff), `${details.replacements} replacements`, formatLspSummary(details.lsp?.diagnostics)]),
-	}, theme);
-	const diff = details.diff === "" ? undefined : renderDiff(details.diff);
-	if (!expanded) return header;
-	const diagnostics = formatLspDiagnostics(details.lsp?.diagnostics, theme);
-	return [header, diff, diagnostics].filter((part): part is string => part !== undefined).join("\n\n");
-}
-
-function formatEditError(result: FailedResult): string {
-	return `${result.error.code}: ${result.error.message}`;
-}
-
-function previewException(error: unknown): FailedResult {
-	return {
-		status: "failed",
-		error: {
-			code: "INVALID_OPERATION",
-			message: error instanceof Error ? error.message : String(error),
-		},
-	};
-}
-
-function formatEditCall(component: EditCallComponent, args: unknown, theme: Pick<Theme, "fg" | "bold">): string {
+function updateEditCall(component: EditCallComponent, args: unknown, theme: Theme, expanded: boolean): void {
+	const { preview, progress } = component;
+	const diff = progress?.diff ?? preview?.diff;
 	const input = editInputStats(args);
-	const diff = component.progressDiff ?? (component.preview?.status === "preview" ? component.preview.diff : undefined);
-	return formatToolCard({
-		tool: "edit",
-		status: "running",
-		target: editTarget(args),
+	const header = formatToolCard({
+		tool: "edit", status: "running", target: editTarget(args),
 		summary: joinParts([
-			component.postProcess === undefined ? component.phase : formatMutationPostProcessSummary(component.postProcess),
+			progress?.status === "post-processing" ? formatMutationPostProcessSummary(progress) : "editing",
 			diff === undefined ? undefined : formatDiffStats(diff),
-			input === undefined ? undefined : `${input.replacements} replacements`,
-			input === undefined ? undefined : `${input.lines} lines`,
-			input === undefined ? undefined : formatChars(input.chars),
+			...(input ? [`${input.replacements} replacements`, `${input.lines} lines`, formatChars(input.chars)] : []),
 		]),
 	}, theme);
+	component.setBgFn(text => theme.bg(preview?.error !== undefined ? "toolErrorBg" : "toolPendingBg", text));
+	component.clear();
+	component.addChild(new Text(header, 0, 0));
+	if (!expanded) return;
+	const body = preview?.error !== undefined ? theme.fg("error", preview.error) : diff && renderDiff(diff);
+	if (body) {
+		component.addChild(new Spacer(1));
+		component.addChild(new Text(body, 0, 0));
+	}
 }
 
-interface EditInputStats {
-	replacements: number;
-	lines: number;
-	chars: number;
+function formatEditSuccess(details: Static<typeof editCard>, expanded: boolean, theme: Theme): string {
+	const header = formatToolCard({
+		tool: "edit", status: "success", target: details.path,
+		summary: joinParts(["done", formatDiffStats(details.diff), `${details.replacements} replacements`, formatLspSummary(details.lsp?.diagnostics)]),
+	}, theme);
+	if (!expanded) return header;
+	const diff = details.diff === "" ? undefined : renderDiff(details.diff);
+	return [header, diff, formatLspDiagnostics(details.lsp?.diagnostics, theme)].filter(part => part !== undefined).join("\n\n");
 }
 
-function editInputStats(args: unknown): EditInputStats | undefined {
-	if (!isPlainRecord(args) || !Array.isArray(args["edits"])) return undefined;
+function editInputStats(args: unknown) {
+	if (!isPlainRecord(args) || !Array.isArray(args.edits)) return undefined;
 	let lines = 0;
 	let chars = 0;
-	for (const edit of args["edits"]) {
+	for (const edit of args.edits) {
 		if (!isPlainRecord(edit)) continue;
-		for (const key of ["old", "new"] as const) {
-			const value = edit[key];
-			if (typeof value !== "string") continue;
+		for (const value of [edit.old, edit.new]) {
+			if (typeof value !== "string" || value === "") continue;
 			chars += value.length;
-			lines += value === "" ? 0 : value.split(/\r\n?|\n/).length;
+			lines += value.split(/\r\n?|\n/).length;
 		}
 	}
-	return { replacements: args["edits"].length, lines, chars };
+	return { replacements: args.edits.length, lines, chars };
 }
 
 function editTarget(args: unknown): string {
-	return isPlainRecord(args) && typeof args["path"] === "string" && args["path"].length > 0 ? args["path"] : "file";
+	return isPlainRecord(args) && typeof args.path === "string" && args.path.length > 0 ? args.path : "file";
 }

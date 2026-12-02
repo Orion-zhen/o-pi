@@ -31,7 +31,6 @@ describe("edit", () => {
 		};
 		const result = expectFailure(await testContext.edit(params), "EDIT_VALIDATION_FAILED");
 		expect(result.error).toMatchObject({
-			details: { total_errors: 3, shown_errors: 3 },
 			errors: [
 				{ code: "OLD_TEXT_NOT_FOUND", edit_index: 0 },
 				{ code: "OLD_TEXT_NOT_UNIQUE", edit_index: 1 },
@@ -50,39 +49,37 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "batch.txt"), "utf8")).toBe("one\ntwo\nalpha gamma\nchanged\n");
 	});
 
-	it("多个错误共享恢复候选预算", async () => {
-		await testContext.useConfig({ limits: { edit_match_hint_limit: 1 } });
+	it("为每个歧义错误列出所有匹配位置", async () => {
 		await writeFile(path.join(workspace, "budget.txt"), "first first\nsecond second\n");
 		await testContext.read({ path: "budget.txt" });
 		const result = expectFailure(await testContext.edit({
 			path: "budget.txt",
 			edits: [{ old: "first", new: "1" }, { old: "second", new: "2" }],
 		}), "EDIT_VALIDATION_FAILED");
-		expect(result.error.errors).toMatchObject([{ details: { shown: 1 } }, { details: { shown: 0 } }]);
-		expect(formatErrorModelResult(result).match(/line \d+ old=/gu)).toHaveLength(1);
+		expect(result.error.errors).toMatchObject([{ details: { matches: 2 } }, { details: { matches: 2 } }]);
+		expect(formatErrorModelResult(result).match(/line \d+ old=/gu)).toHaveLength(4);
 	});
 
-	it("格式等价候选也消耗共享提示预算", async () => {
-		await testContext.useConfig({ limits: { edit_match_hint_limit: 1 } });
+	it("为每个格式漂移错误列出原文候选", async () => {
 		await writeFile(path.join(workspace, "format-budget.txt"), "const  a = 1;\nconst  b = 2;\n");
 		await testContext.read({ path: "format-budget.txt" });
 		const result = expectFailure(await testContext.edit({
 			path: "format-budget.txt", edits: [{ old: "const a = 1;", new: "a" }, { old: "const b = 2;", new: "b" }],
 		}), "EDIT_VALIDATION_FAILED");
 		expect(result.error.errors[0]?.details).toMatchObject({ reason: "format_drift", candidates: [{ old: "const  a = 1;" }] });
-		expect(result.error.errors[1]?.details).toBeUndefined();
-		expect(formatErrorModelResult(result).match(/line \d+ old=/gu)).toHaveLength(1);
+		expect(result.error.errors[1]?.details).toMatchObject({ reason: "format_drift", candidates: [{ old: "const  b = 2;" }] });
+		expect(formatErrorModelResult(result).match(/line \d+ old=/gu)).toHaveLength(2);
 	});
 
-	it("验证全部替换但最多报告八个错误", async () => {
+	it("一次报告全部替换错误", async () => {
 		await writeFile(path.join(workspace, "many-errors.txt"), "unchanged");
 		await testContext.read({ path: "many-errors.txt" });
 		const result = expectFailure(await testContext.edit({
 			path: "many-errors.txt",
 			edits: Array.from({ length: 12 }, (_, index) => ({ old: `missing_${index}`, new: "x" })),
 		}), "EDIT_VALIDATION_FAILED");
-		expect(result.error).toMatchObject({ details: { total_errors: 12, shown_errors: 8 } });
-		expect(result.error.errors).toHaveLength(8);
+		expect(result.error.errors).toHaveLength(12);
+		expect(formatErrorModelResult(result).match(/edits\[\d+\]\.old/gu)).toHaveLength(12);
 		expect(formatErrorModelResult(result).match(/next:/gu)).toHaveLength(1);
 		expect(await readFile(path.join(workspace, "many-errors.txt"), "utf8")).toBe("unchanged");
 	});
@@ -268,8 +265,7 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe(source);
 	});
 
-	it("基于稀有 anchor 返回有限数量的邻近候选", async () => {
-		await testContext.useConfig({ limits: { edit_match_hint_limit: 2 } });
+	it("返回所有锚点对应的邻近候选", async () => {
 		const source = [
 			"function first() {",
 			"  return commonValue;",
@@ -297,7 +293,6 @@ describe("edit", () => {
 				next: expect.any(String),
 				details: {
 					reason: "anchor_candidates",
-					shown: 2,
 					candidates: expect.arrayContaining([
 						{ line: 2, text: expect.stringContaining("targetHandler") },
 					]),
@@ -305,7 +300,7 @@ describe("edit", () => {
 			},
 		});
 		const { details } = expectFailure(result, "OLD_TEXT_NOT_FOUND").error;
-		expect(details?.reason === "anchor_candidates" && details.candidates.length).toBe(2);
+		expect(details?.reason === "anchor_candidates" && details.candidates.length).toBe(9);
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe(source);
 	});
 
@@ -320,7 +315,7 @@ describe("edit", () => {
 				code: "OLD_TEXT_NOT_UNIQUE",
 				message: expect.any(String),
 				next: expect.any(String),
-				details: { matches: 3, shown: 3, hints: [
+				details: { matches: 3, hints: [
 					{ line: 1, old: expect.stringContaining("d"), new: expect.stringContaining("let mode") },
 					{ line: 2, old: expect.stringContaining("p"), new: expect.stringContaining("let mode") },
 					{ line: 3, old: expect.stringContaining("t"), new: expect.stringContaining("let mode") },
@@ -402,13 +397,12 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "overlap.txt"), "utf8")).toBe("aaX");
 	});
 
-	it("重复清单的提示受数量限制，重试只修改一处并保留 Unicode 和 CRLF", async () => {
+	it("列出重复清单的全部位置，重试只修改一处并保留 Unicode 和 CRLF", async () => {
 		const source = "- [ ] 😀检查配置\r\n".repeat(9);
-		await testContext.useConfig({ limits: { edit_match_hint_limit: 2 } });
 		await writeFile(path.join(workspace, "checklist.md"), source);
 		await testContext.read({ path: "checklist.md" });
 		const result = expectFailure(await testContext.edit({ path: "checklist.md", edits: [{ old: "检查配置", new: "检查完成" }] }), "OLD_TEXT_NOT_UNIQUE");
-		expect(result.error.details).toMatchObject({ matches: 9, shown: 2 });
+		expect(result.error.details.hints).toHaveLength(9);
 		const [first] = result.error.details.hints;
 		if (!first) throw new Error("edit hints missing");
 		expect(first.line).toBe(1);

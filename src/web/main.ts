@@ -2,12 +2,14 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { parseWebArgs } from "./cli.ts";
-import { runChildProcess } from "../harness/runtime/child-entry.ts";
+import { childRole, runChildProcess } from "../harness/runtime/child-entry.ts";
 import { installationRoot, packaging } from "../harness/runtime/paths.ts";
 
 process.title = "opi-web";
 
-if (!(await runChildProcess())) {
+const role = childRole();
+if (role) await runChildProcess(role);
+else {
 	const values = parseWebArgs(process.argv.slice(2));
 	await import("../harness/runtime/environment.ts");
 	const [{ GuiHost }, { startWebServer }] = await Promise.all([import("../gui/host/host.ts"), import("../gui/host/web-server.ts")]);

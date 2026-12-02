@@ -10,7 +10,6 @@ import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi
 const tokenCount = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const navigationId = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
 const image = object({
-	name: short,
 	data: text,
 	mimeType: oneOf(["image/png", "image/jpeg", "image/webp", "image/gif"]),
 	imageCount: opt(int({ minimum: 1 })),
@@ -28,7 +27,7 @@ export const actionSchema = union([
 	object({ action: lit("abort") }),
 	object({ action: lit("new") }),
 	object({ action: lit("reload") }),
-	object({ action: lit("sessions"), all: opt(bool()) }),
+	object({ action: lit("sessions"), all: bool() }),
 	object({ action: lit("clearQueue") }),
 	object({ action: lit("persistTools") }),
 	object({ action: lit("persistModels") }),
@@ -94,23 +93,22 @@ export const actionSchema = union([
 	object({ action: lit("clearNotices"), ids: arr(short, { maxItems: 100, uniqueItems: true }) }),
 	object({ action: lit("draft"), text }),
 	object({ action: lit("removeStorage"), ids: arr(short, { minItems: 1, maxItems: 1000, uniqueItems: true }) }),
-	object({ action: lit("saveMcpConfig"), original: text, content: text }),
+	object({ action: lit("saveMcpConfig"), original: union([text, nul()]), content: text }),
 	object({ action: lit("saveSshConfig"), original: text, content: text }),
-	object({ action: lit("saveModelServices"), original: text, content: text }),
+	object({ action: lit("saveModelServices"), original: union([text, nul()]), content: text }),
 	object({ action: lit("saveModuleConfig"), id: moduleConfigId, original: text, content: text }),
 	object({ action: lit("saveGuiConfig"), original: text, content: text }),
 	object({ action: lit("startupChangelog"), shown: bool() }),
-	object({ action: lit("saveConfig"), file: lit("settings.json"), original: text, content: text }),
+	object({ action: lit("saveSettingsFile"), original: text, content: text }),
 ]);
 export type GuiAction = Static<typeof actionSchema>;
 export type DialogResponse = Omit<Extract<GuiAction, { action: "dialog" }>, "action">;
-export type ConfigAction = Extract<GuiAction, { action: "saveGuiConfig" | "saveMcpConfig" | "saveSshConfig" | "saveModelServices" | "saveModuleConfig" | "saveConfig" | "settings" }>;
 export type GlobalAction = Extract<GuiAction, { action:
 	| "observe" | "cancelSessionSearch" | "removeStorage" | "saveMcpConfig" | "saveSshConfig" | "saveModelServices" | "saveModuleConfig"
-	| "saveGuiConfig" | "startupChangelog" | "sessions" | "openSession" | "import" | "deleteSession" | "removeWorkspace" | "renameSession" | "autoTitleSession"
+	| "saveGuiConfig" | "startupChangelog" | "sessions" | "openSession" | "deleteSession" | "removeWorkspace" | "renameSession" | "autoTitleSession"
 }>;
 export type WorkspaceAction = Extract<GuiAction, { action: "workspace" }>;
-export type SessionCreationAction = Extract<GuiAction, { action: "new" | "fork" | "restoreSession" }>;
+export type SessionCreationAction = Extract<GuiAction, { action: "new" | "fork" | "import" | "restoreSession" }>;
 export type SessionControlAction = Extract<GuiAction, { action: "clearNotices" | "abort" | "cancelLogin" }>;
 export type SessionAction = Exclude<GuiAction, GlobalAction | WorkspaceAction | SessionCreationAction | { action: "draft" | "dialog" }>;
 export type SessionMutation = Exclude<SessionAction, SessionControlAction | { action:

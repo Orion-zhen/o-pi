@@ -17,19 +17,13 @@ export function attachTelemetryService(pi: Pick<TelemetryPi, "on">, service: Tel
 	pi.on("tool_execution_start", (event) => service.onToolExecutionStart(event));
 	pi.on("tool_result", (event) => service.onToolResult(event));
 	pi.on("tool_execution_end", (event) => service.onToolExecutionEnd(event));
-	pi.on("session_shutdown", (event) => service.onSessionShutdown(event));
+	pi.on("session_shutdown", () => service.onSessionShutdown());
 }
 
 function sessionContext(ctx: ExtensionContext, cwd: string): TelemetrySessionContext {
 	return {
 		cwd,
 		sessionId: ctx.sessionManager.getSessionId(),
-		notify(message) {
-			try {
-				ctx.ui.notify(message, "warning");
-			} catch {
-				// Writer failures may arrive after the Pi context becomes inactive.
-			}
-		},
+		notify: message => ctx.ui.notify(message, "warning"),
 	};
 }

@@ -18,7 +18,7 @@ import "@mathjax/src/js/input/tex/physics/PhysicsConfiguration.js";
 import "@mathjax/src/js/input/tex/upgreek/UpgreekConfiguration.js";
 import { SVG } from "@mathjax/src/js/output/svg.js";
 import { Resvg } from "@resvg/resvg-js";
-import type { TuiMathConfig } from "../../shell/types.ts";
+import type { TuiMathConfig } from "../../types.ts";
 
 const SVG_VIEWBOX_PATTERN = /viewBox="([^"]+)"/;
 const SVG_WIDTH_EX_PATTERN = /width="([0-9.]+)ex"/;
@@ -58,7 +58,7 @@ const mathDocument = mathjax.document("", { InputJax: texInput, OutputJax: svgOu
 const cache = new Map<string, RenderedMathImage>();
 
 export function renderDisplayMathImage(tex: string, config: TuiMathConfig): RenderedMathImage | undefined {
-	const renderTex = stripUnsupportedCommands(tex);
+	const renderTex = tex.replace(LATEX_LABEL_PATTERN, "");
 	const key = `${config.svg_scale}\0${config.foreground}\0${renderTex}`;
 	const cached = cache.get(key);
 	if (cached !== undefined) {
@@ -72,7 +72,9 @@ export function renderDisplayMathImage(tex: string, config: TuiMathConfig): Rend
 		if (MATHJAX_ERROR_PATTERN.test(outer)) return undefined;
 		const svg = extractSvg(outer);
 		if (svg === undefined) return undefined;
-		const coloredSvg = sanitizeSvg(addSvgPadding(svg)).replace("<svg ", `<svg color="${config.foreground}" `);
+		const coloredSvg = addSvgPadding(svg)
+			.replace(MATHJAX_DATA_ATTRIBUTE_PATTERN, "")
+			.replace("<svg ", `<svg color="${config.foreground}" `);
 		const rendered = new Resvg(coloredSvg, { fitTo: { mode: "zoom", value: config.svg_scale } }).render();
 		const image = {
 			base64: Buffer.from(rendered.asPng()).toString("base64"),
@@ -94,22 +96,16 @@ function setCachedImage(key: string, image: RenderedMathImage): void {
 	cache.set(key, image);
 }
 
-function stripUnsupportedCommands(tex: string): string {
-	if (!tex.includes("\\label")) return tex;
-	return tex.replace(LATEX_LABEL_PATTERN, "");
-}
-
-function sanitizeSvg(svg: string): string {
-	if (!svg.includes(" data-")) return svg;
-	return svg.replace(MATHJAX_DATA_ATTRIBUTE_PATTERN, "");
-}
-
 function extractSvg(value: string): string | undefined {
 	const start = value.indexOf("<svg");
 	if (start === -1) return undefined;
 	const closeStart = value.lastIndexOf("</svg>");
 	if (closeStart < start) return undefined;
 	return value.slice(start, closeStart + "</svg>".length);
+}
+
+function isViewBox(values: number[]): values is [number, number, number, number] {
+	return values.length === 4 && values.every(Number.isFinite);
 }
 
 function addSvgPadding(svg: string): string {
@@ -121,11 +117,11 @@ function addSvgPadding(svg: string): string {
 	const viewBox = viewBoxText.split(/\s+/).map(Number);
 	const widthEx = Number(widthText);
 	const heightEx = Number(heightText);
-	if (viewBox.length !== 4 || viewBox.some((value) => !Number.isFinite(value)) || !Number.isFinite(widthEx) || !Number.isFinite(heightEx) || widthEx <= 0 || heightEx <= 0) {
+	if (!isViewBox(viewBox) || !Number.isFinite(widthEx) || !Number.isFinite(heightEx) || widthEx <= 0 || heightEx <= 0) {
 		return svg;
 	}
 
-	const [x = 0, y = 0, width = 0, height = 0] = viewBox;
+	const [x, y, width, height] = viewBox;
 	if (width <= 0 || height <= 0) return svg;
 
 	const padX = (width / widthEx) * SVG_PADDING_EX;

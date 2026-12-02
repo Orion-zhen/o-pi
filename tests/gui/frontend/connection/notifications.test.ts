@@ -45,9 +45,8 @@ it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达
 	vi.stubGlobal("sessionStorage", { getItem: () => null });
 	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { draw = callback; return 1; });
 	vi.stubGlobal("cancelAnimationFrame", vi.fn());
-	const connection = connectGui(() => {});
 	const listener = vi.fn();
-	connection.subscribe(listener);
+	const connection = connectGui(vi.fn(), listener);
 	try {
 		for (let i = 0; i < 6; i++) { channel.accept({ type: "activity", value: [] }); await Promise.resolve(); }
 		channel.accept({ type: "notification", value });

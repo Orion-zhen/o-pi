@@ -1,217 +1,84 @@
-import { localFileTools } from "../file-tools/extension-fixture.ts";
+import assert from "node:assert/strict";
+import { type JsonObject, validateToolArguments } from "@earendil-works/pi-ai";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { TSchema } from "typebox";
-import { Type } from "typebox";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import fileTools from "../../../src/harness/extensions/file-tools.ts";
 import { localSession } from "../../../src/harness/extensions/session.ts";
 import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
-import { DEFAULT_MAX_PATH_COUNT, repairableTool, type RepairObservation } from "../../../src/harness/tool-repair/index.ts";
-import type { RepairableToolDefinition } from "../../../src/harness/tool-repair/repair.ts";
+import type { RepairObservation } from "../../../src/harness/tool-repair/types.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 
-const simpleSchema = Type.Object(
-	{
-		path: Type.String(),
-		start_line: Type.Optional(Type.Integer({ minimum: 1 })),
-		end_line: Type.Optional(Type.Integer({ minimum: 1 })),
-	},
-	{ additionalProperties: false },
-);
-const pathListSchema = Type.Object(
-	{
-		query: Type.String(),
-		path: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
-	},
-	{ additionalProperties: false },
-);
+function setup() {
+	const prepared = vi.fn<(event: RepairObservation) => void>();
+	const telemetry = { registerTool() {}, prepared };
+	const { registered } = registerExtension<ToolDefinition>(pi => {
+		const session = localSession({ enableSkills: false });
+		fileTools(pi, session.bind(pi).files, telemetry);
+		createSubagentExtension(session)(pi, telemetry);
+	});
+	function validated(name: string, rawArgs: JsonObject | string): unknown {
+		const tool = registered.find(item => item.name === name);
+		assert(tool?.prepareArguments, `Missing prepareArguments: ${name}`);
+		const args = tool.prepareArguments(rawArgs) as JsonObject;
+		return validateToolArguments(tool, { type: "toolCall", id: "1", name, arguments: args });
+	}
+	return { validated, prepared };
+}
 
-describe("tool-input repair", () => {
-	it("修复别名、路径前缀和未知字段，数值转换与可选 null 清理由 SDK 处理", () => {
-		const tool = repairableTool(
-			defineNoopTool(simpleSchema),
-			{
-				pathFields: ["path"],
-				aliases: {
-					startLine: "start_line",
-					endLine: "end_line",
-				},
-			},
-		);
-
-		expect(tool.prepareArguments?.({
-			path: "@src/a.ts",
-			startLine: "2",
-			end_line: null,
-			extra: true,
-		})).toEqual({
-			path: "src/a.ts",
-			start_line: "2",
-			end_line: null,
-		});
+describe("注册工具的参数修复", () => {
+	it("read 保留合法路径中的 @，只在修复单字符串调用时去掉前缀", () => {
+		const { validated, prepared } = setup();
+		expect(validated("read", { path: "@notes.md" })).toEqual({ path: "@notes.md" });
+		expect(prepared).toHaveBeenCalledWith(expect.objectContaining({ status: "accepted" }));
+		expect(validated("read", "@notes.md")).toEqual({ path: "notes.md" });
 	});
 
-	it("支持单字符串对象工具调用，未改写参数原样传递", () => {
-		const tool = repairableTool(defineNoopTool(simpleSchema), {
-			singleStringField: "path",
-			pathFields: ["path"],
-		});
-		expect(tool.prepareArguments?.("@src/a.ts")).toEqual({ path: "src/a.ts" });
-
-		const unchanged = { path: 42, start_line: "3" };
-		expect(tool.prepareArguments?.(unchanged)).toBe(unchanged);
+	it("write 迁移 text 时保留正文和会话中的原始参数", () => {
+		const { validated } = setup();
+		const text = "# Notes\n\n- Draft\n";
+		const raw = { path: "notes.md", text };
+		expect(validated("write", raw)).toEqual({ path: "notes.md", content: text });
+		expect(raw).toEqual({ path: "notes.md", text });
 	});
 
-	it("合法参数原样传递，修复不修改原输入", () => {
-		let observation: RepairObservation | undefined;
-		const tool = repairableTool(defineNoopTool(simpleSchema), { aliases: { file: "path" } }, {
-			onPreparation(value) { observation = value; },
-		});
-		const valid = { path: "src/a.ts" };
-		expect(tool.prepareArguments?.(valid)).toBe(valid);
-		expect(observation).toMatchObject({ status: "accepted", operations: [] });
-		const invalid = { file: "src/a.ts" };
-		expect(tool.prepareArguments?.(invalid)).toEqual(valid);
-		expect(invalid).toEqual({ file: "src/a.ts" });
-		expect(observation).toMatchObject({ status: "repaired", operations: ["root_alias"] });
+	it("edit 从根字段或序列化的替换列表读取旧字段名", () => {
+		const { validated } = setup();
+		const change = { oldText: "- Draft\n", newText: "" };
+		const expected = { path: "notes.md", edits: [{ old: "- Draft\n", new: "" }] };
+		expect(validated("edit", { path: "notes.md", ...change })).toEqual(expected);
+		expect(validated("edit", { path: "notes.md", edits: JSON.stringify([change]) })).toEqual(expected);
 	});
 
-	it.each([
-		{
-			name: "单路径字符串",
-			input: { query: "auth", path: "@src" },
-			expected: { query: "auth", path: ["src"] },
-			operations: ["scalar_to_array", "strip_path_prefix"],
-		},
-		{
-			name: "逗号、空白和引号保护",
-			input: { query: "auth", path: "@src,\n\"@tests, with space\" @src" },
-			expected: { query: "auth", path: ["src", "tests, with space"] },
-			operations: ["split_path_list", "strip_path_prefix"],
-		},
-	] as const)("迁移路径字符串: $name", ({ input, expected, operations }) => {
-		let observation: RepairObservation | undefined;
-		const tool = repairableTool(defineNoopTool(pathListSchema), {
-			pathFields: ["path"],
-			pathListFields: ["path"],
-		}, { onPreparation: (value) => { observation = value; } });
-
-		expect(tool.prepareArguments?.(input)).toEqual(expected);
-		expect(observation).toMatchObject({
-			status: "repaired",
-			operations,
-			fanout: { field: "path", count: expected.path.length, separator: expected.path.length === 1 ? "scalar" : "mixed" },
-		});
+	it("edit 缺少替换文本时由 SDK 拒绝，不把遗漏当作删除", () => {
+		const { validated } = setup();
+		expect(() => validated("edit", { path: "notes.md", edits: [{ oldText: "- Draft\n" }] }))
+			.toThrow(/Validation failed for tool "edit"/);
 	});
 
-	it("只在 pathListFields 中拆分路径，拒绝空 token、超限和不可解析输入", () => {
-		const tool = repairableTool(defineNoopTool(pathListSchema), {
-			pathFields: ["path"],
-			pathListFields: ["path"],
-		});
-
-		expect(tool.prepareArguments?.({ query: "foo bar", path: "src a" })).toEqual({ query: "foo bar", path: ["src", "a"] });
-		expect(tool.prepareArguments?.({ query: "foo bar", path: "src,,a" })).toEqual({ query: "foo bar", path: "src,,a" });
-		const paths = Array.from({ length: DEFAULT_MAX_PATH_COUNT }, (_, index) => `src/${index}`);
-		expect(tool.prepareArguments?.({ query: "foo bar", path: paths.join(" ") })).toEqual({ query: "foo bar", path: paths });
-		const overflow = [...paths, "extra"].join(" ");
-		expect(tool.prepareArguments?.({ query: "foo bar", path: overflow })).toEqual({ query: "foo bar", path: overflow });
-		expect(tool.prepareArguments?.({ query: "foo bar", path: "\"src/a" })).toEqual({ query: "foo bar", path: "\"src/a" });
-
-		const ordinary = repairableTool(defineNoopTool(Type.Object({ query: Type.String() }, { additionalProperties: false })), {
-			pathListFields: ["query"],
-		});
-		expect(ordinary.prepareArguments?.({ query: "foo bar" })).toEqual({ query: "foo bar" });
+	it("subagent 接受单个任务，规范化工作目录并清除未声明字段", () => {
+		const { validated } = setup();
+		const task = { agent: "scout", task: "检查入口文件" };
+		expect(validated("subagent", { tasks: { ...task, cwd: "@src", description: "检查入口" } }))
+			.toEqual({ tasks: [{ ...task, cwd: "src" }] });
 	});
 
-	it("修复 edit 常见结构错误，但不改写 old/new 内容", () => {
-		const editSchema = Type.Object(
-			{
-				path: Type.String(),
-				edits: Type.Array(
-					Type.Object({ old: Type.String({ minLength: 1 }), new: Type.String() }, { additionalProperties: false }),
-					{ minItems: 1 },
-				),
-			},
-			{ additionalProperties: false },
-		);
-		const tool = repairableTool(defineNoopTool(editSchema), {
-			pathFields: ["path"],
-			aliases: {
-				oldText: "old",
-				newText: "new",
-			},
-			nestedAliases: {
-				"edits.*.oldText": "old",
-				"edits.*.newText": "new",
-			},
-			objectArrayFromFields: [{ arrayField: "edits", fields: ["old", "new"] }],
-		});
-
-		expect(tool.prepareArguments?.({ path: "@a.ts", oldText: " x ", newText: " y " })).toEqual({
-			path: "a.ts",
-			edits: [{ old: " x ", new: " y " }],
-		});
-		expect(tool.prepareArguments?.({
-			path: "a.ts",
-			edits: { oldText: "x", newText: "y" },
-		})).toEqual({
-			path: "a.ts",
-			edits: [{ old: "x", new: "y" }],
-		});
-		expect(tool.prepareArguments?.({
-			path: "a.ts",
-			edits: "[{\"oldText\":\"x\",\"newText\":\"y\"}]",
-		})).toEqual({
-			path: "a.ts",
-			edits: [{ old: "x", new: "y" }],
-		});
+	it("find 拆分搜索目录，保留带空格的路径并报告搜索范围", () => {
+		const { validated, prepared } = setup();
+		const raw = { query: "schema", path: '@src "test fixtures"' };
+		expect(validated("find", raw)).toEqual({ query: "schema", path: ["src", "test fixtures"] });
+		expect(prepared).toHaveBeenCalledWith(expect.objectContaining({
+			toolName: "find", status: "repaired", operations: expect.arrayContaining(["split_path_list"]),
+			fanout: { field: "path", count: 2, separator: "whitespace" },
+		}));
 	});
 
-	it("实际 file-tools 注册的 read/write/edit 均挂载 prepareArguments", () => {
-		const registered = new Map(registerExtension<ToolDefinition>(localFileTools).registered.map((tool) => [tool.name, tool]));
-		expect(registered.get("read")?.prepareArguments?.("@src/a.ts"))
-			.toEqual({ path: "src/a.ts" });
-		expect(registered.get("write")?.prepareArguments?.({
-			path: "@src/a.ts",
-			text: " keep whitespace ",
-		})).toEqual({ path: "src/a.ts", content: " keep whitespace " });
-		expect(registered.get("edit")?.prepareArguments?.({
-			path: "@src/a.ts",
-			oldText: " old ",
-			newText: " new ",
-		})).toEqual({ path: "src/a.ts", edits: [{ old: " old ", new: " new " }] });
-	});
-
-	it("实际 subagent 注册支持 tasks 单对象和嵌套 cwd 路径", () => {
-		const { registered: [tool] } = registerExtension<ToolDefinition>(createSubagentExtension(localSession()));
-		expect(tool?.prepareArguments?.({
-			tasks: { agent: "scout", task: "inspect", cwd: "@pkg" },
-		})).toEqual({
-			tasks: [{ agent: "scout", task: "inspect", cwd: "pkg" }],
-		});
-	});
-
-	it("参数准备不改写空字符串或可选 null", () => {
-		const tool = repairableTool(defineNoopTool(Type.Object({
-			query: Type.String(),
-			mode: Type.Optional(Type.String({ default: "auto" })),
-		}, { additionalProperties: false })));
-		expect(tool.prepareArguments?.({ query: "test", mode: null })).toEqual({ query: "test", mode: null });
-		expect(tool.prepareArguments?.({ query: "test", mode: "" })).toEqual({ query: "test", mode: "" });
+	it("grep 最多展开 32 个搜索目录，超限时将整个路径交给 SDK", () => {
+		const { validated } = setup();
+		const paths = Array.from({ length: 32 }, (_, i) => `packages/pkg-${i}`);
+		const query = "TODO";
+		expect(validated("grep", { query, path: paths.join(" ") })).toEqual({ query, path: paths });
+		const overLimit = [...paths, "tests"].join(" ");
+		expect(validated("grep", { query, path: overLimit })).toEqual({ query, path: [overLimit] });
 	});
 });
-
-function defineNoopTool<TParams extends TSchema>(
-	parameters: TParams,
-): RepairableToolDefinition<TParams> {
-	return {
-		name: "noop",
-		label: "noop",
-		description: "noop",
-		parameters,
-		async execute() {
-			return { content: [{ type: "text", text: "" }], details: undefined };
-		},
-	};
-}

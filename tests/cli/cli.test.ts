@@ -108,11 +108,24 @@ describe("standalone opi CLI", () => {
 		expect(await capture(run(args))).toEqual(await capture(original));
 	});
 
-	it("--help 同时列出 SSH 工作区和 Pi 的会话选项", async () => {
+	it("--help 列出宿主支持的远程工作区和 Pi 的会话选项", async () => {
 		const { stdout } = await run(["--help"]);
 		expect(stdout).toContain("--ssh alias[:path]");
+		expect(stdout.includes("--wsl distro[:path]")).toBe(process.platform === "win32");
 		expect(stdout).toContain("--session-dir");
 	});
+
+	it("拒绝同时指定 SSH 和 WSL", async () => {
+		await expect(run(["--ssh", "host", "--wsl", "Ubuntu", "-p", "test"])).rejects.toMatchObject({ stderr: expect.stringContaining("--ssh or --wsl") });
+	});
+
+	it.runIf(process.platform === "win32" && process.env.OPI_TEST_WSL_DISTRO)("--wsl 和 --continue 使用同一发行版的已保存会话", async () => {
+		const args = ["--wsl", `${process.env.OPI_TEST_WSL_DISTRO}:/tmp`, "--offline", "--no-approve", "--no-mcp", "-p"];
+		respond = () => ({ text: "first WSL reply" });
+		await run([...args, "first WSL question"]);
+		respond = request => ({ text: JSON.stringify(request.messages) });
+		expect((await run(["--continue", ...args, "second WSL question"])).stdout).toContain("first WSL reply");
+	}, 60_000);
 
 	it("--export 将保存的会话导出为 HTML", async () => {
 		const session = path.join(temp.path, "export.jsonl");

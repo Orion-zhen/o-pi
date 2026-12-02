@@ -12,7 +12,7 @@ export interface Draft {
 }
 export interface SessionViewState {
 	id: string;
-	path: string | null;
+	path: string;
 	draft: Draft;
 	disclosures: DisclosureMemory;
 	position: { top: number; follow: boolean } | undefined;
@@ -28,7 +28,7 @@ export class SessionViews {
 		listeners.add(listener);
 		return () => { listeners.delete(listener); if (!listeners.size) this.listeners.delete(record); };
 	}
-	open(session: { id: string; path: string | null }, draftFrom?: string): SessionViewState {
+	open(session: { id: string; path: string }, draftFrom?: string): SessionViewState {
 		let record = this.records.get(session.id);
 		if (!record) {
 			record = { ...session, draft: { text: "", images: [], files: [], behavior: "steer" }, disclosures: new DisclosureMemory(), position: undefined };
@@ -46,17 +46,16 @@ export class SessionViews {
 			text: mode === "prepend" ? [text, draft.text].filter((part) => part.trim()).join("\n\n") : text,
 		}));
 	}
-	update(record: SessionViewState, change: (draft: Draft) => Draft): boolean {
-		if (this.records.get(record.id) !== record) return false;
+	update(record: SessionViewState, change: (draft: Draft) => Draft): void {
+		if (this.records.get(record.id) !== record) return;
 		record.draft = change(record.draft);
 		for (const listener of this.listeners.get(record) ?? []) listener();
-		return true;
 	}
 	remove(event: Extract<GuiEvent, { type: "sessionsDeleted" }>): string[] {
 		const ids = new Set(event.ids);
 		const paths = new Set(event.paths);
 		for (const record of this.records.values()) {
-			if (ids.has(record.id) || record.path && paths.has(record.path)) {
+			if (ids.has(record.id) || paths.has(record.path)) {
 				ids.add(record.id);
 				this.records.delete(record.id);
 			}

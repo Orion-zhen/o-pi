@@ -52,10 +52,10 @@ export function validateMcpServer(name: string, config: unknown): McpIssue[] {
 		if (field === "headers" && mcpDuplicateKeys(keys.map((key) => key.toLowerCase()))) error(field, "请求头名称不能重复，不区分大小写。");
 	}
 	const type = config.type;
+	const remote = typeof config.url === "string" && (type === undefined || type === "http" || type === "streamable-http");
 	if (type === "sse") error("type", "不支持旧 SSE，请使用 Streamable HTTP 地址。");
 	else if (type !== undefined && type !== "streamable-http" && !mcpTransports.some((transport) => transport === type)) error("type", "连接类型必须是 stdio 或 HTTP。");
-	const remote = typeof config.url === "string" && (type === undefined || type === "http" || type === "streamable-http");
-	if (!remote && !(typeof config.command === "string" && (type === undefined || type === "stdio"))) error("type", "请填写启动程序或 HTTP 服务地址。");
+	else if (!remote && !(typeof config.command === "string" && (type === undefined || type === "stdio"))) error("type", "请填写启动程序或 HTTP 服务地址。");
 	const map = (field: string) => {
 		if (config[field] !== undefined && (!mcpObject(config[field]) || !Object.values(config[field]).every((value) => typeof value === "string"))) error(field, "名称和值必须是文本。");
 	};

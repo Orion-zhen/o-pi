@@ -96,7 +96,7 @@ export function createSubagentExtension(
 					});
 				},
 			},
-			repair: { pathFields: ["tasks.*.cwd"] },
+			repair: { shape: "tasks" },
 			telemetry: subagentTelemetry,
 		});
 

@@ -1,377 +1,109 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getSystemMessageText, type Api, type Model, type ModelCostRates, type Usage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-
-import { countTextTokensSync, type TokenCounterConfidence, type TokenCounterScope } from "../token-counter/count.ts";
+import { isRecord } from "../config/values.ts";
 
 export const PRUNE_STATE = "prune";
-export const COST_CLOSE_RATIO = 0.1;
 
-const IMAGE_TOKEN_ESTIMATE = 1200;
-const TOKENS_PER_MILLION = 1_000_000;
+export type PruneState =
+	| { operation: "prune"; toolCallIds: string[]; previousToolCallIds: string[] }
+	| { operation: "restore"; toolCallIds: string[]; restoredEntryId: string };
 
-export interface PruneCheckpointState {
-	operation: "prune";
-	toolCallIds: string[];
-	previousToolCallIds: string[];
+type PruneEntry = PruneState & { entryId: string };
+
+function isIdList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
-export interface PruneRestoreState {
-	operation: "restore";
-	toolCallIds: string[];
-	restoredEntryId: string;
+export function readPruneEntry(entry: SessionEntry | undefined): PruneEntry | undefined {
+	if (entry?.type !== "custom" || entry.customType !== PRUNE_STATE || !isRecord(entry.data)) return undefined;
+	const { operation, toolCallIds, previousToolCallIds, restoredEntryId } = entry.data;
+	if (!isIdList(toolCallIds)) return undefined;
+	if (operation === "prune" && isIdList(previousToolCallIds)) return { entryId: entry.id, operation, toolCallIds, previousToolCallIds };
+	if (operation === "restore" && typeof restoredEntryId === "string") return { entryId: entry.id, operation, toolCallIds, restoredEntryId };
+	return undefined;
 }
 
-export type PruneState = PruneCheckpointState | PruneRestoreState;
-
-export interface RestorablePruneState extends PruneCheckpointState {
-	entryId: string;
-}
-
-export interface PruneResult {
-	messages: AgentMessage[];
-	removedAssistantMessages: number;
-	removedToolCalls: number;
-	removedToolResults: number;
-}
-
-export interface PruneTokenEstimate {
-	tokens: number;
-	confidence: TokenCounterConfidence;
-}
-
-export interface PruneCostPreview {
-	fullTokens: number;
-	prunedTokens: number;
-	commonPrefixTokens: number;
-	keepCostUsd: number;
-	pruneCostUsd: number;
-	closeRatio: number;
-	tokenConfidence: TokenCounterConfidence;
-	shouldPrune: boolean;
-	missPricing: "input" | "cache_write";
-}
-
-export interface PruneCostInput {
-	model: Model<Api>;
-	fullTokens: number;
-	prunedTokens: number;
-	commonPrefixTokens: number;
-	cacheableFullTokens: number;
-	usesCacheWrite: boolean;
-	tokenConfidence?: TokenCounterConfidence;
-}
-
-export function findCompletedToolCallIds(messages: readonly AgentMessage[], excluded: ReadonlySet<string> = new Set()): Set<string> {
-	const resultIds = new Set<string>();
-	for (const message of messages) {
-		if (message.role === "toolResult" && !excluded.has(message.toolCallId)) resultIds.add(message.toolCallId);
+function* pruneHistory(entries: readonly SessionEntry[]): Generator<PruneEntry, undefined> {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const state = readPruneEntry(entries[i]);
+		if (state) yield state;
 	}
+}
 
+export function latestPruneEntry(entries: readonly SessionEntry[]) {
+	return pruneHistory(entries).next().value;
+}
+
+export function findRestorablePruneState(entries: readonly SessionEntry[]) {
+	const restored = new Set<string>();
+	for (const state of pruneHistory(entries)) {
+		if (state.operation === "restore") restored.add(state.restoredEntryId);
+		else if (!restored.has(state.entryId)) return state;
+	}
+	return undefined;
+}
+
+export function newlyHiddenToolCallIds(checkpoint: Extract<PruneState, { operation: "prune" }>): string[] {
+	const previous = new Set(checkpoint.previousToolCallIds);
+	return checkpoint.toolCallIds.filter(id => !previous.has(id));
+}
+
+export function hiddenToolCallIds(entries: readonly SessionEntry[]): Set<string> {
+	return new Set(latestPruneEntry(entries)?.toolCallIds);
+}
+
+export function findCompletedToolCallIds(messages: readonly AgentMessage[], excluded?: ReadonlySet<string>): Set<string> {
+	const results = new Set<string>();
+	for (const message of messages) {
+		if (message.role === "toolResult" && !excluded?.has(message.toolCallId)) results.add(message.toolCallId);
+	}
 	const completed = new Set<string>();
 	for (const message of messages) {
 		if (message.role !== "assistant") continue;
 		for (const block of message.content) {
-			if (block.type === "toolCall" && resultIds.has(block.id) && !excluded.has(block.id)) completed.add(block.id);
+			if (block.type === "toolCall" && results.has(block.id)) completed.add(block.id);
 		}
 	}
 	return completed;
 }
 
-export function pruneToolTransactions(messages: readonly AgentMessage[], toolCallIds: ReadonlySet<string>): PruneResult {
-	const pruned: AgentMessage[] = [];
-	let removedAssistantMessages = 0;
-	let removedToolCalls = 0;
-	let removedToolResults = 0;
+export function findVisibleToolCallIds(messages: readonly AgentMessage[], entries: readonly SessionEntry[]): Set<string> {
+	return findCompletedToolCallIds(messages, hiddenToolCallIds(entries));
+}
 
+export interface PruneSummary {
+	removedAssistantMessages: number;
+	removedToolCalls: number;
+	removedToolResults: number;
+}
+
+export function pruneToolTransactions(messages: AgentMessage[], ids: ReadonlySet<string>) {
+	const summary: PruneSummary = { removedAssistantMessages: 0, removedToolCalls: 0, removedToolResults: 0 };
+	if (!ids.size) return { messages, summary };
+	const pruned: AgentMessage[] = [];
 	for (const message of messages) {
-		if (message.role === "toolResult" && toolCallIds.has(message.toolCallId)) {
-			removedToolResults += 1;
+		if (message.role === "toolResult" && ids.has(message.toolCallId)) {
+			summary.removedToolResults++;
 			continue;
 		}
 		if (message.role !== "assistant") {
 			pruned.push(message);
 			continue;
 		}
-
-		const removedCalls = message.content.filter((block) => block.type === "toolCall" && toolCallIds.has(block.id));
-		if (removedCalls.length === 0) {
+		let content = message.content.filter(block => block.type !== "toolCall" || !ids.has(block.id));
+		const removed = message.content.length - content.length;
+		if (!removed) {
 			pruned.push(message);
 			continue;
 		}
-
-		removedToolCalls += removedCalls.length;
-		const hasRemainingToolCall = message.content.some((block) => block.type === "toolCall" && !toolCallIds.has(block.id));
-		const content = message.content.filter((block) => {
-			if (block.type === "toolCall") return !toolCallIds.has(block.id);
-			if (block.type === "thinking") return hasRemainingToolCall;
-			return true;
-		});
-		if (content.length === 0) {
-			removedAssistantMessages += 1;
-			continue;
-		}
-		pruned.push({ ...message, content });
+		summary.removedToolCalls += removed;
+		if (!content.some(block => block.type === "toolCall")) content = content.filter(block => block.type !== "thinking");
+		if (content.length) pruned.push({ ...message, content });
+		else summary.removedAssistantMessages++;
 	}
-
-	return {
-		messages: pruned,
-		removedAssistantMessages,
-		removedToolCalls,
-		removedToolResults,
-	};
+	return { messages: pruned, summary };
 }
 
-export function readPruneState(entries: readonly SessionEntry[]): PruneState | undefined {
-	for (let index = entries.length - 1; index >= 0; index--) {
-		const entry = entries[index];
-		if (entry?.type !== "custom" || entry.customType !== PRUNE_STATE) continue;
-		const state = parsePruneState(entry.data);
-		if (state) return state;
-	}
-	return undefined;
-}
-
-export function applyPersistedToolPruning(
-	messages: AgentMessage[],
-	branchEntries: readonly SessionEntry[],
-): AgentMessage[] {
-	const state = readPruneState(branchEntries);
-	if (!state) return messages;
-	return pruneToolTransactions(messages, new Set(state.toolCallIds)).messages;
-}
-
-/** 返回仍以完整 tool transaction 存在于有效模型上下文中的调用。 */
-export function findVisibleToolCallIds(
-	messages: AgentMessage[],
-	branchEntries: readonly SessionEntry[],
-): Set<string> {
-	return findCompletedToolCallIds(applyPersistedToolPruning(messages, branchEntries));
-}
-
-export function findRestorablePruneState(entries: readonly SessionEntry[]): RestorablePruneState | undefined {
-	const prunes = new Map<string, RestorablePruneState>();
-	const restored = new Set<string>();
-
-	for (const entry of entries) {
-		if (entry.type !== "custom" || entry.customType !== PRUNE_STATE) continue;
-		const state = parsePruneState(entry.data);
-		if (!state) continue;
-		if (state.operation === "prune") {
-			prunes.set(entry.id, { ...state, entryId: entry.id });
-			continue;
-		}
-		if (prunes.has(state.restoredEntryId)) restored.add(state.restoredEntryId);
-	}
-
-	const candidates = [...prunes.values()];
-	for (let index = candidates.length - 1; index >= 0; index--) {
-		const candidate = candidates[index];
-		if (candidate && !restored.has(candidate.entryId)) return candidate;
-	}
-	return undefined;
-}
-
-export function estimateMessagesTokensWithConfidence(
-	messages: readonly AgentMessage[],
-	scope: TokenCounterScope,
-): PruneTokenEstimate {
-	return messages.reduce(
-		(total, message) => combineEstimates(total, estimateMessageTokensWithConfidence(message, scope)),
-		emptyEstimate(),
-	);
-}
-
-export function findCommonPrefixTokens(
-	messages: readonly AgentMessage[],
-	toolCallIds: ReadonlySet<string>,
-	scope: TokenCounterScope,
-): number {
-	let tokens = 0;
-	for (const message of messages) {
-		if (messageChanges(message, toolCallIds)) break;
-		tokens += estimateMessageTokens(message, scope);
-	}
-	return tokens;
-}
-
-export function getUsageContextTokens(usage: Usage): number {
-	return usage.totalTokens > 0
-		? usage.totalTokens
-		: usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
-}
-
-export function getLastUsage(messages: readonly AgentMessage[]): Usage | undefined {
-	for (let index = messages.length - 1; index >= 0; index--) {
-		const message = messages[index];
-		if (message?.role !== "assistant") continue;
-		const usage = message.usage;
-		if (message.stopReason !== "aborted" && message.stopReason !== "error" && getUsageContextTokens(usage) > 0) return usage;
-	}
-	return undefined;
-}
-
-export function hasObservedCacheWrite(messages: readonly AgentMessage[]): boolean {
-	return messages.some((message) => message.role === "assistant" && message.usage.cacheWrite > 0);
-}
-
-export function buildPruneCostPreview(input: PruneCostInput): PruneCostPreview {
-	const fullTokens = finiteTokens(input.fullTokens);
-	const prunedTokens = Math.min(fullTokens, finiteTokens(input.prunedTokens));
-	const fullRates = selectRates(input.model, fullTokens);
-	const prunedRates = selectRates(input.model, prunedTokens);
-	const cacheableFullTokens = Math.min(fullTokens, finiteTokens(input.cacheableFullTokens));
-	const commonPrefixTokens = Math.min(prunedTokens, cacheableFullTokens, finiteTokens(input.commonPrefixTokens));
-	const missPricing = input.usesCacheWrite ? "cache_write" : "input";
-	const fullMissRate = input.usesCacheWrite ? fullRates.cacheWrite : fullRates.input;
-	const prunedMissRate = input.usesCacheWrite ? prunedRates.cacheWrite : prunedRates.input;
-	const keepCostUsd = tokenCost(cacheableFullTokens, fullRates.cacheRead)
-		+ tokenCost(fullTokens - cacheableFullTokens, fullMissRate);
-	const pruneCostUsd = tokenCost(commonPrefixTokens, prunedRates.cacheRead)
-		+ tokenCost(prunedTokens - commonPrefixTokens, prunedMissRate);
-	const tokenConfidence = input.tokenConfidence ?? "high";
-	const closeRatio = tokenConfidence === "low" ? 0 : COST_CLOSE_RATIO;
-	const shouldPrune = tokenConfidence === "low"
-		? pruneCostUsd < keepCostUsd
-		: keepCostUsd === 0
-			? pruneCostUsd === 0
-			: pruneCostUsd <= keepCostUsd * (1 + closeRatio);
-
-	return {
-		fullTokens,
-		prunedTokens,
-		commonPrefixTokens,
-		keepCostUsd,
-		pruneCostUsd,
-		closeRatio,
-		tokenConfidence,
-		shouldPrune,
-		missPricing,
-	};
-}
-
-export function parsePruneState(value: unknown): PruneState | undefined {
-	if (!isRecord(value)) return undefined;
-	const toolCallIds = parseStringArray(value.toolCallIds);
-	if (!toolCallIds) return undefined;
-	if (value.operation === "prune") {
-		const previousToolCallIds = parseStringArray(value.previousToolCallIds);
-		if (!previousToolCallIds) return undefined;
-		return {
-			operation: "prune",
-			toolCallIds,
-			previousToolCallIds,
-		};
-	}
-	if (value.operation !== "restore" || typeof value.restoredEntryId !== "string") return undefined;
-	return {
-		operation: "restore",
-		toolCallIds,
-		restoredEntryId: value.restoredEntryId,
-	};
-}
-
-function parseStringArray(value: unknown): string[] | undefined {
-	if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return undefined;
-	return [...new Set(value)];
-}
-
-function messageChanges(message: AgentMessage, toolCallIds: ReadonlySet<string>): boolean {
-	if (message.role === "toolResult") return toolCallIds.has(message.toolCallId);
-	return message.role === "assistant"
-		&& message.content.some((block) => block.type === "toolCall" && toolCallIds.has(block.id));
-}
-
-function estimateMessageTokens(message: AgentMessage, scope: TokenCounterScope): number {
-	return estimateMessageTokensWithConfidence(message, scope).tokens;
-}
-
-function estimateMessageTokensWithConfidence(message: AgentMessage, scope: TokenCounterScope): PruneTokenEstimate {
-	switch (message.role) {
-		case "system": {
-			const text = countTextWithConfidence(getSystemMessageText(message), scope);
-			const tools = message.toolsAdded?.length ? countTextWithConfidence(JSON.stringify(message.toolsAdded), scope) : emptyEstimate();
-			const removals = message.toolsRemoved?.length ? countTextWithConfidence(JSON.stringify(message.toolsRemoved), scope) : emptyEstimate();
-			return combineEstimates(text, combineEstimates(tools, removals));
-		}
-		case "user":
-			return estimateContentTokensWithConfidence(message.content, scope);
-		case "assistant":
-			return message.content.reduce((total, block) => {
-				if (block.type === "text") return combineEstimates(total, countTextWithConfidence(block.text, scope));
-				if (block.type === "thinking") return combineEstimates(total, countTextWithConfidence(block.thinking, scope));
-				return combineEstimates(total, countTextWithConfidence(`${block.name} ${JSON.stringify(block.arguments)}`, scope));
-			}, emptyEstimate());
-		case "toolResult":
-			return combineEstimates(
-				countTextWithConfidence(message.toolName, scope),
-				estimateContentTokensWithConfidence(message.content, scope),
-			);
-		case "custom":
-			return estimateContentTokensWithConfidence(message.content, scope);
-		case "branchSummary":
-		case "compactionSummary":
-			return countTextWithConfidence(message.summary, scope);
-		case "bashExecution":
-			return countTextWithConfidence(`${message.command}\n${message.output}`, scope);
-	}
-}
-
-function estimateContentTokensWithConfidence(
-	content: string | ReadonlyArray<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>,
-	scope: TokenCounterScope,
-): PruneTokenEstimate {
-	if (typeof content === "string") return countTextWithConfidence(content, scope);
-	return content.reduce((total, block) => combineEstimates(
-		total,
-		block.type === "text"
-			? countTextWithConfidence(block.text, scope)
-			: { tokens: IMAGE_TOKEN_ESTIMATE, confidence: "low" },
-	), emptyEstimate());
-}
-
-function countTextWithConfidence(text: string, scope: TokenCounterScope): PruneTokenEstimate {
-	if (text.length === 0) return emptyEstimate();
-	const counted = countTextTokensSync(text, scope);
-	return { tokens: counted.tokens, confidence: counted.confidence };
-}
-
-function emptyEstimate(): PruneTokenEstimate {
-	return { tokens: 0, confidence: "high" };
-}
-
-function combineEstimates(left: PruneTokenEstimate, right: PruneTokenEstimate): PruneTokenEstimate {
-	return {
-		tokens: left.tokens + right.tokens,
-		confidence: lowerConfidence(left.confidence, right.confidence),
-	};
-}
-
-function lowerConfidence(left: TokenCounterConfidence, right: TokenCounterConfidence): TokenCounterConfidence {
-	const rank: Record<TokenCounterConfidence, number> = { exact: 4, high: 3, medium: 2, low: 1 };
-	return rank[left] <= rank[right] ? left : right;
-}
-
-function selectRates(model: Model<Api>, inputTokens: number): ModelCostRates {
-	let rates: ModelCostRates = model.cost;
-	let threshold = -1;
-	for (const tier of model.cost.tiers ?? []) {
-		if (inputTokens > tier.inputTokensAbove && tier.inputTokensAbove > threshold) {
-			rates = tier;
-			threshold = tier.inputTokensAbove;
-		}
-	}
-	return rates;
-}
-
-function tokenCost(tokens: number, rate: number): number {
-	return (tokens * rate) / TOKENS_PER_MILLION;
-}
-
-function finiteTokens(value: number): number {
-	return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
+export function applyPersistedToolPruning(messages: AgentMessage[], entries: readonly SessionEntry[]): AgentMessage[] {
+	return pruneToolTransactions(messages, hiddenToolCallIds(entries)).messages;
 }

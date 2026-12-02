@@ -4,7 +4,7 @@ import { InMemoryCredentialStore, InMemoryModelsStore, type OAuthAuth, type Prov
 import { describe, expect, it } from "vitest";
 import { runLogin } from "../../../../src/gui/host/session/login.ts";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
-import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
+import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { deferred } from "../../../helpers/async.ts";
 
 const credential = { type: "oauth" as const, access: "token", refresh: "refresh", expires: Date.now() + 3600000 };
@@ -20,8 +20,8 @@ async function setup(auth: ProviderAuth) {
 		stream: () => { throw new Error("本测试不调用模型"); },
 		streamSimple: () => { throw new Error("本测试不调用模型"); },
 	});
-	const events: GuiEvent[] = [];
-	const emit = (event: GuiEvent) => { events.push(event); };
+	const events: GuiHostEvent[] = [];
+	const emit = (event: GuiHostEvent) => { events.push(event); };
 	const dialogs = new GuiDialogs(emit, () => 0, { get: () => "", set: () => {} });
 	return { models, credentials, events, emit, dialogs };
 }

@@ -4,9 +4,8 @@ import type { GuiFrame } from "../../gui/shared/protocol/sync.ts";
 import type { DiagnosticReceipt, GuiDiagnostic } from "../../gui/shared/diagnostics/diagnostics.ts";
 
 const MAX_BYTES = 2 * 1024 * 1024;
-type Fields = Record<string, string | number | boolean | null>;
+type Fields = Record<string, string | number | boolean | null | undefined>;
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
-const timestamp = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** 时间线和异常共用串行写入与轮转，最多保留两份 2 MiB 日志。 */
 export class DesktopDiagnostics {
@@ -18,7 +17,7 @@ export class DesktopDiagnostics {
 	private generation = 0;
 	private deliveries = new Set<number>();
 
-	constructor(readonly file: string, readonly debug = false) {
+	constructor(readonly file: string, readonly debug: boolean) {
 		if (debug) this.write({ phase: "start" });
 	}
 
@@ -56,25 +55,23 @@ export class DesktopDiagnostics {
 		return { file: this.file, run: this.run, environment, saved: !closed && !this.failed };
 	}
 
-	request(id: string, value: unknown, submittedAt: unknown): boolean {
+	request(id: string, value: unknown, submittedAt?: number): boolean {
 		if (!this.debug || !object(value) || !object(value.value)) return false;
 		const action = value.value.action;
 		if (typeof action !== "string" || !["prompt", "new", "workspace", "openSession", "sessions"].includes(action)) return false;
-		this.write({ phase: "main_received", requestId: id, action,
-			sessionId: typeof value.sessionId === "string" ? value.sessionId : null,
-			...(timestamp(submittedAt) ? { submittedAt } : {}),
-		});
+		this.write({ phase: "main_received", requestId: id, action, submittedAt,
+			sessionId: typeof value.sessionId === "string" ? value.sessionId : null });
 		return true;
 	}
-	backend(id: string, at: number): void { if (this.debug) this.write({ phase: "backend_received", requestId: id, at }); }
-	user(sessionId: string, userTimestamp: number, at: number): void { if (this.debug) this.write({ phase: "user_available", sessionId, userTimestamp, at }); }
-	result(id: string, failed: boolean): void { if (this.debug) this.write({ phase: "request_settled", requestId: id, failed }); }
+	backend(id: string, at: number): void { this.write({ phase: "backend_received", requestId: id, at }); }
+	user(sessionId: string, userTimestamp: number, at: number): void { this.write({ phase: "user_available", sessionId, userTimestamp, at }); }
+	result(id: string, failed: boolean): void { this.write({ phase: "request_settled", requestId: id, failed }); }
 
 	reset(): void {
 		this.deliveries.clear();
 		this.generation++;
 	}
-	delivery(delivery: GuiFrame, sentAt: unknown): boolean {
+	delivery(delivery: GuiFrame, sentAt: number): boolean {
 		if (!this.debug) return false;
 		let tracked = false;
 		for (const event of delivery.events) {
@@ -88,9 +85,7 @@ export class DesktopDiagnostics {
 				if (!user || !sessionId) continue;
 				fields = { phase: "user_snapshot", sessionId, userTimestamp: user.timestamp, full: event.type === "snapshot" };
 			}
-			this.write({ ...fields, generation: this.generation, deliveryId: delivery.id,
-				...(timestamp(sentAt) ? { backendSentAt: sentAt } : {}),
-			});
+			this.write({ ...fields, generation: this.generation, deliveryId: delivery.id, backendSentAt: sentAt });
 			tracked = true;
 		}
 		if (tracked) this.deliveries.add(delivery.id);
@@ -99,12 +94,10 @@ export class DesktopDiagnostics {
 	received(id: number, at: number): void {
 		if (this.deliveries.has(id)) this.write({ phase: "renderer_received", generation: this.generation, deliveryId: id, at });
 	}
-	acknowledge(id: number, appliedAt: unknown): void {
+	acknowledge(id: number, appliedAt?: number): void {
 		for (const deliveryId of this.deliveries) {
 			if (deliveryId > id) continue;
-			this.write({ phase: "renderer_applied", generation: this.generation, deliveryId,
-				...(timestamp(appliedAt) ? { appliedAt } : {}),
-			});
+			this.write({ phase: "renderer_applied", generation: this.generation, deliveryId, appliedAt });
 			this.deliveries.delete(deliveryId);
 		}
 	}

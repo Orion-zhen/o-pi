@@ -7,7 +7,7 @@ export function subagentTaskState(result: GuiSubagentRun | undefined, parent: To
 		return result.error !== undefined || result.exitCode !== 0 ? "failed" : "completed";
 	}
 	if (parent === "stopped") return "stopped";
-	if (parent === "running" || parent === "pending" || parent === "preparing") return result ? "running" : "pending";
+	if (parent === "running") return result ? "running" : "pending";
 	return result || parent === "unavailable" ? "unavailable" : "skipped";
 }
 export function subagentFacts(details: GuiSubagentDetails): string {

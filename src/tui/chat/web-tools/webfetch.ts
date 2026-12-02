@@ -1,137 +1,92 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
-
+import { arr, bool, compile, lit, num, obj, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 import { formatToolCard } from "../../components/tool-card.ts";
 import { formatBytes, formatChars, formatDuration, joinParts } from "../../components/text.ts";
-import type { WebFetchFailureDetails, WebFetchProgressDetails, WebFetchSuccessDetails } from "../../../harness/web-tools/core/types.ts";
+import { isPlainRecord } from "../../../harness/file-tools/pi/guards.ts";
 import { compactUrl, shortUrlForCall, truncateMiddle } from "../../../harness/web-tools/network/url-utils.ts";
+import { errorFields, progressCard, webToolRenderers } from "./renderers.ts";
 
-interface WebFetchRenderState {
-	callComponent?: Text;
-}
+const range = { start: num(), total: num(), next_offset: opt(num()) };
+const success = obj({
+	status: lit("success"), scope: lit("static_response"), final_url: str(), http_status: num(), format: str(),
+	page_kind: str(), text_source: str(), completeness: str(), title: opt(str()), anchor: opt(str()),
+	content_type: opt(str()), charset: opt(str()), downloaded_bytes: num(), total_chars: num(), preview: str(),
+	pdf: opt(obj({ pages: str(), total_pages: num(), next_pages: opt(str()) }, { open: true })),
+	range: union([obj({ kind: lit("read"), ...range, end: num() }, { open: true }),
+		obj({ kind: lit("find"), ...range, matches: num(), passages: arr(unknown()) }, { open: true })]),
+	omissions: arr(obj({ kind: str(), reason: str() }, { open: true })),
+	deferred_fragments: obj({ discovered: num(), resolved: num(), limited: bool() }, { open: true }),
+	media: obj({ discovered: num(), returned: num() }, { open: true }),
+	authenticated: bool(), snapshot: str(), redirect_count: num(), duration_ms: num(),
+}, { open: true });
+const failure = obj({
+	...errorFields, final_url: opt(str()), requested_url: opt(str()), authenticated: opt(bool()),
+	redirect_count: opt(num()), response_preview: opt(str()),
+}, { open: true });
+const isFetchCard = compile(union([progressCard, success, failure])).check;
 
-interface WebFetchCallContext {
-	lastComponent?: unknown;
-	state: WebFetchRenderState;
-}
+export const webFetchRenderers = webToolRenderers(formatWebFetchCall, formatWebFetchResult);
 
-interface WebFetchResultContext extends WebFetchCallContext {
-	args?: unknown;
-}
-
-export function renderWebFetchCall(args: unknown, theme: Pick<Theme, "fg" | "bold">, context: WebFetchCallContext): Text {
-	const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
-	context.state.callComponent = text;
-	text.setText(formatWebFetchCall(args, theme));
-	return text;
-}
-
-export function renderWebFetchResult(
-	result: { details?: unknown },
-	options: { expanded?: boolean; isPartial?: boolean },
-	theme: Pick<Theme, "fg" | "bold">,
-	context: WebFetchResultContext,
-): Text {
-	context.state.callComponent?.setText("");
-	const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
-	text.setText(formatWebFetchResult(result.details, options, theme, context.args));
-	return text;
-}
-
-export function formatWebFetchCall(args: unknown, theme: Pick<Theme, "fg" | "bold">): string {
+function formatWebFetchCall(args: unknown, theme: Pick<Theme, "fg" | "bold">): string {
 	return formatToolCard({ tool: "webfetch", status: "running", target: shortUrlForCall(args), summary: invocationSummary(args) }, theme);
 }
 
 function invocationSummary(args: unknown): string {
-	const mode = isRecord(args) && (args["mode"] === "source" || args["mode"] === "image") ? args["mode"] : "readable";
-	const offset = isRecord(args) && typeof args["offset"] === "number" ? args["offset"] : undefined;
-	const pages = isRecord(args) && typeof args["pages"] === "string" ? args["pages"] : undefined;
-	const finding = isRecord(args) && typeof args["find"] === "string";
-	const range = mode === "image" ? undefined : finding ? `from ${offset ?? 0}` : `offset ${offset ?? 0}`;
-	return joinParts([mode, pages === undefined ? undefined : `pages ${pages}`, finding ? "find" : undefined, range]);
+	const input = isPlainRecord(args) ? args : {};
+	const mode = input.mode === "source" || input.mode === "image" ? input.mode : "readable";
+	const offset = typeof input.offset === "number" ? input.offset : 0;
+	const finding = typeof input.find === "string";
+	return joinParts([mode, typeof input.pages === "string" ? `pages ${input.pages}` : undefined, finding ? "find" : undefined,
+		mode === "image" ? undefined : `${finding ? "from" : "offset"} ${offset}`]);
 }
 
-export function formatWebFetchResult(
-	details: unknown,
-	options: { expanded?: boolean; isPartial?: boolean },
-	theme: Pick<Theme, "fg" | "bold">,
-	_args?: unknown,
-): string {
-	const target = isRecord(_args) ? shortUrlForCall(_args) : targetFromDetails(details);
-	if (options.isPartial || isProgressDetails(details)) {
-		return formatToolCard({ tool: "webfetch", status: "running", target, summary: joinParts([invocationSummary(_args), formatProgress(details)]) }, theme);
+function formatWebFetchResult(details: unknown, expanded: boolean, theme: Pick<Theme, "fg" | "bold">, args: unknown): string | undefined {
+	if (!isFetchCard(details)) return undefined;
+	switch (details.status) {
+		case "success": return formatSuccess(details, expanded, theme);
+		case "failed": return formatFailure(details, expanded, theme);
+		case "progress": return formatToolCard({
+			tool: "webfetch", status: "running", target: shortUrlForCall(args), summary: joinParts([invocationSummary(args), formatProgress(details)]),
+		}, theme);
 	}
-	if (isSuccessDetails(details)) return formatSuccess(details, options.expanded === true, theme);
-	if (isFailureDetails(details)) return formatFailure(details, options.expanded === true, theme);
-	return formatToolCard({ tool: "webfetch", status: "neutral", target, summary: "waiting" }, theme);
 }
 
-function formatProgress(details: unknown): string {
-	if (!isProgressDetails(details)) return "requesting...";
+function formatProgress(details: Static<typeof progressCard>): string {
 	if (details.phase === "redirecting") return "redirecting...";
 	if (details.phase === "converting") return "converting...";
-	if (details.phase === "downloading") {
-		return details.received_bytes !== undefined ? `downloading ${formatBytes(details.received_bytes)}...` : "downloading...";
-	}
+	if (details.phase === "downloading") return details.received_bytes !== undefined ? `downloading ${formatBytes(details.received_bytes)}...` : "downloading...";
 	return "requesting...";
 }
 
-function formatSuccess(details: WebFetchSuccessDetails, expanded: boolean, theme: Pick<Theme, "fg" | "bold">): string {
-	const format = labelFormat(details.format);
-	const range = details.pdf !== undefined && details.format === "image"
-		? `pages ${details.pdf.pages}/${details.pdf.total_pages}`
-		: details.range.kind === "find"
-		? `${details.range.matches} matches, ${details.range.passages.length} excerpts`
-		: details.range.next_offset !== undefined
-			? `${formatChars(details.range.start)}-${formatChars(details.range.end)} of ${formatChars(details.range.total)}`
-			: formatChars(details.total_chars);
+function formatSuccess(details: Static<typeof success>, expanded: boolean, theme: Pick<Theme, "fg" | "bold">): string {
+	const range = formatRange(details);
+	const omission = details.omissions[0];
 	const header = formatToolCard({
-		tool: "webfetch",
-		status: "success",
-		target: compactUrl(details.final_url),
+		tool: "webfetch", status: "success", target: compactUrl(details.final_url),
 		summary: joinParts([
-			`${details.http_status}`,
-			format.toLowerCase(),
-			details.page_kind,
-			details.text_source,
-			range,
+			`${details.http_status}`, details.format, details.page_kind, details.text_source, range,
 			details.range.next_offset !== undefined || details.pdf?.next_pages !== undefined ? "more" : undefined,
 			details.completeness === "partial" ? "partial" : undefined,
-			details.completeness === "partial" ? primaryOmission(details) : undefined,
-			details.media.returned > 0 ? `${details.media.returned} image` : undefined,
-			formatDuration(details.duration_ms),
+			details.completeness === "partial" && omission ? `${omission.kind}:${omission.reason}` : undefined,
+			details.media.returned > 0 ? `${details.media.returned} image` : undefined, formatDuration(details.duration_ms),
 		]),
 	}, theme);
 	if (!expanded) return header;
-	const response = joinParts([
-		`${details.http_status}`,
-		`${details.content_type ?? "unknown"} -> ${details.format}`,
-		details.charset,
-		formatBytes(details.downloaded_bytes),
-	]);
+	const response = joinParts([`${details.http_status}`, `${details.content_type ?? "unknown"} -> ${details.format}`, details.charset, formatBytes(details.downloaded_bytes)]);
 	const content = joinParts([
-		details.page_kind,
-		details.text_source,
-		details.anchor !== undefined ? `anchor #${details.anchor}` : undefined,
-		details.pdf !== undefined ? `pages ${details.pdf.pages}/${details.pdf.total_pages}` : undefined,
-		details.completeness,
-		details.range.kind === "find"
-			? `find from ${details.range.start} of ${details.range.total}, ${range}`
-			: `chars ${details.range.start}-${details.range.end} of ${details.range.total}`,
+		details.page_kind, details.text_source, details.anchor !== undefined ? `anchor #${details.anchor}` : undefined,
+		details.pdf !== undefined ? `pages ${details.pdf.pages}/${details.pdf.total_pages}` : undefined, details.completeness,
+		details.range.kind === "find" ? `find from ${details.range.start} of ${details.range.total}, ${range}` : `chars ${details.range.start}-${details.range.end} of ${details.range.total}`,
 	]);
 	const coverage = joinParts([
-		details.deferred_fragments.discovered > 0
-			? `deferred ${details.deferred_fragments.resolved}/${details.deferred_fragments.discovered}`
-			: undefined,
+		details.deferred_fragments.discovered > 0 ? `deferred ${details.deferred_fragments.resolved}/${details.deferred_fragments.discovered}` : undefined,
 		details.deferred_fragments.limited ? "deferred limited" : undefined,
 		details.media.discovered > 0 ? `media ${details.media.returned}/${details.media.discovered}` : undefined,
-		details.omissions.length > 0 ? `omitted ${details.omissions.map((item) => `${item.kind}:${item.reason}`).join(", ")}` : undefined,
+		details.omissions.length > 0 ? `omitted ${details.omissions.map(item => `${item.kind}:${item.reason}`).join(", ")}` : undefined,
 	]);
 	const request = joinParts([
-		details.authenticated ? "cookie" : undefined,
-		`snapshot ${details.snapshot}`,
-		details.redirect_count > 0 ? `${details.redirect_count} ${details.redirect_count === 1 ? "redirect" : "redirects"}` : undefined,
-		`${details.duration_ms} ms`,
+		details.authenticated ? "cookie" : undefined, `snapshot ${details.snapshot}`,
+		redirects(details.redirect_count), `${details.duration_ms} ms`,
 	]);
 	return [
 		header,
@@ -142,116 +97,44 @@ function formatSuccess(details: WebFetchSuccessDetails, expanded: boolean, theme
 		coverage ? `  Coverage  ${coverage}` : undefined,
 		`  Request   ${request}`,
 		details.preview ? `\n  Preview\n${indent(details.preview)}` : undefined,
-	]
-		.filter((item): item is string => item !== undefined)
-		.join("\n");
+	].filter(line => line !== undefined).join("\n");
 }
 
-function primaryOmission(details: WebFetchSuccessDetails): string | undefined {
-	const omission = details.omissions[0];
-	return omission === undefined ? undefined : `${omission.kind}:${omission.reason}`;
+function formatRange({ format, pdf, range, total_chars }: Static<typeof success>): string {
+	if (format === "image" && pdf) return `pages ${pdf.pages}/${pdf.total_pages}`;
+	if (range.kind === "find") return `${range.matches} matches, ${range.passages.length} excerpts`;
+	if (range.next_offset === undefined) return formatChars(total_chars);
+	return `${formatChars(range.start)}-${formatChars(range.end)} of ${formatChars(range.total)}`;
 }
 
-function formatFailure(details: WebFetchFailureDetails, expanded: boolean, theme: Pick<Theme, "fg" | "bold">): string {
-	const status = details.http_status !== undefined ? `${details.http_status} ` : "";
+function formatFailure(details: Static<typeof failure>, expanded: boolean, theme: Pick<Theme, "fg" | "bold">): string {
+	const status = details.http_status?.toString();
 	const header = formatToolCard({
-		tool: "webfetch",
-		status: "error",
-		target: compactUrl(details.final_url ?? details.requested_url ?? "url"),
-		summary: joinParts([status.trim(), labelError(details), details.error.message]),
+		tool: "webfetch", status: "error", target: compactUrl(details.final_url ?? details.requested_url ?? "url"),
+		summary: joinParts([status, labelError(details.error.code), details.error.message]),
 	}, theme);
 	if (!expanded) return header;
-	const error = joinParts([
-		details.error.code,
-		details.http_status !== undefined ? `${details.http_status}` : undefined,
-		details.authenticated ? "cookie" : undefined,
-		details.redirect_count !== undefined && details.redirect_count > 0
-			? `${details.redirect_count} ${details.redirect_count === 1 ? "redirect" : "redirects"}`
-			: undefined,
-		details.duration_ms !== undefined ? `${details.duration_ms} ms` : undefined,
-	]);
-	return [
-		header,
-		details.final_url ? `  URL       ${details.final_url}` : undefined,
-		`  Error     ${error}`,
+	const error = joinParts([details.error.code, status, details.authenticated ? "cookie" : undefined, redirects(details.redirect_count),
+		details.duration_ms !== undefined ? `${details.duration_ms} ms` : undefined]);
+	return [header, details.final_url ? `  URL       ${details.final_url}` : undefined, `  Error     ${error}`,
 		details.response_preview ? `\n  Response\n${indent(details.response_preview)}` : undefined,
-	]
-		.filter((item): item is string => item !== undefined)
-		.join("\n");
+	].filter(line => line !== undefined).join("\n");
 }
 
-function targetFromDetails(details: unknown): string {
-	if (isSuccessDetails(details)) return compactUrl(details.final_url);
-	if (isFailureDetails(details)) return compactUrl(details.final_url ?? details.requested_url ?? "url");
-	return "url";
+function redirects(count: number | undefined): string | undefined {
+	return count !== undefined && count > 0 ? `${count} ${count === 1 ? "redirect" : "redirects"}` : undefined;
 }
 
-function labelFormat(format: string): string {
-	if (format === "markdown") return "Markdown";
-	if (format === "json") return "JSON";
-	if (format === "xml") return "XML";
-	if (format === "image") return "Image";
-	if (format === "source") return "Source";
-	return "Text";
-}
-
-function labelError(details: WebFetchFailureDetails): string {
-	switch (details.error.code) {
-		case "BLOCKED_ADDRESS":
-			return "blocked";
-		case "TIMEOUT":
-			return "timeout";
-		case "RESPONSE_TOO_LARGE":
-			return "too large";
-		case "UNSUPPORTED_CONTENT_TYPE":
-			return "unsupported";
-		default:
-			return details.error.code;
+function labelError(code: string): string {
+	switch (code) {
+		case "BLOCKED_ADDRESS": return "blocked";
+		case "TIMEOUT": return "timeout";
+		case "RESPONSE_TOO_LARGE": return "too large";
+		case "UNSUPPORTED_CONTENT_TYPE": return "unsupported";
+		default: return code;
 	}
 }
 
 function indent(value: string): string {
-	return value.split("\n").map((line) => `  ${line}`).join("\n");
-}
-
-function isSuccessDetails(value: unknown): value is WebFetchSuccessDetails {
-	return isRecord(value)
-		&& value["status"] === "success"
-		&& value["scope"] === "static_response"
-		&& isPageKind(value["page_kind"])
-		&& isTextSource(value["text_source"])
-		&& (value["completeness"] === "complete" || value["completeness"] === "partial")
-		&& Array.isArray(value["omissions"])
-		&& typeof value["http_status"] === "number"
-		&& isRecord(value["range"])
-		&& (value["range"]["kind"] === "read" || value["range"]["kind"] === "find" && typeof value["range"]["matches"] === "number" && Array.isArray(value["range"]["passages"]))
-		&& isDeferredFragments(value["deferred_fragments"])
-		&& isRecord(value["media"]);
-}
-
-function isDeferredFragments(value: unknown): boolean {
-	return isRecord(value)
-		&& typeof value["discovered"] === "number"
-		&& typeof value["resolved"] === "number"
-		&& typeof value["limited"] === "boolean";
-}
-
-function isPageKind(value: unknown): boolean {
-	return value === "article" || value === "image" || value === "video" || value === "audio" || value === "pdf" || value === "generic";
-}
-
-function isTextSource(value: unknown): boolean {
-	return value === "readability" || value === "semantic" || value === "body" || value === "metadata" || value === "pdf";
-}
-
-function isFailureDetails(value: unknown): value is WebFetchFailureDetails {
-	return isRecord(value) && value["status"] === "failed" && isRecord(value["error"]) && typeof value["error"]["code"] === "string";
-}
-
-function isProgressDetails(value: unknown): value is WebFetchProgressDetails {
-	return isRecord(value) && value["status"] === "progress" && typeof value["phase"] === "string";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+	return value.split("\n").map(line => `  ${line}`).join("\n");
 }

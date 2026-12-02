@@ -55,11 +55,12 @@ describe("工作区切换边框", () => {
 	])("$state: $items", ({ items, state }) => {
 		for (const compact of [false, true]) {
 			const document = parseHTML(renderToStaticMarkup(createElement(TooltipProvider, null, createElement(WorkspacePicker, {
-				gui: { cwd: "/a", activity: items, workspaceRoot: "/a", workspaces: [],
+				gui: { cwd: "/a", activity: items, workspaceRoot: "/a", workspaces: [], remoteProtocols: ["ssh"],
 					connected: true, globalSend: async () => {}, globalQuery: async () => { throw new Error("不应查询"); } },
 				close: () => {}, compact,
 			})))).document;
 			expect(document.querySelector(".workspace-select.activity-frame > .activity-border")?.getAttribute("data-activity")).toBe(state);
+			expect(document.querySelector(".workspace-select .approval-marker") !== null).toBe(state === "waiting");
 		}
 	});
 });

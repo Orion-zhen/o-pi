@@ -100,7 +100,7 @@ function grepRankingQualityTable(entries: readonly [string, GrepRankingAlgorithm
 		[algorithm, "Productive", value.productive],
 	] as const);
 	return `<table class="list-table"><thead><tr><th>算法</th><th>窗口</th><th>列表</th><th>Hit@1</th><th>Hit@3</th><th>Hit@5</th><th>Hit@10</th><th>MRR</th><th>nDCG@10</th></tr></thead><tbody>${rows.map(([algorithm, window, value]) =>
-		`<tr><td>${escapeHtml(algorithm)}</td><td>${window}</td><td class="number">${value.lists}</td>${[1, 3, 5, 10].map((k) => `<td class="number">${percentage(value.hit_at_k.find((item) => item.k === k)?.rate)}</td>`).join("")}<td class="number">${formatDecimal(value.mrr.value)}</td><td class="number">${formatDecimal(value.ndcg_at_k.find((item) => item.k === 10)?.value)}</td></tr>`).join("")}</tbody></table>`;
+		`<tr><td>${escapeHtml(algorithm)}</td><td>${window}</td><td class="number">${value.lists}</td>${value.hit_at_k.map(item => `<td class="number">${percentage(item.rate)}</td>`).join("")}<td class="number">${formatDecimal(value.mrr.value)}</td><td class="number">${formatDecimal(value.ndcg_at_k[3].value)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 function grepRankingBucketTable(
@@ -177,7 +177,8 @@ function windowStat(label: string, value: AdoptionWindowStatistics): string {
 }
 
 function rankingTable(value: CandidateLevelStatistics): string {
-	return `<table class="list-table"><thead><tr><th>K</th><th>即时 Hit</th><th>Refine 前 Hit</th><th>Productive Hit</th><th>即时保留</th><th>Refine 前保留</th><th>Productive 保留</th><th>即时 nDCG</th><th>Refine 前 nDCG</th><th>Productive nDCG</th></tr></thead><tbody>${value.immediate.hit_at_k.map((item, index) => {
+	return `<table class="list-table"><thead><tr><th>K</th><th>即时 Hit</th><th>Refine 前 Hit</th><th>Productive Hit</th><th>即时保留</th><th>Refine 前保留</th><th>Productive 保留</th><th>即时 nDCG</th><th>Refine 前 nDCG</th><th>Productive nDCG</th></tr></thead><tbody>${([0, 1, 2, 3] as const).map(index => {
+		const item = value.immediate.hit_at_k[index];
 		const pre = value.pre_refinement.hit_at_k[index];
 		const productive = value.productive.hit_at_k[index];
 		const immediateRetention = value.immediate.retention_at_k[index];
@@ -186,7 +187,7 @@ function rankingTable(value: CandidateLevelStatistics): string {
 		const immediateNdcg = value.immediate.ndcg_at_k[index];
 		const preNdcg = value.pre_refinement.ndcg_at_k[index];
 		const productiveNdcg = value.productive.ndcg_at_k[index];
-		return `<tr><td>${item.k}</td><td class="number">${percentage(item.rate)}</td><td class="number">${percentage(pre?.rate)}</td><td class="number">${percentage(productive?.rate)}</td><td class="number">${percentage(immediateRetention?.rate)}</td><td class="number">${percentage(preRetention?.rate)}</td><td class="number">${percentage(productiveRetention?.rate)}</td><td class="number">${formatDecimal(immediateNdcg?.value)}</td><td class="number">${formatDecimal(preNdcg?.value)}</td><td class="number">${formatDecimal(productiveNdcg?.value)}</td></tr>`;
+		return `<tr><td>${item.k}</td><td class="number">${percentage(item.rate)}</td><td class="number">${percentage(pre.rate)}</td><td class="number">${percentage(productive.rate)}</td><td class="number">${percentage(immediateRetention.rate)}</td><td class="number">${percentage(preRetention.rate)}</td><td class="number">${percentage(productiveRetention.rate)}</td><td class="number">${formatDecimal(immediateNdcg.value)}</td><td class="number">${formatDecimal(preNdcg.value)}</td><td class="number">${formatDecimal(productiveNdcg.value)}</td></tr>`;
 	}).join("")}</tbody></table><div class="note" style="margin-top:10px;margin-bottom:0">MRR：即时 ${formatDecimal(value.immediate.mrr.value)} / refine 前 ${formatDecimal(value.pre_refinement.mrr.value)} / productive ${formatDecimal(value.productive.mrr.value)}。nDCG 使用下游采用作为二元相关性。</div>`;
 }
 
@@ -214,7 +215,7 @@ function searchToolTable(values: Readonly<Record<string, SearchEffectivenessStat
 function searchGroupTable(values: Readonly<Record<string, SearchCandidateUse>>): string {
 	const entries = Object.entries(values);
 	if (entries.length === 0) return `<div class="empty">没有候选分组</div>`;
-	return `<table class="list-table search-table"><thead><tr><th>分组</th><th>候选</th><th>采用</th><th>读取</th><th>修改</th><th>其他</th></tr></thead><tbody>${entries.map(([group, value]) => `<tr><td>${escapeHtml(group)}</td><td class="number">${value.candidates}</td><td class="number">${candidateUse(value)}</td><td class="number">${value.downstream_inspections}</td><td class="number">${value.downstream_mutations}</td><td class="number">${value.downstream_other}</td></tr>`).join("")}</tbody></table>`;
+	return `<table class="list-table search-table"><thead><tr><th>分组</th><th>候选</th><th>采用</th><th>读取</th><th>修改</th></tr></thead><tbody>${entries.map(([group, value]) => `<tr><td>${escapeHtml(group)}</td><td class="number">${value.candidates}</td><td class="number">${candidateUse(value)}</td><td class="number">${value.downstream_inspections}</td><td class="number">${value.downstream_mutations}</td></tr>`).join("")}</tbody></table>`;
 }
 
 function candidateUse(value: SearchCandidateUse): string {

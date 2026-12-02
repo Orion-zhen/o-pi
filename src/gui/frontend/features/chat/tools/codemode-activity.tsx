@@ -1,8 +1,7 @@
 import { ChevronRight, CodeXml } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { outputPreview } from "../../../../shared/messages/output.ts";
-import type { GuiNestedCall, ToolState } from "../../../../shared/messages/types.ts";
+import type { GuiNestedCall, GuiToolOutput, ToolState } from "../../../../shared/messages/types.ts";
 import { ActivityError, ActivityState, errorSummary } from "./tool-display.tsx";
 import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
@@ -23,7 +22,7 @@ export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 	const calls = tool.nestedCalls?.calls ?? [];
 	const failures = calls.filter((call) => call.status === "error").length;
 	const error = tool.state === "failed" ? errorSummary(tool) : "";
-	return <section className="tool-activity codemode-activity" data-state={tool.state} data-tool="codemode" data-tool-call-id={tool.id}>
+	return <section className="tool-activity codemode-activity" data-state={tool.state}>
 		<Collapsible open={open} onOpenChange={setExpanded}>
 			<CollapsibleTrigger className="activity-summary">
 				<CodeXml className="activity-icon" aria-hidden="true" /><span className="activity-label">codemode</span>
@@ -44,7 +43,7 @@ export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 						<CodeBlock label="JavaScript" language="javascript" text={tool.args.code} />
 					</Disclosure>}
 					{!active && tool.output && <Disclosure className="tool-parameters codemode-output" summary="输出给模型" lazy>
-						<CodemodeOutput tool={tool} />
+						<CodemodeOutput output={tool.output} />
 					</Disclosure>}
 				</div>
 			</CollapsibleContent>
@@ -59,7 +58,7 @@ function NestedCallRow({ call, active, stopped }: { call: GuiNestedCall; active:
 	const tool: ToolActivity = { id: call.id, name: call.name, args: call.arguments, state, output: call.output, ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }) };
 	const open = expanded ?? state === "failed";
 	const error = call.status === "error" ? errorSummary(call) : "";
-	return <Collapsible className="tool-activity nested-tool-call" data-nested-tool-call-id={call.id} data-state={state}
+	return <Collapsible className="tool-activity nested-tool-call" data-state={state}
 		open={open} onOpenChange={setExpanded}>
 		<ToolSummary tool={tool} open={open} {...(state === "unavailable" ? { stateLabel: "未完成" } : {})} />
 		<ActivityError>{error}</ActivityError>
@@ -75,10 +74,8 @@ function NestedCallRow({ call, active, stopped }: { call: GuiNestedCall; active:
 	</Collapsible>;
 }
 
-function CodemodeOutput({ tool }: { tool: ToolActivity }) {
-	const id = tool.output?.kind === "reference" ? tool.output.id : undefined;
-	const loaded = useToolOutput(id);
-	if (id && !loaded.value) return <p className="tool-note" role={loaded.error ? "alert" : "status"}>{loaded.error || "正在读取工具结果…"}</p>;
-	const output = loaded.value ?? outputPreview(tool.output);
-	return output ? <RawToolContent value={output.content} /> : null;
+function CodemodeOutput({ output }: { output: GuiToolOutput }) {
+	const loaded = useToolOutput(output.fullId, output.preview);
+	if (loaded.state === "pending") return <p className="tool-note" role={loaded.error ? "alert" : "status"}>{loaded.error || "正在读取工具结果…"}</p>;
+	return <RawToolContent value={loaded.value.content} />;
 }

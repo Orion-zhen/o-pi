@@ -1,3 +1,4 @@
+import type { RemoteProtocol } from "../../../harness/remote-workspaces/connections/registry.ts";
 import type { Attention } from "../../../harness/notification/attention.ts";
 import type { StatsSnapshot } from "../../../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
@@ -10,8 +11,7 @@ export type FeedbackTone = "info" | "success" | "warning" | "error";
 
 export type GuiEvent =
 	| { type: "notification"; value: Attention }
-	| { type: "client"; id: string; serverId: string }
-	| { type: "selected"; session: { id: string; cwd: string; path: string | null } | null; draftFrom?: string }
+	| { type: "selected"; session: { id: string; cwd: string; path: string } | null; draftFrom?: string }
 	| { type: "navigationComplete"; id: number }
 	| { type: "startupError"; message: string }
 	| { type: "activity"; value: GuiSessionActivity[] }
@@ -19,13 +19,12 @@ export type GuiEvent =
 	| { type: "feedback"; message: string; tone: FeedbackTone }
 	| { type: "guiConfig"; value: GuiConfigDocument }
 	| { type: "workspaceRoot"; path: string }
+	| { type: "remoteProtocols"; value: RemoteProtocol[] }
 	| { type: "sessionStats"; sessionId: string; value: StatsSnapshot }
 	| { type: "telemetry"; sessionId: string; value: LiveTelemetryReport }
 	| { type: "sessionTab"; tab: GuiSessionTab }
 	| { type: "offlineHistory"; value: GuiOfflineHistory }
 	| { type: "snapshot"; value: GuiSnapshot | null }
-	// appendOnly 标记相对上次投影的纯追加，不进入传输协议。
-	| { type: "stream"; sessionId: string; value: GuiSnapshot["streamingMessage"]; appendOnly: boolean }
 	| { type: "sessions"; value: GuiSessionInfo[] }
 	| { type: "historyInvalidated"; workspaces: string[] | null }
 	| { type: "workspaces"; value: GuiWorkspaceInfo[] }
@@ -36,3 +35,7 @@ export type GuiEvent =
 	| { type: "download"; name: string; content: string; mimeType: string }
 	| { type: "auth"; value: import("@earendil-works/pi-ai").AuthEvent | null }
 	| { type: "close" };
+
+export type GuiHostEvent = GuiEvent
+	// appendOnly 标记相对上次投影的纯追加，不进入传输协议。
+	| { type: "stream"; sessionId: string; value: GuiSnapshot["streamingMessage"]; appendOnly: boolean };

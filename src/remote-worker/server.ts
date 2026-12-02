@@ -4,7 +4,7 @@ import { resolveWorkspacePath } from "../harness/filesystem/kernel/workspace-pat
 import { directoryExists } from "../harness/filesystem/platform/node/native-filesystem.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { hasPathSeparator, isFullyQualifiedPath } from "../harness/filesystem/kernel/access-policy.ts";
+import { isFullyQualifiedPath } from "../harness/filesystem/kernel/access-policy.ts";
 import { captureGitRevision } from "../harness/telemetry/revision.ts";
 import { resolvePythonVirtualEnvironment } from "../harness/shell-tools/runtime/environment.ts";
 import { worktreeGit } from "../harness/git-worktree/command.ts";
@@ -16,37 +16,41 @@ import { writeAgentResult } from "../harness/subagent/persist.ts";
 import { workspacePromptFiles } from "../harness/system-prompt/project-context.ts";
 import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
 import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tool-defaults/project.ts";
-import type { Request, Value } from "../harness/remote-workspaces/protocol.ts";
 import { workspaceMcp } from "./mcp.ts";
 import { workspaceFiles } from "./file-service.ts";
 import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
 import { createModelShell, executeBash } from "./command.ts";
-import type { BoundWorkspace, Reply } from "./stdio.ts";
+import type { BoundWorkspace } from "./stdio.ts";
 import { listDirectory, regularFileStat, readAttachment, readVersionedFile } from "./files.ts";
 import { sendProjectConfig } from "./project-config.ts";
 import { hasRemoteTrustResources } from "./trust.ts";
 
-export function openWorkspace(input: string): BoundWorkspace {
+function resolveWorkspaceDirectories(input: string) {
 	const homeDirectory = process.platform === "win32" ? homedir() : process.env.HOME;
 	if (homeDirectory === undefined || !isFullyQualifiedPath(homeDirectory, path)) throw new Error("Remote workspace requires an absolute HOME");
-	const bashPath = process.platform === "win32" ? undefined : resolveBashExecutable();
 	// 不用 path.join 或 resolve，以免在解析符号链接前折叠 ..。
-	const fromHome = input === "~" || input.startsWith("~") && hasPathSeparator(input.slice(1, 2), path) ? input.slice(2) : input;
+	const homePrefix = input === "~" || input.startsWith("~/") || input.startsWith(`~${path.sep}`);
+	const fromHome = homePrefix ? input.slice(2) : input;
 	const absolute = path.isAbsolute(input) ? input : `${homeDirectory}${path.sep}${fromHome}`;
 	const root = realpathSync.native(absolute);
 	if (!statSync(root).isDirectory()) throw new Error(`Not a workspace directory: ${absolute}`);
+	return { root, homeDirectory };
+}
+
+export function openWorkspace(input: string): BoundWorkspace {
+	const { root, homeDirectory } = resolveWorkspaceDirectories(input);
+	const bashPath = process.platform === "win32" ? undefined : resolveBashExecutable();
 	const workspacePath = (name: string) => resolveWorkspacePath(root, name, path, realpath);
 	const files = workspaceFiles(root);
 	const mcp = workspaceMcp(root);
 	const modelShell = createModelShell(bashPath);
 
-	const handle = async (request: Request, signal: AbortSignal, reply: Reply): Promise<Value | void> => {
-		const { output, json, update } = reply;
+	const handle: BoundWorkspace["handle"] = async (request, signal, reply) => {
+		const { output, json, record } = reply;
 		async function records(entries: AsyncIterable<unknown>) {
 			for await (const entry of entries) {
 				signal.throwIfAborted();
-				await json(entry);
-				await update();
+				await record(entry);
 			}
 		}
 		switch (request[0]) {
@@ -75,7 +79,11 @@ export function openWorkspace(input: string): BoundWorkspace {
 				return code;
 			}
 			case "bash": return executeBash(bashPath, request[1], root, signal, output);
-			case "model-shell": return modelShell(request[1], signal, reply);
+			case "model-shell": {
+				const call = request[1];
+				if (call?.shell !== "bash" && call?.shell !== "powershell") throw new Error("Unknown model shell");
+				return modelShell(call, signal, reply);
+			}
 			case "read-attachment": return readAttachment(root, homeDirectory, request[1], output, signal);
 			case "workspace-is-directory": return directoryExists(root, signal);
 			case "list": return records(listDirectory(request[1]));

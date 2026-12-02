@@ -73,7 +73,7 @@ export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { ou
 			<PathList entries={output.details.entries.map((entry) => ({ path: entry.name, kind: entry.type }))} />
 			{output.details.truncated && <p className="tool-note">{output.details.continuation_hint}</p>}
 		</>;
-		case "raw": return <RawToolContent value={output.content} />;
+		case "skill": case "raw": return <RawToolContent value={output.content} />;
 	}
 	output satisfies never;
 }

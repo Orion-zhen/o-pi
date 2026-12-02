@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { DesktopBridge, DesktopCommand } from "../../gui/shared/protocol/desktop.ts";
-import type { GuiDelivery } from "../../gui/shared/protocol/sync.ts";
+import type { GuiFrame } from "../../gui/shared/protocol/sync.ts";
 
 const bridge: DesktopBridge = {
 	reportDiagnostic: (value) => ipcRenderer.invoke("gui:diagnostic", value),
@@ -11,16 +11,16 @@ const bridge: DesktopBridge = {
 	query: (value, sessionId) => ipcRenderer.invoke("gui:query", { value, sessionId }),
 	acknowledge: (id) => ipcRenderer.send("gui:ack", id, Date.now()),
 	subscribe(listener) {
-		const handle = (_event: Electron.IpcRendererEvent, value: GuiDelivery, traced: boolean) => {
-			if (traced && value.kind === "frame") ipcRenderer.send("gui:received", value.id, Date.now());
+		const handle = (_event: Electron.IpcRendererEvent, value: GuiFrame, traced: boolean) => {
+			if (traced) ipcRenderer.send("gui:received", value.id, Date.now());
 			listener(value);
 		};
 		ipcRenderer.on("gui:event", handle);
 		ipcRenderer.send("gui:subscribe");
-		return () => ipcRenderer.removeListener("gui:event", handle);
-	},
-	close() {
-		ipcRenderer.send("gui:unsubscribe");
+		return () => {
+			ipcRenderer.removeListener("gui:event", handle);
+			ipcRenderer.send("gui:unsubscribe");
+		};
 	},
 	onCommand(listener) {
 		const handle = (_event: Electron.IpcRendererEvent, value: DesktopCommand) => listener(value);

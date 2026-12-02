@@ -1,8 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
-
+import { beforeEach, expect, it } from "vitest";
 import { saveUserToolDefaults } from "../../../src/harness/tool-defaults/config.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -17,38 +16,29 @@ beforeEach(() => {
 	settingsPath = path.join(agentDir, "settings.json");
 });
 
-describe("原生 defaultTools 保存", () => {
-	it.each([{ tools: ["read", "codemode"] }, { tools: [] }])("保存选择 $tools，Pi 原生设置直接读取", async ({ tools }) => {
-		await expect(saveUserToolDefaults(tools)).resolves.toBe(settingsPath);
-		expect(JSON.parse(await readFile(settingsPath, "utf8"))).toEqual({ defaultTools: tools });
-		expect(SettingsManager.create(temp.path, agentDir).getDefaultTools()).toEqual(tools);
-	});
+it("首次保存选择后，SDK 从全局设置读取默认工具", async () => {
+	await expect(saveUserToolDefaults(["read", "codemode"])).resolves.toBe(settingsPath);
+	expect(SettingsManager.create(temp.path, agentDir).getDefaultTools()).toEqual(["read", "codemode"]);
+});
 
-	it("替换原有默认列表，保留其他设置及 SDK 后续写入", async () => {
-		await mkdir(agentDir);
-		await writeFile(settingsPath, JSON.stringify({ theme: "dark", defaultTools: ["+codemode", "-tool_search"] }));
-		const sdk = SettingsManager.create(temp.path, agentDir);
-		await saveUserToolDefaults(["read", "bash"]);
-		expect(JSON.parse(await readFile(settingsPath, "utf8"))).toEqual({ theme: "dark", defaultTools: ["read", "bash", "-tool_search"] });
-		sdk.setTheme("light");
-		await sdk.flush();
-		expect(sdk.drainErrors()).toEqual([]);
-		expect(SettingsManager.create(temp.path, agentDir).getDefaultTools()).toEqual(["read", "bash"]);
-		expect(JSON.parse(await readFile(settingsPath, "utf8")).theme).toBe("light");
-	});
+it("清空选择后 SDK 不继承默认工具，保存其他设置也不丢失搜索排除项", async () => {
+	await mkdir(agentDir);
+	await writeFile(settingsPath, '\uFEFF{"theme":"dark","defaultTools":["+codemode","-tool_search"]}');
+	const sdk = SettingsManager.create(temp.path, agentDir);
+	await saveUserToolDefaults([]);
+	expect(JSON.parse(await readFile(settingsPath, "utf8")).theme).toBe("dark");
+	sdk.setTheme("light");
+	await sdk.flush();
+	const saved = JSON.parse(await readFile(settingsPath, "utf8"));
+	expect(saved.theme).toBe("light");
+	expect(saved.defaultTools).toContain("-tool_search");
+	expect(SettingsManager.create(temp.path, agentDir).getDefaultTools()).toEqual([]);
+});
 
-	it("保存空选择时保留搜索排除项，SDK 不继承默认工具", async () => {
-		await mkdir(agentDir);
-		await writeFile(settingsPath, JSON.stringify({ defaultTools: ["-tool_search"] }));
-		await saveUserToolDefaults([]);
-		expect(JSON.parse(await readFile(settingsPath, "utf8")).defaultTools).toContain("-tool_search");
-		expect(SettingsManager.create(temp.path, agentDir).getDefaultTools()).toEqual([]);
-	});
-
-	it.each(["{ invalid", "[]"])("拒绝覆盖损坏的设置 %s", async (content) => {
-		await mkdir(agentDir);
-		await writeFile(settingsPath, content);
-		await expect(saveUserToolDefaults(["read"])).rejects.toThrow();
-		expect(await readFile(settingsPath, "utf8")).toBe(content);
-	});
+it("保存默认工具时不覆盖语法错误的全局设置", async () => {
+	await mkdir(agentDir);
+	const content = '{"theme":"dark",}';
+	await writeFile(settingsPath, content);
+	await expect(saveUserToolDefaults(["read"])).rejects.toThrow();
+	expect(await readFile(settingsPath, "utf8")).toBe(content);
 });

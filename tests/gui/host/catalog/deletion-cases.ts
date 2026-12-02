@@ -1,17 +1,15 @@
-import { readSnapshot } from "../read-snapshot.ts";
+import { readDialogs, readSnapshot } from "../read-snapshot.ts";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
-import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
+import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { prepareSessionDeletion } from "../../../../src/gui/host/catalog/delete-session.ts";
-import { readSessionPaths } from "../../../../src/gui/host/catalog/session-index.ts";
-import { storeSession } from "../../helpers/session-fixture.ts";
+import { prompt, storeSession } from "../../helpers/session-fixture.ts";
+import { dispatchCurrent } from "../current-session.ts";
 
-const prompt = { action: "prompt", text: "读取并写入文件", images: [], files: [], behavior: "followUp" };
-
-export function historyDeletionTests(context: () => { host: GuiClient; cwd: string; agentDir: string; events: GuiEvent[] }) {
+export function historyDeletionTests(context: () => { host: GuiClient; cwd: string; agentDir: string; events: GuiHostEvent[] }) {
 	describe("GUI 会话删除", () => {
 		it("行内确认后直接删除共享会话，不弹窗、不删除项目文件", async () => {
 			const { host, cwd, agentDir, events } = context();
@@ -20,7 +18,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const settings = await readFile(path.join(agentDir, "settings.json"), "utf8");
 			const id = readSnapshot(host).sessionId;
 			const start = events.length;
-			await host.dispatch({ action: "deleteSession", path: file });
+			await host.dispatch({ action: "deleteSession", path: file }, null);
 			expect(events.slice(start).filter((event) => event.type === "dialogs" && event.value.length)).toEqual([]);
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 			expect(await readFile(retained, "utf8")).toContain("保留会话");
@@ -33,11 +31,11 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 		it("删除当前会话后进入同工作区的新会话，后续写入不会恢复已删除文件", async () => {
 			const { host, cwd, agentDir } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			await host.dispatch({ action: "openSession", path: file });
-			await host.dispatch({ action: "deleteSession", path: file });
+			await host.dispatch({ action: "openSession", path: file }, null);
+			await host.dispatch({ action: "deleteSession", path: file }, null);
 			expect(readSnapshot(host).cwd).toBe(cwd);
 			expect(readSnapshot(host).messages).toHaveLength(0);
-			await host.dispatch(prompt);
+			await dispatchCurrent(host, prompt("读取并写入文件"));
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 			expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI SDK result\n");
 		});
@@ -46,8 +44,8 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const { host, cwd, agentDir } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "并发操作" });
 			await Promise.all([
-				host.dispatch({ action: "renameSession", path: file, name: "先改名" }),
-				host.dispatch({ action: "deleteSession", path: file }),
+				host.dispatch({ action: "renameSession", path: file, name: "先改名" }, null),
+				host.dispatch({ action: "deleteSession", path: file }, null),
 			]);
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 		});
@@ -57,7 +55,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const file = host.selected?.file;
 			if (!file) throw new Error("新会话缺少目标路径");
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
-			await host.dispatch({ action: "deleteSession", path: file });
+			await host.dispatch({ action: "deleteSession", path: file }, null);
 			expect(readSnapshot(host).messages).toHaveLength(0);
 		});
 
@@ -65,7 +63,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const { host, cwd } = context();
 			const file = path.join(cwd, "project.jsonl");
 			await writeFile(file, '{"project":true}\n');
-			await expect(host.dispatch({ action: "deleteSession", path: file })).rejects.toThrow();
+			await expect(host.dispatch({ action: "deleteSession", path: file }, null)).rejects.toThrow();
 			expect(await readFile(file, "utf8")).toBe('{"project":true}\n');
 		});
 
@@ -82,7 +80,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 				linked = path.join(directory, "linked.jsonl");
 				await symlink(external, linked, "file");
 			}
-			await expect(host.dispatch({ action: "deleteSession", path: linked })).rejects.toThrow();
+			await expect(host.dispatch({ action: "deleteSession", path: linked }, null)).rejects.toThrow();
 			expect(await readFile(external, "utf8")).toContain("历史回复");
 		});
 
@@ -90,7 +88,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const { cwd, agentDir } = context();
 			const first = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
 			const second = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			const plan = await prepareSessionDeletion([first, second], new Set(), readSessionPaths);
+			const plan = await prepareSessionDeletion([first, second], new Set());
 			SessionManager.open(second).appendSessionInfo("TUI 修改名称");
 			await expect(plan.verify()).rejects.toThrow();
 			expect(await readFile(first, "utf8")).toContain("历史回复");
@@ -100,12 +98,12 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 		it("扩展取消当前会话切换时不删除该会话", async () => {
 			const { host, cwd, agentDir, events } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			await host.dispatch({ action: "openSession", path: file });
+			await host.dispatch({ action: "openSession", path: file }, null);
 			await mkdir(path.join(agentDir, "extensions"), { recursive: true });
 			await writeFile(path.join(agentDir, "extensions", "keep-session.ts"),
 				`export default function (pi) { pi.on("session_before_switch", () => ({ cancel: true })); }`);
-			await host.dispatch({ action: "reload" });
-			await host.dispatch({ action: "deleteSession", path: file });
+			await dispatchCurrent(host, { action: "reload" });
+			await host.dispatch({ action: "deleteSession", path: file }, null);
 			expect(host.selected?.file).toBe(file);
 			expect(events.filter((event) => event.type === "sessionsDeleted")).toEqual([]);
 			expect(await readFile(file, "utf8")).toContain("历史回复");
@@ -118,7 +116,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			await mkdir(path.join(agentDir, "extensions"), { recursive: true });
 			await writeFile(path.join(agentDir, "extensions", "move-on-close.ts"),
 				`import { renameSync } from 'node:fs'; export default function(pi) { pi.on('session_shutdown', (_event, ctx) => { if (ctx.sessionManager.getSessionFile() === ${JSON.stringify(first)}) renameSync(${JSON.stringify(second)}, ${JSON.stringify(`${second}.moved`)}); }); }`);
-			await host.dispatch({ action: "openSession", path: first });
+			await host.dispatch({ action: "openSession", path: first }, null);
 			const id = readSnapshot(host).sessionId;
 			await expect(host.host.remove([first, second])).rejects.toMatchObject({ code: "ENOENT" });
 			expect(events.filter((event) => event.type === "sessionsDeleted")).toEqual([{ type: "sessionsDeleted", ids: [id], paths: [first] }]);
@@ -132,13 +130,14 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const { host, cwd, agentDir } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
 			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
-			const task = host.dispatch(prompt);
-			await expect.poll(() => host.execution.dialogs.list().length).toBe(1);
-			const dialog = host.execution.dialogs.list()[0];
+			const task = dispatchCurrent(host, prompt("读取并写入文件"));
+			await expect.poll(() => readDialogs(host).length).toBe(1);
+			const dialog = readDialogs(host)[0];
 			if (!dialog) throw new Error("缺少工具审批");
-			await expect(host.dispatch({ action: "deleteSession", path: host.selected?.file })).rejects.toThrow();
-			await host.dispatch({ action: "deleteSession", path: file });
-			await host.dispatch({ action: "dialog", id: dialog.id, value: null });
+			if (!host.selected) throw new Error("缺少待审批会话");
+			await expect(host.dispatch({ action: "deleteSession", path: host.selected.file }, null)).rejects.toThrow();
+			await host.dispatch({ action: "deleteSession", path: file }, null);
+			await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: null });
 			await task;
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 		});

@@ -7,14 +7,14 @@ import { desktopFile, openDesktopFile, prepareFileDrop, showFileMenu, startFileD
 import { installDesktopMenu } from "../../src/desktop/native/menu.ts";
 import { DesktopTaskStatus } from "../../src/desktop/native/task-status.ts";
 import { installDesktopPower } from "../../src/desktop/app/power.ts";
-import type { GuiSessionActivity } from "../../src/gui/shared/protocol/state.ts";
+import type { DesktopActivity } from "../../src/desktop/backend/contract.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 
 vi.mock("electron", async () => {
 	const { EventEmitter } = await import("node:events");
 	const image = {};
 	return {
-		app: { name: "opi-desktop", dock: { setBadge: vi.fn() }, setBadgeCount: vi.fn(), addRecentDocument: vi.fn(), getFileIcon: vi.fn(async () => image) },
+		app: { name: "opi-desktop", getAppPath: () => path.resolve("assets"), dock: { setBadge: vi.fn() }, setBadgeCount: vi.fn(), addRecentDocument: vi.fn(), getFileIcon: vi.fn(async () => image) },
 		nativeImage: { createFromPath: vi.fn(() => image) },
 		clipboard: { writeText: vi.fn() },
 		dialog: { showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })) },
@@ -58,25 +58,34 @@ function click(label: string, items = menuItems()) {
 describe("原生文件流转", () => {
 	it("工作区内外文件均作为附件，工作区目录仍作为引用", async () => {
 		const { root, external } = await files();
-		expect(await prepareFileDrop(new BrowserWindow(), root, [path.join(root, "你好 world.txt"), root, external, ""])).toEqual([
-			{ kind: "attachment" }, { kind: "reference", path: "." }, { kind: "attachment" }, { kind: "attachment" },
-		]);
+		expect(await prepareFileDrop(new BrowserWindow(), root, [path.join(root, "你好 world.txt"), root, external, ""])).toEqual({
+			kind: "insert", attachments: [0, 2, 3], references: ["."],
+		});
 	});
 	it("符号链接不扩大工作区访问，目录打开需显式选择", async () => {
 		const { root, external } = await files();
 		const window = new BrowserWindow();
 		await symlink(external, path.join(root, "outside-link"));
-		expect(await prepareFileDrop(window, root, [path.join(root, "outside-link")])).toEqual([{ kind: "attachment" }]);
+		expect(await prepareFileDrop(window, root, [path.join(root, "outside-link")])).toEqual({ kind: "insert", attachments: [0], references: [] });
 		await expect(desktopFile(root, "outside-link")).rejects.toThrow("超出当前工作区");
 		await expect(desktopFile(root, "../outside.txt")).rejects.toThrow("超出当前工作区");
 		const directory = await realpath(temp.path);
-		expect(await prepareFileDrop(window, root, [directory])).toEqual([]);
+		expect(await prepareFileDrop(window, root, [directory])).toEqual({ kind: "cancel" });
 		vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 1, checkboxChecked: false });
-		expect(await prepareFileDrop(window, root, [directory])).toEqual([{ kind: "workspace", path: directory }]);
+		expect(await prepareFileDrop(window, root, [directory])).toEqual({ kind: "workspace", path: directory });
 		vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 2, checkboxChecked: false });
-		expect(await prepareFileDrop(window, root, [directory])).toEqual([{ kind: "reference", path: directory }]);
+		expect(await prepareFileDrop(window, root, [directory])).toEqual({ kind: "insert", attachments: [], references: [directory] });
 		await expect(prepareFileDrop(window, root, [temp.path, external])).rejects.toThrow("单独拖入");
 		expect(dialog.showMessageBox).toHaveBeenCalledTimes(3);
+	});
+	it("无关联类型取不到图标时，使用随包图标拖出原文件", async () => {
+		const file = path.join(temp.path, "example.opi-unknown");
+		await writeFile(file, "hello");
+		const window = new BrowserWindow();
+		vi.mocked(app.getFileIcon).mockRejectedValueOnce(new Error("No file icon"));
+		await startFileDrag(window, file);
+		expect(app.getFileIcon).toHaveBeenCalledExactlyOnceWith(file, { size: "normal" });
+		expect(window.webContents.startDrag).toHaveBeenCalledWith({ file, icon: path.join(app.getAppPath(), "icons", "linux", "32x32.png") });
 	});
 	it("文件菜单调用系统打开、定位和复制，拖出使用原文件", async () => {
 		const { root } = await files();
@@ -97,8 +106,8 @@ describe("原生文件流转", () => {
 	});
 });
 
-function activity(id: string, state: GuiSessionActivity["state"], completedAt = 0): GuiSessionActivity {
-	return { sessionId: id, state, completedAt, path: null, cwd: "/work", title: id, modified: "" };
+function activity(id: string, state: DesktopActivity["state"], completedAt = 0): DesktopActivity {
+	return { sessionId: id, state, completedAt };
 }
 function expectBadge(count: number, window: BrowserWindow) {
 	if (process.platform === "darwin") expect(app.dock?.setBadge).toHaveBeenLastCalledWith(count ? String(count) : "");
@@ -167,13 +176,9 @@ describe("原生菜单", () => {
 		const window = new BrowserWindow();
 		const open = vi.fn();
 		const menu = installDesktopMenu(window, open);
-		const paths = [{ path: "/first", exists: true }, { path: "/current", exists: true }, { path: "/missing", exists: false }];
-		menu.workspaces(paths);
 		menu.select("/current");
-		menu.select("/current");
-		expect(Menu.setApplicationMenu).toHaveBeenCalledTimes(3);
-		expect(app.addRecentDocument).toHaveBeenCalledExactlyOnceWith("/current");
-		menu.workspaces([...paths, { path: "/new", exists: true }]);
+		menu.workspaces?.(["/first", "/current", "/new"]);
+		expect(app.addRecentDocument).toHaveBeenCalledWith("/current");
 		const file = menuItems("文件");
 		expect(file.find((item) => item.label === "新建会话")?.accelerator).toBe("CmdOrCtrl+N");
 		click("新建会话", file);
@@ -184,18 +189,15 @@ describe("原生菜单", () => {
 		click("/current", recent);
 		expect(open).toHaveBeenCalledWith("/current");
 	});
-	it.each(["win32", "linux"])("%s 移除应用菜单，工作区更新不重新创建", (platform) => {
+	it.each(["win32", "linux"])("%s 不显示应用菜单，切换工作区仍记录最近文档", (platform) => {
 		Object.defineProperty(process, "platform", { value: platform });
 		const menu = installDesktopMenu(new BrowserWindow(), vi.fn());
-		menu.workspaces([{ path: "/work", exists: true }]);
 		menu.select("/work");
 		menu.select("/work");
 		expect(app.addRecentDocument).toHaveBeenCalledExactlyOnceWith("/work");
-		expect(Menu.buildFromTemplate).not.toHaveBeenCalled();
 		expect(Menu.setApplicationMenu).toHaveBeenCalledExactlyOnceWith(null);
 	});
-	it.each(["darwin", "win32", "linux"])("%s 输入框右键提供拼写替换和标准编辑能力", (platform) => {
-		Object.defineProperty(process, "platform", { value: platform });
+	it("输入框右键可以替换拼写或将词添加到词典", () => {
 		const window = new BrowserWindow();
 		installDesktopMenu(window, vi.fn());
 		window.webContents.emit("context-menu", {}, { isEditable: true, misspelledWord: "helo", dictionarySuggestions: ["hello"],

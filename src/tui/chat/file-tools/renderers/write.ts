@@ -7,15 +7,15 @@ import { Check } from "typebox/value";
 import { writeResultSchema } from "../../../../harness/file-tools/write/types.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
 import { isMutationProgress } from "../../../../harness/file-tools/pi/progress.ts";
-import type { TextRenderContext, ToolTextResult } from "./contracts.ts";
+import { fallbackTextResult, textComponent, type TextRenderContext, type ToolResult } from "../../text-result.ts";
 import { formatDiffStats, formatLspDiagnostics, formatLspSummary, formatMutationPostProcessSummary } from "./diagnostics.ts";
-import { displayToolPath, fallbackTextResult, formatFailureCard, stringArg, textComponent } from "./shared.ts";
+import { displayToolPath, formatFailureCard, stringArg } from "./shared.ts";
 
 const writeCard = Type.Pick(writeResultSchema, ["status", "path", "bytes", "diff", "lsp"]);
 
 /** 调用预览和高亮交给 SDK，结果保留差异、LSP 进度与错误正文。 */
 export function renderWriteResult(
-	result: ToolTextResult,
+	result: ToolResult,
 	options: { expanded: boolean; isPartial: boolean },
 	theme: Theme,
 	context: TextRenderContext,
@@ -33,7 +33,7 @@ export function renderWriteResult(
 }
 
 function formatWriteResult(
-	result: ToolTextResult,
+	result: ToolResult,
 	theme: Pick<Theme, "fg" | "bold">,
 	args: unknown,
 	cwd: string,
@@ -59,5 +59,5 @@ function formatWriteResult(
 
 function writeTarget(args: unknown, cwd: string): string {
 	const record = isPlainRecord(args) ? args : {};
-	return displayToolPath(stringArg(record["file_path"] ?? record["path"]), cwd);
+	return displayToolPath(stringArg(record["path"]), cwd);
 }

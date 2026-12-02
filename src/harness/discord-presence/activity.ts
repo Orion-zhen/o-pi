@@ -3,18 +3,8 @@ import { scanStaticPowerShellWord } from "../syntax-tree/powershell.ts";
 import { stringProperty } from "./streaming.ts";
 import type { PresenceActivity, PresenceActivityKind } from "./types.ts";
 
-const SEARCH_TOOLS = new Set([
-	"grep",
-	"find",
-	"ls",
-	"glob",
-	"search",
-	"code_pattern",
-	"lsp_workspace_symbols",
-	"lsp_references",
-	"lsp_definition",
-]);
-const BROWSE_TOOLS = new Set(["webfetch", "websearch", "fetch", "browse", "fetch_content"]);
+const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
+const BROWSE_TOOLS = new Set(["webfetch", "websearch"]);
 const FILE_ACTIVITY_KINDS = new Set<PresenceActivityKind>(["reading", "editing", "writing"]);
 
 const LANGUAGES: Readonly<Record<string, { key: string; label: string }>> = {
@@ -105,7 +95,7 @@ function powerShellExecutable(command: string, complete: boolean): string | unde
 function bashExecutable(command: string, inputComplete: boolean): string | undefined {
 	let cursor = 0;
 	while (cursor < command.length) {
-		while (cursor < command.length && isShellSeparator(command[cursor] ?? "")) cursor += 1;
+		while (cursor < command.length && isShellSeparator(command.charAt(cursor))) cursor += 1;
 		if (cursor >= command.length) return undefined;
 
 		let value = "";
@@ -113,7 +103,7 @@ function bashExecutable(command: string, inputComplete: boolean): string | undef
 		let escaped = false;
 		let terminated = false;
 		for (; cursor < command.length; cursor += 1) {
-			const character = command[cursor] ?? "";
+			const character = command.charAt(cursor);
 			if (escaped) {
 				value += character;
 				escaped = false;

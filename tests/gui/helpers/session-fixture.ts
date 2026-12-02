@@ -1,6 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { GuiAction } from "../../../src/gui/shared/protocol/actions.ts";
+
+export const prompt = (text: string): Extract<GuiAction, { action: "prompt" }> => ({ action: "prompt", text, images: [], files: [], behavior: "followUp" });
 
 export async function storeSession({
 	cwd,

@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuiSessionCatalog } from "../../../../src/gui/host/catalog/sessions.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
+import { availableRemoteProtocols } from "../../../../src/harness/remote-workspaces/connections/registry.ts";
 import { prepareRemoteSessionDir } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
 import { renameHistoryFile } from "../../../../src/gui/host/catalog/history-file.ts";
 import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
@@ -48,15 +49,15 @@ describe("磁盘变更自动推送历史目录", () => {
 		await expect.poll(() => catalog.value).toEqual([]);
 	});
 
-	it("离线发现 CLI 的 SSH 历史，改名和移除目录不要求能连接主机", async () => {
-		const location = "ssh://offline.invalid/srv/app";
-		const dir = await prepareRemoteSessionDir(agentDir, { protocol: "ssh", authority: "offline.invalid", path: "/srv/app" });
+	it.each(availableRemoteProtocols(process.platform).map(p => p.name))("离线发现 CLI 的 %s 历史，改名和移除目录不要求能连接工作区", async protocol => {
+		const location = `${protocol}://offline.invalid/srv/app`;
+		const dir = await prepareRemoteSessionDir(agentDir, { protocol, authority: "offline.invalid", path: "/srv/app" });
 		const file = path.join(dir, "history.jsonl");
-		await writeFile(file, JSON.stringify({ type: "session", version: 3, id: "ssh-history", cwd: dir, timestamp: new Date().toISOString() }) + "\n");
+		await writeFile(file, JSON.stringify({ type: "session", version: 3, id: "remote-history", cwd: dir, timestamp: new Date().toISOString() }) + "\n");
 		await expect.poll(() => catalog.workspaces).toContainEqual({ path: location, exists: null });
 		await renameHistoryFile(file, "离线会话");
 		expect((await readSessionIndex([location])).sessions[0]).toMatchObject({ cwd: location, title: "离线会话" });
-		await rm(path.join(agentDir, "ssh-workspaces"), { recursive: true });
+		await rm(path.join(agentDir, `${protocol}-workspaces`), { recursive: true });
 		await expect.poll(() => catalog.workspaces?.some(w => w.path === location)).toBe(false);
 	});
 

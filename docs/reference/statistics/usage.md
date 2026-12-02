@@ -19,7 +19,7 @@ TUI 使用浮层，GUI 使用用量面板，RPC 通过通知返回文本。
 
 凭据通过 SDK `getProviderAuth()` 获取，未配置项隐藏。DeepSeek 可使用 `DEEPSEEK_API_KEY`，金额保留原币种与精度。
 
-Codex 直接使用 Pi OAuth 请求，额度详情失败时保留已有窗口信息。
+Codex 直接使用 Pi OAuth 请求。重置卡详情查询失败时仍展示额度窗口和主接口提供的可用数量。到期时间缺失或为 `null` 表示未设到期时间。到期时间无效的卡片不展示，也不影响服务商报告的可用数量。
 
 ## 查询
 
@@ -29,7 +29,7 @@ GUI 刷新时保留当前内容，结束后替换快照。凭据和响应正文�
 
 套餐接口按当前第一方字段解析，接口变化时对应区域报告失败。DeepSeek 使用[公开余额接口](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/)。
 
-`UsageService.load()` 返回序列化快照，时间使用 ISO 8601 字符串。
+`UsageService.load()` 返回可序列化的快照。每家服务商的 `kind` 为 `plan`、`balance` 或 `error`。时间使用 ISO 8601 字符串。
 
 ## Codex 重置卡
 

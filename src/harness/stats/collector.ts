@@ -38,11 +38,11 @@ export async function collectStatsSnapshot(port: StatsQueryPort, pi: StatsPiApi)
 	return {
 		session: {
 			cwd: port.cwd,
-			...(model?.id !== undefined ? { modelId: model.id } : {}),
-			...(model?.provider !== undefined ? { modelProvider: model.provider } : {}),
-			...(model?.reasoning !== undefined ? { modelReasoning: model.reasoning } : {}),
+			...(model && {
+				modelId: model.id, modelProvider: model.provider, modelReasoning: model.reasoning,
+				usingSubscription: port.isUsingSubscription(),
+			}),
 			thinkingLevel: pi.getThinkingLevel(),
-			...(model !== undefined ? { usingSubscription: port.isUsingSubscription() } : {}),
 			status: port.isIdle() ? "ready" : "running",
 			userTurns: entries.filter((entry) => entry.type === "message" && entry.message.role === "user").length,
 			assistantTurns: entries.filter((entry) => entry.type === "message" && entry.message.role === "assistant").length,

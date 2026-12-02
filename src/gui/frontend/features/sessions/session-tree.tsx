@@ -1,11 +1,10 @@
-import { memo, useMemo, useCallback } from "react";
+import { memo, useMemo } from "react";
 import { BookOpen } from "lucide-react";
 import { hasEntryActions, messageContent, sessionTree, type EntryMessage, type GuiTreeNode } from "./tree.ts";
 import { EntryActions } from "./entry-actions.tsx";
 import type { GuiEntry } from "../../../shared/messages/types.ts";
 import { clean } from "@/ui/content/format.ts";
-import { SKILL_CONTEXT_MESSAGE } from "../../../../harness/skill-context/types.ts";
-import { isSkillLoadDetails, skillLoaders } from "../../../shared/messages/skill-facts.ts";
+import { skillLoaders } from "../../../shared/messages/skill-facts.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useVirtualRows } from "@/ui/use-virtual-rows.ts";
 import "./session-tree.css";
@@ -39,13 +38,12 @@ export const SessionTree = memo(function SessionTree({ entries, leafId, send, lo
 	entries: GuiEntry[]; leafId: string | null; send: Send | undefined; locate: (id: string) => void;
 }) {
 	const rows = useMemo(() => graphRows(sessionTree(entries, leafId)), [entries, leafId]);
-	const getKey = useCallback((index: number) => (rows[index] as GraphRow).node.entry.id, [rows]);
-	const list = useVirtualRows<HTMLDivElement>(rows.length, getKey, 32);
+	const list = useVirtualRows(rows, row => row.node.entry.id, 32);
 	if (!rows.length) return <p className="tree-empty">暂无可展示的消息。</p>;
 	return (
 		<div ref={list.containerRef} style={list.style} className="session-tree" role="list" aria-label="会话消息树">
-			{list.rows.map(({ index, key }) => <div key={key} data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
-				<TreeMessage row={rows[index] as GraphRow} send={send} locate={locate} />
+			{list.rows.map(({ item, index, key }) => <div key={key} data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
+				<TreeMessage row={item} send={send} locate={locate} />
 			</div>)}
 		</div>
 	);
@@ -69,10 +67,7 @@ function Graph({ row }: { row: GraphRow }) {
 	);
 }
 
-function entryTitle(entry: GuiEntry, message: EntryMessage): string {
-	if (entry.type === "compaction") return "上下文摘要";
-	if (entry.type === "branch_summary") return "分支摘要";
-	if (entry.type === "custom_message") return "扩展消息";
+function entryTitle(message: EntryMessage): string {
 	switch (message.role) {
 		case "user": return "你";
 		case "assistant": return "助手";
@@ -100,7 +95,7 @@ function TreeMessage({ row, send, locate }: { row: GraphRow; send: Send | undefi
 	const entry = node.entry;
 	const id = entry.id;
 	const message = node.message;
-	const skill = message.role === "custom" && message.customType === SKILL_CONTEXT_MESSAGE && isSkillLoadDetails(message.details) ? message.details : undefined;
+	const skill = message.role === "custom" && message.view === "skill" ? message.details : undefined;
 	const skillPreview = skill ? `${skill.name} · ${skill.deduplicated ? "已加载过，未重复注入" : skillLoaders[skill.loadedBy]}` : undefined;
 	const content = <>
 		<button className="tree-jump" onClick={() => locate(id)} aria-label={`定位消息 ${id}`}>
@@ -111,7 +106,7 @@ function TreeMessage({ row, send, locate }: { row: GraphRow; send: Send | undefi
 	return (
 		<div className="tree-row" role="listitem" data-role={message.role}>
 			<Graph row={row} />
-			<strong className="tree-role">{skill && <BookOpen aria-hidden="true" />}{skill ? "技能" : entryTitle(entry, message)}</strong>
+			<strong className="tree-role">{skill && <BookOpen aria-hidden="true" />}{skill ? "技能" : entryTitle(message)}</strong>
 			{send && hasEntryActions(message) ? <EntryActions entry={entry} message={message} send={send}>{content}</EntryActions> : content}
 		</div>
 	);

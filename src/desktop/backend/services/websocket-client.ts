@@ -1,9 +1,9 @@
 import { CloseEvent, ErrorEvent } from "undici";
-import type { OpenService } from "./client.ts";
+import type { OpenWebSocket } from "./client.ts";
 import type { SocketCommand, SocketEvent, SocketOptions } from "./contract.ts";
 
 /** SDK 继续使用标准 WebSocket 接口，连接由主进程的 Chromium 网络栈持有。 */
-export function createDesktopWebSocket(open: OpenService): typeof WebSocket {
+export function createDesktopWebSocket(open: OpenWebSocket): typeof WebSocket {
 	return class DesktopWebSocket extends EventTarget implements WebSocket {
 		static readonly CONNECTING = 0;
 		static readonly OPEN = 1;
@@ -35,7 +35,7 @@ export function createDesktopWebSocket(open: OpenService): typeof WebSocket {
 			this.url = parsed.href;
 			const options = typeof protocols === "string" ? { protocols: [protocols] }
 				: Array.isArray(protocols) ? { protocols } : protocols ?? {};
-			this.port = open({ kind: "websocket", url: this.url, options });
+			this.port = open(this.url, options);
 			void this.port.then((port) => {
 				port.on("message", ({ data }: Electron.MessageEvent) => this.receive(data as SocketEvent));
 				port.once("close", () => this.disconnected());

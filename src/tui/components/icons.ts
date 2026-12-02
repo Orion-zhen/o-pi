@@ -1,51 +1,20 @@
-import type { TuiIconMode } from "../shell/types.ts";
+import type { TuiIconMode } from "../types.ts";
 
-export type ToolCardStatus = "running" | "success" | "error" | "warning" | "neutral";
-type TuiIconName = "git";
+export type ToolCardStatus = "running" | "success" | "error" | "warning";
+type IconName = ToolCardStatus | "neutral" | "git";
 
-const toolStatusIcons: Record<TuiIconMode, Record<ToolCardStatus, string>> = {
-	ascii: {
-		running: "*",
-		success: "+",
-		error: "x",
-		warning: "!",
-		neutral: "-",
-	},
-	unicode: {
-		running: "●",
-		success: "✓",
-		error: "✕",
-		warning: "!",
-		neutral: "·",
-	},
-	nerd: {
-		running: "",
-		success: "",
-		error: "",
-		warning: "",
-		neutral: "",
-	},
-};
-
-const tuiIcons: Record<TuiIconMode, Record<TuiIconName, string>> = {
-	ascii: { git: "git" },
-	unicode: { git: "⑂" },
-	nerd: { git: "" },
+const icons: Record<TuiIconMode, Record<IconName, string>> = {
+	ascii: { running: "*", success: "+", error: "x", warning: "!", neutral: "-", git: "git" },
+	unicode: { running: "●", success: "✓", error: "✕", warning: "!", neutral: "·", git: "⑂" },
+	nerd: { running: "", success: "", error: "", warning: "", neutral: "", git: "" },
 };
 
 let currentMode: TuiIconMode = "unicode";
 
-/** 设置 TUI 各组件共享的图标模式。 */
 export function configureTuiIconMode(mode: TuiIconMode): void {
 	currentMode = mode;
 }
 
-/** 返回统一图标表中的界面图标。 */
-export function tuiIcon(name: TuiIconName): string {
-	return tuiIcons[currentMode][name];
-}
-
-/** 返回与全局图标模式一致的工具状态图标。 */
-export function statusIcon(status: ToolCardStatus): string {
-	return toolStatusIcons[currentMode][status];
+export function tuiIcon(name: IconName): string {
+	return icons[currentMode][name];
 }

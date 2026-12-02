@@ -8,7 +8,7 @@ export function isLoginAction(action: GuiAction): action is LoginAction {
 	return action.action === "login" || action.action === "prompt" && /^\/mcp\s+login(?:\s|$)/.test(action.text);
 }
 
-export function useAuthActions(dispatch: (action: LoginAction) => Promise<void>, closePanel: () => void) {
+export function useAuthActions(closePanel: () => void) {
 	const [auth, setAuth] = useState<Extract<GuiEvent, { type: "auth" }>["value"]>();
 	const [authUrl, setAuthUrl] = useState<string>();
 	const [deviceCode, setDeviceCode] = useState<string>();
@@ -28,17 +28,17 @@ export function useAuthActions(dispatch: (action: LoginAction) => Promise<void>,
 		if (event.value.type === "device_code") setDeviceCode(event.value.userCode);
 		if (url) { setAuthUrl(url); void browser.open(url).catch((error: unknown) => setError(String(error))); }
 	};
-	const login = useCallback((action: LoginAction): Promise<void> => {
+	const login = useCallback((action: LoginAction, dispatch: () => Promise<void>): Promise<void> => {
 		if (pending.current) return pending.current;
 		const run = async () => {
 			if (action.action === "prompt" || action.type === "oauth") {
 				closePanel(); setAuthUrl(undefined); setDeviceCode(undefined); browser.prepare();
 			}
-			await dispatch(action);
+			await dispatch();
 		};
 		pending.current = run().finally(() => { pending.current = undefined; finish(); });
 		return pending.current;
-	}, [dispatch, browser, finish, closePanel]);
+	}, [browser, finish, closePanel]);
 	const resume = useCallback(() => browser.resume(), [browser]);
 	return { auth, authUrl, deviceCode, receive, login, resume, finish, error, setError };
 }

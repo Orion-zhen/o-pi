@@ -34,7 +34,7 @@ describe("Discord presence 配置", () => {
 		expect(config).toMatchObject({
 			enabled: true,
 			application_id: "123456789012345678",
-			profile: "minimal",
+			profile: { name: "minimal" },
 		});
 		const standard = configuredProfile(config, "standard");
 		expect(standard.details).toEqual({ thinking: "Considering options" });
@@ -69,7 +69,7 @@ describe("Discord presence 配置", () => {
 
 		const config = await loadDiscordPresenceConfig(temp.path);
 
-		expect(config.profile).toBe("focus");
+		expect(config.profile).toEqual({ name: "focus", config: config.profiles.focus });
 		expect(configuredProfile(config, "focus")).toMatchObject({
 			details: { thinking: "憋个大的", editing: "施工 {file}" },
 			state: "{project}",

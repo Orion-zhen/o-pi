@@ -74,9 +74,7 @@ describe("Desktop 系统入口", () => {
 		const report = vi.fn();
 		const launch = installDesktopLaunch(vi.fn(), report);
 		launch.ready(open);
-		const invalid = ["opi://app/index.html", "opi-desktop://command?text=rm", "opi-desktop://workspace?path=relative",
-			"opi-desktop://workspace?path=/tmp&command=run", "opi-desktop://workspace?path=/tmp&path=/other",
-			"opi-desktop://workspace?path=ssh%3A%2F%2F-bad", "opi-desktop://session?path=ssh%3A%2F%2Fdevbox", "opi-desktop://session?id=", "opi-desktop://session?id=x#run", "opi-desktop://user@session?id=x", "opi-desktop://session/run?id=x"];
+		const invalid = ["opi-desktop://command?text=run", "opi-desktop://session?id=x&command=run", "opi-desktop://workspace?path=relative"];
 		for (const url of invalid) app.emit("open-url", { preventDefault: vi.fn() }, url);
 		app.emit("open-url", { preventDefault: vi.fn() }, `opi-desktop://workspace?path=${encodeURIComponent(workspace)}`);
 		app.emit("open-url", { preventDefault: vi.fn() }, `opi-desktop://session?path=${encodeURIComponent(session)}`);

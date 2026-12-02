@@ -9,7 +9,7 @@ export function createWindPath(d: string, layer: WindLayer) {
 	let returnTime = -1;
 	let returning: (amount: number) => string = () => d;
 	return (time: number, amount: number): string => {
-		if (amount === 0 || time === 0 || time >= windDuration) return d;
+		if (time === 0 || time >= windDuration) return d;
 		const index = Math.floor(time / windStep);
 		if (index !== frame) {
 			const from = index === frame + 1 ? next : windFrame(d, layer, index * windStep);

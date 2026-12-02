@@ -1,6 +1,6 @@
 import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
+import type { GlobalSend } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { SessionHistory } from "../../../../../src/gui/frontend/features/sessions/session-history.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
@@ -26,7 +26,7 @@ it("列表卸载后迟到的打开结果不再关闭后续界面", async () => {
 it("打开会话失败时保留列表与错误，重试成功后才关闭", async () => {
 	const first = Promise.withResolvers<void>();
 	const second = Promise.withResolvers<void>();
-	const send = vi.fn<Send>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+	const send = vi.fn<GlobalSend>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
 	const close = vi.fn();
 	await render(<TooltipProvider><SessionHistory cwd="/project" sessions={[]} sessionsLoading={false} connected full
 		sessionRows={[{ key: "one", path: "/sessions/one.jsonl", target: { path: "/sessions/one.jsonl" },

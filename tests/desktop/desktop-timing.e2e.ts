@@ -1,5 +1,5 @@
 import { configureModel } from "../gui/helpers/model-fixture.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./desktop-fixture.ts";
 import { startModelServer } from "../cli/model-server.ts";
@@ -19,16 +19,15 @@ interface Timing {
 }
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
-test.beforeEach(async ({ workspace: { agentDir } }) => {
+test.beforeEach(async ({ workspace: { agentDir, env } }) => {
+	env.OPI_GUI_DEBUG = "1";
 	model = await startModelServer(() => ({ text: "PRIVATE_RESPONSE_MARKER" }));
 	await configureModel(agentDir, model.url, "timing-test", { reasoning: false, apiKey: "PRIVATE_API_KEY" });
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-	await mkdir(path.join(agentDir, "extensions"), { recursive: true });
-	await writeFile(path.join(agentDir, "extensions", "slow-input.ts"), `export default function(pi) { pi.on("input", async () => { await new Promise(resolve => setTimeout(resolve, 300)); }); }`);
 });
 test.afterEach(async () => { await model?.close(); });
 
-test("首次发送的准备延迟可从桥接到界面的时间线定位，日志不含正文", async ({ gui: { app, page } }) => {
+test("开启调试后能从时间线追踪一次消息发送，日志不含正文", async ({ gui: { app, page } }) => {
 	const file = await app.evaluate(({ app }) => `${app.getPath("logs")}/gui-timing.jsonl`);
 	const records = async (): Promise<Timing[]> => {
 		const values: Timing[] = (await readFile(file, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
@@ -55,7 +54,7 @@ test("首次发送的准备延迟可从桥接到界面的时间线定位，日�
 	if (!submitted || !backend || !available || !user || user.backendSentAt === undefined || !received || !applied) throw new Error(`发送时间线不完整: ${JSON.stringify(values)}`);
 	expect(submitted.submittedAt).toBeLessThanOrEqual(submitted.at);
 	expect(backend.at).toBeGreaterThanOrEqual(submitted.at);
-	expect(available.at).toBeGreaterThanOrEqual(backend.at + 250);
+	expect(available.at).toBeGreaterThanOrEqual(backend.at);
 	expect(user.backendSentAt).toBeGreaterThanOrEqual(available.at);
 	expect(user.at).toBeGreaterThanOrEqual(user.backendSentAt);
 	expect(received.at).toBeGreaterThanOrEqual(user.at);

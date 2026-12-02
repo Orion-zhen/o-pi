@@ -50,9 +50,9 @@ test.afterEach(async () => { await model?.close(); await richTools?.close(); });
 
 test.describe("浏览器交互", () => {
 
-	test("悬停提示统一且简短，支持键盘与组合控件", async ({ gui: { page }, workspace: { cwd } }, info) => {
+	test("悬停显示操作提示，打开工具详情或拖动时收起", async ({ gui: { page } }, info) => {
 		test.skip(info.project.name !== "desktop", "鼠标悬停使用桌面视口");
-		await exerciseTooltips(page, cwd);
+		await exerciseTooltips(page);
 	});
 
 	test("深浅主题的普通悬停背景统一，选中态与按下态独立", async ({ gui: { page }, workspace: { agentDir } }, info) => {

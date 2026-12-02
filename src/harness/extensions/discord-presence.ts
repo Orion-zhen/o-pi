@@ -7,16 +7,20 @@ const COMMAND_DESCRIPTION = "Control Discord rich presence.";
 const COMMAND_COMPLETIONS = ["on", "off", "status", "reload"] as const;
 
 export default function discordPresenceExtension(pi: ExtensionAPI, site: WorkspaceSite): void {
-	const service = new DiscordPresenceService();
-	pi.on("session_start", async (_event, ctx) => {
-		if (!ctx.hasUI) {
-			await service.shutdown();
-			return;
-		}
-		await service.startSession(startContext(ctx, site));
+	let service: DiscordPresenceService | undefined;
+	function shutdown() {
+		const previous = service;
+		service = undefined;
+		return previous?.shutdown();
+	}
+	pi.on("session_start", (_event, ctx) => {
+		if (!ctx.hasUI) return shutdown();
+		service ??= new DiscordPresenceService();
+		return service.startSession(startContext(ctx, site));
 	});
-	pi.on("turn_start", () => service.onTurnStart());
+	pi.on("turn_start", () => service?.onTurnStart());
 	pi.on("message_update", (event) => {
+		if (!service) return;
 		const streamEvent = event.assistantMessageEvent;
 		if (
 			streamEvent.type !== "toolcall_start"
@@ -41,14 +45,14 @@ export default function discordPresenceExtension(pi: ExtensionAPI, site: Workspa
 			event.message.role !== "assistant"
 			|| (event.message.stopReason !== "error" && event.message.stopReason !== "aborted")
 		) return;
-		service.onMessageAbort(String(event.message.timestamp));
+		service?.onMessageAbort(String(event.message.timestamp));
 	});
-	pi.on("tool_execution_start", (event) => service.onToolStart(event.toolCallId, event.toolName, event.args));
-	pi.on("tool_execution_end", (event) => service.onToolEnd(event.toolCallId));
-	pi.on("agent_settled", () => service.onAgentSettled());
-	pi.on("model_select", (event) => service.onModelSelect(event.model));
-	pi.on("session_info_changed", (event) => service.onSessionName(event.name));
-	pi.on("session_shutdown", () => service.shutdown());
+	pi.on("tool_execution_start", (event) => service?.onToolStart(event.toolCallId, event.toolName, event.args));
+	pi.on("tool_execution_end", (event) => service?.onToolEnd(event.toolCallId));
+	pi.on("agent_settled", () => service?.onAgentSettled());
+	pi.on("model_select", (event) => service?.onModelSelect(event.model));
+	pi.on("session_info_changed", (event) => service?.onSessionName(event.name));
+	pi.on("session_shutdown", shutdown);
 
 	pi.registerCommand(COMMAND_NAME, {
 		description: COMMAND_DESCRIPTION,
@@ -56,7 +60,7 @@ export default function discordPresenceExtension(pi: ExtensionAPI, site: Workspa
 			const prefix = argumentPrefix.trim().toLowerCase();
 			const completions = [
 				...COMMAND_COMPLETIONS,
-				...service.profileNames().map((profile) => `profile ${profile}`),
+				...(service?.profileNames() ?? []).map((profile) => `profile ${profile}`),
 			];
 			const matches = completions
 				.filter((value) => value.startsWith(prefix))
@@ -64,37 +68,27 @@ export default function discordPresenceExtension(pi: ExtensionAPI, site: Workspa
 			return matches.length === 0 ? null : matches;
 		},
 		async handler(args, ctx) {
-			if (!ctx.hasUI) {
+			const current = service;
+			if (!ctx.hasUI || !current) {
 				ctx.ui.notify("/presence requires an interactive UI", "error");
 				return;
 			}
 			const command = args.trim().toLowerCase();
-			if (command.length === 0 || command === "status") {
-				notifyStatus(ctx, service);
-				return;
+			switch (command) {
+				case "": case "status": break;
+				case "on": await current.enable(startContext(ctx, site)); break;
+				case "off": await current.disable(); break;
+				case "reload": await current.reload(startContext(ctx, site)); break;
+				default: {
+					const profile = parseProfile(command);
+					if (profile === undefined) {
+						ctx.ui.notify("usage: /presence on|off|status|reload|profile <name>", "error");
+						return;
+					}
+					current.selectProfile(profile);
+				}
 			}
-			if (command === "on") {
-				await service.enable(startContext(ctx, site));
-				notifyStatus(ctx, service);
-				return;
-			}
-			if (command === "off") {
-				await service.disable();
-				notifyStatus(ctx, service);
-				return;
-			}
-			if (command === "reload") {
-				await service.reload(startContext(ctx, site));
-				notifyStatus(ctx, service);
-				return;
-			}
-			const profile = parseProfile(command);
-			if (profile !== undefined) {
-				service.selectProfile(profile);
-				notifyStatus(ctx, service);
-				return;
-			}
-			ctx.ui.notify("usage: /presence on|off|status|reload|profile <name>", "error");
+			notifyStatus(ctx, current);
 		},
 	});
 }

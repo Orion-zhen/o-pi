@@ -1,11 +1,11 @@
 import { VERSION, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { renderCompactWordmark, renderWordmark } from "./brand.ts";
-import { formatCapabilitySummary, summarizeCapabilityGroups } from "./capabilities.ts";
+import { formatCapabilitySummary } from "./capabilities.ts";
 import { formatProject, formatTokens } from "../../components/format.ts";
 import type { HomeAnimationFrame } from "./animation.ts";
 import { joinParts } from "../../components/text.ts";
-import type { TuiSnapshot, TuiHomeConfig } from "../../shell/types.ts";
+import type { TuiHomeSnapshot, TuiHomeConfig } from "../../types.ts";
 
 export const HOME_CONTENT_WIDTH = 88;
 const MEDIUM_MIN_WIDTH = 56;
@@ -34,26 +34,25 @@ type HomeTheme = Pick<Theme, "fg">;
 
 /** 依次缩减布局，空间不足时优先保留完整输入框。 */
 export function formatHomePage(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: TuiHomeConfig,
 	width: number,
 	editorLines: readonly string[],
 	theme: HomeTheme,
 	options: HomePageOptions,
 ): string[] {
-	const safeWidth = Math.max(1, Math.floor(width));
-	const targetHeight = Math.max(editorLines.length, Math.floor(options.height));
-	const preferred = resolveLayout(safeWidth, targetHeight);
-	const candidates = preferred === "full" ? ["full", "medium", "compact"] as const
-		: preferred === "medium" ? ["medium", "compact"] as const : ["compact"] as const;
-	let content = buildLayout(candidates[0], snapshot, config, safeWidth, editorLines, theme, options);
-	for (const layout of candidates.slice(1)) {
-		if (content.length <= targetHeight) break;
-		content = buildLayout(layout, snapshot, config, safeWidth, editorLines, theme, options);
+	const { height } = options;
+	for (const layout of ["full", "medium", "compact"] as const) {
+		if (layout === "full" && (width < FULL_MIN_WIDTH || height < FULL_MIN_HEIGHT)) continue;
+		if (layout === "medium" && (width < MEDIUM_MIN_WIDTH || height < MEDIUM_MIN_HEIGHT)) continue;
+		const content = buildLayout(layout, snapshot, config, width, editorLines, theme, options);
+		if (content.length <= height) return centerVertically(content, height);
 	}
-	if (content.length > targetHeight) {
-		content = editorLines.map((line) => centerLine(truncateToWidth(line, Math.min(safeWidth, HOME_CONTENT_WIDTH), "…"), safeWidth));
-	}
+	const editor = editorLines.map(line => centerLine(line, width, Math.min(width, HOME_CONTENT_WIDTH)));
+	return centerVertically(editor, height);
+}
+
+function centerVertically(content: string[], targetHeight: number): string[] {
 	const freeRows = targetHeight - content.length;
 	const top = Math.floor(freeRows / 2);
 	return [...Array<string>(top).fill(""), ...content, ...Array<string>(freeRows - top).fill("")];
@@ -79,24 +78,19 @@ export function selectHomeTip(seed: string): string {
 	}
 }
 
-function resolveLayout(width: number, height: number): HomeLayout {
-	if (width >= FULL_MIN_WIDTH && height >= FULL_MIN_HEIGHT) return "full";
-	if (width >= MEDIUM_MIN_WIDTH && height >= MEDIUM_MIN_HEIGHT) return "medium";
-	return "compact";
-}
-
 function buildLayout(
 	layout: HomeLayout,
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: TuiHomeConfig,
 	width: number,
 	editorLines: readonly string[],
 	theme: HomeTheme,
 	{ tip, animation }: HomePageOptions,
 ): string[] {
-	const contentWidth = Math.min(width, layout === "compact" ? width : HOME_CONTENT_WIDTH);
-	const center = (line: string): string => centerLine(truncateToWidth(line, contentWidth, "…"), width);
-	const block = (line: string): string => line.length === 0 ? "" : placeBlock(truncateToWidth(line, contentWidth, "…"), width, contentWidth);
+	const contentWidth = layout === "compact" ? width : Math.min(width, HOME_CONTENT_WIDTH);
+	const center = (line: string): string => centerLine(line, width, contentWidth);
+	const indent = " ".repeat(Math.floor((width - contentWidth) / 2));
+	const block = (line: string): string => line.length === 0 ? "" : indent + truncateToWidth(line, contentWidth, "…");
 	const logo = layout === "compact"
 		? [center(renderCompactWordmark(theme, animation))]
 		: centerBlockLines(renderWordmark(theme, animation, width, layout), width);
@@ -110,10 +104,10 @@ function buildLayout(
 	return sections.flatMap((section, index) => index === 0 ? section : ["", ...section]);
 }
 
-function renderFullInfo(snapshot: TuiSnapshot, config: TuiHomeConfig, width: number, theme: HomeTheme): string[] {
+function renderFullInfo(snapshot: TuiHomeSnapshot, config: TuiHomeConfig, width: number, theme: HomeTheme): string[] {
 	const project = formatProject(snapshot, theme);
 	const context = formatContextPanel(snapshot, theme, true);
-	const columnWidth = Math.max(1, Math.floor((width - 6) / 2));
+	const columnWidth = Math.floor((width - 6) / 2);
 	const lines = context === undefined
 		? [color(theme, "dim", "PROJECT"), project]
 		: [
@@ -121,24 +115,24 @@ function renderFullInfo(snapshot: TuiSnapshot, config: TuiHomeConfig, width: num
 			columns(project, context, columnWidth, 6, width),
 		];
 	lines.push("", color(theme, "dim", "CAPABILITIES"), formatCapabilityCounts(snapshot, theme));
-	const summary = config.show_capabilities ? formatCapabilitySummary(summarizeCapabilityGroups(snapshot.tools), width, theme) : undefined;
+	const summary = config.show_capabilities ? formatCapabilitySummary(snapshot.tools, width, theme) : undefined;
 	if (summary !== undefined) lines.push(summary);
 	return lines;
 }
 
-function renderSummaryInfo(snapshot: TuiSnapshot, config: TuiHomeConfig, width: number, theme: HomeTheme, compact: boolean): string[] {
+function renderSummaryInfo(snapshot: TuiHomeSnapshot, config: TuiHomeConfig, width: number, theme: HomeTheme, compact: boolean): string[] {
 	const context = compact ? formatCompactContext(snapshot, theme) : formatContextPanel(snapshot, theme, false);
 	const lines = [formatProject(snapshot, theme), joinParts([context, formatCapabilityCounts(snapshot, theme)], color(theme, "dim", " · "))];
-	const summary = !compact && config.show_capabilities ? formatCapabilitySummary(summarizeCapabilityGroups(snapshot.tools), width, theme) : undefined;
+	const summary = !compact && config.show_capabilities ? formatCapabilitySummary(snapshot.tools, width, theme) : undefined;
 	if (summary !== undefined) lines.push(summary);
 	return lines;
 }
 
-function formatContextPanel(snapshot: TuiSnapshot, theme: HomeTheme, showBar: boolean): string | undefined {
+function formatContextPanel(snapshot: TuiHomeSnapshot, theme: HomeTheme, showBar: boolean): string | undefined {
 	const usage = snapshot.context;
 	if (usage === undefined) return undefined;
 	const tokens = usage.tokens === null ? "?" : formatTokens(usage.tokens);
-	const window = formatTokens(Math.max(0, usage.contextWindow));
+	const window = formatTokens(usage.contextWindow);
 	const percent = usage.percent === null ? undefined : Math.max(0, Math.min(100, usage.percent));
 	const value = `${tokens} / ${window}`;
 	if (percent === undefined) return joinParts([color(theme, "muted", value), color(theme, "muted", "?%")], color(theme, "dim", "  "));
@@ -149,7 +143,7 @@ function formatContextPanel(snapshot: TuiSnapshot, theme: HomeTheme, showBar: bo
 	return joinParts([contextColor(theme, value, percent), contextColor(theme, bar, percent), contextColor(theme, percentText, percent)], "  ");
 }
 
-function formatCompactContext(snapshot: TuiSnapshot, theme: HomeTheme): string | undefined {
+function formatCompactContext(snapshot: TuiHomeSnapshot, theme: HomeTheme): string | undefined {
 	const usage = snapshot.context;
 	if (usage === undefined) return undefined;
 	if (usage.percent === null) return color(theme, "muted", "ctx ?%");
@@ -157,7 +151,7 @@ function formatCompactContext(snapshot: TuiSnapshot, theme: HomeTheme): string |
 	return contextColor(theme, `ctx ${Math.round(percent)}%`, percent);
 }
 
-function formatCapabilityCounts(snapshot: TuiSnapshot, theme: HomeTheme): string {
+function formatCapabilityCounts(snapshot: TuiHomeSnapshot, theme: HomeTheme): string {
 	const { tools, skills } = snapshot;
 	const active = tools.activeNames.length;
 	const total = tools.allNames.length;
@@ -174,20 +168,15 @@ function columns(left: string, right: string, columnWidth: number, gap: number, 
 	return truncateToWidth(`${fittedLeft}${" ".repeat(columnWidth - visibleWidth(fittedLeft) + gap)}${fittedRight}`, width, "…");
 }
 
-function centerLine(text: string, width: number): string {
-	const clipped = truncateToWidth(text, width, "…");
-	return `${" ".repeat(Math.max(0, Math.floor((width - visibleWidth(clipped)) / 2)))}${clipped}`;
+function centerLine(text: string, width: number, contentWidth: number): string {
+	const clipped = truncateToWidth(text, contentWidth, "…");
+	return `${" ".repeat(Math.floor((width - visibleWidth(clipped)) / 2))}${clipped}`;
 }
 
 function centerBlockLines(lines: readonly string[], width: number): string[] {
-	const blockWidth = Math.min(width, Math.max(0, ...lines.map(visibleWidth)));
-	const left = Math.max(0, Math.floor((width - blockWidth) / 2));
+	const blockWidth = Math.min(width, Math.max(...lines.map(visibleWidth)));
+	const left = Math.floor((width - blockWidth) / 2);
 	return lines.map((line) => line.length === 0 ? "" : `${" ".repeat(left)}${truncateToWidth(line, blockWidth, "…")}`);
-}
-
-function placeBlock(text: string, width: number, blockWidth: number): string {
-	const left = Math.max(0, Math.floor((width - Math.min(width, blockWidth)) / 2));
-	return `${" ".repeat(left)}${truncateToWidth(text, Math.max(1, width - left), "…")}`;
 }
 
 /** Home 优先保留右侧版本，聊天页脚使用另一种宽度分配策略。 */
@@ -196,8 +185,8 @@ function alignLine(left: string, right: string, width: number): string {
 	const fittedRight = truncateToWidth(right, width, "…");
 	const rightWidth = visibleWidth(fittedRight);
 	if (rightWidth >= width - 1) return fittedRight;
-	const fittedLeft = truncateToWidth(left, Math.max(1, width - rightWidth - 1), "…");
-	return `${fittedLeft}${" ".repeat(Math.max(1, width - visibleWidth(fittedLeft) - rightWidth))}${fittedRight}`;
+	const fittedLeft = truncateToWidth(left, width - rightWidth - 1, "…");
+	return `${fittedLeft}${" ".repeat(width - visibleWidth(fittedLeft) - rightWidth)}${fittedRight}`;
 }
 
 function contextColor(theme: HomeTheme, text: string, percent: number): string {

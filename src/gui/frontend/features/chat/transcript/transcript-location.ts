@@ -20,11 +20,6 @@ export function hasContextMessages(snapshot: ContextHistory): boolean {
 	return snapshot.entries.some((entry) => ids.has(entry.id) && entry.messages.length > 0);
 }
 
-export function isTranscriptPreview(snapshot: ContextHistory, target: string | undefined): boolean {
-	const entry = target ? snapshot.entries.find((entry) => entry.id === target) : undefined;
-	return Boolean(entry && !(snapshot.contextEntryIds.includes(entry.id) && entry.messages.length > 0));
-}
-
 /** 旧分支和已压缩消息只读预览，不改变 SDK 的活动分支。 */
 export function locateTranscript(snapshot: History, target: string | undefined) {
 	const { byId, context } = indexHistory(snapshot);
@@ -34,7 +29,8 @@ export function locateTranscript(snapshot: History, target: string | undefined) 
 		while (entry) { branch.push(entry); entry = entry.parentId ? byId.get(entry.parentId) : undefined; }
 		return branch.reverse();
 	};
-	const preview = isTranscriptPreview(snapshot, target);
+	const entry = target ? byId.get(target) : undefined;
+	const preview = Boolean(entry && !(entry.messages.length && snapshot.contextEntryIds.includes(entry.id)));
 	const branch = ancestors(preview && target ? target : snapshot.leafId);
 	const entries = preview ? branch : context;
 	const messages: GuiMessage[] = [];

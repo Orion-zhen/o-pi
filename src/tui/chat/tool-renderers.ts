@@ -8,8 +8,8 @@ import { registerSkillMessageRenderer, renderSkillCall, renderSkillResult } from
 import {
 	renderSubagentCall, renderSubagentResult, renderSubagentCommandEntry, SUBAGENT_COMMAND_ENTRY,
 } from "./subagent/renderer.ts";
-import { renderWebFetchCall, renderWebFetchResult } from "./web-tools/webfetch.ts";
-import { renderWebSearchCall, renderWebSearchResult } from "./web-tools/websearch.ts";
+import { webFetchRenderers } from "./web-tools/webfetch.ts";
+import { webSearchRenderers } from "./web-tools/websearch.ts";
 
 const renderers = new Map<string, ToolRenderers>([
 	["ls", { renderCall: renderLsCall, renderResult: renderLsResult }],
@@ -19,17 +19,14 @@ const renderers = new Map<string, ToolRenderers>([
 	["write", { renderResult: renderWriteResult }],
 	["bash", { renderCall: renderShellCall }],
 	["powershell", { renderCall: (args, theme, ctx) => renderShellCall(args, theme, ctx, "PS>") }],
-	["websearch", { renderCall: renderWebSearchCall, renderResult: renderWebSearchResult }],
-	["webfetch", { renderCall: renderWebFetchCall, renderResult: renderWebFetchResult }],
-	["skill", {
-		renderCall: renderSkillCall,
-		renderResult: (result, options, theme, context) => renderSkillResult(result.details, options, theme, context),
-	}],
+	["websearch", webSearchRenderers],
+	["webfetch", webFetchRenderers],
+	["skill", { renderCall: renderSkillCall, renderResult: renderSkillResult }],
 	["subagent", { renderCall: renderSubagentCall, renderResult: renderSubagentResult }],
 ]);
 
 /** 展示独立于执行定义，未覆盖的插槽继续使用 SDK 或其他扩展的呈现器。 */
-export function registerToolRenderers(pi: Pick<ExtensionAPI, "registerToolRenderer" | "registerMessageRenderer" | "registerEntryRenderer">, previewLocal = true): void {
+export function registerToolRenderers(pi: Pick<ExtensionAPI, "registerToolRenderer" | "registerMessageRenderer" | "registerEntryRenderer">, previewLocal: boolean): void {
 	pi.registerToolRenderer((name, next) => {
 		const base = next();
 		if (name === "edit") return {

@@ -6,8 +6,8 @@ export async function exerciseRichTools(page: Page) {
 	await editor.press("ControlOrMeta+Enter");
 	await page.getByRole("button", { name: "允许一次", exact: true }).click();
 	await expect(page.locator(".reply-answer")).toContainText("网页与子代理验证完成");
-	for (const name of ["websearch", "webfetch", "subagent"])
-		await expect(page.locator(`.tool-activity[data-tool="${name}"]`)).toHaveAttribute("data-state", "completed");
+	for (const label of ["搜索网页", "读取网页", "子代理"])
+		await expect(page.locator(".tool-activity").filter({ has: page.getByText(label, { exact: true }) })).toHaveAttribute("data-state", "completed");
 
 	await editor.fill('/run gui-scout "GUI子任务：检查取消" | gui-scout "GUI子任务：后续 {previous}"');
 	await editor.press("ControlOrMeta+Enter");

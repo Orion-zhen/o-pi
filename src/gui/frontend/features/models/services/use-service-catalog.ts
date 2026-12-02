@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Query } from "../../../../shared/protocol/queries.ts";
 import type { ModelServiceCatalog } from "../../../../shared/config/model-services.ts";
 
-export type CatalogQuery = Query<{ query: "modelServiceCatalog"; provider: string }>;
+export interface CatalogSession {
+	snapshot: { sessionId: string; modelServicesRevision: number; canSubmit: boolean };
+	query: Query<{ query: "modelServiceCatalog"; provider: string }>;
+}
 type CatalogState =
 	| { phase: "idle" | "failed"; value: undefined }
 	| { phase: "loading"; value: ModelServiceCatalog | undefined }
@@ -10,22 +13,21 @@ type CatalogState =
 const initial: CatalogState = { phase: "idle", value: undefined };
 export type ServiceCatalogState = CatalogState & { canRetry: boolean; retry: () => Promise<void> };
 
-export function useServiceCatalog({ id, sessionId, revision, savedContent, enabled, ready, query }: {
+export function useServiceCatalog({ id, session, savedContent, enabled, disabled }: {
 	id: string;
-	sessionId: string | undefined;
-	revision: number | undefined;
+	session: CatalogSession | null;
 	savedContent: string;
 	enabled: boolean;
-	ready: boolean;
-	query: CatalogQuery;
+	disabled: boolean;
 }): ServiceCatalogState {
-	const scope = useMemo(() => Symbol(), [id, sessionId, revision, savedContent, enabled, query]);
+	const query = session?.query;
+	const scope = useMemo(() => Symbol(), [id, session?.snapshot.sessionId, session?.snapshot.modelServicesRevision, savedContent, enabled, query]);
 	const [state, setState] = useState<CatalogState & { scope: symbol }>({ ...initial, scope });
 	const active = useRef<symbol | undefined>(undefined);
 	const current = state.scope === scope ? state : initial;
-	const canRetry = !!sessionId && enabled && ready && current.phase !== "loading";
+	const canRetry = enabled && !disabled && session?.snapshot.canSubmit === true && current.phase !== "loading";
 	const retry = useCallback(async () => {
-		if (!canRetry) return;
+		if (!query || !canRetry) return;
 		const request = Symbol();
 		active.current = request;
 		setState((previous) => ({ scope, phase: "loading", value: previous.scope === scope ? previous.value : undefined }));

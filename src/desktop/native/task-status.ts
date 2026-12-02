@@ -1,9 +1,9 @@
 import { app, nativeImage, type BrowserWindow, type NativeImage } from "electron";
-import type { GuiSessionActivity } from "../../gui/shared/protocol/state.ts";
+import type { DesktopActivity } from "../backend/contract.ts";
 
 /** 原生状态不依赖渲染帧确认，窗口最小化时仍及时更新。 */
 export class DesktopTaskStatus {
-	private activities: GuiSessionActivity[] = [];
+	private activities: DesktopActivity[] = [];
 	private seen = new Map<string, number>();
 	private count = 0;
 	private readonly overlay: NativeImage | undefined;
@@ -11,7 +11,7 @@ export class DesktopTaskStatus {
 		this.overlay = process.platform === "win32" ? nativeImage.createFromPath(icon) : undefined;
 	}
 
-	update(activities: GuiSessionActivity[]): boolean {
+	update(activities: DesktopActivity[]): boolean {
 		this.activities = activities;
 		const ids = new Set(activities.map((item) => item.sessionId));
 		for (const id of this.seen.keys()) if (!ids.has(id)) this.seen.delete(id);

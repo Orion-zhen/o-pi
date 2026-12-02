@@ -28,15 +28,17 @@ const document = (element: Parameters<typeof renderWithMemory>[0], memory?: Disc
 	parseHTML(renderWithMemory(element, memory)).document;
 
 function renderTool(state: ToolState = "completed", output: { content: unknown; details?: unknown } | undefined = state === "completed" ? result : undefined) {
-	return document(createElement(ToolActivity, { tool: { id: call.id, name: "skill", args: call.arguments, state, output: output ? { kind: "inline", value: projectToolOutput("skill", output) } : undefined } }));
+	return document(createElement(ToolActivity, { tool: { id: call.id, name: "skill", args: call.arguments, state, output: output ? { preview: projectToolOutput("skill", output) } : undefined } }));
 }
 
 describe("技能语义展示", () => {
 	it("手动引用与模型调用都显示紧凑卡片，默认不挂载正文或原始数据", () => {
-		const manual = document(createElement(Message, { entryId: "manual-1", value: {
+		const value = new GuiPayloads().message({
 			role: "custom", customType: SKILL_CONTEXT_MESSAGE, display: true, timestamp: 100,
 			content: `${header}\n\n${body}`, details: { ...details, loadedBy: "manual" },
-		} }));
+		});
+		if (value.role !== "custom") throw new Error("缺少手动技能消息");
+		const manual = document(createElement(Message, { entryId: "manual-1", value }));
 		for (const doc of [manual, renderTool()]) {
 			expect(doc.querySelector(".activity-state > svg")).not.toBeNull();
 			expect(doc.querySelector(".activity-state")?.getAttribute("data-state")).toBe("completed");
@@ -53,6 +55,15 @@ describe("技能语义展示", () => {
 		expect(doc.querySelector(".activity-state")?.getAttribute("data-state")).toBe(state);
 	});
 
+	it("无法识别的历史技能消息仍显示原文", () => {
+		const value = new GuiPayloads().message({ role: "custom", customType: SKILL_CONTEXT_MESSAGE, display: true,
+			timestamp: 100, content: "旧记录的正文", details: { name: "old-skill" } });
+		if (value.role !== "custom") throw new Error("缺少自定义消息");
+		const doc = document(createElement(Message, { value }));
+		expect(doc.querySelector(".skill-activity")).toBeNull();
+		expect(doc.toString()).toContain("旧记录的正文");
+	});
+
 	it("保留失败状态和原始错误", () => {
 		const failed = renderTool("failed", { content: [], details: { status: "failed", error: { code: "SKILL_NOT_FOUND", message: "skill not found" } } });
 		expect(failed.querySelector(".activity-state")?.getAttribute("data-state")).toBe("failed");
@@ -60,8 +71,9 @@ describe("技能语义展示", () => {
 	});
 
 	it("展开显示来源、根路径和 Markdown 正文，不显示披露标签或默认展示哈希", () => {
-		const doc = document(createElement(ToolActivity, { tool: { id: call.id, name: "skill", args: call.arguments, state: "completed", output: { kind: "inline", value: projectToolOutput("skill", result) } } }),
-			new DisclosureMemory([[`skill:${call.id}`, true]]));
+		const memory = new DisclosureMemory();
+		memory.set(`skill:${call.id}`, true);
+		const doc = document(createElement(ToolActivity, { tool: { id: call.id, name: "skill", args: call.arguments, state: "completed", output: { preview: projectToolOutput("skill", result) } } }), memory);
 		expect(doc.querySelector(".skill-metadata")?.textContent).toContain("skill://debugging");
 		expect(doc.querySelector(".skill-body h1")?.textContent).toBe("检查任务");
 		expect(doc.toString()).not.toContain("invoked_skill");
@@ -81,10 +93,10 @@ describe("技能语义展示", () => {
 		const payloads = new GuiPayloads();
 		const full = { ...result, details: { ...details, chars: body.length * 10_000 }, content: [{ type: "text" as const, text: `${header}\n\n${body.repeat(10_000)}` }] };
 		const projected = payloads.message(full);
-		if (projected.role !== "toolResult" || projected.output.kind !== "reference") throw new Error("缺少载荷引用");
-		expect(projected.output.preview.details).toMatchObject({ name: "debugging", loadedBy: "agent", deduplicated: false });
+		if (projected.role !== "toolResult" || !projected.output.fullId) throw new Error("缺少载荷引用");
+		expect(projected.output.preview).toMatchObject({ view: "skill", details: { name: "debugging", loadedBy: "agent", deduplicated: false } });
 		const doc = document(createElement(ToolActivity, { tool: { id: call.id, name: "skill", args: call.arguments, state: "completed", output: projected.output } }));
 		expect(doc.querySelector(".activity-state > svg")).not.toBeNull();
-		expect(rawToolOutput(payloads.toolOutput(projected.output.id))).toEqual({ content: full.content, details: full.details });
+		expect(rawToolOutput(payloads.toolOutput(projected.output.fullId))).toEqual({ content: full.content, details: full.details });
 	});
 });

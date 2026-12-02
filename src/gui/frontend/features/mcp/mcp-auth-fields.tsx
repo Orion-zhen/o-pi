@@ -1,11 +1,12 @@
-import { mcpClientRegistrations, mcpObject, type McpIssue, type McpObject } from "../../../shared/config/mcp-validation.ts";
+import { mcpClientRegistrations, mcpObject, type McpIssue } from "../../../shared/config/mcp-validation.ts";
 import { SettingsDisclosure } from "@/forms/settings-controls.tsx";
 import { McpChoice, McpField, McpPairs, McpTextField, mcpText } from "./mcp-fields.tsx";
-import { mcpAuthModes, mcpId, type McpAuthMode, type McpPair, type McpServerDraft } from "./mcp-draft.ts";
+import { mcpAuthModes, mcpId, type McpAuthMode, type McpPair, type EditableMcpServer } from "./mcp-draft.ts";
 
-export function McpAuthFields({ server, config, issues, change, disabled }: {
-	server: McpServerDraft; config: McpObject; issues: McpIssue[]; change: (server: McpServerDraft) => void; disabled: boolean;
+export function McpAuthFields({ server, issues, change, disabled }: {
+	server: EditableMcpServer; issues: McpIssue[]; change: (server: EditableMcpServer) => void; disabled: boolean;
 }) {
+	const { config } = server;
 	const headers = server.maps.headers ?? [];
 	const authorization = headers.find((row) => row.key.toLowerCase() === "authorization");
 	const mode = server.authMode;

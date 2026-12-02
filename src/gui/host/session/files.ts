@@ -64,8 +64,8 @@ export async function importSession(content: string, current: WorkspaceLocation)
 	return SessionManager.open(file);
 }
 
-export async function readConfig(file: "settings.json"): Promise<string> {
-	const fullPath = path.join(getAgentDir(), file);
+export async function readSettingsFile(): Promise<string> {
+	const fullPath = path.join(getAgentDir(), "settings.json");
 	try {
 		return await readFile(fullPath, "utf8");
 	} catch (error) {
@@ -74,18 +74,18 @@ export async function readConfig(file: "settings.json"): Promise<string> {
 	}
 }
 
-export async function saveConfig(file: "settings.json", original: string, content: string): Promise<void> {
+export async function saveSettingsFile(original: string, content: string): Promise<void> {
 	const parsed: unknown = JSON.parse(content);
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("设置必须是 JSON 对象。");
-	await replaceConfigFile(path.join(getAgentDir(), file), original, content);
+	await replaceConfigFile(path.join(getAgentDir(), "settings.json"), original, content);
 }
 
 export async function saveCompactionTokens(manager: SettingsManager, { reserveTokens, keepRecentTokens }: Pick<typeof DEFAULT_COMPACTION_SETTINGS, "reserveTokens" | "keepRecentTokens">): Promise<void> {
 	const current = { ...DEFAULT_COMPACTION_SETTINGS, ...manager.getGlobalSettings().compaction };
 	if (reserveTokens === current.reserveTokens && keepRecentTokens === current.keepRecentTokens) return;
-	const original = await readConfig("settings.json");
+	const original = await readSettingsFile();
 	const config: { compaction?: CompactionSettings } = JSON.parse(original);
 	config.compaction = { ...config.compaction, reserveTokens, keepRecentTokens };
-	await saveConfig("settings.json", original, JSON.stringify(config, null, 2) + "\n");
+	await saveSettingsFile(original, JSON.stringify(config, null, 2) + "\n");
 	await manager.reload();
 }

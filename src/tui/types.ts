@@ -1,5 +1,6 @@
 import type { ContextUsage, ThemeColor } from "@earendil-works/pi-coding-agent";
-import type { CodexSpeed } from "../../harness/codex-speed/types.ts";
+import type { CacheStats, UsageStats } from "../harness/stats/types.ts";
+import type { CodexSpeed } from "../harness/codex-speed/types.ts";
 
 /** TUI 状态图标来源。 */
 export type TuiIconMode = "unicode" | "ascii" | "nerd";
@@ -69,34 +70,35 @@ export interface TuiConfig {
 
 export type TuiRunStatus = "ready" | "running" | "waiting";
 
-/** 活动会话的界面快照，供标题、Home、输入框和页脚共同读取。 */
-export interface TuiSnapshot {
+export interface TuiWorkspace {
 	cwd: string;
 	remoteHost?: string;
-	sessionName?: string;
-	hasPendingMessages: boolean;
-	git?: string;
-	modelId?: string;
-	modelProvider?: string;
-	modelReasoning?: boolean;
+	git?: string | undefined;
+}
+
+export interface TuiEditorSnapshot {
+	sessionName: string | undefined;
+	model: { id: string; provider: string; reasoning: boolean } | undefined;
 	codexSpeed: CodexSpeed | null;
-	routedModel?: { provider: string; id: string; thinkingLevel?: string };
-	responseModel?: string;
+	routedModel: { provider: string; id: string; thinkingLevel: string | undefined } | undefined;
+	responseModel: string | undefined;
 	thinkingLevel: string;
+}
+
+export interface TuiHomeSnapshot extends TuiWorkspace, TuiEditorSnapshot {
 	availableProviderCount: number;
-	context?: ContextUsage;
-	inputTokens?: number;
-	outputTokens?: number;
-	cacheReadTokens?: number;
-	cacheWriteTokens?: number;
-	latestCacheHitRate?: number;
-	totalCacheHitRate?: number;
-	costUsd?: number;
-	costFromProvider?: boolean;
-	usingSubscription?: boolean;
+	context: ContextUsage | undefined;
 	status: TuiRunStatus;
 	tools: TuiToolsSnapshot;
-	skills?: TuiSkillsSnapshot;
+	skills: TuiSkillsSnapshot | undefined;
+}
+
+export interface TuiFooterSnapshot extends TuiWorkspace {
+	context: ContextUsage | undefined;
+	tools: TuiToolsSnapshot;
+	usage: UsageStats;
+	cache: CacheStats;
+	usingSubscription: boolean;
 }
 
 /** 工具启用子集与全集均按注册顺序排列。 */

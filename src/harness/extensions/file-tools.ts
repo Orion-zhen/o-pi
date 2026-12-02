@@ -58,7 +58,7 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 				return runFileTool(ctx, signal, ["ls", params]);
 			},
 		},
-		repair: { singleStringField: "path", pathFields: ["path"] },
+		repair: { singleStringField: "path", shape: "filePath" },
 		telemetry: lsTelemetry,
 	});
 
@@ -75,7 +75,7 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 				return runFileTool(ctx, signal, ["find", params]);
 			},
 		},
-		repair: { singleStringField: "query", pathFields: ["path"], pathListFields: ["path"] },
+		repair: { singleStringField: "query", shape: "search" },
 		telemetry: findTelemetry,
 	});
 
@@ -92,7 +92,7 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 				return runFileTool(ctx, signal, ["grep", params]);
 			},
 		},
-		repair: { singleStringField: "query", pathFields: ["path"], pathListFields: ["path"] },
+		repair: { singleStringField: "query", shape: "search" },
 		telemetry: grepTelemetry,
 	});
 
@@ -108,10 +108,7 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 				return runFileTool(ctx, signal, ["read", params]);
 			},
 		},
-		repair: {
-			singleStringField: "path",
-			pathFields: ["path"],
-		},
+		repair: { singleStringField: "path", shape: "filePath" },
 		telemetry: readTelemetry,
 	});
 
@@ -126,13 +123,7 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 				return runFileTool(ctx, signal, ["write", params], fileMutation(toolCallId, onUpdate));
 			},
 		},
-		repair: {
-			pathFields: ["path"],
-			aliases: {
-				text: "content",
-				contents: "content",
-			},
-		},
+		repair: { shape: "write" },
 		telemetry: writeTelemetry,
 	});
 
@@ -147,18 +138,7 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 				return runFileTool(ctx, signal, ["edit", params], fileMutation(toolCallId, onUpdate));
 			},
 		},
-		repair: {
-			pathFields: ["path"],
-			aliases: {
-				oldText: "old",
-				newText: "new",
-			},
-			nestedAliases: {
-				"edits.*.oldText": "old",
-				"edits.*.newText": "new",
-			},
-			objectArrayFromFields: [{ arrayField: "edits", fields: ["old", "new"] }],
-		},
+		repair: { shape: "edit" },
 		telemetry: editTelemetry,
 	});
 

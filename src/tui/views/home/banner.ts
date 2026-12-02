@@ -1,11 +1,10 @@
 import { VERSION, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { WORDMARK_LINES } from "./brand.ts";
-import { formatCapabilitySummary, summarizeCapabilityGroups } from "./capabilities.ts";
-import { formatContext } from "../../shell/footer.ts";
-import { formatModel, formatProject } from "../../components/format.ts";
+import { formatCapabilitySummary } from "./capabilities.ts";
+import { formatContext, formatModel, formatProject } from "../../components/format.ts";
 import { joinParts } from "../../components/text.ts";
-import type { TuiSnapshot, TuiHomeConfig } from "../../shell/types.ts";
+import type { TuiHomeSnapshot, TuiHomeConfig } from "../../types.ts";
 
 const FULL_HINTS = "/ commands · /stats · /tools · /agents · ctrl+o details · esc cancel";
 const TINY_HINTS = "/ commands · ctrl+o details";
@@ -17,7 +16,7 @@ type ResolvedLayout = "side_by_side" | "stacked" | "tiny";
 
 /** 复用旧版 regular startup banner；缺失数据直接省略，不伪造状态。 */
 export function formatStartupBanner(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: Pick<TuiHomeConfig, "show_hints" | "show_capabilities">,
 	width: number,
 	theme: Pick<Theme, "fg">,
@@ -38,7 +37,7 @@ function resolveLayout(width: number): ResolvedLayout {
 }
 
 function renderSideBySide(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: Pick<TuiHomeConfig, "show_hints" | "show_capabilities">,
 	width: number,
 	theme: Pick<Theme, "fg">,
@@ -46,22 +45,14 @@ function renderSideBySide(
 	const logo = coloredWordmark(theme);
 	const logoWidth = Math.max(...logo.map(visibleWidth));
 	const gap = 7;
-	const rightWidth = Math.max(1, width - logoWidth - gap);
-	const rows = statusRows(snapshot, config, rightWidth, theme);
-	const count = Math.max(logo.length, rows.length);
-	const lines: string[] = [];
-	for (let index = 0; index < count; index += 1) {
-		const left = logo[index] ?? "";
-		const paddedLeft = padRight(left, logoWidth);
-		const right = rows[index] ?? "";
-		lines.push(truncateToWidth(`${paddedLeft}${" ".repeat(gap)}${right}`, width, "…"));
-	}
+	const rows = statusRows(snapshot, config, width - logoWidth - gap, theme);
+	const lines = logo.map((left, i) => `${left}${" ".repeat(logoWidth - visibleWidth(left) + gap)}${rows[i] ?? ""}`);
 	if (config.show_hints) lines.push("", color(theme, "dim", FULL_HINTS));
 	return lines;
 }
 
 function renderStacked(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: Pick<TuiHomeConfig, "show_hints" | "show_capabilities">,
 	width: number,
 	theme: Pick<Theme, "fg">,
@@ -72,7 +63,7 @@ function renderStacked(
 }
 
 function renderTiny(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: Pick<TuiHomeConfig, "show_hints" | "show_capabilities">,
 	width: number,
 	theme: Pick<Theme, "fg">,
@@ -80,14 +71,13 @@ function renderTiny(
 	const workspace = formatProject(snapshot, theme);
 	const title = color(theme, "accent", "O Pi");
 	const lines = [joinParts([title, workspace], color(theme, "dim", " · "))];
-	const tools = formatTinyTools(snapshot, config, width, theme);
-	if (tools !== undefined) lines.push(tools);
+	lines.push(formatTinyTools(snapshot, config, width, theme));
 	if (config.show_hints) lines.push(color(theme, "dim", TINY_HINTS));
 	return lines;
 }
 
 function statusRows(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: Pick<TuiHomeConfig, "show_capabilities">,
 	width: number,
 	theme: Pick<Theme, "fg">,
@@ -102,30 +92,29 @@ function statusRows(
 		workspace ? row("workspace", workspace, width, theme) : undefined,
 		model ? row("model", color(theme, "text", model), width, theme) : undefined,
 		contextStatus ? row("context", contextStatus, width, theme) : undefined,
-		tools ? row("tools", tools, width, theme) : undefined,
+		row("tools", tools, width, theme),
 		skills ? row("skills", skills, width, theme) : undefined,
 	].filter((line): line is string => line !== undefined);
 }
 
 function row(label: string, value: string, width: number, theme: Pick<Theme, "fg">): string {
 	const labelText = color(theme, "dim", label.padEnd(STATUS_LABEL_WIDTH, " "));
-	const valueWidth = Math.max(1, width - visibleWidth(labelText));
-	return truncateToWidth(`${labelText}${truncateToWidth(value, valueWidth, "…")}`, width, "…");
+	return labelText + truncateToWidth(value, width - visibleWidth(labelText), "…");
 }
 
-function formatContextStatus(snapshot: TuiSnapshot, theme: Pick<Theme, "fg">): string | undefined {
-	const context = snapshot.context === undefined ? undefined : formatContext(snapshot, theme);
-	if (context === undefined) return undefined;
+function formatContextStatus(snapshot: TuiHomeSnapshot, theme: Pick<Theme, "fg">): string | undefined {
+	if (!snapshot.context) return undefined;
+	const context = formatContext(snapshot.context, theme);
 	const status = color(theme, snapshot.status === "ready" ? "success" : "warning", snapshot.status);
-	return joinParts([context, status], color(theme, "dim", " · ")) || undefined;
+	return joinParts([context, status], color(theme, "dim", " · "));
 }
 
 function formatTools(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: Pick<TuiHomeConfig, "show_capabilities">,
 	width: number,
 	theme: Pick<Theme, "fg">,
-): string | undefined {
+): string {
 	const tools = snapshot.tools;
 	const activeCount = tools.activeNames.length;
 	const totalCount = tools.allNames.length;
@@ -133,14 +122,14 @@ function formatTools(
 	if (!config.show_capabilities) return count;
 	const usedWidth = visibleWidth(count) + visibleWidth(" · ");
 	const summary = formatCapabilitySummary(
-		summarizeCapabilityGroups(tools),
+		tools,
 		Math.max(1, width - STATUS_LABEL_WIDTH - usedWidth),
 		theme,
 	);
 	return joinParts([count, summary], color(theme, "dim", " · "));
 }
 
-function formatSkills(snapshot: TuiSnapshot, theme: Pick<Theme, "fg">): string | undefined {
+function formatSkills(snapshot: TuiHomeSnapshot, theme: Pick<Theme, "fg">): string | undefined {
 	const skills = snapshot.skills;
 	if (skills === undefined) return undefined;
 	return joinParts(
@@ -150,28 +139,21 @@ function formatSkills(snapshot: TuiSnapshot, theme: Pick<Theme, "fg">): string |
 }
 
 function formatTinyTools(
-	snapshot: TuiSnapshot,
+	snapshot: TuiHomeSnapshot,
 	config: Pick<TuiHomeConfig, "show_capabilities">,
 	width: number,
 	theme: Pick<Theme, "fg">,
-): string | undefined {
+): string {
 	const tools = snapshot.tools;
 	const activeCount = tools.activeNames.length;
 	const totalCount = tools.allNames.length;
 	const count = color(theme, activeCount === totalCount ? "success" : "warning", `${activeCount}/${totalCount} tools`);
-	if (!config.show_capabilities) {
-		return truncateToWidth(joinParts([count, formatTinySkills(snapshot)], color(theme, "dim", " · ")), width, "…");
-	}
 	const usedWidth = visibleWidth(count) + visibleWidth(" · ");
-	const summary = formatCapabilitySummary(summarizeCapabilityGroups(tools), Math.max(1, width - usedWidth), theme);
-	return truncateToWidth(
-		joinParts([count, formatTinySkills(snapshot), summary], color(theme, "dim", " · ")),
-		width,
-		"…",
-	);
+	const summary = config.show_capabilities ? formatCapabilitySummary(tools, Math.max(1, width - usedWidth), theme) : undefined;
+	return joinParts([count, formatTinySkills(snapshot), summary], color(theme, "dim", " · "));
 }
 
-function formatTinySkills(snapshot: TuiSnapshot): string | undefined {
+function formatTinySkills(snapshot: TuiHomeSnapshot): string | undefined {
 	const skills = snapshot.skills;
 	if (skills === undefined) return undefined;
 	return `skills:${skills.totalCount} model:${skills.modelInvocableCount}`;
@@ -179,10 +161,6 @@ function formatTinySkills(snapshot: TuiSnapshot): string | undefined {
 
 function coloredWordmark(theme: Pick<Theme, "fg">): string[] {
 	return WORDMARK_LINES.map((line) => color(theme, "accent", line));
-}
-
-function padRight(text: string, width: number): string {
-	return `${text}${" ".repeat(Math.max(0, width - visibleWidth(text)))}`;
 }
 
 function color(theme: Pick<Theme, "fg">, colorName: Parameters<Theme["fg"]>[0], text: string): string {

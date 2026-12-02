@@ -31,7 +31,6 @@ interface Excerpt extends SearchExcerpt { start: number; remaining: number; clip
 export class SearchMatcher {
 	readonly found: boolean[];
 	private contextLength: number;
-	private pending = "";
 	private offset = 0;
 	private tail = "";
 	private excerpt: Excerpt | undefined;
@@ -41,15 +40,15 @@ export class SearchMatcher {
 		this.contextLength = Math.max(...terms.map((term) => Array.from(term).length)) + 48;
 	}
 
-	write(chunk: string): void {
-		const text = this.pending + chunk;
-		const last = text.charCodeAt(text.length - 1);
-		this.pending = last >= 0xd800 && last <= 0xdbff ? text.slice(-1) : "";
-		this.scan(this.pending ? text.slice(0, -1) : text);
-	}
-
-	finish(): SearchExcerpt | undefined {
-		this.scan(this.pending); this.pending = "";
+	match(value: string): SearchExcerpt | undefined {
+		for (let start = 0; start < value.length;) {
+			let end = Math.min(start + 64 * 1024, value.length);
+			const last = value.charCodeAt(end - 1);
+			if (end < value.length && last >= 0xd800 && last <= 0xdbff) end++;
+			this.scan(value.slice(start, end));
+			if (this.excerpt?.clipped && this.found.every(Boolean)) break;
+			start = end;
+		}
 		const excerpt = this.excerpt;
 		if (!excerpt) return undefined;
 		const prefix = excerpt.start ? "…" : "";
@@ -64,7 +63,6 @@ export class SearchMatcher {
 	}
 
 	private scan(chunk: string): void {
-		if (!chunk || this.excerpt?.clipped && this.found.every(Boolean)) return;
 		const text = this.tail + chunk;
 		const base = this.offset - this.tail.length;
 		const lower = fold(text);

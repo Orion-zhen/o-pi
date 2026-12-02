@@ -20,7 +20,7 @@ export function parseLaunchUrl(value: string): Navigation {
 	if (url.hostname === "session" && key === "id") return { action: "openSession", id: target };
 	if (url.hostname === "workspace" && key === "path" && (remoteLocation(target) || path.isAbsolute(target))) return { action: "workspace", path: target };
 	if (url.hostname === "session" && key === "path" && path.isAbsolute(target)) return { action: "openSession", path: target };
-	throw new Error("Desktop 链接仅支持本机绝对路径、SSH 工作区或会话 ID。");
+	throw new Error("Desktop 链接仅支持本机绝对路径、远程工作区或会话 ID。");
 }
 
 function launchArguments(argv: string[], cwd: string): string[] {
@@ -42,7 +42,7 @@ function parseLaunchArguments(args: string[], cwd: string): DesktopLaunch[] {
 		else if (path.isAbsolute(arg)) targets.push({ file: arg });
 		else if (arg === "--workspace" || arg === "--session") {
 			const value = args[++index];
-			if (!value || value.startsWith("--") || value.includes("\0")) throw new Error(`${arg} 需要路径。`);
+			if (!value || value.startsWith("--")) throw new Error(`${arg} 需要路径。`);
 			const target = arg === "--workspace" && remoteLocation(value) ? value : path.resolve(cwd, value);
 			targets.push(arg === "--workspace" ? { action: "workspace", path: target } : { action: "openSession", path: target });
 		}

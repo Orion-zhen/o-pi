@@ -4,7 +4,7 @@
 .ssh-hosts, .ssh-host-fields { min-inline-size: 0; }
 .ssh-host { border-block-start: thin solid var(--divider); }
 .ssh-host:last-child { border-block-end: thin solid var(--divider); }
-.ssh-host-heading { display: flex; align-items: center; padding: var(--space-1); gap: var(--space-1); }
+.ssh-host-heading { display: flex; align-items: center; padding: var(--space-1); gap: var(--space-1); border-radius: var(--radius-md); }
 .ssh-host[data-state="open"] > .ssh-host-heading { background: var(--control-surface); }
 .ssh-host-heading:hover { background: var(--accent); }
 .ssh-host-heading > [data-slot="button"]:is(:hover, :active) { background: transparent; }

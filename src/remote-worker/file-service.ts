@@ -1,15 +1,12 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { Check } from "typebox/value";
 import { lspReport } from "../harness/lsp/report.ts";
 import { LspManager } from "../harness/lsp/manager/manager.ts";
 import type { LspConfigResult } from "../harness/lsp/types.ts";
-import { editParameters } from "../harness/file-tools/edit/schema.ts";
-import { fail } from "../harness/file-tools/shared/result.ts";
 import { WorkspaceFileTools } from "../harness/file-tools/pi/local-tools.ts";
 import type { FileContext, FileOperation, FileServiceRequest } from "../harness/remote-workspaces/protocol.ts";
 import type { TrackLspGroup } from "../harness/lsp/protocol/transport.ts";
 import { stopProcessGroup } from "./process-group.ts";
-import type { Reply } from "./stdio.ts";
+import type { Reply } from "./reply.ts";
 
 class FileService {
 	private readonly lsp: LspManager;
@@ -31,22 +28,13 @@ class FileService {
 		return { cwd: this.cwd, ...context, signal };
 	}
 
-	async handle(request: FileOperation, signal: AbortSignal, { json, update }: Reply): Promise<boolean | void> {
+	async handle(request: FileOperation, signal: AbortSignal, { json, record }: Reply): Promise<boolean | void> {
 		switch (request[0]) {
 			case "call": {
 				const [, call, context, pathAccess, mutation] = request;
-				if (call[0] === "edit" && !Check(editParameters, call[1])) {
-					return json(fail("INVALID_OPERATION", "Invalid edit arguments."));
-				}
-				const options = this.options(context, signal);
-				const invocation = { ...options, pathAccess };
-				if (!mutation?.live) {
-					return json(await this.host.execute(call, invocation, mutation ? { id: mutation.id, onUpdate: undefined } : undefined));
-				}
-				let sending = Promise.resolve();
-				const result = await this.host.execute(call, invocation, {
-					id: mutation.id, onUpdate(details) { sending = sending.then(() => json(details)).then(update); },
-				}).finally(() => sending);
+				const invocation = { ...this.options(context, signal), pathAccess };
+				const progress = mutation ? { id: mutation.id, onUpdate: mutation.live ? record : undefined } : undefined;
+				const result = await this.host.execute(call, invocation, progress);
 				return json(result);
 			}
 			case "observations": return json(this.host.sessionObservations(request[1]));

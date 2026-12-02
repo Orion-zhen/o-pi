@@ -16,9 +16,9 @@ export async function initializeDesktopWorker(): Promise<() => void> {
 	const { net } = await import("electron");
 	// SDK 会记录加载时的 fetch。先加载，再注入，避免 CLI 初始化覆盖宿主网络栈。
 	await import("@earendil-works/pi-coding-agent");
-	const { open, host } = openServiceChannel(port);
+	const { openWebSocket, host } = openServiceChannel(port);
 	setHostServices(host);
 	globalThis.fetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init);
-	globalThis.WebSocket = createDesktopWebSocket(open);
+	globalThis.WebSocket = createDesktopWebSocket(openWebSocket);
 	return () => port.close();
 }

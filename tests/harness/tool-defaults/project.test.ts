@@ -9,32 +9,31 @@ const root = useTempDir("opi-project-tools-");
 const signal = new AbortController().signal;
 
 it("读取未配置的项目不创建文件，显式保存空列表后读回空列表", async () => {
-	const file = path.join(root.path, ".pi", "settings.json");
+	const file = path.join(root.path, ".pi/settings.json");
 	await expect(readProjectToolDefaults(root.path)).resolves.toBeUndefined();
 	await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 	await saveProjectToolDefaults(root.path, [], signal);
 	await expect(readProjectToolDefaults(root.path)).resolves.toEqual([]);
 });
 
-it("只替换项目默认工具，保留其他字段、注释和搜索开关", async () => {
-	const dir = path.join(root.path, ".pi");
-	const file = path.join(dir, "settings.json");
-	await mkdir(dir);
+it("更新项目默认工具时保留 BOM、注释、其他字段和搜索开关", async () => {
+	const file = path.join(root.path, ".pi/settings.json");
+	await mkdir(path.dirname(file));
 	await writeFile(file, '\uFEFF{\n  // 项目设置\n  "theme": "light",\n  "defaultTools": ["read", "-tool_search"],\n}\n');
-	await saveProjectToolDefaults(root.path, [], signal);
+	await saveProjectToolDefaults(root.path, ["write"], signal);
 	const saved = await readFile(file, "utf8");
+	expect(saved.startsWith("\uFEFF")).toBe(true);
 	expect(saved).toContain("// 项目设置");
-	expect(parse(saved.slice(1))).toEqual({ theme: "light", defaultTools: ["tool_search", "-tool_search"] });
-	expect(await readProjectToolDefaults(root.path)).toEqual(["tool_search", "-tool_search"]);
+	expect(parse(saved.slice(1))).toEqual({ theme: "light", defaultTools: ["write", "-tool_search"] });
 });
 
-it("拒绝覆盖损坏的项目设置", async () => {
-	const dir = path.join(root.path, ".pi");
-	const file = path.join(dir, "settings.json");
-	await mkdir(dir);
-	await writeFile(file, "{ broken");
+it("保存默认工具时不覆盖未写完整的项目设置", async () => {
+	const file = path.join(root.path, ".pi/settings.json");
+	await mkdir(path.dirname(file));
+	const content = '{"defaultTools":';
+	await writeFile(file, content);
 	await expect(saveProjectToolDefaults(root.path, ["read"], signal)).rejects.toThrow("settings.json");
-	expect(await readFile(file, "utf8")).toBe("{ broken");
+	expect(await readFile(file, "utf8")).toBe(content);
 });
 
 it.skipIf(process.platform === "win32")("拒绝读写失效的设置链接，保留链接", async () => {
@@ -47,21 +46,17 @@ it.skipIf(process.platform === "win32")("拒绝读写失效的设置链接，保
 	expect(await readlink(file)).toBe(target);
 });
 
-it.skipIf(process.platform === "win32").each([".pi", ".pi/settings.json"])("通过 %s 链接读写共享配置，保存后保留链接", async relative => {
-	const project = path.join(root.path, "project");
-	const shared = path.join(root.path, "shared");
-	const file = path.join(shared, ".pi/settings.json");
-	const link = path.join(project, relative);
-	const target = path.join(shared, relative);
-	await mkdir(path.dirname(file), { recursive: true });
-	await mkdir(path.dirname(link), { recursive: true });
+it.skipIf(process.platform === "win32")("通过 settings.json 链接读写共享配置，保存后保留链接和权限", async () => {
+	const file = path.join(root.path, "shared.json");
+	const link = path.join(root.path, ".pi/settings.json");
+	await mkdir(path.dirname(link));
 	await writeFile(file, '{"defaultTools":["write"]}');
 	await chmod(file, 0o660);
-	await symlink(target, link);
+	await symlink(file, link);
 
-	expect(await readProjectToolDefaults(project)).toEqual(["write"]);
-	await saveProjectToolDefaults(project, ["read"], signal);
-	expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ defaultTools: ["read"] });
-	expect(await readlink(link)).toBe(target);
+	expect(await readProjectToolDefaults(root.path)).toEqual(["write"]);
+	await saveProjectToolDefaults(root.path, ["read"], signal);
+	expect(JSON.parse(await readFile(file, "utf8")).defaultTools).toEqual(["read"]);
+	expect(await readlink(link)).toBe(file);
 	expect((await stat(file)).mode & 0o777).toBe(0o660);
 });

@@ -1,18 +1,18 @@
 import { diffList } from "../shared/protocol/list-patch.ts";
-import type { GuiEvent } from "../shared/protocol/events.ts";
+import type { GuiHostEvent } from "../shared/protocol/events.ts";
 import type { GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo } from "../shared/protocol/state.ts";
-import { diffSnapshot, type GuiDelivery, type GuiWireEvent } from "../shared/protocol/sync.ts";
+import { diffSnapshot, type GuiDelivery, type GuiFrameEvent, type GuiHandshake, type GuiWireEvent } from "../shared/protocol/sync.ts";
 
 /** 有界发送窗口允许连续推送。窗口满时保留最新状态，不积压 token 事件。 */
 export class GuiChannel {
-	private current: Extract<GuiEvent, { type: "snapshot" | "offlineHistory" }> = { type: "snapshot", value: null };
+	private current: Extract<GuiHostEvent, { type: "snapshot" | "offlineHistory" }> = { type: "snapshot", value: null };
 	private sent: GuiSnapshot | null = null;
 	private sessions: GuiSessionInfo[] | undefined;
 	private workspaces: GuiWorkspaceInfo[] | undefined;
 	private dirty = false;
 	// 本批混入替换后，发送时检查正文前缀。
 	private appendOnly = true;
-	private pending: Exclude<GuiEvent, { type: "snapshot" | "offlineHistory" | "stream" | "notification" }>[] = [];
+	private pending: Exclude<GuiFrameEvent, { type: "snapshot" | "offlineHistory" }>[] = [];
 	private sequence = 0;
 	private acknowledged = 0;
 	private scheduled = false;
@@ -20,7 +20,7 @@ export class GuiChannel {
 
 	constructor(private send: (delivery: GuiDelivery) => void) {}
 
-	accept(event: GuiEvent): void {
+	accept(event: GuiHostEvent | GuiHandshake): void {
 		if (this.closed) return;
 		// 提醒不进入绘制流控窗口，后台页面可能暂停确认快照。
 		if (event.type === "notification") { this.send({ kind: "notification", value: event.value }); return; }

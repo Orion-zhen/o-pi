@@ -26,19 +26,18 @@ export type EditAnchorCandidate = Static<typeof anchor>;
 const singleError = Type.Union([
 	basicError,
 	Type.Object({ ...fields, code: Type.Literal("OLD_TEXT_NOT_UNIQUE"), details: Type.Object({
-		matches: Type.Number(), shown: Type.Number(), hints: Type.Array(matchHint),
+		matches: Type.Number(), hints: Type.Array(matchHint),
 	}) }),
 	Type.Object({ ...fields, code: Type.Literal("OLD_TEXT_NOT_FOUND"), details: Type.Optional(Type.Union([
 		Type.Object({ reason: Type.Literal("dependent_edit"), after_edit_index: Type.Number() }),
 		Type.Object({ reason: Type.Literal("format_drift"), candidates: Type.Array(oldText) }),
-		Type.Object({ reason: Type.Literal("anchor_candidates"), shown: Type.Number(), candidates: Type.Array(anchor) }),
+		Type.Object({ reason: Type.Literal("anchor_candidates"), candidates: Type.Array(anchor) }),
 	])) }),
 ]);
 export type FileToolError = Static<typeof singleError>;
 
 const validationError = Type.Object({
 	...fields, code: Type.Literal("EDIT_VALIDATION_FAILED"), errors: Type.Array(singleError),
-	details: Type.Object({ total_errors: Type.Number(), shown_errors: Type.Number() }),
 });
 export const failureSchema = Type.Object({ status: Type.Literal("failed"), error: Type.Union([singleError, validationError]) });
 export type FailedResult = Static<typeof failureSchema>;

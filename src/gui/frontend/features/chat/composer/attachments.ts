@@ -16,9 +16,9 @@ export async function prepareAttachments(inputs: File[], signal: AbortSignal) {
 			const converted = await convertHeicAttachment(file, signal);
 			if ("error" in converted) throw new Error(`${file.name}: ${converted.error}`);
 			const data = await imageData(converted.blob, signal);
-			images.push({ id: nextAttachmentId++, name: file.name, data, mimeType: "image/png", imageCount: converted.imageCount });
+			images.push({ id: nextAttachmentId++, data, mimeType: "image/png", imageCount: converted.imageCount });
 		} else if (mimeType) {
-			images.push({ id: nextAttachmentId++, name: file.name, data: await imageData(file, signal), mimeType });
+			images.push({ id: nextAttachmentId++, data: await imageData(file, signal), mimeType });
 		} else {
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			if (bytes.includes(0) || file.type === "application/pdf")

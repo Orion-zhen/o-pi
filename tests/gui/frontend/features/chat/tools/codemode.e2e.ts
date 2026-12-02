@@ -31,10 +31,10 @@ test.describe("codemode", () => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("验证变更");
 		await editor.press("ControlOrMeta+Enter");
-		const tool = page.locator('[data-tool="codemode"]');
-		await expect(tool.locator('[data-tool-name="script_probe"]')).toBeVisible();
-		const edit = tool.locator('[data-nested-tool-call-id]:has([data-tool-name="edit"])');
-		const writes = tool.locator('[data-nested-tool-call-id]:has([data-tool-name="write"])');
+		const tool = page.locator(".codemode-activity");
+		await expect(tool.getByRole("button", { name: /^script_probe/ })).toBeVisible();
+		const edit = tool.locator(".nested-tool-call").filter({ has: page.getByRole("button", { name: /^修改/ }) });
+		const writes = tool.locator(".nested-tool-call").filter({ has: page.getByRole("button", { name: /^写入/ }) });
 		await expect(edit).toHaveAttribute("data-state", "completed");
 		await expect(writes).toHaveCount(2);
 		await edit.locator(".activity-summary").click();
@@ -61,8 +61,7 @@ test.describe("codemode", () => {
 		await expect(counter).toHaveAccessibleName(/^工具：可用 \d+ 个，codemode 模式$/);
 		await counter.click();
 		const panel = page.getByRole("dialog");
-		await expect(panel.locator('.tool-selection-children [data-tool-option="find"]')).toBeVisible();
-		await expect(panel.locator('.tool-selection > [data-tool-option="skill"]')).toBeVisible();
+		await expect(panel.getByRole("checkbox", { name: "tool_search", exact: true })).toHaveCount(0);
 		await expect(panel.getByRole("checkbox", { name: "subagent", exact: true })).toBeDisabled();
 		for (const name of ["script_probe", "deferred_probe"]) {
 			const checkbox = panel.getByRole("checkbox", { name, exact: true });
@@ -100,19 +99,19 @@ test.describe("codemode", () => {
 		await expect(panel.getByRole("checkbox", { name: "codemode", exact: true })).toBeChecked();
 		await expect(count).toHaveText(String(codemodeCount));
 		for (const name of ["script_probe", "deferred_probe"]) {
-			const child = panel.locator(`.tool-selection-children [data-tool-option="${name}"]`);
-			await expect(child.getByRole("checkbox")).toBeChecked();
-			await expect(child.getByRole("checkbox")).toBeDisabled();
+			const checkbox = panel.locator(".tool-selection-children").getByRole("checkbox", { name, exact: true });
+			await expect(checkbox).toBeChecked();
+			await expect(checkbox).toBeDisabled();
 		}
 		await page.screenshot({ path: info.outputPath("tool-selection.png") });
 		await page.getByRole("button", { name: "关闭面板", exact: true }).click();
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("查找 sample 文件");
 		await editor.press("ControlOrMeta+Enter");
-		const tool = page.locator('[data-tool="codemode"]');
-		await expect(tool.locator('[data-nested-tool-call-id] .activity-summary[data-tool-name="script_probe"]')).toBeVisible();
-		await expect(tool.locator('[data-nested-tool-call-id]:has([data-tool-name="find"])')).toHaveAttribute("data-state", "completed");
-		await expect(tool.locator('[data-nested-tool-call-id]:has([data-tool-name="read"])')).toHaveAttribute("data-state", "failed");
+		const tool = page.locator(".codemode-activity");
+		await expect(tool.getByRole("button", { name: /^script_probe/ })).toBeVisible();
+		await expect(tool.getByRole("button", { name: /^查找.*完成/ })).toBeVisible();
+		await expect(tool.getByRole("button", { name: /^读取.*执行失败/ })).toBeVisible();
 		await expect(tool.locator('.tool-parameters > .disclosure-trigger').first()).toHaveAttribute("aria-expanded", "false");
 		await page.screenshot({ path: info.outputPath("codemode-running.png") });
 		await expect(page.locator(".reply-answer")).toContainText("嵌套验证完成");
@@ -132,16 +131,15 @@ test.describe("codemode", () => {
 		await page.locator(".assistant-reply .reply-activity > .disclosure-trigger").click();
 		await tool.locator(':scope > [data-slot="collapsible"] > .activity-summary').click();
 		await expect(tool).toHaveAttribute("data-state", "completed");
-		await expect(tool.locator("[data-nested-tool-call-id]")).toHaveCount(3);
-		await expect(tool.locator('[data-nested-tool-call-id]:has([data-tool-name="find"])')).toContainText("sample");
+		await expect(tool.locator(".nested-tool-call")).toHaveCount(3);
+		await expect(tool.getByRole("button", { name: /^查找/ })).toContainText("sample");
 		await tool.locator(".codemode-output > .disclosure-trigger").click();
 		await expect(tool.locator(".codemode-output")).toContainText("sample.ts");
 		await counter.click();
 		await panel.getByRole("checkbox", { name: "codemode", exact: true }).click();
 		await expect(panel.getByRole("checkbox", { name: "codemode", exact: true })).not.toBeChecked();
 		await page.getByRole("button", { name: "关闭面板", exact: true }).click();
-		await expect(tool.locator("[data-nested-tool-call-id]")).toHaveCount(3);
-		await expect(page.locator('.tool-activity[data-tool="find"]')).toHaveCount(0);
+		await expect(tool.locator(".nested-tool-call")).toHaveCount(3);
 		await editor.fill("普通模式继续");
 		await editor.press("ControlOrMeta+Enter");
 		await expect.poll(() => model.requests.findLast((request) => Array.isArray(request.messages))?.tools?.length).toBe(normalCount);

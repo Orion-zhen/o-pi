@@ -27,10 +27,7 @@ export default function usageExtension(
 
 			let result: UsageSnapshot | "aborted";
 			try {
-				result = await service.load(ctx, {
-					refresh: argument === "refresh",
-					signal: ctx.signal,
-				});
+				result = await service.load(ctx, argument === "refresh");
 			} catch (error) {
 				if (!(error instanceof UsageRequestError) || error.code !== "aborted") throw error;
 				result = "aborted";
@@ -41,9 +38,8 @@ export default function usageExtension(
 				return;
 			}
 
-			const { renderUsage, renderUsageCancelled } = await import("../usage/presentation/render.ts");
-			const lines = result === "aborted" ? renderUsageCancelled(96) : renderUsage(result, 96);
-			ctx.ui.notify(lines.join("\n"), result === "aborted" ? "error" : "info");
+			const { renderUsageNotification } = await import("../usage/presentation/render.ts");
+			ctx.ui.notify(renderUsageNotification(result), result === "aborted" ? "error" : "info");
 		},
 	});
 }

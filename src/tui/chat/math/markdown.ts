@@ -1,5 +1,5 @@
 import { Image, Markdown, getCapabilities, getCellDimensions } from "@earendil-works/pi-tui";
-import type { TuiMathConfig } from "../../shell/types.ts";
+import type { TuiMathConfig } from "../../types.ts";
 
 type MarkdownRender = Markdown["render"];
 type MathRendererModule = typeof import("./renderer.ts");
@@ -36,7 +36,6 @@ const fragments = new WeakMap<Markdown, Map<number, Fragment>>();
 let installed = false;
 let activeConfig: TuiMathConfig;
 let mathRendererModule: MathRendererModule | undefined;
-let mathRendererImport: Promise<MathRendererModule> | undefined;
 
 /** Pi 原生负责公式解析和文本回退，这里只增强顶层独立块级公式的图片显示。 */
 export function installMathMarkdownRenderer(config: TuiMathConfig): void {
@@ -55,11 +54,7 @@ export function installMathMarkdownRenderer(config: TuiMathConfig): void {
 }
 
 export async function warmDisplayMathRenderer(): Promise<void> {
-	mathRendererImport ??= import("./renderer.ts").then((module) => {
-		mathRendererModule = module;
-		return module;
-	});
-	await mathRendererImport;
+	mathRendererModule = await import("./renderer.ts");
 }
 
 export function supportsDisplayMathImages(): boolean {

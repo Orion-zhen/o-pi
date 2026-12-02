@@ -22,7 +22,7 @@ function Projection({ source }: { source: TranscriptSource }) {
 const render = async (source: TranscriptSource) => {
 	await renderRoot(createElement(Projection, { source }));
 };
-const tools = () => rows.flatMap((row) => row.kind === "reply" ? row.process.filter((item) => item.kind === "tool") : []);
+const tools = () => rows.flatMap((row) => row.kind === "reply" ? row.items.filter((item) => item.kind === "tool") : []);
 
 beforeEach(() => {
 	rows = [];
@@ -46,7 +46,7 @@ describe("流式历史分组", () => {
 		const initial = source({ messages: [user, assistant([call], "aborted"), { ...user, content: "下一轮", timestamp: 3 }], streaming: true });
 		await render(initial);
 		const history = rows[1];
-		expect(history).toMatchObject({ kind: "reply", state: "stopped", process: [{ tool: { id: call.id, state: "stopped" } }] });
+		expect(history).toMatchObject({ kind: "reply", state: "stopped", items: [{ tool: { id: call.id, state: "stopped" } }] });
 		for (const text of ["继续", "继续检查"]) {
 			await render({ ...initial, streamingMessage: assistant([{ type: "text", text }], "stop") });
 			expect(rows[1]).toBe(history);
@@ -58,9 +58,9 @@ describe("流式历史分组", () => {
 		await render(initial);
 		for (const text of ["读取中", "正在完成"]) {
 			await render({ ...initial, liveTools: [{ toolCallId: call.id, toolName: call.name, args: call.arguments,
-				output: { kind: "inline", value: projectToolOutput("read", { content: [{ type: "text", text }] }) } }] });
+				output: { preview: projectToolOutput("read", { content: [{ type: "text", text }] }) } }] });
 			expect(tools()).toHaveLength(1);
-			expect(tools()[0]).toMatchObject({ tool: { id: call.id, state: "running", output: { value: { content: [{ text }] } } } });
+			expect(tools()[0]).toMatchObject({ tool: { id: call.id, state: "running", output: { preview: { content: [{ text }] } } } });
 		}
 		await render(source({ messages: [user, assistant([call]), skill, result, assistant([{ type: "text", text: "完成" }], "stop")] }));
 		expect(tools()).toHaveLength(1);

@@ -48,11 +48,14 @@ describe("grep 生命周期", () => {
 		} finally { host.dispose(); }
 	});
 
-	it("取消耗时正则后仍能执行下一次搜索", async () => {
+	it("取消多文件耗时正则搜索后，下一次搜索仍返回各文件的命中", async () => {
 		const cwd = context.workspace;
-		await writeFile(path.join(cwd, "words.txt"), `${"a".repeat(40)}!\nword word\n`);
-		const result = await grepWorkspaceFiles(cwd, { query: "^(a+)+$" }, AbortSignal.timeout(100));
+		const files = ["a.txt", "b.txt", "c.txt"];
+		await Promise.all(files.map(file => writeFile(path.join(cwd, file), `${"a".repeat(40)}!\nword word\n`)));
+		const result = await grepWorkspaceFiles(cwd, { query: "^(a+)+$" }, AbortSignal.timeout(300));
 		expect(result).toMatchObject({ error: { code: "OPERATION_ABORTED" } });
-		expect(await grepWorkspaceFiles(cwd, { query: "(?<term>word) \\k<term>" })).toMatchObject({ regions: [{ match_lines: [2] }] });
+		expect(await grepWorkspaceFiles(cwd, { query: "(?<term>word) \\k<term>" })).toMatchObject({
+			regions: files.map(path => ({ path, match_lines: [2] })),
+		});
 	});
 });

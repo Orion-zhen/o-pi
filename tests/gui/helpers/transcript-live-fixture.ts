@@ -1,7 +1,7 @@
 import path from "node:path";
 import { projectToolOutput } from "../../../src/gui/shared/messages/tool-output.ts";
 import type { Page } from "@playwright/test";
-import type { GuiEvent } from "../../../src/gui/shared/protocol/events.ts";
+import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
 import type { GuiQuery } from "../../../src/gui/shared/protocol/queries.ts";
 import type { GuiSnapshot } from "../../../src/gui/shared/protocol/state.ts";
 import type { GuiEntry, GuiMessage } from "../../../src/gui/shared/messages/types.ts";
@@ -12,7 +12,7 @@ import { guiSnapshot } from "./snapshot-fixture.ts";
 
 export function liveSnapshot(): GuiSnapshot {
 	const entries: GuiEntry[] = [];
-	const append = (message: GuiMessage) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
+	const append = (message: GuiMessage & { timestamp: number }) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined });
 	append({ role: "user", content: "检查项目并持续报告进度", timestamp: 1 });
 	for (let index = 0; index < 220; index++) {
@@ -23,7 +23,7 @@ export function liveSnapshot(): GuiSnapshot {
 			{ type: "toolCall", id: `read-${index}`, name: "read", arguments: { path: file } },
 		]), timestamp: index * 2 + 2 });
 		append({ role: "toolResult", toolCallId: `read-${index}`, toolName: "read", isError: false, timestamp: index * 2 + 3,
-			output: { kind: "inline", value: projectToolOutput("read", { content: [{ type: "text", text: code }], details: {
+			output: { preview: projectToolOutput("read", { content: [{ type: "text", text: code }], details: {
 				path: file, total_lines: 60, segments: [{ content: code, start_line: 1, end_line: 60 }],
 			} }) } });
 	}
@@ -60,9 +60,9 @@ export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null)
 		const channel = new GuiChannel((delivery) => socket.send(JSON.stringify(delivery)));
 		socket.onMessage((message) => { const { ack } = JSON.parse(String(message)) as { ack: number }; channel.acknowledge(ack); });
 		socket.onClose(() => channel.close());
-		const events: GuiEvent[] = [
+		const events: GuiFrameEvent[] = [
 			{ type: "client", id: "fixture", serverId: "fixture-server" },
-			{ type: "selected", session: snapshot ? { id: snapshot.sessionId, cwd: snapshot.cwd, path: null } : null },
+			{ type: "selected", session: snapshot ? { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` } : null },
 		];
 		if (snapshot) events.push({ type: "workspaceRoot", path: snapshot.cwd }, { type: "snapshot", value: snapshot });
 		events.push({ type: "sessions", value: [] });

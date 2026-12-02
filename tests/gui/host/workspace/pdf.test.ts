@@ -5,6 +5,7 @@ import { afterEach, expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { startModelServer } from "../../../cli/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
+import { dispatchCurrent } from "../current-session.ts";
 
 const temp = useTempDir("opi-gui-pdf-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_GUI_CONFIG", "PI_OFFLINE");
@@ -43,7 +44,7 @@ it("read PDF 经 GUI 宿主将按模型限制缩放的页面图片发送给模�
 	gui = new GuiHost();
 	const client = gui.createClient();
 	await gui.start(cwd);
-	await client.dispatch({ action: "prompt", text: "读取 document.pdf", images: [], files: [], behavior: "steer" });
+	await dispatchCurrent(client, { action: "prompt", text: "读取 document.pdf", images: [], files: [], behavior: "steer" });
 	const result = model.requests.findLast((request) => Array.isArray(request.messages));
 	expect(result).toBeDefined();
 	const payload = JSON.stringify(result?.messages);

@@ -32,6 +32,12 @@ export const listDepth = {
 } as const;
 export const listDeparture = { ...listDepth.hidden, transition: listDepth.transition };
 
+export const panelSlide = {
+	before: { opacity: 0, x: -8 },
+	center: { opacity: 1, x: 0 },
+	after: { opacity: 0, x: 8 },
+} as const;
+
 export const fade = {
 	initial: { opacity: 0 },
 	animate: { opacity: 1 },

@@ -1,10 +1,9 @@
+import { availableParallelism } from "node:os";
 import { analyzeCodeFile } from "../../code-index/parser.ts";
 import type { SyntaxFileIndex } from "../../code-index/types.ts";
-import { DEFAULT_WORKER_CONCURRENCY } from "../../worker-runtime/concurrency.ts";
-import { createTypeScriptWorker } from "../../worker-runtime/typescript-worker.ts";
-import { WorkerTaskAbortedError, WorkerTaskPool } from "../../worker-runtime/worker-task-pool.ts";
+import { WorkerTaskPool } from "../../worker-runtime/worker-task-pool.ts";
 
-const GREP_CONCURRENCY = DEFAULT_WORKER_CONCURRENCY;
+const GREP_CONCURRENCY = Math.max(1, Math.floor(availableParallelism() / 2));
 const GREP_PARSER_BATCH_SIZE = 32;
 
 export interface GrepParseFile {
@@ -50,12 +49,7 @@ export class GrepParser {
 		if (this.disposed || signal.aborted) throw new AbortGrepParse();
 		if (!shouldOffloadGrepParsing(files, this.pool !== undefined)) return await analyzeLocally(files, signal);
 		try {
-			this.pool ??= new WorkerTaskPool({
-				workerLimit: GREP_CONCURRENCY,
-				createWorker: () => createTypeScriptWorker(new URL("./parser-worker.ts", import.meta.url)),
-				workerName: "grep parser",
-			});
-			const pool = this.pool;
+			const pool = this.pool ??= new WorkerTaskPool(new URL("./parser-worker.ts", import.meta.url), GREP_CONCURRENCY);
 			const batches = chunk(files, GREP_PARSER_BATCH_SIZE);
 			return (await Promise.all(batches.map(async (batch) => {
 				const request = batch.map(({ path, text }) => ({ path, text }));
@@ -67,9 +61,7 @@ export class GrepParser {
 				});
 			}))).flat();
 		} catch (error) {
-			if (this.disposed || signal.aborted || error instanceof WorkerTaskAbortedError) {
-				throw new AbortGrepParse();
-			}
+			if (this.disposed || signal.aborted) throw new AbortGrepParse();
 			throw error;
 		}
 	}

@@ -3,119 +3,74 @@ import { truncateToWidth, type Component, visibleWidth } from "@earendil-works/p
 import { countTextTokensSync, type TokenCounterScope } from "../../../harness/token-counter/count.ts";
 import { borderedPanelContentWidth, renderBorderedPanel, ScrollPosition } from "../../components/scroll-viewer.ts";
 
-const MIN_BORDERED_PANEL_WIDTH = 4;
-const VIEWER_BODY_ROWS_RATIO = 0.75;
-const VIEWER_NON_BODY_ROWS = 5;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** 只读滚动查看 system prompt；该组件只在 custom UI 生命周期内存在。 */
 export class SystemPromptViewer implements Component {
-	private readonly content: string;
-	private readonly tokenCount: number;
-	private scroll = new ScrollPosition();
+	private readonly lines: string[];
+	private readonly title: string;
+	private readonly scroll = new ScrollPosition();
 
-	constructor(
-		content: string,
-		private readonly theme: Theme,
-		private readonly getRows: () => number,
-		private readonly done: () => void,
-		tokenScope: TokenCounterScope = {},
-	) {
-		this.content = normalizeLineEndings(content);
-		this.tokenCount = countTextTokensSync(this.content, tokenScope).tokens;
+	constructor(content: string, private readonly theme: Theme, private readonly getRows: () => number,
+		private readonly done: () => void, tokenScope: TokenCounterScope) {
+		const text = content.replace(/\r\n?/g, "\n");
+		this.lines = text.split("\n");
+		const { tokens } = countTextTokensSync(text, tokenScope);
+		this.title = `System prompt (${text.length} chars, ~${tokens} tokens, ${this.lines.length} lines)`;
 	}
 
 	handleInput(data: string): void {
-		this.scroll.handleInput(data, this.getBodyHeight(), this.done);
+		this.scroll.handleInput(data, this.bodyHeight(), this.done);
 	}
 
 	render(width: number): string[] {
-		if (width < 1) return [];
-		if (width < MIN_BORDERED_PANEL_WIDTH) return this.renderContent(width);
-
-		const contentWidth = borderedPanelContentWidth(width);
-		return renderBorderedPanel(this.renderContent(contentWidth), width, this.theme);
+		const innerWidth = borderedPanelContentWidth(width);
+		const framed = innerWidth >= 0;
+		const body = this.formatBody(framed ? innerWidth : width);
+		const height = this.bodyHeight();
+		this.scroll.clamp(body.length, height);
+		const top = this.scroll.top;
+		const visible = body.slice(top, top + height);
+		const position = body.length > height ? ` ${top + 1}-${top + visible.length}/${body.length}` : "";
+		while (visible.length < height) visible.push("");
+		const lines = [
+			this.theme.fg("accent", this.theme.bold(this.title)) + this.theme.fg("dim", position),
+			this.theme.fg("dim", "Read-only view. Up/Down/Page/Home/End scroll, Esc/q/Enter closes."),
+			"", ...visible,
+		];
+		return framed ? renderBorderedPanel(lines, width, this.theme) : lines.map(line => truncateToWidth(line, width, "", true));
 	}
 
 	invalidate(): void {}
 
-	private renderContent(width: number): string[] {
-		const bodyHeight = this.getBodyHeight();
-		const bodyLines = this.formatBody(width);
-		this.scroll.clamp(bodyLines.length, bodyHeight);
-
-		return [
-			this.formatHeader(width, bodyLines.length, bodyHeight),
-			this.fitLine(this.theme.fg("dim", "Read-only view. Up/Down/Page/Home/End scroll, Esc/q/Enter closes."), width),
-			this.fitLine("", width),
-			...this.formatVisibleBody(bodyLines, bodyHeight).map((line) => this.fitLine(line, width)),
-		];
-	}
-
-	private getBodyHeight(): number {
-		return Math.max(1, Math.floor(this.getRows() * VIEWER_BODY_ROWS_RATIO) - VIEWER_NON_BODY_ROWS);
-	}
-
-	private formatHeader(width: number, bodyLineCount: number, bodyHeight: number): string {
-		const rawLineCount = this.content.split("\n").length;
-		const title = this.theme.bold(`System prompt (${this.content.length} chars, ~${this.tokenCount} tokens, ${rawLineCount} lines)`);
-		const position = bodyLineCount > bodyHeight
-			? ` ${this.scroll.top + 1}-${Math.min(bodyLineCount, this.scroll.top + bodyHeight)}/${bodyLineCount}`
-			: "";
-		return this.fitLine(this.theme.fg("accent", title) + this.theme.fg("dim", position), width);
-	}
-
-	private formatVisibleBody(bodyLines: string[], bodyHeight: number): string[] {
-		const visibleBody = bodyLines.slice(this.scroll.top, this.scroll.top + bodyHeight);
-		while (visibleBody.length < bodyHeight) visibleBody.push("");
-		return visibleBody;
+	private bodyHeight(): number {
+		return Math.max(1, Math.floor(this.getRows() * 0.75) - 5);
 	}
 
 	private formatBody(width: number): string[] {
-		const lines = this.content.split("\n");
-		const numberWidth = String(lines.length).length;
+		const numberWidth = String(this.lines.length).length;
 		const textWidth = Math.max(1, width - numberWidth - 3);
-		const formatted: string[] = [];
-
-		lines.forEach((line, index) => {
-			const wrapped = wrapByColumns(line.length > 0 ? line : " ", textWidth);
-			const firstPrefix = `${String(index + 1).padStart(numberWidth, " ")} | `;
-			const nextPrefix = `${" ".repeat(numberWidth)} | `;
-			wrapped.forEach((part, partIndex) => {
-				const prefix = partIndex === 0 ? firstPrefix : nextPrefix;
-				formatted.push(this.theme.fg("dim", prefix) + part);
-			});
-		});
-
-		return formatted;
+		return this.lines.flatMap((line, index) => wrapByColumns(line, textWidth).map((part, i) => {
+			const number = i === 0 ? String(index + 1) : "";
+			return this.theme.fg("dim", `${number.padStart(numberWidth)} | `) + part;
+		}));
 	}
-
-	private fitLine(content: string, width: number): string {
-		return truncateToWidth(content, width, "", true);
-	}
-}
-
-function normalizeLineEndings(value: string): string {
-	return value.replace(/\r\n?/g, "\n");
 }
 
 function wrapByColumns(text: string, width: number): string[] {
 	const lines: string[] = [];
 	let current = "";
 	let currentWidth = 0;
-
-	for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
-		const segmentWidth = visibleWidth(segment);
-		if (current && currentWidth + segmentWidth > width) {
+	for (const { segment } of graphemes.segment(text)) {
+		const size = visibleWidth(segment);
+		if (current && currentWidth + size > width) {
 			lines.push(current);
 			current = "";
 			currentWidth = 0;
 		}
-
-		if (segmentWidth > width) continue;
+		if (size > width) continue;
 		current += segment;
-		currentWidth += segmentWidth;
+		currentWidth += size;
 	}
-
 	if (current) lines.push(current);
-	return lines.length > 0 ? lines : [" "];
+	return lines.length ? lines : [" "];
 }

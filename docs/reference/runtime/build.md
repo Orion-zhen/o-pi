@@ -7,7 +7,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `bun run build` | 构建 TUI、Web、Desktop |
-| `bun run build:remote-worker` | Linux、macOS 或 Windows 的 SSH 工作区单文件程序，见[部署步骤](../../guides/ssh-workspace.md#构建并安装-worker) |
+| `bun run build:remote-worker` | SSH 与 WSL 共用的远程 worker 单文件程序，见[部署步骤](../../guides/remote-workspaces.md) |
 | `bun run build:tui` | TUI 单文件程序 |
 | `bun run build:web` | Web 单文件程序和内嵌前端 |
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
@@ -19,7 +19,7 @@
 
 默认输出到 `dist/<应用>/`，指定 `--target` 时输出到 `dist/<平台>/<应用>/`。单文件、安装包、运行时归档和未压缩目录可并存。同一次构建的 Web 和 Desktop 共用一次 Vite 构建，结束时删除临时资源。
 
-TUI、Web 和 SSH worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
+TUI、Web 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
 
 ## 使用系统运行时
 
@@ -29,7 +29,7 @@ TUI、Web 和 SSH worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scrip
 
 例如在空目录用 `tar --zstd -xf /path/to/opi-web-linux-x64.tar.zst` 解压，再运行 `./app/opi-web`。不要单独复制启动器。Unix 启动命令为 `opi`、`opi-web`、`opi-remote-worker` 和 `opi-desktop`，Windows 启动器带 `.cmd` 后缀。
 
-TUI、Web 和 SSH worker 优先用 `PATH` 中的 Node，找不到时用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
+TUI、Web 和远程 worker 优先用 `PATH` 中的 Node，找不到时用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
 
 ## 前端分块
 
@@ -55,9 +55,9 @@ bun run build:desktop --target windows-x64
 bun run build --target darwin-arm64
 ```
 
-指定 `--target` 且未指定应用时构建 TUI 和 Web，构建 Desktop 或 SSH worker 需显式指定目标。即使目标平台与本机相同，指定参数后也使用 `dist/<平台>/<应用>/` 输出目录。
+指定 `--target` 且未指定应用时构建 TUI 和 Web，构建 Desktop 或远程 worker 需显式指定目标。即使目标平台与本机相同，指定参数后也使用 `dist/<平台>/<应用>/` 输出目录。
 
-TUI、Web 和 SSH worker 使用 Bun 原生的 `compile.target`。Windows 文件名带 `.exe`，其他平台不带扩展名。Bun 按需下载并缓存目标运行时。
+TUI、Web 和远程 worker 使用 Bun 原生的 `compile.target`。Windows 文件名带 `.exe`，其他平台不带扩展名。Bun 按需下载并缓存目标运行时。
 
 Desktop 使用 electron-builder 按目标系统和架构打包：
 
@@ -71,7 +71,7 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 
 ## 内嵌资源
 
-TUI、Web 和 SSH worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。TUI 和 Web 也从二进制读取 Pi 主题、文档和 HTML 导出模板。Web 直接提供内嵌的前端文件。
+TUI、Web 和远程 worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。TUI 和 Web 也从二进制读取 Pi 主题、文档和 HTML 导出模板。Web 直接提供内嵌的前端文件。
 
 本地会话的文件工具可以按提示中的路径读取内嵌文档，例如 `pi/docs/codemode.md`，也可以列出和搜索内嵌文档与示例。这些路径只读，不能交给外部 shell 当作安装目录。
 

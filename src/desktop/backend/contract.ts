@@ -1,4 +1,5 @@
-import type { FeedbackTone, GuiEvent } from "../../gui/shared/protocol/events.ts";
+import type { GuiSessionActivity } from "../../gui/shared/protocol/state.ts";
+import type { FeedbackTone } from "../../gui/shared/protocol/events.ts";
 import type { GuiDelivery } from "../../gui/shared/protocol/sync.ts";
 import type { GuiControl } from "../../gui/shared/protocol/connection.ts";
 
@@ -16,9 +17,14 @@ export type BackendControl = GuiControl
 
 export type BackendCommand = BackendRequest | BackendControl | { kind: "dispose" };
 
+export type DesktopActivity = Pick<GuiSessionActivity, "sessionId" | "state" | "completedAt">;
+
 export type BackendMessage =
 	| { kind: "ready" }
-	| { kind: "desktopState"; value: Extract<GuiEvent, { type: "activity" | "guiConfig" | "selected" | "workspaces" }> }
+	| { kind: "activity"; value: DesktopActivity[] }
+	| { kind: "preventSleep"; enabled: boolean }
+	| { kind: "selectedDirectory"; cwd: string }
+	| { kind: "workspaces"; paths: string[] }
 	| { kind: "webError"; message: string }
 	| { kind: "delivery"; value: GuiDelivery; at: number }
 	| { kind: "requestReceived"; id: number; at: number }

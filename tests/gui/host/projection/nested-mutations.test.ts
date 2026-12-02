@@ -29,7 +29,7 @@ it.each(["edit", "write"])("%s 的真实 diff 落盘恢复，不进入模型上�
 	const restored = SessionManager.open(file);
 	const history = new GuiHistory(new GuiPayloads()).project(restored);
 	const result = history.entries.flatMap((entry) => entry.messages).find((message) => message.role === "toolResult");
-	expect(result).toMatchObject({ nestedCalls: { calls: [{ output: { kind: "inline", value: { details: { diff } } } }] } });
+	expect(result).toMatchObject({ nestedCalls: { calls: [{ output: { preview: { details: { diff } } } }] } });
 	expect(JSON.stringify(restored.buildSessionContext().messages)).not.toContain(diff);
 });
 
@@ -42,7 +42,7 @@ it("切换分支不会把另一分支的同名调用 diff 带入结果", () => {
 	const second = appendResult(manager);
 	const history = new GuiHistory(new GuiPayloads()).project(manager);
 	const result = (id: string) => history.entries.find((entry) => entry.id === id)?.messages[0];
-	expect(result(first)).toMatchObject({ nestedCalls: { calls: [{ output: { kind: "inline" } }] } });
+	expect(result(first)).toMatchObject({ nestedCalls: { calls: [{ output: { preview: { details: { diff } } } }] } });
 	expect(result(second)).toMatchObject({ nestedCalls: { calls: [{ id: "code/1" }] } });
 	expect(JSON.stringify(result(second))).not.toContain(diff);
 });
@@ -57,7 +57,7 @@ it("大 diff 使用既有载荷引用，不塞入历史快照", () => {
 	const history = new GuiHistory(payloads).project(manager);
 	const result = history.entries.flatMap((entry) => entry.messages).find((message) => message.role === "toolResult");
 	const output = result?.role === "toolResult" ? result.nestedCalls?.calls[0]?.output : undefined;
-	if (output?.kind !== "reference") throw new Error("缺少大 diff 引用");
-	expect(payloads.toolOutput(output.id).details).toEqual({ diff: large });
+	if (!output?.fullId) throw new Error("缺少大 diff 引用");
+	expect(payloads.toolOutput(output.fullId).details).toEqual({ diff: large });
 	expect(JSON.stringify(history)).not.toContain(large);
 });

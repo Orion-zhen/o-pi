@@ -1,244 +1,126 @@
 import { StdinBuffer } from "@earendil-works/pi-tui";
-import type { TuiHomePointerEffects } from "../../shell/types.ts";
+import type { TuiHomePointerEffects } from "../../types.ts";
 
 const FRAME_MS = 70;
 const LONG_PRESS_MS = 450;
 const MAX_PRESS_MS = 6_000;
 const DOUBLE_CLICK_MS = 360;
 const CLICK_DISTANCE = 2;
-const RIPPLE_MS = 560;
-const BURST_MS = 720;
-const EXPLODE_MS = 820;
+const EFFECT_MS = { ripple: 560, burst: 720, explode: 820 };
 
-interface HomeMouseEvent {
-	button: number;
-	x: number;
-	y: number;
-	release: boolean;
-}
+type Effect = keyof typeof EFFECT_MS;
+interface Point { x: number; y: number }
+interface HomeMouseEvent extends Point { button: number; release: boolean }
+type Interaction = Point & { startedAt: number } & (
+	| { kind: "press"; dragged: boolean }
+	| { kind: Effect }
+);
 
-export interface HomePointerFrame {
-	kind: "press" | "charge" | "ripple" | "burst" | "explode";
+export interface HomePointerFrame extends Point {
+	kind: "press" | "charge" | Effect;
 	progress: number;
-	x: number;
-	y: number;
 }
 
-interface HomePointerControllerOptions {
-	effects: TuiHomePointerEffects;
-	isActive(): boolean;
-	requestRender(): void;
-}
-
-interface PressState {
-	x: number;
-	y: number;
-	startedAt: number;
-	dragged: boolean;
-}
-
-interface TimedEffect {
-	kind: "ripple" | "burst" | "explode";
-	x: number;
-	y: number;
-	startedAt: number;
-	duration: number;
-}
-
-interface PreviousClick {
-	x: number;
-	y: number;
-	at: number;
-}
-
-/**
- * 被动观察 fullscreen 已启用的 SGR Mouse，不消费或改写 Pi 的输入链。
- * 不支持鼠标的终端会静默退化；拖动留给 Pi 原生文本选择。
- */
+/** 被动观察 fullscreen 的 SGR 鼠标输入，拖动仍交给 Pi 原生选择。 */
 export class HomePointerController {
-	private readonly options: HomePointerControllerOptions;
-	private readonly buffer: StdinBuffer | undefined;
-	private press: PressState | undefined;
-	private effect: TimedEffect | undefined;
-	private previousClick: PreviousClick | undefined;
+	private readonly buffer = new StdinBuffer();
+	private interaction: Interaction | undefined;
+	private previousClick: (Point & { at: number }) | undefined;
 	private timer: ReturnType<typeof setInterval> | undefined;
-	private disposed = false;
 
-	constructor(options: HomePointerControllerOptions) {
-		this.options = options;
-		if (options.effects === "off" || process.stdin.isTTY !== true) {
-			this.buffer = undefined;
-			return;
-		}
-		const buffer = new StdinBuffer();
-		this.buffer = buffer;
-		buffer.on("data", this.handleBufferedInput);
+	constructor(private readonly effects: Exclude<TuiHomePointerEffects, "off">, private readonly requestRender: () => void) {
+		this.buffer.on("data", this.handleInput);
 		process.stdin.on("data", this.handleRawInput);
 	}
 
 	getFrame(): HomePointerFrame | undefined {
-		if (this.disposed || !this.options.isActive()) return undefined;
-		const now = Date.now();
-		const press = this.press;
-		if (press !== undefined && !press.dragged) {
-			const elapsed = Math.max(0, now - press.startedAt);
-			if (this.options.effects === "click-hold" && elapsed >= LONG_PRESS_MS) {
-				return {
-					kind: "charge",
-					progress: ((elapsed - LONG_PRESS_MS) % 900) / 900,
-					x: press.x,
-					y: press.y,
-				};
+		const state = this.interaction;
+		if (!state) return undefined;
+		const elapsed = Math.max(0, Date.now() - state.startedAt);
+		const { x, y, kind } = state;
+		if (state.kind === "press") {
+			if (state.dragged) return undefined;
+			if (this.effects === "click-hold" && elapsed >= LONG_PRESS_MS) {
+				return { x, y, kind: "charge", progress: ((elapsed - LONG_PRESS_MS) % 900) / 900 };
 			}
-			return {
-				kind: "press",
-				progress: Math.min(1, elapsed / LONG_PRESS_MS),
-				x: press.x,
-				y: press.y,
-			};
+			return { x, y, kind, progress: Math.min(1, elapsed / LONG_PRESS_MS) };
 		}
-		const effect = this.effect;
-		if (effect === undefined) return undefined;
-		const elapsed = Math.max(0, now - effect.startedAt);
-		if (elapsed >= effect.duration) return undefined;
-		return {
-			kind: effect.kind,
-			progress: elapsed / effect.duration,
-			x: effect.x,
-			y: effect.y,
-		};
+		const duration = EFFECT_MS[state.kind];
+		return elapsed < duration ? { x, y, kind, progress: elapsed / duration } : undefined;
 	}
 
 	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
-		this.stopTimer();
-		this.press = undefined;
-		this.effect = undefined;
-		this.previousClick = undefined;
+		clearInterval(this.timer);
 		process.stdin.off("data", this.handleRawInput);
-		if (this.buffer !== undefined) {
-			this.buffer.off("data", this.handleBufferedInput);
-			this.buffer.destroy();
-		}
+		this.buffer.off("data", this.handleInput);
+		this.buffer.destroy();
 	}
 
-	private readonly handleRawInput = (data: string | Buffer): void => {
-		if (this.disposed || !this.options.isActive()) return;
-		this.buffer?.process(data);
-	};
+	private readonly handleRawInput = (data: string | Buffer): void => this.buffer.process(data);
 
-	private readonly handleBufferedInput = (data: string): void => {
+	private readonly handleInput = (data: string): void => {
 		const event = parseSgrMouseEvent(data);
-		if (event === undefined || !this.options.isActive()) return;
-		this.handleMouseEvent(event);
+		if (!event || (event.button & 64) !== 0) return;
+		const button = event.button & 3;
+		const state = this.interaction;
+		if ((event.button & 32) !== 0) {
+			if (state?.kind === "press" && button === 0 && !state.dragged && distance(state, event) > CLICK_DISTANCE) {
+				state.dragged = true;
+				this.requestRender();
+			}
+			return;
+		}
+		const { x, y } = event;
+		const now = Date.now();
+		if (event.release) {
+			if (state?.kind !== "press" || (button !== 0 && button !== 3)) return;
+			if (state.dragged || distance(state, event) > CLICK_DISTANCE) {
+				this.previousClick = undefined;
+				this.stopInteraction();
+			} else {
+				const kind = this.releaseEffect(event, now, now - state.startedAt);
+				this.previousClick = kind === "ripple" ? { x, y, at: now } : undefined;
+				this.interaction = { x, y, startedAt: now, kind };
+			}
+		} else {
+			if (button !== 0) return;
+			this.interaction = { kind: "press", x, y, startedAt: now, dragged: false };
+			this.timer ??= setInterval(this.tick, FRAME_MS).unref();
+		}
+		this.requestRender();
 	};
 
-	private handleMouseEvent(event: HomeMouseEvent): void {
-		if ((event.button & 64) !== 0) return;
-		const button = event.button & 3;
-		const motion = (event.button & 32) !== 0;
-		if (motion) {
-			const press = this.press;
-			if (press === undefined || button !== 0) return;
-			if (distance(press, event) > CLICK_DISTANCE) {
-				press.dragged = true;
-				this.effect = undefined;
-				this.options.requestRender();
-			}
-			return;
-		}
-		if (event.release) {
-			if (button !== 0 && button !== 3) return;
-			this.finishPress(event);
-			return;
-		}
-		if (button !== 0) return;
-		this.press = { x: event.x, y: event.y, startedAt: Date.now(), dragged: false };
-		this.effect = undefined;
-		this.ensureTimer();
-		this.options.requestRender();
-	}
-
-	private finishPress(event: HomeMouseEvent): void {
-		const press = this.press;
-		if (press === undefined) return;
-		this.press = undefined;
-		const now = Date.now();
-		if (press.dragged || distance(press, event) > CLICK_DISTANCE) {
-			this.previousClick = undefined;
-			this.effect = undefined;
-			this.stopTimer();
-			this.options.requestRender();
-			return;
-		}
-		const heldFor = now - press.startedAt;
-		if (this.options.effects === "click-hold" && heldFor >= LONG_PRESS_MS) {
-			this.previousClick = undefined;
-			this.startEffect("explode", event.x, event.y, now, EXPLODE_MS);
-			return;
-		}
+	private releaseEffect(point: Point, now: number, heldFor: number): Effect {
+		if (this.effects === "click-hold" && heldFor >= LONG_PRESS_MS) return "explode";
 		const previous = this.previousClick;
-		if (previous !== undefined && now - previous.at <= DOUBLE_CLICK_MS && distance(previous, event) <= CLICK_DISTANCE) {
-			this.previousClick = undefined;
-			this.startEffect("burst", event.x, event.y, now, BURST_MS);
-			return;
+		return previous && now - previous.at <= DOUBLE_CLICK_MS && distance(previous, point) <= CLICK_DISTANCE ? "burst" : "ripple";
+	}
+
+	private readonly tick = (): void => {
+		const state = this.interaction;
+		if (state && Date.now() - state.startedAt >= (state.kind === "press" ? MAX_PRESS_MS : EFFECT_MS[state.kind])) {
+			this.stopInteraction();
 		}
-		this.previousClick = { x: event.x, y: event.y, at: now };
-		this.startEffect("ripple", event.x, event.y, now, RIPPLE_MS);
-	}
+		this.requestRender();
+	};
 
-	private startEffect(kind: TimedEffect["kind"], x: number, y: number, startedAt: number, duration: number): void {
-		this.effect = { kind, x, y, startedAt, duration };
-		this.ensureTimer();
-		this.options.requestRender();
-	}
-
-	private ensureTimer(): void {
-		if (this.timer !== undefined) return;
-		this.timer = setInterval(() => {
-			if (this.disposed || !this.options.isActive()) {
-				this.resetInteraction();
-				return;
-			}
-			const now = Date.now();
-			if (this.press !== undefined && now - this.press.startedAt >= MAX_PRESS_MS) this.press = undefined;
-			if (this.effect !== undefined && now - this.effect.startedAt >= this.effect.duration) this.effect = undefined;
-			if (this.press === undefined && this.effect === undefined) {
-				this.stopTimer();
-				this.options.requestRender();
-				return;
-			}
-			this.options.requestRender();
-		}, FRAME_MS);
-		this.timer.unref();
-	}
-
-	private resetInteraction(): void {
-		this.press = undefined;
-		this.effect = undefined;
-		this.previousClick = undefined;
-		this.stopTimer();
-	}
-
-	private stopTimer(): void {
-		if (this.timer === undefined) return;
+	private stopInteraction(): void {
+		this.interaction = undefined;
 		clearInterval(this.timer);
 		this.timer = undefined;
 	}
 }
 
-/** 解析 Pi fullscreen 使用的 SGR 1006 鼠标协议，坐标转换为 0-based。 */
 function parseSgrMouseEvent(data: string): HomeMouseEvent | undefined {
 	const match = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(data);
-	if (match === null) return undefined;
-	const button = Number.parseInt(match[1] ?? "", 10);
-	const x = Number.parseInt(match[2] ?? "", 10);
-	const y = Number.parseInt(match[3] ?? "", 10);
-	if (![button, x, y].every(Number.isSafeInteger) || button < 0 || x < 1 || y < 1) return undefined;
+	if (!match) return undefined;
+	const button = Number(match[1]);
+	const x = Number(match[2]);
+	const y = Number(match[3]);
+	if (![button, x, y].every(Number.isSafeInteger) || x < 1 || y < 1) return undefined;
 	return { button, x: x - 1, y: y - 1, release: match[4] === "m" };
 }
 
-function distance(left: { x: number; y: number }, right: { x: number; y: number }): number {
+function distance(left: Point, right: Point): number {
 	return Math.max(Math.abs(left.x - right.x), Math.abs(left.y - right.y));
 }

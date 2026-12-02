@@ -1,23 +1,20 @@
 import type { CallRecord, Candidate } from "../../types.ts";
 import { ratio } from "../shared.ts";
-import type {
-	AdoptionWindowStatistics,
-	CandidateLevelStatistics,
-	CandidateRankingReport,
-	CandidateRankingStatistics,
-	ConversionAtK,
-	OutputEfficiencyStatistics,
-	SourceContributionStatistics,
+import {
+	atRankingCutoffs,
+	type AdoptionWindowStatistics,
+	type CandidateLevelStatistics,
+	type CandidateRankingReport,
+	type CandidateRankingStatistics,
+	type OutputEfficiencyStatistics,
+	type SourceContributionStatistics,
 } from "../types.ts";
 import {
-	type CandidateAttribution,
+	filterObservations,
 	type CandidateLevel,
 	type CandidateObservationSet,
 	type NormalizedCandidate,
-	type ProducerObservation,
 } from "./candidate-observations.ts";
-
-const K_VALUES = [1, 3, 5, 10] as const;
 
 export function summarizeCandidateRanking(observed: CandidateObservationSet): CandidateRankingReport {
 	const tools = [...new Set(observed.producers.map((call) => call.tool))].sort();
@@ -26,7 +23,7 @@ export function summarizeCandidateRanking(observed: CandidateObservationSet): Ca
 		method: "successful read/edit/write/webfetch consumers are uniquely attributed by range overlap, file match, producer recency, rank, and range specificity; broad retains the 10-call/5-minute window",
 		participation_note: "source participation overlaps and must not be added; exclusive productive adoption is a lower bound and participation is an upper bound",
 		...statistics(observed),
-		by_tool: Object.fromEntries(tools.map((tool) => [tool, statistics(filterObserved(observed, tool))])),
+		by_tool: Object.fromEntries(tools.map((tool) => [tool, statistics(filterObservations(observed, call => call.tool === tool))])),
 	};
 }
 
@@ -44,32 +41,21 @@ function statistics(observed: CandidateObservationSet): CandidateRankingStatisti
 }
 
 function levelStatistics(observed: CandidateObservationSet, level: CandidateLevel): CandidateLevelStatistics {
-	const producerItems = observed.producer_observations.filter((item) => candidatesFor(item, level).length > 0);
-	const producers = producerItems.map((item) => item.producer);
+	const producerItems = observed.producer_observations.filter(item => level === "file" || item.regions.length > 0);
 	const candidateObservations = level === "file" ? observed.observations : observed.region_observations;
-	const attributions = observed.attributions.filter((item) => level === "file" || item.region_candidate !== undefined);
-	const immediateEvents = adoptionEvents(attributions.filter((item) => item.immediate), level);
-	const preEvents = adoptionEvents(attributions.filter((item) => item.pre_refinement), level);
-	const broadAttributions = attributions.filter((item) => item.broad);
-	const broadEvents = adoptionEvents(broadAttributions, level);
-	const productiveAttributions = attributions.filter((item) => item.productive && level === "file");
-	const productiveEvents = adoptionEvents(productiveAttributions, level);
-	const unknown = (window: "immediate" | "pre_refinement" | "broad") => new Set(observed.attributions
-		.filter((item) => item.region_unknown && item[window])
-		.map((item) => item.producer)).size;
 	const novel = candidateObservations.filter((item) => item.candidate.novel);
 	const novelImmediate = novel.filter((item) => item.immediate).length;
 	const novelProductive = novel.filter((item) => item.productive).length;
-	const preProducers = new Set(preEvents.map((event) => event.producer));
+	const preProducers = new Set(candidateObservations.filter(item => item.pre_refinement).map(item => item.producer));
 	const abandoned = producerItems.filter((producer) => producer.next_search_index !== undefined
 		&& !preProducers.has(producer.producer)).length;
 	return {
-		producer_calls: producers.length,
+		producer_calls: producerItems.length,
 		exposures: candidateObservations.length,
-		immediate: rankingWindow(producers, immediateEvents, level === "region" ? unknown("immediate") : 0),
-		pre_refinement: rankingWindow(producers, preEvents, level === "region" ? unknown("pre_refinement") : 0),
-		broad: rankingWindow(producers, broadEvents, level === "region" ? unknown("broad") : 0),
-		productive: rankingWindow(producers, productiveEvents),
+		immediate: adoptionWindow(observed, level, "immediate"),
+		pre_refinement: adoptionWindow(observed, level, "pre_refinement"),
+		broad: adoptionWindow(observed, level, "broad"),
+		productive: adoptionWindow(observed, level, "productive"),
 		actions: {
 			inspection: candidateObservations.filter((item) => item.inspection).length,
 			mutation: candidateObservations.filter((item) => item.mutation).length,
@@ -91,16 +77,13 @@ function levelStatistics(observed: CandidateObservationSet, level: CandidateLeve
 	};
 }
 
-interface AdoptionEvent {
-	producer: CallRecord;
-	candidate: NormalizedCandidate;
-}
-
-function rankingWindow(
-	producers: readonly CallRecord[],
-	events: readonly AdoptionEvent[],
-	unknownLists = 0,
+export function adoptionWindow(
+	observed: CandidateObservationSet, level: CandidateLevel, window: "immediate" | "pre_refinement" | "broad" | "productive",
 ): AdoptionWindowStatistics {
+	const producers = level === "file" ? observed.producers : observed.producer_observations.filter(item => item.regions.length > 0).map(item => item.producer);
+	const attributions = level === "region" && window === "productive" ? [] : observed.attributions.filter(item => item[window]);
+	const unknownLists = level === "file" ? 0 : new Set(attributions.filter(item => item.region_unknown).map(item => item.producer)).size;
+	const events = level === "file" ? attributions.map(item => item.file) : attributions.flatMap(item => item.region ?? []);
 	const grouped = new Map<CallRecord, Set<NormalizedCandidate>>();
 	for (const event of events) {
 		const candidates = grouped.get(event.producer) ?? new Set<NormalizedCandidate>();
@@ -114,15 +97,15 @@ function rankingWindow(
 		adopted_lists: grouped.size,
 		adoption_rate: ratio(grouped.size, producers.length),
 		unknown_lists: unknownLists,
-		hit_at_k: K_VALUES.map((k) => hitAtK(k, ranks)),
+		hit_at_k: atRankingCutoffs((k) => hitAtK(k, ranks)),
 		mrr: {
 			samples: reciprocalRanks.length,
 			value: ratio(reciprocalRanks.reduce((sum, value) => sum + value, 0), reciprocalRanks.length),
 		},
-		ndcg_at_k: K_VALUES.map((k) => ndcgAtK(k, ranks)),
-		retention_at_k: K_VALUES.map((k) => {
+		ndcg_at_k: atRankingCutoffs((k) => ndcgAtK(k, ranks)),
+		retention_at_k: atRankingCutoffs((k) => {
 			const retained = events.filter((event) => event.candidate.rank <= k).length;
-			return { k, adopted_events: events.length, retained_events: retained, rate: ratio(retained, events.length) };
+			return { adopted_events: events.length, retained_events: retained, rate: ratio(retained, events.length) };
 		}),
 	};
 }
@@ -130,7 +113,7 @@ function rankingWindow(
 function ndcgAtK(
 	k: number,
 	ranksByProducer: readonly (readonly number[])[],
-): { k: number; lists: number; value: number } {
+) {
 	const values = ranksByProducer.map((ranks) => {
 		const dcg = ranks
 			.filter((rank) => rank <= k)
@@ -142,7 +125,6 @@ function ndcgAtK(
 		return ratio(dcg, ideal);
 	});
 	return {
-		k,
 		lists: ranksByProducer.length,
 		value: ratio(values.reduce((sum, value) => sum + value, 0), values.length),
 	};
@@ -152,9 +134,9 @@ function discountedGain(rank: number): number {
 	return 1 / Math.log2(rank + 1);
 }
 
-function hitAtK(k: number, ranks: readonly (readonly number[])[]): ConversionAtK {
+function hitAtK(k: number, ranks: readonly (readonly number[])[]) {
 	const converted = ranks.filter((values) => values.some((rank) => rank <= k)).length;
-	return { k, lists: ranks.length, converted_lists: converted, rate: ratio(converted, ranks.length) };
+	return { lists: ranks.length, converted_lists: converted, rate: ratio(converted, ranks.length) };
 }
 
 function statisticsBySource(
@@ -164,8 +146,8 @@ function statisticsBySource(
 	const candidates = observed.observations;
 	const names = [...new Set(candidates.flatMap((item) => sourcesFor(item.candidate)))].sort();
 	return Object.fromEntries(names.map((name) => {
-		const participation = candidates.filter((item) => new Set(sourcesFor(item.candidate)).has(name));
-		const exclusive = participation.filter((item) => new Set(sourcesFor(item.candidate)).size === 1);
+		const participation = candidates.filter((item) => sourcesFor(item.candidate).includes(name));
+		const exclusive = participation.filter((item) => sourcesFor(item.candidate).length === 1);
 		const participationProductive = participation.filter((item) => item.productive).length;
 		const exclusiveProductive = exclusive.filter((item) => item.productive).length;
 		const redundant = participation.length - exclusive.length;
@@ -186,8 +168,8 @@ function outputEfficiency(observed: CandidateObservationSet, fileLevel: Candidat
 	const producerKeys = new Set(observed.producers.map(callKey));
 	const preAdopted = new Set(observed.attributions.filter((item) => item.pre_refinement).map((item) => callKey(item.producer)));
 	const productive = new Set(observed.attributions.filter((item) => item.productive).map((item) => callKey(item.producer)));
-	const chars = observed.producers.reduce((sum, call) => sum + (call.output_chars ?? 0), 0);
-	const noActionChars = observed.producers.filter((call) => !preAdopted.has(callKey(call))).reduce((sum, call) => sum + (call.output_chars ?? 0), 0);
+	const chars = observed.producers.reduce((sum, call) => sum + call.output_chars, 0);
+	const noActionChars = observed.producers.filter((call) => !preAdopted.has(callKey(call))).reduce((sum, call) => sum + call.output_chars, 0);
 	return {
 		producer_calls: producerKeys.size,
 		output_chars: chars,
@@ -201,40 +183,12 @@ function outputEfficiency(observed: CandidateObservationSet, fileLevel: Candidat
 	};
 }
 
-function filterObserved(observed: CandidateObservationSet, tool: string): CandidateObservationSet {
-	const producerObservations = observed.producer_observations.filter((item) => item.producer.tool === tool);
-	const producers = producerObservations.map((item) => item.producer);
-	const producerSet = new Set(producers);
-	return {
-		producers,
-		producer_observations: producerObservations,
-		attributions: observed.attributions.filter((item) => producerSet.has(item.producer)),
-		observations: observed.observations.filter((item) => producerSet.has(item.producer)),
-		region_observations: observed.region_observations.filter((item) => producerSet.has(item.producer)),
-	};
-}
-
-function adoptionEvents(attributions: readonly CandidateAttribution[], level: CandidateLevel): AdoptionEvent[] {
-	return attributions.flatMap((item) => {
-		const candidate = candidateFor(item, level);
-		return candidate === undefined ? [] : [{ producer: item.producer, candidate }];
-	});
-}
-
-function candidateFor(attribution: CandidateAttribution, level: CandidateLevel): NormalizedCandidate | undefined {
-	return level === "file" ? attribution.file_candidate : attribution.region_candidate;
-}
-
-function candidatesFor(producer: ProducerObservation, level: CandidateLevel): readonly NormalizedCandidate[] {
-	return level === "file" ? producer.file_candidates : producer.region_candidates;
-}
-
 function callKey(call: CallRecord): string {
 	return `${call.run_id}\0${call.call_id}`;
 }
 
 function exactSources(candidate: Candidate): readonly string[] {
-	return candidate.sources.length === 0 ? ["unknown"] : [...new Set(candidate.sources)];
+	return candidate.sources.length === 0 ? ["unknown"] : candidate.sources;
 }
 
 function sourceFamilies(candidate: Candidate): readonly string[] {

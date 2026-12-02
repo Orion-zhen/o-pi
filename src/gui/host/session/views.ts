@@ -26,13 +26,13 @@ export async function consumeUsageCredit(host: GuiExecution, action: Extract<Gui
 	const context = viewContext(host, signal);
 	let resetOutcome: UsageResetOutcome;
 	try {
-		resetOutcome = await host.usageService.consumeCodexCredit(context, { ...action, signal: context.signal });
+		resetOutcome = await host.usageService.consumeCodexCredit(context, action);
 	} catch (error) {
 		throw new Error(resetFailure(error));
 	}
 	let value: UsageSnapshot;
 	try {
-		value = await host.usageService.load(context, { refresh: true, signal: context.signal });
+		value = await host.usageService.load(context, true);
 	} catch (error) {
 		if (!(error instanceof UsageRequestError) || error.code !== "aborted") throw error;
 		return { outcome: resetOutcome, refreshed: false };

@@ -44,12 +44,12 @@ export function FilePreviewPanel({ cwd, setError, preview: selection, referenceF
 	preview: { path: string; result: Remote<Preview> }; referenceFile: (path: string) => boolean; close: () => void;
 }) {
 	const modeHighlightId = useId();
-	const [mode, setMode] = useState<"content" | "diff" | null>(null);
+	const [mode, setMode] = useState<"content" | "diff">("diff");
 	const [wrap, setWrap] = useState(true);
 	const result = selection.result;
 	const preview = result.state === "ready" ? result.value : undefined;
 	const media = preview?.content.kind === "image" || preview?.content.kind === "pdf";
-	const diff = mode !== "content" && Boolean(preview?.diffs.length);
+	const diff = mode === "diff" && Boolean(preview?.diffs.length);
 	const name = selection.path.split("/").at(-1);
 	return <div className="file-preview" data-wrap={wrap} data-media={media}>
 		<div className="file-preview-heading">

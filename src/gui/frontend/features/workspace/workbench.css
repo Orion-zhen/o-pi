@@ -10,7 +10,7 @@
 .workspace-files[data-open="false"] .workspace-files-content { visibility: hidden; opacity: 0; }
 .workbench-session-controls { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); flex-shrink: 0; }
 .workbench-workspace .workspace-select { flex: auto; justify-content: flex-start; }
-.workbench-workspace .workspace-select > span { flex: 1; text-align: left; }
+.workbench-workspace .workspace-select > .crossfade { flex: 1; text-align: left; }
 .session-search-controls { display: flex; align-items: stretch; gap: var(--space-2); }
 .session-create { flex: none; gap: 0; padding-inline: 0.75em; background: var(--control-surface); }
 .session-create-label { interpolate-size: allow-keywords; flex: none; inline-size: max-content; margin-inline-start: 0.5em; overflow: clip; transition: inline-size var(--motion-duration-3) var(--motion-ease), margin-inline-start var(--motion-duration-3) var(--motion-ease), opacity var(--motion-duration-2) var(--motion-ease); }

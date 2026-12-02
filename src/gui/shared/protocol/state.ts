@@ -92,7 +92,7 @@ export interface GuiSnapshot {
 	leafId: string | null;
 	sessionId: string;
 	name: string;
-	titleGeneration?: AutoTitleState;
+	titleGeneration: Exclude<AutoTitleState, undefined> | null;
 	remoteDisconnected: boolean;
 	canSubmit: boolean;
 	canChangeSession: boolean;

@@ -1,4 +1,4 @@
-import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+import { isRecord } from "../config/values.ts";
 
 /** 与 SDK 一致，缺失的列表和显式空列表含义不同。 */
 export function toolEntries(value: unknown): string[] | undefined {
@@ -10,13 +10,9 @@ export function isSearchModifier(entry: string): boolean {
 	return entry === "+tool_search" || entry === "-tool_search";
 }
 
-export function parseToolSettings(original: string) {
-	const errors: ParseError[] = [];
-	const settings: unknown = parse(original.replace(/^\uFEFF/, "") || "{}", errors, { allowTrailingComma: true });
-	const error = errors[0];
-	if (error) throw new Error(`settings.json: ${printParseErrorCode(error.error)} @${error.offset}`);
-	if (typeof settings !== "object" || settings === null || Array.isArray(settings)) throw new Error("settings.json must be an object.");
-	return { settings, entries: "defaultTools" in settings ? toolEntries(settings.defaultTools) : undefined };
+export function decodeToolSettings(settings: unknown) {
+	if (!isRecord(settings)) throw new Error("settings.json must be an object.");
+	return { settings, entries: toolEntries(settings.defaultTools) };
 }
 
 export function savedToolEntries(tools: readonly string[], entries: readonly string[] | undefined): string[] {

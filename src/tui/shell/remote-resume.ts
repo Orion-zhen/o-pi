@@ -9,7 +9,7 @@ function quoteArgument(value: string): string {
 
 /** SDK 退出时直接向 stdout 写入续聊命令，未提供格式化钩子。只替换本次退出的那一行。 */
 export function bindRemoteResumeHint(manager: ExtensionContext["sessionManager"], targetArgs: string[], resumeFlags: string[]) {
-	if (!(manager instanceof SessionManager)) return;
+	if (!(manager instanceof SessionManager)) throw new TypeError("Remote resume hint requires a Pi SessionManager");
 	const sdkCommand = formatResumeCommand(manager);
 	const argv = getProgramResumeCommand(manager, [])?.argv;
 	if (!sdkCommand || !argv) return;

@@ -8,7 +8,7 @@ import { guiModelFixture, guiSnapshot } from "../../../../helpers/snapshot-fixtu
 import type { DesktopDrop } from "../../../../../../src/gui/shared/protocol/desktop.ts";
 
 function ready(snapshot: ReturnType<typeof guiSnapshot>, view: ReturnType<SessionViews["open"]>, send: ComponentProps<typeof Composer>["session"]["send"]): ComponentProps<typeof Composer>["session"] {
-	return { state: "ready", target: { id: snapshot.sessionId, cwd: snapshot.cwd, path: null }, view, snapshot, send,
+	return { state: "ready", target: { id: snapshot.sessionId, cwd: snapshot.cwd, path: view.path }, view, snapshot, send,
 		dialogs: [], notices: [], stats: undefined, telemetry: undefined,
 		query: async () => { throw new Error("本测试不查询数据"); } };
 }
@@ -26,45 +26,41 @@ describe("文件拖入", () => {
 		expect(event.defaultPrevented).toBe(true);
 	}
 
-	async function drop(files: File[], items?: DesktopDrop[]) {
+	async function drop(files: File[], plan?: DesktopDrop) {
 		const model = guiModelFixture();
 		const snapshot = { ...guiSnapshot(), model, models: [model] };
 		const views = new SessionViews();
-		const view = views.open({ id: snapshot.sessionId, path: null });
+		const view = views.open({ id: snapshot.sessionId, path: `${snapshot.sessionId}.jsonl` });
 		views.writeText(view.id, "草稿");
 		const send = vi.fn(async () => {});
-		const prepareDrop = vi.fn(async () => items);
-		if (items) Object.defineProperty(window, "opi", { configurable: true, value: { prepareDrop } });
+		const prepareDrop = vi.fn(async () => plan);
+		if (plan) Object.defineProperty(window, "opi", { configurable: true, value: { prepareDrop } });
 		const gui: ComponentProps<typeof Composer>["gui"] = {
 			connected: true, canSubmit: true, workspaceMissing: false, views, editor: createRef<HTMLTextAreaElement>(), setPanel() {},
 		};
 		await renderRoot(createElement(TooltipProvider, null,
-			createElement(Composer, { ref: null, style: {}, gui, session: ready(snapshot, view, send), preferences: undefined, onSubmit() {} })));
+			createElement(Composer, { ref: null, style: {}, gui, contextCount: 0, session: ready(snapshot, view, send), preferences: undefined, onSubmit() {} })));
 		await dropFiles(files);
 		expect(document.querySelector('[role="alert"]')).toBeNull();
-		if (items) expect(prepareDrop).toHaveBeenCalledExactlyOnceWith(snapshot.cwd, files);
+		if (plan) expect(prepareDrop).toHaveBeenCalledExactlyOnceWith(snapshot.cwd, files);
 		return { view, views, send };
 	}
 
 	it("混合拖入文件和目录时，文件保留为附件，目录插入引用，不自动发送", async () => {
 		const { view, send } = await drop([
-			new File(["工作区文件"], "你好 world.txt"), new File(["外部内容"], "outside.txt"),
-			new File(["不应读入"], "folder"),
-		], [
-			{ kind: "attachment" }, { kind: "attachment" },
-			{ kind: "reference", path: "folder" },
-		]);
+			new File(["工作区文件"], "你好 world.txt"), new File(["不应读入"], "folder"), new File(["外部内容"], "outside.txt"),
+		], { kind: "insert", attachments: [0, 2], references: ["folder"] });
 		expect(view.draft.text).toBe("草稿 @folder ");
 		expect(view.draft.files).toMatchObject([{ name: "你好 world.txt", text: "工作区文件" }, { name: "outside.txt", text: "外部内容" }]);
 		expect(send).not.toHaveBeenCalled();
 	});
 	it("取消外部目录操作不修改草稿，也不将目录作为附件读取", async () => {
-		const { view, send } = await drop([new File(["目录不应读入"], "outside")], []);
+		const { view, send } = await drop([new File(["目录不应读入"], "outside")], { kind: "cancel" });
 		expect(view.draft.text).toBe("草稿");
 		expect(send).not.toHaveBeenCalled();
 	});
 	it("选择打开外部目录时只切换工作区", async () => {
-		const { view, send } = await drop([new File([], "outside")], [{ kind: "workspace", path: "/outside" }]);
+		const { view, send } = await drop([new File([], "outside")], { kind: "workspace", path: "/outside" });
 		expect(view.draft.text).toBe("草稿");
 		expect(send).toHaveBeenCalledExactlyOnceWith({ action: "workspace", path: "/outside" });
 	});
@@ -114,7 +110,7 @@ describe("输入框停止优先级", () => {
 	it.each(["", "保留这份草稿"])("压缩期间停止优先，草稿为 %j", async (draft) => {
 		const snapshot = { ...guiSnapshot(), running: true, canChangeSession: false, compacting: true };
 		const views = new SessionViews();
-		const view = views.open({ id: snapshot.sessionId, path: null });
+		const view = views.open({ id: snapshot.sessionId, path: `${snapshot.sessionId}.jsonl` });
 		const send = vi.fn(async () => {});
 		const gui: ComponentProps<typeof Composer>["gui"] = {
 			connected: true, canSubmit: true, workspaceMissing: false, views,
@@ -122,7 +118,7 @@ describe("输入框停止优先级", () => {
 		};
 		const onSubmit = vi.fn();
 		const render = () => renderRoot(createElement(TooltipProvider, null,
-			createElement(Composer, { ref: null, style: {}, gui, session: ready(snapshot, view, send), preferences: undefined, onSubmit })));
+			createElement(Composer, { ref: null, style: {}, gui, contextCount: 0, session: ready(snapshot, view, send), preferences: undefined, onSubmit })));
 		await render();
 		await act(async () => views.writeText(view.id, draft));
 		const stop = document.querySelector<HTMLButtonElement>('button[aria-label="停止压缩"]');

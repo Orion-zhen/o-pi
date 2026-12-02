@@ -7,6 +7,7 @@ import { getCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import { guiModel } from "../session/runtime.ts";
 import { builtinCommands } from "../session/commands.ts";
+import { isEditableTool } from "../../../harness/tool-defaults/types.ts";
 import { matchingToolPreset } from "../../../harness/tool-defaults/presets.ts";
 import type { GuiHistory } from "./history.ts";
 import { summarizeSessionUsage } from "../../../harness/stats/usage.ts";
@@ -29,6 +30,7 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 	// 重载期间新的扩展 API 尚未绑定，工具列表直接取会话，controller 只投影可用性。
 	const mcpNames = new Set(mcpTools.map((tool) => tool.name));
 	const selectionTools = selection.listTools(allTools, activeTools);
+	const editable = selectionTools.filter(isEditableTool);
 	const ordinaryTools = selectionTools.filter((tool) => !mcpNames.has(tool.name));
 	const callableTools = new Set(session.getCallableToolNames());
 	const hidden = new Set(activeTools.includes("codemode") ? codemodeHiddenDeclarations(allTools) : []);
@@ -87,8 +89,8 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 		// 启用工具展示 loadout 处理后的声明，未启用工具保留注册描述。
 		tools: [...ordinaryTools, ...mcpTools].map((tool) => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callableTools.has(tool.name) })),
 		modelTools: activeTools.filter((name) => !hidden.has(name)),
-		toolDefaultsChanged: selection.defaultChanges(selectionTools, defaults.defaultTools),
-		toolPreset: matchingToolPreset(session, ordinaryTools),
+		toolDefaultsChanged: selection.defaultChanges(editable, session, defaults.defaultTools),
+		toolPreset: matchingToolPreset(session, editable.filter(tool => !mcpNames.has(tool.name))),
 		providers: services.modelRuntime
 			.getProviders()
 			.map((provider) => ({

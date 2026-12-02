@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 const defaults = readFileSync(new URL("../../../../agent/defaults/auto-title.jsonc", import.meta.url), "utf8");
 function View({ children }: { children: ReactNode }) {
-	const state = useSettingsCoordinator(vi.fn());
+	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext value={state}>{children}
 		<SettingsActions count={state.dirtyPages.size} saving={state.saving} blocked={state.blocked} disabled={false}
 			error={state.error} status={state.status} save={state.save} discard={state.discard} />
@@ -44,6 +44,43 @@ async function input(content: string) {
 	await act(async () => { element.value = content; element.dispatchEvent(new window.Event("input", { bubbles: true })); });
 }
 
+it.each([null, ""])("模块文件内容为 %j 时，只为缺失文件初始化空覆盖，编辑中删空不能保存", async (original) => {
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View><ModuleSettings send={send} disabled={false} id="autoTitle" title="自动标题" models={[]} tools={null} currentModel={null}
+		query={vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: original, defaults, schema: autoTitleSchema })} /></View>);
+	await click("JSONC");
+	expect(source()?.defaultValue).toBe(original === null ? "{}\n" : "");
+	await input('{"max_messages":3}');
+	await input("");
+	expect(named("保存")?.disabled).toBe(true);
+	expect(named("表单")?.disabled).toBe(true);
+	await input("{}");
+	await click("保存");
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "saveModuleConfig", id: "autoTitle", original: "", content: "{}" });
+});
+
+it.each([
+	["mcp", null, "{}", '{"mcpServers":{}}'], ["mcp", "", "", '{"mcpServers":{}}'],
+	["models", null, '{\n\t"providers": {}\n}\n', '{"providers":{}}'], ["models", "", "", '{"providers":{}}'],
+] as const)("%s 区分缺失与零字节原文 %j，切换视图不触发保存", async (kind, original, sourceText, content) => {
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View>{kind === "mcp" ? <McpSettings send={send} disabled={false}
+		query={vi.fn().mockResolvedValue({ path: "mcp.json", content: original })} />
+		: <ModelServicesSettings send={send} disabled={false} session={null}
+			globalQuery={vi.fn().mockResolvedValue({ path: "models.json", content: original, schema: modelsConfigSchema, apis: [] })} />}</View>);
+	await click("JSON");
+	expect(source()?.defaultValue).toBe(sourceText);
+	await click("表单");
+	expect(named("保存")?.disabled).toBe(true);
+	await click("JSON");
+	await input(content);
+	await click("保存");
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: kind === "mcp" ? "saveMcpConfig" : "saveModelServices", original, content });
+	await input("");
+	expect(named("保存")?.disabled).toBe(true);
+	expect(named("表单")?.disabled).toBe(true);
+});
+
 it.each([
 	["module", "JSONC", "{}\n", "saveModuleConfig"],
 	["mcp", "JSON", '{"mcpServers":{"one":{"command":"node","enabled":false}}}', "saveMcpConfig"],
@@ -54,7 +91,7 @@ it.each([
 	const component = kind === "module" ? <ModuleSettings {...props} id="autoTitle" title="自动标题" models={[]} tools={null} currentModel={null}
 		query={vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: original, defaults, schema: autoTitleSchema })} />
 		: kind === "mcp" ? <McpSettings {...props} query={vi.fn().mockResolvedValue({ path: "mcp.json", content: original })} />
-		: <ModelServicesSettings {...props} sessionId={undefined} sessionRevision={undefined} sessionReady={false} query={vi.fn()} globalQuery={vi.fn().mockResolvedValue({ path: "models.json", content: original, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) })} />;
+		: <ModelServicesSettings {...props} session={null} globalQuery={vi.fn().mockResolvedValue({ path: "models.json", content: original, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) })} />;
 	await render(<View>{component}</View>);
 	await click(sourceButton);
 	expect(source()?.defaultValue).toBe(original);

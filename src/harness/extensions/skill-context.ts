@@ -65,7 +65,7 @@ export default function skillContextExtension(pi: ExtensionAPI, telemetry?: Tool
 		},
 		telemetry: {
 			input: ({ name }) => ({ fields: { skill: name } }),
-			result: (_params, details) =>
+			result: (details) =>
 				"deduplicated" in details
 					? {
 							fields: {

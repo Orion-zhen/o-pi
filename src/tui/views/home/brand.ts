@@ -2,38 +2,22 @@ import { VERSION, type Theme } from "@earendil-works/pi-coding-agent";
 import type { HomeAnimationFrame } from "./animation.ts";
 import type { HomePointerFrame } from "./pointer.ts";
 
-type SixLines = readonly [string, string, string, string, string, string];
 type BrandTheme = Pick<Theme, "fg">;
 
-export const WORDMARK_LINES = [
-	" ██████╗     ██████╗ ",
-	"██╔═══██╗    ██╔══██╗██╗",
-	"██║   ██║    ██████╔╝",
-	"██║   ██║    ██╔═══╝ ██║",
-	"╚██████╔╝    ██║     ██║",
-	" ╚═════╝     ╚═╝     ╚═╝",
-] as const satisfies SixLines;
-const WORDMARK_WIDTH = Math.max(...WORDMARK_LINES.map((line) => line.length));
-const FULL_CORE_TEMPLATE = [
-	"A    ╭───────╮    B",
-	"─────┤   π   ├─────",
-	"D    ╰──┬─┬──╯    C",
-	"        │ │",
-	"    D───╯ ╰───B",
-	"         C",
-] as const satisfies SixLines;
-const MEDIUM_CORE_TEMPLATE = [
-	"A  ╭───╮  B",
-	"───┤ π ├───",
-	"D  ╰─┬─╯  C",
-	"     │",
-	"  D──┴──B",
-	"     C",
-] as const satisfies SixLines;
+const BRAND_ROWS = [
+	{ logo: " ██████╗     ██████╗ ",     full: "A    ╭───────╮    B", medium: "A  ╭───╮  B" },
+	{ logo: "██╔═══██╗    ██╔══██╗██╗", full: "─────┤   π   ├─────", medium: "───┤ π ├───" },
+	{ logo: "██║   ██║    ██████╔╝",    full: "D    ╰──┬─┬──╯    C", medium: "D  ╰─┬─╯  C" },
+	{ logo: "██║   ██║    ██╔═══╝ ██║", full: "        │ │",         medium: "     │" },
+	{ logo: "╚██████╔╝    ██║     ██║", full: "    D───╯ ╰───B",     medium: "  D──┴──B" },
+	{ logo: " ╚═════╝     ╚═╝     ╚═╝", full: "         C",          medium: "     C" },
+];
+export const WORDMARK_LINES = BRAND_ROWS.map(row => row.logo);
+const WORDMARK_WIDTH = Math.max(...WORDMARK_LINES.map(line => line.length));
 
 /** 字标和 Core 只处理绘制，不参与页面布局或定时器调度。 */
 export function renderWordmark(theme: BrandTheme, animation: HomeAnimationFrame, pageWidth: number, layout: "full" | "medium"): string[] {
-	const revealCount = Math.ceil(Math.max(0, Math.min(1, animation.reveal)) * WORDMARK_LINES.length);
+	const revealCount = Math.ceil(animation.reveal * WORDMARK_LINES.length);
 	const brand = buildBrandRows(layout, animation.orbit, animation.pointer);
 	const blockWidth = Math.max(...brand.map((row) => row.raw.length));
 	return brand.map((row, index) => {
@@ -77,23 +61,14 @@ interface BrandRow {
 }
 
 function buildBrandRows(layout: "full" | "medium", orbit: number, pointer: HomePointerFrame | undefined): BrandRow[] {
-	const template = layout === "full" ? FULL_CORE_TEMPLATE : MEDIUM_CORE_TEMPLATE;
 	const gap = layout === "full" ? 8 : 5;
-	const coreLines = renderCore(template, orbit);
-	const coreWidth = Math.max(...coreLines.map((line) => line.length));
-	const pull = pointer?.kind === "charge" ? Math.min(gap, 1 + Math.floor(pointer.progress * Math.max(1, gap - 1))) : 0;
-	const lines: readonly (readonly [string, string])[] = [
-		[WORDMARK_LINES[0], coreLines[0]],
-		[WORDMARK_LINES[1], coreLines[1]],
-		[WORDMARK_LINES[2], coreLines[2]],
-		[WORDMARK_LINES[3], coreLines[3]],
-		[WORDMARK_LINES[4], coreLines[4]],
-		[WORDMARK_LINES[5], coreLines[5]],
-	];
-	return lines.map(([line, coreLine]) => {
-		const logo = `${" ".repeat(pull)}${line.padEnd(WORDMARK_WIDTH, " ")}`;
-		const core = coreLine.padEnd(coreWidth, " ");
-		const renderedGap = gap - pull;
+	const coreWidth = Math.max(...BRAND_ROWS.map(row => row[layout].length));
+	const pull = pointer?.kind === "charge" ? 1 + Math.floor(pointer.progress * (gap - 1)) : 0;
+	const renderedGap = gap - pull;
+	const orbitMarker = (letter: string) => "·◦•◦".charAt((orbit + "ABCD".indexOf(letter)) % 4);
+	return BRAND_ROWS.map(row => {
+		const logo = `${" ".repeat(pull)}${row.logo.padEnd(WORDMARK_WIDTH)}`;
+		const core = row[layout].replace(/[A-D]/g, orbitMarker).padEnd(coreWidth);
 		return {
 			logo,
 			gap: renderedGap,
@@ -103,24 +78,6 @@ function buildBrandRows(layout: "full" | "medium", orbit: number, pointer: HomeP
 			raw: `${logo}${" ".repeat(renderedGap)}${core}`.trimEnd(),
 		};
 	});
-}
-
-function renderCore(template: SixLines, orbit: number): SixLines {
-	const phase = Math.abs(Math.floor(orbit)) % 4;
-	const marker = (offset: number): string => {
-		switch ((phase + offset) % 4) {
-			case 0: return "·";
-			case 1: return "◦";
-			case 2: return "•";
-			default: return "◦";
-		}
-	};
-	const renderLine = (line: string): string => line
-		.replaceAll("A", marker(0))
-		.replaceAll("B", marker(1))
-		.replaceAll("C", marker(2))
-		.replaceAll("D", marker(3));
-	return [renderLine(template[0]), renderLine(template[1]), renderLine(template[2]), renderLine(template[3]), renderLine(template[4]), renderLine(template[5])];
 }
 
 function styleCore(theme: BrandTheme, core: string): string {

@@ -7,11 +7,11 @@ import { Check } from "typebox/value";
 import { readImageResultSchema, readPdfResultSchema, readTextResultSchema } from "../../../../harness/file-tools/read/types.ts";
 import { formatReadTextContent, readPdfRangeLabel, readTextRangeLabel } from "../../../../harness/file-tools/read/presenter.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
-import type { PartialTextRenderContext, TextRenderContext, ToolReadResult } from "./contracts.ts";
-import { displayToolPath, fallbackTextResult, formatFailureCard, stringArg, textComponent } from "./shared.ts";
+import { fallbackTextResult, textComponent, type TextRenderContext, type ToolResult } from "../../text-result.ts";
+import { displayToolPath, formatFailureCard, stringArg } from "./shared.ts";
 
 const textCard = Type.Object({
-	...Type.Pick(readTextResultSchema, ["path", "segments", "total_lines", "truncated", "continuation"]).properties,
+	...Type.Pick(readTextResultSchema, ["path", "segments", "total_lines", "truncated"]).properties,
 	media_type: Type.Optional(Type.Never()),
 });
 const imageMime = Type.Object({ mime_type: Type.String() });
@@ -27,21 +27,21 @@ const readCard = Type.Union([pdfCard, imageCard, textCard]);
 export function renderReadCall(
 	args: unknown,
 	theme: Pick<Theme, "fg" | "bold">,
-	context: PartialTextRenderContext,
+	context: TextRenderContext,
 ): Text {
 	const text = textComponent(context.lastComponent);
-	text.setText(context.isPartial === false ? "" : formatReadCall(args, theme, context.cwd));
+	text.setText(context.isPartial ? formatReadCall(args, theme, context.cwd) : "");
 	return text;
 }
 
 export function renderReadResult(
-	result: ToolReadResult,
-	options: { expanded: boolean; isPartial: boolean },
+	result: ToolResult,
+	options: { expanded: boolean },
 	theme: Pick<Theme, "fg" | "bold">,
 	context: TextRenderContext,
 ): Text {
 	const text = textComponent(context.lastComponent);
-	text.setText(formatReadResult(result, options.expanded, options.isPartial, theme, context.args, context.cwd));
+	text.setText(formatReadResult(result, options.expanded, theme, context.args, context.cwd));
 	return text;
 }
 
@@ -58,19 +58,16 @@ function formatReadCall(args: unknown, theme: Pick<Theme, "fg" | "bold">, cwd: s
 }
 
 function formatReadResult(
-	result: ToolReadResult,
+	result: ToolResult,
 	expanded: boolean,
-	isPartial: boolean,
 	theme: Pick<Theme, "fg" | "bold">,
 	args: unknown,
 	cwd: string,
 ): string {
-	const details = Check(readCard, result.details) ? result.details : undefined;
-	const target = details?.path ?? readTarget(args, cwd);
-	if (isPartial) return formatToolCard({ tool: "read", status: "running", target, summary: "reading file" }, theme);
-	const failure = formatFailureCard("read", target, result.details, args, expanded, theme);
-	if (failure !== undefined) return failure;
-	if (!details) return fallbackTextResult(result, expanded, theme, 10);
+	const details = result.details;
+	if (!Check(readCard, details)) {
+		return formatFailureCard("read", readTarget(args, cwd), details, args, expanded, theme) ?? fallbackTextResult(result, expanded, theme);
+	}
 	if (details.media_type === undefined) return formatReadTextResult(details, expanded, theme);
 	return details.media_type === "image" ? formatReadImageResult(details, expanded, theme) : formatReadPdfResult(details, expanded, theme);
 }
@@ -131,7 +128,7 @@ function formatReadTextResult(details: Static<typeof textCard>, expanded: boolea
 		summary: joinParts([
 			`lines ${readTextRangeLabel(details)}/${details.total_lines}`,
 			formatChars(details.segments.reduce((sum, segment) => sum + segment.content.length, 0)),
-			details.truncated || details.continuation !== undefined ? "more" : undefined,
+			details.truncated ? "more" : undefined,
 		]),
 	}, theme);
 	if (!expanded) return header;

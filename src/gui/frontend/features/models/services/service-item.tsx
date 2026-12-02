@@ -10,7 +10,7 @@ import { Reveal } from "@/ui/motion/animated.tsx";
 import { ServiceForm } from "./service-form.tsx";
 import { textValue } from "./service-fields.tsx";
 import { ServiceConnectionBadge, type ServiceConnectionState } from "./service-connection-badge.tsx";
-import { useServiceCatalog, type CatalogQuery, type ServiceCatalogState } from "./use-service-catalog.ts";
+import { useServiceCatalog, type CatalogSession, type ServiceCatalogState } from "./use-service-catalog.ts";
 
 function serviceAddress(value: unknown): string {
 	if (typeof value !== "string") return "";
@@ -39,22 +39,19 @@ interface ServiceItemProps {
 	open: boolean;
 	setOpen: (open: boolean) => void;
 	savedConfig: ConfigObject | undefined;
-	sessionId: string | undefined;
-	sessionRevision: number | undefined;
-	sessionReady: boolean;
-	query: CatalogQuery;
+	session: CatalogSession | null;
 	changeDraft: ChangeDraft;
 }
 
-export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, sessionId, sessionRevision, sessionReady, query, changeDraft }: ServiceItemProps) {
+export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, session, changeDraft }: ServiceItemProps) {
 	const connectionDirty = !sameServiceConnection(config, savedConfig);
-	const catalog = useServiceCatalog({ id, sessionId, revision: sessionRevision, savedContent: JSON.stringify(savedConfig ?? null),
-		enabled: !connectionDirty, ready: sessionReady && !disabled, query });
-	const connection: ServiceConnectionState = !sessionId ? { status: "unchecked" } : connectionDirty ? { status: "unsaved" }
+	const catalog = useServiceCatalog({ id, session, savedContent: JSON.stringify(savedConfig ?? null),
+		enabled: !connectionDirty, disabled });
+	const connection: ServiceConnectionState = !session ? { status: "unchecked" } : connectionDirty ? { status: "unsaved" }
 		: catalog.phase === "loading" ? { status: "checking" }
 		: catalog.value?.changes === "connection" ? { status: "reload-required" }
 		: catalog.value?.connection ?? { status: catalog.phase === "failed" ? "check-failed" : "unchecked" };
-	const status = !sessionId ? "选择会话后获取候选模型"
+	const status = !session ? "选择会话后获取候选模型"
 		: connectionDirty ? "请先保存并重载连接配置，再获取候选模型" : catalogMessage(catalog);
 	const name = textValue(config.name) || id;
 	const address = serviceAddress(config.baseUrl);

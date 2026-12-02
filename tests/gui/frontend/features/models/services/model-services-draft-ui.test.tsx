@@ -11,7 +11,7 @@ import { SettingsStateContext, useSettingsCoordinator } from "../../../../../../
 import { SettingsActions } from "../../../../../../src/gui/frontend/forms/settings-controls.tsx";
 import type { ConfigCommand } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
-import type { CatalogQuery } from "../../../../../../src/gui/frontend/features/models/services/use-service-catalog.ts";
+import type { CatalogSession } from "../../../../../../src/gui/frontend/features/models/services/use-service-catalog.ts";
 import type { ModelServiceCatalog } from "../../../../../../src/gui/shared/config/model-services.ts";
 import { deferred } from "../../../../../helpers/async.ts";
 
@@ -33,15 +33,14 @@ const click = async (element: HTMLButtonElement | undefined | null) => {
 	expect(element).toBeTruthy();
 	await act(async () => element?.click());
 };
-const dirty = vi.fn();
 const sessionQuery: Query = async () => { throw new Error("无会话不应查询候选"); };
 function View({ query, send, catalogQuery = sessionQuery, sessionId, revision = 0, ready = !!sessionId }: {
-	query: Query<{ query: "modelServices" }>; send: ConfigCommand; catalogQuery?: CatalogQuery; sessionId?: string; revision?: number; ready?: boolean;
+	query: Query<{ query: "modelServices" }>; send: ConfigCommand; catalogQuery?: CatalogSession["query"]; sessionId?: string; revision?: number; ready?: boolean;
 }) {
-	const state = useSettingsCoordinator(dirty);
+	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext.Provider value={state}>
-		<ModelServicesSettings globalQuery={query} query={catalogQuery} send={send} disabled={false} sessionId={sessionId}
-			sessionRevision={revision} sessionReady={ready} />
+		<ModelServicesSettings globalQuery={query} send={send} disabled={false}
+			session={sessionId ? { query: catalogQuery, snapshot: { sessionId, modelServicesRevision: revision, canSubmit: ready } } : null} />
 		<SettingsActions count={state.dirtyPages.size} saving={state.saving} blocked={state.blocked} disabled={false}
 			error={state.error} status={state.status} save={state.save} discard={state.discard} />
 	</SettingsStateContext.Provider></TooltipProvider>;
@@ -187,7 +186,7 @@ function connectionFixture() {
 	};
 	return {
 		query: vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) }),
-		catalogQuery: vi.fn<CatalogQuery>().mockResolvedValue(value), send: vi.fn<ConfigCommand>().mockResolvedValue(undefined), value,
+		catalogQuery: vi.fn<CatalogSession["query"]>().mockResolvedValue(value), send: vi.fn<ConfigCommand>().mockResolvedValue(undefined), value,
 	};
 }
 

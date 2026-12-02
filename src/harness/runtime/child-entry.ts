@@ -1,15 +1,20 @@
 import { daemonFlag } from "./invocation.ts";
 
-export async function runChildProcess(): Promise<boolean> {
-	if (process.argv[2] === daemonFlag) {
+type ChildRole = "coordinator" | "subagent";
+
+export function childRole(): ChildRole | undefined {
+	if (process.argv[2] === daemonFlag) return "coordinator";
+	if (process.env.PI_SUBAGENT_CHILD === "1") return "subagent";
+}
+
+export async function runChildProcess(role: ChildRole): Promise<void> {
+	if (role === "coordinator") {
 		const endpoint = process.argv[3];
 		if (!endpoint) throw new Error("Discord presence coordinator endpoint is required.");
 		const { runCoordinator } = await import("../discord-presence/coordinator-daemon.ts");
 		await runCoordinator(endpoint);
-		return true;
+		return;
 	}
-	if (process.env.PI_SUBAGENT_CHILD !== "1") return false;
 	const { runPiCli } = await import("./cli.ts");
 	await runPiCli();
-	return true;
 }

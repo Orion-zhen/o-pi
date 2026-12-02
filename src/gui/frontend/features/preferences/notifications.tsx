@@ -13,7 +13,6 @@ export function NotificationSettings() {
 		window.addEventListener(NOTIFICATION_PERMISSION_CHANGED, update);
 		return () => { window.removeEventListener("focus", update); window.removeEventListener(NOTIFICATION_PERMISSION_CHANGED, update); };
 	}, []);
-	if (window.opi) return null;
 	return <SettingsSection title="系统通知">
 		<p>应用在后台时提醒任务完成和审批请求，不展示会话内容。</p>
 		{permission === "default" ? <Button onClick={() => { void requestNotificationPermission().catch((error: unknown) => setError(String(error))); }}>允许浏览器通知</Button>

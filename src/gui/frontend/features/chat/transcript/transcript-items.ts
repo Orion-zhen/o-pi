@@ -16,7 +16,7 @@ export type TranscriptSource = Pick<GuiSnapshot, "models" | "streamingMessage" |
 
 export type TranscriptItem = { key: string; messageIndex: number } & (
 	| { kind: "message"; message: GuiStandaloneMessage }
-	| { kind: "text"; text: string; blockIndex: number; active: boolean;
+	| { kind: "text"; text: string; answer: boolean; blockIndex: number; active: boolean;
 		identity: { model: string; timestamp: number }; metrics: ReturnType<typeof replyMetrics>; speed: number | null }
 	| { kind: "thinking"; text: string; active: boolean }
 	| { kind: "tool"; tool: ToolActivity; pruned: boolean }

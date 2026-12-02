@@ -14,7 +14,7 @@ test("启动目录不存在时显示错误，选择有效目录后退出错误�
 		await expect(page.getByRole("heading", { name: "正在加载" })).toHaveCount(0);
 		if (info.project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
 		await page.getByRole("combobox", { name: "工作区", exact: true }).click();
-		await page.getByRole("button", { name: "打开文件夹…" }).click();
+		await page.getByRole("button", { name: "打开文件夹", exact: true }).click();
 		await page.getByRole("button", { name: "选择此目录" }).click();
 		await expect(page.getByRole("textbox", { name: "消息", exact: true })).toBeEditable();
 		await expect(error).toHaveCount(0);

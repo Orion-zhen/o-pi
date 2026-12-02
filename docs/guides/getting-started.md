@@ -21,7 +21,7 @@ bun run build:tui
 
 将产物放入 PATH 后可直接运行 `opi`。Windows 产物名为 `opi.exe`。
 
-在本地项目目录启动，或[通过 SSH 打开远端项目](ssh-workspace.md)。用 `/login` 配置认证，用 `/model` 选择模型。自定义模型服务见[配置指南](configuration.md)。
+在本地项目目录启动，或[通过 SSH 或 WSL 打开项目](remote-workspaces.md)。用 `/login` 配置认证，用 `/model` 选择模型。自定义模型服务见[配置指南](configuration.md)。
 
 ## Web
 

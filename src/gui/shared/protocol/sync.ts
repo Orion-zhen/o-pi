@@ -20,7 +20,9 @@ export interface GuiPatch {
 	entries?: Tail<GuiSnapshot["entries"][number]> | undefined;
 	streamingMessage?: StreamingPatch | undefined;
 }
-export type GuiWireEvent = Exclude<GuiEvent, { type: "stream" | "notification" }> | GuiPatch
+export type GuiHandshake = { type: "client"; id: string; serverId: string };
+export type GuiFrameEvent = Exclude<GuiEvent, { type: "notification" }> | GuiHandshake;
+export type GuiWireEvent = GuiFrameEvent | GuiPatch
 	| { type: "sessionsPatch"; value: ListPatch<GuiSessionInfo> }
 	| { type: "workspacesPatch"; value: ListPatch<GuiWorkspaceInfo> };
 export interface GuiFrame { kind: "frame"; id: number; events: GuiWireEvent[] }
@@ -74,14 +76,15 @@ export function applyPatch(snapshot: GuiSnapshot, patch: GuiPatch): GuiSnapshot 
 	let streamingMessage = snapshot.streamingMessage;
 	const change = patch.streamingMessage;
 	if (change?.kind === "replace") streamingMessage = change.value;
-	else if (change?.kind === "content" && streamingMessage?.role === "assistant") {
+	else if (change?.kind === "content") {
+		if (streamingMessage?.role !== "assistant") throw new Error("流式内容增量缺少模型消息基线。");
 		const content = streamingMessage.content.slice(0, change.length);
 		for (const block of change.blocks) {
 			if ("value" in block) content[block.index] = block.value;
 			else {
 				const old = content[block.index];
-				if (block.field === "text" && old?.type === "text") content[block.index] = { ...old, text: old.text + block.delta };
-				if (block.field === "thinking" && old?.type === "thinking") content[block.index] = { ...old, thinking: old.thinking + block.delta };
+				if (old?.type !== block.field) throw new Error(`流式增量与基线不符：块 ${block.index} 应为 ${block.field}。`);
+				content[block.index] = old.type === "text" ? { ...old, text: old.text + block.delta } : { ...old, thinking: old.thinking + block.delta };
 			}
 		}
 		streamingMessage = { ...streamingMessage, ...change.metadata, content };
@@ -96,7 +99,7 @@ export class GuiReceiver {
 	private snapshot: GuiSnapshot | null = null;
 	private sessions: GuiSessionInfo[] | undefined;
 	private workspaces: GuiWorkspaceInfo[] | undefined;
-	accept(event: GuiWireEvent): Exclude<GuiEvent, { type: "stream" }> {
+	accept(event: GuiWireEvent): GuiFrameEvent {
 		if (event.type === "sessions") this.sessions = event.value;
 		if (event.type === "workspaces") this.workspaces = event.value;
 		if (event.type === "sessionsPatch") {

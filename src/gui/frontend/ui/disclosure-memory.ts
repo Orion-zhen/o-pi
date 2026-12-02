@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 
 export class DisclosureMemory {
-	private values: Map<string, boolean | null>;
+	private values = new Map<string, boolean | null>();
 	private listeners = new Set<() => void>();
-	constructor(entries?: Iterable<readonly [string, boolean | null]>) { this.values = new Map(entries); }
 	get(key: string) { return this.values.get(key); }
 	subscribe(key: string, initial: boolean | null, listener: () => void) {
 		if (!this.values.has(key)) this.values.set(key, initial);

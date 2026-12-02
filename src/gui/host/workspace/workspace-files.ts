@@ -74,5 +74,6 @@ export async function previewWorkspaceFile(cwd: Worktree, name: string, signal: 
 		if (result?.[0]) diffs.push({ title: "已暂存", text: result[0] });
 		if (result?.[1]) diffs.push({ title: "未暂存", text: result[1] });
 	}
+	signal.throwIfAborted();
 	return { path: name, content, diffs, ...(diffError !== undefined && { diffError }) };
 }

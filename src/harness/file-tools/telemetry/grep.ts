@@ -6,7 +6,7 @@ import { failureFields, failureScopeFields, projectFileInput } from "./common.ts
 
 export const grepTelemetry = {
 	input: projectFileInput<GrepParams>(["query", "mode", "path", "glob"], "path", { pathList: true }),
-	result(_params, details) {
+	result(details) {
 		if (isFailed(details)) {
 			return { fields: { ...failureFields(details), ...failureScopeFields(details) } };
 		}

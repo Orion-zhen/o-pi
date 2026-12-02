@@ -45,7 +45,7 @@ describe("桌面异常诊断", () => {
 	it("渲染进程退出由主进程显示原因和日志位置，复制不重启窗口或后端", async () => {
 		vi.mocked(dialog.showMessageBox).mockClear();
 		vi.mocked(clipboard.writeText).mockClear();
-		const log = new DesktopDiagnostics(path.join(temp.path, "gui-timing.jsonl"));
+		const log = new DesktopDiagnostics(path.join(temp.path, "gui-timing.jsonl"), false);
 		const window = new BrowserWindow();
 		installDesktopFaults(window, log);
 		window.webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 9 });
@@ -58,7 +58,7 @@ describe("桌面异常诊断", () => {
 	it("日志写入失败如实返回，不声称诊断已经保存", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			const log = new DesktopDiagnostics(temp.path);
+			const log = new DesktopDiagnostics(temp.path, false);
 			const receipt = await log.error(fault, "test-environment");
 			expect(receipt.saved).toBe(false);
 			await log.close();

@@ -32,7 +32,7 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 	const fetch = vi.fn();
 	vi.stubGlobal("fetch", fetch);
 	const status = vi.fn();
-	const connection = connectGui(status);
+	const connection = connectGui(status, vi.fn());
 	const first = sockets[0];
 	if (!first) throw new Error("缺少 WebSocket");
 	try {

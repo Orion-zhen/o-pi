@@ -3,8 +3,7 @@ import type { BackendClient } from "../backend/client.ts";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
 
 export function installDesktopShutdown(window: BrowserWindow, client: BackendClient, diagnostics: DesktopDiagnostics): void {
-	let closing: Promise<void> | undefined;
-	let finished = false;
+	let state: "idle" | "closing" | "finished" = "idle";
 
 	async function close(): Promise<void> {
 		const active = await client.activeSessions();
@@ -18,22 +17,25 @@ export function installDesktopShutdown(window: BrowserWindow, client: BackendCli
 				cancelId: 0,
 				noLink: true,
 			});
-			if (response !== 1) return;
+			if (response !== 1) { state = "idle"; return; }
 		}
 		await client.stop();
 		await diagnostics.close();
-		finished = true;
+		state = "finished";
 		app.quit();
 	}
 	function requestClose(event: Event): void {
-		if (finished) return;
+		if (state === "finished") return;
 		event.preventDefault();
-		closing ??= close().catch((error: unknown) => {
+		if (state === "closing") return;
+		state = "closing";
+		void close().catch((error: unknown) => {
+			state = "idle";
 			dialog.showErrorBox("退出失败", error instanceof Error ? error.message : String(error));
-		}).finally(() => { closing = undefined; });
+		});
 	}
 	window.on("close", requestClose);
 	app.on("before-quit", requestClose);
 	// 后端已停止时，不再让未保存设置的 beforeunload 留下失效窗口。
-	window.webContents.on("will-prevent-unload", (event) => { if (finished) event.preventDefault(); });
+	window.webContents.on("will-prevent-unload", (event) => { if (state === "finished") event.preventDefault(); });
 }

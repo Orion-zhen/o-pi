@@ -1,11 +1,11 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Key, matchesKey, truncateToWidth, type Component, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
+import { Key, matchesKey, truncateToWidth, type OverlayOptions, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 const BORDER_ROWS = 2;
 const HORIZONTAL_FRAME_WIDTH = 4;
 
 export function borderedPanelContentWidth(width: number): number {
-	return Math.max(0, width - HORIZONTAL_FRAME_WIDTH);
+	return width - HORIZONTAL_FRAME_WIDTH;
 }
 
 /** 使用 TUI 通用圆角边框渲染面板。 */
@@ -40,44 +40,41 @@ export class ScrollPosition {
 	}
 }
 
-/** 只读行查看器共用的键盘、滚动和边框行为。 */
-export abstract class BorderedScrollViewer implements Component {
-	private scroll = new ScrollPosition();
+interface ScrollViewerLayout {
+	bodyRowsRatio: number;
+	fillBody: boolean;
+	overlayOptions: OverlayOptions;
+}
 
-	protected constructor(
-		private readonly theme: Pick<Theme, "fg">,
-		private readonly getRows: () => number,
-		private readonly done: () => void,
-		private readonly bodyRowsRatio: number,
-		private readonly fillBody: boolean,
-	) {}
-
-	handleInput(data: string): void {
-		this.scroll.handleInput(data, this.getBodyHeight(), this.done);
-	}
-
-	render(width: number): string[] {
-		if (width < 1) return [];
-		if (width < HORIZONTAL_FRAME_WIDTH) return this.renderBody(width);
-		return renderBorderedPanel(this.renderBody(borderedPanelContentWidth(width)), width, this.theme);
-	}
-
-	invalidate(): void {}
-
-	protected abstract renderLines(width: number): string[];
-
-	private renderBody(width: number): string[] {
-		const widthLimit = Math.max(1, width);
-		const lines = this.renderLines(width).flatMap((line) => wrapTextWithAnsi(line, widthLimit));
-		const bodyHeight = this.getBodyHeight();
-		this.scroll.clamp(lines.length, bodyHeight);
-		const visibleCount = this.fillBody ? bodyHeight : Math.min(lines.length, bodyHeight);
-		const visible = lines.slice(this.scroll.top, this.scroll.top + visibleCount);
-		while (visible.length < visibleCount) visible.push("");
-		return visible.map((line, index) => (index === 0 ? this.theme.fg("accent", line) : line));
-	}
-
-	private getBodyHeight(): number {
-		return Math.max(1, Math.floor(this.getRows() * this.bodyRowsRatio) - BORDER_ROWS);
-	}
+export function openScrollViewer(
+	ui: Pick<ExtensionUIContext, "custom">,
+	layout: ScrollViewerLayout,
+	renderLines: (width: number, theme: Theme) => string[],
+): Promise<void> {
+	return ui.custom<void>((tui, theme, _keys, done) => {
+		const scroll = new ScrollPosition();
+		let cached: { width: number; lines: string[] } | undefined;
+		const bodyHeight = () => Math.max(1, Math.floor(tui.terminal.rows * layout.bodyRowsRatio) - BORDER_ROWS);
+		return {
+			handleInput: data => scroll.handleInput(data, bodyHeight(), done),
+			invalidate() { cached = undefined; },
+			render(width) {
+				const framed = width >= HORIZONTAL_FRAME_WIDTH;
+				const contentWidth = Math.max(1, framed ? borderedPanelContentWidth(width) : width);
+				if (cached?.width !== contentWidth) {
+					const lines = renderLines(contentWidth, theme).flatMap(line => wrapTextWithAnsi(line, contentWidth));
+					cached = { width: contentWidth, lines };
+				}
+				const { lines } = cached;
+				const height = bodyHeight();
+				scroll.clamp(lines.length, height);
+				const visible = lines.slice(scroll.top, scroll.top + height);
+				if (layout.fillBody) {
+					while (visible.length < height) visible.push("");
+				}
+				const body = visible.map((line, index) => index === 0 ? theme.fg("accent", line) : line);
+				return framed ? renderBorderedPanel(body, width, theme) : body.map(line => truncateToWidth(line, width, ""));
+			},
+		};
+	}, { overlay: true, overlayOptions: layout.overlayOptions });
 }

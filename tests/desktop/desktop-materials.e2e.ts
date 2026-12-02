@@ -1,14 +1,9 @@
-import { writeFile } from "node:fs/promises";
-import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { test, expect } from "./desktop-fixture.ts";
 import { selectSetting } from "../gui/helpers/settings-steps.ts";
-import { readGuiDefaults } from "../../src/gui/host/config/preferences.ts";
 import { GUI_BACKGROUNDS } from "../../src/gui/shared/theme.ts";
 
-test("原生窗口透明度不被重复叠加，关闭桌面透明后仍保留页面材质", async ({ gui: { app, page }, workspace: { agentDir } }) => {
-	const defaults = readGuiDefaults().materials;
-	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), "{}\n");
+test("原生窗口透明度不被重复叠加，关闭桌面透明后仍保留页面材质", async ({ gui: { app, page } }) => {
 	await page.emulateMedia({ colorScheme: "light" });
 	await page.getByRole("button", { name: "设置", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "设置", exact: true });
@@ -20,10 +15,11 @@ test("原生窗口透明度不被重复叠加，关闭桌面透明后仍保留�
 	await save.click();
 	await expect(save).toBeDisabled();
 	await settings.getByRole("button", { name: "关闭面板", exact: true }).click();
-	await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCount(0);
-	await expect(page.locator("html")).toHaveAttribute("data-desktop-transparency-supported", /true|false/);
-	if (process.platform === "linux") {
+	await expect(page.locator(".modal-layer")).toHaveCount(0);
+	if (process.platform === "darwin" || process.platform === "linux") {
 		await expect(page.locator(".app")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	}
+	if (process.platform === "linux") {
 		const image = await loadImage(await page.screenshot());
 		const context = createCanvas(image.width, image.height).getContext("2d");
 		context.drawImage(image, 0, 0);
@@ -36,10 +32,10 @@ test("原生窗口透明度不被重复叠加，关闭桌面透明后仍保留�
 		}
 	}
 	await page.getByRole("button", { name: "设置", exact: true }).click();
-	await settings.getByRole("switch", { name: "桌面背景透明", exact: true }).click();
+	await settings.getByRole("switch", { name: "桌面背景透明", exact: true }).uncheck();
 	await save.click();
 	await expect(save).toBeDisabled();
 	await expect(page.locator(".app")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-	expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getBackgroundColor().toUpperCase())).toBe(GUI_BACKGROUNDS.light);
-	await expect(page.locator(".sidebar")).toHaveCSS("backdrop-filter", `blur(${defaults.sidebar.blur}px) saturate(${defaults.sidebar.saturation / 100})`);
+	await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getBackgroundColor().toUpperCase())).toBe(GUI_BACKGROUNDS.light);
+	await expect(page.locator(".sidebar")).not.toHaveCSS("backdrop-filter", "none");
 });

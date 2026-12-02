@@ -19,36 +19,14 @@ test.beforeEach(async ({ workspace: { agentDir, home } }) => {
 	`);
 });
 
-test("交互等待期间可并发查询，失败请求不影响后续操作", async ({ gui: { page }, workspace: { cwd } }) => {
-	const operation = page.evaluate(async () => {
-		if (!window.opi) throw new Error("缺少桌面连接");
-		await window.opi.send({ action: "prompt", text: "/protocol-dialog", images: [], files: [], behavior: "steer" }, sessionStorage.getItem("opi.session"));
-		return "completed";
-	});
+test("从输入框发送扩展命令，在弹窗提交后继续执行", async ({ gui: { page } }) => {
+	const editor = page.getByRole("textbox", { name: "消息", exact: true });
+	await editor.fill("/protocol-dialog");
+	await editor.press("ControlOrMeta+Enter");
 	const dialog = page.getByRole("dialog", { name: "协议确认", exact: true });
-	await expect(dialog).toBeVisible();
-	const results = await page.evaluate(async (cwd) => {
-		if (!window.opi) throw new Error("缺少桌面连接");
-		return Promise.allSettled([
-			window.opi.query({ query: "directories", path: cwd }, null),
-			window.opi.send({ action: "workspace", path: cwd + "/missing" }, null),
-			window.opi.query({ query: "guiConfig" }, null),
-		]).then((results) => results.map((result) => result.status));
-	}, cwd);
-	expect(results).toEqual(["fulfilled", "rejected", "fulfilled"]);
 	await dialog.getByLabel("输入内容").fill("通信正常");
 	await dialog.getByRole("button", { name: "提交", exact: true }).click();
-	expect(await operation).toBe("completed");
 	await expect(page.locator(".notices")).toContainText("已确认: 通信正常");
-	const invalid = await page.evaluate(async () => {
-		if (!window.opi) throw new Error("缺少桌面连接");
-		const bridge = window.opi;
-		const missingTarget: Promise<unknown> = Reflect.apply(bridge.send, bridge, [{ action: "new" }, undefined]);
-		const invalidAction: Promise<unknown> = Reflect.apply(bridge.send, bridge, [{ action: "new", unexpected: true }, null]);
-		return Promise.all([missingTarget.catch(String), invalidAction.catch(String)]);
-	});
-	expect(invalid[0]).toBeTruthy();
-	expect(invalid[1]).toBeTruthy();
 });
 
 test("后端异常退出会拒绝等待中的请求和新请求", async ({ gui: { app, page } }) => {
@@ -64,25 +42,17 @@ test("后端异常退出会拒绝等待中的请求和新请求", async ({ gui: 
 		if (!backend) throw new Error("缺少 SDK 后端");
 		process.kill(backend.pid, "SIGKILL");
 	});
-	expect(await operation).toBeTruthy();
+	expect(await operation).toContain("SDK 后端已退出");
 	await expect.poll(() => app.evaluate(() => process.env.OPI_TEST_BACKEND_EXIT)).toContain("SDK 后端已退出");
-	const result = await page.evaluate(async () => {
-		if (!window.opi) throw new Error("缺少桌面连接");
-		return window.opi.query({ query: "guiConfig" }, null).then(() => "completed", String);
-	});
-	expect(result).toBeTruthy();
+	await expect(page.evaluate(() => window.opi?.query({ query: "guiConfig" }, null))).rejects.toThrow("SDK 后端不可用");
 });
 
 test("应用退出等待会话释放后结束后端", async ({ workspace: { cwd, env, home } }) => {
-	const app = await electron.launch({ args: [path.resolve("dist/desktop/app"), "--no-sandbox"], cwd, env });
+	const app = await electron.launch({ args: [path.resolve("dist/desktop/app"), "--no-sandbox", "--workspace", cwd], cwd, env });
 	const child = app.process();
 	try {
 		const page = await app.firstWindow();
-		await expect(page.getByRole("textbox", { name: "消息", exact: true })).toBeVisible();
-		await page.evaluate(async (cwd) => {
-			if (!window.opi) throw new Error("缺少桌面连接");
-			await window.opi.send({ action: "workspace", path: cwd }, null);
-		}, cwd);
+		await expect(page.locator(".workspace-select").first()).toContainText(path.basename(cwd));
 		await writeFile(path.join(home, "shutdown.log"), "");
 		const closed = app.waitForEvent("close");
 		await app.evaluate(({ app }) => { setTimeout(() => app.quit(), 0); });

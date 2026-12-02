@@ -4,11 +4,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { compile } from "@earendil-works/pi-schema";
-import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { buildExecutionEnvironment } from "../../../src/harness/shell-tools/runtime/environment.ts";
 import { shellOutputDirectory } from "../../../src/harness/storage/paths.ts";
-import { renderShellCall } from "../../../src/tui/chat/shell-tools/renderer.ts";
 import { loadShellToolsConfig } from "../../../src/harness/shell-tools/runtime/config.ts";
 import { loadedSkill, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
@@ -55,45 +53,6 @@ describe("bash tool execution", () => {
 
 		expect(nested.content[0]?.text).toContain(`${sub}\n`);
 		expect(fallback.content[0]?.text).toContain(`${workspace}\n`);
-	});
-
-	it("折叠与展开切换时复用组件，并保留可见命令", () => {
-		const theme = {
-			fg(_color: string, text: string) { return text; },
-			bold(text: string) { return text; },
-		};
-		const state = {};
-		const firstCommand = Array.from({ length: 8 }, (_, index) => `command ${index + 1}`).join("\n");
-		const collapsed = renderShellCall(
-			{ command: firstCommand },
-			theme,
-			{ expanded: false, executionStarted: true, lastComponent: undefined, state },
-		);
-		const collapsedLines = collapsed.render(12);
-		const collapsedOutput = collapsedLines.join("\n");
-		expect(collapsedLines.every((line) => visibleWidth(line) <= 12)).toBe(true);
-		expect(collapsedOutput).toContain("command 8");
-		expect(collapsedOutput).not.toContain("command 1");
-		expect(state).toHaveProperty("startedAt");
-
-		const updated = renderShellCall(
-			{ command: `${firstCommand}\ncommand 9` },
-			theme,
-			{ expanded: false, executionStarted: true, lastComponent: collapsed, state },
-		);
-		expect(updated).toBe(collapsed);
-		expect(updated.render(12).join("\n")).toContain("command 9");
-
-		const expanded = renderShellCall(
-			{ command: `${firstCommand}\ncommand 9` },
-			theme,
-			{ expanded: true, executionStarted: true, lastComponent: updated, state },
-		);
-		const expandedLines = expanded.render(12);
-		const expandedOutput = expandedLines.join("\n");
-		expect(expandedLines.every((line) => visibleWidth(line) <= 12)).toBe(true);
-		expect(expandedOutput).toContain("command 1");
-		expect(expandedOutput).toContain("command 9");
 	});
 
 	it.skipIf(process.platform !== "win32")("Windows PATH 大小写保持单一环境变量并保留原路径", async () => {

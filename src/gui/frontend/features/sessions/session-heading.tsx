@@ -13,9 +13,9 @@ export function SessionHeading({ name, titleGeneration, send }: Pick<GuiSnapshot
 	return <div className="session-heading">
 		{editing ? <SessionNameInput name={name} finish={(value) => {
 			setEditing(false);
-			if (value && value !== name) void send({ action: "rename", name: value }).catch(notifyError);
+			if (value !== name) void send({ action: "rename", name: value }).catch(notifyError);
 		}} /> : <Hint content="重命名"><button type="button" className="session-name" onClick={() => setEditing(true)}>
-			<SessionTitle title={name || "新会话"} state={titleGeneration} />
+			<SessionTitle title={name} state={titleGeneration} />
 		</button></Hint>}
 	</div>;
 }

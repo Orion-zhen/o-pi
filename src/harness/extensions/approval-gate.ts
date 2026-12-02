@@ -31,7 +31,7 @@ export interface ApprovalWorkspace {
 
 type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onApproved?: ((askpass?: Askpass) => void) | undefined } | { error: string };
 
-export type ApprovalPresentationArgs = [...Parameters<ApprovalInteraction>, sudoToolCallId?: string];
+export type ApprovalPresentationArgs = [...Required<Parameters<ApprovalInteraction>>, sudoToolCallId?: string];
 export type ApprovalPresenter = Presenter<(
 	ui: ExtensionUIContext, ...args: ApprovalPresentationArgs
 ) => Promise<ApprovalAnswer>>;

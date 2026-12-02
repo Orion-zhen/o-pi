@@ -1,11 +1,9 @@
-import { outputPreview } from "../../../../shared/messages/output.ts";
+import { summarizeActivity } from "./activity-summary.ts";
 import { replyMetrics } from "../messages/metrics.ts";
 import { getAssistantPerformance } from "../../../../../harness/message-performance/types.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { isTranscriptBoundary, type TranscriptItem, type TranscriptSource } from "./transcript-items.ts";
 import type { ToolState } from "../../../../shared/messages/types.ts";
-
-const noPrunedToolCallIds: ReadonlySet<string> = new Set();
 
 export type ReplyState = "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
 export interface TranscriptReply {
@@ -18,8 +16,8 @@ export interface TranscriptReply {
 	retrying: boolean;
 	compacting: boolean;
 	items: TranscriptItem[];
-	process: TranscriptItem[];
-	answer: Extract<TranscriptItem, { kind: "text" }>[];
+	process: ReturnType<typeof summarizeActivity>;
+	lastAnswer: Extract<TranscriptItem, { kind: "text" }> | undefined;
 	error: string | undefined;
 }
 export type TranscriptRow = Extract<TranscriptItem, { kind: "message" }> | TranscriptReply;
@@ -34,7 +32,7 @@ interface ReplyDraft {
 }
 
 /** 每条用户消息开启一组，直接按消息顺序投影。工具结果按调用 ID 关联。 */
-export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: ReadonlySet<string> = noPrunedToolCallIds, offset = 0): TranscriptRow[] {
+export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: ReadonlySet<string>, offset = 0): TranscriptRow[] {
 	const messages = source.streamingMessage ? [...source.messages, source.streamingMessage] : source.messages;
 	const lastAssistant = messages.findLastIndex((message) => message.role === "assistant");
 	const results = new Map(messages.flatMap((message) => message.role === "toolResult" ? [[message.toolCallId, message] as const] : []));
@@ -54,7 +52,7 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 		const event = live.get(id);
 		const output = result?.output ?? event?.output;
 		const completion = result ?? event?.completion;
-		const aborted = outputPreview(output)?.aborted;
+		const aborted = output?.preview.aborted;
 		const nestedCalls = result?.nestedCalls ?? event?.nestedCalls;
 		const state = completion
 			? aborted ? "stopped" : completion.isError ? "failed" : "completed"
@@ -110,7 +108,7 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 						key: blockKey, messageIndex, kind: "thinking", text: block.thinking,
 						active: streaming && blockIndex === message.content.length - 1,
 					});
-				} else if (block.text.trim()) reply.items.push({ key: blockKey, messageIndex, blockIndex, kind: "text", text: block.text,
+				} else if (block.text.trim()) reply.items.push({ key: blockKey, messageIndex, blockIndex, kind: "text", text: block.text, answer: false,
 					active: streaming, identity, metrics,
 					speed: bodyTps?.[blockIndex] ?? null });
 			});
@@ -134,26 +132,31 @@ function finishReply(draft: ReplyDraft, source: TranscriptSource, active: boolea
 	const message = last?.message;
 	const retrying = active && source.retrying;
 	const selection = message && !retrying ? answerBlocks(message) : new Set<number>();
-	const answer = draft.items.filter((item): item is Extract<TranscriptItem, { kind: "text" }> =>
-		item.kind === "text" && item.messageIndex === last?.index && selection.has(item.blockIndex));
-	const answerKeys = new Set(answer.map((item) => item.key));
 	const error = !active ? message?.errorMessage : undefined;
 	const items = draft.items.filter((item) => !(error && item.kind === "error" && item.messageIndex === last?.index));
-	const process = items.filter((item) => !answerKeys.has(item.key));
+	let lastAnswer: TranscriptReply["lastAnswer"];
+	for (const item of items) {
+		if (item.kind === "text" && item.messageIndex === last?.index && selection.has(item.blockIndex)) {
+			item.answer = true;
+			lastAnswer = item;
+		}
+	}
 	// 接续只描述消息间的关系，不把截断、缺失结果或中止的工具阶段当成正常结束。
 	const continued = draft.followedByUser && !error
 		&& (message?.stopReason === "stop" || message?.stopReason === "toolUse" || message?.stopReason === "deferred")
 		&& message.content.length > 0
-		&& process.every((item) => item.kind !== "tool" || item.messageIndex !== last?.index
+		&& items.every((item) => item.kind !== "tool" || item.messageIndex !== last?.index
 			|| item.tool.state === "completed" || item.tool.state === "failed");
 	const state: ReplyState = active ? "running"
 		: message?.stopReason === "aborted" ? "stopped"
 		: message?.stopReason === "error" ? "failed"
-		: message?.stopReason === "stop" && answer.length > 0 ? "completed"
+		: message?.stopReason === "stop" && lastAnswer ? "completed"
 		: continued ? "continued" : "incomplete";
 	const lastAssistant = last ? { index: last.index, ...last.identity } : undefined;
 	const metrics = replyMetrics(draft.assistants);
-	return { kind: "reply", lastAssistant, metrics, key: draft.key, messageIndices: draft.messageIndices, state, retrying, compacting: active && source.compacting, items, process, answer, error };
+	return { kind: "reply", lastAssistant, metrics, key: draft.key, messageIndices: draft.messageIndices, state, retrying, compacting: active && source.compacting, items, lastAnswer, error,
+		process: summarizeActivity(items),
+	};
 }
 
 function answerBlocks(message: AssistantMessage): Set<number> {

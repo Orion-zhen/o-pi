@@ -52,27 +52,24 @@ describe("文件列表图标", () => {
 });
 
 describe("外部工具内容", () => {
-	it.each([
-		["subagent", { mode: "parallel", tasks: [{}], results: [null], warnings: [] }],
-		["subagent", { ...agentDetails, results: [{ status: "running", events: [null] }] }],
-		["websearch", { ...searchDetails, results: [null] }],
-		["webfetch", { ...fetchDetails, range: { kind: "find", matches: 1 } }],
-		["ls", { entries: [null], truncated: false }],
-		["find", { matches: [{ path: null }] }],
-		["grep", { regions: [{ path: "a", display_lines: [null] }] }],
-	])("%s 的不可识别详情保留原文，不进入富展示", (name, details) => {
-		const doc = render(name, details, "completed", [{ type: "text", text: "原始结果仍可查看" }]);
-		expect(doc.querySelector(".subagent-progress, .web-results, .web-fetch-result, .path-list, .search-results")).toBeNull();
-		expect(doc.querySelector("pre")?.textContent).toBe("原始结果仍可查看");
+	it("历史 read 结果没有结构化详情时仍显示文件正文", () => {
+		const text = "export const answer = 42;";
+		const doc = render("read", undefined, "completed", [{ type: "text", text }]);
+		expect(doc.querySelector("pre")?.textContent).toBe(text);
 	});
 	it("搜索结果允许网页链接，但标题不能注入 HTML，危险协议不可点击", () => {
-		const doc = render("websearch", { ...searchDetails, results: [
+		const doc = render("websearch", { status: "success", results: [
 			...searchDetails.results,
 			{ rank: 3, title: "<script>alert(1)</script>", url: "javascript:alert(1)" },
 		] });
 		expect(doc.querySelector('a[href="https://react.dev/learn?source=search"]')).not.toBeNull();
 		expect(doc.querySelector("script")).toBeNull();
 		expect(doc.querySelector('a[href^="javascript:"]')).toBeNull();
+	});
+
+	it("网页查找只按片段数展示，不依赖片段坐标", () => {
+		const doc = render("webfetch", { ...fetchDetails, range: { kind: "find", matches: 3, passages: [{}, {}] } });
+		expect(doc.querySelector(".web-fetch-result .tool-note")?.textContent).toContain("3 处匹配 · 2 个片段");
 	});
 
 	it("网页 Markdown 不自动加载远程图片，源码预览不作为 HTML 执行", () => {
@@ -91,6 +88,7 @@ describe("子代理结束状态", () => {
 		] }, "running");
 		expect(doc.querySelector(".subagent-current")?.textContent?.length).toBeLessThanOrEqual(2048);
 		expect(doc.querySelector(".subagent-task-body, .subagent-events")).toBeNull();
+		expect([...doc.querySelectorAll(".subagent-task")].map((task) => task.getAttribute("data-state"))).toEqual(["completed", "pending", "pending"]);
 	});
 
 	it("串行失败保留错误和部分结果，后续任务标为未执行", () => {

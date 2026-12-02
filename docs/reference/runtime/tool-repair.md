@@ -1,52 +1,23 @@
 # 工具参数修复
 
-参数修复在工具定义的 `prepareArguments()` 中运行，先于 SDK schema 校验和执行。
+工具的 `prepareArguments()` 在 SDK 规范化和校验参数之前运行。参数已经符合 schema 时，修复层直接返回原值。例如 `read({ path: "@a.ts" })` 会保留文件名开头的 `@`，而单字符串 `read("@a.ts")` 会修复为 `{ path: "a.ts" }`。
 
-## 流程
+## 修复规则
 
-```text
-原始参数
--> 已符合 schema 则跳过修复，否则执行定向结构修复
--> SDK 规范化
--> SDK schema 校验与执行
-```
+- `ls`、`read`、`find`、`grep`、`websearch`、`webfetch` 和 shell 工具可将单字符串放入各自的 `path`、`query`、`url` 或 `command` 字段。
+- `edit.edits` 和 `subagent.tasks` 接受 JSON 数组字符串，也可将单个对象转成一项数组。
+- `write` 将 `text` 或 `contents` 迁移到 `content`。`edit` 将根字段或 `edits` 元素中的 `oldText`、`newText` 迁移到 `old`、`new`。没有 `edits` 且根字段 `old`、`new` 均为字符串时，将两者组装成一项替换。已有正式字段优先，正文和替换文本保持原值。
+- 只有进入修复流程时才移除文件工具路径或 `subagent.tasks[].cwd` 开头的一个 `@`。单独的 `@` 保持不变。
+- 对禁止额外字段的对象，修复层递归清除未知字段。某个对象缺少必填字段时，保留该对象及其子项的未知字段，由 SDK 校验。
 
-参数已经合法时直接返回，避免改写合法路径或正文。修复层不判断最终合法性，也不回退修复结果。数值转换、可选字段的 null 清理和最终校验由 SDK 统一处理。
+### 搜索路径
 
-## 规则
+`find` 和 `grep` 先尝试将 `path` 解析为 JSON 数组。如果它仍是字符串，再按逗号、空白或换行拆分。单引号和双引号保护路径内的分隔符。引号内的反斜杠只能转义当前引号或另一个反斜杠。
 
-从 schema 推导的修复包括 JSON 数组字符串转数组，以及对象数组字段的单对象包装。
-
-工具可增加少量提示：
-
-| 提示 | 用途 |
-| --- | --- |
-| `singleStringField` | 将单字符串放入指定字段 |
-| `pathFields` | 清理路径开头的 `@` |
-| `pathListFields` | 将搜索路径字符串转换为数组 |
-| `aliases`、`nestedAliases` | 根字段与嵌套字段别名 |
-| `objectArrayFromFields` | 将根字段组合为对象数组 |
-
-路径列表最多 32 项，支持逗号、空白和换行分隔，单引号与双引号保护路径中的空白和逗号。解析失败或超限时保留原参数。
-
-例如：
-
-```json
-{ "path": "a.ts", "oldText": "x", "newText": "y" }
-```
-
-可修复为：
-
-```json
-{ "path": "a.ts", "edits": [{ "old": "x", "new": "y" }] }
-```
-
-文件正文、替换文本、命令和查询保持原值，修复只处理已声明的结构与别名。
+拆分最多接受 32 项，在去重前计数。逗号产生空项、路径为空、引号未闭合或超限时，保留整个字符串交给 SDK。**放弃拆分不等于拒绝调用**：例如 SDK 可以把 `"a,,b"` 规范化为 `["a,,b"]`。成功拆分后去除路径前缀并按首次出现的顺序去重。
 
 ## 注册与遥测
 
-`src/harness/extensions/index.ts` 在同一个 factory 内创建工具和遥测服务。`src/harness/extensions/register-tool.ts` 直接绑定服务，为工具组合严格采样、修复和遥测，不使用注册广播或就绪握手。默认采样为 `constrainedSampling: { type: "json_schema", strict: "prefer" }`，工具可覆盖。
+`src/harness/extensions/register-tool.ts` 为工具绑定修复规则和遥测。默认采样为 `constrainedSampling: { type: "json_schema", strict: "prefer" }`，工具可覆盖。修复预检查使用 `pi-schema` 的 `compile().check()`，不转换类型。数值转换、可选字段的 `null` 清理和最终校验由 SDK 处理。
 
-修复观察器只报告是否改写、操作和路径列表数量摘要。`accepted` 表示未做扩展修复，`repaired` 表示执行了扩展修复，均不表示已通过 SDK 校验。原始参数不由修复层落盘。工具执行计时沿用 SDK。
-
-实现位于 `src/harness/tool-repair/`：`repair.ts` 编排流程，`specs.ts` 推导规则，`types.ts` 定义提示与观察事件。预检查使用 `pi-schema` 的 `compile().check()`，仅用于跳过已合法参数的修复，不启用类型转换。工具声明保留 SDK 扩展接口要求的 TypeBox schema。
+`accepted` 表示修复层未改写参数，`repaired` 表示执行了修复。两者都不表示参数已通过 SDK 校验。遥测报告修复操作。拆分搜索路径字符串时，还记录引号外实际使用的分隔符和去除前缀、去重后的路径数。例如 `"src src"` 记为 `scalar_to_array`，`"@src src"` 记为 `split_path_list`，因为去前缀前有两个不同路径。两者的分隔符都是空白，最终路径数都是 1。修复层不将原始参数落盘，遥测失败不阻断工具调用。

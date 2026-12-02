@@ -2,7 +2,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSessionSearch } from "../../../../../src/gui/frontend/features/sessions/use-session-search.ts";
 import { SearchExcerptText } from "../../../../../src/gui/frontend/features/sessions/search-excerpt.tsx";
-import type { GuiConnection } from "../../../../../src/gui/shared/protocol/connection.ts";
+import type { GlobalSend } from "../../../../../src/gui/frontend/connection/connection.ts";
 import type { GlobalQuery, Query } from "../../../../../src/gui/shared/protocol/queries.ts";
 import type { SessionSearchPage } from "../../../../../src/gui/shared/session-search.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
@@ -12,11 +12,11 @@ const render = useReactFixture();
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 const query = vi.fn<Query<GlobalQuery>>();
-const send = vi.fn<GuiConnection["send"]>();
+const send = vi.fn<GlobalSend>();
 const report = vi.fn();
 beforeEach(() => { query.mockReset(); send.mockReset().mockResolvedValue(undefined); report.mockReset(); });
 function View({ cwd = "/project", connected = true }: { cwd?: string; connected?: boolean }) {
-	const search = useSessionSearch(cwd, connected, query as Query<GlobalQuery>, send as GuiConnection["send"], report);
+	const search = useSessionSearch(cwd, connected, query as Query<GlobalQuery>, send, report);
 	return <>
 		<button onClick={() => search.setText("中文")}>中文</button>
 		<button onClick={() => search.setText("另一个")}>另一个</button>
@@ -63,7 +63,7 @@ it("输入防抖，首批显示后才拉取下一批，清空立即恢复并取�
 	expect(document.querySelector("output")?.dataset.state).toBe("searching");
 	await click("清空");
 	expect(document.querySelector("output")?.dataset.state).toBe("idle");
-	expect(send).toHaveBeenCalledWith({ action: "cancelSessionSearch", id: "first" }, null);
+	expect(send).toHaveBeenCalledWith({ action: "cancelSessionSearch", id: "first" });
 	await act(async () => next.resolve({ ...page("first", true), scanned: 2, total: 2, hits: [{ path: "late", source: "user", excerpt: { text: "过时结果", ranges: [[0, 2]] } }] }));
 	expect(document.body.textContent).not.toContain("过时结果");
 	expect(send).toHaveBeenCalledTimes(1);
@@ -77,7 +77,7 @@ it("旧任务尚未返回标识时也会在返回后取消，不能覆盖新查�
 	await click("另一个"); await tick();
 	expect(document.querySelector("output")?.dataset.state).toBe("done");
 	await act(async () => first.resolve(page("first")));
-	expect(send).toHaveBeenCalledWith({ action: "cancelSessionSearch", id: "first" }, null);
+	expect(send).toHaveBeenCalledWith({ action: "cancelSessionSearch", id: "first" });
 	expect(query).toHaveBeenCalledTimes(2);
 	expect(document.querySelector("output")?.textContent).toBe("另一个|");
 });

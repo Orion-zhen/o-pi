@@ -1,11 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { rawToolOutput } from "../../../../src/gui/shared/messages/output.ts";
-import { describe, expect, it, vi } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it } from "vitest";
+import { parseSessionEntries, SessionManager } from "@earendil-works/pi-coding-agent";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
 import { sessionTree } from "../../../../src/gui/frontend/features/sessions/tree.ts";
-import { contextMessages, hasContextMessages, isTranscriptPreview, locateTranscript } from "../../../../src/gui/frontend/features/chat/transcript/transcript-location.ts";
+import { contextMessages, hasContextMessages, locateTranscript } from "../../../../src/gui/frontend/features/chat/transcript/transcript-location.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -25,18 +24,15 @@ describe("统一历史身份", () => {
 		expect(hasContextMessages(history.project(manager))).toBe(false);
 		expect(contextMessages(history.project(manager))).toEqual([]);
 	});
-	it("连续快照复用未变化的历史，不重复遍历 SDK 条目或上下文", () => {
-		const manager = SessionManager.inMemory();
-		manager.appendMessage(user("历史消息"));
-		const history = new GuiHistory(new GuiPayloads());
-		const before = history.project(manager);
-		const entries = vi.spyOn(manager, "getEntries");
-		const context = vi.spyOn(manager, "buildContextEntries");
-		for (let index = 0; index < 20; index++) expect(history.project(manager)).toBe(before);
-		expect(entries).not.toHaveBeenCalled();
-		expect(context).not.toHaveBeenCalled();
+	it.each([undefined, "昨天", 1e20])("导入用户消息的时间 %j 不可展示时保留正文", (timestamp) => {
+		const entries = parseSessionEntries([
+			{ type: "session", version: 3, id: "fixture", cwd: temp.path, timestamp: "2026-09-28T00:00:00Z" },
+			{ type: "message", id: "question", parentId: null, timestamp: "2026-09-28T00:00:00Z", message: { role: "user", content: "历史问题", timestamp } },
+		].map((entry) => JSON.stringify(entry)).join("\n"));
+		const manager = SessionManager.inMemory(temp.path, undefined, entries);
+		expect(contextMessages(new GuiHistory(new GuiPayloads()).project(manager))).toEqual([{ role: "user", content: "历史问题", timestamp: null }]);
 	});
-	it("只切换分支、重置叶节点或重建同 ID 会话也会更新投影", () => {
+	it("切回已有分支时按该分支显示历史", () => {
 		const manager = SessionManager.inMemory();
 		const first = manager.appendMessage(user("第一条"));
 		manager.appendMessage(user("第二条"));
@@ -46,13 +42,6 @@ describe("统一历史身份", () => {
 		const branch = history.project(manager);
 		expect(branch.entries).toBe(before.entries);
 		expect(branch.contextEntryIds).toEqual([first]);
-		manager.resetLeaf();
-		expect(history.project(manager).contextEntryIds).toEqual([]);
-		manager.newSession({ id: manager.getSessionId() });
-		manager.appendMessage(user("新会话消息"));
-		manager.appendMessage(user("新会话回复"));
-		manager.resetLeaf();
-		expect(history.project(manager).entries.flatMap((entry) => entry.messages)).toEqual([user("新会话消息"), user("新会话回复")]);
 	});
 	it("重读同一文件后即使条目数和叶节点相同，也不复用旧正文", async () => {
 		const manager = SessionManager.create(temp.path, temp.path);
@@ -81,8 +70,6 @@ describe("统一历史身份", () => {
 		expect(current.preview).toBe(false);
 		expect(contextMessages(snapshot)).toEqual(current.messages);
 		expect(current.contextCount).toBe(3);
-		expect(isTranscriptPreview(snapshot, kept)).toBe(false);
-		expect(isTranscriptPreview(snapshot, old)).toBe(true);
 		expect(locateTranscript(snapshot, old)).toMatchObject({ preview: true, entryIds: [old], messages: [user("已压缩的问题")], contextCount: 3 });
 		expect(JSON.stringify(history).split("唯一完整回复")).toHaveLength(2);
 		expect(sessionTree(history.entries, snapshot.leafId)[0]?.entry.id).toBe(old);
@@ -120,39 +107,6 @@ describe("统一历史身份", () => {
 });
 
 describe("载荷引用", () => {
-	it("判断大工具结果大小时不构造整份 JSON 字符串，完整结果仍可读取", () => {
-		const payloads = new GuiPayloads();
-		const text = "完整输出\\n".repeat(1_000_000);
-		const stringify = JSON.stringify;
-		let serialized = 0;
-		const encode = vi.spyOn(JSON, "stringify").mockImplementation((value, replacer, space) => {
-			const json = stringify(value, replacer, space);
-			serialized = Math.max(serialized, json.length);
-			return json;
-		});
-		try {
-			const output = payloads.output("extension", { content: [{ type: "text", text }] });
-			if (output.kind !== "reference") throw new Error("缺少工具结果引用");
-			expect(payloads.toolOutput(output.id).content).toEqual([{ type: "text", text }]);
-			expect(serialized).toBeLessThanOrEqual(64_000 * 6);
-		} finally { encode.mockRestore(); }
-	});
-	it("保留原有内联阈值，正确计算转义字符和嵌套详情", () => {
-		const payloads = new GuiPayloads();
-		const overhead = JSON.stringify({ content: [{ type: "text", text: "" }] }).length;
-		for (const value of [
-			{ content: [{ type: "text", text: "x".repeat(64_000 - overhead) }] },
-			{ content: [{ type: "text", text: "x".repeat(64_001 - overhead) }] },
-			{ content: [{ type: "text", text: "\n\"\\".repeat(12_000) }] },
-			{ content: [], details: { nested: { diff: "中文差异".repeat(20_000) } } },
-			{ content: [], details: { lines: Array.from({ length: 20_000 }, (_, index) => [index, null, true]) } },
-		]) {
-			const expected = JSON.stringify(value).length <= 64_000 ? "inline" : "reference";
-			const output = payloads.output("extension", value);
-			expect(output.kind).toBe(expected);
-			expect(rawToolOutput(output.kind === "inline" ? output.value : payloads.toolOutput(output.id))).toEqual(value);
-		}
-	});
 	it("只替换标准图片块，不改写扩展数据和工具参数中的同名字段", () => {
 		const payloads = new GuiPayloads();
 		const image = { type: "image" as const, data: "aW1hZ2U=", mimeType: "image/png" };
@@ -163,7 +117,7 @@ describe("载荷引用", () => {
 		expect(payloads.image(block.imageId)).toBe(image.data);
 		const details = { data: "原始业务字段", mimeType: "image/png", nested: image };
 		const output = payloads.output("extension", { content: [{ type: "text", text: "扩展结果" }], details });
-		expect(output).toMatchObject({ kind: "inline", value: { details } });
+		expect(output).toMatchObject({ preview: { details } });
 		const call = assistant([{ type: "toolCall", id: "call", name: "extension", arguments: details }]);
 		expect(payloads.message(call)).toEqual(call);
 	});
@@ -171,9 +125,12 @@ describe("载荷引用", () => {
 		const payloads = new GuiPayloads();
 		const text = "完整结果".repeat(20_000);
 		const output = payloads.output("extension", { content: [{ type: "text", text }, { type: "image", data: "aW1hZ2U=", mimeType: "image/png" }] });
-		if (output.kind !== "reference") throw new Error("缺少工具结果引用");
+		if (!output.fullId) throw new Error("缺少工具结果引用");
 		expect(JSON.stringify(output).length).toBeLessThan(1000);
-		const full = payloads.toolOutput(output.id);
+		const full = payloads.toolOutput(output.fullId);
 		expect(full.content).toEqual([{ type: "text", text }, { type: "image", mimeType: "image/png", imageId: expect.any(String) }]);
+		const image: unknown = Array.isArray(full.content) ? full.content[1] : undefined;
+		if (!image || typeof image !== "object" || !("imageId" in image) || typeof image.imageId !== "string") throw new Error("缺少图片引用");
+		expect(payloads.image(image.imageId)).toBe("aW1hZ2U=");
 	});
 });

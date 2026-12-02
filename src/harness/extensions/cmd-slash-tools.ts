@@ -1,4 +1,4 @@
-import type { ToolSelectionItem } from "../tool-defaults/types.ts";
+import type { ToolSelectorOptions } from "../tool-defaults/types.ts";
 import { ToolSelectionController } from "../tool-defaults/controller.ts";
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -7,14 +7,7 @@ import { createSessionToolSelection, type ToolStartupOptions } from "../tool-def
 import type { LoadToolDefaults } from "../tool-defaults/source.ts";
 
 interface ToolSelectorModule {
-	openToolSelector(
-		ui: ExtensionContext["ui"],
-		options: {
-			tools: readonly ToolSelectionItem[];
-			onChange(toolName: string, enabled: boolean): ToolSelectionItem[];
-			onPersist?(): Promise<boolean>;
-		},
-	): Promise<void>;
+	openToolSelector(ui: ExtensionContext["ui"], options: ToolSelectorOptions): Promise<void>;
 }
 type ToolSelectorLoader = () => Promise<ToolSelectorModule>;
 
@@ -37,9 +30,10 @@ export function createToolsExtension({ loadTui, gui, bindController, loadDefault
 		const controller = new ToolSelectionController(pi, platform);
 		bindController?.(controller);
 
-		bindSelection(pi, async (ctx, selection, project) => {
-			const catalog = await loadAgentCatalog(agentProject(ctx));
-			controller.refresh(catalog.agents.length > 0, selection, ctx.sessionManager, project);
+		bindSelection(pi, async (ctx, selection, defaults) => {
+			const hasSubagent = pi.getAllTools().some(tool => tool.name === "subagent");
+			const subagentAvailable = hasSubagent && (await loadAgentCatalog(agentProject(ctx))).agents.length > 0;
+			controller.refresh(subagentAvailable, selection, ctx.sessionManager, defaults);
 		});
 
 		pi.registerCommand("tools", {

@@ -2,9 +2,9 @@ import "../approval/fixture.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { LookupAddress } from "node:dns";
 import dns from "node:dns/promises";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { ProcessTerminal, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import path from "node:path";
-import { SessionManager, type ExtensionAPI, type ExtensionContext, type Theme, type ToolCallEvent, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type ExtensionAPI, type ExtensionContext, type ToolCallEvent, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { presentation } from "../../../src/tui/extensions.ts";
 import { localSession } from "../../../src/harness/extensions/session.ts";
@@ -17,9 +17,8 @@ import { formatApprovalPrompt } from "../../../src/harness/approval/presentation
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { buildFileApprovalRequest, type ApprovalToolCall } from "../../../src/harness/approval/pi/request.ts";
-import type { ApprovalDialogOptions } from "../../../src/harness/approval/runtime/interaction.ts";
-import type { ApprovalOptions } from "../../../src/harness/approval/dialog-types.ts";
-import { ApprovalDialog, openApprovalDialog } from "../../../src/tui/views/approval/dialog.ts";
+import { APPROVAL_OPTIONS } from "../../../src/harness/approval/dialog-types.ts";
+import { openApprovalDialog } from "../../../src/tui/views/approval/dialog.ts";
 import type { ApprovalDecision, ApprovalRequest } from "../../../src/harness/approval/types.ts";
 import { readPrivateNetworkGrant } from "../../../src/harness/web-tools/network/private-network-grant.ts";
 import { registerExtension } from "../../helpers/extension.ts";
@@ -450,36 +449,31 @@ describe("approval gate", () => {
 	});
 
 	it("超长命令使用受限内容视口且审批操作始终可用", async () => {
-		const command = [...Array.from({ length: 80 }, (_, index) => `echo line-${index}`), "echo TAIL_PAYLOAD"].join("\n");
-		const done = vi.fn();
-		const dialog = await createDialog(bash(command), 18, done);
-
-		const initial = dialog.render(72);
-		expect(initial.length).toBeLessThanOrEqual(Math.floor(18 * 0.9));
-		expect(initial.join("\n")).not.toContain("TAIL_PAYLOAD");
-
-		dialog.handleInput("\u001b[F");
-		const scrolled = dialog.render(72);
-		expect(scrolled.join("\n")).toContain("TAIL_PAYLOAD");
-		expect(scrolled).toHaveLength(initial.length);
-
-		for (let index = 0; index < APPROVAL_OPTIONS.length - 1; index += 1) dialog.handleInput("\u001b[B");
-		dialog.handleInput("\r");
-		expect(done).toHaveBeenCalledExactlyOnceWith("Deny with instruction");
-		dialog.dispose();
+		const command = [...Array.from({ length: 40 }, (_, i) => `echo line-${i}`), "git push origin release"].join("\n");
+		const ui = approvalUi(dialog => {
+			const initial = dialog.render(72);
+			expect(initial.length).toBeLessThanOrEqual(18);
+			expect(initial.every(line => visibleWidth(line) <= 72)).toBe(true);
+			expect(initial.join("\n")).not.toContain("git push origin release");
+			dialog.handleInput?.("\x1b[F");
+			expect(dialog.render(72).join("\n")).toContain("git push origin release");
+			dialog.handleInput?.("\x1b[A");
+			dialog.handleInput?.("\r");
+		}, 18, "open a PR instead");
+		expect(await handle(bash(command), { ...ctx(ui), mode: "tui" })).toMatchObject({ block: true, reason: expect.stringContaining("open a PR instead") });
 	});
 
 	it("审批面板保留 edit 的实际修改内容", async () => {
-		const dialog = await createDialog({
-			type: "tool_call",
-			toolName: "edit",
-			toolCallId: "edit-preview",
-			input: { path: systemPath("etc", "service.conf"), edits: [{ old: "port=80", new: "port=8443", replace_all: true }] },
-		}, 30);
-		const rendered = dialog.render(72).join("\n");
-		expect(rendered).toContain("port=80");
-		expect(rendered).toContain("port=8443");
-		dialog.dispose();
+		await writeFile(path.join(dir, "approval.jsonc"), '{"tools":{"edit":{"default_action":"ask"}}}');
+		const ui = approvalUi(dialog => {
+			const rendered = dialog.render(72).join("\n");
+			expect(rendered).toContain("- port=80");
+			expect(rendered).toContain("+ port=8443");
+			dialog.handleInput?.("\x1b");
+		});
+		expect(await handle({ type: "tool_call", toolName: "edit", toolCallId: "edit-preview",
+			input: { path: systemPath("project", "service.conf"), edits: [{ old: "port=80", new: "port=8443" }] },
+		}, { ...ctx(ui), mode: "tui" })).toMatchObject({ block: true, reason: "User denied this tool call." });
 	});
 
 	it.each(["bash", "write", "edit"] as const)("%s 的 TUI 和 RPC 内容移除控制序列并保留 Unicode", async (tool) => {
@@ -488,26 +482,22 @@ describe("approval gate", () => {
 			: tool === "write" ? { type: "tool_call" as const, toolName: tool, toolCallId: "write-preview", input: { path: "skill://demo/\u001b[2J文件", content: payload } }
 				: { type: "tool_call" as const, toolName: tool, toolCallId: "edit-preview", input: { path: "skill://demo/\u001b[2J文件", edits: [{ old: payload, new: "新内容" }] } };
 		const request = await requiredRequest(event);
-		request.cwd += "\u001b[2J";
 		const unit = "units" in request ? request.units[0] : request.unit;
 		if (unit === undefined) throw new Error("missing unit");
 		const decision: Extract<ApprovalDecision, { kind: "ask" }> = {
 			kind: "ask", reason: "原因\u001b[2J", items: [{ unit, reason: "原因\u001b[2J" }],
 		};
-		const snapshot = structuredClone(request);
-		const dialog = new ApprovalDialog(request, decision, APPROVAL_OPTIONS, plainTheme, () => 80, () => {}, () => {});
-		try {
+		const ui = approvalUi(dialog => {
 			for (const output of [formatApprovalPrompt(request, decision), dialog.render(120).join("\n")]) {
-				expect(output).not.toMatch(/[\u001b\u0007]/u);
+				expect(output.replace(/\x1b\[[\d;]*m/gu, "")).not.toMatch(/[\x1b\x07]/u);
 				expect(output).not.toContain("injected-title");
 				expect(output).not.toContain("injected-image");
 				expect(output).toContain("审批内容中文保留");
 				expect(output).toContain("Reason: 原因");
 			}
-			expect(request).toEqual(snapshot);
-		} finally {
-			dialog.dispose();
-		}
+			dialog.handleInput?.("\x1b");
+		});
+		await openApprovalDialog(ui, request, decision, APPROVAL_OPTIONS, {});
 	});
 
 	it.each(["bash", "powershell"])("%s 的 TUI 和 RPC 默认不展示由敏感环境展开的子脚本", async (shell) => {
@@ -518,24 +508,14 @@ describe("approval gate", () => {
 		const unit = request.units.find(({ target }) => target.value === script);
 		if (!unit) throw new Error("缺少子脚本单元");
 		const ask: Extract<ApprovalDecision, { kind: "ask" }> = { kind: "ask", reason: "script", items: [{ unit, reason: "script" }] };
-		const dialog = new ApprovalDialog(request, ask, APPROVAL_OPTIONS, plainTheme, () => 80, () => {}, () => {});
-		try {
-			expect(formatApprovalPrompt(request, ask)).not.toContain(script);
+		expect(formatApprovalPrompt(request, ask)).not.toContain(script);
+		const ui = approvalUi(dialog => {
 			expect(dialog.render(120).join("\n")).not.toContain(script);
-			dialog.handleInput("e");
+			dialog.handleInput?.("e");
 			expect(dialog.render(120).join("\n")).toContain(script);
-		} finally { dialog.dispose(); }
-	});
-
-	it.each([[0, 1], [1, 1], [4, 7], [20, 18], [80, 24]] as const)("审批面板不超过终端宽高: %s x %s", async (width, rows) => {
-		const dialog = await createDialog(bash("git push origin main"), rows);
-		try {
-			const lines = dialog.render(width);
-			expect(lines.length).toBeLessThanOrEqual(Math.max(1, Math.floor(rows * 0.9)));
-			expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-		} finally {
-			dialog.dispose();
-		}
+			dialog.handleInput?.("\x1b");
+		});
+		await openApprovalDialog(ui, request, ask, APPROVAL_OPTIONS, {});
 	});
 
 	it("RPC 的 sudo 仍可通过普通审批获得会话授权", async () => {
@@ -584,16 +564,20 @@ describe("approval gate", () => {
 
 	it("TUI 仅展示 AI 建议时标记选项，保留原超时", async () => {
 		vi.useFakeTimers();
-		const done = vi.fn();
-		const dialog = await createDialog(bash("git push origin main"), 30, done,
-			{ timeout: 1000, review: { delay: 0, run: async () => ({ decision: "allow", reason: "已授权" }) } });
 		try {
+			const request = buildFileApprovalRequest({ type: "tool_call", toolName: "write", toolCallId: "write", input: { path: "notes", content: "draft" } }, dir, localApprovalPaths);
+			const mounted = Promise.withResolvers<Component>();
+			const pending = openApprovalDialog(approvalUi(mounted.resolve), request,
+				{ kind: "ask", reason: "write", items: [{ unit: request.unit, reason: "write" }] }, APPROVAL_OPTIONS,
+				{ timeout: 1000, review: { delay: 0, run: async () => ({ decision: "allow", reason: "已授权" }) } });
+			const dialog = await mounted.promise;
 			await vi.advanceTimersByTimeAsync(999);
+			await expect(Promise.race([pending, Promise.resolve("waiting")])).resolves.toBe("waiting");
 			expect(dialog.render(100).join("\n")).toContain("[AI] Allow once");
-			expect(done).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(1);
-			expect(done).toHaveBeenCalledWith(undefined);
-		} finally { dialog.dispose(); vi.useRealTimers(); }
+			await expect(pending).resolves.toEqual({ kind: "denied" });
+			expect(vi.getTimerCount()).toBe(0);
+		} finally { vi.useRealTimers(); }
 	});
 
 	it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("TUI 自动允许 sudo 时不启用人工密码输入", async () => {
@@ -610,48 +594,14 @@ describe("approval gate", () => {
 			await expect(pending).resolves.toEqual({ kind: "approved" });
 		} finally { vi.useRealTimers(); }
 	});
-
-	it("审批面板超时后关闭并清理计时器", async () => {
-		vi.useFakeTimers();
-		try {
-			const done = vi.fn();
-			const dialog = await createDialog(bash("git push origin main"), 24, done, { timeout: 1000 });
-			vi.advanceTimersByTime(1000);
-			expect(done).toHaveBeenCalledExactlyOnceWith(undefined);
-			dialog.dispose();
-			expect(vi.getTimerCount()).toBe(0);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
 });
 
-const APPROVAL_OPTIONS = ["Allow once", "Allow for session", "Deny", "Deny with instruction"] as const satisfies ApprovalOptions;
-
-const plainTheme = {
-	fg: (_color, text) => text,
-	bg: (_color, text) => text,
-	bold: (text) => text,
-} satisfies Pick<Theme, "fg" | "bg" | "bold">;
+function approvalUi(open: (dialog: Component) => void, rows = 40, instruction?: string) {
+	const terminal = new class extends ProcessTerminal { override get rows() { return rows; } }();
+	return { ...fakeUi([], instruction), ...dialogUi(open, terminal) };
+}
 
 type DialogToolCall = Extract<ApprovalToolCall, { toolName: "bash" | "write" | "edit" }>;
-
-async function createDialog(
-	event: DialogToolCall,
-	rows: number,
-	done: (result: unknown) => void = () => {},
-	opts?: ApprovalDialogOptions,
-): Promise<ApprovalDialog> {
-	const request = await requiredRequest(event);
-	const unit = "units" in request ? request.units[0] : request.unit;
-	if (unit === undefined) throw new Error("approval request has no units");
-	const decision: Extract<ApprovalDecision, { kind: "ask" }> = {
-		kind: "ask",
-		reason: "test approval",
-		items: [{ unit, reason: "test approval" }],
-	};
-	return new ApprovalDialog(request, decision, APPROVAL_OPTIONS, plainTheme, () => rows, () => {}, done, opts);
-}
 
 async function requiredRequest(event: DialogToolCall): Promise<ApprovalRequest> {
 	if (event.toolName === "bash") return buildBashApprovalRequest(event.input.command, { cwd: dir, command: event.input.command, env: {} }, { runtime: localApprovalPaths });

@@ -35,14 +35,11 @@ export const WorkspaceChanges = memo(function WorkspaceChanges({ cwd, setError, 
 	git: WorkspaceGit; selected: string | undefined;
 }) {
 	const changes = useMemo(() => [...git.changes].sort((a, b) => a.path.localeCompare(b.path)), [git]);
-	const list = useVirtualRows<HTMLUListElement>(changes.length, (index) => changes[index]?.path ?? "", 32);
-	const { lists, ...interaction } = useStartupLists("changes", true, list.rows.map((row) => String(row.key)), list.root);
+	const list = useVirtualRows(changes, change => change.path, 32);
+	const { lists, ...interaction } = useStartupLists("changes", true, list.rows.map(row => row.key), list.root);
 	return <ul ref={list.containerRef} style={list.style} className="workspace-changes" aria-label="工作区变更" {...interaction}>
 		{!changes.length && <li className="file-hint">没有文件变更</li>}
-		<AnimatePresence initial={Boolean(lists)}>{list.rows.map((row) => {
-			const change = changes[row.index];
-			if (!change) return null;
-			return <li key={row.key} data-index={row.index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
+		<AnimatePresence initial={Boolean(lists)}>{list.rows.map(({ item: change, index, key }) => <li key={key} data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
 			<motion.div className="file-entry-row overlay-list-row" initial={false} animate={{ ...fade.animate, ...listDepth.visible }} transition={{ duration: 0 }} {...startupRow(lists, change.path)}>
 			<Hint content={`${change.originalPath ? `${change.originalPath} -> ` : ""}${change.path}`}><button type="button" className="file-row file-change-row" data-status={change.status} aria-label={change.path}
 				aria-pressed={selected === change.path} aria-description={gitStatusLabels[change.status]}
@@ -54,8 +51,7 @@ export const WorkspaceChanges = memo(function WorkspaceChanges({ cwd, setError, 
 			</button></Hint>
 			{change.status !== "D" && <FileRowActions path={change.path} referenceFile={referenceFile} />}
 			</motion.div>
-		</li>;
-		})}</AnimatePresence>
+		</li>)}</AnimatePresence>
 	</ul>;
 });
 
@@ -63,8 +59,8 @@ export const WorkspaceTree = memo(function WorkspaceTree({ cwd, setError, workbe
 	const git = workbench.git.state === "ready" ? workbench.git.value : null;
 	const index = useMemo(() => indexWorkspaceGit(git), [git]);
 	const rows = useMemo(() => workspaceTreeRows(workbench.directories, workbench.expanded, index), [workbench.directories, workbench.expanded, index]);
-	const list = useVirtualRows<HTMLUListElement>(rows.length, (index) => rows[index]?.key ?? "", 32);
-	const keys = list.rows.filter((item) => rows[item.index]?.kind === "entry").map((item) => String(item.key));
+	const list = useVirtualRows(rows, row => row.key, 32);
+	const keys = list.rows.filter(({ item }) => item.kind === "entry").map(row => row.key);
 	const { lists, ...interaction } = useStartupLists("files", workbench.directories[""]?.state === "ready", keys, list.root);
 	const pendingFocus = useRef<string | undefined>(undefined);
 	useLayoutEffect(() => {
@@ -105,9 +101,7 @@ export const WorkspaceTree = memo(function WorkspaceTree({ cwd, setError, workbe
 	};
 	return <ul ref={list.containerRef} style={list.style} className="workspace-tree" role="tree" aria-label="工作区文件" onKeyDown={keyDown} {...interaction}
 		onFocus={(event) => { if (event.target === event.currentTarget) focus(rows.findIndex((row) => row.kind === "entry")); }} tabIndex={0}>
-		<AnimatePresence initial={Boolean(lists)}>{list.rows.map((item) => {
-			const row = rows[item.index];
-			if (!row) return null;
+		<AnimatePresence initial={Boolean(lists)}>{list.rows.map(({ item: row, key, index }) => {
 			const content = () => {
 				if (row.kind === "hint") return <div className="file-hint" role={row.error ? "alert" : undefined}>{row.message}</div>;
 				const { entry, depth, state: { change, descendants, ignored } } = row;
@@ -129,7 +123,7 @@ export const WorkspaceTree = memo(function WorkspaceTree({ cwd, setError, workbe
 					{!entry.virtual && change?.status !== "D" && <FileRowActions path={entry.path} referenceFile={referenceFile} />}
 				</motion.div>;
 			};
-			return <li key={item.key} role="none" data-index={item.index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>{content()}</li>;
+			return <li key={key} role="none" data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>{content()}</li>;
 		})}</AnimatePresence>
 	</ul>;
 });

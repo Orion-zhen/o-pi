@@ -9,7 +9,6 @@ export function useRemote<T>(load: Load<T>, enabled = true) {
 	const [response, setResponse] = useState<{ load: Load<T>; result: Remote<T> }>();
 	const [request] = useState(() => new LatestRequest());
 	const refresh = useCallback(async () => {
-		request.cancel();
 		if (!enabled) return;
 		setResponse({ load, result: { state: "loading" } });
 		await request.run(load, (result) => setResponse({ load, result }));

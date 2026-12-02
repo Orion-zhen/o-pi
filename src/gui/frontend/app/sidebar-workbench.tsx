@@ -33,8 +33,8 @@ export const SidebarWorkbench = memo(function SidebarWorkbench({ gui, close }: {
 				<div className="workbench-session-controls">
 					<div className="session-search-controls">
 						<div className="session-search"><Search aria-hidden="true" /><SearchInput aria-label="搜索会话" placeholder="搜索标题和内容…" maxLength={256} value={sessionSearch.text} onValueChange={sessionSearch.setText} /></div>
-						<Hint content="新建会话"><Button variant="outline" className="session-create" aria-label="新建会话" disabled={blocked}
-							onClick={() => { void gui.sessionAction({ action: "new" }).catch(gui.setError); close(); }}>
+						<Hint content="新建会话"><Button variant="outline" className="session-create" aria-label="新建会话" disabled={blocked || !gui.sessionAction}
+							onClick={() => { void gui.sessionAction?.({ action: "new" }).catch(gui.setError); close(); }}>
 							<Plus aria-hidden="true" /><span className="session-create-label">新建</span>
 						</Button></Hint>
 					</div>

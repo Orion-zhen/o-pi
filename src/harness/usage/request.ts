@@ -1,16 +1,17 @@
+import { invalidResponse, requireRecord } from "./fields.ts";
 import { UsageRequestError } from "./types.ts";
 
 const MAX_RESPONSE_BYTES = 1_048_576;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
 export interface JsonRequestContext {
-	fetchImpl: typeof fetch;
+	headers: Record<string, string>;
 	signal: AbortSignal | undefined;
 }
 
-export interface JsonRequestOptions {
+interface JsonRequestOptions {
+	body?: Record<string, string>;
 	timeoutMs?: number;
-	headers?: Record<string, string>;
 }
 
 export class UsageHttpError extends Error {
@@ -22,29 +23,27 @@ export class UsageHttpError extends Error {
 
 export async function requestJson(
 	url: string,
-	token: string,
 	context: JsonRequestContext,
-	options: JsonRequestOptions & ({ method?: "GET"; body?: never } | { method: "POST"; body: Record<string, string> }) = {},
-): Promise<unknown> {
+	options: JsonRequestOptions = {},
+): Promise<Record<string, unknown>> {
 	const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 	const signal = context.signal === undefined
 		? timeoutSignal
 		: AbortSignal.any([context.signal, timeoutSignal]);
 	let response: Response;
 	try {
-		response = await context.fetchImpl(url, {
-			signal,
-			...(options.method === "POST" ? { method: "POST", body: JSON.stringify(options.body) } : {}),
-			headers: {
-				...options.headers, Authorization: `Bearer ${token}`, Accept: "application/json",
-				...(options.method === "POST" ? { "Content-Type": "application/json" } : {}),
-			},
-			redirect: "error",
-		});
+		const headers: Record<string, string> = { ...context.headers, Accept: "application/json" };
+		const request: RequestInit = { headers, signal, redirect: "error" };
+		if (options.body !== undefined) {
+			request.method = "POST";
+			request.body = JSON.stringify(options.body);
+			headers["Content-Type"] = "application/json";
+		}
+		response = await fetch(url, request);
 	} catch {
 		throw requestFailure(context.signal, timeoutSignal);
 	}
-	if (response.status < 200 || response.status >= 300) {
+	if (!response.ok) {
 		await response.body?.cancel().catch(() => undefined);
 		throw new UsageHttpError(response.status);
 	}
@@ -55,10 +54,21 @@ export async function requestJson(
 		if (error instanceof UsageRequestError) throw error;
 		throw requestFailure(context.signal, timeoutSignal);
 	}
+	let value: unknown;
 	try {
-		return JSON.parse(text) as unknown;
+		value = JSON.parse(text);
 	} catch {
 		throw new UsageRequestError("invalid_response");
+	}
+	return requireRecord(value);
+}
+
+export async function requestOptionalJson(url: string, context: JsonRequestContext): Promise<Record<string, unknown> | undefined> {
+	try {
+		return await requestJson(url, context, { timeoutMs: 2_500 });
+	} catch (error) {
+		if (error instanceof UsageHttpError || (error instanceof UsageRequestError && error.code !== "aborted")) return undefined;
+		throw error;
 	}
 }
 
@@ -69,7 +79,7 @@ function requestFailure(parentSignal: AbortSignal | undefined, timeoutSignal: Ab
 }
 
 async function readBody(response: Response, maxBytes: number): Promise<string> {
-	if (response.body === null) return "";
+	if (response.body === null) invalidResponse();
 	const reader = response.body.getReader();
 	const chunks: Buffer[] = [];
 	let bytes = 0;

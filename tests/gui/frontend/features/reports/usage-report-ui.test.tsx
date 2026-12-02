@@ -56,7 +56,7 @@ it.each(["取消", "失败"] as const)("查询%s后恢复，结果不明的兑�
 	expect(consume).toHaveBeenCalledOnce();
 	await render(report(failure === "取消" ? "aborted" : {
 		...usageReport, providers: usageReport.providers.map((provider) => provider.id === "openai-codex"
-			? { id: provider.id, name: provider.name, status: "error", error: { code: "timeout" } } : provider),
+			? { id: provider.id, name: provider.name, kind: "error", error: { code: "timeout" } } : provider),
 	}));
 	expect(document.querySelector(".reset-credit-use")).toBeNull();
 	await render(report(usageReport));

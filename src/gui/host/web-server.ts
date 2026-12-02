@@ -6,7 +6,7 @@ import path from "node:path";
 import { WebSocketServer } from "ws";
 import type { GuiHost } from "./host.ts";
 import type { GuiClient } from "./client.ts";
-import { decodeGuiRequest } from "./request.ts";
+import { handleGuiRequest } from "./request.ts";
 import { controlSchema } from "../shared/protocol/connection.ts";
 import { WEB_SERVER_RESTARTED } from "../shared/protocol/events.ts";
 import { compile } from "@earendil-works/pi-schema";
@@ -55,15 +55,10 @@ export async function startWebServer(
 				const id = request.headers["x-opi-client"];
 				const client = typeof id === "string" ? clients.get(id) : undefined;
 				if (!client) throw new Error("客户端连接已失效，请重连。");
-				const { value, sessionId } = decodeGuiRequest(JSON.parse(body));
-				if (url.pathname === "/api/query") {
-					const result = await client.query(value, sessionId);
-					response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(result));
-				} else {
-					const result = await client.dispatch(value, sessionId);
-					if (result === undefined) response.writeHead(204).end();
-					else response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(result));
-				}
+				const kind = url.pathname === "/api/query" ? "query" : "action";
+				const result = await handleGuiRequest(client, kind, JSON.parse(body));
+				if (result === undefined && kind === "action") response.writeHead(204).end();
+				else response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(result));
 				return;
 			}
 			if (url.pathname === "/api/file") {
@@ -158,8 +153,7 @@ export async function startWebServer(
 					return;
 				}
 				ws.send(JSON.stringify(delivery));
-			});
-			client.emit({ type: "client", id: client.id, serverId });
+			}, serverId);
 			ws.on("message", (data) => {
 				try {
 					const value: unknown = JSON.parse(data.toString());
@@ -196,9 +190,6 @@ export async function startWebServer(
 
 async function readBody(request: IncomingMessage): Promise<string> {
 	const chunks: Buffer[] = [];
-	for await (const value of request) {
-		const chunk = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
-		chunks.push(chunk);
-	}
+	for await (const chunk of request) chunks.push(chunk);
 	return Buffer.concat(chunks).toString("utf8");
 }

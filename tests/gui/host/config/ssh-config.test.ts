@@ -18,8 +18,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await client.host.dispose(); });
 
-const load = () => client.query({ query: "sshConfig" });
-const save = (original: string, content: string) => client.dispatch({ action: "saveSshConfig", original, content });
+const load = () => client.query({ query: "sshConfig" }, null);
+const save = (original: string, content: string) => client.dispatch({ action: "saveSshConfig", original, content }, null);
 
 it("首次保存创建 SSH 配置，OpenSSH 拒绝无效编辑时保留原文件", async () => {
 	const original = await load();

@@ -1,249 +1,71 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { normalizeContext, resolveTranscript, type Api, type Model } from "@earendil-works/pi-ai";
-import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
-import { convertToLlm, type SessionEntry } from "@earendil-works/pi-coding-agent";
-
+import type { Api, Model } from "@earendil-works/pi-ai";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import pLimit from "p-limit";
+import { previewPruneCost, type PruneCostPreview } from "./cost.ts";
 import {
-	buildPruneCostPreview,
-	estimateMessagesTokensWithConfidence,
-	findCommonPrefixTokens,
-	findCompletedToolCallIds,
-	findRestorablePruneState,
-	getLastUsage,
-	getUsageContextTokens,
-	hasObservedCacheWrite,
-	PRUNE_STATE,
-	pruneToolTransactions,
-	readPruneState,
-	type PruneCheckpointState,
-	type PruneCostPreview,
-	type PruneRestoreState,
-	type PruneState,
+	findCompletedToolCallIds, findRestorablePruneState, hiddenToolCallIds, newlyHiddenToolCallIds,
+	pruneToolTransactions, type PruneState, type PruneSummary,
 } from "./prune.ts";
 
 export type PruneOperation = "prune" | "force" | "restore";
 
-export interface PruneResultSummary {
-	removedAssistantMessages: number;
-	removedToolCalls: number;
-	removedToolResults: number;
-}
-
 export type PruneOperationOutcome =
-	| { code: "PRUNED"; preview: PruneCostPreview; result: PruneResultSummary }
-	| { code: "FORCE_PRUNED"; result: PruneResultSummary }
+	| { code: "PRUNED"; preview: PruneCostPreview; result: PruneSummary }
+	| { code: "FORCE_PRUNED"; result: PruneSummary }
 	| { code: "RESTORED"; restoredToolCalls: number }
-	| { code: "NO_CANDIDATES" | "NO_RESTORE" | "MODEL_REQUIRED" | "CANCELLED" }
-	| { code: "RETAINED"; candidateToolCalls: number; preview: PruneCostPreview }
-	| { code: "RESTORE_COMPACTED"; missingToolCallIds: string[] }
-	| { code: "IDLE_WAIT_FAILED" | "OPERATION_FAILED"; message: string };
+	| { code: "NO_CANDIDATES" | "NO_RESTORE" | "MODEL_REQUIRED" | "RESTORE_COMPACTED" }
+	| { code: "RETAINED"; candidateToolCalls: number; preview: PruneCostPreview };
 
 export interface PruneServicePort {
 	waitForIdle(): Promise<void>;
 	getMessages(): AgentMessage[];
+	withPreviewSystemMessage(messages: AgentMessage[]): AgentMessage[];
 	getBranch(): SessionEntry[];
-	appendState(customType: typeof PRUNE_STATE, state: PruneState): void;
+	appendState(state: PruneState): void;
 }
 
-export interface PruneExecutionInput {
+interface PruneExecutionInput {
 	operation: PruneOperation;
 	model: Model<Api> | undefined;
 	port: PruneServicePort;
-	signal?: AbortSignal;
 }
 
-/** 串行执行 prune 状态变更，避免并发命令基于同一个旧 branch 写入。 */
 export class PruneService {
-	private tail: Promise<void> = Promise.resolve();
+	private readonly serial = pLimit(1);
 
-	execute(input: PruneExecutionInput): Promise<PruneOperationOutcome> {
-		const run = async (): Promise<PruneOperationOutcome> => {
-			if (input.signal?.aborted) return { code: "CANCELLED" };
-			try {
-				await input.port.waitForIdle();
-			} catch (error) {
-				return failed("IDLE_WAIT_FAILED", error);
-			}
-			if (input.signal?.aborted) return { code: "CANCELLED" };
-			try {
-				return executeReady(input);
-			} catch (error) {
-				return failed("OPERATION_FAILED", error);
-			}
-		};
-		const result = this.tail.then(run);
-		this.tail = result.then(() => undefined, () => undefined);
-		return result;
+	execute({ operation, model, port }: PruneExecutionInput): Promise<PruneOperationOutcome> {
+		return this.serial(async () => {
+			await port.waitForIdle();
+			if (operation === "restore") return restorePrune(port);
+			if (operation === "force") return prune(port);
+			return model ? prune(port, model) : { code: "MODEL_REQUIRED" };
+		});
 	}
 }
 
-function executeReady(input: PruneExecutionInput): PruneOperationOutcome {
-	if (input.operation === "force") return forcePrune(input.port);
-	if (input.operation === "restore") return restorePrune(input.port);
-	if (input.model === undefined) {
-		return { code: "MODEL_REQUIRED" };
-	}
-	return costAwarePrune(input.port, input.model);
-}
+function prune(port: PruneServicePort, model?: Model<Api>): PruneOperationOutcome {
+	const raw = port.getMessages();
+	const hidden = hiddenToolCallIds(port.getBranch());
+	const candidates = findCompletedToolCallIds(raw, hidden);
+	if (!candidates.size) return { code: "NO_CANDIDATES" };
 
-function costAwarePrune(port: PruneServicePort, model: Model<Api>): PruneOperationOutcome {
-	const selection = selectPrunableToolTransactions(port);
-	if (selection.candidates.size === 0) {
-		return { code: "NO_CANDIDATES" };
-	}
+	const before = pruneToolTransactions(model ? port.withPreviewSystemMessage(raw) : raw, hidden).messages;
+	const { messages: after, summary } = pruneToolTransactions(before, candidates);
+	const preview = model && previewPruneCost(model, { raw, before, after, candidates });
+	if (preview && !preview.shouldPrune) return { code: "RETAINED", candidateToolCalls: candidates.size, preview };
 
-	const preview = previewPruneCost(
-		model,
-		selection.beforeMessages,
-		selection.afterResult.messages,
-		selection.rawMessages,
-		selection.candidates,
-	);
-	if (!preview.shouldPrune) {
-		return {
-			code: "RETAINED",
-			candidateToolCalls: selection.candidates.size,
-			preview,
-		};
-	}
-
-	const state = createPruneState(selection.previouslyPruned, selection.candidates);
-	port.appendState(PRUNE_STATE, state);
-	return {
-		code: "PRUNED",
-		preview,
-		result: summarize(selection.afterResult),
-	};
-}
-
-function forcePrune(port: PruneServicePort): PruneOperationOutcome {
-	const selection = selectPrunableToolTransactions(port);
-	if (selection.candidates.size === 0) {
-		return { code: "NO_CANDIDATES" };
-	}
-
-	const state = createPruneState(selection.previouslyPruned, selection.candidates);
-	port.appendState(PRUNE_STATE, state);
-	return {
-		code: "FORCE_PRUNED",
-		result: summarize(selection.afterResult),
-	};
+	port.appendState({ operation: "prune", previousToolCallIds: [...hidden].sort(), toolCallIds: [...hidden, ...candidates].sort() });
+	return preview ? { code: "PRUNED", preview, result: summary } : { code: "FORCE_PRUNED", result: summary };
 }
 
 function restorePrune(port: PruneServicePort): PruneOperationOutcome {
 	const target = findRestorablePruneState(port.getBranch());
-	if (target === undefined) {
-		return { code: "NO_RESTORE" };
-	}
+	if (!target) return { code: "NO_RESTORE" };
+	const toRestore = newlyHiddenToolCallIds(target);
+	const completed = findCompletedToolCallIds(port.getMessages());
+	if (toRestore.some(id => !completed.has(id))) return { code: "RESTORE_COMPACTED" };
 
-	const previousToolCallIds = new Set(target.previousToolCallIds);
-	const restoredToolCallIds = target.toolCallIds.filter((id) => !previousToolCallIds.has(id));
-	const completedToolCallIds = findCompletedToolCallIds(port.getMessages());
-	const missingToolCallIds = restoredToolCallIds.filter((id) => !completedToolCallIds.has(id));
-	if (missingToolCallIds.length > 0) {
-		return {
-			code: "RESTORE_COMPACTED",
-			missingToolCallIds,
-		};
-	}
-
-	const state: PruneRestoreState = {
-		operation: "restore",
-		toolCallIds: target.previousToolCallIds,
-		restoredEntryId: target.entryId,
-	};
-	port.appendState(PRUNE_STATE, state);
-	return {
-		code: "RESTORED",
-		restoredToolCalls: restoredToolCallIds.length,
-	};
-}
-
-interface PrunableToolTransactions {
-	rawMessages: AgentMessage[];
-	beforeMessages: AgentMessage[];
-	afterResult: ReturnType<typeof pruneToolTransactions>;
-	previouslyPruned: Set<string>;
-	candidates: Set<string>;
-}
-
-function selectPrunableToolTransactions(port: Pick<PruneServicePort, "getBranch" | "getMessages">): PrunableToolTransactions {
-	const rawMessages = port.getMessages();
-	const previousState = readPruneState(port.getBranch());
-	const previouslyPruned = new Set(previousState?.toolCallIds ?? []);
-	const beforeMessages = pruneToolTransactions(rawMessages, previouslyPruned).messages;
-	const candidates = findCompletedToolCallIds(beforeMessages);
-	return {
-		rawMessages,
-		beforeMessages,
-		afterResult: pruneToolTransactions(beforeMessages, candidates),
-		previouslyPruned,
-		candidates,
-	};
-}
-
-function createPruneState(
-	previouslyPruned: ReadonlySet<string>,
-	candidates: ReadonlySet<string>,
-): PruneCheckpointState {
-	return {
-		operation: "prune",
-		toolCallIds: [...new Set([...previouslyPruned, ...candidates])].sort(),
-		previousToolCallIds: [...previouslyPruned].sort(),
-	};
-}
-
-function previewPruneCost(
-	model: Model<Api>,
-	beforeMessages: readonly AgentMessage[],
-	afterMessages: readonly AgentMessage[],
-	cacheEvidenceMessages: readonly AgentMessage[],
-	candidates: ReadonlySet<string>,
-): PruneCostPreview {
-	const scope = { provider: model.provider, modelId: model.id, baseUrl: model.baseUrl };
-	const compat = model.compat;
-	const supportsPatches = compat !== undefined && "supportsMidConvoSystemMessages" in compat
-		&& compat.supportsMidConvoSystemMessages === true;
-	const project = (messages: readonly AgentMessage[]) => transformMessages(resolveTranscript(
-		normalizeContext({ messages: convertToLlm([...messages]) }), supportsPatches,
-	).messages, model);
-	const before = project(beforeMessages);
-	const after = project(afterMessages);
-	const beforeEstimate = estimateMessagesTokensWithConfidence(before, scope);
-	const afterEstimate = estimateMessagesTokensWithConfidence(after, scope);
-	const tokenConfidence = beforeEstimate.confidence === "low"
-		|| afterEstimate.confidence === "low"
-		? "low"
-		: "high";
-	const lastUsage = getLastUsage(beforeMessages);
-	const cacheableFullTokens = lastUsage && getUsageContextTokens(lastUsage) > 0
-		? lastUsage.input + lastUsage.cacheRead + lastUsage.cacheWrite
-		: 0;
-	return buildPruneCostPreview({
-		model,
-		fullTokens: beforeEstimate.tokens,
-		prunedTokens: afterEstimate.tokens,
-		commonPrefixTokens: findCommonPrefixTokens(before, candidates, scope),
-		cacheableFullTokens,
-		usesCacheWrite: hasObservedCacheWrite(cacheEvidenceMessages),
-		tokenConfidence,
-	});
-}
-
-function summarize(result: ReturnType<typeof pruneToolTransactions>): PruneResultSummary {
-	return {
-		removedAssistantMessages: result.removedAssistantMessages,
-		removedToolCalls: result.removedToolCalls,
-		removedToolResults: result.removedToolResults,
-	};
-}
-
-function failed(
-	code: "IDLE_WAIT_FAILED" | "OPERATION_FAILED",
-	error: unknown,
-): PruneOperationOutcome {
-	return {
-		code,
-		message: error instanceof Error ? error.message : String(error),
-	};
+	port.appendState({ operation: "restore", toolCallIds: target.previousToolCallIds, restoredEntryId: target.entryId });
+	return { code: "RESTORED", restoredToolCalls: toRestore.length };
 }

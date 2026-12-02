@@ -86,12 +86,6 @@
 					"maximum": 104857600,
 					"default": 16777216
 				},
-				"edit_match_hint_limit": {
-					"type": "integer",
-					"minimum": 1,
-					"maximum": 10,
-					"default": 3
-				},
 				"find_result_limit": {
 					"type": "integer",
 					"minimum": 1,

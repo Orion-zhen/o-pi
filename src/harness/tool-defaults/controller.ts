@@ -1,13 +1,17 @@
-import type { ExtensionAPI, ExtensionContext, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { workspaceShells } from "../shell-tools/runtime/platform.ts";
-import { resolveToolDefaults } from "./initial.ts";
-import { toolEntries } from "./settings.ts";
-import type { ToolDefaults } from "./source.ts";
 import { needsToolSearch } from "../tool-loadout/search.ts";
-import type { ToolSelectionItem } from "./types.ts";
+import { toolEntries } from "./settings.ts";
+import { resolveToolDefaults, userDefaultBase, type ToolDefaults } from "./source.ts";
+import { isEditableTool, type ToolSelectionItem } from "./types.ts";
+
+function allowedSelection(names: readonly string[], editable: readonly ToolSelectionItem[]): Set<string> {
+	const allowed = new Set(editable.map(tool => tool.name));
+	allowed.add("tool_search");
+	return new Set(names.filter(name => allowed.has(name)));
+}
 
 export class ToolSelectionController {
-	private baseline: string[] | undefined;
 	private defaults: ToolDefaults | undefined;
 	private subagentAvailable = false;
 	private session: ExtensionContext["sessionManager"] | undefined;
@@ -22,75 +26,63 @@ export class ToolSelectionController {
 	listTools(tools = this.pi.getAllTools(), activeTools = this.pi.getActiveTools()): ToolSelectionItem[] {
 		const active = new Set(activeTools);
 		const searchAvailable = active.has("tool_search") && needsToolSearch(tools, active, this.session);
-		return tools.filter((tool) => tool.exposure !== "hidden").map(({ name, description, exposure }) => {
-			const available = name === "tool_search" ? searchAvailable : this.selectable({ name, exposure });
-			return { name, description, exposure, ...(available
-				? { available: true as const, enabled: active.has(name) }
-				: { available: false as const, enabled: false as const }) };
+		return tools.filter(tool => tool.exposure !== "hidden").map(({ name, description, exposure }): ToolSelectionItem => {
+			const available = name === "tool_search" ? searchAvailable
+				: name === "subagent" ? this.subagentAvailable
+				: name !== "powershell" || workspaceShells(this.platform).includes("powershell");
+			return available ? { name, description, exposure, available: true, enabled: active.has(name) }
+				: { name, description, exposure, available: false, enabled: false };
 		});
 	}
 
-	/** 按当前注册表和本地可用性应用会话选择。 */
 	refresh(subagentAvailable: boolean, initialTools: readonly string[], session: ExtensionContext["sessionManager"], defaults: ToolDefaults): void {
 		this.defaults = defaults;
 		this.session = session;
 		this.subagentAvailable = subagentAvailable;
-		this.apply(initialTools);
-		if (defaults.scope === "user") this.baseline ??= this.selectedNames();
+		const current = this.pi.getActiveTools();
+		const editable = this.editableTools(current);
+		this.commit(current, allowedSelection(initialTools, editable));
 	}
 
 	set(name: string, enabled: boolean): void {
-		this.setMany([{ name, enabled }]);
+		this.setMatching(tool => tool.name === name, () => enabled);
 	}
 
-	setMany(choices: readonly { name: string; enabled: boolean }[]): void {
-		const available = this.selectableNames();
-		const selectable = choices.filter(({ name }) => available.has(name));
-		if (selectable.length === 0) return;
-		const names = new Set(this.pi.getActiveTools());
-		for (const { name, enabled } of selectable) {
-			if (enabled) names.add(name); else names.delete(name);
+	setMatching(matches: (tool: ToolSelectionItem) => boolean, enabled: (tool: ToolSelectionItem) => boolean): void {
+		const current = this.pi.getActiveTools();
+		const editable = this.editableTools(current);
+		const targets = editable.filter(matches);
+		if (!targets.length) return;
+		const next = allowedSelection(current, editable);
+		for (const tool of targets) {
+			if (enabled(tool)) next.add(tool.name); else next.delete(tool.name);
 		}
-		this.apply([...names]);
+		this.commit(current, next);
 	}
 
-	defaultChanges(tools: readonly ToolSelectionItem[], userDefaults: string[] | undefined): boolean | null {
+	defaultChanges(editable: readonly ToolSelectionItem[], session: AgentSession, userDefaults: string[] | undefined): boolean | null {
 		if (!this.defaults?.save) return null;
 		if (this.defaults.scope === "project") {
 			const expected = new Set(resolveToolDefaults(this.defaults.base, this.defaults.entries));
-			return tools.some(tool => tool.available && tool.name !== "tool_search" && tool.enabled !== expected.has(tool.name));
+			return editable.some(tool => tool.enabled !== expected.has(tool.name));
 		}
-		if (!this.baseline) return false;
-		const expected = new Set(resolveToolDefaults(this.baseline, toolEntries(userDefaults)));
+		const expected = new Set(resolveToolDefaults(userDefaultBase(session, editable), toolEntries(userDefaults)));
 		expected.delete("tool_search");
-		const current = tools.filter(tool => tool.enabled && tool.name !== "tool_search");
+		const current = editable.filter(tool => tool.enabled);
 		return current.length !== expected.size || current.some(tool => !expected.has(tool.name));
 	}
 
 	async persistDefaults(): Promise<string> {
 		if (!this.defaults?.save) throw new Error("Tool defaults are unavailable.");
-		return this.defaults.save(this.selectedNames());
+		const selected = this.editableTools(this.pi.getActiveTools()).filter(tool => tool.enabled);
+		return this.defaults.save(selected.map(tool => tool.name));
 	}
 
-	private selectedNames(): string[] {
-		const active = new Set(this.pi.getActiveTools());
-		return [...this.selectableNames()].filter((name) => active.has(name));
+	private editableTools(active: string[]): ToolSelectionItem[] {
+		return this.listTools(this.pi.getAllTools(), active).filter(isEditableTool);
 	}
 
-	private selectable(tool: Pick<ToolInfo, "name" | "exposure">): boolean {
-		return tool.name !== "tool_search" && tool.exposure !== "hidden"
-			&& (tool.name !== "powershell" || workspaceShells(this.platform).includes("powershell"))
-			&& (tool.name !== "subagent" || this.subagentAvailable);
-	}
-
-	private selectableNames(): Set<string> {
-		return new Set(this.pi.getAllTools().filter((tool) => this.selectable(tool)).map((tool) => tool.name));
-	}
-
-	private apply(names: readonly string[]): void {
-		const available = this.selectableNames();
-		const next = new Set(names.filter((name) => name === "tool_search" || available.has(name)));
-		const current = this.pi.getActiveTools();
-		if (next.size !== current.length || current.some((name) => !next.has(name))) this.pi.setActiveTools([...next]);
+	private commit(current: readonly string[], next: Set<string>): void {
+		if (next.size !== current.length || current.some(name => !next.has(name))) this.pi.setActiveTools([...next]);
 	}
 }

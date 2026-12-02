@@ -15,14 +15,14 @@ import { deferred } from "../../../../../helpers/async.ts";
 const renderRoot = useReactFixture();
 let query = vi.fn<Query>();
 let payloads: GuiPayloads;
-let state: ReturnType<typeof useToolOutput>;
+let state: ReturnType<typeof useToolOutput<undefined>>;
 const large = (text: string): ToolOutput => ({ content: [{ type: "text", text: text.repeat(70_000) }] });
 function reference(output: GuiToolOutput): string {
-	if (output.kind !== "reference") throw new Error("缺少大载荷引用");
-	return output.id;
+	if (!output.fullId) throw new Error("缺少大载荷引用");
+	return output.fullId;
 }
 function Output({ id }: { id: string | undefined }) {
-	const value = useToolOutput(id);
+	const value = useToolOutput(id, undefined);
 	useLayoutEffect(() => { state = value; }, [value]);
 	return null;
 }
@@ -34,7 +34,7 @@ async function render(id: string | undefined, visible = true) {
 beforeEach(() => {
 	query = vi.fn<Query>();
 	payloads = new GuiPayloads();
-	state = { value: undefined, error: "" };
+	state = { state: "ready", value: undefined };
 });
 
 describe("大工具结果按需查询", () => {
@@ -84,7 +84,7 @@ describe("大工具结果按需查询", () => {
 		query.mockResolvedValueOnce(payloads.toolOutput(next));
 		await render(next);
 		expect(state.value && rawToolOutput(state.value)).toEqual(large("b"));
-		expect(payloads.complete("call", "extension", { content: [] }).kind).toBe("inline");
+		expect(payloads.complete("call", "extension", { content: [] }).fullId).toBeUndefined();
 		await render(undefined, false);
 		expect(state.value).toBeUndefined();
 	});

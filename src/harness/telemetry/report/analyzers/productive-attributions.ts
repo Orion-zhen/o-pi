@@ -1,36 +1,35 @@
 import type { CallRecord } from "../../types.ts";
 import { resourceKey } from "../shared.ts";
-import type { CandidateAttribution, NormalizedCandidate } from "./candidate-observations.ts";
+import type { CandidateAttribution, CandidateObservation } from "./candidate-observations.ts";
 
 /** 每个文件及搜索调用只保留最近的读取，修改时直接关联。 */
 export function markReadThenMutationProductive(calls: readonly CallRecord[], attributions: CandidateAttribution[], cwd: string): void {
 	const byConsumer = new Map(attributions.map((item) => [item.consumer, item]));
 	const byFile = new Map<string, CandidateAttribution>();
-	const byCandidate = new Map<NormalizedCandidate, CandidateAttribution>();
-	for (let start = 0; start < calls.length;) {
-		let end = start + 1;
-		while (end < calls.length && calls[end]?.call_index === calls[start]?.call_index) end += 1;
-		for (let index = start; index < end; index += 1) {
-			const mutation = calls[index];
-			if (mutation === undefined || mutation.status !== "success" || (mutation.tool !== "edit" && mutation.tool !== "write")) continue;
-			const direct = byConsumer.get(mutation);
-			let selected = direct === undefined ? undefined : byCandidate.get(direct.file_candidate);
-			if (direct === undefined) {
-				for (const target of mutation.targets ?? []) {
-					const candidate = byFile.get(resourceKey(target, cwd));
-					if (candidate !== undefined && (selected === undefined || candidate.consumer.call_index > selected.consumer.call_index)) selected = candidate;
-				}
+	const byCandidate = new Map<CandidateObservation, CandidateAttribution>();
+	const inspections: CandidateAttribution[] = [];
+	let index: number | undefined;
+	for (const call of calls) {
+		// 同一序号的读取不能算作修改之前的读取。
+		if (call.call_index !== index) {
+			for (const item of inspections) {
+				keepLatest(byCandidate, item.file, item);
+				keepLatest(byFile, item.file.candidate.file_key, item);
 			}
-			if (selected !== undefined) selected.productive = true;
+			inspections.length = 0;
+			index = call.call_index;
 		}
-		for (let index = start; index < end; index += 1) {
-			const call = calls[index];
-			const item = call === undefined ? undefined : byConsumer.get(call);
-			if (item?.inspection !== true) continue;
-			keepLatest(byCandidate, item.file_candidate, item);
-			keepLatest(byFile, item.file_candidate.file_key, item);
+		const direct = byConsumer.get(call);
+		if (direct?.inspection) inspections.push(direct);
+		if (call.status !== "success" || (call.tool !== "edit" && call.tool !== "write")) continue;
+		let selected = direct === undefined ? undefined : byCandidate.get(direct.file);
+		if (direct === undefined) {
+			for (const target of call.targets ?? []) {
+				const candidate = byFile.get(resourceKey(target, cwd));
+				if (candidate !== undefined && (selected === undefined || candidate.consumer.call_index > selected.consumer.call_index)) selected = candidate;
+			}
 		}
-		start = end;
+		if (selected !== undefined) selected.productive = true;
 	}
 }
 

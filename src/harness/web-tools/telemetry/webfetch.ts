@@ -14,7 +14,7 @@ export const webFetchTelemetry = {
 			targets: [{ kind: "url", value: params.url }],
 		};
 	},
-	result(_params, details) {
+	result(details) {
 		const success = details.status === "success" ? details : undefined;
 		return { fields: fields({
 			status: details.status,

@@ -1,5 +1,4 @@
 import { WorkerTaskPool } from "../../worker-runtime/worker-task-pool.ts";
-import { createTypeScriptWorker } from "../../worker-runtime/typescript-worker.ts";
 
 export interface LineMatch { readonly start: number; readonly end: number }
 export interface RegexRequest { readonly source: string; readonly lines: readonly string[] }
@@ -10,11 +9,7 @@ export class GrepLineMatcher {
 
 	constructor(private readonly regex: RegExp, literal: boolean) {
 		if (!literal && /[.*+?^${}()|[\]\\]/u.test(regex.source)) {
-			this.pool = new WorkerTaskPool({
-				workerLimit: 2,
-				workerName: "grep regex",
-				createWorker: () => createTypeScriptWorker(new URL("./regex-worker.ts", import.meta.url)),
-			});
+			this.pool = new WorkerTaskPool(new URL("./regex-worker.ts", import.meta.url), 2);
 		}
 	}
 

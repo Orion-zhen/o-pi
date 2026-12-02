@@ -28,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => { await client.host.dispose(); });
 
 async function entries(): Promise<StorageEntry[]> {
-	return (await client.query({ query: "storage" })).groups.flatMap((group) => group.entries);
+	return (await client.query({ query: "storage" }, null)).groups.flatMap((group) => group.entries);
 }
 function entryAt(entries: StorageEntry[], file: string): StorageEntry {
 	const entry = entries.find((entry) => entry.path === file);
@@ -38,16 +38,16 @@ function entryAt(entries: StorageEntry[], file: string): StorageEntry {
 
 describe("GUI 存储清理", () => {
 	it("输入历史在扫描后被追加时拒绝删除，刷新清理后仍可继续记录", async () => {
-		const initial = await client.query({ query: "storage" });
+		const initial = await client.query({ query: "storage" }, null);
 		expect(initial.groups.find((group) => group.id === "sessions")).toMatchObject({ entries: [], error: null });
 		const history = new UserHistoryStore();
 		await history.append({ cwd: temp.path, session: "first", text: "首次输入" });
 		const selected = entryAt(await entries(), userHistoryPath());
 		await history.append({ cwd: temp.path, session: "second", text: "其他窗口的输入" });
-		await expect(client.dispatch({ action: "removeStorage", ids: [selected.id] })).rejects.toThrow("条目已变化");
+		await expect(client.dispatch({ action: "removeStorage", ids: [selected.id] }, null)).rejects.toThrow("条目已变化");
 		expect((await history.load(temp.path)).map((record) => record.text)).toEqual(["首次输入", "其他窗口的输入"]);
 		const refreshed = entryAt(await entries(), userHistoryPath());
-		await client.dispatch({ action: "removeStorage", ids: [refreshed.id] });
+		await client.dispatch({ action: "removeStorage", ids: [refreshed.id] }, null);
 		expect(await history.load(temp.path)).toEqual([]);
 		await history.append({ cwd: temp.path, session: "second", text: "清理后的输入" });
 		expect((await history.load(temp.path)).map((record) => record.text)).toEqual(["清理后的输入"]);
@@ -60,11 +60,11 @@ describe("GUI 存储清理", () => {
 		expect(entryAt(await entries(), file).blocked).toContain("24 小时");
 		const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
 		await utimes(file, twoDaysAgo, twoDaysAgo);
-		const { groups } = await client.query({ query: "storage" });
+		const { groups } = await client.query({ query: "storage" }, null);
 		const temporary = groups.find((group) => group.id === "temporary");
 		expect(temporary?.paths).toContain(path.join(temp.path, "tmp", "o-pi", "shell"));
 		const entry = entryAt(temporary?.entries ?? [], file);
-		await client.dispatch({ action: "removeStorage", ids: [entry.id] });
+		await client.dispatch({ action: "removeStorage", ids: [entry.id] }, null);
 		await expect(stat(file)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
@@ -77,12 +77,12 @@ describe("GUI 存储清理", () => {
 			await expect.poll(async () => (await stat(file)).size).toBeGreaterThan(0);
 			const active = entryAt(await entries(), file);
 			expect(active.blocked).toBe("正在使用");
-			await expect(client.dispatch({ action: "removeStorage", ids: [active.id] })).rejects.toThrow("正在使用");
+			await expect(client.dispatch({ action: "removeStorage", ids: [active.id] }, null)).rejects.toThrow("正在使用");
 		} finally { await writer.close(); }
 		expect(errors).toEqual([]);
 		const closed = entryAt(await entries(), file);
 		expect(closed.blocked).toBeNull();
-		await client.dispatch({ action: "removeStorage", ids: [closed.id] });
+		await client.dispatch({ action: "removeStorage", ids: [closed.id] }, null);
 		await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
@@ -99,13 +99,13 @@ describe("GUI 存储清理", () => {
 			return fs.unlink(file);
 		});
 		try {
-			await expect(client.dispatch({ action: "removeStorage", ids })).rejects.toMatchObject({ code: "EBUSY", message: failure.message });
+			await expect(client.dispatch({ action: "removeStorage", ids }, null)).rejects.toMatchObject({ code: "EBUSY", message: failure.message });
 			await expect(readFile(first)).rejects.toMatchObject({ code: "ENOENT" });
 			expect(await readFile(second, "utf8")).toContain("第二个会话");
 		} finally { vi.mocked(unlink).mockImplementation(fs.unlink); }
 		const refreshed = await entries();
 		expect(refreshed.some((entry) => entry.path === first)).toBe(false);
-		await client.dispatch({ action: "removeStorage", ids: [entryAt(refreshed, second).id] });
+		await client.dispatch({ action: "removeStorage", ids: [entryAt(refreshed, second).id] }, null);
 		await expect(readFile(second)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 });

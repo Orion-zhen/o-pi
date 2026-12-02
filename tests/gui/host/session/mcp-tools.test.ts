@@ -6,21 +6,23 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
-import { startModelServer, type ModelResponse } from "../../../cli/model-server.ts";
+import { startModelServer, type ModelResponse, type ModelRequest } from "../../../cli/model-server.ts";
 import { readSnapshot } from "../read-snapshot.ts";
+import { prompt } from "../../helpers/session-fixture.ts";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";
+import { dispatchCurrent, queryCurrent } from "../current-session.ts";
 
 const temp = useTempDir("opi-gui-mcp-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let host: GuiClient;
 let model: Awaited<ReturnType<typeof startModelServer>>;
 let response: ModelResponse;
+let chatRequests: ModelRequest[];
 let agentDir: string;
 let mcpFile: string;
 let fixture: string;
 const probe = "mcp__fixture__probe";
 const refresh = "mcp__fixture__refresh";
-const prompt = (text: string) => ({ action: "prompt", text, images: [], files: [], behavior: "followUp" });
 const tool = () => readSnapshot(host).tools.find((tool) => tool.name === probe);
 
 beforeEach(async () => {
@@ -32,7 +34,10 @@ beforeEach(async () => {
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 	await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	response = { text: "done" };
+	chatRequests = [];
 	model = await startModelServer((request) => {
+		if (!Array.isArray(request.messages)) return { text: "" };
+		chatRequests.push(request);
 		const lastUser = request.messages.findLastIndex((message) => message.role === "user");
 		return request.messages.slice(lastUser + 1).some((message) => message.role === "tool") ? { text: "done" } : response;
 	});
@@ -66,7 +71,7 @@ it("禁用 MCP 后，内置预设替换当前选择并用于模型请求，不�
 	await host.host.start(temp.path);
 	const original = await readFile(settingsFile, "utf8");
 	expect(readSnapshot(host).tools.some((tool) => tool.mcp)).toBe(false);
-	await host.dispatch({ action: "tool", name: "codemode", enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: "codemode", enabled: true });
 	expect(readSnapshot(host).toolPreset).toBeNull();
 	const offline = [process.platform === "win32" ? "powershell" : "bash", "edit", "find", "grep", "ls", "read", "skill", "write"];
 	for (const [preset, expected] of [
@@ -75,31 +80,31 @@ it("禁用 MCP 后，内置预设替换当前选择并用于模型请求，不�
 		["offline", offline],
 		["no-tools", []],
 	] as const) {
-		await host.dispatch({ action: "toolPreset", preset });
+		await dispatchCurrent(host, { action: "toolPreset", preset });
 		const snapshot = readSnapshot(host);
 		expect(snapshot.toolPreset).toBe(preset);
 		expect(snapshot.tools.filter((tool) => tool.enabled).map((tool) => tool.name).sort()).toEqual([...expected].sort());
-		await host.dispatch(prompt(`使用 ${preset} 预设`));
-		expect((model.requests.at(-1)?.tools ?? []).map((tool) => tool.function.name).sort()).toEqual([...expected].sort());
+		await dispatchCurrent(host, prompt(`使用 ${preset} 预设`));
+		expect((chatRequests.at(-1)?.tools ?? []).map((tool) => tool.function.name).sort()).toEqual([...expected].sort());
 	}
 	expect(await readFile(settingsFile, "utf8")).toBe(original);
 });
 
 it.each(["deferred", "direct"])("%s 工具在切换内置预设后保留选择，不参与预设匹配", async (exposure) => {
 	await start(exposure, false);
-	await host.dispatch({ action: "tool", name: probe, enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: false });
 	const choices = () => readSnapshot(host).tools.filter((tool) => tool.mcp)
 		.map(({ name, enabled, available }) => ({ name, enabled, available }));
 	const original = choices();
 	for (const preset of ["vanilla", "web-chat", "offline", "no-tools"] as const) {
-		await host.dispatch({ action: "toolPreset", preset });
+		await dispatchCurrent(host, { action: "toolPreset", preset });
 		expect(readSnapshot(host).toolPreset).toBe(preset);
 		expect(choices()).toEqual(original);
 	}
 	expect(readSnapshot(host).tools.filter((tool) => !tool.mcp && tool.name !== "tool_search").every((tool) => !tool.enabled)).toBe(true);
-	expect(host.runtime.session.getActiveToolNames()).not.toContain(probe);
+	expect(readSnapshot(host).modelTools).not.toContain(probe);
 	expect(readSnapshot(host).modelTools).toContain(exposure === "direct" ? refresh : "tool_search");
-	await host.dispatch({ action: "tool", name: "read", enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: "read", enabled: true });
 	expect(readSnapshot(host).toolPreset).toBeNull();
 });
 
@@ -109,28 +114,28 @@ it.each(["deferred", "direct"])("%s 服务总开关保留单工具选择和排�
 	await expect.poll(() => readSnapshot(host).tools.filter((tool) => tool.mcpServer)).toHaveLength(4);
 	const names = () => readSnapshot(host).tools.map((tool) => tool.name);
 	const originalOrder = names();
-	await host.dispatch({ action: "tool", name: probe, enabled: false });
-	await host.dispatch({ action: "mcpServers", names: ["fixture"], enabled: false });
-	await host.dispatch({ action: "mcpServers", names: ["fixture", "other"], enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: false });
+	await dispatchCurrent(host, { action: "mcpServers", names: ["fixture"], enabled: false });
+	await dispatchCurrent(host, { action: "mcpServers", names: ["fixture", "other"], enabled: false });
 	expect(readSnapshot(host).tools.filter((tool) => tool.mcpServer).every((tool) => !tool.enabled && !tool.callable && !tool.available)).toBe(true);
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
 	expect(names()).toEqual(originalOrder);
 	response = { tool: probe, args: {} };
-	await host.dispatch(prompt("旧上下文不能绕过总开关"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).not.toContain("MCP_RESULT_probe");
-	await host.dispatch({ action: "tool", name: "codemode", enabled: true });
+	await dispatchCurrent(host, prompt("旧上下文不能绕过总开关"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).not.toContain("MCP_RESULT_probe");
+	await dispatchCurrent(host, { action: "tool", name: "codemode", enabled: true });
 	response = { tool: "codemode", args: { code: 'text(await searchTools("MCP_VISIBILITY")); text(await tools.mcp__fixture__refresh({}));' } };
-	await host.dispatch(prompt("脚本不能发现或调用关闭的服务工具"));
-	const result = JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"));
+	await dispatchCurrent(host, prompt("脚本不能发现或调用关闭的服务工具"));
+	const result = JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"));
 	expect(result).toContain("[]");
 	expect(result).not.toContain("MCP_RESULT_refresh");
-	await host.dispatch({ action: "mcpServers", names: ["fixture", "other"], enabled: true });
+	await dispatchCurrent(host, { action: "mcpServers", names: ["fixture", "other"], enabled: true });
 	expect(tool()).toMatchObject({ available: true, enabled: false });
 	expect(readSnapshot(host).tools.find((tool) => tool.name === refresh)).toMatchObject({ enabled: true, callable: true });
 	expect(names()).toEqual(originalOrder);
 	response = { tool: "codemode", args: { code: `text(await tools.${refresh}({}));` } };
-	await host.dispatch(prompt("恢复后调用"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_refresh");
+	await dispatchCurrent(host, prompt("恢复后调用"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_refresh");
 	expect(await readFile(mcpFile, "utf8")).toBe(original);
 });
 
@@ -139,35 +144,35 @@ it("共享资源独立于服务工具开关，关闭后不可搜索调用，重�
 	await writeMcpFixture(temp.path, { resources: true });
 	await start("codemode");
 	await expect.poll(() => readSnapshot(host).tools.filter((tool) => resources.includes(tool.name))).toHaveLength(3);
-	await host.dispatch({ action: "mcpServers", names: ["fixture"], enabled: false });
+	await dispatchCurrent(host, { action: "mcpServers", names: ["fixture"], enabled: false });
 	response = { tool: "codemode", args: { code: 'text(await tools.list_mcp_resources({})); text(await tools.read_mcp_resource({server:"fixture",uri:"fixture://document"}));' } };
-	await host.dispatch(prompt("独立资源入口仍可使用"));
-	const result = JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"));
+	await dispatchCurrent(host, prompt("独立资源入口仍可使用"));
+	const result = JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"));
 	expect(result).toContain("fixture://document");
 	expect(result).toContain("RESOURCE_RESULT");
 	const originalOrder = readSnapshot(host).tools.map((tool) => tool.name);
-	for (const name of resources) await host.dispatch({ action: "tool", name, enabled: false });
+	for (const name of resources) await dispatchCurrent(host, { action: "tool", name, enabled: false });
 	expect(readSnapshot(host).tools.map((tool) => tool.name)).toEqual(originalOrder);
 	response = { tool: "codemode", args: { code: 'text(await searchTools("resources")); text(await tools.read_mcp_resource({server:"fixture",uri:"fixture://document"}));' } };
-	await host.dispatch(prompt("资源关闭后不可搜索和调用"));
-	const hidden = JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"));
+	await dispatchCurrent(host, prompt("资源关闭后不可搜索和调用"));
+	const hidden = JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"));
 	expect(hidden).toContain("[]");
 	expect(hidden).not.toContain("RESOURCE_RESULT");
-	await host.dispatch({ action: "tool", name: "codemode", enabled: false });
-	await host.dispatch({ action: "reload" });
+	await dispatchCurrent(host, { action: "tool", name: "codemode", enabled: false });
+	await dispatchCurrent(host, { action: "reload" });
 	await expect.poll(() => readSnapshot(host).tools.filter((tool) => resources.includes(tool.name))).toHaveLength(3);
 	expect(readSnapshot(host).tools.filter((tool) => resources.includes(tool.name)).every((tool) => !tool.enabled && !tool.callable)).toBe(true);
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
-	await host.dispatch({ action: "tool", name: "read_mcp_resource", enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: "read_mcp_resource", enabled: true });
 	expect(readSnapshot(host).modelTools).toContain("tool_search");
-	expect(host.runtime.session.getActiveToolNames()).not.toContain("read_mcp_resource");
+	expect(readSnapshot(host).modelTools).not.toContain("read_mcp_resource");
 	response = { tool: "tool_search", args: { query: "read_mcp_resource", limit: 1 } };
-	await host.dispatch(prompt("搜索加载重新开启的资源工具"));
-	expect(host.runtime.session.getActiveToolNames()).toContain("read_mcp_resource");
+	await dispatchCurrent(host, prompt("搜索加载重新开启的资源工具"));
+	expect(readSnapshot(host).modelTools).toContain("read_mcp_resource");
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
 	response = { tool: "read_mcp_resource", args: { server: "fixture", uri: "fixture://document" } };
-	await host.dispatch(prompt("单独恢复资源读取"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("RESOURCE_RESULT");
+	await dispatchCurrent(host, prompt("单独恢复资源读取"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("RESOURCE_RESULT");
 	expect(readSnapshot(host).tools.find((tool) => tool.name === "list_mcp_resources")).toMatchObject({ enabled: false });
 });
 
@@ -177,184 +182,179 @@ it("仅提供资源的服务无需专属工具即可读取资源", async () => {
 	await expect.poll(() => readSnapshot(host).tools.filter((tool) => resources.includes(tool.name))).toHaveLength(3);
 	expect(readSnapshot(host).tools.some((tool) => tool.mcpServer)).toBe(false);
 	response = { tool: "codemode", args: { code: 'text(await tools.read_mcp_resource({server:"fixture",uri:"fixture://document"}));' } };
-	await host.dispatch(prompt("读取服务资源"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("RESOURCE_RESULT");
+	await dispatchCurrent(host, prompt("读取服务资源"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("RESOURCE_RESULT");
 });
 
 it.each(["codemode", "codemode-deferred", "deferred", "direct"])("%s 工具关闭后不声明、不被搜索发现，重新启用恢复调用", async (exposure) => {
 	await start(exposure);
 	const original = await readFile(mcpFile, "utf8");
-	await host.dispatch({ action: "tool", name: probe, enabled: false });
-	await host.dispatch({ action: "tool", name: refresh, enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: refresh, enabled: false });
 	expect(tool()).toMatchObject({ mcp: true, enabled: false, callable: false });
-	expect(host.runtime.session.getAllTools().find((tool) => tool.name === probe)?.exposure).toBe("hidden");
 	response = { tool: "codemode", args: { code: 'text(await searchTools("MCP_VISIBILITY", {namespace:"mcp__fixture"}));' } };
-	await host.dispatch(prompt("搜索已关闭的 MCP 工具"));
-	const request = model.requests[0];
+	await dispatchCurrent(host, prompt("搜索已关闭的 MCP 工具"));
+	const request = chatRequests[0];
 	expect(JSON.stringify(request?.tools)).not.toContain(probe);
 	expect(JSON.stringify(request?.tools)).not.toContain("MCP_VISIBILITY_NAMESPACE");
-	const result = model.requests.at(-1)?.messages.findLast((message) => message.role === "tool");
+	const result = chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool");
 	expect(JSON.stringify(result)).toContain("[]");
 	expect(JSON.stringify(result)).not.toContain(probe);
-	await host.dispatch({ action: "tool", name: "codemode", enabled: false });
-	await host.dispatch({ action: "tool", name: "tool_search", enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: "codemode", enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: "tool_search", enabled: true });
 	expect(readSnapshot(host).tools.find((tool) => tool.name === "tool_search")).toMatchObject({ available: false, enabled: false });
 	response = { text: "done" };
-	await host.dispatch(prompt("没有候选工具时不能启用搜索"));
-	expect(model.requests.at(-1)?.tools?.map((tool) => tool.function.name) ?? []).not.toContain("tool_search");
+	await dispatchCurrent(host, prompt("没有候选工具时不能启用搜索"));
+	expect(chatRequests.at(-1)?.tools?.map((tool) => tool.function.name) ?? []).not.toContain("tool_search");
 	expect(tool()).toMatchObject({ enabled: false, callable: false });
-	await host.dispatch({ action: "tool", name: probe, enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: true });
 	if (exposure !== "direct") {
-		expect(host.runtime.session.getActiveToolNames()).not.toContain(probe);
+		expect(readSnapshot(host).modelTools).not.toContain(probe);
 		expect(readSnapshot(host).modelTools).toContain("tool_search");
 		response = { tool: "tool_search", args: { query: "MCP_VISIBILITY_probe", limit: 1 } };
-		await host.dispatch(prompt("重新勾选的延迟工具仍通过搜索加载"));
+		await dispatchCurrent(host, prompt("重新勾选的延迟工具仍通过搜索加载"));
 	}
-	expect(host.runtime.session.getActiveToolNames()).toContain(probe);
+	expect(readSnapshot(host).modelTools).toContain(probe);
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
 	response = { tool: probe, args: {} };
-	await host.dispatch(prompt("普通模式直接调用已加载的工具"));
-	expect(model.requests.at(-1)?.tools?.some((tool) => tool.function.name === probe)).toBe(true);
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
-	await host.dispatch({ action: "tool", name: "codemode", enabled: true });
+	await dispatchCurrent(host, prompt("普通模式直接调用已加载的工具"));
+	expect(chatRequests.at(-1)?.tools?.some((tool) => tool.function.name === probe)).toBe(true);
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
+	await dispatchCurrent(host, { action: "tool", name: "codemode", enabled: true });
 	expect(tool()).toMatchObject({ enabled: true, callable: true });
 	response = { tool: "codemode", args: { code: `text(await tools.${probe}({}));` } };
-	await host.dispatch(prompt("调用重新启用的工具"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
+	await dispatchCurrent(host, prompt("调用重新启用的工具"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
 	expect(await readFile(mcpFile, "utf8")).toBe(original);
 });
 
 it("服务和单工具选择在刷新、重载和分支恢复后保留，新会话独立", async () => {
 	await start("codemode");
-	await host.dispatch(prompt("建立会话"));
+	await dispatchCurrent(host, prompt("建立会话"));
 	const firstId = readSnapshot(host).sessionId;
-	const originalLeaf = host.runtime.session.sessionManager.getLeafId();
+	const originalLeaf = readSnapshot(host).leafId;
 	const originalDescription = tool()?.description;
-	await host.dispatch({ action: "tool", name: probe, enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: false });
 	response = { tool: "codemode", args: { code: `text(await tools.${refresh}({}));` } };
-	await host.dispatch(prompt("刷新服务工具列表"));
+	await dispatchCurrent(host, prompt("刷新服务工具列表"));
 	await expect.poll(() => tool()?.description).not.toBe(originalDescription);
 	expect(tool()).toMatchObject({ enabled: false, callable: false });
 	await expect.poll(() => readSnapshot(host).tools.find((tool) => tool.name === "mcp__fixture__extra")).toMatchObject({ enabled: true });
-	await host.dispatch({ action: "mcpServers", names: ["fixture"], enabled: false });
-	const disabledLeaf = host.runtime.session.sessionManager.getLeafId();
+	await dispatchCurrent(host, { action: "mcpServers", names: ["fixture"], enabled: false });
+	const disabledLeaf = readSnapshot(host).leafId;
 	if (!originalLeaf || !disabledLeaf) throw new Error("缺少分支节点");
-	await host.dispatch({ action: "reload" });
+	await dispatchCurrent(host, { action: "reload" });
 	await expect.poll(tool).toMatchObject({ available: false, enabled: false, callable: false });
-	await host.dispatch({ action: "navigate", entryId: originalLeaf, summarize: false });
+	await dispatchCurrent(host, { action: "navigate", entryId: originalLeaf, summarize: false });
 	await expect.poll(tool).toMatchObject({ enabled: true, callable: true });
-	await host.dispatch({ action: "navigate", entryId: disabledLeaf, summarize: false });
+	await dispatchCurrent(host, { action: "navigate", entryId: disabledLeaf, summarize: false });
 	await expect.poll(tool).toMatchObject({ available: false, enabled: false, callable: false });
-	await host.dispatch({ action: "new" });
+	await dispatchCurrent(host, { action: "new" });
 	await expect.poll(tool).toMatchObject({ enabled: true, callable: true });
-	await host.dispatch({ action: "openSession", id: firstId });
+	await host.dispatch({ action: "openSession", id: firstId }, null);
 	await expect.poll(tool).toMatchObject({ available: false, enabled: false, callable: false });
 	const file = host.selected?.file;
 	if (!file) throw new Error("缺少会话文件");
 	await host.host.dispose();
 	host = new GuiHost().createClient();
 	await host.host.start(temp.path);
-	await host.dispatch({ action: "openSession", path: file });
+	await host.dispatch({ action: "openSession", path: file }, null);
 	await expect.poll(tool).toMatchObject({ available: false, enabled: false, callable: false });
-	await host.dispatch({ action: "mcpServers", names: ["fixture"], enabled: true });
+	await dispatchCurrent(host, { action: "mcpServers", names: ["fixture"], enabled: true });
 	expect(tool()).toMatchObject({ available: true, enabled: false, callable: false });
 	expect(readSnapshot(host).tools.find((tool) => tool.name === refresh)).toMatchObject({ enabled: true, callable: true });
 	const original = await readFile(mcpFile, "utf8");
 	const content = JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture], enabled: false } } });
-	await host.dispatch({ action: "saveMcpConfig", original, content });
+	await host.dispatch({ action: "saveMcpConfig", original, content }, null);
 	expect(readSnapshot(host).tools.find((tool) => tool.name === refresh)).toMatchObject({ enabled: true });
-	await host.dispatch({ action: "reload" });
+	await dispatchCurrent(host, { action: "reload" });
 	expect(tool()).toBeUndefined();
 });
 
 it.each(["response", "compaction"])("%s 期间扩展重载被拒绝，不丢失 MCP 选择和控制", async (operation) => {
 	await start("direct", false);
-	await host.dispatch(prompt("建立会话"));
-	await host.dispatch({ action: "tool", name: probe, enabled: false });
+	await dispatchCurrent(host, prompt("建立会话"));
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: false });
 	response = { text: "done", chunks: ["first", "last"], intervalMs: 200 };
-	const session = host.runtime.session;
-	host.runtime.services.settingsManager.applyOverrides({ compaction: { keepRecentTokens: 1 } });
-	const running = host.dispatch(operation === "response" ? prompt("保持响应") : { action: "compact", instructions: "" });
+	await dispatchCurrent(host, { action: "settings", ...readSnapshot(host).settings, keepRecentTokens: 1 });
+	const running = dispatchCurrent(host, operation === "response" ? prompt("保持响应") : { action: "compact", instructions: "" });
 	try {
-		await expect.poll(() => operation === "response" ? session.isStreaming : session.isCompacting).toBe(true);
-		await expect(session.extensionRunner.createCommandContext().reload()).rejects.toThrow(/before reloading/);
+		await expect.poll(() => operation === "response" ? readSnapshot(host).streaming : readSnapshot(host).compacting).toBe(true);
+		await expect(dispatchCurrent(host, { action: "reload" })).rejects.toThrow("等待当前操作结束");
 		expect(tool()).toMatchObject({ enabled: false, callable: false, available: true });
 	} finally { await running; }
-	await host.dispatch({ action: "tool", name: probe, enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: true });
 	response = { tool: probe, args: {} };
-	await host.dispatch(prompt("被拒绝的重载后继续调用"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
+	await dispatchCurrent(host, prompt("被拒绝的重载后继续调用"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
 });
 
 it("重载禁用 MCP 扩展后移除控制，重新启用时绑定新实例", async () => {
 	await start("direct", false);
-	const original = await host.query({ query: "config", file: "settings.json" });
+	const original = await queryCurrent(host, { query: "settingsFile" });
 	const content = JSON.stringify({ ...JSON.parse(original), extensions: ["-builtin:mcp"] });
-	await host.dispatch({ action: "saveConfig", file: "settings.json", original, content });
+	await dispatchCurrent(host, { action: "saveSettingsFile", original, content });
 	expect(tool()).toBeUndefined();
-	await host.dispatch({ action: "saveConfig", file: "settings.json", original: content, content: original });
+	await dispatchCurrent(host, { action: "saveSettingsFile", original: content, content: original });
 	await expect.poll(tool).toMatchObject({ enabled: true, callable: true });
-	await host.dispatch({ action: "mcpServers", names: ["fixture"], enabled: false });
+	await dispatchCurrent(host, { action: "mcpServers", names: ["fixture"], enabled: false });
 	expect(tool()).toMatchObject({ available: false });
 });
 
 it.each(["codemode", "deferred"])("普通模式搜索 %s MCP 工具并直接调用，切换模式不改变加载选择", async (exposure) => {
 	await start(exposure, false);
 	const original = await readFile(mcpFile, "utf8");
-	const active = () => host.runtime.session.getActiveToolNames();
+	const active = () => readSnapshot(host).modelTools;
 	expect(active()).toContain("tool_search");
 	expect(active()).not.toContain("codemode");
 	const initialTools = active();
 	response = { tool: "tool_search", args: { query: "MCP_VISIBILITY_probe", limit: 1 } };
-	await host.dispatch(prompt("查找探测工具"));
-	expect(model.requests[0]?.tools?.map((tool) => tool.function.name)).toEqual(initialTools);
+	await dispatchCurrent(host, prompt("查找探测工具"));
+	expect(chatRequests[0]?.tools?.map((tool) => tool.function.name)).toEqual(initialTools);
 	expect(initialTools).not.toContain(probe);
-	expect(JSON.stringify(model.requests[0]?.messages)).toContain("mcp__fixture");
-	expect(JSON.stringify(model.requests[0]?.messages)).not.toContain("codemode scripts");
+	expect(JSON.stringify(chatRequests[0]?.messages)).toContain("mcp__fixture");
+	expect(JSON.stringify(chatRequests[0]?.messages)).not.toContain("codemode scripts");
 	expect(active()).toContain(probe);
-	expect(model.requests.at(-1)?.tools?.some((tool) => tool.function.name === probe)).toBe(true);
+	expect(chatRequests.at(-1)?.tools?.some((tool) => tool.function.name === probe)).toBe(true);
 	response = { tool: probe, args: {} };
-	await host.dispatch(prompt("直接调用已加载工具"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
+	await dispatchCurrent(host, prompt("直接调用已加载工具"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
 
-	await host.dispatch({ action: "tool", name: "codemode", enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: "codemode", enabled: true });
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
-	expect(active()).toContain(probe);
 	response = { tool: "codemode", args: { code: 'text(await describeNamespace("fixture")); text(await searchTools("MCP_VISIBILITY", {namespace:"fixture"}));' } };
-	await host.dispatch(prompt("脚本搜索包含已加载和未加载工具"));
-	const discovery = model.requests.at(-1)?.messages.findLast((message) => message.role === "tool");
+	await dispatchCurrent(host, prompt("脚本搜索包含已加载和未加载工具"));
+	const discovery = chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool");
 	expect(JSON.stringify(discovery)).toContain("MCP_VISIBILITY_NAMESPACE");
 	expect(JSON.stringify(discovery)).toContain(probe);
 	expect(JSON.stringify(discovery)).toContain(refresh);
-	const scriptedTools = model.requests.at(-1)?.tools?.map((tool) => tool.function.name) ?? [];
+	const scriptedTools = chatRequests.at(-1)?.tools?.map((tool) => tool.function.name) ?? [];
 	expect(scriptedTools).toContain("codemode");
 	expect(scriptedTools).not.toContain("tool_search");
-	expect(scriptedTools.every((name) => host.runtime.session.getAllTools().find((tool) => tool.name === name)?.exposure === "model-only")).toBe(true);
-	await host.dispatch({ action: "tool", name: "codemode", enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: "codemode", enabled: false });
 	expect(readSnapshot(host).modelTools).toEqual([...initialTools, probe]);
-	await host.dispatch({ action: "reload" });
+	await dispatchCurrent(host, { action: "reload" });
 	response = { tool: probe, args: {} };
 	const callRestored = async () => {
 		await expect.poll(() => readSnapshot(host).modelTools).toContain(probe);
-		await host.dispatch(prompt("直接调用恢复的工具"));
-		expect(model.requests.at(-1)?.tools?.map((tool) => tool.function.name)).toContain(probe);
-		expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
+		await dispatchCurrent(host, prompt("直接调用恢复的工具"));
+		expect(chatRequests.at(-1)?.tools?.map((tool) => tool.function.name)).toContain(probe);
+		expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
 	};
 	// 发起普通模式请求后，SDK 才把本轮工具选择写入可恢复的历史。
 	await callRestored();
-	const file = host.runtime.session.sessionFile;
+	const file = host.selected?.file;
 	if (!file) throw new Error("缺少会话文件");
 	await host.host.dispose();
 	host = new GuiHost().createClient();
 	await host.host.start(temp.path);
-	await host.dispatch({ action: "openSession", path: file });
+	await host.dispatch({ action: "openSession", path: file }, null);
 	await callRestored();
 	expect(await readFile(mcpFile, "utf8")).toBe(original);
 });
 
 it("父脚本仍在运行时保存子调用 SDK 耗时，完成并重载后仍可查看", async () => {
 	await start("direct");
-	const ended = deferred<void>();
 	const continueParent = deferred<ModelResponse>();
 	const waitModel = await startModelServer(() => continueParent.promise);
 	try {
@@ -365,23 +365,19 @@ it("父脚本仍在运行时保存子调用 SDK 耗时，完成并重载后仍�
 			name:"hold", description:"Wait for local fixture", exposure:"codemode", parameters:{type:"object",properties:{}},
 			execute:async (_id, _params, signal) => { const r=await fetch(${JSON.stringify(waitModel.url + "/chat/completions")}, {signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"test",messages:[{role:"user",content:"hold"}],stream:true})}); await r.text(); return {content:[]}; }
 		});`);
-		await host.dispatch({ action: "reload" });
+		await dispatchCurrent(host, { action: "reload" });
 		await expect.poll(tool).toMatchObject({ available: true });
-		const stop = host.runtime.session.subscribe((event) => {
-			if (event.type === "tool_execution_end" && event.parentToolCallId && event.toolName === probe) ended.resolve();
-		});
 		response = { tool: "codemode", args: { code: `await tools.${probe}({}); await tools.hold({}); text("done");` } };
-		const task = host.dispatch(prompt("查看子调用耗时"));
+		const task = dispatchCurrent(host, prompt("查看子调用耗时"));
 		try {
-			await ended.promise;
 			await expect.poll(() => readSnapshot(host).liveTools.find((tool) => tool.toolName === "codemode")?.nestedCalls?.calls.find((call) => call.name === probe))
 				.toMatchObject({ status: "ok", durationMs: expect.any(Number) });
 			expect(readSnapshot(host).liveTools.map((tool) => tool.toolName)).toEqual(["codemode"]);
-		} finally { continueParent.resolve({ text: "done" }); stop(); await task; }
+		} finally { continueParent.resolve({ text: "done" }); await task; }
 		expect(readSnapshot(host).liveTools).toEqual([]);
 		const complete = readSnapshot(host).messages.find((message) => message.role === "toolResult" && message.toolName === "codemode");
 		expect(complete).toMatchObject({ durationMs: expect.any(Number), nestedCalls: { calls: expect.arrayContaining([expect.objectContaining({ name: probe, durationMs: expect.any(Number) })]) } });
-		await host.dispatch({ action: "reload" });
+		await dispatchCurrent(host, { action: "reload" });
 		expect(readSnapshot(host).messages.find((message) => message.role === "toolResult" && message.toolName === "codemode")).toEqual(complete);
 	} finally { await waitModel.close(); }
 });
@@ -389,26 +385,26 @@ it("父脚本仍在运行时保存子调用 SDK 耗时，完成并重载后仍�
 it("脚本模式阻止模型绕过脚本直接调用 MCP，嵌套调用仍可执行", async () => {
 	await start("direct");
 	response = { tool: probe, args: {} };
-	await host.dispatch(prompt("旧上下文请求直接调用"));
-	const blocked = model.requests.at(-1)?.messages.findLast((message) => message.role === "tool");
+	await dispatchCurrent(host, prompt("旧上下文请求直接调用"));
+	const blocked = chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool");
 	expect(JSON.stringify(blocked)).toContain("Codemode is active");
 	expect(JSON.stringify(blocked)).not.toContain("MCP_RESULT_probe");
 	response = { tool: "codemode", args: { code: `text(await tools.${probe}({}));` } };
-	await host.dispatch(prompt("通过脚本执行"));
-	expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
+	await dispatchCurrent(host, prompt("通过脚本执行"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
 });
 
 it("普通模式的搜索入口在全部加载、隐藏和恢复后自动更新", async () => {
 	await start("codemode", false);
 	response = { tool: "tool_search", args: { query: "MCP_VISIBILITY" } };
-	await host.dispatch(prompt("加载全部 MCP 工具"));
+	await dispatchCurrent(host, prompt("加载全部 MCP 工具"));
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
-	await host.dispatch({ action: "tool", name: probe, enabled: false });
-	await host.dispatch({ action: "tool", name: refresh, enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: probe, enabled: false });
+	await dispatchCurrent(host, { action: "tool", name: refresh, enabled: false });
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
-	await host.dispatch({ action: "new" });
+	await dispatchCurrent(host, { action: "new" });
 	await expect.poll(() => readSnapshot(host).modelTools).toContain("tool_search");
-	expect(host.runtime.session.getActiveToolNames()).not.toContain("codemode");
+	expect(readSnapshot(host).modelTools).not.toContain("codemode");
 });
 
 it("关闭宿主先等待活动工具完成取消并落盘，再关闭扩展", async () => {
@@ -440,9 +436,9 @@ it("关闭宿主先等待活动工具完成取消并落盘，再关闭扩展", a
 		};
 	`);
 	await start("direct", false);
-	await host.dispatch({ action: "tool", name: "shutdown_probe", enabled: true });
+	await dispatchCurrent(host, { action: "tool", name: "shutdown_probe", enabled: true });
 	response = { tool: "shutdown_probe", args: {} };
-	const running = host.dispatch(prompt("等待退出"));
+	const running = dispatchCurrent(host, prompt("等待退出"));
 	try {
 		await expect.poll(() => readFile(started, "utf8").catch(() => "")).toBe("started");
 		await host.host.dispose();
@@ -472,9 +468,9 @@ it("MCP 授权准备阶段的独立取消受 SDK 限制，关闭会话立即取�
 		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultTools: [], defaultProvider: "fixture", defaultModel: "test" }));
 		await writeFile(mcpFile, JSON.stringify({ mcpServers: { fixture: { url: `${url}/mcp`, oauth: { authServerMetadataUrl: `${url}/metadata` } } } }));
 		await host.host.start(temp.path);
-		const login = host.dispatch(prompt("/mcp login fixture"));
+		const login = dispatchCurrent(host, prompt("/mcp login fixture"));
 		await reached.promise;
-		await host.dispatch({ action: "cancelLogin" });
+		await dispatchCurrent(host, { action: "cancelLogin" });
 		expect(closed).toBe(false);
 		expect(readSnapshot(host).commandRunning).toBe(true);
 		const closing = host.host.dispose();
@@ -488,11 +484,11 @@ it("MCP 授权准备阶段的独立取消受 SDK 限制，关闭会话立即取�
 }, 10_000);
 
 it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连接", async () => {
-	const initial = await host.query({ query: "mcpConfig" });
-	expect(initial).toMatchObject({ content: "" });
+	const initial = await host.query({ query: "mcpConfig" }, null);
+	expect(initial.content).toBeNull();
 	const content = JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture], enabled: false } } });
-	await host.dispatch({ action: "saveMcpConfig", original: "", content });
-	expect(await host.query({ query: "mcpConfig" })).toMatchObject({ content });
+	await host.dispatch({ action: "saveMcpConfig", original: initial.content, content }, null);
+	expect(await host.query({ query: "mcpConfig" }, null)).toMatchObject({ content });
 	for (const invalid of ["[]", '{"mcpServers":[]}', '{"mcpServers":{"bad":true}}', "", "{",
 		'{"mcpServers":{"bad":{"url":"ftp://example.com"}}}',
 		'{"mcpServers":{"bad":{"command":"node","timeout":0}}}',
@@ -500,12 +496,12 @@ it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连�
 		'{"mcpServers":{"bad":{"url":"https://example.com","headers":{"Authorization":"one","authorization":"two"}}}}',
 		'{"mcpServers":{"bad":{"url":"https://example.com","oauth":{"clientRegistration":["cimd"]}}}}',
 	]) {
-		await expect(host.dispatch({ action: "saveMcpConfig", original: content, content: invalid })).rejects.toThrow();
+		await expect(host.dispatch({ action: "saveMcpConfig", original: content, content: invalid }, null)).rejects.toThrow();
 		expect(await readFile(mcpFile, "utf8")).toBe(content);
 	}
 	await writeFile(mcpFile, "{");
-	expect((await host.query({ query: "mcpConfig" })).content).toBe("{");
-	await expect(host.dispatch({ action: "saveMcpConfig", original: content, content: "{}" })).rejects.toThrow();
-	await host.dispatch({ action: "saveMcpConfig", original: "{", content: "{}" });
+	expect((await host.query({ query: "mcpConfig" }, null)).content).toBe("{");
+	await expect(host.dispatch({ action: "saveMcpConfig", original: content, content: "{}" }, null)).rejects.toThrow();
+	await host.dispatch({ action: "saveMcpConfig", original: "{", content: "{}" }, null);
 	expect(host.host.sessions.size).toBe(0);
 });

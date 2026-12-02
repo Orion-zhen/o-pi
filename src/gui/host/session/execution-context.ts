@@ -1,13 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
-import type { GuiSnapshot } from "../../shared/protocol/state.ts";
+import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiDialogs } from "./dialogs.ts";
 import { GuiReports } from "../projection/reports.ts";
 import { UsageService } from "../../../harness/usage/service.ts";
 import { GuiModelScope } from "./models.ts";
 import { GuiModelServices } from "./model-services.ts";
 import type { SessionClient } from "./execution.ts";
-import type { AutoTitleGenerator } from "../../../harness/extensions/auto-title.ts";
+import type { AutoTitleGenerator, AutoTitleState } from "../../../harness/extensions/auto-title.ts";
 
 /** 启动和执行共用交互通道，审批与取消不等待 SDK 就绪。 */
 export class GuiExecutionContext {
@@ -17,7 +16,7 @@ export class GuiExecutionContext {
 	readonly usageService = new UsageService();
 	readonly modelScope = new GuiModelScope();
 	readonly modelServices = new GuiModelServices();
-	titleGeneration: GuiSnapshot["titleGeneration"];
+	titleGeneration: AutoTitleState;
 	autoTitle: AutoTitleGenerator | undefined;
 	tail = () => 0;
 	publish: () => void;
@@ -36,12 +35,12 @@ export class GuiExecutionContext {
 		},
 	});
 
-	constructor(readonly id: string, private receive: (event: GuiEvent) => void, readonly changed: () => void,
+	constructor(readonly id: string, private receive: (event: GuiHostEvent) => void, readonly changed: () => void,
 		readonly refreshSessions: () => void, readonly submitted: () => void) {
 		this.publish = changed;
 	}
 
-	emit(event: GuiEvent): void {
+	emit(event: GuiHostEvent): void {
 		if (["panel", "sessionTab", "editor", "download", "auth", "close"].includes(event.type)) {
 			this.origin.getStore()?.emit(event);
 			return;

@@ -4,11 +4,10 @@ import { summarizeCandidateRanking } from "./analyzers/candidate-ranking.ts";
 import { analyzeEdits } from "./analyzers/edit.ts";
 import { summarizeGrep } from "./analyzers/grep.ts";
 import { summarizeSearchEffectiveness } from "./analyzers/search-effectiveness.ts";
-import { compare, frequency, numericSummary, rateSummary } from "./shared.ts";
+import { compare, frequency, numericSummary, rateSummary, type RunCalls } from "./shared.ts";
 import type { TelemetryReport, TelemetryReportQuery, ToolStatistics } from "./types.ts";
 
 export interface AggregateTelemetryOptions {
-	generatedAt: string;
 	query: TelemetryReportQuery;
 	inputFiles: string[];
 	invalidLines: number;
@@ -17,18 +16,25 @@ export interface AggregateTelemetryOptions {
 export function aggregateTelemetry(records: readonly TelemetryRecord[], options: AggregateTelemetryOptions): TelemetryReport {
 	const query = options.query;
 	const allRuns = records.filter((record): record is RunRecord => record.type === "run");
-	const allCalls = records.filter((record): record is CallRecord => record.type === "call");
 	const runs = allRuns.filter((run) => matchesRun(run, query)).sort((left, right) => compare(left.at, right.at));
-	const runIds = new Set(runs.map((run) => run.run_id));
-	const calls = allCalls.filter((call) => runIds.has(call.run_id) && matchesCall(call, query));
-	const cwdByRun = new Map(runs.map((run) => [run.run_id, run.cwd]));
+	const byRun = new Map<string, RunCalls>(runs.map(run => [run.run_id, { cwd: run.cwd, calls: [] }]));
+	const calls: CallRecord[] = [];
+	for (const call of records) {
+		if (call.type !== "call") continue;
+		const run = byRun.get(call.run_id);
+		if (!run || !matchesCall(call, query)) continue;
+		calls.push(call);
+		// 脚本子调用计入工具统计，但不参与模型决策分析。
+		if (call.parent_call_id === undefined) run.calls.push(call);
+	}
+	const modelRuns = [...byRun.values()];
+	for (const run of modelRuns) run.calls.sort((a, b) => a.call_index - b.call_index || compare(a.at, b.at));
+	const modelCalls = modelRuns.flatMap(run => run.calls);
+	const candidateObservations = collectCandidateObservations(modelRuns);
 	const toolNames = [...new Set(calls.map((call) => call.tool))].sort(compare);
-	// 脚本接收的候选不等于模型看到的候选，模型决策分析只使用直接调用。
-	const modelCalls = calls.filter((call) => call.parent_call_id === undefined);
-	const candidateObservations = collectCandidateObservations(modelCalls, cwdByRun);
 	return {
 		metadata: {
-			generated_at: options.generatedAt,
+			generated_at: new Date().toISOString(),
 			input_files: [...options.inputFiles],
 			parsed_records: records.length,
 			invalid_lines: options.invalidLines,
@@ -42,7 +48,7 @@ export function aggregateTelemetry(records: readonly TelemetryRecord[], options:
 		},
 		runs,
 		tools: toolNames.map((tool) => summarizeTool(tool, calls.filter((call) => call.tool === tool))),
-		edit: analyzeEdits(modelCalls, cwdByRun),
+		edit: analyzeEdits(modelRuns),
 		grep: summarizeGrep(modelCalls, candidateObservations),
 		search_effectiveness: summarizeSearchEffectiveness(modelCalls, candidateObservations),
 		candidate_ranking: summarizeCandidateRanking(candidateObservations),
@@ -57,7 +63,7 @@ function summarizeTool(tool: string, calls: readonly CallRecord[]): ToolStatisti
 		success_rate: rateSummary(calls.filter((call) => call.status === "success").length, calls.length),
 		error_rate: rateSummary(calls.filter((call) => call.status === "error").length, calls.length),
 		duration_ms: numericSummary(calls.flatMap((call) => call.duration_ms ?? [])),
-		output_chars: numericSummary(calls.flatMap((call) => call.output_chars ?? [])),
+		output_chars: numericSummary(calls.map((call) => call.output_chars)),
 		truncation_rate: rateSummary(calls.filter((call) => call.truncated === true).length, calls.length),
 		error_codes: frequency(calls.filter((call) => call.status === "error").flatMap((call) => call.error?.code ?? [])),
 		input_path_count: numericFieldSummary(calls, "input_path_count"),

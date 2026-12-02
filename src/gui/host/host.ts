@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { Worktree } from "./workspace/worktree.ts";
+import { availableRemoteProtocols } from "../../harness/remote-workspaces/connections/registry.ts";
 import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
 import { createWorkspaceManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
 import type { Attention } from "../../harness/notification/attention.ts";
@@ -7,19 +8,16 @@ import { stat } from "node:fs/promises";
 import { SessionManager, VERSION, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { checkForNewPiVersion } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/version-check.js";
 import type { GuiEvent } from "../shared/protocol/events.ts";
-import type { WorkspaceQuery } from "../shared/protocol/queries.ts";
 import type { GuiConfigDocument } from "../shared/config/preferences.ts";
 import { lspManager } from "../../harness/lsp/index.ts";
 import { GuiSession } from "./session/session.ts";
 import { GuiSessionCatalog } from "./catalog/sessions.ts";
-import { readSessionPaths } from "./catalog/session-index.ts";
 import { renameHistoryFile } from "./catalog/history-file.ts";
 import { SessionSearch } from "./catalog/session-search.ts";
 import { GuiClient } from "./client.ts";
 import { prepareSessionDeletion } from "./catalog/delete-session.ts";
-import { listWorkspaceFiles, previewWorkspaceFile } from "./workspace/workspace-files.ts";
 import { readWorkspaceGit } from "./workspace/workspace-git.ts";
-import type { WorkspaceEntry, WorkspaceGit, WorkspacePreview } from "../shared/workspace.ts";
+import type { WorkspaceGit } from "../shared/workspace.ts";
 import { readGuiConfig, readGuiDefaults } from "./config/preferences.ts";
 import { StartupChangelog } from "./changelog.ts";
 
@@ -31,6 +29,7 @@ export class GuiHost {
 	private versionCheck: Promise<string | null> | undefined;
 	private projectTrust = new Map<string, boolean>();
 	private workbenchController = new AbortController();
+	readonly workbenchSignal = this.workbenchController.signal;
 	private pendingGit = new Map<string, Promise<WorkspaceGit | null>>();
 	readonly catalog = new GuiSessionCatalog({
 		publish: (value, workspaces, invalidated) => {
@@ -51,7 +50,6 @@ export class GuiHost {
 	workspaceRoot = "";
 	get localRoot() { return isRemoteLocation(this.workspaceRoot) || !this.workspaceRoot ? process.cwd() : this.workspaceRoot; }
 	initial: GuiSession | undefined;
-	private listeners = new Set<(event: GuiEvent) => void>();
 	private tasks = new Set<Promise<unknown>>();
 	private historyMutation: Promise<void> = Promise.resolve();
 	private storageMutation: Promise<void> = Promise.resolve();
@@ -84,16 +82,16 @@ export class GuiHost {
 		if (session) void client.select(session).catch((error: unknown) => client.reportError(error));
 		return client;
 	}
-	async start(cwd: string): Promise<void> {
+	async start(cwd: string, startupConfig?: Promise<GuiConfigDocument>): Promise<void> {
 		if (this.closed) throw new Error("宿主已关闭。");
 		this.catalog.watch();
-		this.applyGuiConfig(await readGuiConfig());
-		await withWorkspaceLocation(cwd, process.cwd(), this.workbenchController.signal, async (workspace, takeRemote) => {
+		this.applyGuiConfig(await (startupConfig ?? readGuiConfig()));
+		await withWorkspaceLocation(cwd, process.cwd(), this.workbenchSignal, async (workspace, takeRemote) => {
 			if (!isRemoteLocation(workspace.cwd) && !(await stat(workspace.sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
 			const session = this.newSession(workspace, { type: "session_start", reason: "startup" });
 			// 启动期间连接的页面也需要收到项目信任等交互。
 			if (!this.initial) this.initial = session;
-			for (const client of this.clients) if (!client.selected) void client.select(session, undefined, takeRemote).catch(error => client.reportError(error));
+			for (const client of this.clients) if (!client.selected) void client.select(session, takeRemote).catch(error => client.reportError(error));
 			try { await session.ensure(undefined, takeRemote); }
 			catch (error) { if (this.initial === session) this.initial = undefined; throw error; }
 			this.acceptInitial(session);
@@ -119,7 +117,7 @@ export class GuiHost {
 		timeout.unref();
 		this.track(
 			execution
-				.refreshModelCatalog(AbortSignal.any([controller.signal, this.workbenchController.signal]))
+				.refreshModelCatalog(AbortSignal.any([controller.signal, this.workbenchSignal]))
 				.finally(() => clearTimeout(timeout)),
 		);
 	}
@@ -136,40 +134,27 @@ export class GuiHost {
 		}
 		this.emit({ type: "guiConfig", value: document });
 	}
-	queryWorkspace(query: Extract<WorkspaceQuery, { query: "previewFile" }>, tree: Worktree): Promise<WorkspacePreview>;
-	queryWorkspace(query: Extract<WorkspaceQuery, { query: "workspaceFiles" | "workspaceGit" }>, tree: Worktree): Promise<WorkspaceEntry[] | WorkspaceGit | null>;
-	async queryWorkspace(query: Exclude<WorkspaceQuery, { query: "lspServers" }>, tree: Worktree) {
-		const signal = this.workbenchController.signal;
-		const git = () => {
-			let pending = this.pendingGit.get(query.cwd);
-			if (!pending) {
-				pending = readWorkspaceGit(tree, signal).finally(() => this.pendingGit.delete(query.cwd));
-				this.pendingGit.set(query.cwd, pending);
-			}
-			return pending;
-		};
-		if (query.query === "workspaceFiles") return listWorkspaceFiles(tree, query.path);
-		if (query.query === "workspaceGit") return git();
-		const preview = await previewWorkspaceFile(tree, query.path, signal, git());
-		signal.throwIfAborted();
-		return preview;
+	workspaceGit(cwd: string, tree: Worktree): Promise<WorkspaceGit | null> {
+		let pending = this.pendingGit.get(cwd);
+		if (!pending) {
+			pending = readWorkspaceGit(tree, this.workbenchSignal).finally(() => this.pendingGit.delete(cwd));
+			this.pendingGit.set(cwd, pending);
+		}
+		return pending;
 	}
 	track<T>(task: Promise<T>): Promise<T> {
 		this.tasks.add(task);
 		return task.finally(() => this.tasks.delete(task));
 	}
-	emit(event: GuiEvent): void { for (const listener of this.listeners) listener(event); }
+	emit(event: GuiEvent): void { for (const client of this.clients) client.receiveHostEvent(event); }
 	reportStartupError(error: unknown): void {
 		if (this.workspaceRoot) return;
 		this.startupError = error instanceof Error ? error.message : String(error);
 		this.emit({ type: "startupError", message: this.startupError });
 	}
 	reportError(error: unknown): void { this.emit({ type: "feedback", message: error instanceof Error ? error.message : String(error), tone: "error" }); }
-	subscribe(listener: (event: GuiEvent) => void): () => void {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
-	}
 	replay(listener: (event: GuiEvent) => void): void {
+		listener({ type: "remoteProtocols", value: availableRemoteProtocols(process.platform).map(p => p.name) });
 		if (this.startupError !== null) listener({ type: "startupError", message: this.startupError });
 		if (this.workspaceRoot) listener({ type: "workspaceRoot", path: this.workspaceRoot });
 		if (this.catalog.value) listener({ type: "sessions", value: this.catalog.value });
@@ -212,7 +197,7 @@ export class GuiHost {
 		const manager = SessionManager.open(file);
 		return this.register(manager);
 	}
-	scheduleCollection(): void {
+	private scheduleCollection(): void {
 		if (this.closed || this.timer) return;
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
@@ -220,7 +205,7 @@ export class GuiHost {
 		}, this.cache.idleMs);
 		this.timer.unref();
 	}
-	async collect(): Promise<void> {
+	private async collect(): Promise<void> {
 		const cutoff = Date.now() - this.cache.idleMs;
 		const idle = [...this.sessions.values()].filter((session) => session.lastUsed <= cutoff && session.canRelease)
 			.sort((a, b) => b.lastUsed - a.lastUsed);
@@ -273,7 +258,7 @@ export class GuiHost {
 			for (const session of affected) session.reserveDeletion();
 			for (const file of normalized) this.deleting.add(file);
 			for (const session of affected) if (!await session.confirmDeletion()) return;
-			const plan = await prepareSessionDeletion(normalized, new Set(affected.map((session) => session.file)), readSessionPaths);
+			const plan = await prepareSessionDeletion(normalized, new Set(affected.map((session) => session.file)));
 			await plan.verify();
 			await verify?.();
 			for (const session of affected) await session.prepareDeletion();
@@ -302,7 +287,7 @@ export class GuiHost {
 		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.close()));
 		await Promise.allSettled([...this.tasks]);
 		results.push(...await Promise.allSettled([catalogClosed, lspManager.reload()]));
-		this.sessions.clear(); this.listeners.clear();
+		this.sessions.clear();
 		const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason);
 		if (errors.length) throw new AggregateError(errors, "宿主资源释放失败。");
 	}

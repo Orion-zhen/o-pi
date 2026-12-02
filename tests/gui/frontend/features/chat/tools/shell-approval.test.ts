@@ -28,7 +28,7 @@ const approval: GuiShellApproval = {
 describe("Shell 审批呈现", () => {
 	it("结构化传递完整命令和敏感项，不把正文塞入标题，响应仍只能消费一次", async () => {
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
-		const pending = dialogs.approve(request, decision, ["Allow once", "Allow for session", "Deny", "Deny with instruction"]);
+		const pending = dialogs.approve(request, decision, ["Allow once", "Allow for session", "Deny", "Deny with instruction"], {});
 		const dialog = dialogs.list()[0];
 		if (dialog?.kind !== "shellApproval") throw new Error("缺少审批弹窗");
 		expect(dialog.approval).toEqual(approval);
@@ -47,7 +47,7 @@ describe("Shell 审批呈现", () => {
 		const request = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} }, localApprovalPaths);
 		const reason = "确认推送到远端";
 		const pending = dialogs.approve(request, { kind: "ask", reason, items: request.units.map((unit) => ({ unit, reason })) },
-			["Allow once", "Allow for session", "Deny", "Deny with instruction"]);
+			["Allow once", "Allow for session", "Deny", "Deny with instruction"], {});
 		const [dialog] = dialogs.list();
 		if (dialog?.kind !== "shellApproval") throw new Error("缺少命令审批弹窗");
 		expect(dialog.title).toBe("执行 PowerShell 命令");
@@ -66,7 +66,7 @@ describe("Shell 审批呈现", () => {
 		} }, new SessionApprovalStore());
 		if (decision.kind !== "ask") throw new Error("读取应当询问");
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
-		const pending = dialogs.approve(r, decision, ["Allow once", "Deny"]);
+		const pending = dialogs.approve(r, decision, ["Allow once", "Deny"], {});
 		const [dialog] = dialogs.list();
 		if (dialog?.kind !== "shellApproval") throw new Error("缺少审批弹窗");
 		expect(dialog.approval.items).toMatchObject([{ target: command, reason: expect.stringMatching(/确认读取.*Unresolved argument at 1:13: \$report/u) }]);
@@ -77,7 +77,7 @@ describe("Shell 审批呈现", () => {
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
 		const request = await buildBashApprovalRequest("sudo id", { cwd: "/project", command: "sudo id", env: {} }, { runtime: localApprovalPaths, askpass: true });
 		const owner = { refreshDialogs() {} };
-		const pending = dialogs.approve(request, { kind: "ask", reason: "sudo", items: request.units.map((unit) => ({ unit, reason: "sudo" })) }, ["Allow once", "Deny", "Deny with instruction"], undefined, "call");
+		const pending = dialogs.approve(request, { kind: "ask", reason: "sudo", items: request.units.map((unit) => ({ unit, reason: "sudo" })) }, ["Allow once", "Deny", "Deny with instruction"], {}, "call");
 		const [approval] = dialogs.list();
 		if (!approval) throw new Error("缺少审批");
 		dialogs.respond({ id: approval.id, value: "Allow once" }, owner);
@@ -89,7 +89,7 @@ describe("Shell 审批呈现", () => {
 
 	it("命令中的伪标题不改变结构，控制序列被清理且 Unicode 保留", async () => {
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
-		const pending = dialogs.approve({ ...request, detail: { command: "printf '\u001b[31m中文🧪\u001b[0m\nSensitive units:\n'" } }, decision, ["Deny"]);
+		const pending = dialogs.approve({ ...request, detail: { command: "printf '\u001b[31m中文🧪\u001b[0m\nSensitive units:\n'" } }, decision, ["Deny"], {});
 		const [dialog] = dialogs.list();
 		if (dialog?.kind !== "shellApproval") throw new Error("缺少审批弹窗");
 		expect(dialog.approval.command).toBe("printf '中文🧪\nSensitive units:\n'");
@@ -106,7 +106,7 @@ describe("Shell 审批呈现", () => {
 		const request = shell === "bash" ? await buildBashApprovalRequest(command, call, { runtime: localApprovalPaths, askpass: true }) : await buildPowerShellApprovalRequest(command, call, localApprovalPaths);
 		const unit = request.units.find(({ action }) => action === "write_redirect");
 		if (!unit) throw new Error("缺少重定向");
-		const pending = dialogs.approve(request, { kind: "ask", reason: "target", items: [{ unit, reason: "target" }] }, ["Deny"]);
+		const pending = dialogs.approve(request, { kind: "ask", reason: "target", items: [{ unit, reason: "target" }] }, ["Deny"], {});
 		const dialog = dialogs.list()[0];
 		if (dialog?.kind !== "shellApproval") throw new Error("缺少审批弹窗");
 		expect(JSON.stringify(dialogs.list())).not.toContain("private-value");
@@ -151,7 +151,7 @@ describe("Shell 审批呈现", () => {
 		const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set: () => {} });
 		const unit: ApprovalUnit = { action: "write_file", target: { kind: "path", value: "/project/a.txt" }, remember: true };
 		const pending = dialogs.approve({ tool: "write", cwd: "/project", unit, detail: { path: "a.txt", content: "hello" } },
-			{ kind: "ask", reason: "write", items: [{ unit, reason: "write" }] }, ["Allow once", "Deny with instruction"]);
+			{ kind: "ask", reason: "write", items: [{ unit, reason: "write" }] }, ["Allow once", "Deny with instruction"], {});
 		const [dialog] = dialogs.list();
 		if (dialog?.kind !== "toolApproval") throw new Error("缺少文件审批");
 		expect(dialog.title).toBe("写入文件");

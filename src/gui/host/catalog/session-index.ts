@@ -22,36 +22,41 @@ async function finishAll<T>(tasks: Promise<T>[]): Promise<T[]> {
 	});
 }
 
+function messageTitle(blocks: Iterable<string>): string {
+	let title = "";
+	let separator = "";
+	for (const text of blocks) {
+		title += separator;
+		for (let start = 0; start < text.length; start += 160) {
+			title = (title + text.slice(start, start + 160)).replace(/\s+/g, " ");
+			if (title.length >= 160) return title.slice(0, 160);
+		}
+		separator = title.endsWith(" ") ? "" : " ";
+	}
+	return title;
+}
+
 async function summary(file: string, mtime: number, scope: ReadonlySet<string> | undefined, signal: AbortSignal | undefined, read: typeof readSessionFile, remote: string | undefined): Promise<IndexedSession | null> {
 	let cwd: string | undefined;
 	let created = mtime;
 	let modified = 0;
 	let name = "";
 	let first = "";
-	let text = "";
-	let block = "";
-	let blocks = 0;
-	await read(file, {
-		start() { text = ""; blocks = 0; },
-		textStart() { block = ""; },
-		text(chunk) { if (!first && block.length < 160) block = (block + chunk.replace(/\s+/g, " ")).replace(/ {2,}/g, " ").slice(0, 160); },
-		textEnd(type) { if (type === "text") text = (text + (blocks++ ? " " : "") + block).replace(/ {2,}/g, " ").slice(0, 160); },
-		record(entry) {
-			if (cwd === undefined) {
-				if (entry.type !== "session") return true;
-				cwd = historyWorkspace(path.dirname(file), entry.cwd, remote);
-				if (cwd === undefined) return true;
-				const time = Date.parse(entry.timestamp);
-				if (Number.isFinite(time)) created = time;
-				return scope !== undefined && !scope.has(cwd);
-			}
-			if (entry.type === "session_info") name = entry.name.trim();
-			if (entry.type !== "message" || entry.role !== "user" && entry.role !== "assistant") return false;
-			const time = entry.messageTimestamp ?? Date.parse(entry.timestamp);
-			if (Number.isFinite(time)) modified = Math.max(modified, time);
-			if (!first && entry.role === "user") first = text;
-			return false;
-		},
+	await read(file, entry => {
+		if (cwd === undefined) {
+			if (entry.type !== "session") return true;
+			cwd = historyWorkspace(path.dirname(file), entry.cwd, remote);
+			if (cwd === undefined) return true;
+			const time = Date.parse(entry.timestamp);
+			if (Number.isFinite(time)) created = time;
+			return scope !== undefined && !scope.has(cwd);
+		}
+		if (entry.type === "session_info") name = entry.name.trim();
+		if (entry.type === "message") {
+			if (Number.isFinite(entry.timestamp)) modified = Math.max(modified, entry.timestamp);
+			if (!first && entry.role === "user") first = messageTitle(entry.texts);
+		}
+		return false;
 	}, signal);
 	return cwd === undefined ? null : {
 		path: file, cwd, mtime,

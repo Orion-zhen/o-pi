@@ -15,11 +15,10 @@ it("连接就绪但未收到工作区时不读取文件，工作区失效与恢�
 	vi.stubGlobal("sessionStorage", { getItem: () => null });
 	Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false }) });
 	const defaults = readGuiDefaults();
-	const listeners = new Set<(event: GuiEvent) => void>();
+	let emit: (event: GuiEvent) => void;
 	const connection: GuiConnection = {
 		send: async () => { throw new Error("未提供操作"); },
 		query: async () => { throw new Error("未提供查询"); },
-		subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
 		close() {},
 	};
 	vi.spyOn(connection, "send").mockResolvedValue(undefined);
@@ -33,8 +32,8 @@ it("连接就绪但未收到工作区时不读取文件，工作区失效与恢�
 	});
 	const workspaceQueries = () => query.mock.calls.map(([request]) => request)
 		.filter((request) => request.query === "workspaceFiles" || request.query === "workspaceGit" || request.query === "previewFile");
-	vi.mocked(connectGui).mockImplementation((onStatus) => { onStatus("connected"); return connection; });
-	const receive = (event: GuiEvent) => act(async () => { for (const listener of listeners) listener(event); });
+	vi.mocked(connectGui).mockImplementation((onStatus, onEvent) => { emit = onEvent; onStatus("connected"); return connection; });
+	const receive = (event: GuiEvent) => act(async () => { emit(event); });
 	let gui: ReturnType<typeof useGui>;
 	const current = () => gui;
 	function View() { gui = useGui(); return null; }
@@ -44,6 +43,14 @@ it("连接就绪但未收到工作区时不读取文件，工作区失效与恢�
 	expect(workspaceQueries()).toEqual([]);
 
 	await receive({ type: "workspaceRoot", path: "/workspace" });
+	expect(workspaceQueries()).toEqual([]);
+	expect(current().navigation.sessionAction).toBeUndefined();
+	await current().navigation.globalSend({ action: "saveMcpConfig", original: "", content: "{}" });
+	expect(connection.send).toHaveBeenLastCalledWith({ action: "saveMcpConfig", original: "", content: "{}" }, null);
+
+	await receive({ type: "selected", session: { id: "first", cwd: "/workspace", path: "/sessions/first.jsonl" } });
+	await current().navigation.sessionAction?.({ action: "new" });
+	expect(connection.send).toHaveBeenLastCalledWith({ action: "new" }, "first");
 	expect(workspaceQueries()).toHaveLength(2);
 	expect(current().navigation.workbench.directories[""]).toEqual({ state: "ready", value: [] });
 	expect(current().navigation.workbench.git).toEqual({ state: "ready", value: null });

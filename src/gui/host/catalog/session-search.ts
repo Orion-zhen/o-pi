@@ -9,27 +9,23 @@ const concurrency = Math.max(4, Math.min(8, Math.floor(availableParallelism() / 
 const batchSize = 32;
 
 async function searchFile(file: string, patterns: ReturnType<typeof compileSearch>, signal: AbortSignal): Promise<SessionSearchHit | undefined> {
-	let matcher: SearchMatcher | undefined;
-	let found = patterns.map(() => false);
-	let excerpt: SearchExcerpt | undefined;
 	let hit: SessionSearchHit | undefined;
 	try {
-		await readSessionFile(file, {
-			start() { found = patterns.map(() => false); excerpt = undefined; },
-			textStart(role) { matcher = !role || role === "user" || role === "assistant" ? new SearchMatcher(patterns) : undefined; },
-			text(chunk) { matcher?.write(chunk); },
-			textEnd(type) {
-				if (!matcher) return;
-				const result = matcher.finish();
-				if (type !== "text") return;
-				for (let index = 0; index < found.length; index++) found[index] ||= matcher.found[index] === true;
-				excerpt ??= result;
-			},
-			record(record) {
-				if (record.type !== "message" || record.role !== "user" && record.role !== "assistant" || !excerpt || !found.every(Boolean)) return false;
-				hit = { path: file, source: record.role, excerpt };
-				return true;
-			},
+		await readSessionFile(file, entry => {
+			if (entry.type !== "message") return false;
+			const found = patterns.map(() => false);
+			let excerpt: SearchExcerpt | undefined;
+			for (const text of entry.texts) {
+				const matcher = new SearchMatcher(patterns);
+				const match = matcher.match(text);
+				excerpt ??= match;
+				for (const [index, matched] of matcher.found.entries()) found[index] ||= matched;
+				if (excerpt && found.every(Boolean)) {
+					hit = { path: file, source: entry.role, excerpt };
+					return true;
+				}
+			}
+			return false;
 		}, signal);
 	} catch (error) {
 		// 目录快照取得后，会话可能已由另一个窗口删除。
@@ -69,8 +65,7 @@ export class SessionSearch {
 		for (const session of sessions) {
 			signal.throwIfAborted();
 			const matcher = new SearchMatcher(patterns);
-			matcher.write(session.title);
-			const excerpt = matcher.finish();
+			const excerpt = matcher.match(session.title);
 			if (excerpt && matcher.found.every(Boolean)) {
 				hits.push({ path: session.path, source: "title", excerpt }); scanned++;
 			} else remaining.push(session.path);

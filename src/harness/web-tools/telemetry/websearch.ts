@@ -6,7 +6,7 @@ export const webSearchTelemetry = {
 	input(params) {
 		return { fields: fields({ ...textFields("input_query", params.query), input_limit: params.limit }) };
 	},
-	result(_params, details) {
+	result(details) {
 		const failure = details.status === "failed" ? details : undefined;
 		const attempts = details.status === "progress" ? undefined : details.attempts;
 		return {

@@ -49,8 +49,8 @@ describe("file-tools extension model output", () => {
 			status: "failed",
 			error: {
 				code: "OLD_TEXT_NOT_FOUND",
-				message: "edits[0].old was not found; one nearby candidate shown.",
-				details: { reason: "anchor_candidates", shown: 1, candidates: [{ line: 9, text: "before\ntarget\nafter\n" }] },
+				message: "edits[0].old was not found in the original file.",
+				details: { reason: "anchor_candidates", candidates: [{ line: 9, text: "before\ntarget\nafter\n" }] },
 			},
 		});
 		for (const value of ["<error>", 'near line 9 text="before\\ntarget\\nafter\\n"', "</error>"]) {
@@ -63,11 +63,10 @@ describe("file-tools extension model output", () => {
 			status: "failed",
 			error: {
 				code: "OLD_TEXT_NOT_UNIQUE",
-				message: "edits[0].old matched 6 locations, 2 shown.",
-				next: "Retry with one shown old/new pair; read only if the file changed.",
+				message: "edits[0].old matched multiple locations.",
+				next: "Retry with one old/new pair, or use replace_all for every occurrence.",
 				details: {
-					matches: 6,
-					shown: 2,
+					matches: 2,
 					hints: [
 						{ line: 10, old: 'const mode = "dev"', new: 'const mode = "staging"' },
 						{ line: 24, old: 'const mode = "prod"', new: 'const mode = "staging"' },
@@ -79,7 +78,7 @@ describe("file-tools extension model output", () => {
 			"<error>",
 			'line 10 old="const mode = \\\"dev\\\"" new="const mode = \\\"staging\\\""',
 			'line 24 old="const mode = \\\"prod\\\"" new="const mode = \\\"staging\\\""',
-			"next: Retry with one shown old/new pair; read only if the file changed.",
+			"next: Retry with one old/new pair, or use replace_all for every occurrence.",
 			"</error>",
 		]) expect(output).toContain(value);
 	});

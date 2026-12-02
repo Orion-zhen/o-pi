@@ -16,10 +16,17 @@ import { MarkdownText } from "../../../../../../src/gui/frontend/ui/content/mark
 
 import { assistant, call, result, source } from "../../../../helpers/transcript-fixtures.ts";
 
-const transcriptItems = (source: TranscriptSource): TranscriptItem[] => transcriptReplies(source)
-	.flatMap((row) => row.kind === "message" ? [row] : [...row.process, ...row.answer]);
+const transcriptItems = (source: TranscriptSource): TranscriptItem[] => transcriptReplies(source, new Set())
+	.flatMap((row) => row.kind === "message" ? [row] : row.items);
 
 describe("聊天活动投影", () => {
+	it.each([null, 0])("历史用户正文始终可读，仅展示已知时间 %j", (timestamp) => {
+		const html = renderWithMemory(createElement(Message, { value: { role: "user", content: "历史问题", timestamp } }));
+		const doc = parseHTML(html).document;
+		expect(doc.querySelector(".user-bubble")?.textContent).toBe("历史问题");
+		expect(doc.querySelectorAll("time")).toHaveLength(timestamp === null ? 0 : 1);
+	});
+
 	it.each([
 		[{ fullOutputPath: "/tmp/build.log" }, "完整日志：/tmp/build.log"],
 		[{ fullOutputError: "disk full" }, "无法保存完整日志：disk full"],
@@ -34,14 +41,14 @@ describe("聊天活动投影", () => {
 	it("参数生成、执行更新和完成沿用一个节点，不重复展示结果", () => {
 		const message = assistant([call]);
 		const preparing = transcriptItems(source({ streamingMessage: message, streaming: true }));
-		const running = transcriptItems(source({ messages: [message], streaming: true, liveTools: [{ toolCallId: call.id, toolName: "read", args: call.arguments, output: { kind: "inline", value: projectToolOutput("read", { content: [{ type: "text", text: "partial" }] }) } }] }));
+		const running = transcriptItems(source({ messages: [message], streaming: true, liveTools: [{ toolCallId: call.id, toolName: "read", args: call.arguments, output: { preview: projectToolOutput("read", { content: [{ type: "text", text: "partial" }] }) } }] }));
 		const finished = transcriptItems(source({ messages: [message, result] }));
 		expect(preparing).toHaveLength(1);
 		expect(running).toHaveLength(1);
 		expect(finished).toHaveLength(1);
 		expect(preparing[0]).toMatchObject({ key: running[0]?.key, kind: "tool", tool: { state: "preparing" } });
-		expect(running[0]).toMatchObject({ key: finished[0]?.key, kind: "tool", tool: { state: "running", output: { kind: "inline", value: { content: [{ text: "partial" }] } } } });
-		expect(finished[0]).toMatchObject({ kind: "tool", tool: { state: "completed", output: { kind: "inline", value: { content: result.content, details: result.details } } } });
+		expect(running[0]).toMatchObject({ key: finished[0]?.key, kind: "tool", tool: { state: "running", output: { preview: { content: [{ text: "partial" }] } } } });
+		expect(finished[0]).toMatchObject({ kind: "tool", tool: { state: "completed", output: { preview: { content: result.content, details: result.details } } } });
 	});
 
 	it("工具卡片使用持久化执行耗时，缺失耗时不补零", () => {
@@ -63,8 +70,8 @@ describe("聊天活动投影", () => {
 			assistant([{ type: "text", text: "检查完成" }], "stop"),
 		] }));
 		expect(items.map((item) => item.kind)).toEqual(["text", "tool", "tool", "text"]);
-		expect(items[1]).toMatchObject({ tool: { id: call.id, output: { value: { content: [{ text: "file content" }] } } } });
-		expect(items[2]).toMatchObject({ tool: { id: second.id, output: { value: { content: [{ text: "second" }] } } } });
+		expect(items[1]).toMatchObject({ tool: { id: call.id, output: { preview: { content: [{ text: "file content" }] } } } });
+		expect(items[2]).toMatchObject({ tool: { id: second.id, output: { preview: { content: [{ text: "second" }] } } } });
 	});
 
 	it("同批调用的部分结果返回后，剩余调用仍显示等待执行", () => {
@@ -85,7 +92,7 @@ describe("聊天活动投影", () => {
 
 	it("结果流式提交与历史缺少调用时仍各展示一次", () => {
 		expect(transcriptItems(source({ messages: [assistant([call])], streamingMessage: result }))).toHaveLength(1);
-		expect(transcriptItems(source({ messages: [result] }))).toMatchObject([{ kind: "tool", tool: { name: "read", state: "completed", output: { kind: "inline", value: { content: result.content, details: result.details } } } }]);
+		expect(transcriptItems(source({ messages: [result] }))).toMatchObject([{ kind: "tool", tool: { name: "read", state: "completed", output: { preview: { content: result.content, details: result.details } } } }]);
 	});
 
 	it("区分失败、取消和无结果，不把未执行的历史标为成功", () => {
@@ -104,11 +111,11 @@ function renderResult(name: string, args: unknown, details: unknown, content: un
 
 describe("工具语义呈现", () => {
 	it("成功和失败都默认折叠，失败仍展示错误摘要", () => {
-		const tool: ToolActivity = { id: "missing-file", name: "read", args: { path: "missing.ts" }, state: "failed", output: { kind: "inline", value: projectToolOutput("read", { content: [{ type: "text", text: "文件不存在" }], details: { error: { code: "NOT_FOUND", message: "文件不存在" } } }) } };
+		const tool: ToolActivity = { id: "missing-file", name: "read", args: { path: "missing.ts" }, state: "failed", output: { preview: projectToolOutput("read", { content: [{ type: "text", text: "文件不存在" }], details: { error: { code: "NOT_FOUND", message: "文件不存在" } } }) } };
 		const failed = renderWithMemory(createElement(ToolActivityView, { tool }));
 		expect(failed).toContain('aria-expanded="false"');
 		expect(parseHTML(failed).document.querySelector(".activity-error")?.textContent).toBe("文件不存在");
-		const completed = renderWithMemory(createElement(ToolActivityView, { tool: { ...tool, id: call.id, args: call.arguments, state: "completed", output: { kind: "inline", value: projectToolOutput("read", { content: result.content, details: result.details }) } } }));
+		const completed = renderWithMemory(createElement(ToolActivityView, { tool: { ...tool, id: call.id, args: call.arguments, state: "completed", output: { preview: projectToolOutput("read", { content: result.content, details: result.details }) } } }));
 		expect(completed).toContain('aria-expanded="false"');
 	});
 
@@ -118,7 +125,7 @@ describe("工具语义呈现", () => {
 		const running = parseHTML(renderWithMemory(createElement(ToolActivityView, { tool }), memory)).document;
 		expect(running.querySelector(".activity-summary")?.getAttribute("aria-expanded")).toBe("true");
 		const completed = parseHTML(renderWithMemory(createElement(ToolActivityView, {
-			tool: { ...tool, state: "completed", output: { kind: "inline", value: projectToolOutput("subagent", { content: [{ type: "text", text: "检查完成" }] }) } },
+			tool: { ...tool, state: "completed", output: { preview: projectToolOutput("subagent", { content: [{ type: "text", text: "检查完成" }] }) } },
 		}), memory)).document;
 		expect(completed.querySelector(".activity-summary")?.getAttribute("aria-expanded")).toBe("false");
 	});
@@ -127,8 +134,10 @@ describe("工具语义呈现", () => {
 		const args = { command: "git status" };
 		const content = [{ type: "text", text: "# not a heading\n  <script>alert(1)</script>\n\u001b[31merror\u001b[0m" }];
 		const tool: ToolActivity = { id: "shell-1", name, args, state: "failed",
-			output: { kind: "inline", value: projectToolOutput(name, { content, details: { exit_code: 7 } }) } };
-		const doc = parseHTML(renderWithMemory(createElement(ToolActivityView, { tool }), new DisclosureMemory([[`tool:${tool.id}`, true]]))).document;
+			output: { preview: projectToolOutput(name, { content, details: { exit_code: 7 } }) } };
+		const memory = new DisclosureMemory();
+		memory.set(`tool:${tool.id}`, true);
+		const doc = parseHTML(renderWithMemory(createElement(ToolActivityView, { tool }), memory)).document;
 		expect(doc.querySelector(".activity-summary")?.textContent).toContain("退出 7");
 		expect(doc.querySelector(`pre[aria-label="命令"] code.language-${name}`)?.textContent).toBe(args.command);
 		expect(doc.querySelector('pre[aria-label="输出"] code')?.textContent).toBe("# not a heading\n  <script>alert(1)</script>\nerror");

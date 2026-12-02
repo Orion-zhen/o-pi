@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
-import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
+import type { GuiFrameEvent } from "../../../../src/gui/shared/protocol/sync.ts";
 import type { GuiSessionInfo } from "../../../../src/gui/shared/protocol/state.ts";
 import { GuiChannel } from "../../../../src/gui/host/channel.ts";
 import { GuiReceiver, type GuiDelivery } from "../../../../src/gui/shared/protocol/sync.ts";
 
 function connection() {
 	const deliveries: GuiDelivery[] = [];
-	const events: GuiEvent[] = [];
+	const events: GuiFrameEvent[] = [];
 	const receiver = new GuiReceiver();
 	const channel = new GuiChannel((delivery) => {
 		const wire = JSON.parse(JSON.stringify(delivery)) as GuiDelivery;
 		deliveries.push(wire);
 		if (wire.kind === "frame") events.push(...wire.events.map((event) => receiver.accept(event)));
 	});
-	return { channel, deliveries, events, push: async (event: GuiEvent) => { channel.accept(event); await Promise.resolve(); } };
+	return { channel, deliveries, events, push: async (event: GuiFrameEvent) => { channel.accept(event); await Promise.resolve(); } };
 }
 const history: GuiSessionInfo[] = Array.from({ length: 400 }, (_, index) => ({
 	path: `/project/sessions/${index}.jsonl`, cwd: "/project", title: `会话-${index}`, modified: "2026-09-19T00:00:00Z",
 }));
-const latest = (events: GuiEvent[]) => events.findLast((event) => event.type === "sessions")?.value;
+const latest = (events: GuiFrameEvent[]) => events.findLast((event) => event.type === "sessions")?.value;
 
 describe("会话目录传输", () => {
 	it("摘要相同不传补丁，正文搜索失效通过独立通知传递", async () => {

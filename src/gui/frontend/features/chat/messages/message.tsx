@@ -5,8 +5,6 @@ import { MessageIdentity } from "./message-meta.tsx";
 import { MessageFooter } from "./message-footer.tsx";
 import { Content } from "./content.tsx";
 import { clean } from "@/ui/content/format.ts";
-import { SKILL_CONTEXT_MESSAGE } from "../../../../../harness/skill-context/types.ts";
-import { isSkillLoadDetails } from "../../../../shared/messages/skill-facts.ts";
 import { SkillCard } from "./skill-card.tsx";
 
 type BashMessage = Extract<GuiStandaloneMessage, { role: "bashExecution" }>;
@@ -26,16 +24,16 @@ export const Message = memo(function Message({ value, entryId }: { value: GuiSta
 	const role = value.role;
 	if (value.role === "bashExecution") return <BashExecution {...value} entryId={entryId} />;
 	if (value.role === "custom" && !value.display) return null;
-	if (value.role === "custom" && value.customType === SKILL_CONTEXT_MESSAGE && isSkillLoadDetails(value.details)) {
+	if (value.role === "custom" && value.view === "skill") {
 		return <article className="message skill-message" data-entry-id={entryId}>
 			<SkillCard id={`message:${entryId ?? value.timestamp}`} name={value.details.name} loadedBy={value.details.loadedBy}
-				state="completed" output={{ kind: "inline", value: { view: "raw", facts: "", error: "", aborted: false, content: value.content, details: value.details } }} />
+				state="completed" preview={value} />
 			<MessageFooter entryId={entryId} />
 		</article>;
 	}
 	return (
 		<article className={`message ${role}`} data-entry-id={entryId}>
-			{role === "user" && typeof value.timestamp === "number" && <MessageIdentity name="You" timestamp={value.timestamp} />}
+			{role === "user" && value.timestamp !== null && <MessageIdentity name="You" timestamp={value.timestamp} />}
 			{role !== "user" && <header><strong>{value.role === "custom" ? value.customType : role}</strong></header>}
 			{value.role === "user" ? <div className="user-bubble"><Content value={value.content} /></div>
 				: value.role === "compactionSummary" || value.role === "branchSummary" ? <Content value={value.summary} />

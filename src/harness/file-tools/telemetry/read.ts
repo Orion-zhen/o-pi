@@ -7,7 +7,7 @@ import { failureFields, pathTarget, projectFileInput } from "./common.ts";
 
 export const readTelemetry = {
 	input: projectReadInput,
-	result(_params, details) {
+	result(details) {
 		if (isFailed(details)) return { fields: failureFields(details) };
 		const skill = details.skill_resource;
 		if (!("media_type" in details)) {

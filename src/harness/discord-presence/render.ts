@@ -78,9 +78,8 @@ function renderOptionalText(template: string, values: PresenceTemplateValues): s
 	return Array.from(rendered).length >= 2 ? rendered : undefined;
 }
 
-function optionalAssetKey(value: string | undefined): string | undefined {
-	const key = value?.trim();
-	return key === undefined || key.length === 0 ? undefined : key;
+function optionalAssetKey(value: string): string | undefined {
+	return value.trim() || undefined;
 }
 
 function truncate(characters: string[], maximum: number): string {

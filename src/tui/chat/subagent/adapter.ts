@@ -4,7 +4,7 @@ import { renderSubagentCommandWidget } from "./renderer.ts";
 
 let commandWidgetSequence = 0;
 
-export interface SubagentCommandProgressAdapter {
+interface SubagentCommandProgressAdapter {
 	onProgress: SubagentProgressCallback;
 	dispose(): void;
 }

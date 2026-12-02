@@ -1,6 +1,7 @@
 import type { PreviewSource } from "../filesystem/contracts/native.ts";
 import { checkDeletedWorkspacePath, resolveWorkspacePath } from "../filesystem/kernel/workspace-path.ts";
-import { parseGitRevision } from "../telemetry/projection.ts";
+import type { GitRevision } from "../telemetry/types.ts";
+import { isPlainRecord } from "../file-tools/pi/guards.ts";
 import type { LspConfigResult } from "../lsp/types.ts";
 import { RemoteFileTools } from "./client/file-tools.ts";
 import { connections } from "./connections/registry.ts";
@@ -16,6 +17,7 @@ import { remoteProjectResources } from "./client/project-resources.ts";
 
 const launchers = {
 	ssh: () => import("./connections/ssh/launch.ts"),
+	wsl: () => import("./connections/wsl/launch.ts"),
 };
 
 export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSignal) {
@@ -72,13 +74,7 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 			const value = await session.request(["which", command]);
 			return value === null ? null : readRemoteAbsolutePath(value, info.paths);
 		},
-		async gitRevision() {
-			const value = await session.request(["git-revision"]);
-			if (value === null) return;
-			const revision = parseGitRevision(value);
-			if (!revision) throw new Error("Invalid remote Git revision");
-			return revision;
-		},
+		async gitRevision() { return readGitRevision(await session.request(["git-revision"])); },
 		realpathExisting,
 		async openPreview(name: string, signal: AbortSignal): Promise<PreviewSource | null> {
 			const stat = await native.previewStat(name, signal);
@@ -93,3 +89,15 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 	};
 }
 export type RemoteWorkspace = Awaited<ReturnType<typeof openRemoteWorkspace>>;
+
+function readGitRevision(value: unknown): GitRevision | undefined {
+	if (value === null) return;
+	if (isPlainRecord(value)) {
+		const { root, commit, dirty, dirty_diff_hash } = value;
+		if (typeof root === "string" && typeof commit === "string") {
+			if (dirty === false) return { root, commit, dirty };
+			if (dirty === true && typeof dirty_diff_hash === "string") return { root, commit, dirty, dirty_diff_hash };
+		}
+	}
+	throw new Error("Invalid remote Git revision");
+}

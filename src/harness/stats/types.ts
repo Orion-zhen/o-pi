@@ -10,14 +10,13 @@ export interface StatsSnapshot {
 
 /** 会话、模型和运行状态；缺失字段由 renderer 隐藏。 */
 export interface SessionStats {
-	cwd?: string;
-	git?: string;
+	cwd: string;
 	modelId?: string;
 	modelProvider?: string;
 	modelReasoning?: boolean;
-	thinkingLevel?: string;
+	thinkingLevel: string;
 	usingSubscription?: boolean;
-	status?: string;
+	status: "ready" | "running";
 	userTurns: number;
 	assistantTurns: number;
 }
@@ -49,14 +48,14 @@ export interface CacheStats {
 export interface ContextStats {
 	totalTokens?: number;
 	contextWindow?: number;
-	percent?: number | null;
+	percent?: number;
 	remainingTokens?: number;
-	confidence: "exact" | "estimated" | "mixed";
+	confidence: "estimated" | "mixed";
 	items: ContextBreakdownItem[];
 	notes: string[];
 }
 
-/** context 来源拆分项；estimated 为 true 时 renderer 使用 ~ 前缀。 */
+/** 各来源的 token 数都是估算值。 */
 export interface ContextBreakdownItem {
 	id:
 		| "system"
@@ -70,9 +69,8 @@ export interface ContextBreakdownItem {
 		| "current_user"
 		| "unknown_delta";
 	label: string;
-	tokens?: number;
+	tokens: number;
 	share?: number;
-	estimated: boolean;
 	note?: string;
 }
 

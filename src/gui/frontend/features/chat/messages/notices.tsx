@@ -10,6 +10,7 @@ import { fade } from "@/ui/motion/transitions.ts";
 
 export interface NoticeGroup {
 	anchor: number;
+	latestId: string;
 	notices: GuiNotice[];
 }
 
@@ -18,8 +19,10 @@ export function groupNotices(notices: GuiNotice[]): NoticeGroup[] {
 	const groups: NoticeGroup[] = [];
 	for (const notice of notices) {
 		const last = groups[groups.length - 1];
-		if (last && last.anchor === notice.anchor) last.notices.push(notice);
-		else groups.push({ anchor: notice.anchor, notices: [notice] });
+		if (last?.anchor === notice.anchor) {
+			last.notices.push(notice);
+			last.latestId = notice.id;
+		} else groups.push({ anchor: notice.anchor, latestId: notice.id, notices: [notice] });
 	}
 	return groups;
 }
@@ -27,8 +30,7 @@ export function groupNotices(notices: GuiNotice[]): NoticeGroup[] {
 /** 时间线内联通知组：位于末尾时展开，后续消息到达后自动折叠。 */
 export function NoticeGroupView({ group, live, clear }: { group: NoticeGroup; live: boolean; clear: (ids: string[]) => void }) {
 	const [open, setOpen] = useState(live);
-	const latest = group.notices[group.notices.length - 1];
-	useEffect(() => { setOpen(live); }, [latest?.id, live]);
+	useEffect(() => { setOpen(live); }, [group.latestId, live]);
 	return <NoticeGroupContent group={group} clear={clear} open={open} onOpenChange={setOpen} />;
 }
 

@@ -62,7 +62,7 @@ export const WelcomeIllustration = memo(function WelcomeIllustration({ time, pos
 			</mask>
 		</defs>
 		<g fill="currentColor" mask={complete ? undefined : `url(#${id}-draw)`}>
-			{layers.map((layer) => <g key={layer.id} data-layer={layer.id}>
+			{layers.map((layer) => <g key={layer.id}>
 				{layer.paints.map((paint, band) => layer.id === "hair" || layer.id === "left-sleeve" || layer.id === "right-sleeve"
 					? <WindPaint key={band} paint={paint} layer={layer.id} pose={pose} windTime={windTime} windAmount={windAmount} />
 					: <Paint key={band} paint={paint} pose={pose} />)}

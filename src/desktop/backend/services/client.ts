@@ -1,11 +1,11 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { AgentProcess, HostServices } from "../../../harness/runtime/host-services.ts";
-import type { ProcessCommand, ProcessEvent, ServiceCall, ServiceReply, ServiceRequest } from "./contract.ts";
+import type { ProcessCommand, ProcessEvent, ServiceCall, ServiceReply, ServiceRequest, SocketOptions } from "./contract.ts";
 
-export type OpenService = (request: Exclude<ServiceRequest, { kind: "proxy" }>) => Promise<Electron.MessagePortMain>;
+export type OpenWebSocket = (url: string, options: SocketOptions) => Promise<Electron.MessagePortMain>;
 
-export function openServiceChannel(port: Electron.MessagePortMain): { open: OpenService; host: HostServices } {
+export function openServiceChannel(port: Electron.MessagePortMain): { openWebSocket: OpenWebSocket; host: HostServices } {
 	let nextId = 0;
 	let closed = false;
 	const pending = new Map<number, { resolve: (value: string | Electron.MessagePortMain) => void; reject: (error: unknown) => void }>();
@@ -41,7 +41,7 @@ export function openServiceChannel(port: Electron.MessagePortMain): { open: Open
 			signal?.removeEventListener("abort", abort);
 		}
 	}
-	return { open: requestService, host: {
+	return { openWebSocket: (url, options) => requestService({ kind: "websocket", url, options }), host: {
 		spawnAgent: (args, cwd, env) => new RemoteProcess(requestService({ kind: "spawn", args, cwd, env })),
 		resolveProxy: async (url, signal) => systemProxyUrl(await requestService({ kind: "proxy", url }, signal)),
 	} };
@@ -90,6 +90,5 @@ class RemoteProcess extends EventEmitter implements AgentProcess {
 		this.stdout.end();
 		this.stderr.end();
 		this.emit("close", code);
-		void this.port.then((port) => port.close(), () => {});
 	}
 }

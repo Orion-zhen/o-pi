@@ -1,27 +1,26 @@
 import { copyFile, mkdir, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { FileResources, fileResourceResponse, type FileResource } from "../../../../src/gui/host/workspace/file-resource.ts";
 import { localWorktree } from "../../../../src/gui/host/workspace/worktree.ts";
-import { GuiHost } from "../../../../src/gui/host/host.ts";
+import { previewWorkspaceFile } from "../../../../src/gui/host/workspace/workspace-files.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-file-resource-");
 let cwd: string;
-let host: GuiHost;
+const signal = new AbortController().signal;
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=", "base64");
 const localResponse = (resource: FileResource, request: Request) => fileResourceResponse(resource, request, () => {
 	throw new Error("本机资源不应通过 SSH 读取");
 });
 const request = (range?: string, method = "GET") => new Request("http://localhost/api/file", { method, ...(range ? { headers: { Range: range } } : {}) });
 async function resource(name: string): Promise<FileResource> {
-	const { content } = await host.queryWorkspace({ query: "previewFile", cwd, path: name }, localWorktree(cwd));
+	const { content } = await previewWorkspaceFile(localWorktree(cwd), name, signal, Promise.resolve(null));
 	if (content.kind !== "image" && content.kind !== "pdf") throw new Error("预期媒体文件");
 	return { cwd, path: name, mime: content.mime, size: content.size, version: content.version };
 }
 
-beforeEach(async () => { host = new GuiHost(); cwd = path.join(temp.path, "workspace"); await mkdir(cwd); });
-afterEach(() => host.dispose());
+beforeEach(async () => { cwd = path.join(temp.path, "workspace"); await mkdir(cwd); });
 
 describe("文件预览资源", () => {
 	it.each(["image", "pdf"])("%s 不按字节大小拒绝预览，只读取所需区间", async (kind) => {

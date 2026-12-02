@@ -1,13 +1,12 @@
 import { useMemo, type ReactNode } from "react";
 import { Bot, Plus, RotateCw } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import type { ReviewState } from "../../../harness/approval/dialog-types.ts";
 import { RETRY_APPROVAL_REVIEW, type GuiApprovalContent } from "../../shared/protocol/state.ts";
 import type { ResponseControls } from "./approval-actions.tsx";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Fade } from "@/ui/motion/animated.tsx";
-import { motionDuration } from "@/ui/motion/transitions.ts";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import { useTextOverflow } from "@/ui/use-text-overflow.ts";
 
@@ -29,11 +28,8 @@ export function ApprovalStatus({ review, deadline, respond, pending }: ResponseC
 			{review && <div className="approval-review-copy">
 				<Bot role="img" aria-label="AI 意见" className="size-[1.15em] shrink-0" />
 				{review.kind === "ready" ? <ReviewReason reason={review.reason} />
-					: review.kind === "running" ? <motion.span className="approval-review-shimmer"
-						animate={{ backgroundPosition: ["100% center", "0% center"] }}
-						transition={{ duration: motionDuration[7], ease: "easeInOut", repeat: Infinity, repeatDelay: motionDuration[6] }}>
-						正在生成审批意见
-					</motion.span> : review.retryable ? <>
+					: review.kind === "running" ? <span className="animate-pulse">正在生成审批意见</span>
+					: review.retryable ? <>
 						<span>审批意见生成失败</span>
 						<IconButton label="重新生成审批意见" size="icon-xs" disabled={pending} onClick={() => respond(RETRY_APPROVAL_REVIEW)}>
 							<RotateCw aria-hidden="true" />

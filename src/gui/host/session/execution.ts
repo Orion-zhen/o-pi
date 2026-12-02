@@ -1,15 +1,16 @@
-import type { SessionManager, AgentSessionRuntime, SessionStartEvent, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { SessionManager, AgentSessionRuntime, SessionStartEvent, AgentSession, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "../../../harness/storage/user-history.ts";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiAction, GuiActionResult, SessionAction, SessionMutation } from "../../shared/protocol/actions.ts";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import type { SessionQuery, GuiQueryResults } from "../../shared/protocol/queries.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import type { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import { GuiProjectTrust } from "./project-trust.ts";
 import { createGuiRuntime } from "./runtime.ts";
-import { exportSession, readConfig, saveCompactionTokens, saveConfig } from "./files.ts";
+import { exportSession, readSettingsFile, saveCompactionTokens, saveSettingsFile } from "./files.ts";
+import { decodeGuiAction } from "../request.ts";
 import { runLogin } from "./login.ts";
 import { builtinCommands, completeCommand, runBuiltin } from "./commands.ts";
 import { openView, consumeUsageCredit } from "./views.ts";
@@ -22,19 +23,20 @@ import { GuiLiveTools } from "../projection/live-tools.ts";
 import { NESTED_MUTATION_ENTRY } from "../projection/nested-mutations.ts";
 import type { GuiMcpTools } from "./mcp-tools.ts";
 import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
-import { applyToolPreset } from "../../../harness/tool-defaults/presets.ts";
+import { presetIncludes } from "../../../harness/tool-defaults/presets.ts";
 import { heicHints } from "../../../harness/media/heic.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
 import type { RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
 import { createRemoteSession } from "../../../harness/remote-workspaces/extensions/session.ts";
 
 export interface SessionClient extends Pick<ExtensionCommandContext, "newSession" | "fork" | "switchSession"> {
-	emit(event: GuiEvent): void;
+	emit(event: GuiHostEvent): void;
 	readDraft(): string;
 	writeDraft(text: string): void;
-	dispatch<A extends GuiAction>(action: A): Promise<GuiActionResult<A>>;
 }
-type Listener = (event: GuiEvent) => void;
+export type WithSession = (ctx: ReturnType<AgentSession["createReplacedSessionContext"]>) => Promise<void>;
+type ExecutionResult<A extends SessionAction = SessionAction> = A extends { action: "prompt" } ? GuiAction | void : GuiActionResult<A>;
+type Listener = (event: GuiHostEvent) => void;
 const liveMutations = new Set<SessionMutation["action"]>([
 	"model", "thinking", "codexSpeed", "scopeModels", "persistModels", "persistDefaultModel",
 	"tool", "toolPreset", "mcpServers", "persistTools", "label", "rename",
@@ -50,7 +52,7 @@ export class GuiExecution {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private changing = false;
 	private preparing = 0;
-	readonly payloads = new GuiPayloads();
+	private readonly payloads = new GuiPayloads();
 	private guiHistory = new GuiHistory(this.payloads);
 	private stream = new GuiStream(this.payloads);
 	private bashCommand: string | null = null;
@@ -80,7 +82,6 @@ export class GuiExecution {
 			this.schedule();
 		});
 	}
-	get id(): string { return this.context.id; }
 	get titleGeneration() { return this.context.titleGeneration; }
 	get idle(): boolean {
 		return (this.runtime.session.isIdle && !this.runtime.session.isBashRunning)
@@ -92,7 +93,7 @@ export class GuiExecution {
 	}
 	get running(): boolean { return !this.idle; }
 
-	emit(event: GuiEvent): void { this.context.emit(event); }
+	emit(event: GuiHostEvent): void { this.context.emit(event); }
 	observe(value: boolean): void {
 		if (value === this.observed) return;
 		this.observed = value;
@@ -152,15 +153,15 @@ export class GuiExecution {
 	private async bindSession(): Promise<void> {
 		const runtime = this.runtime;
 		const session = runtime.session;
-		try {
-			const records = await this.history.load(runtime.cwd);
+		const records = await this.history.load(runtime.cwd).catch((error: unknown) => this.historyError(error));
+		if (records) {
 			const messages = session.messages.flatMap((message) => message.role === "user" ? [{
 				timestamp: message.timestamp,
 				text: typeof message.content === "string" ? message.content : message.content
 					.filter((content) => content.type === "text").map((content) => content.text).join("\n"),
 			}] : []);
 			this.historyTexts = buildInitialHistory(records, messages, session.sessionId);
-		} catch (error) { this.historyError(error); }
+		}
 		this.unsubscribe = session.subscribe((event) => {
 			if (event.type === "message_start") this.stream.start(event.message);
 			if (event.type === "message_end") {
@@ -206,11 +207,11 @@ export class GuiExecution {
 		this.context.refreshSessions();
 	}
 
-	snapshot(): GuiSnapshot {
+	private snapshot(): GuiSnapshot {
 		const remoteDisconnected = this.remote?.disconnected() === true;
 		return collectGuiSnapshot(this.runtime, {
 			cwd: this.cwd,
-			titleGeneration: this.titleGeneration,
+			titleGeneration: this.titleGeneration ?? null,
 			scopedModels: this.modelScope.ids,
 			modelScopeChanged: this.modelScope.hasDefaultChanges(this.runtime),
 			modelServicesRevision: this.context.modelServices.revision,
@@ -249,6 +250,10 @@ export class GuiExecution {
 		return this.track(refresh());
 	}
 
+	withSession(client: SessionClient, callback: WithSession): Promise<void> {
+		return this.track(this.context.origin.run(client, async () => callback(this.runtime.session.createReplacedSessionContext())));
+	}
+
 	async generateTitle(client: SessionClient): Promise<void> {
 		if (this.disposed || this.changing) throw new Error("正在处理会话操作，请稍后再试。");
 		const generate = this.context.autoTitle;
@@ -256,10 +261,10 @@ export class GuiExecution {
 		await this.track(this.context.origin.run(client, generate));
 	}
 
-	dispatch<A extends SessionAction>(action: A, client: SessionClient): Promise<GuiActionResult<A>>;
-	dispatch(action: SessionAction, client: SessionClient): Promise<GuiActionResult> {
+	dispatch<A extends SessionAction>(action: A, client: SessionClient): Promise<ExecutionResult<A>>;
+	dispatch(action: SessionAction, client: SessionClient): Promise<ExecutionResult> {
 		if (this.disposed) return Promise.reject(new Error("会话实例已释放。"));
-		return this.track(this.context.origin.run(client, () => this.perform(action, client)));
+		return this.track(this.context.origin.run(client, () => this.perform(action)));
 	}
 	query<Q extends SessionQuery>(query: Q): Promise<GuiQueryResults[Q["query"]]>;
 	query(query: SessionQuery): Promise<GuiQueryResults[SessionQuery["query"]]> {
@@ -274,11 +279,11 @@ export class GuiExecution {
 		switch (query.query) {
 			case "modelServiceCatalog": return this.context.modelServices.read(runtime.services.modelRuntime, query.provider, this.context.commandController.signal);
 			case "complete": return completeCommand(runtime.session, query.text);
-			case "config": await runtime.services.settingsManager.flush(); return readConfig(query.file);
+			case "settingsFile": await runtime.services.settingsManager.flush(); return readSettingsFile();
 		}
 	}
 
-	private async perform(action: SessionAction, client: SessionClient): Promise<GuiActionResult> {
+	private async perform(action: SessionAction): Promise<ExecutionResult> {
 		switch (action.action) {
 			case "clearNotices": this.dialogs.clearNotices(action.ids); return;
 			case "cancelLogin": this.loginController?.abort(); if (this.mcpLoggingIn) this.dialogs.cancel(); return;
@@ -290,7 +295,7 @@ export class GuiExecution {
 				}
 				const { steering, followUp } = this.runtime.session.clearQueue();
 				const text = [...steering, ...followUp].join("\n\n");
-				if (text) this.emit({ type: "editor", sessionId: this.id, text, mode: "prepend" });
+				if (text) this.emit({ type: "editor", sessionId: this.context.id, text, mode: "prepend" });
 				this.context.cancel();
 				this.loginController?.abort();
 				this.runtime.session.abortBash();
@@ -302,7 +307,7 @@ export class GuiExecution {
 		switch (action.action) {
 			case "view": await openView(this, action, this.context.commandController.signal); return;
 			case "consumeCodexCredit": return consumeUsageCredit(this, action, this.context.commandController.signal);
-			case "prompt": await this.prompt(action, client); return;
+			case "prompt": return this.prompt(action);
 			case "clearQueue": session.clearQueue(); this.publish(); return;
 			case "export": await exportSession(session, action.format, (event) => this.emit(event)); return;
 			case "login":
@@ -332,7 +337,7 @@ export class GuiExecution {
 		try { return await operation(); } finally { this.changing = false; this.publish(); }
 	}
 
-	private async prompt(action: Extract<GuiAction, { action: "prompt" }>, client: SessionClient): Promise<void> {
+	private async prompt(action: Extract<GuiAction, { action: "prompt" }>): Promise<GuiAction | void> {
 		const runtime = this.runtime;
 		const session = runtime.session;
 		if (action.files.length || action.images.length) {
@@ -354,7 +359,9 @@ export class GuiExecution {
 			void this.history.append({ cwd: runtime.cwd, session: session.sessionId, text }).catch((error: unknown) => this.historyError(error));
 		}
 		this.publish();
-		if (await runBuiltin(this, action.text, async (next) => { await client.dispatch(next); })) return;
+		const builtin = await runBuiltin(this, action.text);
+		if (!builtin) return;
+		if (builtin !== "sdk") return decodeGuiAction(builtin);
 		this.preparing++;
 		const mcpLogin = /^\/mcp\s+login(?:\s|$)/.test(action.text);
 		if (mcpLogin) this.mcpLoggingIn = true;
@@ -452,15 +459,15 @@ export class GuiExecution {
 				return;
 			case "toolPreset": {
 				const mcpNames = new Set(this.mcp.tools === null ? [] : this.mcp.tools.list(session.getActiveToolNames()).map((tool) => tool.name));
-				applyToolPreset(session, this.toolset.controller, action.preset, mcpNames);
+				this.toolset.controller.setMatching(tool => !mcpNames.has(tool.name), tool => presetIncludes(session, action.preset, tool));
 				return;
 			}
 			case "persistTools":
 				await this.toolset.controller.persistDefaults();
 				if (!this.remote) await runtime.services.settingsManager.reload();
 				return;
-			case "saveConfig":
-				await runtime.services.settingsManager.flush(); await saveConfig(action.file, action.original, action.content);
+			case "saveSettingsFile":
+				await runtime.services.settingsManager.flush(); await saveSettingsFile(action.original, action.content);
 				await this.reload(); return;
 		}
 		action satisfies never;

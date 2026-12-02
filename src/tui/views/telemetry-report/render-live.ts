@@ -1,17 +1,19 @@
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-import type { CandidateRankingStatistics, GrepReport, SourceContributionStatistics, ToolStatistics, LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
+import type { AdoptionWindowStatistics, CandidateRankingStatistics, GrepReport, SourceContributionStatistics, ToolStatistics, LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
 
 const WIDE_WIDTH = 76;
 
 /** 渲染当前会话报告；使用紧凑分组和表格，减少浮层滚动距离。 */
-export function renderLiveTelemetry(value: LiveTelemetryReport, width: number): string[] {
-	const maxWidth = Math.max(1, width);
+export function renderLiveTelemetry(value: LiveTelemetryReport, width: number, theme: Pick<Theme, "fg">): string[] {
 	const report = value.report;
-	const lines = [
-		align("Telemetry / Current Session", "q close  ↑↓ scroll", maxWidth),
+	const lsp = report.candidate_ranking.by_source_family["lsp"];
+	const heading = (text: string) => theme.fg("mdHeading", text);
+	return [
+		align("Telemetry / Current Session", "q close  ↑↓ scroll", width),
 		"",
-		"Session Info",
+		heading("Session Info"),
 		inlineValues([
 			["Session", value.session_id === undefined ? "n/a" : shortId(value.session_id)],
 			["Run", value.run_id === undefined ? "n/a" : shortId(value.run_id)],
@@ -28,11 +30,11 @@ export function renderLiveTelemetry(value: LiveTelemetryReport, width: number): 
 			["Path-list repairs", report.tools.reduce((sum, tool) => sum + (tool.repair.operations["split_path_list"] ?? 0), 0)],
 		]),
 		`  Generated ${report.metadata.generated_at}`,
-		"Tool Calls",
-		...toolLines(report.tools, maxWidth),
+		heading("Tool Calls"),
+		...toolLines(report.tools, width),
 		"Grep Pipeline",
 		...grepLines(report.grep),
-		"Edits & Batches",
+		heading("Edits & Batches"),
 		inlineValues([["Calls", report.edit.calls], ["Failed", report.edit.failed_calls], ["No Change", report.edit.no_change_calls]]),
 		inlineValues([["Batches", report.edit.batches.batches], ["Multi-file", report.edit.batches.multi_file_batches], ["Partial Failure", report.edit.batches.partial_failure_batches], ["Reduction", report.edit.batches.potential_call_reduction]]),
 		"Candidate Adoption (Unique Attribution)",
@@ -42,17 +44,11 @@ export function renderLiveTelemetry(value: LiveTelemetryReport, width: number): 
 			["Pre-refinement", `${report.candidate_ranking.file_level.pre_refinement.adopted_lists}/${report.candidate_ranking.file_level.pre_refinement.lists}`],
 			["Productive", `${report.candidate_ranking.file_level.productive.adopted_lists}/${report.candidate_ranking.file_level.productive.lists}`],
 		]),
-		"Candidate Source Families",
-		...(["lsp"] as const).flatMap((source) => {
-			const statistics = report.candidate_ranking.by_source_family[source];
-			return statistics === undefined ? [`  ${source}  no candidates`] : sourceContributionBlock(source, statistics);
-		}),
-		"Candidate Sources",
+		heading("Candidate Source Families"),
+		lsp ? sourceContributionLine("lsp", lsp) : "  lsp  no candidates",
+		heading("Candidate Sources"),
 		...sourceLines(report.candidate_ranking.by_source),
 	];
-	return lines
-		.filter((line, index) => line.length > 0 || lines[index - 1]?.length !== 0)
-		.flatMap((line) => wrap(line, maxWidth));
 }
 
 function grepLines(report: GrepReport): string[] {
@@ -64,14 +60,10 @@ function grepLines(report: GrepReport): string[] {
 		`  Limits result ${report.limits.result.numerator}  depth ${report.limits.depth.numerator}  entries ${report.limits.entries.numerator}  bytes ${report.limits.bytes.numerator}`,
 		`  Internal drops text ${report.capacity.dropped_text_hits.total}  anchors ${report.capacity.dropped_related_anchors.total}  related ${relatedDrops.total}  AST oversized ${report.capacity.ast_skipped_oversized_files.total}`,
 		`  Ranking facts ${report.ranking.observed_calls}/${report.successful_calls}`,
-		...Object.entries(report.ranking.by_algorithm).flatMap(([algorithm, statistics]) => {
-			const immediateNdcg = statistics.immediate.ndcg_at_k.find((item) => item.k === 10)?.value;
-			const productiveNdcg = statistics.productive.ndcg_at_k.find((item) => item.k === 10)?.value;
-			return [
-				`    ${algorithm}  calls ${statistics.calls}  pool ${number(statistics.candidate_pool.mean)} -> eligible ${number(statistics.eligible_candidates.mean)} -> selected ${number(statistics.selected_candidates.mean)}`,
-				`      replacements ${number(statistics.mmr_replacements.mean)}  file gain ${number(statistics.file_diversity_gain.mean)}  immediate MRR/nDCG10 ${decimal(statistics.immediate.mrr.value)}/${decimal(immediateNdcg)}  productive ${decimal(statistics.productive.mrr.value)}/${decimal(productiveNdcg)}`,
-			];
-		}),
+		...Object.entries(report.ranking.by_algorithm).flatMap(([algorithm, statistics]) => [
+			`    ${algorithm}  calls ${statistics.calls}  pool ${number(statistics.candidate_pool.mean)} -> eligible ${number(statistics.eligible_candidates.mean)} -> selected ${number(statistics.selected_candidates.mean)}`,
+			`      replacements ${number(statistics.mmr_replacements.mean)}  file gain ${number(statistics.file_diversity_gain.mean)}  immediate MRR/nDCG10 ${rankingQuality(statistics.immediate)}  productive ${rankingQuality(statistics.productive)}`,
+		]),
 		...(report.findings.length === 0 ? [] : [`  Findings ${report.findings.map((finding) => finding.code).join(", ")}`]),
 	];
 }
@@ -113,7 +105,7 @@ function toolLines(tools: readonly ToolStatistics[], width: number): string[] {
 function candidateBlock(label: string, statistics: CandidateRankingStatistics): string[] {
 	const immediate = statistics.file_level.immediate;
 	const adopted = immediate.lists === 0 ? "n/a" : `${immediate.adopted_lists}/${immediate.lists}(${percent(immediate.adoption_rate)})`;
-	const mrr = immediate.mrr.samples === 0 ? "n/a" : decimal(immediate.mrr.value);
+	const mrr = immediate.mrr.samples === 0 ? "n/a" : immediate.mrr.value.toFixed(3);
 	return [
 		`  ${label}  generated ${statistics.producer_calls}  exposures ${statistics.file_level.exposures}  immediate ${adopted}`,
 		`    MRR ${mrr}  hits ${conversionSummary(statistics)}`,
@@ -127,36 +119,15 @@ function conversionSummary(statistics: CandidateRankingStatistics): string {
 
 function sourceLines(sources: Readonly<Record<string, SourceContributionStatistics>>): string[] {
 	const values = Object.entries(sources);
-	return values.length === 0 ? ["  no candidate sources"] : values.flatMap(([source, statistics]) => sourceContributionBlock(source, statistics));
+	return values.length === 0 ? ["  no candidate sources"] : values.map(([source, statistics]) => sourceContributionLine(source, statistics));
 }
 
-function sourceContributionBlock(label: string, statistics: SourceContributionStatistics): string[] {
-	return [`  ${label}  participation ${statistics.participation_exposures}  exclusive ${statistics.exclusive_exposures}  productive bounds ${statistics.exclusive_productive}-${statistics.participation_productive}`];
+function sourceContributionLine(label: string, statistics: SourceContributionStatistics): string {
+	return `  ${label}  participation ${statistics.participation_exposures}  exclusive ${statistics.exclusive_exposures}  productive bounds ${statistics.exclusive_productive}-${statistics.participation_productive}`;
 }
 
 function inlineValues(values: readonly (readonly [string, string | number])[]): string {
 	return `  ${values.map(([label, value]) => `${label} ${value}`).join("  ")}`;
-}
-
-function wrap(value: string, width: number): string[] {
-	if (value.length === 0) return [""];
-	const lines: string[] = [];
-	let remaining = value;
-	while (visibleWidth(remaining) > width) {
-		const prefix = truncateToWidth(remaining, width, "");
-		if (prefix.length === 0) {
-			const firstCharacter = Array.from(remaining)[0] ?? "";
-			lines.push("");
-			remaining = remaining.slice(firstCharacter.length);
-			continue;
-		}
-		const space = prefix.lastIndexOf(" ");
-		const head = space > 0 ? prefix.slice(0, space) : prefix;
-		lines.push(head);
-		remaining = remaining.slice(head.length).trimStart();
-	}
-	lines.push(remaining);
-	return lines;
 }
 
 function align(left: string, right: string, width: number): string {
@@ -174,8 +145,8 @@ function percent(value: number | undefined): string {
 	return value === undefined ? "n/a" : `${Math.round(value * 10_000) / 100}%`;
 }
 
-function decimal(value: number | undefined): string {
-	return value === undefined ? "n/a" : value.toFixed(3);
+function rankingQuality(window: AdoptionWindowStatistics): string {
+	return `${window.mrr.value.toFixed(3)}/${window.ndcg_at_k[3].value.toFixed(3)}`;
 }
 
 function rateValue(value: { numerator: number; samples: number; value?: number }): string {

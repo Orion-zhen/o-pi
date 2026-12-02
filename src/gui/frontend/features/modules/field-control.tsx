@@ -1,5 +1,5 @@
 import type { GuiModel, GuiSnapshot } from "../../../shared/protocol/state.ts";
-import type { ModuleConfigField } from "../../../shared/config/modules.ts";
+import type { ModuleConfigField } from "./module-schema.ts";
 import { Switch } from "@/ui/switch.tsx";
 import { Input } from "@/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";

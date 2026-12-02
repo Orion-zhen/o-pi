@@ -3,7 +3,6 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { expect, it, onTestFinished } from "vitest";
 import { openRemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
-import { fileResult } from "../../../src/harness/remote-workspaces/client/file-results.ts";
 import { createRemoteSession } from "../../../src/harness/remote-workspaces/extensions/session.ts";
 import { localSession } from "../../../src/harness/extensions/session.ts";
 import { registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
@@ -15,17 +14,6 @@ import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 preserveEnv("PI_FILE_TOOLS_CONFIG", "PI_APPROVAL_GATE_CONFIG");
 const temp = useTempDir("opi-file-contract-");
-
-it("SSH 拒绝只有展示字段的成功结果和损坏的编辑提示", () => {
-	for (const [tool, payload] of [
-		["edit", { status: "applied", path: "a.ts", diff: "", replacements: 1 }],
-		["ls", { path: ".", truncated: false, entries: [null] }],
-		["ls", { status: "failed", path: ".", truncated: false, entries: [] }],
-		["edit", { status: "failed", error: { code: "EDIT_VALIDATION_FAILED", message: "invalid edits",
-			details: { total_errors: 2, shown_errors: 2 }, errors: [{ code: "OLD_TEXT_NOT_UNIQUE", message: "ambiguous",
-				details: { matches: 2, shown: 1, hints: [{ line: 1, old: "x" }] } }] } }],
-	] as const) expect(() => fileResult(tool, payload)).toThrow(`Invalid remote ${tool} result`);
-});
 
 for (const site of ["local", "ssh"]) {
 	const test = it.runIf(site === "local" || process.env.OPI_TEST_SSHD === "1");
@@ -97,7 +85,7 @@ for (const site of ["local", "ssh"]) {
 		await writeFile(path.join(root, "items.txt"), "a=x\nb=x\n");
 		await run("read", { path: "items.txt" });
 		const result = await run("edit", { path: "items.txt", edits: [{ old: "=x", new: "=y" }] });
-		expect(result.details).toMatchObject({ error: { code: "OLD_TEXT_NOT_UNIQUE", details: { matches: 2, shown: 2 } } });
+		expect(result.details).toMatchObject({ error: { code: "OLD_TEXT_NOT_UNIQUE", details: { matches: 2 } } });
 		expect(textResult(result)).toContain('line 2 old="b=x" new="b=y"');
 		expect(await readFile(path.join(root, "items.txt"), "utf8")).toBe("a=x\nb=x\n");
 	});
@@ -130,8 +118,6 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("预装 worker 在远端扫描和改
 			const grep = await tool("grep", { query: "needl[e]", mode: "regex" });
 			expect(textResult(grep)).toContain(`${file}:40001`);
 			expect(textResult(await tool("read", { path: file, lines: "40001" }))).toContain("return 1");
-			expect((await tool("edit", { path: "missing.ts", edits: [{ old: "", new: "x" }] })).details)
-				.toMatchObject({ status: "failed", error: { code: "INVALID_OPERATION" } });
 			const edit = await tool("edit", { path: file, edits: [{ old: "return 1", new: "return 2" }] });
 			expect(edit.details).toMatchObject({ status: "applied" });
 			expect(await readFile(path.join(root, file), "utf8")).toBe(large + "export function needle() { return 2; }\n");

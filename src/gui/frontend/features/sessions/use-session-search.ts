@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { GuiConnection } from "../../../shared/protocol/connection.ts";
+import type { GlobalSend } from "@/connection/connection.ts";
 import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { SessionSearchHit } from "../../../shared/session-search.ts";
 import { LatestRequest } from "@/connection/latest-request.ts";
@@ -11,7 +11,7 @@ export type SessionSearchResults = { hits: SessionSearchHit[] } & (
 );
 
 export function useSessionSearch(cwd: string, connected: boolean,
-	query: Query<GlobalQuery>, send: GuiConnection["send"], reportError: (message: string) => void) {
+	query: Query<GlobalQuery>, send: GlobalSend, reportError: (message: string) => void) {
 	const [input, setInput] = useState({ cwd, text: "" });
 	const [revision, setRevision] = useState(0);
 	const invalidate = useCallback((workspaces: string[] | null) => {
@@ -34,7 +34,7 @@ export function useSessionSearch(cwd: string, connected: boolean,
 			if (!id || !online.current) return;
 			const current = id;
 			id = undefined;
-			void send({ action: "cancelSessionSearch", id: current }, null).catch((error: unknown) => {
+			void send({ action: "cancelSessionSearch", id: current }).catch((error: unknown) => {
 				if (online.current) reportError(error instanceof Error ? error.message : String(error));
 			});
 		};

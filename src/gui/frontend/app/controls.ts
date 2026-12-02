@@ -1,5 +1,6 @@
 import type { GuiAction } from "../../shared/protocol/actions.ts";
 import type { GuiPanel, GuiSessionInfo } from "../../shared/protocol/state.ts";
+import type { GlobalQuery, WorkspaceQuery, Query } from "../../shared/protocol/queries.ts";
 import type { Send } from "@/connection/connection.ts";
 import type { WorkspaceSelectionView } from "@/features/workspace/workspace-selection.tsx";
 import type { SessionListItem } from "@/features/sessions/session-list.ts";
@@ -8,7 +9,8 @@ import type { SessionSearchView } from "@/features/sessions/use-session-search.t
 import type { useLayout } from "./use-layout.ts";
 
 export interface SidebarView extends WorkspaceSelectionView {
-	sessionAction: Send<Extract<GuiAction, { action: "new" | "reload" }>>;
+	globalQuery: Query<GlobalQuery | WorkspaceQuery>;
+	sessionAction: Send<Extract<GuiAction, { action: "new" | "reload" }>> | undefined;
 	setPanel: (panel: GuiPanel | undefined) => void;
 	setError: (error: unknown) => void;
 	canSubmit: boolean;

@@ -21,7 +21,7 @@ export function parseWebArgs(args: readonly string[]): WebOptions {
 		.description("启动 WebUI")
 		.option("--host <IP>", "监听地址", "0.0.0.0")
 		.option("-p, --port <PORT>", "监听端口，0 表示自动分配", parsePort, 19198)
-		.option("--cwd <PATH>", "本机目录或 SSH 工作区（如 ssh://devbox:repo/o-pi）", process.cwd())
+		.option("--cwd <PATH>", "本机目录或远程工作区地址（ssh://，Windows 也支持 wsl://）", process.cwd())
 		.option("--cert <FILE>", "TLS 证书，须同时指定 --key")
 		.option("--key <FILE>", "TLS 私钥，须同时指定 --cert")
 		.helpOption("-h, --help", "显示帮助")

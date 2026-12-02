@@ -3,7 +3,7 @@ import type { ToolSelectionItem } from "../../../harness/tool-defaults/types.ts"
 
 export interface McpConfigDocument {
 	path: string;
-	content: string;
+	content: string | null;
 }
 
 export type GuiToolSelectionItem = ToolSelectionItem & {

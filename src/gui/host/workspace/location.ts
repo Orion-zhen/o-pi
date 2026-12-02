@@ -3,11 +3,11 @@ import { getSessionsDir } from "../../../harness/storage/sdk-paths.ts";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 import { prepareRemoteSessionDir, readRemoteSessionTarget, remoteSessionRoot, sessionProtocol } from "../../../harness/remote-workspaces/session-state/directory.ts";
 import { isRemoteSessionCwd } from "../../../harness/remote-workspaces/session-state/cwd.ts";
-import { remoteProtocols } from "../../../harness/remote-workspaces/connections/registry.ts";
+import { availableRemoteProtocols } from "../../../harness/remote-workspaces/connections/registry.ts";
 import { formatRemoteLocation, isRemoteLocation, remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { openRemoteWorkspace, type RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
 
-export const remoteHistoryRoots = () => remoteProtocols.map(protocol => remoteSessionRoot(getAgentDir(), protocol.name));
+export const remoteHistoryRoots = () => availableRemoteProtocols(process.platform).map(protocol => remoteSessionRoot(getAgentDir(), protocol.name));
 export const isRemoteHistoryDir = (dir: string) => sessionProtocol(getAgentDir(), dir) !== undefined;
 export function historyRoot(dir: string) {
 	const agentDir = getAgentDir();

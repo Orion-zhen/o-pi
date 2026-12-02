@@ -7,6 +7,11 @@ export function Fade(props: HTMLMotionProps<"div">) {
 	return <motion.div {...fade} {...props} inert={!present || props.inert} aria-hidden={present ? props["aria-hidden"] : true} />;
 }
 
+export function InlineFade(props: HTMLMotionProps<"span">) {
+	const present = useIsPresent();
+	return <motion.span {...fade} {...props} inert={!present || props.inert} aria-hidden={present ? props["aria-hidden"] : true} />;
+}
+
 export function Crossfade({ value, children }: { value: string; children: ReactNode }) {
 	return <motion.span className="crossfade" layout="size" layoutDependency={value} transition={settle}>
 		<AnimatePresence initial={false} mode="popLayout"><CrossfadeContent key={value}>{children}</CrossfadeContent></AnimatePresence>

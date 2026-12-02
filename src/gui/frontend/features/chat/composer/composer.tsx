@@ -22,7 +22,6 @@ import type { Ref, RefObject } from "react";
 import type { GuiPreferences } from "../../../../shared/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
 import type { GuiPanel } from "../../../../shared/protocol/state.ts";
-import { hasContextMessages } from "../transcript/transcript-location.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
 import { useSessionDraft } from "@/features/sessions/use-session-draft.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
@@ -43,8 +42,8 @@ interface ComposerControls {
 	editor: RefObject<HTMLTextAreaElement | null>;
 	views: SessionViews;
 }
-export function Composer({ ref, style, gui, session, preferences, onSubmit, referenceVersion = 0 }: {
-	ref: Ref<HTMLElement>; style: MotionStyle; gui: ComposerControls; session: ReadySession;
+export function Composer({ ref, style, gui, session, contextCount, preferences, onSubmit, referenceVersion = 0 }: {
+	ref: Ref<HTMLElement>; style: MotionStyle; gui: ComposerControls; session: ReadySession; contextCount: number;
 	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion?: number;
 }) {
 	const { view, snapshot, send, query } = session;
@@ -108,15 +107,12 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 		setError("");
 		if (!window.opi || isRemoteLocation(snapshot.cwd)) { await attach(files); return; }
 		try {
-			const items = await window.opi.prepareDrop(snapshot.cwd, files);
-			const attachments = files.filter((_file, index) => items[index]?.kind === "attachment");
-			const references: string[] = [];
-			for (const item of items) {
-				if (item.kind === "workspace") { await send({ action: "workspace", path: item.path }); return; }
-				if (item.kind === "reference") references.push(fileReference(item.path));
-			}
-			if (references.length) setDraft((text) => `${text}${text && !/\s$/.test(text) ? " " : ""}${references.join("")}`);
-			if (attachments.length) await attach(attachments);
+			const drop = await window.opi.prepareDrop(snapshot.cwd, files);
+			if (drop.kind === "cancel") return;
+			if (drop.kind === "workspace") { await send({ action: "workspace", path: drop.path }); return; }
+			const references = drop.references.map((path) => fileReference(path)).join("");
+			if (references) setDraft((text) => `${text}${text && !/\s$/.test(text) ? " " : ""}${references}`);
+			if (drop.attachments.length) await attach(files.filter((_, index) => drop.attachments.includes(index)));
 		} catch (error) { setError(error instanceof Error ? error.message : String(error)); }
 	};
 	const choices =
@@ -127,7 +123,7 @@ export function Composer({ ref, style, gui, session, preferences, onSubmit, refe
 		<motion.footer className="composer" ref={ref} style={style}>
 			<Feedback compact message={gui.workspaceMissing ? "工作目录不存在，无法发送消息。已保存的会话可在会话操作中复制到别处。" : ""} tone="warning" />
 			<AnimatePresence initial={false}>
-			{setup && hasContextMessages(snapshot) && <Reveal><div className="flex flex-wrap items-center justify-center gap-2 pb-2 text-sm text-muted-foreground" role="status">
+			{setup && contextCount > 0 && <Reveal><div className="flex flex-wrap items-center justify-center gap-2 pb-2 text-sm text-muted-foreground" role="status">
 				<span>{setup.kind === "auth" ? "发送消息前，请先配置模型服务。" : "发送消息前，请先选择可用模型。"}</span>
 				<Button variant="link" size="sm" disabled={!gui.canSubmit} onClick={() => gui.setPanel({ kind: setup.kind })}>{setup.action}</Button>
 			</div></Reveal>}

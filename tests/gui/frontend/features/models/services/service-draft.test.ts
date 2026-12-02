@@ -6,7 +6,7 @@ import { createModelsValidator } from "../../../../../../src/harness/model-servi
 
 const validate = createModelsValidator(modelsConfigSchema);
 const changed = (before: string, after: string) => serviceDraftChanged(
-	parseServiceDraft(before || emptyModelsDocument, validate).value, parseServiceDraft(after, validate).value,
+	parseServiceDraft(before, validate).value, parseServiceDraft(after, validate).value,
 );
 const provider = { api: "openai-completions", baseUrl: "http://localhost/v1", models: [{ id: "m" }] };
 const document = (local: Record<string, unknown>) => JSON.stringify({ providers: { local } });
@@ -51,9 +51,9 @@ it("内置模型的上下文由 SDK 决定，不能把用户填的 128000 忽略
 });
 
 it("新增服务或模型后再删除，空容器不算修改", () => {
-	const added = editModelsDocument("", ["providers", "local"], provider);
-	expect(changed("", added)).toBe(true);
-	expect(changed("", editModelsDocument(added, ["providers", "local"], undefined))).toBe(false);
+	const added = editModelsDocument(emptyModelsDocument, ["providers", "local"], provider);
+	expect(changed(emptyModelsDocument, added)).toBe(true);
+	expect(changed(emptyModelsDocument, editModelsDocument(added, ["providers", "local"], undefined))).toBe(false);
 	const original = document({ api: "openai-completions", baseUrl: "http://localhost/v1" });
 	const model = edit(original, ["models", 0], { id: "m" });
 	expect(changed(original, model)).toBe(true);

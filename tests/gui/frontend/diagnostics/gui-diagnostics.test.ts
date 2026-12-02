@@ -7,7 +7,7 @@ import { RegionBoundary } from "../../../../src/gui/frontend/diagnostics/region-
 import { diagnosticContext, installGlobalDiagnostics, reportDiagnostic } from "../../../../src/gui/frontend/diagnostics/diagnostics.ts";
 import type { DesktopBridge } from "../../../../src/gui/shared/protocol/desktop.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
-import type { GuiDelivery } from "../../../../src/gui/shared/protocol/sync.ts";
+import type { GuiFrame } from "../../../../src/gui/shared/protocol/sync.ts";
 
 let root: Root;
 const report = vi.fn<DesktopBridge["reportDiagnostic"]>();
@@ -100,20 +100,20 @@ it("连续异常只保留最近十条，新异常和日志回执不改变已展�
 });
 
 it("刷新会话列表不会覆盖诊断中的当前会话", async () => {
-	let receive: ((delivery: GuiDelivery) => void) | undefined;
+	let receive: ((delivery: GuiFrame) => void) | undefined;
 	if (!window.opi) throw new Error("缺少桌面桥接");
 	Object.assign(window.opi, {
-		subscribe: (listener: (delivery: GuiDelivery) => void) => { receive = listener; return () => {}; },
-		acknowledge: vi.fn(), close: vi.fn(),
+		subscribe: (listener: (delivery: GuiFrame) => void) => { receive = listener; return () => {}; },
+		acknowledge: vi.fn(),
 	});
 	vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
 	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { queueMicrotask(() => callback(0)); return 1; });
-	const connection = connectGui(() => {});
+	const connection = connectGui(vi.fn(), vi.fn());
 	try {
 		if (!receive) throw new Error("缺少连接订阅");
-		receive({ kind: "frame", id: 8, events: [{ type: "selected", session: { id: "selected-session", cwd: "/workspace", path: null } }] });
+		receive({ kind: "frame", id: 8, events: [{ type: "selected", session: { id: "selected-session", cwd: "/workspace", path: "/selected.jsonl" } }] });
 		await Promise.resolve();
-		await connection.send({ action: "sessions" }, null);
+		await connection.send({ action: "sessions", all: false }, null);
 		reportDiagnostic("script", "application", new Error("刷新后的异常"));
 		expect(report).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "selected-session", lastAction: "sessions", deliveryId: 8 }));
 	} finally { connection.close(); }

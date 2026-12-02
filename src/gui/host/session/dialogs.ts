@@ -38,7 +38,7 @@ export class GuiDialogs {
 	}
 
 	approve(...[request, decision, options, opts, sudoToolCallId]: ApprovalPresentationArgs): Promise<ApprovalAnswer> {
-		const review = opts?.review;
+		const review = opts.review;
 		const stage: GuiApprovalContent["stage"] = { kind: "choose" };
 		const initial = { stage, options: options.map(value => ({ label: approvalLabels[value], value })) };
 		let content: GuiApprovalContent;

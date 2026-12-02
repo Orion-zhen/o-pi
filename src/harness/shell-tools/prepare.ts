@@ -28,6 +28,15 @@ export interface ShellWorkspace extends Pick<WorkspaceSite, "platform" | "paths"
 		session: Omit<ShellSessionMetadata, "sessionFile">; hostSessionFile: string | undefined; signal: AbortSignal | undefined }): Promise<PreparedShell>;
 }
 
+function powerShellCommand(source: string): string {
+	const script = `${source}
+;
+if ($?) { exit 0 }
+if ($PSVersionTable.PSVersion.Major -eq 5 -and $LASTEXITCODE -eq 0 -and $Error[0].FullyQualifiedErrorId -like 'NativeCommandError*') { exit 0 }
+exit 1`;
+	return `. ([scriptblock]::Create('${script.replace(/['\u2018-\u201b]/gu, "$&$&")}'))`;
+}
+
 export function createShellCalls(site: ShellWorkspace) {
 	// Pi 在 tool_call 和 execute 中使用同一个参数对象。只执行一次已经审批的快照。
 	const saved = new WeakMap<ShellParams, RunShell>();
@@ -44,7 +53,8 @@ export function createShellCalls(site: ShellWorkspace) {
 		const { sessionManager, model, thinkingLevel } = ctx;
 		const session = { sessionId: sessionManager.getSessionId(),
 			...(model && { provider: model.provider, model: model.id }), ...(thinkingLevel !== undefined && { reasoningLevel: thinkingLevel }) };
-		const bound = await site.prepare({ shell, command: script.command, source: params.command, cwd, config, session, hostSessionFile: sessionManager.getSessionFile(), signal,
+		const command = shell === "powershell" ? powerShellCommand(script.command) : script.command;
+		const bound = await site.prepare({ shell, command, source: params.command, cwd, config, session, hostSessionFile: sessionManager.getSessionFile(), signal,
 			timeout: params.timeout ?? config.default_timeout_seconds });
 		return {
 			...bound, kind: script.kind, command: script.command, cwd,

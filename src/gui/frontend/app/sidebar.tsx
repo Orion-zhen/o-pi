@@ -34,8 +34,8 @@ export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close }: 
 				<div className="workspace-controls" data-compact="true">
 					<WorkspacePicker gui={gui} close={close} compact />
 					<Hint content="新建会话" side="right">
-						<Button variant="outline" className="new-session" aria-label="新建会话" disabled={!gui.connected}
-							onClick={() => { void gui.sessionAction({ action: "new" }).catch(gui.setError); close(); }}><Plus /></Button>
+						<Button variant="outline" className="new-session" aria-label="新建会话" disabled={!gui.connected || !gui.sessionAction}
+							onClick={() => { void gui.sessionAction?.({ action: "new" }).catch(gui.setError); close(); }}><Plus /></Button>
 					</Hint>
 				</div>
 			</div>}
@@ -49,7 +49,7 @@ export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close }: 
 				onClick={() => { close(); void gui.openUsage(mobile); }}>
 				<MorphIcon icon={gui.usageLoading ? LoaderCircle : Gauge} spring="smooth" size="1em" className={gui.usageLoading ? "animate-spin" : undefined} />
 			</IconButton>
-			<IconButton label="重载资源" disabled={!gui.canChangeSession} onClick={() => { close(); void gui.sessionAction({ action: "reload" }).catch(gui.setError); }}><RefreshCw /></IconButton>
+			<IconButton label="重载资源" disabled={!gui.canChangeSession} onClick={() => { close(); void gui.sessionAction?.({ action: "reload" }).catch(gui.setError); }}><RefreshCw /></IconButton>
 		</motion.div>
 	</>;
 	return <>

@@ -47,8 +47,8 @@ export function failureFields(result: FailedResult): Fields {
 }
 
 export function failureScopeFields(result: FailedResult): Fields {
-	const details: Record<string, unknown> | undefined = result.error.details;
-	if (details === undefined) return {};
+	if (!("details" in result.error)) return {};
+	const details: Record<string, unknown> = result.error.details;
 	const paths = stringList(details["paths"]);
 	const scopeErrors = Array.isArray(details["scope_errors"]) ? details["scope_errors"].length : undefined;
 	return fields({

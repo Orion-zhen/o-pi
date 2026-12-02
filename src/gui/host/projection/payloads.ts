@@ -4,7 +4,7 @@ import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { payloadKey } from "../../shared/messages/output.ts";
 import { type GuiContent, type GuiImage, type GuiMessage, type GuiToolOutput, type GuiToolResult, type ToolOutput } from "../../shared/messages/types.ts";
 import { projectToolOutput } from "../../shared/messages/tool-output.ts";
-import { isSkillLoadDetails } from "../../shared/messages/skill-facts.ts";
+import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../../harness/skill-context/types.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -97,25 +97,34 @@ export class GuiPayloads {
 		const inline = fitsInline(raw);
 		const value = projectToolOutput(name, raw);
 		if (slot && (this.outputs.has(slot.id) || !inline)) this.outputs.set(slot.id, value);
-		if (inline) return { kind: "inline", value };
+		if (inline) return { preview: value };
 		const id = slot ? `${slot.id}/${slot.version}` : randomUUID();
 		if (!slot) this.outputs.set(id, value);
 		const details = record(output.details) ? output.details : {};
 		const first = Array.isArray(content) ? content.find((block: unknown) => record(block) && block.type === "text") : undefined;
 		return {
-			kind: "reference", id,
+			fullId: id,
 			preview: {
-				view: "raw", facts: value.facts, aborted: value.aborted,
+				facts: value.facts, aborted: value.aborted,
 				error: record(details.error) ? value.error : value.error.slice(0, 240),
 				content: record(first) && typeof first.text === "string" ? [{ type: "text", text: first.text.slice(0, 240) }] : [],
-				details: name === "skill" && isSkillLoadDetails(details) ? details : { status: details.status, error: details.error },
+				...(value.view === "skill" ? { view: "skill", details: value.details } : { view: "raw", details: { status: details.status, error: details.error } }),
 			},
 		};
 	}
 	message(message: AgentMessage): GuiMessage {
 		switch (message.role) {
-			case "user":
-			case "custom": return { ...message, content: this.content(message.content) };
+			case "user": {
+				const { timestamp } = message;
+				return { ...message, content: this.content(message.content),
+					timestamp: typeof timestamp === "number" && Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null };
+			}
+			case "custom": {
+				const content = this.content(message.content);
+				return message.customType === SKILL_CONTEXT_MESSAGE && isSkillLoadDetails(message.details)
+					? { ...message, content, view: "skill", details: message.details }
+					: { ...message, content, view: "raw" };
+			}
 			case "toolResult": {
 				const { content, details, ...fields } = message;
 				return { ...fields, output: this.pendingResults.get(message.toolCallId)

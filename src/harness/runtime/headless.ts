@@ -1,3 +1,4 @@
-import { runChildProcess } from "./child-entry.ts";
+import { childRole, runChildProcess } from "./child-entry.ts";
 
-await runChildProcess();
+const role = childRole();
+if (role) await runChildProcess(role);

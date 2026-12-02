@@ -1,222 +1,74 @@
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { createSubagentCommandProgressAdapter } from "../../../../src/tui/chat/subagent/adapter.ts";
-import { renderSubagentCall, renderSubagentCommandEntry, renderSubagentResult } from "../../../../src/tui/chat/subagent/renderer.ts";
+import { expect, it, vi } from "vitest";
+import { theme } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { pendingSubagentResult } from "../../../../src/harness/subagent/executor.ts";
-import type { SubagentCompletedResult, SubagentDetails, SubagentRunningResult, UsageStats } from "../../../../src/harness/subagent/types.ts";
+import { formatResultForContext } from "../../../../src/harness/subagent/output.ts";
+import type { SubagentCompletedResult, SubagentRunningResult, SubagentToolResult } from "../../../../src/harness/subagent/types.ts";
+import { createSubagentCommandProgressAdapter } from "../../../../src/tui/chat/subagent/adapter.ts";
+import { renderSubagentCommandEntry } from "../../../../src/tui/chat/subagent/renderer.ts";
+import { cardText, toolCard } from "../tool-card.ts";
 
-const workspace = path.resolve("workspace");
-const outputFile = path.join(workspace, ".pi", "subagents", "runs", "run-1", "scout-1.md");
-
-const theme = {
-	fg: (_color: string, text: string) => text,
-	bg: (_color: string, text: string) => text,
-	bold: (text: string) => text,
+const pending = pendingSubagentResult([{ agent: "scout", task: "inspect renderer" }]);
+const run: SubagentRunningResult = {
+	...pending.details.tasks[0], mode: "parallel", runId: "run-1", status: "running", attempts: 1,
+	contextMode: "isolated", source: "user", cwd: process.cwd(), tools: ["read"], durationMs: 10,
+	usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, contextTokens: 15, turns: 1 },
+	output: "", events: [{ type: "tool", name: "read", args: { path: "src/main.ts" }, status: "running" }],
+};
+const saved = path.join(".pi", "subagents", "runs", run.runId, "scout-1.md");
+const output = "Findings from the inspected file. " + "The file was reviewed. ".repeat(20).trimEnd();
+const done: SubagentCompletedResult = { ...run, status: "completed", exitCode: 0, output, outputFile: path.resolve(saved),
+	events: [{ type: "tool", name: "read", args: { path: "src/main.ts" }, status: "completed" }, { type: "text", text: output }] };
+const completed: SubagentToolResult = {
+	content: [{ type: "text", text: formatResultForContext(done, 32) }],
+	details: { ...pending.details, runId: run.runId, results: [done] },
 };
 
-describe("subagent renderer", () => {
-	it("TUI progress adapter 独立创建并在 dispose 清理 widget", () => {
-		const widgets: unknown[] = [];
-		const adapter = createSubagentCommandProgressAdapter({
-			getToolsExpanded: () => true,
-			setWidget(_key, content) {
-				widgets.push(content);
-			},
-		});
-		const result = pendingSubagentResult([{ agent: "scout", task: "inspect" }]);
-
-		adapter.onProgress({ phase: "starting", result });
-		adapter.onProgress({ phase: "completed", result });
-		adapter.dispose();
-
-		expect(widgets).toEqual([expect.any(Function), undefined]);
-	});
-
-	it("运行中和完成后隐藏调用卡，避免和 result card 重复", () => {
-		const running = renderSubagentCall(
-			{ tasks: [{ agent: "scout", task: "inspect auth flow and tests" }] },
-			theme,
-			{ isPartial: true },
-		).render(120);
-		const finished = renderSubagentCall(
-			{ tasks: [{ agent: "scout", task: "inspect auth flow and tests" }] },
-			theme,
-			{ isPartial: false },
-		).render(120);
-
-		expect(running.join("")).toBe("");
-		expect(finished.join("")).toBe("");
-	});
-
-	it("调用卡隐藏，缺少执行结果时 partial result 保留 agent 与 task", () => {
-		const call = renderSubagentCall(
-			{ tasks: [{ agent: "scout", task: "inspect auth flow and tests" }] },
-			theme,
-			{ isPartial: false },
-		).render(120).join("\n");
-		const details: SubagentDetails = {
-			mode: "parallel",
-			runId: "run-1",
-			tasks: [{ agent: "reviewer", task: "review changed tests" }],
-			results: [],
-			warnings: [],
-		};
-
-		const partial = renderSubagentResult(
-			{ content: [{ type: "text", text: "starting" }], details },
-			{ expanded: false, isPartial: true },
-			theme as never,
-		).render(120).join("\n");
-
-		expect(call).toBe("");
-		for (const value of ["reviewer", "review changed tests"]) expect(partial).toContain(value);
-	});
-
-	it("手动命令最终 entry 复用工具卡，并明确展示启动前失败", () => {
-		const details: SubagentDetails = {
-			mode: "parallel",
-			runId: "run-1",
-			tasks: [{ agent: "missing", task: "inspect" }],
-			results: [],
-			warnings: [],
-		};
-		const rendered = renderSubagentCommandEntry(
-			{ content: [{ type: "text", text: "Unknown agent missing" }], details },
-			true,
-			theme as never,
-		)?.render(120).join("\n");
-
-		expect(rendered).toContain("missing");
-		expect(rendered).toContain("Unknown agent missing");
-		expect(renderSubagentCommandEntry(undefined, false, theme as never)).toBeUndefined();
-	});
-
-	it("展开态展示 running subagent 的实时事件", () => {
-		const details: SubagentDetails = {
-			mode: "parallel",
-			runId: "run-1",
-			tasks: [{ agent: "scout", task: "inspect renderer" }],
-			results: [
-				runningResult({
-					agent: "scout",
-					task: "inspect renderer",
-					output: "found renderer behavior",
-					events: [
-						{ type: "tool", name: "read", args: { path: "src/tui/chat/subagent/renderer.ts" } },
-						{ type: "text", text: "found renderer behavior" },
-					],
-				}),
-			],
-			warnings: [],
-		};
-
-		const rendered = renderSubagentResult(
-			{ content: [{ type: "text", text: "running" }], details },
-			{ expanded: true, isPartial: true },
-			theme as never,
-		).render(160).join("\n");
-
-		for (const value of ["scout", "read", "src/tui/chat/subagent/renderer.ts", "found renderer behavior"]) {
-			expect(rendered).toContain(value);
-		}
-		expect(rendered.match(/found renderer behavior/g)).toHaveLength(1);
-	});
-
-	it("展开态从 details 展示完整输出，不依赖模型可见 content", () => {
-		const details: SubagentDetails = {
-			mode: "parallel",
-			runId: "run-1",
-			tasks: [{ agent: "scout", task: "inspect output" }],
-			results: [
-				completedResult({
-					agent: "scout",
-					task: "inspect output",
-					output: "full subagent output kept for the tool card",
-					outputFile,
-				}),
-			],
-			warnings: [],
-		};
-
-		const rendered = renderSubagentResult(
-			{ content: [{ type: "text", text: `Subagent scout produced too much output for inline return; full output saved to ${outputFile}.` }], details },
-			{ expanded: true, isPartial: false },
-			theme as never,
-		).render(160).join("\n");
-
-		expect(rendered).toContain(path.join(".pi", "subagents", "runs", "run-1", "scout-1.md"));
-		expect(rendered).toContain("full subagent output kept for the tool card");
-	});
-
-	it("最终回答只出现在 Result，不在 Activity 重复", () => {
-		const details: SubagentDetails = {
-			mode: "parallel",
-			runId: "run-1",
-			tasks: [{ agent: "scout", task: "inspect" }],
-			results: [completedResult({
-				output: "final answer",
-				events: [
-					{ type: "tool", name: "read", args: { path: "src/a.ts" } },
-					{ type: "text", text: "final answer" },
-				],
-			})],
-			warnings: [],
-		};
-
-		const rendered = renderSubagentResult(
-			{ content: [{ type: "text", text: "final answer" }], details },
-			{ expanded: true, isPartial: false },
-			theme as never,
-		).render(120).join("\n");
-
-		expect(rendered).toContain("read");
-		expect(rendered).toContain("src/a.ts");
-		expect(rendered.match(/final answer/g)).toHaveLength(1);
-	});
+it("subagent 卡片从启动显示到实时活动，完成后只展示一次最终回答", () => {
+	const card = toolCard("subagent", { tasks: pending.details.tasks });
+	card.updateResult({ ...pending, isError: false }, true);
+	const starting = cardText(card);
+	expect(starting.match(/scout/g)).toHaveLength(1);
+	expect(starting).toContain("inspect renderer");
+	card.setExpanded(true);
+	card.updateResult({ content: [], details: { ...pending.details, runId: run.runId, results: [run] }, isError: false }, true);
+	expect(cardText(card)).toContain("src/main.ts");
+	card.updateResult({ ...completed, isError: false });
+	const final = cardText(card);
+	expect(final).toContain(saved);
+	expect(final.match(/Findings from the inspected file\./g)).toHaveLength(1);
+	expect(final).not.toContain("too much output");
 });
 
-function completedResult(overrides: Partial<SubagentCompletedResult>): SubagentCompletedResult {
-	return {
-		status: "completed",
-		runId: "run-1",
-		mode: "parallel",
-		contextMode: "isolated",
-		agent: "scout",
-		source: "user",
-		task: "inspect",
-		cwd: workspace,
-		tools: ["read"],
-		attempts: 1,
-		exitCode: 0,
-		output: "done",
-		outputFile,
-		durationMs: 10,
-		usage: usage(),
-		events: [],
-		...overrides,
-	};
-}
+it("链首的 {previous} 展开为空时，摘要跟随任务状态", () => {
+	const chain = pendingSubagentResult([{ agent: "scout", task: "{previous}" }]);
+	const card = toolCard("subagent", { tasks: chain.details.tasks });
+	const running = { ...run, mode: chain.details.mode, task: "" };
+	card.updateResult({ content: [], details: { ...chain.details, results: [running] }, isError: false }, true);
+	expect(cardText(card).split("\n").at(-1)?.trim()).toBe("running");
+	card.updateResult({ ...completed, details: { ...chain.details, results: [{ ...done, mode: chain.details.mode, task: "" }] }, isError: false });
+	expect(cardText(card).split("\n").at(-1)?.trim()).toBe("success");
+});
 
-function runningResult(overrides: Partial<SubagentRunningResult>): SubagentRunningResult {
-	return {
-		status: "running",
-		runId: "run-1",
-		mode: "parallel",
-		contextMode: "isolated",
-		agent: "scout",
-		source: "user",
-		task: "inspect",
-		cwd: workspace,
-		tools: ["read"],
-		attempts: 1,
-		output: "",
-		durationMs: 0,
-		usage: usage(),
-		events: [],
-		...overrides,
-	};
-}
+it("子代理不存在时显示执行器抛出的错误，不留下启动卡片", () => {
+	const starting = pendingSubagentResult([{ agent: "missing", task: "inspect" }]);
+	const card = toolCard("subagent", { tasks: starting.details.tasks });
+	card.updateResult({ ...starting, isError: false }, true);
+	const message = 'Unknown agent "missing". Available agents: scout.';
+	card.updateResult({ content: [{ type: "text", text: message }], isError: true });
+	expect(cardText(card)).toBe(message);
+});
 
-function usage(): UsageStats {
-	return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, contextTokens: 0, turns: 0 };
-}
+it("/run 完成后移除临时进度组件，可从保存的条目查看结果", () => {
+	const setWidget = vi.fn();
+	const adapter = createSubagentCommandProgressAdapter({ getToolsExpanded: () => true, setWidget });
+	adapter.onProgress({ phase: "starting", result: pending });
+	const key = setWidget.mock.calls[0]?.[0];
+	expect(setWidget).toHaveBeenCalledWith(expect.any(String), expect.any(Function));
+	adapter.onProgress({ phase: "completed", result: completed });
+	adapter.dispose();
+	expect(setWidget).toHaveBeenLastCalledWith(key, undefined);
+	const entry = renderSubagentCommandEntry(completed, true, theme);
+	if (!entry) throw new Error("Missing /run result");
+	expect(cardText(entry)).toContain("Findings from the inspected file.");
+});

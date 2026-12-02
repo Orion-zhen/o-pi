@@ -29,7 +29,7 @@ export async function exerciseComposerRunning(page: Page) {
 	const send = page.getByRole("button", { name: "发送", exact: true });
 	await editor.fill("验证停止输出");
 	await send.click();
-	const tool = page.locator('.tool-activity[data-tool="bash"]');
+	const tool = page.locator(".tool-activity").filter({ has: page.getByText("运行", { exact: true }) });
 	await expect(tool).toHaveAttribute("data-state", "running");
 	await editor.fill("引导消息");
 	await send.click();

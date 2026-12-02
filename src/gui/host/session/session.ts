@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { SessionManager, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiHistory } from "../projection/history.ts";
 import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protocol/state.ts";
@@ -13,7 +13,7 @@ import { connectWorkspace, managerWorkspace, RemoteConnectionError, type TakeRem
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
 
-type Listener = (event: GuiEvent) => void;
+type Listener = (event: GuiHostEvent) => void;
 type Resources =
 	| { state: "unloaded"; connectionError?: string }
 	| { state: "starting"; context: GuiExecutionContext; task: Promise<GuiExecution | undefined> }
@@ -62,7 +62,7 @@ export class GuiSession {
 		this.stamp = this.fileStamp();
 		const header = manager.getHeader();
 		if (!header) throw new Error("会话头不存在。");
-		this.summary = { sessionId: this.id, path: existsSync(this.file) ? this.file : null, cwd: this.cwd, title: manager.getSessionName() ?? "", state: "idle", completedAt: 0, modified: header.timestamp };
+		this.summary = { sessionId: this.id, path: this.stamp === undefined ? null : this.file, cwd: this.cwd, title: manager.getSessionName() ?? "", state: "idle", completedAt: 0, modified: header.timestamp };
 	}
 
 	get execution(): GuiExecution | undefined {
@@ -144,8 +144,10 @@ export class GuiSession {
 	async ensure(client?: SessionClient, takeRemote?: TakeRemoteWorkspace): Promise<GuiExecution | undefined> {
 		this.assertOpen();
 		this.touch();
-		if (this.resources.state === "closing") await this.resources.task;
-		this.assertOpen();
+		if (this.resources.state === "closing") {
+			await this.resources.task;
+			this.assertOpen();
+		}
 		if (this.resources.state === "starting") return this.resources.task;
 		if (this.resources.state === "offline") return undefined;
 		if (this.resources.state === "ready") return this.resources.execution;
@@ -211,9 +213,8 @@ export class GuiSession {
 		finally { this.holds--; this.captureFile(); this.touch(); }
 	}
 	private fileStamp(): string | undefined {
-		if (!existsSync(this.file)) return undefined;
-		const value = statSync(this.file);
-		return `${value.dev}:${value.ino}:${value.size}:${value.mtimeMs}:${value.ctimeMs}`;
+		const value = statSync(this.file, { throwIfNoEntry: false });
+		return value && `${value.dev}:${value.ino}:${value.size}:${value.mtimeMs}:${value.ctimeMs}`;
 	}
 	private captureFile(): void {
 		if (this.execution?.canRelease) this.stamp = this.fileStamp() ?? this.stamp;

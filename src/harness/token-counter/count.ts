@@ -4,7 +4,7 @@ import { chatModelParams, DEFAULT_ENCODING, modelToEncodingMap } from "gpt-token
 import ipaddr from "ipaddr.js";
 
 const REMOTE_TIMEOUT_MS = 350;
-const ESTIMATED_IMAGE_TOKENS = 1200;
+export const ESTIMATED_IMAGE_TOKENS = 1200;
 export const REMOTE_TOKEN_CACHE_MAX_ENTRIES = 128;
 const remoteCache = new Map<string, TokenCount>();
 const unavailableRemoteBases = new Set<string>();

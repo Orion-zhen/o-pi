@@ -73,35 +73,22 @@ export interface EditReport {
 	batches: EditBatchStatistics;
 }
 
-export interface ConversionAtK {
-	k: number;
-	lists: number;
-	converted_lists: number;
-	rate: number;
+export function atRankingCutoffs<T>(measure: (k: number) => T) {
+	const at = <K extends number>(k: K) => ({ ...measure(k), k });
+	return [at(1), at(3), at(5), at(10)] as const;
 }
 
-export interface RetentionAtK {
-	k: number;
-	adopted_events: number;
-	retained_events: number;
-	rate: number;
-}
-
-export interface NdcgAtK {
-	k: number;
-	lists: number;
-	value: number;
-}
+type ByCutoff<T> = ReturnType<typeof atRankingCutoffs<T>>;
 
 export interface AdoptionWindowStatistics {
 	lists: number;
 	adopted_lists: number;
 	adoption_rate: number;
 	unknown_lists: number;
-	hit_at_k: ConversionAtK[];
+	hit_at_k: ByCutoff<{ lists: number; converted_lists: number; rate: number }>;
 	mrr: { samples: number; value: number };
-	ndcg_at_k: NdcgAtK[];
-	retention_at_k: RetentionAtK[];
+	ndcg_at_k: ByCutoff<{ lists: number; value: number }>;
+	retention_at_k: ByCutoff<{ adopted_events: number; retained_events: number; rate: number }>;
 }
 
 export interface CandidateActionStatistics {
@@ -181,7 +168,6 @@ export interface SearchCandidateUse {
 	candidate_conversion_rate: number;
 	downstream_inspections: number;
 	downstream_mutations: number;
-	downstream_other: number;
 }
 
 export interface SearchEffectivenessStatistics extends SearchCandidateUse {

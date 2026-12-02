@@ -29,7 +29,6 @@ let userTimestamps: UserTimestamp[] = [];
 let nextUserTimestamp = 0;
 
 const renderedTimestamps = new WeakMap<object, number>();
-const assistantMessages = new WeakMap<AssistantMessageComponent, AssistantMessage>();
 
 /** 安装内置消息组件补丁；重复调用只更新当前主题样式。 */
 export function configureMessageTimestampRenderer(nextStyles: MessageTimestampStyles | undefined): void {
@@ -92,18 +91,11 @@ function patchSkillMessages(): void {
 }
 
 function patchAssistantMessages(): void {
-	const originalUpdateContent = AssistantMessageComponent.prototype.updateContent;
-	AssistantMessageComponent.prototype.updateContent = function updateContentWithTimestamp(
-		...args: Parameters<AssistantMessageComponent["updateContent"]>
-	): void {
-		assistantMessages.set(this, args[0]);
-		originalUpdateContent.apply(this, args);
-	};
-
 	const originalRender = AssistantMessageComponent.prototype.render;
 	AssistantMessageComponent.prototype.render = function renderWithTimestamp(width: number): readonly string[] {
 		const lines = originalRender.call(this, width);
-		const message = assistantMessages.get(this);
+		if (styles === undefined) return lines;
+		const message = Reflect.get(this, "lastMessage") as AssistantMessage | undefined;
 		if (message === undefined) return lines;
 		const blockIndex = message.content.findLastIndex((block) => block.type === "text" && block.text.trim().length > 0);
 		if (blockIndex < 0) return lines;
@@ -145,6 +137,7 @@ function insertTimestamp(
 	const combinedLabel = prefix === undefined ? timestampLabel : `${prefix}${timestampLabel}`;
 	const label = visibleWidth(combinedLabel) <= safeWidth ? combinedLabel : timestampLabel;
 	const labelWidth = visibleWidth(label);
+	if (labelWidth > safeWidth) return lines;
 	const leftWidth = Math.max(0, safeWidth - paddingX - labelWidth);
 	const rightWidth = Math.max(0, safeWidth - leftWidth - labelWidth);
 	const line = `${" ".repeat(leftWidth)}${currentStyles.dim(label)}${" ".repeat(rightWidth)}`;
@@ -154,10 +147,14 @@ function insertTimestamp(
 	return result;
 }
 
-function toUserTimestamp(message: UserMessage): UserTimestamp[] {
-	const text = typeof message.content === "string"
+export function userMessageText(message: UserMessage): string {
+	return typeof message.content === "string"
 		? message.content
 		: message.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("");
+}
+
+function toUserTimestamp(message: UserMessage): UserTimestamp[] {
+	const text = userMessageText(message);
 	if (text.length === 0) return [];
 	const skillBlock = parseSkillBlock(text);
 	return [{

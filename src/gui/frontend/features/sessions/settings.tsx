@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import { queueModes, type GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { Query } from "../../../shared/protocol/queries.ts";
-import type { ConfigCommand } from "@/connection/connection.ts";
+import type { GuiAction } from "../../../shared/protocol/actions.ts";
+import type { Send } from "@/connection/connection.ts";
 import { Switch } from "@/ui/switch.tsx";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
 import { Label } from "@/ui/label.tsx";
@@ -25,7 +26,7 @@ type EditorState =
 
 export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send, query, disabled }: {
 	settings: GuiSnapshot["settings"]; cacheWarmingModes: GuiSnapshot["cacheWarmingModes"];
-	send: ConfigCommand; query: Query; disabled: boolean;
+	send: Send<Extract<GuiAction, { action: "saveSettingsFile" | "settings" }>>; query: Query; disabled: boolean;
 }) {
 	const controlId = useId();
 	const [editor, setEditor] = useState<EditorState>({ kind: "form" });
@@ -39,7 +40,7 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 	useSettingsDraft("agent", {
 		title: "会话行为", blocked: disabled,
 		plan: !formDirty && !sourceDirty ? { state: "clean" } : sourceError ? { state: "invalid" } : { state: "ready", save: async () => {
-			if (editor.kind === "file") await send({ action: "saveConfig", file: "settings.json", original: editor.original, content: editor.content });
+			if (editor.kind === "file") await send({ action: "saveSettingsFile", original: editor.original, content: editor.content });
 			else await send({ action: "settings", ...settings });
 			setEditor(editor.kind === "file" && editor.view === "source" ? { ...editor, original: editor.content } : { kind: "form" });
 		} },
@@ -57,7 +58,7 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 		if (editor.kind === "file") { setEditor({ ...editor, view: "source" }); return; }
 		setEditor({ kind: "loading" }); setError("");
 		try {
-			const content = await query({ query: "config", file: "settings.json" });
+			const content = await query({ query: "settingsFile" });
 			setEditor({ kind: "file", view: "source", original: content, content });
 		} catch (error) {
 			setEditor({ kind: "form" });

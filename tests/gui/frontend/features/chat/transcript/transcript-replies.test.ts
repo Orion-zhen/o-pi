@@ -19,7 +19,10 @@ const manualSkill = {
 	role: "custom", customType: SKILL_CONTEXT_MESSAGE, content: '<invoked_skill root="skill://development"/>\n\n先检查任务范围。', display: true, timestamp: 200,
 	details: { name: "development", root: "skill://development", contentHash: "hash", scope: "user", loadedBy: "manual", deduplicated: false, chars: 8 },
 } as const;
-const replies = (value: ReturnType<typeof source>) => transcriptReplies(value).filter((row) => row.kind === "reply");
+const replies = (value: ReturnType<typeof source>) => transcriptReplies(value, new Set()).filter((row) => row.kind === "reply").map(row => ({ ...row,
+	answer: row.items.filter(item => item.kind === "text" && item.answer),
+	process: row.items.filter(item => !(item.kind === "text" && item.answer)),
+}));
 
 describe("回复末尾活动标记", () => {
 	it.each([
@@ -65,7 +68,7 @@ describe("整轮处理过程折叠", () => {
 	])("并行工具等待历史交接时显示 $state 和耗时", ({ isError, status, state }) => {
 		const snapshot = source({ messages: [user, assistant([call])], streaming: true,
 			liveTools: [{ toolCallId: call.id, toolName: call.name, args: call.arguments,
-				output: { kind: "inline", value: projectToolOutput("read", { content: [{ type: "text", text: "工具结果" }], details: { status } }) },
+				output: { preview: projectToolOutput("read", { content: [{ type: "text", text: "工具结果" }], details: { status } }) },
 				completion: { isError, durationMs: 12 } }],
 		});
 		expect(replies(snapshot)[0]?.process.filter((item) => item.kind === "tool")).toMatchObject([
@@ -94,9 +97,9 @@ describe("整轮处理过程折叠", () => {
 	it("扩展消息分隔调用和结果时，历史与当前分组仍只展示一个已完成工具", () => {
 		const snapshot = source({ messages: [user, assistant([call]), manualSkill, result, assistant([text("完成")], "stop")] });
 		const document = parseHTML(renderWithMemory(createElement(Transcript, { ...emptyTranscriptProps, source: snapshot, clear() {} }))).document;
-		const tools = document.querySelectorAll('[data-tool-call-id="read-1"]');
-		expect(tools).toHaveLength(1);
-		expect(tools[0]?.getAttribute("data-state")).toBe("completed");
+		const reads = [...document.querySelectorAll(".activity-summary")].filter((summary) => summary.textContent.includes("读取"));
+		expect(reads).toHaveLength(1);
+		expect(reads[0]?.textContent).toContain("完成");
 	});
 	it("裁剪后立即标记过程和思考工具折叠栏，恢复后移除标记", () => {
 		const second = { ...call, id: "read-2" };
@@ -221,7 +224,7 @@ describe("整轮处理过程折叠", () => {
 
 	it("连续引导不生成空的历史过程，只有最后一个阶段需要追踪", () => {
 		const rows = transcriptReplies(source({ messages: [user, assistant([thinking, call]), result,
-			{ ...user, content: "先检查样式", timestamp: 2 }, { ...user, content: "不要改代码", timestamp: 3 }], streaming: true }));
+			{ ...user, content: "先检查样式", timestamp: 2 }, { ...user, content: "不要改代码", timestamp: 3 }], streaming: true }), new Set());
 		expect(rows.map((row) => row.kind)).toEqual(["message", "reply", "message", "message", "reply"]);
 		expect(rows.filter((row) => row.kind === "reply").map((row) => row.state)).toEqual(["continued", "running"]);
 	});
@@ -266,7 +269,7 @@ describe("整轮处理过程折叠", () => {
 		const noFinal = replies(source({ messages: [user, assistant([text("开始检查"), call]), result, assistant([], "stop")] }));
 		expect(noFinal[0]).toMatchObject({ state: "incomplete", answer: [] });
 		const orphan = replies(source({ messages: [result] }));
-		expect(orphan[0]?.process).toMatchObject([{ kind: "tool", tool: { output: { kind: "inline", value: { content: result.content, details: result.details } } } }]);
+		expect(orphan[0]?.process).toMatchObject([{ kind: "tool", tool: { output: { preview: { content: result.content, details: result.details } } } }]);
 		const document = parseHTML(renderWithMemory(createElement(Transcript, { ...emptyTranscriptProps,
 			source: source({ messages: [result] }), clear: () => {},
 		}))).document;
@@ -281,8 +284,8 @@ describe("整轮处理过程折叠", () => {
 
 	it.each(["stop", "aborted", "error"] as const)("手动加载技能独立于上一轮 %s 回复，保留原回复状态和内容", (stopReason) => {
 		const history = [user, assistant([text("上一轮回复")], stopReason)];
-		const before = transcriptReplies(source({ messages: history }));
-		const after = transcriptReplies(source({ messages: [...history, manualSkill] }));
+		const before = transcriptReplies(source({ messages: history }), new Set());
+		const after = transcriptReplies(source({ messages: [...history, manualSkill] }), new Set());
 		expect(after.slice(0, 2)).toEqual(before);
 		expect(after[2]).toMatchObject({ kind: "message", messageIndex: 2, message: manualSkill });
 	});
@@ -290,10 +293,10 @@ describe("整轮处理过程折叠", () => {
 	it("上一轮完成后手动加载，再开始下一轮，技能卡片保持在两轮之间", () => {
 		const snapshot = source({ messages: [user, assistant([text("上一轮完成")], "stop"), manualSkill,
 			{ ...user, content: "下一轮任务", timestamp: 300 }], streamingMessage: assistant([text("下一轮回复")], "pending"), streaming: true });
-		const rows = transcriptReplies(snapshot);
+		const rows = transcriptReplies(snapshot, new Set());
 		expect(rows.map((row) => row.kind)).toEqual(["message", "reply", "message", "message", "reply"]);
-		expect(rows[1]).toMatchObject({ state: "completed", process: [], messageIndices: [1] });
-		expect(rows[4]).toMatchObject({ state: "running", process: [], messageIndices: [4] });
+		expect(rows[1]).toMatchObject({ state: "completed", process: { count: 0 }, messageIndices: [1] });
+		expect(rows[4]).toMatchObject({ state: "running", process: { count: 0 }, messageIndices: [4] });
 		const document = parseHTML(renderWithMemory(createElement(Transcript, { ...emptyTranscriptProps,
 			source: snapshot, entryIds: ["user-1", "reply-1", "skill-1", "user-2", "reply-2"], clear() {},
 		}))).document;
@@ -303,9 +306,9 @@ describe("整轮处理过程折叠", () => {
 
 	it("连续手动加载分别显示，重复加载也不生成或修改模型回复", () => {
 		const duplicate = { ...manualSkill, timestamp: 201, content: '<invoked_skill root="skill://development"/>', details: { ...manualSkill.details, deduplicated: true, chars: 0 } };
-		const rows = transcriptReplies(source({ messages: [user, assistant([text("任务完成")], "stop"), manualSkill, duplicate] }));
+		const rows = transcriptReplies(source({ messages: [user, assistant([text("任务完成")], "stop"), manualSkill, duplicate] }), new Set());
 		expect(rows.map((row) => row.kind)).toEqual(["message", "reply", "message", "message"]);
-		expect(rows[1]).toMatchObject({ state: "completed", process: [], messageIndices: [1] });
+		expect(rows[1]).toMatchObject({ state: "completed", process: { count: 0 }, messageIndices: [1] });
 		expect(rows.slice(2)).toMatchObject([{ message: manualSkill }, { message: duplicate }]);
 	});
 
@@ -314,7 +317,7 @@ describe("整轮处理过程折叠", () => {
 			{ role: "compactionSummary", summary: "历史摘要", tokensBefore: 1000, timestamp: 0 }, user,
 			assistant([text("报告")], "stop"),
 			{ role: "bashExecution", command: "pwd", output: "/workspace", exitCode: 0, cancelled: false, truncated: false, timestamp: 200 },
-		] }));
+		] }), new Set());
 		expect(rows.map((row) => row.kind)).toEqual(["message", "message", "reply", "message"]);
 	});
 

@@ -1,55 +1,40 @@
 import { createReadStream } from "node:fs";
 
-export interface SessionRecord {
-	type: string;
-	cwd: string;
-	name: string;
-	timestamp: string;
-	role: string;
-	messageTimestamp: number | undefined;
-}
-export interface SessionReader {
-	start(): void;
-	textStart(role: string): void;
-	text(chunk: string): void;
-	textEnd(type: string): void;
-	/** 只提交完整且有效的 JSONL 记录。返回 true 提前结束文件读取。 */
-	record(value: SessionRecord): boolean;
-}
-const chunkSize = 64 * 1024;
+type SessionRecord =
+	| { type: "session"; cwd: string; timestamp: string }
+	| { type: "session_info"; name: string }
+	| { type: "message"; role: "assistant" | "user"; timestamp: number; texts: Iterable<string> }
+	| { type: "other" };
+type ReadRecord = (entry: SessionRecord) => boolean;
 const string = (value: unknown): string => typeof value === "string" ? value : "";
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 
-function readLine(line: string, reader: SessionReader): boolean {
-	if (!line.trim()) return false;
-	let value: unknown;
-	try { value = JSON.parse(line); }
-	catch (error) { if (error instanceof SyntaxError) return false; throw error; }
-	if (!object(value)) return false;
-	const message = object(value.message) ? value.message : undefined;
-	const role = string(message?.role);
-	const content: unknown = message?.content;
-	reader.start();
-	function text(value: string, type: string) {
-		reader.textStart(role);
-		// 分块交给搜索，避免长正文的 Unicode 转换和摘要扫描再次放大内存。
-		for (let start = 0; start < value.length; start += chunkSize) reader.text(value.slice(start, start + chunkSize));
-		reader.textEnd(type);
-	}
-	if (typeof content === "string") text(content, "text");
+function* textBlocks(content: unknown): Generator<string> {
+	if (typeof content === "string") yield content;
 	else if (Array.isArray(content)) {
-		for (const block of content) if (object(block) && typeof block.text === "string") text(block.text, string(block.type));
+		for (const block of content) if (object(block) && block.type === "text" && typeof block.text === "string") yield block.text;
 	}
-	return reader.record({
-		type: string(value.type), cwd: string(value.cwd), name: string(value.name), timestamp: string(value.timestamp), role,
-		messageTimestamp: typeof message?.timestamp === "number" ? message.timestamp : undefined,
-	});
 }
 
-/** 流式读取并逐行解析，跳过损坏记录和未写完的尾行。 */
-export async function readSessionFile(file: string, reader: SessionReader, signal?: AbortSignal): Promise<void> {
+function readLine(line: string, read: ReadRecord): boolean {
+	let entry: unknown;
+	try { entry = JSON.parse(line); }
+	catch (error) { if (error instanceof SyntaxError) return false; throw error; }
+	if (!object(entry)) return false;
+	if (entry.type === "session") return read({ type: "session", cwd: string(entry.cwd), timestamp: string(entry.timestamp) });
+	if (entry.type === "session_info") return read({ type: "session_info", name: string(entry.name) });
+	const message = entry.message;
+	if (entry.type === "message" && object(message) && (message.role === "user" || message.role === "assistant")) {
+		const timestamp = typeof message.timestamp === "number" ? message.timestamp : Date.parse(string(entry.timestamp));
+		return read({ type: "message", role: message.role, timestamp, texts: textBlocks(message.content) });
+	}
+	return read({ type: "other" });
+}
+
+/** 跳过损坏行。消费者返回 true 时停止读取并关闭文件。 */
+export async function readSessionFile(file: string, read: ReadRecord, signal?: AbortSignal): Promise<void> {
 	signal?.throwIfAborted();
-	const input = createReadStream(file, { encoding: "utf8", highWaterMark: chunkSize, signal });
+	const input = createReadStream(file, { encoding: "utf8", highWaterMark: 64 * 1024, signal });
 	const closed = new Promise<void>((resolve) => input.once("close", resolve));
 	let parts: string[] = [];
 	try {
@@ -61,10 +46,10 @@ export async function readSessionFile(file: string, reader: SessionReader, signa
 				if (end < 0) { parts.push(chunk.slice(start)); break; }
 				let line = chunk.slice(start, end);
 				if (parts.length) { parts.push(line); line = parts.join(""); parts = []; }
-				if (readLine(line, reader)) return;
+				if (readLine(line, read)) return;
 				start = end + 1;
 			}
 		}
-		if (parts.length) readLine(parts.join(""), reader);
+		if (parts.length) readLine(parts.join(""), read);
 	} finally { input.destroy(); await closed; }
 }

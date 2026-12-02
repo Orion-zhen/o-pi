@@ -1,10 +1,10 @@
-import { fields } from "../telemetry/projection.ts";
+import { fields, lineCount } from "../telemetry/projection.ts";
 import type { Resource, TelemetryFacts, ToolTelemetry } from "../telemetry/types.ts";
 import type { SubagentDetails, SubagentToolParams } from "./types.ts";
 
 export const subagentTelemetry = {
 	input: projectInput,
-	result(_params, details) {
+	result(details) {
 		let failed = 0;
 		let attempts = 0;
 		let durationMs = 0;
@@ -46,13 +46,4 @@ function projectInput(params: SubagentToolParams): TelemetryFacts {
 		fields: { input_task_count: params.tasks.length, input_agents: agents, input_task_chars: chars, input_task_lines: lines },
 		...(targets.length === 0 ? {} : { targets }),
 	};
-}
-
-function lineCount(value: string): number {
-	if (value.length === 0) return 0;
-	let lines = 1;
-	for (let index = 0; index < value.length; index += 1) {
-		if (value.charCodeAt(index) === 10) lines += 1;
-	}
-	return lines;
 }

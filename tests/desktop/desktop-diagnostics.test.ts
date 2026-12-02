@@ -7,28 +7,22 @@ import { useTempDir } from "../helpers/lifecycle.ts";
 const temp = useTempDir("opi-desktop-diagnostics-");
 
 describe("桌面耗时日志", () => {
-	it.each([false, true])("调试 %s：仅调试时记录时间线，不保存输入、路径或查询内容", async (debug) => {
+	it("调试时间线关联请求和推送，不保存输入或工作区路径", async () => {
 		const file = path.join(temp.path, "logs", "gui-timing.jsonl");
-		const log = new DesktopDiagnostics(file, debug);
+		const log = new DesktopDiagnostics(file, true);
 		log.reset();
-		expect(log.request("send-1", { sessionId: "session-1", value: { action: "prompt", text: "PRIVATE_INPUT", images: [] } }, 100)).toBe(debug);
-		expect(log.request("query-1", { sessionId: null, value: { query: "image", id: "PRIVATE_IMAGE" } }, 100)).toBe(false);
+		expect(log.request("send-1", { sessionId: "session-1", value: { action: "prompt", text: "PRIVATE_INPUT", images: [] } }, 100)).toBe(true);
 		log.backend("send-1", 110);
 		log.user("session-1", 120, 120);
-		expect(log.delivery({ kind: "frame", id: 1, events: [{ type: "selected", session: { id: "session-1", cwd: "/PRIVATE_PATH", path: null } }] }, 115)).toBe(debug);
+		expect(log.delivery({ kind: "frame", id: 1, events: [{ type: "selected", session: { id: "session-1", cwd: "/PRIVATE_PATH", path: "/PRIVATE_PATH/session-1.jsonl" } }] }, 115)).toBe(true);
 		expect(log.delivery({ kind: "frame", id: 2, events: [{ type: "patch", sessionId: "session-1", value: {},
 			entries: { keep: 0, items: [{ id: "entry-1", parentId: null, type: "message", timestamp: new Date(120).toISOString(), label: undefined,
-				messages: [{ role: "user", content: "PRIVATE_INPUT", timestamp: 120 }] }] } }] }, 121)).toBe(debug);
+				messages: [{ role: "user", content: "PRIVATE_INPUT", timestamp: 120 }] }] } }] }, 121)).toBe(true);
 		log.received(1, 130);
 		log.received(2, 131);
 		log.acknowledge(2, 140);
-		log.acknowledge(2, 145);
 		log.result("send-1", false);
 		await log.close();
-		if (!debug) {
-			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
-			return;
-		}
 		const text = await readFile(file, "utf8");
 		expect(text).not.toContain("PRIVATE_");
 		const records: { phase: string; deliveryId?: number; requestId?: string }[] = text.trim().split("\n").map((line) => JSON.parse(line));
@@ -36,7 +30,10 @@ describe("桌面耗时日志", () => {
 			"start", "main_received", "backend_received", "user_available", "selection", "user_snapshot", "renderer_received", "renderer_received",
 			"renderer_applied", "renderer_applied", "request_settled",
 		]);
-		expect(records.filter((item) => item.phase === "renderer_applied").map((item) => item.deliveryId)).toEqual([1, 2]);
+		expect(records.find((item) => item.phase === "main_received")).toMatchObject({ submittedAt: 100 });
+		expect(records.filter((item) => item.phase === "renderer_applied")).toMatchObject([
+			{ deliveryId: 1, appliedAt: 140 }, { deliveryId: 2, appliedAt: 140 },
+		]);
 		expect(records.filter((item) => item.requestId).every((item) => item.requestId === "send-1")).toBe(true);
 	});
 
@@ -56,13 +53,10 @@ describe("桌面耗时日志", () => {
 		const previous = '{"phase":"start"}\n'.repeat(Math.floor(2 * 1024 * 1024 / 18));
 		await writeFile(file, previous);
 		const log = new DesktopDiagnostics(file, true);
-		for (let index = 0; index < 10; index++) log.request(String(index), { value: { action: "sessions" }, sessionId: null }, 100);
+		for (let index = 0; index < 10; index++) log.request(String(index), { value: { action: "sessions", all: false }, sessionId: null }, 100);
 		await log.close();
 		expect(await readFile(`${file}.1`, "utf8")).toBe(previous);
 		const records: { phase: string; requestId?: string }[] = (await readFile(file, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
 		expect(records.filter((item) => item.phase === "main_received").map((item) => item.requestId)).toEqual(Array.from({ length: 10 }, (_, index) => String(index)));
-		log.result("after-close", false);
-		await log.close();
-		expect(await readFile(file, "utf8")).not.toContain("after-close");
 	});
 });

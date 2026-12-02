@@ -2,32 +2,28 @@ import os from "node:os";
 import path from "node:path";
 import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { statusIcon } from "../../components/icons.ts";
+import { isPlainRecord } from "../../../harness/file-tools/pi/guards.ts";
+import { tuiIcon } from "../../components/icons.ts";
 import { formatToolCard } from "../../components/tool-card.ts";
 import { cleanText, compactWhitespace, formatDuration, joinParts, truncateEnd } from "../../components/text.ts";
 import { SUBAGENT_COMMAND_ENTRY } from "../../../harness/subagent/constants.ts";
-import type { RenderEvent, SubagentCompletedResult, SubagentDetails, SubagentRunResult, SubagentTask, SubagentToolResult, UsageStats } from "../../../harness/subagent/types.ts";
+import type { RenderEvent, SubagentCompletedResult, SubagentDetails, SubagentRunResult, SubagentToolResult, UsageStats } from "../../../harness/subagent/types.ts";
 
 export { SUBAGENT_COMMAND_ENTRY };
 
-export function renderSubagentCall(_args: unknown, _theme: Pick<Theme, "fg" | "bold">, _context: { isPartial: boolean }): Text {
+export function renderSubagentCall(): Text {
 	return new Text("", 0, 0);
 }
 
 export function renderSubagentResult(result: { content: Array<{ type: string; text?: string }>; details?: unknown }, options: { expanded: boolean; isPartial: boolean }, theme: Theme): Container | Text {
-	const details = isDetails(result.details) ? result.details : undefined;
-	if (details === undefined) return new Text(result.content[0]?.text ?? "(no output)", 0, 0);
+	if (!isDetails(result.details)) return new Text(result.content[0]?.text ?? "(no output)", 0, 0);
+	return renderDetails(result.details, options, theme);
+}
+
+function renderDetails(details: SubagentDetails, options: { expanded: boolean; isPartial: boolean }, theme: Theme): Container {
 	const container = new Container();
-	if (details.results.length === 0 && details.tasks.length === 0) {
-		container.addChild(new Text(result.content[0]?.text ?? "(no output)", 0, 0));
-		return container;
-	}
 	container.addChild(new Text(formatSubagentSummary(details, options.isPartial, theme), 0, 0));
 	if (!options.expanded) return container;
-	if (details.results.length === 0) {
-		if (!options.isPartial) container.addChild(new Text(theme.fg("error", result.content[0]?.text ?? "subagent failed"), 0, 0));
-		return container;
-	}
 	for (const item of details.results) {
 		container.addChild(new Spacer(1));
 		container.addChild(new Text(formatRunHeader(item, theme), 0, 0));
@@ -42,7 +38,7 @@ export function renderSubagentResult(result: { content: Array<{ type: string; te
 		if (events.length > 0 || item.status === "running") {
 			container.addChild(new Spacer(1));
 			container.addChild(new Text(formatSection("Activity", theme), 0, 0));
-			for (const line of formatEvents(events, item.status === "running", theme)) container.addChild(new Text(line, 0, 0));
+			for (const line of formatEvents(events, theme)) container.addChild(new Text(line, 0, 0));
 		}
 		if (item.error !== undefined) {
 			container.addChild(new Spacer(1));
@@ -66,7 +62,7 @@ export function renderSubagentResult(result: { content: Array<{ type: string; te
 /** 为 /run 补上 Pi ToolExecutionComponent 默认提供的 padding 和状态背景。 */
 export function renderSubagentCommandWidget(result: SubagentToolResult, options: { expanded: boolean; isPartial: boolean }, theme: Theme): Box {
 	const box = new Box(1, 1, commandBackground(result, options.isPartial, theme));
-	box.addChild(renderSubagentResult(result, options, theme));
+	box.addChild(renderDetails(result.details, options, theme));
 	return box;
 }
 
@@ -80,39 +76,37 @@ function formatSubagentSummary(details: SubagentDetails, isPartial: boolean, the
 	const done = details.results.filter((item) => item.status === "completed").length;
 	const failed = details.results.find((item) => item.error !== undefined);
 	const usage = sumUsage(details.results);
-	const didNotRun = !isPartial && details.results.length === 0;
-	const status = isPartial ? "running" : failed === undefined && !didNotRun ? "success" : "error";
-	const tasks = details.results.length > 0
-		? details.results.map((item) => ({ agent: item.agent, task: item.task }))
-		: details.tasks;
+	const status = isPartial ? "running" : failed === undefined ? "success" : "error";
+	const tasks = details.results.length ? details.results : details.tasks;
+	const summary = tasks.map(item => tasks.length === 1 ? item.task : `${item.agent}: ${item.task}`).join(" | ");
 	const agents = tasks.map((task) => task.agent);
 	const target = joinParts([
 		formatAgentNames(agents),
-		details.results.length > 1 || details.tasks.length > 1 ? `${done}/${Math.max(details.results.length, details.tasks.length)} done` : undefined,
-		failed !== undefined || didNotRun ? "failed" : undefined,
+		details.tasks.length > 1 ? `${done}/${details.tasks.length} done` : undefined,
+		failed !== undefined ? "failed" : undefined,
 		usage.turns > 0 ? `${usage.turns} ${usage.turns === 1 ? "turn" : "turns"}` : undefined,
 		totalTokens(usage) > 0 ? `${formatTokens(totalTokens(usage))} tok` : undefined,
 		usage.cost !== undefined ? `${usage.costFromProvider ? "" : "~"}$${usage.cost.toFixed(3)}` : undefined,
 	], " · ");
-	return formatToolCard({ tool: "subagent", status, target, summary: formatTaskSummary(tasks) }, theme);
+	return formatToolCard({ tool: "subagent", status, target, summary: compactWhitespace(summary) || status }, theme);
 }
 
 function formatRunHeader(result: SubagentRunResult, theme: Theme): string {
 	const failed = result.error !== undefined;
 	const running = result.status === "running";
 	const icon = running
-		? theme.fg("warning", statusIcon("running"))
+		? theme.fg("warning", tuiIcon("running"))
 		: failed
-			? theme.fg("error", statusIcon("error"))
-			: theme.fg("success", statusIcon("success"));
+			? theme.fg("error", tuiIcon("error"))
+			: theme.fg("success", tuiIcon("success"));
 	const status = running ? "running" : failed ? "failed" : undefined;
 	const attemptText = result.attempts > 1 ? `${result.attempts} attempts` : undefined;
 	const suffix = joinParts([status, attemptText, formatDuration(result.durationMs)]);
 	return `  ${icon} ${theme.fg("toolTitle", theme.bold(result.agent))}${suffix === "" ? "" : `  ${theme.fg("muted", suffix)}`}`;
 }
 
-function formatEvents(events: RenderEvent[], running: boolean, theme: Pick<Theme, "fg">): string[] {
-	if (events.length === 0) return running ? [theme.fg("muted", "      waiting for first event")] : [];
+function formatEvents(events: RenderEvent[], theme: Pick<Theme, "fg">): string[] {
+	if (events.length === 0) return [theme.fg("muted", "      waiting for first event")];
 	const visible = events.slice(-20);
 	const skipped = events.length - visible.length;
 	const lines = skipped > 0 ? [theme.fg("muted", `      ... ${skipped} earlier events`)] : [];
@@ -120,12 +114,12 @@ function formatEvents(events: RenderEvent[], running: boolean, theme: Pick<Theme
 		if (event.type === "tool") {
 			const args = formatArgs(event.args);
 			const marker = event.status === "completed"
-				? theme.fg("success", statusIcon("success"))
+				? theme.fg("success", tuiIcon("success"))
 				: event.status === "error"
-					? theme.fg("error", statusIcon("error"))
+					? theme.fg("error", tuiIcon("error"))
 					: event.status === "running"
-						? theme.fg("warning", statusIcon("running"))
-						: theme.fg("accent", statusIcon("neutral"));
+						? theme.fg("warning", tuiIcon("running"))
+						: theme.fg("accent", tuiIcon("neutral"));
 			lines.push(`      ${marker} ${theme.fg("text", event.name)}${args === "" ? "" : ` ${theme.fg("muted", args)}`}`);
 		} else {
 			lines.push(theme.fg("text", `      ${truncate(compactWhitespace(event.text), 600)}`));
@@ -170,13 +164,13 @@ function displayOutputFile(result: SubagentCompletedResult): string {
 
 function commandBackground(result: SubagentToolResult, isPartial: boolean, theme: Theme): (text: string) => string {
 	if (isPartial) return (text) => theme.bg("toolPendingBg", text);
-	const failed = result.details.results.length === 0 || result.details.results.some((item) => item.error !== undefined);
+	const failed = result.details.results.some((item) => item.error !== undefined);
 	return failed ? (text) => theme.bg("toolErrorBg", text) : (text) => theme.bg("toolSuccessBg", text);
 }
 
 function formatArgs(args: Record<string, unknown>): string {
 	const text = JSON.stringify(args);
-	if (text === undefined || text === "{}") return "";
+	if (text === "{}") return "";
 	return truncateEnd(compactWhitespace(text), 120);
 }
 
@@ -185,12 +179,6 @@ function formatAgentNames(agents: string[]): string {
 	if (unique.length === 0) return "preparing";
 	if (unique.length <= 3) return unique.join(", ");
 	return `${unique.slice(0, 3).join(", ")} +${unique.length - 3}`;
-}
-
-function formatTaskSummary(tasks: Array<Pick<SubagentTask, "agent" | "task">>): string {
-	if (tasks.length === 0) return "preparing";
-	if (tasks.length === 1) return tasks[0]?.task ?? "preparing";
-	return tasks.map((task) => `${task.agent}: ${task.task}`).join(" | ");
 }
 
 function sumUsage(results: SubagentRunResult[]): UsageStats {
@@ -222,13 +210,11 @@ function truncate(text: string, max: number): string {
 }
 
 function isDetails(value: unknown): value is SubagentDetails {
-	return isRecord(value) && (value["mode"] === "parallel" || value["mode"] === "chain") && Array.isArray(value["results"]) && Array.isArray(value["tasks"]);
+	return isPlainRecord(value) && (value.mode === "parallel" || value.mode === "chain")
+		&& Array.isArray(value.results) && Array.isArray(value.tasks) && value.tasks.length > 0;
 }
 
 function isToolResult(value: unknown): value is SubagentToolResult {
-	return isRecord(value) && Array.isArray(value["content"]) && isDetails(value["details"]);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+	return isPlainRecord(value) && isDetails(value.details) && Array.isArray(value.content)
+		&& isPlainRecord(value.content[0]) && value.content[0].type === "text" && typeof value.content[0].text === "string";
 }

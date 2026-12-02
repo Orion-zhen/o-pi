@@ -3,13 +3,13 @@ import { stripTerminalSequences, truncateToWidth, visibleWidth, type EditorTheme
 import { normalizeHistoryText } from "../../harness/storage/user-history.ts";
 import { formatHomePage, HOME_CONTENT_WIDTH } from "../views/home/home.ts";
 import { HomeAnimation } from "../views/home/animation.ts";
-import type { TuiSnapshot, TuiHomeConfig } from "../shell/types.ts";
+import type { TuiEditorSnapshot, TuiHomeSnapshot, TuiHomeConfig } from "../types.ts";
 
 const HOME_EXTERNAL_ROWS = 2;
 
 interface HomeEditorOptions {
 	config: TuiHomeConfig;
-	isVisible(): boolean;
+	getSnapshot(): TuiHomeSnapshot;
 	onSubmit(): void;
 	tip: string;
 }
@@ -18,15 +18,18 @@ interface SessionEditorOptions {
 	initialHistory: readonly string[];
 	replayHistory: readonly string[];
 	record(text: string): void;
-	getSnapshot(): TuiSnapshot;
+	getEditorSnapshot(): TuiEditorSnapshot;
+	hasPendingMessages(): boolean;
 	getTheme(): Pick<Theme, "fg">;
-	/** 只为启用的 Home 提供选项。 */
-	home?: HomeEditorOptions;
+	home?: HomeEditorOptions | undefined;
 }
 
 /** 原生编辑器只增强历史、边框标签和 fullscreen Home，补全与滚动布局仍由 Pi 管理。 */
 export class SessionEditor extends CustomEditor {
-	private readonly fullscreenHome: { options: HomeEditorOptions; animation: HomeAnimation } | undefined;
+	private home: HomeEditorOptions | undefined;
+	private animation: HomeAnimation | undefined;
+	// super.render 同步绘制两条边框，与首页正文读取同一帧。
+	private homeFrame: TuiHomeSnapshot | undefined;
 	private replayQueue: string[];
 	private handlingInput = false;
 
@@ -39,9 +42,9 @@ export class SessionEditor extends CustomEditor {
 		super(tui, theme, keybindings);
 		this.replayQueue = options.replayHistory.map((text) => text.trim()).filter((text) => text.length > 0);
 		for (const text of options.initialHistory) super.addToHistory(normalizeHistoryText(text));
-		const home = options.home;
-		this.fullscreenHome = tui.mode === "fullscreen" && home?.isVisible()
-			? { options: home, animation: new HomeAnimation(tui, home.config, () => this.getFullscreenHome() !== undefined) }
+		this.home = options.home;
+		this.animation = tui.mode === "fullscreen" && this.home
+			? new HomeAnimation(tui, this.home.config)
 			: undefined;
 	}
 
@@ -61,13 +64,14 @@ export class SessionEditor extends CustomEditor {
 
 	override render(width: number): string[] {
 		const safeWidth = Math.max(1, Math.floor(width));
-		const home = this.getFullscreenHome();
-		const lines = super.render(home === undefined ? safeWidth : Math.min(safeWidth, HOME_CONTENT_WIDTH));
-		if (home === undefined) return lines;
-		return formatHomePage(this.options.getSnapshot(), home.options.config, safeWidth, lines, this.options.getTheme(), {
+		const home = this.home;
+		if (!home || !this.animation) return super.render(safeWidth);
+		this.homeFrame = home.getSnapshot();
+		const lines = super.render(Math.min(safeWidth, HOME_CONTENT_WIDTH));
+		return formatHomePage(this.homeFrame, home.config, safeWidth, lines, this.options.getTheme(), {
 			height: Math.max(lines.length, this.tui.terminal.rows - HOME_EXTERNAL_ROWS),
-			tip: home.options.tip,
-			animation: home.animation.getFrame(),
+			tip: home.tip,
+			animation: this.animation.getFrame(),
 		});
 	}
 
@@ -75,8 +79,8 @@ export class SessionEditor extends CustomEditor {
 		// Pi 在真实提交或排队时同步调用 addToHistory，导航回放不应写入磁盘。
 		this.handlingInput = true;
 		const submit = this.onSubmit;
-		const home = this.options.home;
-		const wrapper = submit && home?.isVisible() ? (text: string) => {
+		const home = this.home;
+		const wrapper = submit && home ? (text: string) => {
 			if (text.trim()) home.onSubmit();
 			submit(text);
 		} : undefined;
@@ -95,33 +99,34 @@ export class SessionEditor extends CustomEditor {
 	}
 
 	dispose(): void {
-		this.fullscreenHome?.animation.dispose();
+		this.home = undefined;
+		this.homeFrame = undefined;
+		this.animation?.dispose();
+		this.animation = undefined;
 	}
 
 	protected override renderTopBorder(width: number, hiddenLineCount: number): string {
 		if (hiddenLineCount > 0) return super.renderTopBorder(width, hiddenLineCount);
-		const snapshot = this.options.getSnapshot();
-		const home = this.getFullscreenHome() !== undefined;
-		const engine = formatEngine(snapshot);
-		const provider = home ? cleanLabel(snapshot.modelProvider) : undefined;
+		const snapshot = this.homeFrame ?? this.options.getEditorSnapshot();
+		const home = this.homeFrame !== undefined;
 		return this.renderBorder(
 			width,
 			home ? "NEW SESSION" : cleanLabel(snapshot.sessionName),
-			engine !== undefined && provider !== undefined ? `${provider} / ${engine}` : engine,
+			formatEngine(snapshot, home),
 			"dim",
 		);
 	}
 
 	protected override renderBottomBorder(width: number, hiddenLineCount: number): string {
 		if (hiddenLineCount > 0) return super.renderBottomBorder(width, hiddenLineCount);
-		const snapshot = this.options.getSnapshot();
-		if (this.getFullscreenHome() !== undefined) {
+		const snapshot = this.homeFrame;
+		if (snapshot) {
 			const count = snapshot.availableProviderCount;
 			const providers = count > 0 ? `${count} provider${count === 1 ? "" : "s"}` : undefined;
 			return this.renderBorder(width, `● ${snapshot.status}`, providers, "success");
 		}
 		const bash = this.getText().trimStart().startsWith("!");
-		return this.renderBorder(width, bash ? "BASH" : undefined, snapshot.hasPendingMessages ? "queued" : undefined, bash ? "warning" : "dim");
+		return this.renderBorder(width, bash ? "BASH" : undefined, this.options.hasPendingMessages() ? "queued" : undefined, bash ? "warning" : "dim");
 	}
 
 	private renderBorder(width: number, left: string | undefined, right: string | undefined, leftColor: "dim" | "warning" | "success"): string {
@@ -133,11 +138,6 @@ export class SessionEditor extends CustomEditor {
 			? "" : `${this.borderColor(" ")}${theme.fg("dim", labels.right)}${this.borderColor(" ─")}`;
 		const fill = Math.max(0, width - 1 - visibleWidth(leftPart) - visibleWidth(rightPart));
 		return `${this.borderColor("─")}${leftPart}${this.borderColor("─".repeat(fill))}${rightPart}`;
-	}
-
-	private getFullscreenHome() {
-		const home = this.fullscreenHome;
-		return home?.options.isVisible() ? home : undefined;
 	}
 }
 
@@ -154,17 +154,19 @@ function fitBorderLabels(innerWidth: number, left: string | undefined, right: st
 	};
 }
 
-function formatEngine(snapshot: TuiSnapshot): string | undefined {
-	const model = cleanLabel(snapshot.modelId);
-	if (model === undefined) return undefined;
-	const routed = snapshot.routedModel;
-	const speed = snapshot.codexSpeed;
-	const selected = speed === null || speed === "normal" ? model : `${model} ${speed}`;
+function formatEngine(snapshot: TuiEditorSnapshot, showProvider: boolean): string | undefined {
+	const { model, routedModel: routed, codexSpeed: speed } = snapshot;
+	if (!model) return undefined;
+	const id = cleanLabel(model.id);
+	if (!id) return undefined;
+	const selected = speed === null || speed === "normal" ? id : `${id} ${speed}`;
 	let label = routed ? `${selected} → ${cleanLabel(`${routed.provider}/${routed.id}`)}` : selected;
 	const response = cleanLabel(snapshot.responseModel);
-	if (response && response !== (routed?.id ?? snapshot.modelId)) label += ` → ${response}`;
-	const thinking = routed ? cleanLabel(routed.thinkingLevel) : snapshot.modelReasoning ? cleanLabel(snapshot.thinkingLevel) : undefined;
-	return thinking === undefined ? label : `${label} · ${thinking}`;
+	if (response && response !== (routed?.id ?? model.id)) label += ` → ${response}`;
+	const thinking = routed ? cleanLabel(routed.thinkingLevel) : model.reasoning ? cleanLabel(snapshot.thinkingLevel) : undefined;
+	if (thinking) label += ` · ${thinking}`;
+	const provider = showProvider ? cleanLabel(model.provider) : undefined;
+	return provider ? `${provider} / ${label}` : label;
 }
 
 function cleanLabel(value: string | undefined): string | undefined {

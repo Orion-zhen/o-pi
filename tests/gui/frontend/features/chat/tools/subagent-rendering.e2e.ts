@@ -47,7 +47,7 @@ test("子任务折叠时不更新详情，重新展开显示完整最新内容",
 	const reply = page.locator('.assistant-reply[data-state="completed"]');
 	const activity = reply.locator(".reply-activity");
 	await activity.locator(":scope > .disclosure-trigger").click();
-	const tool = page.locator('.tool-activity[data-tool="subagent"]');
+	const tool = activity.locator(".tool-activity").filter({ has: page.getByText("子代理", { exact: true }) });
 	await tool.locator(".activity-summary").click();
 	const final = tool.locator('.subagent-task[data-state="completed"]');
 	await expect(final.locator(".subagent-output")).toContainText("CHILD_COMPLETE");

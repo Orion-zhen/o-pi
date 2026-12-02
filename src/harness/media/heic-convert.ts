@@ -1,16 +1,11 @@
-import { createTypeScriptWorker } from "../worker-runtime/typescript-worker.ts";
 import { WorkerTaskPool } from "../worker-runtime/worker-task-pool.ts";
 import type { HeicPngResult } from "./heic.ts";
 
 export async function convertHeicToPng(bytes: Uint8Array, signal: AbortSignal): Promise<HeicPngResult> {
-	const worker = new WorkerTaskPool<Uint8Array, HeicPngResult>({
-		workerLimit: 1,
-		workerName: "HEIC",
-		createWorker: () => createTypeScriptWorker(new URL("./heic-worker.ts", import.meta.url)),
-	});
+	const pool = new WorkerTaskPool<Uint8Array, HeicPngResult>(new URL("./heic-worker.ts", import.meta.url), 1);
 	try {
-		return await worker.run(bytes, signal);
+		return await pool.run(bytes, signal);
 	} finally {
-		worker.dispose();
+		pool.dispose();
 	}
 }

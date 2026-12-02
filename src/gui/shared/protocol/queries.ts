@@ -34,7 +34,7 @@ export const querySchema = union([
 	object({ query: lit("lspServers"), cwd: short }),
 	object({ query: lit("previewFile"), cwd: short, path: short }),
 	object({ query: lit("complete"), text: short }),
-	object({ query: lit("config"), file: lit("settings.json") }),
+	object({ query: lit("settingsFile") }),
 ]);
 export type GuiQuery = Static<typeof querySchema>;
 export type GlobalQuery = Extract<GuiQuery, { query: "guiConfig" | "moduleConfig" | "searchApiKeyAvailable" | "directories" | "startupChangelog" | "availableVersion" | "mcpConfig" | "sshConfig" | "modelServices" | "storage" | "searchSessions" | "continueSessionSearch" }>;
@@ -63,7 +63,7 @@ export interface GuiQueryResults {
 	lspServers: GuiLspServers;
 	previewFile: FilePreview;
 	complete: { value: string; label: string; description?: string }[];
-	config: string;
+	settingsFile: string;
 }
 export type Query<T extends GuiQuery = GuiQuery> = <Q extends T>(query: Q) => Promise<GuiQueryResults[Q["query"]]>;
 

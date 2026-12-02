@@ -16,9 +16,7 @@ export function useConnection(receive: (event: GuiEvent) => void) {
 		const client = connectGui(status => {
 			if (status !== "connected") setNavigation(null);
 			setStatus(status);
-		});
-		connection.current = client;
-		const unsubscribe = client.subscribe((event) => {
+		}, (event) => {
 			if (event.type === "close") { client.close(); setNavigation(null); setStatus("closed"); }
 			else if (event.type === "navigationComplete") finishNavigation(event.id);
 			else if (event.type === "notification") showBrowserNotification(event.value, () => {
@@ -28,7 +26,8 @@ export function useConnection(receive: (event: GuiEvent) => void) {
 			else if (event.type === "download") download(event);
 			else onReceive(event);
 		});
-		return () => { unsubscribe(); client.close(); connection.current = undefined; };
+		connection.current = client;
+		return () => { client.close(); connection.current = undefined; };
 	}, [revision, finishNavigation]);
 	const current = useCallback(() => {
 		if (!connection.current) throw new Error("连接尚未就绪。");

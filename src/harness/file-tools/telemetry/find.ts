@@ -7,7 +7,7 @@ import { failureFields, failureScopeFields, projectFileInput } from "./common.ts
 
 export const findTelemetry = {
 	input: projectFileInput<FindParams>(["query", "path", "glob"], "directory", { pathList: true }),
-	result(_params, details) {
+	result(details) {
 		if (isFailed(details)) {
 			return { fields: { ...failureFields(details), ...failureScopeFields(details) } };
 		}

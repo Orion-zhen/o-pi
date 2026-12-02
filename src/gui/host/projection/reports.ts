@@ -27,7 +27,7 @@ export class GuiReports {
 		if (this.telemetry) listener(this.telemetry);
 	}
 	schedule(session: AgentSession, tools: number): void {
-		const entry = session.sessionManager.getEntry(session.sessionManager.getLeafId() ?? "");
+		const entry = session.sessionManager.getLeafEntry();
 		const idle = session.isIdle;
 		if (this.source?.session !== session || this.source.entry !== entry || this.source.idle !== idle) {
 			this.source = { session, entry, idle };

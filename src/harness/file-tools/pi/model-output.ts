@@ -1,11 +1,15 @@
 import type { FailedResult } from "../shared/result.ts";
 
-export function formatErrorModelResult({ error }: FailedResult): string {
-	const errors = error.code === "EDIT_VALIDATION_FAILED" ? [error, ...error.errors] : [error];
-	const body = errors.flatMap(item => [item.message, ...hintLines(item)]).map(escapeXmlText);
+export function formatErrorModelResult(result: FailedResult): string {
+	return `<error>\n${escapeXmlText(formatFileError(result))}\n</error>`;
+}
+
+export function formatFileError({ error }: FailedResult): string {
+	const errors = error.code === "EDIT_VALIDATION_FAILED" ? error.errors : [error];
+	const body = errors.flatMap(item => [item.message, ...hintLines(item)]);
 	const next = new Set(errors.flatMap(item => item.next === undefined ? [] : [item.next]));
-	for (const hint of next) body.push(`next: ${escapeXmlText(hint)}`);
-	return `<error>\n${body.join("\n")}\n</error>`;
+	for (const hint of next) body.push(`next: ${hint}`);
+	return body.join("\n");
 }
 
 function hintLines(error: FailedResult["error"]): string[] {

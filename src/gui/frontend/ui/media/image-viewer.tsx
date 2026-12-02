@@ -10,13 +10,12 @@ export function ImageViewer({ url, alt, size, transitionSource, onBackgroundClic
 }) {
 	const image = useRef<HTMLImageElement>(null);
 	const [state, setState] = useState<ImageState>({ kind: "loading" });
-	const [attempt, setAttempt] = useState(0);
 	return <ImageViewport dimensions={state.kind === "ready" ? state : undefined} size={size} fadeToolbar={!!transitionSource}
 		{...(onBackgroundClick ? { onBackgroundClick } : {})}>
 		{(style, ready) => {
 			if (state.kind === "error") return <div className="media-hint"><p role="alert">图片无法解码或读取失败。</p>
-				<Button variant="outline" size="sm" onClick={() => { setState({ kind: "loading" }); setAttempt(attempt + 1); }}>重试图片</Button></div>;
-			const picture = <img key={attempt} ref={image} src={url} alt={alt} decoding="async" draggable={false} className="file-preview-image"
+				<Button variant="outline" size="sm" onClick={() => setState({ kind: "loading" })}>重试图片</Button></div>;
+			const picture = <img ref={image} src={url} alt={alt} decoding="async" draggable={false} className="file-preview-image"
 				onLoad={(event) => setState({ kind: "ready", width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
 				onError={() => setState({ kind: "error" })} style={style} />;
 			return <>

@@ -1,3 +1,5 @@
+import { text } from "node:stream/consumers";
+import { setImmediate } from "node:timers/promises";
 import { MessageChannelMain, utilityProcess } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
 import { openServiceChannel } from "../../src/desktop/backend/services/client.ts";
@@ -34,6 +36,26 @@ it("系统优先使用 SOCKS5 时，网页请求不走备用直连", async () =>
 		port1.emit("message", { data: { id, kind: "proxy", value: "SOCKS5 proxy.test:1080; DIRECT" } });
 	});
 	await expect(host.resolveProxy("https://example.test")).resolves.toBe("socks5://proxy.test:1080");
+});
+
+it.each([false, true])("子代理通道关闭（已收到退出码：%s）后结束输出并报告一次退出", async (exited) => {
+	const { port1 } = new MessageChannelMain();
+	const { port2: channel } = new MessageChannelMain();
+	const { host } = openServiceChannel(port1);
+	vi.mocked(port1.postMessage).mockImplementationOnce(({ id }: ServiceCall) => {
+		port1.emit("message", { data: { id, kind: "port" }, ports: [channel] });
+	});
+	const child = host.spawnAgent([], process.cwd(), {});
+	const error = vi.fn(), close = vi.fn();
+	child.on("error", error).on("close", close);
+	const output = Promise.all([text(child.stdout), text(child.stderr)]);
+	await setImmediate();
+	channel.emit("message", { data: { kind: "stdout", data: Buffer.from("done") } });
+	if (exited) channel.emit("message", { data: { kind: "exit", code: 0 } });
+	channel.emit("close");
+	expect(await output).toEqual(["done", ""]);
+	expect(close).toHaveBeenCalledExactlyOnceWith(exited ? 0 : 1);
+	expect(error).toHaveBeenCalledTimes(exited ? 0 : 1);
 });
 
 it.each(["websocket", "spawn"] as const)("%s 创建失败返回请求错误，不交付失效端口并释放通道", (kind) => {

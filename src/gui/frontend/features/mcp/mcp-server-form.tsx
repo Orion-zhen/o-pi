@@ -2,28 +2,26 @@ import { useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { Plus, Trash2 } from "lucide-react";
-import { mcpExposures, mcpObject, mcpTransports, type McpIssue } from "../../../shared/config/mcp-validation.ts";
+import { mcpExposures, mcpTransports, type McpIssue } from "../../../shared/config/mcp-validation.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Input } from "@/ui/input.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SettingsDisclosure } from "@/forms/settings-controls.tsx";
-import { changeMcpTransport, mcpId, type McpMapField, type McpPair, type McpServerDraft } from "./mcp-draft.ts";
+import { changeMcpTransport, remoteMcpTransport, mcpId, type McpMapField, type McpPair, type EditableMcpServer } from "./mcp-draft.ts";
 import { McpChoice, McpField, McpPairs, McpTextField, mcpText } from "./mcp-fields.tsx";
 import { McpAuthFields } from "./mcp-auth-fields.tsx";
 import { parseMcpCommand } from "./mcp-command.ts";
 
 export function McpServerForm({ server, issues, disabled, change }: {
-	server: McpServerDraft; issues: McpIssue[]; disabled: boolean; change: (server: McpServerDraft) => void;
+	server: EditableMcpServer; issues: McpIssue[]; disabled: boolean; change: (server: EditableMcpServer) => void;
 }) {
 	const [paste, setPaste] = useState(false);
 	const [commandText, setCommandText] = useState("");
 	const [commandError, setCommandError] = useState("");
 	const [transport, setTransport] = useState<boolean>();
-	if (!mcpObject(server.config)) return <Feedback message="服务配置不是对象，请使用 JSON 修复或重新添加" tone="error" />;
 	const config = server.config;
-	const editable = { ...server, config };
-	const remote = config.type === "http" || config.type === "streamable-http" || (config.type === undefined && "url" in config);
+	const remote = remoteMcpTransport(config);
 	const advancedFields = ["description", "timeout", "exposure", "toolExposure", ...(!remote ? ["cwd"] : [])];
 	const formFields = ["name", "type", ...advancedFields, ...(remote ? ["url", "headers", "auth.provider"] : ["command", "args", "env"])];
 	const unplaced = issues.filter(({ field }) => !formFields.includes(field) && !(remote && field.startsWith("oauth.")));
@@ -40,7 +38,7 @@ export function McpServerForm({ server, issues, disabled, change }: {
 		if (nextRemote === remote) return;
 		const configured = remote ? config.url || config.auth || config.oauth || server.maps.headers?.length
 			: config.command || args.length || config.cwd || server.maps.env?.length;
-		if (configured) setTransport(nextRemote); else change(changeMcpTransport(editable, nextRemote));
+		if (configured) setTransport(nextRemote); else change(changeMcpTransport(server, nextRemote));
 	};
 	return <fieldset className="mcp-server-form" disabled={disabled}>
 		<div className="mcp-form-grid">
@@ -50,12 +48,12 @@ export function McpServerForm({ server, issues, disabled, change }: {
 			</McpField>
 		</div>
 		{transport !== undefined && <div className="mcp-confirm"><p>切换连接方式会清除当前的连接与认证字段，通用设置保留。</p>
-			<Button size="sm" variant="outline" onClick={() => { change(changeMcpTransport(editable, transport)); setTransport(undefined); }}>确认切换</Button>
+			<Button size="sm" variant="outline" onClick={() => { change(changeMcpTransport(server, transport)); setTransport(undefined); }}>确认切换</Button>
 			<Button size="sm" variant="ghost" onClick={() => setTransport(undefined)}>取消</Button>
 		</div>}
 		{remote ? <>
 			<McpTextField label="服务地址" field="url" issues={issues} value={config.url} placeholder="https://example.com/mcp" onChange={(value) => field("url", value)} />
-			<McpAuthFields server={server} config={config} issues={issues} change={change} disabled={disabled} />
+			<McpAuthFields server={server} issues={issues} change={change} disabled={disabled} />
 		</> : <>
 			<div className="mcp-field-heading"><span className="settings-description">在运行 opi 的机器启动，不是浏览器所在设备。</span>
 				<Button variant="ghost" size="sm" onClick={() => setPaste(!paste)}>粘贴启动命令</Button>

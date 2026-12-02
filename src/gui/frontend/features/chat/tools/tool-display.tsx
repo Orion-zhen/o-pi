@@ -6,7 +6,6 @@ import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { fade, settle } from "@/ui/motion/transitions.ts";
 import type { GuiToolOutput, ToolState } from "../../../../shared/messages/types.ts";
-import { outputPreview } from "../../../../shared/messages/output.ts";
 import { clean } from "@/ui/content/format.ts";
 
 export const toolStates: Record<ToolState, string> = {
@@ -20,7 +19,7 @@ const tools = {
 };
 export function errorSummary(tool: { output?: GuiToolOutput | undefined; error?: string }): string {
 	if (tool.error !== undefined) return clean(tool.error);
-	return outputPreview(tool.output)?.error ?? "";
+	return tool.output?.preview.error ?? "";
 }
 
 export function toolDisplay(name: string) {

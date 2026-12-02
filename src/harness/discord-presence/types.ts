@@ -28,12 +28,17 @@ interface PresenceAssetsConfig {
 	};
 }
 
+export interface SelectedPresenceProfile {
+	name: string;
+	config: PresenceProfileConfig;
+}
+
 export interface DiscordPresenceConfig {
 	enabled: boolean;
 	application_id: string;
 	update_interval_ms: number;
 	retry_interval_ms: number;
-	profile: string;
+	profile: SelectedPresenceProfile;
 	profiles: Record<string, PresenceProfileConfig>;
 	assets: PresenceAssetsConfig;
 }
@@ -58,15 +63,4 @@ export const PRESENCE_TEMPLATE_KEYS = ["project", "model", "session", "file", "l
 export const PRESENCE_TEMPLATE_PATTERN = /\{([a-z_]+)\}/gu;
 export type PresenceTemplateValues = Record<typeof PRESENCE_TEMPLATE_KEYS[number], string>;
 
-export interface DiscordActivityPayload {
-	details?: string;
-	state?: string;
-	startTimestamp?: number;
-	largeImageKey?: string;
-	largeImageText?: string;
-	smallImageKey?: string;
-	smallImageText?: string;
-	instance: false;
-}
-
-export type PresenceConnectionStatus = "disabled" | "disconnected" | "connecting" | "connected";
+export type { DiscordActivityPayload, PresenceConnectionStatus } from "./coordinator-protocol.ts";

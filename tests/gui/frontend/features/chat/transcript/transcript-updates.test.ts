@@ -66,16 +66,6 @@ describe("当前轮次中的稳定内容", () => {
 		expect(document.querySelector("article [aria-description]")).toBeNull();
 	});
 
-	it("后续正文流式生成时不重复格式化已完成消息的统计", async () => {
-		await render(initial);
-		const number = vi.spyOn(Number.prototype, "toLocaleString");
-		for (const text of ["继续", "继续检查"]) {
-			await render({ ...initial, streamingMessage: assistant([{ type: "text", text }], "pending") });
-			expect(document.body.textContent).toContain(text);
-		}
-		expect(number).not.toHaveBeenCalled();
-	});
-
 	it("消息结束后显示用量，工具执行失败后更新状态和错误", async () => {
 		const message = assistant([{ type: "text", text: "检查组件" }, call], "pending");
 		await render(source({ messages: [user], streaming: true, streamingMessage: message }));

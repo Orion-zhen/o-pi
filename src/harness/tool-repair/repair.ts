@@ -1,336 +1,136 @@
-import type { TSchema } from "typebox";
 import { compile } from "@earendil-works/pi-schema";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Type, type TObject, type TSchema } from "typebox";
+import { repairSearchPath, stripPathPrefix } from "./search-path.ts";
+import type { RepairFanout, RepairObservation, RepairOperation } from "./types.ts";
 
-import { createRepairSpec } from "./specs.ts";
-import type { RepairFanout, RepairObserver, RepairOperation, RepairSeparator, RepairSpec, RepairSpecHints, ToolArgumentStatus } from "./types.ts";
+type Args = Record<string, unknown>;
+export type ToolArguments<T extends TObject> = Parameters<ToolDefinition<T>["execute"]>[1];
 
-export const DEFAULT_MAX_PATH_COUNT = 32;
-
-interface SchemaNode {
-	type?: string;
-	required?: readonly string[];
-	properties?: Record<string, TSchema>;
-	items?: TSchema;
-	additionalProperties?: boolean | TSchema;
+export interface RepairOptions {
+	singleStringField?: string;
+	shape?: "filePath" | "write" | "edit" | "search" | "tasks";
 }
 
-type JsonObject = Record<string, unknown>;
+interface Prepared {
+	args: unknown;
+	operations: RepairOperation[];
+	fanout?: RepairFanout;
+}
 
-export type ToolArguments<TParams extends TSchema> = Parameters<ToolDefinition<TParams>["execute"]>[1];
-
-export type RepairableToolDefinition<TParams extends TSchema, TDetails = unknown, TState = unknown> =
-	Omit<ToolDefinition<TParams, TDetails, TState>, "prepareArguments"> & { prepareArguments?: never };
-
-export function repairableTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(
-	tool: RepairableToolDefinition<TParams, TDetails, TState>,
-	hints: RepairSpecHints = {},
-	observer?: RepairObserver,
-): ToolDefinition<TParams, TDetails, TState> {
-	const spec = createRepairSpec(tool.parameters, hints);
-	const validate = compile(tool.parameters).check;
-	const prepareArguments: ToolDefinition<TParams, TDetails, TState>["prepareArguments"] = (args) => {
-		const operations: RepairOperation[] = [];
-		if (validate(args)) {
-			notify(observer, tool.name, args, args, "accepted", operations);
-			return args as ToolArguments<TParams>;
-		}
-
-		const fanout: RepairFanout[] = [];
-		const repaired = repairArguments(args, spec, operations, fanout);
-		const changed = operations.length > 0;
-		const prepared = changed ? repaired : args;
-		notify(observer, tool.name, args, prepared, changed ? "repaired" : "accepted", operations, fanout[0]);
-		return prepared as ToolArguments<TParams>;
-	};
-	return {
-		...tool,
-		prepareArguments,
+export function createPrepareArguments<T extends TObject>(
+	name: string, schema: T, options?: RepairOptions, observe?: (event: RepairObservation) => void,
+) {
+	const valid = compile(schema).check;
+	return (rawArgs: unknown): ToolArguments<T> => {
+		const prepared: Prepared = valid(rawArgs) ? { args: rawArgs, operations: [] } : repair(rawArgs, schema, options);
+		const { args, ...summary } = prepared;
+		observe?.({ toolName: name, rawArgs, status: summary.operations.length ? "repaired" : "accepted", ...summary });
+		// SDK 在 prepareArguments 返回后才校验参数。
+		return args as ToolArguments<T>;
 	};
 }
 
-function notify(
-	observer: RepairObserver | undefined,
-	toolName: string,
-	rawArgs: unknown,
-	preparedArgs: unknown,
-	status: ToolArgumentStatus,
-	operations: readonly RepairOperation[],
-	fanout: RepairFanout | undefined = undefined,
-): void {
-	try {
-		observer?.onPreparation({ toolName, rawArgs, preparedArgs, status, operations, ...(fanout === undefined ? {} : { fanout }) });
-	} catch {
-		// 遥测失败不能阻止参数准备。
-	}
-}
-
-export function repairArguments(args: unknown, spec: RepairSpec, operations: RepairOperation[] = [], fanout: RepairFanout[] = []): unknown {
-	let candidate = cloneValue(args);
-
-	if (typeof candidate === "string" && spec.singleStringField !== undefined) {
-		candidate = { [spec.singleStringField]: candidate };
+function repair(raw: unknown, schema: TObject, options: RepairOptions | undefined): Prepared {
+	const operations: RepairOperation[] = [];
+	let args: Args;
+	if (typeof raw === "string" && options?.singleStringField) {
+		args = { [options.singleStringField]: raw };
 		operations.push("single_string_to_object");
+	} else if (isObject(raw)) {
+		args = structuredClone(raw);
+	} else {
+		return { args: raw, operations };
 	}
-	if (!isPlainObject(candidate)) return candidate;
 
-	migrateRootAliases(candidate, spec, operations);
-	materializeObjectArrays(candidate, spec, operations);
-	repairArrayFields(candidate, spec, operations);
-	repairPathListFields(candidate, spec, operations, fanout);
-	migrateNestedAliases(candidate, spec, operations);
-	repairPathFields(candidate, spec, operations);
-	cleanUnknownFields(spec.schema, candidate, operations);
-
-	return candidate;
+	const fanout = repairFields(args, options?.shape, operations);
+	cleanUnknownFields(schema, args, operations);
+	return { args: operations.length ? args : raw, operations, ...(fanout && { fanout }) };
 }
 
-function migrateRootAliases(target: JsonObject, spec: RepairSpec, operations: RepairOperation[]): void {
-	for (const [sourceKey, targetKey] of Object.entries(spec.aliases)) {
-		if (!Object.hasOwn(target, sourceKey) || Object.hasOwn(target, targetKey)) continue;
-		target[targetKey] = target[sourceKey];
-		delete target[sourceKey];
-		operations.push("root_alias");
-	}
-}
-
-function migrateNestedAliases(target: JsonObject, spec: RepairSpec, operations: RepairOperation[]): void {
-	for (const [sourcePath, targetKey] of Object.entries(spec.nestedAliases)) {
-		const segments = splitPath(sourcePath);
-		const sourceKey = segments.at(-1);
-		if (sourceKey === undefined) continue;
-		const parentPath = segments.slice(0, -1);
-		forEachObjectAtPath(target, parentPath, (parent) => {
-			if (!Object.hasOwn(parent, sourceKey) || Object.hasOwn(parent, targetKey)) return;
-			const value = parent[sourceKey];
-			parent[targetKey] = value;
-			delete parent[sourceKey];
-			operations.push("nested_alias");
-		});
+function repairFields(args: Args, shape: RepairOptions["shape"], operations: RepairOperation[]): RepairFanout | undefined {
+	switch (shape) {
+		case "edit":
+			repairEdit(args, operations);
+			return;
+		case "search":
+			repairArrayField(args, "path", operations);
+			return repairSearchPath(args, operations);
+		case "tasks":
+			repairArrayField(args, "tasks", operations);
+			if (!Array.isArray(args.tasks)) return;
+			for (const task of args.tasks) if (isObject(task)) repairPath(task, "cwd", operations);
+			return;
+		case "write":
+			rename(args, "text", "content", "root_alias", operations);
+			rename(args, "contents", "content", "root_alias", operations);
+			repairPath(args, "path", operations);
+			return;
+		case "filePath": repairPath(args, "path", operations);
 	}
 }
 
-function materializeObjectArrays(target: JsonObject, spec: RepairSpec, operations: RepairOperation[]): void {
-	for (const { arrayField, fields } of spec.objectArrayFromFields) {
-		if (Object.hasOwn(target, arrayField)) continue;
-		const entry: JsonObject = {};
-		for (const field of fields) {
-			if (!Object.hasOwn(target, field)) return;
-			const value = target[field];
-			if (typeof value !== "string") return;
-			entry[field] = value;
-		}
-		target[arrayField] = [entry];
-		for (const field of fields) delete target[field];
+function repairEdit(args: Args, operations: RepairOperation[]): void {
+	function renameEditFields(entry: Args, operation: "root_alias" | "nested_alias") {
+		rename(entry, "oldText", "old", operation, operations);
+		rename(entry, "newText", "new", operation, operations);
+	}
+	renameEditFields(args, "root_alias");
+	if (!Object.hasOwn(args, "edits") && typeof args.old === "string" && typeof args.new === "string") {
+		args.edits = [{ old: args.old, new: args.new }];
+		delete args.old;
+		delete args.new;
 		operations.push("object_array_from_fields");
 	}
-}
-
-function repairArrayFields(target: JsonObject, spec: RepairSpec, operations: RepairOperation[]): void {
-	const objectToArrayFields = new Set(spec.objectToArrayFields);
-	for (const path of spec.arrayFields) {
-		forEachParentAtPath(target, splitPath(path), (parent, key) => {
-			const value = parent[key];
-			if (typeof value === "string") {
-				const parsed = parseJsonArray(value);
-				if (parsed !== undefined) {
-					parent[key] = parsed;
-					operations.push("json_string_to_array");
-				}
-				return;
-			}
-			if (objectToArrayFields.has(path) && isPlainObject(value)) {
-				parent[key] = [value];
-				operations.push("object_to_array");
-			}
-		});
+	repairArrayField(args, "edits", operations);
+	if (Array.isArray(args.edits)) {
+		for (const entry of args.edits) if (isObject(entry)) renameEditFields(entry, "nested_alias");
 	}
+	repairPath(args, "path", operations);
 }
 
-function repairPathListFields(target: JsonObject, spec: RepairSpec, operations: RepairOperation[], fanout: RepairFanout[]): void {
-	const pathListFields = new Set(spec.pathListFields);
-	for (const path of pathListFields) {
-		forEachParentAtPath(target, splitPath(path), (parent, key) => {
-			const value = parent[key];
-			if (typeof value !== "string") return;
-			const paths = parsePathList(value);
-			if (paths === undefined) return;
-			const uniquePaths = unique(paths);
-			parent[key] = uniquePaths;
-			operations.push(uniquePaths.length > 1 ? "split_path_list" : "scalar_to_array");
-			fanout.push({ field: path, count: uniquePaths.length, separator: pathListSeparator(value, uniquePaths.length) });
-		});
-	}
+function rename(args: Args, from: string, to: string, operation: "root_alias" | "nested_alias", operations: RepairOperation[]): void {
+	if (!Object.hasOwn(args, from) || Object.hasOwn(args, to)) return;
+	args[to] = args[from];
+	delete args[from];
+	operations.push(operation);
 }
 
-function repairPathFields(target: JsonObject, spec: RepairSpec, operations: RepairOperation[]): void {
-	const pathListFields = new Set(spec.pathListFields);
-	for (const path of spec.pathFields) {
-		forEachParentAtPath(target, splitPath(path), (parent, key) => {
-			const value = parent[key];
-			if (typeof value === "string" && pathListFields.has(path)) return;
-			if (typeof value === "string" && value.startsWith("@") && value.length > 1) {
-				parent[key] = value.slice(1);
-				operations.push("strip_path_prefix");
-				return;
-			}
-			if (!pathListFields.has(path) || !Array.isArray(value) || !value.every(isString)) return;
-			const normalized = value.map((item) => item.startsWith("@") && item.length > 1 ? item.slice(1) : item);
-			const uniquePaths = unique(normalized);
-			if (normalized.some((item, index) => item !== value[index])) operations.push("strip_path_prefix");
-			parent[key] = uniquePaths;
-		});
+function repairPath(args: Args, key: string, operations: RepairOperation[]): void {
+	const value = args[key];
+	if (typeof value !== "string") return;
+	const path = stripPathPrefix(value);
+	if (path === value) return;
+	args[key] = path;
+	operations.push("strip_path_prefix");
+}
+
+function repairArrayField(args: Args, key: "path" | "tasks" | "edits", operations: RepairOperation[]): void {
+	const value = args[key];
+	if (typeof value === "string" && value.trimStart().startsWith("[")) {
+		try { args[key] = JSON.parse(value) as unknown; } catch { return; }
+		operations.push("json_string_to_array");
+	} else if (key !== "path" && isObject(value)) {
+		args[key] = [value];
+		operations.push("object_to_array");
 	}
 }
 
 function cleanUnknownFields(schema: TSchema, value: unknown, operations: RepairOperation[]): void {
-	const node = schema as SchemaNode;
-	if (node.type === "array" && Array.isArray(value) && node.items !== undefined) {
-		for (const item of value) cleanUnknownFields(node.items, item, operations);
+	if (Type.IsArray(schema) && Array.isArray(value)) {
+		for (const item of value) cleanUnknownFields(schema.items, item, operations);
 		return;
 	}
-	if (node.type !== "object" || node.properties === undefined || !isPlainObject(value)) return;
-	if (!requiredFieldsPresent(node, value)) return;
-
-	for (const [key, childSchema] of Object.entries(node.properties)) {
-		cleanUnknownFields(childSchema, value[key], operations);
-	}
-	if (node.additionalProperties !== false) return;
+	if (!Type.IsObject(schema) || !isObject(value) || schema.required?.some(key => !Object.hasOwn(value, key))) return;
+	for (const [key, child] of Object.entries(schema.properties)) cleanUnknownFields(child, value[key], operations);
+	if (!("additionalProperties" in schema) || schema.additionalProperties !== false) return;
 	for (const key of Object.keys(value)) {
-		if (!Object.hasOwn(node.properties, key)) {
-			delete value[key];
-			operations.push("drop_unknown_field");
-		}
+		if (Object.hasOwn(schema.properties, key)) continue;
+		delete value[key];
+		operations.push("drop_unknown_field");
 	}
 }
 
-function requiredFieldsPresent(schema: SchemaNode, value: JsonObject): boolean {
-	return (schema.required ?? []).every((key) => Object.hasOwn(value, key));
-}
-
-function forEachParentAtPath(value: unknown, segments: readonly string[], visit: (parent: JsonObject, key: string) => void): void {
-	if (segments.length === 0) return;
-	const key = segments.at(-1);
-	if (key === undefined || key === "*") return;
-	forEachObjectAtPath(value, segments.slice(0, -1), (parent) => visit(parent, key));
-}
-
-function forEachObjectAtPath(value: unknown, segments: readonly string[], visit: (value: JsonObject) => void): void {
-	if (segments.length === 0) {
-		if (isPlainObject(value)) visit(value);
-		return;
-	}
-	const [head, ...tail] = segments;
-	if (head === undefined) return;
-	if (head === "*") {
-		if (!Array.isArray(value)) return;
-		for (const item of value) forEachObjectAtPath(item, tail, visit);
-		return;
-	}
-	if (!isPlainObject(value)) return;
-	forEachObjectAtPath(value[head], tail, visit);
-}
-
-function cloneValue(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map((item) => cloneValue(item));
-	if (!isPlainObject(value)) return value;
-	const result: JsonObject = {};
-	for (const [key, child] of Object.entries(value)) result[key] = cloneValue(child);
-	return result;
-}
-
-function isPlainObject(value: unknown): value is JsonObject {
+function isObject(value: unknown): value is Args {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseJsonArray(value: string): unknown[] | undefined {
-	try {
-		const parsed: unknown = JSON.parse(value);
-		return Array.isArray(parsed) ? parsed : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function splitPath(path: string): string[] {
-	return path.split(".").filter((segment) => segment.length > 0);
-}
-
-/** 仅解析明确声明为路径列表的字段，保留引号内的逗号和空格。 */
-export function parsePathList(value: string): string[] | undefined {
-	const paths: string[] = [];
-	let token = "";
-	let tokenStarted = false;
-	let quote: "\"" | "'" | undefined;
-	let escaped = false;
-	let afterComma = false;
-
-	const pushToken = (): boolean => {
-		if (!tokenStarted || token.length === 0) return false;
-		if (paths.length >= DEFAULT_MAX_PATH_COUNT) return false;
-		paths.push(token);
-		token = "";
-		tokenStarted = false;
-		return true;
-	};
-
-	for (const character of value) {
-		if (quote !== undefined) {
-			if (escaped) {
-				token += character === quote || character === "\\" ? character : `\\${character}`;
-				escaped = false;
-				continue;
-			}
-			if (character === "\\") {
-				escaped = true;
-				continue;
-			}
-			if (character === quote) {
-				quote = undefined;
-				continue;
-			}
-			token += character;
-			tokenStarted = true;
-			continue;
-		}
-		if (character === "\"" || character === "'") {
-			quote = character;
-			tokenStarted = true;
-			afterComma = false;
-			continue;
-		}
-		if (character === ",") {
-			if (tokenStarted && !pushToken()) return undefined;
-			if (afterComma) return undefined;
-			afterComma = true;
-			continue;
-		}
-		if (/\s/u.test(character)) {
-			if (tokenStarted && !pushToken()) return undefined;
-			continue;
-		}
-		token += character;
-		tokenStarted = true;
-		afterComma = false;
-	}
-	if (quote !== undefined || escaped || (tokenStarted && !pushToken()) || afterComma || paths.length === 0) return undefined;
-	return paths;
-}
-
-function pathListSeparator(value: string, count: number): RepairSeparator {
-	if (count <= 1) return "scalar";
-	const hasComma = value.includes(",");
-	const hasNewline = /\r?\n/u.test(value);
-	if (hasComma && hasNewline) return "mixed";
-	if (hasComma) return "comma";
-	if (hasNewline) return "newline";
-	return "whitespace";
-}
-
-function unique<T>(values: readonly T[]): T[] {
-	return [...new Set(values)];
-}
-
-function isString(value: unknown): value is string {
-	return typeof value === "string";
 }

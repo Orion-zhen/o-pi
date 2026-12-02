@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Tabs } from "radix-ui";
 import { motion } from "motion/react";
-import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
-import type { Query, GlobalQuery } from "../../../shared/protocol/queries.ts";
+import type { ReadySession } from "@/features/sessions/session-state.ts";
+import type { Query, GlobalQuery, WorkspaceQuery } from "../../../shared/protocol/queries.ts";
 import type { GuiConfigDocument } from "../../../shared/config/preferences.ts";
 import type { ModuleConfigId } from "../../../shared/config/modules.ts";
-import type { ConfigAction, GuiAction } from "../../../shared/protocol/actions.ts";
+import type { GlobalSend } from "@/connection/connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
@@ -21,15 +21,14 @@ import { StorageSettings } from "@/features/storage/storage-settings.tsx";
 import { SshSettings } from "@/features/ssh/ssh-settings.tsx";
 import { SettingsActions, SettingsHeading, SettingsSection } from "@/forms/settings-controls.tsx";
 import { settingsCategories, type SettingsCategory } from "./navigation.ts";
-import { SettingsCategoryContext, SettingsStateContext, useSettingsCoordinator } from "@/forms/drafts.tsx";
+import { SettingsCategoryContext, SettingsStateContext, type useSettingsCoordinator } from "@/forms/drafts.tsx";
 import "./settings.css";
 
-export function Settings({ snapshot, guiConfig, dispatch, query, globalQuery, disabled, connected, refreshGuiConfig, onDirty, initialCategory }: {
-	snapshot: GuiSnapshot | null; guiConfig: GuiConfigDocument | undefined;
-	dispatch: (action: ConfigAction | Extract<GuiAction, { action: "removeStorage" }>) => Promise<void>;
-	query: Query; globalQuery: Query<GlobalQuery>;
+export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, connected, refreshGuiConfig, coordinator, initialCategory }: {
+	session: ReadySession | null; guiConfig: GuiConfigDocument | undefined;
+	dispatch: GlobalSend; globalQuery: Query<GlobalQuery | WorkspaceQuery>;
 	disabled: boolean; connected: boolean; refreshGuiConfig: () => Promise<void>;
-	onDirty: (dirty: boolean) => void;
+	coordinator: ReturnType<typeof useSettingsCoordinator>;
 	initialCategory?: "mcp" | undefined;
 }) {
 	useEffect(() => { void refreshGuiConfig(); }, [refreshGuiConfig]);
@@ -37,7 +36,7 @@ export function Settings({ snapshot, guiConfig, dispatch, query, globalQuery, di
 	const [{ category, direction }, setSelection] = useState<{ category: SettingsCategory; direction: number }>({ category: initial, direction: 0 });
 	const highlightId = useId();
 	const [visited, setVisited] = useState<Set<SettingsCategory>>(() => new Set([initial]));
-	const coordinator = useSettingsCoordinator(onDirty);
+	const snapshot = session?.snapshot;
 	const { setDraft, saving, dirtyPages } = coordinator;
 	const state = useMemo(() => ({ setDraft, saving }), [setDraft, saving]);
 	const selectCategory = (value: string) => {
@@ -60,16 +59,15 @@ export function Settings({ snapshot, guiConfig, dispatch, query, globalQuery, di
 			case "appearance": return <GuiSettings title="外观" section="appearance" />;
 			case "conversation": return <>
 				<GuiSettings title="对话交互" section="interaction" />
-				<NotificationSettings />
-				{snapshot ? <AgentSettings key={snapshot.sessionId} settings={snapshot.settings} cacheWarmingModes={snapshot.cacheWarmingModes} send={dispatch} query={query} disabled={disabled} />
+				{!window.opi && <NotificationSettings />}
+				{session ? <AgentSettings key={session.target.id} settings={session.snapshot.settings} cacheWarmingModes={session.snapshot.cacheWarmingModes} send={session.send} query={session.query} disabled={disabled} />
 					: <SettingsSection title="会话行为"><p className="settings-empty">未选择工作区</p></SettingsSection>}
 				{module("autoTitle", "自动标题")}
 			</>;
 			case "tools": return <>{module("shellTools", "终端执行")}{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
-				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={query} connected={connected} active={category === "tools"} />
+				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={category === "tools"} />
 			</>;
-			case "models": return <ModelServicesSettings globalQuery={globalQuery} query={query} send={dispatch} disabled={!connected}
-				sessionId={snapshot?.sessionId} sessionRevision={snapshot?.modelServicesRevision} sessionReady={snapshot?.canSubmit ?? false} />;
+			case "models": return <ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={session} />;
 			case "web": return module("webTools", "网络与网页");
 			case "agents": return module("subagent", "子代理");
 			case "security": return module("approvalGate", "权限与安全");

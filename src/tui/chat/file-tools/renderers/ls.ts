@@ -6,8 +6,8 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { lsEntrySchema } from "../../../../harness/file-tools/ls/types.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";
-import type { PartialTextRenderContext, TextRenderContext, ToolTextResult } from "./contracts.ts";
-import { displayToolPath, failedPath, fallbackTextResult, formatFailureCard, stringArg, textComponent } from "./shared.ts";
+import { fallbackTextResult, textComponent, type TextRenderContext, type ToolResult } from "../../text-result.ts";
+import { displayToolPath, formatFailureCard, stringArg } from "./shared.ts";
 
 const fields = { path: Type.String(), entries: Type.Array(Type.Pick(lsEntrySchema, ["type", "path", "link_target"])) };
 const lsCard = Type.Union([
@@ -18,44 +18,39 @@ const lsCard = Type.Union([
 export function renderLsCall(
 	args: unknown,
 	theme: Pick<Theme, "fg" | "bold">,
-	context: PartialTextRenderContext,
+	context: TextRenderContext,
 ): Text {
 	const text = textComponent(context.lastComponent);
-	text.setText(context.isPartial === false ? "" : formatLsCall(args, theme, context.cwd));
+	text.setText(context.isPartial ? formatLsCall(args, theme, context.cwd) : "");
 	return text;
 }
 
 export function renderLsResult(
-	result: ToolTextResult,
-	options: { expanded: boolean; isPartial: boolean },
+	result: ToolResult,
+	options: { expanded: boolean },
 	theme: Pick<Theme, "fg" | "bold">,
 	context: TextRenderContext,
 ): Text {
 	const text = textComponent(context.lastComponent);
-	text.setText(formatLsResult(result, options.expanded, options.isPartial, theme, context.args, context.cwd));
+	text.setText(formatLsResult(result, options.expanded, theme, context.args, context.cwd));
 	return text;
 }
 
 function formatLsCall(args: unknown, theme: Pick<Theme, "fg" | "bold">, cwd: string): string {
-	const record = isPlainRecord(args) ? args : {};
-	const rawPath = stringArg(record["path"]) ?? ".";
-	return formatToolCard({ tool: "ls", status: "running", target: displayToolPath(rawPath, cwd), summary: "listing directory" }, theme);
+	return formatToolCard({ tool: "ls", status: "running", target: lsTarget(args, cwd), summary: "listing directory" }, theme);
 }
 
 function formatLsResult(
-	result: ToolTextResult,
+	result: ToolResult,
 	expanded: boolean,
-	isPartial: boolean,
 	theme: Pick<Theme, "fg" | "bold">,
 	args: unknown,
 	cwd: string,
 ): string {
-	const details = Check(lsCard, result.details) ? result.details : undefined;
-	const target = details?.path ?? failedPath(result.details) ?? lsTarget(args, cwd);
-	if (isPartial) return formatToolCard({ tool: "ls", status: "running", target, summary: "listing directory" }, theme);
-	const failure = formatFailureCard("ls", target, result.details, args, expanded, theme);
-	if (failure !== undefined) return failure;
-	if (!details) return fallbackTextResult(result, expanded, theme, 20);
+	const details = result.details;
+	if (!Check(lsCard, details)) {
+		return formatFailureCard("ls", lsTarget(args, cwd), details, args, expanded, theme) ?? fallbackTextResult(result, expanded, theme, 20);
+	}
 	const dirs = details.entries.filter((entry) => entry.type === "directory").length;
 	const files = details.entries.filter((entry) => entry.type === "file").length;
 	const total = details.truncated ? details.total_entries : details.entries.length;

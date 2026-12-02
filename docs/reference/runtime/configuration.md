@@ -72,11 +72,13 @@ GUI 编辑器从同一份文件原文生成表单与错误信息。保存时校�
 
 CLI `--tools` 优先于 settings。恢复会话时，增减形式作用于历史工具集合，显式列表替换历史选择。
 
-TUI 的 `/tools` 用 Enter 或空格切换工具。GUI 提供对应工具面板。TUI 的保存快捷键是 Ctrl+S。本地工作区保存为全局默认值，受信任的 [SSH 工作区](ssh-workspace.md)保存为远端项目默认值。`tool_search` 由候选状态自动管理，保存默认值时排除。
+TUI 的 `/tools` 用 Enter 或空格切换工具。GUI 提供对应工具面板。TUI 的保存快捷键是 Ctrl+S。本地工作区保存为全局默认值，受信任的 [远程工作区](../remote-workspaces/README.md)保存为远端项目默认值。`tool_search` 由候选状态自动管理，保存默认值时排除。
 
 `/reload` 保留重载前的工具选择，即使尚未发送请求。重新打开会话或导航到已有请求的分支时，普通工具沿用该分支最后一次请求的选择，包括空选择。新安装的普通工具仍可在 `/tools` 中手动启用。切换模型不改变选择。
 
-Windows 本地工作区默认启用 `powershell`，也可手动启用 `bash`。Linux 和 macOS 本地工作区只提供 `bash`。[SSH 工作区](ssh-workspace.md)按远端平台采用相同的默认选择。两种工具共用环境、超时、日志与结构化输出，见 [Shell 工具](../shell-tools/README.md)。
+GUI 的保存按钮比较当前选择与写入目标的默认工具。重载会话不会把未保存的选择当作默认值。
+
+Windows 本地工作区默认启用 `powershell`，也可手动启用 `bash`。Linux 和 macOS 本地工作区只提供 `bash`。[远程工作区](../remote-workspaces/README.md)按远端平台采用相同的默认选择。两种工具共用环境、超时、日志与结构化输出，见 [Shell 工具](../shell-tools/README.md)。
 
 `codemode` 默认关闭。子代理工具取决于可用代理定义。Codemode 下脚本工具的可调用范围见 [Codemode](../codemode/README.md)。
 

@@ -1,17 +1,21 @@
 import { realpath } from "node:fs/promises";
 import { CONFIG_DEFINITIONS, projectAgentConfigPath, isNotFound } from "../harness/config/loader.ts";
 import { readProjectResource } from "../harness/project-resources/text.ts";
-import type { Reply } from "./stdio.ts";
+import type { Reply } from "./reply.ts";
 
 const definitions = Object.values(CONFIG_DEFINITIONS);
 
 export async function sendProjectConfig(root: string, name: string, { output }: Reply) {
 	const definition = definitions.find(d => d.fileName === name);
-	const file = definition && projectAgentConfigPath(root, definition);
+	if (!definition?.project) throw new Error(`Unknown project config: ${name}`);
+	const file = projectAgentConfigPath(root, definition);
 	if (!file) return;
-	try {
-		const { bytes } = await readProjectResource(await realpath(file));
-		await output(bytes);
-		return file;
-	} catch (error) { if (!isNotFound(error)) throw error; }
+	let bytes: Buffer;
+	try { bytes = (await readProjectResource(await realpath(file))).bytes; }
+	catch (error) {
+		if (isNotFound(error)) return;
+		throw error;
+	}
+	await output(bytes);
+	return file;
 }

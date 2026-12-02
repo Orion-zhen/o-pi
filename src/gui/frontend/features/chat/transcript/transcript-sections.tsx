@@ -37,10 +37,8 @@ export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entr
 	const [initialItems] = useState(() => new Set(reply.items.map((item) => item.key)));
 	const running = reply.state === "running";
 	const [open, setOpen] = useAutoFold(reply.key, running);
-	const answers = new Set(reply.answer.map((item) => item.key));
-	const hasAnswer = answers.size > 0;
-	const activityOnly = reply.process.length > 0 && reply.process.every((item) => item.kind === "thinking" || item.kind === "tool");
-	const { counts, pruned } = summarizeActivity(reply.process);
+	const hasAnswer = reply.lastAnswer !== undefined;
+	const { counts, pruned, activityOnly, count } = reply.process;
 	const targets = new Map<number, string>();
 	for (const item of reply.items) targets.set(item.messageIndex, item.key);
 	// 有正文的消息把操作放在最后一段正文下，否则放在最后一个过程片段下。
@@ -58,19 +56,19 @@ export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entr
 		} else sections.push({ key: item.key, kind: "item", item, showActions });
 	}
 	const lastBody = sections.findLastIndex((section) => section.kind === "body");
-	const processIds = sections.flatMap((section, index) => answers.has(section.key) ? [] : [`${id}-${index}`]);
+	const processIds = sections.flatMap((section, index) => section.kind === "body" && section.item.answer ? [] : [`${id}-${index}`]);
 	return <Collapsible className="reply-content" open={activityOnly || open} onOpenChange={setOpen}>
 		<CollapsibleTrigger className="disclosure-trigger reply-process-trigger" aria-controls={processIds.join(" ")}
-			hidden={activityOnly || !reply.process.length && (!running || hasAnswer)}>
+			hidden={activityOnly || !count && (!running || hasAnswer)}>
 			<ChevronRight className="disclosure-chevron" aria-hidden="true" />
 			{pruned && <span className="reply-pruned-label">已裁剪</span>}
 			<ReplyStatusLabel active={running}>{reply.retrying ? "正在重试" : "本轮过程"}</ReplyStatusLabel>
 			{counts && <span className="reply-counts">{counts}</span>}
 		</CollapsibleTrigger>
 		<div className="reply-sections">{sections.map((section, index) => {
-			const answer = answers.has(section.key);
+			const answer = section.kind === "body" && section.item.answer;
 			const continues = (neighbor: Section | undefined) => section.kind === "body" && neighbor?.kind === "body"
-				&& neighbor.item.messageIndex === section.item.messageIndex && answers.has(neighbor.key) === answer;
+				&& neighbor.item.messageIndex === section.item.messageIndex && neighbor.item.answer === answer;
 			const first = !continues(sections[index - 1]);
 			const last = !continues(sections[index + 1]);
 			// 分类只改变可见性与样式，正文块始终保留原来的父节点和 key。

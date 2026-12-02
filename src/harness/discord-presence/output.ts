@@ -1,5 +1,5 @@
 import type { CoordinatedPresenceConfig } from "./coordinator-protocol.ts";
-import { createDiscordRpcTransport, type DiscordPresenceTransport } from "./transport.ts";
+import { openDiscordRpc, type DiscordRpcConnection } from "./transport.ts";
 import type { DiscordActivityPayload, PresenceConnectionStatus } from "./types.ts";
 
 interface PresenceTarget {
@@ -7,160 +7,115 @@ interface PresenceTarget {
 	activity: DiscordActivityPayload;
 }
 
-interface Connection {
-	applicationId: string;
-	transport: DiscordPresenceTransport;
-	unsubscribe: () => void;
-}
-
-/** 将应用、内容和发送节奏作为一个目标管理，所有连接操作由同一任务串行执行。 */
+/** 合并最新目标，串行打开、使用和关闭 RPC 连接。 */
 export class DiscordCoordinatorOutput {
 	private target: PresenceTarget | undefined;
-	private connection: Connection | undefined;
+	private connection: DiscordRpcConnection | undefined;
 	private lastSent: string | undefined;
-	private lastAttemptAt = Number.NEGATIVE_INFINITY;
+	private lastAttemptAt = -Infinity;
 	private failed = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private working: Promise<void> | undefined;
-	private closed = false;
-	private reset = false;
-	private generation = 0;
+	private clearPending = false;
 	private status: PresenceConnectionStatus = "disconnected";
-	private readonly listeners = new Set<(status: PresenceConnectionStatus) => void>();
+
+	constructor(private readonly onStatusChange: () => void) {}
 
 	show(target: PresenceTarget): void {
-		if (this.closed) throw new Error("Discord presence output is disposed.");
 		this.target = target;
 		this.schedule();
 	}
 
 	async hide(): Promise<void> {
+		if (!this.target) return this.working;
 		this.target = undefined;
-		this.generation += 1;
-		this.reset = true;
-		this.lastSent = undefined;
+		this.clearPending = true;
 		this.failed = false;
-		this.cancelTimer();
+		clearTimeout(this.timer);
 		await this.run();
 	}
 
-	async dispose(): Promise<void> {
-		this.closed = true;
-		await this.hide();
-		this.setStatus("disabled");
-		this.listeners.clear();
-	}
-
-	getStatus(): PresenceConnectionStatus {
-		return this.status;
-	}
-
-	onStatus(listener: (status: PresenceConnectionStatus) => void): () => void {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
-	}
+	getStatus(): PresenceConnectionStatus { return this.status; }
 
 	private schedule(): void {
-		this.cancelTimer();
+		clearTimeout(this.timer);
 		const target = this.target;
-		if (this.working !== undefined || this.closed || target === undefined) return;
-		if (targetKey(target) === this.lastSent && this.status === "connected") return;
+		if (this.working || !target || targetKey(target) === this.lastSent) return;
 		const interval = this.failed ? target.config.retryIntervalMs : target.config.updateIntervalMs;
-		const delay = Math.max(0, this.lastAttemptAt + interval - Date.now());
-		if (delay === 0) {
-			void this.run();
-		} else {
-			this.timer = setTimeout(() => {
-				this.timer = undefined;
-				void this.run();
-			}, delay);
-			this.timer.unref();
-		}
+		const delay = this.lastAttemptAt + interval - Date.now();
+		if (delay <= 0) void this.run();
+		else this.timer = setTimeout(() => { void this.run(); }, delay).unref();
 	}
 
 	private run(): Promise<void> {
-		if (this.working !== undefined) return this.working;
-		const task = Promise.resolve().then(() => this.sendLatest()).finally(async () => {
-			// hide/dispose 可能发生在创建连接或发送期间，必须在同一任务结束前完成清理。
-			while (this.reset) {
-				this.reset = false;
-				await this.disconnect();
+		return this.working ??= Promise.resolve().then(() => this.sendLatest()).finally(async () => {
+			// hide 后即使立刻 show，也必须先清理旧连接。
+			while (this.clearPending) {
+				this.clearPending = false;
+				await this.closeConnection("clear");
 			}
 			this.working = undefined;
 			this.schedule();
 		});
-		this.working = task;
-		return task;
 	}
 
 	private async sendLatest(): Promise<void> {
-		const target = this.target;
-		const generation = this.generation;
-		if (this.reset || this.connection?.applicationId !== target?.config.applicationId) {
-			this.reset = false;
-			await this.disconnect();
+		let latest = this.target;
+		if (this.clearPending || !latest) return;
+		const { applicationId } = latest.config;
+		if (this.connection && this.connection.applicationId !== applicationId) {
+			await this.closeConnection("clear");
+			if (this.clearPending || this.target !== latest) return;
 		}
-		if (this.closed || target === undefined || target !== this.target || generation !== this.generation) return;
 		this.lastAttemptAt = Date.now();
 		try {
-			if (this.connection === undefined) {
+			if (!this.connection) {
 				this.setStatus("connecting");
-				const transport = await createDiscordRpcTransport(target.config.applicationId);
-				if (this.closed || generation !== this.generation || this.target?.config.applicationId !== target.config.applicationId) {
-					await transport.close().catch(() => undefined);
+				const connection = await openDiscordRpc(applicationId, this.onDisconnect);
+				latest = this.target;
+				if (this.clearPending || latest?.config.applicationId !== applicationId) {
+					await connection.close().catch(() => undefined);
+					this.setStatus("disconnected");
 					return;
 				}
-				const connection: Connection = {
-					applicationId: target.config.applicationId,
-					transport,
-					unsubscribe: transport.onStatus((status) => {
-						if (this.connection !== connection) return;
-						if (status === "disconnected") {
-							this.lastSent = undefined;
-							this.failed = true;
-						}
-						this.setStatus(status);
-						this.schedule();
-					}),
-				};
 				this.connection = connection;
+				this.setStatus("connected");
 			}
-			const latest = this.target;
-			if (latest === undefined || latest.config.applicationId !== this.connection.applicationId) return;
-			await this.connection.transport.setActivity(latest.activity);
-			if (generation !== this.generation) return;
+			const connection = this.connection;
+			await connection.setActivity(latest.activity);
+			if (this.clearPending || this.connection !== connection) return;
 			this.lastSent = targetKey(latest);
 			this.failed = false;
-			this.setStatus(this.connection.transport.getStatus());
 		} catch {
-			if (generation !== this.generation) return;
-			this.lastSent = undefined;
+			if (this.clearPending) return;
 			this.failed = true;
-			this.setStatus("disconnected");
+			await this.closeConnection("discard");
 		}
 	}
 
-	private async disconnect(): Promise<void> {
+	private async closeConnection(mode: "clear" | "discard"): Promise<void> {
 		const connection = this.connection;
 		this.connection = undefined;
 		this.lastSent = undefined;
-		if (connection !== undefined) {
-			connection.unsubscribe();
-			await connection.transport.clearActivity().catch(() => undefined);
-			await connection.transport.close().catch(() => undefined);
-		}
-		this.setStatus(this.closed ? "disabled" : "disconnected");
+		this.setStatus("disconnected");
+		if (!connection) return;
+		if (mode === "clear") await connection.clearActivity().catch(() => undefined);
+		await connection.close().catch(() => undefined);
 	}
 
-	private cancelTimer(): void {
-		if (this.timer !== undefined) clearTimeout(this.timer);
-		this.timer = undefined;
-	}
+	private readonly onDisconnect = (connection: DiscordRpcConnection): void => {
+		if (this.connection !== connection) return;
+		this.connection = undefined;
+		this.lastSent = undefined;
+		this.failed = !this.clearPending;
+		this.setStatus("disconnected");
+		this.schedule();
+	};
 
 	private setStatus(status: PresenceConnectionStatus): void {
 		if (this.status === status) return;
 		this.status = status;
-		for (const listener of this.listeners) listener(status);
+		this.onStatusChange();
 	}
 }
 

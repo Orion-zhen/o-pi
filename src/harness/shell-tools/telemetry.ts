@@ -12,7 +12,7 @@ export const shellTelemetry = {
 			}),
 		};
 	},
-	result(_params, details) {
+	result(details) {
 		return {
 			fields: fields({
 				status: details.status,

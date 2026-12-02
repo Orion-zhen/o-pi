@@ -1,4 +1,4 @@
-import { fields } from "../../telemetry/projection.ts";
+import { fields, lineCount } from "../../telemetry/projection.ts";
 import type { ToolTelemetry } from "../../telemetry/types.ts";
 import type { ToolOutcome } from "../shared/result.ts";
 import { isFailed } from "../shared/result.ts";
@@ -28,7 +28,7 @@ export const editTelemetry = {
 			targets: [pathTarget(params.path, "file")],
 		};
 	},
-	result(_params, details) {
+	result(details) {
 		if (isFailed(details)) return { fields: failureFields(details) };
 		return {
 			fields: fields({
@@ -41,12 +41,3 @@ export const editTelemetry = {
 		};
 	},
 } satisfies ToolTelemetry<EditParams, ToolOutcome<EditSuccess>>;
-
-function lineCount(value: string): number {
-	if (value.length === 0) return 0;
-	let lines = 1;
-	for (let index = 0; index < value.length; index += 1) {
-		if (value.charCodeAt(index) === 10) lines += 1;
-	}
-	return lines;
-}

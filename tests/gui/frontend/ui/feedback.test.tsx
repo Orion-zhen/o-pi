@@ -12,7 +12,7 @@ beforeEach(() => {
 
 it("导入错误 MCP 配置后，字段旁显示校验信息，折叠分组标记待修复", async () => {
 	const [server] = importMcpServers('{"url":"https://example.com/mcp","timeout":-1,"oauth":{"clientId":23},"enabled":"yes"}');
-	if (!server) throw new Error("服务未导入");
+	if (!server || "raw" in server) throw new Error("服务未导入");
 	const issues = mcpDraftIssues([server]).flatMap(({ issues }) => issues);
 	await render(<TooltipProvider><McpServerForm server={server} issues={issues} disabled={false} change={() => {}} /></TooltipProvider>);
 	const alerts = [...document.querySelectorAll('[role="alert"]')].map((element) => element.textContent);
@@ -28,7 +28,7 @@ it.each([
 	'{"url":"https://example.com/mcp","oauth":{"clientRegistration":"invalid"}}',
 ])("从 JSON 导入的枚举错误只在对应字段显示一次：%s", async (content) => {
 	const [server] = importMcpServers(content);
-	if (!server) throw new Error("服务未导入");
+	if (!server || "raw" in server) throw new Error("服务未导入");
 	const issues = mcpDraftIssues([server]).flatMap(({ issues }) => issues);
 	await render(<TooltipProvider><McpServerForm server={server} issues={issues} disabled={false} change={() => {}} /></TooltipProvider>);
 	expect([...document.querySelectorAll('[role="alert"]')].map((element) => element.textContent)).toEqual(issues.map(({ message }) => message));
@@ -38,7 +38,7 @@ it.each([
 
 it("工具规则保留逐行错误，合法选项与支持的别名不报错", async () => {
 	const [server] = importMcpServers('{"command":"node","toolExposure":{"valid":"direct","alias":"codemode-deferred","invalid":"unknown","unfinished":""}}');
-	if (!server) throw new Error("服务未导入");
+	if (!server || "raw" in server) throw new Error("服务未导入");
 	const issues = mcpDraftIssues([server]).flatMap(({ issues }) => issues);
 	await render(<TooltipProvider><McpServerForm server={server} issues={issues} disabled={false} change={() => {}} /></TooltipProvider>);
 	expect([...document.querySelectorAll(".mcp-pair")].map((row) => row.querySelector('[role="alert"]')?.textContent))

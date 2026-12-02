@@ -25,8 +25,8 @@ const result = await generateTelemetryReport({
 		...(options.tools.length === 0 ? {} : { tools: options.tools }),
 		...(options.commits.length === 0 ? {} : { git_commits: options.commits }),
 		...(options.dirty.length === 0 ? {} : { git_dirty: options.dirty.map(boolean) }),
-		...(options.from === undefined ? {} : { from: iso(options.from, "--from") }),
-		...(options.to === undefined ? {} : { to: iso(options.to, "--to") }),
+		...(options.from === undefined ? {} : { from: options.from }),
+		...(options.to === undefined ? {} : { to: options.to }),
 	},
 });
 
@@ -56,12 +56,6 @@ function required(args, index, flag) {
 	const value = args[index];
 	if (value === undefined || value.startsWith("--")) throw new Error(`${flag} requires a value`);
 	return value;
-}
-
-function iso(value, flag) {
-	const parsed = new Date(value);
-	if (!Number.isFinite(parsed.getTime())) throw new Error(`${flag} requires an ISO timestamp`);
-	return parsed.toISOString();
 }
 
 function boolean(value) {
