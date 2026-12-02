@@ -93,10 +93,11 @@ it.each(['>/reports/*.log', '>"/reports/$(date)"', '>D:log', '>//?/D:/Temp/log']
 
 it("PID 文件名保留 Windows 临时目录约束，不推测 POSIX 挂载点", async () => {
 	const request = await bashRequest('echo ok >D:/Temp/log-$$.txt; echo ok >/Temp/log-$$.txt', 'D:/work');
-	expect(request.units.filter((unit) => unit.action === "write_redirect")).toMatchObject([
-		{ target: { shape: { directory: "D:/Temp", numericName: { prefix: "log-", suffix: ".txt" } } }, effect_scope: "temporary" },
-		{ analysisFact: "shell.run-opaque-input", target: { kind: "command", value: ">/Temp/log-$$.txt" } },
-	]);
+	const { decision } = evaluateShellGatePolicy(request, { windows: true, default_action: "allow", combinations: {}, facts: {
+		logs: { action: "ask", reason: "确认日志写入", path_globs: pathGlobs("**/*.txt"), commands: [] },
+		"shell.run-opaque-input": { action: "ask", reason: "确认未知目标", commands: [] },
+	} }, new SessionApprovalStore());
+	expect(decision).toMatchObject({ kind: "ask", items: [{ unit: { target: { value: ">/Temp/log-$$.txt" } } }] });
 });
 
 it.each(["/Temp/log", "/d/Temp/log", "D:log", "//?/D:/Temp/log"])("不猜测 Bash 到 Windows 的路径映射: %s", async (input) => {

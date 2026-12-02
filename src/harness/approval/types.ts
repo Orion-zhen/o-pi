@@ -10,7 +10,7 @@ export interface NumericFileName {
 }
 
 type CommandTarget = { kind: "command"; value: string };
-export type GeneratedFile = { directory: string; numericName?: NumericFileName };
+export type GeneratedFile = { directory: string; name?: NumericFileName | "temporary" };
 export interface ShellPathTarget {
 	kind: "path";
 	value: string;
@@ -19,7 +19,7 @@ export interface ShellPathTarget {
 }
 
 /** 未知参数保留源词，不作为字面值。 */
-export type ShellArg = string | { source: string; singleField?: true; unresolved?: true; guidPrefix?: string; elements?: readonly string[] };
+export type ShellArg = string | { source: string; singleField?: true; unresolved?: true; generatedFile?: GeneratedFile; guidPrefix?: string; elements?: readonly string[] };
 export type ShellArgv = readonly [program: string, ...args: ShellArg[]];
 
 export interface ShellPipeline {
@@ -31,6 +31,7 @@ export interface ShellPipeline {
 export type ShellUnit = (
 	| { action: "execute"; target: CommandTarget; commands?: ShellArgv[] }
 	| { action: "write_redirect"; target: CommandTarget | ShellPathTarget | { kind: "path-suffix"; value: string }; commands?: never }
+	| { action: "write_file"; target: ShellPathTarget; commands: ShellArgv[] }
 	| { action: "create_directory"; target: ShellPathTarget; commands?: never }
 ) & {
 	analysisFact?: "shell.run-opaque-input" | "system.disrupt-host";

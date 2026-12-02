@@ -1,9 +1,11 @@
 import type { ApprovalPaths } from "../path.ts";
+import type { DataType } from "./data-signatures.ts";
 import type { FunctionTable } from "./functions.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis, locations, unknownFileDirectory, type Location } from "./locations.ts";
 
 export type Scalar = string | undefined;
-export interface Binding { values: Scalar[]; type: "string" | "unknown"; guidPrefix?: string }
+export type ValueType = DataType | "psversion" | "numbers";
+export interface Binding { values: Scalar[]; type: ValueType | "unknown"; guidPrefix?: string; tempFileDirectory?: string }
 const startup = Symbol("startup");
 type EnvValue = Scalar | typeof startup;
 
@@ -56,7 +58,8 @@ export function merge(first: Flow, ...rest: Flow[]): Flow {
 		bodies: new Map(bindings.flatMap(b => b ? [...b.bodies] : [])),
 		definite: bindings.every(b => b?.definite),
 	})),
-		locals: joinBindings(flows.map(f => f.locals), bs => ({ values: choices(bs.flatMap(b => b?.values ?? [undefined])), type: bs[0] && bs.every(b => b?.type === bs[0]?.type) ? bs[0].type : "unknown" })),
+		locals: joinBindings(flows.map(f => f.locals), bs => ({ values: choices(bs.flatMap(b => b?.values ?? [undefined])), type: bs[0] && bs.every(b => b?.type === bs[0]?.type) ? bs[0].type : "unknown",
+			...(bs[0]?.tempFileDirectory && bs.every(b => b?.tempFileDirectory === bs[0]?.tempFileDirectory) && { tempFileDirectory: bs[0].tempFileDirectory }) })),
 		env: joinBindings(flows.map(f => f.env), bs => choices(bs.flatMap(b => b ?? [startup]))),
 		args: Array.from({ length: Math.max(...flows.map(f => f.args.length)) }, (_, i) => choices(flows.flatMap(f => f.args[i] ?? [undefined]))),
 		positions: rest.every(f => f.positions === first.positions) ? first.positions : locations(flows.flatMap(f => f.positions)),
@@ -103,6 +106,13 @@ export function variable(text: string): Variable | undefined {
 export function guidDirectoryPrefix(text: string | undefined, flow: Flow): string | undefined {
 	const key = text && variable(text);
 	return !flow.uncertain && key && key.scope === "local" ? flow.locals.get(key.name)?.guidPrefix : undefined;
+}
+
+export function temporaryFileVariable(text: string, flow: Flow): Binding | undefined {
+	if (flow.uncertain) return;
+	const key = variable(text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1) : text);
+	const binding = key?.scope === "local" ? flow.locals.get(key.name) : undefined;
+	return binding?.tempFileDirectory ? binding : undefined;
 }
 
 export function variableType(text: string, flow: Flow): Binding["type"] {

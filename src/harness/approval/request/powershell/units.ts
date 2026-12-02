@@ -3,8 +3,9 @@ import type { ShellUnit, ShellPipeline } from "../../types.ts";
 import { rulePath } from "../path.ts";
 import { directoryVariableSuffix, pidRedirectName } from "./interpolation.ts";
 import { unwrap } from "./values.ts";
+import { temporaryFileTarget } from "./temp-file.ts";
 import { wordValues } from "./commands.ts";
-import type { Environment, Flow } from "./flow.ts";
+import { temporaryFileVariable, type Environment, type Flow } from "./flow.ts";
 import { CHOICE_LIMIT, filePath, IncompletePowerShellAnalysis, relativeFileSuffix, unknownFileDirectory, type Location } from "./locations.ts";
 
 interface Input { code: string; flow: Flow; depth: number }
@@ -28,6 +29,12 @@ export function pushUnit(state: AnalysisState, unit: ShellUnit): void {
 export function writeRedirect(word: PowerShellRedirectTarget, flow: Flow, depth: number, state: AnalysisState): void {
 	const { site } = state.env;
 	const expr = word.value === undefined && word.expression && !flow.uncertain ? unwrap(word.expression) : undefined;
+	const directory = expr && temporaryFileVariable(expr.text, flow)?.tempFileDirectory;
+	if (directory) {
+		pushUnit(state, { action: "write_redirect", target: temporaryFileTarget(directory), remember: false,
+			...(!depth && { source: word.source, effect_scope: "temporary" }) });
+		return;
+	}
 	const pid = expr && pidRedirectName(expr, flow, state.env);
 	const values = pid?.paths ?? wordValues(word, flow, state.env);
 	const allowSuffix = !pid && !flow.uncertain && site.pathApi.sep === "\\";
@@ -42,7 +49,7 @@ export function writeRedirect(word: PowerShellRedirectTarget, flow: Flow, depth:
 		const directory = rulePath(site.pathApi.dirname(path), site.pathApi);
 		// UNC 共享名属于路径根，不是文件名。
 		if (directory.includes("<number>")) return;
-		return { kind: "path", value: path, shape: { directory, numericName: pid.numericName } };
+		return { kind: "path", value: path, shape: { directory, name: pid.numericName } };
 	}
 	const unique = new Map<string | undefined, ShellUnit["target"] | undefined>();
 	for (const value of values) for (const [cwd] of flow.positions) {

@@ -1,13 +1,15 @@
 import path from "node:path";
-import { powerShellCodeInput, type powerShellCommand } from "../../../syntax-tree/powershell.ts";
+import { powerShellCodeInput, type powerShellCommand, type PowerShellWord } from "../../../syntax-tree/powershell.ts";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
-import type { ShellArgv } from "../../types.ts";
+import type { ShellArg, ShellArgv } from "../../types.ts";
 import { cmdInput } from "./cmd-input.ts";
-import { argumentsFor, changesCommandBindings, modeledCmdlets, outputVariables, standalone, temporaryCommand, wordValues, writesSessionState } from "./commands.ts";
-import { guidDirectoryPrefix, invalidate, type Environment, type Flow } from "./flow.ts";
+import { argumentsFor, changesCommandBindings, contentWriteTarget, modeledCmdlets, outputVariables, standalone, temporaryCommand, wordValues, writesSessionState } from "./commands.ts";
+import { guidDirectoryPrefix, invalidate, type Binding, type Environment, type Flow } from "./flow.ts";
 import { visibleFunctions } from "./functions.ts";
 import { CHOICE_LIMIT, filePath, locationChange, locations, type Location } from "./locations.ts";
 import { pathResult } from "./queries.ts";
+import { scalar } from "./values.ts";
+import { temporaryFileOperand } from "./temp-file.ts";
 import { pushUnit, type AnalysisState, type ScriptInput } from "./units.ts";
 
 type ParsedCommand = ReturnType<typeof powerShellCommand>;
@@ -28,28 +30,44 @@ function bindOperands({ operator, name, args: rawArgs, hasRedirection }: ParsedC
 	const names = wordValues(name, flow, env);
 	const keys = names.flatMap(n => n ? [n.toLowerCase()] : []);
 	if (keys.includes("select") && !keys.includes("select-object")) keys.push("select-object");
-	const variants = argumentsFor(args, flow, env, Math.floor(CHOICE_LIMIT / Math.max(1, keys.length)));
+	const bindings = new Map<PowerShellWord, Binding>();
+	for (const arg of args) {
+		if (arg.value !== undefined || !arg.expression) continue;
+		const binding = scalar(arg.expression, flow, env);
+		if (binding) bindings.set(arg, binding);
+	}
+	const variants = argumentsFor(args, bindings, Math.floor(CHOICE_LIMIT / Math.max(1, keys.length)));
 	const plain = direct && !hasRedirection;
 	const paths = plain && !flow.uncertain && !piped ? pathResult(cmdletName, args, variants, flow) : undefined;
 	const guid = paths?.guidOperand;
-	const modeledArgs = args.map((arg, i) => {
-		if (i === guid?.index) return { source: arg.source, guidPrefix: guid.prefix };
-		if (cmdlet && arg.kind === "list") {
+	// 计算同一命令的其他实参可能重赋值，不能拿求值前的文件身份缩小规则范围。
+	const stable = name.value !== undefined && args.every(a => a.value !== undefined || bindings.has(a));
+	const target = plain ? contentWriteTarget(cmdletName, rawArgs, bindings) : undefined;
+	const writeIndex = target && args.indexOf(target);
+	const modeledArgs = new Map<PowerShellWord, Exclude<ShellArg, string>>();
+	for (const [i, arg] of args.entries()) {
+		const directory = stable && bindings.get(arg)?.tempFileDirectory;
+		if (directory) modeledArgs.set(arg, temporaryFileOperand(arg.source, directory));
+		else if (i === guid?.index) modeledArgs.set(arg, { source: arg.source, guidPrefix: guid.prefix });
+		else if (cmdlet && arg.kind === "list") {
 			const elements = arg.elements.map(word => word.value);
-			if (elements.every(value => value !== undefined)) return { source: arg.source, elements };
+			if (elements.every(value => value !== undefined)) modeledArgs.set(arg, { source: arg.source, elements });
 		}
-	});
-	return { args, variants, keys, outputs, paths, modeledArgs, plain, unknownName: names.some(n => !n),
+	}
+	return { args, variants, keys, outputs, paths, modeledArgs, writeIndex, plain, unknownName: names.some(n => !n),
 		generatedDirectory: direct && guidDirectoryPrefix(args.at(-1)?.source, flow) !== undefined };
 }
 
 export function inspectInvocation(node: SyntaxNode, syntax: ParsedCommand, flow: Flow, piped: boolean,
 	input: ScriptInput, state: AnalysisState, describe: (reason: string, start: number, end: number) => string) {
 	const { name, operator } = syntax;
-	const { args, variants, keys, outputs, paths, modeledArgs, plain, unknownName, generatedDirectory } = bindOperands(syntax, flow, state.env, piped);
+	const { args, variants, keys, outputs, paths, modeledArgs, writeIndex, plain, unknownName, generatedDirectory } = bindOperands(syntax, flow, state.env, piped);
 	const commands: ShellArgv[] = [];
 	if (name.value && syntax.args.some(arg => arg.value === undefined)) {
-		const operands = syntax.args.map(arg => arg.value ?? { source: arg.source });
+		const operands = syntax.args.map(arg => {
+			const model = modeledArgs.get(arg);
+			return arg.value ?? (model?.generatedFile ? model : { source: arg.source });
+		});
 		for (const key of keys) commands.push([path.win32.basename(key), ...operands]);
 	}
 	let reason = unknownName || operator === "." ? describe("Dynamic command or script", name.start, name.end) : undefined;
@@ -70,13 +88,17 @@ export function inspectInvocation(node: SyntaxNode, syntax: ParsedCommand, flow:
 		changesBindings ||= definitions.length > 0 && !local;
 		for (const body of definitions) bodies.set(body.id, body);
 		for (const values of variants) {
-			commands.push([path.win32.basename(key), ...args.map((arg, i) => values[i] ?? modeledArgs[i] ?? { source: arg.source, unresolved: true as const })]);
+			const operands: ShellArg[] = args.map((arg, i) => values[i] ?? modeledArgs.get(arg) ?? { source: arg.source, unresolved: true });
+			commands.push([path.win32.basename(key), ...operands]);
+			const writePath = writeIndex === undefined ? undefined : operands[writeIndex];
+			const providerArgs = writePath === undefined ? operands : [writePath];
+			const tempWrite = typeof writePath === "object" && !!writePath.generatedFile;
 			if (!local) {
 				const inner = cmdInput(key, args, values, before);
 				commands.push(...inner);
 				if (inner.some(argv => argv.some(arg => typeof arg !== "string"))) remember = false;
 			}
-			const unresolved = args.find((_, i) => values[i] === undefined && !modeledArgs[i]);
+			const unresolved = args.find((arg, i) => values[i] === undefined && !modeledArgs.has(arg));
 			if (unresolved) {
 				argumentNote ??= describe("Unresolved argument", unresolved.start, unresolved.end);
 				if (key === "new-item") reason ??= argumentNote;
@@ -88,16 +110,16 @@ export function inspectInvocation(node: SyntaxNode, syntax: ParsedCommand, flow:
 				if (!staticChild) reason ??= describe("Unresolved script input", node.startIndex, node.endIndex);
 				if (code.script !== undefined) scripts[staticChild ? "static-child" : code.mode].add(code.script);
 			}
-			if (changesCommandBindings(key, values)) {
+			if (changesCommandBindings(key, providerArgs)) {
 				changesBindings = true;
 				reason ??= describe("Command bindings may change", name.start, name.end);
 			}
-			changesBindings ||= key.endsWith(".ps1") || /(?:^|\\)update-typedata$/u.test(key);
+			changesBindings ||= key.endsWith(".ps1") || /(?:^|\\)(?:update-typedata|remove-typedata|add-member|add-type|using)$/u.test(key);
 			const next = locationChange(key, values, before, generatedDirectory);
 			if (next) movements.push(...next);
 			else stays = true;
-			changesState ||= code?.mode === "expression" || writesSessionState(key, values, flow);
-			temporary &&= !definitions.length && !code && temporaryCommand(key, values, args, flow, state.env);
+			changesState ||= code?.mode === "expression" || !tempWrite && writesSessionState(key, providerArgs, flow);
+			temporary &&= !definitions.length && !code && (tempWrite || temporaryCommand(key, values, args, flow, state.env));
 		}
 	}
 	const analysisNote = reason ?? argumentNote;

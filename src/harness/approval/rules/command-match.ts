@@ -1,6 +1,6 @@
 import path from "node:path/posix";
 import picomatch from "picomatch";
-import { matchPathGlob, matchesGuidValue, mayMatchGuidGlob } from "./path-match.ts";
+import { matchPathGlob, matchesGeneratedFile, matchesGeneratedFileValue, matchesGuidValue, mayMatchGuidGlob } from "./path-match.ts";
 import { isSingleField, nestedCommandStarts, subcommandOptions, type CommandView } from "./command-syntax.ts";
 import type { CommandRule, ShellArg } from "../types.ts";
 
@@ -29,6 +29,8 @@ function compilePrefix({ command: [program, ...words], exact, arg_globs }: Comma
 			if (typeof arg === "string") return group.includes(arg);
 			if (exception || !arg) return false;
 			if (possible && arg.unresolved) return true;
+			const file = arg.generatedFile;
+			if (file && group.some(word => matchesGeneratedFileValue(file, word, windows))) return true;
 			const prefix = arg.guidPrefix;
 			return prefix !== undefined && group.some(word => matchesGuidValue(prefix, word)) || arg.elements?.some(value => group.includes(value)) === true;
 		}
@@ -49,6 +51,8 @@ function compilePrefix({ command: [program, ...words], exact, arg_globs }: Comma
 		function matchesOperands(args: readonly ShellArg[]): boolean {
 			return !glob || args.some((arg) => {
 				if (possible && typeof arg !== "string" && arg.unresolved) return true;
+				const file = typeof arg === "object" && arg.generatedFile;
+				if (file && arg_globs?.some(g => matchesGeneratedFile(file, g))) return true;
 				const text = typeof arg === "string" ? arg : arg.source.replace(/^["']|["']$/gu, "");
 				if (typeof arg !== "string" && arg.elements?.some(value => glob.some(matches => matches(value) || matches(path.normalize(value.replaceAll("\\", "/")))))) return true;
 				const prefix = typeof arg === "object" && arg.guidPrefix;

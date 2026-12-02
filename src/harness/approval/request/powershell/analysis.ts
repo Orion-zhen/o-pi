@@ -4,12 +4,14 @@ import type { ShellArgv } from "../../types.ts";
 import { wordValues } from "./commands.ts";
 import { inspectInvocation } from "./invocation.ts";
 import { callbacks, forEach, scoped, statementBlock, tryStatement, type Branch, type Evaluation, type Execution } from "./control.ts";
-import { fileRead } from "./file-read.ts";
+import { fileReadCommands } from "./file-read.ts";
+import { temporaryFileDirectory, temporaryFileMutation, temporaryFileTarget } from "./temp-file.ts";
 import { bindFunction, collectFunctions, declareFunction } from "./functions.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis } from "./locations.ts";
 import { assign, fork, invalidate, merge, variable, type Binding, type Flow, type Scalar } from "./flow.ts";
 import { INPUT_LIMIT, pushUnit, writeRedirect, type AnalysisState, type ScriptInput } from "./units.ts";
-import { conditionValue, dataMethod, loopValues, scalar, unwrap } from "./values.ts";
+import { conditionValue, loopValues, scalar, unwrap } from "./values.ts";
+import { dataTypes } from "./data.ts";
 
 interface CommandResult { commands: ShellArgv[]; output: Binding | undefined }
 
@@ -17,6 +19,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 	const { pipelines, pending, env } = state;
 	const { code: source } = input;
 	const { check } = tree;
+	const { dataType, member } = dataTypes(tree);
 	const active = new Set<number>();
 	const entryCwd = input.flow.positions[0]?.[0];
 	const processCwd = input.depth === 0 && typeof entryCwd === "string" ? entryCwd : undefined;
@@ -151,14 +154,42 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		return head;
 	}
 
-	function* inspectRead(expr: SyntaxNode, branch: Branch, depth: number): Evaluation<ReturnType<typeof fileRead>> {
-		const read = fileRead(expr, branch.flow, env, processCwd);
-		if (read) {
-			pushUnit(state, { action: "execute", target: { kind: "command", value: expr.text }, commands: read.commands, remember: false });
-			yield* embedded(read.operand, branch, depth + 1);
-			yield ["error", branch.flow];
+	function* inspectMethod(expr: SyntaxNode, branch: Branch, depth: number): Evaluation<CommandResult | undefined> {
+		while (expr.type === "parenthesized_expression" && expr.childCount === 3 && expr.firstNamedChild) {
+			guard(++depth); expr = unwrap(expr.firstNamedChild);
 		}
-		return read;
+		if (expr.type !== "invokation_expression") return;
+		const call = member(expr, branch.flow);
+		if (call?.kind === "create") {
+			const commands: ShellArgv[] = [["mktemp"]];
+			const directory = temporaryFileDirectory(branch.flow, env);
+			if (directory) pushUnit(state, { action: "write_file", target: temporaryFileTarget(directory), commands, remember: false,
+				...(!input.depth && input.code === state.display && { source: expr.text }) });
+			else pushUnit(state, { action: "execute", target: { kind: "command", value: expr.text }, commands, remember: false,
+				analysisFact: "shell.run-opaque-input", analysisNote: describe("Unresolved temporary directory", expr.startIndex, expr.endIndex) });
+			yield ["error", branch.flow];
+			return { commands, output: { type: call.type, values: [undefined], ...(directory && { tempFileDirectory: directory }) } };
+		}
+		if (call?.kind === "read") {
+			const commands = fileReadCommands(call.operand, call.type === "string", branch.flow, env, processCwd);
+			pushUnit(state, { action: "execute", target: { kind: "command", value: expr.text }, commands, remember: false });
+			if (branch.flow.uncertain === "bindings") opaque(expr, "Uncertain method binding");
+			yield* embedded(call.operand, branch, depth + 1);
+			yield ["error", branch.flow];
+			return { commands, output: { type: call.type, values: [undefined] } };
+		}
+		const mutation = call?.kind === "mutation" && temporaryFileMutation(call, expr.text, branch.flow, env, dataType);
+		if (mutation) {
+			pushUnit(state, { ...mutation, remember: false, ...(!input.depth && { effect_scope: "temporary" }),
+				...(!input.depth && input.code === state.display && { source: expr.text }) });
+			for (const arg of call.args) yield* embedded(arg, branch, depth + 1);
+			yield ["error", branch.flow];
+			return { commands: mutation.commands, output: undefined };
+		}
+		if (call?.kind !== "data") { opaque(expr, "Uninspected method call"); invalidate(branch.flow); }
+		yield ["error", branch.flow];
+		for (const child of expr.namedChildren) yield* embedded(child, branch, depth + 1);
+		return { commands: [], output: call?.type ? { type: call.type, values: [undefined] } : undefined };
 	}
 
 	function* pipelineChain(node: SyntaxNode, branch: Branch, depth: number): Evaluation<ShellArgv[]> {
@@ -172,8 +203,8 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 			} else {
 				const expr = unwrap(child);
 				const group = expr.type === "parenthesized_expression" ? expr.firstNamedChild : null;
-				const read = yield* inspectRead(expr, branch, depth);
-				if (read) stages.push(read.commands);
+				const method = yield* inspectMethod(expr, branch, depth);
+				if (method) stages.push(method.commands);
 				else if (group?.type === "pipeline") stages.push(yield* pipeline(group, branch, depth + 1));
 				else {
 					yield* visit(child, branch, depth + 1);
@@ -197,12 +228,14 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 			if (key && op?.text === "=" && right) {
 				yield ["error", flow];
 				const rhs = unwrap(right);
-				let binding;
-				if (rhs.type === "command") {
-					const result = yield* command(rhs, branch, depth + 1, false);
-					binding = result.output;
-				} else binding = (yield* inspectRead(rhs, branch, depth))?.output ?? scalar(rhs, flow, env);
-				if (!binding && rhs.type !== "command") yield* visit(right, branch, depth + 1);
+				const result = rhs.type === "command" ? yield* command(rhs, branch, depth + 1, false) : yield* inspectMethod(rhs, branch, depth);
+				let binding = result?.output;
+				if (!result) {
+					binding = scalar(rhs, flow, env);
+					const type = (!binding || binding.type === "unknown") && dataType(rhs, flow);
+					if (!binding) yield* visit(right, branch, depth + 1);
+					if (type) binding = { values: binding?.values ?? [undefined], type };
+				}
 				assign(branch.flow, key, binding ?? { values: [undefined], type: "unknown" }); branch.flow.independent = false;
 				return branch.flow;
 			}
@@ -255,10 +288,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 			}
 			case "program": case "statement_list": case "statement_block": case "else_clause": case "script_block_body": case "script_block": case "redirections":
 				return yield* visitChildren(node, branch, depth);
-			case "invokation_expression":
-				if (yield* inspectRead(node, branch, depth)) return branch.flow;
-				if (!dataMethod(node, flow)) { opaque(node, "Uninspected method call"); invalidate(flow); }
-				break;
+			case "invokation_expression": yield* inspectMethod(node, branch, depth); return branch.flow;
 			case "verbatim_command_argument": case "stop_parsing": opaque(node, "Verbatim command input"); break;
 			case "assignment_expression": invalidate(flow); break;
 		}

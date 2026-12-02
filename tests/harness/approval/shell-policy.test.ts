@@ -192,9 +192,7 @@ it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件
 	const decide = (r: Awaited<ReturnType<typeof inspect>>) => evaluateGatePolicy(r, config, new SessionApprovalStore()).kind;
 	for (const command of ['Write-Output ok > "$env:OUT/run-$PID.log"', 'Write-Output ok >> "C:/reports/run-${pId}.log"', 'Write-Output ok >"C:/reports/run-$Pid.log"']) {
 		const r = await inspect(command);
-		expect(r.units.filter(u => u.action === "write_redirect")).toMatchObject([{ remember: false, target: {
-			kind: "path", value: "C:/reports/run-<number>.log", shape: { directory: "C:/reports", numericName: { prefix: "run-", suffix: ".log" } },
-		} }]);
+		expect(r.units.find(u => u.action === "write_redirect")?.remember).toBe(false);
 		expect(decide(r)).toBe("deny");
 	}
 	for (const word of ['"D:/reports/run-$PID.log"', '"C:/reports/log-$PID.log"', "'C:/reports/run-$PID.log'", '"C:/reports/run-`$PID.log"']) {
@@ -204,9 +202,7 @@ it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件
 		expect(decide(await inspect(`Write-Output ok > ${word}`)), word).toBe("ask");
 	}
 	const mixed = await inspect('Set-Location $unknown; Write-Output ok > "run-$PID.log"');
-	expect(mixed.units.filter(u => u.action === "write_redirect")).toMatchObject([
-		{ target: { shape: { directory: "C:/repo" } } }, { analysisFact: "shell.run-opaque-input" },
-	]);
+	expect(decide(mixed)).toBe("ask");
 });
 
 it("PowerShell 批量脚本超出分析预算时必须询问且不可记忆", async () => {

@@ -131,17 +131,56 @@ export function matchesExactPath(value: string, patterns: PathGlob[]): boolean {
 	return patterns.some(glob => matchPathGlob(glob)(glob.directory === undefined && glob.flavor === "win32" ? value.replaceAll("\\", "/") : value));
 }
 
-function matchesGeneratedFile({ directory: parent, numericName }: GeneratedFile, { directory, pattern, flavor }: PathGlob): boolean {
+export function matchesGeneratedFileValue(file: GeneratedFile, value: string, windows: boolean): boolean {
+	const paths = windows ? path.win32 : path.posix;
+	if (!isFullyQualifiedPath(value, paths) || paths.relative(file.directory, paths.dirname(value)) !== "") return false;
+	return matchesGeneratedName(file.name, paths.basename(value), paths);
+}
+
+function matchesGeneratedName(shape: GeneratedFile["name"], name: string, paths: typeof path.posix): boolean {
+	if (shape === "temporary") return /^[^.]+\.tmp$/u.test(fold(name, paths));
+	return !shape || matchesNumericName(name, shape, paths);
+}
+
+export function matchesGeneratedFile({ directory: parent, name }: GeneratedFile, { directory, pattern, flavor }: PathGlob): boolean {
 	const paths = path[flavor];
-	if (directory === undefined) return mayMatchChild(pattern, parent, numericName, paths);
+	const child = (dir: string) => name === "temporary" ? mayMatchTemporaryFile(pattern, dir, paths) : mayMatchChild(pattern, dir, name, paths);
+	if (directory === undefined) return child(parent);
 	const relative = withinDirectory(directory, parent, paths);
-	if (relative !== undefined) return pattern !== "/" && mayMatchChild(pattern, relative, numericName, paths);
+	if (relative !== undefined) return pattern !== "/" && child(relative);
 	// 文件名未知，但父目录已知。在变量目录外，唯一可能命中的子项是变量目录本身。
 	return paths.relative(directory, parent) === ".." && picomatch(pattern, globOptions)("/")
-		&& (!numericName || matchesNumericName(paths.basename(directory), numericName, paths));
+		&& matchesGeneratedName(name, paths.basename(directory), paths);
 }
 
 const fold = (value: string, paths: typeof path.posix) => paths.sep === "\\" ? value.toLowerCase() : value;
+
+// GetTempFileName 的随机主名不含点。只用必需的字面片段排除模式，不用展示名代替文件名。
+function mayMatchTemporaryFile(pattern: string, directory: string, paths: typeof path.posix): boolean {
+	const suffix = ".tmp";
+	const options = { ...globOptions, windows: paths.sep === "\\" };
+	if (options.windows) pattern = pattern.replaceAll("\\", "/");
+	while (pattern.endsWith("/**")) {
+		if (picomatch(pattern, options)(directory)) return true;
+		pattern = pattern.slice(0, -3);
+	}
+	if (pattern === "**") return true;
+	const slash = pattern.lastIndexOf("/"), name = pattern.slice(slash + 1);
+	const parent = pattern.slice(0, slash) || "/";
+	if (!/^[\p{L}\p{M}\p{N}\w. :/*?-]+$/u.test(parent)) return true;
+	if (slash < 0 || !picomatch(parent, options)(directory)) return false;
+	if (/^[\p{L}\p{M}\p{N}\w. -]+$/u.test(name)) return matchesGeneratedName("temporary", name, paths);
+	// extglob 之前的普通前缀是必需的，如 *.env.!(example|sample) 至少包含 .env.。
+	const head = name.split(/[!@+*?]\(/u, 1)[0] ?? "";
+	if (!/^[\p{L}\p{M}\p{N}\w. *?-]*$/u.test(head)) return true;
+	for (const part of fold(head, paths).split(/[*?]/u)) {
+		const dot = part.indexOf(".");
+		if (dot >= 0 && !suffix.startsWith(part.slice(dot))) return false;
+	}
+	if (head !== name) return true;
+	const tail = fold(name.split(/[*?]/u).at(-1) ?? "", paths);
+	return tail.endsWith(suffix) || /[*?]/u.test(name) && suffix.endsWith(tail);
+}
 
 function matchesNumericName(name: string, numeric: NumericFileName, paths: typeof path.posix): boolean {
 	const value = fold(name, paths), prefix = fold(numeric.prefix, paths), suffix = fold(numeric.suffix, paths);

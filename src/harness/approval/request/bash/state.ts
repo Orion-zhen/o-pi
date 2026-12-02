@@ -107,7 +107,7 @@ function numericPathCandidate(input: ResolvedShellValue, cwd: ResolvedShellValue
 	if (prefix === undefined || suffix === undefined || extra !== undefined) return undefined;
 	return {
 		value: target.value.replace(NUMERIC_FIELD, "<number>"),
-		generated: { directory: rulePath(context.pathApi.dirname(target.value), context.pathApi), numericName: { prefix, suffix } },
+		generated: { directory: rulePath(context.pathApi.dirname(target.value), context.pathApi), name: { prefix, suffix } },
 		temporary: target.temporary,
 	};
 }

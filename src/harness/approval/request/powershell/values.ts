@@ -1,6 +1,6 @@
 import { staticPowerShellWord } from "../../../syntax-tree/powershell.ts";
 import type { SyntaxNode } from "../../../syntax-tree/types.ts";
-import { choices, lookup, variable, variableType, type Binding, type Environment, type Flow } from "./flow.ts";
+import { choices, lookup, temporaryFileVariable, variable, variableType, type Binding, type Environment, type Flow } from "./flow.ts";
 import { expandedString, MAX_STRING_LENGTH } from "./interpolation.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis } from "./locations.ts";
 
@@ -16,27 +16,8 @@ export function unwrap(node: SyntaxNode): SyntaxNode {
 	return node;
 }
 
-function quotedString(node: SyntaxNode): boolean {
+export function quotedString(node: SyntaxNode): boolean {
 	return ["verbatim_string_characters", "expandable_string_literal", "verbatim_here_string_characters", "expandable_here_string_literal"].includes(node.type);
-}
-
-function createsGuid(node: SyntaxNode): boolean {
-	if (node.type !== "invokation_expression") return false;
-	const [type, op, member, args] = node.children;
-	return type?.type === "type_literal" && /^\[(?:system\.)?guid\]$/iu.test(type.text) && op?.text === "::"
-		&& member?.text.toLowerCase() === "newguid" && args?.namedChildCount === 0;
-}
-
-/** 只判断方法本身。接收方和参数仍按表达式检查，不推断方法的返回值。 */
-export function dataMethod(node: SyntaxNode, flow: Flow): boolean {
-	if (flow.uncertain === "bindings") return false;
-	if (createsGuid(node)) return true;
-	const [receiver, op, member] = node.children;
-	if (!receiver || op?.text !== "." || member?.firstNamedChild?.type !== "simple_name") return false;
-	const value = unwrap(receiver.type === "parenthesized_expression" && receiver.firstNamedChild ? receiver.firstNamedChild : receiver);
-	// Where 和 ForEach 能执行回调，不按字符串方法处理。
-	if (quotedString(value)) return !/^(?:where|foreach)$/iu.test(member.text);
-	return member.text.toLowerCase() === "tostring" && createsGuid(value);
 }
 
 function stringAtom(node: SyntaxNode, flow: Flow): boolean {
@@ -68,6 +49,10 @@ export function scalar(expression: SyntaxNode, flow: Flow, env: Environment, dep
 	if (node.type === "additive_expression" || node.type === "additive_argument_expression") return concatenate(node, flow, env, depth);
 	if (node.type === "parenthesized_expression" && node.childCount === 3 && node.firstNamedChild) {
 		return scalar(node.firstNamedChild, flow, env, depth + 1);
+	}
+	if (node.type === "variable" || node.type === "braced_variable" || node.type === "expandable_string_literal") {
+		const file = temporaryFileVariable(node.text, flow);
+		if (file) return file;
 	}
 	const literal = staticPowerShellWord(node);
 	if (literal !== undefined) return { values: [literal], type: stringAtom(node, flow) ? "string" : "unknown" };

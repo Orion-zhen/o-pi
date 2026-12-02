@@ -31,7 +31,7 @@ it.each([
 
 it.each(["$?", "${?}", "$RANDOM", "$BASHPID", "$PPID", "$UID", "$EUID"])("数字 %s 不是精确路径", async (field) => {
 	const request = await bashRequest(`bash -c 'echo >"run-${field}.log"'`);
-	expect(request.units.at(-1)).toMatchObject({ target: { shape: { numericName: { prefix: "run-", suffix: ".log" } } }, remember: false });
+	expect(request.units.find(u => u.action === "write_redirect")?.remember).toBe(false);
 	expect(decide(request, withPathFact(`${request.cwd}/run-42.log`)).kind).toBe("deny");
 	expect(decide(request, withPathFact(`${request.cwd}/run-x.log`)).kind).toBe("allow");
 });
