@@ -15,9 +15,15 @@ TUI 使用浮层，GUI 使用用量面板，RPC 通过通知返回文本。
 | Codex `openai-codex` | OAuth 套餐窗口与累积重置额度 |
 | Kimi Code `kimi-coding` | OAuth 套餐窗口 |
 | Grok `xai` | OAuth 套餐窗口 |
+| MiniMax `minimax`（国际站）、`minimax-cn`（国内站） | M Plan 订阅 Key 对应的周额度和适用的 5 小时额度 |
+| OpenCode Go `opencode-go` | Go 订阅覆盖的 API Key 对应的 5 小时、周和月额度 |
 | DeepSeek `deepseek` | API key 对应的官方余额 |
 
 凭据通过 SDK `getProviderAuth()` 获取，未配置项隐藏。DeepSeek 可使用 `DEEPSEEK_API_KEY`，金额保留原币种与精度。
+
+MiniMax [国际站](https://platform.minimax.io/docs/m-plan/faq)使用 `MINIMAX_API_KEY`，[国内站](https://platform.minimax.cn/docs/m-plan/faq)使用 `MINIMAX_CN_API_KEY`。请配置对应站点的订阅 Key，不能使用按量付费 Key。Scale 不设 5 小时限额，只展示周额度。
+
+[OpenCode Go](https://opencode.ai/docs/console/go/#usage) 可使用 `OPENCODE_API_KEY`。套餐进度条统一显示剩余百分比：MiniMax 直接使用接口返回的剩余比例，OpenCode Go 用 100% 减去接口返回的已用比例。若返回 HTTP 403，请检查该 Key 所属的工作区和成员是否有 Go 订阅权益。
 
 Codex 直接使用 Pi OAuth 请求。重置卡详情查询失败时仍展示额度窗口和主接口提供的可用数量。到期时间缺失或为 `null` 表示未设到期时间。到期时间无效的卡片不展示，也不影响服务商报告的可用数量。
 

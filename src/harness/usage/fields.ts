@@ -36,17 +36,14 @@ export function requiredPositiveNumber(value: unknown): number {
 	return number;
 }
 
-export function clampPercent(value: number): number {
-	return Math.max(0, Math.min(100, value));
+export function requiredNumber(value: unknown): number {
+	return optionalNumber(value) ?? invalidResponse();
 }
 
-export function optionalPercent(value: unknown): number | undefined {
-	const number = optionalNumber(value);
-	return number === undefined ? undefined : clampPercent(number);
-}
-
-export function requiredPercent(value: unknown): number {
-	return optionalPercent(value) ?? invalidResponse();
+export function epochDate(milliseconds: number): Date {
+	const date = new Date(milliseconds);
+	if (!Number.isFinite(date.getTime())) invalidResponse();
+	return date;
 }
 
 export function optionalDate(value: unknown): Date | undefined {

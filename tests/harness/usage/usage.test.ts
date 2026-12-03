@@ -1,5 +1,6 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, expect, it, vi } from "vitest";
+import { UsageService } from "../../../src/harness/usage/service.ts";
 import { presentation } from "../../../src/tui/extensions.ts";
 import { renderReport } from "../../helpers/tui-dialog.ts";
 import { codexAuth, usageCommand, usageContext } from "./fixtures.ts";
@@ -50,6 +51,30 @@ it.each([100, 42])("/usage 在 %i 列终端展示已登录服务商的额度与�
 		[codex, { "ChatGPT-Account-Id": "account-123", Authorization: `Bearer ${codexAuth.auth.apiKey}` }],
 		[kimi, { Authorization: "Bearer kimi-token" }], [grok, { "X-XAI-Token-Auth": "xai-grok-cli" }],
 	] as const) expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ headers: expect.objectContaining(headers) }));
+});
+
+it("Kimi 次数换算区分零用量与未知上限，保留独立重置时间", async () => {
+	const resetTime = "2026-12-05T13:00:00+08:00";
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+		limits: [{ window: { timeUnit: "TIME_UNIT_MINUTE", duration: 300 }, detail: { used: "0", limit: "4", resetTime } }],
+		usage: { used: "1", limit: "0" },
+	}));
+	const ctx = usageContext({ "kimi-coding": { source: "OAuth", auth: { headers: { Authorization: "Bearer kimi-token" } } } });
+	const { providers } = await new UsageService().load(ctx, false);
+	expect(providers).toMatchObject([{ id: "kimi-coding", windows: [
+		{ label: "Session (5h)", usedPercent: 0, resetsAt: "2026-12-05T05:00:00.000Z" },
+		{ label: "Week", usedPercent: undefined, resetsAt: undefined },
+	] }]);
+});
+
+it("Codex 未返回档位时仍展示额度，不补写套餐名", async () => {
+	const payload = { rate_limit: { primary_window: { used_percent: 20, limit_window_seconds: 18_000, reset_at: 1_785_153_600 } } };
+	vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(url === codex ? payload : responses[credits]));
+	const notify = vi.fn<(message: string, type: string) => void>();
+	await usageCommand()("", { ...usageContext({ "openai-codex": codexAuth }), mode: "rpc", ui: { notify } });
+	const report = notify.mock.calls[0]?.[0];
+	expect(report).toMatch(/^Codex$/m);
+	expect(report).toContain("80% remaining");
 });
 
 it("RPC 通知隔离服务商错误；补充接口不可用时仍显示主接口的额度", async () => {

@@ -1,4 +1,4 @@
-export type UsageProviderId = "anthropic" | "openai-codex" | "kimi-coding" | "xai" | "deepseek";
+export type UsageProviderId = "anthropic" | "openai-codex" | "kimi-coding" | "xai" | "minimax" | "minimax-cn" | "opencode-go" | "deepseek";
 
 export interface UsageWindow {
 	label: string;

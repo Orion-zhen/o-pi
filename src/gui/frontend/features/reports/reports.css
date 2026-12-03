@@ -14,7 +14,7 @@
 .report-metric dd { color: var(--report-color, var(--foreground)); font-size: 1.75em; line-height: 1.2; font-weight: 600; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .report-metric small { color: var(--muted-foreground); font-size: var(--text-caption); }
 .report-section { min-inline-size: 0; background: var(--surface); border: 0.0625em solid var(--border); border-radius: var(--radius-lg); overflow: clip; }
-.report-section > h3, .report-section > .disclosure-trigger { padding: var(--space-4) var(--space-5); font-weight: 550; }
+.report-section > :is(h3, .usage-provider-header, .disclosure-trigger) { padding: var(--space-4) var(--space-5); font-weight: 550; }
 .report-section > .disclosure-trigger { inline-size: 100%; }
 .report-section > .disclosure-trigger:hover { background: var(--accent); }
 .report-section-body { display: flex; flex-direction: column; gap: var(--space-4); padding: 0 var(--space-5) var(--space-5); }
@@ -33,6 +33,8 @@
 .report-facts dd { min-inline-size: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .report-empty { padding-block: 0.75em; color: var(--muted-foreground); line-height: 1.65; }
 .report-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5em; overflow-wrap: anywhere; }
+.usage-provider-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
+.usage-provider-subtitle { color: var(--muted-foreground); font-size: var(--text-small); font-weight: 400; }
 .usage-report-footer { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
 .usage-report-footer .report-stamp { min-inline-size: 0; }
 .usage-balance { display: flex; flex-direction: column; gap: 0.75em; min-inline-size: 0; }

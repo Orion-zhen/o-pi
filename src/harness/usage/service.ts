@@ -1,6 +1,6 @@
 import type { UsageContext } from "./auth.ts";
 import { collectUsageSnapshot } from "./client.ts";
-import { consumeCodexResetCredit } from "./codex.ts";
+import { consumeCodexResetCredit } from "./providers/codex.ts";
 import { UsageRequestError, type UsageResetRequest, type UsageResetOutcome, type UsageSnapshot } from "./types.ts";
 
 const CACHE_TTL_MS = 60_000;
