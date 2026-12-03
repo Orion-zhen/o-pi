@@ -1,18 +1,29 @@
-import { isRecord } from "../config/values.ts";
-import { getUsageHeaders, type UsageContext } from "./auth.ts";
-import { displayString, invalidResponse, MAX_LABEL_LENGTH, optionalRecord, providerItems, requiredPercent, requiredPositiveNumber, requireRecord, windowLabel } from "./fields.ts";
-import { requestJson, requestOptionalJson, type JsonRequestContext } from "./request.ts";
-import { UsageRequestError, type PlanUsage, type UsageDetail, type UsageResetCredit, type UsageResetCredits, type UsageResetOutcome, type UsageResetRequest, type UsageWindow } from "./types.ts";
+import { isRecord } from "../../config/values.ts";
+import { getUsageHeaders, type UsageContext } from "../auth.ts";
+import { displayString, epochDate, invalidResponse, MAX_LABEL_LENGTH, optionalRecord, providerItems, requiredNumber, requiredPositiveNumber, requireRecord, windowLabel } from "../fields.ts";
+import { requestJson } from "../request.ts";
+import { UsageRequestError, type PlanUsage, type UsageDetail, type UsageResetCredit, type UsageResetCredits, type UsageResetOutcome, type UsageResetRequest, type UsageWindow } from "../types.ts";
+import { planUsage, usageWindow } from "../windows.ts";
 
-const USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
-const CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
+export const codex = {
+	id: "openai-codex", name: "Codex", auth: "oauth", url: "https://chatgpt.com/backend-api/wham/usage",
+	supplementUrl: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", parse: parseUsage,
+	extraHeaders: (token: string) => ({ "ChatGPT-Account-Id": accountId(token) }),
+} as const;
 const MAX_RESET_CREDITS = 50;
 
-export async function fetchCodexUsage(context: JsonRequestContext): Promise<PlanUsage & { resetCredits: UsageResetCredits | undefined }> {
-	const [usage, reset] = await Promise.all([
-		requestJson(USAGE_URL, context),
-		requestOptionalJson(CREDITS_URL, context),
-	]);
+function accountId(token: string): string {
+	const parts = token.split(".");
+	const payloadPart = parts[1];
+	if (parts.length !== 3 || payloadPart === undefined) throw new UsageRequestError("auth");
+	const payload: unknown = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8"));
+	const auth = isRecord(payload) ? payload["https://api.openai.com/auth"] : undefined;
+	const id = isRecord(auth) ? auth.chatgpt_account_id : undefined;
+	if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(id)) throw new UsageRequestError("auth");
+	return id;
+}
+
+function parseUsage(usage: Record<string, unknown>, reset: Record<string, unknown> | undefined): PlanUsage & { resetCredits: UsageResetCredits | undefined } {
 	const windows = rateLimitWindows(usage.rate_limit, "Plan quota");
 	for (const value of providerItems(usage.additional_rate_limits)) {
 		const entry = requireRecord(value);
@@ -29,10 +40,9 @@ export async function fetchCodexUsage(context: JsonRequestContext): Promise<Plan
 	}
 	const summary = optionalRecord(usage.rate_limit_reset_credits);
 	const summaryCount = summary === undefined ? undefined : safeCount(summary.available_count) ?? invalidResponse();
-	return {
-		kind: "plan", plan: displayString(usage.plan_type, MAX_LABEL_LENGTH) ?? invalidResponse(),
-		windows, details, resetCredits: parseResetCredits(reset, summaryCount),
-	};
+	const plan = displayString(usage.plan_type, MAX_LABEL_LENGTH);
+	if (!plan && !windows.length && !details.length && !summary) invalidResponse();
+	return { ...planUsage(windows, details, plan), resetCredits: parseResetCredits(reset, summaryCount) };
 }
 
 function rateLimitWindows(value: unknown, sectionLabel: string): UsageWindow[] {
@@ -43,15 +53,9 @@ function rateLimitWindows(value: unknown, sectionLabel: string): UsageWindow[] {
 		const window = optionalRecord(raw);
 		if (!window) continue;
 		const minutes = requiredPositiveNumber(window.limit_window_seconds) / 60;
-		if (typeof window.reset_at !== "number") invalidResponse();
-		const reset = new Date(window.reset_at * 1000);
-		if (!Number.isFinite(reset.getTime())) invalidResponse();
-		windows.push({
-			label: windowLabel(minutes), sectionLabel,
-			windowDurationMins: minutes,
-			usedPercent: requiredPercent(window.used_percent),
-			resetsAt: reset.toISOString(),
-		});
+		const reset = epochDate(requiredNumber(window.reset_at) * 1000);
+		const meter = { usedPercent: requiredNumber(window.used_percent) };
+		windows.push({ ...usageWindow(windowLabel(minutes), minutes, meter, reset), sectionLabel });
 	}
 	return windows;
 }
@@ -92,9 +96,9 @@ function safeDateString(value: unknown): string | undefined {
 }
 
 export async function consumeCodexResetCredit(context: UsageContext, request: UsageResetRequest): Promise<UsageResetOutcome> {
-	const headers = await getUsageHeaders(context, "openai-codex");
+	const headers = await getUsageHeaders(context, codex);
 	if (headers === undefined) throw new UsageRequestError("auth");
-	const { code } = await requestJson(`${CREDITS_URL}/consume`, { headers, signal: context.signal }, {
+	const { code } = await requestJson(`${codex.supplementUrl}/consume`, { headers, signal: context.signal }, {
 		body: { credit_id: request.creditId, redeem_request_id: request.requestId },
 	});
 	if (code !== "reset" && code !== "nothing_to_reset" && code !== "no_credit" && code !== "already_redeemed") invalidResponse();

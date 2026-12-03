@@ -32,10 +32,21 @@ describe("报告数据呈现", () => {
 	it("套餐显示剩余额度，区分耗尽、未知窗口和查询失败", () => {
 		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: usageReport }));
 		expect(doc.querySelector('[aria-label="5 小时"]')?.getAttribute("value")).toBe("65");
+		expect(doc.querySelector('[aria-label="Codex"] header')?.textContent).toBe("CodexPro");
 		expect(doc.querySelector('[aria-label="Codex"] meter')?.getAttribute("value")).toBe("0");
 		expect(doc.querySelector('[aria-label="额外额度"]')).toBeNull();
 		expect(doc.querySelector('[aria-label="Kimi"] [role="alert"]')?.textContent).toBe("查询超时，请稍后重试。");
 		expect(doc.querySelectorAll(".reset-credits li")).toHaveLength(3);
+	});
+
+	it("未提供套餐名称时标题只显示服务商，保留额度窗口", () => {
+		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: { ...usageReport, providers: [{
+			id: "opencode-go", name: "OpenCode Go", kind: "plan", plan: undefined, details: [],
+			windows: [{ label: "Week", usedPercent: 30, windowDurationMins: 10080, resetsAt: undefined }],
+		}] } }));
+		const card = doc.querySelector('[aria-label="OpenCode Go"]');
+		expect(card?.querySelector("header")?.textContent).toBe("OpenCode Go");
+		expect(card?.querySelector("meter")?.getAttribute("value")).toBe("70");
 	});
 
 	it("重置卡缺少 ID 时只展示，已过期或已消费时禁用按钮", () => {
@@ -54,12 +65,10 @@ describe("报告数据呈现", () => {
 		expect(buttons.map((button) => button.hasAttribute("disabled"))).toEqual([false, true, true]);
 	});
 
-	it("DeepSeek 显示连接状态、原始余额和分项，不显示套餐进度", () => {
+	it("DeepSeek 显示原始余额和分项，不显示套餐进度", () => {
 		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: usageReport }));
 		const card = doc.querySelector('[aria-label="DeepSeek"]');
-		expect(card?.querySelector("h3")?.textContent).toBe("DeepSeek");
-		expect(card?.querySelector('[data-tone="success"]')?.textContent).toBe("已连接");
-		expect(card?.textContent).toContain("API 余额");
+		expect(card?.querySelector("header")?.textContent).toBe("DeepSeekAPI 余额");
 		expect(Array.from(card?.querySelectorAll("dt") ?? [], (label) => [label.textContent, label.nextElementSibling?.textContent])).toEqual([
 			["可用余额", "CNY 12.3456"],
 			["充值余额", "CNY 10.0000"],
@@ -69,7 +78,7 @@ describe("报告数据呈现", () => {
 		expect(card?.textContent).not.toMatch(/套餐名称未提供|额度窗口/);
 	});
 
-	it("按返回币种显示多份余额，余额不足保留已连接状态", () => {
+	it("按返回币种显示多份余额，并提示余额不足", () => {
 		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: { ...usageReport, providers: [{
 			id: "deepseek", name: "DeepSeek", kind: "balance", isAvailable: false, balances: [
 				{ currency: "CNY", total: "0.00", granted: "0.00", toppedUp: "0.00" },
@@ -77,7 +86,6 @@ describe("报告数据呈现", () => {
 			],
 		}] } }));
 		expect(Array.from(doc.querySelectorAll(".report-metric dd"), (element) => element.textContent)).toEqual(["CNY 0.00", "USD -0.00001"]);
-		expect(doc.querySelector('.report-badge[data-tone="success"]')?.textContent).toBe("已连接");
 		expect(doc.querySelector('[role="status"]')?.textContent).toBe("余额不足，暂不可调用 API");
 	});
 

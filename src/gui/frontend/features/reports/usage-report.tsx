@@ -5,7 +5,7 @@ import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
 import type { GuiUsageResetResult } from "../../../shared/protocol/actions.ts";
 import type { BalanceUsage, PlanUsage, ProviderUsage, UsageProviderError, UsageResetOutcome, UsageSnapshot } from "../../../../harness/usage/types.ts";
-import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp, Section } from "./shared.tsx";
+import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp } from "./shared.tsx";
 import { ResetCredits, type ResetCreditAction } from "./reset-credits.tsx";
 
 function errorText(error: UsageProviderError): string {
@@ -75,18 +75,24 @@ export function UsageReport({ value, onRefresh, onUse, disabled }: {
 }
 
 function ProviderCard({ provider, timeZone, generatedAt, resetAction }: { provider: ProviderUsage; timeZone: string; generatedAt: string; resetAction: ResetCreditAction }) {
-	return <Section title={provider.name}>
-		{provider.kind === "error" ? <Feedback compact message={errorText(provider.error)} tone="error" />
-			: provider.kind === "balance" ? <ApiBalance value={provider} /> : <>
-				<PlanDetails value={provider} timeZone={timeZone} />
-				{provider.resetCredits !== undefined && <ResetCredits value={provider.resetCredits} timeZone={timeZone} generatedAt={generatedAt} action={resetAction} />}
-			</>}
-	</Section>;
+	const subtitle = provider.kind === "plan" ? provider.plan : provider.kind === "balance" ? "API 余额" : undefined;
+	return <section className="report-section" aria-label={provider.name}>
+		<header className="usage-provider-header">
+			<h3>{provider.name}</h3>
+			{subtitle && <span className="usage-provider-subtitle">{subtitle}</span>}
+		</header>
+		<div className="report-section-body">
+			{provider.kind === "error" ? <Feedback compact message={errorText(provider.error)} tone="error" />
+				: provider.kind === "balance" ? <ApiBalance value={provider} /> : <>
+					<PlanDetails value={provider} timeZone={timeZone} />
+					{provider.resetCredits !== undefined && <ResetCredits value={provider.resetCredits} timeZone={timeZone} generatedAt={generatedAt} action={resetAction} />}
+				</>}
+		</div>
+	</section>;
 }
 
 function PlanDetails({ value, timeZone }: { value: PlanUsage; timeZone: string }) {
 	return <>
-		<div className="report-inline"><span className="report-badge" data-tone="success">已连接</span><strong>{value.plan ?? "套餐名称未提供"}</strong></div>
 		{value.windows.length === 0 ? <Empty>服务商暂未提供额度窗口。</Empty> : <div className="report-bars">{value.windows.map((window, index) => {
 			const remaining = window.usedPercent === undefined ? undefined : 100 - window.usedPercent;
 			return <div className="report-usage-window" key={index}>
@@ -103,7 +109,6 @@ function PlanDetails({ value, timeZone }: { value: PlanUsage; timeZone: string }
 
 function ApiBalance({ value }: { value: BalanceUsage }) {
 	return <>
-		<div className="report-inline"><span className="report-badge" data-tone="success">已连接</span><strong>API 余额</strong></div>
 		{value.balances.length === 0 ? <Empty>服务商未提供余额明细。</Empty> : value.balances.map((balance, index) => <div className="usage-balance" key={index}>
 			<Metrics items={[{ label: "可用余额", value: `${balance.currency} ${balance.total}` }]} />
 			<div className="usage-balance-details">

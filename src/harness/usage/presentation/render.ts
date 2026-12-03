@@ -68,7 +68,7 @@ function renderProvider(
 		return joinBlocks(blocks);
 	}
 
-	const heading = `${provider.name} · ${provider.plan ?? "plan unknown"}`;
+	const heading = provider.plan ? `${provider.name} · ${provider.plan}` : provider.name;
 	const blocks: string[][] = [[formatHeading(heading)]];
 	if (provider.windows.length === 0) blocks.push(["Usage window information unavailable."]);
 	else blocks.push(...renderWindowBlocks(provider.windows, snapshot));
