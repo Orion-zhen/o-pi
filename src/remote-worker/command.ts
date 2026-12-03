@@ -1,4 +1,4 @@
-import { getShellConfig } from "../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
 import { createLocalBashOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js";
 import { createLocalPowerShellOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/powershell.js";
 import { spawn } from "node:child_process";
@@ -11,15 +11,21 @@ import { stopProcessGroup } from "./process-group.ts";
 import type { ModelShellRequest } from "../harness/remote-workspaces/protocol.ts";
 import type { Reply } from "./reply.ts";
 
+function spawnBash(executable: string | undefined, script: string, cwd: string) {
+	const { shell, args, commandTransport } = getShellConfig(executable);
+	const options = { cwd, detached: process.platform !== "win32", windowsHide: true };
+	switch (commandTransport) {
+		case "stdin": return spawn(shell, args, { ...options, stdio: "pipe" });
+		case "env": return spawn(shell, args, { ...options, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, [SHELL_COMMAND_ENV_VAR]: script } });
+		default: return spawn(shell, [...args, script], { ...options, stdio: ["ignore", "pipe", "pipe"] });
+	}
+}
+
 /** 手动 Bash 等待每块输出写入连接，避免慢连接积压。 */
 export async function executeBash(executable: string | undefined, command: string, cwd: string, signal: AbortSignal,
 	output: (bytes: Buffer) => Promise<void>) {
-	const config = getShellConfig(executable);
 	const script = `exec 2>&1; ${command}`;
-	const options = { cwd, detached: process.platform !== "win32", windowsHide: true };
-	const child = config.commandTransport === "stdin"
-		? spawn(config.shell, config.args, { ...options, stdio: "pipe" })
-		: spawn(config.shell, [...config.args, script], { ...options, stdio: ["ignore", "pipe", "pipe"] });
+	const child = spawnBash(executable, script, cwd);
 	const stop = () => stopProcessGroup(child);
 	signal.addEventListener("abort", stop, { once: true });
 	const finished = new Promise<number | null>((resolve, reject) => {

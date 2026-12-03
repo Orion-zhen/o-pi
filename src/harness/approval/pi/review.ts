@@ -3,6 +3,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { compile, obj, oneOf, str } from "@earendil-works/pi-schema";
 import { approvalText, hasSensitiveEnvironment } from "../presentation.ts";
 import type { ReviewOpinion } from "../dialog-types.ts";
+import type { ModelUsage } from "../../stats/background-usage.ts";
 import type { ReviewPlan } from "../runtime/ai-review.ts";
 import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
 import { reviewContext, reviewPrompt } from "./review-context.ts";
@@ -26,7 +27,7 @@ function parseReview(response: AssistantMessage): ReviewOpinion {
 }
 
 export function prepareReview(ctx: ExtensionContext, config: ApprovalGateConfig["ai_review"], id: string, request: ApprovalRequest,
-	decision: Extract<ApprovalDecision, { kind: "ask" }>): ReviewPlan | undefined {
+	decision: Extract<ApprovalDecision, { kind: "ask" }>, recordUsage: (message: ModelUsage) => void): ReviewPlan | undefined {
 	if (!config.enabled) return;
 	if ("units" in request ? hasSensitiveEnvironment(request) : request.tool === "webfetch" && request.detail.redacted) return "unavailable";
 	return {
@@ -38,6 +39,8 @@ export function prepareReview(ctx: ExtensionContext, config: ApprovalGateConfig[
 			const content = reviewContext(ctx.sessionManager.getBranch(), id, config, request, decision);
 			const result = await ctx.modelRegistry.streamSimple(model, { systemPrompt: reviewPrompt, tools: [submit], messages: [{ role: "user", content, timestamp: Date.now() }] },
 				{ signal, maxRetries: 0, ...(reasoning === "off" ? {} : { reasoning }) }).result();
+			signal.throwIfAborted();
+			recordUsage(result);
 			return parseReview(result);
 		},
 	};

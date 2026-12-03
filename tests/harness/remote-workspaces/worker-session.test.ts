@@ -1,8 +1,12 @@
 import { spawn } from "node:child_process";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createServer, type Server } from "node:http";
+import { McpServerConnection, McpOAuthCredentialStore } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
+import { STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
+import { remoteMcp } from "../../../src/harness/remote-workspaces/client/mcp.ts";
+import { expect, it, onTestFinished } from "vitest";
 import { CONFIG_DEFINITIONS } from "../../../src/harness/config/loader.ts";
 import { openWorkerSession, type WorkerProcess } from "../../../src/harness/remote-workspaces/client/session.ts";
 import { RemoteFileTools } from "../../../src/harness/remote-workspaces/client/file-tools.ts";
@@ -38,6 +42,14 @@ it("取消尚未完成的握手时回收 worker", async () => {
 	controller.abort(new Error("cancelled startup"));
 	await expect(opening).rejects.toBe(controller.signal.reason);
 	expect(process.child.exitCode !== null || process.child.signalCode !== null).toBe(true);
+});
+
+it("手动 Bash 执行多行长命令并返回输出和退出码", async () => {
+	const { session } = await openWorkerSession(launch(), project.path);
+	try {
+		const script = `value='${"x".repeat(9000)}'\nprintf '%s' "\${#value}"\nexit 23`;
+		await expect(session.collect(["bash", script], 100)).resolves.toEqual({ value: 23, bytes: Buffer.from("9000") });
+	} finally { await session.dispose(); }
 });
 
 it.skipIf(process.platform === "win32")("登录 PATH 的首项目录不存在时仍可使用后续 Bash", async () => {
@@ -97,8 +109,8 @@ it("MCP 转发跨帧消息，服务报错后仍能使用工作区", async () => 
 		const ready = Promise.withResolvers<void>();
 		const sizes: number[] = [];
 		const opening = session.collect(["mcp", ["open", "connection", "fixture"]], 128 * 1024, undefined, bytes => {
-			if (bytes.length) sizes.push(JSON.parse(bytes.toString()).params.data.length);
-			else ready.resolve();
+			if (!bytes.length) ready.resolve();
+			else sizes.push(JSON.parse(bytes.toString()).params.data.length);
 		});
 		await Promise.race([ready.promise, opening]);
 		await session.request(["mcp", ["send", "connection", { jsonrpc: "2.0", method: "notifications/initialized" }]]);
@@ -106,6 +118,104 @@ it("MCP 转发跨帧消息，服务报错后仍能使用工作区", async () => 
 		expect(sizes).toEqual([64 * 1024, 42]);
 		await expect(session.request(["workspace-is-directory"])).resolves.toBe(true);
 	} finally { await session.dispose(); }
+});
+
+async function withProjectConnection(config: { url: string } | { command: string; args: string[] }, use: (connection: McpServerConnection) => Promise<void>) {
+	const root = project.path;
+	const projectFile = path.join(root, ".pi/mcp.json");
+	await mkdir(path.dirname(projectFile));
+	await writeFile(projectFile, JSON.stringify({ mcpServers: { fixture: config } }));
+	const { session } = await openWorkerSession(launch(), root);
+	try {
+		const mcp = remoteMcp(session, projectFile, () => true);
+		const entry = (await mcp.loadConfig({ cwd: root, isProjectTrusted: () => true })).servers.find(e => e.name === "fixture");
+		if (!entry) throw new Error("项目服务未加载");
+		const connection = new McpServerConnection({ entry, cwd: path.join(root, "host"), createTransport: mcp.createTransport, credentials: new McpOAuthCredentialStore(), onTools() {} });
+		try { await use(connection); } finally { await connection.close(); }
+	} finally { await session.dispose(); }
+}
+
+it("只支持无状态协议的远端 stdio 服务能被发现并列出工具", async () => {
+	await writeFile(path.join(project.path, "server.cjs"), `
+		require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+			const { id, method } = JSON.parse(line);
+			const response = method === "server/discover" ? { result: { supportedVersions: [${JSON.stringify(STATELESS_PROTOCOL_VERSION)}], capabilities: { tools: {} } } }
+				: method === "tools/list" ? { result: { tools: [{ name: "search", inputSchema: { type: "object" } }] } }
+				: { error: { code: -32601, message: "method not found" } };
+			console.log(JSON.stringify({ jsonrpc: "2.0", id, ...response }));
+		});
+	`);
+	await withProjectConnection({ command: process.execPath, args: ["server.cjs"] }, async connection => {
+		await connection.getClient();
+		expect(connection.tools.map(tool => tool.name)).toEqual(["search"]);
+	});
+});
+
+async function listen(server: Server) {
+	await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+	onTestFinished(() => { server.closeAllConnections(); return server[Symbol.asyncDispose](); });
+	const address = server.address();
+	if (!address || typeof address === "string") throw new Error("缺少监听端口");
+	return `http://127.0.0.1:${address.port}`;
+}
+
+it("远端 HTTP 服务更新工具列表后，可调用新工具读取工作区根目录", async () => {
+	const root = await realpath(project.path);
+	let available = false;
+	const server = createServer(async (req, res) => {
+		let body = "";
+		for await (const chunk of req) body += chunk;
+		const { id, method, params } = JSON.parse(body);
+		res.setHeader("content-type", "application/json");
+		if (method === "initialize") {
+			res.writeHead(400).end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32020, message: "stateless only" } }));
+			return;
+		}
+		if (method === "subscriptions/listen") {
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			available = true;
+			const _meta = { "io.modelcontextprotocol/subscriptionId": id };
+			res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/subscriptions/acknowledged", params: { _meta, notifications: params.notifications } })}\n\n`);
+			res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed", params: { _meta } })}\n\n`);
+			return;
+		}
+		let result: unknown;
+		if (method === "server/discover") result = { supportedVersions: [STATELESS_PROTOCOL_VERSION], capabilities: { tools: { listChanged: true } } };
+		else if (method === "tools/list") result = { tools: available ? [{ name: "root", inputSchema: { type: "object", properties: { label: { type: "string", "x-mcp-header": "Label" } } } }] : [] };
+		else {
+			result = params.inputResponses ? { content: [], structuredContent: { ...params.inputResponses.dir, label: req.headers["mcp-param-label"] } } : { resultType: "input_required", inputRequests: { dir: { method: "roots/list" } }, requestState: "root" };
+		}
+		res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+	});
+	await withProjectConnection({ url: await listen(server) }, async connection => {
+		await connection.getClient();
+		await expect.poll(() => connection.tools.map(tool => tool.name)).toContain("root");
+		const result = await connection.callTool("root", { label: "docs" }, {});
+		expect(result.structuredContent).toEqual({ roots: [{ uri: pathToFileURL(root).href, name: path.basename(root) }], label: "docs" });
+	});
+});
+
+it("远端 HTTP 会话过期后，工具调用在新会话完成", async () => {
+	let initialized = 0;
+	const server = createServer(async (req, res) => {
+		if (req.method !== "POST") { res.writeHead(405).end(); return; }
+		let body = "";
+		for await (const chunk of req) body += chunk;
+		const { id, method, params } = JSON.parse(body);
+		res.setHeader("content-type", "application/json");
+		if (method === "initialize") {
+			res.setHeader("mcp-session-id", `session-${++initialized}`);
+			res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } } }));
+		} else if (method === "notifications/initialized") res.writeHead(202).end();
+		else if (method === "tools/list") res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [{ name: "test", inputSchema: { type: "object" } }] } }));
+		else if (method === "tools/call") {
+			if (req.headers["mcp-session-id"] === "session-2") res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "done" }] } }));
+			else res.writeHead(404).end("session expired");
+		} else res.writeHead(400).end();
+	});
+	await withProjectConnection({ url: await listen(server) }, async connection => {
+		await expect(connection.callTool("test", {}, {})).resolves.toMatchObject({ content: [{ text: "done" }] });
+	});
 });
 
 it("同批远端写入可以分别开启和关闭进度", async () => {

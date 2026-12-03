@@ -88,6 +88,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		if (!local) throw new Error("缺少本机会话");
 		const dir = await prepareRemoteSessionDir(getAgentDir(), { protocol: "ssh", authority: "fixture", path: "/archive" });
 		const copy = path.join(path.dirname(local.file), "copied.jsonl");
+		await mkdir(path.dirname(copy), { recursive: true });
 		await writeFile(copy, JSON.stringify({ type: "session", version: 3, id: "copied", timestamp: new Date().toISOString(), cwd: dir }) + "\n");
 		expect((await readSessionIndex()).files.map(entry => entry.path)).not.toContain(copy);
 		await expect(host.dispatch({ action: "openSession", path: copy }, null)).rejects.toThrow("工作区不匹配");

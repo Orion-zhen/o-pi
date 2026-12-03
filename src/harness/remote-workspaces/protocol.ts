@@ -93,7 +93,9 @@ export type Request =
 	| [op: "shell-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
 	| [op: "bash", command: string];
 export type McpRequest = ["catalog"] | ["open", id: string, server: string]
-	| ["send", id: string, message: JsonRpcMessage] | ["version", id: string, version: string];
+	| ["send", id: string, message: JsonRpcMessage, headers?: Record<string, string>] | ["version", id: string, version: string];
+export type McpSendFailure = { kind: "http"; status: number; message: string; body?: string }
+	| { kind: "network"; message: string } | { kind: "session-expired" };
 export type SessionRequest = Request | [op: "open-workspace", path: string];
 export type RequestFrame = [id: number, ...request: SessionRequest | [op: "cancel"]];
 export type Value = boolean | string | number | PreviewFileStat | WorkspaceInfo | GitRevision | null;

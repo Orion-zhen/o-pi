@@ -1,7 +1,6 @@
 import path from "node:path";
 import { lstat, realpath } from "node:fs/promises";
-import { historyRoot } from "../workspace/location.ts";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { historyRoot, openHistoryManager } from "../workspace/location.ts";
 import { readSessionPaths } from "./session-index.ts";
 
 /** 历史修改仅接受共享目录中的普通文件，返回身份信息供并发修改检查。 */
@@ -19,5 +18,5 @@ export async function inspectHistoryFile(file: string) {
 export async function renameHistoryFile(file: string, name: string): Promise<void> {
 	if (!(await readSessionPaths()).has(file)) throw new Error("历史记录已不存在，请刷新列表。");
 	await inspectHistoryFile(file);
-	SessionManager.open(file).appendSessionInfo(name);
+	openHistoryManager(file).appendSessionInfo(name);
 }

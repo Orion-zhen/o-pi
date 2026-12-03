@@ -86,19 +86,22 @@ describe("subagent execution", () => {
 		const updates: SubagentProgressEvent[] = [];
 
 		const present = vi.fn();
-		const { commands } = registerExtension(createSubagentExtension(localSession(), { presentation: {
+		const appendUsage = vi.fn();
+		const { commands, handlers } = registerExtension(createSubagentExtension(localSession(), { presentation: {
 			signal: () => new AbortController().signal,
 			onProgress: update => updates.push(update),
 			present,
 		} }), {
+			appendUsage,
 			getActiveTools: () => ["read"],
 			getAllTools: () => [toolInfo("read")],
 			getThinkingLevel: () => "off",
 		});
 		const getSystemPrompt = vi.fn();
-		await commands.get("run")?.('scout "manual inspect"', {
-			cwd: workspace, sessionManager: emptySessionManager(), getSystemPrompt, isIdle: () => false,
-		});
+		const ctx = { cwd: workspace, sessionManager: emptySessionManager(), getSystemPrompt, isIdle: () => false };
+		await handlers.get("session_start")?.({}, ctx);
+		await commands.get("run")?.('scout "manual inspect"', ctx);
+		expect(appendUsage.mock.calls).toMatchObject([[{ kind: "subagent", note: "scout", model: "served-model", provider: "test" }]]);
 
 		expect(getSystemPrompt).not.toHaveBeenCalled();
 		expect(updates[0]).toMatchObject({ phase: "starting", result: { details: { runId: "pending" } } });
@@ -193,11 +196,13 @@ describe("subagent execution", () => {
 			if (snapshotPath !== undefined) snapshots.push(snapshotPath);
 			if (sessionDir !== undefined) sessionDirs.push(sessionDir);
 			return calls === 1
-				? completedProcess()
+				? completedProcess([messageStart(), messageEnd([], { totalTokens: 7 })])
 				: completedProcess([messageStart(), messageEnd([{ type: "text", text: "recovered" }])]);
 		});
 
-		const result = await runTasks([{ agent: "forker", task: "retry" }], forkExecutorContext());
+		const onUsage = vi.fn();
+		const result = await runTasks([{ agent: "forker", task: "retry" }], forkExecutorContext({ onUsage }));
+		expect(onUsage.mock.calls).toMatchObject([[{ usage: { totalTokens: 7 } }, "forker"], [{ usage: { totalTokens: 2 } }, "forker"]]);
 
 		expect(result.details.results[0]).toMatchObject({ attempts: 2, output: "recovered", contextMode: "fork" });
 		expect(new Set(snapshots).size).toBe(1);
@@ -689,6 +694,7 @@ function forkExecutorContext(overrides: Partial<ExecutorContext> = {}): Executor
 		allTools: [toolInfo("read"), toolInfo("subagent")],
 		thinkingLevel: "medium",
 		signal: new AbortController().signal,
+		onUsage() {},
 		getSystemPrompt: () => "Exact parent system prompt",
 		sessionManager: {
 			getSessionId: () => "parent-session",
@@ -721,6 +727,7 @@ function context(overrides: Partial<ExecutorContext> = {}): ExecutorContext {
 		thinkingLevel: "off",
 		sessionManager: emptySessionManager(),
 		signal: new AbortController().signal,
+		onUsage() {},
 		getSystemPrompt: () => "Parent system prompt",
 		...overrides,
 	};
@@ -827,6 +834,7 @@ function assistantMessage(content: AssistantMessage["content"], stopReason: Assi
 		api: "openai-completions",
 		provider: "test",
 		model: "test-model",
+		responseModel: "served-model",
 		content,
 		stopReason,
 		usage,

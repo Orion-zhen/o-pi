@@ -1,5 +1,5 @@
 import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
-import { decodeKittyPrintable, Key, matchesKey, truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { decodePrintableKey, Key, matchesKey, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { renderBorderedPanel } from "../../components/scroll-viewer.ts";
 
 export async function requestSudoPassword(ui: Pick<ExtensionUIContext, "custom">, retry: boolean, signal: AbortSignal): Promise<string | undefined> {
@@ -27,7 +27,7 @@ class PasswordDialog implements Component {
 		} else if (matchesKey(data, Key.ctrl("u"))) this.value = "";
 		else {
 			// Pi 将一次括号粘贴作为完整事件投递，不把其中的回车当作提交键。
-			const text = data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~") ? data.slice(6, -6) : decodeKittyPrintable(data) ?? data;
+			const text = data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~") ? data.slice(6, -6) : decodePrintableKey(data) ?? data;
 			if (!/\p{Cc}/u.test(text)) this.value += text;
 		}
 	}

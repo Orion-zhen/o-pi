@@ -32,7 +32,7 @@ import { GuiStorage } from "./storage/service.ts";
 import { SessionSearchTask } from "./catalog/search-task.ts";
 import { readSessionPaths } from "./catalog/session-index.ts";
 import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
-import { createWorkspaceManager, withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "./workspace/location.ts";
+import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "./workspace/location.ts";
 
 interface SelectOptions {
 	draftFrom?: string | undefined;
@@ -284,7 +284,7 @@ export class GuiClient {
 			const target = position === "at" ? entry.id : entry.parentId;
 			let manager: SessionManager;
 			if (target) {
-				manager = SessionManager.open(source.file);
+				manager = openHistoryManager(source.file);
 				manager.createBranchedSession(target);
 			} else {
 				manager = createWorkspaceManager(source);

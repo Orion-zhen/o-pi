@@ -153,6 +153,7 @@ async function executeOne(
 		output = await context.workspace.runProcess(input, {
 			signal: context.signal,
 			onUpdate: report,
+			onUsage: message => context.onUsage(message, agent.name),
 		});
 		if (!shouldRetry(output, attempts, maxAttempts, tools, config)) break;
 	}

@@ -3,6 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 import { hostServices, type AgentProcess } from "../runtime/host-services.ts";
 import { childInvocation } from "../runtime/invocation.ts";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { ModelUsage } from "../stats/background-usage.ts";
 import { PiJsonProgressAccumulator } from "./json-progress.ts";
 import type { ProcessOutcome, ProcessRunOutput, ProcessRunProgress } from "./types.ts";
 
@@ -11,6 +12,7 @@ export interface AgentLaunch { args: string[]; cwd: string; env: NodeJS.ProcessE
 export interface ProcessRunOptions {
 	signal?: AbortSignal;
 	onUpdate?: (progress: ProcessRunProgress) => void;
+	onUsage?: (message: ModelUsage) => void;
 }
 
 function spawnAgent({ args, cwd, env }: AgentLaunch, inherit: readonly string[]): AgentProcess {
@@ -102,14 +104,19 @@ export async function runAgentProcess(timeoutMs: number, launch: AgentLaunch, op
 		};
 		const processJsonLine = (line: string) => {
 			if (progressError !== undefined || line.trim() === "") return;
-			let changed: boolean;
+			let update: ReturnType<typeof progress.consume>;
 			try {
-				changed = progress.consume(parseJsonEvent(line));
+				update = progress.consume(parseJsonEvent(line));
 			} catch {
 				parseErrors++;
 				return;
 			}
-			if (changed) scheduleProgress();
+			if (!update) return;
+			if (update !== true) {
+				try { options.onUsage?.(update); }
+				catch (error) { progressError = { error }; terminateProcess(); return; }
+			}
+			scheduleProgress();
 		};
 		const onStdout = (chunk: Buffer) => {
 			stdoutBuffer += stdoutDecoder.write(chunk);

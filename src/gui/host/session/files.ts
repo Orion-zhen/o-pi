@@ -11,7 +11,7 @@ import {
 	type CompactionSettings,
 	type SettingsManager,
 	type AgentSession,
-	SessionManager,
+	type SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 
@@ -61,7 +61,8 @@ export async function importSession(content: string, current: WorkspaceLocation)
 	// 导入是独立会话，不能与仍在运行的源会话共用标识。
 	const imported = entries.map((entry) => entry.type === "session" ? { ...entry, id: manager.getSessionId(), cwd: workspace.sdkCwd } : entry);
 	await writeFile(file, imported.map((entry) => JSON.stringify(entry)).join("\n") + "\n", { mode: 0o600, flag: "wx" });
-	return SessionManager.open(file);
+	manager.setSessionFile(file);
+	return manager;
 }
 
 export async function readSettingsFile(): Promise<string> {

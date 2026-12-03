@@ -71,6 +71,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const { host, cwd, agentDir } = context();
 			const external = await storeSession({ cwd, agentDir: path.join(cwd, "external-agent"), provider: "gui-fixture" });
 			const directory = path.join(agentDir, "sessions", "linked");
+			await mkdir(path.dirname(directory), { recursive: true });
 			let linked: string;
 			if (kind === "directory") {
 				await symlink(path.dirname(external), directory, "dir");

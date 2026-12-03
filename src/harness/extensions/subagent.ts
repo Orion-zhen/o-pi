@@ -9,6 +9,7 @@ import {
 	querySubagentConfigSummary,
 } from "../subagent/commands.ts";
 import { SUBAGENT_COMMAND_ENTRY } from "../subagent/constants.ts";
+import { recordModelUsage } from "../stats/background-usage.ts";
 import { SubagentExecutionRegistry } from "../subagent/execution-lifecycle.ts";
 import { executeSubagent } from "../subagent/executor.ts";
 import { subagentTelemetry } from "../subagent/telemetry.ts";
@@ -68,12 +69,16 @@ export function createSubagentExtension(
 
 		async function run(params: SubagentToolParams, ctx: ExtensionContext, { signal, onProgress, ...invocation }: SubagentCall) {
 			const lease = executions.start(signal);
+			const owner = active;
 			try {
 				return await executeSubagent(params, {
 					...invocation,
 					workspace: workspace(ctx), cwd: ctx.cwd, currentModel: ctx.model, sessionManager: ctx.sessionManager,
 					activeTools: pi.getActiveTools(), allTools: pi.getAllTools(), thinkingLevel: pi.getThinkingLevel(),
 					signal: lease.signal, ...(onProgress && { onProgress }),
+					onUsage: (message, agent) => {
+						if (active && active === owner) recordModelUsage(pi, "subagent", message, agent);
+					},
 					...(ctx.hasUI && { confirmWrite: (title, message) => ctx.ui.confirm(title, message) }),
 				});
 			} finally { lease.dispose(); }

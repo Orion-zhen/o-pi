@@ -112,7 +112,11 @@ describe("共享 SDK 自动标题", () => {
 		expect(JSON.stringify(current.messages)).not.toContain("修复登录错误");
 		const file = current.sessionFile;
 		if (!file) throw new Error("Missing session file");
-		expect(SessionManager.open(file).getSessionName()).toBe("修复登录错误");
+		const reopened = SessionManager.open(file);
+		expect(reopened.getSessionName()).toBe("修复登录错误");
+		expect(reopened.getEntries().filter(entry => entry.type === "usage")).toMatchObject([
+			{ kind: "auto_title", provider: "title-fixture", model: "test" },
+		]);
 		await current.prompt("接着优化查询");
 		expect(titleRequests).toHaveLength(1);
 	});

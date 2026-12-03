@@ -36,6 +36,11 @@ export function managerWorkspace(manager: SessionManager): string {
 export interface WorkspaceLocation { cwd: string; sdkCwd: string }
 export type TakeRemoteWorkspace = () => RemoteWorkspace | undefined;
 
+export function openHistoryManager(file: string) {
+	const dir = path.dirname(path.resolve(file));
+	return SessionManager.open(file, isRemoteHistoryDir(dir) ? dir : undefined);
+}
+
 export function createWorkspaceManager({ cwd, sdkCwd }: WorkspaceLocation) {
 	return SessionManager.create(sdkCwd, isRemoteLocation(cwd) ? sdkCwd : undefined);
 }

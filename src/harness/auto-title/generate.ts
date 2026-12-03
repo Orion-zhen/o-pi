@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { clampThinkingLevel, type Api, type Model } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ModelUsage } from "../stats/background-usage.ts";
 import type { AutoTitleConfig } from "./config.ts";
 
 export async function generateTitle(
@@ -8,6 +9,7 @@ export async function generateTitle(
 	messages: readonly AgentMessage[],
 	ctx: Pick<ExtensionContext, "model" | "modelRegistry">,
 	signal: AbortSignal,
+	recordUsage: (message: ModelUsage) => void,
 ): Promise<string> {
 	const transcript: string[] = [];
 	for (const message of messages.toReversed()) {
@@ -40,6 +42,7 @@ export async function generateTitle(
 		},
 	).result();
 	signal.throwIfAborted();
+	recordUsage(response);
 	if (response.stopReason === "error" || response.stopReason === "aborted") {
 		throw new Error(response.errorMessage || `Auto-title request ${response.stopReason}.`);
 	}

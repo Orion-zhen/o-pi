@@ -6,6 +6,16 @@ import { openApprovalDialog } from "../../../src/tui/views/approval/dialog.ts";
 import { requestSudoPassword } from "../../../src/tui/views/approval/sudo-password.ts";
 import { dialogUi } from "../../helpers/tui-dialog.ts";
 
+it("密码框接收 modifyOtherKeys 的大写字母和标点，不回显输入", async () => {
+	const ui = dialogUi(dialog => {
+		const before = dialog.render(52);
+		for (const key of ["\x1b[27;2;65~", "\x1b[27;2;58~"]) dialog.handleInput?.(key);
+		expect(dialog.render(52)).toEqual(before);
+		dialog.handleInput?.("\r");
+	});
+	await expect(requestSudoPassword(ui, false, new AbortController().signal)).resolves.toBe("A:");
+});
+
 describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")("终端 sudo 认证", () => {
 	it("允许一次后按需索密，输入不回显，重试不沿用上次密码", async () => {
 		const open = vi.fn((dialog: Component) => dialog.handleInput?.("\r"));

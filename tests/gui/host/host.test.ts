@@ -653,6 +653,8 @@ describe("GUI 直接使用 SDK", () => {
 	it("会话切到后台后仍采纳指定模型的拒绝意见，并将理由交还主代理", async () => {
 		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "approval-gate.jsonc"), JSON.stringify({ ai_review: {
 			enabled: true, model: "gui-fixture/second", auto_apply_seconds: 1 }, ui: { timeout_seconds: 5 }, tools: { write: { default_action: "ask" } } }));
+		const original = host.selected;
+		if (!original) throw new Error("缺少初始会话");
 		const pending = dispatchCurrent(host, prompt("只预览，不要写入。"));
 		await expect.poll(() => readDialogs(host).length).toBe(1);
 		await dispatchCurrent(host, { action: "new" });
@@ -660,6 +662,8 @@ describe("GUI 直接使用 SDK", () => {
 		await pending;
 		const review = chatRequests.find(req => req.tools?.some(t => t.function.name === "submit_review"));
 		expect(review?.model).toBe("second");
+		expect(SessionManager.open(original.file).getEntries().filter(entry => entry.type === "usage" && entry.kind === "approval_review"))
+			.toMatchObject([{ provider: "gui-fixture", model: "test" }]);
 		expect(review?.messages[1]?.content).toContain("<user>只预览，不要写入。</user>");
 		expect(review?.messages[1]?.content).toContain('<pending_call tool="write"');
 		expect(review?.messages[1]?.content).not.toContain('tool="read"');

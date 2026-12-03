@@ -1,8 +1,11 @@
+import { STATELESS_PROTOCOL_VERSION } from "../../../../node_modules/@earendil-works/pi-mcp/dist/protocol/types.js";
+
 export type McpObject = Record<string, unknown>;
 export type McpConfig = McpObject & { mcpServers?: McpObject };
 export type McpIssue = { field: string; message: string };
 export const mcpExposures = ["codemode", "deferred", "direct", "hidden"] as const;
 export const mcpTransports = ["stdio", "http"] as const;
+export const mcpProtocols = ["auto", STATELESS_PROTOCOL_VERSION] as const;
 export const mcpClientRegistrations = ["auto", "dcr", "cimd"] as const;
 
 export function mcpObject(value: unknown): value is McpObject {
@@ -42,6 +45,7 @@ export function validateMcpServer(name: string, config: unknown): McpIssue[] {
 	string("description");
 	if (config.enabled !== undefined && typeof config.enabled !== "boolean") error("enabled", "启用状态必须是布尔值。");
 	if (config.timeout !== undefined && (typeof config.timeout !== "number" || !Number.isFinite(config.timeout) || config.timeout <= 0)) error("timeout", "超时必须是大于 0 的秒数。");
+	if (config.protocol !== undefined && !mcpProtocols.some(p => p === config.protocol)) error("protocol", "请选择有效的协议版本。");
 	if (config.exposure !== undefined && !exposure(config.exposure)) error("exposure", "请选择有效的工具使用方式。");
 	if (config.toolExposure !== undefined && (!mcpObject(config.toolExposure) || !Object.values(config.toolExposure).every(exposure))) error("toolExposure", "每条工具规则必须指定有效的使用方式。");
 	for (const field of ["env", "headers", "toolExposure"]) {

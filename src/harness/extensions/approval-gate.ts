@@ -17,6 +17,7 @@ import { approvalText, formatShellPolicyEvaluation, formatApprovalPrompt, finish
 import { SessionApprovalStore } from "../approval/rules/store.ts";
 import type { ApprovalRequest } from "../approval/types.ts";
 import { preflightWebFetch } from "../web-tools/fetch/approval-preflight.ts";
+import { recordModelUsage } from "../stats/background-usage.ts";
 import { prepareReview } from "../approval/pi/review.ts";
 import { DENIED_ENTRY } from "../approval/pi/review-context.ts";
 import { isFailed } from "../file-tools/shared/result.ts";
@@ -118,7 +119,7 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 						type: "requested", toolCallId: event.toolCallId, toolName: event.toolName,
 					} satisfies ApprovalStatusEvent);
 					if (presenter) {
-						const review = prepareReview(ctx, config.ai_review, event.parentToolCallId ?? event.toolCallId, request, decision);
+						const review = prepareReview(ctx, config.ai_review, event.parentToolCallId ?? event.toolCallId, request, decision, message => recordModelUsage(pi, "approval_review", message));
 						const displayed = label ? { ...request, cwd: `${label}:${request.cwd}` } : request;
 						return presenter.show(ctx.ui, displayed, decision, options, { ...opts, ...(ctx.signal && { signal: ctx.signal }), review }, prepared.sudoToolCallId);
 					}

@@ -24,7 +24,7 @@ describe("fork 模型上下文", () => {
 		const original = structuredClone(manager.getEntries());
 		const expected = manager.buildSessionContext().messages;
 		const fork = await createForkExecutionContext({
-			cwd: temp.path, workspace: localAgentWorkspace({ cwd: temp.path }), currentModel: model, activeTools: [], allTools: [],
+			cwd: temp.path, workspace: localAgentWorkspace({ cwd: temp.path }), currentModel: model, activeTools: [], allTools: [], onUsage() {},
 			signal: new AbortController().signal,
 			thinkingLevel: "off", getSystemPrompt: () => "instructions", sessionManager: manager,
 		});
@@ -52,7 +52,7 @@ describe("fork 模型上下文", () => {
 		const fork = await createForkExecutionContext({
 			toolCallId: "fork-call", cwd: temp.path, workspace: localAgentWorkspace({ cwd: temp.path }), currentModel: model,
 			signal: new AbortController().signal,
-			activeTools: [], allTools: [], thinkingLevel: "off", getSystemPrompt: () => "instructions", sessionManager: manager,
+			activeTools: [], allTools: [], onUsage() {}, thinkingLevel: "off", getSystemPrompt: () => "instructions", sessionManager: manager,
 		});
 		try {
 			expect(SessionManager.open(fork.snapshotPath).buildSessionContext().messages).toEqual(expected);

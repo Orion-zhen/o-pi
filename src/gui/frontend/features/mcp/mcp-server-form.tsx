@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { Plus, Trash2 } from "lucide-react";
-import { mcpExposures, mcpTransports, type McpIssue } from "../../../shared/config/mcp-validation.ts";
+import { mcpExposures, mcpProtocols, mcpTransports, type McpIssue } from "../../../shared/config/mcp-validation.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Input } from "@/ui/input.tsx";
@@ -22,7 +22,7 @@ export function McpServerForm({ server, issues, disabled, change }: {
 	const [transport, setTransport] = useState<boolean>();
 	const config = server.config;
 	const remote = remoteMcpTransport(config);
-	const advancedFields = ["description", "timeout", "exposure", "toolExposure", ...(!remote ? ["cwd"] : [])];
+	const advancedFields = ["description", "timeout", "protocol", "exposure", "toolExposure", ...(!remote ? ["cwd"] : [])];
 	const formFields = ["name", "type", ...advancedFields, ...(remote ? ["url", "headers", "auth.provider"] : ["command", "args", "env"])];
 	const unplaced = issues.filter(({ field }) => !formFields.includes(field) && !(remote && field.startsWith("oauth.")));
 	const field = (key: string, value: unknown) => {
@@ -84,6 +84,9 @@ export function McpServerForm({ server, issues, disabled, change }: {
 			<div className="mcp-advanced">
 				{!remote && <McpTextField label="工作目录" field="cwd" issues={issues} value={config.cwd} hint="留空使用会话目录，相对路径也以会话目录为基准。" onChange={(value) => field("cwd", value || undefined)} />}
 				<McpTextField label="能力描述" field="description" issues={issues} value={config.description} hint="向模型说明这个服务提供什么能力，不只是界面备注。" onChange={(value) => field("description", value || undefined)} />
+				<McpField inline label="协议版本" field="protocol" issues={issues}>
+					<McpChoice disabled={disabled} label="协议版本" value={mcpText(config.protocol ?? "auto")} options={mcpProtocols} change={value => field("protocol", value === "auto" ? undefined : value)} />
+				</McpField>
 				<McpTextField label="请求超时" unit="秒" field="timeout" issues={issues} value={config.timeout} placeholder="60（默认）" numeric onChange={(value) => field("timeout", value === "" ? undefined : Number(value) || value)} />
 				<McpField inline label="工具使用方式" field="exposure" issues={issues} hint="默认不直接声明工具，可通过脚本或搜索发现。始终提供会增加上下文占用。隐藏不会停止服务连接。">
 					<McpChoice disabled={disabled} label="工具使用方式" value={config.exposure === "codemode-deferred" ? "codemode" : mcpText(config.exposure ?? "codemode")} options={mcpExposures} change={(value) => field("exposure", value === "codemode" ? undefined : value)} />

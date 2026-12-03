@@ -139,9 +139,13 @@ it("调整工具规则顺序需要保存，表单回写保留规则优先级", (
 });
 
 it("切换传输只清理不适用的连接字段", () => {
-	const original = createMcpServer("docs", { url: "https://example.com/mcp", auth: { provider: "provider" }, headers: { Authorization: "secret" }, oauth: { clientId: "id" }, enabled: false, timeout: 2.5, extra: true, toolExposure: { "*": "hidden" } });
-	const local = changeMcpTransport(editable(original), false);
-	expect(mcpDraftValue({ root: {}, servers: [local] }).mcpServers?.docs).toEqual({ type: "stdio", command: "", enabled: false, timeout: 2.5, extra: true, toolExposure: { "*": "hidden" } });
+	const original = editable(createMcpServer("docs", { url: "https://example.com/mcp", auth: { provider: "provider" }, headers: { Authorization: "secret" }, oauth: { clientId: "id" }, enabled: false, timeout: 2.5, extra: true, toolExposure: { "*": "hidden" } }));
+	original.config.protocol = "2026-07-28";
+	const local = changeMcpTransport(original, false);
+	local.config.command = "node";
+	const saved = mcpDraftValue({ root: {}, servers: [local] });
+	expect(validateMcpConfig(saved)).toEqual([]);
+	expect(saved.mcpServers?.docs).toEqual({ type: "stdio", command: "node", enabled: false, protocol: "2026-07-28", timeout: 2.5, extra: true, toolExposure: { "*": "hidden" } });
 	const stdio = createMcpServer("docs", { command: "node", args: ["server"], env: { SECRET: "token" }, cwd: ".", description: "docs" });
 	const remote = changeMcpTransport(editable(stdio), true);
 	expect(mcpDraftValue({ root: {}, servers: [remote] }).mcpServers?.docs).toEqual({ type: "http", url: "", description: "docs" });
@@ -168,7 +172,7 @@ it("损坏配置不能被当成空列表覆盖，单个损坏服务可保留修�
 describe("保存前校验服务字段", () => {
 	it.each([
 		{ command: "" }, { command: "node", args: "server" }, { command: "node", env: { KEY: 1 } },
-		{ command: "node", timeout: 0 }, { command: "node", timeout: -1 }, { command: "node", enabled: "true" },
+		{ command: "node", protocol: "unsupported" }, { command: "node", timeout: 0 }, { command: "node", timeout: -1 }, { command: "node", enabled: "true" },
 		{ url: "ftp://example.com" }, { url: "https://example.com", headers: [] },
 		{ url: "http://example.com", auth: { provider: "p" } }, { url: "https://example.com", auth: { provider: "" } },
 		{ command: "node", toolExposure: { "*": "unknown" } },

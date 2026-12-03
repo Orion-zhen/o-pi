@@ -1,4 +1,4 @@
-import type { Usage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ProcessRunProgress, RenderEvent, ToolProgressStatus, UsageStats } from "./types.ts";
 
@@ -21,7 +21,7 @@ export class PiJsonProgressAccumulator {
 	private readonly events: RenderEvent[] = [];
 	private readonly tools = new Map<string, Extract<RenderEvent, { type: "tool" }>>();
 
-	consume(event: JsonAgentSessionEvent): boolean {
+	consume(event: JsonAgentSessionEvent): boolean | AssistantMessage {
 		switch (event.type) {
 			case "message_start":
 				if (event.message.role !== "assistant") return false;
@@ -84,7 +84,7 @@ export class PiJsonProgressAccumulator {
 		return true;
 	}
 
-	private consumeMessageEnd(message: Extract<Extract<JsonAgentSessionEvent, { type: "message_end" }>["message"], { role: "assistant" }>): boolean {
+	private consumeMessageEnd(message: AssistantMessage): AssistantMessage {
 		const turn = this.requireTurn();
 		this.events.splice(turn.start);
 		for (const id of turn.toolIds) this.tools.delete(id);
@@ -100,7 +100,7 @@ export class PiJsonProgressAccumulator {
 		this.error = message.errorMessage;
 		commitUsage(this.committedUsage, message.usage);
 		this.turn = undefined;
-		return true;
+		return message;
 	}
 
 	private startTurn(): void {

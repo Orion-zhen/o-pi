@@ -5,6 +5,7 @@ import type {
 	ToolInfo as PiToolInfo,
 } from "@earendil-works/pi-coding-agent";
 
+import type { ModelUsage } from "../stats/background-usage.ts";
 import type { AgentWorkspace } from "./workspace.ts";
 
 export type SubagentMode = "parallel" | "chain";
@@ -195,4 +196,5 @@ export interface ExecutorContext {
 	signal: AbortSignal;
 	confirmWrite?(title: string, message: string): Promise<boolean>;
 	onProgress?: SubagentProgressCallback;
+	onUsage(message: ModelUsage, agent: string): void;
 }

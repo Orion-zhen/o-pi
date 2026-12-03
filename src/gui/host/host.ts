@@ -2,10 +2,10 @@ import path from "node:path";
 import type { Worktree } from "./workspace/worktree.ts";
 import { availableRemoteProtocols } from "../../harness/remote-workspaces/connections/registry.ts";
 import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
-import { createWorkspaceManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
+import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
 import type { Attention } from "../../harness/notification/attention.ts";
 import { stat } from "node:fs/promises";
-import { SessionManager, VERSION, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import { type SessionManager, VERSION, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { checkForNewPiVersion } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/version-check.js";
 import type { GuiEvent } from "../shared/protocol/events.ts";
 import type { GuiConfigDocument } from "../shared/config/preferences.ts";
@@ -194,7 +194,7 @@ export class GuiHost {
 		const existing = [...this.sessions.values()].find((session) => session.file === file);
 		if (existing) return existing;
 		if (!(await stat(file)).isFile()) throw new Error("会话路径不是文件。");
-		const manager = SessionManager.open(file);
+		const manager = openHistoryManager(file);
 		return this.register(manager);
 	}
 	private scheduleCollection(): void {

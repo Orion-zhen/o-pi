@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, InputEvent } from "@earendil-works/pi-coding-agent";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "../auto-title/config.ts";
+import { recordModelUsage } from "../stats/background-usage.ts";
 import { generateTitle } from "../auto-title/generate.ts";
 
 export type AutoTitleState = "generating" | "complete" | undefined;
@@ -34,7 +35,7 @@ export default function autoTitle(pi: ExtensionAPI, options: {
 		options.changed?.("generating");
 		const signal = options.signal ? AbortSignal.any([options.signal, pending.signal]) : pending.signal;
 		try {
-			const title = await generateTitle(config, messages, ctx, signal);
+			const title = await generateTitle(config, messages, ctx, signal, message => recordModelUsage(pi, "auto_title", message));
 			if (signal.aborted || pi.getSessionName() !== name) return;
 			controller = undefined;
 			let state: AutoTitleState;

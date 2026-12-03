@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { SessionManager, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionManager, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiHistory } from "../projection/history.ts";
@@ -9,7 +9,7 @@ import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
 import { remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
-import { connectWorkspace, managerWorkspace, RemoteConnectionError, type TakeRemoteWorkspace } from "../workspace/location.ts";
+import { connectWorkspace, managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../workspace/location.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
 
@@ -124,7 +124,7 @@ export class GuiSession {
 
 	private readManager() {
 		if (!statSync(this.file).isFile()) throw new Error("会话记录不存在。");
-		const manager = SessionManager.open(this.file);
+		const manager = openHistoryManager(this.file);
 		if (managerWorkspace(manager) !== this.cwd || manager.getSessionId() !== this.id) throw new Error("会话文件已被替换，请刷新列表。");
 		return manager;
 	}
