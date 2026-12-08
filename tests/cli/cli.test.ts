@@ -32,7 +32,7 @@ beforeEach(async () => {
 	env = {
 		PATH: process.env.PATH ?? "", HOME: temp.path, USERPROFILE: temp.path,
 		PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1",
-		NODE_NO_WARNINGS: "1", TERM: "xterm-256color",
+		OPI_NO_NOTIFICATIONS: "1", NODE_NO_WARNINGS: "1", TERM: "xterm-256color",
 		...(process.env.SystemRoot === undefined ? {} : { SystemRoot: process.env.SystemRoot }),
 		...(process.env.ProgramFiles === undefined ? {} : { ProgramFiles: process.env.ProgramFiles }),
 	};

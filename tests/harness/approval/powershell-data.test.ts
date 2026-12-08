@@ -20,12 +20,24 @@ it("从项目路径计算短哈希标识无需审批", async () => {
 	expect((await decide(command)).kind).toBe("allow");
 });
 
-it("指定独立配置路径后可通过标准输入运行 Bun 检查配置", async () => {
-	const command = `$env:PI_APPROVAL_GATE_CONFIG = (Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString() + '.jsonc')); @'
+it("指定独立用户目录后可通过标准输入运行 Bun 检查配置", async () => {
+	const command = `$env:PI_CODING_AGENT_DIR = (Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())); @'
 import { hostSite } from './src/harness/workspace/site.ts';
 import { loadApprovalGateConfig } from './src/harness/approval/config.ts';
 console.log((await loadApprovalGateConfig(hostSite)).enabled);
 '@ | bun run -`;
+	expect((await decide(command)).kind).toBe("allow");
+});
+
+it("设置 UTF-8 后可通过管道用项目 Python 运行脚本", async () => {
+	const command = `$env:PYTHONIOENCODING='utf-8'; $OutputEncoding=[Text.UTF8Encoding]::new($false); @'
+print('报告已生成')
+'@ | .\\.venv\\Scripts\\python.exe -`;
+	expect((await decide(command)).kind).toBe("allow");
+});
+
+it("静默批量导出时可按序号调用项目内的报告工具", async () => {
+	const command = "$ProgressPreference='SilentlyContinue'; $n=0; foreach ($file in 'sales.csv','returns.csv') { $n+=1; .\\bin\\report.exe --input $file --index $n }";
 	expect((await decide(command)).kind).toBe("allow");
 });
 

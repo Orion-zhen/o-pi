@@ -12,14 +12,12 @@ import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts
 let dir: string;
 const agentDirEnv = "PI_CODING_AGENT_DIR";
 const temp = useTempDir("o-pi-subagent-agents-");
-preserveEnv(agentDirEnv, "HOME", "USERPROFILE", "PI_SUBAGENT_USER_CONFIG", "PI_SUBAGENT_PROJECT_CONFIG", "PI_SUBAGENT_PROJECT_ROOT");
+preserveEnv(agentDirEnv, "HOME", "USERPROFILE");
 
 beforeEach(async () => {
 	dir = temp.path;
 	process.env[agentDirEnv] = path.join(dir, "agent");
-	process.env.PI_SUBAGENT_USER_CONFIG = path.join(dir, "subagent.jsonc");
-	delete process.env.PI_SUBAGENT_PROJECT_CONFIG;
-	delete process.env.PI_SUBAGENT_PROJECT_ROOT;
+	await mkdir(path.join(dir, "agent", "configs"), { recursive: true });
 	setTestHome(dir);
 	await mkdir(path.join(dir, "agent", "agents"), { recursive: true });
 });
@@ -209,7 +207,7 @@ describe("subagent agent discovery", () => {
 });
 
 function saveConfig(content: string) {
-	return writeFile(path.join(dir, "subagent.jsonc"), content);
+	return writeFile(path.join(dir, "agent", "configs", "subagent.jsonc"), content);
 }
 
 function agentMarkdown(name: string, description: string, tools: string): string {

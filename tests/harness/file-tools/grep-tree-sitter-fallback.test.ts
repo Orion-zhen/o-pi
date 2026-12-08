@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 vi.mock("../../../src/harness/syntax-tree/loader.ts", () => ({
 	loadGrammar: async () => { throw new Error("runtime unavailable"); },
@@ -12,13 +12,12 @@ import { clearGrepTestRuntime as clearGrepIndex } from "../../helpers/grep-tool.
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 
 const workspaceTemp = useTempDir("o-pi-grep-no-tree-sitter-");
-const configTemp = useTempDir("o-pi-grep-no-tree-sitter-config-");
-preserveEnv("PI_FILE_TOOLS_CONFIG");
+
+const configFile = useTestConfigs();
 
 beforeEach(async () => {
 	clearGrepIndex();
-	const configPath = path.join(configTemp.path, "file-tools.jsonc");
-	process.env["PI_FILE_TOOLS_CONFIG"] = configPath;
+	const configPath = configFile("file-tools");
 	await writeFile(configPath, [
 		"{",
 		'  "blocked_path": [".git/"],',

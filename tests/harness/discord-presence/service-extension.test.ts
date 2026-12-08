@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -7,24 +7,24 @@ import { DiscordPresenceCoordinatorClient } from "../../../src/harness/discord-p
 import discordPresenceExtension from "../../../src/harness/extensions/discord-presence.ts";
 import { hostSite } from "../../../src/harness/workspace/site.ts";
 import { registerExtension } from "../../helpers/extension.ts";
-import { useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-presence-session-");
+useTestConfigs();
 const coordinator = DiscordPresenceCoordinatorClient.prototype;
 const startedAt = Math.floor(performance.timeOrigin);
 
-beforeEach(() => {
-	vi.stubEnv("PI_DISCORD_PRESENCE_CONFIG", path.join(temp.path, "user.jsonc"));
-	vi.stubEnv("PI_DISCORD_PRESENCE_PROJECT_CONFIG", path.join(temp.path, "project.jsonc"));
+beforeEach(async () => {
+	await mkdir(path.join(temp.path, ".pi", "configs"), { recursive: true });
 	vi.spyOn(coordinator, "activate").mockResolvedValue(undefined);
 	vi.spyOn(coordinator, "deactivate").mockResolvedValue(undefined);
 	vi.spyOn(coordinator, "request").mockImplementation(() => {});
 	vi.spyOn(coordinator, "getStatus").mockReturnValue("connected");
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 function configure(config: object) {
-	return writeFile(path.join(temp.path, "project.jsonc"), JSON.stringify(config));
+	return writeFile(path.join(temp.path, ".pi", "configs", "discord-presence.jsonc"), JSON.stringify(config));
 }
 
 function runtime(hasUI = true) {

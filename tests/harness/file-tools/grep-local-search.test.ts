@@ -51,7 +51,7 @@ describe("grep local search", () => {
 	});
 
 	it("结构化路径命中不会被靠前文件中的重复正文命中挤出结果窗口", async () => {
-		await testContext.useConfig({ grep_result_limit: 6 }, "structured-path-ranking");
+		await testContext.useConfig({ grep_result_limit: 6 });
 		await mkdir(path.join(testContext.workspace, "aaa"), { recursive: true });
 		await mkdir(path.join(testContext.workspace, "src", "file-tools", "find"), { recursive: true });
 		await writeFile(path.join(testContext.workspace, "aaa", "noise.ts"), Array.from(
@@ -90,7 +90,7 @@ describe("grep local search", () => {
 		{ limit: 2, shown: [2, 5] },
 		{ limit: 4, shown: [2, 3, 4, 5] },
 	])("区域展示限制 $limit 均匀选择代表行且保留完整命中", async ({ limit, shown }) => {
-		await testContext.useConfig({ grep_regional_display_limit: limit }, `regional-display-${limit}`);
+		await testContext.useConfig({ grep_regional_display_limit: limit });
 		const lines = [
 			"export function collect() {",
 			"  consume(needle);",
@@ -155,7 +155,7 @@ describe("grep local search", () => {
 	});
 
 	it("related result 配置在排序后静默限制 semantic region", async () => {
-		await testContext.useConfig({ grep_related_result_limit: 2 }, "related-result-limit");
+		await testContext.useConfig({ grep_related_result_limit: 2 });
 		for (const name of ["alpha", "beta", "gamma"]) {
 			await writeFile(path.join(testContext.workspace, `${name}.ts`), [
 				`export function ${name}Candidate() {`,
@@ -182,7 +182,7 @@ describe("grep local search", () => {
 	});
 
 	it("related result limit 为 0 时只禁用 semantic region", async () => {
-		await testContext.useConfig({ grep_related_result_limit: 0 }, "related-result-disabled");
+		await testContext.useConfig({ grep_related_result_limit: 0 });
 		await writeFile(path.join(testContext.workspace, "candidates.ts"), [
 			"export function semanticCandidate() {",
 			"  const authentication = true;",
@@ -354,7 +354,7 @@ describe("grep local search", () => {
 	});
 
 	it("parse 单文件字节上限保留 verified 文本行并记录内部观测", async () => {
-		await testContext.useConfig({ grep_ast_max_file_bytes: 1024 }, "strict-parse-bytes");
+		await testContext.useConfig({ grep_ast_max_file_bytes: 1024 });
 		await writeFile(path.join(testContext.workspace, "large-region.ts"), `export function largeRegion() {\n  return '${"padding".repeat(180)} ParseBytesNeedle';\n}\n`);
 
 		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "ParseBytesNeedle" }));

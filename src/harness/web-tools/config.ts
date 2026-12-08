@@ -19,7 +19,7 @@ export function loadWebToolsConfig(): Promise<WebToolsConfig> {
 }
 
 export function defaultCookiePath(): string {
-	return process.env.PI_WEB_TOOLS_COOKIES ?? path.join(getAgentDir(), "cookies.txt");
+	return path.join(getAgentDir(), "cookies.txt");
 }
 
 function materializeConfig(raw: WebToolsConfig): WebToolsConfig {

@@ -1,23 +1,19 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { defaultCookiePath, loadWebToolsConfig } from "../../../src/harness/web-tools/config.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-web-config-");
-preserveEnv("PI_WEB_TOOLS_CONFIG", "PI_WEB_TOOLS_COOKIES", "PI_CODING_AGENT_DIR");
-beforeEach(() => {
-	process.env.PI_WEB_TOOLS_CONFIG = path.join(temp.path, "config.jsonc");
-	delete process.env.PI_WEB_TOOLS_COOKIES;
-});
+const configFile = useTestConfigs();
 async function save(config: unknown) {
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify(config));
+	await writeFile(configFile("web-tools"), JSON.stringify(config));
 }
 
 describe("网页工具配置", () => {
 	it("JSONC 稀疏覆盖保留默认值，域名规范化后仍检查冲突", async () => {
 		const defaults = await loadWebToolsConfig();
-		await writeFile(path.join(temp.path, "config.jsonc"), '{ // sparse\n"websearch":{"include_domains":["Docs.Example.com", "*.example.org"],},}');
+		await writeFile(configFile("web-tools"), '{ // sparse\n"websearch":{"include_domains":["Docs.Example.com", "*.example.org"],},}');
 		const config = await loadWebToolsConfig();
 		expect(config.webfetch).toEqual(defaults.webfetch);
 		expect(config.websearch.include_domains).toEqual(["docs.example.com", "example.org"]);
@@ -75,8 +71,7 @@ describe("网页工具配置", () => {
 		await expect(loadWebToolsConfig()).rejects.toThrow();
 	});
 
-	it("未指定文件时从当前 Pi 配置目录读取用户配置和 cookies", async () => {
-		delete process.env.PI_WEB_TOOLS_CONFIG;
+	it("从当前 Pi 配置目录读取用户配置和 cookies", async () => {
 		const profile = path.join(temp.path, "profile");
 		process.env.PI_CODING_AGENT_DIR = profile;
 		await mkdir(path.join(profile, "configs"), { recursive: true });
@@ -85,15 +80,13 @@ describe("网页工具配置", () => {
 		expect(defaultCookiePath()).toBe(path.join(profile, "cookies.txt"));
 	});
 
-	it("显式代理和 fake-IP 配置可用，Cookie 路径可单独覆盖", async () => {
+	it("显式代理和 fake-IP 配置可用", async () => {
 		const network = {
 			proxy: { enabled: true, http_proxy: "http://127.0.0.1:7890", socks5_proxy: "socks5://127.0.0.1:7891" },
 			fake_ip_ranges: ["198.18.0.0/16"],
 		};
 		await save({ network });
 		expect((await loadWebToolsConfig()).network).toMatchObject(network);
-		process.env.PI_WEB_TOOLS_COOKIES = path.join(temp.path, "cookies.txt");
-		expect(defaultCookiePath()).toBe(process.env.PI_WEB_TOOLS_COOKIES);
 	});
 
 	it("不允许将私网网段配置为 fake-IP 例外", async () => {

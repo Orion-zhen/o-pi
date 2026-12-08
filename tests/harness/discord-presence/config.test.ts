@@ -4,19 +4,15 @@ import { describe, expect, it } from "vitest";
 import {
 	loadDiscordPresenceConfig,
 } from "../../../src/harness/discord-presence/config.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 import { configuredProfile } from "./fixtures.ts";
 
 const temp = useTempDir("o-pi-discord-presence-config-");
-preserveEnv(
-	"PI_DISCORD_PRESENCE_CONFIG",
-	"PI_DISCORD_PRESENCE_PROJECT_CONFIG",
-	"PI_DISCORD_PRESENCE_PROJECT_ROOT",
-);
+const configFile = useTestConfigs();
 
 describe("Discord presence 配置", () => {
 	it("支持用户与项目稀疏覆盖", async () => {
-		const userConfig = path.join(temp.path, "user.jsonc");
+		const userConfig = configFile("discord-presence");
 		const projectRoot = path.join(temp.path, "project");
 		const projectConfig = path.join(projectRoot, ".pi", "configs", "discord-presence.jsonc");
 		await mkdir(path.dirname(projectConfig), { recursive: true });
@@ -27,7 +23,6 @@ describe("Discord presence 配置", () => {
 			"profiles": { "standard": { "details": { "thinking": "Considering options" } } }
 		}`);
 		await writeFile(projectConfig, '{ "profile": "minimal", "profiles": { "standard": { "state": "Project state" } } }');
-		process.env["PI_DISCORD_PRESENCE_CONFIG"] = userConfig;
 
 		const config = await loadDiscordPresenceConfig(projectRoot);
 
@@ -42,8 +37,7 @@ describe("Discord presence 配置", () => {
 	});
 
 	it("空 details 替换全部订阅，图片配置仍递归合并", async () => {
-		const configPath = path.join(temp.path, "empty-details.jsonc");
-		process.env["PI_DISCORD_PRESENCE_CONFIG"] = configPath;
+		const configPath = configFile("discord-presence");
 		await writeFile(configPath, JSON.stringify({
 			profiles: { standard: { details: {} } },
 			assets: { small: { activities: { reading: "custom-read" } } },
@@ -54,8 +48,7 @@ describe("Discord presence 配置", () => {
 	});
 
 	it("支持选择用户定义的 profile", async () => {
-		const configPath = path.join(temp.path, "custom-profile.jsonc");
-		process.env["PI_DISCORD_PRESENCE_CONFIG"] = configPath;
+		const configPath = configFile("discord-presence");
 		await writeFile(configPath, `{
 			"profile": "focus",
 			"profiles": {
@@ -78,8 +71,7 @@ describe("Discord presence 配置", () => {
 	});
 
 	it("拒绝启用时缺少 Application ID、未知 profile 或未知模板占位符", async () => {
-		const configPath = path.join(temp.path, "invalid.jsonc");
-		process.env["PI_DISCORD_PRESENCE_CONFIG"] = configPath;
+		const configPath = configFile("discord-presence");
 		await writeFile(configPath, '{ "enabled": true, "application_id": "" }');
 		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
 

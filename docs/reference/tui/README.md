@@ -4,7 +4,7 @@ TUI 调用 Pi 的 `main()`，复用终端输入、命令、排队和生命周期
 
 ## 配置
 
-默认文件为 [`agent/defaults/tui.jsonc`](../../../agent/defaults/tui.jsonc)，用户文件为 `~/.pi/agent/configs/tui.jsonc`，可用 `PI_TUI_CONFIG` 指定路径。
+默认文件为 [`agent/defaults/tui.jsonc`](../../../agent/defaults/tui.jsonc)，用户文件为 `~/.pi/agent/configs/tui.jsonc`。
 
 | 字段 | 含义 |
 | --- | --- |

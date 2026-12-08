@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach } from "vitest";
@@ -26,6 +26,16 @@ export function useTempDir(prefix: string): TempDir {
 			return current;
 		},
 	};
+}
+
+export function useTestConfigs() {
+	const agent = useTempDir("opi-agent-");
+	preserveEnv("PI_CODING_AGENT_DIR");
+	beforeEach(async () => {
+		process.env.PI_CODING_AGENT_DIR = agent.path;
+		await mkdir(path.join(agent.path, "configs"));
+	});
+	return (name: string) => path.join(agent.path, "configs", `${name}.jsonc`);
 }
 
 /** 隔离会被用例改写的环境变量。 */

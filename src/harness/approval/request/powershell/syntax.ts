@@ -18,7 +18,7 @@ export async function parsePowerShell(input: AnalysisInput, signal?: AbortSignal
 		if (!tree || tree.root.hasError || code.includes("\0")) {
 			const error = tree?.root.hasError ? firstSyntaxError(tree) : undefined;
 			if (input.kind === "final-script" && error && await hasDefiniteSyntaxError(error, code, signal)) return { kind: "invalid-script" };
-			const reason = error ? `Syntax not recognized at line ${error.startPosition.row + 1}, column ${error.startPosition.column + 1}.` : "PowerShell input could not be parsed.";
+			const reason = parseFailureReason(error);
 			return { kind: "opaque", reason: input.depth ? `Nested PowerShell: ${reason}` : reason,
 				...(tree?.root.hasError && input.kind !== "redirect" && { commands: partialCmdInputs(tree, code) }) };
 		}
@@ -101,6 +101,14 @@ async function hasDefiniteSyntaxError(error: SyntaxNode, code: string, signal?: 
 		block.check();
 		return command?.text === body && name?.endIndex === body.indexOf(",") && sep?.firstChild?.isMissing === true;
 	} finally { block.dispose(); }
+}
+
+function parseFailureReason(error: SyntaxNode | undefined): string {
+	// 恢复节点可能包含已识别的命令。只用缺失词或单个未预期符号的位置。
+	const child = error?.childCount === 1 ? error.firstChild : undefined;
+	const token = error?.isMissing ? error : child && !child.isNamed && !child.childCount ? child : undefined;
+	const near = token ? ` near line ${token.startPosition.row + 1}, column ${token.startPosition.column + 1}` : "";
+	return `The approval analyzer could not parse this PowerShell input${near}.`;
 }
 
 function firstSyntaxError(tree: SyntaxTreeDocument): SyntaxNode {

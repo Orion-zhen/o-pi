@@ -9,7 +9,7 @@ import { preserveEnv } from "../../helpers/lifecycle.ts";
 import { loadedSkill, registeredShellTool, useShellWorkspace } from "./fixture.ts";
 
 const temp = useShellWorkspace("opi-shell-ps-");
-preserveEnv("PI_SHELL_TOOLS_CONFIG", "OPI_TEST_TOKEN");
+preserveEnv("OPI_TEST_TOKEN");
 function run(command: string, params: { workdir?: string; timeout?: number } = {}, branch: SessionEntry[] = [], signal?: AbortSignal, onUpdate?: () => void) {
 	const tool = registeredShellTool("powershell");
 	return tool.execute("ps-test", { command, ...params }, signal, onUpdate, { cwd: temp.path,
@@ -38,8 +38,7 @@ describe.runIf(process.platform === "win32")("PowerShell 本地后端", () => {
 
 	it("按 workdir、过滤环境和预算执行真实命令，失败保留完整日志", async () => {
 		process.env.OPI_TEST_TOKEN = "private-value";
-		process.env.PI_SHELL_TOOLS_CONFIG = path.join(temp.path, "shell-tools.jsonc");
-		await writeFile(process.env.PI_SHELL_TOOLS_CONFIG, '{"limits":{"failure_output_bytes":1024}}');
+		await writeFile(path.join(temp.path, "agent", "configs", "shell-tools.jsonc"), '{"limits":{"failure_output_bytes":1024}}');
 		await mkdir(path.join(temp.path, "sub"));
 		const result = await run("(Get-Location).Path; $env:PI_SESSION_ID; $env:OPI_TEST_TOKEN; 'x' * 2048; [Console]::Error.WriteLine('stderr'); exit 7", { workdir: "sub" });
 		expect(result.isError).toBe(true);

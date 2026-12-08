@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $numbers = [byte], [sbyte], [short], [ushort], [int], [uint], [long], [ulong], [float], [double], [decimal]
 $values = [string], [bool], [char], [guid], [datetime], [datetimeoffset], [timespan], [version], [semver]
 $hashes = [Security.Cryptography.MD5], [Security.Cryptography.SHA1], [Security.Cryptography.SHA256], [Security.Cryptography.SHA384], [Security.Cryptography.SHA512]
+$encodings = [Text.ASCIIEncoding], [Text.UTF8Encoding], [Text.UnicodeEncoding], [Text.UTF32Encoding]
 $kinds = @{
     [byte[]]='bytes'; [char[]]='chars'; [string[]]='strings'; [Text.Encoding]='encoding'
     [regex]='regex'; [Text.RegularExpressions.Match]='match'; [cultureinfo]='culture'; [Security.Cryptography.HashAlgorithm]='hash'
@@ -11,6 +12,7 @@ $kinds = @{
 foreach ($t in $values) { $kinds[$t] = $t.Name.ToLowerInvariant() }
 foreach ($t in $numbers) { $kinds[$t] = 'number' }
 foreach ($t in $hashes) { $kinds[$t] = 'hash' }
+foreach ($t in $encodings) { $kinds[$t] = 'encoding' }
 
 $groups = @{}
 $overloads = @{}
@@ -87,6 +89,7 @@ function Collect([type]$t, [string[]]$only, [switch]$Constructors) {
 foreach ($t in $values) { Collect $t -Constructors:($t -in [guid],[datetime],[datetimeoffset],[timespan],[version],[semver]) }
 foreach ($t in $numbers + [Math], [MathF], [Convert], [BitConverter], [Net.WebUtility], [IO.Path]) { Collect $t }
 Collect ([Text.Encoding]) ('ASCII BigEndianUnicode Default Latin1 Unicode UTF32 UTF8 GetBytes GetChars GetString GetByteCount GetCharCount' -split ' ')
+foreach ($t in $encodings) { Collect $t @('new') -Constructors }
 Collect ([regex]) ('new Escape Unescape IsMatch Match Replace Count Split ToString' -split ' ') -Constructors
 Collect ([Text.RegularExpressions.Match]) ('Success Value Length Index NextMatch Result' -split ' ')
 Collect ([uri]) ('EscapeDataString EscapeUriString UnescapeDataString IsHexDigit' -split ' ')

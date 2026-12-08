@@ -1,6 +1,6 @@
 # LSP 配置
 
-默认配置为 [`agent/defaults/lsp.jsonc`](../../../agent/defaults/lsp.jsonc)，用户配置为 `~/.pi/agent/configs/lsp.jsonc`，项目配置为 `.pi/configs/lsp.jsonc`。路径环境变量见[配置分层](../runtime/configuration.md)。
+默认配置为 [`agent/defaults/lsp.jsonc`](../../../agent/defaults/lsp.jsonc)，用户配置为 `~/.pi/agent/configs/lsp.jsonc`，项目配置为 `.pi/configs/lsp.jsonc`。配置位置见[配置分层](../runtime/configuration.md)。
 
 用户层设置 `servers` 时整体替换默认服务器集合。项目层按服务器 ID 合并，同一服务器的 `languages` 按语言 ID 合并，`init` 和 `settings` 对象递归合并，数组与标量整体替换。
 

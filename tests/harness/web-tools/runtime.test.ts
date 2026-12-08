@@ -10,7 +10,7 @@ import { createWebToolsRuntime } from "../../../src/harness/web-tools/web-tools-
 import { defaultWebToolsConfig } from "./config-fixture.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 import { httpResponse, redirectResponse } from "../../helpers/http.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 const network = vi.hoisted(() => ({ fetch: vi.fn<(url: URL, init: WebHttpRequestInit & { dispatcher: Dispatcher }) => Promise<WebHttpResponse>>() }));
 vi.mock("undici/index.js", async (importOriginal) => ({
@@ -20,12 +20,11 @@ vi.mock("undici/index.js", async (importOriginal) => ({
 
 const runtimes: WebToolsRuntime[] = [];
 const temp = useTempDir("o-pi-web-runtime-");
-preserveEnv("PI_WEB_TOOLS_CONFIG", "PI_WEB_TOOLS_COOKIES", "BRAVE_SEARCH_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY");
+const configFile = useTestConfigs();
+preserveEnv("BRAVE_SEARCH_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY");
 
 beforeEach(async () => {
-	process.env.PI_WEB_TOOLS_CONFIG = path.join(temp.path, "config.jsonc");
-	process.env.PI_WEB_TOOLS_COOKIES = path.join(temp.path, "missing-cookies.txt");
-	await writeFile(process.env.PI_WEB_TOOLS_CONFIG, JSON.stringify({ websearch: { anysearch: { enabled: false }, exa_mcp: { enabled: false } } }));
+	await writeFile(configFile("web-tools"), JSON.stringify({ websearch: { anysearch: { enabled: false }, exa_mcp: { enabled: false } } }));
 	process.env.BRAVE_SEARCH_API_KEY = "test-key";
 	delete process.env.EXA_API_KEY;
 	delete process.env.TAVILY_API_KEY;
@@ -306,7 +305,7 @@ describe("web-tools runtime", () => {
 	});
 
 	it("网络配置变化时切换 dispatcher，相同配置复用并在关闭时全部释放", async () => {
-		const configPath = path.join(temp.path, "config.jsonc");
+		const configPath = configFile("web-tools");
 		await writeFile(configPath, '{ "network": { "proxy": { "enabled": false } } }');
 		const runtime = trackRuntime();
 		await runtime.fetch({ url: "https://example.com/one" }, {});
@@ -418,7 +417,7 @@ describe("web-tools runtime", () => {
 	});
 
 	it("配置损坏时 fetch 和 search 返回 CONFIG_ERROR，修复后可继续使用", async () => {
-		const configPath = path.join(temp.path, "config.jsonc");
+		const configPath = configFile("web-tools");
 		await writeFile(configPath, "{");
 		const runtime = trackRuntime();
 		const results = await Promise.all([

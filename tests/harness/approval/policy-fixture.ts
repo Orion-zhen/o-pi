@@ -10,7 +10,7 @@ import { resolvePathGlobs } from "../../../src/harness/approval/rules/path-match
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
 import type { ApprovalGateConfig, ApprovalRequest } from "../../../src/harness/approval/types.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs } from "../../helpers/lifecycle.ts";
 
 export const commandCwd = path.join(path.parse(process.cwd()).root, "workspace", "project").replaceAll("\\", "/");
 
@@ -19,18 +19,15 @@ export function bashRequest(command: string, env: NodeJS.ProcessEnv = {}, cwd = 
 }
 
 export function usePolicyFixture() {
-	const temp = useTempDir("o-pi-approval-policy-");
-	const configPath = () => path.join(temp.path, "approval.jsonc");
+	const configFile = useTestConfigs();
 	let config: ApprovalGateConfig;
-	preserveEnv("PI_APPROVAL_GATE_CONFIG");
 	beforeEach(async () => {
-		process.env.PI_APPROVAL_GATE_CONFIG = configPath();
 		config = await loadApprovalGateConfig(hostSite);
 	});
 	return {
 		get config() { return config; },
 		async loadOverrides(tools: Record<string, unknown>) {
-			await writeFile(configPath(), JSON.stringify({ tools }));
+			await writeFile(configFile("approval-gate"), JSON.stringify({ tools }));
 			return loadApprovalGateConfig(hostSite);
 		},
 		decide(request: ApprovalRequest, policy = config) {

@@ -24,8 +24,7 @@ type ConfigLayerKind = "default" | OverlayKind;
 export interface ConfigDefinition {
 	label: string;
 	fileName: string;
-	userEnv: string;
-	project?: { configEnv: string; rootEnv: string };
+	project: boolean;
 	projectSchema?: string;
 }
 
@@ -42,19 +41,19 @@ type LayerPaths = [LayerPath<"default">, ...LayerPath<OverlayKind>[]];
 export type ConfigLayers = [ConfigLayer<"default">, ...ConfigLayer<OverlayKind>[]];
 
 export const CONFIG_DEFINITIONS = {
-	approvalGate: globalConfig("approval-gate", "PI_APPROVAL_GATE_CONFIG"),
-	autoTitle: globalConfig("auto-title", "PI_AUTO_TITLE_CONFIG"),
-	shellTools: globalConfig("shell-tools", "PI_SHELL_TOOLS_CONFIG"),
-	discordPresence: projectConfig("discord-presence", "PI_DISCORD_PRESENCE_CONFIG", "PI_DISCORD_PRESENCE_PROJECT_CONFIG", "PI_DISCORD_PRESENCE_PROJECT_ROOT"),
-	fileTools: projectConfig("file-tools", "PI_FILE_TOOLS_CONFIG", "PI_FILE_TOOLS_PROJECT_CONFIG", "PI_FILE_TOOLS_PROJECT_ROOT"),
-	lsp: projectConfig("lsp", "PI_LSP_CONFIG", "PI_LSP_PROJECT_CONFIG", "PI_LSP_PROJECT_ROOT"),
+	approvalGate: moduleConfig("approval-gate"),
+	autoTitle: moduleConfig("auto-title"),
+	shellTools: moduleConfig("shell-tools"),
+	discordPresence: moduleConfig("discord-presence", true),
+	fileTools: moduleConfig("file-tools", true),
+	lsp: moduleConfig("lsp", true),
 	subagent: {
-		...projectConfig("subagent", "PI_SUBAGENT_USER_CONFIG", "PI_SUBAGENT_PROJECT_CONFIG", "PI_SUBAGENT_PROJECT_ROOT"),
+		...moduleConfig("subagent", true),
 		projectSchema: "subagent-project.schema.json",
 	},
-	gui: globalConfig("gui", "PI_GUI_CONFIG"),
-	tui: globalConfig("tui", "PI_TUI_CONFIG"),
-	webTools: globalConfig("web-tools", "PI_WEB_TOOLS_CONFIG"),
+	gui: moduleConfig("gui"),
+	tui: moduleConfig("tui"),
+	webTools: moduleConfig("web-tools"),
 };
 
 function parseLayer<K extends ConfigLayerKind>(definition: ConfigDefinition, source: LayerPath<K>, text: string): ConfigLayer<K> {
@@ -217,15 +216,13 @@ function compileValidator(schemaPath: string, label: string, complete: boolean):
 	}
 }
 
-export function userAgentConfigPath({ fileName, userEnv }: ConfigDefinition): string {
-	return process.env[userEnv] ?? path.join(getAgentDir(), "configs", fileName);
+export function userAgentConfigPath({ fileName }: ConfigDefinition): string {
+	return path.join(getAgentDir(), "configs", fileName);
 }
 
 export function projectAgentConfigPath(cwd: string, { fileName, project }: ConfigDefinition): string | undefined {
 	if (!project) return;
-	const explicit = process.env[project.configEnv];
-	if (explicit) return explicit;
-	const root = process.env[project.rootEnv] ?? findNearestProjectRoot(cwd);
+	const root = findNearestProjectRoot(cwd);
 	return root === undefined ? undefined : path.join(root, ".pi", "configs", fileName);
 }
 
@@ -239,12 +236,8 @@ export function isNotFound(error: unknown): boolean {
 	return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
-function globalConfig(label: string, userEnv: string): ConfigDefinition {
-	return { label, fileName: `${label}.jsonc`, userEnv };
-}
-
-function projectConfig(label: string, userEnv: string, configEnv: string, rootEnv: string): ConfigDefinition {
-	return { ...globalConfig(label, userEnv), project: { configEnv, rootEnv } };
+function moduleConfig(label: string, project = false): ConfigDefinition {
+	return { label, fileName: `${label}.jsonc`, project };
 }
 
 function requireFixedProperties(schema: Record<string, unknown>): void {

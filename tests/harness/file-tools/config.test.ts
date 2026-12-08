@@ -3,19 +3,16 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isFailed } from "../../../src/harness/file-tools/shared/result.ts";
 import { FileToolsConfigProvider } from "../../../src/harness/file-tools/config.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-file-config-");
-preserveEnv("PI_FILE_TOOLS_CONFIG", "PI_FILE_TOOLS_PROJECT_CONFIG", "PI_FILE_TOOLS_PROJECT_ROOT");
+const configFile = useTestConfigs();
 let provider: FileToolsConfigProvider;
 beforeEach(() => {
 	provider = new FileToolsConfigProvider();
-	process.env.PI_FILE_TOOLS_CONFIG = path.join(temp.path, "user.jsonc");
-	delete process.env.PI_FILE_TOOLS_PROJECT_CONFIG;
-	delete process.env.PI_FILE_TOOLS_PROJECT_ROOT;
 });
 afterEach(() => provider.dispose());
-const save = (config: unknown) => writeFile(path.join(temp.path, "user.jsonc"), JSON.stringify(config));
+const save = (config: unknown) => writeFile(configFile("file-tools"), JSON.stringify(config));
 async function load(cwd = temp.path) {
 	const result = await provider.load(cwd);
 	if (isFailed(result)) throw new Error(result.error.message);
@@ -28,7 +25,7 @@ describe("文件工具配置", () => {
 		expect(defaults.filesystem.blockedPaths).toEqual(expect.arrayContaining(["~/.ssh/id_*", "~/.aws/credentials", ".env"]));
 		await save({ limits: { ls_entries: 0 } });
 		await expect(provider.load(temp.path)).resolves.toMatchObject({
-			status: "failed", error: { code: "CONFIG_ERROR", details: { layer: "user", path: path.join(temp.path, "user.jsonc") } },
+			status: "failed", error: { code: "CONFIG_ERROR", details: { layer: "user", path: configFile("file-tools") } },
 		});
 		await save({ limits: { ls_entries: 12 } });
 		expect((await load()).limits).toEqual({ ...defaults.limits, ls_entries: 12 });
@@ -58,18 +55,18 @@ describe("文件工具配置", () => {
 
 	it("用户范围读取本机用户配置，不应用项目覆盖", async () => {
 		await save({ limits: { ls_entries: 12 } });
-		const project = path.join(temp.path, "project.jsonc");
+		const project = path.join(temp.path, ".pi", "configs", "file-tools.jsonc");
+		await mkdir(path.dirname(project), { recursive: true });
 		await writeFile(project, "invalid JSONC");
-		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = project;
 		await expect(provider.load()).resolves.toMatchObject({ limits: { ls_entries: 12 } });
 		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed", error: { details: { path: project } } });
 	});
 
 	it("远端项目配置每次读取，与宿主用户配置合并", async () => {
 		await save({ blocked_path: ["user"] });
-		const local = path.join(temp.path, "host-project.jsonc");
+		const local = path.join(temp.path, ".pi", "configs", "file-tools.jsonc");
+		await mkdir(path.dirname(local), { recursive: true });
 		await writeFile(local, "invalid JSONC");
-		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = local;
 		let content = '{"blocked_path":["remote"]}';
 		const remote = async () => ({ path: "/workspace/.pi/configs/file-tools.jsonc", content });
 		await expect(provider.load(remote)).resolves.toMatchObject({ filesystem: { blockedPaths: ["user", "remote"] } });
@@ -91,8 +88,8 @@ describe("文件工具配置", () => {
 
 	it.each(["piignore", "gitignore", "git_tracked_files_bypass"])("项目不能改写用户开关 %s", async (field) => {
 		await save({ ignore: { [field]: false } });
-		const project = path.join(temp.path, "project.jsonc");
-		process.env.PI_FILE_TOOLS_PROJECT_CONFIG = project;
+		const project = path.join(temp.path, ".pi", "configs", "file-tools.jsonc");
+		await mkdir(path.dirname(project), { recursive: true });
 		await writeFile(project, JSON.stringify({ ignore: { [field]: true } }));
 		await expect(provider.load(temp.path)).resolves.toMatchObject({
 			status: "failed", error: { details: { path: project, fields: [`ignore.${field}`] } },

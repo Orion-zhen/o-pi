@@ -26,7 +26,7 @@ Presence 将活动发布到 SDK 后端电脑上的 Discord Desktop。配置开�
 
 可将上述内容写入用户文件关闭全局发布，或写入项目文件只关闭该项目。
 
-配置档位、模板和图片见[展示配置](configuration.md)，路径环境变量见[配置分层](../runtime/configuration.md)。
+配置档位、模板和图片见[展示配置](configuration.md)，配置位置见[配置分层](../runtime/configuration.md)。
 
 ## 活动
 

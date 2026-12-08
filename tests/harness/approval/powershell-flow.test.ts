@@ -8,13 +8,12 @@ import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts"
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-powershell-flow-");
-preserveEnv("PI_APPROVAL_GATE_CONFIG");
+const configFile = useTestConfigs();
 beforeEach(async () => {
-	const configPath = path.join(temp.path, "approval.jsonc");
-	process.env.PI_APPROVAL_GATE_CONFIG = configPath;
+	const configPath = configFile("approval-gate");
 	await writeFile(configPath, JSON.stringify({ tools: { shell: { facts: {
 		published: { action: "deny", reason: "不得覆盖已发布的报告", path_globs: ["**/published.csv"] },
 	} } } }));
@@ -29,6 +28,11 @@ it("按本次环境选择输出文件，只拒绝覆盖已发布报告的分支"
 	const script = `if ($env:MODE -eq 'preview') { $out='draft.csv' } else { $out='published.csv' }; Write-Output 'status,total' > $out`;
 	expect((await decide(script, { MODE: "preview" })).kind).toBe("allow");
 	expect(await decide(script, { MODE: "release" })).toMatchObject({ kind: "deny", rule_name: "published" });
+});
+
+it("后台导出也不能覆盖已发布的报告", async () => {
+	const script = "$job = Get-Content draft.csv > published.csv &";
+	expect(await decide(script)).toMatchObject({ kind: "deny", rule_name: "published" });
 });
 
 it("逐个导出文件时，函数参数和 Join-Path 计算出的目标仍受保护", async () => {
@@ -135,7 +139,7 @@ it("普通参数候选超出预算时继续审批后面的操作", async () => {
 });
 
 it("相同变量不能伪造参数组合，超预算的未知参数仍触发相关规则", async () => {
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		report: { action: "deny", reason: "受保护的导出模式", commands: { report: { command: ["Export-Report", "A", "B"] } } },
 		log: { action: "deny", reason: "受保护的列", commands: { log: { command: ["Show-Report", "*", "*", "*", "*", "Private"] } } },
 	} } } }));

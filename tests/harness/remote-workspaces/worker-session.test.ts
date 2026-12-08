@@ -60,8 +60,9 @@ it.skipIf(process.platform === "win32")("登录 PATH 的首项目录不存在时
 });
 
 it("远端 LSP 项目配置可缺省，写入后同一会话可读取", async () => {
-	const file = path.join(project.path, "lsp.jsonc");
-	const { info, session } = await openWorkerSession(launch({ ...process.env, PI_LSP_PROJECT_CONFIG: file }), project.path);
+	const file = path.join(project.path, ".pi", "configs", "lsp.jsonc");
+	await mkdir(path.dirname(file), { recursive: true });
+	const { info, session } = await openWorkerSession(launch(), project.path);
 	try {
 		const resources = remoteProjectResources(session, info.paths);
 		await expect(resources.configProject(CONFIG_DEFINITIONS.lsp)).resolves.toBeUndefined();

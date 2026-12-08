@@ -1,5 +1,5 @@
 import net, { type Socket } from "node:net";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
 import { StreamMessageReader, type Message } from "vscode-jsonrpc/node";
@@ -47,10 +47,12 @@ export function useTransportFixture(): TransportFixture {
 	const workspaceTemp = useTempDir("o-pi-lsp-transport-workspace-");
 	const configTemp = useTempDir("o-pi-lsp-transport-config-");
 	const fixture: TransportFixture = { workspace: "", configDir: "", manager: undefined, fakeServers: [] };
-	preserveEnv("PI_LSP_CONFIG");
-	beforeEach(() => {
+	preserveEnv("PI_CODING_AGENT_DIR");
+	beforeEach(async () => {
+		process.env.PI_CODING_AGENT_DIR = configTemp.path;
 		fixture.workspace = workspaceTemp.path;
-		fixture.configDir = configTemp.path;
+		fixture.configDir = path.join(configTemp.path, "configs");
+		await mkdir(fixture.configDir);
 	});
 	afterEach(async () => {
 		await fixture.manager?.reload();
@@ -99,7 +101,6 @@ export async function configuredManager(fixture: TransportFixture, config: Recor
 export async function writeConfig(fixture: TransportFixture, config: Record<string, unknown>): Promise<void> {
 	const file = path.join(fixture.configDir, "lsp.jsonc");
 	await writeFile(file, JSON.stringify({ startup_timeout_ms: 500, request_timeout_ms: 500, ...config }));
-	process.env.PI_LSP_CONFIG = file;
 }
 
 export function createProtocolServer(fixture: Pick<TransportFixture, "fakeServers">, options: ProtocolServerOptions): Promise<FakeServer> {

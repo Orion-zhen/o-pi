@@ -6,13 +6,12 @@ import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-gui-config-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_GUI_CONFIG");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
 let host: ReturnType<GuiHost["createClient"]>;
 let file: string;
 beforeEach(async () => {
 	setTestHome(temp.path);
 	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "custom-agent");
-	delete process.env.PI_GUI_CONFIG;
 	file = path.join(process.env.PI_CODING_AGENT_DIR, "configs", "gui.jsonc");
 	await mkdir(path.dirname(file), { recursive: true });
 	host = new GuiHost().createClient();
@@ -100,10 +99,4 @@ it.each(['{"theme":', '{"materials":{"canvas":{"opacity":101}}}'])("非法配置
 	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "error", content });
 	await host.dispatch({ action: "saveGuiConfig", original: content, content: "{}\n" }, null);
 	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { theme: "system" } });
-});
-
-it("用户配置路径可单独覆盖", async () => {
-	process.env.PI_GUI_CONFIG = path.join(temp.path, "preferences.jsonc");
-	await writeFile(process.env.PI_GUI_CONFIG, '{"sendShortcut":"enter"}');
-	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ path: process.env.PI_GUI_CONFIG, state: "ready", value: { sendShortcut: "enter" } });
 });

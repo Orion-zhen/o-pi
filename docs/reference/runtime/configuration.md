@@ -20,22 +20,7 @@ Pi 管理 `settings.json`、`models.json`、`keybindings.json`、认证、主题
 
 默认层随应用发布。用户层和项目层填写覆盖字段，文件可以省略。打包程序的默认层来自提取或随包分发的资源目录。
 
-| 模块 | 用户路径环境变量 | 项目路径环境变量 | 项目根目录环境变量 |
-| --- | --- | --- | --- |
-| approval-gate | `PI_APPROVAL_GATE_CONFIG` | — | — |
-| auto-title | `PI_AUTO_TITLE_CONFIG` | — | — |
-| shell-tools | `PI_SHELL_TOOLS_CONFIG` | — | — |
-| discord-presence | `PI_DISCORD_PRESENCE_CONFIG` | `PI_DISCORD_PRESENCE_PROJECT_CONFIG` | `PI_DISCORD_PRESENCE_PROJECT_ROOT` |
-| file-tools | `PI_FILE_TOOLS_CONFIG` | `PI_FILE_TOOLS_PROJECT_CONFIG` | `PI_FILE_TOOLS_PROJECT_ROOT` |
-| lsp | `PI_LSP_CONFIG` | `PI_LSP_PROJECT_CONFIG` | `PI_LSP_PROJECT_ROOT` |
-| subagent | `PI_SUBAGENT_USER_CONFIG` | `PI_SUBAGENT_PROJECT_CONFIG` | `PI_SUBAGENT_PROJECT_ROOT` |
-| gui | `PI_GUI_CONFIG` | — | — |
-| tui | `PI_TUI_CONFIG` | — | — |
-| web-tools | `PI_WEB_TOOLS_CONFIG` | — | — |
-
-各模块默认从当前 Pi 配置目录的 `configs/` 读取用户配置。表中的用户路径环境变量优先于该默认路径。
-
-项目配置依次使用：指定的项目配置文件、指定根目录下的 `.pi/configs/`、从工作目录向上找到的最近 `.pi/configs/`。查找以最近的 `.pi` 目录为准，与 Git 边界无关。
+所有模块都从当前 Pi 配置目录的 `configs/` 读取用户配置。`discord-presence`、`file-tools`、`lsp` 和 `subagent` 还支持项目配置：从工作目录向上找到最近的 `.pi` 目录，读取其中的 `configs/<name>.jsonc`。查找与 Git 边界无关。
 
 ## 合并与校验
 
@@ -50,7 +35,7 @@ Pi 管理 `settings.json`、`models.json`、`keybindings.json`、认证、主题
 | LSP | 用户 `servers` 整体替换默认集合，项目 `servers` 按 ID 合并，`languages` 按语言 ID 合并 |
 | 子代理 | 项目层只接受并发、超时、重试和输出预算等运行参数 |
 
-SSH 会话从宿主读取默认配置和用户配置，从远端工作区读取模块的项目配置，与本地一样不要求项目信任。文件工具、LSP、子代理和 Discord Presence 沿用各自的项目层合并规则。项目路径和项目路径环境变量在工作区一端解析，不从宿主启动目录查找。
+SSH 会话从宿主读取默认配置和用户配置，从远端工作区读取模块的项目配置，与本地一样不要求项目信任。文件工具、LSP、子代理和 Discord Presence 沿用各自的项目层合并规则。项目路径在工作区一端解析，不从宿主启动目录查找。
 
 本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具声明和原生模型配置组合保留 SDK 扩展接口的 TypeBox 类型边界。
 

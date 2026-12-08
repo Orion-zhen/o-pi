@@ -3,18 +3,15 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { parse } from "jsonc-parser";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { CONFIG_DEFINITIONS } from "../../../../src/harness/config/loader.ts";
 import { moduleConfigFields } from "../../../../src/gui/frontend/features/modules/module-schema.ts";
 import { moduleConfigIds } from "../../../../src/gui/shared/config/modules.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-module-config-");
-const envs = moduleConfigIds.map((id) => CONFIG_DEFINITIONS[id].userEnv);
-preserveEnv("PI_CODING_AGENT_DIR", ...envs);
+preserveEnv("PI_CODING_AGENT_DIR");
 let host: ReturnType<GuiHost["createClient"]>;
 beforeEach(() => {
 	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
-	for (const env of envs) delete process.env[env];
 	host = new GuiHost().createClient();
 });
 afterEach(async () => { await host.host.dispose(); });
@@ -58,9 +55,8 @@ it("可以关闭网页图片，保存后重新读取", async () => {
 	expect(saved.defaults).toBe(initial.defaults);
 });
 
-it("沿用环境变量重定向路径，拒绝旧版本覆盖，允许读取损坏配置后修复", async () => {
-	const file = path.join(temp.path, "redirect", "web.jsonc");
-	process.env.PI_WEB_TOOLS_CONFIG = file;
+it("拒绝旧版本覆盖，允许读取损坏配置后修复", async () => {
+	const file = path.join(temp.path, "agent", "configs", "web-tools.jsonc");
 	await mkdir(path.dirname(file), { recursive: true });
 	await writeFile(file, "{broken");
 	const { path: loadedPath, content: original } = await host.query({ query: "moduleConfig", id: "webTools" }, null);

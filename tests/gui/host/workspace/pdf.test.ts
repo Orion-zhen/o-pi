@@ -8,7 +8,7 @@ import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle
 import { dispatchCurrent } from "../current-session.ts";
 
 const temp = useTempDir("opi-gui-pdf-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_GUI_CONFIG", "PI_OFFLINE");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let gui: GuiHost | undefined;
 let model: Awaited<ReturnType<typeof startModelServer>> | undefined;
 afterEach(async () => {
@@ -22,7 +22,6 @@ it("read PDF 经 GUI 宿主将按模型限制缩放的页面图片发送给模�
 	const agentDir = path.join(temp.path, ".pi", "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_OFFLINE = "1";
-	delete process.env.PI_GUI_CONFIG;
 	await mkdir(cwd);
 	await mkdir(path.join(agentDir, "configs"), { recursive: true });
 	await copyFile("tests/harness/file-tools/fixtures/read/vector.pdf", path.join(cwd, "document.pdf"));

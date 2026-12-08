@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import type { FindParams, FindDetails } from "../../../src/harness/file-tools/find/types.ts";
 import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 import { expectFailure } from "./result-fixtures.ts";
 
 let host: LocalFileTools;
@@ -15,13 +15,13 @@ let workspace: string;
 let outside: string;
 const workspaceTemp = useTempDir("o-pi-find-");
 const outsideTemp = useTempDir("o-pi-find-outside-");
-preserveEnv("PI_FILE_TOOLS_CONFIG");
+const configFile = useTestConfigs();
 
 beforeEach(async () => {
 	host = new LocalFileTools();
 	workspace = workspaceTemp.path;
 	outside = outsideTemp.path;
-	await useConfig("file-tools", {
+	await useConfig({
 		blocked_path: [".git/"],
 		ignored_path: [],
 		limits: { find_result_limit: 50 },
@@ -63,16 +63,15 @@ async function writeFixtures(...fixtures: Fixture[]): Promise<void> {
 	}
 }
 
-async function useConfig(name: string, config: Record<string, unknown>): Promise<void> {
-	const configPath = path.join(outside, `${name}.jsonc`);
+async function useConfig(config: Record<string, unknown>): Promise<void> {
+	const configPath = configFile("file-tools");
 	await writeFile(configPath, JSON.stringify(config));
-	process.env.PI_FILE_TOOLS_CONFIG = configPath;
 }
 
 describe("find", () => {
 	it("glob 前缀不扩大范围或重置深度，显式忽略目录仍可搜索", async () => {
 		await writeFixtures("src/one.ts", "src/nested/two.ts", "other/three.ts", "ignored/deep/four.ts");
-		await useConfig("prefix", {
+		await useConfig({
 			ignored_path: ["ignored/"], limits: { find_max_depth: 2 },
 			ignore: { builtin_profile: "none", gitignore: false },
 		});
@@ -82,7 +81,7 @@ describe("find", () => {
 	});
 	it("截断导航统计全部已扫描命中，排除忽略与非命中路径", async () => {
 		await writeFixtures("root/alpha/a.ts", "root/alpha/b.ts", "root/beta/c.ts", "root/hidden/secret.ts", "root/docs/readme.md");
-		await useConfig("navigation", { ignored_path: ["root/hidden/"], limits: { find_result_limit: 1 } });
+		await useConfig({ ignored_path: ["root/hidden/"], limits: { find_result_limit: 1 } });
 		const result = await find({ path: ["root"], query: ".ts$" });
 		expect(result.navigation).toEqual({
 			narrow: [{ path: "root/alpha", count: 2 }, { path: "root/beta", count: 1 }],
@@ -97,7 +96,7 @@ describe("find", () => {
 
 	it("零命中且深度截断时返回已知未搜索子目录", async () => {
 		await writeFixtures("root/deep/a.ts");
-		await useConfig("depth-navigation", { limits: { find_max_depth: 1 } });
+		await useConfig({ limits: { find_max_depth: 1 } });
 		const result = await find({ path: ["root"], query: ".ts$" });
 		expect(result.truncated_by).toContain("depth_limit");
 		expect(result.navigation?.incomplete).toEqual(["root/deep"]);
@@ -106,7 +105,7 @@ describe("find", () => {
 
 	it("共享遍历预算耗尽时指出尚未开始的后续范围", async () => {
 		await writeFixtures("one/a.ts", "one/b.ts", "two/c.ts");
-		await useConfig("entry-navigation", { limits: { find_max_entries: 1 } });
+		await useConfig({ limits: { find_max_entries: 1 } });
 		const result = await find({ path: ["one", "two"], query: ".ts$" });
 		expect(result.navigation?.incomplete).toEqual(["one", "two"]);
 		expect(formatFindResult(result)).toContain('incomplete: ["one","two"]');
@@ -266,7 +265,7 @@ describe("find", () => {
 	});
 
 	it("增量加载嵌套 ignore，并保留跨来源重新包含语义", async () => {
-		await useConfig("nested-ignore", {
+		await useConfig({
 			blocked_path: [".git/"],
 			ignored_path: [],
 			ignore: {
@@ -327,7 +326,7 @@ describe("find", () => {
 	});
 
 	it("glob 未命中仍消耗跨目录预算，恰好用完不误报截断", async () => {
-		await useConfig("glob-budget", { blocked_path: ["blocked/"], limits: { find_max_entries: 2 } });
+		await useConfig({ blocked_path: ["blocked/"], limits: { find_max_entries: 2 } });
 		await writeFixtures("first/a.ts", "first/b.txt", "second/keep.ts", "other/blocked/keep.ts");
 		const search = (...path: string[]) => find({ query: ".ts$", glob: "*.ts", path });
 		expect(await search("first", "other")).toMatchObject({ matches: [{ path: "first/a.ts" }], truncated_by: [] });
@@ -340,7 +339,7 @@ describe("find", () => {
 	});
 
 	it("结果和深度限制来自配置，截断原因准确且顺序稳定", async () => {
-		await useConfig("limits", {
+		await useConfig({
 			ignore: { builtin_profile: "none", gitignore: false },
 			limits: {
 				find_result_limit: 3,
@@ -365,7 +364,7 @@ describe("find", () => {
 	});
 
 	it("截断时保留相关性头部，并覆盖原本落在限制外的正向 OR 分支", async () => {
-		await useConfig("branches", {
+		await useConfig({
 			ignore: { builtin_profile: "none", gitignore: false },
 			limits: { find_result_limit: 5 },
 		});
@@ -383,7 +382,7 @@ describe("find", () => {
 	});
 
 	it("结果截断时保留各组 OR 分支的路径", async () => {
-		await useConfig("and-or", { limits: { find_result_limit: 6 } });
+		await useConfig({ limits: { find_result_limit: 6 } });
 		const names = [
 			...Array.from({ length: 8 }, (_, index) => `authentication-handler-${index}.ts`),
 			"id-handler.ts", "authentication-db.ts", "id-db.ts", "id-db.test.ts",

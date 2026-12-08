@@ -96,11 +96,18 @@ export function invalidate(flow: Flow, effect: "state" | "bindings" = "state"): 
 // 自动变量、偏好设置和作用域限定名不按普通字符串绑定。
 const managed = /^(?:ps.*|.*preference|args|input|matches|home|host|pid|pwd|true|false|null|error(?:view)?|formatenumerationlimit|maximum\w*count|outputencoding|foreach|switch|this|myinvocation|lastexitcode|stacktrace|executioncontext|shellid|profile|ofs|is(?:windows|linux|macos|coreclr)|_|enabledexperimentalfeatures|nestedpromptlevel|event.*|sender)$/iu;
 export interface Variable { scope: "env" | "local"; name: string }
-export function variable(text: string): Variable | undefined {
+function variableName(text: string): string | undefined {
 	const match = /^\$\{((?:env:)?[a-z_]\w*)\}$|^\$((?:env:)?[a-z_]\w*)$/iu.exec(text);
-	const key = (match?.[1] ?? match?.[2])?.toLowerCase();
+	return (match?.[1] ?? match?.[2])?.toLowerCase();
+}
+
+function trackedVariable(key: string | undefined): Variable | undefined {
 	if (!key || managed.test(key) || key === "env:psmodulepath") return;
 	return key.startsWith("env:") ? { scope: "env", name: key.slice(4) } : { scope: "local", name: key };
+}
+
+export function variable(text: string): Variable | undefined {
+	return trackedVariable(variableName(text));
 }
 
 export function guidDirectoryPrefix(text: string | undefined, flow: Flow): string | undefined {
@@ -129,6 +136,22 @@ export function assign(flow: Flow, { scope, name }: Variable, binding: Binding):
 	}
 	const previous = flow.uncertain ? flow.env.get(name) ?? [startup] : [];
 	flow.env.set(name, choices<EnvValue>([...previous, ...binding.values, ...(binding.values.includes("") ? [undefined] : [])]));
+}
+
+// 右侧已检查。只有写入本身可能改变其他会话状态时，才放弃位置等已知信息。
+export function applyAssignment(flow: Flow, target: string, operator: string, lhsType: Binding["type"], rhs: Binding): void {
+	flow.independent = false;
+	const name = variableName(target);
+	const key = trackedVariable(name);
+	if (operator === "=" && key) return assign(flow, key, rhs);
+	if (operator === "=" && name === "outputencoding" && rhs.type === "encoding") return;
+	if (operator === "=" && name === "progresspreference" && rhs.type === "string") return;
+	if (["+=", "-=", "*=", "/=", "%="].includes(operator) && rhs.type === "number"
+		&& key?.scope === "local" && !flow.uncertain && lhsType === "number") {
+		assign(flow, key, { type: "number", values: [undefined] });
+		return;
+	}
+	invalidate(flow);
 }
 
 export function lookup(text: string, flow: Flow, env: Environment, interpolate = false): Scalar[] {

@@ -1,17 +1,16 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { loadSubagentConfig } from "../../../src/harness/subagent/config.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 let dir: string;
 const temp = useTempDir("o-pi-subagent-config-");
-preserveEnv("PI_SUBAGENT_USER_CONFIG", "PI_SUBAGENT_PROJECT_CONFIG");
+const configFile = useTestConfigs();
 
-beforeEach(() => {
+beforeEach(async () => {
+	await mkdir(path.join(temp.path, ".pi", "configs"), { recursive: true });
 	dir = temp.path;
-	process.env.PI_SUBAGENT_USER_CONFIG = path.join(dir, "user.jsonc");
-	process.env.PI_SUBAGENT_PROJECT_CONFIG = path.join(dir, "project.jsonc");
 });
 
 describe("subagent config", () => {
@@ -36,7 +35,7 @@ describe("subagent config", () => {
 
 	it("支持 JSONC 注释和 trailing comma", async () => {
 		await writeFile(
-			path.join(dir, "user.jsonc"),
+			configFile("subagent"),
 			`{
 				// local GPU default
 				"max_concurrency": 2,
@@ -48,24 +47,24 @@ describe("subagent config", () => {
 	});
 
 	it("非法 JSONC、数值范围和重复工具报错", async () => {
-		await writeFile(path.join(dir, "user.jsonc"), "{");
+		await writeFile(configFile("subagent"), "{");
 		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-		await writeFile(path.join(dir, "user.jsonc"), '{ "max_concurrency": 0 }');
+		await writeFile(configFile("subagent"), '{ "max_concurrency": 0 }');
 		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-		await writeFile(path.join(dir, "user.jsonc"), '{ "retries": 6 }');
+		await writeFile(configFile("subagent"), '{ "retries": 6 }');
 		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-		await writeFile(path.join(dir, "user.jsonc"), '{ "default_tools": ["read", "read"] }');
+		await writeFile(configFile("subagent"), '{ "default_tools": ["read", "read"] }');
 		await expect(loadSubagentConfig(dir)).rejects.toThrow();
 	});
 
 	it("用户和项目配置共同覆盖重试策略", async () => {
-		await writeFile(path.join(dir, "user.jsonc"), JSON.stringify({
+		await writeFile(configFile("subagent"), JSON.stringify({
 			retries: 2,
 			retry_delay_ms: 50,
 			retry_on_empty_output: false,
 			retry_on_timeout: true,
 		}));
-		await writeFile(path.join(dir, "project.jsonc"), JSON.stringify({ retries: 3, retry_on_timeout: false }));
+		await writeFile(path.join(dir, ".pi", "configs", "subagent.jsonc"), JSON.stringify({ retries: 3, retry_on_timeout: false }));
 
 		expect(await loadSubagentConfig(dir)).toMatchObject({
 			retries: 3,
@@ -79,7 +78,7 @@ describe("subagent config", () => {
 		["user", "agent_scope"],
 		["project", "allow_project_agents"],
 	] as const)("拒绝 %s 配置中的越权字段 %s", async (layer, field) => {
-		const configPath = path.join(dir, layer === "user" ? "user.jsonc" : "project.jsonc");
+		const configPath = layer === "user" ? configFile("subagent") : path.join(dir, ".pi", "configs", "subagent.jsonc");
 		await writeFile(configPath, JSON.stringify({ [field]: true }));
 		await expect(loadSubagentConfig(dir)).rejects.toThrow();
 	});

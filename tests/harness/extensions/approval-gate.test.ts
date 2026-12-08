@@ -23,27 +23,25 @@ import type { ApprovalDecision, ApprovalRequest } from "../../../src/harness/app
 import { readPrivateNetworkGrant } from "../../../src/harness/web-tools/network/private-network-grant.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 import { dialogUi } from "../../helpers/tui-dialog.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 let dir: string;
 const temp = useTempDir("o-pi-approval-gate-");
-preserveEnv("PI_WEB_TOOLS_CONFIG", "PI_APPROVAL_GATE_CONFIG", "PI_SHELL_TOOLS_CONFIG", "NODE_ENV", "OPI_REPORT", "CDPATH", "BASH_ENV", "DEPLOY_TOKEN");
+const configFile = useTestConfigs();
+preserveEnv("NODE_ENV", "OPI_REPORT", "CDPATH", "BASH_ENV", "DEPLOY_TOKEN");
 
 beforeEach(async () => {
 	process.env.NODE_ENV = "production";
 	dir = temp.path;
-	process.env.PI_WEB_TOOLS_CONFIG = path.join(dir, "web-tools.jsonc");
-	process.env.PI_APPROVAL_GATE_CONFIG = path.join(dir, "approval.jsonc");
-	process.env.PI_SHELL_TOOLS_CONFIG = path.join(dir, "shell.jsonc");
-	await writeFile(process.env.PI_SHELL_TOOLS_CONFIG, JSON.stringify({ environment: { inherit: true, remove_name_regex: ["^(?!(PATH|HOME|TEMP|TMP|SystemRoot|USERPROFILE|OPI_REPORT|BASH_ENV|CDPATH)$).+"] } }));
-	await writeFile(process.env.PI_WEB_TOOLS_CONFIG, JSON.stringify({ network: { proxy: { enabled: false }, fake_ip_ranges: [] } }));
+	await writeFile(configFile("shell-tools"), JSON.stringify({ environment: { inherit: true, remove_name_regex: ["^(?!(PATH|HOME|TEMP|TMP|SystemRoot|USERPROFILE|OPI_REPORT|BASH_ENV|CDPATH)$).+"] } }));
+	await writeFile(configFile("web-tools"), JSON.stringify({ network: { proxy: { enabled: false }, fake_ip_ranges: [] } }));
 });
 
 describe("approval gate", () => {
 	it("审批和执行复用过滤后的环境，授权期间宿主变化不影响本次调用", async () => {
 		process.env.OPI_REPORT = "approved";
 		delete process.env.BASH_ENV;
-		await writeFile(path.join(dir, "approval.jsonc"), '{"tools":{"shell":{"default_action":"ask"}}}');
+		await writeFile(configFile("approval-gate"), '{"tools":{"shell":{"default_action":"ask"}}}');
 		await mkdir(path.join(dir, "build"));
 		const event = { type: "tool_call", toolName: "bash", toolCallId: "env-snapshot",
 			input: { command: 'printf "%s/%s" "$OPI_REPORT" "${PWD##*/}"', workdir: "build" },
@@ -65,7 +63,7 @@ describe("approval gate", () => {
 	it.runIf(process.platform === "win32")("PowerShell 仅对整段无法执行的差异查询跳过询问，显式拒绝仍生效", async () => {
 		const ui = fakeUi(["Deny"]), context = ctx(ui);
 		const inspect = (command: string) => handle({ ...bash(command), toolName: "powershell" }, context);
-		const config = path.join(dir, "approval.jsonc"), invalid = "git diff -- src/{index,main}.ts";
+		const config = configFile("approval-gate"), invalid = "git diff -- src/{index,main}.ts";
 		await writeFile(config, '{"tools":{"shell":{"default_action":"ask"}}}');
 		expect(await inspect(invalid)).toBeUndefined();
 		expect(ui.selectCalls).toBe(0);
@@ -78,7 +76,7 @@ describe("approval gate", () => {
 
 	it.runIf(process.platform === "win32")("PowerShell 静态管道匹配独立规则，动态命令不复用会话授权", async () => {
 		const event = (command: string) => ({ ...bash(command), toolName: "powershell" as const });
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: { pipeline: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: { pipeline: {
 			action: "deny", reason: "blocked pipeline", commands: { pair: { shell: "powershell", pipeline: [["Get-Item"], ["Out-String"]] } },
 		} } } } }));
 		const ui = fakeUi(["Allow for session", "Deny"]), context = ctx(ui), handler = captureExtensionHandler();
@@ -113,7 +111,7 @@ describe("approval gate", () => {
 		const root = path.join(dir, "private-docs");
 		await mkdir(root);
 		await writeFile(path.join(root, "notes.txt"), "private");
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: { private: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: { private: {
 			action: "deny", reason: "禁止读取私有笔记", commands: { read: { command: ["Get-Content"], arg_globs: [pattern] } },
 		} } } } }));
 		const context = ctx(fakeUi([]));
@@ -126,7 +124,7 @@ describe("approval gate", () => {
 		const root = path.join(dir, "skill root");
 		await mkdir(root);
 		await writeFile(path.join(root, "report log.txt"), "before");
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: { report: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: { report: {
 			action: "deny", reason: "保留原始报告", path_globs: [pattern],
 		} } } } }));
 		const context = ctx(fakeUi([]));
@@ -137,9 +135,8 @@ describe("approval gate", () => {
 
 	it("环境过滤后缺失的普通变量按未设置解析，approval-check 与工具决策一致", async () => {
 		process.env.OPI_REPORT = "host-report";
-		process.env.PI_SHELL_TOOLS_CONFIG = path.join(dir, "bash.jsonc");
-		await writeFile(process.env.PI_SHELL_TOOLS_CONFIG, '{"environment":{"inherit":false}}');
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: { fallback: {
+		await writeFile(configFile("shell-tools"), '{"environment":{"inherit":false}}');
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: { fallback: {
 			action: "deny", reason: "protected", path_globs: [`${dir.replaceAll("\\", "/")}/fallback`],
 		} } } } }));
 		const command = 'echo >"${OPI_REPORT:-fallback}"';
@@ -154,7 +151,7 @@ describe("approval gate", () => {
 	});
 
 	it("不受管理的工具不加载审批配置", async () => {
-		await writeFile(path.join(dir, "approval.jsonc"), "{ invalid");
+		await writeFile(configFile("approval-gate"), "{ invalid");
 		const handler = captureExtensionHandler();
 		expect(await handler({ type: "tool_call", toolCallId: "read", toolName: "read", input: { path: "file" } }, ctx(fakeUi([]))))
 			.toBeUndefined();
@@ -164,7 +161,7 @@ describe("approval gate", () => {
 	it("禁用审批在请求解析和 DNS 检查前返回", async () => {
 		const lookup = vi.spyOn(dns, "lookup").mockRejectedValue(new Error("unexpected DNS"));
 		try {
-			await writeFile(path.join(dir, "approval.jsonc"), '{ "enabled": false }');
+			await writeFile(configFile("approval-gate"), '{ "enabled": false }');
 			const handler = captureExtensionHandler();
 			const event = webfetch("http://approval.invalid/private");
 			expect(await handler(event, ctx(fakeUi([])))).toBeUndefined();
@@ -205,7 +202,7 @@ describe("approval gate", () => {
 	});
 
 	it("复合命令只触发一次审批，同时展示覆盖和继承的原因", async () => {
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 			release: { reason: "请确认远端仓库和分支。" },
 		} } } }));
 		const ui = fakeUi(["Allow once"]);
@@ -248,8 +245,7 @@ describe("approval gate", () => {
 	});
 
 	it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("TUI 对静态 sudo 只提供单次授权，批准时尚不索密", async () => {
-		process.env.PI_SHELL_TOOLS_CONFIG = path.join(dir, "bash.jsonc");
-		await writeFile(process.env.PI_SHELL_TOOLS_CONFIG, '{"environment":{"inherit":false}}');
+		await writeFile(configFile("shell-tools"), '{"environment":{"inherit":false}}');
 		const panels: string[] = [];
 		const ui = { ...fakeUi([]), ...dialogUi((dialog) => {
 			const panel = dialog.render(80).join("\n");
@@ -289,7 +285,7 @@ describe("approval gate", () => {
 		[{ tools: { webfetch: { default_action: "ask" } } }, 1, false],
 		[{ tools: { webfetch: { facts: { "no-fetch": { action: "deny", match_all: true, reason: "offline" } } } } }, 0, true],
 	] as const)("公网 webfetch 遵循工具策略且不签发私网授权: %j", async (config, prompts, blocked) => {
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify(config));
+		await writeFile(configFile("approval-gate"), JSON.stringify(config));
 		const event = webfetch("https://8.8.8.8/docs");
 		const ui = fakeUi(["Allow once"]);
 		expect((await handle(event, ctx(ui)))?.block === true).toBe(blocked);
@@ -299,7 +295,7 @@ describe("approval gate", () => {
 
 	it("同一会话的文件授权只匹配原工具和路径；新拒绝规则立即生效", async () => {
 		const file = systemPath("project", "app.conf");
-		const config = path.join(dir, "approval.jsonc");
+		const config = configFile("approval-gate");
 		await writeFile(config, JSON.stringify({ tools: { write: { default_action: "ask" }, edit: { default_action: "ask" } } }));
 		const handler = captureExtensionHandler();
 		const ui = fakeUi(["Allow for session", "Deny", "Deny"]);
@@ -315,7 +311,7 @@ describe("approval gate", () => {
 
 	it("可按工具为技能路径配置不同动作", async () => {
 		const path_globs = ["skill://**"];
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: {
 			write: { facts: { "skill-modification": { path_globs, action: "ask", reason: "Review changes to agent skills." } } },
 			edit: { facts: { "skill-modification": { path_globs, action: "deny", reason: "locked" } } },
 		} }));
@@ -330,7 +326,7 @@ describe("approval gate", () => {
 	});
 
 	it("仅拒绝公网的规则不影响私网审批", async () => {
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { webfetch: { facts: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { webfetch: { facts: {
 			"no-public": { action: "deny", network_scope: "public", reason: "intranet only" },
 		} } } }));
 		const handler = captureExtensionHandler();
@@ -343,7 +339,7 @@ describe("approval gate", () => {
 	});
 
 	it("同一 origin 的公网会话放行不覆盖新的私网审批", async () => {
-		await writeFile(path.join(dir, "approval.jsonc"), '{"tools":{"webfetch":{"default_action":"ask"}}}');
+		await writeFile(configFile("approval-gate"), '{"tools":{"webfetch":{"default_action":"ask"}}}');
 		const resolver: { lookup(host: string, options: { all: true }): Promise<LookupAddress[]> } = dns;
 		const lookup = vi.spyOn(resolver, "lookup");
 		try {
@@ -385,7 +381,7 @@ describe("approval gate", () => {
 	});
 
 	it("可单独拒绝直连回环", async () => {
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { webfetch: { facts: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { webfetch: { facts: {
 			"no-loopback": { network_scope: "loopback", action: "deny", reason: "Local services are private." },
 		} } } }));
 		const event = webfetch("http://[::1]/");
@@ -394,7 +390,7 @@ describe("approval gate", () => {
 	});
 
 	it("通过代理访问回环仍按私网询问", async () => {
-		await writeFile(path.join(dir, "web-tools.jsonc"), JSON.stringify({ network: { proxy: { enabled: true, http_proxy: "http://proxy.test" } } }));
+		await writeFile(configFile("web-tools"), JSON.stringify({ network: { proxy: { enabled: true, http_proxy: "http://proxy.test" } } }));
 		const event = webfetch("http://127.0.0.2/");
 		const ui = fakeUi(["Allow once"]);
 		expect(await handle(event, ctx(ui))).toBeUndefined();
@@ -426,9 +422,8 @@ describe("approval gate", () => {
 	});
 
 	it("非交互 allow 策略为 webfetch 私网调用签发授权", async () => {
-		const configPath = path.join(dir, "approval.jsonc");
+		const configPath = configFile("approval-gate");
 		await writeFile(configPath, '{ "ui": { "non_interactive": "allow" } }');
-		process.env.PI_APPROVAL_GATE_CONFIG = configPath;
 		const handler = captureExtensionHandler();
 		const event = webfetch("http://10.0.0.1/private");
 
@@ -438,7 +433,7 @@ describe("approval gate", () => {
 
 	it("组合拒绝时不询问，只返回规则 ID 和配置原因", async () => {
 		const reason = "项目配置不得对外传输。";
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ tools: { shell: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: {
 			facts: { settings: { commands: { read: { command: ["cat"], arg_globs: ["**/.env.local"] } } } },
 			combinations: { publish: { all: ["settings", "release"], action: "deny", reason } },
 		} } }));
@@ -464,7 +459,7 @@ describe("approval gate", () => {
 	});
 
 	it("审批面板保留 edit 的实际修改内容", async () => {
-		await writeFile(path.join(dir, "approval.jsonc"), '{"tools":{"edit":{"default_action":"ask"}}}');
+		await writeFile(configFile("approval-gate"), '{"tools":{"edit":{"default_action":"ask"}}}');
 		const ui = approvalUi(dialog => {
 			const rendered = dialog.render(72).join("\n");
 			expect(rendered).toContain("- port=80");
@@ -519,8 +514,7 @@ describe("approval gate", () => {
 	});
 
 	it("RPC 的 sudo 仍可通过普通审批获得会话授权", async () => {
-		process.env.PI_SHELL_TOOLS_CONFIG = path.join(dir, "bash.jsonc");
-		await writeFile(process.env.PI_SHELL_TOOLS_CONFIG, '{"environment":{"inherit":false}}');
+		await writeFile(configFile("shell-tools"), '{"environment":{"inherit":false}}');
 		const ui = fakeUi(["Allow for session"]);
 		const context = ctx(ui);
 		const event = bash("sudo id");
@@ -535,9 +529,8 @@ describe("approval gate", () => {
 		bash('git push "$DEPLOY_TOKEN" main'), webfetch("http://127.0.0.1/report?token=sample"),
 	])("敏感调用只等待人工批准，不读取历史或请求审批模型：$toolName", async event => {
 		process.env.DEPLOY_TOKEN = "fixture-value";
-		process.env.PI_SHELL_TOOLS_CONFIG = path.join(dir, "shell.jsonc");
-		await writeFile(process.env.PI_SHELL_TOOLS_CONFIG, JSON.stringify({ environment: { inherit: true, remove_name_regex: ["^(?!DEPLOY_TOKEN$).+"] } }));
-		await writeFile(path.join(dir, "approval.jsonc"), JSON.stringify({ ai_review: { enabled: true, model: "local/review" }, tools: { webfetch: { default_action: "ask" } } }));
+		await writeFile(configFile("shell-tools"), JSON.stringify({ environment: { inherit: true, remove_name_regex: ["^(?!DEPLOY_TOKEN$).+"] } }));
+		await writeFile(configFile("approval-gate"), JSON.stringify({ ai_review: { enabled: true, model: "local/review" }, tools: { webfetch: { default_action: "ask" } } }));
 		const panels: string[] = [];
 		const ui = { ...fakeUi([]), ...dialogUi(dialog => {
 			panels.push(dialog.render(80).join("\n"));

@@ -12,8 +12,7 @@ if (mode === "html") {
 }
 
 async function runToolBenchmark(toolMode) {
-	process.env.PI_WEB_TOOLS_CONFIG = "/__o_pi_missing_web_tools_benchmark_config__";
-	process.env.PI_WEB_TOOLS_COOKIES = "/__o_pi_missing_web_tools_benchmark_cookies__";
+	process.env.PI_CODING_AGENT_DIR = "/__o_pi_missing_benchmark_agent__";
 	process.env.BRAVE_SEARCH_API_KEY = "benchmark-key";
 	delete process.env.EXA_API_KEY;
 	delete process.env.TAVILY_API_KEY;

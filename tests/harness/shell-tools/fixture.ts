@@ -1,3 +1,4 @@
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { createLocalBashOperations, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { beforeEach } from "vitest";
@@ -13,11 +14,11 @@ import type { ExecuteShellRuntime } from "../../../src/harness/shell-tools/types
 
 export function useShellWorkspace(prefix: string) {
 	const temp = useTempDir(prefix);
-	preserveEnv("TMPDIR", "TMP", "TEMP", "PI_CODING_AGENT_DIR", "PI_SHELL_TOOLS_CONFIG");
-	beforeEach(() => {
+	preserveEnv("TMPDIR", "TMP", "TEMP", "PI_CODING_AGENT_DIR");
+	beforeEach(async () => {
 		process.env.TMPDIR = process.env.TMP = process.env.TEMP = temp.path;
 		process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
-		delete process.env.PI_SHELL_TOOLS_CONFIG;
+		await mkdir(path.join(temp.path, "agent", "configs"), { recursive: true });
 	});
 	return temp;
 }

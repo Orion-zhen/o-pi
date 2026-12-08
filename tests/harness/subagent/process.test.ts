@@ -38,15 +38,14 @@ vi.mock("node:child_process", async (original) => ({
 
 let workspace: string;
 const temp = useTempDir("o-pi-subagent-execution-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_SUBAGENT_USER_CONFIG", "PI_SUBAGENT_PROJECT_CONFIG");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
 
 beforeEach(async () => {
 	childProcess.spawn.mockReset();
 	workspace = temp.path;
 	setTestHome(workspace);
 	process.env.PI_CODING_AGENT_DIR = path.join(workspace, "agent");
-	process.env.PI_SUBAGENT_USER_CONFIG = path.join(workspace, "subagent.jsonc");
-	process.env.PI_SUBAGENT_PROJECT_CONFIG = path.join(workspace, "missing-project.jsonc");
+	await mkdir(path.join(workspace, "agent", "configs"), { recursive: true });
 	await mkdir(path.join(workspace, "agent", "agents"), { recursive: true });
 	await writeAgent("scout", "read");
 });
@@ -772,8 +771,7 @@ function setOutputSpawn(outputForTask: (task: string) => string | undefined): vo
 }
 
 async function writeConfig(config: Record<string, unknown>): Promise<void> {
-	const configPath = process.env.PI_SUBAGENT_USER_CONFIG;
-	if (configPath === undefined) throw new Error("subagent config path missing");
+	const configPath = path.join(workspace, "agent", "configs", "subagent.jsonc");
 	await writeFile(configPath, JSON.stringify(config));
 }
 

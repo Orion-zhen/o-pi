@@ -1,14 +1,13 @@
 import { writeFile } from "node:fs/promises";
-import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { loadAutoTitleConfig } from "../../../src/harness/auto-title/config.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-auto-title-config-");
-preserveEnv("HOME", "USERPROFILE", "PI_AUTO_TITLE_CONFIG");
+const configFile = useTestConfigs();
+preserveEnv("HOME", "USERPROFILE");
 beforeEach(() => {
 	setTestHome(temp.path);
-	process.env.PI_AUTO_TITLE_CONFIG = path.join(temp.path, "auto-title.jsonc");
 });
 
 describe("自动标题配置", () => {
@@ -18,13 +17,13 @@ describe("自动标题配置", () => {
 		expect(config.system_prompt).toContain("session title");
 	});
 	it("用户可以稀疏覆盖开关、模型、消息上限和提示词", async () => {
-		await writeFile(path.join(temp.path, "auto-title.jsonc"), JSON.stringify({
+		await writeFile(configFile("auto-title"), JSON.stringify({
 			model: "local/small", max_messages: 3, system_prompt: "只输出标题。",
 		}));
 		expect(await loadAutoTitleConfig()).toMatchObject({
 			enabled: false, model: "local/small", max_messages: 3, system_prompt: "只输出标题。",
 		});
-		await writeFile(path.join(temp.path, "auto-title.jsonc"), '{"enabled":true}');
+		await writeFile(configFile("auto-title"), '{"enabled":true}');
 		expect(await loadAutoTitleConfig()).toMatchObject({ enabled: true, model: null });
 	});
 	it.each([
@@ -33,7 +32,7 @@ describe("自动标题配置", () => {
 		{ model: " local/small" }, { system_prompt: " " }, { unknown: true },
 		{ max_messages: 0 }, { max_messages: -1 }, { max_messages: 1.5 }, { max_messages: "5" }, { max_messages: null },
 	])("拒绝无效配置 %j", async (value) => {
-		await writeFile(path.join(temp.path, "auto-title.jsonc"), JSON.stringify(value));
+		await writeFile(configFile("auto-title"), JSON.stringify(value));
 		await expect(loadAutoTitleConfig()).rejects.toThrow();
 	});
 });

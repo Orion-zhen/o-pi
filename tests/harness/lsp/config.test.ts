@@ -4,21 +4,20 @@ import { expect, it } from "vitest";
 import { loadLspConfig } from "../../../src/harness/lsp/config/loader.ts";
 import { LspManager } from "../../../src/harness/lsp/manager/manager.ts";
 import { LspServerRegistry } from "../../../src/harness/lsp/config/registry.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-lsp-config-");
-preserveEnv("HOME", "USERPROFILE", "PI_LSP_CONFIG", "PI_LSP_PROJECT_CONFIG", "PI_LSP_PROJECT_ROOT");
+const configFile = useTestConfigs();
+preserveEnv("HOME", "USERPROFILE");
 
 async function load(value: unknown) {
-	const file = path.join(temp.path, "lsp.jsonc");
-	process.env.PI_LSP_CONFIG = file;
+	const file = configFile("lsp");
 	await writeFile(file, typeof value === "string" ? value : JSON.stringify(value));
 	return loadLspConfig(temp.path);
 }
 const server = { command: ["demo", "--stdio"], languages: { demo: "*.demo" } };
 
 it("默认配置能按实际文件名路由，而不锁定全部默认字段", async () => {
-	process.env.PI_LSP_CONFIG = path.join(temp.path, "missing.jsonc");
 	const loaded = await loadLspConfig(temp.path);
 	const registry = new LspServerRegistry(loaded);
 	for (const [file, language] of [
@@ -36,6 +35,7 @@ it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖�
 		},
 	} });
 	const project = path.join(temp.path, ".pi", "configs", "lsp.jsonc");
+	await mkdir(path.dirname(project), { recursive: true });
 	await mkdir(path.dirname(project), { recursive: true });
 	await writeFile(project, JSON.stringify({
 		request_timeout_ms: 900, diagnostics: { min_severity: "error" },
@@ -66,7 +66,6 @@ it("本地按当前工作区排除相对路径，SSH 配置只从宿主读取用
 	const project = path.join(root, ".pi", "configs", "lsp.jsonc");
 	await mkdir(path.dirname(project), { recursive: true });
 	await writeFile(project, JSON.stringify({ request_timeout_ms: 900 }));
-	process.env.PI_LSP_PROJECT_CONFIG = project;
 	const { config: local } = await load({ exclude_paths: [".", "sub", "~/demo"], request_timeout_ms: 700 });
 	expect((await new LspManager().status(root)).enabled).toBe(false);
 	expect(local.request_timeout_ms).toBe(900);
@@ -92,9 +91,8 @@ it("路径选择、候补服务、禁用服务和大小写均影响路由", asyn
 });
 
 it("本地和远端的项目配置根值都必须是对象，错误指向项目文件", async () => {
-	process.env.PI_LSP_CONFIG = path.join(temp.path, "missing.jsonc");
-	const project = path.join(temp.path, "project.jsonc");
-	process.env.PI_LSP_PROJECT_CONFIG = project;
+	const project = path.join(temp.path, ".pi", "configs", "lsp.jsonc");
+	await mkdir(path.dirname(project), { recursive: true });
 	await writeFile(project, "null");
 	const error = { name: "ConfigError", details: { layer: "project", path: project } };
 	await expect(new LspManager().status(temp.path)).resolves.toMatchObject({ enabled: false, config_path: project });
@@ -104,8 +102,8 @@ it("本地和远端的项目配置根值都必须是对象，错误指向项目�
 
 it("项目覆盖 TCP 服务时必须提供完整端点", async () => {
 	await load({ servers: { remote: { tcp: { host: "127.0.0.1", port: 2087 }, languages: { remote: "*.remote" } } } });
-	const project = path.join(temp.path, "project.jsonc");
-	process.env.PI_LSP_PROJECT_CONFIG = project;
+	const project = path.join(temp.path, ".pi", "configs", "lsp.jsonc");
+	await mkdir(path.dirname(project), { recursive: true });
 	await writeFile(project, JSON.stringify({ servers: { remote: { tcp: { port: 2088 } } } }));
 	await expect(loadLspConfig(temp.path)).rejects.toThrow();
 	await writeFile(project, JSON.stringify({ servers: { remote: { tcp: { host: "localhost", port: 2088 } } } }));
@@ -114,8 +112,7 @@ it("项目覆盖 TCP 服务时必须提供完整端点", async () => {
 });
 
 it("文件选择规则写错时，状态指向需要修正的用户配置，不启动服务", async () => {
-	const file = path.join(temp.path, "lsp.jsonc");
-	process.env.PI_LSP_CONFIG = file;
+	const file = configFile("lsp");
 	await writeFile(file, JSON.stringify({ servers: { demo: { ...server, languages: { demo: "../*.demo" } } } }));
 	expect(await new LspManager().status(temp.path)).toMatchObject({
 		enabled: false, config_path: file, last_error: expect.stringContaining("../*.demo"), servers: [],

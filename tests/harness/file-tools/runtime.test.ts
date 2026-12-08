@@ -5,17 +5,14 @@ import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.t
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
 import { deferredVoid } from "../../helpers/async.ts";
 import { fileConfig } from "../../helpers/file-config.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 import { lspOperations } from "../../helpers/lsp.ts";
 
 const temp = useTempDir("o-pi-file-host-");
-preserveEnv("PI_FILE_TOOLS_CONFIG", "PI_FILE_TOOLS_PROJECT_CONFIG", "PI_FILE_TOOLS_PROJECT_ROOT");
+useTestConfigs();
 let host: LocalFileTools;
 beforeEach(() => {
 	host = new LocalFileTools();
-	process.env.PI_FILE_TOOLS_CONFIG = path.join(temp.path, "file-tools.jsonc");
-	delete process.env.PI_FILE_TOOLS_PROJECT_CONFIG;
-	delete process.env.PI_FILE_TOOLS_PROJECT_ROOT;
 });
 afterEach(() => { host.dispose(); vi.restoreAllMocks(); });
 

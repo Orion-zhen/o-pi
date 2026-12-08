@@ -1,6 +1,6 @@
 # 配置
 
-文件工具的预算、路径策略和忽略行为由 file-tools.jsonc 控制。通用路径与环境变量见[配置分层](../runtime/configuration.md)。
+文件工具的预算、路径策略和忽略行为由 file-tools.jsonc 控制。配置位置见[配置分层](../runtime/configuration.md)。
 
 ## 配置位置与优先级
 

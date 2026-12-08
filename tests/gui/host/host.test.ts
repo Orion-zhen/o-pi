@@ -33,7 +33,7 @@ import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts
 import { dispatchCurrent, queryCurrent } from "./current-session.ts";
 
 const temp = useTempDir("opi-gui-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_GUI_CONFIG", "PI_APPROVAL_GATE_CONFIG", "PI_OFFLINE");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let host: GuiClient;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 let cwd: string;
@@ -48,8 +48,6 @@ beforeEach(async () => {
 	cwd = await mkdtemp(path.join(process.cwd(), ".gui-test-"));
 	const agentDir = path.join(temp.path, ".pi", "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
-	delete process.env.PI_GUI_CONFIG;
-	delete process.env.PI_APPROVAL_GATE_CONFIG;
 	process.env.PI_OFFLINE = "1";
 	await mkdir(path.join(agentDir, "configs"), { recursive: true });
 	await mkdir(cwd, { recursive: true });

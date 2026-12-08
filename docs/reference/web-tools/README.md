@@ -5,7 +5,7 @@
 | [websearch](websearch.md) | 查询公开网页索引，返回标题、URL 和摘要 |
 | [webfetch](webfetch.md) | 读取 HTTP(S) 静态响应、图片和 PDF |
 
-默认配置见 [`web-tools.jsonc`](../../../agent/defaults/web-tools.jsonc)，用户覆盖为 `~/.pi/agent/configs/web-tools.jsonc`，可通过 `PI_WEB_TOOLS_CONFIG` 指定路径。字段由 [`web-tools.schema.json`](../../../agent/schemas/web-tools.schema.json) 校验。
+默认配置见 [`web-tools.jsonc`](../../../agent/defaults/web-tools.jsonc)，用户覆盖为 `~/.pi/agent/configs/web-tools.jsonc`。字段由 [`web-tools.schema.json`](../../../agent/schemas/web-tools.schema.json) 校验。
 
 搜索分组、引擎和条数见 [websearch](websearch.md)。代理、地址检查和 Cookie 见[网络配置](network.md)。
 

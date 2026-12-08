@@ -5,7 +5,7 @@ import { executeFile, invokeFile } from "../../helpers/file-invocation.ts";
 import type { LsParams, LsSuccess } from "../../../src/harness/file-tools/ls/types.ts";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import type { ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 import { expectFailure } from "./result-fixtures.ts";
 
 let workspace: string;
@@ -14,7 +14,7 @@ let host: LocalFileTools;
 const workspaceTemp = useTempDir("o-pi-ls-workspace-");
 const outsideTemp = useTempDir("o-pi-ls-outside-");
 const pathAccess = { mounts: [], managedSchemes: ["skill"] } as const;
-preserveEnv("PI_FILE_TOOLS_CONFIG");
+const configFile = useTestConfigs();
 
 beforeEach(() => {
 	workspace = workspaceTemp.path;
@@ -35,27 +35,20 @@ function listWorkspaceDirectory(cwd: string, params: LsParams) {
 
 describe("ls", () => {
 	it("仅由 Pi adapter 添加 native 截断标记", async () => {
-		const previousConfigPath = process.env.PI_FILE_TOOLS_CONFIG;
-		const configPath = path.join(outside, "native-details-file-tools.jsonc");
+		const configPath = configFile("file-tools");
 		await writeFile(configPath, JSON.stringify({ limits: { ls_entries: 1 } }));
 		await writeFile(path.join(workspace, "a.txt"), "");
 		await writeFile(path.join(workspace, "b.txt"), "");
-		process.env.PI_FILE_TOOLS_CONFIG = configPath;
-		try {
-			const commandResult = await listWorkspaceDirectory(workspace, {});
-			expect(commandResult).toMatchObject({ truncated: true, returned_entries: 1 });
-			expect(commandResult).not.toHaveProperty("entryLimitReached");
-			expect(commandResult).toMatchObject({ continuation_hint: 'find path=["."] with a narrower query/glob' });
+		const commandResult = await listWorkspaceDirectory(workspace, {});
+		expect(commandResult).toMatchObject({ truncated: true, returned_entries: 1 });
+		expect(commandResult).not.toHaveProperty("entryLimitReached");
+		expect(commandResult).toMatchObject({ continuation_hint: 'find path=["."] with a narrower query/glob' });
 
-			const piResult = await invokeFile(["ls", {}], { cwd: workspace, sessionId: "native-details", host, pathAccess });
-			expect(piResult.details).toMatchObject({ truncated: true, entryLimitReached: 1 });
-			await mkdir(path.join(workspace, "nested"));
-			const withDirectory = await listWorkspaceDirectory(workspace, {});
-			expect(withDirectory).toMatchObject({ continuation_hint: 'ls one of ["nested"], or find path=["."] with a narrower query/glob' });
-		} finally {
-			if (previousConfigPath === undefined) delete process.env.PI_FILE_TOOLS_CONFIG;
-			else process.env.PI_FILE_TOOLS_CONFIG = previousConfigPath;
-		}
+		const piResult = await invokeFile(["ls", {}], { cwd: workspace, sessionId: "native-details", host, pathAccess });
+		expect(piResult.details).toMatchObject({ truncated: true, entryLimitReached: 1 });
+		await mkdir(path.join(workspace, "nested"));
+		const withDirectory = await listWorkspaceDirectory(workspace, {});
+		expect(withDirectory).toMatchObject({ continuation_hint: 'ls one of ["nested"], or find path=["."] with a narrower query/glob' });
 	});
 
 	it("在打开 invocation 前响应取消", async () => {
@@ -72,8 +65,7 @@ describe("ls", () => {
 	});
 
 	it("读取 file-tools 配置控制 blocked_path、ignored_path 和 ls_entries", async () => {
-		const previousConfigPath = process.env.PI_FILE_TOOLS_CONFIG;
-		const configPath = path.join(outside, "file-tools.jsonc");
+		const configPath = configFile("file-tools");
 		await writeFile(
 			configPath,
 			[
@@ -89,28 +81,19 @@ describe("ls", () => {
 		await writeFile(path.join(workspace, "ignored.txt"), "ignored\n");
 		await writeFile(path.join(workspace, "visible.txt"), "visible\n");
 
-		process.env.PI_FILE_TOOLS_CONFIG = configPath;
-		try {
-			const listed = await listWorkspaceDirectory(workspace, { path: "." });
-			expect(listed).toMatchObject({
-				truncated: true,
-				returned_entries: 1,
-				total_entries: 2,
-				entries: [{ name: "ignored.txt", ignored: true, ignore_source: "file-tools.jsonc" }],
-			});
-			expect(await executeFile(["read", { path: "ignored.txt" }], { host, cwd: workspace, sessionId: "ls-test" })).toMatchObject({
-				segments: [{ content: "ignored\n" }],
-				ignored: true,
-				ignore_source: "file-tools.jsonc",
-			});
-			expectFailure(await executeFile(["read", { path: "blocked/secret.txt" }], { host, cwd: workspace, sessionId: "ls-test" }), { code: "PROTECTED_PATH", path: "blocked/secret.txt" });
-		} finally {
-			if (previousConfigPath === undefined) {
-				delete process.env.PI_FILE_TOOLS_CONFIG;
-			} else {
-				process.env.PI_FILE_TOOLS_CONFIG = previousConfigPath;
-			}
-		}
+		const listed = await listWorkspaceDirectory(workspace, { path: "." });
+		expect(listed).toMatchObject({
+			truncated: true,
+			returned_entries: 1,
+			total_entries: 2,
+			entries: [{ name: "ignored.txt", ignored: true, ignore_source: "file-tools.jsonc" }],
+		});
+		expect(await executeFile(["read", { path: "ignored.txt" }], { host, cwd: workspace, sessionId: "ls-test" })).toMatchObject({
+			segments: [{ content: "ignored\n" }],
+			ignored: true,
+			ignore_source: "file-tools.jsonc",
+		});
+		expectFailure(await executeFile(["read", { path: "blocked/secret.txt" }], { host, cwd: workspace, sessionId: "ls-test" }), { code: "PROTECTED_PATH", path: "blocked/secret.txt" });
 	});
 
 	it("列出空目录，path 缺省时使用 workspace root", async () => {
@@ -193,9 +176,8 @@ describe("ls", () => {
 	});
 
 	it("保留非规则文件 soft-ignore 的来源类型", async () => {
-		const configPath = path.join(outside, "builtin-file-tools.jsonc");
+		const configPath = configFile("file-tools");
 		await writeFile(configPath, JSON.stringify({ blocked_path: [], ignored_path: [], ignore: { builtin_profile: "minimal" } }));
-		process.env.PI_FILE_TOOLS_CONFIG = configPath;
 		await mkdir(path.join(workspace, "node_modules"));
 		expect(await listWorkspaceDirectory(workspace, {})).toMatchObject({
 			entries: [{ name: "node_modules", ignored: true, ignore_source: "builtin" }],

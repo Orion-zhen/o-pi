@@ -18,7 +18,7 @@
 
 `timeout` 单位为秒，范围大于 0 且不超过 86400。省略时使用 `default_timeout_seconds`，默认 300。
 
-默认配置见 [`shell-tools.jsonc`](../../../agent/defaults/shell-tools.jsonc)。用户覆盖为 `~/.pi/agent/configs/shell-tools.jsonc`，可用 `PI_SHELL_TOOLS_CONFIG` 指定路径。旧版的 `bash-tool.jsonc` 和 `PI_BASH_TOOL_CONFIG` 需手动改名；配置字段不变。
+默认配置见 [`shell-tools.jsonc`](../../../agent/defaults/shell-tools.jsonc)。用户覆盖为 `~/.pi/agent/configs/shell-tools.jsonc`。
 
 | 字段 | 含义 |
 | --- | --- |

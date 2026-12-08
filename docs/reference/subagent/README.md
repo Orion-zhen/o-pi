@@ -59,7 +59,7 @@ subagent({ tasks: [{ agent: "scout", task: "定位认证入口", cwd: "src" }] }
 
 ## 配置
 
-默认文件见 [`subagent.jsonc`](../../../agent/defaults/subagent.jsonc)，用户文件为 `~/.pi/agent/configs/subagent.jsonc`。路径覆盖与项目查找见[配置分层](../runtime/configuration.md)。
+默认文件见 [`subagent.jsonc`](../../../agent/defaults/subagent.jsonc)，用户文件为 `~/.pi/agent/configs/subagent.jsonc`。项目配置的查找规则见[配置分层](../runtime/configuration.md)。
 
 项目层只接受：
 

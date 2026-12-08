@@ -8,7 +8,7 @@ import { fileReadCommands } from "./file-read.ts";
 import { temporaryFileDirectory, temporaryFileMutation, temporaryFileTarget } from "./temp-file.ts";
 import { bindFunction, collectFunctions, declareFunction } from "./functions.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis } from "./locations.ts";
-import { assign, fork, invalidate, merge, variable, type Binding, type Flow, type Scalar } from "./flow.ts";
+import { applyAssignment, fork, invalidate, merge, variable, variableType, type Binding, type Flow, type Scalar } from "./flow.ts";
 import { INPUT_LIMIT, pushUnit, writeRedirect, type AnalysisState, type ScriptInput } from "./units.ts";
 import { conditionValue, loopValues, scalar, unwrap } from "./values.ts";
 import { dataTypes } from "./data.ts";
@@ -69,6 +69,14 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		return next;
 	}
 
+	function queueScript(node: SyntaxNode, code: string, flow: Flow, mode: "expression" | "child" | "static-child"): boolean {
+		if (input.depth >= 8 || pending.length >= INPUT_LIMIT) { opaque(node, "Nested script limit reached"); return false; }
+		const child = fork(flow, mode === "expression" ? "detached" : "process");
+		if (mode !== "static-child") invalidate(child);
+		pending.push({ kind: "script", code, depth: input.depth + 1, flow: child });
+		return true;
+	}
+
 	function* command(node: SyntaxNode, branch: Branch, depth: number, piped: boolean): Evaluation<CommandResult> {
 		yield ["error", branch.flow];
 		const syntax = powerShellCommand(node, script, check);
@@ -76,11 +84,8 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 
 		for (const child of node.namedChildren) yield* embedded(child, branch, depth + 1);
 		for (const target of syntax.redirects) redirect(target, branch.flow);
-		children: for (const [mode, scripts] of Object.entries(call.scripts)) for (const code of scripts) {
-			if (input.depth >= 8 || pending.length >= INPUT_LIMIT) { opaque(node, "Nested script limit reached"); break children; }
-			const child = fork(branch.flow, mode === "expression" ? "detached" : "process");
-			if (mode !== "static-child") invalidate(child);
-			pending.push({ kind: "script", code, depth: input.depth + 1, flow: child });
+		children: for (const mode of ["expression", "child", "static-child"] as const) for (const code of call.scripts[mode]) {
+			if (!queueScript(node, code, branch.flow, mode)) break children;
 		}
 		const completed: Flow[] = [];
 		for (const body of call.bodies) {
@@ -140,16 +145,17 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		}
 	}
 
-	function* pipeline(node: SyntaxNode, branch: Branch, depth: number): Evaluation<ShellArgv[]> {
+	// 空数组表示正常结束但没有命令，undefined 表示没有正常出口。
+	function* pipeline(node: SyntaxNode, branch: Branch, depth: number): Evaluation<ShellArgv[] | undefined> {
 		guard(depth);
 		const [first, ...tail] = node.namedChildren.filter(n => n.type !== "pipeline_chain_tail" && n.type !== "comment");
 		if (!first) throw new Error("Missing PowerShell pipeline head.");
-		if (first.type === "assignment_expression") { yield* visit(first, branch, depth + 1); return []; }
+		if (first.type === "assignment_expression") return (yield* assignment(first, branch, depth + 1)) && [];
 		const head = yield* pipelineChain(first, branch, depth + 1);
+		if (!head) return;
 		for (const part of tail) {
 			const taken = { ...branch, flow: fork(branch.flow) };
-			yield* pipelineChain(part, taken, depth + 1);
-			branch.flow = merge(branch.flow, taken.flow);
+			if (yield* pipelineChain(part, taken, depth + 1)) branch.flow = merge(branch.flow, taken.flow);
 		}
 		return head;
 	}
@@ -192,7 +198,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		return { commands: [], output: call?.type ? { type: call.type, values: [undefined] } : undefined };
 	}
 
-	function* pipelineChain(node: SyntaxNode, branch: Branch, depth: number): Evaluation<ShellArgv[]> {
+	function* pipelineChain(node: SyntaxNode, branch: Branch, depth: number): Evaluation<ShellArgv[] | undefined> {
 		guard(depth);
 		const stages: ShellArgv[][] = [];
 		for (const child of node.namedChildren) {
@@ -205,15 +211,57 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 				const group = expr.type === "parenthesized_expression" ? expr.firstNamedChild : null;
 				const method = yield* inspectMethod(expr, branch, depth);
 				if (method) stages.push(method.commands);
-				else if (group?.type === "pipeline") stages.push(yield* pipeline(group, branch, depth + 1));
-				else {
-					yield* visit(child, branch, depth + 1);
+				else if (group?.type === "pipeline") {
+					const commands = yield* pipeline(group, branch, depth + 1);
+					if (!commands) return;
+					stages.push(commands);
+				} else {
+					if (!(yield* visit(child, branch, depth + 1))) return;
 					if (child.type !== "redirections" && child.type !== "verbatim_command_argument") stages.push([]);
 				}
 			}
 		}
 		if (stages.length > 1) pipelines.push({ stages, unit: { action: "execute", target: { kind: "command", value: source.slice(node.startIndex, node.endIndex).trim() }, remember: false } });
-		return stages.at(-1) ?? [];
+		return stages.at(-1);
+	}
+
+	function* assignment(node: SyntaxNode, branch: Branch, depth: number): Execution {
+		const children = node.namedChildren;
+		const left = children.find(n => n.type === "left_assignment_expression");
+		const op = children.find(n => n.type === "assignement_operator");
+		const [value, tail] = node.childrenForFieldName("value");
+		const right = value?.type === "label" ? tail : value;
+		if (!left || !op || !right) throw new Error("Missing PowerShell assignment operand or operator.");
+		const target = unwrap(left);
+		const isVariable = target.type === "variable", compound = op.text !== "=";
+		const lhsType = compound && isVariable ? variableType(target.text, branch.flow) : "unknown";
+		if (compound) {
+			if (!isVariable) invalidate(branch.flow);
+			if (lhsType === "unknown") yield ["error", branch.flow];
+			if (!isVariable) yield* embedded(left, branch, depth + 1);
+		}
+
+		let binding: Binding | undefined;
+		if (tail?.type === "background_operator") {
+			queueScript(right, right.text, branch.flow, "static-child");
+		} else if (!isVariable) {
+			if (!(yield* visit(right, branch, depth + 1))) return;
+		} else {
+			const rhs = unwrap(right);
+			const result = rhs.type === "command" ? yield* command(rhs, branch, depth + 1, false) : yield* inspectMethod(rhs, branch, depth);
+			if (result) binding = result.output;
+			else {
+				binding = scalar(rhs, branch.flow, env);
+				const type = (!binding || binding.type === "unknown") && dataType(rhs, branch.flow);
+				if (!binding && !(yield* visit(right, branch, depth + 1))) return;
+				if (type) binding = { values: binding?.values ?? [undefined], type };
+			}
+		}
+		if (!isVariable) invalidate(branch.flow);
+		yield ["error", branch.flow];
+		if (isVariable) applyAssignment(branch.flow, target.text, op.text, lhsType, binding ?? { values: [undefined], type: "unknown" });
+		else if (!compound) yield* embedded(left, branch, depth + 1);
+		return branch.flow;
 	}
 
 	function* visit(node: SyntaxNode, branch: Branch, depth: number): Execution {
@@ -222,24 +270,8 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		const expression = unwrap(node);
 		if (staticPowerShellWord(expression) !== undefined) return flow;
 		if (expression.type === "command") { yield* command(expression, branch, depth + 1, false); return branch.flow; }
-		if (expression.type === "assignment_expression") {
-			const [left, op, right] = expression.namedChildren;
-			const key = left && variable(left.text);
-			if (key && op?.text === "=" && right) {
-				yield ["error", flow];
-				const rhs = unwrap(right);
-				const result = rhs.type === "command" ? yield* command(rhs, branch, depth + 1, false) : yield* inspectMethod(rhs, branch, depth);
-				let binding = result?.output;
-				if (!result) {
-					binding = scalar(rhs, flow, env);
-					const type = (!binding || binding.type === "unknown") && dataType(rhs, flow);
-					if (!binding) yield* visit(right, branch, depth + 1);
-					if (type) binding = { values: binding?.values ?? [undefined], type };
-				}
-				assign(branch.flow, key, binding ?? { values: [undefined], type: "unknown" }); branch.flow.independent = false;
-				return branch.flow;
-			}
-		}
+		if (expression.type === "assignment_expression") return yield* assignment(expression, branch, depth);
+		if (expression.type === "sub_expression" || expression.type === "array_expression") return yield* visitChildren(expression, branch, depth);
 		switch (node.type) {
 			case "function_statement": yield ["error", flow]; declareFunction(node, flow.functions, !flow.uncertain); return flow;
 			case "try_statement":
@@ -279,8 +311,8 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 				flow.independent = false;
 				return yield* forEach(key, items, branch, iteration => visit(body, iteration, depth + 1));
 			}
-			case "pipeline": yield* pipeline(node, branch, depth); return branch.flow;
-			case "pipeline_chain": yield* pipelineChain(node, branch, depth); return branch.flow;
+			case "pipeline": return (yield* pipeline(node, branch, depth)) && branch.flow;
+			case "pipeline_chain": return (yield* pipelineChain(node, branch, depth)) && branch.flow;
 			case "redirection": {
 				yield ["error", flow]; yield* embedded(node, branch, depth + 1);
 				const target = powerShellRedirect(node); if (target) redirect(target, branch.flow);
@@ -290,7 +322,6 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 				return yield* visitChildren(node, branch, depth);
 			case "invokation_expression": yield* inspectMethod(node, branch, depth); return branch.flow;
 			case "verbatim_command_argument": case "stop_parsing": opaque(node, "Verbatim command input"); break;
-			case "assignment_expression": invalidate(flow); break;
 		}
 		if (["foreach_statement", "for_statement", "while_statement", "do_statement", "switch_statement"].includes(node.type)) {
 			invalidate(flow);

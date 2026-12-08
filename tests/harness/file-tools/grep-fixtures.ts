@@ -5,23 +5,23 @@ import { afterEach, beforeEach, expect } from "vitest";
 import { clearGrepTestRuntime as clearGrepIndex } from "../../helpers/grep-tool.ts";
 import type { GrepSuccess } from "../../../src/harness/file-tools/grep/types.ts";
 import { isFailed, type ToolOutcome } from "../../../src/harness/file-tools/shared/result.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 export interface GrepTestContext {
 	readonly workspace: string;
 	readonly outside: string;
-	useConfig(limits: Record<string, number>, name?: string): Promise<void>;
+	readonly configPath: string;
+	useConfig(limits: Record<string, number>): Promise<void>;
 }
 
 export function createGrepTestContext(): GrepTestContext {
 	const workspaceTemp = useTempDir("o-pi-grep-");
 	const outsideTemp = useTempDir("o-pi-grep-outside-");
-	preserveEnv("PI_FILE_TOOLS_CONFIG");
+	const configFile = useTestConfigs();
 
 	beforeEach(async () => {
-		const configPath = path.join(outsideTemp.path, "file-tools.jsonc");
+		const configPath = configFile("file-tools");
 		await writeConfig(configPath);
-		process.env.PI_FILE_TOOLS_CONFIG = configPath;
 		clearGrepIndex();
 	});
 
@@ -32,10 +32,10 @@ export function createGrepTestContext(): GrepTestContext {
 	return {
 		get workspace() { return workspaceTemp.path; },
 		get outside() { return outsideTemp.path; },
-		async useConfig(limits, name = "file-tools") {
-			const configPath = path.join(outsideTemp.path, `${name}.jsonc`);
+		get configPath() { return configFile("file-tools"); },
+		async useConfig(limits) {
+			const configPath = configFile("file-tools");
 			await writeConfig(configPath, limits);
-			process.env.PI_FILE_TOOLS_CONFIG = configPath;
 		},
 	};
 }

@@ -61,7 +61,7 @@ TUI 的方向键选择操作，PageUp/PageDown 浏览内容，Enter 确认，Esc
 
 ## 配置
 
-用户文件为 `~/.pi/agent/configs/approval-gate.jsonc`，可用 `PI_APPROVAL_GATE_CONFIG` 指定路径。
+用户文件为 `~/.pi/agent/configs/approval-gate.jsonc`。
 
 | 字段 | 含义 |
 | --- | --- |

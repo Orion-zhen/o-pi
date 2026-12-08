@@ -1,7 +1,7 @@
 import "./fixture.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { localApprovalPaths } from "../../helpers/approval-paths.ts";
 import { hostSite } from "../../../src/harness/workspace/site.ts";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
@@ -12,11 +12,12 @@ import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.t
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
 import { authorize } from "../../../src/harness/approval/runtime/gate.ts";
 import type { ShellName } from "../../../src/harness/shell-tools/runtime/platform.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-shell-policy-");
-preserveEnv("PI_APPROVAL_GATE_CONFIG", "XDG_CONFIG_HOME");
-beforeEach(() => { process.env.PI_APPROVAL_GATE_CONFIG = path.join(temp.path, "approval.jsonc"); });
+const configFile = useTestConfigs();
+preserveEnv("XDG_CONFIG_HOME");
+
 
 function request(shell: ShellName, command: string, env: NodeJS.ProcessEnv = {}) {
 	const call = { command, cwd: temp.path, env };
@@ -44,7 +45,7 @@ it("继承 xtrace 时状态查询仍需确认", async () => {
 });
 
 it("共享规则禁止读取 Windows 用户的 rclone 凭据，不阻止查看项目样例", async () => {
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		rclone: { action: "deny", reason: "保护 rclone 凭据", commands: {
 			read: { command: ["cat"], arg_globs: ["%APPDATA%/rclone/rclone.conf"] },
 		} },
@@ -59,7 +60,7 @@ it("共享规则禁止读取 Windows 用户的 rclone 凭据，不阻止查看�
 
 it("保护用户配置的规则引用未设置的目录时，配置加载报错", async () => {
 	delete process.env.XDG_CONFIG_HOME;
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { write: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { write: { facts: {
 		protected: { action: "ask", reason: "保护用户配置", path_globs: ["$XDG_CONFIG_HOME/**"] },
 	} } } }));
 	await expect(loadApprovalGateConfig(hostSite)).rejects.toThrow("$XDG_CONFIG_HOME requires an absolute directory");
@@ -67,7 +68,7 @@ it("保护用户配置的规则引用未设置的目录时，配置加载报错"
 
 it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审批规则", async platform => {
 	process.env.XDG_CONFIG_HOME = "/host/config";
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		service: { action: "ask", reason: "service change", commands: {
 			restart: { platform: "linux", command: ["systemctl", "restart"] },
 			kickstart: { platform: "darwin", command: ["launchctl", "kickstart"] },
@@ -130,7 +131,7 @@ it.each([
 });
 
 it.each([[{ action: "ask" }, "ask"], [false, "allow"]] as const)("盘根规则可通过配置覆盖：%j", async (override, kind) => {
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: { "filesystem.delete-drive-root": override } } } }));
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: { "filesystem.delete-drive-root": override } } } }));
 	const decision = evaluateGatePolicy(await request("powershell", 'cmd /c rd /s D:\\'), await loadApprovalGateConfig(hostSite), new SessionApprovalStore());
 	expect(decision.kind).toBe(kind);
 });
@@ -173,7 +174,7 @@ it("PowerShell 只按实际调用审批函数，不阻止仅定义函数的脚�
 });
 
 it("PowerShell 重定向到受保护文件时拒绝，无法确定写入目标时询问", async () => {
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		lockfile: { action: "deny", reason: "锁文件不可手工修改", path_globs: ["**/bun.lock"] },
 	} } } }));
 	const config = await loadApprovalGateConfig(hostSite), store = new SessionApprovalStore();
@@ -184,7 +185,7 @@ it("PowerShell 重定向到受保护文件时拒绝，无法确定写入目标�
 
 it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件", async () => {
 	const site = workspaceApprovalPaths({ bash: true, paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" });
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		protected: { action: "deny", reason: "保护报告", path_globs: ["C:/reports/run-314.log"] },
 	} } } }));
 	const config = await loadApprovalGateConfig({ platform: "win32", paths: path.win32, homeDirectory: "C:/Users/Dev", async readEnvironment() { return {}; } });
@@ -216,7 +217,7 @@ it("PowerShell 批量脚本超出分析预算时必须询问且不可记忆", as
 it.each(["bash", "powershell"] as const)("%s 未命中规则时遵循共享默认动作", async (shell) => {
 	const status = await request(shell, "git status"), store = new SessionApprovalStore();
 	expect(evaluateGatePolicy(status, await loadApprovalGateConfig(hostSite), store).kind).toBe("allow");
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { default_action: "ask" } } }));
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { default_action: "ask" } } }));
 	expect(evaluateGatePolicy(status, await loadApprovalGateConfig(hostSite), store).kind).toBe("ask");
 });
 
@@ -249,7 +250,7 @@ it("筛选 Git 差异时，管道规则可匹配 Select-String 的上下文行�
 	const r = await request("powershell", "git diff -- src | Select-String -Pattern TODO -Context 3,4"), store = new SessionApprovalStore();
 	expect(evaluateGatePolicy(r, await loadApprovalGateConfig(hostSite), store).kind).toBe("allow");
 
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		context: { action: "deny", reason: "限制差异上下文", commands: { diff: {
 			pipeline: [["git", "diff"], { command: ["select-string"], arg_globs: ["4"] }],
 		} } },
@@ -276,7 +277,7 @@ it("多行标准输入按外层命令审批，双引号中的 PowerShell 命令�
 	const expanded = await request("powershell", '@"\nHistory: $(Get-History)\n"@ | Out-String');
 	expect(evaluateGatePolicy(expanded, config, store)).toMatchObject({ kind: "deny", rule_name: "history.read" });
 
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		runner: { action: "ask", reason: "确认执行脚本", commands: { bun: { command: ["bun", "run", "-"], exact: true } } },
 		lockfile: { action: "deny", reason: "不得覆盖锁文件", path_globs: ["**/bun.lock"] },
 	} } } }));
@@ -311,7 +312,7 @@ it("共享规则不共享会话批准记录", async () => {
 });
 
 it("事实级 shell 限定只在 PowerShell 中应用 match_all", async () => {
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		"review.powershell": { shell: "powershell", match_all: true, action: "ask", reason: "Review PowerShell calls." },
 	} } } }));
 	const config = await loadApprovalGateConfig(hostSite), store = new SessionApprovalStore();
@@ -320,7 +321,7 @@ it("事实级 shell 限定只在 PowerShell 中应用 match_all", async () => {
 });
 
 it("按 shell 配置发布规则：打标签或写变更日志需审批，Bash 发布推送被拒绝", async () => {
-	await writeFile(path.join(temp.path, "approval.jsonc"), JSON.stringify({ tools: { shell: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: {
 		facts: { prepare: { action: "ask", reason: "确认发布", commands: {
 			tag: { shell: "bash", command: ["git", "tag"] }, notes: { shell: "powershell", pipeline: [["git", "log"], ["tee", "CHANGELOG.md"]] },
 		} } },

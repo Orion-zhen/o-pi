@@ -13,7 +13,7 @@ import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-auto-title-session-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_AUTO_TITLE_CONFIG", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
 let runtime: AgentSessionRuntime | undefined;
 let models: ModelRuntime;
 let server: Awaited<ReturnType<typeof startModelServer>>;
@@ -30,7 +30,6 @@ beforeEach(async () => {
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_OFFLINE = "1";
 	delete process.env.PI_SUBAGENT_CHILD;
-	process.env.PI_AUTO_TITLE_CONFIG = path.join(agentDir, "configs", "auto-title.jsonc");
 	await mkdir(cwd, { recursive: true });
 	await mkdir(path.join(agentDir, "configs"), { recursive: true });
 	await config();

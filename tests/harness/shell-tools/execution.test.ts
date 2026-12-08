@@ -80,10 +80,9 @@ describe("bash tool execution", () => {
 		const first = await run("first", "high", { provider: "provider-1", id: "model-1" });
 		expect(first.structuredContent).toMatchObject({ output: "first||provider-1|model-1|high||visible\n", exit_code: 0 });
 
-		const file = path.join(workspace, "shell-tools.jsonc");
+		const file = path.join(workspace, "agent", "configs", "shell-tools.jsonc");
 		const pattern = process.platform === "win32" ? "^bash_safe_value$" : "^BASH_SAFE_VALUE$";
 		await writeFile(file, JSON.stringify({ environment: { remove_name_regex: ["^OPENAI_API_KEY$", pattern], expose_pi_session_file: true } }));
-		process.env.PI_SHELL_TOOLS_CONFIG = file;
 		const second = await run("second", "low");
 		expect(second.structuredContent).toMatchObject({ output: "second|second.jsonl|||low||\n", exit_code: 0 });
 	});
@@ -92,9 +91,8 @@ describe("bash tool execution", () => {
 		process.env.PYTHONHOME = path.join(workspace, "global-python-home");
 		await createFakeVirtualEnvironment(".venv");
 		const configuredVirtualEnv = await createFakeVirtualEnvironment("custom-venv");
-		const configPath = path.join(workspace, "shell-tools.jsonc");
+		const configPath = path.join(workspace, "agent", "configs", "shell-tools.jsonc");
 		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["missing", "custom-venv", ".venv"] }));
-		process.env.PI_SHELL_TOOLS_CONFIG = configPath;
 		const result = await runTool(`node -p "[process.env.VIRTUAL_ENV, process.env.PIP_REQUIRE_VIRTUALENV, process.env.PYTHONHOME, process.env.PATH].join('|')"`);
 		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining(`${configuredVirtualEnv.root}|1||`) });
 		expect(result.structuredContent).toMatchObject({ output: expect.stringContaining([configuredVirtualEnv.bin, path.join(workspace, "agent", "bin")].join(path.delimiter)) });
@@ -176,8 +174,7 @@ describe("bash tool execution", () => {
 	});
 
 	it("Bash 配置只接受执行设置", async () => {
-		const file = path.join(workspace, "shell-tools.jsonc");
-		process.env.PI_SHELL_TOOLS_CONFIG = file;
+		const file = path.join(workspace, "agent", "configs", "shell-tools.jsonc");
 
 		await writeFile(file, JSON.stringify({ policy: { default_action: "deny" } }));
 		await expect(loadShellToolsConfig()).rejects.toThrow();

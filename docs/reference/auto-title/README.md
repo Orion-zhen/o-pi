@@ -8,7 +8,7 @@ Web 和 Desktop 会话列表中，普通点击重命名按钮编辑名称，Ctrl
 
 ## 配置
 
-默认文件为 [`auto-title.jsonc`](../../../agent/defaults/auto-title.jsonc)，用户文件为 `~/.pi/agent/configs/auto-title.jsonc`，可通过 `PI_AUTO_TITLE_CONFIG` 重定向。修改后新建会话或 `/reload` 生效。
+默认文件为 [`auto-title.jsonc`](../../../agent/defaults/auto-title.jsonc)，用户文件为 `~/.pi/agent/configs/auto-title.jsonc`。修改后新建会话或 `/reload` 生效。
 
 ```json
 {

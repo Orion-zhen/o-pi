@@ -6,7 +6,7 @@ import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import type { LspFileOperations } from "../../../src/harness/lsp/file-operations.ts";
 import { executeFile, invokeFile } from "../../helpers/file-invocation.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 import { lspOperations } from "../../helpers/lsp.ts";
 import { expectGrepSuccess } from "./grep-fixtures.ts";
 import type { FileCall } from "../../../src/harness/file-tools/pi/calls.ts";
@@ -18,14 +18,13 @@ const documentAnalysis = vi.fn<LspFileOperations["documentAnalysis"]>();
 const afterMutation = vi.fn<LspFileOperations["afterMutation"]>();
 const workspaceTemp = useTempDir("o-pi-lsp-hooks-");
 const configTemp = useTempDir("o-pi-lsp-hooks-config-");
-preserveEnv("PI_FILE_TOOLS_CONFIG", "PI_LSP_CONFIG");
+const configFile = useTestConfigs();
 
 beforeEach(async () => {
 	workspace = workspaceTemp.path;
 	outside = configTemp.path;
-	const config = path.join(outside, "file-tools.jsonc");
+	const config = configFile("file-tools");
 	await writeFile(config, JSON.stringify({ ignore: { builtin_profile: "none", gitignore: false } }));
-	process.env.PI_FILE_TOOLS_CONFIG = config;
 	documentAnalysis.mockReset().mockResolvedValue(undefined);
 	afterMutation.mockReset().mockResolvedValue(undefined);
 	host = new LocalFileTools(lspOperations({ documentAnalysis, afterMutation }));
@@ -44,7 +43,7 @@ describe("file-tools lsp hooks", () => {
 		expect(documentAnalysis).toHaveBeenCalledTimes(1);
 		await read();
 		expect(documentAnalysis).toHaveBeenCalledTimes(1);
-		await writeFile(path.join(outside, "file-tools.jsonc"), JSON.stringify({ limits: { read_lines: 1 } }));
+		await writeFile(configFile("file-tools"), JSON.stringify({ limits: { read_lines: 1 } }));
 		await read();
 		expect(documentAnalysis).toHaveBeenCalledTimes(2);
 	});
@@ -66,7 +65,7 @@ describe("file-tools lsp hooks", () => {
 	});
 
 	it("跨文件诊断遵循受阻路径、忽略规则和符号链接边界", async () => {
-		const config = path.join(outside, "file-tools.jsonc");
+		const config = configFile("file-tools");
 		await writeFile(config, JSON.stringify({
 			blocked_path: ["blocked.ts"], ignored_path: ["ignored.ts"],
 			ignore: { builtin_profile: "none", gitignore: false },

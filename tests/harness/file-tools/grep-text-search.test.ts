@@ -14,7 +14,7 @@ const testContext = createGrepTestContext();
 
 describe("grep text search", () => {
 	it("截断提示按全部候选统计可缩小的范围，不只统计已展示结果", async () => {
-		await testContext.useConfig({ grep_result_limit: 1 }, "navigation");
+		await testContext.useConfig({ grep_result_limit: 1 });
 		for (const name of ["alpha", "beta"]) await mkdir(path.join(testContext.workspace, name));
 		await writeFile(path.join(testContext.workspace, "alpha/a.conf"), "needle one\nneedle two\n");
 		await writeFile(path.join(testContext.workspace, "beta/b.conf"), "needle three\n");
@@ -26,7 +26,7 @@ describe("grep text search", () => {
 	});
 
 	it("字节预算截断报告未纳入扫描的文件与后续范围", async () => {
-		await testContext.useConfig({ grep_max_search_bytes: 1024 }, "byte-navigation");
+		await testContext.useConfig({ grep_max_search_bytes: 1024 });
 		for (const name of ["a", "b", "c"]) await writeFile(path.join(testContext.workspace, `${name}.conf`), `needle${"x".repeat(594)}`);
 		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { path: ["a.conf", "b.conf", "c.conf"], query: "needle" }));
 		expect(result.truncated_by).toContain("byte_limit");
@@ -36,7 +36,7 @@ describe("grep text search", () => {
 	});
 
 	it("深度截断下的零命中保留具体未搜索子目录", async () => {
-		await testContext.useConfig({ grep_max_depth: 1 }, "depth-navigation");
+		await testContext.useConfig({ grep_max_depth: 1 });
 		await mkdir(path.join(testContext.workspace, "src/deep"), { recursive: true });
 		await writeFile(path.join(testContext.workspace, "src/deep/a.conf"), "needle\n");
 		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { path: ["src"], query: "needle" }));
@@ -138,7 +138,7 @@ describe("grep text search", () => {
 	});
 
 	it("同文件 text region 只在模型文本中分组，候选和结果限制仍逐行计算", async () => {
-		await testContext.useConfig({ grep_result_limit: 2, grep_regional_display_limit: 1 }, "text-render-group");
+		await testContext.useConfig({ grep_result_limit: 2, grep_regional_display_limit: 1 });
 		await writeFile(path.join(testContext.workspace, "grouped.conf"), [
 			"needle first",
 			"needle second",
@@ -211,7 +211,7 @@ describe("grep text search", () => {
 	});
 
 	it.each(["LargeNeedle", "LargeNeed\\w+"])("query=%s 可流式搜索超过旧 1 MiB 和 parse 上限的文件", async (query) => {
-		await testContext.useConfig({ grep_ast_max_file_bytes: 1024 }, "large");
+		await testContext.useConfig({ grep_ast_max_file_bytes: 1024 });
 		await writeFile(path.join(testContext.workspace, "large.txt"), `${"padding\n".repeat(140_000)}LargeNeedle\n`);
 		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query }));
 		expect(firstRegion(result)).toMatchObject({ path: "large.txt", query_match: "verified" });
@@ -233,7 +233,7 @@ describe("grep text search", () => {
 	});
 
 	it("累计正文预算在下一文件前停止扫描并报告 byte_limit", async () => {
-		await testContext.useConfig({ grep_max_search_bytes: 1024 }, "byte-limit");
+		await testContext.useConfig({ grep_max_search_bytes: 1024 });
 		await writeFile(path.join(testContext.workspace, "a.txt"), `Needle42\n${"a".repeat(700)}`);
 		await writeFile(path.join(testContext.workspace, "b.txt"), `Needle42\n${"b".repeat(700)}`);
 		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "Needle42" }));

@@ -10,9 +10,9 @@ import { registerExtension } from "../../helpers/extension.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
 import { executeTool, textResult } from "../file-tools/extension-fixture.ts";
 
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
-preserveEnv("PI_FILE_TOOLS_CONFIG", "PI_APPROVAL_GATE_CONFIG");
+const configFile = useTestConfigs();
 const temp = useTempDir("opi-file-contract-");
 
 for (const site of ["local", "ssh"]) {
@@ -37,8 +37,7 @@ for (const site of ["local", "ssh"]) {
 	test(`${site}: 修复用户配置后可以写入并读取文件`, async () => {
 		const { run, shutdown } = await openTools();
 		onTestFinished(shutdown);
-		const config = path.join(temp.path, "user.jsonc");
-		process.env.PI_FILE_TOOLS_CONFIG = config;
+		const config = configFile("file-tools");
 		await writeFile(config, "invalid");
 		const write = () => run("write", { path: "note.txt", content: "saved" });
 		await expect(write()).resolves.toMatchObject({ details: { error: { code: "CONFIG_ERROR" } } });
@@ -50,8 +49,7 @@ for (const site of ["local", "ssh"]) {
 	test(`${site}: 审批拒绝受保护的相对路径，允许的文件写入工作区`, async () => {
 		const { root, ctx, handlers, run, shutdown } = await openTools();
 		onTestFinished(shutdown);
-		const config = path.join(temp.path, "gate.jsonc");
-		process.env.PI_APPROVAL_GATE_CONFIG = config;
+		const config = configFile("approval-gate");
 		await writeFile(config, JSON.stringify({ tools: { write: { facts: {
 			locked: { path_globs: [path.join(root, "locked.txt")], action: "deny", reason: "locked file" },
 		} } } }));

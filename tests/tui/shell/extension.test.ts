@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, TuiAltScreen } from "@earendil-works/pi-tui";
@@ -10,7 +10,7 @@ import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-tui-session-");
-preserveEnv("HOME", "USERPROFILE", "PI_TUI_CONFIG");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
 const cleanups: (() => Promise<unknown>)[] = [];
 const math = {
 	installMathMarkdownRenderer: vi.fn(),
@@ -20,7 +20,7 @@ const math = {
 
 beforeEach(() => {
 	setTestHome(temp.path);
-	delete process.env.PI_TUI_CONFIG;
+	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
 	vi.resetModules();
 	vi.resetAllMocks();
 	vi.doMock("../../../src/tui/chat/math/markdown.ts", () => math);
@@ -165,8 +165,8 @@ it.each(["rpc", "print"] as const)("%s 不安装终端界面", async (mode) => {
 });
 
 it("配置错误可修复，停用增强后不覆盖现有界面", async () => {
-	const file = path.join(temp.path, "tui.jsonc");
-	process.env.PI_TUI_CONFIG = file;
+	const file = path.join(temp.path, "agent", "configs", "tui.jsonc");
+	await mkdir(path.dirname(file), { recursive: true });
 	await writeFile(file, '{"enabled":"invalid"}');
 	await expect(start()).rejects.toMatchObject({ name: "ConfigError", details: {
 		path: file, errors: expect.arrayContaining([expect.objectContaining({ path: "/enabled", keyword: "type" })]),

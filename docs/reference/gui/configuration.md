@@ -1,6 +1,6 @@
 # GUI 配置
 
-默认文件为 [`agent/defaults/gui.jsonc`](../../../agent/defaults/gui.jsonc)，用户文件为 `~/.pi/agent/configs/gui.jsonc`。用户目录跟随 `PI_CODING_AGENT_DIR`，`PI_GUI_CONFIG` 可指定单独文件。GUI 配置使用默认层和用户层。
+默认文件为 [`agent/defaults/gui.jsonc`](../../../agent/defaults/gui.jsonc)，用户文件为 `~/.pi/agent/configs/gui.jsonc`。用户目录跟随 `PI_CODING_AGENT_DIR`。GUI 配置使用默认层和用户层。
 
 ## 编辑与保存
 

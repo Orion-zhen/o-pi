@@ -26,7 +26,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const icon = path.join(directory, "icons", process.platform === "win32" ? "icon.ico" : process.platform === "darwin" ? "icon-macos.png" : "icon.png");
-if (process.platform === "win32") app.setAppUserModelId("dev.orion.opi");
+if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? "dev.orion.opi" : "dev.orion.opi.test");
 const report = (error: unknown) => dialog.showErrorBox("Desktop 操作失败", error instanceof Error ? error.message : String(error));
 
 async function saveDownload(event: Extract<GuiEvent, { type: "download" }>, client: BackendClient): Promise<void> {

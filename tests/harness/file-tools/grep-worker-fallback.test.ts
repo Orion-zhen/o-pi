@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 vi.mock("../../../src/harness/worker-runtime/typescript-worker.ts", async () => {
 	const { Worker } = await import("node:worker_threads");
@@ -17,13 +17,12 @@ vi.mock("../../../src/harness/worker-runtime/typescript-worker.ts", async () => 
 import { clearGrepTestRuntime, grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 
 const workspaceTemp = useTempDir("o-pi-grep-worker-fallback-");
-const configTemp = useTempDir("o-pi-grep-worker-fallback-config-");
-preserveEnv("PI_FILE_TOOLS_CONFIG");
+
+const configFile = useTestConfigs();
 
 beforeEach(async () => {
 	clearGrepTestRuntime();
-	const configPath = path.join(configTemp.path, "file-tools.jsonc");
-	process.env.PI_FILE_TOOLS_CONFIG = configPath;
+	const configPath = configFile("file-tools");
 	await writeFile(configPath, JSON.stringify({
 		blocked_path: [".git/"],
 		ignored_path: [],

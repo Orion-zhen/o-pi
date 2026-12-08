@@ -1,16 +1,14 @@
 import { createServer } from "node:http";
 import { readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as host from "../../../src/harness/runtime/host-services.ts";
 import { preflightWebFetch } from "../../../src/harness/web-tools/fetch/approval-preflight.ts";
 import webTools from "../../../src/harness/extensions/web-tools.ts";
 import { registerExtension, type CapturedExtensionTool } from "../../helpers/extension.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs } from "../../helpers/lifecycle.ts";
 
-const temp = useTempDir("opi-web-extension-");
-preserveEnv("PI_WEB_TOOLS_CONFIG", "PI_WEB_TOOLS_COOKIES");
+const configFile = useTestConfigs();
 let server: ReturnType<typeof createServer>;
 let origin: string;
 let extension: ReturnType<typeof registerExtension<CapturedExtensionTool>>;
@@ -32,9 +30,7 @@ beforeEach(async () => {
 	const address = server.address();
 	if (!address || typeof address === "string") throw new Error("缺少 HTTP 端口");
 	origin = `http://127.0.0.1:${address.port}`;
-	process.env.PI_WEB_TOOLS_CONFIG = path.join(temp.path, "web-tools.jsonc");
-	process.env.PI_WEB_TOOLS_COOKIES = path.join(temp.path, "cookies.txt");
-	await writeFile(process.env.PI_WEB_TOOLS_CONFIG, JSON.stringify({
+	await writeFile(configFile("web-tools"), JSON.stringify({
 		network: { proxy: { enabled: true, http_proxy: origin } },
 		websearch: {
 			brave_api: { endpoint: "http://1.1.1.1/search", api_key: "fixture" },
@@ -73,7 +69,7 @@ it("网页搜索经过真实 HTTP 边界，脚本结果只保留检索证据", a
 });
 
 it("回环直连可读取本机服务，系统路由改为代理后不能复用直连授权", async () => {
-	await writeFile(path.join(temp.path, "web-tools.jsonc"), "{}");
+	await writeFile(configFile("web-tools"), "{}");
 	const resolveProxy = vi.fn<host.HostServices["resolveProxy"]>().mockResolvedValue(undefined);
 	const services = vi.spyOn(host, "hostServices", "get").mockReturnValue({ spawnAgent: vi.fn(), resolveProxy });
 	try {

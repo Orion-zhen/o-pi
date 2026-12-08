@@ -65,7 +65,8 @@ describe("真实 opi 二进制 RPC", () => {
 	}, 30_000);
 
 	it("离线完成 state、静态 commands、工具事件和干净 shutdown", async () => {
-		const presenceConfig = path.join(temp.path, "discord-presence.jsonc");
+		const presenceConfig = path.join(temp.path, "agent", "configs", "discord-presence.jsonc");
+		await mkdir(path.dirname(presenceConfig), { recursive: true });
 		await writeFile(presenceConfig, '{"enabled":false}');
 		const cliPath = path.resolve(process.platform === "win32" ? "dist/tui/opi.exe" : "dist/tui/opi");
 		const child = spawn(cliPath, [
@@ -77,8 +78,7 @@ describe("真实 opi 二进制 RPC", () => {
 		], {
 			cwd: temp.path,
 			env: { PATH: process.env.PATH, HOME: temp.path, USERPROFILE: temp.path, SystemRoot: process.env.SystemRoot,
-				PI_CODING_AGENT_DIR: path.join(temp.path, "agent"), PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1",
-				PI_DISCORD_PRESENCE_CONFIG: presenceConfig },
+				PI_CODING_AGENT_DIR: path.join(temp.path, "agent"), PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1" },
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		running.add(child);

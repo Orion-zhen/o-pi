@@ -22,9 +22,8 @@ describe("grep integration", () => {
 		await writeFile(cached, "export const cachedNeedle = 1;\n");
 		const secret = path.join(testContext.workspace, "secret.ts");
 		await writeFile(secret, "export const secretNeedle = 2;\n");
-		const config = path.join(testContext.outside, "symlink-cache.jsonc");
+		const config = testContext.configPath;
 		await writeFile(config, JSON.stringify({ blocked_path: ["secret.ts"] }));
-		process.env.PI_FILE_TOOLS_CONFIG = config;
 		const search = (query: string) => grepWorkspaceFiles(testContext.workspace, { query, path: ["cached.ts"] });
 		expect(firstRegion(expectGrepSuccess(await search("cachedNeedle")))).toMatchObject({ path: "cached.ts" });
 		await rm(cached);
@@ -150,12 +149,11 @@ describe("grep integration", () => {
 		expect(firstRegion(expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { path: ["link.txt"], query: "needle" })))).toMatchObject({
 			path: "link.txt",
 		});
-		const configPath = path.join(testContext.outside, "blocked-realpath.jsonc");
+		const configPath = testContext.configPath;
 		await writeConfig(configPath);
 		const raw = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
 		raw.blocked_path = [`${testContext.outside}/`];
 		await writeFile(configPath, JSON.stringify(raw, null, 2));
-		process.env.PI_FILE_TOOLS_CONFIG = configPath;
 		clearGrepIndex();
 		expectFailure(await grepWorkspaceFiles(testContext.workspace, { path: ["link.txt"], query: "needle" }), { code: "PROTECTED_PATH" });
 	});
@@ -247,7 +245,7 @@ describe("grep integration", () => {
 	});
 
 	it("大代码文件跳过 Tree-sitter 但保留完整文本召回并记录内部观测", async () => {
-		await testContext.useConfig({ grep_ast_max_file_bytes: 1024 }, "semantic-parse-bytes");
+		await testContext.useConfig({ grep_ast_max_file_bytes: 1024 });
 		for (let index = 0; index < 48; index += 1) {
 			await writeFile(path.join(testContext.workspace, `small-${index}.ts`), `export const small${index} = ${index};\n`);
 		}
@@ -333,7 +331,7 @@ describe("grep integration", () => {
 	});
 
 	it("多个 scope 共享 grep 结果限制", async () => {
-		await testContext.useConfig({ grep_result_limit: 2 }, "multi-scope-limit");
+		await testContext.useConfig({ grep_result_limit: 2 });
 		await mkdir(path.join(testContext.workspace, "src"), { recursive: true });
 		await mkdir(path.join(testContext.workspace, "tests"), { recursive: true });
 		for (const [directory, name] of [["src", "a.ts"], ["src", "b.ts"], ["tests", "c.ts"], ["tests", "d.ts"]] as const) {
@@ -351,7 +349,7 @@ describe("grep integration", () => {
 	});
 
 	it("输出超过旧 token budget 时仍只按结果条数限制", async () => {
-		await testContext.useConfig({ grep_result_limit: 10 }, "result-limit");
+		await testContext.useConfig({ grep_result_limit: 10 });
 		for (let index = 0; index < 10; index += 1) {
 			await writeFile(
 				path.join(testContext.workspace, `module-${index}.ts`),

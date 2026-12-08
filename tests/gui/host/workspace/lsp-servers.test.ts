@@ -1,22 +1,17 @@
 import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { localWorktree } from "../../../../src/gui/host/workspace/worktree.ts";
 import { readLspServers } from "../../../../src/gui/host/workspace/lsp-servers.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
 import { createProtocolServer, useTransportFixture } from "../../../harness/lsp/transport/fixtures.ts";
 
 const fixture = useTransportFixture();
-preserveEnv("PATH", "PI_LSP_PROJECT_CONFIG", "PI_LSP_PROJECT_ROOT");
-beforeEach(() => {
-	delete process.env.PI_LSP_PROJECT_CONFIG;
-	delete process.env.PI_LSP_PROJECT_ROOT;
-});
+preserveEnv("PATH");
 
 async function configure(servers: Record<string, unknown>, extra: Record<string, unknown> = {}) {
 	const file = path.join(fixture.configDir, "lsp.jsonc");
 	await writeFile(file, JSON.stringify({ ...extra, servers }));
-	process.env.PI_LSP_CONFIG = file;
 	return file;
 }
 const languages = { typescript: "*.ts" };

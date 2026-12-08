@@ -1,23 +1,27 @@
 import "./fixture.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { localApprovalPaths } from "../../helpers/approval-paths.ts";
 import { hostSite } from "../../../src/harness/workspace/site.ts";
 import { loadApprovalGateConfig } from "../../../src/harness/approval/config.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { evaluateGatePolicy } from "../../../src/harness/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-ps-inspect-");
-preserveEnv("PI_APPROVAL_GATE_CONFIG");
-beforeEach(() => { process.env.PI_APPROVAL_GATE_CONFIG = path.join(temp.path, "config.jsonc"); });
+const configFile = useTestConfigs();
+
 
 async function decide(command: string, env: NodeJS.ProcessEnv = {}) {
 	const request = await buildPowerShellApprovalRequest(command, { command, cwd: temp.path, env }, localApprovalPaths);
 	return evaluateGatePolicy(request, await loadApprovalGateConfig(hostSite), new SessionApprovalStore());
 }
+
+it("读取报告时路径引号未闭合，按不可解析的命令询问", async () => {
+	expect(await decide("Get-Content 'weekly report.csv")).toMatchObject({ kind: "ask", items: [{ unit: { analysisFact: "shell.run-opaque-input" } }] });
+});
 
 it("多组未引用的路径列表导致整段 PowerShell 语法错误时不询问", async () => {
 	const command = "git diff --check -- src/desktop/main.ts src/desktop/native/menu.ts src/desktop/diagnostics/recorder.ts tests/desktop/desktop-{diagnostics,faults,launch,native,shutdown}.test.ts tests/desktop/desktop-{macos-materials,materials,protocol,timing}.e2e.ts tests/desktop/desktop-fixture.ts";
@@ -48,7 +52,7 @@ it("文本读取参与组合规则，内容决定的分支和异常清理都参�
 });
 
 it("切换 PowerShell 目录只影响 $PWD，不改变 .NET 相对路径的基准", async () => {
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		private: { action: "deny", reason: "保护仓库根目录的报告", commands: { read: { command: ["Get-Content"], arg_globs: [path.join(temp.path, "report.txt").replaceAll("\\", "/")] } } },
 	} } } }));
 	expect(await decide(`Set-Location reports; [IO.File]::ReadAllLines('report.txt')`)).toMatchObject({ kind: "deny", rule_name: "private" });
@@ -88,7 +92,7 @@ it("字符串方法不遮住接收方、参数或异常处理中的操作", asyn
 it("查询可用的 PowerShell 时，列表中的命令名仍参与策略匹配", async () => {
 	const query = "Get-Command pwsh,powershell -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name";
 	expect((await decide(query)).kind).toBe("allow");
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		lookup: { action: "ask", reason: "确认命令查询", commands: { legacy: { command: ["Get-Command", "powershell"] } } },
 	} } } }));
 	expect(await decide(query)).toMatchObject({ kind: "ask", reason: "确认命令查询" });
@@ -101,7 +105,7 @@ it("进程属性列表按静态字段匹配策略，不依赖运行时的 CPU �
 	expect((await decide(`${processes} | Select-Object -Property Name,CPU`)).kind).toBe("allow");
 	expect((await decide(`$dir='reports'; ${projection}; Write-Output done > "$dir/report.txt"`)).kind).toBe("allow");
 	expect(await decide(`$file='.npmrc'; ${projection}; Get-Content $file`)).toMatchObject({ kind: "deny", rule_name: "credential.read" });
-	const configPath = path.join(temp.path, "config.jsonc");
+	const configPath = configFile("approval-gate");
 	for (const name of ["Select-Object", "Select"]) {
 		await writeFile(configPath, JSON.stringify({ tools: { shell: { facts: {
 			cpu: { action: "deny", reason: "限制进程 CPU 查询", commands: { usage: { pipeline: [["Get-Process"], { command: [name], arg_globs: ["CPU"] }] } } },
@@ -141,7 +145,7 @@ it("未知参数只在可能命中已启用的命令或管道规则时询问", a
 	expect(await decide("git reset $mode")).toMatchObject({ kind: "ask", items: [{ reason: expect.stringContaining("cleanup") }] });
 	expect((await decide("git reset -- $file")).kind).toBe("allow");
 	for (const rule of [{ command: ["Show-Report", "Private"] }, { pipeline: [["Get-Date"], ["Show-Report", "Private"]] }]) {
-		await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 			private: { action: "deny", reason: "保护私有列", commands: { column: rule } },
 		} } } }));
 		expect(await decide(query)).toMatchObject({ kind: "ask", items: [{ reason: expect.stringContaining("保护私有列") }] });
@@ -151,7 +155,7 @@ it("未知参数只在可能命中已启用的命令或管道规则时询问", a
 });
 
 it("管道中完整的确定匹配优先，可能匹配仍须保持阶段顺序", async () => {
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		export: { action: "deny", reason: "保护私有列", commands: { report: { pipeline: [["Show-Report", "Private"], ["Save-Report"]] } } },
 	} } } }));
 	const maybe = "Show-Report $column", exact = "Show-Report Private", save = "Save-Report";
@@ -164,7 +168,7 @@ it("Bun 从带空格的临时目录运行脚本时按展开后的路径审批", 
 	const env = { TEMP: "C:\\Local Temp" };
 	const run = "$dir=Join-Path $env:TEMP reports; bun $dir/compare.ts";
 	expect((await decide(run, env)).kind).toBe("allow");
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		runner: { action: "deny", reason: "禁止执行临时脚本", commands: { bun: { command: ["bun"], arg_globs: ["C:/Local Temp/reports/**"] } } },
 	} } } }));
 	expect(await decide(run, env)).toMatchObject({ kind: "deny", rule_name: "runner" });
@@ -181,14 +185,14 @@ it("查询应用路径不影响临时目录变量，只在使用未知的联接�
 	expect(decision).toMatchObject({ kind: "ask", items: [{ unit: { analysisNote: expect.stringMatching(/Unresolved argument .*: "\$app\/resources"$/u) } }] });
 
 	const rule = { action: "deny", reason: "保护联接路径", commands: { create: { command: ["New-Item"], arg_globs: ["**/copy/resources"] } } };
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: { protected: rule } } } }));
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: { protected: rule } } } }));
 	for (const command of [unknown, `${prepare}; New-Item -ItemType Junction -Path alias -Target "$p/copy/resources"`]) {
 		expect(await decide(command, env)).toMatchObject({ kind: "deny", rule_name: "protected" });
 	}
 });
 
 it("绝对目录路径仍受保护，带输出变量的路径查询不能保留旧值", async () => {
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		directory: { action: "deny", reason: "保护目录", path_globs: ["**/reports/published"] },
 	} } } }));
 	const create = 'New-Item -ItemType Directory -Path "$dir/published" | Out-Null';
@@ -210,7 +214,7 @@ it("输出变量只影响指定的变量，其他变量和相对路径仍然可�
 });
 
 it.runIf(process.platform === "win32")("创建随机工作目录时按父路径审批，不因使用 TEMP 就豁免系统目录", async () => {
-	await writeFile(path.join(temp.path, "config.jsonc"), JSON.stringify({ tools: { shell: { facts: {
+	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		system: { action: "ask", reason: "确认写入系统目录", path_globs: ["%SystemRoot%/**"] },
 	} } } }));
 	const create = "$dir=Join-Path $env:TEMP ('reports-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $dir";
