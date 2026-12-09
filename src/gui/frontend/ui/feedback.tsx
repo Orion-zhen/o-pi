@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { FeedbackTone } from "../../shared/protocol/events.ts";
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence, useIsPresent } from "motion/react";
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { Fade, Reveal } from "./motion/animated.tsx";
@@ -19,8 +19,9 @@ export function FeedbackIcon({ tone }: { tone: FeedbackTone }) {
 export function Feedback({ message, tone = "info", variant = "inline", compact = variant === "banner", children, id }: {
 	message: string; tone?: FeedbackTone | undefined; variant?: "inline" | "banner"; compact?: boolean; children?: ReactNode; id?: string;
 }) {
+	const present = useIsPresent();
 	const { ref, overflow } = useTextOverflow(message, compact);
-	return <AnimatePresence propagate>{message && <Reveal className={`feedback feedback-${variant}`} data-tone={tone}>
+	return <AnimatePresence propagate>{present && message && <Reveal className={`feedback feedback-${variant}`} data-tone={tone}>
 		<div className="feedback-row">
 			{(variant === "banner" || tone === "error" || tone === "warning") && <FeedbackIcon tone={tone} />}
 			<Fade key={message} ref={ref} id={id} className="feedback-message" data-compact={compact} role={tone === "error" ? "alert" : "status"}>
