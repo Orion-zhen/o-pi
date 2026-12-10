@@ -18,6 +18,6 @@ Desktop 和 Web 共用 React 界面与 SDK 宿主。日常操作见 [GUI 使用�
 
 ## SDK 更新日志
 
-应用从随包分发的 SDK `CHANGELOG.md` 读取更新日志，在首次打开空会话时展示。已读状态使用 `settings.json.lastChangelogVersion`，与 TUI 共用。首次使用只建立版本基线，实际展示后才更新已读版本。
+发现新版本时，GUI 通过通知提示可用版本。升级后首次以空会话启动时，通知显示已安装的版本。点击「详情」可展开随包 `CHANGELOG.md` 中的新增条目。
 
-`collapseChangelog: true` 默认折叠正文，`quietStartup` 不影响日志展示。
+GUI 与 TUI 共用 `settings.json.lastChangelogVersion`。首次使用只记录当前版本，升级通知实际展示后才更新记录。

@@ -59,7 +59,6 @@ export function App() {
 	const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
 	const closeSidebar = useCallback(() => setMobileOpen(false), []);
 	const transcript = useTranscriptScroll(history?.sessionId, content.view);
-	useLayoutEffect(() => { if (gui.changelog.changelog) transcript.readFromStart(); }, [gui.changelog.changelog]);
 	useEffect(() => setLocation(undefined), [session?.target.id ?? null]);
 	const sessionId = history?.sessionId;
 	const locate = useCallback((entryId: string) => { if (sessionId) setLocation({ sessionId, entryId }); }, [sessionId]);
@@ -178,7 +177,7 @@ export function App() {
 								{transcript.highlight && <FeedbackHighlight key={transcript.highlight.key} style={transcript.highlight.bounds} />}
 								<RegionBoundary scope="messages">
 									{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
-										: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} availableVersion={gui.availableVersion} changelog={gui.changelog} showWelcome={showWelcome} startup={startup}
+										: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} showWelcome={showWelcome} startup={startup}
 										clearLocation={() => setLocation(undefined)} transcript={transcript} />}
 								</RegionBoundary>
 							</div>

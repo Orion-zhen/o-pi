@@ -22,7 +22,6 @@ export class StartupChangelog {
 		const value = {
 			version: VERSION,
 			markdown: entries.map((entry) => normalizeChangelogLinks(entry.content, entry)).join("\n\n"),
-			collapsed: settings.getCollapseChangelog(),
 		};
 		this.pending = { owner, settings };
 		return value;

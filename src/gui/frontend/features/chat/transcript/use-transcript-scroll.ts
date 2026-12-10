@@ -113,12 +113,6 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 	}, [sessionId, view]);
 	return {
 		scroll, content, highlight, showLatest, toLatest, followLatest,
-		readFromStart: () => {
-			cancelLocation();
-			mode.current = "paused";
-			restoring.current = undefined;
-			jumpTo(0);
-		},
 		restorePosition: () => {
 			if (restoring.current !== undefined && scroll.current) {
 				jumpTo(restoring.current);

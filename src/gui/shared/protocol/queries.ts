@@ -70,7 +70,6 @@ export type Query<T extends GuiQuery = GuiQuery> = <Q extends T>(query: Q) => Pr
 export interface GuiChangelog {
 	version: string;
 	markdown: string;
-	collapsed: boolean;
 }
 
 export interface GuiDirectories {

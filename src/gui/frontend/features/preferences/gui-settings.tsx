@@ -6,6 +6,7 @@ import { Monitor, Moon, RotateCcw, Sun } from "lucide-react";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { editPreference, resetSection, sectionChanged, type GuiSection } from "./gui-settings-draft.ts";
 import { useGuiSettings } from "./gui-settings-state.tsx";
+import { previewDesktopSystemTheme } from "./use-preferences.ts";
 import guiSchema from "../../../../../agent/schemas/gui.schema.json" with { type: "json" };
 import { Input } from "@/ui/input.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
@@ -66,8 +67,9 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 								onClick={(event) => {
 									const current = document.value.theme;
 									if (value === current) return;
-									const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 									const updateTheme = () => change(["theme"], value === document.defaults.theme ? undefined : value);
+									if (window.opi && value === "system") return previewDesktopSystemTheme(event.currentTarget, updateTheme);
+									const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 									if ((current === "system" ? systemTheme : current) === (value === "system" ? systemTheme : value)) updateTheme();
 									else animateThemeChange(event.currentTarget, updateTheme);
 								}}>

@@ -18,11 +18,10 @@ import { LoaderCircle } from "lucide-react";
 import { NoticeGroupView, groupNotices } from "@/features/chat/messages/notices.tsx";
 import { Welcome } from "./welcome/welcome.tsx";
 import { WelcomeSurface } from "./welcome/welcome-surface.tsx";
-import { StartupChangelog } from "./welcome/startup-changelog.tsx";
 import type { useGui } from "./use-gui.ts";
 type Content = ReturnType<typeof useConversation>;
 
-type Props = Pick<ReturnType<typeof useGui>, "navigation" | "editor" | "config" | "panels" | "availableVersion" | "changelog"> & {
+type Props = Pick<ReturnType<typeof useGui>, "navigation" | "editor" | "config" | "panels"> & {
 	session: Exclude<Content, { state: "placeholder" }>; showWelcome: boolean;
 	startup: Pick<ReturnType<typeof useStartupMotion>, "time" | "enterWelcome">;
 	clearLocation: () => void;
@@ -41,7 +40,7 @@ export function ConversationPlaceholder({ content, setError }: {
 	</>;
 }
 
-export function SessionConversation({ navigation, editor, config, panels, availableVersion, changelog, session, showWelcome, startup, clearLocation, transcript }: Props) {
+export function SessionConversation({ navigation, editor, config, panels, session, showWelcome, startup, clearLocation, transcript }: Props) {
 	const { snapshot: history, notices, send, view, located, entryId: target } = session;
 	const snapshot = session.state === "ready" ? session.snapshot : null;
 	const { cwd, openFile, setError } = navigation;
@@ -63,8 +62,6 @@ export function SessionConversation({ navigation, editor, config, panels, availa
 	const clearNoticeGroup = useCallback((ids: string[]) => { void send({ action: "clearNotices", ids }).catch(setError); }, [send, setError]);
 	const inlineNotices = !located.preview && count > 0;
 	return <GuiQueryContext value={session.query}>
-		{availableVersion && !located.preview && <div className="startup-version" role="status">Pi v{availableVersion} 版本可用</div>}
-		{changelog.changelog && !located.preview && <StartupChangelog value={changelog.changelog} shown={changelog.changelogShown} />}
 		<AnimatePresence initial={false} mode="wait" presenceAffectsLayout={false}>
 			{snapshot && showWelcome && <Fade key={`welcome-${snapshot.sessionId}`} initial={false} className="welcome">
 				<WelcomeSurface {...startup}><Welcome snapshot={snapshot} editor={editor} canSubmit={navigation.canSubmit} setPanel={panels.setPanel} /></WelcomeSurface>

@@ -6,6 +6,9 @@ import { MorphIcon } from "morphicons/react";
 import { Fade, Reveal } from "./motion/animated.tsx";
 import { Disclosure } from "./disclosure.tsx";
 import { Button } from "./button.tsx";
+import { Check, ClipboardX, Copy } from "lucide-react";
+import { IconButton } from "./icon-button.tsx";
+import { MarkdownText } from "./content/markdown.tsx";
 import { useClipboard } from "./use-clipboard.ts";
 import { useTextOverflow } from "./use-text-overflow.ts";
 import "./feedback.css";
@@ -30,17 +33,21 @@ export function Feedback({ message, tone = "info", variant = "inline", compact =
 			{children && <div className="feedback-actions">{children}</div>}
 		</div>
 		{overflow && <Disclosure key={message} summary="查看详情" className="feedback-details" lazy>
-			<FeedbackDetails message={message} />
+			<div className="feedback-detail-content"><FeedbackDetails message={message} /><FeedbackCopy text={message} /></div>
 		</Disclosure>}
 	</Reveal>}</AnimatePresence>;
 }
 
-export function FeedbackDetails({ message }: { message: string }) {
+export function FeedbackDetails({ message, detailsMarkdown }: { message: string; detailsMarkdown?: string | undefined }) {
+	return detailsMarkdown === undefined ? <pre className="feedback-detail-body" tabIndex={0}>{message}</pre>
+		: <div className="feedback-detail-body message" tabIndex={0}><MarkdownText text={detailsMarkdown} /></div>;
+}
+
+export function FeedbackCopy({ text, iconOnly = false }: { text: string; iconOnly?: boolean }) {
 	const { status, copy } = useClipboard();
-	return <div className="feedback-detail-content">
-		<pre tabIndex={0}>{message}</pre>
-		<Button variant="ghost" size="sm" onClick={() => void copy(message)}>
-			{status === "copied" ? "已复制" : status === "error" ? "复制失败" : "复制原文"}
-		</Button>
-	</div>;
+	const label = status === "copied" ? "已复制" : status === "error" ? "复制失败" : "复制原文";
+	const onClick = () => void copy(text);
+	return iconOnly ? <IconButton label={label} size="icon-xs" onClick={onClick}>
+		{status === "copied" ? <Check /> : status === "error" ? <ClipboardX /> : <Copy />}
+	</IconButton> : <Button variant="ghost" size="sm" onClick={onClick}>{label}</Button>;
 }

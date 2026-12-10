@@ -1,7 +1,16 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { animateThemeChange } from "@/ui/theme/transition.ts";
 import type { GuiPreferences } from "../../../shared/config/preferences.ts";
 import { applyThemeColor } from "@/ui/theme/apply.ts";
 import { applyMaterials } from "@/ui/theme/materials.ts";
+
+let systemThemeOrigin: HTMLElement | undefined;
+export function previewDesktopSystemTheme(origin: HTMLElement, update: () => void): void {
+	systemThemeOrigin = origin;
+	try { flushSync(update); }
+	finally { systemThemeOrigin = undefined; }
+}
 
 let themePreview: GuiPreferences["theme"] | undefined;
 const themeListeners = new Set<() => void>();
@@ -30,16 +39,34 @@ export function usePreferences(value: GuiPreferences | undefined, reportError: (
 		if (value) applyMaterials(value.materials);
 	}, [value?.materials]);
 	useLayoutEffect(() => {
-		if (!value || !window.opi) return;
-		let active = true;
+		if (!value) return;
+		const root = document.documentElement;
+		const theme = preview ?? value.theme;
+		const previous = root.dataset.theme;
+		const origin = theme === "system" && (previous === "dark" || previous === "light") ? systemThemeOrigin : undefined;
+		if (!origin) root.dataset.theme = theme;
+		if (!window.opi) return;
+		const cancel = new AbortController();
+		const apply = () => { if (!cancel.signal.aborted) root.dataset.theme = theme; };
 		const transparent = value.materials.enabled && value.materials.desktop;
-		void window.opi.setAppearance({ theme: preview ?? value.theme, transparent }).then(
-			(supported) => {
-				if (active) document.documentElement.dataset.desktopTransparencySupported = String(supported);
+		void window.opi.setAppearance({ theme, transparent }).then(
+			({ transparencySupported, dark }) => {
+				if (cancel.signal.aborted) return;
+				root.dataset.desktopTransparencySupported = String(transparencySupported);
+				if (!origin) return;
+				if (dark === (previous === "dark")) return apply();
+				const media = window.matchMedia("(prefers-color-scheme: dark)");
+				const reveal = () => animateThemeChange(origin, apply);
+				if (media.matches === dark) reveal();
+				else media.addEventListener("change", reveal, { once: true, signal: cancel.signal });
 			},
-			(error: unknown) => { if (active) reportError(error instanceof Error ? error.message : String(error)); },
+			(error: unknown) => {
+				if (cancel.signal.aborted) return;
+				apply();
+				reportError(error instanceof Error ? error.message : String(error));
+			},
 		);
-		return () => { active = false; };
+		return () => cancel.abort();
 	}, [preview, value?.theme, value?.materials.enabled, value?.materials.desktop, reportError]);
 	useLayoutEffect(() => {
 		if (value) applyThemeColor(value.themeColor);
@@ -47,12 +74,11 @@ export function usePreferences(value: GuiPreferences | undefined, reportError: (
 	useLayoutEffect(() => {
 		if (!value) return;
 		const root = document.documentElement;
-		root.dataset.theme = preview ?? value.theme;
 		root.style.setProperty("--gui-font-ui", fontFamily(value.fonts.ui, "ui"));
 		root.style.setProperty("--gui-font-code", fontFamily(value.fonts.code, "code"));
 		root.style.setProperty("--text-ui", `${value.fontSizes.ui / 16}rem`);
 		root.style.setProperty("--text-body", `${value.fontSizes.chat / 16}rem`);
 		root.style.setProperty("--text-code", `${value.fontSizes.code / 16}rem`);
 		root.style.setProperty("--inline-code-scale", String(value.fontSizes.code / value.fontSizes.chat));
-	}, [value, preview]);
+	}, [value]);
 }

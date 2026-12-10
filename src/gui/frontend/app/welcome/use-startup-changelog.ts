@@ -1,49 +1,37 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { GlobalQuery, GuiChangelog, Query } from "../../../shared/protocol/queries.ts";
+import { useEffect, useRef } from "react";
+import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
 import { hasContextMessages } from "@/features/chat/transcript/transcript-location.ts";
+import type { useNotifications } from "@/ui/notifications.tsx";
 
 export function useStartupChangelog(connected: boolean, snapshot: GuiSnapshot | null, selectedId: string | null,
-	query: Query<GlobalQuery>, send: GlobalSend, onError: (message: string) => void) {
+	query: Query<GlobalQuery>, send: GlobalSend, notify: ReturnType<typeof useNotifications>["notify"], onError: (error: unknown) => void) {
 	const started = useRef(false);
-	const displayed = useRef(false);
 	const selected = useRef(selectedId);
 	selected.current = selectedId;
-	const [notice, setNotice] = useState<{ sessionId: string; value: GuiChangelog }>();
-	const finish = useCallback((shown: boolean) => {
-		void send({ action: "startupChangelog", shown }).catch((error: unknown) => onError(String(error)));
-	}, [send, onError]);
-
 	useEffect(() => {
 		if (!connected || !snapshot || started.current) return;
-		// 恢复会话不消耗更新提示，切换会话和重连也不重新检测。
 		if (hasContextMessages(snapshot)) { started.current = true; return; }
 		const read = () => {
 			if (document.visibilityState !== "visible" || started.current) return;
 			started.current = true;
 			void query({ query: "startupChangelog" }).then((value) => {
 				if (!value) return;
-				if (selected.current !== snapshot.sessionId) { finish(false); return; }
-				setNotice({ sessionId: snapshot.sessionId, value });
-			}).catch((error: unknown) => onError(String(error)));
+				if (selected.current !== snapshot.sessionId) return send({ action: "startupChangelog", shown: false });
+				let acknowledged = false;
+				notify(`Pi 已更新至 v${value.version}`, "success", {
+					detailsMarkdown: value.markdown,
+					onShown() {
+						if (acknowledged) return;
+						acknowledged = true;
+						void send({ action: "startupChangelog", shown: true }).catch(onError);
+					},
+				});
+			}).catch(onError);
 		};
 		read();
 		document.addEventListener("visibilitychange", read);
 		return () => document.removeEventListener("visibilitychange", read);
-	}, [connected, snapshot, query, finish, onError]);
-
-	useEffect(() => {
-		if (notice && notice.sessionId !== selectedId) {
-			setNotice(undefined);
-			if (!displayed.current) finish(false);
-		}
-	}, [notice, selectedId, finish]);
-
-	const shown = useCallback(() => {
-		if (displayed.current) return;
-		displayed.current = true;
-		finish(true);
-	}, [finish]);
-	return { changelog: notice?.sessionId === selectedId ? notice.value : undefined, changelogShown: shown };
+	}, [connected, snapshot, query, send, notify, onError]);
 }

@@ -30,13 +30,13 @@ export function changelogTests(context: () => { host: GuiClient; cwd: string; ag
 			expect(await host.query({ query: "startupChangelog" }, null)).toBeNull();
 		});
 
-		it.each([false, true])("只返回新增日志，沿用折叠设置 %s，展示后持久化且不污染会话", async (collapsed) => {
+		it("只返回新增日志，展示后持久化且不污染会话", async () => {
 			const { host, cwd } = context();
 			const { current, previous, older } = await versions();
-			await configure({ lastChangelogVersion: older, collapseChangelog: collapsed, quietStartup: true });
+			await configure({ lastChangelogVersion: older, collapseChangelog: true, quietStartup: true });
 			const entries = readSnapshot(host).entries;
 			const result = await host.query({ query: "startupChangelog" }, null);
-			expect(result).toMatchObject({ version: current, collapsed });
+			expect(result).toMatchObject({ version: current });
 			expect(result?.markdown).toContain(`## [${current}]`);
 			expect(result?.markdown).toContain(`## [${previous}]`);
 			expect(result?.markdown).not.toContain(`## [${older}]`);
@@ -47,7 +47,7 @@ export function changelogTests(context: () => { host: GuiClient; cwd: string; ag
 			other.setQuietStartup(false);
 			await other.flush();
 			await host.dispatch({ action: "startupChangelog", shown: true }, null);
-			expect(await settings()).toMatchObject({ lastChangelogVersion: current, collapseChangelog: collapsed, quietStartup: false });
+			expect(await settings()).toMatchObject({ lastChangelogVersion: current, collapseChangelog: true, quietStartup: false });
 			expect(readSnapshot(host).entries).toEqual(entries);
 			expect(await host.query({ query: "startupChangelog" }, null)).toBeNull();
 			const restarted = new GuiHost();

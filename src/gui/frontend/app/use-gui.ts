@@ -66,12 +66,14 @@ export function useGui() {
 	const globalQuery = useCallback<Query<GlobalQuery | WorkspaceQuery>>((request) => readQuery(request, null), [readQuery]);
 	const config = useGuiConfig(connected, globalQuery, setError);
 	const versionChecked = useRef(false);
-	const [availableVersion, setAvailableVersion] = useState<string | null>(null);
+	const { notify } = notifications;
 	useEffect(() => {
 		if (!connected || versionChecked.current) return;
 		versionChecked.current = true;
-		void globalQuery({ query: "availableVersion" }).then(setAvailableVersion).catch((error: unknown) => setError(String(error)));
-	}, [connected, globalQuery]);
+		void globalQuery({ query: "availableVersion" }).then((version) => {
+			if (version) notify(`Pi v${version} 可用`, "info");
+		}).catch(setError);
+	}, [connected, globalQuery, notify, setError]);
 	const observe = useEffectEvent(() => {
 		void globalSend({ action: "observe", visible: document.visibilityState === "visible" }).catch((error: unknown) => setError(String(error)));
 	});
@@ -92,7 +94,7 @@ export function useGui() {
 	useEffect(() => { if (connected) void refreshSessions(); }, [connected, refreshSessions]);
 	useWindowRefresh(connected, refreshSessions);
 	const snapshot = session?.state === "ready" ? session.snapshot : null;
-	const changelog = useStartupChangelog(connected, snapshot, selectedId, globalQuery, globalSend, setError);
+	useStartupChangelog(connected, snapshot, selectedId, globalQuery, globalSend, notify, setError);
 	const cwd = session?.target.cwd ?? "";
 	const workspaceMissing = session?.state === "offline" || host.workspaces.some((workspace) => workspace.path === cwd && workspace.exists === false);
 	const canCopySession = activity.some((item) => item.sessionId === selectedId && item.path !== null);
@@ -126,11 +128,11 @@ export function useGui() {
 	}), [cwd, workspaceMissing, activity, sessionRows, host.sessions, sessionsLoading, refreshSessions, connected, canSubmit, canChangeSession, usageLoading, openUsage,
 		workbench, sessionSearch, layout, openFile, referenceFile, send, globalSend, globalQuery, panels.setPanel, host.workspaceRoot, host.workspaces, host.remoteProtocols, setError]);
 	return {
-		session: boundSession, startupError: host.startupError, navigation, panels, changelog,
+		session: boundSession, startupError: host.startupError, navigation, panels,
 		editor: { input: editor.input, views, setDraft: editor.setDraft, referenceVersion: editor.referenceVersion },
 		connection: { connected, status: connection.status, reconnect: connection.reconnect, navigating: connection.navigating },
 		auth: { auth: auth.auth, authUrl: auth.authUrl, deviceCode: auth.deviceCode, error: auth.error, setError: auth.setError },
 		config,
-		notifications, availableVersion, markRead, canCopySession,
+		notifications, markRead, canCopySession,
 	};
 }

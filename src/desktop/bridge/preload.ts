@@ -1,14 +1,21 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { DesktopBridge, DesktopCommand } from "../../gui/shared/protocol/desktop.ts";
 import type { GuiFrame } from "../../gui/shared/protocol/sync.ts";
+import type { InvokeResult } from "./ipc.ts";
+
+async function invoke<T>(name: string, ...args: unknown[]): Promise<T> {
+	const result: InvokeResult<T> = await ipcRenderer.invoke(`gui:${name}`, ...args);
+	if (!result.ok) throw new Error(result.message);
+	return result.value;
+}
 
 const bridge: DesktopBridge = {
-	reportDiagnostic: (value) => ipcRenderer.invoke("gui:diagnostic", value),
-	readStorage: () => ipcRenderer.invoke("gui:storage"),
-	clearStorage: (ids) => ipcRenderer.invoke("gui:clearStorage", ids),
-	setAppearance: (value) => ipcRenderer.invoke("gui:appearance", value),
-	send: (value, sessionId) => ipcRenderer.invoke("gui:action", { value, sessionId }, Date.now()),
-	query: (value, sessionId) => ipcRenderer.invoke("gui:query", { value, sessionId }),
+	reportDiagnostic: (value) => invoke("diagnostic", value),
+	readStorage: () => invoke("storage"),
+	clearStorage: (ids) => invoke("clearStorage", ids),
+	setAppearance: (value) => invoke("appearance", value),
+	send: (value, sessionId) => invoke("action", { value, sessionId }, Date.now()),
+	query: (value, sessionId) => invoke("query", { value, sessionId }),
 	acknowledge: (id) => ipcRenderer.send("gui:ack", id, Date.now()),
 	subscribe(listener) {
 		const handle = (_event: Electron.IpcRendererEvent, value: GuiFrame, traced: boolean) => {
@@ -27,12 +34,12 @@ const bridge: DesktopBridge = {
 		ipcRenderer.on("gui:command", handle);
 		return () => ipcRenderer.removeListener("gui:command", handle);
 	},
-	fileMenu: (cwd, path) => ipcRenderer.invoke("gui:fileMenu", cwd, path),
-	startDrag: (cwd, path) => ipcRenderer.invoke("gui:startDrag", cwd, path),
-	prepareDrop: (cwd, files) => ipcRenderer.invoke("gui:drop", cwd, files.map((file) => webUtils.getPathForFile(file))),
+	fileMenu: (cwd, path) => invoke("fileMenu", cwd, path),
+	startDrag: (cwd, path) => invoke("startDrag", cwd, path),
+	prepareDrop: (cwd, files) => invoke("drop", cwd, files.map((file) => webUtils.getPathForFile(file))),
 	markRead: (sessionId, completedAt) => ipcRenderer.send("gui:markRead", sessionId, completedAt),
-	chooseDirectory: () => ipcRenderer.invoke("gui:directory"),
-	openExternal: (url) => ipcRenderer.invoke("gui:external", url),
-	openFile: (cwd, path) => ipcRenderer.invoke("gui:openFile", cwd, path),
+	chooseDirectory: () => invoke("directory"),
+	openExternal: (url) => invoke("external", url),
+	openFile: (cwd, path) => invoke("openFile", cwd, path),
 };
 contextBridge.exposeInMainWorld("opi", bridge);

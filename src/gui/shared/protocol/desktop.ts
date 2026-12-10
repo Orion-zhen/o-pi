@@ -7,12 +7,12 @@ export type DesktopDrop =
 	| { kind: "workspace"; path: string }
 	| { kind: "insert"; attachments: number[]; references: string[] };
 export interface DesktopAppearance { theme: "system" | "light" | "dark"; transparent: boolean }
+export interface DesktopAppearanceResult { transparencySupported: boolean; dark: boolean }
 export interface DesktopBridge extends Pick<GuiConnection, "send" | "query"> {
 	reportDiagnostic(value: import("../diagnostics/diagnostics.ts").GuiDiagnostic): Promise<import("../diagnostics/diagnostics.ts").DiagnosticReceipt | null>;
 	readStorage(): Promise<StorageGroup>;
 	clearStorage(ids: string[]): Promise<void>;
-	/** 返回平台是否支持桌面透明，不受当前开关或辅助功能设置影响。 */
-	setAppearance(value: DesktopAppearance): Promise<boolean>;
+	setAppearance(value: DesktopAppearance): Promise<DesktopAppearanceResult>;
 	subscribe(listener: (delivery: import("./sync.ts").GuiFrame) => void): () => void;
 	acknowledge(id: number): void;
 	onCommand(listener: (command: DesktopCommand) => void): () => void;

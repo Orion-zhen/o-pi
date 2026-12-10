@@ -8,7 +8,7 @@ function snapshot() {
 	return { ...guiSnapshot(), model, models: [model], modelScopeChanged: true };
 }
 
-test("错误通知去重并排队，查看完整错误时仍可编辑消息", async ({ page }) => {
+test("错误通知去重并向下堆叠，查看完整错误时仍可编辑消息", async ({ page }) => {
 	const channel = await replayTranscript(page, snapshot());
 	try {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
@@ -16,18 +16,23 @@ test("错误通知去重并排队，查看完整错误时仍可编辑消息", as
 		const failure = "导出失败\nEACCES: permission denied, open '/workspace/report.md'";
 		for (const message of [failure, failure, "无法打开链接"]) channel.accept({ type: "feedback", tone: "error", message });
 		const toast = page.locator(".toast");
-		await expect(toast).toHaveCount(1);
-		await expect(toast.locator(".toast-message")).toHaveText("导出失败");
-		await expect(toast.getByLabel("另有 1 条通知")).toBeVisible();
+		await expect(toast).toHaveCount(2);
+		const latest = toast.filter({ hasText: "无法打开链接" });
+		const failed = toast.filter({ hasText: "导出失败" });
+		await expect(failed.locator(".toast-message")).toBeHidden();
+		await latest.hover();
+		await expect(failed.locator(".toast-message")).toBeVisible();
 		await expect(editor).toBeFocused();
-		await toast.getByRole("button", { name: "详情", exact: true }).click();
-		await expect(toast.locator("pre")).toHaveText(failure);
+		await failed.getByRole("button", { name: "展开详情", exact: true }).click();
+		await expect(failed.locator("pre")).toHaveText(failure);
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		await editor.fill("查看详情时继续输入");
 		await expect(editor).toBeFocused();
-		await expect(toast.locator("pre")).toBeVisible();
-		await toast.getByRole("button", { name: "关闭通知" }).click();
-		await expect(toast).toContainText("无法打开链接");
+		await expect(failed.locator("pre")).toBeVisible();
+		await failed.getByRole("button", { name: "关闭通知" }).click();
+		await expect(failed).toHaveCount(0);
+		await expect(latest).toBeVisible();
+		await expect(toast.getByRole("button")).toHaveCount(1);
 		await toast.getByRole("button", { name: "关闭通知" }).click();
 		await expect(toast).toHaveCount(0);
 	} finally { channel.close(); }
@@ -81,19 +86,19 @@ test("窄屏大字号下通知仍可关闭，截断内容可展开且不抢输�
 		await expect(toast.locator(".toast-message")).toHaveText(message);
 		await expect(editor).toBeFocused();
 		if ((page.viewportSize()?.width ?? 0) >= 1024) {
-			await expect(toast.getByRole("button", { name: "详情", exact: true })).toHaveCount(0);
+			await expect(toast.getByRole("button", { name: "展开详情", exact: true })).toHaveCount(0);
 			await page.getByRole("button", { name: "收起会话信息", exact: true }).click();
 			await expect(toast).toBeInViewport({ ratio: 1 });
 			await page.setViewportSize({ width: 390, height: 480 });
 		}
 		await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
 		await expect(toast).toBeInViewport({ ratio: 1 });
-		await expect(toast.getByRole("button", { name: "详情", exact: true })).toBeInViewport({ ratio: 1 });
+		await expect(toast.getByRole("button", { name: "展开详情", exact: true })).toBeInViewport({ ratio: 1 });
 		await expect(toast.getByRole("button", { name: "关闭通知" })).toBeInViewport();
-		await toast.getByRole("button", { name: "详情", exact: true }).click();
+		await toast.getByRole("button", { name: "展开详情", exact: true }).click();
 		await expect(toast.locator("pre")).toHaveText(message);
 		await page.keyboard.press("Escape");
-		await expect(toast.getByRole("button", { name: "详情", exact: true })).toBeFocused();
+		await expect(toast.getByRole("button", { name: "展开详情", exact: true })).toBeFocused();
 		await toast.getByRole("button", { name: "关闭通知" }).click();
 		await expect(toast).toHaveCount(0);
 	} finally { channel.close(); }

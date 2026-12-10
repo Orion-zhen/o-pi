@@ -9,6 +9,8 @@ import { trackDesktopAttention } from "../native/notifications.ts";
 import { desktopEntryUrl } from "./protocol.ts";
 import { DesktopStorage } from "./storage.ts";
 
+export type InvokeResult<T> = { ok: true; value: T } | { ok: false; message: string };
+
 type Handler = (...args: unknown[]) => unknown;
 const timestamp = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
@@ -24,7 +26,13 @@ export function installDesktopIpc(
 		if (event.senderFrame !== contents.mainFrame || event.senderFrame.url !== desktopEntryUrl) throw new Error("Untrusted renderer");
 		return fn(...args);
 	};
-	const handle = (name: string, fn: Handler) => contents.ipc.handle(`gui:${name}`, fromPage(fn));
+	const handle = (name: string, fn: Handler) => contents.ipc.handle(`gui:${name}`, fromPage(async (...args): Promise<InvokeResult<unknown>> => {
+		try {
+			return { ok: true, value: await fn(...args) };
+		} catch (error) {
+			return { ok: false, message: error instanceof Error ? error.message : String(error) };
+		}
+	}));
 	const on = (name: string, fn: Handler) => contents.ipc.on(`gui:${name}`, fromPage(fn));
 	const storage = new DesktopStorage(diagnostics);
 	const reportOperation = (error: unknown) => client.send({ kind: "feedback", message: error instanceof Error ? error.message : String(error), tone: "error" });

@@ -46,7 +46,7 @@ test("错误轻提示只预览首行，详情保留原文，关闭后仍可继�
 		await expect(toast.locator(".toast-message")).toHaveText("保存失败");
 		await expect(toast).not.toContainText("错误明细");
 		await expect(toast.getByRole("button", { name: "关闭通知" })).toBeInViewport();
-		await toast.getByRole("button", { name: "详情", exact: true }).click();
+		await toast.getByRole("button", { name: "展开详情", exact: true }).click();
 		const detail = toast.locator("pre");
 		await expect(detail).toHaveText(message);
 		await expect(page.getByRole("dialog")).toHaveCount(0);
