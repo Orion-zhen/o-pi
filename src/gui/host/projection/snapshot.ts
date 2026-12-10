@@ -2,7 +2,6 @@ import { DEFAULT_COMPACTION_SETTINGS, type AgentSessionRuntime } from "@earendil
 import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiToolSelectionItem } from "../../shared/config/mcp.ts";
-import { codemodeHiddenDeclarations } from "../../../harness/tool-loadout/codemode.ts";
 import { getCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import { guiModel } from "../session/runtime.ts";
@@ -12,29 +11,38 @@ import { matchingToolPreset } from "../../../harness/tool-defaults/presets.ts";
 import type { GuiHistory } from "./history.ts";
 import { summarizeSessionUsage } from "../../../harness/stats/usage.ts";
 
-type PresentationState = Pick<
+type ToolProjection = Pick<GuiSnapshot, "tools" | "modelTools" | "toolDefaultsChanged" | "toolPreset">;
+type PresentationState = ToolProjection & Pick<
 	GuiSnapshot,
 	"cwd" | "titleGeneration" | "remoteDisconnected" | "canSubmit" | "canChangeSession" | "commandRunning" | "liveTools" | "history" | "bashCommand" | "bashOutput" | "scopedModels" | "modelScopeChanged" | "modelServicesRevision" | "streamingMessage"
 >;
 
-/** 从 SDK 当前状态投影界面快照，不保存另一份会话。 */
-export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: PresentationState, history: GuiHistory, selection: ToolSelectionController, mcpTools: GuiToolSelectionItem[]): GuiSnapshot {
-	const { session, services } = runtime;
-	const { usage } = summarizeSessionUsage(session.sessionManager.getEntries());
-	const routed = session.routedModel;
-	const defaults = services.settingsManager.getGlobalSettings();
-	const compaction = { ...DEFAULT_COMPACTION_SETTINGS, ...defaults.compaction };
+export function collectGuiTools({ session, services }: AgentSessionRuntime, selection: ToolSelectionController,
+	mcpTools: GuiToolSelectionItem[], hiddenTools: readonly string[] | undefined): ToolProjection {
 	const allTools = session.getAllTools();
 	const activeTools = session.getActiveToolNames();
 	const descriptions = new Map(session.state.tools.map((tool) => [tool.name, tool.description]));
-	// 重载期间新的扩展 API 尚未绑定，工具列表直接取会话，controller 只投影可用性。
 	const mcpNames = new Set(mcpTools.map((tool) => tool.name));
 	const selectionTools = selection.listTools(allTools, activeTools);
 	const editable = selectionTools.filter(isEditableTool);
 	const ordinaryTools = selectionTools.filter((tool) => !mcpNames.has(tool.name));
 	const callableTools = new Set(session.getCallableToolNames());
-	const hidden = new Set(activeTools.includes("codemode") ? codemodeHiddenDeclarations(allTools) : []);
+	const hidden = new Set(hiddenTools);
 	if (!ordinaryTools.some((tool) => tool.name === "tool_search" && tool.enabled)) hidden.add("tool_search");
+	return {
+		tools: [...ordinaryTools, ...mcpTools].map((tool) => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callableTools.has(tool.name) })),
+		modelTools: activeTools.filter(name => !hidden.has(name)),
+		toolDefaultsChanged: selection.defaultChanges(editable, session, services.settingsManager.getGlobalSettings().defaultTools),
+		toolPreset: matchingToolPreset(session, editable.filter(tool => !mcpNames.has(tool.name))),
+	};
+}
+
+/** 从 SDK 当前状态投影界面快照，不保存另一份会话。 */
+export function collectGuiSnapshot({ session, services }: AgentSessionRuntime, presentation: PresentationState, history: GuiHistory): GuiSnapshot {
+	const { usage } = summarizeSessionUsage(session.sessionManager.getEntries());
+	const routed = session.routedModel;
+	const defaults = services.settingsManager.getGlobalSettings();
+	const compaction = { ...DEFAULT_COMPACTION_SETTINGS, ...defaults.compaction };
 	const commands = new Map<string, { name: string; description: string }>();
 	for (const command of [
 		...session.extensionRunner
@@ -86,11 +94,6 @@ export function collectGuiSnapshot(runtime: AgentSessionRuntime, presentation: P
 			blockImages: services.settingsManager.getBlockImages(),
 		},
 		commands: [...commands.values()],
-		// 启用工具展示 loadout 处理后的声明，未启用工具保留注册描述。
-		tools: [...ordinaryTools, ...mcpTools].map((tool) => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callableTools.has(tool.name) })),
-		modelTools: activeTools.filter((name) => !hidden.has(name)),
-		toolDefaultsChanged: selection.defaultChanges(editable, session, defaults.defaultTools),
-		toolPreset: matchingToolPreset(session, editable.filter(tool => !mcpNames.has(tool.name))),
 		providers: services.modelRuntime
 			.getProviders()
 			.map((provider) => ({

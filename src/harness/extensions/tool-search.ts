@@ -13,7 +13,7 @@ export default function toolSearch(pi: ExtensionAPI): void {
 				defaultActive: true,
 				prepareLoadout({ registered, declared, getExposure }) {
 					const active = new Set(declared.map(({ name }) => name));
-					const tools = registered.map(({ name }) => ({ name, exposure: getExposure(name) }));
+					const tools = registered.map(({ name, parameters }) => ({ name, parameters, exposure: getExposure(name) }));
 					return needsToolSearch(tools, active, session) ? undefined : { hiddenDeclarations: [tool.name] };
 				},
 			});

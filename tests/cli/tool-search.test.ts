@@ -83,8 +83,8 @@ it("tool_search 保留已加载工具，后续搜索只加载剩余工具", asyn
 	expect(requests[2]?.tools?.map((tool) => tool.function.name)).not.toContain("tool_search");
 });
 
-it("codemode 禁用 tool_search，searchTools 仍返回可执行签名", async () => {
-	responses.push({ tool: "codemode", args: { code: 'text(await searchTools("fixture", {limit:1}));' } },
+it("codemode 禁用 tool_search，api 仍返回可执行签名", async () => {
+	responses.push({ tool: "codemode", args: { code: 'return await api("fixture_alpha");' } },
 		{ tool: "codemode", args: { code: "text(await tools.fixture_alpha({}));" } });
 	const requests = await run(true);
 	for (const request of requests) expect(request.tools?.map((tool) => tool.function.name)).not.toContain("tool_search");

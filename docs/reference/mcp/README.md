@@ -53,6 +53,6 @@ GUI 工具面板提供服务总开关和单工具开关。关闭服务隐藏其�
 
 选择按会话分支保存，刷新、恢复和重载后保留。共享资源工具 `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource` 有独立开关，仍可访问已关闭专属工具的服务资源。
 
-普通模式中，未加载的可用延迟工具触发 tool_search。Codemode 使用 searchTools，见 [Codemode](../codemode/README.md)。
+普通模式用 `tool_search` 加载可直接声明的延迟工具。参数名不被模型提供方接受的工具只能从脚本调用。TUI 的 `/tools` 不能将它们设为直接工具，恢复会话时也不会向模型声明它们。脚本模式用 `api("服务名")` 查看工具，见 [Codemode](../codemode/README.md)。
 
 服务启停开关表示配置状态，实际连接由 SDK 管理。实现位于 `src/harness/extensions/mcp.ts` 和 `src/gui/frontend/features/mcp/`。

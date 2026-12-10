@@ -49,6 +49,8 @@ export interface GuiModel {
 	provider: string;
 	id: string;
 	name: string;
+	label?: string;
+	rank?: number;
 	contextWindow: number;
 	thinking: {
 		levels: ModelThinkingLevel[];

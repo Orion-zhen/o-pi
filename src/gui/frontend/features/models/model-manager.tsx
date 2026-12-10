@@ -4,9 +4,11 @@ import { ListItem } from "@/ui/motion/animated.tsx";
 import { ArrowDown, ArrowUp, Cpu, ListX, LoaderCircle, Search } from "lucide-react";
 import { Check, LoaderCircle as LoaderCircleData, Play, Save } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { GuiModel, GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
+import { modelKey, modelSearch } from "./model-catalog.ts";
+import { ModelTitle } from "./model-title.tsx";
 import { ThinkingControl } from "./model-controls.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -21,13 +23,12 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 	const defaults = snapshot.defaultModel;
 	const scope = snapshot.scopedModels;
 	const signature = JSON.stringify(scope);
-	const selected = new Map(scope.map((id, index) => [id, index]));
-	const available = new Map(snapshot.models.map((model) => [`${model.provider}/${model.id}`, model]));
-	const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-	const matches = (id: string) =>
-		terms.every((term) => `${id} ${available.get(id)?.name ?? ""}`.toLocaleLowerCase().includes(term));
-	const selectedModels = scope.filter(matches);
-	const otherModels = [...available.keys()].filter((id) => !selected.has(id) && matches(id));
+	const selected = new Set(scope);
+	const available = new Map(snapshot.models.map((model) => [modelKey(model), model]));
+	const search = modelSearch(query);
+	const selectedModels = scope.map((id, index) => ({ id, index, model: available.get(id) }))
+		.filter(({ id, model }) => search.matches(id, model));
+	const otherModels = search.catalog(snapshot.models.filter((model) => !selected.has(modelKey(model))));
 	const operation = useOperation((action: Parameters<Send>[0]) => send(action).then(() => signature), (saved, action) => {
 		if (action.action === "persistModels") setSaved(saved);
 	});
@@ -44,22 +45,20 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 		next.splice(index + direction, 0, id);
 		update(next);
 	};
-	const row = (id: string) => {
-		const model = available.get(id);
-		const index = selected.get(id);
+	const row = (id: string, model: GuiModel | undefined, index?: number) => {
 		const active = model && snapshot.model?.provider === model.provider && snapshot.model.id === model.id;
 		return (
 			<ListItem className={`model-row${model ? "" : " model-row-unavailable"}`} key={id}>
 				<Checkbox
 					aria-label={`已选模型 ${id}`}
-					checked={selected.has(id)}
+					checked={index !== undefined}
 					disabled={disabled}
 					onCheckedChange={(checked) =>
 						update(checked === true ? [...scope, id] : scope.filter((value) => value !== id))
 					}
 				/>
 				<div className="model-name">
-					<strong>{model?.name ?? id}</strong>
+					<strong>{model ? <ModelTitle model={model} /> : id}</strong>
 					<small>{model ? id : "不可用"}</small>
 				</div>
 				<div className="model-row-actions">
@@ -103,7 +102,7 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 				<Cpu aria-hidden="true" />
 				<div>
 					<small>当前模型</small>
-					<strong>{snapshot.model?.name ?? "尚未选择"}</strong>
+					<strong>{snapshot.model ? <ModelTitle model={snapshot.model} /> : "尚未选择"}</strong>
 				</div>
 				<ThinkingControl snapshot={snapshot} change={(level) => void run({ action: "thinking", level })} disabled={disabled} />
 				<Button variant="outline" disabled={disabled || !snapshot.model}
@@ -119,7 +118,7 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 				<Search aria-hidden="true" />
 				<SearchInput
 					aria-label="搜索模型"
-					placeholder="搜索名称、提供方或模型 ID"
+					placeholder="搜索名称、提供方、模型 ID 或标签"
 					value={query}
 					onValueChange={setQuery}
 				/>
@@ -133,7 +132,7 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 			<div className="model-catalog">
 				<section aria-label="已选模型">
 					<h3>已选模型</h3>
-					<ul><AnimatePresence initial={false}>{selectedModels.map(row)}</AnimatePresence></ul>
+					<ul><AnimatePresence initial={false}>{selectedModels.map(({ id, model, index }) => row(id, model, index))}</AnimatePresence></ul>
 					{selectedModels.length === 0 && (
 						<p className="model-empty">
 							{scope.length ? "没有匹配的已选模型。" : "添加常用模型后，可在输入框中快速切换。"}
@@ -142,7 +141,7 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 				</section>
 				<section aria-label="可用模型">
 					<h3>可用模型</h3>
-					<ul><AnimatePresence initial={false}>{otherModels.map(row)}</AnimatePresence></ul>
+					<ul><AnimatePresence initial={false}>{otherModels.map(model => row(modelKey(model), model))}</AnimatePresence></ul>
 					{otherModels.length === 0 && (
 						<p className="model-empty">
 							{snapshot.models.length ? "没有其他匹配的模型。" : "暂无可用模型，请先配置认证。"}

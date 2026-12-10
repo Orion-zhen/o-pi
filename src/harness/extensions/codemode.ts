@@ -1,15 +1,14 @@
 import { createCodemodeExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { codemodeHiddenDeclarations } from "../tool-loadout/codemode.ts";
+import { isIndirectExposure } from "../tool-loadout/search.ts";
 
-/** 沿用原生提示词和执行器，只收紧 only 模式的声明与顶层调用。 */
+/** 原生 only 模式负责直接工具，已加载的延迟工具也只允许从脚本调用。 */
 export default function codemode(pi: ExtensionAPI): void {
+	let hidden = new Set<string>();
+	let hasUnlistedDirect = false;
 	pi.on("tool_call", (event) => {
 		if (event.parentToolCallId !== undefined || !pi.getActiveTools().includes("codemode")) return;
-		const tool = pi.getAllTools().find((tool) => tool.name === event.toolName);
-		if (event.toolName === "tool_search") return { block: true, reason: "Use searchTools() inside a codemode script." };
-		if (tool?.exposure !== "model-only") {
-			return { block: true, reason: "Codemode is active. Call this tool from a codemode script." };
-		}
+		if (event.toolName === "tool_search") return { block: true, reason: "Use api() inside a codemode script." };
+		if (hidden.has(event.toolName)) return { block: true, reason: "Codemode is active. Call this tool from a codemode script." };
 	});
 	createCodemodeExtension({ mode: "only" })({
 		...pi,
@@ -17,14 +16,25 @@ export default function codemode(pi: ExtensionAPI): void {
 			pi.registerTool({
 				...tool,
 				prepareLoadout(loadout) {
-					return {
-						...tool.prepareLoadout?.(loadout),
-						hiddenDeclarations: codemodeHiddenDeclarations(loadout.declared.map((tool) => ({
-							name: tool.name, exposure: loadout.getExposure(tool.name),
-						}))),
-					};
+					const native = tool.prepareLoadout?.(loadout);
+					hidden = new Set(native?.hiddenDeclarations);
+					hasUnlistedDirect = false;
+					for (const { name } of loadout.declared) {
+						const exposure = loadout.getExposure(name);
+						if (isIndirectExposure(exposure)) hidden.add(name);
+						if (exposure === "direct" && !hidden.has(name)) hasUnlistedDirect = true;
+					}
+					return { ...native, hiddenDeclarations: [...hidden] };
 				},
 			});
 		},
+	});
+	pi.on("before_agent_start", ({ systemPromptOptions }) => {
+		if (!hasUnlistedDirect) return;
+		const active = pi.getActiveTools();
+		if (!active.includes("codemode")) return;
+		// 新目录包含了上一轮迟到的直接工具。同步 SDK 的基础声明，供 GUI 和本轮使用规则读取。
+		pi.setActiveTools(active);
+		systemPromptOptions.hiddenTools = [...new Set([...systemPromptOptions.hiddenTools, ...hidden])];
 	});
 }

@@ -98,7 +98,7 @@ function formatToolPolicy(options: PromptOptions): string {
 		"Use the narrowest suitable tool.",
 		"Parallelize independent tool calls. Sequence dependent calls.",
 		"Retrieve again only if context is incomplete or stale.",
-		...options.selectedTools.flatMap((name) => options.toolGuidelines[name] ?? []),
+		...options.selectedTools.filter(name => !options.hiddenTools.includes(name)).flatMap(name => options.toolGuidelines[name] ?? []),
 		...options.promptGuidelines,
 	].map((rule) => rule.trim()).filter(Boolean);
 	return [...new Set(rules)].map((rule) => `- ${rule}`).join("\n");

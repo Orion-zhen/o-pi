@@ -158,16 +158,27 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 		if (ids.length >= 2) await batches.capture(ids);
 	});
 	pi.on("tool_execution_start", (event) => batches.started(event.toolCallId));
+	const nestedShells = new Map<string, { parent: string; done: PromiseWithResolvers<void> }>();
 	// 嵌套调用在入队前发出 execution_start，参数校验和审批钩子才位于执行队列内。
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "bash" && event.toolName !== "powershell") return;
+		if (event.parentToolCallId !== undefined) nestedShells.set(event.toolCallId, { parent: event.parentToolCallId, done: Promise.withResolvers() });
 		await workspace.beginMutation(event.toolCallId, ctx);
 	});
-	pi.on("tool_result", event => workspace.endMutation(event.toolCallId, true));
+	pi.on("tool_result", async event => {
+		await workspace.endMutation(event.toolCallId, true);
+		// SDK 取消脚本后不会等待宿主命令退出。父结果必须晚于命令收尾，否则下一轮编辑会看到旧版本。
+		await Promise.all([...nestedShells.values()].filter(call => call.parent === event.toolCallId).map(call => call.done.promise));
+	});
 	pi.on("tool_execution_end", async (event) => {
-		await batches.ended(event.toolCallId);
-		// 校验后被其他钩子阻止或取消的调用没有 tool_result，不采纳文件变化。
-		await workspace.endMutation(event.toolCallId, false);
+		try {
+			await batches.ended(event.toolCallId);
+			// 被阻止的调用没有 tool_result，不采纳文件变化。
+			await workspace.endMutation(event.toolCallId, false);
+		} finally {
+			nestedShells.get(event.toolCallId)?.done.resolve();
+			nestedShells.delete(event.toolCallId);
+		}
 	});
 	pi.on("session_shutdown", async (event, ctx) => {
 		try {

@@ -1,71 +1,98 @@
-import { createMcpExtension, type ExtensionFactory, type LoadedMcpConfig, type ToolInfo } from "@earendil-works/pi-coding-agent";
-import { mcpNamespace } from "@earendil-works/pi-mcp";
+import { createMcpExtension, type ExtensionFactory, type LoadedMcpConfig, type McpServerConfig, type ToolNamespace } from "@earendil-works/pi-coding-agent";
+import { mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
 import type { WorkspaceMcp } from "../workspace/mcp.ts";
-import { isSearchableTool, pendingMcpNamespaces } from "../tool-loadout/search.ts";
+import { canDeclareTool, isIndirectExposure, isSearchableTool, pendingMcpNamespaces } from "../tool-loadout/search.ts";
 
-/** 从实际开放的 MCP 工具生成摘要，不复制连接状态，也不解析上游提示词。 */
-function serverSummary(tools: readonly ToolInfo[]): string {
-	const namespaces = new Map<string, string>();
-	for (const tool of tools) {
-		const namespace = tool.namespace;
-		if (!isSearchableTool(tool) || !namespace?.name.startsWith("mcp__")) continue;
-		const summary = (namespace.description ?? namespace.instructions ?? "").trim().split(/\r?\n/)[0]?.slice(0, 250);
-		namespaces.set(namespace.name, `- ${namespace.name}${summary ? `: ${summary}` : ""}`);
+function discoverySection(servers: ReadonlyMap<string, string>, mode: "codemode" | "tool_search"): string | undefined {
+	if (!servers.size) return;
+	let section = mode === "codemode" ? 'Discover MCP tools with api("namespace") inside codemode:' : "Discover MCP tools with tool_search:";
+	const entries = [...servers].sort(([a], [b]) => a.localeCompare(b));
+	const namesLength = entries.reduce((length, [name]) => length + name.length + 3, section.length);
+	const summaryLimit = Math.min(250, Math.floor((4096 - namesLength) / entries.length) - 2);
+	for (const [index, [name, summary]] of entries.entries()) {
+		const description = summaryLimit > 0 ? summary.slice(0, summaryLimit) : "";
+		const line = `\n- ${name}${description ? `: ${description}` : ""}`;
+		const omitted = `\n- ... ${entries.length - index} more`;
+		if (namesLength > 4096 && section.length + line.length + omitted.length > 4096) return section + omitted;
+		section += line;
 	}
-	const lines: string[] = [];
-	let length = 0;
-	for (const [, line] of [...namespaces].sort(([a], [b]) => a.localeCompare(b))) {
-		if (length + line.length + 1 > 4096) break;
-		lines.push(line);
-		length += line.length + 1;
-	}
-	return lines.join("\n");
+	return section;
 }
 
-/** 三端复用原生 MCP，仅接管发现入口和模型可见摘要。 */
 export function createModeMcpExtension(options: WorkspaceMcp): ExtensionFactory {
 	return (pi) => {
-		// 首轮不会等间接工具连接。记录配置中仍未发布工具的服务，搜索时由 SDK 等待。
-		const undiscovered = new Set<string>();
 		let loaded: LoadedMcpConfig;
+		const published = new WeakSet<ToolNamespace>();
+		const pending = new Map<string, string>();
+		const scriptOnly = new Set<string>();
+		// 注册表返回配置副本。同名服务更换连接配置后也需要重新发现。
+		let configs = new Map<string, string>();
+		function syncServers(servers: readonly { name: string; config: McpServerConfig }[]) {
+			const entries = new Map([...servers, ...loaded.servers].map(({ name, config }) => [mcpNamespace(name), config]));
+			const next = new Map<string, string>();
+			for (const [name, config] of entries) {
+				if (config.enabled === false || ![config.exposure ?? "codemode", ...Object.values(config.toolExposure ?? {})].some(isIndirectExposure)) continue;
+				const signature = JSON.stringify(config);
+				next.set(name, signature);
+				if (configs.get(name) !== signature) pending.set(name, mcpServerSummary(config.description, undefined));
+			}
+			for (const name of pending.keys()) if (!next.has(name)) pending.delete(name);
+			configs = next;
+		}
 		pi.on("session_start", async (_event, ctx) => {
 			try { loaded = await options.loadConfig(ctx); }
 			catch (error) { loaded = { servers: [], errors: [String(error)] }; }
+			syncServers(pi.getMcpServers());
+			pendingMcpNamespaces.set(ctx.sessionManager, pending);
 		});
-		createMcpExtension({
-			...options,
-			loadConfig(ctx) {
-				const servers = new Map([...pi.getMcpServers(), ...loaded.servers].map(({ name, config }) => [mcpNamespace(name), config]));
-				undiscovered.clear();
-				for (const [name, config] of servers) {
-					if (config.enabled === false) continue;
-					const exposures = [config.exposure ?? "codemode", ...Object.values(config.toolExposure ?? {})];
-					if (exposures.some(exposure => exposure === "codemode" || exposure === "deferred")) undiscovered.add(name);
-				}
-				pendingMcpNamespaces.set(ctx.sessionManager, undiscovered);
-				return loaded;
-			},
-		})({
+		pi.on("mcp_servers_change", ({ servers }, ctx) => {
+			if (pendingMcpNamespaces.has(ctx.sessionManager)) syncServers(servers);
+		});
+		pi.on("session_shutdown", (_event, ctx) => { pendingMcpNamespaces.delete(ctx.sessionManager); });
+
+		// 脚本目录已经生成。保留此刻未发布工具的服务，不受 SDK 等待直接工具的影响。
+		let scriptSection: string | undefined;
+		pi.on("before_agent_start", () => {
+			scriptSection = pi.getActiveTools().includes("codemode") ? discoverySection(pending, "codemode") : undefined;
+		});
+		createMcpExtension({ ...options, loadConfig: () => ({ ...loaded, autoEnableCodemode: false }) })({
 			...pi,
 			registerTool(tool) {
-				if (tool.namespace) undiscovered.delete(tool.namespace.name);
-				pi.registerTool(tool);
+				// SDK 为每次目录发布创建命名空间对象。撤回旧工具时沿用旧对象。
+				if (tool.namespace && !published.has(tool.namespace)) {
+					published.add(tool.namespace);
+					pending.delete(tool.namespace.name);
+				}
+				if (canDeclareTool(tool)) {
+					scriptOnly.delete(tool.name);
+					pi.registerTool(tool);
+				} else {
+					scriptOnly.add(tool.name);
+					// SDK 可以从历史恢复激活状态，即使服务现在返回了不同的参数。
+					pi.registerTool({ ...tool, prepareLoadout: () => ({ hiddenDeclarations: [tool.name] }) });
+				}
 			},
 			setActiveTools(names) {
-				// MCP 只能改变自己的工具集合，不能将普通会话切换为脚本模式。
-				const active = pi.getActiveTools();
-				pi.setActiveTools(names.filter((name) => (name !== "codemode" && name !== "tool_search") || active.includes(name)));
+				pi.setActiveTools(pi.getActiveTools().includes("tool_search") ? names : names.filter(name => name !== "tool_search"));
 			},
 		});
 		pi.on("tool_call", (event, ctx) => {
-			// 原生搜索钩子已等完所有连接；空目录和连接失败的服务也已尝试。
-			if (event.toolName === "tool_search" && !ctx.signal?.aborted) undiscovered.clear();
+			if (event.parentToolCallId === undefined && scriptOnly.has(event.toolName)) return { block: true, reason: "Call this tool from codemode." };
+			if (event.toolName === "tool_search" && !ctx.signal?.aborted) pending.clear();
 		});
-		pi.on("session_shutdown", () => undiscovered.clear());
-		pi.on("before_agent_start", (event) => {
-			const summary = serverSummary(pi.getAllTools());
-			if (summary) event.systemPromptOptions.sections.mcp_servers = summary;
-			else delete event.systemPromptOptions.sections.mcp_servers;
+		pi.on("before_agent_start", ({ systemPromptOptions: { sections } }) => {
+			const active = new Set(pi.getActiveTools());
+			let section = scriptSection;
+			if (!active.has("codemode") && active.has("tool_search")) {
+				const searchable = new Map(pending);
+				for (const tool of pi.getAllTools()) {
+					if (tool.namespace?.name.startsWith("mcp__") && !active.has(tool.name) && isSearchableTool(tool))
+						searchable.set(tool.namespace.name, mcpServerSummary(tool.namespace.description, tool.namespace.instructions));
+				}
+				section = discoverySection(searchable, "tool_search");
+			}
+			if (section) sections.mcp_servers = section;
+			else delete sections.mcp_servers;
 		});
 	};
 }

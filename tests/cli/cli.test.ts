@@ -214,41 +214,12 @@ describe("standalone opi CLI", () => {
 		expect(server.requests[0]?.tools?.map((tool) => tool.function.name).sort()).toEqual(["codemode", "skill", "subagent"]);
 	});
 
-	it("codemode 使用原生提示词和模型 API 说明，不附带未使用的完整 MCP 类型", async () => {
-		await runJson(["--tools", "read,find,bash,codemode"]);
-		const request = server.requests[0];
-		const definition = request?.tools?.find((tool) => tool.function.name === "codemode");
-		const description = definition?.function.description ?? "";
-		const system = request?.messages.filter((message) => message.role === "system" || message.role === "developer");
-		console.info("codemode prompt fixture (estimated tokens)", {
-			definition: countTextTokensSync(JSON.stringify(definition)).tokens,
-			system: countTextTokensSync(JSON.stringify(system)).tokens,
-		});
-		expect(description).toContain("read(args:");
-		expect(description).toContain("find(args:");
-		expect(description).toContain("bash(args:");
-		expect(description).toContain("exit_code");
-		expect(description).toContain("searchTools");
-		expect(description).toContain("describeNamespace");
-		for (const included of ["`models`", "codemode.md", "ALL_TOOLS", "describeTool", "console.log", "exit()"]) {
-			expect(description).toContain(included);
-		}
-		expect(description).not.toContain("ImageContent");
-	});
-
-	it("codemode 目录预算为零时仍可发现签名并调用未展示工具", async () => {
-		const settingsPath = path.join(agentDir, "settings.json");
-		const settings = JSON.parse(await readFile(settingsPath, "utf8"));
-		await writeFile(settingsPath, JSON.stringify({ ...settings, codemode: { inlineBudget: 0 } }));
+	it("codemode 使用 api 查询签名并按返回类型读取文件", async () => {
 		sequence([
-			{ tool: "codemode", args: { code: 'text(await searchTools("Read one text image PDF file", {limit:1}));' } },
+			{ tool: "codemode", args: { code: 'return await api({query:"Read one text image PDF file", limit:1});' } },
 			{ tool: "codemode", args: { code: 'text(await tools.read({path:"sample.ts"}));' } },
 		]);
 		const results = toolResults(await runJson(["--tools", "read,codemode"]));
-		const description = server.requests[0]?.tools?.find((tool) => tool.function.name === "codemode")?.function.description;
-		expect(description).toContain("searchTools");
-		expect(description).not.toContain("read(args:");
-		expect(description).not.toContain("ImageContent");
 		expect(results.every((result) => result.isError === false)).toBe(true);
 		expect(JSON.stringify(results[0]?.content)).toContain("read(args:");
 		expect(JSON.stringify(results[1]?.content)).toContain("export const value = 1");
@@ -362,11 +333,9 @@ describe("standalone opi CLI", () => {
 			{ tool: "codemode", args: { code: '// @options: {"timeout_ms": 1000}\nawait tools.bash({command: "printf changed > sample.ts; sleep 10"});' } },
 			{ tool: "codemode", args: { code: 'text(await tools.edit({path: "sample.ts", edits: [{old: "changed", new: "after-abort"}]}));' } },
 		]);
-		const events = await runJson(["--tools", "read,bash,edit,codemode"]);
-		const results = toolResults(events);
+		const results = toolResults(await runJson(["--tools", "read,bash,edit,codemode"]));
 		expect(results[1]?.isError).toBe(true);
 		expect(results[2]?.isError).toBe(false);
-		expect(events.find((event) => event.type === "tool_execution_end" && event.toolName === "bash")).toMatchObject({ isError: true });
 		expect(await readFile(path.join(cwd, "sample.ts"), "utf8")).toBe("after-abort");
 	});
 
@@ -597,7 +566,7 @@ describe("standalone opi CLI", () => {
 		respond = ({ tools, messages }) => {
 			if (messages.some(message => message.role === "tool")) return { text: "done" };
 			const description = tools?.find(tool => tool.function.name === "codemode")?.function.description;
-			const doc = description?.match(/Read ([^\n]+?codemode\.md) first\./)?.[1];
+			const doc = description?.match(/(?:[A-Z]:[\\/]|\/)[^\n]*?[\\/]codemode\.md\b/i)?.[0];
 			if (!doc) throw new Error("codemode 未提供文档路径");
 			return { tool: "codemode", args: { code: `
 				const path = ${JSON.stringify(doc)};

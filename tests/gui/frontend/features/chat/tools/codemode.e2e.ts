@@ -118,9 +118,8 @@ test.describe("codemode", () => {
 		const request = model.requests.find((request) => Array.isArray(request.messages));
 		expect(request?.tools?.map((tool) => tool.function.name).sort()).toEqual(["codemode", "skill"]);
 		const description = request?.tools?.find((tool) => tool.function.name === "codemode")?.function.description;
-		expect(description).toContain("find(args:");
-		expect(description).toContain("`models`");
-		expect(description).toContain("searchTools");
+		expect(description).toContain("api(");
+		expect(JSON.stringify(request?.messages)).toContain("find(args:");
 		await expect(count).toHaveText(String(codemodeCount));
 		const toolResult = model.requests.findLast((request) => Array.isArray(request.messages))?.messages.find((message) => message.role === "tool");
 		expect(JSON.stringify(toolResult)).toContain("sample.ts");

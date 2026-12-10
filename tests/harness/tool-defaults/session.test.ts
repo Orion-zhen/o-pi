@@ -6,7 +6,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { localSession } from "../../../src/harness/extensions/session.ts";
+import { createModeMcpExtension } from "../../../src/harness/extensions/mcp.ts";
+import { writeMcpFixture } from "../../gui/helpers/mcp-fixture.ts";
 import shellTools from "../../../src/harness/extensions/shell-tools.ts";
 import { createHarnessExtensions } from "../../../src/harness/extensions/index.ts";
 import type { ToolSelectionController } from "../../../src/harness/tool-defaults/controller.ts";
@@ -114,6 +117,25 @@ describe("工具选择与 SDK 状态", () => {
 		expect(requestedTools()).not.toContain("powershell");
 	});
 
+	it("恢复会话时 MCP 参数变为仅脚本可用，不会沿用旧的直接声明", async () => {
+		const fixturePath = await writeMcpFixture(cwd);
+		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fixture: {
+			command: process.execPath, args: [fixturePath], exposure: "direct",
+		} } }));
+		const fixture = createModeMcpExtension(localSession().mcp);
+		const name = "mcp__fixture__probe";
+		let host = await start({ fixture });
+		await host.session.prompt("使用直接工具");
+		expect(requestedTools()).toContain(name);
+		const file = host.session.sessionFile;
+		if (!file) throw new Error("缺少会话文件");
+		await writeMcpFixture(cwd, { scriptOnly: true });
+		host = await start({ file, fixture });
+		await expect.poll(() => host.controller.listTools().find(tool => tool.name === name)).toMatchObject({ available: false, enabled: false });
+		await host.session.prompt("使用恢复的工具选择");
+		expect(requestedTools()).not.toContain(name);
+	});
+
 	it("CLI 显式指定工具时替换配置中的默认工具", async () => {
 		const { session } = await start({ tools: ["bash"] });
 		await session.prompt("使用显式工具选择");
@@ -185,13 +207,14 @@ describe("工具选择与 SDK 状态", () => {
 
 	it("在 codemode 中修改选择会更新脚本目录，退出后使用当前选择直接调用", async () => {
 		const { session, controller } = await start();
+		const prompt = () => getCurrentSystemPrompt(session.messages.filter(message => message.role === "system"));
 		controller.set("codemode", true);
 		await session.prompt("脚本调用");
 		expect(requestedTools()).toEqual(["codemode"]);
-		expect(server.requests.at(-1)?.tools?.[0]?.function.description).toContain("read(args:");
+		expect(prompt()).toContain("read(args:");
 		controller.set("read", false);
 		await session.prompt("更新脚本目录");
-		const updated = server.requests.at(-1)?.tools?.[0]?.function.description;
+		const updated = prompt();
 		expect(updated).not.toContain("read(args:");
 		expect(updated).toContain("write(args:");
 		controller.set("codemode", false);

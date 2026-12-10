@@ -14,7 +14,7 @@ import { decodeGuiAction } from "../request.ts";
 import { runLogin } from "./login.ts";
 import { builtinCommands, completeCommand, runBuiltin } from "./commands.ts";
 import { openView, consumeUsageCredit } from "./views.ts";
-import { collectGuiSnapshot } from "../projection/snapshot.ts";
+import { collectGuiSnapshot, collectGuiTools } from "../projection/snapshot.ts";
 import { persistDefaultModel } from "./models.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiHistory } from "../projection/history.ts";
@@ -66,10 +66,12 @@ export class GuiExecution {
 	readonly usageService;
 	readonly modelScope;
 
+	private readTools: () => ReturnType<typeof collectGuiTools>;
 	readonly tree: Worktree;
 	private constructor(readonly runtime: AgentSessionRuntime, private context: GuiExecutionContext,
 		readonly cwd: string, readonly remote: RemoteWorkspace | undefined, private projectTrust: GuiProjectTrust,
 		private toolset: { controller: ToolSelectionController }, private mcp: { tools: GuiMcpTools | null }) {
+		this.readTools = this.bindToolProjection();
 		this.dialogs = context.dialogs;
 		this.usageService = context.usageService;
 		this.modelScope = context.modelScope;
@@ -207,10 +209,17 @@ export class GuiExecution {
 		this.context.refreshSessions();
 	}
 
+	private bindToolProjection() {
+		const { session } = this.runtime;
+		const ctx = session.extensionRunner.createCommandContext();
+		return () => collectGuiTools(this.runtime, this.toolset.controller,
+			this.mcp.tools?.list(session.getActiveToolNames()) ?? [], ctx.getSystemPromptOptions().hiddenTools);
+	}
+
 	private snapshot(): GuiSnapshot {
 		const remoteDisconnected = this.remote?.disconnected() === true;
 		return collectGuiSnapshot(this.runtime, {
-			cwd: this.cwd,
+			...this.readTools(), cwd: this.cwd,
 			titleGeneration: this.titleGeneration ?? null,
 			scopedModels: this.modelScope.ids,
 			modelScopeChanged: this.modelScope.hasDefaultChanges(this.runtime),
@@ -220,7 +229,7 @@ export class GuiExecution {
 			commandRunning: this.preparing > 0,
 			liveTools: this.liveTools.project(),
 			history: this.historyTexts, bashCommand: this.bashCommand, bashOutput: this.bashOutput, streamingMessage: this.stream.project(),
-		}, this.guiHistory, this.toolset.controller, this.mcp.tools === null ? [] : this.mcp.tools.list(this.runtime.session.getActiveToolNames()));
+		}, this.guiHistory);
 	}
 	private schedule(): void {
 		if (!this.timer && !this.disposed) this.timer = setTimeout(() => { this.timer = undefined; this.publish(); }, 0);
@@ -407,6 +416,10 @@ export class GuiExecution {
 				resourceLoader.getExtensions(), message => this.dialogs.notify(message, "warning"));
 			settingsManager.setProjectTrusted(trusted);
 		}
+		// SDK 先使旧扩展失效，再异步加载新扩展。重载期间沿用最后的工具列表。
+		const oldRunner = session.extensionRunner;
+		const previous = this.readTools();
+		this.readTools = () => previous;
 		await session.reload({ beforeSessionStart: async () => {
 			const result = await modelRuntime.refresh({ allowNetwork: false, signal: this.context.commandController.signal });
 			if (result.aborted) throw new Error("模型配置重载已取消");
@@ -415,7 +428,9 @@ export class GuiExecution {
 			const model = current && modelRuntime.getModel(current.provider, current.id);
 			// 同一模型只更新目录信息，不触发模型切换或追加会话记录。
 			if (model) session.agent.state.model = model;
-		} });
+		} }).finally(() => {
+			if (session.extensionRunner !== oldRunner) this.readTools = this.bindToolProjection();
+		});
 	}
 
 	private async mutate(action: SessionMutation): Promise<void> {

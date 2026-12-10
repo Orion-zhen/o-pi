@@ -13,6 +13,8 @@ import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { controlShift, listDepth, settle } from "@/ui/motion/transitions.ts";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/ui/select.tsx";
+import { modelKey } from "./model-catalog.ts";
+import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 
 const manageModels = "manage-models";
@@ -111,14 +113,19 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 		});
 		return () => { stop(); cancelFrame(update); };
 	}, []);
-	const available = new Map(snapshot.models.map((model) => [`${model.provider}/${model.id}`, model]));
+	const available = new Map(snapshot.models.map((model) => [modelKey(model), model]));
 	const models = snapshot.scopedModels.flatMap((id) => {
 		const model = available.get(id);
 		return model ? [model] : [];
 	});
-	const current = snapshot.model ? `${snapshot.model.provider}/${snapshot.model.id}` : "";
-	if (snapshot.model && !models.some((model) => `${model.provider}/${model.id}` === current))
+	const current = snapshot.model ? modelKey(snapshot.model) : "";
+	if (snapshot.model && !models.some((model) => modelKey(model) === current))
 		models.push(snapshot.model);
+	const names = new Set<string>(), duplicateNames = new Set<string>();
+	for (const { name } of models) {
+		if (names.has(name)) duplicateNames.add(name);
+		else names.add(name);
+	}
 	return (
 		<div className="model-controls">
 			<AnimatePresence initial={false}>
@@ -149,8 +156,8 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 					openManager();
 				}}>
 					{models.map((model) => (
-						<SelectItem key={`${model.provider}/${model.id}`} value={`${model.provider}/${model.id}`}>
-							{model.name}
+						<SelectItem key={modelKey(model)} value={modelKey(model)} textValue={model.name}>
+							<ModelTitle model={model} showLabel={duplicateNames.has(model.name)} />
 						</SelectItem>
 					))}
 					{models.length > 0 && <SelectSeparator className="my-1 h-px bg-border" />}

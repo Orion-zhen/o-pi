@@ -1,6 +1,6 @@
 import type { AgentSession, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { workspaceShells } from "../shell-tools/runtime/platform.ts";
-import { needsToolSearch } from "../tool-loadout/search.ts";
+import { canDeclareTool, needsToolSearch } from "../tool-loadout/search.ts";
 import { toolEntries } from "./settings.ts";
 import { resolveToolDefaults, userDefaultBase, type ToolDefaults } from "./source.ts";
 import { isEditableTool, type ToolSelectionItem } from "./types.ts";
@@ -26,10 +26,11 @@ export class ToolSelectionController {
 	listTools(tools = this.pi.getAllTools(), activeTools = this.pi.getActiveTools()): ToolSelectionItem[] {
 		const active = new Set(activeTools);
 		const searchAvailable = active.has("tool_search") && needsToolSearch(tools, active, this.session);
-		return tools.filter(tool => tool.exposure !== "hidden").map(({ name, description, exposure }): ToolSelectionItem => {
+		return tools.filter(tool => tool.exposure !== "hidden").map((tool): ToolSelectionItem => {
+			const { name, description, exposure } = tool;
 			const available = name === "tool_search" ? searchAvailable
 				: name === "subagent" ? this.subagentAvailable
-				: name !== "powershell" || workspaceShells(this.platform).includes("powershell");
+				: name === "powershell" ? workspaceShells(this.platform).includes("powershell") : canDeclareTool(tool);
 			return available ? { name, description, exposure, available: true, enabled: active.has(name) }
 				: { name, description, exposure, available: false, enabled: false };
 		});

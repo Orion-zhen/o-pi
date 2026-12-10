@@ -16,7 +16,7 @@ test.describe("MCP", () => {
 		model = await startModelServer((request) => {
 			const lastUser = request.messages.findLastIndex((message) => message.role === "user");
 			return request.messages.slice(lastUser + 1).some((message) => message.role === "tool") ? { text: "MCP 检查完成" }
-				: { tool: "codemode", args: { code: 'text(await searchTools("MCP_VISIBILITY", {namespace:"mcp__fixture"}));' } };
+				: { tool: "codemode", args: { code: 'return await api("fixture");' } };
 		});
 		await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 		await configureModel(agentDir, model.url, "fixture", { reasoning: false, settings: { defaultTools: ["codemode"] } });

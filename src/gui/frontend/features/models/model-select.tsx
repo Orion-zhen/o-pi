@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import type { GuiModel } from "../../../shared/protocol/state.ts";
@@ -9,19 +9,16 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import { ListScroll } from "@/ui/list-scroll.tsx";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { fade, settle } from "@/ui/motion/transitions.ts";
+import { modelKey, modelSearch } from "./model-catalog.ts";
+import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
-
-const modelKey = (model: GuiModel) => `${model.provider}/${model.id}`;
 
 export function ModelSelect({ label, models, value, disabled, change }: {
 	label: string; models: GuiModel[]; value: string | null; disabled: boolean; change: (value: string | null) => void;
 }) {
 	const [open, setOpen] = useState(false);
 	const [filter, setFilter] = useState("");
-	const query = filter.trim().toLocaleLowerCase();
-	const visible = query
-		? models.filter((model) => `${model.name} ${modelKey(model)}`.toLocaleLowerCase().includes(query))
-		: models;
+	const visible = useMemo(() => modelSearch(filter).catalog(models), [models, filter]);
 	const selected = models.find((model) => modelKey(model) === value);
 	const pick = (next: string | null) => { change(next); setOpen(false); };
 	return (
@@ -46,14 +43,14 @@ export function ModelSelect({ label, models, value, disabled, change }: {
 							</Fade>}
 							{visible.map((model) => <Fade key={modelKey(model)} layout="position" transition={{ ...fade.transition, layout: settle }} className="model-select-row">
 								<Button type="button" role="option" aria-selected={modelKey(model) === value} variant="ghost" onClick={() => pick(modelKey(model))}>
-									<span className="model-select-label">{model.name}<small>{modelKey(model)}</small></span>
+									<span className="model-select-label"><ModelTitle model={model} /><small>{modelKey(model)}</small></span>
 									{modelKey(model) === value && <Check />}
 								</Button>
 							</Fade>)}
 						</AnimatePresence>
 					</div>
 				</ListScroll>
-				{visible.length === 0 && <p className="model-select-empty">{query ? "无匹配模型" : "暂无可用模型"}</p>}
+				{visible.length === 0 && <p className="model-select-empty">{filter.trim() ? "无匹配模型" : "暂无可用模型"}</p>}
 			</PopoverContent>
 		</Popover>
 	);

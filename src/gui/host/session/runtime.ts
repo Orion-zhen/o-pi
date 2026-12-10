@@ -81,6 +81,8 @@ export async function createGuiRuntime(
 export function guiModel(model: NonNullable<AgentSession["model"]>): GuiModel {
 	return {
 		id: model.id, provider: model.provider, name: model.name, contextWindow: model.contextWindow,
+		...(model.label !== undefined && { label: model.label }),
+		...(model.rank !== undefined && { rank: model.rank }),
 		thinking: {
 			levels: getSupportedThinkingLevels(model),
 			resolved: Object.fromEntries(MODEL_THINKING_LEVELS.map((level) => [level, clampThinkingLevel(model, level)])),
