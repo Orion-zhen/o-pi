@@ -4,14 +4,14 @@ import { localSession } from "../../../src/harness/extensions/session.ts";
 import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
 
-preserveEnv("PI_SUBAGENT_CHILD", "PI_SUBAGENT_FORK");
+preserveEnv("PI_SUBAGENT_CHILD");
 
 describe("subagent recursion", () => {
-	it("子进程保留 schema 但运行时阻止递归", async () => {
-		process.env.PI_SUBAGENT_CHILD = "1";
+	it.each(["general", "preset"])("%s 子进程不注册子代理工具或命令", mode => {
+		process.env.PI_SUBAGENT_CHILD = mode;
 
-		const { registered: [tool] } = registerExtension(createSubagentExtension(localSession()));
-		await expect(tool?.execute("call", { tasks: [{ agent: "scout", task: "nested" }] }, undefined, undefined, {}))
-			.rejects.toThrow("Recursive subagent calls are forbidden");
+		const { registered, commands } = registerExtension(createSubagentExtension(localSession()));
+		expect(registered).toHaveLength(0);
+		expect(commands.size).toBe(0);
 	});
 });

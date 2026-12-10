@@ -4,7 +4,6 @@ import type { AgentSession, CacheWarmingMode } from "@earendil-works/pi-coding-a
 import type { AutoTitleState } from "../../../harness/extensions/auto-title.ts";
 import type { CodexSpeed } from "../../../harness/codex-speed/types.ts";
 import type { UsageSnapshot } from "../../../harness/usage/types.ts";
-import type { SubagentDetails } from "../../../harness/subagent/types.ts";
 import type { ApprovalVariable, ApprovalChoice, ReviewState } from "../../../harness/approval/dialog-types.ts";
 import type { targetApprovalDetails } from "../../../harness/approval/presentation.ts";
 import type { ApprovalUnit } from "../../../harness/approval/types.ts";
@@ -148,5 +147,4 @@ export type GuiPanel =
 	| { kind: "model" | "tools" | "sessions" | "auth" | "import" | "help" }
 	| { kind: "settings"; category?: "mcp" }
 	| { kind: "system" | "lastReply"; text: string }
-	| { kind: "usage"; value: UsageSnapshot | "aborted" }
-	| { kind: "subagents"; details: SubagentDetails };
+	| { kind: "usage"; value: UsageSnapshot | "aborted" };

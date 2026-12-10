@@ -16,7 +16,7 @@
 | [LSP](lsp/README.md) | 服务器配置、路由、诊断和代码关系 |
 | [审批](approval-gate/README.md) | 调用策略、Bash 分析和放行规则 |
 | [技能](skill-context/README.md) | 发现、加载、分支状态和 `skill://` |
-| [子代理](subagent/README.md) | 定义、隔离与 fork、执行和输出 |
+| [子代理](subagent/README.md) | 定义、任务委派、执行和输出 |
 | [提示词](prompts/README.md) | 系统提示词、工具字段和模板 |
 | [模型](models/README.md) | 提供方、认证、思考、请求体和调速 |
 | [Codemode](codemode/README.md) | 脚本调用、工具发现和结构化结果 |
@@ -38,8 +38,6 @@ TUI 和 GUI 在输入框执行命令。RPC 通过 `prompt` 提交命令，交互
 | `/skill` | 查看当前分支加载记录 | 界面通知。见[技能](skill-context/README.md) |
 | `/skill:<name>` | 加载技能 | 加载后写入上下文。见[技能](skill-context/README.md) |
 | `/agents` | 列出子代理 | 见[子代理](subagent/README.md) |
-| `/run <agent> "task"` | 直接运行子代理 | TUI、GUI 提供进度，RPC 返回通知。见[子代理执行](subagent/execution.md) |
-| `/subagent-config` | 查看子代理配置 | 界面通知 |
 | `/approval-check <command>` | 查看 Bash 审批判定 | 解析而不执行命令。见[审批](approval-gate/README.md) |
 | `/lsp status` | 查看 LSP 状态 | `/lsp` 为简写。见 [LSP](lsp/README.md) |
 | `/lsp reload` | 重置语言服务器 | 见 [LSP](lsp/README.md) |

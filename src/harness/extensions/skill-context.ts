@@ -33,7 +33,6 @@ export default function skillContextExtension(pi: ExtensionAPI, telemetry?: Tool
 			name: "skill",
 			exposure: "model-only",
 			label: "skill",
-			executionMode: "sequential",
 			description: "Load one model-invocable skill by name.",
 			promptSnippet: "load one indexed skill",
 			parameters: skillParameters,

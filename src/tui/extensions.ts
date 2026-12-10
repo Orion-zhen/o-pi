@@ -22,7 +22,6 @@ function tuiPresenter<T>(show: T): Presenter<T> { return { mode: "tui", show }; 
 export const presentation = {
 	tools: () => import("./views/tool-defaults/tool-selector.ts"),
 	prune: () => import("./chat/prune/index.ts"),
-	subagent: () => import("./chat/subagent/adapter.ts"),
 	approvalGate: tuiPresenter(async (...args: Parameters<(typeof import("./views/approval/dialog.ts"))["openApprovalDialog"]>) =>
 		(await import("./views/approval/dialog.ts")).openApprovalDialog(...args)),
 	stats: tuiPresenter(async (ctx: ReportContext, snapshot: StatsSnapshot) => {
@@ -64,7 +63,6 @@ export function createTuiExtensions(profile: ExtensionProfile, remote?: CliRemot
 		approvalPresenter: presentation.approvalGate,
 		statsPresenter: presentation.stats,
 		systemPresenter: presentation.systemPrompt,
-		subagent: { loadTui: presentation.subagent },
 		telemetry: (pi, service) => telemetry(pi, service, presentation.telemetry),
 	});
 	return [

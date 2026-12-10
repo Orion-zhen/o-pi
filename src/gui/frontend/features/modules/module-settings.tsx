@@ -8,7 +8,7 @@ import { parseModuleDraft, configAt as at } from "./module-draft.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { moduleConfigFields } from "./module-schema.ts";
 import { equalConfigValues } from "../../../../harness/config/values.ts";
-import type { GuiModel, GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { GuiModel } from "../../../shared/protocol/state.ts";
 import type { Query, GlobalQuery } from "../../../shared/protocol/queries.ts";
 import type { ModuleConfigDocument, ModuleConfigId } from "../../../shared/config/modules.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
@@ -23,14 +23,14 @@ import { SearchProviderSettings } from "./search-provider-settings.tsx";
 import { SearchApiKeyRow } from "./search-api-key-control.tsx";
 
 interface Props {
-	title: string; id: ModuleConfigId; query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean; models: GuiModel[]; tools: GuiSnapshot["tools"] | null; currentModel: GuiModel | null;
+	title: string; id: ModuleConfigId; query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean; models: GuiModel[]; currentModel: GuiModel | null;
 }
 export function ModuleSettings({ query, ...props }: Props) {
 	const load = useCallback(() => query({ query: "moduleConfig", id: props.id }), [props.id, query]);
 	return <ConfigDocument title={props.title} load={load}>{(initial) => <ModuleEditor {...props} query={query} initial={initial} />}</ConfigDocument>;
 }
 
-function ModuleEditor({ initial, title, id, query, send, disabled, models, tools, currentModel }: Props & { initial: ModuleConfigDocument }) {
+function ModuleEditor({ initial, title, id, query, send, disabled, models, currentModel }: Props & { initial: ModuleConfigDocument }) {
 	const editor = useTextConfigDraft({ ...initial, content: initial.content ?? "{}\n", original: initial.content ?? "" });
 	const { document, draft } = editor;
 	const { saving } = useSettingsState();
@@ -91,7 +91,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, tools
 			displayValue = typeof value === "string" ? model?.thinking.resolved[value] ?? "" : "";
 			controlDisabled ||= options.length === 0;
 		}
-		const control = <FieldControl field={field} label={label} schema={schema} value={displayValue} options={options} disabled={controlDisabled} models={models} tools={tools} change={(value) => change(field.path, value)} />;
+		const control = <FieldControl field={field} label={label} schema={schema} value={displayValue} options={options} disabled={controlDisabled} models={models} change={(value) => change(field.path, value)} />;
 		const row = { label, reset: { value, defaultValue, apply: () => change(field.path, undefined) }, disabled: locked };
 		if (id === "webTools" && field.path.startsWith("websearch.") && field.path.endsWith(".api_key") && typeof value === "string") {
 			return <SearchApiKeyRow key={field.path} {...row} config={value} query={query}>{control}</SearchApiKeyRow>;

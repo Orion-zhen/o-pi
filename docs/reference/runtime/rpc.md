@@ -27,17 +27,15 @@ RPC 的 `ctx.mode` 为 `rpc`，`ctx.hasUI` 为 `true`。`select`、`confirm`、`
 | 功能 | RPC 行为 |
 | --- | --- |
 | 工具执行 | 使用原生工具事件和结果 |
-| 审批 | 选择、输入，支持配置允许的单次和会话放行 |
+| 工具审批 | 父代理和子代理均通过选择、输入请求审批，支持单次放行和规则允许的会话放行 |
 | Cookie 认证 | 通过确认接口授权 |
-| 子代理写入确认 | 通过确认接口授权 |
-| `/run` | 执行子代理并通过通知返回结果 |
-| `/usage`、`/telemetry`、`/skill`、LSP 命令 | 通过通知返回文本 |
+| `/usage`、`/telemetry`、`/skill`、`/agents`、LSP 命令 | 通过通知返回文本 |
 | `/presence` | 控制后端本机的 Discord 状态 |
 | `/prune` | 执行裁剪并返回通知 |
 | `/system` | 无 RPC 查看器 |
 | `/stats`、`/tools` | 返回需要 TUI 的提示 |
 
-JSON 和 print 模式没有交互端口。审批采用 `ui.non_interactive`，Cookie 认证与需要确认的子代理写入按模块规则拒绝。
+父会话使用 JSON 或 print 模式时，没有交互端口。工具审批采用 `ui.non_interactive`，需要确认的 Cookie 认证会被拒绝。
 
 ## 适配接口
 

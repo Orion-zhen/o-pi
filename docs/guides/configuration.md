@@ -74,7 +74,7 @@ GUI 设置也可编辑这些模块。修改先保存在草稿中，点击“保�
 
 ## 项目配置
 
-文件工具、LSP、子代理和 Discord Presence 支持 `.pi/configs/<模块>.jsonc`。项目配置叠加在用户配置之上，允许字段由模块决定。
+文件工具、LSP 和 Discord Presence 支持 `.pi/configs/<模块>.jsonc`。项目配置叠加在用户配置之上，允许字段由模块决定。
 
 例如为项目关闭 Discord 状态，创建 `.pi/configs/discord-presence.jsonc`：
 

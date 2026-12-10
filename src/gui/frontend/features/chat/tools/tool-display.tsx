@@ -26,7 +26,7 @@ export function toolDisplay(name: string) {
 	return Object.hasOwn(tools, name) ? tools[name as keyof typeof tools] : { label: name || "工具调用", icon: Wrench };
 }
 
-export function ActivityIcon({ state }: { state: ToolState | "skipped" }) {
+export function ActivityIcon({ state }: { state: ToolState }) {
 	const active = state === "running" || state === "preparing";
 	const icon = active ? LoaderCircle : state === "completed" ? Check : state === "failed" ? X : state === "stopped" ? CircleStop : CircleDashed;
 	return <MorphIcon icon={icon} spring="smooth" size="1em" data-state={state}

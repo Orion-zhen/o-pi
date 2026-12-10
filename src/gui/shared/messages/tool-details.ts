@@ -1,5 +1,7 @@
-import { arr, bool, compile, lit, map, num, obj, oneOf, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
+import { arr, bool, compile, lit, num, obj, oneOf, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 
+import { isSubagentCard, type SubagentCard } from "../../../harness/subagent/card.ts";
+import { short } from "../protocol/schema.ts";
 import type { SkillLoadDetails } from "../../../harness/skill-context/types.ts";
 
 // 只校验展示会读取的字段，扩展的其他数据原样保留。
@@ -45,25 +47,28 @@ const webFetch = obj({
 		obj({ kind: lit("find"), matches: num(), passages: arr(unknown()), next_offset: opt(num()) }, { open: true }),
 	]),
 }, { open: true });
-const run = {
-	model: opt(str()), attempts: num(), durationMs: num(), output: str(), stderr: opt(str()), error: opt(str()), stopReason: opt(str()),
-	usage: obj({ turns: num() }, { open: true }),
-	events: arr(union([
-		obj({ type: lit("text"), text: str() }, { open: true }),
-		obj({ type: lit("tool"), name: str(), args: map(unknown()), status: opt(oneOf(["pending", "running", "completed", "error"])) }, { open: true }),
-	])),
+export type GuiSubagentDetails = Pick<SubagentCard, "agent" | "task" | "warnings"> & {
+	status: SubagentCard["status"] | "failed" | "stopped";
+	model?: string | undefined;
+	thinkingLevel?: string | undefined;
+	runId?: string | undefined;
+	output?: string;
+	error?: string | undefined;
 };
-const subagent = obj({
-	mode: oneOf(["parallel", "chain"]),
-	tasks: arr(obj({ agent: str(), task: str() }, { open: true }), { minItems: 1 }),
-	results: arr(union([
-		obj({ ...run, status: lit("running") }, { open: true }),
-		obj({ ...run, status: lit("completed"), exitCode: num(), outputFile: str() }, { open: true }),
-	])), warnings: arr(str()),
-}, { open: true });
 
-export type GuiSubagentDetails = Static<typeof subagent>;
-export type GuiSubagentRun = GuiSubagentDetails["results"][number];
+const queryableId = compile(short).check;
+
+/** 只投影可见字段。可打开子会话时附上查询 ID，不发送宿主路径。 */
+export function subagentSummary(run: SubagentCard): GuiSubagentDetails {
+	const { runId, agent, task, warnings, status } = run;
+	const identity = { agent, task, warnings };
+	if (status === "pending") return { ...identity, status };
+	const activity = { ...identity, model: run.model, thinkingLevel: run.thinkingLevel,
+		runId: run.sessionFile && queryableId(runId) ? runId : undefined };
+	if (status === "running") return { ...activity, status };
+	return { ...activity, output: run.output.slice(0, 320), error: run.error,
+		status: run.error === "subagent aborted" ? "stopped" : run.error !== undefined ? "failed" : "completed" };
+}
 export type GuiWebSearch = Static<typeof webSearch>;
 export type GuiWebFetch = Static<typeof webFetch>;
 export type ToolDetails =
@@ -82,5 +87,5 @@ export type ToolDetails =
 export const toolDetails = {
 	read: compile(read).check, diff: compile(diff).check, grep: compile(grep).check,
 	find: compile(find).check, ls: compile(ls).check,
-	websearch: compile(webSearch).check, webfetch: compile(webFetch).check, subagent: compile(subagent).check,
+	websearch: compile(webSearch).check, webfetch: compile(webFetch).check, subagent: isSubagentCard,
 };

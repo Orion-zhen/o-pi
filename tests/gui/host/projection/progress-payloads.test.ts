@@ -12,14 +12,14 @@ const large = (text: string) => ({ content: [{ type: "text", text: text.repeat(7
 describe("工具进度载荷", () => {
 	it("旧引用读取最新进度，完成后的历史结果不受其他调用影响", () => {
 		const payloads = new GuiPayloads();
-		const first = reference(payloads.progress("call", "subagent", large("a")));
-		const next = reference(payloads.progress("call", "subagent", large("b")));
+		const first = reference(payloads.progress("call", "bash", large("a")));
+		const next = reference(payloads.progress("call", "bash", large("b")));
 		expect(next).not.toBe(first);
 		expect(rawToolOutput(payloads.toolOutput(first))).toEqual(large("b"));
 		expect(payloads.toolOutput(next)).toBe(payloads.toolOutput(first));
-		const final = reference(payloads.complete("call", "subagent", large("c")));
+		const final = reference(payloads.complete("call", "bash", large("c")));
 		expect(rawToolOutput(payloads.toolOutput(first))).toEqual(large("c"));
-		payloads.progress("other", "subagent", large("d"));
+		payloads.progress("other", "bash", large("d"));
 		expect(rawToolOutput(payloads.toolOutput(final))).toEqual(large("c"));
 	});
 

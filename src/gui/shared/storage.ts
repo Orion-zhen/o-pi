@@ -1,4 +1,4 @@
-export type StorageSourceId = "sessions" | "input" | "telemetry" | "reports" | "resources" | "temporary" | "logs";
+export type StorageSourceId = "sessions" | "subagent-runs" | "input" | "telemetry" | "reports" | "resources" | "temporary" | "logs";
 
 export interface StorageEntry {
 	id: string;

@@ -1,55 +1,65 @@
 import { configureModel } from "../../../../helpers/model-fixture.ts";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
 import { startModelServer } from "../../../../../cli/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
-test.beforeEach(async ({ workspace: { agentDir } }) => {
-	model = await startModelServer((request) => {
-		const user = JSON.stringify(request.messages.findLast((message) => message.role === "user")?.content);
-		if (user?.includes("CHILD_RENDER")) return {
-			text: "", intervalMs: 80,
-			chunks: ["```ts\nconst answer = 42;\n```\n\n", ...Array.from({ length: 75 }, (_, index) => `子任务进度-${index}，保持正文完整。\n\n`), "CHILD_COMPLETE"],
-		};
-		if (request.messages.at(-1)?.role === "tool") return { text: "主任务完成" };
-		return { tool: "subagent", args: { tasks: [{ agent: "gui-worker", task: "CHILD_RENDER" }] } };
+let release: () => void;
+test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
+	const gate = Promise.withResolvers<void>();
+	release = gate.resolve;
+	model = await startModelServer(async request => {
+		const user = JSON.stringify(request.messages.findLast(message => message.role === "user")?.content);
+		const calls = request.messages.filter(message => message.role === "tool").length;
+		if (user?.includes("CHILD_EDIT")) {
+			if (!calls) return { tool: "read", args: { path: "sample.ts" } };
+			if (calls === 1) return { tool: "edit", args: { path: "sample.ts", edits: [{ old: "value = 1", new: "value = 42" }] } };
+			await gate.promise;
+			return { text: "CHILD_COMPLETE" };
+		}
+		return calls ? { text: "主任务完成" } : { tool: "subagent", args: { profile: "gui-worker", task: "CHILD_EDIT", cwd: "src" } };
 	});
-	await configureModel(agentDir, model.url, "subagent-test", { reasoning: false });
+	await configureModel(agentDir, model.url, "subagent-test", { reasoning: true, settings: { defaultThinkingLevel: "low", defaultTools: ["+subagent"] } });
+	await writeFile(path.join(agentDir, "configs", "subagent.jsonc"), '{"default_thinking_level":"high"}');
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 	await mkdir(path.join(agentDir, "agents"), { recursive: true });
-	await writeFile(path.join(agentDir, "agents", "gui-worker.md"), "---\nname: gui-worker\ndescription: GUI 流式渲染验证\ntools: read\nauto_confirm: true\nretries: 0\n---\n完成子任务。\n");
+	await writeFile(path.join(agentDir, "agents", "gui-worker.md"), "---\nname: gui-worker\ndescription: GUI 验证\ntools: read, edit\n---\n完成子任务。\n");
+	await mkdir(path.join(cwd, "src"));
+	await writeFile(path.join(cwd, "src", "sample.ts"), "export const value = 1;\n");
 });
-test.afterEach(async () => { await model?.close(); });
+test.afterEach(async () => { release(); await model?.close(); });
 
-test("子任务折叠时不更新详情，重新展开显示完整最新内容", async ({ gui: { page } }) => {
-	await page.getByRole("textbox", { name: "消息", exact: true }).fill("启动子任务");
-	await page.getByRole("button", { name: "发送", exact: true }).click();
-	const task = page.locator('.subagent-task[data-state="running"]').first();
-	const summary = task.locator(".subagent-task-summary");
-	await expect(task.locator(".subagent-current")).toContainText("子任务进度");
-	await expect(task.locator(".subagent-task-body")).toHaveCount(0);
-	await summary.click();
-	const output = task.locator(".subagent-output");
-	await expect(output).toContainText("子任务进度");
-	await expect(output.locator(".token")).toHaveCount(0);
-	await summary.click();
-	const body = task.locator(".subagent-task-body");
-	await expect(summary).toHaveAttribute("aria-expanded", "false");
-	const previous = await body.textContent();
-	const progress = await task.locator(".subagent-current").textContent();
-	await expect.poll(() => task.locator(".subagent-current").textContent()).not.toBe(progress);
-	expect(await body.textContent()).toBe(previous);
-	await summary.click();
-	await expect.poll(() => body.textContent()).not.toBe(previous);
+test("运行中检查真实 diff，关闭不取消，刷新父会话后仍可回放", async ({ gui: { page }, workspace: { cwd } }) => {
+	const editor = page.getByRole("textbox", { name: "消息", exact: true });
+	await editor.fill("启动子任务");
+	await editor.press("ControlOrMeta+Enter");
+	const card = page.getByRole("button", { name: "打开 gui-worker 子会话" });
+	const reader = page.getByRole("region", { name: "gui-worker", exact: true });
+	await card.getByText("CHILD_EDIT").click();
+	await expect(reader.getByRole("heading", { name: "gui-worker" })).toBeVisible();
+	await expect(reader.getByRole("textbox")).toHaveCount(0);
+	await expect(reader.locator(".user-bubble")).toContainText("CHILD_EDIT");
+	const edit = reader.locator(".tool-activity").filter({ has: page.getByText("修改", { exact: true }) });
+	await expect(edit).toHaveAttribute("data-state", "completed");
+	await expect(reader.locator("header .subagent-model")).toHaveText("subagent-test/test:high");
+	await edit.locator(".activity-summary").click();
+	await expect(edit.locator(".diff-block")).toContainText("value = 42");
+	await reader.getByRole("button", { name: "返回主会话" }).click();
+	await expect(card).toBeFocused();
+	await expect(card.locator(".subagent-model")).toHaveText("subagent-test/test:high");
+	await expect(card).toHaveAttribute("data-state", "running");
+	release();
 	await expect(page.locator(".reply-answer")).toContainText("主任务完成");
-	// 主回复完成后过程自动折叠，重新展开检查最终内容与高亮。
-	const reply = page.locator('.assistant-reply[data-state="completed"]');
-	const activity = reply.locator(".reply-activity");
-	await activity.locator(":scope > .disclosure-trigger").click();
-	const tool = activity.locator(".tool-activity").filter({ has: page.getByText("子代理", { exact: true }) });
-	await tool.locator(".activity-summary").click();
-	const final = tool.locator('.subagent-task[data-state="completed"]');
-	await expect(final.locator(".subagent-output")).toContainText("CHILD_COMPLETE");
-	await expect(final.locator(".subagent-output .token").first()).toBeVisible();
+	expect(await readFile(path.join(cwd, "src", "sample.ts"), "utf8")).toContain("value = 42");
+	await page.reload();
+	await expect(page.locator(".reply-answer")).toContainText("主任务完成");
+	await page.locator(".assistant-reply .reply-activity > .disclosure-trigger").click();
+	await expect(card.locator(".subagent-model")).toHaveText("subagent-test/test:high");
+	await card.focus();
+	await card.press("Enter");
+	await expect(reader.locator(".reply-answer")).toContainText("CHILD_COMPLETE");
+	await reader.locator(".reply-activity > .disclosure-trigger").click();
+	await edit.locator(".activity-summary").click();
+	await expect(edit.locator(".diff-block")).toContainText("value = 42");
 });

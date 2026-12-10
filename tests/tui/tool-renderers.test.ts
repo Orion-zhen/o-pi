@@ -9,7 +9,6 @@ import { stripTerminalSequences, Text } from "@earendil-works/pi-tui";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { createTuiExtensions } from "../../src/tui/extensions.ts";
 import { SKILL_CONTEXT_MESSAGE } from "../../src/harness/skill-context/types.ts";
-import { SUBAGENT_COMMAND_ENTRY } from "../../src/harness/subagent/constants.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-tool-renderers-");
@@ -62,7 +61,6 @@ it("TUI 渲染器独立于执行定义，启动和恢复不重新注册工具", 
 	expect(session.getActiveToolNames()).toEqual(active);
 	expect(session.extensionRunner.resolveToolRenderers("edit", () => undefined)?.renderShell).toBe("self");
 	expect(session.extensionRunner.getMessageRenderer(SKILL_CONTEXT_MESSAGE)).toBeTypeOf("function");
-	expect(session.extensionRunner.getEntryRenderer(SUBAGENT_COMMAND_ENTRY)).toBeTypeOf("function");
 	const renderers = session.extensionRunner.resolveToolRenderers("skill", () => undefined);
 	await session.extensionRunner.emit({ type: "session_start", reason: "resume" });
 	expect(session.extensionRunner.resolveToolRenderers("skill", () => undefined)?.renderCall).toBe(renderers?.renderCall);
@@ -113,5 +111,4 @@ it.each<ExtensionContext["mode"]>(["print", "rpc"])("%s 模式不装配工具或
 		expect(session.extensionRunner.resolveToolRenderers(name, () => undefined)).toBeUndefined();
 	}
 	expect(session.extensionRunner.getMessageRenderer(SKILL_CONTEXT_MESSAGE)).toBeUndefined();
-	expect(session.extensionRunner.getEntryRenderer(SUBAGENT_COMMAND_ENTRY)).toBeUndefined();
 });

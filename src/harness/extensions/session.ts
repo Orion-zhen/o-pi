@@ -9,7 +9,6 @@ import { bindWorkspaceTools, type WorkspaceTools } from "./workspace-tools.ts";
 import { sessionMcpConfig, type WorkspaceMcp } from "../workspace/mcp.ts";
 import projectSkills from "./project-skills.ts";
 import { localAgentWorkspace, type AgentWorkspace } from "../subagent/workspace.ts";
-import { localAgentProject, type AgentProject } from "../subagent/agents.ts";
 import { localPrompt, type PromptWorkspace } from "../system-prompt/service.ts";
 import { userToolDefaults, type LoadToolDefaults } from "../tool-defaults/source.ts";
 import { captureGitRevision } from "../telemetry/revision.ts";
@@ -20,7 +19,6 @@ type SessionContext = Pick<ExtensionContext, "cwd" | "isProjectTrusted">;
 export interface HarnessWorkspace {
 	site: WorkspaceSite;
 	prompt: PromptWorkspace;
-	agentProject(ctx: SessionContext): AgentProject;
 	agentWorkspace(ctx: SessionContext): AgentWorkspace;
 	bind(pi: ExtensionAPI): WorkspaceTools;
 	loadDefaults: LoadToolDefaults;
@@ -31,7 +29,7 @@ export interface HarnessWorkspace {
 
 export function localSession({ sharedLsp = false, enableSkills = true } = {}): HarnessWorkspace {
 	return {
-		site: hostSite, prompt: localPrompt, agentProject: localAgentProject, agentWorkspace: localAgentWorkspace,
+		site: hostSite, prompt: localPrompt, agentWorkspace: localAgentWorkspace,
 		templates: () => ({ discover: projectPromptPaths }),
 		loadDefaults: userToolDefaults, mcp: { loadConfig: sessionMcpConfig }, gitRevision: captureGitRevision,
 		bind(pi) {

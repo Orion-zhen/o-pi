@@ -1,168 +1,88 @@
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { showGatePrompt, type ApprovalPresenter } from "../approval/pi/dialog.ts";
+import { CODEX_SPEED_ENTRY, getCodexSpeed, supportsCodexSpeed } from "../codex-speed/state.ts";
 import type { HarnessWorkspace } from "./session.ts";
-import type { ExecutorContext, SubagentProgressCallback, SubagentToolParams, SubagentToolResult } from "../subagent/types.ts";
-import {
-	completeAgents,
-	parsePipeline,
-	queryAgentsSummary,
-	querySubagentConfigSummary,
-} from "../subagent/commands.ts";
-import { SUBAGENT_COMMAND_ENTRY } from "../subagent/constants.ts";
+import type { ObserveSubagent, SubagentDetails } from "../subagent/types.ts";
+import { queryAgentsSummary } from "../subagent/commands.ts";
+import { subagentChildMode } from "../subagent/constants.ts";
+import { nestedMutation, NESTED_MUTATION_ENTRY } from "../storage/nested-mutation.ts";
 import { recordModelUsage } from "../stats/background-usage.ts";
-import { SubagentExecutionRegistry } from "../subagent/execution-lifecycle.ts";
-import { executeSubagent } from "../subagent/executor.ts";
+import { SubagentSession } from "../subagent/execution-lifecycle.ts";
+import { createRunId, executeSubagent } from "../subagent/executor.ts";
 import { subagentTelemetry } from "../subagent/telemetry.ts";
 import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
-import { readCurrentSystemPrompt } from "../system-prompt/current.ts";
 
-type SubagentCall = Pick<ExecutorContext, "toolCallId" | "getSystemPrompt"> & {
-	signal: AbortSignal | undefined;
-	onProgress: SubagentProgressCallback | undefined;
-};
-
-interface SubagentTuiModule {
-	createSubagentCommandProgressAdapter(ui: ExtensionCommandContext["ui"]): {
-		onProgress: SubagentProgressCallback;
-		dispose(): void;
-	};
-}
-
-export interface SubagentCommandPresentation {
-	signal(): AbortSignal;
-	onProgress: SubagentProgressCallback;
-	present(result: SubagentToolResult): void;
-}
-
-const taskItem = Type.Object(
+const subagentParams = Type.Object(
 	{
-		agent: Type.String({ minLength: 1 }),
 		task: Type.String({
 			minLength: 1,
-			description: "Task; {previous} inserts the prior result and enforces sequence.",
+			description: "Include the goal and any needed facts, decisions, or constraints.",
 		}),
+		profile: Type.Optional(Type.String({ minLength: 1, description: "Omit for fresh context alone. Name a profile for its role." })),
 		cwd: Type.Optional(Type.String({ description: "Workspace-relative directory; default workspace." })),
 	},
 	{ additionalProperties: false },
 );
 
-const subagentParams = Type.Object(
-	{
-		tasks: Type.Array(taskItem, { minItems: 1 }),
-	},
-	{ additionalProperties: false },
-);
-
-export interface SubagentExtensionOptions {
-	loadTui?: () => Promise<SubagentTuiModule>;
-	presentation?: SubagentCommandPresentation;
-}
-
-/** 注册 subagent 工具和命令，/run 进度呈现按需加载。 */
 export function createSubagentExtension(
-	{ agentWorkspace: workspace, prompt }: Pick<HarnessWorkspace, "agentWorkspace" | "prompt">,
-	{ loadTui, presentation }: SubagentExtensionOptions = {},
+	{ agentWorkspace: workspace }: Pick<HarnessWorkspace, "agentWorkspace">,
+	observeRun?: ObserveSubagent,
+	approvalPresenter?: ApprovalPresenter,
 ): (pi: ExtensionAPI, telemetry?: ToolTelemetrySink) => void {
 	return function subagentExtension(pi, telemetry): void {
-		const registerTool = createToolRegistrar(pi, telemetry);
-		const executions = new SubagentExecutionRegistry();
-
-		async function run(params: SubagentToolParams, ctx: ExtensionContext, { signal, onProgress, ...invocation }: SubagentCall) {
-			const lease = executions.start(signal);
-			const owner = active;
-			try {
-				return await executeSubagent(params, {
-					...invocation,
-					workspace: workspace(ctx), cwd: ctx.cwd, currentModel: ctx.model, sessionManager: ctx.sessionManager,
-					activeTools: pi.getActiveTools(), allTools: pi.getAllTools(), thinkingLevel: pi.getThinkingLevel(),
-					signal: lease.signal, ...(onProgress && { onProgress }),
-					onUsage: (message, agent) => {
-						if (active && active === owner) recordModelUsage(pi, "subagent", message, agent);
-					},
-					...(ctx.hasUI && { confirmWrite: (title, message) => ctx.ui.confirm(title, message) }),
-				});
-			} finally { lease.dispose(); }
+		if (subagentChildMode()) {
+			const speed = process.env.OPI_SUBAGENT_CODEX_SPEED;
+			if (speed) pi.on("session_start", (_event, ctx) => {
+				if (supportsCodexSpeed(ctx.model?.provider)) pi.appendEntry(CODEX_SPEED_ENTRY, speed);
+			});
+			pi.on("tool_execution_end", event => {
+				if (event.parentToolCallId === undefined || event.isError) return;
+				const mutation = nestedMutation(event.toolCallId, event.toolName, event.result);
+				if (mutation) pi.appendEntry(NESTED_MUTATION_ENTRY, mutation);
+			});
+			return;
 		}
+		const registerTool = createToolRegistrar(pi, telemetry);
+		let session = new SubagentSession();
+		pi.on("session_shutdown", () => {
+			session.close();
+			session = new SubagentSession();
+		});
 
-		registerTool({
+		registerTool<typeof subagentParams, SubagentDetails>({
 			tool: {
 				name: "subagent",
 				exposure: "model-only",
+				defaultActive: false,
 				label: "subagent",
-				description: "Delegate bounded tasks to configured agents.",
-				promptSnippet: "delegate bounded tasks",
+				description: "Delegate one task to a subagent with clean context.",
+				promptSnippet: "delegate a bounded task",
 				parameters: subagentParams,
-				async execute(toolCallId, params, signal, onUpdate, ctx) {
-					if (process.env.PI_SUBAGENT_CHILD === "1") throw new Error("Recursive subagent calls are forbidden.");
-					return run(params as SubagentToolParams, ctx, {
-						toolCallId, signal,
-						getSystemPrompt: () => ctx.getSystemPrompt(),
-						onProgress: event => { if (event.phase !== "completed") onUpdate?.(event.result); },
-					});
+				execute(toolCallId, task, signal, onProgress, ctx) {
+					const owner = session;
+					const runId = createRunId();
+					return executeSubagent(task, {
+						session, workspace: workspace(ctx), currentModel: ctx.model, currentThinkingLevel: pi.getThinkingLevel(),
+						codexSpeed: task.profile === undefined ? getCodexSpeed(ctx.model?.provider, ctx.sessionManager.getBranch()) : null,
+						availableTools: new Set(task.profile === undefined ? pi.getActiveTools() : pi.getAllTools().map(tool => tool.name)),
+						signal, ...(onProgress && { onProgress }), ...(observeRun && { observeRun }),
+						onUsage: (message, agent) => {
+							if (session === owner) recordModelUsage(pi, "subagent", message, agent);
+						},
+						...(ctx.hasUI && {
+							askApproval: (prompt, signal) => showGatePrompt(pi, ctx, approvalPresenter, { ...prompt, id: `${runId}:${prompt.id}` }, toolCallId, signal),
+						}),
+					}, runId);
 				},
 			},
-			repair: { shape: "tasks" },
+			repair: { shape: "task" },
 			telemetry: subagentTelemetry,
-		});
-
-		// SDK 补全回调只传前缀；保留活动会话，在补全时读取当前信任。
-		let active: ExtensionContext | undefined;
-		pi.on("session_start", (_event, ctx) => { active = ctx; });
-		pi.on("session_shutdown", () => {
-			active = undefined;
-			executions.abortAll();
 		});
 		pi.registerCommand("agents", {
 			description: "List available subagents",
 			handler: async (_args, ctx) => {
-				ctx.ui.notify(await queryAgentsSummary(pi, { model: ctx.model, workspace: workspace(ctx) }), "info");
-			},
-		});
-
-		pi.registerCommand("run", {
-			description: 'Run subagents: /run scout "task" | reviewer "task"',
-			async getArgumentCompletions(prefix) {
-				if (!active) return null;
-				// SDK 编辑器等待补全结果。工作区不可用时仍允许用户继续输入。
-				try { return await completeAgents(prefix, workspace(active)); } catch { return null; }
-			},
-			handler: async (args, ctx) => {
-				const parsed = parsePipeline(args);
-				if ("error" in parsed) {
-					ctx.ui.notify(parsed.error, "error");
-					return;
-				}
-
-				const progressAdapter =
-					ctx.mode === "tui" && loadTui !== undefined
-						? (await loadTui()).createSubagentCommandProgressAdapter(ctx.ui)
-						: undefined;
-				const signal = presentation?.signal();
-				try {
-					const result = await run(parsed, ctx, {
-						getSystemPrompt: () => readCurrentSystemPrompt(ctx, prompt),
-						signal: signal && ctx.signal ? AbortSignal.any([signal, ctx.signal]) : signal ?? ctx.signal,
-						onProgress: presentation?.onProgress ?? progressAdapter?.onProgress,
-					});
-					if (presentation !== undefined) {
-						presentation.present(result);
-						return;
-					}
-					if (ctx.mode === "tui") {
-						pi.appendEntry(SUBAGENT_COMMAND_ENTRY, result);
-						return;
-					}
-					ctx.ui.notify(result.content[0].text, result.isError ? "error" : "info");
-				} finally {
-					progressAdapter?.dispose();
-				}
-			},
-		});
-
-		pi.registerCommand("subagent-config", {
-			description: "Show subagent config summary",
-			handler: async (_args, ctx) => {
-				ctx.ui.notify(await querySubagentConfigSummary(workspace(ctx).configProject), "info");
+				ctx.ui.notify(await queryAgentsSummary(pi, ctx.model), "info");
 			},
 		});
 	};

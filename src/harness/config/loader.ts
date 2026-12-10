@@ -25,7 +25,6 @@ export interface ConfigDefinition {
 	label: string;
 	fileName: string;
 	project: boolean;
-	projectSchema?: string;
 }
 
 interface LayerPath<K extends ConfigLayerKind = ConfigLayerKind> {
@@ -47,10 +46,7 @@ export const CONFIG_DEFINITIONS = {
 	discordPresence: moduleConfig("discord-presence", true),
 	fileTools: moduleConfig("file-tools", true),
 	lsp: moduleConfig("lsp", true),
-	subagent: {
-		...moduleConfig("subagent", true),
-		projectSchema: "subagent-project.schema.json",
-	},
+	subagent: moduleConfig("subagent"),
 	gui: moduleConfig("gui"),
 	tui: moduleConfig("tui"),
 	webTools: moduleConfig("web-tools"),
@@ -172,13 +168,12 @@ interface ConfigSchema {
 const validators = new Map<string, ConfigSchema>();
 
 export function configSchema(definition: ConfigDefinition, kind: ConfigLayerKind = "user"): ConfigSchema {
-	const projectSchema = kind === "project" ? definition.projectSchema : undefined;
-	const schemaPath = agentSchemaPath(projectSchema ?? `${definition.label}.schema.json`);
+	const schemaPath = agentSchemaPath(`${definition.label}.schema.json`);
 	const complete = kind === "default";
 	const key = `${schemaPath}\0${complete}`;
 	let cached = validators.get(key);
 	if (!cached) {
-		cached = compileValidator(schemaPath, projectSchema ? `${definition.label} project` : definition.label, complete);
+		cached = compileValidator(schemaPath, definition.label, complete);
 		validators.set(key, cached);
 	}
 	return cached;

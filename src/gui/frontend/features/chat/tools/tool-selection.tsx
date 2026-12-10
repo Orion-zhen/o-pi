@@ -172,7 +172,7 @@ function ToolChoice({ tool, change, disabled, nested, showExposure = false }: { 
 			onCheckedChange={(checked) => change(tool.name, checked === true)} />
 		<div className="tool-choice-details">
 			<div className="tool-choice-heading">
-				<label className="tool-name" htmlFor={id} title={tool.name} data-disabled={locked || undefined}><strong>{name}</strong></label>
+				<label className="tool-name" htmlFor={id} data-disabled={locked || undefined}><strong>{name}</strong></label>
 				{(alwaysCallable || tool.name === "tool_search") && <small className="tool-callable-state">自动</small>}
 			</div>
 			{showExposure && tool.mcpServer && <small className="tool-choice-exposure"><McpExposureLabel exposure={tool.mcpServer.exposure} /></small>}

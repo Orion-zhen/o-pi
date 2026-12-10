@@ -14,31 +14,26 @@
 .web-partial { margin-block: var(--space-2); padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warning) 8%, transparent); color: var(--warning); font-size: var(--text-caption); }
 .web-preview > .disclosure-trigger { font-size: var(--text-caption); color: var(--muted-foreground); width: fit-content; }
 .web-preview-content { max-block-size: 60dvh; overflow: auto; }
-.subagent-progress { min-width: 0; margin-block: var(--space-3); }
-.subagent-overview { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--text-caption); }
-.subagent-overview > svg { width: 1rem; height: 1rem; }
-.subagent-overview > span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
-.subagent-progress > progress { appearance: none; display: block; width: 100%; height: 3px; border: 0; border-radius: var(--radius-full); corner-shape: round; overflow: hidden; margin: var(--space-2) 0 var(--space-3); background: var(--secondary); }
-.subagent-progress > progress::-webkit-progress-bar { background: var(--secondary); }
-.subagent-progress > progress::-webkit-progress-value { background: var(--muted-foreground); transition: width var(--motion-duration-3) var(--motion-ease); }
-.subagent-progress > progress::-moz-progress-bar { background: var(--muted-foreground); }
-.subagent-tasks { display: grid; gap: var(--space-2); }
-.subagent-task { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
-.subagent-task-summary { display: grid; gap: var(--space-1); width: 100%; min-width: 0; text-align: left; padding: var(--space-3); font-size: var(--text-caption); }
-.subagent-task-summary:hover { background: var(--accent); }
-.subagent-task-heading { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.subagent-task-heading strong { overflow-wrap: anywhere; font-weight: 550; color: var(--foreground); }
-.subagent-task-heading svg { width: 0.875rem; height: 0.875rem; flex-shrink: 0; }
-.subagent-task-state { margin-left: auto; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-caption); }
-.subagent-task-description { color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
-.subagent-task-summary[aria-expanded="false"] .subagent-task-description, .subagent-current { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.subagent-current { color: var(--muted-foreground); overflow-wrap: anywhere; line-height: 1.6; }
-.subagent-task[data-state="failed"] .subagent-task-state, .subagent-error { color: var(--destructive); }
-.subagent-task[data-state="stopped"] .subagent-task-state { color: var(--warning); }
-.subagent-error { margin: 0 var(--space-3) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-caption); }
-.subagent-task-body { padding: 0 var(--space-3) var(--space-3); min-width: 0; }
-.subagent-events { font-size: var(--text-caption); color: var(--muted-foreground); margin-block: var(--space-2); }
-.subagent-event { margin-block: var(--space-2); }
-.subagent-event > .disclosure-trigger { display: flex; align-items: baseline; gap: var(--space-2); }
-.subagent-event > .disclosure-trigger code { min-width: 0; overflow-wrap: anywhere; color: var(--foreground); }
-.subagent-event > .disclosure-trigger span { margin-left: auto; flex-shrink: 0; }
+.subagent-progress { display: grid; min-inline-size: 0; margin-block: var(--space-2); }
+.subagent-task { display: grid; grid-template-columns: minmax(0, 1fr); min-block-size: var(--touch-target); padding: var(--space-3) var(--space-4); border: 1px solid var(--divider); border-radius: var(--radius-lg); background: var(--control-surface); color: var(--foreground); text-align: start; transition: background var(--motion-duration-2) var(--motion-ease), border-color var(--motion-duration-2) var(--motion-ease); }
+.subagent-task:enabled:hover { background: var(--accent); border-color: var(--border); }
+.subagent-task:enabled:active { background: var(--secondary-active); }
+.subagent-task:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.subagent-task-heading { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.subagent-avatar { display: grid; place-items: center; flex: none; inline-size: 1.8em; block-size: 1.8em; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--link) 9%, transparent); color: var(--link); }
+.subagent-avatar svg { inline-size: 1.1em; block-size: 1.1em; }
+.subagent-identity { display: flex; flex-wrap: wrap; align-items: last baseline; gap: 0 var(--space-2); min-inline-size: 0; }
+.subagent-model { min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-caption); font-weight: 400; }
+.subagent-model > .crossfade { vertical-align: baseline; }
+.subagent-name { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.subagent-name strong { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-ui); font-weight: 600; }
+.subagent-task-state { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; color: var(--muted-foreground); font-size: var(--text-caption); white-space: nowrap; }
+.subagent-nav { flex: none; inline-size: 1em; block-size: 1em; color: var(--muted-foreground); }
+.subagent-nav svg { inline-size: 100%; block-size: 100%; }
+.subagent-task-description { margin-block-start: var(--space-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-ui); line-height: 1.5; }
+.subagent-task-description:empty { display: none; }
+.subagent-line { display: grid; align-content: start; min-inline-size: 0; overflow: clip; }
+.subagent-line > *, .subagent-warning { margin-block-start: var(--space-2); }
+.subagent-warning { font-size: var(--text-caption); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.subagent-current { min-inline-size: 0; padding-block-start: var(--space-2); border-block-start: 1px solid var(--divider); color: var(--muted-foreground); font-size: var(--text-small); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.subagent-error { color: var(--destructive); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }

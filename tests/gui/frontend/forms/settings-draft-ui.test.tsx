@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import approvalDefaults from "../../../harness/approval/policy-fixture.json" with { type: "json" };
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
 import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
+import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
 import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
 import { parse } from "jsonc-parser";
 import { act, useState, type ComponentProps, type ReactNode } from "react";
@@ -61,7 +62,7 @@ it("模块开关改回初始值后无需保存，默认值隐藏重置", async (
 	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content,
 		defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
-	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} tools={null} currentModel={null} /></View>);
+	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	expectDirty(false);
 	expect(button("重置自动生成标题")).toBeNull();
 	await click(button("自动生成标题"));
@@ -78,7 +79,7 @@ it("正文消息上限默认五条，自动命名关闭时仍可配置并保存"
 	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content: "{}",
 		defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
-	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} tools={null} currentModel={null} /></View>);
+	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	const limit = () => document.querySelector<HTMLInputElement>('input[aria-label="正文消息上限"]');
 	expect(limit()?.value).toBe("5");
 	expect(limit()?.getAttribute("type")).toBe("number");
@@ -98,13 +99,29 @@ it("正文消息上限默认五条，自动命名关闭时仍可配置并保存"
 	expect(parse(action.content)).toEqual({ max_messages: 3 });
 });
 
+it("子代理的默认思考等级可独立重置，不改动默认模型", async () => {
+	const defaults = readFileSync(new URL("../../../../agent/defaults/subagent.jsonc", import.meta.url), "utf8");
+	const query = vi.fn().mockResolvedValue({ path: "subagent.jsonc", content: '{"default_model":"local/worker","default_thinking_level":"high"}', defaults, schema: subagentSchema });
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View><ModuleSettings id="subagent" title="子代理" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	expect(button("默认思考等级")?.textContent).toBe("high");
+	await click(button("重置默认思考等级"));
+	expect(button("默认思考等级")?.textContent).toBe("使用当前思考等级");
+	await click(named("保存"));
+	const action = send.mock.calls[0]?.[0];
+	if (action?.action !== "saveModuleConfig") throw new Error("未保存子代理配置");
+	expect(parse(action.content)).toEqual({ default_model: "local/worker" });
+	await click(button("重置默认模型"));
+	expect(button("默认模型")?.textContent).toBe("使用当前模型");
+});
+
 it("审批思考等级按审批模型显示，重置为当前模型时不改写等级配置", async () => {
 	const content = '{"ai_review":{"model":"local/review","thinking_level":"xhigh"}}';
 	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: JSON.stringify(approvalDefaults), schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const review: GuiModel = { provider: "local", id: "review", name: "Review", contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
 	const current: GuiModel = { ...review, id: "session", name: "Session", thinking: { levels: ["off"], resolved: { xhigh: "off" } } };
-	await render(<View><ModuleSettings id="approvalGate" title="权限与安全" query={query} send={send} disabled={false} models={[current, review]} tools={null} currentModel={current} /></View>);
+	await render(<View><ModuleSettings id="approvalGate" title="权限与安全" query={query} send={send} disabled={false} models={[current, review]} currentModel={current} /></View>);
 	expect(button("思考等级")?.textContent).toBe("xhigh");
 	expectDirty(false);
 	await click(button("重置审批模型"));
@@ -120,7 +137,7 @@ it("AI 审批可分别重置采纳延迟和两项历史上限，保存不改动�
 	const content = '{"ai_review":{"auto_apply_seconds":5,"max_turns":1,"max_tool_calls":0,"thinking_level":"high"}}';
 	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: JSON.stringify(approvalDefaults), schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
-	await render(<View><ModuleSettings id="approvalGate" title="权限与安全" query={query} send={send} disabled={false} models={[]} tools={null} currentModel={null} /></View>);
+	await render(<View><ModuleSettings id="approvalGate" title="权限与安全" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	for (const [label, saved, fallback] of [
 		["自动采纳延迟（0 不自动采纳）", "5", approvalDefaults.ai_review.auto_apply_seconds],
 		["对话轮数上限", "1", approvalDefaults.ai_review.max_turns], ["历史工具调用数上限", "0", approvalDefaults.ai_review.max_tool_calls],
@@ -139,7 +156,7 @@ it("AI 审批可分别重置采纳延迟和两项历史上限，保存不改动�
 it("非法字段类型停留在源码，修复后恢复原有数字控件", async () => {
 	const query = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const send = vi.fn();
-	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query} send={send} disabled={false} models={[]} tools={null} currentModel={null} /></View>);
+	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	await click(named("JSONC"));
 	const source = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="autoTitle 全局 JSONC"]');
 	if (!source) throw new Error("缺少配置源码编辑器");
@@ -159,7 +176,7 @@ it("模块保存失败保留草稿，放弃恢复原值，保存成功采用新�
 	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content,
 		defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
-	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} tools={null} currentModel={null} /></View>);
+	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	await click(button("重置自动生成标题"));
 	expectDirty(true);
 	expect(button("重置自动生成标题")).toBeNull();
@@ -204,7 +221,7 @@ it("批量保存中不能放弃，单项失败不阻止后续文件，重试只�
 		defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const mcp = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "mcp.json", content: '{"mcpServers":{"one":{"command":"node"}}}' });
 	await render(<View>
-		<ModuleSettings id="autoTitle" title="自动标题" query={modules as Query<GlobalQuery>} send={send} disabled={false} models={[]} tools={null} currentModel={null} />
+		<ModuleSettings id="autoTitle" title="自动标题" query={modules as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} />
 		<McpSettings query={mcp as Query<GlobalQuery>} send={send} disabled={false} />
 	</View>);
 	await click(button("自动生成标题")); await click(button("one"));
@@ -275,7 +292,7 @@ it("GUI 加载完成后可编辑，加载期间保留其它配置草稿", async 
 	const moduleQuery = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const view = (document: GuiConfigDocument | undefined) => <View><GuiSettingsProvider {...props} document={document}>
 		<Preferences title="对话交互" section="interaction" />
-		<ModuleSettings id="autoTitle" title="自动标题" query={moduleQuery} send={props.send} disabled={false} models={[]} tools={null} currentModel={null} />
+		<ModuleSettings id="autoTitle" title="自动标题" query={moduleQuery} send={props.send} disabled={false} models={[]} currentModel={null} />
 	</GuiSettingsProvider></View>;
 	await render(view(undefined));
 	expect(document.querySelector('[role="status"]')?.textContent).toBe("读取中…");

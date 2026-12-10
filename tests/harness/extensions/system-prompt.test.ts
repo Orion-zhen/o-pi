@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -9,8 +9,8 @@ import { buildSystemPrompt, normalizeBuildSystemPromptOptions } from "../../../n
 import { createTuiExtensions } from "../../../src/tui/extensions.ts";
 import { registerExtension } from "../../helpers/extension.ts";
 
-preserveEnv("PI_SUBAGENT_CHILD", "PI_SUBAGENT_FORK", "PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE", "PI_CODING_AGENT_DIR", "HOME", "USERPROFILE");
-const temp = useTempDir("o-pi-fork-system-prompt-");
+preserveEnv("PI_SUBAGENT_CHILD", "PI_CODING_AGENT_DIR", "HOME", "USERPROFILE");
+const temp = useTempDir("o-pi-system-prompt-");
 
 beforeEach(async () => {
 	const agentDir = temp.path;
@@ -27,25 +27,14 @@ async function build(options: BuildSystemPromptOptions) {
 
 describe("system prompt extension", () => {
 	it("子代理提示词采用 Agent Markdown 正文，不包含 frontmatter", async () => {
-		process.env.PI_SUBAGENT_CHILD = "1";
+		process.env.PI_SUBAGENT_CHILD = "preset";
 		const prompt = await build({ cwd: "/repo", customPrompt: "---\nname: scout\ndescription: Scout agent\n---\nInspect the workspace." });
 		expect(prompt).toContain("Inspect the workspace.");
 		expect(prompt).not.toContain("description: Scout agent");
 	});
 
-	it("fork 子进程逐字读取父 system prompt 且不要求 Agent Markdown", async () => {
-		const prompt = "Exact parent prompt.\n保留 Unicode 与换行。\n";
-		const promptPath = path.join(temp.path, "prompt.txt");
-		await writeFile(promptPath, prompt);
-		process.env.PI_SUBAGENT_CHILD = "1";
-		process.env.PI_SUBAGENT_FORK = "1";
-		process.env.PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE = promptPath;
-
-		await expect(build({ cwd: "/different" })).resolves.toBe(prompt);
-	});
-
-	it("子进程缺少 Agent Markdown 时拒绝启动", async () => {
-		process.env.PI_SUBAGENT_CHILD = "1";
+	it("命名预设缺少 Agent Markdown 时拒绝启动", async () => {
+		process.env.PI_SUBAGENT_CHILD = "preset";
 		await expect(build({ cwd: "/repo" })).rejects.toThrow();
 	});
 

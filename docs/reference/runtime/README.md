@@ -26,7 +26,7 @@ opi 通过 Pi SDK 提供 TUI、Web 和 Desktop。工具与业务扩展位于 `sr
 | --- | --- |
 | `runtime/`、`extensions/` | 前者负责进程启动与安装资源。后者把业务模块接入 Pi，组合工具注册、参数修复与遥测，不负责实现各工具的业务规则。 |
 | `config/` | 负责配置分层、校验、缓存和写入。`values.ts` 只合并、比较配置值，可在浏览器使用。 |
-| `project-resources/` | 确定项目资源查找路径、识别需要信任的资源、限量读取文本。`prompt-resources/`、`skill-context/`、`subagent/` 分别解释提示词、技能和子代理资源。 |
+| `project-resources/` | 确定项目资源查找路径、识别需要信任的资源、限量读取文本。`prompt-resources/` 和 `skill-context/` 分别解析提示词模板和技能。 |
 | `filesystem/`、`file-tools/` | 前者负责文件系统访问和路径补全。后者负责模型文件工具的参数、限额和结果。 |
 | `read-ranges/`、`token-counter/`、`git-worktree/` | 分别提供行页区间解析与合并、词元计数、工作树 Git 命令执行。各自独立于调用它们的工具或宿主。 |
 | `notification/`、`presentation/`、`storage/` | 分别负责会话提醒事件、扩展呈现契约与终端文本清理、持久化状态。通知投递和界面实现由宿主负责。 |

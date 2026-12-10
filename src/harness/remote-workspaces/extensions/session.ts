@@ -29,11 +29,10 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 	const project = skills === "discover" ? new RemoteProjectSkills(workspace) : undefined;
 	const ownsCwd = (cwd: string) => isRemoteSessionCwd(cwd, localState);
 	const trustedProject = (ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">) => ownsCwd(ctx.cwd) && ctx.isProjectTrusted();
-	const agents = bindRemoteAgents(workspace, ownsCwd);
 	const site: WorkspaceSite = { platform: workspace.platform, paths: workspace.paths, cwd: () => workspace.root, label: workspace.label,
 		configProject: ctx => ownsCwd(ctx.cwd) ? workspace.configProject : undefined,
 		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting, bash: true, readEnvironment: workspace.shell.readEnvironment };
-	const prompt = workspacePrompt(site, agents.agentProject, {
+	const prompt = workspacePrompt(site, {
 		project, accepts: ctx => ownsCwd(ctx.cwd),
 		async loadInputs(prompt, ctx) {
 			const trusted = ctx.isProjectTrusted();
@@ -54,7 +53,7 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 		},
 	});
 	return {
-		...agents, prompt, project, site, gitRevision: workspace.gitRevision,
+		agentWorkspace: bindRemoteAgents(workspace, ownsCwd), prompt, project, site, gitRevision: workspace.gitRevision,
 		loadDefaults: projectToolDefaults(workspace, trustedProject),
 		mcp: workspace.mcp(trustedProject),
 		templates: () => new RemotePromptTemplates(workspace, ownsCwd),

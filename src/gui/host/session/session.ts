@@ -2,11 +2,14 @@ import { existsSync, statSync } from "node:fs";
 import type { SessionManager, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
+import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
 import { GuiHistory } from "../projection/history.ts";
 import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protocol/state.ts";
 import type { Attention } from "../../../harness/notification/attention.ts";
 import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
+import { localSessionStorageKey } from "../../../harness/storage/sdk-paths.ts";
+import { remoteSessionStorageKey } from "../../../harness/remote-workspaces/session-state/directory.ts";
 import { remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
 import { connectWorkspace, managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../workspace/location.ts";
@@ -17,7 +20,7 @@ type Listener = (event: GuiHostEvent) => void;
 type Resources =
 	| { state: "unloaded"; connectionError?: string }
 	| { state: "starting"; context: GuiExecutionContext; task: Promise<GuiExecution | undefined> }
-	| { state: "offline"; value: GuiOfflineHistory; payloads: GuiPayloads }
+	| { state: "offline"; value: GuiOfflineHistory; payloads: GuiPayloads; runs: GuiSubagentRuns }
 	| { state: "ready"; execution: GuiExecution }
 	| { state: "closing"; task: Promise<void> };
 
@@ -27,6 +30,7 @@ export class GuiSession {
 	readonly cwd: string;
 	readonly sdkCwd: string;
 	private readonly target: ReturnType<typeof remoteLocation>;
+	private readonly sessionStorageKey = () => this.target ? remoteSessionStorageKey(this.target) : localSessionStorageKey(this.sdkCwd);
 	readonly file: string;
 	private manager: SessionManager | undefined;
 	private resources: Resources = { state: "unloaded" };
@@ -135,7 +139,7 @@ export class GuiSession {
 		const payloads = new GuiPayloads();
 		const value = { ...new GuiHistory(payloads).project(manager), sessionId: this.id, leafId: manager.getLeafId(),
 			name: manager.getSessionName() ?? "未命名会话", connectionError };
-		this.resources = { state: "offline", value, payloads };
+		this.resources = { state: "offline", value, payloads, runs: new GuiSubagentRuns(this.sessionStorageKey, payloads) };
 		this.stamp = this.fileStamp();
 		this.manager = undefined;
 		for (const listener of this.listeners) listener({ type: "offlineHistory", value });
@@ -155,7 +159,7 @@ export class GuiSession {
 			this.showOffline(this.resources.connectionError);
 			return undefined;
 		}
-		const context = new GuiExecutionContext(this.id, (event) => {
+		const context = new GuiExecutionContext(this.id, this.sessionStorageKey, (event) => {
 			if (event.type === "notification") { this.attention(event.value); return; }
 			for (const listener of this.listeners) listener(event);
 		}, () => this.changed(), this.refreshHistory, () => this.submitted());

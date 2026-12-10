@@ -1,27 +1,40 @@
-export interface SubagentExecutionLease {
-	signal: AbortSignal;
-	dispose(): void;
-}
+/** 一个会话共享一条队列；等待中的调用可单独取消。 */
+export class SubagentSession {
+	private readonly lifetime = new AbortController();
+	private readonly waiting = new Set<() => void>();
+	private active = 0;
+	private limit = 0;
 
-/** 跟踪当前 session 的执行；shutdown 时统一取消，完成后立即释放引用。 */
-export class SubagentExecutionRegistry {
-	private readonly controllers = new Set<AbortController>();
-
-	start(externalSignal?: AbortSignal): SubagentExecutionLease {
-		const controller = new AbortController();
-		this.controllers.add(controller);
-		return {
-			signal: externalSignal === undefined
-				? controller.signal
-				: AbortSignal.any([externalSignal, controller.signal]),
-			dispose: () => {
-				this.controllers.delete(controller);
-			},
-		};
+	close(): void {
+		this.lifetime.abort(new DOMException("Subagent session shut down.", "AbortError"));
 	}
 
-	abortAll(reason: unknown = new DOMException("Subagent session shut down.", "AbortError")): void {
-		for (const controller of this.controllers) controller.abort(reason);
-		this.controllers.clear();
+	async run<T>(limit: number, external: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+		const signal = external ? AbortSignal.any([this.lifetime.signal, external]) : this.lifetime.signal;
+		signal.throwIfAborted();
+		this.limit = limit;
+		await new Promise<void>((resolve, reject) => {
+			const start = () => { signal.removeEventListener("abort", cancel); resolve(); };
+			const cancel = () => { this.waiting.delete(start); reject(signal.reason); };
+			signal.addEventListener("abort", cancel, { once: true });
+			this.waiting.add(start);
+			this.drain();
+		});
+		try {
+			signal.throwIfAborted();
+			return await work(signal);
+		} finally {
+			this.active--;
+			this.drain();
+		}
+	}
+
+	private drain(): void {
+		for (const start of this.waiting) {
+			if (this.active >= this.limit) break;
+			this.waiting.delete(start);
+			this.active++;
+			start();
+		}
 	}
 }

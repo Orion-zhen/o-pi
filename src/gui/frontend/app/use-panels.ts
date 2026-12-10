@@ -7,15 +7,24 @@ export type ViewPanel = GuiPanel | { kind: "usage"; value: "loading" };
 export function usePanels(sessionId: string | null) {
 	const [panel, setPanel] = useState<ViewPanel>();
 	const [sessionTab, setSessionTab] = useState<GuiSessionTab>("tree");
-	const [activeTab, setActiveTab] = useState<GuiSessionTab | "file">("tree");
+	const [child, setChild] = useState<{ id: string; agent: string; trigger: HTMLButtonElement; sessionId: string | null }>();
+	const [activeTab, setActiveTab] = useState<GuiSessionTab | "file" | "child">("tree");
 	const [sessionPanelOpen, setSessionPanelOpen] = useState(() => !isTouchInput());
-	const selectTab = useCallback((tab: GuiSessionTab | "file") => {
+	const selectTab = useCallback((tab: GuiSessionTab | "file" | "child") => {
 		setActiveTab(tab);
-		if (tab !== "file") setSessionTab(tab);
+		if (tab !== "file" && tab !== "child") setSessionTab(tab);
 	}, []);
+	const openSubagent = useCallback((id: string, agent: string, trigger: HTMLButtonElement) => {
+		setChild({ id, agent, trigger, sessionId }); setActiveTab("child"); setSessionPanelOpen(true);
+	}, [sessionId]);
+	const closeSubagent = () => {
+		setChild(undefined); setActiveTab(sessionTab);
+		requestAnimationFrame(() => child?.trigger.focus({ preventScroll: true }));
+	};
 	const closePanel = useCallback(() => setPanel(undefined), []);
 	useEffect(() => {
+		setChild(undefined);
 		setPanel((panel) => panel?.kind === "settings" ? panel : undefined);
 	}, [sessionId]);
-	return { panel, setPanel, closePanel, sessionTab, activeTab, selectTab, sessionPanelOpen, setSessionPanelOpen };
+	return { child: child?.sessionId === sessionId ? child : undefined, openSubagent, closeSubagent, panel, setPanel, closePanel, sessionTab, activeTab, selectTab, sessionPanelOpen, setSessionPanelOpen };
 }

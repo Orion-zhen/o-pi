@@ -2,7 +2,7 @@ import type { ModuleConfigId } from "../../../shared/config/modules.ts";
 
 export interface ConfigField {
 	path: string;
-	type?: "model" | "thinking" | "tools" | "profile" | "searchProviders" | "radio" | "millisecondsAsSeconds";
+	type?: "model" | "thinking" | "profile" | "searchProviders" | "radio" | "millisecondsAsSeconds";
 	enabledBy?: string;
 	optionLabels?: Record<string, string>;
 }
@@ -58,12 +58,10 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		] },
 	],
 	subagent: [
-		{ title: "默认配置", fields: [field("default_model", "model"), field("default_tools", "tools")] },
+		{ title: "默认配置", fields: [field("default_model", "model"), field("default_thinking_level")] },
 		{ title: "任务执行", fields: [
-			field("max_parallel_tasks"), field("max_concurrency"), field("timeout_seconds"),
-			field("retries"), field("retry_on_empty_output"), field("retry_on_timeout"),
+			field("max_concurrency"), field("timeout_seconds"),
 		] },
-		{ title: "项目子代理", fields: [field("allow_project_agents"), field("project_agents_override_user"), field("confirm_write_agents")] },
 	],
 	lsp: [{ title: "代码智能", fields: [
 		field("enabled"), field("diagnostics.enabled"),

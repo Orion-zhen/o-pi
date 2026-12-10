@@ -1,16 +1,15 @@
 # 子代理
 
-子代理为每次任务启动独立进程。定义选择隔离模式或 fork 模式，模型通过 `subagent` 调用，用户通过 `/run` 直接运行。
+子代理在独立进程中执行任务，不继承主会话历史。`subagent` 工具默认关闭，Vanilla 预设也不启用它。启用工具后，模型可以委派任务。任务需要对话中的信息时，在任务描述里提供。
 
 ## 定义
 
-用户定义位于 `~/.pi/agent/agents/*.md`。项目定义默认关闭，启用后读取当前目录向上最近的 `.pi/agents/*.md`。
+子代理预设只从 `~/.pi/agent/agents/*.md` 加载。
 
 ```markdown
 ---
 name: scout
 description: 查找实现位置和依赖关系
-fork: false
 tools: read, grep, find, ls
 ---
 定位相关文件、符号和调用关系，返回可核查的结果。
@@ -19,56 +18,30 @@ tools: read, grep, find, ls
 | 字段 | 含义 |
 | --- | --- |
 | `name`、`description` | 必填，主代理可见 |
-| `fork` | 严格布尔值，默认 false |
-| `model` | 隔离模式模型 |
-| `tools` | 隔离模式工具，逗号分隔，省略时使用只读默认工具 |
-| `timeout_seconds`、`retries` | 该代理的超时（秒）和重试次数覆盖 |
-| `auto_confirm` | 可信用户定义可跳过写能力确认 |
+| `model` | 子代理使用的模型 |
+| `tools` | 必填，工具名用逗号分隔。写 `tools:` 表示不启用任何工具 |
 
-主代理只接收名称和描述索引，正文用于子代理任务。
-
-## 两种模式
-
-| 项目 | 隔离 | fork |
-| --- | --- | --- |
-| 上下文 | 独立任务 | 主会话当前有效分支快照 |
-| 定义正文 | 系统角色 | 历史后的用户任务指令 |
-| 模型 | Agent 与配置选择 | 主会话当前模型和思考等级 |
-| 工具 | 配置与已注册工具的交集 | 主会话当前启用集合 |
-| 工作目录 | 工作区内的指定目录 | 主会话目录 |
-
-隔离模式过滤 subagent，fork 保留工具声明但在执行时拒绝递归。
-
-fork 会把主会话历史发送给当前模型，使用前确认该模型适合处理这些内容。
+主代理只接收名称和描述索引。指定预设时，定义正文作为子代理的系统角色指令。模型按定义中的 `model`、`default_model`、主会话模型的顺序选择。工具取该代理的配置与已注册工具的交集。交集为空时，子代理不启用任何工具，仍可执行纯文本任务。预设不能包含 `subagent`。
 
 ## 调用
 
+省略 `profile` 即可委派给通用子代理，无需配置预设。子代理像在任务目录新开的会话一样加载用户和项目指令。通用子代理使用委派时当前会话已启用的工具，排除 `subagent`。排除后没有工具时，子代理仍可执行纯文本任务。子代理设置 `default_model` 留空时，使用委派时主会话的当前模型。仅在聊天中提出的约束需写入 `task`。
+
 ```ts
-subagent({ tasks: [{ agent: "scout", task: "定位认证入口", cwd: "src" }] })
+subagent({ task: "列出认证入口，只返回文件和行号" })
+subagent({ task: "定位认证入口", profile: "scout", cwd: "src" })
 ```
 
-`tasks` 必须非空。任一任务含 `{previous}` 时按顺序执行，并将上一步结果传给下一步，否则按工作池并行调度。
+`cwd` 是工作区内的相对目录，默认为工作区根目录。每次调用只委派一个 `task` 并返回该任务的结果。多个独立任务可并行调用 `subagent`。
 
-```text
-/agents
-/run scout "检查认证" | reviewer "审查 {previous}"
-/subagent-config
-```
-
-`/agents` 展示模式、模型、目录和实际可用工具。`/run` 直接执行任务，结果卡片保存在界面历史中。
+`/agents` 展示预设的模型和实际可用工具。无可用工具时显示 `tools: (none)`。无效预设会跳过，并在此列出文件路径和原因。
 
 ## 配置
 
-默认文件见 [`subagent.jsonc`](../../../agent/defaults/subagent.jsonc)，用户文件为 `~/.pi/agent/configs/subagent.jsonc`。项目配置的查找规则见[配置分层](../runtime/configuration.md)。
+默认文件见 [`subagent.jsonc`](../../../agent/defaults/subagent.jsonc)，用户文件为 `~/.pi/agent/configs/subagent.jsonc`。
 
-项目层只接受：
+用户可通过 `default_thinking_level` 设置通用子代理和命名预设的默认思考等级。取值为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`。默认为 `null`，使用委派时主会话的当前思考等级。
 
-```text
-max_parallel_tasks, max_concurrency, timeout_seconds, retries,
-retry_delay_ms, retry_on_empty_output, retry_on_timeout,
-max_inline_output_tokens, max_handoff_tokens
-```
+`max_concurrency` 限制同一会话同时运行的子代理数，取值 1–128，默认为 8。超出上限的任务排队，不占用其他会话的名额。`timeout_seconds` 从子进程启动时计算，默认 1800 秒（30 分钟）。
 
-项目代理开关、同名覆盖、写入确认和工具默认值由用户层控制。默认 `max_parallel_tasks` 为 4，`max_concurrency` 为 1。
-
-执行、取消、重试和输出见[执行机制](execution.md)。
+执行、取消和输出见[执行机制](execution.md)。

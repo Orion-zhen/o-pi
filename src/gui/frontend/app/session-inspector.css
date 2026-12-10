@@ -21,7 +21,18 @@
 .session-tab-body .report-section-body { padding: var(--space-4); }
 @container (max-width: 20em) { .session-tab-body .report-metrics { grid-template-columns: minmax(0, 1fr); } }
 .session-tab-body .report-intro h2 { font-size: var(--text-heading); }
+.child-tab { overflow: hidden; padding: 0; }
+.subagent-reader { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.subagent-reader-bar { padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--divider); }
+.subagent-reader-bar button { color: var(--link); }
+.subagent-reader-bar button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.subagent-reader-bar h2 { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-ui); font-weight: 600; }
+@media (pointer: coarse) { .subagent-reader-bar button { min-block-size: var(--touch-target); min-inline-size: var(--touch-target); } }
+.subagent-reader-scroll { overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: var(--space-4); }
 @media (max-width: 64em) {
+	.chat-workspace > .main-panel { overflow: clip; transition: opacity var(--motion-duration-2) var(--motion-ease), visibility var(--motion-duration-2); }
+	.chat-workspace:has(.session-tabs[data-child-open="true"]) > .main-panel { opacity: 0; visibility: hidden; interactivity: inert; }
+	.chat-workspace:has(.session-tabs[data-child-open="true"]) > .session-sidebar { flex-basis: 100%; }
 	.chat-workspace { flex-direction: column; }
 	.session-sidebar { flex-basis: 40%; border-inline-start: 0; border-block-start: 1px solid var(--divider); }
 	.session-sidebar-header { padding-block: var(--space-2); }

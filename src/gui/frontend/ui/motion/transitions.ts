@@ -45,6 +45,13 @@ export const fade = {
 	transition: { duration: motionDuration[2], ease: motionEase },
 } as const;
 
+export const reveal = {
+	initial: { height: 0, opacity: 0 },
+	animate: { height: "auto", opacity: 1 },
+	exit: { height: 0, opacity: 0 },
+	transition: settle,
+} as const;
+
 // 高亮包含淡入、停留、淡出，总时长不吸附到档位。
 const highlightEnter = motionDuration[2];
 const highlightHold = 0.4;

@@ -63,6 +63,8 @@ beforeEach(async () => {
 		if (request.tools.some(tool => tool.function.name === "submit_review")) return reviewReply;
 		const lastUser = request.messages.findLastIndex((message) => message.role === "user");
 		const tools = request.messages.slice(lastUser + 1).filter((message) => message.role === "tool").length;
+		if (JSON.stringify(request.messages[lastUser]?.content)?.includes("委派文件写入任务"))
+			return tools ? { text: "委派完成" } : { tool: "subagent", args: { profile: "worker", task: "读取 input.txt 并写入 output.txt" } };
 		if (tools === 0) return firstTool;
 		if (tools === 1) return { tool: "write", args: { path: "output.txt", content: "GUI SDK result\n" } };
 		return { text: "GUI completed" };
@@ -152,7 +154,7 @@ describe("GUI 直接使用 SDK", () => {
 			expect.objectContaining({ id: "anthropic", apiKey: true, oauth: true }),
 		]));
 	});
-	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
+	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "subagent", "webfetch", "websearch", "write"];
 	const defaultTools = [process.platform === "win32" ? "powershell" : "bash", ...nonShellTools];
 	it.each([
 		{ defaults: undefined, expected: defaultTools },
@@ -264,21 +266,15 @@ describe("GUI 直接使用 SDK", () => {
 		expect(readSnapshot(host).history).toEqual(before.history);
 		expect(chatRequests).toEqual([]);
 	});
-	it("子代理可用状态随 profile 重载更新，选择器与实际声明一致", async () => {
+	it("没有命名预设时仍可启用通用委派，选择器与实际声明一致", async () => {
 		const subagent = () => readSnapshot(host).tools.find((tool) => tool.name === "subagent");
-		expect(subagent()).toMatchObject({ available: false, enabled: false });
-		const directory = path.join(temp.path, ".pi", "agent", "agents");
-		await mkdir(directory, { recursive: true });
-		const file = path.join(directory, "reviewer.md");
-		await writeFile(file, "---\nname: reviewer\ndescription: Review code\ntools: read\n---\nReview the requested file.\n");
-		await dispatchCurrent(host, { action: "reload" });
-		expect(subagent()).toMatchObject({ available: true });
+		expect(subagent()).toMatchObject({ available: true, enabled: false });
+		expect(readSnapshot(host).modelTools).not.toContain("subagent");
 		await dispatchCurrent(host, { action: "tool", name: "subagent", enabled: true });
 		expect(subagent()).toMatchObject({ available: true, enabled: true });
 		expect(readSnapshot(host).modelTools).toContain("subagent");
-		await rm(file);
-		await dispatchCurrent(host, { action: "reload" });
-		expect(subagent()).toMatchObject({ available: false, enabled: false });
+		await dispatchCurrent(host, { action: "toolPreset", preset: "vanilla" });
+		expect(subagent()).toMatchObject({ available: true, enabled: false });
 		expect(readSnapshot(host).modelTools).not.toContain("subagent");
 	});
 	it("虚拟模型保留选择，响应模型随路由变化并在重载后恢复", async () => {
@@ -668,6 +664,29 @@ describe("GUI 直接使用 SDK", () => {
 		expect(JSON.stringify(chatRequests.at(-1)?.messages)).toContain("Blocked by Approval Gate (AI review): 只要求预览，不应写入。");
 		await expect(readFile(path.join(cwd, "output.txt"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
+
+	it.each(["Allow once", "Deny", "abort"])("子代理启动不询问，内部写入等待父会话审批：%s", async choice => {
+		const dir = path.join(temp.path, ".pi", "agent");
+		await mkdir(path.join(dir, "agents"), { recursive: true });
+		await writeFile(path.join(dir, "agents", "worker.md"), "---\nname: worker\ndescription: 写入结果\ntools: read, write\n---\n执行任务。");
+		await writeFile(path.join(dir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
+		const output = path.join(cwd, "output.txt");
+		await dispatchCurrent(host, { action: "tool", name: "subagent", enabled: true });
+		const task = dispatchCurrent(host, prompt("委派文件写入任务"));
+		await expect.poll(() => readDialogs(host)[0], { timeout: 12000 }).toMatchObject({ kind: "toolApproval", approval: { tool: "write" } });
+		const [dialog] = readDialogs(host);
+		if (!dialog) throw new Error("缺少子代理写入审批");
+		await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
+		if (choice === "abort") await dispatchCurrent(host, { action: "abort" });
+		else await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: choice });
+		await task;
+		expect(readDialogs(host)).toEqual([]);
+		if (choice === "Allow once") expect(await readFile(output, "utf8")).toBe("GUI SDK result\n");
+		else {
+			await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
+			if (choice === "Deny") expect(chatRequests.some(req => JSON.stringify(req.messages).includes("User denied this tool call"))).toBe(true);
+		}
+	}, 20000);
 
 	it("评审模型只返回允许的文字时，仍须人工批准才写入", async () => {
 		reviewReply = { text: "允许写入。" };

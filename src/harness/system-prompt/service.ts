@@ -1,7 +1,7 @@
 import { hostSite, type WorkspaceSite } from "../workspace/site.ts";
 import { parseFrontmatter, type NormalizedBuildSystemPromptOptions as PromptOptions, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { loadAgentCatalog, localAgentProject, type AgentProject } from "../subagent/agents.ts";
-import { loadForkSystemPrompt } from "../subagent/session-context.ts";
+import { subagentChildMode } from "../subagent/constants.ts";
+import { discoverAgents } from "../subagent/agents.ts";
 import type { ProjectSkillIndex } from "../skill-context/types.ts";
 import { collectModelInvocableSkillIndex } from "../skill-context/loader.ts";
 import { formatInstruction } from "./project-context.ts";
@@ -14,7 +14,7 @@ export interface PromptWorkspace {
 
 type PromptContext = Pick<ExtensionContext, "cwd" | "isProjectTrusted">;
 
-export function workspacePrompt(site: WorkspaceSite, agentProject: (ctx: PromptContext) => AgentProject, resources: {
+export function workspacePrompt(site: WorkspaceSite, resources: {
 	accepts?(ctx: PromptContext): boolean;
 	project?: ProjectSkillIndex | undefined;
 	loadInputs?(options: PromptOptions, ctx: PromptContext): Promise<void>;
@@ -27,11 +27,11 @@ export function workspacePrompt(site: WorkspaceSite, agentProject: (ctx: PromptC
 			if (resources.loadInputs) {
 				options.contextFiles = [];
 				delete options.sections.project_context;
-				if (process.env.PI_SUBAGENT_FORK !== "1") await resources.loadInputs(options, ctx);
+				await resources.loadInputs(options, ctx);
 			}
 		} finally {
 			const files = options.contextFiles;
-			await prepareRuntimePrompt(options, agentProject(ctx), site.platform, resources.project, ctx);
+			await prepareRuntimePrompt(options, site.platform, resources.project, ctx);
 			if (options.forceSystemPrompt === undefined && files.length) {
 				options.sections.project_context = files.map(file => formatInstruction(file, options.cwd, site.platform)).join("\n\n");
 			}
@@ -39,15 +39,20 @@ export function workspacePrompt(site: WorkspaceSite, agentProject: (ctx: PromptC
 	} };
 }
 
-export const localPrompt = workspacePrompt(hostSite, localAgentProject);
+export const localPrompt = workspacePrompt(hostSite);
 
 type SkillIndex = Array<{ name: string; description: string }>;
 
 const ROLE = "<role>You are an agent working with the user toward their goals. You ALWAYS respond in user's language.</role>";
-const SKILL_POLICY = [
+const SUBAGENT_POLICY = formatRules([
+	"Define success. Assign each deliverable one owner, including yourself.",
+	"Request findings with concise evidence. Investigate only your own deliverables unless a specific gap or conflict could change a conclusion.",
+	"Once the evidence covers the request, synthesize and stop.",
+]);
+const SKILL_POLICY = formatRules([
 	"Load the narrowest skill matching the requested outcome, not incidental steps.",
 	"Resolve loaded-skill references under skill://<name>/ using file tools.",
-].map((rule) => `- ${rule}`).join("\n");
+]);
 
 /** 使用 Pi 的命名段落持久化提示词，避免每轮强制替换 leading prompt。 */
 function applyPromptSections(
@@ -60,6 +65,7 @@ function applyPromptSections(
 	const cwd = platform === "win32" ? options.cwd.replaceAll("\\", "/") : options.cwd;
 	const sections: Record<string, string> = { ...options.sections };
 	if (options.selectedTools.length) sections.tool_policy = formatToolPolicy(options);
+	if (options.selectedTools.includes("subagent") && !options.hiddenTools.includes("subagent")) sections.subagent_policy = SUBAGENT_POLICY;
 	if (options.selectedTools.includes("skill") && skills.length > 0) {
 		sections.skill_policy = SKILL_POLICY;
 		sections.skills = formatSkillIndex(skills);
@@ -94,14 +100,18 @@ function subagentRole(options: PromptOptions): string {
 }
 
 function formatToolPolicy(options: PromptOptions): string {
-	const rules = [
+	const tools = options.selectedTools.filter(name => !options.hiddenTools.includes(name));
+	return formatRules([
 		"Use the narrowest suitable tool.",
 		"Parallelize independent tool calls. Sequence dependent calls.",
 		"Retrieve again only if context is incomplete or stale.",
-		...options.selectedTools.filter(name => !options.hiddenTools.includes(name)).flatMap(name => options.toolGuidelines[name] ?? []),
+		...tools.flatMap(name => options.toolGuidelines[name] ?? []),
 		...options.promptGuidelines,
-	].map((rule) => rule.trim()).filter(Boolean);
-	return [...new Set(rules)].map((rule) => `- ${rule}`).join("\n");
+	]);
+}
+
+function formatRules(rules: string[]): string {
+	return [...new Set(rules.map(rule => rule.trim()).filter(Boolean))].map(rule => `- ${rule}`).join("\n");
 }
 
 function formatSkillIndex(skills: SkillIndex): string {
@@ -119,19 +129,12 @@ function formatLocalDate(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-async function prepareRuntimePrompt(options: PromptOptions, agentsProject: AgentProject, platform: NodeJS.Platform,
+async function prepareRuntimePrompt(options: PromptOptions, platform: NodeJS.Platform,
 	project: ProjectSkillIndex | undefined, ctx: PromptContext): Promise<void> {
-	if (process.env.PI_SUBAGENT_FORK === "1") {
-		const file = process.env.PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE;
-		if (!file) throw new Error("fork setup error: PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE is unavailable");
-		// fork 必须逐字继承父请求，不按子进程环境重建指令。
-		options.forceSystemPrompt = await loadForkSystemPrompt(file);
-		return;
-	}
-	if (process.env.PI_SUBAGENT_CHILD === "1") return applyPromptSections(options, subagentRole(options), [], platform);
+	if (subagentChildMode() === "preset") return applyPromptSections(options, subagentRole(options), [], platform);
 	const extraSections: Record<string, string> = {};
 	if (options.selectedTools.includes("subagent")) {
-		const { agents } = await loadAgentCatalog(agentsProject);
+		const { agents } = await discoverAgents();
 		if (agents.length > 0) extraSections.subagents = agents.map((agent) => `- ${agent.name}: ${agent.description}`).join("\n");
 	}
 	const skills = collectModelInvocableSkillIndex(options.skills, ctx, project);

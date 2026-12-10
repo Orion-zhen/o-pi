@@ -67,15 +67,15 @@ it("拒绝旧版本覆盖，允许读取损坏配置后修复", async () => {
 	expect(await readFile(file, "utf8")).toBe("{}");
 });
 
-it.each(["", "{", '{"max_parallel_tasks":0}'])("拒绝非法配置 %s", async (content) => {
+it.each(["", "{", '{"max_concurrency":0}'])("拒绝非法配置 %s", async (content) => {
 	await expect(host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content }, null)).rejects.toThrow();
 	expect((await host.query({ query: "moduleConfig", id: "subagent" }, null)).content).toBeNull();
 });
 
 it("重置字段只删除覆盖，不写入默认值", async () => {
-	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content: '{"max_parallel_tasks":4}' }, null);
-	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: '{"max_parallel_tasks":4}', content: '{}' }, null);
+	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: "", content: '{"max_concurrency":4}' }, null);
+	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: '{"max_concurrency":4}', content: '{}' }, null);
 	const config = await host.query({ query: "moduleConfig", id: "subagent" }, null);
 	expect(config.content).toBe('{}');
-	expect(parse(config.defaults)).toHaveProperty("max_parallel_tasks", 4);
+	expect(parse(config.defaults)).toHaveProperty("max_concurrency", 8);
 });

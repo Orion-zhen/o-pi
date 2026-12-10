@@ -62,7 +62,7 @@ test.describe("codemode", () => {
 		await counter.click();
 		const panel = page.getByRole("dialog");
 		await expect(panel.getByRole("checkbox", { name: "tool_search", exact: true })).toHaveCount(0);
-		await expect(panel.getByRole("checkbox", { name: "subagent", exact: true })).toBeDisabled();
+		await expect(panel.getByRole("checkbox", { name: "subagent", exact: true })).toBeEnabled();
 		for (const name of ["script_probe", "deferred_probe"]) {
 			const checkbox = panel.getByRole("checkbox", { name, exact: true });
 			await expect(checkbox).toBeChecked();

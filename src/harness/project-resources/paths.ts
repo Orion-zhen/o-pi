@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { lstat, stat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
 
 /** 从工作目录到文件系统根，按就近顺序遍历。 */
@@ -40,19 +40,6 @@ export async function projectResourceDirs(root: string) {
 		prompts: [path.join(root, ".pi/prompts"), ...ancestors.map(dir => path.join(dir, ".agents/prompts"))],
 	};
 }
-
-export async function findAncestorDirectory(cwd: string, directory: string): Promise<string | undefined> {
-	for (const dir of ancestorDirectories(cwd)) {
-		const candidate = path.join(dir, directory);
-		try {
-			if ((await stat(candidate)).isDirectory()) return candidate;
-		} catch (error) {
-			if (!isNativeError(error, "not-found") && !isNativeError(error, "not-directory")) throw error;
-		}
-	}
-}
-
-export const projectAgentsDir = ".pi/agents";
 
 export function safeRealpath(filePath: string): string | undefined {
 	try {

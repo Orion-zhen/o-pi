@@ -7,7 +7,7 @@ import { sameToolActivity, type ToolActivity } from "../tools/activity.ts";
 type BoundaryMessage = Exclude<GuiStandaloneMessage, { role: "custom" }>
 	| (Extract<GuiStandaloneMessage, { role: "custom" }> & { customType: typeof SKILL_CONTEXT_MESSAGE });
 
-export function isTranscriptBoundary(message: GuiMessage): message is BoundaryMessage {
+export function isReplyBoundary(message: GuiMessage): message is BoundaryMessage {
 	return message.role === "user" || message.role === "bashExecution" || message.role === "compactionSummary" || message.role === "branchSummary"
 		|| message.role === "custom" && message.customType === SKILL_CONTEXT_MESSAGE && message.display !== false;
 }

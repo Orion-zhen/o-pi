@@ -1,8 +1,8 @@
 import path from "node:path";
 import os from "node:os";
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { getAgentDir, getSessionsDir, getDebugLogPath } from "../../../harness/storage/sdk-paths.ts";
-import { shellOutputDirectory, exportDirectoryPrefix, forkDirectoryPrefix, resourceCacheDirectory, telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../harness/storage/paths.ts";
+import { shellOutputDirectory, exportDirectoryPrefix, resourceCacheDirectory, subagentRunsDirectory, telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../harness/storage/paths.ts";
 import type { StorageSourceId } from "../../shared/storage.ts";
 import { historyRoot, remoteHistoryRoots } from "../workspace/location.ts";
 import { readSessionIndex } from "../catalog/session-index.ts";
@@ -25,13 +25,24 @@ export function storageSources(): StorageSource[] {
 	const resources = resourceCacheDirectory();
 	const shell = shellOutputDirectory();
 	const temporary = os.tmpdir();
-	const prefixes = [forkDirectoryPrefix(), exportDirectoryPrefix()];
+	const exportPrefix = path.basename(exportDirectoryPrefix());
 	const agent = getAgentDir();
+	const subagents = subagentRunsDirectory(agent);
 	return [
 		{
 			id: "sessions", title: "会话历史",
 			paths: [getSessionsDir(), ...remoteHistoryRoots()], async candidates() {
 				return (await readSessionIndex()).sessions.map((entry) => candidate(historyRoot(path.dirname(entry.path)), entry.path, entry.title));
+			},
+		},
+		{
+			id: "subagent-runs", title: "子代理运行会话", paths: [subagents],
+			async candidates() {
+				try {
+					const entries = await readdir(subagents, { recursive: true, withFileTypes: true });
+					return entries.filter(entry => entry.isFile() && entry.name.endsWith(".jsonl"))
+						.map(entry => candidate(subagents, path.join(entry.parentPath, entry.name)));
+				} catch (error) { if (missingStorage(error)) return []; throw error; }
 			},
 		},
 		{
@@ -52,7 +63,7 @@ export function storageSources(): StorageSource[] {
 		},
 		{
 			id: "temporary", title: "工具输出与临时文件",
-			paths: [...new Set([shell, temporary, ...prefixes.map((prefix) => path.dirname(prefix))])],
+			paths: [shell, temporary],
 			async candidates() {
 				const result: StorageCandidate[] = [];
 				for (const directory of await storageChildren(shell, () => true)) {
@@ -60,9 +71,8 @@ export function storageSources(): StorageSource[] {
 					catch (error) { if (missingStorage(error)) continue; throw error; }
 					for (const file of await storageChildren(directory, (name) => name.endsWith(".log"))) result.push(candidate(shell, file));
 				}
-				for (const prefix of prefixes) result.push(...await children(path.dirname(prefix), (name) => name.startsWith(path.basename(prefix))));
 				// SDK 暂未提供输出文件的枚举接口，只识别其生成的随机文件名。
-				result.push(...await children(temporary, (name) => /^pi-(?:bash-[a-f\d]{16}\.log|codemode-[a-f\d]{16}\.txt|mcp-[a-f\d]{16}(?:\.[\w-]+)?|clipboard-[a-f\d-]{36}\.[\w]+)$/u.test(name)));
+				result.push(...await children(temporary, (name) => name.startsWith(exportPrefix) || /^pi-(?:bash-[a-f\d]{16}\.log|codemode-[a-f\d]{16}\.txt|mcp-[a-f\d]{16}(?:\.[\w-]+)?|clipboard-[a-f\d-]{36}\.[\w]+)$/u.test(name)));
 				return result;
 			},
 		},

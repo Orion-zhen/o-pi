@@ -119,15 +119,37 @@ describe("工具语义呈现", () => {
 		expect(completed).toContain('aria-expanded="false"');
 	});
 
-	it("子代理保持自动展开模式，切回已完成任务时自动收起", () => {
-		const memory = new DisclosureMemory();
-		const tool: ToolActivity = { id: "subagent-1", name: "subagent", args: { task: "检查项目" }, state: "running", output: undefined };
-		const running = parseHTML(renderWithMemory(createElement(ToolActivityView, { tool }), memory)).document;
-		expect(running.querySelector(".activity-summary")?.getAttribute("aria-expanded")).toBe("true");
-		const completed = parseHTML(renderWithMemory(createElement(ToolActivityView, {
-			tool: { ...tool, state: "completed", output: { preview: projectToolOutput("subagent", { content: [{ type: "text", text: "检查完成" }] }) } },
-		}), memory)).document;
-		expect(completed.querySelector(".activity-summary")?.getAttribute("aria-expanded")).toBe("false");
+	it("子代理卡片在运行时不显示当前工具，结束后显示结果摘要", () => {
+		const task = { profile: "scout", task: "检查项目" };
+		const base = { agent: task.profile, task: task.task, runId: "subagent-1", warnings: [], durationMs: 10, sessionFile: "child.jsonl" };
+		function card(state: "running" | "completed", details: unknown) {
+			const tool = { id: base.runId, name: "subagent", args: task, state, output: { preview: projectToolOutput("subagent", { content: [], details }) } };
+			return parseHTML(renderWithMemory(createElement(ToolActivityView, { tool }))).document;
+		}
+		const running = card("running", { ...base, status: "running", currentTool: "read a.ts" });
+		const runningCard = running.querySelector(".subagent-task[data-state=running]")?.textContent;
+		expect(runningCard).toContain(task.task);
+		expect(runningCard).not.toContain("a.ts");
+		const completed = card("completed", { ...base, status: "completed", exitCode: 0, output: "检查完成" });
+		expect(completed.querySelector(".subagent-task[data-state=completed] .subagent-current")?.textContent).toBe("检查完成");
+	});
+
+	it.each([
+		["subagent aborted", "stopped", "1 次工具调用"],
+		["subagent timed out", "failed", "1 次工具调用 · 1 次失败"],
+	] as const)("子任务中断时卡片保留部分输出，回复统计区分取消和失败：%s", (error, state, counts) => {
+		const args = { profile: "scout", task: "检查项目" };
+		const call = { type: "toolCall", name: "subagent", id: "delegate", arguments: args } as const;
+		const details = { agent: args.profile, task: args.task, runId: "child", sessionFile: "child.jsonl", warnings: [], durationMs: 1500,
+			status: "completed", exitCode: 1, error, output: "已检查入口文件" };
+		const [reply] = transcriptReplies(source({ messages: [assistant([call]), { role: "toolResult", toolCallId: call.id,
+			toolName: call.name, isError: true, timestamp: 101, content: [{ type: "text", text: error }], details }] }), new Set());
+		if (reply?.kind !== "reply" || reply.items[0]?.kind !== "tool") throw new Error("缺少子代理调用");
+		const doc = parseHTML(renderWithMemory(createElement(ToolActivityView, { tool: reply.items[0].tool }))).document;
+		expect(doc.querySelector(".subagent-task")?.getAttribute("data-state")).toBe(state);
+		expect(doc.querySelector(".subagent-error")?.textContent).toBe(error);
+		expect(doc.querySelector(".subagent-current")?.textContent).toBe(details.output);
+		expect(reply.process.counts).toBe(counts);
 	});
 
 	it.each(["bash", "powershell"])("%s 卡片按命令语言高亮，显示退出码并保留纯文本日志", (name) => {

@@ -2,7 +2,6 @@ import type { ToolSelectorOptions } from "../tool-defaults/types.ts";
 import { ToolSelectionController } from "../tool-defaults/controller.ts";
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { loadAgentCatalog, type AgentProject } from "../subagent/agents.ts";
 import { createSessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
 import type { LoadToolDefaults } from "../tool-defaults/source.ts";
 
@@ -18,11 +17,10 @@ export interface ToolSelectorPresentation {
 }
 
 /** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
-export function createToolsExtension({ loadTui, gui, bindController, loadDefaults, platform, agentProject, startup }: ToolSelectorPresentation & {
+export function createToolsExtension({ loadTui, gui, bindController, loadDefaults, platform, startup }: ToolSelectorPresentation & {
 	startup: ToolStartupOptions;
 	loadDefaults: LoadToolDefaults;
 	platform: NodeJS.Platform;
-	agentProject(ctx: ExtensionContext): AgentProject;
 }): (pi: ExtensionAPI) => void {
 	const bindSelection = createSessionToolSelection(startup, loadDefaults,
 		ctx => canPresent(ctx, gui) || ctx.mode === "tui" && loadTui !== undefined);
@@ -30,11 +28,7 @@ export function createToolsExtension({ loadTui, gui, bindController, loadDefault
 		const controller = new ToolSelectionController(pi, platform);
 		bindController?.(controller);
 
-		bindSelection(pi, async (ctx, selection, defaults) => {
-			const hasSubagent = pi.getAllTools().some(tool => tool.name === "subagent");
-			const subagentAvailable = hasSubagent && (await loadAgentCatalog(agentProject(ctx))).agents.length > 0;
-			controller.refresh(subagentAvailable, selection, ctx.sessionManager, defaults);
-		});
+		bindSelection(pi, (ctx, selection, defaults) => controller.refresh(selection, ctx.sessionManager, defaults));
 
 		pi.registerCommand("tools", {
 			description: "Enable/disable tools",

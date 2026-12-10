@@ -13,7 +13,6 @@ function allowedSelection(names: readonly string[], editable: readonly ToolSelec
 
 export class ToolSelectionController {
 	private defaults: ToolDefaults | undefined;
-	private subagentAvailable = false;
 	private session: ExtensionContext["sessionManager"] | undefined;
 
 	constructor(private readonly pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools">, private readonly platform: NodeJS.Platform) {}
@@ -29,17 +28,15 @@ export class ToolSelectionController {
 		return tools.filter(tool => tool.exposure !== "hidden").map((tool): ToolSelectionItem => {
 			const { name, description, exposure } = tool;
 			const available = name === "tool_search" ? searchAvailable
-				: name === "subagent" ? this.subagentAvailable
 				: name === "powershell" ? workspaceShells(this.platform).includes("powershell") : canDeclareTool(tool);
 			return available ? { name, description, exposure, available: true, enabled: active.has(name) }
 				: { name, description, exposure, available: false, enabled: false };
 		});
 	}
 
-	refresh(subagentAvailable: boolean, initialTools: readonly string[], session: ExtensionContext["sessionManager"], defaults: ToolDefaults): void {
+	refresh(initialTools: readonly string[], session: ExtensionContext["sessionManager"], defaults: ToolDefaults): void {
 		this.defaults = defaults;
 		this.session = session;
-		this.subagentAvailable = subagentAvailable;
 		const current = this.pi.getActiveTools();
 		const editable = this.editableTools(current);
 		this.commit(current, allowedSelection(initialTools, editable));

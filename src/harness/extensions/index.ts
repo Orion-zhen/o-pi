@@ -17,7 +17,8 @@ import oPet from "./o-pet.ts";
 import modelServices from "./model-services.ts";
 import prune from "./prune.ts";
 import stats, { type StatsPresenter } from "./stats.ts";
-import { createSubagentExtension, type SubagentExtensionOptions } from "./subagent.ts";
+import type { ObserveSubagent } from "../subagent/types.ts";
+import { createSubagentExtension } from "./subagent.ts";
 import systemPrompt, { type SystemPresenter } from "./system-prompt.ts";
 import telemetry from "./telemetry.ts";
 import thinkingPreferences from "./thinking-preferences.ts";
@@ -39,7 +40,7 @@ interface HarnessOptions extends ExtensionProfile {
 	approvalStore?: SessionApprovalStore;
 	statsPresenter?: StatsPresenter;
 	systemPresenter?: SystemPresenter;
-	subagent?: SubagentExtensionOptions;
+	observeSubagent?: ObserveSubagent;
 	telemetry?: (pi: ExtensionAPI, service: TelemetryService) => void;
 }
 
@@ -55,11 +56,11 @@ export function createHarnessExtensions({ startup = {}, workspace = localSession
 		{ name: WORKSPACE_TOOLS, factory(pi) {
 			const service = registerTelemetry(pi, workspace);
 			registerWorkspaceTools(pi, workspace.bind(pi), service, bindings.approvalPresenter, bindings.approvalStore);
-			createSubagentExtension(workspace, bindings.subagent)(pi, service);
+			createSubagentExtension(workspace, bindings.observeSubagent, bindings.approvalPresenter)(pi, service);
 			(bindings.telemetry ?? telemetry)(pi, service);
 			webTools(pi, service);
 		} },
-		{ name: "cmd-slash-tools", factory: createToolsExtension({ ...bindings.tools, startup, loadDefaults: workspace.loadDefaults, platform: workspace.site.platform, agentProject: workspace.agentProject }) },
+		{ name: "cmd-slash-tools", factory: createToolsExtension({ ...bindings.tools, startup, loadDefaults: workspace.loadDefaults, platform: workspace.site.platform }) },
 		{ name: "codex-speed", factory: codexSpeed },
 		{ name: "discord-presence", factory: pi => discordPresence(pi, workspace.site) },
 		{ name: "o-pet", factory: oPet },

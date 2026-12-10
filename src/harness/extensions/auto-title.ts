@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, InputEvent } from "@earendil-works/pi-coding-agent";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "../auto-title/config.ts";
 import { recordModelUsage } from "../stats/background-usage.ts";
+import { subagentChildMode } from "../subagent/constants.ts";
 import { generateTitle } from "../auto-title/generate.ts";
 
 export type AutoTitleState = "generating" | "complete" | undefined;
@@ -58,7 +59,7 @@ export default function autoTitle(pi: ExtensionAPI, options: {
 		options.bind?.(undefined);
 		options.changed?.(undefined);
 		eligible = undefined;
-		if (process.env.PI_SUBAGENT_CHILD === "1") return;
+		if (subagentChildMode()) return;
 		const config = await loadAutoTitleConfig();
 		if (config.enabled && pi.getSessionName() === undefined
 			&& !ctx.sessionManager.getEntries().some((entry) => entry.type === "message" && entry.message.role === "user")) eligible = config;

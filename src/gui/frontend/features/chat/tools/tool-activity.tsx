@@ -1,4 +1,6 @@
 import { memo } from "react";
+import { AnimatePresence } from "motion/react";
+import { Reveal } from "@/ui/motion/animated.tsx";
 import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
 import { Collapsible, CollapsibleContent } from "@/ui/collapsible.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
@@ -9,23 +11,40 @@ import { ToolBody } from "./tool-body.tsx";
 import { ParameterValue } from "./tool-parameters.tsx";
 import { sameToolActivity, type ToolActivity as Activity } from "./activity.ts";
 import { toolTarget } from "./tool-target.ts";
+import { SubagentProgress } from "./subagent-progress.tsx";
+import { useToolOutput } from "./use-tool-output.ts";
+import type { GuiToolResult } from "../../../../shared/messages/types.ts";
+import { pretty } from "@/ui/content/format.ts";
 import { SkillCard } from "../messages/skill-card.tsx";
 
 export const ToolActivity = memo(function ToolActivity({ tool }: { tool: Activity }) {
+	const output = tool.output?.preview;
+	if (output?.view === "subagent" || tool.name === "subagent" && !output) return <>
+		<SubagentProgress {...(output ? { details: output.details } : { state: tool.state, args: tool.args })} />
+		<AnimatePresence initial={false}>{output && tool.output?.fullId && <Reveal>
+			<Disclosure className="tool-raw" summary="完整卡片详情" lazy><FullCardDetails id={tool.output.fullId} preview={output} /></Disclosure>
+		</Reveal>}</AnimatePresence>
+	</>;
 	return tool.name === "codemode" ? <CodemodeActivity tool={tool} /> : <StandardToolActivity tool={tool} />;
 }, (before, after) => sameToolActivity(before.tool, after.tool));
 
+function FullCardDetails({ id, preview }: { id: string; preview: GuiToolResult }) {
+	const result = useToolOutput(id, preview);
+	return <AnimatePresence initial={false}>{result.state === "pending"
+		? <Reveal key={result.error ? "error" : "loading"} role={result.error ? "alert" : "status"}>{result.error || "正在读取卡片详情…"}</Reveal>
+		: <Reveal key="details"><pre>{pretty(result.value.details)}</pre></Reveal>}</AnimatePresence>;
+}
+
 function StandardToolActivity({ tool }: { tool: Activity }) {
-	const [expanded, setExpanded] = useDisclosureMemory(`tool:${tool.id}`, null);
+	const [open, setOpen] = useDisclosureMemory(`tool:${tool.id}`, false);
 	const output = tool.output?.preview;
 	if (tool.name === "skill") return <SkillCard id={tool.id} name={output?.view === "skill" ? output.details.name : toolTarget(tool.name, tool.args)}
 		loadedBy="agent" state={tool.state} preview={output} fullId={tool.output?.fullId} />;
-	const open = expanded ?? (tool.name === "subagent" && tool.state === "running");
 	const active = tool.state === "running" || tool.state === "preparing";
 	const error = tool.state === "failed" ? errorSummary(tool) : "";
 	return (
 		<section className="tool-activity" data-state={tool.state}>
-			<Collapsible open={open} onOpenChange={setExpanded}>
+			<Collapsible open={open} onOpenChange={setOpen}>
 			<ToolSummary tool={tool} open={open} />
 			<ActivityError>{error}</ActivityError>
 			{tool.nestedCalls && <Disclosure className="tool-nested" summary={`${tool.nestedCalls.calls.length} 次嵌套调用`} lazy>
@@ -40,7 +59,7 @@ function StandardToolActivity({ tool }: { tool: Activity }) {
 				})}
 				{!active && !tool.nestedCalls.complete && <p className="tool-note">嵌套记录不完整，部分参数、调用或完成状态未保留。</p>}
 			</Disclosure>}
-			<CollapsibleContent lazy={tool.name !== "subagent"}><ToolBody tool={tool} /></CollapsibleContent>
+			<CollapsibleContent lazy><ToolBody tool={tool} /></CollapsibleContent>
 			</Collapsible>
 		</section>
 	);

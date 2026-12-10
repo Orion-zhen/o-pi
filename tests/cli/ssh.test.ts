@@ -352,36 +352,28 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			expect(request).not.toContain("/host-only/sdk-output.log");
 		} finally { await model.close(); }
 	}, 25000);
-	it.each([false, true])("子代理读取远端项目并将结果写回项目，fork=%s", async fork => {
+	it("子代理读取远端任务目录并将正文返回主会话", async () => {
 		const { root, dir } = server;
 		const profile = await mkdtemp(path.join(dir, "agent-"));
 		const repo = await mkdtemp(path.join(root, "project-"));
-		await mkdir(path.join(repo, ".pi/agents"), { recursive: true });
+		await mkdir(path.join(profile, "agents"));
 		await mkdir(path.join(repo, "src"));
-		const cwd = fork ? repo : path.join(repo, "src");
+		const cwd = path.join(repo, "src");
 		await writeFile(path.join(cwd, "where.txt"), "child remote marker");
 		await writeFile(path.join(dir, "ssh-home-marker"), `ssh-home:${dir}:end\n`);
-		await writeFile(path.join(repo, ".pi/agents/probe.md"), `---\nname: probe\ndescription: Inspect workspace\ntools: bash\nfork: ${fork}\n---\nReport the file contents.`);
+		await writeFile(path.join(profile, "agents", "probe.md"), `---\nname: probe\ndescription: Inspect workspace\ntools: bash\n---\nReport the file contents.`);
 		const model = await startModelServer(request => {
 			const message = JSON.stringify(request.messages.findLast(m => m.role === "user"));
 			if (message?.includes("check child workspace")) return request.messages.at(-1)?.role === "tool"
 				? { text: JSON.stringify(request.messages.at(-1)?.content) } : { tool: "bash", args: { command: "cat ~/ssh-home-marker where.txt" } };
 			return request.messages.at(-1)?.role === "tool" ? { text: "finished" }
-				: { tool: "subagent", args: { tasks: [{ agent: "probe", task: "check child workspace", cwd: "src" }] } };
+				: { tool: "subagent", args: { profile: "probe", task: "check child workspace", cwd: "src" } };
 		});
 		try {
 			await setupCli(profile, model.url);
-			await mkdir(path.join(profile, "configs"));
-			await writeFile(path.join(profile, "configs/subagent.jsonc"), JSON.stringify({ allow_project_agents: true, confirm_write_agents: false }));
 			await runCli(profile, dir, ["--ssh", `fixture:${repo}`, "--tools", "subagent,bash", "-p", "Delegate the task"]);
 			expect(JSON.stringify(model.requests[0]?.messages)).toContain("probe: Inspect workspace");
-			expect(JSON.stringify(model.requests.at(-1)?.messages)).toContain("child remote marker");
-			const runs = path.join(repo, ".pi/subagents/runs");
-			const [run] = await readdir(runs);
-			if (!run) throw new Error("Missing subagent run");
-			const outputFile = path.join(runs, run, "probe-1.md");
-			const result = await readFile(outputFile, "utf8");
-			expect(JSON.parse(await readFile(path.join(runs, run, "probe-1.json"), "utf8"))).toMatchObject({ outputFile, output: result, cwd });
+			const result = JSON.stringify(model.requests.at(-1)?.messages.at(-1)?.content);
 			expect(result).toContain("child remote marker");
 			expect(result).toContain(`ssh-home:${dir}:end`);
 		} finally { await model.close(); }
@@ -459,7 +451,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			expect(commands.some(c => c.name === "mcp")).toBe(hasExtensions && !flags.includes("--no-mcp"));
 			expect(commands.some(c => c.name === "project-check")).toBe(hasExtensions && flags.includes("--approve") && !flags.includes("--no-prompt-templates"));
 			const discoverSkills = !flags.includes("--no-skills"), hasSkills = discoverSkills || flags.includes("--skill");
-			for (const name of ["system", "stats", "tools", "telemetry", "agents", "run", "local-marker"]) expect(commands.some(c => c.name === name), name).toBe(hasExtensions);
+			for (const name of ["system", "stats", "tools", "telemetry", "agents", "local-marker"]) expect(commands.some(c => c.name === name), name).toBe(hasExtensions);
 			expect(commands.some(c => c.name === "skill")).toBe(true);
 			expect(commands.some(c => c.name === "skill:review")).toBe(hasSkills);
 			const trustedSkills = flags.includes("--approve") && discoverSkills;

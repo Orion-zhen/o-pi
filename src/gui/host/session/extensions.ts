@@ -5,6 +5,7 @@ import { createHarnessExtensions } from "../../../harness/extensions/index.ts";
 import { registerAttention } from "../../../harness/notification/attention.ts";
 import { collectContextStats } from "../../../harness/extensions/stats.ts";
 import usage from "../../../harness/extensions/usage.ts";
+import type { ObserveSubagent } from "../../../harness/subagent/types.ts";
 import type { UsageService } from "../../../harness/usage/service.ts";
 import { createLiveTelemetryReport } from "../../../harness/telemetry/report/live.ts";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
@@ -30,12 +31,12 @@ export interface GuiExtensionBindings {
 	bindMcp(tools: GuiMcpTools | null): void;
 	bindModelServices(config: ModelsConfig | undefined): void;
 	toolsChanged(): void;
-	commandSignal(): AbortSignal;
+	observeSubagent: ObserveSubagent;
 	reports: GuiReports;
 	usageService: UsageService;
 }
 
-export function createGuiExtensions({ workspace = localSession({ sharedLsp: true }), dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, commandSignal, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
+export function createGuiExtensions({ workspace = localSession({ sharedLsp: true }), dialogs, emit, bindTools, bindMcp, bindModelServices, toolsChanged, observeSubagent, reports, usageService, approvalStore, signal, titleGenerationChanged, bindAutoTitle }: GuiExtensionBindings): InlineExtension[] {
 	const extensions = createHarnessExtensions({
 		workspace,
 		factories: {
@@ -64,11 +65,7 @@ export function createGuiExtensions({ workspace = localSession({ sharedLsp: true
 		approvalPresenter: { mode: "gui", show: (_ui, ...args) => dialogs.approve(...args) },
 		approvalStore,
 		systemPresenter: { mode: "gui", show: async (_ctx, text) => emit({ type: "panel", panel: { kind: "system", text } }) },
-		subagent: { presentation: {
-			signal: commandSignal,
-			onProgress: ({ result }) => emit({ type: "panel", panel: { kind: "subagents", details: result.details } }),
-			present: (result) => emit({ type: "panel", panel: { kind: "subagents", details: result.details } }),
-		} },
+		observeSubagent,
 		telemetry(pi, service) {
 			pi.registerCommand("telemetry", {
 				description: "Show telemetry of current session.",

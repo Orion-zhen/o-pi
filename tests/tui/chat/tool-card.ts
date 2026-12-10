@@ -12,7 +12,7 @@ export function toolCard(name: string, args: unknown, { cwd = process.cwd(), pre
 	let renderer: ToolRenderers | undefined;
 	registerToolRenderers({
 		registerToolRenderer(resolve) { renderer = resolve(name, () => withBuiltInRenderers(name, undefined)); },
-		registerMessageRenderer() {}, registerEntryRenderer() {},
+		registerMessageRenderer() {},
 	}, previewLocal);
 	if (!renderer) throw new Error(`No renderer for ${name}`);
 	const ui = new TuiMainScreen(new ProcessTerminal());

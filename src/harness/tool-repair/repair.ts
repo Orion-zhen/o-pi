@@ -9,7 +9,7 @@ export type ToolArguments<T extends TObject> = Parameters<ToolDefinition<T>["exe
 
 export interface RepairOptions {
 	singleStringField?: string;
-	shape?: "filePath" | "write" | "edit" | "search" | "tasks";
+	shape?: "filePath" | "write" | "edit" | "search" | "task";
 }
 
 interface Prepared {
@@ -56,10 +56,8 @@ function repairFields(args: Args, shape: RepairOptions["shape"], operations: Rep
 		case "search":
 			repairArrayField(args, "path", operations);
 			return repairSearchPath(args, operations);
-		case "tasks":
-			repairArrayField(args, "tasks", operations);
-			if (!Array.isArray(args.tasks)) return;
-			for (const task of args.tasks) if (isObject(task)) repairPath(task, "cwd", operations);
+		case "task":
+			repairPath(args, "cwd", operations);
 			return;
 		case "write":
 			rename(args, "text", "content", "root_alias", operations);
@@ -105,7 +103,7 @@ function repairPath(args: Args, key: string, operations: RepairOperation[]): voi
 	operations.push("strip_path_prefix");
 }
 
-function repairArrayField(args: Args, key: "path" | "tasks" | "edits", operations: RepairOperation[]): void {
+function repairArrayField(args: Args, key: "path" | "edits", operations: RepairOperation[]): void {
 	const value = args[key];
 	if (typeof value === "string" && value.trimStart().startsWith("[")) {
 		try { args[key] = JSON.parse(value) as unknown; } catch { return; }

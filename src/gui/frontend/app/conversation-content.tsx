@@ -4,6 +4,7 @@ import { AnimatePresence } from "motion/react";
 import type { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { BashExecution } from "@/features/chat/messages/message.tsx";
+import { OpenSubagent } from "@/features/chat/tools/subagent-progress.tsx";
 import { MessageActionsProvider } from "@/features/chat/messages/message-footer.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -61,7 +62,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 	const noticeTail = count + (snapshot?.streamingMessage ? 1 : 0);
 	const clearNoticeGroup = useCallback((ids: string[]) => { void send({ action: "clearNotices", ids }).catch(setError); }, [send, setError]);
 	const inlineNotices = !located.preview && count > 0;
-	return <GuiQueryContext value={session.query}>
+	return <OpenSubagent value={panels.openSubagent}><GuiQueryContext value={session.query}>
 		<AnimatePresence initial={false} mode="wait" presenceAffectsLayout={false}>
 			{snapshot && showWelcome && <Fade key={`welcome-${snapshot.sessionId}`} initial={false} className="welcome">
 				<WelcomeSurface {...startup}><Welcome snapshot={snapshot} editor={editor} canSubmit={navigation.canSubmit} setPanel={panels.setPanel} /></WelcomeSurface>
@@ -79,5 +80,5 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 		{snapshot && !located.preview && snapshot.bashCommand !== null && <BashExecution command={snapshot.bashCommand} output={snapshot.bashOutput} />}
 		<AnimatePresence initial={false}>{!inlineNotices && noticeGroups.map((group) =>
 			<NoticeGroupView key={group.anchor} group={group} live={group.anchor >= noticeTail} clear={clearNoticeGroup} />)}</AnimatePresence>
-	</GuiQueryContext>;
+	</GuiQueryContext></OpenSubagent>;
 }

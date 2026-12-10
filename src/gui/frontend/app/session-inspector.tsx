@@ -1,6 +1,8 @@
+import { SubagentTranscript } from "./subagent-transcript.tsx";
 import { useId, useRef } from "react";
 import { Tabs } from "radix-ui";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { fade } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
@@ -20,9 +22,16 @@ const tabs: { id: GuiSessionTab; title: string }[] = [
 	{ id: "tree", title: "会话树" }, { id: "stats", title: "会话统计" }, { id: "telemetry", title: "遥测" },
 ];
 
+function ChildTab({ active, highlightId }: { active: boolean; highlightId: string }) {
+	const present = useIsPresent();
+	return <Tabs.Trigger asChild value="child" disabled={!present} aria-hidden={!present} className="animated-background-target">
+		<motion.button {...fade}><AnimatedBackground active={active && present} layoutId={highlightId} />子会话</motion.button>
+	</Tabs.Trigger>;
+}
+
 export function SessionInspector({ session, panels, workspace, locate }: {
 	session: SessionView;
-	panels: Pick<ReturnType<typeof usePanels>, "sessionTab" | "activeTab" | "selectTab">;
+	panels: Pick<ReturnType<typeof usePanels>, "sessionTab" | "activeTab" | "selectTab" | "child" | "closeSubagent" | "sessionPanelOpen">;
 	workspace: Pick<SidebarView, "cwd" | "setError" | "workbench" | "referenceFile">;
 	locate: (entryId: string) => void;
 }) {
@@ -35,27 +44,29 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	const sessionTab = offline ? "tree" : panels.sessionTab;
 	const { workbench } = workspace;
 	const loading = <p role="status">正在读取会话信息…</p>;
-	const active = offline ? "tree" : panels.activeTab === "file" && !workbench.preview ? sessionTab : panels.activeTab;
+	const active = panels.activeTab === "child" && panels.child ? "child"
+		: panels.activeTab === "file" && workbench.preview && !offline ? "file" : sessionTab;
 	return <Tabs.Root asChild value={active} onValueChange={(value) => {
-		if (value === "file") selectTab(value);
+		if (value === "file" || value === "child") selectTab(value);
 		else {
 			const tab = tabs.find((tab) => tab.id === value);
 			if (tab) selectTab(tab.id);
 		}
 	}}>
-	<motion.div ref={root} className="session-tabs" {...animation} {...interaction}>
+	<motion.div ref={root} className="session-tabs" data-child-open={active === "child" && panels.sessionPanelOpen} {...animation} {...interaction}>
 		<div className="session-sidebar-header">
 			<Tabs.List aria-label="会话信息" className="session-tab-list">
 				{tabs.map(({ id, title }) => <Tabs.Trigger key={id} value={id} disabled={offline && id !== "tree"} className="animated-background-target">
 					<AnimatedBackground active={active === id} layoutId={highlightId} />{title}
 				</Tabs.Trigger>)}
+				<AnimatePresence initial={false}>{panels.child && <ChildTab active={active === "child"} highlightId={highlightId} />}</AnimatePresence>
 				{!offline && workbench.preview && <Tabs.Trigger value="file" className="animated-background-target">
 					<AnimatedBackground active={active === "file"} layoutId={highlightId} />文件
 				</Tabs.Trigger>}
 			</Tabs.List>
 		</div>
 		<Tabs.Content value={sessionTab} forceMount asChild>
-			<Fade initial={false} animate={{ opacity: active === "file" ? 0 : 1 }} className="session-tab-body" data-list-scroll data-active={active !== "file"} inert={active === "file"} aria-hidden={active === "file"}>
+			<Fade initial={false} animate={{ opacity: active === sessionTab ? 1 : 0 }} className="session-tab-body" data-list-scroll data-active={active === sessionTab} inert={active !== sessionTab} aria-hidden={active !== sessionTab}>
 			<TransitionPanel activeIndex={tabs.findIndex(({ id }) => id === sessionTab)}>
 				{sessionTab === "tree" ? history ? <SessionTree entries={history.entries} leafId={history.leafId} send={offline ? undefined : session.send} locate={locate} /> : loading
 					: sessionTab === "stats" ? session.stats ? <StatsReport value={session.stats} /> : loading
@@ -63,6 +74,13 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 			</TransitionPanel>
 			</Fade>
 		</Tabs.Content>
+		<AnimatePresence initial={false} mode="wait">
+		{active === "child" && panels.sessionPanelOpen && panels.child && <Tabs.Content key={panels.child.id} value="child" forceMount asChild>
+			<Fade className="session-tab-body child-tab" data-active="true">
+				<SubagentTranscript runId={panels.child.id} agent={panels.child.agent} query={session.query} close={panels.closeSubagent} />
+			</Fade>
+		</Tabs.Content>}
+		</AnimatePresence>
 		<AnimatePresence initial={false}>
 		{!offline && workbench.preview && <Tabs.Content value="file" forceMount asChild>
 			<Fade animate={{ opacity: active === "file" ? 1 : 0 }} data-active={active === "file"} inert={active !== "file"} aria-hidden={active !== "file"} className="session-tab-body" data-file="true">

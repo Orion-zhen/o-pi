@@ -1,19 +1,21 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import {
 	createAgentSessionFromServices, createAgentSessionServices, createAgentSessionRuntime,
 	SessionManager, type AgentSessionRuntime, type FileEntry,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
+import { localAgentWorkspace } from "../../../src/harness/subagent/workspace.ts";
 import { localPrompt } from "../../../src/harness/system-prompt/service.ts";
 import systemPrompt from "../../../src/harness/extensions/system-prompt.ts";
 import { startModelServer } from "../../cli/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-prompt-transcript-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD", "PI_SUBAGENT_FORK", "PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
 let cwd: string;
 let agentDir: string;
 let note: string;
@@ -29,7 +31,6 @@ beforeEach(async () => {
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_OFFLINE = "1";
 	delete process.env.PI_SUBAGENT_CHILD;
-	delete process.env.PI_SUBAGENT_FORK;
 	note = "PROJECT_ALPHA";
 	activeTools = ["probe"];
 	shown = "";
@@ -63,6 +64,7 @@ async function start(entries?: FileEntry[]) {
 			resourceLoaderOptions: {
 				noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
 				extensionFactories: [
+					{ name: "subagent", factory: createSubagentExtension({ agentWorkspace: localAgentWorkspace }) },
 					{ name: "prompt-inputs", factory: (pi) => {
 						for (const name of ["probe", "extra"]) pi.registerTool({
 							name, label: name, description: name, parameters: Type.Object({}),
@@ -106,6 +108,20 @@ describe("SDK 提示词增量", () => {
 		expect(shown).toBe(prompt);
 	});
 
+	it("无命名预设时，委派指导仍随 subagent 工具启停", async () => {
+		const { session } = await start();
+		activeTools = ["probe", "subagent"];
+		await session.prompt("first");
+		const enabled = getCurrentSystemMessage(session.messages)?.sections;
+		expect(enabled?.subagent_policy).toBeTruthy();
+
+		activeTools = ["probe"];
+		await session.prompt("second");
+		const disabled = getCurrentSystemMessage(session.messages)?.sections;
+		expect(disabled).not.toHaveProperty("subagent_policy");
+		expect(disabled?.tool_policy).toBe(enabled?.tool_policy);
+	});
+
 	it.each(["patch", "flat"])("%s 模型更新项目规则和工具，不重写已保存的前缀", async (id) => {
 		const host = await start();
 		const model = host.services.modelRuntime.getModel("fixture", id);
@@ -142,37 +158,6 @@ describe("SDK 提示词增量", () => {
 		await host.session.prompt("after compaction");
 		expect(getCurrentSystemPrompt(host.session.messages)).toBe(prompt);
 		expect(host.session.messages.filter((message) => message.role === "system")).toHaveLength(count);
-	});
-
-	it.each([false, true])("fork 在指令和工具更新后逐字继承父提示词，compacted=%s", async (compacted) => {
-		let host = await start();
-		await host.session.prompt("parent");
-		note = "PARENT_UPDATED";
-		activeTools = ["probe", "extra"];
-		await host.session.prompt("updated parent");
-		const prompt = getCurrentSystemPrompt(host.session.messages);
-		const manager = host.session.sessionManager;
-		if (compacted) {
-			const kept = manager.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user");
-			if (!kept) throw new Error("user entry missing");
-			manager.appendCompaction("earlier work", kept.id, 10000);
-		}
-		const entries = manager.getEntries();
-		await host.dispose();
-		const file = path.join(temp.path, "parent-prompt.txt");
-		await writeFile(file, prompt);
-		process.env.PI_SUBAGENT_CHILD = "1";
-		process.env.PI_SUBAGENT_FORK = "1";
-		process.env.PI_SUBAGENT_FORK_SYSTEM_PROMPT_FILE = file;
-		note = "CHILD_MUST_NOT_REPLACE_PARENT";
-		host = await start(entries);
-		await host.session.prompt("fork assignment");
-		expect(server.requests.at(-1)?.messages[0]?.content).toBe(prompt);
-		expect(prompt).toContain("PARENT_UPDATED");
-		expect(server.requests.at(-1)?.tools?.map((tool) => tool.function.name)).toEqual(["probe", "extra"]);
-		expect(JSON.stringify(server.requests.at(-1))).not.toContain(note);
-		await host.session.prompt("/system");
-		expect(shown).toBe(prompt);
 	});
 
 	it("恢复和分支导航重放各自的指令状态，模型切换使用当前指令", async () => {

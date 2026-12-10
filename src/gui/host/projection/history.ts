@@ -1,8 +1,29 @@
 import { sessionEntryToContextMessages, type SessionEntry, type SessionManager } from "@earendil-works/pi-coding-agent";
 import { readPruneEntry } from "../../../harness/prune/prune.ts";
-import type { GuiEntry, GuiNestedCalls } from "../../shared/messages/types.ts";
+import type { GuiEntry, GuiMessage, GuiNestedCalls } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
-import { restoreNestedMutations } from "./nested-mutations.ts";
+import { NestedMutationPath, restoreNestedMutations } from "./nested-mutations.ts";
+
+function entryNestedCalls(entry: SessionEntry) {
+	return entry.type === "message" && entry.message.role === "toolResult" ? entry.message.nestedCalls : undefined;
+}
+
+function entryMessages(entry: SessionEntry, payloads: GuiPayloads, nestedCalls: GuiNestedCalls | undefined): GuiMessage[] {
+	return sessionEntryToContextMessages(entry).map(message => {
+		const projected = payloads.message(message);
+		if (message.role === "toolResult") payloads.releaseResult(message.toolCallId);
+		return projected.role === "toolResult" && nestedCalls ? { ...projected, nestedCalls } : projected;
+	});
+}
+
+export function projectBranchMessages(branch: readonly SessionEntry[], payloads: GuiPayloads): GuiMessage[] {
+	const path = new NestedMutationPath(payloads);
+	return branch.flatMap(entry => {
+		path.enter(entry);
+		const calls = entryNestedCalls(entry);
+		return entryMessages(entry, payloads, calls && path.restore(calls));
+	});
+}
 
 /** SDK 条目不可变，标签单独更新。历史正文投影一次，所有客户端共用。 */
 export class GuiHistory {
@@ -30,8 +51,9 @@ export class GuiHistory {
 		const source = manager.getEntries();
 		const targets = new Map<string, GuiNestedCalls>();
 		for (const entry of source) {
-			if (!this.cache.has(entry) && entry.type === "message" && entry.message.role === "toolResult" && entry.message.nestedCalls)
-				targets.set(entry.id, entry.message.nestedCalls);
+			if (this.cache.has(entry)) continue;
+			const calls = entryNestedCalls(entry);
+			if (calls) targets.set(entry.id, calls);
 		}
 		const nested = restoreNestedMutations(source, targets, this.payloads);
 		const entries = source.map((entry) => {
@@ -40,12 +62,7 @@ export class GuiHistory {
 			if (!value) {
 				const pruned = readPruneEntry(entry);
 				value = { id: entry.id, parentId: entry.parentId, type: entry.type, timestamp: entry.timestamp, label,
-					messages: sessionEntryToContextMessages(entry).map((message) => {
-						const projected = this.payloads.message(message);
-						if (message.role === "toolResult") this.payloads.releaseResult(message.toolCallId);
-						const nestedCalls = nested.get(entry.id);
-						return projected.role === "toolResult" && nestedCalls ? { ...projected, nestedCalls } : projected;
-					}),
+					messages: entryMessages(entry, this.payloads, nested.get(entry.id)),
 					...(pruned ? { prunedToolCallIds: pruned.toolCallIds } : {}),
 				};
 			} else if (value.label !== label) value = { ...value, label };

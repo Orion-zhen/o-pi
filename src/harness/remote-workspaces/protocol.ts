@@ -8,7 +8,6 @@ import type { LspConfigResult } from "../lsp/types.ts";
 import type { ShellName } from "../shell-tools/runtime/platform.ts";
 import type { ShellLimits } from "../shell-tools/runtime/config.ts";
 import type { ShellSessionMetadata } from "../shell-tools/runtime/environment.ts";
-import type { UnpersistedSubagentRunResult } from "../subagent/types.ts";
 import type { PromptFileSelection } from "../system-prompt/project-context.ts";
 import type { GitRevision } from "../telemetry/types.ts";
 
@@ -66,7 +65,7 @@ export interface ModelShellRequest {
 
 export type ProjectResourceRequest =
 	| [op: "project-prompt", inputs: PromptFileSelection]
-	| [op: "skill-headers" | "project-agents"]
+	| [op: "skill-headers"]
 	| [op: "prompt-templates", windowsHost: boolean];
 
 export type RecordRequest = [op: "list", path: string] | ProjectResourceRequest;
@@ -82,7 +81,6 @@ export type Request =
 	| [op: "files", operation: FileServiceRequest]
 	| [op: "skill-content", path: string]
 	| [op: "agent-cwd", input: string]
-	| [op: "agent-result", result: UnpersistedSubagentRunResult, index: number]
 	| [op: "model-shell", call: ModelShellRequest]
 	| [op: "git-revision"]
 	| [op: "worktree-git", args: string[]]

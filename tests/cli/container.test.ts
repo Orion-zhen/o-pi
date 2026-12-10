@@ -28,7 +28,7 @@ it.skipIf(process.platform !== "linux" || image === undefined)("无仓库、Node
 		{ tool: "read", args: { path: "sample.pdf", pages: "1" } },
 		{ tool: "read", args: { path: "sample.png" } },
 		{ tool: "grep", args: { query: "value", path: ["sample.ts", "large.ts"] } },
-		{ tool: "subagent", args: { tasks: [{ agent: "scout", task: "Read sample.ts" }] } },
+		{ tool: "subagent", args: { profile: "scout", task: "Read sample.ts" } },
 		{ tool: "bash", args: { command: "printf standalone-ok" } },
 		{ tool: "webfetch", args: { url: "http://127.0.0.1/" } },
 	];
@@ -50,7 +50,7 @@ it.skipIf(process.platform !== "linux" || image === undefined)("无仓库、Node
 			"run", "--rm", "--network=host", "--userns=keep-id", "--entrypoint", "/bin/sh",
 			"-v", `${temp.path}:/test:Z`, "-w", "/test", "-e", "HOME=/test", "-e", "PI_CODING_AGENT_DIR=/test/.pi/agent",
 			"-e", "PI_OFFLINE=1", "-e", "PI_SKIP_VERSION_CHECK=1", image ?? "",
-			"-c", 'test -z "$(command -v node)" && test -z "$(command -v bun)" && exec ./opi --offline --approve --no-session --mode json "Run the fixture"',
+			"-c", 'test -z "$(command -v node)" && test -z "$(command -v bun)" && exec ./opi --offline --approve --no-session --tools +subagent --mode json "Run the fixture"',
 		], { timeout: 60_000, maxBuffer: 12 * 1024 * 1024 });
 		expect(stderr).toBe("");
 		const results = stdout.trim().split("\n").flatMap((line) => {

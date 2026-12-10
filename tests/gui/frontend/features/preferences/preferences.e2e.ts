@@ -98,7 +98,7 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await save.click();
 	await expect(async () => expect(await stored()).toMatchObject({ desktopWeb: { enabled: true, host: "::1", port: 19200 } })).toPass();
 	await selectSettingsCategory(page, "子代理");
-	const parallel = settings.getByRole("spinbutton", { name: "最大并行任务数", exact: true });
+	const parallel = settings.getByRole("spinbutton", { name: "每个会话的子代理并发上限", exact: true });
 	await parallel.fill("6");
 	await selectSettingsCategory(page, "对话与输入");
 	await selectSettingsCategory(page, "子代理");

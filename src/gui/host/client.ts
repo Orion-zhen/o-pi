@@ -252,7 +252,7 @@ export class GuiClient {
 		const replacing = options === undefined && source.pending;
 		if (replacing) this.drafts.set(session.id, this.readDraft(source.id));
 		const result = await this.selectTarget(session, signal, { draftFrom: replacing ? source.id : undefined, withSession: options?.withSession });
-		if (!result.cancelled && replacing && source.canRelease) {
+		if (!result.cancelled && replacing && source.pending && source.canRelease) {
 			if (this.host.initial === source) this.host.initial = session;
 			await this.host.remove([source.file]);
 		}
@@ -438,6 +438,7 @@ export class GuiClient {
 			return session.dialogs.reveal(query.id);
 		}
 		const offline = session.offline;
+		if (offline && query.query === "subagentTranscript") return offline.runs.read(query.runId, query.offset);
 		if (offline && query.query === "image") return offline.payloads.image(query.id);
 		if (offline && query.query === "toolOutput") return offline.payloads.toolOutput(query.id);
 		if (query.query === "files") return session.withWorktree(this.forSession(session), async tree =>

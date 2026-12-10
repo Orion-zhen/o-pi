@@ -1,12 +1,17 @@
+import path from "node:path";
 import { expect, it } from "vitest";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
-import { nestedMutation, NESTED_MUTATION_ENTRY } from "../../../../src/gui/host/projection/nested-mutations.ts";
-import { useTempDir } from "../../../helpers/lifecycle.ts";
+import { nestedMutation, NESTED_MUTATION_ENTRY } from "../../../../src/harness/storage/nested-mutation.ts";
+import { localSessionStorageKey } from "../../../../src/harness/storage/sdk-paths.ts";
+import { subagentSessionFile } from "../../../../src/harness/subagent/session-file.ts";
+import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
+import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 
 const temp = useTempDir("opi-nested-mutations-");
+preserveEnv("PI_CODING_AGENT_DIR");
 const diff = "-1 old\n+1 new";
 const parent = assistant([{ type: "toolCall", id: "code", name: "codemode", arguments: { code: "await tools.edit(...)" } }]);
 
@@ -45,6 +50,21 @@ it("切换分支不会把另一分支的同名调用 diff 带入结果", () => {
 	expect(result(first)).toMatchObject({ nestedCalls: { calls: [{ output: { preview: { details: { diff } } } }] } });
 	expect(result(second)).toMatchObject({ nestedCalls: { calls: [{ id: "code/1" }] } });
 	expect(JSON.stringify(result(second))).not.toContain(diff);
+});
+
+it("子会话回放可查看脚本编辑产生的 diff", () => {
+	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
+	const storageKey = () => localSessionStorageKey(temp.path);
+	const file = subagentSessionFile(storageKey(), "child");
+	const manager = SessionManager.open(file, path.dirname(file), temp.path);
+	manager.appendMessage(parent);
+	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, nestedMutation("code/1", "edit", { content: [], details: { diff } }));
+	appendResult(manager);
+
+	const { messages } = new GuiSubagentRuns(storageKey, new GuiPayloads()).read("child", 0);
+	expect(messages.at(-1)).toMatchObject({ role: "toolResult", nestedCalls: { calls: [
+		{ name: "edit", output: { preview: { view: "diff", details: { diff } } } },
+	] } });
 });
 
 it("大 diff 使用既有载荷引用，不塞入历史快照", () => {

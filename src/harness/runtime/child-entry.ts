@@ -1,10 +1,11 @@
+import { subagentChildMode } from "../subagent/constants.ts";
 import { daemonFlag } from "./invocation.ts";
 
 type ChildRole = "coordinator" | "subagent";
 
 export function childRole(): ChildRole | undefined {
 	if (process.argv[2] === daemonFlag) return "coordinator";
-	if (process.env.PI_SUBAGENT_CHILD === "1") return "subagent";
+	if (subagentChildMode()) return "subagent";
 }
 
 export async function runChildProcess(role: ChildRole): Promise<void> {

@@ -36,8 +36,10 @@ function fitsInline(value: ToolOutput): boolean {
 
 /** 只投影协议定义的正文和图片，不递归改写扩展 details 或工具参数。 */
 export class GuiPayloads {
-	private images = new Map<string, string>();
-	private outputs = new Map<string, GuiToolResult>();
+	constructor(private images = new Map<string, string>(), private outputs = new Map<string, GuiToolResult>()) {}
+
+	/** 各进程的工具调用 ID 独立，延迟读取的载荷归同一 GUI 会话。 */
+	child(): GuiPayloads { return new GuiPayloads(this.images, this.outputs); }
 	private progressSlots = new Map<string, ProgressSlot>();
 	private pendingResults = new Map<string, GuiToolOutput>();
 
@@ -94,12 +96,18 @@ export class GuiPayloads {
 				slot ? { id: slot.images[imageIndex++] ??= randomUUID(), version: slot.version } : undefined);
 		}) : output.content;
 		const raw = { content, details: output.details };
-		const inline = fitsInline(raw);
 		const value = projectToolOutput(name, raw);
+		const inline = fitsInline(value.view === "subagent" ? value : raw);
 		if (slot && (this.outputs.has(slot.id) || !inline)) this.outputs.set(slot.id, value);
 		if (inline) return { preview: value };
 		const id = slot ? `${slot.id}/${slot.version}` : randomUUID();
 		if (!slot) this.outputs.set(id, value);
+		if (value.view === "subagent") {
+			const d = value.details;
+			return { fullId: id, preview: { ...value, details: { ...d, agent: d.agent.slice(0, 240), task: d.task.slice(0, 320),
+				model: d.model?.slice(0, 240), thinkingLevel: d.thinkingLevel?.slice(0, 240),
+				error: value.error, warnings: [] } } };
+		}
 		const details = record(output.details) ? output.details : {};
 		const first = Array.isArray(content) ? content.find((block: unknown) => record(block) && block.type === "text") : undefined;
 		return {

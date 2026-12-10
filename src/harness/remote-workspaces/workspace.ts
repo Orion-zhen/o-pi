@@ -10,7 +10,6 @@ import { remoteMcp } from "./client/mcp.ts";
 import { remoteShell } from "./client/shell.ts";
 import { RemoteFileSystem } from "./client/filesystem.ts";
 import { readRemoteAbsolutePath } from "./client/path.ts";
-import type { UnpersistedSubagentRunResult } from "../subagent/types.ts";
 import { ATTACHMENT_MAX_BYTES } from "./protocol.ts";
 import { openWorkerSession } from "./client/session.ts";
 import { remoteProjectResources } from "./client/project-resources.ts";
@@ -59,9 +58,6 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 			const cwd = await session.request(["agent-cwd", input], undefined, signal);
 			signal?.throwIfAborted();
 			return readRemoteAbsolutePath(cwd, info.paths);
-		},
-		async writeAgentResult(result: UnpersistedSubagentRunResult, index: number) {
-			return readRemoteAbsolutePath(await session.request(["agent-result", result, index]), info.paths);
 		},
 		shell: remoteShell(session, info.paths),
 		async worktreeGit(args: string[], signal: AbortSignal) {

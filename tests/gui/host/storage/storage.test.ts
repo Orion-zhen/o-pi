@@ -1,3 +1,9 @@
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { localSessionStorageKey } from "../../../../src/harness/storage/sdk-paths.ts";
+import { subagentSessionFile } from "../../../../src/harness/subagent/session-file.ts";
+import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
+import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
+import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { mkdir, readFile, stat, unlink, utimes } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +43,26 @@ function entryAt(entries: StorageEntry[], file: string): StorageEntry {
 }
 
 describe("GUI 存储清理", () => {
+	it("子会话回放可读取完整变更，从存储管理删除后不能重开", async () => {
+		const storageKey = () => localSessionStorageKey(temp.path);
+		const file = subagentSessionFile(storageKey(), "edit-run");
+		const manager = SessionManager.open(file, path.dirname(file), temp.path);
+		const args = { path: "report.md", content: "检查结果\n".repeat(6000) };
+		const diff = Array.from({ length: 6000 }, (_, i) => `+${i + 1} 检查结果`).join("\n");
+		manager.appendMessage(assistant([{ type: "toolCall", id: "save", name: "write", arguments: args }]));
+		manager.appendMessage({ role: "toolResult", toolName: "write", toolCallId: "save", timestamp: 101,
+			content: [{ type: "text", text: "已写入 report.md" }], details: { diff }, isError: false });
+		const payloads = new GuiPayloads();
+		const reader = new GuiSubagentRuns(storageKey, payloads);
+		const result = reader.read("edit-run", 0).messages.at(-1);
+		if (result?.role !== "toolResult" || !result.output.fullId) throw new Error("缺少完整变更引用");
+		expect(payloads.toolOutput(result.output.fullId).details).toMatchObject({ diff });
+		const { groups } = await client.query({ query: "storage" }, null);
+		const entry = entryAt(groups.find(group => group.id === "subagent-runs")?.entries ?? [], file);
+		await client.dispatch({ action: "removeStorage", ids: [entry.id] }, null);
+		expect(() => reader.read("edit-run", 0)).toThrow("没有已保存的子会话记录");
+	});
+
 	it("输入历史在扫描后被追加时拒绝删除，刷新清理后仍可继续记录", async () => {
 		const initial = await client.query({ query: "storage" }, null);
 		expect(initial.groups.find((group) => group.id === "sessions")).toMatchObject({ entries: [], error: null });

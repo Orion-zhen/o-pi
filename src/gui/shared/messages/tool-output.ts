@@ -1,7 +1,6 @@
 import { isSkillLoadDetails } from "../../../harness/skill-context/types.ts";
 import { clean } from "../text.ts";
-import { toolDetails, type ToolDetails } from "./tool-details.ts";
-import { subagentFacts } from "./tool-facts.ts";
+import { subagentSummary, toolDetails, type ToolDetails } from "./tool-details.ts";
 import type { GuiToolResult, ToolOutput } from "./types.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -16,7 +15,7 @@ function classify(name: string, details: unknown): ToolDetails {
 		case "grep": if (toolDetails.grep(details)) return { view: "grep", details }; break;
 		case "find": if (toolDetails.find(details)) return { view: "find", details }; break;
 		case "ls": if (toolDetails.ls(details)) return { view: "ls", details }; break;
-		case "subagent": if (toolDetails.subagent(details)) return { view: "subagent", details }; break;
+		case "subagent": if (toolDetails.subagent(details)) return { view: "subagent", details: subagentSummary(details) }; break;
 		case "websearch": if (toolDetails.websearch(details)) return { view: "websearch", details }; break;
 		case "webfetch": if (toolDetails.webfetch(details)) return { view: "webfetch", details }; break;
 	}
@@ -26,7 +25,6 @@ function classify(name: string, details: unknown): ToolDetails {
 function facts(name: string, result: ToolDetails, details: Record<string, unknown>): string {
 	switch (result.view) {
 		case "ls": return `${result.details.entries.length} 项`;
-		case "subagent": return subagentFacts(result.details);
 		case "websearch": return `${result.details.results.length} 个结果`;
 		case "webfetch": return [result.details.http_status, result.details.format, result.details.completeness === "partial" ? "部分内容" : ""].filter(Boolean).join(" · ");
 		case "progress": {
@@ -51,12 +49,14 @@ function facts(name: string, result: ToolDetails, details: Record<string, unknow
 
 /** 扩展和历史记录只在投影边界解析。不能识别的结构保留原始数据，不进入富展示。 */
 export function projectToolOutput(name: string, output: ToolOutput): GuiToolResult {
+	const result = classify(name, output.details);
+	if (result.view === "subagent") return { ...result, content: [], facts: "",
+		error: clean(result.details.error ?? "").slice(0, 240), aborted: result.details.status === "stopped" };
 	const details = record(output.details) ? output.details : {};
 	const first = Array.isArray(output.content)
 		? output.content.find((block: unknown): block is { text: string } => record(block) && block.type === "text" && typeof block.text === "string") : undefined;
 	const error = record(details.error) && typeof details.error.message === "string" ? clean(details.error.message)
 		: first ? clean(first.text).match(/[^\n]*\S[^\n]*/)?.[0] ?? "" : "";
-	const result = classify(name, output.details);
 	return { ...output, ...result, facts: facts(name, result, details), error, aborted: details.status === "aborted" };
 }
 

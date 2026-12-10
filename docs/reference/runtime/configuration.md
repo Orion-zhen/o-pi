@@ -20,7 +20,7 @@ Pi 管理 `settings.json`、`models.json`、`keybindings.json`、认证、主题
 
 默认层随应用发布。用户层和项目层填写覆盖字段，文件可以省略。打包程序的默认层来自提取或随包分发的资源目录。
 
-所有模块都从当前 Pi 配置目录的 `configs/` 读取用户配置。`discord-presence`、`file-tools`、`lsp` 和 `subagent` 还支持项目配置：从工作目录向上找到最近的 `.pi` 目录，读取其中的 `configs/<name>.jsonc`。查找与 Git 边界无关。
+所有模块都从当前 Pi 配置目录的 `configs/` 读取用户配置。`discord-presence`、`file-tools` 和 `lsp` 还支持项目配置：从工作目录向上找到最近的 `.pi` 目录，读取其中的 `configs/<name>.jsonc`。查找与 Git 边界无关。
 
 ## 合并与校验
 
@@ -33,9 +33,8 @@ Pi 管理 `settings.json`、`models.json`、`keybindings.json`、认证、主题
 | Discord Presence | `profiles.<name>.details` 整体替换 |
 | 文件工具 | 项目层只追加 `blocked_path`、`ignored_path`，可以覆盖限制和 `ignore.builtin_profile` |
 | LSP | 用户 `servers` 整体替换默认集合，项目 `servers` 按 ID 合并，`languages` 按语言 ID 合并 |
-| 子代理 | 项目层只接受并发、超时、重试和输出预算等运行参数 |
 
-SSH 会话从宿主读取默认配置和用户配置，从远端工作区读取模块的项目配置，与本地一样不要求项目信任。文件工具、LSP、子代理和 Discord Presence 沿用各自的项目层合并规则。项目路径在工作区一端解析，不从宿主启动目录查找。
+SSH 会话从宿主读取默认配置和用户配置，从远端工作区读取模块的项目配置，与本地一样不要求项目信任。文件工具、LSP 和 Discord Presence 沿用各自的项目层合并规则。项目路径在工作区一端解析，不从宿主启动目录查找。
 
 本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具声明和原生模型配置组合保留 SDK 扩展接口的 TypeBox 类型边界。
 
@@ -65,7 +64,7 @@ GUI 的保存按钮比较当前选择与写入目标的默认工具。重载会�
 
 Windows 本地工作区默认启用 `powershell`，也可手动启用 `bash`。Linux 和 macOS 本地工作区只提供 `bash`。[远程工作区](../remote-workspaces/README.md)按远端平台采用相同的默认选择。两种工具共用环境、超时、日志与结构化输出，见 [Shell 工具](../shell-tools/README.md)。
 
-`codemode` 默认关闭。子代理工具取决于可用代理定义。Codemode 下脚本工具的可调用范围见 [Codemode](../codemode/README.md)。
+`codemode` 默认关闭。子代理工具不要求预先定义代理。Codemode 下脚本工具的可调用范围见 [Codemode](../codemode/README.md)。
 
 ## 配置来源
 

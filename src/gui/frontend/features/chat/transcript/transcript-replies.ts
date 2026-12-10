@@ -2,7 +2,7 @@ import { summarizeActivity } from "./activity-summary.ts";
 import { replyMetrics } from "../messages/metrics.ts";
 import { getAssistantPerformance } from "../../../../../harness/message-performance/types.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { isTranscriptBoundary, type TranscriptItem, type TranscriptSource } from "./transcript-items.ts";
+import { isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./transcript-items.ts";
 import type { ToolState } from "../../../../shared/messages/types.ts";
 
 export type ReplyState = "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
@@ -71,14 +71,14 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 		if (message.role === "system") return;
 		const messageIndex = index + offset;
 		const key = `message:${messageIndex}:${message.timestamp}`;
-		if (isTranscriptBoundary(message)) {
+		if (isReplyBoundary(message)) {
 			if (current && message.role === "user") current.followedByUser = true;
 			rows.push({ key, kind: "message", messageIndex, message });
 			current = undefined;
 			if (message.role === "user") begin(`user:${messageIndex}:${message.timestamp}`);
 			return;
 		}
-		if (!current && message.role === "custom") {
+		if (message.role === "custom" && !current) {
 			if (message.display !== false) rows.push({ key, kind: "message", messageIndex, message });
 			return;
 		}

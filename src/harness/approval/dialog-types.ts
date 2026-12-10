@@ -1,3 +1,15 @@
+import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "./types.ts";
+
+export interface GatePrompt {
+	id: string;
+	request: ApprovalRequest;
+	decision: Extract<ApprovalDecision, { kind: "ask" }>;
+	options: ApprovalOptions;
+	review: ApprovalGateConfig["ai_review"];
+	label?: string;
+	timeout?: number;
+}
+
 export const ALLOW_ONCE = "Allow once";
 export const ALLOW_SESSION = "Allow for session";
 export const DENY = "Deny";

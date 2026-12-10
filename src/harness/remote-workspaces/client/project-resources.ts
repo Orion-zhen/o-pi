@@ -50,7 +50,5 @@ export function remoteProjectResources(session: RemoteSession, paths: typeof pat
 		},
 		promptTemplates: (add: (file: ProjectText) => void) =>
 			session.records(["prompt-templates", process.platform === "win32"], recordLimit, value => add(projectText(value))),
-		projectAgents: (add: (file: ProjectText | string) => void) =>
-			session.records(["project-agents"], recordLimit, value => add(typeof value === "string" ? value : projectText(value))),
 	};
 }

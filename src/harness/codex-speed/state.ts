@@ -4,9 +4,13 @@ import { isCodexSpeed, type CodexSpeed } from "./types.ts";
 export const CODEX_SPEED_ENTRY = "codex-speed";
 export const CODEX_SPEED_CHANGED = "opi:codex-speed-changed";
 
+export function supportsCodexSpeed(provider: string | undefined): boolean {
+	return provider === "openai" || provider === "openai-codex";
+}
+
 /** 只读取当前分支，不为其他提供方应用速度偏好。 */
 export function getCodexSpeed(provider: string | undefined, branch: readonly SessionEntry[]): CodexSpeed | null {
-	if (provider !== "openai" && provider !== "openai-codex") return null;
+	if (!supportsCodexSpeed(provider)) return null;
 	for (let index = branch.length - 1; index >= 0; index--) {
 		const entry = branch[index];
 		if (entry?.type === "custom" && entry.customType === CODEX_SPEED_ENTRY && isCodexSpeed(entry.data)) return entry.data;

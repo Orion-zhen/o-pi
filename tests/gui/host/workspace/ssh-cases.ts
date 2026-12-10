@@ -22,6 +22,9 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		const { host } = context();
 		const dir = await prepareRemoteSessionDir(getAgentDir(), { protocol: "ssh", authority: "fixture", path: "/offline" });
 		const manager = SessionManager.create(dir, dir);
+		const childDir = path.join(getAgentDir(), "subagent-runs", "ssh-workspaces", "fixture", "--offline--");
+		const child = SessionManager.open(path.join(childDir, "saved-run.jsonl"), childDir, dir);
+		child.appendMessage({ role: "user", content: "离线子任务", timestamp: 98 });
 		manager.appendMessage({ role: "user", timestamp: 99, content: [{ type: "text", text: "之前的问题" }, { type: "image", mimeType: "image/png", data: "YWJj" }] });
 		manager.appendMessage(assistant([call]));
 		const content = [{ type: "text" as const, text: "保存在宿主的结果\n".repeat(9000) }];
@@ -36,6 +39,9 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			await dispatchCurrent(host, { action: "workspace", path: location });
 			const history = events.findLast(event => event.type === "offlineHistory")?.value;
 			expect(history).toMatchObject({ sessionId: manager.getSessionId(), connectionError: "测试主机不可达" });
+			await expect(queryCurrent(host, { query: "subagentTranscript", runId: "saved-run", offset: 0 })).resolves.toMatchObject({
+				messages: [{ role: "user", content: "离线子任务" }], live: false,
+			});
 			const messages = history?.entries.flatMap(entry => entry.messages);
 			const user = messages?.find(message => message.role === "user");
 			const image = Array.isArray(user?.content) && user.content.find(block => block.type === "image");

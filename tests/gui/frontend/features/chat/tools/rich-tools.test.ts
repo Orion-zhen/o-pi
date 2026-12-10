@@ -4,11 +4,10 @@ import { renderWithMemory } from "../../../../helpers/render.ts";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { ToolResult } from "../../../../../../src/gui/frontend/features/chat/tools/tool-results.tsx";
-import type { ToolActivity } from "../../../../../../src/gui/frontend/features/chat/tools/activity.ts";
-import { agentDetails, agentRun, fetchDetails, searchDetails } from "./rich-tool-fixtures.ts";
+import { fetchDetails, searchDetails } from "./rich-tool-fixtures.ts";
 
-function render(name: string, details: unknown, state: ToolActivity["state"] = "completed", content: unknown = []) {
-	const tool = { id: "rich-tool", name, args: {}, state, output: projectToolOutput(name, { content, details }) };
+function render(name: string, details: unknown, content: unknown = []) {
+	const tool = { id: "rich-tool", name, args: {}, state: "completed" as const, output: projectToolOutput(name, { content, details }) };
 	return parseHTML(renderWithMemory(createElement(ToolResult, { tool }))).document;
 }
 
@@ -54,7 +53,7 @@ describe("文件列表图标", () => {
 describe("外部工具内容", () => {
 	it("历史 read 结果没有结构化详情时仍显示文件正文", () => {
 		const text = "export const answer = 42;";
-		const doc = render("read", undefined, "completed", [{ type: "text", text }]);
+		const doc = render("read", undefined, [{ type: "text", text }]);
 		expect(doc.querySelector("pre")?.textContent).toBe(text);
 	});
 	it("搜索结果允许网页链接，但标题不能注入 HTML，危险协议不可点击", () => {
@@ -78,37 +77,5 @@ describe("外部工具内容", () => {
 		const source = render("webfetch", { ...fetchDetails, format: "source", preview: "<script>alert(1)</script>" });
 		expect(source.querySelector("script")).toBeNull();
 		expect(source.querySelector("pre")?.textContent).toContain("<script>alert(1)</script>");
-	});
-});
-
-describe("子代理结束状态", () => {
-	it("折叠的长输出只渲染摘要，不挂载正文和执行记录", () => {
-		const doc = render("subagent", { ...agentDetails, results: [
-			agentRun(0, { exitCode: 0, outputFile: "/workspace/result.md", output: "进度内容".repeat(20_000), events: [{ type: "text", text: "历史过程" }] }),
-		] }, "running");
-		expect(doc.querySelector(".subagent-current")?.textContent?.length).toBeLessThanOrEqual(2048);
-		expect(doc.querySelector(".subagent-task-body, .subagent-events")).toBeNull();
-		expect([...doc.querySelectorAll(".subagent-task")].map((task) => task.getAttribute("data-state"))).toEqual(["completed", "pending", "pending"]);
-	});
-
-	it("串行失败保留错误和部分结果，后续任务标为未执行", () => {
-		const doc = render("subagent", { ...agentDetails, mode: "chain", results: [
-			agentRun(0, { mode: "chain", exitCode: 1, outputFile: "/workspace/error.md", error: "provider unavailable", output: "已生成的部分" }),
-		] }, "failed");
-		expect([...doc.querySelectorAll(".subagent-task")].map((task) => task.getAttribute("data-state")))
-			.toEqual(["failed", "skipped", "skipped"]);
-		expect(doc.querySelector(".subagent-error")?.textContent).toBe("provider unavailable");
-		expect(doc.querySelector(".subagent-output")?.textContent).toBe("已生成的部分");
-	});
-
-	it("取消的任务不显示为成功，保留已完成的同批任务", () => {
-		const doc = render("subagent", { ...agentDetails, results: [
-			agentRun(0, { exitCode: 0, outputFile: "/workspace/ok.md", output: "布局完成" }),
-			agentRun(1, { exitCode: 1, outputFile: "/workspace/abort.md", error: "subagent aborted" }),
-		] }, "failed");
-		expect([...doc.querySelectorAll(".subagent-task")].map((task) => task.getAttribute("data-state")))
-			.toEqual(["completed", "stopped", "skipped"]);
-		expect(doc.querySelector(".subagent-current")?.textContent).toBe("布局完成");
-		expect(doc.querySelector(".subagent-task-body")).toBeNull();
 	});
 });

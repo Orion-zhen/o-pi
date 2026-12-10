@@ -8,7 +8,6 @@ import { clean, record } from "@/ui/content/format.ts";
 import type { ToolActivity } from "./activity.ts";
 import type { GuiToolResult } from "../../../../shared/messages/types.ts";
 import { WebFetchResult, WebSearchResult } from "./web-results.tsx";
-import { SubagentProgress } from "./subagent-progress.tsx";
 
 const text = (value: unknown) => typeof value === "string" ? value : "";
 
@@ -36,9 +35,7 @@ export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { ou
 		))}</>;
 		return null;
 	}
-	// 子代理和网页结果也展示失败或中止前已取得的部分结果。
 	switch (output.view) {
-		case "subagent": return <SubagentProgress details={output.details} state={state} />;
 		case "websearch": return <WebSearchResult details={output.details} />;
 		case "webfetch": return <WebFetchResult details={output.details} content={output.content} />;
 		case "progress": return <p className="tool-note" role="status">{output.facts}</p>;
@@ -75,7 +72,7 @@ export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { ou
 		</>;
 		case "skill": case "raw": return <RawToolContent value={output.content} />;
 	}
-	output satisfies never;
+	output satisfies { view: "subagent" };
 }
 
 function PathList({ entries }: { entries: { path: string; kind: "directory" | "file" | "symlink" | "other" }[] }) {

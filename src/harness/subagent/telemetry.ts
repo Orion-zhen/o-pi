@@ -1,49 +1,16 @@
-import { fields, lineCount } from "../telemetry/projection.ts";
-import type { Resource, TelemetryFacts, ToolTelemetry } from "../telemetry/types.ts";
-import type { SubagentDetails, SubagentToolParams } from "./types.ts";
+import { GENERAL_AGENT } from "./constants.ts";
+import { lineCount } from "../telemetry/projection.ts";
+import type { ToolTelemetry } from "../telemetry/types.ts";
+import type { SubagentCompletedResult, SubagentTask } from "./types.ts";
 
 export const subagentTelemetry = {
-	input: projectInput,
-	result(details) {
-		let failed = 0;
-		let attempts = 0;
-		let durationMs = 0;
-		let inputTokens = 0;
-		let outputTokens = 0;
-		for (const item of details.results) {
-			if (item.error !== undefined || (item.status === "completed" && item.exitCode !== 0)) failed += 1;
-			attempts += item.attempts;
-			durationMs += item.durationMs;
-			inputTokens += item.usage.input;
-			outputTokens += item.usage.output;
-		}
+	input({ task, profile, cwd }) {
 		return {
-			fields: fields({
-				mode: details.mode,
-				task_count: details.tasks.length,
-				failed_task_count: failed,
-				attempt_count: attempts,
-				duration_ms: durationMs,
-				input_tokens: inputTokens,
-				output_tokens: outputTokens,
-			}),
+			fields: { input_agent: profile ?? GENERAL_AGENT, input_task_chars: task.length, input_task_lines: lineCount(task) },
+			...(cwd !== undefined && { targets: [{ kind: "directory", value: cwd }] }),
 		};
 	},
-} satisfies ToolTelemetry<SubagentToolParams, SubagentDetails>;
-
-function projectInput(params: SubagentToolParams): TelemetryFacts {
-	let chars = 0;
-	let lines = 0;
-	const agents: string[] = [];
-	const targets: Resource[] = [];
-	for (const task of params.tasks) {
-		agents.push(task.agent);
-		if (task.cwd !== undefined) targets.push({ kind: "directory", value: task.cwd });
-		chars += task.task.length;
-		lines += lineCount(task.task);
-	}
-	return {
-		fields: { input_task_count: params.tasks.length, input_agents: agents, input_task_chars: chars, input_task_lines: lines },
-		...(targets.length === 0 ? {} : { targets }),
-	};
-}
+	result({ durationMs, usage }) {
+		return { fields: { duration_ms: durationMs, input_tokens: usage.input, output_tokens: usage.output } };
+	},
+} satisfies ToolTelemetry<SubagentTask, SubagentCompletedResult>;

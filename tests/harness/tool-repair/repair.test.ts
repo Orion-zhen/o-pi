@@ -58,9 +58,10 @@ describe("注册工具的参数修复", () => {
 
 	it("subagent 接受单个任务，规范化工作目录并清除未声明字段", () => {
 		const { validated } = setup();
-		const task = { agent: "scout", task: "检查入口文件" };
-		expect(validated("subagent", { tasks: { ...task, cwd: "@src", description: "检查入口" } }))
-			.toEqual({ tasks: [{ ...task, cwd: "src" }] });
+		const task = { profile: "scout", task: "检查入口文件" };
+		expect(validated("subagent", { ...task, cwd: "@src", description: "检查入口" })).toEqual({ ...task, cwd: "src" });
+		expect(validated("subagent", { task: "检查入口文件" })).toEqual({ task: "检查入口文件" });
+		expect(() => validated("subagent", { tasks: [task] })).toThrow(/Validation failed/);
 	});
 
 	it("find 拆分搜索目录，保留带空格的路径并报告搜索范围", () => {

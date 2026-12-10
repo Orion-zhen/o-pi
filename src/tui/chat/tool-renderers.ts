@@ -5,9 +5,7 @@ import {
 	renderReadCall, renderReadResult, renderWriteResult, renderEditCall, renderEditResult,
 } from "./file-tools/index.ts";
 import { registerSkillMessageRenderer, renderSkillCall, renderSkillResult } from "./skill-context/renderer.ts";
-import {
-	renderSubagentCall, renderSubagentResult, renderSubagentCommandEntry, SUBAGENT_COMMAND_ENTRY,
-} from "./subagent/renderer.ts";
+import { renderSubagentCall, renderSubagentResult } from "./subagent/renderer.ts";
 import { webFetchRenderers } from "./web-tools/webfetch.ts";
 import { webSearchRenderers } from "./web-tools/websearch.ts";
 
@@ -26,7 +24,7 @@ const renderers = new Map<string, ToolRenderers>([
 ]);
 
 /** 展示独立于执行定义，未覆盖的插槽继续使用 SDK 或其他扩展的呈现器。 */
-export function registerToolRenderers(pi: Pick<ExtensionAPI, "registerToolRenderer" | "registerMessageRenderer" | "registerEntryRenderer">, previewLocal: boolean): void {
+export function registerToolRenderers(pi: Pick<ExtensionAPI, "registerToolRenderer" | "registerMessageRenderer">, previewLocal: boolean): void {
 	pi.registerToolRenderer((name, next) => {
 		const base = next();
 		if (name === "edit") return {
@@ -37,7 +35,4 @@ export function registerToolRenderers(pi: Pick<ExtensionAPI, "registerToolRender
 		return renderer === undefined ? base : { ...base, ...renderer };
 	});
 	registerSkillMessageRenderer(pi);
-	pi.registerEntryRenderer(SUBAGENT_COMMAND_ENTRY, (entry, { expanded }, theme) => (
-		renderSubagentCommandEntry(entry.data, expanded, theme)
-	));
 }

@@ -16,11 +16,10 @@ import { builtinCommands, completeCommand, runBuiltin } from "./commands.ts";
 import { openView, consumeUsageCredit } from "./views.ts";
 import { collectGuiSnapshot, collectGuiTools } from "../projection/snapshot.ts";
 import { persistDefaultModel } from "./models.ts";
-import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiHistory } from "../projection/history.ts";
 import { GuiStream } from "../projection/stream.ts";
 import { GuiLiveTools } from "../projection/live-tools.ts";
-import { NESTED_MUTATION_ENTRY } from "../projection/nested-mutations.ts";
+import { NESTED_MUTATION_ENTRY } from "../../../harness/storage/nested-mutation.ts";
 import type { GuiMcpTools } from "./mcp-tools.ts";
 import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
 import { presetIncludes } from "../../../harness/tool-defaults/presets.ts";
@@ -52,12 +51,11 @@ export class GuiExecution {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private changing = false;
 	private preparing = 0;
-	private readonly payloads = new GuiPayloads();
-	private guiHistory = new GuiHistory(this.payloads);
-	private stream = new GuiStream(this.payloads);
+	private guiHistory: GuiHistory;
+	private stream: GuiStream;
 	private bashCommand: string | null = null;
 	private bashOutput = "";
-	private liveTools = new GuiLiveTools(this.payloads);
+	private liveTools: GuiLiveTools;
 	private disposed = false;
 	private tasks = new Set<Promise<unknown>>();
 	private loginController: AbortController | undefined;
@@ -71,6 +69,9 @@ export class GuiExecution {
 	private constructor(readonly runtime: AgentSessionRuntime, private context: GuiExecutionContext,
 		readonly cwd: string, readonly remote: RemoteWorkspace | undefined, private projectTrust: GuiProjectTrust,
 		private toolset: { controller: ToolSelectionController }, private mcp: { tools: GuiMcpTools | null }) {
+		this.guiHistory = new GuiHistory(context.payloads);
+		this.stream = new GuiStream(context.payloads);
+		this.liveTools = new GuiLiveTools(context.payloads);
 		this.readTools = this.bindToolProjection();
 		this.dialogs = context.dialogs;
 		this.usageService = context.usageService;
@@ -132,7 +133,7 @@ export class GuiExecution {
 				bindMcp: (tools) => { mcp.tools = tools; },
 				bindModelServices: (config) => context.modelServices.bind(config),
 				toolsChanged: () => context.publish(),
-				commandSignal: () => context.commandController.signal,
+				observeSubagent: context.subagents.observe,
 				reports: context.reports, usageService: context.usageService,
 				approvalStore: permissions.approvalStore, projectTrust,
 				bindAutoTitle: (generate) => { context.autoTitle = generate; },
@@ -281,8 +282,9 @@ export class GuiExecution {
 		return this.track(this.readQuery(query));
 	}
 	private async readQuery(query: SessionQuery): Promise<GuiQueryResults[SessionQuery["query"]]> {
-		if (query.query === "image") return this.payloads.image(query.id);
-		if (query.query === "toolOutput") return this.payloads.toolOutput(query.id);
+		if (query.query === "subagentTranscript") return this.context.subagents.read(query.runId, query.offset);
+		if (query.query === "image") return this.context.payloads.image(query.id);
+		if (query.query === "toolOutput") return this.context.payloads.toolOutput(query.id);
 		if (this.changing) throw new Error("正在处理会话操作，请稍后再试。");
 		const runtime = this.runtime;
 		switch (query.query) {

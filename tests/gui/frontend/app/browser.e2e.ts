@@ -217,7 +217,7 @@ test.describe("浏览器交互", () => {
 		await exerciseComposerRunning(page);
 	});
 
-	test("网页工具与子代理执行、取消", async ({ gui: { page } }) => {
+	test("搜索并读取网页", async ({ gui: { page } }) => {
 		await exerciseRichTools(page);
 	});
 });

@@ -1,85 +1,16 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { writeFile } from "node:fs/promises";
+import { expect, it } from "vitest";
 import { loadSubagentConfig } from "../../../src/harness/subagent/config.ts";
-import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
+import { useTestConfigs } from "../../helpers/lifecycle.ts";
 
-let dir: string;
-const temp = useTempDir("o-pi-subagent-config-");
 const configFile = useTestConfigs();
 
-beforeEach(async () => {
-	await mkdir(path.join(temp.path, ".pi", "configs"), { recursive: true });
-	dir = temp.path;
+it("使用用户配置的并发上限和任务超时", async () => {
+	await writeFile(configFile("subagent"), '{ // local GPU\n "max_concurrency": 2, "timeout_seconds": 120, }');
+	expect(await loadSubagentConfig()).toMatchObject({ maxConcurrency: 2, timeoutSeconds: 120 });
 });
 
-describe("subagent config", () => {
-	it("缺少覆盖文件时加载完整默认层", async () => {
-		expect(await loadSubagentConfig(dir)).toEqual({
-			maxParallelTasks: 4,
-			maxConcurrency: 1,
-			timeoutSeconds: 600,
-			retries: 1,
-			retryDelayMs: 1_000,
-			retryOnEmptyOutput: true,
-			retryOnTimeout: false,
-			maxInlineOutputTokens: 8_000,
-			maxHandoffTokens: 6_000,
-			allowProjectAgents: false,
-			projectAgentsOverrideUser: false,
-			confirmWriteAgents: true,
-			defaultTools: ["read", "grep", "find", "ls"],
-			agentOverrides: {},
-		});
-	});
-
-	it("支持 JSONC 注释和 trailing comma", async () => {
-		await writeFile(
-			configFile("subagent"),
-			`{
-				// local GPU default
-				"max_concurrency": 2,
-				"max_inline_output_tokens": 2500,
-				"max_handoff_tokens": 3500,
-			}`,
-		);
-		expect(await loadSubagentConfig(dir)).toMatchObject({ maxConcurrency: 2, maxInlineOutputTokens: 2500, maxHandoffTokens: 3500 });
-	});
-
-	it("非法 JSONC、数值范围和重复工具报错", async () => {
-		await writeFile(configFile("subagent"), "{");
-		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-		await writeFile(configFile("subagent"), '{ "max_concurrency": 0 }');
-		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-		await writeFile(configFile("subagent"), '{ "retries": 6 }');
-		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-		await writeFile(configFile("subagent"), '{ "default_tools": ["read", "read"] }');
-		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-	});
-
-	it("用户和项目配置共同覆盖重试策略", async () => {
-		await writeFile(configFile("subagent"), JSON.stringify({
-			retries: 2,
-			retry_delay_ms: 50,
-			retry_on_empty_output: false,
-			retry_on_timeout: true,
-		}));
-		await writeFile(path.join(dir, ".pi", "configs", "subagent.jsonc"), JSON.stringify({ retries: 3, retry_on_timeout: false }));
-
-		expect(await loadSubagentConfig(dir)).toMatchObject({
-			retries: 3,
-			retryDelayMs: 50,
-			retryOnEmptyOutput: false,
-			retryOnTimeout: false,
-		});
-	});
-
-	it.each([
-		["user", "agent_scope"],
-		["project", "allow_project_agents"],
-	] as const)("拒绝 %s 配置中的越权字段 %s", async (layer, field) => {
-		const configPath = layer === "user" ? configFile("subagent") : path.join(dir, ".pi", "configs", "subagent.jsonc");
-		await writeFile(configPath, JSON.stringify({ [field]: true }));
-		await expect(loadSubagentConfig(dir)).rejects.toThrow();
-	});
+it("拒绝零并发配置，而不是让委派的任务一直排队", async () => {
+	await writeFile(configFile("subagent"), '{"max_concurrency":0}');
+	await expect(loadSubagentConfig()).rejects.toThrow("user config does not match schema");
 });

@@ -10,8 +10,8 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 	let proxy: Awaited<ReturnType<typeof startProxyFixture>>;
 	test.beforeEach(async ({ workspace: { agentDir } }) => {
 		await mkdir(path.join(agentDir, "agents"), { recursive: true });
-		await writeFile(path.join(agentDir, "agents", "proxy-scout.md"), "---\nname: proxy-scout\ndescription: 代理验证\ntools: proxy_socket\nauto_confirm: true\nretries: 0\n---\n完成任务。\n");
-		await writeFile(path.join(agentDir, "configs", "subagent.jsonc"), '{"timeout_seconds":15,"retries":0}');
+		await writeFile(path.join(agentDir, "agents", "proxy-scout.md"), "---\nname: proxy-scout\ndescription: 代理验证\ntools: proxy_socket\n---\n完成任务。\n");
+		await writeFile(path.join(agentDir, "configs", "subagent.jsonc"), '{"timeout_seconds":15}');
 		model = await startModelServer((request) => {
 			const text = JSON.stringify(request.messages.findLast((message) => message.role === "user")?.content);
 			if (text.includes("系统代理子任务取消")) return { text: "", intervalMs: 50, chunks: Array.from({ length: 200 }, () => "子任务处理中") };
@@ -21,7 +21,7 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 			}
 			if (text.includes("调用网页") && request.messages.at(-1)?.role !== "tool") return { tool: "webfetch", args: { url: "http://8.8.8.8/article" } };
 			if (text.includes("调用子代理") && request.messages.at(-1)?.role !== "tool") {
-				return { tool: "subagent", args: { tasks: [{ agent: "proxy-scout", task: text.includes("取消") ? "系统代理子任务取消" : "系统代理子任务" }] } };
+				return { tool: "subagent", args: { profile: "proxy-scout", task: text.includes("取消") ? "系统代理子任务取消" : "系统代理子任务" } };
 			}
 			return { text: "", intervalMs: 50, chunks: text.includes("取消")
 				? Array.from({ length: 200 }, () => "流式输出中") : ["代理", "流式响应完成"] };
@@ -29,7 +29,7 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 		proxy = await startProxyFixture(model.url);
 		await mkdir(path.join(agentDir, "extensions"), { recursive: true });
 		await writeFile(path.join(agentDir, "extensions", "proxy-socket.ts"), socketToolExtension(bypass ? proxy.wsUrl : "ws://socket.invalid/"));
-		await configureModel(agentDir, bypass ? model.url : "http://model.invalid/v1", "proxy-test", { name: "test", reasoning: false, apiKey: "proxy-test-token" });
+		await configureModel(agentDir, bypass ? model.url : "http://model.invalid/v1", "proxy-test", { name: "test", reasoning: false, apiKey: "proxy-test-token", settings: { defaultTools: ["+subagent"] } });
 	});
 	test.afterEach(async () => { await proxy?.close(); await model?.close(); });
 

@@ -1,8 +1,9 @@
-import { lit, str, union, type Static } from "@earendil-works/pi-schema";
-import type { GuiShellApproval } from "./state.ts";
+import { lit, num, str, union, type Static } from "@earendil-works/pi-schema";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { GuiLiveTool, GuiShellApproval } from "./state.ts";
 import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "../workspace.ts";
 import type { GuiConfigDocument } from "../config/preferences.ts";
-import type { GuiToolResult } from "../messages/types.ts";
+import type { GuiMessage, GuiToolResult } from "../messages/types.ts";
 import type { ModuleConfigDocument } from "../config/modules.ts";
 import type { McpConfigDocument } from "../config/mcp.ts";
 import type { GuiLspServers } from "../lsp.ts";
@@ -26,6 +27,7 @@ export const querySchema = union([
 	object({ query: lit("availableVersion") }),
 	object({ query: lit("image"), id: short }),
 	object({ query: lit("approvalDetails"), id: short }),
+	object({ query: lit("subagentTranscript"), runId: short, offset: num({ minimum: 0 }) }),
 	object({ query: lit("toolOutput"), id: short }),
 	object({ query: lit("directories"), path: short }),
 	object({ query: lit("files"), prefix: short }),
@@ -55,6 +57,7 @@ export interface GuiQueryResults {
 	availableVersion: string | null;
 	image: string;
 	toolOutput: GuiToolResult;
+	subagentTranscript: { messages: GuiMessage[]; streamingMessage: AssistantMessage | null; liveTools: GuiLiveTool[]; live: boolean };
 	approvalDetails: GuiShellApproval;
 	directories: GuiDirectories;
 	files: string[];

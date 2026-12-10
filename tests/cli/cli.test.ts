@@ -1,9 +1,7 @@
-import { buildSessionContext, parseSessionEntries } from "@earendil-works/pi-coding-agent";
-import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { createCanvas } from "@napi-rs/canvas";
 import { execFile } from "node:child_process";
 import { constants, writeFileSync } from "node:fs";
-import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -159,7 +157,7 @@ describe("standalone opi CLI", () => {
 		expect(server.requests[0]?.tools ?? []).toEqual([]);
 	});
 
-	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "subagent", "webfetch", "websearch", "write"];
+	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
 	const shell = process.platform === "win32" ? "powershell" : "bash";
 	const defaultTools = [shell, ...nonShellTools];
 	it.each([
@@ -438,16 +436,11 @@ describe("standalone opi CLI", () => {
 	});
 
 	const archive = process.env.OPI_TEST_TUI_ARCHIVE;
-	it.each([
-		{ fork: false, runtime: "binary" }, { fork: true, runtime: "binary" },
-		{ fork: false, runtime: "source" }, { fork: true, runtime: "source" },
-		...(archive ? [{ fork: false, runtime: "node" }, { fork: false, runtime: "bun" }] : []),
-	])("子代理使用原配置，fork=$fork runtime=$runtime", async ({ fork, runtime }) => {
-		await writeFile(path.join(agentDir, "agents", "scout.md"), `---\nname: scout\ndescription: Read a file\ntools: read\nfork: ${fork}\n---\nInspect the file.\n`);
+	it.each(["binary", "source", ...(archive ? ["node", "bun"] : [])])("子代理使用独立上下文和配置的工具：%s", async (runtime) => {
 		respond = (request) => {
 			const parent = !request.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes("Read sample.ts"));
 			if (request.messages.some((message) => message.role === "tool")) return { text: JSON.stringify(request.messages) };
-			return parent ? { tool: "subagent", args: { tasks: [{ agent: "scout", task: "Read sample.ts" }] } }
+			return parent ? { tool: "subagent", args: { profile: "scout", task: "Read sample.ts" } }
 				: { tool: "read", args: { path: "sample.ts" } };
 		};
 		let events: Record<string, unknown>[];
@@ -469,31 +462,36 @@ describe("standalone opi CLI", () => {
 		expect(results).toHaveLength(1);
 		expect(results[0], JSON.stringify(results)).toMatchObject({ toolName: "subagent", isError: false });
 		expect(JSON.stringify(results)).toContain("value = 1");
+		const child = server.requests.find(request => request.messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("Read sample.ts")));
+		expect(child?.tools?.map(tool => tool.function.name)).toEqual(["read"]);
+		expect(JSON.stringify(child?.messages)).not.toContain("Run the fixture");
 	});
 
-	it("fork 继承父请求中未持久化的强制提示词，不能只靠会话历史恢复", async () => {
-		const forcedPrompt = "EXACT_PARENT_OVERRIDE\n保留换行与 Unicode。\n";
-		const extension = path.join(temp.path, "force-parent.ts");
-		await writeFile(extension, `export default (pi) => {
-			pi.on("before_agent_start", () => process.env.PI_SUBAGENT_CHILD === "1"
-				? undefined : { systemPrompt: ${JSON.stringify(forcedPrompt)} });
-		};`);
-		await writeFile(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: Inspect\nfork: true\n---\nInspect only the assigned scope.\n");
-		const childRequest = (request: ModelRequest) => request.messages.some((message) =>
-			message.role === "user" && JSON.stringify(message.content).includes("FORK_ONLY_MARKER"));
-		respond = (request) => childRequest(request) || request.messages.some((message) => message.role === "tool")
-			? { text: "done" }
-			: { tool: "subagent", args: { tasks: [{ agent: "scout", task: "FORK_ONLY_MARKER" }] } };
-		const sessionFile = path.join(temp.path, "parent.jsonl");
-		const result = await run(["--mode", "json", "-p", "--offline", "--approve", "--session", sessionFile,
-			"-e", extension, "--tools", "read,subagent", "Run the fixture"]);
-		expect(result.stderr).toBe("");
-		const events = result.stdout.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
-		expect(toolResults(events)).toEqual([expect.objectContaining({ toolName: "subagent", isError: false })]);
-		expect(server.requests[0]?.messages[0]?.content).toBe(forcedPrompt);
-		expect(server.requests.find(childRequest)?.messages[0]?.content).toBe(forcedPrompt);
-		const entries = parseSessionEntries(await readFile(sessionFile, "utf8")).filter((entry) => entry.type !== "session");
-		expect(getCurrentSystemPrompt(buildSessionContext(entries).messages)).not.toContain("EXACT_PARENT_OVERRIDE");
+	it.each([["subagent,find,read", ["find", "read"]], ["subagent", []]] as const)("通用委派继承启用工具 %s，独立加载规则并继承当前模型与思考等级", async (tools, expected) => {
+		await rm(path.join(agentDir, "agents"), { recursive: true });
+		await mkdir(path.join(cwd, ".pi"));
+		await writeFile(path.join(agentDir, "AGENTS.md"), "Personal instruction fixture");
+		await writeFile(path.join(cwd, "AGENTS.md"), "Project instruction fixture");
+		await writeFile(path.join(cwd, ".pi", "SYSTEM.md"), "Workspace system fixture");
+		const file = path.join(agentDir, "models.json");
+		const catalog = JSON.parse(await readFile(file, "utf8"));
+		const models = catalog.providers["opi-fixture"].models;
+		models.push({ ...models[0], id: "parent", name: "Parent" });
+		await writeFile(file, JSON.stringify(catalog));
+		respond = request => request.messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("Parent-only request")) && !request.messages.some(message => message.role === "tool")
+			? { tool: "subagent", args: { task: "Inspect the workspace" } } : { text: "done" };
+		const result = exec("bun", [path.resolve("src/tui/main.ts"), "--mode", "json", "-p", "--offline", "--approve", "--no-session",
+			"--model", "opi-fixture/parent", "--thinking", "high", "--tools", tools, "Parent-only request"], { cwd, env, timeout: 25_000 });
+		result.child.stdin?.end();
+		const { stdout } = await result;
+		expect(toolResults(stdout.trim().split("\n").map(line => JSON.parse(line)))).toMatchObject([{ toolName: "subagent", isError: false }]);
+		const child = server.requests.find(request => request.messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("Inspect the workspace")));
+		expect(child?.model).toBe("parent");
+		const messages = JSON.stringify(child?.messages);
+		for (const text of ["Personal instruction fixture", "Project instruction fixture", "Workspace system fixture", "Inspect the workspace"]) expect(messages).toContain(text);
+		expect(messages).not.toContain("Parent-only request");
+		expect(child?.tools?.map(tool => tool.function.name).sort() ?? []).toEqual(expected);
+		expect(child).toHaveProperty("reasoning_effort", "high");
 	});
 
 	it("保留 stdin、@file、提示词参数和模板", async () => {

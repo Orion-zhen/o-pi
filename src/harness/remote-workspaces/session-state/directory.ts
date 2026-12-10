@@ -8,15 +8,16 @@ import { isFullyQualifiedPath } from "../../filesystem/kernel/access-policy.ts";
 
 const markerFile = (protocol: RemoteProtocol) => path.join(".pi", `${protocol}-target.json`);
 
-export const remoteSessionRoot = (agentDir: string, protocol: RemoteProtocol) => path.resolve(agentDir, `${protocol}-workspaces`);
+const protocolDirectory = (protocol: RemoteProtocol) => `${protocol}-workspaces`;
+export const remoteSessionRoot = (agentDir: string, protocol: RemoteProtocol) => path.resolve(agentDir, protocolDirectory(protocol));
 
 export function sessionProtocol(agentDir: string, dir: string) {
 	const root = path.dirname(path.dirname(dir));
 	return remoteProtocols.find(protocol => isRemoteSessionCwd(root, remoteSessionRoot(agentDir, protocol.name)));
 }
 
-function remoteSessionDirectory(agentDir: string, { protocol, authority, path: root }: RemoteTarget): string {
-	return path.join(remoteSessionRoot(agentDir, protocol), authority, `--${root.replace(/^\//u, "").replace(/[/\\:]/gu, "-")}--`);
+export function remoteSessionStorageKey({ protocol, authority, path: root }: RemoteTarget): string {
+	return path.join(protocolDirectory(protocol), authority, `--${root.replace(/^\//u, "").replace(/[/\\:]/gu, "-")}--`);
 }
 
 export function readRemoteSessionTarget(agentDir: string, dir: string): RemoteTarget {
@@ -28,14 +29,14 @@ export function readRemoteSessionTarget(agentDir: string, dir: string): RemoteTa
 		if (protocol.validAuthority(host) && typeof root === "string" && !/[\0\r\n]/u.test(root)
 			&& (isFullyQualifiedPath(root, path.posix) || isFullyQualifiedPath(root, path.win32))) {
 			const target = { protocol: protocol.name, authority: host, path: root };
-			if (isRemoteSessionCwd(remoteSessionDirectory(agentDir, target), dir)) return target;
+			if (isRemoteSessionCwd(path.resolve(agentDir, remoteSessionStorageKey(target)), dir)) return target;
 		}
 	}
 	throw new Error(`无效 ${protocol.name.toUpperCase()} 会话目录：${dir}`);
 }
 
 export async function prepareRemoteSessionDir(agentDir: string, target: RemoteTarget): Promise<string> {
-	const dir = remoteSessionDirectory(agentDir, target);
+	const dir = path.resolve(agentDir, remoteSessionStorageKey(target));
 	const marker = markerFile(target.protocol);
 	const parent = path.dirname(dir);
 	const record = JSON.stringify([target.authority, target.path]);

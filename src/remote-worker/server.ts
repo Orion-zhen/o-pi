@@ -10,9 +10,7 @@ import { resolvePythonVirtualEnvironment } from "../harness/shell-tools/runtime/
 import { worktreeGit } from "../harness/git-worktree/command.ts";
 import { findLspExecutable } from "../harness/lsp/executable.ts";
 import { projectPromptTemplates } from "../harness/prompt-resources/discovery.ts";
-import { projectAgentFiles } from "../harness/subagent/definitions.ts";
 import { resolveAgentCwd } from "../harness/subagent/cwd.ts";
-import { writeAgentResult } from "../harness/subagent/persist.ts";
 import { workspacePromptFiles } from "../harness/system-prompt/project-context.ts";
 import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
 import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tool-defaults/project.ts";
@@ -66,9 +64,7 @@ export function openWorkspace(input: string): BoundWorkspace {
 			case "project-prompt": return records(workspacePromptFiles(root, request[1]));
 			case "skill-headers": return records(projectSkillHeaders(root));
 			case "prompt-templates": return records(projectPromptTemplates(root, request[1]));
-			case "project-agents": return records(projectAgentFiles(root));
 			case "agent-cwd": return resolveAgentCwd(root, request[1]);
-			case "agent-result": return writeAgentResult(request[1], request[2], signal);
 			case "trust-resources": return hasRemoteTrustResources(root);
 			case "skill-content": return output(await readProjectSkill(request[1]));
 			case "which": return findLspExecutable(request[1], root);

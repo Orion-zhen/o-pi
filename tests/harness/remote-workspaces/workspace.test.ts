@@ -2,8 +2,7 @@ import { loadLspConfigResult } from "../../../src/harness/lsp/config/loader.ts";
 import { fileConfig } from "../../helpers/file-config.ts";
 import { access, appendFile, copyFile, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createEventBus, createExtensionRuntime, SessionManager, type BuildSystemPromptOptions, type UserBashEventResult } from "@earendil-works/pi-coding-agent";
-import { loadExtensionFromFactory } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js";
+import { SessionManager, type BuildSystemPromptOptions, type UserBashEventResult } from "@earendil-works/pi-coding-agent";
 import { normalizeBuildSystemPromptOptions } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { useTestConfigs } from "../../helpers/lifecycle.ts";
@@ -17,8 +16,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerPromptPreparation } from "../../../src/harness/extensions/system-prompt.ts";
 import { registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
 import { createRemoteSession } from "../../../src/harness/remote-workspaces/extensions/session.ts";
-import { localSession } from "../../../src/harness/extensions/session.ts";
-import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
 import { readCurrentSystemPrompt } from "../../../src/harness/system-prompt/current.ts";
 import { openRemoteWorkspace, type RemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
 import { parseSshTarget } from "../../../src/harness/remote-workspaces/connections/ssh/address.ts";
@@ -94,31 +91,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		expect(first).not.toContain("host preview instruction");
 		expect(await readCurrentSystemPrompt(ctx, session.prompt)).toBe(first);
 		expect(base).toEqual(original);
-	});
-	it.each(["local", "ssh"] as const)("/run 在 %s 会话中按当前工作区和用户配置补全", async mode => {
-		const local = path.join(dir, "completions-" + mode);
-		const projectAgents = path.join(mode === "ssh" ? root : local, ".pi", "agents");
-		await mkdir(local, { recursive: true });
-		await mkdir(projectAgents, { recursive: true });
-		await writeFile(path.join(projectAgents, "completion-scout.md"), "---\nname: completion-scout\ndescription: Scout\n---\nInspect.");
-		const config = configFile("subagent");
-		await writeFile(config, JSON.stringify({ allow_project_agents: true }));
-		const session = mode === "ssh" ? createRemoteSession(workspace, local, { contextFiles: false, skills: "off" }) : localSession();
-		const extension = await loadExtensionFromFactory(createSubagentExtension(session), local, createEventBus(), createExtensionRuntime());
-		const complete = extension.commands.get("run")?.getArgumentCompletions;
-		if (!complete) throw new Error("Missing /run completions");
-		const start = async (cwd: string) => {
-			for (const handler of extension.handlers.get("session_start") ?? []) {
-				await handler({ type: "session_start", reason: "resume" }, { cwd, isProjectTrusted: () => false });
-			}
-		};
-		await start(local);
-		expect(await complete("completion-")).toEqual([{ value: "completion-scout", label: "completion-scout - Scout" }]);
-		await writeFile(config, '{"allow_project_agents":false}');
-		expect(await complete("completion-")).toBeNull();
-		await writeFile(config, '{"allow_project_agents":true}');
-		await start(dir);
-		expect(await complete("completion-")).toBeNull();
 	});
 	it("子代理按工作区解析真实目录，拒绝工作区外的链接和普通文件", async () => {
 		const child = path.join(root, "agent-child");

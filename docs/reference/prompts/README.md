@@ -8,6 +8,7 @@
 custom_prompt 或 role
 cwd
 工具策略 tool_policy
+子代理协作策略 subagent_policy
 技能策略 skill_policy
 可调用技能 skills
 append_system_prompt
@@ -19,7 +20,7 @@ append_system_prompt
 
 Pi 将命名段落和工具声明写入会话，后续追加变更。支持中途系统消息的模型保留这些段落，其他模型由 SDK 合并。
 
-`/system` 在运行中读取实际请求投影，空闲时读取分支中已持久化的指令，首次输入前预览合成结果。fork 子代理使用父请求保存的完整提示词。
+`/system` 在运行中读取实际请求投影，空闲时读取分支中已持久化的指令，首次输入前预览合成结果。
 
 ## 工具字段
 
@@ -33,7 +34,7 @@ Pi 将命名段落和工具声明写入会话，后续追加变更。支持中�
 | `promptGuidelines` | 工具贡献的长期使用规则 |
 | `execute` | 执行逻辑，返回模型内容与宿主数据 |
 
-opi 的系统提示词收集已选工具的 `promptGuidelines` 到 `tool_policy`，工具能力和参数由原生声明提供。Codemode 的目录由 SDK 生成，见 [Codemode](../codemode/README.md)。
+已启用且对模型可见的工具，其 `promptGuidelines` 进入 `tool_policy`。`subagent` 启用且可见时，系统提示词单独加入 `subagent_policy`，无需命名预设。工具能力和参数由原生声明提供。Codemode 的目录由 SDK 生成，见 [Codemode](../codemode/README.md)。
 
 ## 写法
 

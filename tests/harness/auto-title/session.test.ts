@@ -261,7 +261,7 @@ describe("共享 SDK 自动标题", () => {
 
 	it.each(["disabled", "named", "child", "extension"])("跳过 %s 会话或请求", async (kind) => {
 		if (kind === "disabled") await config({ enabled: false });
-		if (kind === "child") process.env.PI_SUBAGENT_CHILD = "1";
+		if (kind === "child") process.env.PI_SUBAGENT_CHILD = "general";
 		const current = await start();
 		if (kind === "named") current.setSessionName("已有标题");
 		await current.prompt("处理登录问题", { source: kind === "extension" ? "extension" : "interactive" });

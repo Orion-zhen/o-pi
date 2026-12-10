@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiDialogs } from "./dialogs.ts";
+import { GuiPayloads } from "../projection/payloads.ts";
+import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
 import { GuiReports } from "../projection/reports.ts";
 import { UsageService } from "../../../harness/usage/service.ts";
 import { GuiModelScope } from "./models.ts";
@@ -13,6 +15,8 @@ export class GuiExecutionContext {
 	readonly origin = new AsyncLocalStorage<SessionClient>();
 	readonly lifetime = new AbortController();
 	commandController = new AbortController();
+	readonly payloads = new GuiPayloads();
+	readonly subagents: GuiSubagentRuns;
 	readonly usageService = new UsageService();
 	readonly modelScope = new GuiModelScope();
 	readonly modelServices = new GuiModelServices();
@@ -35,9 +39,10 @@ export class GuiExecutionContext {
 		},
 	});
 
-	constructor(readonly id: string, private receive: (event: GuiHostEvent) => void, readonly changed: () => void,
+	constructor(readonly id: string, sessionStorageKey: () => string, private receive: (event: GuiHostEvent) => void, readonly changed: () => void,
 		readonly refreshSessions: () => void, readonly submitted: () => void) {
 		this.publish = changed;
+		this.subagents = new GuiSubagentRuns(sessionStorageKey, this.payloads);
 	}
 
 	emit(event: GuiHostEvent): void {
