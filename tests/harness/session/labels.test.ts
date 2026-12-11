@@ -1,4 +1,3 @@
-// Pi 1.9.1: packages/coding-agent/test/session-manager/labels.test.ts (MIT, 见 src/harness/session/LICENSE)。
 import { describe, expect, it } from "vitest";
 import type { LabelEntry } from "../../../src/harness/session/types.ts";
 import { SessionManager } from "../../../src/harness/session/manager.ts";

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../session/paths.ts";
 import ipaddr from "ipaddr.js";
 import {
 	CONFIG_DEFINITIONS,

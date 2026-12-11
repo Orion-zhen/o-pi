@@ -1,7 +1,7 @@
-import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
+import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "./register-tool.ts";
 import { READ_RANGE_PATTERN } from "../read-ranges/index.ts";
 import { webFetchTelemetry } from "../web-tools/telemetry/webfetch.ts";
 import { webSearchTelemetry } from "../web-tools/telemetry/websearch.ts";
@@ -70,7 +70,11 @@ const webFetchParameters = Type.Object(
 
 /** 注册轻量工具壳，执行时按需加载 runtime。 */
 export default function webTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink): void {
-	const registerTool = createToolRegistrar(pi, telemetry);
+	pi.on("session_shutdown", createWebTools(tool => pi.registerTool(tool), telemetry));
+}
+
+export function createWebTools(add: AddWorkspaceTool, telemetry?: ToolTelemetrySink) {
+	const registerTool = workspaceRegistrar(add, telemetry);
 	let runtimePromise: Promise<WebToolsRuntime> | undefined;
 	let shuttingDown = false;
 	const getRuntime = (): Promise<WebToolsRuntime> => {
@@ -160,12 +164,12 @@ export default function webTools(pi: ExtensionAPI, telemetry?: ToolTelemetrySink
 		telemetry: webFetchTelemetry,
 	});
 
-	pi.on("session_shutdown", async () => {
+	return async () => {
 		shuttingDown = true;
 		const pending = runtimePromise;
 		runtimePromise = undefined;
 		if (pending !== undefined) await (await pending).close();
-	});
+	};
 }
 
 async function loadDefaultRuntime(): Promise<WebToolsRuntime> {

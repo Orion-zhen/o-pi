@@ -1,4 +1,4 @@
-import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import { parseFrontmatter } from "../project-resources/frontmatter.ts";
 
 export interface ParsedSkillFile {
 	name: string;

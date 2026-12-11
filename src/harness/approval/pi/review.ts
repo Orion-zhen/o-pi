@@ -1,5 +1,6 @@
+import type { GateContext } from "../../runtime/session/tool-context.ts";
 import { clampThinkingLevel, type AssistantMessage, type Tool } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+
 import { compile, obj, oneOf, str } from "@earendil-works/pi-schema";
 import { approvalText, hasSensitiveEnvironment } from "../presentation.ts";
 import type { ReviewOpinion } from "../dialog-types.ts";
@@ -26,7 +27,7 @@ function parseReview(response: AssistantMessage): ReviewOpinion {
 	throw new Error("Invalid AI approval response.");
 }
 
-export function prepareReview(ctx: ExtensionContext, config: ApprovalGateConfig["ai_review"], id: string, request: ApprovalRequest,
+export function prepareReview(ctx: GateContext, config: ApprovalGateConfig["ai_review"], id: string, request: ApprovalRequest,
 	decision: Extract<ApprovalDecision, { kind: "ask" }>, recordUsage: (message: ModelUsage) => void): ReviewPlan | undefined {
 	if (!config.enabled) return;
 	if ("units" in request ? hasSensitiveEnvironment(request) : request.tool === "webfetch" && request.detail.redacted) return "unavailable";

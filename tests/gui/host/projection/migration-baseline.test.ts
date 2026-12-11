@@ -7,7 +7,7 @@ import { beforeEach, expect, it } from "vitest";
 import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
-import { createWorkspaceManager, openHistoryManager } from "../../../../src/gui/host/workspace/location.ts";
+import { createWorkspaceManager, openHistoryManager } from "../../../../src/harness/runtime/workspace.ts";
 import { applyPersistedToolPruning } from "../../../../src/harness/prune/prune.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 

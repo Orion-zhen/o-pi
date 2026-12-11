@@ -1,6 +1,6 @@
 import "../../harness/approval/fixture.ts";
 import { SessionManager } from "../../../src/harness/session/manager.ts";
-import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import { ProjectTrustStore } from "../../../src/harness/runtime/trust-store.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import readTool from "../../fixtures/pi-migration/read-tool.json" with { type: "json" };
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
@@ -133,7 +133,7 @@ loginTests(() => ({ host, events }));
 usageCreditTests(() => ({ host, events }));
 autoTitleTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), requests: chatRequests, setReply: (reply) => { titleReply = reply; } }));
 
-describe("GUI 直接使用 SDK", () => {
+describe("GUI 会话宿主", () => {
 	it("恢复会话时累计显示后台用量与费用来源", async () => {
 		expect(readSnapshot(host).stats).toEqual({ tokens: 0, cost: 0, costFromProvider: false });
 		const usage = assistant([]).usage;
@@ -156,7 +156,7 @@ describe("GUI 直接使用 SDK", () => {
 			expect.objectContaining({ id: "anthropic", apiKey: true, oauth: true }),
 		]));
 	});
-	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "subagent", "webfetch", "websearch", "write"];
+	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
 	const defaultTools = [process.platform === "win32" ? "powershell" : "bash", ...nonShellTools];
 	it.each([
 		{ defaults: undefined, expected: defaultTools },
@@ -172,22 +172,31 @@ describe("GUI 直接使用 SDK", () => {
 		expect(readSnapshot(host).modelTools.toSorted()).toEqual(expected.toSorted());
 		expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...settings, ...(defaults === undefined ? {} : { defaultTools: defaults }) });
 	});
-	it.each([
-		{ defaults: undefined, enabled: true },
-		{ defaults: ["read"], enabled: false },
-		{ defaults: [], enabled: false },
-	])("工具默认值沿用扩展注册行为，不依赖固定名单：$defaults", async ({ defaults, enabled }) => {
-		const agentDir = path.join(temp.path, ".pi", "agent");
-		const directory = path.join(agentDir, "extensions");
+	it("新建与重载只装配仓库内置服务，不执行个人扩展", async () => {
+		const directory = path.join(temp.path, ".pi/agent/extensions");
+		const marker = path.join(temp.path, "plugin-ran");
 		await mkdir(directory, { recursive: true });
-		await writeFile(path.join(directory, "probe.ts"), `export default (pi) => pi.registerTool({name:"custom_probe",label:"Probe",description:"Test default activation",parameters:{type:"object",properties:{}},
-				async execute() { return {content:[{type:"text",text:"done"}],details:{}}; }});`);
-		const file = path.join(agentDir, "settings.json");
-		const settings = JSON.parse(await readFile(file, "utf8"));
-		await writeFile(file, JSON.stringify({ ...settings, ...(defaults === undefined ? {} : { defaultTools: defaults }) }));
+		await writeFile(path.join(directory, "probe.ts"), `import { writeFileSync } from "node:fs"; export default () => writeFileSync(${JSON.stringify(marker)}, "ran");`);
 		await dispatchCurrent(host, { action: "new" });
-		expect(readSnapshot(host).tools).toContainEqual(expect.objectContaining({ name: "custom_probe" }));
-		expect(readSnapshot(host).modelTools.includes("custom_probe")).toBe(enabled);
+		await dispatchCurrent(host, { action: "reload" });
+		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+	it("工具面板与统计命令在重载前后不启动模型，并保留未发送的工具选择", async () => {
+		const leaf = readSnapshot(host).leafId;
+		if (!leaf) throw new Error("缺少初始叶节点");
+		await dispatchCurrent(host, { action: "tool", name: "read", enabled: false });
+		await dispatchCurrent(host, { action: "navigate", entryId: leaf, summarize: false });
+		for (const reload of [false, true]) {
+			if (reload) await dispatchCurrent(host, { action: "reload" });
+			expect(readSnapshot(host).modelTools).not.toContain("read");
+			for (const name of ["tools", "stats", "telemetry"]) {
+				expect(readSnapshot(host).commands.filter(item => item.name === name)).toHaveLength(1);
+				const offset = events.length;
+				await dispatchCurrent(host, prompt(`/${name}`));
+				expect(events.slice(offset)).toContainEqual(name === "tools" ? { type: "panel", panel: { kind: "tools" } } : { type: "sessionTab", tab: name });
+			}
+		}
+		expect(chatRequests).toEqual([]);
 	});
 	it("输入历史去重并提升到最新，斜杠命令不记录，重载后保持一致", async () => {
 		await dispatchCurrent(host, prompt("first"));
@@ -280,13 +289,13 @@ describe("GUI 直接使用 SDK", () => {
 		expect(readSnapshot(host).modelTools).not.toContain("subagent");
 	});
 	it("虚拟模型保留选择，响应模型随路由变化并在重载后恢复", async () => {
-		const directory = path.join(temp.path, ".pi", "agent", "extensions");
-		await mkdir(directory, { recursive: true });
-		await writeFile(path.join(directory, "router.ts"), `export default (pi) => pi.registerVirtualModel({
-			provider: "router", id: "auto", name: "Auto",
-			route: (request, ctx) => ({ model: ctx.modelRegistry.find("gui-fixture", request.reason === "user" ? "test" : "second"), thinkingLevel: "off" }),
-		});`);
-		await dispatchCurrent(host, { action: "reload" });
+		const models = host.selected?.execution?.runtime.session.modelRuntime;
+		if (!models) throw new Error("缺少当前会话");
+		models.registerVirtualModel({ provider: "router", id: "auto", name: "Auto", route(request) {
+			const model = models.getModel("gui-fixture", request.reason === "user" ? "test" : "second");
+			if (!model) throw new Error("缺少路由目标模型");
+			return { model, thinkingLevel: "off" };
+		} });
 		await dispatchCurrent(host, { action: "model", provider: "router", id: "auto" });
 		expect(readSnapshot(host)).toMatchObject({ model: { provider: "router", id: "auto" }, routedModel: null });
 		await dispatchCurrent(host, prompt("检查 input.txt 并写入 output.txt"));
@@ -520,6 +529,51 @@ describe("GUI 直接使用 SDK", () => {
 		expect(events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([]);
 	});
 
+	it.each([false, true])("后台保温保留适配器预算，普通聊天不发送上限，显式删除上限=%s", async drop => {
+		const file = path.join(temp.path, ".pi", "agent", "models.json");
+		await writeFile(file, JSON.stringify({ providers: { "gui-fixture": { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
+			modelOverrides: drop ? { test: { dropParams: ["max_completion_tokens"] } } : {},
+			models: [{ id: "test", promptCache: { short: 11, long: 11 }, cost: { input: 5, cacheWrite: 5, cacheRead: 0.1, output: 5 } }] } } }));
+		firstTool = { text: "done", usage: { prompt_tokens: 1000000, completion_tokens: 1, total_tokens: 1000001 } };
+		await dispatchCurrent(host, { action: "reload" });
+		await dispatchCurrent(host, prompt("warm this prefix"));
+		expect(chatRequests[0]).not.toHaveProperty("max_completion_tokens");
+		if (drop) {
+			await expect.poll(() => host.selected?.execution?.runtime.session.cacheWarmingStatus?.reason, { timeout: 5000 }).toBe("cache warming output limit disabled by dropParams");
+			expect(chatRequests).toHaveLength(1);
+		} else {
+			await expect.poll(() => chatRequests.length, { timeout: 5000 }).toBe(2);
+			expect(chatRequests[1]).toEqual({ ...chatRequests[0], max_completion_tokens: expect.any(Number) });
+		}
+	});
+
+	it("/system 首次发送前预览、审批等待中和空闲回放均不触发请求", async () => {
+		const config = path.join(temp.path, ".pi", "agent", "configs", "approval-gate.jsonc");
+		await writeFile(config, '{"tools":{"write":{"default_action":"ask"}}}');
+		const system = async () => {
+			const start = events.length;
+			await dispatchCurrent(host, prompt("/system"));
+			const panel = events.slice(start).find(e => e.type === "panel")?.panel;
+			if (panel?.kind !== "system") throw new Error("未显示系统提示词");
+			return panel.text;
+		};
+		const preview = await system();
+		expect(chatRequests).toHaveLength(0);
+		const pending = dispatchCurrent(host, prompt("读取后写入文件"));
+		try {
+			await expect.poll(() => readDialogs(host).length).toBe(1);
+			expect(chatRequests[0]?.messages[0]?.content).toBe(preview);
+			const count = chatRequests.length;
+			expect(await system()).toBe(chatRequests.at(-1)?.messages[0]?.content);
+			expect(chatRequests).toHaveLength(count);
+			expect(readSnapshot(host).queue).toEqual({ steering: [], followUp: [] });
+		} finally { await dispatchCurrent(host, { action: "abort" }); await pending; }
+		const count = chatRequests.length;
+		await dispatchCurrent(host, { action: "toolPreset", preset: "no-tools" });
+		expect(await system()).toBe(preview);
+		expect(chatRequests).toHaveLength(count);
+	});
+
 	it("真实文件工具回路、会话恢复和结构化面板，不启动 CLI 或 RPC", async () => {
 		await dispatchCurrent(host, prompt("Read input, write output"));
 		const requests = chatRequests.filter(request => request.tools);
@@ -549,6 +603,7 @@ describe("GUI 直接使用 SDK", () => {
 		expect(JSON.stringify(readSnapshot(host).messages)).toContain("GUI completed");
 		expect(readSnapshot(host).tools.find((tool) => tool.name === "websearch")?.enabled).toBe(false);
 	});
+
 
 	it("读取历史不执行项目扩展，跨工作区恢复仍需确认项目信任", async () => {
 		const other = path.join(cwd, "untrusted-project");

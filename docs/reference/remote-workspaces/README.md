@@ -40,7 +40,7 @@ worker 使用 Pi SDK 的原生规则判断是否需要询问信任。仅有 `AGE
 
 - **项目指令**：不要求项目信任。opi 先加载宿主个人指令（如 `~/.pi/agent/AGENTS.md`），再用一次请求从远端文件系统根目录到工作目录逐级读取指令，每层取首个匹配文件，如 `AGENTS.override.md`、`AGENTS.md` 或 `CLAUDE.md`。`--no-context-files` 同时关闭个人指令和项目指令。
 - **系统提示词**：仅在信任项目时自动读取工作目录下的 `.pi/SYSTEM.md` 和 `.pi/APPEND_SYSTEM.md`。两者分别优先于宿主用户的同名文件，显式 `--system-prompt` 和 `--append-system-prompt` 分别优先于自动发现。`--no-context-files` 不关闭这两项。
-- **技能与模板**：自动发现项目技能和模板要求当前会话信任项目。项目技能的搜索范围和同名优先级见[技能发现](../skill-context/README.md#发现)。启用模板发现时，宿主用一次请求让 worker 从远端工作目录的 `.pi/prompts/` 和项目的 `.agents/prompts/` 读取模板。宿主按原文件名暂存 Markdown，由 Pi SDK 注册命令、解析模板并展开参数。
+- **技能与模板**：自动发现项目技能和模板要求当前会话信任项目。项目技能的搜索范围和同名优先级见[技能发现](../skill-context/README.md#发现)。启用模板发现时，宿主用一次请求让 worker 从远端工作目录的 `.pi/prompts/` 和项目的 `.agents/prompts/` 读取模板。宿主按原文件名暂存 Markdown。GUI 用会话资源目录注册命令、解析模板并展开参数，不扫描宿主会话目录中的项目模板或技能。TUI 仍交给 Pi SDK 展开。
 - **模块配置**：与本地工作区一样，不要求项目信任。文件工具、LSP 和 Discord Presence 读取工作区项目配置，字段和合并规则见[配置分层](../runtime/configuration.md#合并与校验)。
 
 opi 不从远端加载扩展。第三方扩展在宿主运行，可以访问宿主文件、启动进程或接管 `!`。它们自己的文件和命令操作不会自动转发到远端。`--no-extensions` 的作用范围见[外部扩展](../runtime/README.md#外部扩展)。

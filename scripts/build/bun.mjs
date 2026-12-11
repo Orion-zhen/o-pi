@@ -1,6 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { collectAssets } from "./assets.mjs";
 import { runtimePlugin } from "./plugins.mjs";
 
@@ -9,11 +8,8 @@ export async function buildBinary({ root, target, staging, ui, platform, output 
 	const worker = target === "remote-worker";
 	const resources = await collectAssets(root, staging, { platform, worker, extra: target === "web" ? [[ui, "gui"]] : [] });
 	const entry = path.join(staging, "entry.ts");
-	const piRoot = new URL("../", import.meta.resolve("@earendil-works/pi-coding-agent"));
 	const imports = resources.map(source => `import ${JSON.stringify(source)} with { type: "file" };`);
-	const piSetup = worker ? "" : `process.env.PI_PACKAGE_DIR = import.meta.dir + "/pi";
-const { setEmbeddedQuickJSWasmPath } = await import(${JSON.stringify(fileURLToPath(new URL("dist/config.js", piRoot)))});
-setEmbeddedQuickJSWasmPath(import.meta.dir + "/wasm/quickjs.wasm");`;
+	const piSetup = worker ? "" : `process.env.PI_PACKAGE_DIR = import.meta.dir + "/pi";`;
 	await writeFile(entry, `${imports.join("\n")}
 process.env.PI_OPI_RESOURCE_DIR = import.meta.dir;
 ${piSetup}
@@ -23,7 +19,7 @@ await import(${JSON.stringify(path.join(root, "src", target, "main.ts"))});\n`);
 	for (const relative of worker ? [] : ["utils/image-resize-worker", "extensions/codemode/worker"]) {
 		const source = path.join(staging, `src/${relative}.ts`);
 		await mkdir(path.dirname(source), { recursive: true });
-		await writeFile(source, `import ${JSON.stringify(fileURLToPath(new URL(`dist/${relative}.js`, piRoot)))};\n`);
+		await writeFile(source, `import ${JSON.stringify(relative === "utils/image-resize-worker" ? path.join(root, "src/harness/media/image-resize-worker.ts") : "@earendil-works/pi-codemode/worker")};\n`);
 		workers.push(source);
 	}
 	const name = target === "tui" ? "opi" : `opi-${target}`;

@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import type { McpServerEntry } from "@earendil-works/pi-coding-agent";
 import { isPlainRecord } from "../harness/file-tools/pi/guards.ts";
 import { isJsonRpcRequest, McpHttpError, McpSessionExpiredError, STATELESS_PROTOCOL_VERSION, type McpTransport } from "@earendil-works/pi-mcp";
-import { loadMcpConfig } from "../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
+import { loadMcpConfig } from "../harness/workspace/mcp/config.ts";
 import { createDefaultTransport } from "../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
 import { mcpPresentation, type McpCatalog } from "../harness/workspace/mcp.ts";
 import type { McpRequest, McpSendFailure } from "../harness/remote-workspaces/protocol.ts";

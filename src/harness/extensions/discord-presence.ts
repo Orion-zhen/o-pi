@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, MessageUpdateEvent, MessageEndEvent } from "@earendil-works/pi-coding-agent";
 import type { WorkspaceSite } from "../workspace/site.ts";
 import { DiscordPresenceService, type PresenceStartContext } from "../discord-presence/service.ts";
 
@@ -19,34 +19,8 @@ export default function discordPresenceExtension(pi: ExtensionAPI, site: Workspa
 		return service.startSession(startContext(ctx, site));
 	});
 	pi.on("turn_start", () => service?.onTurnStart());
-	pi.on("message_update", (event) => {
-		if (!service) return;
-		const streamEvent = event.assistantMessageEvent;
-		if (
-			streamEvent.type !== "toolcall_start"
-			&& streamEvent.type !== "toolcall_delta"
-			&& streamEvent.type !== "toolcall_end"
-		) return;
-		const call = streamEvent.type === "toolcall_end"
-			? streamEvent.toolCall
-			: streamEvent.partial.content[streamEvent.contentIndex];
-		if (call?.type !== "toolCall") throw new Error("Discord presence received an invalid tool stream event.");
-		service.onToolStream({
-			messageKey: String(event.message.timestamp),
-			contentIndex: streamEvent.contentIndex,
-			call,
-			...(streamEvent.type === "toolcall_delta"
-				? { phase: "delta", delta: streamEvent.delta } as const
-				: { phase: streamEvent.type === "toolcall_start" ? "start" : "end" } as const),
-		});
-	});
-	pi.on("message_end", (event) => {
-		if (
-			event.message.role !== "assistant"
-			|| (event.message.stopReason !== "error" && event.message.stopReason !== "aborted")
-		) return;
-		service?.onMessageAbort(String(event.message.timestamp));
-	});
+	pi.on("message_update", event => { if (service) presenceMessageUpdate(service, event); });
+	pi.on("message_end", event => { if (service) presenceMessageEnd(service, event); });
 	pi.on("tool_execution_start", (event) => service?.onToolStart(event.toolCallId, event.toolName, event.args));
 	pi.on("tool_execution_end", (event) => service?.onToolEnd(event.toolCallId));
 	pi.on("agent_settled", () => service?.onAgentSettled());
@@ -54,21 +28,56 @@ export default function discordPresenceExtension(pi: ExtensionAPI, site: Workspa
 	pi.on("session_info_changed", (event) => service?.onSessionName(event.name));
 	pi.on("session_shutdown", shutdown);
 
-	pi.registerCommand(COMMAND_NAME, {
+	pi.registerCommand(COMMAND_NAME, presenceCommand(() => service, site));
+}
+
+export function presenceMessageUpdate(service: DiscordPresenceService, event: MessageUpdateEvent) {
+	const streamEvent = event.assistantMessageEvent;
+	if (
+		streamEvent.type !== "toolcall_start"
+		&& streamEvent.type !== "toolcall_delta"
+		&& streamEvent.type !== "toolcall_end"
+	) return;
+	const call = streamEvent.type === "toolcall_end"
+		? streamEvent.toolCall
+		: streamEvent.partial.content[streamEvent.contentIndex];
+	if (call?.type !== "toolCall") throw new Error("Discord presence received an invalid tool stream event.");
+	service.onToolStream({
+		messageKey: String(event.message.timestamp),
+		contentIndex: streamEvent.contentIndex,
+		call,
+		...(streamEvent.type === "toolcall_delta"
+			? { phase: "delta", delta: streamEvent.delta } as const
+			: { phase: streamEvent.type === "toolcall_start" ? "start" : "end" } as const),
+	});
+}
+
+export function presenceMessageEnd(service: DiscordPresenceService, event: MessageEndEvent) {
+	if (
+		event.message.role !== "assistant"
+		|| (event.message.stopReason !== "error" && event.message.stopReason !== "aborted")
+	) return;
+	service.onMessageAbort(String(event.message.timestamp));
+}
+
+type PresenceContext = Pick<ExtensionContext, "cwd" | "model" | "sessionManager" | "isIdle" | "hasUI" | "ui">;
+export function presenceCommand(getService: () => DiscordPresenceService | undefined, site: WorkspaceSite) {
+	return {
+		name: COMMAND_NAME,
 		description: COMMAND_DESCRIPTION,
-		getArgumentCompletions: (argumentPrefix) => {
+		getArgumentCompletions: (argumentPrefix: string) => {
 			const prefix = argumentPrefix.trim().toLowerCase();
 			const completions = [
 				...COMMAND_COMPLETIONS,
-				...(service?.profileNames() ?? []).map((profile) => `profile ${profile}`),
+				...(getService()?.profileNames() ?? []).map((profile) => `profile ${profile}`),
 			];
 			const matches = completions
 				.filter((value) => value.startsWith(prefix))
 				.map((value) => ({ label: value, value }));
 			return matches.length === 0 ? null : matches;
 		},
-		async handler(args, ctx) {
-			const current = service;
+		async handler(args: string, ctx: PresenceContext) {
+			const current = getService();
 			if (!ctx.hasUI || !current) {
 				ctx.ui.notify("/presence requires an interactive UI", "error");
 				return;
@@ -90,10 +99,10 @@ export default function discordPresenceExtension(pi: ExtensionAPI, site: Workspa
 			}
 			notifyStatus(ctx, current);
 		},
-	});
+	};
 }
 
-function startContext(ctx: ExtensionContext, site: WorkspaceSite): PresenceStartContext {
+export function startContext(ctx: PresenceContext, site: WorkspaceSite): PresenceStartContext {
 	const cwd = site.cwd(ctx);
 	return {
 		project: site.paths.basename(cwd) || cwd, configProject: site.configProject(ctx),

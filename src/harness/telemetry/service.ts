@@ -19,6 +19,7 @@ export interface TelemetrySessionContext {
 }
 
 export interface TelemetryTurnContext {
+	thinking: ReturnType<TelemetryPi["getThinkingLevel"]>;
 	model?: { provider: string; id: string };
 }
 
@@ -33,7 +34,7 @@ export interface TelemetryServiceSnapshot {
 }
 
 export function registerTelemetry(pi: TelemetryPi, workspace: { site: Pick<WorkspaceSite, "cwd">; gitRevision: ReadRevision }): TelemetryService {
-	const service = new TelemetryService(pi, workspace.gitRevision);
+	const service = new TelemetryService(workspace.gitRevision);
 	attachTelemetryService(pi, service, workspace.site.cwd);
 	return service;
 }
@@ -42,7 +43,7 @@ export class TelemetryService {
 	readonly #tools = new Map<string, Projectors>();
 	#run?: TelemetryRun;
 
-	constructor(private readonly pi: Pick<TelemetryPi, "getThinkingLevel">, private readonly readRevision: ReadRevision) {}
+	constructor(private readonly readRevision: ReadRevision) {}
 
 	registerTool(name: string, projectors: Projectors): void {
 		this.#tools.set(name, projectors);
@@ -72,7 +73,7 @@ export class TelemetryService {
 		const run = this.#run;
 		if (!run?.collecting) return;
 		run.turn = {
-			turn_index: event.turnIndex, thinking: this.pi.getThinkingLevel(),
+			turn_index: event.turnIndex, thinking: context.thinking,
 			...(context.model && { selected_model: context.model }),
 		};
 	}

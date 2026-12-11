@@ -1,9 +1,11 @@
-import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent, MessageEndEvent, ToolExecutionStartEvent, ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
+import type { ToolContext } from "../runtime/session/tool-context.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { lsParameters } from "../file-tools/ls/schema.ts";
 import { findParameters } from "../file-tools/find/schema.ts";
 import { grepParameters } from "../file-tools/grep/schema.ts";
-import { readParameters } from "../file-tools/read/schema.ts";
+import { readDeclaration, executeSessionRead } from "../file-tools/read/tool.ts";
 import { writeParameters } from "../file-tools/write/schema.ts";
 import { editParameters } from "../file-tools/edit/schema.ts";
 import type { FileMutation } from "../file-tools/pi/local-tools.ts";
@@ -20,9 +22,8 @@ import { readTelemetry } from "../file-tools/telemetry/read.ts";
 import { writeTelemetry } from "../file-tools/telemetry/write.ts";
 import type { ToolOutcome } from "../file-tools/shared/result.ts";
 import { findOutputSchema, grepOutputSchema } from "../file-tools/pi/search-output.ts";
-import { readOutputSchema } from "../file-tools/pi/read-output.ts";
 import { type MutationProgressDetails } from "../file-tools/pi/progress.ts";
-import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
+import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "./register-tool.ts";
 import type { FileWorkspace } from "../file-tools/pi/workspace.ts";
 
 function fileMutation(id: string, update: AgentToolUpdateCallback<MutationProgressDetails> | undefined): FileMutation {
@@ -33,11 +34,22 @@ function fileMutation(id: string, update: AgentToolUpdateCallback<MutationProgre
 }
 
 export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, telemetry?: ToolTelemetrySink): void {
-	const registerTool = createToolRegistrar(pi, telemetry);
+	const files = createFileTools(tool => pi.registerTool(tool), (type, data) => pi.appendEntry(type, data), workspace, telemetry);
+	pi.on("session_start", files.start);
+	pi.on("message_end", files.messageEnd);
+	pi.on("tool_execution_start", files.toolStart);
+	pi.on("tool_call", files.beforeCall);
+	pi.on("tool_result", files.afterCall);
+	pi.on("tool_execution_end", files.toolEnd);
+	pi.on("session_shutdown", files.close);
+}
+
+export function createFileTools(add: AddWorkspaceTool, append: ExtensionAPI["appendEntry"], workspace: FileWorkspace, telemetry?: ToolTelemetrySink) {
+	const registerTool = workspaceRegistrar(add, telemetry);
 	const { observations: observationHosts, batches } = workspace;
 
 	async function runFileTool<C extends FileCall>(
-		ctx: ExtensionContext,
+		ctx: ToolContext,
 		signal: AbortSignal | undefined,
 		call: C,
 		mutation?: FileMutation,
@@ -98,14 +110,9 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 
 	registerTool({
 		tool: {
-			name: "read",
-			label: "read",
-			description: "Read one text, image or PDF file.",
-			promptSnippet: "read one file",
-			parameters: readParameters,
-			outputSchema: readOutputSchema,
+			...readDeclaration,
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				return runFileTool(ctx, signal, ["read", params]);
+				return executeSessionRead(workspace, ctx, params, signal);
 			},
 		},
 		repair: { singleStringField: "path", shape: "filePath" },
@@ -142,54 +149,56 @@ export default function fileTools(pi: ExtensionAPI, workspace: FileWorkspace, te
 		telemetry: editTelemetry,
 	});
 
-	pi.on("session_start", async (event, ctx) => {
-		if (event.reason !== "reload") return;
-		const branch = ctx.sessionManager.getBranch();
-		for (const [key, owner] of observationHosts) {
-			const observations = readPersistedObservations(branch, key);
-			if (observations) await owner.restoreSession(ctx.sessionManager.getSessionId(), observations);
-		}
-	});
-
-	pi.on("message_end", async (event) => {
-		if (event.message.role !== "assistant") return;
-		const ids = event.message.content.flatMap((item) =>
-			item.type === "toolCall" && (item.name === "write" || item.name === "edit") ? [item.id] : []);
-		if (ids.length >= 2) await batches.capture(ids);
-	});
-	pi.on("tool_execution_start", (event) => batches.started(event.toolCallId));
 	const nestedShells = new Map<string, { parent: string; done: PromiseWithResolvers<void> }>();
-	// 嵌套调用在入队前发出 execution_start，参数校验和审批钩子才位于执行队列内。
-	pi.on("tool_call", async (event, ctx) => {
-		if (event.toolName !== "bash" && event.toolName !== "powershell") return;
-		if (event.parentToolCallId !== undefined) nestedShells.set(event.toolCallId, { parent: event.parentToolCallId, done: Promise.withResolvers() });
-		await workspace.beginMutation(event.toolCallId, ctx);
-	});
-	pi.on("tool_result", async event => {
-		await workspace.endMutation(event.toolCallId, true);
-		// SDK 取消脚本后不会等待宿主命令退出。父结果必须晚于命令收尾，否则下一轮编辑会看到旧版本。
-		await Promise.all([...nestedShells.values()].filter(call => call.parent === event.toolCallId).map(call => call.done.promise));
-	});
-	pi.on("tool_execution_end", async (event) => {
-		try {
-			await batches.ended(event.toolCallId);
-			// 被阻止的调用没有 tool_result，不采纳文件变化。
-			await workspace.endMutation(event.toolCallId, false);
-		} finally {
-			nestedShells.get(event.toolCallId)?.done.resolve();
-			nestedShells.delete(event.toolCallId);
-		}
-	});
-	pi.on("session_shutdown", async (event, ctx) => {
-		try {
-			if (event.reason === "reload") {
-				for (const [key, owner] of observationHosts) {
-					const observations = await owner.sessionObservations(ctx.sessionManager.getSessionId());
-					if (observations.length) pi.appendEntry(key, { observations });
-				}
+	return {
+		start: async (event: SessionStartEvent, ctx: ToolContext) => {
+			if (event.reason !== "reload") return;
+			const branch = ctx.sessionManager.getBranch();
+			for (const [key, owner] of observationHosts) {
+				const observations = readPersistedObservations(branch, key);
+				if (observations) await owner.restoreSession(ctx.sessionManager.getSessionId(), observations);
 			}
-		} finally {
-			await workspace.dispose();
-		}
-	});
+		},
+
+		messageEnd: async (event: MessageEndEvent) => {
+			if (event.message.role !== "assistant") return;
+			const ids = event.message.content.flatMap((item) =>
+				item.type === "toolCall" && (item.name === "write" || item.name === "edit") ? [item.id] : []);
+			if (ids.length >= 2) await batches.capture(ids);
+		},
+		toolStart: (event: ToolExecutionStartEvent) => batches.started(event.toolCallId),
+		// 嵌套调用在入队前发出 execution_start，参数校验和审批钩子才位于执行队列内。
+		beforeCall: async (event: ToolCallEvent, ctx: ToolContext) => {
+			if (event.toolName !== "bash" && event.toolName !== "powershell") return;
+			if (event.parentToolCallId !== undefined) nestedShells.set(event.toolCallId, { parent: event.parentToolCallId, done: Promise.withResolvers() });
+			await workspace.beginMutation(event.toolCallId, ctx);
+		},
+		afterCall: async (event: ToolResultEvent) => {
+			await workspace.endMutation(event.toolCallId, true);
+			// SDK 取消脚本后不会等待宿主命令退出。父结果必须晚于命令收尾，否则下一轮编辑会看到旧版本。
+			await Promise.all([...nestedShells.values()].filter(call => call.parent === event.toolCallId).map(call => call.done.promise));
+		},
+		toolEnd: async (event: ToolExecutionEndEvent) => {
+			try {
+				await batches.ended(event.toolCallId);
+				// 被阻止的调用没有 tool_result，不采纳文件变化。
+				await workspace.endMutation(event.toolCallId, false);
+			} finally {
+				nestedShells.get(event.toolCallId)?.done.resolve();
+				nestedShells.delete(event.toolCallId);
+			}
+		},
+		close: async (event: SessionShutdownEvent, ctx: ToolContext) => {
+			try {
+				if (event.reason === "reload") {
+					for (const [key, owner] of observationHosts) {
+						const observations = await owner.sessionObservations(ctx.sessionManager.getSessionId());
+						if (observations.length) append(key, { observations });
+					}
+				}
+			} finally {
+				await workspace.dispose();
+			}
+		},
+	};
 }

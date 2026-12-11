@@ -1,4 +1,4 @@
-import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import type { BashOperations } from "./runtime/local-operations.ts";
 
 export interface ShellCommand {
 	command: string;

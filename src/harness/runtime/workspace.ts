@@ -1,11 +1,11 @@
 import path from "node:path";
-import { getAgentDir, getSessionsDir } from "../../../harness/session/paths.ts";
-import { SessionManager } from "../../../harness/session/manager.ts";
-import { prepareRemoteSessionDir, readRemoteSessionTarget, remoteSessionRoot, sessionProtocol } from "../../../harness/remote-workspaces/session-state/directory.ts";
-import { isRemoteSessionCwd } from "../../../harness/remote-workspaces/session-state/cwd.ts";
-import { availableRemoteProtocols } from "../../../harness/remote-workspaces/connections/registry.ts";
-import { formatRemoteLocation, isRemoteLocation, remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
-import { openRemoteWorkspace, type RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
+import { getAgentDir, getSessionsDir } from "../session/paths.ts";
+import { SessionManager } from "../session/manager.ts";
+import { prepareRemoteSessionDir, readRemoteSessionTarget, remoteSessionRoot, sessionProtocol } from "../remote-workspaces/session-state/directory.ts";
+import { isRemoteSessionCwd } from "../remote-workspaces/session-state/cwd.ts";
+import { availableRemoteProtocols } from "../remote-workspaces/connections/registry.ts";
+import { formatRemoteLocation, isRemoteLocation, remoteLocation } from "../remote-workspaces/connections/target.ts";
+import type { openRemoteWorkspace, RemoteWorkspace } from "../remote-workspaces/workspace.ts";
 
 export const remoteHistoryRoots = () => availableRemoteProtocols(process.platform).map(protocol => remoteSessionRoot(getAgentDir(), protocol.name));
 export const isRemoteHistoryDir = (dir: string) => sessionProtocol(getAgentDir(), dir) !== undefined;
@@ -48,7 +48,10 @@ export function createWorkspaceManager({ cwd, sdkCwd }: WorkspaceLocation) {
 export class RemoteConnectionError extends Error {}
 
 export async function connectWorkspace(target: Parameters<typeof openRemoteWorkspace>[0], signal: AbortSignal) {
-	try { return await openRemoteWorkspace(target, signal); }
+	try {
+		const { openRemoteWorkspace } = await import("../remote-workspaces/workspace.ts");
+		return await openRemoteWorkspace(target, signal);
+	}
 	catch (error) {
 		signal.throwIfAborted();
 		throw new RemoteConnectionError(error instanceof Error ? error.message : String(error), { cause: error });
@@ -57,6 +60,7 @@ export async function connectWorkspace(target: Parameters<typeof openRemoteWorks
 
 export async function withWorkspaceLocation<T>(input: string, base: string, signal: AbortSignal,
 	use: (location: WorkspaceLocation, takeRemote?: TakeRemoteWorkspace) => Promise<T>) {
+	signal.throwIfAborted();
 	const target = remoteLocation(input);
 	if (!target) {
 		if (remoteLocation(base) && !path.isAbsolute(input)) throw new Error("请选择宿主机上的绝对路径。");

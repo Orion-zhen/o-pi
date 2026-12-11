@@ -1,5 +1,3 @@
-// Pi 1.9.1: packages/coding-agent/test/session-manager/{file-operations,tree-traversal,custom-session-id}.test.ts
-// MIT，见 src/harness/session/LICENSE。
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it } from "vitest";

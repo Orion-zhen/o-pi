@@ -1,7 +1,7 @@
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { expect, it, vi } from "vitest";
 import { SystemPromptViewer } from "../../../src/tui/views/system-prompt/viewer.ts";
-import { plainTheme } from "../../../src/gui/host/session/theme.ts";
+import { plainTheme } from "../../helpers/plain-theme.ts";
 
 it("/system 保留行号、缩进和组合字素，滚动后按新宽度排版", () => {
 	const done = vi.fn();

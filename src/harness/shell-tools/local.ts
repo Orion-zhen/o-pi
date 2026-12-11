@@ -1,5 +1,6 @@
 import path from "node:path";
-import { createLocalBashOperations, createLocalPowerShellOperations, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { createLocalBashOperations, createLocalPowerShellOperations } from "./runtime/local-operations.ts";
+import { getAgentDir } from "../session/paths.ts";
 import { runCapturedShell } from "./captured-command.ts";
 import type { ExecuteShellRuntime } from "./types.ts";
 import { withAskpass, type Askpass } from "./runtime/askpass.ts";

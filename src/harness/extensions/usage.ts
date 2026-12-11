@@ -1,6 +1,7 @@
-import { type ExtensionCommandContext, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionCommandContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
+import type { UsageContext } from "../usage/auth.ts";
 import { UsageService } from "../usage/service.ts";
 import { UsageRequestError, type UsageSnapshot } from "../usage/types.ts";
 
@@ -13,12 +14,21 @@ export default function usageExtension(
 	present?: Presenter<(ctx: ExtensionCommandContext, result: UsageSnapshot | "aborted") => Promise<void>>,
 	service = new UsageService(),
 ): void {
-	pi.registerCommand("usage", {
+	pi.registerCommand("usage", usageCommand(service, async (ctx: ExtensionCommandContext, result) => {
+		if (present && canPresent(ctx, present)) return present.show(ctx, result);
+		const { renderUsageNotification } = await import("../usage/presentation/render.ts");
+		ctx.ui.notify(renderUsageNotification(result), result === "aborted" ? "error" : "info");
+	}));
+}
+
+export function usageCommand<C extends UsageContext & Pick<ExtensionCommandContext, "ui">>(service: UsageService, show: (ctx: C, result: UsageSnapshot | "aborted") => void | Promise<void>) {
+	return {
+		name: "usage",
 		description: COMMAND_DESCRIPTION,
-		getArgumentCompletions: (prefix) => [
+		getArgumentCompletions: (prefix: string) => [
 			{ value: "refresh", label: "refresh", description: "跳过缓存，刷新用量情况" },
 		].filter((item) => item.value.startsWith(prefix.trimStart())),
-		async handler(args, ctx) {
+		async handler(args: string, ctx: C) {
 			const argument = args.trim();
 			if (argument !== "" && argument !== "refresh") {
 				ctx.ui.notify(COMMAND_USAGE, "warning");
@@ -33,13 +43,7 @@ export default function usageExtension(
 				result = "aborted";
 			}
 
-			if (present !== undefined && canPresent(ctx, present)) {
-				await present.show(ctx, result);
-				return;
-			}
-
-			const { renderUsageNotification } = await import("../usage/presentation/render.ts");
-			ctx.ui.notify(renderUsageNotification(result), result === "aborted" ? "error" : "info");
+			await show(ctx, result);
 		},
-	});
+	};
 }

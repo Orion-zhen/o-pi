@@ -1,14 +1,14 @@
 import type { SessionEntry } from "../../../harness/session/types.ts";
-import type { AgentSession, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { WorkspaceSession } from "../../../harness/runtime/session/workspace-session.ts";
 import type { StatsSnapshot } from "../../../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 
-type ReportSource = { session: AgentSession; entry: SessionEntry | undefined; idle: boolean };
+type ReportSource = { session: WorkspaceSession; entry: SessionEntry | undefined; idle: boolean };
 
 /** 统计依赖历史和运行状态，遥测还依赖在途工具数。树直接来自历史条目。 */
 export class GuiReports {
-	private readStats: ((ctx: ExtensionCommandContext) => Promise<StatsSnapshot>) | undefined;
+	private readStats: (() => Promise<StatsSnapshot>) | undefined;
 	private readTelemetry: (() => LiveTelemetryReport) | undefined;
 	private stats: Extract<GuiEvent, { type: "sessionStats" }> | undefined;
 	private telemetry: Extract<GuiEvent, { type: "telemetry" }> | undefined;
@@ -20,14 +20,14 @@ export class GuiReports {
 	private telemetryDirty = false;
 
 	constructor(private publish: (event: GuiEvent) => void, private reportError: (error: unknown) => void) {}
-	bindStats(read: (ctx: ExtensionCommandContext) => Promise<StatsSnapshot>): void { this.readStats = read; this.invalidate(); }
+	bindStats(read: () => Promise<StatsSnapshot>): void { this.readStats = read; this.invalidate(); }
 	bindTelemetry(read: () => LiveTelemetryReport): void { this.readTelemetry = read; this.invalidate(); }
 
 	replay(listener: (event: GuiEvent) => void): void {
 		if (this.stats) listener(this.stats);
 		if (this.telemetry) listener(this.telemetry);
 	}
-	schedule(session: AgentSession, tools: number): void {
+	schedule(session: WorkspaceSession, tools: number): void {
 		const entry = session.sessionManager.getLeafEntry();
 		const idle = session.isIdle;
 		if (this.source?.session !== session || this.source.entry !== entry || this.source.idle !== idle) {
@@ -57,7 +57,7 @@ export class GuiReports {
 		}
 		if (statsDirty && this.readStats) {
 			try {
-				const value = await this.readStats(source.session.extensionRunner.createCommandContext());
+				const value = await this.readStats();
 				if (this.source === source) { this.stats = { type: "sessionStats", sessionId, value }; this.publish(this.stats); }
 			} catch (error) { if (this.source === source) this.reportError(error); }
 		}

@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { prepareRemoteSessionDir } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
-import * as location from "../../../../src/gui/host/workspace/location.ts";
+import * as location from "../../../../src/harness/runtime/workspace.ts";
 import { readSessionIndex, readSessionPaths } from "../../../../src/gui/host/catalog/session-index.ts";
 import { GuiSessionCatalog } from "../../../../src/gui/host/catalog/sessions.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";

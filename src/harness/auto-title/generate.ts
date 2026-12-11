@@ -7,7 +7,7 @@ import type { AutoTitleConfig } from "./config.ts";
 export async function generateTitle(
 	config: AutoTitleConfig,
 	messages: readonly AgentMessage[],
-	ctx: Pick<ExtensionContext, "model" | "modelRegistry">,
+	ctx: { model: Model<Api> | undefined; modelRegistry: Pick<ExtensionContext["modelRegistry"], "getAll" | "streamSimple"> },
 	signal: AbortSignal,
 	recordUsage: (message: ModelUsage) => void,
 ): Promise<string> {

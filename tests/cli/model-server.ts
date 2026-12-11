@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -8,20 +8,36 @@ export interface ModelRequest {
 	tools?: Array<{ function: { name: string; description?: string; parameters?: unknown } }>;
 }
 
-export type ModelResponse = ({ text: string } | { tool: string; args: Record<string, unknown>; text?: string }) & { thinking?: string; chunks?: string[]; intervalMs?: number };
+export type ModelResponse = ({ text: string } | { tool: string; args: Record<string, unknown>; text?: string }) & { thinking?: string; chunks?: string[]; intervalMs?: number; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } };
 
 /** 模拟模型 HTTP 边界，CLI、Provider、工具和会话全部走正式实现。 */
-export async function startModelServer(respond: (request: ModelRequest) => ModelResponse | Promise<ModelResponse>) {
+export async function startModelServer(respond: (request: ModelRequest, headers: IncomingHttpHeaders) => ModelResponse | Promise<ModelResponse>) {
 	const requests: ModelRequest[] = [];
 	const server = createServer(async (request, response) => {
 		try {
+			if (request.method !== "POST" || !["/v1/chat/completions", "/v1/responses"].includes(request.url ?? "")) {
+				response.writeHead(404).end();
+				return;
+			}
 			const chunks: Buffer[] = [];
 			for await (const chunk of request) chunks.push(Buffer.from(chunk));
 			const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
-			requests.push(body);
-			const reply = await respond(body);
+			const requestNumber = requests.push(body);
+			const reply = await respond(body, request.headers);
+			if (request.url === "/v1/responses" && "text" in reply) {
+				const item = { type: "message", id: "msg-fixture", role: "assistant", content: [{ type: "output_text", text: reply.text }] };
+				response.writeHead(200, { "content-type": "text/event-stream" });
+				for (const event of [
+					{ type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
+					{ type: "response.output_text.delta", output_index: 0, content_index: 0, delta: reply.text },
+					{ type: "response.output_item.done", output_index: 0, item },
+					{ type: "response.completed", response: { status: "completed", output: [item], usage: { input_tokens: reply.usage?.prompt_tokens, output_tokens: reply.usage?.completion_tokens, total_tokens: reply.usage?.total_tokens } } },
+				]) response.write(`data: ${JSON.stringify(event)}\n\n`);
+				response.end();
+				return;
+			}
 			const delta = "tool" in reply
-				? { role: "assistant", content: reply.text, tool_calls: [{ index: 0, id: `call-${requests.length}`, type: "function", function: { name: reply.tool, arguments: JSON.stringify(reply.args) } }] }
+				? { role: "assistant", content: reply.text, tool_calls: [{ index: 0, id: `call-${requestNumber}`, type: "function", function: { name: reply.tool, arguments: JSON.stringify(reply.args) } }] }
 				: { role: "assistant", content: reply.text };
 			response.writeHead(200, { "content-type": "text/event-stream" });
 			if (reply.thinking) response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: { role: "assistant", reasoning_content: reply.thinking }, finish_reason: null }] })}\n\n`);
@@ -31,7 +47,7 @@ export async function startModelServer(respond: (request: ModelRequest) => Model
 				response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: value, finish_reason: null }] })}\n\n`);
 				if (reply.intervalMs) await delay(reply.intervalMs);
 			}
-			response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: {}, finish_reason: "tool" in reply ? "tool_calls" : "stop" }] })}\n\n`);
+			response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: {}, finish_reason: "tool" in reply ? "tool_calls" : "stop" }], usage: reply.usage })}\n\n`);
 			response.end("data: [DONE]\n\n");
 		} catch (error) {
 			response.writeHead(500).end(String(error));

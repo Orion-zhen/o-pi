@@ -1,10 +1,8 @@
-import { sdkManager } from "../../harness/runtime/sdk-session-store.ts";
 import { SessionManager } from "../../harness/session/manager.ts";
 import path from "node:path";
 import { readLspServers } from "./workspace/lsp-servers.ts";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { GuiAction, GuiActionResult } from "../shared/protocol/actions.ts";
 import type { GuiQuery, GuiQueryResults } from "../shared/protocol/queries.ts";
 import { type SessionTarget } from "../shared/protocol/state.ts";
@@ -34,7 +32,7 @@ import { GuiStorage } from "./storage/service.ts";
 import { SessionSearchTask } from "./catalog/search-task.ts";
 import { readSessionPaths } from "./catalog/session-index.ts";
 import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
-import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "./workspace/location.ts";
+import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "../../harness/runtime/workspace.ts";
 
 interface SelectOptions {
 	draftFrom?: string | undefined;
@@ -225,7 +223,7 @@ export class GuiClient {
 			switchSession: (file, options) => this.openSession({ path: file }, options),
 		};
 	}
-	private async newSession(source: GuiSession, options?: Parameters<ExtensionCommandContext["newSession"]>[0]) {
+	private async newSession(source: GuiSession, options?: Parameters<SessionClient["newSession"]>[0]) {
 		if (options) return this.createSession(source, options);
 		if (this.creating?.cwd === source.cwd) return this.creating.task;
 		const pending = this.pendingSessions.get(source.cwd);
@@ -234,7 +232,7 @@ export class GuiClient {
 		try { return await task; }
 		finally { if (this.creating?.task === task) delete this.creating; }
 	}
-	private async createSession(source: GuiSession, options?: Parameters<ExtensionCommandContext["newSession"]>[0]) {
+	private async createSession(source: GuiSession, options?: Parameters<SessionClient["newSession"]>[0]) {
 		const signal = this.beginNavigation();
 		const manager = createWorkspaceManager(source);
 		if (options?.parentSession) manager.newSession({ parentSession: options.parentSession });
@@ -247,7 +245,7 @@ export class GuiClient {
 		});
 		if (signal.aborted) return { cancelled: true };
 		if (options?.setup) {
-			await options.setup(sdkManager(manager));
+			await options.setup(manager);
 			if (signal.aborted) return { cancelled: true };
 		}
 		const session = this.host.register(manager, { type: "session_start", reason: "new", previousSessionFile: source.file });
@@ -260,7 +258,7 @@ export class GuiClient {
 		}
 		return result;
 	}
-	private async openSession(target: SessionTarget, options?: Parameters<ExtensionCommandContext["switchSession"]>[1]) {
+	private async openSession(target: SessionTarget, options?: Parameters<SessionClient["switchSession"]>[1]) {
 		const signal = this.beginNavigation();
 		const session = "id" in target ? this.host.sessions.get(target.id) : await this.host.openFile(target.path);
 		if (signal.aborted) return { cancelled: true };
@@ -268,13 +266,12 @@ export class GuiClient {
 		session.retryOfflineHistory();
 		return this.selectTarget(session, signal, options);
 	}
-	private async fork(source: GuiSession, entryId: string, options?: Parameters<ExtensionCommandContext["fork"]>[1]) {
+	private async fork(source: GuiSession, entryId: string, options?: Parameters<SessionClient["fork"]>[1]) {
 		const signal = this.beginNavigation();
 		return source.use(this.forSession(source), (execution) => execution.change(async () => {
 			const session = execution.runtime.session;
 			const position = options?.position ?? "before";
-			const before = await session.extensionRunner.emit({ type: "session_before_fork", entryId, position });
-			if (before?.cancel || signal.aborted) return { cancelled: true };
+			if (signal.aborted) return { cancelled: true };
 			const entry = session.sessionManager.getEntry(entryId);
 			if (!entry) throw new Error("分支起点不是有效消息。");
 			let selectedText: string | undefined;

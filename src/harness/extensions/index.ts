@@ -34,25 +34,24 @@ export interface ExtensionProfile {
 }
 
 interface HarnessOptions extends ExtensionProfile {
-	factories?: Partial<Record<"auto-title" | "mcp" | "model-services" | "prune" | "stats" | "usage", ExtensionFactory>>;
-	tools?: ToolSelectorPresentation;
+	factories?: Partial<Record<"prune" | "stats" | "usage", ExtensionFactory>>;
+	tools?: ToolSelectorPresentation | false;
 	approvalPresenter?: ApprovalPresenter;
 	approvalStore?: SessionApprovalStore;
 	statsPresenter?: StatsPresenter;
-	systemPresenter?: SystemPresenter;
+	systemPresenter?: SystemPresenter | false;
 	observeSubagent?: ObserveSubagent;
 	telemetry?: (pi: ExtensionAPI, service: TelemetryService) => void;
 }
 
-/** 工具与遥测在同一个 factory 内装配，每次加载独立创建状态。 */
 export function createHarnessExtensions({ startup = {}, workspace = localSession({ enableSkills: !startup.noSkills }), factories = {}, ...bindings }: HarnessOptions): InlineExtension[] {
 	return [
-		{ name: "message-performance", factory: messagePerformance },
 		{ name: "tool-search", builtin: true, factory: toolSearch },
 		{ name: "codemode", builtin: true, factory: codemode },
-		{ name: "mcp", builtin: true, factory: factories.mcp ?? createModeMcpExtension(workspace.mcp) },
+		{ name: "message-performance", factory: messagePerformance },
+		{ name: "mcp", builtin: true, factory: createModeMcpExtension(workspace.mcp) },
 		...(startup.noPromptTemplates ? [] : [{ name: "agents-prompts", factory: (pi: ExtensionAPI) => agentsPrompts(pi, workspace.templates()) }]),
-		{ name: "auto-title", factory: factories["auto-title"] ?? autoTitle },
+		{ name: "auto-title", factory: autoTitle },
 		{ name: WORKSPACE_TOOLS, factory(pi) {
 			const service = registerTelemetry(pi, workspace);
 			registerWorkspaceTools(pi, workspace.bind(pi), service, bindings.approvalPresenter, bindings.approvalStore);
@@ -60,15 +59,15 @@ export function createHarnessExtensions({ startup = {}, workspace = localSession
 			(bindings.telemetry ?? telemetry)(pi, service);
 			webTools(pi, service);
 		} },
-		{ name: "cmd-slash-tools", factory: createToolsExtension({ ...bindings.tools, startup, loadDefaults: workspace.loadDefaults, platform: workspace.site.platform }) },
+		...(bindings.tools === false ? [] : [{ name: "cmd-slash-tools", factory: createToolsExtension({ ...bindings.tools, startup, loadDefaults: workspace.loadDefaults, platform: workspace.site.platform }) }]),
 		{ name: "codex-speed", factory: codexSpeed },
 		{ name: "discord-presence", factory: pi => discordPresence(pi, workspace.site) },
 		{ name: "o-pet", factory: oPet },
-		{ name: "model-services", factory: factories["model-services"] ?? modelServices },
+		{ name: "model-services", factory: modelServices },
 		{ name: "prune", factory: factories.prune ?? prune },
 		{ name: "stats", factory: factories.stats ?? (pi => stats(pi, bindings.statsPresenter, workspace.prompt)) },
 		// 技能工具须先读取 SDK 索引，之后才能合成提示词。
-		{ name: "system-prompt", factory: pi => systemPrompt(pi, bindings.systemPresenter, workspace.prompt) },
+		...(bindings.systemPresenter === false ? [] : [{ name: "system-prompt", factory: (pi: ExtensionAPI) => systemPrompt(pi, bindings.systemPresenter || undefined, workspace.prompt) }]),
 		{ name: "thinking-preferences", factory: thinkingPreferences },
 		{ name: "usage", factory: factories.usage ?? usage },
 	];

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, TuiAltScreen } from "@earendil-works/pi-tui";
-import { plainTheme } from "../../../src/gui/host/session/theme.ts";
+import { plainTheme } from "../../helpers/plain-theme.ts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CliRemoteWorkspace } from "../../../src/harness/remote-workspaces/cli/run.ts";
 import { registerExtension } from "../../helpers/extension.ts";

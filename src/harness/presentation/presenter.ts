@@ -1,4 +1,4 @@
-import { type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 /** 呈现器由宿主注入。GUI 使用标准交互能力，终端呈现器只在 TUI 加载。 */
 export interface Presenter<T> {

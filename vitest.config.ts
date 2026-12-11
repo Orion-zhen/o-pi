@@ -2,6 +2,9 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { welcomeSvg } from "./scripts/welcome/plugin.ts";
 
+const nativeSession = ["tests/gui/host/session/branch-resume.test.ts", "tests/harness/runtime/local-session.test.ts"];
+const excluded = ["**/node_modules/**", "**/.git/**", "o-pet/**"];
+
 export default defineConfig({
 	plugins: [welcomeSvg()],
 	resolve: { alias: { "@": fileURLToPath(new URL("./src/gui/frontend", import.meta.url)) } },
@@ -9,7 +12,13 @@ export default defineConfig({
 		env: { OPI_NO_NOTIFICATIONS: "1" },
 		testTimeout: 15_000,
 		setupFiles: ["./tests/helpers/worker-setup.ts"],
-		exclude: ["**/node_modules/**", "**/.git/**", "o-pet/**"],
+		projects: [
+			{ extends: true, test: { name: "repo", exclude: [...excluded, ...nativeSession] } },
+			{ extends: true, test: { name: "native-session", include: nativeSession, alias: [{
+				find: /^(?:.*\/)?@earendil-works\/pi-coding-agent(?:\/.*)?$/,
+				replacement: fileURLToPath(new URL("./tests/fixtures/pi-migration/forbidden-sdk.ts", import.meta.url)),
+			}] } },
+		],
 		coverage: {
 			provider: "v8",
 			include: ["src/**/*.ts"],

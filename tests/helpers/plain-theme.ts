@@ -1,6 +1,6 @@
 import { Theme } from "@earendil-works/pi-coding-agent";
 
-/** SDK 绑定 UI 时会读取 Theme。空色值保留文本，不创建终端组件。 */
+/** 终端组件测试只比较文本，不生成颜色转义序列。 */
 export const plainTheme = new Theme(
 	{
 		accent: "",

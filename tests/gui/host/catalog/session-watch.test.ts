@@ -1,4 +1,4 @@
-import { openHistoryManager } from "../../../../src/gui/host/workspace/location.ts";
+import { openHistoryManager } from "../../../../src/harness/runtime/workspace.ts";
 import { appendFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

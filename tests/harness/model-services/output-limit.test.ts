@@ -29,12 +29,7 @@ it.each(protocols)("$field 留空不发送，重载后应用模型定义及覆�
 	};
 	const reload = async (models: unknown[], modelOverrides: Record<string, unknown> = {}) => {
 		await saveModelService(temp.path, { ...provider, models, modelOverrides });
-		await runtime.session.reload();
-		// 与 GUI 重载一致：刷新模型目录，并替换会话持有的旧模型对象。
-		await runtime.services.modelRuntime.refresh({ allowNetwork: false });
-		const model = runtime.services.modelRuntime.getModel("gateway", "m");
-		if (!model) throw new Error("model missing after reload");
-		runtime.session.agent.state.model = model;
+		await runtime.reload();
 	};
 	try {
 		await request(undefined);

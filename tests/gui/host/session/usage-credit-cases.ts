@@ -1,4 +1,4 @@
-import { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import { WorkspaceModels } from "../../../../src/harness/model-services/workspace-models.ts";
 import { expect, it, vi } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
@@ -9,7 +9,7 @@ export function usageCreditTests(context: () => { host: GuiClient; events: GuiHo
 	it("GUI 重置卡消费指定卡片并刷新共享缓存，不写入会话或暴露凭据", async () => {
 		const { host, events } = context();
 		const token = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account-test" } })).toString("base64url")}.signature`;
-		const auth = vi.spyOn(ModelRegistry.prototype, "getProviderAuth").mockImplementation(async (provider) => provider === "openai-codex" ? { source: "OAuth", auth: { apiKey: token } } : undefined);
+		const auth = vi.spyOn(WorkspaceModels.prototype, "getAuth").mockImplementation(async (provider) => provider === "openai-codex" ? { source: "OAuth", auth: { apiKey: token } } : undefined);
 		let consumed = false;
 		const posts: unknown[] = [];
 		const json = (value: unknown) => new Response(JSON.stringify(value));
@@ -46,7 +46,7 @@ export function usageCreditTests(context: () => { host: GuiClient; events: GuiHo
 	it("兑换已确认后取消刷新，仍返回明确兑换结果且不替换当前面板", async () => {
 		const { host, events } = context();
 		const token = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account-test" } })).toString("base64url")}.signature`;
-		const auth = vi.spyOn(ModelRegistry.prototype, "getProviderAuth").mockImplementation(async (provider) => provider === "openai-codex" ? { source: "OAuth", auth: { apiKey: token } } : undefined);
+		const auth = vi.spyOn(WorkspaceModels.prototype, "getAuth").mockImplementation(async (provider) => provider === "openai-codex" ? { source: "OAuth", auth: { apiKey: token } } : undefined);
 		const refreshing = Promise.withResolvers<void>();
 		const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, request) => {
 			if (String(input).endsWith("/consume")) return new Response(JSON.stringify({ code: "nothing_to_reset" }));
@@ -72,7 +72,7 @@ export function usageCreditTests(context: () => { host: GuiClient; events: GuiHo
 	it("GUI 重置卡失败只返回脱敏提示，不发送第二次兑换", async () => {
 		const { host } = context();
 		const token = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account-test" } })).toString("base64url")}.signature`;
-		const auth = vi.spyOn(ModelRegistry.prototype, "getProviderAuth").mockResolvedValue({ source: "OAuth", auth: { apiKey: token } });
+		const auth = vi.spyOn(WorkspaceModels.prototype, "getAuth").mockResolvedValue({ source: "OAuth", auth: { apiKey: token } });
 		const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("private upstream response", { status: 503 }));
 		try {
 			await expect(dispatchCurrent(host, { action: "consumeCodexCredit", creditId: "credit-1", requestId: "retry-1" }))

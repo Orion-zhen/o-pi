@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../session/types.ts";
 import { SKILL_CONTEXT_ENTRY, type SkillLoadEntry } from "./types.ts";
 
 /** 每个名称只保留当前分支上最后一条有效的披露记录。 */

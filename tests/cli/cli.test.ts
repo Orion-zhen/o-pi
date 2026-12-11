@@ -325,7 +325,8 @@ describe("standalone opi CLI", () => {
 		expect(await readFile(path.join(cwd, "sample.ts"), "utf8")).toBe("three\n");
 	});
 
-	it("codemode 超时取消嵌套命令，释放文件观察窗口后可继续编辑", async () => {
+	it("codemode 超时取消嵌套命令，释放唯一的 worker 名额和文件观察窗口后可继续编辑", async () => {
+		env.PI_CODEMODE_MAX_WORKERS = "1";
 		sequence([
 			{ tool: "codemode", args: { code: 'text(await tools.read({path: "sample.ts"}));' } },
 			{ tool: "codemode", args: { code: '// @options: {"timeout_ms": 1000}\nawait tools.bash({command: "printf changed > sample.ts; sleep 10"});' } },
@@ -560,19 +561,19 @@ describe("standalone opi CLI", () => {
 	});
 
 	it("codemode 按提示路径只读访问内嵌文档，不解包到用户缓存", async () => {
-		await writeFile(path.join(agentDir, "configs/file-tools.jsonc"), '{"blocked_path":["providers.md"]}');
+		await writeFile(path.join(agentDir, "configs/file-tools.jsonc"), '{"blocked_path":["configuration.md"]}');
 		respond = ({ tools, messages }) => {
 			if (messages.some(message => message.role === "tool")) return { text: "done" };
 			const description = tools?.find(tool => tool.function.name === "codemode")?.function.description;
-			const doc = description?.match(/(?:[A-Z]:[\\/]|\/)[^\n]*?[\\/]codemode\.md\b/i)?.[0];
+			const doc = description?.match(/When a script does not work as described: (.+\.md)\./)?.[1];
 			if (!doc) throw new Error("codemode 未提供文档路径");
 			return { tool: "codemode", args: { code: `
 				const path = ${JSON.stringify(doc)};
 				text(await tools.read({path, lines: "1-2"}));
-				const hits = await tools.grep({path: [${JSON.stringify(path.dirname(doc))}], glob: "{codemode,cli}.md", mode: "regex", query: "^# "});
+				const hits = await tools.grep({path: [${JSON.stringify(path.dirname(doc))}], glob: "*.md", mode: "regex", query: "^# "});
 				text("Matched documents: " + new Set(hits.regions.map(region => region.path)).size);
 				await Promise.allSettled([tools.write({path, content: "replacement"}),
-					tools.read({path: ${JSON.stringify(path.join(path.dirname(doc), "providers.md"))}})]);
+					tools.read({path: ${JSON.stringify(path.join(path.dirname(doc), "../models/configuration.md"))}})]);
 			` } };
 		};
 		const events = await runJson(["--tools", "read,grep,write,codemode"]);

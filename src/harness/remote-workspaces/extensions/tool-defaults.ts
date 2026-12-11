@@ -1,11 +1,10 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_TOOL_NAMES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
-import { isMcpToolName } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/mcp-servers.js";
+import { DEFAULT_TOOL_NAMES } from "../../tool-defaults/selection.ts";
+import { isMcpToolName } from "../../workspace/mcp.ts";
 import { workspaceShells } from "../../shell-tools/runtime/platform.ts";
-import type { LoadToolDefaults, ToolDefaults } from "../../tool-defaults/source.ts";
+import type { LoadToolDefaults, ToolDefaults, ToolDefaultsContext } from "../../tool-defaults/source.ts";
 import type { RemoteWorkspace } from "../workspace.ts";
 
-export function projectToolDefaults(workspace: RemoteWorkspace, trusted: (ctx: ExtensionContext) => boolean): LoadToolDefaults {
+export function projectToolDefaults(workspace: RemoteWorkspace, trusted: (ctx: ToolDefaultsContext) => boolean): LoadToolDefaults {
 	return async ({ ctx, active, noExtensions, readSettings }) => {
 		const [shell] = workspaceShells(workspace.platform);
 		const base = DEFAULT_TOOL_NAMES.map(name => name === "bash" ? shell : name);

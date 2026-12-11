@@ -1,6 +1,7 @@
 import { agentFiles } from "./definitions.ts";
 import path from "node:path";
-import { getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../session/paths.ts";
+import { parseFrontmatter } from "../project-resources/frontmatter.ts";
 import type { AgentDefinition, AgentDiscovery, SubagentConfig } from "./types.ts";
 
 export async function discoverAgents(): Promise<AgentDiscovery> {

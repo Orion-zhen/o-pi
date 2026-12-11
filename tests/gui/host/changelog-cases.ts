@@ -1,7 +1,7 @@
 import { readSnapshot } from "./read-snapshot.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getPackageDir, SettingsManager, VERSION } from "@earendil-works/pi-coding-agent";
 import { GuiHost } from "../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../src/gui/host/client.ts";
@@ -35,12 +35,15 @@ export function changelogTests(context: () => { host: GuiClient; cwd: string; ag
 			const { current, previous, older } = await versions();
 			await configure({ lastChangelogVersion: older, collapseChangelog: true, quietStartup: true });
 			const entries = readSnapshot(host).entries;
-			const result = await host.query({ query: "startupChangelog" }, null);
+			// 每个版本各有一个相对链接，不依赖发行说明的具体措辞。
+			await writeFile(path.join(cwd, "CHANGELOG.md"), [current, previous, older].map(v => `## [${v}]\n\n[guide](docs/${v}.md)`).join("\n\n"));
+			vi.stubEnv("PI_PACKAGE_DIR", cwd);
+			const result = await host.query({ query: "startupChangelog" }, null).finally(() => vi.unstubAllEnvs());
 			expect(result).toMatchObject({ version: current });
 			expect(result?.markdown).toContain(`## [${current}]`);
 			expect(result?.markdown).toContain(`## [${previous}]`);
 			expect(result?.markdown).not.toContain(`## [${older}]`);
-			expect(result?.markdown).toContain(`/v${current}/packages/coding-agent/docs/`);
+			for (const v of [current, previous]) expect(result?.markdown).toContain(`https://github.com/earendil-works/pi/blob/v${v}/packages/coding-agent/docs/${v}.md`);
 			expect((await settings()).lastChangelogVersion).toBe(older);
 			// 模拟另一个 SDK 使用者修改配置，确认已读写入只合并自己的字段。
 			const other = SettingsManager.create(cwd);

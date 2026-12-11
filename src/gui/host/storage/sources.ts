@@ -4,7 +4,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { getAgentDir, getSessionsDir, getDebugLogPath } from "../../../harness/session/paths.ts";
 import { shellOutputDirectory, exportDirectoryPrefix, resourceCacheDirectory, subagentRunsDirectory, telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../harness/storage/paths.ts";
 import type { StorageSourceId } from "../../shared/storage.ts";
-import { historyRoot, remoteHistoryRoots } from "../workspace/location.ts";
+import { historyRoot, remoteHistoryRoots } from "../../../harness/runtime/workspace.ts";
 import { readSessionIndex } from "../catalog/session-index.ts";
 import { missingStorage, storageChildren } from "./files.ts";
 

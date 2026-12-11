@@ -1,10 +1,11 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
-export async function writeMcpFixture(directory: string, options: { resources?: boolean; resourceOnly?: boolean; scriptOnly?: boolean } = {}): Promise<string> {
+export async function writeMcpFixture(directory: string, options: { resources?: boolean; resourceOnly?: boolean; scriptOnly?: boolean; holdRefresh?: { entered: string; release: string } } = {}): Promise<string> {
 	const file = path.join(directory, "mcp-fixture.mjs");
 	await writeFile(file, `
 		import { createInterface } from "node:readline";
+		import { existsSync, writeFileSync } from "node:fs";
 		const send = (value) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...value }) + "\\n");
 		let generation = 0;
 		for await (const line of createInterface({ input: process.stdin })) {
@@ -16,7 +17,11 @@ export async function writeMcpFixture(directory: string, options: { resources?: 
 				case "ping": result = {}; break;
 				case "tools/list": generation++; result = { tools: (generation > 1 ? ["probe", "refresh", "extra"] : ["probe", "refresh"]).map(name => ({ name, description: "MCP_VISIBILITY_" + name + " " + generation, inputSchema: { type: "object", properties: ${JSON.stringify(options.scriptOnly ? { $vectorSearch: { type: "string" } } : {})} } })) }; break;
 				case "tools/call":
-					if (request.params.name === "refresh") send({ method: "notifications/tools/list_changed" });
+					if (request.params.name === "refresh") {
+						const gate = ${JSON.stringify(options.holdRefresh ?? null)};
+						if (gate) { writeFileSync(gate.entered, "started"); while (!existsSync(gate.release)) await new Promise(r => setTimeout(r, 10)); }
+						send({ method: "notifications/tools/list_changed" });
+					}
 					result = { content: [{ type: "text", text: "MCP_RESULT_" + request.params.name }] }; break;
 				case "resources/list": result = { resources: [{ uri: "fixture://document", name: "Fixture document" }] }; break;
 				case "resources/templates/list": result = { resourceTemplates: [{ uriTemplate: "fixture://{name}", name: "Fixture template" }] }; break;

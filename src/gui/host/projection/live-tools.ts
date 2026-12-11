@@ -1,10 +1,10 @@
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { GuiLiveTool } from "../../shared/protocol/state.ts";
 import type { GuiNestedCall, GuiToolOutput } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
 import { nestedMutation, type NestedMutation } from "../../../harness/storage/nested-mutation.ts";
 
-type ToolEvent = Extract<AgentSessionEvent, { type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" }>;
+type ToolEvent = Extract<AgentEvent, { type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" }> & { parentToolCallId?: string };
 interface LiveCall { rootId: string; value: GuiNestedCall }
 
 /** 按 SDK 生命周期维护调用。界面只接收顶层工具及统一的嵌套记录。 */

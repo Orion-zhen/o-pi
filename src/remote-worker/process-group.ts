@@ -1,4 +1,4 @@
-import { killProcessTree } from "../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
+import { killProcessTree } from "../harness/shell-tools/runtime/process-tree.ts";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 
 export function stopProcessGroup(child: Pick<ChildProcessWithoutNullStreams, "pid" | "stdout" | "stderr">): void {

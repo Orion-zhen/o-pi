@@ -1,4 +1,8 @@
-import { stripJsonComments } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/json.js";
+function stripJsonComments(input: string): string {
+	return input
+		.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (m) => (m[0] === '"' ? m : ""))
+		.replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (m, tail) => tail ?? (m[0] === '"' ? m : ""));
+}
 
 export type ConfigObject = Record<string, unknown>;
 export type ModelsDocument = ConfigObject & { providers: Record<string, ConfigObject> };

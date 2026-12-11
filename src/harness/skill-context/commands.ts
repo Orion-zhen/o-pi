@@ -1,7 +1,7 @@
-import {
-	type ExtensionAPI,
-	type ExtensionCommandContext,
-	type ExtensionContext,
+import type {
+	ExtensionAPI,
+	ExtensionCommandContext,
+	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { executeSkillLoad, findSkill } from "./executor.ts";
 import { isValidSkillName } from "./frontmatter.ts";
@@ -10,18 +10,25 @@ import { commandSkills } from "./loader.ts";
 import { loadedSkillsByName } from "./state.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "./types.ts";
 
-export function registerSkillCommands(pi: ExtensionAPI, project?: ProjectSkillIndex): void {
-	pi.registerCommand("skill", {
-		description: "Show skills disclosed on this branch",
-		async handler(args, ctx) {
-			if (args.trim().length > 0) {
-				ctx.ui.notify("usage: /skill", "warning");
-				return;
-			}
-			showSkillStatus(ctx);
-		},
-	});
+type SkillStatusContext = { ui: Pick<ExtensionCommandContext["ui"], "notify">; sessionManager: Pick<ExtensionContext["sessionManager"], "getBranch"> };
 
+export function registerSkillStatus(pi: Pick<ExtensionAPI, "registerCommand">): void {
+	pi.registerCommand("skill", skillStatusCommand);
+}
+
+export const skillStatusCommand = {
+	name: "skill",
+	description: "Show skills disclosed on this branch",
+	async handler(args: string, ctx: SkillStatusContext) {
+		if (args.trim().length > 0) {
+			ctx.ui.notify("usage: /skill", "warning");
+			return;
+		}
+		showSkillStatus(ctx);
+	},
+};
+
+export function registerSkillInput(pi: ExtensionAPI, project?: ProjectSkillIndex) {
 	pi.on("input", async (event, ctx) => {
 		const invocation = parseSkillInvocation(event.text);
 		if (invocation === undefined) return;
@@ -53,13 +60,13 @@ async function loadSkillCommand(
 	}, { triggerTurn: false });
 }
 
-function showSkillStatus(ctx: Pick<ExtensionCommandContext, "sessionManager" | "ui">): void {
+function showSkillStatus(ctx: SkillStatusContext): void {
 	const loads = loadedSkillsByName(ctx.sessionManager.getBranch());
 	const lines = [...loads.values()].map((load) => `  ${load.name} · ${load.scope} · ${load.loadedBy}`);
 	ctx.ui.notify(["Disclosed skills:", ...(lines.length > 0 ? lines : ["  none"])].join("\n"), "info");
 }
 
-function parseSkillInvocation(text: string): { name: string; text: string } | undefined {
+export function parseSkillInvocation(text: string): { name: string; text: string } | undefined {
 	const match = text.match(/^\/skill:([^\s]+)(?:\s+|$)/);
 	const name = match?.[1];
 	if (match === null || name === undefined || !isValidSkillName(name)) return undefined;

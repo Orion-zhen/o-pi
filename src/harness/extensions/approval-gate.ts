@@ -1,4 +1,5 @@
-import type { ExtensionContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import type { GateContext } from "../runtime/session/tool-context.ts";
 import { canPresent } from "../presentation/presenter.ts";
 import { showGatePrompt, type ApprovalPresenter } from "../approval/pi/dialog.ts";
 import { takeParentApprovalChannel } from "../subagent/approval.ts";
@@ -31,11 +32,17 @@ type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onA
 
 export type { ApprovalPresentationArgs, ApprovalPresenter } from "../approval/pi/dialog.ts";
 
-export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, site: workspace, files }: ApprovalWorkspace, present?: ApprovalPresenter, store = new SessionApprovalStore()): void {
+export default function approvalGateExtension(pi: ExtensionAPI, workspace: ApprovalWorkspace, present?: ApprovalPresenter, store?: SessionApprovalStore): void {
+	const gate = createApprovalGate(pi, workspace, present, store);
+	pi.registerCommand("approval-check", gate.command);
+	pi.on("tool_call", gate.beforeCall);
+}
+
+export function createApprovalGate(pi: Pick<ExtensionAPI, "events" | "appendEntry" | "appendUsage">, { shell: calls, site: workspace, files }: ApprovalWorkspace, present?: ApprovalPresenter, store = new SessionApprovalStore()) {
 	const paths = workspaceApprovalPaths(workspace);
 	const parentApproval = takeParentApprovalChannel();
 
-	async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: ExtensionContext, sudoToolCallId?: string) {
+	async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: GateContext, sudoToolCallId?: string) {
 		const call = await calls.prepare(shell, input, ctx);
 		if (call.kind === "error") return { error: call.message };
 		const onApproved = () => call.approve(call.run);
@@ -50,9 +57,10 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 		return { request, sudoToolCallId, onApproved(ask?: Askpass) { call.approve(ask ? withAskpass(command, ask) : call.run); } };
 	}
 
-	pi.registerCommand("approval-check", {
+	const command = {
+		name: "approval-check",
 		description: "Explain the shell gate decision without executing the command.",
-		async handler(args, ctx) {
+		async handler(args: string, ctx: GateContext) {
 			const input = args.trim();
 			const shell = /^--powershell(?:\s|$)/u.test(input) ? "powershell" : "bash";
 			const command = shell === "powershell" ? input.slice("--powershell".length).trimStart() : input;
@@ -72,8 +80,8 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 				decision.kind === "deny" ? "warning" : "info",
 			);
 		},
-	});
-	pi.on("tool_call", async (event, ctx) => {
+	};
+	const beforeCall = async (event: ToolCallEvent, ctx: GateContext) => {
 		if (!isApprovalToolCall(event)) return;
 		const presenter = ctx.hasUI && canPresent(ctx, present) ? present : undefined;
 		let site: WorkspaceSite;
@@ -113,5 +121,6 @@ export default function approvalGateExtension(pi: ExtensionAPI, { shell: calls, 
 			return { block: true, reason: outcome.reason };
 		}
 		prepared.onApproved?.(outcome.askpass);
-	});
+	};
+	return { command, beforeCall };
 }

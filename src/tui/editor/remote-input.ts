@@ -8,7 +8,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import { readClipboardFilePaths, readClipboardText } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
 import { readClipboardImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard-image.js";
 import { detectSupportedImageMimeType } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/mime.js";
-import { processImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/image-process.js";
+import { processImage } from "../../harness/media/image-process.ts";
 import { escapeXml } from "../../harness/system-prompt/render.ts";
 import { hasPathSeparator } from "../../harness/filesystem/kernel/access-policy.ts";
 import { isNativeError } from "../../harness/filesystem/kernel/native-error.ts";

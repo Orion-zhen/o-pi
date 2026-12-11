@@ -1,4 +1,6 @@
-import { buildSessionProjection, convertToLlm, type BuildSystemPromptOptions, type ContextUsage, type SessionEntry, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import { buildSessionProjection } from "../session/projection.ts";
+import { convertToLlm } from "../session/convert.ts";
+import type { BuildSystemPromptOptions, ContextUsage, SessionEntry, ToolInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, ImageContent, Message, Model, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";

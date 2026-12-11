@@ -1,5 +1,8 @@
+import { remoteRequestMessages } from "./request-messages.ts";
 import { existsSync } from "node:fs";
-import { getAgentDir, SessionManager, type Args, type ExtensionAPI, type ExtensionContext, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../../session/paths.ts";
+import { SessionManager } from "../../session/manager.ts";
+import type { Args, ExtensionAPI, ExtensionContext, ToolInfo } from "@earendil-works/pi-coding-agent";
 import { LocalFileTools } from "../../file-tools/pi/local-tools.ts";
 import { directoryInstruction } from "../../system-prompt/project-context.ts";
 import { isRemoteSessionCwd } from "../session-state/cwd.ts";
@@ -38,8 +41,16 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 			const trusted = ctx.isProjectTrusted();
 			const system = trusted && options.systemPrompt === undefined;
 			const append = trusted && options.appendSystemPrompt === undefined;
+			const agentDir = getAgentDir();
+			if (options.systemPrompt === undefined && prompt.customPrompt === undefined) {
+				const personal = await directoryInstruction(agentDir, ["SYSTEM.md"]);
+				if (personal) prompt.customPrompt = personal.content;
+			}
+			if (options.appendSystemPrompt === undefined && !prompt.appendSystemPrompt) {
+				prompt.appendSystemPrompt = (await directoryInstruction(agentDir, ["APPEND_SYSTEM.md"]))?.content ?? "";
+			}
 			if (includeContext) {
-				const personal = await directoryInstruction(getAgentDir());
+				const personal = await directoryInstruction(agentDir);
 				if (personal) prompt.contextFiles.push(personal);
 			}
 			if (!includeContext && !system && !append) return;
@@ -52,25 +63,40 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 			}
 		},
 	});
+	const openTools = (context: () => { cwd: string } | undefined) => {
+		const host = workspace.fileTools(() => { const ctx = context(); return loadLspConfigResult(ctx && site.configProject(ctx)); });
+		const personal = skills !== "off" ? { host: new LocalFileTools(), location: hostSite } : undefined;
+		const files = new FileRoutes({ host, location: site }, personal, project?.id);
+		return bindWorkspaceTools(files, host, workspace.shell.prepare, project);
+	};
+	const userBash: HarnessWorkspace["userBash"] = (shell, ctx) => ({ exec: async (command, _cwd, options) => {
+		if (!ownsCwd(ctx.cwd)) throw new Error("Session belongs to a different workspace");
+		const script = await shell.resolveSkills("bash", { command }, ctx, options.signal);
+		if (script.kind === "error") throw new Error(script.message);
+		return workspace.shell.execBash(script.command, options.onData, options.signal);
+	} });
 	return {
+		userBash, openTools(cwd: string) {
+			if (!ownsCwd(cwd)) throw new Error("Session belongs to a different workspace");
+			return openTools(() => ({ cwd }));
+		},
+		async closeTools() { await project?.dispose(); },
 		agentWorkspace: bindRemoteAgents(workspace, ownsCwd), prompt, project, site, gitRevision: workspace.gitRevision,
 		loadDefaults: projectToolDefaults(workspace, trustedProject),
 		mcp: workspace.mcp(trustedProject),
 		templates: () => new RemotePromptTemplates(workspace, ownsCwd),
-		bind: (pi: ExtensionAPI) => bindRemoteWorkspace(pi, workspace, site, ownsCwd, skills !== "off", project),
+		skillPaths: (cwd, names, warn) => ownsCwd(cwd) && project ? project.discover(names, warn) : [],
+		bind: (pi: ExtensionAPI, discover = true) => bindRemoteWorkspace(pi, workspace, site, ownsCwd, openTools, userBash, project, discover),
 	} satisfies HarnessWorkspace & { project: RemoteProjectSkills | undefined };
 }
 
-function bindRemoteWorkspace(pi: ExtensionAPI, workspace: RemoteWorkspace, site: WorkspaceSite, ownsCwd: (cwd: string) => boolean, enableSkills: boolean, project: RemoteProjectSkills | undefined) {
+function bindRemoteWorkspace(pi: ExtensionAPI, workspace: RemoteWorkspace, site: WorkspaceSite, ownsCwd: (cwd: string) => boolean, openTools: (context: () => { cwd: string } | undefined) => ReturnType<typeof bindWorkspaceTools>, userBash: HarnessWorkspace["userBash"], project: RemoteProjectSkills | undefined, discover: boolean) {
 	pi.registerFlag(workspace.target.protocol, { type: "string", description: `Use ${workspace.cliSyntax} (default: remote $HOME)` });
 	let context: Parameters<WorkspaceSite["configProject"]>[0] | undefined;
 	pi.on("session_start", (_event, ctx) => { context = ctx; });
-	const host = workspace.fileTools(() => loadLspConfigResult(context && site.configProject(context)));
-	const personal = enableSkills ? { host: new LocalFileTools(), location: hostSite } : undefined;
-	const files = new FileRoutes({ host, location: site }, personal, project?.id);
-	const tools = bindWorkspaceTools(files, host, workspace.shell.prepare, project);
+	const tools = openTools(() => context);
 	if (project) {
-		projectSkills(pi, async (_cwd, ctx) => {
+		if (discover) projectSkills(pi, async (_cwd, ctx) => {
 			if (!ownsCwd(ctx.cwd)) return [];
 			const existing = new Set(commandSkills(pi.getCommands(), ctx).filter(skill => !project.isIndexFile(skill.path)).map(skill => skill.name));
 			return project.discover(existing, message => ctx.ui.notify(message, "warning"));
@@ -93,19 +119,11 @@ function bindRemoteWorkspace(pi: ExtensionAPI, workspace: RemoteWorkspace, site:
 		ctx.ui.setStatus("workspace", `${site.label}:${workspace.root}`);
 	});
 	// Pi 的手动命令日志留在宿主供用户打开，不把它当作可供模型 read 的远端路径。
-	pi.on("context", ({ messages }) => {
-		if (!messages.some(m => m.role === "bashExecution" && m.fullOutputPath)) return;
-		return { messages: messages.map(m => {
-			if (m.role !== "bashExecution" || !m.fullOutputPath) return m;
-			const { fullOutputPath: _hostPath, ...message } = m;
-			return { ...message, fullOutputError: "Full output is only available on the host" };
-		}) };
+	if (discover) pi.on("context", ({ messages }) => {
+		return { messages: remoteRequestMessages(messages) };
 	});
 	pi.on("user_bash", (_event, ctx) => ({ operations: { exec: async (command, _cwd, options) => {
-		if (!ownsCwd(ctx.cwd)) throw new Error("Session belongs to a different workspace");
-		const script = await tools.shell.resolveSkills("bash", { command }, ctx, options.signal);
-		if (script.kind === "error") throw new Error(script.message);
-		try { return await workspace.shell.execBash(script.command, options.onData, options.signal); }
+		try { return await userBash(tools.shell, ctx).exec(command, _cwd, options); }
 		finally { pi.events.emit("opi:remote-user-bash-end", undefined); }
 	} } }));
 	pi.on("tool_call", (event, ctx) => {

@@ -1,4 +1,3 @@
-// Pi 1.9.1: packages/coding-agent/test/session-manager/build-context.test.ts (MIT, 见 src/harness/session/LICENSE)。
 import { describe, expect, it } from "vitest";
 import { buildSessionContext, buildContextEntries } from "../../../src/harness/session/projection.ts";
 import {

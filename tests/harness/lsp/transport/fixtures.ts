@@ -1,5 +1,5 @@
 import net, { type Socket } from "node:net";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
 import { StreamMessageReader, type Message } from "vscode-jsonrpc/node";
@@ -8,7 +8,7 @@ import { LocalFileTools } from "../../../../src/harness/file-tools/pi/local-tool
 import { executeFile } from "../../../helpers/file-invocation.ts";
 import { LspManager } from "../../../../src/harness/lsp/manager/manager.ts";
 import { deferred } from "../../../helpers/async.ts";
-import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
+import { useTestConfigs, useTempDir } from "../../../helpers/lifecycle.ts";
 
 interface JsonRpcMessage extends Message {
 	method?: string;
@@ -43,16 +43,12 @@ interface TransportFixture {
 	fakeServers: FakeServer[];
 }
 
-export function useTransportFixture(): TransportFixture {
+export function useTransportFixture(configFile = useTestConfigs()): TransportFixture {
 	const workspaceTemp = useTempDir("o-pi-lsp-transport-workspace-");
-	const configTemp = useTempDir("o-pi-lsp-transport-config-");
 	const fixture: TransportFixture = { workspace: "", configDir: "", manager: undefined, fakeServers: [] };
-	preserveEnv("PI_CODING_AGENT_DIR");
-	beforeEach(async () => {
-		process.env.PI_CODING_AGENT_DIR = configTemp.path;
+	beforeEach(() => {
 		fixture.workspace = workspaceTemp.path;
-		fixture.configDir = path.join(configTemp.path, "configs");
-		await mkdir(fixture.configDir);
+		fixture.configDir = path.dirname(configFile("lsp"));
 	});
 	afterEach(async () => {
 		await fixture.manager?.reload();

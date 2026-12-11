@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { deferred } from "../../../helpers/async.ts";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
@@ -61,6 +61,33 @@ async function start(exposure: string, codemode = true, servers = ["fixture"]) {
 	await host.host.start(temp.path);
 	await expect.poll(() => readSnapshot(host).tools.find((tool) => tool.mcp)).toMatchObject({ enabled: true, callable: true });
 }
+
+it("预览和首次请求使用同一份脚本目录，未信任项目不能重新启用内置工具", async () => {
+	const settings = { defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: "test", defaultTools: ["codemode", "read"], extensions: ["!builtin:*", "+builtin:codemode"] };
+	const project = path.join(temp.path, ".pi");
+	await mkdir(project);
+	await writeFile(path.join(project, "settings.json"), JSON.stringify({ extensions: ["+builtin:tool-search", "-builtin:codemode"] }));
+	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify(settings));
+	await host.host.start(temp.path);
+	expect(readSnapshot(host).tools.some(t => t.name === "tool_search")).toBe(false);
+	expect(readSnapshot(host).modelTools).toEqual(["codemode"]);
+	let preview = "";
+	host.subscribe(event => { if (event.type === "panel" && event.panel.kind === "system") preview = event.panel.text; });
+	await dispatchCurrent(host, { action: "view", view: "system" });
+	expect(preview).toContain("read(args:");
+	response = { tool: "codemode", args: { code: 'text(await api("read"));' } };
+	await dispatchCurrent(host, prompt("查看脚本目录"));
+	const first = chatRequests[0];
+	expect(first?.tools?.map(t => t.function.name)).toEqual(["codemode"]);
+	expect(first?.messages[0]?.content).toBe(preview);
+	expect(chatRequests.at(-1)?.messages.findLast(m => m.role === "tool")?.content).toContain("read(args:");
+	const original = await queryCurrent(host, { query: "settingsFile" });
+	await dispatchCurrent(host, { action: "saveSettingsFile", original, content: JSON.stringify({ ...settings, extensions: ["-builtin:codemode"] }) });
+	const reloaded = readSnapshot(host);
+	expect(reloaded.tools.some(t => t.name === "codemode")).toBe(false);
+	expect(reloaded.tools.some(t => t.name === "tool_search")).toBe(true);
+	expect(reloaded.modelTools).toEqual(["read"]);
+});
 
 it("禁用 MCP 后，内置预设替换当前选择并用于模型请求，不改写用户默认值", async () => {
 	const settingsFile = path.join(agentDir, "settings.json");
@@ -311,23 +338,18 @@ it("重载期间可重放工具列表，禁用 MCP 后移除工具，重新启�
 	expect(previous.modelTools).toContain(probe);
 	const original = await queryCurrent(host, { query: "settingsFile" });
 	const content = JSON.stringify({ ...JSON.parse(original), extensions: ["-builtin:mcp"] });
-	const extensions = path.join(agentDir, "extensions");
-	const entered = path.join(temp.path, "reload-started"), release = path.join(temp.path, "reload-continue");
-	await mkdir(extensions, { recursive: true });
-	await writeFile(path.join(extensions, "wait.ts"), `
-		import { existsSync, writeFileSync } from "node:fs";
-		export default async function () {
-			writeFileSync(${JSON.stringify(entered)}, "ready");
-			while (!existsSync(${JSON.stringify(release)})) await new Promise(resolve => setTimeout(resolve, 10));
-		}
-	`);
+	const settings = host.selected?.execution?.runtime.services.settingsManager;
+	if (!settings) throw new Error("缺少会话设置");
+	const entered = deferred<void>(), release = deferred<void>();
+	const reload = settings.reload.bind(settings);
+	vi.spyOn(settings, "reload").mockImplementationOnce(async () => { entered.resolve(); await release.promise; await reload(); });
 	const loading = dispatchCurrent(host, { action: "saveSettingsFile", original, content });
 	try {
-		await expect.poll(() => readFile(entered, "utf8").catch(() => "")).toBe("ready");
+		await Promise.race([entered.promise, loading.then(() => { throw new Error("重载未等待设置"); })]);
 		const during = readSnapshot(host);
 		expect(during.tools).toEqual(previous.tools);
 		expect(during.modelTools).toEqual(previous.modelTools);
-	} finally { await writeFile(release, ""); await loading; }
+	} finally { release.resolve(); await loading; }
 	expect(tool()).toBeUndefined();
 	await dispatchCurrent(host, prompt("重载后不再有 MCP 服务"));
 	expect(chatRequests[0]?.tools?.map(tool => tool.function.name)).not.toContain(probe);
@@ -390,33 +412,27 @@ it.each(["codemode", "deferred"])("普通模式搜索 %s MCP 工具并直接调�
 	expect(await readFile(mcpFile, "utf8")).toBe(original);
 });
 
-it("父脚本仍在运行时保存子调用 SDK 耗时，完成并重载后仍可查看", async () => {
-	await start("direct");
-	const continueParent = deferred<ModelResponse>();
-	const waitModel = await startModelServer(() => continueParent.promise);
+async function gatedRefresh(codemode: boolean) {
+	const entered = path.join(temp.path, "refresh-started"), release = path.join(temp.path, "refresh-release");
+	fixture = await writeMcpFixture(temp.path, { holdRefresh: { entered, release } });
+	await start("direct", codemode);
+	return { entered, release };
+}
+
+it("父脚本仍在运行时保存子调用耗时，完成并重载后仍可查看", async () => {
+	const { release } = await gatedRefresh(true);
+	response = { tool: "codemode", args: { code: `await tools.${probe}({}); await tools.${refresh}({}); text("done");` } };
+	const task = dispatchCurrent(host, prompt("查看子调用耗时"));
 	try {
-		// 第二个嵌套调用等待独立的本地 HTTP 响应，不阻塞普通聊天。
-		const extensionDir = path.join(agentDir, "extensions");
-		await mkdir(extensionDir);
-		await writeFile(path.join(extensionDir, "hold.ts"), `export default (pi) => pi.registerTool({
-			name:"hold", description:"Wait for local fixture", exposure:"codemode", parameters:{type:"object",properties:{}},
-			execute:async (_id, _params, signal) => { const r=await fetch(${JSON.stringify(waitModel.url + "/chat/completions")}, {signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"test",messages:[{role:"user",content:"hold"}],stream:true})}); await r.text(); return {content:[]}; }
-		});`);
-		await dispatchCurrent(host, { action: "reload" });
-		await expect.poll(tool).toMatchObject({ available: true });
-		response = { tool: "codemode", args: { code: `await tools.${probe}({}); await tools.hold({}); text("done");` } };
-		const task = dispatchCurrent(host, prompt("查看子调用耗时"));
-		try {
-			await expect.poll(() => readSnapshot(host).liveTools.find((tool) => tool.toolName === "codemode")?.nestedCalls?.calls.find((call) => call.name === probe))
-				.toMatchObject({ status: "ok", durationMs: expect.any(Number) });
-			expect(readSnapshot(host).liveTools.map((tool) => tool.toolName)).toEqual(["codemode"]);
-		} finally { continueParent.resolve({ text: "done" }); await task; }
-		expect(readSnapshot(host).liveTools).toEqual([]);
-		const complete = readSnapshot(host).messages.find((message) => message.role === "toolResult" && message.toolName === "codemode");
-		expect(complete).toMatchObject({ durationMs: expect.any(Number), nestedCalls: { calls: expect.arrayContaining([expect.objectContaining({ name: probe, durationMs: expect.any(Number) })]) } });
-		await dispatchCurrent(host, { action: "reload" });
-		expect(readSnapshot(host).messages.find((message) => message.role === "toolResult" && message.toolName === "codemode")).toEqual(complete);
-	} finally { await waitModel.close(); }
+		await expect.poll(() => readSnapshot(host).liveTools.find((tool) => tool.toolName === "codemode")?.nestedCalls?.calls.find((call) => call.name === probe))
+			.toMatchObject({ status: "ok", durationMs: expect.any(Number) });
+		expect(readSnapshot(host).liveTools.map((tool) => tool.toolName)).toEqual(["codemode"]);
+	} finally { await writeFile(release, ""); await task; }
+	expect(readSnapshot(host).liveTools).toEqual([]);
+	const complete = readSnapshot(host).messages.find((message) => message.role === "toolResult" && message.toolName === "codemode");
+	expect(complete).toMatchObject({ durationMs: expect.any(Number), nestedCalls: { calls: expect.arrayContaining([expect.objectContaining({ name: probe, durationMs: expect.any(Number) })]) } });
+	await dispatchCurrent(host, { action: "reload" });
+	expect(readSnapshot(host).messages.find((message) => message.role === "toolResult" && message.toolName === "codemode")).toEqual(complete);
 });
 
 it("脚本模式阻止模型绕过脚本直接调用 MCP，嵌套调用仍可执行", async () => {
@@ -448,44 +464,25 @@ it("普通模式的搜索入口在全部加载、隐藏和恢复后自动更新"
 	expect(readSnapshot(host).modelTools).not.toContain("codemode");
 });
 
-it("关闭宿主先等待活动工具完成取消并落盘，再关闭扩展", async () => {
-	const directory = path.join(agentDir, "extensions");
-	const marker = path.join(temp.path, "shutdown-order.json");
-	const started = path.join(temp.path, "tool-started");
-	await mkdir(directory, { recursive: true });
-	await writeFile(path.join(directory, "shutdown.ts"), `
-		import { writeFileSync } from "node:fs";
-		export default (pi) => {
-			let settled = false;
-			pi.registerTool({ name: "shutdown_probe", label: "Shutdown", description: "Wait for cancellation",
-				parameters: { type: "object", properties: {} },
-				async execute(_id, _params, signal) {
-					writeFileSync(${JSON.stringify(started)}, "started");
-					await new Promise(resolve => {
-						if (signal.aborted) resolve();
-						else signal.addEventListener("abort", resolve, { once: true });
-					});
-					await new Promise(resolve => setTimeout(resolve, 20));
-					settled = true;
-					return { content: [{ type: "text", text: "settled" }], details: {} };
-				}
-			});
-			pi.on("session_shutdown", (_event, ctx) => {
-				const result = ctx.sessionManager.getBranch().findLast(entry => entry.type === "message" && entry.message.role === "toolResult");
-				writeFileSync(${JSON.stringify(marker)}, JSON.stringify({ settled, tool: result?.message.toolName }));
-			});
-		};
-	`);
-	await start("direct", false);
-	await dispatchCurrent(host, { action: "tool", name: "shutdown_probe", enabled: true });
-	response = { tool: "shutdown_probe", args: {} };
+it("关闭宿主先等待活动工具完成取消并落盘，再关闭内置服务", async () => {
+	const { entered, release } = await gatedRefresh(false);
+	const session = host.selected?.execution?.runtime.session, file = host.selected?.file;
+	if (!session || !file) throw new Error("缺少活动会话");
+	let settled = false, resultAtShutdown: string | undefined;
+	session.agent.subscribe(event => { if (event.type === "tool_execution_end" && event.toolName === refresh) settled = true; });
+	const close = session.bindings.close.bind(session.bindings);
+	vi.spyOn(session.bindings, "close").mockImplementation(async reason => {
+		if (reason === "quit" && settled) resultAtShutdown = await readFile(file, "utf8");
+		return close(reason);
+	});
+	response = { tool: refresh, args: {} };
 	const running = dispatchCurrent(host, prompt("等待退出"));
 	try {
-		await expect.poll(() => readFile(started, "utf8").catch(() => "")).toBe("started");
+		await expect.poll(() => readFile(entered, "utf8").catch(() => "")).toBe("started");
 		await host.host.dispose();
 		await running;
-		expect(JSON.parse(await readFile(marker, "utf8"))).toEqual({ settled: true, tool: "shutdown_probe" });
-	} finally { await host.host.dispose(); await running; }
+		expect(resultAtShutdown?.split("\n").filter(Boolean).map(line => JSON.parse(line).message)).toContainEqual(expect.objectContaining({ role: "toolResult", toolName: refresh }));
+	} finally { await writeFile(release, ""); await host.host.dispose(); await running; }
 });
 
 it("MCP 授权准备阶段的独立取消受 SDK 限制，关闭会话立即取消请求", async () => {

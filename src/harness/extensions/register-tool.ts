@@ -1,5 +1,7 @@
 import type { ConstrainedSamplingConfig } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
+import type { GateContext } from "../runtime/session/tool-context.ts";
 import type { TObject } from "typebox";
 import { createPrepareArguments, type RepairOptions, type ToolArguments } from "../tool-repair/repair.ts";
 import type { RepairObservation } from "../tool-repair/types.ts";
@@ -11,27 +13,30 @@ const PREFERRED_STRICT_SAMPLING = {
 	strict: "prefer",
 } satisfies ConstrainedSamplingConfig;
 
-interface RegisterToolOptions<TParams extends TObject, TDetails, TState> {
-	tool: ToolDefinition<TParams, TDetails, TState> & { prepareArguments?: never };
-	telemetry: ToolTelemetry<ToolArguments<TParams>, TDetails>;
-	repair?: RepairOptions;
-}
-
 export type ToolTelemetrySink = Pick<TelemetryService, "registerTool" | "prepared">;
 
-export function createToolRegistrar(pi: Pick<ExtensionAPI, "registerTool">, telemetry?: ToolTelemetrySink) {
-	const observe = telemetry ? (event: RepairObservation) => {
+export function observeRepairs(telemetry?: ToolTelemetrySink) {
+	return telemetry ? (event: RepairObservation) => {
 		// 遥测失败不能阻断工具调用。
 		try { telemetry.prepared(event); } catch {}
 	} : undefined;
-	return function registerTool<TParams extends TObject, TDetails = unknown, TState = unknown>(
-		{ tool, repair, telemetry: projectors }: RegisterToolOptions<TParams, TDetails, TState>,
-	): void {
-		telemetry?.registerTool(tool.name, projectors);
-		pi.registerTool({
-			...tool,
-			constrainedSampling: tool.constrainedSampling ?? PREFERRED_STRICT_SAMPLING,
-			prepareArguments: createPrepareArguments(tool.name, tool.parameters, repair, observe),
-		});
-	};
 }
+
+export type WorkspaceTool<T extends TObject, D> = Omit<ToolDefinition<T, D>, "execute" | "renderCall" | "renderResult"> & {
+	execute(id: string, args: ToolArguments<T>, signal: AbortSignal | undefined, update: AgentToolUpdateCallback<D> | undefined, ctx: GateContext): Promise<AgentToolResult<D>>;
+};
+
+function toolPreparation<T extends TObject, D>(tool: Pick<ToolDefinition<T>, "name" | "parameters" | "constrainedSampling">,
+	projectors: ToolTelemetry<ToolArguments<T>, D>, repair?: RepairOptions, telemetry?: ToolTelemetrySink) {
+	telemetry?.registerTool(tool.name, projectors);
+	return { constrainedSampling: tool.constrainedSampling ?? PREFERRED_STRICT_SAMPLING,
+		prepareArguments: createPrepareArguments(tool.name, tool.parameters, repair, observeRepairs(telemetry)) };
+}
+
+export function workspaceRegistrar(add: <T extends TObject, D>(tool: WorkspaceTool<T, D>) => void, telemetry?: ToolTelemetrySink) {
+	return function register<T extends TObject, D = unknown>({ tool, repair, telemetry: projectors }: {
+		tool: WorkspaceTool<T, D>; repair?: RepairOptions; telemetry: ToolTelemetry<ToolArguments<T>, D>;
+	}) { add({ ...tool, ...toolPreparation(tool, projectors, repair, telemetry) }); };
+}
+
+export type AddWorkspaceTool = Parameters<typeof workspaceRegistrar>[0];

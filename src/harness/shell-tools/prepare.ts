@@ -1,5 +1,5 @@
 import type { WorkspaceSite } from "../workspace/site.ts";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ToolContext } from "../runtime/session/tool-context.ts";
 import type { ExecuteShellRuntime, ShellExecutionResult } from "./types.ts";
 import type { ShellSkillSite, SkillResourceError } from "./skill-resource.ts";
 import type { Askpass } from "./runtime/askpass.ts";
@@ -41,11 +41,11 @@ export function createShellCalls(site: ShellWorkspace) {
 	// Pi 在 tool_call 和 execute 中使用同一个参数对象。只执行一次已经审批的快照。
 	const saved = new WeakMap<ShellParams, RunShell>();
 
-	function resolveSkills(shell: ShellName, params: ShellParams, ctx: ExtensionContext, signal?: AbortSignal) {
+	function resolveSkills(shell: ShellName, params: ShellParams, ctx: ToolContext, signal?: AbortSignal) {
 		return resolveShellSkillPaths(shell, params, ctx, site.skills, signal);
 	}
 
-	async function prepare(shell: ShellName, params: ShellParams, ctx: ExtensionContext, signal = ctx.signal) {
+	async function prepare(shell: ShellName, params: ShellParams, ctx: ToolContext, signal = ctx.signal) {
 		const script = await resolveSkills(shell, params, ctx, signal);
 		if (script.kind === "error") return script;
 		const config = await loadShellToolsConfig();
@@ -64,7 +64,7 @@ export function createShellCalls(site: ShellWorkspace) {
 
 	return {
 		platform: site.platform, prepare, resolveSkills,
-		async execute(shell: ShellName, input: ShellParams, ctx: ExtensionContext, runtime: ExecuteShellRuntime) {
+		async execute(shell: ShellName, input: ShellParams, ctx: ToolContext, runtime: ExecuteShellRuntime) {
 			const approved = saved.get(input);
 			if (approved) {
 				saved.delete(input);

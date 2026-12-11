@@ -1,7 +1,7 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { AgentSession, CacheWarmingMode } from "@earendil-works/pi-coding-agent";
-import type { AutoTitleState } from "../../../harness/extensions/auto-title.ts";
+import type { CacheWarmingMode } from "../../../harness/runtime/cache-warming-mode.ts";
+import type { AutoTitleState } from "../../../harness/auto-title/session.ts";
 import type { CodexSpeed } from "../../../harness/codex-speed/types.ts";
 import type { UsageSnapshot } from "../../../harness/usage/types.ts";
 import type { ApprovalVariable, ApprovalChoice, ReviewState } from "../../../harness/approval/dialog-types.ts";
@@ -117,7 +117,7 @@ export interface GuiSnapshot {
 	defaultModel: { provider: string | null; id: string | null; thinking: ThinkingLevel | null };
 	thinking: ThinkingLevel;
 	thinkingLevels: ThinkingLevel[];
-	context: ReturnType<AgentSession["getContextUsage"]> | null;
+	context: { tokens: number | null; contextWindow: number; percent: number | null } | null;
 	stats: { tokens: number; cost: number; costFromProvider: boolean };
 	queue: { steering: readonly string[]; followUp: readonly string[] };
 	cacheWarmingModes: readonly CacheWarmingMode[];

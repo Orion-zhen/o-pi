@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import pLimit from "p-limit";
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { WorkspaceModels } from "../../../harness/model-services/workspace-models.ts";
 import type { ModelsConfig } from "../../../harness/model-services/schema.ts";
 import { parseModelsDocument } from "../../../harness/model-services/document.ts";
 import { sameServiceConnection } from "../../../harness/model-services/service-connection.ts";
@@ -8,7 +8,7 @@ import type { ModelServiceCatalog } from "../../shared/config/model-services.ts"
 import { readModelServices } from "../config/model-services.ts";
 import { fetchModelCandidates } from "../../../harness/model-services/fetch-candidates.ts";
 
-async function readCatalog(models: ModelRuntime, loaded: ModelsConfig | undefined, id: string, signal: AbortSignal): Promise<ModelServiceCatalog> {
+async function readCatalog(models: WorkspaceModels, loaded: ModelsConfig | undefined, id: string, signal: AbortSignal): Promise<ModelServiceCatalog> {
 	const document = await readModelServices();
 	const saved = document.content ? parseModelsDocument(document.content).providers[id] : undefined;
 	const config = loaded?.providers[id];
@@ -17,7 +17,7 @@ async function readCatalog(models: ModelRuntime, loaded: ModelsConfig | undefine
 	if (!config) {
 		return { changes, candidates: [], connection: { status: "unavailable" } };
 	}
-	if (!models.getProviderAuthStatus(id).configured) {
+	if (!models.hasConfiguredAuth(id)) {
 		return { changes, candidates: [], connection: { status: "unconfigured" } };
 	}
 	return { changes, ...await fetchModelCandidates(models, id, config, signal) };
@@ -38,7 +38,7 @@ export class GuiModelServices {
 		this.revision++;
 	}
 
-	read(models: ModelRuntime, id: string, parentSignal: AbortSignal): Promise<ModelServiceCatalog> {
+	read(models: WorkspaceModels, id: string, parentSignal: AbortSignal): Promise<ModelServiceCatalog> {
 		const signal = AbortSignal.any([parentSignal, this.controller.signal]);
 		const loaded = this.loaded;
 		return this.requests(() => {

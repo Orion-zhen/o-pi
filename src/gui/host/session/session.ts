@@ -13,7 +13,7 @@ import { localSessionStorageKey } from "../../../harness/session/paths.ts";
 import { remoteSessionStorageKey } from "../../../harness/remote-workspaces/session-state/directory.ts";
 import { remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
-import { connectWorkspace, managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../workspace/location.ts";
+import { connectWorkspace, managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../../../harness/runtime/workspace.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
 
@@ -267,20 +267,15 @@ export class GuiSession {
 		this.deleting = true;
 	}
 	cancelDeletion(): void { this.deleting = false; }
-	async confirmDeletion(): Promise<boolean> {
-		if (!this.observed || !this.execution) return true;
-		const result = await this.execution.runtime.session.extensionRunner.emit({ type: "session_before_switch", reason: "new" });
-		return !result?.cancel;
-	}
 	prepareDeletion(): Promise<void> { return this.finish(); }
 	deleted(): void { this.closed = true; }
-	close(): Promise<void> {
+	close(reason?: unknown): Promise<void> {
 		this.closed = true;
-		return this.finish();
+		return this.finish(reason);
 	}
 
 	/** 准入由回收、删除、退出各自检查。这里只负责执行资源的收尾。 */
-	private finish(): Promise<void> {
+	private finish(reason?: unknown): Promise<void> {
 		const resources = this.resources;
 		if (resources.state === "unloaded" || resources.state === "offline") {
 			this.resources = { state: "unloaded" };
@@ -289,7 +284,7 @@ export class GuiSession {
 		if (resources.state === "closing") return resources.task;
 		const manager = this.manager;
 		if (resources.state === "ready") this.scopedModels = resources.execution.modelScope.patterns(resources.execution.runtime);
-		else resources.context.close();
+		else resources.context.close(reason);
 		const task = Promise.resolve().then(async () => {
 			// 被关闭的启动任务仍向发起方报告错误，启动阶段已自行清理资源。
 			const execution = resources.state === "ready" ? resources.execution : await resources.task.catch(() => undefined);

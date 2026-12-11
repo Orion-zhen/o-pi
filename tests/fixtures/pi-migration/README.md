@@ -2,11 +2,11 @@
 
 这组数据固定迁移前 opi 的行为。JSONL 均为手写样本，每行一个 JSON 对象。`read-tool.json` 是 GUI 首个真实 `read` 工具的 HTTP 声明。`requests.ts` 只组装预期 HTTP 请求，不导入任何包。不要用迁移后的实现重新生成预期。现有集成测试通过旧宿主**执行被测操作**。替换宿主时保留同一批输入和断言，不并行运行两个宿主来计算差异。
 
-## 源码与许可
+## 源码来源
 
 - opi 基准提交：`874395b7a15baafc9734050a9958b03f0bb52d83`。本机安装的 `@earendil-works/pi-coding-agent` 为 `1.9.1`。同一安装中的 `pi-agent-core`、`pi-ai`、`pi-schema`、`pi-tui`、`pi-mcp`、间接依赖 `pi-codemode` 均为 `1.9.1`。`package.json` 固定六个直接 Pi 依赖，不依赖被忽略的本机 `bun.lock` 固定版本。
 - [npm 发布证明](https://registry.npmjs.org/-/npm/v1/attestations/@earendil-works%2fpi-coding-agent@1.9.1) 指向 `refs/tags/v1.9.1`，其中 `resolvedDependencies[0].digest.gitCommit` 与检出的提交均为 `85d8aa1104042064da11f68c1f77cbd931dbb769`。发布 tarball 的实测 SHA-512 为 `200cc7b3e81346ba395bcbd82977a23f6317e9781f8dc4dd4cefdb7e5410451765633e63ddc407012d70a499ded7f90108ec93c6718cc6a9a4e43a501d99262f`。
-- [上游源码与测试](https://github.com/earendil-works/pi/tree/85d8aa1104042064da11f68c1f77cbd931dbb769/packages/coding-agent)。下表中的上游路径相对 `packages/coding-agent/src/`。上游根 [LICENSE](https://github.com/earendil-works/pi/blob/85d8aa1104042064da11f68c1f77cbd931dbb769/LICENSE) 是 MIT，`Copyright (c) 2026 Earendil Inc.`。阶段 1 未移入上游实现。阶段 2 的来源和验证见下文。不要将第三方 WASM、字体或模板的许可推定为上游根许可。
+- [上游源码与测试](https://github.com/earendil-works/pi/tree/85d8aa1104042064da11f68c1f77cbd931dbb769/packages/coding-agent)。下表中的上游路径相对 `packages/coding-agent/src/`。阶段 1 未移入上游实现。阶段 2 的来源和验证见下文。
 
 ## 样本怎么读
 
@@ -87,7 +87,7 @@ bun run typecheck
 
 ## 阶段 2：原生会话存储
 
-`src/harness/session/` 来自上述固定提交，不需要上游源码树。`manager.ts`、`jsonl.ts`、`projection.ts`、`types.ts` 拆自 `core/session-manager.ts`。消息构造函数来自 `core/messages.ts`，分支导出来自 `core/session-export.ts`，目录规则取自 `config.ts`、`utils/paths.ts` 和 `core/session-manager.ts`。原版权及 MIT 全文见 [LICENSE](../../../src/harness/session/LICENSE)。目录摘要扫描沿用 opi 自身的流式实现，与完整回放共用逐行解析，不为列出文件而加载整棵树。
+`src/harness/session/` 来自上述固定提交，不需要上游源码树。`manager.ts`、`jsonl.ts`、`projection.ts`、`types.ts` 拆自 `core/session-manager.ts`。消息构造函数来自 `core/messages.ts`，分支导出来自 `core/session-export.ts`，目录规则取自 `config.ts`、`utils/paths.ts` 和 `core/session-manager.ts`。目录摘要扫描沿用 opi 自身的流式实现，与完整回放共用逐行解析，不为列出文件而加载整棵树。
 
 - **打开与追加：** 打开不补 LF，不改写旧头，也不初始化零字节文件。首条聊天消息将此前暂存的模型等条目一并写入。已有记录只追加，必要时在首次追加前隔开未终止的尾行。写入同步完成，文件句柄不跨操作保留。
 - **回放：** 先选父链，再应用压缩保留区和该分支的上下文编辑。普通自定义状态不产生模型消息。opi 的 prune/restore 仍针对所选分支过滤调用与结果，GUI 保留原文与嵌套差异。v1 缺失的条目 ID 按记录顺序在内存中稳定生成，v2 的 `hookMessage` 也只在内存中解释。这两种早期格式只在合成样本的副本上验证，不代表所有历史变体。
@@ -105,3 +105,161 @@ bun run typecheck
 ```
 
 Linux 上两组分别通过 141 和 20 个用例。覆盖新旧树的等价续写、坏尾、写失败后的父链、关闭时的历史操作、导入导出、模拟 SSH 断连，以及使用原生存储的 `patch` / `flat` 实际 HTTP 请求。另对 `src/harness/session/*.ts` 单独运行严格类型检查。未运行可见界面、真实 SSH/WSL 或打包测试，也未验证旧 TUI 与新存储交替续写 v1/v2 文件。
+
+## 阶段 3：共享启动与原生请求
+
+当前结果见[阶段 3 最终验收](#阶段-3-最终验收)。以下按迁移顺序保留各次验证的范围和结果。
+
+`harness/runtime/application.ts` 为 GUI 启动和打开历史文件选择会话存储。GUI 先发布会话身份，再经 `ProjectTrust` 获取信任答复，最后加载项目设置和资源。并发启动共用一个首会话。信任决策不再执行用户或项目的扩展回调。
+
+`harness/runtime/local-session.ts` 使用同一存储和项目决策，直接创建 `pi-agent-core` 的 `Agent`。模型选择、请求选项和工具回调使用同一次加载的 `models.json`，协议仍由 `pi-ai` 处理。移植代码来自本文开头固定的提交，原路径见各文件首行。
+
+切换 GUI 发送路径前，分别验证了两组行为：
+
+- **原生会话：** `tests/harness/runtime/local-session.test.ts` 将旧 SDK 包入口替换为一旦加载即抛错的模块。`patch` / `flat` 各比对五次完整 HTTP 请求。另测旧分支的真实 `read`、压缩后的空工具集、项目与个人指令及技能的作用域、GUI 原始历史投影，以及取消后等待 `agent_end` 订阅者结算。
+- **切换前的 GUI 宿主：** 启动中连接的客户端能看到信任请求。拒绝可记为不信任，关闭宿主不写入决定。GUI 直接处理 `/tools`、`/stats` 和 `/telemetry`。工具选择不再等待扩展注册控制器，仍从 SDK 会话读取工具目录。其他扩展命令、运行状态和消息发送仍依赖 SDK，真实 GUI 文件回路尚不构成原生续聊验收。未引入按工具选择或模型切换运行时的机制。
+
+Linux 临时 HOME 和代理目录中的验证命令：
+
+```sh
+bun run vitest run tests/harness/runtime/ tests/harness/model-services/ tests/harness/tool-defaults/ tests/harness/extensions/system-prompt-session.test.ts tests/gui/host/{catalog,projection}/ tests/gui/host/config/model-services.test.ts
+bun run vitest run tests/gui/host/host.test.ts -t '读取历史不执行|历史会话等待信任|启动信任请求|真实文件工具回路|补选启动工作区|已移除模型|失效工作区|分支|未打开的历史|未变化'
+bun run typecheck
+```
+
+两组分别通过 217 和 21 个用例，类型检查通过。未验证发布构建、真实 SSH/WSL 或可见窗口。
+
+后续拆分了 `GuiTranscript`。原生 `read` 用例与 GUI 发送路径现在使用同一份流式投影。用例核对流中的工具 ID、最终文本、已结束工具从进度区移除，以及重开后原始历史仍可见。工具选择用例覆盖重载前未发送的修改、MCP 和内置预设。无窗口 GUI 用例另测三个界面命令不发送模型请求。
+
+默认工具和启动取消的断言已统一：无命名预设时默认不启用 `subagent`。信任交互期间主动关闭宿主时，`start()` 正常结束，未信任项目代码不执行，也不保存信任决定。
+
+`tests/gui/host/session/branch-resume.test.ts` 从 GUI 打开 `tree.jsonl` 的临时副本，定位 `edited`，选择模型并启用 `read`。切换前，`patch` 和 `flat` 各发送三次实际 HTTP 请求：请求工具、回传工具结果、重启宿主后续聊。用例核对流式工具 ID、原始历史、文件前缀、恢复的模型和工具，以及最后一轮只新增回复与用户消息。GUI 的 `/system` 命令和面板直接读取同一份指令。首次预览、等待审批时查看、空闲时回放均不发送额外请求。原生队列用例验证引导先于跟进发送，取回并取消的消息不进入 HTTP 或 JSONL。
+
+**缓存保温：** 旧实现会把普通聊天省略输出上限的规则也用于保温请求。GUI 与原生会话现在保留 `pi-ai` 为保温请求生成的上限。Chat Completions 的两种上限字段和 Responses 的上限均通过实际 HTTP 比对：预期值取自同版本适配器直接发出的保温请求，测试不写死协议下限。另验采样参数和 `extraBody` 不会放大保温预算，GUI 重载后若 `dropParams` 删除实际使用的上限字段，测试服务只收到普通聊天请求。后台用量单独落盘，关闭后不再请求。
+
+切换前运行上述第一组测试并加入 `tests/gui/host/session/branch-resume.test.ts`，224 个通过，2 个跳过。`host.test.ts` 定向覆盖启动、默认工具、命令、审批、队列、恢复和保温，19 个通过。`bun run typecheck` 通过。当时 GUI 仍通过 SDK 的 `AgentSession` 发送消息。
+
+### GUI 切换后的本地旧分支续聊
+
+`openWorkspaceSession()` 打开本仓库的 `WorkspaceSession`，每个 GUI 会话只有一个 `Agent` 和一个 JSONL 写入方。会话事件处理来自固定提交的 `core/agent-session.ts`，拆在 `src/harness/runtime/session/`。请求投影、指令差异和消息写入与 `LocalSession` 共用 `session-turn.ts`。`read` 直接使用工作区执行器，工具调用仍经过会话审批。
+
+`branch-resume.test.ts` 禁止使用 SDK 会话发送消息，也禁止用 SDK 包装 `read`。每种模型各发四次 HTTP 请求：请求 `read`、回传工具结果、重开后续聊、修改 `AGENTS.md` 后再续聊。未改指令时请求只增加上一条回复与新的用户消息。修改后 `patch` 追加指令差异，`flat` 替换首条指令。不受信任工作区的 `.pi/SYSTEM.md` 未进入请求。最后一轮阻塞 `agent_end` 订阅者，验证关闭宿主会等待结算。再次读取 JSONL，原前缀未改，最后一问一答仍在 `edited` 分支上。
+
+```sh
+bun run vitest run tests/gui/host/session/branch-resume.test.ts tests/harness/runtime/local-session.test.ts
+bun run vitest run tests/gui/host/host.test.ts tests/gui/host/session/ tests/harness/runtime/ tests/harness/extensions/system-prompt-session.test.ts
+bun run typecheck
+```
+
+第一组 14 个用例全部通过，类型检查通过。第二组 218 个通过、4 个跳过、1 个失败：启动更新日志用例要求 1.9.1 条目含文档链接，实际只有 1.9.0 条目含该链接，链接指向对应的 1.9.0 标签。
+
+### 替换会话服务工厂、设置和请求选项
+
+GUI 不再调用 `createAgentSessionServices()`。它和原生会话用 `WorkspaceSettings.open()` 先读取个人设置，取得信任决定后才读取项目设置。修改个人设置时，在文件锁内重读并只更新所改字段。`runtime/settings.test.ts` 验证两个会话同时保存嵌套字段时不会覆盖对方的修改。项目不能用自己的设置授予信任或开启缓存保温。
+
+GUI 在工作区内读取 `SYSTEM.md`、`APPEND_SYSTEM.md` 和 `AGENTS.md`。工具面板直接读取会话工具目录与隐藏声明，不创建 SDK 命令上下文。`model-services/scope.ts` 从同一批可用模型解析个人与会话范围。GUI 的 `extraBody`、`dropParams` 和用户切换模型时的默认思考等级不再通过扩展注册。候选查询和请求选项共用 `SessionModelConfig` 的配置快照，但 SDK 的模型目录仍会自行读取 `models.json`。
+
+`branch-resume.test.ts` 在宿主启动前拦截公开和私有服务工厂、SDK 会话发送、设置创建、模型范围解析、三个指令读取方法，以及对 `read` 的工具包装。用例在关闭后核对拦截次数为零，避免被后台异常处理掩盖。测试服务还核对四次请求都包含配置中的附加字段，不包含显式删除的字段或未信任项目的指令。
+
+最终运行：
+
+```sh
+bun run vitest run tests/gui/host/host.test.ts tests/gui/host/session/ tests/gui/host/config/model-services.test.ts tests/harness/runtime/ tests/harness/model-services/ tests/harness/extensions/system-prompt-session.test.ts tests/harness/tool-defaults/ tests/harness/remote-workspaces/file-tools.test.ts
+bun run typecheck
+```
+
+23 个文件，341 个用例通过，12 个跳过，类型检查通过。此前失败的更新日志用例改用含相对文档链接的两版日志样本，逐条核对链接中的版本，未修改产品的链接转换逻辑。
+
+**替换工具装配前**，在同一用例的一次性跟踪中，`patch` 和 `flat` 都实际调用了 `ModelRuntime.create`、`DefaultResourceLoader.reload`、`createToolSearchExtension`、`createCodemodeExtension` 和 `ExtensionRunner.emitBeforeAgentStart`。仅向模型声明 `read` 不会取消这些启动注册。工具搜索、Codemode、MCP 和技能仍参与工具目录或指令装配，不能直接跳过。当时未切换 TUI，也未验证发布构建或真机 SSH/WSL。
+
+### 工具声明和脚本目录
+
+`src/harness/tool-loadout/` 接管固定提交 `extensions/{codemode,tool-search}/{index,tool}.ts` 的声明、可见性和搜索加载。排名与目录格式使用显式依赖 `pi-codemode@1.9.1`。GUI 直接绑定会话目录，CLI 的扩展调用同一实现。脚本参考来自同一提交的 `packages/coding-agent/docs/codemode.md`。
+
+旧分支用例禁止 SDK 注册 `read`、`codemode` 和 `tool_search`，也禁止 SDK 包装 GUI 工具。`mcp-tools.test.ts` 核对实际搜索、直接与嵌套调用、项目设置的信任边界，以及首次 `/system` 预览与 HTTP 请求一致。`script-directory.test.ts` 将测试工作区与系统临时目录分开，真实执行 `read` 后请求 `write`。只有批准才写入，拒绝和取消均不落盘。批准后关闭并重开宿主，恢复两个子调用和写入 diff，模型只收到脚本输出。
+
+本轮验证命令：
+
+```sh
+bun run vitest run tests/gui/host/host.test.ts tests/gui/host/session/{branch-resume,mcp-tools,script-directory}.test.ts tests/gui/host/projection/nested-mutations.test.ts tests/harness/{runtime,tool-defaults,approval} tests/harness/extensions/system-prompt-session.test.ts
+bun run typecheck
+bun run build:tui && bun run vitest run tests/cli/tool-search.test.ts tests/cli/codemode-mcp.test.ts
+```
+
+宿主和共享逻辑的 25 个文件中，621 个用例通过，8 个跳过。类型检查和本机 TUI 构建通过。使用新二进制运行的 6 个 CLI 用例全部通过。未运行窗口或浏览器测试。
+
+该轮验证时，`ModelRuntime`、`DefaultResourceLoader`、其余扩展的事件和工具仍参与 GUI 续聊。脚本执行仍加载 SDK 的 QuickJS 宿主执行器，嵌套调用调度也未迁移。脚本业务用例通过不等于阶段 4 已完成。
+
+### GUI 直接加载技能与模板
+
+`project-resources/{catalog,markdown-paths}.ts` 和 `prompt-resources/template.ts` 接管固定提交 `core/{package-manager,resource-loader,prompt-templates}.ts` 中的 Markdown 路径筛选、优先级和模板展开。GUI 不扫描或执行外部扩展。其余仓库内置服务仍由 SDK 的 `loadExtensionFromFactory` 初始化。`branch-resume.test.ts` 在启动前禁止 `DefaultResourceLoader.reload` 和 `ExtensionRunner.emitResourcesDiscover`，实际 HTTP 请求验证未信任项目的同名模板不会覆盖个人模板。
+
+`markdown-resources.test.ts` 从没有项目资源的工作区启动，再添加祖先模板。重载时分别答复信任与拒绝，核对命令、显式模板目录、禁用规则、参数展开和模型看到的技能描述。宿主重载与关闭用例不再从磁盘加载测试插件。用真实 MCP 调用验证父脚本的实时子调用和取消后的落盘顺序。
+
+```sh
+bun run vitest run tests/gui/host/ tests/harness/runtime/ tests/harness/skill-context/ tests/harness/prompt-resources/ tests/harness/extensions/system-prompt-session.test.ts tests/harness/remote-workspaces/
+bun run build:remote-worker && OPI_TEST_SSHD=1 bun run vitest run tests/gui/host/host.test.ts -t 'SSH (续聊从远端|项目新增模板)'
+bun run build:tui && bun run vitest run tests/cli/tool-search.test.ts tests/cli/codemode-mcp.test.ts
+bun run typecheck
+```
+
+Linux 上第一组 454 个通过、45 个跳过。另用新构建的 worker 和本机回环 SSH 单独运行 2 个宿主用例，验证信任拒绝及远端资源与同名宿主文件的隔离。TUI 构建、6 个 CLI 用例和类型检查通过。未运行浏览器、Desktop 或 WSL。浏览器用例中通过个人 `extensions/*.ts` 注入工具、提供方和命令的夹具不再适用于 GUI。迁移这些夹具时应保留界面行为断言，不重新开放外部代码加载。
+
+### 模型凭据存储
+
+`model-services/credentials.ts` 接管固定提交 `core/auth-storage.ts` 的文件存储。GUI 将 `FileCredentials` 交给 `ModelRuntime`，`LocalSession` 将同一实现交给 `pi-ai`。凭据仍在用户的 `auth.json`，不从工作区加载。两个会话修改同一文件时，在文件锁内读取并合并最新值。
+
+`branch-resume.test.ts` 禁止调用 SDK 的 `AuthStorage.create()`。`patch` 和 `flat` 使用临时存储的密钥调用 `read`，重开前轮换密钥，再检查四次 HTTP 请求的认证头。原生会话另验不重开时更新密钥和启动等锁时取消。`credentials.test.ts` 验证并发轮换、取消、关闭等待、命令密钥缓存和 Linux 文件权限。GUI 登录用例通过同一文件存储验证交互与取消，未使用真实服务商账号。
+
+```sh
+bun run vitest run tests/harness/runtime/ tests/harness/model-services/ tests/gui/host/config/model-services.test.ts tests/gui/host/session/ tests/gui/host/host.test.ts
+bun run typecheck && bun run build:web
+```
+
+### 原生模型目录与请求准备
+
+`WorkspaceModels` 使用 `pi-ai` 装配模型目录、解析凭据并发送请求。GUI 读取同一份 `SessionModelConfig`，不再创建 SDK 的 `ModelRuntime`。内置目录已按约定移除 `google-ai-ultra`，不修改 `auth.json` 或已有会话。`branch-resume.test.ts` 同时检查普通 Google、Vertex 和临时配置的提供方仍在目录中。
+
+GUI 直接准备用户输入、手动技能披露和自动标题。`WorkspaceMcpRuntime` 按信任策略读取服务配置，在首轮按需等待直接声明的工具，将工具发布到会话目录，重载和关闭时结清连接与登录任务。旧分支测试禁止 SDK 的 `emitInput`、`emitBeforeAgentStart`、提供方请求/请求头钩子、保温决策、模型目录创建和 MCP 扩展工厂。MCP 的底层连接、OAuth、工具定义与结果转换仍有 SDK 私有依赖。
+
+```sh
+bun run vitest run tests/gui/host/session/{branch-resume,mcp-tools,script-directory}.test.ts
+bun run typecheck
+bun run build:tui && bun run vitest run tests/cli/tool-search.test.ts tests/cli/codemode-mcp.test.ts
+```
+
+Linux 上的 30 个定向 GUI 用例和 6 个 CLI 用例通过，类型检查通过。扩大到 GUI 宿主、模型服务、信任、技能、prune、自动标题、远程工作区和 Web CLI 等测试时，613 个通过、47 个跳过、1 个失败。失败的是 `patch` 旧分支请求数断言：记录 HTTP 路径后确认，统计面板请求的 `/tokenize` 和 `/v1/tokenize` 也进入了 `startModelServer` 的聊天记录，并推进了模拟工具回复的序号。需要让夹具按路径响应，保留四次聊天请求、工具调用 ID 和认证头的断言。本轮未验证可见窗口、Desktop 或真实 SSH/WSL。
+
+### 阶段 3 最终验收
+
+GUI 使用共享的 `openWorkspaceSession` 打开本地会话。`WorkspaceSession` 直接装配内置工具和命令，把 Agent 事件交给会话服务，不再为这条链路创建 `ExtensionRunner` 或调用 `loadExtensionFromFactory`。
+
+Vitest 的 `native-session` 项目将旧 SDK 包入口及私有路径替换为一旦加载就报告测试失败的模块。两个测试文件都使用临时用户目录：
+
+- `branch-resume.test.ts` 从真实 `GuiHost` 发起并发启动。后来连接的客户端能看到信任请求。拒绝只保存不信任，关闭不写决定，两次启动只创建一个首会话。`/system` 在新会话预览指令，在请求期间返回实际投影，空闲时回放分支上保存的指令。
+- 同一宿主测试在 `tree.jsonl` 副本上选择 `edited` 分支。`patch` 和 `flat` 各比对四次完整聊天请求：调用 `read`、回传结果、重开续聊、修改 `AGENTS.md` 后续聊。分词探测不计入聊天序列。模型没有看到兄弟分支或已裁剪的输出，GUI 重开后仍能显示原始内容。关闭宿主会等待最后一轮 `agent_end` 订阅者结算，原文件前缀和最后一问一答均保留。
+- `local-session.test.ts` 经同一个 `openWorkspaceSession` 比对阶段 1 的五次请求基线，另验空工具集、资源作用域、凭据轮换、排队和取消后写入。
+
+```sh
+bun run vitest run --project native-session
+bun run vitest run tests/gui/host/ tests/harness/{runtime,model-services,tool-defaults,discord-presence,o-pet,notification,usage,project-resources,telemetry,subagent}/ tests/harness/extensions/system-prompt-session.test.ts tests/harness/remote-workspaces/file-tools.test.ts tests/tui/{views/system-prompt,shell/extension}.test.ts
+bun run typecheck
+```
+
+Linux 上，禁止加载旧 SDK 的 18 个用例全部通过。包含这 18 个用例的回归测试共 73 个文件，628 个用例通过、14 个跳过。类型检查通过。本次未运行浏览器、Desktop 窗口或真实 SSH/WSL。此结论限于本地启动与旧分支续聊，不代表压缩、HTML 导出或 TUI 已脱离 SDK。
+
+## 阶段 4：工具执行与 Codemode
+
+`WorkspaceSession` 静态装配文件、Shell、Web、技能工具和 LSP 命令。直接调用和脚本调用均由 `pi-agent-core` 先修参、再校验，随后经过同一审批和工作区执行器。脚本目录只包含允许嵌套调用的工具。`src/harness/codemode/` 接管固定提交中的脚本宿主，使用独立的 `pi-codemode` worker 和 QuickJS WASM。TUI 与无界面 CLI 仍通过扩展接入同一个脚本宿主。TUI 渲染、HTML 导出和其余 SDK 依赖不在本阶段切换。
+
+- GUI 实际请求只声明 `codemode`、`skill` 和 `subagent`，脚本通过 `api()` 查询 `read`。`read` 和 `write` 都使用需要修复的参数。批准后模型只收到脚本输出，遥测记录两个子调用的修复状态和父 ID。关闭并重开后，GUI 仍能展开子调用与写入 diff。拒绝、取消和脚本超时都不写目标文件。
+- 模型用例使用本地测试提供方验证 `models.*` 选择、分类、图片生成和 `image()` 输出。独立二进制用例将 worker 上限设为 1，超时终止嵌套 Shell 后，下一段脚本仍可编辑同一文件。
+
+```sh
+bun run vitest run tests/gui/host/session/{script-directory,branch-resume,mcp-tools,approval-review}.test.ts tests/gui/host/projection/nested-mutations.test.ts tests/harness/{runtime/codemode-models.test.ts,telemetry,tool-repair}
+bun run build:tui && bun run vitest run tests/cli/cli.test.ts tests/cli/codemode-mcp.test.ts -t codemode
+bun run build:remote-worker && OPI_TEST_SSHD=1 bun run vitest run tests/gui/host/host.test.ts -t 'SSH 工作区与本机会话隔离执行'
+bun run typecheck
+```
+
+Linux 上三组分别通过 74、19 和 1 个用例，类型检查通过。另构建了 TUI 目录包并用其运行 Codemode MCP 图片用例。未运行可见窗口或 WSL。扩大测试时，`structure-integration.test.ts` 有 7 个失败，`composition.test.ts` 有 1 个 SDK 重复释放失败。在未修改的 `HEAD` 副本上均复现，未计入阶段 4 通过数。

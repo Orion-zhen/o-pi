@@ -5,7 +5,7 @@ import type { UsageResetOutcome } from "../../../harness/usage/types.ts";
 import { moduleConfigId, object, short, text } from "./schema.ts";
 import { TOOL_PRESETS } from "../../../harness/tool-defaults/types.ts";
 import { queueModes } from "./state.ts";
-import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
+import { CACHE_WARMING_MODES } from "../../../harness/runtime/cache-warming-mode.ts";
 
 const tokenCount = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const navigationId = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));

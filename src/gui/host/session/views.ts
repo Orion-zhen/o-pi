@@ -1,4 +1,3 @@
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { UsageRequestError, type UsageResetOutcome, type UsageSnapshot } from "../../../harness/usage/types.ts";
 import { UsageHttpError } from "../../../harness/usage/request.ts";
 import type { GuiAction, GuiUsageResetResult } from "../../shared/protocol/actions.ts";
@@ -6,20 +5,20 @@ import type { GuiExecution } from "./execution.ts";
 
 type ViewAction = Extract<GuiAction, { action: "view" }>;
 
-function viewContext(host: GuiExecution, signal: AbortSignal): ExtensionCommandContext {
-	const context = host.runtime.session.extensionRunner.createCommandContext();
-	const sessionSignal = context.signal;
-	// 保留 SDK 上下文的惰性 getter 和失效检查。
-	Object.defineProperty(context, "signal", {
-		value: sessionSignal ? AbortSignal.any([sessionSignal, signal]) : signal,
-	});
-	return context;
+function viewContext(host: GuiExecution, signal: AbortSignal) {
+	const session = host.runtime.session;
+	const running = session.agent.signal;
+	return session.bindings.context(running ? AbortSignal.any([running, signal]) : signal);
 }
 
 export async function openView(host: GuiExecution, action: ViewAction, signal: AbortSignal): Promise<void> {
-	const command = host.runtime.session.extensionRunner.getCommand(action.view);
+	if (action.view === "system") {
+		host.emit({ type: "panel", panel: { kind: "system", text: await host.runtime.systemPrompt() } });
+		return;
+	}
+	const command = host.runtime.session.bindings.commands.find(c => c.name === action.view);
 	if (!command) throw new Error(`视图不可用: ${action.view}`);
-	await command.handler(action.view === "usage" && action.refresh ? "refresh" : "", viewContext(host, signal));
+	await command.handler(action.refresh ? "refresh" : "", viewContext(host, signal));
 }
 
 export async function consumeUsageCredit(host: GuiExecution, action: Extract<GuiAction, { action: "consumeCodexCredit" }>, signal: AbortSignal): Promise<GuiUsageResetResult> {

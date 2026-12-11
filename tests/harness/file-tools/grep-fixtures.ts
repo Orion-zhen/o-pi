@@ -14,10 +14,9 @@ export interface GrepTestContext {
 	useConfig(limits: Record<string, number>): Promise<void>;
 }
 
-export function createGrepTestContext(): GrepTestContext {
+export function createGrepTestContext(configFile = useTestConfigs()): GrepTestContext {
 	const workspaceTemp = useTempDir("o-pi-grep-");
 	const outsideTemp = useTempDir("o-pi-grep-outside-");
-	const configFile = useTestConfigs();
 
 	beforeEach(async () => {
 		const configPath = configFile("file-tools");

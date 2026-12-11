@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../session/types.ts";
 import type { CacheStats, UsageStats } from "./types.ts";
 
 /** 对话轮次和命中率只统计 assistant，不包含后台请求。 */

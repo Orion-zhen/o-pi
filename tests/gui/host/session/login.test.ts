@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { InMemoryCredentialStore, InMemoryModelsStore, type OAuthAuth, type ProviderAuth } from "@earendil-works/pi-ai";
+import { WorkspaceModels } from "../../../../src/harness/model-services/workspace-models.ts";
+import { SessionModelConfig } from "../../../../src/harness/model-services/session-config.ts";
+import { type OAuthAuth, type ProviderAuth } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { runLogin } from "../../../../src/gui/host/session/login.ts";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { deferred } from "../../../helpers/async.ts";
+import { FileCredentials } from "../../../../src/harness/model-services/credentials.ts";
+import { useTempDir } from "../../../helpers/lifecycle.ts";
+import { join } from "node:path";
+
+const temp = useTempDir("opi-login-");
 
 const credential = { type: "oauth" as const, access: "token", refresh: "refresh", expires: Date.now() + 3600000 };
 const oauth = (login: OAuthAuth["login"]): ProviderAuth => ({ oauth: {
@@ -13,20 +19,20 @@ const oauth = (login: OAuthAuth["login"]): ProviderAuth => ({ oauth: {
 } });
 
 async function setup(auth: ProviderAuth) {
-	const credentials = new InMemoryCredentialStore();
-	const models = await ModelRuntime.create({ modelsPath: null, credentials, modelsStore: new InMemoryModelsStore(), refreshOnCreate: false });
-	models.registerNativeProvider({
+	const credentials = new FileCredentials(join(temp.path, "auth.json"));
+	const models = new WorkspaceModels(temp.path, new SessionModelConfig(() => {}));
+	models.setNativeProviders([{
 		id: "test", name: "Test", auth, getModels: () => [],
 		stream: () => { throw new Error("本测试不调用模型"); },
 		streamSimple: () => { throw new Error("本测试不调用模型"); },
-	});
+	}]);
 	const events: GuiHostEvent[] = [];
 	const emit = (event: GuiHostEvent) => { events.push(event); };
 	const dialogs = new GuiDialogs(emit, () => 0, { get: () => "", set: () => {} });
 	return { models, credentials, events, emit, dialogs };
 }
 
-describe("GUI 使用 SDK 原生登录流程", () => {
+describe("GUI 使用 pi-ai 原生登录流程", () => {
 	it.each(["browser", null])("选择 OAuth 登录方式或取消：%s", async (value) => {
 		const ready = deferred<void>();
 		const { models, credentials, dialogs, emit } = await setup(oauth(async (interaction) => {
@@ -58,7 +64,7 @@ describe("GUI 使用 SDK 原生登录流程", () => {
 		expect(dialogs.list()).toEqual([]);
 	});
 
-	it("浏览器回调完成后，SDK 关闭备用输入并保存凭据", async () => {
+	it("浏览器回调完成后，pi-ai 关闭备用输入并保存凭据", async () => {
 		const callback = deferred<void>();
 		const ready = deferred<void>();
 		const { models, credentials, dialogs, emit, events } = await setup(oauth(async (interaction) => {
@@ -82,7 +88,7 @@ describe("GUI 使用 SDK 原生登录流程", () => {
 		expect(events).toContainEqual({ type: "feedback", message: "已连接 test", tone: "success" });
 	});
 
-	it("取消整个登录时保留 SDK 的取消原因，不保存凭据或发送成功反馈", async () => {
+	it("取消整个登录时保留 pi-ai 的取消原因，不保存凭据或发送成功反馈", async () => {
 		const ready = deferred<void>();
 		const { models, credentials, dialogs, emit, events } = await setup(oauth(async (interaction) => {
 			const pending = interaction.prompt({ type: "manual_code", message: "Redirect URL" });
@@ -100,7 +106,7 @@ describe("GUI 使用 SDK 原生登录流程", () => {
 		expect(events.some((event) => event.type === "feedback")).toBe(false);
 	});
 
-	it("取消凭据输入终止 SDK 登录，重试保存凭据但不重复通知", async () => {
+	it("取消凭据输入终止 pi-ai 登录，重试保存凭据但不重复通知", async () => {
 		const { models, credentials, dialogs, emit, events } = await setup({ apiKey: {
 			name: "Test API Key", login: async (interaction) => ({ type: "api_key", key: await interaction.prompt({ type: "secret", message: "API Key" }) }),
 			resolve: async () => undefined,

@@ -32,14 +32,15 @@ it("配置文件读取失败时转换为配置错误", async () => {
 it("会话恢复保留思考等级，用户切换模型时才应用定义及覆盖层的默认值", async () => {
 	const runtime = await startModelSession(temp.path, providerConfig({
 		models: [
+			{ id: "initial", reasoning: true },
 			{ id: "m", reasoning: true, defaultThinkingLevel: "minimal" },
 			{ id: "other", reasoning: true, defaultThinkingLevel: "low" },
 		],
 		modelOverrides: { other: { defaultThinkingLevel: "high" } },
-	}));
+	}), { modelId: "initial" });
 	try {
 		expect(runtime.session.thinkingLevel).toBe("off");
-		for (const [id, expected] of [["other", "high"], ["m", "minimal"]] as const) {
+		for (const [id, expected] of [["other", "high"], ["m", "minimal"], ["initial", "off"]] as const) {
 			const model = runtime.services.modelRuntime.getModel("gateway", id);
 			if (!model) throw new Error("model missing");
 			await runtime.session.setModel(model);

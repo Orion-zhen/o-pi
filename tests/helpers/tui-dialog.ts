@@ -1,7 +1,7 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, stripTerminalSequences, TuiMainScreen, type Component } from "@earendil-works/pi-tui";
 import { KeybindingsManager } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
-import { plainTheme } from "../../src/gui/host/session/theme.ts";
+import { plainTheme } from "./plain-theme.ts";
 
 // 只挂载组件，不启动终端或监听标准输入。
 export function dialogUi(open: (dialog: Component) => void, terminal = new ProcessTerminal()): Pick<ExtensionUIContext, "custom"> {

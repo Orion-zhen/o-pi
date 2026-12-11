@@ -1,4 +1,3 @@
-// Pi 1.9.1: packages/coding-agent/test/session-context-edit.test.ts (MIT, 见 src/harness/session/LICENSE)。
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { SessionManager } from "../../../src/harness/session/manager.ts";

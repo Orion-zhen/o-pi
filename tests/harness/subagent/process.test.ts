@@ -228,7 +228,8 @@ it("排队调用可单独取消；关闭会话停止剩余任务，不影响其�
 	await shutdown;
 	await expect(running).resolves.toMatchObject({ isError: true, details: { error: "subagent aborted" } });
 	await expect(other.run({ task: "next" })).resolves.toMatchObject({ content: [{ text: "done" }] });
-	expect(spawn.mock.calls.map(([, args]) => args.at(-1))).toEqual(["Task: running", "Task: independent", "Task: next"]);
+	await expect(s.run({ task: "replaced" })).resolves.toMatchObject({ content: [{ text: "done" }] });
+	expect(spawn.mock.calls.map(([, args]) => args.at(-1))).toEqual(["Task: running", "Task: independent", "Task: next", "Task: replaced"]);
 });
 
 it("配置的超时终止阻塞的子进程", async () => {

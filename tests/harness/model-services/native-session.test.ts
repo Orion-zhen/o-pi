@@ -29,10 +29,8 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 			if (id === "claude") expect(sent.at(-1)).toHaveProperty("max_tokens", 16384);
 		}
 		expect(sent).toHaveLength(2);
-		expect(runtime.services.modelRuntime.getRegisteredNativeProvider("gateway")).toBeUndefined();
 		await saveModelService(temp.path, providerConfig());
-		await runtime.session.reload();
-		await runtime.services.modelRuntime.refresh({ allowNetwork: false });
+		await runtime.reload();
 		expect(runtime.services.modelRuntime.getModels("gateway").map(({ id }) => id)).toEqual(["m"]);
 		const model = runtime.services.modelRuntime.getModel("gateway", "m");
 		if (!model) throw new Error("model missing after reload");
@@ -43,7 +41,7 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 	} finally { await runtime.dispose(); }
 });
 
-it("Google 会话通过 SDK 参数发送扩展配置", async () => {
+it("Google 会话通过 pi-ai 发送配置的请求字段", async () => {
 	const runtime = await startModelSession(temp.path, providerConfig({
 		api: "google-generative-ai", baseUrl: "https://models.test/v1beta",
 		extraBody: { config: { temperature: 0.8 } }, models: [{ id: "gemini-2.5-flash" }],
@@ -64,15 +62,15 @@ it("内置 Anthropic 仅添加请求字段时不要求重复连接信息，不�
 	const runtime = await startModelSession(temp.path, {
 		apiKey: "fixture", extraBody: { metadata: { user_id: "test" } },
 		modelOverrides: { "claude-sonnet-4-6": { defaultThinkingLevel: "high" } },
-	}, { providerId: "anthropic", modelId: "claude-sonnet-4-6" });
+	}, { providerId: "anthropic", modelId: "claude-opus-4-6" });
 	try {
 		const models = runtime.services.modelRuntime;
 		const original = models.getProvider("anthropic");
 		expect(original?.auth.oauth).toBeDefined();
 		expect(original?.refreshModels).toBeDefined();
-		expect(models.getRegisteredNativeProvider("anthropic")).toBeUndefined();
-		await runtime.session.reload();
-		expect(models.getProvider("anthropic")).toBe(original);
+		await runtime.reload();
+		expect(models.getProvider("anthropic")?.auth.oauth).toBeDefined();
+		expect(models.getProvider("anthropic")?.refreshModels).toBe(original?.refreshModels);
 		const model = models.getModel("anthropic", "claude-sonnet-4-6");
 		const other = models.getModels("anthropic").find((entry) => entry.id !== model?.id);
 		if (!model || !other) throw new Error("native model missing");

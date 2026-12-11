@@ -11,20 +11,25 @@ type LspCommandApi = Pick<ExtensionAPI, "registerCommand">;
 
 /** 注册用户调试命令；不注册任何模型可见 lsp tool。 */
 export function registerLspCommands(pi: LspCommandApi, manager: LspCommands, cwd: WorkspaceSite["cwd"]): void {
-	pi.registerCommand("lsp", {
+	pi.registerCommand("lsp", lspCommand(manager, cwd));
+}
+
+export function lspCommand(manager: LspCommands, cwd: WorkspaceSite["cwd"]) {
+	return {
+		name: "lsp",
 		description: "Show or reload internal LSP status",
-		getArgumentCompletions: (prefix) => [
+		getArgumentCompletions: (prefix: string) => [
 			{ value: "status", label: "status", description: "查看 LSP 状态" },
 			{ value: "reload", label: "reload", description: "重载 LSP 服务" },
 			{ value: "diagnostics", label: "diagnostics", description: "查看诊断，可追加文件路径" },
 		].filter((item) => item.value.startsWith(prefix.trimStart())),
-		async handler(args, ctx) {
+		async handler(args: string, ctx: Pick<ExtensionCommandContext, "cwd" | "ui">) {
 			await handleLspCommand(manager, cwd(ctx), args, ctx);
 		},
-	});
+	};
 }
 
-async function handleLspCommand(manager: LspCommands, root: string, args: string, ctx: ExtensionCommandContext): Promise<void> {
+async function handleLspCommand(manager: LspCommands, root: string, args: string, ctx: Pick<ExtensionCommandContext, "ui">): Promise<void> {
 	const [command, ...rest] = args.trim().split(/\s+/).filter(Boolean);
 	if (command === "reload") {
 		await manager.reload();

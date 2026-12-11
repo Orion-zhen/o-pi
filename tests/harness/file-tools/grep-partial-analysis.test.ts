@@ -4,12 +4,14 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { formatCompactGrepResult } from "../../../src/harness/file-tools/grep/presenter.ts";
+import { useTestConfigs } from "../../helpers/lifecycle.ts";
 import { grepWorkspaceFiles } from "../../helpers/grep-tool.ts";
 import { createGrepTestContext, expectGrepSuccess } from "./grep-fixtures.ts";
 import { createManager, createProtocolServer, send, useTransportFixture } from "../lsp/transport/fixtures.ts";
 
-const context = createGrepTestContext();
-const transport = useTransportFixture();
+const configFile = useTestConfigs();
+const context = createGrepTestContext(configFile);
+const transport = useTransportFixture(configFile);
 const source = "export const Target = () => {\n  return true;\n};\n";
 const symbol = {
 	name: "Target", kind: 12,

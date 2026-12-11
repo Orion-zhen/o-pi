@@ -1,13 +1,12 @@
-import type { AgentSessionRuntime, resolveModelScopeWithDiagnostics } from "@earendil-works/pi-coding-agent";
+import type { GuiRuntime } from "./runtime.ts";
+import type { ResolvedScope } from "../../../harness/model-services/scope.ts";
 
-function scopePatterns(scope: AgentSessionRuntime["session"]["scopedModels"]): Map<string, string> {
+function scopePatterns(scope: GuiRuntime["session"]["scopedModels"]): Map<string, string> {
 	return new Map(scope.map(({ model, thinkingLevel }) => {
 		const id = `${model.provider}/${model.id}`;
 		return [id, `${id}${thinkingLevel === undefined ? "" : `:${thinkingLevel}`}`];
 	}));
 }
-
-type ResolvedScope = Awaited<ReturnType<typeof resolveModelScopeWithDiagnostics>>;
 
 function scopeEntries(scope: ResolvedScope): Map<string, string> {
 	const entries = scopePatterns(scope.scopedModels);
@@ -28,16 +27,16 @@ export class GuiModelScope {
 
 	get ids(): string[] { return [...this.selected.keys()]; }
 
-	private entries(runtime: AgentSessionRuntime): Map<string, string> {
+	private entries(runtime: GuiRuntime): Map<string, string> {
 		const resolved = scopePatterns(runtime.session.scopedModels);
 		return new Map([...this.selected].map(([id, pattern]) => [id, resolved.get(id) ?? pattern]));
 	}
 
-	patterns(runtime: AgentSessionRuntime): string[] {
+	patterns(runtime: GuiRuntime): string[] {
 		return [...this.entries(runtime).values()];
 	}
 
-	set(runtime: AgentSessionRuntime, ids: string[]): void {
+	set(runtime: GuiRuntime, ids: string[]): void {
 		const available = new Map(
 			runtime.services.modelRuntime.getAvailableSnapshot().map((model) => [`${model.provider}/${model.id}`, model]),
 		);
@@ -57,12 +56,12 @@ export class GuiModelScope {
 		this.selected = new Map(ids.map((id) => [id, saved.get(id) ?? id]));
 	}
 
-	hasDefaultChanges(runtime: AgentSessionRuntime): boolean {
+	hasDefaultChanges(runtime: GuiRuntime): boolean {
 		const current = this.patterns(runtime);
 		return current.length !== this.defaults.length || current.some((pattern, index) => pattern !== this.defaults[index]);
 	}
 
-	async persist(runtime: AgentSessionRuntime): Promise<void> {
+	async persist(runtime: GuiRuntime): Promise<void> {
 		const patterns = this.patterns(runtime);
 		runtime.services.settingsManager.setEnabledModels(patterns);
 		await flushModelSettings(runtime);
@@ -70,7 +69,7 @@ export class GuiModelScope {
 	}
 }
 
-export async function persistDefaultModel(runtime: AgentSessionRuntime): Promise<void> {
+export async function persistDefaultModel(runtime: GuiRuntime): Promise<void> {
 	const { model, thinkingLevel } = runtime.session;
 	if (!model) throw new Error("请先选择模型。");
 	const settings = runtime.services.settingsManager;
@@ -79,7 +78,7 @@ export async function persistDefaultModel(runtime: AgentSessionRuntime): Promise
 	await flushModelSettings(runtime);
 }
 
-async function flushModelSettings(runtime: AgentSessionRuntime): Promise<void> {
+async function flushModelSettings(runtime: GuiRuntime): Promise<void> {
 	const settings = runtime.services.settingsManager;
 	await settings.flush();
 	// SDK 把写入失败放入错误队列，flush 本身不会拒绝。

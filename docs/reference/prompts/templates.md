@@ -45,4 +45,4 @@ argument-hint: "<范围> [关注点]"
 /review src "并发安全"
 ```
 
-Pi 负责解析与展开，`src/harness/extensions/agents-prompts.ts` 负责补充 `.agents/prompts` 路径。
+GUI 会话用 `src/harness/project-resources/catalog.ts` 建立 Markdown 目录，用 `src/harness/prompt-resources/template.ts` 解析并展开模板。TUI 仍由 Pi 解析模板，通过 `src/harness/extensions/agents-prompts.ts` 补充 `.agents/prompts` 路径。

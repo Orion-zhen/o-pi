@@ -9,7 +9,6 @@ import { approvalText, approvalTarget, approvalEnvironment, approvalItemReason, 
 import type { ApprovalPresentationArgs } from "../../../harness/extensions/approval-gate.ts";
 import { DialogTiming } from "../../../harness/approval/runtime/ai-review.ts";
 import { SudoPassword, type DialogOwner } from "./sudo-password.ts";
-import { plainTheme } from "./theme.ts";
 
 const approvalLabels: Record<ApprovalChoice, string> = {
 	"Allow once": "允许一次", "Allow for session": "本会话允许", Deny: "拒绝", "Deny with instruction": "拒绝并说明",
@@ -199,7 +198,7 @@ export class GuiDialogs {
 			addAutocompleteProvider: unsupported,
 			setEditorComponent: unsupported,
 			getEditorComponent: () => undefined,
-			theme: plainTheme,
+			get theme() { return unsupported(); },
 			getAllThemes: () => [],
 			getTheme: () => undefined,
 			setTheme: () => ({ success: false, error: "GUI 不使用终端主题。" }),

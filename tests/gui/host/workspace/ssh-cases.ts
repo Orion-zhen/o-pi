@@ -131,6 +131,31 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
 	});
 
+	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 续聊从远端读取项目模板和技能，不扫描宿主会话目录", async () => {
+		const { host } = context();
+		const sshd = await startTestSshd();
+		try {
+			const { root } = sshd, agentDir = getAgentDir();
+			const state = await prepareRemoteSessionDir(agentDir, { protocol: "ssh", authority: "fixture", path: root });
+			for (const [dir, label] of [[root, "REMOTE"], [state, "HOST"]] as const) {
+				await mkdir(path.join(dir, ".pi/prompts"), { recursive: true });
+				await mkdir(path.join(dir, ".pi/skills", label.toLowerCase()), { recursive: true });
+				await writeFile(path.join(dir, ".pi/prompts/review.md"), `${label} $1`);
+				await writeFile(path.join(dir, ".pi/skills", label.toLowerCase(), "SKILL.md"), `---\nname: ${label.toLowerCase()}\ndescription: ${label} skill\n---\nbody`);
+			}
+			const settingsFile = path.join(agentDir, "settings.json");
+			const settings = JSON.parse(await readFile(settingsFile, "utf8"));
+			await writeFile(settingsFile, JSON.stringify({ ...settings, defaultProjectTrust: "always", defaultTools: [] }));
+			await dispatchCurrent(host, { action: "workspace", path: `ssh://fixture${root}` });
+			const commands = readSnapshot(host).commands.map(c => c.name);
+			expect(commands).toContain("skill:remote");
+			expect(commands).not.toContain("skill:host");
+			await dispatchCurrent(host, { action: "toolPreset", preset: "no-tools" });
+			await dispatchCurrent(host, prompt('/review "two words"'));
+			expect(readSnapshot(host).messages.findLast(m => m.role === "user")).toMatchObject({ content: [{ type: "text", text: "REMOTE two words" }] });
+		} finally { try { await host.host.dispose(); } finally { await sshd.dispose(); } }
+	});
+
 	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 保存到远端项目，新会话使用项目默认值，续聊保留分支选择", async () => {
 		const { host } = context();
 		const sshd = await startTestSshd();

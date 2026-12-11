@@ -20,7 +20,7 @@ const temp = useTempDir("opi-sdk-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let cwd: string;
 let agentDir: string;
-let runtime: AgentSessionRuntime | undefined;
+const runtimes: AgentSessionRuntime[] = [];
 let server: Awaited<ReturnType<typeof startModelServer>>;
 let reply: (request: ModelRequest) => ModelResponse;
 
@@ -76,17 +76,20 @@ beforeEach(async () => {
 	);
 });
 
+async function disposeRuntimes() {
+	while (runtimes.length) await runtimes.pop()?.dispose();
+}
+
 afterEach(async () => {
 	try {
-		await runtime?.dispose();
+		await disposeRuntimes();
 	} finally {
-		runtime = undefined;
 		await server.close();
 	}
 });
 
 async function createRuntime(noSkills = true) {
-	runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
+	const runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
 		const services = await createAgentSessionServices({
 			cwd,
 			agentDir,
@@ -108,6 +111,7 @@ async function createRuntime(noSkills = true) {
 			diagnostics: services.diagnostics,
 		};
 	}, { cwd, agentDir, sessionManager: SessionManager.inMemory(cwd) });
+	runtimes.push(runtime);
 	await runtime.session.bindExtensions({ mode: "print", onError: ({ error }) => { throw new Error(error); } });
 	return runtime;
 }
@@ -126,8 +130,7 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 		const host = await createRuntime();
 		await call(host, { tool: "read", args: { path: "@input.txt", extra: true } });
 		await call(host, { tool: "write", args: { path: "output.txt", content: "private-written-body" } });
-		await host.dispose();
-		runtime = undefined;
+		await disposeRuntimes();
 		const { records } = await readTelemetryDirectory(path.join(temp.path, ".pi", "telemetry", "runs"));
 		const calls = records.filter((record) => record.type === "call");
 		expect(calls.map((record) => record.tool)).toEqual(["read", "write"]);
@@ -140,24 +143,18 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 
 	it("同一组内置 factory 被两个 SDK 会话复用时，遥测与工具状态彼此独立", async () => {
 		const first = await createRuntime();
-		try {
-			const second = await createRuntime();
-			await call(first, { tool: "read", args: { path: "input.txt" } });
-			await call(second, { tool: "write", args: { path: "second.txt", content: "second" } });
-			await call(first, { tool: "edit", args: { path: "input.txt", edits: [{ old: "SDK fixture", new: "first" }] } });
-			await first.dispose();
-			await second.dispose();
-			runtime = undefined;
-			const { records } = await readTelemetryDirectory(path.join(temp.path, ".pi", "telemetry", "runs"));
-			const runs = records.filter((record) => record.type === "run");
-			expect(runs).toHaveLength(2);
-			const toolsByRun = runs.map((run) => records.filter((record) => record.type === "call" && record.run_id === run.run_id)
-				.map((record) => record.type === "call" ? record.tool : ""));
-			expect(toolsByRun).toEqual(expect.arrayContaining([["read", "edit"], ["write"]]));
-			expect(await readFile(path.join(cwd, "input.txt"), "utf8")).toBe("first\n");
-		} finally {
-			await first.dispose();
-		}
+		const second = await createRuntime();
+		await call(first, { tool: "read", args: { path: "input.txt" } });
+		await call(second, { tool: "write", args: { path: "second.txt", content: "second" } });
+		await call(first, { tool: "edit", args: { path: "input.txt", edits: [{ old: "SDK fixture", new: "first" }] } });
+		await disposeRuntimes();
+		const { records } = await readTelemetryDirectory(path.join(temp.path, ".pi", "telemetry", "runs"));
+		const runs = records.filter((record) => record.type === "run");
+		expect(runs).toHaveLength(2);
+		const toolsByRun = runs.map((run) => records.filter((record) => record.type === "call" && record.run_id === run.run_id)
+			.map((record) => record.type === "call" ? record.tool : ""));
+		expect(toolsByRun).toEqual(expect.arrayContaining([["read", "edit"], ["write"]]));
+		expect(await readFile(path.join(cwd, "input.txt"), "utf8")).toBe("first\n");
 	});
 
 	it.each([

@@ -1,6 +1,5 @@
-import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
-import { createLocalBashOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js";
-import { createLocalPowerShellOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/powershell.js";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../harness/runtime/shell-config.ts";
+import { createLocalBashOperations, createLocalPowerShellOperations } from "../harness/shell-tools/runtime/local-operations.ts";
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
 import type { Readable } from "node:stream";

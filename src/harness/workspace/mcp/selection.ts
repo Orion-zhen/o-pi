@@ -1,35 +1,32 @@
-import { type ExtensionAPI, type ExtensionContext, type ExtensionFactory, type McpServerConfig, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { getMcpToolExposure } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
-import { createModeMcpExtension } from "../../../harness/extensions/mcp.ts";
-import type { WorkspaceMcp } from "../../../harness/workspace/mcp.ts";
-import type { GuiToolSelectionItem } from "../../shared/config/mcp.ts";
+import type { ExtensionAPI, McpServerConfig, McpExposure, ToolDefinition, LoadedMcpConfig } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "../../session/manager.ts";
+import type { ToolSelectionItem } from "../../tool-defaults/types.ts";
+import type { McpCatalogTools } from "./tools.ts";
+import { getMcpToolExposure } from "./validate.ts";
 
+type SelectionItem = ToolSelectionItem & { mcp: true; mcpServer?: { name: string; tool: string; exposure: McpExposure } };
 const ENTRY = "gui-mcp-tools";
 const SERVERS_ENTRY = "gui-mcp-servers";
-type Choice = { definition: Pick<ToolDefinition, "name" | "description" | "exposure">; mcpServer: GuiToolSelectionItem["mcpServer"]; apply(): void };
+type Choice = { definition: Pick<ToolDefinition, "name" | "description" | "exposure">; mcpServer: SelectionItem["mcpServer"]; apply(): void };
 
 /** 只控制会话工具暴露，不管理 MCP 连接。 */
-export class GuiMcpTools {
+export class McpToolSelection {
 	private tools = new Map<string, Choice>();
 	private choices = new Map<string, boolean>();
 	private serverChoices = new Map<string, boolean>();
 	private configuredServers = new Map<string, McpServerConfig>();
 
-	constructor(private pi: ExtensionAPI, private changed: () => void, private readonly config: WorkspaceMcp["loadConfig"]) {}
-
-	async loadConfig(ctx: ExtensionContext) {
-		const loaded = await this.config(ctx);
+	constructor(private pi: McpCatalogTools & Pick<ExtensionAPI, "appendEntry">, private changed: () => void, loaded: LoadedMcpConfig) {
 		this.configuredServers = new Map(loaded.servers.map(({ name, config }) => [name, config]));
-		return loaded;
 	}
 
-	private serverInfo(tool: Pick<ToolDefinition, "label" | "namespace">): GuiToolSelectionItem["mcpServer"] {
+	private serverInfo(tool: Pick<ToolDefinition, "label" | "namespace">): SelectionItem["mcpServer"] {
 		if (!tool.namespace?.name.startsWith("mcp__")) return undefined;
 		// SDK 的 label 保留服务名和原始工具名，模型工具名可能被清洗或截短。
 		const separator = tool.label.indexOf("/");
 		const name = tool.label.slice(0, separator);
 		const originalName = tool.label.slice(separator + 1);
-		const config = this.configuredServers.get(name) ?? this.pi.getMcpServers().find((server) => server.name === name)?.config;
+		const config = this.configuredServers.get(name);
 		if (!config) throw new Error(`缺少 MCP 服务配置：${name}`);
 		return { name, tool: originalName, exposure: getMcpToolExposure(config, originalName) };
 	}
@@ -38,7 +35,7 @@ export class GuiMcpTools {
 		return !tool.mcpServer || this.serverChoices.get(tool.mcpServer.name) !== false;
 	}
 
-	readonly register: ExtensionAPI["registerTool"] = (definition) => {
+	readonly register: McpCatalogTools["registerTool"] = (definition) => {
 		const tool: Choice = {
 			definition, mcpServer: definition.exposure === "hidden" ? undefined : this.serverInfo(definition),
 			apply: () => {
@@ -55,7 +52,7 @@ export class GuiMcpTools {
 		this.changed();
 	};
 
-	list(activeTools: readonly string[]): GuiToolSelectionItem[] {
+	list(activeTools: readonly string[]): SelectionItem[] {
 		const active = new Set(activeTools);
 		return [...this.tools.values()].filter((tool) => tool.definition.exposure !== "hidden").map((tool) => {
 			const { name, description, exposure = "direct" } = tool.definition;
@@ -91,10 +88,10 @@ export class GuiMcpTools {
 		this.changed();
 	}
 
-	restore(ctx: ExtensionContext): void {
+	restore(manager: SessionManager): void {
 		this.choices.clear();
 		this.serverChoices.clear();
-		for (const entry of ctx.sessionManager.getBranch()) {
+		for (const entry of manager.getBranch()) {
 			if (entry.type !== "custom" || (entry.customType !== ENTRY && entry.customType !== SERVERS_ENTRY)) continue;
 			const data: unknown = entry.data;
 			if (typeof data !== "object" || data === null || Array.isArray(data)) continue;
@@ -106,27 +103,4 @@ export class GuiMcpTools {
 		for (const tool of this.tools.values()) tool.apply();
 		this.changed();
 	}
-}
-
-export function createGuiMcpExtension({ bind, changed, showConfig, openUrl, mcp }: {
-	mcp: WorkspaceMcp;
-	bind: (tools: GuiMcpTools | null) => void; changed: () => void; showConfig: () => void; openUrl: (url: string) => void;
-}): ExtensionFactory {
-	return (pi) => {
-		const tools = new GuiMcpTools(pi, changed, mcp.loadConfig);
-		bind(tools);
-		pi.on("session_shutdown", () => bind(null));
-		pi.on("session_start", (_event, ctx) => tools.restore(ctx));
-		pi.on("session_tree", (_event, ctx) => tools.restore(ctx));
-		return createModeMcpExtension({ ...mcp, openUrl, loadConfig: (ctx) => tools.loadConfig(ctx) })({
-			...pi,
-			registerTool: tools.register,
-			registerCommand(name, command) {
-				pi.registerCommand(name, name === "mcp" ? {
-					...command,
-					handler: async (args, ctx) => { if (args.trim()) await command.handler(args, ctx); else showConfig(); },
-				} : command);
-			},
-		});
-	};
 }

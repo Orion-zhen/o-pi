@@ -19,7 +19,7 @@ beforeEach(() => {
 	setTestHome(temp.path);
 	git.mockReset();
 	notify.mockClear();
-	service = new TelemetryService({ getThinkingLevel: () => "off" }, git);
+	service = new TelemetryService(git);
 	service.registerTool("write", writeTelemetry);
 });
 afterEach(() => service.onSessionShutdown());
@@ -107,7 +107,7 @@ describe("遥测收集与写盘", () => {
 		const args = { code: `await tools.write(${JSON.stringify(input)})` };
 		for (const [index, model] of ["fast", "precise"].entries()) {
 			const parent = { toolCallId: model, toolName: "codemode" };
-			service.onTurnStart({ type: "turn_start", turnIndex: index, timestamp: index }, { model: { provider: "router", id: "auto" } });
+			service.onTurnStart({ type: "turn_start", turnIndex: index, timestamp: index }, { thinking: "off", model: { provider: "router", id: "auto" } });
 			service.onMessageEnd({ type: "message_end", message: {
 				...assistant([{ type: "toolCall", id: model, name: "codemode", arguments: args }]), provider: "physical", model,
 			} });

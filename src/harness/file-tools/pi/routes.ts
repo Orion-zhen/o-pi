@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "../../session/manager.ts";
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import type { FilesystemMount, FilesystemPathAccess } from "../../filesystem/contracts/access.ts";
 import { parseSkillPath } from "../../skill-context/resources.ts";
@@ -9,6 +9,13 @@ import type { ObservationEntry } from "../runtime/observation-store.ts";
 import { fail, isFailed, type ToolOutcome } from "../shared/result.ts";
 import type { FileCall, FileOutcome } from "./calls.ts";
 import type { FileMutation } from "./local-tools.ts";
+
+export interface FileContext {
+	cwd: string;
+	isProjectTrusted(): boolean;
+	sessionManager: Pick<SessionManager, "getBranch" | "getSessionId">;
+	signal?: AbortSignal | undefined;
+}
 
 export interface FileEndpoint {
 	execute<C extends FileCall>(call: C, options: FileToolsHostOpenOptions & { pathAccess: FilesystemPathAccess }, mutation?: FileMutation): Promise<FileOutcome<C>>;
@@ -46,7 +53,7 @@ export class FileRoutes {
 		if (remoteWorkspace === this.projectId && isTrusted()) return this.workspace;
 	}
 
-	private pathResolver(ctx: ExtensionContext) {
+	private pathResolver(ctx: FileContext) {
 		let loads: Map<string, SkillLoadEntry> | undefined;
 		return (path: string): ToolOutcome<Route> => {
 			if (!path.startsWith("skill://")) return { site: this.workspace };
@@ -60,7 +67,7 @@ export class FileRoutes {
 		};
 	}
 
-	inspect(ctx: ExtensionContext, input: { path: string }) {
+	inspect(ctx: FileContext, input: { path: string }) {
 		const { path } = input;
 		const route = this.pathResolver(ctx)(path);
 		if (isFailed(route)) return route;
@@ -68,7 +75,7 @@ export class FileRoutes {
 		return { site, cwd, key, approve: () => this.approved.set(input, { path, cwd, key }) };
 	}
 
-	resolveCall(ctx: ExtensionContext, [tool, input]: FileCall) {
+	resolveCall(ctx: FileContext, [tool, input]: FileCall) {
 		const paths = typeof input.path === "string" ? [input.path] : input.path ?? [];
 		const approved = this.approved.get(input);
 		if (approved && approved.path !== input.path) return fail("ACCESS_DENIED", "File path changed after approval.", { path: approved.path });

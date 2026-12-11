@@ -11,7 +11,8 @@ import { recordModelUsage } from "../stats/background-usage.ts";
 import { SubagentSession } from "../subagent/execution-lifecycle.ts";
 import { createRunId, executeSubagent } from "../subagent/executor.ts";
 import { subagentTelemetry } from "../subagent/telemetry.ts";
-import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
+import type { GateContext } from "../runtime/session/tool-context.ts";
+import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "./register-tool.ts";
 
 const subagentParams = Type.Object(
 	{
@@ -43,47 +44,49 @@ export function createSubagentExtension(
 			});
 			return;
 		}
-		const registerTool = createToolRegistrar(pi, telemetry);
-		let session = new SubagentSession();
-		pi.on("session_shutdown", () => {
-			session.close();
-			session = new SubagentSession();
-		});
-
-		registerTool<typeof subagentParams, SubagentDetails>({
-			tool: {
-				name: "subagent",
-				exposure: "model-only",
-				defaultActive: false,
-				label: "subagent",
-				description: "Delegate one task to a subagent with clean context.",
-				promptSnippet: "delegate a bounded task",
-				parameters: subagentParams,
-				execute(toolCallId, task, signal, onProgress, ctx) {
-					const owner = session;
-					const runId = createRunId();
-					return executeSubagent(task, {
-						session, workspace: workspace(ctx), currentModel: ctx.model, currentThinkingLevel: pi.getThinkingLevel(),
-						codexSpeed: task.profile === undefined ? getCodexSpeed(ctx.model?.provider, ctx.sessionManager.getBranch()) : null,
-						availableTools: new Set(task.profile === undefined ? pi.getActiveTools() : pi.getAllTools().map(tool => tool.name)),
-						signal, ...(onProgress && { onProgress }), ...(observeRun && { observeRun }),
-						onUsage: (message, agent) => {
-							if (session === owner) recordModelUsage(pi, "subagent", message, agent);
-						},
-						...(ctx.hasUI && {
-							askApproval: (prompt, signal) => showGatePrompt(pi, ctx, approvalPresenter, { ...prompt, id: `${runId}:${prompt.id}` }, toolCallId, signal),
-						}),
-					}, runId);
-				},
-			},
-			repair: { shape: "task" },
-			telemetry: subagentTelemetry,
-		});
-		pi.registerCommand("agents", {
-			description: "List available subagents",
-			handler: async (_args, ctx) => {
-				ctx.ui.notify(await queryAgentsSummary(pi, ctx.model), "info");
-			},
-		});
+		const bound = bindSubagent(tool => pi.registerTool(tool), pi, workspace, telemetry, observeRun, approvalPresenter);
+		pi.registerCommand("agents", bound.command);
+		pi.on("session_shutdown", bound.close);
 	};
+}
+
+export function bindSubagent(add: AddWorkspaceTool, pi: Pick<ExtensionAPI, "getActiveTools" | "getAllTools" | "appendUsage" | "events" | "getThinkingLevel">, workspace: HarnessWorkspace["agentWorkspace"], telemetry?: ToolTelemetrySink, observeRun?: ObserveSubagent, approvalPresenter?: ApprovalPresenter) {
+	const registerTool = workspaceRegistrar(add, telemetry);
+	let session = new SubagentSession();
+	registerTool<typeof subagentParams, SubagentDetails>({
+		tool: {
+			name: "subagent",
+			exposure: "model-only",
+			defaultActive: false,
+			label: "subagent",
+			description: "Delegate one task to a subagent with clean context.",
+			promptSnippet: "delegate a bounded task",
+			parameters: subagentParams,
+			execute(toolCallId, task, signal, onProgress, ctx) {
+				const owner = session;
+				const runId = createRunId();
+				return executeSubagent(task, {
+					session, workspace: workspace(ctx), currentModel: ctx.model, currentThinkingLevel: pi.getThinkingLevel(),
+					codexSpeed: task.profile === undefined ? getCodexSpeed(ctx.model?.provider, ctx.sessionManager.getBranch()) : null,
+					availableTools: new Set(task.profile === undefined ? pi.getActiveTools() : pi.getAllTools().map(tool => tool.name)),
+					signal, ...(onProgress && { onProgress }), ...(observeRun && { observeRun }),
+					onUsage: (message, agent) => {
+						if (session === owner) recordModelUsage(pi, "subagent", message, agent);
+					},
+					...(ctx.hasUI && {
+						askApproval: (prompt, signal) => showGatePrompt(pi, ctx, approvalPresenter, { ...prompt, id: `${runId}:${prompt.id}` }, toolCallId, signal),
+					}),
+				}, runId);
+			},
+		},
+		repair: { shape: "task" },
+		telemetry: subagentTelemetry,
+	});
+	return { close() { session.close(); session = new SubagentSession(); }, command: {
+		name: "agents",
+		description: "List available subagents",
+		handler: async (_args: string, ctx: GateContext) => {
+			ctx.ui.notify(await queryAgentsSummary(pi, ctx.model), "info");
+		},
+	} };
 }

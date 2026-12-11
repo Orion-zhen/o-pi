@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { useTestConfigs } from "../../helpers/lifecycle.ts";
 import { invokeFile } from "../../helpers/file-invocation.ts";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
 import { isReadFileSuccess } from "../../../src/harness/file-tools/read/guards.ts";
@@ -13,8 +14,9 @@ import { lspOperations } from "../../helpers/lsp.ts";
 import { createGrepTestContext, expectGrepSuccess } from "./grep-fixtures.ts";
 import { createManager, createProtocolServer, send, useTransportFixture } from "../lsp/transport/fixtures.ts";
 
-const context = createGrepTestContext();
-const transport = useTransportFixture();
+const configFile = useTestConfigs();
+const context = createGrepTestContext(configFile);
+const transport = useTransportFixture(configFile);
 let host: LocalFileTools;
 afterEach(() => host?.dispose());
 

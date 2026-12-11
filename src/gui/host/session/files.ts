@@ -4,20 +4,17 @@ import { parseSessionEntries } from "../../../harness/session/jsonl.ts";
 import { serializeSessionBranch } from "../../../harness/session/export.ts";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { createWorkspaceManager, isRemoteHistoryDir, storedWorkspace, type WorkspaceLocation } from "../workspace/location.ts";
+import { createWorkspaceManager, isRemoteHistoryDir, storedWorkspace, type WorkspaceLocation } from "../../../harness/runtime/workspace.ts";
 import { exportDirectoryPrefix } from "../../../harness/storage/paths.ts";
 import { retainStoragePath } from "../../../harness/storage/active.ts";
 import { replaceConfigFile } from "../../../harness/config/file.ts";
-import {
-	DEFAULT_COMPACTION_SETTINGS,
-	type CompactionSettings,
-	type SettingsManager,
-	type AgentSession,
-} from "@earendil-works/pi-coding-agent";
+import type { CompactionSettings } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_COMPACTION_SETTINGS, type WorkspaceSettings } from "../../../harness/runtime/settings.ts";
+import type { WorkspaceSession } from "../../../harness/runtime/session/workspace-session.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 
 export async function exportSession(
-	session: AgentSession,
+	session: Pick<WorkspaceSession, "sessionManager" | "sessionId" | "exportToHtml">,
 	format: "jsonl" | "html",
 	emit: (event: GuiEvent) => void,
 ): Promise<void> {
@@ -80,7 +77,7 @@ export async function saveSettingsFile(original: string, content: string): Promi
 	await replaceConfigFile(path.join(getAgentDir(), "settings.json"), original, content);
 }
 
-export async function saveCompactionTokens(manager: SettingsManager, { reserveTokens, keepRecentTokens }: Pick<typeof DEFAULT_COMPACTION_SETTINGS, "reserveTokens" | "keepRecentTokens">): Promise<void> {
+export async function saveCompactionTokens(manager: Pick<WorkspaceSettings, "getGlobalSettings" | "reload">, { reserveTokens, keepRecentTokens }: Pick<typeof DEFAULT_COMPACTION_SETTINGS, "reserveTokens" | "keepRecentTokens">): Promise<void> {
 	const current = { ...DEFAULT_COMPACTION_SETTINGS, ...manager.getGlobalSettings().compaction };
 	if (reserveTokens === current.reserveTokens && keepRecentTokens === current.keepRecentTokens) return;
 	const original = await readSettingsFile();

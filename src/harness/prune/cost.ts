@@ -1,7 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getSystemMessageText, normalizeContext, resolveTranscript, type Api, type AssistantMessage, type Message, type Model, type UserMessage } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
-import { calculateContextTokens, convertToLlm } from "@earendil-works/pi-coding-agent";
+import { calculateContextTokens } from "../runtime/session/context-budget.ts";
+import { convertToLlm } from "../session/convert.ts";
 import { countTextTokensSync, ESTIMATED_IMAGE_TOKENS, type TokenCounterScope } from "../token-counter/count.ts";
 
 export interface PruneCostPreview {

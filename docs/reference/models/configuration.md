@@ -25,7 +25,7 @@ provider 使用 Pi 原生 `baseUrl`、`api`、`apiKey`、`headers`、`compat`、
 
 `models` 添加或替换同名的 SDK 模型。同一服务的 `models` 内不能重复定义同一个 ID。`modelOverrides` 可以覆盖同名模型的设置，但不能更改 `api` 或 `baseUrl`。这两个字段应写在服务或 `models` 定义中。SDK 先确定有效思考等级，再合并模型、等级和单次请求的采样参数。
 
-对于配置文件中的服务，Chat Completions 和 Responses 仅在模型定义或覆盖显式设置 `maxTokens` 时发送输出上限。未设置时由服务端决定。独立标题和压缩请求继续使用各自预算。
+对于配置文件中的服务，Chat Completions 和 Responses 普通聊天仅在模型定义或覆盖显式设置 `maxTokens` 时发送输出上限。未设置时由服务端决定。GUI 和原生会话的缓存保温使用 `pi-ai` 适配器为保温请求生成的最小输出上限，不沿用普通聊天预算。如果 `dropParams` 明确删除适配器使用的上限字段，则不发送保温请求。独立标题和压缩请求继续使用各自预算。
 
 图片进入历史时由 SDK 按 `inputLimits.images` 处理，切换模型保留已有历史。
 

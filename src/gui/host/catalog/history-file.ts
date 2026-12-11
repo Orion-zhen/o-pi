@@ -1,6 +1,6 @@
 import path from "node:path";
 import { lstat, realpath } from "node:fs/promises";
-import { historyRoot } from "../workspace/location.ts";
+import { historyRoot } from "../../../harness/runtime/workspace.ts";
 import { readSessionPaths } from "./session-index.ts";
 
 /** 历史修改仅接受共享目录中的普通文件，返回身份信息供并发修改检查。 */

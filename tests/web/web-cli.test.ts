@@ -17,9 +17,9 @@ describe("opi-web 命令行", () => {
 
 	it("解析显式配置和 TLS 文件", () => {
 		expect(parseWebArgs([
-		"--host", "127.0.0.1", "--port=443", "--cwd", "/tmp/project with spaces",
+		"--host", "127.0.0.1", "--port=443", "--agent-dir", "/tmp/agent dir", "--cwd", "/tmp/project with spaces",
 		"--cert", "cert.pem", "--key", "key.pem",
-	])).toEqual({ host: "127.0.0.1", port: 443, cwd: "/tmp/project with spaces", cert: "cert.pem", key: "key.pem" });
+	])).toEqual({ host: "127.0.0.1", port: 443, agentDir: "/tmp/agent dir", cwd: "/tmp/project with spaces", cert: "cert.pem", key: "key.pem" });
 	});
 
 	it.each(["0", "65535"])("接受边界端口 %s 和 -p", (port) => {
@@ -50,7 +50,7 @@ describe("opi-web 命令行", () => {
 	});
 
 	it.each([
-		["--unknown"], ["--port"], ["project"], ["--cert", "cert.pem"],
+		["--unknown"], ["--port"], ["--agent-dir="], ["project"], ["--cert", "cert.pem"],
 		["--key", "key.pem"], ["--cert=", "--key=key.pem"],
 	])("拒绝无效参数 %j", (...args) => {
 		const result = runCli(args);

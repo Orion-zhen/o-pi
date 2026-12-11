@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../session/types.ts";
 import { isCodexSpeed, type CodexSpeed } from "./types.ts";
 
 export const CODEX_SPEED_ENTRY = "codex-speed";
@@ -29,4 +29,17 @@ export function setCodexSpeed(
 	if (current === speed) return false;
 	appendEntry(CODEX_SPEED_ENTRY, speed);
 	return true;
+}
+
+export function speedPayload(source: unknown, provider: string | undefined, branch: readonly SessionEntry[]) {
+	const speed = getCodexSpeed(provider, branch);
+	if (speed === null) return;
+	if (typeof source !== "object" || source === null || Array.isArray(source)) {
+		throw new Error("Invalid OpenAI request payload.");
+	}
+	const payload: Record<string, unknown> = { ...source };
+	// Codex 省略档位表示普通速度，API 显式覆盖项目的默认档位。
+	if (speed === "normal" && provider === "openai-codex") delete payload.service_tier;
+	else payload.service_tier = speed === "normal" ? "default" : speed === "fast" ? "priority" : "ultrafast";
+	return payload;
 }

@@ -1,9 +1,9 @@
 import { createInitialSystemMessage, toToolDeclaration } from "@earendil-works/pi-ai";
-import {
-	type SessionEntry,
-	type ExtensionAPI,
-	type ExtensionCommandContext,
-	type ExtensionContext,
+import type {
+	SessionEntry,
+	ExtensionAPI,
+	ExtensionCommandContext,
+	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
 import { formatPruneOutcome, type PruneNotice } from "../prune/presentation/outcome.ts";
@@ -29,7 +29,6 @@ export type PruneTuiLoader = () => Promise<PruneTuiModule>;
 
 export function createPruneExtension(loadTui?: PruneTuiLoader): (pi: PruneApi) => void {
 	return function pruneExtension(pi: PruneApi): void {
-		const service = new PruneService();
 		let tuiModule: PruneTuiModule | undefined;
 		let tuiLoad: Promise<PruneTuiModule> | undefined;
 		const activateTui = async (ctx: Pick<ExtensionContext, "mode" | "sessionManager">): Promise<void> => {
@@ -55,32 +54,40 @@ export function createPruneExtension(loadTui?: PruneTuiLoader): (pi: PruneApi) =
 			return { messages };
 		});
 
-		pi.registerCommand(COMMAND_NAME, {
-			description: COMMAND_DESCRIPTION,
-			getArgumentCompletions: (argumentPrefix) => {
-				const prefix = argumentPrefix.trim().toLowerCase();
-				const completions = COMMAND_OPERATIONS.filter((operation) => operation.startsWith(prefix)).map((operation) => ({
-					label: operation,
-					value: operation,
-				}));
-				return completions.length > 0 ? completions : null;
-			},
-			async handler(args, ctx) {
-				const operation = parseOperation(args);
-				if (operation === undefined) {
-					ctx.ui.notify("usage: /prune [force|restore]", "error");
-					return;
-				}
-				let notice: PruneNotice;
-				try {
-					notice = formatPruneOutcome(await service.execute({ operation, model: ctx.model, port: createServicePort(pi, ctx) }));
-				} catch (error) {
-					notice = { message: `Prune failed: ${error instanceof Error ? error.message : String(error)}`, type: "error" };
-				}
-				ctx.ui.notify(notice.message, notice.type);
-				if (ctx.mode === "tui") tuiModule?.syncPruneTuiState(ctx.sessionManager.getBranch());
-			},
-		});
+		registerPruneCommand(pi, ctx => { if (ctx.mode === "tui") tuiModule?.syncPruneTuiState(ctx.sessionManager.getBranch()); });
+	};
+}
+
+export function registerPruneCommand(pi: Omit<PruneApi, "on" | "registerEntryRenderer">, changed?: (ctx: ExtensionCommandContext) => void) {
+	const command = pruneCommand(pi);
+	pi.registerCommand(COMMAND_NAME, { ...command, async handler(args, ctx) { await command.handler(args, ctx); changed?.(ctx); } });
+}
+
+type PruneContext = Pick<ExtensionCommandContext, "ui" | "waitForIdle" | "sessionManager" | "getSystemPrompt" | "model">;
+export function pruneCommand(pi: Pick<PruneApi, "appendEntry" | "getActiveTools" | "getAllTools">) {
+	const service = new PruneService();
+	return {
+		name: COMMAND_NAME,
+		description: COMMAND_DESCRIPTION,
+		getArgumentCompletions: (argumentPrefix: string) => {
+			const prefix = argumentPrefix.trim().toLowerCase();
+			const completions = COMMAND_OPERATIONS.filter(operation => operation.startsWith(prefix)).map(value => ({ label: value, value }));
+			return completions.length > 0 ? completions : null;
+		},
+		async handler(args: string, ctx: PruneContext) {
+			const operation = parseOperation(args);
+			if (operation === undefined) {
+				ctx.ui.notify("usage: /prune [force|restore]", "error");
+				return;
+			}
+			let notice: PruneNotice;
+			try {
+				notice = formatPruneOutcome(await service.execute({ operation, model: ctx.model, port: createServicePort(pi, ctx) }));
+			} catch (error) {
+				notice = { message: `Prune failed: ${error instanceof Error ? error.message : String(error)}`, type: "error" };
+			}
+			ctx.ui.notify(notice.message, notice.type);
+		},
 	};
 }
 
@@ -91,7 +98,7 @@ function parseOperation(args: string): PruneOperation | undefined {
 	return undefined;
 }
 
-function createServicePort(pi: PruneApi, ctx: ExtensionCommandContext): PruneServicePort {
+function createServicePort(pi: Pick<PruneApi, "appendEntry" | "getActiveTools" | "getAllTools">, ctx: PruneContext): PruneServicePort {
 	return {
 		waitForIdle: () => ctx.waitForIdle(),
 		getMessages: () => ctx.sessionManager.buildSessionProjection().messages,

@@ -1,11 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { registerSkillCommands } from "../skill-context/commands.ts";
+import { registerSkillStatus, registerSkillInput } from "../skill-context/commands.ts";
 import { executeSkillLoad, findSkill, SkillLoadError } from "../skill-context/executor.ts";
 import { indexedSkills, selectSkills } from "../skill-context/loader.ts";
 import type { IndexedSkill, ProjectSkillIndex, SkillLoadDetails, SkillToolErrorDetails } from "../skill-context/types.ts";
 import type { ToolTelemetry } from "../telemetry/types.ts";
-import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
+import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "./register-tool.ts";
 
 const skillParameters = Type.Object(
 	{
@@ -21,13 +21,15 @@ type SkillToolDetails = SkillLoadDetails | SkillToolErrorDetails;
 
 /** 注册模型与手动技能披露，并维护分支内的资源权限。 */
 export default function skillContextExtension(pi: ExtensionAPI, telemetry?: ToolTelemetrySink, project?: ProjectSkillIndex): void {
-	const registerTool = createToolRegistrar(pi, telemetry);
-	registerSkillCommands(pi, project);
+	registerSkillInput(pi, project);
 	let modelSkills: IndexedSkill[] = [];
-	pi.on("before_agent_start", (event) => {
-		modelSkills = indexedSkills(event.systemPromptOptions.skills);
-	});
+	pi.on("before_agent_start", event => { modelSkills = indexedSkills(event.systemPromptOptions.skills); });
+	registerSkillStatus(pi);
+	bindSkillTool(tool => pi.registerTool(tool), (type, data) => pi.appendEntry(type, data), telemetry, project, () => modelSkills);
+}
 
+export function bindSkillTool(add: AddWorkspaceTool, appendEntry: ExtensionAPI["appendEntry"], telemetry: ToolTelemetrySink | undefined, project: ProjectSkillIndex | undefined, skills: () => IndexedSkill[]) {
+	const registerTool = workspaceRegistrar(add, telemetry);
 	registerTool({
 		tool: {
 			name: "skill",
@@ -44,9 +46,9 @@ export default function skillContextExtension(pi: ExtensionAPI, telemetry?: Tool
 							`Use a filesystem tool with path "${params.name}" instead.`,
 						);
 					}
-					const skills = selectSkills(modelSkills, ctx, project);
-					const result = await executeSkillLoad(pi, ctx.sessionManager, {
-						loadedBy: "agent", toolCallId, candidate: findSkill(skills, params.name),
+					const candidates = selectSkills(skills(), ctx, project);
+					const result = await executeSkillLoad({ appendEntry }, ctx.sessionManager, {
+						loadedBy: "agent", toolCallId, candidate: findSkill(candidates, params.name),
 					});
 					return { content: [{ type: "text", text: result.content }], details: result.details };
 				} catch (error) {

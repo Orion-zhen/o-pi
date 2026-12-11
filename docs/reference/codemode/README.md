@@ -1,6 +1,6 @@
 # Codemode
 
-Codemode 使用 Pi 的脚本执行与工具发现能力。TUI、Web、Desktop 和无界面入口共用扩展，默认关闭，开启后固定使用 only 模式。
+TUI、Web、Desktop 和无界面入口共用脚本工具声明和目录生成逻辑。GUI 会话直接装配工具，TUI 和无界面 CLI 仍通过扩展接入。Codemode 默认关闭，开启后固定使用 `only` 模式。脚本接口见[脚本参考](scripts.md)。
 
 ## 启用
 
@@ -22,7 +22,7 @@ Codemode 使用 Pi 的脚本执行与工具发现能力。TUI、Web、Desktop �
 
 脚本中用 `return await api("工具名或命名空间")` 查询签名，用 `return await api({ query: "关键词" })` 搜索。这两种查询都不会改变工具选择。
 
-SDK 在系统提示词的 `codemode` 段列出工具和命名空间。`codemode.inlineBudget` 默认是 `0`。only 模式把原本直接提供的工具移入目录时，始终保留签名和使用规则，不受这项预算限制。生成目录后才就绪的直接工具可在本轮直接调用。
+每次开始请求时，会话在系统指令的 `codemode` 段列出工具和命名空间。`codemode.inlineBudget` 默认是 `0`。only 模式把原本直接提供的工具移入目录时，始终保留签名和使用规则，不受这项预算限制。生成目录后才就绪的直接工具可在本轮直接调用。
 
 原生 `models` API 支持分类和图片生成。`models.generateImages(model, context, { aspectRatio, size })` 可指定宽高比和分辨率，支持的值取决于模型。检查 `stopReason` 后用 `image()` 展示返回的图片。
 
@@ -52,7 +52,7 @@ MCP 的 `codemode` 和 `deferred` 暴露方式不自动切换会话模式。普�
 
 ## 执行与展示
 
-嵌套调用经过 SDK 参数校验、审批、执行和结果钩子。QuickJS 限制脚本环境，宿主工具继续使用进程的文件、网络与执行权限。`models.*` 使用模型运行时，不经过工具审批。
+嵌套调用与直接调用经过同一套参数校验、审批和结果处理。QuickJS 限制脚本环境，宿主工具继续使用进程的文件、网络与执行权限。`models.*` 使用模型运行时，不经过工具审批。
 
 GUI 按父子关系展示调用，保留手动展开状态。已完成子调用从 SDK nestedCalls 恢复，成功写入的 diff 另存界面专用会话条目。
 

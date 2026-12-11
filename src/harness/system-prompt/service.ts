@@ -1,5 +1,6 @@
 import { hostSite, type WorkspaceSite } from "../workspace/site.ts";
-import { parseFrontmatter, type NormalizedBuildSystemPromptOptions as PromptOptions, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { parseFrontmatter } from "../project-resources/frontmatter.ts";
+import type { NormalizedBuildSystemPromptOptions as PromptOptions } from "./options.ts";
 import { subagentChildMode } from "../subagent/constants.ts";
 import { discoverAgents } from "../subagent/agents.ts";
 import type { ProjectSkillIndex } from "../skill-context/types.ts";
@@ -12,7 +13,7 @@ export interface PromptWorkspace {
 	prepare(options: PromptOptions, ctx: PromptContext): Promise<void>;
 }
 
-type PromptContext = Pick<ExtensionContext, "cwd" | "isProjectTrusted">;
+type PromptContext = { cwd: string; isProjectTrusted(): boolean };
 
 export function workspacePrompt(site: WorkspaceSite, resources: {
 	accepts?(ctx: PromptContext): boolean;

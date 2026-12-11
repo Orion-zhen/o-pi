@@ -1,8 +1,9 @@
-import type { AgentSession, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { workspaceShells } from "../shell-tools/runtime/platform.ts";
 import { canDeclareTool, needsToolSearch } from "../tool-loadout/search.ts";
 import { toolEntries } from "./settings.ts";
-import { resolveToolDefaults, userDefaultBase, type ToolDefaults } from "./source.ts";
+import { resolveToolDefaults } from "./selection.ts";
+import { userDefaultBase, type ToolDefaults, type ToolDefinitionLookup } from "./source.ts";
 import { isEditableTool, type ToolSelectionItem } from "./types.ts";
 
 function allowedSelection(names: readonly string[], editable: readonly ToolSelectionItem[]): Set<string> {
@@ -58,13 +59,13 @@ export class ToolSelectionController {
 		this.commit(current, next);
 	}
 
-	defaultChanges(editable: readonly ToolSelectionItem[], session: AgentSession, userDefaults: string[] | undefined): boolean | null {
+	defaultChanges(editable: readonly ToolSelectionItem[], definition: ToolDefinitionLookup, userDefaults: string[] | undefined): boolean | null {
 		if (!this.defaults?.save) return null;
 		if (this.defaults.scope === "project") {
 			const expected = new Set(resolveToolDefaults(this.defaults.base, this.defaults.entries));
 			return editable.some(tool => tool.enabled !== expected.has(tool.name));
 		}
-		const expected = new Set(resolveToolDefaults(userDefaultBase(session, editable), toolEntries(userDefaults)));
+		const expected = new Set(resolveToolDefaults(userDefaultBase(definition, editable), toolEntries(userDefaults)));
 		expected.delete("tool_search");
 		const current = editable.filter(tool => tool.enabled);
 		return current.length !== expected.size || current.some(tool => !expected.has(tool.name));

@@ -95,7 +95,7 @@ export function autoTitleTests(context: () => {
 				if (!dialog) throw new Error("缺少项目信任确认");
 				await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: "仅本次信任" });
 				await Promise.all([opening, pending]);
-				expect(await readFile(marker, "utf8")).toBe("executed");
+				await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 				expect(answer).toHaveBeenCalledTimes(1);
 				expect(SessionManager.open(file).getSessionName()).toBe("确认后的标题");
 				expect(readSnapshot(host)).toMatchObject({ name: "确认后的标题", titleGeneration: "complete" });

@@ -1,5 +1,5 @@
 import { readDialogs, readSnapshot } from "../read-snapshot.ts";
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/manager.ts";
@@ -96,15 +96,13 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			expect(await readFile(second, "utf8")).toContain("TUI 修改名称");
 		});
 
-		it("扩展取消当前会话切换时不删除该会话", async () => {
+		it("删除前复核失败时保留当前会话和文件", async () => {
 			const { host, cwd, agentDir, events } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
 			await host.dispatch({ action: "openSession", path: file }, null);
-			await mkdir(path.join(agentDir, "extensions"), { recursive: true });
-			await writeFile(path.join(agentDir, "extensions", "keep-session.ts"),
-				`export default function (pi) { pi.on("session_before_switch", () => ({ cancel: true })); }`);
-			await dispatchCurrent(host, { action: "reload" });
-			await host.dispatch({ action: "deleteSession", path: file }, null);
+			const selected = host.selected;
+			if (!selected) throw new Error("缺少当前会话");
+			await expect(host.host.remove([file], async () => { throw new Error("取消删除"); })).rejects.toThrow("取消删除");
 			expect(host.selected?.file).toBe(file);
 			expect(events.filter((event) => event.type === "sessionsDeleted")).toEqual([]);
 			expect(await readFile(file, "utf8")).toContain("历史回复");
@@ -114,12 +112,9 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const { host, cwd, agentDir, events } = context();
 			const first = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
 			const second = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			await mkdir(path.join(agentDir, "extensions"), { recursive: true });
-			await writeFile(path.join(agentDir, "extensions", "move-on-close.ts"),
-				`import { renameSync } from 'node:fs'; export default function(pi) { pi.on('session_shutdown', (_event, ctx) => { if (ctx.sessionManager.getSessionFile() === ${JSON.stringify(first)}) renameSync(${JSON.stringify(second)}, ${JSON.stringify(`${second}.moved`)}); }); }`);
 			await host.dispatch({ action: "openSession", path: first }, null);
 			const id = readSnapshot(host).sessionId;
-			await expect(host.host.remove([first, second])).rejects.toMatchObject({ code: "ENOENT" });
+			await expect(host.host.remove([first, second], () => rename(second, `${second}.moved`))).rejects.toMatchObject({ code: "ENOENT" });
 			expect(events.filter((event) => event.type === "sessionsDeleted")).toEqual([{ type: "sessionsDeleted", ids: [id], paths: [first] }]);
 			expect(host.host.sessions.has(id)).toBe(false);
 			expect(readSnapshot(host).sessionId).not.toBe(id);

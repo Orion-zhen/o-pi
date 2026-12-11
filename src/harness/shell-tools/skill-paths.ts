@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ToolContext } from "../runtime/session/tool-context.ts";
 import { loadedSkillsByName } from "../skill-context/state.ts";
 import { invalidSkillPath, resolveShellSkillResource, type ShellSkillSite, type SkillResourceError } from "./skill-resource.ts";
 import { containsDynamicShellNode, decodeShellWord } from "../syntax-tree/bash.ts";
@@ -12,7 +12,7 @@ interface SkillWord { start: number; end: number; locator: string; usage?: "invo
 /** 按各自语法选择完整参数，两种 Shell 共用本次调用的技能授权和路径替换流程。 */
 export async function resolveShellSkillPaths(
 	shell: ShellName, { command, workdir }: { command: string; workdir?: string },
-	ctx: Pick<ExtensionContext, "sessionManager" | "isProjectTrusted">, site: ShellSkillSite, signal?: AbortSignal,
+	ctx: Pick<ToolContext, "sessionManager" | "isProjectTrusted">, site: ShellSkillSite, signal?: AbortSignal,
 ): Promise<{ kind: "resolved"; command: string; workdir: string | undefined } | SkillResourceError> {
 	const rewrite = command.includes("skill://");
 	if (!rewrite && !workdir?.startsWith("skill://")) return { kind: "resolved", command, workdir };

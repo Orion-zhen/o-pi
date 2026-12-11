@@ -1,10 +1,9 @@
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { AuthType } from "@earendil-works/pi-ai";
+import type { AuthType, Models } from "@earendil-works/pi-ai";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 
 export async function runLogin(
-	models: Pick<ModelRuntime, "login">,
+	models: Pick<Models, "login">,
 	provider: string,
 	type: AuthType,
 	dialogs: GuiDialogs,

@@ -3,12 +3,12 @@ import path from "node:path";
 import type { Worktree } from "./workspace/worktree.ts";
 import { availableRemoteProtocols } from "../../harness/remote-workspaces/connections/registry.ts";
 import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
-import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
+import { createWorkspaceManager, openHistoryManager, type WorkspaceLocation } from "../../harness/runtime/workspace.ts";
+import { startApplication } from "../../harness/runtime/application.ts";
 import type { Attention } from "../../harness/notification/attention.ts";
-import { stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { VERSION, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
-import { checkForNewPiVersion } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/version-check.js";
+import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import { PI_BASELINE_VERSION } from "../../harness/model-services/version.ts";
 import type { GuiEvent } from "../shared/protocol/events.ts";
 import type { GuiConfigDocument } from "../shared/config/preferences.ts";
 import { lspManager } from "../../harness/lsp/index.ts";
@@ -48,6 +48,7 @@ export class GuiHost {
 		reportError: (error) => { if (!this.closed) this.reportError(error); },
 	});
 	readonly sessionSearch = new SessionSearch();
+	private startup: Promise<void> | undefined;
 	private startupError: string | null = null;
 	workspaceRoot = "";
 	get localRoot() { return isRemoteLocation(this.workspaceRoot) || !this.workspaceRoot ? process.cwd() : this.workspaceRoot; }
@@ -80,7 +81,7 @@ export class GuiHost {
 	}
 
 	checkVersion(): Promise<string | null> {
-		return this.versionCheck ??= checkForNewPiVersion(VERSION).then((release) => release?.version ?? null);
+		return this.versionCheck ??= import("../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/version-check.js").then(api => api.checkForNewPiVersion(PI_BASELINE_VERSION)).then((release) => release?.version ?? null);
 	}
 	createClient(sessionId?: string): GuiClient {
 		if (this.closed) throw new Error("宿主已关闭。");
@@ -92,11 +93,18 @@ export class GuiHost {
 	}
 	async start(cwd: string, startupConfig?: Promise<GuiConfigDocument>): Promise<void> {
 		if (this.closed) throw new Error("宿主已关闭。");
+		return this.startup ??= this.startInitial(cwd, startupConfig).catch(error => {
+			this.startup = undefined;
+			if (!this.workbenchSignal.aborted || error !== this.workbenchSignal.reason) throw error;
+		});
+	}
+	private async startInitial(cwd: string, startupConfig?: Promise<GuiConfigDocument>): Promise<void> {
 		this.catalog.watch();
-		this.applyGuiConfig(await (startupConfig ?? readGuiConfig()));
-		await withWorkspaceLocation(cwd, process.cwd(), this.workbenchSignal, async (workspace, takeRemote) => {
-			if (!isRemoteLocation(workspace.cwd) && !(await stat(workspace.sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
-			const session = this.newSession(workspace, { type: "session_start", reason: "startup" });
+		const config = await (startupConfig ?? readGuiConfig());
+		this.workbenchSignal.throwIfAborted();
+		this.applyGuiConfig(config);
+		await startApplication({ cwd }, this.workbenchSignal, async (manager, takeRemote) => {
+			const session = this.register(manager, { type: "session_start", reason: "startup" });
 			// 启动期间连接的页面也需要收到项目信任等交互。
 			if (!this.initial) this.initial = session;
 			for (const client of this.clients) if (!client.selected) void client.select(session, takeRemote).catch(error => client.reportError(error));
@@ -201,9 +209,7 @@ export class GuiHost {
 		if (this.deleting.has(file)) throw new Error("会话正在删除。");
 		const existing = [...this.sessions.values()].find((session) => session.file === file);
 		if (existing) return existing;
-		if (!(await stat(file)).isFile()) throw new Error("会话路径不是文件。");
-		const manager = openHistoryManager(file);
-		return this.register(manager);
+		return startApplication({ sessionFile: file }, this.workbenchSignal, manager => this.register(manager));
 	}
 	private scheduleCollection(): void {
 		if (this.closed || this.timer) return;
@@ -270,7 +276,6 @@ export class GuiHost {
 		try {
 			for (const session of affected) session.reserveDeletion();
 			for (const file of normalized) this.deleting.add(file);
-			for (const session of affected) if (!await session.confirmDeletion()) return;
 			const plan = await prepareSessionDeletion(normalized, new Set(affected.map((session) => session.file)));
 			await plan.verify();
 			await verify?.();
@@ -297,8 +302,8 @@ export class GuiHost {
 		const catalogClosed = this.catalog.dispose();
 		clearTimeout(this.timer);
 		for (const client of [...this.clients]) client.close();
-		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.close()));
-		await Promise.allSettled([this.historyMutation, ...this.tasks]);
+		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.close(this.workbenchSignal.reason)));
+		await Promise.allSettled([this.startup, this.historyMutation, ...this.tasks]);
 		results.push(...await Promise.allSettled([catalogClosed, lspManager.reload()]));
 		this.sessions.clear();
 		const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason);

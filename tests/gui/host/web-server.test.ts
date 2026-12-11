@@ -1,5 +1,5 @@
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
-import { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import { WorkspaceModels } from "../../../src/harness/model-services/workspace-models.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
@@ -150,7 +150,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 
 	it("兑换动作通过 HTTP 返回明确结果，刷新快照通过 WebSocket 更新", async () => {
 		const token = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account-test" } })).toString("base64url")}.signature`;
-		const auth = vi.spyOn(ModelRegistry.prototype, "getProviderAuth").mockImplementation(async (provider) => provider === "openai-codex" ? { source: "OAuth", auth: { apiKey: token } } : undefined);
+		const auth = vi.spyOn(WorkspaceModels.prototype, "getAuth").mockImplementation(async (provider) => provider === "openai-codex" ? { source: "OAuth", auth: { apiKey: token } } : undefined);
 		const request = fetch;
 		const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 			const url = String(input);

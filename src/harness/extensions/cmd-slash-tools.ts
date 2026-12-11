@@ -1,6 +1,5 @@
 import type { ToolSelectorOptions } from "../tool-defaults/types.ts";
 import { ToolSelectionController } from "../tool-defaults/controller.ts";
-import { canPresent, type Presenter } from "../presentation/presenter.ts";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createSessionToolSelection, type ToolStartupOptions } from "../tool-defaults/initial.ts";
 import type { LoadToolDefaults } from "../tool-defaults/source.ts";
@@ -12,18 +11,17 @@ type ToolSelectorLoader = () => Promise<ToolSelectorModule>;
 
 export interface ToolSelectorPresentation {
 	loadTui?: ToolSelectorLoader;
-	gui?: Presenter<(controller: ToolSelectionController) => void>;
 	bindController?: (controller: ToolSelectionController) => void;
 }
 
 /** 注册工具选择器，在会话切换和重载时应用对应的工具集合。 */
-export function createToolsExtension({ loadTui, gui, bindController, loadDefaults, platform, startup }: ToolSelectorPresentation & {
+export function createToolsExtension({ loadTui, bindController, loadDefaults, platform, startup }: ToolSelectorPresentation & {
 	startup: ToolStartupOptions;
 	loadDefaults: LoadToolDefaults;
 	platform: NodeJS.Platform;
 }): (pi: ExtensionAPI) => void {
 	const bindSelection = createSessionToolSelection(startup, loadDefaults,
-		ctx => canPresent(ctx, gui) || ctx.mode === "tui" && loadTui !== undefined);
+		ctx => ctx.mode === "tui" && loadTui !== undefined);
 	return function toolsExtension(pi: ExtensionAPI): void {
 		const controller = new ToolSelectionController(pi, platform);
 		bindController?.(controller);
@@ -33,10 +31,6 @@ export function createToolsExtension({ loadTui, gui, bindController, loadDefault
 		pi.registerCommand("tools", {
 			description: "Enable/disable tools",
 			handler: async (_args, ctx) => {
-				if (gui !== undefined && canPresent(ctx, gui)) {
-					gui.show(controller);
-					return;
-				}
 				if (ctx.mode !== "tui" || loadTui === undefined) {
 					ctx.ui.notify("/tools requires TUI mode", "error");
 					return;

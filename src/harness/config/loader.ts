@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../session/paths.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";
 import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { ancestorDirectories } from "../project-resources/paths.ts";

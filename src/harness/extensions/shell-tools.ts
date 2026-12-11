@@ -1,11 +1,11 @@
-import {
-	type BashToolDetails as PiBashToolDetails,
-	type ExtensionAPI,
-	type TruncationResult,
+import type {
+	BashToolDetails as PiBashToolDetails,
+	ExtensionAPI,
+	TruncationResult,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { createToolRegistrar, type ToolTelemetrySink } from "./register-tool.ts";
+import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "./register-tool.ts";
 import { workspaceShells } from "../shell-tools/runtime/platform.ts";
 import type { ShellCalls } from "../shell-tools/prepare.ts";
 import { shellOutputSchema } from "../shell-tools/output/schema.ts";
@@ -27,8 +27,12 @@ const shellParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
-export default function shellTools(pi: ExtensionAPI, shell: ShellCalls, telemetry?: ToolTelemetrySink): void {
-	const registerTool = createToolRegistrar(pi, telemetry);
+export default function shellTools(pi: Pick<ExtensionAPI, "registerTool">, shell: ShellCalls, telemetry?: ToolTelemetrySink): void {
+	bindShellTools(tool => pi.registerTool(tool), shell, telemetry);
+}
+
+export function bindShellTools(add: AddWorkspaceTool, shell: ShellCalls, telemetry?: ToolTelemetrySink) {
+	const registerTool = workspaceRegistrar(add, telemetry);
 	const shells = workspaceShells(shell.platform);
 	for (const name of shells) {
 		registerTool<typeof shellParameters, NativeShellDetails | undefined>({

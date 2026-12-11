@@ -1,14 +1,19 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CODEX_SPEED_CHANGED, getCodexSpeed, setCodexSpeed } from "../codex-speed/state.ts";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CODEX_SPEED_CHANGED, speedPayload, setCodexSpeed } from "../codex-speed/state.ts";
 import { CODEX_SPEEDS, isCodexSpeed } from "../codex-speed/types.ts";
 
-export default function codexSpeedExtension(pi: ExtensionAPI): void {
-	pi.registerCommand("codex-speed", {
+export function registerSpeedCommand(pi: Pick<ExtensionAPI, "registerCommand" | "events" | "appendEntry">): void {
+	pi.registerCommand("codex-speed", speedCommand(pi));
+}
+
+export function speedCommand(pi: Pick<ExtensionAPI, "events" | "appendEntry">) {
+	return {
+		name: "codex-speed",
 		description: "Set OpenAI speed: normal|fast|ultrafast.",
-		getArgumentCompletions: (prefix) => CODEX_SPEEDS
+		getArgumentCompletions: (prefix: string) => CODEX_SPEEDS
 			.filter((speed) => speed.startsWith(prefix.trim()))
 			.map((speed) => ({ value: speed, label: speed })),
-		async handler(args, ctx) {
+		async handler(args: string, ctx: Pick<ExtensionContext, "ui" | "model" | "sessionManager">) {
 			const speed = args.trim();
 			if (!isCodexSpeed(speed)) {
 				ctx.ui.notify("Usage: /codex-speed normal|fast|ultrafast", "error");
@@ -19,19 +24,10 @@ export default function codexSpeedExtension(pi: ExtensionAPI): void {
 			}
 			ctx.ui.notify(`Codex speed: ${speed}`, "info");
 		},
-	});
+	};
+}
 
-	pi.on("before_provider_request", (event, ctx) => {
-		const provider = ctx.model?.provider;
-		const speed = getCodexSpeed(provider, ctx.sessionManager.getBranch());
-		if (speed === null) return;
-		if (typeof event.payload !== "object" || event.payload === null || Array.isArray(event.payload)) {
-			throw new Error("Invalid OpenAI request payload.");
-		}
-		const payload: Record<string, unknown> = { ...event.payload };
-		// Codex 省略档位表示普通速度，API 显式覆盖项目的默认档位。
-		if (speed === "normal" && provider === "openai-codex") delete payload.service_tier;
-		else payload.service_tier = speed === "normal" ? "default" : speed === "fast" ? "priority" : "ultrafast";
-		return payload;
-	});
+export default function codexSpeedExtension(pi: ExtensionAPI) {
+	registerSpeedCommand(pi);
+	pi.on("before_provider_request", (event, ctx) => speedPayload(event.payload, ctx.model?.provider, ctx.sessionManager.getBranch()));
 }
