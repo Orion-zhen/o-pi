@@ -1,5 +1,6 @@
 import "../../harness/approval/fixture.ts";
-import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { createCanvas } from "@napi-rs/canvas";
 import readTool from "../../fixtures/pi-migration/read-tool.json" with { type: "json" };
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";

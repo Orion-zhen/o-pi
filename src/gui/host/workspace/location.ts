@@ -1,6 +1,6 @@
 import path from "node:path";
-import { getSessionsDir } from "../../../harness/storage/sdk-paths.ts";
-import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, getSessionsDir } from "../../../harness/session/paths.ts";
+import { SessionManager } from "../../../harness/session/manager.ts";
 import { prepareRemoteSessionDir, readRemoteSessionTarget, remoteSessionRoot, sessionProtocol } from "../../../harness/remote-workspaces/session-state/directory.ts";
 import { isRemoteSessionCwd } from "../../../harness/remote-workspaces/session-state/cwd.ts";
 import { availableRemoteProtocols } from "../../../harness/remote-workspaces/connections/registry.ts";

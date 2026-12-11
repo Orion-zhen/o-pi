@@ -1,4 +1,5 @@
-import type { AgentSession, ExtensionCommandContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../../harness/session/types.ts";
+import type { AgentSession, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { StatsSnapshot } from "../../../harness/stats/types.ts";
 import type { LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";

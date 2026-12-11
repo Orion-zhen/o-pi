@@ -1,10 +1,10 @@
 import path from "node:path";
 import { expect, it } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
 import { nestedMutation, NESTED_MUTATION_ENTRY } from "../../../../src/harness/storage/nested-mutation.ts";
-import { localSessionStorageKey } from "../../../../src/harness/storage/sdk-paths.ts";
+import { localSessionStorageKey } from "../../../../src/harness/session/paths.ts";
 import { subagentSessionFile } from "../../../../src/harness/subagent/session-file.ts";
 import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";

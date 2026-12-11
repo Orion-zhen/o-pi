@@ -1,5 +1,5 @@
-import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { localSessionStorageKey } from "../../../../src/harness/storage/sdk-paths.ts";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
+import { localSessionStorageKey } from "../../../../src/harness/session/paths.ts";
 import { subagentSessionFile } from "../../../../src/harness/subagent/session-file.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
 import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";

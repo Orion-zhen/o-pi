@@ -1,4 +1,5 @@
-import type { SessionManager, AgentSessionRuntime, SessionStartEvent, AgentSession, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "../../../harness/session/manager.ts";
+import type { AgentSessionRuntime, SessionStartEvent, AgentSession, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "../../../harness/storage/user-history.ts";
 import type { ToolSelectionController } from "../../../harness/tool-defaults/controller.ts";
 import type { GuiAction, GuiActionResult, SessionAction, SessionMutation } from "../../shared/protocol/actions.ts";

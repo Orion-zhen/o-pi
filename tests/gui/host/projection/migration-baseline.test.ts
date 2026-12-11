@@ -1,4 +1,6 @@
-import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { serializeSessionBranch } from "../../../../src/harness/session/export.ts";
+import { importSession } from "../../../../src/gui/host/session/files.ts";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { beforeEach, expect, it } from "vitest";
@@ -42,7 +44,16 @@ it.each(["v1", "v2"])("旧格式 %s 从样本副本读取 GUI 与模型正文", 
 	const history = new GuiHistory(new GuiPayloads()).project(manager);
 	expect(history.entries.flatMap(entry => entry.messages)).toMatchObject(expected);
 	expect(manager.buildSessionContext().messages).toMatchObject(expected);
-	if (version === "v2") expect(manager.getLeafId()).toBe("hook");
+	const parent = manager.getLeafId();
+	if (version === "v2") expect(parent).toBe("hook");
+	const prefix = await readFile(new URL(name, samples), "utf8");
+	expect(await readFile(copy, "utf8")).toBe(prefix);
+	const next = { role: "user" as const, content: "继续", timestamp: 3 };
+	const id = manager.appendMessage(next);
+	const reopened = openHistoryManager(copy);
+	expect(reopened.getLeafEntry()).toMatchObject({ id, parentId: parent });
+	expect(reopened.buildSessionContext().messages).toMatchObject([...expected, next]);
+	expect((await readFile(copy, "utf8")).startsWith(prefix)).toBe(true);
 });
 
 const alpha = { role: "system", content: "SYSTEM_ALPHA" };
@@ -104,4 +115,55 @@ it("空会话、新建会话与旧分支都能原地追加并重新打开", asyn
 		expect(next).toMatchObject(target === file ? [alpha, edited, question] : [question]);
 		expect((await readFile(target, "utf8")).startsWith(prefix)).toBe(true);
 	}
+});
+
+
+it("选定分支导出保留附加字段，导入换会话身份但不换条目身份", async () => {
+	const lines = (await readFile(file, "utf8")).trimEnd().split("\n");
+	const header = JSON.parse(lines.shift() ?? "");
+	const title = JSON.parse(lines.shift() ?? "");
+	lines.unshift(JSON.stringify({ ...title, external: ["标题附加字段"] }));
+	const prefix = [JSON.stringify({ ...header, external: { fields: [1, 2] } }), ...lines].join("\n") + "\n";
+	await writeFile(file, prefix);
+	const original = openHistoryManager(file);
+	original.branch("restored");
+	const state = original.appendCustomEntry("external-state", { nested: ["原始数据"] });
+	const before = await readFile(file);
+	const serialized = serializeSessionBranch(original);
+	const imported = await importSession(serialized, { cwd: temp.path, sdkCwd: temp.path });
+	expect(imported.getSessionId()).not.toBe(original.getSessionId());
+	expect(imported.getHeader()).toMatchObject({ cwd: temp.path, external: { fields: [1, 2] } });
+	expect(imported.getEntries()).toEqual(original.getBranch());
+	expect(imported.getLeafId()).toBe(state);
+	expect(imported.getEntry("title")).toMatchObject({ external: ["标题附加字段"] });
+	expect(imported.getEntry("other-system")).toBeUndefined();
+	expect(imported.buildSessionProjection()).toEqual(original.buildSessionProjection());
+	expect(JSON.stringify(imported.buildSessionContext())).not.toContain("原始数据");
+	const target = imported.getSessionFile();
+	if (!target) throw new Error("缺少导入文件");
+	expect(openHistoryManager(target).getEntries()).toEqual(original.getBranch());
+	expect(await readFile(file)).toEqual(before);
+});
+
+it("新建树与原地打开的 v3 树按相同分支续写、关闭后投影等价", async () => {
+	const fresh = createWorkspaceManager({ cwd: temp.path, sdkCwd: temp.path });
+	const saved = openHistoryManager(empty);
+	for (const manager of [fresh, saved]) {
+		const root = manager.appendMessage({ role: "user", content: "共同前缀", timestamp: 1 });
+		manager.appendThinkingLevelChange("off");
+		manager.appendMessage({ role: "user", content: "兄弟分支", timestamp: 2 });
+		manager.branch(root);
+		manager.appendThinkingLevelChange("high");
+		manager.appendContextEdit(root, { content: "模型前缀" });
+		manager.appendMessage({ role: "user", content: "续写", timestamp: 3 });
+	}
+	const reopen = (manager: typeof fresh) => {
+		const path = manager.getSessionFile();
+		if (!path) throw new Error("缺少会话文件");
+		return openHistoryManager(path);
+	};
+	const a = reopen(fresh), b = reopen(saved);
+	expect(a.getBranch().map(e => e.type)).toEqual(b.getBranch().map(e => e.type));
+	expect(a.buildSessionContext()).toEqual(b.buildSessionContext());
+	expect(a.buildSessionContext()).toMatchObject({ thinkingLevel: "high", messages: [{ content: "模型前缀" }, { content: "续写" }] });
 });

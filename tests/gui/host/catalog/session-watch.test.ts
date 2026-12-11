@@ -1,3 +1,4 @@
+import { openHistoryManager } from "../../../../src/gui/host/workspace/location.ts";
 import { appendFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,7 +6,7 @@ import { GuiSessionCatalog } from "../../../../src/gui/host/catalog/sessions.ts"
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 import { availableRemoteProtocols } from "../../../../src/harness/remote-workspaces/connections/registry.ts";
 import { prepareRemoteSessionDir } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
-import { renameHistoryFile } from "../../../../src/gui/host/catalog/history-file.ts";
+import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 
@@ -55,10 +56,23 @@ describe("磁盘变更自动推送历史目录", () => {
 		const file = path.join(dir, "history.jsonl");
 		await writeFile(file, JSON.stringify({ type: "session", version: 3, id: "remote-history", cwd: dir, timestamp: new Date().toISOString() }) + "\n");
 		await expect.poll(() => catalog.workspaces).toContainEqual({ path: location, exists: null });
-		await renameHistoryFile(file, "离线会话");
+		const host = new GuiHost();
+		try { await host.rename(file, "离线会话", host.createClient()); }
+		finally { await host.dispose(); }
 		expect((await readSessionIndex([location])).sessions[0]).toMatchObject({ cwd: location, title: "离线会话" });
 		await rm(path.join(agentDir, `${protocol}-workspaces`), { recursive: true });
 		await expect.poll(() => catalog.workspaces?.some(w => w.path === location)).toBe(false);
+	});
+
+	it("宿主关闭前结清同一历史已经提交的改名，重开保留完整父链", async () => {
+		const file = await store("启动标题");
+		const owner = new GuiHost();
+		const client = owner.createClient();
+		const changes = ["第一版", "第二版"].map(name => owner.rename(file, name, client));
+		await owner.dispose();
+		const session = openHistoryManager(file);
+		expect(session.getBranch().filter(entry => entry.type === "session_info").map(entry => entry.name)).toEqual(["启动标题", "第一版", "第二版"]);
+		await Promise.all(changes);
 	});
 
 	it("会话根目录删除和重建后继续监听", async () => {

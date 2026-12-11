@@ -3,7 +3,7 @@ import { readDialogs, readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import * as shellExecution from "../../../../src/harness/shell-tools/execute.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";

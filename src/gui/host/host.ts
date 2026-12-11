@@ -1,3 +1,4 @@
+import type { SessionManager } from "../../harness/session/manager.ts";
 import path from "node:path";
 import type { Worktree } from "./workspace/worktree.ts";
 import { availableRemoteProtocols } from "../../harness/remote-workspaces/connections/registry.ts";
@@ -5,14 +6,15 @@ import { isRemoteLocation } from "../../harness/remote-workspaces/connections/ta
 import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, type WorkspaceLocation } from "./workspace/location.ts";
 import type { Attention } from "../../harness/notification/attention.ts";
 import { stat } from "node:fs/promises";
-import { type SessionManager, VERSION, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
+import { VERSION, type SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { checkForNewPiVersion } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/version-check.js";
 import type { GuiEvent } from "../shared/protocol/events.ts";
 import type { GuiConfigDocument } from "../shared/config/preferences.ts";
 import { lspManager } from "../../harness/lsp/index.ts";
 import { GuiSession } from "./session/session.ts";
 import { GuiSessionCatalog } from "./catalog/sessions.ts";
-import { renameHistoryFile } from "./catalog/history-file.ts";
+import { assertWritableHistoryFile } from "./catalog/history-file.ts";
 import { SessionSearch } from "./catalog/session-search.ts";
 import { GuiClient } from "./client.ts";
 import { prepareSessionDeletion } from "./catalog/delete-session.ts";
@@ -222,16 +224,21 @@ export class GuiHost {
 		if ([...this.sessions.values()].some((session) => session.needsCollection)) this.scheduleCollection();
 	}
 	private changeHistory<T>(operation: () => Promise<T>): Promise<T> {
+		if (this.closed) return Promise.reject(new Error("宿主已关闭。"));
 		const pending = this.historyMutation.then(operation);
 		this.historyMutation = pending.then(() => {}, () => {});
 		return pending;
 	}
 	rename(file: string, name: string, client: GuiClient): Promise<void> {
 		return this.changeHistory(async () => {
-			const target = [...this.sessions.values()].find((session) => session.file === file);
-			const rename = () => renameHistoryFile(file, name);
-			if (target) await target.rename(name, client.forSession(target), rename);
-			else await rename();
+			const registered = () => [...this.sessions.values()].find(session => session.file === file);
+			let target = registered();
+			if (!target || (!target.execution && existsSync(file))) {
+				await assertWritableHistoryFile(file);
+				target = registered();
+			}
+			if (target) await target.rename(name, client.forSession(target));
+			else openHistoryManager(file).appendSessionInfo(name);
 			await this.catalog.refresh();
 		});
 	}
@@ -291,7 +298,7 @@ export class GuiHost {
 		clearTimeout(this.timer);
 		for (const client of [...this.clients]) client.close();
 		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.close()));
-		await Promise.allSettled([...this.tasks]);
+		await Promise.allSettled([this.historyMutation, ...this.tasks]);
 		results.push(...await Promise.allSettled([catalogClosed, lspManager.reload()]));
 		this.sessions.clear();
 		const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason);

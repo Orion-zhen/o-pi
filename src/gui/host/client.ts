@@ -1,8 +1,10 @@
+import { sdkManager } from "../../harness/runtime/sdk-session-store.ts";
+import { SessionManager } from "../../harness/session/manager.ts";
 import path from "node:path";
 import { readLspServers } from "./workspace/lsp-servers.ts";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
-import { SessionManager, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { GuiAction, GuiActionResult } from "../shared/protocol/actions.ts";
 import type { GuiQuery, GuiQueryResults } from "../shared/protocol/queries.ts";
 import { type SessionTarget } from "../shared/protocol/state.ts";
@@ -245,7 +247,7 @@ export class GuiClient {
 		});
 		if (signal.aborted) return { cancelled: true };
 		if (options?.setup) {
-			await options.setup(manager);
+			await options.setup(sdkManager(manager));
 			if (signal.aborted) return { cancelled: true };
 		}
 		const session = this.host.register(manager, { type: "session_start", reason: "new", previousSessionFile: source.file });
@@ -363,7 +365,7 @@ export class GuiClient {
 		if (action.action === "fork") { await this.fork(source, action.entryId); return; }
 		if (action.action === "import") {
 			const signal = this.beginNavigation();
-			const manager = await importSession(action.content, source);
+			const manager = await importSession(action.content, source, signal);
 			if (!signal.aborted) await this.selectTarget(this.host.register(manager), signal);
 			return;
 		}

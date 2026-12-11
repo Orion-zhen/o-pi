@@ -2,7 +2,7 @@ import { readSnapshot } from "../read-snapshot.ts";
 import { appendFile, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";

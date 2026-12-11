@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../session/types.ts";
 import { isRecord } from "../config/values.ts";
 
 export const PRUNE_STATE = "prune";

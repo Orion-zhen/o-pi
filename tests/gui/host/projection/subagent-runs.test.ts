@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, it } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { localSessionStorageKey } from "../../../../src/harness/storage/sdk-paths.ts";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
+import { localSessionStorageKey } from "../../../../src/harness/session/paths.ts";
 import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
 import { subagentSessionFile } from "../../../../src/harness/subagent/session-file.ts";
 import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
@@ -33,7 +33,6 @@ it("本地和 SSH 工作区可回放子会话，历史列表只列父会话", as
 	}
 	const reader = new GuiSubagentRuns(() => localSessionStorageKey(temp.path), new GuiPayloads());
 	expect(() => reader.read("../ssh-run", 0)).toThrow("Invalid subagent run ID");
-	expect((await SessionManager.listAll()).map(session => session.path)).toEqual([local.getSessionFile()]);
 	expect((await readSessionIndex()).files.map(entry => entry.path)).toEqual([local.getSessionFile()]);
 });
 

@@ -1,6 +1,7 @@
+import { SessionManager } from "../../../harness/session/manager.ts";
 import path from "node:path";
 import { statSync } from "node:fs";
-import { SessionManager, type JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { subagentSessionFile } from "../../../harness/subagent/session-file.ts";
 import type { ObserveSubagent } from "../../../harness/subagent/types.ts";

@@ -1,5 +1,6 @@
+import type { SessionManager } from "../../../harness/session/manager.ts";
 import { existsSync, statSync } from "node:fs";
-import type { SessionManager, SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
@@ -8,7 +9,7 @@ import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protoco
 import type { Attention } from "../../../harness/notification/attention.ts";
 import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
-import { localSessionStorageKey } from "../../../harness/storage/sdk-paths.ts";
+import { localSessionStorageKey } from "../../../harness/session/paths.ts";
 import { remoteSessionStorageKey } from "../../../harness/remote-workspaces/session-state/directory.ts";
 import { remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
@@ -243,12 +244,12 @@ export class GuiSession {
 		return Promise.resolve();
 	}
 
-	async rename(name: string, client: SessionClient, renameFile: () => Promise<void>): Promise<void> {
+	async rename(name: string, client: SessionClient): Promise<void> {
 		this.assertOpen();
 		if (this.resources.state !== "unloaded" && this.resources.state !== "offline") await this.use(client, (execution) => execution.dispatch({ action: "rename", name }, client));
 		else {
 			if (this.manager && this.stamp === undefined && !existsSync(this.file)) this.manager.appendSessionInfo(name);
-			else { await renameFile(); this.manager = undefined; }
+			else { this.readManager().appendSessionInfo(name); this.manager = undefined; }
 			if (this.resources.state === "offline") {
 				this.stamp = this.fileStamp();
 				const value = { ...this.resources.value, name };
@@ -286,7 +287,7 @@ export class GuiSession {
 			return Promise.resolve();
 		}
 		if (resources.state === "closing") return resources.task;
-		const manager = resources.state === "ready" ? resources.execution.runtime.session.sessionManager : this.manager;
+		const manager = this.manager;
 		if (resources.state === "ready") this.scopedModels = resources.execution.modelScope.patterns(resources.execution.runtime);
 		else resources.context.close();
 		const task = Promise.resolve().then(async () => {

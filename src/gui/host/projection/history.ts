@@ -1,4 +1,6 @@
-import { sessionEntryToContextMessages, type SessionEntry, type SessionManager } from "@earendil-works/pi-coding-agent";
+import { sessionEntryToContextMessages } from "../../../harness/session/projection.ts";
+import type { SessionEntry } from "../../../harness/session/types.ts";
+import type { SessionManager } from "../../../harness/session/manager.ts";
 import { readPruneEntry } from "../../../harness/prune/prune.ts";
 import type { GuiEntry, GuiMessage, GuiNestedCalls } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
@@ -25,13 +27,15 @@ export function projectBranchMessages(branch: readonly SessionEntry[], payloads:
 	});
 }
 
-/** SDK 条目不可变，标签单独更新。历史正文投影一次，所有客户端共用。 */
+type HistoryView = Pick<SessionManager, "getHeader" | "getEntryCount" | "getLeafId" | "getEntries" | "getLabel" | "buildContextEntries">;
+
+/** 会话条目不可变，标签单独更新。历史正文投影一次，所有客户端共用。 */
 export class GuiHistory {
 	private cache = new WeakMap<SessionEntry, GuiEntry>();
 	private entries: GuiEntry[] = [];
 	private contextEntryIds: string[] = [];
 	private previous: {
-		manager: SessionManager;
+		manager: HistoryView;
 		header: ReturnType<SessionManager["getHeader"]>;
 		count: number;
 		leafId: string | null;
@@ -40,7 +44,7 @@ export class GuiHistory {
 
 	constructor(private payloads: GuiPayloads) {}
 
-	project(manager: SessionManager) {
+	project(manager: HistoryView) {
 		const header = manager.getHeader();
 		const count = manager.getEntryCount();
 		const leafId = manager.getLeafId();

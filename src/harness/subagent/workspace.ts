@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ProcessRunOptions } from "./process.ts";
-import { localSessionStorageKey } from "../storage/sdk-paths.ts";
+import { localSessionStorageKey } from "../session/paths.ts";
 import { realpath } from "node:fs/promises";
 import type { ProcessRunInput, ProcessRunOutput } from "./types.ts";
 import { resolveAgentCwd } from "./cwd.ts";

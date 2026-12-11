@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../../harness/session/types.ts";
 import type { GuiNestedCalls } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
 

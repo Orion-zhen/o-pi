@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { mkdir, rm, utimes } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { prepareRemoteSessionDir } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
 import * as location from "../../../../src/gui/host/workspace/location.ts";
 import { readSessionIndex, readSessionPaths } from "../../../../src/gui/host/catalog/session-index.ts";
@@ -48,14 +48,15 @@ describe("会话列表按范围直读磁盘", () => {
 		expect((await readSessionIndex()).files).toEqual([{ path: local, cwd }]);
 	});
 
-	it("与 SDK 的标题和活动时间一致，不缓存对话正文", async () => {
+	it("清除标题后取首条问题，按最后消息时间排序", async () => {
 		const file = await store("初始标题", 1000);
 		SessionManager.open(file).appendSessionInfo("");
-		await storeSession({ cwd: path.join(temp.path, "other"), agentDir, provider: "test", text: "多行\n问题 " + "文".repeat(200), timestamp: 2000 });
-		const expected = (await SessionManager.listAll()).map(({ path, cwd, name, firstMessage, modified }) => ({
-			path, cwd, title: name || firstMessage.replace(/\s+/g, " ").slice(0, 160), modified: modified.toISOString(),
-		}));
-		expect((await readSessionIndex()).sessions).toEqual(expected);
+		const other = path.join(temp.path, "other");
+		const second = await storeSession({ cwd: other, agentDir, provider: "test", text: "多行\n问题 " + "文".repeat(200), timestamp: 2000 });
+		expect((await readSessionIndex()).sessions).toEqual([
+			{ path: second, cwd: other, title: "多行 问题 " + "文".repeat(154), modified: new Date(2000).toISOString() },
+			{ path: file, cwd, title: "历史问题", modified: new Date(1000).toISOString() },
+		]);
 	});
 
 	it("长记录跨读取块，跳过损坏行并读取没有换行符的完整尾行", async () => {

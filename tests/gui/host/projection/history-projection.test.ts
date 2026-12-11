@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { parseSessionEntries, SessionManager } from "@earendil-works/pi-coding-agent";
+import { parseSessionEntries } from "../../../../src/harness/session/jsonl.ts";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
 import { sessionTree } from "../../../../src/gui/frontend/features/sessions/tree.ts";

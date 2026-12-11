@@ -1,7 +1,7 @@
 import { availableParallelism } from "node:os";
 import type { SessionSearchHit, SessionSearchPage, SearchExcerpt } from "../../shared/session-search.ts";
 import { compileSearch, SearchMatcher } from "./search-matcher.ts";
-import { readSessionFile } from "./session-reader.ts";
+import { readSessionFile } from "../../../harness/session/summary-reader.ts";
 import { readSessionIndex } from "./session-index.ts";
 
 export type SearchBatch = Omit<SessionSearchPage, "id" | "done">;

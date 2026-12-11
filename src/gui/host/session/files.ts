@@ -1,4 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { getAgentDir } from "../../../harness/session/paths.ts";
+import type { SessionManager } from "../../../harness/session/manager.ts";
+import { parseSessionEntries } from "../../../harness/session/jsonl.ts";
+import { serializeSessionBranch } from "../../../harness/session/export.ts";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { createWorkspaceManager, isRemoteHistoryDir, storedWorkspace, type WorkspaceLocation } from "../workspace/location.ts";
 import { exportDirectoryPrefix } from "../../../harness/storage/paths.ts";
@@ -6,12 +10,9 @@ import { retainStoragePath } from "../../../harness/storage/active.ts";
 import { replaceConfigFile } from "../../../harness/config/file.ts";
 import {
 	DEFAULT_COMPACTION_SETTINGS,
-	getAgentDir,
-	parseSessionEntries,
 	type CompactionSettings,
 	type SettingsManager,
 	type AgentSession,
-	type SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 
@@ -20,17 +21,20 @@ export async function exportSession(
 	format: "jsonl" | "html",
 	emit: (event: GuiEvent) => void,
 ): Promise<void> {
+	if (format === "jsonl") {
+		emit({ type: "download", name: `${session.sessionId}.jsonl`, mimeType: "application/x-ndjson", content: serializeSessionBranch(session.sessionManager) });
+		return;
+	}
 	const directory = await mkdtemp(exportDirectoryPrefix());
 	const release = retainStoragePath(directory);
 	try {
 		const file = path.join(directory, `session.${format}`);
-		if (format === "jsonl") session.exportToJsonl(file);
-		else await session.exportToHtml(file);
+		await session.exportToHtml(file);
 		emit({
 			type: "download",
 			name: `${session.sessionId}.${format}`,
 			content: await readFile(file, "utf8"),
-			mimeType: format === "html" ? "text/html" : "application/x-ndjson",
+			mimeType: "text/html",
 		});
 	} finally {
 		try { await rm(directory, { recursive: true, force: true }); }
@@ -49,19 +53,14 @@ async function importWorkspace(sdkCwd: string, current: WorkspaceLocation): Prom
 	return { cwd: isRemoteHistoryDir(cwd) ? storedWorkspace(cwd) : cwd, sdkCwd };
 }
 
-export async function importSession(content: string, current: WorkspaceLocation): Promise<SessionManager> {
+export async function importSession(content: string, current: WorkspaceLocation, signal?: AbortSignal): Promise<SessionManager> {
 	const entries = parseSessionEntries(content);
-	const header = entries.find((entry) => entry.type === "session");
-	if (!header) throw new Error("无效会话 JSONL，缺少 session header。");
+	const header = entries[0];
+	if (header?.type !== "session" || typeof header.cwd !== "string") throw new Error("无效会话 JSONL，缺少 session header。");
 	const workspace = await importWorkspace(header.cwd, current);
+	signal?.throwIfAborted();
 	const manager = createWorkspaceManager(workspace);
-	const file = manager.getSessionFile();
-	if (!file) throw new Error("未能创建导入会话。");
-	await mkdir(path.dirname(file), { recursive: true });
-	// 导入是独立会话，不能与仍在运行的源会话共用标识。
-	const imported = entries.map((entry) => entry.type === "session" ? { ...entry, id: manager.getSessionId(), cwd: workspace.sdkCwd } : entry);
-	await writeFile(file, imported.map((entry) => JSON.stringify(entry)).join("\n") + "\n", { mode: 0o600, flag: "wx" });
-	manager.setSessionFile(file);
+	manager.copyEntries(header, entries.slice(1));
 	return manager;
 }
 

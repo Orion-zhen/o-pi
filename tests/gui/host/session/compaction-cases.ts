@@ -1,4 +1,4 @@
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { describe, expect, it } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";

@@ -1,3 +1,4 @@
+import { parseSessionEntryLine } from "./jsonl.ts";
 import { createReadStream } from "node:fs";
 
 type SessionRecord =
@@ -17,9 +18,7 @@ function* textBlocks(content: unknown): Generator<string> {
 }
 
 function readLine(line: string, read: ReadRecord): boolean {
-	let entry: unknown;
-	try { entry = JSON.parse(line); }
-	catch (error) { if (error instanceof SyntaxError) return false; throw error; }
+	const entry: unknown = parseSessionEntryLine(line);
 	if (!object(entry)) return false;
 	if (entry.type === "session") return read({ type: "session", cwd: string(entry.cwd), timestamp: string(entry.timestamp) });
 	if (entry.type === "session_info") return read({ type: "session_info", name: string(entry.name) });

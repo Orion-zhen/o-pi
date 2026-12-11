@@ -1,9 +1,11 @@
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { sdkManager } from "../../../src/harness/runtime/sdk-session-store.ts";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import {
 	createAgentSessionFromServices, createAgentSessionServices, createAgentSessionRuntime,
-	SessionManager, type AgentSessionRuntime,
+	type AgentSessionRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,7 +99,7 @@ async function start(manager = SessionManager.inMemory(cwd)) {
 			...await createAgentSessionFromServices({ services, sessionManager, ...(sessionStartEvent ? { sessionStartEvent } : {}) }),
 			services, diagnostics: services.diagnostics,
 		};
-	}, { cwd, agentDir, sessionManager: manager });
+	}, { cwd, agentDir, sessionManager: sdkManager(manager) });
 	await runtime.session.bindExtensions({ mode: "tui" });
 	return runtime;
 }

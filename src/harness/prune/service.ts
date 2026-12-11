@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../session/types.ts";
 import pLimit from "p-limit";
 import { previewPruneCost, type PruneCostPreview } from "./cost.ts";
 import {

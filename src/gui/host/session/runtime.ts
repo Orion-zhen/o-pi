@@ -1,3 +1,6 @@
+import type { SessionManager } from "../../../harness/session/manager.ts";
+import { getAgentDir } from "../../../harness/session/paths.ts";
+import { sdkManager } from "../../../harness/runtime/sdk-session-store.ts";
 import { EventEmitter } from "node:events";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
@@ -6,8 +9,6 @@ import {
 	createAgentSessionServices,
 	createAgentSessionFromServices,
 	AgentSessionRuntime,
-	getAgentDir,
-	type SessionManager,
 	SettingsManager,
 	resolveModelScopeWithDiagnostics,
 	type AgentSession,
@@ -72,7 +73,7 @@ export async function createGuiRuntime(
 		return { ...result, services, diagnostics };
 	};
 	// GUI 允许打开失效工作区，目录检查留在消息提交边界，不使用 SDK 的启动目录校验。
-	const result = await factory({ cwd, agentDir, sessionManager, sessionStartEvent: initialEvent });
+	const result = await factory({ cwd, agentDir, sessionManager: sdkManager(sessionManager), sessionStartEvent: initialEvent });
 	const runtime = new AgentSessionRuntime(result.session, result.services, factory, result.diagnostics, result.modelFallbackMessage);
 	for (const { type, message } of runtime.takeUnreportedDiagnostics()) dialogs.notify(message, type);
 	return runtime;
