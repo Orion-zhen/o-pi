@@ -3,6 +3,7 @@ import { useEditor } from "./use-editor.ts";
 import { useSessionCommands } from "./use-session-commands.ts";
 import type { GlobalQuery, Query, WorkspaceQuery } from "../../shared/protocol/queries.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
+import { notificationSessionLabel } from "../../shared/notification.ts";
 import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
@@ -37,9 +38,22 @@ export function useGui() {
 		receive(event);
 		auth.receive(event);
 		switch (event.type) {
+			case "sessionAttention": {
+				const attention = event.value;
+				if (current().selection?.target.id === attention.sessionId) break;
+				const label = `「${notificationSessionLabel(attention)}」`;
+				notifications.notify(attention.kind === "approval" ? `${label}需要审批：${attention.toolName}` : `${label}已完成`, attention.kind === "approval" ? "warning" : "success", {
+					session: { id: attention.sessionId, open: () => { void globalSend({ action: "openSession", id: attention.sessionId }).catch(setError); } },
+				});
+				break;
+			}
+			case "selected":
+				if (event.session) notifications.dismissSessions([event.session.id]);
+				break;
 			case "sessionsDeleted": {
 				const ids = views.remove(event);
 				forget(ids);
+				notifications.dismissSessions(ids);
 				break;
 			}
 			case "historyInvalidated": sessionSearch.invalidate(event.workspaces); break;

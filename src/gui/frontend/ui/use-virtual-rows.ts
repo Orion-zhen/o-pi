@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } fr
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 /** 小列表保留自然布局，大列表只挂载视口附近的行。 */
-export function useVirtualRows<T extends object>(items: readonly T[], keyOf: (item: T) => string, estimateSize: number, threshold = 100) {
+export function useVirtualRows<T extends object>(items: readonly T[], keyOf: (item: T) => string, estimateSize: number, threshold = 100, tabStop = -1) {
 	const root = useRef<HTMLElement>(null);
 	const count = items.length;
 	const itemAt = useCallback((index: number) => items[index] as T, [items]);
@@ -19,9 +19,10 @@ export function useVirtualRows<T extends object>(items: readonly T[], keyOf: (it
 	const rangeExtractor = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) => {
 		const indexes = new Set(defaultRangeExtractor(range));
 		if (focusedIndex >= 0) indexes.add(focusedIndex);
+		if (tabStop >= 0) indexes.add(tabStop);
 		if (selection) for (let index = selection[0]; index <= Math.min(selection[1], count - 1); index++) indexes.add(index);
 		return [...indexes].sort((a, b) => a - b);
-	}, [focusedIndex, selection, count]);
+	}, [focusedIndex, selection, count, tabStop]);
 	const virtualizer = useVirtualizer<HTMLElement, HTMLElement>({
 		count, getItemKey: getKey, estimateSize: () => estimateSize,
 		getScrollElement: () => root.current?.closest<HTMLElement>("[data-list-scroll]") ?? null,

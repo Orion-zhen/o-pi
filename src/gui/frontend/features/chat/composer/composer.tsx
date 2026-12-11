@@ -1,5 +1,6 @@
 import { isRemoteLocation } from "../../../../../harness/remote-workspaces/connections/target.ts";
 import { useEffect, useId, useRef, useState } from "react";
+import { Toolbar } from "radix-ui";
 import { resize } from "motion";
 import { AnimatePresence, motion, type MotionStyle } from "motion/react";
 import { settle } from "@/ui/motion/transitions.ts";
@@ -12,7 +13,7 @@ import { Blocks, CodeXml, CornerUpRight, ListEnd, Wrench } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { QueuedMessages } from "./queued-messages.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Textarea } from "@/ui/textarea.tsx";
@@ -67,9 +68,9 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	useEffect(() => {
 		if (editor.current) return resize(editor.current, (_, { height }) => setInputHeight(height));
 	}, [editor]);
-	const { active: activeSuggestion, ...suggestions } = useSuggestionNavigation(editor);
+	const { active: activeSuggestion, enterSuggestions, ...suggestions } = useSuggestionNavigation(editor);
 	const suggestionHighlight = useId();
-	const { argumentChoices, fileChoices, completeFiles, clearFiles, error: queryError } = useComposerQueries({
+	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries({
 		draft, connected, send, query,
 	});
 	const upload = useRef<HTMLInputElement>(null);
@@ -91,7 +92,6 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 		}
 		setError("");
 		gui.views.update(view, (current) => ({ ...current, text: "", images: [], files: [] }));
-		clearFiles();
 		onSubmit();
 		void send({ action: "prompt", text: draft, images: images.map(({ id, ...image }) => image),
 			files: files.map(({ name, text }) => ({ name, text })), behavior }).catch((error: unknown) => {
@@ -205,7 +205,6 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 								onClick={() => {
 									const reference = fileReference(file, file.endsWith("/"));
 									setDraft((text) => text.replace(trailingFileReference, () => reference));
-									clearFiles();
 									editor.current?.focus();
 								}}
 							>
@@ -240,19 +239,15 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 						}
 					}}
 					onKeyDown={(event) => {
-						if (event.nativeEvent.isComposing || suggestions.onKeyDown(event)) return;
-						const enterSends = preferences?.sendShortcut === "enter";
-						if (event.key === "Enter" && !event.shiftKey && !event.altKey && ((event.ctrlKey || event.metaKey) || enterSends)) {
+						if (event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
+						if (event.key === "Enter" && (event.ctrlKey || event.metaKey || preferences?.sendShortcut === "enter")) {
 							event.preventDefault();
 							submit();
+							return;
 						}
-						if (event.key === "Tab") {
-							const match = trailingFileReference.exec(draft);
-							if (match) {
-								event.preventDefault();
-								void completeFiles(match[0].replace(/^@["']?/, ""));
-							}
-						}
+						if (event.ctrlKey || event.metaKey) return;
+						if (event.key === "ArrowDown" || event.key === "ArrowUp") enterSuggestions(event);
+						if (event.key === "Tab" && requestFiles()) event.preventDefault();
 					}}
 				/>
 				<div className="composer-drop-hint" role="status" aria-hidden={fileDrop.state === "idle"}>
@@ -262,10 +257,10 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				</motion.div>
 				</div>
 				<div className="composer-bottom">
-					<div className="composer-actions">
-						<IconButton label="附件" onClick={() => upload.current?.click()}>
+					<Toolbar.Root className="composer-actions" aria-label="消息工具">
+						<ToolbarIconButton label="附件" onClick={() => upload.current?.click()}>
 							<Paperclip />
-						</IconButton>
+						</ToolbarIconButton>
 						<input
 							ref={upload}
 							className="hidden"
@@ -278,17 +273,16 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							}}
 						/>
 						<InputHistory history={snapshot.history} select={setDraft} focusEditor={() => editor.current?.focus()} />
-						<Hint content={`工具 · ${codemode ? "codemode" : "普通模式"}${mcpEnabled ? " · MCP 已启用" : ""}`}><Button
-							variant="ghost"
+						<ToolbarIconButton tooltip={`工具 · ${codemode ? "codemode" : "普通模式"}${mcpEnabled ? " · MCP 已启用" : ""}`}
+							disabled={!gui.canSubmit}
 							size="sm"
 							className="tool-count"
-							aria-label={`工具：可用 ${toolCount} 个${codemode ? "，codemode 模式" : ""}${mcpEnabled ? "，MCP 已启用" : ""}`}
-							disabled={!gui.canSubmit}
+							label={`工具：可用 ${toolCount} 个${codemode ? "，codemode 模式" : ""}${mcpEnabled ? "，MCP 已启用" : ""}`}
 							onClick={() => gui.setPanel({ kind: "tools" })}
 						>
 							<MorphIcon icon={toolIcon} spring="smooth" size="1em" /><AnimatedNumber value={toolCount} />
-						</Button></Hint>
-						<IconButton
+						</ToolbarIconButton>
+						<ToolbarIconButton
 							label={`当前：${behaviorLabel}（${steering ? "引导" : "跟进"}），点击切换为 ${steering ? "Follow-up" : "Steering"}`}
 							tooltip={steering ? "切换为跟进" : "切换为引导"}
 							size="sm"
@@ -296,8 +290,8 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							onClick={() => setBehavior((current) => current === "steer" ? "followUp" : "steer")}
 						>
 							<MorphIcon icon={behaviorIcon} spring="smooth" size="1em" /><span className="message-behavior-label"><Crossfade value={behavior}>{behaviorLabel}</Crossfade></span>
-						</IconButton>
-					</div>
+						</ToolbarIconButton>
+					</Toolbar.Root>
 					<div className="composer-controls">
 						<ModelControls snapshot={snapshot} change={(action) => { setError(""); void send(action).catch(reportError); }}
 							disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />

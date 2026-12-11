@@ -48,7 +48,7 @@ OPI_TEST_SSHD=1 bun run test tests/harness/remote-workspaces tests/cli/ssh.test.
 bun run test:gui tests/gui/frontend/features/preferences/preferences.e2e.ts --project=desktop
 ```
 
-此处 `desktop` 是浏览器大屏视口，`phone` 是窄屏视口。`test:gui` 只构建 Web，使用已安装的 Playwright Chromium。窄屏测试覆盖布局，触摸与真机兼容需要另行验证。
+此处 `desktop` 是浏览器大屏视口，`phone` 是窄屏视口。`test:gui` 构建回放测试读取的 `dist/gui/` 和集成测试启动的 Web 程序，再使用已安装的 Playwright Chromium 运行用例。窄屏测试覆盖布局，触摸与真机兼容需要另行验证。
 
 ## Electron
 

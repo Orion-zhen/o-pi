@@ -10,16 +10,15 @@ export async function exerciseSuggestions(page: Page) {
 	await expect.poll(() => card.evaluate((element) => element.clientHeight)).toBeGreaterThan(height);
 	await editor.press("ArrowDown");
 	await expect(suggestions.getByRole("button", { name: /^\/gui-note / })).toBeFocused();
-	await page.keyboard.press("Escape");
-	await expect(editor).toBeFocused();
-	await expect(suggestions).toBeVisible();
-	await suggestions.getByRole("button", { name: /^\/gui-note / }).click();
+	await page.keyboard.press("Enter");
 	await suggestions.getByRole("button", { name: "todo", exact: true }).click();
 	await expect(editor).toHaveValue("/gui-note todo");
 	await editor.fill("@inp");
 	await editor.press("Tab");
-	await suggestions.getByRole("button", { name: "input.ts", exact: true }).click();
-	await expect(editor).toHaveValue('@"input.ts" ');
+	await expect(suggestions.getByRole("button", { name: "input.ts", exact: true })).toBeVisible();
+	await editor.press("ArrowDown");
+	await page.keyboard.press("Enter");
+	await expect(editor).toHaveValue("@input.ts ");
 	await editor.dispatchEvent("keydown", { key: "Enter", ctrlKey: true, isComposing: true });
 	await expect(page.locator(".message.user")).toHaveCount(0);
 }

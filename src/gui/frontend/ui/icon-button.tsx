@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { Toolbar } from "radix-ui";
 import { Button } from "./button.tsx";
 import { Hint } from "./tooltip.tsx";
 
@@ -8,4 +9,8 @@ export function IconButton({ label, tooltip = label, children, ...props }: Omit<
 			{children}
 		</Button>
 	</Hint>;
+}
+
+export function ToolbarIconButton({ disabled, ...props }: ComponentProps<typeof IconButton>) {
+	return <Toolbar.Button asChild disabled={disabled}><IconButton {...props} /></Toolbar.Button>;
 }

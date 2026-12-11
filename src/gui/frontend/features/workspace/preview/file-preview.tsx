@@ -68,7 +68,7 @@ export function FilePreviewPanel({ cwd, setError, preview: selection, referenceF
 			{!media && <IconButton label="自动折行" size="icon-sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
 				<MorphIcon icon={wrap ? WrapText : AlignLeft} spring="smooth" size="1em" />
 			</IconButton>}
-			<ReferenceFileButton path={selection.path} referenceFile={referenceFile} direction={-1} disabled={!preview || preview.content.kind === "deleted"} />
+			<ReferenceFileButton path={selection.path} referenceFile={referenceFile} placement="preview" disabled={!preview || preview.content.kind === "deleted"} />
 			<IconButton label="关闭文件预览" size="icon-sm" onClick={close}><X /></IconButton>
 		</div>
 		{preview?.diffError && <Feedback compact tone="warning" message={`Git 差异不可用：${preview.diffError}`} />}

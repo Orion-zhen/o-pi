@@ -38,6 +38,37 @@ test("错误通知去重并向下堆叠，查看完整错误时仍可编辑消�
 	} finally { channel.close(); }
 });
 
+test("其他会话的 Toast 不抢焦点，关闭不跳转，点击主体打开对应会话", async ({ page }) => {
+	const current = snapshot();
+	const channel = await replayTranscript(page, current);
+	const opened: string[] = [];
+	await page.route("**/api/action", async (route) => {
+		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		if (value.action !== "openSession" || !("id" in value)) return route.fallback();
+		opened.push(value.id);
+		channel.accept({ type: "selected", session: { id: value.id, cwd: current.cwd, path: `${value.id}.jsonl` } });
+		channel.accept({ type: "snapshot", value: { ...current, sessionId: value.id } });
+		if (value.navigationId !== undefined) channel.accept({ type: "navigationComplete", id: value.navigationId });
+		await route.fulfill({ json: null });
+	});
+	const approval = { kind: "approval", name: "修复登录", firstMessage: "", toolName: "write" } as const;
+	try {
+		const editor = page.getByRole("textbox", { name: "消息", exact: true });
+		await editor.fill("继续当前任务");
+		const toast = page.locator(".toast");
+		for (const id of ["b", "c"]) channel.accept({ type: "sessionAttention", value: { ...approval, sessionId: id } });
+		await expect(toast).toHaveCount(2);
+		await expect(editor).toBeFocused();
+		await page.getByRole("button", { name: "关闭通知" }).last().click();
+		await expect(toast).toHaveCount(1);
+		expect(opened).toEqual([]);
+		await expect(toast.locator(".toast-message")).toHaveText("「修复登录」需要审批：write");
+		await toast.click({ position: { x: 5, y: 10 } });
+		await expect(toast).toHaveCount(0);
+		expect(opened).toEqual(["b"]);
+	} finally { channel.close(); }
+});
+
 test("模型保存失败可查看和复制完整错误，重试成功后清除反馈", async ({ page }) => {
 	const channel = await replayTranscript(page, snapshot());
 	let saves = 0;

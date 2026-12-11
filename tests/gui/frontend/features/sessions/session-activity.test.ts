@@ -11,7 +11,7 @@ function row(busy: boolean, waiting: boolean, unread: boolean) {
 	return parseHTML(renderToStaticMarkup(createElement(TooltipProvider, null, createElement(HistorySessionRow, {
 		item: { key: "task", target: { id: "task" }, path: "/sessions/task.jsonl", title: "任务 A", selected: false, cwd: "/workspace", modified: "",
 			activity: activity("task", "/workspace", waiting ? "waiting" : busy ? "running" : "idle", unread) },
-		lists: null, disabled: false, send: async () => {}, open: () => {}, animated: false,
+		entry: { tabIndex: 0 }, lists: null, openDisabled: false, actionsDisabled: false, error: "", run: () => {}, open: () => {}, animated: false,
 	})))).document;
 }
 
@@ -32,10 +32,7 @@ describe("会话列表状态", () => {
 		expect(document.querySelector(".history-session-row > .activity-border")?.getAttribute("data-activity")).toBe(state);
 		expect(document.querySelector('[aria-label="删除会话 任务 A"]') !== null).toBe(deletable);
 		expect(document.querySelector(".approval-marker") !== null).toBe(waiting);
-		if (waiting) {
-			expect(document.querySelector(".approval-marker title")?.textContent).toBe("等待审批");
-			expect(document.querySelector(".approval-marker path")?.getAttribute("fill")).toBe("currentColor");
-		}
+		if (waiting) expect(document.querySelector(".history-session")?.getAttribute("aria-description")).toBe("等待审批");
 		expect(document.querySelector(".history-session")?.hasAttribute("disabled")).toBe(false);
 		expect(document.querySelector(".history-session")?.getAttribute("data-unread")).toBe(String(unread));
 	});

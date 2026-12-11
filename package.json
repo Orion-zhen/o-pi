@@ -24,7 +24,7 @@
 
 		"typecheck": "tsc",
 		"test": "bun run build:tui && vitest run",
-		"test:gui": "bun scripts/build.mjs web && playwright test --config playwright.gui.config.ts",
+		"test:gui": "bun run build:gui && bun run build:web && playwright test --config playwright.gui.config.ts",
 		"test:desktop": "bun run tar:desktop --dir && playwright test --config playwright.desktop.config.ts",
 		"bench": "bun run build:tui && bun scripts/bench.mjs"
 	},

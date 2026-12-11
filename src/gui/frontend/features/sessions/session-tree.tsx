@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, type ComponentProps } from "react";
 import { BookOpen } from "lucide-react";
 import { hasEntryActions, messageContent, sessionTree, type EntryMessage, type GuiTreeNode } from "./tree.ts";
 import { EntryActions } from "./entry-actions.tsx";
@@ -6,7 +6,7 @@ import type { GuiEntry } from "../../../shared/messages/types.ts";
 import { clean } from "@/ui/content/format.ts";
 import { skillLoaders } from "../../../shared/messages/skill-facts.ts";
 import type { Send } from "@/connection/connection.ts";
-import { useVirtualRows } from "@/ui/use-virtual-rows.ts";
+import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
 import "./session-tree.css";
 
 interface GraphRow {
@@ -38,12 +38,12 @@ export const SessionTree = memo(function SessionTree({ entries, leafId, send, lo
 	entries: GuiEntry[]; leafId: string | null; send: Send | undefined; locate: (id: string) => void;
 }) {
 	const rows = useMemo(() => graphRows(sessionTree(entries, leafId)), [entries, leafId]);
-	const list = useVirtualRows(rows, row => row.node.entry.id, 32);
+	const list = useNavigableRows(rows, row => row.node.entry.id, 32);
 	if (!rows.length) return <p className="tree-empty">暂无可展示的消息。</p>;
 	return (
 		<div ref={list.containerRef} style={list.style} className="session-tree" role="list" aria-label="会话消息树">
 			{list.rows.map(({ item, index, key }) => <div key={key} data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
-				<TreeMessage row={item} send={send} locate={locate} />
+				<TreeMessage row={item} send={send} locate={locate} jumpProps={list.entryProps(index)} />
 			</div>)}
 		</div>
 	);
@@ -90,7 +90,10 @@ function MessagePreview({ message }: { message: EntryMessage }) {
 	return <p className="tree-message-preview">{preview || "无消息正文"}</p>;
 }
 
-function TreeMessage({ row, send, locate }: { row: GraphRow; send: Send | undefined; locate: (id: string) => void }) {
+function TreeMessage({ row, send, locate, jumpProps }: {
+	row: GraphRow; send: Send | undefined; locate: (id: string) => void;
+	jumpProps: Pick<ComponentProps<"button">, "tabIndex" | "onFocus" | "onKeyDown">;
+}) {
 	const { node } = row;
 	const entry = node.entry;
 	const id = entry.id;
@@ -98,7 +101,7 @@ function TreeMessage({ row, send, locate }: { row: GraphRow; send: Send | undefi
 	const skill = message.role === "custom" && message.view === "skill" ? message.details : undefined;
 	const skillPreview = skill ? `${skill.name} · ${skill.deduplicated ? "已加载过，未重复注入" : skillLoaders[skill.loadedBy]}` : undefined;
 	const content = <>
-		<button className="tree-jump" onClick={() => locate(id)} aria-label={`定位消息 ${id}`}>
+		<button {...jumpProps} className="tree-jump" onClick={() => locate(id)} aria-label={`定位消息 ${id}`}>
 			{skill ? <p className="tree-message-preview">{skillPreview}</p> : <MessagePreview message={message} />}
 		</button>
 		{entry.label && <span className="tree-label">{entry.label}</span>}

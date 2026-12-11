@@ -1,5 +1,12 @@
 import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from "react";
 
+function focusSuggestion(event: KeyboardEvent, button: HTMLButtonElement | undefined) {
+	if (!button) return;
+	event.preventDefault();
+	button.focus({ preventScroll: true });
+	button.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 export function useSuggestionNavigation(editor: RefObject<HTMLTextAreaElement | null>) {
 	const ref = useRef<HTMLUListElement>(null);
 	const focused = useRef<HTMLButtonElement | null>(null);
@@ -12,9 +19,14 @@ export function useSuggestionNavigation(editor: RefObject<HTMLTextAreaElement | 
 			if (document.activeElement === document.body || document.activeElement === button) editor.current?.focus();
 		}
 	});
+	const buttons = () => Array.from(ref.current?.querySelectorAll("button") ?? []).filter((button) => !button.closest("[inert]"));
 	return {
 		ref,
 		active,
+		enterSuggestions(event: KeyboardEvent<HTMLTextAreaElement>) {
+			const items = buttons();
+			focusSuggestion(event, event.key === "ArrowDown" ? items[0] : items.at(-1));
+		},
 		onFocus(event: FocusEvent<HTMLUListElement>) {
 			if (event.target instanceof HTMLButtonElement) {
 				focused.current = event.target;
@@ -25,28 +37,21 @@ export function useSuggestionNavigation(editor: RefObject<HTMLTextAreaElement | 
 			focused.current = null;
 			if (!event.currentTarget.contains(event.relatedTarget)) setActive(null);
 		},
-		onKeyDown(event: KeyboardEvent<HTMLElement>): boolean {
-			if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
-			if (event.key === "Escape" && event.currentTarget === ref.current) {
+		onKeyDown(event: KeyboardEvent<HTMLUListElement>) {
+			if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+			if (event.key === "Escape") {
 				event.preventDefault();
 				event.stopPropagation();
 				editor.current?.focus();
-				return true;
+				return;
 			}
-			if (event.key !== "Tab" && event.key !== "ArrowDown" && event.key !== "ArrowUp") return false;
-			if (event.shiftKey && event.key !== "Tab") return false;
-			const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? []).filter((button) => !button.closest("[inert]"));
-			const current = buttons.findIndex((button) => button === document.activeElement);
-			const direction = event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey) ? -1 : 1;
-			const index = current < 0
-				? (direction > 0 ? 0 : buttons.length - 1)
-				: (current + direction + buttons.length) % buttons.length;
-			const next = buttons[index];
-			if (!next) return false;
-			event.preventDefault();
-			next.focus({ preventScroll: true });
-			next.scrollIntoView({ block: "nearest", inline: "nearest" });
-			return true;
+			if (event.key === "Tab") { editor.current?.focus(); return; }
+			if (event.shiftKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+			const items = buttons();
+			const index = items.findIndex((button) => button === event.target);
+			if (index < 0) return;
+			const step = event.key === "ArrowDown" ? 1 : -1;
+			focusSuggestion(event, items[(index + step + items.length) % items.length]);
 		},
 	};
 }

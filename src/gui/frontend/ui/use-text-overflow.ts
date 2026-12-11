@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from "react";
 
 /** 按实际排版判断截断，保留完整文本，不用字符数猜测可见内容。 */
 export function useTextOverflow(text: string, enabled = true) {
-	const [element, ref] = useState<HTMLDivElement | null>(null);
+	const [element, ref] = useState<HTMLElement | null>(null);
 	const [overflow, setOverflow] = useState(false);
 	useLayoutEffect(() => {
 		if (!element || !enabled) return;

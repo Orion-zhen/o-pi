@@ -12,7 +12,7 @@ beforeEach(() => { vi.useFakeTimers(); query.mockReset(); send.mockClear(); });
 function View({ draft }: { draft: string }) {
 	const value = useComposerQueries({ draft, connected: true, query: query as Query, send });
 	return <>
-		<button onClick={() => void value.completeFiles(draft.slice(1))}>补全文件</button>
+		<button onClick={value.requestFiles}>补全文件</button>
 		<output>{value.fileChoices.join(",")}</output><p role="alert">{value.error}</p>
 	</>;
 }
@@ -22,11 +22,12 @@ async function complete() {
 	await act(async () => button.click());
 }
 
-it("修改文件前缀后只显示最新候选，旧失败不能覆盖新结果", async () => {
+it("编辑后重新查询相同前缀，旧请求的失败不覆盖新候选", async () => {
 	const first = Promise.withResolvers<string[]>();
 	query.mockReturnValueOnce(first.promise).mockResolvedValueOnce(["second.ts"]);
-	await render(<View draft="@first" />); await complete();
-	await render(<View draft="@second" />); await complete();
+	await render(<View draft="@file" />); await complete();
+	await render(<View draft="@files" />);
+	await render(<View draft="@file" />); await complete();
 	await act(async () => first.reject(new Error("过时的读取失败")));
 	expect(document.querySelector("output")?.textContent).toBe("second.ts");
 	expect(document.querySelector('[role="alert"]')?.textContent).toBe("");

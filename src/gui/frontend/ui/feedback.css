@@ -25,12 +25,19 @@ pre.feedback-detail-body { white-space: pre-wrap; overflow-wrap: anywhere; margi
 .toast-viewport[data-open="true"] { gap: var(--space-2); }
 .toast[data-behind="true"] { contain: size; }
 .toast[data-behind="true"] > * { visibility: hidden; }
-.toast { position: relative; overflow: clip; flex: none; max-inline-size: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); padding: var(--space-3) var(--space-4); border: thin solid var(--divider); border-radius: var(--radius-lg); pointer-events: auto; }
+.toast { position: relative; overflow: clip; flex: none; max-inline-size: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon message actions" "details details details"; align-items: center; column-gap: var(--space-2); padding: var(--space-3) var(--space-4); border: thin solid var(--divider); border-radius: var(--radius-lg); pointer-events: auto; }
 .toast.floating-surface { background: light-dark(var(--popover), color-mix(in srgb, var(--popover), var(--foreground) 6%)); }
-.toast-message { min-inline-size: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
-.toast-actions { display: flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); }
+.toast-icon { grid-area: icon; display: inline-flex; }
+.toast-content { display: contents; }
+.toast-message { grid-area: message; min-inline-size: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
+.toast-open { grid-area: message; min-inline-size: 0; cursor: pointer; text-align: start; }
+.toast-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
+.toast-open:hover { color: var(--primary); }
+.toast-open:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
+.toast-actions, .toast-details { z-index: 1; }
+.toast-actions { grid-area: actions; display: flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); }
 .toast-countdown { position: absolute; inset-inline: var(--space-4); inset-block-end: 0; block-size: 2px; border-radius: 1px; background: var(--muted-foreground); opacity: 0.5; pointer-events: none; transform-origin: left; animation: toast-countdown 3.5s linear forwards; }
 .toast-countdown[data-expanded="true"] { visibility: hidden; }
 .toast-countdown[data-paused="true"], .toast-viewport[data-open="true"] .toast-countdown { animation-play-state: paused; }
 @keyframes toast-countdown { to { transform: scaleX(0); } }
-.toast-details { grid-column: 1 / -1; min-inline-size: 0; }
+.toast-details { grid-area: details; min-inline-size: 0; }

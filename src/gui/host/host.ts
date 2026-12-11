@@ -61,7 +61,13 @@ export class GuiHost {
 
 	private notifyAttention(value: Attention): void {
 		if (this.closed || process.env.OPI_NO_NOTIFICATIONS === "1") return;
-		if ([...this.clients].some((client) => client.focused)) return;
+		const foreground = [...this.clients].filter((client) => client.focused);
+		if (foreground.length) {
+			for (const client of foreground) {
+				if (client.selected?.id !== value.sessionId) client.emit({ type: "sessionAttention", value });
+			}
+			return;
+		}
 		const sent = new Set<string>();
 		for (const client of this.clients) {
 			const destination = client.notificationDestination;

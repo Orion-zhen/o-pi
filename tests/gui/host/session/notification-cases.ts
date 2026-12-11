@@ -12,37 +12,35 @@ function connect(client: GuiClient) {
 	const events: GuiHostEvent[] = [];
 	const connection = client.connect((delivery) => {
 		if (delivery.kind === "notification") events.push({ type: "notification", value: delivery.value });
-		else connection.acknowledge(delivery.id);
+		else {
+			for (const event of delivery.events) if (event.type === "sessionAttention") events.push(event);
+			connection.acknowledge(delivery.id);
+		}
 	});
 	return {
 		events, close: connection.close,
-		attend: (focused: boolean) => connection.attend({ focused, destination: "web:browser" }),
+		attend: (focused: boolean, destination: string | null = "web:browser") => connection.attend({ focused, destination }),
 	};
 }
 
 export function notificationTests(context: () => { host: GuiClient; agentDir: string }) {
-	describe("会话系统通知", () => {
+	describe("会话提醒", () => {
 		preserveEnv("OPI_NO_NOTIFICATIONS");
 		beforeEach(() => { delete process.env.OPI_NO_NOTIFICATIONS; });
-		it("前台不弹系统通知，切到后台才提醒完成", async () => {
+		it("查看当前会话时静默，查看其他会话无需系统权限即可收到 Toast，失焦后只发系统通知", async () => {
 			const { host } = context();
 			const connection = connect(host);
-			const a = readSnapshot(host).sessionId;
-			connection.attend(true);
-			await host.dispatch({ action: "openSession", id: a }, null);
-			await dispatchCurrent(host, prompt("前台任务"));
+			const id = readSnapshot(host).sessionId;
+			connection.attend(true, null);
+			await host.dispatch(prompt("检查构建"), id);
 			expect(connection.events).toEqual([]);
 			await dispatchCurrent(host, { action: "new" });
-			const b = readSnapshot(host).sessionId;
-			await host.dispatch(prompt("后台任务第一条"), b);
-			expect(connection.events).toEqual([]);
-			await host.dispatch({ action: "openSession", id: a }, null);
-			connection.attend(true);
-			await host.dispatch(prompt("前台查看其他会话"), b);
-			expect(connection.events).toEqual([]);
+			await host.dispatch(prompt("继续检查"), id);
+			const value = { kind: "completed", sessionId: id, name: undefined, firstMessage: "检查构建" };
+			expect(connection.events.splice(0)).toEqual([{ type: "sessionAttention", value }]);
 			connection.attend(false);
-			await host.dispatch(prompt("后台任务第二条"), b);
-			expect(connection.events).toEqual([{ type: "notification", value: { kind: "completed", sessionId: b, name: undefined, firstMessage: "后台任务第一条" } }]);
+			await host.dispatch(prompt("总结结果"), id);
+			expect(connection.events).toEqual([{ type: "notification", value }]);
 			connection.close();
 		});
 
@@ -58,6 +56,11 @@ export function notificationTests(context: () => { host: GuiClient; agentDir: st
 				connections.forEach((connection, index) => connection.attend(index === 1));
 				await dispatchCurrent(host, prompt("被另一窗口查看"));
 				expect(connections.flatMap((connection) => connection.events)).toEqual([]);
+				await second.dispatch({ action: "new" }, id);
+				await dispatchCurrent(host, prompt("另一标签页查看不同会话"));
+				expect(connections.map((connection) => connection.events.splice(0))).toEqual([
+					[], [{ type: "sessionAttention", value: expect.objectContaining({ sessionId: id, kind: "completed" }) }], [],
+				]);
 				connections[1]?.close();
 				await dispatchCurrent(host, { action: "rename", name: "通知测试" });
 				await dispatchCurrent(host, prompt("所有窗口失焦"));
@@ -73,18 +76,18 @@ export function notificationTests(context: () => { host: GuiClient; agentDir: st
 			}
 		});
 
-		it("后台审批独立于当前会话订阅，取消审批不发完成通知", async () => {
+		it("其他会话请求审批时提醒前台窗口，取消后不发完成通知", async () => {
 			const { host, agentDir } = context();
 			await dispatchCurrent(host, prompt("后台写文件"));
 			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
 			const id = readSnapshot(host).sessionId;
 			await dispatchCurrent(host, { action: "new" });
 			const connection = connect(host);
-			connection.attend(false);
+			connection.attend(true);
 			const task = host.dispatch(prompt("后台写文件"), id);
 			try {
 				await expect.poll(() => connection.events).toEqual([
-					{ type: "notification", value: expect.objectContaining({ kind: "approval", sessionId: id, toolName: "write", firstMessage: "后台写文件" }) },
+					{ type: "sessionAttention", value: expect.objectContaining({ kind: "approval", sessionId: id, toolName: "write", firstMessage: "后台写文件" }) },
 				]);
 			} finally { await host.dispatch({ action: "abort" }, id); await task; connection.close(); }
 			expect(connection.events).toHaveLength(1);

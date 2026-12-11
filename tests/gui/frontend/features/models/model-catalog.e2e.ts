@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
+import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 
 const cacheLabel = "hf cache · " + "model-variant-".repeat(5) + "Q4";
 test.beforeEach(async ({ workspace: { agentDir } }) => {
@@ -17,6 +18,21 @@ test.beforeEach(async ({ workspace: { agentDir } }) => {
 	});`);
 	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never",
 		defaultProvider: "local", defaultModel: "cached", enabledModels: ["local/cached", "local/preset", "local/mini"] }));
+});
+
+test("搜索标题模型并用键盘选中", async ({ gui: { page } }) => {
+	if (test.info().project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
+	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await selectSettingsCategory(page, "对话与输入");
+	const model = page.getByRole("combobox", { name: "标题模型", exact: true });
+	await model.click();
+	const search = page.getByRole("textbox", { name: "搜索模型" });
+	await search.fill("local/mini");
+	await search.press("ArrowDown");
+	await expect(page.getByRole("option").filter({ hasText: "local/mini" })).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(model).toBeFocused();
+	await expect(model).toContainText("Mini");
 });
 
 test("提供方标签可区分同名模型，长标签换行且不改变常用顺序", async ({ gui: { page } }) => {

@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { History, Search } from "lucide-react";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { SearchInput } from "@/ui/search-input.tsx";
 import {
 	DropdownMenu,
@@ -12,6 +12,8 @@ import {
 
 export function InputHistory({ history, select, focusEditor }: { history: string[]; select: (text: string) => void; focusEditor: () => void }) {
 	const [search, setSearch] = useState("");
+	const trigger = useRef<HTMLButtonElement>(null);
+	const list = useRef<HTMLDivElement>(null);
 	const searchInput = useRef<HTMLInputElement>(null);
 	const preserveSearchFocus = (event: PointerEvent<HTMLDivElement>) => {
 		if (document.activeElement === searchInput.current) event.preventDefault();
@@ -19,30 +21,30 @@ export function InputHistory({ history, select, focusEditor }: { history: string
 	const filter = search.toLowerCase();
 	const entries = history.map((text, index) => ({ text, index })).filter(({ text }) => text.toLowerCase().includes(filter)).reverse();
 	return (
-		<DropdownMenu onOpenChange={() => setSearch("")}>
+		<DropdownMenu modal={false} onOpenChange={(open) => { if (open) setSearch(""); }}>
 			<DropdownMenuTrigger asChild>
-				<IconButton label="输入历史" disabled={!history.length}>
+				<ToolbarIconButton ref={trigger} label="输入历史" disabled={!history.length}>
 					<History />
-				</IconButton>
+				</ToolbarIconButton>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
 				align="end"
 				className="history-menu"
-				onKeyDown={(event) => {
-					if (event.key !== "Tab") return;
-					event.preventDefault();
-					if (event.target === searchInput.current) event.currentTarget.focus();
-					else searchInput.current?.focus();
+				onKeyDownCapture={(event) => {
+					if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+					event.stopPropagation();
+					const inSearch = event.target === searchInput.current;
+					if (!event.shiftKey && !inSearch) { event.preventDefault(); searchInput.current?.focus(); }
+					else if (event.shiftKey && inSearch && entries.length) { event.preventDefault(); event.currentTarget.focus(); }
+					else trigger.current?.focus();
 				}}
-				onCloseAutoFocus={(event) => {
-					event.preventDefault();
-					focusEditor();
-				}}
+				onEscapeKeyDown={focusEditor}
+				onCloseAutoFocus={(event) => event.preventDefault()}
 			>
 				<DropdownMenuLabel>输入历史</DropdownMenuLabel>
-				<div className="history-menu-list">
+				<div ref={list} className="history-menu-list">
 					{entries.map(({ text, index }) => (
-						<DropdownMenuItem key={index} className="hover:bg-accent hover:text-accent-foreground" onSelect={() => select(text)} onPointerMove={preserveSearchFocus} onPointerLeave={preserveSearchFocus}>
+						<DropdownMenuItem key={index} className="hover:bg-accent hover:text-accent-foreground" onSelect={() => { select(text); focusEditor(); }} onPointerMove={preserveSearchFocus} onPointerLeave={preserveSearchFocus}>
 							{text.slice(0, 120)}
 						</DropdownMenuItem>
 					))}
@@ -57,7 +59,14 @@ export function InputHistory({ history, select, focusEditor }: { history: string
 						value={search}
 						onValueChange={setSearch}
 						onKeyDown={(event) => {
-							if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation();
+							if (event.key === "Escape") return;
+							event.stopPropagation();
+							if (event.nativeEvent.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+							if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+								const items = list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+								const item = items?.[event.key === "ArrowDown" ? 0 : items.length - 1];
+								if (item) { event.preventDefault(); item.focus(); }
+							}
 						}}
 					/>
 				</div>

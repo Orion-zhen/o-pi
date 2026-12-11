@@ -113,6 +113,14 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
+@utility control-focus {
+	&:focus-visible { outline: 2px solid var(--control-focus-color, var(--ring)); outline-offset: -2px; }
+}
+
+@utility picker-options {
+	& button:focus-visible { background: var(--primary); color: var(--primary-foreground); outline-color: transparent; }
+}
+
 @utility rounded-full { corner-shape: round; }
 
 @layer base {

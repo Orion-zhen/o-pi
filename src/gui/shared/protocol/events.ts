@@ -11,6 +11,7 @@ export type FeedbackTone = "info" | "success" | "warning" | "error";
 
 export type GuiEvent =
 	| { type: "notification"; value: Attention }
+	| { type: "sessionAttention"; value: Attention }
 	| { type: "selected"; session: { id: string; cwd: string; path: string } | null; draftFrom?: string }
 	| { type: "navigationComplete"; id: number }
 	| { type: "startupError"; message: string }

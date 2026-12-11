@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { useOperation } from "@/connection/use-operation.ts";
 import { AnimatePresence, motion } from "motion/react";
 import { listDepth, settle } from "@/ui/motion/transitions.ts";
@@ -14,9 +14,9 @@ import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { HistorySessionRow } from "./history-session-row.tsx";
+import { HistorySessionRow, type SessionRowAction } from "./history-session-row.tsx";
 import { ListScroll } from "@/ui/list-scroll.tsx";
-import { useVirtualRows } from "@/ui/use-virtual-rows.ts";
+import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
 import { workspaceLabel } from "@/ui/content/format.ts";
 import "./sessions.css";
 
@@ -76,6 +76,19 @@ function SessionRows({ items, gui, close, search, startup }: {
 	const { run: open, pending: switching, error } = useOperation(async (item: SessionListItem) => {
 		if (!item.selected) await gui.send({ action: "openSession", ...item.target });
 	}, close);
+	const [operations, setOperations] = useState(() => new Map<string, "pending" | { error: string }>());
+	const run = async (action: SessionRowAction) => {
+		if (operations.get(action.path) === "pending") return;
+		setOperations(current => new Map(current).set(action.path, "pending"));
+		try { await gui.send(action); }
+		catch (error) {
+			setOperations(current => new Map(current).set(action.path, { error: error instanceof Error ? error.message : String(error) }));
+			return;
+		}
+		setOperations(current => { const next = new Map(current); next.delete(action.path); return next; });
+	};
+	const disabled = switching || !gui.connected;
+	const canOpen = (item: SessionListItem) => !disabled && (operations.get(item.key) !== "pending" || item.activity?.state === "waiting");
 	const matches = useMemo(() => new Map(search?.hits.map((hit) => [hit.path, hit])), [search?.hits]);
 	const searching = search !== undefined;
 	const visible = useMemo(() => {
@@ -88,9 +101,10 @@ function SessionRows({ items, gui, close, search, startup }: {
 		return [...titles, ...content];
 	}, [items, searching, matches]);
 	const visibleKeys = useMemo(() => new Set(visible.map((item) => item.key)), [visible]);
-	const list = useVirtualRows(visible, item => item.key, search ? 64 : 44, 20);
+	const list = useNavigableRows(visible, item => item.key, search ? 64 : 44, 20, canOpen);
 	const { lists, ...interaction } = useStartupLists("sessions", startup, list.rows.map((row) => row.key), list.root);
 	const rows = list.rows.map(({ item, index }) => {
+		const operation = operations.get(item.key);
 		// Motion 复用行节点时不会补调新增的 ref，普通布局也需登记测量节点。
 		return <motion.div key={item.key} layout={list.windowed ? "position" : false} layoutDependency={visible}
 			initial={false} {...(list.windowed ? {} : { animate: { height: "auto", paddingBottom: "var(--space-1)" }, exit: "exit" })}
@@ -99,7 +113,8 @@ function SessionRows({ items, gui, close, search, startup }: {
 			data-index={index} className={list.windowed ? "history-virtual-row" : undefined}
 			ref={list.virtualizer.measureElement}
 			style={{ minWidth: 0, ...list.rowStyle, ...(!list.windowed && { overflow: "clip" }) }}>
-			<HistorySessionRow item={item} lists={lists} disabled={switching || !gui.connected} send={gui.send} animated={!list.windowed} open={open} match={matches.get(item.path ?? "")} />
+			<HistorySessionRow item={item} entry={list.entryProps(index)} lists={lists} openDisabled={!canOpen(item)} actionsDisabled={disabled || operation === "pending"}
+				error={typeof operation === "object" ? operation.error : ""} run={run} animated={!list.windowed} open={open} match={matches.get(item.path ?? "")} />
 		</motion.div>;
 	});
 	return <><Feedback compact message={error} tone="error" /><div ref={list.containerRef} style={list.style} className="workspace-session-list" {...interaction}>

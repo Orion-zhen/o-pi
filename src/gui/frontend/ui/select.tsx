@@ -14,7 +14,7 @@ export function SelectTrigger({ className, children, density = "default", ...pro
 		<SelectPrimitive.Trigger
 			data-slot="select-trigger"
 			className={cn(
-				"inline-flex w-fit min-w-0 items-center justify-between gap-[0.5em] rounded-md border border-input bg-(--surface) text-sm leading-normal transition-[background-color,color,border-color,box-shadow] outline-none hover:bg-accent disabled:pointer-events-none disabled:opacity-45 data-[state=open]:bg-accent [&>span:first-child]:min-w-0 [&>span:first-child]:truncate",
+				"inline-flex w-fit min-w-0 items-center justify-between gap-[0.5em] rounded-md border border-input bg-(--surface) text-sm leading-normal transition-[background-color,color,border-color,box-shadow] control-focus hover:bg-accent disabled:pointer-events-none disabled:opacity-45 data-[state=open]:bg-accent [&>span:first-child]:min-w-0 [&>span:first-child]:truncate",
 				fieldSize[density],
 				className,
 			)}

@@ -26,8 +26,14 @@ test("搜索已有 SSH 主机，修改地址并添加端口后保存", async ({ 
 	await settings.getByRole("button", { name: "展开 devbox", exact: true }).click();
 	await settings.getByRole("textbox", { name: "HostName", exact: true }).fill("new.example.net");
 	await settings.getByRole("button", { name: "添加字段" }).click();
-	await page.getByRole("button", { name: "Port", exact: true }).click();
-	await settings.getByRole("textbox", { name: "Port", exact: true }).fill("2222");
+	const search = page.getByRole("textbox", { name: "搜索字段" });
+	await search.fill("port");
+	await search.press("ArrowDown");
+	await expect(page.getByRole("button", { name: "Port", exact: true })).toBeFocused();
+	await page.keyboard.press("Enter");
+	const port = settings.getByRole("textbox", { name: "Port", exact: true });
+	await expect(port).toBeFocused();
+	await port.fill("2222");
 	await settings.getByRole("button", { name: "保存", exact: true }).click();
 
 	await expect(settings.getByRole("status", { name: "已保存" })).toBeVisible();

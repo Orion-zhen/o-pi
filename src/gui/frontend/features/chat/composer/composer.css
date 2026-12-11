@@ -61,7 +61,7 @@
 .suggestions:not(:empty) { padding: 0.375em; border-bottom: thin solid var(--border); }
 .suggestions > li { flex-shrink: 0; min-inline-size: 0; }
 .suggestions button { display: flex; justify-content: flex-start; gap: 1em; inline-size: 100%; block-size: auto; padding: 0.625em 0.75em; text-align: start; line-height: 1.5; }
-.suggestions button:focus-visible { background: transparent; border-color: transparent; box-shadow: none; color: var(--foreground); }
+.suggestions button:focus-visible { outline: none; background: transparent; border-color: transparent; box-shadow: none; color: var(--foreground); }
 .suggestions .animated-background { border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 25%, transparent); }
 .suggestion-label, .suggestion-description { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suggestion-label { flex: 1; }

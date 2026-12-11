@@ -84,7 +84,7 @@ test.describe("输入历史", () => {
 		await expect(search).toBeFocused();
 		await search.pressSequentially("alpha");
 		await expect(entries).toHaveCount(2);
-		await search.press("Tab");
+		await search.press("ArrowDown");
 		await expect(entries.first()).toBeFocused();
 		await page.keyboard.press("Enter");
 		await expect(editor).toHaveValue("最新 ALPHA 记录");

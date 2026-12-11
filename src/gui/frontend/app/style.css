@@ -43,6 +43,10 @@ html:has(#root), body:has(> #root) { block-size: 100%; overflow: clip; }
 .overlay-list-row > * { grid-area: 1 / 1; }
 .overlay-list-row > button { block-size: auto; }
 .overlay-list-row:is(:hover, :focus-within) { --row-action-background: var(--accent); background: var(--accent); }
+.overlay-list-row:has(> [data-list-entry]:focus-visible) { --row-action-background: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+.overlay-list-row > [data-list-entry]:focus-visible { background: transparent; color: inherit; outline-color: transparent; }
+.overlay-list-row > [data-list-entry]:focus-visible :is(svg, .file-name, .git-status, .git-descendants, time) { color: inherit; }
+@media (forced-colors: active) { .overlay-list-row > [data-list-entry]:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
 .row-actions { display: flex; align-items: center; justify-self: end; z-index: 1; border-radius: inherit; background: var(--row-action-background, var(--popover)); opacity: 0; pointer-events: none; }
 .overlay-list-row:is(:hover, :focus-within) > .row-actions { opacity: 1; pointer-events: auto; }
 .overlay-list-row[data-editing="true"] > .row-actions { visibility: hidden; pointer-events: none; }

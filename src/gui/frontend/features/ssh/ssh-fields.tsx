@@ -4,6 +4,7 @@ import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Input } from "@/ui/input.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
+import { usePickerNavigation } from "@/ui/use-picker-navigation.ts";
 import { SearchInput } from "@/ui/search-input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
 import type { SshDirective } from "./ssh-draft.ts";
@@ -15,24 +16,23 @@ export function SshFieldPicker({ disabled, add }: { disabled: boolean; add: (nam
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const picked = useRef(false);
-	const firstButton = useRef<HTMLButtonElement>(null);
+	const navigation = usePickerNavigation(() => setOpen(false));
 	const filter = search.trim().toLowerCase();
 	const options = [...fieldNames.filter((key) => key.toLowerCase().includes(filter)), ""] satisfies [...string[], string];
 	const select = (key: string) => { picked.current = true; setOpen(false); add(key); };
 	return <Popover open={open} onOpenChange={(value) => { if (value) setSearch(""); setOpen(value); }}>
-		<PopoverTrigger asChild><Button variant="ghost" size="sm" disabled={disabled}><Plus />添加字段</Button></PopoverTrigger>
-		<PopoverContent aria-label="添加字段" align="end" className="ssh-field-picker" onCloseAutoFocus={(event) => {
+		<PopoverTrigger asChild><Button ref={navigation.trigger} variant="ghost" size="sm" disabled={disabled}><Plus />添加字段</Button></PopoverTrigger>
+		<PopoverContent aria-label="添加字段" align="end" className="ssh-field-picker" onKeyDown={navigation.onKeyDown} onCloseAutoFocus={(event) => {
 			if (picked.current) { event.preventDefault(); picked.current = false; }
 		}}>
-			<SearchInput autoComplete="off" icon={Search} aria-label="搜索字段" placeholder="搜索字段…" value={search} onValueChange={setSearch}
+			<SearchInput ref={navigation.search} autoComplete="off" icon={Search} aria-label="搜索字段" placeholder="搜索字段…" value={search} onValueChange={setSearch}
 				onKeyDown={(event) => {
-					if (event.nativeEvent.isComposing || (event.key !== "ArrowDown" && event.key !== "Enter")) return;
+					if (event.nativeEvent.isComposing || event.key !== "Enter") return;
 					event.preventDefault();
-					if (event.key === "ArrowDown") firstButton.current?.focus();
-					else select(options[0]);
+					select(options[0]);
 				}} />
-			<div className="ssh-field-options">
-				{options.map((name, index) => <Button variant="ghost" size="sm" key={name} ref={index === 0 ? firstButton : undefined} onClick={() => select(name)}>
+			<div ref={navigation.list} className="ssh-field-options picker-options">
+				{options.map((name) => <Button variant="ghost" size="sm" key={name} tabIndex={-1} onClick={() => select(name)}>
 					{name ? <code>{name}</code> : "自定义字段"}
 				</Button>)}
 			</div>
