@@ -9,6 +9,7 @@ export class SystemPromptViewer implements Component {
 	private readonly lines: string[];
 	private readonly title: string;
 	private readonly scroll = new ScrollPosition();
+	private cached: { width: number; lines: string[] } | undefined;
 
 	constructor(content: string, private readonly theme: Theme, private readonly getRows: () => number,
 		private readonly done: () => void, tokenScope: TokenCounterScope) {
@@ -25,7 +26,9 @@ export class SystemPromptViewer implements Component {
 	render(width: number): string[] {
 		const innerWidth = borderedPanelContentWidth(width);
 		const framed = innerWidth >= 0;
-		const body = this.formatBody(framed ? innerWidth : width);
+		const bodyWidth = framed ? innerWidth : width;
+		if (this.cached?.width !== bodyWidth) this.cached = { width: bodyWidth, lines: this.formatBody(bodyWidth) };
+		const body = this.cached.lines;
 		const height = this.bodyHeight();
 		this.scroll.clamp(body.length, height);
 		const top = this.scroll.top;
@@ -40,7 +43,7 @@ export class SystemPromptViewer implements Component {
 		return framed ? renderBorderedPanel(lines, width, this.theme) : lines.map(line => truncateToWidth(line, width, "", true));
 	}
 
-	invalidate(): void {}
+	invalidate(): void { this.cached = undefined; }
 
 	private bodyHeight(): number {
 		return Math.max(1, Math.floor(this.getRows() * 0.75) - 5);
@@ -57,6 +60,7 @@ export class SystemPromptViewer implements Component {
 }
 
 function wrapByColumns(text: string, width: number): string[] {
+	if (visibleWidth(text) <= width) return [text || " "];
 	const lines: string[] = [];
 	let current = "";
 	let currentWidth = 0;

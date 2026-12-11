@@ -14,7 +14,7 @@ let runtime: WebSearchCapability;
 let format: "json" | "sse";
 const fetchImpl = vi.fn<WebHttpFetch>();
 const rows = [{ title: "Pi docs", url: "https://example.com/docs?utm_source=exa#top", highlights: ["Pi reference"] }];
-let callResponse: () => Promise<WebHttpResponse>;
+let callResponse: (id: number) => Promise<WebHttpResponse>;
 
 function rpc(id: unknown, result: unknown): WebHttpResponse {
 	const json = JSON.stringify({ jsonrpc: "2.0", id, result });
@@ -23,8 +23,8 @@ function rpc(id: unknown, result: unknown): WebHttpResponse {
 		"mcp-session-id": "test-session",
 	});
 }
-function toolResult(content: unknown, isError = false): WebHttpResponse {
-	return rpc(1, { content: [{ type: "text", text: typeof content === "string" ? content : JSON.stringify(content) }], isError });
+function toolResult(id: number, content: unknown, isError = false): WebHttpResponse {
+	return rpc(id, { content: [{ type: "text", text: typeof content === "string" ? content : JSON.stringify(content) }], isError });
 }
 
 beforeEach(() => {
@@ -33,14 +33,14 @@ beforeEach(() => {
 	config.websearch.anysearch.enabled = false;
 	format = "sse";
 
-	callResponse = async () => toolResult({ results: rows });
+	callResponse = async id => toolResult(id, { results: rows });
 	fetchImpl.mockReset().mockImplementation(async (_url, init) => {
 		if (init.method === "DELETE") return httpResponse(204, "");
 		if (init.method === "GET") return httpResponse(405, "");
 		const request = JSON.parse(init.body ?? "null");
 		if (request.method === "initialize") return rpc(request.id, { protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "exa", version: "test" } });
 		if (request.method === "notifications/initialized" || request.method === "notifications/cancelled") return httpResponse(202, "");
-		if (request.method === "tools/call") return callResponse();
+		if (request.method === "tools/call") return callResponse(request.id);
 		throw new Error(`unexpected request: ${init.body}`);
 	});
 	runtime = createWebSearchRuntime({ loadConfig: async () => structuredClone(config), bindFetch: () => fetchImpl });
@@ -57,7 +57,7 @@ function calls(method: string) {
 describe("Exa MCP 免 key 搜索", () => {
 	it.each(["json", "sse"] as const)("零 API key 时通过 SDK 处理 %s 响应，沿用域名过滤和结果规范化", async (responseFormat) => {
 		format = responseFormat;
-		callResponse = async () => toolResult({ results: [
+		callResponse = async id => toolResult(id, { results: [
 			{ title: "Excluded", url: "https://outside.test/" }, ...rows,
 			{ title: "Duplicate", url: "https://example.com/docs" },
 			{ title: "Fallback text", url: "https://example.com/extra", text: "Pi extra" },
@@ -81,6 +81,7 @@ describe("Exa MCP 免 key 搜索", () => {
 		expect(request?.[1].headers["mcp-session-id"]).toBe("test-session");
 		expect(fetchImpl.mock.calls.some(([, init]) => init.method === "DELETE" && init.headers["mcp-session-id"] === "test-session")).toBe(true);
 		expect(calls("tools/list")).toHaveLength(0);
+		expect(fetchImpl.mock.calls.some(([, init]) => init.method === "GET")).toBe(false);
 	});
 
 	it("MCP 将日期范围转换为结构化参数", async () => {
@@ -107,7 +108,7 @@ describe("Exa MCP 免 key 搜索", () => {
 		const title = "Pi reference ".repeat(50).trim();
 		const highlights = ["First relevant passage. ".repeat(50), "Additional passage. ".repeat(50)];
 		const text = "```ts\n  const pi = 3.14;\n```\n".repeat(100);
-		callResponse = async () => toolResult({ results: [{ title, url: "https://example.com/docs", highlights, text }] });
+		callResponse = async id => toolResult(id, { results: [{ title, url: "https://example.com/docs", highlights, text }] });
 		const result = await search();
 		expect(result.details).toMatchObject({ status: "success", results: [{ title, snippet: [...highlights, text].join("\n\n") }] });
 		expect(result.content).toContain(title);
@@ -153,13 +154,13 @@ describe("Exa MCP 免 key 搜索", () => {
 		["web_search_advanced_exa error (402): quota exhausted", "QUOTA_EXHAUSTED"],
 		["web_search_advanced_exa error: failed", "HTTP_ERROR"],
 	] as const)("MCP 工具错误 %s 不当作搜索结果", async (text, code) => {
-		callResponse = async () => toolResult(text, true);
+		callResponse = async id => toolResult(id, text, true);
 		await expect(search()).resolves.toMatchObject({ details: { error: { code } } });
 		expect(calls("tools/call")).toHaveLength(1);
 	});
 
 	it.each(["not JSON", '{"results":{}}', '{}'])("非法结果 %s 明确报解析失败", async (content) => {
-		callResponse = async () => toolResult(content);
+		callResponse = async id => toolResult(id, content);
 		await expect(search()).resolves.toMatchObject({ details: { error: { code: "PARSE_FAILED" } } });
 	});
 
@@ -170,7 +171,7 @@ describe("Exa MCP 免 key 搜索", () => {
 	});
 
 	it("MCP JSON-RPC 错误和错误内容类型沿用公开错误结构", async () => {
-		callResponse = async () => httpResponse(200, JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32601, message: "unknown tool" } }), { "content-type": "application/json" });
+		callResponse = async id => httpResponse(200, JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "unknown tool" } }), { "content-type": "application/json" });
 		await expect(search()).resolves.toMatchObject({ details: { error: { code: "CONFIG_ERROR" } } });
 		callResponse = async () => httpResponse(200, "plain text");
 		await expect(search()).resolves.toMatchObject({ details: { error: { code: "UNSUPPORTED_CONTENT_TYPE" } } });
@@ -223,17 +224,18 @@ describe("Exa MCP 免 key 搜索", () => {
 		expect(fetchImpl.mock.calls.some(([, init]) => init.method === "DELETE")).toBe(true);
 	});
 
-	it("结束搜索会取消 SDK 的后台 SSE 流，不重连", async () => {
-		const original = fetchImpl.getMockImplementation();
-		if (original === undefined) throw new Error("missing HTTP boundary");
-		const cancel = vi.fn(async () => undefined);
-		fetchImpl.mockImplementation(async (url, init) => init.method === "GET" ? {
-			...httpResponse(200, "", { "content-type": "text/event-stream" }),
-			body: { getReader: () => ({ read: () => new Promise(() => undefined), cancel }), cancel },
-		} : original(url, init));
-		await expect(search()).resolves.toMatchObject({ details: { status: "success" } });
-		expect(cancel).toHaveBeenCalledOnce();
-		expect(fetchImpl.mock.calls.filter(([, init]) => init.method === "GET")).toHaveLength(1);
+	it("用户取消握手时中止 HTTP 请求，不发送搜索", async () => {
+		const started = deferredVoid();
+		fetchImpl.mockImplementationOnce(async (_url, init) => {
+			started.resolve();
+			return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
+		});
+		const controller = new AbortController();
+		const pending = search(controller.signal);
+		await started.promise;
+		controller.abort();
+		await expect(pending).resolves.toMatchObject({ details: { error: { code: "ABORTED" } } });
+		expect(calls("tools/call")).toHaveLength(0);
 	});
 
 	it("会话终止超时最多等待一秒，仍返回成功结果", async () => {

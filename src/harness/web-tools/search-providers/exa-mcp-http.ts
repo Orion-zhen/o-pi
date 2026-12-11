@@ -1,4 +1,4 @@
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { McpFetch } from "@earendil-works/pi-mcp";
 
 import type { WebSearchErrorCode } from "../core/types.ts";
 import type { WebHttpFetch, WebHttpBody } from "../network/types.ts";
@@ -17,14 +17,13 @@ export function createExaMcpFetch(options: {
 	maxBytes: number;
 	onBytes: (bytes: number) => void;
 	onFailure: (error: unknown) => void;
-}): FetchLike {
+}): McpFetch {
 	return async (input, init) => {
 		const method = init?.method ?? "GET";
 		if (method !== "GET" && method !== "POST" && method !== "DELETE") throw new Error(`unsupported MCP HTTP method: ${method}`);
 		if (init?.body !== undefined && typeof init.body !== "string") throw new Error("MCP request body must be a string.");
-		// 会话终止独立于已取消的搜索，最多等待一秒。
-		const budget = method === "DELETE" ? AbortSignal.timeout(1000) : options.signal;
-		const signal = init?.signal == null ? budget : AbortSignal.any([budget, init.signal]);
+		// SDK 为 DELETE 单独限时，搜索取消后仍可关闭会话。
+		const signal = !init?.signal ? options.signal : method === "DELETE" ? init.signal : AbortSignal.any([options.signal, init.signal]);
 		signal.throwIfAborted();
 		const response = await options.fetchImpl(new URL(input), {
 			method, redirect: "manual", signal,
