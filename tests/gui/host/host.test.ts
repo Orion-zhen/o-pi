@@ -1,6 +1,7 @@
 import "../../harness/approval/fixture.ts";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { createCanvas } from "@napi-rs/canvas";
+import readTool from "../../fixtures/pi-migration/read-tool.json" with { type: "json" };
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -520,6 +521,14 @@ describe("GUI 直接使用 SDK", () => {
 
 	it("真实文件工具回路、会话恢复和结构化面板，不启动 CLI 或 RPC", async () => {
 		await dispatchCurrent(host, prompt("Read input, write output"));
+		const requests = chatRequests.filter(request => request.tools);
+		expect(requests[0]?.tools?.find(tool => tool.function.name === "read")).toEqual(readTool);
+		const id = requests[1]?.messages.at(-1)?.tool_call_id;
+		expect(id).toMatch(/^call-\d+$/);
+		expect(requests[1]?.messages.slice(-2)).toEqual([
+			{ role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name: "read", arguments: '{"path":"input.txt"}' } }] },
+			{ role: "tool", tool_call_id: id, content: '<read path="input.txt" lines="1-1/1">\ninput\n</read>' },
+		]);
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI SDK result\n");
 		expect(JSON.stringify(readSnapshot(host).messages)).toContain("GUI completed");
 		expect(JSON.stringify(readSnapshot(host))).not.toContain("private-fixture-secret");

@@ -1,0 +1,18 @@
+{"type":"session","version":3,"id":"old-session","timestamp":"2026-01-02T12:00:00Z","cwd":"/fixture/workspace"}
+{"type":"session_info","id":"title","parentId":null,"timestamp":"2026-01-02T12:00:00Z","name":"Baseline branches"}
+{"type":"model_change","id":"model","parentId":"title","timestamp":"2026-01-02T12:00:00Z","provider":"fixture","modelId":"patch"}
+{"type":"thinking_level_change","id":"level","parentId":"model","timestamp":"2026-01-02T12:00:00Z","thinkingLevel":"high"}
+{"type":"message","id":"system","parentId":"level","timestamp":"2026-01-02T12:00:00Z","message":{"role":"system","content":"SYSTEM_ALPHA","toolsAdded":[{"name":"codemode","description":"Run code","parameters":{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}}],"timestamp":1}}
+{"type":"message","id":"question","parentId":"system","timestamp":"2026-01-02T12:00:00Z","message":{"role":"user","content":"RAW_QUESTION","timestamp":2}}
+{"type":"message","id":"call","parentId":"question","timestamp":"2026-01-02T12:00:00Z","message":{"role":"assistant","api":"openai-completions","provider":"fixture","model":"patch","timestamp":3,"stopReason":"toolUse","content":[{"type":"toolCall","id":"code","name":"codemode","arguments":{"code":"await tools.write({path:'a', content:'new'})"}}],"usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0,"totalTokens":2,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
+{"type":"custom","customType":"opi.gui.nested-mutation","id":"diff","parentId":"call","timestamp":"2026-01-02T12:00:00Z","data":{"toolCallId":"code/1","toolName":"write","diff":"+ GUI_ONLY_DIFF"}}
+{"type":"message","id":"result","parentId":"diff","timestamp":"2026-01-02T12:00:00Z","message":{"role":"toolResult","toolCallId":"code","toolName":"codemode","timestamp":4,"isError":false,"content":[{"type":"text","text":"SCRIPT_OUTPUT"}],"nestedCalls":{"complete":true,"calls":[{"id":"code/1","name":"write","arguments":{"path":"a","content":"new"},"status":"ok"}]}}}
+{"type":"custom","customType":"prune","id":"pruned","parentId":"result","timestamp":"2026-01-02T12:00:00Z","data":{"operation":"prune","toolCallIds":["code"],"previousToolCallIds":[]}}
+{"type":"context_edit","id":"edited","parentId":"pruned","timestamp":"2026-01-02T12:00:00Z","targetId":"question","replacement":{"content":"EDITED_QUESTION"}}
+{"type":"custom","customType":"prune","id":"restored","parentId":"edited","timestamp":"2026-01-02T12:00:00Z","data":{"operation":"restore","toolCallIds":[],"restoredEntryId":"pruned"}}
+{"type":"model_change","id":"other-model","parentId":"question","timestamp":"2026-01-02T12:00:00Z","provider":"fixture","modelId":"flat"}
+{"type":"thinking_level_change","id":"other-level","parentId":"other-model","timestamp":"2026-01-02T12:00:00Z","thinkingLevel":"off"}
+{"type":"message","id":"other-system","parentId":"other-level","timestamp":"2026-01-02T12:00:00Z","message":{"role":"system","content":"SYSTEM_BETA","toolsRemoved":[{"name":"codemode"}],"timestamp":5}}
+{"type":"message","id":"kept","parentId":"other-system","timestamp":"2026-01-02T12:00:00Z","message":{"role":"user","content":"KEPT_QUESTION","timestamp":6}}
+{"type":"custom_message","id":"notice","parentId":"kept","timestamp":"2026-01-02T12:00:00Z","customType":"notice","display":true,"content":"CUSTOM_NOTICE"}
+{"type":"compaction","id":"summary","parentId":"notice","timestamp":"2026-01-02T12:00:00Z","summary":"EARLIER_WORK","firstKeptEntryId":"kept","tokensBefore":1000,"systemMessage":{"role":"system","content":"SYSTEM_ALPHA\n\nSYSTEM_BETA","timestamp":7}}

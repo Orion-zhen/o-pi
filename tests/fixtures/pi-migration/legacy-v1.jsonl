@@ -1,0 +1,2 @@
+{"type":"session","id":"legacy-v1","cwd":"/fixture/workspace","timestamp":"2026-01-02T12:00:00Z"}
+{"type":"message","timestamp":"2026-01-02T12:00:00Z","message":{"role":"user","content":"V1_QUESTION","timestamp":1}}

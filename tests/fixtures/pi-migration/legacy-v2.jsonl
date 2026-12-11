@@ -1,0 +1,3 @@
+{"type":"session","version":2,"id":"legacy-v2","cwd":"/fixture/workspace","timestamp":"2026-01-02T12:00:00Z"}
+{"type":"message","id":"question","parentId":null,"timestamp":"2026-01-02T12:00:00Z","message":{"role":"user","content":"V2_QUESTION","timestamp":1}}
+{"type":"message","id":"hook","parentId":"question","timestamp":"2026-01-02T12:00:00Z","message":{"role":"hookMessage","customType":"notice","display":true,"content":"V2_NOTICE","timestamp":2}}

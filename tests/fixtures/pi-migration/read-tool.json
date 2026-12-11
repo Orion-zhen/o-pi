@@ -1,0 +1,27 @@
+{
+  "type": "function",
+  "function": {
+    "name": "read",
+    "description": "Read one text, image or PDF file.",
+    "parameters": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "description": "Text, image or PDF file path." },
+        "lines": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[1-9][0-9]*(?:-(?:[1-9][0-9]*)?)?(?:,[1-9][0-9]*(?:-(?:[1-9][0-9]*)?)?)*$",
+          "description": "Text line ranges: N, N-M, or N-, supports multiple comma-separated ranges; 1-based inclusive."
+        },
+        "pages": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[1-9][0-9]*(?:-(?:[1-9][0-9]*)?)?(?:,[1-9][0-9]*(?:-(?:[1-9][0-9]*)?)?)*$",
+          "description": "PDF page ranges: N, N-M, or N-, supports multiple comma-separated ranges; 1-based inclusive."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
