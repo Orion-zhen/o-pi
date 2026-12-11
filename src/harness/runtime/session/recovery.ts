@@ -724,7 +724,6 @@ export class SessionRecovery {
 			}
 
 			this.refreshFinalizedContext();
-			this.session.loadout.restoreToolsFromTranscript();
 			this.session.mcp.tools?.restore(this.session.sessionManager);
 
 			this.branchSummaryController = undefined;

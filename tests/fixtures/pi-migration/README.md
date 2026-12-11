@@ -47,8 +47,8 @@
 | 自定义和内置模型、凭据、思考等级、重载、llama.cpp | 移植 `core/{model-config,provider-composer,model-registry,model-runtime,auth-storage}.ts` 与所用 `extensions/llama/`。改接 opi `harness/model-services/`，保留 pi-ai 协议和认证 | 会话创建、GUI `session/{models,model-services,login}.ts` | `harness/model-services/native-session.test.ts`、`gui/host/config/model-services.test.ts`、GUI 登录用例 |
 | 生成指令、读取可信项目资源、技能与模板、`/system`、prune | 保留 `core/{system-prompt,skills,prompt-templates}.ts` 的数据语义。改由 opi `harness/{system-prompt,skill-context,prune}/` 直接组装，保留技能与模板发现而非 TS 扩展发现 | 每次请求准备、分支回放、命令 | 本组 HTTP 预期、`harness/{skill-context,prompt-resources,prune}/` |
 | 文件、Shell、LSP、Web、审批、修参及取消 | 改接 opi `extensions/workspace-tools.ts` 的实际工具及 `approval/`。补齐上游进程树、图像处理及 diff，直调与嵌套共用工作区路由 | 会话工具执行入口 | `harness/{file-tools,shell-tools,lsp,web-tools,tool-repair,approval}/`、`gui/host/session/approval-review.test.ts` |
-| Codemode、嵌套调用、仅脚本暴露 | `extensions/codemode/{execute,tool}.ts` 是宿主实现，沙箱与原始 worker 来自独立 `pi-codemode`。移植宿主行为，接 opi `tool-loadout/` 与嵌套 diff | 工具执行入口、构建资源、GUI 回放 | `cli/codemode-mcp.test.ts`、`gui/host/projection/nested-mutations.test.ts` |
-| MCP 登录、服务变化、工具搜索、分支工具选择 | 保留 `extensions/{mcp,tool-search}/` 的发现/执行逻辑，与独立 `pi-mcp` 相连。改接 opi `tool-defaults/`、`tool-loadout/` | 会话工具目录、`/tools`、GUI 面板、远端 MCP | `cli/tool-search.test.ts`、`gui/host/session/mcp-tools.test.ts`、`harness/tool-defaults/session.test.ts` |
+| Codemode、嵌套调用、仅脚本暴露 | `extensions/codemode/{execute,tool}.ts` 是宿主实现，沙箱与原始 worker 来自独立 `pi-codemode`。移植宿主行为，接 opi `tool-loadout/` 与嵌套 diff | 工具执行入口、构建资源、GUI 回放 | `gui/host/session/mcp-discovery.test.ts`、`gui/host/projection/nested-mutations.test.ts` |
+| MCP 登录、服务变化、工具搜索、分支工具选择 | 保留 `extensions/{mcp,tool-search}/` 的发现/执行逻辑，与独立 `pi-mcp` 相连。改接 opi `tool-defaults/`、`tool-loadout/` | 会话工具目录、`/tools`、GUI 面板、远端 MCP | `gui/host/session/mcp-{discovery,tools,auth}.test.ts`、`harness/tool-defaults/session.test.ts`、`cli/cli.test.ts` |
 | 流式显示、排队、重试、保温、取消与多会话回收 | `core/{agent-session,agent-session-runtime,cache-warmer}.ts` 中的会话行为接 `pi-agent-core`。保留 opi `GuiSession` 与 `GuiExecution` 的资源生命周期 | 会话运行事件、GUI 订阅 | `gui/host/session/{queue,recovery,multi-session}-cases.ts`、上游 `test/agent-session-retry.test.ts` |
 | 标题、stats、usage、遥测、性能、通知、Discord、o-pet | 改接 opi `harness/extensions/index.ts` 中的静态服务。保留模型速度/思考偏好，指令和统计使用对应分支 | 会话事件与命令、各界面的呈现器 | `harness/{auto-title,stats,usage,telemetry,message-performance,notification,discord-presence,o-pet}/` |
 | 子代理、SSH/WSL、断线只读 | 保留 opi `harness/{subagent,remote-workspaces}/` 与 `remote-worker/`。将 `--mode json -p --session` 替换为私有子进程入口，远端执行不回退宿主 | 子代理启动与取消、远程 worker 协议 | `harness/{subagent,remote-workspaces}/`、`cli/ssh.test.ts` |
@@ -263,3 +263,22 @@ bun run typecheck
 ```
 
 Linux 上三组分别通过 74、19 和 1 个用例，类型检查通过。另构建了 TUI 目录包并用其运行 Codemode MCP 图片用例。未运行可见窗口或 WSL。扩大测试时，`structure-integration.test.ts` 有 7 个失败，`composition.test.ts` 有 1 个 SDK 重复释放失败。在未修改的 `HEAD` 副本上均复现，未计入阶段 4 通过数。
+
+## 阶段 5：MCP、工具搜索与分支选择
+
+[移植文件和原始 MIT 许可](../../../src/harness/workspace/mcp/UPSTREAM.md)列出了固定版本的源码路径。Web 和 Desktop 本地会话通过 `WorkspaceMcpRuntime` 装配独立的 `pi-mcp`。同一服务的一批工具只发布一次目录，服务配置、分支开关和当前已加载工具分别保留。搜索使用 `pi-codemode` 的 BM25 排名。每次模型请求前，声明与发现提示使用同一份目录。
+
+- 原 `tests/cli/tool-search.test.ts` 和 `tests/cli/codemode-mcp.test.ts` 的业务断言迁入 `mcp-discovery.test.ts`，通过 GUI 宿主、stdio 服务和本地模型 HTTP 请求验证，不解析 Pi JSON stdout。覆盖空查询、逐次加载、候选耗尽、脚本查询和真实 PNG 文件转交，以及长结果裁剪和脚本完整内容。
+- `mcp-discovery.test.ts` 和 `mcp-auth.test.ts` 在禁止加载旧 SDK 的项目中运行。覆盖项目信任、迟到与撤回、重载时替换选择、空分支重开、脚本专用 schema、进程退出、OAuth 登录与注销、凭据重用、HTTP 会话过期并发重连、资源重试和写入不重试。
+- `mcp-tools.test.ts` 检查服务与单工具开关、共享资源、目录乱序刷新、审批与取消、登录中重连、换配置重载和关闭。此文件包含仍依赖旧 SDK 的手动压缩用例，保留在普通测试项目。CLI 二进制通过 `-p` 续写带 GUI 开关的分支，直接检查模型请求及命令行增减项。
+
+在 Linux 临时 HOME 和工作区运行以下命令。
+
+```sh
+bun run vitest run tests/gui/host/session/mcp- tests/gui/host/session/script-directory.test.ts tests/gui/host/session/branch-resume.test.ts tests/harness/tool-defaults/ tests/gui/frontend/features/mcp/mcp-config.test.ts tests/tui/views/tool-defaults/ tests/gui/host/host.test.ts tests/gui/host/projection/nested-mutations.test.ts tests/harness/runtime/local-session.test.ts tests/harness/extensions/system-prompt-session.test.ts
+bun run build:tui
+bun run vitest run tests/cli/cli.test.ts -t 'defaultTools|CLI 续写 GUI|opi 默认集合|--tools .*沿用'
+bun run typecheck
+```
+
+第一组通过 309 项，跳过 7 项。TUI 构建成功，CLI 筛选的 16 项全部通过。类型检查通过。未运行浏览器、可见窗口或真实 SSH/WSL。远端传输和 TUI 宿主分别留待阶段 7、8。

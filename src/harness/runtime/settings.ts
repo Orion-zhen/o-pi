@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_MAX_AGENT_RETRY_DELAY_MS } from "@earendil-works/pi-ai/utils/retry";
 import type { Model, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { getAgentDir, normalizePath, resolvePath } from "../session/paths.ts";
-import { DEFAULT_TOOL_NAMES, applyToolModifiers, isToolModifier } from "../tool-defaults/selection.ts";
+import { DEFAULT_TOOL_NAMES, resolveToolDefaults } from "../tool-defaults/selection.ts";
 import { toolEntries } from "../tool-defaults/settings.ts";
 import { isRecord } from "../config/values.ts";
 import { CACHE_WARMING_MODES, type CacheWarmingMode } from "./cache-warming-mode.ts";
@@ -80,9 +80,7 @@ export class WorkspaceSettings {
 
 	getDefaultTools() {
 		const tools = toolEntries(this.settings.defaultTools);
-		if (!tools) return;
-		const names = tools.filter(t => !isToolModifier(t));
-		return applyToolModifiers(names.length || !tools.length ? names : DEFAULT_TOOL_NAMES, tools);
+		return tools && resolveToolDefaults(DEFAULT_TOOL_NAMES, tools);
 	}
 	getDefaultThinkingLevel() { return this.settings.defaultThinkingLevel; }
 	getModelThinkingLevel(provider: string, id: string) { return this.settings.modelThinkingLevels?.[`${provider}/${id}`]; }

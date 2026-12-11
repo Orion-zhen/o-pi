@@ -16,8 +16,9 @@ export function decodeToolSettings(settings: unknown) {
 }
 
 export function savedToolEntries(tools: readonly string[], entries: readonly string[] | undefined): string[] {
-	const search = entries?.filter((entry) => entry === "tool_search" || isSearchModifier(entry)) ?? [];
-	// 只有 +/- 项时 SDK 会继承默认工具。保存空选择时用搜索入口作为唯一的基础工具。
-	const base = tools.length === 0 && search.length > 0 && !search.includes("tool_search") ? ["tool_search"] : tools;
-	return [...base, ...search];
+	const selected = tools.filter(name => name !== "tool_search");
+	const modifiers = entries?.filter(isSearchModifier) ?? [];
+	// 纯增减列表会继承默认工具。保留显式搜索策略时，用同名增删表达空基集。
+	if (!selected.length && modifiers.length) return ["read", "-read", ...modifiers];
+	return [...selected, ...modifiers];
 }

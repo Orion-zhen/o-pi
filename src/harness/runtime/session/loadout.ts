@@ -2,19 +2,20 @@ import {
 	type AfterToolCallContext, type AfterToolCallResult, type AgentMessage, type AgentState,
 	type AgentToolCallOutcome, type BeforeToolCallContext, type BeforeToolCallResult, runToolCall,
 } from "@earendil-works/pi-agent-core";
-import { getCurrentTools } from "@earendil-works/pi-ai";
+import { isMcpToolName } from "../../workspace/mcp.ts";
 import type { SystemMessage } from "@earendil-works/pi-ai/compat";
-import type {
-	SourceInfo, ExecuteToolOptions, ToolExposure, ToolInfo, ToolLoadout, NormalizedBuildSystemPromptOptions, SystemPromptModel,
-} from "@earendil-works/pi-coding-agent";
+import type { SourceInfo, ExecuteToolOptions, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { ToolExposure } from "../../tool-loadout/directory.ts";
 import { NestedToolCallRunner } from "./nested-tool-calls.ts";
 import { ScriptDirectory } from "../../tool-loadout/codemode.ts";
 import { bindDiscoveryTools, type BoundTool, unavailablePowerShell } from "./tool-catalog.ts";
 import { normalizeToolResultImages } from "../../media/tool-result-images.ts";
-import { normalizeBuildSystemPromptOptions } from "../../system-prompt/options.ts";
+import { normalizeBuildSystemPromptOptions, type NormalizedBuildSystemPromptOptions, type SystemPromptModel } from "../../system-prompt/options.ts";
 import { systemPatch } from "../session-turn.ts";
 import { preparedSections } from "../../system-prompt/sections.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
+import type { McpDefinition } from "../../workspace/mcp/definition.ts";
+import { canDeclareTool, needsToolSearch } from "../../tool-loadout/search.ts";
 
 type AgentTool = AgentState["tools"][number];
 // 沿用旧会话的内置目录顺序，但只绑定当前工作区提供的执行器。
@@ -27,11 +28,8 @@ export class SessionTools {
 	private discovery = new Map<string, BoundTool>();
 	private mcp = new Map<string, BoundTool>();
 
-	publishMcpTool(definition: BoundTool["definition"], sourceInfo: SourceInfo) {
-		// MCP 工具只使用 core 的四个执行参数。
-		const executor = { ...definition, execute: definition.execute as AgentTool["execute"] };
-		this.mcp.set(definition.name, { definition, executor, sourceInfo });
-		this.refreshRegistry();
+	stageMcpTool(definition: McpDefinition, sourceInfo: SourceInfo) {
+		this.mcp.set(definition.name, { definition, executor: definition, sourceInfo });
 	}
 
 	bindDiscovery() {
@@ -40,7 +38,11 @@ export class SessionTools {
 		this.discovery = bindDiscoveryTools(this.session, this.directory);
 	}
 
-	prepareScriptDirectory(options: NormalizedBuildSystemPromptOptions, record: boolean) {
+	prepareDiscovery(options: NormalizedBuildSystemPromptOptions, record: boolean) {
+		const mcp = this.session.mcp.current?.section();
+		if (mcp) options.sections.mcp_servers = mcp;
+		else delete options.sections.mcp_servers;
+		delete options.sections.codemode;
 		const active = new Set(options.selectedTools);
 		if (!this.discovery.has("codemode")) return;
 		const section = this.directory.section(this.getAllTools(), active, this.session.settingsManager.getSettings().codemode?.inlineBudget, record);
@@ -51,8 +53,15 @@ export class SessionTools {
 		}
 	}
 
-	pending = new Set<string>();
-	restored = new Set<string>();
+	private pendingMcp = new Set<string>();
+	private restored = new Set<string>();
+
+	rememberMissingMcp(names: readonly string[]) {
+		this.restored = new Set(names);
+		this.pendingMcp = new Set(names.filter(name => isMcpToolName(name) && !this.mcp.has(name)));
+	}
+
+	selectionForReload() { return [...this.getActiveToolNames(), ...this.pendingMcp]; }
 	private catalog = new Map<string, BoundTool>();
 	nestedToolCalls: NestedToolCallRunner | undefined;
 	private readonly runningNested = new Set<Promise<AgentToolCallOutcome>>();
@@ -75,8 +84,9 @@ export class SessionTools {
 			const blocked = this.directory.blockDirect(toolCall.name);
 			if (blocked) return blocked;
 		}
-		const blocked = await this.session.mcp.current?.beforeCall(toolCall.name, args as Record<string, unknown>, parentToolCallId, signal);
-		if (blocked) return blocked;
+		await this.session.mcp.current?.beforeCall(toolCall.name, args as Record<string, unknown>, signal);
+		const mcp = this.mcp.get(toolCall.name);
+		if (mcp && parentToolCallId === undefined && !canDeclareTool(mcp.definition)) return { block: true, reason: "Call this tool from codemode." };
 		return this.session.tools.beforeCall({ type: "tool_call", toolName: toolCall.name, toolCallId: toolCall.id,
 			...(parentToolCallId !== undefined && { parentToolCallId }), input: args as Record<string, unknown> }, signal);
 	}
@@ -174,18 +184,11 @@ export class SessionTools {
 	}
 
 	setActiveToolsByName(toolNames: string[]): void {
-		const previous = this.getActiveToolNames();
-		this.setActiveTools(toolNames);
-
-		const active = new Set(this.getActiveToolNames());
-		if (previous.some((name) => !active.has(name) && this.restored.has(name))) {
-			this.pending.clear();
+		// 追加工具保留待恢复项，替换原集合则放弃尚未到达的工具。
+		if (this.pendingMcp.size && this.getActiveToolNames().some(name => this.restored.has(name) && !toolNames.includes(name))) {
+			this.pendingMcp.clear();
 		}
-	}
-
-	private setActiveTools(toolNames: string[]): void {
-		const tools = this.applyToolLoadout(toolNames);
-		for (const tool of tools) this.pending.delete(tool.name);
+		this.applyToolLoadout(toolNames);
 	}
 
 	private getToolExposure(name: string): ToolExposure {
@@ -206,41 +209,16 @@ export class SessionTools {
 			const tool = this.catalog.get(name)?.executor;
 			return tool && this.getToolExposure(name) !== "hidden" ? [tool] : [];
 		});
-		const hooks = tools.flatMap((tool) => {
-			const entry = this.catalog.get(tool.name);
-			return entry?.definition.prepareLoadout ? [entry] : [];
-		});
-		const hidden = new Set<string>();
-		let declared = tools;
-		if (hooks.length > 0) {
-			const loadout: ToolLoadout = {
-				declared: tools,
-				callable: this.callable(new Set(tools.map((tool) => tool.name))),
-				registered: [...this.catalog.values()].map(t => t.executor),
-				getExposure: (name) => this.getToolExposure(name),
-				getNamespace: (name) => this.catalog.get(name)?.definition.namespace,
-				getPromptGuidelines: (name) => this.toolPromptGuidelines.get(name) ?? [],
-			};
-			const descriptions = new Map<string, string>();
-			for (const { definition, sourceInfo } of hooks) {
-				try {
-					const changes = definition.prepareLoadout?.(loadout);
-					for (const [name, description] of Object.entries(changes?.descriptions ?? {})) {
-						descriptions.set(name, description);
-					}
-					for (const name of changes?.hiddenDeclarations ?? []) hidden.add(name);
-				} catch (error) {
-					this.session.bindings.notify(`${sourceInfo.path}: ${error}`, "error");
-				}
-			}
-			declared = tools.map((tool) => {
-				const description = descriptions.get(tool.name);
-				return description === undefined ? tool : { ...tool, description };
-			});
+		const active = new Set(tools.map(tool => tool.name));
+		const hidden = new Set(tools.filter(tool => !canDeclareTool({ parameters: tool.parameters, exposure: this.getToolExposure(tool.name) })).map(t => t.name));
+		if (active.has("codemode")) {
+			this.directory.prepare({ declared: tools, getExposure: name => this.getToolExposure(name) });
+			for (const name of this.directory.hiddenNames) hidden.add(name);
 		}
+		if (active.has("tool_search") && !needsToolSearch(this.getAllTools(), active, this.session.sessionManager)) hidden.add("tool_search");
 		this.hiddenDeclarations = hidden;
-		this.session.agent.state.tools = declared;
-		return declared;
+		this.session.agent.state.tools = tools;
+		return tools;
 	}
 
 	private normalizePromptSnippet(text: string | undefined): string | undefined {
@@ -318,35 +296,7 @@ export class SessionTools {
 		};
 	}
 
-	restoreToolsFromTranscript(): void {
-		this.pending.clear();
-		this.restored.clear();
-
-		const systemMessages = this.session.sessionManager
-			.getBranch()
-			.flatMap((entry) => (entry.type === "message" && entry.message.role === "system" ? [entry.message] : []));
-
-		if (systemMessages.length === 0) return;
-
-		const mentioned = new Set(
-			systemMessages
-				.flatMap((message) => [...(message.toolsAdded ?? []), ...(message.toolsRemoved ?? [])])
-				.map((tool) => tool.name),
-		);
-
-		const newTools = [...this.catalog.keys()].filter(
-			(name) =>
-				!mentioned.has(name) && !builtinOrder.includes(name) && this.isActivatedOnRegistration(name),
-		);
-
-		const recorded = getCurrentTools(systemMessages).map(tool => tool.name);
-		const names = [...recorded, ...newTools];
-		this.pending = new Set(names);
-		this.restored = new Set(recorded);
-		this.setActiveTools(names);
-	}
-
-	refreshRegistry(options?: { activeToolNames?: string[]; includeDefaultTools?: boolean }): void {
+	refreshRegistry(initial?: string[]): void {
 		const previousActivatedOnRegistration = new Set(
 			[...this.catalog.keys()].filter((name) => this.isActivatedOnRegistration(name)),
 		);
@@ -375,34 +325,21 @@ export class SessionTools {
 				.filter((entry): entry is readonly [string, string[]] => entry !== undefined),
 		);
 
-		const nextActiveToolNames = (
-			options?.activeToolNames ? [...options.activeToolNames] : [...previousActiveToolNames]
-		);
-
-		if (options?.includeDefaultTools) {
-			nextActiveToolNames.push("read");
-			for (const name of definitions.keys()) {
-				if (this.isActivatedOnRegistration(name)) nextActiveToolNames.push(name);
-			}
-		} else if (!options?.activeToolNames) {
-			for (const toolName of this.catalog.keys()) {
-				if (!previousActivatedOnRegistration.has(toolName) && this.isActivatedOnRegistration(toolName)) {
-					nextActiveToolNames.push(toolName);
-				}
+		const next = initial ? [...initial, "read"] : previousActiveToolNames;
+		for (const name of definitions.keys()) {
+			if ((initial || !previousActivatedOnRegistration.has(name)) && this.isActivatedOnRegistration(name)) next.push(name);
+		}
+		for (const name of this.pendingMcp) {
+			if (this.mcp.has(name)) {
+				next.push(name);
+				this.pendingMcp.delete(name);
 			}
 		}
-
-		nextActiveToolNames.push(...this.pending);
-
-		this.setActiveTools([...new Set(nextActiveToolNames)]);
-	}
-
-	private isDeclarable(name: string): boolean {
-		const exposure = this.getToolExposure(name);
-		return exposure === "direct" || exposure === "model-only";
+		this.applyToolLoadout(next);
 	}
 
 	private isActivatedOnRegistration(name: string): boolean {
-		return this.isDeclarable(name) && this.catalog.get(name)?.definition.defaultActive !== false;
+		const exposure = this.getToolExposure(name);
+		return (exposure === "direct" || exposure === "model-only") && this.catalog.get(name)?.definition.defaultActive !== false;
 	}
 }

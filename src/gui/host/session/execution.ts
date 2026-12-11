@@ -56,7 +56,7 @@ export class GuiExecution {
 	private disposed = false;
 	private tasks = new Set<Promise<unknown>>();
 	private loginController: AbortController | undefined;
-	private mcpLoggingIn = false;
+	private mcpLogin: Promise<void> | undefined;
 	readonly dialogs;
 	readonly usageService;
 	readonly modelScope;
@@ -246,7 +246,7 @@ export class GuiExecution {
 	private async perform(action: SessionAction): Promise<ExecutionResult> {
 		switch (action.action) {
 			case "clearNotices": this.dialogs.clearNotices(action.ids); return;
-			case "cancelLogin": this.loginController?.abort(); if (this.mcpLoggingIn) this.dialogs.cancel(); return;
+			case "cancelLogin": this.loginController?.abort(); this.runtime.session.mcp.current?.cancelLogin(); return;
 			case "abort":
 				if (this.runtime.session.recovery.isCompacting) {
 					this.runtime.session.recovery.abortCompaction();
@@ -257,6 +257,7 @@ export class GuiExecution {
 				const text = [...steering, ...followUp].join("\n\n");
 				if (text) this.emit({ type: "editor", sessionId: this.context.id, text, mode: "prepend" });
 				this.context.cancel();
+				this.runtime.session.mcp.current?.cancelLogin();
 				this.loginController?.abort();
 				this.runtime.session.bash.abortBash();
 				await this.runtime.session.abort();
@@ -285,6 +286,10 @@ export class GuiExecution {
 			case "compact":
 				if (session.recovery.isCompacting) throw new Error("压缩已在进行。");
 				try { await session.recovery.compact(action.instructions || undefined); } finally { this.publish(); } return;
+		}
+		if ((action.action === "reload" || action.action === "saveSettingsFile") && this.mcpLogin) {
+			session.mcp.current?.cancelLogin();
+			await this.mcpLogin;
 		}
 		await this.change(() => this.mutate(action), liveMutations.has(action.action));
 	}
@@ -316,8 +321,7 @@ export class GuiExecution {
 		if (!builtin) return;
 		if (builtin !== "prompt") return decodeGuiAction(builtin);
 		this.preparing++;
-		const mcpLogin = /^\/mcp\s+login(?:\s|$)/.test(action.text);
-		if (mcpLogin) this.mcpLoggingIn = true;
+		let login: Promise<void> | undefined;
 		this.publish();
 		try {
 			if (action.text.startsWith("!")) {
@@ -335,13 +339,18 @@ export class GuiExecution {
 					`<file name="${file.name}">\n${file.text.replace(/^\uFEFF/, "")}\n</file>\n`);
 				const imageHints = action.images.flatMap((image) =>
 					image.imageCount === undefined ? [] : heicHints(image.imageCount)).map((hint) => `${hint}\n`);
-				await session.prompt([...files, ...imageHints, action.text].join(""), {
+				const running = session.prompt([...files, ...imageHints, action.text].join(""), {
 					images: action.images.map(({ data, mimeType }) => ({ type: "image" as const, data, mimeType })),
 					streamingBehavior: action.behavior,
 				});
+				if (/^\/mcp\s+login(?:\s|$)/.test(action.text)) this.mcpLogin = login = running;
+				await running;
 			}
 		} finally {
-			if (mcpLogin) { this.mcpLoggingIn = false; this.emit({ type: "auth", value: null }); }
+			if (login && this.mcpLogin === login) {
+				this.mcpLogin = undefined;
+				this.emit({ type: "auth", value: null });
+			}
 			this.bashCommand = null;
 			this.bashOutput = "";
 			this.preparing--;

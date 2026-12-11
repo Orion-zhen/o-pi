@@ -485,7 +485,7 @@ it("关闭宿主先等待活动工具完成取消并落盘，再关闭内置服�
 	} finally { await writeFile(release, ""); await host.host.dispose(); await running; }
 });
 
-it("MCP 授权准备阶段的独立取消受 SDK 限制，关闭会话立即取消请求", async () => {
+it.each(["取消登录", "重连", "更换配置并重载", "关闭会话"])("授权服务器未回复时，%s 取消 MCP 请求并结清登录", async action => {
 	const reached = deferred<void>();
 	let url = "";
 	let closed = false;
@@ -508,13 +508,13 @@ it("MCP 授权准备阶段的独立取消受 SDK 限制，关闭会话立即取�
 		await host.host.start(temp.path);
 		const login = dispatchCurrent(host, prompt("/mcp login fixture"));
 		await reached.promise;
-		await dispatchCurrent(host, { action: "cancelLogin" });
-		expect(closed).toBe(false);
-		expect(readSnapshot(host).commandRunning).toBe(true);
-		const closing = host.host.dispose();
+		if (action === "更换配置并重载") await host.dispatch({ action: "saveMcpConfig", original: await readFile(mcpFile, "utf8"), content: "{}" }, null);
+		const finished = action === "更换配置并重载" ? dispatchCurrent(host, { action: "reload" }) : action === "关闭会话" ? host.host.dispose() : action === "重连"
+			? dispatchCurrent(host, prompt("/mcp reconnect fixture")) : dispatchCurrent(host, { action: "cancelLogin" });
+		await finished;
 		await expect.poll(() => closed, { timeout: 1000 }).toBe(true);
-		await closing;
 		await login;
+		if (action !== "关闭会话") expect(readSnapshot(host).commandRunning).toBe(false);
 	} finally {
 		oauth.closeAllConnections();
 		await new Promise<void>((resolve, reject) => oauth.close((error) => error ? reject(error) : resolve()));
@@ -542,4 +542,14 @@ it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连�
 	await expect(host.dispatch({ action: "saveMcpConfig", original: content, content: "{}" }, null)).rejects.toThrow();
 	await host.dispatch({ action: "saveMcpConfig", original: "{", content: "{}" }, null);
 	expect(host.host.sessions.size).toBe(0);
+});
+
+it("连续变更目录时晚到的旧响应不能重新发布已撤回工具", async () => {
+	await writeMcpFixture(temp.path, { reverseRefresh: true });
+	await start("direct", false);
+	response = { tool: refresh, args: {} };
+	await dispatchCurrent(host, prompt("刷新服务"));
+	expect(chatRequests.at(-1)?.messages.findLast(m => m.role === "tool")?.content).toContain("refreshed");
+	expect(readSnapshot(host).modelTools).toEqual(["read"]);
+	expect(chatRequests.at(-1)?.tools?.map(t => t.function.name)).toEqual(["read"]);
 });

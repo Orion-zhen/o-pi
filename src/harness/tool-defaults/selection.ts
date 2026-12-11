@@ -1,11 +1,16 @@
 import { getCurrentTools } from "@earendil-works/pi-ai";
+import type { SystemMessage } from "@earendil-works/pi-ai/compat";
 import type { SessionEntry } from "../session/types.ts";
 import { isSearchModifier } from "./settings.ts";
 
 export const DEFAULT_TOOL_NAMES = ["read", "bash", "edit", "write"];
 
 export function recordedToolSelection(branch: readonly SessionEntry[]): string[] | undefined {
-	const systems = branch.flatMap(entry => entry.type === "message" && entry.message.role === "system" ? [entry.message] : []);
+	let systems: SystemMessage[] = [];
+	for (const entry of branch) {
+		if (entry.type === "compaction" && entry.systemMessage) systems = [entry.systemMessage];
+		else if (entry.type === "message" && entry.message.role === "system") systems.push(entry.message);
+	}
 	return systems.length ? getCurrentTools(systems).map(tool => tool.name) : undefined;
 }
 

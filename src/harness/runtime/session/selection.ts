@@ -20,14 +20,20 @@ export class SessionSelection {
 		const active = session.loadout.getActiveToolNames();
 		this.defaults = await this.workspace.loadDefaults({ readDefaultTools: () => session.settingsManager.getSettings().defaultTools,
 			ctx: { cwd: session.cwd, isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.ui }, active, readSettings: true, noExtensions: false });
-		this.selection.refresh(previous ?? branchToolSelection(session.sessionManager.getBranch(), active, this.defaults.base, this.defaults.entries), session.sessionManager, this.defaults);
+		this.restore(this.defaults.base, previous);
 	}
 
-	navigated() {
+	navigated() { this.restore(this.session.loadout.getActiveToolNames()); }
+
+	private restore(base: string[], previous?: string[]) {
 		if (!this.defaults) throw new Error("工具选择尚未初始化。");
-		const { session } = this;
-		const active = session.loadout.getActiveToolNames();
-		this.selection.refresh(branchToolSelection(session.sessionManager.getBranch(), active, active, this.defaults.entries), session.sessionManager, this.defaults);
+		const { loadout, sessionManager, mcp } = this.session;
+		const active = loadout.getActiveToolNames();
+		const selected = previous ?? branchToolSelection(sessionManager.getBranch(), active, base, this.defaults.entries);
+		// 直接工具由服务配置发布。无论发现发生在读取默认值之前还是之后，选择都相同。
+		const direct = mcp.tools?.list(active).filter(t => t.enabled && t.exposure === "direct").map(t => t.name) ?? [];
+		this.selection.refresh([...selected, ...direct], sessionManager, this.defaults);
+		loadout.rememberMissingMcp(selected);
 	}
 
 	set(name: string, enabled: boolean) {
@@ -52,10 +58,9 @@ export class SessionSelection {
 		const ordinary = all.filter(tool => !mcpNames.has(tool.name));
 		const callable = new Set(session.loadout.getCallableToolNames());
 		const descriptions = new Map(session.state.tools.map(tool => [tool.name, tool.description]));
-		const search = ordinary.some(tool => tool.name === "tool_search" && tool.enabled);
 		return {
 			tools: [...ordinary, ...mcpTools].map(tool => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callable.has(tool.name) })),
-			modelTools: active.filter(name => !session.loadout.isHidden(name) && (name !== "tool_search" || search)),
+			modelTools: active.filter(name => !session.loadout.isHidden(name)),
 			toolDefaultsChanged: this.selection.defaultChanges(editable, this.definition, session.settingsManager.getGlobalSettings().defaultTools),
 			toolPreset: matchingToolPreset(this.definition, editable.filter(tool => !mcpNames.has(tool.name))),
 		};

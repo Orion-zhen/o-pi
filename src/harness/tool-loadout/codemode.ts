@@ -1,7 +1,8 @@
 import { CODEMODE_DOCS_PATH, toCodemodeDeclaration, type ScriptContext, type CodemodeToolDetails, type CodemodeStoreEntryData } from "../codemode/tool.ts";
 import { CODEMODE_DESCRIPTION, codemodeSection } from "@earendil-works/pi-codemode/discovery";
 import { CODEMODE_SOURCE_GRAMMAR } from "@earendil-works/pi-codemode/source";
-import type { ToolDefinition, ToolInfo, ToolLoadout } from "@earendil-works/pi-coding-agent";
+import type { DiscoveryLoadout } from "./directory.ts";
+import type { ToolDefinition, ToolInfo } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { isIndirectExposure } from "./search.ts";
 
@@ -24,7 +25,7 @@ export class ScriptDirectory {
 		}) }, budget !== undefined && Number.isFinite(budget) && budget >= 0 ? budget : 0, direct);
 	}
 
-	prepare({ declared, getExposure }: ToolLoadout) {
+	prepare({ declared, getExposure }: Pick<DiscoveryLoadout, "declared" | "getExposure">) {
 		this.hidden = new Set(declared.map(t => t.name).filter(name => {
 			const exposure = getExposure(name);
 			return isIndirectExposure(exposure) || (exposure === "direct" && (this.listed?.has(name) ?? true));

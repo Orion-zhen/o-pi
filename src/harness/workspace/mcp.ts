@@ -1,12 +1,15 @@
-import type { ExtensionContext, LoadedMcpConfig, McpExtensionOptions, McpServerConfig } from "@earendil-works/pi-coding-agent";
+import { LIST_MCP_RESOURCES_TOOL, LIST_MCP_RESOURCE_TEMPLATES_TOOL, READ_MCP_RESOURCE_TOOL, type McpExposure, type LoadedMcpConfig, type McpServerConfig, type McpServerEntry } from "./mcp/types.ts";
+import type { McpTransportFactory } from "./mcp/connection.ts";
 import { getAgentDir } from "../session/paths.ts";
 import { loadMcpConfig } from "./mcp/config.ts";
 
-export interface WorkspaceMcp extends Omit<McpExtensionOptions, "loadConfig"> {
-	loadConfig(ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">): LoadedMcpConfig | Promise<LoadedMcpConfig>;
+export interface WorkspaceMcp {
+	createTransport?: McpTransportFactory;
+	updateConfig?(entry: McpServerEntry, patch: { enabled?: boolean; exposure?: McpExposure }): void;
+	loadConfig(ctx: { cwd: string; isProjectTrusted(): boolean }): LoadedMcpConfig | Promise<LoadedMcpConfig>;
 }
 
-export function sessionMcpConfig(ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">, projectTrusted = ctx.isProjectTrusted()) {
+export function sessionMcpConfig(ctx: { cwd: string; isProjectTrusted(): boolean }, projectTrusted = ctx.isProjectTrusted()) {
 	return loadMcpConfig({ agentDir: getAgentDir(), cwd: ctx.cwd, projectTrusted });
 }
 
@@ -18,5 +21,5 @@ export type McpCatalog = Pick<LoadedMcpConfig, "autoEnableCodemode" | "errors"> 
 	servers: Array<{ name: string; transport: "http" | "stdio"; presentation: ReturnType<typeof mcpPresentation> }>;
 };
 
-export const mcpResourceTools = new Set(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
+export const mcpResourceTools = new Set<string>([LIST_MCP_RESOURCES_TOOL, LIST_MCP_RESOURCE_TEMPLATES_TOOL, READ_MCP_RESOURCE_TOOL]);
 export const isMcpToolName = (name: string) => name.startsWith("mcp__") || mcpResourceTools.has(name);

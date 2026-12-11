@@ -1,4 +1,4 @@
-import type { McpExposure } from "@earendil-works/pi-coding-agent";
+import type { McpExposure } from "../../../../harness/workspace/mcp/types.ts";
 
 const labels = {
 	codemode: "脚本与按需发现",

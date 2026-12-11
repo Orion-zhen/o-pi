@@ -48,7 +48,7 @@ skill 和 subagent 为 model-only，需由模型直接调用。
 
 MCP 的 `codemode` 和 `deferred` 暴露方式不自动切换会话模式。普通模式由 `tool_search` 加载可声明的工具。脚本模式用 `api("服务名")` 查看服务说明和工具。参数名不被模型提供方接受的工具只能通过脚本调用。
 
-服务连接、等待、认证和取消由 SDK 处理。配置和可见性见 [MCP](../mcp/README.md)。
+GUI 会话直接管理服务连接、等待、认证和取消。配置和可见性见 [MCP](../mcp/README.md)。
 
 ## 执行与展示
 
@@ -60,6 +60,6 @@ GUI 按父子关系展示调用，保留手动展开状态。已完成子调用�
 
 ## 打包与验证
 
-Bun 产物内嵌 QuickJS WASM 和 worker，Desktop 分发独立 worker 与 WASM。真实二进制用例位于 `tests/cli/cli.test.ts` 和 `tests/cli/codemode-mcp.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
+Bun 产物内嵌 QuickJS WASM 和 worker，Desktop 分发独立 worker 与 WASM。二进制用例位于 `tests/cli/cli.test.ts`，MCP 发现与图片转交用例位于 `tests/gui/host/session/mcp-discovery.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
 
 性能比较应采集实际请求中的工具声明与结果，注册定义估算无法代表 Codemode 最终目录成本。

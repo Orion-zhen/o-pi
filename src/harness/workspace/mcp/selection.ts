@@ -1,66 +1,72 @@
-import type { ExtensionAPI, McpServerConfig, McpExposure, ToolDefinition, LoadedMcpConfig } from "@earendil-works/pi-coding-agent";
+import { mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
+import { isIndirectExposure } from "../../tool-loadout/search.ts";
+import { configuredExposures } from "./server.ts";
+import { mcpToolOwner, readMcpChoices, MCP_TOOL_CHOICES, MCP_SERVER_CHOICES } from "./choices.ts";
+import type { McpServerConfig, McpExposure, LoadedMcpConfig } from "./types.ts";
+import type { McpDefinition } from "./definition.ts";
 import type { SessionManager } from "../../session/manager.ts";
 import type { ToolSelectionItem } from "../../tool-defaults/types.ts";
 import type { McpCatalogTools } from "./tools.ts";
 import { getMcpToolExposure } from "./validate.ts";
 
 type SelectionItem = ToolSelectionItem & { mcp: true; mcpServer?: { name: string; tool: string; exposure: McpExposure } };
-const ENTRY = "gui-mcp-tools";
-const SERVERS_ENTRY = "gui-mcp-servers";
-type Choice = { definition: Pick<ToolDefinition, "name" | "description" | "exposure">; mcpServer: SelectionItem["mcpServer"]; apply(): void };
+type Choice = { definition: McpDefinition; mcpServer: SelectionItem["mcpServer"] };
 
 /** 只控制会话工具暴露，不管理 MCP 连接。 */
 export class McpToolSelection {
 	private tools = new Map<string, Choice>();
-	private choices = new Map<string, boolean>();
-	private serverChoices = new Map<string, boolean>();
-	private configuredServers = new Map<string, McpServerConfig>();
+	private choices = readMcpChoices([]);
+	private readonly configuredServers: Map<string, McpServerConfig>;
+	private readonly discovering = new Map<string, string>();
+	readonly pending = new Map<string, string>();
 
-	constructor(private pi: McpCatalogTools & Pick<ExtensionAPI, "appendEntry">, private changed: () => void, loaded: LoadedMcpConfig) {
+	constructor(private catalog: Pick<McpCatalogTools, "registerTool"> & { appendEntry(type: string, data: Record<string, boolean>): void }, private changed: () => void, loaded: LoadedMcpConfig) {
 		this.configuredServers = new Map(loaded.servers.map(({ name, config }) => [name, config]));
+		for (const entry of loaded.servers) {
+			if (entry.config.enabled !== false && [...configuredExposures(entry)].some(isIndirectExposure)) {
+				this.discovering.set(entry.name, mcpServerSummary(entry.config.description, undefined));
+			}
+		}
 	}
 
-	private serverInfo(tool: Pick<ToolDefinition, "label" | "namespace">): SelectionItem["mcpServer"] {
-		if (!tool.namespace?.name.startsWith("mcp__")) return undefined;
-		// SDK 的 label 保留服务名和原始工具名，模型工具名可能被清洗或截短。
-		const separator = tool.label.indexOf("/");
-		const name = tool.label.slice(0, separator);
-		const originalName = tool.label.slice(separator + 1);
-		const config = this.configuredServers.get(name);
-		if (!config) throw new Error(`缺少 MCP 服务配置：${name}`);
-		return { name, tool: originalName, exposure: getMcpToolExposure(config, originalName) };
+	discovered(name: string) {
+		this.discovering.delete(name);
+		this.pending.delete(mcpNamespace(name));
+	}
+
+	private serverInfo(tool: Pick<McpDefinition, "label" | "namespace">): SelectionItem["mcpServer"] {
+		const owner = mcpToolOwner(tool);
+		if (!owner) return;
+		const config = this.configuredServers.get(owner.name);
+		if (!config) throw new Error(`缺少 MCP 服务配置：${owner.name}`);
+		return { ...owner, exposure: getMcpToolExposure(config, owner.tool) };
 	}
 
 	private serverEnabled(tool: Choice): boolean {
-		return !tool.mcpServer || this.serverChoices.get(tool.mcpServer.name) !== false;
+		return !tool.mcpServer || this.choices.servers.get(tool.mcpServer.name) !== false;
 	}
 
-	readonly register: McpCatalogTools["registerTool"] = (definition) => {
-		const tool: Choice = {
-			definition, mcpServer: definition.exposure === "hidden" ? undefined : this.serverInfo(definition),
-			apply: () => {
-				const exposure = definition.exposure ?? "direct";
-				const enabled = this.serverEnabled(tool) && this.choices.get(definition.name) !== false;
-				this.pi.registerTool({ ...definition, exposure: enabled ? exposure : "hidden" });
-				if (enabled && exposure === "direct" && this.choices.get(definition.name) === true) {
-					this.pi.setActiveTools([...new Set([...this.pi.getActiveTools(), definition.name])]);
-				}
-			},
-		};
+	private apply(tool: Choice) {
+		const { definition } = tool;
+		const enabled = this.serverEnabled(tool) && this.choices.tools.get(definition.name) !== false;
+		this.catalog.registerTool(enabled ? definition : { ...definition, exposure: "hidden" });
+	}
+
+	readonly register = (definition: McpDefinition) => {
+		const tool = { definition, mcpServer: definition.exposure === "hidden" ? undefined : this.serverInfo(definition) };
 		this.tools.set(definition.name, tool);
-		tool.apply();
-		this.changed();
+		this.apply(tool);
 	};
 
 	list(activeTools: readonly string[]): SelectionItem[] {
 		const active = new Set(activeTools);
 		return [...this.tools.values()].filter((tool) => tool.definition.exposure !== "hidden").map((tool) => {
-			const { name, description, exposure = "direct" } = tool.definition;
+			const { name, description, exposure } = tool.definition;
 			const available = this.serverEnabled(tool);
 			return {
 				name, description, exposure, mcp: true,
 				...(tool.mcpServer ? { mcpServer: tool.mcpServer } : {}),
-				...(available ? { available: true, enabled: this.choices.get(name) !== false && (exposure === "codemode" || exposure === "deferred" || active.has(name)) }
+				...(available ? { available: true, enabled: this.choices.tools.get(name) !== false && (exposure === "codemode" || exposure === "deferred" || active.has(name)) }
 					: { available: false, enabled: false }),
 			};
 		});
@@ -70,9 +76,9 @@ export class McpToolSelection {
 		const tool = this.tools.get(name);
 		if (!tool) return false;
 		if (tool.definition.exposure !== "hidden" && this.serverEnabled(tool)) {
-			this.choices.set(name, enabled);
-			tool.apply();
-			this.pi.appendEntry(ENTRY, Object.fromEntries(this.choices));
+			this.choices.tools.set(name, enabled);
+			this.apply(tool);
+			this.catalog.appendEntry(MCP_TOOL_CHOICES, Object.fromEntries(this.choices.tools));
 			this.changed();
 		}
 		return true;
@@ -80,27 +86,21 @@ export class McpToolSelection {
 
 	setServers(names: readonly string[], enabled: boolean): void {
 		const servers = new Set([...this.tools.values()].flatMap((tool) => tool.mcpServer ? [tool.mcpServer.name] : []));
-		const changed = new Set(names.filter((name) => servers.has(name) && (this.serverChoices.get(name) !== false) !== enabled));
+		const changed = new Set(names.filter((name) => servers.has(name) && (this.choices.servers.get(name) !== false) !== enabled));
 		if (!changed.size) return;
-		for (const name of changed) this.serverChoices.set(name, enabled);
-		for (const tool of this.tools.values()) if (tool.mcpServer && changed.has(tool.mcpServer.name)) tool.apply();
-		this.pi.appendEntry(SERVERS_ENTRY, Object.fromEntries(this.serverChoices));
+		for (const name of changed) this.choices.servers.set(name, enabled);
+		for (const tool of this.tools.values()) if (tool.mcpServer && changed.has(tool.mcpServer.name)) this.apply(tool);
+		this.catalog.appendEntry(MCP_SERVER_CHOICES, Object.fromEntries(this.choices.servers));
 		this.changed();
 	}
 
 	restore(manager: SessionManager): void {
-		this.choices.clear();
-		this.serverChoices.clear();
-		for (const entry of manager.getBranch()) {
-			if (entry.type !== "custom" || (entry.customType !== ENTRY && entry.customType !== SERVERS_ENTRY)) continue;
-			const data: unknown = entry.data;
-			if (typeof data !== "object" || data === null || Array.isArray(data)) continue;
-			const pairs = Object.entries(data);
-			if (!pairs.every((pair): pair is [string, boolean] => typeof pair[1] === "boolean")) continue;
-			if (entry.customType === ENTRY) this.choices = new Map(pairs);
-			else this.serverChoices = new Map(pairs);
+		this.choices = readMcpChoices(manager.getBranch());
+		this.pending.clear();
+		for (const [name, summary] of this.discovering) {
+			if (this.choices.servers.get(name) !== false) this.pending.set(mcpNamespace(name), summary);
 		}
-		for (const tool of this.tools.values()) tool.apply();
+		for (const tool of this.tools.values()) this.apply(tool);
 		this.changed();
 	}
 }

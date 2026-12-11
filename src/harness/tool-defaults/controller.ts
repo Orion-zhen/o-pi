@@ -1,4 +1,5 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ToolSelection } from "../tool-loadout/directory.ts";
+import type { SessionManager } from "../session/manager.ts";
 import { workspaceShells } from "../shell-tools/runtime/platform.ts";
 import { canDeclareTool, needsToolSearch } from "../tool-loadout/search.ts";
 import { toolEntries } from "./settings.ts";
@@ -14,9 +15,9 @@ function allowedSelection(names: readonly string[], editable: readonly ToolSelec
 
 export class ToolSelectionController {
 	private defaults: ToolDefaults | undefined;
-	private session: ExtensionContext["sessionManager"] | undefined;
+	private session: Pick<SessionManager, "getSessionId"> | undefined;
 
-	constructor(private readonly pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools">, private readonly platform: NodeJS.Platform) {}
+	constructor(private readonly pi: ToolSelection, private readonly platform: NodeJS.Platform) {}
 
 	get canPersistDefaults(): boolean {
 		return this.defaults?.save !== undefined;
@@ -35,12 +36,13 @@ export class ToolSelectionController {
 		});
 	}
 
-	refresh(initialTools: readonly string[], session: ExtensionContext["sessionManager"], defaults: ToolDefaults): void {
+	refresh(initialTools: readonly string[], session: Pick<SessionManager, "getSessionId">, defaults: ToolDefaults): void {
 		this.defaults = defaults;
 		this.session = session;
 		const current = this.pi.getActiveTools();
 		const editable = this.editableTools(current);
-		this.commit(current, allowedSelection(initialTools, editable));
+		// 即使名称相同，切换分支也可能改变待发现服务和隐藏声明。
+		this.pi.setActiveTools([...allowedSelection(initialTools, editable)]);
 	}
 
 	set(name: string, enabled: boolean): void {

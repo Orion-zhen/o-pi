@@ -8,7 +8,7 @@ import {
 	type AssistantMessage, type ImageContent, type Model, type SystemMessage, type TextContent,
 	clampThinkingLevel, cleanupSessionResources, getSupportedThinkingLevels, modelsAreEqual, resetApiProviders,
 } from "@earendil-works/pi-ai/compat";
-import type { NormalizedBuildSystemPromptOptions, SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { BeforeAgentStartTrigger } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/runner.js";
 import { combineUsage } from "./usage-totals.ts";
@@ -20,7 +20,7 @@ import { convertToLlm } from "../../session/convert.ts";
 import type { SessionManager } from "../../session/manager.ts";
 import type { CustomMessage } from "../../session/messages.ts";
 import type { SessionEntry } from "../../session/types.ts";
-import { normalizeBuildSystemPromptOptions } from "../../system-prompt/options.ts";
+import { normalizeBuildSystemPromptOptions, type NormalizedBuildSystemPromptOptions } from "../../system-prompt/options.ts";
 import type { PromptWorkspace } from "../../system-prompt/service.ts";
 import { DEFAULT_TOOL_NAMES } from "../../tool-defaults/selection.ts";
 import type { CacheWarmer } from "../cache-warmer.ts";
@@ -125,7 +125,6 @@ export class WorkspaceSession {
 		this.installPromptProjection();
 
 		this.bindRuntime(config.initialActiveToolNames);
-		this.loadout.restoreToolsFromTranscript();
 	}
 
 	async start(event = this.initialEvent, previousTools?: string[]) {
@@ -207,6 +206,7 @@ export class WorkspaceSession {
 				toolSnippets: { ...base.toolSnippets, ...runOptions.toolSnippets },
 				toolGuidelines: { ...base.toolGuidelines, ...runOptions.toolGuidelines },
 			});
+			this.loadout.prepareDiscovery(options, true);
 			const updateMessage = this.loadout.preparePatch(options, nextContext.messages);
 
 			this.runSystemPromptOptions = options;
@@ -372,9 +372,7 @@ export class WorkspaceSession {
 		return readCurrentSystemPrompt({ cwd: this.cwd, sessionManager: this.sessionManager, isIdle: () => this.requestPrompt === undefined,
 			getSystemPrompt: () => this.systemPrompt, getSystemPromptOptions: () => {
 				const options = this.loadout.promptOptions;
-				this.loadout.prepareScriptDirectory(options, false);
-				const section = this.mcp.current?.preview();
-				if (section) options.sections.mcp_servers = section;
+				this.loadout.prepareDiscovery(options, false);
 				return options;
 			},
 			isProjectTrusted: () => this.settingsManager.isProjectTrusted(),
@@ -454,7 +452,6 @@ export class WorkspaceSession {
 		this.recovery.failedResponse = undefined;
 		this.recordSelection();
 
-		this.loadout.pending.clear();
 		try {
 			if (!this.abortRequested) await runSessionTurn(this.agent, messages, () => this.abortRequested, () => this.recovery.handlePostAgentRun());
 		} finally {
@@ -474,11 +471,9 @@ export class WorkspaceSession {
 			await this.recovery.checkCompaction(lastAssistant, false);
 		}
 
+		await this.mcp.current?.prepare(this.inputLifetime.signal);
 		const base = this.loadout.promptOptions;
-		this.loadout.prepareScriptDirectory(base, true);
-		const section = await this.mcp.current?.prepare(this.inputLifetime.signal);
-		if (section) base.sections.mcp_servers = section;
-		base.selectedTools = this.loadout.getActiveToolNames();
+		this.loadout.prepareDiscovery(base, true);
 		await this.workspace.prepare(base, { cwd: this.cwd, isProjectTrusted: () => this.settingsManager.isProjectTrusted() });
 
 		const messages: AgentMessage[] = [];
@@ -735,7 +730,7 @@ export class WorkspaceSession {
 
 	private bindRuntime(activeToolNames: string[]): void {
 		this.loadout.bindDiscovery();
-		this.loadout.refreshRegistry({ activeToolNames, includeDefaultTools: true });
+		this.loadout.refreshRegistry(activeToolNames);
 	}
 
 	async reload(options?: { beforeSessionStart?: () => void | Promise<void> }): Promise<void> {
@@ -747,7 +742,7 @@ export class WorkspaceSession {
 		}
 
 		await this.loadout.settleNested();
-		const previousTools = this.loadout.getActiveToolNames();
+		const previousTools = this.loadout.selectionForReload();
 		this.title.close();
 		await this.mcp.close();
 		await this.bindings.close("reload");
@@ -762,8 +757,6 @@ export class WorkspaceSession {
 
 		const addedDefaultTools = getDefaultTools().filter((name) => !previousDefaultTools.has(name));
 
-		for (const name of this.loadout.getActiveToolNames()) this.loadout.pending.add(name);
-		this.loadout.restored = new Set(this.loadout.getActiveToolNames());
 		this.tools = bindWorkspaceExecution(this, this.toolBindings);
 		this.bindRuntime([...this.loadout.getActiveToolNames(), ...addedDefaultTools]);
 
@@ -793,11 +786,12 @@ export class WorkspaceSession {
 		);
 
 		const { codemodeRenderers } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/renderer.js");
-		const { createMcpToolRenderers } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/tools.js");
+		const { createMcpToolRenderers } = await import("../../session/mcp-renderer.ts");
 		const toolRenderer = createToolHtmlRenderer({
 			getToolRenderers: name => {
 				const label = this.mcp.rendererLabel(name);
-				return name === "codemode" ? codemodeRenderers : this.loadout.getToolDefinition(name) ?? (label ? createMcpToolRenderers(label) : undefined);
+				const definition = this.loadout.getToolDefinition(name);
+				return name === "codemode" ? codemodeRenderers : label ? createMcpToolRenderers(definition?.label ?? label) : definition;
 			},
 			theme,
 			cwd: this.sessionManager.getCwd(),

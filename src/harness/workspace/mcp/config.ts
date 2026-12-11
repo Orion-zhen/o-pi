@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMcpServerOverride, mcpNamespace } from "@earendil-works/pi-mcp";
-import type { McpServerEntry, LoadedMcpConfig } from "@earendil-works/pi-coding-agent";
+import type { McpServerEntry, LoadedMcpConfig } from "./types.ts";
 import { isRecord } from "../../config/values.ts";
 import { validateMcpServerConfig } from "./validate.ts";
 

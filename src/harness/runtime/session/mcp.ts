@@ -26,12 +26,19 @@ export class WorkspaceMcpRuntime {
 		const config = await Promise.resolve().then(() => this.workspace.loadConfig({ cwd, isProjectTrusted: () => settingsManager.isProjectTrusted() }))
 			.catch((error: unknown) => ({ servers: [], errors: [String(error)] }));
 		const catalog = { getActiveTools: () => loadout.getActiveToolNames(), setActiveTools: (names: string[]) => loadout.setActiveToolsByName(names), getAllTools: () => loadout.getAllTools() };
-		const registerTool: McpCatalogTools["registerTool"] = definition => loadout.publishMcpTool(definition, source);
-		const tools = new McpToolSelection({ ...catalog, registerTool, appendEntry: (type, data) => this.session.appendEntry(type, data) }, this.presentation.changed, config);
+		const registerTool: McpCatalogTools["registerTool"] = definition => loadout.stageMcpTool(definition, source);
+		// 每次服务发布或切换选择后，一次性更新整个目录，包括空目录。
+		const changed = () => {
+			loadout.refreshRegistry();
+			this.presentation.changed();
+		};
+		const tools = new McpToolSelection({ registerTool, appendEntry: (type, data) => this.session.appendEntry(type, data) }, changed, config);
 		this.tools = tools;
 		tools.restore(sessionManager);
 		this.current = connectSessionMcp(this.workspace, config, { ...catalog, registerTool: tools.register }, {
-			cwd, sessionManager, ui: this.presentation.ui, providerToken: provider => modelRuntime.getApiKeyForProvider(provider),
+			cwd, sessionManager, selection: tools, ui: this.presentation.ui,
+			changed,
+			providerToken: provider => modelRuntime.getApiKeyForProvider(provider),
 		}, this.presentation.openUrl);
 	}
 

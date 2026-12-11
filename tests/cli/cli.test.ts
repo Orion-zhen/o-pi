@@ -5,6 +5,8 @@ import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promis
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeMcpFixture } from "../gui/helpers/mcp-fixture.ts";
+import { SessionManager } from "../../src/harness/session/manager.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "./model-server.ts";
 import { countTextTokensSync } from "../../src/harness/token-counter/count.ts";
@@ -58,6 +60,11 @@ async function run(args: string[], input = "") {
 	const pending = exec(cli, args, { cwd, env, timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
 	pending.child.stdin?.end(input);
 	return pending;
+}
+
+async function printToolRequest(args: string[]) {
+	const result = await run(["-p", "--offline", "--approve", "--no-session", ...args, "Run the fixture"]);
+	expect(result.stderr).toBe("");
 }
 
 async function runJson(args: string[] = []) {
@@ -153,8 +160,24 @@ describe("standalone opi CLI", () => {
 		const file = path.join(agentDir, "settings.json");
 		const settings = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(file, JSON.stringify({ ...settings, defaultTools: [] }));
-		await runJson();
+		await printToolRequest([]);
 		expect(server.requests[0]?.tools ?? []).toEqual([]);
+	});
+
+	it.each(["direct", "deferred"])("CLI 续写 GUI 分支时保留 %s 服务与单工具开关，再应用命令行增减项", async exposure => {
+		const fixture = await writeMcpFixture(cwd);
+		const config = { command: process.execPath, args: [fixture], exposure };
+		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { left: config, ...(exposure === "direct" && { right: config }) } }));
+		const manager = SessionManager.create(cwd, path.join(agentDir, "sessions"));
+		manager.appendMessage({ role: "system", content: "fixture", timestamp: 1 });
+		manager.appendMessage({ role: "user", content: "建立分支", timestamp: 2 });
+		manager.appendCustomEntry("gui-mcp-servers", { left: false });
+		manager.appendCustomEntry("gui-mcp-tools", { mcp__right__probe: false });
+		const file = manager.getSessionFile();
+		if (!file) throw new Error("缺少分支文件");
+		const result = await run(["-p", "--offline", "--approve", "--session", file, "--tools", "+read,-bash", "继续"]);
+		expect(result.stderr).toBe("");
+		expect(server.requests[0]?.tools?.map(t => t.function.name).sort()).toEqual(exposure === "direct" ? ["mcp__right__refresh", "read"] : ["read"]);
 	});
 
 	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
@@ -174,7 +197,7 @@ describe("standalone opi CLI", () => {
 		const { defaultTools: _previous, ...settings } = JSON.parse(await readFile(file, "utf8"));
 		const configured = { ...settings, ...(defaults === undefined ? {} : { defaultTools: defaults }) };
 		await writeFile(file, JSON.stringify(configured));
-		await runJson(flags);
+		await printToolRequest(flags);
 		expect(server.requests[0]?.tools?.map((tool) => tool.function.name).sort() ?? []).toEqual(expected.toSorted());
 		expect(JSON.parse(await readFile(file, "utf8")).defaultTools).toEqual(defaults);
 	});
@@ -185,7 +208,7 @@ describe("standalone opi CLI", () => {
 	])("--tools $selection 沿用 SDK 增减或替换默认集合", async ({ selection, expected }) => {
 		const settings = JSON.parse(await readFile(path.join(agentDir, "settings.json"), "utf8"));
 		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ ...settings, defaultTools: ["find", "bash"] }));
-		await runJson(["--tools", selection]);
+		await printToolRequest(["--tools", selection]);
 		expect(server.requests[0]?.tools?.map((tool) => tool.function.name).sort()).toEqual(expected);
 	});
 
@@ -199,7 +222,7 @@ describe("standalone opi CLI", () => {
 		await mkdir(path.join(cwd, ".pi"), { recursive: true });
 		const project = JSON.stringify({ defaultTools: projectTools }, null, 2);
 		await writeFile(path.join(cwd, ".pi", "settings.json"), project);
-		await runJson();
+		await printToolRequest([]);
 		expect(server.requests[0]?.tools?.map((tool) => tool.function.name).sort() ?? []).toEqual(expected);
 		expect(await readFile(path.join(cwd, ".pi", "settings.json"), "utf8")).toBe(project);
 	});

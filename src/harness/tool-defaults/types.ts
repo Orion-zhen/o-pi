@@ -1,6 +1,6 @@
-import type { ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { DirectoryTool } from "../tool-loadout/directory.ts";
 
-export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposure"> & (
+export type ToolSelectionItem = Pick<DirectoryTool, "name" | "description" | "exposure"> & (
 	| { available: true; enabled: boolean }
 	| { available: false; enabled: false }
 );

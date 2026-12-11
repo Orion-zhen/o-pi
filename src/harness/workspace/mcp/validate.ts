@@ -1,5 +1,5 @@
 import { validateMcpServerConfig as validateMcpServerFields } from "@earendil-works/pi-mcp";
-import type { McpServerConfig, McpExposure } from "@earendil-works/pi-coding-agent";
+import type { McpServerConfig, McpExposure } from "./types.ts";
 import { isRecord } from "../../config/values.ts";
 
 const MCP_EXPOSURES = ["codemode", "deferred", "direct", "hidden"];
@@ -11,7 +11,7 @@ function toolPatternRegExp(pattern: string): RegExp {
 	return new RegExp(`^${source}$`);
 }
 
-function isClientMetadataDocumentCallback(callbackUrl: string | undefined): boolean {
+export function isClientMetadataDocumentCallback(callbackUrl: string | undefined): boolean {
 	if (callbackUrl === undefined) return true;
 	const url = new URL(callbackUrl);
 	return url.hostname !== "[::1]" && url.pathname === "/callback";

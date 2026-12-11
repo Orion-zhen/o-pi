@@ -3,7 +3,7 @@ import { getAgentDir } from "../session/paths.ts";
 import { readConfigText, replaceConfigFile } from "../config/file.ts";
 import { decodeToolSettings, savedToolEntries } from "./settings.ts";
 
-/** 将当前选择写入 Pi 原生字段，默认值解析交给 SDK。 */
+/** 仅替换用户设置中的默认工具，保留其他字段和显式搜索策略。 */
 export async function saveUserToolDefaults(tools: readonly string[]): Promise<string> {
 	const filePath = path.join(getAgentDir(), "settings.json");
 	const original = await readConfigText(filePath);

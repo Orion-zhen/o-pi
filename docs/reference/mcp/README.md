@@ -1,6 +1,6 @@
 # MCP
 
-三端共用 Pi 原生 MCP 工厂。GUI 提供配置和认证交互，连接与调用由 SDK 管理。
+Web 和 Desktop 的本地会话通过独立的 `pi-mcp` 连接服务。TUI 和无界面 CLI 仍使用 Pi 交互宿主的 MCP 扩展，共用工具搜索和分支选择规则。
 
 ## 配置
 
@@ -24,7 +24,7 @@ GUI“设置 → 连接与集成 → MCP 服务”编辑用户配置。修改加
 
 使用提供方凭据会把该提供方的令牌发送给配置的 MCP 地址。
 
-`oauth.clientRegistration` 默认 `auto`，由 SDK 选择 CIMD 或动态客户端注册。显式 `dcr` 强制动态注册，`cimd` 强制使用客户端元数据文档。GUI 省略字段表示 `auto`。
+`oauth.clientRegistration` 默认 `auto`，由 `pi-mcp` 选择 CIMD 或动态客户端注册。显式 `dcr` 强制动态注册，`cimd` 强制使用客户端元数据文档。GUI 省略字段表示 `auto`。
 
 ```text
 /mcp
@@ -33,7 +33,7 @@ GUI“设置 → 连接与集成 → MCP 服务”编辑用户配置。修改加
 /mcp reconnect
 ```
 
-GUI 的 `/mcp` 打开配置页，子命令沿用 SDK。OAuth 登录受上游超时控制，关闭会话会取消登录并释放回调监听。备用输入框可以取消，授权请求准备阶段需等待 SDK 超时或关闭会话。
+GUI 的 `/mcp` 打开配置页。登录、注销和重连命令可以在末尾指定服务名。登录时可通过本机回调完成授权，也可粘贴浏览器跳转后的 URL。取消登录、发起新的管理操作、重载或关闭会话会终止正在等待的授权请求，并释放回调监听。
 
 ## 工具暴露
 
@@ -55,4 +55,4 @@ GUI 工具面板提供服务总开关和单工具开关。关闭服务隐藏其�
 
 普通模式用 `tool_search` 加载可直接声明的延迟工具。参数名不被模型提供方接受的工具只能从脚本调用。TUI 的 `/tools` 不能将它们设为直接工具，恢复会话时也不会向模型声明它们。脚本模式用 `api("服务名")` 查看工具，见 [Codemode](../codemode/README.md)。
 
-服务启停开关表示配置状态，实际连接由 SDK 管理。实现位于 `src/harness/extensions/mcp.ts` 和 `src/gui/frontend/features/mcp/`。
+配置页的服务启停决定下次装配时是否连接。工具面板的开关仅影响当前分支的可见性和调用。连接管理位于 `src/harness/workspace/mcp/`，GUI 配置页位于 `src/gui/frontend/features/mcp/`。

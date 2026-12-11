@@ -1,29 +1,25 @@
-import type { ExtensionAPI, ToolDefinition, McpExposure } from "@earendil-works/pi-coding-agent";
+import type { McpExposure } from "./types.ts";
+import type { ToolSelection } from "../../tool-loadout/directory.ts";
 import { createMcpToolName, mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
-import type { TSchema } from "typebox";
-import { createMcpToolDefinition, toToolExposure, type McpToolDetails } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/tools.js";
-import type { McpServerConnection } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
-import { createMcpResourceToolDefinitions } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/resources.js";
+import { createMcpToolDefinition, toToolExposure, type McpDefinition } from "./definition.ts";
+import type { McpServerConnection } from "./connection.ts";
+import { createMcpResourceToolDefinitions } from "./resources.ts";
 import { getMcpToolExposure } from "./validate.ts";
 import { exposureOf, isDemoted, isEnabled, type McpServer } from "./server.ts";
 
-export type McpDefinition = ReturnType<typeof createMcpToolDefinition>;
-export type McpCatalogTools = Pick<ExtensionAPI, "getActiveTools" | "setActiveTools" | "getAllTools"> & { registerTool(tool: McpDefinition): void };
+export type McpCatalogTools = ToolSelection & { registerTool(tool: McpDefinition): void };
 
-export function connectionTools(servers: McpServer[], pi: McpCatalogTools, toolOwners: Map<string, string>) {
-	const findServer = (name: string) => servers.find(server => server.entry.name === name);
-
+export function connectionTools(servers: McpServer[], catalog: McpCatalogTools, toolOwners: Map<string, string>) {
 	const serverTools = new Map<string, Set<string>>();
 
-	const definitions = new Map<string, ToolDefinition<TSchema, McpToolDetails>>();
+	const definitions = new Map<string, McpDefinition>();
 	const registerTools = (connection: McpServerConnection) => {
 		const server = connection.entry.name;
-		const entry = findServer(server)?.entry ?? connection.entry;
+		const entry = connection.entry;
 
 		const description = shortSummary(mcpServerSummary(entry.config.description, connection.instructions));
 		const namespace = {
 			name: mcpNamespace(server),
-
 			aliases: [server],
 			...(description ? { description } : {}),
 			...(connection.instructions ? { instructions: connection.instructions } : {}),
@@ -57,30 +53,22 @@ export function connectionTools(servers: McpServer[], pi: McpCatalogTools, toolO
 					: toToolExposure(getMcpToolExposure(entry.config, tool.name)),
 				namespace,
 				timeoutMs: connection.timeoutMs,
-				getClient: async () => {
-
-					const current = findServer(server);
-					if (!current || !isEnabled(current)) throw new Error(`MCP server "${server}" is disabled.`);
-					const client = current.connection;
-					if (!client) throw new Error(`MCP server "${server}" is still starting.`);
-					if (
-						getMcpToolExposure(current.entry.config, tool.name) === "hidden" ||
-						(client.state === "connected" && !client.tools.some((offered) => offered.name === tool.name))
-					) {
+				getClient() {
+					if (connection.state === "connected" && !connection.tools.some(offered => offered.name === tool.name)) {
 						throw new Error(`MCP tool "${server}/${tool.name}" is no longer available.`);
 					}
-					return client;
+					return connection;
 				},
 				readableResources: () => resourceServers().some((current) => current.name === server),
 			});
 			definitions.set(definition.name, definition);
-			pi.registerTool(definition);
+			catalog.registerTool(definition);
 		}
 		serverTools.set(server, current);
 
 		for (const name of previous) {
 			const definition = definitions.get(name);
-			if (!current.has(name) && definition) pi.registerTool({ ...definition, exposure: "hidden" });
+			if (!current.has(name) && definition) catalog.registerTool({ ...definition, exposure: "hidden" });
 		}
 		syncResourceTools();
 	};
@@ -100,10 +88,10 @@ export function connectionTools(servers: McpServer[], pi: McpCatalogTools, toolO
 		const wasDirect = resourceToolsExposure === "direct";
 		resourceToolsExposure = next;
 		const resourceDefinitions = createMcpResourceToolDefinitions({ exposure: next, servers: resourceServers });
-		for (const definition of resourceDefinitions) pi.registerTool(definition);
+		for (const definition of resourceDefinitions) catalog.registerTool(definition);
 		if (wasDirect) {
 			const names = new Set(resourceDefinitions.map((definition) => definition.name));
-			pi.setActiveTools(pi.getActiveTools().filter((name) => !names.has(name)));
+			catalog.setActiveTools(catalog.getActiveTools().filter((name) => !names.has(name)));
 		}
 	};
 
