@@ -67,9 +67,9 @@ export class WorkspaceResources {
 		this.skills.clear(); this.prompts.clear(); this.diagnostics.length = 0; this.conflicts.clear();
 		this.seen.skills.clear(); this.seen.prompts.clear();
 		const personal = join(homedir(), ".agents");
-		const scopes: { scope: "user" | "project"; baseDir: string; config: ReturnType<WorkspaceSettings["getSettings"]> }[] = [];
-		if (local && settings.isProjectTrusted()) scopes.push({ scope: "project", baseDir: join(cwd, ".pi"), config: settings.getProjectSettings() });
-		scopes.push({ scope: "user", baseDir: agentDir, config: settings.getGlobalSettings() });
+		const scopes: { scope: "user" | "project"; baseDir: string; config: Partial<Pick<WorkspaceSettings["resources"]["global"], Group>> }[] = [];
+		if (local && settings.isProjectTrusted()) scopes.push({ scope: "project", baseDir: join(cwd, ".pi"), config: settings.resources.project });
+		scopes.push({ scope: "user", baseDir: agentDir, config: settings.resources.global });
 		for (const group of ["skills", "prompts"] as const) {
 			const candidates = new Map<string, { enabled: boolean; info: SourceInfo; rank: number }>();
 			const collect = (paths: { path: string; enabled: boolean }[], meta: Omit<SourceInfo, "path">, rank: number) => {

@@ -2,8 +2,7 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { SystemMessage } from "@earendil-works/pi-ai/compat";
 import type { SessionEntry } from "../../session/history/types.ts";
 import { isSearchModifier } from "./settings.ts";
-
-export const DEFAULT_TOOL_NAMES = ["read", "bash", "edit", "write"];
+import type { ShellName } from "../shell/runtime/platform.ts";
 
 export function recordedToolSelection(branch: readonly SessionEntry[]): string[] | undefined {
 	let systems: SystemMessage[] = [];
@@ -43,4 +42,17 @@ export function resolveToolDefaults(active: readonly string[], entries: readonly
 	// 显式列表（包括空列表）替换可选工具，但不关闭自动搜索入口。
 	const base = entries.length === 0 || names.length > 0 ? [...active.filter(name => name === "tool_search"), ...names] : active;
 	return applyToolModifiers([...new Set(base)], entries);
+}
+
+export interface ToolPresetConfig {
+	shell: ShellName;
+	defaultTools: readonly string[];
+}
+
+/** 同一 Shell 可能同时来自占位符和显式选择，写回时保留两者。 */
+export function portableTools(tools: readonly string[], entries: readonly string[] | undefined, { shell, defaultTools }: ToolPresetConfig) {
+	const symbolic = resolveToolDefaults(defaultTools, entries);
+	if (!symbolic.includes(shell)) return tools.map(name => name === shell ? "$shell" : name);
+	if (!symbolic.includes("$shell")) return tools;
+	return tools.flatMap(name => name === shell ? ["$shell", shell] : [name]);
 }

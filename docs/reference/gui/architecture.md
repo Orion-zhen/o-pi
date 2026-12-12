@@ -38,7 +38,7 @@ GUI 协议复用 harness 的会话操作定义，另行定义连接、导航和�
 
 ## 连接
 
-Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进程没有 Node 权限。该后端可按 `desktopWeb` 配置同时提供 HTTP/WebSocket 服务，与窗口共用一个 `GuiHost`。
+Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进程没有 Node 权限。该后端可按 `desktop_web` 配置同时提供 HTTP/WebSocket 服务，与窗口共用一个 `GuiHost`。
 
 独立 Web 使用 Bun 后端。浏览器通过同源 HTTP 操作和 WebSocket 订阅连接宿主。WebSocket 分配连接标识，HTTP 请求通过 `X-Opi-Client` 关联，并用 `{ sessionId, value }` 指定目标。
 

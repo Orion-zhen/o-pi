@@ -20,7 +20,6 @@ export interface ToolMetadata {
 	label: string;
 	promptGuidelines?: string[];
 	outputSchema?: object;
-	defaultActive?: boolean;
 	exposure?: ToolExposure;
 	annotations?: import("../mcp/catalog/definition.ts").McpDefinition["annotations"];
 }

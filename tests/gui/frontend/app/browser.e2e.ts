@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { test, expect } from "../../helpers/fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -26,10 +27,12 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 		if (count === 1) return { thinking: "输入已确认，写入结果", text: "接下来写入验证结果", tool: "write", args: { path: "output.txt", content: "GUI tools OK\n" } };
 		return { text: "GUI 验证完成" };
 	});
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "gui-test", defaultModel: "test", defaultTools: ["+bash"],
-		enabledModels: ["gui-test/second", "gui-test/test"], compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "gui-test", default_model: "test", enabled_models: ["gui-test/second", "gui-test/test"], retry: { enabled: false } },
+		tools: { default_tools: ["+bash"] },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "gui-test": {
 		api: "openai-completions", baseUrl: model.url, apiKey: "private-test-token",
 		models: ["test", "second", "third"].map((id) => ({

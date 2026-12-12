@@ -3,18 +3,18 @@ import { equalConfigValues, mergeConfigValues } from "../../../../harness/worksp
 import type { GuiConfigDocument, GuiPreferences } from "../../../shared/config/preferences.ts";
 import { parseGuiPreferences } from "../../../shared/config/gui-validation.ts";
 
-export const guiSections = ["appearance", "interaction", "desktopWeb"] as const;
+export const guiSections = ["appearance", "interaction", "desktop_web"] as const;
 export type GuiSection = typeof guiSections[number];
 export type ReadyGuiConfig = Extract<GuiConfigDocument, { state: "ready" }>;
 const sectionKeys = {
-	appearance: ["theme", "themeColor", "fonts", "fontSizes", "materials"],
-	interaction: ["sendShortcut", "openFileLinksExternally", "preventSleepWhileRunning"],
-	desktopWeb: ["desktopWeb"],
+	appearance: ["theme", "theme_color", "fonts", "font_sizes", "materials"],
+	interaction: ["send_shortcut", "open_file_links_externally", "prevent_sleep_while_running"],
+	desktop_web: ["desktop_web"],
 } as const;
 
 export function sectionChanged(before: GuiPreferences, after: GuiPreferences, section: GuiSection): boolean {
-	return sectionKeys[section].some((key) => key === "themeColor"
-		? before.themeColor.toUpperCase() !== after.themeColor.toUpperCase()
+	return sectionKeys[section].some((key) => key === "theme_color"
+		? before.theme_color.toUpperCase() !== after.theme_color.toUpperCase()
 		: !equalConfigValues(before[key], after[key]));
 }
 

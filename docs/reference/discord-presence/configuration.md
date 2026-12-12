@@ -6,8 +6,8 @@
 | --- | --- |
 | `enabled` | 会话启动时是否开启 |
 | `application_id` | Discord 应用 ID，17–20 位数字 |
-| `update_interval_ms` | 发送间隔，默认 5000ms，范围 5000–60000 |
-| `retry_interval_ms` | 重试间隔，默认 30000ms，范围 5000–300000 |
+| `update_interval_seconds` | 发送间隔，默认 5 秒，范围 5–60 秒 |
+| `retry_interval_seconds` | 重试间隔，默认 30 秒，范围 5–300 秒 |
 | `profile` | 选中的档位，默认 standard |
 | `profiles` | 活动模板和计时 |
 | `assets` | 图片资源与悬停文本 |

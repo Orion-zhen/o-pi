@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
@@ -38,10 +39,10 @@ beforeEach(async () => {
 		}
 		return { text: "主任务完成" };
 	});
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProvider: "title-fixture", defaultModel: "plain", defaultThinkingLevel: "high",
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		model: { default_provider: "title-fixture", default_model: "plain", default_thinking_level: "high", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "title-fixture": {
 		baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
 		models: ["plain", "off", "minimal", "low", "vendor/model"].map((id) => ({

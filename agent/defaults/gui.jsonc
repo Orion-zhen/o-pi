@@ -1,18 +1,18 @@
 {
 	"$schema": "../schemas/gui.schema.json",
 	"theme": "system",
-	"themeColor": "#007AFF",
+	"theme_color": "#007AFF",
 	"materials": {
 		"enabled": true,
 		"desktop": true,
-		"canvas": { "opacity": 88, "darkOpacity": 92, "blur": 32, "saturation": 100 },
-		"sidebar": { "opacity": 72, "darkOpacity": 86, "blur": 24, "saturation": 110 },
-		"toolbar": { "opacity": 80, "darkOpacity": 90, "blur": 24, "saturation": 110 },
-		"inspector": { "opacity": 86, "darkOpacity": 90, "blur": 24, "saturation": 110 },
-		"composer": { "opacity": 88, "darkOpacity": 92, "blur": 20, "saturation": 110 },
-		"floating": { "opacity": 86, "darkOpacity": 86, "blur": 24, "saturation": 110 },
-		"dialog": { "opacity": 94, "darkOpacity": 96, "blur": 32, "saturation": 110 },
-		"overlay": { "opacity": 32, "darkOpacity": 32, "blur": 4, "saturation": 100 }
+		"canvas": { "opacity": 88, "dark_opacity": 92, "blur": 32, "saturation": 100 },
+		"sidebar": { "opacity": 72, "dark_opacity": 86, "blur": 24, "saturation": 110 },
+		"toolbar": { "opacity": 80, "dark_opacity": 90, "blur": 24, "saturation": 110 },
+		"inspector": { "opacity": 86, "dark_opacity": 90, "blur": 24, "saturation": 110 },
+		"composer": { "opacity": 88, "dark_opacity": 92, "blur": 20, "saturation": 110 },
+		"floating": { "opacity": 86, "dark_opacity": 86, "blur": 24, "saturation": 110 },
+		"dialog": { "opacity": 94, "dark_opacity": 96, "blur": 32, "saturation": 110 },
+		"overlay": { "opacity": 32, "dark_opacity": 32, "blur": 4, "saturation": 100 }
 	},
 	"fonts": {
 		"ui": [
@@ -25,21 +25,21 @@
 			"Hack Nerd Font Mono"
 		]
 	},
-	"fontSizes": {
+	"font_sizes": {
 		"ui": 14,
 		"chat": 16,
 		"code": 14
 	},
-	"sendShortcut": "mod-enter",
-	"openFileLinksExternally": false,
-	"preventSleepWhileRunning": false,
-	"desktopWeb": {
+	"send_shortcut": "mod-enter",
+	"open_file_links_externally": false,
+	"prevent_sleep_while_running": false,
+	"desktop_web": {
 		"enabled": false,
 		"host": "127.0.0.1",
 		"port": 19198
 	},
-	"sessionCache": {
-		"idleLimit": 3,
-		"idleMs": 60000
+	"session_cache": {
+		"idle_limit": 3,
+		"idle_seconds": 60
 	}
 }

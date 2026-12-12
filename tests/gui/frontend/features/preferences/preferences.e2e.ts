@@ -56,7 +56,7 @@ test("主题色与字体同步更新草稿，统一保存前不写文件", async
 	await settings.getByRole("button", { name: "保存", exact: true }).click();
 	await expect(settings.getByRole("status", { name: "已保存", exact: true })).toBeVisible();
 	await expect(settings.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
-	expect(parse(await readFile(file, "utf8"))).toEqual({ themeColor: "#34C759", fonts: { ui: ["Updated Sans"] } });
+	expect(parse(await readFile(file, "utf8"))).toEqual({ theme_color: "#34C759", fonts: { ui: ["Updated Sans"] } });
 });
 
 test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -80,7 +80,7 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await selectSetting(page, "发送快捷键", "Enter");
 	expect(await stored()).toEqual({});
 	await save.click();
-	await expect(async () => expect(await stored()).toEqual({ theme: "dark", sendShortcut: "enter" })).toPass();
+	await expect(async () => expect(await stored()).toEqual({ theme: "dark", send_shortcut: "enter" })).toPass();
 	await selectSettingsCategory(page, "外观");
 	await light.click();
 	await expect(light).toBeChecked();
@@ -94,11 +94,11 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await settings.getByRole("switch", { name: "Web 访问", exact: true }).check();
 	await settings.getByRole("textbox", { name: "监听地址", exact: true }).fill("::1");
 	await settings.getByRole("spinbutton", { name: "监听端口", exact: true }).fill("19200");
-	expect(await stored()).not.toHaveProperty("desktopWeb");
+	expect(await stored()).not.toHaveProperty("desktop_web");
 	await save.click();
-	await expect(async () => expect(await stored()).toMatchObject({ desktopWeb: { enabled: true, host: "::1", port: 19200 } })).toPass();
+	await expect(async () => expect(await stored()).toMatchObject({ desktop_web: { enabled: true, host: "::1", port: 19200 } })).toPass();
 	await selectSettingsCategory(page, "子代理");
-	const parallel = settings.getByRole("spinbutton", { name: "每个会话的子代理并发上限", exact: true });
+	const parallel = settings.getByRole("spinbutton", { name: "子代理并发上限", exact: true });
 	await parallel.fill("6");
 	await selectSettingsCategory(page, "对话与输入");
 	await selectSettingsCategory(page, "子代理");

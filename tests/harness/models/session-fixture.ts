@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../helpers/configs.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { openInteractiveSessionForTest } from "../../helpers/interactive.ts";
@@ -13,10 +14,10 @@ export async function startModelSession(dir: string, provider: Record<string, un
 	vi.stubEnv("PI_CODING_AGENT_DIR", dir);
 	vi.stubEnv("PI_OFFLINE", "1");
 	await saveModelService(dir, provider, providerId);
-	await writeFile(path.join(dir, "settings.json"), JSON.stringify({
-		defaultProvider: providerId, defaultModel: modelId, defaultThinkingLevel: "off",
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(dir, {
+		model: { default_provider: providerId, default_model: modelId, default_thinking_level: "off", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	const configs = path.join(dir, "configs");
 	await mkdir(configs, { recursive: true });
 	for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(configs, `${name}.jsonc`), '{"enabled":false}');

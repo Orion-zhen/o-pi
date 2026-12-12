@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../helpers/configs.ts";
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
 import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -48,7 +49,11 @@ beforeEach(async () => {
 	process.env.PI_CODING_AGENT_DIR = agent;
 	process.env.PI_OFFLINE = "1";
 	await mkdir(path.join(agent, "configs"), { recursive: true });
-	await writeFile(path.join(agent, "settings.json"), '{"defaultProjectTrust":"never","defaultProvider":"web-fixture","defaultModel":"test"}');
+	await writeConfigs(agent, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "web-fixture", default_model: "test" },
+		session: {},
+	});
 	model = await startModelServer(() => ({ text: "任务已完成" }));
 	await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: {
 		"web-fixture": { api: "openai-completions", baseUrl: model.url, apiKey: "fixture", models: [{ id: "test", name: "test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] },
@@ -245,7 +250,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		expect(response.status).toBe(400);
 	});
 	it("不支持的预热模式不写入配置", async () => {
-		const file = path.join(temp.path, "agent", "settings.json");
+		const file = path.join(temp.path, "agent", "configs/session.jsonc");
 		const before = await readFile(file, "utf8");
 		const response = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(),
 			body: body({ action: "settings", ...readSnapshot(local).settings, cacheWarming: "unsupported" }) });

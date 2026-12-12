@@ -1,0 +1,13 @@
+{
+	"$schema": "../schemas/model.schema.json",
+	"default_provider": null,
+	"default_model": null,
+	"default_thinking_level": "medium",
+	"enabled_models": [],
+	"http_idle_timeout_seconds": 300,
+	"retry": {
+		"enabled": true,
+		"max_retries": 3,
+		"base_delay_seconds": 2
+	}
+}

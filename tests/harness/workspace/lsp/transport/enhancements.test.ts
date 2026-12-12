@@ -144,7 +144,7 @@ describe("lsp mutation enhancements", () => {
 				"textDocument/codeAction": (message, socket) => send(socket, { id: message.id, result: [quickfix(pathToFileUri(filePath))] }),
 			},
 		});
-		const manager = await createManager(transport, fake, { diagnostics: { max_wait_ms: 100 } });
+		const manager = await createManager(transport, fake, { diagnostics: { max_wait_seconds: 0.1 } });
 		const result = await manager.afterMutation({ workspaceRoot: transport.workspace, created: true, filePath, content: "Foo();" });
 		expect(result).toMatchObject({ status: "errors", items: [{ message: "missing Foo" }] });
 		expect(fake.methods).not.toContain("textDocument/codeAction");
@@ -159,7 +159,7 @@ describe("lsp mutation enhancements", () => {
 				"textDocument/codeAction": () => {},
 			},
 		});
-		const manager = await createManager(transport, fake, { diagnostics: { max_wait_ms: 50 } });
+		const manager = await createManager(transport, fake, { diagnostics: { max_wait_seconds: 0.05 } });
 		const result = await manager.afterMutation({ workspaceRoot: transport.workspace, created: false, filePath, content: "Foo();\n" });
 		expect(result).toMatchObject({ status: "errors", items: [{ message: "missing Foo" }] });
 		expect(result?.items[0]).not.toHaveProperty("hint");

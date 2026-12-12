@@ -4,10 +4,10 @@ Web 和 Desktop 共用脚本工具声明和目录生成逻辑。Codemode 默认�
 
 ## 启用
 
-在 `settings.json` 中加入：
+在 `~/.pi/agent/configs/tools.jsonc` 中加入：
 
 ```json
-{ "defaultTools": ["+codemode"] }
+{ "default_tools": ["+codemode"] }
 ```
 
 也可使用 `/tools`。新会话读取默认值，已有会话恢复当前分支的工具选择。
@@ -22,7 +22,7 @@ Web 和 Desktop 共用脚本工具声明和目录生成逻辑。Codemode 默认�
 
 脚本中用 `return await api("工具名或命名空间")` 查询签名，用 `return await api({ query: "关键词" })` 搜索。这两种查询都不会改变工具选择。
 
-每次开始请求时，会话在系统指令的 `codemode` 段列出工具和命名空间。`codemode.inlineBudget` 默认是 `0`。only 模式把原本直接提供的工具移入目录时，始终保留签名和使用规则，不受这项预算限制。生成目录后才就绪的直接工具可在本轮直接调用。
+每次开始请求时，会话在系统指令的 `codemode` 段列出工具和命名空间。`codemode.inline_budget` 默认是 `0`。only 模式把原本直接提供的工具移入目录时，始终保留签名和使用规则，不受这项预算限制。生成目录后才就绪的直接工具可在本轮直接调用。
 
 原生 `models` API 支持分类和图片生成。`models.generateImages(model, context, { aspectRatio, size })` 可指定宽高比和分辨率，支持的值取决于模型。检查 `stopReason` 后用 `image()` 展示返回的图片。
 

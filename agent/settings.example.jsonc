@@ -1,9 +1,0 @@
-{
-  "$schema": "https://pi.dev/schemas/settings.schema.json",
-
-  // 全局空列表关闭默认工具。使用内置默认集合时删除此字段。
-  "defaultTools": [],
-
-  // 连发修正指令时视作一条
-  "steeringMode": "all"
-}

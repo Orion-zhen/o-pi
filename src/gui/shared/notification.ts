@@ -11,6 +11,6 @@ export function notificationContent(event: Attention): { title: string; body: st
 	return {
 		title: event.kind === "approval" ? "OPi 需要审批" : "OPi 任务完成",
 		body: event.kind === "approval" ? `${label}\n${event.toolName} 请求执行权限` : label,
-		silent: event.kind === "completed",
+		silent: event.silent,
 	};
 }

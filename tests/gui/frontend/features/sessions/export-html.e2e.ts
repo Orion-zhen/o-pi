@@ -7,7 +7,7 @@ import { test, expect } from "../../../helpers/fixture.ts";
 import { assistant, call, result } from "../../../helpers/transcript-fixtures.ts";
 
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
-	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ theme: "dark", fontSizes: { chat: 18 } }));
+	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ theme: "dark", font_sizes: { chat: 18 } }));
 	const manager = SessionManager.create(cwd, path.join(agentDir, "sessions", path.basename(cwd)));
 	manager.appendSessionInfo("导出测试");
 	const user = manager.appendMessage({ role: "user", timestamp: 1, content: [

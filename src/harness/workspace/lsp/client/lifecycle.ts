@@ -1,3 +1,4 @@
+import { milliseconds } from "../../../platform/time.ts";
 import {
 	DidChangeConfigurationNotification,
 	DidChangeWatchedFilesNotification,
@@ -133,7 +134,7 @@ export class LspClientLifecycle {
 	private bumpIdleTimer(): void {
 		this.clearIdleTimer();
 		if (this.state.kind !== "ready" || this.inFlightOperations > 0) return;
-		this.idleTimer = setTimeout(() => { void this.shutdown(); }, this.config.idle_timeout_ms);
+		this.idleTimer = setTimeout(() => { void this.shutdown(); }, milliseconds(this.config.idle_timeout_seconds));
 		this.idleTimer.unref();
 	}
 
@@ -169,9 +170,10 @@ export class LspClientLifecycle {
 	}
 
 	private async start(connecting: ConnectingState): Promise<LspClientSession | undefined> {
+		const startupTimeoutMs = milliseconds(this.config.startup_timeout_seconds);
 		let transport: Awaited<ReturnType<typeof connectLspTransport>>;
 		try {
-			transport = await connectLspTransport(this.server.transport, this.root, this.config.startup_timeout_ms, this.trackGroup);
+			transport = await connectLspTransport(this.server.transport, this.root, startupTimeoutMs, this.trackGroup);
 		} catch (error) {
 			if (this.state === connecting) this.state = {
 				kind: "unavailable", error: compactError(errorMessage(error)), closed: Promise.resolve(),
@@ -184,7 +186,7 @@ export class LspClientLifecycle {
 		}
 		const connection = new LspClientConnection(
 			transport,
-			this.config.request_timeout_ms,
+			milliseconds(this.config.request_timeout_seconds),
 			new LspProtocolInfrastructure(this.root, this.server.settings),
 			(message) => this.markTransportFailure(connection, message),
 		);
@@ -193,7 +195,7 @@ export class LspClientLifecycle {
 		connection.rpc.listen();
 		let ready: ReadyLspConnection;
 		try {
-			ready = await connection.initialize(initializeParams(this.root, this.server, connection, transport.parentProcessId), this.config.startup_timeout_ms);
+			ready = await connection.initialize(initializeParams(this.root, this.server, connection, transport.parentProcessId), startupTimeoutMs);
 		} catch (error) {
 			await this.markTransportFailure(connection, errorMessage(error));
 			return undefined;

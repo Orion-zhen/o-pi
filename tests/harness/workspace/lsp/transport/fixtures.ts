@@ -96,7 +96,7 @@ export async function configuredManager(fixture: TransportFixture, config: Recor
 
 export async function writeConfig(fixture: TransportFixture, config: Record<string, unknown>): Promise<void> {
 	const file = path.join(fixture.configDir, "lsp.jsonc");
-	await writeFile(file, JSON.stringify({ startup_timeout_ms: 500, request_timeout_ms: 500, ...config }));
+	await writeFile(file, JSON.stringify({ startup_timeout_seconds: 0.5, request_timeout_seconds: 0.5, ...config }));
 }
 
 export function createProtocolServer(fixture: Pick<TransportFixture, "fakeServers">, options: ProtocolServerOptions): Promise<FakeServer> {

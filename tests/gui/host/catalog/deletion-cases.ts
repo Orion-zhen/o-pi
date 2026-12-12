@@ -15,7 +15,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const { host, cwd, agentDir, events } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "待删除会话" });
 			const retained = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "保留会话" });
-			const settings = await readFile(path.join(agentDir, "settings.json"), "utf8");
+			const settings = await readFile(path.join(agentDir, "configs/model.jsonc"), "utf8");
 			const id = readSnapshot(host).sessionId;
 			const start = events.length;
 			await host.dispatch({ action: "deleteSession", path: file }, null);
@@ -23,7 +23,7 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 			expect(await readFile(retained, "utf8")).toContain("保留会话");
 			expect(await readFile(path.join(cwd, "input.txt"), "utf8")).toBe("input\n");
-			expect(await readFile(path.join(agentDir, "settings.json"), "utf8")).toBe(settings);
+			expect(await readFile(path.join(agentDir, "configs/model.jsonc"), "utf8")).toBe(settings);
 			expect(readSnapshot(host).sessionId).toBe(id);
 			expect(events.filter((event) => event.type === "sessions").at(-1)?.value.map((item) => item.path)).toEqual([retained]);
 		});

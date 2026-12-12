@@ -47,9 +47,11 @@ provider 的 `dropParams` 与有效模型的 `dropParams` 依次应用，模型�
 
 ## 代理和超时
 
-Web 在宿主机上读取 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。使用本地模型时，可将 `localhost,127.0.0.1` 加入 `NO_PROXY`。Desktop 的模型 HTTP 请求使用 Electron 系统代理。两端都忽略 `settings.json.httpProxy`。[网页工具](../web-tools/network.md)单独配置代理。
+Web 在宿主机上读取 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。使用本地模型时，可将 `localhost,127.0.0.1` 加入 `NO_PROXY`。Desktop 的模型 HTTP 请求使用 Electron 系统代理。[网页工具](../web-tools/network.md)单独配置代理。
 
-会话模型请求优先使用单次请求的超时设置，其次使用 `settings.json` 的 `retry.provider.timeoutMs`，最后使用 `httpIdleTimeoutMs`（默认 300000 毫秒）。具体超时行为由模型协议实现决定，流式回复可手动停止。
+会话模型请求优先使用单次请求的超时设置，其次使用 `configs/model.jsonc` 的 `retry.provider.timeout_seconds`，最后使用 `http_idle_timeout_seconds`（默认 300 秒）。WebSocket 连接超时由 `websocket_connect_timeout_seconds` 控制。
+
+重试的初始延迟、会话重试延迟上限和服务商重试延迟上限分别使用 `retry.base_delay_seconds`、`retry.max_agent_delay_seconds` 和 `retry.provider.max_retry_delay_seconds`，都以秒为单位。具体超时行为由模型协议实现决定，流式回复可手动停止。
 
 ## 认证
 

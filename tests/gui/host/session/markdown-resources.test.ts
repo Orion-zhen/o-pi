@@ -24,7 +24,9 @@ it.each([true, false])("空项目新增祖先模板后重载，信任=%s 决定�
 	const host = new GuiHost(), client = host.createClient();
 	try {
 		await mkdir(cwd, { recursive: true }); await mkdir(path.join(repo, ".git"));
-		await put(agent, "settings.json", JSON.stringify({ defaultProvider: "fixture", defaultModel: "test", defaultTools: ["skill"], cacheWarming: "off" }));
+		await put(agent, "configs/model.jsonc", JSON.stringify({ default_provider: "fixture", default_model: "test" }));
+		await put(agent, "configs/tools.jsonc", JSON.stringify({ default_tools: ["skill"] }));
+		await put(agent, "configs/session.jsonc", JSON.stringify({ cache_warming: "off" }));
 		await put(agent, "models.json", JSON.stringify({ providers: { fixture: { baseUrl: server.url, api: "openai-completions", apiKey: "test", models: [{ id: "test" }] } } }));
 		await put(agent, "configs/auto-title.jsonc", '{"enabled":false}');
 		await put(agent, "configs/discord-presence.jsonc", '{"enabled":false}');
@@ -41,7 +43,7 @@ it.each([true, false])("空项目新增祖先模板后重载，信任=%s 决定�
 			await dispatchCurrent(client, { action: "dialog", id: dialog.id, value: trusted ? "仅本次信任" : "仅本次不信任" });
 		} finally { if (readDialogs(client).length) await host.dispose(); await pending; }
 		expect(commands().includes("ancestor")).toBe(trusted);
-		await put(cwd, ".pi/settings.json", JSON.stringify({ prompts: ["templates", "!skip.md"] }));
+		await put(cwd, ".pi/configs/resources.jsonc", JSON.stringify({ prompts: ["templates", "!skip.md"] }));
 		await put(cwd, ".pi/templates/sub/check.md", "PROJECT $1 ${2:-default}");
 		await put(cwd, ".pi/templates/skip.md", "DISABLED");
 		await put(repo, ".pi/skills/old/SKILL.md", "---\nname: old\ndescription: SCOPE_MARKER\n---\nSKILL_BODY");

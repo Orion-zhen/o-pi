@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { openFixtureSession, bindProbeTools } from "../../runtime/fixture-session.ts";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
@@ -32,10 +33,11 @@ beforeEach(async () => {
 	callProbe = false;
 	server = await startModelServer(() => callProbe && server.requests.length === 1
 		? { tool: "probe", args: { value: "sample" } } : { text: "done" });
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProvider: "fixture", defaultModel: "patch", defaultThinkingLevel: "off", defaultTools: ["probe"],
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		model: { default_provider: "fixture", default_model: "patch", default_thinking_level: "off", retry: { enabled: false } },
+		tools: { default_tools: ["probe"] },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
 		baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
 		models: ["patch", "flat"].map((id) => ({

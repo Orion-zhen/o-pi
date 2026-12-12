@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -27,7 +28,10 @@ it.each(["patch", "flat"])("GUI 从旧分支用 %s 调用 read，重启后按原
 	await mkdir(path.join(cwd, ".pi"), { recursive: true });
 	await writeFile(path.join(cwd, ".pi/SYSTEM.md"), "TRUSTED_ONLY");
 	await writeFile(path.join(cwd, ".pi/APPEND_SYSTEM.md"), "PROJECT_APPEND_ONLY");
-	await writeFile(path.join(cwd, ".pi/settings.json"), '{"defaultProjectTrust":"always","images":{"blockImages":true}}');
+	await writeConfigs(path.join(cwd, ".pi"), {
+		resources: { default_project_trust: "always" },
+		session: { images: { block_images: true } },
+	});
 	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
 	await mkdir(path.join(agentDir, "configs"), { recursive: true });
 	await writeFile(path.join(agentDir, "APPEND_SYSTEM.md"), "PERSONAL_APPEND");
@@ -54,7 +58,12 @@ it.each(["patch", "flat"])("GUI 从旧分支用 %s 调用 read，重启后按原
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
 			extraBody: { fixture_option: "shared", fixture_drop: true }, dropParams: ["fixture_drop"],
 			models: ["patch", "flat"].map(id => ({ id, compat: { supportsMidConvoSystemMessages: id === "patch", supportsMidConvoToolAdditions: id === "patch" } })) } } }));
-		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: model === "patch" ? "flat" : "patch", defaultTools: ["read"], compaction: { enabled: false } }));
+		await writeConfigs(agentDir, {
+			resources: { default_project_trust: "never" },
+			model: { default_provider: "fixture", default_model: model === "patch" ? "flat" : "patch" },
+			tools: { default_tools: ["read"] },
+			session: { compaction: { enabled: false } },
+		});
 		for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(agentDir, "configs", `${name}.jsonc`), '{"enabled":false}');
 		const open = async () => {
 			const client = gui.createClient();
@@ -149,7 +158,7 @@ it.each(["拒绝", "关闭"])("启动信任请求对后来连接的客户端可�
 	await mkdir(path.join(initial, ".pi"), { recursive: true });
 	await writeFile(path.join(initial, ".pi", "SYSTEM.md"), "TRUSTED_ONLY");
 	await writeFile(path.join(initial, "AGENTS.md"), "STARTUP_INSTRUCTIONS");
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "ask" }));
+	await writeConfigs(agentDir, { resources: { default_project_trust: "ask" } });
 	try {
 		const starting = Promise.all([gui.start(initial), gui.start(initial)]);
 		await expect.poll(() => gui.initial?.activity.state).toBe("waiting");

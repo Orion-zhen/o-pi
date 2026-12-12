@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -105,7 +106,10 @@ async function startSession(config: Record<string, unknown>, ids = ["local"]) {
 	await client.dispatch({ action: "saveModelServices", original: null, content: JSON.stringify({ providers: Object.fromEntries(ids.map((id) => [id, config])) }) }, null);
 	const agentDir = path.dirname(document.path);
 	await mkdir(path.join(agentDir, "configs"));
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: "local", defaultModel: "model" }));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "local", default_model: "model" },
+	});
 	await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	await client.host.start(temp.path);
 }

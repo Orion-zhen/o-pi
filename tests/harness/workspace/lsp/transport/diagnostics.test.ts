@@ -18,7 +18,7 @@ describe("lsp transport diagnostics", () => {
 				"textDocument/didChange": (_, socket) => send(socket, { method: "textDocument/publishDiagnostics", params: { uri, version: 1, diagnostics: [diagnostic("missing Foo", 0)] } }),
 			},
 		});
-		const manager = await createManager(transport, fake, { diagnostics: { max_wait_ms: 150, settle_ms: 0 } });
+		const manager = await createManager(transport, fake, { diagnostics: { max_wait_seconds: 0.15, settle_seconds: 0 } });
 		const write = { workspaceRoot, filePath, content: "Foo();", created: true };
 		expect(await manager.afterMutation(write)).toMatchObject({ status: "errors", items: [{ message: "missing Foo" }] });
 		expect(await manager.afterMutation({ ...write, created: false, content: "" })).toMatchObject({ status: "timeout", items: [] });
@@ -39,7 +39,7 @@ describe("lsp transport diagnostics", () => {
 				send(socket, { id: message.id, result: [] });
 			} },
 		});
-		const manager = await createManager(transport, fake, { diagnostics: { max_wait_ms: 100, settle_ms: 0 } });
+		const manager = await createManager(transport, fake, { diagnostics: { max_wait_seconds: 0.1, settle_seconds: 0 } });
 		const read = manager.documentAnalysis({ workspaceRoot, filePath, content: "bad();" });
 		await reading.promise;
 		const save = manager.afterMutation({ workspaceRoot, filePath, content: "fixed();", created: false });

@@ -22,7 +22,7 @@ export class SessionBindings {
 		const { host, workspace } = config;
 		if (host.kind === "interactive") {
 			this.presence = new DiscordPresenceService();
-			this.attention = observeAttention(session.sessionManager, host.attention);
+			this.attention = observeAttention(session.sessionManager, host.attention, () => session.settingsManager.notices);
 		}
 		const port = {
 			appendEntry: (type: string, data: unknown) => session.appendEntry(type, data),
@@ -58,7 +58,8 @@ export class SessionBindings {
 			catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
 		}
 		s.restoreThinking();
-		const warnings = await this.config.discoverResources();
+		const resources = await this.config.discoverResources();
+		const warnings = s.settingsManager.notices.resources ? resources : [];
 		if (host.kind === "interactive") host.resourceWarnings(warnings);
 		else for (const warning of warnings) this.notify(warning, "warning");
 		try { await s.title?.start(); } catch (error) { this.notify(`Auto-title: ${error}`, "warning"); }

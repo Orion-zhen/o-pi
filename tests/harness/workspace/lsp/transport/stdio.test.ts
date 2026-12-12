@@ -8,7 +8,7 @@ const transport = useTransportFixture();
 async function start(mode: "stderr-crash" | "stubborn") {
 	const server = fileURLToPath(new URL("../fixtures/stdio-server.mjs", import.meta.url));
 	const metadata = path.join(transport.configDir, "server.pid");
-	const manager = await configuredManager(transport, { startup_timeout_ms: 3000, request_timeout_ms: 1000, servers: { stdio: {
+	const manager = await configuredManager(transport, { startup_timeout_seconds: 3, request_timeout_seconds: 1, servers: { stdio: {
 		command: [process.execPath, server, mode, metadata], languages: { typescript: "*.ts" },
 	} } });
 	return { manager, metadata };

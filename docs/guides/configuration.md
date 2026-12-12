@@ -4,13 +4,23 @@
 
 | 需要调整 | 文件或入口 |
 | --- | --- |
-| 默认模型、工具、压缩、重试 | `~/.pi/agent/settings.json` |
+| 队列、图片、压缩、缓存保温 | `~/.pi/agent/configs/session.jsonc` |
+| 默认模型、常用模型、思考等级、超时、重试 | `~/.pi/agent/configs/model.jsonc` |
+| 工具选择、内置功能、Codemode | `~/.pi/agent/configs/tools.jsonc` |
+| 项目信任、技能、模板 | `~/.pi/agent/configs/resources.jsonc` |
+| 会话提示和审批、完成提醒 | `~/.pi/agent/configs/notices.jsonc` |
 | 自定义模型服务 | `~/.pi/agent/models.json`，或 GUI 的“设置 → 模型服务” |
 | GUI 外观和交互 | GUI 设置，或 `~/.pi/agent/configs/gui.jsonc` |
 | 文件工具、网页工具、审批等 | `~/.pi/agent/configs/<模块>.jsonc` |
 | MCP 服务 | `~/.pi/agent/mcp.json`，或 GUI 的“设置 → 连接与集成” |
 
-[体验配置示例](../../agent/settings.example.jsonc)可按需合并到 `settings.json`，保留自己的模型和认证设置。
+opi 不读写 Pi 的用户或项目 `settings.json`，也不会自动迁移。升级时只需按上表将想保留的字段写入对应模块。`shell_path` 和 `shell_command_prefix` 移至 `configs/shell-tools.jsonc`。模型服务、MCP、凭据和会话继续与 Pi 共享。
+
+[随包默认配置](../../agent/defaults/)展示了各模块的出厂设置。用户文件支持注释和尾逗号，删除覆盖字段即可恢复默认。
+
+opi 模块的配置字段统一使用小写下划线命名（`snake_case`），例如 `default_tools` 和 `compaction.reserve_tokens`。共享的 `models.json`、`mcp.json` 及透传给语言服务器的参数保留原格式。
+
+时长统一以秒为单位，字段以 `_seconds` 结尾。从毫秒配置升级时，需将数值除以 1000。例如，LSP 的诊断稳定等待时间写作 `"settle_seconds": 0.15`。
 
 设置 `PI_CODING_AGENT_DIR`，或启动 `opi-web` 时传入 `--agent-dir <目录>`，即可切换 Pi 原生配置、opi 模块配置和网页工具的 Cookie 文件。各模块的相对路径见[配置分层](../reference/runtime/configuration.md)。
 
@@ -39,22 +49,24 @@
 
 ## 选择默认工具
 
-在 GUI 的输入框底部打开工具选择器，再点击保存。本地工作区保存为用户全局默认值。受信任的 SSH 工作区保存到远端项目的 `.pi/settings.json`。如果通过符号链接共享远端项目配置，保存会更新链接指向的文件。目标不存在时，保存失败并保留链接。
+在 GUI 的输入框底部打开工具选择器，再点击保存。本地工作区保存为用户全局默认值。受信任的 SSH 工作区保存到远端项目的 `.pi/configs/tools.jsonc`。如果通过符号链接共享远端项目配置，保存会更新链接指向的文件。目标不存在时，保存失败并保留链接。
 
-全局 `settings.json` 使用标准 JSON。文件含注释、尾逗号或其他语法错误时，保存会报错并保留原文。远端项目的 `.pi/settings.json` 允许注释和尾逗号，保存时只更新 `defaultTools`。
+保存工具选择时只更新 `default_tools`，保留其他字段和注释。
 
-也可以在 `settings.json` 中设置：
+也可以在 `~/.pi/agent/configs/tools.jsonc` 中设置：
 
 ```json
 {
-  "defaultTools": ["read", "find", "grep", "ls", "write", "edit", "bash"]
+  "default_tools": ["read", "find", "grep", "ls", "write", "edit", "$shell"]
 }
 ```
 
-显式列表替换默认集合。只写 `+name` 或 `-name` 时，在默认集合上增减。例如启用脚本调用：
+`$shell` 跟随工作区平台，Windows 默认使用 `powershell`，Linux 和 macOS 默认使用 `bash`。也可以直接写具体工具名。工具面板保存默认选择时保留 `$shell`。
+
+显式列表替换默认集合。只写 `+name` 或 `-name` 时，在默认集合上增减。以下配置启用脚本调用并移除平台默认 Shell。
 
 ```json
-{ "defaultTools": ["+codemode"] }
+{ "default_tools": ["+codemode", "-$shell"] }
 ```
 
 工具选择控制模型可用接口。操作审批见[审批模块](../reference/approval-gate/README.md)。
@@ -72,6 +84,8 @@ GUI 设置也可编辑这些模块。修改先保存在草稿中，点击“保�
 生效时机取决于模块。文件工具和网页工具在后续调用读取配置，自动标题等会话组件需要新建会话或 `/reload`，Desktop Web 监听设置需要重启应用。详情见各模块 Reference。
 
 ## 项目配置
+
+受信任的本地工作区可在根目录的 `.pi/configs/` 中覆盖会话、模型、工具和资源配置。`default_project_trust`、`cache_warming` 和通知偏好仅使用用户配置。
 
 文件工具、LSP 和 Discord Presence 支持 `.pi/configs/<模块>.jsonc`。项目配置叠加在用户配置之上，允许字段由模块决定。
 

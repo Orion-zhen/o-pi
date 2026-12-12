@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../../helpers/configs.ts";
 import { modelSnapshot } from "../../../helpers/model-snapshot.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -21,8 +22,10 @@ test.beforeEach(async ({ page, workspace: { agentDir } }) => {
 			if (model) Object.assign(item, { label: model.label, rank: model.rank });
 		}
 	});
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never",
-		defaultProvider: "local", defaultModel: "cached", enabledModels: ["local/cached", "local/preset", "local/mini"] }));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "local", default_model: "cached", enabled_models: ["local/cached", "local/preset", "local/mini"] },
+	});
 });
 
 test("搜索标题模型并用键盘选中", async ({ gui: { page } }) => {

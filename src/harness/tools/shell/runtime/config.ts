@@ -9,6 +9,8 @@ export interface ShellLimits {
 }
 
 interface ShellConfig<Pattern> {
+	shell_path: string | null;
+	shell_command_prefix: string | null;
 	default_timeout_seconds: number;
 	python_venv_paths: string[];
 	environment: {

@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../helpers/configs.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -8,10 +9,12 @@ export async function configureModel(agentDir: string, baseUrl: string, provider
 	apiKey?: string;
 	settings?: Record<string, unknown>;
 } = {}): Promise<void> {
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: provider, defaultModel: "test",
-		compaction: { enabled: false }, retry: { enabled: false }, ...options.settings,
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: provider, default_model: "test", retry: { enabled: false }, default_thinking_level: options.settings?.default_thinking_level },
+		session: { compaction: { enabled: false } },
+		tools: { default_tools: options.settings?.default_tools },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { [provider]: {
 		api: "openai-completions", baseUrl, apiKey: options.apiKey ?? "fixture",
 		models: [{ id: "test", name: options.name ?? "Test", reasoning: options.reasoning, input: ["text"],

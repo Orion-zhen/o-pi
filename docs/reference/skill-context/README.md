@@ -11,7 +11,7 @@
 
 在输入建议中悬停技能命令，或打开 `/help`，可查看生效文件的来源和路径。多个文件声明同一名称时，通知列出生效和忽略的文件。`/reload` 刷新索引和通知。
 
-`settings.json` 中的 `enableSkillCommands` 默认为 `true`。设为 `false` 后，补全列表和命令帮助隐藏 `/skill:<name>`。手动输入仍可加载技能，`/skill`、模型索引和模型调用不受影响。受信任的本地项目可在 `.pi/settings.json` 覆盖全局值。
+`~/.pi/agent/configs/resources.jsonc` 中的 `enable_skill_commands` 默认为 `true`。设为 `false` 后，补全列表和命令帮助隐藏 `/skill:<name>`。手动输入仍可加载技能，`/skill`、模型索引和模型调用不受影响。受信任的本地项目可在 `.pi/configs/resources.jsonc` 覆盖全局值。
 
 ## SKILL.md
 

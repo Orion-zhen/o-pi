@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -29,7 +30,12 @@ it.each(["Allow once", "Deny", "abort", "timeout"])("脚本读取后等待写入
 	const output = path.join(cwd, "target");
 	for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(dir, "configs", `${name}.jsonc`), '{"enabled":false}');
 	await writeFile(path.join(dir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
-	await writeFile(path.join(dir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: "test", defaultTools: ["codemode", "read", "write", "subagent", "skill"], compaction: { enabled: false } }));
+	await writeConfigs(dir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "fixture", default_model: "test" },
+		tools: { default_tools: ["codemode", "read", "write", "subagent", "skill"] },
+		session: { compaction: { enabled: false } },
+	});
 	const code = (choice === "timeout" ? '// @options: {"timeout_ms":1500}\n' : "") + `
 		const declaration = await api("read");
 		if (!declaration.includes("read(args:") || ALL_TOOLS.some(t => ["skill", "subagent", "codemode"].includes(t.name))) throw Error("bad script directory");

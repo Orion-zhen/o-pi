@@ -6,6 +6,8 @@
 	"additionalProperties": false,
 	"properties": {
 		"$schema": { "type": "string" },
+		"shell_path": { "type": ["string", "null"], "title": "Shell 路径" },
+		"shell_command_prefix": { "type": ["string", "null"], "title": "命令前缀" },
 		"default_timeout_seconds": {
 			"title": "超时",
 			"type": "integer",

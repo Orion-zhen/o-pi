@@ -26,7 +26,7 @@ for (const mode of ["light", "dark"] as const) {
 it.each(["#1D2431", "#B7C2D6"])("默认深色材质覆盖深蓝灰和银灰背景 %s 时保持正文对比度", (backdrop) => {
 	const palette = generatePalette("dark", "#007AFF");
 	const { materials } = readGuiDefaults();
-	for (const [base, opacity] of [[palette["canvas-base"], materials.canvas.darkOpacity], [palette["glass-base"], materials.inspector.darkOpacity]] as const) {
+	for (const [base, opacity] of [[palette["canvas-base"], materials.canvas.dark_opacity], [palette["glass-base"], materials.inspector.dark_opacity]] as const) {
 		const surface = composite(alpha(base, opacity / 100), hex(backdrop));
 		for (const text of ["foreground", "muted-foreground", "success", "warning", "destructive"] as const)
 			expect(contrast(palette[text], surface), text).toBeGreaterThanOrEqual(4.5);

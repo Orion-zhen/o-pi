@@ -1,0 +1,15 @@
+{
+	"$schema": "../schemas/notices.schema.json",
+	"resources": true,
+	"mcp": true,
+	"models": true,
+	"telemetry": true,
+	"approval": {
+		"enabled": true,
+		"silent": false
+	},
+	"completed": {
+		"enabled": true,
+		"silent": true
+	}
+}

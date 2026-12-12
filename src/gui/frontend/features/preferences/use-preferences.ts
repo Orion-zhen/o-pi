@@ -69,16 +69,16 @@ export function usePreferences(value: GuiAppearance | undefined, reportError: (m
 		return () => cancel.abort();
 	}, [preview, value?.theme, value?.materials.enabled, value?.materials.desktop, reportError]);
 	useLayoutEffect(() => {
-		if (value) applyThemeColor(value.themeColor);
-	}, [value?.themeColor]);
+		if (value) applyThemeColor(value.theme_color);
+	}, [value?.theme_color]);
 	useLayoutEffect(() => {
 		if (!value) return;
 		const root = document.documentElement;
 		root.style.setProperty("--gui-font-ui", fontFamily(value.fonts.ui, "ui"));
 		root.style.setProperty("--gui-font-code", fontFamily(value.fonts.code, "code"));
-		root.style.setProperty("--text-ui", `${value.fontSizes.ui / 16}rem`);
-		root.style.setProperty("--text-body", `${value.fontSizes.chat / 16}rem`);
-		root.style.setProperty("--text-code", `${value.fontSizes.code / 16}rem`);
-		root.style.setProperty("--inline-code-scale", String(value.fontSizes.code / value.fontSizes.chat));
+		root.style.setProperty("--text-ui", `${value.font_sizes.ui / 16}rem`);
+		root.style.setProperty("--text-body", `${value.font_sizes.chat / 16}rem`);
+		root.style.setProperty("--text-code", `${value.font_sizes.code / 16}rem`);
+		root.style.setProperty("--inline-code-scale", String(value.font_sizes.code / value.font_sizes.chat));
 	}, [value]);
 }

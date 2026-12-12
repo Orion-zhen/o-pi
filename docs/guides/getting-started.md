@@ -47,7 +47,7 @@ bun run build:desktop
 
 ## 配置与会话
 
-Web 和 Desktop 沿用 `~/.pi/agent/` 下的 `auth.json`、`models.json`、`settings.json` 和原生 JSONL 会话。可通过 `PI_CODING_AGENT_DIR` 或 Web 的 `--agent-dir` 指定目录。已有会话在历史列表中直接打开，导入会另建副本。在界面中登录或按[配置指南](configuration.md)添加模型服务。Web 读取服务端电脑的数据。
+Web 和 Desktop 沿用 `~/.pi/agent/` 下的 `auth.json`、`models.json`、`mcp.json` 和原生 JSONL 会话。opi 行为配置放在 `configs/`。可通过 `PI_CODING_AGENT_DIR` 或 Web 的 `--agent-dir` 指定目录。已有会话在历史列表中直接打开，导入会另建副本。在界面中登录或按[配置指南](configuration.md)添加模型服务。Web 读取服务端电脑的数据。
 
 Web 是包含 Bun 运行时的单文件程序，Desktop 包含 Electron。运行产物无需另外安装 Node.js 或 Bun。
 

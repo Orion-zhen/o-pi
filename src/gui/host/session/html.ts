@@ -12,13 +12,13 @@ export async function sessionExport(manager: SessionManager, state: Pick<AgentSt
 	const header = manager.getHeader();
 	if (!file || !header || !existsSync(file)) throw new Error("请先开始一段对话。");
 	const config = await readGuiConfig();
-	const { theme, themeColor, materials, fonts, fontSizes } = config.state === "ready" ? config.value : config.defaults;
+	const { theme, theme_color, materials, fonts, font_sizes } = config.state === "ready" ? config.value : config.defaults;
 	return {
 		name: manager.getSessionName() ?? "未命名会话",
 		header, entries: manager.getEntries(), leafId: manager.getLeafId(),
 		systemPrompt: state.systemPrompt,
 		tools: state.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
-		appearance: { theme, themeColor, materials, fonts, fontSizes },
+		appearance: { theme, theme_color, materials, fonts, font_sizes },
 	};
 }
 

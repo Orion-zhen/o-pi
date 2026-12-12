@@ -140,7 +140,6 @@ export class InteractiveSession {
 	complete(text: string) { return completeCommand(this.runtime.session, text); }
 
 	async settingsFile() {
-		await this.runtime.session.settingsManager.flush();
 		return readSettingsFile();
 	}
 
@@ -281,7 +280,6 @@ export class InteractiveSession {
 				if (!this.remote) await session.settingsManager.reload();
 				return;
 			case "saveSettingsFile":
-				await session.settingsManager.flush();
 				await saveSettingsFile(action.original, action.content);
 				return this.reload();
 		}

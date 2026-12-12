@@ -20,7 +20,7 @@ test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
 		}
 		return calls ? { text: "主任务完成" } : { tool: "subagent", args: { profile: "gui-worker", task: "CHILD_EDIT", cwd: "src" } };
 	});
-	await configureModel(agentDir, model.url, "subagent-test", { reasoning: true, settings: { defaultThinkingLevel: "low", defaultTools: ["+subagent"] } });
+	await configureModel(agentDir, model.url, "subagent-test", { reasoning: true, settings: { default_thinking_level: "low", default_tools: ["+subagent"] } });
 	await writeFile(path.join(agentDir, "configs", "subagent.jsonc"), '{"default_thinking_level":"high"}');
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 	await mkdir(path.join(agentDir, "agents"), { recursive: true });

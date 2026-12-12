@@ -1,3 +1,4 @@
+import { milliseconds } from "../../../platform/time.ts";
 import pLimit from "p-limit";
 
 import type {
@@ -50,7 +51,7 @@ export interface LspCodeAnalysisInput extends CodeAnalysisInput {
 /** 每个目标独立保留结果，关系在全部文件完成后统一归一化。 */
 export async function codeAnalysis(workspace: LspWorkspace, input: LspCodeAnalysisInput): Promise<CodeAnalysis | undefined> {
 	if (input.signal?.aborted) return undefined;
-	const requests = new AnalysisRequests(input.signal, workspace.config.request_timeout_ms);
+	const requests = new AnalysisRequests(input.signal, milliseconds(workspace.config.request_timeout_seconds));
 	try {
 		const routes: RoutedTarget[] = [];
 		const unsupported: CodeFileAnalysis[] = [];

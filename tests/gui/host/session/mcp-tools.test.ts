@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { deferred } from "../../../helpers/async.ts";
@@ -10,7 +11,7 @@ import { startModelServer, type ModelResponse, type ModelRequest } from "../../.
 import { readSnapshot } from "../read-snapshot.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";
-import { dispatchCurrent, queryCurrent } from "../current-session.ts";
+import { dispatchCurrent } from "../current-session.ts";
 
 const temp = useTempDir("opi-gui-mcp-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
@@ -53,21 +54,23 @@ beforeEach(async () => {
 afterEach(async () => { await host?.host.dispose(); await model?.close(); });
 
 async function start(exposure: string, codemode = true, servers = ["fixture"]) {
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: "test", defaultTools: codemode ? ["codemode"] : ["read"],
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "fixture", default_model: "test", retry: { enabled: false } },
+		tools: { default_tools: codemode ? ["codemode"] : ["read"] },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(mcpFile, JSON.stringify({ mcpServers: Object.fromEntries(servers.map((name) => [name, { command: process.execPath, args: [fixture], exposure }])) }));
 	await host.host.start(temp.path);
 	await expect.poll(() => readSnapshot(host).tools.find((tool) => tool.mcp)).toMatchObject({ enabled: true, callable: true });
 }
 
 it("预览和首次请求使用同一份脚本目录，未信任项目不能重新启用内置工具", async () => {
-	const settings = { defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: "test", defaultTools: ["codemode", "read"], extensions: ["!builtin:*", "+builtin:codemode"] };
+	const settings = { default_tools: ["codemode", "read"], extensions: ["!builtin:*", "+builtin:codemode"] };
 	const project = path.join(temp.path, ".pi");
 	await mkdir(project);
-	await writeFile(path.join(project, "settings.json"), JSON.stringify({ extensions: ["+builtin:tool-search", "-builtin:codemode"] }));
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify(settings));
+	await writeConfigs(project, { tools: { extensions: ["+builtin:tool-search", "-builtin:codemode"] } });
+	await writeConfigs(agentDir, { resources: { default_project_trust: "never" }, model: { default_provider: "fixture", default_model: "test" }, tools: settings });
 	await host.host.start(temp.path);
 	expect(readSnapshot(host).tools.some(t => t.name === "tool_search")).toBe(false);
 	expect(readSnapshot(host).modelTools).toEqual(["codemode"]);
@@ -81,8 +84,8 @@ it("预览和首次请求使用同一份脚本目录，未信任项目不能重�
 	expect(first?.tools?.map(t => t.function.name)).toEqual(["codemode"]);
 	expect(first?.messages[0]?.content).toBe(preview);
 	expect(chatRequests.at(-1)?.messages.findLast(m => m.role === "tool")?.content).toContain("read(args:");
-	const original = await queryCurrent(host, { query: "settingsFile" });
-	await dispatchCurrent(host, { action: "saveSettingsFile", original, content: JSON.stringify({ ...settings, extensions: ["-builtin:codemode"] }) });
+	await writeConfigs(agentDir, { tools: { ...settings, extensions: ["-builtin:codemode"] } });
+	await dispatchCurrent(host, { action: "reload" });
 	const reloaded = readSnapshot(host);
 	expect(reloaded.tools.some(t => t.name === "codemode")).toBe(false);
 	expect(reloaded.tools.some(t => t.name === "tool_search")).toBe(true);
@@ -90,11 +93,11 @@ it("预览和首次请求使用同一份脚本目录，未信任项目不能重�
 });
 
 it("禁用 MCP 后，内置预设替换当前选择并用于模型请求，不改写用户默认值", async () => {
-	const settingsFile = path.join(agentDir, "settings.json");
-	await writeFile(settingsFile, JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: "test", defaultTools: ["read"],
-		extensions: ["-builtin:mcp"], compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	const settingsFile = path.join(agentDir, "configs/tools.jsonc");
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" }, model: { default_provider: "fixture", default_model: "test", retry: { enabled: false } },
+		tools: { default_tools: ["read"], extensions: ["-builtin:mcp"] }, session: { compaction: { enabled: false } },
+	});
 	await host.host.start(temp.path);
 	const original = await readFile(settingsFile, "utf8");
 	expect(readSnapshot(host).tools.some((tool) => tool.mcp)).toBe(false);
@@ -332,18 +335,32 @@ it.each(["response", "compaction"])("%s 期间扩展重载被拒绝，不丢失 
 	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain("MCP_RESULT_probe");
 });
 
+it("配置重载失败保留原工具和全部上次生效的配置", async () => {
+	await start("direct", false);
+	const previous = readSnapshot(host);
+	await writeConfigs(agentDir, { session: { images: { block_images: true } } });
+	await writeFile(path.join(agentDir, "configs/tools.jsonc"), "{invalid");
+	await expect(dispatchCurrent(host, { action: "reload" })).rejects.toThrow("tools");
+	expect(readSnapshot(host).settings).toEqual(previous.settings);
+	response = { tool: probe, args: {} };
+	await dispatchCurrent(host, prompt("重载失败后继续调用"));
+	expect(JSON.stringify(chatRequests.at(-1)?.messages.findLast(message => message.role === "tool"))).toContain("MCP_RESULT_probe");
+});
+
 it("重载期间可重放工具列表，禁用 MCP 后移除工具，重新启用后可调用", async () => {
 	await start("direct", false);
 	const previous = readSnapshot(host);
 	expect(previous.modelTools).toContain(probe);
-	const original = await queryCurrent(host, { query: "settingsFile" });
+	const file = path.join(agentDir, "configs/tools.jsonc");
+	const original = await readFile(file, "utf8");
 	const content = JSON.stringify({ ...JSON.parse(original), extensions: ["-builtin:mcp"] });
 	const settings = host.selected?.execution?.runtime.services.settingsManager;
 	if (!settings) throw new Error("缺少会话设置");
 	const entered = deferred<void>(), release = deferred<void>();
 	const reload = settings.reload.bind(settings);
 	vi.spyOn(settings, "reload").mockImplementationOnce(async () => { entered.resolve(); await release.promise; await reload(); });
-	const loading = dispatchCurrent(host, { action: "saveSettingsFile", original, content });
+	await writeFile(file, content);
+	const loading = dispatchCurrent(host, { action: "reload" });
 	try {
 		await Promise.race([entered.promise, loading.then(() => { throw new Error("重载未等待设置"); })]);
 		const during = readSnapshot(host);
@@ -353,7 +370,8 @@ it("重载期间可重放工具列表，禁用 MCP 后移除工具，重新启�
 	expect(tool()).toBeUndefined();
 	await dispatchCurrent(host, prompt("重载后不再有 MCP 服务"));
 	expect(chatRequests[0]?.tools?.map(tool => tool.function.name)).not.toContain(probe);
-	await dispatchCurrent(host, { action: "saveSettingsFile", original: content, content: original });
+	await writeFile(file, original);
+	await dispatchCurrent(host, { action: "reload" });
 	await expect.poll(tool).toMatchObject({ enabled: true, callable: true });
 	response = { tool: probe, args: {} };
 	await dispatchCurrent(host, prompt("调用重新启用的工具"));
@@ -503,7 +521,11 @@ it.each(["取消登录", "重连", "更换配置并重载", "关闭会话"])("�
 		const address = oauth.address();
 		if (!address || typeof address === "string") throw new Error("缺少 OAuth 测试地址");
 		url = `http://127.0.0.1:${address.port}`;
-		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultTools: [], defaultProvider: "fixture", defaultModel: "test" }));
+		await writeConfigs(agentDir, {
+			resources: { default_project_trust: "never" },
+			tools: { default_tools: [] },
+			model: { default_provider: "fixture", default_model: "test" },
+		});
 		await writeFile(mcpFile, JSON.stringify({ mcpServers: { fixture: { url: `${url}/mcp`, oauth: { authServerMetadataUrl: `${url}/metadata` } } } }));
 		await host.host.start(temp.path);
 		const login = dispatchCurrent(host, prompt("/mcp login fixture"));

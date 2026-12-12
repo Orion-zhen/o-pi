@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../../helpers/configs.ts";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../../src/harness/workspace/config/loader.ts";
 import { startWebProcess } from "../../../../web/web-process.ts";
@@ -37,10 +38,12 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 	try {
 		await mkdir(root, { recursive: true });
 		await mkdir(path.join(agentDir, "configs"), { recursive: true });
-		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-			defaultProjectTrust: "never", defaultProvider: "gui-test", defaultModel: "test", defaultTools: ["+bash"], enabledModels: ["gui-test/test"],
-			compaction: { enabled: false }, retry: { enabled: false },
-		}));
+		await writeConfigs(agentDir, {
+			resources: { default_project_trust: "never" },
+			model: { default_provider: "gui-test", default_model: "test", enabled_models: ["gui-test/test"], retry: { enabled: false } },
+			tools: { default_tools: ["+bash"] },
+			session: { compaction: { enabled: false } },
+		});
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
 			"gui-test": { baseUrl: model.url, api: "openai-completions", apiKey: "fixture", models: [{
 				id: "test", name: "Test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096,

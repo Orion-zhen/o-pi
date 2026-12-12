@@ -1,0 +1,26 @@
+{
+	"$schema": "../schemas/tools.schema.json",
+	"default_tools": [
+		"read",
+		"$shell",
+		"edit",
+		"write",
+		"ls",
+		"find",
+		"grep",
+		"skill",
+		"webfetch",
+		"websearch",
+		"tool_search"
+	],
+	"shell": {
+		"windows": "powershell",
+		"other": "bash"
+	},
+	"extensions": [],
+	"codemode": {
+		"inline_budget": 0,
+		"max_workers": 2,
+		"max_output_tokens": 10000
+	}
+}

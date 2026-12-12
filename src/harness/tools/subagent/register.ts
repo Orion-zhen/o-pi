@@ -31,7 +31,6 @@ export function bindSubagent(add: AddWorkspaceTool, pi: SubagentPort, workspace:
 		tool: {
 			name: "subagent",
 			exposure: "model-only",
-			defaultActive: false,
 			label: "subagent",
 			description: "Delegate one task to a subagent with clean context.",
 			parameters: subagentParams,

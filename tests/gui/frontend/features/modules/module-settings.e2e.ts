@@ -44,7 +44,7 @@ test("模块下拉框采用 schema 选项，网页图片开启可保存、刷新
 	expect(parse(await readFile(file, "utf8"))).not.toHaveProperty("webfetch.media.mode");
 });
 
-test("代码智能直接展示排除路径和请求超时，秒数按毫秒保存", async ({ gui: { page }, workspace: { agentDir } }) => {
+test("代码智能直接展示排除路径和请求超时，保存小数秒", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "configs", "lsp.jsonc");
 	await writeFile(file, "{}\n");
 	await open(page, "工具与代码");
@@ -56,7 +56,7 @@ test("代码智能直接展示排除路径和请求超时，秒数按毫秒保�
 	await expect(timeout).toHaveAccessibleDescription("秒");
 	await timeout.fill("1.001");
 	await save(page);
-	expect(parse(await readFile(file, "utf8"))).toEqual({ request_timeout_ms: 1001 });
+	expect(parse(await readFile(file, "utf8"))).toEqual({ request_timeout_seconds: 1.001 });
 });
 
 test("Discord 展示内容来自配置，JSON 草稿中的自定义名称不被丢弃", async ({ gui: { page }, workspace: { agentDir } }) => {

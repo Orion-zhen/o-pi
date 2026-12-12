@@ -45,7 +45,7 @@ export class SessionTools {
 		delete options.sections.codemode;
 		const active = new Set(options.selectedTools);
 		if (!this.discovery.has("codemode")) return;
-		const section = this.directory.section(this.getAllTools(), active, this.session.settingsManager.getSettings().codemode?.inlineBudget, record);
+		const section = this.directory.section(this.getAllTools(), active, this.session.settingsManager.tools.value.codemode.inline_budget, record);
 		if (section) options.sections.codemode = section;
 		if (record && active.has("codemode")) {
 			this.applyToolLoadout(options.selectedTools);
@@ -267,7 +267,7 @@ export class SessionTools {
 			this.applyToolLoadout([...assignedTools, ...previousActiveToolNames]);
 			return;
 		}
-		const next = initial ? [...initial, "read"] : previousActiveToolNames;
+		const next = initial ? [...initial] : previousActiveToolNames;
 		for (const name of definitions.keys()) {
 			if ((initial || !previousActivatedOnRegistration.has(name)) && this.isActivatedOnRegistration(name)) next.push(name);
 		}
@@ -282,6 +282,6 @@ export class SessionTools {
 
 	private isActivatedOnRegistration(name: string): boolean {
 		const exposure = this.getToolExposure(name);
-		return (exposure === "direct" || exposure === "model-only") && this.catalog.get(name)?.definition.defaultActive !== false;
+		return isMcpToolName(name) && exposure === "direct";
 	}
 }

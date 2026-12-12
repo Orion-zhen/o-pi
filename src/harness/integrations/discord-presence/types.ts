@@ -36,8 +36,8 @@ export interface SelectedPresenceProfile {
 export interface DiscordPresenceConfig {
 	enabled: boolean;
 	application_id: string;
-	update_interval_ms: number;
-	retry_interval_ms: number;
+	update_interval_seconds: number;
+	retry_interval_seconds: number;
 	profile: SelectedPresenceProfile;
 	profiles: Record<string, PresenceProfileConfig>;
 	assets: PresenceAssetsConfig;

@@ -62,18 +62,19 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 				{!window.opi && <NotificationSettings />}
 				{session ? <AgentSettings key={session.target.id} settings={session.snapshot.settings} cacheWarmingModes={session.snapshot.cacheWarmingModes} send={session.send} query={session.query} disabled={disabled} />
 					: <SettingsSection title="会话行为"><p className="settings-empty">未选择工作区</p></SettingsSection>}
+				{module("notices", "提示与提醒")}
 				{module("autoTitle", "自动标题")}
 			</>;
-			case "tools": return <>{module("shellTools", "终端执行")}{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
+			case "tools": return <>{module("tools", "工具选择")}{module("shellTools", "终端执行")}{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
 				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={category === "tools"} />
 			</>;
-			case "models": return <ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={session} />;
+			case "models": return <><ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={session} />{module("model", "模型行为")}</>;
 			case "web": return module("webTools", "网络与网页");
 			case "agents": return module("subagent", "子代理");
-			case "security": return module("approvalGate", "权限与安全");
+			case "security": return <>{module("approvalGate", "权限与安全")}{module("resources", "项目资源")}</>;
 			case "connections": return <>
 				<McpSettings query={globalQuery} send={dispatch} disabled={!connected} />
-				<GuiSettings title="桌面 Web 访问" section="desktopWeb" />
+				<GuiSettings title="桌面 Web 访问" section="desktop_web" />
 				{module("discordPresence", "Discord 状态")}
 			</>;
 			case "ssh": return <SshSettings query={globalQuery} send={dispatch} disabled={!connected} />;

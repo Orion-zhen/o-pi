@@ -1,6 +1,5 @@
 import type { AuthEvent, AuthPrompt, AuthType, Models } from "@earendil-works/pi-ai";
 import type { ResolvedScope } from "../../models/selection/scope.ts";
-import { defaultAvailableModel } from "../../models/selection/session.ts";
 import type { WorkspaceRuntime } from "../open-session.ts";
 
 export interface AuthPresentation {
@@ -91,7 +90,6 @@ export class InteractiveModels {
 	async persistScope() {
 		const ids = this.ids;
 		this.runtime.session.settingsManager.setEnabledModels(ids);
-		await this.flush();
 		this.defaults = this.configured = ids;
 		this.edited = undefined;
 	}
@@ -99,17 +97,7 @@ export class InteractiveModels {
 	async persistDefault() {
 		const { model, thinkingLevel, settingsManager } = this.runtime.session;
 		if (!model) throw new Error("请先选择模型。");
-		settingsManager.setDefaultModelAndProvider(model.provider, model.id);
-		settingsManager.setDefaultThinkingLevel(thinkingLevel);
-		await this.flush();
-	}
-
-	private async flush() {
-		const settings = this.runtime.session.settingsManager;
-		await settings.flush();
-		// 设置写入失败时，flush 会将异常放入错误队列。
-		const errors = settings.drainErrors();
-		if (errors.length) throw new AggregateError(errors.map(({ error }) => error), "模型保存失败。");
+		settingsManager.setDefaultModel(model.provider, model.id, thinkingLevel);
 	}
 
 	// 启动和打开模型列表共享刷新。登录后的凭据已变化，必须单独刷新该服务。
@@ -127,7 +115,7 @@ export class InteractiveModels {
 		if (aborted) return;
 		this.updateScope(this.runtime.resolveScopes());
 		this.changed();
-		if (errors.size) session.bindings.notify(`模型列表刷新失败，已使用缓存: ${[...errors.keys()].join(", ")}`, "warning");
+		if (errors.size && session.settingsManager.notices.models) session.bindings.notify(`模型列表刷新失败，已使用缓存: ${[...errors.keys()].join(", ")}`, "warning");
 	}
 
 	cancelLogin() { this.loginController?.abort(); }
@@ -144,7 +132,7 @@ export class InteractiveModels {
 			this.updateScope(this.runtime.resolveScopes());
 			if (process.env.PI_OFFLINE === undefined) await this.refreshCatalog(provider, signal);
 			signal.throwIfAborted();
-			const model = defaultAvailableModel(session.modelRuntime.getAvailableSnapshot().filter(model => model.provider === provider));
+			const model = session.modelRuntime.getAvailableSnapshot().find(model => model.provider === provider);
 			if (!model) session.bindings.notify(`已登录 ${provider}，该服务没有可用的聊天模型。`, "warning");
 			else if (!session.model) await session.setModel(model);
 		} catch (error) {

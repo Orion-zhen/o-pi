@@ -25,7 +25,7 @@ const capabilities = {
 
 type ServerOptions = Parameters<typeof createProtocolServer>[1];
 
-async function setup(options: ServerOptions = {}, timeoutMs = 500) {
+async function setup(options: ServerOptions = {}, timeoutSeconds = 0.5) {
 	const server = await createProtocolServer(transport, {
 		...options,
 		capabilities: options.capabilities ?? capabilities,
@@ -37,7 +37,7 @@ async function setup(options: ServerOptions = {}, timeoutMs = 500) {
 			...options.routes,
 		},
 	});
-	const manager = await createManager(transport, server, { request_timeout_ms: timeoutMs });
+	const manager = await createManager(transport, server, { request_timeout_seconds: timeoutSeconds });
 	return {
 		server,
 		search: (query = "Target", signal?: AbortSignal) => grepWorkspaceFiles(context.workspace, { query }, signal, {
@@ -86,7 +86,7 @@ describe("grep partial LSP analysis", () => {
 					} }] });
 				}
 			},
-		} }, 150);
+		} }, 0.15);
 
 		const result = expectGrepSuccess(await search());
 		expect(result.regions.find((region) => region.path === "good.ts")?.kind).toBe("function");
@@ -107,7 +107,7 @@ describe("grep partial LSP analysis", () => {
 			"textDocument/references": (message, socket) => send(socket, { id: message.id, result: [{
 				uri: caller, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 7 } },
 			}] }),
-		} }, 150);
+		} }, 0.15);
 
 		const result = expectGrepSuccess(await search());
 		expect(result.regions[0]).toMatchObject({
@@ -126,7 +126,7 @@ describe("grep partial LSP analysis", () => {
 				if (JSON.stringify(message.params).includes("target.ts")) return;
 				send(socket, { id: message.id, result: method === "textDocument/documentSymbol" ? [symbol] : null });
 			},
-		} }, 150);
+		} }, 0.15);
 
 		const result = expectGrepSuccess(await search());
 		expect(result.regions).toHaveLength(2);

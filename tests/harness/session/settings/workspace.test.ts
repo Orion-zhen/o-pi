@@ -1,3 +1,7 @@
+import { parse } from "jsonc-parser";
+import { hasTrustRequiringProjectResources } from "../../../../src/harness/workspace/trust/store.ts";
+import { hasRemoteSessionResources } from "../../../../src/harness/workspace/trust/remote.ts";
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -7,13 +11,47 @@ import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 const temp = useTempDir("opi-settings-");
 preserveEnv("PI_CODING_AGENT_DIR");
 
+it("按原始模型标识合并项目压缩预算，保存默认模型使用下划线字段", async () => {
+	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
+	await writeConfigs(agent, { session: { compaction: { reserve_tokens: 1200, keep_recent_tokens: 800 } } });
+	await writeConfigs(join(temp.path, ".pi"), { session: {
+		compaction: { model_overrides: { "myProvider/model-A": { reserve_tokens: 900 } } },
+	} });
+	const settings = new WorkspaceSettings(temp.path, true);
+	expect(settings.getCompactionSettings({ provider: "myProvider", id: "model-A" })).toMatchObject({ reserveTokens: 900, keepRecentTokens: 800 });
+	settings.setDefaultModel("myProvider", "model-A", "low");
+	expect(parse(await readFile(join(agent, "configs/model.jsonc"), "utf8"))).toEqual({
+		default_provider: "myProvider", default_model: "model-A", default_thinking_level: "low",
+	});
+});
+
+it("分层配置使用秒，传给 SDK 的请求和重试参数只转换一次", async () => {
+	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
+	await writeConfigs(agent, { model: {
+		http_idle_timeout_seconds: 1.001, websocket_connect_timeout_seconds: 0.125,
+		retry: { base_delay_seconds: 0.15, max_agent_delay_seconds: 3.5 },
+	} });
+	await writeConfigs(join(temp.path, ".pi"), { model: {
+		retry: { provider: { timeout_seconds: 0.75, max_retry_delay_seconds: 0, max_retries: 1 } },
+	} });
+	const settings = new WorkspaceSettings(temp.path, false);
+	expect(settings.getModelRequestSettings()).toEqual({ timeoutMs: 1001, websocketConnectTimeoutMs: 125 });
+	expect(settings.getRetrySettings()).toMatchObject({ baseDelayMs: 150, maxAgentDelayMs: 3500 });
+	settings.setProjectTrusted(true);
+	expect(settings.getModelRequestSettings()).toEqual({ timeoutMs: 750, websocketConnectTimeoutMs: 125, maxRetryDelayMs: 0, maxRetries: 1 });
+	expect(settings.getModelRequestSettings({ timeoutMs: 50, websocketConnectTimeoutMs: 10, maxRetryDelayMs: 12 }))
+		.toMatchObject({ timeoutMs: 50, websocketConnectTimeoutMs: 10, maxRetryDelayMs: 12 });
+});
+
 it("信任决定控制项目覆盖，两次会话修改个人设置时保留另一方写入的嵌套字段", async () => {
 	process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
-	const work = join(temp.path, "work"), file = join(process.env.PI_CODING_AGENT_DIR, "settings.json");
-	await mkdir(process.env.PI_CODING_AGENT_DIR);
-	await mkdir(join(work, ".pi"), { recursive: true });
-	await writeFile(file, JSON.stringify({ defaultProjectTrust: "ask", cacheWarming: "off", images: { autoResize: false }, custom: "keep" }));
-	await writeFile(join(work, ".pi/settings.json"), JSON.stringify({ defaultProjectTrust: "always", cacheWarming: "idle", images: { blockImages: true } }));
+	const work = join(temp.path, "work"), file = join(process.env.PI_CODING_AGENT_DIR, "configs/session.jsonc");
+	await writeConfigs(process.env.PI_CODING_AGENT_DIR, { resources: { default_project_trust: "ask" } });
+	await writeFile(file, '{ // 用户设置\n "cache_warming":"off", "images":{"auto_resize":false}, }');
+	await writeConfigs(join(work, ".pi"), {
+		resources: { default_project_trust: "always" }, session: { cache_warming: "idle", images: { block_images: true } },
+	});
+	expect(hasTrustRequiringProjectResources(work)).toBe(true);
 	const settings = new WorkspaceSettings(work, false), other = new WorkspaceSettings(work, false);
 	expect(settings.getBlockImages()).toBe(false);
 	settings.setProjectTrusted(true);
@@ -23,10 +61,44 @@ it("信任决定控制项目覆盖，两次会话修改个人设置时保留另�
 	expect(settings.getDefaultProjectTrust()).toBe("ask");
 	settings.setProjectTrusted(false);
 	expect(settings.getBlockImages()).toBe(false);
-	settings.setBlockImages(true);
-	other.setImageAutoResize(true);
-	await Promise.all([settings.flush(), other.flush()]);
-	expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ images: { autoResize: true, blockImages: true }, custom: "keep" });
+	settings.session.save([[["images", "block_images"], true]]);
+	other.session.save([[["images", "auto_resize"], true]]);
+	const text = await readFile(file, "utf8");
+	expect(text).toContain("// 用户设置");
+	expect(parse(text)).toEqual({ images: { block_images: true }, cache_warming: "off" });
 	await settings.reload();
 	expect(settings.getImageAutoResize()).toBe(true);
+});
+
+it("Pi 的用户和项目信息均不参与 opi 配置和信任判断", async () => {
+	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
+	const project = join(temp.path, ".pi");
+	await mkdir(agent);
+	await mkdir(project);
+	await writeFile(join(agent, "settings.json"), "{invalid");
+	await writeFile(join(project, "settings.json"), '{"images":{"block_images":true}}');
+	const settings = new WorkspaceSettings(temp.path, true);
+	expect(settings.getBlockImages()).toBe(false);
+	expect(hasTrustRequiringProjectResources(temp.path)).toBe(false);
+	expect(hasRemoteSessionResources(temp.path, "worker")).toBe(false);
+	settings.session.save([[["images", "auto_resize"], false]]);
+	expect(await readFile(join(agent, "settings.json"), "utf8")).toBe("{invalid");
+	expect(new WorkspaceSettings(temp.path, true).getImageAutoResize()).toBe(false);
+});
+
+it("全局空工具列表上叠加项目增量，不重新启用全部工具；项目不能关闭用户提醒", async () => {
+	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
+	await writeConfigs(agent, { tools: { default_tools: [] }, notices: { approval: { enabled: true } } });
+	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["+codemode"] }, notices: { approval: { enabled: false } } });
+	const settings = new WorkspaceSettings(temp.path, true);
+	expect(settings.getDefaultTools().filter(name => name !== "tool_search")).toEqual(["codemode"]);
+	expect(settings.notices.approval.enabled).toBe(true);
+});
+
+it("设备标识跨会话保留，不创建用户偏好或 Pi 设置", async () => {
+	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
+	const id = new WorkspaceSettings(temp.path, false).getOrCreateDeviceId();
+	expect(new WorkspaceSettings(temp.path, false).getOrCreateDeviceId()).toBe(id);
+	await expect(readFile(join(agent, "settings.json"))).rejects.toMatchObject({ code: "ENOENT" });
+	await expect(readFile(join(agent, "configs/session.jsonc"))).rejects.toMatchObject({ code: "ENOENT" });
 });

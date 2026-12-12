@@ -67,14 +67,14 @@ export interface LspConfig {
 	enabled: boolean;
 	/** 精确匹配这些 workspace root 时不启动 LSP。 */
 	exclude_paths: string[];
-	startup_timeout_ms: number;
-	request_timeout_ms: number;
-	idle_timeout_ms: number;
+	startup_timeout_seconds: number;
+	request_timeout_seconds: number;
+	idle_timeout_seconds: number;
 	max_open_documents: number;
 	diagnostics: {
 		enabled: boolean;
-		max_wait_ms: number;
-		settle_ms: number;
+		max_wait_seconds: number;
+		settle_seconds: number;
 		max_related_locations: number;
 		min_severity: LspSeverityName;
 	};

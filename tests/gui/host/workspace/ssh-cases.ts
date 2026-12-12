@@ -109,9 +109,9 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			const root = path.join(profile, "remote-project");
 			await mkdir(root);
 			await writeFile(path.join(root, "AGENTS.md"), "Project instructions");
-			const settingsFile = path.join(profile, "settings.json");
+			const settingsFile = path.join(profile, "configs/resources.jsonc");
 			const settings = JSON.parse(await readFile(settingsFile, "utf8"));
-			await writeFile(settingsFile, JSON.stringify({ ...settings, defaultProjectTrust: "ask" }));
+			await writeFile(settingsFile, JSON.stringify({ ...settings, default_project_trust: "ask" }));
 			await dispatchCurrent(host, { action: "workspace", path: `ssh://fixture${root}` });
 			expect(readDialogs(host)).toEqual([]);
 
@@ -144,9 +144,10 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			}
 			await mkdir(path.join(agentDir, "skills"), { recursive: true });
 			await writeFile(path.join(agentDir, "skills/remote.md"), "---\nname: remote\ndescription: Personal skill\n---\nLOCAL BODY");
-			const settingsFile = path.join(agentDir, "settings.json");
+			const settingsFile = path.join(agentDir, "configs/resources.jsonc");
 			const settings = JSON.parse(await readFile(settingsFile, "utf8"));
-			await writeFile(settingsFile, JSON.stringify({ ...settings, defaultProjectTrust: "always", defaultTools: [] }));
+			await writeFile(settingsFile, JSON.stringify({ ...settings, default_project_trust: "always" }));
+			await writeFile(path.join(agentDir, "configs/tools.jsonc"), '{"default_tools":[]}');
 			await dispatchCurrent(host, { action: "workspace", path: `ssh://fixture${root}` });
 			const commands = readSnapshot(host).commands;
 			expect(commands).toContainEqual({ name: "skill:remote", description: "REMOTE skill", origin: `远端项目 · ${path.join(root, ".pi/skills/remote/SKILL.md")}` });
@@ -164,9 +165,10 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		const { host } = context();
 		const sshd = await startTestSshd();
 		const remote = host.host.createClient();
-		const file = path.join(getAgentDir(), "settings.json");
+		const file = path.join(getAgentDir(), "configs/tools.jsonc");
 		const settings = JSON.parse(await readFile(file, "utf8"));
-		const original = JSON.stringify({ ...settings, defaultProjectTrust: "always", defaultTools: ["read", "-tool_search"] });
+		await writeFile(path.join(getAgentDir(), "configs/resources.jsonc"), '{"default_project_trust":"always"}');
+		const original = JSON.stringify({ ...settings, default_tools: ["read", "-tool_search"] });
 		const defaults = ["bash", "edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
 		try {
 			await writeFile(file, original);
@@ -174,13 +176,13 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			await dispatchCurrent(remote, { action: "workspace", path: `ssh://fixture${sshd.root}` });
 			expect(readSnapshot(host).modelTools).toEqual(["read"]);
 			expect(readSnapshot(remote).modelTools.toSorted()).toEqual(defaults);
-			await dispatchCurrent(remote, { action: "tool", name: "bash", enabled: false });
+			await dispatchCurrent(remote, { action: "tool", name: "edit", enabled: false });
 			expect(readSnapshot(remote).toolDefaultsChanged).toBe(true);
 			await dispatchCurrent(remote, { action: "persistTools" });
 			expect(readSnapshot(remote).toolDefaultsChanged).toBe(false);
-			const selected = defaults.filter(name => name !== "bash");
-			const projectFile = path.join(sshd.root, ".pi/settings.json");
-			expect(JSON.parse(await readFile(projectFile, "utf8")).defaultTools.toSorted()).toEqual(selected);
+			const selected = defaults.filter(name => name !== "edit");
+			const projectFile = path.join(sshd.root, ".pi/configs/tools.jsonc");
+			expect(JSON.parse(await readFile(projectFile, "utf8")).default_tools.toSorted()).toEqual(selected.map(name => name === "bash" ? "$shell" : name));
 			await dispatchCurrent(remote, { action: "tool", name: "websearch", enabled: false });
 			expect(await readFile(file, "utf8")).toBe(original);
 			await dispatchCurrent(remote, { action: "reload" });

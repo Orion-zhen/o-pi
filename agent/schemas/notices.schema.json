@@ -1,0 +1,54 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"additionalProperties": false,
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"resources": {
+			"type": "boolean",
+			"title": "资源加载提示"
+		},
+		"mcp": {
+			"type": "boolean",
+			"title": "MCP 提示"
+		},
+		"models": {
+			"type": "boolean",
+			"title": "模型提示"
+		},
+		"telemetry": {
+			"type": "boolean",
+			"title": "遥测提示"
+		},
+		"approval": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"title": "审批提醒"
+				},
+				"silent": {
+					"type": "boolean",
+					"title": "审批提醒静音"
+				}
+			}
+		},
+		"completed": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"title": "任务完成提醒"
+				},
+				"silent": {
+					"type": "boolean",
+					"title": "任务完成提醒静音"
+				}
+			}
+		}
+	}
+}

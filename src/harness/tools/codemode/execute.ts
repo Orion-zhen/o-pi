@@ -30,44 +30,43 @@ const ERROR_PREVIEW_CHARS = 500;
 // 限制单个 VM 的堆，并限制所有会话共用的 worker 数量。
 const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 
-const DEFAULT_MAX_CODEMODE_WORKERS = 2;
-
-function maxCodemodeWorkers(): number {
+function maxCodemodeWorkers(defaultLimit: number): number {
 	const value = Number(process.env.PI_CODEMODE_MAX_WORKERS);
-	return Number.isInteger(value) && value > 0 ? value : DEFAULT_MAX_CODEMODE_WORKERS;
+	return Number.isInteger(value) && value > 0 ? value : defaultLimit;
 }
 
 const CODEMODE_WORKER_WAIT_MS = 60_000;
 let activeCodemodeWorkers = 0;
 
-const codemodeWorkerWaiters: (() => void)[] = [];
+const codemodeWorkerWaiters: { grant(): void; limit: number }[] = [];
 
 function reserveCodemodeWorker(
 	signal: AbortSignal | undefined,
 	timeoutMs: number,
+	limit: number,
 ): Promise<"reserved" | "aborted" | "timeout"> {
 	if (signal?.aborted) return Promise.resolve("aborted");
 	return new Promise((resolve) => {
 		const settle = (outcome: "reserved" | "aborted" | "timeout") => {
 			clearTimeout(timer);
 			signal?.removeEventListener("abort", onAbort);
-			const index = codemodeWorkerWaiters.indexOf(grant);
+			const index = codemodeWorkerWaiters.indexOf(waiter);
 			if (index >= 0) codemodeWorkerWaiters.splice(index, 1);
 			resolve(outcome);
 		};
-		const grant = () => settle("reserved");
+		const waiter = { grant: () => settle("reserved"), limit: maxCodemodeWorkers(limit) };
 		const onAbort = () => settle("aborted");
 		const timer = setTimeout(() => settle("timeout"), timeoutMs);
-		codemodeWorkerWaiters.push(grant);
+		codemodeWorkerWaiters.push(waiter);
 		signal?.addEventListener("abort", onAbort, { once: true });
 		admitCodemodeWorkers();
 	});
 }
 
 function admitCodemodeWorkers(): void {
-	while (codemodeWorkerWaiters.length > 0 && activeCodemodeWorkers < maxCodemodeWorkers()) {
+	while (codemodeWorkerWaiters[0] && activeCodemodeWorkers < codemodeWorkerWaiters[0].limit) {
 		activeCodemodeWorkers++;
-		codemodeWorkerWaiters.shift()?.();
+		codemodeWorkerWaiters.shift()?.grant();
 	}
 }
 
@@ -108,7 +107,7 @@ export function readCodemodeStore(branch: readonly SessionEntry[]): Record<strin
 	return Object.fromEntries(store);
 }
 
-const DEFAULT_MAX_OUTPUT_TOKENS = 10_000;
+
 
 function toScriptValue(tool: ScriptTool, outcome: AgentToolCallOutcome): unknown {
 	const { result } = outcome;
@@ -174,7 +173,7 @@ export async function executeCodemode(
 
 	const deadline = sourceOptions.timeoutMs ?? Number.POSITIVE_INFINITY;
 	const waitStartedAt = performance.now();
-	const admission = await reserveCodemodeWorker(signal, Math.min(deadline, CODEMODE_WORKER_WAIT_MS));
+	const admission = await reserveCodemodeWorker(signal, Math.min(deadline, CODEMODE_WORKER_WAIT_MS), ctx.config.max_workers);
 	const waitedMs = performance.now() - waitStartedAt;
 	if (admission !== "reserved") {
 		const waited = ((performance.now() - startedAt) / 1000).toFixed(1);
@@ -184,7 +183,7 @@ export async function executeCodemode(
 				? `Script aborted: ${reason instanceof Error ? reason.message : "Execution aborted"}`
 				: deadline <= CODEMODE_WORKER_WAIT_MS
 					? `Script timed out: Execution timed out after ${deadline} ms while waiting for a free codemode worker`
-					: `No codemode worker became free within ${CODEMODE_WORKER_WAIT_MS / 1000} seconds. All ${maxCodemodeWorkers()} workers, shared by every session in this process, are held by other scripts. Retry after they finish.`;
+					: `No codemode worker became free within ${CODEMODE_WORKER_WAIT_MS / 1000} seconds. All ${maxCodemodeWorkers(ctx.config.max_workers)} workers, shared by every session in this process, are held by other scripts. Retry after they finish.`;
 		return {
 			content: [
 				{ type: "text", text: `Script failed\nWall time ${waited} seconds\nOutput:\n` },
@@ -253,7 +252,7 @@ export async function executeCodemode(
 
 	const truncated = await truncateOutput(
 		joinAdjacentText(items),
-		sourceOptions.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+		sourceOptions.maxOutputTokens ?? ctx.config.max_output_tokens,
 	);
 
 	const output = joinAdjacentText(await saveImages(truncated.items));

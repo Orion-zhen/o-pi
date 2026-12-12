@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../helpers/configs.ts";
 import "../../harness/tools/approval/fixture.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { ProjectTrustStore } from "../../../src/harness/workspace/trust/store.ts";
@@ -75,17 +76,12 @@ beforeEach(async () => {
 		return { text: "GUI completed" };
 	});
 	await writeFile(path.join(cwd, "input.txt"), "input\n");
-	await writeFile(
-		path.join(agentDir, "settings.json"),
-		JSON.stringify({
-			defaultProjectTrust: "never",
-			defaultProvider: "gui-fixture",
-			defaultModel: "test",
-			defaultThinkingLevel: "off",
-			compaction: { enabled: false },
-			retry: { enabled: false },
-		}),
-	);
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "gui-fixture", default_model: "test", default_thinking_level: "off", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+		tools: {},
+	});
 	await writeFile(
 		path.join(agentDir, "models.json"),
 		JSON.stringify({
@@ -185,12 +181,12 @@ describe("GUI 会话宿主", () => {
 
 		{ defaults: ["read", "bash", "-bash", "+find"], expected: ["find", "read"] },
 	])("GUI 初始集合尊重 opi 默认和显式配置：$defaults", async ({ defaults, expected }) => {
-		const file = path.join(temp.path, ".pi", "agent", "settings.json");
+		const file = path.join(temp.path, ".pi", "agent", "configs/tools.jsonc");
 		const settings = JSON.parse(await readFile(file, "utf8"));
-		await writeFile(file, JSON.stringify({ ...settings, ...(defaults === undefined ? {} : { defaultTools: defaults }) }));
+		await writeFile(file, JSON.stringify({ ...settings, ...(defaults === undefined ? {} : { default_tools: defaults }) }));
 		await dispatchCurrent(host, { action: "new" });
 		expect(readSnapshot(host).modelTools.toSorted()).toEqual(expected.toSorted());
-		expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...settings, ...(defaults === undefined ? {} : { defaultTools: defaults }) });
+		expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...settings, ...(defaults === undefined ? {} : { default_tools: defaults }) });
 	});
 	it("新建与重载只装配仓库内置服务，不执行个人扩展", async () => {
 		const directory = path.join(temp.path, ".pi/agent/extensions");
@@ -390,7 +386,7 @@ describe("GUI 会话宿主", () => {
 		const running = dispatchCurrent(host, prompt("!printf 'gui-settings-started\\n'; sleep 0.3; printf 'gui-settings-finished\\n'"));
 		await expect.poll(() => readSnapshot(host).canChangeSession).toBe(false);
 		const config = await host.query({ query: "guiConfig" }, null);
-		await host.dispatch({ action: "saveGuiConfig", original: config.content, content: '{"theme":"dark","sessionCache":{"idleLimit":0,"idleMs":25}}' }, null);
+		await host.dispatch({ action: "saveGuiConfig", original: config.content, content: '{"theme":"dark","session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
 		await running;
 		expect(JSON.stringify(readSnapshot(host).messages)).toContain("gui-settings-finished");
 		expect(readSnapshot(host).canChangeSession).toBe(true);
@@ -527,6 +523,7 @@ describe("GUI 会话宿主", () => {
 
 	it.each([false, true])("后台保温保留适配器预算，普通聊天不发送上限，显式删除上限=%s", async drop => {
 		const file = path.join(temp.path, ".pi", "agent", "models.json");
+		await writeConfigs(path.dirname(file), { session: { cache_warming: "idle", compaction: { enabled: false } } });
 		await writeFile(file, JSON.stringify({ providers: { "gui-fixture": { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
 			modelOverrides: drop ? { test: { dropParams: ["max_completion_tokens"] } } : {},
 			models: [{ id: "test", promptCache: { short: 11, long: 11 }, cost: { input: 5, cacheWrite: 5, cacheRead: 0.1, output: 5 } }] } } }));
@@ -618,9 +615,9 @@ describe("GUI 会话宿主", () => {
 		await writeFile(path.join(other, ".pi", "extensions", "project.ts"),
 			`import {writeFileSync} from 'node:fs'; export default function () { writeFileSync(${JSON.stringify(marker)}, 'executed'); }`);
 		await host.host.dispose();
-		const settingsFile = path.join(agentDir, "settings.json");
+		const settingsFile = path.join(agentDir, "configs/resources.jsonc");
 		const settings = JSON.parse(await readFile(settingsFile, "utf8")) as Record<string, unknown>;
-		await writeFile(settingsFile, JSON.stringify({ ...settings, defaultProjectTrust: "ask" }));
+		await writeFile(settingsFile, JSON.stringify({ ...settings, default_project_trust: "ask" }));
 		// 隔离初始工作区，避免仓库上级的技能触发额外信任确认。
 		const initial = path.join(temp.path, "initial-workspace");
 		await mkdir(initial);
@@ -653,11 +650,11 @@ describe("GUI 会话宿主", () => {
 	});
 
 	it("模型范围修改仅影响会话，显式保存顺序并在重启后恢复，直接切换不改默认或范围", async () => {
-		const settingsFile = path.join(temp.path, ".pi", "agent", "settings.json");
+		const settingsFile = path.join(temp.path, ".pi", "agent", "configs/model.jsonc");
 		const scope = ["gui-fixture/second", "gui-fixture/test"];
 		await dispatchCurrent(host, { action: "scopeModels", models: scope });
 		expect(readSnapshot(host).scopedModels).toEqual(scope);
-		expect(JSON.parse(await readFile(settingsFile, "utf8"))).not.toHaveProperty("enabledModels");
+		expect(JSON.parse(await readFile(settingsFile, "utf8"))).not.toHaveProperty("enabled_models");
 		await host.host.dispose();
 		host = new GuiHost().createClient();
 		await host.host.start(cwd);
@@ -665,7 +662,7 @@ describe("GUI 会话宿主", () => {
 
 		await dispatchCurrent(host, { action: "scopeModels", models: scope });
 		await dispatchCurrent(host, { action: "persistModels" });
-		expect(JSON.parse(await readFile(settingsFile, "utf8"))).toMatchObject({ enabledModels: scope });
+		expect(JSON.parse(await readFile(settingsFile, "utf8"))).toMatchObject({ enabled_models: scope });
 		await dispatchCurrent(host, { action: "model", provider: "gui-fixture", id: "third" });
 		expect(readSnapshot(host).model?.id).toBe("third");
 		expect(readSnapshot(host).scopedModels).toEqual(scope);
@@ -678,7 +675,7 @@ describe("GUI 会话宿主", () => {
 
 		await dispatchCurrent(host, { action: "scopeModels", models: [] });
 		await dispatchCurrent(host, { action: "persistModels" });
-		expect(JSON.parse(await readFile(settingsFile, "utf8"))).toMatchObject({ enabledModels: [] });
+		expect(JSON.parse(await readFile(settingsFile, "utf8"))).not.toHaveProperty("enabled_models");
 		await host.host.dispose();
 		host = new GuiHost().createClient();
 		await host.host.start(cwd);
@@ -690,14 +687,14 @@ describe("GUI 会话宿主", () => {
 		await dispatchCurrent(host, { action: "scopeModels", models: scope });
 		await expect(dispatchCurrent(host, { action: "scopeModels", models: ["gui-fixture/unavailable"] })).rejects.toThrow();
 		expect(readSnapshot(host).scopedModels).toEqual(scope);
-		const settingsFile = path.join(temp.path, ".pi", "agent", "settings.json");
+		const settingsFile = path.join(temp.path, ".pi", "agent", "configs/model.jsonc");
 		const original = await readFile(settingsFile, "utf8");
 		await writeFile(settingsFile, "{ incomplete");
 		await expect(dispatchCurrent(host, { action: "persistModels" })).rejects.toThrow();
 		expect(await readFile(settingsFile, "utf8")).toBe("{ incomplete");
 		await writeFile(settingsFile, original);
 		await dispatchCurrent(host, { action: "persistModels" });
-		expect(JSON.parse(await readFile(settingsFile, "utf8"))).toMatchObject({ enabledModels: scope });
+		expect(JSON.parse(await readFile(settingsFile, "utf8"))).toMatchObject({ enabled_models: scope });
 	});
 
 	it("会话切到后台后仍采纳指定模型的拒绝意见，并将理由交还主代理", async () => {
@@ -799,7 +796,7 @@ describe("GUI 会话宿主", () => {
 		await expect(dispatchCurrent(host, { action: "workspace", path: path.join(cwd, "missing") })).rejects.toThrow();
 		expect(readSnapshot(host).sessionId).toBe(id);
 		const original = await queryCurrent(host, { query: "settingsFile" });
-		const file = path.join(temp.path, ".pi", "agent", "settings.json");
+		const file = path.join(temp.path, ".pi", "agent", "configs/session.jsonc");
 		await writeFile(file, `${original}\n`);
 		await expect(
 			dispatchCurrent(host, { action: "saveSettingsFile", original: original, content: "{}" }),
@@ -810,9 +807,9 @@ describe("GUI 会话宿主", () => {
 	it("启动审批期间退出不执行未信任扩展", async () => {
 		await host.host.dispose();
 		const agentDir = path.join(temp.path, ".pi", "agent");
-		const settingsFile = path.join(agentDir, "settings.json");
+		const settingsFile = path.join(agentDir, "configs/resources.jsonc");
 		const settings = JSON.parse(await readFile(settingsFile, "utf8")) as Record<string, unknown>;
-		settings["defaultProjectTrust"] = "ask";
+		settings["default_project_trust"] = "ask";
 		await writeFile(settingsFile, JSON.stringify(settings));
 		await mkdir(path.join(cwd, ".pi", "extensions"), { recursive: true });
 		await writeFile(path.join(cwd, ".pi", "SYSTEM.md"), "project instructions");

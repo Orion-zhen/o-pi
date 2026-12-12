@@ -1,3 +1,4 @@
+import { writeConfigs } from "../helpers/configs.ts";
 import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./desktop-fixture.ts";
@@ -11,10 +12,11 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 		: { tool: "read", args: { path: "document.pdf" } });
 	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "pdf-test", defaultModel: "test",
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "pdf-test", default_model: "test", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "pdf-test": {
 		api: "openai-completions", baseUrl: model.url, apiKey: "fixture",
 		models: [{ id: "test", name: "PDF Test", reasoning: false, input: ["text", "image"],

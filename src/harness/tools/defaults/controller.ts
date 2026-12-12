@@ -1,9 +1,8 @@
 import type { ToolSelection } from "../discovery/directory.ts";
 import { workspaceShells } from "../shell/runtime/platform.ts";
 import { canDeclareTool } from "../discovery/search.ts";
-import { toolEntries } from "./settings.ts";
 import { resolveToolDefaults } from "./selection.ts";
-import { userDefaultBase, type ToolDefaults, type ToolDefinitionLookup } from "./source.ts";
+import type { ToolDefaults } from "./source.ts";
 import { isEditableTool, type ToolSelectionItem } from "./types.ts";
 
 function allowedSelection(names: readonly string[], editable: readonly ToolSelectionItem[]): Set<string> {
@@ -54,13 +53,13 @@ export class ToolSelectionController {
 		this.commit(current, next);
 	}
 
-	defaultChanges(editable: readonly ToolSelectionItem[], definition: ToolDefinitionLookup, userDefaults: string[] | undefined): boolean | null {
+	defaultChanges(editable: readonly ToolSelectionItem[], userDefaults: string[] | undefined): boolean | null {
 		if (!this.defaults?.save) return null;
 		if (this.defaults.scope === "project") {
 			const expected = new Set(resolveToolDefaults(this.defaults.base, this.defaults.entries));
 			return editable.some(tool => tool.enabled !== expected.has(tool.name));
 		}
-		const expected = new Set(resolveToolDefaults(userDefaultBase(definition, editable), toolEntries(userDefaults)));
+		const expected = new Set(resolveToolDefaults(this.defaults.base.filter(name => editable.some(tool => tool.name === name)), userDefaults));
 		expected.delete("tool_search");
 		const current = editable.filter(tool => tool.enabled);
 		return current.length !== expected.size || current.some(tool => !expected.has(tool.name));

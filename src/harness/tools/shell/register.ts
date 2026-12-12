@@ -30,7 +30,6 @@ export function bindShellTools(add: AddWorkspaceTool, shell: ShellCalls, telemet
 		registerTool<typeof shellParameters, ShellToolDetails | undefined>({
 			tool: {
 				name, label: name,
-				defaultActive: name === shells[0],
 				description: `Run commands in ${name}.`,
 				promptGuidelines: [`Use ${name} only when no dedicated tool applies.`],
 				parameters: shellParameters,

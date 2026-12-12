@@ -1,3 +1,4 @@
+import { milliseconds } from "../../../platform/time.ts";
 import path from "node:path";
 import { FileChangeType } from "vscode-languageserver-protocol";
 import { finishBatch, type LspMutationInput, type LspDocumentAnalysisInput } from "../file-operations.ts";
@@ -108,7 +109,7 @@ export class LspManager {
 		if (workspace === undefined) return undefined;
 		const route = workspace.routeForFile(input.filePath);
 		if (route === undefined) return undefined;
-		const requests = new AnalysisRequests(input.signal, workspace.config.request_timeout_ms);
+		const requests = new AnalysisRequests(input.signal, milliseconds(workspace.config.request_timeout_seconds));
 		try {
 			const result = await requests.run(async (signal) => {
 				const client = workspace.client(route.server);

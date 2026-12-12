@@ -19,7 +19,7 @@ test.describe("MCP", () => {
 				: { tool: "codemode", args: { code: 'return await api("fixture");' } };
 		});
 		await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-		await configureModel(agentDir, model.url, "fixture", { reasoning: false, settings: { defaultTools: ["codemode"] } });
+		await configureModel(agentDir, model.url, "fixture", { reasoning: false, settings: { default_tools: ["codemode"] } });
 	});
 	test.afterEach(async () => { await model?.close(); });
 

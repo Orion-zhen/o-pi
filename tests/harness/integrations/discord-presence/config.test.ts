@@ -75,10 +75,10 @@ describe("Discord presence 配置", () => {
 		await writeFile(configPath, '{ "enabled": true, "application_id": "" }');
 		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
 
-		await writeFile(configPath, '{ "update_interval_ms": 4999 }');
+		await writeFile(configPath, '{ "update_interval_seconds": 4.999 }');
 		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
 
-		await writeFile(configPath, '{ "retry_interval_ms": 4999 }');
+		await writeFile(configPath, '{ "retry_interval_seconds": 4.999 }');
 		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
 
 		await writeFile(configPath, '{ "profile": "missing" }');

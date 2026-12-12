@@ -27,6 +27,24 @@ export function notificationTests(context: () => { host: GuiClient; agentDir: st
 	describe("会话提醒", () => {
 		preserveEnv("OPI_NO_NOTIFICATIONS");
 		beforeEach(() => { delete process.env.OPI_NO_NOTIFICATIONS; });
+
+		it("重载后按用户配置控制完成提醒和声音", async () => {
+			const { host, agentDir } = context();
+			const file = path.join(agentDir, "configs", "notices.jsonc");
+			const connection = connect(host);
+			connection.attend(false);
+			try {
+				await writeFile(file, '{"completed":{"enabled":false}}');
+				await dispatchCurrent(host, { action: "reload" });
+				await dispatchCurrent(host, prompt("关闭完成通知"));
+				expect(connection.events).toEqual([]);
+				await writeFile(file, '{"completed":{"silent":false}}');
+				await dispatchCurrent(host, { action: "reload" });
+				await dispatchCurrent(host, prompt("恢复完成通知"));
+				expect(connection.events).toEqual([{ type: "notification", value: expect.objectContaining({ kind: "completed", silent: false }) }]);
+			} finally { connection.close(); }
+		});
+
 		it("查看当前会话时静默，查看其他会话无需系统权限即可收到 Toast，失焦后只发系统通知", async () => {
 			const { host } = context();
 			const connection = connect(host);
@@ -36,7 +54,7 @@ export function notificationTests(context: () => { host: GuiClient; agentDir: st
 			expect(connection.events).toEqual([]);
 			await dispatchCurrent(host, { action: "new" });
 			await host.dispatch(prompt("继续检查"), id);
-			const value = { kind: "completed", sessionId: id, name: undefined, firstMessage: "检查构建" };
+			const value = { kind: "completed", silent: true, sessionId: id, name: undefined, firstMessage: "检查构建" };
 			expect(connection.events.splice(0)).toEqual([{ type: "sessionAttention", value }]);
 			connection.attend(false);
 			await host.dispatch(prompt("总结结果"), id);

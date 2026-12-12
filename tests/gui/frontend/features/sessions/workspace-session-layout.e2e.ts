@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../../helpers/configs.ts";
 import type { Locator } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,10 +26,11 @@ test("新增并行会话后能浏览历史末尾，切换工作区后会话不�
 	const model = await startModelServer((request) => Array.isArray(request.messages) ? response.promise : { text: "" });
 	let backend: ReturnType<typeof startWebProcess> | undefined;
 	try {
-		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-			defaultProjectTrust: "never", defaultProvider: "gui-test", defaultModel: "test", enabledModels: ["gui-test/test"],
-			compaction: { enabled: false }, retry: { enabled: false },
-		}));
+		await writeConfigs(agentDir, {
+			resources: { default_project_trust: "never" },
+			model: { default_provider: "gui-test", default_model: "test", enabled_models: ["gui-test/test"], retry: { enabled: false } },
+			session: { compaction: { enabled: false } },
+		});
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
 			"gui-test": { baseUrl: model.url, api: "openai-completions", apiKey: "fixture", models: [{
 				id: "test", name: "Test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096,

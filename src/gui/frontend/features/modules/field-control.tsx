@@ -29,9 +29,6 @@ export function FieldControl({ field, label, schema, value, options, disabled, m
 			</SelectContent>
 		</Select>;
 	}
-	if (field.type === "millisecondsAsSeconds" && typeof value === "number") return <SettingsNumber label={label} value={value / 1000} disabled={disabled}
-		unit="秒" min={schema.minimum === undefined ? undefined : schema.minimum / 1000} max={schema.maximum === undefined ? undefined : schema.maximum / 1000}
-		step={0.001} change={(seconds) => change(Math.round(seconds * 1000))} />;
 	switch (schema.type) {
 		case "boolean": if (typeof value === "boolean") return <Switch aria-label={label} checked={value} disabled={disabled} onCheckedChange={change} />; break;
 		case "integer": case "number": if (typeof value === "number") return <SettingsNumber label={label} value={value} disabled={disabled}

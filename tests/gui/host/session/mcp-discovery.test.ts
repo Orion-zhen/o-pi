@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -33,7 +34,12 @@ async function open({ script = false, image, trusted = false, tools = ["alpha", 
 	const agent = path.join(temp.path, "agent"), fixture = path.join(temp.path, "records.mjs");
 	await mkdir(path.join(agent, "configs"), { recursive: true });
 	for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(agent, "configs", `${config}.jsonc`), '{"enabled":false}');
-	await writeFile(path.join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: trusted ? "always" : "never", defaultProvider: "fixture", defaultModel: "test", defaultTools: script ? ["codemode"] : [], compaction: { enabled: false } }));
+	await writeConfigs(agent, {
+		resources: { default_project_trust: trusted ? "always" : "never" },
+		model: { default_provider: "fixture", default_model: "test" },
+		tools: { default_tools: script ? ["codemode"] : [] },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: model.url, models: [{ id: "test", input: ["text", "image"] }] } } }), { mode: 0o600 });
 	await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture], exposure: image ? "codemode" : "deferred" } } }));
 	const offers = path.join(temp.path, "offers.json");
@@ -170,7 +176,7 @@ it("服务开关按叶节点恢复，面板与下一次请求一致", async () =
 	await dispatchCurrent(client, { action: "reload" });
 	await expect.poll(() => readSnapshot(client).modelTools).toEqual(["tool_search", "read"]);
 	await dispatchCurrent(client, { action: "persistTools" });
-	expect(JSON.parse(await readFile(path.join(temp.path, "agent/settings.json"), "utf8")).defaultTools).toEqual(["read"]);
+	expect(JSON.parse(await readFile(path.join(temp.path, "agent/configs/tools.jsonc"), "utf8")).default_tools).toEqual(["read"]);
 });
 
 it.each([false, true])("项目 MCP 覆盖只在信任时生效：trusted=%s", async trusted => {

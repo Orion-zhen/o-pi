@@ -35,7 +35,7 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 }) {
 	const prefersDark = useSyncExternalStore(theme === "system" ? subscribeTheme : noSubscription, systemDark);
 	const dark = theme === "dark" || (theme === "system" && prefersDark);
-	const opacityKey = dark ? "darkOpacity" : "opacity";
+	const opacityKey = dark ? "dark_opacity" : "opacity";
 	const parameters = [
 		{ key: opacityKey, label: "不透明度", unit: "%", max: 100 },
 		{ key: "blur", label: "模糊", unit: "px", max: 64 },

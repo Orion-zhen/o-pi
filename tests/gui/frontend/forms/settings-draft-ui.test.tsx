@@ -267,7 +267,7 @@ it("MCP 保存失败保留草稿，放弃和保存保持行节点与正确基准
 it.each([
 	["appearance", "磨砂材质", "重置外观"],
 	["interaction", "执行任务时防止空闲睡眠", "重置对话交互"],
-	["desktopWeb", "Web 访问", "重置桌面 Web 访问"],
+	["desktop_web", "Web 访问", "重置桌面 Web 访问"],
 ] as const)("GUI %s 改回初始值后禁用保存，分组重置仅在非默认时显示", async (section, label, reset) => {
 	const defaults = readGuiDefaults();
 	const document: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}\n", value: defaults, defaults };
@@ -311,7 +311,7 @@ it("GUI 加载完成后可编辑，加载期间保留其它配置草稿", async 
 it("恢复默认不同于初始值时仍需保存，另一项的修改不会被清除", async () => {
 	const defaults = readGuiDefaults();
 	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}", value: defaults, defaults };
-	const document = editPreference(base, ["preventSleepWhileRunning"], !defaults.preventSleepWhileRunning);
+	const document = editPreference(base, ["prevent_sleep_while_running"], !defaults.prevent_sleep_while_running);
 	await render(<View><GuiSettingsProvider document={document} send={vi.fn()} query={vi.fn()} disabled={false} refresh={vi.fn()}>
 		<Preferences title="对话交互" section="interaction" /></GuiSettingsProvider></View>);
 	await click(button("执行任务时防止空闲睡眠"));
@@ -366,7 +366,7 @@ it("GUI 跨页表单与源码共享草稿，切换视图后统一保存", async 
 	const openSource = () => click([...document.querySelectorAll<HTMLButtonElement>('[data-page="interaction"] button')].find((entry) => entry.textContent === "JSONC"));
 	await openSource();
 	expect(parse(document.querySelector("textarea")?.defaultValue ?? "")).toMatchObject({ materials: { enabled: !defaults.materials.enabled } });
-	const content = `// 同一份草稿\n${JSON.stringify({ materials: { enabled: !defaults.materials.enabled }, preventSleepWhileRunning: true })}\n`;
+	const content = `// 同一份草稿\n${JSON.stringify({ materials: { enabled: !defaults.materials.enabled }, prevent_sleep_while_running: true })}\n`;
 	await inputSource(content);
 	await click(named("表单"));
 	expect(button("执行任务时防止空闲睡眠")?.getAttribute("aria-checked")).toBe("true");
@@ -385,7 +385,7 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	await render(<View><GuiSettingsProvider document={base} send={send} query={query} disabled={false} refresh={vi.fn()}>
 		<Preferences title="外观" section="appearance" />
 		<Preferences title="对话交互" section="interaction" />
-		<Preferences title="桌面 Web 访问" section="desktopWeb" />
+		<Preferences title="桌面 Web 访问" section="desktop_web" />
 	</GuiSettingsProvider></View>);
 	await click(button("磨砂材质"));
 	await click(button("执行任务时防止空闲睡眠"));
@@ -398,7 +398,7 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	expect(query).toHaveBeenCalledTimes(1);
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveGuiConfig") throw new Error("缺少 GUI 保存操作");
-	expect(parse(action.content)).toEqual({ materials: { enabled: !defaults.materials.enabled }, preventSleepWhileRunning: true });
+	expect(parse(action.content)).toEqual({ materials: { enabled: !defaults.materials.enabled }, prevent_sleep_while_running: true });
 	expectDirty(false);
 });
 
@@ -420,7 +420,7 @@ it("GUI 源码保存后以新原文为基准放弃，并恢复表单的语义比
 	}
 	await render(<SavedView />);
 	await click(named("JSONC"));
-	const content = '\n// 保留格式\n{ "sendShortcut": "enter" }\n\n';
+	const content = '\n// 保留格式\n{ "send_shortcut": "enter" }\n\n';
 	await inputSource(content);
 	await click(named("保存"));
 	expectDirty(false);

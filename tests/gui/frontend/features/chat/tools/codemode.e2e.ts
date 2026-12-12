@@ -27,7 +27,7 @@ test.describe("codemode", () => {
 		await writeFile(path.join(cwd, "sample.ts"), "export const value = 1;\n");
 		await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 		await configureModel(agentDir, model.url, "fixture", { reasoning: false, settings: {
-			defaultTools: ["read", "find", "write", "edit", "skill", "subagent", "codemode"], codemode: { mode: "on" },
+			default_tools: ["read", "find", "write", "edit", "skill", "subagent", "codemode"],
 		} });
 	});
 	test.afterEach(async () => { await model?.close(); });

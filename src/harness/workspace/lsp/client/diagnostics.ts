@@ -1,3 +1,4 @@
+import { milliseconds } from "../../../platform/time.ts";
 import pLimit from "p-limit";
 import {
 	DocumentDiagnosticRequest,
@@ -62,7 +63,7 @@ export class LspClientDiagnostics {
 			try {
 				saved = await this.documents.synchronizeAndSave(document);
 			} finally {
-				if (--remainingSyncs === 0) synchronized.resolve(Date.now() + this.config.diagnostics.max_wait_ms);
+				if (--remainingSyncs === 0) synchronized.resolve(Date.now() + milliseconds(this.config.diagnostics.max_wait_seconds));
 			}
 			const deadline = await synchronized.promise;
 			let result: LspSaveDiagnosticsResult;

@@ -12,7 +12,7 @@ export function runDesktopBackend(cwd: string): void {
 	const config = readGuiConfig();
 	const web = config.then(async (document) => {
 		if (document.state === "error") throw new Error(document.message);
-		const { enabled, host, port } = document.value.desktopWeb;
+		const { enabled, host, port } = document.value.desktop_web;
 		if (!enabled) return;
 		const { startWebServer } = await import("../../gui/host/web-server.ts");
 		const server = await startWebServer(gui, { host, port, assets: path.join(import.meta.dirname, "ui") });
@@ -34,7 +34,7 @@ export function runDesktopBackend(cwd: string): void {
 				send({ kind: "activity", value: event.value.map(({ sessionId, state, completedAt }) => ({ sessionId, state, completedAt })) });
 				break;
 			case "guiConfig":
-				if (event.value.state === "ready") send({ kind: "preventSleep", enabled: event.value.value.preventSleepWhileRunning });
+				if (event.value.state === "ready") send({ kind: "preventSleep", enabled: event.value.value.prevent_sleep_while_running });
 				break;
 			case "selected": if (event.session) send({ kind: "selectedDirectory", cwd: event.session.cwd }); break;
 			case "workspaces":

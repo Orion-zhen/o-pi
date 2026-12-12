@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../helpers/configs.ts";
 import { openFixtureSession, bindProbeTools } from "./fixture-session.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -54,9 +55,12 @@ beforeEach(async () => {
 });
 afterEach(async () => { try { await close(); } finally { await server.close(); vi.restoreAllMocks(); vi.useRealTimers(); } });
 
-async function open(manager: SessionManager, model: string) {
-	await writeFile(path.join(temp.path, "agent/settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: model,
-		defaultThinkingLevel: "off", defaultTools: ["probe"], compaction: { enabled: false } }));
+async function open(manager: SessionManager, model: string, cacheWarming?: "idle") {
+	await writeConfigs(path.join(temp.path, "agent"), {
+		model: { default_provider: "fixture", default_model: model, default_thinking_level: "off" },
+		tools: { default_tools: ["probe"] },
+		session: { compaction: { enabled: false }, cache_warming: cacheWarming },
+	});
 	await attach(manager);
 }
 
@@ -108,7 +112,7 @@ it("选择初始模型等待凭据轮换时取消启动，不等待持锁会话�
 		return result;
 	});
 	try {
-		await writeFile(path.join(temp.path, "agent/settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "patch" }));
+		await writeConfigs(path.join(temp.path, "agent"), { model: { default_provider: "fixture", default_model: "patch" } });
 		const controller = new AbortController();
 		const opening = attach(SessionManager.create(cwd), controller.signal);
 		await Promise.race([reading.promise, opening.then(() => { throw new Error("启动未等候凭据"); })]);
@@ -227,7 +231,7 @@ it.each([
 		extraBody: { [field]: 800 }, models: [{ id: "patch", maxTokens, samplingParams: { [field]: 400 },
 			compat: field === "max_tokens" ? { maxTokensField: field } : {}, promptCache: { long: 11 }, cost: { input: 5, cacheWrite: 5, cacheRead: 0.1, output: 5 } }] } } }));
 	first = { text: "answer", usage: { prompt_tokens: 1000000, completion_tokens: 1, total_tokens: 1000001 } };
-	await open(manager, "patch");
+	await open(manager, "patch", "idle");
 	await session.prompt("warm this prefix");
 	await expect.poll(() => manager.getBranch().at(-1)?.type, { timeout: 5000 }).toBe("usage");
 	expect(server.requests).toHaveLength(2);
@@ -298,8 +302,14 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 	await writeFile(path.join(agentDir, "APPEND_SYSTEM.md"), "PERSONAL_APPEND");
 	await writeFile(path.join(project, "APPEND_SYSTEM.md"), "WORKSPACE_APPEND");
 	await writeFile(path.join(cwd, "AGENTS.md"), "WORKSPACE_INSTRUCTION");
-	await writeFile(path.join(project, "settings.json"), '{"defaultProjectTrust":"always","defaultModel":"flat"}');
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "patch", defaultTools: ["skill", "subagent"] }));
+	await writeConfigs(project, {
+		resources: { default_project_trust: "always" },
+		model: { default_model: "flat" },
+	});
+	await writeConfigs(agentDir, {
+		model: { default_provider: "fixture", default_model: "patch" },
+		tools: { default_tools: ["skill", "subagent"] },
+	});
 	const signal = new AbortController().signal;
 	const ask = vi.fn(async () => trusted ? "仅本次信任" : "仅本次不信任");
 	await startApplication({ cwd }, signal, manager => attach(manager, signal, ask));

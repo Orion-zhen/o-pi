@@ -1,3 +1,4 @@
+import { milliseconds } from "../../../platform/time.ts";
 import type { Diagnostic, DiagnosticRelatedInformation } from "vscode-languageserver-protocol";
 import { DiagnosticSeverity } from "vscode-languageserver-protocol";
 
@@ -103,7 +104,7 @@ export class DiagnosticsLedger {
 				if (snapshot.serverId !== serverId || snapshot.revision <= afterRevision) return;
 				clearTimeout(settleTimer);
 				const elapsed = Math.max(0, Date.now() - snapshot.updatedAt);
-				const remaining = Math.max(0, this.config.settle_ms - elapsed);
+				const remaining = Math.max(0, milliseconds(this.config.settle_seconds) - elapsed);
 				if (remaining === 0) {
 					finish(snapshot);
 					return;

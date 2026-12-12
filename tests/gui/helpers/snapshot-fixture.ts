@@ -21,7 +21,7 @@ export function guiSnapshot(): GuiSnapshot {
 		stats: { tokens: 0, cost: 0, costFromProvider: false },
 		queue: { steering: [], followUp: [] },
 		cacheWarmingModes: CACHE_WARMING_MODES,
-		settings: { cacheWarming: "idle", compaction: false, reserveTokens: 16384, keepRecentTokens: 20000, retry: false, steering: "all", followUp: "all", autoResize: true, blockImages: false },
+		settings: { cacheWarming: "idle", compaction: false, reserveTokens: 16384, keepRecentTokens: 20000, steering: "all", followUp: "all", autoResize: true, blockImages: false },
 		commands: [], tools: [], modelTools: [], toolDefaultsChanged: false, toolPreset: null, providers: [], bashCommand: null, bashOutput: "",
 	};
 }

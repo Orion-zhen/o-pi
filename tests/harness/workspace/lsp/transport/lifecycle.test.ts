@@ -72,7 +72,7 @@ describe("LSP 查询与连接生命周期", () => {
 			await release.promise;
 			send(socket, { id: message.id, result: [targetSymbol()] });
 		});
-		const manager = await createManager(transport, fake, { idle_timeout_ms: 1000, request_timeout_ms: 5000 });
+		const manager = await createManager(transport, fake, { idle_timeout_seconds: 1, request_timeout_seconds: 5 });
 		const search = await prepareSymbolSearch(manager, transport.workspace);
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		try {

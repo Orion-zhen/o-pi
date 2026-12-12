@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
@@ -24,11 +25,11 @@ beforeEach(async () => {
 	await mkdir(cwd, { recursive: true });
 	await mkdir(agentDir, { recursive: true });
 	server = await startModelServer(() => ({ text: "done" }));
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProvider: "fixture", defaultModel: "test", defaultThinkingLevel: "off",
-		defaultTools: ["read", "bash", "write"], codemode: { mode: "on" },
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		model: { default_provider: "fixture", default_model: "test", default_thinking_level: "off", retry: { enabled: false } },
+		tools: { default_tools: ["read", "bash", "write"] },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
 		baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
 		models: [{ id: "test", name: "Test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096,
@@ -43,9 +44,9 @@ afterEach(async () => {
 });
 
 async function excludeSearch() {
-	const file = path.join(agentDir, "settings.json");
+	const file = path.join(agentDir, "configs/tools.jsonc");
 	const settings = JSON.parse(await readFile(file, "utf8"));
-	await writeFile(file, JSON.stringify({ ...settings, defaultTools: ["read", "-tool_search"] }));
+	await writeFile(file, JSON.stringify({ ...settings, default_tools: ["read", "-tool_search"] }));
 }
 
 async function start(file?: string) {
@@ -72,8 +73,8 @@ describe("工具选择与分支状态", () => {
 	});
 
 	it.skipIf(process.platform !== "win32")("导航到首次请求前的节点保留手动选择的 Bash", async () => {
-		const file = path.join(agentDir, "settings.json");
-		const { defaultTools: _defaults, ...settings } = JSON.parse(await readFile(file, "utf8"));
+		const file = path.join(agentDir, "configs/tools.jsonc");
+		const { default_tools: _defaults, ...settings } = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(file, JSON.stringify(settings));
 		const { session, controller } = await start();
 		const beforeRequest = session.sessionManager.getLeafId();

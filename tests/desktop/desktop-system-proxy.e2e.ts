@@ -28,7 +28,7 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 				? Array.from({ length: 200 }, () => "流式输出中") : ["代理", "流式响应完成"] };
 		});
 		proxy = await startProxyFixture(model.url);
-		await configureModel(agentDir, bypass ? model.url : "http://model.invalid/v1", "proxy-test", { name: "test", reasoning: false, apiKey: "proxy-test-token", settings: { defaultTools: ["+subagent"] } });
+		await configureModel(agentDir, bypass ? model.url : "http://model.invalid/v1", "proxy-test", { name: "test", reasoning: false, apiKey: "proxy-test-token", settings: { default_tools: ["+subagent"] } });
 	});
 	test.afterEach(async () => { await proxy?.close(); await model?.close(); });
 

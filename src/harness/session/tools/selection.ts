@@ -1,3 +1,4 @@
+import { isMcpToolName } from "../../tools/mcp/workspace.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 import type { HarnessWorkspace } from "../workspace.ts";
 import { ToolSelectionController } from "../../tools/defaults/controller.ts";
@@ -9,7 +10,7 @@ import { isEditableTool, type ToolPreset } from "../../tools/defaults/types.ts";
 export class SessionSelection {
 	private readonly selection: ToolSelectionController;
 	private defaults: ToolDefaults | undefined;
-	private definition = (name: string) => this.session.loadout.getToolDefinition(name);
+	private get preset() { return this.session.settingsManager.toolPreset(this.workspace.site.platform, !!this.workspace.project); }
 	constructor(private session: WorkspaceSession, private workspace: HarnessWorkspace, private ui: ToolDefaultsContext["ui"]) {
 		this.selection = new ToolSelectionController(session.loadout, workspace.site.platform);
 	}
@@ -17,8 +18,12 @@ export class SessionSelection {
 	async initialize(previous?: string[]) {
 		const { session } = this;
 		const active = session.loadout.getActiveToolNames();
-		this.defaults = await this.workspace.loadDefaults({ readDefaultTools: () => session.settingsManager.getSettings().defaultTools,
-			ctx: { cwd: session.cwd, isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.ui }, active });
+		const preset = this.preset;
+		this.defaults = await this.workspace.loadDefaults({
+			preset, base: [...preset.base, ...active.filter(isMcpToolName)],
+			readDefaultTools: () => session.settingsManager.toolEntries,
+			ctx: { cwd: session.cwd, isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.ui },
+		});
 		this.restore(this.defaults.base, previous);
 	}
 
@@ -41,7 +46,8 @@ export class SessionSelection {
 	setPreset(preset: ToolPreset) {
 		const active = this.session.loadout.getActiveToolNames();
 		const mcpNames = new Set(this.session.mcp.tools?.list(active).map(tool => tool.name));
-		this.selection.setMatching(tool => !mcpNames.has(tool.name), tool => presetIncludes(this.definition, preset, tool));
+		const { base } = this.preset;
+		this.selection.setMatching(tool => !mcpNames.has(tool.name), tool => presetIncludes(base, preset, tool));
 	}
 
 	persist() { return this.selection.persistDefaults(); }
@@ -59,8 +65,8 @@ export class SessionSelection {
 		return {
 			tools: [...ordinary, ...mcpTools].map(tool => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callable.has(tool.name) })),
 			modelTools: active.filter(name => !session.loadout.isHidden(name)),
-			toolDefaultsChanged: this.selection.defaultChanges(editable, this.definition, session.settingsManager.getGlobalSettings().defaultTools),
-			toolPreset: matchingToolPreset(this.definition, editable.filter(tool => !mcpNames.has(tool.name))),
+			toolDefaultsChanged: this.selection.defaultChanges(editable, session.settingsManager.userToolEntries),
+			toolPreset: matchingToolPreset(this.preset.base, editable.filter(tool => !mcpNames.has(tool.name))),
 		};
 	}
 }

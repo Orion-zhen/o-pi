@@ -41,6 +41,11 @@ type LayerPaths = [LayerPath<"default">, ...LayerPath<OverlayKind>[]];
 export type ConfigLayers = [ConfigLayer<"default">, ...ConfigLayer<OverlayKind>[]];
 
 export const CONFIG_DEFINITIONS = {
+	session: moduleConfig("session", true),
+	model: moduleConfig("model", true),
+	tools: moduleConfig("tools", true),
+	resources: moduleConfig("resources", true),
+	notices: moduleConfig("notices"),
 	approvalGate: moduleConfig("approval-gate"),
 	autoTitle: moduleConfig("auto-title"),
 	shellTools: moduleConfig("shell-tools"),
@@ -179,6 +184,12 @@ export function configSchema(definition: ConfigDefinition, kind: ConfigLayerKind
 	return cached;
 }
 
+export function parseConfigOverlay(definition: ConfigDefinition, kind: OverlayKind, path: string, text: string) {
+	const layer = parseLayer(definition, { kind, path }, text);
+	validateConfigLayer(definition, layer);
+	return layer.value;
+}
+
 export function readDefaultJsoncConfigSync<T>(definition: ConfigDefinition): T {
 	const source: LayerPath<"default"> = { kind: "default", path: defaultAgentConfigPath(definition.fileName) };
 	let text: string;
@@ -238,8 +249,12 @@ function moduleConfig(label: string, project = false): ConfigDefinition {
 function requireFixedProperties(schema: Record<string, unknown>): void {
 	const properties = schema.properties;
 	if (!isRecord(properties)) return;
-	schema.required = Object.keys(properties).filter(name => name !== "$schema");
+	// SDK 接管的可选参数只校验显式覆盖，不在默认文件里复制 SDK 的值。
+	schema.required = Object.keys(properties).filter(name => {
+		const child = properties[name];
+		return name !== "$schema" && !(isRecord(child) && child["x-sdk-default"] === true);
+	});
 	for (const child of Object.values(properties)) {
-		if (isRecord(child) && child.type === "object") requireFixedProperties(child);
+		if (isRecord(child) && child.type === "object" && child["x-sdk-default"] !== true) requireFixedProperties(child);
 	}
 }

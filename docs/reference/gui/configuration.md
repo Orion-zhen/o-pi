@@ -14,35 +14,35 @@
 
 外观和交互保存后应用到连接同一宿主的页面。桌面 Web 监听配置重启后生效。模块配置在下一次读取时生效，已经加载的组件可能需要 `/reload` 或重启。
 
-“对话与输入 → 会话维护”的缓存保温可选 `off`、`streaming` 或 `idle`，保存到全局 `~/.pi/agent/settings.json` 的 `cacheWarming`，不写入 GUI 配置。
+“对话与输入 → 会话维护”的缓存保温可选 `off`、`streaming` 或 `idle`，保存到全局 `~/.pi/agent/configs/session.jsonc` 的 `cache_warming`，不写入 GUI 配置。
 
 ## 基本字段
 
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
 | `theme` | `"system"` | `system`、`light` 或 `dark` |
-| `themeColor` | `"#007AFF"` | `#RRGGBB` 主题色 |
+| `theme_color` | `"#007AFF"` | `#RRGGBB` 主题色 |
 | `fonts.ui` | 见默认文件 | 界面字体链 |
 | `fonts.code` | 见默认文件 | 代码字体链 |
-| `fontSizes.ui` | `14` | 界面字号 |
-| `fontSizes.chat` | `16` | 对话字号 |
-| `fontSizes.code` | `14` | 代码字号 |
-| `sendShortcut` | `"mod-enter"` | Ctrl/⌘+Enter 发送，也可设为 `enter` |
-| `openFileLinksExternally` | `false` | Desktop 使用系统默认应用打开聊天中的文件链接 |
-| `preventSleepWhileRunning` | `false` | Desktop 执行任务时防止空闲睡眠，保存后立即生效 |
+| `font_sizes.ui` | `14` | 界面字号 |
+| `font_sizes.chat` | `16` | 对话字号 |
+| `font_sizes.code` | `14` | 代码字号 |
+| `send_shortcut` | `"mod-enter"` | Ctrl/⌘+Enter 发送，也可设为 `enter` |
+| `open_file_links_externally` | `false` | Desktop 使用系统默认应用打开聊天中的文件链接 |
+| `prevent_sleep_while_running` | `false` | Desktop 执行任务时防止空闲睡眠，保存后立即生效 |
 | `materials.enabled` | `true` | 页面磨砂材质 |
 | `materials.desktop` | `true` | Desktop 窗口背景透明 |
-| `desktopWeb.enabled` | `false` | 启用桌面 Web 服务 |
-| `desktopWeb.host` | `"127.0.0.1"` | 监听地址 |
-| `desktopWeb.port` | `19198` | 0–65535，0 自动分配 |
-| `sessionCache.idleLimit` | `3` | 超时且可回收实例的保留数量 |
-| `sessionCache.idleMs` | `60000` | 空闲门槛和扫描间隔，毫秒 |
+| `desktop_web.enabled` | `false` | 启用桌面 Web 服务 |
+| `desktop_web.host` | `"127.0.0.1"` | 监听地址 |
+| `desktop_web.port` | `19198` | 0–65535，0 自动分配 |
+| `session_cache.idle_limit` | `3` | 超时且可回收实例的保留数量 |
+| `session_cache.idle_seconds` | `60` | 空闲门槛和扫描间隔，单位为秒 |
 
 字号范围为 8–48，支持小数。选择 Enter 发送时，Shift+Enter 换行，Ctrl/⌘+Enter 仍可发送。输入法组字和补全优先处理键盘事件。
 
 “对话与输入”中的“使用外部应用打开文件链接”在 Web 和 Desktop 均可设置，保存后仅对 Desktop 本地工作区生效。文件须位于当前工作区内，符号链接不能指向工作区外。关闭时、使用 Web 时或点击文件树时仍使用右侧预览。
 
-`preventSleepWhileRunning` 仅在 Desktop 生效。执行或加载任务时阻止空闲睡眠，全部任务结束或等待输入时释放，不阻止显示器熄灭。用户主动睡眠、合盖或系统强制睡眠仍可能中断任务。唤醒只刷新系统代理和界面状态，不重放工具调用。
+`prevent_sleep_while_running` 仅在 Desktop 生效。执行或加载任务时阻止空闲睡眠，全部任务结束或等待输入时释放，不阻止显示器熄灭。用户主动睡眠、合盖或系统强制睡眠仍可能中断任务。唤醒只刷新系统代理和界面状态，不重放工具调用。
 
 ## 字体
 
@@ -63,7 +63,7 @@
 
 ## 材质
 
-每个区域可以覆盖浅色不透明度 `opacity`、深色不透明度 `darkOpacity`、模糊 `blur` 和饱和度 `saturation`。
+每个区域可以覆盖浅色不透明度 `opacity`、深色不透明度 `dark_opacity`、模糊 `blur` 和饱和度 `saturation`。
 
 | 区域 | 用途 | 浅色 % | 深色 % | 模糊 px | 饱和度 % |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -92,4 +92,4 @@ macOS 使用 vibrancy，Windows 11 22H2 起使用 Acrylic，Linux 的窗口背�
 
 ## 宿主设置
 
-Desktop Web 的使用步骤见[远程访问](../../guides/remote-access.md)。实例回收规则见[会话](sessions.md#实例回收)。`sessionCache` 通过 JSON 编辑，保存后更新宿主策略。
+Desktop Web 的使用步骤见[远程访问](../../guides/remote-access.md)。实例回收规则见[会话](sessions.md#实例回收)。`session_cache` 通过 JSON 编辑，保存后更新宿主策略。

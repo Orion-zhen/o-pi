@@ -36,7 +36,7 @@ Presence 将活动发布到宿主电脑上的 Discord Desktop。配置开启且 
 
 文件名在路径字符串完整后提取。Bash 和 PowerShell 都等程序名完整后才展示。PowerShell 支持直接调用和 `&`、`.` 后的静态名称，只展示基本名。例如 `& 'C:\Program Files\Git\bin\git.exe' status` 显示 `Running git.exe`，`& $cmd` 显示 `Running command`。流式和执行事件使用同一规则，不发布命令参数。
 
-发布按 `update_interval_ms` 合并和限频，连接失败按 `retry_interval_ms` 重试最新状态。
+发布按 `update_interval_seconds` 合并和限频，连接失败按 `retry_interval_seconds` 重试最新状态。
 
 ## 隐私
 

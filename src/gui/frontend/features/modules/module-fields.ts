@@ -2,7 +2,7 @@ import type { ModuleConfigId } from "../../../shared/config/modules.ts";
 
 export interface ConfigField {
 	path: string;
-	type?: "model" | "thinking" | "profile" | "searchProviders" | "radio" | "millisecondsAsSeconds";
+	type?: "model" | "thinking" | "profile" | "searchProviders" | "radio";
 	enabledBy?: string;
 	optionLabels?: Record<string, string>;
 }
@@ -15,12 +15,26 @@ const field = (path: string, type?: ConfigField["type"]): ConfigField =>
 	({ path, ...(type ? { type } : {}) });
 
 export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
+	notices: [
+		{ title: "会话提示", fields: [field("resources"), field("models"), field("mcp"), field("telemetry")] },
+		{ title: "会话提醒", fields: [field("approval.enabled"), { path: "approval.silent", enabledBy: "approval.enabled" },
+			field("completed.enabled"), { path: "completed.silent", enabledBy: "completed.enabled" }] },
+	],
+	tools: [{ title: "工具选择", fields: [field("default_tools"), field("shell.windows"), field("codemode.inline_budget"), field("codemode.max_workers"), field("codemode.max_output_tokens")] }],
+	model: [
+		{ title: "模型行为", fields: [field("http_idle_timeout_seconds")] },
+		{ title: "失败重试", fields: [field("retry.enabled"), field("retry.max_retries"), field("retry.base_delay_seconds")] },
+	],
+	resources: [{ title: "项目资源", fields: [
+		{ path: "default_project_trust", type: "radio", optionLabels: { ask: "询问", always: "总是信任", never: "从不信任" } },
+		field("enable_skill_commands"), field("skills"), field("prompts"),
+	] }],
 	autoTitle: [{ title: "自动标题", fields: [
 		field("enabled"), field("model", "model"),
 		field("thinking_level", "thinking"), field("max_messages"),
 	] }],
 	shellTools: [{ title: "终端执行", fields: [
-		field("default_timeout_seconds"), field("python_venv_paths"),
+		field("default_timeout_seconds"), field("python_venv_paths"), field("shell_path"), field("shell_command_prefix"),
 		field("environment.inherit"), field("environment.expose_pi_session_file"),
 	] }],
 	fileTools: [{ title: "文件访问", fields: [
@@ -67,10 +81,10 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		field("enabled"), field("diagnostics.enabled"),
 		field("diagnostics.min_severity", "radio"),
 		field("grep.workspace_symbols"), field("exclude_paths"),
-		field("request_timeout_ms", "millisecondsAsSeconds"),
+		field("request_timeout_seconds"),
 	] }],
 	discordPresence: [{
 		title: "Discord 状态", fields: [field("enabled"), { ...field("profile", "profile"), enabledBy: "enabled" }],
-		disclosure: { title: "高级选项", fields: [field("application_id"), field("update_interval_ms"), field("retry_interval_ms")] },
+		disclosure: { title: "高级选项", fields: [field("application_id"), field("update_interval_seconds"), field("retry_interval_seconds")] },
 	}],
 };

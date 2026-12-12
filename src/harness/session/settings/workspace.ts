@@ -1,48 +1,62 @@
-import type { QueueMode } from "@earendil-works/pi-agent-core";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { DEFAULT_MAX_AGENT_RETRY_DELAY_MS } from "@earendil-works/pi-ai/utils/retry";
-import type { Model, ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { getAgentDir, normalizePath, resolvePath } from "../../platform/storage/agent-paths.ts";
-import { DEFAULT_TOOL_NAMES, resolveToolDefaults } from "../../tools/defaults/selection.ts";
-import { toolEntries } from "../../tools/defaults/settings.ts";
-import { isRecord } from "../../platform/record.ts";
-import { CACHE_WARMING_MODES, type CacheWarmingMode } from "../../models/requests/cache-warming-mode.ts";
-import { readSettings, mergeSettings, type SessionConfigData } from "./file.ts";
+import type { Model, ModelThinkingLevel, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { milliseconds } from "../../platform/time.ts";
+import { getAgentDir } from "../../platform/storage/agent-paths.ts";
+import { defaultShell, expandShell, savedToolEntries } from "../../tools/defaults/settings.ts";
+import { isToolModifier, resolveToolDefaults } from "../../tools/defaults/selection.ts";
+import { CONFIG_DEFINITIONS as definitions, parseConfigOverlay, readDefaultJsoncConfigSync, userAgentConfigPath, type ConfigDefinition } from "../../workspace/config/loader.ts";
+import { writeConfigFileSync } from "../../workspace/config/file.ts";
+import { mergeConfigValues } from "../../workspace/config/values.ts";
 import type { ProjectTrust } from "../../workspace/trust/project.ts";
+import { editUserConfig, locked, readText, type ConfigEdit } from "./file.ts";
+import type { ModelPreferences, Notices, ResourcePreferences, SessionPreferences, ToolPreferences } from "./types.ts";
 
-type Scope = "global" | "project";
-export const DEFAULT_COMPACTION_SETTINGS = { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 };
+class Preferences<T extends object> {
+	readonly defaults: T;
+	user: Partial<T> = {};
+	global: T;
+	project: Partial<T> = {};
+	value: T;
 
-function timeout(value: unknown, name: string) {
-	if (value === undefined) return;
-	if (typeof value === "string" && value.trim().toLowerCase() === "disabled") return 0;
-	const n = typeof value === "string" && value.trim() ? Number(value) : value;
-	if (typeof n !== "number" || !Number.isFinite(n) || n < 0) throw new Error(`Invalid ${name} setting: ${String(value)}`);
-	return Math.floor(n);
+	constructor(private definition: ConfigDefinition) {
+		this.defaults = readDefaultJsoncConfigSync<T>(definition);
+		this.value = this.global = this.defaults;
+	}
+
+	prepare(root?: string) {
+		const read = (scope: "user" | "project", file: string) => {
+			const text = readText(file);
+			return text === undefined ? {} : parseConfigOverlay(this.definition, scope, file, text);
+		};
+		const user = read("user", userAgentConfigPath(this.definition));
+		const project = root && this.definition.project ? read("project", join(root, this.definition.fileName)) : {};
+		return () => {
+			this.project = project as Partial<T>;
+			this.merge(user);
+		};
+	}
+
+	save(changes: ConfigEdit[]) {
+		if (changes.length) this.merge(editUserConfig(this.definition, this.defaults, () => changes));
+	}
+
+	private merge(user: object) {
+		this.user = user as Partial<T>;
+		this.global = mergeConfigValues(this.defaults, user) as T;
+		this.value = mergeConfigValues(this.global, this.project) as T;
+	}
 }
 
 export class WorkspaceSettings {
-	private readonly paths: Record<Scope, string>;
-	private global: SessionConfigData = {};
-	private project: SessionConfigData = {};
-	private settings: SessionConfigData;
-	private errors: { scope: Scope; path: string; error: Error }[] = [];
-	private invalidGlobal = false;
-	private writing = Promise.resolve();
+	readonly session = new Preferences<SessionPreferences>(definitions.session);
+	readonly model = new Preferences<ModelPreferences>(definitions.model);
+	readonly tools = new Preferences<ToolPreferences>(definitions.tools);
+	readonly resources = new Preferences<ResourcePreferences>(definitions.resources);
+	private readonly notifications = new Preferences<Notices>(definitions.notices);
+	get notices() { return this.notifications.global; }
 
-	constructor(cwd: string, private trusted: boolean) {
-		this.paths = { global: join(resolvePath(getAgentDir()), "settings.json"), project: join(resolvePath(cwd), ".pi", "settings.json") };
-		this.load("global");
-		if (trusted) this.load("project");
-		this.settings = mergeSettings(this.global, this.project);
-	}
-
-	private record(scope: Scope, error: unknown) { this.errors.push({ scope, path: this.paths[scope], error: error instanceof Error ? error : new Error(String(error)) }); }
-	private load(scope: Scope) {
-		try { this[scope] = readSettings(this.paths[scope]); if (scope === "global") this.invalidGlobal = false; }
-		catch (error) { if (scope === "global") this.invalidGlobal = true; this.record(scope, error); }
-	}
+	constructor(private cwd: string, private trusted: boolean) { this.reload(); }
 
 	static async open(cwd: string, trust: ProjectTrust, signal: AbortSignal) {
 		const known = await trust.known(cwd);
@@ -53,80 +67,86 @@ export class WorkspaceSettings {
 		return settings;
 	}
 
-	getGlobalSettings() { return structuredClone(this.global); }
-	getProjectSettings() { return structuredClone(this.project); }
-	getSettings() { return structuredClone(this.settings); }
-	getDefaultProjectTrust() { const mode = this.global.defaultProjectTrust; return mode === "always" || mode === "never" ? mode : "ask"; }
+	getDefaultProjectTrust() { return this.resources.global.default_project_trust; }
 	isProjectTrusted() { return this.trusted; }
 	setProjectTrusted(trusted: boolean) {
 		if (this.trusted === trusted) return;
+		this.reload(trusted);
+	}
+	reload(trusted = this.trusted) {
+		const root = trusted ? join(this.cwd, ".pi", "configs") : undefined;
+		// 先校验所有模块，任一文件出错时保留完整的上次配置。
+		const apply = [this.session, this.model, this.tools, this.resources, this.notifications].map(module => module.prepare(root));
+		for (const commit of apply) commit();
 		this.trusted = trusted;
-		if (trusted) this.load("project"); else this.project = {};
-		this.settings = mergeSettings(this.global, this.project);
 	}
-	async reload() {
-		await this.writing;
-		this.load("global");
-		if (this.trusted) this.load("project");
-		this.settings = mergeSettings(this.global, this.project);
-	}
-	private update(change: (global: SessionConfigData) => void) {
-		change(this.global);
-		this.settings = mergeSettings(this.global, this.project);
-		if (!this.invalidGlobal) this.writing = this.writing.then(() => { readSettings(this.paths.global, change); }).catch(error => this.record("global", error));
-	}
-	flush() { return this.writing; }
-	drainErrors() { return this.errors.splice(0); }
 
-	getDefaultTools() {
-		const tools = toolEntries(this.settings.defaultTools);
-		return tools && resolveToolDefaults(DEFAULT_TOOL_NAMES, tools);
+	get userToolEntries() {
+		const entries = this.tools.user.default_tools;
+		return entries && expandShell(entries, defaultShell(this.tools.global.shell, process.platform));
 	}
-	getDefaultThinkingLevel() { return this.settings.defaultThinkingLevel; }
-	getEnableSkillCommands() { return this.settings.enableSkillCommands ?? true; }
-	getEnabledModels() { return this.settings.enabledModels; }
-	setEnabledModels(patterns: string[]) { this.update(g => { g.enabledModels = [...patterns]; }); }
-	setDefaultModelAndProvider(provider: string, model: string) { this.update(g => { g.defaultProvider = provider; g.defaultModel = model; }); }
-	setDefaultThinkingLevel(level: ModelThinkingLevel) { this.update(g => { g.defaultThinkingLevel = level; }); }
+	get toolEntries() {
+		const user = this.userToolEntries;
+		const entries = this.tools.project.default_tools;
+		if (!entries?.length) return user;
+		const project = expandShell(entries, defaultShell(this.tools.global.shell, process.platform));
+		if (user && project.every(isToolModifier)) {
+			if (!user.length) return savedToolEntries(resolveToolDefaults(user, project), project);
+			return [...user, ...project];
+		}
+		return project;
+	}
+	toolPreset(platform: NodeJS.Platform, remote: boolean) {
+		const shell = defaultShell(remote ? this.tools.defaults.shell : this.tools.global.shell, platform);
+		const { default_tools } = this.tools.defaults;
+		return { shell, defaultTools: default_tools, base: expandShell(default_tools, shell) };
+	}
+	getDefaultTools() { return resolveToolDefaults(this.toolPreset(process.platform, false).base, this.toolEntries); }
+	getDefaultThinkingLevel() { return this.model.value.default_thinking_level; }
+	getEnableSkillCommands() { return this.resources.value.enable_skill_commands; }
+	getEnabledModels() { return this.model.value.enabled_models; }
+	setEnabledModels(patterns: string[]) { this.model.save([[["enabled_models"], patterns]]); }
+	setDefaultModel(provider: string, model: string, level: ModelThinkingLevel) {
+		this.model.save([[["default_provider"], provider], [["default_model"], model], [["default_thinking_level"], level]]);
+	}
 	getOrCreateDeviceId() {
-		const id = this.global.deviceId || randomUUID();
-		if (!this.global.deviceId) this.update(g => { g.deviceId = id; });
-		return id;
+		const file = join(getAgentDir(), "state", "device-id");
+		return locked(file, () => {
+			const existing = readText(file);
+			if (existing) return existing.trim();
+			const id = randomUUID();
+			writeConfigFileSync(file, id);
+			return id;
+		});
 	}
-	getCacheWarmingMode() { const mode = this.global.cacheWarming; return mode && CACHE_WARMING_MODES.includes(mode) ? mode : "idle"; }
-	setCacheWarmingMode(mode: CacheWarmingMode) { this.update(g => { g.cacheWarming = mode; }); }
-	getSteeringMode() { return this.settings.steeringMode || "one-at-a-time"; }
-	getFollowUpMode() { return this.settings.followUpMode || "one-at-a-time"; }
-	setSteeringMode(mode: QueueMode) { this.update(g => { g.steeringMode = mode; }); }
-	setFollowUpMode(mode: QueueMode) { this.update(g => { g.followUpMode = mode; }); }
-	getTransport() { return this.settings.transport ?? "auto"; }
-	getThinkingBudgets() { return this.settings.thinkingBudgets; }
-	getImageAutoResize() { return this.settings.images?.autoResize ?? true; }
-	getBlockImages() { return this.settings.images?.blockImages ?? false; }
-	setImageAutoResize(value: boolean) { this.update(g => { (g.images ??= {}).autoResize = value; }); }
-	setBlockImages(value: boolean) { this.update(g => { (g.images ??= {}).blockImages = value; }); }
-	getShellPath() { const path = this.settings.shellPath; return path ? normalizePath(path) : path; }
-	getShellCommandPrefix() { return this.settings.shellCommandPrefix; }
-	getCompactionEnabled() { return this.settings.compaction?.enabled ?? true; }
-	setCompactionEnabled(value: boolean) { this.update(g => { (g.compaction ??= {}).enabled = value; }); }
+	getCacheWarmingMode() { return this.session.global.cache_warming; }
+	getSteeringMode() { return this.session.value.steering_mode; }
+	getFollowUpMode() { return this.session.value.follow_up_mode; }
+	getImageAutoResize() { return this.session.value.images.auto_resize; }
+	getBlockImages() { return this.session.value.images.block_images; }
 	getCompactionSettings(model?: Pick<Model<string>, "id" | "provider">) {
-		const c = this.settings.compaction;
-		const id = model && `${model.provider}/${model.id}`;
-		const entry = id ? c?.modelOverrides?.[id] : undefined;
-		if (entry !== undefined && !isRecord(entry)) throw new Error(`Invalid compaction.modelOverrides["${id}"] setting: ${String(entry)}. Expected an object.`);
-		const tokens = (field: "reserveTokens" | "keepRecentTokens") => {
-			for (const [key, value] of [[`compaction.${field}`, c?.[field]], [`compaction.modelOverrides["${id}"].${field}`, entry?.[field]]] as const) {
-				if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) throw new Error(`Invalid ${key} setting: ${String(value)}. Expected a non-negative safe integer.`);
-			}
-			return entry?.[field] ?? c?.[field] ?? DEFAULT_COMPACTION_SETTINGS[field];
-		};
-		return { enabled: this.getCompactionEnabled(), reserveTokens: tokens("reserveTokens"), keepRecentTokens: tokens("keepRecentTokens") };
+		const { enabled, reserve_tokens, keep_recent_tokens, model_overrides } = this.session.value.compaction;
+		const override = model && model_overrides[`${model.provider}/${model.id}`];
+		return { enabled, reserveTokens: override?.reserve_tokens ?? reserve_tokens, keepRecentTokens: override?.keep_recent_tokens ?? keep_recent_tokens };
 	}
-	getBranchSummaryReserveTokens() { return this.settings.branchSummary?.reserveTokens ?? 16384; }
-	getRetryEnabled() { return this.settings.retry?.enabled ?? true; }
-	setRetryEnabled(value: boolean) { this.update(g => { (g.retry ??= {}).enabled = value; }); }
-	getRetrySettings() { const retry = this.settings.retry; return { enabled: this.getRetryEnabled(), maxRetries: retry?.maxRetries ?? 3, baseDelayMs: retry?.baseDelayMs ?? 2000, maxAgentDelayMs: retry?.maxAgentDelayMs ?? DEFAULT_MAX_AGENT_RETRY_DELAY_MS }; }
-	getProviderRetrySettings() { const provider = this.settings.retry?.provider; return { timeoutMs: provider?.timeoutMs, maxRetries: provider?.maxRetries, maxRetryDelayMs: provider?.maxRetryDelayMs ?? 60000 }; }
-	getHttpIdleTimeoutMs() { return timeout(this.settings.httpIdleTimeoutMs, "httpIdleTimeoutMs") ?? 300000; }
-	getWebSocketConnectTimeoutMs() { return timeout(this.settings.websocketConnectTimeoutMs, "websocketConnectTimeoutMs"); }
+	getBranchSummaryReserveTokens() { return this.session.value.branch_summary.reserve_tokens; }
+	getRetrySettings() {
+		const { enabled, max_retries, base_delay_seconds, max_agent_delay_seconds } = this.model.value.retry;
+		return {
+			enabled, maxRetries: max_retries, baseDelayMs: milliseconds(base_delay_seconds),
+			...(max_agent_delay_seconds !== undefined && { maxAgentDelayMs: milliseconds(max_agent_delay_seconds) }),
+		};
+	}
+	getModelRequestSettings(options: SimpleStreamOptions = {}): SimpleStreamOptions {
+		const { retry: { provider }, transport, thinking_budgets, http_idle_timeout_seconds, websocket_connect_timeout_seconds } = this.model.value;
+		const timeoutMs = provider?.timeout_seconds !== undefined ? milliseconds(provider.timeout_seconds)
+			: http_idle_timeout_seconds === 0 ? 2147483647 : milliseconds(http_idle_timeout_seconds);
+		return {
+			...options, timeoutMs: options.timeoutMs ?? timeoutMs,
+			...(websocket_connect_timeout_seconds !== undefined && { websocketConnectTimeoutMs: options.websocketConnectTimeoutMs ?? milliseconds(websocket_connect_timeout_seconds) }),
+			...(provider?.max_retries !== undefined && { maxRetries: options.maxRetries ?? provider.max_retries }),
+			...(provider?.max_retry_delay_seconds !== undefined && { maxRetryDelayMs: options.maxRetryDelayMs ?? milliseconds(provider.max_retry_delay_seconds) }),
+			...(thinking_budgets && { thinkingBudgets: thinking_budgets }), ...(transport && { transport }),
+		};
+	}
 }

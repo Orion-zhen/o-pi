@@ -1,3 +1,4 @@
+import { parseModuleObject } from "../../../shared/config/module-jsonc.ts";
 import { useId, useState } from "react";
 import { queueModes, type GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { Query } from "../../../shared/protocol/queries.ts";
@@ -14,8 +15,8 @@ import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 
 function configError(content: string): string {
 	try {
-		const value: unknown = JSON.parse(content);
-		return typeof value === "object" && value !== null && !Array.isArray(value) ? "" : "设置必须是 JSON 对象。";
+		parseModuleObject(content);
+		return "";
 	} catch (error) { return error instanceof Error ? error.message : String(error); }
 }
 
@@ -65,19 +66,19 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 			setError(error instanceof Error ? error.message : String(error));
 		}
 	};
-	const toggles = (items: readonly (readonly ["compaction" | "retry" | "autoResize" | "blockImages", string])[]) =>
+	const toggles = (items: readonly (readonly ["compaction" | "autoResize" | "blockImages", string])[]) =>
 		items.map(([key, label]) => <SettingsRow key={key} label={label} htmlFor={`${controlId}-${key}`}>
 			<Switch id={`${controlId}-${key}`} aria-label={label} checked={settings[key]} disabled={blocked}
 				onCheckedChange={(checked) => change({ ...settings, [key]: checked })} />
 		</SettingsRow>);
 	return <div className="settings-module">
-		{editor.kind === "file" && editor.view === "source" ? <SettingsSection title="会话行为" source actions={<SettingsSourceButton file="settings.json" source disabled={disabled || saving || !!sourceError}
+		{editor.kind === "file" && editor.view === "source" ? <SettingsSection title="会话行为" source actions={<SettingsSourceButton file="session.jsonc" source disabled={disabled || saving || !!sourceError}
 			onClick={() => setEditor(sourceDirty ? { ...editor, view: "form" } : { kind: "form" })} />}>
-			<SourceEditor file="settings.json" label="设置 JSON" value={editor.content} disabled={disabled || saving}
+			<SourceEditor file="session.jsonc" label="设置 JSONC" value={editor.content} disabled={disabled || saving}
 				onChange={(content) => { setEditor({ ...editor, content }); setError(""); }} />
 			<Feedback message={sourceError} tone="error" />
 		</SettingsSection> : <>
-			<SettingsSection title="消息队列" actions={<SettingsSourceButton file="settings.json" disabled={loading || disabled || saving || formDirty} onClick={() => void openConfig()} />}>
+			<SettingsSection title="消息队列" actions={<SettingsSourceButton file="session.jsonc" disabled={loading || disabled || saving || formDirty} onClick={() => void openConfig()} />}>
 				<div className="settings-fields">{([["steering", "运行中消息"], ["followUp", "后续消息"]] as const).map(([key, label]) => <SettingsRow key={key} label={label} layout="choice">
 					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label={label} value={settings[key]} disabled={blocked}
 						onValueChange={(value) => change({ ...settings, [key]: value as typeof queueModes[number] })}>
@@ -94,7 +95,6 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 						<SettingsNumber label={label} value={settings[key]} min={0} max={Number.MAX_SAFE_INTEGER} step={1} unit="token" disabled={blocked}
 							change={(value) => change({ ...settings, [key]: value })} />
 					</SettingsRow>)}
-				{toggles([["retry", "自动重试"]])}
 				<SettingsRow label="缓存保温" layout="choice">
 					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label="缓存保温" value={settings.cacheWarming} disabled={blocked}
 						onValueChange={(value) => change({ ...settings, cacheWarming: value as GuiSnapshot["settings"]["cacheWarming"] })}>

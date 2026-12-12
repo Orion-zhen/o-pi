@@ -18,7 +18,7 @@ test.beforeEach(async ({ workspace: { home, agentDir } }) => {
 	port = address.port;
 	await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
 	await cp(path.resolve("dist/desktop/app"), path.join(home, "desktop-app"), { recursive: true });
-	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktopWeb: { host: "127.0.0.1", port } }));
+	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktop_web: { host: "127.0.0.1", port } }));
 
 });
 test.afterEach(async () => { await stopDesktop(); });
@@ -53,7 +53,7 @@ test("默认不监听，在设置中开启后必须重启，关闭后也在重�
 	await desktop.getByRole("button", { name: "保存", exact: true }).click();
 	await expect.poll(() => desktop.evaluate(async () => {
 		const document = await window.opi?.query({ query: "guiConfig" }, null);
-		return document?.state === "ready" && document.value.desktopWeb.enabled;
+		return document?.state === "ready" && document.value.desktop_web.enabled;
 	})).toBe(true);
 	await expect(desktop.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
 	await desktop.getByRole("button", { name: "关闭面板", exact: true }).click();
@@ -72,7 +72,7 @@ test("默认不监听，在设置中开启后必须重启，关闭后也在重�
 	await restarted.getByRole("button", { name: "保存", exact: true }).click();
 	await expect.poll(() => restarted.evaluate(async () => {
 		const document = await window.opi?.query({ query: "guiConfig" }, null);
-		return document?.state === "ready" && document.value.desktopWeb.enabled;
+		return document?.state === "ready" && document.value.desktop_web.enabled;
 	})).toBe(false);
 	await expect(restarted.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
 	await restarted.getByRole("button", { name: "关闭面板", exact: true }).click();
@@ -87,7 +87,7 @@ test("端口被占用时报告启动失败，桌面会话仍可执行", async ({
 	const listener = createServer();
 	await new Promise<void>((resolve) => listener.listen(port, "127.0.0.1", resolve));
 	try {
-		await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktopWeb: { enabled: true, host: "127.0.0.1", port } }));
+		await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktop_web: { enabled: true, host: "127.0.0.1", port } }));
 		// 仅替换原生弹窗输出，仍由正式主进程接收后端的监听失败事件。
 		const entry = path.join(home, "desktop-app", "capture-warning.mjs");
 		await writeFile(entry, `
@@ -109,7 +109,7 @@ test("端口被占用时报告启动失败，桌面会话仍可执行", async ({
 });
 
 test("双端共享运行输出和审批，浏览器刷新不停止任务，退出 Desktop 关闭服务", async ({ workspace: { home, env, agentDir }, page: remote }) => {
-	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktopWeb: { enabled: true, host: "127.0.0.1", port } }));
+	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktop_web: { enabled: true, host: "127.0.0.1", port } }));
 	const desktop = await startDesktop(home, env);
 	await expect.poll(health).toBe(200);
 	await remote.goto(url());

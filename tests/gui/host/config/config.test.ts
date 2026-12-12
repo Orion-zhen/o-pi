@@ -21,31 +21,31 @@ afterEach(async () => { await host.host.dispose(); });
 it("未选择工作区也能读取默认值、保存 GUI 设置并广播，不创建会话", async () => {
 	const initial = await host.query({ query: "guiConfig" }, null);
 	expect(initial).toMatchObject({ path: file, content: "", state: "ready", value: {
-		theme: "system", themeColor: "#007AFF", fontSizes: { ui: 14, chat: 16, code: 14 }, sendShortcut: "mod-enter", preventSleepWhileRunning: false, sessionCache: { idleLimit: 3, idleMs: 60_000 },
+		theme: "system", theme_color: "#007AFF", font_sizes: { ui: 14, chat: 16, code: 14 }, send_shortcut: "mod-enter", prevent_sleep_while_running: false, session_cache: { idle_limit: 3, idle_seconds: 60 },
 	} });
 	const events: GuiHostEvent[] = [];
 	host.subscribe((event) => events.push(event));
 	expect(events).toEqual([]);
 	host.replay((event) => events.push(event));
-	const content = '{\n // 自定义主题\n "theme": "dark",\n "themeColor": "#AF52DE",\n "fontSizes": {"chat": 20},\n "preventSleepWhileRunning": true,\n}\n';
+	const content = '{\n // 自定义主题\n "theme": "dark",\n "theme_color": "#AF52DE",\n "font_sizes": {"chat": 20},\n "prevent_sleep_while_running": true,\n}\n';
 	await host.dispatch({ action: "saveGuiConfig", original: "", content }, null);
 	expect(await readFile(file, "utf8")).toBe(content);
 	expect(events.filter((event) => event.type === "guiConfig").at(-1)).toMatchObject({ value: {
-		state: "ready", value: { theme: "dark", themeColor: "#AF52DE", fontSizes: { ui: 14, chat: 20, code: 14 }, preventSleepWhileRunning: true, openFileLinksExternally: false },
+		state: "ready", value: { theme: "dark", theme_color: "#AF52DE", font_sizes: { ui: 14, chat: 20, code: 14 }, prevent_sleep_while_running: true, open_file_links_externally: false },
 	} });
 	expect(events.filter((event) => event.type === "snapshot").map((event) => event.value)).toEqual([null]);
 });
 
 it("材质参数按区域深度合并，保留零值与其它区域默认值", async () => {
 	const initial = await host.query({ query: "guiConfig" }, null);
-	const materials = { desktop: false, canvas: { opacity: 82, darkOpacity: 97, saturation: 95 }, sidebar: { opacity: 0, darkOpacity: 0, blur: 64 }, floating: { saturation: 200 }, overlay: { blur: 0 } };
+	const materials = { desktop: false, canvas: { opacity: 82, dark_opacity: 97, saturation: 95 }, sidebar: { opacity: 0, dark_opacity: 0, blur: 64 }, floating: { saturation: 200 }, overlay: { blur: 0 } };
 	const content = JSON.stringify({ materials });
 	await host.dispatch({ action: "saveGuiConfig", original: "", content }, null);
 	expect(await readFile(file, "utf8")).toBe(content);
 	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { materials: {
 		...initial.defaults.materials, desktop: false,
-		canvas: { ...initial.defaults.materials.canvas, opacity: 82, darkOpacity: 97, saturation: 95 },
-		sidebar: { ...initial.defaults.materials.sidebar, opacity: 0, darkOpacity: 0, blur: 64 },
+		canvas: { ...initial.defaults.materials.canvas, opacity: 82, dark_opacity: 97, saturation: 95 },
+		sidebar: { ...initial.defaults.materials.sidebar, opacity: 0, dark_opacity: 0, blur: 64 },
 		floating: { ...initial.defaults.materials.floating, saturation: 200 },
 		overlay: { ...initial.defaults.materials.overlay, blur: 0 },
 	} } });
@@ -66,23 +66,23 @@ it("字体链按用户顺序保存，未覆盖组继承默认值，空数组覆�
 });
 
 it.each([
-	[{ idleLimit: 0 }, { idleLimit: 0, idleMs: 60_000 }],
-	[{ idleMs: 30_000 }, { idleLimit: 3, idleMs: 30_000 }],
-])("修改会话回收策略时，未覆盖字段继承默认值: %j", async (sessionCache, expected) => {
-	const content = JSON.stringify({ sessionCache });
+	[{ idle_limit: 0 }, { idle_limit: 0, idle_seconds: 60 }],
+	[{ idle_seconds: 30 }, { idle_limit: 3, idle_seconds: 30 }],
+])("修改会话回收策略时，未覆盖字段继承默认值: %j", async (session_cache, expected) => {
+	const content = JSON.stringify({ session_cache });
 	await host.dispatch({ action: "saveGuiConfig", original: "", content }, null);
 	expect(await readFile(file, "utf8")).toBe(content);
-	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { sessionCache: expected } });
+	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { session_cache: expected } });
 });
 
 it.each([
 	[{ host: "0.0.0.0", port: 0 }, { enabled: false, host: "0.0.0.0", port: 0 }],
 	[{ host: "::1", port: 19199 }, { enabled: false, host: "::1", port: 19199 }],
-])("桌面 Web 访问可以指定监听地址并使用自动或固定端口: %j", async (desktopWeb, expected) => {
-	const content = JSON.stringify({ desktopWeb });
+])("桌面 Web 访问可以指定监听地址并使用自动或固定端口: %j", async (desktop_web, expected) => {
+	const content = JSON.stringify({ desktop_web });
 	await host.dispatch({ action: "saveGuiConfig", original: "", content }, null);
 	expect(await readFile(file, "utf8")).toBe(content);
-	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { desktopWeb: expected } });
+	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { desktop_web: expected } });
 });
 
 it("外部变更后重新读取生效，旧编辑内容不能覆盖新文件", async () => {

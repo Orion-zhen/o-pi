@@ -21,6 +21,17 @@ Web 同浏览器标签页共享投递标识，每个事件选择一个标签页�
 
 通知内容可能显示在锁屏上。完成通知请求静音，审批采用系统声音设置，最终表现由平台决定。
 
+用户可在 `~/.pi/agent/configs/notices.jsonc` 中覆盖[默认偏好](../../../agent/defaults/notices.jsonc)。例如只保留审批提醒，关闭任务完成提醒和 MCP 自动提示。
+
+```jsonc
+{
+  "completed": { "enabled": false },
+  "mcp": false
+}
+```
+
+`approval` 和 `completed` 各自支持 `enabled` 和 `silent`。关闭提醒不影响审批流程。`resources`、`models`、`mcp`、`telemetry` 控制会话内的自动提示。用户主动执行命令的反馈和运行错误仍会显示。修改后新建会话或执行 `/reload` 生效。
+
 设置 `OPI_NO_NOTIFICATIONS=1` 关闭全部通知出口。系统权限、勿扰模式和平台应用身份继续生效。
 
 ## 连接与生命周期

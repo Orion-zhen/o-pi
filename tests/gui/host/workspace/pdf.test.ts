@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadImage } from "@napi-rs/canvas";
@@ -28,10 +29,11 @@ it("read PDF 经 GUI 宿主将按模型限制缩放的页面图片发送给模�
 	model = await startModelServer((request) => request.messages.some((message) => message.role === "tool")
 		? { text: "PDF 验证完成" }
 		: { tool: "read", args: { path: "document.pdf", pages: "1" } });
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "pdf-test", defaultModel: "test",
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "pdf-test", default_model: "test", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 	await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "pdf-test": {

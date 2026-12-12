@@ -52,7 +52,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	return {
 		catalog, commands, context, assignedTools: child ? host.tools : undefined, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),
 		async start(event: SessionStartEvent) {
-			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => host.ui.notify(message, "warning") });
+			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => { if (settingsManager.notices.telemetry) host.ui.notify(message, "warning"); } });
 			await files.start(event, context());
 		},
 		async beforeCall(event: ToolCallEvent, signal?: AbortSignal) {

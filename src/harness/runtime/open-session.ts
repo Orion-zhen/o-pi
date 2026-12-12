@@ -16,7 +16,6 @@ import { SessionModelConfig } from "../models/config/session-config.ts";
 import type { ModelsConfig } from "../models/config/schema.ts";
 import { selectSessionModel } from "../models/selection/session.ts";
 import type { SessionManager } from "../session/history/manager.ts";
-import { DEFAULT_TOOL_NAMES } from "../tools/defaults/selection.ts";
 
 import { ProjectTrust } from "../workspace/trust/project.ts";
 import { getAgentDir } from "../platform/storage/agent-paths.ts";
@@ -66,8 +65,8 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources);
 	const models = services.modelRuntime;
 	function resolveScopes() {
-		const defaults = settingsManager.getGlobalSettings().enabledModels ?? [];
-		const patterns = settingsManager.getEnabledModels() ?? [];
+		const defaults = settingsManager.model.global.enabled_models;
+		const patterns = settingsManager.getEnabledModels();
 		const available = models.getAvailableSnapshot();
 		const defaultScope = resolveModelScope(defaults, available);
 		const scope = patterns.length === defaults.length && patterns.every((pattern, index) => pattern === defaults[index])
@@ -80,8 +79,8 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	signal.throwIfAborted();
 
 	const { session, warning } = bindWorkspaceSession(services, sessionManager, selection, workspace, telemetry, modelConfig, options);
-	const diagnostics = [...services.diagnostics, ...favorites.diagnostics,
-		...(warning ? [{ type: "warning" as const, message: warning }] : []),
+	const diagnostics = [...services.diagnostics, ...(settingsManager.notices.models ? favorites.diagnostics : []),
+		...(warning && settingsManager.notices.models ? [{ type: "warning" as const, message: warning }] : []),
 	];
 	const systemPrompt = () => session.readSystemPrompt();
 	return { cwd, workspace, session, services, telemetry, systemPrompt, scope, defaultScope, resolveScopes, diagnostics, async reload(signal: AbortSignal) {
@@ -97,7 +96,7 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 			await session.bindings.close("quit");
 		} finally {
 			session.dispose();
-			await Promise.all([services.modelRuntime.settleCredentialWrites(), settingsManager.flush()]);
+			await services.modelRuntime.settleCredentialWrites();
 		}
 	} };
 }
@@ -108,23 +107,15 @@ function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManag
 	const { model, thinking, warning, context, hasThinking } = selection;
 	const performance = createAssistantPerformanceTracker();
 	const cache = new CacheWarmer(models.stream, manager, () => settings.getCacheWarmingMode());
-	const budgets = settings.getThinkingBudgets();
 	const agent = new Agent({
 		sessionId: manager.getSessionId(),
 		initialState: { ...(model && { model }), thinkingLevel: thinking, messages: context.messages },
 		convertToLlm: messages => convertToLlm(messages, { blockImages: settings.getBlockImages(), remote: !!options.remote }),
-		steeringMode: settings.getSteeringMode(), followUpMode: settings.getFollowUpMode(), transport: settings.getTransport(),
-		...(budgets && { thinkingBudgets: budgets }), maxRetryDelayMs: settings.getProviderRetrySettings().maxRetryDelayMs,
+		steeringMode: settings.getSteeringMode(), followUpMode: settings.getFollowUpMode(),
 		onPayload: payload => speedPayload(payload, agent.state.model.provider, manager.getBranch()) ?? payload,
 		streamFn(model, context, options) {
-			const retry = settings.getProviderRetrySettings();
-			const timeout = settings.getHttpIdleTimeoutMs();
-			const maxRetries = options?.maxRetries ?? retry.maxRetries;
-			const wsTimeout = options?.websocketConnectTimeoutMs ?? settings.getWebSocketConnectTimeoutMs();
 			const request: ModelsSimpleStreamOptions = {
-				...options, timeoutMs: options?.timeoutMs ?? retry.timeoutMs ?? (timeout === 0 ? 2147483647 : timeout),
-				...(wsTimeout !== undefined && { websocketConnectTimeoutMs: wsTimeout }),
-				...(maxRetries !== undefined && { maxRetries }), maxRetryDelayMs: options?.maxRetryDelayMs ?? retry.maxRetryDelayMs,
+				...settings.getModelRequestSettings(options),
 				identity: { userAgent: "detailed", version: PI_BASELINE_VERSION, attribution: PI_ATTRIBUTION },
 				transformHeaders: headers => { performance.startRequest(); return headers; },
 			};
@@ -136,7 +127,7 @@ function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManag
 	const session = new WorkspaceSession({
 		...services, agent, workspace, telemetry, modelConfig, sessionManager: manager, cacheWarmer: cache, performance,
 		host: options.host, signal: options.signal, mcp: { ...options.mcp, ui: options.host.ui },
-		initialActiveToolNames: settings.getDefaultTools() ?? DEFAULT_TOOL_NAMES, sessionStartEvent: options.event,
+		initialActiveToolNames: options.remote ? settings.toolPreset(workspace.site.platform, true).base : settings.getDefaultTools(), sessionStartEvent: options.event,
 	});
 	session.recovery.trackProjection(context);
 	return { session, warning };

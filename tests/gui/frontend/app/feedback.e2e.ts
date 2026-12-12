@@ -51,7 +51,7 @@ test("其他会话的 Toast 不抢焦点，关闭不跳转，点击主体打开�
 		if (value.navigationId !== undefined) channel.accept({ type: "navigationComplete", id: value.navigationId });
 		await route.fulfill({ json: null });
 	});
-	const approval = { kind: "approval", name: "修复登录", firstMessage: "", toolName: "write" } as const;
+	const approval = { silent: false, kind: "approval", name: "修复登录", firstMessage: "", toolName: "write" } as const;
 	try {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("继续当前任务");

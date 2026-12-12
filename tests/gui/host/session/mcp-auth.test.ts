@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -52,7 +53,11 @@ it("GUI 完成 MCP 回调登录，重开复用凭据，注销后不再发送令�
 		origin = `http://127.0.0.1:${addr.port}`;
 		await mkdir(path.join(agent, "configs"), { recursive: true });
 		for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(agent, "configs", `${config}.jsonc`), '{"enabled":false}');
-		await writeFile(path.join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: "test", defaultTools: [] }));
+		await writeConfigs(agent, {
+			resources: { default_project_trust: "never" },
+			model: { default_provider: "fixture", default_model: "test" },
+			tools: { default_tools: [] },
+		});
 		await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: model.url, models: [{ id: "test" }] } } }));
 		await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { fixture: { url: `${origin}/mcp`, oauth: { clientId: "fixture-client", authServerMetadataUrl: `${origin}/metadata` }, exposure: "direct" } } }));
 		let client = gui.createClient();

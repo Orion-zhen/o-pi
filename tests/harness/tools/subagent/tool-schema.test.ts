@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -19,7 +20,7 @@ it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不
 	try {
 		await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions",
 			apiKey: "fixture", baseUrl: server.url, models: [{ id: "test", reasoning: true }] } } }));
-		await writeFile(path.join(agent, "settings.json"), JSON.stringify({ defaultTools: ["subagent", "read"] }));
+		await writeConfigs(agent, { tools: { default_tools: ["subagent", "read"] } });
 		await writeFile(path.join(cwd, "AGENTS.md"), "project-rules");
 		await writeFile(path.join(cwd, ".pi/SYSTEM.md"), "project-role");
 		const script = path.resolve("tests/helpers/slow-mcp.mjs");

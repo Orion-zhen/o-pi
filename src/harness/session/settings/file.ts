@@ -1,97 +1,50 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { applyEdits, modify } from "jsonc-parser";
 import { lockSync } from "proper-lockfile";
-import type { AgentOptions } from "@earendil-works/pi-agent-core";
-import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { CacheWarmingMode } from "../../models/requests/cache-warming-mode.ts";
 import { isRecord } from "../../platform/record.ts";
-import { mergeConfigValues } from "../../workspace/config/values.ts";
-import { isToolModifier } from "../../tools/defaults/selection.ts";
+import { writeConfigFileSync } from "../../workspace/config/file.ts";
+import { isNotFound, parseConfigOverlay, userAgentConfigPath, type ConfigDefinition } from "../../workspace/config/loader.ts";
+import { equalConfigValues } from "../../workspace/config/values.ts";
 
-type CompactionTokens = {
-	reserveTokens?: number;
-	keepRecentTokens?: number;
-};
-
-/** 只声明会话读取的字段。保存时合并原文档，保留其余设置。 */
-export interface SessionConfigData {
-	defaultProjectTrust?: "always" | "never" | "ask";
-	defaultProvider?: string;
-	defaultModel?: string;
-	defaultThinkingLevel?: ModelThinkingLevel;
-	enabledModels?: string[];
-	thinkingBudgets?: AgentOptions["thinkingBudgets"];
-	transport?: AgentOptions["transport"];
-	steeringMode?: AgentOptions["steeringMode"];
-	followUpMode?: AgentOptions["followUpMode"];
-	compaction?: CompactionTokens & { enabled?: boolean; modelOverrides?: Record<string, CompactionTokens> };
-	branchSummary?: { reserveTokens?: number };
-	retry?: {
-		enabled?: boolean;
-		maxRetries?: number;
-		baseDelayMs?: number;
-		maxAgentDelayMs?: number;
-		provider?: { timeoutMs?: number; maxRetries?: number; maxRetryDelayMs?: number };
-	};
-	httpIdleTimeoutMs?: number | string;
-	websocketConnectTimeoutMs?: number | string;
-	cacheWarming?: CacheWarmingMode;
-	defaultTools?: string[];
-	codemode?: { inlineBudget?: number };
-	extensions?: string[];
-	skills?: string[];
-	enableSkillCommands?: boolean;
-	prompts?: string[];
-	images?: { autoResize?: boolean; blockImages?: boolean };
-	shellPath?: string;
-	shellCommandPrefix?: string;
-	deviceId?: string;
+export function readText(path: string) {
+	try { return readFileSync(path, "utf8"); }
+	catch (error) { if (!isNotFound(error)) throw error; }
 }
 
-function lock(file: string) {
+export function locked<T>(path: string, action: () => T) {
+	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	for (let attempt = 1; ; attempt++) {
-		try { return lockSync(file, { realpath: false }); }
+		let release;
+		try { release = lockSync(path, { realpath: false }); }
 		catch (error) {
 			if (attempt >= 10 || !isRecord(error) || error.code !== "ELOCKED") throw error;
 			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+			continue;
 		}
+		try { return action(); } finally { release(); }
 	}
 }
 
-function parse(file: string): SessionConfigData {
-	const content = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-	if (!content) return {};
-	const value: unknown = JSON.parse(content);
-	if (!isRecord(value)) throw new Error(`${file}: settings.json must be an object.`);
-	if ("queueMode" in value && !("steeringMode" in value)) { value.steeringMode = value.queueMode; delete value.queueMode; }
-	if (!("transport" in value) && typeof value.websockets === "boolean") { value.transport = value.websockets ? "websocket" : "sse"; delete value.websockets; }
-	if (isRecord(value.skills)) {
-		if (value.skills.enableSkillCommands !== undefined && value.enableSkillCommands === undefined) value.enableSkillCommands = value.skills.enableSkillCommands;
-		if (Array.isArray(value.skills.customDirectories) && value.skills.customDirectories.length) value.skills = value.skills.customDirectories;
-		else delete value.skills;
-	}
-	if (isRecord(value.retry)) {
-		const provider = isRecord(value.retry.provider) ? value.retry.provider : {};
-		if (typeof value.retry.maxDelayMs === "number" && provider.maxRetryDelayMs == null) value.retry.provider = { ...provider, maxRetryDelayMs: value.retry.maxDelayMs };
-		delete value.retry.maxDelayMs;
-	}
-	return value;
-}
+export type ConfigEdit = [path: string[], value: unknown];
 
-/** 不为只读访问创建文件。写入时在同一把锁内重读，只合并此次修改的字段。 */
-export function readSettings(file: string, update?: (current: SessionConfigData) => void): SessionConfigData {
-	if (update) mkdirSync(dirname(file), { recursive: true });
-	else if (!existsSync(file)) return {};
-	const release = lock(file);
-	try {
-		const current = existsSync(file) ? parse(file) : {};
-		if (update) { update(current); writeFileSync(file, JSON.stringify(current, null, 2), "utf8"); }
-		return current;
-	} finally { release(); }
-}
-
-export function mergeSettings(user: SessionConfigData, project: SessionConfigData) {
-	const result = mergeConfigValues(user, project) as SessionConfigData;
-	if (Array.isArray(user.defaultTools) && Array.isArray(project.defaultTools) && project.defaultTools.every(isToolModifier)) result.defaultTools = [...user.defaultTools, ...project.defaultTools];
-	return result;
+/** 锁内重读，只修改指定字段。恢复出厂值时移除覆盖，保留其余字段与注释。 */
+export function editUserConfig(definition: ConfigDefinition, defaults: object, changes: (current: Record<string, unknown>) => ConfigEdit[]) {
+	const file = userAgentConfigPath(definition);
+	return locked(file, () => {
+		const original = readText(file) ?? "{}\n";
+		const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+		let text = original.slice(bom.length);
+		const parse = () => parseConfigOverlay(definition, "user", file, text);
+		const current = parse();
+		for (const [path, value] of changes(current)) {
+			const at = (data: object) => path.reduce<unknown>((node, key) => isRecord(node) ? node[key] : undefined, data);
+			const override = equalConfigValues(value, at(defaults)) ? undefined : value;
+			if (equalConfigValues(override, at(current))) continue;
+			text = applyEdits(text, modify(text, path, override, { formattingOptions: { insertSpaces: false, tabSize: 4 } }));
+		}
+		const result = parse();
+		if (bom + text !== original) writeConfigFileSync(file, bom + text);
+		return result;
+	});
 }

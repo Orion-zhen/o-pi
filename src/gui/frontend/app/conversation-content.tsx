@@ -46,7 +46,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 	const snapshot = session.state === "ready" ? session.snapshot : null;
 	const { cwd, openFile, setError } = navigation;
 	const preferences = config.document;
-	const openFileLinksExternally = preferences?.state === "ready" && preferences.value.openFileLinksExternally;
+	const openFileLinksExternally = preferences?.state === "ready" && preferences.value.open_file_links_externally;
 	const fileLinks = useMemo(() => ({ cwd, openFile: (path: string) => {
 		if (openFileLinksExternally && window.opi && !isRemoteLocation(cwd)) {
 			void window.opi.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));

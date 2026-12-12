@@ -74,9 +74,9 @@ export function autoTitleTests(context: () => {
 			await writeFile(path.join(other, ".pi", "SYSTEM.md"), "project instructions");
 			await writeFile(path.join(directory, "project.ts"),
 				`import { writeFileSync } from 'node:fs'; export default function () { writeFileSync(${JSON.stringify(marker)}, 'executed'); }`);
-			const settingsFile = path.join(agentDir, "settings.json");
+			const settingsFile = path.join(agentDir, "configs/resources.jsonc");
 			const settings = JSON.parse(await readFile(settingsFile, "utf8")) as Record<string, unknown>;
-			await writeFile(settingsFile, JSON.stringify({ ...settings, defaultProjectTrust: "ask" }));
+			await writeFile(settingsFile, JSON.stringify({ ...settings, default_project_trust: "ask" }));
 			const answer = vi.fn(() => ({ text: "确认后的标题" }));
 			setReply(answer);
 			let visibleDialogs: GuiDialog[] = [];

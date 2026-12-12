@@ -12,7 +12,7 @@ export class ScriptDirectory {
 	private listed: Set<string> | undefined;
 	private hidden = new Set<string>();
 
-	section(tools: ToolInfo[], active: ReadonlySet<string>, budget: number | undefined, record: boolean) {
+	section(tools: ToolInfo[], active: ReadonlySet<string>, budget: number, record: boolean) {
 		const direct = new Set(tools.filter(t => t.exposure === "direct" && active.has(t.name)).map(t => t.name));
 		if (record) this.listed = direct;
 		if (!active.has("codemode")) return;
@@ -20,7 +20,7 @@ export class ScriptDirectory {
 		const namespaces = new Map(listed.flatMap(t => t.namespace ? [[t.namespace.name, t.namespace] as const] : []));
 		return codemodeSection({ namespaces: [...namespaces.values()], tools: listed.filter(t => t.exposure !== "deferred").map(t => {
 			return { ...toCodemodeDeclaration(t, t.promptGuidelines), ...(t.namespace && { namespace: t.namespace.name }) };
-		}) }, budget !== undefined && Number.isFinite(budget) && budget >= 0 ? budget : 0, direct);
+		}) }, budget, direct);
 	}
 
 	prepare(active: ReadonlySet<string>, getExposure: (name: string) => ToolExposure) {
@@ -39,7 +39,7 @@ export class ScriptDirectory {
 
 export function scriptTool(context: (id: string) => ScriptContext) {
 	return {
-		name: "codemode", label: "codemode", parameters, defaultActive: false, exposure: "model-only" as const,
+		name: "codemode", label: "codemode", parameters, exposure: "model-only" as const,
 		description: `${CODEMODE_DESCRIPTION}\n\`models\`: classifiers and image generation. Script reference: ${CODEMODE_DOCS_PATH}`,
 		promptGuidelines: ["Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls."],
 		reachesTools({ code }: Record<string, unknown>): "all" | string[] {

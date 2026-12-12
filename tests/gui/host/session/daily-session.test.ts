@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -30,11 +31,12 @@ beforeEach(async () => {
 	await mkdir(cwd);
 	await mkdir(join(agent, "configs"), { recursive: true });
 	for (const name of ["auto-title", "discord-presence"]) await writeFile(join(agent, "configs", name + ".jsonc"), '{"enabled":false}');
-	await writeFile(join(agent, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: provider, defaultModel: "basic", defaultThinkingLevel: "off",
-		enabledModels: ["daily/*"], defaultTools: ["read"], extensions: ["-builtin:tool-search"], retry: { enabled: false },
-		compaction: { enabled: false, keepRecentTokens: 6 },
-	}));
+	await writeConfigs(agent, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: provider, default_model: "basic", default_thinking_level: "off", enabled_models: ["daily/*"], retry: { enabled: false } },
+		tools: { default_tools: ["read"], extensions: ["-builtin:tool-search"] },
+		session: { compaction: { enabled: false, keep_recent_tokens: 6 } },
+	});
 	server = await startModelServer(request => {
 		const last = request.messages.at(-1);
 		if (last?.role === "user" && JSON.stringify(last.content).includes("RETRY_QUESTION")) {
@@ -62,9 +64,10 @@ async function start(file?: string) {
 }
 
 it("重载更新技能补全和冲突来源，隐藏命令仍可手动加载", async () => {
-	const settings = join(agent, "settings.json");
+	const settings = join(agent, "configs/resources.jsonc");
 	const global = JSON.parse(await readFile(settings, "utf8"));
-	await writeFile(settings, JSON.stringify({ ...global, defaultProjectTrust: "always", defaultTools: ["skill"], enableSkillCommands: false }));
+	await writeFile(settings, JSON.stringify({ ...global, default_project_trust: "always", enable_skill_commands: false }));
+	await writeConfigs(agent, { tools: { default_tools: ["skill"] } });
 	const project = join(cwd, ".pi");
 	for (const [dir, description] of [[agent, "PERSONAL"], [project, "PROJECT"]] as const) {
 		await mkdir(join(dir, "skills", "demo"), { recursive: true });
@@ -83,10 +86,16 @@ it("重载更新技能补全和冲突来源，隐藏命令仍可手动加载", a
 	expect(readSnapshot(client).messages.at(-1)).toMatchObject({ role: "custom", view: "skill", content: expect.stringContaining("PROJECT BODY") });
 	await dispatchCurrent(client, prompt("检查"));
 	expect(JSON.stringify(server.requests.at(-1)?.messages)).toContain("demo: PROJECT");
-	await writeFile(join(project, "settings.json"), '{"enableSkillCommands":true}');
+	await writeConfigs(project, { resources: { enable_skill_commands: true } });
 	await dispatchCurrent(client, { action: "reload" });
 	expect(commands()).toContainEqual({ name: "skill:demo", description: "PROJECT", origin: `项目 · ${active}` });
 	expect(notices().filter(text => text.includes("同名冲突"))).toHaveLength(1);
+	await writeConfigs(agent, { notices: { resources: false } });
+	await dispatchCurrent(client, { action: "reload" });
+	expect(notices().join("")).not.toContain("同名冲突");
+	await dispatchCurrent(client, prompt("/skill"));
+	expect(notices().join("")).toContain("Disclosed skills:");
+	await writeConfigs(agent, { notices: {} });
 	await rm(active);
 	await dispatchCurrent(client, { action: "reload" });
 	expect(notices().join("")).not.toContain("同名冲突");
@@ -228,7 +237,7 @@ it("分支摘要引用原叶，HTML 保留兄弟分支，JSONL 仅含当前分�
 	expect(tree.leafId).toBe(manager.getLeafId());
 	expect(tree.entries).toEqual(manager.getEntries());
 	expect(tree.appearance).toMatchObject({ theme: "system" });
-	expect(tree.appearance).not.toHaveProperty("desktopWeb");
+	expect(tree.appearance).not.toHaveProperty("desktop_web");
 });
 
 it("关闭宿主时结束凭据输入，不写入未完成的登录", async () => {
@@ -256,8 +265,10 @@ it.each([
 	{ defaultModel: "b", favorites: ["daily/a"] },
 	{ defaultModel: "missing", favorites: ["daily/b", "daily/a"] },
 ])("默认模型 $defaultModel 优先，失效时按常用顺序回退，切回模型恢复分支偏好", async ({ defaultModel, favorites }) => {
-	await writeFile(join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: provider,
-		defaultModel, enabledModels: favorites, defaultThinkingLevel: "low" }));
+	await writeConfigs(agent, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: provider, default_model: defaultModel, enabled_models: favorites, default_thinking_level: "low" },
+	});
 	await writeFile(join(agent, "models.json"), JSON.stringify({ providers: {
 		daily: { baseUrl: server.url, apiKey: "test", api: "openai-completions", models: [
 			{ id: "a", reasoning: true }, { id: "b", reasoning: true, defaultThinkingLevel: "high" },
@@ -288,8 +299,10 @@ function clearProviderCredentials() {
 it("首次登录选中可用模型并刷新通配符，保留原全局默认", async () => {
 	clearProviderCredentials();
 	await rm(join(agent, "models.json"));
-	await writeFile(join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: provider,
-		defaultModel: "missing", enabledModels: ["openai/*"] }));
+	await writeConfigs(agent, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: provider, default_model: "missing", enabled_models: ["openai/*"] },
+	});
 	const client = await start();
 	expect(readSnapshot(client).model).toBeNull();
 	await loginOpenAI(client);
@@ -315,9 +328,12 @@ it("登录仅联网刷新目标服务，目录失败仍可用静态模型且不�
 it.each([false, true])("共享目录刷新并更新项目通配符，保留临时选择 %s", async edited => {
 	clearProviderCredentials();
 	vi.stubEnv("OPENAI_API_KEY", "fixture");
-	await writeFile(join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: "always", defaultProvider: provider, defaultModel: "basic" }));
+	await writeConfigs(agent, {
+		resources: { default_project_trust: "always" },
+		model: { default_provider: provider, default_model: "basic" },
+	});
 	await mkdir(join(cwd, ".pi"));
-	await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ enabledModels: ["openai/*"] }));
+	await writeConfigs(join(cwd, ".pi"), { model: { enabled_models: ["openai/*"] } });
 	const client = await start();
 	vi.stubEnv("PI_OFFLINE", undefined);
 	const response = deferred<Response>();
@@ -337,10 +353,10 @@ it.each([false, true])("共享目录刷新并更新项目通配符，保留临�
 	expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-async function startRetry(baseDelayMs: number, prepareSummary = false) {
-	const file = join(agent, "settings.json");
+async function startRetry(baseDelaySeconds: number, prepareSummary = false) {
+	const file = join(agent, "configs/model.jsonc");
 	const settings = JSON.parse(await readFile(file, "utf8"));
-	settings.retry = { enabled: true, maxRetries: 1, baseDelayMs, provider: { maxRetries: 0 } };
+	settings.retry = { enabled: true, max_retries: 1, base_delay_seconds: baseDelaySeconds, provider: { max_retries: 0 } };
 	await writeFile(file, JSON.stringify(settings));
 	const client = await start();
 	const session = client.selected?.execution?.runtime.session;
@@ -354,7 +370,7 @@ async function startRetry(baseDelayMs: number, prepareSummary = false) {
 }
 
 it.each([false, true])("分支总结追加或替换要求，重试成功后清除进度，替换=%s", async replaceInstructions => {
-	const { client, session } = await startRetry(30, true);
+	const { client, session } = await startRetry(0.03, true);
 	const target = session.sessionManager.getBranch().find(e => e.type === "message" && e.message.role === "assistant");
 	if (!target) throw new Error("缺少分支");
 	const states: unknown[] = [];
@@ -374,7 +390,7 @@ it.each([false, true])("分支总结追加或替换要求，重试成功后清�
 });
 
 it("分支总结退避时可重连和取消，保留原分支", async () => {
-	const { client, session } = await startRetry(30_000, true);
+	const { client, session } = await startRetry(30, true);
 	const old = session.sessionManager.getLeafId();
 	const target = session.sessionManager.getBranch().find(e => e.type === "message" && e.message.role === "assistant");
 	if (!target) throw new Error("缺少分支");
@@ -390,7 +406,7 @@ it("分支总结退避时可重连和取消，保留原分支", async () => {
 });
 
 it("手动压缩耗尽重试次数后清理状态，允许再次压缩", async () => {
-	const { client } = await startRetry(10, true);
+	const { client } = await startRetry(0.01, true);
 	vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ error: { message: "overloaded" } }, { status: 503 }));
 	const states: unknown[] = [];
 	client.subscribe(event => { if (event.type === "snapshot" && event.value) states.push(event.value.compacting); });
@@ -403,7 +419,7 @@ it("手动压缩耗尽重试次数后清理状态，允许再次压缩", async (
 
 it("服务过载时重试，读取文件后才结束，保留失败记录且不重复发送原问题", async () => {
 	await writeFile(join(cwd, "retry.txt"), "RETRY_TOOL_RESULT");
-	const { client, session } = await startRetry(5);
+	const { client, session } = await startRetry(0.005);
 	const events: string[] = [];
 	session.subscribe(event => { events.push(event.type); });
 	await dispatchCurrent(client, prompt("RETRY_QUESTION"));
@@ -422,7 +438,7 @@ it("服务过载时重试，读取文件后才结束，保留失败记录且不�
 });
 
 it("在退避开始时停止会话，后续提问不再重发失败的请求", async () => {
-	const { client, session } = await startRetry(30_000);
+	const { client, session } = await startRetry(30);
 	const results: boolean[] = [];
 	session.subscribe(event => {
 		if (event.type === "auto_retry_end") results.push(event.success);

@@ -8,13 +8,15 @@
 
 ## 全局字段
 
+所有时间均以秒为单位，支持小数。
+
 | 字段 | 默认值 | 范围或含义 |
 | --- | --- | --- |
 | `enabled` | true | 总开关 |
 | `exclude_paths` | `["~"]` | 工作区根目录与其中一个路径完全相同时关闭增强。相对路径从工作区根目录解析，`~` 指工作区所在机器的用户主目录 |
-| `startup_timeout_ms` | 8000 | 100–60000，初始化超时 |
-| `request_timeout_ms` | 5000 | 100–60000，单次请求超时 |
-| `idle_timeout_ms` | 300000 | 1000–3600000，空闲关闭时间 |
+| `startup_timeout_seconds` | 8 | 0.1–60，初始化超时 |
+| `request_timeout_seconds` | 5 | 0.1–60，单次请求超时 |
+| `idle_timeout_seconds` | 300 | 1–3600，空闲关闭时间 |
 | `max_open_documents` | 128 | 1–1024，文档状态缓存上限 |
 | `servers` | 见默认文件 | 最多 50 个服务器 |
 
@@ -23,8 +25,8 @@
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
 | `enabled` | true | 修改后诊断 |
-| `max_wait_ms` | 3000 | 拉取或等待诊断的上限 |
-| `settle_ms` | 150 | 发布式诊断的稳定等待时间 |
+| `max_wait_seconds` | 3 | 拉取或等待诊断的上限 |
+| `settle_seconds` | 0.15 | 发布式诊断的稳定等待时间 |
 | `max_related_locations` | 3 | 每条诊断附加位置上限 |
 | `min_severity` | `warning` | 最低严重程度 |
 

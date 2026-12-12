@@ -22,7 +22,7 @@ Web 服务免登录，连接者可以操作后端电脑的文件和进程。推�
 
 ```json
 {
-  "desktopWeb": {
+  "desktop_web": {
     "enabled": true,
     "host": "127.0.0.1",
     "port": 19198

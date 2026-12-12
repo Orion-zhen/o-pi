@@ -35,7 +35,7 @@ export class WorkspaceMcpRuntime {
 		this.tools = tools;
 		tools.restore(sessionManager);
 		this.current = connectSessionMcp(this.workspace, config, loadout, {
-			cwd, selection: tools, ui: this.presentation.ui,
+			cwd, selection: tools, ui: this.presentation.ui, notices: settingsManager.notices.mcp,
 			changed,
 			providerToken: provider => modelRuntime.getApiKeyForProvider(provider),
 		}, this.presentation.openUrl);

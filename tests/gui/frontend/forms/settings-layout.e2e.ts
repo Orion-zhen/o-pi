@@ -84,7 +84,7 @@ test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async
 	await save.click();
 	await expect(panel.locator(".settings-actions").getByRole("status")).toHaveAccessibleName("已保存");
 	await expect(save).toBeDisabled();
-	expect(parse(await readFile(file, "utf8"))).toMatchObject({ desktopWeb: { enabled: true } });
+	expect(parse(await readFile(file, "utf8"))).toMatchObject({ desktop_web: { enabled: true } });
 
 	await page.reload();
 	await open(page);
@@ -125,7 +125,7 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	await save.click();
 	await expect(settings.getByRole("status", { name: "已保存", exact: true })).toBeVisible();
 	await expect(save).toBeDisabled();
-	expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toMatchObject({ theme: "dark", sendShortcut: "enter", materials: { canvas: { opacity: 82, blur: 28 } } });
+	expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toMatchObject({ theme: "dark", send_shortcut: "enter", materials: { canvas: { opacity: 82, blur: 28 } } });
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	await expect(page.locator(".conversation-canvas")).toHaveCSS("backdrop-filter", /blur\(28px\)/);

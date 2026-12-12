@@ -77,7 +77,7 @@ test.describe("页面材质", () => {
 	test("外部配置刷新不覆盖材质草稿，放弃后采用最新配置", async ({ gui: { page }, workspace: { agentDir } }) => {
 		await field(page, "左侧栏").fill("20");
 		const primary = await page.evaluate(() => document.documentElement.style.getPropertyValue("--primary"));
-		await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ themeColor: "#AF52DE", materials: { sidebar: { opacity: 65 } } }));
+		await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ theme_color: "#AF52DE", materials: { sidebar: { opacity: 65 } } }));
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 		await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--primary"))).not.toBe(primary);
 		await expect(field(page, "左侧栏")).toHaveValue("20");
@@ -92,7 +92,7 @@ test.describe("页面材质", () => {
 		await field(page, "左侧栏").fill("67");
 		await writeFile(file, '{"theme":"dark"}');
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-		await expect(field(page, "左侧栏")).toHaveValue(String(defaults.sidebar.darkOpacity));
+		await expect(field(page, "左侧栏")).toHaveValue(String(defaults.sidebar.dark_opacity));
 		await writeFile(file, '{"theme":"invalid"}');
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 		await expect(page.getByRole("alert", { includeHidden: true }).filter({ hasText: "GUI 配置无效" })).toBeAttached();
@@ -105,10 +105,10 @@ test.describe("页面材质", () => {
 		await selectSetting(page, "主题", "深色");
 		await expect(opacity).toHaveValue(String(defaults.sidebar.opacity));
 		await save(page);
-		await expect(opacity).toHaveValue(String(defaults.sidebar.darkOpacity));
+		await expect(opacity).toHaveValue(String(defaults.sidebar.dark_opacity));
 		await opacity.fill("91");
 		await save(page);
-		expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toEqual({ theme: "dark", materials: { sidebar: { darkOpacity: 91 } } });
+		expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toEqual({ theme: "dark", materials: { sidebar: { dark_opacity: 91 } } });
 		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(91));
 		await selectSetting(page, "主题", "跟随系统");
 		await save(page);
@@ -118,7 +118,7 @@ test.describe("页面材质", () => {
 		await expect(opacity).toHaveValue("91");
 		await field(page, "左侧栏", "模糊").fill("30");
 		await settings(page).getByRole("button", { name: "重置左侧栏材质", exact: true }).click();
-		await expect(opacity).toHaveValue(String(defaults.sidebar.darkOpacity));
+		await expect(opacity).toHaveValue(String(defaults.sidebar.dark_opacity));
 		await expect(field(page, "左侧栏", "模糊")).toHaveValue(String(defaults.sidebar.blur));
 		await page.emulateMedia({ colorScheme: "light" });
 		await expect(opacity).toHaveValue("67");

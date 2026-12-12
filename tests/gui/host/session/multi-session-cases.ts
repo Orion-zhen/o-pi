@@ -302,7 +302,7 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			const before = readSnapshot(host);
 			await dispatchCurrent(host, { action: "draft", text: "未发送的草稿" });
 			await host.dispatch({ action: "observe", visible: false }, null);
-			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"sessionCache":{"idleLimit":0,"idleMs":25}}' }, null);
+			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
 			await expect.poll(() => replayEvents(host).findLast(event => event.type === "snapshot")?.value).toBeNull();
 			await host.dispatch({ action: "observe", visible: true }, null);
 			expect(readSnapshot(host).sessionId).toBe(before.sessionId);
@@ -318,7 +318,7 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			await dispatchCurrent(host, prompt("最近处理的会话"));
 			const second = host.selected?.file;
 			await dispatchCurrent(host, { action: "new" });
-			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"sessionCache":{"idleLimit":1,"idleMs":25}}' }, null);
+			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"session_cache":{"idle_limit":1,"idle_seconds":0.025}}' }, null);
 			await expect.poll(async () => {
 				const storage = await host.query({ query: "storage" }, null);
 				const sessions = storage.groups.find(group => group.id === "sessions")?.entries;
@@ -329,7 +329,7 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 		it("空闲会话释放后仍保留会话授权，后台等待的审批仍能响应", async () => {
 			const { host, agentDir, cwd } = context();
 			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
-			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"sessionCache":{"idleLimit":0,"idleMs":25}}' }, null);
+			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
 			const id = readSnapshot(host).sessionId;
 			const task = dispatchCurrent(host, prompt("首次写入"));
 			try {

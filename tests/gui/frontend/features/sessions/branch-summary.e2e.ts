@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../../helpers/configs.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { deferredVoid, type DeferredVoid } from "../../../../helpers/async.ts";
@@ -13,9 +14,10 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 		await finish.promise;
 		return { text: "已验证的结论", usage: { prompt_tokens: 51, completion_tokens: 3, total_tokens: 54 } };
 	});
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "gui-test", defaultModel: "test",
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "gui-test", default_model: "test" },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
 		"gui-test": { api: "openai-completions", baseUrl: model.url, apiKey: "fixture", models: [{ id: "test" }] },
 	} }), { mode: 0o600 });

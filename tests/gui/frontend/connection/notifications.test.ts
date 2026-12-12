@@ -21,7 +21,7 @@ vi.mock("electron", () => ({ BrowserWindow: class extends EventEmitter {
 import { showDesktopNotification, trackDesktopAttention } from "../../../../src/desktop/native/notifications.ts";
 import { BrowserWindow } from "electron";
 
-const value: Attention = { kind: "completed", sessionId: "background", name: undefined, firstMessage: "检查后台任务" };
+const value: Attention = { kind: "completed", silent: true, sessionId: "background", name: undefined, firstMessage: "检查后台任务" };
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); electron.instances.length = 0; electron.shown.mockReset(); });
 
 it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达", async () => {
@@ -128,7 +128,7 @@ it("Desktop 关注状态随原生窗口焦点、最小化和隐藏更新", () =>
 it("后台任务完成不闪烁，审批请求提醒窗口，回到前台后不再闪烁", () => {
 	const window = new BrowserWindow();
 	const focused = vi.spyOn(window, "isFocused").mockReturnValue(false);
-	const approval: Attention = { ...value, kind: "approval", toolName: "bash" };
+	const approval: Attention = { ...value, kind: "approval", silent: false, toolName: "bash" };
 	showDesktopNotification(window, value, "icon.png", vi.fn());
 	expect(window.flashFrame).not.toHaveBeenCalled();
 	showDesktopNotification(window, approval, "icon.png", vi.fn());
@@ -141,7 +141,7 @@ it("后台任务完成不闪烁，审批请求提醒窗口，回到前台后不�
 it("Electron 通知优先使用会话名并展示审批工具，点击定位会话，系统拒绝不影响后续通知", () => {
 	const open = vi.fn();
 	const window = new BrowserWindow();
-	showDesktopNotification(window, { ...value, name: "检查文件", kind: "approval", toolName: "bash" }, "icon.png", open);
+	showDesktopNotification(window, { ...value, name: "检查文件", kind: "approval", silent: false, toolName: "bash" }, "icon.png", open);
 	expect(electron.shown).toHaveBeenCalledWith({ title: "OPi 需要审批", body: "检查文件\nbash 请求执行权限", silent: false, icon: "icon.png" });
 	electron.instances[0]?.emit("click");
 	expect(open).toHaveBeenCalledOnce();

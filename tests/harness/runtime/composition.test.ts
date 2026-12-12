@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../helpers/configs.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import type { SessionView } from "../../../src/harness/runtime/interactive/commands.ts";
 import { NESTED_MUTATION_ENTRY } from "../../../src/harness/session/history/nested-mutation.ts";
@@ -38,16 +39,10 @@ beforeEach(async () => {
 	server = await startModelServer((request) => reply(request));
 	await writeFile(path.join(cwd, "input.txt"), "SDK fixture\n");
 	await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
-	await writeFile(
-		path.join(agentDir, "settings.json"),
-		JSON.stringify({
-			defaultProvider: "sdk-fixture",
-			defaultModel: "test",
-			defaultThinkingLevel: "off",
-			compaction: { enabled: false },
-			retry: { enabled: false },
-		}),
-	);
+	await writeConfigs(agentDir, {
+		model: { default_provider: "sdk-fixture", default_model: "test", default_thinking_level: "off", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(
 		path.join(agentDir, "models.json"),
 		JSON.stringify({
@@ -208,7 +203,7 @@ describe("原生会话集成", () => {
 		if (!selected) throw new Error("vision model missing");
 		await host.session.setModel(selected);
 		expect(host.session.model?.inputLimits).toEqual({ images: { resize: { maxWidth: 2300, maxHeight: 2300 } } });
-		host.services.settingsManager.setImageAutoResize(autoResize);
+		host.services.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
 		const image: ImageContent = { type: "image", data: bytes.toString("base64"), mimeType: "image/png" };
 		await host.session.prompt("Read image", { images: [image] });
 		const images = host.session.messages.flatMap((message) =>
@@ -266,7 +261,7 @@ describe("原生会话集成", () => {
 			] },
 		} }));
 		const host = await createRuntime();
-		host.services.settingsManager.setImageAutoResize(autoResize);
+		host.services.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
 		await host.session.prompt("Read image");
 		const result = host.session.messages.find((message) => message.role === "toolResult" && message.toolName === "read");
 		if (!result || result.role !== "toolResult") throw new Error("缺少 read 结果");

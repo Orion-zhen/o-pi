@@ -37,7 +37,6 @@ const sessionMutations = [
 		compaction: bool(),
 		reserveTokens: tokenCount,
 		keepRecentTokens: tokenCount,
-		retry: bool(),
 		steering: oneOf(queueModes),
 		followUp: oneOf(queueModes),
 		autoResize: bool(),

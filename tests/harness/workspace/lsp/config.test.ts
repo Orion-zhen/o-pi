@@ -27,7 +27,7 @@ it("默认配置能按实际文件名路由，而不锁定全部默认字段", a
 });
 
 it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖字段", async () => {
-	await load({ request_timeout_ms: 700, diagnostics: { settle_ms: 30 }, servers: {
+	await load({ request_timeout_seconds: 0.7, diagnostics: { settle_seconds: 0.03 }, servers: {
 		demo: {
 			...server,
 			settings: { lint: { enabled: true, rules: ["old"] }, format: true },
@@ -38,12 +38,12 @@ it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖�
 	await mkdir(path.dirname(project), { recursive: true });
 	await mkdir(path.dirname(project), { recursive: true });
 	await writeFile(project, JSON.stringify({
-		request_timeout_ms: 900, diagnostics: { min_severity: "error" },
+		request_timeout_seconds: 0.9, diagnostics: { min_severity: "error" },
 		servers: { demo: { settings: { lint: { rules: ["new"] }, format: null }, languages: { demo: ["*.demo", "*.demo2"] } } },
 	}));
 	const config = (await loadLspConfig(temp.path)).config;
-	expect(config.request_timeout_ms).toBe(900);
-	expect(config.diagnostics).toMatchObject({ settle_ms: 30, min_severity: "error" });
+	expect(config.request_timeout_seconds).toBe(0.9);
+	expect(config.diagnostics).toMatchObject({ settle_seconds: 0.03, min_severity: "error" });
 	expect(config.servers).toEqual([expect.objectContaining({
 		id: "demo", transport: { type: "stdio", command: "demo", args: ["--stdio"] },
 		settings: { lint: { enabled: true, rules: ["new"] }, format: null },
@@ -54,8 +54,8 @@ it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖�
 
 it("读取带 BOM、注释和尾随逗号的稀疏配置，展开排除路径", async () => {
 	setTestHome(temp.path);
-	const { config } = await load('\uFEFF{ // local settings\n "exclude_paths": ["~", "~/demo"], "request_timeout_ms": 700, }');
-	expect(config.request_timeout_ms).toBe(700);
+	const { config } = await load('\uFEFF{ // local settings\n "exclude_paths": ["~", "~/demo"], "request_timeout_seconds": 0.7, }');
+	expect(config.request_timeout_seconds).toBe(0.7);
 	const manager = new LspManager();
 	expect((await manager.status(temp.path)).enabled).toBe(false);
 	expect((await manager.status(path.join(temp.path, "demo"))).enabled).toBe(false);
@@ -65,13 +65,13 @@ it("本地按当前工作区排除相对路径，SSH 配置只从宿主读取用
 	const root = temp.path;
 	const project = path.join(root, ".pi", "configs", "lsp.jsonc");
 	await mkdir(path.dirname(project), { recursive: true });
-	await writeFile(project, JSON.stringify({ request_timeout_ms: 900 }));
-	const { config: local } = await load({ exclude_paths: [".", "sub", "~/demo"], request_timeout_ms: 700 });
+	await writeFile(project, JSON.stringify({ request_timeout_seconds: 0.9 }));
+	const { config: local } = await load({ exclude_paths: [".", "sub", "~/demo"], request_timeout_seconds: 0.7 });
 	expect((await new LspManager().status(root)).enabled).toBe(false);
-	expect(local.request_timeout_ms).toBe(900);
+	expect(local.request_timeout_seconds).toBe(0.9);
 	const { config } = await loadLspConfig();
 	expect(config.exclude_paths).toEqual([".", "sub", "~/demo"]);
-	expect(config.request_timeout_ms).toBe(700);
+	expect(config.request_timeout_seconds).toBe(0.7);
 });
 
 it("路径选择、候补服务、禁用服务和大小写均影响路由", async () => {

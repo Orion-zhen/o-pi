@@ -9,7 +9,7 @@
 			"additionalProperties": false,
 			"properties": {
 				"opacity": { "type": "number", "minimum": 0, "maximum": 100, "description": "浅色模式的表面不透明度，百分比。" },
-				"darkOpacity": { "type": "number", "minimum": 0, "maximum": 100, "description": "深色模式的表面不透明度，百分比。" },
+				"dark_opacity": { "type": "number", "minimum": 0, "maximum": 100, "description": "深色模式的表面不透明度，百分比。" },
 				"blur": { "type": "number", "minimum": 0, "maximum": 64, "description": "页面内背景模糊，单位 px，不控制系统材质。" },
 				"saturation": { "type": "number", "minimum": 0, "maximum": 200, "description": "页面内背景饱和度，百分比。" }
 			}
@@ -23,7 +23,7 @@
 	"properties": {
 		"$schema": { "type": "string" },
 		"theme": { "enum": ["system", "light", "dark"] },
-		"themeColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+		"theme_color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
 		"materials": {
 			"type": "object",
 			"additionalProperties": false,
@@ -48,7 +48,7 @@
 				"code": { "$ref": "#/$defs/fontChain" }
 			}
 		},
-		"fontSizes": {
+		"font_sizes": {
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
@@ -57,10 +57,10 @@
 				"code": { "type": "number", "minimum": 8, "maximum": 48 }
 			}
 		},
-		"sendShortcut": { "enum": ["mod-enter", "enter"] },
-		"openFileLinksExternally": { "type": "boolean", "description": "Desktop 使用系统默认应用打开聊天中的文件链接，Web 仍使用预览。" },
-		"preventSleepWhileRunning": { "type": "boolean", "description": "Desktop 执行任务时防止空闲睡眠，不阻止显示器熄灭或用户主动睡眠。" },
-		"desktopWeb": {
+		"send_shortcut": { "enum": ["mod-enter", "enter"] },
+		"open_file_links_externally": { "type": "boolean", "description": "Desktop 使用系统默认应用打开聊天中的文件链接，Web 仍使用预览。" },
+		"prevent_sleep_while_running": { "type": "boolean", "description": "Desktop 执行任务时防止空闲睡眠，不阻止显示器熄灭或用户主动睡眠。" },
+		"desktop_web": {
 			"type": "object",
 			"additionalProperties": false,
 			"description": "Desktop 的 Web 访问，重启 Desktop 后生效，不影响 opi-web。",
@@ -70,12 +70,12 @@
 				"port": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "监听端口，0 表示自动分配。" }
 			}
 		},
-		"sessionCache": {
+		"session_cache": {
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"idleLimit": { "type": "integer", "minimum": 0, "description": "已超时且可安全释放的实例最多保留数，按最近使用排序，0 表示不保留此类实例。" },
-				"idleMs": { "type": "integer", "minimum": 1, "maximum": 2147483647, "description": "进入淘汰候选的空闲时长和回收扫描间隔，单位毫秒。" }
+				"idle_limit": { "type": "integer", "minimum": 0, "description": "已超时且可安全释放的实例最多保留数，按最近使用排序，0 表示不保留此类实例。" },
+				"idle_seconds": { "type": "number", "minimum": 0.001, "maximum": 2147483.647, "description": "进入淘汰候选的空闲时长和回收扫描间隔，单位秒。" }
 			}
 		}
 	}

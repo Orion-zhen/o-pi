@@ -40,4 +40,4 @@
 
 两个示例的 `compat.thinkingFormat` 用于 Chat Completions。Responses 使用 `pi-ai` 原生编码，等级映射见[思考传递](thinking.md)。
 
-压缩预算和全局思考默认值放在 Pi 原生 settings.json 中。
+压缩预算写入 `configs/session.jsonc` 的 `compaction`，全局思考等级写入 `configs/model.jsonc` 的 `default_thinking_level`。

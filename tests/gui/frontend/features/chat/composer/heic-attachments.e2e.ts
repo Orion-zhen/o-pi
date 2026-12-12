@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../../../helpers/configs.ts";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
@@ -11,10 +12,11 @@ test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
 		? { text: "HEIC verified" } : { tool: "read", args: { path: "photo.heic" } });
 	await copyFile("tests/fixtures/heic/split.heic", path.join(cwd, "photo.heic"));
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "heic-test", defaultModel: "test",
-		compaction: { enabled: false }, retry: { enabled: false }, images: { autoResize: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "heic-test", default_model: "test", retry: { enabled: false } },
+		session: { compaction: { enabled: false }, images: { auto_resize: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "heic-test": {
 		api: "openai-completions", baseUrl: model.url, apiKey: "fixture",
 		models: [{ id: "test", input: ["text", "image"], contextWindow: 128000, maxTokens: 4096 }],

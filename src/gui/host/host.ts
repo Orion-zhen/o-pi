@@ -1,3 +1,4 @@
+import { milliseconds } from "../../harness/platform/time.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import path from "node:path";
 import type { Worktree } from "./workspace/worktree.ts";
@@ -58,7 +59,7 @@ export class GuiHost {
 	private activityPending = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private deleting = new Set<string>();
-	private cache = readGuiDefaults().sessionCache;
+	private cache = readGuiDefaults().session_cache;
 
 	private notifyAttention(value: Attention): void {
 		if (this.closed || process.env.OPI_NO_NOTIFICATIONS === "1") return;
@@ -123,8 +124,8 @@ export class GuiHost {
 	}
 	applyGuiConfig(document: GuiConfigDocument): void {
 		if (document.state === "ready") {
-			const cache = document.value.sessionCache;
-			if (cache.idleLimit !== this.cache.idleLimit || cache.idleMs !== this.cache.idleMs) {
+			const cache = document.value.session_cache;
+			if (cache.idle_limit !== this.cache.idle_limit || cache.idle_seconds !== this.cache.idle_seconds) {
 				this.cache = cache;
 				const scheduled = this.timer !== undefined;
 				clearTimeout(this.timer);
@@ -200,14 +201,14 @@ export class GuiHost {
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
 			void this.collect().catch((error: unknown) => this.reportError(error));
-		}, this.cache.idleMs);
+		}, milliseconds(this.cache.idle_seconds));
 		this.timer.unref();
 	}
 	private async collect(): Promise<void> {
-		const cutoff = Date.now() - this.cache.idleMs;
+		const cutoff = Date.now() - milliseconds(this.cache.idle_seconds);
 		const idle = [...this.sessions.values()].filter((session) => session.lastUsed <= cutoff && session.canRelease)
 			.sort((a, b) => b.lastUsed - a.lastUsed);
-		for (const session of idle.slice(this.cache.idleLimit)) {
+		for (const session of idle.slice(this.cache.idle_limit)) {
 			// 等待其他会话释放后，候选会话可能已经重新使用。
 			if (session.lastUsed <= cutoff) await session.release();
 		}

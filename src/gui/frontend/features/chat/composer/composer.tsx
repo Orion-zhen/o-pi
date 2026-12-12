@@ -241,7 +241,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 					}}
 					onKeyDown={(event) => {
 						if (event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
-						if (event.key === "Enter" && (event.ctrlKey || event.metaKey || preferences?.sendShortcut === "enter")) {
+						if (event.key === "Enter" && (event.ctrlKey || event.metaKey || preferences?.send_shortcut === "enter")) {
 							event.preventDefault();
 							submit();
 							return;

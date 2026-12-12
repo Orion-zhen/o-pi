@@ -46,6 +46,7 @@ export function toCodemodeDeclaration(
 }
 
 export interface ScriptContext extends Pick<ToolSelection, "getToolDefinition"> {
+	config: import("../../session/settings/types.ts").ToolPreferences["codemode"];
 	appendEntry(customType: string, data: CodemodeStoreWrites): void;
 	tools: readonly ScriptTool[];
 	sessionManager: Pick<SessionManager, "getBranch" | "getSessionId">;

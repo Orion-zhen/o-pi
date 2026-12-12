@@ -19,7 +19,7 @@ test("GUI 源码编辑支持高亮、缩进、撤销，切回表单后统一保�
 	const source = panel.getByRole("textbox", { name: "GUI 设置 JSONC", exact: true });
 	await expect(page.getByRole("dialog")).toHaveCount(1);
 	await expect(panel.getByRole("radiogroup", { name: "主题", exact: true })).toHaveCount(0);
-	const content = '{\n\t// 注释\n\t"theme": "dark",\n\t"sendShortcut": "enter"\n}\n';
+	const content = '{\n\t// 注释\n\t"theme": "dark",\n\t"send_shortcut": "enter"\n}\n';
 	await source.fill(content);
 	await expect(panel.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
 	await expect(source.locator("span").filter({ hasText: '"dark"' })).toBeVisible();
@@ -40,19 +40,19 @@ test("GUI 源码编辑支持高亮、缩进、撤销，切回表单后统一保�
 });
 
 test("会话配置源码保存后写入文件并更新会话表单", async ({ gui: { page }, workspace: { agentDir } }) => {
-	const file = path.join(agentDir, "settings.json");
+	const file = path.join(agentDir, "configs/session.jsonc");
 	const panel = await open(page);
 	await selectSettingsCategory(page, "对话与输入");
-	await panel.getByRole("region", { name: "消息队列", exact: true }).getByRole("button", { name: "JSON", exact: true }).click();
-	const source = panel.getByRole("textbox", { name: "设置 JSON", exact: true });
+	await panel.getByRole("region", { name: "消息队列", exact: true }).getByRole("button", { name: "JSONC", exact: true }).click();
+	const source = panel.getByRole("textbox", { name: "设置 JSONC", exact: true });
 	await expect(source).toBeVisible();
 	await expect(page.getByRole("dialog")).toHaveCount(1);
 	const original = await readFile(file, "utf8");
-	const content = JSON.stringify({ ...JSON.parse(original), images: { autoResize: false } }, null, 2);
+	const content = JSON.stringify({ ...JSON.parse(original), images: { auto_resize: false } }, null, 2);
 	await source.fill(content);
 	await panel.getByRole("button", { name: "保存", exact: true }).click();
 	await expect(panel.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
-	expect(parse(await readFile(file, "utf8"))).toMatchObject({ images: { autoResize: false } });
+	expect(parse(await readFile(file, "utf8"))).toMatchObject({ images: { auto_resize: false } });
 	await panel.getByRole("button", { name: "表单", exact: true }).click();
 	await expect(panel.getByRole("switch", { name: "自动缩放图片", exact: true })).not.toBeChecked();
 });

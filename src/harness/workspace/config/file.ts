@@ -1,5 +1,5 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
-import { chmodSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
+import { rmSync, chmodSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isNotFound } from "./loader.ts";
@@ -27,13 +27,17 @@ export async function replaceConfigFile(
 		else throw error;
 	}
 	if (current !== expected) throw new Error("设置文件已被修改，请重新打开后编辑。");
+	writeConfigFileSync(target, content, mode);
+}
+
+export function writeConfigFileSync(target: string, content: string, mode?: number) {
 	const temporary = `${target}.${randomUUID()}.tmp`;
 	try {
 		writeFileSync(temporary, content, { mode: 0o600, flag: "wx" });
 		if (mode !== undefined) chmodSync(temporary, mode);
 		renameSync(temporary, target);
 	} catch (error) {
-		await rm(temporary, { force: true });
+		rmSync(temporary, { force: true });
 		throw error;
 	}
 }

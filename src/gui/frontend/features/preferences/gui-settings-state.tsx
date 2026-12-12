@@ -17,7 +17,7 @@ type GuiSettingsState = {
 	changeSource: (content: string, section: GuiSection) => void;
 };
 const Context = createContext<GuiSettingsState | undefined | null>(null);
-const sectionCategories = { appearance: "appearance", interaction: "conversation", desktopWeb: "connections" } as const;
+const sectionCategories = { appearance: "appearance", interaction: "conversation", desktop_web: "connections" } as const;
 
 export function useGuiSettings() {
 	const state = useContext(Context);

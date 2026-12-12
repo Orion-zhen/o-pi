@@ -127,7 +127,6 @@ export interface GuiSnapshot {
 		compaction: boolean;
 		reserveTokens: number;
 		keepRecentTokens: number;
-		retry: boolean;
 		steering: typeof queueModes[number];
 		followUp: typeof queueModes[number];
 		autoResize: boolean;

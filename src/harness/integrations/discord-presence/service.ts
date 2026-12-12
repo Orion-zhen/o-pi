@@ -1,3 +1,4 @@
+import { milliseconds } from "../../platform/time.ts";
 import { performance } from "node:perf_hooks";
 import { PresenceActivityTracker, type ToolStreamEvent } from "./activity/tracker.ts";
 import { findPresenceProfile, loadDiscordPresenceConfig } from "./config.ts";
@@ -163,8 +164,8 @@ export class DiscordPresenceService {
 		try {
 			await this.coordinator.activate({
 				applicationId: config.application_id,
-				updateIntervalMs: config.update_interval_ms,
-				retryIntervalMs: config.retry_interval_ms,
+				updateIntervalMs: milliseconds(config.update_interval_seconds),
+				retryIntervalMs: milliseconds(config.retry_interval_seconds),
 			}, session.startedAt, initialActivity);
 		} catch (error) {
 			if (generation === this.generation) this.state = { kind: "inactive", loaded };

@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
@@ -25,10 +26,10 @@ beforeEach(async () => {
 	server = await startModelServer((request) => request.messages.filter((message) => message.role === "user").length === 1
 		? { text: "Hello world", chunks: ["Hello", " world"], intervalMs: 20 }
 		: { text: "Buffered response" });
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProvider: "fixture", defaultModel: "test", defaultThinkingLevel: "off",
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		model: { default_provider: "fixture", default_model: "test", default_thinking_level: "off", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
 		baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
 		models: [{

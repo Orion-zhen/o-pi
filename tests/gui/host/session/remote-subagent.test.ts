@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -43,10 +44,13 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 子任务读取远端子目录�
 		await mkdir(path.join(agentDir, "configs"));
 		for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(agentDir, "configs", `${name}.jsonc`), '{"enabled":false}');
 		await writeFile(path.join(agentDir, "AGENTS.md"), "PERSONAL_RULE");
-		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "always", defaultProvider: "fixture", defaultModel: "test" }));
+		await writeConfigs(agentDir, {
+			resources: { default_project_trust: "always" },
+			model: { default_provider: "fixture", default_model: "test" },
+		});
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions",
 			apiKey: "fixture", baseUrl: server.url, models: [{ id: "test" }] } } }));
-		await writeFile(path.join(sshd.root, ".pi/settings.json"), JSON.stringify({ defaultTools: ["read", "subagent"] }));
+		await writeConfigs(path.join(sshd.root, ".pi"), { tools: { default_tools: ["read", "subagent"] } });
 		const script = path.resolve("tests/helpers/slow-mcp.mjs");
 		const command = { command: process.execPath, args: [script, script], exposure: "direct" };
 		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { global: command } }));

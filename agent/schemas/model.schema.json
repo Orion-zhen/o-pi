@@ -1,0 +1,140 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"additionalProperties": false,
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"default_provider": {
+			"type": [
+				"string",
+				"null"
+			],
+			"minLength": 1
+		},
+		"default_model": {
+			"type": [
+				"string",
+				"null"
+			],
+			"minLength": 1
+		},
+		"default_thinking_level": {
+			"type": "string",
+			"title": "默认思考等级",
+			"enum": [
+				"off",
+				"minimal",
+				"low",
+				"medium",
+				"high",
+				"xhigh",
+				"max"
+			]
+		},
+		"enabled_models": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"title": "常用模型"
+		},
+		"thinking_budgets": {
+			"type": "object",
+			"propertyNames": {
+				"enum": [
+					"minimal",
+					"low",
+					"medium",
+					"high"
+				]
+			},
+			"additionalProperties": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 9007199254740991,
+				"title": "思考预算"
+			},
+			"x-sdk-default": true
+		},
+		"transport": {
+			"type": "string",
+			"title": "传输方式",
+			"enum": [
+				"auto",
+				"sse",
+				"websocket",
+				"websocket-cached"
+			],
+			"x-sdk-default": true
+		},
+		"http_idle_timeout_seconds": {
+			"type": "number",
+			"minimum": 0,
+			"maximum": 9007199254740.99,
+			"title": "HTTP 空闲超时"
+		},
+		"websocket_connect_timeout_seconds": {
+			"type": "number",
+			"minimum": 0,
+			"maximum": 9007199254740.99,
+			"title": "WebSocket 连接超时",
+			"x-sdk-default": true
+		},
+		"retry": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"title": "自动重试"
+				},
+				"max_retries": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991,
+					"title": "重试次数"
+				},
+				"base_delay_seconds": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 9007199254740.99,
+					"title": "初始延迟"
+				},
+				"max_agent_delay_seconds": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 9007199254740.99,
+					"title": "最大延迟",
+					"x-sdk-default": true
+				},
+				"provider": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"timeout_seconds": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 9007199254740.99,
+							"title": "请求超时"
+						},
+						"max_retries": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991,
+							"title": "重试次数"
+						},
+						"max_retry_delay_seconds": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 9007199254740.99,
+							"title": "最大重试延迟"
+						}
+					},
+					"x-sdk-default": true
+				}
+			}
+		}
+	}
+}

@@ -20,7 +20,7 @@ export interface ProjectTrustUpdate {
 type TrustFile = Record<string, boolean | null | undefined>;
 
 const TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES = [
-	"settings.json",
+	"configs/session.jsonc", "configs/resources.jsonc", "configs/model.jsonc", "configs/tools.jsonc",
 	"mcp.json",
 	"skills",
 	"prompts",

@@ -17,6 +17,7 @@ const comparable = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, ""
 export interface McpContext {
 	cwd: string;
 	selection: McpToolSelection;
+	notices: boolean;
 	ui: {
 		notify(text: string, level: "info" | "warning" | "error"): void;
 		input(title: string, placeholder: string, options: { signal: AbortSignal }): Promise<string | undefined>;
@@ -37,7 +38,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 	const tokens = (c: McpServerConnection) => JSON.stringify(c.oauthUrl && c.credentials.tokens(c.name, c.oauthUrl) || null);
 	let warned = false;
 	const checkDiscovery = () => {
-		if (warned) return;
+		if (!ctx.notices || warned) return;
 		const exposures = new Set(servers.filter(isEnabled).flatMap(s => [...configuredExposures(s.entry), ...(s.connection?.tools.some(t => isDemoted(s.entry, t)) ? ["codemode"] : [])]));
 		if (!exposures.has("codemode") && !exposures.has("deferred")) return;
 		const tools = catalog.getAllTools().filter(t => t.reachesTools), active = catalog.getActiveToolNames();
@@ -56,7 +57,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 			const demoted = s.connection?.tools.filter(tool => isDemoted(s.entry, tool));
 			if (demoted?.length) problems.push(`${s.entry.name}: ${demoted.map(t => t.name).join(", ")} only reachable from codemode (parameter names providers reject)`);
 		}
-		if (problems.length) ctx.ui.notify(`MCP servers need attention:\n${problems.map(p => `  ${p}`).join("\n")}\nRun /mcp to fix.`, "warning");
+		if (ctx.notices && problems.length) ctx.ui.notify(`MCP servers need attention:\n${problems.map(p => `  ${p}`).join("\n")}\nRun /mcp to fix.`, "warning");
 	};
 	if (!enabled.length) report();
 	else {
@@ -101,7 +102,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 				if (direct.length) {
 					const timeout = AbortSignal.timeout(10_000);
 					await waitForServers(direct, AbortSignal.any([cancel, signal, timeout]));
-					if (timeout.aborted && !signal.aborted && !cancel.aborted) ctx.ui.notify("MCP servers are still connecting; their tools become available once connected.", "info");
+					if (ctx.notices && timeout.aborted && !signal.aborted && !cancel.aborted) ctx.ui.notify("MCP servers are still connecting; their tools become available once connected.", "info");
 				}
 			}
 			checkDiscovery();

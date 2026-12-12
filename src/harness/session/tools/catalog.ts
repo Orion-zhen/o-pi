@@ -14,8 +14,8 @@ export interface BoundTool {
 
 export function builtinEnabled({ settingsManager, cwd }: WorkspaceSession, name: string): boolean {
 	const path = `builtin:${name}`;
-	const user = settingsManager.getGlobalSettings().extensions ?? [];
-	const project = settingsManager.getProjectSettings().extensions ?? [];
+	const user = settingsManager.tools.global.extensions;
+	const project = settingsManager.tools.project.extensions ?? [];
 	function matches(entry: string, base: string) {
 		const target = entry.slice(1).replaceAll("\\", "/").replace(/^\.\//, "");
 		const rel = relative(base, path).replaceAll("\\", "/");
@@ -37,7 +37,7 @@ export function bindDiscoveryTools(session: WorkspaceSession) {
 	}
 	if (builtinEnabled(session, "codemode")) {
 		const tool = scriptTool(id => ({
-			tools: loadout.callable(), sessionManager, modelRegistry: session.modelRuntime.collection,
+			config: session.settingsManager.tools.value.codemode, tools: loadout.callable(), sessionManager, modelRegistry: session.modelRuntime.collection,
 			getToolDefinition: name => loadout.getToolDefinition(name),
 			appendEntry: (type, data) => session.appendEntry(type, data),
 			executeTool: (name, args, signal) => loadout.nestedToolCalls.execute(id, name, args, signal),

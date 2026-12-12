@@ -2,7 +2,7 @@ import { WorkspaceMcpRuntime } from "./tools/mcp.ts";
 import { ThinkingLevelPreferences } from "../models/selection/thinking-preferences.ts";
 import { SessionTitle } from "./auto-title/session.ts";
 import { generateTitle } from "./auto-title/generate.ts";
-import type { Agent, AgentEvent, AgentMessage, AgentState, QueueMode, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentEvent, AgentMessage, AgentState, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
 	type Api, type AssistantMessage, type Model, type UserMessage, clampThinkingLevel, cleanupSessionResources,
 	contentText, getCurrentSystemPrompt, getSupportedThinkingLevels, modelsAreEqual,
@@ -13,8 +13,6 @@ import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-sch
 import type { SessionManager } from "./history/manager.ts";
 import type { CustomMessage } from "./history/messages.ts";
 import type { SessionEntry } from "./history/types.ts";
-import { DEFAULT_TOOL_NAMES } from "../tools/defaults/selection.ts";
-import type { CacheWarmingMode } from "../models/requests/cache-warming-mode.ts";
 import { readCurrentSystemPrompt } from "../context/system-prompt/current.ts";
 import { SessionShell } from "./turn/bash.ts";
 import { SessionBindings } from "./observers.ts";
@@ -229,8 +227,9 @@ export class WorkspaceSession {
 		return this.config.cacheWarmer.status;
 	}
 
-	setCacheWarmingMode(mode: CacheWarmingMode): void {
-		this.settingsManager.setCacheWarmingMode(mode);
+	applyPreferences(): void {
+		this.agent.steeringMode = this.settingsManager.getSteeringMode();
+		this.agent.followUpMode = this.settingsManager.getFollowUpMode();
 		this.config.cacheWarmer.onModeChanged();
 	}
 
@@ -267,14 +266,6 @@ export class WorkspaceSession {
 
 	get messages(): AgentMessage[] {
 		return this.agent.state.messages;
-	}
-
-	get steeringMode(): QueueMode {
-		return this.agent.steeringMode;
-	}
-
-	get followUpMode(): QueueMode {
-		return this.agent.followUpMode;
 	}
 
 	get sessionFile(): string | undefined {
@@ -472,16 +463,6 @@ export class WorkspaceSession {
 		return model ? getSupportedThinkingLevels(model) : [...MODEL_THINKING_LEVELS];
 	}
 
-	setSteeringMode(mode: QueueMode): void {
-		this.agent.steeringMode = mode;
-		this.settingsManager.setSteeringMode(mode);
-	}
-
-	setFollowUpMode(mode: QueueMode): void {
-		this.agent.followUpMode = mode;
-		this.settingsManager.setFollowUpMode(mode);
-	}
-
 	private bindRuntime(activeToolNames: string[]): void {
 		this.loadout.bindDiscovery();
 		this.loadout.refreshRegistry(activeToolNames);
@@ -497,22 +478,17 @@ export class WorkspaceSession {
 
 		await this.loadout.nestedToolCalls.settle();
 		const previousTools = this.loadout.selectionForReload();
+		await this.settingsManager.reload();
 		this.title?.close();
 		await this.mcp.close();
 		await this.bindings.close("reload");
-		const getDefaultTools = () => this.settingsManager.getDefaultTools() ?? DEFAULT_TOOL_NAMES;
-		const previousDefaultTools = new Set(getDefaultTools());
-		await this.settingsManager.reload();
-		this.agent.steeringMode = this.settingsManager.getSteeringMode();
-		this.agent.followUpMode = this.settingsManager.getFollowUpMode();
+		this.applyPreferences();
 		const current = this.model;
 		await this.config.modelConfig.reload();
 		await this.config.reloadResources();
 
-		const addedDefaultTools = getDefaultTools().filter((name) => !previousDefaultTools.has(name));
-
 		this.tools = bindWorkspaceExecution(this, this.config);
-		this.bindRuntime([...this.loadout.getActiveToolNames(), ...addedDefaultTools]);
+		this.bindRuntime(previousTools);
 
 		const result = await this.modelRuntime.refresh({ allowNetwork: false, signal });
 		signal.throwIfAborted();
@@ -522,10 +498,10 @@ export class WorkspaceSession {
 			this.agent.state.model = updated;
 			this.setThinkingLevel(this.thinkingLevel);
 		} else {
-			const favorites = resolveModelScope(this.settingsManager.getEnabledModels() ?? [], this.modelRuntime.getAvailableSnapshot());
+			const favorites = resolveModelScope(this.settingsManager.getEnabledModels(), this.modelRuntime.getAvailableSnapshot());
 			const { model, warning } = selectSessionModel(this.sessionManager.getBranch(), this.settingsManager, this.modelRuntime, favorites.scopedModels[0]);
 			if (model) await this.setModel(model);
-			if (warning) this.bindings.notify(warning, "warning");
+			if (warning && this.settingsManager.notices.models) this.bindings.notify(warning, "warning");
 		}
 		await this.start({ type: "session_start", reason: "reload" }, previousTools);
 	}
