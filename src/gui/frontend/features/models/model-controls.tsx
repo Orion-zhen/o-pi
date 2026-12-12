@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cancelFrame, frame, resize } from "motion";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { Toolbar } from "radix-ui";
 import { Cpu } from "lucide-react";
 import { Rocket, Zap } from "lucide";
 import { MorphIcon } from "morphicons/react";
@@ -8,12 +9,11 @@ import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-sch
 import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-speed/types.ts";
 import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { GuiAction } from "../../../shared/protocol/actions.ts";
-import type { FieldDensity } from "@/ui/control-size.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { controlShift, listDepth, settle } from "@/ui/motion/transitions.ts";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/ui/select.tsx";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue, ToolbarSelectTrigger } from "@/ui/select.tsx";
 import { modelKey } from "./model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
@@ -44,7 +44,7 @@ function CodexSpeedControl({ speed, change, disabled }: { speed: CodexSpeed; cha
 			const next = CODEX_SPEEDS.find((speed) => speed === value);
 			if (next) change(next);
 		}}>
-			<Hint content={`模型速度：${speed}`}><SelectTrigger density="compact" className="codex-speed" data-speed={speed} aria-label={`模型速度：${speed}`}>
+			<Hint content={`模型速度：${speed}`}><ToolbarSelectTrigger disabled={disabled} className="codex-speed" data-speed={speed} aria-label={`模型速度：${speed}`}>
 				<span className="codex-speed-label">
 					<motion.span className="codex-speed-icon" initial={false} animate={{ x: accelerated ? -3 : 0 }} transition={controlShift}>
 						<MorphIcon icon={speed === "ultrafast" ? Rocket : Zap} spring="smooth" size="1em" />
@@ -54,7 +54,7 @@ function CodexSpeedControl({ speed, change, disabled }: { speed: CodexSpeed; cha
 						<span ref={text} className="codex-speed-text-content"><TextMorph transition={controlShift}>{accelerated ? speed : ""}</TextMorph></span>
 					</motion.span>
 				</span>
-			</SelectTrigger></Hint>
+			</ToolbarSelectTrigger></Hint>
 			<SelectContent>
 				{CODEX_SPEEDS.map((speed) => <SelectItem key={speed} value={speed}>{speed}</SelectItem>)}
 			</SelectContent>
@@ -68,14 +68,15 @@ export function ThinkingControl({
 	snapshot,
 	change,
 	disabled,
-	density = "default",
+	toolbar = false,
 }: {
-	density?: FieldDensity;
+	toolbar?: boolean;
 	snapshot: GuiSnapshot;
 	change: (level: GuiSnapshot["thinking"]) => void;
 	disabled: boolean;
 }) {
 	const levels = snapshot.model?.thinking.levels ?? MODEL_THINKING_LEVELS;
+	const Trigger = toolbar ? ToolbarSelectTrigger : SelectTrigger;
 	return (
 		<Select
 			value={snapshot.thinking}
@@ -85,9 +86,9 @@ export function ThinkingControl({
 				if (level) change(level);
 			}}
 		>
-			<SelectTrigger density={density} aria-label="思考级别"><SelectValue>
+			<Trigger disabled={disabled} aria-label="思考级别"><SelectValue>
 				<TransitionPanel activeIndex={MODEL_THINKING_LEVELS.indexOf(snapshot.thinking)} axis="y">{snapshot.thinking}</TransitionPanel>
-			</SelectValue></SelectTrigger>
+			</SelectValue></Trigger>
 			<SelectContent>
 				{levels.map((level) => (
 					<SelectItem key={level} value={level}>{level}</SelectItem>
@@ -128,7 +129,7 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 		else names.add(name);
 	}
 	return (
-		<div className="model-controls">
+		<Toolbar.Root className="model-controls" aria-label="模型参数">
 			<AnimatePresence initial={false}>
 				{snapshot.codexSpeed !== null && <CodexSpeedControl speed={snapshot.codexSpeed} change={(speed) => change({ action: "codexSpeed", speed })} disabled={disabled} />}
 			</AnimatePresence>
@@ -144,16 +145,14 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 					if (model) change({ action: "model", provider: model.provider, id: model.id });
 				}}
 			>
-				<Hint content={current || "选择模型"}><SelectTrigger density="compact" className="model-control" aria-label="模型">
+				<Hint content={current || "选择模型"}><ToolbarSelectTrigger disabled={disabled} className="model-control" aria-label="模型">
 					<motion.span initial={false} animate={{ width: nameWidth ?? "auto" }} transition={settle}>
 						<span ref={name} className="model-control-name"><TextMorph>{snapshot.model?.name ?? "选择模型"}</TextMorph></span>
 					</motion.span>
-				</SelectTrigger></Hint>
-				<SelectContent onCloseAutoFocus={(event) => {
+				</ToolbarSelectTrigger></Hint>
+				<SelectContent onCloseAutoFocus={() => {
 					if (!manageOnClose.current) return;
 					manageOnClose.current = false;
-					event.preventDefault();
-					// 等下拉菜单释放焦点后再打开模型弹窗。
 					openManager();
 				}}>
 					{models.map((model) => (
@@ -167,7 +166,7 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 					</SelectItem>
 				</SelectContent>
 			</Select>
-			<ThinkingControl density="compact" snapshot={snapshot} change={(level) => change({ action: "thinking", level })} disabled={disabled} />
-		</div>
+			<ThinkingControl toolbar snapshot={snapshot} change={(level) => change({ action: "thinking", level })} disabled={disabled} />
+		</Toolbar.Root>
 	);
 }

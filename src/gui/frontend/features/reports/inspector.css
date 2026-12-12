@@ -24,9 +24,13 @@
 	content: ""; display: block; margin-inline: var(--space-3); border-block-start: 0.0625em solid var(--divider);
 }
 .inspector-report .disclosure-trigger { inline-size: 100%; align-items: center; padding: var(--space-3) var(--space-4); font-size: var(--text-small); }
-.inspector-report .disclosure-trigger:is(:hover, :focus-visible), .report-picker button:hover { background: var(--accent); }
+.inspector-report .disclosure-trigger:hover, .report-picker button:hover { background: var(--accent); }
+.report-group-body > .report-section:first-child > .disclosure-trigger,
+.report-comparison > .report-ranking:first-child > :first-child > .report-rank > .disclosure-trigger { border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
+.report-group-body > .report-section:last-child > .disclosure-trigger[data-state="closed"],
+.report-comparison:last-child > .report-ranking > :last-child > .report-rank > .disclosure-trigger[data-state="closed"] { border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
 .inspector-report .disclosure-trigger:active { background: var(--secondary-active); }
-.inspector-report button:not(.disclosure-trigger):focus-visible { outline: 0.125em solid var(--ring); outline-offset: -0.125em; }
+.inspector-report .disclosure-trigger:focus-visible { outline-offset: -2px; }
 .inspector-report .disclosure-chevron { color: var(--muted-foreground); }
 .inspector-report .disclosure-trigger:focus-visible > .disclosure-chevron { color: var(--link); }
 .report-summary { flex: 1; min-inline-size: 0; }

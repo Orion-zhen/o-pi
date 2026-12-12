@@ -10,7 +10,7 @@
 .settings-tabs button[aria-selected="true"] { background: transparent; color: var(--selected-foreground); }
 .settings-unsaved { margin-inline-start: auto; color: var(--primary); }
 .settings-category-select { display: none; }
-.settings-content { --settings-control-width: 40ch; --settings-form-max: 80ch; flex: 1; min-inline-size: 0; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: var(--content-inset); background: var(--background); }
+.settings-content { --settings-control-width: 40ch; --settings-form-max: 80ch; flex: 1; min-inline-size: 0; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: var(--content-inset); background: var(--background); border-end-end-radius: calc(var(--radius-xl) - 1px); }
 .settings-content[data-state="inactive"] { display: none; }
 .settings-content > .gui-settings { --settings-enter-y: 16px; inline-size: 100%; max-inline-size: var(--settings-form-max); margin-inline: auto; }
 .settings-content > .gui-settings[data-direction="-1"] { --settings-enter-y: -16px; }
@@ -37,5 +37,5 @@
 	.settings-category-select { display: flex; min-inline-size: 0; }
 	.settings-category-select [data-slot="select-trigger"] { flex: 1; min-inline-size: 0; }
 	.settings-navigation > .settings-actions { --settings-action-gap: var(--space-2); flex: 1 1 auto; padding: 0; border: 0; }
-	.settings-content { padding: var(--space-4); }
+	.settings-content { padding: var(--space-4); border-end-start-radius: calc(var(--radius-xl) - 1px); }
 }

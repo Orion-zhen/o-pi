@@ -35,6 +35,12 @@ import { useAttachments } from "./use-attachments.ts";
 import { AttachmentPreviews } from "./attachment-previews.tsx";
 import { fileReference, trailingFileReference } from "../../../../shared/file-reference.ts";
 
+function watchToolbarLayout(element: HTMLDivElement | null) {
+	if (element) return resize(element, () => {
+		element.querySelector<HTMLElement>(":focus-visible")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	});
+}
+
 interface ComposerControls {
 	connected: boolean;
 	canSubmit: boolean;
@@ -119,7 +125,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			? snapshot.commands.filter((command) => `/${command.name}`.startsWith(draft))
 			: [];
 	return (
-		<motion.footer className="composer" ref={ref} style={style}>
+		<motion.footer className="composer" data-focus-region ref={ref} style={style}>
 			<Feedback compact message={gui.workspaceMissing ? "工作目录不存在，无法发送消息。已保存的会话可在会话操作中复制到别处。" : ""} tone="warning" />
 			<AnimatePresence initial={false}>
 			{setup && contextCount > 0 && <Reveal><div className="flex flex-wrap items-center justify-center gap-2 pb-2 text-sm text-muted-foreground" role="status">
@@ -224,6 +230,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				<motion.div className="composer-input" initial={false} animate={{ height: inputHeight ?? "auto" }} transition={settle}>
 				<Textarea
 					className="message-editor"
+					data-focus-entry
 					ref={editor}
 					aria-label={commandMode ? commandLabel : "消息"}
 					placeholder="描述你的任务，或输入 / 命令、@ 引用文件…"
@@ -255,7 +262,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				</div>
 				</motion.div>
 				</div>
-				<div className="composer-bottom">
+				<div className="composer-bottom" ref={watchToolbarLayout}>
 					<Toolbar.Root className="composer-actions" aria-label="消息工具">
 						<ToolbarIconButton label="附件" onClick={() => upload.current?.click()}>
 							<Paperclip />

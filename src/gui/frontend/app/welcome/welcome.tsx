@@ -20,10 +20,10 @@ export function Welcome({ snapshot, editor, canSubmit, setPanel }: {
 	const setup = modelSetup(snapshot);
 	return <>
 		<h1>{setup?.title ?? "今天，想构建什么？"}</h1>
-		{setup ? <Button className="mt-6" disabled={!canSubmit} onClick={() => setPanel({ kind: setup.kind })}>
+		{setup ? <Button data-focus-entry className="mt-6" disabled={!canSubmit} onClick={() => setPanel({ kind: setup.kind })}>
 			{setup.action}
 		</Button> : <div className="starter-grid">
-			{starters.map(({ Icon, animation, title, text }) => <Button key={title} variant="outline" className="starter" asChild>
+			{starters.map(({ Icon, animation, title, text }) => <Button key={title} data-focus-entry variant="outline" className="starter" asChild>
 				<motion.button initial="idle" animate="idle" whileHover="active" whileFocus="active"
 					onClick={() => { editor.setDraft(text); editor.input.current?.focus(); }}>
 					<Icon variants={{ idle: { x: 0, scale: 1, opacity: 1 }, active: animation }} transition={welcomeStarterTransition} />

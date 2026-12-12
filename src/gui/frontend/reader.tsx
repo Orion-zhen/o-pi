@@ -19,6 +19,7 @@ import { DisclosureMemory, DisclosureMemoryContext } from "@/ui/disclosure-memor
 import { download } from "@/ui/download.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ImagePreviewProvider } from "@/ui/media/image-preview.tsx";
+import { FocusMotion } from "@/ui/motion/focus-motion.tsx";
 import { applyMotionTokens } from "@/ui/motion/transitions.ts";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/ui/sheet.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
@@ -113,4 +114,4 @@ const root = document.getElementById("root");
 if (!root) throw new Error("缺少应用根节点。");
 applyMotionTokens();
 document.title = data.name;
-createRoot(root).render(<Reader />);
+createRoot(root).render(<><Reader /><FocusMotion /></>);

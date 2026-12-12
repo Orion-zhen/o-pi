@@ -68,7 +68,7 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	}}>
 	<motion.div ref={root} className="session-tabs" data-child-open={active === "child" && panels.sessionPanelOpen} {...animation} {...interaction}>
 		<div className="session-sidebar-header">
-			<Tabs.List aria-label="会话信息" className="session-tab-list">
+			<Tabs.List data-focus-entry aria-label="会话信息" className="session-tab-list">
 				{tabs.map(({ id, title }) => <Tabs.Trigger key={id} value={id} disabled={offline && id !== "tree"} className="animated-background-target">
 					<AnimatedBackground active={active === id} layoutId={highlightId} />{title}
 				</Tabs.Trigger>)}

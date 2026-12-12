@@ -33,6 +33,7 @@ pre.feedback-detail-body { white-space: pre-wrap; overflow-wrap: anywhere; margi
 .toast-open { grid-area: message; min-inline-size: 0; cursor: pointer; text-align: start; }
 .toast-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
 .toast-open:hover { color: var(--primary); }
+.toast-open:focus-visible { outline: none; }
 .toast-open:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
 .toast-actions, .toast-details { z-index: 1; }
 .toast-actions { grid-area: actions; display: flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); }

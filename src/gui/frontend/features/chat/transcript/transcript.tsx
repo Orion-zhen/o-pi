@@ -9,6 +9,7 @@ import { ReplyContent, useAutoFold } from "./transcript-sections.tsx";
 import { ReplyBreathing, replyTiming } from "./reply-breathing.tsx";
 import type { TranscriptSource } from "./transcript-items.ts";
 import type { TranscriptReply, TranscriptRow } from "./transcript-replies.ts";
+import { TranscriptNavigation } from "./transcript-navigation.tsx";
 import { useTranscriptRows } from "./use-transcript-rows.ts";
 import { NoticeGroupContent, type NoticeGroup } from "../messages/notices.tsx";
 
@@ -40,9 +41,11 @@ export const Transcript = memo(function Transcript({ source, entryIds = noEntrie
 		return rows;
 	}, [replies, notices]);
 	const initialCount = useRef(rows.length);
-	return <div className="transcript-rows">
+	if (!rows.length) return null;
+	return <TranscriptNavigation>
 		<AnimatePresence initial={false} presenceAffectsLayout={false}>{rows.map((row, index) =>
-			<Fade initial={index < initialCount.current ? false : fade.initial} key={row.key} className="transcript-row" data-first={index === 0}>
+			<Fade initial={index < initialCount.current ? false : fade.initial} key={row.key} className="transcript-row" data-first={index === 0}
+				role="article" tabIndex={-1} aria-label={`消息 ${index + 1}`} aria-description="上下键浏览，回车进入操作，Esc 返回消息">
 				<AnimatePresence initial={false} presenceAffectsLayout={false}>
 					{row.kind === "message" ? <Message key={row.key} value={row.message} entryId={entryIds[row.messageIndex]} />
 						: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} />
@@ -50,7 +53,7 @@ export const Transcript = memo(function Transcript({ source, entryIds = noEntrie
 				</AnimatePresence>
 			</Fade>
 		)}</AnimatePresence>
-	</div>;
+	</TranscriptNavigation>;
 });
 
 function InlineNotices({ group, live, clear }: InlineNotice) {

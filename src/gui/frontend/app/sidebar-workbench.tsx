@@ -1,12 +1,13 @@
 import { memo, useCallback, useRef, type CSSProperties } from "react";
 import { ChevronRight, FileDiff, FoldVertical, GitBranch, Plus, RefreshCw, Search } from "lucide-react";
+import { Toolbar } from "radix-ui";
 import { AnimatePresence } from "motion/react";
 import { Fade } from "@/ui/motion/animated.tsx";
 import type { SidebarView } from "./controls.ts";
 import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import { WorkspaceChanges, WorkspaceTree } from "@/features/workspace/workspace-tree.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { SearchInput } from "@/ui/search-input.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
@@ -24,15 +25,15 @@ export const SidebarWorkbench = memo(function SidebarWorkbench({ gui, close }: {
 	const blocked = !gui.connected;
 	const proportions: CSSProperties & { "--session-share": string; "--file-share": string } = { "--session-share": `${ratio}fr`, "--file-share": `${100 - ratio}fr` };
 	return <>
-		<div className="workbench-pane-tabs" aria-label="导航区域">
-			<Button variant="ghost" aria-pressed={pane === "sessions"} onClick={() => setPane("sessions")}>会话</Button>
-			<Button variant="ghost" aria-pressed={pane === "files"} onClick={() => { setPane("files"); setFilesOpen(true); }}>文件</Button>
-		</div>
+		<Toolbar.Root className="workbench-pane-tabs" aria-label="导航区域">
+			<Toolbar.Button asChild><Button variant="ghost" aria-pressed={pane === "sessions"} onClick={() => setPane("sessions")}>会话</Button></Toolbar.Button>
+			<Toolbar.Button asChild><Button variant="ghost" aria-pressed={pane === "files"} onClick={() => { setPane("files"); setFilesOpen(true); }}>文件</Button></Toolbar.Button>
+		</Toolbar.Root>
 		<div className="workbench-sections" ref={sections} data-files-open={filesOpen} data-pane={pane} style={proportions}>
 			<div className="workbench-sessions">
 				<div className="workbench-session-controls">
 					<div className="session-search-controls">
-						<div className="session-search"><Search aria-hidden="true" /><SearchInput aria-label="搜索会话" placeholder="搜索标题和内容…" maxLength={256} value={sessionSearch.text} onValueChange={sessionSearch.setText} /></div>
+						<div className="session-search"><Search aria-hidden="true" /><SearchInput data-focus-entry aria-label="搜索会话" placeholder="搜索标题和内容…" maxLength={256} value={sessionSearch.text} onValueChange={sessionSearch.setText} /></div>
 						<Hint content="新建会话"><Button variant="outline" className="session-create" aria-label="新建会话" disabled={blocked || !gui.sessionAction}
 							onClick={() => { void gui.sessionAction?.({ action: "new" }).catch(gui.setError); close(); }}>
 							<Plus aria-hidden="true" /><span className="session-create-label">新建</span>
@@ -51,21 +52,21 @@ export const SidebarWorkbench = memo(function SidebarWorkbench({ gui, close }: {
 					return { value: ratio, min, max: 100 - min, scale: height > 0 ? 100 / height : 0 };
 				}} />
 			<section className="workspace-files" aria-label="项目文件" data-open={filesOpen}>
-				<div className="workspace-files-heading">
-					<Button variant="ghost" className="files-toggle hover:bg-transparent active:bg-transparent" aria-label={filesOpen ? "收起文件区" : "展开文件区"} aria-expanded={filesOpen}
+				<Toolbar.Root className="workspace-files-heading" aria-label="文件工具">
+					<Toolbar.Button asChild><Button variant="ghost" className="files-toggle hover:bg-transparent active:bg-transparent" aria-label={filesOpen ? "收起文件区" : "展开文件区"} aria-expanded={filesOpen}
 						onClick={() => { setFilesOpen(!filesOpen); if (!filesOpen) setPane("files"); }}>
 						<ChevronRight data-open={filesOpen} /><span>文件</span>
-					</Button>
+					</Button></Toolbar.Button>
 					{git && <>
 						<Hint content={git.branch}><span className="git-branch">
 							<GitBranch aria-hidden="true" /><span>{git.branch}</span>
 						</span></Hint>
-						<IconButton label="显示文件变更" size="icon-sm" className="file-changes-toggle" aria-pressed={onlyChanges}
-							onClick={() => { setOnlyChanges(!onlyChanges); setFilesOpen(true); setPane("files"); }}><FileDiff /><span>{git.changes.length}</span></IconButton>
+						<ToolbarIconButton label="显示文件变更" size="icon-sm" className="file-changes-toggle" aria-pressed={onlyChanges}
+							onClick={() => { setOnlyChanges(!onlyChanges); setFilesOpen(true); setPane("files"); }}><FileDiff /><span>{git.changes.length}</span></ToolbarIconButton>
 					</>}
-					<IconButton label="刷新文件" size="icon-sm" disabled={!gui.cwd || !gui.connected || gui.workspaceMissing} onClick={workbench.refresh}><RefreshCw /></IconButton>
-					<IconButton label="折叠全部目录" size="icon-sm" disabled={gui.workspaceMissing || onlyChanges || !workbench.expanded.size} onClick={workbench.collapseAll}><FoldVertical /></IconButton>
-				</div>
+					<ToolbarIconButton label="刷新文件" size="icon-sm" disabled={!gui.cwd || !gui.connected || gui.workspaceMissing} onClick={workbench.refresh}><RefreshCw /></ToolbarIconButton>
+					<ToolbarIconButton label="折叠全部目录" size="icon-sm" disabled={gui.workspaceMissing || onlyChanges || !workbench.expanded.size} onClick={workbench.collapseAll}><FoldVertical /></ToolbarIconButton>
+				</Toolbar.Root>
 				<div className="workspace-files-content" inert={!filesOpen} aria-hidden={!filesOpen}>
 					{!gui.workspaceMissing && workbench.git.state === "error" && <p className="file-hint" role="alert">Git: {workbench.git.message}</p>}
 					<div className="workspace-files-scroll" data-list-scroll>

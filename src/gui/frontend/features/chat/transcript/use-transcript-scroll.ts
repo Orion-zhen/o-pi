@@ -159,8 +159,7 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 				void Promise.allSettled(expanding.flatMap((body) => body.getAnimations().map((animation) => animation.finished))).then(() => {
 					if (version !== locationVersion.current || !scroll.current?.contains(target)) return;
 					centerTarget(target);
-					target.tabIndex = -1;
-					target.focus({ preventScroll: true });
+					target.closest<HTMLElement>(".transcript-row")?.focus({ preventScroll: true });
 				});
 			});
 		},

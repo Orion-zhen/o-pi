@@ -1,6 +1,7 @@
 .tool-activity { --activity-rail-inset: var(--text-small); --activity-rail-padding: var(--space-4); min-width: 0; color: var(--muted-foreground); font-size: var(--text-small); contain: paint; }
 .activity-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; width: 100%; min-width: 0; padding: 0.625em 0.375em; border-radius: var(--radius-sm); text-align: left; transition: background var(--motion-duration-1) var(--motion-ease); }
 .activity-summary:hover { background: var(--accent); }
+.activity-summary:focus-visible { outline-offset: -2px; }
 .activity-summary svg { inline-size: 1.15em; block-size: 1.15em; flex-shrink: 0; }
 .activity-label { flex-shrink: 0; }
 .activity-target { flex: 1 1 0%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-size: var(--text-small); min-width: 0; }

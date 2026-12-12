@@ -45,6 +45,8 @@ export const fade = {
 	transition: { duration: motionDuration[2], ease: motionEase },
 } as const;
 
+export const focusMotion = { enter: fade.transition, move: dismiss, leave: dismiss } as const;
+
 export const reveal = {
 	initial: { height: 0, opacity: 0 },
 	animate: { height: "auto", opacity: 1 },

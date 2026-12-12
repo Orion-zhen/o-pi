@@ -1,6 +1,6 @@
 import type * as React from "react";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { Select as SelectPrimitive } from "radix-ui";
+import { Select as SelectPrimitive, Toolbar } from "radix-ui";
 import { cn } from "./class-names.ts";
 import { fieldSize, type FieldDensity } from "./control-size.ts";
 import "./dropdown.css";
@@ -14,7 +14,7 @@ export function SelectTrigger({ className, children, density = "default", ...pro
 		<SelectPrimitive.Trigger
 			data-slot="select-trigger"
 			className={cn(
-				"inline-flex w-fit min-w-0 items-center justify-between gap-[0.5em] rounded-md border border-input bg-(--surface) text-sm leading-normal transition-[background-color,color,border-color,box-shadow] control-focus hover:bg-accent disabled:pointer-events-none disabled:opacity-45 data-[state=open]:bg-accent [&>span:first-child]:min-w-0 [&>span:first-child]:truncate",
+				"inline-flex w-fit min-w-0 items-center justify-between gap-[0.5em] rounded-md border border-input bg-(--surface) text-sm leading-normal transition-[background-color,color,border-color,box-shadow] hover:bg-accent disabled:pointer-events-none disabled:opacity-45 data-[state=open]:bg-accent [&>span:first-child]:min-w-0 [&>span:first-child]:truncate",
 				fieldSize[density],
 				className,
 			)}
@@ -26,6 +26,10 @@ export function SelectTrigger({ className, children, density = "default", ...pro
 			</SelectPrimitive.Icon>
 		</SelectPrimitive.Trigger>
 	);
+}
+
+export function ToolbarSelectTrigger({ disabled, ...props }: React.ComponentProps<typeof SelectPrimitive.Trigger>) {
+	return <Toolbar.Button asChild disabled={disabled}><SelectTrigger density="compact" {...props} /></Toolbar.Button>;
 }
 
 export function SelectContent({ className, children, align = "end", sideOffset = 6, ...props }: React.ComponentProps<typeof SelectPrimitive.Content>) {

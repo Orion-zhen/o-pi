@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Toolbar } from "radix-ui";
 import { AnimatePresence } from "motion/react";
 import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
@@ -29,11 +30,12 @@ import { SessionActions } from "@/features/sessions/session-actions.tsx";
 import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import { SessionHeading } from "@/features/sessions/session-heading.tsx";
 import { locationProtocol } from "../../../harness/workspace/remote/connections/target.ts";
+import { navigateRegion } from "./region-navigation.ts";
 import { useGui } from "./use-gui.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { StartupEntranceContext, type StartupRegion } from "./welcome/startup-entrance.tsx";
 import { isTouchInput } from "@/ui/input-mode.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Sheet, SheetTrigger } from "@/ui/sheet.tsx";
@@ -106,7 +108,7 @@ export function App() {
 		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider delayDuration={350}>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
 			<Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-				<div className="app" data-collapsed={collapsed} ref={app} style={navigation.layout.style}>
+				<div className="app" onKeyDown={navigateRegion} data-collapsed={collapsed} ref={app} style={navigation.layout.style}>
 					<RegionBoundary scope="sidebar"><Sidebar
 						gui={navigation}
 						collapsed={collapsed}
@@ -124,8 +126,8 @@ export function App() {
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - mainMin - (beside ? right?.getBoundingClientRect().width ?? 0 : 0) - 16) };
 					}} />
 					<div className="chat-workspace" ref={workspace}>
-					<main className="main-panel" ref={main} tabIndex={-1} {...startup.interaction}>
-						<RegionBoundary scope="toolbar"><header className="topbar">
+					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction}>
+						<RegionBoundary scope="toolbar"><header className="topbar" data-focus-fallback>
 							<SheetTrigger asChild>
 								<IconButton className="mobile-menu" label="菜单">
 									<PanelLeft />
@@ -137,28 +139,26 @@ export function App() {
 								<div className="session-heading" />
 							)}
 							<ConnectionStatus {...statusInfo} />
-							{!connection.connected && (
-								<IconButton label="重新连接" onClick={connection.reconnect}>
-									<RefreshCw />
-								</IconButton>
-							)}
-							{connection.connected && snapshot?.remoteDisconnected && <IconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
-								onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></IconButton>}
-							{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} send={session.send} canSubmit={navigation.canSubmit}
-								canCopySession={gui.canCopySession} setPanel={panels.setPanel} notifications={gui.notifications} />
-								: <IconButton label="会话操作" disabled><Ellipsis /></IconButton>}
-							<IconButton
-								label={panels.sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
-								aria-expanded={panels.sessionPanelOpen}
-								disabled={!navigation.canSubmit && !offline}
-								onClick={() => {
-									if (panels.sessionPanelOpen) {
-										panels.setSessionPanelOpen(false);
-										restoreFocus();
-									}
-									else panels.setSessionPanelOpen(true);
-								}}
-							><PanelRight /></IconButton>
+							<Toolbar.Root aria-label="会话工具" className="flex items-center gap-[inherit]">
+								{!connection.connected && <ToolbarIconButton label="重新连接" onClick={connection.reconnect}><RefreshCw /></ToolbarIconButton>}
+								{connection.connected && snapshot?.remoteDisconnected && <ToolbarIconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
+									onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></ToolbarIconButton>}
+								{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} send={session.send} canSubmit={navigation.canSubmit}
+									canCopySession={gui.canCopySession} setPanel={panels.setPanel} notifications={gui.notifications} />
+									: <ToolbarIconButton label="会话操作" disabled><Ellipsis /></ToolbarIconButton>}
+								<ToolbarIconButton
+									label={panels.sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
+									aria-expanded={panels.sessionPanelOpen}
+									disabled={!navigation.canSubmit && !offline}
+									onClick={() => {
+										if (panels.sessionPanelOpen) {
+											panels.setSessionPanelOpen(false);
+											restoreFocus();
+										}
+										else panels.setSessionPanelOpen(true);
+									}}
+								><PanelRight /></ToolbarIconButton>
+							</Toolbar.Root>
 						</header></RegionBoundary>
 						<div className="conversation-canvas">
 						<AnimatePresence initial={false}>
@@ -205,7 +205,7 @@ export function App() {
 						const min = Math.min(12 * rem, available * 0.4);
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - Math.min(20 * rem, available * 0.45) - 8), scale: -1 };
 					}} />
-					<aside className="session-sidebar" aria-label="会话信息" data-open={panels.sessionPanelOpen} inert={!panels.sessionPanelOpen} aria-hidden={!panels.sessionPanelOpen}>
+					<aside className="session-sidebar" data-focus-region aria-label="会话信息" data-open={panels.sessionPanelOpen} inert={!panels.sessionPanelOpen} aria-hidden={!panels.sessionPanelOpen}>
 						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
 					</aside>
 					</div>

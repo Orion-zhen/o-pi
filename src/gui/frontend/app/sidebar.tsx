@@ -19,7 +19,7 @@ export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close }: 
 	const { animation, interaction } = useSectionEntrance("left");
 	const open = (kind: "settings" | "auth" | "model") => { close(); gui.setPanel({ kind }); };
 	const content = (compact: boolean, mobile: boolean, props?: typeof animation) => <>
-		<motion.div className="sidebar-brand" {...props}>
+		<motion.div className="sidebar-brand" data-focus-fallback {...props}>
 			<span className="brand" aria-hidden={compact}><span className="app-logo" aria-hidden="true" /><span>opi</span><small>workspace</small></span>
 			{mobile ? <SheetClose asChild><IconButton label="关闭菜单"><MorphIcon icon={PanelLeftClose} spring="smooth" size="1em" /></IconButton></SheetClose>
 				: <IconButton label={compact ? "展开侧栏" : "收起侧栏"} onClick={toggle} aria-expanded={!compact}><MorphIcon icon={compact ? PanelLeftOpen : PanelLeftClose} spring="smooth" size="1em" /></IconButton>}
@@ -54,7 +54,7 @@ export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close }: 
 		</motion.div></Toolbar.Root>
 	</>;
 	return <>
-		<aside className="sidebar" aria-label="侧栏" data-collapsed={collapsed} {...interaction}>{content(collapsed, false, animation)}</aside>
+		<aside className="sidebar" data-focus-region aria-label="侧栏" data-collapsed={collapsed} {...interaction}>{content(collapsed, false, animation)}</aside>
 		<SheetContent className="mobile-sidebar" aria-describedby={undefined}>
 			<SheetTitle className="sr-only">工作空间导航</SheetTitle>{content(false, true)}
 		</SheetContent>

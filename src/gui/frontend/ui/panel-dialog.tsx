@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { useRef, type ReactNode, type Ref } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "./icon-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "./dialog.tsx";
@@ -10,6 +10,7 @@ export function PanelDialog({ title, ref, children, close, restoreFocus }: {
 	close: () => void;
 	restoreFocus: () => void;
 }) {
+	const trigger = useRef<HTMLElement | null>(null);
 	return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
 		<DialogContent
 			ref={ref}
@@ -17,11 +18,14 @@ export function PanelDialog({ title, ref, children, close, restoreFocus }: {
 			aria-describedby={undefined}
 			onOpenAutoFocus={(event) => {
 				event.preventDefault();
+				const active = document.activeElement;
+				if (active instanceof HTMLElement && active.matches(":focus-visible")) trigger.current = active;
 				if (event.target instanceof HTMLElement) event.target.focus();
 			}}
 			onCloseAutoFocus={(event) => {
 				event.preventDefault();
-				restoreFocus();
+				trigger.current?.focus();
+				if (document.activeElement !== trigger.current) restoreFocus();
 			}}
 		>
 			<DialogHeader className="panel-header">

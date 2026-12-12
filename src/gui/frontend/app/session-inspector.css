@@ -16,7 +16,6 @@
 .subagent-reader { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 .subagent-reader-bar { padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--divider); }
 .subagent-reader-bar button { color: var(--link); }
-.subagent-reader-bar button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .subagent-reader-bar h2 { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-ui); font-weight: 600; }
 @media (pointer: coarse) { .subagent-reader-bar button { min-block-size: var(--touch-target); min-inline-size: var(--touch-target); } }
 .subagent-reader-scroll { overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: var(--space-4); }

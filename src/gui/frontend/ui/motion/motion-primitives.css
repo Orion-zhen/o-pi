@@ -1,3 +1,14 @@
+.focus-ring, .focus-fill { position: absolute; top: 0; left: 0; pointer-events: none; }
+.focus-ring { z-index: 3; outline: solid var(--ring); }
+body > .focus-ring { position: fixed; z-index: 60; }
+.focus-fill { z-index: -1; background: var(--primary); }
+@media (forced-colors: none) {
+	:is(body, .transcript-content):has(> .focus-ring:not([data-leaving])) :is(:focus-visible, .session-search:has(input:focus)) { outline-color: transparent; }
+	:is(.workspace-session-list, .workspace-tree, .workspace-changes):has(> .focus-fill) { position: relative; isolation: isolate; }
+	:has(> .focus-fill:not([data-leaving])) .overlay-list-row:has(> [data-list-entry]:focus-visible) { background: transparent; --row-action-background: transparent; }
+}
+@media (forced-colors: active) { .focus-ring, .focus-fill { display: none; } }
+
 .animated-background-target { position: relative; isolation: isolate; }
 .animated-background { position: absolute; inset: -1px; z-index: -1; border: 1px solid transparent; border-radius: inherit; background: var(--selected); pointer-events: none; }
 .transition-panel { position: relative; min-inline-size: 0; overflow: clip; }
