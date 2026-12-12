@@ -14,7 +14,7 @@ Host devbox
     User alice
 ```
 
-如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。也可在 Web 或 Desktop 的“设置 → 系统与扩展 → SSH 配置”中编辑 `Host` 段。保存时，宿主运行 `ssh -G`，按 `localhost` 求值草稿而不建立连接。OpenSSH 报错时保留草稿，不覆盖原文件。检查期间可能执行匹配的 `Match exec`。
+如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。也可在 Web 或 Desktop 的“设置 → 系统管理 → SSH 配置”中编辑 `Host` 段。保存时，宿主运行 `ssh -G`，按 `localhost` 求值草稿而不建立连接。OpenSSH 报错时保留草稿，不覆盖原文件。检查期间可能执行匹配的 `Match exec`。
 
 先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证。Linux 和 macOS 远端还需要绝对路径 `$HOME` 和 `PATH` 中的 `bash`。Windows 远端只用模型的 PowerShell 工具时无需安装 Bash。
 

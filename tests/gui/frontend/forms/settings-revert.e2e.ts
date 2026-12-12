@@ -28,7 +28,7 @@ test("主题色失焦提交与原位 JSONC 编辑回到原值后禁用保存", a
 	await expect(picker.getByRole("button", { name: "重置主题色", exact: true })).toBeHidden();
 	await page.keyboard.press("Escape");
 
-	await panel(page).getByRole("button", { name: "JSONC", exact: true }).click();
+	await panel(page).getByRole("button", { name: "gui.jsonc", exact: true }).click();
 	const config = panel(page);
 	await expect(page.getByRole("dialog")).toHaveCount(1);
 	const apply = config.getByRole("button", { name: "保存", exact: true });

@@ -12,7 +12,7 @@
 | 自定义模型服务 | `~/.pi/agent/models.json`，或 GUI 的“设置 → 模型服务” |
 | GUI 外观和交互 | GUI 设置，或 `~/.pi/agent/configs/gui.jsonc` |
 | 文件工具、网页工具、审批等 | `~/.pi/agent/configs/<模块>.jsonc` |
-| MCP 服务 | `~/.pi/agent/mcp.json`，或 GUI 的“设置 → 连接与集成” |
+| MCP 服务 | `~/.pi/agent/mcp.json`，或 GUI 的“设置 → 服务集成” |
 
 opi 不读写 Pi 的用户或项目 `settings.json`，也不会自动迁移。升级时只需按上表将想保留的字段写入对应模块。`shell_path` 和 `shell_command_prefix` 移至 `configs/shell-tools.jsonc`。模型服务、MCP、凭据和会话继续与 Pi 共享。
 
@@ -79,7 +79,7 @@ opi 模块的配置字段统一使用小写下划线命名（`snake_case`），�
 { "enabled": false }
 ```
 
-GUI 设置也可编辑这些模块。修改先保存在草稿中，点击“保存”写入配置，点击“放弃修改”撤销草稿。
+GUI 设置也可编辑这些模块。修改先保存在草稿中，点击“保存”写入配置，点击“放弃”撤销草稿。
 
 生效时机取决于模块。文件工具和网页工具在后续调用读取配置，自动标题等会话组件需要新建会话或 `/reload`，Desktop Web 监听设置需要重启应用。详情见各模块 Reference。
 

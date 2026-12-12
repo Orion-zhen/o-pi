@@ -18,7 +18,7 @@ export function ServiceCompat({ settings, reasoning, disabled, change }: {
 	const flags = completions
 		? [["supportsDeveloperRole", "Developer 角色"], ["supportsStore", "服务端存储"]] as const
 		: [["supportsDeveloperRole", "Developer 角色"]] as const;
-	return <Disclosure className="service-disclosure" summary="协议与思考" lazy>
+	return <Disclosure className="service-disclosure" summary="协议兼容" lazy>
 		<div className="settings-fields">
 			{completions && <ServiceChoice radio label="输出上限字段" value={own.maxTokensField} defaultValue={defaults.maxTokensField}
 				options={MAX_TOKENS_FIELDS.map((field) => [field, field])}

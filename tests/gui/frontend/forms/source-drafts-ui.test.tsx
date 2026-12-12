@@ -48,7 +48,7 @@ it.each([null, ""])("模块文件内容为 %j 时，只为缺失文件初始化�
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings send={send} disabled={false} id="autoTitle" title="自动标题" models={[]} currentModel={null}
 		query={vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: original, defaults, schema: autoTitleSchema })} /></View>);
-	await click("JSONC");
+	await click("auto-title.jsonc");
 	expect(source()?.defaultValue).toBe(original === null ? "{}\n" : "");
 	await input('{"max_messages":3}');
 	await input("");
@@ -68,11 +68,11 @@ it.each([
 		query={vi.fn().mockResolvedValue({ path: "mcp.json", content: original })} />
 		: <ModelServicesSettings send={send} disabled={false} session={null}
 			globalQuery={vi.fn().mockResolvedValue({ path: "models.json", content: original, schema: modelsConfigSchema, apis: [] })} />}</View>);
-	await click("JSON");
+	await click(`${kind}.json`);
 	expect(source()?.defaultValue).toBe(sourceText);
 	await click("表单");
 	expect(named("保存")?.disabled).toBe(true);
-	await click("JSON");
+	await click(`${kind}.json`);
 	await input(content);
 	await click("保存");
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: kind === "mcp" ? "saveMcpConfig" : "saveModelServices", original, content });
@@ -82,9 +82,9 @@ it.each([
 });
 
 it.each([
-	["module", "JSONC", "{}\n", "saveModuleConfig"],
-	["mcp", "JSON", '{"mcpServers":{"one":{"command":"node","enabled":false}}}', "saveMcpConfig"],
-	["models", "JSON", '{"providers":{"local":{"api":"openai-completions"}}}', "saveModelServices"],
+	["module", "auto-title.jsonc", "{}\n", "saveModuleConfig"],
+	["mcp", "mcp.json", '{"mcpServers":{"one":{"command":"node","enabled":false}}}', "saveMcpConfig"],
+	["models", "models.json", '{"providers":{"local":{"api":"openai-completions"}}}', "saveModelServices"],
 ] as const)("%s 源码跨视图、保存与放弃保留精确原文", async (kind, sourceButton, original, action) => {
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const props = { send, disabled: false };

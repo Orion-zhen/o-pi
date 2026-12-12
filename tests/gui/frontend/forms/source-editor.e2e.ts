@@ -15,7 +15,7 @@ test("GUI 源码编辑支持高亮、缩进、撤销，切回表单后统一保�
 	const file = path.join(agentDir, "configs", "gui.jsonc");
 	await writeFile(file, "{}\n");
 	const panel = await open(page);
-	await panel.getByRole("button", { name: "JSONC", exact: true }).click();
+	await panel.getByRole("button", { name: "gui.jsonc", exact: true }).click();
 	const source = panel.getByRole("textbox", { name: "GUI 设置 JSONC", exact: true });
 	await expect(page.getByRole("dialog")).toHaveCount(1);
 	await expect(panel.getByRole("radiogroup", { name: "主题", exact: true })).toHaveCount(0);
@@ -33,7 +33,7 @@ test("GUI 源码编辑支持高亮、缩进、撤销，切回表单后统一保�
 	expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 	await panel.getByRole("button", { name: "表单", exact: true }).click();
 	await expect(panel.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true })).toBeChecked();
-	await panel.getByRole("button", { name: "JSONC", exact: true }).click();
+	await panel.getByRole("button", { name: "gui.jsonc", exact: true }).click();
 	await panel.getByRole("button", { name: "保存", exact: true }).click();
 	await expect(panel.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
 	expect(await readFile(file, "utf8")).toBe(content);
@@ -42,8 +42,8 @@ test("GUI 源码编辑支持高亮、缩进、撤销，切回表单后统一保�
 test("会话配置源码保存后写入文件并更新会话表单", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "configs/session.jsonc");
 	const panel = await open(page);
-	await selectSettingsCategory(page, "对话与输入");
-	await panel.getByRole("region", { name: "消息队列", exact: true }).getByRole("button", { name: "JSONC", exact: true }).click();
+	await selectSettingsCategory(page, "对话交互");
+	await panel.getByRole("region", { name: "消息队列", exact: true }).getByRole("button", { name: "session.jsonc", exact: true }).click();
 	const source = panel.getByRole("textbox", { name: "设置 JSONC", exact: true });
 	await expect(source).toBeVisible();
 	await expect(page.getByRole("dialog")).toHaveCount(1);

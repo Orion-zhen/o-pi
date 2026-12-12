@@ -7,7 +7,7 @@ import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 async function open(page: Page) {
 	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "设置", exact: true }).click();
-	await selectSettingsCategory(page, "工具与代码");
+	await selectSettingsCategory(page, "文件处理");
 	return page.getByRole("region", { name: "LSP 服务器", exact: true });
 }
 
@@ -52,7 +52,7 @@ test("LSP 设置只检查命令，折叠支持键盘，刷新读取安装结果�
 	await remote.getByRole("button").click();
 	await expect(remote.getByText("127.0.0.1:2087", { exact: true })).toBeVisible();
 
-	await page.getByRole("region", { name: "代码智能", exact: true }).getByRole("button", { name: "JSONC", exact: true }).click();
+	await page.getByRole("region", { name: "代码智能", exact: true }).getByRole("button", { name: "lsp.jsonc", exact: true }).click();
 	await page.getByRole("textbox", { name: "lsp 全局 JSONC", exact: true }).fill(JSON.stringify({ servers: {
 		...servers, local: { ...servers.local, command: ["definitely-missing-draft-lsp"] },
 	} }));
@@ -63,8 +63,8 @@ test("LSP 设置只检查命令，折叠支持键盘，刷新读取安装结果�
 	await expect(local.getByText("可用", { exact: true })).toBeVisible();
 	await expect(missing.getByText("可用", { exact: true })).toBeVisible();
 	await expect(page.getByRole("textbox", { name: "lsp 全局 JSONC", exact: true })).toContainText("definitely-missing-draft-lsp");
-	await selectSettingsCategory(page, "网络与网页");
-	await selectSettingsCategory(page, "工具与代码");
+	await selectSettingsCategory(page, "网络访问");
+	await selectSettingsCategory(page, "文件处理");
 	await expect.poll(() => queries).toBe(3);
 	await expect(section.getByRole("button", { name: "刷新", exact: true })).toBeEnabled();
 	await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });

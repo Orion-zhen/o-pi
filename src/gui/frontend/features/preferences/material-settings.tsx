@@ -46,7 +46,7 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 	const active = focused ?? hovered;
 	const blocked = disabled || !value.enabled;
 	useLayoutEffect(() => previewMaterials(value), [value]);
-	return <SettingsSection title="磨砂与透明">
+	return <SettingsSection title="界面材质">
 		<div className="settings-fields">
 		<SettingsRow label="磨砂材质" disabled={disabled} reset={{ value: value.enabled, defaultValue: defaults.enabled, apply: () => change(["materials", "enabled"], undefined) }}>
 			<Switch aria-label="磨砂材质" checked={value.enabled} disabled={disabled} onCheckedChange={(checked) => change(["materials", "enabled"], checked)} />
@@ -55,7 +55,7 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 			<Switch aria-label="桌面背景透明" checked={value.desktop} disabled={blocked} onCheckedChange={(checked) => change(["materials", "desktop"], checked)} />
 		</SettingsRow>
 		</div>
-		<SettingsDisclosure title="分区域调整"><div className="material-detail-layout">
+		<SettingsDisclosure title="分区调整"><div className="material-detail-layout">
 		<MaterialPreview active={active} />
 		<div className="material-editor"><table className="material-table" aria-label="材质区域设置">
 			<thead><tr><th scope="col">区域</th>{parameters.map(({ label }) => <th key={label} scope="col">{label}</th>)}</tr></thead>

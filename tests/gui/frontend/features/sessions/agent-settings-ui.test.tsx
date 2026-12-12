@@ -49,10 +49,10 @@ it("表单草稿阻止打开源码，改回原值取消修改，保存使用会�
 	const query = vi.fn();
 	await render(<View send={send} query={query} />);
 	await click(toggle());
-	expect(named("JSONC")?.disabled).toBe(true);
+	expect(named("session.jsonc")?.disabled).toBe(true);
 	await click(toggle());
 	expect(named("保存")?.disabled).toBe(true);
-	expect(named("JSONC")?.disabled).toBe(false);
+	expect(named("session.jsonc")?.disabled).toBe(false);
 	await click(toggle());
 	await click(named("保存"));
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", ...settings, autoResize: false });
@@ -64,12 +64,12 @@ it("缓存保温选项按宿主顺序生成，修改、放弃和保存沿用表�
 	const query = vi.fn();
 	await render(<View send={send} query={query} />);
 	const choices = () => [...document.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="缓存保温"] [role="radio"]')];
-	expect(choices().map((choice) => choice.closest("label")?.textContent)).toEqual(CACHE_WARMING_MODES);
-	const choice = choices().find((choice) => choice.closest("label")?.textContent === "off");
+	expect(choices().map((choice) => choice.closest("label")?.textContent)).toEqual(["关闭", "仅运行时", "空闲时继续"]);
+	const choice = choices().find((choice) => choice.closest("label")?.textContent === "关闭");
 	await click(choice);
-	expect(named("JSONC")?.disabled).toBe(true);
+	expect(named("session.jsonc")?.disabled).toBe(true);
 	await click(named("放弃"));
-	expect(choices().find((choice) => choice.closest("label")?.textContent === "idle")?.getAttribute("aria-checked")).toBe("true");
+	expect(choices().find((choice) => choice.closest("label")?.textContent === "空闲时继续")?.getAttribute("aria-checked")).toBe("true");
 	await click(choice);
 	await click(named("保存"));
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", ...settings, cacheWarming: "off" });
@@ -89,10 +89,10 @@ it("表单改回原值后跟随最新会话设置，不留下旧草稿", async (
 it("无修改的源码退出后重新读取文件，不复用旧缓存", async () => {
 	const query = vi.fn().mockResolvedValueOnce("{}\n").mockResolvedValueOnce('{"images":{"auto_resize":false}}\n');
 	await render(<View send={vi.fn()} query={query} />);
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	expect(source()?.defaultValue).toBe("{}\n");
 	await click(named("表单"));
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	expect(query).toHaveBeenCalledTimes(2);
 	expect(source()?.defaultValue).toBe('{"images":{"auto_resize":false}}\n');
 	expect(named("保存")?.disabled).toBe(true);
@@ -104,12 +104,12 @@ it("源码跨视图保留草稿，失败不清空，保存和放弃使用精确�
 	const query = vi.fn().mockResolvedValue(original);
 	const send = vi.fn<AgentSend>().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
 	await render(<View send={send} query={query} />);
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	await input(content);
 	await click(named("表单"));
 	expect(toggle()?.disabled).toBe(true);
 	expect(document.querySelector("output")?.dataset.dirty).toBe("true");
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	expect(query).toHaveBeenCalledTimes(1);
 	expect(source()?.defaultValue).toBe(content);
 	await click(named("保存"));
@@ -129,7 +129,7 @@ it("源码跨视图保留草稿，失败不清空，保存和放弃使用精确�
 
 it("源码语法错误阻止保存和返回表单，放弃恢复原文", async () => {
 	await render(<View send={vi.fn()} query={vi.fn().mockResolvedValue("{}\n")} />);
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	await input('{"images":');
 	expect(named("保存")?.disabled).toBe(true);
 	expect(named("表单")?.disabled).toBe(true);
@@ -142,7 +142,7 @@ it("源码语法错误阻止保存和返回表单，放弃恢复原文", async (
 
 it("源码草稿在表单视图放弃后解除表单锁定", async () => {
 	await render(<View send={vi.fn()} query={vi.fn().mockResolvedValue("{}")} />);
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	await input("\n{}\n");
 	await click(named("表单"));
 	expect(toggle()?.disabled).toBe(true);
@@ -156,12 +156,12 @@ it("源码读取期间禁用编辑，读取失败后允许重试", async () => {
 	const pending = Promise.withResolvers<string>();
 	const query = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue("{}");
 	await render(<View send={vi.fn()} query={query} />);
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	expect(toggle()?.disabled).toBe(true);
-	expect(named("JSONC")?.disabled).toBe(true);
+	expect(named("session.jsonc")?.disabled).toBe(true);
 	await act(async () => { pending.reject(new Error("读取失败")); });
 	expect(toggle()?.disabled).toBe(false);
 	expect(document.querySelector('[role="alert"]')?.textContent).toBe("读取失败");
-	await click(named("JSONC"));
+	await click(named("session.jsonc"));
 	expect(source()?.defaultValue).toBe("{}");
 });

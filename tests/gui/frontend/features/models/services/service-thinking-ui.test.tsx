@@ -25,7 +25,7 @@ it("开关模板不提供等级输入框，切换回支持映射的模板后仍�
 	await render(view());
 	await act(async () => button("编辑模型 m")?.click());
 	await expand("思考等级映射");
-	await expand("协议与思考");
+	await expand("协议兼容");
 	expect(input("high")).toBeNull();
 	expect(input("off")).toBeNull();
 	expect(row("high")?.textContent).toContain("开启思考");
@@ -71,7 +71,7 @@ it("DeepSeek 原生格式联动独立参数和映射，off 不出现无效输入
 	await render(view());
 	await act(async () => button("编辑模型 m")?.click());
 	await expand("思考等级映射");
-	await expand("协议与思考");
+	await expand("协议兼容");
 	expect(input("high")).toBeNull();
 	expect(input("off")).toBeNull();
 	expect(button("独立 reasoning_effort 参数")?.disabled).toBe(false);
@@ -90,7 +90,7 @@ it("Responses 只展示原生等级映射，不显示格式或独立参数选择
 	const provider: DraftProvider = { api: "openai-responses", models: [{ id: "m", reasoning: true }] };
 	await render(<TooltipProvider><ServiceModels providerId="local" provider={provider} candidates={[]} disabled={false} change={change} /></TooltipProvider>);
 	await act(async () => button("编辑模型 m")?.click());
-	await expand("协议与思考");
+	await expand("协议兼容");
 	await expand("思考等级映射");
 	expect(button("思考格式")).toBeNull();
 	expect(button("独立 reasoning_effort 参数")).toBeNull();
@@ -112,7 +112,7 @@ it("模型定义决定协议控件，覆盖层的 api 不改变协议", async ()
 	expect(button("思考格式")).toBeNull();
 	expect(document.querySelector('[role="group"][aria-label="chatTemplateKwargs"]')).toBeNull();
 	expect(document.querySelector(".service-thinking")).not.toBeNull();
-	expect([...document.querySelectorAll("button")].some((entry) => entry.textContent === "协议与思考")).toBe(false);
+	expect([...document.querySelectorAll("button")].some((entry) => entry.textContent === "协议兼容")).toBe(false);
 	expect(button("默认思考等级")?.disabled).toBe(false);
 	expect(JSON.stringify(provider)).toBe(original);
 	expect(change).not.toHaveBeenCalled();
@@ -121,7 +121,7 @@ it("模型定义决定协议控件，覆盖层的 api 不改变协议", async ()
 	await render(view());
 	expect(button("思考格式")?.textContent).toBe("chat-template");
 	expect(document.querySelector('[role="group"][aria-label="chatTemplateKwargs"]')).not.toBeNull();
-	await expand("协议与思考");
+	await expand("协议兼容");
 	expect(button("Developer 角色")).not.toBeNull();
 	definition.api = "openai-responses";
 	await render(view());
@@ -148,7 +148,7 @@ it("未开启思考能力时禁用等级设置但保留重置入口", async () =
 	await render(<TooltipProvider><ServiceModels providerId="local" provider={provider} candidates={[]} disabled={false} change={change} /></TooltipProvider>);
 	await act(async () => button("编辑模型 m")?.click());
 	await expand("思考等级映射");
-	await expand("协议与思考");
+	await expand("协议兼容");
 	expect(button("默认思考等级")?.disabled).toBe(true);
 	expect(button("独立 reasoning_effort 参数")?.disabled).toBe(true);
 	expect(button("在 opi 中启用 high")?.disabled).toBe(true);

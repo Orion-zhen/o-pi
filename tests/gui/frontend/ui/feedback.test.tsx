@@ -18,7 +18,7 @@ it("导入错误 MCP 配置后，字段旁显示校验信息，折叠分组标�
 	const alerts = [...document.querySelectorAll('[role="alert"]')].map((element) => element.textContent);
 	for (const { message } of issues) expect(alerts.filter((text) => text?.includes(message))).toHaveLength(1);
 	const groups = [...document.querySelectorAll('[data-slot="collapsible-trigger"]')].map((element) => element.textContent);
-	expect(groups).toContain("工具与高级设置（需修复）");
+	expect(groups).toContain("高级设置（需修复）");
 	expect(groups).toContain("OAuth 高级设置（需修复）");
 	expect(alerts).toContain("enabled：启用状态必须是布尔值。 请使用 JSON 修复。");
 });

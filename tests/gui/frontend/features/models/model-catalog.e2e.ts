@@ -1,6 +1,7 @@
 import { writeConfigs } from "../../../../helpers/configs.ts";
 import { modelSnapshot } from "../../../helpers/model-snapshot.ts";
-import { writeFile } from "node:fs/promises";
+import { parse } from "jsonc-parser";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
@@ -31,7 +32,7 @@ test.beforeEach(async ({ page, workspace: { agentDir } }) => {
 test("搜索标题模型并用键盘选中", async ({ gui: { page } }) => {
 	if (test.info().project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "设置", exact: true }).click();
-	await selectSettingsCategory(page, "对话与输入");
+	await selectSettingsCategory(page, "对话交互");
 	const model = page.getByRole("combobox", { name: "标题模型", exact: true });
 	await model.click();
 	const search = page.getByRole("textbox", { name: "搜索模型" });
@@ -41,6 +42,26 @@ test("搜索标题模型并用键盘选中", async ({ gui: { page } }) => {
 	await page.keyboard.press("Enter");
 	await expect(model).toBeFocused();
 	await expect(model).toContainText("Mini");
+});
+
+test("模型偏好成对保存和重置默认服务与模型，保留常用列表", async ({ gui: { page }, workspace: { agentDir } }) => {
+	if (test.info().project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
+	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await selectSettingsCategory(page, "模型偏好");
+	const panel = page.getByRole("dialog", { name: "设置", exact: true });
+	const model = panel.getByRole("combobox", { name: "默认模型", exact: true });
+	const save = panel.getByRole("button", { name: "保存", exact: true });
+	const stored = async (): Promise<unknown> => parse(await readFile(path.join(agentDir, "configs", "model.jsonc"), "utf8"));
+	const enabled_models = ["local/cached", "local/preset", "local/mini"];
+	await model.click();
+	await page.getByRole("option").filter({ hasText: "local/mini" }).click();
+	await expect(model).toContainText("Mini");
+	await save.click();
+	await expect.poll(stored).toEqual({ default_provider: "local", default_model: "mini", enabled_models });
+	await panel.getByRole("button", { name: "重置默认模型", exact: true }).click();
+	await expect(model).toContainText("自动选择");
+	await save.click();
+	await expect.poll(stored).toEqual({ enabled_models });
 });
 
 test("提供方标签可区分同名模型，长标签换行且不改变常用顺序", async ({ gui: { page } }) => {

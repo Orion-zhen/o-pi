@@ -13,6 +13,8 @@ import { SourceEditor } from "@/forms/source-editor.tsx";
 import { SettingsRow, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 
+const cacheLabels = { off: "关闭", streaming: "仅运行时", idle: "空闲时继续" };
+
 function configError(content: string): string {
 	try {
 		parseModuleObject(content);
@@ -87,18 +89,21 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 				</SettingsRow>)}</div>
 			</SettingsSection>
 			<SettingsSection title="图片处理"><div className="settings-fields">{toggles([["autoResize", "自动缩放图片"], ["blockImages", "阻止图片发送"]])}</div></SettingsSection>
-			<SettingsSection title="会话维护">
+			<SettingsSection title="上下文压缩">
 				<div className="settings-fields">
 				{toggles([["compaction", "自动压缩"]])}
-				{([["reserveTokens", "压缩触发阈值（剩余量）"], ["keepRecentTokens", "保留近期对话"]] as const).map(([key, label]) =>
+				{([["reserveTokens", "剩余空间阈值"], ["keepRecentTokens", "近期对话保留量"]] as const).map(([key, label]) =>
 					<SettingsRow key={key} label={label}>
 						<SettingsNumber label={label} value={settings[key]} min={0} max={Number.MAX_SAFE_INTEGER} step={1} unit="token" disabled={blocked}
 							change={(value) => change({ ...settings, [key]: value })} />
 					</SettingsRow>)}
-				<SettingsRow label="缓存保温" layout="choice">
+				</div>
+			</SettingsSection>
+			<SettingsSection title="提示词缓存">
+				<div className="settings-fields"><SettingsRow label="缓存保温" layout="choice">
 					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label="缓存保温" value={settings.cacheWarming} disabled={blocked}
 						onValueChange={(value) => change({ ...settings, cacheWarming: value as GuiSnapshot["settings"]["cacheWarming"] })}>
-						{cacheWarmingModes.map((mode) => <Label key={mode} className="settings-radio-option"><RadioGroupItem value={mode} />{mode}</Label>)}
+						{cacheWarmingModes.map((mode) => <Label key={mode} className="settings-radio-option"><RadioGroupItem value={mode} />{cacheLabels[mode]}</Label>)}
 					</RadioGroup>
 				</SettingsRow></div>
 			</SettingsSection>

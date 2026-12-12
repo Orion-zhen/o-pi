@@ -3,13 +3,13 @@ import { equalConfigValues, mergeConfigValues } from "../../../../harness/worksp
 import type { GuiConfigDocument, GuiPreferences } from "../../../shared/config/preferences.ts";
 import { parseGuiPreferences } from "../../../shared/config/gui-validation.ts";
 
-export const guiSections = ["appearance", "interaction", "desktop_web"] as const;
+export const guiSections = ["appearance", "conversation", "desktop"] as const;
 export type GuiSection = typeof guiSections[number];
 export type ReadyGuiConfig = Extract<GuiConfigDocument, { state: "ready" }>;
 const sectionKeys = {
 	appearance: ["theme", "theme_color", "fonts", "font_sizes", "materials"],
-	interaction: ["send_shortcut", "open_file_links_externally", "prevent_sleep_while_running"],
-	desktop_web: ["desktop_web"],
+	conversation: ["send_shortcut"],
+	desktop: ["open_file_links_externally", "prevent_sleep_while_running", "desktop_web"],
 } as const;
 
 export function sectionChanged(before: GuiPreferences, after: GuiPreferences, section: GuiSection): boolean {

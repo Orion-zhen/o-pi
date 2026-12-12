@@ -51,7 +51,7 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 			change(group.path, next);
 		};
 		return <div key={group.path}>
-			<h3>{group.label}</h3>
+			<h4>{group.label}</h4>
 			<ul className="search-provider-list" aria-label={`${group.label}顺序`}>
 				{group.order.map(({ value: provider, label }, index) => {
 					const prefix = `${providersPath}.${provider}`;

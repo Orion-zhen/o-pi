@@ -15,7 +15,7 @@ it("表单修改只更新草稿，嵌套字段保留默认值", () => {
 	expect(draft.value.font_sizes).toEqual({ ...base.defaults.font_sizes, chat: 20 });
 	expect(parse(draft.content)).toEqual({ font_sizes: { chat: 20 } });
 	expect(sectionChanged(base.value, draft.value, "appearance")).toBe(true);
-	expect(sectionChanged(base.value, draft.value, "interaction")).toBe(false);
+	expect(sectionChanged(base.value, draft.value, "conversation")).toBe(false);
 	const restored = editPreference(draft, ["font_sizes", "chat"], undefined);
 	expect(restored.value.font_sizes).toEqual(base.defaults.font_sizes);
 	expect(sectionChanged(base.value, restored.value, "appearance")).toBe(false);

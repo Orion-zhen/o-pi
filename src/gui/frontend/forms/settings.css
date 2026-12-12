@@ -2,9 +2,11 @@
 .settings-section-heading h2 { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-heading); font-weight: 600; }
 .settings-group-heading h3 { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-ui); font-weight: 600; }
 .settings-heading-actions, .settings-action-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.settings-heading-actions { margin-inline-start: auto; }
-.settings-heading-actions > [data-slot="button"] { align-self: stretch; font-size: var(--text-small); line-height: 1.5; padding-block: 0.45em; }
-.gui-settings, .settings-module { display: flex; flex-direction: column; gap: var(--space-6); min-inline-size: 0; }
+.settings-heading-actions { margin-inline-start: auto; min-inline-size: 0; max-inline-size: 100%; }
+.settings-filename { font-size: var(--text-caption); color: var(--muted-foreground); overflow-wrap: anywhere; white-space: normal; }
+.settings-heading-actions > [data-slot="button"] { max-inline-size: 100%; align-self: stretch; font-size: var(--text-small); line-height: 1.5; padding-block: 0.45em; }
+.gui-settings, .settings-module { display: flex; flex-direction: column; gap: var(--space-5); min-inline-size: 0; }
+.gui-settings { gap: var(--space-6); }
 .settings-section { display: flex; flex-direction: column; gap: var(--space-2); min-inline-size: 0; }
 .settings-section-body, .settings-disclosure { min-inline-size: 0; padding-inline: var(--space-4); border: thin solid var(--divider); border-radius: var(--radius-lg); background: var(--control-surface); }
 .settings-section-body { display: flex; flex-direction: column; }
@@ -16,7 +18,7 @@
 .settings-section-body > .settings-disclosure { margin-block: 0; padding-inline: 0; border: 0; border-block-start: thin solid var(--divider); border-radius: 0; background: transparent; }
 .settings-section-body > .settings-disclosure .settings-disclosure-body { padding-block: var(--space-3); }
 .settings-actions { --settings-action-gap: var(--space-3); display: flex; flex-direction: column; padding-block-start: var(--space-4); border-block-start: thin solid var(--divider); }
-.settings-action-message { padding-block-end: var(--settings-action-gap); }
+.settings-action-message:not(:empty) { padding-block-end: var(--settings-action-gap); }
 .settings-save-status { color: var(--muted-foreground); font-size: var(--text-small); }
 .settings-description, .settings-warning, .settings-empty, .settings-badge, .gui-settings [role="status"], .settings-popover [role="status"] { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .gui-settings [role="alert"], .settings-popover [role="alert"], .settings-actions [role="alert"] { color: var(--destructive); font-size: var(--text-small); overflow-wrap: anywhere; }
@@ -34,11 +36,10 @@
 .preference-row[data-layout="wide"] { flex-direction: column; align-items: stretch; }
 .preference-row[data-layout="wide"] > .preference-label { flex: none; }
 .preference-row[data-layout="wide"] > .preference-control { inline-size: 100%; margin-inline-start: 0; }
-.preference-row[data-layout="choice"] { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-.preference-row[data-layout="choice"] > .preference-label { white-space: nowrap; }
-.preference-row[data-layout="choice"] > .preference-description { grid-column: 1 / -1; }
-.settings-radio-group { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3); min-inline-size: 0; max-inline-size: 100%; padding: 0.25em; overflow-x: auto; }
-.settings-radio-option { flex-shrink: 0; white-space: nowrap; font-weight: 400; cursor: pointer; }
+.preference-row[data-layout="choice"] { column-gap: var(--space-2); }
+.preference-row[data-layout="choice"] > .preference-label { flex-basis: auto; }
+.settings-radio-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-inline-size: 0; max-inline-size: 100%; padding: 0.25em; }
+.settings-radio-option { flex-shrink: 0; max-inline-size: 100%; overflow-wrap: anywhere; font-weight: 400; cursor: pointer; }
 .settings-radio-option:has([data-disabled]) { cursor: not-allowed; opacity: 0.5; }
 .preference-control > [data-slot="select-trigger"] { min-inline-size: min(18ch, 100%); }
 .settings-number-control { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }

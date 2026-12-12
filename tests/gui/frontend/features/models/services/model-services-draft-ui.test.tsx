@@ -69,11 +69,11 @@ it("页面只保留大标题，添加服务与源码按钮位于标题行", asyn
 	expect(heading?.querySelector("h2")?.textContent).toBe("模型服务");
 	expect([...document.querySelectorAll("h2, h3")].filter((heading) => !heading.closest('[aria-hidden="true"]'))).toHaveLength(1);
 	expect(heading?.contains(named("添加服务") ?? null)).toBe(true);
-	expect(heading?.contains(named("JSON") ?? null)).toBe(true);
+	expect(heading?.contains(named("models.json") ?? null)).toBe(true);
 	expect(document.body.textContent).not.toContain("/reload");
 	await click(named("添加服务"));
 	expect(document.querySelector('input[aria-label="服务 ID"]')).not.toBeNull();
-	await click(named("JSON"));
+	await click(named("models.json"));
 	expect(heading?.contains(named("表单") ?? null)).toBe(true);
 	expect(document.querySelector('textarea[aria-label="模型服务 JSON"]')).not.toBeNull();
 });
@@ -84,7 +84,7 @@ it("服务级配置位于候选模型操作和模型配置上方", async () => {
 	await render(<View query={query} send={vi.fn<ConfigCommand>().mockResolvedValue(undefined)} />);
 	await click(button("编辑服务 local"));
 	const controls = [...document.querySelectorAll("button")];
-	const sections = [named("协议与思考"), named("请求设置"), named("重新获取"), button("编辑模型 m")];
+	const sections = [named("协议兼容"), named("请求设置"), named("重新获取"), button("编辑模型 m")];
 	for (const section of sections) expect(section).toBeTruthy();
 	const positions = sections.map((section) => controls.findIndex((control) => control === section));
 	expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -125,7 +125,7 @@ it.each([undefined, false, true])("开关改回保存值 %s 后不再保存，�
 	expect(named("保存")?.disabled).toBe(true);
 	await click(named("保存"));
 	expect(send).not.toHaveBeenCalled();
-	await click(named("JSON"));
+	await click(named("models.json"));
 	expect(document.querySelector<HTMLTextAreaElement>("textarea")?.defaultValue).toBe(content);
 	expect(named("保存")?.disabled).toBe(true);
 });
@@ -136,7 +136,7 @@ it("一个字段改回原值不会清除其他字段的待保存修改", async (
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View query={query} send={send} />);
 	await click(button("编辑服务 local"));
-	await click(named("协议与思考"));
+	await click(named("协议兼容"));
 	await click(button("服务端存储"));
 	await click(named("请求设置"));
 	await click(button("强制 Bearer 认证"));
@@ -389,7 +389,7 @@ it.each([
 	expect(document.querySelector('input[aria-label="重试次数"]')).toBeNull();
 	await click(button("编辑模型 m"));
 	expect(document.querySelector('[role="combobox"][aria-label="思考格式"]')).toBeNull();
-	expect(named("协议与思考")).toBeUndefined();
+	expect(named("协议兼容")).toBeUndefined();
 	await click(named("思考等级映射"));
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="opi high 对应的服务商值"]')?.placeholder).toBe("使用 SDK 默认映射");
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]')?.placeholder).toBe("继承 SDK 输出预算");

@@ -9,14 +9,14 @@
 		"shell_path": { "type": ["string", "null"], "title": "Shell 路径" },
 		"shell_command_prefix": { "type": ["string", "null"], "title": "命令前缀" },
 		"default_timeout_seconds": {
-			"title": "超时",
+			"title": "默认执行超时",
 			"type": "integer",
 			"minimum": 1,
 			"maximum": 86400,
 			"default": 300
 		},
 		"python_venv_paths": {
-			"title": "Python 虚拟环境",
+			"title": "Python 虚拟环境路径",
 			"type": "array",
 			"items": { "type": "string", "minLength": 1 },
 			"uniqueItems": true,

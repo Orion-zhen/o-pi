@@ -17,7 +17,6 @@ type GuiSettingsState = {
 	changeSource: (content: string, section: GuiSection) => void;
 };
 const Context = createContext<GuiSettingsState | undefined | null>(null);
-const sectionCategories = { appearance: "appearance", interaction: "conversation", desktop_web: "connections" } as const;
 
 export function useGuiSettings() {
 	const state = useContext(Context);
@@ -39,8 +38,7 @@ export function GuiSettingsProvider({ document: latest, send, query, disabled, r
 		if (!draft) return [];
 		const { base, document } = draft;
 		return guiSections.filter((section) => draft.kind === "source" && section === draft.section
-			|| base.state === "ready" && document.state === "ready" && sectionChanged(base.value, document.value, section))
-			.map((section) => sectionCategories[section]);
+			|| base.state === "ready" && document.state === "ready" && sectionChanged(base.value, document.value, section));
 	}, [draft]);
 	useSettingsDraft("gui", {
 		title: "GUI 设置", categories, blocked: disabled,

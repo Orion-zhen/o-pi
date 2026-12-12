@@ -116,7 +116,7 @@ test.describe("MCP", () => {
 		await editor.fill("/mcp");
 		await editor.press("ControlOrMeta+Enter");
 		const settings = page.getByRole("dialog", { name: "设置", exact: true });
-		await settings.getByRole("region", { name: "MCP 服务", exact: true }).getByRole("button", { name: "JSON", exact: true }).click();
+		await settings.getByRole("region", { name: "MCP 服务", exact: true }).getByRole("button", { name: "mcp.json", exact: true }).click();
 		const config = settings.getByRole("textbox", { name: "全局 MCP JSON", exact: true });
 		await expect(config).toHaveValue(original);
 		await expect(settings.getByRole("button", { name: "重连", exact: true })).toHaveCount(0);

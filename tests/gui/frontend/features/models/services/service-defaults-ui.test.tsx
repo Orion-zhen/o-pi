@@ -36,7 +36,7 @@ it("表单直接选中实际值，渲染不把默认值写入草稿", async () =
 	const maxTokens = document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]');
 	expect(maxTokens?.value).toBe("");
 	expect(maxTokens?.placeholder).toBe("不限制（由服务端决定）");
-	await expand("协议与思考");
+	await expand("协议兼容");
 	expect(field("思考格式")?.textContent).toBe("openai");
 	expect(radioValue("输出上限字段")).toBe("max_completion_tokens");
 	expect(toggle("Developer 角色")?.getAttribute("aria-checked")).toBe("false");
@@ -59,7 +59,7 @@ it("模型覆盖继承模型定义及服务，服务地址改变后立即更新"
 	const view = () => <TooltipProvider><ServiceModels providerId="local" provider={provider} candidates={[]} disabled={false} change={vi.fn()} /></TooltipProvider>;
 	await render(view());
 	await act(async () => button("编辑模型 m")?.click());
-	await expand("协议与思考");
+	await expand("协议兼容");
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]')?.placeholder).toBe("继承：8192");
 	expect(toggle("思考能力")?.getAttribute("aria-checked")).toBe("true");
 	expect(button("文本")?.getAttribute("aria-pressed")).toBe("true");
@@ -107,7 +107,7 @@ it("显式配置等于默认值时，文本、选项和模型整体不显示重�
 	} } };
 	await render(<TooltipProvider><ServiceModels providerId="local" provider={provider} candidates={[]} disabled={false} change={vi.fn()} /></TooltipProvider>);
 	await act(async () => button("编辑模型 m")?.click());
-	await expand("协议与思考");
+	await expand("协议兼容");
 	for (const label of ["模型名称", "上下文 Token", "最大输出 Token", "输入类型", "思考能力", "思考格式", "输出上限字段", "服务端存储"]) {
 		expect(button(`重置${label}`), label).toBeNull();
 	}
@@ -132,7 +132,7 @@ it("内置模型覆盖不显示新模型的默认值，显式值仍可重置", a
 it("OpenRouter 下的不同模型名不会启用 Developer 角色", async () => {
 	const provider: DraftProvider = { api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", models: [{ id: "openai/m" }, { id: "other/m" }] };
 	await render(<TooltipProvider><ServiceCompat settings={serviceCompatSettings("local", provider)} disabled={false} change={vi.fn()} /></TooltipProvider>);
-	await expand("协议与思考");
+	await expand("协议兼容");
 	const control = toggle("Developer 角色");
 	expect(control?.getAttribute("aria-checked")).toBe("false");
 	expect(control?.getAttribute("aria-describedby")).toBeNull();

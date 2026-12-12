@@ -72,7 +72,7 @@ it("模块开关改回初始值后无需保存，默认值隐藏重置", async (
 	await click(button("自动生成标题"));
 	expectDirty(false);
 	expect(send).not.toHaveBeenCalled();
-	await click(named("JSONC"));
+	await click(named("auto-title.jsonc"));
 	expect(document.querySelector<HTMLTextAreaElement>("textarea")?.defaultValue).toBe(content);
 });
 
@@ -88,7 +88,7 @@ it("正文消息上限默认五条，自动命名关闭时仍可配置并保存"
 	expect(limit()?.getAttribute("step")).toBe("1");
 	expect(limit()?.disabled).toBe(false);
 	expect(button("标题模型")?.disabled).toBe(false);
-	await click(named("JSONC"));
+	await click(named("auto-title.jsonc"));
 	const source = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="autoTitle 全局 JSONC"]');
 	if (!source) throw new Error("缺少配置源码编辑器");
 	await act(async () => { source.value = '{"max_messages":3}'; source.dispatchEvent(new window.Event("input", { bubbles: true })); });
@@ -105,13 +105,15 @@ it("用量提示可独立开启，保存时保留自定义费用阈值", async (
 	const content = '{"thresholds":{"cache_miss_cost_usd":0.025}}';
 	const query = vi.fn().mockResolvedValue({ path: "notices.jsonc", content, defaults, schema: noticesSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
-	await render(<View><ModuleSettings id="notices" title="提示与提醒" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	await render(<View><ModuleSettings id="notices" title="消息通知" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	for (const label of ["缓存未命中提示", "缓存保温费用提示", "压缩与分支摘要费用提示"]) {
 		expect(button(label)?.getAttribute("aria-checked")).toBe("false");
 		await click(button(label));
 	}
 	await click(named("提示阈值"));
-	const cost = document.querySelector<HTMLInputElement>('input[aria-label="额外费用提示阈值（美元）"]');
+	const cost = document.querySelector<HTMLInputElement>('input[aria-label="额外费用提示阈值"]');
+	expect(cost?.getAttribute("aria-description")).toBe("$");
+	expect(cost?.nextElementSibling?.textContent).toBe("$");
 	expect(cost?.value).toBe("0.025");
 	expect(cost?.getAttribute("step")).toBe("any");
 	await click(named("保存"));
@@ -142,7 +144,7 @@ it("审批思考等级按审批模型显示，重置为当前模型时不改写�
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const review: GuiModel = { provider: "local", id: "review", name: "Review", contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
 	const current: GuiModel = { ...review, id: "session", name: "Session", thinking: { levels: ["off"], resolved: { xhigh: "off" } } };
-	await render(<View><ModuleSettings id="approvalGate" title="权限与安全" query={query} send={send} disabled={false} models={[current, review]} currentModel={current} /></View>);
+	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[current, review]} currentModel={current} /></View>);
 	expect(button("思考等级")?.textContent).toBe("xhigh");
 	expectDirty(false);
 	await click(button("重置审批模型"));
@@ -158,7 +160,7 @@ it("AI 审批可分别重置采纳延迟和两项历史上限，保存不改动�
 	const content = '{"ai_review":{"auto_apply_seconds":5,"max_turns":1,"max_tool_calls":0,"thinking_level":"high"}}';
 	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: JSON.stringify(approvalDefaults), schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
-	await render(<View><ModuleSettings id="approvalGate" title="权限与安全" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	for (const [label, saved, fallback] of [
 		["自动采纳延迟（0 不自动采纳）", "5", approvalDefaults.ai_review.auto_apply_seconds],
 		["对话轮数上限", "1", approvalDefaults.ai_review.max_turns], ["历史工具调用数上限", "0", approvalDefaults.ai_review.max_tool_calls],
@@ -178,7 +180,7 @@ it("非法字段类型停留在源码，修复后恢复原有数字控件", asyn
 	const query = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const send = vi.fn();
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	await click(named("JSONC"));
+	await click(named("auto-title.jsonc"));
 	const source = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="autoTitle 全局 JSONC"]');
 	if (!source) throw new Error("缺少配置源码编辑器");
 	await act(async () => { source.value = '{"max_messages":"oops"}'; source.dispatchEvent(new window.Event("input", { bubbles: true })); });
@@ -227,11 +229,11 @@ it.each([undefined, true])("MCP 开关 %s 跨表单和源码切换后改回初�
 	expectDirty(false);
 	await click(button("one"));
 	expectDirty(true);
-	await click(named("JSON"));
+	await click(named("mcp.json"));
 	await click(named("表单"));
 	await click(button("one"));
 	expectDirty(false);
-	await click(named("JSON"));
+	await click(named("mcp.json"));
 	expect(document.querySelector<HTMLTextAreaElement>("textarea")?.defaultValue).toBe(content);
 });
 
@@ -286,9 +288,9 @@ it("MCP 保存失败保留草稿，放弃和保存保持行节点与正确基准
 });
 
 it.each([
-	["appearance", "磨砂材质", "重置外观"],
-	["interaction", "执行任务时防止空闲睡眠", "重置对话交互"],
-	["desktop_web", "Web 访问", "重置桌面 Web 访问"],
+	["appearance", "磨砂材质", "重置界面外观"],
+	["desktop", "执行任务时防止空闲睡眠", "重置桌面应用"],
+	["desktop", "Web 访问", "重置桌面应用"],
 ] as const)("GUI %s 改回初始值后禁用保存，分组重置仅在非默认时显示", async (section, label, reset) => {
 	const defaults = readGuiDefaults();
 	const document: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}\n", value: defaults, defaults };
@@ -312,7 +314,7 @@ it("GUI 加载完成后可编辑，加载期间保留其它配置草稿", async 
 	const props = { send: vi.fn(), query: vi.fn(), disabled: false, refresh: vi.fn() };
 	const moduleQuery = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const view = (document: GuiConfigDocument | undefined) => <View><GuiSettingsProvider {...props} document={document}>
-		<Preferences title="对话交互" section="interaction" />
+		<Preferences title="桌面应用" section="desktop" />
 		<ModuleSettings id="autoTitle" title="自动标题" query={moduleQuery} send={props.send} disabled={false} models={[]} currentModel={null} />
 	</GuiSettingsProvider></View>;
 	await render(view(undefined));
@@ -334,11 +336,11 @@ it("恢复默认不同于初始值时仍需保存，另一项的修改不会被�
 	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}", value: defaults, defaults };
 	const document = editPreference(base, ["prevent_sleep_while_running"], !defaults.prevent_sleep_while_running);
 	await render(<View><GuiSettingsProvider document={document} send={vi.fn()} query={vi.fn()} disabled={false} refresh={vi.fn()}>
-		<Preferences title="对话交互" section="interaction" /></GuiSettingsProvider></View>);
+		<Preferences title="桌面应用" section="desktop" /></GuiSettingsProvider></View>);
 	await click(button("执行任务时防止空闲睡眠"));
 	expectDirty(true);
 	expect(button("重置执行任务时防止空闲睡眠")).toBeNull();
-	expect(visible("重置对话交互")).toBe(false);
+	expect(visible("重置桌面应用")).toBe(false);
 	await click(button("使用外部应用打开文件链接"));
 	await click(button("执行任务时防止空闲睡眠"));
 	expectDirty(true);
@@ -357,8 +359,8 @@ it("GUI 源码错误阻止保存和返回表单，失败与放弃保留正确草
 	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}\n", value: defaults, defaults };
 	const send = vi.fn<ConfigCommand>().mockRejectedValue(new Error("保存失败"));
 	await render(<View><GuiSettingsProvider document={base} send={send} query={vi.fn()} disabled={false} refresh={vi.fn()}>
-		<Preferences title="外观" section="appearance" /></GuiSettingsProvider></View>);
-	await click(named("JSONC"));
+		<Preferences title="界面外观" section="appearance" /></GuiSettingsProvider></View>);
+	await click(named("gui.jsonc"));
 	await inputSource('{"theme": 1}');
 	expect(named("保存")?.disabled).toBe(true);
 	expect(named("表单")?.disabled).toBe(true);
@@ -380,11 +382,11 @@ it("GUI 跨页表单与源码共享草稿，切换视图后统一保存", async 
 	const query = vi.fn().mockResolvedValue(base);
 	const props = { document: base, send, query, disabled: false, refresh: vi.fn() };
 	await render(<View><GuiSettingsProvider {...props}>
-		<Preferences title="外观" section="appearance" />
-		<div data-page="interaction"><Preferences title="对话交互" section="interaction" /></div>
+		<Preferences title="界面外观" section="appearance" />
+		<div data-page="desktop"><Preferences title="桌面应用" section="desktop" /></div>
 	</GuiSettingsProvider></View>);
 	await click(button("磨砂材质"));
-	const openSource = () => click([...document.querySelectorAll<HTMLButtonElement>('[data-page="interaction"] button')].find((entry) => entry.textContent === "JSONC"));
+	const openSource = () => click([...document.querySelectorAll<HTMLButtonElement>('[data-page="desktop"] button')].find((entry) => entry.textContent === "gui.jsonc"));
 	await openSource();
 	expect(parse(document.querySelector("textarea")?.defaultValue ?? "")).toMatchObject({ materials: { enabled: !defaults.materials.enabled } });
 	const content = `// 同一份草稿\n${JSON.stringify({ materials: { enabled: !defaults.materials.enabled }, prevent_sleep_while_running: true })}\n`;
@@ -404,22 +406,25 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const query = vi.fn().mockResolvedValue(base);
 	await render(<View><GuiSettingsProvider document={base} send={send} query={query} disabled={false} refresh={vi.fn()}>
-		<Preferences title="外观" section="appearance" />
-		<Preferences title="对话交互" section="interaction" />
-		<Preferences title="桌面 Web 访问" section="desktop_web" />
+		<Preferences title="界面外观" section="appearance" />
+		<Preferences title="桌面应用" section="desktop" />
+		<Preferences title="消息输入" section="conversation" />
 	</GuiSettingsProvider></View>);
 	await click(button("磨砂材质"));
 	await click(button("执行任务时防止空闲睡眠"));
+	await click(named("Enter"));
 	await click(button("Web 访问"));
-	expect(document.querySelector("output")?.textContent).toBe("appearance,connections,conversation");
+	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation,desktop");
 	await click(button("Web 访问"));
+	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation,desktop");
+	await click(button("执行任务时防止空闲睡眠"));
 	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation");
 	await click(named("保存"));
 	expect(send).toHaveBeenCalledTimes(1);
 	expect(query).toHaveBeenCalledTimes(1);
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveGuiConfig") throw new Error("缺少 GUI 保存操作");
-	expect(parse(action.content)).toEqual({ materials: { enabled: !defaults.materials.enabled }, prevent_sleep_while_running: true });
+	expect(parse(action.content)).toEqual({ materials: { enabled: !defaults.materials.enabled }, send_shortcut: "enter" });
 	expectDirty(false);
 });
 
@@ -436,11 +441,11 @@ it("GUI 源码保存后以新原文为基准放弃，并恢复表单的语义比
 		const [latest, setLatest] = useState<GuiConfigDocument>(base);
 		return <View><GuiSettingsProvider document={latest} send={send} query={vi.fn()} disabled={false}
 			refresh={async () => { setLatest(readPreferenceSource(base, stored)); }}>
-			<Preferences title="对话交互" section="interaction" />
+			<Preferences title="桌面应用" section="desktop" />
 		</GuiSettingsProvider></View>;
 	}
 	await render(<SavedView />);
-	await click(named("JSONC"));
+	await click(named("gui.jsonc"));
 	const content = '\n// 保留格式\n{ "send_shortcut": "enter" }\n\n';
 	await inputSource(content);
 	await click(named("保存"));
@@ -452,7 +457,7 @@ it("GUI 源码保存后以新原文为基准放弃，并恢复表单的语义比
 	await click(button("执行任务时防止空闲睡眠"));
 	await click(button("执行任务时防止空闲睡眠"));
 	expectDirty(false);
-	await click(named("JSONC"));
+	await click(named("gui.jsonc"));
 	expect(document.querySelector("textarea")?.defaultValue).toBe(content);
 	await inputSource(`\n${content}`);
 	await click(named("保存"));
@@ -464,9 +469,9 @@ it("GUI 损坏文件可通过共享源码修复，放弃恢复原来的错误文
 	const base: GuiConfigDocument = { state: "error", path: "gui.jsonc", content: "{", message: "文件损坏", defaults };
 	const send = vi.fn<ConfigCommand>().mockRejectedValue(new Error("保存失败"));
 	await render(<View><GuiSettingsProvider document={base} send={send} query={vi.fn()} disabled={false} refresh={vi.fn()}>
-		<Preferences title="对话交互" section="interaction" />
+		<Preferences title="桌面应用" section="desktop" />
 	</GuiSettingsProvider></View>);
-	await click(named("JSONC"));
+	await click(named("gui.jsonc"));
 	await inputSource("{}\n");
 	await click(named("表单"));
 	await click(button("执行任务时防止空闲睡眠"));
@@ -474,7 +479,7 @@ it("GUI 损坏文件可通过共享源码修复，放弃恢复原来的错误文
 	expect(send).toHaveBeenCalledWith(expect.objectContaining({ action: "saveGuiConfig", original: "{" }));
 	expectDirty(true);
 	await click(named("放弃"));
-	await click(named("JSONC"));
+	await click(named("gui.jsonc"));
 	expect(document.querySelector("textarea")?.defaultValue).toBe("{");
 	expectDirty(false);
 });
@@ -483,7 +488,7 @@ it("材质区域默认值不显示重置按钮", async () => {
 	const defaults = readGuiDefaults();
 	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}", value: defaults, defaults };
 	await render(<View><GuiSettingsProvider document={base} send={vi.fn()} query={vi.fn()} disabled={false} refresh={vi.fn()}>
-		<Preferences title="外观" section="appearance" /></GuiSettingsProvider></View>);
-	await click(named("分区域调整"));
+		<Preferences title="界面外观" section="appearance" /></GuiSettingsProvider></View>);
+	await click(named("分区调整"));
 	expect(button("重置内容画布材质")).toBeNull();
 });

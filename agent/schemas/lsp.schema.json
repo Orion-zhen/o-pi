@@ -19,11 +19,11 @@
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"enabled": { "title": "代码诊断", "type": "boolean", "default": true },
+				"enabled": { "title": "自动诊断", "type": "boolean", "default": true },
 				"max_wait_seconds": { "type": "number", "minimum": 0, "maximum": 60, "default": 3 },
 				"settle_seconds": { "type": "number", "minimum": 0, "maximum": 5, "default": 0.15 },
 				"max_related_locations": { "type": "integer", "minimum": 0, "maximum": 10, "default": 2 },
-				"min_severity": { "title": "诊断级别", "enum": ["error", "warning", "information", "hint"], "default": "warning" }
+				"min_severity": { "title": "最低诊断级别", "enum": ["error", "warning", "information", "hint"], "default": "warning" }
 			}
 		},
 		"grep": {

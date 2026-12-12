@@ -80,7 +80,7 @@ export function McpServerForm({ server, issues, disabled, change }: {
 				<McpPairs disabled={disabled} label="环境变量" rows={server.maps.env ?? []} change={(rows) => pairs("env", rows)} />
 			</McpField>
 		</>}
-		<SettingsDisclosure title={`工具与高级设置${issues.some(({ field }) => advancedFields.includes(field)) ? "（需修复）" : ""}`}>
+		<SettingsDisclosure title={`高级设置${issues.some(({ field }) => advancedFields.includes(field)) ? "（需修复）" : ""}`}>
 			<div className="mcp-advanced">
 				{!remote && <McpTextField label="工作目录" field="cwd" issues={issues} value={config.cwd} hint="留空使用会话目录，相对路径也以会话目录为基准。" onChange={(value) => field("cwd", value || undefined)} />}
 				<McpTextField label="能力描述" field="description" issues={issues} value={config.description} hint="向模型说明这个服务提供什么能力，不只是界面备注。" onChange={(value) => field("description", value || undefined)} />

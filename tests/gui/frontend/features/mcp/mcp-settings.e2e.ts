@@ -15,7 +15,7 @@ const form = (page: Page) => mcp(page).locator('.mcp-server[data-state="open"]')
 async function open(page: Page) {
 	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "设置", exact: true }).click();
-	await selectSettingsCategory(page, "连接与集成");
+	await selectSettingsCategory(page, "服务集成");
 }
 
 test.beforeEach(async ({ workspace: { agentDir } }) => {
@@ -160,27 +160,27 @@ test("表单添加本地服务、字段校验、跨分类草稿与无损保存",
 	await mcp(page).getByRole("button", { name: "添加环境变量", exact: true }).click();
 	await form(page).getByLabel("环境变量名称 2", { exact: true }).fill("TOKEN");
 	await expect(save).toBeDisabled();
-	await expect(mcp(page).getByRole("button", { name: "JSON", exact: true })).toBeDisabled();
+	await expect(mcp(page).getByRole("button", { name: "mcp.json", exact: true })).toBeDisabled();
 	await mcp(page).getByRole("button", { name: "删除环境变量 2", exact: true }).click();
-	await mcp(page).getByRole("button", { name: "工具与高级设置", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "高级设置", exact: true }).click();
 	await form(page).getByLabel("请求超时", { exact: true }).click();
 	await form(page).getByLabel("请求超时", { exact: true }).pressSequentially("1.5");
 	await expect(form(page).getByLabel("请求超时", { exact: true })).toHaveValue("1.5");
 	await form(page).getByLabel("服务名称", { exact: true }).fill("docs");
 	await expect(save).toBeDisabled();
 	await form(page).getByLabel("服务名称", { exact: true }).fill("filesystem");
-	await selectSettingsCategory(page, "外观");
-	await selectSettingsCategory(page, "连接与集成");
+	await selectSettingsCategory(page, "界面外观");
+	await selectSettingsCategory(page, "服务集成");
 	await expect(form(page).getByLabel("启动程序", { exact: true })).toHaveValue("npx");
 	expect(JSON.parse(await readFile(file, "utf8"))).toEqual(original);
 	await save.click();
 	await expect(save).toBeDisabled();
 	await expect(form(page).getByLabel("服务名称", { exact: true })).toHaveValue("filesystem");
-	await expect(form(page).getByRole("button", { name: "工具与高级设置", exact: true })).toHaveAttribute("aria-expanded", "true");
+	await expect(form(page).getByRole("button", { name: "高级设置", exact: true })).toHaveAttribute("aria-expanded", "true");
 	await form(page).getByLabel("服务名称", { exact: true }).fill("unsaved-name");
 	await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
 	await expect(form(page).getByLabel("服务名称", { exact: true })).toHaveValue("filesystem");
-	await expect(form(page).getByRole("button", { name: "工具与高级设置", exact: true })).toHaveAttribute("aria-expanded", "true");
+	await expect(form(page).getByRole("button", { name: "高级设置", exact: true })).toHaveAttribute("aria-expanded", "true");
 	expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...original, mcpServers: { ...original.mcpServers,
 		filesystem: { command: "npx", args: ["-y", "server-package", "path with spaces"], env: { TOKEN: "${LOCAL_TOKEN}" }, timeout: 1.5 },
 	} });
@@ -250,7 +250,7 @@ test("新建远程服务，编辑认证头、OAuth 和有序工具规则", async
 	await expect(save).toBeDisabled();
 	await form(page).getByLabel("回调端口", { exact: true }).fill("8765");
 	await form(page).getByLabel("客户端密钥", { exact: true }).fill("${CLIENT_SECRET}");
-	await mcp(page).getByRole("button", { name: "工具与高级设置", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "高级设置", exact: true }).click();
 	await mcp(page).getByRole("button", { name: "添加工具规则", exact: true }).click();
 	await form(page).getByLabel("工具规则名称 1", { exact: true }).fill("get_*");
 	await selectSetting(page, "工具规则方式 1", "deferred");
@@ -279,12 +279,12 @@ test("重新添加相同键值不产生修改，切换视图保留 JSON 原文",
 	await form(page).getByLabel("环境变量名称 1", { exact: true }).fill("KEY");
 	await form(page).getByLabel("环境变量值 1", { exact: true }).fill("value");
 	await expect(settings(page).getByRole("button", { name: "保存", exact: true })).toBeDisabled();
-	await mcp(page).getByRole("button", { name: "JSON", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "mcp.json", exact: true }).click();
 	await expect(mcp(page).getByLabel("全局 MCP JSON", { exact: true })).toHaveText(content);
 	const edited = `\n${content}\n`;
 	await mcp(page).getByLabel("全局 MCP JSON", { exact: true }).fill(edited);
 	await mcp(page).getByRole("button", { name: "表单", exact: true }).click();
-	await mcp(page).getByRole("button", { name: "JSON", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "mcp.json", exact: true }).click();
 	await expect(mcp(page).getByLabel("全局 MCP JSON", { exact: true })).toHaveText(edited);
 });
 
@@ -308,7 +308,7 @@ test("导入替换已展开的服务时重新初始化认证编辑模式", async
 
 test("JSON 与表单使用相同校验，空文本不能绕过保存检查", async ({ gui: { page } }) => {
 	await open(page);
-	await mcp(page).getByRole("button", { name: "JSON", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "mcp.json", exact: true }).click();
 	const source = mcp(page).getByLabel("全局 MCP JSON", { exact: true });
 	const save = settings(page).getByRole("button", { name: "保存", exact: true });
 	await source.fill(JSON.stringify({ mcpServers: { docs: {
@@ -320,7 +320,7 @@ test("JSON 与表单使用相同校验，空文本不能绕过保存检查", asy
 	await expect(save).toBeDisabled();
 	await mcp(page).getByRole("button", { name: "编辑 docs", exact: true }).click();
 	await expect(form(page).getByRole("alert").first()).toContainText("不区分大小写");
-	await mcp(page).getByRole("button", { name: "JSON", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "mcp.json", exact: true }).click();
 	await source.fill("");
 	await expect(save).toBeDisabled();
 	await expect(mcp(page).getByRole("button", { name: "表单", exact: true })).toBeDisabled();
@@ -334,7 +334,7 @@ test("JSON 与表单使用相同校验，空文本不能绕过保存检查", asy
 test("空文件可以切换编辑视图，不产生未保存修改", async ({ gui: { page }, workspace: { agentDir } }) => {
 	await writeFile(path.join(agentDir, "mcp.json"), "");
 	await open(page);
-	await mcp(page).getByRole("button", { name: "JSON", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "mcp.json", exact: true }).click();
 	await expect(mcp(page).getByRole("alert")).toHaveCount(0);
 	await expect(mcp(page).getByLabel("全局 MCP JSON", { exact: true })).toHaveText("");
 	await mcp(page).getByRole("button", { name: "表单", exact: true }).click();
@@ -344,9 +344,9 @@ test("空文件可以切换编辑视图，不产生未保存修改", async ({ gu
 
 test("共用草稿接口的普通 JSONC 设置仍能保存、放弃与重新读取", async ({ gui: { page } }) => {
 	await open(page);
-	await selectSettingsCategory(page, "工具与代码");
+	await selectSettingsCategory(page, "工具调用");
 	const section = settings(page).getByRole("region", { name: "终端执行", exact: true });
-	await section.getByRole("button", { name: "JSONC", exact: true }).click();
+	await section.getByRole("button", { name: "shell-tools.jsonc", exact: true }).click();
 	const source = section.getByLabel("shellTools 全局 JSONC", { exact: true });
 	const content = '{ "default_timeout_seconds": 42 }';
 	await source.fill(content);
@@ -359,8 +359,8 @@ test("共用草稿接口的普通 JSONC 设置仍能保存、放弃与重新读�
 	await settings(page).getByRole("button", { name: "关闭面板", exact: true }).click();
 	await page.reload();
 	await open(page);
-	await selectSettingsCategory(page, "工具与代码");
-	await section.getByRole("button", { name: "JSONC", exact: true }).click();
+	await selectSettingsCategory(page, "工具调用");
+	await section.getByRole("button", { name: "shell-tools.jsonc", exact: true }).click();
 	await expect(source).toHaveText(content);
 	await expect(save).toBeDisabled();
 });
@@ -380,7 +380,7 @@ test("损坏 JSON 可修复，外部修改冲突不丢失表单草稿", async ({
 	await expect(settings(page).locator(".settings-actions").getByRole("alert")).toContainText("未保存");
 	await expect(form(page).getByLabel("服务地址", { exact: true })).toHaveValue("https://edited.example/mcp");
 	expect(await readFile(file, "utf8")).toBe("{}");
-	await mcp(page).getByRole("button", { name: "JSON", exact: true }).click();
+	await mcp(page).getByRole("button", { name: "mcp.json", exact: true }).click();
 	await expect(source).toHaveText(/edited\.example/);
 	await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
 	await expect(source).toHaveText("{");

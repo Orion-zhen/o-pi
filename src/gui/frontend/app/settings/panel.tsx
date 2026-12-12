@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { Tabs } from "radix-ui";
+import { Select as SelectPrimitive, Tabs } from "radix-ui";
 import { motion } from "motion/react";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
 import type { Query, GlobalQuery, WorkspaceQuery } from "../../../shared/protocol/queries.ts";
@@ -20,7 +20,7 @@ import { ModelServicesSettings } from "@/features/models/services/model-services
 import { StorageSettings } from "@/features/storage/storage-settings.tsx";
 import { SshSettings } from "@/features/ssh/ssh-settings.tsx";
 import { SettingsActions, SettingsHeading, SettingsSection } from "@/forms/settings-controls.tsx";
-import { settingsCategories, type SettingsCategory } from "./navigation.ts";
+import { settingsCategories, settingsGroups, type SettingsCategory } from "./navigation.ts";
 import { SettingsCategoryContext, SettingsStateContext, type useSettingsCoordinator } from "@/forms/drafts.tsx";
 import "./settings.css";
 
@@ -56,25 +56,27 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 		disabled={!connected} models={snapshot?.models ?? []} currentModel={snapshot?.model ?? null} />;
 	const content = (id: SettingsCategory) => {
 		switch (id) {
-			case "appearance": return <GuiSettings title="外观" section="appearance" />;
+			case "appearance": return <GuiSettings title="界面外观" section="appearance" />;
 			case "conversation": return <>
-				<GuiSettings title="对话交互" section="interaction" />
-				{!window.opi && <NotificationSettings />}
+				<GuiSettings title="消息输入" section="conversation" />
 				{session ? <AgentSettings key={session.target.id} settings={session.snapshot.settings} cacheWarmingModes={session.snapshot.cacheWarmingModes} send={session.send} query={session.query} disabled={disabled} />
 					: <SettingsSection title="会话行为"><p className="settings-empty">未选择工作区</p></SettingsSection>}
-				{module("notices", "提示与提醒")}
 				{module("autoTitle", "自动标题")}
 			</>;
-			case "tools": return <>{module("tools", "工具选择")}{module("shellTools", "终端执行")}{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
-				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={category === "tools"} />
+			case "notices": return <>{module("notices", "消息通知")}{!window.opi && <NotificationSettings />}</>;
+			case "desktop": return <GuiSettings title="桌面应用" section="desktop" />;
+			case "models": return <ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={session} />;
+			case "model": return module("model", "模型偏好");
+			case "tools": return <>{module("tools", "工具选择")}{module("shellTools", "终端执行")}</>;
+			case "files": return <>{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
+				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={category === "files"} />
 			</>;
-			case "models": return <><ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={session} />{module("model", "模型行为")}</>;
-			case "web": return module("webTools", "网络与网页");
+			case "web": return module("webTools", "网络访问");
 			case "agents": return module("subagent", "子代理");
-			case "security": return <>{module("approvalGate", "权限与安全")}{module("resources", "项目资源")}</>;
+			case "resources": return module("resources", "项目资源");
+			case "security": return module("approvalGate", "权限审批");
 			case "connections": return <>
 				<McpSettings query={globalQuery} send={dispatch} disabled={!connected} />
-				<GuiSettings title="桌面 Web 访问" section="desktop_web" />
 				{module("discordPresence", "Discord 状态")}
 			</>;
 			case "ssh": return <SshSettings query={globalQuery} send={dispatch} disabled={!connected} />;
@@ -87,9 +89,9 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 			<aside className="settings-navigation">
 				<motion.div className="settings-navigation-scroll" layoutScroll>
 					<Tabs.List className="settings-tabs" aria-label="设置分类">
-						{[...new Set(settingsCategories.map(({ group }) => group))].map((group) => <div className="settings-nav-group" key={group}>
-							<span className="settings-nav-heading">{group}</span>
-							{settingsCategories.filter((item) => item.group === group).map(({ id, label, icon: Icon }) => <Tabs.Trigger key={id} value={id} asChild>
+						{settingsGroups.map(({ title, items }) => <div className="settings-nav-group" key={title}>
+							<span className="settings-nav-heading">{title}</span>
+							{items.map(({ id, label, icon: Icon }) => <Tabs.Trigger key={id} value={id} asChild>
 								<Button variant="ghost" className="animated-background-target" aria-label={label} aria-description={dirtyPages.has(id) ? "未保存" : undefined}>
 									<AnimatedBackground active={category === id} layoutId={highlightId} /><Icon aria-hidden="true" /><span>{label}</span>
 									{dirtyPages.has(id) && <span className="settings-unsaved" aria-hidden="true">•</span>}
@@ -100,7 +102,10 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 					<div className="settings-category-select">
 						<Select value={category} onValueChange={selectCategory}>
 							<SelectTrigger aria-label="设置分类"><SelectValue /></SelectTrigger>
-							<SelectContent>{settingsCategories.map(({ id, label }) => <SelectItem key={id} value={id}>{label}{dirtyPages.has(id) ? " •" : ""}</SelectItem>)}</SelectContent>
+							<SelectContent>{settingsGroups.map(({ title, items }) => <SelectPrimitive.Group key={title}>
+								<SelectPrimitive.Label className="settings-nav-heading">{title}</SelectPrimitive.Label>
+								{items.map(({ id, label }) => <SelectItem key={id} value={id}>{label}{dirtyPages.has(id) ? " •" : ""}</SelectItem>)}
+							</SelectPrimitive.Group>)}</SelectContent>
 						</Select>
 					</div>
 				</motion.div>

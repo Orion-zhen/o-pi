@@ -45,7 +45,7 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 			<SettingsSourceButton file="gui.jsonc" source={editing} disabled={blocked || editing && document.state === "error"} onClick={() => setEditing(!editing)} />
 		</motion.div>
 		<AnimatePresence initial={false} mode="popLayout" anchorX="right">
-			{!editing && document.state === "ready" && changed && <Fade key="reset" className="settings-heading-actions">
+			{!editing && section !== "conversation" && document.state === "ready" && changed && <Fade key="reset" className="settings-heading-actions">
 				<IconButton size="icon-sm" label={`重置${title}`} tooltip="恢复默认" disabled={blocked}
 					onClick={() => update(document, resetSection(document, section))}><RotateCcw /></IconButton>
 			</Fade>}
@@ -60,7 +60,7 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 	const change = (path: PreferencePath, value: string | string[] | number | boolean | undefined) => update(document, editPreference(document, path, value));
 	return <div className="settings-module">
 		{section === "appearance" ? <>
-				<SettingsSection title="主题与颜色" actions={actions}><div className="settings-fields">
+				<SettingsSection title="主题配色" actions={actions}><div className="settings-fields">
 					<SettingsRow label="主题" reset={{ value: document.value.theme, defaultValue: document.defaults.theme, apply: () => change(["theme"], undefined) }} disabled={blocked}>
 						<ToggleGroup type="single" size="sm" className="settings-preference-toggle" aria-label="主题" value={document.value.theme} disabled={blocked}>
 							{themeOptions.map(({ value, label, icon: Icon }) => <ToggleGroupItem key={value} value={value} className="animated-background-target"
@@ -83,7 +83,7 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 							change={(color) => change(["theme_color"], color === document.defaults.theme_color ? undefined : color)} />
 					</SettingsRow>
 				</div></SettingsSection>
-				<SettingsSection title="字体与字号">
+				<SettingsSection title="字体排版">
 					<div className="settings-fields">{(["ui", "code"] as const).map((kind) => <SettingsRow key={kind} label={kind === "ui" ? "界面字体" : "代码字体"} layout="fluid"
 						reset={{ value: document.value.fonts[kind], defaultValue: document.defaults.fonts[kind], apply: () => change(["fonts", kind], undefined) }} disabled={blocked}>
 						<FontPicker kind={kind} value={document.value.fonts[kind]} disabled={blocked} local={localFonts}
@@ -99,7 +99,18 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 				<MaterialSettings value={document.value.materials} defaults={document.defaults.materials} theme={document.value.theme} disabled={blocked}
 					change={change}
 					reset={(region, keys) => update(document, keys.reduce((draft, key) => editPreference(draft, ["materials", region, key], undefined), document))} />
-			</> : section === "desktop_web" ? <SettingsSection title="桌面 Web 访问" actions={<><span className="settings-badge">重启生效</span>{actions}</>}>
+			</> : section === "desktop" ? <>
+			<SettingsSection title="桌面行为" actions={actions}><div className="settings-fields">
+				<SettingsRow label="执行任务时防止空闲睡眠" reset={{ value: document.value.prevent_sleep_while_running, defaultValue: document.defaults.prevent_sleep_while_running, apply: () => change(["prevent_sleep_while_running"], undefined) }} disabled={blocked}>
+					<Switch aria-label="执行任务时防止空闲睡眠" checked={document.value.prevent_sleep_while_running} disabled={blocked}
+						onCheckedChange={(value) => change(["prevent_sleep_while_running"], value === document.defaults.prevent_sleep_while_running ? undefined : value)} />
+				</SettingsRow>
+				<SettingsRow label="使用外部应用打开文件链接" reset={{ value: document.value.open_file_links_externally, defaultValue: document.defaults.open_file_links_externally, apply: () => change(["open_file_links_externally"], undefined) }} disabled={blocked}>
+					<Switch aria-label="使用外部应用打开文件链接" checked={document.value.open_file_links_externally} disabled={blocked}
+						onCheckedChange={(value) => change(["open_file_links_externally"], value === document.defaults.open_file_links_externally ? undefined : value)} />
+				</SettingsRow>
+			</div></SettingsSection>
+			<SettingsSection title="桌面 Web 访问" actions={<span className="settings-badge">重启生效</span>}>
 				<div className="settings-fields">
 					<SettingsRow label="Web 访问" reset={{ value: document.value.desktop_web.enabled, defaultValue: document.defaults.desktop_web.enabled, apply: () => change(["desktop_web", "enabled"], undefined) }} disabled={blocked}>
 						<Switch aria-label="Web 访问" checked={document.value.desktop_web.enabled} disabled={blocked}
@@ -115,7 +126,8 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 					</SettingsRow>
 				</div>
 				<p className="settings-warning">免登录，勿暴露到公网。</p>
-			</SettingsSection> : <SettingsSection title={title} actions={actions}><div className="settings-fields">
+			</SettingsSection>
+		</> : <SettingsSection title={title} actions={actions}><div className="settings-fields">
 				<SettingsRow label="发送快捷键" reset={{ value: document.value.send_shortcut, defaultValue: document.defaults.send_shortcut, apply: () => change(["send_shortcut"], undefined) }} disabled={blocked}>
 					<ToggleGroup type="single" size="sm" className="settings-preference-toggle" aria-label="发送快捷键" value={document.value.send_shortcut} disabled={blocked}
 						onValueChange={(value) => { if (value) change(["send_shortcut"], value === document.defaults.send_shortcut ? undefined : value); }}>
@@ -124,14 +136,6 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 							{value === "mod-enter" ? `${navigator.userAgent.includes("Macintosh") ? "⌘" : "Ctrl"}+Enter` : "Enter"}
 						</ToggleGroupItem>)}
 					</ToggleGroup>
-				</SettingsRow>
-				<SettingsRow label="执行任务时防止空闲睡眠" reset={{ value: document.value.prevent_sleep_while_running, defaultValue: document.defaults.prevent_sleep_while_running, apply: () => change(["prevent_sleep_while_running"], undefined) }} disabled={blocked}>
-					<Switch aria-label="执行任务时防止空闲睡眠" checked={document.value.prevent_sleep_while_running} disabled={blocked}
-						onCheckedChange={(value) => change(["prevent_sleep_while_running"], value === document.defaults.prevent_sleep_while_running ? undefined : value)} />
-				</SettingsRow>
-				<SettingsRow label="使用外部应用打开文件链接" reset={{ value: document.value.open_file_links_externally, defaultValue: document.defaults.open_file_links_externally, apply: () => change(["open_file_links_externally"], undefined) }} disabled={blocked}>
-					<Switch aria-label="使用外部应用打开文件链接" checked={document.value.open_file_links_externally} disabled={blocked}
-						onCheckedChange={(value) => change(["open_file_links_externally"], value === document.defaults.open_file_links_externally ? undefined : value)} />
 				</SettingsRow>
 			</div></SettingsSection>}
 	</div>;

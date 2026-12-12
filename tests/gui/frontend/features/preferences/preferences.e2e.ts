@@ -76,12 +76,12 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	const light = theme.getByRole("radio", { name: "浅色", exact: true });
 	await dark.click();
 	await expect(dark).toBeChecked();
-	await selectSettingsCategory(page, "对话与输入");
+	await selectSettingsCategory(page, "对话交互");
 	await selectSetting(page, "发送快捷键", "Enter");
 	expect(await stored()).toEqual({});
 	await save.click();
 	await expect(async () => expect(await stored()).toEqual({ theme: "dark", send_shortcut: "enter" })).toPass();
-	await selectSettingsCategory(page, "外观");
+	await selectSettingsCategory(page, "界面外观");
 	await light.click();
 	await expect(light).toBeChecked();
 	await settings.getByRole("button", { name: "关闭面板", exact: true }).click();
@@ -90,7 +90,7 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await settings.getByRole("button", { name: "放弃", exact: true }).click();
 	await expect(dark).toBeChecked();
 	await expect(save).toBeDisabled();
-	await selectSettingsCategory(page, "连接与集成");
+	await selectSettingsCategory(page, "桌面应用");
 	await settings.getByRole("switch", { name: "Web 访问", exact: true }).check();
 	await settings.getByRole("textbox", { name: "监听地址", exact: true }).fill("::1");
 	await settings.getByRole("spinbutton", { name: "监听端口", exact: true }).fill("19200");
@@ -100,7 +100,7 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await selectSettingsCategory(page, "子代理");
 	const parallel = settings.getByRole("spinbutton", { name: "子代理并发上限", exact: true });
 	await parallel.fill("6");
-	await selectSettingsCategory(page, "对话与输入");
+	await selectSettingsCategory(page, "对话交互");
 	await selectSettingsCategory(page, "子代理");
 	await expect(parallel).toHaveValue("6");
 	await save.click();

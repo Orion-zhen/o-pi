@@ -41,27 +41,27 @@
 				"cache_miss_noise_tokens": {
 					"type": "integer",
 					"minimum": 0,
-					"title": "忽略不超过此值的未命中 token 数"
+					"title": "未命中忽略上限"
 				},
 				"cache_miss_tokens": {
 					"type": "integer",
 					"minimum": 0,
-					"title": "未命中提示阈值（token）"
+					"title": "未命中提示阈值"
 				},
 				"cache_miss_cost_usd": {
 					"type": "number",
 					"minimum": 0,
-					"title": "额外费用提示阈值（美元）"
+					"title": "额外费用提示阈值"
 				},
 				"cache_idle_seconds": {
 					"type": "number",
 					"minimum": 0,
-					"title": "标注空闲时长的阈值"
+					"title": "空闲时长标注阈值"
 				},
 				"display_cost_usd": {
 					"type": "number",
 					"minimum": 0,
-					"title": "未命中与摘要提示的最低显示金额（美元）"
+					"title": "未命中与摘要的最低显示金额"
 				}
 			}
 		},
