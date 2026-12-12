@@ -1,11 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-	createAgentSessionFromServices, createAgentSessionServices, createAgentSessionRuntime, SessionManager,
-	type AgentSessionRuntime,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import messagePerformance from "../../../src/harness/extensions/message-performance.ts";
 import { getAssistantPerformance, type AssistantPerformance } from "../../../src/harness/message-performance/types.ts";
 import { startModelServer } from "../../cli/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
@@ -14,7 +11,7 @@ const temp = useTempDir("opi-performance-session-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let cwd: string;
 let agentDir: string;
-let runtime: AgentSessionRuntime | undefined;
+let runtime: TestSession | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>> | undefined;
 
 beforeEach(async () => {
@@ -49,24 +46,11 @@ afterEach(async () => {
 });
 
 async function start(manager = SessionManager.create(cwd, path.join(temp.path, "sessions"))) {
-	runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
-		const services = await createAgentSessionServices({
-			cwd, agentDir,
-			resourceLoaderOptions: {
-				noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
-				extensionFactories: [{ name: "message-performance", factory: messagePerformance }],
-			},
-		});
-		return {
-			...await createAgentSessionFromServices({ services, sessionManager, ...(sessionStartEvent ? { sessionStartEvent } : {}) }),
-			services, diagnostics: services.diagnostics,
-		};
-	}, { cwd, agentDir, sessionManager: manager });
-	await runtime.session.bindExtensions({ mode: "print" });
+	runtime = await openTestSession(manager);
 	return runtime.session;
 }
 
-it("正文速度先于宿主事件发布，跨请求独立，并随 SDK 会话落盘恢复", async () => {
+it("正文速度先于宿主事件发布，跨请求独立，并随会话落盘恢复", async () => {
 	const session = await start();
 	const observed: Array<AssistantPerformance | undefined> = [];
 	const partials: Array<AssistantPerformance | undefined> = [];

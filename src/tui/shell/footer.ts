@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../render.ts";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { formatContext, formatTokens, formatWorkspace } from "../components/format.ts";
 import { tuiIcon } from "../components/icons.ts";

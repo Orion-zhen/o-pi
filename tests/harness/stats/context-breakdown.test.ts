@@ -1,4 +1,5 @@
-import type { SessionEntry, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../../src/harness/session/types.ts";
+import type { ToolInfo } from "../../../src/harness/tool-loadout/directory.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { countTextTokens } from "../../../src/harness/token-counter/count.ts";
@@ -42,7 +43,7 @@ describe("stats context breakdown", () => {
 		{ tokens: 0, percent: 0 },
 	])("区分压缩后的未知占比和已知零占比：$percent", async ({ tokens, percent }) => {
 		const stats = await buildContextBreakdown({
-			model: undefined, usage: { tokens, percent, contextWindow: 4000 },
+			model: undefined, usage: tokens === null ? { tokens, percent: null, contextWindow: 4000 } : { tokens, percent: 0, contextWindow: 4000 },
 			systemPrompt: "system", contextFiles: [], activeTools: [], allTools: [], branchEntries: [],
 		});
 		expect(stats.contextWindow).toBe(4000);

@@ -90,6 +90,6 @@ export interface PromptOptions {
 	expandPromptTemplates?: boolean;
 	images?: ImageContent[];
 	streamingBehavior?: "steer" | "followUp";
-	source?: "interactive" | "rpc" | "extension";
+	source?: "interactive" | "internal";
 }
 

@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../render.ts";
 import { formatToolCard } from "../../components/tool-card.ts";
 import { joinParts } from "../../components/text.ts";
 import { Type, type Static } from "typebox";

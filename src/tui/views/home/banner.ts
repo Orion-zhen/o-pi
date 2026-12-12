@@ -1,4 +1,4 @@
-import { VERSION, type Theme } from "@earendil-works/pi-coding-agent";
+import { VERSION, type Theme } from "../../render.ts";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { WORDMARK_LINES } from "./brand.ts";
 import { formatCapabilitySummary } from "./capabilities.ts";

@@ -13,7 +13,7 @@ export function isSkillsPlaceholder(skills: string): boolean {
 export function hasRemoteSessionResources(cwd: string, side: "host" | "worker"): boolean {
 	const root = realpathSync(cwd);
 	const pi = path.join(root, ".pi");
-	if (["settings.json", "mcp.json", "extensions", "prompts", "themes", "SYSTEM.md", "APPEND_SYSTEM.md"].some(name => resourceExists(path.join(pi, name)))) return true;
+	if (["settings.json", "mcp.json", "prompts", "themes", "SYSTEM.md", "APPEND_SYSTEM.md"].some(name => resourceExists(path.join(pi, name)))) return true;
 	const skills = path.join(pi, "skills");
 	if (resourceExists(skills) && (side === "worker" || !isSkillsPlaceholder(skills))) return true;
 	const home = homedir();

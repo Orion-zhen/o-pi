@@ -1,12 +1,14 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
-export async function writeMcpFixture(directory: string, options: { resources?: boolean; resourceOnly?: boolean; scriptOnly?: boolean; reverseRefresh?: boolean; holdRefresh?: { entered: string; release: string } } = {}): Promise<string> {
+export async function writeMcpFixture(directory: string, options: { delayMs?: number; shutdownLog?: string; resources?: boolean; resourceOnly?: boolean; scriptOnly?: boolean; reverseRefresh?: boolean; holdRefresh?: { entered: string; release: string } } = {}): Promise<string> {
 	const file = path.join(directory, "mcp-fixture.mjs");
 	await writeFile(file, `
 		import { createInterface } from "node:readline";
 		import { existsSync, writeFileSync } from "node:fs";
 		const send = (value) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...value }) + "\\n");
+		const log = ${JSON.stringify(options.shutdownLog ?? null)};
+		if (log) writeFileSync(log, "started");
 		let generation = 0, stale, refresh;
 		const reverse = ${!!options.reverseRefresh};
 		for await (const line of createInterface({ input: process.stdin })) {
@@ -27,6 +29,7 @@ export async function writeMcpFixture(directory: string, options: { resources?: 
 					}
 					result = { tools: (generation > 1 ? ["probe", "refresh", "extra"] : ["probe", "refresh"]).map(name => ({ name, description: "MCP_VISIBILITY_" + name + " " + generation, inputSchema: { type: "object", properties: ${JSON.stringify(options.scriptOnly ? { $vectorSearch: { type: "string" } } : {})} } })) }; break;
 				case "tools/call":
+					if (${options.delayMs ?? 0}) await new Promise(resolve => setTimeout(resolve, ${options.delayMs ?? 0}));
 					if (request.params.name === "refresh") {
 						const gate = ${JSON.stringify(options.holdRefresh ?? null)};
 						if (gate) { writeFileSync(gate.entered, "started"); while (!existsSync(gate.release)) await new Promise(r => setTimeout(r, 10)); }
@@ -41,6 +44,7 @@ export async function writeMcpFixture(directory: string, options: { resources?: 
 			}
 			send({ id: request.id, result });
 		}
+		if (log) writeFileSync(log, "released");
 	`);
 	return file;
 }

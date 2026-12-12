@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../../render.ts";
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../../../harness/lsp/types.ts";
 import { diagnosticLines } from "../../../../harness/file-tools/shared/mutation-presenter.ts";
 import type { MutationPostProcessProgressDetails } from "../../../../harness/file-tools/pi/progress.ts";

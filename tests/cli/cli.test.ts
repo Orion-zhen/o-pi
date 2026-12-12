@@ -1,7 +1,8 @@
 import { createCanvas } from "@napi-rs/canvas";
+import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import { constants, writeFileSync } from "node:fs";
-import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,14 +14,13 @@ import { countTextTokensSync } from "../../src/harness/token-counter/count.ts";
 
 const exec = promisify(execFile);
 const builtCli = path.resolve(process.platform === "win32" ? "dist/tui/opi.exe" : "dist/tui/opi");
-const piCli = path.resolve("node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
 const temp = useTempDir("opi-cli-");
 let cli: string;
 let cwd: string;
 let agentDir: string;
 let env: Record<string, string>;
 let server: Awaited<ReturnType<typeof startModelServer>>;
-let respond: (request: ModelRequest) => ModelResponse;
+let respond: (request: ModelRequest) => ModelResponse | Promise<ModelResponse>;
 
 beforeEach(async () => {
 	cwd = path.join(temp.path, "workspace");
@@ -67,18 +67,16 @@ async function printToolRequest(args: string[]) {
 	expect(result.stderr).toBe("");
 }
 
-async function runJson(args: string[] = []) {
-	const result = await run(["--mode", "json", "--offline", "--approve", "--no-session", ...args, "Run the fixture"]);
-	expect(result.stderr).toBe("");
-	return result.stdout.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+function readResults(file: string) {
+	return SessionManager.open(file).getBranch().flatMap(entry =>
+		entry.type === "message" && entry.message.role === "toolResult" ? [entry.message] : []);
 }
 
-function toolResults(events: Record<string, unknown>[]) {
-	return events.flatMap((event) => {
-		const message = event["message"];
-		return event["type"] === "message_end" && typeof message === "object" && message !== null
-			&& "role" in message && message.role === "toolResult" ? [message as Record<string, unknown>] : [];
-	});
+async function runTools(args: string[] = []) {
+	const file = path.join(temp.path, crypto.randomUUID() + ".jsonl");
+	const result = await run(["-p", "--offline", "--approve", "--session", file, ...args, "Run the fixture"]);
+	expect(result.stderr).toBe("");
+	return readResults(file);
 }
 
 function sequence(responses: ModelResponse[]): void {
@@ -103,14 +101,9 @@ function expectFullscreenImageOrder(output: string): void {
 }
 
 describe("standalone opi CLI", () => {
-	it.each([["--version"], ["--thinking", "invalid"], ["--session-id", "invalid"]])("保留 Pi 的参数和输出: %j", async (...args) => {
-		const original = exec(process.execPath, [piCli, ...args], { cwd, env, timeout: 15_000 });
-		original.child.stdin?.end();
-		const capture = async (promise: Promise<{ stdout: string | Buffer; stderr: string | Buffer }>) => promise.then(
-			(result) => ({ stdout: result.stdout, stderr: result.stderr, code: 0 }),
-			(error: { stdout: string; stderr: string; code: number }) => ({ stdout: error.stdout, stderr: error.stderr, code: error.code }),
-		);
-		expect(await capture(run(args))).toEqual(await capture(original));
+	it("输出版本并校验会话 ID", async () => {
+		expect((await run(["--version"])).stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+		await expect(run(["--session-id", "../invalid", "-p", "test"])).rejects.toMatchObject({ code: 1 });
 	});
 
 	it("--help 列出宿主支持的远程工作区和 Pi 的会话选项", async () => {
@@ -141,13 +134,6 @@ describe("standalone opi CLI", () => {
 		expect(await readFile(html, "utf8")).toMatch(/<!doctype html>/i);
 	});
 
-	it.each([true, false])("--agent-dir 在子命令前后都不开放包管理（前置：%s）", async (first) => {
-		const profile = ["--agent-dir", agentDir];
-		await expect(run(first ? [...profile, "list"] : ["list", ...profile])).rejects.toMatchObject({
-			code: 1, stderr: expect.stringContaining("opi does not manage Pi packages"),
-		});
-	});
-
 	it("--agent-dir 优先于环境变量，-- 后的参数留在消息中", async () => {
 		env.PI_CODING_AGENT_DIR = path.join(temp.path, "unused");
 		await run(["--agent-dir", agentDir, "--offline", "--approve", "--no-session", "-p", "--", "--agent-dir", "list"]);
@@ -162,6 +148,20 @@ describe("standalone opi CLI", () => {
 		await writeFile(file, JSON.stringify({ ...settings, defaultTools: [] }));
 		await printToolRequest([]);
 		expect(server.requests[0]?.tools ?? []).toEqual([]);
+	});
+
+	it.each([
+		{ flags: ["--no-tools"], expected: [] },
+		{ flags: ["--no-tools", "--tools", "+read"], expected: ["read"] },
+		{ flags: ["--tools", "read"], expected: ["read"] },
+		{ flags: ["--tools", "read,mcp__fixture__*", "--exclude-tools", "*__refresh"], expected: ["mcp__fixture__probe", "read"] },
+		{ flags: ["--no-builtin-tools"], expected: ["mcp__fixture__probe", "mcp__fixture__refresh"] },
+	])("直接发布的 MCP 工具遵循 $flags", async ({ flags, expected }) => {
+		const fixture = await writeMcpFixture(cwd);
+		const config = { command: process.execPath, args: [fixture], exposure: "direct" };
+		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fixture: config } }));
+		await printToolRequest(flags);
+		expect(server.requests[0]?.tools?.map(t => t.function.name).sort() ?? []).toEqual(expected);
 	});
 
 	it.each(["direct", "deferred"])("CLI 续写 GUI 分支时保留 %s 服务与单工具开关，再应用命令行增减项", async exposure => {
@@ -205,7 +205,7 @@ describe("standalone opi CLI", () => {
 	it.each([
 		{ selection: "+read,-bash", expected: ["find", "read"] },
 		{ selection: "read", expected: ["read"] },
-	])("--tools $selection 沿用 SDK 增减或替换默认集合", async ({ selection, expected }) => {
+	])("--tools $selection 增减或替换默认集合", async ({ selection, expected }) => {
 		const settings = JSON.parse(await readFile(path.join(agentDir, "settings.json"), "utf8"));
 		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ ...settings, defaultTools: ["find", "bash"] }));
 		await printToolRequest(["--tools", selection]);
@@ -231,7 +231,7 @@ describe("standalone opi CLI", () => {
 		const settingsPath = path.join(agentDir, "settings.json");
 		const settings = JSON.parse(await readFile(settingsPath, "utf8"));
 		await writeFile(settingsPath, JSON.stringify({ ...settings, ...(mode ? { codemode: { mode } } : {}) }));
-		await runJson(["--tools", "read,bash,skill,subagent,codemode"]);
+		await runTools(["--tools", "read,bash,skill,subagent,codemode"]);
 		expect(server.requests[0]?.tools?.map((tool) => tool.function.name).sort()).toEqual(["codemode", "skill", "subagent"]);
 	});
 
@@ -240,7 +240,7 @@ describe("standalone opi CLI", () => {
 			{ tool: "codemode", args: { code: 'return await api({query:"Read one text image PDF file", limit:1});' } },
 			{ tool: "codemode", args: { code: 'text(await tools.read({path:"sample.ts"}));' } },
 		]);
-		const results = toolResults(await runJson(["--tools", "read,codemode"]));
+		const results = await runTools(["--tools", "read,codemode"]);
 		expect(results.every((result) => result.isError === false)).toBe(true);
 		expect(JSON.stringify(results[0]?.content)).toContain("read(args:");
 		expect(JSON.stringify(results[1]?.content)).toContain("export const value = 1");
@@ -253,64 +253,12 @@ describe("standalone opi CLI", () => {
 			text({models: available.map(model => model.id), selected: selected.id,
 				images: "generateImages" in models, classifiers: "classify" in models});
 		` } }]);
-		const results = toolResults(await runJson(["--tools", "codemode"]));
+		const results = await runTools(["--tools", "codemode"]);
 		expect(results).toHaveLength(1);
 		expect(results[0]).toMatchObject({ isError: false });
 		expect(results[0]?.content).toEqual(expect.arrayContaining([
 			expect.objectContaining({ type: "text", text: '{"models":["test"],"selected":"test","images":true,"classifiers":true}' }),
 		]));
-	});
-
-	it("codemode 传递图片尺寸选项，图片词元和费用计入父结果", async () => {
-		const extension = path.join(agentDir, "image-model.ts");
-		const png = createCanvas(2, 2).toBuffer("image/png").toString("base64");
-		await writeFile(extension, `export default (pi) => pi.registerProvider("fixture-images", {
-			baseUrl:"http://127.0.0.1", apiKey:"fixture",
-			models:[{type:"image", id:"paint", name:"Paint", api:"fixture-image", input:["text"], output:["image"], cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}],
-			images:{"fixture-image":{generateImages:async (model, context, options) => {
-				if (options.aspectRatio !== "16:9" || options.size !== "2K") throw new Error("Missing image options");
-				return {api:model.api,provider:model.provider,model:model.id,timestamp:Date.now(),stopReason:"stop",
-					output:[{type:"image",mimeType:"image/png",data:${JSON.stringify(png)}}],
-					usage:{input:1,output:10,imageOutput:9,totalTokens:11,cacheRead:0,cacheWrite:0,cost:{input:0,output:0.03,cacheRead:0,cacheWrite:0,total:0.03}}};
-			}}}
-		});`);
-		sequence([{ tool: "codemode", args: { code: `
-			const result = await models.generateImages({provider:"fixture-images",id:"paint"}, {input:[{type:"text",text:"Paint"}]}, {aspectRatio:"16:9",size:"2K"});
-			if (result.stopReason !== "stop") throw new Error(result.errorMessage);
-			image(result.output[0]);
-		` } }]);
-		const results = toolResults(await runJson(["-e", extension, "--tools", "codemode"]));
-		expect(results).toMatchObject([{ isError: false, usage: { output: 10, imageOutput: 9, totalTokens: 11, cost: { total: 0.03 } } }]);
-		expect(results[0]?.content).toContainEqual(expect.objectContaining({ type: "image", data: png }));
-	});
-
-	it("codemode 将 read 图片直接交给分类 API，费用只记入父结果", async () => {
-		const canvas = createCanvas(2, 2);
-		canvas.getContext("2d").fillRect(0, 0, 2, 2);
-		const image = canvas.toBuffer("image/png");
-		await writeFile(path.join(cwd, "photo.png"), image);
-		const extension = path.join(agentDir, "classifier.ts");
-		await writeFile(extension, `export default (pi) => pi.registerProvider("fixture-classifier", {
-			baseUrl: "http://127.0.0.1", apiKey: "fixture",
-			models: [{type:"classifier", id:"vision", name:"Vision fixture", api:"fixture-classify", input:["text","image"], contextWindow:128000, cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}],
-			classifiers: {"fixture-classify": {classify: async (model, context) => {
-				if (context.images?.[0]?.data !== ${JSON.stringify(image.toString("base64"))}) throw new Error("Image payload lost");
-				if (context.images[0].mimeType !== "image/png" || context.state.task !== "test") throw new Error("Image context lost");
-				return {api:model.api,provider:model.provider,model:model.id,answers:{valid:{type:"bool",probability:1}},stopReason:"stop",timestamp:Date.now(),
-					usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2,cost:{input:0.01,output:0.02,cacheRead:0,cacheWrite:0,total:0.03}}};
-			}}}
-		});`);
-		sequence([{ tool: "codemode", args: { code: `
-			const photo = await tools.read({path:"photo.png"});
-			const model = await models.getModelOfType("classifier", "fixture-classifier", "vision");
-			const result = await models.classify(model, {state:{task:"test"}, images:[photo], questions:{valid:{type:"bool", instructions:"Inspect image", criteria:{true:"Valid",false:"Invalid"}}}});
-			if (result.stopReason !== "stop") throw new Error(result.errorMessage);
-			text(result.answers); image(photo);
-		` } }]);
-		const results = toolResults(await runJson(["-e", extension, "--tools", "read,codemode"]));
-		expect(results[0]).toMatchObject({ isError: false, usage: { cost: { total: 0.03 } } });
-		expect(results[0]?.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "text", text: expect.stringContaining('"probability":1') })]));
-		expect(JSON.stringify(server.requests.at(-1)?.messages)).toContain(`data:image/png;base64,${image.toString("base64")}`);
 	});
 
 	it("codemode 跨调用存储只提交成功脚本的写入", async () => {
@@ -320,12 +268,12 @@ describe("standalone opi CLI", () => {
 			{ tool: "codemode", args: { code: 'text(await tools.read({path:load("files")[0].path})); store("files", undefined);' } },
 			{ tool: "codemode", args: { code: 'return load("files") === undefined;' } },
 		]);
-		const results = toolResults(await runJson(["--tools", "find,read,codemode"]));
+		const results = await runTools(["--tools", "find,read,codemode"]);
 		expect(results).toHaveLength(4);
 		expect(results[0]?.isError).toBe(false);
 		expect(results[1]?.isError).toBe(true);
 		expect(JSON.stringify(results[1]?.content)).toContain("partial");
-		expect(results[2]?.isError).toBe(false);
+		expect(results[2]?.isError, JSON.stringify(results)).toBe(false);
 		expect(JSON.stringify(results[2]?.content)).toContain("export const value = 1");
 		expect(JSON.stringify(results[3]?.content)).toContain("true");
 	});
@@ -339,12 +287,12 @@ describe("standalone opi CLI", () => {
 			]); text("nested done");` } },
 			{ tool: "codemode", args: { code: 'text(await tools.edit({path: "sample.ts", edits: [{old: "two", new: "three"}]}));' } },
 		]);
-		const events = await runJson(["--tools", "read,bash,edit,codemode"]);
-		const results = toolResults(events);
+		const events = await runTools(["--tools", "read,bash,edit,codemode"]);
+		const results = events;
 		expect(results).toHaveLength(3);
 		expect(results.every((result) => result.isError === false)).toBe(true);
 		expect(results[1]).toMatchObject({ nestedCalls: { complete: true, calls: [{ name: "bash", status: "ok" }, { name: "bash", status: "ok" }] } });
-		expect(events.filter((event) => event.type === "tool_execution_start" && event.parentToolCallId)).toHaveLength(4);
+		expect(events.flatMap(r => r.nestedCalls?.calls ?? [])).toHaveLength(4);
 		expect(await readFile(path.join(cwd, "sample.ts"), "utf8")).toBe("three\n");
 	});
 
@@ -355,9 +303,9 @@ describe("standalone opi CLI", () => {
 			{ tool: "codemode", args: { code: '// @options: {"timeout_ms": 1000}\nawait tools.bash({command: "printf changed > sample.ts; sleep 10"});' } },
 			{ tool: "codemode", args: { code: 'text(await tools.edit({path: "sample.ts", edits: [{old: "changed", new: "after-abort"}]}));' } },
 		]);
-		const results = toolResults(await runJson(["--tools", "read,bash,edit,codemode"]));
+		const results = await runTools(["--tools", "read,bash,edit,codemode"]);
 		expect(results[1]?.isError).toBe(true);
-		expect(results[2]?.isError).toBe(false);
+		expect(results[2]?.isError, JSON.stringify(results)).toBe(false);
 		expect(await readFile(path.join(cwd, "sample.ts"), "utf8")).toBe("after-abort");
 	});
 
@@ -366,27 +314,27 @@ describe("standalone opi CLI", () => {
 			const blocked = await Promise.allSettled([tools.bash({command: "sudo true"})]);
 			text({status: blocked[0].status, bash: "bash" in tools, skill: "skill" in tools, subagent: "subagent" in tools});
 		` } }]);
-		const events = await runJson(["--tools", "bash,skill,subagent,codemode"]);
-		const results = toolResults(events);
+		const events = await runTools(["--tools", "bash,skill,subagent,codemode"]);
+		const results = events;
 		expect(results[0]).toMatchObject({ isError: false });
 		expect(results[0]?.content).toEqual(expect.arrayContaining([
 			expect.objectContaining({ type: "text", text: '{"status":"rejected","bash":true,"skill":false,"subagent":false}' }),
 		]));
-		expect(events.find((event) => event.type === "tool_execution_end" && event.toolName === "bash")).toMatchObject({ isError: true });
+		expect(events.flatMap(r => r.nestedCalls?.calls ?? [])).toContainEqual(expect.objectContaining({ name: "bash", status: "error" }));
 	});
 
 	it.each(["skill", "subagent"])("codemode 拒绝脚本调用 model-only 工具 %s", async (name) => {
 		sequence([{ tool: "codemode", args: { code: `await tools.${name}({});` } }]);
-		const events = await runJson(["--tools", "skill,subagent,codemode"]);
-		expect(toolResults(events)[0]).toMatchObject({ isError: true });
-		expect(JSON.stringify(toolResults(events))).toContain(`tools.${name} does not exist`);
-		expect(events.some((event) => event.type === "tool_execution_start" && event.toolName === name)).toBe(false);
+		const events = await runTools(["--tools", "skill,subagent,codemode"]);
+		expect(events[0]).toMatchObject({ isError: true });
+		expect(JSON.stringify(events)).toContain(`tools.${name} does not exist`);
+		expect(events.some(r => r.nestedCalls?.calls.some(c => c.name === name))).toBe(false);
 	});
 
 	it("codemode 拒绝模型绕过脚本直接调用普通工具", async () => {
 		sequence([{ tool: "read", args: { path: "sample.ts" } }]);
-		const events = await runJson(["--tools", "read,codemode"]);
-		const results = toolResults(events);
+		const events = await runTools(["--tools", "read,codemode"]);
+		const results = events;
 		expect(results[0]).toMatchObject({ isError: true });
 		expect(JSON.stringify(results)).toContain("Call this tool from a codemode script");
 		expect(JSON.stringify(results)).not.toContain("export const value");
@@ -395,16 +343,16 @@ describe("standalone opi CLI", () => {
 	it("codemode 用结构化搜索完成依赖读取，减少模型往返和中间输出", async () => {
 		for (let i = 0; i < 50; i++) await writeFile(path.join(cwd, `sample-unused-${i}.ts`), "unused\n");
 		sequence([{ tool: "find", args: { query: "sample", glob: "*.ts" } }, { tool: "read", args: { path: "sample.ts" } }]);
-		await runJson(["--tools", "find,read"]);
+		await runTools(["--tools", "find,read"]);
 		const direct = [...server.requests];
 		sequence([{ tool: "codemode", args: { code: `
 			const found = await tools.find({query: "sample", glob: "*.ts"});
 			const target = found.matches.find(m => m.path === "sample.ts");
 			text(await tools.read({path: target.path}));
 		` } }]);
-		const events = await runJson(["--tools", "find,read,codemode"]);
+		const events = await runTools(["--tools", "find,read,codemode"]);
 		const scripted = server.requests.slice(direct.length);
-		expect(toolResults(events)[0]?.isError).toBe(false);
+		expect(events[0]?.isError).toBe(false);
 		expect(JSON.stringify(scripted.at(-1)?.messages)).toContain("export const value = 1");
 		const measure = (requests: ModelRequest[]) => ({
 			requests: requests.length,
@@ -425,15 +373,15 @@ describe("standalone opi CLI", () => {
 			const failed = await tools.bash({command: "printf payload; exit 3"});
 			text({output:failed.output, exit_code:failed.exit_code});
 		` } }]);
-		const events = await runJson(["--tools", "grep,bash,codemode"]);
-		const results = toolResults(events);
+		const events = await runTools(["--tools", "grep,bash,codemode"]);
+		const results = events;
 		expect(results[0]?.isError).toBe(false);
 		expect(JSON.stringify(results)).toContain("payload");
 		expect(JSON.stringify(results)).toContain("sample.ts");
 		expect(results[0]).toMatchObject({ nestedCalls: { calls: [{ name: "grep", status: "ok" }, { name: "bash", status: "error" }] } });
 	});
 
-	it("JSON 工具回路覆盖读写、WASM 解析 worker 和 Bash", async () => {
+	it("工具回路覆盖读写、WASM 解析 worker 和 Bash", async () => {
 		await writeFile(path.join(cwd, "large.ts"), "export const valueInWorker = 3;\n" + "// worker input\n".repeat(20_000));
 		sequence([
 			{ tool: "ls", args: { path: "." } }, { tool: "find", args: { query: "sample" } },
@@ -442,7 +390,7 @@ describe("standalone opi CLI", () => {
 			{ tool: "write", args: { path: "created.txt", content: "written by opi\n" } },
 			{ tool: "bash", args: { command: "printf opi-bash" } },
 		]);
-		const results = toolResults(await runJson(["--tools", "+bash"]));
+		const results = await runTools(["--tools", "+bash"]);
 		expect(results.map((result) => result["toolName"])).toEqual(["ls", "find", "read", "grep", "edit", "write", "bash"]);
 		expect(results.every((result) => !result["isError"]), JSON.stringify(results)).toBe(true);
 		expect(JSON.stringify(results.at(-1))).toContain("opi-bash");
@@ -453,7 +401,7 @@ describe("standalone opi CLI", () => {
 	it("PDF 文字和页面渲染使用内嵌资源及原生 Canvas", async () => {
 		await copyFile(path.resolve("tests/harness/file-tools/fixtures/read/two-page.pdf"), path.join(cwd, "sample.pdf"));
 		sequence([{ tool: "read", args: { path: "sample.pdf", pages: "1" } }]);
-		const results = toolResults(await runJson());
+		const results = await runTools();
 		expect(results).toHaveLength(1);
 		expect(results[0]?.["isError"], JSON.stringify(results)).toBe(false);
 		expect(JSON.stringify(results)).toContain('"image"');
@@ -467,22 +415,23 @@ describe("standalone opi CLI", () => {
 			return parent ? { tool: "subagent", args: { profile: "scout", task: "Read sample.ts" } }
 				: { tool: "read", args: { path: "sample.ts" } };
 		};
-		let events: Record<string, unknown>[];
+		let events: ReturnType<typeof readResults>;
+		const file = path.join(temp.path, "parent.jsonl");
 		if (runtime !== "binary") {
 			let entry = path.resolve("src/tui/main.ts");
 			if (runtime !== "source" && archive) {
 				await exec("tar", ["--zstd", "-xf", path.resolve(archive), "-C", temp.path]);
 				entry = path.join(temp.path, "app", "main.mjs");
 			}
-			const child = exec(runtime === "source" ? "bun" : runtime, [entry, "--mode", "json", "-p", "--offline", "--approve", "--no-session", "--tools", "read,subagent", "Run the fixture"], { cwd, env, timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
+			const child = exec(runtime === "source" ? "bun" : runtime, [entry, "-p", "--offline", "--approve", "--session", file, "--tools", "read,subagent", "Run the fixture"], { cwd, env, timeout: 25_000, maxBuffer: 8 * 1024 * 1024 });
 			child.child.stdin?.end();
-			const { stdout, stderr } = await child;
+			const { stderr } = await child;
 			expect(stderr).toBe("");
-			events = stdout.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+			events = readResults(file);
 		} else {
-			events = await runJson(["--tools", "read,subagent"]);
+			events = await runTools(["--tools", "read,subagent"]);
 		}
-		const results = toolResults(events);
+		const results = events;
 		expect(results).toHaveLength(1);
 		expect(results[0], JSON.stringify(results)).toMatchObject({ toolName: "subagent", isError: false });
 		expect(JSON.stringify(results)).toContain("value = 1");
@@ -504,11 +453,12 @@ describe("standalone opi CLI", () => {
 		await writeFile(file, JSON.stringify(catalog));
 		respond = request => request.messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("Parent-only request")) && !request.messages.some(message => message.role === "tool")
 			? { tool: "subagent", args: { task: "Inspect the workspace" } } : { text: "done" };
-		const result = exec("bun", [path.resolve("src/tui/main.ts"), "--mode", "json", "-p", "--offline", "--approve", "--no-session",
+		const parent = path.join(temp.path, "parent.jsonl");
+		const result = exec("bun", [path.resolve("src/tui/main.ts"), "-p", "--offline", "--approve", "--session", parent,
 			"--model", "opi-fixture/parent", "--thinking", "high", "--tools", tools, "Parent-only request"], { cwd, env, timeout: 25_000 });
 		result.child.stdin?.end();
-		const { stdout } = await result;
-		expect(toolResults(stdout.trim().split("\n").map(line => JSON.parse(line)))).toMatchObject([{ toolName: "subagent", isError: false }]);
+		await result;
+		expect(readResults(parent)).toMatchObject([{ toolName: "subagent", isError: false }]);
 		const child = server.requests.find(request => request.messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("Inspect the workspace")));
 		expect(child?.model).toBe("parent");
 		const messages = JSON.stringify(child?.messages);
@@ -516,6 +466,37 @@ describe("standalone opi CLI", () => {
 		expect(messages).not.toContain("Parent-only request");
 		expect(child?.tools?.map(tool => tool.function.name).sort() ?? []).toEqual(expected);
 		expect(child).toHaveProperty("reasoning_effort", "high");
+	});
+
+	it("管道、附件与第一条消息按序合并，后续消息单独请求", async () => {
+		respond = request => ({ text: request.messages.filter(message => message.role === "user").length === 1 ? "first reply" : "final reply" });
+		const result = await run(["--agent-dir", path.relative(cwd, agentDir), "-p", "--offline", "--approve", "--no-session",
+			"@sample.ts", "FIRST_INPUT", "--", "--agent-dir"], "PIPE_INPUT");
+		expect(result.stdout.trim()).toBe("final reply");
+		expect(server.requests).toHaveLength(2);
+		expect(JSON.stringify(server.requests[0]?.messages.at(-1))).toMatch(/PIPE_INPUT.*value = 1.*FIRST_INPUT/);
+		expect(JSON.stringify(server.requests[1]?.messages.at(-1))).toContain("--agent-dir");
+	});
+
+	it.each(["length", "content_filter"] as const)("模型因 %s 停止时返回失败并保存会话", async finish => {
+		respond = () => ({ text: "partial", finish });
+		const file = path.join(cwd, "incomplete.jsonl");
+		await expect(run(["-p", "--offline", "--session", file, "question"])).rejects.toMatchObject({ code: 1, stderr: expect.stringMatching(/length|filter|error/i) });
+		expect(SessionManager.open(file).getBranch().at(-1)).toMatchObject({ type: "message", message: { role: "assistant", stopReason: finish === "length" ? "length" : "error" } });
+	});
+
+	it("--session-id 通过文件头找回改名后的会话", async () => {
+		const dir = path.join(temp.path, "history");
+		const manager = SessionManager.create(cwd, dir);
+		manager.appendMessage({ role: "user", content: "OLD_INPUT", timestamp: 1 });
+		const file = manager.getSessionFile();
+		if (!file) throw new Error("会话未保存");
+		const renamed = path.join(dir, "renamed.jsonl");
+		await rename(file, renamed);
+		respond = () => ({ text: "CONTINUED" });
+		await run(["-p", "--offline", "--session-dir", dir, "--session-id", manager.getSessionId(), "next"]);
+		expect(JSON.stringify(server.requests[0])).toContain("OLD_INPUT");
+		expect(await readFile(renamed, "utf8")).toContain("CONTINUED");
 	});
 
 	it("保留 stdin、@file、提示词参数和模板", async () => {
@@ -528,59 +509,18 @@ describe("standalone opi CLI", () => {
 		expect(template.stdout).toContain("Review file");
 	});
 
-	it.each(["global", "cli"])("独立二进制加载外部 TS 扩展及其依赖: %s", async (source) => {
-		const directory = source === "global" ? path.join(agentDir, "extensions") : path.join(temp.path, "plugin");
-		await mkdir(directory, { recursive: true });
-		await mkdir(path.join(directory, "node_modules", "fixture-dependency"), { recursive: true });
-		await writeFile(path.join(directory, "node_modules", "fixture-dependency", "package.json"),
-			JSON.stringify({ name: "fixture-dependency", main: "index.cjs" }));
-		await writeFile(path.join(directory, "node_modules", "fixture-dependency", "index.cjs"), "exports.value = 'external-dependency-ok';");
-		const extension = path.join(directory, "external 中文 空格 #100%.ts");
-		await writeFile(extension, `
-			import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-			import { Type } from 'typebox';
-			import { truncateHead } from '@earendil-works/pi-coding-agent';
-			import { value } from 'fixture-dependency';
-			export default (pi: ExtensionAPI) => pi.registerTool({
-				name: 'external_fixture', label: 'Fixture', description: 'External fixture',
-				parameters: Type.Object({}),
-				async execute() { return { content: [{ type: 'text', text: truncateHead(value).content }], details: {} }; }
-			});
-		`);
-		const flags = source === "cli" ? ["-e", extension] : [];
-		env["PATH"] = path.join(temp.path, "empty-bin");
-		sequence([{ tool: "external_fixture", args: {} }]);
-		const results = toolResults(await runJson([...flags, "--tools", "external_fixture", "--"]));
-		expect(results).toHaveLength(1);
-		expect(results[0]?.["isError"], JSON.stringify(results)).toBe(false);
-		expect(JSON.stringify(results)).toContain("external-dependency-ok");
-	});
-
-	it("-ne 禁用自动发现和静态扩展，但保留显式 -e", async () => {
-		await mkdir(path.join(agentDir, "extensions"));
-		const marker = path.join(temp.path, "external-executed");
-		const extension = path.join(agentDir, "extensions", "external.js");
-		await writeFile(extension, `import {writeFileSync} from 'node:fs'; export default () => writeFileSync(${JSON.stringify(marker)}, 'loaded');`);
-		await run(["--offline", "--approve", "--no-session", "-ne", "-p", "--", "message"]);
-		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
-		await run(["--offline", "--approve", "--no-session", "-ne", "-e", extension, "-p", "message"]);
-		expect(await readFile(marker, "utf8")).toBe("loaded");
-	});
-
-	it("未信任项目时不执行项目扩展", async () => {
-		const directory = path.join(cwd, ".pi", "extensions");
-		await mkdir(directory, { recursive: true });
-		const marker = path.join(temp.path, "untrusted-executed");
-		await writeFile(path.join(directory, "external.ts"), `import {writeFileSync} from 'node:fs'; export default () => writeFileSync(${JSON.stringify(marker)}, 'bad');`);
-		await run(["--offline", "--no-approve", "--no-session", "-p", "message"]);
-		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
-	});
-
-	it("外部扩展初始化失败时报告错误", async () => {
-		const extension = path.join(temp.path, "broken.ts");
-		await writeFile(extension, "export default () => { throw new Error('external-fixture-failed'); };");
-		await expect(run(["--offline", "--approve", "--no-session", "-e", extension, "-p", "message"]))
-			.rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("external-fixture-failed") });
+	it("拒绝已移除的参数，正常启动也不执行用户插件", async () => {
+		const directory = path.join(agentDir, "extensions");
+		await mkdir(directory);
+		const marker = path.join(temp.path, "unexpected");
+		const plugin = path.join(directory, "external.js");
+		await writeFile(plugin, `import {writeFileSync} from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "loaded");`);
+		for (const flags of [["--mode", "json"], ["--mode", "rpc"], ["-e", plugin], ["--extension", plugin], ["--no-extensions"]]) {
+			await expect(run([...flags, "-p", "test"])).rejects.toMatchObject({ code: 1 });
+		}
+		await printToolRequest([]);
+		await expect(access(marker)).rejects.toMatchObject({ code: "ENOENT" });
+		expect(server.requests).toHaveLength(1);
 	});
 
 	it("codemode 按提示路径只读访问内嵌文档，不解包到用户缓存", async () => {
@@ -599,56 +539,18 @@ describe("standalone opi CLI", () => {
 					tools.read({path: ${JSON.stringify(path.join(path.dirname(doc), "../models/configuration.md"))}})]);
 			` } };
 		};
-		const events = await runJson(["--tools", "read,grep,write,codemode"]);
-		const [result] = toolResults(events);
+		const events = await runTools(["--tools", "read,grep,write,codemode"]);
+		const [result] = events;
 		expect(result).toMatchObject({ isError: false });
 		const output = JSON.stringify(result?.content);
 		expect(output).toContain("# Codemode");
 		expect(output).toContain("Matched documents: 2");
-		const failures = events.filter(event => event.type === "tool_execution_end" && event.isError === true);
-		for (const [tool, code] of [["write", "ACCESS_DENIED"], ["read", "PROTECTED_PATH"]]) {
-			expect(failures.find(event => event.toolName === tool)).toMatchObject({ result: { details: { error: { code } } } });
+		const failures = events.flatMap(r => r.nestedCalls?.calls ?? []).filter(c => c.status === "error");
+		for (const [tool, code] of [["write", "File could not be written"], ["read", "Path is blocked"]]) {
+			expect(failures.find(event => event.name === tool)?.error).toContain(code);
 		}
 		await expect(access(path.join(temp.path, ".pi/cache/opi"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
-
-	it.skipIf(process.platform !== "linux")("真实终端从无外部扩展启动，/reload 加载新增扩展", async () => {
-		const directory = path.join(agentDir, "extensions");
-		await mkdir(directory);
-		const pending = exec("/usr/bin/script", ["-qfec", `stty cols 100 rows 35; exec '${cli}' --offline --approve`, "/dev/null"], {
-			cwd, env: { ...env, PI_TIMING: "1" }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024,
-		});
-		let output = "";
-		let requestedReload = false;
-		let requestedProbe = false;
-		let requestedExit = false;
-		pending.child.stdout?.on("data", (chunk) => {
-			output += String(chunk);
-			if (!requestedReload && output.includes("NEW SESSION")) {
-				requestedReload = true;
-				writeFileSync(path.join(directory, "added.ts"), `
-					import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-					export default (pi: ExtensionAPI) => pi.registerCommand('probe-reloaded', {
-						handler: async (_args, ctx) => ctx.ui.notify('external-reloaded-marker', 'info')
-					});
-				`);
-				pending.child.stdin?.write("/reload\r");
-			}
-			if (!requestedProbe && output.includes("Reloaded keybindings")) {
-				requestedProbe = true;
-				pending.child.stdin?.write("/probe-reloaded\r");
-			}
-			if (!requestedExit && output.includes("external-reloaded-marker")) {
-				requestedExit = true;
-				setTimeout(() => pending.child.stdin?.write("\u0004"), 100);
-			}
-		});
-		const result = await pending.catch((error: unknown) => {
-			throw new Error(`Reload probe: requested=${requestedReload}, exited=${requestedExit}, output=${JSON.stringify(output.slice(0, 1500))}: ${String(error)}`);
-		});
-		expect(result.stdout).toContain("external-reloaded-marker");
-		expect(result.stderr).toBe("");
-	}, 25_000);
 
 	it.skipIf(process.platform !== "linux")("独立二进制在图片终端渲染公式，无动态字体加载错误", async () => {
 		respond = () => ({ text: "$$\n" + String.raw`\mathbb{R} \ni x = \frac{\alpha^2}{\sqrt{y}}` + "\n$$" });
@@ -670,7 +572,7 @@ describe("standalone opi CLI", () => {
 		expect(result.stdout).toContain("iVBORw0KGgo");
 	}, 25_000);
 
-	it.skipIf(process.platform !== "linux")("Pi 交互宿主读取多行图片，完整帧先清行再绘图", async () => {
+	it.skipIf(process.platform !== "linux")("终端宿主读取多行图片，完整帧先清行再绘图", async () => {
 		const canvas = createCanvas(180, 180);
 		const context = canvas.getContext("2d");
 		context.fillStyle = "#ff6060";
@@ -700,39 +602,84 @@ describe("standalone opi CLI", () => {
 		expect(result.stdout).toContain("\x1b[?1049l");
 	}, 25_000);
 
-	it.skipIf(process.platform !== "linux").each(["regular", "fullscreen"])("独立 TUI 宿主保留扩展 UI，并在 /new 后重新绑定：%s", async (mode) => {
-		const extension = path.join(temp.path, "ui-probe.ts");
-		await writeFile(extension, `
-			export default (pi) => {
-				pi.on("session_start", (event, ctx) => {
-					ctx.ui.notify(event.reason === "new" ? "REBOUND-MARKER" : "READY-MARKER");
-				});
-				pi.registerCommand("ui-probe", {
-					async handler(_args, ctx) {
-						const selected = await ctx.ui.select("SELECT-MARKER", ["first", "second"]);
-						const input = await ctx.ui.input("INPUT-MARKER");
-						const custom = await ctx.ui.custom((_tui, _theme, _keys, done) => ({
-							render: () => ["CUSTOM-MARKER"], invalidate() {},
-							handleInput(data) { if (data === "x") done("custom"); },
-						}), { overlay: true });
-						const confirmed = await ctx.ui.confirm("CONFIRM-MARKER", "Continue?");
-						ctx.ui.notify("PROBE-DONE:" + [selected, input, custom, confirmed].join(":"));
-					}
-				});
-			};
-		`);
-		const pending = exec("/usr/bin/script", ["-qfec", `stty cols 120 rows 40; exec '${cli}' --offline --approve -ne --tui-mode ${mode} -e '${extension}'`, "/dev/null"], {
+	it.skipIf(process.platform !== "linux")("终端 /llama 从配置的路由服务加载模型并刷新目录", async () => {
+		let loaded = false;
+		const router = createServer((request, response) => {
+			if (request.url === "/models/load" && request.method === "POST") loaded = true;
+			const data = [{ id: "local-gguf", status: { value: loaded ? "loaded" : "unloaded" } }];
+			response.setHeader("Content-Type", "application/json");
+			response.end(JSON.stringify(request.url === "/models" ? { data } : {}));
+		});
+		await new Promise<void>(resolve => router.listen(0, "127.0.0.1", resolve));
+		const address = router.address();
+		if (!address || typeof address === "string") throw new Error("Missing port");
+		const pending = exec("/usr/bin/script", ["-qfec", `stty cols 120 rows 40; exec '${cli}' --offline --approve --no-session /llama`, "/dev/null"], {
+			cwd, env: { ...env, LLAMA_BASE_URL: `http://127.0.0.1:${address.port}` }, timeout: 10000,
+		});
+		let output = "";
+		pending.child.stdout?.on("data", chunk => { output += String(chunk); });
+		try {
+			await expect.poll(() => output).toContain("local-gguf");
+			pending.child.stdin?.write("\r");
+			await expect.poll(() => loaded).toBe(true);
+			await expect.poll(() => output).toContain("Loaded local-gguf");
+		} finally {
+			pending.child.stdin?.write("\x1b");
+			await new Promise(resolve => setTimeout(resolve, 100));
+			pending.child.stdin?.write("\x04");
+			router.close();
+			await pending;
+		}
+	}, 15000);
+
+	it.skipIf(process.platform !== "linux")("启动输入只交付一次，打开模型面板并取回队列后仍能提交多行粘贴草稿", async () => {
+		const gate = Promise.withResolvers<ModelResponse>();
+		respond = () => server.requests.length === 1 ? gate.promise : { text: "COMPLETED" };
+		const pending = exec("/usr/bin/script", ["-qfec", `stty cols 120 rows 40; exec '${cli}' --offline --approve --no-session`, "/dev/null"], {
+			cwd, env, timeout: 15000, maxBuffer: 4 * 1024 * 1024,
+		});
+		const draft = Array.from({ length: 20 }, (_, i) => "草稿-" + i).join("\n");
+		let output = "";
+		pending.child.stdout?.on("data", chunk => { output += String(chunk); });
+		const send = (data: string) => pending.child.stdin?.write(data);
+		try {
+			await expect.poll(() => output.includes("\x1b[?2004h")).toBe(true);
+			send("STARTUP-ONCE\r");
+			await expect.poll(() => server.requests.length).toBe(1);
+			send("QUEUED-TEXT\r");
+			await expect.poll(() => output).toContain("Queued:");
+			send("\x1b[200~" + draft + "\x1b[201~");
+			await expect.poll(() => output).toContain("[paste #");
+			send("\x0c");
+			await expect.poll(() => output).toContain("Model");
+			send("\x1b");
+			await new Promise(resolve => setTimeout(resolve, 100));
+			send("\x1b[1;3A");
+			await expect.poll(() => output).toContain("草稿-19");
+			gate.resolve({ text: "FIRST-SETTLED" });
+			await expect.poll(() => output).toContain("FIRST-SETTLED");
+			send("\r");
+			await expect.poll(() => output).toContain("COMPLETED");
+			expect(server.requests).toHaveLength(2);
+			const users = server.requests[1]?.messages.filter(m => m.role === "user");
+			expect(users).toHaveLength(2);
+			expect(JSON.stringify(users?.[0])).toContain("STARTUP-ONCE");
+			expect(JSON.stringify(users?.[1])).toContain(JSON.stringify("QUEUED-TEXT\n" + draft).slice(1, -1));
+		} finally {
+			gate.resolve({ text: "cancelled" });
+			send("\x03\x04");
+			await pending;
+		}
+	}, 20000);
+
+	it.skipIf(process.platform !== "linux").each(["regular", "fullscreen"])("独立 TUI 在重载与 /new 后仍能交互：%s", async (mode) => {
+		const pending = exec("/usr/bin/script", ["-qfec", `stty cols 120 rows 40; exec '${cli}' --offline --approve --tui-mode ${mode}`, "/dev/null"], {
 			cwd, env: { ...env, PI_TIMING: "1" }, timeout: 25_000, maxBuffer: 4 * 1024 * 1024,
 		});
-		const interactions = [
-			["SELECT-MARKER", "\r"], ["INPUT-MARKER", "answer\r"],
-			["CUSTOM-MARKER", "x"], ["CONFIRM-MARKER", "\r"],
-		] as const;
+		respond = () => ({ text: "REPLY-MARKER" });
 		const steps = [
-			["READY-MARKER", "/ui-probe\r"], ...interactions,
-			["PROBE-DONE:first:answer:custom:true", "/new\r"],
-			["REBOUND-MARKER", "/ui-probe\r"], ...interactions,
-			["PROBE-DONE:first:answer:custom:true", "\u0004"],
+			[mode === "regular" ? "/ commands" : "NEW SESSION", "/reload\r"], ["Reloaded keybindings", "first\r"], ["REPLY-MARKER", "/new\r"],
+			[mode === "regular" ? "/ commands" : "NEW SESSION", "second\r"], ["REPLY-MARKER", "\u0004"],
 		] as const;
 		let output = "";
 		let offset = 0;
@@ -755,7 +702,4 @@ describe("standalone opi CLI", () => {
 		if (mode === "fullscreen") expect(result.stdout).toContain("\x1b[?1049l");
 	}, 30_000);
 
-	it.each(["install", "remove", "uninstall", "update", "list", "config"])("拒绝不支持的包命令 %s", async (command) => {
-		await expect(run([command])).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("Pi packages") });
-	});
 });

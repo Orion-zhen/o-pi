@@ -1,7 +1,6 @@
 import { Image, Markdown, getCapabilities, getCellDimensions } from "@earendil-works/pi-tui";
 import type { TuiMathConfig } from "../../types.ts";
 
-type MarkdownRender = Markdown["render"];
 type MathRendererModule = typeof import("./renderer.ts");
 type Fragment = { source: string; component: Markdown } | {
 	formula: string; config: TuiMathConfig; cell: ReturnType<typeof getCellDimensions>; protocol: "kitty" | "iterm2"; component: Image | Markdown;
@@ -33,24 +32,23 @@ const TABLE_DELIMITER_ROW_PATTERN = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+
 
 const fragments = new WeakMap<Markdown, Map<number, Fragment>>();
 
-let installed = false;
+
 let activeConfig: TuiMathConfig;
 let mathRendererModule: MathRendererModule | undefined;
 
 /** Pi 原生负责公式解析和文本回退，这里只增强顶层独立块级公式的图片显示。 */
 export function installMathMarkdownRenderer(config: TuiMathConfig): void {
 	activeConfig = config;
-	if (installed) return;
-	installed = true;
-	const originalRender = Markdown.prototype.render;
-	const originalInvalidate = Markdown.prototype.invalidate;
-	Markdown.prototype.invalidate = function invalidateMathFragments(): void {
+}
+
+export class MathMarkdown extends Markdown {
+	override invalidate() {
 		fragments.delete(this);
-		originalInvalidate.call(this);
-	};
-	Markdown.prototype.render = function patchedMarkdownRender(width: number): readonly string[] {
-		return activeConfig.enabled ? renderDisplayMathImages(this, width, activeConfig, originalRender) : originalRender.call(this, width);
-	};
+		super.invalidate();
+	}
+	override render(width: number) {
+		return activeConfig?.enabled ? renderDisplayMathImages(this, width, activeConfig, () => super.render(width)) : super.render(width);
+	}
 }
 
 export async function warmDisplayMathRenderer(): Promise<void> {
@@ -61,15 +59,15 @@ export function supportsDisplayMathImages(): boolean {
 	return getCapabilities().images !== null;
 }
 
-function renderDisplayMathImages(markdown: Markdown, width: number, config: TuiMathConfig, render: MarkdownRender): readonly string[] {
+function renderDisplayMathImages(markdown: Markdown, width: number, config: TuiMathConfig, fallback: () => readonly string[]): readonly string[] {
 	const protocol = getCapabilities().images;
 	const renderer = mathRendererModule;
-	if (protocol === null || renderer === undefined) return render.call(markdown, width);
+	if (protocol === null || renderer === undefined) return fallback();
 
 	const internals = readMarkdownInternals(markdown);
 	const source = internals.text;
 	const blocks = parseDisplayMathBlocks(source);
-	if (blocks.length === 0) { fragments.delete(markdown); return render.call(markdown, width); }
+	if (blocks.length === 0) { fragments.delete(markdown); return fallback(); }
 	const previous = fragments.get(markdown);
 	const next = new Map<number, Fragment>();
 	fragments.set(markdown, next);
@@ -81,7 +79,7 @@ function renderDisplayMathImages(markdown: Markdown, width: number, config: TuiM
 		const fragment = cached && "source" in cached ? cached : { source: text, component: textComponent(text) };
 		if (fragment.source !== text) { fragment.component.setText(text); fragment.source = text; }
 		next.set(start, fragment);
-		return render.call(fragment.component, width);
+		return fragment.component.render(width);
 	};
 	const cell = getCellDimensions();
 	const renderFormula = ({ tex, start, end }: DisplayMathBlock): readonly string[] => {
@@ -96,7 +94,7 @@ function renderDisplayMathImages(markdown: Markdown, width: number, config: TuiM
 			fragment = { formula, config, cell, protocol, component };
 		}
 		next.set(start, fragment);
-		if (fragment.component instanceof Markdown) return render.call(fragment.component, width);
+		if (fragment.component instanceof Markdown) return fragment.component.render(width);
 		// Image 自留两列边距。传入正文宽度加二，实际左边距仍由 Markdown 决定。
 		const rows = fragment.component.render(width - 2 * internals.paddingX + 2);
 		const prefix = " ".repeat(internals.paddingX);
@@ -110,7 +108,7 @@ function renderDisplayMathImages(markdown: Markdown, width: number, config: TuiM
 		cursor = block.end;
 	}
 	if (cursor < source.length) lines.push(...renderSource(cursor, source.length));
-	return lines.length > 0 ? lines : render.call(markdown, width);
+	return lines.length > 0 ? lines : fallback();
 }
 
 /** Pi 未提供内容读取接口，私有字段访问集中在这个适配边界。 */

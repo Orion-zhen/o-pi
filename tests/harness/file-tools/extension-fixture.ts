@@ -1,10 +1,16 @@
-import type { SessionEntry, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../../src/harness/session/types.ts";
 
-import fileTools from "../../../src/harness/extensions/file-tools.ts";
+import { createFileTools } from "../../../src/harness/bindings/file-tools.ts";
 import { bindFileWorkspace, localFileRoutes } from "../../../src/harness/file-tools/pi/workspace.ts";
 import { lspManager } from "../../../src/harness/lsp/index.ts";
 
-export function localFileTools(pi: ExtensionAPI) { fileTools(pi, bindFileWorkspace(localFileRoutes(lspManager))); }
+import { captureTools, type CapturedTool } from "../../helpers/tools.ts";
+
+export function localFileTools<T = CapturedTool>(append = (_type: string, _data: unknown): void => {}) {
+	const { registered, add } = captureTools<T>();
+	const files = createFileTools(add, append, bindFileWorkspace(localFileRoutes(lspManager)));
+	return { registered, files: files as Record<keyof typeof files, (...args: unknown[]) => unknown> };
+}
 
 export type ExecuteResult = { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; details?: unknown; structuredContent?: unknown };
 export interface ExecuteToolContext {

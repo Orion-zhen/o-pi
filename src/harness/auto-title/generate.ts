@@ -1,13 +1,13 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { clampThinkingLevel, type Api, type Model } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { GateContext } from "../runtime/session/tool-context.ts";
 import type { ModelUsage } from "../stats/background-usage.ts";
 import type { AutoTitleConfig } from "./config.ts";
 
 export async function generateTitle(
 	config: AutoTitleConfig,
 	messages: readonly AgentMessage[],
-	ctx: { model: Model<Api> | undefined; modelRegistry: Pick<ExtensionContext["modelRegistry"], "getAll" | "streamSimple"> },
+	ctx: { model: Model<Api> | undefined; modelRegistry: GateContext["modelRegistry"] },
 	signal: AbortSignal,
 	recordUsage: (message: ModelUsage) => void,
 ): Promise<string> {

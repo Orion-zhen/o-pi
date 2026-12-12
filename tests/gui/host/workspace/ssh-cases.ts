@@ -1,7 +1,6 @@
 import { readDialogs, readSnapshot } from "../read-snapshot.ts";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { getAgentDir } from "../../../../src/harness/session/paths.ts";
@@ -242,17 +241,12 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			const id = readSnapshot(remote).sessionId;
 			await dispatchCurrent(remote, { action: "new" });
 			const cli = promisify(execFile)("bun", [path.resolve("src/tui/main.ts"), "--ssh", `fixture:~/${path.relative(sshd.dir, sshd.root)}`, "--session", id,
-				"--offline", "--no-approve", "--no-mcp", "--mode", "rpc"], { cwd, timeout: 8000 });
-			const { stdin, stdout } = cli.child;
-			if (!stdin || !stdout) throw new Error("缺少 CLI 管道");
-			createInterface({ input: stdout }).on("line", line => {
-				if (JSON.parse(line).id === "history") stdin.write('{"type":"set_session_name","id":"rename","name":"CLI 续聊"}\n');
-				else if (JSON.parse(line).id === "rename") stdin.end();
-			});
-			stdin.write('{"type":"get_messages","id":"history"}\n');
-			expect((await cli).stdout).toContain("remote marker");
+				"--offline", "--no-approve", "--no-mcp", "--name", "CLI 续聊", "-p"], { cwd, timeout: 8000 });
+			cli.child.stdin?.end();
+			await cli;
 			await remote.dispatch({ action: "openSession", path: file }, null);
 			expect(readSnapshot(remote)).toMatchObject({ cwd: location, name: "CLI 续聊" });
+			expect(JSON.stringify(readSnapshot(remote).messages)).toContain("remote marker");
 			expect(await queryCurrent(remote, { query: "files", prefix: "out" })).toEqual(["output.txt"]);
 			for (const name of ['quoted".txt', `quoted'".txt`]) await writeFile(path.join(sshd.root, name), "");
 			expect(await queryCurrent(remote, { query: "files", prefix: "quoted" })).toEqual(['quoted".txt']);

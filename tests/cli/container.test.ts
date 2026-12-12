@@ -1,3 +1,4 @@
+import { SessionManager } from "../../src/harness/session/manager.ts";
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -46,17 +47,15 @@ it.skipIf(process.platform !== "linux" || image === undefined)("无仓库、Node
 			models: [{ id: "test", name: "Fixture", contextWindow: 128000, maxTokens: 4096, input: ["text", "image"], reasoning: false,
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
 		} } }));
-		const { stdout, stderr } = await promisify(execFile)(process.env.CONTAINER_ENGINE ?? "podman", [
+		const { stderr } = await promisify(execFile)(process.env.CONTAINER_ENGINE ?? "podman", [
 			"run", "--rm", "--network=host", "--userns=keep-id", "--entrypoint", "/bin/sh",
 			"-v", `${temp.path}:/test:Z`, "-w", "/test", "-e", "HOME=/test", "-e", "PI_CODING_AGENT_DIR=/test/.pi/agent",
 			"-e", "PI_OFFLINE=1", "-e", "PI_SKIP_VERSION_CHECK=1", image ?? "",
-			"-c", 'test -z "$(command -v node)" && test -z "$(command -v bun)" && exec ./opi --offline --approve --no-session --tools +subagent --mode json "Run the fixture"',
+			"-c", 'test -z "$(command -v node)" && test -z "$(command -v bun)" && exec ./opi --offline --approve --session /test/run.jsonl --tools +subagent -p "Run the fixture"',
 		], { timeout: 60_000, maxBuffer: 12 * 1024 * 1024 });
 		expect(stderr).toBe("");
-		const results = stdout.trim().split("\n").flatMap((line) => {
-			const event = JSON.parse(line) as { type: string; message?: { role: string; toolName: string; isError: boolean; content: unknown } };
-			return event.type === "message_end" && event.message?.role === "toolResult" ? [event.message] : [];
-		});
+		const results = SessionManager.open(path.join(temp.path, "run.jsonl")).getBranch().flatMap(e =>
+			e.type === "message" && e.message.role === "toolResult" ? [e.message] : []);
 		expect(results.map((result) => result.toolName)).toEqual(actions.map((action) => "tool" in action ? action.tool : ""));
 		expect(results.slice(0, -1).every((result) => !result.isError), JSON.stringify(results)).toBe(true);
 		expect(results.at(-1)?.isError).toBe(true);

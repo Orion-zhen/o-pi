@@ -1,11 +1,14 @@
 import path from "node:path";
 import { ProcessTerminal, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
-import { presentation } from "../../../../src/tui/extensions.ts";
+import { openScrollViewer } from "../../../../src/tui/components/scroll-viewer.ts";
+import { renderStats } from "../../../../src/tui/views/stats/render-stats.ts";
 import { dialogUi, renderReport } from "../../../helpers/tui-dialog.ts";
 import type { StatsSnapshot } from "../../../../src/harness/stats/types.ts";
 
-const render = (data: StatsSnapshot, width: number) => renderReport(width, ui => presentation.stats.show({ ui }, data));
+const showStats = ({ ui }: { ui: ReturnType<typeof dialogUi> }, data: StatsSnapshot) =>
+	openScrollViewer(ui, { bodyRowsRatio: 0.8, fillBody: true, overlayOptions: { width: "90%", minWidth: 80 } }, width => renderStats(data, width));
+const render = (data: StatsSnapshot, width: number) => renderReport(width, ui => showStats({ ui }, data));
 
 describe("stats renderer", () => {
 	it("会话费用区分本地估算和服务商实际计费", async () => {
@@ -37,14 +40,14 @@ describe("stats renderer", () => {
 			expect(taller.at(-2)).toMatch(/^│\s+│$/u);
 			viewer.handleInput?.("q");
 		}, terminal);
-		await presentation.stats.show({ ui }, snapshot());
+		await showStats({ ui }, snapshot());
 	});
 
 	it("窄屏保留跨行的中文模型名，扩大宽度后重新排版", async () => {
 		const data = snapshot();
 		const model = "终端统计模型".repeat(6);
 		data.session.modelId = model;
-		await presentation.stats.show({ ui: dialogUi(viewer => {
+		await showStats({ ui: dialogUi(viewer => {
 			const narrow = viewer.render(29).map(stripTerminalSequences);
 			expect(narrow.every(line => visibleWidth(line) <= 29)).toBe(true);
 			expect(narrow.map(line => line.slice(2, -2).trim()).join("")).toContain(model);

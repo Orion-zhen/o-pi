@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../render.ts";
 import { arr, compile, lit, num, obj, opt, str, union, type Static } from "@earendil-works/pi-schema";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { formatToolCard } from "../../components/tool-card.ts";

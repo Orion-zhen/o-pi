@@ -1,4 +1,4 @@
-import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { DialogUI, Theme } from "../render.ts";
 import { Key, matchesKey, truncateToWidth, type OverlayOptions, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 const BORDER_ROWS = 2;
@@ -47,7 +47,7 @@ interface ScrollViewerLayout {
 }
 
 export function openScrollViewer(
-	ui: Pick<ExtensionUIContext, "custom">,
+	ui: Pick<DialogUI, "custom">,
 	layout: ScrollViewerLayout,
 	renderLines: (width: number, theme: Theme) => string[],
 ): Promise<void> {

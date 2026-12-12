@@ -4,7 +4,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { isMcpToolName } from "../../workspace/mcp.ts";
 import type { SystemMessage } from "@earendil-works/pi-ai/compat";
-import type { SourceInfo, ExecuteToolOptions, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { SourceInfo, ToolInfo } from "../../tool-loadout/directory.ts";
 import type { ToolExposure } from "../../tool-loadout/directory.ts";
 import { NestedToolCallRunner } from "./nested-tool-calls.ts";
 import { ScriptDirectory } from "../../tool-loadout/codemode.ts";
@@ -35,7 +35,7 @@ export class SessionTools {
 	bindDiscovery() {
 		this.directory = new ScriptDirectory();
 		this.mcp.clear();
-		this.discovery = bindDiscoveryTools(this.session, this.directory);
+		this.discovery = bindDiscoveryTools(this.session);
 	}
 
 	prepareDiscovery(options: NormalizedBuildSystemPromptOptions, record: boolean) {
@@ -113,7 +113,7 @@ export class SessionTools {
 		parentToolCallId: string,
 		name: string,
 		args: unknown,
-		options: ExecuteToolOptions,
+		options: import("./nested-tool-calls.ts").NestedToolCallOptions,
 	): Promise<AgentToolCallOutcome> {
 		this.nestedToolCalls ??= new NestedToolCallRunner({
 			getTools: () => this.callable(),
@@ -333,7 +333,8 @@ export class SessionTools {
 		}
 		const next = initial ? [...initial, "read"] : previousActiveToolNames;
 		for (const name of definitions.keys()) {
-			if ((initial || !previousActivatedOnRegistration.has(name)) && this.isActivatedOnRegistration(name)) next.push(name);
+			if ((initial || !previousActivatedOnRegistration.has(name)) && this.isActivatedOnRegistration(name)
+				&& (!this.mcp.has(name) || this.session.selection.allowDirect(name))) next.push(name);
 		}
 		for (const name of this.pendingMcp) {
 			if (this.mcp.has(name)) {

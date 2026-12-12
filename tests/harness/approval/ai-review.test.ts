@@ -1,4 +1,4 @@
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { describe, it, expect } from "vitest";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import { DENIED_ENTRY, reviewContext } from "../../../src/harness/approval/pi/review-context.ts";

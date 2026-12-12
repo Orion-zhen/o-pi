@@ -114,7 +114,7 @@ export class WorkspaceSession {
 		}, config.title);
 		this.toolBindings = config.tools;
 		this.tools = bindWorkspaceExecution(this, this.toolBindings);
-		this.selection = new SessionSelection(this, config.tools.workspace, config.tools.presentation.ui);
+		this.selection = new SessionSelection(this, config.tools.workspace, config.tools.presentation.ui, config.tools.startup);
 
 		this.unsubscribeAgent = this.agent.subscribe(this.handleAgentEvent);
 		this.loadout.installAgentToolHooks();
@@ -543,7 +543,7 @@ export class WorkspaceSession {
 			await this.input.queuePrompt(prepared.text, prepared.images, options);
 			return;
 		}
-		this.title.prepare(options?.source === "extension" ? undefined : prepared.text);
+		this.title.prepare(options?.source === "internal" ? undefined : prepared.text);
 		await this.startRun({ messageType: "user", prompt: prepared.text, ...(prepared.images && { images: prepared.images }) });
 	}
 
@@ -631,7 +631,7 @@ export class WorkspaceSession {
 			expandPromptTemplates: options?.expandPromptTemplates ?? false,
 			...(options?.deliverAs !== undefined && { streamingBehavior: options?.deliverAs }),
 			...(images && { images }),
-			source: "extension",
+			source: "internal",
 		});
 	}
 

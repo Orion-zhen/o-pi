@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
-import type { ExtensionContext, Skill, SlashCommandInfo } from "@earendil-works/pi-coding-agent";
+import type { Skill } from "../system-prompt/options.ts";
 import { parseSkillFile } from "./frontmatter.ts";
 import type { IndexedSkill, ProjectSkillIndex, SkillCandidate } from "./types.ts";
 
-type TrustContext = Pick<ExtensionContext, "isProjectTrusted">;
+type TrustContext = { isProjectTrusted(): boolean };
 
 const localSource: SkillCandidate["source"] = {
 	async readOriginal(file) {
@@ -16,14 +16,6 @@ const localSource: SkillCandidate["source"] = {
 
 export function selectSkills<T extends SkillCandidate>(local: T[], ctx: TrustContext, project?: ProjectSkillIndex) {
 	return project?.select(local, ctx.isProjectTrusted()) ?? local;
-}
-
-/** Pi 已按名称选定本机技能。命令只提供加载原件所需的信息。 */
-export function commandSkills(commands: readonly SlashCommandInfo[], ctx: TrustContext, project?: ProjectSkillIndex) {
-	const local = commands.filter(command => command.source === "skill").map(({ name, sourceInfo }) => ({
-		name: name.slice("skill:".length), path: sourceInfo.path, scope: sourceInfo.scope, source: localSource,
-	}));
-	return selectSkills(local, ctx, project);
 }
 
 export function indexedSkills(skills: readonly Skill[]): IndexedSkill[] {

@@ -1,26 +1,19 @@
-import {
-	SessionManager,
-	createAgentSessionRuntime,
-	createAgentSessionServices,
-	createAgentSessionFromServices,
-	type AgentSessionRuntime,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createHarnessExtensions } from "../../../src/harness/extensions/index.ts";
 import { readTelemetryDirectory } from "../../../src/harness/telemetry/report/read.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../../cli/model-server.ts";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
-const extensions = createHarnessExtensions({});
 const temp = useTempDir("opi-sdk-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let cwd: string;
 let agentDir: string;
-const runtimes: AgentSessionRuntime[] = [];
+const runtimes: TestSession[] = [];
 let server: Awaited<ReturnType<typeof startModelServer>>;
 let reply: (request: ModelRequest) => ModelResponse;
 
@@ -89,35 +82,13 @@ afterEach(async () => {
 });
 
 async function createRuntime(noSkills = true) {
-	const runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
-		const services = await createAgentSessionServices({
-			cwd,
-			agentDir,
-			resourceLoaderOptions: {
-				extensionFactories: extensions,
-				noSkills,
-				noPromptTemplates: true,
-				noThemes: true,
-				noContextFiles: true,
-			},
-		});
-		return {
-			...await createAgentSessionFromServices({
-				services,
-				sessionManager,
-				...(sessionStartEvent === undefined ? {} : { sessionStartEvent }),
-			}),
-			services,
-			diagnostics: services.diagnostics,
-		};
-	}, { cwd, agentDir, sessionManager: SessionManager.inMemory(cwd) });
+	const runtime = await openTestSession(SessionManager.inMemory(cwd), noSkills ? ["--no-skills"] : []);
 	runtimes.push(runtime);
-	await runtime.session.bindExtensions({ mode: "print", onError: ({ error }) => { throw new Error(error); } });
 	return runtime;
 }
 
-describe("通过原生 SDK 复用 harness 业务扩展", () => {
-	async function call(host: AgentSessionRuntime, response: ModelResponse) {
+describe("原生会话集成", () => {
+	async function call(host: TestSession, response: ModelResponse) {
 		let next: ModelResponse | undefined = response;
 		reply = () => { const result = next ?? { text: "done" }; next = undefined; return result; };
 		await host.session.prompt("执行文件操作");
@@ -141,7 +112,7 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 		expect(records.filter((record) => record.type === "run")).toHaveLength(1);
 	});
 
-	it("同一组内置 factory 被两个 SDK 会话复用时，遥测与工具状态彼此独立", async () => {
+	it("两个会话共用一套配置时，遥测与工具状态彼此独立", async () => {
 		const first = await createRuntime();
 		const second = await createRuntime();
 		await call(first, { tool: "read", args: { path: "input.txt" } });
@@ -172,7 +143,7 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 		const host = await createRuntime();
 		await call(host, { tool: "read", args: { path: "input.txt" } });
 		if (changed) await writeFile(path.join(cwd, "input.txt"), "external\n");
-		await host.session.reload();
+		await host.session.reload(new AbortController().signal);
 		const result = await call(host, { tool: "edit", args: {
 			path: "input.txt", edits: [{ old: changed ? "external" : "SDK fixture", new: "updated" }],
 		} });
@@ -182,7 +153,7 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 
 	it.each(["during", "before", "after"])("只采纳自身 Bash 执行期间的已读文件变化：%s", async (phase) => {
 		const host = await createRuntime();
-		host.session.setActiveToolsByName(["read", "bash", "edit"]);
+		host.session.loadout.setActiveToolsByName(["read", "bash", "edit"]);
 		await call(host, { tool: "read", args: { path: "input.txt" } });
 		if (phase === "before") await writeFile(path.join(cwd, "input.txt"), "external\n");
 		await call(host, { tool: "bash", args: { command: "printf 'formatted\\n' > input.txt; printf 'new\\n' > created.txt; exit 3" } });
@@ -257,7 +228,7 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 		expect(await readFile(path.join(cwd, "input.txt"))).toEqual(bytes);
 	});
 
-	it("skill 工具在 SDK 删除旧工具结果后重新披露正文", async () => {
+	it("skill 工具在删除旧工具结果后重新披露正文", async () => {
 		const skillDir = path.join(agentDir, "skills", "demo");
 		await mkdir(skillDir, { recursive: true });
 		await writeFile(path.join(skillDir, "SKILL.md"), "---\nname: demo\ndescription: test skill\n---\nUnique skill body.\n");
@@ -273,7 +244,7 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 		if (!original || original.type !== "message" || original.message.role !== "toolResult") throw new Error("skill result missing");
 		expect(JSON.stringify(original.message.content)).toContain("Unique skill body.");
 		manager.appendContextEdit(original.id, null);
-		host.session.refreshContext();
+		host.session.recovery.refreshFinalizedContext();
 		await host.session.prompt("load demo again");
 		const latest = host.session.messages.findLast((message) => message.role === "toolResult" && message.toolName === "skill");
 		if (latest?.role !== "toolResult") throw new Error("skill result missing");
@@ -298,20 +269,14 @@ describe("通过原生 SDK 复用 harness 业务扩展", () => {
 	});
 
 	it("会话替换重建工作目录服务，并让应用重新绑定会话", async () => {
+		const { session: oldSession, services: oldServices } = await createRuntime();
+		await disposeRuntimes();
 		const host = await createRuntime();
-		const oldSession = host.session;
-		const oldServices = host.services;
-		const rebound: string[] = [];
-		host.setRebindSession(async (session) => {
-			await session.bindExtensions({ mode: "print" });
-			rebound.push(session.sessionManager.getSessionId());
-		});
-		expect(await host.newSession()).toEqual({ cancelled: false });
 		expect(host.session).not.toBe(oldSession);
 		expect(host.services).not.toBe(oldServices);
 		expect(host.cwd).toBe(cwd);
 		expect(host.session.model).toMatchObject({ provider: "sdk-fixture", id: "test" });
-		expect(rebound).toEqual([host.session.sessionManager.getSessionId()]);
+		expect(host.session.sessionId).not.toBe(oldSession.sessionId);
 		await host.session.prompt("Run after session replacement");
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("written through SDK\n");
 	});

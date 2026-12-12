@@ -326,3 +326,33 @@ xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/
 ```
 
 类型检查、四个构建目标和 Desktop 目录打包通过。第一组 Vitest 通过 822 项。当前环境没有 WSL、原生 Windows OpenSSH 和仅支持 PowerShell 的远端目标，这 3 项及 2 项 Windows 审批测试跳过。CLI 的 20 项 SSH 用例和筛选出的 4 项委派用例通过。Desktop 无窗口测试 2 项通过。TUI 与外部 CLI 入口切换留在阶段 8。
+
+## 阶段 8：TUI 与文本 CLI
+
+`src/tui/main.ts` 先解析参数，经 `initializeApplication`、`startApplication` 和 `openWorkspaceSession` 打开原生会话。`src/harness/runtime/commands.ts` 提供两端的命令目录、补全和统计。终端使用 `pi-tui`、本地编辑器、对话框和消息组件，文本模式直接等待会话结束。移植来源和许可见 [UPSTREAM.md](../../../src/harness/runtime/UPSTREAM.md)。
+
+| 清单 | 原生入口与核对方式 |
+| --- | --- |
+| 提示词、用户与项目资源、模型、思考偏好 | `runtime/{open-session,session-services}.ts` 和 `model-services/` 装配会话。CLI 和 SSH 用例检查实际请求、配置目录、项目权限和附件顺序。终端用本地 HTTP 路由服务验证 `/llama` 加载。 |
+| 文件、Shell、Web、审批、修参、LSP、技能、委派 | `bindings/` 和 `remote-workspaces/bindings/` 提供静态服务。`runtime/session/workspace-tools.ts` 统一直接和嵌套执行。业务测试直接调用服务或原生会话，委派保持阶段 7 的私有通道。 |
+| 工具选择、MCP、Codemode | `runtime/session/{selection,loadout,mcp}.ts` 处理分支、默认值和命令行约束。实际服务覆盖直接工具、通配符、排除和关闭选项。Web 测试用本地 MCP 进程验证嵌套进度、差异和恢复。 |
+| 标题、剪枝、速度、用量、统计、性能、遥测、通知、Discord、o-pet | `WorkspaceSession`、`SessionBindings` 和工作区服务直接消费会话事件。对应的 harness、GUI 宿主和 TUI 用例检查分支状态和界面输出。 |
+| 终端输入与恢复 | Linux 伪终端运行源码和独立二进制，验证启动输入、粘贴、面板、队列取回、普通及全屏重载、新会话、图片、公式、退出与 SSH 续聊。编辑器和命令测试检查旧改键、含空格和撇号的导入路径、工作目录失效时的取消和复制。 |
+| 删除的入口 | 删除插件发现、工厂、包管理和公开 JSON/RPC 模式。CLI 测试放置能写入标记的外部脚本，验证旧参数拒绝、正常启动也不执行。设置中的 `extensions` 仅保留内置功能筛选。基准直接调用服务或观察真实请求。 |
+
+[入口对照](../../gui/host/session/terminal-parity.test.ts) 保留 `tree.jsonl` 两个分支，调整条目顺序使 `restored` 成为末尾叶子。TUI 和 GuiHost 分别打开独立副本，在同一工作区选择“仅本次信任”。断言两端恢复同一分支、模型和思考等级，首个模型 HTTP 请求含项目指令及工具声明且完整相等。随后 GUI 读取 TUI 的回复并追加消息，TUI 再次打开同一文件检查 GUI 的追加内容。
+
+```sh
+bun run typecheck
+bun run build:tui
+bun run build:web
+bun run build:desktop
+OPI_TEST_SSHD=1 bun run vitest run tests/tui tests/harness tests/gui/host tests/cli tests/desktop --maxWorkers 5
+bun run playwright test --config playwright.gui.config.ts --project=desktop --workers=3 codemode.e2e.ts model-catalog.e2e.ts routed-model.e2e.ts multi-session.e2e.ts heic-attachments.e2e.ts
+xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/desktop/desktop-runtime.integration.ts
+bun scripts/bench.mjs --suites=startup,agent-loop --runs=1 --warmups=0
+bun scripts/bench-file-tools.mjs --runs=3
+bun scripts/bench-web-tools.mjs --runs=3
+```
+
+Linux 下使用隔离 HOME。类型检查、三个构建及基准均通过。Vitest 通过 2,287 项，跳过 29 项，包含本机真实 SSH 服务的续聊验证。无头 Web 9 项、无窗口 Desktop 2 项通过。本机没有 Playwright 指定的 Chromium headless shell 1259，使用临时浏览器目录映射到已安装的 1255。浏览器测试在事件流中补充路由模型与标签展示字段，真实路由选择和模型请求由原生宿主测试验证。未运行可见 Electron 窗口、Windows、WSL 或 macOS 测试。旧包的安装、打包和 GUI 更新说明依赖留给阶段 9。

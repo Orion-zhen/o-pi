@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../../render.ts";
 import type { Text } from "@earendil-works/pi-tui";
 import { formatGrepCall, formatGrepResult } from "../grep-format.ts";
 import { isPlainRecord } from "../../../../harness/file-tools/pi/guards.ts";

@@ -8,7 +8,7 @@ export interface ModelRequest {
 	tools?: Array<{ function: { name: string; description?: string; parameters?: unknown } }>;
 }
 
-export type ModelResponse = ({ text: string } | { tool: string; args: Record<string, unknown>; text?: string }) & { thinking?: string; chunks?: string[]; intervalMs?: number; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } };
+export type ModelResponse = ({ text: string } | { tool: string; args: Record<string, unknown>; text?: string }) & { finish?: "length" | "content_filter"; thinking?: string; chunks?: string[]; intervalMs?: number; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } };
 
 /** 模拟模型 HTTP 边界，CLI、Provider、工具和会话全部走正式实现。 */
 export async function startModelServer(respond: (request: ModelRequest, headers: IncomingHttpHeaders) => ModelResponse | Promise<ModelResponse>) {
@@ -47,7 +47,7 @@ export async function startModelServer(respond: (request: ModelRequest, headers:
 				response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: value, finish_reason: null }] })}\n\n`);
 				if (reply.intervalMs) await delay(reply.intervalMs);
 			}
-			response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: {}, finish_reason: "tool" in reply ? "tool_calls" : "stop" }], usage: reply.usage })}\n\n`);
+			response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: {}, finish_reason: "tool" in reply ? "tool_calls" : reply.finish ?? "stop" }], usage: reply.usage })}\n\n`);
 			response.end("data: [DONE]\n\n");
 		} catch (error) {
 			response.writeHead(500).end(String(error));

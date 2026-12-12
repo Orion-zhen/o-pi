@@ -1,12 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-	createAgentSessionFromServices, createAgentSessionServices, createAgentSessionRuntime, SessionManager,
-	type AgentSessionRuntime, type ModelRuntime,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import autoTitle from "../../../src/harness/extensions/auto-title.ts";
-import skillContext from "../../../src/harness/extensions/skill-context.ts";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "../../../src/harness/auto-title/config.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../../cli/model-server.ts";
 import { deferred } from "../../helpers/async.ts";
@@ -14,8 +10,7 @@ import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts
 
 const temp = useTempDir("opi-auto-title-session-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
-let runtime: AgentSessionRuntime | undefined;
-let models: ModelRuntime;
+let runtime: TestSession | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 let cwd: string;
 let agentDir: string;
@@ -67,21 +62,7 @@ afterEach(async () => {
 });
 
 async function start(manager = SessionManager.create(cwd, path.join(temp.path, "sessions"))) {
-	runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
-		const services = await createAgentSessionServices({
-			cwd, agentDir,
-			resourceLoaderOptions: {
-				extensionFactories: [{ name: "auto-title", factory: autoTitle }, { name: "skill-context", factory: skillContext }],
-				noSkills: false, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-			},
-		});
-		models = services.modelRuntime;
-		return {
-			...await createAgentSessionFromServices({ services, sessionManager, ...(sessionStartEvent ? { sessionStartEvent } : {}) }),
-			services, diagnostics: services.diagnostics,
-		};
-	}, { cwd, agentDir, sessionManager: manager });
-	await runtime.session.bindExtensions({ mode: "print" });
+	runtime = await openTestSession(manager);
 	return runtime.session;
 }
 
@@ -89,7 +70,7 @@ async function config(value: Partial<AutoTitleConfig> = {}) {
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), JSON.stringify({ enabled: true, ...value }));
 }
 
-describe("共享 SDK 自动标题", () => {
+describe("共享会话 自动标题", () => {
 	it("首条请求在后台生成并持久化，事件通知宿主且不污染对话", async () => {
 		const reply = deferred<ModelResponse>();
 		answerTitle = () => reply.promise;
@@ -160,8 +141,9 @@ describe("共享 SDK 自动标题", () => {
 
 	it("同名模型按指定提供方选择", async () => {
 		await config({ model: "local/other/plain" });
-		const current = await start();
-		models.registerProvider("local/other", {
+		const file = path.join(agentDir, "models.json");
+		const catalog = JSON.parse(await readFile(file, "utf8"));
+		catalog.providers["local/other"] = {
 			baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
 			models: [{
 				id: "plain", name: "Other plain", reasoning: true, input: ["text"],
@@ -169,7 +151,9 @@ describe("共享 SDK 自动标题", () => {
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				compat: { supportsReasoningEffort: true },
 			}],
-		});
+		};
+		await writeFile(file, JSON.stringify(catalog));
+		const current = await start();
 		await current.prompt("处理登录问题");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
 		expect(titleRequests[0]).toMatchObject({ model: "plain" });
@@ -179,7 +163,7 @@ describe("共享 SDK 自动标题", () => {
 
 	it("当前模型支持思考时不继承主会话的高等级", async () => {
 		const current = await start();
-		const model = models.getModel("title-fixture", "low");
+		const model = current.modelRuntime.getModel("title-fixture", "low");
 		if (!model) throw new Error("Missing model");
 		await current.setModel(model);
 		current.setThinkingLevel("high");
@@ -219,7 +203,7 @@ describe("共享 SDK 自动标题", () => {
 
 	it("自动命名超时通知用户，不影响主任务且不在后续轮次重试", async () => {
 		const current = await start();
-		const notify = vi.spyOn(current.extensionRunner.createContext().ui, "notify");
+		const notify = vi.spyOn(current.bindings, "notify");
 		const timer = new AbortController();
 		const nativeTimeout = AbortSignal.timeout;
 		const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => ms === 30_000 ? timer.signal : nativeTimeout(ms));
@@ -259,21 +243,21 @@ describe("共享 SDK 自动标题", () => {
 		expect(titleRequests).toHaveLength(1);
 	});
 
-	it.each(["disabled", "named", "child", "extension"])("跳过 %s 会话或请求", async (kind) => {
+	it.each(["disabled", "named", "child", "internal"])("跳过 %s 会话或请求", async (kind) => {
 		if (kind === "disabled") await config({ enabled: false });
 		if (kind === "child") process.env.PI_SUBAGENT_CHILD = "general";
 		const current = await start();
 		if (kind === "named") current.setSessionName("已有标题");
-		await current.prompt("处理登录问题", { source: kind === "extension" ? "extension" : "interactive" });
+		await current.prompt("处理登录问题", { source: kind === "internal" ? "internal" : "interactive" });
 		expect(titleRequests).toHaveLength(0);
 	});
 
-	it("RPC 请求共享命名逻辑，已有标题重载后不再命名", async () => {
+	it("用户请求共享命名逻辑，已有标题重载后不再命名", async () => {
 		const current = await start();
-		await current.prompt("RPC 请求", { source: "rpc" });
+		await current.prompt("用户请求");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
-		await current.reload();
-		await current.prompt("继续", { source: "rpc" });
+		await current.reload(new AbortController().signal);
+		await current.prompt("继续");
 		expect(titleRequests).toHaveLength(1);
 	});
 
@@ -283,7 +267,7 @@ describe("共享 SDK 自动标题", () => {
 		const current = await start();
 		await current.prompt("旧任务");
 		await expect.poll(() => titleRequests.length).toBe(1);
-		await current.reload();
+		await current.reload(new AbortController().signal);
 		reply.resolve({ text: "过期标题" });
 		await current.prompt("继续");
 		expect(current.sessionName).toBeUndefined();

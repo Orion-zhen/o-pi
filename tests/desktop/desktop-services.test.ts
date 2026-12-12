@@ -3,6 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import { MessageChannelMain, utilityProcess } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
 import { openServiceChannel } from "../../src/desktop/backend/services/client.ts";
+import { createDesktopWebSocket } from "../../src/desktop/backend/services/websocket-client.ts";
 import { forkDesktopWorker } from "../../src/desktop/backend/services/host.ts";
 import type { ServiceCall, ServiceRequest } from "../../src/desktop/backend/services/contract.ts";
 
@@ -73,4 +74,30 @@ it.each(["websocket", "spawn"] as const)("%s 创建失败返回请求错误，�
 	expect(service.port1.close).toHaveBeenCalled();
 	expect(service.port2.close).toHaveBeenCalled();
 	child.emit("exit", 0);
+});
+
+it("子进程 WebSocket 依次转发多字节文本、字节和 Blob，排空后关闭通道", async () => {
+	const { port1 } = new MessageChannelMain();
+	const open = vi.fn(async () => port1);
+	const Socket = createDesktopWebSocket(open);
+	const socket = new Socket("ws://localhost/test");
+	await setImmediate();
+	port1.emit("message", { data: { kind: "open", protocol: "", extensions: "" } });
+	socket.send("多字节文本");
+	socket.send(new Uint8Array([1, 2, 3]));
+	socket.send(new Blob(["二进制"]));
+	await setImmediate();
+	expect(vi.mocked(port1.postMessage).mock.calls.map(([command]) => command)).toEqual([
+		{ kind: "send", data: "多字节文本" },
+		{ kind: "send", data: new Uint8Array([1, 2, 3]) },
+		{ kind: "send", data: new TextEncoder().encode("二进制") },
+	]);
+	const bytes = Buffer.byteLength("多字节文本二进制") + 3;
+	expect(socket.bufferedAmount).toBe(bytes);
+	port1.emit("message", { data: { kind: "drain", bytes } });
+	expect(socket.bufferedAmount).toBe(0);
+	socket.close();
+	port1.emit("message", { data: { kind: "close", code: 1000, reason: "", wasClean: true } });
+	await setImmediate();
+	expect(port1.close).toHaveBeenCalledOnce();
 });

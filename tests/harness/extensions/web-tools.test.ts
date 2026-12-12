@@ -4,14 +4,15 @@ import { createCanvas } from "@napi-rs/canvas";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as host from "../../../src/harness/runtime/host-services.ts";
 import { preflightWebFetch } from "../../../src/harness/web-tools/fetch/approval-preflight.ts";
-import webTools from "../../../src/harness/extensions/web-tools.ts";
-import { registerExtension, type CapturedExtensionTool } from "../../helpers/extension.ts";
+import { createWebTools } from "../../../src/harness/bindings/web-tools.ts";
+import { captureTools, type CapturedTool } from "../../helpers/tools.ts";
 import { useTestConfigs } from "../../helpers/lifecycle.ts";
 
 const configFile = useTestConfigs();
 let server: ReturnType<typeof createServer>;
 let origin: string;
-let extension: ReturnType<typeof registerExtension<CapturedExtensionTool>>;
+let tools: ReturnType<typeof captureTools<CapturedTool>>;
+let close: ReturnType<typeof createWebTools>;
 
 beforeEach(async () => {
 	const pdf = await readFile(new URL("../file-tools/fixtures/read/two-page.pdf", import.meta.url));
@@ -38,16 +39,17 @@ beforeEach(async () => {
 		},
 		webfetch: { media: { mode: "on" }, cookies: { enabled: false } },
 	}));
-	extension = registerExtension(webTools);
+	tools = captureTools();
+	close = createWebTools(tools.add);
 });
 afterEach(async () => {
-	await extension.handlers.get("session_shutdown")?.({});
+	await close();
 	server.closeAllConnections();
 	await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
 
 async function execute(name: string, params: Record<string, unknown>, vision = false) {
-	const tool = extension.registered.find((tool) => tool.name === name);
+	const tool = tools.registered.find((tool) => tool.name === name);
 	if (!tool) throw new Error(`缺少工具 ${name}`);
 	return tool.execute(name, params, undefined, undefined, { hasUI: false, model: { input: vision ? ["text", "image"] : ["text"] } });
 }

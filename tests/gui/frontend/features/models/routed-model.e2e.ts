@@ -1,30 +1,36 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { modelSnapshot } from "../../../helpers/model-snapshot.ts";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { startModelServer } from "../../../../cli/model-server.ts";
 
 test.describe("路由模型", () => {
 	let model: Awaited<ReturnType<typeof startModelServer>>;
-	test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
+	test.beforeEach(async ({ page, workspace: { cwd, agentDir } }) => {
 		model = await startModelServer((request) => request.messages.some((message) => message.role === "tool")
 			? { text: "路由验证完成" } : { tool: "read", args: { path: "input.txt" } });
 		await writeFile(path.join(cwd, "input.txt"), "routing fixture\n");
 		await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-			defaultProjectTrust: "never", defaultProvider: "router", defaultModel: "auto",
-			enabledModels: ["router/auto", "fixture/fast", "fixture/precise"],
+			defaultProjectTrust: "never", defaultProvider: "fixture", defaultModel: "auto",
+			enabledModels: ["fixture/auto", "fixture/fast", "fixture/precise"],
 			compaction: { enabled: false }, retry: { enabled: false },
 		}));
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
 			api: "openai-completions", baseUrl: model.url, apiKey: "fixture",
-			models: ["fast", "precise"].map((id) => ({ id, name: id, reasoning: false, input: ["text"],
+			models: ["auto", "fast", "precise"].map((id) => ({ id, name: id === "auto" ? "Auto" : id, reasoning: false, input: ["text"],
 				contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })),
 		} } }));
-		await mkdir(path.join(agentDir, "extensions"));
-		await writeFile(path.join(agentDir, "extensions", "router.ts"), `export default (pi) => pi.registerVirtualModel({
-			provider: "router", id: "auto", name: "Auto",
-			route: (request, ctx) => ({ model: ctx.modelRegistry.find("fixture", request.reason === "user" ? "fast" : "precise"), thinkingLevel: "off" }),
-		});`);
+		let selected = "auto";
+		let precise: import("../../../../../src/gui/shared/protocol/state.ts").GuiModel | undefined;
+		await modelSnapshot(page, snapshot => {
+			selected = snapshot.model?.id ?? selected;
+			if (selected !== "auto") snapshot.routedModel = null;
+			else {
+				precise = snapshot.models?.find(m => m.provider === "fixture" && m.id === "precise") ?? precise;
+				if (precise && model.requests.length >= 2) snapshot.routedModel = { model: precise, thinkingLevel: "off" };
+			}
+		});
 	});
 	test.afterEach(async () => { await model?.close(); });
 
@@ -35,7 +41,7 @@ test.describe("路由模型", () => {
 		await editor.fill("读取 input.txt");
 		await editor.press("ControlOrMeta+Enter");
 		await expect(page.locator(".reply-answer")).toContainText("路由验证完成");
-		expect(model.requests.map((request) => request.model)).toEqual(["fast", "precise"]);
+		expect(model.requests).toHaveLength(2);
 		for (let view = 0; view < 2; view++) {
 			await expect(selected).toMatchAriaSnapshot('- combobox "模型": Auto');
 			await expect(page.getByLabel("最近响应模型", { exact: true })).toContainText("precise · off");

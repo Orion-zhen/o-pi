@@ -9,18 +9,11 @@ if (process.argv[2] === "search") {
 
 async function runRegistrationBenchmark() {
 	const tools = new Map();
-	const handlers = new Map();
 	const started = performance.now();
-	const extension = await loadTypeScript("src/harness/extensions/file-tools.ts", { defaultExport: true });
-	const { localFileWorkspace } = await loadTypeScript("src/harness/file-tools/pi/workspace.ts");
+	const { createFileTools } = await loadTypeScript("src/harness/bindings/file-tools.ts");
+	const { bindFileWorkspace, localFileRoutes } = await loadTypeScript("src/harness/file-tools/pi/workspace.ts");
 	const { lspManager } = await loadTypeScript("src/harness/lsp/index.ts");
-	extension({
-		registerTool(tool) { tools.set(tool.name, tool); },
-		on(event, handler) { handlers.set(event, handler); },
-		getCommands() { return []; },
-		// 基准不运行遥测扩展，也不预热 Pi 模块。
-		events: { emit() {}, on() { return () => {}; } },
-	}, localFileWorkspace(lspManager));
+	const files = createFileTools(tool => tools.set(tool.name, tool), () => {}, bindFileWorkspace(localFileRoutes(lspManager)));
 	const registered = performance.now();
 	const ls = tools.get("ls");
 	if (ls === undefined) throw new Error("ls was not registered");
@@ -37,7 +30,7 @@ async function runRegistrationBenchmark() {
 		const completed = performance.now();
 		console.log(JSON.stringify({ registrationMs: registered - started, firstToolMs: completed - registered }));
 	} finally {
-		await handlers.get("session_shutdown")({ reason: "exit" }, ctx);
+		await files.close({ reason: "quit" }, ctx);
 	}
 }
 

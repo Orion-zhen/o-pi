@@ -1,7 +1,7 @@
-import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
-import { Markdown, resetCapabilitiesCache, setCapabilities, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { getMarkdownTheme, initTheme } from "../../../../src/tui/theme/theme.ts";
+import { resetCapabilitiesCache, setCapabilities, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { afterEach, expect, it, vi } from "vitest";
-import { installMathMarkdownRenderer, warmDisplayMathRenderer } from "../../../../src/tui/chat/math/markdown.ts";
+import { MathMarkdown as Markdown, installMathMarkdownRenderer, warmDisplayMathRenderer } from "../../../../src/tui/chat/math/markdown.ts";
 
 vi.mock("../../../../src/tui/chat/math/renderer.ts", () => { throw new Error("renderer unavailable"); });
 afterEach(resetCapabilitiesCache);

@@ -131,5 +131,6 @@ export class WorkspaceSettings {
 	getWebSocketConnectTimeoutMs() { return timeout(this.settings.websocketConnectTimeoutMs, "websocketConnectTimeoutMs"); }
 	getLastChangelogVersion() { return this.settings.lastChangelogVersion; }
 	setLastChangelogVersion(version: string) { this.update(g => { g.lastChangelogVersion = version; }); }
+	setTheme(theme: string) { this.update(g => { g.theme = theme; }); }
 	getTheme() { const t = this.settings.theme; return typeof t === "string" && !t.includes("/") ? t : undefined; }
 }

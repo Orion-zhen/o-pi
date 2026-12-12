@@ -3,21 +3,22 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./desktop-fixture.ts";
 import { startModelServer } from "../cli/model-server.ts";
-import { startProxyFixture, socketToolExtension } from "./proxy-fixture.ts";
+import { startProxyFixture } from "./proxy-fixture.ts";
 
 for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" : "系统代理", () => {
 	let model: Awaited<ReturnType<typeof startModelServer>>;
 	let proxy: Awaited<ReturnType<typeof startProxyFixture>>;
-	test.beforeEach(async ({ workspace: { agentDir } }) => {
+	test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
+		await writeFile(path.join(cwd, "proxy-check.txt"), "child-read-ok");
 		await mkdir(path.join(agentDir, "agents"), { recursive: true });
-		await writeFile(path.join(agentDir, "agents", "proxy-scout.md"), "---\nname: proxy-scout\ndescription: 代理验证\ntools: proxy_socket\n---\n完成任务。\n");
+		await writeFile(path.join(agentDir, "agents", "proxy-scout.md"), "---\nname: proxy-scout\ndescription: 代理验证\ntools: read\n---\n完成任务。\n");
 		await writeFile(path.join(agentDir, "configs", "subagent.jsonc"), '{"timeout_seconds":15}');
 		model = await startModelServer((request) => {
 			const text = JSON.stringify(request.messages.findLast((message) => message.role === "user")?.content);
 			if (text.includes("系统代理子任务取消")) return { text: "", intervalMs: 50, chunks: Array.from({ length: 200 }, () => "子任务处理中") };
 			if (text.includes("系统代理子任务")) {
-				if (request.messages.at(-1)?.role !== "tool") return { tool: "proxy_socket", args: {} };
-				return { text: JSON.stringify(request.messages.at(-1)?.content).includes("socket-ok") ? "子任务代理成功" : "子任务网络失败" };
+				if (request.messages.at(-1)?.role !== "tool") return { tool: "read", args: { path: "proxy-check.txt" } };
+				return { text: JSON.stringify(request.messages.at(-1)?.content).includes("child-read-ok") ? "子任务代理成功" : "子任务网络失败" };
 			}
 			if (text.includes("调用网页") && request.messages.at(-1)?.role !== "tool") return { tool: "webfetch", args: { url: "http://8.8.8.8/article" } };
 			if (text.includes("调用子代理") && request.messages.at(-1)?.role !== "tool") {
@@ -27,8 +28,6 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 				? Array.from({ length: 200 }, () => "流式输出中") : ["代理", "流式响应完成"] };
 		});
 		proxy = await startProxyFixture(model.url);
-		await mkdir(path.join(agentDir, "extensions"), { recursive: true });
-		await writeFile(path.join(agentDir, "extensions", "proxy-socket.ts"), socketToolExtension(bypass ? proxy.wsUrl : "ws://socket.invalid/"));
 		await configureModel(agentDir, bypass ? model.url : "http://model.invalid/v1", "proxy-test", { name: "test", reasoning: false, apiKey: "proxy-test-token", settings: { defaultTools: ["+subagent"] } });
 	});
 	test.afterEach(async () => { await proxy?.close(); await model?.close(); });
@@ -47,6 +46,23 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 		await expect.poll(() => model.requests.some((request) => Array.isArray(request.messages) && JSON.stringify(request.messages.findLast((message) => message.role === "user")?.content).includes("系统代理子任务"))).toBe(true);
 		await expect.poll(() => model.requests.some((request) => request.messages?.some((message) => message.role === "tool" && JSON.stringify(message.content).includes("子任务代理成功")))).toBe(true);
 		await expect(page.locator(".reply-answer").last()).toContainText("代理流式响应完成");
+		const received = await app.evaluate(({ net }, url) => new Promise<string[]>((resolve, reject) => {
+			const Socket = net.WebSocket as typeof Electron.WebSocket;
+			const socket = new Socket(url, { headers: { Authorization: "Bearer websocket-test" } });
+			const messages: string[] = [];
+			socket.binaryType = "arraybuffer";
+			socket.onopen = () => {
+				socket.send("多字节文本");
+				socket.send(new Uint8Array([1, 2, 3]));
+				socket.send(new TextEncoder().encode("二进制"));
+			};
+			socket.onerror = () => reject(new Error("WebSocket 连接失败"));
+			socket.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
+				messages.push(typeof event.data === "string" ? event.data : new Uint8Array(event.data).join(","));
+				if (messages.length === 3) { socket.close(); resolve(messages); }
+			};
+		}), bypass ? proxy.wsUrl : "ws://socket.invalid/");
+		expect(received).toEqual(["多字节文本", "1,2,3", new TextEncoder().encode("二进制").join(",")]);
 		expect(proxy.socketHeaders).toEqual(["Bearer websocket-test"]);
 		if (!bypass) {
 			await editor.fill("调用网页");

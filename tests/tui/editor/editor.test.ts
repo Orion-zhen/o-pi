@@ -1,4 +1,4 @@
-import { KeybindingsManager, useWindowsKeybindings } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
+import { KeybindingsManager, useWindowsKeybindings } from "../../../src/tui/editor/keybindings.ts";
 import { ProcessTerminal, stripTerminalSequences, TuiAltScreen, TuiMainScreen, visibleWidth, type EditorTheme, type TuiMode } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionEditor } from "../../../src/tui/editor/editor.ts";

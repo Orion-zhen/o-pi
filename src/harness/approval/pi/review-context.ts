@@ -1,5 +1,5 @@
 import type { NestedToolCallRecord } from "@earendil-works/pi-ai";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../session/types.ts";
 import { approvalItemReason, approvalTarget } from "../presentation.ts";
 import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
 

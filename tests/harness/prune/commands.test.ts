@@ -1,12 +1,12 @@
 import { getSystemMessageText, type Api, type Message, type Model } from "@earendil-works/pi-ai";
 import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { Type } from "typebox";
 import { expect, it, vi } from "vitest";
-import pruneExtension from "../../../src/harness/extensions/prune.ts";
+import { pruneCommand } from "../../../src/harness/bindings/prune.ts";
 import { countTextTokensSync } from "../../../src/harness/token-counter/count.ts";
 import { deferred } from "../../helpers/async.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { applyPersistedToolPruning } from "../../../src/harness/prune/prune.ts";
 import { assistant, model, toolResult, user } from "./fixtures.ts";
 
 const prompt = "Inspect the repository.";
@@ -19,19 +19,17 @@ function start(...messages: Message[]) {
 	const append = (...batch: Message[]) => { for (const message of batch) sessionManager.appendMessage(message); };
 	append(...messages);
 	const notify = vi.fn(), waitForIdle = vi.fn(async () => {});
-	const { commands, handlers } = registerExtension(pruneExtension, {
+	const command = pruneCommand({
 		appendEntry: sessionManager.appendCustomEntry.bind(sessionManager),
 		getActiveTools: () => ["read"], getAllTools: () => [read, { ...read, name: "write" }],
-	});
-	const ctx = { mode: "rpc", sessionManager, ui: { notify }, waitForIdle, getSystemPrompt: () => prompt };
-	const command = commands.get("prune"), context = handlers.get("context");
-	if (!command || !context) throw new Error("Missing prune command or context hook");
+	}).handler;
+	const ctx = { mode: "gui", sessionManager, ui: { notify }, waitForIdle, getSystemPrompt: () => prompt };
 	return { sessionManager, append, notify, waitForIdle,
 		run: (args: string, model?: Model<Api>) => command(args, { ...ctx, model }),
 		expectContext: async (expected: Message[]) => {
 			const messages = sessionManager.buildSessionProjection().messages;
-			const result = await context({ type: "context", messages }, ctx);
-			expect<unknown>(result === undefined ? { messages } : result).toEqual({ messages: expected });
+			const result = applyPersistedToolPruning(messages, sessionManager.getBranch());
+			expect(result).toEqual(expected);
 		},
 	};
 }

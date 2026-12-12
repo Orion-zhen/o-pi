@@ -1,4 +1,4 @@
-import { VERSION, type Theme } from "@earendil-works/pi-coding-agent";
+import { VERSION, type Theme } from "../../render.ts";
 import type { HomeAnimationFrame } from "./animation.ts";
 import type { HomePointerFrame } from "./pointer.ts";
 

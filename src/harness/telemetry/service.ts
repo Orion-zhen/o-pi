@@ -1,16 +1,10 @@
-import type {
-	AgentToolResult, ExtensionAPI, MessageEndEvent, SessionStartEvent, ToolExecutionEndEvent,
-	ToolExecutionStartEvent, ToolResultEvent, TurnStartEvent,
-} from "@earendil-works/pi-coding-agent";
+import type { MessageEndEvent, SessionStartEvent, ToolExecutionEndEvent, ToolExecutionStartEvent, ToolResultEvent, TurnStartEvent } from "../runtime/session/contracts.ts";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { randomUUID } from "node:crypto";
 import type { RepairObservation } from "../tool-repair/types.ts";
-import type { WorkspaceSite } from "../workspace/site.ts";
-import { attachTelemetryService } from "./pi-adapter.ts";
 import { isRecord, lineCount, mergeFacts, safeProject } from "./projection.ts";
 import { TelemetryRun, type PendingCall, type Projectors, type ReadRevision } from "./run.ts";
 import type { CallRecord, Fields, TelemetryRecord } from "./types.ts";
-
-export type TelemetryPi = Pick<ExtensionAPI, "getThinkingLevel" | "on">;
 
 export interface TelemetrySessionContext {
 	cwd: string;
@@ -19,7 +13,7 @@ export interface TelemetrySessionContext {
 }
 
 export interface TelemetryTurnContext {
-	thinking: ReturnType<TelemetryPi["getThinkingLevel"]>;
+	thinking: import("@earendil-works/pi-agent-core").ThinkingLevel;
 	model?: { provider: string; id: string };
 }
 
@@ -31,12 +25,6 @@ export interface TelemetryServiceSnapshot {
 	enabled: boolean;
 	pending_calls: number;
 	records: TelemetryRecord[];
-}
-
-export function registerTelemetry(pi: TelemetryPi, workspace: { site: Pick<WorkspaceSite, "cwd">; gitRevision: ReadRevision }): TelemetryService {
-	const service = new TelemetryService(workspace.gitRevision);
-	attachTelemetryService(pi, service, workspace.site.cwd);
-	return service;
 }
 
 export class TelemetryService {

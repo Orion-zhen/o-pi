@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { GateContext } from "../runtime/session/tool-context.ts";
 import { DEFAULT_TOOL_NAMES } from "./selection.ts";
 import { workspaceShells } from "../shell-tools/runtime/platform.ts";
 import { saveUserToolDefaults } from "./config.ts";
@@ -12,9 +12,9 @@ export interface ToolDefaults {
 	save?(tools: readonly string[]): Promise<string>;
 }
 
-export type ToolDefaultsContext = Pick<ExtensionContext, "cwd" | "isProjectTrusted"> & { ui: Pick<ExtensionContext["ui"], "notify"> };
+export type ToolDefaultsContext = Pick<GateContext, "cwd" | "isProjectTrusted"> & { ui: Pick<GateContext["ui"], "notify"> };
 
-export type LoadToolDefaults = (input: { readDefaultTools(): unknown; ctx: ToolDefaultsContext; active: string[]; noExtensions: boolean; readSettings: boolean }) => ToolDefaults | Promise<ToolDefaults>;
+export type LoadToolDefaults = (input: { readDefaultTools(): unknown; ctx: ToolDefaultsContext; active: string[] }) => ToolDefaults | Promise<ToolDefaults>;
 
 function localBase(names: string[]): string[] {
 	return workspaceShells(process.platform)[0] === "bash" ? names : names.filter(name => name !== "bash");
@@ -26,8 +26,8 @@ export type ToolDefinitionLookup = (name: string) => { defaultActive?: boolean }
 export function userDefaultBase(definition: ToolDefinitionLookup, editable: readonly ToolSelectionItem[]): string[] {
 	return localBase(editable.filter(({ name, exposure }) => {
 		if (DEFAULT_TOOL_NAMES.includes(name)) return true;
-		const extension = definition(name);
-		return extension !== undefined && extension.defaultActive !== false && (exposure === "direct" || exposure === "model-only");
+		const tool = definition(name);
+		return tool !== undefined && tool.defaultActive !== false && (exposure === "direct" || exposure === "model-only");
 	}).map(tool => tool.name));
 }
 

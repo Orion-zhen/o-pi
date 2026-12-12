@@ -21,9 +21,8 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 	const other = path.join(projects, "project-b");
 	const agentDir = path.join(home, ".pi", "agent");
 	const bashCommand = `printf '%s\\n' '${"中文 <script>不是网页脚本</script> ".repeat(30)}' > output.txt`;
-	const startup = deferred<ModelResponse>();
+	const startup = deferred<void>();
 	const startupEntered = deferred<void>();
-	const startupServer = await startModelServer(() => { startupEntered.resolve(); return startup.promise; });
 	const first = deferred<ModelResponse>();
 	const parallel = deferred<ModelResponse>();
 	const last = deferred<ModelResponse>();
@@ -58,9 +57,6 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await storeSession({ cwd, agentDir, provider: "gui-test", name: "项目 A 历史" });
 		await mkdir(path.join(cwd, "src"));
 		await writeFile(path.join(cwd, "src", "reading.ts"), "export const text = '保持文件阅读位置';\n".repeat(100));
-		await mkdir(path.join(agentDir, "extensions"));
-		await writeFile(path.join(agentDir, "extensions", "startup.ts"),
-			`export default function(pi) { pi.on('session_start', async (_event, ctx) => { if (ctx.sessionManager.getSessionName() === '项目 A 历史') await fetch(${JSON.stringify(startupServer.url)}, { method: 'POST', body: '{"messages":[]}' }); }); }`);
 		await storeSession({ cwd: other, agentDir, provider: "gui-test", name: "项目 B 历史" });
 		const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined
 			&& /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|DISPLAY|XAUTHORITY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)$/.test(entry[0])));
@@ -121,6 +117,13 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 			const body: { value: { query?: string; action?: string } } = request.postDataJSON();
 			if (body.value.query === "guiConfig" || body.value.action === "sessions") globalReads.push(request.url());
 		});
+		await page.route("**/api/action", async route => {
+			if (route.request().postDataJSON().value.action === "openSession") {
+				startupEntered.resolve();
+				await startup.promise;
+			}
+			await route.continue();
+		});
 		await row("项目 A 历史").getByRole("button", { name: "项目 A 历史", exact: true }).click();
 		await startupEntered.promise;
 		await expect(page.locator(".composer")).toHaveCount(0);
@@ -132,7 +135,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await expect(search).toHaveValue("项目 A");
 		await expect(tree.getByRole("treeitem", { name: "src", exact: true, includeHidden: true })).toHaveAttribute("aria-expanded", "true");
 		expect(globalReads).toEqual([]);
-		startup.resolve({ text: "ready" });
+		startup.resolve();
 		// 手机抽屉仍打开，此时编辑器已挂载但不在模态框的可访问区域内。
 		await expect(page.locator('.composer textarea[aria-label="消息"]')).toBeAttached();
 		await search.fill("");
@@ -300,12 +303,11 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		if (page) await info.attach("failure", { body: await page.screenshot({ path: info.outputPath("failure.png") }), contentType: "image/png" });
 		throw error;
 	} finally {
-		startup.resolve({ text: "cancelled" });
+		startup.resolve();
 		first.resolve({ text: "cancelled" }); parallel.resolve({ text: "cancelled" }); last.resolve({ text: "cancelled" });
 		await context.close();
 		await backend?.close();
 		await model.close();
-		await startupServer.close();
 		await rm(home, { recursive: true, force: true });
 		await rm(projects, { recursive: true, force: true });
 	}

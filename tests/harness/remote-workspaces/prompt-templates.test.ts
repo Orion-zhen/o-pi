@@ -3,10 +3,9 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { expandPromptTemplate } from "../../../src/harness/prompt-resources/template.ts";
 import { WorkspaceResources } from "../../../src/harness/project-resources/catalog.ts";
-import { createRemoteSession } from "../../../src/harness/remote-workspaces/extensions/session.ts";
-import agentsPrompts from "../../../src/harness/extensions/agents-prompts.ts";
+import { createRemoteSession } from "../../../src/harness/remote-workspaces/bindings/session.ts";
 import { openRemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { userPromptPaths } from "../../../src/harness/prompt-resources/discovery.ts";
 import { preserveEnv, setTestHome } from "../../helpers/lifecycle.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
 
@@ -27,8 +26,8 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目
 		await writeFile(path.join(agents, "inspect.md"), "shadowed");
 
 		const workspace = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: cwd });
-		const { handlers } = registerExtension(api => agentsPrompts(api, createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" }).templates()));
-		const discover = (trusted: boolean, state = dir) => handlers.get("resources_discover")?.({ cwd: state }, { cwd: state, isProjectTrusted: () => trusted });
+		const templates = createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" }).templates();
+		const discover = async (trusted: boolean, state = dir) => ({ promptPaths: [...userPromptPaths(), ...(trusted ? await templates.discover(state) : [])] });
 		let staged: string[];
 		try {
 			expect(await discover(false)).toEqual({ promptPaths: [personal] });
@@ -42,7 +41,7 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目
 			expect(resources.diagnostics).toEqual([]);
 			expect(expandPromptTemplate('/inspect "two words"', [...resources.prompts.values()]).trim()).toBe("Inspect two words with tests");
 		} finally {
-			try { await handlers.get("session_shutdown")?.(); }
+			try { await templates.dispose(); }
 			finally { await workspace.dispose(); }
 		}
 		for (const file of staged) await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });

@@ -1,8 +1,10 @@
-import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
-import { AssistantMessageComponent, initTheme, parseSkillBlock, SkillInvocationMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { AssistantMessageComponent } from "../../../src/tui/components/assistant-message.ts";
+import { UserMessageComponent } from "../../../src/tui/components/user-message.ts";
+import { initTheme } from "../../../src/tui/theme/theme.ts";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { beforeAll, expect, it } from "vitest";
-import { configureMessageTimestampRenderer, recordUserMessageTimestamp, resetUserMessageTimestamps } from "../../../src/tui/chat/message-timestamp.ts";
+import { configureMessageTimestampRenderer } from "../../../src/tui/chat/message-timestamp.ts";
 
 const timestamp = new Date(2026, 6, 31, 9, 5, 7).getTime();
 const label = "[2026-07-31 09:05:07]";
@@ -14,21 +16,15 @@ beforeAll(() => {
 	configureMessageTimestampRenderer({ dim: plain, userBackground: plain, customBackground: plain });
 });
 
-it("回放与重建时，普通消息和技能卡片各自保留原始时间", () => {
-	const user: UserMessage = { role: "user", content: "hello", timestamp };
-	resetUserMessageTimestamps([user, { ...user, content: skill, timestamp: timestamp + 1000 }]);
-	const block = parseSkillBlock(skill);
-	if (!block) throw new Error("Invalid skill message");
+it("回放与重建时，同一分支的消息各自保留原始时间", () => {
 	for (let i = 0; i < 2; i++) {
-		expect(new UserMessageComponent("hello").render(40).join("")).toContain(label);
-		expect(new SkillInvocationMessageComponent(block).render(40).join("")).toContain("[2026-07-31 09:05:08]");
+		expect(new UserMessageComponent("hello", undefined, 1, timestamp).render(40).join("")).toContain(label);
+		expect(new UserMessageComponent(skill, undefined, 1, timestamp + 1000).render(40).join("")).toContain("[2026-07-31 09:05:08]");
 	}
 });
 
 it("实时消息在窄终端不挤掉正文，拉宽后按组件边距显示事件时间", () => {
-	resetUserMessageTimestamps([]);
-	recordUserMessageTimestamp({ role: "user", content: "hello", timestamp });
-	const component = new UserMessageComponent("hello");
+	const component = new UserMessageComponent("hello", undefined, 1, timestamp);
 	component.setOutputPad(2);
 	const narrow = component.render(12).map(stripTerminalSequences);
 	expect(narrow.join("")).toContain("hello");

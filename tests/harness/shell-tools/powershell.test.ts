@@ -1,10 +1,10 @@
 import path from "node:path";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../../src/harness/session/types.ts";
 import { describe, it, expect } from "vitest";
-import { localSession } from "../../../src/harness/extensions/session.ts";
-import shellTools from "../../../src/harness/extensions/shell-tools.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { localSession } from "../../../src/harness/bindings/session.ts";
+import { bindShellTools } from "../../../src/harness/bindings/shell-tools.ts";
+import { captureTools } from "../../helpers/tools.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
 import { loadedSkill, registeredShellTool, useShellWorkspace } from "./fixture.ts";
 
@@ -17,7 +17,8 @@ function run(command: string, params: { workdir?: string; timeout?: number } = {
 }
 
 it("仅在 Windows 注册 PowerShell 工具", () => {
-	const { registered } = registerExtension(pi => shellTools(pi, localSession().bind(pi).shell));
+	const { registered, add } = captureTools();
+	bindShellTools(add, localSession().openTools(process.cwd()).shell);
 	expect(registered.map((tool) => tool.name).sort()).toEqual(process.platform === "win32" ? ["bash", "powershell"] : ["bash"]);
 });
 

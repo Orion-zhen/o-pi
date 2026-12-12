@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
-import { SessionManager, type CustomMessageEntry, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../../../src/harness/session/manager.ts";
+import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/types.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/skill-context/types.ts";
 import { sessionTree } from "../../../../../src/gui/frontend/features/sessions/tree.ts";
 import { GuiPayloads } from "../../../../../src/gui/host/projection/payloads.ts";

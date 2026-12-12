@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../render.ts";
 import { tuiIcon, type ToolCardStatus } from "./icons.ts";
 import { compactWhitespace, truncateEnd, truncateMiddle } from "./text.ts";
 

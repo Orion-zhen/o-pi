@@ -1,30 +1,33 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { loadSkillsFromDir, SessionManager } from "@earendil-works/pi-coding-agent";
-import { expect, it, vi } from "vitest";
-import skillContextExtension from "../../../src/harness/extensions/skill-context.ts";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { skillStatusCommand } from "../../../src/harness/skill-context/commands.ts";
 import { PRUNE_STATE } from "../../../src/harness/prune/prune.ts";
 import { assistant, pruneState, toolResult } from "../prune/fixtures.ts";
-import { registerExtension } from "../../helpers/extension.ts";
-import { useTempDir } from "../../helpers/lifecycle.ts";
+import { workspaceTools } from "../../helpers/workspace-tools.ts";
+import { localSession } from "../../../src/harness/bindings/session.ts";
+import { openTestSession } from "../../helpers/session.ts";
+import { useTempDir, useTestConfigs } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-skill-command-");
+useTestConfigs();
 const header = '<invoked_skill root="skill://demo"/>';
 
 async function start(disabled = false) {
-	const write = (body: string, manualOnly = false) => writeFile(path.join(temp.path, "SKILL.md"),
+	const folder = path.join(temp.path, ".pi", "skills", "demo");
+	await mkdir(folder, { recursive: true });
+	const write = (body: string, manualOnly = false) => writeFile(path.join(folder, "SKILL.md"),
 		`---\nname: demo\ndescription: Demo skill\ndisable-model-invocation: ${manualOnly}\n---\n${body}`);
 	await write("first version", disabled);
-	const { skills } = loadSkillsFromDir({ dir: temp.path, source: "project" });
 	const sessionManager = SessionManager.inMemory(temp.path);
-	const notify = vi.fn(), sendMessage = vi.fn();
-	const ctx = { cwd: temp.path, sessionManager, ui: { notify } };
-	const { handlers, commands, registered } = registerExtension(skillContextExtension, {
-		getCommands: () => skills.map(({ name, sourceInfo }) => ({ name: `skill:${name}`, source: "skill", sourceInfo })),
-		appendEntry: sessionManager.appendCustomEntry.bind(sessionManager), sendMessage,
-	});
-	await handlers.get("before_agent_start")?.({ systemPromptOptions: { skills } }, ctx);
-	const tool = registered.find(t => t.name === "skill");
+	const runtime = await openTestSession(sessionManager);
+	onTestFinished(() => runtime.dispose());
+	const notify = vi.spyOn(runtime.session.bindings, "notify").mockImplementation(() => {});
+	const sendMessage = vi.spyOn(runtime.session, "sendCustomMessage");
+	const ctx = { isProjectTrusted: () => true, cwd: temp.path, sessionManager, ui: { notify } };
+	const tools = workspaceTools(localSession(), temp.path, sessionManager, path.join(folder, "SKILL.md"), "project");
+	const tool = tools.registered.find(t => t.name === "skill");
 	if (!tool) throw new Error("Missing skill tool");
 	let calls = 0;
 	const agent = async (name = "demo") => {
@@ -35,23 +38,24 @@ async function start(disabled = false) {
 		return result;
 	};
 	return { agent, write, notify, sendMessage, sessionManager,
-		input: (text: string) => handlers.get("input")?.({ type: "input", text, source: "interactive" }, ctx),
-		status: () => commands.get("skill")?.("", ctx),
+		input: async (text: string) => (await runtime.session.input.preparePrompt(text))?.text,
+		status: () => skillStatusCommand.handler("", ctx),
 	};
+
 }
 
 it("手动加载模型不可用的技能并更新 /skill；只有加载成功才继续任务", async () => {
 	const { agent, input, status, notify, sendMessage, write } = await start(true);
 	await status();
 	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  none", "info");
-	expect(await input("/skill:missing 检查代码")).toEqual({ action: "handled" });
+	expect(await input("/skill:missing 检查代码")).toBeUndefined();
 	expect(notify).toHaveBeenLastCalledWith('skill "missing" was not found.', "error");
 	expect(sendMessage).not.toHaveBeenCalled();
 	await write("updated");
 	expect((await agent()).details).toMatchObject({ error: { code: "SKILL_NOT_LOADABLE" } });
-	expect(await input("/skill:demo")).toEqual({ action: "handled" });
+	expect(await input("/skill:demo")).toBeUndefined();
 	expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ content: `${header}\n\nupdated` }), { triggerTurn: false });
-	expect(await input("/skill:demo 检查代码")).toEqual({ action: "transform", text: "检查代码" });
+	expect(await input("/skill:demo 检查代码")).toBe("检查代码");
 	expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ content: header }), { triggerTurn: false });
 	await status();
 	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  demo · project · manual", "info");

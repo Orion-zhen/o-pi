@@ -1,7 +1,6 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, expect, it, vi } from "vitest";
 import { UsageService } from "../../../src/harness/usage/service.ts";
-import { presentation } from "../../../src/tui/extensions.ts";
 import { renderReport } from "../../helpers/tui-dialog.ts";
 import { codexAuth, usageCommand, usageContext } from "./fixtures.ts";
 
@@ -40,8 +39,8 @@ afterEach(() => vi.restoreAllMocks());
 
 it.each([100, 42])("/usage 在 %i 列终端展示已登录服务商的额度与重置卡", async width => {
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => Response.json(responses[String(input)]));
-	const usage = usageCommand(presentation.usage);
-	const lines = await renderReport(width, async ui => { await usage("", { ...context, mode: "tui", ui }); });
+	const usage = usageCommand();
+	const lines = await renderReport(width, async ui => { await usage("", { ...context, mode: "tui", ui: { ...ui, notify() {} } }); });
 	const report = lines.join("\n");
 	expect(lines.every(line => visibleWidth(line) <= width)).toBe(true);
 	for (const text of ["Week (Sonnet)", "Extra usage: USD 12.34 / 50", "GPT-5.3-Codex-Spark quota", "1 available", "Expires never", "Kimi", "75%", "SuperGrok", "44%", "Month (included allowance)"]) {
@@ -70,8 +69,8 @@ it("Kimi 次数换算区分零用量与未知上限，保留独立重置时间",
 it("Codex 未返回档位时仍展示额度，不补写套餐名", async () => {
 	const payload = { rate_limit: { primary_window: { used_percent: 20, limit_window_seconds: 18_000, reset_at: 1_785_153_600 } } };
 	vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(url === codex ? payload : responses[credits]));
-	const notify = vi.fn<(message: string, type: string) => void>();
-	await usageCommand()("", { ...usageContext({ "openai-codex": codexAuth }), mode: "rpc", ui: { notify } });
+	const notify = vi.fn<(message: string, type?: string) => void>();
+	await usageCommand()("", { ...usageContext({ "openai-codex": codexAuth }), mode: "gui", ui: { notify } });
 	const report = notify.mock.calls[0]?.[0];
 	expect(report).toMatch(/^Codex$/m);
 	expect(report).toContain("80% remaining");
@@ -80,8 +79,8 @@ it("Codex 未返回档位时仍展示额度，不补写套餐名", async () => {
 it("RPC 通知隔离服务商错误；补充接口不可用时仍显示主接口的额度", async () => {
 	vi.spyOn(globalThis, "fetch").mockImplementation(async input => [claude, credits, settings].includes(String(input))
 		? new Response("private upstream body", { status: 503 }) : Response.json(responses[String(input)]));
-	const notify = vi.fn<(message: string, type: string) => void>();
-	await usageCommand()("refresh", { ...context, mode: "rpc", ui: { notify } });
+	const notify = vi.fn<(message: string, type?: string) => void>();
+	await usageCommand()("refresh", { ...context, mode: "gui", ui: { notify } });
 	const report = notify.mock.calls[0]?.[0] ?? "";
 	expect(report).toContain("Claude · Request failed");
 	expect(report).toContain("HTTP 503");
@@ -95,7 +94,7 @@ it("RPC 通知隔离服务商错误；补充接口不可用时仍显示主接口
 it("仅配置订阅服务商的 API key 时，/usage 显示空状态且不请求 OAuth 端点", async () => {
 	const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("不应发送请求"));
 	const notify = vi.fn();
-	const ctx = { ...usageContext({ anthropic: { source: "ANTHROPIC_API_KEY", auth: { apiKey: "key" } } }), mode: "rpc", ui: { notify } };
+	const ctx = { ...usageContext({ anthropic: { source: "ANTHROPIC_API_KEY", auth: { apiKey: "key" } } }), mode: "gui", ui: { notify } };
 	const usage = usageCommand();
 	await usage("--refresh", ctx);
 	expect(notify).toHaveBeenLastCalledWith("Usage: /usage [refresh]", "warning");
@@ -115,7 +114,7 @@ it("等待重置卡明细时取消 /usage，通知取消而不是展示部分报
 		return new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
 	});
 	const notify = vi.fn();
-	const result = usageCommand()("", { ...usageContext({ "openai-codex": codexAuth }, controller.signal), mode: "rpc", ui: { notify } });
+	const result = usageCommand()("", { ...usageContext({ "openai-codex": codexAuth }, controller.signal), mode: "gui", ui: { notify } });
 	await started.promise;
 	controller.abort();
 	await result;

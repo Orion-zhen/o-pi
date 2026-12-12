@@ -1,12 +1,10 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, truncate, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import { createGrepTool, createReadTool, SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../src/harness/session/manager.ts";
 import { beforeAll, describe, expect, it } from "vitest";
 import { prepareRemoteSessionDir } from "../../src/harness/remote-workspaces/session-state/directory.ts";
 import { startModelServer } from "./model-server.ts";
@@ -28,7 +26,7 @@ async function runCli(profile: string, cwd: string, args: string[]) {
 	return cli;
 }
 
-describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () => {
+describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊", () => {
 	let server: Awaited<ReturnType<typeof startTestSshd>>;
 	beforeAll(async () => {
 		server = await startTestSshd();
@@ -49,7 +47,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 				OPI_TEST_TARGET: `fixture:${root}`, OPI_TEST_SESSION: session.getSessionId(), OPI_NO_NOTIFICATIONS: "1",
 			};
 			const tty = exec("/usr/bin/script", ["-qfec",
-				'stty cols 100 rows 35; exec opi --ssh "$OPI_TEST_TARGET" --session "$OPI_TEST_SESSION" --offline --approve --no-extensions --no-mcp',
+				'stty cols 100 rows 35; exec opi --ssh "$OPI_TEST_TARGET" --session "$OPI_TEST_SESSION" --offline --approve --no-mcp',
 				"/dev/null"], { cwd: dir, env, timeout: 15_000, maxBuffer: 4 * 1024 * 1024 });
 			let screen = "";
 			const quitWhenReady = (chunk: Buffer) => {
@@ -63,44 +61,14 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			const { stdout } = await tty;
 			const command = stdout.split(/\r?\n/u).find(line => line.startsWith("opi --ssh "));
 			if (!command) throw new Error("Missing SSH resume command");
-			expect(command).toContain("--no-extensions");
-			// 从同一宿主目录复制命令，在含单引号的远端路径上通过 RPC 验证实际工作区。
-			const resumed = exec("sh", ["-c", `exec ${command} --offline --mode rpc`], { cwd: dir, env, timeout: 10_000 });
-			const { stdin, stdout: output } = resumed.child;
-			if (!stdin || !output) throw new Error("Missing RPC pipes");
-			createInterface({ input: output }).on("line", line => {
-				if (JSON.parse(line).id === "cwd") stdin.end();
-			});
-			stdin.write('{"id":"cwd","type":"bash","command":"pwd"}\n');
-			expect((await resumed).stdout).toContain(JSON.stringify(`${root}\n`));
+			const resumed = exec("sh", ["-c", `exec ${command} --offline -p continue`], { cwd: dir, env, timeout: 10_000 });
+			resumed.child.stdin?.end();
+			expect((await resumed).stdout).toContain("resumed");
+			expect(JSON.stringify(model.requests[0])).toContain("resume-hint-marker");
+			expect(JSON.stringify(model.requests[0])).toContain(root);
 		} finally { await model.close(); }
 	}, 30000);
-	it("SSH CLI 仅在项目有受保护资源且未指定信任决定时触发 project_trust", async () => {
-		const root = await mkdtemp(path.join(tmpdir(), "opi-cli-trust-"));
-		const profile = await mkdtemp(path.join(tmpdir(), "trust-profile-"));
-		const open = async (...flags: string[]) => {
-			const cli = exec(path.resolve("dist/tui/opi"), ["--ssh", `fixture:${root}`, "--offline", "--no-session", "--no-mcp", "--mode", "rpc", ...flags],
-				{ timeout: 10000, env: { ...process.env, PI_CODING_AGENT_DIR: profile } });
-			cli.child.stdin?.end();
-			return (await cli).stderr;
-		};
-		try {
-			await mkdir(path.join(profile, "extensions"));
-			await writeFile(path.join(profile, "extensions", "trust.ts"), `export default pi => pi.on('project_trust', () => {
-				process.stderr.write('project trust requested\\n'); return { trusted: 'no' }; });`);
-			await writeFile(path.join(root, "AGENTS.md"), "Project instructions");
-			const config = path.join(root, ".pi/configs/file-tools.jsonc");
-			await mkdir(path.dirname(config), { recursive: true });
-			await writeFile(config, JSON.stringify({ blocked_path: ["private.txt"] }));
-			expect(await open()).not.toContain("project trust requested");
-			const system = path.join(root, ".pi/SYSTEM.md");
-			await writeFile(system, "Project role");
-			expect(await open()).toContain("project trust requested");
-			expect(await open("--no-approve")).not.toContain("project trust requested");
-		} finally { await Promise.all([root, profile].map(dir => rm(dir, { recursive: true, force: true }))); }
-	});
-
-	it.each(["local", "ssh"])("%s 按 SDK 信任和 CLI 优先级选择提示词", async site => {
+	it.each(["local", "ssh"])("%s 按项目信任和 CLI 优先级选择提示词", async site => {
 		const repo = await mkdtemp(path.join(server.root, "prompt-project-"));
 		const profile = await mkdtemp(path.join(server.dir, "prompt-profile-"));
 		const model = await startModelServer(() => ({ text: "done" }));
@@ -134,30 +102,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			await check(["--approve", "--append-system-prompt", "append-marker-explicit"], "user", "explicit", true);
 		} finally { await model.close(); }
 	}, 30000);
-
-	it("SSH 工作区已删除时取消新建会话", async () => {
-		const root = await mkdtemp(path.join(server.dir, "vanishing-"));
-		const profile = await mkdtemp(path.join(server.dir, "profile-"));
-		const cli = exec(path.resolve("dist/tui/opi"), ["--ssh", `fixture:${root}`, "--offline", "--no-mcp", "--mode", "rpc"],
-			{ timeout: 10000, env: { ...process.env, PI_CODING_AGENT_DIR: profile } });
-		const { stdin, stdout } = cli.child;
-		if (!stdin || !stdout) throw new Error("缺少 CLI 管道");
-		const lines = createInterface({ input: stdout });
-		try {
-			stdin.write('{"id":"ready","type":"get_state"}\n');
-			for await (const line of lines) {
-				const response = JSON.parse(line);
-				if (response.id === "ready") {
-					await rm(root, { recursive: true });
-					stdin.write('{"id":"new","type":"new_session"}\n');
-				} else if (response.id === "new") {
-					expect(response).toMatchObject({ success: true, data: { cancelled: true } });
-					return;
-				}
-			}
-			throw new Error("未收到新建会话的结果");
-		} finally { lines.close(); stdin.end(); await cli; }
-	});
 
 	it.each([false, true])("模型在首轮发现尚未就绪的宿主 MCP，remote=%s", async remote => {
 		const { root, dir } = server;
@@ -221,14 +165,14 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 		} finally { http.closeAllConnections(); http.close(); await model.close(); }
 	}, 30000);
 
-	it("--no-extensions 下的首个请求仍使用受信任的 SSH 工作区和项目指令", async () => {
+	it("首个请求使用受信任的 SSH 工作区和项目指令", async () => {
 		const project = await mkdtemp(path.join(server.root, "prompt-"));
 		const profile = await mkdtemp(path.join(server.dir, "prompt-profile-"));
 		const model = await startModelServer(() => ({ text: "finished" }));
 		try {
 			await setupCli(profile, model.url);
 			await writeFile(path.join(project, "AGENTS.md"), "remote-project-rule");
-			await runCli(profile, server.dir, ["--ssh", `fixture:${project}`, "--no-extensions", "-p", "Check workspace"]);
+			await runCli(profile, server.dir, ["--ssh", `fixture:${project}`, "-p", "Check workspace"]);
 			const request = JSON.stringify(model.requests[0]?.messages);
 			expect(request).toContain(`Workspace: ${project}`);
 			expect(request).toContain("remote-project-rule");
@@ -278,7 +222,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 				{ flags: ["--ssh", `fixture:${root}`, "--tools", "-bash", "--exclude-tools", "write"], expected: sshDefaultTools.filter(name => name !== "bash" && name !== "write") },
 				{ flags: ["--ssh", `fixture:${root}`, "--tools", "read"], expected: ["read"] },
 				{ flags: ["--ssh", `fixture:${root}`, "--no-tools"], expected: [] },
-				{ flags: ["--ssh", `fixture:${root}`, "--no-extensions"], expected: ["bash", "edit", "read", "write"] },
 			]) {
 				await runCli(profile, dir, [...flags, "--no-mcp", "-p", "Check tool selection"]);
 				expect(model.requests.at(-1)?.tools?.map(t => t.function.name).sort() ?? [], flags.join(" ")).toEqual(expected);
@@ -300,8 +243,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			await writeFile(path.join(project, ".pi/settings.json"), JSON.stringify({ defaultTools: ["read", "grep"], defaultModel: "not-a-host-model" }));
 			for (const { flags, expected } of [
 				{ flags: [], expected: ["grep", "read"] },
-				{ flags: ["--no-extensions", "--tools", "-grep,+write"], expected: ["read", "write"] },
-				{ flags: ["--no-approve", "--no-extensions"], expected: ["bash", "edit", "read", "write"] },
 			]) {
 				await runCli(profile, dir, ["--ssh", `fixture:${project}`, ...flags, "--no-mcp", "-p", "Check tools"]);
 				expect(model.requests.at(-1)?.tools?.map(t => t.function.name).sort() ?? [], flags.join(" ")).toEqual(expected);
@@ -380,12 +321,12 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 	}, 30000);
 	it.each([
 		{ mode: "显式路径", flags: ["--approve"] },
-		{ mode: "省略路径", flags: ["--no-extensions"] },
+		{ mode: "省略路径", flags: ["--no-approve"] },
 		{ mode: "恢复只读工具", flags: ["--approve"] },
 		{ mode: "省略路径", flags: ["--tools", "read,grep"] },
 		{ mode: "省略路径", flags: ["--no-mcp", "--no-skills", "--no-prompt-templates", "--approve"] },
 		{ mode: "省略路径", flags: ["--no-skills", "--approve", "--skill", "./explicit-review.md"] },
-	])("CLI $mode $flags 从远端目录续聊，按开关加载本机扩展和技能", async ({ mode, flags }) => {
+	])("CLI $mode $flags 从远端目录续聊，按开关加载模板和技能", async ({ mode, flags }) => {
 		const { dir, root } = server;
 		const entry = path.resolve("dist/tui/opi");
 		const host = "fixture";
@@ -407,20 +348,16 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 		const sessionDir = await prepareRemoteSessionDir(profile, { protocol: "ssh", authority: host, path: cwd });
 		const session = SessionManager.create(sessionDir, sessionDir);
 		if (mode === "恢复只读工具") {
-			const toolsAdded = [createReadTool(cwd), createGrepTool(cwd)].map(({ name, description, parameters }) => ({ name, description, parameters }));
+			const toolsAdded = ["read", "grep"].map(name => ({ name, description: name, parameters: { type: "object" as const, properties: {} } }));
 			session.appendMessage({ role: "system", content: "", toolsAdded, timestamp: Date.now() });
 		}
 		session.appendMessage({ role: "user", content: "saved conversation", timestamp: Date.now() });
 		const file = session.getSessionFile();
 		if (!file) throw new Error("Expected a persisted session");
-		const skills = path.join(profile, "skills", "review"), extensions = path.join(profile, "extensions");
-		await mkdir(skills, { recursive: true }); await mkdir(extensions, { recursive: true });
+		const skills = path.join(profile, "skills", "review");
+		await mkdir(skills, { recursive: true });
 		await writeFile(path.join(skills, "SKILL.md"), "---\nname: review\ndescription: Review files\n---\nReview the changes.");
 		if (flags.includes("--skill")) await writeFile(path.join(dir, "explicit-review.md"), "---\nname: review\ndescription: Explicit review\n---\nExplicit skill body.");
-		await writeFile(path.join(extensions, "marker.ts"), `export default function(pi) {
-			pi.registerTool({ name: "fixture_tool", label: "fixture", description: "fixture", parameters: {type: "object", properties: {}}, execute() { return {content: []}; } });
-			pi.registerCommand("local-marker", { description: "fixture", handler() { pi.appendEntry("fixture.active", pi.getActiveTools()); } });
-		}`);
 		for (const [base, name] of [[".agents", "review"], [".pi", "project-only"]] as const) {
 			const skill = path.join(cwd, base, "skills", name);
 			await mkdir(skill, { recursive: true });
@@ -430,64 +367,30 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 		await mkdir(prompts, { recursive: true });
 		await writeFile(path.join(prompts, "project-check.md"), "Check the project: $1");
 		const resume = mode === "显式路径" ? ["--session", path.relative(dir, file)] : ["--continue"];
-		const proc = spawn(entry, ["--ssh", target, "--offline", "--mode", "rpc", ...resume, ...flags], {
-			cwd: dir, env: { ...process.env, PI_CODING_AGENT_DIR: profileEnv }, stdio: "pipe",
-		});
-		let stderr = "";
-		proc.stderr.on("data", (d: Buffer) => { stderr += d; });
-		const finished = once(proc, "close");
-		const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
-		async function response(command: { type: string; command?: string; message?: string }) {
-			proc.stdin.write(`${JSON.stringify({ id: command.type, ...command })}\n`);
-			for (let item = await lines.next(); !item.done; item = await lines.next()) {
-				const message = JSON.parse(item.value);
-				if (message.type === "response" && message.id === command.type) return message;
-			}
-			throw new Error(`CLI exited: ${stderr}`);
-		}
+		const model = await startModelServer(() => ({ text: "done" }));
 		try {
-			const commands = (await response({ type: "get_commands" })).data.commands as { name: string }[];
-			const hasExtensions = !flags.includes("--no-extensions");
-			expect(commands.some(c => c.name === "mcp")).toBe(hasExtensions && !flags.includes("--no-mcp"));
-			expect(commands.some(c => c.name === "project-check")).toBe(hasExtensions && flags.includes("--approve") && !flags.includes("--no-prompt-templates"));
+			await setupCli(profile, model.url);
 			const discoverSkills = !flags.includes("--no-skills"), hasSkills = discoverSkills || flags.includes("--skill");
-			for (const name of ["system", "stats", "tools", "telemetry", "agents", "local-marker"]) expect(commands.some(c => c.name === name), name).toBe(hasExtensions);
-			expect(commands.some(c => c.name === "skill")).toBe(true);
-			expect(commands.some(c => c.name === "skill:review")).toBe(hasSkills);
 			const trustedSkills = flags.includes("--approve") && discoverSkills;
-			expect(commands.filter(c => c.name === "skill:project-only")).toHaveLength(trustedSkills ? 1 : 0);
-			if (hasExtensions) {
-				expect(await response({ type: "prompt", message: "/local-marker" })).toMatchObject({ success: true });
-				const active = SessionManager.open(file).getBranch().findLast(e => e.type === "custom" && e.customType === "fixture.active");
-				const names = active?.type === "custom" && active.data;
-				const explicit = flags.includes("--tools");
-				const expected = explicit || mode === "恢复只读工具" ? ["grep", "read"] : sshDefaultTools;
-				expect(Array.isArray(names) && names.filter(name => explicit || name !== "tool_search").sort()).toEqual(expected);
+			const messages = [...hasSkills ? ["/skill:review"] : [], ...trustedSkills ? ["/skill:project-only"] : [], "/project-check fixture"];
+			const cli = exec(entry, ["--ssh", target, "--offline", ...resume, ...flags, "-p", ...messages], {
+				cwd: dir, env: { ...process.env, PI_CODING_AGENT_DIR: profileEnv }, timeout: 12000,
+			});
+			cli.child.stdin?.end();
+			expect((await cli).stdout).toContain("done");
+			const request = model.requests.at(-1);
+			expect(JSON.stringify(request)).toContain("saved conversation");
+			expect(JSON.stringify(request?.messages.at(-1)).includes("Check the project: fixture")).toBe(flags.includes("--approve") && !flags.includes("--no-prompt-templates"));
+			const names = request?.tools?.map(t => t.function.name).filter(name => name !== "tool_search").sort();
+			expect(names).toEqual(flags.includes("--tools") || mode === "恢复只读工具" ? ["grep", "read"] : sshDefaultTools);
+			const saved = await readFile(file, "utf8");
+			expect(saved.includes('"loadedBy":"manual"')).toBe(hasSkills);
+			expect(saved.includes("Remote skill body.")).toBe(trustedSkills);
+			if (flags.includes("--skill")) expect(saved).toContain("Explicit skill body.");
+			if (trustedSkills) {
+				expect(saved).toContain(`"remoteWorkspace":${JSON.stringify(`${host}:${cwd}`)}`);
+				expect(saved).toContain(path.join(cwd, ".pi/skills/project-only/SKILL.md"));
 			}
-			if (hasSkills) {
-				expect(await response({ type: "prompt", message: "/skill:review" })).toMatchObject({ success: true });
-				const saved = await readFile(file, "utf8");
-				expect(saved).toContain('"loadedBy":"manual"');
-				expect(saved.includes("Remote skill body.")).toBe(trustedSkills);
-				if (flags.includes("--skill")) expect(saved).toContain("Explicit skill body.");
-				if (trustedSkills) {
-					expect(saved).toContain(`"remoteWorkspace":${JSON.stringify(`${host}:${cwd}`)}`);
-					expect(await response({ type: "prompt", message: "/skill:project-only" })).toMatchObject({ success: true });
-					expect(await readFile(file, "utf8")).toContain(path.join(cwd, ".pi/skills/project-only/SKILL.md"));
-				}
-			}
-			expect(await response({ type: "bash", command: "pwd" })).toMatchObject({ success: true, data: { output: `${cwd}\n` } });
-			expect(await readFile(file, "utf8")).toContain('"command":"pwd"');
-			if (mode === "显式路径") {
-				const result = await response({ type: "bash", command: "seq 1 12000" });
-				expect(result.data.truncated).toBe(true);
-				const log = result.data.fullOutputPath;
-				if (typeof log !== "string") throw new Error("Expected SDK output log on host");
-				try {
-					expect((await readFile(log, "utf8")).trimEnd().split("\n")).toHaveLength(12000);
-					expect(await readFile(file, "utf8")).toContain(`"fullOutputPath":${JSON.stringify(log)}`);
-				} finally { await rm(log, { force: true }); }
-			}
-		} finally { proc.stdin.end(); await finished; }
+		} finally { await model.close(); }
 	}, 15000);
 });

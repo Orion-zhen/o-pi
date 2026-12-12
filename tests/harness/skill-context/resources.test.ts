@@ -1,13 +1,14 @@
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { localFileRoutes } from "../../../src/harness/file-tools/pi/workspace.ts";
-import { bindWorkspaceTools, registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
+import { bindWorkspaceTools } from "../../../src/harness/bindings/workspace-tools.ts";
 import { localLspCommands } from "../../../src/harness/lsp/index.ts";
 import { prepareLocalShell } from "../../../src/harness/shell-tools/local.ts";
 import { executeTool } from "../file-tools/extension-fixture.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { workspaceTools } from "../../helpers/workspace-tools.ts";
+import { localSession } from "../../../src/harness/bindings/session.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 import { lspOperations } from "../../helpers/lsp.ts";
 
@@ -19,17 +20,11 @@ async function start() {
 	await writeFile(file, "---\nname: demo\ndescription: Demo\n---\nUse the checklist.\n");
 	const ctx = { cwd: temp.path, sessionManager: SessionManager.inMemory(temp.path), isProjectTrusted: () => true };
 	const documentAnalysis = vi.fn();
-	const { registered, handlers } = registerExtension(pi => {
-		const workspace = bindWorkspaceTools(localFileRoutes(lspOperations({ documentAnalysis })), localLspCommands, prepareLocalShell);
-		registerWorkspaceTools(pi, workspace);
-	}, {
-		getCommands: () => [{ name: "skill:demo", source: "skill", sourceInfo: { path: file, scope: "project" } }],
-		appendEntry: ctx.sessionManager.appendCustomEntry.bind(ctx.sessionManager), sendMessage() {},
-	});
-	onTestFinished(async () => { await handlers.get("session_shutdown")?.({}, ctx); });
+	const tools = workspaceTools({ ...localSession(), openTools: () => bindWorkspaceTools(localFileRoutes(lspOperations({ documentAnalysis })), localLspCommands, prepareLocalShell) }, temp.path, ctx.sessionManager, file, "project");
+	onTestFinished(() => tools.close(ctx));
 	return { root, documentAnalysis, session: ctx.sessionManager,
-		load: () => handlers.get("input")?.({ text: "/skill:demo" }, ctx),
-		run: (name: string, params: unknown) => executeTool(registered, name, params, ctx),
+		load: () => tools.load("demo", ctx),
+		run: (name: string, params: unknown) => executeTool(tools.registered, name, params, ctx),
 	};
 }
 

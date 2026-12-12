@@ -1,8 +1,8 @@
-import { CODEMODE_DOCS_PATH, toCodemodeDeclaration, type ScriptContext, type CodemodeToolDetails, type CodemodeStoreEntryData } from "../codemode/tool.ts";
+import { CODEMODE_DOCS_PATH, toCodemodeDeclaration, type ScriptContext, type CodemodeToolInput, type CodemodeToolDetails, type CodemodeStoreEntryData } from "../codemode/tool.ts";
 import { CODEMODE_DESCRIPTION, codemodeSection } from "@earendil-works/pi-codemode/discovery";
 import { CODEMODE_SOURCE_GRAMMAR } from "@earendil-works/pi-codemode/source";
 import type { DiscoveryLoadout } from "./directory.ts";
-import type { ToolDefinition, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { ToolInfo } from "./directory.ts";
 import { Type } from "typebox";
 import { isIndirectExposure } from "./search.ts";
 
@@ -40,25 +40,24 @@ export class ScriptDirectory {
 	}
 }
 
-export function scriptTool(directory: ScriptDirectory, getAllTools: () => ToolInfo[], appendEntry: (name: string, data: CodemodeStoreEntryData) => void) {
+export function scriptTool(getAllTools: () => ToolInfo[], appendEntry: (name: string, data: CodemodeStoreEntryData) => void) {
 	return {
-		name: "codemode", label: "codemode", parameters, defaultActive: false, exposure: "model-only",
+		name: "codemode", label: "codemode", parameters, defaultActive: false, exposure: "model-only" as const,
 		description: `${CODEMODE_DESCRIPTION}\n\`models\`: classifiers and image generation, described in the same file. When a script does not work as described: ${CODEMODE_DOCS_PATH}.`,
 		promptSnippet: "Run JavaScript that calls other tools",
 		promptGuidelines: ["Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls."],
-		prepareLoadout: loadout => directory.prepare(loadout),
-		reachesTools({ code }) {
+		reachesTools({ code }: Record<string, unknown>): "all" | string[] {
 			if (typeof code !== "string") return [];
 			if (/\b(api\s*\(|(searchTools|describeNamespace|describeTool|ALL_TOOLS)\b)/.test(code)) return "all";
 			return (code.match(/\w+(?:\s*\.\s*\w+)*/g) ?? []).map(chain => chain.replace(/\s*\.\s*/g, "__"));
 		},
-		constrainedSampling: { type: "grammar", variants: { openai_lark: CODEMODE_SOURCE_GRAMMAR } },
-		async execute(id, input, signal, update, ctx: ScriptContext) {
+		constrainedSampling: { type: "grammar" as const, variants: { openai_lark: CODEMODE_SOURCE_GRAMMAR } },
+		async execute(id: string, input: CodemodeToolInput, signal: AbortSignal | undefined, update: import("@earendil-works/pi-agent-core").AgentToolUpdateCallback<CodemodeToolDetails> | undefined, ctx: ScriptContext) {
 			const { executeCodemode } = await import("../codemode/execute.ts");
 			return executeCodemode(id, input, signal, update, ctx, { appendEntry,
 				getToolNamespace: name => getAllTools().find(t => t.name === name)?.namespace,
 				getToolGuidelines: () => new Map(getAllTools().map(t => [t.name, t.promptGuidelines ?? []])),
 			});
 		},
-	} satisfies ToolDefinition<typeof parameters, CodemodeToolDetails | undefined>;
+	};
 }

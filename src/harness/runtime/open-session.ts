@@ -11,7 +11,7 @@ import { WorkspaceSession } from "./session/workspace-session.ts";
 import type { WorkspaceToolPresentation } from "./session/workspace-tools.ts";
 import { PI_BASELINE_VERSION } from "../model-services/version.ts";
 import { createAssistantPerformanceTracker } from "../message-performance/tracker.ts";
-import { remoteRequestMessages } from "../remote-workspaces/extensions/request-messages.ts";
+import { remoteRequestMessages } from "../remote-workspaces/bindings/request-messages.ts";
 import { speedPayload } from "../codex-speed/state.ts";
 import { SessionModelConfig } from "../model-services/session-config.ts";
 import type { ModelsConfig } from "../model-services/schema.ts";
@@ -24,8 +24,8 @@ import { ProjectTrust } from "./project-trust.ts";
 import { getAgentDir } from "../session/paths.ts";
 import { TelemetryService } from "../telemetry/service.ts";
 
-import { localSession, type HarnessWorkspace } from "../extensions/session.ts";
-import { createRemoteSession } from "../remote-workspaces/extensions/session.ts";
+import { localSession, type HarnessWorkspace } from "../bindings/session.ts";
+import { createRemoteSession } from "../remote-workspaces/bindings/session.ts";
 import type { RemoteWorkspace } from "../remote-workspaces/workspace.ts";
 import { localSessionPrompt } from "../system-prompt/local.ts";
 import { WorkspaceResources } from "../project-resources/catalog.ts";
@@ -33,6 +33,7 @@ import type { SessionPresentation } from "./session/bindings.ts";
 import { isRemoteHistoryDir } from "./workspace.ts";
 
 interface OpenSessionOptions {
+	startup?: import("./args.ts").Args;
 	title: TitlePresentation;
 	mcp: McpPresentation;
 	trust: Map<string, boolean>;
@@ -50,15 +51,15 @@ interface OpenSessionOptions {
 
 /** 界面先挂载信任交互，再打开工作区。每次恢复或重建只创建一个 Agent。 */
 export async function openWorkspaceSession(sessionManager: SessionManager, options: OpenSessionOptions) {
-	const { remote, signal, cachedScope } = options;
+	const { remote, signal, cachedScope, startup } = options;
 	signal.throwIfAborted();
 	const cwd = sessionManager.getCwd();
 	const agentDir = getAgentDir();
-	const remoteHistory = isRemoteHistoryDir(sessionManager.getSessionDir());
+	const remoteHistory = isRemoteHistoryDir(sessionManager.getSessionDir() || cwd);
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
 	const workspace = remote
-		? createRemoteSession(remote, cwd, { contextFiles: true, skills: "discover", profilePrompt: options.profilePrompt })
-		: localSession({ sharedLsp: !!options.sessionPresentation, prompt: localSessionPrompt(options.profilePrompt) });
+		? createRemoteSession(remote, cwd, { contextFiles: !startup?.noContextFiles, skills: startup?.noSkills ? startup.skills?.length ? "explicit" : "off" : "discover", appendSystemPrompt: startup?.appendSystemPrompt?.join("\n\n"), profilePrompt: options.profilePrompt })
+		: localSession({ sharedLsp: !!options.sessionPresentation && !startup, prompt: localSessionPrompt(options.profilePrompt, startup) });
 	const projectTrust = new ProjectTrust(options.trust, options.selectTrust, signal, remote);
 	const settingsManager = await WorkspaceSettings.open(cwd, projectTrust, signal);
 	const resources = new WorkspaceResources();
@@ -66,7 +67,7 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	const modelConfig = new SessionModelConfig(options.onModels);
 	await modelConfig.reload();
 	signal.throwIfAborted();
-	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources);
+	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources, startup);
 	function resolveScopes(selected?: string[]) {
 		const defaults = settingsManager.getGlobalSettings().enabledModels ?? [];
 		const patterns = selected ?? settingsManager.getEnabledModels() ?? [];
@@ -114,7 +115,7 @@ function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManag
 	const agent: Agent = createSessionAgent(manager, model, thinking, () => settings.getBlockImages(), {
 		steeringMode: settings.getSteeringMode(), followUpMode: settings.getFollowUpMode(), transport: settings.getTransport(),
 		...(budgets && { thinkingBudgets: budgets }), maxRetryDelayMs: settings.getProviderRetrySettings().maxRetryDelayMs,
-		...(isRemoteHistoryDir(manager.getSessionDir()) && { transformContext: async messages => remoteRequestMessages(messages) }),
+		...(options.remote && { transformContext: async messages => remoteRequestMessages(messages) }),
 		onPayload: payload => speedPayload(payload, agent.state.model.provider, manager.getBranch()) ?? payload,
 		streamFn(model, context, options) {
 			const retry = settings.getProviderRetrySettings();
@@ -131,7 +132,7 @@ function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManag
 			return cache.stream(agent, model, context, request);
 		},
 	});
-	const session = new WorkspaceSession({ agent, tools: { workspace, telemetry, presentation: options.presentation, events: services.events }, cwd: services.cwd, resources: services.resources, presentation: options.sessionPresentation, reloadResources: services.reloadResources, discoverResources: services.discoverResources, scopedModels,
+	const session = new WorkspaceSession({ agent, tools: { workspace, telemetry, startup: options.startup, presentation: options.presentation, events: services.events }, cwd: services.cwd, resources: services.resources, presentation: options.sessionPresentation, reloadResources: services.reloadResources, discoverResources: services.discoverResources, scopedModels,
 		settingsManager: settings, modelRuntime: models, modelConfig, sessionManager: manager, cacheWarmer: cache, performance, title: { ...options.title, signal: options.signal }, mcp: options.mcp, workspaceMcp: workspace.mcp, projectSkills: workspace.project,
 		initialActiveToolNames: settings.getDefaultTools() ?? DEFAULT_TOOL_NAMES, sessionStartEvent: options.event }, workspace.prompt);
 

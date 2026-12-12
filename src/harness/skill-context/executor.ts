@@ -1,10 +1,10 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { EntryWriter } from "../runtime/session/contracts.ts";
 import { loadSkill } from "./loader.ts";
 import { findVisibleToolCallIds } from "../prune/prune.ts";
 import { loadedSkillsByName } from "./state.ts";
 import { SKILL_CONTEXT_ENTRY, type IndexedSkill, type SkillCandidate, type SkillLoadEntry, type SkillLoadResult } from "./types.ts";
 
-type SkillSession = Pick<ExtensionContext["sessionManager"], "getBranch" | "buildSessionProjection">;
+type SkillSession = Pick<import("../session/manager.ts").SessionManager, "getBranch" | "buildSessionProjection">;
 type Invocation = { loadedBy: "agent"; candidate: IndexedSkill; toolCallId: string }
 	| { loadedBy: "manual"; candidate: SkillCandidate };
 
@@ -26,7 +26,7 @@ function notLoadable(name: string) {
 }
 
 export async function executeSkillLoad(
-	pi: Pick<ExtensionAPI, "appendEntry">,
+	pi: EntryWriter,
 	manager: SkillSession,
 	invocation: Invocation,
 ): Promise<SkillLoadResult> {

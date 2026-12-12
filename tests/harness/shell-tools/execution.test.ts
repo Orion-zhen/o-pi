@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../../src/harness/session/types.ts";
 import { compile } from "@earendil-works/pi-schema";
 
 import { buildExecutionEnvironment } from "../../../src/harness/shell-tools/runtime/environment.ts";

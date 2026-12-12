@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerAttention, type Attention } from "../harness/notification/attention.ts";
+import type { TUI } from "@earendil-works/pi-tui";
+import { type Attention } from "../harness/notification/attention.ts";
 
 function notificationCommand(event: Attention): { file: string; args: string[]; env: NodeJS.ProcessEnv } | undefined {
 	const text = (event.name?.trim() || event.firstMessage).replace(/\s+/gu, " ").trim() || "新会话";
@@ -54,28 +54,16 @@ function sendTerminalNotification(event: Attention): void {
 	catch { /* 用户消息可能包含系统进程参数不接受的 NUL。 */ }
 }
 
-export default function terminalNotifications(pi: ExtensionAPI): void {
-	let focused: boolean | undefined;
-	let active = false;
-	let removeInput: (() => void) | undefined;
-	const stop = () => {
-		removeInput?.(); removeInput = undefined;
-		if (active && process.stdout.isTTY) process.stdout.write("\x1b[?1004l");
-		active = false; focused = undefined;
-	};
-	pi.on("session_start", (_event, ctx) => {
-		stop();
-		if (ctx.mode !== "tui") return;
-		active = true;
-		removeInput = ctx.ui.onTerminalInput((data) => {
-			if (data === "\x1b[I" || data === "\x1b[O") {
-				focused = data === "\x1b[I";
-				return { consume: true };
-			}
-			return undefined;
-		});
-		if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h");
+export function terminalNotifications(tui: Pick<TUI, "addInputListener">) {
+	let focused = false;
+	const remove = tui.addInputListener(data => {
+		if (data !== "\x1b[I" && data !== "\x1b[O") return;
+		focused = data === "\x1b[I";
+		return { consume: true };
 	});
-	pi.on("session_shutdown", stop);
-	registerAttention(pi, (event) => { if (active && focused !== true) sendTerminalNotification(event); });
+	if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h");
+	return {
+		attention(event: Attention) { if (!focused) sendTerminalNotification(event); },
+		stop() { remove(); if (process.stdout.isTTY) process.stdout.write("\x1b[?1004l"); },
+	};
 }

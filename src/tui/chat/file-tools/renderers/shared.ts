@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../../render.ts";
 import { Type } from "typebox";
 import { formatToolCard } from "../../../components/tool-card.ts";
 import { compactWhitespace } from "../../../components/text.ts";

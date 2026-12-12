@@ -1,0 +1,47 @@
+import { captureTools } from "./tools.ts";
+import { createSessionEvents } from "../../src/harness/runtime/events.ts";
+import { createFileTools } from "../../src/harness/bindings/file-tools.ts";
+import { bindSkillTool } from "../../src/harness/bindings/skill-context.ts";
+import { bindShellTools } from "../../src/harness/bindings/shell-tools.ts";
+import { createApprovalGate } from "../../src/harness/bindings/approval-gate.ts";
+import { lspCommand } from "../../src/harness/lsp/adapters/commands.ts";
+import type { HarnessWorkspace } from "../../src/harness/bindings/session.ts";
+import type { GateContext } from "../../src/harness/runtime/session/tool-context.ts";
+import { indexedSkills, selectSkills } from "../../src/harness/skill-context/loader.ts";
+import { loadSkillFromFile } from "../../src/harness/skill-context/local-skills.ts";
+import { executeSkillLoad, findSkill } from "../../src/harness/skill-context/executor.ts";
+import type { SessionManager } from "../../src/harness/session/manager.ts";
+
+export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager?: SessionManager, file?: string, scope: "user" | "project" = "user") {
+	const { registered, add } = captureTools();
+	const target = workspace.openTools(cwd);
+	const appendEntry = (type: string, data: unknown) => { manager?.appendCustomEntry(type, data); };
+	const gate = createApprovalGate({ events: createSessionEvents(), appendEntry, appendUsage() {} }, target, { approval: undefined, store: undefined });
+	const files = createFileTools(add, appendEntry, target.files);
+	const local = file && loadSkillFromFile(file, { path: file, scope, source: "local", origin: "top-level" }).skill;
+	const skills = () => indexedSkills(local ? [local] : []);
+	bindSkillTool(add, appendEntry, undefined, target.project, skills);
+	bindShellTools(add, target.shell);
+	return {
+		registered, prompt: workspace.prompt,
+		discover: () => workspace.skillPaths(cwd, new Set(skills().map(s => s.name)), message => { throw new Error(message); }),
+		load: (name: string, ctx: { isProjectTrusted(): boolean }) => {
+			if (!manager) throw new Error("技能加载需要会话");
+			const candidate = findSkill(selectSkills(skills(), ctx, target.project), name);
+			return executeSkillLoad({ appendEntry }, manager, { loadedBy: "manual", candidate });
+		},
+		lsp: lspCommand(target.lsp, target.site.cwd).handler,
+		bash: (ctx: unknown) => workspace.userBash(target.shell, ctx as GateContext),
+		async approve(event: unknown, ctx: unknown) {
+			const call = event as Parameters<typeof gate.beforeCall>[0];
+			const blocked = await gate.beforeCall(call, ctx as GateContext);
+			if (blocked) return blocked;
+			await files.beforeCall(call, ctx as GateContext);
+		},
+		files: files as Record<keyof typeof files, (...args: unknown[]) => unknown>,
+		async close(ctx: unknown, reason: "quit" | "reload" = "quit") {
+			await files.close({ type: "session_shutdown", reason }, ctx as GateContext);
+			await workspace.closeTools?.(reason);
+		},
+	};
+}

@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { EventBus } from "../runtime/session/contracts.ts";
 import { APPROVAL_STATUS_CHANNEL, type ApprovalStatusEvent } from "../approval/events.ts";
 
 export type Attention = {
@@ -8,14 +8,7 @@ export type Attention = {
 } & ({ kind: "approval"; toolName: string } | { kind: "completed" });
 
 /** 只投递业务事实，不依赖窗口、终端或系统通知。 */
-export function registerAttention(pi: ExtensionAPI, receive: (event: Attention) => void): void {
-	let active: ReturnType<typeof observeAttention> | undefined;
-	pi.on("session_start", (_event, ctx) => { active?.close(); active = observeAttention(ctx.sessionManager, pi.events, receive); });
-	pi.on("agent_settled", event => active?.settled(event.aborted));
-	pi.on("session_shutdown", () => active?.close());
-}
-
-export function observeAttention(manager: ExtensionContext["sessionManager"], events: ExtensionAPI["events"], receive: (event: Attention) => void) {
+export function observeAttention(manager: Pick<import("../session/manager.ts").SessionManager, "getBranch" | "getEntries" | "getSessionId" | "getSessionName">, events: EventBus, receive: (event: Attention) => void) {
 	const emit = (event: { kind: "completed" } | { kind: "approval"; toolName: string }) => {
 		const first = manager.getEntries().find((entry) => entry.type === "message" && entry.message.role === "user");
 		const content = first?.type === "message" && first.message.role === "user" ? first.message.content : "";

@@ -14,9 +14,10 @@ function resolveStoredKey(key: string, env?: Record<string, string>) {
 
 export class FileCredentials implements CredentialStore {
 	private entries: LockedEntries<Credential>;
-	constructor(path = join(getAgentDir(), "auth.json")) { this.entries = new LockedEntries(path); }
+	constructor(path = join(getAgentDir(), "auth.json"), private temporary?: { provider: string; key: string }) { this.entries = new LockedEntries(path); }
 
 	async read(provider: string, options?: AuthOperationOptions) {
+		if (provider === this.temporary?.provider) return { type: "api_key" as const, key: this.temporary.key };
 		const data = await this.entries.latest(options?.signal);
 		options?.signal?.throwIfAborted();
 		const entry = data[provider];

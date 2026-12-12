@@ -14,11 +14,7 @@ import { benchmarkEnv, run, SCRIPT_BIN, spawnInteractive } from "./benchmark/run
 const root = fileURLToPath(new URL("..", import.meta.url));
 const lazyWorker = fileURLToPath(new URL("./workers/bench-lazy-components-worker.mjs", import.meta.url));
 const pi = process.env.PI_BIN ?? fileURLToPath(new URL(process.platform === "win32" ? "../dist/tui/opi.exe" : "../dist/tui/opi", import.meta.url));
-const MAIN_TIMING_HEADER = "--- Startup Timings: main ---";
-const MAIN_TIMING_FOOTER = "-----------------------------";
-const EXTENSION_TIMING_HEADER = "--- Startup Timings: extensions ---";
-const EXTENSION_TIMING_FOOTER = "-----------------------------------";
-const CORE_FLAGS = ["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files"];
+const CORE_FLAGS = ["--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files"];
 const AGENT_LOOP_TOOL_METRICS = [
 	["lsColdMs", "ls cold round trip"],
 	["lsWarmMs", "ls warm round trip"],
@@ -77,12 +73,11 @@ if (options.jsonPath !== undefined) {
 }
 
 async function runStartupSuite() {
-	printHeading("Pi startup and extension breakdown");
+	printHeading("opi startup");
 	console.log("Startup runs are process-cold/filesystem-warm. Network startup work is disabled.");
 	const scenarios = [
-		{ id: "core", label: "Pi core", flags: CORE_FLAGS },
-		{ id: "resources", label: "Pi + resources", flags: ["--no-extensions"] },
-		{ id: "full", label: "Pi + all extensions", flags: [] },
+		{ id: "core", label: "opi without resources", flags: CORE_FLAGS },
+		{ id: "full", label: "opi with resources", flags: [] },
 	];
 	const processSamples = createScenarioSamples(scenarios);
 	for (let iteration = 0; iteration < options.warmups + options.runs; iteration += 1) {
@@ -96,23 +91,19 @@ async function runStartupSuite() {
 	console.table(deltaRows(scenarios, processSamples));
 
 	let tuiSamples;
-	let profiles = [];
 	if (existsSync(SCRIPT_BIN)) {
 		tuiSamples = createScenarioSamples(scenarios);
 		for (let iteration = 0; iteration < options.warmups + options.runs; iteration += 1) {
 			for (const scenario of rotate(scenarios, iteration)) {
-				const measured = await measureTuiStartup(scenario.flags, scenario.id === "full");
+				const measured = await measureTuiStartup(scenario.flags);
 				if (iteration >= options.warmups) {
 					tuiSamples.get(scenario.id).push(measured.elapsedMs);
-					if (scenario.id === "full") profiles.push(parseTimingProfile(measured.output));
 				}
 			}
 		}
-		console.log("\nInteractive startup (Pi timing tables complete, before idle work)");
+		console.log("\nInteractive startup (first editor frame)");
 		console.table(scenarioRows(scenarios, tuiSamples));
 		console.table(deltaRows(scenarios, tuiSamples));
-		printMainTimingProfiles(profiles);
-		printExtensionTimingProfiles(profiles);
 	} else {
 		console.log(`\nInteractive startup skipped: ${SCRIPT_BIN} is unavailable.`);
 	}
@@ -120,8 +111,6 @@ async function runStartupSuite() {
 	return {
 		process: samplesToObject(processSamples),
 		...(tuiSamples === undefined ? {} : { tui: samplesToObject(tuiSamples) }),
-		mainTimings: aggregateMainProfiles(profiles),
-		extensionTimings: aggregateExtensionProfiles(profiles),
 	};
 }
 
@@ -228,13 +217,13 @@ function measureProcessStartup(flags) {
 	return performance.now() - started;
 }
 
-async function measureTuiStartup(flags, expectExtensionTimings) {
-	const args = ["--offline", "--no-session", ...flags, "--thinking", "off"];
+async function measureTuiStartup(flags) {
+	const args = ["--offline", "--no-approve", "--no-session", ...flags, "--thinking", "off"];
 	const started = performance.now();
 	const child = spawnInteractive(pi, args, {
 		cwd: root,
 		detached: true,
-		env: { ...benchmarkEnv(), PI_TIMING: "1" },
+		env: { ...benchmarkEnv(), OPI_NO_NOTIFICATIONS: "1" },
 		stdio: ["ignore", "pipe", "ignore"],
 	});
 	const exited = once(child, "exit");
@@ -245,10 +234,10 @@ async function measureTuiStartup(flags, expectExtensionTimings) {
 			timer = setTimeout(() => reject(new Error("Pi interactive startup timed out")), 20_000);
 			child.stdout.on("data", (chunk) => {
 				captured = `${captured}${chunk}`.slice(-256_000);
-				if (hasCompleteTimings(captured, expectExtensionTimings)) resolve(captured);
+				if (captured.includes("/ commands") || captured.includes("NEW SESSION")) resolve(captured);
 			});
 			child.once("error", reject);
-			child.once("exit", (code) => reject(new Error(`Pi exited before startup timings completed (${code})`)));
+			child.once("exit", (code) => reject(new Error(`opi exited before the editor appeared (${code})`)));
 		});
 		return { elapsedMs: performance.now() - started, output };
 	} finally {
@@ -362,89 +351,6 @@ function benchmarkModels(port) {
 	} } });
 }
 
-function hasCompleteTimings(output, expectExtensionTimings) {
-	const header = output.indexOf(expectExtensionTimings ? EXTENSION_TIMING_HEADER : MAIN_TIMING_HEADER);
-	const timingHeader = expectExtensionTimings ? EXTENSION_TIMING_HEADER : MAIN_TIMING_HEADER;
-	const footer = expectExtensionTimings ? EXTENSION_TIMING_FOOTER : MAIN_TIMING_FOOTER;
-	return header !== -1 && output.indexOf(footer, header + timingHeader.length) !== -1;
-}
-
-function parseTimingProfile(output) {
-	const main = parseMainTimings(extractTimingBlock(output, MAIN_TIMING_HEADER, MAIN_TIMING_FOOTER));
-	const extensions = parseExtensionTimings(extractTimingBlock(output, EXTENSION_TIMING_HEADER, EXTENSION_TIMING_FOOTER));
-	return { main, extensions };
-}
-
-function extractTimingBlock(output, header, footer) {
-	const start = output.indexOf(header);
-	if (start === -1) throw new Error(`Pi timing output is missing ${header}`);
-	const contentStart = start + header.length;
-	const end = output.indexOf(footer, contentStart);
-	if (end === -1) throw new Error(`Pi timing output is missing footer for ${header}`);
-	return output.slice(contentStart, end);
-}
-
-function parseMainTimings(block) {
-	const timings = {};
-	for (const line of block.split(/\r?\n/)) {
-		const match = line.trim().match(/^([^:]+):\s*([\d.]+)ms$/);
-		if (match !== null) timings[match[1]] = Number(match[2]);
-	}
-	return timings;
-}
-
-function parseExtensionTimings(block) {
-	const timings = {};
-	for (const line of block.split(/\r?\n/)) {
-		const match = line.trim().match(/^(.+?) (module import|factory):\s*([\d.]+)ms$/);
-		if (match === null) continue;
-		const name = path.basename(match[1]).replace(/\.[^.]+$/, "");
-		timings[name] ??= { importMs: 0, factoryMs: 0 };
-		if (match[2] === "module import") timings[name].importMs = Number(match[3]);
-		else timings[name].factoryMs = Number(match[3]);
-	}
-	return timings;
-}
-
-function printMainTimingProfiles(profiles) {
-	console.log("\nPi internal main timing");
-	const aggregated = aggregateMainProfiles(profiles);
-	console.table(Object.entries(aggregated)
-		.map(([metric, value]) => ({ metric, ...value }))
-		.sort((left, right) => right["p50 ms"] - left["p50 ms"]));
-}
-
-function printExtensionTimingProfiles(profiles) {
-	console.log("\nExtension import/factory timing (sorted by p50 total)");
-	const aggregated = aggregateExtensionProfiles(profiles);
-	console.table(Object.entries(aggregated)
-		.map(([extension, value]) => ({ extension, ...value }))
-		.sort((left, right) => right["total p50 ms"] - left["total p50 ms"]));
-}
-
-function aggregateMainProfiles(profiles) {
-	const metrics = new Set(profiles.flatMap((profile) => Object.keys(profile.main)));
-	return Object.fromEntries([...metrics].map((metric) => {
-		const summary = summarize(profiles.map((profile) => profile.main[metric] ?? 0));
-		return [metric, { "p50 ms": summary.p50, "p95 ms": summary.p95, "min ms": summary.min }];
-	}));
-}
-
-function aggregateExtensionProfiles(profiles) {
-	const names = new Set(profiles.flatMap((profile) => Object.keys(profile.extensions)));
-	return Object.fromEntries([...names].map((name) => {
-		const imports = profiles.map((profile) => profile.extensions[name]?.importMs ?? 0);
-		const factories = profiles.map((profile) => profile.extensions[name]?.factoryMs ?? 0);
-		const totals = imports.map((value, index) => value + factories[index]);
-		return [name, {
-			"import p50 ms": summarize(imports).p50,
-			"factory p50 ms": summarize(factories).p50,
-			"total p50 ms": summarize(totals).p50,
-			"total p95 ms": summarize(totals).p95,
-		}];
-	}));
-}
-
 function createScenarioSamples(scenarios) {
 	return new Map(scenarios.map((scenario) => [scenario.id, []]));
 }
@@ -467,8 +373,6 @@ function scenarioRows(scenarios, samples) {
 function deltaRows(scenarios, samples) {
 	const byId = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
 	return [
-		deltaRow(`${byId.get("core").label} → ${byId.get("resources").label}`, samples.get("core"), samples.get("resources")),
-		deltaRow(`${byId.get("resources").label} → ${byId.get("full").label}`, samples.get("resources"), samples.get("full")),
 		deltaRow(`${byId.get("core").label} → ${byId.get("full").label}`, samples.get("core"), samples.get("full")),
 	];
 }

@@ -6,7 +6,7 @@ import { SettingsStateContext, useSettingsCoordinator } from "../../../../../src
 import { SettingsActions } from "../../../../../src/gui/frontend/forms/settings-controls.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
-import { CACHE_WARMING_MODES } from "../../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
+import { CACHE_WARMING_MODES } from "../../../../../src/harness/runtime/cache-warming-mode.ts";
 
 vi.mock("../../../../../src/gui/frontend/forms/source-editor.tsx", () => ({
 	SourceEditor: ({ label, value, disabled, onChange }: ComponentProps<typeof SourceEditor>) =>

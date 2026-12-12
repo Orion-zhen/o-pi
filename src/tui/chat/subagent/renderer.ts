@@ -1,5 +1,5 @@
 import { Container, Text } from "@earendil-works/pi-tui";
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../render.ts";
 import { isSubagentCard } from "../../../harness/subagent/card.ts";
 import { formatToolCard } from "../../components/tool-card.ts";
 import { cleanText, formatDuration, joinParts } from "../../components/text.ts";

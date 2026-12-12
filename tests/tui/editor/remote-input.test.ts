@@ -1,34 +1,34 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { KeybindingsManager } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
-import { CustomEditor, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { KeybindingsManager } from "../../../src/tui/editor/keybindings.ts";
+import { CustomEditor } from "../../../src/tui/render.ts";
 import { CombinedAutocompleteProvider, ProcessTerminal, TuiMainScreen, type AutocompleteProvider } from "@earendil-works/pi-tui";
 import { expect, it, vi } from "vitest";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 import { NodeNativeFileSystem } from "../../../src/harness/filesystem/platform/node/native-filesystem.ts";
-import { installRemoteInput } from "../../../src/tui/editor/remote-input.ts";
-import { readClipboardFilePaths } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
+import { installInput } from "../../../src/tui/editor/remote-input.ts";
+import { readClipboardFilePaths } from "../../../src/tui/utils/clipboard.ts";
 
-vi.mock("../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js", () => ({ readClipboardFilePaths: vi.fn(), readClipboardText: vi.fn() }));
+vi.mock("../../../src/tui/utils/clipboard.ts", () => ({ readClipboardFilePaths: vi.fn(), readClipboardText: vi.fn() }));
 const tmp = useTempDir("opi-remote-input-");
 const workspace = (root = tmp.path) => ({ paths: path, root, homeDirectory: tmp.path, native: new NodeNativeFileSystem() });
 
-function installEditor(site: Parameters<typeof installRemoteInput>[1] = workspace()) {
-	let component: ReturnType<ExtensionUIContext["getEditorComponent"]>;
+function installEditor(site: Parameters<typeof installInput>[3] = workspace()) {
 	let provider: AutocompleteProvider = new CombinedAutocompleteProvider([{ name: "tools", description: "tools" }], tmp.path);
 	const notify = vi.fn();
-	const install = installRemoteInput({
-		getEditorComponent: () => component, setEditorComponent: f => { component = f; },
-		addAutocompleteProvider: factory => { provider = factory(provider); }, notify,
-	}, site);
+	const style = (s: string) => s;
+	const tui = new TuiMainScreen(new ProcessTerminal());
+	tui.requestRender = () => {};
+	const editor = new CustomEditor(tui, { borderColor: style, selectList: { selectedPrefix: style, selectedText: style, description: style, scrollInfo: style, noMatch: style } }, KeybindingsManager.create(tmp.path));
+	vi.spyOn(editor, "setAutocompleteProvider").mockImplementation(value => { provider = value; });
+	const install = installInput(editor, { notify }, provider, site);
 	return {
-		...install, notify,
-		get component() { return component; },
+		...install, notify, editor,
 		suggest: (input: string) => provider.getSuggestions([input], 0, input.length, { signal: new AbortController().signal }),
 	};
 }
 
-it("路径补全查工作区，命令名仍由 SDK 补全", async () => {
+it("路径补全查工作区，命令名仍由编辑器 补全", async () => {
 	const root = path.join(tmp.path, "workspace");
 	await mkdir(root);
 	await writeFile(path.join(root, "remote marker"), "remote");
@@ -68,13 +68,11 @@ it("粘贴文件随用户消息提交字节快照，不向模型提供宿主路�
 	vi.mocked(readClipboardFilePaths).mockResolvedValue([file, image]);
 	const install = installEditor();
 	try {
-		const style = (s: string) => s;
-		const editor = install.component?.(new TuiMainScreen(new ProcessTerminal()), { borderColor: style, selectList: { selectedPrefix: style, selectedText: style, description: style, scrollInfo: style, noMatch: style } }, KeybindingsManager.create(tmp.path));
-		if (!(editor instanceof CustomEditor)) throw new Error("Missing SSH editor");
+		const { editor } = install;
 		editor.onPasteImage?.();
 		await vi.waitFor(() => expect(editor.getText()).toMatch(/^\[attachment:/u));
 		await writeFile(file, "new content");
-		const result = install.input({ type: "input", text: editor.getText(), source: "interactive" });
+		const result = install.input({ text: editor.getText(), source: "interactive" });
 		expect(result?.text).toContain('<file name="example.txt">\nselected content\n</file>');
 		expect(result?.text).not.toContain(tmp.path);
 		expect(result?.images).toEqual([{ type: "image", mimeType: "image/gif", data: gif }]);

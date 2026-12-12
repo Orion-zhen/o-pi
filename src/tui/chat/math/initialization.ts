@@ -1,9 +1,9 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { MathContext } from "../../render.ts";
 import type { TuiMathConfig } from "../../types.ts";
 
 const IDLE_DELAY_MS = 750;
 
-// SDK 重载时会重新创建扩展，但数学模块和后端仍属于同一进程。
+// 多个会话共用进程内的数学渲染后端。
 let markdown: typeof import("./markdown.ts") | undefined;
 let backend: Promise<void> | undefined;
 let failureReported = false;
@@ -13,7 +13,7 @@ export class MathInitialization {
 	private closed = false;
 	private ready = false;
 
-	constructor(private readonly ctx: ExtensionContext, private readonly config: TuiMathConfig, private readonly redraw: () => void) {
+	constructor(private readonly ctx: MathContext, private readonly config: TuiMathConfig, private readonly redraw: () => void) {
 		markdown?.installMathMarkdownRenderer(config);
 	}
 

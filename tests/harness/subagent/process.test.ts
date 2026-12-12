@@ -9,10 +9,11 @@ import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { takeChildTask } from "../../../src/harness/subagent/channel.ts";
 import type { ChildEvent, ChildTask } from "../../../src/harness/subagent/protocol.ts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
+import { bindSubagent } from "../../../src/harness/bindings/subagent.ts";
 import { localAgentWorkspace } from "../../../src/harness/subagent/workspace.ts";
 import type { ObserveSubagent, SubagentProgressCallback, SubagentTask } from "../../../src/harness/subagent/types.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { captureTools } from "../../helpers/tools.ts";
+import { createSessionEvents } from "../../../src/harness/runtime/events.ts";
 import { useTempDir, useTestConfigs } from "../../helpers/lifecycle.ts";
 
 const { spawn } = vi.hoisted(() => ({
@@ -36,15 +37,16 @@ afterEach(() => { vi.useRealTimers(); });
 
 function session(observeRun?: ObserveSubagent) {
 	const appendUsage = vi.fn();
-	const state = { tools: ["find", "subagent"], thinking: "low" };
+	const state = { tools: ["find", "subagent"], thinking: "low" as import("@earendil-works/pi-agent-core").ThinkingLevel };
 	const ctx = { cwd: project.path, model: { id: "parent", provider: "test" }, sessionManager: { getBranch: () => [] }, isProjectTrusted: () => false };
-	const { registered, handlers } = registerExtension(createSubagentExtension({ agentWorkspace: localAgentWorkspace }, observeRun), {
+	const { registered, add } = captureTools();
+	const { close } = bindSubagent(add, { events: createSessionEvents(),
 		appendUsage, getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "ls" }, { name: "subagent" }],
-		getActiveTools: () => state.tools, getThinkingLevel: () => state.thinking });
+		getActiveTools: () => state.tools, getThinkingLevel: () => state.thinking }, localAgentWorkspace, undefined, observeRun);
 	const tool = registered.find(t => t.name === "subagent");
 	if (!tool) throw new Error("Missing subagent tool");
 	return { state, ctx, appendUsage,
-		shutdown: () => handlers.get("session_shutdown")?.({ reason: "quit" }, ctx),
+		shutdown: close,
 		run: (request: SubagentTask, signal?: AbortSignal, update?: SubagentProgressCallback) => tool.execute(request.task, request, signal, update, ctx) };
 }
 

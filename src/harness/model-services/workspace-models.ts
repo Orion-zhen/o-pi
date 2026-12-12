@@ -23,8 +23,8 @@ export class WorkspaceModels {
 	private errors = new Map<string, string>();
 	private revision = 0;
 
-	constructor(agentDir: string, private config: SessionModelConfig) {
-		this.credentials = new FileCredentials(join(agentDir, "auth.json"));
+	constructor(agentDir: string, private config: SessionModelConfig, temporary?: { provider: string; key: string }) {
+		this.credentials = new FileCredentials(join(agentDir, "auth.json"), temporary);
 		const entries = new LockedEntries<ModelsStoreEntry>(join(agentDir, "models-store.json"));
 		this.collection = createModels({ credentials: this.credentials, modelsStore: {
 			read: async (id, options) => structuredClone((await entries.latest(options?.signal))[id]),

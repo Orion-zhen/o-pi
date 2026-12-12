@@ -1,4 +1,4 @@
-import type { ContextUsage, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ContextUsage, ThemeColor } from "./render.ts";
 import type { CacheStats, UsageStats } from "../harness/stats/types.ts";
 import type { CodexSpeed } from "../harness/codex-speed/types.ts";
 

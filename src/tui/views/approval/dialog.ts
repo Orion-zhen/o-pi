@@ -1,4 +1,4 @@
-import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { DialogUI, Theme } from "../../render.ts";
 import { Key, matchesKey, truncateToWidth, wrapTextWithAnsi, type Component, type TUI } from "@earendil-works/pi-tui";
 import { borderedPanelContentWidth, renderBorderedPanel } from "../../components/scroll-viewer.ts";
 import { buildApprovalContent, finishApprovalChoice, type ApprovalDisplayLine, type ApprovalLineStyle } from "../../../harness/approval/presentation.ts";
@@ -18,7 +18,7 @@ type AskDecision = Extract<ApprovalDecision, { kind: "ask" }>;
 type ApprovalDialogResult = ApprovalChoice | ReviewOpinion | undefined;
 
 export async function openApprovalDialog(
-	ui: Pick<ExtensionUIContext, "custom" | "input">,
+	ui: Pick<DialogUI, "custom" | "input">,
 	request: ApprovalRequest,
 	decision: AskDecision,
 	options: ApprovalOptions,

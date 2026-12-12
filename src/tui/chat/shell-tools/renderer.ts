@@ -1,12 +1,12 @@
-import { truncateToVisualLines, type Theme } from "@earendil-works/pi-coding-agent";
+import { truncateToVisualLines, type Theme } from "../../render.ts";
+import { fallbackTextResult, textComponent } from "../text-result.ts";
+import type { ToolRenderers } from "../../render.ts";
 import { Text, type Component } from "@earendil-works/pi-tui";
 
 const COLLAPSED_COMMAND_LINES = 5;
 
 interface ShellRendererState {
 	startedAt?: number | undefined;
-	endedAt?: number | undefined;
-	interval?: NodeJS.Timeout | undefined;
 }
 
 interface ShellCallRenderContext {
@@ -46,7 +46,6 @@ export function renderShellCall(
 ): Component {
 	if (context.executionStarted && context.state.startedAt === undefined) {
 		context.state.startedAt = Date.now();
-		context.state.endedAt = undefined;
 	}
 
 	const component = context.lastComponent instanceof ShellCallComponent ? context.lastComponent : new ShellCallComponent();
@@ -63,3 +62,12 @@ function formatShellCall(args: unknown, theme: Pick<Theme, "fg" | "bold">, promp
 		: "";
 	return theme.fg("toolTitle", theme.bold(`${prompt} ${commandDisplay}`)) + timeoutSuffix;
 }
+
+export const renderShellResult: NonNullable<ToolRenderers["renderResult"]> = (result, options, theme, context) => {
+	const text = textComponent(context.lastComponent);
+	const start = context.state.startedAt;
+	const elapsed = options.isPartial && typeof start === "number" ? Date.now() - start : context.durationMs;
+	const timing = elapsed === undefined ? "" : theme.fg("dim", (options.isPartial ? "Elapsed " : "Took ") + (elapsed / 1000).toFixed(1) + "s");
+	text.setText([fallbackTextResult(result, options.expanded, theme), timing].filter(Boolean).join("\n"));
+	return text;
+};

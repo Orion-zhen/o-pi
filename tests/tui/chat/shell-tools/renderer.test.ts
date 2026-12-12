@@ -9,7 +9,7 @@ it("长命令折叠时只显示末尾，展开后保留完整命令和原生执�
 	expect(collapsed).not.toContain("echo line 1");
 	card.setArgsComplete();
 	card.markExecutionStarted();
-	const result = { content: [{ type: "text", text: "line 1" }], isError: false };
+	const result = { content: [{ type: "text" as const, text: "line 1" }], isError: false };
 	card.updateResult(result, true);
 	try {
 		expect(cardText(card)).toContain("Elapsed");

@@ -1,5 +1,5 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../render.ts";
 import { Text } from "@earendil-works/pi-tui";
 import { cleanText } from "../components/text.ts";
 

@@ -1,11 +1,11 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { SessionStartEvent } from "./types.ts";
 import { DiscordPresenceService } from "../../discord-presence/service.ts";
-import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../../extensions/discord-presence.ts";
-import { openPet } from "../../extensions/o-pet.ts";
-import { pruneCommand } from "../../extensions/prune.ts";
-import { speedCommand } from "../../extensions/codex-speed.ts";
-import { usageCommand } from "../../extensions/usage.ts";
+import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../../bindings/discord-presence.ts";
+import { openPet } from "../../bindings/o-pet.ts";
+import { pruneCommand } from "../../bindings/prune.ts";
+import { speedCommand } from "../../bindings/codex-speed.ts";
+import { usageCommand } from "../../bindings/usage.ts";
 import { observeAttention, type Attention } from "../../notification/attention.ts";
 import type { UsageService } from "../../usage/service.ts";
 import type { UsageSnapshot } from "../../usage/types.ts";

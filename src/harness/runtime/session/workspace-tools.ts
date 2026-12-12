@@ -1,16 +1,16 @@
-import { bindSubagent } from "../../extensions/subagent.ts";
+import { bindSubagent } from "../../bindings/subagent.ts";
 import type { ObserveSubagent } from "../../subagent/types.ts";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { SessionStartEvent } from "./types.ts";
-import type { EventBus, ToolCallEvent, ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import type { EventBus, ToolCallEvent, ToolResultEvent } from "./contracts.ts";
 import type { SessionApprovalStore } from "../../approval/rules/store.ts";
-import { createApprovalGate, type ApprovalPresenter } from "../../extensions/approval-gate.ts";
-import { createFileTools } from "../../extensions/file-tools.ts";
-import type { AddWorkspaceTool } from "../../extensions/register-tool.ts";
-import type { HarnessWorkspace } from "../../extensions/session.ts";
-import { bindShellTools } from "../../extensions/shell-tools.ts";
-import { bindSkillTool } from "../../extensions/skill-context.ts";
-import { createWebTools } from "../../extensions/web-tools.ts";
+import { createApprovalGate, type ApprovalPresenter } from "../../bindings/approval-gate.ts";
+import { createFileTools } from "../../bindings/file-tools.ts";
+import type { AddWorkspaceTool } from "../../bindings/register-tool.ts";
+import type { HarnessWorkspace } from "../../bindings/session.ts";
+import { bindShellTools } from "../../bindings/shell-tools.ts";
+import { bindSkillTool } from "../../bindings/skill-context.ts";
+import { createWebTools } from "../../bindings/web-tools.ts";
 import { lspCommand } from "../../lsp/adapters/commands.ts";
 import { indexedSkills } from "../../skill-context/loader.ts";
 import { skillStatusCommand } from "../../skill-context/commands.ts";
@@ -27,10 +27,11 @@ export type WorkspaceToolPresentation = {
 } | {
 	ui: SessionUI;
 	observeSubagent: ObserveSubagent;
-	approval: ApprovalPresenter;
+	approval: ApprovalPresenter | undefined;
 	store: SessionApprovalStore;
 };
 export interface WorkspaceToolBindings {
+	startup: import("../args.ts").Args | undefined;
 	workspace: HarnessWorkspace;
 	presentation: WorkspaceToolPresentation;
 	telemetry: TelemetryService;
@@ -51,7 +52,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, p
 	const modelRegistry = { getAll: () => [...modelRuntime.getModels()], streamSimple: modelRuntime.stream };
 	function context(signal = session.agent.signal): GateContext {
 		return { cwd, sessionManager, signal, model: session.model, thinkingLevel: session.thinkingLevel, modelRegistry,
-			ui: presentation.ui, mode: child ? "print" : "rpc", hasUI: !child, isProjectTrusted: () => settingsManager.isProjectTrusted() };
+			ui: presentation.ui, mode: child || presentation.approval === undefined ? "print" : presentation.approval.mode, hasUI: !child && !!presentation.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
 	}
 	const catalog = new Map<string, BoundTool>();
 	const sourceInfo = { path: "<inline:tools-runtime>", source: "inline", scope: "temporary", origin: "top-level" } as const;
@@ -83,7 +84,8 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, p
 			const blocked = await gate.beforeCall(event, ctx);
 			if (blocked) return blocked;
 			ctx.signal?.throwIfAborted();
-			await files.beforeCall(event, ctx);
+			// 脚本超时后仍要结算已执行的 Shell 写入，观察窗口只随整轮取消。
+			await files.beforeCall(event, context());
 		},
 		async afterCall(event: ToolResultEvent) {
 			await files.afterCall(event);

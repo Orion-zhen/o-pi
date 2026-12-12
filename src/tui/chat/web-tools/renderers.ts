@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../render.ts";
 import { lit, num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Text } from "@earendil-works/pi-tui";
 import { fallbackTextResult, textComponent, type ToolResult } from "../text-result.ts";

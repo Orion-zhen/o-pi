@@ -1,22 +1,22 @@
 import assert from "node:assert/strict";
 import { type JsonObject, validateToolArguments } from "@earendil-works/pi-ai";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
 
-import fileTools from "../../../src/harness/extensions/file-tools.ts";
-import { localSession } from "../../../src/harness/extensions/session.ts";
-import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
+import { createFileTools } from "../../../src/harness/bindings/file-tools.ts";
+import { localSession } from "../../../src/harness/bindings/session.ts";
+import { bindSubagent } from "../../../src/harness/bindings/subagent.ts";
 import type { RepairObservation } from "../../../src/harness/tool-repair/types.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { captureTools } from "../../helpers/tools.ts";
+import { createSessionEvents } from "../../../src/harness/runtime/events.ts";
 
 function setup() {
 	const prepared = vi.fn<(event: RepairObservation) => void>();
 	const telemetry = { registerTool() {}, prepared };
-	const { registered } = registerExtension<ToolDefinition>(pi => {
-		const session = localSession({ enableSkills: false });
-		fileTools(pi, session.bind(pi).files, telemetry);
-		createSubagentExtension(session)(pi, telemetry);
-	});
+	const { registered, add } = captureTools<AgentTool>();
+	const session = localSession();
+	createFileTools(add, () => {}, session.openTools(process.cwd()).files, telemetry);
+	bindSubagent(add, { events: createSessionEvents(), appendUsage() {}, getAllTools: () => [], getActiveTools: () => [], getThinkingLevel: () => "off" }, session.agentWorkspace, telemetry);
 	function validated(name: string, rawArgs: JsonObject | string): unknown {
 		const tool = registered.find(item => item.name === name);
 		assert(tool?.prepareArguments, `Missing prepareArguments: ${name}`);

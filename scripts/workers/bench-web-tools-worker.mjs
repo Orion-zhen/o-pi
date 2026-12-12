@@ -16,10 +16,8 @@ async function runToolBenchmark(toolMode) {
 	process.env.BRAVE_SEARCH_API_KEY = "benchmark-key";
 	delete process.env.EXA_API_KEY;
 	delete process.env.TAVILY_API_KEY;
-	const { createEventBus } = await import("@earendil-works/pi-coding-agent");
-	const events = createEventBus();
 	const tools = new Map();
-	const handlers = new Map();
+	let close;
 	let imageReads = 0;
 	const undici = createRequire(import.meta.url)("undici/index.js");
 	const originalFetch = undici.fetch;
@@ -30,8 +28,8 @@ async function runToolBenchmark(toolMode) {
 			: response("hello benchmark");
 	try {
 		const started = performance.now();
-		const { default: extension } = await loadTypeScript("src/harness/extensions/web-tools.ts");
-		extension({ events, registerTool(tool) { tools.set(tool.name, tool); }, on(name, handler) { handlers.set(name, handler); } });
+		const { createWebTools } = await loadTypeScript("src/harness/bindings/web-tools.ts");
+		close = createWebTools(tool => tools.set(tool.name, tool));
 		const registered = performance.now();
 		const tool = tools.get(toolMode === "search" ? "websearch" : "webfetch");
 		if (tool === undefined) throw new Error(`${toolMode} was not registered`);
@@ -59,7 +57,7 @@ async function runToolBenchmark(toolMode) {
 		}));
 	} finally {
 		try {
-			await handlers.get("session_shutdown")?.({});
+			await close?.();
 		} finally {
 			undici.fetch = originalFetch;
 		}

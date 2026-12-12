@@ -1,4 +1,4 @@
-import { CustomEditor, type KeybindingsManager, type Theme } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type KeybindingsManager, type Theme } from "../render.ts";
 import { stripTerminalSequences, truncateToWidth, visibleWidth, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 import { normalizeHistoryText } from "../../harness/storage/user-history.ts";
 import { formatHomePage, HOME_CONTENT_WIDTH } from "../views/home/home.ts";

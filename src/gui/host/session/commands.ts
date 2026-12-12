@@ -1,88 +1,11 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { GuiAction } from "../../shared/protocol/actions.ts";
 import type { GuiPanel } from "../../shared/protocol/state.ts";
-import type { GuiQueryResults } from "../../shared/protocol/queries.ts";
+import type { CommandSource } from "../../../harness/runtime/commands.ts";
+export { listCommands, completeCommand, rejectsAttachments, type CommandSource } from "../../../harness/runtime/commands.ts";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import type { GuiDialogs } from "./dialogs.ts";
-
-type Item = { name: string; description?: string };
-export interface CommandSource {
-	registered(): readonly Item[];
-	command(name: string): { name?: string; getArgumentCompletions?(prefix: string): GuiQueryResults["complete"] | null | Promise<GuiQueryResults["complete"] | null> } | undefined;
-	templates(): readonly Item[];
-	skills(): readonly Item[];
-	thinking(): ThinkingLevel[];
-	name(): string | undefined;
-	lastReply(): string | undefined;
-}
-
-export function listCommands(source: CommandSource) {
-	const commands = new Map<string, { name: string; description: string }>();
-	for (const { name, description } of [...source.registered(), ...builtinCommands, ...source.templates(),
-		...source.skills().map(skill => ({ ...skill, name: `skill:${skill.name}` }))]) {
-		if (!commands.has(name)) commands.set(name, { name, description: description ?? "" });
-	}
-	return [...commands.values()];
-}
-
-export function rejectsAttachments(source: CommandSource, text: string) {
-	const builtin = /^\/(\S+)/.exec(text.trim())?.[1];
-	const command = /^\/([^ ]+)/.exec(text)?.[1];
-	const template = /^\/(\S+)/.exec(text)?.[1];
-	return text.startsWith("!") || builtinCommands.some(item => item.name === builtin)
-		|| !!command && (source.command(command) !== undefined || source.skills().some(skill => `skill:${skill.name}` === command))
-		|| source.templates().some(item => item.name === template);
-}
-
-const builtinCommands = ([
-	["tools", "Enable/disable tools"],
-	["system", "Show the current synthesized system prompt."],
-	["stats", "Show current session stats."],
-	["telemetry", "Show telemetry of current session."],
-	["new", "新建会话"],
-	["resume", "恢复会话"],
-	["tree", "会话树与分支"],
-	["fork", "从消息创建分支"],
-	["name", "重命名会话"],
-	["model", "管理模型"],
-	["scoped-models", "管理模型"],
-	["thinking", "思考级别"],
-	["settings", "设置"],
-	["login", "登录提供方"],
-	["logout", "退出提供方"],
-	["compact", "压缩上下文"],
-	["export", "导出 HTML 或 JSONL"],
-	["import", "导入 JSONL"],
-	["reload", "重载资源"],
-	["copy", "复制最后回复"],
-	["help", "命令帮助"],
-	["quit", "关闭界面"],
-] as const).map(([name, description]) => ({ name, description }));
-
-export async function completeCommand(source: CommandSource, text: string): Promise<GuiQueryResults["complete"]> {
-	const match = /^\/(\S+)(?:\s(.*))?$/s.exec(text);
-	const name = match?.[1];
-	if (!name) return [];
-	const prefix = match[2] ?? "";
-	const command = source.command(name);
-	if (command) return await command.getArgumentCompletions?.(prefix) ?? [];
-	let items: GuiQueryResults["complete"];
-	switch (name) {
-		case "thinking":
-			items = source.thinking().map((level) => ({ value: level, label: level }));
-			break;
-		case "export":
-			items = [
-				{ value: "html", label: "html", description: "导出为网页" },
-				{ value: "jsonl", label: "jsonl", description: "导出为会话数据" },
-			];
-			break;
-		default: return [];
-	}
-	return items.filter((item) => item.value.startsWith(prefix.trimStart()));
-}
 
 /** 界面命令复用内部操作，内置服务的命令和模板交给会话处理。 */
 export async function runBuiltin(source: CommandSource, host: { cwd: string; emit(event: GuiHostEvent): void; dialogs: Pick<GuiDialogs, "ask"> }, text: string): Promise<"prompt" | GuiAction | void> {

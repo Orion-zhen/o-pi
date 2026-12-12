@@ -1,4 +1,4 @@
-import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { SessionUI } from "../runtime/session/tool-context.ts";
 import { DENY_WITH_INSTRUCTION, type ApprovalVariable } from "./dialog-types.ts";
 import { answerForChoice, type ApprovalAnswer, type ApprovalDialogOptions } from "./runtime/interaction.ts";
 import type { ShellFactEvaluation } from "./rules/shell-facts.ts";
@@ -102,7 +102,7 @@ export function approvalEnvironment(environment: ShellApprovalRequest["detail"][
 	});
 }
 
-export async function finishApprovalChoice(choice: string | undefined, ui: Pick<ExtensionUIContext, "input">, opts?: ApprovalDialogOptions): Promise<ApprovalAnswer> {
+export async function finishApprovalChoice(choice: string | undefined, ui: Pick<SessionUI, "input">, opts?: ApprovalDialogOptions): Promise<ApprovalAnswer> {
 	if (choice !== DENY_WITH_INSTRUCTION) return answerForChoice(choice);
 	const instruction = await ui.input("Instruction for agent", "Explain why this tool call was denied or what the agent should do instead.", opts);
 	return { kind: "denied", instruction };

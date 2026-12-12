@@ -6,7 +6,7 @@ import type { GuiEvent } from "../../shared/protocol/events.ts";
 import { ALLOW_ONCE, DENY_WITH_INSTRUCTION, type ApprovalChoice } from "../../../harness/approval/dialog-types.ts";
 import { answerForChoice, answerForReview, type ApprovalAnswer } from "../../../harness/approval/runtime/interaction.ts";
 import { approvalText, approvalTarget, approvalEnvironment, approvalItemReason, targetApprovalDetails } from "../../../harness/approval/presentation.ts";
-import type { ApprovalPresentationArgs } from "../../../harness/extensions/approval-gate.ts";
+import type { ApprovalPresentationArgs } from "../../../harness/bindings/approval-gate.ts";
 import { DialogTiming } from "../../../harness/approval/runtime/ai-review.ts";
 import { SudoPassword, type DialogOwner } from "./sudo-password.ts";
 

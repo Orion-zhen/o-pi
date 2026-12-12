@@ -1,11 +1,10 @@
 import { compile } from "@earendil-works/pi-schema";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type, type TObject, type TSchema } from "typebox";
 import { repairSearchPath, stripPathPrefix } from "./search-path.ts";
 import type { RepairFanout, RepairObservation, RepairOperation } from "./types.ts";
 
 type Args = Record<string, unknown>;
-export type ToolArguments<T extends TObject> = Parameters<ToolDefinition<T>["execute"]>[1];
+export type ToolArguments<T extends TObject> = Parameters<import("@earendil-works/pi-agent-core").AgentTool<T>["execute"]>[1];
 
 export interface RepairOptions {
 	singleStringField?: string;

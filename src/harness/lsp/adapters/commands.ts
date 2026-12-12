@@ -1,5 +1,4 @@
 import type { CommandNotifications } from "../../runtime/session/tool-context.ts";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import type { LspQuery, LspReport } from "../report.ts";
@@ -8,13 +7,6 @@ export interface LspCommands {
 	report(root: string, query: LspQuery): Promise<LspReport>;
 	reload(): Promise<void>;
 }
-type LspCommandApi = Pick<ExtensionAPI, "registerCommand">;
-
-/** 注册用户调试命令；不注册任何模型可见 lsp tool。 */
-export function registerLspCommands(pi: LspCommandApi, manager: LspCommands, cwd: WorkspaceSite["cwd"]): void {
-	pi.registerCommand("lsp", lspCommand(manager, cwd));
-}
-
 export function lspCommand(manager: LspCommands, cwd: WorkspaceSite["cwd"]) {
 	return {
 		name: "lsp",
@@ -24,7 +16,7 @@ export function lspCommand(manager: LspCommands, cwd: WorkspaceSite["cwd"]) {
 			{ value: "reload", label: "reload", description: "重载 LSP 服务" },
 			{ value: "diagnostics", label: "diagnostics", description: "查看诊断，可追加文件路径" },
 		].filter((item) => item.value.startsWith(prefix.trimStart())),
-		async handler(args: string, ctx: Pick<ExtensionCommandContext, "cwd"> & CommandNotifications) {
+		async handler(args: string, ctx: { cwd: string } & CommandNotifications) {
 			await handleLspCommand(manager, cwd(ctx), args, ctx);
 		},
 	};

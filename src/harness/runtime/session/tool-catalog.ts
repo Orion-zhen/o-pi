@@ -1,20 +1,20 @@
 import { join } from "node:path";
 import type { AgentState, AgentTool } from "@earendil-works/pi-agent-core";
-import type { SourceInfo, ToolDefinition, ToolInfo, ToolRenderers } from "@earendil-works/pi-coding-agent";
+import type { SourceInfo, ToolDefinition, ToolInfo } from "../../tool-loadout/directory.ts";
 import { Type } from "typebox";
 import { getAgentDir } from "../../session/paths.ts";
 import { builtinSource } from "../../tool-loadout/builtin-source.ts";
-import { ScriptDirectory, scriptTool } from "../../tool-loadout/codemode.ts";
+import { scriptTool } from "../../tool-loadout/codemode.ts";
 import { searchTool } from "../../tool-loadout/search-tool.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
 export interface BoundTool {
-	definition: Omit<ToolDefinition, keyof ToolRenderers> & ToolRenderers;
+	definition: ToolDefinition;
 	sourceInfo: SourceInfo;
 	executor: AgentState["tools"][number];
 }
 
-export function bindDiscoveryTools(session: WorkspaceSession, directory: ScriptDirectory) {
+export function bindDiscoveryTools(session: WorkspaceSession) {
 	const { settingsManager, sessionManager, cwd, loadout } = session;
 	const user = settingsManager.getGlobalSettings().extensions ?? [], project = settingsManager.getProjectSettings().extensions ?? [];
 	const source = (name: string) => builtinSource(name, user, project, getAgentDir(), join(cwd, ".pi"));
@@ -27,7 +27,7 @@ export function bindDiscoveryTools(session: WorkspaceSession, directory: ScriptD
 	}
 	const script = source("codemode");
 	if (script) {
-		const tool = scriptTool(directory, () => loadout.getAllTools(), (type, data) => session.appendEntry(type, data));
+		const tool = scriptTool(() => loadout.getAllTools(), (type, data) => session.appendEntry(type, data));
 		const executor: AgentTool<typeof tool.parameters> = { ...tool, execute: (id, args, signal, update) =>
 			tool.execute(id, args, signal, update, { tools: loadout.callable(), sessionManager, modelRegistry: session.modelRuntime.collection,
 				executeTool: (name, input, options) => loadout.executeNestedToolCall(id, name, input, options) }) };

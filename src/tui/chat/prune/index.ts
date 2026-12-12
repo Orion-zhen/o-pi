@@ -1,6 +1,6 @@
-import type { ExtensionAPI, SessionEntry, Theme } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry, Theme } from "../../render.ts";
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import { latestPruneEntry, newlyHiddenToolCallIds, readPruneEntry, PRUNE_STATE, type PruneState } from "../../../harness/prune/prune.ts";
+import { latestPruneEntry, newlyHiddenToolCallIds, readPruneEntry, type PruneState } from "../../../harness/prune/prune.ts";
 
 interface PruneSummary {
 	entryId: string;
@@ -39,9 +39,6 @@ class PruneSummaryComponent implements Component {
 	invalidate(): void {}
 }
 
-export function registerPruneEntryRenderer(pi: Pick<ExtensionAPI, "registerEntryRenderer">): void {
-	pi.registerEntryRenderer(PRUNE_STATE, (entry, _options, theme) => {
-		if (!readPruneEntry(entry)) return undefined;
-		return new PruneSummaryComponent(entry.id, theme);
-	});
+export function renderPruneEntry(entry: SessionEntry, theme: Theme) {
+	if (readPruneEntry(entry)) return new PruneSummaryComponent(entry.id, theme);
 }

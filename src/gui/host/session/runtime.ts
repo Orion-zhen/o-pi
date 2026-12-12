@@ -12,8 +12,8 @@ import type { GuiDialogs } from "./dialogs.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 import type { GuiReports } from "../projection/reports.ts";
 import type { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
-import { collectStatsSnapshot } from "../../../harness/stats/collector.ts";
-import type { CommandSource } from "./commands.ts";
+import { sessionStats } from "../../../harness/runtime/commands.ts";
+export { sessionCommandSource } from "../../../harness/runtime/commands.ts";
 import type { GuiModelScope } from "./models.ts";
 import type { GuiModel } from "../../shared/protocol/state.ts";
 import type { GuiModelServices } from "./model-services.ts";
@@ -50,14 +50,7 @@ export async function createGuiRuntime(
 	});
 	const { session, workspace, telemetry } = runtime;
 	bindings.reports.bindTelemetry(() => createLiveTelemetryReport(telemetry.snapshot()));
-	bindings.reports.bindStats(async () => {
-		const system = await session.readSystemPrompt();
-		return collectStatsSnapshot({ cwd: workspace.site.cwd(runtime), model: session.model, getEntries: () => sessionManager.getEntries(),
-			getBranch: () => sessionManager.getBranch(), isUsingSubscription: () => !!session.model && session.modelRuntime.isUsingOAuth(session.model.provider),
-			isIdle: () => session.isIdle, getContextUsage: () => session.recovery.getContextUsage(), getSystemPrompt: () => system,
-			getSystemPromptOptions: () => session.loadout.promptOptions }, { getAllTools: () => session.loadout.getAllTools(),
-			getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel });
-	});
+	bindings.reports.bindStats(() => sessionStats(session, workspace));
 	modelScope.initialize(runtime.scope, runtime.defaultScope);
 	const seen = new Set<string>();
 	for (const { type, message } of runtime.diagnostics) {
@@ -66,18 +59,6 @@ export async function createGuiRuntime(
 		seen.add(key);
 	}
 	return runtime;
-}
-
-export function sessionCommandSource({ session }: GuiRuntime): CommandSource {
-	return {
-		registered: () => [...(session.mcp.command ? [session.mcp.command] : []), ...session.tools.commands, ...session.bindings.commands],
-		command: name => name === "mcp" ? session.mcp.command : session.tools.commands.find(c => c.name === name) ?? session.bindings.commands.find(c => c.name === name),
-		templates: () => session.promptTemplates,
-		skills: () => [...session.resources.skills.values()],
-		thinking: () => session.getAvailableThinkingLevels(),
-		name: () => session.sessionName,
-		lastReply: () => session.getLastAssistantText(),
-	};
 }
 
 export function guiModel(model: Model<Api>): GuiModel {

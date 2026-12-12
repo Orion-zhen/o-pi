@@ -1,4 +1,4 @@
-import { DynamicBorder, type ExtensionCommandContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { DynamicBorder, type DialogUI, type Theme } from "../../render.ts";
 import { Container, fuzzyFilter, getKeybindings, Input, Key, matchesKey, Spacer, Text, truncateToWidth, visibleWidth, type Focusable, type TUI } from "@earendil-works/pi-tui";
 import { isEditableTool, type ToolSelectionItem, type ToolSelectorOptions } from "../../../harness/tool-defaults/types.ts";
 
@@ -18,7 +18,7 @@ function renderToolRow(tool: ToolSelectionItem, selected: boolean, nameWidth: nu
 	return `${leading}  ${theme.fg("dim", truncateToWidth(description.replace(/[\r\n]+/gu, " ").trim(), remaining, ""))}`;
 }
 
-export function openToolSelector(ui: Pick<ExtensionCommandContext["ui"], "custom">, options: ToolSelectorOptions): Promise<void> {
+export function openToolSelector(ui: Pick<DialogUI, "custom">, options: ToolSelectorOptions): Promise<void> {
 	return ui.custom<void>((tui, theme, _keys, done) => new ToolSelectorComponent(tui, theme, options, done));
 }
 

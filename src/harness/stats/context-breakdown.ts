@@ -1,6 +1,9 @@
 import { buildSessionProjection } from "../session/projection.ts";
 import { convertToLlm } from "../session/convert.ts";
-import type { BuildSystemPromptOptions, ContextUsage, SessionEntry, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../session/types.ts";
+import type { ContextUsage } from "../runtime/session/contracts.ts";
+import type { ToolInfo } from "../tool-loadout/directory.ts";
+import type { BuildSystemPromptOptions } from "../system-prompt/options.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, ImageContent, Message, Model, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";

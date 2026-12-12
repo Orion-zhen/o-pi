@@ -2,31 +2,20 @@ import { loadLspConfigResult } from "../../../src/harness/lsp/config/loader.ts";
 import { fileConfig } from "../../helpers/file-config.ts";
 import { access, appendFile, copyFile, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { UserBashEventResult } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { normalizeBuildSystemPromptOptions, type BuildSystemPromptOptions } from "../../../src/harness/system-prompt/options.ts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { useTestConfigs } from "../../helpers/lifecycle.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { workspaceTools } from "../../helpers/workspace-tools.ts";
 import { createProtocolServer, send } from "../lsp/transport/fixtures.ts";
 import { withTimeout } from "../../../src/harness/lsp/protocol/timeout.ts";
 import { pathToFileURL } from "node:url";
 import { executeTool, textResult } from "../file-tools/extension-fixture.ts";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerPromptPreparation } from "../../../src/harness/extensions/system-prompt.ts";
-import { registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
-import { createRemoteSession } from "../../../src/harness/remote-workspaces/extensions/session.ts";
+import { createRemoteSession } from "../../../src/harness/remote-workspaces/bindings/session.ts";
 import { readCurrentSystemPrompt } from "../../../src/harness/system-prompt/current.ts";
 import { openRemoteWorkspace, type RemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
 import { parseSshTarget } from "../../../src/harness/remote-workspaces/connections/ssh/address.ts";
-
-function sessionTools(session: ReturnType<typeof createRemoteSession>) {
-	return (pi: ExtensionAPI) => {
-		registerWorkspaceTools(pi, session.bind(pi));
-		registerPromptPreparation(pi, session.prompt);
-	};
-}
 
 it("SSH 入口拒绝无效别名和含换行符的路径", () => {
 	for (const input of ["", "dev@build", "[::1]", "-q:/tmp", ".:/tmp", "..:/tmp", "build:/tmp\nother"]) expect(() => parseSshTarget(input)).toThrow();
@@ -56,23 +45,21 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		};
 		const ownSession = createFile(local), foreignSession = createFile(other);
 		const session = createRemoteSession(workspace, local, { contextFiles: true, skills: "off" });
-		const { handlers } = registerExtension(sessionTools(session), { registerFlag() {} });
 		const ui = { notify: vi.fn() };
 		const ctx = { cwd: local, ui, sessionManager: SessionManager.inMemory(local), isProjectTrusted: () => true };
 		try {
-			expect(await handlers.get("session_before_switch")?.({ reason: "resume", targetSessionFile: ownSession }, ctx)).toBeUndefined();
-			expect(await handlers.get("session_before_switch")?.({ reason: "resume", targetSessionFile: foreignSession }, ctx)).toEqual({ cancel: true });
-			expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("--fork"), "warning");
+			expect(SessionManager.open(ownSession).getCwd()).toBe(local);
+			expect(() => session.openTools(SessionManager.open(foreignSession).getCwd())).toThrow("different workspace");
 			const foreign = { ...ctx, cwd: other };
 			const options = normalizeBuildSystemPromptOptions({ cwd: other, selectedTools: ["read"], sections: { cwd: other } });
 			const original = structuredClone(options);
-			await handlers.get("before_agent_start")?.({ systemPromptOptions: options }, foreign);
+			await session.prompt.prepare(options, foreign);
 			expect(options).toEqual(original);
 			const localOptions = normalizeBuildSystemPromptOptions({ cwd: local });
 			const preview = structuredClone(localOptions);
 			await session.prompt.prepare(preview, foreign);
 			expect(preview).toEqual(localOptions);
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
+		} finally { await session.closeTools(); }
 	});
 	it.each([["linux", "Linux"], ["darwin", "macOS"]] as const)("重复预览 %s 工作区提示词使用远端平台，保留原始上下文与个人技能索引", async (platform, os) => {
 		const session = createRemoteSession({ ...workspace, platform }, dir, { contextFiles: false, skills: "explicit" });
@@ -203,7 +190,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		await appendFile(clientConfig, "Host fixture-log\n SetEnv TMPDIR=.\n");
 		const ws = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture-log", path: root });
 		const session = createRemoteSession(ws, dir, { contextFiles: false, skills: "off" });
-		const { registered, handlers } = registerExtension(sessionTools(session), { registerFlag() {} });
+		const tools = workspaceTools(session, dir);
+		const { registered } = tools;
 		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isProjectTrusted: () => false };
 		vi.stubEnv("TMPDIR", unavailable);
 		let logPath: string | undefined;
@@ -227,13 +215,14 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		} finally {
 			vi.unstubAllEnvs();
 			if (logPath) await rm(logPath);
-			await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+			await tools.close(ctx);
 			await ws.dispose();
 		}
 	});
 	it.each(["aborted", "timed_out"] as const)("模型 Bash %s 后保留此前输出并停止后台写入", async status => {
 		const session = createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" });
-		const { registered, handlers } = registerExtension(sessionTools(session), { registerFlag() {} });
+		const tools = workspaceTools(session, dir);
+		const { registered } = tools;
 		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isProjectTrusted: () => false };
 		const stop = new AbortController();
 		let log: string | undefined;
@@ -250,17 +239,18 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await expect(readFile(path.join(root, marker))).rejects.toMatchObject({ code: "ENOENT" });
 		} finally {
 			if (log) await rm(log);
-			await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+			await tools.close(ctx);
 		}
 	});
 	it("模型 Bash 已退出时不等待安静的后台任务", async () => {
 		const session = createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" });
-		const { registered, handlers } = registerExtension(sessionTools(session), { registerFlag() {} });
+		const tools = workspaceTools(session, dir);
+		const { registered } = tools;
 		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isProjectTrusted: () => false };
 		try {
 			const result = await executeTool(registered, "bash", { command: "sleep 3 & echo ready", timeout: 1 }, ctx);
 			expect(result.structuredContent).toMatchObject({ status: "exited", exit_code: 0, output: "ready\n" });
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
+		} finally { await tools.close(ctx); }
 	});
 	it("Bash 解析命令失败时保留诊断和退出状态", async () => {
 		let diagnostic = "";
@@ -274,7 +264,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const name = "same.txt";
 		await writeFile(path.join(local, name), "local sentinel");
 		await writeFile(path.join(root, name), "remote sentinel");
-		const { registered, handlers } = registerExtension(sessionTools(createRemoteSession(workspace, local, { contextFiles: true, skills: "discover" })), { registerFlag() {} });
+		const tools = workspaceTools(createRemoteSession(workspace, local, { contextFiles: true, skills: "discover" }), local);
+		const { registered } = tools;
 		vi.stubEnv("PI_CODING_AGENT_DIR", local);
 		const ctx = { cwd: local, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "ssh-test", getSessionFile: () => undefined,
 			getBranch: () => [], getEntry: () => undefined, getLeafId: () => null } };
@@ -292,10 +283,10 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await writeFile(path.join(local, "AGENTS.md"), "personal instruction");
 			const options = normalizeBuildSystemPromptOptions({ cwd: local, sections: { cwd: "", project_context: "" }, selectedTools: ["read", "bash"] });
 			const untrusted = structuredClone(options);
-			await handlers.get("before_agent_start")?.({ systemPromptOptions: untrusted }, { ...ctx, isProjectTrusted: () => false });
+			await tools.prompt.prepare(untrusted, { ...ctx, isProjectTrusted: () => false });
 			expect(untrusted.sections.project_context).toContain("personal instruction");
 			expect(untrusted.sections.project_context).toContain("remote project instruction");
-			await handlers.get("before_agent_start")?.({ systemPromptOptions: options }, { ...ctx, isProjectTrusted: () => true });
+			await tools.prompt.prepare(options, { ...ctx, isProjectTrusted: () => true });
 			expect(registered.find(tool => tool.name === "bash")).toMatchObject({ defaultActive: true });
 			expect(registered.some(tool => tool.name === "powershell")).toBe(false);
 			expect(options.sections.cwd).toContain(`OS: ${process.platform === "darwin" ? "macOS" : "Linux"}\nWorkspace: ${root}`);
@@ -327,39 +318,40 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await rm(path.join(configs, "file-tools.jsonc"));
 			const broken = normalizeBuildSystemPromptOptions({ cwd: local, sections: { cwd: "" }, contextFiles: [{ path: "AGENTS.md", content: "host context" }] });
 			await writeFile(path.join(root, "instructions.md"), Buffer.alloc(1024 * 1024 + 1));
-			await expect(handlers.get("before_agent_start")?.({ systemPromptOptions: broken }, ctx)).rejects.toThrow("exceeds");
+			await expect(tools.prompt.prepare(broken, ctx)).rejects.toThrow("exceeds");
 			expect(broken.cwd).toBe(root);
 			expect(broken.contextFiles).toEqual([]);
 			expect(broken.sections.cwd).toContain(`Workspace: ${root}`);
-		} finally { vi.unstubAllEnvs(); await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
+		} finally { vi.unstubAllEnvs(); await tools.close(ctx); }
 	}, 30000);
 	it("在同一 SSH 连接上重载工具后，可以继续编辑已读取的文件", async () => {
 		const manager = SessionManager.inMemory(dir);
 		const session = createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" });
 		const ctx = { cwd: dir, sessionManager: manager, isProjectTrusted: () => false, ui: { setStatus() {} } };
-		const bind = () => registerExtension(sessionTools(session), { registerFlag() {}, appendEntry: manager.appendCustomEntry.bind(manager) });
+		const bind = () => workspaceTools(session, dir, manager);
 		const name = "reload-observation.txt";
 		await writeFile(path.join(root, name), "before reload");
 		const before = bind();
 		try {
 			expect(textResult(await executeTool(before.registered, "read", { path: name }, ctx))).toContain("before reload");
-		} finally { await before.handlers.get("session_shutdown")?.({ reason: "reload" }, ctx); }
+		} finally { await before.close(ctx, "reload"); }
 		const after = bind();
 		try {
-			await after.handlers.get("session_start")?.({ reason: "reload" }, ctx);
+			await after.files.start({ reason: "reload" }, ctx);
 			const result = await executeTool(after.registered, "edit", { path: name, edits: [{ old: "before", new: "after" }] }, ctx);
 			expect(result.details).toMatchObject({ status: "applied" });
 			expect(await readFile(path.join(root, name), "utf8")).toBe("after reload");
-		} finally { await after.handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
+		} finally { await after.close(ctx); }
 	});
 	it("未授予项目信任时仍可写入，修复宿主 LSP 配置并重载后取得远端诊断", async () => {
 		const config = configFile("lsp"), marker = path.join(root, "server-info");
 		await writeFile(config, "{broken");
 		const ctx = { cwd: dir, isProjectTrusted: () => false, sessionManager: SessionManager.inMemory(dir) };
-		const { registered, handlers, commands } = registerExtension(sessionTools(createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" })), { registerFlag() {} });
+		const tools = workspaceTools(createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" }), dir);
+		const { registered } = tools;
 		try {
 			const commandCtx = { ...ctx, ui: { notify: vi.fn() } };
-			const lsp = commands.get("lsp");
+			const lsp = tools.lsp;
 			if (!lsp) throw new Error("Missing /lsp command");
 			await lsp("status", commandCtx);
 			expect(commandCtx.ui.notify).toHaveBeenCalledWith(expect.stringContaining(
@@ -382,7 +374,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await lsp("reload", commandCtx);
 			await lsp("status", commandCtx);
 			expect(commandCtx.ui.notify).toHaveBeenLastCalledWith(expect.stringContaining("LSP disabled"), "info");
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
+		} finally { await tools.close(ctx); }
 	}, 15000);
 	it("通过远端 TCP 语言服务器诊断文件，服务停止后仍能写入", async () => {
 		const server = await createProtocolServer({ fakeServers: [] }, { capabilities: { diagnosticProvider: {} }, routes: {
@@ -392,7 +384,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const config = configFile("lsp");
 		await writeFile(config, JSON.stringify({ servers: { fixture: { tcp: { host: "127.0.0.1", port: server.port }, languages: { typescript: "*.ts" } } } }));
 		const ctx = { cwd: dir, isProjectTrusted: () => true, sessionManager: SessionManager.inMemory(dir) };
-		const { registered, handlers } = registerExtension(sessionTools(createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" })), { registerFlag() {} });
+		const tools = workspaceTools(createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" }), dir);
+		const { registered } = tools;
 		try {
 			const write = (name: string) => executeTool(registered, "write", { path: name, content: "const x = 1;" }, ctx);
 			expect(JSON.stringify((await write("tcp.ts")).details)).toContain("TCP diagnostic");
@@ -400,7 +393,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await server.close();
 			expect((await write("after-tcp.ts")).details).toMatchObject({ status: "written" });
 			expect(await readFile(path.join(root, "after-tcp.ts"), "utf8")).toBe("const x = 1;");
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await server.close(); }
+		} finally { await tools.close(ctx); await server.close(); }
 	}, 15000);
 	it("断开工作区终止未完成初始化的语言服务器，不等待脱离进程组的后代", async () => {
 		const marker = path.join(root, "pending-lsp-pid"), release = path.join(root, "release-lsp-worker");
@@ -409,7 +402,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const config = configFile("lsp");
 		await writeFile(config, JSON.stringify({ servers: { fixture: { command: [process.execPath, "-e", script, marker, release], languages: { typescript: "*.ts" } } } }));
 		const ws = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: root });
-		const { registered, handlers } = registerExtension(sessionTools(createRemoteSession(ws, dir, { contextFiles: false, skills: "off" })), { registerFlag() {} });
+		const tools = workspaceTools(createRemoteSession(ws, dir, { contextFiles: false, skills: "off" }), dir);
+		const { registered } = tools;
 		const ctx = { cwd: dir, isProjectTrusted: () => false, sessionManager: SessionManager.inMemory(dir) };
 		try {
 			const pending = expect(executeTool(registered, "write", { path: "pending.ts", content: "export {}" }, ctx)).rejects.toThrow("outcome unknown");
@@ -419,7 +413,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 1500 });
 		} finally {
 			await writeFile(release, ""); await ws.dispose();
-			await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+			await tools.close(ctx);
 		}
 	}, 10000);
 	it("分支加载的本机技能可以读写，断线也不把普通路径改为本机路径", async () => {
@@ -434,15 +428,13 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const connection = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: root });
 		const manager = SessionManager.inMemory(local);
 		const ctx = { cwd: local, isProjectTrusted: () => true, sessionManager: manager };
-		const { registered, handlers } = registerExtension(sessionTools(createRemoteSession(connection, local, { contextFiles: true, skills: "explicit" })), {
-			registerFlag() {}, appendEntry: manager.appendCustomEntry.bind(manager), sendMessage() {},
-			getCommands: () => [{ name: "skill:review", source: "skill", sourceInfo: { path: file, scope: "user" } }],
-		});
+		const tools = workspaceTools(createRemoteSession(connection, local, { contextFiles: true, skills: "explicit" }), local, manager, file);
+		const { registered } = tools;
 		const tool = async (name: string, args: unknown) => textResult(await executeTool(registered, name, args, ctx));
 		const resource = "skill://review/checklist.txt";
 		try {
 			expect(await tool("write", { path: resource, content: "unauthorized" })).toContain("not authorized");
-			expect(await handlers.get("input")?.({ text: "/skill:review" }, ctx)).toEqual({ action: "handled" });
+			await tools.load("review", ctx);
 			await connection.dispose();
 			await tool("write", { path: resource, content: "before" });
 			expect(await tool("read", { path: resource })).toContain("before");
@@ -457,7 +449,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(await tool("bash", { command: `cat ${resource}` })).toContain("another filesystem");
 			manager.resetLeaf();
 			expect(await tool("read", { path: resource })).toContain("not authorized");
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await connection.dispose(); }
+		} finally { await tools.close(ctx); await connection.dispose(); }
 	});
 	it("从仓库子目录发现项目技能，按分支来源读写且不回退到本机", async () => {
 		const repo = path.join(dir, "skills-repo"), cwd = path.join(repo, "src");
@@ -475,27 +467,24 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const config = configFile("approval-gate");
 		await writeFile(config, JSON.stringify({ tools: { write: { default_action: "ask" } } }));
 		const session = createRemoteSession(connection, dir, { contextFiles: false, skills: "discover" });
-		const { handlers, registered } = registerExtension(sessionTools(session), {
-			registerFlag() {}, getCommands: () => [{ name: "skill:review", source: "skill", sourceInfo: { path: path.join(local, "SKILL.md"), scope: "user" } }],
-			getAllTools: () => [{ name: "write", sourceInfo: { path: "<inline:tools-runtime>" } }],
-			appendEntry: sessionManager.appendCustomEntry.bind(sessionManager), sendMessage() {},
-		});
-		const load = () => handlers.get("input")?.({ text: "/skill:review" }, ctx);
+		const tools = workspaceTools(session, dir, sessionManager, path.join(local, "SKILL.md"));
+		const { registered } = tools;
+		const load = () => tools.load("review", ctx);
 		const file = "skill://review/note";
 		const tool = async (name: string, args: unknown) => textResult(await executeTool(registered, name, args, ctx));
 		async function writeNote(content: string) {
 			const input = { path: "skill://review/approved.txt", content };
 			const event = { type: "tool_call", toolName: "write", toolCallId: "write-1", input };
-			await handlers.get("tool_execution_start")?.(event, ctx);
+			await tools.files.toolStart(event, ctx);
 			try {
-				expect(await handlers.get("tool_call")?.(event, ctx)).toBeUndefined();
+				expect(await tools.approve(event, ctx)).toBeUndefined();
 				const result = await executeTool(registered, "write", input, ctx);
 				expect(result.details).toMatchObject({ status: "written" });
-				await handlers.get("tool_result")?.({ ...event, ...result }, ctx);
-			} finally { await handlers.get("tool_execution_end")?.(event, ctx); }
+				await tools.files.afterCall({ ...event, ...result }, ctx);
+			} finally { await tools.files.toolEnd(event, ctx); }
 		}
 		try {
-			await handlers.get("resources_discover")?.({}, ctx);
+			await tools.discover();
 			await load();
 			await writeNote("local");
 			await writeNote("still local");
@@ -504,10 +493,10 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			const userLeaf = sessionManager.getLeafId();
 			if (!userLeaf) throw new Error("Missing skill disclosure");
 			trusted = true;
-			await handlers.get("resources_discover")?.({}, ctx);
+			await tools.discover();
 			expect(await tool("read", { path: file })).toContain("host");
 			const pending = { path: "skill://review/approved.txt", content: "old approval" };
-			expect(await handlers.get("tool_call")?.({ type: "tool_call", toolName: "write", toolCallId: "write-1", input: pending }, ctx)).toBeUndefined();
+			expect(await tools.approve({ type: "tool_call", toolName: "write", toolCallId: "write-1", input: pending }, ctx)).toBeUndefined();
 			await load();
 			expect(await tool("write", pending)).toContain("mount changed after approval");
 			expect(await tool("read", { path: file })).toContain("project");
@@ -528,7 +517,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			sessionManager.branch(userLeaf);
 			expect(await tool("read", { path: file })).toContain("host");
 			expect(await tool("bash", { command: `cat ${file}` })).toContain("another filesystem");
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await connection.dispose(); }
+		} finally { await tools.close(ctx); await connection.dispose(); }
 	}, 15000);
 	it("Bash 使用远端环境审批，环境变化后不执行未经审批的写入", async () => {
 		const rules = configFile("approval-gate");
@@ -542,10 +531,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		async function open() {
 			const ws = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture-env", path: root });
 			const session = createRemoteSession(ws, dir, { contextFiles: false, skills: "off" });
-			const { handlers, registered } = registerExtension(sessionTools(session), { registerFlag() {},
-				getAllTools: () => [{ name: "bash", sourceInfo: { path: "<inline:tools-runtime>" } }], appendEntry() {},
-			});
-			return { ws, approve: (input: {command: string}) => handlers.get("tool_call")?.({ type: "tool_call", toolName: "bash", input, toolCallId: "bash-env" }, ctx),
+			const tools = workspaceTools(session, dir);
+		const { registered } = tools;
+			return { ws, approve: (input: {command: string}) => tools.approve({ type: "tool_call", toolName: "bash", input, toolCallId: "bash-env" }, ctx),
 				run: (input: {command: string}) => executeTool(registered, "bash", input, ctx) };
 		}
 		try {
@@ -583,15 +571,14 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		await writeFile(shellConfig, "{}");
 		const ws = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture-model", path: workdir });
 		const session = createRemoteSession(ws, dir, { contextFiles: false, skills: "off" });
-		const { handlers, registered } = registerExtension(sessionTools(session), { registerFlag() {}, appendEntry() {},
-			getAllTools: () => [{ name: "bash", sourceInfo: { path: "<inline:tools-runtime>" } }],
-		});
+		const tools = workspaceTools(session, dir);
+		const { registered } = tools;
 		const sessionManager = SessionManager.inMemory(dir);
 		const ctx = { cwd: dir, sessionManager, hasUI: false, isProjectTrusted: () => false };
 		const tool = (input: { command: string }) => executeTool(registered, "bash", input, ctx);
 		try {
 			const input = { command: 'printf "seen:%s|%s|%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT" "$VIRTUAL_ENV" "$PI_SESSION_ID"' };
-			expect(await handlers.get("tool_call")?.({ type: "tool_call", toolName: "bash", input, toolCallId: "env" }, ctx)).toBeUndefined();
+			expect(await tools.approve({ type: "tool_call", toolName: "bash", input, toolCallId: "env" }, ctx)).toBeUndefined();
 			await writeFile(shellConfig, JSON.stringify({ environment: { inherit: false } }));
 			await rename(path.join(venv, "pyvenv.cfg"), path.join(venv, "removed.cfg"));
 			expect(textResult(await tool(input))).toContain(`seen:|remote|${venv}|${sessionManager.getSessionId()}`);
@@ -600,7 +587,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			const data: Buffer[] = [];
 			await ws.shell.execBash('printf "%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT"', b => data.push(b));
 			expect(Buffer.concat(data).toString()).toBe("fixture|remote");
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await ws.dispose(); }
+		} finally { await tools.close(ctx); await ws.dispose(); }
 	}, 15000);
 	it("工具审批、执行和手动 Bash 使用同一份远端技能", async () => {
 		const skill = path.join(root, ".pi/skills/check");
@@ -616,29 +603,26 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		let trusted = true;
 		const ctx = { cwd: dir, sessionManager, isProjectTrusted: () => trusted, hasUI: true, ui: { select: async () => "Allow once" } };
 		const session = createRemoteSession(workspace, dir, { contextFiles: false, skills: "discover" });
-		const { handlers, registered } = registerExtension(sessionTools(session), { registerFlag() {},
-			getAllTools: () => [{ name: "bash", sourceInfo: { path: "<inline:tools-runtime>" } }],
-			appendEntry: sessionManager.appendCustomEntry.bind(sessionManager), sendMessage() {},
-		});
+		const tools = workspaceTools(session, dir, sessionManager);
+		const { registered } = tools;
 		const command = 'bash "skill://check/check task.sh"';
-		const approve = (input: { command: string; workdir?: string }) => handlers.get("tool_call")?.({ type: "tool_call", toolName: "bash", input, toolCallId: "bash-1" }, ctx);
+		const approve = (input: { command: string; workdir?: string }) => tools.approve({ type: "tool_call", toolName: "bash", input, toolCallId: "bash-1" }, ctx);
 		try {
-			await handlers.get("resources_discover")?.({}, ctx);
-			await handlers.get("input")?.({ text: "/skill:check" }, ctx);
+			await tools.discover();
+			await tools.load("check", ctx);
 			expect(await approve({ command: "echo changed > skill://check/SKILL.md" })).toMatchObject({ block: true, reason: expect.stringContaining("protected skill") });
 			const input = { command, workdir: "skill://check" };
 			expect(await approve(input)).toBeUndefined();
 			expect(textResult(await executeTool(registered, "bash", input, ctx))).toContain(`${skill}:${dir}`);
-			const manual = await handlers.get("user_bash")?.({ command }, ctx) as UserBashEventResult;
-			if (!manual.operations) throw new Error("Missing remote Bash");
+			const manual = tools.bash(ctx);
 			let output = "";
-			expect(await manual.operations.exec(command, dir, { onData: chunk => { output += chunk; } })).toEqual({ exitCode: 0 });
+			expect(await manual.exec(command, dir, { onData: chunk => { output += chunk; } })).toEqual({ exitCode: 0 });
 			expect(output).toBe(`${root}:${dir}`);
 			expect(await approve({ command: "cat skill://check/outside/known" })).toMatchObject({ block: true, reason: expect.stringContaining("escapes") });
 			expect(await approve({ command: "echo start > skill://check/missing" })).toMatchObject({ block: true, reason: expect.stringContaining("does not exist") });
 			trusted = false;
-			await expect(manual.operations.exec(command, dir, { onData() {} })).rejects.toThrow("not authorized");
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); }
+			await expect(manual.exec(command, dir, { onData() {} })).rejects.toThrow("not authorized");
+		} finally { await tools.close(ctx); }
 	});
 	it("长任务等待期间同一工作区可以提交文件写入", async () => {
 		const ready = Promise.withResolvers<void>();

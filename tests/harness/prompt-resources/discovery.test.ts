@@ -1,13 +1,12 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { localSession } from "../../../src/harness/extensions/session.ts";
-import agentsPrompts from "../../../src/harness/extensions/agents-prompts.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { localSession } from "../../../src/harness/bindings/session.ts";
+import { userPromptPaths } from "../../../src/harness/prompt-resources/discovery.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
-function discover(cwd: string, trusted: boolean) {
-	return registerExtension(pi => agentsPrompts(pi, localSession().templates())).handlers.get("resources_discover")?.({ cwd }, { cwd, isProjectTrusted: () => trusted });
+async function discover(cwd: string, trusted: boolean) {
+	return { promptPaths: [...userPromptPaths(), ...(trusted ? await localSession().templates().discover(cwd) : [])] };
 }
 
 let dir: string;

@@ -1,4 +1,4 @@
-import { Theme } from "@earendil-works/pi-coding-agent";
+import { Theme } from "../../src/tui/theme/theme.ts";
 
 /** 终端组件测试只比较文本，不生成颜色转义序列。 */
 export const plainTheme = new Theme(

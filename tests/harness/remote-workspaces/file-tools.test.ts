@@ -3,10 +3,9 @@ import path from "node:path";
 import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { expect, it, onTestFinished } from "vitest";
 import { openRemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
-import { createRemoteSession } from "../../../src/harness/remote-workspaces/extensions/session.ts";
-import { localSession } from "../../../src/harness/extensions/session.ts";
-import { registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { createRemoteSession } from "../../../src/harness/remote-workspaces/bindings/session.ts";
+import { localSession } from "../../../src/harness/bindings/session.ts";
+import { workspaceTools } from "../../helpers/workspace-tools.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
 import { executeTool, textResult } from "../file-tools/extension-fixture.ts";
 
@@ -24,13 +23,12 @@ for (const site of ["local", "ssh"]) {
 		if (ws) onTestFinished(() => ws.dispose());
 		const workspace = ws ? createRemoteSession(ws, temp.path, { contextFiles: false, skills: "off" }) : localSession({ enableSkills: false });
 		const ctx = { cwd: temp.path, sessionManager: SessionManager.inMemory(temp.path), isProjectTrusted: () => false, hasUI: false };
-		const { registered, handlers } = registerExtension(pi => registerWorkspaceTools(pi, workspace.bind(pi)), {
-			registerFlag() {}, getAllTools: () => registered.map(({ name }) => ({ name, sourceInfo: { path: "<inline:tools-runtime>" } })),
-		});
+		const tools = workspaceTools(workspace, temp.path);
+		const { registered } = tools;
 		return {
-			root: workspace.site.cwd(ctx), platform: workspace.site.platform, ctx, handlers,
+			root: workspace.site.cwd(ctx), platform: workspace.site.platform, ctx, tools,
 			run: (name: string, input: unknown) => executeTool(registered, name, input, ctx),
-			async shutdown() { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); },
+			async shutdown() { await tools.close(ctx); },
 		};
 	}
 
@@ -47,13 +45,13 @@ for (const site of ["local", "ssh"]) {
 	});
 
 	test(`${site}: 审批拒绝受保护的相对路径，允许的文件写入工作区`, async () => {
-		const { root, ctx, handlers, run, shutdown } = await openTools();
+		const { root, ctx, tools, run, shutdown } = await openTools();
 		onTestFinished(shutdown);
 		const config = configFile("approval-gate");
 		await writeFile(config, JSON.stringify({ tools: { write: { facts: {
 			locked: { path_globs: [path.join(root, "locked.txt")], action: "deny", reason: "locked file" },
 		} } } }));
-		const approve = (input: { path: string; content: string }) => handlers.get("tool_call")?.({ type: "tool_call", toolName: "write", toolCallId: "w", input }, ctx);
+		const approve = (input: { path: string; content: string }) => tools.approve({ type: "tool_call", toolName: "write", toolCallId: "w", input }, ctx);
 		expect(await approve({ path: "locked.txt", content: "blocked" })).toMatchObject({ block: true, reason: expect.stringContaining("locked file") });
 		const ordinary = { path: "approved.txt", content: "saved" };
 		expect(await approve(ordinary)).toBeUndefined();
@@ -110,7 +108,8 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("预装 worker 在远端扫描和改
 		await writeFile(path.join(root, "other.ts"), "export {};\n");
 		const ws = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: root });
 		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isProjectTrusted: () => false };
-		const { registered, handlers } = registerExtension(pi => registerWorkspaceTools(pi, createRemoteSession(ws, dir, { contextFiles: false, skills: "off" }).bind(pi)), { registerFlag() {} });
+		const tools = workspaceTools(createRemoteSession(ws, dir, { contextFiles: false, skills: "off" }), dir);
+		const { registered } = tools;
 		const tool = (name: string, args: unknown) => executeTool(registered, name, args, ctx);
 		try {
 			const grep = await tool("grep", { query: "needl[e]", mode: "regex" });
@@ -122,6 +121,6 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("预装 worker 在远端扫描和改
 			for (const [name, limit] of [["requests", 64 * 1024], ["responses", 32 * 1024]] as const) {
 				expect((await stat(path.join(client, name))).size).toBeLessThan(limit);
 			}
-		} finally { await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx); await ws.dispose(); }
+		} finally { await tools.close(ctx); await ws.dispose(); }
 	} finally { await server.dispose(); }
 }, 15000);

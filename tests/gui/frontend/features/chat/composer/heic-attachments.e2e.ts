@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
 import { startModelServer } from "../../../../../cli/model-server.ts";
@@ -23,14 +23,6 @@ test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
 test.afterEach(async () => { await model.close(); });
 
 test.describe("HEIC 附件与命令", () => {
-	test.beforeEach(async ({ workspace: { agentDir } }) => {
-		const directory = path.join(agentDir, "extensions");
-		await mkdir(directory, { recursive: true });
-		await writeFile(path.join(directory, "attachment-command.ts"), `export default (pi) => {
-			pi.registerCommand("attachment-command", { description: "附件命令测试", handler: async (args, ctx) => ctx.ui.setEditorText(args) });
-		};`);
-	});
-
 	test("多图附件阻止命令执行，移除后命令和输入历史保持原文", async ({ gui: { page } }) => {
 		const editor = page.locator(".message-editor");
 		const attach = async () => {
@@ -65,9 +57,9 @@ test.describe("HEIC 附件与命令", () => {
 		await expect(editor).toHaveValue("!printf heic-shell");
 
 		await attach();
-		await rejectAttachment("/attachment-command 原样参数", "发送");
+		await rejectAttachment("/name 原样参数", "发送");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		await expect(editor).toHaveValue("原样参数");
+		await expect(page.locator(".session-heading .session-title-target")).toHaveText("原样参数");
 		expect(model.requests).toHaveLength(requestCount);
 	});
 });

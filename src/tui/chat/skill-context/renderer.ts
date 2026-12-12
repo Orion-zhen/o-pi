@@ -1,18 +1,16 @@
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../render.ts";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { formatToolCard } from "../../components/tool-card.ts";
 import { formatChars, joinParts } from "../../components/text.ts";
-import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE, type SkillLoadDetails, type SkillToolErrorDetails } from "../../../harness/skill-context/types.ts";
+import { isSkillLoadDetails, type SkillLoadDetails, type SkillToolErrorDetails } from "../../../harness/skill-context/types.ts";
 
 import { fallbackTextResult, textComponent, type TextRenderContext, type ToolResult } from "../text-result.ts";
 
-export function registerSkillMessageRenderer(pi: Pick<ExtensionAPI, "registerMessageRenderer">): void {
-	pi.registerMessageRenderer(SKILL_CONTEXT_MESSAGE, (message, { expanded }, theme) => {
+export function renderSkillMessage(message: { details?: unknown }, expanded: boolean, theme: Theme) {
 		if (!isSkillLoadDetails(message.details)) return undefined;
 		const box = new Box(1, 1, (text) => theme.bg("customMessageBg", text));
 		box.addChild(new Text(formatSkillSuccess(message.details, expanded, theme, true), 0, 0));
 		return box;
-	});
 }
 
 export function renderSkillCall(args: unknown, theme: Pick<Theme, "fg" | "bold">, context: Pick<TextRenderContext, "lastComponent" | "isPartial">): Text {

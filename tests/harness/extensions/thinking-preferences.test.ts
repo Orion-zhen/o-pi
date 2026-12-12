@@ -1,13 +1,11 @@
 import type { Api, Model, ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 
-import thinkingPreferencesExtension from "../../../src/harness/extensions/thinking-preferences.ts";
+import { ThinkingLevelPreferences } from "../../../src/harness/thinking-level/preferences.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 type BranchEntry = { type: "custom"; customType: string; data: unknown };
-type Handler = (event: never, ctx: ExtensionContext) => void;
 
 function createModel(id: string, provider = "provider"): Model<"openai-completions"> {
 	return {
@@ -32,8 +30,7 @@ function createHarness(
 ) {
 	let currentLevel = initialLevel;
 	let branch = [...initialBranch];
-	const handlers = new Map<string, Handler>();
-	const pi = {
+	const preferences = new ThinkingLevelPreferences({
 		appendEntry(customType: string, data: unknown) {
 			branch.push({ type: "custom", customType, data });
 		},
@@ -41,24 +38,10 @@ function createHarness(
 		setThinkingLevel(level: ModelThinkingLevel) {
 			currentLevel = normalize(level);
 		},
-		on(event: string, handler: Handler) {
-			handlers.set(event, handler);
-			return () => { handlers.delete(event); };
-		},
-	};
-	thinkingPreferencesExtension(pi);
-
-	const contextFor = (currentModel: Model<Api>): ExtensionContext => ({
-		model: currentModel,
-		sessionManager: { getBranch: () => branch },
-	} as unknown as ExtensionContext);
-	const emit = (event: string, payload: object, currentModel: Model<Api> = model): void => {
-		handlers.get(event)?.(payload as never, contextFor(currentModel));
-	};
-
+	});
 	return {
-		emit,
-		contextFor,
+		preferences,
+		restore: (selected = model) => preferences.restore(branch, selected),
 		get level() { return currentLevel; },
 		set level(value: ModelThinkingLevel) { currentLevel = value; },
 		get branch() { return branch; },
@@ -79,19 +62,19 @@ describe("thinking preferences extension", () => {
 		const sol = createModel("sol", "openai-codex");
 		const deepseek = createModel("deepseek", "opencode");
 		const harness = createHarness(sol, "high");
-		harness.emit("session_start", { type: "session_start", reason: "startup" });
+		harness.restore();
 
-		harness.emit("model_select", { type: "model_select", model: deepseek }, deepseek);
+		harness.preferences.selectModel(deepseek);
 		harness.level = "xhigh";
-		harness.emit("thinking_level_select", { type: "thinking_level_select", level: "xhigh", previousLevel: "high" }, deepseek);
+		harness.preferences.selectLevel("xhigh", deepseek);
 
 		// Pi 会在 model_select 前临时限制继承等级。该事件不能覆盖旧模型偏好。
 		harness.level = "high";
-		harness.emit("thinking_level_select", { type: "thinking_level_select", level: "high", previousLevel: "xhigh" }, sol);
-		harness.emit("model_select", { type: "model_select", model: sol }, sol);
+		harness.preferences.selectLevel("high", sol);
+		harness.preferences.selectModel(sol);
 		expect(harness.level).toBe("high");
 
-		harness.emit("model_select", { type: "model_select", model: deepseek }, deepseek);
+		harness.preferences.selectModel(deepseek);
 		expect(harness.level).toBe("xhigh");
 		expect(harness.branch.filter((entry) => entry.customType === "thinking-level-preference")).toEqual([
 			preference(sol, "high"),
@@ -105,12 +88,12 @@ describe("thinking preferences extension", () => {
 		const deepseek = createModel("deepseek", "opencode");
 		const harness = createHarness(sol, "medium", [preference(sol, "high")]);
 
-		harness.emit("session_start", { type: "session_start", reason: "startup" });
+		harness.restore();
 		expect(harness.level).toBe("high");
 
 		harness.branch = [preference(deepseek, "xhigh")];
 		harness.level = "high";
-		harness.emit("session_tree", { type: "session_tree" }, deepseek);
+		harness.restore(deepseek);
 		expect(harness.level).toBe("xhigh");
 	});
 
@@ -118,7 +101,7 @@ describe("thinking preferences extension", () => {
 		const model = createModel("sol", "openai-codex");
 		const harness = createHarness(model, "medium", [preference(model, "xhigh")], (level) => level === "xhigh" ? "high" : level);
 
-		harness.emit("session_start", { type: "session_start", reason: "startup" });
+		harness.restore();
 
 		expect(harness.level).toBe("high");
 		expect(harness.branch.at(-1)).toEqual(preference(model, "high"));

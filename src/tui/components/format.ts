@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { ContextUsage, Theme } from "@earendil-works/pi-coding-agent";
+import type { ContextUsage, Theme } from "../render.ts";
 import { joinParts } from "./text.ts";
 import type { TuiHomeSnapshot, TuiWorkspace } from "../types.ts";
 

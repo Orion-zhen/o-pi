@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "../../render.ts";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import type { AdoptionWindowStatistics, CandidateRankingStatistics, GrepReport, SourceContributionStatistics, ToolStatistics, LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";

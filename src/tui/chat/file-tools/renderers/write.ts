@@ -1,4 +1,4 @@
-import { renderDiff, type Theme } from "@earendil-works/pi-coding-agent";
+import { renderDiff, type Theme } from "../../../render.ts";
 import type { Text } from "@earendil-works/pi-tui";
 import { formatToolCard } from "../../../components/tool-card.ts";
 import { formatBytes, joinParts } from "../../../components/text.ts";
@@ -13,7 +13,7 @@ import { displayToolPath, formatFailureCard, stringArg } from "./shared.ts";
 
 const writeCard = Type.Pick(writeResultSchema, ["status", "path", "bytes", "diff", "lsp"]);
 
-/** 调用预览和高亮交给 SDK，结果保留差异、LSP 进度与错误正文。 */
+/** 调用预览和高亮由工具卡片处理，结果保留差异、LSP 进度与错误正文。 */
 export function renderWriteResult(
 	result: ToolResult,
 	options: { expanded: boolean; isPartial: boolean },

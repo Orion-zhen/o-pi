@@ -1,6 +1,6 @@
 import { minimatch } from "minimatch";
 import { relative } from "node:path";
-import type { SourceInfo } from "@earendil-works/pi-coding-agent";
+import type { SourceInfo } from "./directory.ts";
 
 export function builtinSource(name: string, user: readonly string[], project: readonly string[], userDir: string, projectDir: string): SourceInfo | undefined {
 	const path = `builtin:${name}`;

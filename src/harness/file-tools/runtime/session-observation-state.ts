@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../../session/types.ts";
 import type { ObservationEntry } from "./observation-store.ts";
 
 export const FILE_TOOLS_OBSERVATION_STATE = "o-pi.file-tools.observations.v1";

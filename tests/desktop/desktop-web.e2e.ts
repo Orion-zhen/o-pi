@@ -1,6 +1,6 @@
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { createServer } from "node:net";
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../gui/helpers/workspace.ts";
 import { selectSettingsCategory } from "../gui/helpers/settings-steps.ts";
@@ -19,14 +19,7 @@ test.beforeEach(async ({ workspace: { home, agentDir } }) => {
 	await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
 	await cp(path.resolve("dist/desktop/app"), path.join(home, "desktop-app"), { recursive: true });
 	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktopWeb: { host: "127.0.0.1", port } }));
-	await mkdir(path.join(agentDir, "extensions"));
-	await writeFile(path.join(agentDir, "extensions", "web-confirm.ts"), `
-		export default function(pi) {
-			pi.registerCommand("web-confirm", { description: "验证跨端确认", async handler(_args, ctx) {
-				if (await ctx.ui.confirm("跨端确认", "在浏览器中继续")) ctx.ui.notify("浏览器已确认");
-			} });
-		}
-	`);
+
 });
 test.afterEach(async () => { await stopDesktop(); });
 
@@ -135,15 +128,17 @@ test("双端共享运行输出和审批，浏览器刷新不停止任务，退�
 	await editor.press("ControlOrMeta+Enter");
 	await expect(desktop.locator(".message.bashExecution").last()).toContainText("browser-finished");
 	await expect(remote.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
-	const confirmation = prompt(desktop, "/web-confirm");
-	await expect(desktop.getByRole("dialog", { name: "跨端确认", exact: true })).toBeVisible();
-	await expect(remote.getByRole("dialog", { name: "跨端确认", exact: true })).toBeVisible();
+	const confirmation = prompt(desktop, "/name");
+	await expect(desktop.getByRole("dialog", { name: "会话名称", exact: true })).toBeVisible();
+	await expect(remote.getByRole("dialog", { name: "会话名称", exact: true })).toBeVisible();
 	await remote.reload();
-	await remote.getByRole("dialog", { name: "跨端确认", exact: true }).getByRole("button", { name: "确认", exact: true }).click();
+	const dialog = remote.getByRole("dialog", { name: "会话名称", exact: true });
+	await dialog.getByLabel("输入内容").fill("浏览器已确认");
+	await dialog.getByRole("button", { name: "提交", exact: true }).click();
 	await confirmation;
-	await expect(desktop.getByRole("dialog", { name: "跨端确认", exact: true })).toHaveCount(0);
-	await expect(desktop.locator(".notices")).toContainText("浏览器已确认");
-	await expect(remote.locator(".notices")).toContainText("浏览器已确认");
+	await expect(desktop.getByRole("dialog", { name: "会话名称", exact: true })).toHaveCount(0);
+	await expect(desktop.locator(".session-heading .session-title-target")).toHaveText("浏览器已确认");
+	await expect(remote.locator(".session-heading .session-title-target")).toHaveText("浏览器已确认");
 	await stopDesktop();
 	await expect.poll(health).toBe(0);
 });

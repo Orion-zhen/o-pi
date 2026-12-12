@@ -1,5 +1,5 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { describe, expect, it } from "vitest";
 import { collectTools } from "../../../src/harness/stats/collector.ts";
 import { summarizeSessionUsage } from "../../../src/harness/stats/usage.ts";

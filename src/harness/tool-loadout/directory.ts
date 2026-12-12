@@ -25,3 +25,16 @@ export interface DiscoveryLoadout {
 	declared: readonly AgentTool[];
 	getExposure(name: string): ToolExposure;
 }
+
+export type SourceInfo = import("../project-resources/catalog.ts").SourceInfo;
+export interface ToolMetadata {
+	label: string;
+	promptSnippet?: string;
+	promptGuidelines?: string[];
+	outputSchema?: object;
+	defaultActive?: boolean;
+	exposure?: ToolExposure;
+	annotations?: import("../workspace/mcp/definition.ts").McpDefinition["annotations"];
+}
+export type ToolDefinition = Omit<DirectoryTool, "exposure"> & ToolMetadata;
+export type ToolInfo = DirectoryTool & Pick<ToolMetadata, "outputSchema" | "promptGuidelines" | "annotations"> & { sourceInfo: SourceInfo };

@@ -1,4 +1,4 @@
-import { renderDiff, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
+import { renderDiff, type Theme, type ToolRenderResultOptions } from "../../../render.ts";
 import { Box, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";

@@ -1,13 +1,19 @@
 import { mkdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { loadSkills, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
+import { WorkspaceResources } from "../../../src/harness/project-resources/catalog.ts";
 import { describe, expect, it } from "vitest";
 import { collectModelInvocableSkillIndex, indexedSkills, loadSkill, selectSkills } from "../../../src/harness/skill-context/loader.ts";
 import { projectSkillHeaders, readProjectSkill } from "../../../src/harness/skill-context/project-headers.ts";
-import { RemoteProjectSkills } from "../../../src/harness/remote-workspaces/extensions/skills.ts";
+import { RemoteProjectSkills } from "../../../src/harness/remote-workspaces/bindings/skills.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-skill-loader-");
+
+function readSkills(paths: string[]) {
+	const resources = new WorkspaceResources();
+	for (const file of paths) resources.extend("skills", file, "project");
+	return [...resources.skills.values()];
+}
 
 describe("skill loader", () => {
 	it("模型索引列出 Pi 选中的本机技能，不列仅手动技能", async () => {
@@ -16,7 +22,7 @@ describe("skill loader", () => {
 			const source = path.basename(file, ".md");
 			await writeFile(file, `---\nname: ${source === "manual" ? "manual" : "review"}\ndescription: ${source}\ndisable-model-invocation: ${source === "manual"}\n---\nbody`);
 		}
-		const { skills } = loadSkills({ cwd: temp.path, agentDir: temp.path, skillPaths, includeDefaults: false });
+		const skills = readSkills(skillPaths);
 		expect(collectModelInvocableSkillIndex(skills, { isProjectTrusted: () => false })).toEqual([{ name: "review", description: "user" }]);
 	});
 
@@ -25,7 +31,7 @@ describe("skill loader", () => {
 		await mkdir(original);
 		await writeFile(path.join(original, "SKILL.md"), "---\ndescription: Review\n---\nbody\n");
 		await symlink(original, alias, "dir");
-		const { skills } = loadSkillsFromDir({ dir: alias, source: "project" });
+		const skills = readSkills([alias]);
 		const [candidate] = indexedSkills(skills);
 		if (!candidate) throw new Error("Missing local skill");
 		expect(candidate.name).toBe("review");
@@ -57,7 +63,7 @@ describe("skill loader", () => {
 		try {
 			const [indexFile] = await project.discover(new Set(), (message) => { throw new Error(message); });
 			if (!indexFile) throw new Error("Missing SDK skill index");
-			const { skills } = loadSkillsFromDir({ dir: path.dirname(indexFile), source: "project" });
+			const skills = readSkills([path.dirname(indexFile)]);
 			expect(skills.map(skill => skill.name)).toEqual(["true"]);
 			const [candidate] = selectSkills(indexedSkills(skills), { isProjectTrusted: () => true }, project);
 			if (!candidate) throw new Error("Missing remote skill");

@@ -1,4 +1,7 @@
-import type { BuildSystemPromptOptions, ContextUsage, SessionEntry, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "../session/types.ts";
+import type { ContextUsage } from "../runtime/session/contracts.ts";
+import type { ToolInfo } from "../tool-loadout/directory.ts";
+import type { BuildSystemPromptOptions } from "../system-prompt/options.ts";
 import type { Api, Message, Model, ToolResultMessage } from "@earendil-works/pi-ai";
 import { buildContextBreakdown } from "./context-breakdown.ts";
 import type { StatsSnapshot, ToolStats } from "./types.ts";

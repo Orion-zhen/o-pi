@@ -1,18 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-	createAgentSessionFromServices, createAgentSessionServices, createAgentSessionRuntime,
-	SessionManager, type AgentSessionRuntime, type ExtensionAPI, type ExtensionFactory,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Type } from "typebox";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import { localSession } from "../../../src/harness/extensions/session.ts";
-import { createModeMcpExtension } from "../../../src/harness/extensions/mcp.ts";
 import { writeMcpFixture } from "../../gui/helpers/mcp-fixture.ts";
-import shellTools from "../../../src/harness/extensions/shell-tools.ts";
-import { createHarnessExtensions } from "../../../src/harness/extensions/index.ts";
-import type { ToolSelectionController } from "../../../src/harness/tool-defaults/controller.ts";
 import { startModelServer } from "../../cli/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -20,7 +12,7 @@ const temp = useTempDir("opi-tools-session-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let cwd: string;
 let agentDir: string;
-let runtime: AgentSessionRuntime | undefined;
+let runtime: TestSession | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 
 beforeEach(async () => {
@@ -50,50 +42,24 @@ afterEach(async () => {
 	await server.close();
 });
 
-async function start({ file, tools, fixture }: { file?: string; tools?: string[]; fixture?: ExtensionFactory } = {}) {
+async function start({ file, tools }: { file?: string; tools?: string[] } = {}) {
 	await runtime?.dispose();
-	let controller: ToolSelectionController | undefined;
-	runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
-		const services = await createAgentSessionServices({
-			cwd, agentDir,
-			resourceLoaderOptions: {
-				noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
-				extensionFactories: [
-					...createHarnessExtensions({
-						tools: { bindController: value => { controller = value; } }, startup: tools === undefined ? {} : { tools },
-					}).filter(({ name }) => ["codemode", "tool-search", "cmd-slash-tools"].includes(name)),
-					...(fixture ? [{ name: "fixture", factory: fixture }] : []),
-				],
-			},
-		});
-		expect(services.resourceLoader.getExtensions().errors).toEqual([]);
-		return {
-			...await createAgentSessionFromServices({ services, sessionManager, ...(tools ? { tools } : {}), ...(sessionStartEvent ? { sessionStartEvent } : {}) }),
-			services, diagnostics: services.diagnostics,
-		};
-	}, { cwd, agentDir, sessionManager: file ? SessionManager.open(file) : SessionManager.create(cwd) });
-	await runtime.session.bindExtensions({ mode: "print" });
-	if (!controller) throw new Error("工具选择未绑定");
-	return { session: runtime.session, controller };
+	runtime = await openTestSession(file ? SessionManager.open(file) : SessionManager.create(cwd), tools ? ["--tools", tools.join(",")] : []);
+	return { session: runtime.session, controller: runtime.session.selection };
 }
 
-function registerOrdinaryTool(pi: ExtensionAPI): void {
-	pi.registerTool({ name: "ordinary", label: "Ordinary", description: "Ordinary", parameters: Type.Object({}),
-		async execute() { return { content: [], details: {} }; } });
-}
-
-function selected(controller: ToolSelectionController): string[] {
-	return controller.listTools().filter((tool) => tool.enabled).map((tool) => tool.name);
+function selected(controller: TestSession["session"]["selection"]): string[] {
+	return controller.snapshot().tools.filter((tool) => tool.enabled).map((tool) => tool.name);
 }
 
 function requestedTools(): string[] {
 	return server.requests.at(-1)?.tools?.map((tool) => tool.function.name) ?? [];
 }
 
-describe("工具选择与 SDK 状态", () => {
+describe("工具选择与分支状态", () => {
 	it.skipIf(process.platform !== "win32")("Windows 从工具面板启用 PowerShell 后向模型声明", async () => {
-		const { session, controller } = await start({ fixture: pi => shellTools(pi, localSession().bind(pi).shell) });
-		expect(controller.listTools().find((tool) => tool.name === "powershell")).toMatchObject({ available: true, enabled: false });
+		const { session, controller } = await start();
+		expect(controller.snapshot().tools.find((tool) => tool.name === "powershell")).toMatchObject({ available: true, enabled: false });
 		controller.set("powershell", true);
 		await session.prompt("查询工具");
 		expect(requestedTools()).toContain("powershell");
@@ -103,7 +69,7 @@ describe("工具选择与 SDK 状态", () => {
 		const file = path.join(agentDir, "settings.json");
 		const { defaultTools: _defaults, ...settings } = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(file, JSON.stringify(settings));
-		const { session, controller } = await start({ fixture: pi => shellTools(pi, localSession().bind(pi).shell) });
+		const { session, controller } = await start();
 		const beforeRequest = session.sessionManager.getLeafId();
 		if (!beforeRequest) throw new Error("缺少会话起始节点");
 		await session.prompt("使用默认工具");
@@ -111,7 +77,7 @@ describe("工具选择与 SDK 状态", () => {
 		expect(requestedTools()).not.toContain("bash");
 		controller.set("powershell", false);
 		controller.set("bash", true);
-		await session.navigateTree(beforeRequest, { summarize: false });
+		await session.recovery.navigateTree(beforeRequest, { summarize: false });
 		await session.prompt("使用手动选择的工具");
 		expect(requestedTools()).toContain("bash");
 		expect(requestedTools()).not.toContain("powershell");
@@ -122,16 +88,16 @@ describe("工具选择与 SDK 状态", () => {
 		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fixture: {
 			command: process.execPath, args: [fixturePath], exposure: "direct",
 		} } }));
-		const fixture = createModeMcpExtension(localSession().mcp);
+
 		const name = "mcp__fixture__probe";
-		let host = await start({ fixture });
+		let host = await start();
 		await host.session.prompt("使用直接工具");
 		expect(requestedTools()).toContain(name);
 		const file = host.session.sessionFile;
 		if (!file) throw new Error("缺少会话文件");
 		await writeMcpFixture(cwd, { scriptOnly: true });
-		host = await start({ file, fixture });
-		await expect.poll(() => host.controller.listTools().find(tool => tool.name === name)).toMatchObject({ available: false, enabled: false });
+		host = await start({ file });
+		await expect.poll(() => host.controller.snapshot().tools.find(tool => tool.name === name)).toMatchObject({ exposure: "codemode" });
 		await host.session.prompt("使用恢复的工具选择");
 		expect(requestedTools()).not.toContain(name);
 	});
@@ -149,47 +115,44 @@ describe("工具选择与 SDK 状态", () => {
 		await writeFile(file, JSON.stringify({ ...settings, defaultTools: defaults }));
 		const { session, controller } = await start({
 			...(source === "CLI" && { tools: ["-tool_search"] }),
-			fixture(pi) {
-				pi.registerTool({ name: "fixture", label: "Fixture", description: "Fixture", exposure: "deferred", parameters: Type.Object({}),
-					async execute() { return { content: [], details: {} }; } });
-			},
+
 		});
 		controller.set("write", true);
 		await session.prompt("使用显式排除");
 		expect(requestedTools()).toEqual(["read", "write"]);
-		await session.reload();
+		await session.reload(new AbortController().signal);
 		await session.prompt("重载后继续");
 		expect(requestedTools()).toEqual(["read", "write"]);
 	});
 
-	it("首次请求前重载保留选择，不启用重新注册的普通扩展工具", async () => {
-		const { session, controller } = await start({ fixture: registerOrdinaryTool });
+	it("首次请求前重载保留选择，不启用未选工具", async () => {
+		const { session, controller } = await start();
 		controller.set("bash", false);
-		await session.reload();
+		await session.reload(new AbortController().signal);
 		await session.prompt("沿用当前选择");
 		expect(requestedTools()).toEqual(["read", "write"]);
 	});
 
-	it("恢复空工具分支时不启用新安装的普通工具，但允许手动选择", async () => {
+	it("恢复空工具分支时不启用未选工具，但允许手动选择", async () => {
 		let host = await start({ tools: ["-tool_search"] });
 		for (const name of selected(host.controller)) host.controller.set(name, false);
 		await host.session.prompt("不用工具");
 		expect(requestedTools()).toEqual([]);
 		const file = host.session.sessionFile;
 		if (!file) throw new Error("缺少会话文件");
-		host = await start({ file, tools: ["-tool_search"], fixture: registerOrdinaryTool });
+		host = await start({ file, tools: ["-tool_search"] });
 		await host.session.prompt("继续不用工具");
 		expect(requestedTools()).toEqual([]);
-		host.controller.set("ordinary", true);
+		host.controller.set("grep", true);
 		await host.session.prompt("使用新工具");
-		expect(requestedTools()).toEqual(["ordinary"]);
+		expect(requestedTools()).toEqual(["grep"]);
 	});
 
 	it("保存 codemode 为默认值后，新会话使用脚本入口，恢复旧会话仍使用分支选择", async () => {
 		let host = await start();
 		host.controller.set("bash", false);
 		host.controller.set("codemode", true);
-		await host.controller.persistDefaults();
+		await host.controller.persist();
 		host.controller.set("codemode", false);
 		await host.session.prompt("保存分支选择");
 		expect(requestedTools()).toEqual(["read", "write"]);
@@ -236,7 +199,7 @@ describe("工具选择与 SDK 状态", () => {
 		host.controller.set("codemode", false);
 		await host.session.prompt("直接调用分支");
 		expect(requestedTools()).toEqual(["read", "bash", "write"]);
-		await host.session.navigateTree(leaf, { summarize: false });
+		await host.session.recovery.navigateTree(leaf, { summarize: false });
 		await host.session.prompt("回到脚本分支");
 		expect(requestedTools()).toEqual(["codemode"]);
 	});

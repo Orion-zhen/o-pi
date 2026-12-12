@@ -1,21 +1,6 @@
 import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
-import {
-	AssistantMessageComponent,
-	parseSkillBlock,
-	SkillInvocationMessageComponent,
-	UserMessageComponent,
-} from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { getAssistantPerformance, type AssistantPerformance } from "../../harness/message-performance/types.ts";
-
-const DEFAULT_PADDING_X = 1;
-
-type UserTimestampTarget = "skill" | "user";
-
-interface UserTimestamp {
-	target: UserTimestampTarget;
-	timestamp: number;
-}
 
 interface MessageTimestampStyles {
 	dim(text: string): string;
@@ -24,32 +9,7 @@ interface MessageTimestampStyles {
 }
 
 let styles: MessageTimestampStyles | undefined;
-let installed = false;
-let userTimestamps: UserTimestamp[] = [];
-let nextUserTimestamp = 0;
-
-const renderedTimestamps = new WeakMap<object, number>();
-
-/** 安装内置消息组件补丁；重复调用只更新当前主题样式。 */
-export function configureMessageTimestampRenderer(nextStyles: MessageTimestampStyles | undefined): void {
-	styles = nextStyles;
-	if (nextStyles === undefined || installed) return;
-	installed = true;
-	patchUserMessages();
-	patchSkillMessages();
-	patchAssistantMessages();
-}
-
-/** 用当前分支的可见用户消息重置渲染顺序。 */
-export function resetUserMessageTimestamps(messages: readonly UserMessage[]): void {
-	userTimestamps = messages.flatMap(toUserTimestamp);
-	nextUserTimestamp = 0;
-}
-
-/** 实时用户消息先于 TUI 组件创建到达扩展事件，可在此登记真实时间。 */
-export function recordUserMessageTimestamp(message: UserMessage): void {
-	userTimestamps.push(...toUserTimestamp(message));
-}
+export function configureMessageTimestampRenderer(next?: MessageTimestampStyles) { styles = next; }
 
 /** 按本地时区生成固定宽度时间戳。 */
 function formatMessageTimestamp(timestamp: number): string | undefined {
@@ -68,56 +28,17 @@ function formatAssistantPerformance(performance: AssistantPerformance | undefine
 	return `[TPS: ${tps}, TTFT: ${ttft}]`;
 }
 
-function patchUserMessages(): void {
-	const originalRender = UserMessageComponent.prototype.render;
-	UserMessageComponent.prototype.render = function renderWithTimestamp(width: number): readonly string[] {
-		const lines = originalRender.call(this, width);
-		const timestamp = timestampForUserComponent(this, "user");
-		return timestamp === undefined
-			? lines
-			: insertTimestamp(lines, width, timestamp, readOutputPadding(this), styles?.userBackground, true);
-	};
+export function userTimestamp(lines: readonly string[], width: number, time: number | undefined, pad: number) {
+	return time === undefined ? lines : insertTimestamp(lines, width, time, pad, styles?.userBackground, true);
 }
 
-function patchSkillMessages(): void {
-	const originalRender = SkillInvocationMessageComponent.prototype.render;
-	SkillInvocationMessageComponent.prototype.render = function renderWithTimestamp(width: number): readonly string[] {
-		const lines = originalRender.call(this, width);
-		const timestamp = timestampForUserComponent(this, "skill");
-		return timestamp === undefined
-			? lines
-			: insertTimestamp(lines, width, timestamp, DEFAULT_PADDING_X, styles?.customBackground, true);
-	};
-}
-
-function patchAssistantMessages(): void {
-	const originalRender = AssistantMessageComponent.prototype.render;
-	AssistantMessageComponent.prototype.render = function renderWithTimestamp(width: number): readonly string[] {
-		const lines = originalRender.call(this, width);
-		if (styles === undefined) return lines;
-		const message = Reflect.get(this, "lastMessage") as AssistantMessage | undefined;
-		if (message === undefined) return lines;
-		const blockIndex = message.content.findLastIndex((block) => block.type === "text" && block.text.trim().length > 0);
-		if (blockIndex < 0) return lines;
-		const performanceLabel = Reflect.get(this, "isStreaming") === true || message.stopReason === "pending"
-			|| message.stopReason === "error" || message.stopReason === "aborted"
-			? undefined
-			: formatAssistantPerformance(getAssistantPerformance(message), blockIndex, readHideThinking(this));
-		return insertTimestamp(lines, width, message.timestamp, readOutputPadding(this), undefined, false, performanceLabel);
-	};
-}
-
-function timestampForUserComponent(component: object, target: UserTimestampTarget): number | undefined {
-	const rendered = renderedTimestamps.get(component);
-	if (rendered !== undefined) return rendered;
-	if (styles === undefined || userTimestamps.length === 0) return undefined;
-
-	if (nextUserTimestamp >= userTimestamps.length) nextUserTimestamp = 0;
-	const next = userTimestamps[nextUserTimestamp];
-	if (next?.target !== target) return undefined;
-	nextUserTimestamp += 1;
-	renderedTimestamps.set(component, next.timestamp);
-	return next.timestamp;
+export function assistantTimestamp(lines: readonly string[], width: number, message: AssistantMessage | undefined, pad: number, streaming: boolean, hideThinking: boolean) {
+	if (!styles || !message) return lines;
+	const index = message.content.findLastIndex(block => block.type === "text" && block.text.trim().length > 0);
+	if (index < 0) return lines;
+	const label = streaming || ["pending", "error", "aborted"].includes(message.stopReason) ? undefined
+		: formatAssistantPerformance(getAssistantPerformance(message), index, hideThinking);
+	return insertTimestamp(lines, width, message.timestamp, pad, undefined, false, label);
 }
 
 function insertTimestamp(
@@ -151,25 +72,6 @@ export function userMessageText(message: UserMessage): string {
 	return typeof message.content === "string"
 		? message.content
 		: message.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("");
-}
-
-function toUserTimestamp(message: UserMessage): UserTimestamp[] {
-	const text = userMessageText(message);
-	if (text.length === 0) return [];
-	const skillBlock = parseSkillBlock(text);
-	return [{
-		target: skillBlock !== null && skillBlock.userMessage === undefined ? "skill" : "user",
-		timestamp: message.timestamp,
-	}];
-}
-
-function readOutputPadding(component: UserMessageComponent | AssistantMessageComponent): number {
-	const value: unknown = Reflect.get(component, "outputPad");
-	return value as number;
-}
-
-function readHideThinking(component: object): boolean {
-	return Reflect.get(component, "hideThinkingBlock") === true;
 }
 
 function pad(value: number): string {

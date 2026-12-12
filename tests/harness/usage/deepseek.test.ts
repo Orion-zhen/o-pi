@@ -15,8 +15,8 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 it("/usage 保留余额的币种和精度，refresh 和缓存到期后重新查询", async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(balance(true)).mockImplementation(async () => balance(false));
-	const notify = vi.fn<(message: string, type: string) => void>();
-	const ctx = { ...context, mode: "rpc", ui: { notify } };
+	const notify = vi.fn<(message: string, type?: string) => void>();
+	const ctx = { ...context, mode: "gui", ui: { notify } };
 	const usage = usageCommand();
 	await usage("", ctx);
 	const first = notify.mock.calls[0]?.[0];

@@ -1,8 +1,8 @@
-import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
-import { Markdown, resetCapabilitiesCache, setCapabilities, setCellDimensions, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { getMarkdownTheme, initTheme } from "../../../../src/tui/theme/theme.ts";
+import { resetCapabilitiesCache, setCapabilities, setCellDimensions, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { getKittyImageMetadata } from "@earendil-works/pi-tui/dist/terminal-image.js";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { installMathMarkdownRenderer, warmDisplayMathRenderer } from "../../../../src/tui/chat/math/markdown.ts";
+import { MathMarkdown as Markdown, installMathMarkdownRenderer, warmDisplayMathRenderer } from "../../../../src/tui/chat/math/markdown.ts";
 
 const config = { enabled: true, max_width_cells: 72, max_height_cells: 18, svg_scale: 2, foreground: "#d4d4d4" };
 

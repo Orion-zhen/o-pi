@@ -1,21 +1,26 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { modelSnapshot } from "../../../helpers/model-snapshot.ts";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 
 const cacheLabel = "hf cache · " + "model-variant-".repeat(5) + "Q4";
-test.beforeEach(async ({ workspace: { agentDir } }) => {
-	const extensions = path.join(agentDir, "extensions");
-	await mkdir(extensions);
+test.beforeEach(async ({ page, workspace: { agentDir } }) => {
 	const models = [
 		{ id: "cached", label: cacheLabel, rank: 2 }, { id: "preset", label: "preset" },
 		{ id: "secondary", label: "hf cache", rank: 1 }, { id: "primary" },
 		{ id: "mini", name: "Mini", label: "recommended" }, { id: "other-mini", name: "Mini" },
 	].map((model) => ({ name: "Qwen", ...model, reasoning: false, input: ["text"], contextWindow: 128000,
 		maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }));
-	await writeFile(path.join(extensions, "catalog.ts"), `export default (pi) => pi.registerProvider("local", {
-		api: "openai-completions", baseUrl: "http://127.0.0.1", apiKey: "fixture", models: ${JSON.stringify(models)}
-	});`);
+	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { local: {
+		api: "openai-completions", baseUrl: "http://127.0.0.1", apiKey: "fixture", models: models.map(({ id, name }) => ({ id, name })),
+	} } }));
+	await modelSnapshot(page, snapshot => {
+		for (const item of snapshot.models ?? []) {
+			const model = models.find(m => item.provider === "local" && m.id === item.id);
+			if (model) Object.assign(item, { label: model.label, rank: model.rank });
+		}
+	});
 	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never",
 		defaultProvider: "local", defaultModel: "cached", enabledModels: ["local/cached", "local/preset", "local/mini"] }));
 });

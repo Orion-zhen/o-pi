@@ -1,12 +1,13 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { createLocalBashOperations, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { createLocalBashOperations } from "../../../src/harness/shell-tools/runtime/local-operations.ts";
+import type { SessionEntry } from "../../../src/harness/session/types.ts";
 import { beforeEach } from "vitest";
 import { SKILL_CONTEXT_ENTRY } from "../../../src/harness/skill-context/types.ts";
-import { localSession } from "../../../src/harness/extensions/session.ts";
-import shellTools from "../../../src/harness/extensions/shell-tools.ts";
+import { localSession } from "../../../src/harness/bindings/session.ts";
+import { bindShellTools } from "../../../src/harness/bindings/shell-tools.ts";
 import type { ShellName } from "../../../src/harness/shell-tools/runtime/platform.ts";
-import { registerExtension } from "../../helpers/extension.ts";
+import { captureTools } from "../../helpers/tools.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 import { runCapturedShell } from "../../../src/harness/shell-tools/captured-command.ts";
 import { loadShellToolsConfig, type ShellLimits } from "../../../src/harness/shell-tools/runtime/config.ts";
@@ -24,7 +25,9 @@ export function useShellWorkspace(prefix: string) {
 }
 
 export function registeredShellTool(name: ShellName) {
-	const tool = registerExtension(pi => shellTools(pi, localSession().bind(pi).shell)).registered.find((tool) => tool.name === name);
+	const { registered, add } = captureTools();
+	bindShellTools(add, localSession().openTools(process.cwd()).shell);
+	const tool = registered.find((tool) => tool.name === name);
 	if (!tool) throw new Error(`未注册 ${name}`);
 	return tool;
 }

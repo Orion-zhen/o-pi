@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
-import { CustomEditor, type ExtensionUIContext, type InputEvent } from "@earendil-works/pi-coding-agent";
+import type { CustomEditor, DialogUI, InputEvent } from "../render.ts";
 import type { AutocompleteProvider } from "@earendil-works/pi-tui";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { readClipboardFilePaths, readClipboardText } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
-import { readClipboardImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard-image.js";
-import { detectSupportedImageMimeType } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/mime.js";
+import { readClipboardFilePaths, readClipboardText } from "../utils/clipboard.ts";
+import { readClipboardImage } from "../utils/clipboard-image.ts";
+import { detectSupportedImageMimeType } from "../../harness/media/mime.ts";
 import { processImage } from "../../harness/media/image-process.ts";
 import { escapeXml } from "../../harness/system-prompt/render.ts";
 import { hasPathSeparator } from "../../harness/filesystem/kernel/access-policy.ts";
@@ -43,7 +43,7 @@ async function readClipboardFile(path: string, remaining: number): Promise<Attac
 	} finally { await file.close(); }
 }
 
-/** SDK 继续补全斜杠命令。文件候选只来自用户正在输入的远端目录。 */
+/** 斜杠命令由本地补全。文件候选只来自用户正在输入的远端目录。 */
 function remotePathCompletion(base: AutocompleteProvider, workspace: CompletionWorkspace, onError: (error: unknown) => void): AutocompleteProvider {
 	return {
 		getSuggestions: async (lines, row, col, options) => {
@@ -69,11 +69,11 @@ function remotePathCompletion(base: AutocompleteProvider, workspace: CompletionW
 }
 
 /** 粘贴只暂存用户选入的内容。编辑器中的标记不是路径，提交时无需再访问宿主文件。 */
-export function installRemoteInput(ui: Pick<ExtensionUIContext, "getEditorComponent" | "setEditorComponent" | "notify" | "addAutocompleteProvider">, workspace: CompletionWorkspace) {
+export function installInput(editor: CustomEditor, ui: Pick<DialogUI, "notify">, base: AutocompleteProvider, workspace?: CompletionWorkspace) {
 	const pending = new Map<string, Attachment>();
 	let active = true;
 	let pastes = Promise.resolve();
-	const previous = ui.getEditorComponent();
+
 	async function paste(editor: CustomEditor) {
 		if (!active) return;
 		const paths = await readClipboardFilePaths();
@@ -112,17 +112,12 @@ export function installRemoteInput(ui: Pick<ExtensionUIContext, "getEditorCompon
 		editor.insertTextAtCursor(markers.join(" "));
 	}
 
-	const factory: NonNullable<typeof previous> = (tui, theme, keys) => {
-		const editor = previous?.(tui, theme, keys) ?? new CustomEditor(tui, theme, keys);
-		if (editor instanceof CustomEditor) editor.onPasteImage = () => {
-			pastes = pastes.then(() => paste(editor)).catch(e => { if (active) ui.notify(String(e), "error"); });
-		};
-		return editor;
+	editor.onPasteImage = () => {
+		pastes = pastes.then(() => paste(editor)).catch(e => { if (active) ui.notify(String(e), "error"); });
 	};
-	ui.addAutocompleteProvider(base => remotePathCompletion(base, workspace, error => {
+	editor.setAutocompleteProvider(workspace ? remotePathCompletion(base, workspace, error => {
 		if (active) ui.notify(`Remote path completion failed: ${String(error)}`, "error");
-	}));
-	ui.setEditorComponent(factory);
+	}) : base);
 	return {
 		input(event: InputEvent) {
 			if (event.source !== "interactive") return;
@@ -142,7 +137,7 @@ export function installRemoteInput(ui: Pick<ExtensionUIContext, "getEditorCompon
 		dispose() {
 			active = false;
 			pending.clear();
-			if (ui.getEditorComponent() === factory) ui.setEditorComponent(previous);
+			delete editor.onPasteImage;
 		},
 	};
 }

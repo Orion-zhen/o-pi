@@ -1,6 +1,6 @@
 import { readFile, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../../../src/harness/session/manager.ts";
 import { prepareRemoteSessionDir } from "../../../../../src/harness/remote-workspaces/session-state/directory.ts";
 import { test, expect } from "../../../helpers/workspace.ts";
 import { startTestSshd } from "../../../../helpers/sshd.ts";

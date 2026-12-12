@@ -1,4 +1,7 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Model, Api } from "@earendil-works/pi-ai";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "../../session/manager.ts";
+import type { WorkspaceModels } from "../../model-services/workspace-models.ts";
 
 export interface DialogOptions {
 	signal?: AbortSignal;
@@ -14,10 +17,17 @@ export interface SessionUI {
 
 export interface CommandNotifications { ui: Pick<SessionUI, "notify"> }
 
-export type ToolContext = Pick<ExtensionContext, "cwd" | "model" | "thinkingLevel" | "signal" | "isProjectTrusted"> & {
-	sessionManager: Pick<ExtensionContext["sessionManager"], "getBranch" | "getSessionId" | "getSessionFile" | "buildSessionProjection">;
-};
-export type GateContext = ToolContext & Pick<ExtensionContext, "mode" | "hasUI"> & {
-	ui: SessionUI | ExtensionContext["ui"];
-	modelRegistry: Pick<ExtensionContext["modelRegistry"], "getAll" | "streamSimple">;
-};
+export interface ToolContext {
+	cwd: string;
+	model: Model<Api> | undefined;
+	thinkingLevel: ThinkingLevel;
+	signal: AbortSignal | undefined;
+	isProjectTrusted(): boolean;
+	sessionManager: Pick<SessionManager, "getBranch" | "getSessionId" | "getSessionFile" | "buildSessionProjection">;
+}
+export interface GateContext extends ToolContext {
+	mode: "print" | "tui" | "gui";
+	hasUI: boolean;
+	ui: SessionUI;
+	modelRegistry: { getAll(): Model<Api>[]; streamSimple: WorkspaceModels["stream"] };
+}

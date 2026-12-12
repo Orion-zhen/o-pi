@@ -1,10 +1,10 @@
-import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { DialogUI } from "../../src/tui/render.ts";
 import { ProcessTerminal, stripTerminalSequences, TuiMainScreen, type Component } from "@earendil-works/pi-tui";
-import { KeybindingsManager } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
+import { KeybindingsManager } from "../../src/tui/editor/keybindings.ts";
 import { plainTheme } from "./plain-theme.ts";
 
 // 只挂载组件，不启动终端或监听标准输入。
-export function dialogUi(open: (dialog: Component) => void, terminal = new ProcessTerminal()): Pick<ExtensionUIContext, "custom"> {
+export function dialogUi(open: (dialog: Component) => void, terminal = new ProcessTerminal()): Pick<DialogUI, "custom"> {
 	const tui = new TuiMainScreen(terminal);
 	tui.requestRender = () => {};
 	return { custom: (factory) => new Promise((done, reject) => {
@@ -12,7 +12,7 @@ export function dialogUi(open: (dialog: Component) => void, terminal = new Proce
 	}) };
 }
 
-export async function renderReport(width: number, show: (ui: Pick<ExtensionUIContext, "custom">) => Promise<void>): Promise<string[]> {
+export async function renderReport(width: number, show: (ui: Pick<DialogUI, "custom">) => Promise<void>): Promise<string[]> {
 	const terminal = new class extends ProcessTerminal { override get rows() { return 200; } }();
 	let lines: string[] = [];
 	await show(dialogUi(viewer => {

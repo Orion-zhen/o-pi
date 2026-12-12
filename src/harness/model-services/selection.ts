@@ -51,14 +51,19 @@ const defaultModelPerProvider = {
 	"xiaomi-token-plan-sgp": "mimo-v2.6-pro",
 };
 
-export interface InitialSelection { model: string | undefined; thinkingLevel: ModelThinkingLevel }
+export interface InitialSelection { provider?: string; model: string | undefined; thinkingLevel?: ModelThinkingLevel }
 
 export function selectSessionModel(manager: SessionManager, settings: WorkspaceSettings, models: WorkspaceModels, initial?: InitialSelection) {
 	if (initial?.model) {
 		const scope = resolveModelScope([initial.model], models.getAvailableSnapshot());
 		const selected = scope.scopedModels[0];
 		if (!selected || scope.diagnostics.length || scope.scopedModels.length > 1) throw new Error(scope.diagnostics[0]?.message ?? `Ambiguous model: ${initial.model}`);
-		return { model: selected.model, thinking: clampThinkingLevel(selected.model, initial.thinkingLevel), warning: undefined };
+		return { model: selected.model, thinking: clampThinkingLevel(selected.model, initial.thinkingLevel ?? selected.thinkingLevel ?? settings.getDefaultThinkingLevel() ?? "medium"), warning: undefined };
+	}
+	if (initial?.provider) {
+		const model = defaultAvailableModel(models.getAvailableSnapshot().filter(model => model.provider === initial.provider));
+		if (!model) throw new Error("No available model for provider " + initial.provider);
+		return { model, thinking: clampThinkingLevel(model, initial.thinkingLevel ?? settings.getDefaultThinkingLevel() ?? "medium"), warning: undefined };
 	}
 	const branch = manager.getBranch();
 	const context = manager.buildSessionContext();
