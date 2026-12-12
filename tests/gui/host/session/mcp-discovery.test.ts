@@ -9,7 +9,7 @@ import { startModelServer, type ModelResponse } from "../../../helpers/model-ser
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
-import { readSnapshot } from "../read-snapshot.ts";
+import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 
 const temp = useTempDir("opi-mcp-discovery-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "TMPDIR", "TMP", "TEMP");
@@ -30,14 +30,14 @@ const name = (tool: string) => `mcp__fixture__${tool}`;
 const declarations = (i: number) => model.requests.at(i)?.tools?.map(t => t.function.name) ?? [];
 const result = (i: number) => model.requests.at(i)?.messages.findLast(m => m.role === "tool")?.content;
 
-async function open({ script = false, image, trusted = false, tools = ["alpha", "beta", "gamma"] }: { script?: boolean; image?: string; trusted?: boolean; tools?: string[] } = {}) {
+async function open({ defaults = [], image, trusted = false, tools = ["alpha", "beta", "gamma"] }: { defaults?: string[]; image?: string; trusted?: boolean; tools?: string[] } = {}) {
 	const agent = path.join(temp.path, "agent"), fixture = path.join(temp.path, "records.mjs");
 	await mkdir(path.join(agent, "configs"), { recursive: true });
 	for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(agent, "configs", `${config}.jsonc`), '{"enabled":false}');
 	await writeConfigs(agent, {
 		resources: { default_project_trust: trusted ? "always" : "never" },
 		model: { default_provider: "fixture", default_model: "test" },
-		tools: { default_tools: script ? ["codemode"] : [] },
+		tools: { default_tools: defaults },
 		session: { compaction: { enabled: false } },
 	});
 	await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: model.url, models: [{ id: "test", input: ["text", "image"] }] } } }), { mode: 0o600 });
@@ -56,6 +56,10 @@ async function open({ script = false, image, trusted = false, tools = ["alpha", 
 				case "initialize": result = {protocolVersion:r.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:"records",version:"1"}}; break;
 				case "ping": result = {}; break;
 				case "tools/list": while (existsSync(${JSON.stringify(path.join(temp.path, "hold"))})) await new Promise(r => setTimeout(r, 10));
+					if (existsSync(${JSON.stringify(path.join(temp.path, "fail"))})) {
+						process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:r.id,error:{code:-32603,message:"catalog unavailable"}})+"\\n");
+						continue;
+					}
 					result = {tools:JSON.parse(readFileSync(${JSON.stringify(offers)}, "utf8")).map(name => ({name,description:"Inspect fixture records.",inputSchema:${JSON.stringify(image ? { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } : { type: "object", properties: {} })}}))}; break;
 				case "tools/call":
 					if (r.params.name === "large") {
@@ -73,17 +77,21 @@ async function open({ script = false, image, trusted = false, tools = ["alpha", 
 	return client;
 }
 
-it.each([
-	{ query: "alpha", limit: 1, expected: [name("alpha")] },
-	{ query: "zzzzzz", expected: [] },
-	{ query: " ", expected: [] },
-])("搜索 '$query' 后只声明匹配项", async ({ query, limit, expected }) => {
+it("搜索无匹配时不声明无关工具", async () => {
 	const client = await open();
-	responses.push({ tool: "tool_search", args: { query, ...(limit && { limit }) } });
-	await dispatchCurrent(client, prompt("Inspect records"));
-	expect(declarations(0)).toEqual(["tool_search"]);
-	expect(declarations(1).filter(n => n.startsWith("mcp__"))).toEqual(expected);
-	expect(result(1)).toContain(expected.length ? name("alpha") : query.trim() ? "No matching tools" : "query must not be empty");
+	responses.push({ tool: "tool_search", args: { query: "weather" } });
+	await dispatchCurrent(client, prompt("查找天气工具"));
+	expect(declarations(1)).toEqual(["tool_search"]);
+	expect(result(1)).toContain("No matching tools");
+});
+
+it("显式禁用搜索且没有脚本入口时，延迟服务只提示一次不可用", async () => {
+	const client = await open({ defaults: ["read", "-tool_search"] });
+	await dispatchCurrent(client, prompt("读取项目"));
+	await dispatchCurrent(client, prompt("继续"));
+	expect(declarations(-1)).toEqual(["read"]);
+	const notices = replayEvents(client).findLast(event => event.type === "notices")?.value;
+	expect(notices?.filter(n => n.text.includes("neither codemode nor tool_search"))).toHaveLength(1);
 });
 
 it("保留已加载工具，仅在仍有候选时声明搜索工具", async () => {
@@ -96,8 +104,57 @@ it("保留已加载工具，仅在仍有候选时声明搜索工具", async () =
 	expect(JSON.stringify(model.requests[2]?.messages)).not.toContain("Discover MCP tools with tool_search");
 });
 
+it("脚本可搜索并调用其他服务，只有调用未就绪的服务时才等待", async () => {
+	const project = path.join(temp.path, ".pi"), hold = path.join(temp.path, "hold");
+	await mkdir(project);
+	await writeFile(hold, "");
+	const docs = await writeMcpFixture(temp.path);
+	await writeFile(path.join(project, "mcp.json"), JSON.stringify({ mcpServers: {
+		docs: { command: process.execPath, args: [docs] },
+	} }));
+	const client = await open({ defaults: ["codemode"], trusted: true });
+	responses.push({ tool: "codemode", args: { code: `
+		text(await api("docs"));
+		text(await api({ query: "probe" }));
+		text(await tools.mcp.docs.probe({}));
+		text(await tools.mcp.fixture.alpha({}));
+	` } });
+	const running = dispatchCurrent(client, prompt("查询文档并读取关联记录"));
+	try {
+		await expect.poll(() => readSnapshot(client).liveTools[0]?.nestedCalls?.calls, { timeout: 5000 })
+			.toMatchObject([{ name: "mcp__docs__probe", status: "ok" }, { name: name("alpha"), status: "unfinished" }]);
+	} finally { await rm(hold); await running; }
+	expect(JSON.stringify(model.requests[0]?.messages)).toContain("mcp__fixture (connecting:");
+	expect(result(1)).toContain("still connecting: mcp__fixture");
+	expect(result(1)).toContain("MCP_RESULT_probe");
+	expect(result(1)).toContain("record");
+});
+
+it.each(["失败", "取消"])("等待 MCP 目录时%s，释放调用并允许后续使用", async mode => {
+	const hold = path.join(temp.path, "hold"), fail = path.join(temp.path, "fail");
+	await writeFile(hold, "");
+	const client = await open({ defaults: ["codemode"] });
+	const call = { tool: "codemode", args: { code: "return await tools.mcp.fixture.alpha({});" } };
+	responses.push(call);
+	const running = dispatchCurrent(client, prompt("等待服务"));
+	try {
+		await expect.poll(() => readSnapshot(client).liveTools[0]?.nestedCalls?.calls, { timeout: 5000 })
+			.toMatchObject([{ name: name("alpha"), status: "unfinished" }]);
+		if (mode === "取消") await dispatchCurrent(client, { action: "abort" });
+		else await writeFile(fail, "");
+	} finally { await rm(hold); await running; }
+	if (mode === "失败") {
+		expect(result(1)).toContain("catalog unavailable");
+		await rm(fail);
+		await dispatchCurrent(client, prompt("/mcp reconnect fixture"));
+	} else expect(readSnapshot(client).liveTools).toEqual([]);
+	responses.push(call);
+	await dispatchCurrent(client, prompt("再次使用"));
+	expect(result(-1)).toContain("record");
+});
+
 it("脚本查询返回签名但不加载工具，嵌套调用保留文本结果", async () => {
-	const client = await open({ script: true });
+	const client = await open({ defaults: ["codemode"] });
 	responses.push({ tool: "codemode", args: { code: `return await api("${name("alpha")}");` } }, { tool: "codemode", args: { code: `text(await tools.${name("alpha")}({}));` } });
 	await dispatchCurrent(client, prompt("Inspect records"));
 	expect(result(1)).toContain(`${name("alpha")}(args:`);
@@ -111,7 +168,7 @@ it("脚本从 MCP 目录发现图片工具并向模型转交原图", async () =>
 	const canvas = createCanvas(2, 2);
 	canvas.getContext("2d").fillRect(0, 0, 2, 2);
 	const image = canvas.toBuffer("image/png").toString("base64");
-	const client = await open({ script: true, image, tools: ["read_image"] });
+	const client = await open({ defaults: ["codemode"], image, tools: ["read_image"] });
 	responses.push({ tool: "codemode", args: { code: 'return await api("fixture")' } }, { tool: "codemode", args: { code: `const r = await tools.${name("read_image")}({path:${JSON.stringify(path.join(temp.path, "sample.png"))}}); for (const b of r.content) if (b.type === "image") image(b);` } });
 	await dispatchCurrent(client, prompt("Read image"));
 	expect(JSON.stringify(model.requests[0]?.messages)).toContain("mcp__fixture");
@@ -146,6 +203,20 @@ it("迟到的目录恢复当前分支已加载的工具，重连撤回后不再�
 	await dispatchCurrent(client, prompt("历史声明不能调用撤回的工具"));
 	expect(declarations(-1)).toEqual([]);
 	expect(result(-1)).not.toContain("record");
+});
+
+it("普通模式连接失败后隐藏搜索入口，重连后可重新搜索", async () => {
+	const fail = path.join(temp.path, "fail");
+	await writeFile(fail, "");
+	const client = await open();
+	await expect.poll(() => readSnapshot(client).modelTools).toEqual([]);
+	await rm(fail);
+	await dispatchCurrent(client, prompt("/mcp reconnect fixture"));
+	responses.push({ tool: "tool_search", args: { query: "alpha" } });
+	await dispatchCurrent(client, prompt("查找 alpha"));
+	expect(declarations(0)).toEqual(["tool_search"]);
+	expect(declarations(1)).toEqual(["tool_search", name("alpha")]);
+	expect(result(1)).toContain(name("alpha"));
 });
 
 it("服务未提供任何候选时，已完成发现的命名空间不再触发搜索", async () => {
@@ -244,7 +315,7 @@ it("重载后替换原选择，迟到的 MCP 工具留在候选中", async () =>
 it("首轮等待直接服务后，脚本目录包含工具且模型只声明脚本", async () => {
 	await mkdir(path.join(temp.path, ".pi"));
 	await writeFile(path.join(temp.path, ".pi/mcp.json"), JSON.stringify({ mcpServers: { fixture: { exposure: "direct" } } }));
-	const client = await open({ script: true, trusted: true, tools: ["alpha"] });
+	const client = await open({ defaults: ["codemode"], trusted: true, tools: ["alpha"] });
 	await dispatchCurrent(client, prompt("使用脚本"));
 	expect(declarations(0)).toEqual(["codemode"]);
 	expect(JSON.stringify(model.requests[0]?.messages)).toContain("mcp__fixture");

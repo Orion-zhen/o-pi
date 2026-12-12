@@ -13,7 +13,6 @@ export function searchTool(selection: ToolSelection) {
 	return {
 		name: "tool_search", label: "tool_search", parameters, exposure: "model-only" as const,
 		description: "# Tool discovery\n\nSearches over deferred tool metadata with BM25 and exposes matching tools for the next model call.\n\nSome of the tools, such as tools of MCP servers, may not have been provided to you upfront, and you should use this tool (`tool_search`) to search for the required tools. For MCP tool discovery, always use `tool_search`.",
-		reachesTools: () => "all" as const,
 		async execute(_id: string, { query, limit = 8 }: Static<typeof parameters>) {
 			if (!query.trim()) throw new Error("query must not be empty");
 			if (!Number.isInteger(limit) || limit <= 0) throw new Error("limit must be a positive integer");

@@ -1,17 +1,14 @@
 import { join } from "node:path";
 import type { LoadedMcpConfig } from "./types.ts";
 import type { ToolSelection } from "../discovery/directory.ts";
-import { mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
-import type { McpOAuthCredentialStore, McpServerConnection, McpServerLog } from "./client/connection.ts";
+import { mcpServerSummary } from "@earendil-works/pi-mcp";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
-import { isSearchableTool } from "../discovery/search.ts";
+import { isIndirectExposure, isSearchableTool } from "../discovery/search.ts";
 import { mcpResourceTools as resourceTools, type WorkspaceMcp } from "./workspace.ts";
 import { completeMcp, McpCommands } from "./command.ts";
-import { discoverySection } from "./catalog/discovery.ts";
-import { configuredExposures, describeState, errorMessage, isDemoted, isEnabled, waitForServers, type McpServer } from "./server.ts";
+import { discoverySection, serverNamespace } from "./catalog/discovery.ts";
+import { configuredExposures, describeState, errorMessage, isDemoted, isEnabled, reconnect, waitForNamespace, waitForServers, type McpServer, type StartedServer } from "./server.ts";
 import type { McpToolSelection } from "./catalog/selection.ts";
-
-const comparable = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** 每次装配独立持有连接、命名空间与登录任务。重载关闭旧实例后才发布新目录。 */
 export interface McpContext {
@@ -24,47 +21,54 @@ export interface McpContext {
 		select(title: string, items: string[], options: { signal: AbortSignal }): Promise<string | undefined>;
 	};
 	changed(): void;
+	pendingChanged(): void;
 	providerToken(provider: string): Promise<string | undefined>;
 }
 export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig, catalog: ToolSelection, ctx: McpContext, openUrl: (url: string) => void) {
-	const servers: McpServer[] = loaded.servers.map(entry => ({ entry }));
+	const servers: McpServer[] = loaded.servers.map(entry => ({ entry, exposures: configuredExposures(entry) }));
+	const enabled = servers.filter(isEnabled);
+	const direct = enabled.filter(s => s.exposures.has("direct"));
+	const indirect = enabled.filter(s => s.exposures.values().some(isIndirectExposure));
 	const lifetime = new AbortController();
 	const { signal } = lifetime;
-	const { pending } = ctx.selection;
-	const toolOwners = new Map<string, string>();
-	let store: McpOAuthCredentialStore | undefined;
-	let log: McpServerLog | undefined;
 	// 成功时记录令牌快照，读取失败记为 null，文件修复后再连接。
-	const signedOut = new Map<McpServerConnection, string | null>();
-	function credentialsChanged(connection: McpServerConnection): boolean {
+	const signedOut = new Map<StartedServer, string | null>();
+	function credentialsChanged(server: StartedServer): boolean {
+		const { connection } = server;
 		const url = connection.oauthUrl;
-		if (signal.aborted || connection.state !== "needs-auth" || !url) {
-			signedOut.delete(connection);
+		if (connection.state !== "needs-auth" || !url) {
+			signedOut.delete(server);
 			return false;
 		}
-		const before = signedOut.get(connection);
+		const before = signedOut.get(server);
 		let current: string | null;
 		try { current = JSON.stringify(connection.credentials.tokens(connection.name, url) ?? null); }
 		catch {
 			current = null;
 			if (ctx.notices && before !== null) ctx.ui.notify(`MCP server "${connection.name}" could not read mcp-auth.json.`, "warning");
 		}
-		signedOut.set(connection, current);
+		signedOut.set(server, current);
 		return before !== undefined && current !== null && before !== current;
 	}
 	let warned = false;
 	const checkDiscovery = () => {
 		if (!ctx.notices || warned) return;
-		const exposures = new Set(servers.filter(isEnabled).flatMap(s => [...configuredExposures(s.entry), ...(s.connection?.tools.some(t => isDemoted(s.entry, t)) ? ["codemode"] : [])]));
-		if (!exposures.has("codemode") && !exposures.has("deferred")) return;
-		const tools = catalog.getAllTools().filter(t => t.reachesTools), active = catalog.getActiveToolNames();
-		const script = tools.some(t => t.name === "codemode");
-		if (script && active.includes("codemode") || tools.some(t => t.name === "tool_search") && (active.includes("tool_search") || exposures.has("deferred"))) return;
+		const active = catalog.getActiveToolNames();
+		if (active.includes("codemode") || active.includes("tool_search")) return;
+		if (!indirect.length && !direct.some(s => s.connection?.tools.some(t => isDemoted(s.entry, t)))) return;
 		warned = true;
 		ctx.ui.notify("Some MCP tools are unavailable because neither codemode nor tool_search is active.", "warning");
 	};
-	checkDiscovery();
-	const enabled = servers.filter(isEnabled);
+	function isPending({ entry, connection, startupError }: McpServer) {
+		if (!ctx.selection.serverEnabled(entry.name)) return false;
+		return connection ? connection.state === "connecting" && !connection.tools.length : startupError === undefined;
+	}
+	function pendingNamespaces() {
+		return indirect.filter(isPending).map(server => ({
+			...serverNamespace(server.entry), pending: true,
+			wait: (cancel: AbortSignal) => waitForNamespace(server, cancel, signal),
+		}));
+	}
 	const report = () => {
 		if (signal.aborted) return;
 		const problems = loaded.errors.map(error => `config: ${error}`);
@@ -79,60 +83,84 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 	else {
 		const runtime = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
 			const [api, { connectionTools }] = await Promise.all([import("./client/connection.ts"), import("./catalog/tools.ts")]);
-			return { api, registerTools: connectionTools(servers, catalog, toolOwners, ctx.selection.register) };
+			return {
+				api, registerTools: connectionTools(enabled, catalog, ctx.selection),
+				credentials: new api.McpOAuthCredentialStore(), log: new api.McpServerLog(join(getAgentDir(), "mcp.log")),
+			};
 		});
 		const starting = enabled.map(server => {
-			const ready = runtime.then(async ({ api, registerTools }) => {
+			server.ready = runtime.then(async ({ api, registerTools, credentials, log }) => {
 				if (signal.aborted) return;
-				const connection = new api.McpServerConnection({ entry: server.entry, cwd: ctx.cwd, createTransport: options.createTransport ?? api.createDefaultTransport,
-					credentials: store ??= new api.McpOAuthCredentialStore(), log: log ??= new api.McpServerLog(join(getAgentDir(), "mcp.log")),
-					providerToken: ctx.providerToken, onTools: c => { if (!signal.aborted) { ctx.selection.discovered(c.name); registerTools(c); ctx.changed(); } },
-					onChange: credentialsChanged,
+				const connection = new api.McpServerConnection({
+					entry: server.entry, cwd: ctx.cwd, credentials, log, providerToken: ctx.providerToken,
+					createTransport: options.createTransport ?? api.createDefaultTransport,
+					onTools() {
+						registerTools(started);
+						ctx.changed();
+					},
+					onChange(previous) {
+						if (signal.aborted) return;
+						credentialsChanged(started);
+						if (connection.state === "connected" || connection.tools.length || !indirect.includes(server)) return;
+						if (previous !== "connecting" && connection.state !== "connecting") return;
+						if (ctx.selection.serverEnabled(server.entry.name)) ctx.pendingChanged();
+					},
 				});
-				server.connection = connection;
-				await connection.getClient().catch(() => {
-					if (!signal.aborted) { ctx.selection.discovered(connection.name); ctx.changed(); }
-				});
+				const started = Object.assign(server, { connection });
+				await connection.getClient();
+			}).catch(error => {
+				// 连接失败由连接状态报告。装配失败时还没有连接对象。
+				if (server.connection || signal.aborted) return;
+				server.startupError = errorMessage(error);
+				ctx.pendingChanged();
+				ctx.ui.notify(`MCP server "${server.entry.name}" failed to load: ${server.startupError}`, "error");
 			});
-			server.ready = ready.catch(() => {});
-			return ready;
+			return server.ready;
 		});
-		void Promise.all(starting).then(report, error => { if (!signal.aborted) ctx.ui.notify(`MCP failed to load: ${errorMessage(error)}`, "error"); });
+		void Promise.all(starting).then(report);
 	}
 	let waited = false;
 	const commands = new McpCommands(servers, ctx.ui, signal, openUrl);
-	function section() {
-		const active = new Set(catalog.getActiveToolNames());
-		if (active.has("codemode")) return discoverySection(pending, "codemode");
-		if (!active.has("tool_search")) return;
-		const searchable = new Map(pending);
-		for (const t of catalog.getAllTools()) if (t.namespace?.name.startsWith("mcp__") && !active.has(t.name) && isSearchableTool(t)) searchable.set(t.namespace.name, mcpServerSummary(t.namespace.description, t.namespace.instructions));
-		return discoverySection(searchable, "tool_search");
+	function section(active: ReadonlySet<string>) {
+		const searchable = new Map<string, string>();
+		for (const server of indirect.filter(isPending)) {
+			const { name, description } = serverNamespace(server.entry);
+			searchable.set(name, description ?? "");
+		}
+		for (const tool of catalog.getAllTools()) {
+			const { namespace } = tool;
+			if (!namespace?.name.startsWith("mcp__") || active.has(tool.name) || !isSearchableTool(tool)) continue;
+			searchable.set(namespace.name, mcpServerSummary(namespace.description, namespace.instructions));
+		}
+		return discoverySection(searchable);
 	}
 	return {
-		section,
+		section, pendingNamespaces, hasPending: () => indirect.some(isPending),
 		async prepare(cancel: AbortSignal) {
-			if (!waited) {
+			if (!waited && direct.length) {
 				waited = true;
-				const direct = enabled.filter(s => configuredExposures(s.entry).has("direct"));
-				if (direct.length) {
-					const timeout = AbortSignal.timeout(10_000);
-					await waitForServers(direct, AbortSignal.any([cancel, signal, timeout]));
-					if (ctx.notices && timeout.aborted && !signal.aborted && !cancel.aborted) ctx.ui.notify("MCP servers are still connecting; their tools become available once connected.", "info");
-				}
+				const timeout = AbortSignal.timeout(10_000);
+				await waitForServers(direct, AbortSignal.any([cancel, signal, timeout]));
+				if (ctx.notices && timeout.aborted && !signal.aborted && !cancel.aborted) ctx.ui.notify("MCP servers are still connecting; their tools become available once connected.", "info");
 			}
 			checkDiscovery();
 		},
-		async beforeCall(name: string, args: Record<string, unknown>, cancel: AbortSignal | undefined) {
-			if (!enabled.length) return;
-			const tool = catalog.getToolDefinition(name);
-			const reach = tool?.reachesTools?.(args), owner = toolOwners.get(name)?.split("\0", 1)[0];
-			const waiting = enabled.filter(s => reach === "all" || reach?.some(word => comparable(word).includes(comparable(mcpNamespace(s.entry.name)))) || resourceTools.has(name) || s.entry.name === owner);
-			await waitForServers(waiting, cancel ? AbortSignal.any([cancel, signal]) : signal);
+		beforeCall(name: string, cancel: AbortSignal | undefined) {
+			const all = name === "tool_search" || resourceTools.has(name);
+			const owner = ctx.selection.ownerOf(name);
+			if (!all && !owner) return;
+			return waitForServers(owner ? [owner.server] : enabled, cancel ? AbortSignal.any([cancel, signal]) : signal);
 		},
 		async turnStart() {
-			const changed = [...signedOut.keys()].filter(credentialsChanged);
-			if (changed.length) { await Promise.allSettled(changed.map(c => c.reconnect())); checkDiscovery(); }
+			if (signal.aborted || !signedOut.size) return;
+			const waiting = [];
+			for (const server of signedOut.keys()) {
+				if (!credentialsChanged(server)) continue;
+				reconnect(server);
+				if (server.exposures.has("direct")) waiting.push(server.ready);
+			}
+			await Promise.all(waiting);
+			checkDiscovery();
 		},
 		complete: (prefix: string) => completeMcp(servers, prefix),
 		command: (args: string) => commands.run(args),

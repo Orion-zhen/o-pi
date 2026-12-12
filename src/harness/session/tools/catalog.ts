@@ -1,16 +1,13 @@
 import { join, relative } from "node:path";
 import { minimatch } from "minimatch";
 import type { AgentState } from "@earendil-works/pi-agent-core";
-import type { ToolDefinition } from "../../tools/discovery/directory.ts";
+import type { ToolInfo } from "../../tools/discovery/directory.ts";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { scriptTool } from "../../tools/discovery/codemode.ts";
 import { searchTool } from "../../tools/discovery/search-tool.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
-export interface BoundTool {
-	definition: ToolDefinition;
-	executor: AgentState["tools"][number];
-}
+export type BoundTool = AgentState["tools"][number] & ToolInfo;
 
 export function builtinEnabled({ settingsManager, cwd }: WorkspaceSession, name: string): boolean {
 	const path = `builtin:${name}`;
@@ -33,16 +30,17 @@ export function bindDiscoveryTools(session: WorkspaceSession) {
 	const tools = new Map<string, BoundTool>();
 	if (builtinEnabled(session, "tool-search")) {
 		const tool = searchTool(loadout);
-		tools.set(tool.name, { definition: tool, executor: tool });
+		tools.set(tool.name, tool);
 	}
 	if (builtinEnabled(session, "codemode")) {
 		const tool = scriptTool(id => ({
-			config: session.settingsManager.tools.value.codemode, tools: loadout.callable(), sessionManager, modelRegistry: session.modelRuntime.collection,
-			getToolDefinition: name => loadout.getToolDefinition(name),
+			config: session.settingsManager.tools.value.codemode, sessionManager, modelRegistry: session.modelRuntime.collection,
+			get tools() { return loadout.callable(); },
+			get pending() { return session.mcp.current?.pendingNamespaces() ?? []; },
 			appendEntry: (type, data) => session.appendEntry(type, data),
-			executeTool: (name, args, signal) => loadout.nestedToolCalls.execute(id, name, args, signal),
+			executeTool: (target, args, signal) => loadout.nestedToolCalls.execute(id, target, args, signal),
 		}));
-		tools.set(tool.name, { definition: tool, executor: tool });
+		tools.set(tool.name, tool);
 	}
 	return tools;
 }

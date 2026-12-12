@@ -566,6 +566,19 @@ it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连�
 	expect(host.host.sessions.size).toBe(0);
 });
 
+it("同一脚本再次查询时不再列出服务已撤回的工具", async () => {
+	await writeMcpFixture(temp.path, { reverseRefresh: true });
+	await start("codemode");
+	response = { tool: "codemode", args: { code: `
+		const before = await api("fixture");
+		await tools.${refresh}({});
+		const after = await api("fixture");
+		return [before.includes("${probe}"), after.includes("${probe}")];
+	` } };
+	await dispatchCurrent(host, prompt("检查工具撤回"));
+	expect(chatRequests.at(-1)?.messages.findLast(m => m.role === "tool")?.content).toContain("[true,false]");
+});
+
 it("连续变更目录时晚到的旧响应不能重新发布已撤回工具", async () => {
 	await writeMcpFixture(temp.path, { reverseRefresh: true });
 	await start("direct", false);

@@ -32,12 +32,15 @@ export class WorkspaceMcpRuntime {
 		const tools = new McpToolSelection({
 			registerTool: definition => loadout.stageMcpTool(definition),
 			appendEntry: (type, data) => this.session.appendEntry(type, data),
-		}, changed, config);
+		}, changed);
 		this.tools = tools;
-		tools.restore(sessionManager);
 		this.current = connectSessionMcp(this.workspace, config, loadout, {
 			cwd, selection: tools, ui: this.presentation.ui, notices: settingsManager.notices.mcp,
 			changed,
+			pendingChanged: () => {
+				loadout.refreshSearch();
+				this.presentation.changed();
+			},
 			async providerToken(provider) {
 				try { return (await modelRuntime.getAuth(provider))?.auth.apiKey; }
 				catch (error) {
@@ -47,6 +50,7 @@ export class WorkspaceMcpRuntime {
 				}
 			},
 		}, this.presentation.openUrl);
+		tools.restore(sessionManager);
 	}
 
 	get command() {

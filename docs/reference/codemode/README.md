@@ -26,7 +26,7 @@ Web 和 Desktop 共用脚本工具声明和目录生成逻辑。Codemode 默认�
 
 原生 `models` API 支持分类和图片生成。`models.generateImages(model, context, { aspectRatio, size })` 可指定宽高比和分辨率，支持的值取决于模型。检查 `stopReason` 后用 `image()` 展示返回的图片。
 
-检查工具存在性使用 `"name" in tools`，访问缺失成员会抛错。
+`"name" in tools` 只检查脚本启动时已注册的工具。`api()` 查询最新目录，不再列出已撤回的工具。脚本只能使用启动时已有的工具，以及当时正在连接的命名空间后续提供的工具。
 
 ## 结果
 
@@ -48,7 +48,9 @@ skill 和 subagent 为 model-only，需由模型直接调用。
 
 MCP 的 `codemode` 和 `deferred` 暴露方式不自动切换会话模式。普通模式由 `tool_search` 加载可声明的工具。脚本模式用 `api("服务名")` 查看服务说明和工具。参数名不被模型提供方接受的工具只能通过脚本调用。
 
-GUI 会话直接管理服务连接、等待、认证和取消。配置和可见性见 [MCP](../mcp/README.md)。
+正在连接的间接服务在 `codemode` 段标为 `connecting`。按名称调用工具或查询服务时，只等待指定的服务，最多 60 秒。脚本超时或取消会提前结束等待。跨服务搜索立即返回已有结果，并列出仍在连接的服务。普通模式的 `tool_search` 和共享资源工具仍等待所有已启用的服务。
+
+配置和可见性见 [MCP](../mcp/README.md)。
 
 ## 执行与展示
 

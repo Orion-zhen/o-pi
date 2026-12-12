@@ -1,14 +1,13 @@
 import type { McpPresentation } from "../session/tools/mcp.ts";
 import type { SessionHost } from "../session/options.ts";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { PI_ATTRIBUTION, type ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { SessionStartEvent } from "../session/events.ts";
 import { resolveModelScope } from "../models/selection/scope.ts";
 import { WorkspaceSettings } from "../session/settings/workspace.ts";
 import { loadWorkspaceServices, type WorkspaceServices } from "./session-services.ts";
 import { CacheWarmer } from "../models/requests/cache-warmer.ts";
 import { WorkspaceSession } from "../session/workspace-session.ts";
-import { PI_BASELINE_VERSION } from "../platform/pi-version.ts";
 import { createAssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
 import { convertToLlm } from "../context/convert.ts";
 import { speedPayload } from "../models/codex-speed/state.ts";
@@ -115,7 +114,6 @@ function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManag
 		streamFn(model, context, options) {
 			const request: ModelsSimpleStreamOptions = {
 				...settings.getModelRequestSettings(options),
-				identity: { userAgent: "detailed", version: PI_BASELINE_VERSION, attribution: PI_ATTRIBUTION },
 				transformHeaders: headers => { performance.startRequest(); return headers; },
 			};
 			return cache.stream(agent, model, context, request);

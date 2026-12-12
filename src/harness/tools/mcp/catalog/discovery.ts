@@ -1,6 +1,18 @@
-export function discoverySection(servers: ReadonlyMap<string, string>, mode: "codemode" | "tool_search"): string | undefined {
+import { mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
+import type { McpServerEntry } from "../types.ts";
+
+export function serverNamespace(entry: McpServerEntry, instructions?: string) {
+	const summary = mcpServerSummary(entry.config.description, instructions);
+	const description = summary.length <= 250 ? summary : `${summary.slice(0, 249).replace(/[\uD800-\uDBFF]$/u, "").trimEnd()}…`;
+	return {
+		name: mcpNamespace(entry.name), aliases: [entry.name],
+		...(description ? { description } : {}), ...(instructions ? { instructions } : {}),
+	};
+}
+
+export function discoverySection(servers: ReadonlyMap<string, string>): string | undefined {
 	if (!servers.size) return;
-	let section = mode === "codemode" ? 'Discover MCP tools with api("namespace") inside codemode:' : "Discover MCP tools with tool_search:";
+	let section = "Discover MCP tools with tool_search:";
 	const entries = [...servers].sort(([a], [b]) => a.localeCompare(b));
 	const namesLength = entries.reduce((length, [name]) => length + name.length + 3, section.length);
 	const summaryLimit = Math.min(250, Math.floor((4096 - namesLength) / entries.length) - 2);

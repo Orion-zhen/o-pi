@@ -1,16 +1,31 @@
 import type { McpContext } from "./session.ts";
 import { McpSignInCancelledError } from "@earendil-works/pi-mcp/oauth";
-import { describeState, errorMessage, waitForServers, type McpServer } from "./server.ts";
+import { describeState, errorMessage, reconnect, waitForServers, type McpServer, type StartedServer } from "./server.ts";
 
-const actions = ["login", "logout", "reconnect"];
-const eligible = (s: McpServer, action: string) => action === "reconnect" ? !!s.connection : !!s.connection?.oauthUrl;
+const actions = ["login", "logout", "reconnect"] as const;
+type Action = typeof actions[number];
+type Candidate = { server: StartedServer } & ({ action: "reconnect" } | { action: "login" | "logout"; url: string });
+
+function candidatesFor(servers: McpServer[], action: Action) {
+	const candidates: Candidate[] = [];
+	for (const server of servers.filter((s): s is StartedServer => !!s.connection)) {
+		if (action === "reconnect") candidates.push({ server, action });
+		else {
+			const url = server.connection.oauthUrl;
+			if (url) candidates.push({ server, action, url });
+		}
+	}
+	return candidates;
+}
 
 export function completeMcp(servers: McpServer[], prefix: string) {
-	const [action, name, ...rest] = prefix.trimStart().split(/\s+/);
+	const [word, name, ...rest] = prefix.trimStart().split(/\s+/);
 	if (rest.length) return null;
-	if (name === undefined) return actions.filter(s => s.startsWith(action ?? "")).map(s => ({ value: `${s} `, label: s }));
-	if (!action || !actions.includes(action)) return null;
-	const matches = servers.filter(s => eligible(s, action) && s.entry.name.startsWith(name)).map(s => ({ value: `${action} ${s.entry.name}`, label: s.entry.name, description: describeState(s) }));
+	if (name === undefined) return actions.filter(s => s.startsWith(word ?? "")).map(s => ({ value: `${s} `, label: s }));
+	const action = actions.find(a => a === word);
+	if (!action) return null;
+	const matches = candidatesFor(servers, action).filter(({ server }) => server.entry.name.startsWith(name))
+		.map(({ server }) => ({ value: `${action} ${server.entry.name}`, label: server.entry.name, description: describeState(server) }));
 	return matches.length ? matches : null;
 }
 
@@ -40,38 +55,41 @@ export class McpCommands {
 }
 
 async function manageMcp(servers: McpServer[], args: string, ui: McpContext["ui"], signal: AbortSignal, openUrl: (url: string) => void) {
-	const [action, name, ...extra] = args.trim().split(/\s+/);
-	if (!action || !actions.includes(action) || extra.length) {
+	const [word, name, ...extra] = args.trim().split(/\s+/);
+	const action = actions.find(a => a === word);
+	if (!action || extra.length) {
 		ui.notify("Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp reconnect [server]", "warning");
 		return;
 	}
-	await waitForServers(name ? servers.filter(s => s.entry.name === name) : servers, signal);
+	const requested = name ? servers.filter(s => s.entry.name === name) : servers;
+	await waitForServers(requested, signal);
 	if (signal.aborted) return;
-	const candidates = servers.filter(s => eligible(s, action));
-	const preferred = candidates.filter(s => action === "reconnect" ? ["failed", "disconnected"].includes(s.connection?.state ?? "") : s.connection?.state === "needs-auth");
-	let server = name ? servers.find(s => s.entry.name === name) : candidates.length === 1 ? candidates[0] : preferred.length === 1 ? preferred[0] : undefined;
-	if (!server && !name && candidates.length) {
-		const selected = await ui.select("MCP server", candidates.map(s => s.entry.name), { signal });
-		if (!selected) return;
-		server = candidates.find(s => s.entry.name === selected);
-	}
-	const connection = server?.connection;
-	if (!server || !connection || !eligible(server, action)) {
-		ui.notify(name && !server ? `No MCP server named "${name}".` : action === "reconnect" ? "No enabled MCP server to reconnect." : "No enabled MCP server uses OAuth. Only HTTP servers without an Authorization header do.", name ? "error" : "info");
+	const candidates = candidatesFor(requested, action);
+	if (!candidates.length) {
+		ui.notify(name && !requested.length ? `No MCP server named "${name}".` : action === "reconnect" ? "No enabled MCP server to reconnect." : "No enabled MCP server uses OAuth. Only HTTP servers without an Authorization header do.", name ? "error" : "info");
 		return;
 	}
+	const preferred = candidates.filter(({ server }) => {
+		const { state } = server.connection;
+		return action === "reconnect" ? state === "failed" || state === "disconnected" : state === "needs-auth";
+	});
+	let target = candidates.length === 1 ? candidates[0] : preferred.length === 1 ? preferred[0] : undefined;
+	if (!target) {
+		const selected = await ui.select("MCP server", candidates.map(({ server }) => server.entry.name), { signal });
+		target = candidates.find(({ server }) => server.entry.name === selected);
+		if (!target) return;
+	}
+	const { server } = target;
+	const { connection } = server;
 	const label = server.entry.name;
 	try {
-		if (action === "reconnect") {
-			const ready = connection.reconnect();
-			server.ready = ready.catch(() => {});
-			await ready;
+		if (target.action === "reconnect") {
+			await reconnect(server);
 			if (!signal.aborted) ui.notify(`Reconnected to MCP server "${label}" (${describeState(server)}).`, "info");
 			return;
 		}
-		const url = connection.oauthUrl;
-		if (!url) return;
-		if (action === "logout") {
+		const { url } = target;
+		if (target.action === "logout") {
 			const removed = await connection.signOut(url);
 			if (!signal.aborted) ui.notify(removed ? `Signed out of MCP server "${label}".` : `No stored credentials for MCP server "${label}".`, "info");
 			return;
@@ -83,7 +101,7 @@ async function manageMcp(servers: McpServer[], args: string, ui: McpContext["ui"
 		} });
 		if (signal.aborted) return;
 		connection.challenge = undefined;
-		try { await connection.reconnect(); } catch (error) { throw new Error(`Signed in, but ${errorMessage(error)}`); }
+		try { await reconnect(server); } catch (error) { throw new Error(`Signed in, but ${errorMessage(error)}`); }
 		if (!signal.aborted) ui.notify(`Signed in to MCP server "${label}" (${connection.tools.length} tools).`, "info");
 	} catch (error) {
 		if (!signal.aborted) ui.notify(error instanceof McpSignInCancelledError ? "Sign-in cancelled." : errorMessage(error), error instanceof McpSignInCancelledError ? "info" : "error");

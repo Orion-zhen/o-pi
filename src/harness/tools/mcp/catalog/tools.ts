@@ -1,99 +1,65 @@
+import { createMcpToolName } from "@earendil-works/pi-mcp";
 import type { McpExposure } from "../types.ts";
 import type { ToolSelection } from "../../discovery/directory.ts";
-import { createMcpToolName, mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
-import { createMcpToolDefinition, toToolExposure, type McpDefinition } from "./definition.ts";
-import type { McpServerConnection } from "../client/connection.ts";
+import { serverNamespace } from "./discovery.ts";
+import { createMcpToolDefinition, toToolExposure } from "./definition.ts";
+import type { McpToolSelection } from "./selection.ts";
 import { createMcpResourceToolDefinitions } from "./resources.ts";
 import { getMcpToolExposure } from "../validate.ts";
-import { exposureOf, isDemoted, isEnabled, type McpServer } from "../server.ts";
+import { exposureOf, isDemoted, type McpServer, type StartedServer } from "../server.ts";
 
-export function connectionTools(servers: McpServer[], catalog: ToolSelection, toolOwners: Map<string, string>, register: (tool: McpDefinition) => void) {
-	const serverTools = new Map<string, Set<string>>();
+export function connectionTools(enabled: McpServer[], catalog: ToolSelection, selection: McpToolSelection) {
+	const resourceServers = () => enabled.flatMap(({ entry, connection }) =>
+		connection?.hasResources && exposureOf(entry) !== "hidden" ? [connection] : []);
+	let resourceToolsExposure: McpExposure = "hidden";
 
-	const definitions = new Map<string, McpDefinition>();
-	const registerTools = (connection: McpServerConnection) => {
-		const server = connection.entry.name;
-		const entry = connection.entry;
+	function syncResourceTools() {
+		const exposures = new Set(resourceServers().map(server => exposureOf(server.entry)));
+		const next = (["direct", "codemode", "deferred"] as const).find(candidate => exposures.has(candidate)) ?? "hidden";
+		if (next === resourceToolsExposure) return;
+		const wasDirect = resourceToolsExposure === "direct";
+		resourceToolsExposure = next;
+		const definitions = createMcpResourceToolDefinitions({ exposure: next, servers: resourceServers });
+		for (const definition of definitions) selection.register(definition);
+		if (wasDirect) {
+			const names = new Set(definitions.map(definition => definition.name));
+			catalog.setActiveToolsByName(catalog.getActiveToolNames().filter(name => !names.has(name)));
+		}
+	}
 
-		const description = shortSummary(mcpServerSummary(entry.config.description, connection.instructions));
-		const namespace = {
-			name: mcpNamespace(server),
-			aliases: [server],
-			...(description ? { description } : {}),
-			...(connection.instructions ? { instructions: connection.instructions } : {}),
-		};
-		const previous = serverTools.get(server) ?? new Set<string>();
+	return (server: StartedServer) => {
+		const { entry, connection } = server;
+		const namespace = serverNamespace(entry, connection.instructions);
 		const current = new Set<string>();
-
-		const plain = [...new Set(connection.tools.map((tool) => tool.name))].map((tool) =>
-			createMcpToolName(server, tool),
-		);
-		const assignName = (tool: string, owner: string) => {
-			const name = createMcpToolName(server, tool, (candidate) => {
-				const existing = toolOwners.get(candidate);
-				return (
-					(existing !== undefined && existing !== owner) ||
-					current.has(candidate) ||
-					plain.indexOf(candidate) !== plain.lastIndexOf(candidate)
-				);
-			});
-			toolOwners.set(name, owner);
-			current.add(name);
-			return name;
-		};
+		const plain = new Set<string>(), ambiguous = new Set<string>();
+		for (const tool of new Set(connection.tools.map(tool => tool.name))) {
+			const name = createMcpToolName(entry.name, tool);
+			if (plain.has(name)) ambiguous.add(name);
+			plain.add(name);
+		}
 		for (const tool of connection.tools) {
+			const name = createMcpToolName(entry.name, tool.name, candidate => {
+				if (current.has(candidate) || ambiguous.has(candidate)) return true;
+				const owner = selection.ownerOf(candidate);
+				return owner !== undefined && (owner.server !== server || owner.tool !== tool.name);
+			});
+			current.add(name);
+			const exposure = getMcpToolExposure(entry.config, tool.name);
 			const definition = createMcpToolDefinition({
-				server,
-				tool,
-				name: assignName(tool.name, `${server}\0${tool.name}`),
-				exposure: isDemoted(entry, tool)
-					? "codemode"
-					: toToolExposure(getMcpToolExposure(entry.config, tool.name)),
-				namespace,
+				server: entry.name, tool, name, namespace,
+				exposure: isDemoted(entry, tool) ? "codemode" : toToolExposure(exposure),
 				timeoutMs: connection.timeoutMs,
 				getClient() {
 					if (connection.state === "connected" && !connection.tools.some(offered => offered.name === tool.name)) {
-						throw new Error(`MCP tool "${server}/${tool.name}" is no longer available.`);
+						throw new Error(`MCP tool "${entry.name}/${tool.name}" is no longer available.`);
 					}
 					return connection;
 				},
-				readableResources: () => resourceServers().some((current) => current.name === server),
+				readableResources: () => resourceServers().includes(connection),
 			});
-			definitions.set(definition.name, definition);
-			register(definition);
+			selection.register(definition, { server, tool: tool.name, exposure });
 		}
-		serverTools.set(server, current);
-
-		for (const name of previous) {
-			const definition = definitions.get(name);
-			if (!current.has(name) && definition) register({ ...definition, exposure: "hidden" });
-		}
+		selection.withdrawMissing(server, current);
 		syncResourceTools();
 	};
-	const serversWithResources = (): McpServer[] =>
-		servers.filter(
-			(server) => server.connection?.hasResources && isEnabled(server) && exposureOf(server.entry) !== "hidden",
-		);
-	const resourceServers = (): McpServerConnection[] =>
-		serversWithResources().flatMap((server) => (server.connection ? [server.connection] : []));
-	let resourceToolsExposure: McpExposure | undefined;
-
-	const syncResourceTools = () => {
-		const exposures = new Set(serversWithResources().map((server) => exposureOf(server.entry)));
-		const exposure = (["direct", "codemode", "deferred"] as const).find((candidate) => exposures.has(candidate));
-		const next = exposure ?? "hidden";
-		if (next === resourceToolsExposure || (resourceToolsExposure === undefined && next === "hidden")) return;
-		const wasDirect = resourceToolsExposure === "direct";
-		resourceToolsExposure = next;
-		const resourceDefinitions = createMcpResourceToolDefinitions({ exposure: next, servers: resourceServers });
-		for (const definition of resourceDefinitions) register(definition);
-		if (wasDirect) {
-			const names = new Set(resourceDefinitions.map((definition) => definition.name));
-			catalog.setActiveToolsByName(catalog.getActiveToolNames().filter((name) => !names.has(name)));
-		}
-	};
-
-	return registerTools;
 }
-
-function shortSummary(text: string) { return text.length <= 250 ? text : `${text.slice(0, 249).replace(/[\uD800-\uDBFF]$/u, "").trimEnd()}…`; }

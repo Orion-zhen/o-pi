@@ -21,6 +21,10 @@ interface PreviousRequest {
 	reportedCache: boolean;
 }
 
+function servedModel(request: AssistantMessage | UsageEntry) {
+	return "kind" in request ? request.model : request.responseModel ?? request.model;
+}
+
 function cacheMiss(session: WorkspaceSession, previous: PreviousRequest, message: AssistantMessage) {
 	const { thresholds } = session.settingsManager.notices;
 	const { usage, provider, model } = message;
@@ -37,7 +41,7 @@ function cacheMiss(session: WorkspaceSession, previous: PreviousRequest, message
 
 	const idle = Math.max(0, message.timestamp - previous.timestamp);
 	const duration = idle >= 60_000 ? `${Math.round(idle / 60_000)} 分钟` : `${Math.round(idle / 1000)} 秒`;
-	const cause = provider !== previous.provider || model !== previous.model ? "切换模型后"
+	const cause = provider !== previous.provider || servedModel(message) !== previous.model ? "切换模型后"
 		: idle >= milliseconds(thresholds.cache_idle_seconds) ? `空闲 ${duration}后` : "";
 	const cost = extra >= thresholds.display_cost_usd ? `，预计多付 ${money(extra)}` : "";
 	return `${cause}缓存未命中，${missed.toLocaleString("zh-CN")} token 重新计费${cost}`;
@@ -61,11 +65,11 @@ function warmingNotice(manager: SessionManager, entry: UsageEntry) {
 export function observeUsageNotices(session: WorkspaceSession, notify: (message: string) => void) {
 	let previous: PreviousRequest | undefined;
 	function remember(request: AssistantMessage | UsageEntry) {
-		const { usage, provider, model } = request;
+		const { usage, provider } = request;
 		const tokens = promptTokens(usage);
 		if (!tokens) return;
 		const warming = "kind" in request;
-		previous = { tokens, provider, model, timestamp: warming ? Date.parse(request.timestamp) : request.timestamp,
+		previous = { tokens, provider, model: servedModel(request), timestamp: warming ? Date.parse(request.timestamp) : request.timestamp,
 			reportedCache: warming || usage.cacheRead + usage.cacheWrite > 0 || previous?.reportedCache === true };
 	}
 

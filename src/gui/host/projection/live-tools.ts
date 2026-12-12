@@ -39,7 +39,7 @@ export class GuiLiveTools {
 		else if (mutation) output = this.payloads.complete(id, event.toolName, { content: [], details: { diff: mutation.diff } });
 		else if (event.isError) output = this.payloads.complete(id, event.toolName, structuredClone(event.result));
 		const { output: _progress, ...value } = current.value;
-		this.calls.set(id, { ...current, value: { ...value, status: event.isError ? "error" : "ok",
+		this.calls.set(id, { ...current, value: { ...value, name: event.toolName, status: event.isError ? "error" : "ok",
 			...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
 			...(output ? { output } : {}),
 		} });

@@ -33,9 +33,10 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	}
 	const catalog = new Map<string, BoundTool>();
 	const register = workspaceRegistrar(definition => {
-		const executor: BoundTool["executor"] = { ...definition,
-			execute: (id, args, signal, update) => definition.execute(id, args, signal, update, context(signal)) };
-		catalog.set(definition.name, { definition, executor });
+		catalog.set(definition.name, {
+			...definition, exposure: definition.exposure ?? "direct",
+			execute: (id, args, signal, update) => definition.execute(id, args, signal, update, context(signal)),
+		});
 	}, telemetry);
 	const appendEntry = (type: string, data: unknown) => session.appendEntry(type, data);
 	const port = { onApproval: event => session.bindings.approval(event), appendEntry, appendUsage: ({ kind, provider, model, usage, note }) => {

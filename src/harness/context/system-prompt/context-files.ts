@@ -1,120 +1,61 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from "node:path";
-import { pathsEqual, resolvePath } from "../../platform/storage/agent-paths.ts";
-import { safeRealpath } from "../../workspace/resources/paths.ts";
-const canonicalizePath = (path: string) => safeRealpath(path) ?? path;
-function isPathWithin(parent: string, child: string) {
-	const rel = relative(parent, child);
-	return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-function findGitPaths(cwd: string) {
-	let dir = cwd;
-	while (true) {
-		const gitPath = join(dir, ".git");
-		if (existsSync(gitPath)) {
-			try {
-				const stat = statSync(gitPath);
-				if (stat.isFile()) {
-					const content = readFileSync(gitPath, "utf8").trim();
-					if (content.startsWith("gitdir: ")) {
-						const gitDir = resolve(dir, content.slice(8).trim());
-						const headPath = join(gitDir, "HEAD");
-						if (!existsSync(headPath)) return null;
-						const commonDirPath = join(gitDir, "commondir");
-						const commonGitDir = existsSync(commonDirPath)
-							? resolve(gitDir, readFileSync(commonDirPath, "utf8").trim())
-							: gitDir;
-						return { repoDir: dir, commonGitDir, headPath };
-					}
-				} else if (stat.isDirectory()) {
-					const headPath = join(gitPath, "HEAD");
-					if (!existsSync(headPath)) return null;
-					return { repoDir: dir, commonGitDir: gitPath, headPath };
-				}
-			} catch {
-				return null;
-			}
-		}
-		const parent = dirname(dir);
-		if (parent === dir) return null;
-		dir = parent;
+import { getPathComparisonKey, pathsEqual, resolvePath } from "../../platform/storage/agent-paths.ts";
+import { ancestorDirectories } from "../../workspace/resources/paths.ts";
+import type { ProjectText } from "../../workspace/resources/text.ts";
+import { contextNames, projectInstructionDirs } from "./project-context.ts";
+
+function nestedWorktree(cwd: string) {
+	for (const dir of ancestorDirectories(cwd)) {
+		const git = join(dir, ".git");
+		try {
+			const stat = statSync(git, { throwIfNoEntry: false });
+			if (!stat) continue;
+			if (!stat.isFile()) return;
+			const content = readFileSync(git, "utf8").trim();
+			if (!content.startsWith("gitdir: ")) return;
+			const gitDir = resolve(dir, content.slice(8).trim());
+			if (!existsSync(join(gitDir, "HEAD"))) return;
+			const common = realpathSync(resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim()));
+			const main = dirname(common);
+			const rel = relative(main, realpathSync(dir));
+			if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return;
+			if (!pathsEqual(realpathSync(join(main, ".git")), common)) return;
+			return { dir, main };
+		} catch { return; }
 	}
 }
 
-function loadContextFileFromDir(dir: string): { path: string; content: string } | null {
-	const candidates = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
-	for (const filename of candidates) {
-		const filePath = join(dir, filename);
-		if (existsSync(filePath)) {
-			try {
-				if (!statSync(filePath).isFile()) {
-					continue;
-				}
-				return {
-					path: filePath,
-					content: readFileSync(filePath, "utf-8").replace(/^\uFEFF/, ""),
-				};
-			} catch (error) {
-				console.warn(`Could not read ${filePath}: ${error}`);
-			}
-		}
+function readInstruction(dir: string, seen?: ReadonlySet<string>, shadowed?: string) {
+	for (const name of contextNames) {
+		const path = join(dir, name);
+		try {
+			if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+			if (shadowed && pathsEqual(join(realpathSync(dir), name), shadowed)) return;
+			const target = realpathSync(path);
+			const key = getPathComparisonKey(target);
+			if (seen?.has(key)) return;
+			return { key, file: { path, content: readFileSync(target, "utf8").replace(/^\uFEFF/, "") } };
+		} catch (error) { console.warn(`Could not read ${path}: ${error}`); }
 	}
-	return null;
 }
 
-function findShadowedContextFile(cwd: string): string | undefined {
-	const gitPaths = findGitPaths(cwd);
-	if (!gitPaths) return undefined;
-	const commonGitDir = canonicalizePath(gitPaths.commonGitDir);
-	const worktreeRoot = canonicalizePath(gitPaths.repoDir);
-	const mainRepoRoot = dirname(commonGitDir);
-
-	if (!isPathWithin(mainRepoRoot, worktreeRoot) || pathsEqual(worktreeRoot, mainRepoRoot)) return undefined;
-
-	if (!pathsEqual(canonicalizePath(join(mainRepoRoot, ".git")), commonGitDir)) return undefined;
-	const worktreeContextFile = loadContextFileFromDir(worktreeRoot);
-	return worktreeContextFile ? join(mainRepoRoot, basename(worktreeContextFile.path)) : undefined;
-}
-
-export function loadProjectContextFiles(options: {
-	cwd: string;
-	agentDir: string;
-}): Array<{ path: string; content: string }> {
-	const resolvedCwd = resolvePath(options.cwd);
-	const resolvedAgentDir = resolvePath(options.agentDir);
-
-	const contextFiles: Array<{ path: string; content: string }> = [];
-	const seenPaths = new Set<string>();
-
-	const globalContext = loadContextFileFromDir(resolvedAgentDir);
-	if (globalContext) {
-		contextFiles.push(globalContext);
-		seenPaths.add(globalContext.path);
+export function loadProjectContextFiles({ cwd, agentDir }: { cwd: string; agentDir: string }): ProjectText[] {
+	const root = resolvePath(cwd);
+	const personal = readInstruction(resolvePath(agentDir));
+	const files = personal ? [personal.file] : [];
+	const seen = new Set(personal ? [personal.key] : []);
+	// 先确认 worktree 实际选中的文件，再按祖先顺序去重。
+	const worktree = nestedWorktree(root);
+	const local = worktree && readInstruction(worktree.dir);
+	const shadowed = worktree && local && join(worktree.main, basename(local.file.path));
+	for (const dir of projectInstructionDirs(root)) {
+		const atWorktree = dir === worktree?.dir;
+		if (atWorktree && local && seen.has(local.key)) continue;
+		const entry = atWorktree ? local : readInstruction(dir, seen, shadowed);
+		if (!entry) continue;
+		seen.add(entry.key);
+		files.push(entry.file);
 	}
-
-	const ancestorContextFiles: Array<{ path: string; content: string }> = [];
-
-	const shadowedContextFile = findShadowedContextFile(resolvedCwd);
-	let currentDir = resolvedCwd;
-
-	while (true) {
-		const contextFile = loadContextFileFromDir(currentDir);
-
-		const isShadowed =
-			shadowedContextFile !== undefined &&
-			contextFile !== null &&
-			pathsEqual(join(canonicalizePath(currentDir), basename(contextFile.path)), shadowedContextFile);
-		if (contextFile && !isShadowed && !seenPaths.has(contextFile.path)) {
-			ancestorContextFiles.unshift(contextFile);
-			seenPaths.add(contextFile.path);
-		}
-
-		const parentDir = dirname(currentDir);
-		if (parentDir === currentDir) break;
-		currentDir = parentDir;
-	}
-
-	contextFiles.push(...ancestorContextFiles);
-
-	return contextFiles;
+	return files;
 }

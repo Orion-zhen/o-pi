@@ -8,7 +8,6 @@ import {
 	type Provider,
 	type RefreshModelsContext,
 } from "@earendil-works/pi-ai";
-import { PI_BASELINE_VERSION } from "../../platform/pi-version.ts";
 import { isRecord } from "../../platform/record.ts";
 
 const CATALOG_BASE_URL = "https://pi.dev";
@@ -85,7 +84,7 @@ function transientNetworkError(error: unknown): boolean {
 async function requestCatalog(providerId: string, signal: AbortSignal, validator?: string): Promise<Response> {
 	const url = new URL(`/api/models/providers/${encodeURIComponent(providerId)}`, CATALOG_BASE_URL);
 	url.searchParams.set("types", REMOTE_CATALOG_MODEL_TYPES.join(","));
-	const headers = { accept: "application/json", "User-Agent": formatUserAgent({ userAgent: "detailed", version: PI_BASELINE_VERSION }),
+	const headers = { accept: "application/json", "User-Agent": formatUserAgent(),
 		...(validator && { "if-none-match": validator }) };
 	for (let attempt = 0; ; attempt++) {
 		signal.throwIfAborted();

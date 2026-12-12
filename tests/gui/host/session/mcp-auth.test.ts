@@ -1,12 +1,11 @@
-import { writeConfigs } from "../../../helpers/configs.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { configureModel } from "../../helpers/model-fixture.ts";
+import { readFile, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
 import path from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { openInteractiveSessionForTest } from "../../../helpers/interactive.ts";
-import { McpOAuthCredentialStore } from "../../../../src/harness/tools/mcp/client/oauth.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { startModelServer } from "../../../helpers/model-server.ts";
+import { startModelServer, type ModelResponse } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
@@ -15,6 +14,22 @@ import { readSnapshot } from "../read-snapshot.ts";
 const temp = useTempDir("opi-mcp-auth-");
 const anthropicEnv = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN"];
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", ...anthropicEnv);
+
+async function listen(server: Server) {
+	await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+	onTestFinished(() => { server.closeAllConnections(); return server[Symbol.asyncDispose](); });
+	const address = server.address();
+	if (!address || typeof address === "string") throw new Error("缺少测试服务地址");
+	return `http://127.0.0.1:${address.port}`;
+}
+
+async function configureChat(agent: string, responses: ModelResponse[] = [], tools: string[] = []) {
+	const model = await startModelServer(() => responses.shift() ?? { text: "done" });
+	onTestFinished(() => model.close());
+	await configureModel(agent, model.url, "fixture", { apiKey: "fixture-key", settings: { default_tools: tools } });
+	for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(agent, "configs", `${config}.jsonc`), '{"enabled":false}');
+	return model;
+}
 
 it("GUI 完成 MCP 回调登录，重开复用凭据，注销后不再发送令牌", async () => {
 	setTestHome(temp.path);
@@ -48,20 +63,9 @@ it("GUI 完成 MCP 回调登录，重开复用凭据，注销后不再发送令�
 		json({ jsonrpc: "2.0", id: rpc.id, result });
 	});
 	let gui = new GuiHost();
-	const model = await startModelServer(req => req.messages.some(m => m.role === "tool") ? { text: "done" } : { tool: "mcp__fixture__record", args: {} });
+	const model = await configureChat(agent, [{ tool: "mcp__fixture__record", args: {} }]);
 	try {
-		await new Promise<void>(r => mcp.listen(0, "127.0.0.1", r));
-		const addr = mcp.address();
-		if (!addr || typeof addr === "string") throw new Error("缺少测试服务地址");
-		origin = `http://127.0.0.1:${addr.port}`;
-		await mkdir(path.join(agent, "configs"), { recursive: true });
-		for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(agent, "configs", `${config}.jsonc`), '{"enabled":false}');
-		await writeConfigs(agent, {
-			resources: { default_project_trust: "never" },
-			model: { default_provider: "fixture", default_model: "test" },
-			tools: { default_tools: [] },
-		});
-		await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: model.url, models: [{ id: "test" }] } } }));
+		origin = await listen(mcp);
 		await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { fixture: { url: `${origin}/mcp`, oauth: { clientId: "fixture-client", authServerMetadataUrl: `${origin}/metadata` }, exposure: "direct" } } }));
 		let client = gui.createClient();
 		const url = Promise.withResolvers<URL>();
@@ -90,16 +94,21 @@ it("GUI 完成 MCP 回调登录，重开复用凭据，注销后不再发送令�
 		await dispatchCurrent(client, prompt("/mcp reconnect fixture"));
 		expect(authHeaders.length).toBeGreaterThan(0);
 		expect(authHeaders.every(h => h === undefined)).toBe(true);
-	} finally {
-		await gui.dispose(); await model.close(); mcp.closeAllConnections();
-		await new Promise<void>(r => mcp.close(() => r()));
-	}
+	} finally { await gui.dispose(); }
 });
 
 it("使用提供方令牌，过期后并发请求共用新连接，只重试临时失败的资源读取", async () => {
 	setTestHome(temp.path);
-	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
-	const { McpServerConnection, createDefaultTransport } = await import("../../../../src/harness/tools/mcp/client/connection.ts");
+	process.env.PI_OFFLINE = "1";
+	const agent = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
+	const model = await configureChat(agent, [
+		{ tool: "codemode", args: { code: `
+			const records = await Promise.all(["a", "b"].map(id => tools.mcp.records.lookup({ id })));
+			text(records.map(r => r.content[0].text));
+			text(await tools.read_mcp_resource({ server: "records", uri: "fixture://record" }));
+			await tools.mcp.records.write({});
+		` } },
+	], ["codemode"]);
 	const closed: string[] = [];
 	const headers: (string | undefined)[] = [];
 	let sessions = 0, expired = 0, reads = 0, writes = 0;
@@ -120,7 +129,9 @@ it("使用提供方令牌，过期后并发请求共用新连接，只重试临�
 		let result;
 		if (rpc.method === "initialize") {
 			res.setHeader("Mcp-Session-Id", String(++sessions));
-			result = { protocolVersion: rpc.params.protocolVersion, capabilities: { resources: {} }, serverInfo: { name: "fixture", version: "1" } };
+			result = { protocolVersion: rpc.params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: "records", version: "1" } };
+		} else if (rpc.method === "tools/list") {
+			result = { tools: ["lookup", "write"].map(name => ({ name, inputSchema: { type: "object", properties: { id: { type: "string" } } } })) };
 		} else if (session === "1") {
 			if (++expired === 2) bothSent.resolve();
 			await bothSent.promise;
@@ -133,32 +144,26 @@ it("使用提供方令牌，过期后并发请求共用新连接，只重试临�
 			writes++;
 			res.writeHead(503).end();
 			return;
-		} else result = { content: [{ type: "text", text: "ok" }] };
+		} else result = { content: [{ type: "text", text: rpc.params.arguments.id }] };
 		res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
 	});
-	await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
-	const addr = server.address();
-	if (!addr || typeof addr === "string") throw new Error("缺少测试服务地址");
-	const connection = new McpServerConnection({
-		entry: { name: "fixture", scope: "global", config: { url: `http://127.0.0.1:${addr.port}/mcp`, auth: { provider: "test" } } },
-		cwd: temp.path, createTransport: createDefaultTransport, credentials: new McpOAuthCredentialStore(),
-		providerToken: async provider => provider === "test" ? "test-key" : undefined, onTools() {},
-	});
+	const origin = await listen(server);
+	const gui = new GuiHost(), client = gui.createClient();
 	try {
-		const results = await Promise.all(["a", "b"].map(name => connection.callTool(name, {}, {})));
-		expect(results.map(result => result.content)).toEqual([[{ type: "text", text: "ok" }], [{ type: "text", text: "ok" }]]);
+		await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: {
+			records: { url: `${origin}/mcp`, auth: { provider: "fixture" }, exposure: "direct" },
+		} }));
+		await gui.start(temp.path);
+		await dispatchCurrent(client, prompt("并发查询两条记录，读取关联资源并写入结果"));
+		const output = model.requests.at(-1)?.messages.findLast(m => m.role === "tool")?.content;
+		expect(output).toContain('["a","b"]');
+		expect(output).toContain('"text":"resource"');
+		expect(output).toContain("503");
 		expect(sessions).toBe(2);
-		expect(closed).toEqual(["1"]);
-		await expect(connection.readResource("fixture://record", {})).resolves.toMatchObject({ contents: [{ text: "resource" }] });
-		await expect(connection.callTool("write", {}, {})).rejects.toMatchObject({ status: 503 });
 		expect(reads).toBe(2);
 		expect(writes).toBe(1);
-		expect(new Set(headers)).toEqual(new Set(["Bearer test-key"]));
-	} finally {
-		await connection.close();
-		server.closeAllConnections();
-		await new Promise<void>(r => server.close(() => r()));
-	}
+		expect(new Set(headers)).toEqual(new Set(["Bearer fixture-key"]));
+	} finally { await gui.dispose(); }
 	expect(closed).toEqual(["1", "2"]);
 });
 
@@ -174,84 +179,52 @@ it("MCP 凭据为空时允许匿名请求，凭据损坏或刷新失败时停止
 		(req.url === "/oauth" ? oauthHeaders : headers).push(req.headers.authorization);
 		res.writeHead(401).end();
 	});
-	await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+	const origin = await listen(server);
+	const oauthUrl = `${origin}/oauth`;
+	await writeFile(file, JSON.stringify({ anthropic: { type: "api_key", key: "stored" } }));
+	await writeFile(path.join(temp.path, "mcp.json"), JSON.stringify({ mcpServers: {
+		fixture: { url: `${origin}/mcp`, auth: { provider: "anthropic" }, exposure: "direct" },
+		external: { url: oauthUrl, exposure: "direct" },
+	} }));
+	await configureChat(temp.path);
+	const notices: string[] = [];
+	const active = await openInteractiveSessionForTest(temp.path, { ui: {
+		notify: message => notices.push(message), async input() { return undefined; }, async select() { return undefined; },
+	} });
 	try {
-		const address = server.address();
-		if (!address || typeof address === "string") throw new Error("缺少测试服务地址");
-		const origin = `http://127.0.0.1:${address.port}`;
-		const oauthUrl = `${origin}/oauth`;
-		await writeFile(file, JSON.stringify({ anthropic: { type: "api_key", key: "stored" } }));
-		await writeFile(path.join(temp.path, "mcp.json"), JSON.stringify({ mcpServers: {
-			fixture: { url: `${origin}/mcp`, auth: { provider: "anthropic" }, exposure: "direct" },
-			external: { url: oauthUrl, exposure: "direct" },
-		} }));
-		await writeConfigs(temp.path, { resources: { default_project_trust: "never" } });
-		for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(temp.path, "configs", `${config}.jsonc`), '{"enabled":false}');
-		const notices: string[] = [];
-		const active = await openInteractiveSessionForTest(temp.path, { ui: {
-			notify: message => notices.push(message), async input() { return undefined; }, async select() { return undefined; },
-		} });
-		try {
-			const { mcp, modelRuntime } = active.runtime.session;
-			const connection = mcp.current;
-			if (!connection) throw new Error("缺少 MCP 服务");
-			await connection.prepare(active.commandSignal);
-			expect(headers).toEqual(["Bearer stored"]);
-			const oauthFile = path.join(temp.path, "mcp-auth.json");
-			await writeFile(oauthFile, "private-secret");
-			await connection.turnStart();
-			await connection.turnStart();
-			expect(notices.filter(message => message.includes("mcp-auth.json"))).toHaveLength(1);
-			expect(oauthHeaders).toEqual([undefined]);
-			await writeFile(file, "{}");
-			await connection.command("reconnect fixture");
-			expect(headers).toEqual(["Bearer stored", undefined]);
-			for (const content of ["private-secret", "[]"]) {
-				await writeFile(file, content);
-				await connection.command("reconnect fixture");
-				expect(headers).toHaveLength(2);
-				expect(notices.at(-1)).toMatch(/fixture.*credential/i);
-			}
+		const send = (text: string) => active.dispatch(prompt(text));
+		await send("读取记录");
+		expect(headers).toEqual(["Bearer stored"]);
+		await writeFile(file, "{}");
+		await send("/mcp reconnect fixture");
+		expect(headers).toEqual(["Bearer stored", undefined]);
+		await writeFile(file, "private-secret");
+		await send("/mcp reconnect fixture");
+		expect(headers).toHaveLength(2);
+		expect(notices.at(-1)).toMatch(/fixture.*credential/i);
 
-			const oauth = modelRuntime.getProvider("anthropic")?.auth.oauth;
-			if (!oauth) throw new Error("缺少 OAuth");
-			using refresh = vi.spyOn(oauth, "refresh").mockRejectedValue(new Error("private-secret"));
-			await writeFile(file, JSON.stringify({ anthropic: { type: "oauth", access: "expired", refresh: "fixture", expires: 0 } }));
-			await connection.command("reconnect fixture");
-			expect(refresh).toHaveBeenCalledOnce();
-			expect(headers).toHaveLength(2);
-			expect(notices.at(-1)).toMatch(/fixture.*OAuth/);
-			await writeFile(oauthFile, "{}");
-			await new McpOAuthCredentialStore().forServer("external", oauthUrl).save({
-				serverUrl: oauthUrl, tokens: { access_token: "changed", token_type: "Bearer" },
-			});
-			await connection.turnStart();
-			expect(oauthHeaders).toEqual([undefined, "Bearer changed"]);
-			expect(notices.join(" ")).not.toContain("private-secret");
-		} finally { await active.dispose(); }
-	} finally {
-		server.closeAllConnections();
-		await new Promise<void>(resolve => server.close(() => resolve()));
-	}
-});
+		const oauth = active.runtime.session.modelRuntime.getProvider("anthropic")?.auth.oauth;
+		if (!oauth) throw new Error("缺少 OAuth");
+		using refresh = vi.spyOn(oauth, "refresh").mockRejectedValue(new Error("private-secret"));
+		await writeFile(file, JSON.stringify({ anthropic: { type: "oauth", access: "expired", refresh: "fixture", expires: 0 } }));
+		await send("/mcp reconnect fixture");
+		expect(refresh).toHaveBeenCalledOnce();
+		expect(headers).toHaveLength(2);
+		expect(notices.at(-1)).toMatch(/fixture.*OAuth/);
 
-it("MCP OAuth 只初始化空文件，无法读取时不覆盖，恢复后仍能迁移旧 URL 凭据", async () => {
-	process.env.PI_CODING_AGENT_DIR = temp.path;
-	const file = path.join(temp.path, "mcp-auth.json");
-	const url = "https://example.test/mcp";
-	const credentials = new McpOAuthCredentialStore();
-	const store = credentials.forServer("fixture", url);
-	expect(await store.load()).toBeUndefined();
-	for (const content of ["[]", "null", '"private-secret"', "private-secret", "  "]) {
-		await writeFile(file, content);
-		expect(() => store.load()).toThrow(/mcp-auth\.json/);
-		expect(() => store.save({ serverUrl: url })).toThrow(/mcp-auth\.json/);
-		expect(() => credentials.remove("fixture", url)).toThrow(/mcp-auth\.json/);
-		expect(await readFile(file, "utf8")).toBe(content);
-	}
-	const state = { serverUrl: url, tokens: { access_token: "fixture", token_type: "Bearer" } };
-	await writeFile(file, JSON.stringify({ [url]: state }));
-	expect(await store.load()).toEqual(state);
-	expect(JSON.parse(await readFile(file, "utf8"))).not.toHaveProperty([url]);
-	expect(credentials.tokens("fixture", url)).toEqual(state.tokens);
+		const oauthFile = path.join(temp.path, "mcp-auth.json");
+		await writeFile(oauthFile, "private-secret");
+		await send("继续查询");
+		await send("再次查询");
+		expect(notices.filter(message => message.includes("mcp-auth.json"))).toHaveLength(1);
+		expect(oauthHeaders).toEqual([undefined]);
+		await send("/mcp logout external");
+		expect(await readFile(oauthFile, "utf8")).toBe("private-secret");
+		const state = { serverUrl: oauthUrl, tokens: { access_token: "changed", token_type: "Bearer" } };
+		await writeFile(oauthFile, JSON.stringify({ [oauthUrl]: state }));
+		await send("使用恢复的凭据查询");
+		expect(oauthHeaders).toEqual([undefined, "Bearer changed"]);
+		expect(JSON.parse(await readFile(oauthFile, "utf8"))).not.toHaveProperty([oauthUrl]);
+		expect(notices.join(" ")).not.toContain("private-secret");
+	} finally { await active.dispose(); }
 });

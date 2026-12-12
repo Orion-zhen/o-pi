@@ -520,18 +520,18 @@ describe("GUI 会话宿主", () => {
 		expect(feedback()).toEqual(["缓存未命中，800 token 重新计费", "分支摘要计费 810 token"]);
 	});
 
-	it("恢复保温基线后可仅按费用提示，压缩汇总两次请求并重置基线", async () => {
+	it("保温后按实际响应模型判断切换，按配置模型估价，压缩后重置基线", async () => {
 		const agent = path.join(temp.path, ".pi", "agent");
 		await writeConfigs(agent, { notices: { cache_misses: true, cache_warming: true, compaction_costs: true,
 			thresholds: { cache_miss_cost_usd: 0.005, display_cost_usd: 0.001 } } });
 		await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: {
 			"gui-fixture": { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
-				models: [{ id: "test", cost: { input: 5, cacheWrite: 5, cacheRead: 2, output: 5 } }] },
+				models: [{ id: "configured", cost: { input: 5, cacheWrite: 5, cacheRead: 2, output: 5 } }] },
 		} }));
 		const manager = SessionManager.create(cwd);
 		manager.appendMessage({ role: "user", content: "第一轮", timestamp: Date.now() });
 		const reply = assistant([{ type: "text", text: "已处理" }], "stop");
-		manager.appendMessage({ ...reply, provider: "gui-fixture" });
+		manager.appendMessage({ ...reply, provider: "gui-fixture", model: "configured", responseModel: "test" });
 		manager.appendUsage("cache_warm", "gui-fixture", "test", { ...reply.usage, input: 2000, totalTokens: 2001 });
 		const file = manager.getSessionFile();
 		await host.dispatch({ action: "openSession", path: file }, null);
@@ -540,12 +540,15 @@ describe("GUI 会话宿主", () => {
 		await dispatchCurrent(host, { action: "settings", ...readSnapshot(host).settings, keepRecentTokens: 1 });
 		firstTool = { text: "继续", usage: { prompt_tokens: 3000, completion_tokens: 1, total_tokens: 3001 } };
 		await dispatchCurrent(host, prompt("第二轮"));
-		expect(feedback()).toEqual(["缓存未命中，2,000 token 重新计费，预计多付 $0.006"]);
-		titleReply = vi.fn(() => ({ text: "压缩摘要", usage: { prompt_tokens: 390, completion_tokens: 10, total_tokens: 400 } }));
+		await dispatchCurrent(host, prompt("同一响应模型"));
+		titleReply = () => ({ text: "压缩摘要", usage: { prompt_tokens: 390, completion_tokens: 10, total_tokens: 400 } });
 		await dispatchCurrent(host, { action: "compact", instructions: "" });
-		expect(titleReply).toHaveBeenCalledTimes(2);
 		await dispatchCurrent(host, prompt("压缩后继续"));
-		expect(feedback().slice(1)).toEqual(["上下文压缩计费 800 token，约 $0.004"]);
+		expect(feedback()).toEqual([
+			"缓存未命中，2,000 token 重新计费，预计多付 $0.006",
+			"缓存未命中，3,000 token 重新计费，预计多付 $0.009",
+			"上下文压缩计费 800 token，约 $0.004",
+		]);
 	});
 
 	it.each([false, true])("后台保温保留适配器预算，普通聊天不发送上限，显式删除上限=%s", async drop => {

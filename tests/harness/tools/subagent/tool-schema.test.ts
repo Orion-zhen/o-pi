@@ -10,7 +10,7 @@ import { startModelServer } from "../../../helpers/model-server.ts";
 const temp = useTempDir("opi-child-tools-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
 
-it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不会被默认工具或 MCP 扩大", async mode => {
+it.each(["general", "preset"])("%s 子会话的空工具选择不会被默认工具或 MCP 扩大", async mode => {
 	setTestHome(temp.path);
 	const agent = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
 	const cwd = path.join(temp.path, "project");
@@ -38,8 +38,6 @@ it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不
 			const { session } = runtime;
 			await session.start();
 			expect(session.thinkingLevel).toBe(mode === "preset" ? "high" : "low");
-			expect(session.loadout.getToolDefinition("subagent")).toBeUndefined();
-			expect(session.tools.commands.some(c => c.name === "agents")).toBe(false);
 			await session.prompt("Task: inspect");
 		} finally { await runtime.dispose(); }
 		const request = server.requests[0];

@@ -3,7 +3,7 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer, type Server } from "node:http";
-import { McpServerConnection, McpOAuthCredentialStore } from "../../../../src/harness/tools/mcp/client/connection.ts";
+import { McpServerConnection, McpOAuthCredentialStore, McpServerLog } from "../../../../src/harness/tools/mcp/client/connection.ts";
 import { STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
 import { remoteMcp } from "../../../../src/harness/workspace/remote/client/mcp.ts";
 import { expect, it, onTestFinished } from "vitest";
@@ -155,7 +155,11 @@ async function withProjectConnection(config: { url: string } | { command: string
 		const mcp = remoteMcp(session, projectFile, () => true);
 		const entry = (await mcp.loadConfig({ cwd: root, isProjectTrusted: () => true })).servers.find(e => e.name === "fixture");
 		if (!entry) throw new Error("项目服务未加载");
-		const connection = new McpServerConnection({ entry, cwd: path.join(root, "host"), createTransport: mcp.createTransport, credentials: new McpOAuthCredentialStore(), onTools() {} });
+		const connection = new McpServerConnection({
+			entry, cwd: path.join(root, "host"), createTransport: mcp.createTransport,
+			credentials: new McpOAuthCredentialStore(), log: new McpServerLog(path.join(root, "mcp.log")),
+			async providerToken() { return undefined; }, onTools() {}, onChange() {},
+		});
 		try { await use(connection); } finally { await connection.close(); }
 	} finally { await session.dispose(); }
 }

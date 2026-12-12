@@ -50,7 +50,9 @@ A call that fails, is blocked, or gets invalid arguments rejects with an `Error`
 
 ## Find tools
 
-The `codemode` tool's description stays the same. While the tool is active, the `codemode` section of the system prompt names the tools scripts can call and lists their namespaces (for example one MCP server) one line each. Tools with `deferred` exposure, which includes MCP tools with the default `codemode` exposure, are not named, but their namespaces are listed; MCP servers that have not connected yet are listed in the `mcp_servers` section. opi updates the section when a prompt starts and appends it to the conversation when it changed. Declarations are listed only within `codemode.inline_budget` in [settings](README.md#工具发现) (estimated tokens, default 0), except for the tools `only` mode hides from the model.
+The `codemode` section lists callable tools and namespaces. Deferred MCP tools appear under their server's namespace. opi updates the section when a prompt starts. The [inline budget](README.md#工具发现) limits declarations except for tools hidden by `only` mode.
+
+A call or lookup naming a connecting server (`tools.mcp.docs.search(...)` or `api("docs")`) waits up to 60 seconds for its tools, subject to the script timeout. Cross-namespace searches return immediately and list the servers still connecting.
 
 Scripts look up APIs with `await api(...)`, which answers in compact TypeScript. Each argument is one of:
 

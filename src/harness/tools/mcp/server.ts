@@ -3,13 +3,17 @@ import type { McpServerEntry, McpExposure } from "./types.ts";
 import type { McpServerConnection } from "./client/connection.ts";
 import { getMcpToolExposure } from "./validate.ts";
 
-export interface McpServer { entry: McpServerEntry; connection?: McpServerConnection; ready?: Promise<void> }
+export interface McpServer {
+	entry: McpServerEntry;
+	exposures: Set<McpExposure>;
+	connection?: McpServerConnection;
+	ready?: Promise<void>;
+	startupError?: string;
+}
+export type StartedServer = McpServer & { connection: McpServerConnection };
+
 export function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
-}
-
-export function firstLine(text: string): string {
-	return text.split("\n", 1)[0] ?? "";
 }
 
 export function isEnabled(server: Pick<McpServer, "entry">): boolean {
@@ -27,15 +31,15 @@ export function configuredExposures(entry: McpServerEntry): Set<McpExposure> {
 export function isDemoted(entry: McpServerEntry, tool: McpTool): boolean {
 	return getMcpToolExposure(entry.config, tool.name) === "direct" && !isMcpInputSchemaDeclarable(tool.inputSchema);
 }
-export function describeState(server: McpServer, withError = true): string {
-	if (!isEnabled(server)) return "disabled";
+export function describeState(server: McpServer): string {
 	const connection = server.connection;
-	if (!connection) return "starting";
-	switch (connection.state) {
+	if (!connection) return server.startupError ?? "starting";
+	const { status } = connection;
+	switch (status.state) {
 		case "needs-auth":
 			return "needs sign-in";
 		case "failed":
-			return withError ? `failed: ${firstLine(connection.error ?? "unknown error")}` : "failed";
+			return `failed: ${status.error.split("\n", 1)[0]}`;
 		case "connected": {
 			const { tools, hasResources } = connection;
 			return `connected · ${tools.length} tool${tools.length === 1 ? "" : "s"}${hasResources ? " · resources" : ""}`;
@@ -43,8 +47,23 @@ export function describeState(server: McpServer, withError = true): string {
 		case "connecting":
 			return "connecting…";
 		default:
-			return connection.state;
+			return status.state;
 	}
+}
+
+export function reconnect(server: StartedServer) {
+	const attempt = server.connection.reconnect();
+	server.ready = attempt.catch(() => {});
+	return attempt;
+}
+
+export async function waitForNamespace(server: McpServer, cancel: AbortSignal, lifetime: AbortSignal) {
+	const timeout = AbortSignal.timeout(60_000);
+	await waitForServers([server], AbortSignal.any([cancel, lifetime, timeout]));
+	cancel.throwIfAborted();
+	lifetime.throwIfAborted();
+	if (timeout.aborted) throw new Error(`MCP server "${server.entry.name}" is still connecting after 60s`);
+	if (server.connection?.state !== "connected") throw new Error(`MCP server "${server.entry.name}": ${describeState(server)}`);
 }
 
 export async function waitForServers(servers: McpServer[], signal: AbortSignal) {

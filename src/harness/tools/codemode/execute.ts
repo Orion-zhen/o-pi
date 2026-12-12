@@ -9,9 +9,10 @@ import {
 	parseCodemodeSource,
 	renderToolSample,
 } from "@earendil-works/pi-codemode";
-import { DISCOVERY_GLOBALS, type DiscoveryCatalog, type DiscoveryNamespace, discover } from "@earendil-works/pi-codemode/discovery";
+import type { CallTarget } from "../nested-calls.ts";
+import { scriptDirectory } from "./discovery.ts";
 import { getCodemodeWorkerSpecifier, getQuickJSWasmPath } from "./resources.ts";
-import type { ScriptTool, ScriptContext } from "./tool.ts";
+import type { ScriptContext } from "./tool.ts";
 import type { SessionEntry } from "../../session/history/types.ts";
 import { truncateText } from "../../platform/text/truncate.ts";
 import { combineUsage } from "../../models/requests/usage.ts";
@@ -86,7 +87,7 @@ function isStoreEntryData(data: unknown): data is CodemodeStoreWrites {
 	);
 }
 
-export function readCodemodeStore(branch: readonly SessionEntry[]): Record<string, unknown> {
+function readCodemodeStore(branch: readonly SessionEntry[]): Record<string, unknown> {
 	const store = new Map<string, unknown>();
 	for (const entry of branch) {
 		if (entry.type !== "custom" || entry.customType !== CODEMODE_STORE_ENTRY_TYPE || !isStoreEntryData(entry.data)) {
@@ -98,13 +99,10 @@ export function readCodemodeStore(branch: readonly SessionEntry[]): Record<strin
 	return Object.fromEntries(store);
 }
 
-
-
-function toScriptValue(tool: ScriptTool, outcome: AgentToolCallOutcome): unknown {
-	const { result } = outcome;
-	if (tool.outputSchema && result.structuredContent !== undefined) return result.structuredContent;
+function toScriptValue({ toolCall, result, isError }: AgentToolCallOutcome): unknown {
+	if (result.structuredContent !== undefined) return result.structuredContent;
 	const text = contentText(result.content);
-	if (outcome.isError) throw new Error(text || `Tool "${tool.name}" failed`);
+	if (isError) throw new Error(text || `Tool "${toolCall.name}" failed`);
 	return text;
 }
 
@@ -134,32 +132,32 @@ export async function executeCodemode(
 
 	publish();
 
-	const sandboxTools: CodemodeTool[] = ctx.tools.map((tool) => ({
-		name: tool.name,
-		description: renderToolSample(toCodemodeDeclaration(tool, ctx.getToolDefinition(tool.name)?.promptGuidelines)),
-		execute: async (args, { signal: callSignal }) => {
-			const record: CodemodeNestedCall = {
-				id: `${toolCallId}/?`,
-				name: tool.name,
-				args: args === undefined ? "" : truncateText(JSON.stringify(args), ARGS_PREVIEW_CHARS),
-				status: "running",
-			};
-			calls.push(record);
-			publish();
-			const callStartedAt = performance.now();
+	async function execute(target: CallTarget, args: unknown, callSignal: AbortSignal) {
+		const record: CodemodeNestedCall = {
+			id: `${toolCallId}/?`, name: target.name,
+			args: args === undefined ? "" : truncateText(JSON.stringify(args), ARGS_PREVIEW_CHARS),
+			status: "running",
+		};
+		calls.push(record);
+		publish();
+		const callStartedAt = performance.now();
+		const outcome = await ctx.executeTool(target, args, callSignal);
+		record.id = outcome.toolCall.id;
+		record.name = outcome.toolCall.name;
+		record.durationMs = performance.now() - callStartedAt;
+		if (outcome.isError) {
+			record.status = callSignal.aborted ? "cancelled" : "error";
+			record.error = truncateText(contentText(outcome.result.content) || `Tool "${record.name}" failed`, ERROR_PREVIEW_CHARS);
+		} else record.status = "ok";
+		publish();
+		return toScriptValue(outcome);
+	}
 
-			const outcome = await ctx.executeTool(tool.name, args, callSignal);
-			record.id = outcome.toolCall.id;
-			record.durationMs = performance.now() - callStartedAt;
-			if (outcome.isError) {
-				record.status = callSignal.aborted ? "cancelled" : "error";
-				record.error = truncateText(contentText(outcome.result.content) || `Tool "${tool.name}" failed`, ERROR_PREVIEW_CHARS);
-			} else {
-				record.status = "ok";
-			}
-			publish();
-			return toScriptValue(tool, outcome);
-		},
+	const { tools, pendingNamespaces, resolvePending, globals } = scriptDirectory(ctx);
+	const sandboxTools: CodemodeTool[] = tools.map(tool => ({
+		name: tool.name,
+		description: renderToolSample(toCodemodeDeclaration(tool)),
+		execute: (args, { signal }) => execute(tool, args, signal),
 	}));
 
 	const deadline = sourceOptions.timeoutMs ?? Number.POSITIVE_INFINITY;
@@ -194,7 +192,7 @@ export async function executeCodemode(
 		sandbox = new CodemodeSandbox({
 			tools: sandboxTools,
 			globals: [
-				...createDiscoveryGlobals(ctx),
+				...globals,
 				...createModelGlobals(ctx.modelRegistry, toolCallId, ctx.sessionManager.getSessionId(), calls, publish, addModelUsage, addGeneratedImages),
 			],
 			timeoutMs: Math.max(1, Math.round(deadline - waitedMs)),
@@ -210,7 +208,10 @@ export async function executeCodemode(
 			},
 		});
 		const store = readCodemodeStore(ctx.sessionManager.getBranch());
-		result = await sandbox.execute(code, { ...(signal && { signal }), store });
+		result = await sandbox.execute(code, {
+			...(signal && { signal }), store, pendingNamespaces,
+			executePending: (name, args, { signal }) => execute({ name, resolve: () => resolvePending(name, signal) }, args, signal),
+		});
 	} finally {
 		await sandbox?.close();
 		if (reserved) {
@@ -258,25 +259,4 @@ export async function executeCodemode(
 		...(modelUsage ? { usage: modelUsage } : {}),
 		...(result.ok ? {} : { isError: true }),
 	};
-}
-
-function createDiscoveryGlobals(ctx: ScriptContext): CodemodeTool[] {
-	let catalog: DiscoveryCatalog | undefined;
-	const buildCatalog = (): DiscoveryCatalog => {
-		const namespaces = new Map<string, DiscoveryNamespace>();
-		const catalogTools = ctx.tools.map((tool) => {
-			const { namespace, promptGuidelines } = ctx.getToolDefinition(tool.name) ?? {};
-			if (namespace && !namespaces.has(namespace.name)) namespaces.set(namespace.name, namespace);
-			return { ...toCodemodeDeclaration(tool, promptGuidelines), ...(namespace && { namespace: namespace.name }) };
-		});
-		return { tools: catalogTools, namespaces: [...namespaces.values()] };
-	};
-	return DISCOVERY_GLOBALS.map((name) => ({
-		name,
-		spread: true,
-		execute: (args) => {
-			catalog ??= buildCatalog();
-			return discover(catalog, name, args as unknown[]);
-		},
-	}));
 }

@@ -1,6 +1,6 @@
-import type { DirectoryTool } from "../discovery/directory.ts";
+import type { ToolInfo } from "../discovery/directory.ts";
 
-export type ToolSelectionItem = Pick<DirectoryTool, "name" | "description" | "exposure"> & (
+export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposure"> & (
 	| { available: true; enabled: boolean }
 	| { available: false; enabled: false }
 );

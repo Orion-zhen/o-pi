@@ -6,6 +6,7 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import { contentText, type JsonObject, type NestedToolCallRecord, type NestedToolCalls, type ToolResultMessage, type Usage } from "@earendil-works/pi-ai";
 import { combineUsage } from "../models/requests/usage.ts";
+import type { ToolInfo } from "./discovery/directory.ts";
 
 const NESTED_CALL_LIMITS = {
 	maxCalls: 256,
@@ -60,6 +61,8 @@ class NestedCallRecorder {
 	}
 }
 
+export type CallTarget = ToolInfo | { name: string; resolve(): Promise<string> };
+
 export type NestedToolExecutionEvent = Extract<AgentEvent, {
 	type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end";
 }> & { parentToolCallId: string };
@@ -72,7 +75,8 @@ interface NestedToolCallHost {
 		signal: AbortSignal,
 		onUpdate: NonNullable<RunToolCallOptions["onUpdate"]>,
 	): Promise<AgentToolCallOutcome>;
-	emit(event: NestedToolExecutionEvent): Promise<void>;
+	observe(event: NestedToolExecutionEvent): Promise<void>;
+	emit(event: NestedToolExecutionEvent): void;
 }
 
 export class NestedToolCallRunner {
@@ -82,15 +86,20 @@ export class NestedToolCallRunner {
 
 	constructor(private readonly host: NestedToolCallHost) {}
 
-	async execute(parentToolCallId: string, name: string, args: unknown, signal: AbortSignal): Promise<AgentToolCallOutcome> {
-		const call = this.run(parentToolCallId, name, args, signal);
+	async execute(parentToolCallId: string, target: CallTarget, args: unknown, signal: AbortSignal): Promise<AgentToolCallOutcome> {
+		const call = this.run(parentToolCallId, target, args, signal);
 		this.pending.add(call);
 		try { return await call; } finally { this.pending.delete(call); }
 	}
 
 	async settle() { await Promise.allSettled(this.pending); }
 
-	private async run(parentToolCallId: string, name: string, args: unknown, signal: AbortSignal) {
+	private async publish(event: NestedToolExecutionEvent) {
+		await this.host.observe(event);
+		this.host.emit(event);
+	}
+
+	private async run(parentToolCallId: string, target: CallTarget, args: unknown, signal: AbortSignal) {
 		let script = this.scripts.get(parentToolCallId);
 		if (!script) {
 			script = new NestedCallRecorder();
@@ -99,25 +108,38 @@ export class NestedToolCallRunner {
 		const toolCall: AgentToolCall = {
 			type: "toolCall",
 			id: `${parentToolCallId}/${script.nextId++}`,
-			name,
+			name: target.name,
 			arguments: (args ?? {}) as AgentToolCall["arguments"],
 		};
 		const record = script.start(toolCall);
 		const startedAt = performance.now();
-		const identity = { toolCallId: toolCall.id, toolName: name, parentToolCallId };
-		await this.host.emit({ type: "tool_execution_start", ...identity, args: toolCall.arguments });
+		const identity = { toolCallId: toolCall.id, parentToolCallId };
+		const start = { type: "tool_execution_start" as const, ...identity, toolName: toolCall.name, args: toolCall.arguments };
+		const finish = async (outcome: AgentToolCallOutcome) => {
+			script.finish(record, startedAt, outcome);
+			await this.publish({
+				type: "tool_execution_end", ...identity, toolName: toolCall.name, result: outcome.result, isError: outcome.isError,
+				...(outcome.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
+			});
+			return outcome;
+		};
 
-		// 脚本之间共享串行工具队列，普通工具可并发执行。
+		if ("resolve" in target) {
+			// 界面先展示等待，遥测的起止事件必须使用同一工具名。
+			this.host.emit(start);
+			try { toolCall.name = await target.resolve(); }
+			catch (error) {
+				await this.host.observe(start);
+				const text = error instanceof Error ? error.message : String(error);
+				return finish({ toolCall, isError: true, result: { content: [{ type: "text", text }], details: {} } });
+			}
+			if (record) record.name = toolCall.name;
+			await this.host.observe({ ...start, toolName: toolCall.name });
+		} else await this.publish(start);
+
 		const run = () => this.host.runToolCall(toolCall, parentToolCallId, signal, partialResult =>
-			this.host.emit({ type: "tool_execution_update", ...identity, args: toolCall.arguments, partialResult }));
-		const outcome = await (this.host.isSequential(name) ? this.enqueue(run) : run());
-		script.finish(record, startedAt, outcome);
-		await this.host.emit({
-			type: "tool_execution_end", ...identity,
-			result: outcome.result, isError: outcome.isError,
-			...(outcome.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
-		});
-		return outcome;
+			this.publish({ type: "tool_execution_update", ...identity, toolName: toolCall.name, args: toolCall.arguments, partialResult }));
+		return finish(await (this.host.isSequential(toolCall.name) ? this.enqueue(run) : run()));
 	}
 
 	private enqueue(run: () => Promise<AgentToolCallOutcome>) {
