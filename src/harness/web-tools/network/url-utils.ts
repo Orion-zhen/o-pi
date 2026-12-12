@@ -31,24 +31,6 @@ export function redactUrl(value: URL) {
 	return { displayUrl: url.href, redacted };
 }
 
-export function compactUrl(value: unknown, maxLength = 80): string {
-	if (typeof value !== "string" || value.length === 0) return "...";
-	let url: URL;
-	try {
-		url = new URL(value);
-	} catch {
-		return truncateMiddle(value, maxLength);
-	}
-	const query = url.search ? "?..." : "";
-	const text = `${url.host}${url.pathname === "/" ? "" : url.pathname}${query}`;
-	return truncateMiddle(text, maxLength);
-}
-
-export function shortUrlForCall(args: unknown): string {
-	if (!isRecord(args) || typeof args["url"] !== "string") return "...";
-	return compactUrl(args["url"], 80);
-}
-
 export function escapeXml(value: string): string {
 	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -91,16 +73,4 @@ export function matchesDomainRule(hostname: string, rules: readonly string[]): b
 		}
 		return host === normalized;
 	});
-}
-
-export function truncateMiddle(value: string, maxLength: number): string {
-	if (value.length <= maxLength) return value;
-	if (maxLength <= 3) return value.slice(0, maxLength);
-	const head = Math.ceil((maxLength - 3) / 2);
-	const tail = Math.floor((maxLength - 3) / 2);
-	return `${value.slice(0, head)}...${value.slice(value.length - tail)}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

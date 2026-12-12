@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
-import { startModelServer } from "../../../cli/model-server.ts";
+import { startModelServer } from "../../../helpers/model-server.ts";
 import { expectedBranchRequests, expectedBranchPrompt } from "../../../fixtures/pi-migration/requests.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { dispatchCurrent } from "../current-session.ts";

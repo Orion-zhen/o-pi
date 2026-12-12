@@ -4,7 +4,7 @@ import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "../../../src/harness/auto-title/config.ts";
-import { startModelServer, type ModelRequest, type ModelResponse } from "../../cli/model-server.ts";
+import { startModelServer, type ModelRequest, type ModelResponse } from "../../helpers/model-server.ts";
 import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 

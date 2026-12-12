@@ -41,14 +41,14 @@ export class WorkspaceResources {
 		}
 	}
 
-	load(cwd: string, agentDir: string, settings: WorkspaceSettings, local: boolean, groups: readonly Group[] = ["skills", "prompts"]) {
+	load(cwd: string, agentDir: string, settings: WorkspaceSettings, local: boolean) {
 		this.skills.clear(); this.prompts.clear(); this.diagnostics.length = 0;
 		this.seen.skills.clear(); this.seen.prompts.clear();
 		const personal = join(homedir(), ".agents");
 		const scopes: { scope: "user" | "project"; baseDir: string; config: ReturnType<WorkspaceSettings["getSettings"]> }[] = [];
 		if (local && settings.isProjectTrusted()) scopes.push({ scope: "project", baseDir: join(cwd, ".pi"), config: settings.getProjectSettings() });
 		scopes.push({ scope: "user", baseDir: agentDir, config: settings.getGlobalSettings() });
-		for (const group of groups) {
+		for (const group of ["skills", "prompts"] as const) {
 			const candidates = new Map<string, { enabled: boolean; info: SourceInfo; rank: number }>();
 			const collect = (paths: { path: string; enabled: boolean }[], meta: Omit<SourceInfo, "path">, rank: number) => {
 				for (const { path, enabled } of paths) if (!candidates.has(path)) candidates.set(path, { enabled, info: { path, ...meta }, rank });

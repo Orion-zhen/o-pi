@@ -48,7 +48,6 @@ export const CONFIG_DEFINITIONS = {
 	lsp: moduleConfig("lsp", true),
 	subagent: moduleConfig("subagent"),
 	gui: moduleConfig("gui"),
-	tui: moduleConfig("tui"),
 	webTools: moduleConfig("web-tools"),
 };
 

@@ -5,7 +5,7 @@ import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { writeMcpFixture } from "../../gui/helpers/mcp-fixture.ts";
-import { startModelServer } from "../../cli/model-server.ts";
+import { startModelServer } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-tools-session-");
@@ -42,9 +42,15 @@ afterEach(async () => {
 	await server.close();
 });
 
-async function start({ file, tools }: { file?: string; tools?: string[] } = {}) {
+async function excludeSearch() {
+	const file = path.join(agentDir, "settings.json");
+	const settings = JSON.parse(await readFile(file, "utf8"));
+	await writeFile(file, JSON.stringify({ ...settings, defaultTools: ["read", "-tool_search"] }));
+}
+
+async function start(file?: string) {
 	await runtime?.dispose();
-	runtime = await openTestSession(file ? SessionManager.open(file) : SessionManager.create(cwd), tools ? ["--tools", tools.join(",")] : []);
+	runtime = await openTestSession(file ? SessionManager.open(file) : SessionManager.create(cwd));
 	return { session: runtime.session, controller: runtime.session.selection };
 }
 
@@ -96,27 +102,15 @@ describe("工具选择与分支状态", () => {
 		const file = host.session.sessionFile;
 		if (!file) throw new Error("缺少会话文件");
 		await writeMcpFixture(cwd, { scriptOnly: true });
-		host = await start({ file });
+		host = await start(file);
 		await expect.poll(() => host.controller.snapshot().tools.find(tool => tool.name === name)).toMatchObject({ exposure: "codemode" });
 		await host.session.prompt("使用恢复的工具选择");
 		expect(requestedTools()).not.toContain(name);
 	});
 
-	it("CLI 显式指定工具时替换配置中的默认工具", async () => {
-		const { session } = await start({ tools: ["bash"] });
-		await session.prompt("使用显式工具选择");
-		expect(requestedTools()).toEqual(["bash"]);
-	});
-
-	it.each(["settings", "CLI"])("%s 排除搜索后，重载保留排除项和会话选择", async (source) => {
-		const file = path.join(agentDir, "settings.json");
-		const settings = JSON.parse(await readFile(file, "utf8"));
-		const defaults = source === "CLI" ? ["read", "tool_search"] : ["read", "-tool_search"];
-		await writeFile(file, JSON.stringify({ ...settings, defaultTools: defaults }));
-		const { session, controller } = await start({
-			...(source === "CLI" && { tools: ["-tool_search"] }),
-
-		});
+	it("配置排除搜索后，重载保留排除项和会话选择", async () => {
+		await excludeSearch();
+		const { session, controller } = await start();
 		controller.set("write", true);
 		await session.prompt("使用显式排除");
 		expect(requestedTools()).toEqual(["read", "write"]);
@@ -134,13 +128,14 @@ describe("工具选择与分支状态", () => {
 	});
 
 	it("恢复空工具分支时不启用未选工具，但允许手动选择", async () => {
-		let host = await start({ tools: ["-tool_search"] });
+		await excludeSearch();
+		let host = await start();
 		for (const name of selected(host.controller)) host.controller.set(name, false);
 		await host.session.prompt("不用工具");
 		expect(requestedTools()).toEqual([]);
 		const file = host.session.sessionFile;
 		if (!file) throw new Error("缺少会话文件");
-		host = await start({ file, tools: ["-tool_search"] });
+		host = await start(file);
 		await host.session.prompt("继续不用工具");
 		expect(requestedTools()).toEqual([]);
 		host.controller.set("grep", true);
@@ -162,7 +157,7 @@ describe("工具选择与分支状态", () => {
 		host = await start();
 		await host.session.prompt("使用全局默认值");
 		expect(requestedTools()).toEqual(["codemode"]);
-		host = await start({ file });
+		host = await start(file);
 		await host.session.prompt("继续旧会话");
 		expect(requestedTools()).toEqual(["read", "write"]);
 		expect(host.session.messages.filter(message => message.role === "system")).toEqual(systems);
@@ -193,7 +188,7 @@ describe("工具选择与分支状态", () => {
 		const file = host.session.sessionFile;
 		if (!leaf || !file) throw new Error("缺少分支或会话文件");
 		host.controller.set("codemode", false);
-		host = await start({ file });
+		host = await start(file);
 		await host.session.prompt("恢复脚本分支");
 		expect(requestedTools()).toEqual(["codemode"]);
 		host.controller.set("codemode", false);

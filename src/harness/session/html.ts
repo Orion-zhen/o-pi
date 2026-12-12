@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentState } from "@earendil-works/pi-agent-core";
-import { colorToHex, colorToRgb, indexedColor, parseColor } from "@earendil-works/pi-tui";
+import type { Tool } from "@earendil-works/pi-ai";
+import { colorToHex, colorToRgb, indexedColor, parseColor } from "@earendil-works/pi-tui/dist/colors.js";
 import { installationRoot } from "../runtime/paths.ts";
 import type { SessionManager } from "./manager.ts";
 import { getAgentDir } from "./paths.ts";
@@ -44,7 +44,7 @@ function themeCss(directory: string, name: string) {
 }
 
 /** HTML 内嵌整棵会话树和当前叶。浏览其他分支无需连接工作区或重新执行工具。 */
-export function exportHtml(manager: SessionManager, state: AgentState, themeName: string | undefined, label: (name: string) => string | undefined) {
+export function exportHtml(manager: SessionManager, state: { systemPrompt: string; tools: readonly Tool[] }, themeName: string | undefined, label?: (name: string) => string | undefined) {
 	const file = manager.getSessionFile();
 	if (!file || !existsSync(file)) throw new Error("Nothing to export yet - start a conversation first");
 	const directory = join(installationRoot(), "assets/export-html");
@@ -62,7 +62,7 @@ export function exportHtml(manager: SessionManager, state: AgentState, themeName
 		if (entry.type !== "message" || entry.message.role !== "assistant") continue;
 		for (const block of entry.message.content) {
 			if (block.type !== "toolCall" || !block.name.startsWith("mcp__")) continue;
-			toolLabels[block.name] = label(block.name) ?? block.name.slice(5).replace("__", "/");
+			toolLabels[block.name] = label?.(block.name) ?? block.name.slice(5).replace("__", "/");
 		}
 	}
 	const data = { header: manager.getHeader(), entries, leafId: manager.getLeafId(), systemPrompt: state.systemPrompt,

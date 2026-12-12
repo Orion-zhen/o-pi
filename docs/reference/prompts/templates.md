@@ -13,7 +13,7 @@
 
 项目来源在受信任后加载。补充发现到最近 Git 根目录为止，非 Git 目录查到文件系统根。每个目录只扫描直属 Markdown 文件，项目符号链接需仍位于对应模板目录内。
 
-Pi 还接受 settings 的 `prompts` 和 `--prompt-template <path>`。同名模板保留最先加载者并报告冲突。
+还可在设置的 `prompts` 中指定模板路径。同名模板保留最先加载者并报告冲突。
 
 ## 格式
 
@@ -45,4 +45,4 @@ argument-hint: "<范围> [关注点]"
 /review src "并发安全"
 ```
 
-GUI 会话用 `src/harness/project-resources/catalog.ts` 建立 Markdown 目录，用 `src/harness/prompt-resources/template.ts` 解析并展开模板。TUI 仍由 Pi 解析模板，通过 `src/harness/extensions/agents-prompts.ts` 补充 `.agents/prompts` 路径。
+GUI 会话用 `src/harness/project-resources/catalog.ts` 建立 Markdown 目录，用 `src/harness/prompt-resources/template.ts` 解析并展开模板。

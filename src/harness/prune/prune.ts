@@ -30,7 +30,7 @@ function* pruneHistory(entries: readonly SessionEntry[]): Generator<PruneEntry, 
 	}
 }
 
-export function latestPruneEntry(entries: readonly SessionEntry[]) {
+function latestPruneEntry(entries: readonly SessionEntry[]) {
 	return pruneHistory(entries).next().value;
 }
 

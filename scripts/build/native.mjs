@@ -8,9 +8,8 @@ import { hostPlatform } from "./platform.mjs";
 const require = createRequire(import.meta.url);
 const install = promisify(execFile);
 
-export async function prepareNativeModules(platform, directory, worker) {
+export async function prepareNativeModules(platform, directory) {
 	const bindings = [["canvas", "@napi-rs/canvas"]];
-	if (!worker) bindings.push(["resvg", "@resvg/resvg-js"]);
 	let resolve = require.resolve;
 	if (platform.name !== hostPlatform().name) {
 		const dependencies = {};

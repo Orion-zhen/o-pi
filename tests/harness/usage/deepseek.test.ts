@@ -15,24 +15,22 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 it("/usage 保留余额的币种和精度，refresh 和缓存到期后重新查询", async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(balance(true)).mockImplementation(async () => balance(false));
-	const notify = vi.fn<(message: string, type?: string) => void>();
-	const ctx = { ...context, mode: "gui", ui: { notify } };
-	const usage = usageCommand();
+	const show = vi.fn();
+	const ctx = { ...context, ui: { notify() {} } };
+	const usage = usageCommand(show);
 	await usage("", ctx);
-	const first = notify.mock.calls[0]?.[0];
-	expect(first).toContain("Available balance: CNY 12.3456");
-	expect(first).toContain("Available balance: USD 0.0000");
+	const first = show.mock.calls[0]?.[0];
+	expect(first).toMatchObject({ providers: [{ isAvailable: true, balances: [{ currency: "CNY", total: "12.3456" }, { currency: "USD", total: "0.0000" }] }] });
 	vi.advanceTimersByTime(59_000);
 	await usage("", ctx);
-	expect(notify).toHaveBeenLastCalledWith(first, "info");
+	expect(show).toHaveBeenLastCalledWith(first);
 	expect(fetch).toHaveBeenCalledExactlyOnceWith("https://api.deepseek.com/user/balance", expect.objectContaining({
 		headers: expect.objectContaining({ Authorization: "Bearer balance-key" }),
 	}));
 
 	await Promise.all([usage("refresh", ctx), usage("refresh", ctx)]);
 	expect(fetch).toHaveBeenCalledTimes(2);
-	expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Available balance: CNY -0.0001"), "info");
-	expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Insufficient balance for API calls."), "info");
+	expect(show.mock.lastCall?.[0]).toMatchObject({ providers: [{ isAvailable: false, balances: [{ currency: "CNY", total: "-0.0001" }, { currency: "USD" }] }] });
 	vi.advanceTimersByTime(60_000);
 	await usage("", ctx);
 	expect(fetch).toHaveBeenCalledTimes(3);

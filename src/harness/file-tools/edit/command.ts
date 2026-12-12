@@ -2,7 +2,7 @@ import type { FileToolLimits } from "../limits.ts";
 import type { ContentVersion, TextContent } from "../../filesystem/contracts/content.ts";
 import type { MutationSnapshot } from "../../filesystem/contracts/mutation.ts";
 import { decodeText } from "../../filesystem/services/text.ts";
-import type { FileRef, TargetRef } from "../../filesystem/contracts/path.ts";
+import type { TargetRef } from "../../filesystem/contracts/path.ts";
 import { FileSystemError } from "../../filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../filesystem/contracts/workspace.ts";
 import type { LspMutationBaseline as DiagnosticSnapshot, MutationLineRange } from "../../lsp/types.ts";
@@ -40,13 +40,10 @@ interface EditObservationStore {
 	get(target: TargetRef): ContentVersion | undefined;
 }
 
-interface EditCommandContext extends EditPreviewContext {
+interface EditCommandContext {
 	readonly observation: EditObservationStore;
 	readonly diagnostics?: MutationDiagnosticsSource;
 	readonly onPrepared: (preview: EditPreviewSuccess) => void;
-}
-
-interface EditPreviewContext {
 	readonly filesystem: WorkspaceFileSystem;
 	readonly limits: Readonly<Pick<FileToolLimits, "edit_max_file_bytes">>;
 }
@@ -100,22 +97,11 @@ export async function editFile(params: EditParams, context: EditCommandContext):
 	return result;
 }
 
-/** Builds a read-only preview without creating an observation. */
-export async function previewEdit(params: EditParams, context: EditPreviewContext): Promise<ToolOutcome<EditPreviewSuccess>> {
-	const file = await resolveEditFile(params.path, context.filesystem);
-	if (isFailed(file)) return file;
-	const decoded = await context.filesystem.content.readText(file, { maxBytes: context.limits.edit_max_file_bytes });
-	if (!decoded.ok) return mapFsError(decoded.error, { notFound: "file" });
-	const prepared = prepareEdit(decoded.value, file.displayPath, params.edits, context);
-	return isFailed(prepared) ? prepared : prepared.preview;
-}
-
-/** 预览与提交共用替换、字节上限及 diff 准备；只在提交时编码输出。 */
 function prepareEdit(
 	file: TextContent,
 	path: string,
 	edits: readonly EditReplacement[],
-	context: EditPreviewContext,
+	context: EditCommandContext,
 ): ToolOutcome<EditedContent> {
 	const updated = applyReplacements(file.text, edits, path);
 	if (isFailed(updated)) return updated;
@@ -146,17 +132,6 @@ async function resolveEditMutationTarget(
 		return fail("NOT_A_FILE", "Path is not a regular file.", { path: target.value.displayPath });
 	}
 	return target.value;
-}
-
-async function resolveEditFile(
-	path: string,
-	filesystem: WorkspaceFileSystem,
-): Promise<ToolOutcome<FileRef>> {
-	const existing = await filesystem.paths.resolveExisting(path, { expected: "file", followFinalSymlink: true });
-	if (!existing.ok) return mapFsError(existing.error, { notFound: "file" });
-	const visibility = await filesystem.visibility.evaluate(existing.value, "explicit-edit");
-	if (!visibility.ok) return mapFsError(visibility.error);
-	return existing.value;
 }
 
 function validateSnapshot(

@@ -2,7 +2,7 @@ import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { describe, expect, it } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
-import type { ModelResponse } from "../../../cli/model-server.ts";
+import type { ModelResponse } from "../../../helpers/model-server.ts";
 import { deferred } from "../../../helpers/async.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { readSnapshot } from "../read-snapshot.ts";

@@ -90,10 +90,10 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			const first = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
 			const second = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
 			const plan = await prepareSessionDeletion([first, second], new Set());
-			SessionManager.open(second).appendSessionInfo("TUI 修改名称");
+			SessionManager.open(second).appendSessionInfo("外部修改名称");
 			await expect(plan.verify()).rejects.toThrow();
 			expect(await readFile(first, "utf8")).toContain("历史回复");
-			expect(await readFile(second, "utf8")).toContain("TUI 修改名称");
+			expect(await readFile(second, "utf8")).toContain("外部修改名称");
 		});
 
 		it("删除前复核失败时保留当前会话和文件", async () => {

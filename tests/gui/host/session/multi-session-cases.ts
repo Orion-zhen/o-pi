@@ -1,4 +1,4 @@
-import type { ModelResponse } from "../../../cli/model-server.ts";
+import type { ModelResponse } from "../../../helpers/model-server.ts";
 import { readDialogs, readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -46,14 +46,14 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			const a = host.selected;
 			if (!a) throw new Error("缺少初始会话");
 			await dispatchCurrent(host, { action: "new" });
-			SessionManager.open(a.file).appendSessionInfo("来自 TUI 的标题");
+			SessionManager.open(a.file).appendSessionInfo("外部写入的标题");
 			const reconnect = host.host.createClient(a.id);
 			try {
 				const events: GuiHostEvent[] = [];
 				reconnect.replay((event) => events.push(event));
 				expect(events.find((event) => event.type === "selected")).toEqual({ type: "selected", session: { id: a.id, cwd: a.cwd, path: a.file } });
 				await reconnect.dispatch({ action: "openSession", id: a.id }, null);
-				expect(readSnapshot(reconnect).name).toBe("来自 TUI 的标题");
+				expect(readSnapshot(reconnect).name).toBe("外部写入的标题");
 			} finally { reconnect.close(); }
 		});
 

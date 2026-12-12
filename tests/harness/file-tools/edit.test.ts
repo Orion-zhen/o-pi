@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 describe("edit", () => {
-	it("一次报告缺失、歧义和重叠错误，预览与执行一致且不写入", async () => {
+	it("一次报告缺失、歧义和重叠错误，不写入", async () => {
 		const original = "same\nsame\nalpha beta\nvalid\n";
 		await writeFile(path.join(workspace, "batch.txt"), original);
 		await testContext.read({ path: "batch.txt" });
@@ -37,7 +37,6 @@ describe("edit", () => {
 				{ code: "OVERLAPPING_REPLACEMENTS", edit_index: 3 },
 			],
 		});
-		expect(await testContext.preview(params)).toEqual(result);
 		const output = formatErrorModelResult(result);
 		for (const index of [0, 1, 2, 3]) expect(output).toContain(`edits[${index}]`);
 		expect(await readFile(path.join(workspace, "batch.txt"), "utf8")).toBe(original);
@@ -164,8 +163,6 @@ describe("edit", () => {
 			],
 		};
 
-		const preview = await testContext.preview(params);
-		expect(preview).toMatchObject({ status: "preview", replacements: 3 });
 
 		const result = await testContext.edit(params);
 		expect(result).toMatchObject({ status: "applied", replacements: 3 });
@@ -476,16 +473,9 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "nonewline.txt"), "utf8")).toBe("a\nB");
 	});
 
-	it("预览只读生成 diff，执行仍保持 read-before-edit 约束", async () => {
+	it("编辑保持 read-before-edit 约束", async () => {
 		await writeFile(path.join(workspace, "a.txt"), "old\n");
 		const params = { path: "a.txt", edits: [{ old: "old", new: "new" }] };
-		const preview = await testContext.preview(params);
-		if ("error" in preview) throw new Error(`preview failed: ${preview.error.code}`);
-		expect(preview).toMatchObject({ status: "preview", path: "a.txt", replacements: 1, firstChangedLine: 1 });
-		expect(preview.diff).toContain("-1 old");
-		expect(preview.diff).toContain("+1 new");
-		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("old\n");
-
 		const result = await testContext.edit(params);
 		expectFailure(result, "READ_REQUIRED");
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("old\n");

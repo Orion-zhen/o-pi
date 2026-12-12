@@ -13,11 +13,6 @@ export interface SessionHeader {
 	parentSession?: string;
 }
 
-export interface NewSessionOptions {
-	id?: string;
-	parentSession?: string;
-}
-
 export interface SessionEntryBase {
 	type: string;
 	id: string;

@@ -4,7 +4,7 @@ import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { getAssistantPerformance, type AssistantPerformance } from "../../../src/harness/message-performance/types.ts";
-import { startModelServer } from "../../cli/model-server.ts";
+import { startModelServer } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-performance-session-");

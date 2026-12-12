@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { renderUsage } from "../../../src/harness/usage/presentation/render.ts";
 import { UsageService } from "../../../src/harness/usage/service.ts";
 import { usageContext } from "./fixtures.ts";
 
@@ -37,30 +36,18 @@ it("MiniMax 分区查询共享额度，Scale 只展示周窗口且耗尽时保�
 		expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ headers: expect.objectContaining({ Authorization: `Bearer ${key}` }) }));
 	}
 	expect(snapshot.providers).toMatchObject([
-		{ id: "minimax", kind: "plan", windows: [{ label: "Session (5h)", resetsAt: reset }, { label: "Week", resetsAt: weekReset }] },
-		{ id: "minimax-cn", kind: "plan", windows: [{ label: "Week", resetsAt: weekReset }] },
+		{ id: "minimax", kind: "plan", windows: [{ label: "Session (5h)", usedPercent: 20, resetsAt: reset }, { label: "Week", usedPercent: 35, resetsAt: weekReset }] },
+		{ id: "minimax-cn", kind: "plan", windows: [{ label: "Week", usedPercent: 100, resetsAt: weekReset }] },
 	]);
-	const report = renderUsage(snapshot, 96).join("\n");
-	expect(report).toMatch(/^MiniMax$/m);
-	expect(report).toMatch(/^MiniMax CN$/m);
-	expect(report).toMatch(/Session \(5h\) .* 80% remaining/);
-	expect(report).toMatch(/Week .* 65% remaining/);
-	expect(report).toMatch(/Week .* 0% remaining/);
 });
 
-it("OpenCode Go 将三个窗口的已用比例显示为剩余比例，并标明受限窗口", async () => {
+it("OpenCode Go 返回三个窗口的已用比例，并标明受限窗口", async () => {
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(goUsage));
 	const snapshot = await new UsageService().load(usageContext({ "opencode-go": credentials["opencode-go"] }), false);
 	expect(fetch).toHaveBeenCalledExactlyOnceWith(goUrl, expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer go-key" }) }));
 	expect(snapshot.providers).toMatchObject([{ id: "opencode-go", kind: "plan", windows: [
-		{ resetsAt: reset }, { resetsAt: weekReset }, { resetsAt: monthReset },
-	] }]);
-	const report = renderUsage(snapshot, 96).join("\n");
-	expect(report).toMatch(/^OpenCode Go$/m);
-	expect(report).toMatch(/Session \(5h\) .* 70% remaining/);
-	expect(report).toMatch(/Week .* 0% remaining/);
-	expect(report).toMatch(/Month .* 100% remaining/);
-	expect(report).toContain("Rate-limited: Week");
+		{ usedPercent: 30, resetsAt: reset }, { usedPercent: 100, resetsAt: weekReset }, { usedPercent: 0, resetsAt: monthReset },
+	], details: [{ label: "Rate-limited", value: "Week" }] }]);
 });
 
 it("MiniMax 业务鉴权失败和 Go 无订阅不泄露响应，也不影响另一站点", async () => {

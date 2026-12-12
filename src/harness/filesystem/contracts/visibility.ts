@@ -4,8 +4,7 @@ import type { FsResult } from "./result.ts";
 export type VisibilityIntent =
 	| "list-entry"
 	| "search"
-	| "explicit-read"
-	| "explicit-edit";
+	| "explicit-read";
 
 export type BuiltinIgnoreProfile = "none" | "minimal" | "performance";
 

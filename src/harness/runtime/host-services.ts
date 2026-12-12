@@ -16,7 +16,7 @@ export interface HostServices {
 	resolveProxy(url: string, signal?: AbortSignal): Promise<string | undefined>;
 }
 
-// 仅 Desktop 安装宿主能力，TUI/Web 保留原有运行时。
+// 仅 Desktop 安装宿主能力，Web 保留原有运行时。
 export let hostServices: HostServices | undefined;
 
 export function setHostServices(services: HostServices): void {

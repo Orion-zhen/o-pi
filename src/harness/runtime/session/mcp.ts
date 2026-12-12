@@ -21,7 +21,6 @@ export class WorkspaceMcpRuntime {
 
 	async start() {
 		const { cwd, loadout, settingsManager, sessionManager, modelRuntime } = this.session;
-		if (this.session.selection.startup?.noMcp) return;
 		const assigned = this.session.tools.assignedTools;
 		if (assigned && !assigned.some(name => isMcpToolName(name) || name === "tool_search" || name === "codemode")) return;
 		const source = builtinSource("mcp", settingsManager.getGlobalSettings().extensions ?? [], settingsManager.getProjectSettings().extensions ?? [], getAgentDir(), join(cwd, ".pi"));
@@ -38,7 +37,7 @@ export class WorkspaceMcpRuntime {
 		const tools = new McpToolSelection({ registerTool, appendEntry: (type, data) => this.session.appendEntry(type, data) }, changed, config);
 		this.tools = tools;
 		tools.restore(sessionManager);
-		this.current = connectSessionMcp(this.workspace, config, { ...catalog, registerTool: tools.register }, {
+		this.current = connectSessionMcp(this.workspace, config, { ...catalog, registerTool: definition => tools.register(definition) }, {
 			cwd, sessionManager, selection: tools, ui: this.presentation.ui,
 			changed,
 			providerToken: provider => modelRuntime.getApiKeyForProvider(provider),

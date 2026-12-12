@@ -40,7 +40,7 @@ export async function createGuiRuntime(
 		event: initialEvent, cachedScope, title: bindings.title,
 		mcp: { changed: bindings.toolsChanged, ui: bindings.dialogs.context(), openUrl: url => bindings.emit({ type: "auth", value: { type: "auth_url", url } }),
 			openConfig: () => bindings.emit({ type: "panel", panel: { kind: "settings", category: "mcp" } }) },
-		presentation: { observeSubagent: bindings.observeSubagent, ui: bindings.dialogs.context(), approval: { mode: "gui", show: (_ui, ...args) => bindings.dialogs.approve(...args) }, store: bindings.approvalStore },
+		presentation: { observeSubagent: bindings.observeSubagent, ui: bindings.dialogs.context(), approval: (...args) => bindings.dialogs.approve(...args), store: bindings.approvalStore },
 		sessionPresentation: { usageService: bindings.usageService, attention: value => bindings.emit({ type: "notification", value }),
 			usage: value => bindings.emit({ type: "panel", panel: { kind: "usage", value } }) },
 		onModels(config, error) {

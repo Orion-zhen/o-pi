@@ -4,7 +4,7 @@ export function formatErrorModelResult(result: FailedResult): string {
 	return `<error>\n${escapeXmlText(formatFileError(result))}\n</error>`;
 }
 
-export function formatFileError({ error }: FailedResult): string {
+function formatFileError({ error }: FailedResult): string {
 	const errors = error.code === "EDIT_VALIDATION_FAILED" ? error.errors : [error];
 	const body = errors.flatMap(item => [item.message, ...hintLines(item)]);
 	const next = new Set(errors.flatMap(item => item.next === undefined ? [] : [item.next]));

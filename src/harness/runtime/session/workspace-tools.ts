@@ -31,7 +31,6 @@ export type WorkspaceToolPresentation = {
 	store: SessionApprovalStore;
 };
 export interface WorkspaceToolBindings {
-	startup: import("../args.ts").Args | undefined;
 	workspace: HarnessWorkspace;
 	presentation: WorkspaceToolPresentation;
 	telemetry: TelemetryService;
@@ -52,7 +51,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, p
 	const modelRegistry = { getAll: () => [...modelRuntime.getModels()], streamSimple: modelRuntime.stream };
 	function context(signal = session.agent.signal): GateContext {
 		return { cwd, sessionManager, signal, model: session.model, thinkingLevel: session.thinkingLevel, modelRegistry,
-			ui: presentation.ui, mode: child || presentation.approval === undefined ? "print" : presentation.approval.mode, hasUI: !child && !!presentation.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
+			ui: presentation.ui, hasUI: !child && !!presentation.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
 	}
 	const catalog = new Map<string, BoundTool>();
 	const sourceInfo = { path: "<inline:tools-runtime>", source: "inline", scope: "temporary", origin: "top-level" } as const;

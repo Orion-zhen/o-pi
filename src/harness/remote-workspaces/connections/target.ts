@@ -1,4 +1,4 @@
-import { connections, remoteProtocols, type RemoteProtocol } from "./registry.ts";
+import { remoteProtocols, type RemoteProtocol } from "./registry.ts";
 
 export interface RemoteTarget {
 	readonly protocol: RemoteProtocol;
@@ -8,10 +8,6 @@ export interface RemoteTarget {
 
 export function formatRemoteLocation({ protocol, authority, path }: RemoteTarget): string {
 	return `${protocol}://${authority}${path && !path.startsWith("/") ? ":" : ""}${path}`;
-}
-
-export function remoteCliArgs(target: RemoteTarget, cwd = target.path): string[] {
-	return [`--${target.protocol}`, connections[target.protocol].formatCli(target.authority, cwd)];
 }
 
 export const locationProtocol = (cwd: string) => remoteProtocols.find(protocol => cwd.startsWith(`${protocol.name}://`));

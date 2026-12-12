@@ -21,8 +21,8 @@ export function runtimePlugin() {
 			build.onResolve({ filter: /^undici$/ }, () => ({ path: require.resolve("undici/index.js") }));
 			// UMD 工厂中的相对 require 无法在 Node 单文件产物中解析。
 			build.onResolve({ filter: /^jsonc-parser$/ }, () => ({ path: require.resolve("jsonc-parser/lib/esm/main.js") }));
-			build.onLoad({ filter: /[\\/](@napi-rs[\\/]canvas|@resvg[\\/]resvg-js)[\\/]js-binding\.js$/ }, ({ path }) => ({
-				contents: `module.exports = require(process.env.PI_OPI_RESOURCE_DIR + "/native/${path.includes("canvas") ? "canvas" : "resvg"}.node");`,
+			build.onLoad({ filter: /[\\/]@napi-rs[\\/]canvas[\\/]js-binding\.js$/ }, () => ({
+				contents: `module.exports = require(process.env.PI_OPI_RESOURCE_DIR + "/native/canvas.node");`,
 				loader: "js",
 			}));
 			build.onLoad({ filter: /[\\/]photon-node[\\/]photon_rs\.js$/ }, async ({ path }) => ({

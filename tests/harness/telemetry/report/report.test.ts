@@ -1,18 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
 import { GREP_RANKING_ALGORITHM } from "../../../../src/harness/file-tools/grep/ranking.ts";
 import type { CallRecord, Resource, RunRecord } from "../../../../src/harness/telemetry/types.ts";
 import { generateTelemetryReport } from "../../../../src/harness/telemetry/report/command.ts";
 import { createLiveTelemetryReport } from "../../../../src/harness/telemetry/report/live.ts";
-import { openScrollViewer } from "../../../../src/tui/components/scroll-viewer.ts";
-import { renderLiveTelemetry } from "../../../../src/tui/views/telemetry-report/render-live.ts";
-import type { DialogUI } from "../../../../src/tui/render.ts";
-const show = ({ ui }: { ui: Pick<DialogUI, "custom"> }, data: Parameters<typeof renderLiveTelemetry>[0]) =>
-	openScrollViewer(ui, { bodyRowsRatio: 0.8, fillBody: true, overlayOptions: {} }, (width, theme) => renderLiveTelemetry(data, width, theme));
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
-import { renderReport } from "../../../helpers/tui-dialog.ts";
 
 const temp = useTempDir("o-pi-report-");
 preserveEnv("HOME", "USERPROFILE");
@@ -134,17 +127,9 @@ describe("搜索、读取与编辑的归因", () => {
 	});
 });
 
-describe("当前会话报告展示", () => {
-	it("grep 第十名被读取时展示对应的 MRR 和 nDCG@10", async () => {
-		const regions = Array.from({ length: 10 }, (_, i) => region(1, 3, `src/${i + 1}.ts`));
-		const data = live([grep(0, regions), read(1, file("src/10.ts"))]);
-		const lines = await renderReport(160, ui => show({ ui }, data));
-		expect(lines.join("\n")).toContain(`immediate MRR/nDCG10 0.100/${(1 / Math.log2(11)).toFixed(3)}`);
-	});
-
-	it.each([48, 100])("在 %i 列终端内显示工具统计", async width => {
-		const lines = await renderReport(width, ui => show({ ui }, live([find(), read()])));
-		expect(lines.join("\n")).toContain(width >= 80 ? "Success Errors" : "1 calls");
-		expect(lines.every(line => visibleWidth(line) <= width)).toBe(true);
-	});
+it("grep 第十名被读取时计算对应的 MRR 和 nDCG@10", () => {
+	const regions = Array.from({ length: 10 }, (_, i) => region(1, 3, `src/${i + 1}.ts`));
+	const { immediate } = live([grep(0, regions), read(1, file("src/10.ts"))]).report.candidate_ranking.file_level;
+	expect(immediate.mrr.value).toBeCloseTo(0.1);
+	expect(immediate.ndcg_at_k[3].value).toBeCloseTo(1 / Math.log2(11));
 });

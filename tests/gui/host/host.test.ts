@@ -11,7 +11,7 @@ import { UserHistoryStore } from "../../../src/harness/storage/user-history.ts";
 import { GuiHost } from "../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../src/gui/shared/protocol/events.ts";
-import { startModelServer, type ModelResponse, type ModelRequest } from "../../cli/model-server.ts";
+import { startModelServer, type ModelResponse, type ModelRequest } from "../../helpers/model-server.ts";
 import { deferred } from "../../helpers/async.ts";
 import { prompt, storeSession } from "../helpers/session-fixture.ts";
 import { assistant } from "../helpers/transcript-fixtures.ts";
@@ -441,7 +441,7 @@ describe("GUI 会话宿主", () => {
 			cwd: path.join(cwd, "other-project"),
 			agentDir: path.join(temp.path, ".pi", "agent"),
 			provider: "gui-fixture",
-			name: "已有 TUI 会话",
+			name: "已有会话",
 		});
 		const original = await readFile(file, "utf8");
 		await host.dispatch({ action: "sessions", all: false }, null);
@@ -452,7 +452,7 @@ describe("GUI 会话宿主", () => {
 		expect(host.host.catalog.value).toEqual([]);
 		await host.dispatch({ action: "sessions", all: true }, null);
 		expect(events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([
-			expect.objectContaining({ path: file, cwd: path.join(cwd, "other-project"), title: "已有 TUI 会话" }),
+			expect.objectContaining({ path: file, cwd: path.join(cwd, "other-project"), title: "已有会话" }),
 		]);
 		expect(await readFile(file, "utf8")).toBe(original);
 	});
@@ -574,7 +574,7 @@ describe("GUI 会话宿主", () => {
 		expect(chatRequests).toHaveLength(count);
 	});
 
-	it("真实文件工具回路、会话恢复和结构化面板，不启动 CLI 或 RPC", async () => {
+	it("真实文件工具回路、会话恢复和结构化面板", async () => {
 		await dispatchCurrent(host, prompt("Read input, write output"));
 		const requests = chatRequests.filter(request => request.tools);
 		expect(requests[0]?.tools?.find(tool => tool.function.name === "read")).toEqual(readTool);

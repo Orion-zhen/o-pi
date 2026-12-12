@@ -28,9 +28,7 @@ Web 与 Desktop 直接创建 Pi SDK runtime，共用 `src/gui/host/` 和 React �
 
 ## 扩展交互
 
-GUI 绑定 `mode: "print"` 和真实 `uiContext`，SDK 提供 `hasUI: true`。标准确认、选择、输入和编辑接口映射为图形弹窗。终端专属的 `ctx.ui.custom()`、输入监听和组件工厂仍由 TUI 使用。
-
-按钮发送类型化 GUI 操作，手动输入斜杠命令走 SDK 分发。工具执行与结构化结果来自 harness，呈现器由 GUI 注入。终端状态栏和文本 Widget 的 setter 不维护 GUI 影子状态，终端组件工厂仍明确报错。
+GUI 宿主通过 `GuiDialogs` 处理选择、输入和工具审批。按钮发送类型化 GUI 操作，手动输入斜杠命令由会话分发。
 
 工具结果在宿主投影时按展示所需字段校验，生成带 `view` 的判别联合、摘要和错误信息。不能识别的详情保留原始正文，不进入富展示。`preview` 始终可直接展示。只有大结果附带 `fullId`，供展开时查询完整内容。原始数据检查器排除 GUI 展示元数据。
 

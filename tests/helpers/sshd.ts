@@ -6,6 +6,13 @@ import { userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { remoteLocation } from "../../src/harness/remote-workspaces/connections/target.ts";
+
+export function sshTarget(input: string) {
+	const target = remoteLocation("ssh://" + input);
+	if (!target) throw new Error("无效 SSH 工作区");
+	return target;
+}
 
 const exec = promisify(execFile);
 

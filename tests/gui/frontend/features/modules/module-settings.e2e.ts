@@ -34,8 +34,6 @@ test("模块下拉框采用 schema 选项，网页图片开启可保存、刷新
 	for (const label of ["写入文件", "编辑文件", "读取网页", "执行命令"]) await expectOptions(page, label, ["allow", "ask", "deny"]);
 	await selectSettingsCategory(page, "工具与代码");
 	await expectOptions(page, "诊断级别", ["error", "warning", "information", "hint"]);
-	await selectSettingsCategory(page, "终端界面");
-	await expectOptions(page, "图标", ["unicode", "ascii", "nerd"]);
 
 	await page.reload();
 	await open(page, "网络与网页");

@@ -28,8 +28,6 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 		for (const name of ["package.json", "README.md", "LICENSE"]) await add(path.join(root, name), name);
 		await add(path.join(root, "docs"), "docs");
 		for (const name of ["package.json", "README.md", "CHANGELOG.md", "docs", "examples"]) await add(path.join(piRoot, name), `pi/${name}`);
-		await add(path.join(piRoot, "dist/modes/interactive/theme"), target === "node" ? "pi/dist/modes/interactive/theme" : "pi/theme");
-		await add(path.join(piRoot, "dist/modes/interactive/assets"), target === "node" ? "pi/dist/modes/interactive/assets" : "pi/assets");
 		await add(path.join(root, "assets/export-html"), "assets/export-html");
 	}
 	const wasmSpecs = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);
@@ -41,7 +39,7 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 
 	const nativePackages = path.join(staging, "native-packages");
 	try {
-		for (const [name, source] of await prepareNativeModules(platform, nativePackages, worker)) {
+		for (const [name, source] of await prepareNativeModules(platform, nativePackages)) {
 			await add(source, `native/${name}.node`);
 		}
 	} finally {

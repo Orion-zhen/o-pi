@@ -13,7 +13,7 @@ import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts"
 import type { GuiEvent } from "../../../src/gui/shared/protocol/events.ts";
 import type { FilePreview } from "../../../src/gui/shared/workspace.ts";
 import { GuiReceiver, type GuiHandshake, type GuiDelivery } from "../../../src/gui/shared/protocol/sync.ts";
-import { startModelServer } from "../../cli/model-server.ts";
+import { startModelServer } from "../../helpers/model-server.ts";
 
 const temp = useTempDir("opi-web-boundary-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "OPI_NO_NOTIFICATIONS");

@@ -333,8 +333,7 @@ export class SessionTools {
 		}
 		const next = initial ? [...initial, "read"] : previousActiveToolNames;
 		for (const name of definitions.keys()) {
-			if ((initial || !previousActivatedOnRegistration.has(name)) && this.isActivatedOnRegistration(name)
-				&& (!this.mcp.has(name) || this.session.selection.allowDirect(name))) next.push(name);
+			if ((initial || !previousActivatedOnRegistration.has(name)) && this.isActivatedOnRegistration(name)) next.push(name);
 		}
 		for (const name of this.pendingMcp) {
 			if (this.mcp.has(name)) {

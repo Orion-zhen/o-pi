@@ -11,7 +11,6 @@ import type { ShellSessionMetadata } from "../shell-tools/runtime/environment.ts
 import type { PromptFileSelection } from "../system-prompt/project-context.ts";
 import type { GitRevision } from "../telemetry/types.ts";
 
-export const ATTACHMENT_MAX_BYTES = 32 * 1024 * 1024;
 export interface PreviewFileStat {
 	sizeBytes: number;
 	version: string;
@@ -74,7 +73,6 @@ export type Request =
 	| [op: "realpath", path: string]
 	| [op: "preview-stat", name: string]
 	| [op: "preview-read", name: string, version: string, offset: number, length: number]
-	| [op: "read-attachment", path: string]
 	| [op: "project-config", file: string]
 	| [op: "mcp", request: McpRequest]
 	| RecordRequest

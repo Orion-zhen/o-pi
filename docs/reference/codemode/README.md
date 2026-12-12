@@ -1,6 +1,6 @@
 # Codemode
 
-TUI、Web、Desktop 和无界面入口共用脚本工具声明和目录生成逻辑。GUI 会话直接装配工具，TUI 和无界面 CLI 仍通过扩展接入。Codemode 默认关闭，开启后固定使用 `only` 模式。脚本接口见[脚本参考](scripts.md)。
+Web 和 Desktop 共用脚本工具声明和目录生成逻辑。Codemode 默认关闭，开启后固定使用 `only` 模式。脚本接口见[脚本参考](scripts.md)。
 
 ## 启用
 
@@ -10,7 +10,7 @@ TUI、Web、Desktop 和无界面入口共用脚本工具声明和目录生成逻
 { "defaultTools": ["+codemode"] }
 ```
 
-也可使用 `/tools` 或 CLI `--tools +codemode`。恢复会话时，增减选择作用于历史工具集合。
+也可使用 `/tools`。恢复会话时，增减选择作用于历史工具集合。
 
 开启后，已列入脚本目录的普通工具通过脚本调用，model-only 工具仍由模型直接调用。关闭后恢复普通声明并保留其他工具选择。
 
@@ -60,6 +60,6 @@ GUI 按父子关系展示调用，保留手动展开状态。已完成子调用�
 
 ## 打包与验证
 
-Bun 产物内嵌 QuickJS WASM 和 worker，Desktop 分发独立 worker 与 WASM。二进制用例位于 `tests/cli/cli.test.ts`，MCP 发现与图片转交用例位于 `tests/gui/host/session/mcp-discovery.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
+Bun 产物内嵌 QuickJS WASM 和 worker，Desktop 分发独立 worker 与 WASM。MCP 发现与图片转交用例位于 `tests/gui/host/session/mcp-discovery.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
 
 性能比较应采集实际请求中的工具声明与结果，注册定义估算无法代表 Codemode 最终目录成本。

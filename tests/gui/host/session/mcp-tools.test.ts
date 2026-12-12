@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
-import { startModelServer, type ModelResponse, type ModelRequest } from "../../../cli/model-server.ts";
+import { startModelServer, type ModelResponse, type ModelRequest } from "../../../helpers/model-server.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";

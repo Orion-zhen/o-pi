@@ -22,16 +22,21 @@ function launch(env = process.env): WorkerProcess {
 		spawnError: error => error.message, exitMessage: (_code, stderr) => stderr };
 }
 
-it("握手后取消启动信号不影响读取附件", async () => {
+it("握手后取消启动信号不影响文件预览", async () => {
 	const root = await realpath(project.path);
 	const content = Buffer.from([0, 10, 13, 255]);
-	await writeFile(path.join(root, "attachment.bin"), content);
+	await writeFile(path.join(root, "preview.bin"), content);
 	const controller = new AbortController();
 	const { info, session } = await openWorkerSession(launch(), root, controller.signal);
 	try {
 		controller.abort();
 		expect(info).toMatchObject({ root, platform: process.platform });
-		expect(await session.collect(["read-attachment", "attachment.bin"], content.length)).toEqual({ value: path.join(root, "attachment.bin"), bytes: content });
+		const files = new RemoteFileSystem(session, info.paths);
+		const signal = new AbortController().signal;
+		const file = "preview.bin";
+		const stat = await files.previewStat(file, signal);
+		if (!stat) throw new Error("缺少预览文件");
+		expect(await files.readPreview(file, stat.version, 0, stat.sizeBytes, signal)).toEqual(content);
 	} finally { await session.dispose(); }
 });
 

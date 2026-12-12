@@ -3,7 +3,7 @@ import type { Locator } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
-import { startModelServer, type ModelRequest, type ModelResponse } from "../../../../../cli/model-server.ts";
+import { startModelServer, type ModelRequest, type ModelResponse } from "../../../../../helpers/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 let respond: (request: ModelRequest) => Promise<ModelResponse>;

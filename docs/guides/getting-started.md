@@ -12,17 +12,6 @@ bun install --no-save
 
 仓库可放在任意目录。运行时按功能使用 Bash、Git 和语言服务器等外部程序。
 
-## TUI
-
-```bash
-bun run build:tui
-./dist/tui/opi
-```
-
-将产物放入 PATH 后可直接运行 `opi`。Windows 产物名为 `opi.exe`。
-
-在本地项目目录启动，或[通过 SSH 或 WSL 打开项目](remote-workspaces.md)。用 `/login` 配置认证，用 `/model` 选择模型。自定义模型服务见[配置指南](configuration.md)。
-
 ## Web
 
 ```bash
@@ -58,14 +47,13 @@ bun run build:desktop
 
 ## 配置与会话
 
-三端沿用 Pi 的认证、模型和会话目录，默认是 `~/.pi/agent/`。GUI 可以直接打开 TUI 的历史会话。Web 读取服务端电脑的数据。
+Web 和 Desktop 共用 Pi 的认证、模型和会话目录，默认是 `~/.pi/agent/`。在界面中登录或按[配置指南](configuration.md)添加模型服务。Web 读取服务端电脑的数据。
 
-TUI 和 Web 是包含 Bun 运行时的单文件程序，Desktop 包含 Electron。运行产物无需另外安装 Node.js 或 Bun。
+Web 是包含 Bun 运行时的单文件程序，Desktop 包含 Electron。运行产物无需另外安装 Node.js 或 Bun。
 
 ## 从源码运行
 
 ```bash
-bun run dev:tui
 bun run dev:web
 ```
 
@@ -81,7 +69,7 @@ bun run dev:web
 git pull
 rm -f bun.lock
 bun install --no-save --no-cache
-bun run build:tui
+bun run build
 ```
 
 仓库不提交锁文件，依赖版本以 `package.json` 为准。验证产物后再替换原程序，运行中的实例需要重启。验证命令见[测试](../reference/runtime/testing.md)。

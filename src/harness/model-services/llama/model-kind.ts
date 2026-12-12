@@ -54,7 +54,6 @@ function kindOf(model: LlamaModelInfo, repos: PresetRepo[], drafts: PresetRepo[]
 	}
 }
 
-
 function cacheEntryOf(id: string, repo: string): boolean {
 	const lower = id.toLowerCase();
 	return repo.includes(":") ? lower === repo : lower.startsWith(`${repo}:`);
@@ -100,6 +99,6 @@ export function compareLlamaEntries(left: LlamaCatalogEntry, right: LlamaCatalog
 	);
 }
 
-export function llamaModelIsLoaded(model: LlamaModelInfo): boolean {
+function llamaModelIsLoaded(model: LlamaModelInfo): boolean {
 	return model.status.value === "loaded" || model.status.value === "sleeping";
 }

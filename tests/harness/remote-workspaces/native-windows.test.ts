@@ -3,13 +3,13 @@ import { fileConfig } from "../../helpers/file-config.ts";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { openRemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
-import { parseSshTarget } from "../../../src/harness/remote-workspaces/connections/ssh/address.ts";
+import { sshTarget } from "../../helpers/sshd.ts";
 
 // 指向已配置非交互认证的测试主机。只在该机 /tmp 下创建本次测试的文件。
 const target = process.env.OPI_TEST_WINDOWS_SSH_TARGET;
 it.runIf(process.platform === "win32" && target)("原生 Windows OpenSSH 通过工作区入口读写远端文件", async () => {
 	if (!target) throw new Error("Missing OPI_TEST_WINDOWS_SSH_TARGET");
-	const ws = await openRemoteWorkspace(parseSshTarget(target));
+	const ws = await openRemoteWorkspace(sshTarget(target));
 	const file = `/tmp/opi-test-${randomUUID()}`;
 	const files = ws.fileTools(() => loadLspConfigResult(ws.configProject));
 	try {

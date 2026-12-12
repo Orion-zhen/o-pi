@@ -1,6 +1,5 @@
 import type { ToolCallEvent, ApprovalPort, EntryWriter } from "../runtime/session/contracts.ts";
 import type { GateContext } from "../runtime/session/tool-context.ts";
-import { canPresent } from "../presentation/presenter.ts";
 import { showGatePrompt, type ApprovalPresenter } from "../approval/pi/dialog.ts";
 import type { ParentApproval } from "../subagent/channel.ts";
 import { loadApprovalGateConfig } from "../approval/config.ts";
@@ -83,7 +82,7 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 	};
 	const beforeCall = async (event: ToolCallEvent, ctx: GateContext) => {
 		if (!isApprovalToolCall(event)) return;
-		const presenter = ctx.hasUI && canPresent(ctx, present) ? present : undefined;
+		const presenter = ctx.hasUI ? present : undefined;
 		let site: WorkspaceSite;
 		let prepare: () => PreparedApproval | Promise<PreparedApproval>;
 		switch (event.toolName) {
@@ -110,11 +109,12 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 		const prepared = await prepare();
 		if ("error" in prepared) return { block: true, reason: prepared.error };
 
-		const outcome = await authorize(prepared.request, config, store, ctx.hasUI || parentApproval ? (request, decision, options, opts) => {
+		const ask: ParentApproval | undefined = parentApproval ?? (presenter && ((prompt, signal) =>
+			showGatePrompt(pi, ctx, presenter, prompt, event.parentToolCallId ?? event.toolCallId, signal, prepared.sudoToolCallId)));
+		const outcome = await authorize(prepared.request, config, store, ask ? (request, decision, options, opts) => {
 			const prompt = { request, decision, options, id: event.toolCallId, review: config.ai_review,
 				...(site.label && { label: site.label }), ...(opts?.timeout !== undefined && { timeout: opts.timeout }) };
-			return parentApproval ? parentApproval(prompt, ctx.signal)
-				: showGatePrompt(pi, ctx, presenter, prompt, event.parentToolCallId ?? event.toolCallId, ctx.signal, prepared.sudoToolCallId);
+			return ask(prompt, ctx.signal);
 		} : undefined);
 		if (outcome.kind === "blocked") {
 			if (config.ai_review.enabled && event.toolName !== "webfetch") pi.appendEntry(DENIED_ENTRY, event.toolCallId);

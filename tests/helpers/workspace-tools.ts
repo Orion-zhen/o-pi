@@ -3,7 +3,7 @@ import { createSessionEvents } from "../../src/harness/runtime/events.ts";
 import { createFileTools } from "../../src/harness/bindings/file-tools.ts";
 import { bindSkillTool } from "../../src/harness/bindings/skill-context.ts";
 import { bindShellTools } from "../../src/harness/bindings/shell-tools.ts";
-import { createApprovalGate } from "../../src/harness/bindings/approval-gate.ts";
+import { createApprovalGate, type ApprovalPresenter } from "../../src/harness/bindings/approval-gate.ts";
 import { lspCommand } from "../../src/harness/lsp/adapters/commands.ts";
 import type { HarnessWorkspace } from "../../src/harness/bindings/session.ts";
 import type { GateContext } from "../../src/harness/runtime/session/tool-context.ts";
@@ -12,11 +12,11 @@ import { loadSkillFromFile } from "../../src/harness/skill-context/local-skills.
 import { executeSkillLoad, findSkill } from "../../src/harness/skill-context/executor.ts";
 import type { SessionManager } from "../../src/harness/session/manager.ts";
 
-export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager?: SessionManager, file?: string, scope: "user" | "project" = "user") {
+export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager?: SessionManager, file?: string, scope: "user" | "project" = "user", approval?: ApprovalPresenter) {
 	const { registered, add } = captureTools();
 	const target = workspace.openTools(cwd);
 	const appendEntry = (type: string, data: unknown) => { manager?.appendCustomEntry(type, data); };
-	const gate = createApprovalGate({ events: createSessionEvents(), appendEntry, appendUsage() {} }, target, { approval: undefined, store: undefined });
+	const gate = createApprovalGate({ events: createSessionEvents(), appendEntry, appendUsage() {} }, target, { approval, store: undefined });
 	const files = createFileTools(add, appendEntry, target.files);
 	const local = file && loadSkillFromFile(file, { path: file, scope, source: "local", origin: "top-level" }).skill;
 	const skills = () => indexedSkills(local ? [local] : []);

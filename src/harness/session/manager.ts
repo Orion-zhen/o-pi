@@ -1,29 +1,17 @@
 import { getCurrentSystemMessage, uuidv7, type TextContent, type ImageContent, type Usage, type Message } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, closeSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, ftruncateSync, mkdirSync, openSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { normalizePath, pathsEqual, resolvePath, getDefaultSessionDirPath } from "./paths.ts";
-import { findMostRecentSession, migrateSessionEntries, loadSessionFile, getSessionHeaderCwd, readSessionHeaderForDiscovery, sessionCwdMatches } from "./jsonl.ts";
+import { normalizePath, resolvePath, getDefaultSessionDirPath } from "./paths.ts";
+import { migrateSessionEntries, loadSessionFile, getSessionHeaderCwd } from "./jsonl.ts";
 import { buildSessionProjection, buildContextEntries } from "./projection.ts";
 import type { CustomMessage, BashExecutionMessage } from "./messages.ts";
 import { CURRENT_SESSION_VERSION } from "./types.ts";
 import type {
-	SessionEntry, FileEntry, NewSessionOptions, SessionHeader, CompactionEntry, BranchSummaryEntry, ContextEditEntry,
+	SessionEntry, FileEntry, SessionHeader, CompactionEntry, BranchSummaryEntry, ContextEditEntry,
 	CustomEntry, CustomMessageEntry, LabelEntry, ModelChangeEntry, SessionContext, SessionInfoEntry, SessionMessageEntry,
 	SessionProjection, SessionTreeNode, ThinkingLevelChangeEntry, UsageEntry,
 } from "./types.ts";
-
-function createSessionId(): string {
-	return uuidv7();
-}
-
-function assertValidSessionId(id: string): void {
-	if (!/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(id)) {
-		throw new Error(
-			"Session id must be non-empty, contain only alphanumeric characters, '-', '_', and '.', and start and end with an alphanumeric character",
-		);
-	}
-}
 
 function generateId(byId: { has(id: string): boolean }): string {
 	for (let i = 0; i < 100; i++) {
@@ -38,7 +26,6 @@ export class SessionManager {
 	private sessionId = "";
 	private sessionFile: string | undefined;
 	private sessionDir: string;
-	private customSessionDir: string | undefined;
 	private cwd: string;
 	private persist: boolean;
 	private needsSeparator = false;
@@ -55,13 +42,7 @@ export class SessionManager {
 		persist: boolean,
 	) {
 		this.cwd = resolvePath(cwd);
-		const defaultSessionDir = getDefaultSessionDirPath(this.cwd);
-
-		this.customSessionDir =
-			customSessionDir && !pathsEqual(customSessionDir, defaultSessionDir)
-				? normalizePath(customSessionDir)
-				: undefined;
-		this.sessionDir = persist ? (this.customSessionDir ?? defaultSessionDir) : "";
+		this.sessionDir = persist ? (customSessionDir ? normalizePath(customSessionDir) : getDefaultSessionDirPath(this.cwd)) : "";
 		this.persist = persist;
 	}
 
@@ -85,11 +66,8 @@ export class SessionManager {
 		this.sessionFile = path;
 	}
 
-	newSession(options?: NewSessionOptions): string | undefined {
-		if (options?.id !== undefined) {
-			assertValidSessionId(options.id);
-		}
-		this.sessionId = options?.id ?? createSessionId();
+	newSession(options?: { parentSession: string }): string | undefined {
+		this.sessionId = uuidv7();
 		const timestamp = new Date().toISOString();
 		const header: SessionHeader = {
 			type: "session",
@@ -114,7 +92,7 @@ export class SessionManager {
 		return this.sessionFile;
 	}
 
-	private _loadEntries(entries: FileEntry[], options?: NewSessionOptions): void {
+	private _loadEntries(entries: FileEntry[]): void {
 		const header = entries.find((e) => e.type === "session");
 
 		if (header) {
@@ -123,7 +101,7 @@ export class SessionManager {
 
 			migrateSessionEntries(this.fileEntries);
 		} else {
-			this.newSession(options);
+			this.newSession();
 			this.fileEntries = this.fileEntries.concat(entries);
 		}
 
@@ -169,14 +147,6 @@ export class SessionManager {
 
 	getSessionDir(): string {
 		return this.sessionDir;
-	}
-
-	getCustomSessionDir(): string | undefined {
-		return this.customSessionDir;
-	}
-
-	usesDefaultSessionDir(): boolean {
-		return this.customSessionDir === undefined;
 	}
 
 	getSessionId(): string {
@@ -551,8 +521,12 @@ export class SessionManager {
 	}
 
 	createBranchedSession(leafId: string): string | undefined {
-		const previousSessionFile = this.sessionFile;
-		const path = this.getBranch(leafId);
+		return this.copyBranch(this, leafId);
+	}
+
+	private copyBranch(source: SessionManager, leafId: string) {
+		const previousSessionFile = source.sessionFile;
+		const path = source.getBranch(leafId);
 		if (path.length === 0) {
 			throw new Error(`Entry ${leafId} not found`);
 		}
@@ -585,13 +559,13 @@ export class SessionManager {
 			pathParentId = entry.id;
 		}
 
-		const newSessionId = createSessionId();
+		const newSessionId = uuidv7();
 		const timestamp = new Date().toISOString();
 		const fileTimestamp = timestamp.replace(/[:.]/g, "-");
 		const newSessionFile = join(this.getSessionDir(), `${fileTimestamp}_${newSessionId}.jsonl`);
 
 		const header: SessionHeader = {
-			...this.getHeader(),
+			...source.getHeader(),
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
 			id: newSessionId,
@@ -603,7 +577,7 @@ export class SessionManager {
 		const pathEntryIds = new Set(pathWithoutLabels.map((e) => e.id));
 		const labelEntries: LabelEntry[] = [];
 		let parentId = pathParentId;
-		for (const [targetId, { label, labelTimestamp: timestamp }] of this.labelsById) {
+		for (const [targetId, { label, labelTimestamp: timestamp }] of source.labelsById) {
 			if (!pathEntryIds.has(targetId)) continue;
 			const id = generateId(pathEntryIds);
 			labelEntries.push({ type: "label", id, parentId, timestamp, targetId, label });
@@ -624,9 +598,9 @@ export class SessionManager {
 		return this.sessionFile;
 	}
 
-	static create(cwd: string, sessionDir?: string, options?: NewSessionOptions): SessionManager {
+	static create(cwd: string, sessionDir?: string): SessionManager {
 		const manager = new SessionManager(cwd, sessionDir, true);
-		manager.newSession(options);
+		manager.newSession();
 		return manager;
 	}
 
@@ -640,20 +614,10 @@ export class SessionManager {
 		return manager;
 	}
 
-	static continueRecent(cwd: string, sessionDir?: string): SessionManager {
-		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDirPath(cwd);
-		const filterCwd = sessionDir !== undefined && !pathsEqual(dir, getDefaultSessionDirPath(cwd));
-		const mostRecent = findMostRecentSession(dir, filterCwd ? cwd : undefined);
-		if (mostRecent) {
-			return SessionManager.open(mostRecent, sessionDir, cwd);
-		}
-		return SessionManager.create(cwd, sessionDir);
-	}
-
-	static inMemory(cwd: string = process.cwd(), options?: NewSessionOptions, entries?: FileEntry[]): SessionManager {
+	static inMemory(cwd: string = process.cwd(), entries?: FileEntry[]): SessionManager {
 		const manager = new SessionManager(cwd, undefined, false);
-		if (entries?.length) manager._loadEntries(entries, options);
-		else manager.newSession(options);
+		if (entries?.length) manager._loadEntries(entries);
+		else manager.newSession();
 		return manager;
 	}
 
@@ -661,14 +625,13 @@ export class SessionManager {
 		sourcePath: string,
 		targetCwd: string,
 		sessionDir?: string,
-		options?: NewSessionOptions,
 	): SessionManager {
 		const resolvedSourcePath = resolvePath(sourcePath);
 		const resolvedTargetCwd = resolvePath(targetCwd);
 		const { entries } = loadSessionFile(resolvedSourcePath);
 		const header = entries[0];
 		if (header?.type !== "session") throw new Error(`Cannot fork: source session file is empty or invalid: ${resolvedSourcePath}`);
-		const manager = SessionManager.create(resolvedTargetCwd, sessionDir, options);
+		const manager = SessionManager.create(resolvedTargetCwd, sessionDir);
 		manager.copyEntries({ ...header, parentSession: resolvedSourcePath, timestamp: new Date().toISOString() }, entries.slice(1));
 		return manager;
 	}
@@ -680,25 +643,5 @@ export class SessionManager {
 		this._loadEntries([{ ...header, id: this.sessionId, cwd: this.cwd }, ...entries]);
 		this.writeInitialFile(file);
 		this.flushed = true;
-	}
-
-	static findById(cwd: string, id: string, sessionDir?: string): string | undefined {
-		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDirPath(cwd);
-		const filterCwd = sessionDir !== undefined && !pathsEqual(dir, getDefaultSessionDirPath(cwd));
-		const resolvedCwd = resolvePath(cwd);
-
-		try {
-			for (const file of readdirSync(dir)) {
-				if (!file.endsWith(".jsonl")) continue;
-				const path = join(dir, file);
-				const header = readSessionHeaderForDiscovery(path);
-				if (header?.id !== id) continue;
-				if (filterCwd && !sessionCwdMatches(getSessionHeaderCwd(header), resolvedCwd)) continue;
-				return path;
-			}
-		} catch {
-			// 精确发现与目录扫描一样跳过不可读的目录。
-		}
-		return undefined;
 	}
 }

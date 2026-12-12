@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { openWorkspaceSession } from "../../../src/harness/runtime/open-session.ts";
 import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
-import { startModelServer } from "../../cli/model-server.ts";
+import { startModelServer } from "../../helpers/model-server.ts";
 
 const temp = useTempDir("opi-child-tools-");
 preserveEnv("PI_SUBAGENT_CHILD", "HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
@@ -23,7 +23,7 @@ it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不
 		await writeFile(path.join(agent, "settings.json"), JSON.stringify({ defaultTools: ["subagent", "read"] }));
 		await writeFile(path.join(cwd, "AGENTS.md"), "project-rules");
 		await writeFile(path.join(cwd, ".pi/SYSTEM.md"), "project-role");
-		const script = path.resolve("tests/cli/fixtures/slow-mcp.mjs");
+		const script = path.resolve("tests/helpers/slow-mcp.mjs");
 		await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { probe: { command: process.execPath, args: [script, script], exposure: "direct" } } }));
 		const manager = SessionManager.create(cwd);
 		const runtime = await openWorkspaceSession(manager, {

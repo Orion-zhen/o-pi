@@ -220,10 +220,6 @@ export class SessionInput {
 		return { steering, followUp };
 	}
 
-	get pendingMessageCount(): number {
-		return this.steeringMessages.length + this.followUpMessages.length;
-	}
-
 	getSteeringMessages(): readonly string[] {
 		return this.steeringMessages;
 	}

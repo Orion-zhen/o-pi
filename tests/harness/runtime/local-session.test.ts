@@ -11,7 +11,7 @@ import type { WorkspaceSession } from "../../../src/harness/runtime/session/work
 import { deferred } from "../../helpers/async.ts";
 import { GuiTranscript } from "../../../src/gui/host/projection/transcript.ts";
 import { GuiPayloads } from "../../../src/gui/host/projection/payloads.ts";
-import { startModelServer, type ModelResponse } from "../../cli/model-server.ts";
+import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { expectedRequests, fixtureOS } from "../../fixtures/pi-migration/requests.ts";
 import { startApplication } from "../../../src/harness/runtime/application.ts";

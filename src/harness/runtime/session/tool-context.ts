@@ -6,7 +6,6 @@ import type { WorkspaceModels } from "../../model-services/workspace-models.ts";
 export interface DialogOptions {
 	signal?: AbortSignal;
 	timeout?: number;
-	blockedKind?: "permission";
 }
 
 export interface SessionUI {
@@ -26,7 +25,6 @@ export interface ToolContext {
 	sessionManager: Pick<SessionManager, "getBranch" | "getSessionId" | "getSessionFile" | "buildSessionProjection">;
 }
 export interface GateContext extends ToolContext {
-	mode: "print" | "tui" | "gui";
 	hasUI: boolean;
 	ui: SessionUI;
 	modelRegistry: { getAll(): Model<Api>[]; streamSimple: WorkspaceModels["stream"] };

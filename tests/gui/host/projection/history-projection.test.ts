@@ -30,7 +30,7 @@ describe("统一历史身份", () => {
 			{ type: "session", version: 3, id: "fixture", cwd: temp.path, timestamp: "2026-09-28T00:00:00Z" },
 			{ type: "message", id: "question", parentId: null, timestamp: "2026-09-28T00:00:00Z", message: { role: "user", content: "历史问题", timestamp } },
 		].map((entry) => JSON.stringify(entry)).join("\n"));
-		const manager = SessionManager.inMemory(temp.path, undefined, entries);
+		const manager = SessionManager.inMemory(temp.path, entries);
 		expect(contextMessages(new GuiHistory(new GuiPayloads()).project(manager))).toEqual([{ role: "user", content: "历史问题", timestamp: null }]);
 	});
 	it("切回已有分支时按该分支显示历史", () => {
@@ -77,7 +77,7 @@ describe("统一历史身份", () => {
 	});
 	it("带系统状态的压缩条目为每条消息保留相同的来源 ID，消息树只展示摘要", () => {
 		const timestamp = "2026-09-28T00:00:00.000Z";
-		const manager = SessionManager.inMemory("/workspace", undefined, [
+		const manager = SessionManager.inMemory("/workspace", [
 			{ type: "session", version: 3, id: "fixture", cwd: "/workspace", timestamp },
 			{ type: "compaction", id: "summary", parentId: null, timestamp, summary: "历史摘要", firstKeptEntryId: "", tokensBefore: 100,
 				systemMessage: { role: "system", content: "系统提示", timestamp: 100 } },

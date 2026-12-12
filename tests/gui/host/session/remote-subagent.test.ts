@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
-import { startModelServer } from "../../../cli/model-server.ts";
+import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { startTestSshd } from "../../../helpers/sshd.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
@@ -47,7 +47,7 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 子任务读取远端子目录�
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions",
 			apiKey: "fixture", baseUrl: server.url, models: [{ id: "test" }] } } }));
 		await writeFile(path.join(sshd.root, ".pi/settings.json"), JSON.stringify({ defaultTools: ["read", "subagent"] }));
-		const script = path.resolve("tests/cli/fixtures/slow-mcp.mjs");
+		const script = path.resolve("tests/helpers/slow-mcp.mjs");
 		const command = { command: process.execPath, args: [script, script], exposure: "direct" };
 		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { global: command } }));
 		for (const dir of [sshd.root, childDir]) {

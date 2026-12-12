@@ -12,16 +12,16 @@ const { values, positionals } = parseArgs({
 const tar = positionals[0] === "tar";
 if (tar) positionals.shift();
 if (values.help) {
-	console.log(`bun scripts/build.mjs [tar] [tui web desktop remote-worker] [--target <platform>] [--dir | --level <1-22>]
-默认构建 TUI、Web 和 Desktop。仅指定 --target 时构建 TUI 和 Web。
+	console.log(`bun scripts/build.mjs [tar] [web desktop remote-worker] [--target <platform>] [--dir | --level <1-22>]
+默认构建 Web 和 Desktop。仅指定 --target 时构建 Web。
 remote-worker 单独构建。
 平台: ${supportedPlatforms.join(", ")}
 tar 使用系统运行时，输出 .tar.zst。仅 tar 支持 --dir（跳过压缩）或 --level <1-22>（zstd 压缩等级）。`);
 	process.exit(0);
 }
-const targets = positionals.length === 0 ? (values.target === undefined ? ["tui", "web", "desktop"] : ["tui", "web"]) : [...new Set(positionals)];
+const targets = positionals.length === 0 ? (values.target === undefined ? ["web", "desktop"] : ["web"]) : [...new Set(positionals)];
 for (const target of targets) {
-	if (!["tui", "web", "desktop", "remote-worker"].includes(target)) throw new Error(`未知构建目标: ${target}`);
+	if (!["web", "desktop", "remote-worker"].includes(target)) throw new Error(`未知构建目标: ${target}`);
 }
 if (values.dir && !tar) throw new Error("--dir 仅用于 tar 命令。");
 const level = values.level;

@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readTelemetryDirectory } from "../../../src/harness/telemetry/report/read.ts";
-import { startModelServer, type ModelRequest, type ModelResponse } from "../../cli/model-server.ts";
+import { startModelServer, type ModelRequest, type ModelResponse } from "../../helpers/model-server.ts";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
@@ -81,8 +81,8 @@ afterEach(async () => {
 	}
 });
 
-async function createRuntime(noSkills = true) {
-	const runtime = await openTestSession(SessionManager.inMemory(cwd), noSkills ? ["--no-skills"] : []);
+async function createRuntime() {
+	const runtime = await openTestSession(SessionManager.inMemory(cwd));
 	runtimes.push(runtime);
 	return runtime;
 }
@@ -237,7 +237,7 @@ describe("原生会话集成", () => {
 			return request.messages.slice(lastUser + 1).some((message) => message.role === "tool")
 				? { text: "loaded" } : { tool: "skill", args: { name: "demo" } };
 		};
-		const host = await createRuntime(false);
+		const host = await createRuntime();
 		await host.session.prompt("load demo");
 		const manager = host.session.sessionManager;
 		const original = manager.getEntries().find((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "skill");
@@ -251,7 +251,7 @@ describe("原生会话集成", () => {
 		expect(JSON.stringify(latest.content)).toContain("Unique skill body.");
 	});
 
-	it("不启动 CLI 或终端即可订阅事件并完成真实文件工具回路", async () => {
+	it("订阅事件并完成真实文件工具回路", async () => {
 		const host = await createRuntime();
 		expect(host.diagnostics).toEqual([]);
 		const completed: string[] = [];

@@ -1,10 +1,8 @@
-import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { opendir } from "node:fs/promises";
-import paths from "node:path";
 import { previewFileStat, previewOpenFlags } from "../harness/filesystem/platform/node/preview-file.ts";
-import { resolveNativeInputPath } from "../harness/filesystem/kernel/access-policy.ts";
 import type { NativeDirectoryEntry } from "../harness/filesystem/contracts/native.ts";
-import { ATTACHMENT_MAX_BYTES, type PreviewFileStat } from "../harness/remote-workspaces/protocol.ts";
+import type { PreviewFileStat } from "../harness/remote-workspaces/protocol.ts";
 
 type Output = (bytes: Buffer) => Promise<void>;
 
@@ -32,17 +30,6 @@ export async function readVersionedFile(path: string, version: string, offset: n
 		verifyVersion();
 		return count;
 	} finally { closeSync(fd); }
-}
-
-export async function readAttachment(root: string, home: string, input: string, output: Output, signal: AbortSignal) {
-	const name = resolveNativeInputPath(root, input, home, paths);
-	const file = realpathSync.native(name);
-	const stat = regularFileStat(file);
-	if (!stat) throw new Error(`Not a regular attachment: ${name}`);
-	const { sizeBytes, version } = stat;
-	if (sizeBytes > ATTACHMENT_MAX_BYTES) throw new Error(`Attachment exceeds 32 MiB: ${name}`);
-	if (await readVersionedFile(file, version, 0, sizeBytes, output, signal) !== sizeBytes) throw new Error(`Incomplete attachment: ${name}`);
-	return name;
 }
 
 export async function* listDirectory(path: string): AsyncGenerator<NativeDirectoryEntry> {

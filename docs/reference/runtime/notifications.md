@@ -10,11 +10,8 @@ GUI 有可见且聚焦的窗口时，不发系统通知。前台窗口正在查�
 
 | 前端 | 投递方式 |
 | --- | --- |
-| TUI | Linux `notify-send`，macOS `osascript`，Windows PowerShell WinRT Toast |
 | Desktop | Electron 主进程发送原生通知，点击后打开目标会话 |
 | Web | 浏览器 API，需要授权和安全上下文 |
-
-TUI 焦点未知或失焦时发送，通知命令最多执行 5 秒。SSH 中的通知发生在远端电脑。
 
 Web 同浏览器标签页共享投递标识，每个事件选择一个标签页发送。页面关闭后停止接收通知。Desktop 和不同浏览器分别投递。
 

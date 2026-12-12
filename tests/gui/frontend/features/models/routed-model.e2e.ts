@@ -2,7 +2,7 @@ import { modelSnapshot } from "../../../helpers/model-snapshot.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../helpers/model-server.ts";
 
 test.describe("路由模型", () => {
 	let model: Awaited<ReturnType<typeof startModelServer>>;

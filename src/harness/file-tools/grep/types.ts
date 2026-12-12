@@ -12,7 +12,7 @@ const truncation = Type.Enum(["depth_limit", "entry_limit", "byte_limit", "resul
 const skipped = Type.Partial(Type.Object({
 	binary: Type.Number(), invalid_utf8: Type.Number(), access_denied: Type.Number(), too_large: Type.Number(), changed: Type.Number(),
 }));
-export const grepStatsSchema = Type.Object({
+const grepStatsSchema = Type.Object({
 	traversed_entries: Type.Number(),
 	searched_files: Type.Number(),
 	searched_bytes: Type.Number(),
@@ -26,7 +26,7 @@ export const grepStatsSchema = Type.Object({
 });
 
 const displayLine = Type.Object({ line: Type.Number(), text: Type.String(), type: Type.Enum(["match", "evidence"]) });
-export const grepRegionSchema = Type.Object({
+const grepRegionSchema = Type.Object({
 	path: Type.String(), start_line: Type.Number(), end_line: Type.Number(), kind: Type.String(),
 	symbol: Type.Optional(Type.String()),
 	enclosing_symbol: Type.Optional(Type.String()),

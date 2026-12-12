@@ -56,7 +56,7 @@ describe("stats collector", () => {
 			cost: { ...reply.usage.cost, totalFromProvider: false } };
 		manager.appendUsage("cache_warm", "openai", "gpt-test", warming);
 		manager.appendCompaction("summary", id, 200, undefined, false, reply.usage);
-		const restored = SessionManager.inMemory(manager.getCwd(), undefined, manager.getEntries());
+		const restored = SessionManager.inMemory(manager.getCwd(), manager.getEntries());
 		for (const session of [manager, restored]) {
 			const result = summarizeSessionUsage(session.getEntries());
 			expect(result.cache).toEqual(baseline.cache);
@@ -82,7 +82,7 @@ describe("stats collector", () => {
 				{ id: "code/2", name: "image", status: "ok", arguments: { prompt: "second" } },
 			] },
 		});
-		for (const session of [manager, SessionManager.inMemory(manager.getCwd(), undefined, manager.getEntries())]) {
+		for (const session of [manager, SessionManager.inMemory(manager.getCwd(), manager.getEntries())]) {
 			expect(summarizeSessionUsage(session.getEntries())).toMatchObject({
 				usage: { inputTokens: 300, outputTokens: 30, cacheReadTokens: 50, totalObservedTokens: 380,
 					costUsd: 3, lastCostUsd: 1, averageTokensPerAssistantTurn: 160 },

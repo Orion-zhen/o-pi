@@ -1,37 +1,15 @@
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
-import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createSuiteRegistry, loadSuitePlugin } from "./benchmark/registry.mjs";
-import { aggregateObjectSamples, numericMetricRows, round, samplesToObject, summarize } from "./benchmark/stats.mjs";
-import { benchmarkEnv, run, SCRIPT_BIN, spawnInteractive } from "./benchmark/runtime.mjs";
+import { aggregateObjectSamples, numericMetricRows } from "./benchmark/stats.mjs";
+import { benchmarkEnv, run } from "./benchmark/runtime.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const lazyWorker = fileURLToPath(new URL("./workers/bench-lazy-components-worker.mjs", import.meta.url));
-const pi = process.env.PI_BIN ?? fileURLToPath(new URL(process.platform === "win32" ? "../dist/tui/opi.exe" : "../dist/tui/opi", import.meta.url));
-const CORE_FLAGS = ["--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files"];
-const AGENT_LOOP_TOOL_METRICS = [
-	["lsColdMs", "ls cold round trip"],
-	["lsWarmMs", "ls warm round trip"],
-	["findColdMs", "find cold round trip"],
-	["findWarmMs", "find warm round trip"],
-	["grepColdMs", "grep cold round trip"],
-	["grepWarmMs", "grep warm round trip"],
-];
-const AGENT_LOOP_TOOL_CALLS = [
-	{ name: "ls", arguments: { path: "scripts" } },
-	{ name: "ls", arguments: { path: "scripts" } },
-	{ name: "find", arguments: { query: "bench", path: "scripts", glob: "*.mjs" } },
-	{ name: "find", arguments: { query: "bench", path: "scripts", glob: "*.mjs" } },
-	{ name: "grep", arguments: { query: "runAgentLoopSuite", path: ["scripts"], glob: "*.mjs" } },
-	{ name: "grep", arguments: { query: "runAgentLoopSuite", path: ["scripts"], glob: "*.mjs" } },
-];
-const DEFAULT_SUITES = ["startup", "agent-loop", "lazy", "file-tools", "file-search", "code-index", "web-tools"];
+const lazyWorker = fileURLToPath(new URL("./workers/bench-tokenizer-worker.mjs", import.meta.url));
+const DEFAULT_SUITES = ["lazy", "file-tools", "file-search", "code-index", "web-tools"];
 const options = readOptions(process.argv.slice(2));
 
 if (options.help) {
@@ -40,8 +18,6 @@ if (options.help) {
 }
 
 const registry = createSuiteRegistry([
-	{ id: "startup", execute: () => runStartupSuite(), resultKey: "startup" },
-	{ id: "agent-loop", execute: () => runAgentLoopSuite(), resultKey: "agentLoop" },
 	{ id: "lazy", execute: () => runLazyComponentsSuite(), resultKey: "lazy" },
 	{ id: "file-tools", execute: () => runExternalSuite("file-tools", "bench-file-tools.mjs", [`--runs=${options.runs}`]) },
 	{ id: "file-search", execute: () => runExternalSuite("file-tools search", "bench-file-tools-search.mjs", [`--runs=${options.runs}`]) },
@@ -72,128 +48,15 @@ if (options.jsonPath !== undefined) {
 	console.log(`\nJSON report: ${target}`);
 }
 
-async function runStartupSuite() {
-	printHeading("opi startup");
-	console.log("Startup runs are process-cold/filesystem-warm. Network startup work is disabled.");
-	const scenarios = [
-		{ id: "core", label: "opi without resources", flags: CORE_FLAGS },
-		{ id: "full", label: "opi with resources", flags: [] },
-	];
-	const processSamples = createScenarioSamples(scenarios);
-	for (let iteration = 0; iteration < options.warmups + options.runs; iteration += 1) {
-		for (const scenario of rotate(scenarios, iteration)) {
-			const elapsed = measureProcessStartup(scenario.flags);
-			if (iteration >= options.warmups) processSamples.get(scenario.id).push(elapsed);
-		}
-	}
-	console.log("\nNon-interactive CLI load (--list-models, no session)");
-	console.table(scenarioRows(scenarios, processSamples));
-	console.table(deltaRows(scenarios, processSamples));
-
-	let tuiSamples;
-	if (existsSync(SCRIPT_BIN)) {
-		tuiSamples = createScenarioSamples(scenarios);
-		for (let iteration = 0; iteration < options.warmups + options.runs; iteration += 1) {
-			for (const scenario of rotate(scenarios, iteration)) {
-				const measured = await measureTuiStartup(scenario.flags);
-				if (iteration >= options.warmups) {
-					tuiSamples.get(scenario.id).push(measured.elapsedMs);
-				}
-			}
-		}
-		console.log("\nInteractive startup (first editor frame)");
-		console.table(scenarioRows(scenarios, tuiSamples));
-		console.table(deltaRows(scenarios, tuiSamples));
-	} else {
-		console.log(`\nInteractive startup skipped: ${SCRIPT_BIN} is unavailable.`);
-	}
-
-	return {
-		process: samplesToObject(processSamples),
-		...(tuiSamples === undefined ? {} : { tui: samplesToObject(tuiSamples) }),
-	};
-}
-
-async function runAgentLoopSuite() {
-	printHeading("Model → tool → model CLI loop");
-	console.log("A local immediate-response model triggers this repository's cold/warm replacement ls, find and grep tools. No external model or network latency is included.");
-	const temp = await mkdtemp(path.join(os.tmpdir(), "o-pi-agent-loop-bench-"));
-	let activeRun;
-	const server = createServer(async (request, response) => {
-		try {
-			const chunks = [];
-			for await (const chunk of request) chunks.push(chunk);
-			if (request.url?.endsWith("/models")) {
-				response.writeHead(200, { "content-type": "application/json" });
-				response.end('{"data":[{"id":"bench"}]}');
-				return;
-			}
-			if (!request.url?.endsWith("/chat/completions")) {
-				response.writeHead(404).end();
-				return;
-			}
-			if (activeRun === undefined) throw new Error("model request arrived outside an active benchmark run");
-			const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-			const toolResultCount = Array.isArray(body.messages) ? body.messages.filter((message) => message.role === "tool").length : 0;
-			if (toolResultCount === 0) assertReplacementToolSchemas(body.tools);
-			const toolCall = activeRun.toolCalls[toolResultCount];
-			activeRun.requestTimes[toolResultCount] = performance.now();
-			writeChatCompletion(response, toolResultCount, toolCall);
-			activeRun.responseTimes[toolResultCount] = performance.now();
-		} catch (error) {
-			if (activeRun !== undefined) activeRun.serverError = stringifyError(error);
-			if (!response.headersSent) response.writeHead(500, { "content-type": "text/plain" });
-			response.end(stringifyError(error));
-		}
-	});
-	server.listen(0, "127.0.0.1");
-	await once(server, "listening");
-	const address = server.address();
-	if (address === null || typeof address === "string") throw new Error("benchmark server did not expose a TCP port");
-	await writeFile(path.join(temp, "models.json"), benchmarkModels(address.port));
-
-	const samples = [];
-	try {
-		for (let iteration = 0; iteration < options.warmups + options.runs; iteration += 1) {
-			activeRun = { requestTimes: [], responseTimes: [], toolCalls: AGENT_LOOP_TOOL_CALLS };
-			const measured = await measureAgentLoop(temp, activeRun);
-			activeRun = undefined;
-			if (iteration >= options.warmups) samples.push(measured);
-		}
-	} finally {
-		server.close();
-		await once(server, "close");
-		await rm(temp, { recursive: true, force: true });
-	}
-
-	const metrics = [
-		["totalMs", "total CLI task"],
-		["toFirstModelRequestMs", "startup → first model request"],
-		...AGENT_LOOP_TOOL_METRICS,
-		["afterFinalResponseMs", "final model response → process exit"],
-	];
-	const rows = metrics.map(([key, label]) => {
-		const summary = summarize(samples.map((sample) => sample[key]));
-		return { metric: label, "p50 ms": summary.p50, "p95 ms": summary.p95, "min ms": summary.min, "max ms": summary.max };
-	});
-	console.table(rows);
-	return aggregateObjectSamples(samples);
-}
-
 function runLazyComponentsSuite() {
-	printHeading("Deferred component cold/warm cost");
-	const output = {};
-	for (const mode of ["tokenizer", "math"]) {
-		const samples = [];
-		for (let iteration = 0; iteration < options.warmups + options.runs; iteration += 1) {
-			const value = JSON.parse(run(process.execPath, [lazyWorker, mode], true));
-			if (iteration >= options.warmups) samples.push(value);
-		}
-		output[mode] = aggregateObjectSamples(samples);
-		console.log(`\n${mode}`);
-		console.table(numericMetricRows(samples));
+	printHeading("Tokenizer cold/warm cost");
+	const samples = [];
+	for (let iteration = 0; iteration < options.warmups + options.runs; iteration += 1) {
+		const value = JSON.parse(run(process.execPath, [lazyWorker], true));
+		if (iteration >= options.warmups) samples.push(value);
 	}
-	return output;
+	console.table(numericMetricRows(samples));
+	return { tokenizer: aggregateObjectSamples(samples) };
 }
 
 function runExternalSuite(label, scriptName, args) {
@@ -211,194 +74,10 @@ function runExternalSuite(label, scriptName, args) {
 	if (result.status !== 0) throw new Error(`${label} benchmark exited with ${result.status}`);
 }
 
-function measureProcessStartup(flags) {
-	const started = performance.now();
-	run(pi, ["--offline", "--no-session", ...flags, "--list-models", "__o_pi_benchmark_no_match__"], false);
-	return performance.now() - started;
-}
-
-async function measureTuiStartup(flags) {
-	const args = ["--offline", "--no-approve", "--no-session", ...flags, "--thinking", "off"];
-	const started = performance.now();
-	const child = spawnInteractive(pi, args, {
-		cwd: root,
-		detached: true,
-		env: { ...benchmarkEnv(), OPI_NO_NOTIFICATIONS: "1" },
-		stdio: ["ignore", "pipe", "ignore"],
-	});
-	const exited = once(child, "exit");
-	let timer;
-	try {
-		const output = await new Promise((resolve, reject) => {
-			let captured = "";
-			timer = setTimeout(() => reject(new Error("Pi interactive startup timed out")), 20_000);
-			child.stdout.on("data", (chunk) => {
-				captured = `${captured}${chunk}`.slice(-256_000);
-				if (captured.includes("/ commands") || captured.includes("NEW SESSION")) resolve(captured);
-			});
-			child.once("error", reject);
-			child.once("exit", (code) => reject(new Error(`opi exited before the editor appeared (${code})`)));
-		});
-		return { elapsedMs: performance.now() - started, output };
-	} finally {
-		if (timer !== undefined) clearTimeout(timer);
-		if (child.pid !== undefined) {
-			try {
-				process.kill(-child.pid, "SIGTERM");
-			} catch {
-				// The process group already exited.
-			}
-		}
-		await exited;
-	}
-}
-
-async function measureAgentLoop(agentDir, timing) {
-	const started = performance.now();
-	const child = spawn(pi, [
-		"--offline",
-		"--no-session",
-		"--thinking", "off",
-		"--approve",
-		"--model", "__o_pi_benchmark__/bench",
-		"--tools", "ls,find,grep",
-		"--print",
-		"Execute the benchmark tool calls supplied by the model, then reply with only done.",
-	], {
-		cwd: root,
-		env: benchmarkEnv({ PI_CODING_AGENT_DIR: agentDir }),
-		stdio: ["ignore", "pipe", "pipe"],
-	});
-	let stdout = "";
-	let stderr = "";
-	child.stdout.on("data", (chunk) => { stdout += chunk; });
-	child.stderr.on("data", (chunk) => { stderr += chunk; });
-	const timeout = setTimeout(() => child.kill("SIGKILL"), 20_000);
-	const [code] = await once(child, "exit");
-	clearTimeout(timeout);
-	const ended = performance.now();
-	const expectedModelRequests = timing.toolCalls.length + 1;
-	if (code !== 0 || timing.serverError !== undefined || timing.requestTimes.length !== expectedModelRequests || timing.responseTimes.length !== expectedModelRequests) {
-		throw new Error([
-			`agent loop failed with exit ${code}`,
-			`timing=${JSON.stringify(timing)}`,
-			`stdout=${stdout.slice(-1_000)}`,
-			`stderr=${stderr.slice(-1_000)}`,
-		].join("\n"));
-	}
-	const measured = {
-		totalMs: ended - started,
-		toFirstModelRequestMs: timing.requestTimes[0] - started,
-		afterFinalResponseMs: ended - timing.responseTimes.at(-1),
-	};
-	for (const [index, [metric]] of AGENT_LOOP_TOOL_METRICS.entries()) {
-		measured[metric] = timing.requestTimes[index + 1] - timing.responseTimes[index];
-	}
-	return measured;
-}
-
-function writeChatCompletion(response, toolResultCount, toolCall) {
-	response.writeHead(200, {
-		"content-type": "text/event-stream",
-		"cache-control": "no-cache",
-		connection: "keep-alive",
-	});
-	const id = `chatcmpl-benchmark-${toolResultCount}`;
-	const delta = toolCall !== undefined
-		? {
-			role: "assistant",
-			tool_calls: [{
-				index: 0,
-				id: `call_${toolCall.name}_${toolResultCount + 1}`,
-				type: "function",
-				function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) },
-			}],
-		}
-		: { role: "assistant", content: "done" };
-	response.write(`data: ${JSON.stringify({
-		id,
-		object: "chat.completion.chunk",
-		created: 1,
-		model: "bench",
-		choices: [{ index: 0, delta, finish_reason: null }],
-	})}\n\n`);
-	response.write(`data: ${JSON.stringify({
-		id,
-		object: "chat.completion.chunk",
-		created: 1,
-		model: "bench",
-		choices: [{ index: 0, delta: {}, finish_reason: toolCall !== undefined ? "tool_calls" : "stop" }],
-	})}\n\n`);
-	response.end("data: [DONE]\n\n");
-}
-
-function assertReplacementToolSchemas(tools) {
-	const schemas = new Map((Array.isArray(tools) ? tools : []).map((tool) => [tool.function?.name, tool.function?.parameters]));
-	const findProperties = schemas.get("find")?.properties;
-	const grepProperties = schemas.get("grep")?.properties;
-	if (findProperties?.query === undefined || findProperties.glob === undefined || findProperties.pattern !== undefined || grepProperties?.query === undefined
-		|| grepProperties.match !== undefined || grepProperties.pattern !== undefined) {
-		throw new Error("agent-loop requires this repository's replacement find/grep schemas; Pi built-in tools were registered instead");
-	}
-}
-
-function benchmarkModels(port) {
-	return JSON.stringify({ providers: { __o_pi_benchmark__: {
-		baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: "EMPTY", api: "openai-completions",
-		models: [{ id: "bench", name: "Benchmark", reasoning: false, input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 4096,
-			compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false } }],
-	} } });
-}
-
-function createScenarioSamples(scenarios) {
-	return new Map(scenarios.map((scenario) => [scenario.id, []]));
-}
-
-function scenarioRows(scenarios, samples) {
-	const coreP50 = summarize(samples.get("core")).p50;
-	return scenarios.map((scenario) => {
-		const value = summarize(samples.get(scenario.id));
-		return {
-			scenario: scenario.label,
-			"p50 ms": value.p50,
-			"p95 ms": value.p95,
-			"min ms": value.min,
-			"max ms": value.max,
-			"vs core ms": round(value.p50 - coreP50),
-		};
-	});
-}
-
-function deltaRows(scenarios, samples) {
-	const byId = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
-	return [
-		deltaRow(`${byId.get("core").label} → ${byId.get("full").label}`, samples.get("core"), samples.get("full")),
-	];
-}
-
-function deltaRow(metric, baseline, measured) {
-	const deltas = measured.map((value, index) => value - baseline[index]);
-	const value = summarize(deltas);
-	const baselineP50 = summarize(baseline).p50;
-	return {
-		increment: metric,
-		"p50 ms": value.p50,
-		"p95 ms": value.p95,
-		"p50 %": round((value.p50 / baselineP50) * 100),
-	};
-}
-
-function rotate(values, offset) {
-	const index = offset % values.length;
-	return [...values.slice(index), ...values.slice(0, index)];
-}
-
 function readEnvironment() {
 	return {
 		timestamp: new Date().toISOString(),
 		commit: run("git", ["rev-parse", "--short", "HEAD"], true),
-		pi: run(pi, ["--version"], true),
 		bun: process.versions.bun,
 		platform: `${process.platform} ${os.release()} ${process.arch}`,
 		cpu: os.cpus()[0]?.model ?? "unknown",
@@ -410,7 +89,6 @@ function printEnvironment(environment, benchmarkOptions) {
 	console.log("o-pi comprehensive benchmark");
 	console.table([{
 		commit: environment.commit,
-		pi: environment.pi,
 		bun: environment.bun,
 		platform: environment.platform,
 		cpu: environment.cpu,
@@ -423,10 +101,6 @@ function printEnvironment(environment, benchmarkOptions) {
 
 function printHeading(text) {
 	console.log(`\n=== ${text} ===`);
-}
-
-function stringifyError(error) {
-	return error instanceof Error ? error.message : String(error);
 }
 
 function readOptions(args) {
@@ -477,7 +151,7 @@ Options:
   --runs=N                Measured process-cold runs (default: 7).
   --warmups=N             Warmup runs for unified suites (default: min(2, runs)).
   --suites=LIST           Comma-separated suites or all.
-                          startup,agent-loop,lazy,file-tools,file-search,code-index,web-tools
+                          lazy,file-tools,file-search,code-index,web-tools
   --json=PATH             Write structured unified-suite results to PATH.
   --plugin=PATH            Load an external suite module (repeatable).
   --help                  Show this help.
@@ -485,6 +159,6 @@ Options:
 Examples:
   bun run bench
   bun run bench --quick
-  bun run bench --runs=9 --suites=startup,agent-loop,lazy --json=bench.json
+  bun run bench --runs=9 --suites=lazy --json=bench.json
 `);
 }

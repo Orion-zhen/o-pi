@@ -8,7 +8,7 @@ import { packagedBunFlags } from "../../src/harness/runtime/invocation.ts";
 const archive = promisify(execFile);
 
 export async function publishTar({ appDir, target, platform, output, level, directoryOnly }) {
-	const name = target === "tui" ? "opi" : `opi-${target}`;
+	const name = `opi-${target}`;
 	const desktop = target === "desktop";
 	const runtimes = desktop ? ["electron"] : ["node", "bun"];
 	const entry = desktop ? "." : "main.mjs";

@@ -24,10 +24,10 @@ export class SessionBindings {
 	private pet: ReturnType<typeof openPet>;
 	private attention: ReturnType<typeof observeAttention> | undefined;
 	private turn = 0;
-	private readonly standardCommands;
+	readonly commands;
 	constructor(private session: WorkspaceSession, private tools: WorkspaceToolBindings, private presentation: SessionPresentation | undefined,
 		private discover: (warn: (message: string) => void) => Promise<void>) {
-		this.standardCommands = this.buildCommands();
+		this.commands = this.buildCommands();
 	}
 
 	context(signal = this.session.agent.signal) {
@@ -46,12 +46,6 @@ export class SessionBindings {
 			pruneCommand(port), speedCommand(port), presenceCommand(() => this.presence, this.tools.workspace.site),
 			usageCommand(presentation.usageService, (_, result) => presentation.usage(result)),
 		];
-	}
-
-	get commands() {
-		return this.session.modelRuntime.hasNativeProvider("llama.cpp") ? [
-			...this.standardCommands, { name: "llama", description: "Manage llama.cpp router models", handler: () => this.notify("/llama is available in interactive mode", "warning") },
-		] : this.standardCommands;
 	}
 
 	async start(event: SessionStartEvent) {

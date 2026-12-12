@@ -114,7 +114,7 @@ export class WorkspaceSession {
 		}, config.title);
 		this.toolBindings = config.tools;
 		this.tools = bindWorkspaceExecution(this, this.toolBindings);
-		this.selection = new SessionSelection(this, config.tools.workspace, config.tools.presentation.ui, config.tools.startup);
+		this.selection = new SessionSelection(this, config.tools.workspace, config.tools.presentation.ui);
 
 		this.unsubscribeAgent = this.agent.subscribe(this.handleAgentEvent);
 		this.loadout.installAgentToolHooks();

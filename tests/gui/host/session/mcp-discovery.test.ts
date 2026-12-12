@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { startModelServer, type ModelResponse } from "../../../cli/model-server.ts";
+import { startModelServer, type ModelResponse } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";

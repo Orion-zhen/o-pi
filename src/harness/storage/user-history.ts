@@ -10,7 +10,7 @@ const LOCK_RETRY_MS = 10;
 const LOCK_TIMEOUT_MS = 5_000;
 const STALE_LOCK_MS = 30_000;
 
-export interface UserHistoryRecord {
+interface UserHistoryRecord {
 	timestamp: string;
 	cwd: string;
 	session: string;

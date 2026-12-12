@@ -17,14 +17,12 @@ export async function directoryInstruction(dir: string, names = contextNames) {
 	}
 }
 
-export interface PromptFileSelection { context: boolean; system: boolean; append: boolean }
+export interface PromptFileSelection { system: boolean; append: boolean }
 
 export async function* workspacePromptFiles(root: string, inputs: PromptFileSelection) {
-	if (inputs.context) {
-		for (const dir of [...ancestorDirectories(root)].reverse()) {
-			const file = await directoryInstruction(dir);
-			if (file) yield file;
-		}
+	for (const dir of [...ancestorDirectories(root)].reverse()) {
+		const file = await directoryInstruction(dir);
+		if (file) yield file;
 	}
 	for (const [enabled, name] of [[inputs.system, "SYSTEM.md"], [inputs.append, "APPEND_SYSTEM.md"]] as const) {
 		if (!enabled) continue;

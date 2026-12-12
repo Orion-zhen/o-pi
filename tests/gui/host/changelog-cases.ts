@@ -84,12 +84,12 @@ export function changelogTests(context: () => { host: GuiClient; cwd: string; ag
 			expect(await other.query({ query: "startupChangelog" }, null)).not.toBeNull();
 		});
 
-		it("TUI 已记录版本或降级时不展示，也不回退已读版本", async () => {
+		it("Pi 已记录版本或降级时不展示，也不回退已读版本", async () => {
 			const { host, cwd } = context();
 			for (const version of [VERSION, "999.0.0"]) {
-				const tui = SettingsManager.create(cwd);
-				tui.setLastChangelogVersion(version);
-				await tui.flush();
+				const pi = SettingsManager.create(cwd);
+				pi.setLastChangelogVersion(version);
+				await pi.flush();
 				expect(await host.query({ query: "startupChangelog" }, null)).toBeNull();
 				expect((await settings()).lastChangelogVersion).toBe(version);
 			}

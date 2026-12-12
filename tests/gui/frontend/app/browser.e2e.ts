@@ -2,7 +2,7 @@ import { test, expect } from "../../helpers/fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { startModelServer } from "../../../cli/model-server.ts";
+import { startModelServer } from "../../../helpers/model-server.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import { exerciseComposerRunning, exerciseSuggestions } from "../features/chat/composer/composer-steps.ts";
 import { prepareRichTools } from "../features/chat/tools/rich-tools-server.ts";

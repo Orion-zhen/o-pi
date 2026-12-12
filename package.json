@@ -6,30 +6,28 @@
 	"type": "module",
 	"private": true,
 	"scripts": {
-		"dev:tui": "bun src/tui/main.ts",
 		"dev:web": "bun run build:gui && bun src/web/main.ts",
 		"dev:desktop": "bun run tar:desktop --dir && electron dist/desktop/app",
 
 		"build": "bun scripts/build.mjs",
-		"build:tui": "bun scripts/build.mjs tui",
 		"build:web": "bun scripts/build.mjs web",
 		"build:desktop": "bun scripts/build.mjs desktop",
 		"build:remote-worker": "bun scripts/build.mjs remote-worker",
 		"build:gui": "vite build --config vite.gui.config.ts",
 
-		"tar:tui": "bun scripts/build.mjs tar tui",
 		"tar:web": "bun scripts/build.mjs tar web",
 		"tar:desktop": "bun scripts/build.mjs tar desktop",
 		"tar:remote-worker": "bun scripts/build.mjs tar remote-worker",
 
 		"typecheck": "tsc",
-		"test": "bun run build:tui && vitest run",
+		"test": "vitest run",
 		"test:gui": "bun run build:gui && bun run build:web && playwright test --config playwright.gui.config.ts",
 		"test:desktop": "bun run tar:desktop --dir && playwright test --config playwright.desktop.config.ts",
-		"bench": "bun run build:tui && bun scripts/bench.mjs"
+		"bench": "bun scripts/bench.mjs"
 	},
 	"devDependencies": {
 		"@playwright/test": "latest",
+		"@resvg/resvg-js": "latest",
 		"@tailwindcss/vite": "latest",
 		"@types/node": "latest",
 		"@types/picomatch": "latest",
@@ -74,7 +72,6 @@
 		"@mozilla/readability": "latest",
 		"@napi-rs/canvas": "latest",
 		"@react-symbols/icons": "latest",
-		"@resvg/resvg-js": "latest",
 		"@tanstack/react-virtual": "latest",
 		"@xhayper/discord-rpc": "latest",
 		"class-variance-authority": "latest",
@@ -85,7 +82,6 @@
 		"@silvia-odwyer/photon-node": "0.3.4",
 		"quickjs-wasi": "3.6.2",
 		"file-type": "latest",
-		"get-east-asian-width": "latest",
 		"gpt-tokenizer": "latest",
 		"ignore": "latest",
 		"ipaddr.js": "latest",

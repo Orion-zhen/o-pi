@@ -4,7 +4,6 @@ import type { EditParams } from "../../../src/harness/file-tools/edit/types.ts";
 import type { ReadParams } from "../../../src/harness/file-tools/read/types.ts";
 import type { WriteParams } from "../../../src/harness/file-tools/write/types.ts";
 import { LocalFileTools } from "../../../src/harness/file-tools/pi/local-tools.ts";
-import { previewEditWorkspace } from "../../../src/harness/file-tools/pi/preview-edit.ts";
 import { executeFile } from "../../helpers/file-invocation.ts";
 import { useTestConfigs, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -22,7 +21,6 @@ export function createCrudTestContext() {
 		read: (params: ReadParams, signal?: AbortSignal) => executeFile(["read", params], { ...invocation(), ...(signal && { signal }) }),
 		write: (params: WriteParams) => executeFile(["write", params], invocation()),
 		edit: (params: EditParams) => executeFile(["edit", params], invocation()),
-		preview: (params: EditParams) => previewEditWorkspace(workspace.path, params),
 		async useConfig(config: Record<string, unknown>) {
 			const file = configFile("file-tools");
 			await writeFile(file, JSON.stringify(config));

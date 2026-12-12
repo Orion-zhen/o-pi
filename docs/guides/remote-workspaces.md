@@ -55,18 +55,17 @@ ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依�
 
 | 入口 | SSH 主机 | WSL 发行版 |
 | --- | --- | --- |
-| CLI/TUI | `opi --ssh devbox:~/repo/app` | `opi --wsl Ubuntu:~/repo/app` |
 | Web | `opi-web --cwd ssh://devbox:~/repo/app` | `opi-web --cwd wsl://Ubuntu:~/repo/app` |
 | Desktop | `opi-desktop --workspace ssh://devbox:~/repo/app` | `opi-desktop --workspace wsl://Ubuntu:~/repo/app` |
 
-路径由目标系统解析。省略路径或填写 `~` 会打开登录用户的主目录。`repo/app` 和 `~/repo/app` 都从该目录算起。绝对路径使用目标系统的格式，如 `/srv/app` 或 `opi --ssh "winbox:C:/My Projects/app"`。`ssh://devbox/srv/app` 指向绝对路径 `/srv/app`。
+路径由目标系统解析。省略路径或填写 `~` 会打开登录用户的主目录。`repo/app` 和 `~/repo/app` 都从该目录算起。绝对路径使用目标系统的格式，如 `/srv/app` 或 `ssh://winbox:C:/My Projects/app`。`ssh://devbox/srv/app` 指向绝对路径 `/srv/app`。
 
 在 Web 或 Desktop 的工作区选择器中，打开“远程”→“连接远程工作区”。默认方式为 SSH，填写主机别名。Windows 宿主还可选择 WSL，填写发行版名称。输入远端路径后点击“连接”。文件预览见[工作区与文件](../reference/gui/workspace.md)。
 
-TUI 中可以用 `!pwd` 核对位置。手动 `!` 始终使用目标系统的 Bash，未安装 Bash 时不会改用 PowerShell。模型凭据和审批留在宿主。项目的 `AGENTS.md` 无需信任即可进入上下文，自动加载项目技能和系统提示词则需要项目信任。第三方扩展仍可访问宿主文件，只启用你信任的扩展。
+模型凭据和审批留在宿主。项目的 `AGENTS.md` 无需信任即可进入上下文，自动加载项目技能和系统提示词则需要项目信任。
 
 ## 继续会话
 
-CLI 和 GUI 共用宿主保存的会话。要恢复某次会话，可复制 TUI 退出时打印的命令。要继续同一工作区最近的会话，按连接方式运行 `opi --ssh devbox:~/repo/app --continue` 或 `opi --wsl Ubuntu:~/repo/app --continue`。
+在 Web 或 Desktop 的会话列表中选择远程会话即可继续。打开历史会话时，宿主会自动重新连接对应的工作区。
 
 如果写文件或执行命令时断线，先检查远端结果再决定是否重试。opi 不会自动重放写入，也不会改在宿主执行。各工具的执行位置、配置来源和会话目录见[远程工作区参考](../reference/remote-workspaces/README.md)。

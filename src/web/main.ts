@@ -2,7 +2,7 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { initializeApplication } from "../harness/runtime/initialize.ts";
-import { parseWebArgs } from "./cli.ts";
+import { parseWebArgs } from "./args.ts";
 import { childRole, runChildProcess } from "../harness/runtime/child-entry.ts";
 import { installationRoot, packaging } from "../harness/runtime/paths.ts";
 

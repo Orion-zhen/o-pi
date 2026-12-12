@@ -5,7 +5,7 @@ import path from "node:path";
 import { getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectedRequests } from "../../fixtures/pi-migration/requests.ts";
-import { startModelServer } from "../../cli/model-server.ts";
+import { startModelServer } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-prompt-transcript-");
@@ -164,7 +164,7 @@ describe("原生会话提示词增量", () => {
 		manager.appendCompaction("earlier work", kept.id, 10000);
 		const entries = manager.getEntries();
 		await host.dispose();
-		host = await start(SessionManager.inMemory(cwd, undefined, entries));
+		host = await start(SessionManager.inMemory(cwd, entries));
 		const count = host.session.messages.filter((message) => message.role === "system").length;
 		await host.session.prompt("after compaction");
 		expect(getCurrentSystemPrompt(host.session.messages)).toBe(prompt);
@@ -180,7 +180,7 @@ describe("原生会话提示词增量", () => {
 		await host.session.prompt("second");
 		const entries = host.session.sessionManager.getEntries();
 		await host.dispose();
-		host = await start(SessionManager.inMemory(cwd, undefined, entries));
+		host = await start(SessionManager.inMemory(cwd, entries));
 		await host.session.prompt("resume");
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
 		await host.session.recovery.navigateTree(firstLeaf, { summarize: false });

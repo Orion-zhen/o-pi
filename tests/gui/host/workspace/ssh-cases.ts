@@ -210,7 +210,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		} finally { connect.mockRestore(); try { await host.host.dispose(); } finally { await sshd.dispose(); } }
 	});
 
-	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 工作区与本机会话隔离执行，CLI 可续聊，工作台读取远端文件", async () => {
+	it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 工作区与本机会话隔离执行，可恢复会话，工作台读取远端文件", async () => {
 		const { host, cwd } = context();
 		const sshd = await startTestSshd();
 		const remote = host.host.createClient();
@@ -240,12 +240,8 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			expect((await readSessionIndex([location])).sessions).toEqual([expect.objectContaining({ cwd: location, path: file })]);
 			const id = readSnapshot(remote).sessionId;
 			await dispatchCurrent(remote, { action: "new" });
-			const cli = promisify(execFile)("bun", [path.resolve("src/tui/main.ts"), "--ssh", `fixture:~/${path.relative(sshd.dir, sshd.root)}`, "--session", id,
-				"--offline", "--no-approve", "--no-mcp", "--name", "CLI 续聊", "-p"], { cwd, timeout: 8000 });
-			cli.child.stdin?.end();
-			await cli;
 			await remote.dispatch({ action: "openSession", path: file }, null);
-			expect(readSnapshot(remote)).toMatchObject({ cwd: location, name: "CLI 续聊" });
+			expect(readSnapshot(remote)).toMatchObject({ cwd: location, sessionId: id });
 			expect(JSON.stringify(readSnapshot(remote).messages)).toContain("remote marker");
 			expect(await queryCurrent(remote, { query: "files", prefix: "out" })).toEqual(["output.txt"]);
 			for (const name of ['quoted".txt', `quoted'".txt`]) await writeFile(path.join(sshd.root, name), "");

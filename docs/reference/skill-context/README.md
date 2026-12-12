@@ -6,10 +6,10 @@
 
 用户技能来自本机的 `~/.pi/agent/skills` 和 `~/.agents/skills`。信任项目后，opi 还会从工作目录向上查找项目技能，直到最近的 Git 根目录。本机同名技能沿用 Pi 的发现结果，保留最先发现的条目。SSH 会话中，受信任的远端项目技能优先于同名的本机技能。
 
-- **本地项目**：从当前目录的 `.pi/skills`、祖先目录的 `.pi/skills` 和 `.agents/skills` 发现技能。GUI 使用会话资源目录，TUI 仍由 Pi 与 opi 的内置扩展完成发现。非 Git 工作区查到文件系统根。扫描沿用 Pi 的递归、忽略和 `SKILL.md` 解析规则。
+- **本地项目**：从当前目录的 `.pi/skills`、祖先目录的 `.pi/skills` 和 `.agents/skills` 发现技能。非 Git 工作区查到文件系统根。扫描沿用 Pi 的递归、忽略和 `SKILL.md` 解析规则。
 - **SSH 项目**：在远端每层依次查找 `.pi/skills` 和 `.agents/skills`。非 Git 工作区只查工作目录。扫描跳过符号链接，遵循技能目录内的 `.gitignore`、`.ignore` 和 `.fdignore`。一次请求只返回技能头部，加载时才读取正文。
 
-`/reload` 刷新技能索引，`--no-skills` 关闭技能自动发现。
+`/reload` 刷新技能索引。
 
 ## SKILL.md
 

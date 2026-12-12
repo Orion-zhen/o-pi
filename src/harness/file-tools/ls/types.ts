@@ -2,7 +2,7 @@ import { Type, type Static } from "typebox";
 import type { lsParameters } from "./schema.ts";
 
 export type LsParams = Static<typeof lsParameters>;
-export const lsEntrySchema = Type.Object({
+const lsEntrySchema = Type.Object({
 	name: Type.String(), path: Type.String(), type: Type.Enum(["directory", "file", "symlink", "other"]),
 	link_target: Type.Optional(Type.String()), ignored: Type.Optional(Type.Boolean()), ignore_source: Type.Optional(Type.String()),
 });

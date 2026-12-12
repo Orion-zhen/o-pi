@@ -1,7 +1,7 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../../helpers/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 const fixture = (name: string) => readFile(new URL(`../../../../../fixtures/heic/${name}.heic`, import.meta.url));

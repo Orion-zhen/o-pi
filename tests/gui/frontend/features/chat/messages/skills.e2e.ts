@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect } from "../../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../../helpers/model-server.ts";
 
 async function expectSuccessIcon(card: Locator) {
 	const color = await card.evaluate((element) => {

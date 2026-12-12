@@ -2,7 +2,7 @@ import { configureModel } from "../gui/helpers/model-fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./desktop-fixture.ts";
-import { startModelServer } from "../cli/model-server.ts";
+import { startModelServer } from "../helpers/model-server.ts";
 
 interface Timing {
 	run: string;

@@ -33,7 +33,7 @@ const HeadersSchema = Type.Record(Type.String(), Type.String(), {
 });
 
 const ModelFieldDescriptions = {
-	name: "Display name, also matched by --model patterns.",
+	name: "Display name, also matched by model patterns.",
 	reasoning: "Whether the model supports thinking.",
 	contextWindow: "Context window in tokens.",
 	maxTokens: "Maximum output tokens.",

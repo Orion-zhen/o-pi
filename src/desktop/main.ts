@@ -1,5 +1,4 @@
 import { app, BrowserWindow, dialog, protocol, shell } from "electron";
-import { takeProgramResumeToken } from "@earendil-works/pi-tui";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
@@ -20,7 +19,7 @@ import { showDesktopNotification } from "./native/notifications.ts";
 import { DesktopTaskStatus } from "./native/task-status.ts";
 import { createDesktopWindow } from "./native/window.ts";
 
-takeProgramResumeToken();
+delete process.env.OSC7577_TOKEN;
 protocol.registerSchemesAsPrivileged([
 	{ scheme: "opi", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);

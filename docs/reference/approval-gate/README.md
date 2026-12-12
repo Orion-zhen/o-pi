@@ -44,16 +44,16 @@ PowerShell 直接调用 `cmd /c` 时，可用 `command: ["cmd:{rd,rmdir}", "/s"]
 
 ## 选择
 
-| GUI 按钮 | TUI / RPC 选项 | 效果 |
-| --- | --- | --- |
-| 允许一次 | Allow once | 放行当前调用 |
-| 本会话允许 | Allow for session | 放行当前调用并保存会话授权。仅当所有待审批单元都能精确记忆时提供 |
-| 拒绝 | Deny | 拒绝调用 |
-| 拒绝并说明 | Deny with instruction | 拒绝并把附加指令返回给代理 |
+| GUI 按钮 | 效果 |
+| --- | --- |
+| 允许一次 | 放行当前调用 |
+| 本会话允许 | 放行当前调用并保存会话授权。仅当所有待审批单元都能精确记忆时提供 |
+| 拒绝 | 拒绝调用 |
+| 拒绝并说明 | 拒绝并把附加指令返回给代理 |
 
 两种 shell 的授权按工具名和工作目录隔离。webfetch 放行绑定完整 origin 和网络范围。
 
-TUI 的方向键选择操作，PageUp/PageDown 浏览内容，Enter 确认，Esc 或 Ctrl+C 拒绝。GUI 展示结构化命令、敏感单元和文件内容，RPC 使用选择与输入接口。
+GUI 展示结构化命令、敏感单元和文件内容。
 
 在 GUI 中选择「拒绝并说明」后，工具调用已被拒绝。原弹窗保留请求详情，底部切换为多行说明框。发送说明会把内容交给代理。跳过说明、按 Esc 或等待超时均不附加指令。
 
@@ -68,7 +68,7 @@ TUI 的方向键选择操作，PageUp/PageDown 浏览内容，Enter 确认，Esc
 | `enabled` | 总开关 |
 | `ui.timeout_seconds` | 审批超时，单位为秒，0 表示不超时 |
 | `ui.non_interactive` | 无界面时 block 或 allow，默认 block |
-| `ai_review.enabled` | AI 辅助审批，默认关闭。只在 GUI 或 TUI 弹窗中运行，RPC 和无界面调用沿用原策略 |
+| `ai_review.enabled` | AI 辅助审批，默认关闭。只在 GUI 弹窗中运行，无界面调用沿用原策略 |
 | `ai_review.model` | `null` 使用当前会话模型，也可指定 `provider/model` |
 | `ai_review.thinking_level` | 按审批模型支持的等级调整，默认 `off` 取最低可用等级。不继承或改变主会话的思考等级 |
 | `ai_review.auto_apply_seconds` | 收到建议后等待多少秒再自动采纳。默认 `0`，只展示建议 |

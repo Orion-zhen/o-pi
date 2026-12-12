@@ -44,7 +44,7 @@ it("桌宠依次收到工具调用、审批、执行进度和下一轮回复", a
 	vi.useFakeTimers({ toFake: ["Date"], now: 0 });
 	const update = (event: Extract<MessageUpdateEvent["assistantMessageEvent"], { contentIndex: number }>) =>
 		pet.message_update({ type: "message_update", message: event.partial, assistantMessageEvent: event });
-	const toolName = "bash", toolCallId = "build-1", args = { command: "bun run build:tui" };
+	const toolName = "bash", toolCallId = "build-1", args = { command: "bun run build:web" };
 	const tool = { toolName, toolCallId, args };
 	const thinking = { type: "thinking", thinking: "" } as const;
 	const call = { type: "toolCall", name: toolName, id: toolCallId, arguments: args } as const;

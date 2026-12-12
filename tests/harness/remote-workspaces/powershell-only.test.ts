@@ -1,7 +1,7 @@
 import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { expect, it } from "vitest";
 import { createRemoteSession } from "../../../src/harness/remote-workspaces/bindings/session.ts";
-import { parseSshTarget } from "../../../src/harness/remote-workspaces/connections/ssh/address.ts";
+import { sshTarget } from "../../helpers/sshd.ts";
 import { openRemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
 import { workspaceTools } from "../../helpers/workspace-tools.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
@@ -11,10 +11,10 @@ const target = process.env.OPI_TEST_POWERSHELL_ONLY_SSH_TARGET;
 const temp = useTempDir("opi-ssh-powershell-");
 it.runIf(target)("只有 PowerShell 的 Windows 工作区可运行模型工具，手动命令仍要求 Bash", async () => {
 	if (!target) throw new Error("Missing Windows SSH target");
-	const ws = await openRemoteWorkspace(parseSshTarget(target));
+	const ws = await openRemoteWorkspace(sshTarget(target));
 	try {
 		expect(ws.platform).toBe("win32");
-		const session = createRemoteSession(ws, temp.path, { skills: "off", contextFiles: false });
+		const session = createRemoteSession(ws, temp.path);
 		const tools = workspaceTools(session, temp.path);
 		const { registered } = tools;
 		const ctx = { cwd: temp.path, sessionManager: SessionManager.inMemory(temp.path), isProjectTrusted: () => false };

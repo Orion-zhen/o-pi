@@ -6,7 +6,7 @@ import { runtimePlugin } from "./plugins.mjs";
 export async function buildBinary({ root, target, staging, ui, platform, output }) {
 	await mkdir(output, { recursive: true });
 	const worker = target === "remote-worker";
-	const resources = await collectAssets(root, staging, { platform, worker, tui: target === "tui", extra: target === "web" ? [[ui, "gui"]] : [] });
+	const resources = await collectAssets(root, staging, { platform, worker, extra: target === "web" ? [[ui, "gui"]] : [] });
 	const entry = path.join(staging, "entry.ts");
 	const imports = resources.map(source => `import ${JSON.stringify(source)} with { type: "file" };`);
 	const piSetup = worker ? "" : `process.env.PI_PACKAGE_DIR = import.meta.dir + "/pi";`;
@@ -22,7 +22,7 @@ await import(${JSON.stringify(path.join(root, "src", target, "main.ts"))});\n`);
 		await writeFile(source, `import ${JSON.stringify(relative === "utils/image-resize-worker" ? path.join(root, "src/harness/media/image-resize-worker.ts") : "@earendil-works/pi-codemode/worker")};\n`);
 		workers.push(source);
 	}
-	const name = target === "tui" ? "opi" : `opi-${target}`;
+	const name = `opi-${target}`;
 	const result = await Bun.build({
 		entrypoints: [entry, ...workers],
 		root: staging,

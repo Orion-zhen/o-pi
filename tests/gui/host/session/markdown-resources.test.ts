@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { startModelServer } from "../../../cli/model-server.ts";
+import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";

@@ -4,7 +4,7 @@ import { startWebProcess } from "../../../../web/web-process.ts";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { startModelServer, type ModelResponse } from "../../../../cli/model-server.ts";
+import { startModelServer, type ModelResponse } from "../../../../helpers/model-server.ts";
 import { deferred } from "../../../../helpers/async.ts";
 import { storeSession } from "../../../helpers/session-fixture.ts";
 import { expectActivityTrail } from "./activity-border-assertions.ts";

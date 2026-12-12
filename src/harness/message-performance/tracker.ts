@@ -84,7 +84,7 @@ function publish(active: ActiveMeasurement, ...messages: MeasuredAssistantMessag
 	const firstVisibleAt = firstThinkingAt === undefined ? firstTextAt
 		: firstTextAt === undefined ? firstThinkingAt : Math.min(firstThinkingAt, firstTextAt);
 	const latency = (at: number | undefined) => at === undefined || requestStartedAt === undefined ? null : at - requestStartedAt;
-	// 扩展事件先于 GUI/TUI 和会话落盘。元数据随消息保存，不依赖全局缓存。
+	// 扩展事件先于 GUI 和会话落盘。元数据随消息保存，不依赖全局缓存。
 	const measurement = {
 		bodyTps: { ...active.bodyTps },
 		ttftWithThinkingMs: latency(firstVisibleAt),

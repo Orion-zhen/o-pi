@@ -73,11 +73,4 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		title: "Discord 状态", fields: [field("enabled"), { ...field("profile", "profile"), enabledBy: "enabled" }],
 		disclosure: { title: "高级选项", fields: [field("application_id"), field("update_interval_ms"), field("retry_interval_ms")] },
 	}],
-	tui: [
-		{ title: "CLI 外观", fields: [
-			field("enabled"), field("icons", "radio"),
-			field("chrome.title"), field("chrome.header"), field("chrome.footer"),
-		] },
-		{ title: "首页与渲染", fields: [field("home.enabled"), field("home.show_tips"), field("math.enabled")] },
-	],
 };

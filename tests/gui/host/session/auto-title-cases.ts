@@ -4,7 +4,7 @@ import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { describe, expect, it, vi } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiDialog } from "../../../../src/gui/shared/protocol/state.ts";
-import type { ModelRequest, ModelResponse } from "../../../cli/model-server.ts";
+import type { ModelRequest, ModelResponse } from "../../../helpers/model-server.ts";
 import { deferred } from "../../../helpers/async.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 import { readSnapshot } from "../read-snapshot.ts";

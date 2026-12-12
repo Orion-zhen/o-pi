@@ -78,7 +78,6 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 			</>;
 			case "ssh": return <SshSettings query={globalQuery} send={dispatch} disabled={!connected} />;
 			case "storage": return <StorageSettings query={globalQuery} send={dispatch} connected={connected} active={category === "storage"} />;
-			case "terminal": return module("tui", "终端界面");
 		}
 	};
 	return <SettingsStateContext value={state}>

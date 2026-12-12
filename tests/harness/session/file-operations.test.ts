@@ -70,10 +70,10 @@ it("首写与随后追加失败都不推进叶节点，重试不丢首条未回�
 	expect(readFileSync(file, "utf8").startsWith(prefix)).toBe(true);
 });
 
-it("重命名后按头部 ID 和工作区查找，fork 保留工具、摘要和独立用量条目", () => {
+it("重命名后可重开，fork 保留工具、摘要和独立用量条目", () => {
 	const dir = join(temp.path, "shared");
 	const cwd = join(temp.path, "workspace");
-	const manager = SessionManager.create(cwd, dir, { id: "custom-id" });
+	const manager = SessionManager.create(cwd, dir);
 	const root = manager.appendMessage(question("question"));
 	const usage = { input: 10, output: 20, cacheRead: 30, cacheWrite: 40, totalTokens: 100,
 		cost: { input: 0.1, output: 0.2, cacheRead: 0.3, cacheWrite: 0.4, total: 1 } };
@@ -83,8 +83,6 @@ it("重命名后按头部 ID 和工作区查找，fork 保留工具、摘要和�
 	const leaf = manager.branchWithSummary(root, "另一条路径", undefined, false, usage);
 	const file = join(dir, "renamed.jsonl");
 	renameSync(pathOf(manager), file);
-	expect(SessionManager.findById(cwd, "custom-id", dir)).toBe(file);
-	expect(SessionManager.findById(temp.path, "custom-id", dir)).toBeUndefined();
 	const reopened = SessionManager.open(file, dir);
 	expect(reopened.getEntries()).toEqual(manager.getEntries());
 	expect(reopened.getLeafEntry()).toMatchObject({ id: leaf, parentId: root, fromId: abandoned.id, usage });

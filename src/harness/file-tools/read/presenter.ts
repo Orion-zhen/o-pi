@@ -24,11 +24,11 @@ export function formatReadModelResult(result: ReadSuccess): string {
 	return `<read ${attrs.join(" ")}>\n${formatReadTextContent(result)}</read>`;
 }
 
-export function readTextRangeLabel(result: Pick<ReadSuccess, "segments">): string {
+function readTextRangeLabel(result: Pick<ReadSuccess, "segments">): string {
 	return result.segments.map((segment) => `${segment.start_line}-${segment.end_line}`).join(",");
 }
 
-export function readPdfRangeLabel(pages: readonly Pick<ReadPdfPage, "number">[]): string {
+function readPdfRangeLabel(pages: readonly Pick<ReadPdfPage, "number">[]): string {
 	return formatReadRanges(mergeReadRanges(pages.map((page) => ({ start: page.number, end: page.number }))));
 }
 

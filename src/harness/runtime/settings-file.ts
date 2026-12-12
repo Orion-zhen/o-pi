@@ -45,12 +45,6 @@ export interface SessionConfigData {
 	shellPath?: string;
 	shellCommandPrefix?: string;
 	theme?: string;
-	tuiMode?: "regular" | "fullscreen";
-	themes?: string[];
-	showHardwareCursor?: boolean;
-	fullscreenCopyOnSelect?: boolean;
-	fullscreenWheelScrollLines?: import("@earendil-works/pi-tui").WheelScrollLines;
-	hideThinkingBlock?: boolean;
 	deviceId?: string;
 	lastChangelogVersion?: string;
 }

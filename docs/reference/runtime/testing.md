@@ -7,16 +7,13 @@
 ```bash
 bun run typecheck
 bun run vitest run tests/harness/<模块>
-bun run test tests/cli tests/rpc
 ```
 
-`bun run test` 先构建 TUI，再运行 Vitest。只验证源码时直接运行定向 Vitest 用例，避免重复构建。
+`bun run test` 直接运行 Vitest，可附加测试目录或文件路径。
 
 | 目录 | 范围 |
 | --- | --- |
 | `tests/harness/` | 业务模块和 SDK 工具流程 |
-| `tests/tui/` | 终端界面和呈现 |
-| `tests/cli/`、`tests/rpc/` | 真实入口和协议 |
 | `tests/gui/frontend/` | 按前端模块组织的单元测试和 Web E2E |
 | `tests/gui/host/` | GUI 宿主、配置、会话与工作区流程 |
 | `tests/gui/helpers/` | GUI 共享夹具 |
@@ -29,11 +26,11 @@ bun run test tests/cli tests/rpc
 
 ## SSH 工作区
 
-在 Linux 或 macOS 上，确保 `ssh`、`sshd` 和 `ssh-keygen` 在 `PATH` 中。测试在本机启动临时 SSH 服务，把构建产物放入测试账户的 `PATH`。部分用例还会在远端运行 Node.js 脚本。以下命令验证工作区连接、工具调用的传输量、取消和 CLI 续聊：
+在 Linux 或 macOS 上，确保 `ssh`、`sshd` 和 `ssh-keygen` 在 `PATH` 中。测试在本机启动临时 SSH 服务，把构建产物放入测试账户的 `PATH`。部分用例还会在远端运行 Node.js 脚本。以下命令验证工作区连接、工具调用的传输量、取消和 GUI 续聊：
 
 ```bash
 bun run build:remote-worker
-OPI_TEST_SSHD=1 bun run test tests/harness/remote-workspaces tests/cli/ssh.test.ts
+OPI_TEST_SSHD=1 bun run test tests/harness/remote-workspaces tests/gui/host/host.test.ts
 ```
 
 原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/remote-workspaces/native-windows.test.ts`。
@@ -65,22 +62,5 @@ bun run test:desktop tests/desktop/desktop-runtime.integration.ts
 ```
 
 测试进程设置 `OPI_NO_NOTIFICATIONS=1`，关闭系统通知并保留审批交互。通知单元测试模拟系统 API。
-
-## 独立产物
-
-验证 Linux x64 的 TUI 归档能在 Node 和 Bun 下启动子代理：
-
-```bash
-bun run tar:tui
-OPI_TEST_TUI_ARCHIVE=dist/tui/opi-linux-x64.tar.zst bun run test tests/cli/cli.test.ts -t '子代理使用原配置'
-```
-
-Linux 可通过 Podman 检查无 Node/Bun、无仓库挂载时的二进制运行：
-
-```bash
-OPI_CONTAINER_IMAGE=docker.io/library/eclipse-temurin:17-jdk bun run test tests/cli/container.test.ts
-```
-
-容器挂载临时测试目录，通过宿主网络访问本地模型服务。镜像需要可运行产物的 glibc，且不预装 Node/Bun。
 
 性能测量见[基准](benchmark.md)。

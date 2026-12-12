@@ -43,7 +43,3 @@ export function aggregateObjectSamples(samples, digits = 1) {
 	if (first === undefined) return {};
 	return Object.fromEntries(Object.keys(first).map((metric) => [metric, summarize(samples.map((sample) => sample[metric]), digits)]));
 }
-
-export function samplesToObject(samples, digits = 1) {
-	return Object.fromEntries([...samples].map(([id, values]) => [id, summarize(values, digits)]));
-}

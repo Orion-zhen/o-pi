@@ -3,13 +3,13 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { ancestorDirectories, safeRealpath } from "./paths.ts";
 
-export const resourceExists = (file: string) => statSync(file, { throwIfNoEntry: false }) !== undefined;
+const resourceExists = (file: string) => statSync(file, { throwIfNoEntry: false }) !== undefined;
 
-export function isSkillsPlaceholder(skills: string): boolean {
+function isSkillsPlaceholder(skills: string): boolean {
 	return lstatSync(skills).isDirectory() && readdirSync(skills).length === 0;
 }
 
-/** Pi 要求信任的资源。宿主 SSH 会话目录中的空 skills 只是 CLI 占位，不是技能。 */
+/** Pi 要求信任的资源。宿主 SSH 会话目录中的空 skills 是历史占位目录。 */
 export function hasRemoteSessionResources(cwd: string, side: "host" | "worker"): boolean {
 	const root = realpathSync(cwd);
 	const pi = path.join(root, ".pi");

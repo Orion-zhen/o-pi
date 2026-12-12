@@ -26,7 +26,7 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目
 		await writeFile(path.join(agents, "inspect.md"), "shadowed");
 
 		const workspace = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: cwd });
-		const templates = createRemoteSession(workspace, dir, { contextFiles: false, skills: "off" }).templates();
+		const templates = createRemoteSession(workspace, dir).templates();
 		const discover = async (trusted: boolean, state = dir) => ({ promptPaths: [...userPromptPaths(), ...(trusted ? await templates.discover(state) : [])] });
 		let staged: string[];
 		try {

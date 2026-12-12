@@ -19,7 +19,7 @@ import { workspaceFiles } from "./file-service.ts";
 import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
 import { createModelShell, executeBash } from "./command.ts";
 import type { BoundWorkspace } from "./stdio.ts";
-import { listDirectory, regularFileStat, readAttachment, readVersionedFile } from "./files.ts";
+import { listDirectory, regularFileStat, readVersionedFile } from "./files.ts";
 import { sendProjectConfig } from "./project-config.ts";
 import { hasRemoteTrustResources } from "./trust.ts";
 
@@ -80,7 +80,6 @@ export function openWorkspace(input: string): BoundWorkspace {
 				if (call?.shell !== "bash" && call?.shell !== "powershell") throw new Error("Unknown model shell");
 				return modelShell(call, signal, reply);
 			}
-			case "read-attachment": return readAttachment(root, homeDirectory, request[1], output, signal);
 			case "workspace-is-directory": return directoryExists(root, signal);
 			case "list": return records(listDirectory(request[1]));
 			case "realpath": return realpathSync.native(request[1]);

@@ -35,7 +35,7 @@
 /telemetry
 ```
 
-TUI 显示浮层，GUI 显示会话信息页，其他交互入口返回通知。实时与离线报告共用分析器。
+GUI 在会话信息页显示实时报告。实时与离线报告共用分析器。
 
 ```bash
 bun scripts/generate-telemetry-report.mjs --input /path/to/runs --output /path/to/report

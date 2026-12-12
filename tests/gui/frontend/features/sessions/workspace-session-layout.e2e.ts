@@ -4,7 +4,7 @@ import path from "node:path";
 import { test, expect } from "../../../helpers/workspace.ts";
 import { storeSession } from "../../../helpers/session-fixture.ts";
 import { startWebProcess } from "../../../../web/web-process.ts";
-import { startModelServer, type ModelResponse } from "../../../../cli/model-server.ts";
+import { startModelServer, type ModelResponse } from "../../../../helpers/model-server.ts";
 import { deferred } from "../../../../helpers/async.ts";
 
 async function expectSeparateRows(rows: Locator): Promise<void> {

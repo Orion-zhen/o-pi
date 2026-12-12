@@ -4,11 +4,9 @@
 
 | 上游 | 本地 |
 | --- | --- |
-| `cli/args.ts`、`core/keybindings.ts` | `src/harness/runtime/args.ts`、`src/tui/editor/` |
-| `modes/interactive/{components,theme}/`、`modes/interactive/{chat-viewport,tui-renderer}.ts`、`utils/` | `src/tui/{components,theme,utils}/`、`src/tui/{chat-viewport,tui-renderer}.ts` |
 | `core/agent-session.ts`、`core/settings-schema.ts` | `src/harness/runtime/session/{workspace-session,recovery,types}.ts`、`src/harness/runtime/settings-file.ts` |
 | `core/compaction/{compaction,branch-summarization,utils}.ts` | `src/harness/runtime/session/compaction/`、`src/harness/runtime/session/context-budget.ts` |
-| `core/model-{config,runtime,resolver}.ts`、`extensions/llama/` | `src/harness/model-services/`、`src/tui/views/llama/` |
+| `core/model-{config,runtime,resolver}.ts`、`extensions/llama/` | `src/harness/model-services/` |
 | `core/bash-executor.ts`、`core/tools/truncate.ts`、`utils/{ansi,shell}.ts` | `src/harness/shell-tools/user-bash.ts`，ANSI 处理另保留 Sindre Sorhus 的 MIT 许可 |
 | `core/export-html/`、`modes/interactive/theme/`、`extensions/codemode/renderer.ts` | `src/harness/session/html.ts`、`assets/export-html/` |
 

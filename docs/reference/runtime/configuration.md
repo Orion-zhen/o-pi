@@ -2,9 +2,9 @@
 
 ## Pi 原生配置
 
-Pi 管理 `settings.json`、`models.json`、`keybindings.json`、认证、主题和会话。默认目录是 `~/.pi/agent/`，通过 `PI_CODING_AGENT_DIR` 可改变该目录。`opi --agent-dir <目录>` 优先于环境变量。
+Pi 管理 `settings.json`、`models.json`、认证、导出主题和会话。默认目录是 `~/.pi/agent/`，通过 `PI_CODING_AGENT_DIR` 可改变该目录。`opi-web --agent-dir <目录>` 优先于环境变量。
 
-编辑器 schema 位于 `https://pi.dev/schemas/`，对应 `settings.schema.json`、`models.schema.json`、`keybindings.schema.json` 和 `theme.schema.json`。
+编辑器 schema 位于 `https://pi.dev/schemas/`，对应 `settings.schema.json`、`models.schema.json` 和 `theme.schema.json`。
 
 [settings 示例](../../../agent/settings.example.jsonc)包含常用体验配置。模型扩展字段见[模型配置](../models/configuration.md)。
 
@@ -54,9 +54,7 @@ GUI 编辑器从同一份文件原文生成表单与错误信息。保存时校�
 - 全局空列表：禁用全部工具。
 - 项目空列表：继承全局选择。
 
-CLI `--tools` 优先于 settings。恢复会话时，增减形式作用于历史工具集合，显式列表替换历史选择。
-
-TUI 的 `/tools` 用 Enter 或空格切换工具。GUI 提供对应工具面板。TUI 的保存快捷键是 Ctrl+S。本地工作区保存为全局默认值，受信任的 [远程工作区](../remote-workspaces/README.md)保存为远端项目默认值。`tool_search` 由候选状态自动管理，保存默认值时排除。已有的 `+tool_search` 或 `-tool_search` 策略会保留。保存空选择并保留策略时，列表以 `"read", "-read"` 开头，抵消后为空，避免只有增减项时继承默认工具。
+GUI 的 `/tools` 打开工具面板，可以调整和保存默认选择。本地工作区保存为全局默认值，受信任的 [远程工作区](../remote-workspaces/README.md)保存为远端项目默认值。`tool_search` 由候选状态自动管理，保存默认值时排除。已有的 `+tool_search` 或 `-tool_search` 策略会保留。保存空选择并保留策略时，列表以 `"read", "-read"` 开头，抵消后为空，避免只有增减项时继承默认工具。
 
 `/reload` 保留重载前的工具选择，即使尚未发送请求。重新打开会话或导航到已有请求的分支时，普通工具沿用该分支最后一次请求的选择，包括空选择。新安装的普通工具仍可在 `/tools` 中手动启用。切换模型不改变选择。
 

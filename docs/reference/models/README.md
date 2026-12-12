@@ -1,6 +1,6 @@
 # 模型
 
-模型、认证和思考等级由 Pi SDK 管理。GUI 提供模型选择与服务编辑，TUI 使用 `/model`、`/thinking`、`/scoped-models` 和 `/login`。
+模型、认证和思考等级由 Pi SDK 管理。GUI 提供模型选择与服务编辑。
 
 ## 自定义服务
 

@@ -37,7 +37,7 @@
 
 每次调用更新 `PI_SESSION_ID`、`PI_PROVIDER`、`PI_MODEL` 和 `PI_REASONING_LEVEL`。本地执行启用会话文件暴露且文件存在时设置 `PI_SESSION_FILE`。会话文件保存在宿主，SSH 命令环境清除该变量。缺失的可选值会清除。
 
-这些变量只用于模型 Shell 工具。用户 `!`、`!!` 和 RPC 直接 Bash 使用 SDK 的执行流程。在 SSH 工作区，内置手动命令始终运行 Bash，继承远端 worker 的环境。
+这些变量只用于模型 Shell 工具。用户 `!` 和 `!!` 使用 SDK 的执行流程。在 SSH 工作区，内置手动命令始终运行 Bash，继承远端 worker 的环境。
 
 虚拟环境须包含 `pyvenv.cfg` 和可执行 Python。首个有效环境的 `bin` 或 `Scripts` 放到 PATH 首位，同时设置 `VIRTUAL_ENV`、`PIP_REQUIRE_VIRTUALENV=1` 并删除 `PYTHONHOME`。候选相对路径按工作目录解析，空数组关闭探测。
 
@@ -59,12 +59,11 @@ PowerShell 与审批共用语法树。函数、条件、循环、脚本块和 `$
 
 ## Bash sudo 认证
 
-本地命令默认使用宿主进程权限，SSH 命令使用远端登录用户的权限。在 macOS 和 Linux 本地工作区，TUI、WebUI 和 Desktop 支持为单条静态 `sudo <程序> <参数>` 命令提供密码。用户选择“允许一次”后，工具通过系统 `sudo -A` 执行这条命令。此类调用不记为会话授权。只有 `sudo` 索取密码时才显示密码框，密码不进入会话记录。
+本地命令默认使用宿主进程权限，SSH 命令使用远端登录用户的权限。在 macOS 和 Linux 本地工作区，WebUI 和 Desktop 支持为单条静态 `sudo <程序> <参数>` 命令提供密码。用户选择“允许一次”后，工具通过系统 `sudo -A` 执行这条命令。此类调用不记为会话授权。只有 `sudo` 索取密码时才显示密码框，密码不进入会话记录。
 
-- TUI 关闭审批面板后按需打开密码框，输入不回显。Enter 提交，Esc 或 Ctrl+C 取消。重试时需要重新输入。
 - WebUI 和 Desktop 只在批准命令的页面显示密码框，并保留审批详情。尚未索取密码时，关闭详情只会隐藏面板。取消密码输入、切换会话或断开连接会结束待处理的认证，重连不会恢复旧密码框。远程 HTTP 连接不加密密码，部署者负责访问控制和传输安全。
 
-RPC、Windows 和 SSH 工作区不接入密码框。即使在支持密码框的界面，自动放行的命令，以及包含 sudo 选项（如 `-n`）、管道、重定向或动态展开的命令，也按原样执行。调用策略见[审批](../approval-gate/README.md)。Windows Bash 路径建议使用 `C:/path/to/file`，含空格时加引号。
+Windows 和 SSH 工作区不接入密码框。即使在支持密码框的界面，自动放行的命令，以及包含 sudo 选项（如 `-n`）、管道、重定向或动态展开的命令，也按原样执行。调用策略见[审批](../approval-gate/README.md)。Windows Bash 路径建议使用 `C:/path/to/file`，含空格时加引号。
 
 ## 输出
 

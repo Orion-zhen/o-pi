@@ -47,7 +47,7 @@ export function bindSubagent(add: AddWorkspaceTool, pi: SubagentPort, workspace:
 					onUsage: (message, agent) => {
 						if (session === owner) recordModelUsage(pi, "subagent", message, agent);
 					},
-					...(ctx.hasUI && {
+					...(ctx.hasUI && approvalPresenter && {
 						askApproval: (prompt, signal) => showGatePrompt(pi, ctx, approvalPresenter, { ...prompt, id: `${runId}:${prompt.id}` }, toolCallId, signal),
 					}),
 				}, runId);

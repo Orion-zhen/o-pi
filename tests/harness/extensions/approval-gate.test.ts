@@ -2,31 +2,28 @@ import "../approval/fixture.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { LookupAddress } from "node:dns";
 import dns from "node:dns/promises";
-import { ProcessTerminal, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../src/harness/session/manager.ts";
 import type { GateContext } from "../../../src/harness/runtime/session/tool-context.ts";
 import type { ToolCallEvent } from "../../../src/harness/runtime/session/contracts.ts";
-import type { DialogUI } from "../../../src/tui/render.ts";
 import { createSessionEvents } from "../../../src/harness/runtime/events.ts";
 type ToolCallEventResult = { block: boolean; reason: string };
 import { localSession } from "../../../src/harness/bindings/session.ts";
 import { bindShellTools } from "../../../src/harness/bindings/shell-tools.ts";
 import { loadedSkill } from "../shell-tools/fixture.ts";
-import { createApprovalGate } from "../../../src/harness/bindings/approval-gate.ts";
+import { createApprovalGate, type ApprovalPresenter } from "../../../src/harness/bindings/approval-gate.ts";
 import { localApprovalPaths } from "../../helpers/approval-paths.ts";
 import { APPROVAL_STATUS_CHANNEL } from "../../../src/harness/approval/events.ts";
-import { formatApprovalPrompt } from "../../../src/harness/approval/presentation.ts";
+import { approvalText, approvalTarget, targetApprovalDetails } from "../../../src/harness/approval/presentation.ts";
+import { answerForChoice } from "../../../src/harness/approval/runtime/interaction.ts";
+import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
 import { buildBashApprovalRequest } from "../../../src/harness/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../src/harness/approval/request/powershell.ts";
 import { buildFileApprovalRequest, type ApprovalToolCall } from "../../../src/harness/approval/pi/request.ts";
-import { APPROVAL_OPTIONS } from "../../../src/harness/approval/dialog-types.ts";
-import { openApprovalDialog } from "../../../src/tui/views/approval/dialog.ts";
-import type { ApprovalDecision, ApprovalRequest } from "../../../src/harness/approval/types.ts";
+import type { ApprovalRequest } from "../../../src/harness/approval/types.ts";
 import { readPrivateNetworkGrant } from "../../../src/harness/web-tools/network/private-network-grant.ts";
 import { captureTools } from "../../helpers/tools.ts";
-import { dialogUi } from "../../helpers/tui-dialog.ts";
 import { useTestConfigs, preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
 let dir: string;
@@ -51,11 +48,11 @@ describe("approval gate", () => {
 			input: { command: 'printf "%s/%s" "$OPI_REPORT" "${PWD##*/}"', workdir: "build" },
 		} as const;
 		const ui = fakeUi(["Allow once"], undefined, () => { process.env.OPI_REPORT = "changed"; });
-		const select = vi.spyOn(ui, "select");
+		const select = vi.spyOn(ui, "approval");
 		const context = ctx(ui);
-		const { registered, gate } = setupGate();
+		const { registered, gate } = setupGate([], context.ui.approval);
 		expect(await gate.beforeCall(event, gateContext(context))).toBeUndefined();
-		expect(select.mock.calls[0]?.[0]).toContain('OPI_REPORT="approved"');
+		expect(select.mock.calls[0]?.[0].detail).toMatchObject({ environment: { OPI_REPORT: "approved" } });
 		expect(JSON.stringify(event.input)).not.toContain("approved");
 		const tool = registered.find(tool => tool.name === event.toolName);
 		if (!tool) throw new Error("Missing Bash");
@@ -101,7 +98,7 @@ describe("approval gate", () => {
 		await mkdir(path.join(dir, "sub"));
 		const context = ctx(fakeUi(["Allow once"], undefined, () => { process.env.OPI_REPORT = "after"; }));
 		const event = { type: "tool_call", toolName: "powershell", toolCallId: "snapshot", input: { command: "(Get-Location).Path; $env:OPI_REPORT", workdir: "sub" } } as const;
-		const { registered, gate } = setupGate();
+		const { registered, gate } = setupGate([], context.ui.approval);
 		expect(await gate.beforeCall(event, gateContext(context))).toBeUndefined();
 		const tool = registered.find(tool => tool.name === event.toolName);
 		if (!tool) throw new Error("Missing PowerShell");
@@ -210,11 +207,11 @@ describe("approval gate", () => {
 			release: { reason: "请确认远端仓库和分支。" },
 		} } } }));
 		const ui = fakeUi(["Allow once"]);
-		const select = vi.spyOn(ui, "select");
+		const select = vi.spyOn(ui, "approval");
 		// 临时目录内的 git clean 可豁免；此处验证普通工作区的复合审批。
 		expect(await handle(bash("git push origin main && git clean -fd"), { ...ctx(ui), cwd: systemPath("workspace") })).toBeUndefined();
-		expect(select).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Reason: 请确认远端仓库和分支。"), expect.any(Array), expect.objectContaining({ blockedKind: "permission" }));
-		expect(select.mock.calls[0]?.[0]).toContain("Reason: 确认清理范围");
+		expect(select).toHaveBeenCalledTimes(1);
+		expect(select.mock.calls[0]?.[1].items.map(item => item.reason)).toEqual(expect.arrayContaining(["请确认远端仓库和分支。", "确认清理范围"]));
 	});
 
 	it("会话只放行同一目录内已批准的子命令", async () => {
@@ -239,27 +236,6 @@ describe("approval gate", () => {
 		process.env.BASH_ENV = path.join(dir, "init.sh");
 		expect(await handler(bash("git push origin main"), context)).toMatchObject({ block: true });
 		expect(ui.selectCalls).toBe(2);
-	});
-
-	it("TUI 模式使用自定义面板而非 RPC 选择框", async () => {
-		const ui = { ...fakeUi([]), custom: vi.fn(async () => "Allow once") };
-		expect(await handle(bash("git push origin main"), { ...ctx(ui), mode: "tui" })).toBeUndefined();
-		expect(ui.custom).toHaveBeenCalledTimes(1);
-		expect(ui.selectCalls).toBe(0);
-	});
-
-	it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("TUI 对静态 sudo 只提供单次授权，批准时尚不索密", async () => {
-		await writeFile(configFile("shell-tools"), '{"environment":{"inherit":false}}');
-		const panels: string[] = [];
-		const ui = { ...fakeUi([]), ...dialogUi((dialog) => {
-			const panel = dialog.render(80).join("\n");
-			expect(panel).toContain("Allow once");
-			expect(panel).not.toContain("Allow for session");
-			panels.push(panel);
-			dialog.handleInput?.("\r");
-		}) };
-		expect(await handle(bash("sudo id"), { ...ctx(ui), mode: "tui" })).toBeUndefined();
-		expect(panels).toHaveLength(1);
 	});
 
 	it("有待审批单元不能精确记忆时仅允许单次放行", async () => {
@@ -447,86 +423,27 @@ describe("approval gate", () => {
 		expect(ui.selectCalls).toBe(0);
 	});
 
-	it("超长命令使用受限内容视口且审批操作始终可用", async () => {
-		const command = [...Array.from({ length: 40 }, (_, i) => `echo line-${i}`), "git push origin release"].join("\n");
-		const ui = approvalUi(dialog => {
-			const initial = dialog.render(72);
-			expect(initial.length).toBeLessThanOrEqual(18);
-			expect(initial.every(line => visibleWidth(line) <= 72)).toBe(true);
-			expect(initial.join("\n")).not.toContain("git push origin release");
-			dialog.handleInput?.("\x1b[F");
-			expect(dialog.render(72).join("\n")).toContain("git push origin release");
-			dialog.handleInput?.("\x1b[A");
-			dialog.handleInput?.("\r");
-		}, 18, "open a PR instead");
-		expect(await handle(bash(command), { ...ctx(ui), mode: "tui" })).toMatchObject({ block: true, reason: expect.stringContaining("open a PR instead") });
-	});
-
-	it("审批面板保留 edit 的实际修改内容", async () => {
-		await writeFile(configFile("approval-gate"), '{"tools":{"edit":{"default_action":"ask"}}}');
-		const ui = approvalUi(dialog => {
-			const rendered = dialog.render(72).join("\n");
-			expect(rendered).toContain("- port=80");
-			expect(rendered).toContain("+ port=8443");
-			dialog.handleInput?.("\x1b");
-		});
-		expect(await handle({ type: "tool_call", toolName: "edit", toolCallId: "edit-preview",
-			input: { path: systemPath("project", "service.conf"), edits: [{ old: "port=80", new: "port=8443" }] },
-		}, { ...ctx(ui), mode: "tui" })).toMatchObject({ block: true, reason: "User denied this tool call." });
-	});
-
-	it.each(["bash", "write", "edit"] as const)("%s 的 TUI 和 RPC 内容移除控制序列并保留 Unicode", async (tool) => {
+	it.each(["bash", "write", "edit"] as const)("%s 的审批内容移除控制序列并保留 Unicode", async (tool) => {
 		const payload = "审批内容\u001b[2J中文\u001b]0;injected-title\u0007\u001b_Ginjected-image\u001b\\\u001b]0;first\u001b\\保留\u001b]0;second\u001b\\";
 		const event = tool === "bash" ? bash(`echo '${payload}'`)
 			: tool === "write" ? { type: "tool_call" as const, toolName: tool, toolCallId: "write-preview", input: { path: "skill://demo/\u001b[2J文件", content: payload } }
 				: { type: "tool_call" as const, toolName: tool, toolCallId: "edit-preview", input: { path: "skill://demo/\u001b[2J文件", edits: [{ old: payload, new: "新内容" }] } };
 		const request = await requiredRequest(event);
-		const unit = "units" in request ? request.units[0] : request.unit;
-		if (unit === undefined) throw new Error("missing unit");
-		const decision: Extract<ApprovalDecision, { kind: "ask" }> = {
-			kind: "ask", reason: "原因\u001b[2J", items: [{ unit, reason: "原因\u001b[2J" }],
-		};
-		const ui = approvalUi(dialog => {
-			for (const output of [formatApprovalPrompt(request, decision), dialog.render(120).join("\n")]) {
-				expect(output.replace(/\x1b\[[\d;]*m/gu, "")).not.toMatch(/[\x1b\x07]/u);
-				expect(output).not.toContain("injected-title");
-				expect(output).not.toContain("injected-image");
-				expect(output).toContain("审批内容中文保留");
-				expect(output).toContain("Reason: 原因");
-			}
-			dialog.handleInput?.("\x1b");
-		});
-		await openApprovalDialog(ui, request, decision, APPROVAL_OPTIONS, {});
+		const output = "units" in request ? approvalText(request.detail.command) : JSON.stringify(targetApprovalDetails(request));
+		expect(output).not.toMatch(/[\x1b\x07]/u);
+		expect(output).not.toContain("injected-title");
+		expect(output).not.toContain("injected-image");
+		expect(output).toContain("审批内容中文保留");
 	});
 
-	it.each(["bash", "powershell"])("%s 的 TUI 和 RPC 默认不展示由敏感环境展开的子脚本", async (shell) => {
+	it.each(["bash", "powershell"])("%s 的审批默认不展示由敏感环境展开的子脚本", async (shell) => {
 		const command = shell === "bash" ? 'bash -c "$SCRIPT_TOKEN"' : 'Invoke-Expression $env:SCRIPT_TOKEN';
 		const script = "echo demo-only";
 		const call = { cwd: dir, command, env: { SCRIPT_TOKEN: script } };
 		const request = shell === "bash" ? await buildBashApprovalRequest(command, call, { runtime: localApprovalPaths }) : await buildPowerShellApprovalRequest(command, call, localApprovalPaths);
 		const unit = request.units.find(({ target }) => target.value === script);
 		if (!unit) throw new Error("缺少子脚本单元");
-		const ask: Extract<ApprovalDecision, { kind: "ask" }> = { kind: "ask", reason: "script", items: [{ unit, reason: "script" }] };
-		expect(formatApprovalPrompt(request, ask)).not.toContain(script);
-		const ui = approvalUi(dialog => {
-			expect(dialog.render(120).join("\n")).not.toContain(script);
-			dialog.handleInput?.("e");
-			expect(dialog.render(120).join("\n")).toContain(script);
-			dialog.handleInput?.("\x1b");
-		});
-		await openApprovalDialog(ui, request, ask, APPROVAL_OPTIONS, {});
-	});
-
-	it("RPC 的 sudo 仍可通过普通审批获得会话授权", async () => {
-		await writeFile(configFile("shell-tools"), '{"environment":{"inherit":false}}');
-		const ui = fakeUi(["Allow for session"]);
-		const context = ctx(ui);
-		const event = bash("sudo id");
-		const handler = captureGate();
-		expect(await handler(event, context)).toBeUndefined();
-		expect(ui.selectOptions[0]).toContain("Allow for session");
-		expect(await handler(bash("sudo id"), context)).toBeUndefined();
-		expect(ui.selectCalls).toBe(1);
+		expect(approvalTarget(request, unit)).not.toContain(script);
 	});
 
 	it.each([
@@ -535,68 +452,15 @@ describe("approval gate", () => {
 		process.env.DEPLOY_TOKEN = "fixture-value";
 		await writeFile(configFile("shell-tools"), JSON.stringify({ environment: { inherit: true, remove_name_regex: ["^(?!DEPLOY_TOKEN$).+"] } }));
 		await writeFile(configFile("approval-gate"), JSON.stringify({ ai_review: { enabled: true, model: "local/review" }, tools: { webfetch: { default_action: "ask" } } }));
-		const panels: string[] = [];
-		const ui = { ...fakeUi([]), ...dialogUi(dialog => {
-			panels.push(dialog.render(80).join("\n"));
-			dialog.handleInput?.("\r");
-		}) };
-		const context = { ...ctx(ui), mode: "tui" as const, modelRegistry: { getAll: vi.fn(() => []) } };
+		const context = { ...ctx(fakeUi([])), modelRegistry: { getAll: vi.fn(() => []), streamSimple: vi.fn() } };
+		const approval = vi.fn<ApprovalPresenter>(async () => ({ kind: "approved" }));
 		const branch = vi.spyOn(context.sessionManager, "getBranch");
-		expect(await handle(event, context)).toBeUndefined();
-		expect(panels).toEqual([expect.stringContaining("AI: unavailable")]);
+		expect(await setupGate([], approval).gate.beforeCall(event, gateContext(context))).toBeUndefined();
+		expect(approval.mock.calls[0]?.[3].review).toBe("unavailable");
 		expect(branch).not.toHaveBeenCalled();
 		expect(context.modelRegistry.getAll).not.toHaveBeenCalled();
 	});
-
-	it("TUI 打开前已取消时直接拒绝，不创建弹窗或运行评审", async () => {
-		const request = buildFileApprovalRequest({ type: "tool_call", toolName: "write", toolCallId: "write", input: { path: "notes", content: "test" } }, dir, localApprovalPaths);
-		const ui = { ...dialogUi(() => {}), input: vi.fn() };
-		const custom = vi.spyOn(ui, "custom");
-		const run = vi.fn();
-		await expect(openApprovalDialog(ui, request, { kind: "ask", reason: "write", items: [{ unit: request.unit, reason: "write" }] },
-			APPROVAL_OPTIONS, { signal: AbortSignal.abort(), review: { delay: 0, run } })).resolves.toEqual({ kind: "denied" });
-		expect(custom).not.toHaveBeenCalled();
-		expect(run).not.toHaveBeenCalled();
-	});
-
-	it("TUI 仅展示 AI 建议时标记选项，保留原超时", async () => {
-		vi.useFakeTimers();
-		try {
-			const request = buildFileApprovalRequest({ type: "tool_call", toolName: "write", toolCallId: "write", input: { path: "notes", content: "draft" } }, dir, localApprovalPaths);
-			const mounted = Promise.withResolvers<Component>();
-			const pending = openApprovalDialog(approvalUi(mounted.resolve), request,
-				{ kind: "ask", reason: "write", items: [{ unit: request.unit, reason: "write" }] }, APPROVAL_OPTIONS,
-				{ timeout: 1000, review: { delay: 0, run: async () => ({ decision: "allow", reason: "已授权" }) } });
-			const dialog = await mounted.promise;
-			await vi.advanceTimersByTimeAsync(999);
-			await expect(Promise.race([pending, Promise.resolve("waiting")])).resolves.toBe("waiting");
-			expect(dialog.render(100).join("\n")).toContain("[AI] Allow once");
-			await vi.advanceTimersByTimeAsync(1);
-			await expect(pending).resolves.toEqual({ kind: "denied" });
-			expect(vi.getTimerCount()).toBe(0);
-		} finally { vi.useRealTimers(); }
-	});
-
-	it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("TUI 自动允许 sudo 时不启用人工密码输入", async () => {
-		const command = "sudo id";
-		const request = await buildBashApprovalRequest(command, { command, cwd: dir, env: {} }, { runtime: localApprovalPaths, askpass: true });
-		const [unit] = request.units;
-		if (!unit) throw new Error("missing unit");
-		vi.useFakeTimers();
-		try {
-			const pending = openApprovalDialog({ ...dialogUi(() => {}), input: vi.fn() }, request,
-				{ kind: "ask", reason: "sudo", items: [{ unit, reason: "sudo" }] }, ["Allow once", "Deny", "Deny with instruction"],
-				{ review: { delay: 1000, run: async () => ({ decision: "allow", reason: "已授权" }) } }, "sudo-call");
-			await vi.advanceTimersByTimeAsync(1000);
-			await expect(pending).resolves.toEqual({ kind: "approved" });
-		} finally { vi.useRealTimers(); }
-	});
 });
-
-function approvalUi(open: (dialog: Component) => void, rows = 40, instruction?: string) {
-	const terminal = new class extends ProcessTerminal { override get rows() { return rows; } }();
-	return { ...fakeUi([], instruction), ...dialogUi(open, terminal) };
-}
 
 type DialogToolCall = Extract<ApprovalToolCall, { toolName: "bash" | "write" | "edit" }>;
 
@@ -619,52 +483,42 @@ function gateContext(ctx: TestContext): GateContext {
 		...ctx, sessionManager: { getBranch: () => ctx.sessionManager.getBranch(), getSessionId: () => ctx.sessionManager.getSessionId(), getSessionFile: () => ctx.sessionManager.getSessionFile(), buildSessionProjection: () => SessionManager.inMemory().buildSessionProjection() } };
 }
 
-function setupGate(emitted: Array<{ channel: string; data: unknown }> = []) {
+function setupGate(emitted: Array<{ channel: string; data: unknown }> = [], approval?: ApprovalPresenter, store = new SessionApprovalStore()) {
 	const tools = localSession().openTools(dir);
 	const { registered, add } = captureTools();
 	bindShellTools(add, tools.shell);
 	const events = createSessionEvents();
 	events.on(APPROVAL_STATUS_CHANNEL, data => emitted.push({ channel: APPROVAL_STATUS_CHANNEL, data }));
 	const gate = createApprovalGate({ events, appendEntry() {}, appendUsage() {} }, tools, {
-		store: undefined, approval: { mode: "tui", show: (ui, ...params) => openApprovalDialog(ui as DialogUI, ...params) },
+		store, approval,
 	});
 	return { gate, registered };
 }
 
 function captureGate(emitted?: Array<{ channel: string; data: unknown }>) {
-	const { gate } = setupGate(emitted);
-	return (event: ToolCallEvent, ctx: TestContext) => gate.beforeCall(event, gateContext(ctx));
+	const store = new SessionApprovalStore();
+	return (event: ToolCallEvent, ctx: TestContext) => setupGate(emitted, ctx.ui.approval, store).gate.beforeCall(event, gateContext(ctx));
 }
 
-interface FakeUi {
-	selectCalls: number;
-	selectOptions: string[][];
-	select(title: string, options: string[]): Promise<string | undefined>;
-	input(): Promise<string | undefined>;
-	notify(): void;
-}
-
-function fakeUi(choices: string[], instruction?: string, onSelect?: () => void): FakeUi {
+function fakeUi(choices: string[], instruction?: string, onSelect?: () => void) {
+	const selectOptions: string[][] = [];
+	const approval: ApprovalPresenter = async (_request, _decision, options) => {
+		selectOptions.push([...options]);
+		onSelect?.();
+		const choice = choices.shift();
+		return choice === "Deny with instruction" ? { kind: "denied", instruction } : answerForChoice(choice);
+	};
 	return {
-		selectCalls: 0,
-		selectOptions: [],
-		async select(_title: string, options: string[]) {
-			this.selectCalls += 1;
-			this.selectOptions.push([...options]);
-			onSelect?.();
-			return choices.shift();
-		},
-		async input() {
-			return instruction;
-		},
-		notify() {},
+		approval, selectOptions, get selectCalls() { return selectOptions.length; },
+		async select() { return undefined; }, async input() { return undefined; }, notify() {},
 	};
 }
 
-type TestContext = Pick<GateContext, "cwd" | "mode" | "hasUI"> & { ui: FakeUi; sessionManager: Pick<GateContext["sessionManager"], "getSessionId" | "getSessionFile" | "getBranch"> };
+type FakeUi = ReturnType<typeof fakeUi>;
+type TestContext = Pick<GateContext, "cwd" | "hasUI"> & { ui: FakeUi; sessionManager: Pick<GateContext["sessionManager"], "getSessionId" | "getSessionFile" | "getBranch"> };
 
 function ctx(ui: FakeUi, interactive = true): TestContext {
-	return { cwd: dir, mode: "gui", hasUI: interactive, ui, sessionManager: { getSessionId: () => "approval", getSessionFile: () => undefined, getBranch: () => [] } };
+	return { cwd: dir, hasUI: interactive, ui, sessionManager: { getSessionId: () => "approval", getSessionFile: () => undefined, getBranch: () => [] } };
 }
 
 function bash(command: string) {

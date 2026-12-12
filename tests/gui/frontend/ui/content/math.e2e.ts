@@ -1,6 +1,6 @@
 import { configureModel } from "../../../helpers/model-fixture.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../helpers/model-server.ts";
 
 const formulas = [
 	String.raw`E = mc^2`,

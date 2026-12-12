@@ -14,7 +14,7 @@ interface MutationContentProgressDetails {
 	replacements?: number;
 }
 
-export interface MutationPostProcessProgressDetails {
+interface MutationPostProcessProgressDetails {
 	status: "post-processing";
 	diff?: string;
 	replacements?: number;

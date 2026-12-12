@@ -38,7 +38,7 @@ test("设置按章节分组、逐行排列，所有布尔项使用无启用前�
 		await settings(page).getByRole("heading", { name: "外观", exact: true }).scrollIntoViewIfNeeded();
 		await settings(page).screenshot({ path: test.info().outputPath(`settings-${colorScheme}.png`), animations: "disabled" });
 	}
-	for (const category of ["外观", "对话与输入", "工具与代码", "网络与网页", "子代理", "权限与安全", "连接与集成", "终端界面"]) {
+	for (const category of ["外观", "对话与输入", "工具与代码", "网络与网页", "子代理", "权限与安全", "连接与集成"]) {
 		await selectSettingsCategory(page, category);
 		const content = settings(page).getByRole("tabpanel", { name: category, exact: true });
 		await expect(content.getByRole("switch").first()).toBeAttached();
@@ -105,7 +105,7 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	await selectSetting(page, "主题", "dark");
 	await selectSettingsCategory(page, "对话与输入");
 	await selectSetting(page, "发送快捷键", "enter");
-	for (const category of ["模型服务", "工具与代码", "网络与网页", "子代理", "权限与安全", "连接与集成", "存储管理", "终端界面", "外观"]) {
+	for (const category of ["模型服务", "工具与代码", "网络与网页", "子代理", "权限与安全", "连接与集成", "存储管理", "外观"]) {
 		await selectSettingsCategory(page, category);
 		await expect(settings.getByRole("tabpanel", { name: category, exact: true })).toBeVisible();
 	}

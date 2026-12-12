@@ -33,7 +33,6 @@ import type { SessionPresentation } from "./session/bindings.ts";
 import { isRemoteHistoryDir } from "./workspace.ts";
 
 interface OpenSessionOptions {
-	startup?: import("./args.ts").Args;
 	title: TitlePresentation;
 	mcp: McpPresentation;
 	trust: Map<string, boolean>;
@@ -51,15 +50,15 @@ interface OpenSessionOptions {
 
 /** 界面先挂载信任交互，再打开工作区。每次恢复或重建只创建一个 Agent。 */
 export async function openWorkspaceSession(sessionManager: SessionManager, options: OpenSessionOptions) {
-	const { remote, signal, cachedScope, startup } = options;
+	const { remote, signal, cachedScope } = options;
 	signal.throwIfAborted();
 	const cwd = sessionManager.getCwd();
 	const agentDir = getAgentDir();
 	const remoteHistory = isRemoteHistoryDir(sessionManager.getSessionDir() || cwd);
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
 	const workspace = remote
-		? createRemoteSession(remote, cwd, { contextFiles: !startup?.noContextFiles, skills: startup?.noSkills ? startup.skills?.length ? "explicit" : "off" : "discover", appendSystemPrompt: startup?.appendSystemPrompt?.join("\n\n"), profilePrompt: options.profilePrompt })
-		: localSession({ sharedLsp: !!options.sessionPresentation && !startup, prompt: localSessionPrompt(options.profilePrompt, startup) });
+		? createRemoteSession(remote, cwd, options.profilePrompt)
+		: localSession({ sharedLsp: !!options.sessionPresentation, prompt: localSessionPrompt(options.profilePrompt) });
 	const projectTrust = new ProjectTrust(options.trust, options.selectTrust, signal, remote);
 	const settingsManager = await WorkspaceSettings.open(cwd, projectTrust, signal);
 	const resources = new WorkspaceResources();
@@ -67,20 +66,22 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	const modelConfig = new SessionModelConfig(options.onModels);
 	await modelConfig.reload();
 	signal.throwIfAborted();
-	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources, startup);
+	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources);
+	const models = services.modelRuntime;
 	function resolveScopes(selected?: string[]) {
 		const defaults = settingsManager.getGlobalSettings().enabledModels ?? [];
 		const patterns = selected ?? settingsManager.getEnabledModels() ?? [];
-		const available = services.modelRuntime.getAvailableSnapshot();
+		const available = models.getAvailableSnapshot();
 		const defaultScope = resolveModelScope(defaults, available);
 		const scope = patterns.length === defaults.length && patterns.every((pattern, index) => pattern === defaults[index])
 			? defaultScope : resolveModelScope(patterns, available);
 		return { scope, defaultScope };
 	}
 	const { scope, defaultScope } = resolveScopes(cachedScope);
+	const selection = selectSessionModel(sessionManager, settingsManager, models, options.selection);
 	signal.throwIfAborted();
 
-	const { session, warning } = bindWorkspaceSession(services, sessionManager, scope.scopedModels, workspace, telemetry, modelConfig, options);
+	const { session, warning } = bindWorkspaceSession(services, sessionManager, selection, scope.scopedModels, workspace, telemetry, modelConfig, options);
 	const diagnostics = [...services.diagnostics, ...scope.diagnostics,
 		...(warning ? [{ type: "warning" as const, message: warning }] : []),
 	];
@@ -105,10 +106,10 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	} };
 }
 
-function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManager, scopedModels: ScopedModel[], workspace: HarnessWorkspace,
+function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManager, selection: ReturnType<typeof selectSessionModel>, scopedModels: ScopedModel[], workspace: HarnessWorkspace,
 	telemetry: TelemetryService, modelConfig: SessionModelConfig, options: OpenSessionOptions) {
 	const { modelRuntime: models, settingsManager: settings } = services;
-	const { model, thinking, warning } = selectSessionModel(manager, settings, models, options.selection);
+	const { model, thinking, warning } = selection;
 	const performance = createAssistantPerformanceTracker();
 	const cache = new CacheWarmer(models.stream, manager, () => settings.getCacheWarmingMode());
 	const budgets = settings.getThinkingBudgets();
@@ -132,7 +133,7 @@ function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManag
 			return cache.stream(agent, model, context, request);
 		},
 	});
-	const session = new WorkspaceSession({ agent, tools: { workspace, telemetry, startup: options.startup, presentation: options.presentation, events: services.events }, cwd: services.cwd, resources: services.resources, presentation: options.sessionPresentation, reloadResources: services.reloadResources, discoverResources: services.discoverResources, scopedModels,
+	const session = new WorkspaceSession({ agent, tools: { workspace, telemetry, presentation: options.presentation, events: services.events }, cwd: services.cwd, resources: services.resources, presentation: options.sessionPresentation, reloadResources: services.reloadResources, discoverResources: services.discoverResources, scopedModels,
 		settingsManager: settings, modelRuntime: models, modelConfig, sessionManager: manager, cacheWarmer: cache, performance, title: { ...options.title, signal: options.signal }, mcp: options.mcp, workspaceMcp: workspace.mcp, projectSkills: workspace.project,
 		initialActiveToolNames: settings.getDefaultTools() ?? DEFAULT_TOOL_NAMES, sessionStartEvent: options.event }, workspace.prompt);
 

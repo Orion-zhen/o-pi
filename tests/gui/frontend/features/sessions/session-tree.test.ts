@@ -20,7 +20,7 @@ const skill: CustomMessageEntry<SkillLoadDetails> = {
 };
 
 function render(entry: SessionEntry) {
-	const manager = SessionManager.inMemory("/workspace", undefined, [{ type: "session", id: "fixture", version: 3, cwd: "/workspace", timestamp: entry.timestamp }, entry]);
+	const manager = SessionManager.inMemory("/workspace", [{ type: "session", id: "fixture", version: 3, cwd: "/workspace", timestamp: entry.timestamp }, entry]);
 	const history = new GuiHistory(new GuiPayloads()).project(manager);
 	return parseHTML(renderWithMemory(createElement(SessionTree, {
 		entries: history.entries, leafId: entry.id, send: async () => {}, locate() {},

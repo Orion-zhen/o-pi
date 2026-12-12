@@ -1,35 +1,34 @@
 # 构建与资源
 
-构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。Pi Coding Agent 使用上游发布的 `latest` 版本。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
+构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。Pi 依赖版本由 `package.json` 指定。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
 
 ## 目标
 
 | 命令 | 结果 |
 | --- | --- |
-| `bun run build` | 构建 TUI、Web、Desktop |
+| `bun run build` | 构建 Web 和 Desktop |
 | `bun run build:remote-worker` | SSH 与 WSL 共用的远程 worker 单文件程序，见[部署步骤](../../guides/remote-workspaces.md) |
-| `bun run build:tui` | TUI 单文件程序 |
 | `bun run build:web` | Web 单文件程序和内嵌前端 |
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
 | `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` |
-| `bun run tar:tui`、`tar:web`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
+| `bun run tar:web`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
 | `bun run tar:desktop` | 依赖系统 Electron 的 `.tar.zst` 包 |
 | `bun run tar:desktop --dir` | 只生成 `dist/desktop/app/` |
 | `bun run dev:desktop` | 重新构建应用目录，成功后启动 Electron |
 
 默认输出到 `dist/<应用>/`，指定 `--target` 时输出到 `dist/<平台>/<应用>/`。单文件、安装包、运行时归档和未压缩目录可并存。同一次构建的 Web 和 Desktop 共用一次 Vite 构建，结束时删除临时资源。
 
-TUI、Web 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
+Web 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
 
 ## 使用系统运行时
 
-四个 `tar:*` 命令都接受 `--target`。不加 `--dir` 时，tar 调用 `PATH` 中的 `zstd` 生成 `<启动命令>-<平台>.tar.zst`。加 `--dir` 时，输出相同的 `app/` 目录并跳过压缩，无需 tar 或 zstd。原生模块仍需匹配目标 CPU、操作系统和 libc。
+三个 `tar:*` 命令都接受 `--target`。不加 `--dir` 时，tar 调用 `PATH` 中的 `zstd` 生成 `<启动命令>-<平台>.tar.zst`。加 `--dir` 时，输出相同的 `app/` 目录并跳过压缩，无需 tar 或 zstd。原生模块仍需匹配目标 CPU、操作系统和 libc。
 
 压缩固定使用 `zstd -T0 --auto-threads=logical`，按逻辑 CPU 数设置线程数。默认使用 zstd 的压缩等级，通常为 3。可用 `bun run tar:remote-worker --target linux-x64 --level 9` 指定等级。`--level` 接受 1 至 22 的整数，不能与 `--dir` 同用。低等级优先压缩速度，20 至 22 启用 `--ultra`，需要更多内存。
 
-例如在空目录用 `tar --zstd -xf /path/to/opi-web-linux-x64.tar.zst` 解压，再运行 `./app/opi-web`。不要单独复制启动器。Unix 启动命令为 `opi`、`opi-web`、`opi-remote-worker` 和 `opi-desktop`，Windows 启动器带 `.cmd` 后缀。
+例如在空目录用 `tar --zstd -xf /path/to/opi-web-linux-x64.tar.zst` 解压，再运行 `./app/opi-web`。不要单独复制启动器。Unix 启动命令为 `opi-web`、`opi-remote-worker` 和 `opi-desktop`，Windows 启动器带 `.cmd` 后缀。
 
-TUI、Web 和远程 worker 优先用 `PATH` 中的 Node，找不到时用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
+Web 和远程 worker 优先用 `PATH` 中的 Node，找不到时用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
 
 ## 前端分块
 
@@ -49,15 +48,14 @@ Mermaid 解析器的内部转导出合并为一个按需加载块。共享依赖
 | macOS | `darwin-x64` | `darwin-arm64` |
 
 ```bash
-bun run build:tui --target windows-x64
 bun run build:web --target linux-arm64
 bun run build:desktop --target windows-x64
 bun run build --target darwin-arm64
 ```
 
-指定 `--target` 且未指定应用时构建 TUI 和 Web，构建 Desktop 或远程 worker 需显式指定目标。即使目标平台与本机相同，指定参数后也使用 `dist/<平台>/<应用>/` 输出目录。
+指定 `--target` 且未指定应用时构建 Web，构建 Desktop 或远程 worker 需显式指定目标。即使目标平台与本机相同，指定参数后也使用 `dist/<平台>/<应用>/` 输出目录。
 
-TUI、Web 和远程 worker 使用 Bun 原生的 `compile.target`。Windows 文件名带 `.exe`，其他平台不带扩展名。Bun 按需下载并缓存目标运行时。
+Web 和远程 worker 使用 Bun 原生的 `compile.target`。Windows 文件名带 `.exe`，其他平台不带扩展名。Bun 按需下载并缓存目标运行时。
 
 Desktop 使用 electron-builder 按目标系统和架构打包：
 
@@ -65,27 +63,27 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 - Linux 交叉构建 Windows 安装包需要在 PATH 中安装系统 Wine。构建脚本设置 `USE_SYSTEM_WINE=true`，不下载 Wine，不使用 Docker。不要设置覆盖系统 Wine 的 `ELECTRON_BUILDER_WINE_TOOLSET_DIR`。
 - Electron 不支持 Linux musl。macOS 安装包需在 macOS 上构建，Linux 安装包需在 Linux 或 macOS 上构建。
 
-`platform.mjs` 统一映射 Bun 目标和原生包后缀。跨平台时，`native.mjs` 按平台后缀（包括 Linux 的 `-gnu` 或 `-musl`）选定 Canvas、resvg 的原生包，从当前安装的包读取声明的依赖版本，通过 `bun install --os/--cpu` 安装到临时目录，再将 `.node` 文件内嵌到产物，删除临时安装目录。安装禁用生命周期脚本，不改动仓库的 `package.json`、锁文件或 `node_modules`。目标平台与本机相同时复用已安装的原生包。
+`platform.mjs` 统一映射 Bun 目标和原生包后缀。跨平台时，`native.mjs` 按平台后缀（包括 Linux 的 `-gnu` 或 `-musl`）选定 Canvas 的原生包，从当前安装的包读取声明的依赖版本，通过 `bun install --os/--cpu` 安装到临时目录，再将 `.node` 文件内嵌到产物，删除临时安装目录。安装禁用生命周期脚本，不改动仓库的 `package.json`、锁文件或 `node_modules`。目标平台与本机相同时复用已安装的原生包。
 
 构建成功只说明生成了目标格式的程序。启动、原生模块和 worker 仍需在目标系统上验证。macOS 产物未配置开发者签名和公证。
 
 ## 内嵌资源
 
-TUI、Web 和远程 worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。TUI 和 Web 也从二进制读取 Pi 主题、文档和 HTML 导出模板。Web 直接提供内嵌的前端文件。
+Web 和远程 worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。Web 也从二进制读取文档、HTML 导出模板及其配色。Web 直接提供内嵌的前端文件。
 
 本地会话的文件工具可以按提示中的路径读取内嵌文档，例如 `pi/docs/codemode.md`，也可以列出和搜索内嵌文档与示例。这些路径只读，不能交给外部 shell 当作安装目录。
 
-Bun 负责加载原生模块。在 Linux 上，加载 `.node` 文件时 Bun 会将其写入临时目录。Unix 上的 `sudo` 不能执行二进制内的脚本。TUI 和 Web 仅在使用 sudo 密码助手时将脚本写入私有临时目录，命令结束后删除。
+Bun 负责加载原生模块。在 Linux 上，加载 `.node` 文件时 Bun 会将其写入临时目录。Unix 上的 `sudo` 不能执行二进制内的脚本。Web 仅在使用 sudo 密码助手时将脚本写入私有临时目录，命令结束后删除。
 
 Desktop 包含 Electron 和应用资源，worker 与需要直接访问的原生资源按打包规则解包。
 
-运行产物仍依赖平台基础库。Bash、Git、语言服务器和通知命令由对应功能调用。
+运行产物仍依赖平台基础库。Bash、Git、语言服务器由对应功能调用。
 
 ## 启动环境
 
 单文件程序和目录包在加载 Pi 配置模块前设置 `PI_OPI_RESOURCE_DIR`。子进程和 worker 继承该目录。源码运行始终从仓库读取资源，不使用继承的 `PI_OPI_RESOURCE_DIR`。编译产物关闭当前工作目录的 `.env` 和 `bunfig.toml` 自动加载，用户进程环境仍传给 Pi。
 
-启动入口先分流 Discord 协调进程和无界面子代理。正常启动时，TUI 运行 Pi CLI，Web 创建 GUI 宿主，Desktop 在 Electron Utility Process 中运行后端。Desktop 子代理同样使用 Utility Process，协调进程则使用 Electron 的 Node 模式。
+启动入口先分流 Discord 协调进程和无界面子代理。正常启动时，Web 创建 GUI 宿主，Desktop 在 Electron Utility Process 中运行后端。Desktop 子代理同样使用 Utility Process，协调进程则使用 Electron 的 Node 模式。
 
 ## TypeScript 与测试
 

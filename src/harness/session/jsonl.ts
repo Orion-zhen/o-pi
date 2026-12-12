@@ -1,9 +1,8 @@
-import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import type { CompactionEntry, FileEntry, SessionHeader } from "./types.ts";
 import { CURRENT_SESSION_VERSION } from "./types.ts";
-import { pathsEqual, normalizePath, resolvePath } from "./paths.ts";
+import { normalizePath } from "./paths.ts";
 
 function migrateV1ToV2(entries: FileEntry[]): void {
 	let index = 0;
@@ -75,8 +74,6 @@ export function parseSessionEntries(content: string): FileEntry[] {
 }
 
 const SESSION_READ_BUFFER_SIZE = 1024 * 1024;
-const SESSION_HEADER_READ_BUFFER_SIZE = 4096;
-const MAX_SESSION_HEADER_SCAN_BYTES = 1024 * 1024;
 
 export function parseSessionEntryLine(line: string): FileEntry | null {
 	if (!line.trim()) return null;
@@ -128,89 +125,7 @@ export function loadSessionFile(filePath: string) {
 	return { entries: header?.type === "session" && typeof header.id === "string" ? entries : [], needsSeparator: pending.length !== 0 };
 }
 
-function parseSessionHeaderCandidate(line: string): SessionHeader | null | undefined {
-	if (!line.trim()) return undefined;
-	const entry = parseSessionEntryLine(line);
-	if (!entry) return undefined;
-	if (entry.type !== "session" || typeof entry.id !== "string") return null;
-	return entry;
-}
-
-function readSessionHeader(filePath: string): SessionHeader | null {
-	const fd = openSync(filePath, "r");
-	try {
-		const decoder = new StringDecoder("utf8");
-		const buffer = Buffer.allocUnsafe(SESSION_HEADER_READ_BUFFER_SIZE);
-		const lineChunks: string[] = [];
-		let scannedBytes = 0;
-
-		while (scannedBytes < MAX_SESSION_HEADER_SCAN_BYTES) {
-			const readLength = Math.min(buffer.length, MAX_SESSION_HEADER_SCAN_BYTES - scannedBytes);
-			const bytesRead = readSync(fd, buffer, 0, readLength, null);
-			if (bytesRead === 0) {
-				lineChunks.push(decoder.end());
-				return parseSessionHeaderCandidate(lineChunks.join("")) ?? null;
-			}
-			scannedBytes += bytesRead;
-
-			const chunk = decoder.write(buffer.subarray(0, bytesRead));
-			let lineStart = 0;
-			let newlineIndex = chunk.indexOf("\n", lineStart);
-			while (newlineIndex !== -1) {
-				lineChunks.push(chunk.slice(lineStart, newlineIndex));
-				const header = parseSessionHeaderCandidate(lineChunks.join(""));
-				if (header !== undefined) return header;
-				lineChunks.length = 0;
-				lineStart = newlineIndex + 1;
-				newlineIndex = chunk.indexOf("\n", lineStart);
-			}
-			lineChunks.push(chunk.slice(lineStart));
-		}
-
-		const probe = Buffer.allocUnsafe(1);
-		if (readSync(fd, probe, 0, probe.length, null) === 0) {
-			lineChunks.push(decoder.end());
-			return parseSessionHeaderCandidate(lineChunks.join("")) ?? null;
-		}
-		return null;
-	} finally {
-		closeSync(fd);
-	}
-}
-
-export function readSessionHeaderForDiscovery(filePath: string): SessionHeader | null {
-	try {
-		return readSessionHeader(filePath);
-	} catch {
-		return null;
-	}
-}
-
 export function getSessionHeaderCwd(header: SessionHeader): string | undefined {
 	const cwd = (header as { cwd?: unknown }).cwd;
 	return typeof cwd === "string" ? cwd : undefined;
-}
-
-export function sessionCwdMatches(cwd: string | undefined, resolvedCwd: string): boolean {
-	return cwd !== undefined && cwd !== "" && pathsEqual(resolvePath(cwd), resolvedCwd);
-}
-
-export function findMostRecentSession(sessionDir: string, cwd?: string): string | null {
-	const resolvedSessionDir = normalizePath(sessionDir);
-	const resolvedCwd = cwd ? resolvePath(cwd) : undefined;
-	try {
-		const files = readdirSync(resolvedSessionDir)
-			.filter((file) => file.endsWith(".jsonl"))
-			.map((file) => join(resolvedSessionDir, file))
-			.map((path) => ({ path, mtime: statSync(path).mtimeMs }))
-			.sort((a, b) => b.mtime - a.mtime);
-
-		for (const { path } of files) {
-			const header = readSessionHeaderForDiscovery(path);
-			if (header && (!resolvedCwd || sessionCwdMatches(getSessionHeaderCwd(header), resolvedCwd))) return path;
-		}
-		return null;
-	} catch {
-		return null;
-	}
 }

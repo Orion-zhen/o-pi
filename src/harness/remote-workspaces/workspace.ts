@@ -4,13 +4,11 @@ import type { GitRevision } from "../telemetry/types.ts";
 import { isPlainRecord } from "../file-tools/pi/guards.ts";
 import type { LspConfigResult } from "../lsp/types.ts";
 import { RemoteFileTools } from "./client/file-tools.ts";
-import { connections } from "./connections/registry.ts";
 import type { RemoteTarget } from "./connections/target.ts";
 import { remoteMcp } from "./client/mcp.ts";
 import { remoteShell } from "./client/shell.ts";
 import { RemoteFileSystem } from "./client/filesystem.ts";
 import { readRemoteAbsolutePath } from "./client/path.ts";
-import { ATTACHMENT_MAX_BYTES } from "./protocol.ts";
 import { openWorkerSession } from "./client/session.ts";
 import { remoteProjectResources } from "./client/project-resources.ts";
 
@@ -20,7 +18,6 @@ const launchers = {
 };
 
 export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSignal) {
-	const protocol = connections[target.protocol];
 	const launcher = await launchers[target.protocol]();
 	signal?.throwIfAborted();
 	const worker = launcher.launch(target.authority);
@@ -32,7 +29,6 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 		target: { ...target, path: info.root },
 		label: `${worker.label} ${target.authority}`,
 		agentEnvironment: launcher.agentEnvironment,
-		cliSyntax: protocol.cliSyntax,
 		skillSourceId: launcher.skillSourceId(target.authority, info.root),
 		native,
 		workspacePath: (name: string) => resolveWorkspacePath(info.root, name, info.paths, realpathExisting),
@@ -42,10 +38,6 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 			signal.throwIfAborted();
 			if (typeof result !== "boolean") throw new Error("Invalid remote workspace directory check");
 			return result;
-		},
-		async readAttachment(input: string) {
-			const { value, bytes } = await session.collect(["read-attachment", input], ATTACHMENT_MAX_BYTES);
-			return { path: readRemoteAbsolutePath(value, info.paths), bytes };
 		},
 		async hasTrustResources() {
 			const result = await session.request(["trust-resources"]);

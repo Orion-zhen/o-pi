@@ -3,7 +3,7 @@ import path from "node:path";
 import { loadImage } from "@napi-rs/canvas";
 import { afterEach, expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { startModelServer } from "../../../cli/model-server.ts";
+import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { dispatchCurrent } from "../current-session.ts";
 

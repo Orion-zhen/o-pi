@@ -54,9 +54,3 @@ GUI“设置 → 工具与代码 → LSP 服务器”可检查可执行文件位
 Linux 设置 `XDG_CONFIG_HOME` 时使用该目录。日志轮转文件为 `gui-timing.jsonl.1`。保留两份日志和问题发生时间，字段含义见 [GUI 诊断](../reference/gui/diagnostics.md)。
 
 界面报错后后台任务可能仍在运行，先检查任务状态，再决定是否重发。分享诊断信息前检查路径和异常文本中的敏感内容。Web 页面诊断需要手动复制保存。
-
-## 终端快捷键或显示异常
-
-先用 `/hotkeys` 检查当前绑定，再检查终端是否拦截组合键。换行可尝试 Ctrl+J。输入法候选位置异常可尝试 `showHardwareCursor: true`。
-
-图片和公式显示依赖终端图片协议。终端增强的配置与机制见 [TUI Reference](../reference/tui/README.md)。

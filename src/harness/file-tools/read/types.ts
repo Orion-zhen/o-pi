@@ -20,7 +20,7 @@ const structure = Type.Object({
 const segment = Type.Object({
 	content: Type.String(), start_line: Type.Number(), end_line: Type.Number(), structure: Type.Optional(structure),
 });
-export const readTextResultSchema = Type.Object({
+const readTextResultSchema = Type.Object({
 	...fileFields,
 	segments: Type.Array(segment), total_lines: Type.Number(), encoding: Type.Literal("utf-8"),
 	newline: Type.Enum(["lf", "crlf", "mixed", "none"]),
@@ -28,7 +28,7 @@ export const readTextResultSchema = Type.Object({
 	continuation: Type.Optional(Type.Object({ lines: Type.String() })),
 }, { additionalProperties: false });
 
-export const readImageResultSchema = Type.Object({
+const readImageResultSchema = Type.Object({
 	...fileFields, media_type: Type.Literal("image"), mime_type: Type.String(), content: Type.String(), image, hints,
 });
 const metadata = Type.Object({
@@ -40,7 +40,7 @@ const page = Type.Object({
 	number: Type.Number(), label: Type.Optional(Type.String()), width_points: Type.Number(), height_points: Type.Number(),
 	rotation: Type.Number(), image: Type.Object({ data: Type.String(), mime_type: Type.Literal("image/png") }),
 });
-export const readPdfResultSchema = Type.Object({
+const readPdfResultSchema = Type.Object({
 	...fileFields, media_type: Type.Literal("pdf"), mime_type: Type.Literal("application/pdf"),
 	total_pages: Type.Number(), truncated: Type.Boolean(), continuation: Type.Optional(Type.Object({ pages: Type.String() })),
 	metadata, pages: Type.Array(page),

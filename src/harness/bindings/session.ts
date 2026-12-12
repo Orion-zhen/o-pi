@@ -32,15 +32,14 @@ export interface HarnessWorkspace {
 	gitRevision: typeof captureGitRevision;
 }
 
-export function localSession({ sharedLsp = false, enableSkills = true, prompt = localPrompt } = {}): HarnessWorkspace {
+export function localSession({ sharedLsp = false, prompt = localPrompt } = {}): HarnessWorkspace {
 	const openTools = () => bindWorkspaceTools(localFileRoutes(lspManager), localLspCommands, prepareLocalShell);
 	const closeTools = async (reason: string) => { if (reason === "reload" || reason === "quit" && !sharedLsp) await localLspCommands.reload(); };
 	return {
 		userBash: (_shell, _ctx, shellPath) => createLocalBashOperations(shellPath === undefined ? {} : { shellPath }),
 		openTools, closeTools, site: hostSite, prompt, agentWorkspace: localAgentWorkspace,
 		templates: () => ({ discover: projectPromptPaths }),
-		skillPaths: cwd => enableSkills ? discoverAncestorPiSkillPaths(cwd) : [],
+		skillPaths: discoverAncestorPiSkillPaths,
 		loadDefaults: userToolDefaults, mcp: { loadConfig: sessionMcpConfig }, gitRevision: captureGitRevision,
-
 	};
 }

@@ -11,27 +11,22 @@ import type { WorkspaceSettings } from "./settings.ts";
 
 export type WorkspaceServices = Awaited<ReturnType<typeof loadWorkspaceServices>>;
 
-export async function loadWorkspaceServices(cwd: string, agentDir: string, modelConfig: SessionModelConfig, settingsManager: WorkspaceSettings, signal: AbortSignal, local: boolean, workspace: Pick<HarnessWorkspace, "templates" | "skillPaths">, resources: WorkspaceResources, options: import("./args.ts").Args | undefined = undefined) {
-	const provider = options?.provider ?? (options?.model?.includes("/") ? options.model.split("/")[0] : settingsManager.getSettings().defaultProvider);
-	const modelRuntime = new WorkspaceModels(agentDir, modelConfig, options?.apiKey && provider ? { provider, key: options.apiKey } : undefined);
+export async function loadWorkspaceServices(cwd: string, agentDir: string, modelConfig: SessionModelConfig, settingsManager: WorkspaceSettings, signal: AbortSignal, local: boolean, workspace: Pick<HarnessWorkspace, "templates" | "skillPaths">, resources: WorkspaceResources) {
+	const modelRuntime = new WorkspaceModels(agentDir, modelConfig);
 	signal.throwIfAborted();
 	const templates = workspace.templates();
 	const discoverResources = async (warn: (message: string) => void) => {
-		if (!options?.noPromptTemplates) for (const path of userPromptPaths()) resources.extend("prompts", path, "workspace");
+		for (const path of userPromptPaths()) resources.extend("prompts", path, "workspace");
 		if (settingsManager.isProjectTrusted()) {
-			if (!options?.noSkills) for (const path of await workspace.skillPaths(cwd, new Set(resources.skills.keys()), warn)) resources.extend("skills", path, "workspace");
-			if (!options?.noPromptTemplates) for (const path of await templates.discover(cwd)) resources.extend("prompts", path, "workspace");
+			for (const path of await workspace.skillPaths(cwd, new Set(resources.skills.keys()), warn)) resources.extend("skills", path, "workspace");
+			for (const path of await templates.discover(cwd)) resources.extend("prompts", path, "workspace");
 		}
 		for (const item of resources.diagnostics) warn(`${item.path}: ${item.message}`);
 	};
 	const events = createSessionEvents();
 	const reloadResources = async () => {
 		await templates.dispose?.();
-		resources.load(cwd, agentDir, settingsManager, local, [
-			...(!options?.noSkills ? ["skills" as const] : []), ...(!options?.noPromptTemplates ? ["prompts" as const] : []),
-		]);
-		for (const file of options?.skills ?? []) resources.extend("skills", file, "cli");
-		for (const file of options?.promptTemplates ?? []) resources.extend("prompts", file, "cli");
+		resources.load(cwd, agentDir, settingsManager, local);
 		const llama = builtinSource("llama.cpp", settingsManager.getGlobalSettings().extensions ?? [], settingsManager.getProjectSettings().extensions ?? [], agentDir, join(cwd, ".pi"));
 		modelRuntime.setNativeProviders(llama ? [createLlamaProvider()] : []);
 	};

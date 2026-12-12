@@ -1,4 +1,4 @@
-import { Blocks, Bot, Cpu, Globe, HardDrive, Link2, MessageSquare, Palette, Shield, Terminal, Wrench } from "lucide-react";
+import { Blocks, Bot, Cpu, Globe, HardDrive, Link2, MessageSquare, Palette, Shield, Wrench } from "lucide-react";
 
 export const settingsCategories = [
 	{ id: "appearance", label: "外观", group: "使用偏好", icon: Palette },
@@ -11,7 +11,6 @@ export const settingsCategories = [
 	{ id: "connections", label: "连接与集成", group: "系统与扩展", icon: Blocks },
 	{ id: "ssh", label: "SSH 配置", group: "系统与扩展", icon: Link2 },
 	{ id: "storage", label: "存储管理", group: "系统与扩展", icon: HardDrive },
-	{ id: "terminal", label: "终端界面", group: "系统与扩展", icon: Terminal },
 ] as const;
 
 export type SettingsCategory = typeof settingsCategories[number]["id"];

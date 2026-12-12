@@ -6,14 +6,13 @@
 | --- | --- |
 | 默认模型、工具、压缩、重试 | `~/.pi/agent/settings.json` |
 | 自定义模型服务 | `~/.pi/agent/models.json`，或 GUI 的“设置 → 模型服务” |
-| 终端快捷键 | `~/.pi/agent/keybindings.json` |
 | GUI 外观和交互 | GUI 设置，或 `~/.pi/agent/configs/gui.jsonc` |
 | 文件工具、网页工具、审批等 | `~/.pi/agent/configs/<模块>.jsonc` |
 | MCP 服务 | `~/.pi/agent/mcp.json`，或 GUI 的“设置 → 连接与集成” |
 
 [体验配置示例](../../agent/settings.example.jsonc)可按需合并到 `settings.json`，保留自己的模型和认证设置。
 
-设置 `PI_CODING_AGENT_DIR`，或启动 `opi` 时传入 `--agent-dir <目录>`，即可切换 Pi 原生配置、opi 模块配置和网页工具的 Cookie 文件。各模块的相对路径见[配置分层](../reference/runtime/configuration.md)。
+设置 `PI_CODING_AGENT_DIR`，或启动 `opi-web` 时传入 `--agent-dir <目录>`，即可切换 Pi 原生配置、opi 模块配置和网页工具的 Cookie 文件。各模块的相对路径见[配置分层](../reference/runtime/configuration.md)。
 
 ## 添加模型服务
 
@@ -40,7 +39,7 @@
 
 ## 选择默认工具
 
-TUI 输入 `/tools`，选择工具后按 `Ctrl+S` 保存。GUI 在输入框底部打开工具选择器，再点击保存。本地工作区保存为用户全局默认值。受信任的 SSH 工作区保存到远端项目的 `.pi/settings.json`。如果通过符号链接共享远端项目配置，保存会更新链接指向的文件。目标不存在时，保存失败并保留链接。
+在 GUI 的输入框底部打开工具选择器，再点击保存。本地工作区保存为用户全局默认值。受信任的 SSH 工作区保存到远端项目的 `.pi/settings.json`。如果通过符号链接共享远端项目配置，保存会更新链接指向的文件。目标不存在时，保存失败并保留链接。
 
 全局 `settings.json` 使用标准 JSON。文件含注释、尾逗号或其他语法错误时，保存会报错并保留原文。远端项目的 `.pi/settings.json` 允许注释和尾逗号，保存时只更新 `defaultTools`。
 

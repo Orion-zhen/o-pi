@@ -20,4 +20,4 @@ Desktop 和 Web 共用 React 界面与 SDK 宿主。日常操作见 [GUI 使用�
 
 发现新版本时，GUI 通过通知提示可用版本。升级后首次以空会话启动时，通知显示已安装的版本。点击「详情」可展开随包 `CHANGELOG.md` 中的新增条目。
 
-GUI 与 TUI 共用 `settings.json.lastChangelogVersion`。首次使用只记录当前版本，升级通知实际展示后才更新记录。
+GUI 用 `settings.json.lastChangelogVersion` 记录已读版本。首次使用只记录当前版本，升级通知实际展示后才更新记录。

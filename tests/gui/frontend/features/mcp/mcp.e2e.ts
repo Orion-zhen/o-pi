@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { writeMcpFixture } from "../../../helpers/mcp-fixture.ts";
-import { startModelServer } from "../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../helpers/model-server.ts";
 
 test.describe("MCP", () => {
 	let model: Awaited<ReturnType<typeof startModelServer>>;

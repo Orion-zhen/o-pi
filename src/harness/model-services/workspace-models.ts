@@ -23,8 +23,8 @@ export class WorkspaceModels {
 	private errors = new Map<string, string>();
 	private revision = 0;
 
-	constructor(agentDir: string, private config: SessionModelConfig, temporary?: { provider: string; key: string }) {
-		this.credentials = new FileCredentials(join(agentDir, "auth.json"), temporary);
+	constructor(agentDir: string, private config: SessionModelConfig) {
+		this.credentials = new FileCredentials(join(agentDir, "auth.json"));
 		const entries = new LockedEntries<ModelsStoreEntry>(join(agentDir, "models-store.json"));
 		this.collection = createModels({ credentials: this.credentials, modelsStore: {
 			read: async (id, options) => structuredClone((await entries.latest(options?.signal))[id]),
@@ -52,8 +52,6 @@ export class WorkspaceModels {
 		if (provider) this.collection.setProvider(provider);
 		else this.collection.deleteProvider(id);
 	}
-
-	hasNativeProvider(id: string) { return this.native.has(id); }
 
 	setNativeProviders(providers: readonly Provider[]) {
 		this.native = new Map(providers.map(provider => [provider.id, provider]));

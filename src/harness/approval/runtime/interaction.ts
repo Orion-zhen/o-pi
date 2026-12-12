@@ -6,7 +6,7 @@ import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../t
 
 const USER_DENIED_REASON = "User denied this tool call.";
 
-export interface ApprovalDialogOptions {
+interface ApprovalDialogOptions {
 	timeout?: number;
 	signal?: AbortSignal;
 	review?: ReviewPlan | undefined;

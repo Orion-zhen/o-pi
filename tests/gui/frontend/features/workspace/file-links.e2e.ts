@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../helpers/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
