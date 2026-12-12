@@ -12,7 +12,8 @@ import type { GuiEntry, GuiMessage, GuiNestedCalls, GuiToolOutput } from "../mes
 import type { GuiToolSelectionItem } from "../config/mcp.ts";
 import type { ToolPreset } from "../../../harness/tools/defaults/types.ts";
 
-export const queueModes = ["one-at-a-time", "all"] as const;
+import { queueModes } from "../../../harness/runtime/interactive/actions.ts";
+export { queueModes };
 
 export type SessionTarget = { id: string } | { path: string };
 

@@ -4,24 +4,19 @@ import { GuiDialogs } from "./dialogs.ts";
 import { GuiPayloads } from "../../shared/projection/payloads.ts";
 import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
 import { GuiReports } from "../projection/reports.ts";
-import { UsageService } from "../../../harness/models/usage/service.ts";
-import { GuiModelScope } from "./models.ts";
+import { InteractionLifetime } from "../../../harness/runtime/interactive/session.ts";
 import { GuiModelServices } from "./model-services.ts";
 import type { SessionClient } from "./execution.ts";
-import type { AutoTitleGenerator, AutoTitleState } from "../../../harness/session/auto-title/session.ts";
+import type { AutoTitleState } from "../../../harness/session/auto-title/session.ts";
 
 /** 启动和执行共用交互通道，审批与取消不等待 SDK 就绪。 */
 export class GuiExecutionContext {
 	readonly origin = new AsyncLocalStorage<SessionClient>();
-	readonly lifetime = new AbortController();
-	commandController = new AbortController();
+	readonly lifetime = new InteractionLifetime(() => this.dialogs.cancel());
 	readonly payloads = new GuiPayloads();
 	readonly subagents: GuiSubagentRuns;
-	readonly usageService = new UsageService();
-	readonly modelScope = new GuiModelScope();
 	readonly modelServices = new GuiModelServices();
 	titleGeneration: AutoTitleState;
-	autoTitle: AutoTitleGenerator | undefined;
 	tail = () => 0;
 	publish: () => void;
 	readonly reports = new GuiReports(
@@ -51,15 +46,5 @@ export class GuiExecutionContext {
 			return;
 		}
 		this.receive(event);
-	}
-	cancel(): void {
-		this.dialogs.cancel();
-		this.commandController.abort();
-		this.commandController = new AbortController();
-	}
-	close(reason?: unknown): void {
-		this.lifetime.abort(reason);
-		this.commandController.abort(reason);
-		this.dialogs.cancel();
 	}
 }

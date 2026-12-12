@@ -5,7 +5,6 @@ import { openWorkspaceSession } from "../open-session.ts";
 import { connectWorkspace } from "../workspace-bindings/location.ts";
 import { SessionManager } from "../../session/history/manager.ts";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
-import { nestedMutation, NESTED_MUTATION_ENTRY } from "../../session/history/nested-mutation.ts";
 import type { RemoteWorkspace } from "../../workspace/remote/workspace.ts";
 import { takeChildTask, type ParentApproval } from "../../tools/subagent/process/channel.ts";
 import { childEvent, type ChildTask } from "../../tools/subagent/process/protocol.ts";
@@ -37,10 +36,6 @@ async function runTask(task: ChildTask, approve: ParentApproval | undefined, rem
 			session.appendEntry(CODEX_SPEED_ENTRY, task.codexSpeed);
 		}
 		session.subscribe(event => {
-			if (event.type === "tool_execution_end" && event.parentToolCallId && !event.isError) {
-				const mutation = nestedMutation(event.toolCallId, event.toolName, event.result);
-				if (mutation) session.appendEntry(NESTED_MUTATION_ENTRY, mutation);
-			}
 			const frame = childEvent(event);
 			if (frame) process.stdout.write(JSON.stringify(frame) + "\n");
 		});

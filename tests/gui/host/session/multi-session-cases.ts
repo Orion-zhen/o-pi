@@ -4,6 +4,8 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import * as filesystem from "../../../../src/harness/workspace/filesystem/platform/node/native-filesystem.ts";
+import { deferred } from "../../../helpers/async.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import * as shellExecution from "../../../../src/harness/tools/shell/execute.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
@@ -17,6 +19,35 @@ function replaceSudo(command: string) {
 
 export function multiSessionTests(context: () => { host: GuiClient; cwd: string; agentDir: string; setFirstTool(reply: ModelResponse): void }) {
 	describe("多会话执行与客户端隔离", () => {
+		it("命令正在检查工作目录时不能重载并替换命令处理器", async () => {
+			const { host } = context();
+			const entered = deferred<void>();
+			const exists = deferred<boolean>();
+			const check = vi.spyOn(filesystem, "directoryExists").mockImplementationOnce(() => { entered.resolve(); return exists.promise; });
+			const command = dispatchCurrent(host, prompt("/lsp status"));
+			try {
+				await entered.promise;
+				await expect(dispatchCurrent(host, { action: "reload" })).rejects.toThrow("等待当前操作结束");
+			} finally {
+				check.mockRestore();
+				exists.resolve(true);
+				await command;
+			}
+			expect(replayEvents(host).findLast(event => event.type === "notices")?.value.at(-1)?.text).toContain("LSP");
+		});
+
+		it("先到的重载阻止另一客户端同时切换模型", async () => {
+			const { host } = context();
+			const other = host.host.createClient(host.selected?.id);
+			try {
+				const results = await Promise.allSettled([
+					dispatchCurrent(host, { action: "reload" }),
+					dispatchCurrent(other, { action: "model", provider: "gui-fixture", id: "second" }),
+				]);
+				expect(results[0]).toEqual({ status: "fulfilled", value: undefined });
+				expect(results[1]).toMatchObject({ status: "rejected", reason: new Error("正在处理会话操作，请稍后再试。") });
+			} finally { other.close(); }
+		});
 
 		it("删除同工作区的另一会话不会重置 LSP，显式重载才应用新配置", async () => {
 			const { host, agentDir } = context();

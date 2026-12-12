@@ -13,7 +13,7 @@ import { localSessionStorageKey } from "../../../harness/platform/storage/agent-
 import { remoteSessionStorageKey } from "../../../harness/workspace/remote/session-state/directory.ts";
 import { remoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
-import { connectWorkspace, managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../../../harness/runtime/workspace-bindings/location.ts";
+import { managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../../../harness/runtime/workspace-bindings/location.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
 
@@ -166,9 +166,10 @@ export class GuiSession {
 		}, () => this.changed(), this.refreshHistory, () => this.submitted());
 		const initialize = async () => {
 			const manager = this.manager ?? this.readManager();
-			const remote = takeRemote?.() ?? (this.target && await connectWorkspace(this.target, context.commandController.signal));
-			if (remote && remote.root !== this.target?.path) { await remote.dispose(); throw new Error("远程工作区路径已变化，请重新连接。"); }
-			const execution = await GuiExecution.create(context, manager, this.cwd, { approvalStore: this.approvalStore, trust: this.projectTrust }, client, { event: this.startEvent, models: this.scopedModels }, remote);
+			const execution = await GuiExecution.create(context, manager, client, {
+				event: this.startEvent, trust: this.projectTrust, approvalStore: this.approvalStore,
+				cachedScope: this.scopedModels, lifetime: context.lifetime, takeRemote,
+			});
 			// 退出中的启动正常结算，但不重新挂载正在释放的资源。
 			if (!this.closed) {
 				this.resources = { state: "ready", execution };
@@ -179,7 +180,7 @@ export class GuiSession {
 			return execution;
 		};
 		const task = initialize().catch(async (error: unknown) => {
-			context.close();
+			context.lifetime.close();
 			await context.reports.dispose();
 			if (this.resources.state === "starting") {
 				this.resources = { state: "unloaded" };
@@ -199,7 +200,7 @@ export class GuiSession {
 		this.assertOpen();
 		if (this.resources.state === "ready") return this.use(client, (execution) => execution.dispatch(action, client));
 		if (action.action === "clearNotices") this.dialogs?.clearNotices(action.ids);
-		else if (this.resources.state === "starting" && action.action === "abort") this.resources.context.cancel();
+		else if (this.resources.state === "starting" && action.action === "abort") this.resources.context.lifetime.cancel();
 	}
 	private assertOpen(): void {
 		if (this.closed || this.deleting) throw new Error("会话已关闭或正在删除。");
@@ -283,8 +284,8 @@ export class GuiSession {
 		}
 		if (resources.state === "closing") return resources.task;
 		const manager = this.manager;
-		if (resources.state === "ready") this.scopedModels = resources.execution.modelScope.pending;
-		else resources.context.close(reason);
+		if (resources.state === "ready") this.scopedModels = resources.execution.interactive.models.pending;
+		else resources.context.lifetime.close(reason);
 		const task = Promise.resolve().then(async () => {
 			// 被关闭的启动任务仍向发起方报告错误，启动阶段已自行清理资源。
 			const execution = resources.state === "ready" ? resources.execution : await resources.task.catch(() => undefined);

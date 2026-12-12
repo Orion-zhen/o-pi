@@ -4,4 +4,4 @@ import { moduleConfigIds } from "../config/modules.ts";
 export { obj as object } from "@earendil-works/pi-schema";
 export const moduleConfigId = oneOf(moduleConfigIds);
 export const text = str();
-export const short = str({ maxLength: 4096 });
+export { short } from "../../../harness/runtime/interactive/actions.ts";

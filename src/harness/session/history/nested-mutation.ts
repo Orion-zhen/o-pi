@@ -6,7 +6,7 @@ export interface NestedMutation {
 	diff: string;
 }
 
-/** SDK 的嵌套调用记录不保存结果。只为界面保留真实的写入差异。 */
+/** 嵌套调用记录不包含结果。单独保存写入差异供历史回放，避免进入模型上下文。 */
 export function nestedMutation(toolCallId: string, toolName: string, result: { content: unknown; details?: unknown }): NestedMutation | undefined {
 	const { details } = result;
 	if ((toolName !== "write" && toolName !== "edit") || !details || typeof details !== "object" || !("diff" in details) || typeof details.diff !== "string") return undefined;

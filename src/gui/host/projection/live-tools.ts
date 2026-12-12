@@ -2,7 +2,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { GuiLiveTool } from "../../shared/protocol/state.ts";
 import type { GuiNestedCall, GuiToolOutput } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "../../shared/projection/payloads.ts";
-import { nestedMutation, type NestedMutation } from "../../../harness/session/history/nested-mutation.ts";
+import { nestedMutation } from "../../../harness/session/history/nested-mutation.ts";
 
 type ToolEvent = Extract<AgentEvent, { type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" }> & { parentToolCallId?: string };
 interface LiveCall { rootId: string; value: GuiNestedCall }
@@ -19,7 +19,7 @@ export class GuiLiveTools {
 		return size;
 	}
 
-	accept(event: ToolEvent): NestedMutation | undefined {
+	accept(event: ToolEvent): void {
 		const id = event.toolCallId;
 		if (event.type === "tool_execution_start") {
 			const rootId = event.parentToolCallId === undefined ? id : this.get(event.parentToolCallId).rootId;
@@ -43,7 +43,6 @@ export class GuiLiveTools {
 			...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
 			...(output ? { output } : {}),
 		} });
-		return mutation;
 	}
 
 	outputFor(id: string): GuiToolOutput | undefined { return this.calls.get(id)?.value.output; }

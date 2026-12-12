@@ -94,15 +94,14 @@ it("并行工具从进度到完成再进入历史，大结果和图片保持可�
 
 });
 
-it("脚本编辑成功后提供真实 diff 供界面显示和历史持久化", () => {
+it("脚本编辑成功后实时显示真实 diff", () => {
 	const tools = new GuiLiveTools(new GuiPayloads());
 	const args = { path: "a.ts", edits: [{ old: "old", new: "new" }] };
 	const diff = "-1 old\n+1 new";
 	tools.accept(start("code", "codemode", { code: `await tools.edit(${JSON.stringify(args)});` }));
 	tools.accept(start("code/1", "edit", args, "code"));
-	const mutation = tools.accept({ type: "tool_execution_end", toolCallId: "code/1", toolName: "edit", parentToolCallId: "code", durationMs: 12,
+	tools.accept({ type: "tool_execution_end", toolCallId: "code/1", toolName: "edit", parentToolCallId: "code", durationMs: 12,
 		result: { content: [{ type: "text", text: "已修改" }], details: { diff } }, isError: false });
-	expect(mutation).toEqual({ toolCallId: "code/1", toolName: "edit", diff });
 	expect(tools.project()[0]?.nestedCalls).toMatchObject({ complete: false, calls: [{ id: "code/1", status: "ok", durationMs: 12,
 		output: { preview: { details: { diff } } } }] });
 });
@@ -112,7 +111,7 @@ it("脚本中的命令失败时保留错误输出，结果消息到达后释放�
 	tools.accept(start("code", "codemode", { code: 'await tools.bash({command:"bun test"});' }));
 	tools.accept(start("code/1", "bash", { command: "bun test" }, "code"));
 	const result = { content: [{ type: "text" as const, text: "测试失败" }], details: { status: "exited", exit_code: 1 } };
-	expect(tools.accept({ type: "tool_execution_end", toolCallId: "code/1", toolName: "bash", parentToolCallId: "code", result, isError: true, durationMs: 5 })).toBeUndefined();
+	tools.accept({ type: "tool_execution_end", toolCallId: "code/1", toolName: "bash", parentToolCallId: "code", result, isError: true, durationMs: 5 });
 	expect(tools.project()[0]?.nestedCalls?.calls[0]).toMatchObject({ status: "error", durationMs: 5,
 		output: { preview: result } });
 	tools.accept({ type: "tool_execution_end", toolCallId: "code", toolName: "codemode", result: { content: [{ type: "text", text: "Script failed" }] }, isError: true });

@@ -181,7 +181,7 @@ export class GuiDialogs {
 		return {
 			select: (title, options, opts) => this.ask({ kind: "select", title, options: options.map((value) => ({ label: value, value })) }, opts),
 			confirm: async (title, message, opts) => (await this.ask({ kind: "confirm", title, message }, opts)) === "yes",
-			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder: placeholder ?? "", initial: "" }, opts),
+			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder: placeholder ?? "", initial: opts?.initial ?? "" }, opts),
 			editor: (title, prefill) => this.ask({ kind: "editor", title, initial: prefill ?? "" }),
 			notify: (message, type) => this.notify(message, type),
 			setEditorText: text => this.editor.set(text),

@@ -1,0 +1,92 @@
+import { arr, bool, int, lit, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
+import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
+import { CODEX_SPEEDS } from "../../models/codex-speed/types.ts";
+import type { UsageResetOutcome } from "../../models/usage/types.ts";
+import { TOOL_PRESETS } from "../../tools/defaults/types.ts";
+import { CACHE_WARMING_MODES } from "../../models/requests/cache-warming-mode.ts";
+
+export const queueModes = ["one-at-a-time", "all"] as const;
+export const short = str({ maxLength: 4096 });
+const text = str();
+const tokenCount = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const image = obj({
+	data: text,
+	mimeType: oneOf(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+	imageCount: opt(int({ minimum: 1 })),
+});
+
+// 这些操作会修改同一份会话状态，执行期间独占写入权。
+const sessionMutations = [
+	obj({ action: lit("reload") }),
+	obj({ action: lit("persistTools") }),
+	obj({ action: lit("persistModels") }),
+	obj({ action: lit("persistDefaultModel") }),
+	obj({ action: lit("navigate"), entryId: short, summarize: bool(), customInstructions: opt(text), replaceInstructions: opt(bool()) }),
+	obj({ action: lit("label"), entryId: short, label: short }),
+	obj({ action: lit("rename"), name: short }),
+	obj({ action: lit("model"), provider: short, id: short }),
+	obj({ action: lit("codexSpeed"), speed: oneOf(CODEX_SPEEDS) }),
+	obj({
+		action: lit("thinking"),
+		level: ModelThinkingLevelSchema,
+	}),
+	obj({ action: lit("scopeModels"), models: arr(short, { maxItems: 1000, uniqueItems: true }) }),
+	obj({
+		action: lit("settings"),
+		cacheWarming: oneOf(CACHE_WARMING_MODES),
+		compaction: bool(),
+		reserveTokens: tokenCount,
+		keepRecentTokens: tokenCount,
+		retry: bool(),
+		steering: oneOf(queueModes),
+		followUp: oneOf(queueModes),
+		autoResize: bool(),
+		blockImages: bool(),
+	}),
+	obj({ action: lit("tool"), name: short, enabled: bool() }),
+	obj({ action: lit("toolPreset"), preset: oneOf(TOOL_PRESETS) }),
+	obj({ action: lit("mcpServers"), names: arr(short, { minItems: 1, maxItems: 1000, uniqueItems: true }), enabled: bool() }),
+	obj({ action: lit("saveSettingsFile"), original: text, content: text }),
+] as const;
+export type SessionMutation = Static<typeof sessionMutations[number]>;
+
+/** 交互会话接受的操作。连接、客户端导航和界面状态由各端自行处理。 */
+export const sessionOperations = [
+	obj({
+		action: lit("prompt"),
+		text,
+		images: arr(image, { maxItems: 8 }),
+		files: arr(obj({ name: short, text })),
+		behavior: oneOf(["steer", "followUp"]),
+	}),
+	obj({ action: lit("abort") }),
+	obj({ action: lit("clearQueue") }),
+	obj({ action: lit("refreshModelCatalog") }),
+	obj({ action: lit("cancelLogin") }),
+	obj({
+		action: lit("view"),
+		view: lit("usage"),
+		refresh: opt(bool()),
+	}),
+	obj({ action: lit("view"), view: lit("system") }),
+	obj({
+		action: lit("consumeCodexCredit"),
+		creditId: str({ minLength: 1, maxLength: 4096 }),
+		requestId: str({ minLength: 1, maxLength: 128 }),
+	}),
+	obj({ action: lit("export"), format: oneOf(["jsonl", "html"]) }),
+	obj({ action: lit("compact"), instructions: short }),
+	obj({
+		action: lit("login"),
+		provider: short,
+		type: oneOf(["api_key", "oauth"]),
+	}),
+	obj({ action: lit("logout"), provider: short }),
+	...sessionMutations,
+] as const;
+export type SessionOperation = Static<typeof sessionOperations[number]>;
+export type PromptInput = Extract<SessionOperation, { action: "prompt" }>;
+export interface UsageResetResult {
+	outcome: UsageResetOutcome;
+	refreshed: boolean;
+}

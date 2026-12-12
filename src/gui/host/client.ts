@@ -1,8 +1,6 @@
-import { SessionManager } from "../../harness/session/history/manager.ts";
 import path from "node:path";
 import { readLspServers } from "./workspace/lsp-servers.ts";
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
 import type { GuiAction, GuiActionResult } from "../shared/protocol/actions.ts";
 import type { GuiQuery, GuiQueryResults } from "../shared/protocol/queries.ts";
 import { type SessionTarget } from "../shared/protocol/state.ts";
@@ -15,7 +13,6 @@ import type { GuiExecution, SessionClient, WithSession } from "./session/executi
 import { GuiChannel } from "./channel.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
 import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
-import { CODEX_SPEED_ENTRY, getCodexSpeed } from "../../harness/models/codex-speed/state.ts";
 import { resolveSearchApiKey } from "../../harness/tools/web/search-providers/api-key.ts";
 import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readSshConfig, saveSshConfig } from "./config/ssh-config.ts";
@@ -23,7 +20,7 @@ import { readModelServices, saveModelServices } from "./config/model-services.ts
 import { listDirectories } from "./workspace/directories.ts";
 import { completeWorkspacePaths } from "../../harness/workspace/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../shared/file-reference.ts";
-import { importSession } from "./session/files.ts";
+import { forkSession, importSession, newSessionFrom, restoreSession } from "../../harness/runtime/navigation.ts";
 import { directoryExists } from "../../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { listWorkspaceFiles, previewWorkspaceFile } from "./workspace/workspace-files.ts";
 import type { RemoteWorkspace } from "../../harness/workspace/remote/workspace.ts";
@@ -32,7 +29,7 @@ import { GuiStorage } from "./storage/service.ts";
 import { SessionSearchTask } from "./catalog/search-task.ts";
 import { readSessionPaths } from "./catalog/session-index.ts";
 import { isRemoteLocation } from "../../harness/workspace/remote/connections/target.ts";
-import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "../../harness/runtime/workspace-bindings/location.ts";
+import { withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "../../harness/runtime/workspace-bindings/location.ts";
 
 interface SelectOptions {
 	draftFrom?: string | undefined;
@@ -234,21 +231,14 @@ export class GuiClient {
 	}
 	private async createSession(source: GuiSession, options?: Parameters<SessionClient["newSession"]>[0]) {
 		const signal = this.beginNavigation();
-		const manager = createWorkspaceManager(source);
-		if (options?.parentSession) manager.newSession({ parentSession: options.parentSession });
-		await source.use(this.forSession(source), async (execution) => {
-			const { model, thinkingLevel, sessionManager } = execution.runtime.session;
-			if (model) manager.appendModelChange(model.provider, model.id);
-			manager.appendThinkingLevelChange(thinkingLevel);
-			const speed = getCodexSpeed(model?.provider, sessionManager.getBranch());
-			if (speed !== null && speed !== "normal") manager.appendCustomEntry(CODEX_SPEED_ENTRY, speed);
-		});
+		const { manager, event } = await source.use(this.forSession(source), async execution =>
+			newSessionFrom(source, execution.runtime.session, options?.parentSession));
 		if (signal.aborted) return { cancelled: true };
 		if (options?.setup) {
 			await options.setup(manager);
 			if (signal.aborted) return { cancelled: true };
 		}
-		const session = this.host.register(manager, { type: "session_start", reason: "new", previousSessionFile: source.file });
+		const session = this.host.register(manager, event);
 		const replacing = options === undefined && source.pending;
 		if (replacing) this.drafts.set(session.id, this.readDraft(source.id));
 		const result = await this.selectTarget(session, signal, { draftFrom: replacing ? source.id : undefined, withSession: options?.withSession });
@@ -268,28 +258,10 @@ export class GuiClient {
 	}
 	private async fork(source: GuiSession, entryId: string, options?: Parameters<SessionClient["fork"]>[1]) {
 		const signal = this.beginNavigation();
-		return source.use(this.forSession(source), (execution) => execution.change(async () => {
-			const session = execution.runtime.session;
-			const position = options?.position ?? "before";
+		return source.use(this.forSession(source), (execution) => execution.interactive.change(async () => {
 			if (signal.aborted) return { cancelled: true };
-			const entry = session.sessionManager.getEntry(entryId);
-			if (!entry) throw new Error("分支起点不是有效消息。");
-			let selectedText: string | undefined;
-			if (position === "before") {
-				if (entry.type !== "message" || entry.message.role !== "user") throw new Error("分支起点不是有效消息。");
-				const { content } = entry.message;
-				selectedText = typeof content === "string" ? content : content.filter((block) => block.type === "text").map((block) => block.text).join("");
-			}
-			const target = position === "at" ? entry.id : entry.parentId;
-			let manager: SessionManager;
-			if (target) {
-				manager = openHistoryManager(source.file);
-				manager.createBranchedSession(target);
-			} else {
-				manager = createWorkspaceManager(source);
-				manager.newSession({ parentSession: source.file });
-			}
-			const forked = this.host.register(manager, { type: "session_start", reason: "fork", previousSessionFile: source.file });
+			const { manager, event, selectedText } = forkSession(source, execution.runtime.session, entryId, options?.position);
+			const forked = this.host.register(manager, event);
 			const result = await this.selectTarget(forked, signal, { withSession: options?.withSession, selectedText });
 			return result.cancelled || selectedText === undefined ? result : { ...result, selectedText };
 		}));
@@ -367,11 +339,8 @@ export class GuiClient {
 		}
 		const client = this.forSession(source);
 		if (action.action === "restoreSession") {
-			await source.use(client, (execution) => execution.change(async () => {
-				await withWorkspaceLocation(action.path, source.cwd, this.lifetime.signal, async ({ cwd, sdkCwd }) => {
-					if (!(await stat(sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
-					SessionManager.forkFrom(source.file, sdkCwd, isRemoteLocation(cwd) ? sdkCwd : undefined);
-				});
+			await source.use(client, (execution) => execution.interactive.change(async () => {
+				await restoreSession(source, action.path, this.lifetime.signal);
 				await this.host.catalog.refresh();
 			}));
 			return;

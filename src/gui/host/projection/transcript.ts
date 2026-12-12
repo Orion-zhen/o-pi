@@ -1,7 +1,6 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import { summarizeSessionUsage } from "../../../harness/observability/stats/usage.ts";
-import { NESTED_MUTATION_ENTRY } from "../../../harness/session/history/nested-mutation.ts";
 import { GuiHistory } from "../../shared/projection/history.ts";
 import { GuiLiveTools } from "./live-tools.ts";
 import type { GuiPayloads } from "../../shared/projection/payloads.ts";
@@ -34,11 +33,7 @@ export class GuiTranscript {
 			}
 			case "tool_execution_start":
 			case "tool_execution_update":
-			case "tool_execution_end": {
-				const mutation = this.tools.accept(event);
-				if (mutation) this.manager.appendCustomEntry(NESTED_MUTATION_ENTRY, mutation);
-				break;
-			}
+			case "tool_execution_end": this.tools.accept(event); break;
 		}
 	}
 

@@ -87,24 +87,4 @@ export class SessionInput {
 		if (modelRuntime.hasConfiguredAuth(provider) || await modelRuntime.checkAuth(provider)) return;
 		throw new Error(formatNoApiKeyFoundMessage(provider));
 	}
-
-	async tryExecuteCommand(text: string): Promise<boolean> {
-		const spaceIndex = text.indexOf(" ");
-		const commandName = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
-		const args = spaceIndex === -1 ? "" : text.slice(spaceIndex + 1);
-
-		if (commandName === "mcp" && this.session.mcp.command) { await this.session.mcp.command.handler(args); return true; }
-		const workspace = this.session.tools.commands.find(c => c.name === commandName);
-		const command = this.session.bindings.commands.find(c => c.name === commandName);
-		if (!workspace && !command) return false;
-
-		try {
-			if (workspace) await workspace.handler(args, this.session.tools.context());
-			else if (command) await command.handler(args, this.session.bindings.context());
-			return true;
-		} catch (err) {
-			this.session.bindings.notify(`command:${commandName}: ${err}`, "error");
-			return true;
-		}
-	}
 }

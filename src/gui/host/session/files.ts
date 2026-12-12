@@ -1,13 +1,4 @@
-import { getAgentDir } from "../../../harness/platform/storage/agent-paths.ts";
-import type { SessionManager } from "../../../harness/session/history/manager.ts";
-import { parseSessionEntries } from "../../../harness/session/history/jsonl.ts";
 import { serializeSessionBranch } from "../../../harness/session/history/export.ts";
-import { readFile, stat } from "node:fs/promises";
-import path from "node:path";
-import { createWorkspaceManager, isRemoteHistoryDir, storedWorkspace, type WorkspaceLocation } from "../../../harness/runtime/workspace-bindings/location.ts";
-import { replaceConfigFile } from "../../../harness/workspace/config/file.ts";
-import type { SessionConfigData } from "../../../harness/session/settings/file.ts";
-import { DEFAULT_COMPACTION_SETTINGS, type WorkspaceSettings } from "../../../harness/session/settings/workspace.ts";
 import type { WorkspaceSession } from "../../../harness/session/workspace-session.ts";
 import { exportHtml } from "./html.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
@@ -22,52 +13,4 @@ export async function exportSession(
 		return;
 	}
 	emit({ type: "download", name: `${session.sessionId}.html`, content: await exportHtml(session.sessionManager, session.state), mimeType: "text/html" });
-}
-
-async function importWorkspace(sdkCwd: string, current: WorkspaceLocation): Promise<WorkspaceLocation> {
-	try {
-		if (!(await stat(sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
-	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return current;
-		throw error;
-	}
-	const cwd = path.resolve(sdkCwd);
-	return { cwd: isRemoteHistoryDir(cwd) ? storedWorkspace(cwd) : cwd, sdkCwd };
-}
-
-export async function importSession(content: string, current: WorkspaceLocation, signal?: AbortSignal): Promise<SessionManager> {
-	const entries = parseSessionEntries(content);
-	const header = entries[0];
-	if (header?.type !== "session" || typeof header.cwd !== "string") throw new Error("无效会话 JSONL，缺少 session header。");
-	const workspace = await importWorkspace(header.cwd, current);
-	signal?.throwIfAborted();
-	const manager = createWorkspaceManager(workspace);
-	manager.copyEntries(header, entries.slice(1));
-	return manager;
-}
-
-export async function readSettingsFile(): Promise<string> {
-	const fullPath = path.join(getAgentDir(), "settings.json");
-	try {
-		return await readFile(fullPath, "utf8");
-	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return "";
-		throw error;
-	}
-}
-
-export async function saveSettingsFile(original: string, content: string): Promise<void> {
-	const parsed: unknown = JSON.parse(content);
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("设置必须是 JSON 对象。");
-	await replaceConfigFile(path.join(getAgentDir(), "settings.json"), original, content);
-}
-
-export async function saveCompactionTokens(manager: Pick<WorkspaceSettings, "getGlobalSettings" | "reload">, { reserveTokens, keepRecentTokens }: Pick<typeof DEFAULT_COMPACTION_SETTINGS, "reserveTokens" | "keepRecentTokens">): Promise<void> {
-	const current = { ...DEFAULT_COMPACTION_SETTINGS, ...manager.getGlobalSettings().compaction };
-	if (reserveTokens === current.reserveTokens && keepRecentTokens === current.keepRecentTokens) return;
-	const original = await readSettingsFile();
-	const config: SessionConfigData = JSON.parse(original);
-	config.compaction = { ...config.compaction, reserveTokens, keepRecentTokens };
-	await saveSettingsFile(original, JSON.stringify(config, null, 2) + "\n");
-	await manager.reload();
 }

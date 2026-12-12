@@ -1,6 +1,6 @@
 # GUI 架构
 
-Web 与 Desktop 使用 opi 的 `WorkspaceSession`，共用 `src/gui/host/` 和 React 界面。
+Web 与 Desktop 通过 `src/gui/host/` 接入 harness 的[交互入口](../runtime/README.md#交互入口)，共用 React 界面。
 
 ## 宿主与会话
 
@@ -9,12 +9,12 @@ Web 与 Desktop 使用 opi 的 `WorkspaceSession`，共用 `src/gui/host/` 和 R
 | `GuiHost` | 会话索引、共享服务和资源管理 |
 | `GuiSession` | 逻辑会话身份、授权和执行实例归属 |
 | `GuiExecutionContext` | 启动与执行共用的审批、取消和客户端交互通道 |
-| `GuiExecution` | 装配完成后的会话执行实例、任务和载荷 |
+| `GuiExecution` | 绑定 `InteractiveSession`，路由客户端事件，投影快照、流式消息和按需读取的载荷 |
 | `GuiClient` | 客户端导航、订阅和操作路由 |
 
-`GuiHost.start()` 通过 `startApplication` 选择工作区和首个会话。`createGuiRuntime` 将交互和审批通道传给 `openWorkspaceSession`。后续打开、回收后重建和子代理执行使用相同的会话装配逻辑。
+`GuiHost.start()` 通过 `startApplication` 选择工作区和首个会话。首次打开和回收后重建时，`GuiExecution.create` 将 `guiPresentation` 和取消信号交给 `InteractiveSession.open`。
 
-切换页面只改变订阅。新建、分支和导入创建独立实例。GUI 另外跟踪附件读取、命令和后台命名，以这些状态判断是否可以回收。
+切换页面只改变订阅。新建、分支和导入创建独立实例。harness 判断执行、队列及在途任务是否已结束，GUI 还检查订阅、占用和待答对话框，再决定能否回收。
 
 `GuiSession` 区分未加载、启动、就绪、只读历史和关闭阶段。SSH 连接失败时，已保存的会话直接从宿主文件投影消息和按需加载的载荷，不创建执行实例。启动阶段直接处理审批、取消与清通知，不等待启动任务。未加载或释放中的会话不会为控制操作创建执行实例。重载时会话先结清嵌套调用、关闭原有 MCP 连接和工具，再按更新后的配置重新装配。
 
@@ -28,7 +28,9 @@ Web 与 Desktop 使用 opi 的 `WorkspaceSession`，共用 `src/gui/host/` 和 R
 
 ## 会话交互
 
-GUI 宿主通过 `GuiDialogs` 处理选择、输入和工具审批。按钮发送类型化 GUI 操作，手动输入斜杠命令由会话分发。
+GUI 协议复用 harness 的会话操作定义，另行定义连接、导航和界面操作。`GuiClient` 确定目标会话，`GuiExecution` 绑定发起方后调用 `InteractiveSession.dispatch`。若命令返回导航请求，客户端结束对原会话的占用后，沿用按钮的导航路径。
+
+`GuiDialogs` 处理选择、输入和工具审批。会话状态广播给订阅者。面板、编辑器回填、登录提示和下载只发给操作发起方。聊天记录投影和重放只读会话历史。
 
 工具结果在宿主投影时按展示所需字段校验，生成带 `view` 的判别联合、摘要和错误信息。不能识别的详情保留原始正文，不进入富展示。`preview` 始终可直接展示。只有大结果附带 `fullId`，供展开时查询完整内容。原始数据检查器排除 GUI 展示元数据。
 

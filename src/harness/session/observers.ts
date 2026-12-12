@@ -20,7 +20,7 @@ export class SessionBindings {
 	readonly commands;
 	constructor(private session: WorkspaceSession, private config: SessionConfig) {
 		const { host, workspace } = config;
-		if (host.kind === "gui") {
+		if (host.kind === "interactive") {
 			this.presence = new DiscordPresenceService();
 			this.attention = observeAttention(session.sessionManager, host.attention);
 		}
@@ -30,7 +30,7 @@ export class SessionBindings {
 			getAllTools: () => session.loadout.getAllTools(),
 		};
 		this.commands = host.kind === "subagent" ? [] : [
-			pruneCommand(port), speedCommand(port), presenceCommand(() => this.presence, workspace.site),
+			pruneCommand(port), speedCommand(session), presenceCommand(() => this.presence, workspace.site),
 			usageCommand(host.usageService, (_, result) => host.usage(result)),
 		];
 	}
@@ -59,7 +59,7 @@ export class SessionBindings {
 		}
 		s.restoreThinking();
 		const warnings = await this.config.discoverResources();
-		if (host.kind === "gui") host.resourceWarnings(warnings);
+		if (host.kind === "interactive") host.resourceWarnings(warnings);
 		else for (const warning of warnings) this.notify(warning, "warning");
 		try { await s.title?.start(); } catch (error) { this.notify(`Auto-title: ${error}`, "warning"); }
 	}

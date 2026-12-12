@@ -1,7 +1,7 @@
 import { openFixtureSession, bindProbeTools } from "./fixture-session.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getCacheWarmingRequestOptions, normalizeContext } from "@earendil-works/pi-ai";
+import { getCacheWarmingRequestOptions, normalizeContext, type AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
@@ -9,8 +9,6 @@ import { FileCredentials } from "../../../src/harness/models/auth/credentials.ts
 import { defaultModelsPath } from "../../../src/harness/models/config/loader.ts";
 import type { WorkspaceSession } from "../../../src/harness/session/workspace-session.ts";
 import { deferred } from "../../helpers/async.ts";
-import { GuiTranscript } from "../../../src/gui/host/projection/transcript.ts";
-import { GuiPayloads } from "../../../src/gui/shared/projection/payloads.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { expectedRequests, fixtureOS } from "../../fixtures/pi-migration/requests.ts";
@@ -130,19 +128,18 @@ it("旧分支保留原始历史，裁剪后调用真实 read 并原地恢复", a
 	first = { tool: "read", args: { path: "input.txt" } };
 	await open(manager, "flat");
 	session.loadout.setActiveToolsByName(["read"]);
-	const transcript = new GuiTranscript(manager, new GuiPayloads());
-	const streams: ReturnType<GuiTranscript["streamEvent"]>[] = [];
+	const streams: AssistantMessageEvent[] = [];
 	const calls: string[] = [];
-	const unsubscribe = session.agent.subscribe(event => {
-		const appendOnly = transcript.accept(event);
-		if (appendOnly !== undefined) streams.push(transcript.streamEvent(appendOnly));
-		if (event.type === "tool_execution_start") calls.push(...transcript.snapshot().liveTools.map(tool => tool.toolCallId));
+	const unsubscribe = session.subscribe(event => {
+		if (event.type === "message_update") streams.push(event.assistantMessageEvent);
+		if (event.type === "tool_execution_start") calls.push(...session.state.pendingToolCalls);
 	});
 	try { await session.prompt("continue"); } finally { unsubscribe(); }
 	expect(calls).toEqual(["call-1"]);
-	expect(streams.map(event => event.value)).toContainEqual(expect.objectContaining({ role: "assistant", content: [expect.objectContaining({ type: "toolCall", name: "read", id: "call-1" })] }));
-	expect(streams.at(-1)).toMatchObject({ sessionId: manager.getSessionId(), value: { content: [{ type: "text", text: "done" }] } });
-	expect(transcript.snapshot()).toMatchObject({ liveTools: [], streamingMessage: null });
+	expect(streams.find(event => event.type === "toolcall_end")?.toolCall).toMatchObject({ id: "call-1", name: "read" });
+	expect(streams.at(-1)).toMatchObject({ type: "text_end", content: "done" });
+	expect(session.state.pendingToolCalls.size).toBe(0);
+	expect(session.state.streamingMessage).toBeUndefined();
 	expect(server.requests[0]?.model).toBe("patch");
 	expect(JSON.stringify(server.requests)).toContain("EDITED_QUESTION");
 	for (const removed of ["RAW_QUESTION", "SCRIPT_OUTPUT", "KEPT_QUESTION"]) expect(JSON.stringify(server.requests)).not.toContain(removed);
@@ -153,9 +150,8 @@ it("旧分支保留原始历史，裁剪后调用真实 read 并原地恢复", a
 	const reopened = SessionManager.open(file, undefined, cwd);
 	expect(reopened.getBranch().map(e => e.id)).toContain("edited");
 	expect(reopened.getBranch().map(e => e.id)).not.toContain("notice");
-	const history = new GuiTranscript(reopened, new GuiPayloads()).snapshot();
-	expect(JSON.stringify(history.entries.find(e => e.id === "result"))).toContain("SCRIPT_OUTPUT");
-	expect(JSON.stringify(history.entries.find(e => e.id === "question"))).toContain("RAW_QUESTION");
+	expect(reopened.getEntry("result")).toMatchObject({ message: { role: "toolResult", content: [{ type: "text", text: "SCRIPT_OUTPUT" }] } });
+	expect(reopened.getEntry("question")).toMatchObject({ message: { role: "user", content: "RAW_QUESTION" } });
 	await open(reopened, "flat");
 	await session.prompt("resumed");
 	expect(JSON.stringify(server.requests.at(-1))).not.toContain("SCRIPT_OUTPUT");

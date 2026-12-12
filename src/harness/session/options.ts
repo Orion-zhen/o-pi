@@ -22,7 +22,7 @@ import type { WorkspaceResources } from "../context/resources/catalog.ts";
 import type { SessionStartEvent } from "./events.ts";
 
 export type SessionHost = {
-	kind: "gui";
+	kind: "interactive";
 	ui: SessionUI;
 	title: TitlePresentation;
 	observeSubagent: ObserveSubagent;

@@ -32,7 +32,7 @@ type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onA
 
 export type { ApprovalPresentationArgs, ApprovalPresenter } from "./review/dialog.ts";
 
-type GatePresentation = { kind: "gui"; approval: ApprovalPresenter | undefined; store: SessionApprovalStore }
+type GatePresentation = { kind: "interactive"; approval: ApprovalPresenter | undefined; store: SessionApprovalStore }
 	| { kind: "subagent"; parentApproval: ParentApproval | undefined };
 
 export function createApprovalGate(pi: ApprovalPort & EntryWriter,

@@ -1,5 +1,5 @@
 import { serializeSessionBranch } from "../../../../src/harness/session/history/export.ts";
-import { importSession } from "../../../../src/gui/host/session/files.ts";
+import { importSession } from "../../../../src/harness/runtime/navigation.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentTools } from "@earendil-works/pi-ai";

@@ -5,7 +5,7 @@ import type { SessionManager } from "../../src/harness/session/history/manager.t
 
 export type TestSession = Awaited<ReturnType<typeof openWorkspaceSession>>;
 
-export async function openTestSession(manager: SessionManager, kind: "gui" | "subagent" = "gui") {
+export async function openTestSession(manager: SessionManager, kind: "interactive" | "subagent" = "interactive") {
 	const ui = { notify() {}, async select() { return undefined; }, async input() { return undefined; } };
 	const runtime = await openWorkspaceSession(manager, {
 		event: { type: "session_start", reason: "startup" }, signal: new AbortController().signal,

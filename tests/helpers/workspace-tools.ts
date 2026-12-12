@@ -17,7 +17,7 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 	const { registered, add } = captureTools();
 	const target = workspace.openTools(cwd);
 	const appendEntry = (type: string, data: unknown) => { manager?.appendCustomEntry(type, data); };
-	const gate = createApprovalGate({ onApproval() {}, appendEntry, appendUsage() {} }, target, { kind: "gui", approval, store: new SessionApprovalStore() });
+	const gate = createApprovalGate({ onApproval() {}, appendEntry, appendUsage() {} }, target, { kind: "interactive", approval, store: new SessionApprovalStore() });
 	const files = createFileTools(add, appendEntry, target.files);
 	const local = file && loadSkillFromFile(file, { path: file, scope, source: "local", origin: "top-level" }).skill;
 	const skills = (ctx: { isProjectTrusted(): boolean }) => selectSkills(local ? [local] : [], ctx, workspace.project);

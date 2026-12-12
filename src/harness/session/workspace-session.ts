@@ -75,7 +75,7 @@ export class WorkspaceSession {
 		cacheWarmer.onWarmed = (entry) => this.emit({ type: "entry_appended", entry });
 
 		this.bindings = new SessionBindings(this, config);
-		if (host.kind === "gui") this.title = new SessionTitle({
+		if (host.kind === "interactive") this.title = new SessionTitle({
 			name: () => this.sessionName, rename: name => this.setSessionName(name),
 			hasUserHistory: () => this.sessionManager.getEntries().some(entry => entry.type === "message" && entry.message.role === "user"),
 			branchMessages: () => this.sessionManager.getBranch().flatMap(entry => entry.type === "message" ? [entry.message] : []),
@@ -96,7 +96,7 @@ export class WorkspaceSession {
 
 	async start(event = this.config.sessionStartEvent, previousTools?: string[]) {
 		await this.bindings.start(event);
-		if (this.config.host.kind === "gui") await this.selection.initialize(previousTools);
+		if (this.config.host.kind === "interactive") await this.selection.initialize(previousTools);
 	}
 
 	private recordThinkingLevel(branch: SessionEntry[]): void {
@@ -366,7 +366,6 @@ export class WorkspaceSession {
 		}
 		const { signal } = this.inputLifetime;
 		signal.throwIfAborted();
-		if (options?.expandPromptTemplates !== false && text.startsWith("/") && await this.input.tryExecuteCommand(text)) return;
 		if (this.recovery.blocksPrompt) {
 			throw new Error(
 				"Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.",

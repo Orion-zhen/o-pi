@@ -14,6 +14,8 @@ export function completeMcp(servers: McpServer[], prefix: string) {
 	return matches.length ? matches : null;
 }
 
+export const isMcpLogin = (args: string) => /^login(?:\s|$)/.test(args.trim());
+
 // 同一会话只有一个认证交互。新管理动作先结清旧登录，再操作连接和凭据。
 export class McpCommands {
 	private last = Promise.resolve();
@@ -26,7 +28,7 @@ export class McpCommands {
 
 	run(args: string) {
 		this.cancelLogin();
-		const controller = /^login(?:\s|$)/.test(args.trim()) ? new AbortController() : undefined;
+		const controller = isMcpLogin(args) ? new AbortController() : undefined;
 		this.login = controller;
 		const signal = controller ? AbortSignal.any([controller.signal, this.lifetime]) : this.lifetime;
 		const task = this.last.then(() => {

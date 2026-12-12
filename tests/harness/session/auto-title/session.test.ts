@@ -61,7 +61,7 @@ afterEach(async () => {
 	await server?.close();
 });
 
-async function start(manager = SessionManager.create(cwd, path.join(temp.path, "sessions")), kind: "gui" | "subagent" = "gui") {
+async function start(manager = SessionManager.create(cwd, path.join(temp.path, "sessions")), kind: "interactive" | "subagent" = "interactive") {
 	runtime = await openTestSession(manager, kind);
 	return runtime.session;
 }
@@ -245,7 +245,7 @@ describe("共享会话 自动标题", () => {
 
 	it.each(["disabled", "named", "child", "internal"])("跳过 %s 会话或请求", async (kind) => {
 		if (kind === "disabled") await config({ enabled: false });
-		const current = await start(undefined, kind === "child" ? "subagent" : "gui");
+		const current = await start(undefined, kind === "child" ? "subagent" : "interactive");
 		if (kind === "named") current.setSessionName("已有标题");
 		await current.prompt("处理登录问题", { source: kind === "internal" ? "internal" : "interactive" });
 		expect(titleRequests).toHaveLength(0);

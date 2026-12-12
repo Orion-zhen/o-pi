@@ -58,7 +58,7 @@ HTML 可用现代浏览器离线打开。阅读器复用主聊天区的消息、
 
 ## 实例回收
 
-`GuiSession` 保留身份与授权，可回收的 `GuiExecution` 持有 `WorkspaceSession`、执行任务和载荷。
+`GuiSession` 保留身份与授权。可回收的 `GuiExecution` 持有界面投影和载荷，绑定的 `InteractiveSession` 管理 `WorkspaceSession` 和在途任务。
 
 `sessionCache.idleMs` 同时控制空闲门槛和扫描间隔。扫描将已超时且可安全释放的实例按最近使用时间排序，保留 `idleLimit` 个，释放其余实例。默认分别为 60000 毫秒和 3。
 

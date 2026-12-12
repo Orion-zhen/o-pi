@@ -6,6 +6,7 @@ import { isMcpToolName } from "../../tools/mcp/workspace.ts";
 import type { SystemMessage } from "@earendil-works/pi-ai/compat";
 import type { ToolInfo, ToolExposure } from "../../tools/discovery/directory.ts";
 import { NestedToolCallRunner } from "../../tools/nested-calls.ts";
+import { nestedMutation, NESTED_MUTATION_ENTRY } from "../history/nested-mutation.ts";
 import { ScriptDirectory } from "../../tools/discovery/codemode.ts";
 import { unavailablePowerShell } from "../../tools/shell/register.ts";
 import { bindDiscoveryTools, type BoundTool } from "./catalog.ts";
@@ -124,6 +125,10 @@ export class SessionTools {
 		},
 		emit: async (event) => {
 			await this.session.bindings.forward(event);
+			if (event.type === "tool_execution_end" && !event.isError) {
+				const mutation = nestedMutation(event.toolCallId, event.toolName, event.result);
+				if (mutation) this.session.appendEntry(NESTED_MUTATION_ENTRY, mutation);
+			}
 			this.session.emit(event);
 		},
 	});

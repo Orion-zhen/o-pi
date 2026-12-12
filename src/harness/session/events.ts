@@ -57,7 +57,9 @@ export type AgentSessionEvent =
 			reason: "manual" | "threshold" | "overflow";
 	  }
 	| { type: "summarization_retry_finished" }
-	| { type: "bash_execution_update"; id?: string; delta: string };
+	| { type: "bash_execution_start"; command: string }
+	| { type: "bash_execution_update"; delta: string }
+	| { type: "bash_execution_end" };
 
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
 

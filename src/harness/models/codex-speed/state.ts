@@ -1,4 +1,5 @@
 import type { SessionEntry } from "../../session/history/types.ts";
+import type { WorkspaceSession } from "../../session/workspace-session.ts";
 import { isCodexSpeed, type CodexSpeed } from "./types.ts";
 
 export const CODEX_SPEED_ENTRY = "codex-speed";
@@ -17,15 +18,10 @@ export function getCodexSpeed(provider: string | undefined, branch: readonly Ses
 	return "normal";
 }
 
-export function setCodexSpeed(
-	provider: string | undefined,
-	speed: CodexSpeed,
-	branch: readonly SessionEntry[],
-	appendEntry: (customType: string, data: CodexSpeed) => void,
-): void {
-	const current = getCodexSpeed(provider, branch);
+export function setCodexSpeed(session: Pick<WorkspaceSession, "model" | "sessionManager" | "appendEntry">, speed: CodexSpeed): void {
+	const current = getCodexSpeed(session.model?.provider, session.sessionManager.getBranch());
 	if (current === null) throw new Error("Codex speed requires openai or openai-codex.");
-	if (current !== speed) appendEntry(CODEX_SPEED_ENTRY, speed);
+	if (current !== speed) session.appendEntry(CODEX_SPEED_ENTRY, speed);
 }
 
 export function speedPayload(source: unknown, provider: string | undefined, branch: readonly SessionEntry[]) {

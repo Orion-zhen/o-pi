@@ -236,7 +236,9 @@ describe("GUI 会话宿主", () => {
 			const snapshot = readSnapshot(host);
 			expect(snapshot.history).toEqual([]);
 			expect(JSON.stringify(snapshot.messages)).toContain("历史问题");
-			expect((events.findLast(event => event.type === "notices")?.value ?? [])).toContainEqual(expect.objectContaining({ type: "warning", text: "输入历史不可用: 无法读取历史文件" }));
+			expect(events.findLast(event => event.type === "notices")?.value).toContainEqual(expect.objectContaining({
+				type: "warning", text: "输入历史不可用: 无法读取历史文件", anchor: snapshot.messages.length,
+			}));
 		} finally { load.mockRestore(); }
 	});
 	it("文本附件按原生格式前置，正文引用不展开，模型和历史保留原文", async () => {

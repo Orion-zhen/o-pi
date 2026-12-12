@@ -2,10 +2,11 @@ import { DEFAULT_COMPACTION_SETTINGS } from "../../../harness/session/settings/w
 import { CACHE_WARMING_MODES } from "../../../harness/models/requests/cache-warming-mode.ts";
 import { getCodexSpeed } from "../../../harness/models/codex-speed/state.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
-import { guiModel, type GuiRuntime } from "../session/runtime.ts";
+import type { WorkspaceRuntime } from "../../../harness/runtime/open-session.ts";
+import { guiModel } from "../session/runtime.ts";
 
 /** 仅投影运行状态与配置。会话历史、工具和命令由各自的读取路径提供。 */
-export function sessionStatus({ session, services }: GuiRuntime) {
+export function sessionStatus({ session, services }: WorkspaceRuntime) {
 	const defaults = services.settingsManager.getGlobalSettings();
 	const compaction = { ...DEFAULT_COMPACTION_SETTINGS, ...defaults.compaction };
 	return {

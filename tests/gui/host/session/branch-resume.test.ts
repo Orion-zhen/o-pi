@@ -92,9 +92,13 @@ it.each(["patch", "flat"])("GUI 从旧分支用 %s 调用 read，重启后按原
 		expect(await shownPrompt()).toBe(expectedPrompt);
 		expect(server.requests[0]?.messages.at(-1)).toMatchObject({ role: "user", content: [{ type: "text", text: "PERSONAL_TEMPLATE read the file" }] });
 		expect(server.requests.map(r => [r.model, r.messages?.at(-1)?.role])).toEqual([[model, "user"], [model, "tool"]]);
-		expect(events.filter(e => e.type === "stream").map(e => e.value)).toContainEqual(expect.objectContaining({ content: [expect.objectContaining({ type: "toolCall", id: "call-1", name: "read" })] }));
+		const streams = events.filter(e => e.type === "stream");
+		expect(streams.map(e => e.value)).toContainEqual(expect.objectContaining({ role: "assistant", content: [expect.objectContaining({ type: "toolCall", id: "call-1", name: "read" })] }));
+		expect(streams.at(-1)).toMatchObject({ sessionId: "old-session", value: { content: [{ type: "text", text: "done" }] } });
 		expect(server.requests[1]?.messages.findLast(m => m.role === "tool")).toMatchObject({ tool_call_id: "call-1", content: expect.stringContaining("BRANCH_READ_RESULT") });
-		expect(readSnapshot(client).messages.at(-1)).toMatchObject({ role: "assistant", content: [{ type: "text", text: "done" }] });
+		const completed = readSnapshot(client);
+		expect(completed).toMatchObject({ liveTools: [], streamingMessage: null });
+		expect(completed.messages.at(-1)).toMatchObject({ role: "assistant", content: [{ type: "text", text: "done" }] });
 		const prefix = await readFile(file, "utf8");
 		expect(prefix.startsWith(original)).toBe(true);
 		await gui.dispose();

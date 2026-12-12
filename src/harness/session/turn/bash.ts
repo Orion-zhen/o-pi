@@ -9,8 +9,7 @@ export class SessionShell {
 	private pendingBashMessages: BashExecutionMessage[] = [];
 	async executeBash(
 		command: string,
-		onChunk?: (chunk: string) => void,
-		options?: { excludeFromContext?: boolean; id?: string },
+		options?: { excludeFromContext?: boolean },
 	): Promise<BashResult> {
 		const abortController = new AbortController();
 		this.bashAbortControllers.add(abortController);
@@ -20,15 +19,13 @@ export class SessionShell {
 		const resolvedCommand = prefix ? `${prefix}\n${command}` : command;
 
 		try {
+			this.session.emit({ type: "bash_execution_start", command });
 			const result = await executeUserBash(
 				resolvedCommand,
 				this.session.sessionManager.getCwd(),
 				this.session.tools.userBash(shellPath),
 				{
-					onChunk: (delta) => {
-						onChunk?.(delta);
-						this.session.emit({ type: "bash_execution_update", ...(options?.id !== undefined && { id: options.id }), delta });
-					},
+					onChunk: delta => this.session.emit({ type: "bash_execution_update", delta }),
 					signal: abortController.signal,
 				},
 			);
@@ -37,6 +34,7 @@ export class SessionShell {
 			return result;
 		} finally {
 			this.bashAbortControllers.delete(abortController);
+			this.session.emit({ type: "bash_execution_end" });
 		}
 	}
 

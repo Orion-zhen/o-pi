@@ -1,34 +1,14 @@
-import type { AuthType, Models } from "@earendil-works/pi-ai";
+import type { AuthPresentation } from "../../../harness/runtime/interactive/models.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 
-export async function runLogin(
-	models: Pick<Models, "login">,
-	provider: string,
-	type: AuthType,
-	dialogs: GuiDialogs,
-	emit: (event: GuiEvent) => void,
-	controller: AbortController,
-	getDeviceId: () => string,
-): Promise<void> {
-	const { signal } = controller;
-	await models.login(provider, type, {
-		signal,
-		notify: (value) => emit({ type: "auth", value }),
-		prompt: async (prompt) => {
-			const promptSignal = prompt.signal ? AbortSignal.any([signal, prompt.signal]) : signal;
-			const value = await dialogs.ask(prompt.type === "select"
-				? { kind: "select", title: prompt.message, options: prompt.options.map((option) => ({ label: `${option.label} [${option.id}]`, value: option.id })) }
-				: { kind: prompt.type === "secret" ? "secret" : "input", title: prompt.message, placeholder: prompt.placeholder ?? "", initial: "" },
-			{ signal: promptSignal });
-			if (value === undefined) {
-				// SDK 可单独关闭备用输入，只有用户取消才终止整个登录。
-				promptSignal.throwIfAborted();
-				controller.abort();
-				throw signal.reason;
-			}
-			return value;
-		},
-	}, { getDeviceId });
-	if (type === "oauth") emit({ type: "feedback", message: `已连接 ${provider}`, tone: "success" });
+export function loginPresentation(dialogs: GuiDialogs, emit: (event: GuiEvent) => void): AuthPresentation {
+	return {
+		notify: value => emit({ type: "auth", value }),
+		connected: provider => emit({ type: "feedback", message: `已连接 ${provider}`, tone: "success" }),
+		prompt: prompt => dialogs.ask(prompt.type === "select"
+			? { kind: "select", title: prompt.message, options: prompt.options.map(option => ({ label: `${option.label} [${option.id}]`, value: option.id })) }
+			: { kind: prompt.type === "secret" ? "secret" : "input", title: prompt.message, placeholder: prompt.placeholder ?? "", initial: "" },
+		{ signal: prompt.signal }),
+	};
 }

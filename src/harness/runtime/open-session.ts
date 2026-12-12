@@ -30,6 +30,8 @@ import { localSessionPrompt } from "../context/system-prompt/local.ts";
 import { WorkspaceResources } from "../context/resources/catalog.ts";
 import { isRemoteHistoryDir } from "./workspace-bindings/location.ts";
 
+export type WorkspaceRuntime = Awaited<ReturnType<typeof openWorkspaceSession>>;
+
 interface OpenSessionOptions {
 	host: SessionHost;
 	mcp: Omit<McpPresentation, "ui">;
@@ -53,7 +55,7 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
 	const workspace = remote
 		? createRemoteSession(remote, cwd, child?.profilePrompt)
-		: localSession({ sharedLsp: host.kind === "gui", prompt: localSessionPrompt(child?.profilePrompt) });
+		: localSession({ sharedLsp: host.kind === "interactive", prompt: localSessionPrompt(child?.profilePrompt) });
 	const projectTrust = new ProjectTrust(options.trust, options.selectTrust, signal, remote);
 	const settingsManager = await WorkspaceSettings.open(cwd, projectTrust, signal);
 	const resources = new WorkspaceResources();

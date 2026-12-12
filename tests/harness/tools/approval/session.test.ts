@@ -487,7 +487,7 @@ function setupGate(emitted: ApprovalStatusEvent[] = [], approval?: ApprovalPrese
 	const { registered, add } = captureTools();
 	bindShellTools(add, tools.shell);
 	const gate = createApprovalGate({ onApproval: event => emitted.push(event), appendEntry() {}, appendUsage() {} },
-		tools, { kind: "gui", store, approval });
+		tools, { kind: "interactive", store, approval });
 	return { gate, registered };
 }
 

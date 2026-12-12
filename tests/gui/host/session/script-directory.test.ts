@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { readTelemetryDirectory } from "../../../../src/harness/observability/telemetry/report/read.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import { NESTED_MUTATION_ENTRY } from "../../../../src/harness/session/history/nested-mutation.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
@@ -63,6 +65,7 @@ it.each(["Allow once", "Deny", "abort", "timeout"])("脚本读取后等待写入
 		const file = client.selected?.file;
 		if (!file) throw new Error("缺少会话文件");
 		await gui.dispose();
+		expect(SessionManager.open(file).getBranch().filter(entry => entry.type === "custom" && entry.customType === NESTED_MUTATION_ENTRY)).toHaveLength(1);
 		const { records, invalid_lines } = await readTelemetryDirectory();
 		expect(invalid_lines).toBe(0);
 		expect(records.filter(r => r.type === "call")).toMatchObject([

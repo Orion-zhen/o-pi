@@ -2,11 +2,9 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "./config.ts";
 
 export type AutoTitleState = "generating" | "complete" | undefined;
-export type AutoTitleGenerator = () => Promise<void>;
 export interface TitlePresentation {
 	signal?: AbortSignal;
 	changed?(state: AutoTitleState): void;
-	bind?(generate: AutoTitleGenerator | undefined): void;
 }
 
 interface TitleSession {
@@ -20,7 +18,8 @@ interface TitleSession {
 
 /** 首次用户消息真正进入会话后才命名。手动改名、重载和关闭使旧请求失效。 */
 export class SessionTitle {
-	private eligible: AutoTitleConfig | undefined;
+	private config: AutoTitleConfig | undefined;
+	private eligible = false;
 	private prompt: string | undefined;
 	private pending: AbortController | undefined;
 
@@ -29,23 +28,25 @@ export class SessionTitle {
 	async start() {
 		this.close();
 		this.ui.changed?.(undefined);
-		const config = await loadAutoTitleConfig();
-		if (config.enabled && this.session.name() === undefined && !this.session.hasUserHistory()) this.eligible = config;
-		this.ui.bind?.(() => {
-			this.eligible = undefined;
-			return this.generate(config, this.session.branchMessages());
-		});
+		const config = this.config = await loadAutoTitleConfig();
+		if (config.enabled && this.session.name() === undefined && !this.session.hasUserHistory()) this.eligible = true;
+	}
+
+	async generateNow() {
+		if (!this.config) throw new Error("Auto-title configuration is unavailable.");
+		this.eligible = false;
+		await this.generate(this.config, this.session.branchMessages());
 	}
 
 	prepare(text: string | undefined) { this.prompt = text; }
 
 	userMessage(timestamp: number) {
-		const { eligible, prompt } = this;
-		if (!eligible || prompt === undefined) return;
-		this.eligible = undefined;
+		const { eligible, config, prompt } = this;
+		if (!eligible || !config || prompt === undefined) return;
+		this.eligible = false;
 		this.prompt = undefined;
 		if (!prompt.trim() || this.session.name() !== undefined) return;
-		void this.generate(eligible, [{ role: "user", content: prompt, timestamp }]).catch((error: unknown) => {
+		void this.generate(config, [{ role: "user", content: prompt, timestamp }]).catch((error: unknown) => {
 			this.session.warn(`Auto-title: ${error instanceof Error ? error.message : String(error)}`);
 		});
 	}
@@ -58,8 +59,8 @@ export class SessionTitle {
 		this.ui.changed?.(undefined);
 	}
 
-	rename() { this.eligible = undefined; this.cancel(); }
-	close() { this.rename(); this.ui.bind?.(undefined); }
+	rename() { this.eligible = false; this.cancel(); }
+	close() { this.rename(); this.config = undefined; }
 
 	private async generate(config: AutoTitleConfig, messages: readonly AgentMessage[]) {
 		this.cancel();
