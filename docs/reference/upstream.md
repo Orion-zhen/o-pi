@@ -31,8 +31,10 @@ bun run test tests/harness/session/history tests/gui/host/projection/history-pro
   tests/harness/context/system-prompt/session.test.ts
 ```
 
-验证双向续聊时，在仓库外使用指定版本的 Pi、临时用户目录和合成会话。保持 opi 的构建、运行和常规测试独立于 `pi-coding-agent`。
+[双向续聊测试](../../tests/harness/session/history/pi-compat.test.ts)使用临时用户目录、合成会话和本地模拟模型服务。常规测试跳过这组用例，构建和运行 opi 无需加载该包。
 
-1. 分别按 `Pi → opi → Pi` 和 `opi → Pi → opi` 的顺序创建、续写和重开同一文件。
-2. 在中间一步从历史节点创建分支，执行工具调用并压缩上下文。重开后检查原分支、新分支及各自的引用关系。
-3. 用本地模拟模型服务检查下一轮请求，核对摘要、保留消息、上下文编辑和工具调用配对。单独记录私有功能造成的差异。
+```bash
+bun run test:pi
+```
+
+测试分别按 `Pi → opi → Pi` 和 `opi → Pi → opi` 续写同一文件。中间一端从历史节点分支，调用 `read`、编辑上下文并压缩。原端重开后检查分支引用、压缩边界和系统快照，再从下一轮模型请求核对摘要、保留消息、编辑结果和工具调用配对。

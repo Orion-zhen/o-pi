@@ -22,11 +22,13 @@
 
 		"typecheck": "tsc",
 		"test": "vitest run",
+		"test:pi": "OPI_TEST_PI=1 vitest run tests/harness/session/history/pi-compat.test.ts",
 		"test:gui": "bun run build:gui && bun run build:web && playwright test --config playwright.gui.config.ts",
 		"test:desktop": "bun run tar:desktop --dir && playwright test --config playwright.desktop.config.ts",
 		"bench": "bun scripts/bench.mjs"
 	},
 	"devDependencies": {
+		"@earendil-works/pi-coding-agent": "1.9.1",
 		"@playwright/test": "latest",
 		"@resvg/resvg-js": "latest",
 		"@tailwindcss/vite": "latest",
