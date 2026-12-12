@@ -1,6 +1,6 @@
 import { act, useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { DraftProvider } from "../../../../../../src/gui/frontend/features/models/services/model-settings.ts";
+import type { DraftFields, DraftProvider } from "../../../../../../src/gui/frontend/features/models/services/model-settings.ts";
 import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import { editModelsDocument } from "../../../../../../src/gui/frontend/features/models/services/service-draft.ts";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
@@ -73,11 +73,10 @@ it("模型覆盖继承模型定义及服务，服务地址改变后立即更新"
 	expect(radioValue("输出上限字段")).toBe("max_completion_tokens");
 });
 
-it("重置覆盖层的输出上限和思考格式，恢复模型定义而不改写它", async () => {
-	const model = { id: "m", compat: { thinkingFormat: "qwen" } };
-	const initial = { api: "openai-completions", models: [model], modelOverrides: { m: { maxTokens: 8192, compat: { thinkingFormat: "openai" } } } };
+async function openModel(model: DraftFields & { id: string }, override: DraftFields) {
+	const local = { api: "openai-completions", baseUrl: "http://localhost/v1", models: [model], modelOverrides: { [model.id]: override } };
 	function View() {
-		const [content, setContent] = useState(JSON.stringify({ providers: { local: initial } }));
+		const [content, setContent] = useState(JSON.stringify({ providers: { local } }));
 		const provider = parseModelsDocument(content).providers.local;
 		if (!provider) throw new Error("缺少服务");
 		return <TooltipProvider><ServiceModels providerId="local" provider={provider} candidates={[]} disabled={false}
@@ -85,7 +84,33 @@ it("重置覆盖层的输出上限和思考格式，恢复模型定义而不改�
 			<output>{content}</output></TooltipProvider>;
 	}
 	await render(<View />);
-	await act(async () => button("编辑模型 m")?.click());
+	await act(async () => button(`编辑模型 ${model.id}`)?.click());
+	return () => parseModelsDocument(document.querySelector("output")?.textContent ?? "").providers.local;
+}
+
+const pricedModel = { id: "m", cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } };
+
+it("重置最后一项单价覆盖后恢复模型定价", async () => {
+	const read = await openModel(pricedModel, { cost: { input: 1 } });
+	await expand("计费");
+	await act(async () => button("重置输入单价")?.click());
+	expect(radioValue("价格来源")).toBe("继承");
+	expect(read()).not.toHaveProperty("modelOverrides.m.cost");
+	expect(read()?.models).toEqual([pricedModel]);
+});
+
+it("重置输入单价时保留 JSON 中配置的阶梯和图片定价", async () => {
+	const advanced = { imageOutput: 30, tiers: [{ ...pricedModel.cost, inputTokensAbove: 200000, input: 6 }] };
+	const read = await openModel(pricedModel, { cost: { input: 1, ...advanced } });
+	await expand("计费");
+	await act(async () => button("重置输入单价")?.click());
+	expect(document.querySelector<HTMLInputElement>('input[aria-label="输入单价"]')?.value).toBe("3");
+	expect(read()?.modelOverrides).toEqual({ m: { cost: advanced } });
+});
+
+it("重置覆盖层的输出上限和思考格式，恢复模型定义而不改写它", async () => {
+	const model = { id: "m", compat: { thinkingFormat: "qwen" } } as const;
+	const read = await openModel(model, { maxTokens: 8192, compat: { thinkingFormat: "openai" } });
 	const input = document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]');
 	expect(input?.value).toBe("8192");
 	await act(async () => button("重置最大输出 Token")?.click());
@@ -94,7 +119,7 @@ it("重置覆盖层的输出上限和思考格式，恢复模型定义而不改�
 	expect(field("思考格式")?.textContent).toBe("openai");
 	await act(async () => button("重置思考格式")?.click());
 	expect(field("思考格式")?.textContent).toBe("qwen");
-	const saved = parseModelsDocument(document.querySelector("output")?.textContent ?? "").providers.local;
+	const saved = read();
 	expect(saved?.models).toEqual([model]);
 	expect(saved).not.toHaveProperty("modelOverrides.m.maxTokens");
 	expect(saved).not.toHaveProperty("modelOverrides.m.compat.thinkingFormat");

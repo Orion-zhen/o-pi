@@ -82,6 +82,55 @@ test("编辑服务、增删模型和切换 JSON 共用草稿，保存与放弃�
 	expect(await readFile(file, "utf8")).toBe(saved);
 });
 
+async function openCost(page: Page, provider: string, model: string) {
+	await open(page);
+	const pane = services(page);
+	await pane.getByRole("button", { name: `编辑服务 ${provider}` }).click();
+	await pane.getByRole("button", { name: `编辑模型 ${model}` }).click();
+	await pane.getByRole("button", { name: "计费", exact: true }).click();
+	return pane.getByRole("radiogroup", { name: "价格来源" });
+}
+
+test("自定义模型计费支持输入小数并清除配置", async ({ gui: { page }, workspace: { agentDir } }) => {
+	const file = path.join(agentDir, "models.json");
+	const model = async () => parse(await readFile(file, "utf8")).providers.local.models[0];
+	const source = await openCost(page, "local", "base");
+	await source.getByRole("radio", { name: "手动填写" }).click();
+	const read = services(page).getByLabel("缓存读取单价", { exact: true });
+	await read.fill("");
+	await read.pressSequentially("0.025");
+	await save(page);
+	expect((await model()).cost).toEqual({ input: 0, output: 0, cacheRead: 0.025, cacheWrite: 0 });
+	await source.getByRole("radio", { name: "未配置" }).click();
+	await save(page);
+	expect(await model()).not.toHaveProperty("cost");
+});
+
+test("目录模型计费从免费切回手动填写时可以放弃或保存修改", async ({ gui: { page }, workspace: { agentDir } }) => {
+	const file = path.join(agentDir, "models.json");
+	const id = "claude-sonnet-4-6";
+	const config = parse(original);
+	config.providers.anthropic.modelOverrides = { [id]: { cost: { output: 12 } } };
+	await writeFile(file, JSON.stringify(config));
+	const cost = async () => parse(await readFile(file, "utf8")).providers.anthropic.modelOverrides[id].cost;
+	const source = await openCost(page, "anthropic", id);
+	const manual = source.getByRole("radio", { name: "手动填写" });
+	const free = source.getByRole("radio", { name: "免费" });
+	const output = services(page).getByLabel("输出单价", { exact: true });
+	await free.click();
+	await save(page);
+	const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+	expect(await cost()).toEqual({ ...zero, tiers: [], imageOutput: 0 });
+	await manual.click();
+	await output.fill("15");
+	await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
+	await expect(free).toBeChecked();
+	await manual.click();
+	await output.fill("15");
+	await save(page);
+	expect(await cost()).toEqual({ ...zero, output: 15 });
+});
+
 test("表单显示实际默认值，修改及重置保留继承行为", async ({ gui: { page }, workspace: { agentDir } }) => {
 	await open(page);
 	const pane = services(page);

@@ -19,6 +19,7 @@ import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { AddServiceItem } from "./add-service-item.tsx";
 import type { DraftProvider } from "./model-settings.ts";
 import { ServiceItem } from "./service-item.tsx";
+import { CostResetContext } from "./service-cost.tsx";
 import { ModelApiChoicesContext } from "./service-fields.tsx";
 import type { CatalogSession } from "./use-service-catalog.ts";
 import "./model-services.css";
@@ -50,6 +51,7 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 	const blocked = disabled || saving;
 	const invalid = !parsed.value;
 	const [sourceView, setSource] = useState(invalid);
+	const [resetKey, setResetKey] = useState(0);
 
 	async function save() {
 		return editor.save(draft, async (document, content) => {
@@ -59,6 +61,7 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 	}
 	function discard() {
 		editor.discard();
+		setResetKey((key) => key + 1);
 		if (!saved.value) setSource(true);
 		setAdding(false);
 	}
@@ -90,11 +93,11 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 				<AnimatePresence initial={false}>{adding && <Reveal key="add">
 					<AddServiceItem label="服务 ID" existing={Object.keys(providers)} disabled={blocked} cancel={cancel} add={addService} />
 				</Reveal>}</AnimatePresence>
-				<div className="model-service-list"><AnimatePresence initial={false}>
+				<CostResetContext value={resetKey}><div className="model-service-list"><AnimatePresence initial={false}>
 					{services.map(([id, config]) => <ServiceItem key={id} id={id} config={config} disabled={blocked}
 						open={expanded === id} setOpen={(open) => setExpanded(open ? id : undefined)}
 						savedConfig={saved.document?.providers[id]} session={session} changeDraft={editor.change} />)}
-				</AnimatePresence></div>
+				</AnimatePresence></div></CostResetContext>
 				<Feedback message={!services.length && !adding ? "暂无服务" : ""} />
 			</>}
 			<Feedback message={parsed.error} tone="error" />

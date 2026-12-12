@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, RotateCcw } from "lucide-react";
 import type { ModelSettings } from "./model-settings.ts";
 import type { ModelSettingsView } from "./settings-view.ts";
@@ -10,6 +11,7 @@ import { Reveal } from "@/ui/motion/animated.tsx";
 import type { ChangeConfig } from "./service-draft.ts";
 import { ServiceBoolean, ServiceChoice, ServiceInput, ServiceNumber, ServiceText, textValue } from "./service-fields.tsx";
 import { ServiceCompat } from "./service-compat.tsx";
+import { CostResetContext, ServiceCost } from "./service-cost.tsx";
 import { ServiceThinking } from "./service-thinking.tsx";
 import { ServiceThinkingFormat } from "./service-thinking-format.tsx";
 
@@ -23,6 +25,7 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 	modelCount: number;
 	move: (index: number, direction: -1 | 1) => void;
 }) {
+	const resetKey = useContext(CostResetContext);
 	const { defaults, compat, thinking, overrides } = settings;
 	const { id, configured: fields } = model;
 	const manualIndex = model.kind === "definition" ? model.index : model.definition?.index;
@@ -79,6 +82,9 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 					unavailable={!thinking.reasoning ? "开启思考能力后可设置默认等级。" : undefined}
 					hint={defaultUnavailable ? "已配置的等级当前不可选，运行时会自动调整。请改选或重置。" : undefined}
 					disabled={disabled} change={(value) => edit(["defaultThinkingLevel"], value)} />
+				<Disclosure className="service-disclosure" summary="计费" lazy>
+					<ServiceCost key={`${model.kind}:${resetKey}`} model={model} disabled={disabled} change={edit} />
+				</Disclosure>
 				<Disclosure className="service-disclosure" summary="采样参数" lazy><div className="settings-fields">
 					{([["temperature", "温度"], ["top_p", "Top P"], ["top_k", "Top K"]] as const).map(([key, label]) =>
 						<ServiceNumber key={key} label={label} value={sampling[key]} defaultValue={defaultSampling[key]}
