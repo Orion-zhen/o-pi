@@ -82,7 +82,7 @@ export class SessionInput {
 	async preparePrompt(text: string): Promise<string | undefined> {
 		const task = await this.discloseSkill(text);
 		if (!task?.startsWith("/")) return task;
-		return expandPromptTemplate(task, this.session.promptTemplates);
+		return expandPromptTemplate(task, this.session.resources.prompts);
 	}
 
 	async validateModelAndAuth(): Promise<void> {

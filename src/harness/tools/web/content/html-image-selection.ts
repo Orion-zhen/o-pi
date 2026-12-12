@@ -1,3 +1,5 @@
+import { httpUrlWithoutFragment } from "./html-values.ts";
+
 export interface ImageCandidate {
 	role: "primary" | "thumbnail" | "poster" | "content" | "source";
 	source: "dom" | "open_graph" | "twitter" | "json_ld";
@@ -30,18 +32,24 @@ export function selectPrimaryImage(candidates: ImageCandidate[], selectedUrls: R
 /** 收集最终正文保留的图片和视频封面 URL。 */
 export function selectedImageUrls(root: Element, baseUrl: string): Set<string> {
 	const urls = new Set<string>();
-	for (const element of root.querySelectorAll("img, picture source, video[poster]")) {
-		if (element.localName === "video") {
-			addUrl(urls, element.getAttribute("poster"), baseUrl);
-			continue;
+	for (const node of root.querySelectorAll("img, picture source, video[poster]")) {
+		for (const item of imageSources(node)) {
+			const url = httpUrlWithoutFragment(item.url, baseUrl);
+			if (url) urls.add(url);
 		}
-		addUrl(urls, element.getAttribute("src"), baseUrl);
-		for (const item of parseImageSrcset(element.getAttribute("srcset"))) addUrl(urls, item.url, baseUrl);
 	}
 	return urls;
 }
 
-export function parseImageSrcset(value: string | null): Array<{ url: string; width?: number }> {
+export function imageSources(node: Element) {
+	const poster = node.localName === "video";
+	const items = poster ? [] : parseImageSrcset(node.getAttribute("srcset"));
+	const src = node.getAttribute(poster ? "poster" : "src");
+	if (src) items.unshift({ url: src });
+	return items;
+}
+
+function parseImageSrcset(value: string | null): Array<{ url: string; width?: number }> {
 	if (value === null) return [];
 	return value.split(",").flatMap((entry) => {
 		const [url, descriptor] = entry.trim().split(/\s+/u);
@@ -100,18 +108,6 @@ function intrinsicScore(candidate: ImageCandidate): number {
 	const role = { poster: 6_500, primary: 4_000, thumbnail: 3_500, content: 2_500, source: 1_000 }[candidate.role];
 	const source = { open_graph: 1_500, json_ld: 1_300, twitter: 1_200, dom: 0 }[candidate.source];
 	return role + source;
-}
-
-function addUrl(output: Set<string>, value: string | null, baseUrl: string): void {
-	if (value === null || value.trim().length === 0) return;
-	try {
-		const url = new URL(value, baseUrl);
-		if (url.protocol !== "http:" && url.protocol !== "https:") return;
-		url.hash = "";
-		output.add(url.toString());
-	} catch {
-		// 忽略页面中无法解析的图片地址。
-	}
 }
 
 function minDefined(left: number | undefined, right: number | undefined): number | undefined {

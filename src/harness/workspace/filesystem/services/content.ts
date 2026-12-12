@@ -1,36 +1,43 @@
-import type {
-	ByteContent,
-	ReadOptions,
-	ContentOperations,
-	ScannedLine,
-	TextContent,
+import path from "node:path";
+import {
+	sameFileSnapshot,
+	type ByteContent,
+	type ContentOperations,
+	type FileSnapshot,
+	type ReadOptions,
+	type ScannedLine,
+	type TextContent,
 } from "../contracts/content.ts";
-import { sameFileSnapshot, type FileSnapshot } from "../contracts/metadata.ts";
 import type { FileRef } from "../contracts/path.ts";
-import { fsFailure, fsSuccess, type FsOperationContext, type FsResult } from "../contracts/result.ts";
+import { fsFailure, fsSuccess, type FsResult } from "../contracts/result.ts";
 import { mapNativeError } from "../kernel/native-error.ts";
 import type { NativePathIdentity, WorkspaceNamespace } from "../kernel/namespace.ts";
-import type {
-	NativeFileSystem,
-	NativeMetadata,
-	NativeOpenFile,
-} from "../contracts/native.ts";
+import type { NativeMetadata, NativeOpenFile } from "../contracts/native.ts";
 import { Utf8LineDecoder } from "./line-decoder.ts";
 import { contentHash, decodeText } from "./text.ts";
-import { nativeIdentity } from "./ref.ts";
 
 const READ_CHUNK_BYTES = 64 * 1024;
 
-/** Bounded, stable content access over guarded filesystem refs. */
+/** 文件元数据、稳定读取和流式扫描共用本次调用的路径空间。 */
 export class WorkspaceContentService implements ContentOperations {
-	constructor(
-		private readonly native: NativeFileSystem,
-		private readonly bridge: WorkspaceNamespace,
-		private readonly context: FsOperationContext,
-	) {}
+	constructor(private readonly namespace: WorkspaceNamespace) {}
+
+	async stat(ref: FileRef): Promise<FsResult<FileSnapshot>> {
+		const identity = this.namespace.identityFor(ref);
+		if (!identity.ok) return identity;
+		try {
+			const metadata = await this.namespace.native.stat(identity.value.nativePath, this.namespace.context);
+			if (metadata.kind !== "file") {
+				return fsFailure({ code: "not-file", message: "Path is not a regular file.", path: ref.displayPath });
+			}
+			return fsSuccess(metadata);
+		} catch (error) {
+			return fsFailure(mapNativeError(error, ref.displayPath));
+		}
+	}
 
 	async readBytes(file: FileRef, options: ReadOptions): Promise<FsResult<ByteContent>> {
-		const loaded = await readStableFile(this.native, this.bridge, file, this.context, options);
+		const loaded = await readStableFile(this.namespace, file, options);
 		return loaded.ok ? fsSuccess(toByteContent(loaded.value.bytes)) : loaded;
 	}
 
@@ -41,11 +48,10 @@ export class WorkspaceContentService implements ContentOperations {
 	}
 
 	async *scanLines(file: FileRef, snapshot: FileSnapshot): AsyncGenerator<FsResult<ScannedLine>> {
-		const { signal } = this.context;
+		const { context } = this.namespace;
+		const { signal } = context;
 		const { displayPath } = file;
-		const identity = nativeIdentity(this.bridge, file);
-		if (!identity.ok) { yield identity; return; }
-		const opened = await openValidatedFile(this.native, this.bridge, file, identity.value, this.context);
+		const opened = await openValidatedFile(this.namespace, file);
 		if (!opened.ok) { yield opened; return; }
 		const { handle, metadata: before } = opened.value;
 		if (!sameFileSnapshot(before, snapshot)) {
@@ -66,7 +72,7 @@ export class WorkspaceContentService implements ContentOperations {
 			while (true) {
 				signal.throwIfAborted();
 				const buffer = new Uint8Array(readBufferSize(position, before.sizeBytes, READ_CHUNK_BYTES));
-				const bytesRead = await handle.read(buffer, 0, buffer.byteLength, position, this.context);
+				const bytesRead = await handle.read(buffer, 0, buffer.byteLength, position, context);
 				if (bytesRead === 0) break;
 				position += bytesRead;
 				for (const line of lines.push(buffer.subarray(0, bytesRead))) {
@@ -81,7 +87,7 @@ export class WorkspaceContentService implements ContentOperations {
 				yield last;
 				if (!last.ok) return;
 			}
-			const stable = await verifyStable(this.bridge, file, handle.metadata, identity.value, before, "scan");
+			const stable = await revalidateOpenedFile(this.namespace, file, opened.value, { operation: "scan", version: before.version });
 			if (!stable.ok) yield stable;
 		} catch (error) {
 			yield fsFailure(signal.aborted
@@ -99,33 +105,20 @@ interface StableFile {
 	readonly metadata: NativeMetadata;
 }
 
+interface OpenedFile {
+	readonly handle: NativeOpenFile;
+	readonly identity: NativePathIdentity;
+	readonly metadata: NativeMetadata;
+}
+
 /** 普通读取与修改快照共用同一条稳定读取链，句柄在所有退出路径上关闭。 */
-export async function readStableFile(
-	native: NativeFileSystem,
-	bridge: WorkspaceNamespace,
-	file: FileRef,
-	context: FsOperationContext,
-	options: ReadOptions,
-): Promise<FsResult<StableFile>> {
-	const identity = nativeIdentity(bridge, file);
-	if (!identity.ok) return identity;
-	const opened = await openValidatedFile(native, bridge, file, identity.value, context);
+export async function readStableFile(namespace: WorkspaceNamespace, file: FileRef, options: ReadOptions): Promise<FsResult<StableFile>> {
+	const opened = await openValidatedFile(namespace, file);
 	if (!opened.ok) return opened;
-	const { handle, metadata } = opened.value;
+	const { handle } = opened.value;
 	let outcome: FsResult<StableFile> | undefined;
 	try {
-		if (options.expectedSnapshot !== undefined && !sameFileSnapshot(metadata, options.expectedSnapshot)) {
-			outcome = changedDuringRead(file.displayPath, "read");
-		} else if (metadata.sizeBytes > options.maxBytes) {
-			outcome = tooLarge(file.displayPath, options.maxBytes, metadata.sizeBytes);
-		} else {
-			const loaded = await readHandleBytes(handle, options.maxBytes, metadata.sizeBytes, context, file.displayPath);
-			if (!loaded.ok) outcome = loaded;
-			else {
-				const stable = await verifyStable(bridge, file, handle.metadata, identity.value, metadata, "read");
-				outcome = stable.ok ? fsSuccess({ bytes: loaded.value, metadata }) : stable;
-			}
-		}
+		outcome = await readSnapshot(namespace, file, opened.value, options);
 	} catch (error) {
 		outcome = fsFailure(mapNativeError(error, file.displayPath));
 	} finally {
@@ -139,54 +132,55 @@ export async function readStableFile(
 	return outcome;
 }
 
-async function readHandleBytes(
-	handle: NativeOpenFile,
-	maxBytes: number,
-	sizeHint: number,
-	context: FsOperationContext,
-	displayPath: string,
-): Promise<FsResult<Uint8Array>> {
+async function readSnapshot(
+	namespace: WorkspaceNamespace,
+	file: FileRef,
+	opened: OpenedFile,
+	{ expectedSnapshot, maxBytes }: ReadOptions,
+): Promise<FsResult<StableFile>> {
+	const { handle, metadata } = opened;
+	if (expectedSnapshot && !sameFileSnapshot(metadata, expectedSnapshot)) return changedDuringRead(file.displayPath, "read");
+	if (metadata.sizeBytes > maxBytes) return tooLarge(file.displayPath, maxBytes, metadata.sizeBytes);
+
 	const chunks: Uint8Array[] = [];
 	let total = 0;
 	while (true) {
-		const buffer = new Uint8Array(readBufferSize(total, sizeHint, Math.min(READ_CHUNK_BYTES, maxBytes - total + 1)));
-		const bytesRead = await handle.read(buffer, 0, buffer.byteLength, total, context);
+		const buffer = new Uint8Array(readBufferSize(total, metadata.sizeBytes, Math.min(READ_CHUNK_BYTES, maxBytes - total + 1)));
+		const bytesRead = await handle.read(buffer, 0, buffer.byteLength, total, namespace.context);
 		if (bytesRead === 0) break;
 		total += bytesRead;
-		if (total > maxBytes) return tooLarge(displayPath, maxBytes, total);
+		if (total > maxBytes) return tooLarge(file.displayPath, maxBytes, total);
 		chunks.push(buffer.subarray(0, bytesRead));
 	}
-	return fsSuccess(concatChunks(chunks, total));
+	const stable = await revalidateOpenedFile(namespace, file, opened, { operation: "read", version: metadata.version });
+	return stable.ok ? fsSuccess({ bytes: concatChunks(chunks, total), metadata }) : stable;
 }
 
 function toByteContent(bytes: Uint8Array): ByteContent {
 	return { bytes, hash: contentHash(bytes), sizeBytes: bytes.byteLength };
 }
 
-async function openValidatedFile(
-	native: NativeFileSystem,
-	bridge: WorkspaceNamespace,
-	file: FileRef,
-	identity: NativePathIdentity,
-	context: FsOperationContext,
-): Promise<FsResult<{ readonly handle: NativeOpenFile; readonly metadata: NativeMetadata }>> {
+async function openValidatedFile(namespace: WorkspaceNamespace, file: FileRef): Promise<FsResult<OpenedFile>> {
+	const resolved = namespace.identityFor(file);
+	if (!resolved.ok) return resolved;
+	const identity = resolved.value;
 	let handle: NativeOpenFile;
 	try {
-		handle = await native.open(identity.nativePath, context);
+		handle = await namespace.native.open(identity.nativePath, namespace.context);
 	} catch (error) {
-		const fresh = await bridge.revalidateExisting(identity);
+		const fresh = await namespace.resolveExistingPath(identity.namespacePath, true);
 		if (!fresh.ok) return fresh;
 		return nativeChanged(error)
 			? changedDuringRead(file.displayPath, "read")
 			: fsFailure(mapNativeError(error, file.displayPath));
 	}
 	try {
-		const validated = await revalidateOpenedFile(bridge, file, identity, handle.metadata);
+		const validated = await revalidateOpenedFile(namespace, file, { identity, handle });
 		if (!validated.ok) {
 			await closeQuietly(handle);
 			return validated;
 		}
-		return fsSuccess({ handle, metadata: validated.value });
+		return fsSuccess({ handle, identity, metadata: validated.value });
 	} catch (error) {
 		await closeQuietly(handle);
 		return fsFailure(mapNativeError(error, file.displayPath));
@@ -194,42 +188,30 @@ async function openValidatedFile(
 }
 
 async function revalidateOpenedFile(
-	bridge: WorkspaceNamespace,
+	namespace: WorkspaceNamespace,
 	file: FileRef,
-	expected: NativePathIdentity,
-	openedMetadata: NativeMetadata,
+	{ identity: expected, handle }: Pick<OpenedFile, "identity" | "handle">,
+	completed?: { operation: "read" | "scan"; version: string },
 ): Promise<FsResult<NativeMetadata>> {
-	const fresh = await bridge.revalidateExisting(expected);
+	const operation = completed?.operation ?? "read";
+	const fresh = await namespace.resolveExistingPath(expected.namespacePath, true);
 	if (!fresh.ok) {
-		return fresh.error.code === "not-found" || fresh.error.code === "not-file"
-			? changedDuringRead(file.displayPath, "read")
-			: fresh;
+		const { code } = fresh.error;
+		if (code === "not-found" || code === "not-file" || (completed && code === "changed-during-read")) {
+			return changedDuringRead(file.displayPath, operation);
+		}
+		return fresh;
 	}
-	if (
-		fresh.value.ref.kind !== "file"
-		|| bridge.pathApi.relative(fresh.value.identity.canonicalPath, expected.canonicalPath) !== ""
-		|| bridge.pathApi.relative(fresh.value.identity.nativePath, expected.nativePath) !== ""
-	) return changedDuringRead(file.displayPath, "read");
-	if (openedMetadata.kind !== "file") {
+	const { ref, identity, metadata } = fresh.value;
+	if (ref.kind !== "file" || path.relative(identity.canonicalPath, expected.canonicalPath) !== ""
+		|| path.relative(identity.nativePath, expected.nativePath) !== "") return changedDuringRead(file.displayPath, operation);
+	if (handle.metadata.kind !== "file") {
 		return fsFailure({ code: "not-file", message: "Path is not a regular file.", path: file.displayPath });
 	}
-	if (openedMetadata.identity !== fresh.value.metadata.identity) {
-		return changedDuringRead(file.displayPath, "read");
+	if (handle.metadata.identity !== metadata.identity || (completed && metadata.version !== completed.version)) {
+		return changedDuringRead(file.displayPath, operation);
 	}
-	return fsSuccess(fresh.value.metadata);
-}
-
-async function verifyStable(
-	bridge: WorkspaceNamespace,
-	file: FileRef,
-	openedMetadata: NativeMetadata,
-	identity: NativePathIdentity,
-	before: NativeMetadata,
-	operation: "read" | "scan",
-): Promise<FsResult<void>> {
-	const after = await revalidateOpenedFile(bridge, file, identity, openedMetadata);
-	if (!after.ok) return after.error.code === "changed-during-read" ? changedDuringRead(file.displayPath, operation) : after;
-	return after.value.version === before.version ? fsSuccess(undefined) : changedDuringRead(file.displayPath, operation);
+	return fsSuccess(metadata);
 }
 
 function readBufferSize(position: number, sizeHint: number, budget: number): number {
@@ -273,6 +255,6 @@ async function closeQuietly(handle: NativeOpenFile): Promise<void> {
 	try {
 		await handle.close();
 	} catch {
-		// The primary operation error is authoritative.
+		// 保留原始操作错误。
 	}
 }

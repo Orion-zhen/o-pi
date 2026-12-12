@@ -158,6 +158,9 @@ describe("共享会话 自动标题", () => {
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
 		expect(titleRequests[0]).toMatchObject({ model: "plain" });
 		expect(titleRequests[0]).not.toHaveProperty("reasoning_effort");
+		expect(current.sessionManager.getEntries().filter(entry => entry.type === "usage")).toMatchObject([
+			{ kind: "auto_title", provider: "local/other" },
+		]);
 		expect(current.model).toMatchObject({ provider: "title-fixture", id: "plain", reasoning: false });
 	});
 

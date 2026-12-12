@@ -1,30 +1,22 @@
-import { telemetryReportDirectory } from "../../../platform/storage/paths.ts";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { telemetryReportDirectory } from "../../../platform/storage/paths.ts";
+import { aggregateTelemetry } from "./aggregate.ts";
+import { renderTelemetryHtml } from "./presentation/html.ts";
+import { readTelemetryDirectory } from "./read.ts";
+import type { TelemetryReportQuery } from "./types.ts";
 
-import type { TelemetryReport, TelemetryReportQuery } from "./types.ts";
-
-export interface GenerateTelemetryReportOptions {
+interface GenerateTelemetryReportOptions {
 	inputDirectory?: string;
 	outputDirectory?: string;
 	query?: TelemetryReportQuery;
 }
 
-export interface GenerateTelemetryReportResult {
-	report: TelemetryReport;
-	output_directory: string;
-}
-
-export async function generateTelemetryReport(options: GenerateTelemetryReportOptions = {}): Promise<GenerateTelemetryReportResult> {
+export async function generateTelemetryReport(options: GenerateTelemetryReportOptions = {}) {
 	const query = { ...options.query };
 	if (query.from !== undefined) query.from = normalizeTimestamp(query.from, "--from");
 	if (query.to !== undefined) query.to = normalizeTimestamp(query.to, "--to");
 	const outputDirectory = path.resolve(options.outputDirectory ?? telemetryReportDirectory());
-	const [{ mkdir, writeFile }, { readTelemetryDirectory }, { aggregateTelemetry }, { renderTelemetryHtml }] = await Promise.all([
-		import("node:fs/promises"),
-		import("./read.ts"),
-		import("./aggregate.ts"),
-		import("./presentation/html.ts"),
-	]);
 	const input = await readTelemetryDirectory(options.inputDirectory);
 	const report = aggregateTelemetry(input.records, {
 		query,

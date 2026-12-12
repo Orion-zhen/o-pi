@@ -1,4 +1,4 @@
-import type { FileSnapshot } from "./metadata.ts";
+import type { FileSnapshot } from "./content.ts";
 import type { DirectoryRef, FileRef } from "./path.ts";
 import type { FsError, FsResult } from "./result.ts";
 

@@ -9,9 +9,13 @@ const CONSUMER_TOOLS = new Set(["read", "edit", "write", "webfetch"]);
 const MUTATION_TOOLS = new Set(["edit", "write"]);
 const PRIOR_ACCESS_TOOLS = new Set(["read", "edit", "write"]);
 
+export function isSearch(call: CallRecord): boolean {
+	return SEARCH_TOOLS.has(call.tool);
+}
+
 export type CandidateLevel = "file" | "region";
 
-export interface NormalizedCandidate extends Candidate {
+interface NormalizedCandidate extends Candidate {
 	file_key: string;
 	fact_key: string;
 	novel: boolean;
@@ -91,7 +95,7 @@ export function collectCandidateObservations(runs: readonly RunCalls[]): Candida
 function buildProducers(calls: readonly CallRecord[], cwd: string): ProducerObservation[] {
 	const result: ProducerObservation[] = [];
 	const priorFiles = new Set<string>();
-	const searches = nextOutsideBatch(calls, (call) => SEARCH_TOOLS.has(call.tool));
+	const searches = nextOutsideBatch(calls, isSearch);
 	const consumers = nextOutsideBatch(calls, isConsumer);
 	for (const [index, producer] of calls.entries()) {
 		if (producer.candidates?.length) result.push({

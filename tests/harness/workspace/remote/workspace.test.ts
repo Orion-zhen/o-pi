@@ -68,8 +68,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const base = promptOptions({
 			cwd: dir, selectedTools: ["skill"], customPrompt: "custom preview",
 			contextFiles: [{ path: path.join(dir, "AGENTS.md"), content: "host preview instruction" }],
-			skills: [{ name: "preview", description: "preview skill", filePath, baseDir: path.dirname(filePath),
-				sourceInfo: { path: filePath, source: "user", scope: "user", origin: "top-level" }, disableModelInvocation: false }],
+			skills: [{ name: "preview", description: "preview skill", path: filePath, scope: "user", disableModelInvocation: false }],
 		});
 		const original = structuredClone(base);
 		const ctx = { cwd: dir, sessionManager: SessionManager.create(dir, dir), live: undefined,

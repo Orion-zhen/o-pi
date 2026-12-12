@@ -1,12 +1,9 @@
 import type { SourceInfo } from "../../workspace/resources/source.ts";
 
-export interface Skill {
+export interface Skill extends SourceInfo {
 	name: string;
 	description: string;
-	baseDir: string;
-	filePath: string;
 	disableModelInvocation: boolean;
-	sourceInfo: SourceInfo;
 }
 
 /** 仅宿主可见的会话记录，用于重建当前分支的技能资源权限。 */
@@ -16,24 +13,19 @@ export const SKILL_CONTEXT_ENTRY = "o-pi:skill-load";
 export const SKILL_CONTEXT_MESSAGE = "o-pi:skill";
 
 /** 框架发现的技能；路径只对宿主可见。 */
-export interface SkillCandidate {
+export interface SkillCandidate extends SourceInfo {
 	readonly source: {
 		readonly id?: string;
 		readOriginal(path: string): Promise<{ path: string; root: string; fallbackName: string; content: string }>;
 	};
 	name: string;
-	path: string;
-	scope: SourceInfo["scope"];
 }
 
 export interface ProjectSkillIndex {
 	select(skills: IndexedSkill[], trusted: boolean): IndexedSkill[];
 }
 
-export interface IndexedSkill extends SkillCandidate {
-	description: string;
-	disableModelInvocation: boolean;
-}
+export type IndexedSkill = Skill & SkillCandidate;
 
 /** 只追加的披露记录；仅保存资源授权和去重所需字段。 */
 export type SkillLoadEntry = {

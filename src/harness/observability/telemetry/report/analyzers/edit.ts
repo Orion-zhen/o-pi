@@ -1,8 +1,6 @@
-import type { CallRecord } from "../../types.ts";
-import { numericSummary, resourceKey, type RunCalls } from "../shared.ts";
-import type { EditBatchStatistics, EditReport } from "../types.ts";
+import { numericField, numericSummary, resourceKey, type RunCalls } from "../shared.ts";
 
-export function analyzeEdits(runs: readonly RunCalls[]): EditReport {
+export function analyzeEdits(runs: readonly RunCalls[]) {
 	const editRuns = runs.map(({ cwd, calls }) => ({ cwd, calls: calls.filter(call => call.tool === "edit") }));
 	const edits = editRuns.flatMap(run => run.calls);
 	return {
@@ -10,27 +8,21 @@ export function analyzeEdits(runs: readonly RunCalls[]): EditReport {
 		successful_calls: edits.filter((call) => call.status === "success").length,
 		failed_calls: edits.filter((call) => call.status === "error").length,
 		no_change_calls: edits.filter((call) => call.fields?.["changed"] === false).length,
-		edits_per_call: numericSummary(edits.flatMap((call) => number(call.fields?.["input_edit_count"]) ?? [])),
+		edits_per_call: numericSummary(edits.flatMap((call) => numericField(call, "input_edit_count") ?? [])),
 		batches: batchStatistics(editRuns),
 	};
 }
 
 function editBatches({ calls, cwd }: RunCalls) {
-	const grouped = new Map<string, CallRecord[]>();
-	for (const call of calls) {
-		if (call.batch === undefined || call.batch.size <= 1) continue;
-		const key = call.batch.id;
-		const values = grouped.get(key);
-		if (values === undefined) grouped.set(key, [call]);
-		else values.push(call);
-	}
+	const parallel = calls.filter(call => call.batch && call.batch.size > 1);
+	const grouped = Map.groupBy(parallel, call => call.batch?.id);
 	return Array.from(grouped.values(), batch => ({
 		batch,
 		fileCount: new Set(batch.flatMap(call => (call.targets ?? []).map(target => resourceKey(target, cwd)))).size,
 	}));
 }
 
-function batchStatistics(runs: readonly RunCalls[]): EditBatchStatistics {
+function batchStatistics(runs: readonly RunCalls[]) {
 	const batchFacts = runs.flatMap(editBatches);
 	let partialFailures = 0;
 	let potentialReduction = 0;
@@ -47,8 +39,4 @@ function batchStatistics(runs: readonly RunCalls[]): EditBatchStatistics {
 		files_per_batch: numericSummary(batchFacts.map((item) => item.fileCount)),
 		potential_call_reduction: potentialReduction,
 	};
-}
-
-function number(value: unknown): number | undefined {
-	return typeof value === "number" ? value : undefined;
 }

@@ -12,7 +12,7 @@ find 的 query 使用 fzf 语法，glob 独立筛选候选。grep 默认使用�
 
 ## 文件系统
 
-`WorkspaceFileSystem` 提供 paths、metadata、content、visibility、discovery 和 mutations。路径解析返回命名空间所属的引用，后续操作使用该引用。
+`WorkspaceFileSystem` 提供 paths、content、visibility、discovery 和 mutations。路径解析返回命名空间所属的引用，后续操作使用该引用。用 `content.stat` 获取文件快照。
 
 发现服务统一处理范围、glob、可见性、深度和符号链接。内容读取可指定 expectedSnapshot，并在读完后复查文件身份。快照变化映射为 changed-during-read。
 

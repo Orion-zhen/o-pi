@@ -210,6 +210,25 @@ describe("grep partial LSP analysis", () => {
 		]));
 	});
 
+	it("零命中时同一符号合并工作区与词法证据，展示行按源码顺序排列", async () => {
+		const file = path.join(context.workspace, "target.ts");
+		await writeFile(file, "export const Target = () => {\n  const first = 1;\n  return second(third);\n};\n");
+		const uri = pathToFileURL(file).toString();
+		const { search } = await setup({ routes: {
+			"workspace/symbol": (message, socket) => send(socket, { id: message.id, result: [
+				{ name: "Target", kind: 12, location: { uri, range: symbol.selectionRange } },
+			] }),
+			"textDocument/documentSymbol": (message, socket) => send(socket, { id: message.id, result: [
+				{ ...symbol, range: { ...symbol.range, end: { line: 3, character: 2 } } },
+			] }),
+		} });
+		const result = expectGrepSuccess(await search("Target first second third"));
+		expect(result.regions).toMatchObject([{
+			symbol: "Target", matched_by: ["lexical", "related"], sources: ["text-lexical"],
+			display_lines: [{ line: 2 }, { line: 3 }],
+		}]);
+	});
+
 	it("工作区符号成功返回空集合时不启动 Tree-sitter 补充", async () => {
 		await writeFile(path.join(context.workspace, "target.ts"), source);
 		const { search, server } = await setup({ routes: {

@@ -1,5 +1,4 @@
-import type { TextContent } from "../../../../workspace/filesystem/contracts/content.ts";
-import { sameFileSnapshot } from "../../../../workspace/filesystem/contracts/metadata.ts";
+import { sameFileSnapshot, type TextContent } from "../../../../workspace/filesystem/contracts/content.ts";
 import type { FsOperationContext } from "../../../../workspace/filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../../../workspace/filesystem/contracts/workspace.ts";
 import type { ScopedFile } from "./inventory.ts";
@@ -63,7 +62,7 @@ export class GrepContentCache {
 			if (resolved.error.code !== "aborted") this.delete(key, cached);
 			return undefined;
 		}
-		const metadata = await filesystem.metadata.stat(resolved.value);
+		const metadata = await filesystem.content.stat(resolved.value);
 		if (!metadata.ok) {
 			if (metadata.error.code !== "aborted") this.delete(key, cached);
 			return undefined;

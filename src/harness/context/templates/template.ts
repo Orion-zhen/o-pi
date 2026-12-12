@@ -1,157 +1,65 @@
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
-import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
-import type { ResourceDiagnostic, SourceInfo } from "../../workspace/resources/source.ts";
+import type { SourceInfo } from "../../workspace/resources/source.ts";
 
-export interface PromptTemplate {
+export interface PromptTemplate extends SourceInfo {
 	name: string;
 	description: string;
 	argumentHint?: string;
 	content: string;
-	sourceInfo: SourceInfo;
 }
 
-function parseCommandArgs(argsString: string): string[] {
-	const args: string[] = [];
-	let current = "";
-	let hasToken = false;
-	let inQuote: string | null = null;
-	let quoteStart = 0;
-
-	for (let i = 0; i < argsString.length; i++) {
-		const char = argsString.charAt(i);
-
-		if (inQuote) {
-			if (char === "\\" && argsString[i + 1] === inQuote) {
-				current += inQuote;
-				i++;
-			} else if (char === inQuote) {
-				inQuote = null;
-			} else {
-				current += char;
-			}
-		} else if ((char === '"' || char === "'") && !hasToken) {
-			inQuote = char;
-			quoteStart = i;
-			hasToken = true;
-		} else if (/\s/.test(char)) {
-			if (hasToken) {
-				args.push(current);
-				current = "";
-				hasToken = false;
-			}
-		} else {
-			current += char;
-			hasToken = true;
-		}
-
-		if (inQuote && i === argsString.length - 1) {
-			inQuote = null;
-			current = argsString.charAt(quoteStart);
-			i = quoteStart;
-		}
+export function promptTemplate(
+	source: SourceInfo, fileName: string, frontmatter: Record<string, unknown>, body: string,
+): PromptTemplate {
+	const name = fileName.replace(/\.md$/, "");
+	let description = typeof frontmatter.description === "string" ? frontmatter.description : "";
+	if (!description) {
+		const first = body.split("\n").find(line => line.trim()) ?? "";
+		description = first.length > 60 ? first.slice(0, 60) + "..." : first;
 	}
-
-	if (hasToken) {
-		args.push(current);
-	}
-
-	return args;
+	const hint = frontmatter["argument-hint"];
+	return { ...source, name, description, ...(typeof hint === "string" && hint && { argumentHint: hint }), content: body };
 }
 
-function substituteArgs(content: string, args: string[]): string {
-	const allArgs = args.join(" ");
+export function expandPromptTemplate(text: string, templates: ReadonlyMap<string, PromptTemplate>): string {
+	const match = /^\/(\S+)(?:\s+(.*))?$/s.exec(text);
+	const name = match?.[1];
+	if (!name) return text;
+	const template = templates.get(name);
+	if (!template) return text;
 
-	return content.replace(
+	const args = parseCommandArgs(match[2] ?? "");
+	const all = args.join(" ");
+	const value = (key: string) => key === "@" || key === "ARGUMENTS" ? all : args[Number(key) - 1] ?? "";
+	return template.content.replace(
 		/\$\{(\d+|ARGUMENTS|@):-([^}]*)\}|\$\{@:(\d+)(?::(\d+))?\}|\$(ARGUMENTS|@|\d+)/g,
-		(_match, defaultTarget, defaultValue, sliceStart, sliceLength, simple) => {
-			if (defaultTarget) {
-				const value =
-					defaultTarget === "@" || defaultTarget === "ARGUMENTS" ? allArgs : args[parseInt(defaultTarget, 10) - 1];
-				return value ? value : defaultValue;
-			}
-
-			if (sliceStart) {
-				let start = parseInt(sliceStart, 10) - 1;
-				if (start < 0) start = 0;
-
-				if (sliceLength) {
-					const length = parseInt(sliceLength, 10);
-					return args.slice(start, start + length).join(" ");
-				}
-				return args.slice(start).join(" ");
-			}
-
-			if (simple === "ARGUMENTS" || simple === "@") {
-				return allArgs;
-			}
-
-			const index = parseInt(simple, 10) - 1;
-			return args[index] ?? "";
+		(_match, target, fallback, offset, length, simple) => {
+			if (simple) return value(simple);
+			if (target) return value(target) || fallback;
+			const start = Math.max(0, Number(offset) - 1);
+			return args.slice(start, length ? start + Number(length) : undefined).join(" ");
 		},
 	);
 }
 
-export function loadTemplate(
-	sourceInfo: SourceInfo,
-	remote?: { fileName: string; content: string },
-): { template: PromptTemplate | null; diagnostics: ResourceDiagnostic[] } {
-	const filePath = sourceInfo.path;
-	const diagnostics: ResourceDiagnostic[] = [];
-	let rawContent: string;
-	try {
-		rawContent = remote ? remote.content : readFileSync(filePath, "utf-8");
-	} catch (error) {
-		const message = error instanceof Error ? error.message : "failed to read prompt template file";
-		diagnostics.push({ type: "warning", message, path: filePath });
-		return { template: null, diagnostics };
-	}
-
-	let frontmatter: Record<string, unknown>;
-	let body: string;
-	try {
-		({ frontmatter, body } = parseFrontmatter(rawContent));
-	} catch (error) {
-		const message = error instanceof Error ? error.message : "failed to parse prompt template file";
-		diagnostics.push({ type: "warning", message, path: filePath });
-		return { template: null, diagnostics };
-	}
-
-	const name = (remote ? remote.fileName : basename(filePath)).replace(/\.md$/, "");
-	let description = typeof frontmatter.description === "string" ? frontmatter.description : "";
-	if (!description) {
-		const firstLine = body.split("\n").find((line) => line.trim());
-		if (firstLine) {
-			description = firstLine.slice(0, 60);
-			if (firstLine.length > 60) description += "...";
+/** 只有参数开头的引号参与分组。未闭合时保留原文，按空白分词。 */
+function parseCommandArgs(text: string): string[] {
+	const args: string[] = [];
+	let i = 0;
+	while (i < text.length) {
+		if (/\s/.test(text.charAt(i))) { i++; continue; }
+		let prefix = "";
+		const quote = text.charAt(i);
+		if (quote === '"' || quote === "'") {
+			let end = text.indexOf(quote, i + 1);
+			while (end >= 0 && text[end - 1] === "\\") end = text.indexOf(quote, end + 1);
+			if (end >= 0) {
+				prefix = text.slice(i + 1, end).replaceAll("\\" + quote, quote);
+				i = end + 1;
+			}
 		}
+		const start = i;
+		while (i < text.length && !/\s/.test(text.charAt(i))) i++;
+		args.push(prefix + text.slice(start, i));
 	}
-
-	const argumentHint = typeof frontmatter["argument-hint"] === "string" ? frontmatter["argument-hint"] : undefined;
-	return {
-		template: {
-			name,
-			description,
-			...(argumentHint && { argumentHint }),
-			content: body,
-			sourceInfo,
-		},
-		diagnostics,
-	};
-}
-
-export function expandPromptTemplate(text: string, templates: readonly PromptTemplate[]): string {
-	const match = text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
-	if (!match) return text;
-
-	const templateName = match[1];
-	const argsString = match[2] ?? "";
-
-	const template = templates.find((t) => t.name === templateName);
-	if (template) {
-		const args = parseCommandArgs(argsString);
-		return substituteArgs(template.content, args);
-	}
-
-	return text;
+	return args;
 }

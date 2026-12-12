@@ -48,21 +48,35 @@ export function markdownPaths(root: string, kind: MarkdownKind): string[] {
 	return found;
 }
 
-export function configuredPaths(base: string, entries: readonly string[], kind: MarkdownKind) {
+export function configuredPaths(base: string, entries: readonly string[]) {
 	const pattern = (s: string) => /^[!+-]|[*?]/.test(s);
 	const patterns = entries.filter(pattern);
 	const includes = patterns.filter(p => !/^[!+-]/.test(p));
-	const enabled = (path: string, auto: boolean) => {
+
+	function enabled(path: string, auto: boolean) {
+		if (!patterns.length) return true;
 		const paths = basename(path) === "SKILL.md" ? [path, dirname(path)] : [path];
-		const match = (p: string, exact: boolean) => paths.some(file => {
+		function matches(p: string, exact: boolean) {
 			const target = posix(normalizePath(p));
-			const rel = posix(relative(base, file));
-			return exact ? [posix(file), rel].includes(target.replace(/^\.\//, "")) : [posix(file), rel, basename(file)].some(value => minimatch(value, target));
-		});
-		return !patterns.some(p => p.startsWith("-") && match(p.slice(1), true)) &&
-			(patterns.some(p => p.startsWith("+") && match(p.slice(1), true)) ||
-				((auto || !includes.length || includes.some(p => match(p, false))) && !patterns.some(p => p.startsWith("!") && match(p.slice(1), false))));
+			return paths.some(file => {
+				const rel = posix(relative(base, file));
+				if (exact) return [posix(file), rel].includes(target.replace(/^\.\//, ""));
+				return [posix(file), rel, basename(file)].some(value => minimatch(value, target));
+			});
+		}
+		if (patterns.some(p => p.startsWith("-") && matches(p.slice(1), true))) return false;
+		if (patterns.some(p => p.startsWith("+") && matches(p.slice(1), true))) return true;
+		if (!auto && includes.length && !includes.some(p => matches(p, false))) return false;
+		return !patterns.some(p => p.startsWith("!") && matches(p.slice(1), false));
+	}
+
+	return {
+		explicit(kind: MarkdownKind) {
+			return entries.filter(p => !pattern(p)).flatMap(p => markdownPaths(resolvePath(p, base), kind))
+				.map(path => ({ path, enabled: enabled(path, false) }));
+		},
+		auto(dir: string, kind: MarkdownKind) {
+			return markdownPaths(join(base, dir), kind).map(path => ({ path, enabled: enabled(path, true) }));
+		},
 	};
-	return { explicit: () => entries.filter(p => !pattern(p)).flatMap(p => markdownPaths(resolvePath(p, base), kind)).map(path => ({ path, enabled: enabled(path, false) })),
-		auto: (dir: string, mode: MarkdownKind) => markdownPaths(dir, mode).map(path => ({ path, enabled: enabled(path, true) })) };
 }

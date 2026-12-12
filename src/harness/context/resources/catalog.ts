@@ -1,16 +1,24 @@
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { homedir } from "node:os";
-import { loadSkillFromFile } from "../skills/local-skills.ts";
+import { localSkill } from "../skills/frontmatter.ts";
+import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
 import type { Skill } from "../skills/types.ts";
 import { fileSource, type SourceInfo, type ResourceDiagnostic } from "../../workspace/resources/source.ts";
-import { loadTemplate, type PromptTemplate } from "../templates/template.ts";
+import { promptTemplate, type PromptTemplate } from "../templates/template.ts";
 import { getPathComparisonKey, pathsEqual } from "../../platform/storage/agent-paths.ts";
+import type { ResourcePreferences } from "../../session/settings/types.ts";
 import type { WorkspaceSettings } from "../../session/settings/workspace.ts";
 import type { ProjectText } from "../../workspace/resources/text.ts";
 import { collectAncestorDirs, safeRealpath } from "../../workspace/resources/paths.ts";
 import { configuredPaths, markdownPaths } from "./markdown-paths.ts";
 
 type Group = "skills" | "prompts";
+interface ResourceScope {
+	scope: "user" | "project";
+	baseDir: string;
+	config: Partial<ResourcePreferences>;
+}
 
 /** 只收集 Markdown。每个名称保留优先级最高的文件，不把远端会话存储目录当作项目。 */
 export class WorkspaceResources {
@@ -33,20 +41,14 @@ export class WorkspaceResources {
 		}
 	}
 
-	private keep<T extends Skill | PromptTemplate>(group: Group, map: Map<string, T>, item: T | null) {
-		if (!item) return;
+	private keep<T extends Skill | PromptTemplate>(group: Group, map: Map<string, T>, item: T) {
 		const existing = map.get(item.name);
 		if (existing) this.conflict(group, item.name, fileSource(existing), fileSource(item));
 		else map.set(item.name, item);
 	}
 
-	private addTemplate({ template, diagnostics }: ReturnType<typeof loadTemplate>) {
-		this.diagnostics.push(...diagnostics);
-		this.keep("prompts", this.prompts, template);
-	}
-
 	addRemoteTemplate(file: ProjectText, fileName: string) {
-		this.addTemplate(loadTemplate({ path: file.path, source: "remote", scope: "project", origin: "top-level" }, { fileName, content: file.content }));
+		this.addMarkdown("prompts", { path: file.path, scope: "project", remote: true }, fileName, file.content);
 	}
 
 	private add(group: Group, info: SourceInfo) {
@@ -55,48 +57,86 @@ export class WorkspaceResources {
 		const key = getPathComparisonKey(real);
 		if (this.seen[group].has(key)) return;
 		this.seen[group].add(key);
-		if (group === "skills") {
-			const { skill, diagnostics } = loadSkillFromFile(info.path, info);
-			this.diagnostics.push(...diagnostics); this.keep("skills", this.skills, skill);
-		} else {
-			this.addTemplate(loadTemplate(info));
+
+		let content: string;
+		try { content = readFileSync(info.path, "utf8"); }
+		catch (error) {
+			this.diagnostics.push({ type: "warning", path: info.path, message: error instanceof Error ? error.message : String(error) });
+			return;
 		}
+		this.addMarkdown(group, info, basename(info.path), content);
+	}
+
+	private addMarkdown(group: Group, info: SourceInfo, fileName: string, content: string) {
+		const warn = (message: string) => this.diagnostics.push({ type: "warning", path: info.path, message });
+		let parsed;
+		try { parsed = parseFrontmatter(content); }
+		catch (error) {
+			if (group === "prompts" || fileName === "SKILL.md") warn(error instanceof Error ? error.message : String(error));
+			return;
+		}
+		if (group === "prompts") {
+			this.keep(group, this.prompts, promptTemplate(info, fileName, parsed.frontmatter, parsed.body));
+			return;
+		}
+		const skill = localSkill(info, parsed.frontmatter, warn);
+		if (skill) this.keep(group, this.skills, skill);
 	}
 
 	load(cwd: string, agentDir: string, settings: WorkspaceSettings, local: boolean) {
-		this.skills.clear(); this.prompts.clear(); this.diagnostics.length = 0; this.conflicts.clear();
-		this.seen.skills.clear(); this.seen.prompts.clear();
-		const personal = join(homedir(), ".agents");
-		const scopes: { scope: "user" | "project"; baseDir: string; config: Partial<Pick<WorkspaceSettings["resources"]["global"], Group>> }[] = [];
-		if (local && settings.isProjectTrusted()) scopes.push({ scope: "project", baseDir: join(cwd, ".pi"), config: settings.resources.project });
+		this.skills.clear();
+		this.prompts.clear();
+		this.diagnostics.length = 0;
+		this.conflicts.clear();
+		this.seen.skills.clear();
+		this.seen.prompts.clear();
+
+		const scopes: ResourceScope[] = [];
+		if (local && settings.isProjectTrusted()) {
+			scopes.push({ scope: "project", baseDir: join(cwd, ".pi"), config: settings.resources.project });
+		}
 		scopes.push({ scope: "user", baseDir: agentDir, config: settings.resources.global });
-		for (const group of ["skills", "prompts"] as const) {
-			const candidates = new Map<string, { enabled: boolean; info: SourceInfo; rank: number }>();
-			const collect = (paths: { path: string; enabled: boolean }[], meta: Omit<SourceInfo, "path">, rank: number) => {
-				for (const { path, enabled } of paths) if (!candidates.has(path)) candidates.set(path, { enabled, info: { path, ...meta }, rank });
-			};
-			const skills = group === "skills";
-			// 显式路径的开关先于自动发现。同名但不同路径的文件仍是项目优先。
-			for (const auto of [false, true]) for (const { scope, baseDir, config } of scopes) {
-				const entries = config[group] ?? [];
-				const paths = configuredPaths(baseDir, entries, skills ? "pi-skills" : "recursive-prompts");
-				const rank = (scope === "user" ? 2 : 0) + Number(auto);
-				if (!auto) { collect(paths.explicit(), { source: "local", scope, origin: "top-level" }, rank); continue; }
-				const metadata = { source: "auto", scope, origin: "top-level", baseDir } as const;
-				collect(paths.auto(join(baseDir, group), skills ? "pi-skills" : "prompts"), metadata, rank);
-				if (!skills) continue;
-				const agents = scope === "user" ? [personal] : collectAncestorDirs(cwd, ".agents").filter(dir => !pathsEqual(dir, personal));
-				for (const base of agents) collect(configuredPaths(base, entries, "pi-skills").auto(join(base, group), "agents-skills"), { ...metadata, baseDir: base }, rank);
+		this.loadGroup("skills", scopes, cwd);
+		this.loadGroup("prompts", scopes, cwd);
+	}
+
+	private loadGroup(group: Group, scopes: ResourceScope[], cwd: string) {
+		const personal = join(homedir(), ".agents");
+		const claimed = new Set<string>();
+		function select(files: { path: string; enabled: boolean }[]) {
+			const selected: string[] = [];
+			for (const { path, enabled } of files) {
+				if (claimed.has(path)) continue;
+				claimed.add(path);
+				if (enabled) selected.push(path);
 			}
-			for (const { info, enabled } of [...candidates.values()].sort((a, b) => a.rank - b.rank)) {
-				if (enabled) this.add(group, info);
+			return selected;
+		}
+
+		// 先确定显式路径的开关，再按项目、用户的顺序加载，保证不同文件同名时项目优先。
+		const sources = scopes.map(({ scope, baseDir, config }) => {
+			const entries = config[group] ?? [];
+			const paths = configuredPaths(baseDir, entries);
+			const explicit = select(paths.explicit(group === "skills" ? "pi-skills" : "recursive-prompts"));
+			return { scope, entries, paths, explicit };
+		});
+		for (const { scope, entries, paths, explicit } of sources) {
+			for (const path of explicit) this.add(group, { path, scope });
+			const automatic = paths.auto(group, group === "skills" ? "pi-skills" : "prompts");
+			for (const path of select(automatic)) this.add(group, { path, scope });
+			if (group !== "skills") continue;
+
+			const agents = scope === "user" ? [personal] : collectAncestorDirs(cwd, ".agents").filter(dir => !pathsEqual(dir, personal));
+			for (const base of agents) {
+				const files = configuredPaths(base, entries).auto(group, "agents-skills");
+				for (const path of select(files)) this.add(group, { path, scope });
 			}
 		}
 	}
 
 	extend(group: Group, path: string, scope: "user" | "project") {
 		for (const file of markdownPaths(path, group === "skills" ? "pi-skills" : "prompts")) {
-			this.add(group, { path: file, source: "workspace", scope, origin: "top-level" });
+			this.add(group, { path: file, scope });
 		}
 	}
 }

@@ -11,9 +11,16 @@ const docs: McpResourceServer = {
 	async allResources() { return [resource]; },
 	async readResource(uri) { return { contents: [{ uri, text: "Guide text" }] }; },
 	async resourceTemplatesPage(cursor) { return { resourceTemplates: [{ name: cursor ?? "first", uriTemplate: "docs://{name}" }] }; },
-	async allResourceTemplates() { return []; },
+	async allResourceTemplates() {
+		return [
+			{ name: "Guide", uriTemplate: "docs://{name}", _meta: { private: true } },
+			{ name: "Panel", uriTemplate: "ui://{name}" },
+			{ name: "App", uriTemplate: "docs://app/{name}", mimeType: "text/html; profile=mcp-app" },
+		];
+	},
 };
-const offline = { ...docs, name: "offline", async allResources() { throw new Error("unavailable"); } };
+async function unavailable(): Promise<never> { throw new Error("unavailable"); }
+const offline = { ...docs, name: "offline", allResources: unavailable, allResourceTemplates: unavailable };
 const tools = createMcpResourceToolDefinitions({ exposure: "direct", servers: () => [docs, offline] });
 
 async function call(name: string, args: JsonObject) {
@@ -40,4 +47,11 @@ it("未指定服务时保留部分成功的资源并拒绝孤立游标", async (
 	});
 	await expect(call("list_mcp_resources", { server: " ", cursor: "next" })).rejects.toThrow("cursor can only be used");
 	await expect(call("list_mcp_resources", { server: {} })).rejects.toThrow("Validation failed");
+});
+
+it("跨服务汇总资源模板时排除应用界面和私有元数据", async () => {
+	expect((await call("list_mcp_resource_templates", {})).structuredContent).toEqual({
+		resourceTemplates: [{ server: "docs", name: "Guide", uriTemplate: "docs://{name}" }],
+		errors: [{ server: "offline", error: "unavailable" }],
+	});
 });

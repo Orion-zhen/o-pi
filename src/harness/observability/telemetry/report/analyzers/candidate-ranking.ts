@@ -1,33 +1,24 @@
-import type { CallRecord, Candidate } from "../../types.ts";
-import { ratio } from "../shared.ts";
-import {
-	atRankingCutoffs,
-	type AdoptionWindowStatistics,
-	type CandidateLevelStatistics,
-	type CandidateRankingReport,
-	type CandidateRankingStatistics,
-	type OutputEfficiencyStatistics,
-	type SourceContributionStatistics,
-} from "../types.ts";
-import {
-	filterObservations,
-	type CandidateLevel,
-	type CandidateObservationSet,
-	type NormalizedCandidate,
-} from "./candidate-observations.ts";
+import type { Candidate } from "../../types.ts";
+import { callKey, ratio } from "../shared.ts";
+import { filterObservations, type CandidateLevel, type CandidateObservationSet } from "./candidate-observations.ts";
 
-export function summarizeCandidateRanking(observed: CandidateObservationSet): CandidateRankingReport {
+function atRankingCutoffs<T>(measure: (k: number) => T) {
+	const at = <K extends number>(k: K) => ({ ...measure(k), k });
+	return [at(1), at(3), at(5), at(10)] as const;
+}
+
+export function summarizeCandidateRanking(observed: CandidateObservationSet) {
 	const tools = [...new Set(observed.producers.map((call) => call.tool))].sort();
 	return {
-		heuristic: true,
+		heuristic: true as const,
 		method: "successful read/edit/write/webfetch consumers are uniquely attributed by range overlap, file match, producer recency, rank, and range specificity; broad retains the 10-call/5-minute window",
 		participation_note: "source participation overlaps and must not be added; exclusive productive adoption is a lower bound and participation is an upper bound",
 		...statistics(observed),
-		by_tool: Object.fromEntries(tools.map((tool) => [tool, statistics(filterObservations(observed, call => call.tool === tool))])),
+		by_tool: Object.fromEntries(tools.map((tool) => [tool, statistics(filterObservations(observed, call => call.tool === tool))] as const)),
 	};
 }
 
-function statistics(observed: CandidateObservationSet): CandidateRankingStatistics {
+function statistics(observed: CandidateObservationSet) {
 	const fileLevel = levelStatistics(observed, "file");
 	return {
 		producer_calls: observed.producers.length,
@@ -36,11 +27,11 @@ function statistics(observed: CandidateObservationSet): CandidateRankingStatisti
 		region_level: levelStatistics(observed, "region"),
 		by_source: statisticsBySource(observed, exactSources),
 		by_source_family: statisticsBySource(observed, sourceFamilies),
-		output_efficiency: outputEfficiency(observed, fileLevel),
+		output_efficiency: outputEfficiency(observed, fileLevel.immediate.adopted_lists),
 	};
 }
 
-function levelStatistics(observed: CandidateObservationSet, level: CandidateLevel): CandidateLevelStatistics {
+function levelStatistics(observed: CandidateObservationSet, level: CandidateLevel) {
 	const producerItems = observed.producer_observations.filter(item => level === "file" || item.regions.length > 0);
 	const candidateObservations = level === "file" ? observed.observations : observed.region_observations;
 	const novel = candidateObservations.filter((item) => item.candidate.novel);
@@ -79,18 +70,13 @@ function levelStatistics(observed: CandidateObservationSet, level: CandidateLeve
 
 export function adoptionWindow(
 	observed: CandidateObservationSet, level: CandidateLevel, window: "immediate" | "pre_refinement" | "broad" | "productive",
-): AdoptionWindowStatistics {
+) {
 	const producers = level === "file" ? observed.producers : observed.producer_observations.filter(item => item.regions.length > 0).map(item => item.producer);
 	const attributions = level === "region" && window === "productive" ? [] : observed.attributions.filter(item => item[window]);
 	const unknownLists = level === "file" ? 0 : new Set(attributions.filter(item => item.region_unknown).map(item => item.producer)).size;
 	const events = level === "file" ? attributions.map(item => item.file) : attributions.flatMap(item => item.region ?? []);
-	const grouped = new Map<CallRecord, Set<NormalizedCandidate>>();
-	for (const event of events) {
-		const candidates = grouped.get(event.producer) ?? new Set<NormalizedCandidate>();
-		candidates.add(event.candidate);
-		grouped.set(event.producer, candidates);
-	}
-	const ranks = producers.map((producer) => Array.from(grouped.get(producer) ?? [], (candidate) => candidate.rank));
+	const grouped = Map.groupBy(new Set(events), event => event.producer);
+	const ranks = producers.map(producer => grouped.get(producer)?.map(item => item.candidate.rank) ?? []);
 	const reciprocalRanks = ranks.map((values) => 1 / values.reduce((minimum, rank) => Math.min(minimum, rank), Infinity));
 	return {
 		lists: producers.length,
@@ -142,7 +128,7 @@ function hitAtK(k: number, ranks: readonly (readonly number[])[]) {
 function statisticsBySource(
 	observed: CandidateObservationSet,
 	sourcesFor: (candidate: Candidate) => readonly string[],
-): Record<string, SourceContributionStatistics> {
+) {
 	const candidates = observed.observations;
 	const names = [...new Set(candidates.flatMap((item) => sourcesFor(item.candidate)))].sort();
 	return Object.fromEntries(names.map((name) => {
@@ -160,11 +146,11 @@ function statisticsBySource(
 			exclusive_productive_rate: ratio(exclusiveProductive, exclusive.length),
 			redundant_exposures: redundant,
 			redundancy_rate: ratio(redundant, participation.length),
-		}];
+		}] as const;
 	}));
 }
 
-function outputEfficiency(observed: CandidateObservationSet, fileLevel: CandidateLevelStatistics): OutputEfficiencyStatistics {
+function outputEfficiency(observed: CandidateObservationSet, immediate: number) {
 	const producerKeys = new Set(observed.producers.map(callKey));
 	const preAdopted = new Set(observed.attributions.filter((item) => item.pre_refinement).map((item) => callKey(item.producer)));
 	const productive = new Set(observed.attributions.filter((item) => item.productive).map((item) => callKey(item.producer)));
@@ -173,18 +159,14 @@ function outputEfficiency(observed: CandidateObservationSet, fileLevel: Candidat
 	return {
 		producer_calls: producerKeys.size,
 		output_chars: chars,
-		immediate_adopted_lists: fileLevel.immediate.adopted_lists,
+		immediate_adopted_lists: immediate,
 		productive_adopted_lists: productive.size,
-		immediate_adopted_lists_per_1000_chars: ratio(fileLevel.immediate.adopted_lists * 1000, chars),
+		immediate_adopted_lists_per_1000_chars: ratio(immediate * 1000, chars),
 		productive_adopted_lists_per_1000_chars: ratio(productive.size * 1000, chars),
 		...(productive.size === 0 ? {} : { chars_per_productive_adopted_list: chars / productive.size }),
 		no_action_output_chars: noActionChars,
 		no_action_output_share: ratio(noActionChars, chars),
 	};
-}
-
-function callKey(call: CallRecord): string {
-	return `${call.run_id}\0${call.call_id}`;
 }
 
 function exactSources(candidate: Candidate): readonly string[] {

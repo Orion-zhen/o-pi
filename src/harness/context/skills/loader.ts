@@ -14,9 +14,7 @@ const localSource: SkillCandidate["source"] = {
 };
 
 export function selectSkills(skills: readonly Skill[], ctx: TrustContext, project?: ProjectSkillIndex): IndexedSkill[] {
-	const local = skills.map(({ name, description, disableModelInvocation, filePath, sourceInfo }) => ({
-		name, description, disableModelInvocation, path: filePath, scope: sourceInfo.scope, source: localSource,
-	}));
+	const local = skills.map(skill => ({ ...skill, source: localSource }));
 	return project?.select(local, ctx.isProjectTrusted()) ?? local;
 }
 

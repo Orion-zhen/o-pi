@@ -1,4 +1,4 @@
-import type path from "node:path";
+import path from "node:path";
 
 import type { FilesystemMount, FilesystemPathAccess } from "../contracts/access.ts";
 import type {
@@ -11,7 +11,7 @@ import type {
 	ResolveExistingOptions,
 	TargetRef,
 } from "../contracts/path.ts";
-import { fsFailure, fsSuccess, type FsError, type FsOperationContext, type FsResult } from "../contracts/result.ts";
+import { fsFailure, fsSuccess, type FsOperationContext, type FsResult } from "../contracts/result.ts";
 import {
 	expandHomePath,
 	isValidMountSegment,
@@ -22,11 +22,10 @@ import {
 	type AccessCheckPhase,
 	type PathIdentity,
 } from "./access-policy.ts";
-import type { NativeFileSystem, NativeMetadata, NativePathKind } from "../contracts/native.ts";
+import type { NativeFileSystem, NativeMetadata } from "../contracts/native.ts";
 import { isNativeError, mapNativeError } from "./native-error.ts";
 
-export interface WorkspaceNamespaceOptions {
-	readonly pathApi: typeof path.posix;
+interface WorkspaceNamespaceOptions {
 	readonly workspaceRoot: string;
 	readonly blockedPaths: readonly string[];
 	readonly pathAccess?: FilesystemPathAccess;
@@ -48,23 +47,17 @@ type LexicalPathIdentity = PathIdentity & {
 	readonly mount?: FilesystemMount;
 };
 
-/** Host-only bridge. Tool commands must use opaque refs instead. */
-export interface ResolvedExistingPath<TRef extends ExistingRef = ExistingRef> {
-	readonly ref: TRef;
+interface ResolvedExistingPath {
+	readonly ref: ExistingRef;
 	readonly identity: NativePathIdentity;
 	readonly metadata: NativeMetadata;
 }
 
-export type ResolvedTargetPath =
-	| {
-		readonly target: TargetRef & { readonly existingKind?: undefined };
-		readonly identity: NativePathIdentity;
-	}
-	| {
-		readonly target: TargetRef & { readonly existingKind: ExistingPathKind };
-		readonly identity: NativePathIdentity;
-		readonly existing: ExistingRef;
-	};
+export interface ResolvedTargetPath {
+	readonly target: TargetRef;
+	readonly identity: NativePathIdentity;
+	readonly existing?: ExistingRef;
+}
 
 export type WorkspaceNamespace = NamespacePaths & {
 	readonly root: DirectoryRef;
@@ -72,72 +65,64 @@ export type WorkspaceNamespace = NamespacePaths & {
 };
 
 export async function createWorkspaceNamespace(options: WorkspaceNamespaceOptions): Promise<FsResult<WorkspaceNamespace>> {
-	const paths = new NamespacePaths({ ...options, workspaceRoot: options.pathApi.resolve(options.workspaceRoot) });
-	const root = await paths.resolveExistingPath(".", { expected: "directory", followFinalSymlink: true });
+	const paths = new NamespacePaths(options);
+	const root = await paths.resolveExistingPath(".", true);
 	if (!root.ok) return root;
-	return fsSuccess(Object.assign(paths, { root: root.value.ref, rootIdentity: root.value.identity }));
+	const { ref, identity } = root.value;
+	if (ref.kind !== "directory") return fsFailure({ code: "not-directory", message: "Path is not a directory.", path: ref.displayPath });
+	return fsSuccess(Object.assign(paths, { root: ref, rootIdentity: identity }));
 }
 
 class NamespacePaths implements PathOperations {
-	readonly pathApi: typeof path.posix;
+	readonly native: NativeFileSystem;
+	readonly context: FsOperationContext;
 	readonly homeDirectory: string;
+	private readonly workspaceRoot: string;
 	private readonly refs = new WeakMap<PathRef, NativePathIdentity>();
 	private readonly blockedPaths: CompiledPathRuleMatcher;
 	private readonly mounts: readonly FilesystemMount[];
 	private readonly managedSchemes: ReadonlySet<string>;
 
-	constructor(private readonly options: WorkspaceNamespaceOptions) {
-		this.pathApi = options.pathApi;
+	constructor(options: WorkspaceNamespaceOptions) {
+		this.native = options.native;
+		this.context = options.context;
 		this.homeDirectory = options.homeDirectory;
+		this.workspaceRoot = path.resolve(options.workspaceRoot);
 		this.mounts = options.pathAccess?.mounts ?? [];
-		this.managedSchemes = new Set(options.pathAccess?.managedSchemes ?? []);
-		this.blockedPaths = new CompiledPathRuleMatcher(options.blockedPaths, options.homeDirectory, this.pathApi);
+		this.managedSchemes = new Set(options.pathAccess?.managedSchemes);
+		this.blockedPaths = new CompiledPathRuleMatcher(options.blockedPaths, options.homeDirectory, path);
 	}
 
 	resolveExisting(input: string, options: ResolveExistingOptions & { readonly expected: "file" }): Promise<FsResult<FileRef>>;
 	resolveExisting(input: string, options: ResolveExistingOptions & { readonly expected: "directory" }): Promise<FsResult<DirectoryRef>>;
 	resolveExisting(input: string, options: ResolveExistingOptions & { readonly expected: "any" }): Promise<FsResult<ExistingRef>>;
-	async resolveExisting(
-		input: string,
-		options: ResolveExistingOptions,
-	): Promise<FsResult<ExistingRef>> {
-		const resolved = await this.resolveExistingPath(input, options);
-		return resolved.ok ? fsSuccess(resolved.value.ref) : resolved;
+	async resolveExisting(input: string, { expected, followFinalSymlink }: ResolveExistingOptions): Promise<FsResult<ExistingRef>> {
+		const resolved = await this.resolveExistingPath(input, followFinalSymlink);
+		if (!resolved.ok) return resolved;
+		const { ref } = resolved.value;
+		if (expected === "file" && ref.kind !== "file") {
+			return fsFailure({ code: "not-file", message: "Path is not a regular file.", path: ref.displayPath });
+		}
+		if (expected === "directory" && ref.kind !== "directory") {
+			return fsFailure({ code: "not-directory", message: "Path is not a directory.", path: ref.displayPath });
+		}
+		return fsSuccess(ref);
 	}
 
-	resolveExistingPath(
-		input: string,
-		options: ResolveExistingOptions & { readonly expected: "directory" },
-	): Promise<FsResult<ResolvedExistingPath<DirectoryRef>>>;
-	resolveExistingPath(
-		input: string,
-		options: ResolveExistingOptions,
-	): Promise<FsResult<ResolvedExistingPath>>;
-	async resolveExistingPath(
-		input: string,
-		options: ResolveExistingOptions,
-	): Promise<FsResult<ResolvedExistingPath>> {
-		const context = this.options.context;
-		const inspected = await this.inspectInput(input);
-		if (!inspected.ok) return inspected;
-		const { lexical, metadata: entry } = inspected.value;
-		if (!entry) return fsFailure({ code: "not-found", message: "Path does not exist.", path: lexical.displayPath });
-
-		const preserveLink = entry.kind === "symlink" && !options.followFinalSymlink;
-		let canonicalPath: string;
+	async resolveExistingPath(input: string, followFinalSymlink: boolean): Promise<FsResult<ResolvedExistingPath>> {
+		const resolved = this.authorizeInput(input);
+		if (!resolved.ok) return resolved;
+		const lexical = resolved.value;
+		const { native, context } = this;
 		try {
-			canonicalPath = await this.options.native.realpath(lexical.absolutePath, context);
-		} catch (error) {
-			if (!preserveLink || !isNativeError(error, "not-found")) return fsFailure(mapNativeError(error, lexical.displayPath));
-			canonicalPath = lexical.absolutePath;
-		}
-		const access = this.validateAccess(lexical, canonicalPath, "canonical");
-		if (!access.ok) return access;
-		try {
-			const metadata = entry.kind === "symlink" && options.followFinalSymlink ? await this.options.native.stat(canonicalPath, context) : entry;
-			const error = validateExpectedKind(metadata.kind, options.expected, lexical.displayPath);
-			if (error) return fsFailure(error);
-			const identity = this.nativeIdentity(lexical, preserveLink ? lexical.absolutePath : canonicalPath, canonicalPath);
+			const entry = await native.lstat(lexical.absolutePath, context);
+			const preserveLink = entry.kind === "symlink" && !followFinalSymlink;
+			const realpath = native.realpath(lexical.absolutePath, context);
+			const canonicalPath = preserveLink ? await realpath.catch(skipMissing) ?? lexical.absolutePath : await realpath;
+			const access = this.validateAccess(lexical, canonicalPath, "canonical");
+			if (!access.ok) return access;
+			const metadata = entry.kind === "symlink" && followFinalSymlink ? await native.stat(canonicalPath, context) : entry;
+			const identity = this.nativeIdentity(lexical, canonicalPath, preserveLink ? lexical.absolutePath : canonicalPath);
 			return fsSuccess({ ref: this.createExistingRef(metadata.kind, lexical, identity), identity, metadata });
 		} catch (error) {
 			return fsFailure(mapNativeError(error, lexical.displayPath));
@@ -150,24 +135,22 @@ class NamespacePaths implements PathOperations {
 	}
 
 	async resolveTargetPath(input: string): Promise<FsResult<ResolvedTargetPath>> {
-		const context = this.options.context;
-		const inspected = await this.inspectInput(input);
-		if (!inspected.ok) return inspected;
-		const { lexical, metadata } = inspected.value;
-		if (!metadata) return this.resolveMissingTarget(lexical.absolutePath, lexical);
-
-		let canonicalPath: string;
+		const resolved = this.authorizeInput(input);
+		if (!resolved.ok) return resolved;
+		const lexical = resolved.value;
+		const { native, context } = this;
 		try {
-			canonicalPath = await this.options.native.realpath(lexical.absolutePath, context);
-		} catch (error) {
-			if (metadata.kind === "symlink" && isNativeError(error, "not-found")) return this.resolveDanglingSymlinkTarget(lexical);
-			return fsFailure(mapNativeError(error, lexical.displayPath));
-		}
-		const access = this.validateAccess(lexical, canonicalPath, "canonical");
-		if (!access.ok) return access;
-		try {
-			const kind = metadata.kind === "symlink" ? (await this.options.native.stat(canonicalPath, context)).kind : metadata.kind;
-			return fsSuccess(this.createTargetPath(lexical, kind, this.nativeIdentity(lexical, canonicalPath, canonicalPath)));
+			const entry = await native.lstat(lexical.absolutePath, context).catch(skipMissing);
+			if (!entry) return await this.resolveMissingTarget(lexical.absolutePath, lexical);
+			const canonicalPath = await native.realpath(lexical.absolutePath, context).catch(skipMissing);
+			if (canonicalPath === undefined) {
+				if (entry.kind === "symlink") return await this.resolveDanglingSymlinkTarget(lexical);
+				return fsFailure({ code: "not-found", message: "Path does not exist.", path: lexical.displayPath });
+			}
+			const access = this.validateAccess(lexical, canonicalPath, "canonical");
+			if (!access.ok) return access;
+			const kind = entry.kind === "symlink" ? (await native.stat(canonicalPath, context)).kind : entry.kind;
+			return fsSuccess(this.createTargetPath(lexical, canonicalPath, kind));
 		} catch (error) {
 			return fsFailure(mapNativeError(error, lexical.displayPath));
 		}
@@ -178,7 +161,7 @@ class NamespacePaths implements PathOperations {
 		const candidateIdentity = this.refs.get(candidate);
 		if (parentIdentity === undefined || candidateIdentity === undefined
 			|| parentIdentity.mount !== candidateIdentity.mount) return undefined;
-		const relative = relativePathWithin(parentIdentity.canonicalPath, candidateIdentity.canonicalPath, this.pathApi);
+		const relative = relativePathWithin(parentIdentity.canonicalPath, candidateIdentity.canonicalPath, path);
 		return relative === "." ? "" : relative;
 	}
 
@@ -186,59 +169,44 @@ class NamespacePaths implements PathOperations {
 		return this.relative(parent, candidate) !== undefined;
 	}
 
-	revalidateExisting(identity: NativePathIdentity): Promise<FsResult<ResolvedExistingPath>> {
-		return this.resolveExistingPath(identity.namespacePath, { expected: "any", followFinalSymlink: true });
-	}
-
 	async resolveChild(parent: DirectoryRef, name: string): Promise<FsResult<ResolvedExistingPath>> {
-		const parentIdentity = this.refs.get(parent);
-		if (parentIdentity === undefined || name.length === 0 || name === "." || name === ".." || this.pathApi.basename(name) !== name) {
-			return fsFailure({ code: "invalid-path", message: "Directory entry is invalid.", path: parent.displayPath });
-		}
-		return await this.resolveExistingPath(
-			childNamespacePath(parentIdentity, name, this.pathApi),
-			{ expected: "any", followFinalSymlink: false },
-		);
+		const child = this.childPath(parent, name);
+		return child.ok ? this.resolveExistingPath(child.value.input, false) : child;
 	}
 
-	projectListedChild(
-		parent: DirectoryRef,
-		name: string,
-		kind: "file" | "directory",
-	): FsResult<FileRef | DirectoryRef> {
-		const context = this.options.context;
-		const parentIdentity = this.refs.get(parent);
-		if (context.signal.aborted) {
+	projectListedChild(parent: DirectoryRef, name: string, kind: "file" | "directory"): FsResult<FileRef | DirectoryRef> {
+		if (this.context.signal.aborted) {
 			return fsFailure({ code: "aborted", message: "Operation aborted.", path: parent.displayPath });
 		}
-		if (parentIdentity === undefined || name.length === 0 || name === "." || name === ".." || this.pathApi.basename(name) !== name) {
+		const child = this.childPath(parent, name);
+		if (!child.ok) return child;
+		const resolved = this.authorizeInput(child.value.input);
+		if (!resolved.ok) return resolved;
+		const canonicalPath = path.join(child.value.parent.canonicalPath, name);
+		const access = this.validateAccess(resolved.value, canonicalPath, "canonical");
+		if (!access.ok) return access;
+		const identity = this.nativeIdentity(resolved.value, canonicalPath, path.join(child.value.parent.nativePath, name));
+		return fsSuccess(this.createExistingRef(kind, resolved.value, identity));
+	}
+
+	private childPath(parent: DirectoryRef, name: string): FsResult<{ parent: NativePathIdentity; input: string }> {
+		const identity = this.refs.get(parent);
+		if (!identity || !name || name === "." || name === ".." || path.basename(name) !== name) {
 			return fsFailure({ code: "invalid-path", message: "Directory entry is invalid.", path: parent.displayPath });
 		}
-		const namespacePath = childNamespacePath(parentIdentity, name, this.pathApi);
-		const resolved = this.authorizeInput(namespacePath);
-		if (!resolved.ok) return resolved;
-		const lexical = resolved.value;
-		const canonicalPath = this.pathApi.join(parentIdentity.canonicalPath, name);
-		const canonicalAccess = this.validateAccess(lexical, canonicalPath, "canonical");
-		if (!canonicalAccess.ok) return canonicalAccess;
-		const nativeIdentity = this.nativeIdentity(lexical, this.pathApi.join(parentIdentity.nativePath, name), canonicalPath);
-		return fsSuccess(this.createExistingRef(kind, lexical, nativeIdentity));
+		const input = identity.mount ? `${identity.namespacePath}/${name}` : path.join(identity.namespacePath, name);
+		return fsSuccess({ parent: identity, input });
 	}
 
 	getNativeIdentity(ref: ExistingRef | TargetRef): NativePathIdentity | undefined {
 		return this.refs.get(ref);
 	}
 
-	private async inspectInput(input: string): Promise<FsResult<{ lexical: LexicalPathIdentity; metadata?: NativeMetadata }>> {
-		const resolved = this.authorizeInput(input);
-		if (!resolved.ok) return resolved;
-		const lexical = resolved.value;
-		try {
-			const metadata = await this.options.native.lstat(lexical.absolutePath, this.options.context);
-			return fsSuccess({ lexical, metadata });
-		} catch (error) {
-			return isNativeError(error, "not-found") ? fsSuccess({ lexical }) : fsFailure(mapNativeError(error, lexical.displayPath));
-		}
+	identityFor(ref: ExistingRef): FsResult<NativePathIdentity> {
+		const identity = this.refs.get(ref);
+		return identity ? fsSuccess(identity) : fsFailure({
+			code: "invalid-path", message: "Path reference does not belong to this filesystem.", path: ref.displayPath,
+		});
 	}
 
 	private authorizeInput(input: string): FsResult<LexicalPathIdentity> {
@@ -261,7 +229,7 @@ class NamespacePaths implements PathOperations {
 			}
 			return fsSuccess({
 				displayPath: logicalPath,
-				absolutePath: this.pathApi.join(mount.nativeRoot, ...segments),
+				absolutePath: path.join(mount.nativeRoot, ...segments),
 				namespacePath: logicalPath,
 				mount,
 			});
@@ -273,11 +241,11 @@ class NamespacePaths implements PathOperations {
 				? fsFailure({ code: "access-denied", message: "Mounted path is not authorized.", path: input })
 				: fsFailure({ code: "invalid-path", message: "Resource locators are not filesystem paths.", path: input });
 		}
-		const expanded = expandHomePath(input, this.options.homeDirectory, this.pathApi);
-		const absolutePath = this.pathApi.resolve(this.options.workspaceRoot, expanded);
-		const workspacePath = relativePathWithin(this.options.workspaceRoot, absolutePath, this.pathApi);
+		const expanded = expandHomePath(input, this.homeDirectory, path);
+		const absolutePath = path.resolve(this.workspaceRoot, expanded);
+		const workspacePath = relativePathWithin(this.workspaceRoot, absolutePath, path);
 		const displayPath = workspacePath
-			?? (this.pathApi.isAbsolute(expanded) ? this.pathApi.normalize(absolutePath) : normalizeLogicalPath(this.pathApi.relative(this.options.workspaceRoot, absolutePath), this.pathApi));
+			?? (path.isAbsolute(expanded) ? path.normalize(absolutePath) : normalizeLogicalPath(path.relative(this.workspaceRoot, absolutePath), path));
 		return fsSuccess({
 			displayPath,
 			absolutePath,
@@ -290,14 +258,14 @@ class NamespacePaths implements PathOperations {
 		if (lexical.mount !== undefined) {
 			return { displayPath: lexical.displayPath, absolutePath: canonicalPath };
 		}
-		const workspacePath = relativePathWithin(this.options.workspaceRoot, canonicalPath, this.pathApi);
+		const workspacePath = relativePathWithin(this.workspaceRoot, canonicalPath, path);
 		return {
-			displayPath: workspacePath ?? this.pathApi.normalize(canonicalPath),
+			displayPath: workspacePath ?? path.normalize(canonicalPath),
 			absolutePath: canonicalPath,
 		};
 	}
 
-	private nativeIdentity(lexical: LexicalPathIdentity, nativePath: string, canonicalPath: string): NativePathIdentity {
+	private nativeIdentity(lexical: LexicalPathIdentity, canonicalPath: string, nativePath = canonicalPath): NativePathIdentity {
 		return {
 			nativePath,
 			canonicalPath,
@@ -322,98 +290,53 @@ class NamespacePaths implements PathOperations {
 	}
 
 	private validateNamespaceAccess(lexical: LexicalPathIdentity, candidate: string): FsResult<void> {
-		if (lexical.mount !== undefined) {
-			if (relativePathWithin(lexical.mount.nativeRoot, candidate, this.pathApi) !== undefined) return fsSuccess(undefined);
-			return fsFailure({
-				code: "access-denied",
-				message: "Mounted path escapes its authorized root.",
-				path: lexical.displayPath,
-			});
-		}
-		return fsSuccess(undefined);
+		if (!lexical.mount || relativePathWithin(lexical.mount.nativeRoot, candidate, path) !== undefined) return fsSuccess(undefined);
+		return fsFailure({
+			code: "access-denied",
+			message: "Mounted path escapes its authorized root.",
+			path: lexical.displayPath,
+		});
 	}
 
-	private async resolveDanglingSymlinkTarget(
-		identity: LexicalPathIdentity,
-	): Promise<FsResult<ResolvedTargetPath>> {
-		const context = this.options.context;
+	private async resolveDanglingSymlinkTarget(lexical: LexicalPathIdentity): Promise<FsResult<ResolvedTargetPath>> {
+		const { native, context } = this;
 		const visited = new Set<string>();
-		let targetPath = identity.absolutePath;
-		while (true) {
-			if (visited.has(targetPath)) {
-				return fsFailure({ code: "invalid-path", message: "Symbolic link cycle cannot be resolved.", path: identity.displayPath });
-			}
-			visited.add(targetPath);
-			try {
-				const linkTarget = await this.options.native.readlink(targetPath, context);
-				targetPath = this.pathApi.resolve(this.pathApi.dirname(targetPath), linkTarget);
-			} catch (error) {
-				return fsFailure(mapNativeError(error, identity.displayPath));
-			}
-			let metadata: NativeMetadata;
-			try {
-				metadata = await this.options.native.lstat(targetPath, context);
-			} catch (error) {
-				if (isNativeError(error, "not-found")) return this.resolveMissingTarget(targetPath, identity);
-				return fsFailure(mapNativeError(error, identity.displayPath));
-			}
-			if (metadata.kind === "symlink") continue;
-			let canonicalPath: string;
-			try {
-				canonicalPath = await this.options.native.realpath(targetPath, context);
-			} catch (error) {
-				return fsFailure(mapNativeError(error, identity.displayPath));
-			}
-			const access = this.validateAccess(identity, canonicalPath, "canonical");
+		let target = lexical.absolutePath;
+		while (!visited.has(target)) {
+			visited.add(target);
+			const link = await native.readlink(target, context);
+			target = path.resolve(path.dirname(target), link);
+			const entry = await native.lstat(target, context).catch(skipMissing);
+			if (!entry) return this.resolveMissingTarget(target, lexical);
+			if (entry.kind === "symlink") continue;
+			const canonicalPath = await native.realpath(target, context);
+			const access = this.validateAccess(lexical, canonicalPath, "canonical");
 			if (!access.ok) return access;
-			return fsSuccess(this.createTargetPath(identity, metadata.kind, this.nativeIdentity(identity, canonicalPath, canonicalPath)));
+			return fsSuccess(this.createTargetPath(lexical, canonicalPath, entry.kind));
 		}
+		return fsFailure({ code: "invalid-path", message: "Symbolic link cycle cannot be resolved.", path: lexical.displayPath });
 	}
 
-	private async resolveMissingTarget(
-		targetPath: string,
-		identity: LexicalPathIdentity,
-	): Promise<FsResult<ResolvedTargetPath>> {
-		const parent = await this.resolveNearestExistingParent(targetPath, identity.displayPath);
-		if (!parent.ok) return parent;
-		const parentAccess = this.validateAccess(identity, parent.value.canonicalPath, "parent");
-		if (!parentAccess.ok) return parentAccess;
-		const canonicalPath = this.pathApi.resolve(parent.value.canonicalPath, this.pathApi.relative(parent.value.lexicalPath, targetPath));
-		const targetAccess = this.validateNamespaceAccess(identity, canonicalPath);
+	private async resolveMissingTarget(target: string, lexical: LexicalPathIdentity): Promise<FsResult<ResolvedTargetPath>> {
+		const { native, context } = this;
+		let parent = path.dirname(target);
+		let canonicalParent = await native.realpath(parent, context).catch(skipMissing);
+		while (canonicalParent === undefined) {
+			const next = path.dirname(parent);
+			if (next === parent) return fsFailure({ code: "not-found", message: "Path does not exist.", path: lexical.displayPath });
+			parent = next;
+			canonicalParent = await native.realpath(parent, context).catch(skipMissing);
+		}
+		const metadata = await native.stat(canonicalParent, context);
+		if (metadata.kind !== "directory") {
+			return fsFailure({ code: "not-directory", message: "Writable parent is not a directory.", path: lexical.displayPath });
+		}
+		const access = this.validateAccess(lexical, canonicalParent, "parent");
+		if (!access.ok) return access;
+		const canonicalPath = path.resolve(canonicalParent, path.relative(parent, target));
+		const targetAccess = this.validateNamespaceAccess(lexical, canonicalPath);
 		if (!targetAccess.ok) return targetAccess;
-		return fsSuccess(this.createTargetPath(
-			identity,
-			undefined,
-			this.nativeIdentity(identity, canonicalPath, canonicalPath),
-		));
-	}
-
-	private async resolveNearestExistingParent(
-		targetPath: string,
-		displayPath: string,
-	): Promise<FsResult<{ readonly lexicalPath: string; readonly canonicalPath: string }>> {
-		const context = this.options.context;
-		let current = this.pathApi.dirname(targetPath);
-		while (true) {
-			try {
-				const canonicalPath = await this.options.native.realpath(current, context);
-				let metadata: NativeMetadata;
-				try {
-					metadata = await this.options.native.stat(canonicalPath, context);
-				} catch (error) {
-					return fsFailure(mapNativeError(error, displayPath));
-				}
-				if (metadata.kind !== "directory") {
-					return fsFailure({ code: "not-directory", message: "Writable parent is not a directory.", path: displayPath });
-				}
-				return fsSuccess({ lexicalPath: current, canonicalPath });
-			} catch (error) {
-				if (!isNativeError(error, "not-found")) return fsFailure(mapNativeError(error, displayPath));
-				const next = this.pathApi.dirname(current);
-				if (next === current) return fsFailure(mapNativeError(error, displayPath));
-				current = next;
-			}
-		}
+		return fsSuccess(this.createTargetPath(lexical, canonicalPath));
 	}
 
 	private createExistingRef<K extends ExistingPathKind>(kind: K, identity: PathIdentity, nativeIdentity: NativePathIdentity) {
@@ -424,24 +347,16 @@ class NamespacePaths implements PathOperations {
 		}, nativeIdentity);
 	}
 
-	private createTargetPath(
-		identity: PathIdentity,
-		existingKind: ExistingPathKind | undefined,
-		nativeIdentity: NativePathIdentity,
-	): ResolvedTargetPath {
-		const base = {
+	private createTargetPath(lexical: LexicalPathIdentity, canonicalPath: string, existingKind?: ExistingPathKind): ResolvedTargetPath {
+		const identity = this.nativeIdentity(lexical, canonicalPath);
+		const target = this.registerRef({
 			kind: "target" as const,
-			displayPath: identity.displayPath,
-			...(identity.workspacePath === undefined ? {} : { workspacePath: identity.workspacePath }),
-		};
-		if (existingKind === undefined) {
-			return { target: this.registerRef(base, nativeIdentity), identity: nativeIdentity };
-		}
-		return {
-			target: this.registerRef({ ...base, existingKind }, nativeIdentity),
-			identity: nativeIdentity,
-			existing: this.createExistingRef(existingKind, identity, nativeIdentity),
-		};
+			displayPath: lexical.displayPath,
+			...(lexical.workspacePath === undefined ? {} : { workspacePath: lexical.workspacePath }),
+			...(existingKind && { existingKind }),
+		}, identity);
+		if (!existingKind) return { target, identity };
+		return { target, identity, existing: this.createExistingRef(existingKind, lexical, identity) };
 	}
 
 	private registerRef<TRef extends PathRef>(
@@ -453,18 +368,7 @@ class NamespacePaths implements PathOperations {
 	}
 }
 
-function childNamespacePath(parent: NativePathIdentity, name: string, paths: typeof path.posix): string {
-	return parent.mount === undefined
-		? paths.join(parent.namespacePath, name)
-		: `${parent.namespacePath}/${name}`;
-}
-
-function validateExpectedKind(
-	kind: NativePathKind,
-	expected: ResolveExistingOptions["expected"],
-	displayPath: string,
-): FsError | undefined {
-	if (expected === "file" && kind !== "file") return { code: "not-file", message: "Path is not a regular file.", path: displayPath };
-	if (expected === "directory" && kind !== "directory") return { code: "not-directory", message: "Path is not a directory.", path: displayPath };
+function skipMissing(error: unknown): undefined {
+	if (!isNativeError(error, "not-found")) throw error;
 	return undefined;
 }

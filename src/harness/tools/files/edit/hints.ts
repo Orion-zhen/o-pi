@@ -86,7 +86,7 @@ function lineNumber(text: string, offset: number): number {
 	return line;
 }
 
-/** Diagnoses a failed exact match without weakening replacement semantics. */
+/** 精确匹配失败时只生成提示，不放宽替换条件。 */
 export function buildEditNotFoundRecovery(
 	text: string,
 	old: string,
@@ -115,144 +115,50 @@ function normalizeLine(line: string): string {
 	return line.trim().replace(/\s+/gu, " ");
 }
 
-interface NormalizedSource {
-	text: string;
-	checkpointOffsets: number[];
-	checkpointDeltas: number[];
-	specialOffsets: number[];
-	specialStarts: number[];
-	specialEnds: number[];
+const whitespace = /\r\n|[\r\n]|[^\S\r\n]+/gu;
+
+function normalizeGap(gap: string, start: number, text: string): string {
+	if (gap.startsWith("\r") || gap === "\n") return "\n";
+	const end = start + gap.length;
+	const atLineStart = start === 0 || text[start - 1] === "\n" || text[start - 1] === "\r";
+	const atLineEnd = end === text.length || text[end] === "\n" || text[end] === "\r";
+	return atLineStart || atLineEnd ? "" : " ";
 }
 
 function findUniqueFormatCandidate(text: string, old: string): { line: number; old: string } | undefined {
-	const normalizedOld = old.split(/\r\n|[\r\n]/u).map(normalizeLine).join("\n");
-	if (normalizedOld.length === 0) return undefined;
-	const source = indexFormatting(text);
+	const normalizedOld = old.replace(whitespace, normalizeGap);
+	if (!normalizedOld) return;
+	const source = text.replace(whitespace, normalizeGap);
 	for (const variants of [[normalizedOld], boundaryLineVariants(normalizedOld)]) {
 		let candidate: { start: number; end: number } | undefined;
 		for (const variant of variants) {
-			for (const range of normalizedRanges(source, variant)) {
-				if (candidate && (range.start !== candidate.start || range.end !== candidate.end)) return undefined;
-				candidate = range;
-			}
+			const start = source.indexOf(variant);
+			if (start === -1) continue;
+			if (candidate || source.includes(variant, start + variant.length)) return;
+			candidate = { start, end: start + variant.length };
 		}
 		if (!candidate) continue;
-		const original = text.slice(candidate.start, candidate.end);
-		if (!isUniqueOccurrenceAt(text, original, candidate.start)) return undefined;
-		return { line: lineNumber(text, candidate.start), old: original };
+		const { start, end } = originalRange(text, candidate.start, candidate.end);
+		const original = text.slice(start, end);
+		if (!isUniqueOccurrenceAt(text, original, start)) return;
+		return { line: lineNumber(text, start), old: original };
 	}
 }
 
-function indexFormatting(source: string): NormalizedSource {
-	const chunks: string[] = [];
-	const checkpointOffsets = [0];
-	const checkpointDeltas = [0];
-	const specialOffsets: number[] = [];
-	const specialStarts: number[] = [];
-	const specialEnds: number[] = [];
-	let normalizedLength = 0;
-	let index = 0;
-	let atLineStart = true;
-	while (index < source.length) {
-		const newlineEnd = lineEndingEnd(source, index);
-		if (newlineEnd !== undefined) {
-			chunks.push("\n");
-			if (newlineEnd - index > 1) pushSpecial(specialOffsets, specialStarts, specialEnds, normalizedLength, index, newlineEnd);
-			normalizedLength += 1;
-			index = newlineEnd;
-			pushCheckpoint(checkpointOffsets, checkpointDeltas, normalizedLength, index - normalizedLength);
-			atLineStart = true;
-			continue;
-		}
-		if (isHorizontalWhitespace(source[index])) {
-			const start = index;
-			while (index < source.length && isHorizontalWhitespace(source[index])) index += 1;
-			if (atLineStart || index === source.length || lineEndingEnd(source, index) !== undefined) {
-				pushCheckpoint(checkpointOffsets, checkpointDeltas, normalizedLength, index - normalizedLength);
-				continue;
-			}
-			chunks.push(" ");
-			if (index - start > 1) pushSpecial(specialOffsets, specialStarts, specialEnds, normalizedLength, start, index);
-			normalizedLength += 1;
-			pushCheckpoint(checkpointOffsets, checkpointDeltas, normalizedLength, index - normalizedLength);
-			continue;
-		}
-		const start = index;
-		while (index < source.length && lineEndingEnd(source, index) === undefined && !isHorizontalWhitespace(source[index])) index += 1;
-		const chunk = source.slice(start, index);
-		chunks.push(chunk);
-		normalizedLength += chunk.length;
-		atLineStart = false;
+/** 只有唯一候选需要映回原文。依次补回被折叠的空白，无需为全文建立偏移表。 */
+function originalRange(text: string, start: number, end: number) {
+	for (const match of text.matchAll(whitespace)) {
+		const gap = match[0];
+		const width = normalizeGap(gap, match.index, text).length;
+		const boundary = match.index + width;
+		if (boundary > end) break;
+		const removed = gap.length - width;
+		if (boundary <= start) start += removed;
+		end += removed;
+		// 以 CRLF 结尾的候选保留完整换行，不再附加下一行缩进。
+		if (gap === "\r\n" && end === match.index + gap.length) break;
 	}
-	return { text: chunks.join(""), checkpointOffsets, checkpointDeltas, specialOffsets, specialStarts, specialEnds };
-}
-
-function pushCheckpoint(offsets: number[], deltas: number[], offset: number, delta: number): void {
-	if (offsets[offsets.length - 1] === offset) {
-		deltas[deltas.length - 1] = delta;
-		return;
-	}
-	offsets.push(offset);
-	deltas.push(delta);
-}
-
-function pushSpecial(offsets: number[], starts: number[], ends: number[], offset: number, start: number, end: number): void {
-	offsets.push(offset);
-	starts.push(start);
-	ends.push(end);
-}
-
-function lineEndingEnd(text: string, index: number): number | undefined {
-	if (text[index] === "\n") return index + 1;
-	if (text[index] !== "\r") return undefined;
-	return text[index + 1] === "\n" ? index + 2 : index + 1;
-}
-
-function isHorizontalWhitespace(value: string | undefined): boolean {
-	return value !== undefined && value !== "\r" && value !== "\n" && /\s/u.test(value);
-}
-
-function* normalizedRanges(source: NormalizedSource, needle: string) {
-	for (let i = source.text.indexOf(needle); i !== -1; i = source.text.indexOf(needle, i + needle.length)) {
-		yield { start: sourceStartAt(source, i), end: sourceEndAt(source, i + needle.length) };
-	}
-}
-
-function sourceStartAt(normalized: NormalizedSource, offset: number): number {
-	const special = exactIndex(normalized.specialOffsets, offset);
-	if (special !== -1) return normalized.specialStarts[special] ?? offset;
-	return offset + deltaAt(normalized, offset);
-}
-
-function sourceEndAt(normalized: NormalizedSource, offset: number): number {
-	const special = exactIndex(normalized.specialOffsets, offset - 1);
-	if (special !== -1) return normalized.specialEnds[special] ?? offset;
-	return offset + deltaAt(normalized, offset);
-}
-
-function deltaAt(normalized: NormalizedSource, offset: number): number {
-	let low = 0;
-	let high = normalized.checkpointOffsets.length - 1;
-	while (low < high) {
-		const middle = Math.ceil((low + high) / 2);
-		const checkpoint = normalized.checkpointOffsets[middle];
-		if (checkpoint !== undefined && checkpoint <= offset) low = middle;
-		else high = middle - 1;
-	}
-	return normalized.checkpointDeltas[low] ?? 0;
-}
-
-function exactIndex(values: readonly number[], target: number): number {
-	let low = 0;
-	let high = values.length - 1;
-	while (low <= high) {
-		const middle = Math.floor((low + high) / 2);
-		const value = values[middle];
-		if (value === target) return middle;
-		if (value !== undefined && value < target) low = middle + 1;
-		else high = middle - 1;
-	}
-	return -1;
+	return { start, end };
 }
 
 function boundaryLineVariants(text: string): string[] {
@@ -291,9 +197,8 @@ function buildAnchorCandidates(text: string, old: string): EditAnchorCandidate[]
 	const anchors = collectAnchors(text, fileLines, oldLines);
 	const ranked = new Map<string, RankedAnchorCandidate>();
 	for (const anchor of anchors) {
-		for (let fileLine = 0; fileLine < fileLines.length; fileLine += 1) {
-			const candidateLine = fileLines[fileLine];
-			if (candidateLine === undefined || !lineHasAnchor(candidateLine, anchor)) continue;
+		for (const [fileLine, candidateLine] of fileLines.entries()) {
+			if (!lineHasAnchor(candidateLine, anchor)) continue;
 			const snippetStartLine = Math.max(0, fileLine - CONTEXT_RADIUS);
 			const snippetEndLine = Math.min(fileLines.length - 1, fileLine + CONTEXT_RADIUS);
 			const first = fileLines[snippetStartLine];
@@ -316,57 +221,35 @@ function buildAnchorCandidates(text: string, old: string): EditAnchorCandidate[]
 		.map(({ line, text: candidateText }) => ({ line, text: candidateText }));
 }
 
-function collectAnchors(text: string, fileLines: readonly SourceLine[], oldLines: readonly SourceLine[]): Anchor[] {
-	const candidates: Array<Omit<Anchor, "count">> = [];
-	for (let oldLine = 0; oldLine < oldLines.length; oldLine += 1) {
-		const line = oldLines[oldLine];
-		if (line === undefined) continue;
-		if (line.normalized) candidates.push({ kind: "line", value: line.normalized, oldLine });
-		for (const value of line.text.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu) ?? []) {
-			if (value.length >= 3) candidates.push({ kind: "string", value, oldLine });
-		}
-		for (const value of line.text.match(/[A-Za-z_$][A-Za-z0-9_$]*/gu) ?? []) {
-			if (value.length >= 3) candidates.push({ kind: "identifier", value, oldLine });
-		}
-	}
-
+function* collectAnchors(text: string, fileLines: readonly SourceLine[], oldLines: readonly SourceLine[]): Generator<Anchor> {
 	const lineCounts = new Map<string, number>();
 	for (const line of fileLines) lineCounts.set(line.normalized, (lineCounts.get(line.normalized) ?? 0) + 1);
-	const occurrenceCounts = new Map<string, number>();
-	const occurrences = (value: string): number => {
-		let count = occurrenceCounts.get(value);
-		if (count === undefined) {
-			count = findAll(text, value).length;
-			occurrenceCounts.set(value, count);
+	const occurrences = new Map<string, number>();
+	for (const [oldLine, line] of oldLines.entries()) {
+		const count = lineCounts.get(line.normalized);
+		if (line.normalized && count) yield { kind: "line", value: line.normalized, oldLine, count };
+		for (const [kind, pattern] of [
+			["string", /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gu],
+			["identifier", /[A-Za-z_$][A-Za-z0-9_$]*/gu],
+		] as const) {
+			for (const value of new Set(line.text.match(pattern))) {
+				if (value.length < 3) continue;
+				const count = occurrences.get(value) ?? findAll(text, value).length;
+				occurrences.set(value, count);
+				if (count > 0) yield { kind, value, oldLine, count };
+			}
 		}
-		return count;
-	};
-	const unique = new Map<string, Omit<Anchor, "count">>();
-	for (const candidate of candidates) unique.set(`${candidate.kind}\0${candidate.value}\0${candidate.oldLine}`, candidate);
-	return [...unique.values()]
-		.map((candidate): Anchor => ({
-			...candidate,
-			count: candidate.kind === "line"
-				? lineCounts.get(candidate.value) ?? 0
-				: occurrences(candidate.value),
-		}))
-		.filter((anchor) => anchor.count > 0);
+	}
 }
 
 function splitLines(text: string): SourceLine[] {
 	const lines: SourceLine[] = [];
 	let start = 0;
-	let index = 0;
-	while (index < text.length) {
-		const newlineEnd = lineEndingEnd(text, index);
-		if (newlineEnd === undefined) {
-			index += 1;
-			continue;
-		}
-		const value = text.slice(start, index);
-		lines.push({ start, end: newlineEnd, text: value, normalized: normalizeLine(value) });
-		start = newlineEnd;
-		index = newlineEnd;
+	for (const match of text.matchAll(/\r\n|[\r\n]/gu)) {
+		const value = text.slice(start, match.index);
+		const end = match.index + match[0].length;
+		lines.push({ start, end, text: value, normalized: normalizeLine(value) });
+		start = end;
 	}
 	if (start < text.length || text.length === 0) {
 		const value = text.slice(start);
@@ -380,15 +263,8 @@ function lineHasAnchor(line: SourceLine, anchor: Anchor): boolean {
 }
 
 function anchorScore(anchor: Anchor): number {
-	return 1000 / anchor.count + anchorKindRank(anchor.kind) * 20 + Math.min(anchor.value.length, 100);
-}
-
-function anchorKindRank(kind: Anchor["kind"]): number {
-	switch (kind) {
-		case "string": return 3;
-		case "line": return 2;
-		case "identifier": return 1;
-	}
+	const weight = { string: 60, line: 40, identifier: 20 };
+	return 1000 / anchor.count + weight[anchor.kind] + Math.min(anchor.value.length, 100);
 }
 
 function neighborhoodScore(

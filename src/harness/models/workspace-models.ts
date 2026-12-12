@@ -99,10 +99,12 @@ export class WorkspaceModels {
 			if (!current) throw new Error(formatNoModelSelectedMessage());
 			return current;
 		}
-		const slash = reference.indexOf("/");
-		const model = this.getModel(reference.slice(0, slash), reference.slice(slash + 1));
-		if (!model) throw new Error(`Configured model is unavailable: ${reference}`);
-		return model;
+		// 提供方和模型 ID 都可能包含斜杠，优先保留首个分隔点的精确匹配。
+		for (const { index } of reference.matchAll(/\//g)) {
+			const model = this.getModel(reference.slice(0, index), reference.slice(index + 1));
+			if (model) return model;
+		}
+		throw new Error(`Configured model is unavailable: ${reference}`);
 	}
 	getModel(provider: string, id: string) { return this.collection.getModel(provider, id); }
 	getModels(provider?: string) { return this.collection.getModels(provider); }

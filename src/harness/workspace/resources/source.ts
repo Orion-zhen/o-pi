@@ -1,9 +1,7 @@
 export interface SourceInfo {
 	path: string;
 	scope: "project" | "user" | "temporary";
-	origin: "top-level" | "package";
-	source: string;
-	baseDir?: string;
+	remote?: true;
 }
 
 export interface ResourceDiagnostic {
@@ -16,6 +14,6 @@ export function resourceSource(path: string, scope: SourceInfo["scope"], remote 
 	return `${remote ? "远端项目" : scope === "user" ? "个人" : "项目"} · ${path}`;
 }
 
-export function fileSource({ sourceInfo }: { sourceInfo: SourceInfo }) {
-	return resourceSource(sourceInfo.path, sourceInfo.scope, sourceInfo.source === "remote");
+export function fileSource({ path, scope, remote }: SourceInfo) {
+	return resourceSource(path, scope, remote);
 }

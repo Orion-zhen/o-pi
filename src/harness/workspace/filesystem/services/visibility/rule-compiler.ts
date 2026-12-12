@@ -38,10 +38,6 @@ export async function compileVisibilityRuleFiles(
 	return sets;
 }
 
-export function resolveCaseInsensitive(gitIgnoreCase: boolean | undefined, platform: NodeJS.Platform): boolean {
-	return gitIgnoreCase ?? (platform === "win32" || platform === "darwin");
-}
-
 function compileRules(
 	patterns: readonly string[], sourceType: CompiledVisibilityRuleSet["sourceType"],
 	baseDirectory: string, source: string, caseInsensitive: boolean,

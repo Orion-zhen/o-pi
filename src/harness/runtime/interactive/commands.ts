@@ -68,7 +68,7 @@ export function listCommands(session: WorkspaceSession) {
 	const mcp = session.mcp.command;
 	if (mcp) add(mcp);
 	for (const item of [...session.tools.commands, ...session.bindings.commands, ...builtinCommands]) add(item);
-	for (const template of session.promptTemplates) add(template, fileSource(template));
+	for (const template of session.resources.prompts.values()) add(template, fileSource(template));
 	if (session.settingsManager.getEnableSkillCommands()) {
 		for (const skill of session.skills) {
 			add({ name: `skill:${skill.name}`, description: skill.description }, resourceSource(skill.path, skill.scope, skill.source.id !== undefined));
@@ -111,7 +111,7 @@ export function resolveInput(session: WorkspaceSession, text: string, attachment
 		const template = /^\/(\S+)/.exec(text)?.[1];
 		if (text.startsWith("!") || builtin || command
 			|| template?.startsWith("skill:") && session.skills.some(skill => `skill:${skill.name}` === template)
-			|| session.promptTemplates.some(item => item.name === template))
+			|| template && session.resources.prompts.has(template))
 			throw new Error("命令不支持附件，请移除附件后再执行。");
 	}
 	if (command) return { kind: "command", command, args: raw?.[2] ?? "" } as const;

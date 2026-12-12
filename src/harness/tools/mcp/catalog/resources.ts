@@ -49,94 +49,30 @@ const READ_PARAMETERS = Type.Object({
 	uri: Type.String({ description: "Resource URI to read. Must be one of the URIs returned by list_mcp_resources." }),
 }, { additionalProperties: false });
 
-const optionalString = { type: "string" };
-const LISTING_ERRORS = {
-	type: "array",
-	description: "Servers that could not be listed",
-	items: {
-		type: "object",
-		properties: { server: { type: "string" }, error: { type: "string" } },
-		required: ["server", "error"],
-	},
+const RESOURCE_FIELDS = {
+	name: Type.String(),
+	title: Type.Optional(Type.String()),
+	description: Type.Optional(Type.String()),
+	mimeType: Type.Optional(Type.String()),
 };
-const LIST_OUTPUT_SCHEMA = {
-	type: "object",
-	properties: {
-		server: optionalString,
-		resources: {
-			type: "array",
-			items: {
-				type: "object",
-				properties: {
-					server: { type: "string" },
-					uri: { type: "string" },
-					name: { type: "string" },
-					title: optionalString,
-					description: optionalString,
-					mimeType: optionalString,
-					size: { type: "number" },
-				},
-				required: ["server", "uri", "name"],
-			},
-		},
-		nextCursor: optionalString,
-		errors: LISTING_ERRORS,
-	},
-	required: ["resources"],
-};
-const LIST_TEMPLATES_OUTPUT_SCHEMA = {
-	type: "object",
-	properties: {
-		server: optionalString,
-		resourceTemplates: {
-			type: "array",
-			items: {
-				type: "object",
-				properties: {
-					server: { type: "string" },
-					uriTemplate: { type: "string", description: "RFC 6570 URI template" },
-					name: { type: "string" },
-					title: optionalString,
-					description: optionalString,
-					mimeType: optionalString,
-				},
-				required: ["server", "uriTemplate", "name"],
-			},
-		},
-		nextCursor: optionalString,
-		errors: LISTING_ERRORS,
-	},
-	required: ["resourceTemplates"],
-};
-const READ_OUTPUT_SCHEMA = {
-	type: "object",
-	properties: {
-		server: { type: "string" },
-		uri: { type: "string" },
-		contents: {
-			type: "array",
-			items: {
-				anyOf: [
-					{
-						type: "object",
-						properties: { uri: { type: "string" }, mimeType: optionalString, text: { type: "string" } },
-						required: ["uri", "text"],
-					},
-					{
-						type: "object",
-						properties: {
-							uri: { type: "string" },
-							mimeType: optionalString,
-							blob: { type: "string", description: "base64" },
-						},
-						required: ["uri", "blob"],
-					},
-				],
-			},
-		},
-	},
-	required: ["server", "uri", "contents"],
-};
+const LIST_ERRORS = Type.Optional(Type.Array(
+	Type.Object({ server: Type.String(), error: Type.String() }),
+	{ description: "Servers that could not be listed" },
+));
+const READ_OUTPUT_SCHEMA = Type.Object({
+	server: Type.String(),
+	uri: Type.String(),
+	contents: Type.Array(Type.Union([
+		Type.Object({ uri: Type.String(), mimeType: Type.Optional(Type.String()), text: Type.String() }),
+		Type.Object({ uri: Type.String(), mimeType: Type.Optional(Type.String()), blob: Type.String({ description: "base64" }) }),
+	])),
+});
+
+type ListKey = "resources" | "resourceTemplates";
+
+function visibleItems(server: string, items: (Resource | ResourceTemplate)[]) {
+	return items.filter(item => !isMcpAppResource(item)).map(item => listed(server, item));
+}
 
 async function jsonResult(
 	tool: string,
@@ -169,99 +105,71 @@ export function createMcpResourceToolDefinitions(options: {
 		);
 	};
 
-	const list = async <T extends Resource | ResourceTemplate>(
-		params: Static<typeof LIST_PARAMETERS>,
-		signal: AbortSignal | undefined,
-		key: "resources" | "resourceTemplates",
-		page: (
-			server: McpResourceServer,
-			cursor: string | undefined,
-			options: McpRequestOptions,
-		) => Promise<{
-			items: T[];
-			nextCursor: string | undefined;
-		}>,
-		all: (server: McpResourceServer, options: McpRequestOptions) => Promise<T[]>,
-	) => {
+	async function list(key: ListKey, params: Static<typeof LIST_PARAMETERS>, signal: AbortSignal | undefined) {
 		const serverName = params.server?.trim();
 		const cursor = params.cursor?.trim() || undefined;
-		const visible = (item: T) => !isMcpAppResource(item);
+		const request = (server: McpResourceServer) => ({ ...(signal && { signal }), timeoutMs: server.timeoutMs });
 		if (serverName) {
 			const server = findServer(serverName);
-			const result = await page(server, cursor, { ...(signal && { signal }), timeoutMs: server.timeoutMs });
-			return {
+			const page = (items: (Resource | ResourceTemplate)[], nextCursor: string | undefined) => ({
 				server: server.name,
-				[key]: result.items.filter(visible).map((item) => listed(server.name, item)),
-				...(result.nextCursor === undefined ? {} : { nextCursor: result.nextCursor }),
-			};
+				[key]: visibleItems(server.name, items),
+				...(nextCursor === undefined ? {} : { nextCursor }),
+			});
+			if (key === "resources") {
+				const result = await server.resourcesPage(cursor, request(server));
+				return page(result.resources, result.nextCursor);
+			}
+			const result = await server.resourceTemplatesPage(cursor, request(server));
+			return page(result.resourceTemplates, result.nextCursor);
 		}
 		if (cursor) throw new Error("cursor can only be used when a server is specified");
 		const servers = [...options.servers()].sort((a, b) => a.name.localeCompare(b.name));
 		const results = await Promise.all(servers.map(async server => {
 			try {
-				const values = await all(server, { ...(signal && { signal }), timeoutMs: server.timeoutMs });
-				return { items: values.filter(visible).map(item => listed(server.name, item)) };
-			} catch (error) { return { error: { server: server.name, error: errorMessage(error) } }; }
+				const values = key === "resources"
+					? await server.allResources(request(server))
+					: await server.allResourceTemplates(request(server));
+				return { items: visibleItems(server.name, values) };
+			} catch (error) {
+				return { error: { server: server.name, error: errorMessage(error) } };
+			}
 		}));
 		const items = results.flatMap(result => result.items ?? []);
 		const errors = results.flatMap(result => result.error ?? []);
 		return { [key]: items, ...(errors.length > 0 ? { errors } : {}) };
-	};
+	}
 
-	const listResources: McpDefinition<typeof LIST_PARAMETERS> = {
-		name: LIST_MCP_RESOURCES_TOOL,
-		label: LIST_MCP_RESOURCES_TOOL,
-		description:
-			"Lists resources provided by MCP servers. Resources allow servers to share data that provides context to language models, such as files, database schemas, or application-specific information. Prefer resources over web search when possible.",
-		parameters: LIST_PARAMETERS,
-		outputSchema: Type.Unsafe(LIST_OUTPUT_SCHEMA),
-		exposure: toToolExposure(options.exposure),
-		annotations: readOnly,
-		async execute(_toolCallId, params, signal) {
-			const payload = await list(
-				params,
-				signal,
-				"resources",
-				async (server, cursor, requestOptions) => {
-					const result = await server.resourcesPage(cursor, requestOptions);
-					return { items: result.resources, nextCursor: result.nextCursor };
-				},
-				(server, requestOptions) => server.allResources(requestOptions),
-			);
-			return jsonResult(LIST_MCP_RESOURCES_TOOL, payload);
-		},
-	};
-
-	const listTemplates: McpDefinition<typeof LIST_PARAMETERS> = {
-		name: LIST_MCP_RESOURCE_TEMPLATES_TOOL,
-		label: LIST_MCP_RESOURCE_TEMPLATES_TOOL,
-		description:
-			"Lists resource templates provided by MCP servers. Parameterized resource templates allow servers to share data that takes parameters and provides context to language models, such as files, database schemas, or application-specific information. Prefer resource templates over web search when possible.",
-		parameters: LIST_PARAMETERS,
-		outputSchema: Type.Unsafe(LIST_TEMPLATES_OUTPUT_SCHEMA),
-		exposure: toToolExposure(options.exposure),
-		annotations: readOnly,
-		async execute(_toolCallId, params, signal) {
-			const payload = await list(
-				params,
-				signal,
-				"resourceTemplates",
-				async (server, cursor, requestOptions) => {
-					const result = await server.resourceTemplatesPage(cursor, requestOptions);
-					return { items: result.resourceTemplates, nextCursor: result.nextCursor };
-				},
-				(server, requestOptions) => server.allResourceTemplates(requestOptions),
-			);
-			return jsonResult(LIST_MCP_RESOURCE_TEMPLATES_TOOL, payload);
-		},
-	};
+	function listTool(key: ListKey, description: string): McpDefinition<typeof LIST_PARAMETERS> {
+		const name = key === "resources" ? LIST_MCP_RESOURCES_TOOL : LIST_MCP_RESOURCE_TEMPLATES_TOOL;
+		const item = key === "resources"
+			? Type.Object({ server: Type.String(), uri: Type.String(), ...RESOURCE_FIELDS, size: Type.Optional(Type.Number()) })
+			: Type.Object({ server: Type.String(), uriTemplate: Type.String({ description: "RFC 6570 URI template" }), ...RESOURCE_FIELDS });
+		return {
+			name,
+			label: name,
+			description,
+			parameters: LIST_PARAMETERS,
+			outputSchema: Type.Object({
+				server: Type.Optional(Type.String()),
+				[key]: Type.Array(item),
+				nextCursor: Type.Optional(Type.String()),
+				errors: LIST_ERRORS,
+			}),
+			exposure: toToolExposure(options.exposure),
+			annotations: readOnly,
+			async execute(_toolCallId, params, signal) {
+				return jsonResult(name, await list(key, params, signal));
+			},
+		};
+	}
 
 	const readResource: McpDefinition<typeof READ_PARAMETERS> = {
 		name: READ_MCP_RESOURCE_TOOL,
 		label: READ_MCP_RESOURCE_TOOL,
 		description: "Read a specific resource from an MCP server given the server name and resource URI.",
 		parameters: READ_PARAMETERS,
-		outputSchema: Type.Unsafe(READ_OUTPUT_SCHEMA),
+		outputSchema: READ_OUTPUT_SCHEMA,
 		exposure: toToolExposure(options.exposure),
 		annotations: readOnly,
 		async execute(_toolCallId, params, signal) {
@@ -294,5 +202,9 @@ export function createMcpResourceToolDefinitions(options: {
 		},
 	};
 
-	return [listResources, listTemplates, readResource];
+	return [
+		listTool("resources", "Lists resources provided by MCP servers. Resources allow servers to share data that provides context to language models, such as files, database schemas, or application-specific information. Prefer resources over web search when possible."),
+		listTool("resourceTemplates", "Lists resource templates provided by MCP servers. Parameterized resource templates allow servers to share data that takes parameters and provides context to language models, such as files, database schemas, or application-specific information. Prefer resource templates over web search when possible."),
+		readResource,
+	];
 }

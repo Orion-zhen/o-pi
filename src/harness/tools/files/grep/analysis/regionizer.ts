@@ -50,13 +50,13 @@ export async function completeAnalysis(
 
 /** 将已接纳的代码单元映射为区域，未归属的正文命中保留为文本。 */
 export function verifiedRegions(hits: readonly TextHit[], files: readonly ParsedGrepDocument[]): VerifiedCodeRegion[] {
-	const hitsByPath = groupHits(hits);
+	const hitsByPath = Map.groupBy(hits, hit => hit.path);
 	const regions: VerifiedCodeRegion[] = [];
 	for (const { document, analysis } of files) {
 		const fileHits = hitsByPath.get(document.path);
 		if (fileHits === undefined) continue;
 		const units = new Map(analysis.units.map(unit => [unit.id, unit]));
-		regions.push(...parsedRegions(document.path, fileHits, units));
+		regions.push(...parsedRegions(fileHits, units));
 		hitsByPath.delete(document.path);
 	}
 	for (const fileHits of hitsByPath.values()) {
@@ -73,13 +73,6 @@ export function relatedRegions(files: readonly ParsedGrepDocument[], relatedIds:
 		for (const unit of file.analysis.units) {
 			if (!relatedIds.has(unit.id)) continue;
 			regions.push(createSemanticCodeRegion({
-				id: unit.id,
-				path: unit.path,
-				startLine: unit.startLine,
-				endLine: unit.endLine,
-				startByte: unit.startByte,
-				endByte: unit.endByte,
-				kind: unit.kind,
 				...codeRegionMetadata(unit, units),
 				symbolRole: "definition",
 				...(unit.navigation === undefined ? {} : { navigation: unit.navigation }),
@@ -95,19 +88,8 @@ function compareRegions(left: CodeRegion, right: CodeRegion): number {
 		|| left.endLine - right.endLine || compareString(left.id, right.id);
 }
 
-function groupHits(hits: readonly TextHit[]): Map<string, [TextHit, ...TextHit[]]> {
-	const hitsByPath = new Map<string, [TextHit, ...TextHit[]]>();
-	for (const hit of hits) {
-		const grouped = hitsByPath.get(hit.path);
-		if (grouped === undefined) hitsByPath.set(hit.path, [hit]);
-		else grouped.push(hit);
-	}
-	return hitsByPath;
-}
-
 function parsedRegions(
-	path: string,
-	hits: readonly [TextHit, ...TextHit[]],
+	hits: readonly TextHit[],
 	units: ReadonlyMap<string, GrepCodeUnit>,
 ): VerifiedCodeRegion[] {
 	const enclosing = enclosingCodeUnits([...units.values()].filter(hasStructuralRange),
@@ -128,10 +110,8 @@ function parsedRegions(
 		const metadata = codeRegionMetadata(unit, units);
 		const end = metadata.declarationEndByte;
 		regions.push(createVerifiedCodeRegion({
-			id: unit.id, path, kind: unit.kind,
-			startLine: unit.startLine, endLine: unit.endLine,
-			startByte: unit.startByte, endByte: unit.endByte,
 			...metadata,
+			path: hits[0].path,
 			symbolRole: end !== undefined && hits.some(hit => hit.byteStart < end) ? "definition" : "enclosing",
 			...(unit.navigation === undefined ? {} : { navigation: unit.navigation }),
 			signals: ["verified_enclosing_region"],

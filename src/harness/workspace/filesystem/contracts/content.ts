@@ -1,6 +1,17 @@
-import type { FileSnapshot } from "./metadata.ts";
 import type { FileRef } from "./path.ts";
 import type { FsResult } from "./result.ts";
+
+export interface FileSnapshot {
+	/** 标识同一文件系统对象，不随内容变化。 */
+	readonly identity: string;
+	/** 区分同一对象的不同版本。 */
+	readonly version: string;
+	readonly sizeBytes: number;
+}
+
+export function sameFileSnapshot(left: FileSnapshot, right: FileSnapshot): boolean {
+	return left.identity === right.identity && left.version === right.version && left.sizeBytes === right.sizeBytes;
+}
 
 export interface ContentVersion {
 	readonly hash: string;
@@ -32,6 +43,7 @@ export interface ScannedLine {
 }
 
 export interface ContentOperations {
+	stat(file: FileRef): Promise<FsResult<FileSnapshot>>;
 	readBytes(file: FileRef, options: ReadOptions): Promise<FsResult<ByteContent>>;
 	readText(file: FileRef, options: ReadOptions): Promise<FsResult<TextContent>>;
 	scanLines(file: FileRef, snapshot: FileSnapshot): AsyncIterable<FsResult<ScannedLine>>;

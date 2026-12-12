@@ -7,6 +7,31 @@ export function compare(left: string, right: string): number {
 	return left.localeCompare(right, "en");
 }
 
+export function summarizeGroups<T, R>(
+	groups: ReadonlyMap<string | undefined, T[]>,
+	summarize: (items: T[], name: string) => R,
+): Record<string, R> {
+	const entries: [string, R][] = [];
+	for (const [name, items] of groups) {
+		if (name !== undefined) entries.push([name, summarize(items, name)]);
+	}
+	return Object.fromEntries(entries.sort(([a], [b]) => compare(a, b)));
+}
+
+export function callKey(call: CallRecord): string {
+	return `${call.run_id}\0${call.call_id}`;
+}
+
+export function numericField(call: CallRecord, key: string): number | undefined {
+	const value = call.fields?.[key];
+	return typeof value === "number" ? value : undefined;
+}
+
+export function countField(call: CallRecord, key: string): number | undefined {
+	const value = numericField(call, key);
+	return value !== undefined && value >= 0 ? value : undefined;
+}
+
 export function frequency(values: readonly string[]): Record<string, number> {
 	const counts = new Map<string, number>();
 	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);

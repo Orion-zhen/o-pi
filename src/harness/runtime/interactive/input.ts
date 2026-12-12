@@ -1,6 +1,6 @@
 import { contentText } from "@earendil-works/pi-ai";
 import { heicHints } from "../../platform/media/heic/types.ts";
-import { UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "../../platform/storage/user-history.ts";
+import { USER_HISTORY_LIMIT, UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "../../platform/storage/user-history.ts";
 import type { WorkspaceSession } from "../../session/workspace-session.ts";
 import { isMcpLogin } from "../../tools/mcp/command.ts";
 import { directoryExists } from "../../workspace/filesystem/platform/node/native-filesystem.ts";
@@ -65,7 +65,7 @@ export class InteractiveInput {
 			if (!exists) throw new Error("工作目录不存在或不是文件夹，无法发送消息。");
 			const text = normalizeHistoryText(input.text);
 			if (text) {
-				this.history = [...this.history.filter(entry => entry !== text), text].slice(-100);
+				this.history = [...this.history.filter(entry => entry !== text), text].slice(-USER_HISTORY_LIMIT);
 				void this.store.append({ cwd: session.cwd, session: session.sessionId, text }).catch((error: unknown) => this.historyError(error));
 			}
 			// 内置命令可能要求会话空闲，先结束输入准备再分发。

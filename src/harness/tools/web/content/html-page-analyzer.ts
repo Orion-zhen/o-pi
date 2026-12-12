@@ -1,18 +1,17 @@
 import { isRecord } from "../../../platform/record.ts";
-import type { WebFetchPageKind } from "../core/types.ts";
+import type { WebFetchOmission, WebFetchPageKind as PageKind } from "../core/types.ts";
 import { createAvatarClassifier } from "./html-avatar-filter.ts";
-import { parseImageSrcset, type ImageCandidate } from "./html-image-selection.ts";
+import { imageSources, type ImageCandidate } from "./html-image-selection.ts";
+import { httpUrlWithoutFragment, normalizeText, positiveDimension } from "./html-values.ts";
 
-export type PageKind = WebFetchPageKind;
-
-export interface PageMetadata {
-	title?: string;
-	description?: string;
-	documentTitle?: string;
-	heading?: string;
+interface PageMetadata {
+	title: string | undefined;
+	description: string | undefined;
+	documentTitle: string | undefined;
+	heading: string | undefined;
 	authors: string[];
-	publishedAt?: string;
-	modifiedAt?: string;
+	publishedAt: string | undefined;
+	modifiedAt: string | undefined;
 }
 
 export interface TextCandidate {
@@ -20,17 +19,12 @@ export interface TextCandidate {
 	text: string;
 }
 
-export interface KnownOmission {
-	kind: "embedded_content" | "structured_data" | "interactive_content";
-	reason: "iframe_not_fetched" | "invalid_or_limited" | "client_rendered";
-}
-
 export interface PageAnalysis {
 	metadata: PageMetadata;
 	pageKind: PageKind;
 	textCandidates: TextCandidate[];
 	imageCandidates: ImageCandidate[];
-	omissions: KnownOmission[];
+	omissions: WebFetchOmission[];
 }
 
 const JSON_LD_MAX_TOTAL_CHARS = 256_000;
@@ -53,13 +47,6 @@ interface JsonLdFacts {
 	limited: boolean;
 }
 
-interface OpenGraphFacts {
-	title?: string;
-	description?: string;
-	type?: string;
-	imageCandidates: ImageCandidate[];
-}
-
 interface DomPresence {
 	article: boolean;
 	video: boolean;
@@ -69,107 +56,91 @@ interface DomPresence {
 	externalScript: boolean;
 }
 
-interface TwitterFacts {
-	title?: string;
-	description?: string;
-	imageCandidates: ImageCandidate[];
-}
-
 /** 从已解析页面提取正文、元数据和图片候选，不保留 DOM 节点或脚本源码。 */
 export function analyzeHtmlPage(document: Document, finalUrl: string, mime: string, mediaEnabled: boolean): PageAnalysis {
-	const standardElements = [...document.querySelectorAll(
-		'base[href], meta, title, script[type="application/ld+json"]',
-	)];
-	const metaElements = standardElements.filter((element) => element.localName === "meta");
-	const jsonLdElements = standardElements.filter((element) => element.localName === "script");
-	const baseUrl = resolveDocumentBase(standardElements, finalUrl);
-	const documentTitle = textOf(standardElements.find((element) => element.localName === "title") ?? null);
+	const base = document.querySelector("base[href]")?.getAttribute("href");
+	const baseUrl = httpUrlWithoutFragment(normalizeText(base), finalUrl) ?? finalUrl;
+	const documentTitle = normalizeText(document.querySelector("title")?.textContent);
 	const headingElements = [...document.querySelectorAll("h1")];
-	const headings = headingElements
-		.map((node) => normalizeText(node.textContent))
-		.filter((value) => value !== undefined);
-	const heading = headings.length === 1 ? headings[0] : undefined;
-	const domDescription = metaContent(metaElements, "name", "description");
+	const headings = headingElements.map(node => normalizeText(node.textContent)).filter(value => value !== undefined);
+	const meta = collectMeta(document, baseUrl, mediaEnabled);
+	const jsonLd = collectJsonLd(document, baseUrl, mediaEnabled);
+	const title = meta.ogTitle ?? jsonLd.title ?? meta.twitterTitle ?? documentTitle;
+	const description = meta.ogDescription ?? jsonLd.description ?? meta.twitterDescription ?? meta.description;
 	const visibleBody = visibleBodyFacts(document.body);
-	const domPresence = collectDomPresence(document);
-	const domAuthors = metaContents(metaElements, "name", "author");
-	const openGraph = collectOpenGraph(metaElements, baseUrl, mediaEnabled);
-	const twitter = collectTwitter(metaElements, baseUrl, mediaEnabled);
-	const jsonLd = collectJsonLd(jsonLdElements, baseUrl, mediaEnabled);
-	const domImages = mediaEnabled
-		? collectDomImages(document, baseUrl, headingElements.length === 1 ? headingElements[0] : undefined)
-		: [];
-	const title = openGraph.title ?? jsonLd.title ?? twitter.title ?? documentTitle;
-	const description = openGraph.description ?? jsonLd.description ?? twitter.description ?? domDescription;
-	const authors = uniqueStrings([...jsonLd.authors, ...domAuthors]);
-	const pageKind = selectPageKind(mime, jsonLd.pageKind, openGraph.type, domPresence, visibleBody);
-	const omissions: KnownOmission[] = [];
-	if (domPresence.iframe) {
-		omissions.push({ kind: "embedded_content", reason: "iframe_not_fetched" });
-	}
+	const presence = collectDomPresence(document);
+	const omissions: WebFetchOmission[] = [];
+	if (presence.iframe) omissions.push({ kind: "embedded_content", reason: "iframe_not_fetched" });
 	if (jsonLd.limited) omissions.push({ kind: "structured_data", reason: "invalid_or_limited" });
-	if (isClientRenderedShell(title, description, visibleBody, domPresence)) {
+	if ((title || description) && presence.externalScript && !visibleBody.textLength && !visibleBody.hasMedia) {
 		omissions.push({ kind: "interactive_content", reason: "client_rendered" });
 	}
+	const primaryHeading = headingElements.length === 1 ? headingElements[0] : undefined;
 	return {
 		metadata: {
-			...(title !== undefined ? { title } : {}),
-			...(description !== undefined ? { description } : {}),
-			...(documentTitle !== undefined ? { documentTitle } : {}),
-			...(heading !== undefined ? { heading } : {}),
-			authors,
-			...(jsonLd.publishedAt !== undefined ? { publishedAt: jsonLd.publishedAt } : {}),
-			...(jsonLd.modifiedAt !== undefined ? { modifiedAt: jsonLd.modifiedAt } : {}),
+			title, description, documentTitle,
+			heading: headings.length === 1 ? headings[0] : undefined,
+			authors: uniqueStrings([...jsonLd.authors, ...meta.authors]),
+			publishedAt: jsonLd.publishedAt,
+			modifiedAt: jsonLd.modifiedAt,
 		},
-		pageKind,
+		pageKind: selectPageKind(mime, jsonLd.pageKind, meta.ogType, presence, visibleBody),
 		textCandidates: jsonLd.textCandidates,
 		imageCandidates: mediaEnabled
-			? [...openGraph.imageCandidates, ...twitter.imageCandidates, ...jsonLd.imageCandidates, ...domImages]
+			? [...meta.ogImages, ...meta.twitterImages, ...jsonLd.imageCandidates, ...collectDomImages(document, baseUrl, primaryHeading)]
 			: [],
 		omissions,
 	};
 }
 
-function collectOpenGraph(metaElements: readonly Element[], baseUrl: string, mediaEnabled: boolean): OpenGraphFacts {
-	const facts: OpenGraphFacts = { imageCandidates: [] };
+function collectMeta(document: Document, baseUrl: string, mediaEnabled: boolean) {
+	const authors: string[] = [];
+	const ogImages: ImageCandidate[] = [];
+	const twitterImages: ImageCandidate[] = [];
+	let description: string | undefined;
+	let ogTitle: string | undefined;
+	let ogDescription: string | undefined;
+	let ogType: string | undefined;
+	let twitterTitle: string | undefined;
+	let twitterDescription: string | undefined;
 	let currentImage: ImageCandidate | undefined;
-	for (const meta of metaElements) {
+	for (const meta of document.querySelectorAll("meta")) {
+		const content = normalizeText(meta.getAttribute("content"));
+		if (!content) continue;
 		const property = meta.getAttribute("property")?.trim().toLowerCase();
-		const content = normalizeText(meta.getAttribute("content"));
-		if (property === undefined || content === undefined) continue;
-		if (property === "og:title" && facts.title === undefined) facts.title = content;
-		else if (property === "og:description" && facts.description === undefined) facts.description = content;
-		else if (property === "og:type" && facts.type === undefined) facts.type = content;
-		else if (mediaEnabled && (property === "og:image" || property === "og:image:url")) {
-			currentImage = imageCandidate("primary", "open_graph", content, baseUrl);
-			if (currentImage !== undefined) facts.imageCandidates.push(currentImage);
-		} else if (mediaEnabled && property === "og:image:secure_url") {
-			const secureUrl = resolveHttpUrl(content, baseUrl);
-			if (currentImage !== undefined && secureUrl !== undefined) currentImage.secureUrl = secureUrl;
-		} else if (mediaEnabled && property === "og:image:width" && currentImage !== undefined) assignWidth(currentImage, content);
-		else if (mediaEnabled && property === "og:image:height" && currentImage !== undefined) assignHeight(currentImage, content);
-		else if (mediaEnabled && property === "og:image:alt" && currentImage !== undefined) currentImage.alt = content;
-	}
-	return facts;
-}
+		const name = meta.getAttribute("name")?.trim().toLowerCase();
+		const twitter = name ?? property;
+		if (name === "author") authors.push(content);
+		if (name === "description") description ??= content;
+		if (property === "og:title") ogTitle ??= content;
+		if (property === "og:description") ogDescription ??= content;
+		if (property === "og:type") ogType ??= content;
+		if (twitter === "twitter:title") twitterTitle ??= content;
+		if (twitter === "twitter:description") twitterDescription ??= content;
 
-function collectTwitter(metaElements: readonly Element[], baseUrl: string, mediaEnabled: boolean): TwitterFacts {
-	const facts: TwitterFacts = { imageCandidates: [] };
-	for (const meta of metaElements) {
-		const name = (meta.getAttribute("name") ?? meta.getAttribute("property"))?.trim().toLowerCase();
-		const content = normalizeText(meta.getAttribute("content"));
-		if (name === undefined || content === undefined) continue;
-		if (name === "twitter:title" && facts.title === undefined) facts.title = content;
-		else if (name === "twitter:description" && facts.description === undefined) facts.description = content;
-		else if (mediaEnabled && (name === "twitter:image" || name === "twitter:image:src")) {
-			const candidate = imageCandidate("primary", "twitter", content, baseUrl);
-			if (candidate !== undefined) facts.imageCandidates.push(candidate);
+		if (!mediaEnabled) continue;
+		if (twitter === "twitter:image" || twitter === "twitter:image:src") {
+			const image = imageCandidate("primary", "twitter", content, baseUrl);
+			if (image) twitterImages.push(image);
 		}
+		if (property === "og:image" || property === "og:image:url") {
+			currentImage = imageCandidate("primary", "open_graph", content, baseUrl);
+			if (currentImage) ogImages.push(currentImage);
+			continue;
+		}
+		if (!currentImage) continue;
+		if (property === "og:image:secure_url") {
+			const secureUrl = httpUrlWithoutFragment(content, baseUrl);
+			if (secureUrl) currentImage.secureUrl = secureUrl;
+		} else if (property === "og:image:width" || property === "og:image:height") {
+			const dimension = positiveDimension(content);
+			if (dimension) currentImage[property === "og:image:width" ? "width" : "height"] = dimension;
+		} else if (property === "og:image:alt") currentImage.alt = content;
 	}
-	return facts;
+	return { authors, description, ogTitle, ogDescription, ogType, twitterTitle, twitterDescription, ogImages, twitterImages };
 }
 
-function collectJsonLd(jsonLdElements: readonly Element[], baseUrl: string, mediaEnabled: boolean): JsonLdFacts {
+function collectJsonLd(document: Document, baseUrl: string, mediaEnabled: boolean): JsonLdFacts {
 	const facts: JsonLdFacts = {
 		titleRank: -1,
 		descriptionRank: -1,
@@ -182,16 +153,12 @@ function collectJsonLd(jsonLdElements: readonly Element[], baseUrl: string, medi
 	let scriptCount = 0;
 	let objectCount = 0;
 	let nodeCount = 0;
-	for (const script of jsonLdElements) {
+	for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
 		const source = script.textContent?.trim() ?? "";
 		if (source.length === 0) continue;
 		scriptCount += 1;
-		if (scriptCount > JSON_LD_MAX_SCRIPTS) {
-			facts.limited = true;
-			break;
-		}
 		totalChars += source.length;
-		if (totalChars > JSON_LD_MAX_TOTAL_CHARS) {
+		if (scriptCount > JSON_LD_MAX_SCRIPTS || totalChars > JSON_LD_MAX_TOTAL_CHARS) {
 			facts.limited = true;
 			break;
 		}
@@ -207,8 +174,7 @@ function collectJsonLd(jsonLdElements: readonly Element[], baseUrl: string, medi
 			nodeCount += 1;
 			if (nodeCount > JSON_LD_MAX_NODES) {
 				facts.limited = true;
-				pending.length = 0;
-				break;
+				return facts;
 			}
 			if (item.depth > JSON_LD_MAX_DEPTH) {
 				facts.limited = true;
@@ -228,8 +194,7 @@ function collectJsonLd(jsonLdElements: readonly Element[], baseUrl: string, medi
 			objectCount += 1;
 			if (objectCount > JSON_LD_MAX_OBJECTS) {
 				facts.limited = true;
-				pending.length = 0;
-				break;
+				return facts;
 			}
 			extractJsonLdRecord(item.value, baseUrl, facts, item.pageEntity, mediaEnabled);
 			for (const [key, child] of Object.entries(item.value)) {
@@ -247,9 +212,7 @@ function collectJsonLd(jsonLdElements: readonly Element[], baseUrl: string, medi
 				}
 			}
 		}
-		if (objectCount > JSON_LD_MAX_OBJECTS) break;
 	}
-	facts.authors = uniqueStrings(facts.authors);
 	return facts;
 }
 
@@ -262,19 +225,19 @@ function extractJsonLdRecord(
 ): void {
 	const types = stringValues(record["@type"]).map(normalizeSchemaType);
 	const kind = pageKindFromJsonLdTypes(types);
-	const rank = pageKindScore(kind);
-	if (pageEntity && kind !== undefined && rank > pageKindScore(facts.pageKind)) facts.pageKind = kind;
-	const title = firstString(record.headline) ?? firstString(record.name);
-	if (pageEntity && title !== undefined && isPageEntity(types) && rank > facts.titleRank) {
-		facts.title = title;
-		facts.titleRank = rank;
-	}
-	const description = firstString(record.description);
-	if (pageEntity && description !== undefined && isPageEntity(types) && rank > facts.descriptionRank) {
-		facts.description = description;
-		facts.descriptionRank = rank;
-	}
-	if (pageEntity && isPageEntity(types)) {
+	if (pageEntity && (kind || types.includes("webpage"))) {
+		const rank = pageKindScore(kind);
+		if (kind && rank > pageKindScore(facts.pageKind)) facts.pageKind = kind;
+		const title = firstString(record.headline) ?? firstString(record.name);
+		if (title && rank > facts.titleRank) {
+			facts.title = title;
+			facts.titleRank = rank;
+		}
+		const description = firstString(record.description);
+		if (description && rank > facts.descriptionRank) {
+			facts.description = description;
+			facts.descriptionRank = rank;
+		}
 		for (const author of authorNames(record.author)) facts.authors.push(author);
 		const publishedAt = firstString(record.datePublished) ?? firstString(record.uploadDate);
 		if (facts.publishedAt === undefined && publishedAt !== undefined) facts.publishedAt = publishedAt;
@@ -319,47 +282,19 @@ function collectJsonLdImages(value: unknown, role: ImageCandidate["role"], baseU
 function collectDomImages(document: Document, baseUrl: string, primaryHeading: Element | undefined): ImageCandidate[] {
 	const isAvatar = createAvatarClassifier(baseUrl);
 	const candidates: ImageCandidate[] = [];
-	const mediaElements = [...document.querySelectorAll("img, video[poster], picture source")];
-	const images = mediaElements.filter((element) =>
-		element.localName === "img" && (element.hasAttribute("src") || element.hasAttribute("srcset"))
-	);
-	const videos = mediaElements.filter((element) => element.localName === "video");
-	const sources = mediaElements.filter((element) => element.localName === "source");
-	for (const image of images) {
-		const candidate = imageCandidate("source", "dom", image.getAttribute("src"), baseUrl);
-		if (candidate !== undefined) {
-			copyImageAttributes(image, candidate, primaryHeading, isAvatar);
+	// 同分时保持 img、视频封面、picture source 的顺序。
+	const media = document.querySelectorAll("img[src], img[srcset], video[poster], picture source");
+	const { img = [], video = [], source = [] } = Object.groupBy(media, node => node.localName);
+	for (const node of [...img, ...video, ...source]) {
+		const fallback = node.localName === "source" ? node.closest("picture")?.querySelector("img") : undefined;
+		const role = node.localName === "video" ? "poster" : "source";
+		for (const item of imageSources(node)) {
+			const candidate = imageCandidate(role, "dom", item.url, baseUrl);
+			if (!candidate) continue;
+			if (fallback) copyImageAttributes(fallback, candidate, primaryHeading, isAvatar);
+			copyImageAttributes(node, candidate, primaryHeading, isAvatar);
+			if (item.width !== undefined) candidate.width = item.width;
 			candidates.push(candidate);
-		}
-		for (const item of parseImageSrcset(image.getAttribute("srcset"))) {
-			const srcsetCandidate = imageCandidate("source", "dom", item.url, baseUrl);
-			if (srcsetCandidate === undefined) continue;
-			copyImageAttributes(image, srcsetCandidate, primaryHeading, isAvatar);
-			if (item.width !== undefined) srcsetCandidate.width = item.width;
-			candidates.push(srcsetCandidate);
-		}
-	}
-	for (const video of videos) {
-		const poster = imageCandidate("poster", "dom", video.getAttribute("poster"), baseUrl);
-		if (poster !== undefined) {
-			copyImageAttributes(video, poster, primaryHeading, isAvatar);
-			candidates.push(poster);
-		}
-	}
-	for (const source of sources.filter((element) => element.closest("picture") !== null)) {
-		const fallback = source.closest("picture")?.querySelector("img") ?? undefined;
-		const items: Array<{ url: string; width?: number }> = [
-			...stringValues(source.getAttribute("src")).map((url) => ({ url })),
-			...parseImageSrcset(source.getAttribute("srcset")),
-		];
-		for (const item of items) {
-			const candidate = imageCandidate("source", "dom", item.url, baseUrl);
-			if (candidate !== undefined) {
-				if (fallback !== undefined) copyImageAttributes(fallback, candidate, primaryHeading, isAvatar);
-				copyImageAttributes(source, candidate, primaryHeading, isAvatar);
-				if (item.width !== undefined) candidate.width = item.width;
-				candidates.push(candidate);
-			}
 		}
 	}
 	return candidates;
@@ -380,12 +315,8 @@ function selectPageKind(
 	if (domPresence.article) return "article";
 	if (domPresence.video) return "video";
 	if (domPresence.audio) return "audio";
-	if (isImageDominantDocument(domPresence, visibleBody)) return "image";
+	if (domPresence.image && visibleBody.textLength < 160) return "image";
 	return "generic";
-}
-
-function isImageDominantDocument(domPresence: DomPresence, visibleBody: VisibleBodyFacts): boolean {
-	return domPresence.image && visibleBody.textLength < 160;
 }
 
 function pageKindFromMime(mime: string): PageKind | undefined {
@@ -438,28 +369,13 @@ function normalizeSchemaType(value: string): string {
 	return normalized.split(/[/:#]/u).filter((part) => part.length > 0).at(-1) ?? normalized;
 }
 
-function isPageEntity(types: string[]): boolean {
-	return types.some((value) =>
-		ARTICLE_TYPES.has(value)
-		|| value === "videoobject"
-		|| value === "audioobject"
-		|| value === "imageobject"
-		|| value === "webpage"
-	);
-}
-
-function resolveDocumentBase(standardElements: readonly Element[], finalUrl: string): string {
-	const declared = standardElements.find((element) => element.localName === "base")?.getAttribute("href");
-	return resolveHttpUrl(declared, finalUrl) ?? finalUrl;
-}
-
 function imageCandidate(
 	role: ImageCandidate["role"],
 	source: ImageCandidate["source"],
 	value: string | null,
 	baseUrl: string,
 ): ImageCandidate | undefined {
-	const url = resolveHttpUrl(value, baseUrl);
+	const url = httpUrlWithoutFragment(normalizeText(value), baseUrl);
 	return url === undefined ? undefined : { role, source, url };
 }
 
@@ -499,16 +415,6 @@ function copyImageAttributes(
 		|| /(?:^|[^a-z])(logo|icon|sprite|emoji|badge|decorative|decoration)(?:[^a-z]|$)/iu.test(hints);
 }
 
-function assignWidth(candidate: ImageCandidate, value: string): void {
-	const width = positiveDimension(value);
-	if (width !== undefined) candidate.width = width;
-}
-
-function assignHeight(candidate: ImageCandidate, value: string): void {
-	const height = positiveDimension(value);
-	if (height !== undefined) candidate.height = height;
-}
-
 function elementDistance(left: Element, right: Element): number {
 	const leftAncestors = new Map<Node, number>();
 	let current: Node | null = left;
@@ -527,49 +433,6 @@ function elementDistance(left: Element, right: Element): number {
 		distance += 1;
 	}
 	return Number.MAX_SAFE_INTEGER;
-}
-
-function resolveHttpUrl(value: string | null | undefined, baseUrl: string): string | undefined {
-	const normalized = normalizeText(value);
-	if (normalized === undefined) return undefined;
-	try {
-		const url = new URL(normalized, baseUrl);
-		if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-		url.hash = "";
-		return url.toString();
-	} catch {
-		return undefined;
-	}
-}
-
-function metaContent(metaElements: readonly Element[], attribute: "name" | "property", key: string): string | undefined {
-	return metaContents(metaElements, attribute, key)[0];
-}
-
-function metaContents(metaElements: readonly Element[], attribute: "name" | "property", key: string): string[] {
-	const expected = key.toLowerCase();
-	const values: string[] = [];
-	for (const meta of metaElements) {
-		if (meta.getAttribute(attribute)?.trim().toLowerCase() !== expected) continue;
-		const content = normalizeText(meta.getAttribute("content"));
-		if (content !== undefined) values.push(content);
-	}
-	return values;
-}
-
-function textOf(node: Element | null): string | undefined {
-	return normalizeText(node?.textContent ?? null);
-}
-
-function normalizeText(value: string | null | undefined): string | undefined {
-	const normalized = value?.normalize("NFKC").replace(/\s+/gu, " ").trim();
-	return normalized === undefined || normalized.length === 0 ? undefined : normalized;
-}
-
-function positiveDimension(value: string | null): number | undefined {
-	if (value === null || !/^\d+(?:\.\d+)?$/u.test(value.trim())) return undefined;
-	const parsed = Number(value);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function dimensionValue(value: unknown): number | undefined {
@@ -628,7 +491,7 @@ function visibleBodyFacts(body: Element): VisibleBodyFacts {
 	let hasMedia = false;
 	let previousWhitespace = true;
 	const pending: Node[] = [...body.childNodes];
-	while (pending.length > 0 && (textLength < 160 || !hasMedia)) {
+	while (textLength < 160) {
 		const node = pending.pop();
 		if (node === undefined) break;
 		if (node.nodeType === 3) {
@@ -670,15 +533,4 @@ function collectDomPresence(document: Document): DomPresence {
 		else if (tag === "script") presence.externalScript = true;
 	}
 	return presence;
-}
-
-function isClientRenderedShell(
-	title: string | undefined,
-	description: string | undefined,
-	visibleBody: VisibleBodyFacts,
-	domPresence: DomPresence,
-): boolean {
-	if (title === undefined && description === undefined) return false;
-	if (!domPresence.externalScript) return false;
-	return visibleBody.textLength === 0 && !visibleBody.hasMedia;
 }

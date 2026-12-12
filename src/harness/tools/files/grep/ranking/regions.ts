@@ -5,11 +5,8 @@ import { createTextTokenMatcher } from "../../../../workspace/code-index/source/
 import { compactDisplayLine, firstTermFocus } from "../output/display.ts";
 import {
 	createSemanticCodeRegion,
-	type CandidateSignal,
-	type CodeRegion,
 	type LexicalTextAnchor,
 	type RankedRegion,
-	type RegionEvidence,
 	type SemanticMainRegion,
 } from "../candidates.ts";
 import type { FileToolLimits } from "../../limits.ts";
@@ -60,7 +57,7 @@ function anchoredUnitCandidates(
 	const result: LocalEntry[] = [];
 	const unitsById = new Map(units.map((unit) => [unit.id, unit]));
 	const matchTerms = createTextTokenMatcher(queryTerms);
-	for (const item of units) {
+	for (const item of unitsById.values()) {
 		const anchors = anchorsByUnit.get(item.id);
 		if (!anchors) continue;
 		const anchorTerms = new Set(anchors.flatMap(anchor => anchor.matchedTerms));
@@ -71,8 +68,7 @@ function anchoredUnitCandidates(
 		]);
 		const matchedTerms = queryTerms.filter((term) => anchorTerms.has(term) || structureTerms.has(term));
 		if (!passesCoverage(matchedTerms.length, queryTerms.length)) continue;
-		const highCoverage = anchors.some((anchor) => anchor.phrase)
-			|| (queryTerms.length > 1 && matchedTerms.length / queryTerms.length >= 0.6);
+		const highCoverage = queryTerms.length > 1 || anchors.some(anchor => anchor.phrase);
 		const displayLines = anchors
 			.filter((anchor) => !anchor.matchedTerms.every(term => declarationTerms.has(term)))
 			.sort(compareAnchors)
@@ -81,13 +77,15 @@ function anchoredUnitCandidates(
 		const quality = matchedTerms.length * 1_000
 			+ anchors.reduce((score, anchor) => score + anchor.matchedTerms.length * 100 + (anchor.phrase ? 250 : 0), 0)
 			- Math.max(0, item.endLine - item.startLine);
-		result.push(localEntry(
-			item,
-			unitsById,
+		result.push({
 			quality,
-			[highCoverage ? "lexical_high_coverage" : "lexical"],
-			displayLines,
-		));
+			region: createSemanticCodeRegion({
+				...codeRegionMetadata(item, unitsById),
+				symbolRole: "definition",
+				signals: [highCoverage ? "lexical_high_coverage" : "lexical"],
+				displayLines,
+			}),
+		});
 	}
 	return result;
 }
@@ -107,7 +105,7 @@ function lexicalAnchorCandidates(
 	const result: LocalEntry[] = [];
 	for (const anchor of anchors) {
 		if (!passesCoverage(anchor.matchedTerms.length, queryTerms.length) && !anchor.phrase) continue;
-		const highCoverage = anchor.phrase || (queryTerms.length > 1 && anchor.matchedTerms.length / queryTerms.length >= 0.6);
+		const highCoverage = anchor.phrase || queryTerms.length > 1;
 		const id = `${anchor.path}:${anchor.line}:${anchor.byteStart}:${anchor.byteEnd}:lexical`;
 		result.push({
 			quality: anchor.matchedTerms.length * 100 + (anchor.phrase ? 100 : 0),
@@ -127,85 +125,28 @@ function lexicalAnchorCandidates(
 	return result;
 }
 
-function localEntry(
-	item: GrepCodeUnit,
-	units: ReadonlyMap<string, GrepCodeUnit>,
-	quality: number,
-	signals: readonly [CandidateSignal, ...CandidateSignal[]],
-	displayLines: readonly GrepDisplayLine[] = [],
-): LocalEntry {
-	return {
-		quality,
-		region: createSemanticCodeRegion({
-			id: item.id,
-			path: item.path,
-			startLine: item.startLine,
-			endLine: item.endLine,
-			startByte: item.startByte,
-			endByte: item.endByte,
-			kind: item.kind,
-			...codeRegionMetadata(item, units),
-			symbolRole: "definition",
-			signals,
-			displayLines,
-		}),
-	};
-}
-
-function mergeEntries(
-	regions: Map<string, SemanticMainRegion>,
-	entries: readonly LocalEntry[],
-): void {
-	const sorted = [...entries].sort((left, right) =>
-		right.quality - left.quality || compareLocalEntriesStable(left, right));
+/** 每个区域至多一组词法证据。若同时命中 LSP 符号，保留其导航并按源码顺序展示证据行。 */
+function mergeEntries(regions: Map<string, SemanticMainRegion>, entries: LocalEntry[]): void {
 	let rank = 0;
 	let previousQuality: number | undefined;
-	for (const entry of sorted) {
-		if (previousQuality === undefined || entry.quality !== previousQuality) rank += 1;
-		addRegion(regions, withEvidence(entry, rank));
-		previousQuality = entry.quality;
+	for (const { quality, region } of entries.sort((a, b) => b.quality - a.quality)) {
+		if (quality !== previousQuality) rank++;
+		previousQuality = quality;
+		const evidence = { source: "text-lexical", rank } as const;
+		const related = regions.get(region.id);
+		// 两个文件可能映射到同一展示路径，重复文本行只保留得分最高的一条。
+		if (related?.evidence) continue;
+		if (!related) {
+			regions.set(region.id, { ...region, evidence });
+			continue;
+		}
+		regions.set(region.id, {
+			...related,
+			signals: [...related.signals, ...region.signals],
+			evidence,
+			displayLines: region.displayLines.toSorted((a, b) => a.line - b.line),
+		});
 	}
-}
-
-function addRegion(
-	regions: Map<string, SemanticMainRegion>,
-	incoming: SemanticMainRegion,
-): void {
-	const existing = regions.get(incoming.id);
-	if (existing === undefined) {
-		regions.set(incoming.id, incoming);
-		return;
-	}
-	const signals = unique<CandidateSignal>([...existing.signals, ...incoming.signals]);
-	const evidence = mergeEvidence(existing.evidence, incoming.evidence);
-	const displayLines = mergeDisplayLines(existing.displayLines, incoming.displayLines);
-	const symbolRole = existing.symbolRole ?? incoming.symbolRole;
-	const authority = strongerAuthority(existing.authority, incoming.authority);
-	regions.set(existing.id, {
-		...existing,
-		...(symbolRole === undefined ? {} : { symbolRole }),
-		...(authority === undefined ? {} : { authority }),
-		signals,
-		...(evidence === undefined ? {} : { evidence }),
-		displayLines,
-	});
-}
-
-function withEvidence(entry: LocalEntry, rank: number): SemanticMainRegion {
-	const evidence = { source: "text-lexical", rank } as const;
-	return { ...entry.region, evidence };
-}
-
-function mergeEvidence(left: RegionEvidence | undefined, right: RegionEvidence | undefined): RegionEvidence | undefined {
-	if (left === undefined) return right;
-	if (right === undefined) return left;
-	return left.rank <= right.rank ? left : right;
-}
-
-function mergeDisplayLines(left: readonly GrepDisplayLine[], right: readonly GrepDisplayLine[]): GrepDisplayLine[] {
-	const result = new Map<number, GrepDisplayLine>();
-	for (const line of [...left, ...right]) if (!result.has(line.line)) result.set(line.line, line);
-	return [...result.values()].sort((leftLine, rightLine) => leftLine.line - rightLine.line);
 }
 
 function passesCoverage(matched: number, total: number): boolean {
@@ -223,28 +164,4 @@ function compareAnchors(left: LexicalTextAnchor, right: LexicalTextAnchor): numb
 	return Number(right.phrase) - Number(left.phrase)
 		|| right.matchedTerms.length - left.matchedTerms.length
 		|| left.line - right.line;
-}
-
-function compareLocalEntriesStable(left: LocalEntry, right: LocalEntry): number {
-	return compareString(left.region.path, right.region.path)
-		|| left.region.startLine - right.region.startLine
-		|| compareString(left.region.id, right.region.id);
-}
-
-function unique<T>(values: readonly [T, ...T[]]): [T, ...T[]] {
-	return [values[0], ...new Set(values.slice(1).filter((value) => value !== values[0]))];
-}
-
-function strongerAuthority(
-	left: CodeRegion["authority"],
-	right: CodeRegion["authority"],
-): CodeRegion["authority"] {
-	const priority = { called: 0, referenced: 1, defined: 2 } as const;
-	if (left === undefined) return right;
-	if (right === undefined) return left;
-	return priority[left] <= priority[right] ? left : right;
-}
-
-function compareString(left: string, right: string): number {
-	return left < right ? -1 : left > right ? 1 : 0;
 }

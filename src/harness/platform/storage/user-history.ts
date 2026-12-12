@@ -1,9 +1,10 @@
-import { isRecord } from "../record.ts";
-import { appendFile, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { isRecord } from "../record.ts";
 import { userHistoryPath } from "./paths.ts";
 
-const USER_HISTORY_LIMIT = 100;
+export const USER_HISTORY_LIMIT = 100;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const COMPACT_TARGET_BYTES = 6 * 1024 * 1024;
 const READ_BLOCK_BYTES = 64 * 1024;
@@ -11,17 +12,14 @@ const LOCK_RETRY_MS = 10;
 const LOCK_TIMEOUT_MS = 5_000;
 const STALE_LOCK_MS = 30_000;
 
-interface UserHistoryRecord {
-	timestamp: string;
+interface UserHistoryAppend {
 	cwd: string;
 	session: string;
 	text: string;
 }
 
-interface UserHistoryAppend {
-	cwd: string;
-	session: string;
-	text: string;
+interface UserHistoryRecord extends UserHistoryAppend {
+	timestamp: string;
 }
 
 /** 单文件 JSONL 历史；追加和压缩在进程内串行，并用短期目录锁协调多个 Pi 进程。 */
@@ -30,7 +28,18 @@ export class UserHistoryStore {
 	private writeTail: Promise<void> = Promise.resolve();
 
 	async load(cwd: string): Promise<UserHistoryRecord[]> {
-		return readRecentRecords(this.filePath, normalizeHistoryCwd(cwd));
+		const directory = path.resolve(cwd);
+		const recent = new Map<string, UserHistoryRecord>();
+		try {
+			for await (const record of historyFromEnd(this.filePath)) {
+				if (path.resolve(record.cwd) !== directory || recent.has(record.text)) continue;
+				recent.set(record.text, record);
+				if (recent.size === USER_HISTORY_LIMIT) break;
+			}
+		} catch (error) {
+			if (!isNodeError(error, "ENOENT")) throw error;
+		}
+		return [...recent.values()].reverse();
 	}
 
 	append(entry: UserHistoryAppend): Promise<void> {
@@ -38,7 +47,7 @@ export class UserHistoryStore {
 		if (text.length === 0 || Buffer.byteLength(text) >= COMPACT_TARGET_BYTES) return Promise.resolve();
 		const record: UserHistoryRecord = {
 			timestamp: new Date().toISOString(),
-			cwd: normalizeHistoryCwd(entry.cwd),
+			cwd: path.resolve(entry.cwd),
 			session: entry.session,
 			text,
 		};
@@ -50,8 +59,8 @@ export class UserHistoryStore {
 		return operation;
 	}
 
-	async flush(): Promise<void> {
-		await this.writeTail;
+	flush() {
+		return this.writeTail;
 	}
 
 	private async appendRecord(line: string): Promise<void> {
@@ -76,25 +85,20 @@ export function buildInitialHistory(
 	sessionMessages: readonly SessionHistoryMessage[],
 	sessionId: string,
 ): string[] {
-	const indexed = records.map((record, index) => ({
-		timestamp: Date.parse(record.timestamp),
-		text: record.text,
-		index,
-	}));
-	const currentSessionTimes = records
-		.filter((record) => record.session === sessionId)
-		.map((record) => Date.parse(record.timestamp));
-	const earliestRecorded = currentSessionTimes.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...currentSessionTimes);
-	let index = indexed.length;
+	let earliestRecorded = Infinity;
+	const history = records.map(record => {
+		const timestamp = Date.parse(record.timestamp);
+		if (record.session === sessionId) earliestRecorded = Math.min(earliestRecorded, timestamp);
+		return { timestamp, text: record.text };
+	});
 	for (const message of sessionMessages) {
+		if (message.timestamp >= earliestRecorded) continue;
 		const text = normalizeHistoryText(message.text);
-		if (text.length === 0 || message.timestamp >= earliestRecorded) continue;
-		indexed.push({ timestamp: message.timestamp, text, index });
-		index += 1;
+		if (text) history.push({ timestamp: message.timestamp, text });
 	}
-	indexed.sort((left, right) => left.timestamp - right.timestamp || left.index - right.index);
+	history.sort((a, b) => a.timestamp - b.timestamp);
 	const texts = new Set<string>();
-	for (const { text } of indexed) {
+	for (const { text } of history) {
 		texts.delete(text);
 		texts.add(text);
 	}
@@ -106,109 +110,38 @@ export function normalizeHistoryText(text: string): string {
 	return trimmed.startsWith("/") ? "" : trimmed;
 }
 
-export function normalizeHistoryCwd(cwd: string): string {
-	return path.resolve(cwd);
-}
-
-async function readRecentRecords(filePath: string, cwd: string): Promise<UserHistoryRecord[]> {
-	let handle;
-	try {
-		handle = await open(filePath, "r");
-	} catch (error) {
-		if (isNodeError(error, "ENOENT")) return [];
-		throw error;
-	}
-	try {
-		const metadata = await handle.stat();
-		let position = metadata.size;
-		// 逆向积累跨块片段，只在完整且有界时合并，避免反复复制超长行。
-		let suffixFragments: Buffer[] = [];
-		let suffixBytes = 0;
-		let suffixOversized = false;
-		const newestFirst: UserHistoryRecord[] = [];
-		while (position > 0 && newestFirst.length < USER_HISTORY_LIMIT) {
-			const length = Math.min(READ_BLOCK_BYTES, position);
-			const start = position - length;
-			const chunk = Buffer.allocUnsafe(length);
-			let bytesRead = 0;
-			while (bytesRead < length) {
-				const result = await handle.read(chunk, bytesRead, length - bytesRead, start + bytesRead);
-				if (result.bytesRead === 0) break;
-				bytesRead += result.bytesRead;
-			}
-			const completeChunk = bytesRead === length ? chunk : chunk.subarray(0, bytesRead);
-			let lineEnd = completeChunk.length;
-			for (let cursor = completeChunk.length - 1; cursor >= 0 && newestFirst.length < USER_HISTORY_LIMIT; cursor -= 1) {
-				if (completeChunk[cursor] !== 0x0a) continue;
-				readMatchingFragments(
-					completeChunk.subarray(cursor + 1, lineEnd),
-					suffixFragments,
-					suffixBytes,
-					suffixOversized,
-					cwd,
-					newestFirst,
-				);
-				suffixFragments = [];
-				suffixBytes = 0;
-				suffixOversized = false;
-				lineEnd = cursor;
-			}
-			const prefix = completeChunk.subarray(0, lineEnd);
-			if (prefix.length > 0 && !suffixOversized) {
-				if (suffixBytes + prefix.length + 1 > COMPACT_TARGET_BYTES) {
-					suffixFragments = [];
-					suffixBytes = 0;
-					suffixOversized = true;
-				} else {
-					suffixFragments.push(Buffer.from(prefix));
-					suffixBytes += prefix.length;
-				}
-			}
-			position = start;
+/** 读取与压缩都从最新记录开始。跨块行按字节拼接，过长的行直接跳到上一个换行符。 */
+async function* historyFromEnd(filePath: string) {
+	await using file = await open(filePath, "r");
+	let position = (await file.stat()).size;
+	let fragments: Buffer[] = [];
+	let bytes = 0;
+	while (position > 0) {
+		const length = Math.min(READ_BLOCK_BYTES, position);
+		position -= length;
+		const block = Buffer.allocUnsafe(length);
+		let end = 0;
+		while (end < length) {
+			const { bytesRead } = await file.read(block, end, length - end, position + end);
+			if (!bytesRead) break;
+			end += bytesRead;
 		}
-		if (position === 0 && newestFirst.length < USER_HISTORY_LIMIT) {
-			readMatchingFragments(
-				Buffer.alloc(0),
-				suffixFragments,
-				suffixBytes,
-				suffixOversized,
-				cwd,
-				newestFirst,
-			);
+		while (end > 0) {
+			const newline = block.lastIndexOf(0x0a, end - 1);
+			const part = block.subarray(newline + 1, end);
+			bytes += part.length;
+			if (bytes < COMPACT_TARGET_BYTES) fragments.push(part);
+			if (newline === -1 && position > 0) break;
+
+			if (bytes > 0 && bytes < COMPACT_TARGET_BYTES) {
+				const line = fragments.length === 1 ? part : Buffer.concat(fragments.reverse(), bytes);
+				const record = parseHistoryRecord(line.toString("utf8"));
+				if (record) yield record;
+			}
+			fragments = [];
+			bytes = 0;
+			end = newline;
 		}
-		return newestFirst.reverse();
-	} finally {
-		await handle.close();
-	}
-}
-
-function readMatchingFragments(
-	head: Buffer,
-	suffixFragments: readonly Buffer[],
-	suffixBytes: number,
-	oversized: boolean,
-	cwd: string,
-	records: UserHistoryRecord[],
-): void {
-	const lineBytes = head.length + suffixBytes;
-	if (oversized || lineBytes === 0 || lineBytes + 1 > COMPACT_TARGET_BYTES) return;
-	if (suffixFragments.length === 0) {
-		readMatchingLine(head, cwd, records);
-		return;
-	}
-	const line = Buffer.allocUnsafe(lineBytes);
-	let offset = head.copy(line);
-	for (let index = suffixFragments.length - 1; index >= 0; index -= 1) {
-		const fragment = suffixFragments[index];
-		if (fragment !== undefined) offset += fragment.copy(line, offset);
-	}
-	readMatchingLine(line, cwd, records);
-}
-
-function readMatchingLine(line: Buffer, cwd: string, records: UserHistoryRecord[]): void {
-	const record = parseHistoryRecord(line.toString("utf8"));
-	if (record !== undefined && normalizeHistoryCwd(record.cwd) === cwd && !records.some((entry) => entry.text === record.text)) {
-		records.push(record);
 	}
 }
 
@@ -235,17 +168,11 @@ function parseHistoryRecord(line: string): UserHistoryRecord | undefined {
 }
 
 async function compactHistoryFile(filePath: string): Promise<void> {
-	const content = await readFile(filePath, "utf8");
-	const lines = content.split("\n");
 	const retainedNewestFirst: string[] = [];
 	const pathTexts = new Map<string, Set<string>>();
 	let retainedBytes = 0;
-	for (let index = lines.length - 1; index >= 0; index -= 1) {
-		const line = lines[index];
-		if (line === undefined || line.length === 0 || Buffer.byteLength(line) + 1 > COMPACT_TARGET_BYTES) continue;
-		const record = parseHistoryRecord(line);
-		if (record === undefined) continue;
-		const cwd = normalizeHistoryCwd(record.cwd);
+	for await (const record of historyFromEnd(filePath)) {
+		const cwd = path.resolve(record.cwd);
 		const texts = pathTexts.get(cwd) ?? new Set<string>();
 		if (texts.size >= USER_HISTORY_LIMIT || texts.has(record.text)) continue;
 		const normalizedLine = JSON.stringify({ ...record, cwd });
@@ -297,10 +224,6 @@ async function removeStaleLock(lockPath: string): Promise<boolean> {
 		if (isNodeError(error, "ENOENT")) return true;
 		throw error;
 	}
-}
-
-function delay(milliseconds: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 function isNodeError(error: unknown, code: string): error is NodeJS.ErrnoException {

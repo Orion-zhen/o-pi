@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type BigIntStats, type Dirent } from "node:fs";
 import {
 	lstat,
 	mkdir,
@@ -52,7 +52,7 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 	async readdir(pathname: string, options: NativeOperationOptions = {}): Promise<readonly NativeDirectoryEntry[]> {
 		return runNative("readdir", pathname, options.signal, async () => {
 			const entries = await readdir(pathname, { withFileTypes: true });
-			return entries.map((entry) => ({ name: entry.name, kind: kindFromDirent(entry) }));
+			return entries.map((entry) => ({ name: entry.name, kind: pathKind(entry) }));
 		});
 	}
 
@@ -68,27 +68,31 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 		const document = embeddedDocument(pathname);
 		if (document === null) throw new NativeFileSystemError("is-directory", "open", pathname);
 		if (document !== undefined) return openEmbeddedDocument(pathname, document, await this.lstat(pathname, options));
-		return runNative("open", pathname, options.signal, async () => {
+		return runNative<NativeOpenFile>("open", pathname, options.signal, async () => {
 			const before = await lstat(pathname, { bigint: true });
 			const beforeMetadata = metadataFromStats(before);
 			if (beforeMetadata.kind === "symlink") throw new NativeFileSystemError("changed", "open", pathname);
-			let handle: FileHandle | undefined;
+			// Windows 无通用 O_NOFOLLOW，在读取前核对打开前后路径和句柄的身份。
+			const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+			const handle = await open(pathname, flags);
 			try {
-				// Windows has no portable O_NOFOLLOW; the lstat/fstat identity sandwich rejects swaps before any read.
-				const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-				handle = await open(pathname, flags);
-				const openedMetadata = metadataFromStats(await handle.stat({ bigint: true }));
-				const afterMetadata = metadataFromStats(await lstat(pathname, { bigint: true }));
-				if (!sameIdentity(beforeMetadata, openedMetadata) || !sameIdentity(openedMetadata, afterMetadata)) {
+				const metadata = metadataFromStats(await handle.stat({ bigint: true }));
+				const after = metadataFromStats(await lstat(pathname, { bigint: true }));
+				if (!sameIdentity(beforeMetadata, metadata) || !sameIdentity(metadata, after)) {
 					throw new NativeFileSystemError("changed", "open", pathname);
 				}
-				// 资源所有权转移前检查取消；转移后由调用方负责关闭，避免 runNative 丢失已打开 handle。
 				throwIfAborted(options.signal, "open", pathname);
-				const result = new NodeNativeOpenFile(handle, pathname, openedMetadata);
-				handle = undefined;
-				return result;
-			} finally {
-				if (handle !== undefined) await closeIgnoringError(handle);
+				return {
+					metadata,
+					read: (buffer, offset, length, position, { signal } = {}) => runNative("read", pathname, signal, async () => {
+						const { bytesRead } = await handle.read(buffer, offset, length, position);
+						return bytesRead;
+					}),
+					close: () => handle.close(),
+				};
+			} catch (error) {
+				await handle.close().catch(() => {});
+				throw error;
 			}
 		}, false);
 	}
@@ -110,15 +114,14 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 				}
 				throwIfAborted(options.signal, "atomic-replace", pathname);
 				const commitResult = await options.beforeCommit();
-				throwIfAborted(options.signal, "atomic-replace", pathname);
-				await renameWithWindowsRetry(temporary.path, pathname, options.signal);
+				await retryWindowsIo(() => {
+					throwIfAborted(options.signal, "rename", pathname);
+					return rename(temporary.path, pathname);
+				}, options.signal);
 				return commitResult;
 			} catch (error) {
-				try {
-					await unlinkTemporaryWithWindowsRetry(temporary.path);
-				} catch {
-					// The write, validation, cancellation, or rename failure is authoritative.
-				}
+				// 清理不随写入取消，也不覆盖原始失败。
+				await retryWindowsIo(() => unlink(temporary.path)).catch(() => {});
 				throw error;
 			}
 		}, false);
@@ -144,31 +147,6 @@ function openEmbeddedDocument(pathname: string, blob: Blob, metadata: NativeMeta
 	};
 }
 
-class NodeNativeOpenFile implements NativeOpenFile {
-	constructor(
-		private readonly handle: FileHandle,
-		private readonly path: string,
-		readonly metadata: NativeMetadata,
-	) {}
-
-	async read(
-		buffer: Uint8Array,
-		offset: number,
-		length: number,
-		position: number,
-		options: NativeOperationOptions = {},
-	): Promise<number> {
-		return runNative("read", this.path, options.signal, async () => {
-			const result = await this.handle.read(buffer, offset, length, position);
-			return result.bytesRead;
-		});
-	}
-
-	close(): Promise<void> {
-		return this.handle.close();
-	}
-}
-
 async function createTemporaryFile(destination: string, mode: number | undefined): Promise<{ readonly path: string; readonly handle: FileHandle }> {
 	const temporaryPath = path.join(path.dirname(destination), `.pi-${randomUUID()}.tmp`);
 	const handle = await open(
@@ -179,39 +157,16 @@ async function createTemporaryFile(destination: string, mode: number | undefined
 	return { path: temporaryPath, handle };
 }
 
-async function renameWithWindowsRetry(source: string, destination: string, signal: AbortSignal | undefined): Promise<void> {
-	// Windows scanners can briefly hold a closed temp or destination; retry without unlinking the destination.
-	const attempts = process.platform === "win32" ? WINDOWS_IO_ATTEMPTS : 1;
-	for (let attempt = 0; attempt < attempts; attempt += 1) {
-		throwIfAborted(signal, "rename", destination);
+/** Windows 扫描程序可能短暂占用临时文件或目标文件，只重试共享冲突。 */
+async function retryWindowsIo(run: () => Promise<void>, signal?: AbortSignal): Promise<void> {
+	if (process.platform !== "win32") return run();
+	for (let attempt = 1; ; attempt++) {
 		try {
-			await rename(source, destination);
-			return;
+			return await run();
 		} catch (error) {
-			if (attempt + 1 === attempts || !WINDOWS_TRANSIENT_CODES.has(nodeErrorCode(error) ?? "")) throw error;
-			await delay(10 * 2 ** attempt, undefined, { signal });
+			if (attempt === WINDOWS_IO_ATTEMPTS || !WINDOWS_TRANSIENT_CODES.has(nodeErrorCode(error) ?? "")) throw error;
+			await delay(10 * 2 ** (attempt - 1), undefined, { signal });
 		}
-	}
-}
-
-async function unlinkTemporaryWithWindowsRetry(pathname: string): Promise<void> {
-	const attempts = process.platform === "win32" ? WINDOWS_IO_ATTEMPTS : 1;
-	for (let attempt = 0; attempt < attempts; attempt += 1) {
-		try {
-			await unlink(pathname);
-			return;
-		} catch (error) {
-			if (attempt + 1 === attempts || !WINDOWS_TRANSIENT_CODES.has(nodeErrorCode(error) ?? "")) throw error;
-			await delay(10 * 2 ** attempt);
-		}
-	}
-}
-
-async function closeIgnoringError(handle: FileHandle): Promise<void> {
-	try {
-		await handle.close();
-	} catch {
-		// The open/identity failure is authoritative.
 	}
 }
 
@@ -236,21 +191,11 @@ function nodeErrorCode(error: unknown): string | undefined {
 	return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
 }
 
-function metadataFromStats(info: {
-	isFile(): boolean;
-	isDirectory(): boolean;
-	isSymbolicLink(): boolean;
-	dev: bigint;
-	ino: bigint;
-	mode: bigint;
-	size: bigint;
-	mtimeMs: bigint;
-	ctimeMs: bigint;
-}, pathname?: string): NativeMetadata {
+function metadataFromStats(info: BigIntStats, pathname?: string): NativeMetadata {
 	// Bun 内嵌条目的 dev 和 ino 均为 0，按路径区分搜索快照。
 	const identity = pathname !== undefined && embeddedDocument(pathname) !== undefined ? pathname : `${info.dev}:${info.ino}`;
 	return {
-		kind: info.isSymbolicLink() ? "symlink" : info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
+		kind: pathKind(info),
 		sizeBytes: Number(info.size),
 		identity,
 		mode: Number(info.mode & 0o7777n),
@@ -262,7 +207,7 @@ function sameIdentity(left: NativeMetadata, right: NativeMetadata): boolean {
 	return left.kind === right.kind && left.identity === right.identity;
 }
 
-function kindFromDirent(entry: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }): NativePathKind {
+function pathKind(entry: BigIntStats | Dirent): NativePathKind {
 	if (entry.isSymbolicLink()) return "symlink";
 	if (entry.isDirectory()) return "directory";
 	if (entry.isFile()) return "file";

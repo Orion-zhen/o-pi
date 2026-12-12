@@ -1,124 +1,45 @@
-import { execSync, spawnSync } from "child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../../platform/process/shell-config.ts";
 
-const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const ENV_VAR_NAME_PREFIX_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
-
-type TemplatePart = { type: "literal"; value: string } | { type: "env"; name: string };
-
-type ConfigValueReference = { type: "command"; command: string } | { type: "template"; parts: TemplatePart[] };
-
-function appendLiteral(parts: TemplatePart[], value: string): void {
-	if (!value) return;
-	const previousPart = parts[parts.length - 1];
-	if (previousPart?.type === "literal") {
-		previousPart.value += value;
-		return;
-	}
-	parts.push({ type: "literal", value });
-}
-
-function parseConfigValueTemplate(config: string): TemplatePart[] {
-	const parts: TemplatePart[] = [];
-	let index = 0;
-
-	while (index < config.length) {
-		const dollarIndex = config.indexOf("$", index);
-		if (dollarIndex < 0) {
-			appendLiteral(parts, config.slice(index));
-			break;
-		}
-
-		appendLiteral(parts, config.slice(index, dollarIndex));
-		const nextChar = config[dollarIndex + 1];
-
-		if (nextChar === "$" || nextChar === "!") {
-			appendLiteral(parts, nextChar);
-			index = dollarIndex + 2;
-			continue;
-		}
-
-		if (nextChar === "{") {
-			const endIndex = config.indexOf("}", dollarIndex + 2);
-			if (endIndex < 0) {
-				appendLiteral(parts, "$");
-				index = dollarIndex + 1;
-				continue;
-			}
-
-			const name = config.slice(dollarIndex + 2, endIndex);
-			if (ENV_VAR_NAME_RE.test(name)) {
-				parts.push({ type: "env", name });
-			} else {
-				appendLiteral(parts, config.slice(dollarIndex, endIndex + 1));
-			}
-			index = endIndex + 1;
-			continue;
-		}
-
-		const match = config.slice(dollarIndex + 1).match(ENV_VAR_NAME_PREFIX_RE);
-		if (match) {
-			parts.push({ type: "env", name: match[0] });
-			index = dollarIndex + 1 + match[0].length;
-			continue;
-		}
-
-		appendLiteral(parts, "$");
-		index = dollarIndex + 1;
-	}
-
-	return parts;
-}
-
-function parseConfigValueReference(config: string): ConfigValueReference {
-	if (config.startsWith("!")) {
-		return { type: "command", command: config.slice(1) };
-	}
-
-	return { type: "template", parts: parseConfigValueTemplate(config) };
+/** $$ 和 $! 转义单字符，无效的 ${...} 整段保留，不展开其中的变量。 */
+function expandTemplate(config: string, lookup: (name: string) => string): string {
+	return config.replace(/\$(\$|!|\{[^}]*\}|[A-Za-z_]\w*)/gu, (source: string, token: string) => {
+		if (token === "$" || token === "!") return token;
+		if (!token.startsWith("{")) return lookup(token);
+		const name = token.slice(1, -1);
+		return /^[A-Za-z_]\w*$/u.test(name) ? lookup(name) : source;
+	});
 }
 
 export function getConfigValueEnvVarNames(config: string): string[] {
-	const reference = parseConfigValueReference(config);
-	if (reference.type === "command") return [];
+	if (config.startsWith("!")) return [];
 	const names = new Set<string>();
-	for (const part of reference.parts) {
-		if (part.type === "env") names.add(part.name);
-	}
+	expandTemplate(config, name => {
+		names.add(name);
+		return "";
+	});
 	return [...names];
 }
 
-function executeWithConfiguredShell(command: string): { executed: boolean; value: string | undefined } {
+function executeCommandUncached(command: string): string | undefined {
+	if (process.platform !== "win32") return executeWithDefaultShell(command);
 	try {
-		const { shell, args, commandTransport } = getShellConfig();
-		const transport = commandTransport ?? "argv";
-		const commandFromStdin = transport === "stdin";
-		const result = spawnSync(shell, transport === "argv" ? [...args, command] : args, {
+		const { shell, args, commandTransport = "argv" } = getShellConfig();
+		const stdin = commandTransport === "stdin";
+		const result = spawnSync(shell, commandTransport === "argv" ? [...args, command] : args, {
 			encoding: "utf-8",
-			env: transport === "env" ? { ...process.env, [SHELL_COMMAND_ENV_VAR]: command } : undefined,
-			input: commandFromStdin ? command : undefined,
+			env: commandTransport === "env" ? { ...process.env, [SHELL_COMMAND_ENV_VAR]: command } : undefined,
+			input: stdin ? command : undefined,
 			timeout: 10000,
-			stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "ignore"],
-			shell: false,
+			stdio: [stdin ? "pipe" : "ignore", "pipe", "ignore"],
 			windowsHide: true,
 		});
-
-		if (result.error) {
-			const error = result.error as NodeJS.ErrnoException;
-			if (error.code === "ENOENT") {
-				return { executed: false, value: undefined };
-			}
-			return { executed: true, value: undefined };
-		}
-
-		if (result.status !== 0) {
-			return { executed: true, value: undefined };
-		}
-
-		const value = (result.stdout ?? "").trim();
-		return { executed: true, value: value || undefined };
+		// 只有找不到配置的 shell 才回退，命令执行失败不能重跑。
+		if (result.error && "code" in result.error && result.error.code === "ENOENT") return executeWithDefaultShell(command);
+		if (result.error || result.status !== 0) return undefined;
+		return result.stdout.trim() || undefined;
 	} catch {
-		return { executed: false, value: undefined };
+		return executeWithDefaultShell(command);
 	}
 }
 
@@ -135,32 +56,18 @@ function executeWithDefaultShell(command: string): string | undefined {
 	}
 }
 
-function executeCommandUncached(command: string): string | undefined {
-	return process.platform === "win32"
-		? (() => {
-				const configuredResult = executeWithConfiguredShell(command);
-				return configuredResult.executed ? configuredResult.value : executeWithDefaultShell(command);
-			})()
-		: executeWithDefaultShell(command);
-}
-
 function resolveConfigValue(config: string, env?: Record<string, string>): string | { command: string } | { missing: string[] } {
-	const reference = parseConfigValueReference(config);
-	if (reference.type === "command") {
-		return executeCommandUncached(reference.command) ?? { command: reference.command };
+	if (config.startsWith("!")) {
+		const command = config.slice(1);
+		return executeCommandUncached(command) ?? { command };
 	}
 
-	let resolved = "";
 	const missing = new Set<string>();
-	for (const part of reference.parts) {
-		if (part.type === "literal") {
-			resolved += part.value;
-			continue;
-		}
-		const value = env?.[part.name] || process.env[part.name];
-		if (value) resolved += value;
-		else missing.add(part.name);
-	}
+	const resolved = expandTemplate(config, name => {
+		const value = env?.[name] || process.env[name];
+		if (!value) missing.add(name);
+		return value ?? "";
+	});
 	return missing.size ? { missing: [...missing] } : resolved;
 }
 

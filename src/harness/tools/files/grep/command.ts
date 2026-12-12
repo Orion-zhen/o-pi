@@ -56,16 +56,7 @@ export class GrepTool {
 		context: GrepCommandContext,
 		contentCache: GrepContentCacheLease,
 	): Promise<ToolOutcome<GrepSuccess>> {
-		const inventory = await buildScopeInventory({
-			paths: plan.paths,
-			...(plan.glob === undefined ? {} : { glob: plan.glob }),
-		}, {
-			filesystem: context.filesystem,
-			operation: context.operation,
-			maxDepth: context.limits.grep_max_depth,
-			maxEntries: context.limits.grep_max_entries,
-			maxSearchBytes: context.limits.grep_max_search_bytes,
-		});
+		const inventory = await buildScopeInventory(plan, context);
 		if (isFailed(inventory)) return inventory;
 		const documents = new GrepDocuments(inventory, context.filesystem, contentCache,
 			context.limits.grep_ast_max_file_bytes, this.syntax, context.operation.signal);

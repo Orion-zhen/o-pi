@@ -1,19 +1,17 @@
 import { isProbablyReaderable, Readability } from "@mozilla/readability";
 
 import type { HtmlReadabilityOptions } from "./types.ts";
+import type { PageAnalysis } from "./html-page-analyzer.ts";
+import { comparableText, normalizeText } from "./html-values.ts";
 
-export type HtmlTextSource = "readability" | "semantic" | "body";
+type HtmlTextSource = "readability" | "semantic" | "body";
 
-export interface SelectedHtmlContent {
+interface SelectedHtmlContent {
 	source: HtmlTextSource;
 	root: Element;
-	title?: string;
+	title: string | undefined;
 	blockCount: number;
 }
-
-export type HtmlContentSelection =
-	| { preferred: SelectedHtmlContent }
-	| { body: SelectedHtmlContent; bodyPassesQuality: boolean };
 
 interface ContentQuality {
 	textLength: number;
@@ -21,6 +19,7 @@ interface ContentQuality {
 	shortLinkListRatio: number;
 	headingCount: number;
 	paragraphCount: number;
+	blockCount: number;
 	codeCount: number;
 	tableCount: number;
 	mediaCount: number;
@@ -30,17 +29,8 @@ interface ContentQuality {
 	title?: string;
 }
 
-interface Candidate {
-	source: HtmlTextSource;
-	root: Element;
-	quality: ContentQuality;
-	title?: string;
-}
-
-type ScoredRoot = Pick<Candidate, "root" | "quality">;
-
 const SEMANTIC_SELECTOR = 'main, [role="main"], article, [itemprop="articleBody"]';
-const OUTPUT_NOISE_SELECTORS = [
+const OUTPUT_NOISE_SELECTOR = [
 	"header",
 	"nav",
 	"footer",
@@ -76,58 +66,72 @@ const OUTPUT_NOISE_SELECTORS = [
 	'[id*="sidebar"]',
 	'[class*="trending"]',
 	'[id*="trending"]',
-] as const;
-const OUTPUT_NOISE_SELECTOR = OUTPUT_NOISE_SELECTORS.join(", ");
+].join(", ");
 const QUALITY_STRUCTURE_SELECTOR = [
 	"a", "li", "h1", "h2", "h3", "h4", "h5", "h6", "p", "pre", "code", "table",
 	"img", "picture", "video", "audio", "form", "input", "select", "textarea", "button",
 ].join(", ");
 
-/** Generate ordered HTML candidates and select Readability/semantic before exposing body fallback. */
+/** 依次尝试 Readability、语义根和 body。返回空时调用方使用结构化正文或页面元数据。 */
 export function selectHtmlContent(
 	document: Document,
 	options: HtmlReadabilityOptions,
-	primaryTitle?: string,
-	documentTitle?: string,
-): HtmlContentSelection {
-	const semanticRoots = [...document.querySelectorAll(SEMANTIC_SELECTOR)].map((root) => ({ root, quality: analyzeQuality(root, primaryTitle) }));
-	const readability = readabilityCandidate(document, options, primaryTitle, documentTitle, semanticRoots);
-	if (readability !== undefined && passesQuality(readability.quality, "readability")) {
-		return { preferred: finishSelection(readability) };
-	}
-
-	const semantic = bestSemanticCandidate(semanticRoots);
-	if (semantic !== undefined) {
-		return { preferred: finishSelection(semantic) };
-	}
-
-	const quality = analyzeQuality(document.body, primaryTitle);
-	return {
-		body: finishSelection(candidateFromElement("body", document.body, quality)),
-		bodyPassesQuality: passesQuality(quality, "body"),
-	};
-}
-
-function readabilityInputRoot(document: Document, semanticRoots: readonly ScoredRoot[]): Element {
-	let best: { root: Element; score: number } | undefined;
-	for (const { root, quality } of semanticRoots) {
+	{ metadata, textCandidates }: PageAnalysis,
+): SelectedHtmlContent | undefined {
+	const { heading, documentTitle } = metadata;
+	let focused: { root: Element; score: number } | undefined;
+	let semantic: { root: Element; score: number; quality: ContentQuality } | undefined;
+	let maxReadableLength = Infinity;
+	for (const root of document.querySelectorAll(SEMANTIC_SELECTOR)) {
+		const quality = analyzeQuality(root, heading);
 		if (!quality.hasPrimaryTitle) continue;
 		const score = qualityScore(quality);
-		if (best === undefined || score > best.score) best = { root, score };
+		if (!focused || score > focused.score) focused = { root, score };
+		if ((!semantic || score > semantic.score) && passesQuality(quality, "semantic")) {
+			semantic = { root, score, quality };
+		}
+		// 避免长侧栏淹没有独立标题的短媒体正文。
+		if (heading && quality.mediaCount) {
+			maxReadableLength = Math.min(maxReadableLength, Math.max(quality.textLength * 4, quality.textLength + 400));
+		}
 	}
-	if (best !== undefined) return best.root;
 
-	return document.body;
+	const input = syntheticReadabilityDocument(document, focused?.root ?? document.body, documentTitle);
+	const readable = selectReadable(input, options.charThreshold, heading, maxReadableLength);
+	if (readable) return readable;
+	if (semantic) return finishSelection("semantic", semantic.root, semantic.quality, semantic.quality.title);
+	if (textCandidates.length) return;
+
+	const quality = analyzeQuality(document.body, heading);
+	if ((metadata.title || metadata.description) && !passesQuality(quality, "body")) return;
+	return finishSelection("body", document.body, quality, quality.title);
+}
+
+function selectReadable(
+	input: Document,
+	charThreshold: number,
+	heading: string | undefined,
+	maxLength: number,
+): SelectedHtmlContent | undefined {
+	if (!isProbablyReaderable(input)) return;
+	const readable = new Readability(input, {
+		charThreshold,
+		// Readability 的正文容器固定为 Element，直接保留节点而不重新解析 HTML。
+		serializer: node => node as Element,
+	}).parse();
+	if (!readable?.content?.hasChildNodes()) return;
+	const quality = analyzeQuality(readable.content, heading);
+	if (quality.textLength > maxLength || !passesQuality(quality, "readability")) return;
+	return finishSelection("readability", readable.content, quality, normalizeText(readable.title));
 }
 
 function syntheticReadabilityDocument(document: Document, candidateRoot: Element, documentTitle: string | undefined): Document {
 	const synthetic = document.cloneNode(false) as Document;
 	const html = synthetic.createElement("html");
 	const head = synthetic.createElement("head");
-	const title = normalizeText(documentTitle);
-	if (title !== undefined) {
+	if (documentTitle !== undefined) {
 		const titleNode = synthetic.createElement("title");
-		titleNode.textContent = title;
+		titleNode.textContent = documentTitle;
 		head.append(titleNode);
 	}
 	const body = synthetic.createElement("body");
@@ -141,79 +145,14 @@ function syntheticReadabilityDocument(document: Document, candidateRoot: Element
 	return synthetic;
 }
 
-function readabilityCandidate(
-	document: Document,
-	options: HtmlReadabilityOptions,
-	primaryTitle: string | undefined,
-	documentTitle: string | undefined,
-	semanticRoots: readonly ScoredRoot[],
-): Candidate | undefined {
-	const readabilityDocument = syntheticReadabilityDocument(
-		document,
-		readabilityInputRoot(document, semanticRoots),
-		documentTitle,
-	);
-	if (!isProbablyReaderable(readabilityDocument)) return undefined;
-	const readable = new Readability(readabilityDocument, {
-		charThreshold: options.charThreshold,
-		// Readability 的正文容器固定为 Element，直接保留节点而不重新解析 HTML。
-		serializer: (node) => node as Element,
-	}).parse();
-	if (!readable?.content?.hasChildNodes()) return undefined;
-	const root = readable.content;
-	const quality = analyzeQuality(root, primaryTitle);
-	if (isDilutedByFocusedSemanticRoot(semanticRoots, quality, primaryTitle)) return undefined;
-	const title = normalizeText(readable.title);
-	return {
-		source: "readability",
-		root,
-		quality,
-		...(title !== undefined ? { title } : {}),
-	};
-}
-
-function isDilutedByFocusedSemanticRoot(
-	semanticRoots: readonly ScoredRoot[],
-	readability: ContentQuality,
-	primaryTitle: string | undefined,
-): boolean {
-	if (primaryTitle === undefined) return false;
-	for (const { quality } of semanticRoots) {
-		if (!quality.hasPrimaryTitle || quality.mediaCount === 0) continue;
-		if (readability.textLength > Math.max(quality.textLength * 4, quality.textLength + 400)) return true;
-	}
-	return false;
-}
-
-function bestSemanticCandidate(semanticRoots: readonly ScoredRoot[]): Candidate | undefined {
-	let best: { candidate: Candidate; score: number } | undefined;
-	for (const { root, quality } of semanticRoots) {
-		if (!passesQuality(quality, "semantic")) continue;
-		const candidate = candidateFromElement("semantic", root, quality);
-		const score = qualityScore(quality);
-		if (best === undefined || score > best.score) best = { candidate, score };
-	}
-	return best?.candidate;
-}
-
-function candidateFromElement(source: HtmlTextSource, root: Element, quality: ContentQuality): Candidate {
-	return {
-		source,
-		root,
-		quality,
-		...(quality.title !== undefined ? { title: quality.title } : {}),
-	};
-}
-
-function finishSelection(candidate: Candidate): SelectedHtmlContent {
-	const root = candidate.root;
+function finishSelection(
+	source: HtmlTextSource,
+	root: Element,
+	quality: ContentQuality,
+	title: string | undefined,
+): SelectedHtmlContent {
 	removeHtmlOutputNoise(root);
-	return {
-		source: candidate.source,
-		root,
-		...(candidate.title !== undefined ? { title: candidate.title } : {}),
-		blockCount: candidate.quality.paragraphCount + candidate.quality.codeCount + candidate.quality.tableCount,
-	};
+	return { source, root, title, blockCount: quality.blockCount };
 }
 
 function analyzeQuality(root: Element, primaryTitle: string | undefined): ContentQuality {
@@ -259,10 +198,8 @@ function analyzeQuality(root: Element, primaryTitle: string | undefined): Conten
 		}
 	}
 	const shortLinkItems = listItems.filter((item) => {
-		const itemText = normalizedText(item);
-		return itemText.length > 0
-			&& itemText.length <= 100
-			&& (linkedTextByListItem.get(item) ?? 0) / itemText.length >= 0.6;
+		const length = normalizedText(item).length;
+		return length > 0 && length <= 100 && (linkedTextByListItem.get(item) ?? 0) / length >= 0.6;
 	}).length;
 	const noiseLength = topLevelNoiseNodes(root)
 		.reduce((sum, node) => sum + normalizedText(node).length, 0);
@@ -273,6 +210,7 @@ function analyzeQuality(root: Element, primaryTitle: string | undefined): Conten
 		shortLinkListRatio: listItems.length === 0 ? 0 : shortLinkItems / listItems.length,
 		headingCount,
 		paragraphCount,
+		blockCount: paragraphCount + codeCount + tableCount,
 		codeCount,
 		tableCount,
 		mediaCount,
@@ -285,21 +223,20 @@ function analyzeQuality(root: Element, primaryTitle: string | undefined): Conten
 
 function passesQuality(quality: ContentQuality, source: HtmlTextSource): boolean {
 	if (!quality.hasPrimaryTitle) return false;
-	const structured = quality.paragraphCount + quality.codeCount + quality.tableCount;
+	const { blockCount } = quality;
 	const titleOrMedia = quality.headingCount > 0 || quality.mediaCount > 0;
 	if (quality.textLength === 0 && quality.mediaCount === 0) return false;
 	if (quality.noiseRatio >= 0.5) return false;
-	if (quality.formCount > 2 && structured === 0) return false;
+	if (quality.formCount > 2 && blockCount === 0) return false;
 	if (quality.linkDensity > 0.55 && quality.paragraphCount < 3) return false;
 	if (quality.shortLinkListRatio > 0.6 && quality.paragraphCount < 3) return false;
-	if (source === "readability") return quality.textLength >= 120 || structured >= 2;
-	if (source === "semantic") return quality.textLength >= 40 || structured > 0 || titleOrMedia;
-	return quality.textLength >= 80 || structured > 0 || titleOrMedia;
+	if (source === "readability") return quality.textLength >= 120 || blockCount >= 2;
+	if (source === "semantic") return quality.textLength >= 40 || blockCount > 0 || titleOrMedia;
+	return quality.textLength >= 80 || blockCount > 0 || titleOrMedia;
 }
 
 function qualityScore(quality: ContentQuality): number {
 	return Math.min(quality.textLength, 8_000)
-		+ (quality.hasPrimaryTitle ? 1_500 : 0)
 		+ quality.paragraphCount * 120
 		+ quality.headingCount * 80
 		+ quality.codeCount * 160
@@ -329,13 +266,4 @@ export function removeHtmlOutputNoise(root: Element): void {
 
 function normalizedText(root: Element): string {
 	return normalizeText(root.textContent) ?? "";
-}
-
-function normalizeText(value: string | null | undefined): string | undefined {
-	const normalized = value?.normalize("NFKC").replace(/\s+/gu, " ").trim();
-	return normalized === undefined || normalized.length === 0 ? undefined : normalized;
-}
-
-function comparableText(value: string | null | undefined): string {
-	return (value ?? "").normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
 }

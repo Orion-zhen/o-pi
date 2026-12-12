@@ -1,6 +1,5 @@
 import type { ContentOperations } from "./content.ts";
 import type { DiscoveryOperations } from "./discovery.ts";
-import type { MetadataOperations } from "./metadata.ts";
 import type { MutationOperations } from "./mutation.ts";
 import type { DirectoryRef, PathOperations } from "./path.ts";
 import type { VisibilityOperations } from "./visibility.ts";
@@ -15,7 +14,6 @@ export interface WorkspaceFileSystem {
 	readonly identity: WorkspaceIdentity;
 	readonly root: DirectoryRef;
 	readonly paths: PathOperations;
-	readonly metadata: MetadataOperations;
 	readonly content: ContentOperations;
 	readonly visibility: VisibilityOperations;
 	readonly discovery: DiscoveryOperations;

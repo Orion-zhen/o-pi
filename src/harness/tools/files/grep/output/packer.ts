@@ -19,13 +19,6 @@ import type {
 	TruncationReason,
 } from "../types.ts";
 
-const TRUNCATION_ORDER: readonly TruncationReason[] = [
-	"depth_limit",
-	"entry_limit",
-	"byte_limit",
-	"result_limit",
-];
-
 type SelectionCandidate = RankedRegion & { readonly relevanceRank: number };
 
 interface GrepPackInput {
@@ -50,10 +43,8 @@ export function packGrepResults(input: GrepPackInput): GrepSuccess {
 	const selected = selectRankedRegions(candidates, input.resultLimit);
 	const regions = selected
 		.map((candidate, index) => publicRegion(candidate, input.regionalDisplayLimit, index < GREP_RELEVANCE_HEAD_SIZE));
-	const reasons = orderedReasons([
-		...input.truncationReasons,
-		...(candidates.length > regions.length ? ["result_limit" as const] : []),
-	]);
+	const reasons = [...input.truncationReasons];
+	if (candidates.length > regions.length) reasons.push("result_limit");
 	const ranking = rankingDiagnostics(candidates.length + input.droppedRelated, candidates, selected, input.resultLimit);
 	const result = createSuccess(input, regions, reasons, ranking);
 	if (reasons.length > 0) {
@@ -88,7 +79,7 @@ function publicRegion(candidate: RankedRegion, displayLimit: number, navigation:
 		...(candidate.context === undefined ? {} : { context: boundedDeclaration(candidate.context) }),
 		...(candidate.context !== undefined || candidate.declaration === undefined ? {} : { declaration: boundedDeclaration(candidate.declaration) }),
 		query_match: candidate.queryMatch,
-		...(roles.length === 0 ? {} : { roles: unique(roles) }),
+		...(roles.length === 0 ? {} : { roles }),
 		matched_by: [...candidate.matchedBy],
 		sources: candidate.evidence === undefined ? [] : [candidate.evidence.source],
 		...(candidate.matchLines.length === 0 ? {} : { match_lines: [...candidate.matchLines] }),
@@ -174,15 +165,6 @@ function rankingDiagnostics(
 
 function uniqueFileCount(regions: readonly RankedRegion[]): number {
 	return new Set(regions.map((region) => region.path)).size;
-}
-
-function orderedReasons(reasons: readonly TruncationReason[]): TruncationReason[] {
-	const present = new Set(reasons);
-	return TRUNCATION_ORDER.filter((reason) => present.has(reason));
-}
-
-function unique<T>(values: readonly T[]): T[] {
-	return [...new Set(values)];
 }
 
 function boundedDeclaration(value: string): string {

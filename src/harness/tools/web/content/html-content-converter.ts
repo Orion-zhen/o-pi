@@ -2,6 +2,7 @@ import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 
+import { comparableText, parseHttpUrl, positiveDimension } from "./html-values.ts";
 import { removeAvatarImages } from "./html-avatar-filter.ts";
 import { selectHtmlAnchor } from "./html-anchor.ts";
 import { removeHtmlOutputNoise, selectHtmlContent } from "./html-content-selector.ts";
@@ -28,7 +29,7 @@ const turndown = new TurndownService({
 });
 turndown.use(gfm);
 
-/** Heavy readable-HTML path, imported only after a response is classified as HTML. */
+/** 仅在读取 HTML 正文时加载 DOM 和转换器。 */
 export function htmlToMarkdown(
 	html: string,
 	finalUrl: string,
@@ -78,8 +79,8 @@ interface SelectedBody {
 	text: string;
 	source: WebFetchTextSource;
 	blockCount: number;
-	title?: string;
-	structured?: TextCandidate;
+	title?: string | undefined;
+	structured?: TextCandidate | undefined;
 	mediaUrls: Set<string>;
 }
 
@@ -91,71 +92,32 @@ function selectDocumentBody(
 	mediaEnabled: boolean,
 	anchored: boolean,
 ): SelectedBody {
-	const structured = analysis.textCandidates.find((candidate) => candidate.kind === "article_body")
-		?? analysis.textCandidates.find((candidate) => candidate.kind === "transcript");
-	if (analysis.omissions.some((item) => item.reason === "client_rendered")) {
-		if (structured !== undefined) {
+	if (!analysis.omissions.some(item => item.reason === "client_rendered")) {
+		removeUnsafeNodes(document);
+		absolutizeUrls(document.documentElement, finalUrl);
+		removeAvatarImages(document);
+		const selection = anchored
+			? { root: document.body, source: "semantic" as const, blockCount: document.body.childElementCount, title: undefined }
+			: selectHtmlContent(document, options, analysis);
+		if (selection) {
+			const { root, source, title, blockCount } = selection;
 			return {
-				text: structured.text,
-				source: "metadata",
-				blockCount: 1,
-				structured,
-				mediaUrls: new Set<string>(),
+				text: markdownFromHtml(root),
+				source, title, blockCount,
+				mediaUrls: mediaEnabled ? selectedImageUrls(root, finalUrl) : new Set(),
 			};
 		}
-		return { text: "", source: "metadata", blockCount: 0, mediaUrls: new Set<string>() };
 	}
 
-	removeUnsafeNodes(document);
-	absolutizeUrls(document.documentElement, finalUrl);
-	removeAvatarImages(document);
-	if (anchored) {
-		return {
-			text: markdownFromHtml(document.body),
-			source: "semantic",
-			blockCount: document.body.childElementCount,
-			mediaUrls: mediaUrls(document.body, finalUrl, mediaEnabled),
-		};
-	}
-	const selection = selectHtmlContent(
-		document,
-		options,
-		analysis.metadata.heading,
-		analysis.metadata.documentTitle,
-	);
-	if ("preferred" in selection) {
-		return {
-			text: markdownFromHtml(selection.preferred.root),
-			source: selection.preferred.source,
-			blockCount: selection.preferred.blockCount,
-			mediaUrls: mediaUrls(selection.preferred.root, finalUrl, mediaEnabled),
-			...(selection.preferred.title !== undefined ? { title: selection.preferred.title } : {}),
-		};
-	}
-	if (structured !== undefined) {
-		return {
-			text: structured.text,
-			source: "metadata",
-			blockCount: 1,
-			structured,
-			mediaUrls: new Set<string>(),
-		};
-	}
-	const hasMetadataFallback = analysis.metadata.title !== undefined || analysis.metadata.description !== undefined;
-	if (selection.bodyPassesQuality || !hasMetadataFallback) {
-		return {
-			text: markdownFromHtml(selection.body.root),
-			source: "body",
-			blockCount: selection.body.blockCount,
-			mediaUrls: mediaUrls(selection.body.root, finalUrl, mediaEnabled),
-			...(selection.body.title !== undefined ? { title: selection.body.title } : {}),
-		};
-	}
-	return { text: "", source: "metadata", blockCount: 0, mediaUrls: new Set<string>() };
-}
-
-function mediaUrls(root: Element, baseUrl: string, mediaEnabled: boolean): Set<string> {
-	return mediaEnabled ? selectedImageUrls(root, baseUrl) : new Set<string>();
+	const structured = analysis.textCandidates.find(candidate => candidate.kind === "article_body")
+		?? analysis.textCandidates[0];
+	return {
+		text: structured?.text ?? "",
+		source: "metadata",
+		blockCount: structured ? 1 : 0,
+		structured,
+		mediaUrls: new Set(),
+	};
 }
 
 interface OutputSection {
@@ -215,8 +177,7 @@ function appendSection(
 	if (comparable.length === 0) return;
 	const existing = [...additionalExisting, ...sections];
 	if (existing.some((section) =>
-		section.comparable === comparable
-		|| section.comparable.includes(comparable)
+		section.comparable.includes(comparable)
 		|| comparable.includes(section.comparable)
 	)) {
 		return;
@@ -240,8 +201,8 @@ function removeMatchingTitleHeading(text: string, title: string | undefined): st
 	return normalizeMarkdown(lines.join("\n")).trim();
 }
 
-function markdownFromHtml(content: string | Element): string {
-	return normalizeMarkdown(turndown.turndown(typeof content === "string" ? content : content.innerHTML)).trim();
+function markdownFromHtml(root: Element): string {
+	return normalizeMarkdown(turndown.turndown(root.innerHTML)).trim();
 }
 
 function fragmentToMarkdown(fragment: DocumentFragment, document: Document, finalUrl: string): string {
@@ -251,13 +212,7 @@ function fragmentToMarkdown(fragment: DocumentFragment, document: Document, fina
 	removeHtmlOutputNoise(root);
 	absolutizeUrls(root, finalUrl);
 	removeAvatarImages(root);
-	return markdownFromHtml(root.innerHTML);
-}
-
-function positiveDimension(value: string | null): number | undefined {
-	if (value === null || !/^\d+(?:\.\d+)?$/u.test(value.trim())) return undefined;
-	const parsed = Number(value);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+	return markdownFromHtml(root);
 }
 
 function normalizeMarkdown(value: string): string {
@@ -267,10 +222,6 @@ function normalizeMarkdown(value: string): string {
 		.map((line) => line.replace(/[ \t]+$/g, ""))
 		.join("\n")
 		.replace(/\n{3,}/g, "\n\n");
-}
-
-function comparableText(value: string | null | undefined): string {
-	return (value ?? "").normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
 }
 
 function comparableSectionText(value: string): string {
@@ -295,25 +246,10 @@ function removeUnsafeNodes(root: Document | Element): void {
 
 function absolutizeUrls(root: Element, finalUrl: string): void {
 	for (const node of root.querySelectorAll("a[href], img[src]")) {
-		if (node.localName === "a") {
-			const safe = safeAbsoluteUrl(node.getAttribute("href"), finalUrl);
-			if (safe === undefined) node.removeAttribute("href");
-			else node.setAttribute("href", safe);
-			continue;
-		}
-		const safe = safeAbsoluteUrl(node.getAttribute("src"), finalUrl);
-		if (safe === undefined) node.remove();
-		else node.setAttribute("src", safe);
-	}
-}
-
-function safeAbsoluteUrl(value: string | null, base: string): string | undefined {
-	if (value === null || value.trim() === "") return undefined;
-	try {
-		const url = new URL(value, base);
-		if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-		return url.toString();
-	} catch {
-		return undefined;
+		const attribute = node.localName === "a" ? "href" : "src";
+		const url = parseHttpUrl(node.getAttribute(attribute), finalUrl);
+		if (url) node.setAttribute(attribute, url.href);
+		else if (attribute === "href") node.removeAttribute("href");
+		else node.remove();
 	}
 }

@@ -4,19 +4,19 @@ import { summarizeCandidateRanking } from "./analyzers/candidate-ranking.ts";
 import { analyzeEdits } from "./analyzers/edit.ts";
 import { summarizeGrep } from "./analyzers/grep.ts";
 import { summarizeSearchEffectiveness } from "./analyzers/search-effectiveness.ts";
-import { compare, frequency, numericSummary, rateSummary, type RunCalls } from "./shared.ts";
-import type { TelemetryReport, TelemetryReportQuery, ToolStatistics } from "./types.ts";
+import { compare, frequency, numericField, numericSummary, rateSummary, type RunCalls } from "./shared.ts";
+import type { TelemetryReportQuery } from "./types.ts";
 
-export interface AggregateTelemetryOptions {
+interface AggregateTelemetryOptions {
 	query: TelemetryReportQuery;
 	inputFiles: string[];
 	invalidLines: number;
 }
 
-export function aggregateTelemetry(records: readonly TelemetryRecord[], options: AggregateTelemetryOptions): TelemetryReport {
+export function aggregateTelemetry(records: readonly TelemetryRecord[], options: AggregateTelemetryOptions) {
 	const query = options.query;
-	const allRuns = records.filter((record): record is RunRecord => record.type === "run");
-	const runs = allRuns.filter((run) => matchesRun(run, query)).sort((left, right) => compare(left.at, right.at));
+	const runs = records.filter(record => record.type === "run")
+		.filter(run => matchesRun(run, query)).sort((a, b) => compare(a.at, b.at));
 	const byRun = new Map<string, RunCalls>(runs.map(run => [run.run_id, { cwd: run.cwd, calls: [] }]));
 	const calls: CallRecord[] = [];
 	for (const call of records) {
@@ -31,7 +31,7 @@ export function aggregateTelemetry(records: readonly TelemetryRecord[], options:
 	for (const run of modelRuns) run.calls.sort((a, b) => a.call_index - b.call_index || compare(a.at, b.at));
 	const modelCalls = modelRuns.flatMap(run => run.calls);
 	const candidateObservations = collectCandidateObservations(modelRuns);
-	const toolNames = [...new Set(calls.map((call) => call.tool))].sort(compare);
+	const byTool = [...Map.groupBy(calls, call => call.tool)].sort(([a], [b]) => compare(a, b));
 	return {
 		metadata: {
 			generated_at: new Date().toISOString(),
@@ -44,10 +44,10 @@ export function aggregateTelemetry(records: readonly TelemetryRecord[], options:
 			runs: runs.length,
 			sessions: new Set(runs.map((run) => run.session_id)).size,
 			calls: calls.length,
-			tools: toolNames.length,
+			tools: byTool.length,
 		},
 		runs,
-		tools: toolNames.map((tool) => summarizeTool(tool, calls.filter((call) => call.tool === tool))),
+		tools: byTool.map(([tool, group]) => summarizeTool(tool, group)),
 		edit: analyzeEdits(modelRuns),
 		grep: summarizeGrep(modelCalls, candidateObservations),
 		search_effectiveness: summarizeSearchEffectiveness(modelCalls, candidateObservations),
@@ -55,8 +55,12 @@ export function aggregateTelemetry(records: readonly TelemetryRecord[], options:
 	};
 }
 
-function summarizeTool(tool: string, calls: readonly CallRecord[]): ToolStatistics {
-	const repairs = calls.filter((call): call is CallRecord & { repair: NonNullable<CallRecord["repair"]> } => call.repair !== undefined);
+function summarizeTool(tool: string, calls: readonly CallRecord[]) {
+	const repairs = calls.flatMap(call => call.repair ?? []);
+	const fanouts = repairs.flatMap(repair => repair.fanout ?? []);
+	const scopeErrors = calls.map(call => numericField(call, "scope_error_count") ?? 0);
+	const multiScope = (call: CallRecord) => (numericField(call, "input_path_count") ?? 0) > 1
+		|| (numericField(call, "scope_count") ?? 0) > 1;
 	return {
 		tool,
 		calls: calls.length,
@@ -68,28 +72,18 @@ function summarizeTool(tool: string, calls: readonly CallRecord[]): ToolStatisti
 		error_codes: frequency(calls.filter((call) => call.status === "error").flatMap((call) => call.error?.code ?? [])),
 		input_path_count: numericFieldSummary(calls, "input_path_count"),
 		scope_count: numericFieldSummary(calls, "scope_count"),
-		multi_scope_calls: calls.filter((call) => greaterThanField(call, "input_path_count", 1) || greaterThanField(call, "scope_count", 1)).length,
-		scope_error_calls: calls.filter((call) => greaterThanField(call, "scope_error_count", 0)).length,
-		scope_errors: calls.flatMap((call) => numericField(call, "scope_error_count") ?? []).reduce((sum, value) => sum + value, 0),
+		multi_scope_calls: calls.filter(multiScope).length,
+		scope_error_calls: scopeErrors.filter(count => count > 0).length,
+		scope_errors: scopeErrors.reduce((sum, value) => sum + value, 0),
 		repair: {
 			observed_calls: repairs.length,
-			repaired_rate: rateSummary(repairs.filter((call) => call.repair.status === "repaired").length, repairs.length),
-			operations: frequency(repairs.flatMap((call) => call.repair.operations)),
-			fanout_calls: repairs.filter((call) => call.repair.fanout !== undefined).length,
-			fanout_scopes: numericSummary(repairs.flatMap((call) => call.repair.fanout?.count ?? [])),
-			fanout_separators: frequency(repairs.flatMap((call) => call.repair.fanout?.separator ?? [])),
+			repaired_rate: rateSummary(repairs.filter(repair => repair.status === "repaired").length, repairs.length),
+			operations: frequency(repairs.flatMap(repair => repair.operations)),
+			fanout_calls: fanouts.length,
+			fanout_scopes: numericSummary(fanouts.map(fanout => fanout.count)),
+			fanout_separators: frequency(fanouts.map(fanout => fanout.separator)),
 		},
 	};
-}
-
-function numericField(call: CallRecord, key: string): number | undefined {
-	const value = call.fields?.[key];
-	return typeof value === "number" ? value : undefined;
-}
-
-function greaterThanField(call: CallRecord, key: string, threshold: number): boolean {
-	const value = numericField(call, key);
-	return value !== undefined && value > threshold;
 }
 
 function numericFieldSummary(calls: readonly CallRecord[], key: string) {

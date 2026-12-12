@@ -9,7 +9,6 @@ import { lspCommand } from "../../src/harness/workspace/lsp/commands.ts";
 import type { HarnessWorkspace } from "../../src/harness/session/workspace.ts";
 import type { GateContext } from "../../src/harness/session/tools/context.ts";
 import { selectSkills } from "../../src/harness/context/skills/loader.ts";
-import { loadSkillFromFile } from "../../src/harness/context/skills/local-skills.ts";
 import { executeSkillLoad, findSkill } from "../../src/harness/context/skills/executor.ts";
 import type { SessionManager } from "../../src/harness/session/history/manager.ts";
 
@@ -19,8 +18,9 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 	const appendEntry = (type: string, data: unknown) => { manager?.appendCustomEntry(type, data); };
 	const gate = createApprovalGate({ onApproval() {}, appendEntry, appendUsage() {} }, target, { kind: "interactive", approval, store: new SessionApprovalStore() });
 	const files = createFileTools(register, appendEntry, target.files);
-	const local = file && loadSkillFromFile(file, { path: file, scope, source: "local", origin: "top-level" }).skill;
-	const skills = (ctx: { isProjectTrusted(): boolean }) => selectSkills(local ? [local] : [], ctx, workspace.project);
+	const resources = new WorkspaceResources();
+	if (file) resources.extend("skills", file, scope);
+	const skills = (ctx: { isProjectTrusted(): boolean }) => selectSkills([...resources.skills.values()], ctx, workspace.project);
 	bindSkillTool(register, appendEntry, skills);
 	bindShellTools(register, target.shell);
 	return {

@@ -1,27 +1,21 @@
 import type { CallRecord } from "../../types.ts";
-import { compare, numericSummary, rateSummary } from "../shared.ts";
-import type {
-	GrepCandidateChannelStatistics,
-	GrepFinding,
-	GrepPressureStatistics,
-	GrepRankingAlgorithmStatistics,
-	GrepRankingBucketStatistics,
-	GrepRankingReport,
-	GrepReport,
-	GrepSourceStatistics,
-	RateSummary,
-} from "../types.ts";
+import { callKey, compare, countField, numericSummary, rateSummary, summarizeGroups } from "../shared.ts";
+import type { GrepFinding, RateSummary } from "../types.ts";
 import { adoptionWindow } from "./candidate-ranking.ts";
 import {
 	filterObservations,
-	type CandidateAttribution,
 	type CandidateObservation,
 	type CandidateObservationSet,
 } from "./candidate-observations.ts";
 
 type ResultKind = "verified" | "related";
 
-export function summarizeGrep(calls: readonly CallRecord[], observed: CandidateObservationSet): GrepReport {
+export function summarizeGrep(calls: readonly CallRecord[], observed: CandidateObservationSet) {
+	const stats = grepStatistics(calls, observed);
+	return { ...stats, findings: grepFindings(stats) };
+}
+
+function grepStatistics(calls: readonly CallRecord[], observed: CandidateObservationSet) {
 	const grepCalls = calls.filter((call) => call.tool === "grep");
 	const successful = grepCalls.filter((call) => call.status === "success");
 	const pathObserved = successful.flatMap(pipelineObservation);
@@ -48,7 +42,7 @@ export function summarizeGrep(calls: readonly CallRecord[], observed: CandidateO
 	};
 	const bySource = sourceStatistics(grepObserved.observations);
 	const ranking = rankingStatistics(successful, grepObserved);
-	const base = {
+	return {
 		heuristic: true as const,
 		method: "text_hit_count separates direct matches from zero-hit related fallback; successful downstream read/edit/write calls use the shared unique-attribution windows",
 		calls: grepCalls.length,
@@ -60,14 +54,14 @@ export function summarizeGrep(calls: readonly CallRecord[], observed: CandidateO
 		empty_result: rateSummary(empty.length, pathObserved.length),
 		related_recovery: rateSummary(related.length, withoutDirect.length),
 		work: {
-			searched_files: numericFieldSummary(successful, "searched_file_count"),
-			searched_bytes: numericFieldSummary(successful, "searched_byte_count"),
-			text_hits: numericFieldSummary(successful, "text_hit_count"),
-			parsed_files: numericFieldSummary(successful, "parsed_file_count"),
+			searched_files: countSummary(successful, "searched_file_count"),
+			searched_bytes: countSummary(successful, "searched_byte_count"),
+			text_hits: countSummary(successful, "text_hit_count"),
+			parsed_files: countSummary(successful, "parsed_file_count"),
 			ast_augmented_calls: observedPositiveRate(successful, "parsed_file_count"),
-			returned_regions: numericFieldSummary(successful, "returned_match_count"),
-			returned_files: numericFieldSummary(successful, "returned_file_count"),
-			approx_tokens: numericFieldSummary(successful, "approx_token_count"),
+			returned_regions: countSummary(successful, "returned_match_count"),
+			returned_files: countSummary(successful, "returned_file_count"),
+			approx_tokens: countSummary(successful, "approx_token_count"),
 		},
 		limits,
 		capacity,
@@ -75,102 +69,92 @@ export function summarizeGrep(calls: readonly CallRecord[], observed: CandidateO
 		by_result_kind: byResultKind,
 		by_source: bySource,
 	};
-	return {
-		...base,
-		findings: grepFindings(base),
-	};
 }
 
 function channelStatistics(
 	calls: readonly CallRecord[],
 	observed: CandidateObservationSet,
 	kind: ResultKind,
-): GrepCandidateChannelStatistics {
-	const channelCalls = calls.filter((call): call is CallRecord & { candidates: NonNullable<CallRecord["candidates"]> } =>
-		call.candidates?.some((candidate) => candidate.group === kind) === true);
-	const callKeys = new Set(channelCalls.map(callKey));
+) {
+	const matches = calls.flatMap(call => {
+		const count = call.candidates?.filter(candidate => candidate.group === kind).length;
+		return count ? [{ key: callKey(call), count }] : [];
+	});
+	const callKeys = new Set(matches.map(item => item.key));
 	const attributions = observed.attributions.filter((item) =>
 		callKeys.has(callKey(item.producer)) && item.file.candidate.group === kind);
+	const adoption = (key: "immediate" | "pre_refinement" | "productive") => {
+		const adopted = new Set(attributions.filter(item => item[key]).map(item => callKey(item.producer)));
+		return rateSummary(adopted.size, matches.length);
+	};
 	return {
-		calls: channelCalls.length,
-		candidates: channelCalls.reduce(
-			(sum, call) => sum + call.candidates.filter((candidate) => candidate.group === kind).length,
-			0,
-		),
-		immediate_adoption: attributedCallRate(channelCalls, attributions, (item) => item.immediate),
-		pre_refinement_adoption: attributedCallRate(channelCalls, attributions, (item) => item.pre_refinement),
-		productive_adoption: attributedCallRate(channelCalls, attributions, (item) => item.productive),
+		calls: matches.length,
+		candidates: matches.reduce((sum, item) => sum + item.count, 0),
+		immediate_adoption: adoption("immediate"),
+		pre_refinement_adoption: adoption("pre_refinement"),
+		productive_adoption: adoption("productive"),
 		downstream_inspections: attributions.filter((item) => item.inspection).length,
 		downstream_mutations: attributions.filter((item) => item.mutation).length,
 	};
 }
 
-function attributedCallRate(
-	calls: readonly CallRecord[],
-	attributions: readonly CandidateAttribution[],
-	matches: (item: CandidateAttribution) => boolean,
-): RateSummary {
-	const adopted = new Set(attributions.filter(matches).map((item) => callKey(item.producer)));
-	return rateSummary(adopted.size, calls.length);
+function adoptionRates(candidates: readonly CandidateObservation[]) {
+	const rate = (key: "immediate" | "pre_refinement" | "productive") =>
+		rateSummary(candidates.filter(item => item[key]).length, candidates.length);
+	return {
+		candidates: candidates.length,
+		immediate_adoption: rate("immediate"),
+		pre_refinement_adoption: rate("pre_refinement"),
+		productive_adoption: rate("productive"),
+	};
 }
 
-function sourceStatistics(observations: readonly CandidateObservation[]): Record<string, GrepSourceStatistics> {
+function sourceStatistics(observations: readonly CandidateObservation[]) {
 	const sources = [...new Set(observations.flatMap((item) => item.candidate.sources))].sort(compare);
 	return Object.fromEntries(sources.map((source) => {
 		const participation = observations.filter((item) => item.candidate.sources.includes(source));
-		return [source, {
-			candidates: participation.length,
-			immediate_adoption: rateSummary(participation.filter((item) => item.immediate).length, participation.length),
-			pre_refinement_adoption: rateSummary(participation.filter((item) => item.pre_refinement).length, participation.length),
-			productive_adoption: rateSummary(participation.filter((item) => item.productive).length, participation.length),
-		}];
+		return [source, adoptionRates(participation)] as const;
 	}));
 }
 
 function rankingStatistics(
 	calls: readonly CallRecord[],
 	observed: CandidateObservationSet,
-): GrepRankingReport {
-	const rankedCalls = calls.flatMap((call) => {
-		const algorithm = rankingAlgorithm(call);
-		return algorithm === undefined ? [] : [{ call, algorithm }];
-	});
-	const algorithms = [...new Set(rankedCalls.map((item) => item.algorithm))].sort(compare);
+) {
+	const groups = Map.groupBy(calls, rankingAlgorithm);
+	const unobserved = groups.get(undefined)?.length ?? 0;
 	return {
-		observed_calls: rankedCalls.length,
-		unobserved_calls: calls.length - rankedCalls.length,
-		by_algorithm: Object.fromEntries(algorithms.map((algorithm) => [
-			algorithm,
-			rankingAlgorithmStatistics(rankedCalls.filter((item) => item.algorithm === algorithm).map((item) => item.call), observed),
-		])),
+		observed_calls: calls.length - unobserved,
+		unobserved_calls: unobserved,
+		by_algorithm: summarizeGroups(groups, group => rankingAlgorithmStatistics(group, observed)),
 	};
 }
 
 function rankingAlgorithmStatistics(
 	calls: readonly CallRecord[],
 	observed: CandidateObservationSet,
-): GrepRankingAlgorithmStatistics {
+) {
 	const callKeys = new Set(calls.map(callKey));
 	const filtered = filterObservations(observed, call => callKeys.has(callKey(call)));
 	const diversityGains = calls.flatMap((call) => {
-		const selected = numericField(call, "ranking_selected_file_count");
-		const baseline = numericField(call, "ranking_relevance_prefix_file_count");
+		const selected = countField(call, "ranking_selected_file_count");
+		const baseline = countField(call, "ranking_relevance_prefix_file_count");
 		return selected === undefined || baseline === undefined ? [] : [selected - baseline];
 	});
-	const replacements = calls.flatMap((call) => numericField(call, "ranking_mmr_replacement_count") ?? []);
+	const replacements = calls.flatMap((call) => countField(call, "ranking_mmr_replacement_count") ?? []);
 	return {
 		calls: calls.length,
-		candidate_pool: numericFieldSummary(calls, "ranking_candidate_count"),
-		eligible_candidates: numericFieldSummary(calls, "ranking_eligible_candidate_count"),
-		selected_candidates: numericFieldSummary(calls, "ranking_selected_candidate_count"),
-		relevance_head: numericFieldSummary(calls, "ranking_head_size"),
-		tiers: numericFieldSummary(calls, "ranking_tier_count"),
-		top_tier_candidates: numericFieldSummary(calls, "ranking_top_tier_candidate_count"),
-		mmr_selected: numericFieldSummary(calls, "ranking_mmr_selected_count"),
+		candidate_pool: countSummary(calls, "ranking_candidate_count"),
+		eligible_candidates: countSummary(calls, "ranking_eligible_candidate_count"),
+		selected_candidates: countSummary(calls, "ranking_selected_candidate_count"),
+		relevance_head: countSummary(calls, "ranking_head_size"),
+		tiers: countSummary(calls, "ranking_tier_count"),
+		top_tier_candidates: countSummary(calls, "ranking_top_tier_candidate_count"),
+		mmr_selected: countSummary(calls, "ranking_mmr_selected_count"),
 		mmr_replacements: numericSummary(replacements),
 		selection_changed: rateSummary(replacements.filter((value) => value > 0).length, replacements.length),
-		relevance_prefix_files: numericFieldSummary(calls, "ranking_relevance_prefix_file_count"),
-		selected_files: numericFieldSummary(calls, "ranking_selected_file_count"),
+		relevance_prefix_files: countSummary(calls, "ranking_relevance_prefix_file_count"),
+		selected_files: countSummary(calls, "ranking_selected_file_count"),
 		file_diversity_gain: numericSummary(diversityGains),
 		immediate: adoptionWindow(filtered, "file", "immediate"),
 		pre_refinement: adoptionWindow(filtered, "file", "pre_refinement"),
@@ -184,23 +168,14 @@ function rankingAlgorithmStatistics(
 function rankingBuckets(
 	observations: readonly CandidateObservation[],
 	keyOf: (item: CandidateObservation) => string | undefined,
-): Record<string, GrepRankingBucketStatistics> {
-	const keys = [...new Set(observations.flatMap((item) => keyOf(item) ?? []))].sort(compare);
-	return Object.fromEntries(keys.map((key) => {
-		const candidates = observations.filter((item) => keyOf(item) === key);
-		return [key, rankingBucket(candidates)];
-	}));
+) {
+	return summarizeGroups(Map.groupBy(observations, keyOf), rankingBucket);
 }
 
-function rankingBucket(candidates: readonly CandidateObservation[]): GrepRankingBucketStatistics {
-	const immediate = candidates.filter((item) => item.immediate);
-	const preRefinement = candidates.filter((item) => item.pre_refinement);
-	const productive = candidates.filter((item) => item.productive);
+function rankingBucket(candidates: readonly CandidateObservation[]) {
+	const productive = candidates.filter(item => item.productive);
 	return {
-		candidates: candidates.length,
-		immediate_adoption: rateSummary(immediate.length, candidates.length),
-		pre_refinement_adoption: rateSummary(preRefinement.length, candidates.length),
-		productive_adoption: rateSummary(productive.length, candidates.length),
+		...adoptionRates(candidates),
 		relevance_rank: numericSummary(candidates.flatMap((item) => item.candidate.relevance_rank ?? [])),
 		rank_promotion: rankPromotionSummary(candidates),
 		productive_rank_promotion: rankPromotionSummary(productive),
@@ -230,7 +205,7 @@ function rankingAlgorithm(call: CallRecord): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function grepFindings(report: Omit<GrepReport, "findings">): GrepFinding[] {
+function grepFindings(report: ReturnType<typeof grepStatistics>): GrepFinding[] {
 	if (report.calls === 0) {
 		return [{
 			code: "no_samples",
@@ -322,11 +297,8 @@ function grepFindings(report: Omit<GrepReport, "findings">): GrepFinding[] {
 	return findings;
 }
 
-function pressure(calls: readonly CallRecord[], key: string): GrepPressureStatistics {
-	const observed = calls.flatMap((call) => {
-		const value = numericField(call, key);
-		return value === undefined ? [] : [value];
-	});
+function pressure(calls: readonly CallRecord[], key: string) {
+	const observed = calls.flatMap(call => countField(call, key) ?? []);
 	return {
 		total: observed.reduce((sum, value) => sum + value, 0),
 		calls: rateSummary(observed.filter((value) => value > 0).length, observed.length),
@@ -342,34 +314,19 @@ function truncationRate(calls: readonly CallRecord[], reason: string): RateSumma
 }
 
 function observedPositiveRate(calls: readonly CallRecord[], key: string): RateSummary {
-	const observed = calls.flatMap((call) => numericField(call, key) ?? []);
+	const observed = calls.flatMap((call) => countField(call, key) ?? []);
 	return rateSummary(observed.filter((value) => value > 0).length, observed.length);
 }
 
-function numericFieldSummary(calls: readonly CallRecord[], key: string) {
-	return numericSummary(calls.flatMap((call) => numericField(call, key) ?? []));
+function countSummary(calls: readonly CallRecord[], key: string) {
+	return numericSummary(calls.flatMap((call) => countField(call, key) ?? []));
 }
 
-function numericField(call: CallRecord, key: string): number | undefined {
-	const value = call.fields?.[key];
-	return typeof value === "number" && value >= 0 ? value : undefined;
-}
-
-interface GrepPipelineObservation {
-	textHits: number;
-	returnedMatches: number;
-	relatedCandidates: number;
-}
-
-function pipelineObservation(call: CallRecord): GrepPipelineObservation[] {
-	const textHits = numericField(call, "text_hit_count");
-	const returnedMatches = numericField(call, "returned_match_count");
-	const relatedCandidates = numericField(call, "returned_related_candidate_count");
+function pipelineObservation(call: CallRecord) {
+	const textHits = countField(call, "text_hit_count");
+	const returnedMatches = countField(call, "returned_match_count");
+	const relatedCandidates = countField(call, "returned_related_candidate_count");
 	return textHits === undefined || returnedMatches === undefined || relatedCandidates === undefined
 		? []
 		: [{ textHits, returnedMatches, relatedCandidates }];
-}
-
-function callKey(call: CallRecord): string {
-	return `${call.run_id}\0${call.call_id}`;
 }

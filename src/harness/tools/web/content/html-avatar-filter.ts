@@ -1,3 +1,5 @@
+import { normalizeText, positiveDimension } from "./html-values.ts";
+
 const PROFILE_ROUTE_ROOTS = new Set([
 	"author",
 	"authors",
@@ -111,7 +113,7 @@ function hasAccessibleAvatarLabel(image: Element): boolean {
 function hasOnlyImageContent(link: Element, image: Element): boolean {
 	const images = [...link.querySelectorAll("img")];
 	if (images.length !== 1 || images[0] !== image) return false;
-	if (normalizedText(link.textContent).length > 0) return false;
+	if (normalizeText(link.textContent)) return false;
 	return link.querySelector("video, audio, svg, canvas") === null;
 }
 
@@ -129,7 +131,7 @@ function hasNearbyTextLinkToSameTarget(
 			const indexed = new Set<string>();
 			for (const candidate of scope.querySelectorAll("a[href]")) {
 				if (candidate.querySelector("img, picture, video, svg") !== null
-					|| normalizedText(candidate.textContent).length === 0) continue;
+					|| !normalizeText(candidate.textContent)) continue;
 				const href = normalizedLinkTarget(candidate.getAttribute("href"), baseUrl);
 				if (href !== undefined) indexed.add(href);
 			}
@@ -166,13 +168,8 @@ function normalizedLinkTarget(value: string | null, baseUrl: string | undefined)
 	return url.toString();
 }
 
-function parseUrl(value: string | null, baseUrl: string | undefined): URL | undefined {
-	if (value === null || value.trim().length === 0) return undefined;
-	try {
-		return baseUrl === undefined ? new URL(value) : new URL(value, baseUrl);
-	} catch {
-		return undefined;
-	}
+function parseUrl(value: string | null, baseUrl: string | undefined) {
+	return value?.trim() ? URL.parse(value, baseUrl) ?? undefined : undefined;
 }
 
 function hasCompactPortraitGeometry(image: Element): boolean {
@@ -185,18 +182,12 @@ function hasCompactPortraitGeometry(image: Element): boolean {
 }
 
 function dimension(image: Element, name: "width" | "height"): number | undefined {
-	const attribute = positiveNumber(image.getAttribute(name));
+	const attribute = positiveDimension(image.getAttribute(name));
 	if (attribute !== undefined) return attribute;
 	const style = image.getAttribute("style");
 	if (style === null) return undefined;
 	const match = new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*(\\d+(?:\\.\\d+)?)px(?:\\s*!important)?\\s*(?:;|$)`, "iu").exec(style);
-	return positiveNumber(match?.[1] ?? null);
-}
-
-function positiveNumber(value: string | null): number | undefined {
-	if (value === null || !/^\d+(?:\.\d+)?$/u.test(value.trim())) return undefined;
-	const parsed = Number(value);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+	return positiveDimension(match?.[1] ?? null);
 }
 
 function attributeTokens(value: string | null): Set<string> {
@@ -216,10 +207,6 @@ function whitespaceTokens(value: string | null): string[] {
 
 function schemaType(value: string): string {
 	return value.toLowerCase().split(/[/:#]/u).filter((part) => part.length > 0).at(-1) ?? "";
-}
-
-function normalizedText(value: string | null): string {
-	return (value ?? "").normalize("NFKC").replace(/\s+/gu, " ").trim();
 }
 
 function safeDecode(value: string): string {

@@ -211,6 +211,7 @@ describe("webfetch content conversion", () => {
 				<div id="cycle"><template for="cycle"><p>Cycle</p></template></div>
 			</body></html>`;
 		const result = await convertHtml(html, "https://example.com/bounded");
+		expect(result.analysis.deferredFragments).toEqual({ discovered: 4, resolved: 1, limited: false });
 		expectText(result.text, { includes: ["Resolved once"], excludes: ["Duplicate", "Missing", "Cycle"] });
 	});
 
@@ -234,6 +235,7 @@ describe("webfetch content conversion", () => {
 				</body>
 			</html>`;
 		const result = await convertHtml(html, "https://example.com/diagnostics");
+		expect(result.analysis.deferredFragments).toEqual({ discovered: 7, resolved: 3, limited: false });
 		expectText(result.text, {
 			includes: ["Nested linked content.", "Nested noscript content."],
 			excludes: ["Loading nested", "Head fallback must stay ignored.", "Empty target", "Ambiguous target", "Conflicting declaration", "Invalid shadow mode"],

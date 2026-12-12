@@ -287,10 +287,6 @@ export class WorkspaceSession {
 		return selectSkills([...this.resources.skills.values()], this.settingsManager, this.config.workspace.project);
 	}
 
-	get promptTemplates() {
-		return [...this.resources.prompts.values()];
-	}
-
 	private flushPendingMessages() {
 		this.bash.flushPendingBashMessages();
 		this.flushPendingCustomMessages();

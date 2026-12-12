@@ -39,7 +39,7 @@ it("会话请求的模型头从存储凭据读取变量并覆盖服务头", asyn
 		gateway: { type: "api_key", key: "stored", env: { TENANT: "from-credential" } },
 	}));
 	const runtime = await startModelSession(temp.path, providerConfig({
-		headers: { "x-tenant": "provider" },
+		headers: { "x-tenant": "provider", "X-Template": "${TENANT}/$$TENANT/$!/${invalid:$TENANT}" },
 		models: [{ id: "m", headers: { "X-Tenant": "$TENANT" } }],
 	}));
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response('{"error":"stop after payload"}', { status: 400 }));
@@ -48,5 +48,6 @@ it("会话请求的模型头从存储凭据读取变量并覆盖服务头", asyn
 		const headers = new Headers(fetch.mock.calls[0]?.[1]?.headers);
 		expect(headers.get("Authorization")).toBe("Bearer stored");
 		expect(headers.get("X-Tenant")).toBe("from-credential");
+		expect(headers.get("X-Template")).toBe("from-credential/$TENANT/!/${invalid:$TENANT}");
 	} finally { await runtime.dispose(); }
 });

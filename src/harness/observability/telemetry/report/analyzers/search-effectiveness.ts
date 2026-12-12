@@ -1,63 +1,42 @@
 import type { CallRecord } from "../../types.ts";
-import { compare, ratio } from "../shared.ts";
-import type { SearchCandidateUse, SearchEffectivenessReport, SearchEffectivenessStatistics } from "../types.ts";
-import type { CandidateObservation, CandidateObservationSet } from "./candidate-observations.ts";
-
-const SEARCH_TOOLS = new Set(["find", "grep", "websearch"]);
+import { callKey, countField, ratio, summarizeGroups } from "../shared.ts";
+import { isSearch, type CandidateObservation, type CandidateObservationSet } from "./candidate-observations.ts";
 
 export function summarizeSearchEffectiveness(
 	calls: readonly CallRecord[],
 	observed: CandidateObservationSet,
-): SearchEffectivenessReport {
-	const searchCalls = calls.filter((call) => SEARCH_TOOLS.has(call.tool));
-	const observations = observed.observations.filter((item) => SEARCH_TOOLS.has(item.producer.tool));
-	const tools = [...new Set(searchCalls.map((call) => call.tool))].sort(compare);
+) {
+	const searchCalls = calls.filter(isSearch);
+	const observations = observed.observations.filter((item) => isSearch(item.producer));
+	const tools = Map.groupBy(searchCalls, call => call.tool);
+	const groups = Map.groupBy(observations, item => item.candidate.group ?? "ungrouped");
 	return {
-		heuristic: true,
+		heuristic: true as const,
 		method: "legacy broad candidate use after normalization and unique successful-consumer attribution (10 calls/5 minutes)",
 		...statistics(searchCalls, observations),
-		by_tool: Object.fromEntries(tools.map((tool) => [
-			tool,
-			statistics(
-				searchCalls.filter((call) => call.tool === tool),
-				observations.filter((item) => item.producer.tool === tool),
-			),
-		])),
-		by_group: statisticsByGroup(observations),
+		by_tool: summarizeGroups(tools, (calls, tool) =>
+			statistics(calls, observations.filter(item => item.producer.tool === tool))),
+		by_group: summarizeGroups(groups, candidateUse),
 	};
 }
 
-function statistics(calls: readonly CallRecord[], observations: readonly CandidateObservation[]): SearchEffectivenessStatistics {
+function statistics(calls: readonly CallRecord[], observations: readonly CandidateObservation[]) {
 	const converted = observations.filter(hasConsumer);
 	const convertedProducers = new Set(converted.map((item) => callKey(item.producer)));
-	const scannedFileCounts = calls.flatMap((call) =>
-		scannedFileCount(call.fields?.searched_file_count) ?? []);
+	const scannedFileCounts = calls.flatMap(call => countField(call, "searched_file_count") ?? []);
+	const withCandidates = calls.filter(call => call.candidates?.length).length;
 	return {
 		calls: calls.length,
-		calls_with_candidates: calls.filter((call) => (call.candidates?.length ?? 0) > 0).length,
+		calls_with_candidates: withCandidates,
 		calls_with_converted_candidates: calls.filter((call) => convertedProducers.has(callKey(call))).length,
-		zero_candidate_calls: calls.filter((call) => (call.candidates?.length ?? 0) === 0).length,
+		zero_candidate_calls: calls.length - withCandidates,
 		calls_with_scanned_file_count: scannedFileCounts.length,
 		scanned_files: scannedFileCounts.reduce((sum, value) => sum + value, 0),
 		...candidateUse(observations),
 	};
 }
 
-function statisticsByGroup(observations: readonly CandidateObservation[]): Record<string, SearchCandidateUse> {
-	const grouped = new Map<string, CandidateObservation[]>();
-	for (const observation of observations) {
-		const group = observation.candidate.group ?? "ungrouped";
-		const values = grouped.get(group);
-		if (values === undefined) grouped.set(group, [observation]);
-		else values.push(observation);
-	}
-	return Object.fromEntries([...grouped].sort(([left], [right]) => compare(left, right)).map(([group, values]) => [
-		group,
-		candidateUse(values),
-	]));
-}
-
-function candidateUse(observations: readonly CandidateObservation[]): SearchCandidateUse {
+function candidateUse(observations: readonly CandidateObservation[]) {
 	const converted = observations.filter(hasConsumer);
 	const inspected = converted.filter((item) => item.consumer.tool === "read" || item.consumer.tool === "webfetch").length;
 	const mutated = converted.filter((item) => item.consumer.tool === "edit" || item.consumer.tool === "write").length;
@@ -72,12 +51,4 @@ function candidateUse(observations: readonly CandidateObservation[]): SearchCand
 
 function hasConsumer(observation: CandidateObservation): observation is CandidateObservation & { consumer: CallRecord } {
 	return observation.consumer !== undefined;
-}
-
-function callKey(call: CallRecord): string {
-	return `${call.run_id}\0${call.call_id}`;
-}
-
-function scannedFileCount(value: unknown): number | undefined {
-	return typeof value === "number" && value >= 0 ? value : undefined;
 }

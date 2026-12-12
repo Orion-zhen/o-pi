@@ -12,9 +12,9 @@ import { NodeNativeFileSystem } from "./platform/node/native-filesystem.ts";
 import { MutationQueue } from "./platform/node/mutation-queue.ts";
 import { WorkspaceContentService } from "./services/content.ts";
 import { WorkspaceDiscoveryService } from "./services/discovery.ts";
-import { WorkspaceMetadataService } from "./services/metadata.ts";
 import { WorkspaceMutationService } from "./services/mutation.ts";
-import { WorkspaceVisibilityService } from "./services/visibility/service.ts";
+import { GitTrackedFilesLoader } from "./services/visibility/git-tracked-files.ts";
+import { createVisibilityOperations } from "./services/visibility/incremental-operations.ts";
 
 export interface WorkspaceNativeBridge {
 	readonly rootIdentity: NativePathIdentity;
@@ -42,7 +42,7 @@ export class FileSystemRuntime {
 	private readonly homeDirectory = homedir();
 	readonly platform = process.platform;
 	private readonly native = new NodeNativeFileSystem();
-	private readonly visibility = new WorkspaceVisibilityService(this.native, this.platform, path);
+	private readonly git = new GitTrackedFilesLoader(this.native, path);
 	private readonly mutationQueue = new MutationQueue(this.platform);
 	private readonly shutdown = new AbortController();
 
@@ -55,7 +55,7 @@ export class FileSystemRuntime {
 		const context: FsOperationContext = { signal };
 		if (signal.aborted) return runtimeClosed(options.cwd);
 		const resolved = await createWorkspaceNamespace({
-			workspaceRoot: options.cwd, pathApi: path, homeDirectory: this.homeDirectory,
+			workspaceRoot: options.cwd, homeDirectory: this.homeDirectory,
 			blockedPaths: options.policy.blockedPaths,
 			...(options.pathAccess === undefined ? {} : { pathAccess: options.pathAccess }),
 			native: this.native,
@@ -64,24 +64,18 @@ export class FileSystemRuntime {
 		if (!resolved.ok) return resolved;
 		const namespace = resolved.value;
 		try {
-			const visibility = await this.visibility.createOperations(
-				namespace.rootIdentity.canonicalPath, options.policy.visibility, namespace, context,
-			);
+			const visibility = await createVisibilityOperations(namespace, options.policy.visibility, this.git);
 			if (signal.aborted) return runtimeClosed(options.cwd);
-			const metadata = new WorkspaceMetadataService(this.native, namespace, context);
+			const content = new WorkspaceContentService(namespace);
 			return fsSuccess({
 				filesystem: {
 					identity: namespace.rootIdentity.canonicalPath as WorkspaceIdentity,
 					root: namespace.root,
 					paths: namespace,
-					metadata,
-					content: new WorkspaceContentService(this.native, namespace, context),
+					content,
 					visibility,
-					discovery: new WorkspaceDiscoveryService({ native: this.native, namespace, visibility, context }, metadata),
-					mutations: new WorkspaceMutationService({
-						native: this.native, namespace, queue: this.mutationQueue, context,
-						onCommitted: options.onCommitted,
-					}),
+					discovery: new WorkspaceDiscoveryService(namespace, visibility, content),
+					mutations: new WorkspaceMutationService(namespace, this.mutationQueue, options.onCommitted),
 				},
 				context,
 				nativeBridge: namespace,
@@ -96,7 +90,7 @@ export class FileSystemRuntime {
 	dispose(): void {
 		if (this.shutdown.signal.aborted) return;
 		this.shutdown.abort(new Error("Filesystem runtime is shut down."));
-		this.visibility.dispose();
+		this.git.clear();
 	}
 }
 

@@ -19,7 +19,7 @@ async function openScan(input: string) {
 	if (isFailed(opened)) throw new Error(opened.error.message);
 	const { filesystem, dispose } = opened;
 	const file = fsValue(await filesystem.paths.resolveExisting(input, { expected: "file", followFinalSymlink: false }));
-	const scan = filesystem.content.scanLines(file, fsValue(await filesystem.metadata.stat(file)));
+	const scan = filesystem.content.scanLines(file, fsValue(await filesystem.content.stat(file)));
 	return { scan, dispose };
 }
 
