@@ -1,20 +1,15 @@
-export type Remote<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "error"; message: string };
+type Result<T> = { state: "ready"; value: T } | { state: "error"; message: string };
+export type Remote<T> = { state: "loading" } | Result<T>;
 
-/** 一个读取槽只发布最后一次请求。取消停止发布，任务的资源释放仍由任务自身负责。 */
+/** 取消只阻止旧结果发布，后台任务自行释放资源。 */
 export class LatestRequest {
-	private controller: AbortController | undefined;
-	cancel(): void { this.controller?.abort(); this.controller = undefined; }
-	async run<T>(task: (publish: (value: T) => void, signal: AbortSignal) => Promise<T>, receive: (result: Exclude<Remote<T>, { state: "loading" }>) => void): Promise<void> {
-		this.cancel();
-		const controller = new AbortController();
-		this.controller = controller;
-		const publish = (value: T) => { if (!controller.signal.aborted) receive({ state: "ready", value }); };
-		let value: T;
-		try { value = await task(publish, controller.signal); }
-		catch (error) {
-			if (!controller.signal.aborted) receive({ state: "error", message: error instanceof Error ? error.message : String(error) });
-			return;
-		}
-		publish(value);
+	private version = 0;
+	cancel() { this.version++; }
+	async run<T>(load: () => Promise<T>, receive: (result: Result<T>) => void) {
+		const version = ++this.version;
+		let result: Result<T>;
+		try { result = { state: "ready", value: await load() }; }
+		catch (error) { result = { state: "error", message: error instanceof Error ? error.message : String(error) }; }
+		if (version === this.version) receive(result);
 	}
 }

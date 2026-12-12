@@ -5,7 +5,7 @@ import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { fade, listDepth } from "@/ui/motion/transitions.ts";
 import { ReferenceFileButton } from "./reference-file-button.tsx";
-import { startupRow, useStartupLists } from "@/app/welcome/startup-entrance.tsx";
+import { startupRow, useStartupLists, type StartupLists } from "@/app/welcome/startup-entrance.tsx";
 import { FileIcon } from "@/ui/file-icon.tsx";
 import { gitStatusLabels, indexWorkspaceGit } from "./git.ts";
 import { type WorkspaceGit } from "../../../shared/workspace.ts";
@@ -20,13 +20,14 @@ import { nativeFileEvents } from "./native-file.ts";
 
 type FileActions = { cwd: string; setError: (message: string) => void; openFile: (path: string) => void; referenceFile: (path: string) => boolean };
 
-function FileRow({ cwd, path, file, hasActions, setError, referenceFile, hint, children, ...button }: ComponentProps<"button"> & Omit<FileActions, "openFile"> & {
-	path: string; file: boolean; hasActions: boolean; hint: string;
+function FileRow({ lists, cwd, path, file, hasActions, setError, referenceFile, hint, children, ...button }: ComponentProps<"button"> & Omit<FileActions, "openFile"> & {
+	lists: StartupLists | null; path: string; file: boolean; hasActions: boolean; hint: string;
 }) {
 	const menu = useRowActionMenu(hasActions);
 	const clipboard = useClipboard();
 	const copy = () => clipboard.copy(path);
-	return <>
+	return <motion.div className="file-entry-row overlay-list-row" initial={false} animate={{ ...fade.animate, ...listDepth.visible }}
+		transition={{ duration: 0 }} {...startupRow(lists, path)}>
 		<Hint content={hint}><button type="button" {...button} aria-label={path} {...menu.trigger}
 			{...(hasActions && nativeFileEvents(cwd, path, file, setError))}>{children}</button></Hint>
 		{hasActions && <div className="row-actions">
@@ -38,7 +39,7 @@ function FileRow({ cwd, path, file, hasActions, setError, referenceFile, hint, c
 			<ReferenceFileButton path={path} referenceFile={referenceFile} placement="row" />
 			{menu.render([{ label: "复制路径", run: copy }, { label: "引用路径", run: () => referenceFile(path) }])}
 		</div>}
-	</>;
+	</motion.div>;
 }
 
 export const WorkspaceChanges = memo(function WorkspaceChanges({ git, selected, openFile, ...actions }: FileActions & {
@@ -50,14 +51,12 @@ export const WorkspaceChanges = memo(function WorkspaceChanges({ git, selected, 
 	return <ul ref={list.containerRef} style={list.style} className="workspace-changes" aria-label="工作区变更" {...interaction}>
 		{!changes.length && <li className="file-hint">没有文件变更</li>}
 		<AnimatePresence initial={Boolean(lists)}>{list.rows.map(({ item: change, index, key }) => <li key={key} data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
-			<motion.div className="file-entry-row overlay-list-row" initial={false} animate={{ ...fade.animate, ...listDepth.visible }} transition={{ duration: 0 }} {...startupRow(lists, change.path)}>
-				<FileRow {...actions} path={change.path} file hasActions={change.status !== "D"} hint={change.originalPath ? `${change.originalPath} -> ${change.path}` : change.path}
-					{...list.entryProps(index)} className="file-row file-change-row" data-status={change.status} aria-pressed={selected === change.path}
-					aria-description={gitStatusLabels[change.status]} onClick={() => openFile(change.path)}>
-					<span className="git-status" data-status={change.status} aria-hidden="true">{change.status}</span>
-					<FileIcon name={change.path} kind="file" /><span className="file-name">{change.path}</span>
-				</FileRow>
-			</motion.div>
+			<FileRow lists={lists} {...actions} path={change.path} file hasActions={change.status !== "D"} hint={change.originalPath ? `${change.originalPath} -> ${change.path}` : change.path}
+				{...list.entryProps(index)} className="file-row file-change-row" data-status={change.status} aria-pressed={selected === change.path}
+				aria-description={gitStatusLabels[change.status]} onClick={() => openFile(change.path)}>
+				<span className="git-status" data-status={change.status} aria-hidden="true">{change.status}</span>
+				<FileIcon name={change.path} kind="file" /><span className="file-name">{change.path}</span>
+			</FileRow>
 		</li>)}</AnimatePresence>
 	</ul>;
 });
@@ -94,8 +93,8 @@ export const WorkspaceTree = memo(function WorkspaceTree({ workbench, openFile, 
 					if (parent >= 0) list.focus(parent);
 				}
 			};
-			return <li key={key} {...li}><motion.div className="file-entry-row overlay-list-row" initial={false} animate={{ ...fade.animate, ...listDepth.visible }} transition={{ duration: 0 }} {...startupRow(lists, row.key)}>
-				<FileRow {...actions} path={entry.path} file={!directory} hasActions={!entry.virtual && change?.status !== "D"} hint={entry.path}
+			return <li key={key} {...li}>
+				<FileRow lists={lists} {...actions} path={entry.path} file={!directory} hasActions={!entry.virtual && change?.status !== "D"} hint={entry.path}
 					role="treeitem" aria-level={depth + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={directory ? open : undefined}
 					aria-selected={workbench.preview?.path === entry.path} aria-description={state} className="file-row" data-ignored={ignored} data-status={change?.status}
 					style={{ paddingInlineStart: `${0.25 + depth}em` }} {...navigation} onKeyDown={keyDown} onClick={() => directory ? toggle() : openFile(entry.path)}>
@@ -105,7 +104,7 @@ export const WorkspaceTree = memo(function WorkspaceTree({ workbench, openFile, 
 					{change && <span className="git-status" data-status={change.status} aria-hidden="true">{change.status}</span>}
 					{!change && descendants > 0 && <span className="git-descendants" aria-hidden="true">{descendants}</span>}
 				</FileRow>
-			</motion.div></li>;
+			</li>;
 		})}</AnimatePresence>
 	</ul>;
 });

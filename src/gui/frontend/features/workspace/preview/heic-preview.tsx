@@ -6,54 +6,45 @@ import { ImageViewport } from "@/ui/media/image-viewport.tsx";
 import type { HeicPixels, HeicPixelsResult } from "../../../../../harness/platform/media/heic/types.ts";
 import type { HeicPreviewRequest } from "./heic-preview-worker.ts";
 
-type Frame = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; pixels: HeicPixels };
-interface OpenImage {
+interface OpenImage extends Pick<HeicPixels, "imageCount" | "primaryIndex"> {
 	worker: Worker;
-	imageCount: number;
-	primaryIndex: number;
 	index: number;
-	frame: Frame;
+	frame: HeicPixelsResult | undefined;
 }
-type State = { kind: "loading" } | { kind: "error"; message: string } | { kind: "open"; image: OpenImage };
 
 export default function HeicPreview({ url, size, alt }: { url: string; size: number; alt: string }) {
-	const [state, setState] = useState<State>({ kind: "loading" });
+	const [image, setImage] = useState<OpenImage | { error: string }>();
 	const [attempt, setAttempt] = useState(0);
-	const receive = useEffectEvent((worker: Worker, result: HeicPixelsResult) => {
-		const frame: Frame = "error" in result ? { kind: "error", message: result.error } : { kind: "ready", pixels: result };
-		if (state.kind === "open") {
-			setState({ kind: "open", image: { ...state.image, frame } });
-		} else if ("error" in result) {
-			setState({ kind: "error", message: result.error });
+	const receive = useEffectEvent((worker: Worker, frame: HeicPixelsResult) => {
+		if (image && !("error" in image)) return setImage({ ...image, frame });
+		if ("error" in frame) {
 			worker.terminate();
-		} else {
-			setState({ kind: "open", image: {
-				worker, imageCount: result.imageCount, primaryIndex: result.primaryIndex,
-				index: result.primaryIndex, frame,
-			} });
+			return setImage(frame);
 		}
+		const { imageCount, primaryIndex } = frame;
+		setImage({ worker, imageCount, primaryIndex, index: primaryIndex, frame });
 	});
 	useEffect(() => {
-		setState({ kind: "loading" });
+		setImage(undefined);
 		const worker = new Worker(new URL("./heic-preview-worker.ts", import.meta.url), { type: "module" });
-		worker.onmessage = (event: MessageEvent<HeicPixelsResult>) => receive(worker, event.data);
+		worker.onmessage = ({ data }: MessageEvent<HeicPixelsResult>) => receive(worker, data);
 		worker.onerror = (event) => {
 			event.preventDefault();
-			setState({ kind: "error", message: event.message });
 			worker.terminate();
+			setImage({ error: event.message });
 		};
 		worker.postMessage({ kind: "open", url: new URL(url, document.baseURI).href } satisfies HeicPreviewRequest);
 		return () => { worker.onmessage = null; worker.onerror = null; worker.terminate(); };
 	}, [url, attempt]);
-	if (state.kind === "loading") return <p className="file-hint" role="status">正在加载 HEIC 图片…</p>;
-	if (state.kind === "error") return <div className="file-hint"><p role="alert">HEIC 读取失败：{state.message}</p>
+	if (!image) return <p className="file-hint" role="status">正在加载 HEIC 图片…</p>;
+	if ("error" in image) return <div className="file-hint"><p role="alert">HEIC 读取失败：{image.error}</p>
 		<Button variant="outline" size="sm" onClick={() => setAttempt(attempt + 1)}>重试 HEIC</Button></div>;
 
-	const image = state.image;
-	const busy = image.frame.kind === "loading";
+	const { frame } = image;
+	const busy = !frame;
 	const show = (index: number) => {
-		// 加载期间禁用切图，一次只等待一个结果，不保留上一张的像素缓冲。
-		setState({ kind: "open", image: { ...image, index, frame: { kind: "loading" } } });
+		// 切图期间禁用导航，释放上一张的像素缓冲。单帧解码失败仍可切到其他图片。
+		setImage({ ...image, index, frame: undefined });
 		image.worker.postMessage({ kind: "select", index } satisfies HeicPreviewRequest);
 	};
 	const navigation = image.imageCount > 1 && <>
@@ -69,10 +60,10 @@ export default function HeicPreview({ url, size, alt }: { url: string; size: num
 		<IconButton label="下一张图片" size="icon-sm" disabled={busy || image.index + 1 === image.imageCount} onClick={() => show(image.index + 1)}><ChevronRight /></IconButton>
 		{image.index === image.primaryIndex && <span className="text-muted-foreground">主图</span>}
 	</>;
-	return <ImageViewport dimensions={image.frame.kind === "ready" ? image.frame.pixels : undefined} size={size} toolbar={navigation}>
-		{(style) => image.frame.kind === "ready" ? <HeicCanvas pixels={image.frame.pixels} style={style} alt={`${alt}，第 ${image.index + 1} 张`} />
-			: image.frame.kind === "loading" ? <p className="media-hint" role="status">正在解码图片…</p>
-			: <p className="media-hint" role="alert">图片解码失败：{image.frame.message}</p>}
+	return <ImageViewport dimensions={frame && !("error" in frame) ? frame : undefined} size={size} toolbar={navigation}>
+		{(style) => !frame ? <p className="media-hint" role="status">正在解码图片…</p>
+			: "error" in frame ? <p className="media-hint" role="alert">图片解码失败：{frame.error}</p>
+			: <HeicCanvas pixels={frame} style={style} alt={`${alt}，第 ${image.index + 1} 张`} />}
 	</ImageViewport>;
 }
 

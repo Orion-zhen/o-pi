@@ -47,8 +47,7 @@ export class GuiReports {
 		}, 150);
 	}
 	private async load(source: ReportSource): Promise<void> {
-		const statsDirty = this.statsDirty;
-		const telemetryDirty = this.telemetryDirty;
+		const { statsDirty, telemetryDirty } = this;
 		this.statsDirty = this.telemetryDirty = false;
 		const { session, workspace, telemetry } = this.runtime;
 		const { sessionId } = session;
@@ -58,12 +57,13 @@ export class GuiReports {
 				this.publish(this.telemetry);
 			} catch (error) { this.reportError(error); }
 		}
-		if (statsDirty) {
-			try {
-				const value = await sessionStats(session, workspace);
-				if (this.source === source && !this.statsDirty) { this.stats = { type: "sessionStats", sessionId, value }; this.publish(this.stats); }
-			} catch (error) { if (this.source === source) this.reportError(error); }
-		}
+		if (!statsDirty) return;
+		try {
+			const value = await sessionStats(session, workspace);
+			if (this.source !== source || this.statsDirty) return;
+			this.stats = { type: "sessionStats", sessionId, value };
+			this.publish(this.stats);
+		} catch (error) { if (this.source === source) this.reportError(error); }
 	}
 	invalidate(): void {
 		clearTimeout(this.timer);

@@ -24,7 +24,7 @@ Web 与 Desktop 通过 `src/gui/host/` 接入 harness 的[交互入口](../runti
 
 搜索交互归 `frontend/features/sessions/`，协议定义启动查询、继续拉取和取消操作。每个 `GuiClient` 只持有当前搜索任务，新搜索替换旧搜索。`GuiHost` 中的搜索服务共享文件并发预算。搜索结果通过查询返回，不写入会话快照或向其他客户端广播。
 
-`host/catalog/session-search.ts` 组织候选和扫描，`session-reader.ts` 封装流式 JSONL 读取，`search-matcher.ts` 在有界文本窗口中查找关键词，保留 Unicode 码点边界和原文高亮区间。目录摘要复用读取器，只缓存列表元数据。每次搜索重新读取会话索引，先按标题返回命中项，再按需扫描剩余文件的正文。
+`host/catalog/session-search.ts` 组织候选和扫描，`src/harness/session/history/summary-reader.ts` 封装流式 JSONL 读取，`search-matcher.ts` 在有界文本窗口中查找关键词，保留 Unicode 码点边界和原文高亮区间。目录摘要复用读取器，只缓存列表元数据。每次搜索重新读取会话索引，先按标题返回命中项，再按需扫描剩余文件的正文。
 
 ## 会话交互
 
@@ -88,7 +88,7 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 
 `connection/use-operation.ts` 持有单次操作的空闲、处理中、成功或失败状态，阻止同一操作重复提交。组件读取派生状态，不单独维护处理中标记和错误收尾。卸载使结果回调失效，但不取消已提交的后台任务。成功回调中的程序错误交给全局诊断，不转成请求失败。
 
-`connection/latest-request.ts` 集中管理最新读取的发布与失效，供普通读取、输入补全和分页搜索使用。搜索保留分页与后端任务释放职责。工作区状态按 `cwd` 独立创建，同一路径的合并刷新继续由 `WorkspaceState` 串行调度，不与最新请求策略混用。
+`connection/latest-request.ts` 集中管理最新读取的发布与失效，供普通读取、输入补全和界面配置刷新使用。会话搜索在同一个 effect 内分页、丢弃过期结果并释放后端任务。工作区状态按 `cwd` 独立创建，同一路径的合并刷新继续由 `WorkspaceState` 串行调度，不与最新请求策略混用。
 
 配置文件原文用 `null` 表示文件缺失，空字符串表示零字节文件。编辑器只在展示和初始化草稿时使用模板，保存操作的 `original` 保留读取版本，写入前复核外部修改。
 

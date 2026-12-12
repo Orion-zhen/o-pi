@@ -1,7 +1,7 @@
 import { isRecord } from "../../../../harness/platform/record.ts";
 import { mcpDuplicateKeys, mcpNameKey, parseMcpConfig, validateMcpServer, type McpConfig, type McpIssue, type McpObject } from "../../../shared/config/mcp-validation.ts";
 
-export const mcpMapFields = ["env", "headers", "toolExposure"] as const;
+const mcpMapFields = ["env", "headers", "toolExposure"] as const;
 export type McpMapField = typeof mcpMapFields[number];
 export const mcpAuthModes = ["auto", "bearer", "headers", "provider"] as const;
 export type McpAuthMode = typeof mcpAuthModes[number];
@@ -21,16 +21,20 @@ export interface McpDraft { root: McpObject; servers: McpServerDraft[] }
 let nextId = 0;
 export function mcpId(): number { return nextId++; }
 
-export function createMcpServer(name: string, value: unknown): McpServerDraft {
-	const id = mcpId();
+export function createMcpServer(name: string, value: unknown, previous?: McpServerDraft): McpServerDraft {
+	const id = previous?.id ?? mcpId();
 	if (!isRecord(value)) return { id, name, raw: value };
+	const original = previous && "config" in previous ? previous : undefined;
 	const config = { ...value };
 	const maps: EditableMcpServer["maps"] = {};
 	for (const field of mcpMapFields) if (isRecord(config[field])) {
-		maps[field] = Object.entries(config[field]).map(([key, value]) => ({ id: mcpId(), key, value }));
+		const ids = new Map(original?.maps[field]?.map(({ key, id }) => [key, id]));
+		maps[field] = Object.entries(config[field]).map(([key, value]) => ({ id: ids.get(key) ?? mcpId(), key, value }));
 		delete config[field];
 	}
-	const args = Array.isArray(config.args) ? config.args.map((value: unknown) => ({ id: mcpId(), value })) : undefined;
+	const args = Array.isArray(config.args)
+		? config.args.map((value: unknown, index) => ({ id: original?.args?.[index]?.id ?? mcpId(), value }))
+		: undefined;
 	if (args) delete config.args;
 	const authorization = maps.headers?.find((row) => row.key.toLowerCase() === "authorization");
 	const bearer = typeof authorization?.value === "string" && authorization.value.startsWith("Bearer ");
@@ -39,16 +43,13 @@ export function createMcpServer(name: string, value: unknown): McpServerDraft {
 }
 
 export function copyMcpServer(server: McpServerDraft, name: string): McpServerDraft {
-	if ("raw" in server) return { ...server, name, id: mcpId() };
-	return {
-		...server, id: mcpId(), name,
-		...(server.args ? { args: server.args.map((arg) => ({ ...arg, id: mcpId() })) } : {}),
-		maps: Object.fromEntries(Object.entries(server.maps).map(([field, rows]) => [field, rows.map((row) => ({ ...row, id: mcpId() }))])),
-	};
+	return { ...server, name, id: mcpId() };
 }
 
-export function createMcpDraft({ mcpServers, ...root }: McpConfig): McpDraft {
-	const servers = Object.entries(mcpServers ?? {}).map(([name, value]) => createMcpServer(name, value));
+export function createMcpDraft({ mcpServers, ...root }: McpConfig, previous?: McpDraft): McpDraft {
+	// 从源码恢复表单时按服务名、键、参数位置复用原有行，保留焦点和展开状态。
+	const existing = new Map(previous?.servers.map((server) => [server.name, server]));
+	const servers = Object.entries(mcpServers ?? {}).map(([name, value]) => createMcpServer(name, value, existing.get(name)));
 	return { root, servers };
 }
 
@@ -64,20 +65,10 @@ function mcpServerValue(server: McpServerDraft): unknown {
 }
 
 export function mcpDraftIssues(servers: readonly McpServerDraft[]): { server: McpServerDraft; issues: McpIssue[] }[] {
-	const names = new Map<string, [McpServerDraft, ...McpServerDraft[]]>();
-	const grouped = servers.map((server) => {
-		const key = mcpNameKey(server.name);
-		let group = names.get(key);
-		if (group) group.push(server);
-		else {
-			group = [server];
-			names.set(key, group);
-		}
-		return { server, group };
-	});
-	return grouped.map(({ server, group: [first, second] }) => {
+	const names = Map.groupBy(servers, (server) => mcpNameKey(server.name));
+	return servers.map((server) => {
 		const issues = validateMcpServer(server.name, mcpServerValue(server));
-		const conflict = first.id === server.id ? second : first;
+		const conflict = names.get(mcpNameKey(server.name))?.find((other) => other !== server);
 		if (conflict) issues.push({ field: "name", message: `与 ${conflict.name} 名称冲突，- 与 _ 视为相同。` });
 		if (!("raw" in server)) for (const field of mcpMapFields) {
 			if (mcpDuplicateKeys((server.maps[field] ?? []).map(({ key }) => key))) issues.push({ field, message: "名称不能重复。" });

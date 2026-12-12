@@ -8,7 +8,7 @@ import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { useSectionEntrance } from "./welcome/startup-entrance.tsx";
 import type { GuiSessionTab } from "../../shared/protocol/state.ts";
-import type { SidebarView } from "./controls.ts";
+import type { SidebarView } from "./use-gui.ts";
 import type { usePanels } from "./use-panels.ts";
 import type { SessionView } from "@/features/sessions/session-state.ts";
 import { SessionTree } from "@/features/sessions/session-tree.tsx";

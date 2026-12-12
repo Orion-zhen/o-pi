@@ -6,7 +6,7 @@ import { ActivityState, toolDisplay } from "./tool-display.tsx";
 import { toolTarget } from "./tool-target.ts";
 import type { ToolActivity } from "./activity.ts";
 
-export function ToolSummary({ tool, open, stateLabel }: { tool: ToolActivity; open: boolean; stateLabel?: string }) {
+export function ToolSummary({ tool, open, stateLabel }: { tool: ToolActivity; open: boolean; stateLabel?: string | undefined }) {
 	const { label, icon: Icon } = toolDisplay(tool.name);
 	const target = toolTarget(tool.name, tool.args);
 	const facts = toolFacts({ ...tool, output: tool.output?.preview });

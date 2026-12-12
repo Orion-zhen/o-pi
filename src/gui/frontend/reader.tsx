@@ -77,7 +77,7 @@ function Reader() {
 		setLocation({ leafId: next, target: id });
 		setOpen(false);
 	}
-	return <TooltipProvider delayDuration={350}><ImagePreviewProvider sessionId={leafId} fallbackFocus={main}>
+	return <TooltipProvider><ImagePreviewProvider sessionId={leafId} fallbackFocus={main}>
 		<Sheet open={open} onOpenChange={setOpen}>
 			<div className="app"><main className="main-panel" ref={main} tabIndex={-1}>
 				<header className="topbar">

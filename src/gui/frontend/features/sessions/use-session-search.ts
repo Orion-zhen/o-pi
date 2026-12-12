@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GlobalSend } from "@/connection/connection.ts";
 import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { SessionSearchHit } from "../../../shared/session-search.ts";
-import { LatestRequest } from "@/connection/latest-request.ts";
 
 export type SessionSearchResults = { hits: SessionSearchHit[] } & (
 	| { state: "searching"; scanned: number; total: number }
@@ -10,63 +9,55 @@ export type SessionSearchResults = { hits: SessionSearchHit[] } & (
 	| { state: "error"; message: string }
 );
 
+const starting: SessionSearchResults = { state: "searching", hits: [], scanned: 0, total: 0 };
+const offline: SessionSearchResults = { state: "error", hits: [], message: "连接已断开，恢复后重新搜索。" };
+
 export function useSessionSearch(cwd: string, connected: boolean,
 	query: Query<GlobalQuery>, send: GlobalSend, reportError: (message: string) => void) {
 	const [input, setInput] = useState({ cwd, text: "" });
+	if (input.cwd !== cwd) setInput({ cwd, text: "" });
+	const { text } = input;
+	const normalized = text.trim();
+	const setText = useCallback((text: string) => setInput({ cwd, text }), [cwd]);
 	const [revision, setRevision] = useState(0);
 	const invalidate = useCallback((workspaces: string[] | null) => {
-		if (workspaces === null || workspaces.includes(cwd)) setRevision((value) => value + 1);
+		if (!workspaces || workspaces.includes(cwd)) setRevision(value => value + 1);
 	}, [cwd]);
 	const [response, setResponse] = useState<{ cwd: string; text: string; value: SessionSearchResults }>();
 	const online = useRef(connected);
 	online.current = connected;
-	const text = input.cwd === cwd ? input.text : "";
-	const normalized = text.trim();
-	const setText = useCallback((text: string) => setInput({ cwd, text }), [cwd]);
-	useEffect(() => { setInput({ cwd, text: "" }); }, [cwd]);
 
 	useEffect(() => {
 		if (!connected || !cwd || !normalized) return;
-		const request = new LatestRequest();
-		let id: string | undefined;
-		const hits: SessionSearchHit[] = [];
+		let disposed = false, id: string | undefined;
+		const publish = (value: SessionSearchResults) => setResponse({ cwd, text: normalized, value });
 		const cancel = () => {
 			if (!id || !online.current) return;
-			const current = id;
-			id = undefined;
-			void send({ action: "cancelSessionSearch", id: current }).catch((error: unknown) => {
+			void send({ action: "cancelSessionSearch", id }).catch((error: unknown) => {
 				if (online.current) reportError(error instanceof Error ? error.message : String(error));
 			});
+			id = undefined;
 		};
-		setResponse({ cwd, text: normalized, value: { state: "searching", hits: [], scanned: 0, total: 0 } });
-		const timer = setTimeout(() => {
-			void request.run<SessionSearchResults>(async (publish, signal) => {
-				signal.addEventListener("abort", cancel, { once: true });
-				try {
-					let page = await query({ query: "searchSessions", cwd, text: normalized });
-					id = page.id;
-					while (true) {
-						signal.throwIfAborted();
-						hits.push(...page.hits);
-						if (page.done) { id = undefined; return { state: "done", hits: [...hits] }; }
-						publish({ state: "searching", hits: [...hits], scanned: page.scanned, total: page.total });
-						page = await query({ query: "continueSessionSearch", id: page.id });
-					}
-				} finally { signal.removeEventListener("abort", cancel); cancel(); }
-			}, (result) => {
-				setResponse({ cwd, text: normalized, value: result.state === "ready" ? result.value
-					: { state: "error", hits: [...hits], message: result.message } });
-			});
+		publish(starting);
+		const timer = setTimeout(async () => {
+			const hits: SessionSearchHit[] = [];
+			try {
+				let page = await query({ query: "searchSessions", cwd, text: normalized });
+				id = page.id;
+				while (!disposed) {
+					hits.push(...page.hits);
+					if (page.done) { id = undefined; publish({ state: "done", hits }); return; }
+					publish({ state: "searching", hits: [...hits], scanned: page.scanned, total: page.total });
+					page = await query({ query: "continueSessionSearch", id: page.id });
+				}
+			} catch (error) {
+				if (!disposed) publish({ state: "error", hits, message: error instanceof Error ? error.message : String(error) });
+			} finally { cancel(); } // 首批结果可能在清理后才返回搜索 ID。
 		}, 250);
-		return () => { clearTimeout(timer); request.cancel(); };
+		return () => { disposed = true; clearTimeout(timer); cancel(); };
 	}, [cwd, normalized, connected, revision, query, send, reportError]);
 
-	let result: SessionSearchResults | undefined;
-	if (normalized) {
-		result = !connected ? { state: "error", hits: [], message: "连接已断开，恢复后重新搜索。" }
-			: response?.cwd === cwd && response.text === normalized ? response.value
-				: { state: "searching", hits: [], scanned: 0, total: 0 };
-	}
+	const result = !normalized ? undefined : !connected ? offline
+		: response?.cwd === cwd && response.text === normalized ? response.value : starting;
 	return useMemo(() => ({ text, setText, result, invalidate }), [text, setText, result, invalidate]);
 }
-export type SessionSearchView = ReturnType<typeof useSessionSearch>;

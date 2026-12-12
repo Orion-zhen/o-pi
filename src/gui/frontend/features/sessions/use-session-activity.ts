@@ -5,13 +5,20 @@ import type { GuiSessionActivity } from "../../../shared/protocol/state.ts";
 export type SessionActivity = GuiSessionActivity & { unread: boolean };
 export type ActivityState = "running" | "waiting" | "unread" | "idle";
 
+export const activityLabels = { idle: undefined, waiting: "等待审批", running: "运行中", unread: "有未读结果" };
 const priority: Record<ActivityState, number> = { idle: 0, unread: 1, running: 2, waiting: 3 };
+
+export function activityState(item: SessionActivity | undefined): ActivityState {
+	if (!item) return "idle";
+	if (item.state === "waiting") return "waiting";
+	if (item.state !== "idle") return "running";
+	return item.unread ? "unread" : "idle";
+}
 
 export function workspaceActivities(items: SessionActivity[]): Map<string, ActivityState> {
 	const states = new Map<string, ActivityState>();
 	for (const item of items) {
-		const state = item.state === "waiting" ? "waiting"
-			: item.state === "running" || item.state === "loading" ? "running" : item.unread ? "unread" : "idle";
+		const state = activityState(item);
 		const previous = states.get(item.cwd);
 		if (previous === undefined || priority[state] > priority[previous]) states.set(item.cwd, state);
 	}

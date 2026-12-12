@@ -55,11 +55,11 @@ function NestedCallRow({ call, active, stopped }: { call: GuiNestedCall; active:
 	const [expanded, setExpanded] = useDisclosureMemory(`nested:${call.id}`, null);
 	const state: ToolState = call.status === "ok" ? "completed" : call.status === "error" ? "failed"
 		: active ? "running" : stopped ? "stopped" : "unavailable";
-	const tool: ToolActivity = { id: call.id, name: call.name, args: call.arguments, state, output: call.output, ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }) };
+	const tool: ToolActivity = { id: call.id, name: call.name, args: call.arguments, state, output: call.output, durationMs: call.durationMs };
 	const open = expanded ?? state === "failed";
 	const error = call.status === "error" ? errorSummary(call) : "";
 	return <Collapsible className="tool-activity nested-tool-call" open={open} onOpenChange={setExpanded}>
-		<ToolSummary tool={tool} open={open} {...(state === "unavailable" ? { stateLabel: "未完成" } : {})} />
+		<ToolSummary tool={tool} open={open} stateLabel={state === "unavailable" ? "未完成" : undefined} />
 		<ActivityError>{error}</ActivityError>
 		<CollapsibleContent lazy><div className="nested-call-details">
 			{call.output ? <ToolBody tool={tool} /> : <div className="activity-body">

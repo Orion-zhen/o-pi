@@ -63,7 +63,7 @@ export function StorageSettings({ query, send, connected, active }: {
 		<SettingsHeading title="存储管理">
 			<Button variant="outline" size="sm" disabled={disabled} aria-busy={refreshing} onClick={() => { setStatus(""); setActionError(""); setRevision((value) => value + 1); }}>
 				<RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
-				<Crossfade value={refreshing ? "loading" : "idle"}>{refreshing ? "刷新中…" : "刷新"}</Crossfade>
+				<Crossfade value={refreshing ? "刷新中…" : "刷新"} />
 			</Button>
 		</SettingsHeading>
 		<Feedback message={!connected ? "连接已断开，恢复后重新统计" : ""} />

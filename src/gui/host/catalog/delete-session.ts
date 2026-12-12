@@ -12,13 +12,10 @@ export async function prepareSessionDeletion(files: string[], registeredFiles: R
 			continue;
 		}
 		if (!registeredFiles.has(file)) throw new Error("历史记录已不存在，请刷新列表。");
-		const exists = await lstat(file).then(
-			() => true,
-			(error: unknown) => {
-				if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
-				throw error;
-			},
-		);
+		const exists = await lstat(file).catch((error: unknown) => {
+			if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
+			throw error;
+		});
 		if (exists) throw new Error("当前会话不在共享历史目录中，不能通过此入口删除。");
 	}
 	return {

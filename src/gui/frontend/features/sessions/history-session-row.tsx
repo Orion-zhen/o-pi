@@ -10,6 +10,7 @@ import { MorphIcon } from "morphicons/react";
 import { FilledMessageSquare, FilledShield } from "@/ui/icon-shapes.ts";
 import type { GlobalAction } from "../../../shared/protocol/actions.ts";
 import { Feedback } from "@/ui/feedback.tsx";
+import { activityLabels, activityState } from "./use-session-activity.ts";
 import type { SessionListItem } from "./session-list.ts";
 import type { SessionSearchHit } from "../../../shared/session-search.ts";
 import { SearchExcerptText } from "./search-excerpt.tsx";
@@ -32,10 +33,8 @@ export const HistorySessionRow = memo(function HistorySessionRow({ item, entry, 
 	lists: StartupLists | null; match: SessionSearchHit | undefined;
 }) {
 	const { path, title, modified, selected, activity } = item;
-	const busy = activity !== undefined && activity.state !== "idle";
-	const waiting = activity?.state === "waiting";
-	const unread = activity?.unread === true;
-	const state = waiting ? "waiting" : busy ? "running" : unread ? "unread" : "idle";
+	const state = activityState(activity);
+	const waiting = state === "waiting";
 	const canDelete = state === "idle";
 	const [editing, setEditing] = useState(false);
 	const controlsDisabled = actionsDisabled || editing;
@@ -73,10 +72,10 @@ export const HistorySessionRow = memo(function HistorySessionRow({ item, entry, 
 			setEditing(false);
 			if (name !== title) run({ action: "renameSession", path, name });
 		}} /> : <Hint content={modified ? new Date(modified).toLocaleString("zh-CN") : undefined}><Button {...entry} {...menu.trigger} ref={button} variant="ghost" className="history-session" aria-label={title}
-			aria-current={selected ? "page" : undefined} data-unread={unread} aria-description={waiting ? "等待审批" : busy ? "运行中" : unread ? "有未读结果" : undefined} disabled={openDisabled}
+			aria-current={selected ? "page" : undefined} data-unread={!!activity?.unread} aria-description={activityLabels[state]} disabled={openDisabled}
 			onClick={() => open(item)}>
 			<MorphIcon icon={waiting ? FilledShield : selected ? FilledMessageSquare : MessageSquare} spring="smooth" size="1em"
-				className={waiting ? "approval-marker" : undefined} {...(waiting ? { label: "等待审批" } : {})} /><span className="history-session-label"><span className="history-session-title">
+				className={waiting ? "approval-marker" : undefined} {...(waiting ? { label: activityLabels.waiting } : {})} /><span className="history-session-label"><span className="history-session-title">
 				{match?.source === "title" ? <SearchExcerptText value={match.excerpt} /> : <SessionTitle title={title} state={activity?.titleGeneration} />}
 			</span>{match && match.source !== "title" && <span className="history-session-excerpt">
 				<SearchExcerptText value={match.excerpt} label={`${match.source === "user" ? "用户" : "助手"}: `} />

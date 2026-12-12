@@ -1,10 +1,10 @@
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import type { ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExecutionEndEvent } from "../../../harness/session/events.ts";
 import type { GuiLiveTool } from "../../shared/protocol/state.ts";
 import type { GuiNestedCall, GuiToolOutput } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "../../shared/projection/payloads.ts";
 import { nestedMutation } from "../../../harness/session/history/nested-mutation.ts";
 
-type ToolEvent = Extract<AgentEvent, { type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" }> & { parentToolCallId?: string };
+type ToolEvent = ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolExecutionEndEvent;
 interface LiveCall { rootId: string; value: GuiNestedCall }
 
 /** 按 SDK 生命周期维护调用。界面只接收顶层工具及统一的嵌套记录。 */
@@ -30,19 +30,19 @@ export class GuiLiveTools {
 		}
 		const current = this.get(id);
 		if (event.type === "tool_execution_update") {
-			this.calls.set(id, { ...current, value: { ...current.value,
-				output: this.payloads.progress(id, event.toolName, structuredClone(event.partialResult)) } });
+			const output = this.payloads.progress(id, event.toolName, structuredClone(event.partialResult));
+			current.value = { ...current.value, output };
 			return;
 		}
 		const output = this.finalOutput(current.rootId, event);
 		const { output: _progress, ...value } = current.value;
-		this.calls.set(id, { ...current, value: { ...value, name: event.toolName, status: event.isError ? "error" : "ok",
+		current.value = { ...value, name: event.toolName, status: event.isError ? "error" : "ok",
 			...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
 			...(output ? { output } : {}),
-		} });
+		};
 	}
 
-	private finalOutput(rootId: string, event: Extract<ToolEvent, { type: "tool_execution_end" }>): GuiToolOutput | undefined {
+	private finalOutput(rootId: string, event: ToolExecutionEndEvent): GuiToolOutput | undefined {
 		const { toolCallId: id, toolName, result, isError } = event;
 		if (id === rootId) return this.payloads.retainResult(id, toolName, structuredClone(result), isError);
 		// 嵌套调用只临时展示失败和写入差异，父会话历史会从会话树恢复。
@@ -73,24 +73,14 @@ export class GuiLiveTools {
 	}
 
 	project(): GuiLiveTool[] {
-		const tools: GuiLiveTool[] = [];
-		const nested = new Map<string, GuiNestedCall[]>();
-		for (const { rootId, value } of this.calls.values()) {
-			if (value.id === rootId) tools.push({
-				toolCallId: value.id, output: value.output,
-				...(value.status === "unfinished" ? {} : { completion: {
-					isError: value.status === "error", ...(value.durationMs === undefined ? {} : { durationMs: value.durationMs }),
-				} }),
-			});
-			else {
-				const calls = nested.get(rootId);
-				if (calls) calls.push(value);
-				else nested.set(rootId, [value]);
-			}
-		}
-		return tools.map((tool) => {
-			const calls = nested.get(tool.toolCallId);
-			return calls ? { ...tool, nestedCalls: { complete: false, calls } } : tool;
+		// 父调用先登记，更新时只替换其值，每组首项始终是顶层调用。
+		const groups = Map.groupBy(this.calls.values(), call => call.rootId);
+		return Array.from(groups, ([toolCallId, group]) => {
+			const { status, durationMs, output } = this.get(toolCallId).value;
+			const tool: GuiLiveTool = { toolCallId, output };
+			if (status !== "unfinished") tool.completion = { isError: status === "error", ...(durationMs !== undefined && { durationMs }) };
+			if (group.length > 1) tool.nestedCalls = { complete: false, calls: group.slice(1).map(call => call.value) };
+			return tool;
 		});
 	}
 }

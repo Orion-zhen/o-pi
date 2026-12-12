@@ -16,8 +16,8 @@ export class GuiSessionCatalog {
 	value: GuiSessionInfo[] | undefined;
 	workspaces: GuiWorkspaceInfo[] | undefined;
 	private pending: Promise<void> | undefined;
-	private dirty = false;
-	private changedDirectories: Set<string> | null = new Set();
+	// undefined 表示无需读取，空集只更新列表，null 使所有工作区的搜索失效。
+	private changedDirectories: Set<string> | null | undefined;
 	private closed = false;
 	private unwatch: (() => void) | undefined;
 	private timer: ReturnType<typeof setTimeout> | undefined;
@@ -31,7 +31,7 @@ export class GuiSessionCatalog {
 	/** 无参数只更新列表范围。目录变更使对应工作区搜索失效，null 表示整个历史目录。 */
 	schedule(directory?: string | null): void {
 		if (this.closed) return;
-		this.dirty = true;
+		if (this.changedDirectories === undefined) this.changedDirectories = new Set();
 		if (directory === null) this.changedDirectories = null;
 		else if (directory !== undefined) this.changedDirectories?.add(directory);
 		if (this.pending || this.timer) return;
@@ -46,7 +46,6 @@ export class GuiSessionCatalog {
 		if (this.closed) return Promise.resolve();
 		clearTimeout(this.timer);
 		this.timer = undefined;
-		this.dirty = true;
 		this.changedDirectories = null;
 		return this.flush();
 	}
@@ -55,10 +54,9 @@ export class GuiSessionCatalog {
 
 	private async load(): Promise<void> {
 		try {
-			while (this.dirty && !this.closed) {
-				this.dirty = false;
+			while (this.changedDirectories !== undefined && !this.closed) {
 				const changed = this.changedDirectories;
-				this.changedDirectories = new Set();
+				this.changedDirectories = undefined;
 				const { sessions, files } = await readSessionIndex(this.options.scope());
 				const workspaces = await listWorkspaces(files.map((file) => file.cwd), this.options.protectedWorkspaces());
 				if (this.closed) return;

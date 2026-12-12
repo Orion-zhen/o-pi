@@ -7,7 +7,7 @@ import { useConfirmation } from "@/ui/use-confirmation.ts";
 import { dateTime, Empty, number } from "./shared.tsx";
 
 export interface ResetCreditAction {
-	use(creditId: string): Promise<void>;
+	use(creditId: string): void;
 	disabled: boolean;
 	pendingId: string | undefined;
 }
@@ -32,11 +32,6 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 	action: ResetCreditAction;
 }) {
 	const confirmation = useConfirmation();
-	const activate = (id: string) => {
-		if (confirmation.armed !== id) { confirmation.arm(id); return; }
-		confirmation.cancel();
-		void action.use(id);
-	};
 	return <section className="reset-credits" aria-label="重置额度">
 		<header><h4>重置额度</h4><span>{number(value.availableCount)} 次可用</span></header>
 		{value.credits === undefined ? <Empty>服务商未提供重置额度明细。</Empty>
@@ -52,13 +47,11 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 						<dl><dt>到期时间</dt><dd>{credit.expiresAt === undefined ? "无到期时间" : <time dateTime={credit.expiresAt}>{dateTime(credit.expiresAt, timeZone)}</time>}</dd></dl>
 						<dl className="reset-credit-remaining"><dt>距到期</dt><dd>{expiryDistance(credit.expiresAt, generatedAt)}</dd></dl>
 						{id !== undefined && <Hint content={confirming ? "确定消耗这张重置卡" : "使用这张重置卡"} disabled={action.disabled}><Button
-							ref={confirming ? confirmation.button : undefined}
+							{...confirmation.props(id, () => action.use(id))}
 							variant="outline" size="sm" className="reset-credit-use"
 							data-confirming={confirming || pending}
 							disabled={action.disabled || credit.status !== "available" || expired || value.availableCount === 0}
 							aria-busy={pending}
-							onBlur={() => { if (confirming) confirmation.cancel(); }}
-							onClick={() => activate(id)}
 						>
 							<MorphIcon icon={pending ? LoaderCircle : confirming ? Check : Flame} spring="smooth" size="1em"
 								className={pending ? "animate-spin" : undefined} />

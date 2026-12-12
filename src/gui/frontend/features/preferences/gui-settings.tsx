@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from "react";
+import { Fragment, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { settle } from "@/ui/motion/transitions.ts";
@@ -13,7 +13,6 @@ import { Input } from "@/ui/input.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Switch } from "@/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
-import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { animateThemeChange } from "@/ui/theme/transition.ts";
 import { FontPicker } from "./font-picker.tsx";
 import { useLocalFonts } from "./use-local-fonts.ts";
@@ -29,8 +28,6 @@ type PreferencePath = MaterialPreferencePath | ["theme"] | ["theme_color"] | ["s
 const themeIcons: Record<string, typeof Monitor> = { system: Monitor, light: Sun, dark: Moon };
 
 export function GuiSettings({ title, section }: { title: string; section: GuiSection }) {
-	const themeHighlightId = useId();
-	const shortcutHighlightId = useId();
 	const state = useGuiSettings();
 	const [editing, setEditing] = useState(false);
 	const localFonts = useLocalFonts();
@@ -59,10 +56,10 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 		{section === "appearance" ? <>
 				<SettingsSection title="主题配色" actions={actions}><div className="settings-fields">
 					<SettingsRow label="主题" reset={{ value: document.value.theme, defaultValue: document.defaults.theme, apply: () => change(["theme"], undefined) }} disabled={blocked}>
-						<ToggleGroup type="single" size="sm" className="settings-preference-toggle" aria-label="主题" value={document.value.theme} disabled={blocked}>
+						<ToggleGroup animated type="single" size="sm" className="settings-preference-toggle" aria-label="主题" value={document.value.theme} disabled={blocked}>
 							{guiSchema.properties.theme.oneOf.map(({ const: value, title }) => {
 								const Icon = themeIcons[value];
-								return <ToggleGroupItem key={value} value={value} className="animated-background-target"
+								return <ToggleGroupItem key={value} value={value}
 									onClick={(event) => {
 										const current = document.value.theme;
 										if (value === current) return;
@@ -72,7 +69,6 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 										if ((current === "system" ? systemTheme : current) === (value === "system" ? systemTheme : value)) updateTheme();
 										else animateThemeChange(event.currentTarget, updateTheme);
 									}}>
-									<AnimatedBackground active={document.value.theme === value} layoutId={themeHighlightId} />
 									{Icon && <Icon aria-hidden="true" />}{title}
 								</ToggleGroupItem>;
 							})}
@@ -129,13 +125,12 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 			</SettingsSection>
 		</> : <SettingsSection title={title} actions={actions}><div className="settings-fields">
 				<SettingsRow label="发送快捷键" reset={{ value: document.value.send_shortcut, defaultValue: document.defaults.send_shortcut, apply: () => change(["send_shortcut"], undefined) }} disabled={blocked}>
-					<ToggleGroup type="single" size="sm" className="settings-preference-toggle" aria-label="发送快捷键" value={document.value.send_shortcut} disabled={blocked}
+					<ToggleGroup animated type="single" size="sm" className="settings-preference-toggle" aria-label="发送快捷键" value={document.value.send_shortcut} disabled={blocked}
 						onValueChange={(value) => { if (value) change(["send_shortcut"], value === document.defaults.send_shortcut ? undefined : value); }}>
 						{guiSchema.properties.send_shortcut.enum.map((value) => {
 							const keys = value.split("-").map((key) => key === "mod" ? modifierKey() : key === "enter" ? "Enter" : key);
 							const separator = keys.includes("⌘") ? " " : "+";
-							return <ToggleGroupItem key={value} value={value} className="animated-background-target shortcut-keys" aria-label={keys.join(separator)}>
-								<AnimatedBackground active={document.value.send_shortcut === value} layoutId={shortcutHighlightId} />
+							return <ToggleGroupItem key={value} value={value} className="shortcut-keys" aria-label={keys.join(separator)}>
 								{keys.map((key, index) => <Fragment key={key}>{index > 0 && separator}<kbd>{key}</kbd></Fragment>)}
 							</ToggleGroupItem>;
 						})}

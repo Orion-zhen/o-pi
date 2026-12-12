@@ -14,7 +14,7 @@ export const dateTime = (value: string, timeZone?: string) => new Intl.DateTimeF
 export type Tone = "accent" | "success" | "warning" | "danger";
 
 export function changingText(value: ReactNode) {
-	return typeof value === "string" ? <Crossfade value={value}>{value}</Crossfade> : value;
+	return typeof value === "string" ? <Crossfade value={value} /> : value;
 }
 
 export function Metrics({ items }: { items: { label: string; value: ReactNode; tone?: Tone }[] }) {

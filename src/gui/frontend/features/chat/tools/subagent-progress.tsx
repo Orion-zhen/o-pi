@@ -14,7 +14,7 @@ export const OpenSubagent = createContext<((runId: string, agent: string, trigge
 export function SubagentModel({ model, thinkingLevel, id }: { model: string | undefined; thinkingLevel: string | undefined; id?: string }) {
 	const label = thinkingLevel && model ? `${model}:${thinkingLevel}` : model;
 	return <AnimatePresence initial={false}>{label && <InlineFade className="subagent-model" id={id} title={label}>
-		<Crossfade value={label}>{label}</Crossfade>
+		<Crossfade value={label} />
 	</InlineFade>}</AnimatePresence>;
 }
 

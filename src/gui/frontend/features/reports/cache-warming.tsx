@@ -32,7 +32,7 @@ export function CacheWarming({ warming, totals }: { warming: StatsSnapshot["warm
 	const status = { inactive: "未运行", scheduled: "已计划", refreshing: "刷新中" }[state];
 	const rows: [string, ReactNode][] = [
 		["保温策略", { off: "关闭", streaming: "仅运行中", idle: "运行中和空闲时" }[mode]],
-		["当前状态", <Crossfade value={status}>{status}</Crossfade>],
+		["当前状态", <Crossfade value={status} />],
 	];
 	if (reason) rows.push(["原因", reasons[reason] ?? reason]);
 	if (nextWarmAt !== undefined) rows.push(["下次刷新", new Date(nextWarmAt).toLocaleTimeString("zh-CN")]);

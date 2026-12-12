@@ -28,14 +28,9 @@ export const Transcript = memo(function Transcript({ source, entryIds = noEntrie
 	const rows = useMemo(() => {
 		if (!notices?.groups.length) return replies;
 		const rows: Row[] = [...replies];
-		let inserted = 0;
-		for (const group of notices.groups) {
-			let index = 0;
-			for (const [i, row] of replies.entries()) {
-				if (rowLastIndex(row) < group.anchor) index = i + 1;
-				else break;
-			}
-			rows.splice(index + inserted++, 0, { kind: "notices", key: `notices:${group.anchor}`, group,
+		for (const [inserted, group] of notices.groups.entries()) {
+			const next = replies.findIndex(row => rowLastIndex(row) >= group.anchor);
+			rows.splice(next < 0 ? rows.length : next + inserted, 0, { kind: "notices", key: `notices:${group.anchor}`, group,
 				live: group.anchor >= notices.tail, clear: notices.clear });
 		}
 		return rows;
@@ -62,7 +57,7 @@ function InlineNotices({ group, live, clear }: InlineNotice) {
 }
 
 function rowLastIndex(row: TranscriptRow): number {
-	return row.kind === "message" ? row.messageIndex : row.messageIndices[row.messageIndices.length - 1] ?? -1;
+	return row.kind === "message" ? row.messageIndex : row.messageIndices.at(-1) ?? -1;
 }
 
 const Reply = memo(function Reply({ reply, entryIds }: { reply: TranscriptReply; entryIds: (string | undefined)[] }) {

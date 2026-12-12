@@ -3,7 +3,7 @@ import { DEFAULT_MCP_TIMEOUT_SECONDS, resolveExposureAlias } from "../../../../h
 import { configDraftText } from "@/forms/config-text.ts";
 import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
 import { mcpDefaultRegistration, parseMcpConfig, type McpConfig } from "../../../shared/config/mcp-validation.ts";
-import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, mcpMapFields, type McpDraft } from "./mcp-draft.ts";
+import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, type McpDraft } from "./mcp-draft.ts";
 
 type ParsedMcp = { state: "parsed"; value: McpConfig } | { state: "invalid"; message: string };
 export type McpEditor = { sourceEdited: boolean } & (
@@ -28,32 +28,16 @@ export function readMcpSource(content: string, sourceEdited = false): McpSource 
 	}
 }
 
-export function mcpForm(source: McpSource): McpEditor {
+export function mcpForm(source: McpSource, previous?: McpDraft): McpEditor {
 	if (source.parsed.state === "invalid") return source;
-	const draft = createMcpDraft(source.parsed.value);
+	const draft = createMcpDraft(source.parsed.value, previous);
 	return { mode: "form", draft, baselineDraft: draft, source: source.content, sourceEdited: source.sourceEdited };
 }
 
 export function discardMcpEditor(saved: McpSource, editor: McpEditor): McpEditor {
 	if (editor.mode === "source") return saved;
 	if (saved.content === editor.source) return { ...editor, draft: editor.baselineDraft, sourceEdited: false };
-	const restored = mcpForm(saved);
-	if (restored.mode === "source") return restored;
-	const previous = new Map(editor.baselineDraft.servers.map((server) => [server.name, server]));
-	const draft: McpDraft = { ...restored.draft, servers: restored.draft.servers.map((server) => {
-		const original = previous.get(server.name);
-		if (!original) return server;
-		if ("raw" in server || "raw" in original) return { ...server, id: original.id };
-		const maps = { ...server.maps };
-		for (const field of mcpMapFields) {
-			const rows = maps[field];
-			if (rows) maps[field] = rows.map((row) => ({ ...row, id: original.maps[field]?.find((item) => item.key === row.key)?.id ?? row.id }));
-		}
-		return { ...server, id: original.id, maps,
-			...(server.args && { args: server.args.map((arg, index) => ({ ...arg, id: original.args?.[index]?.id ?? arg.id })) }),
-		};
-	}) };
-	return { ...restored, draft, baselineDraft: draft };
+	return mcpForm(saved, editor.baselineDraft);
 }
 
 function comparableConfig({ mcpServers, ...root }: McpConfig): unknown {

@@ -4,7 +4,7 @@ import { KeyRound, Plus, RefreshCw, Settings, Cpu } from "lucide-react";
 import { Gauge, LoaderCircle, PanelLeftClose, PanelLeftOpen } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { motion } from "motion/react";
-import type { SidebarView } from "./controls.ts";
+import type { SidebarView } from "./use-gui.ts";
 import { SidebarWorkbench } from "./sidebar-workbench.tsx";
 import { useSectionEntrance } from "./welcome/startup-entrance.tsx";
 import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
@@ -47,7 +47,7 @@ export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close }: 
 			<ToolbarIconButton label="模型" disabled={!gui.canSubmit} onClick={() => open("model")}><Cpu /></ToolbarIconButton>
 			<ToolbarIconButton label="用量情况" tooltip={gui.usageLoading ? "正在查询用量…" : "用量情况"} className="usage-button"
 				disabled={!gui.canSubmit && !gui.usageLoading} aria-disabled={!gui.canSubmit || gui.usageLoading} aria-busy={gui.usageLoading}
-				onClick={() => { close(); void gui.openUsage(mobile); }}>
+				onClick={() => { close(); gui.openUsage(mobile); }}>
 				<MorphIcon icon={gui.usageLoading ? LoaderCircle : Gauge} spring="smooth" size="1em" className={gui.usageLoading ? "animate-spin" : undefined} />
 			</ToolbarIconButton>
 			<ToolbarIconButton label="重载资源" disabled={!gui.canChangeSession} onClick={() => { close(); void gui.sessionAction?.({ action: "reload" }).catch(gui.setError); }}><RefreshCw /></ToolbarIconButton>

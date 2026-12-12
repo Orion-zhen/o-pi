@@ -1,3 +1,4 @@
+import pLimit from "p-limit";
 import { milliseconds } from "../../harness/platform/time.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import path from "node:path";
@@ -53,9 +54,9 @@ export class GuiHost {
 	get localRoot() { return isRemoteLocation(this.workspaceRoot) || !this.workspaceRoot ? process.cwd() : this.workspaceRoot; }
 	initial: GuiSession | undefined;
 	private tasks = new Set<Promise<unknown>>();
-	private historyMutation: Promise<void> = Promise.resolve();
-	private storageMutation: Promise<void> = Promise.resolve();
-	private closed = false;
+	private readonly historyQueue = pLimit(1);
+	readonly manageStorage = pLimit(1);
+	private get closed() { return this.workbenchSignal.aborted; }
 	private activityPending = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private deleting = new Set<string>();
@@ -102,7 +103,7 @@ export class GuiHost {
 			const session = this.register(manager, { type: "session_start", reason: "startup" });
 			// 启动期间连接的页面也需要收到项目信任等交互。
 			if (!this.initial) this.initial = session;
-			for (const client of this.clients) if (!client.selected) void client.select(session, takeRemote).catch(error => client.reportError(error));
+			for (const client of this.clients) if (!client.selected) void client.select(session, { takeRemote }).catch(error => client.reportError(error));
 			try { await session.ensure(undefined, takeRemote); }
 			catch (error) { if (this.initial === session) this.initial = undefined; throw error; }
 			this.acceptInitial(session);
@@ -116,7 +117,7 @@ export class GuiHost {
 		this.emit({ type: "workspaceRoot", path: session.cwd });
 		this.catalog.schedule();
 		for (const client of this.clients) if (!client.selected) void client.select(session).catch(error => client.reportError(error));
-		if (session.execution) void session.execution.refreshModelCatalog().catch(error => this.reportError(error));
+		if (session.execution) void session.execution.interactive.dispatch({ action: "refreshModelCatalog" }).catch(error => this.reportError(error));
 		if (session.execution?.runtime.session.settingsManager.notices.pi_sdk_update) {
 			void this.track(piUpdateNotice(this.workbenchSignal)).then(message => {
 				this.pendingPiUpdate = message;
@@ -157,7 +158,7 @@ export class GuiHost {
 		this.tasks.add(task);
 		return task.finally(() => this.tasks.delete(task));
 	}
-	emit(event: GuiEvent): void { for (const client of this.clients) client.receiveHostEvent(event); }
+	emit(event: GuiEvent): void { for (const client of this.clients) client.emit(event); }
 	reportStartupError(error: unknown): void {
 		if (this.workspaceRoot) return;
 		this.startupError = error instanceof Error ? error.message : String(error);
@@ -226,9 +227,7 @@ export class GuiHost {
 	}
 	private changeHistory<T>(operation: () => Promise<T>): Promise<T> {
 		if (this.closed) return Promise.reject(new Error("宿主已关闭。"));
-		const pending = this.historyMutation.then(operation);
-		this.historyMutation = pending.then(() => {}, () => {});
-		return pending;
+		return this.track(this.historyQueue(operation));
 	}
 	rename(file: string, name: string, client: GuiClient): Promise<void> {
 		return this.changeHistory(async () => {
@@ -238,15 +237,10 @@ export class GuiHost {
 				await assertWritableHistoryFile(file);
 				target = registered();
 			}
-			if (target) await target.rename(name, client.forSession(target));
+			if (target) await target.rename(name, client);
 			else openHistoryManager(file).appendSessionInfo(name);
 			await this.catalog.refresh();
 		});
-	}
-	manageStorage<T>(operation: () => Promise<T>): Promise<T> {
-		const pending = this.storageMutation.then(operation);
-		this.storageMutation = pending.then(() => {}, () => {});
-		return pending;
 	}
 	async remove(files: string[], verify?: () => Promise<void>): Promise<void> {
 		const navigation: Promise<void>[] = [];
@@ -266,12 +260,12 @@ export class GuiHost {
 		})));
 	}
 	private async removeFiles(files: string[], navigation: Promise<void>[], verify?: () => Promise<void>) {
-		const normalized = [...new Set(files.map((file) => path.resolve(file)))];
-		const affected = [...this.sessions.values()].filter((session) => normalized.includes(session.file));
+		const normalized = new Set(files.map(file => path.resolve(file)));
+		const affected = [...this.sessions.values()].filter((session) => normalized.has(session.file));
 		try {
 			for (const session of affected) session.reserveDeletion();
 			for (const file of normalized) this.deleting.add(file);
-			const plan = await prepareSessionDeletion(normalized, new Set(affected.map((session) => session.file)));
+			const plan = await prepareSessionDeletion([...normalized], new Set(affected.map((session) => session.file)));
 			await plan.verify();
 			await verify?.();
 			for (const session of affected) await session.prepareDeletion();
@@ -292,13 +286,12 @@ export class GuiHost {
 	}
 	async dispose(): Promise<void> {
 		if (this.closed) return;
-		this.closed = true;
 		this.workbenchController.abort();
 		const catalogClosed = this.catalog.dispose();
 		clearTimeout(this.timer);
 		for (const client of [...this.clients]) client.close();
 		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.close(this.workbenchSignal.reason)));
-		await Promise.allSettled([this.startup, this.historyMutation, ...this.tasks]);
+		await Promise.allSettled([this.startup, ...this.tasks]);
 		results.push(...await Promise.allSettled([catalogClosed, lspManager.reload()]));
 		this.sessions.clear();
 		const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason);

@@ -1,85 +1,77 @@
-import { mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs";
+import { mkdirSync, readdirSync, watch, type FSWatcher, type WatchListener } from "node:fs";
 import path from "node:path";
 import { remoteHistoryRoots } from "../../../harness/runtime/workspace-bindings/location.ts";
 import { getSessionsDir } from "../../../harness/platform/storage/agent-paths.ts";
 
 const missing = (error: unknown) => error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 
-/** 只保存监听句柄。父目录监听负责会话目录的首次创建、删除和替换。 */
+/** 父目录监听负责历史根目录的首次创建、删除和替换。 */
 export function watchSessionDirectory(changed: (directory: string | null) => void, reportError: (error: unknown) => void): () => void {
 	const root = getSessionsDir();
 	const parent = path.dirname(root);
-	const directories = new Map<string, FSWatcher>();
-	let rootWatcher: FSWatcher | undefined;
-	let closed = false;
+	const roots = [root, ...remoteHistoryRoots()];
+	const watchers = new Map<string, FSWatcher>();
 	mkdirSync(parent, { recursive: true });
 
-	function stopRoot() {
-		rootWatcher?.close();
-		rootWatcher = undefined;
-		for (const watcher of directories.values()) watcher.close();
-		directories.clear();
+	function stop(directory: string) {
+		watchers.get(directory)?.close();
+		watchers.delete(directory);
 	}
-	function syncDirectories(replaced?: string | null) {
-		if (replaced) {
-			directories.get(replaced)?.close();
-			directories.delete(replaced);
-		}
-		const names = new Set(readdirSync(root, { withFileTypes: true })
-			.filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map((entry) => entry.name));
-		for (const [name, watcher] of directories) {
-			if (!names.has(name) || replaced === null) { watcher.close(); directories.delete(name); }
-		}
-		for (const name of names) {
-			if (directories.has(name)) continue;
-			try {
-				const watcher = watch(path.join(root, name), { persistent: false }, (_event, file) => {
-					if (!closed && (file === null || file.endsWith(".jsonl"))) changed(path.join(root, name));
-				});
-				watcher.on("error", reportError);
-				directories.set(name, watcher);
-			} catch (error) { if (!missing(error)) throw error; }
-		}
-	}
-	function connectRoot() {
-		stopRoot();
+
+	function observe(directory: string, receive: WatchListener<string>, recursive = false) {
+		stop(directory);
 		try {
-			rootWatcher = watch(root, { persistent: false }, (_event, name) => {
-				if (closed) return;
-				try { syncDirectories(name); }
-				catch (error) { if (!missing(error)) reportError(error); }
-				changed(name === null ? null : path.join(root, name));
-			});
-			rootWatcher.on("error", reportError);
-			syncDirectories();
-		} catch (error) { stopRoot(); if (!missing(error)) throw error; }
-	}
-	const remoteRoots = remoteHistoryRoots();
-	const remoteWatchers = new Map<string, FSWatcher>();
-	function connectRemote(root: string) {
-		remoteWatchers.get(root)?.close();
-		remoteWatchers.delete(root);
-		try {
-			const watcher = watch(root, { recursive: true, persistent: false }, (event, name) => {
-				if (closed) return;
-				if (!name || event === "rename" && name.split(path.sep).length <= 2) changed(null);
-				else if (name.endsWith(".jsonl")) changed(path.dirname(path.join(root, name)));
+			const watcher = watch(directory, { recursive, persistent: false }, (event, name) => {
+				if (watchers.get(directory) !== watcher) return;
+				try { receive(event, name); }
+				catch (error) { reportError(error); }
 			});
 			watcher.on("error", reportError);
-			remoteWatchers.set(root, watcher);
-		} catch (error) { if (!missing(error)) throw error; }
+			watchers.set(directory, watcher);
+		} catch (error) { if (directory === parent || !missing(error)) throw error; }
 	}
-	const parentWatcher = watch(parent, { persistent: false }, (_event, name) => {
-		if (closed || name !== null && name !== path.basename(root) && !remoteRoots.some(dir => name === path.basename(dir))) return;
+
+	// 本地需要单独跟踪链接到根目录外的工作区。
+	function syncLocal(replaced: string | null) {
+		const directories = new Set<string>();
 		try {
-			if (!name || name === path.basename(root)) connectRoot();
-			for (const dir of remoteRoots) if (!name || name === path.basename(dir)) connectRemote(dir);
+			if (watchers.has(root)) {
+				for (const entry of readdirSync(root, { withFileTypes: true })) {
+					if (entry.isDirectory() || entry.isSymbolicLink()) directories.add(path.join(root, entry.name));
+				}
+			}
+		} catch (error) { if (!missing(error)) throw error; }
+		for (const dir of watchers.keys()) {
+			if (path.dirname(dir) === root && (!replaced || !directories.has(dir) || path.basename(dir) === replaced)) stop(dir);
 		}
-		catch (error) { reportError(error); }
-		changed(null);
-	});
-	parentWatcher.on("error", reportError);
-	const close = () => { closed = true; for (const watcher of remoteWatchers.values()) watcher.close(); parentWatcher.close(); stopRoot(); };
-	try { connectRoot(); remoteRoots.forEach(connectRemote); } catch (error) { close(); throw error; }
+		for (const dir of directories) {
+			if (!watchers.has(dir)) observe(dir, (_, file) => {
+				if (!file || file.endsWith(".jsonl")) changed(dir);
+			});
+		}
+	}
+
+	function connect(dir: string) {
+		if (dir !== root) return observe(dir, (event, name) => {
+			if (!name || event === "rename" && name.split(path.sep).length <= 2) changed(null);
+			else if (name.endsWith(".jsonl")) changed(path.dirname(path.join(dir, name)));
+		}, true);
+		observe(root, (_, name) => {
+			syncLocal(name);
+			changed(name ? path.join(root, name) : null);
+		});
+		syncLocal(null);
+	}
+
+	const close = () => { for (const dir of watchers.keys()) stop(dir); };
+	try {
+		observe(parent, (_, name) => {
+			const affected = roots.filter(dir => !name || path.basename(dir) === name);
+			if (!affected.length) return;
+			affected.forEach(connect);
+			changed(null);
+		});
+		roots.forEach(connect);
+	} catch (error) { close(); throw error; }
 	return close;
 }

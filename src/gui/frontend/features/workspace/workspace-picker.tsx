@@ -34,7 +34,7 @@ export function WorkspacePicker({ gui, close, compact = false }: { gui: Workspac
 		<ActivityBorder state={state} />
 		<MorphIcon icon={approvalIcon ? FilledShield : remote ? FolderNetwork : FolderOpen} spring="smooth" size="1em"
 			className={approvalIcon ? "approval-marker" : undefined} {...(approvalIcon ? { label: "其他工作区等待审批" } : {})} />
-		{!compact && <Crossfade value={label}>{label}</Crossfade>}
+		{!compact && <Crossfade value={label} />}
 		<AnimatePresence initial={false}>{!compact && elsewhereWaiting && <InlineFade className="workspace-marker approval-marker">
 			<Shield fill="currentColor" role="img" aria-label="其他工作区等待审批" />
 		</InlineFade>}</AnimatePresence>

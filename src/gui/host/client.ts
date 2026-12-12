@@ -3,13 +3,12 @@ import { readLspServers } from "./workspace/lsp-servers.ts";
 import { randomUUID } from "node:crypto";
 import type { GuiAction, GuiActionResult } from "../shared/protocol/actions.ts";
 import type { GuiQuery, GuiQueryResults } from "../shared/protocol/queries.ts";
-import { type SessionTarget } from "../shared/protocol/state.ts";
-import { type GuiAttention } from "../shared/protocol/connection.ts";
-import { type GuiHostEvent } from "../shared/protocol/events.ts";
+import type { SessionTarget } from "../shared/protocol/state.ts";
+import type { GuiAttention } from "../shared/protocol/connection.ts";
+import type { GuiHostEvent } from "../shared/protocol/events.ts";
 import type { GuiDelivery } from "../shared/protocol/sync.ts";
 import type { GuiHost } from "./host.ts";
 import type { GuiSession } from "./session/session.ts";
-import type { SessionClient } from "./session/execution-context.ts";
 import { GuiChannel } from "./channel.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
 import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
@@ -32,6 +31,7 @@ import { isRemoteLocation } from "../../harness/workspace/remote/connections/tar
 import { withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "../../harness/runtime/workspace-bindings/location.ts";
 
 interface SelectOptions {
+	signal?: AbortSignal;
 	draftFrom?: string | undefined;
 	takeRemote?: TakeRemoteWorkspace | undefined;
 }
@@ -42,37 +42,11 @@ export class GuiClient {
 	private readonly resources = new FileResources(this.id);
 	private readonly storage: GuiStorage;
 	private readonly search: SessionSearchTask;
-	private requireSelection(): GuiSession {
-		if (!this.selected) throw new Error("请先选择有效会话。");
-		return this.selected;
-	}
-	private resolveFileResource(token: string) {
-		if (this.closed) throw new Error("客户端已断开。");
-		const session = this.requireSelection();
-		return { session, resource: this.resources.resolve(token, session.cwd) };
-	}
-	private async withRemoteResource<T>(session: GuiSession, read: (workspace: RemoteWorkspace) => Promise<T>) {
-		return session.use(this.forSession(session), ({ remote }) => {
-			if (!remote) throw new Error("当前会话不是远程工作区。");
-			return read(remote);
-		});
-	}
-	async openFileResource(token: string, signal: AbortSignal) {
-		const { session, resource } = this.resolveFileResource(token);
-		if (!isRemoteLocation(resource.cwd)) return resource;
-		const stat = await this.withRemoteResource(session, ({ native }) => native.previewStat(resource.path, signal));
-		return stat?.version === resource.version ? resource : null;
-	}
-	readResourceBlock(token: string, position: number, length: number, signal: AbortSignal) {
-		const { session, resource } = this.resolveFileResource(token);
-		if (!Number.isSafeInteger(position) || position < 0 || !Number.isInteger(length) || length <= 0 || length > RESOURCE_BLOCK || position + length > resource.size) throw new Error("无效远程预览区间。");
-		return this.withRemoteResource(session, ({ native }) => native.readPreview(resource.path, resource.version, position, length, signal));
-	}
 	selected: GuiSession | undefined;
 	allSessions = false;
 	private listeners = new Set<(event: GuiHostEvent) => void>();
 	private unsubscribe: (() => void) | undefined;
-	private closed = false;
+	get closed() { return this.lifetime.signal.aborted; }
 	private observing = true;
 	private connection?: { refreshDialogs(): void; close(): void };
 	private attention: GuiAttention | null = null;
@@ -88,19 +62,48 @@ export class GuiClient {
 		this.storage = new GuiStorage(host);
 		this.search = new SessionSearchTask(host.sessionSearch, (error) => this.reportError(error));
 	}
-	receiveHostEvent(event: GuiHostEvent): void {
-		if (event.type === "sessionsDeleted") {
-			for (const [cwd, session] of this.pendingSessions) if (event.ids.includes(session.id)) this.pendingSessions.delete(cwd);
-			for (const [cwd, id] of this.lastViewed) if (event.ids.includes(id)) this.lastViewed.delete(cwd);
-		}
-		this.emit(event);
+
+	private requireSelection(): GuiSession {
+		if (!this.selected) throw new Error("请先选择有效会话。");
+		return this.selected;
 	}
+	private resolveFileResource(token: string) {
+		if (this.closed) throw new Error("客户端已断开。");
+		const session = this.requireSelection();
+		return { session, resource: this.resources.resolve(token, session.cwd) };
+	}
+	private async withRemoteResource<T>(session: GuiSession, read: (workspace: RemoteWorkspace) => Promise<T>) {
+		return session.use(this, ({ remote }) => {
+			if (!remote) throw new Error("当前会话不是远程工作区。");
+			return read(remote);
+		});
+	}
+	async openFileResource(token: string, signal: AbortSignal) {
+		const { session, resource } = this.resolveFileResource(token);
+		if (!isRemoteLocation(resource.cwd)) return resource;
+		const stat = await this.withRemoteResource(session, ({ native }) => native.previewStat(resource.path, signal));
+		return stat?.version === resource.version ? resource : null;
+	}
+	readResourceBlock(token: string, position: number, length: number, signal: AbortSignal) {
+		const { session, resource } = this.resolveFileResource(token);
+		if (!Number.isSafeInteger(position) || position < 0 || !Number.isInteger(length) || length <= 0 || length > RESOURCE_BLOCK || position + length > resource.size) throw new Error("无效远程预览区间。");
+		return this.withRemoteResource(session, ({ native }) => native.readPreview(resource.path, resource.version, position, length, signal));
+	}
+
+	readonly emit = (event: GuiHostEvent) => {
+		if (event.type === "sessionsDeleted") {
+			const deleted = new Set(event.ids);
+			for (const [cwd, session] of this.pendingSessions) if (deleted.has(session.id)) this.pendingSessions.delete(cwd);
+			for (const [cwd, id] of this.lastViewed) if (deleted.has(id)) this.lastViewed.delete(cwd);
+		}
+		const value = this.withPrivateDialog(event);
+		for (const listener of this.listeners) listener(value);
+	};
 	private withPrivateDialog(event: GuiHostEvent): GuiHostEvent {
 		if (event.type !== "dialogs") return event;
 		const dialog = this.selected?.dialogs?.sudoFor(this.connection)?.dialog;
 		return dialog ? { type: "dialogs", value: [dialog, ...event.value] } : event;
 	}
-	emit(event: GuiHostEvent): void { for (const listener of this.listeners) listener(this.withPrivateDialog(event)); }
 	reportError(error: unknown): void { this.emit({ type: "feedback", message: error instanceof Error ? error.message : String(error), tone: "error" }); }
 	subscribe(listener: (event: GuiHostEvent) => void): () => void {
 		this.listeners.add(listener);
@@ -146,11 +149,9 @@ export class GuiClient {
 	}
 	private unbind(): void { this.unsubscribe?.(); this.unsubscribe = undefined; }
 	private bind(): void {
-		this.unbind();
-		if (this.observing && this.selected) {
-			this.unsubscribe = this.selected.subscribe((event) => this.emit(event));
-			this.selected.replay((event) => this.emit(event));
-		}
+		if (!this.observing || !this.selected || this.unsubscribe) return;
+		this.unsubscribe = this.selected.subscribe(this.emit);
+		this.selected.replay(this.emit);
 	}
 	private beginNavigation(): AbortSignal {
 		if (this.closed) throw new Error("客户端已断开。");
@@ -166,10 +167,7 @@ export class GuiClient {
 		this.selected = undefined;
 		this.emit(this.selectionEvent());
 	}
-	async select(session: GuiSession, takeRemote?: TakeRemoteWorkspace) {
-		return this.selectTarget(session, this.beginNavigation(), { takeRemote });
-	}
-	private async selectTarget(session: GuiSession, signal: AbortSignal, { draftFrom, takeRemote }: SelectOptions = {}) {
+	async select(session: GuiSession, { signal = this.beginNavigation(), draftFrom, takeRemote }: SelectOptions = {}) {
 		const previous = this.selected;
 		if (session !== previous) previous?.dialogs?.sudoFor(this.connection)?.close();
 		const refreshing = session.refreshCached();
@@ -183,7 +181,7 @@ export class GuiClient {
 		try {
 			if (refreshing) await refreshing;
 			if (signal.aborted) return;
-			await session.ensure(this.forSession(session), takeRemote);
+			await session.ensure(this, takeRemote);
 		} catch (error) {
 			if (signal.aborted) return;
 			this.unbind();
@@ -198,11 +196,6 @@ export class GuiClient {
 		this.host.acceptInitial(session);
 	}
 
-	forSession(session: GuiSession): SessionClient {
-		return event => {
-			if (!this.closed && (event.type === "download" || event.type === "editor" || this.selected === session)) this.emit(event);
-		};
-	}
 	private async newSession(source: GuiSession) {
 		if (this.creating?.cwd === source.cwd) return this.creating.task;
 		const pending = this.pendingSessions.get(source.cwd);
@@ -213,10 +206,10 @@ export class GuiClient {
 	}
 	private async createSession(source: GuiSession) {
 		const signal = this.beginNavigation();
-		const { manager, event } = await source.use(this.forSession(source), execution => newSessionFrom(source, execution.runtime.session));
+		const { manager, event } = await source.use(this, execution => newSessionFrom(source, execution.runtime.session));
 		if (signal.aborted) return;
 		const session = this.host.register(manager, event);
-		await this.selectTarget(session, signal, { draftFrom: source.pending ? source.id : undefined });
+		await this.select(session, { signal, draftFrom: source.pending ? source.id : undefined });
 		if (signal.aborted || !source.pending || !source.canRelease) return;
 		if (this.host.initial === source) this.host.initial = session;
 		await this.host.remove([source.file]);
@@ -227,15 +220,15 @@ export class GuiClient {
 		if (signal.aborted) return;
 		if (!session) throw new Error("会话已不存在。");
 		session.retryOfflineHistory();
-		return this.selectTarget(session, signal);
+		return this.select(session, { signal });
 	}
 	private fork(source: GuiSession, entryId: string) {
 		const signal = this.beginNavigation();
-		return source.use(this.forSession(source), execution => execution.interactive.change(async () => {
+		return source.use(this, execution => execution.interactive.change(async () => {
 			if (signal.aborted) return;
 			const { manager, event, selectedText } = forkSession(source, execution.runtime.session, entryId);
 			const forked = this.host.register(manager, event);
-			await this.selectTarget(forked, signal);
+			await this.select(forked, { signal });
 			if (!signal.aborted && selectedText) this.emit({ type: "editor", sessionId: forked.id, text: selectedText, mode: "replace" });
 		}));
 	}
@@ -250,49 +243,45 @@ export class GuiClient {
 			case "observe": {
 				if (this.observing === action.visible) return;
 				this.observing = action.visible;
+				if (!action.visible) return this.unbind();
 				const session = this.selected;
-				if (!action.visible) this.unbind();
-				else if (session) {
-					await session.refreshCached();
-					if (!this.observing || this.closed || this.selected !== session) return;
-					this.bind();
-					await session.ensure(this.forSession(session));
-				}
+				if (!session) return;
+				await session.refreshCached();
+				if (!this.observing || this.closed || this.selected !== session) return;
+				this.bind();
+				await session.ensure(this);
 				return;
 			}
-			case "cancelSessionSearch": await this.search.cancel(action.id); return;
-			case "removeStorage": await this.host.manageStorage(() => this.storage.remove(action.ids)); return;
-			case "saveMcpConfig": await saveMcpConfig(action.original, action.content); return;
-			case "saveSshConfig": await saveSshConfig(action.original, action.content); return;
-			case "saveModelServices": await saveModelServices(action.original, action.content); return;
-			case "saveModuleConfig": await saveModuleConfig(action.id, action.original, action.content); return;
+			case "cancelSessionSearch": return this.search.cancel(action.id);
+			case "removeStorage": return this.host.manageStorage(() => this.storage.remove(action.ids));
+			case "saveMcpConfig": return saveMcpConfig(action.original, action.content);
+			case "saveSshConfig": return saveSshConfig(action.original, action.content);
+			case "saveModelServices": return saveModelServices(action.original, action.content);
+			case "saveModuleConfig": return saveModuleConfig(action.id, action.original, action.content);
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
 			case "sessions":
 				this.allSessions = action.all;
-				await this.host.catalog.refresh(); return;
+				return this.host.catalog.refresh();
 			case "openSession": case "workspace": {
 				if (action.action === "openSession") await this.openSession(action);
 				else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd);
 				if (action.navigationId !== undefined) this.emit({ type: "navigationComplete", id: action.navigationId });
 				return;
 			}
-			case "deleteSession": await this.host.remove([action.path]); return;
+			case "deleteSession": return this.host.remove([action.path]);
 			case "removeWorkspace": {
 				if (action.path === this.host.workspaceRoot || [...this.host.clients].some((client) => client.selected?.cwd === action.path))
 					throw new Error("不能移除启动目录或当前工作区。");
-				const files = [
-					...await readSessionPaths(action.path),
-					...[...this.host.sessions.values()].filter((session) => session.cwd === action.path).map((session) => session.file),
-				];
-				if (!files.length) throw new Error("工作区已不在列表中。");
-				await this.host.remove(files); return;
+				const files = await readSessionPaths(action.path);
+				for (const session of this.host.sessions.values()) if (session.cwd === action.path) files.add(session.file);
+				if (!files.size) throw new Error("工作区已不在列表中。");
+				return this.host.remove([...files]);
 			}
-			case "renameSession": await this.host.rename(action.path, action.name, this); return;
+			case "renameSession": return this.host.rename(action.path, action.name, this);
 			case "autoTitleSession": {
 				const target = await this.host.openFile(action.path);
 				await target.refreshCached();
-				await target.use(this.forSession(target), execution => execution.interactive.generateTitle());
-				return;
+				return target.use(this, execution => execution.interactive.generateTitle());
 			}
 		}
 		const source = this.resolveSession(sessionId);
@@ -302,31 +291,24 @@ export class GuiClient {
 		if (action.action === "import") {
 			const signal = this.beginNavigation();
 			const manager = await importSession(action.content, source, signal);
-			if (!signal.aborted) await this.selectTarget(this.host.register(manager), signal);
+			if (!signal.aborted) await this.select(this.host.register(manager), { signal });
 			return;
 		}
-		const client = this.forSession(source);
 		if (action.action === "restoreSession") {
-			await source.use(client, (execution) => execution.interactive.change(async () => {
+			return source.use(this, execution => execution.interactive.change(async () => {
 				await restoreSession(source, action.path, this.lifetime.signal);
 				await this.host.catalog.refresh();
 			}));
-			return;
 		}
-		if (action.action === "dialog") {
-			const dialogs = source.dialogs;
-			if (!dialogs) throw new Error("对话框已结束，请刷新当前状态。");
-			dialogs.respond(action, source === this.selected ? this.connection : undefined);
-			return;
-		}
-		if (action.action === "clearNotices" || action.action === "abort" || action.action === "cancelLogin") return source.control(action, client);
+		if (action.action === "dialog") return source.requireDialogs().respond(action, source === this.selected ? this.connection : undefined);
+		if (action.action === "clearNotices" || action.action === "abort" || action.action === "cancelLogin") return source.control(action, this);
 		if (action.action === "prompt") {
 			// 内置命令可能替换并释放 source，先结束本次占用。
-			const next = await source.use(client, execution => execution.dispatch(action));
+			const next = await source.use(this, execution => execution.dispatch(action));
 			if (next) await this.perform(next, source.id);
 			return;
 		}
-		return source.use(client, (execution) => execution.dispatch(action));
+		return source.use(this, (execution) => execution.dispatch(action));
 	}
 	query<Q extends GuiQuery>(query: Q, sessionId: string | null): Promise<GuiQueryResults[Q["query"]]>;
 	query(query: GuiQuery, sessionId: string | null): Promise<GuiQueryResults[GuiQuery["query"]]> {
@@ -350,7 +332,7 @@ export class GuiClient {
 		if ("cwd" in query) {
 			const session = this.requireSelection();
 			if (query.cwd !== session.cwd) throw new Error("工作区已切换，请刷新后重试。");
-			return session.withWorktree(this.forSession(session), async tree => {
+			return session.withWorktree(this, async tree => {
 				switch (query.query) {
 					case "lspServers": return readLspServers(tree);
 					case "workspaceFiles": return listWorkspaceFiles(tree, query.path);
@@ -366,20 +348,17 @@ export class GuiClient {
 			});
 		}
 		const session = this.resolveSession(sessionId);
-		if (query.query === "approvalDetails") {
-			if (!session.dialogs) throw new Error("对话框已结束，请刷新当前状态。");
-			return session.dialogs.reveal(query.id);
-		}
-		if (query.query === "files") return session.withWorktree(this.forSession(session), async tree =>
+		if (query.query === "approvalDetails") return session.requireDialogs().reveal(query.id);
+		if (query.query === "files") return session.withWorktree(this, async tree =>
 			(await completeWorkspacePaths(tree, query.prefix, canReferenceFile)).map(item => item.value));
-		return session.query(this.forSession(session), query);
+		return session.query(this, query);
 	}
 	private async selectWorkspace(input: string, base: string) {
 		const signal = this.beginNavigation();
 		const existing = this.selected?.cwd === input ? this.selected : this.recentSession(input);
 		if (existing && (existing !== this.selected || !existing.offline && !existing.execution?.remote?.disconnected())) {
 			existing.retryOfflineHistory();
-			return this.selectTarget(existing, signal);
+			return this.select(existing, { signal });
 		}
 		try {
 			await withWorkspaceLocation(input, base, signal, async (workspace, takeRemote) => {
@@ -393,7 +372,7 @@ export class GuiClient {
 				}
 				if (recent) await recent.prepareReconnect();
 				signal.throwIfAborted();
-				await this.selectTarget(recent ?? this.host.newSession(workspace), signal, { takeRemote });
+				await this.select(recent ?? this.host.newSession(workspace), { signal, takeRemote });
 			});
 		} catch (error) {
 			// 首次从工作区列表进入时尚未选择会话。复用这次失败，不再尝试第二次远程连接。
@@ -403,7 +382,7 @@ export class GuiClient {
 			const session = await this.host.openFile(file);
 			signal.throwIfAborted();
 			session.rememberOffline(error.message);
-			await this.selectTarget(session, signal);
+			await this.select(session, { signal });
 		}
 	}
 	private recentSession(cwd: string) {
@@ -419,7 +398,6 @@ export class GuiClient {
 	}
 	close(): void {
 		if (this.closed) return;
-		this.closed = true;
 		this.lifetime.abort();
 		this.connection?.close();
 		this.navigation?.abort();

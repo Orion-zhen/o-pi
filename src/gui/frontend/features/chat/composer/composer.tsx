@@ -1,5 +1,5 @@
 import { isRemoteLocation } from "../../../../../harness/workspace/remote/connections/target.ts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type Ref, type RefObject } from "react";
 import { Toolbar } from "radix-ui";
 import { resize } from "motion";
 import { AnimatePresence, motion, type MotionStyle } from "motion/react";
@@ -16,15 +16,13 @@ import { Hint } from "@/ui/tooltip.tsx";
 import { ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
+import { Textarea } from "@/ui/input.tsx";
 import { InputHistory } from "./input-history.tsx";
 import { SendButton } from "./send-button.tsx";
-import type { Ref, RefObject } from "react";
 import type { GuiPreferences } from "../../../../shared/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
 import type { GuiPanel } from "../../../../shared/protocol/state.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
-import { useSessionDraft } from "@/features/sessions/use-session-draft.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";
 import { ContextUsage } from "./context-usage.tsx";
@@ -54,7 +52,10 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion: number;
 }) {
 	const { view, snapshot, send, query } = session;
-	const { draft, setDraft, images, setImages, files, setFiles, behavior, setBehavior } = useSessionDraft(view, gui.views);
+	const { connected, editor, views } = gui;
+	const subscribe = useCallback((listener: () => void) => views.subscribe(view, listener), [views, view]);
+	const { text: draft, images, files, behavior } = useSyncExternalStore(subscribe, () => view.draft);
+	const setDraft = (text: string) => views.update(view, () => ({ text }));
 	const initialReferenceVersion = useRef(referenceVersion);
 	const running = snapshot.running;
 	const commandMode = draft.startsWith("!");
@@ -64,10 +65,6 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 		&& (tool.callable || tool.exposure === "model-only" && tool.enabled)).length : snapshot.modelTools.length;
 	const mcpEnabled = snapshot.tools.some((tool) => tool.mcp && tool.enabled);
 	const toolIcon = codemode ? CodeXml : mcpEnabled ? Blocks : Wrench;
-	const {
-		connected,
-		editor,
-	} = gui;
 	const [error, setError] = useState("");
 	const reportError = (error: unknown) => setError(error instanceof Error ? error.message : String(error));
 	const [inputHeight, setInputHeight] = useState<number>();
@@ -79,7 +76,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries({ draft, connected, query });
 	const upload = useRef<HTMLInputElement>(null);
 	const fileDrop = useFileDrop();
-	const { attach, pending: attaching } = useAttachments(view, gui.views, setError);
+	const { attach, pending: attaching } = useAttachments(view, views, setError);
 	const hasContent = Boolean(draft.trim() || images.length || files.length);
 	const canPrompt = gui.canSubmit && !gui.workspaceMissing && hasContent && !attaching;
 	const setup = modelSetup(snapshot);
@@ -96,12 +93,12 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			return;
 		}
 		setError("");
-		gui.views.update(view, (current) => ({ ...current, text: "", images: [], files: [] }));
+		views.update(view, () => ({ text: "", images: [], files: [] }));
 		onSubmit();
 		void send({ action: "prompt", text: draft, images: images.map(({ id, ...image }) => image),
 			files: files.map(({ name, text }) => ({ name, text })), behavior }).catch((error: unknown) => {
 			reportError(error);
-			gui.views.update(view, (current) => ({ ...current,
+			views.update(view, (current) => ({
 				text: current.text || draft,
 				images: current.images.length ? current.images : images,
 				files: [...files, ...current.files],
@@ -116,14 +113,23 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			if (drop.kind === "cancel") return;
 			if (drop.kind === "workspace") { await send({ action: "workspace", path: drop.path }); return; }
 			const references = drop.references.map((path) => fileReference(path)).join("");
-			if (references) setDraft((text) => `${text}${text && !/\s$/.test(text) ? " " : ""}${references}`);
+			if (references) views.appendReference(view, references);
 			if (drop.attachments.length) await attach(files.filter((_, index) => drop.attachments.includes(index)));
-		} catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+		} catch (error) { reportError(error); }
 	};
-	const choices =
-		argumentChoices.length === 0 && /^\/\S*$/.test(draft)
-			? snapshot.commands.filter((command) => `/${command.name}`.startsWith(draft))
-			: [];
+	const commands = !argumentChoices.length && /^\/\S*$/.test(draft)
+		? snapshot.commands.filter(({ name }) => `/${name}`.startsWith(draft)) : [];
+	function suggestion(id: string, label: string, insert: () => string, { description, hint }: {
+		description?: string | undefined; hint?: string | undefined;
+	}) {
+		return <li key={id}><Hint content={hint}><Button variant="ghost" tabIndex={-1} data-suggestion={id}
+			className={description === undefined ? "animated-background-target" : "suggestion-command animated-background-target"}
+			onClick={() => { setDraft(insert()); editor.current?.focus(); }}>
+			<AnimatedBackground active={activeSuggestion === id} layoutId={suggestionHighlight} />
+			<span className="suggestion-label">{label}</span>
+			{description !== undefined && <span className="suggestion-description">{description}</span>}
+		</Button></Hint></li>;
+	}
 	return (
 		<motion.footer className="composer" data-focus-region ref={ref} style={style}>
 			<Feedback compact message={gui.workspaceMissing ? "工作目录不存在，无法发送消息。已保存的会话可在会话操作中复制到别处。" : ""} tone="warning" />
@@ -159,72 +165,24 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				)}
 				</AnimatePresence>
 				<AttachmentPreviews images={images} files={files}
-					removeImage={(id) => setImages((images) => images.filter((image) => image.id !== id))}
-					removeFile={(id) => setFiles((files) => files.filter((file) => file.id !== id))} />
+					removeImage={(id) => views.update(view, ({ images }) => ({ images: images.filter(image => image.id !== id) }))}
+					removeFile={(id) => views.update(view, ({ files }) => ({ files: files.filter(file => file.id !== id) }))} />
 				<AnimatePresence initial={false}>
-				{choices.length + argumentChoices.length + fileChoices.length > 0 && <Reveal>
+				{commands.length + argumentChoices.length + fileChoices.length > 0 && <Reveal>
 				<motion.ul layoutScroll {...suggestions} className="suggestions" aria-label="输入建议">
-					{choices.map((choice) => (
-						<li key={choice.name}>
-							<Hint content={choice.origin}><Button
-								variant="ghost"
-								tabIndex={-1}
-								className="suggestion-command animated-background-target"
-								data-suggestion={`command:${choice.name}`}
-								onClick={() => {
-									setDraft(`/${choice.name} `);
-									editor.current?.focus();
-								}}
-							>
-								<AnimatedBackground active={activeSuggestion === `command:${choice.name}`} layoutId={suggestionHighlight} />
-								<span className="suggestion-label">/{choice.name}</span>
-								<span className="suggestion-description">{choice.description}</span>
-							</Button></Hint>
-						</li>
-					))}
-					{argumentChoices.map((item) => (
-						<li key={item.value}>
-							<Button
-								variant="ghost"
-								tabIndex={-1}
-								className={`animated-background-target${item.description ? " suggestion-command" : ""}`}
-								data-suggestion={`argument:${item.value}`}
-								onClick={() => {
-									setDraft(`${draft.replace(/\s.*$/s, "")} ${item.value}`);
-									editor.current?.focus();
-								}}
-							>
-								<AnimatedBackground active={activeSuggestion === `argument:${item.value}`} layoutId={suggestionHighlight} />
-								<span className="suggestion-label">{item.label}</span>
-								{item.description && <span className="suggestion-description">{item.description}</span>}
-							</Button>
-						</li>
-					))}
-					{fileChoices.map((file) => (
-						<li key={file}>
-							<Hint content={file}><Button
-								variant="ghost"
-								tabIndex={-1}
-								className="animated-background-target"
-								data-suggestion={`file:${file}`}
-								onClick={() => {
-									const reference = fileReference(file, file.endsWith("/"));
-									setDraft((text) => text.replace(trailingFileReference, () => reference));
-									editor.current?.focus();
-								}}
-							>
-								<AnimatedBackground active={activeSuggestion === `file:${file}`} layoutId={suggestionHighlight} />
-								<span className="suggestion-label">{file}</span>
-							</Button></Hint>
-						</li>
-					))}
+					{commands.map(({ name, description, origin }) =>
+						suggestion(`command:${name}`, `/${name}`, () => `/${name} `, { description, hint: origin }))}
+					{argumentChoices.map(({ label, value, description }) =>
+						suggestion(`argument:${value}`, label, () => `${draft.replace(/\s.*$/s, "")} ${value}`, { description: description || undefined }))}
+					{fileChoices.map(file => suggestion(`file:${file}`, file, () =>
+						view.draft.text.replace(trailingFileReference, () => fileReference(file, file.endsWith("/"))), { hint: file }))}
 				</motion.ul>
 				</Reveal>}
 				</AnimatePresence>
 				<AnimatePresence initial={false}>
 				{commandMode && <Reveal><div className="composer-command-hint" role="status">
 					<Terminal aria-hidden="true" />
-					<Crossfade value={commandLabel}>{commandLabel}</Crossfade>
+					<Crossfade value={commandLabel} />
 				</div></Reveal>}
 				</AnimatePresence>
 				<motion.div className="composer-input" initial={false} animate={{ height: inputHeight ?? "auto" }} transition={settle}>
@@ -293,7 +251,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							tooltip={steering ? "切换为跟进" : "切换为引导"}
 							size="sm"
 							className="message-behavior"
-							onClick={() => setBehavior((current) => current === "steer" ? "followUp" : "steer")}
+							onClick={() => views.update(view, ({ behavior }) => ({ behavior: behavior === "steer" ? "followUp" : "steer" }))}
 						>
 							<MorphIcon icon={behaviorIcon} spring="smooth" size="1em" /><span className="message-behavior-label"><Crossfade value={behavior}>{behaviorLabel}</Crossfade></span>
 						</ToolbarIconButton>

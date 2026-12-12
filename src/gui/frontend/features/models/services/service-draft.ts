@@ -4,7 +4,6 @@ import type { ModelsConfig } from "../../../../../harness/models/config/schema.t
 import { comparableModelsDocument } from "./settings-view.ts";
 
 export type ChangeConfig = (path: ConfigPath, value: unknown) => void;
-export type ChangeDraft = (update: (content: string) => string) => void;
 
 export function parseServiceDraft(content: string, validate: (document: ModelsDocument) => ModelsConfig) {
 	let document: ModelsDocument | undefined;

@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
+import { useId, useState } from "react";
 import { Clock3, ShieldCheck } from "lucide-react";
 import { ApprovalActions, Choices, type ResponseControls } from "./approval-actions.tsx";
 import type { GuiDialog, GuiShellApproval } from "../../shared/protocol/state.ts";
@@ -37,13 +38,8 @@ export function Dialog({ dialog, send, reveal, restoreFocus }: { dialog: GuiDial
 }
 
 function Deadline({ at, deny = false }: { at: number; deny?: boolean }) {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(timer);
-	}, []);
 	return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Clock3 className="size-4" />
-		{Math.max(0, Math.ceil((at - now) / 1000))} 秒{deny ? "后超时拒绝" : "后结束"}
+		{useSecondsUntil(at)} 秒{deny ? "后超时拒绝" : "后结束"}
 	</p>;
 }
 

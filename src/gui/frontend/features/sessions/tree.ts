@@ -2,20 +2,20 @@ import type { GuiEntry, GuiMessage } from "../../../shared/messages/types.ts";
 
 export type EntryMessage = Exclude<GuiMessage, { role: "system" | "toolResult" }>;
 
-interface HistoryNode {
-	entry: GuiEntry;
-	children: HistoryNode[];
-}
-
 export interface GuiTreeNode {
 	entry: GuiEntry;
 	message: EntryMessage;
 	children: GuiTreeNode[];
 }
 
-export function messageContent(message: EntryMessage) {
-	return message.role === "bashExecution" ? message.command
+export function messageText(message: EntryMessage, mode: "copy" | "preview"): string {
+	const value = message.role === "bashExecution" ? message.command
 		: message.role === "compactionSummary" || message.role === "branchSummary" ? message.summary : message.content;
+	if (typeof value === "string") return value;
+	return value.flatMap(block => {
+		if (block.type === "text") return [block.text];
+		return mode === "preview" && block.type === "image" ? ["[图片]"] : [];
+	}).join(mode === "preview" ? " " : "\n\n");
 }
 
 export function entryMessage(entry: GuiEntry): EntryMessage | undefined {
@@ -31,28 +31,24 @@ export function hasEntryActions(message: EntryMessage): boolean {
 }
 
 export function sessionTree(entries: GuiEntry[], leafId: string | null): GuiTreeNode[] {
-	const nodes = new Map<string, HistoryNode>(entries.map((entry) => [entry.id, { entry, children: [] }]));
-	const roots: HistoryNode[] = [];
-	for (const node of nodes.values()) {
-		const parent = node.entry.parentId !== node.entry.id && node.entry.parentId ? nodes.get(node.entry.parentId) : undefined;
-		(parent?.children ?? roots).push(node);
-	}
+	const ids = new Set(entries.map(entry => entry.id));
+	const children = Map.groupBy(entries, ({ id, parentId }) => parentId && parentId !== id && ids.has(parentId) ? parentId : null);
 	const result: GuiTreeNode[] = [];
-	const pending = roots.reverse().map((node) => ({ node, target: result }));
-	while (true) {
-		const next = pending.pop();
-		if (!next) break;
-		const { node } = next;
-		let { target } = next;
-		const message = entryMessage(node.entry);
-		if (message && (node.entry.id === leafId || hasEntryActions(message))) {
-			const children: GuiTreeNode[] = [];
-			target.push({ entry: node.entry, message, children });
-			target = children;
+	const pending = (children.get(null) ?? []).reverse().map(entry => ({ entry, target: result }));
+	// 用显式栈跳过长会话中的隐藏条目，其子节点仍挂到最近的可见祖先下。
+	for (let next = pending.pop(); next; next = pending.pop()) {
+		const { entry } = next;
+		let target = next.target;
+		const message = entryMessage(entry);
+		if (message && (entry.id === leafId || hasEntryActions(message))) {
+			const nested: GuiTreeNode[] = [];
+			target.push({ entry, message, children: nested });
+			target = nested;
 		}
-		const children = node.children;
-		if (children.length > 1) children.sort((a, b) => Date.parse(a.entry.timestamp) - Date.parse(b.entry.timestamp)).reverse();
-		for (const child of children) pending.push({ node: child, target });
+		const branch = children.get(entry.id);
+		if (!branch) continue;
+		if (branch.length > 1) branch.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).reverse();
+		for (const child of branch) pending.push({ entry: child, target });
 	}
 	return result;
 }

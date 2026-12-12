@@ -32,9 +32,10 @@ export class WorkspaceState {
 	}
 	cancel(): void { this.pending.clear(); }
 	selectPreview(path: string | undefined): void {
-		for (const key of this.pending.keys()) if (key.startsWith("preview:") && key !== `preview:${path}`) this.pending.delete(key);
+		const previous = this.state.preview;
+		if (previous && previous.path !== path) this.pending.delete(`preview:${previous.path}`);
 		if (path === undefined) this.update({ preview: undefined });
-		else if (this.state.preview?.path !== path || this.state.preview.result.state !== "ready") this.update({ preview: { path, result: { state: "loading" } } });
+		else if (previous?.path !== path || previous.result.state !== "ready") this.update({ preview: { path, result: { state: "loading" } } });
 	}
 
 	/** 同一路径串行读取，期间的刷新合并为一次后续读取。 */

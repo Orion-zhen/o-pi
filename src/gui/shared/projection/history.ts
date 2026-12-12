@@ -27,55 +27,44 @@ export function projectBranchMessages(branch: readonly SessionEntry[], payloads:
 	});
 }
 
-/** 会话条目不可变，标签单独更新。历史正文投影一次，所有客户端共用。 */
+/** 每个执行实例独享历史。条目只追加，标签可更新，切换分支只改变叶节点。 */
 export class GuiHistory {
-	private cache = new WeakMap<SessionEntry, GuiEntry>();
-	private entries: GuiEntry[] = [];
-	private contextEntryIds: string[] = [];
-	private previous: {
-		count: number;
-		leafId: string | null;
-		value: { entries: GuiEntry[]; contextEntryIds: string[] };
-	} | undefined;
+	private value: { entries: GuiEntry[]; contextEntryIds: string[] } = { entries: [], contextEntryIds: [] };
+	private leafId: string | null = null;
 
 	constructor(private payloads: GuiPayloads) {}
 
 	project(manager: SessionManager) {
-		const count = manager.getEntryCount();
 		const leafId = manager.getLeafId();
-		const previous = this.previous;
-		// 每个执行实例独享历史缓存。标签和上下文编辑会追加条目，分支切换只改变叶节点。
-		if (previous?.count === count && previous.leafId === leafId)
-			return previous.value;
-		const entries = this.projectEntries(manager.getEntries(), id => manager.getLabel(id));
-		if (entries.length !== this.entries.length || entries.some((entry, index) => entry !== this.entries[index])) this.entries = entries;
-		const ids = manager.buildContextEntries().map((entry) => entry.id);
-		if (ids.length !== this.contextEntryIds.length || ids.some((id, index) => id !== this.contextEntryIds[index])) this.contextEntryIds = ids;
-		const value = { entries: this.entries, contextEntryIds: this.contextEntryIds };
-		this.previous = { count, leafId, value };
-		return value;
+		const previous = this.value;
+		const appended = manager.getEntryCount() !== previous.entries.length;
+		if (!appended && this.leafId === leafId) return previous;
+
+		const entries = appended ? this.projectEntries(manager.getEntries(), id => manager.getLabel(id)) : previous.entries;
+		const ids = manager.buildContextEntries().map(entry => entry.id);
+		const unchanged = ids.length === previous.contextEntryIds.length && ids.every((id, index) => id === previous.contextEntryIds[index]);
+		this.leafId = leafId;
+		this.value = { entries, contextEntryIds: unchanged ? previous.contextEntryIds : ids };
+		return this.value;
 	}
 
 	projectEntries(source: SessionEntry[], getLabel: (id: string) => string | undefined) {
-		const targets = new Map<string, GuiNestedCalls>();
-		for (const entry of source) {
-			if (this.cache.has(entry)) continue;
+		const previous = this.value.entries;
+		const nested = new Map<string, GuiNestedCalls>();
+		for (const entry of source.slice(previous.length)) {
 			const calls = entryNestedCalls(entry);
-			if (calls) targets.set(entry.id, calls);
+			if (calls) nested.set(entry.id, calls);
 		}
-		const nested = restoreNestedMutations(source, targets, this.payloads);
-		return source.map((entry) => {
+		if (nested.size) restoreNestedMutations(source, nested, this.payloads);
+		return source.map((entry, index): GuiEntry => {
 			const label = getLabel(entry.id);
-			let value = this.cache.get(entry);
-			if (!value) {
-				const pruned = readPruneEntry(entry);
-				value = { id: entry.id, parentId: entry.parentId, type: entry.type, timestamp: entry.timestamp, label,
-					messages: entryMessages(entry, this.payloads, nested.get(entry.id)),
-					...(pruned ? { prunedToolCallIds: pruned.toolCallIds } : {}),
-				};
-			} else if (value.label !== label) value = { ...value, label };
-			this.cache.set(entry, value);
-			return value;
+			const cached = previous[index];
+			if (cached) return cached.label === label ? cached : { ...cached, label };
+			const pruned = readPruneEntry(entry);
+			return { id: entry.id, parentId: entry.parentId, type: entry.type, timestamp: entry.timestamp, label,
+				messages: entryMessages(entry, this.payloads, nested.get(entry.id)),
+				...(pruned ? { prunedToolCallIds: pruned.toolCallIds } : {}),
+			};
 		});
 	}
 }

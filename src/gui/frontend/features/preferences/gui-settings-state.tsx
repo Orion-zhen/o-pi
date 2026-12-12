@@ -1,7 +1,7 @@
 import { readPreferenceSource } from "../../../shared/config/gui-validation.ts";
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConfigCommand } from "@/connection/connection.ts";
-import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
+import { useSettingsDraft } from "@/forms/drafts.tsx";
 import type { GuiConfigDocument, GuiConfigDraft } from "../../../shared/config/preferences.ts";
 import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import { guiSections, preferenceSave, sectionChanged, type GuiSection, type ReadyGuiConfig, type ReadyGuiDraft } from "./gui-settings-draft.ts";
@@ -34,14 +34,13 @@ export function GuiSettingsProvider({ document: latest, send, query, disabled, r
 		setThemePreview(previewTheme);
 		return () => setThemePreview(undefined);
 	}, [previewTheme]);
-	const { saving } = useSettingsState();
 	const categories = useMemo(() => {
 		if (!draft) return [];
 		const { base, document } = draft;
 		return guiSections.filter((section) => draft.kind === "source" && section === draft.section
 			|| base.state === "ready" && document.state === "ready" && sectionChanged(base.value, document.value, section));
 	}, [draft]);
-	useSettingsDraft("gui", {
+	const blocked = useSettingsDraft("gui", {
 		title: "GUI 设置", categories, blocked: disabled,
 		plan: draft === undefined ? { state: "clean" } : draft.document.state === "error" ? { state: "invalid" } : { state: "ready", save: async () => {
 			const content = draft.kind === "form"
@@ -54,7 +53,7 @@ export function GuiSettingsProvider({ document: latest, send, query, disabled, r
 		discard: () => setDraft(undefined),
 	});
 	const state: GuiSettingsState | undefined = latest && {
-		latest, document: draft?.document ?? latest, blocked: disabled || saving,
+		latest, document: draft?.document ?? latest, blocked,
 		update: (previous, next) => {
 			const updated: Draft = draft?.kind === "source" ? { ...draft, document: next }
 				: { kind: "form", base: draft?.base ?? previous, document: next };

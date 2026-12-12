@@ -1,4 +1,4 @@
-import { createContext, useId } from "react";
+import { useId } from "react";
 import { MODEL_INPUT_MODALITIES, type ModelInputModality } from "@earendil-works/pi-ai/providers/model-schema";
 import { equalConfigValues } from "../../../../../harness/workspace/config/values.ts";
 import { Input } from "@/ui/input.tsx";
@@ -8,7 +8,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
 import { SettingsChoice, SettingsRow } from "@/forms/settings-controls.tsx";
 
 export const textValue = (value: unknown): string => typeof value === "string" || typeof value === "number" ? String(value) : "";
-export const ModelApiChoicesContext = createContext<readonly string[]>([]);
 const unset = "@unset";
 
 type FieldProps<T, Value = T> = {

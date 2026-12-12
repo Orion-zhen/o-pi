@@ -1,7 +1,8 @@
+import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
+import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { getCodexSpeed } from "../../../harness/models/codex-speed/state.ts";
-import type { GuiSnapshot } from "../../shared/protocol/state.ts";
+import type { GuiModel, GuiSnapshot } from "../../shared/protocol/state.ts";
 import type { WorkspaceRuntime } from "../../../harness/runtime/open-session.ts";
-import { guiModel } from "../session/runtime.ts";
 
 /** 仅投影运行状态与配置。会话历史、工具和命令由各自的读取路径提供。 */
 export function sessionStatus({ session, services }: WorkspaceRuntime) {
@@ -27,4 +28,16 @@ export function sessionStatus({ session, services }: WorkspaceRuntime) {
 			oauth: provider.auth.oauth !== undefined, authenticated: services.modelRuntime.hasConfiguredAuth(provider.id),
 		})),
 	} satisfies Partial<GuiSnapshot>;
+}
+
+function guiModel(model: Model<Api>): GuiModel {
+	return {
+		id: model.id, provider: model.provider, name: model.name, contextWindow: model.contextWindow,
+		...(model.label !== undefined && { label: model.label }),
+		...(model.rank !== undefined && { rank: model.rank }),
+		thinking: {
+			levels: getSupportedThinkingLevels(model),
+			resolved: Object.fromEntries(MODEL_THINKING_LEVELS.map((level) => [level, clampThinkingLevel(model, level)])),
+		},
+	};
 }

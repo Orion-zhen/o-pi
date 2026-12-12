@@ -12,7 +12,7 @@ import { sessionGroups } from "@/features/modules/module-fields.ts";
 import { displayField, moduleConfigFields } from "@/features/modules/module-schema.ts";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
-import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
+import { useSettingsDraft } from "@/forms/drafts.tsx";
 
 const fields = moduleConfigFields(sessionSchema);
 const groups = sessionGroups.map(({ title, fields: items }) => ({
@@ -39,9 +39,8 @@ export function AgentSettings({ settings, models, currentModel, send, query, dis
 	const sourceDirty = editor.kind === "file" && editor.content !== (editor.original ?? "");
 	const sourceError = sourceDirty ? parseModuleObject(editor.content).error : "";
 	const loading = editor.kind === "loading";
-	const { saving } = useSettingsState();
 	const [error, setError] = useState("");
-	useSettingsDraft("agent", {
+	const locked = useSettingsDraft("agent", {
 		title: "会话行为", blocked: disabled,
 		plan: !formDirty && !sourceDirty ? { state: "clean" } : sourceError ? { state: "invalid" } : { state: "ready", save: async () => {
 			if (editor.kind === "file") await send({ action: "saveSettingsFile", original: editor.original, content: editor.content });
@@ -53,7 +52,7 @@ export function AgentSettings({ settings, models, currentModel, send, query, dis
 			setError("");
 		},
 	});
-	const blocked = disabled || saving || sourceDirty || loading;
+	const blocked = locked || sourceDirty || loading;
 	const draft: Record<string, unknown> = changes;
 	const valueAt = (path: string) => Object.hasOwn(draft, path) ? draft[path] : configAt(settings, path);
 	const change = (path: keyof Changes, value: unknown) => {
@@ -73,16 +72,16 @@ export function AgentSettings({ settings, models, currentModel, send, query, dis
 		}
 	};
 	if (editor.kind === "file" && editor.view === "source") return <div className="settings-module">
-		<SettingsSection title="会话行为" source actions={<SettingsSourceButton file="session.jsonc" source disabled={disabled || saving || !!sourceError}
+		<SettingsSection title="会话行为" source actions={<SettingsSourceButton file="session.jsonc" source disabled={locked || !!sourceError}
 			onClick={() => setEditor(sourceDirty ? { ...editor, view: "form" } : form)} />}>
-			<SourceEditor file="session.jsonc" label="设置 JSONC" value={editor.content} disabled={disabled || saving}
+			<SourceEditor file="session.jsonc" label="设置 JSONC" value={editor.content} disabled={locked}
 				onChange={content => setEditor({ ...editor, content })} />
 			<Feedback message={sourceError} tone="error" />
 		</SettingsSection>
 	</div>;
 	return <div className="settings-module">
 		{groups.map(({ title, fields: items }, index) => <SettingsSection key={title} title={title} actions={index === 0 &&
-			<SettingsSourceButton file="session.jsonc" disabled={loading || disabled || saving || formDirty} onClick={() => void openConfig()} />}>
+			<SettingsSourceButton file="session.jsonc" disabled={loading || locked || formDirty} onClick={() => void openConfig()} />}>
 			<div className="settings-fields">{items.map(field => <ConfigRow key={field.path} field={field} schema={field.schema}
 				models={models} currentModel={currentModel} valueAt={valueAt} disabled={blocked} change={value => change(field.path, value)}
 				reset={field.schema.nullable ? { defaultValue: null, apply: () => change(field.path, null) } : undefined} />)}</div>

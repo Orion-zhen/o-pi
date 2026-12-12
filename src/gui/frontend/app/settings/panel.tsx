@@ -25,6 +25,9 @@ import { settingsCategories, settingsGroups, type SettingsCategory } from "./nav
 import { SettingsCategoryContext, SettingsStateContext, type useSettingsCoordinator } from "@/forms/drafts.tsx";
 import "./settings.css";
 
+type Selection = { category: SettingsCategory; direction: number; visited: Set<SettingsCategory> };
+const categories = settingsCategories.map(({ id }) => id);
+
 export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, connected, refreshGuiConfig, coordinator, initialCategory }: {
 	session: ReadySession | null; guiConfig: GuiConfigDocument | undefined;
 	dispatch: GlobalSend; globalQuery: Query<GlobalQuery | WorkspaceQuery>;
@@ -34,24 +37,21 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 }) {
 	useEffect(() => { void refreshGuiConfig(); }, [refreshGuiConfig]);
 	const initial = initialCategory === "mcp" ? "connections" : "appearance";
-	const [{ category, direction }, setSelection] = useState<{ category: SettingsCategory; direction: number }>({ category: initial, direction: 0 });
+	const [{ category, direction, visited }, setSelection] = useState<Selection>(() => ({
+		category: initial, direction: 0, visited: new Set([initial]),
+	}));
 	const highlightId = useId();
-	const [visited, setVisited] = useState<Set<SettingsCategory>>(() => new Set([initial]));
 	const snapshot = session?.snapshot;
 	const { setDraft, saving, dirtyPages } = coordinator;
 	const state = useMemo(() => ({ setDraft, saving }), [setDraft, saving]);
 	const selectCategory = (value: string) => {
-		const category = settingsCategories.find(({ id }) => id === value);
-		if (!category) return;
-		const { id } = category;
-		setSelection((previous) => {
-			// Radix 的聚焦与点击可连续通知同一分类，保留首次计算的方向。
-			if (previous.category === id) return previous;
-			return { category: id, direction: Math.sign(
-				settingsCategories.findIndex((item) => item.id === id) - settingsCategories.findIndex((item) => item.id === previous.category),
-			) };
+		const next = categories.find(id => id === value);
+		if (!next) return;
+		// Radix 的聚焦与点击可连续通知同一分类，保留首次计算的方向。
+		setSelection(previous => previous.category === next ? previous : {
+			category: next, direction: Math.sign(categories.indexOf(next) - categories.indexOf(previous.category)),
+			visited: new Set([...previous.visited, next]),
 		});
-		setVisited((previous) => new Set([...previous, id]));
 	};
 	const module = (id: ModuleConfigId, title: string) => <ModuleSettings id={id} title={title} query={globalQuery} send={dispatch}
 		disabled={!connected} models={snapshot?.models ?? []} currentModel={snapshot?.model ?? null} />;

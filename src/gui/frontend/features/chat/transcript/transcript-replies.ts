@@ -1,9 +1,10 @@
 import { summarizeActivity } from "./activity-summary.ts";
 import { replyMetrics } from "../messages/metrics.ts";
 import { getAssistantPerformance } from "../../../../../harness/observability/message-performance/types.ts";
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./transcript-items.ts";
-import type { ToolState } from "../../../../shared/messages/types.ts";
+import type { GuiMessage, ToolState } from "../../../../shared/messages/types.ts";
 
 type ReplyState = "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
 export interface TranscriptReply {
@@ -21,13 +22,8 @@ export interface TranscriptReply {
 	error: string | undefined;
 }
 export type TranscriptRow = Extract<TranscriptItem, { kind: "message" }> | TranscriptReply;
-interface ReplyDraft {
-	kind: "reply";
-	key: string;
-	items: TranscriptItem[];
-	messageIndices: number[];
+interface ReplyDraft extends Pick<TranscriptReply, "key" | "items" | "messageIndices"> {
 	assistants: AssistantMessage[];
-	followedByUser: boolean;
 	lastAssistant: { message: AssistantMessage; index: number; identity: { model: string; timestamp: number } } | undefined;
 }
 
@@ -40,13 +36,18 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 	const calls = new Set(messages.flatMap((message) => message.role === "assistant"
 		? message.content.flatMap((block) => block.type === "toolCall" ? [block.id] : []) : []));
 	const models = new Map(source.models.map((model) => [`${model.provider}/${model.id}`, model]));
-	const rows: (Extract<TranscriptItem, { kind: "message" }> | ReplyDraft)[] = [];
+	const rows: TranscriptRow[] = [];
 	let current: ReplyDraft | undefined;
-	const begin = (key: string) => {
-		current = { kind: "reply", key: `reply:${key}`, items: [], messageIndices: [], assistants: [], followedByUser: false, lastAssistant: undefined };
-		rows.push(current);
+	function begin(key: string) {
+		current = { key: `reply:${key}`, items: [], messageIndices: [], assistants: [], lastAssistant: undefined };
 		return current;
-	};
+	}
+	function flush(next?: GuiMessage) {
+		if (!current) return;
+		const reply = finishReply(current, source, next);
+		if (reply) rows.push(reply);
+		current = undefined;
+	}
 	function activity(id: string, name: string, args: unknown, idle: ToolState, messageIndex: number): TranscriptItem {
 		const result = results.get(id);
 		const event = live.get(id);
@@ -59,12 +60,7 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 			: event ? "running" : idle;
 		return {
 			key: `tool:${id}`, kind: "tool", messageIndex, pruned: prunedToolCallIds.has(id),
-			tool: {
-				id, name, args, state,
-				output,
-				...(completion?.durationMs === undefined ? {} : { durationMs: completion.durationMs }),
-				...(nestedCalls === undefined ? {} : { nestedCalls }),
-			},
+			tool: { id, name, args, state, output, durationMs: completion?.durationMs, nestedCalls },
 		};
 	}
 	messages.forEach((message, index) => {
@@ -72,9 +68,8 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 		const messageIndex = index + offset;
 		const key = `message:${messageIndex}:${message.timestamp}`;
 		if (isReplyBoundary(message)) {
-			if (current && message.role === "user") current.followedByUser = true;
+			flush(message);
 			rows.push({ key, kind: "message", messageIndex, message });
-			current = undefined;
 			if (message.role === "user") begin(`user:${messageIndex}:${message.timestamp}`);
 			return;
 		}
@@ -115,30 +110,21 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 			if (message.errorMessage) reply.items.push({ key: `${key}:error`, messageIndex, kind: "error", text: message.errorMessage });
 		} else if (message.display !== false) reply.items.push({ key, kind: "message", messageIndex, message });
 	});
-	return rows.flatMap((row): TranscriptRow[] => {
-		if (row.kind === "message") return [row];
-		const active = row === current && (source.streaming || source.retrying || !!source.compacting);
-		if (!row.items.length && !row.lastAssistant && !active) return [];
-		return [finishReply(row, source, active)];
-	});
+	flush();
+	return rows;
 }
 
-function finishReply(draft: ReplyDraft, source: TranscriptSource, active: boolean): TranscriptReply {
+function finishReply(draft: ReplyDraft, source: TranscriptSource, next?: GuiMessage): TranscriptReply | undefined {
+	const active = !next && (source.streaming || source.retrying || !!source.compacting);
+	if (!draft.items.length && !draft.lastAssistant && !active) return;
 	const last = draft.lastAssistant;
 	const message = last?.message;
 	const retrying = active && source.retrying;
-	const selection = message && !retrying ? answerBlocks(message) : new Set<number>();
-	const error = !active ? message?.errorMessage : undefined;
-	const items = draft.items.filter((item) => !(error && item.kind === "error" && item.messageIndex === last?.index));
-	let lastAnswer: TranscriptReply["lastAnswer"];
-	for (const item of items) {
-		if (item.kind === "text" && item.messageIndex === last?.index && selection.has(item.blockIndex)) {
-			item.answer = true;
-			lastAnswer = item;
-		}
-	}
+	const error = active ? undefined : message?.errorMessage;
+	const items = error ? draft.items.filter(item => item.kind !== "error" || item.messageIndex !== last?.index) : draft.items;
+	const lastAnswer = last && !retrying ? markAnswers(items, last.message, last.index) : undefined;
 	// 接续只描述消息间的关系，不把截断、缺失结果或中止的工具阶段当成正常结束。
-	const continued = draft.followedByUser && !error
+	const continued = next?.role === "user" && !error
 		&& (message?.stopReason === "stop" || message?.stopReason === "toolUse" || message?.stopReason === "deferred")
 		&& message.content.length > 0
 		&& items.every((item) => item.kind !== "tool" || item.messageIndex !== last?.index
@@ -155,33 +141,27 @@ function finishReply(draft: ReplyDraft, source: TranscriptSource, active: boolea
 	};
 }
 
-function answerBlocks(message: AssistantMessage): Set<number> {
-	if (message.content.some((block) => block.type === "toolCall") || message.stopReason === "toolUse" || message.stopReason === "deferred")
-		return new Set();
-	const phases = message.content.map((block) => block.type === "text" ? textPhase(block.textSignature) : undefined);
-	const explicit = phases.flatMap((phase, index) => phase === "final_answer" ? [index] : []);
-	if (explicit.length) return new Set(explicit);
-
-	// 没有阶段标记时，保留最后一条模型消息尾部的正文。后续出现工具或新消息时自动归回过程。
-	const indices = new Set<number>();
-	for (let index = message.content.length - 1; index >= 0; index--) {
-		const block = message.content[index];
-		if (block?.type !== "text" || phases[index] === "commentary") break;
-		indices.add(index);
+function markAnswers(items: TranscriptItem[], message: AssistantMessage, index: number) {
+	if (message.stopReason === "toolUse" || message.stopReason === "deferred" || message.content.some(block => block.type === "toolCall")) return;
+	// 有阶段标记时只认 final_answer，否则保留最后一条模型消息尾部连续的正文。
+	const phases = message.content.map(block => block.type === "text" ? textPhase(block.textSignature) : "thinking");
+	const explicit = phases.includes("final_answer");
+	const boundary = phases.findLastIndex(phase => phase === "thinking" || phase === "commentary");
+	let lastAnswer: TranscriptReply["lastAnswer"];
+	for (const item of items) {
+		if (item.kind !== "text" || item.messageIndex !== index) continue;
+		item.answer = explicit ? phases[item.blockIndex] === "final_answer" : item.blockIndex > boundary;
+		if (item.answer) lastAnswer = item;
 	}
-	return indices;
+	return lastAnswer;
 }
 
 function textPhase(signature: string | undefined): "commentary" | "final_answer" | undefined {
 	// SDK 的旧会话使用普通字符串签名，Responses 新会话使用 TextSignatureV1。
 	if (!signature?.startsWith("{")) return undefined;
 	let value: unknown;
-	try {
-		value = JSON.parse(signature);
-	} catch {
-		return undefined;
-	}
-	if (typeof value !== "object" || value === null || !("v" in value) || value.v !== 1
-		|| !("id" in value) || typeof value.id !== "string" || !("phase" in value)) return undefined;
+	try { value = JSON.parse(signature); }
+	catch { return undefined; }
+	if (!isRecord(value) || value.v !== 1 || typeof value.id !== "string") return undefined;
 	return value.phase === "commentary" || value.phase === "final_answer" ? value.phase : undefined;
 }

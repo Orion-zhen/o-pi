@@ -34,13 +34,12 @@ export const SessionHistory = memo(function SessionHistory({ close, full = false
 	close: () => void; full?: boolean; search?: SessionSearchResults | undefined;
 }) {
 	const groups = useMemo(() => {
-		const result = new Map<string, SessionListItem[]>();
-		if (gui.cwd) result.set(gui.cwd, []);
-		for (const row of gui.sessionRows) {
-			const group = result.get(row.cwd);
-			if (group) group.push(row); else result.set(row.cwd, [row]);
-		}
-		return [...result];
+		const groups = Map.groupBy(gui.sessionRows, row => row.cwd);
+		if (!gui.cwd) return [...groups];
+		// 无历史记录时也保留当前工作区，并排在最前面。
+		const current = groups.get(gui.cwd) ?? [];
+		groups.delete(gui.cwd);
+		return [[gui.cwd, current] as const, ...groups];
 	}, [gui.sessionRows, gui.cwd]);
 	return <section className={`session-history${full ? "" : " session-history-flat"}`} aria-label="历史会话">
 		<div className="history-heading">

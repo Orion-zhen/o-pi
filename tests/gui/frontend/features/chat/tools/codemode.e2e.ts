@@ -73,6 +73,11 @@ test.describe("codemode", () => {
 		await expect(counter).toHaveAccessibleName(/^工具：可用 \d+ 个，codemode 模式，MCP 已启用$/);
 		await counter.click();
 		const panel = page.getByRole("dialog");
+		const toolRow = panel.locator(".list-row").filter({ has: page.getByRole("checkbox", { name: "codemode", exact: true }) });
+		await toolRow.getByRole("button", { name: "展开 codemode 的描述" }).click();
+		await expect(toolRow.locator(".tool-description-full")).toBeVisible();
+		await toolRow.getByRole("button", { name: "收起 codemode 的描述" }).click();
+		await expect(toolRow.locator(".tool-description-full")).toBeHidden();
 		await expect(panel.getByRole("checkbox", { name: "tool_search", exact: true })).toHaveCount(0);
 		await expect(panel.getByRole("checkbox", { name: "subagent", exact: true })).toBeEnabled();
 		await panel.getByRole("button", { name: "展开 fixture", exact: true }).click();

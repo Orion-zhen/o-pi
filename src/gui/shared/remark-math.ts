@@ -1,5 +1,5 @@
 import type { Extension as FromMarkdownExtension } from "mdast-util-from-markdown";
-import type { Code, Construct, Extension, State, Token, Tokenizer } from "micromark-util-types";
+import type { Code, Construct, Extension, State, Tokenizer } from "micromark-util-types";
 import type { Processor } from "unified";
 import type {} from "remark-parse";
 
@@ -12,8 +12,7 @@ const openings = ["\\(", "\\[", ...environments.map((name) => `\\begin{${name}}`
 
 declare module "micromark-util-types" {
 	interface Token {
-		guiMathComplete?: true;
-		guiMathFlow?: true;
+		guiMath?: { flow: boolean; display: boolean; complete: boolean; source: string; value: string };
 	}
 	interface TokenTypeMap {
 		guiMath: "guiMath";
@@ -25,12 +24,8 @@ function character(code: number): string {
 	return code === -5 || code === -4 || code === -3 ? "\n" : code < 0 ? "\t" : String.fromCharCode(code);
 }
 
-function delimiters(opening: string): { close: string; display: boolean } {
-	if (opening === "$" || opening === "$$") return { close: opening, display: opening === "$$" };
-	if (opening === "\\(") return { close: "\\)", display: false };
-	if (opening === "\\[") return { close: "\\]", display: true };
-	return { close: opening.replace("\\begin", "\\end"), display: true };
-}
+const digit = (code: Code) => code !== null && code >= 48 && code <= 57;
+const space = (code: Code) => code === 32 || code === -1 || code === -2;
 
 const nonLazyContinuation: Construct = {
 	partial: true,
@@ -46,128 +41,99 @@ const nonLazyContinuation: Construct = {
 
 function mathTokenizer(flow: boolean): Tokenizer {
 	return function (effects, ok, nok) {
-		let opening = "";
-		let close = "";
-		let value = "";
-		let token: Token;
-		let match = 0;
-		let openMatch = 0;
+		const { previous, interrupt, sliceSerialize } = this;
+		let opening = "", close = "", marker = "";
 		let nested = 0;
-		let escaped = false;
-		let singleDollar = false;
 		let dataOpen = false;
-		const previous = this.previous;
-		const interrupt = this.interrupt;
+		let escaped = false;
 
-		return start;
-
-		function start(code: Code): State | undefined {
-			if (code === 36 && (previous === 36 || (previous !== null && previous >= 48 && previous <= 57))) return nok(code);
-			token = effects.enter("guiMath");
-			if (flow) token.guiMathFlow = true;
+		return code => {
+			if (code === 36 && (previous === 36 || digit(previous))) return nok(code);
+			effects.enter("guiMath");
 			effects.enter("guiMathData");
 			dataOpen = true;
 			return open(code);
-		}
+		};
 
 		function open(code: Code): State | undefined {
 			if (code === null) return nok(code);
 			opening += character(code);
 			effects.consume(code);
-			if (opening === "$") return dollar;
-			if (openings.includes(opening)) {
-				const delimiter = delimiters(opening);
-				if (flow && !delimiter.display) return nok;
-				close = delimiter.close;
-				return opened;
-			}
-			return openings.some((candidate) => candidate.startsWith(opening)) ? open : nok;
-		}
-
-		function dollar(code: Code): State | undefined {
-			if (code === 36) {
-				opening = close = "$$";
-				effects.consume(code);
-				return opened;
-			}
-			if (flow) return nok(code);
-			singleDollar = true;
-			close = "$";
-			if (code === null || /\s/.test(character(code))) return nok(code);
-			return body(code);
-		}
-
-		function opened(code: Code): State | undefined {
-			if (flow && interrupt) return ok(code);
-			return body(code);
-		}
-
-		function incomplete(code: Code): State | undefined {
-			if (singleDollar && /^\d/.test(value)) return nok(code);
-			if (dataOpen) effects.exit("guiMathData");
-			effects.exit("guiMath");
-			return ok(code);
+			if (opening === "$") return next => {
+				if (next === 36) return open(next);
+				if (flow || next === null || /\s/.test(character(next))) return nok(next);
+				close = "$";
+				return body(next);
+			};
+			if (opening === "$$") close = opening;
+			else if (opening === "\\(") {
+				if (flow) return nok;
+				close = "\\)";
+			} else if (opening === "\\[") close = "\\]";
+			else if (openings.includes(opening)) close = opening.replace("\\begin", "\\end");
+			else return openings.some(candidate => candidate.startsWith(opening)) ? open : nok;
+			return flow && interrupt ? ok : body;
 		}
 
 		function body(code: Code): State | undefined {
-			if (code === null) return incomplete(code);
+			if (code === null) return finish(code);
 			const char = character(code);
 			if (char === "\n") {
-				if (singleDollar) return incomplete(code);
-				return flow ? effects.check(nonLazyContinuation, newline, incomplete)(code) : newline(code);
+				if (opening === "$") return finish(code);
+				return flow ? effects.check(nonLazyContinuation, newline, finish)(code) : newline(code);
 			}
-			value += char;
 			if (!dataOpen) effects.enter("guiMathData");
 			dataOpen = true;
 			effects.consume(code);
-			if (match > 0 && char === close[match]) match++;
-			else match = !escaped && char === close[0] ? 1 : 0;
-			if (opening.startsWith("\\begin")) {
-				if (openMatch > 0 && char === opening[openMatch]) openMatch++;
-				else openMatch = !escaped && char === opening[0] ? 1 : 0;
-				if (openMatch === opening.length) { nested++; openMatch = 0; }
-			}
+			// 环境的起止标记都从未转义的反斜线开始，按同名环境的嵌套深度配对。
+			if (marker && (char === close[marker.length] || char === opening[marker.length])) marker += char;
+			else marker = !escaped && char === close[0] ? char : "";
 			escaped = char === "\\" && !escaped;
-			if (match !== close.length) return body;
-			if (nested === 0) return finish;
-			nested--;
-			match = 0;
+			if (marker === close) {
+				if (!nested) return next => finish(next, true);
+				nested--;
+				marker = "";
+			} else if (marker === opening && opening.startsWith("\\begin")) {
+				nested++;
+				marker = "";
+			}
 			return body;
 		}
 
-		function newline(code: Code): State | undefined {
-			value += "\n";
+		function newline(code: Code): State {
 			if (dataOpen) effects.exit("guiMathData");
 			effects.enter("lineEnding");
 			effects.consume(code);
 			effects.exit("lineEnding");
-			dataOpen = false;
-			match = openMatch = 0;
-			escaped = false;
+			dataOpen = escaped = false;
+			marker = "";
 			return body;
 		}
 
-		function finish(code: Code): State | undefined {
-			const tex = value.slice(0, -close.length);
-			if (opening.startsWith("$") && (!tex.trim() || code === 36)) return nok(code);
-			if (singleDollar && (/\s$/.test(tex) || (code !== null && code >= 48 && code <= 57))) return nok(code);
-			if (tex.trim()) token.guiMathComplete = true;
+		function finish(code: Code, closed = false): State | undefined {
 			if (dataOpen) effects.exit("guiMathData");
-			effects.exit("guiMath");
+			const token = effects.exit("guiMath");
+			const source = sliceSerialize(token);
+			const tex = source.slice(opening.length, closed ? -close.length : undefined);
+			const complete = closed && Boolean(tex.trim());
+			if (closed && opening.startsWith("$") && (!complete || code === 36)) return nok(code);
+			if (opening === "$" && (closed ? /\s$/.test(tex) || digit(code) : /^\d/.test(tex))) return nok(code);
+			const display = opening !== "$" && opening !== "\\(";
+			const value = complete && !opening.startsWith("\\begin") ? tex : source;
+			token.guiMath = { flow, display, complete, source, value };
 			if (!flow) return ok(code);
-			if (code === 32 || code === -1 || code === -2) {
-				effects.enter("whitespace");
-				return after(code);
-			}
-			return code === null || character(code) === "\n" ? ok(code) : nok(code);
+			if (space(code)) effects.enter("whitespace");
+			return trailing(code);
 		}
 
-		function after(code: Code): State | undefined {
-			if (code === 32 || code === -1 || code === -2) {
+		function trailing(code: Code): State | undefined {
+			if (space(code)) {
 				effects.consume(code);
-				return after;
+				return next => {
+					if (!space(next)) effects.exit("whitespace");
+					return trailing(next);
+				};
 			}
-			effects.exit("whitespace");
 			return code === null || character(code) === "\n" ? ok(code) : nok(code);
 		}
 	};
@@ -179,21 +145,16 @@ const syntax: Extension = { text: { 36: text, 92: text }, flow: { 36: flow, 92: 
 const fromMarkdown: FromMarkdownExtension = {
 	enter: {
 		guiMath(token) {
-			const source = this.sliceSerialize(token);
-			const opening = source.startsWith("$$") ? "$$" : source.startsWith("$") ? "$"
-				: source.startsWith("\\begin{") ? source.slice(0, source.indexOf("}") + 1) : source.slice(0, 2);
-			const { close, display } = delimiters(opening);
-			const complete = token.guiMathComplete === true;
-			const tex = opening.startsWith("\\begin") ? source : source.slice(opening.length, -close.length);
-			if (token.guiMathFlow) this.enter({ type: "paragraph", children: [] }, token);
+			if (!token.guiMath) throw new Error("公式标记缺少解析结果");
+			const { flow, display, complete, source, value } = token.guiMath;
+			if (flow) this.enter({ type: "paragraph", children: [] }, token);
 			this.enter({
-				type: "inlineCode",
-				value: complete ? tex : source,
+				type: "inlineCode", value,
 				data: {
 					hName: "span",
-					hProperties: complete ? { dataMathSource: source, dataMathTex: tex, dataMathDisplay: display }
+					hProperties: complete ? { dataMathSource: source, dataMathTex: value, dataMathDisplay: display }
 						: { className: display ? ["math-formula", "math-display"] : ["math-formula"] },
-					hChildren: [{ type: "text", value: complete ? tex : source }],
+					hChildren: [{ type: "text", value }],
 				},
 			}, token);
 		},
@@ -201,7 +162,7 @@ const fromMarkdown: FromMarkdownExtension = {
 	exit: {
 		guiMath(token) {
 			this.exit(token);
-			if (token.guiMathFlow) this.exit(token);
+			if (token.guiMath?.flow) this.exit(token);
 		},
 	},
 };

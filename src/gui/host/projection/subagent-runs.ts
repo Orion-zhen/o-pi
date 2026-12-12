@@ -8,6 +8,7 @@ import type { ObserveSubagent } from "../../../harness/tools/subagent/types.ts";
 import type { GuiMessage } from "../../shared/messages/types.ts";
 import type { GuiQueryResults } from "../../shared/protocol/queries.ts";
 import { projectBranchMessages } from "../../shared/projection/history.ts";
+import { streamBlock } from "./stream.ts";
 import { GuiLiveTools } from "./live-tools.ts";
 import type { GuiPayloads } from "../../shared/projection/payloads.ts";
 
@@ -40,29 +41,12 @@ class LiveTranscript {
 			}
 			case "tool_execution_start": case "tool_execution_update": case "tool_execution_end": this.tools.accept(event); break;
 			case "message_update": {
-				const message = this.partial;
-				const e = event.assistantMessageEvent;
-				if (!message) break;
-				message.usage = event.usage;
-				const blocks = message.content;
-				switch (e.type) {
-					case "text_start": blocks[e.contentIndex] = { type: "text", text: "" }; break;
-					case "text_delta": {
-						const block = blocks[e.contentIndex];
-						if (block?.type === "text") block.text += e.delta;
-						break;
-					}
-					case "text_end": blocks[e.contentIndex] = { type: "text", text: e.content }; break;
-					case "thinking_start": blocks[e.contentIndex] = { type: "thinking", thinking: "" }; break;
-					case "thinking_delta": {
-						const block = blocks[e.contentIndex];
-						if (block?.type === "thinking") block.thinking += e.delta;
-						break;
-					}
-					case "thinking_end": blocks[e.contentIndex] = { type: "thinking", thinking: e.content }; break;
-					case "toolcall_start": blocks[e.contentIndex] = { type: "toolCall", id: e.id, name: e.toolName, arguments: {} }; break;
-					case "toolcall_end": blocks[e.contentIndex] = e.toolCall; break;
-				}
+				if (!this.partial) return;
+				const change = event.assistantMessageEvent;
+				const { content } = this.partial;
+				this.partial.usage = event.usage;
+				const block = streamBlock(change, content[change.contentIndex]);
+				if (block) content[change.contentIndex] = block;
 			}
 		}
 	}

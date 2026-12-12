@@ -16,7 +16,14 @@ import { Switch } from "@/ui/switch.tsx";
 const valueTypes = [...variables, "string", "number", "boolean", "null"] as const;
 type ValueType = typeof valueTypes[number];
 export type TemplateValue = ChatTemplateKwargValue;
-type Apply = (name: string, value: TemplateValue) => void;
+interface ParamProps {
+	name?: string;
+	value?: TemplateValue;
+	inherited?: boolean;
+	existing: string[];
+	disabled: boolean;
+	apply: (name: string, value: TemplateValue) => void;
+}
 
 function templateValueType(value: TemplateValue): ValueType {
 	if (value === null) return "null";
@@ -41,15 +48,8 @@ function parseTemplateValue(kind: ValueType, text: string, boolean: boolean, omi
 	}
 }
 
-export function TemplateParamEditor({ idPrefix, name, value = "", inherited = false, existing, disabled, apply }: {
-	idPrefix: string;
-	name?: string;
-	value?: TemplateValue;
-	inherited?: boolean;
-	existing: string[];
-	disabled: boolean;
-	apply: Apply;
-}) {
+export function TemplateParamEditor({ idPrefix, apply, ...props }: ParamProps & { idPrefix: string }) {
+	const { name, value = "", disabled } = props;
 	const [open, setOpen] = useState(false);
 	const present = useIsPresent();
 	const renamed = useRef<string | undefined>(undefined);
@@ -64,25 +64,16 @@ export function TemplateParamEditor({ idPrefix, name, value = "", inherited = fa
 			event.preventDefault();
 			document.getElementById(`${idPrefix}-${renamed.current}`)?.focus();
 		}}>
-			<TemplateParamForm name={name} value={value} inherited={inherited} existing={existing} disabled={disabled}
-				cancel={() => setOpen(false)} apply={(nextName, nextValue) => {
-					if (name !== undefined && nextName !== name) renamed.current = nextName;
-					if (nextName !== name || !equalConfigValues(value, nextValue)) apply(nextName, nextValue);
-					setOpen(false);
-				}} />
+			<TemplateParamForm {...props} cancel={() => setOpen(false)} apply={(nextName, nextValue) => {
+				if (name !== undefined && nextName !== name) renamed.current = nextName;
+				if (nextName !== name || !equalConfigValues(value, nextValue)) apply(nextName, nextValue);
+				setOpen(false);
+			}} />
 		</PopoverContent>
 	</Popover>;
 }
 
-function TemplateParamForm({ name, value, inherited, existing, disabled, apply, cancel }: {
-	name: string | undefined;
-	value: TemplateValue;
-	inherited: boolean;
-	existing: string[];
-	disabled: boolean;
-	apply: Apply;
-	cancel: () => void;
-}) {
+function TemplateParamForm({ name, value = "", inherited, existing, disabled, apply, cancel }: ParamProps & { cancel: () => void }) {
 	const id = useId();
 	const [nextName, setName] = useState(name ?? "");
 	const [kind, setKind] = useState<ValueType>(templateValueType(value));

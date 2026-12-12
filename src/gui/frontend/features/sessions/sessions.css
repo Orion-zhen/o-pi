@@ -29,8 +29,6 @@ input.session-name:focus-visible { outline: 2px solid var(--ring); outline-offse
 .history-session-row { --row-action-background: var(--background); }
 .history-virtual-row { padding-block-end: var(--space-1); }
 .history-session-row[data-current="true"] { --row-action-background: var(--selected); background: var(--selected); }
-.workspace-heading { display: flex; min-inline-size: 0; }
-.workspace-heading .workspace-toggle { min-width: 0; }
 .history-session-row > input.session-name { font: inherit; }
 button[data-confirming="true"] { color: var(--destructive); }
 .history-session > svg { inline-size: 1em; block-size: 1em; flex-shrink: 0; }
@@ -42,7 +40,6 @@ button[data-confirming="true"] { color: var(--destructive); }
 .search-excerpt-prefix { max-inline-size: 25%; }
 .history-session mark { color: var(--foreground); background: var(--selected); border-radius: var(--radius-sm); }
 .history-session time { flex-shrink: 0; font-size: var(--text-caption); font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.history-more { justify-self: start; color: var(--muted-foreground); font-size: var(--text-caption); }
 .history-hint { padding: var(--space-2) var(--space-3); color: var(--muted-foreground); font-size: var(--text-caption); }
 @media (any-pointer: coarse), (max-width: 767px) {
 	.history-session, .workspace-toggle { min-block-size: var(--touch-target); }

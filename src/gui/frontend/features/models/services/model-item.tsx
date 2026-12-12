@@ -1,6 +1,7 @@
+import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useContext } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, RotateCcw } from "lucide-react";
-import type { ModelSettings } from "./model-settings.ts";
+import { ChevronRight, RotateCcw } from "lucide-react";
+import type { DraftProvider, ModelSettings } from "./model-settings.ts";
 import type { ModelSettingsView } from "./settings-view.ts";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -15,15 +16,14 @@ import { CostResetContext, ServiceCost } from "./service-cost.tsx";
 import { ServiceThinking } from "./service-thinking.tsx";
 import { ServiceThinkingFormat } from "./service-thinking-format.tsx";
 
-export function ModelItem({ model, settings, open, setOpen, disabled, change, modelCount, move }: {
+export function ModelItem({ model, settings, open, setOpen, disabled, change, definitions }: {
 	model: ModelSettings;
 	settings: ModelSettingsView;
 	open: boolean;
 	setOpen: (open: boolean) => void;
 	disabled: boolean;
 	change: ChangeConfig;
-	modelCount: number;
-	move: (index: number, direction: -1 | 1) => void;
+	definitions: NonNullable<DraftProvider["models"]>;
 }) {
 	const resetKey = useContext(CostResetContext);
 	const { defaults, compat, thinking, overrides } = settings;
@@ -47,12 +47,8 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 					<strong>{name}</strong>{name !== id && <span>{id}</span>}
 				</CollapsibleTrigger>
 				<div className="service-item-actions">
-					{manualIndex !== undefined && <>
-						<IconButton label={`上移 ${id}`} tooltip="上移" size="icon-sm"
-							disabled={disabled || manualIndex === 0} onClick={() => move(manualIndex, -1)}><ArrowUp /></IconButton>
-						<IconButton label={`下移 ${id}`} tooltip="下移" size="icon-sm"
-							disabled={disabled || manualIndex === modelCount - 1} onClick={() => move(manualIndex, 1)}><ArrowDown /></IconButton>
-					</>}
+					{manualIndex !== undefined && <ReorderButtons label={id} index={manualIndex} items={definitions} disabled={disabled}
+						change={(next) => change(["models"], next)} />}
 					{model.kind === "override" && Object.keys(overrides).length > 0 && <IconButton size="icon-sm"
 						label={`还原模型设置 ${id}`} tooltip="还原模型设置" disabled={disabled}
 						onClick={() => change(["modelOverrides", id], undefined)}><RotateCcw /></IconButton>}

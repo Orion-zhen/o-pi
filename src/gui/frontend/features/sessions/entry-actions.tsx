@@ -11,10 +11,9 @@ import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Checkbox } from "@/ui/checkbox.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
-import { Input } from "@/ui/input.tsx";
+import { Input, Textarea } from "@/ui/input.tsx";
 import { useClipboard } from "@/ui/use-clipboard.ts";
-import { messageContent, type EntryMessage } from "./tree.ts";
+import { messageText, type EntryMessage } from "./tree.ts";
 import "./entry-actions.css";
 
 function BranchSummary({ entryId, send }: { entryId: string; send: Send }) {
@@ -71,11 +70,8 @@ export function EntryActions({ entry, message, send, children }: { entry: GuiEnt
 	return <>
 		{children}
 		<div className="entry-actions">
-			<IconButton label={clipboard.status === "error" ? "复制失败，重试" : clipboard.status === "copied" ? "已复制" : "复制"} size="icon-xs" onClick={() => {
-				const value = messageContent(message);
-				const text = typeof value === "string" ? value : value.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n\n");
-				void clipboard.copy(text);
-			}}><MorphIcon icon={clipboard.status === "copied" ? CheckIcon : Copy} spring="smooth" size="1em" /></IconButton>
+			<IconButton label={clipboard.status === "error" ? "复制失败，重试" : clipboard.status === "copied" ? "已复制" : "复制"} size="icon-xs"
+				onClick={() => void clipboard.copy(messageText(message, "copy"))}><MorphIcon icon={clipboard.status === "copied" ? CheckIcon : Copy} spring="smooth" size="1em" /></IconButton>
 			<IconButton label="切换到此处" size="icon-xs" onClick={() => void send({ action: "navigate", entryId: entry.id, summarize: false }).catch(notifyError)}><ArrowRight /></IconButton>
 			<BranchSummary entryId={entry.id} send={send} />
 			<IconButton label="创建分支" size="icon-xs" onClick={() => void send({ action: "fork", entryId: entry.id }).catch(notifyError)}><GitBranch /></IconButton>

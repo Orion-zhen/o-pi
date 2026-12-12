@@ -11,7 +11,7 @@ export function useEditor(view: SessionViewState | undefined, views: SessionView
 		let reference: string;
 		try { reference = fileReference(path); }
 		catch (error) { reportError(error); return false; }
-		views.update(view, (draft) => ({ ...draft, text: `${draft.text}${draft.text && !/\s$/.test(draft.text) ? " " : ""}${reference}` }));
+		views.appendReference(view, reference);
 		input.current?.focus();
 		setReferenceVersion((version) => version + 1);
 		return true;

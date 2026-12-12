@@ -30,6 +30,7 @@ export class GuiDialogs {
 	readonly notices: GuiNotice[] = [];
 	constructor(private readonly emit: (event: GuiEvent) => void, private readonly tail: () => number) {}
 
+	get waiting() { return this.pending.size > 0; }
 	list(): GuiDialog[] {
 		return [...this.pending.values()].map(({ dialog }) => dialog);
 	}

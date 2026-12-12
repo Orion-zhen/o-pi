@@ -35,14 +35,31 @@ async function openGui() {
 	const workspaceQueries = () => query.mock.calls.map(([request]) => request)
 		.filter((request) => request.query === "workspaceFiles" || request.query === "workspaceGit" || request.query === "previewFile");
 	vi.mocked(connectGui).mockImplementation((onStatus, onEvent) => { emit = onEvent; onStatus("connected"); return connection; });
-	const receive = (event: GuiEvent) => act(async () => { emit(event); });
+	const receive = (...events: GuiEvent[]) => act(async () => { events.forEach(emit); });
 	let gui: ReturnType<typeof useGui>;
 	function View() { gui = useGui(); return null; }
 	await render(createElement(View));
-	return { receive, send, close: connection.close, query, workspaceQueries, navigation: () => gui.navigation };
+	return { receive, send, close: connection.close, query, workspaceQueries, navigation: () => gui.navigation, selected: () => gui.session };
 }
 
 const session = { id: "first", cwd: "/workspace", path: "/sessions/first.jsonl" };
+it("同一帧切换会话后接收新快照，忽略旧会话的迟到快照和删除事件", async () => {
+	const { receive, selected, send } = await openGui();
+	const next = { ...session, id: "second", path: "/sessions/second.jsonl" };
+	await receive({ type: "selected", session });
+	await receive(
+		{ type: "selected", session: next },
+		{ type: "sessionsDeleted", ids: [session.id], paths: [session.path] },
+		{ type: "snapshot", value: { ...guiSnapshot(), sessionId: next.id, cwd: next.cwd } },
+	);
+	await receive({ type: "snapshot", value: { ...guiSnapshot(), sessionId: session.id, cwd: session.cwd } });
+	expect(selected()).toMatchObject({ state: "ready", snapshot: { sessionId: next.id } });
+	await selected()?.send({ action: "new" });
+	expect(send).toHaveBeenLastCalledWith({ action: "new" }, next.id);
+	await receive({ type: "sessionsDeleted", ids: [], paths: [next.path] });
+	expect(selected()).toBeNull();
+});
+
 it("选择工作区后开始读取文件，工作区失效时暂停，恢复后重新加载", async () => {
 	const { receive, query, workspaceQueries, navigation } = await openGui();
 	expect(navigation().cwd).toBe("");

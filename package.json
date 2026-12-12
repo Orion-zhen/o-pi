@@ -75,8 +75,6 @@
 		"@silvia-odwyer/photon-node": "latest",
 		"@tanstack/react-virtual": "latest",
 		"@xhayper/discord-rpc": "latest",
-		"class-variance-authority": "latest",
-		"clsx": "latest",
 		"commander": "latest",
 		"content-type": "latest",
 		"diff": "latest",

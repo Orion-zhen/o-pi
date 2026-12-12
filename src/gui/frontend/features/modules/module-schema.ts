@@ -1,3 +1,4 @@
+import { configAt } from "../../../../harness/workspace/config/values.ts";
 import { isRecord } from "../../../../harness/platform/record.ts";
 
 export interface ModuleConfigChoice { value: string; label: string }
@@ -7,8 +8,6 @@ export interface ModuleConfigField {
 	nullable?: boolean;
 	minimum?: number;
 	maximum?: number;
-	minLength?: number;
-	maxLength?: number;
 	choices?: ModuleConfigChoice[];
 }
 
@@ -32,16 +31,11 @@ function schemaChoices(node: unknown): ModuleConfigChoice[] | undefined {
 /** 只收集表单使用的固定属性。allOf 先提供基础字段，本地节点可覆盖其标题。 */
 export function moduleConfigFields(schema: Record<string, unknown>): Record<string, ModuleConfigField> {
 	const fields: Record<string, ModuleConfigField> = {};
-	function visit(node: unknown, path: string) {
+	function visit(node: unknown, path: string): void {
 		if (!isRecord(node)) return;
 		if (typeof node.$ref === "string") {
-			let target: unknown = schema;
-			for (const key of node.$ref.slice(2).split("/")) {
-				if (!isRecord(target)) return;
-				target = target[key.replaceAll("~1", "/").replaceAll("~0", "~")];
-			}
-			visit(target, path);
-			return;
+			const keys = node.$ref.slice(2).split("/").map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
+			return visit(configAt(schema, keys), path);
 		}
 		if (Array.isArray(node.allOf)) for (const part of node.allOf) visit(part, path);
 		const variants = Array.isArray(node.anyOf) ? node.anyOf.filter(isRecord) : [node];
@@ -54,9 +48,8 @@ export function moduleConfigFields(schema: Record<string, unknown>): Record<stri
 			const field: ModuleConfigField = { type };
 			if (choices) field.choices = choices;
 			if (types.includes("null") || variants.some((variant) => variant.type === "null")) field.nullable = true;
-			for (const key of ["minimum", "maximum", "minLength", "maxLength"] as const) {
-				if (typeof definition[key] === "number") field[key] = definition[key];
-			}
+			if (typeof definition.minimum === "number") field.minimum = definition.minimum;
+			if (typeof definition.maximum === "number") field.maximum = definition.maximum;
 			fields[path] = field;
 		}
 		const field = fields[path];

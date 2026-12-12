@@ -18,7 +18,7 @@ import { moduleGroups, type ConfigField } from "./module-fields.ts";
 import { ConfigRow } from "./field-control.tsx";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
 import { SettingsDisclosure, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
-import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
+import { useSettingsDraft } from "@/forms/drafts.tsx";
 import { SearchProviderSettings } from "./search-provider-settings.tsx";
 import { SearchApiKeyRow } from "./search-api-key-control.tsx";
 
@@ -34,14 +34,13 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 	const { defaults, schema } = initial;
 	const editor = useTextConfigDraft(initial.content, "{}\n");
 	const { document, draft } = editor;
-	const { saving } = useSettingsState();
 	const [source, setSource] = useState(false);
 	const validator = useMemo(() => compile(schema), [schema]);
 	const metadata = useMemo(() => moduleConfigFields(schema), [schema]);
 	const saved = useMemo(() => parseModuleDraft(id, document.content, defaults, validator), [id, document.content, defaults, validator]);
 	const parsed = useMemo(() => draft === document.content ? saved : parseModuleDraft(id, draft, defaults, validator), [id, draft, document.content, saved, defaults, validator]);
 	const dirty = draft !== document.content && (editor.sourceEdited || !equalConfigValues(saved.value, parsed.value));
-	useSettingsDraft(id, {
+	const blocked = useSettingsDraft(id, {
 		title, blocked: disabled,
 		plan: !dirty ? { state: "clean" } : parsed.error ? { state: "invalid" } : { state: "ready", save: async () => {
 			await send({ action: "saveModuleConfig", id, original: document.original, content: draft });
@@ -49,7 +48,6 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		} },
 		discard: editor.discard,
 	});
-	const blocked = disabled || saving;
 	const validSource = parsed.state === "parsed" && parsed.schemaValid;
 	const sourceButton = <SettingsSourceButton key="source" file={initial.path} source={source} disabled={blocked || source && !validSource} onClick={() => { if (!dirty) editor.discard(); setSource(!source); }} />;
 	if (source || parsed.state === "invalid" || !dirty && !validSource) return <div className="settings-module">

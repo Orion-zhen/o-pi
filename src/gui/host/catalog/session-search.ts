@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
-import type { SessionSearchHit, SessionSearchPage, SearchExcerpt } from "../../shared/session-search.ts";
-import { compileSearch, SearchMatcher } from "./search-matcher.ts";
+import type { SessionSearchHit, SessionSearchPage } from "../../shared/session-search.ts";
+import { compileSearch } from "./search-matcher.ts";
 import { readSessionFile } from "../../../harness/session/history/summary-reader.ts";
 import { readSessionIndex } from "./session-index.ts";
 
@@ -8,24 +8,15 @@ export type SearchBatch = Omit<SessionSearchPage, "id" | "done">;
 const concurrency = Math.max(4, Math.min(8, Math.floor(availableParallelism() / 2)));
 const batchSize = 32;
 
-async function searchFile(file: string, patterns: ReturnType<typeof compileSearch>, signal: AbortSignal): Promise<SessionSearchHit | undefined> {
+async function searchFile(file: string, match: ReturnType<typeof compileSearch>, signal: AbortSignal): Promise<SessionSearchHit | undefined> {
 	let hit: SessionSearchHit | undefined;
 	try {
 		await readSessionFile(file, entry => {
 			if (entry.type !== "message") return false;
-			const found = patterns.map(() => false);
-			let excerpt: SearchExcerpt | undefined;
-			for (const text of entry.texts) {
-				const matcher = new SearchMatcher(patterns);
-				const match = matcher.match(text);
-				excerpt ??= match;
-				for (const [index, matched] of matcher.found.entries()) found[index] ||= matched;
-				if (excerpt && found.every(Boolean)) {
-					hit = { path: file, source: entry.role, excerpt };
-					return true;
-				}
-			}
-			return false;
+			const excerpt = match(entry.texts);
+			if (!excerpt) return false;
+			hit = { path: file, source: entry.role, excerpt };
+			return true;
 		}, signal);
 	} catch (error) {
 		// 目录快照取得后，会话可能已由另一个窗口删除。
@@ -54,7 +45,7 @@ export class SessionSearch {
 	}
 
 	async *search(cwd: string, text: string, signal: AbortSignal): AsyncGenerator<SearchBatch, void> {
-		const patterns = compileSearch(text);
+		const match = compileSearch(text);
 		const { sessions } = await readSessionIndex([cwd], signal,
 			(file, reader) => this.read(() => readSessionFile(file, reader, signal), signal));
 		signal.throwIfAborted();
@@ -64,9 +55,8 @@ export class SessionSearch {
 		const total = sessions.length;
 		for (const session of sessions) {
 			signal.throwIfAborted();
-			const matcher = new SearchMatcher(patterns);
-			const excerpt = matcher.match(session.title);
-			if (excerpt && matcher.found.every(Boolean)) {
+			const excerpt = match([session.title]);
+			if (excerpt) {
 				hits.push({ path: session.path, source: "title", excerpt }); scanned++;
 			} else remaining.push(session.path);
 			if (hits.length === batchSize) { yield { hits, scanned, total }; hits = []; }
@@ -85,7 +75,7 @@ export class SessionSearch {
 				const entry = files.next();
 				if (entry.done) break;
 				const [index, file] = entry.value;
-				pending.set(index, this.read(() => searchFile(file, patterns, combined), combined).then(hit => ({ index, hit })));
+				pending.set(index, this.read(() => searchFile(file, match, combined), combined).then(hit => ({ index, hit })));
 			}
 		};
 		try {

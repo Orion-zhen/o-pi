@@ -29,17 +29,17 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 	let selectedId = sessionStorage.getItem("opi.session");
 	const receiver = new GuiReceiver();
 	let frame: number | undefined;
-	let pending: { delivery: GuiFrame; acknowledge: (id: number) => void }[] = [];
-	const receiveFrame = (delivery: GuiFrame, acknowledge: (id: number) => void) => {
+	let pending: GuiFrame[] = [];
+	const receiveFrame = (delivery: GuiFrame) => {
 		if (closed) return;
-		pending.push({ delivery, acknowledge });
+		pending.push(delivery);
 		if (frame !== undefined) return;
 		frame = requestAnimationFrame(() => {
 			frame = undefined;
 			const batch = pending;
 			pending = [];
 			let snapshot: Extract<GuiEvent, { type: "snapshot" | "offlineHistory" }> | undefined;
-			for (const { delivery } of batch) for (const event of delivery.events) {
+			for (const delivery of batch) for (const event of delivery.events) {
 				if (closed) return;
 				diagnosticContext({ deliveryId: delivery.id, lastEvent: event.type });
 				const value = receiver.accept(event);
@@ -56,14 +56,16 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 			}
 			if (snapshot && !closed) onEvent(snapshot);
 			const last = batch.at(-1);
-			if (last) last.acknowledge(last.delivery.id);
+			if (!last || closed) return;
+			if (desktop) desktop.acknowledge(last.id);
+			else control({ kind: "ack", id: last.id });
 		});
 	};
 	const cancelFrame = () => { if (frame !== undefined) cancelAnimationFrame(frame); frame = undefined; pending = []; };
 	const desktop = window.opi;
 	if (desktop) {
 		onStatus("connected");
-		const unsubscribe = desktop.subscribe((delivery) => receiveFrame(delivery, desktop.acknowledge));
+		const unsubscribe = desktop.subscribe(receiveFrame);
 		return {
 			send: (action, sessionId) => { diagnosticContext({ lastAction: action.action }); return desktop.send(action, sessionId); },
 			query: desktop.query,
@@ -90,20 +92,17 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 		url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
 		if (selectedId) url.searchParams.set("session", selectedId);
 		if (pageServerId) url.searchParams.set("server", pageServerId);
-		const client = new WebSocket(url);
-		socket = client;
-		client.onopen = () => { attempts = 0; reportAttention(); };
-		client.onmessage = (message: MessageEvent<string>) => {
+		socket = new WebSocket(url);
+		socket.onopen = () => { attempts = 0; reportAttention(); };
+		socket.onmessage = (message: MessageEvent<string>) => {
 			const delivery = JSON.parse(message.data) as GuiDelivery;
 			if (delivery.kind === "notification") {
 				if (!closed) onEvent({ type: "notification", value: delivery.value });
 				return;
 			}
-			receiveFrame(delivery, (id) => {
-				if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ kind: "ack", id } satisfies GuiControl));
-			});
+			receiveFrame(delivery);
 		};
-		client.onclose = (event) => {
+		socket.onclose = (event) => {
 			cancelFrame();
 			clientId = "";
 			if (closed) return;

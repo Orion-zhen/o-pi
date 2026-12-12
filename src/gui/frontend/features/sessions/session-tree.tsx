@@ -1,6 +1,6 @@
 import { memo, useMemo, type ComponentProps } from "react";
 import { BookOpen } from "lucide-react";
-import { hasEntryActions, messageContent, sessionTree, type EntryMessage, type GuiTreeNode } from "./tree.ts";
+import { hasEntryActions, messageText, sessionTree, type EntryMessage, type GuiTreeNode } from "./tree.ts";
 import { EntryActions } from "./entry-actions.tsx";
 import type { GuiEntry } from "../../../shared/messages/types.ts";
 import { clean } from "@/ui/content/format.ts";
@@ -18,18 +18,10 @@ interface GraphRow {
 function graphRows(roots: GuiTreeNode[]): GraphRow[] {
 	const pending: GraphRow[] = roots.map((node) => ({ node, lane: 0, incoming: false })).reverse();
 	const rows: GraphRow[] = [];
-	while (true) {
-		const row = pending.pop();
-		if (!row) break;
-		const children = row.node.children;
+	for (let row = pending.pop(); row; row = pending.pop()) {
 		rows.push(row);
-		for (const [index, node] of [...children.entries()].reverse()) {
-			pending.push({
-				node,
-				lane: row.lane + children.length - 1 - index,
-				incoming: true,
-			});
-		}
+		let lane = row.lane;
+		for (const node of row.node.children.toReversed()) pending.push({ node, lane: lane++, incoming: true });
 	}
 	return rows;
 }
@@ -67,23 +59,12 @@ function Graph({ row }: { row: GraphRow }) {
 	);
 }
 
-function entryTitle(message: EntryMessage): string {
-	switch (message.role) {
-		case "user": return "你";
-		case "assistant": return "助手";
-		case "bashExecution": return "终端命令";
-		case "compactionSummary": return "上下文摘要";
-		case "branchSummary": return "分支摘要";
-		case "custom": return "扩展消息";
-	}
-}
+const entryTitles: Record<EntryMessage["role"], string> = {
+	user: "你", assistant: "助手", bashExecution: "终端命令", compactionSummary: "上下文摘要", branchSummary: "分支摘要", custom: "扩展消息",
+};
 
 function MessagePreview({ message }: { message: EntryMessage }) {
-	const value = messageContent(message);
-	const content = typeof value === "string" ? value : value.flatMap((block) => {
-		if (block.type === "text") return [block.text];
-		return block.type === "image" ? ["[图片]"] : [];
-	}).join(" ");
+	const content = messageText(message, "preview");
 	const text = clean(content || (message.role === "assistant" ? message.errorMessage ?? "" : ""))
 		.replace(/\s+/g, " ").trim();
 	const preview = text.length > 160 ? `${text.slice(0, 160)}…` : text;
@@ -94,10 +75,8 @@ function TreeMessage({ row, send, locate, jumpProps }: {
 	row: GraphRow; send: Send | undefined; locate: (id: string) => void;
 	jumpProps: Pick<ComponentProps<"button">, "tabIndex" | "onFocus" | "onKeyDown">;
 }) {
-	const { node } = row;
-	const entry = node.entry;
-	const id = entry.id;
-	const message = node.message;
+	const { entry, message } = row.node;
+	const { id } = entry;
 	const skill = message.role === "custom" && message.view === "skill" ? message.details : undefined;
 	const skillPreview = skill ? `${skill.name} · ${skill.deduplicated ? "已加载过，未重复注入" : skillLoaders[skill.loadedBy]}` : undefined;
 	const content = <>
@@ -109,7 +88,7 @@ function TreeMessage({ row, send, locate, jumpProps }: {
 	return (
 		<div className="tree-row" role="listitem" data-role={message.role}>
 			<Graph row={row} />
-			<strong className="tree-role">{skill && <BookOpen aria-hidden="true" />}{skill ? "技能" : entryTitle(message)}</strong>
+			<strong className="tree-role">{skill && <BookOpen aria-hidden="true" />}{skill ? "技能" : entryTitles[message.role]}</strong>
 			{send && hasEntryActions(message) ? <EntryActions entry={entry} message={message} send={send}>{content}</EntryActions> : content}
 		</div>
 	);

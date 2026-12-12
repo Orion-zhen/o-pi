@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { json } from "node:stream/consumers";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { readFile } from "node:fs/promises";
@@ -11,14 +13,24 @@ import { controlSchema } from "../shared/protocol/connection.ts";
 import { WEB_SERVER_RESTARTED } from "../shared/protocol/events.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { fileResourceResponse } from "./workspace/file-resource.ts";
-import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 
 const validateControl = compile(controlSchema).check;
 const MAX_BUFFERED_AMOUNT = 16 * 1024 * 1024;
 const CSP =
 	"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+
+const assetTypes: Record<string, string> = {
+	".html": "text/html; charset=utf-8",
+	".js": "text/javascript",
+	".mjs": "text/javascript",
+	".wasm": "application/wasm",
+	".css": "text/css",
+	".svg": "image/svg+xml",
+	".png": "image/png",
+	".ico": "image/x-icon",
+	".webmanifest": "application/manifest+json",
+};
 
 export async function startWebServer(
 	gui: GuiHost,
@@ -26,8 +38,7 @@ export async function startWebServer(
 ) {
 	const serverId = randomUUID();
 	const clients = new Map<string, GuiClient>();
-	const secure = options.tls !== undefined;
-	const protocol = secure ? "https" : "http";
+	const protocol = options.tls ? "https" : "http";
 	function sameOrigin(request: IncomingMessage): boolean {
 		return request.headers.origin === `${protocol}://${request.headers.host}`;
 	}
@@ -36,34 +47,24 @@ export async function startWebServer(
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Referrer-Policy", "no-referrer");
 		response.setHeader("Cache-Control", "no-store");
-		const url = new URL(request.url ?? "/", `${protocol}://localhost`);
 		try {
-			if (url.pathname === "/health" && request.method === "GET") {
-				response.end("ok");
-				return;
-			}
+			const url = new URL(request.url ?? "/", `${protocol}://localhost`);
+			if (url.pathname === "/health" && request.method === "GET") return response.end("ok");
 			if ((url.pathname === "/api/action" || url.pathname === "/api/query") && request.method === "POST") {
-				if (!sameOrigin(request)) {
-					response.writeHead(403).end("Forbidden");
-					return;
-				}
-				if (request.headers["content-type"] !== "application/json") {
-					response.writeHead(415).end("Expected application/json");
-					return;
-				}
-				const body = await readBody(request);
+				if (!sameOrigin(request)) return response.writeHead(403).end("Forbidden");
+				if (request.headers["content-type"] !== "application/json") return response.writeHead(415).end("Expected application/json");
+				const body = await json(request);
 				const id = request.headers["x-opi-client"];
 				const client = typeof id === "string" ? clients.get(id) : undefined;
 				if (!client) throw new Error("客户端连接已失效，请重连。");
 				const kind = url.pathname === "/api/query" ? "query" : "action";
-				const result = await handleGuiRequest(client, kind, JSON.parse(body));
-				if (result === undefined && kind === "action") response.writeHead(204).end();
-				else response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(result));
-				return;
+				const result = await handleGuiRequest(client, kind, body);
+				if (result === undefined && kind === "action") return response.writeHead(204).end();
+				return response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(result));
 			}
 			if (url.pathname === "/api/file") {
 				const client = clients.get(url.searchParams.get("client") ?? "");
-				if (!client || request.headers["sec-fetch-site"] === "cross-site") { response.writeHead(403).end(); return; }
+				if (!client || request.headers["sec-fetch-site"] === "cross-site") return response.writeHead(403).end();
 				const token = url.searchParams.get("token") ?? "";
 				const controller = new AbortController();
 				const abort = () => controller.abort();
@@ -76,64 +77,32 @@ export async function startWebServer(
 						(position, length, signal) => client.readResourceBlock(token, position, length, signal));
 					result.headers.forEach((value, key) => response.setHeader(key, value));
 					response.writeHead(result.status);
-					if (result.body) await pipeline(Readable.fromWeb(result.body as NodeReadableStream<Uint8Array>), response);
+					if (result.body) await pipeline(result.body, response);
 					else response.end();
 				} finally { response.off("close", abort); }
 				return;
 			}
-			if (url.pathname.startsWith("/api/")) {
-				response.writeHead(404).end();
-				return;
-			}
-			if (request.method !== "GET" && request.method !== "HEAD") {
-				response.writeHead(405).end();
-				return;
-			}
-			const relative =
-				decodeURIComponent(url.pathname) === "/" ? "index.html" : decodeURIComponent(url.pathname).slice(1);
+			if (url.pathname.startsWith("/api/")) return response.writeHead(404).end();
+			if (request.method !== "GET" && request.method !== "HEAD") return response.writeHead(405).end();
+			const relative = decodeURIComponent(url.pathname).slice(1) || "index.html";
 			const target = path.resolve(options.assets, relative);
-			const check = path.relative(path.resolve(options.assets), target);
-			if (check.startsWith("..") || path.isAbsolute(check)) {
-				response.writeHead(403).end();
-				return;
-			}
+			const check = path.relative(options.assets, target);
+			if (check.startsWith("..") || path.isAbsolute(check)) return response.writeHead(403).end();
 			let data: Buffer;
 			try {
 				data = await readFile(target);
 			} catch (error) {
-				if (error instanceof Error && "code" in error && ["ENOENT", "EISDIR"].includes(String(error.code))) {
-					response.writeHead(404).end();
-					return;
-				}
+				if (error instanceof Error && "code" in error && ["ENOENT", "EISDIR"].includes(String(error.code))) return response.writeHead(404).end();
 				throw error;
 			}
-			const types: Record<string, string> = {
-				".html": "text/html; charset=utf-8",
-				".js": "text/javascript",
-				".mjs": "text/javascript",
-				".wasm": "application/wasm",
-				".css": "text/css",
-				".svg": "image/svg+xml",
-				".png": "image/png",
-				".ico": "image/x-icon",
-				".webmanifest": "application/manifest+json",
-			};
-			response.setHeader("Content-Type", types[path.extname(target)] ?? "application/octet-stream");
+			response.setHeader("Content-Type", assetTypes[path.extname(target)] ?? "application/octet-stream");
 			response.end(request.method === "HEAD" ? undefined : data);
 		} catch (error) {
-			if (response.headersSent || response.destroyed) { response.destroy(); return; }
-			response
-				.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
-				.end(error instanceof Error ? error.message : String(error));
+			if (response.headersSent || response.destroyed) return response.destroy();
+			response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end(error instanceof Error ? error.message : String(error));
 		}
 	};
-	const server = options.tls
-		? createHttpsServer(options.tls, (req, res) => {
-				void handle(req, res);
-			})
-		: createServer((req, res) => {
-				void handle(req, res);
-			});
+	const server = options.tls ? createHttpsServer(options.tls, handle) : createServer(handle);
 	const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
 	server.on("upgrade", (request, socket, head) => {
 		const url = new URL(request.url ?? "/", `${protocol}://localhost`);
@@ -143,37 +112,29 @@ export async function startWebServer(
 		}
 		sockets.handleUpgrade(request, socket, head, (ws) => {
 			const previous = url.searchParams.get("server");
-			if (previous !== null && previous !== serverId) { ws.close(WEB_SERVER_RESTARTED); return; }
+			if (previous !== null && previous !== serverId) return ws.close(WEB_SERVER_RESTARTED);
 			const client = gui.createClient(url.searchParams.get("session") ?? undefined);
 			clients.set(client.id, client);
 			const connection = client.connect((delivery) => {
 				if (ws.readyState !== ws.OPEN) return;
-				if (ws.bufferedAmount > MAX_BUFFERED_AMOUNT) {
-					ws.close(1013, "Client too slow");
-					return;
-				}
+				if (ws.bufferedAmount > MAX_BUFFERED_AMOUNT) return ws.close(1013, "Client too slow");
 				ws.send(JSON.stringify(delivery));
 			}, serverId);
 			ws.on("message", (data) => {
 				try {
 					const value: unknown = JSON.parse(data.toString());
 					if (!validateControl(value)) throw new Error("Invalid control message");
-					const control = value;
-					if (control.kind === "ack") connection.acknowledge(control.id);
-					else connection.attend(control.value);
+					if (value.kind === "ack") connection.acknowledge(value.id);
+					else connection.attend(value.value);
 				} catch { ws.close(1008, "Invalid control message"); }
 			});
 			ws.on("error", () => ws.terminate());
 			ws.on("close", () => { client.close(); clients.delete(client.id); });
 		});
 	});
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(options.port, options.host, () => {
-			server.off("error", reject);
-			resolve();
-		});
-	});
+	const listening = once(server, "listening");
+	server.listen(options.port, options.host);
+	await listening;
 	const address = server.address();
 	if (!address || typeof address === "string") throw new Error("未能获取监听端口。");
 	const hostname = options.host.includes(":") ? `[${options.host}]` : options.host;
@@ -186,10 +147,4 @@ export async function startWebServer(
 			await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
 		},
 	};
-}
-
-async function readBody(request: IncomingMessage): Promise<string> {
-	const chunks: Buffer[] = [];
-	for await (const chunk of request) chunks.push(chunk);
-	return Buffer.concat(chunks).toString("utf8");
 }

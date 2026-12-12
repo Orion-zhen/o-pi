@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
-import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
+import { useSettingsDraft } from "@/forms/drafts.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -28,8 +28,6 @@ function SshEditor({ initial, send, disabled }: { initial: string | null; send: 
 	const [original, setOriginal] = useState(initial);
 	const saved = original ?? "";
 	const [draft, setDraft] = useState(() => readSshDraft(saved));
-	const { saving } = useSettingsState();
-	const blocked = disabled || saving;
 	const [search, setSearch] = useState("");
 	const [open, setOpen] = useState<number | null>(null);
 	const focus = useRef<number | null>(null);
@@ -40,7 +38,7 @@ function SshEditor({ initial, send, disabled }: { initial: string | null; send: 
 		focus.current = null;
 	}, [draft]);
 	const content = useMemo(() => writeSshDraft(draft), [draft]);
-	useSettingsDraft("ssh", {
+	const blocked = useSettingsDraft("ssh", {
 		title: "SSH 配置", blocked: disabled,
 		plan: content === saved ? { state: "clean" } : {
 			state: "ready", save: async () => {

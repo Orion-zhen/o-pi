@@ -37,19 +37,11 @@ export class NestedMutationPath {
 }
 
 /** 一次遍历恢复未缓存的结果，离开分支时撤销索引变更，避免同名调用串入其他分支。 */
-export function restoreNestedMutations(entries: readonly SessionEntry[], targets: ReadonlyMap<string, GuiNestedCalls>, payloads: GuiPayloads): Map<string, GuiNestedCalls> {
-	const restored = new Map<string, GuiNestedCalls>();
-	if (!targets.size) return restored;
-	const ids = new Set(entries.map((entry) => entry.id));
-	const children = new Map<string | null, SessionEntry[]>();
-	for (const entry of entries) {
-		const parent = entry.parentId && ids.has(entry.parentId) ? entry.parentId : null;
-		const siblings = children.get(parent);
-		if (siblings) siblings.push(entry);
-		else children.set(parent, [entry]);
-	}
+export function restoreNestedMutations(entries: readonly SessionEntry[], targets: Map<string, GuiNestedCalls>, payloads: GuiPayloads) {
+	const ids = new Set(entries.map(entry => entry.id));
+	const children = Map.groupBy(entries, entry => entry.parentId && ids.has(entry.parentId) ? entry.parentId : null);
 	const path = new NestedMutationPath(payloads);
-	const pending: (SessionEntry | (() => void))[] = [...children.get(null) ?? []].reverse();
+	const pending: (SessionEntry | (() => void))[] = children.get(null) ?? [];
 	while (true) {
 		const entry = pending.pop();
 		if (!entry) break;
@@ -57,8 +49,7 @@ export function restoreNestedMutations(entries: readonly SessionEntry[], targets
 		const undo = path.enter(entry);
 		if (undo) pending.push(undo);
 		const nestedCalls = targets.get(entry.id);
-		if (nestedCalls) restored.set(entry.id, path.restore(nestedCalls));
-		for (const child of [...children.get(entry.id) ?? []].reverse()) pending.push(child);
+		if (nestedCalls) targets.set(entry.id, path.restore(nestedCalls));
+		for (const child of children.get(entry.id) ?? []) pending.push(child);
 	}
-	return restored;
 }

@@ -3,7 +3,7 @@ import { ChevronRight, FileDiff, FoldVertical, GitBranch, Plus, RefreshCw, Searc
 import { Toolbar } from "radix-ui";
 import { AnimatePresence } from "motion/react";
 import { Fade } from "@/ui/motion/animated.tsx";
-import type { SidebarView } from "./controls.ts";
+import type { SidebarView } from "./use-gui.ts";
 import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import { WorkspaceChanges, WorkspaceTree } from "@/features/workspace/workspace-tree.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
@@ -40,8 +40,7 @@ export const SidebarWorkbench = memo(function SidebarWorkbench({ gui, close }: {
 						</Button></Hint>
 					</div>
 				</div>
-				<SessionHistory cwd={gui.cwd} sessionRows={gui.sessionRows} sessions={gui.sessions} sessionsLoading={gui.sessionsLoading}
-					refreshSessions={gui.refreshSessions} send={gui.globalSend} connected={gui.connected} close={close} search={sessionSearch.result} />
+				<SessionHistory {...gui.history} close={close} search={sessionSearch.result} />
 			</div>
 			<ResizeHandle className="workbench-separator" label="调整会话与文件区域" axis="y" value={gui.layout.values.files}
 				change={(value, persist) => gui.layout.set("files", value, persist)} measure={() => {

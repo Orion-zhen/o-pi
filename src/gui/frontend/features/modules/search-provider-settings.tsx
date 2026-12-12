@@ -1,5 +1,6 @@
+import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, RotateCcw } from "lucide-react";
+import { ChevronRight, RotateCcw } from "lucide-react";
 import type { ModuleConfigChoice } from "./module-schema.ts";
 import { validSearchProviderGroups } from "../../../../harness/tools/web/config-types.ts";
 import { invalidSearchGroups } from "../../../shared/config/module-jsonc.ts";
@@ -44,13 +45,7 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 		{ path: auxiliaryPath, label: "辅助搜索引擎", order: auxiliary, otherPath: path, other: primary, target: "主" },
 	];
 	return <div className="search-provider-settings">{groups.map((group) => {
-		const move = (provider: string, direction: -1 | 1) => {
-			const next = group.order.map((choice) => choice.value);
-			const index = next.indexOf(provider);
-			next.splice(index, 1);
-			next.splice(index + direction, 0, provider);
-			change(group.path, next);
-		};
+		const order = group.order.map((choice) => choice.value);
 		return <div key={group.path}>
 			<h4>{group.label}</h4>
 			<ul className="search-provider-list" aria-label={`${group.label}顺序`}>
@@ -73,13 +68,10 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 								</div>
 								<div className="search-provider-actions">
 									<Button variant="ghost" size="sm" aria-label={`设为${group.target}引擎 ${label}`} disabled={disabled} onClick={() => changeGroups({
-										[group.path]: group.order.filter((choice) => choice.value !== provider).map((choice) => choice.value),
+										[group.path]: order.toSpliced(index, 1),
 										[group.otherPath]: [...group.other.map((choice) => choice.value), provider],
 									})}>{`设为${group.target}引擎`}</Button>
-									<IconButton label={`上移 ${label}`} tooltip="上移" size="icon-sm" disabled={disabled || index === 0}
-										onClick={() => move(provider, -1)}><ArrowUp /></IconButton>
-									<IconButton label={`下移 ${label}`} tooltip="下移" size="icon-sm" disabled={disabled || index === group.order.length - 1}
-										onClick={() => move(provider, 1)}><ArrowDown /></IconButton>
+									<ReorderButtons label={label} items={order} index={index} disabled={disabled} change={(next) => change(group.path, next)} />
 									<Switch aria-label={label} checked={enabled === true} disabled={disabled} onCheckedChange={(checked) => change(enabledPath, checked)} />
 									<CollapsibleTrigger className="disclosure-trigger" asChild><Button variant="ghost" size="icon-sm" aria-label={`${open ? "收起" : "展开"} ${label}`}><ChevronRight className="disclosure-chevron" /></Button></CollapsibleTrigger>
 								</div>

@@ -38,9 +38,16 @@ test.describe("页面材质", () => {
 		await openSettings(page);
 	});
 
-	test("分区实时预览，切换分类保留草稿，放弃和关闭恢复已保存材质", async ({ gui: { page }, workspace: { agentDir } }) => {
+	test("分区实时预览，切换分类保留草稿，放弃和关闭恢复已保存材质", async ({ gui: { page }, workspace: { agentDir } }, info) => {
 		const opacity = field(page, "左侧栏");
+		const slider = settings(page).getByRole("slider", { name: "左侧栏不透明度滑块" });
+		if (info.project.name === "desktop") {
+			await slider.press("Home");
+			await slider.press("ArrowRight");
+			await expect(opacity).toHaveValue("0.1");
+		} else await expect(slider).toBeHidden();
 		await opacity.fill("55");
+		if (info.project.name === "desktop") await expect(slider).toHaveValue("55");
 		await expect(settings(page).getByRole("img", { name: "界面材质预览：左侧栏", exact: true })).toBeVisible();
 		await field(page, "左侧栏", "模糊").fill("18");
 		await field(page, "左侧栏", "饱和度").fill("140");

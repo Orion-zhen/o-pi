@@ -27,7 +27,6 @@ import { Composer } from "@/features/chat/composer/composer.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SessionInspector } from "./session-inspector.tsx";
 import { SessionActions } from "@/features/sessions/session-actions.tsx";
-import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import { SessionHeading } from "@/features/sessions/session-heading.tsx";
 import { locationProtocol } from "../../../harness/workspace/remote/connections/target.ts";
 import { navigateRegion } from "./region-navigation.ts";
@@ -66,21 +65,17 @@ export function App() {
 	const preview = located?.preview;
 	const completedAt = navigation.activity.find((item) => item.sessionId === sessionId)?.completedAt ?? 0;
 	useEffect(() => {
+		if (!sessionId || snapshot?.running || preview || dialogCount) return;
 		const check = () => {
-			if (sessionId && !snapshot?.running && !preview && dialogCount === 0 && document.visibilityState === "visible" && document.hasFocus() && transcript.atLatest())
-				gui.markRead(sessionId, completedAt);
+			if (document.visibilityState === "visible" && document.hasFocus() && transcript.atLatest()) gui.markRead(sessionId, completedAt);
 		};
 		const frame = requestAnimationFrame(check);
-		const viewport = transcript.scroll.current;
-		viewport?.addEventListener("scroll", check);
-		window.addEventListener("focus", check);
-		document.addEventListener("visibilitychange", check);
-		return () => {
-			cancelAnimationFrame(frame);
-			viewport?.removeEventListener("scroll", check);
-			window.removeEventListener("focus", check);
-			document.removeEventListener("visibilitychange", check);
-		};
+		const controller = new AbortController();
+		const { signal } = controller;
+		transcript.scroll.current?.addEventListener("scroll", check, { signal });
+		window.addEventListener("focus", check, { signal });
+		document.addEventListener("visibilitychange", check, { signal });
+		return () => { cancelAnimationFrame(frame); controller.abort(); };
 	}, [sessionId, snapshot?.running, preview, dialogCount, completedAt, gui.markRead, transcript.showLatest]);
 	useLayoutEffect(() => { transcript.restorePosition(); if (target) transcript.toEntry(target); }, [location, sessionId]);
 	const panelContent = useRef<HTMLDivElement>(null);
@@ -105,7 +100,7 @@ export function App() {
 	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
 	const statusInfo = conversationStatus(gui, content, protocol);
 	return (
-		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider delayDuration={350}>
+		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
 			<Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
 				<div className="app" onKeyDown={navigateRegion} data-collapsed={collapsed} ref={app} style={navigation.layout.style}>
@@ -151,11 +146,8 @@ export function App() {
 									aria-expanded={panels.sessionPanelOpen}
 									disabled={!navigation.canSubmit && !offline}
 									onClick={() => {
-										if (panels.sessionPanelOpen) {
-											panels.setSessionPanelOpen(false);
-											restoreFocus();
-										}
-										else panels.setSessionPanelOpen(true);
+										panels.setSessionPanelOpen(!panels.sessionPanelOpen);
+										if (panels.sessionPanelOpen) restoreFocus();
 									}}
 								><PanelRight /></ToolbarIconButton>
 							</Toolbar.Root>
@@ -216,15 +208,8 @@ export function App() {
 				<SettingsDialog ref={panelContent} close={panels.closePanel} initialCategory={panel.category} session={ready} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} disabled={!navigation.canChangeSession} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
 			</RegionBoundary> : panel && session?.state === "ready" && (
 				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><Panel
-					ref={panelContent}
-					restoreFocus={restoreFocus}
-					panel={panel}
-					snapshot={session.snapshot}
-					sessionList={<SessionHistory cwd={navigation.cwd} sessionRows={navigation.sessionRows} sessions={navigation.sessions} sessionsLoading={navigation.sessionsLoading}
-						refreshSessions={navigation.refreshSessions} send={navigation.globalSend} connected={connection.connected} close={panels.closePanel} full />}
-					send={session.send}
-					canSubmit={navigation.canSubmit}
-					close={panels.closePanel}
+					ref={panelContent} restoreFocus={restoreFocus} close={panels.closePanel}
+					panel={panel} history={navigation.history} snapshot={session.snapshot} send={session.send} canSubmit={navigation.canSubmit}
 				/></RegionBoundary>
 			)}
 			</AnimatePresence>
@@ -242,6 +227,6 @@ function ConnectionStatus({ label, spinning, summary }: ReturnType<typeof conver
 	const state = useSummaryLabel(summary ?? false) ?? label;
 	return <div role="status" className="connection-status" data-state={label}>
 		<MorphIcon icon={spinning ? LoaderCircle : StatusDot} spring="smooth" size="1em" className={spinning ? "animate-spin" : undefined} />
-		<Crossfade value={state}>{state}</Crossfade>
+		<Crossfade value={state} />
 	</div>;
 }

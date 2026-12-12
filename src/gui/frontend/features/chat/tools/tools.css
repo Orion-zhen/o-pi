@@ -65,14 +65,11 @@
 .tool-name:not([data-disabled]):hover { color: var(--primary); }
 .tool-name[data-disabled] { cursor: not-allowed; }
 .list-row .tool-description { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) 0lh; column-gap: var(--space-1); overflow: clip; }
-.tool-description-measure { position: absolute; inset-inline: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; white-space: pre-wrap; }
-.tool-description-measure > span { display: block; }
-.tool-description-text { min-width: 0; white-space: pre-wrap; }
-.tool-description-preview, .tool-description-full { grid-area: 1 / 1; min-width: 0; align-self: start; }
-.tool-description-preview .tool-description-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
-.tool-description-full { opacity: 0; visibility: hidden; }
+.tool-description-preview, .tool-description-full { grid-area: 1 / 1; min-width: 0; align-self: start; white-space: pre-wrap; }
+.tool-description-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
+.tool-description-full { grid-column: 1 / -1; opacity: 0; visibility: hidden; }
 .tool-description[data-expanded="true"] { grid-template-rows: minmax(0, 1fr) 1lh; }
-.tool-description[data-expanded="true"] .tool-description-full { grid-column: 1 / -1; opacity: 1; visibility: visible; }
+.tool-description[data-expanded="true"] .tool-description-full { opacity: 1; visibility: visible; }
 .tool-description[data-expanded="true"] .tool-description-preview { opacity: 0; visibility: hidden; }
 .tool-description-toggle { grid-area: 1 / 2; align-self: start; justify-self: start; display: inline-flex; align-items: center; gap: calc(var(--space-1) / 2); cursor: pointer; }
 .tool-description[data-expanded="true"] .tool-description-toggle { grid-area: 2 / 1; }

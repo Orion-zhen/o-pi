@@ -9,32 +9,25 @@ function focusSuggestion(event: KeyboardEvent, button: HTMLButtonElement | undef
 
 export function useSuggestionNavigation(editor: RefObject<HTMLTextAreaElement | null>) {
 	const ref = useRef<HTMLUListElement>(null);
-	const focused = useRef<HTMLButtonElement | null>(null);
-	const [active, setActive] = useState<string | null>(null);
+	const [focused, setFocused] = useState<HTMLButtonElement | null>(null);
 	useLayoutEffect(() => {
-		const button = focused.current;
-		if (button && (!button.isConnected || button.closest("[inert]"))) {
-			focused.current = null;
-			setActive(null);
-			if (document.activeElement === document.body || document.activeElement === button) editor.current?.focus();
+		if (focused && (!focused.isConnected || focused.closest("[inert]"))) {
+			setFocused(null);
+			if (document.activeElement === document.body || document.activeElement === focused) editor.current?.focus();
 		}
 	});
 	const buttons = () => Array.from(ref.current?.querySelectorAll("button") ?? []).filter((button) => !button.closest("[inert]"));
 	return {
 		ref,
-		active,
+		active: focused?.dataset.suggestion,
 		enterSuggestions(event: KeyboardEvent<HTMLTextAreaElement>) {
 			focusSuggestion(event, buttons()[0]);
 		},
 		onFocus(event: FocusEvent<HTMLUListElement>) {
-			if (event.target instanceof HTMLButtonElement) {
-				focused.current = event.target;
-				setActive(event.target.dataset.suggestion ?? null);
-			}
+			if (event.target instanceof HTMLButtonElement) setFocused(event.target);
 		},
 		onBlur(event: FocusEvent<HTMLUListElement>) {
-			focused.current = null;
-			if (!event.currentTarget.contains(event.relatedTarget)) setActive(null);
+			if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);
 		},
 		onKeyDown(event: KeyboardEvent<HTMLUListElement>) {
 			if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;

@@ -8,10 +8,9 @@ import { useOperation } from "@/connection/use-operation.ts";
 import { Button } from "@/ui/button.tsx";
 import { clean } from "@/ui/content/format.ts";
 import { Feedback } from "@/ui/feedback.tsx";
-import { Input } from "@/ui/input.tsx";
+import { Input, Textarea } from "@/ui/input.tsx";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { settle } from "@/ui/motion/transitions.ts";
-import { Textarea } from "@/ui/textarea.tsx";
 
 export type ResponseControls = { respond: (value: string | null) => void; pending: boolean };
 

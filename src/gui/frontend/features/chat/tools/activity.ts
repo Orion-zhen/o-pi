@@ -6,8 +6,8 @@ export interface ToolActivity {
 	args: unknown;
 	state: ToolState;
 	output: GuiToolOutput | undefined;
-	nestedCalls?: GuiNestedCalls;
-	durationMs?: number;
+	nestedCalls?: GuiNestedCalls | undefined;
+	durationMs?: number | undefined;
 }
 
 export function sameToolActivity(before: ToolActivity, after: ToolActivity): boolean {

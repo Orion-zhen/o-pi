@@ -1,4 +1,4 @@
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import type { AgentSessionEvent } from "../../../harness/session/events.ts";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import { summarizeSessionUsage } from "../../../harness/observability/stats/usage.ts";
 import { GuiHistory } from "../../shared/projection/history.ts";
@@ -19,7 +19,7 @@ export class GuiTranscript {
 
 	get liveToolCount() { return this.tools.size; }
 
-	accept(event: AgentEvent) {
+	accept(event: AgentSessionEvent) {
 		switch (event.type) {
 			case "message_start": this.stream.start(event.message); break;
 			case "message_end":
