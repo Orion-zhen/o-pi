@@ -4,9 +4,7 @@
 
 ## 解释器选择
 
-`powershell` 仅在 Windows 可用，解释器由 opi 选择。依次检查 `where pwsh.exe`、`%ProgramFiles%\PowerShell\7\pwsh.exe`、`where powershell.exe`、`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`，使用第一个找到的解释器。
-
-启动时不探测解释器。执行命令时找不到 PowerShell 会报错，不会改用 Bash。命令执行失败也不会换解释器重试。
+opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershell`。找到任一解释器即可启用 `powershell` 工具。执行失败时不会切换解释器重试。
 
 ## 参数与配置
 

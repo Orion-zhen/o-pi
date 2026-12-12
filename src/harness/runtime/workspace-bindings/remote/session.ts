@@ -18,7 +18,8 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 	const trustedProject = (ctx: { cwd: string; isProjectTrusted(): boolean }) => ownsCwd(ctx.cwd) && ctx.isProjectTrusted();
 	const site: WorkspaceSite = { platform: workspace.platform, paths: workspace.paths, cwd: () => workspace.root, label: workspace.label,
 		configProject: ctx => ownsCwd(ctx.cwd) ? workspace.configProject : undefined,
-		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting, bash: true, readEnvironment: workspace.shell.readEnvironment };
+		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting,
+		bash: true, hasPowerShell: workspace.hasPowerShell, readEnvironment: workspace.shell.readEnvironment };
 	const prompt = workspacePrompt(site, {
 		project, profile: profilePrompt, accepts: ctx => ownsCwd(ctx.cwd),
 		async loadInputs(prompt, ctx) {

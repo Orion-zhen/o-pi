@@ -22,7 +22,7 @@ interface PreparedShell {
 	withAskpass?(command: string, ask: Askpass): RunShell;
 }
 
-export interface ShellWorkspace extends Pick<WorkspaceSite, "platform" | "paths" | "cwd"> {
+export interface ShellWorkspace extends Pick<WorkspaceSite, "hasPowerShell" | "paths" | "cwd"> {
 	skills: ShellSkillSite;
 	prepare(call: { shell: ShellName; command: string; source: string; cwd: string; timeout: number; config: ShellToolsConfig;
 		session: Omit<ShellSessionMetadata, "sessionFile">; hostSessionFile: string; signal: AbortSignal | undefined }): Promise<PreparedShell>;
@@ -63,7 +63,7 @@ export function createShellCalls(site: ShellWorkspace) {
 	}
 
 	return {
-		platform: site.platform, prepare, resolveSkills,
+		hasPowerShell: site.hasPowerShell, prepare, resolveSkills,
 		async execute(shell: ShellName, input: ShellParams, ctx: ToolContext, runtime: ExecuteShellRuntime) {
 			const approved = saved.get(input);
 			if (approved) {

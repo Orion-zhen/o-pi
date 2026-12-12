@@ -23,7 +23,7 @@
 
 - 省略 `default_tools` 时继承上一层。显式工具名列表替换普通工具集合，再应用 `+name` 和 `-name`。只写增减项时，在继承的集合上增减。
 - 用户空列表清空普通工具。本地项目空列表继承用户选择。
-- `$shell` 按工作区平台展开为 `shell.windows` 或 `shell.other`。`+$shell` 和 `-$shell` 分别添加和移除平台默认 Shell。Windows 默认启用 `powershell`，也可选 `bash`。Linux 和 macOS 只提供 `bash`。保存时保留占位符和显式选择的工具名。
+- `$shell` 按工作区平台展开为 `shell.windows` 或 `shell.other`。`+$shell` 和 `-$shell` 分别添加和移除平台默认 Shell。Windows 默认启用 `powershell`，Linux 和 macOS 默认启用 `bash`。各平台都可以在 `PATH` 中有 `pwsh` 或 `powershell` 时启用 `powershell`。保存时保留占位符和显式选择的工具名。
 - `tool_search` 随[候选工具](codemode/README.md#工具发现)自动管理，不作为普通工具保存。已有的 `+tool_search` 或 `-tool_search` 策略会保留。保存空选择并保留策略时，列表以 `"read", "-read"` 开头，抵消后为空，避免只有增减项时继承默认工具。
 
 `/reload` 保留重载前的选择，即使尚未发送请求。保存按钮比较当前选择与写入目标的默认值，重载不会把未保存的选择当作默认值。切换模型不改变选择。

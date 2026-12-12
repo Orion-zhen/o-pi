@@ -1,5 +1,4 @@
 import type { ToolSelection } from "../discovery/directory.ts";
-import { workspaceShells } from "../shell/runtime/platform.ts";
 import { canDeclareTool } from "../discovery/search.ts";
 import { resolveToolDefaults } from "./selection.ts";
 import type { ToolDefaults } from "./source.ts";
@@ -14,7 +13,7 @@ function allowedSelection(names: readonly string[], editable: readonly ToolSelec
 export class ToolSelectionController {
 	private defaults: ToolDefaults | undefined;
 
-	constructor(private readonly tools: ToolSelection & { isHidden(name: string): boolean }, private readonly platform: NodeJS.Platform) {}
+	constructor(private readonly tools: ToolSelection & { isHidden(name: string): boolean }) {}
 
 	/** 开关控制声明集合，不表示权限。脚本专用和延迟工具仍可嵌套调用。 */
 	listTools(activeTools: readonly string[]): ToolSelectionItem[] {
@@ -22,8 +21,7 @@ export class ToolSelectionController {
 		const searchAvailable = active.has("tool_search") && !this.tools.isHidden("tool_search");
 		return this.tools.getAllTools().filter(tool => tool.exposure !== "hidden").map((tool): ToolSelectionItem => {
 			const { name, description, exposure } = tool;
-			const available = name === "tool_search" ? searchAvailable
-				: name === "powershell" ? workspaceShells(this.platform).includes("powershell") : canDeclareTool(tool);
+			const available = name === "tool_search" ? searchAvailable : !tool.unavailable && canDeclareTool(tool);
 			return available ? { name, description, exposure, available: true, enabled: active.has(name) }
 				: { name, description, exposure, available: false, enabled: false };
 		});

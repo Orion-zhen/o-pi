@@ -6,6 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { isFullyQualifiedPath } from "../harness/workspace/filesystem/kernel/access-policy.ts";
 import { captureGitRevision } from "../harness/observability/telemetry/revision.ts";
+import { findPowerShell } from "../harness/platform/process/shell-config.ts";
 import { resolvePythonVirtualEnvironment } from "../harness/tools/shell/runtime/environment.ts";
 import { worktreeGit } from "../harness/workspace/git-worktree.ts";
 import { findLspExecutable } from "../harness/workspace/lsp/executable.ts";
@@ -101,5 +102,5 @@ export function openWorkspace(input: string): BoundWorkspace {
 		}
 	};
 
-	return { info: { platform: process.platform, homeDirectory, root, temporaryDirectory: tmpdir() }, handle, dispose: files.dispose };
+	return { info: { platform: process.platform, homeDirectory, root, temporaryDirectory: tmpdir(), hasPowerShell: !!findPowerShell() }, handle, dispose: files.dispose };
 }

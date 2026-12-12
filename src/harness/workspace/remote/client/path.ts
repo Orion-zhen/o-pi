@@ -14,7 +14,7 @@ export function readRemoteAbsolutePath(value: unknown, paths: typeof path): stri
 }
 
 export function readWorkspaceInfo(value: unknown) {
-	if (!value || typeof value !== "object" || !("platform" in value && "homeDirectory" in value && "root" in value && "temporaryDirectory" in value)) {
+	if (!value || typeof value !== "object" || !("platform" in value && "homeDirectory" in value && "root" in value && "temporaryDirectory" in value && "hasPowerShell" in value)) {
 		throw new Error("Invalid remote workspace");
 	}
 	const { platform } = value;
@@ -23,7 +23,7 @@ export function readWorkspaceInfo(value: unknown) {
 	const root = readRemoteAbsolutePath(value.root, paths);
 	if (/[\r\n]/u.test(root)) throw new Error("Invalid remote workspace directory");
 	return {
-		paths, platform, root,
+		paths, platform, root, hasPowerShell: value.hasPowerShell === true,
 		homeDirectory: readRemoteAbsolutePath(value.homeDirectory, paths),
 		temporaryDirectory: readRemotePathString(value.temporaryDirectory),
 	} satisfies WorkspaceInfo & { paths: typeof path };

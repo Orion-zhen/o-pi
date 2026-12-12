@@ -39,6 +39,7 @@ export interface WorkspaceInfo {
 	readonly homeDirectory: string;
 	readonly root: string;
 	readonly temporaryDirectory: string;
+	readonly hasPowerShell: boolean;
 }
 
 export interface RemoteShellSettings {

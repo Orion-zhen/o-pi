@@ -2,7 +2,7 @@ import type { ConfigProject } from "./config/loader.ts";
 import { realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { getShellConfig } from "../platform/process/shell-config.ts";
+import { findPowerShell, getShellConfig } from "../platform/process/shell-config.ts";
 
 /** 工作目录、路径语义和环境均属于执行端。项目配置来源在会话入口绑定。 */
 export interface WorkspaceSite {
@@ -11,6 +11,7 @@ export interface WorkspaceSite {
 	homeDirectory: string;
 	temporaryDirectory: string;
 	bash: boolean;
+	hasPowerShell: boolean;
 	label?: string;
 	cwd(ctx: { cwd: string }): string;
 	configProject(ctx: { cwd: string }): ConfigProject | undefined;
@@ -23,6 +24,7 @@ export const hostSite: WorkspaceSite = {
 	get platform() { return process.platform; }, paths: path,
 	get homeDirectory() { return os.homedir(); }, get temporaryDirectory() { return os.tmpdir(); },
 	get bash() { return /(?:^|[/\\])bash(?:\.exe)?$/iu.test(getShellConfig().shell); },
+	get hasPowerShell() { return !!findPowerShell(); },
 	cwd: sessionCwd, configProject: sessionCwd, realpathExisting: file => realpath(file),
 	async readEnvironment() { return process.env; },
 };

@@ -2,7 +2,6 @@ import type { ToolInfo } from "../discovery/directory.ts";
 import { Type } from "typebox";
 
 import type { RegisterWorkspaceTool } from "../register.ts";
-import { workspaceShells } from "./runtime/platform.ts";
 import type { ShellCalls } from "./prepare.ts";
 import { shellOutputSchema } from "./output/schema.ts";
 import { shellTelemetry } from "./telemetry.ts";
@@ -24,8 +23,8 @@ const shellParameters = Type.Object(
 );
 
 export function bindShellTools(registerTool: RegisterWorkspaceTool, shell: ShellCalls) {
-	const shells = workspaceShells(shell.platform);
-	for (const name of shells) {
+	for (const name of ["bash", "powershell"] as const) {
+		if (name === "powershell" && !shell.hasPowerShell) continue;
 		registerTool<typeof shellParameters, ShellToolDetails | undefined>({
 			tool: {
 				name, label: name,
@@ -56,7 +55,7 @@ export function bindShellTools(registerTool: RegisterWorkspaceTool, shell: Shell
 
 // 保留不可用项的展示信息，不为它创建本机执行器。
 export const unavailablePowerShell: ToolInfo = {
-	name: "powershell", exposure: "direct",
+	name: "powershell", exposure: "direct", unavailable: true,
 	description: "Execute a PowerShell command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.",
 	promptGuidelines: ["You can inspect PI_* environment variables for current model and session details."],
 	parameters: Type.Object({ command: Type.String({ description: "Shell command to execute" }), timeout: Type.Optional(Type.Number({ description: "Timeout in seconds (optional, no default timeout)" })) }),

@@ -1,6 +1,7 @@
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { findPowerShell } from "../../../../src/harness/platform/process/shell-config.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { openTestSession, type TestSession } from "../../../helpers/session.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -64,7 +65,7 @@ function requestedTools(): string[] {
 }
 
 describe("工具选择与分支状态", () => {
-	it.skipIf(process.platform !== "win32")("Windows 从工具面板启用 PowerShell 后向模型声明", async () => {
+	it.runIf(findPowerShell())("从工具面板启用 PowerShell 后向模型声明", async () => {
 		const { session, controller } = await start();
 		expect(controller.snapshot().tools.find((tool) => tool.name === "powershell")).toMatchObject({ available: true, enabled: false });
 		controller.set("powershell", true);
@@ -72,7 +73,7 @@ describe("工具选择与分支状态", () => {
 		expect(requestedTools()).toContain("powershell");
 	});
 
-	it.skipIf(process.platform !== "win32")("导航到首次请求前的节点保留手动选择的 Bash", async () => {
+	it.runIf(process.platform === "win32" && findPowerShell())("导航到首次请求前的节点保留手动选择的 Bash", async () => {
 		const file = path.join(agentDir, "configs/tools.jsonc");
 		const { default_tools: _defaults, ...settings } = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(file, JSON.stringify(settings));

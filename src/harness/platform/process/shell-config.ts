@@ -1,5 +1,6 @@
 import { accessSync, constants } from "node:fs";
-import { win32 } from "node:path";
+import { delimiter, resolve, win32 } from "node:path";
+import which from "which";
 import { spawnSync } from "child_process";
 
 export interface ShellConfig {
@@ -157,30 +158,19 @@ export function getShellConfig(customShellPath?: string): ShellConfig {
 
 export const POWERSHELL_ARGS = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"] as const;
 
-/** Resolve PowerShell on Windows, preferring PowerShell 7 when available. */
+export function findPowerShell() {
+	const directories = process.env.PATH?.split(delimiter) ?? [];
+	for (const name of ["pwsh", "powershell"]) {
+		for (const directory of directories) {
+			const file = which.sync(resolve(directory, name), { nothrow: true, pathExt: ".EXE" });
+			if (file) return file;
+		}
+	}
+}
+
 export function getPowerShellConfig(): ShellConfig {
-	if (process.platform !== "win32") {
-		throw new Error("The powershell tool is only available on Windows.");
-	}
-
-	let shell = findExecutableOnPath("pwsh.exe");
-	// Installation directories may be on any drive and need not be on PATH.
-	const programFiles = process.env.ProgramFiles;
-	if (!shell && programFiles) {
-		const pwsh7 = win32.join(programFiles, "PowerShell", "7", "pwsh.exe");
-		if (shellPathExists(pwsh7)) shell = pwsh7;
-	}
-
-	shell ??= findExecutableOnPath("powershell.exe");
-	const systemRoot = process.env.SystemRoot;
-	if (!shell && systemRoot) {
-		const windowsPowerShell = win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-		if (shellPathExists(windowsPowerShell)) shell = windowsPowerShell;
-	}
-
-	if (!shell) {
-		throw new Error("No PowerShell executable found. Install PowerShell or add powershell.exe/pwsh.exe to PATH.");
-	}
+	const shell = findPowerShell();
+	if (!shell) throw new Error("No pwsh or powershell executable found in PATH.");
 
 	return { shell, args: [...POWERSHELL_ARGS] };
 }

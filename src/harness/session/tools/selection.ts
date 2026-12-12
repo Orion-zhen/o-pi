@@ -12,7 +12,7 @@ export class SessionSelection {
 	private defaults: ToolDefaults | undefined;
 	private get preset() { return this.session.settingsManager.toolPreset(this.workspace.site.platform, !!this.workspace.project); }
 	constructor(private session: WorkspaceSession, private workspace: HarnessWorkspace, private ui: ToolDefaultsContext["ui"]) {
-		this.selection = new ToolSelectionController(session.loadout, workspace.site.platform);
+		this.selection = new ToolSelectionController(session.loadout);
 	}
 
 	async initialize(previous?: string[]) {

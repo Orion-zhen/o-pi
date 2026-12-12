@@ -18,7 +18,7 @@ opi 在宿主运行会话，通过 SSH 主机或 WSL 发行版中的 `opi-remote
 | 功能 | 执行位置与行为 |
 | --- | --- |
 | 文件工具 | `read`、`find`、`grep`、`write`、`edit` 的普通路径均指向远端，包括绝对路径。worker 直接在远端遍历、匹配、裁剪结果、校验版本和提交写入。搜索不传候选文件原文。显式读取图片或 PDF 时，回传选中的图片或页面。`skill://` 指向当前分支加载的[技能原件](../context/skills.md#资源路径)。`read` 通过 `opi://docs/` 读取宿主随包文档。 |
-| Shell | 模型 Shell 在远端运行。Windows 默认启用 `powershell`，也可启用 `bash`。Linux 和 macOS 只提供 `bash`。内置 `!` 始终运行远端 Bash，不随模型工具选择而改变。两者的环境和日志位置见 [Shell 工具](../tools/shell.md#执行环境)。 |
+| Shell | 模型 Shell 在远端运行。Windows 默认启用 `powershell`，Linux 和 macOS 默认启用 `bash`。能否启用 `powershell` 取决于远端 `PATH` 中是否有 `pwsh` 或 `powershell`。内置 `!` 始终运行远端 Bash，不随模型工具选择而改变。两者的环境和日志位置见 [Shell 工具](../tools/shell.md#执行环境)。 |
 | 子代理 | 在宿主调用模型，在远端读写文件、运行命令。任务可指定工作区内的子目录。worker 解析真实路径，拒绝工作区外的目录，包括指向外部的符号链接。最终正文直接返回，不写入远端结果文件。 |
 | 语言服务器 | 合并宿主用户和工作区项目的 [LSP 配置](lsp/README.md)，worker 启动语言服务器或连接 TCP 服务，在远端处理文档和诊断。 |
 | 网页工具与 MCP | `websearch`、`webfetch` 从宿主发出请求。全局 `mcp.json` 定义的服务从宿主启动或连接。受信任的工作区读取自己的 `.pi/mcp.json`，在工作区启动 stdio 进程或建立 HTTP 连接。远端项目必须用 `command` 或 `url` 完整定义服务。同名项目服务替换当前会话中的全局服务。仅设置 `enabled` 或 `exposure` 等字段的条目会报配置错误，不影响全局服务。 |

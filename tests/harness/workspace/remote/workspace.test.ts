@@ -291,7 +291,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(untrusted.sections.project_context).toContain("remote project instruction");
 			await tools.prompt.prepare(options, { ...ctx, isProjectTrusted: () => true });
 			expect(registered.some(tool => tool.name === "bash")).toBe(true);
-			expect(registered.some(tool => tool.name === "powershell")).toBe(false);
+			expect(registered.some(tool => tool.name === "powershell")).toBe(workspace.hasPowerShell);
 			expect(options.sections.cwd).toContain(`OS: ${process.platform === "darwin" ? "macOS" : "Linux"}\nWorkspace: ${root}`);
 			expect(options.sections.project_context).toMatch(/parent project instruction[\s\S]*remote project instruction/u);
 			expect(options.sections.project_context).not.toContain("shadowed project instruction");

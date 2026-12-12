@@ -10,6 +10,7 @@ export interface ToolMetadata {
 
 export interface ToolInfo extends ToolMetadata {
 	name: string;
+	unavailable?: boolean;
 	description: string;
 	parameters: object;
 	outputSchema?: object;

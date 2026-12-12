@@ -2,6 +2,7 @@ import path from "node:path";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import { describe, it, expect } from "vitest";
+import { findPowerShell } from "../../../../src/harness/platform/process/shell-config.ts";
 import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
 import { bindShellTools } from "../../../../src/harness/tools/shell/register.ts";
 import { captureTools } from "../../../helpers/tools.ts";
@@ -16,13 +17,13 @@ function run(command: string, params: { workdir?: string; timeout?: number } = {
 		sessionManager: { getSessionId: () => path.basename(temp.path), getSessionFile: () => path.join(temp.path, "session.jsonl"), getBranch: () => branch } });
 }
 
-it("仅在 Windows 注册 PowerShell 工具", () => {
+it("根据 PATH 注册 PowerShell 工具", () => {
 	const { registered, register } = captureTools();
 	bindShellTools(register, localSession({ sharedLsp: true }).openTools(process.cwd()).shell);
-	expect(registered.map((tool) => tool.name).sort()).toEqual(process.platform === "win32" ? ["bash", "powershell"] : ["bash"]);
+	expect(registered.map((tool) => tool.name).sort()).toEqual(findPowerShell() ? ["bash", "powershell"] : ["bash"]);
 });
 
-describe.runIf(process.platform === "win32")("PowerShell 本地后端", () => {
+describe.runIf(findPowerShell())("PowerShell 本地后端", () => {
 	it.each([
 		["Get-Content 'skill://absent/README.md'", "SKILL_RESOURCE_ACCESS_DENIED"],
 		['Get-Content skill://demo/SKILL.md; Get-Content "skill://demo/$file"', "INVALID_SKILL_RESOURCE"],
