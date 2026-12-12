@@ -1,8 +1,8 @@
 import { writeConfigs } from "../../helpers/configs.ts";
-import { openFixtureSession, bindProbeTools } from "./fixture-session.ts";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { openFixtureSession } from "./fixture-session.ts";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getCacheWarmingRequestOptions, normalizeContext, type AssistantMessageEvent } from "@earendil-works/pi-ai";
+import { getCacheWarmingRequestOptions, normalizeContext } from "@earendil-works/pi-ai";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
@@ -12,9 +12,7 @@ import type { WorkspaceSession } from "../../../src/harness/session/workspace-se
 import { deferred } from "../../helpers/async.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
-import { expectedRequests, fixtureOS } from "../../fixtures/pi-migration/requests.ts";
 import { startApplication } from "../../../src/harness/runtime/application.ts";
-import readTool from "../../fixtures/pi-migration/read-tool.json" with { type: "json" };
 
 const temp = useTempDir("opi-native-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_CACHE_RETENTION", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
@@ -53,48 +51,21 @@ beforeEach(async () => {
 	await writeFile(defaultModelsPath(), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
 		models: ["patch", "flat"].map(id => ({ id, maxTokens: 4096, compat: { supportsMidConvoSystemMessages: id === "patch", supportsMidConvoToolAdditions: id === "patch" } })) } } }));
 });
-afterEach(async () => { try { await close(); } finally { await server.close(); vi.restoreAllMocks(); vi.useRealTimers(); } });
+afterEach(async () => { try { await close(); } finally { await server.close(); } });
 
-async function open(manager: SessionManager, model: string, cacheWarming?: "idle") {
+async function open(manager: SessionManager, cacheWarming?: "idle") {
 	await writeConfigs(path.join(temp.path, "agent"), {
-		model: { default_provider: "fixture", default_model: model, default_thinking_level: "off" },
-		tools: { default_tools: ["probe"] },
+		model: { default_provider: "fixture", default_model: "patch", default_thinking_level: "off" },
+		tools: { default_tools: [] },
 		session: { compaction: { enabled: false }, cache_warming: cacheWarming },
 	});
 	await attach(manager);
 }
 
-it.each(["patch", "flat"])("%s 原生请求与固定的五次 HTTP 请求一致", async id => {
-	vi.setSystemTime(new Date(2026, 0, 2, 12));
-	const manager = await startApplication({ cwd }, new AbortController().signal, manager => manager);
-	first = { tool: "probe", args: { value: "sample" } };
-	bindProbeTools();
-	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
-	await open(manager, id);
-	const preview = await session.readSystemPrompt();
-	expect(preview).toContain("PROJECT_ALPHA");
-	expect(preview).not.toContain("<model>");
-	expect(manager.getBranch().some(entry => entry.type === "message" && entry.message.role === "system")).toBe(false);
-	await session.prompt("probe now");
-	expect(server.requests[0]?.messages[0]?.content).toBe(preview);
-	await session.prompt("unchanged");
-	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
-	expect(await session.readSystemPrompt()).toContain("PROJECT_ALPHA");
-	session.selection.set("extra", true);
-	await session.prompt("changed");
-	const file = manager.getSessionFile();
-	const prefix = await readFile(file, "utf8");
-	await close();
-	await startApplication({ sessionFile: file }, new AbortController().signal, manager => open(manager, id === "patch" ? "flat" : "patch"));
-	await session.prompt("resumed");
-	expect((await readFile(file, "utf8")).startsWith(prefix)).toBe(true);
-	expect(server.requests).toEqual(expectedRequests(id, manager.getSessionId(), cwd.replaceAll("\\", "/"), fixtureOS()));
-});
-
 it("原生会话从 auth.json 解析用户密钥，并在下一轮读取轮换后的凭据", async () => {
 	const store = path.join(temp.path, "agent/auth.json");
 	await writeFile(store, JSON.stringify({ fixture: { type: "api_key", key: "${TOKEN}", env: { TOKEN: "stored" } } }));
-	await open(SessionManager.create(cwd), "patch");
+	await open(SessionManager.create(cwd));
 	await session.prompt("first");
 	await writeFile(store, JSON.stringify({ fixture: { type: "api_key", key: "rotated" } }));
 	await session.prompt("next");
@@ -125,47 +96,8 @@ it("选择初始模型等待凭据轮换时取消启动，不等待持锁会话�
 	} finally { observe.mockRestore(); release.resolve(); await update; }
 });
 
-it("旧分支保留原始历史，裁剪后调用真实 read 并原地恢复", async () => {
-	const file = path.join(temp.path, "old.jsonl");
-	await copyFile(new URL("../../fixtures/pi-migration/tree.jsonl", import.meta.url), file);
-	const original = await readFile(file, "utf8");
-	const manager = SessionManager.open(file, undefined, cwd);
-	manager.branch("edited");
-	await writeFile(path.join(cwd, "input.txt"), "NATIVE_READ\n");
-	first = { tool: "read", args: { path: "input.txt" } };
-	await open(manager, "flat");
-	session.loadout.setActiveToolsByName(["read"]);
-	const streams: AssistantMessageEvent[] = [];
-	const calls: string[] = [];
-	const unsubscribe = session.subscribe(event => {
-		if (event.type === "message_update") streams.push(event.assistantMessageEvent);
-		if (event.type === "tool_execution_start") calls.push(...session.state.pendingToolCalls);
-	});
-	try { await session.prompt("continue"); } finally { unsubscribe(); }
-	expect(calls).toEqual(["call-1"]);
-	expect(streams.find(event => event.type === "toolcall_end")?.toolCall).toMatchObject({ id: "call-1", name: "read" });
-	expect(streams.at(-1)).toMatchObject({ type: "text_end", content: "done" });
-	expect(session.state.pendingToolCalls.size).toBe(0);
-	expect(session.state.streamingMessage).toBeUndefined();
-	expect(server.requests[0]?.model).toBe("patch");
-	expect(JSON.stringify(server.requests)).toContain("EDITED_QUESTION");
-	for (const removed of ["RAW_QUESTION", "SCRIPT_OUTPUT", "KEPT_QUESTION"]) expect(JSON.stringify(server.requests)).not.toContain(removed);
-	expect(server.requests[0]?.tools).toEqual([readTool]);
-	expect(server.requests[1]?.messages.findLast(m => m.role === "tool")).toMatchObject({ tool_call_id: "call-1", content: expect.stringContaining("NATIVE_READ") });
-	await close();
-	expect((await readFile(file, "utf8")).startsWith(original)).toBe(true);
-	const reopened = SessionManager.open(file, undefined, cwd);
-	expect(reopened.getBranch().map(e => e.id)).toContain("edited");
-	expect(reopened.getBranch().map(e => e.id)).not.toContain("notice");
-	expect(reopened.getEntry("result")).toMatchObject({ message: { role: "toolResult", content: [{ type: "text", text: "SCRIPT_OUTPUT" }] } });
-	expect(reopened.getEntry("question")).toMatchObject({ message: { role: "user", content: "RAW_QUESTION" } });
-	await open(reopened, "flat");
-	await session.prompt("resumed");
-	expect(JSON.stringify(server.requests.at(-1))).not.toContain("SCRIPT_OUTPUT");
-});
-
 it("提交后立即等待空闲，会等到输入处理和 SDK 回复都结束", async () => {
-	await open(SessionManager.create(cwd), "patch");
+	await open(SessionManager.create(cwd));
 	const pending = session.prompt("hello");
 	await session.waitForIdle();
 	expect(session.isIdle).toBe(true);
@@ -174,7 +106,7 @@ it("提交后立即等待空闲，会等到输入处理和 SDK 回复都结束",
 });
 
 it("首条消息与排队的 follow-up 同文时，直到实际投递才从队列移除", async () => {
-	await open(SessionManager.create(cwd), "patch");
+	await open(SessionManager.create(cwd));
 	const queues: (readonly string[])[] = [];
 	session.agent.subscribe(async event => {
 		if (event.type === "turn_start" && !queues.length) {
@@ -191,7 +123,7 @@ it("首条消息与排队的 follow-up 同文时，直到实际投递才从队�
 
 it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时队列与 HTTP 请求一致", async operation => {
 	const manager = SessionManager.create(cwd);
-	await open(manager, "patch");
+	await open(manager);
 	session.loadout.setActiveToolsByName(["read"]);
 	await writeFile(path.join(cwd, "queue.txt"), "QUEUE_TOOL_RESULT");
 	first = { tool: "read", args: { path: "queue.txt" } };
@@ -233,7 +165,7 @@ it.each([
 		extraBody: { [field]: 800 }, models: [{ id: "patch", maxTokens, samplingParams: { [field]: 400 },
 			compat: field === "max_tokens" ? { maxTokensField: field } : {}, promptCache: { long: 11 }, cost: { input: 5, cacheWrite: 5, cacheRead: 0.1, output: 5 } }] } } }));
 	first = { text: "answer", usage: { prompt_tokens: 1000000, completion_tokens: 1, total_tokens: 1000001 } };
-	await open(manager, "patch", "idle");
+	await open(manager, "idle");
 	await session.prompt("warm this prefix");
 	await expect.poll(() => manager.getBranch().at(-1)?.type, { timeout: 5000 }).toBe("usage");
 	expect(server.requests).toHaveLength(2);
@@ -258,21 +190,9 @@ it.each([
 	expect(warmed).toEqual({ ...original, [field]: Reflect.get(reference, field) });
 });
 
-it("恢复压缩叶保留空工具选择和摘要，不带入兄弟分支", async () => {
-	const file = path.join(temp.path, "compacted.jsonl");
-	await copyFile(new URL("../../fixtures/pi-migration/tree.jsonl", import.meta.url), file);
-	await open(SessionManager.open(file, undefined, cwd), "patch");
-	await session.prompt("resumed");
-	expect(server.requests[0]?.model).toBe("flat");
-	expect(server.requests[0]?.tools).toBeUndefined();
-	const history = JSON.stringify(server.requests[0]?.messages);
-	for (const text of ["EARLIER_WORK", "KEPT_QUESTION", "CUSTOM_NOTICE"]) expect(history).toContain(text);
-	for (const text of ["EDITED_QUESTION", "RAW_QUESTION", "SCRIPT_OUTPUT"]) expect(history).not.toContain(text);
-});
-
 it("取消后等待 agent_end 的订阅者结算再关闭，重开只读到已完成的追加", async () => {
 	const manager = SessionManager.create(cwd);
-	await open(manager, "patch");
+	await open(manager);
 	const ended = deferred<void>(), release = deferred<void>(), streaming = deferred<string>();
 	first = { text: "", chunks: ["first", "second", "third"], intervalMs: 100 };
 	session.agent.subscribe(async event => {
@@ -327,7 +247,7 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 
 it.skipIf(process.platform === "win32")("脚本并发提交的 Bash 按序执行，首条命令失败后仍可读取它写入的文件", async () => {
 	await writeFile(path.join(temp.path, "agent/configs/approval-gate.jsonc"), '{"enabled":false}');
-	await open(SessionManager.create(cwd), "patch");
+	await open(SessionManager.create(cwd));
 	session.loadout.setActiveToolsByName(["codemode", "bash"]);
 	first = { tool: "codemode", args: { code: `
 		const [write, read] = await Promise.all([

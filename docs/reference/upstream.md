@@ -27,8 +27,8 @@ Pi 和 opi 应能先后打开同一份会话文件，在指定分支原地续聊
 修改[会话存储与回放](../../src/harness/session/history/)后，运行定向测试。
 
 ```bash
-bun run test tests/harness/session/history tests/gui/host/projection/migration-baseline.test.ts \
-  tests/gui/host/session/branch-resume.test.ts tests/harness/context/system-prompt/session.test.ts
+bun run test tests/harness/session/history tests/gui/host/projection/history-projection.test.ts \
+  tests/harness/context/system-prompt/session.test.ts
 ```
 
 验证双向续聊时，在仓库外使用指定版本的 Pi、临时用户目录和合成会话。保持 opi 的构建、运行和常规测试独立于 `pi-coding-agent`。

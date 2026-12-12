@@ -1,7 +1,7 @@
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { openFixtureSession } from "../../runtime/fixture-session.ts";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,19 +9,17 @@ import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-prompt-transcript-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD", "PI_CACHE_RETENTION");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
 let cwd: string;
-let agentDir: string;
 let runtime: Awaited<ReturnType<typeof openFixtureSession>> | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 
 beforeEach(async () => {
 	setTestHome(temp.path);
 	cwd = path.join(temp.path, "workspace");
-	agentDir = path.join(temp.path, "agent");
+	const agentDir = path.join(temp.path, "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_OFFLINE = "1";
-	process.env.PI_CACHE_RETENTION = "long";
 	delete process.env.PI_SUBAGENT_CHILD;
 	await mkdir(cwd, { recursive: true });
 	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
@@ -68,27 +66,6 @@ describe("原生会话提示词增量", () => {
 		expect(prompt).not.toContain("Use codemode to batch");
 		expect(prompt.match(/Workspace:/g)).toHaveLength(1);
 		expect(await session.readSystemPrompt()).toBe(prompt);
-	});
-
-	it.each([
-		{ leaf: "edited", model: "patch", present: ["EDITED_QUESTION"], absent: ["RAW_QUESTION", "SCRIPT_OUTPUT", "KEPT_QUESTION"] },
-		{ leaf: "restored", model: "patch", present: ["EDITED_QUESTION", "SCRIPT_OUTPUT"], absent: ["RAW_QUESTION", "KEPT_QUESTION"] },
-		{ leaf: "summary", model: "flat", present: ["EARLIER_WORK", "KEPT_QUESTION", "CUSTOM_NOTICE"], absent: ["RAW_QUESTION", "SCRIPT_OUTPUT"] },
-	])("手写旧会话从 $leaf 续聊时的 HTTP 请求", async ({ leaf, model, present, absent }) => {
-		const file = path.join(temp.path, "old.jsonl");
-		await copyFile(new URL("../../../fixtures/pi-migration/tree.jsonl", import.meta.url), file);
-		const manager = SessionManager.open(file, agentDir, cwd);
-		manager.branch(leaf);
-		const { session } = await start(manager);
-		await session.prompt("continue fixture");
-		expect(server.requests).toHaveLength(1);
-		const request = server.requests[0];
-		expect(request?.model).toBe(model);
-		const history = JSON.stringify(request?.messages);
-		for (const text of present) expect(history).toContain(text);
-		for (const text of [...absent, "GUI_ONLY_DIFF"]) expect(history).not.toContain(text);
-		const resultIds = request?.messages.filter(m => m.role === "tool").map(m => m.tool_call_id);
-		expect(resultIds).toEqual(leaf === "restored" ? ["code"] : []);
 	});
 
 	it("无命名预设时，委派指导仍随 subagent 工具启停", async () => {

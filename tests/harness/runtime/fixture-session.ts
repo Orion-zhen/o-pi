@@ -1,9 +1,6 @@
-import { Type } from "typebox";
 import { openWorkspaceSession } from "../../../src/harness/runtime/open-session.ts";
-import * as workspaceTools from "../../../src/harness/session/tools/execution.ts";
 import { SessionApprovalStore } from "../../../src/harness/tools/approval/rules/store.ts";
 import { UsageService } from "../../../src/harness/models/usage/service.ts";
-import { vi } from "vitest";
 import type { SessionManager } from "../../../src/harness/session/history/manager.ts";
 
 export async function openFixtureSession(manager: SessionManager, signal = new AbortController().signal, selectTrust = async () => "仅本次不信任") {
@@ -17,16 +14,4 @@ export async function openFixtureSession(manager: SessionManager, signal = new A
 	});
 	await runtime.session.start();
 	return runtime;
-}
-const probes = ["probe", "extra"].map(name => ({ name, label: name, description: name, parameters: Type.Object({ value: Type.String() }),
-	promptGuidelines: [`Use ${name} only for its declared purpose.`], async execute() { return { content: [{ type: "text" as const, text: "ok" }], details: {} }; } }));
-
-export function bindProbeTools() {
-	// 只有阶段 1 的固定请求需要这两个探针。会话、工具选择和执行均使用正式路径。
-	const bind = workspaceTools.bindWorkspaceExecution;
-	vi.spyOn(workspaceTools, "bindWorkspaceExecution").mockImplementation((...args) => {
-		const tools = bind(...args);
-		for (const definition of probes) tools.catalog.set(definition.name, { definition, executor: definition });
-		return tools;
-	});
 }

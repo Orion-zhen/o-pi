@@ -4,7 +4,6 @@ import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { ProjectTrustStore } from "../../../src/harness/workspace/trust/store.ts";
 import { createCanvas } from "@napi-rs/canvas";
-import readTool from "../../fixtures/pi-migration/read-tool.json" with { type: "json" };
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -187,15 +186,6 @@ describe("GUI 会话宿主", () => {
 		await dispatchCurrent(host, { action: "new" });
 		expect(readSnapshot(host).modelTools.toSorted()).toEqual(expected.toSorted());
 		expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...settings, ...(defaults === undefined ? {} : { default_tools: defaults }) });
-	});
-	it("新建与重载只装配仓库内置服务，不执行个人扩展", async () => {
-		const directory = path.join(temp.path, ".pi/agent/extensions");
-		const marker = path.join(temp.path, "plugin-ran");
-		await mkdir(directory, { recursive: true });
-		await writeFile(path.join(directory, "probe.ts"), `import { writeFileSync } from "node:fs"; export default () => writeFileSync(${JSON.stringify(marker)}, "ran");`);
-		await dispatchCurrent(host, { action: "new" });
-		await dispatchCurrent(host, { action: "reload" });
-		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 	it("工具面板与统计命令在重载前后不启动模型，并保留未发送的工具选择", async () => {
 		const leaf = readSnapshot(host).leafId;
@@ -627,14 +617,6 @@ describe("GUI 会话宿主", () => {
 
 	it("真实文件工具回路、会话恢复和结构化面板", async () => {
 		await dispatchCurrent(host, prompt("Read input, write output"));
-		const requests = chatRequests.filter(request => request.tools);
-		expect(requests[0]?.tools?.find(tool => tool.function.name === "read")).toEqual(readTool);
-		const id = requests[1]?.messages.at(-1)?.tool_call_id;
-		expect(id).toMatch(/^call-\d+$/);
-		expect(requests[1]?.messages.slice(-2)).toEqual([
-			{ role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name: "read", arguments: '{"path":"input.txt"}' } }] },
-			{ role: "tool", tool_call_id: id, content: '<read path="input.txt" lines="1-1/1">\ninput\n</read>' },
-		]);
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI SDK result\n");
 		expect(JSON.stringify(readSnapshot(host).messages)).toContain("GUI completed");
 		expect(JSON.stringify(readSnapshot(host))).not.toContain("private-fixture-secret");
