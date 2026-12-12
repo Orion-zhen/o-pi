@@ -5,7 +5,7 @@ export interface LspDocumentAnalysisInput {
 	readonly workspaceRoot: string;
 	readonly filePath: string;
 	readonly content: string;
-	readonly signal?: AbortSignal;
+	readonly signal: AbortSignal;
 }
 
 export interface LspMutationInput {

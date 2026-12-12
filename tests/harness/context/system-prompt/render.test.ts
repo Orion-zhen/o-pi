@@ -5,7 +5,8 @@ import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle
 
 import { localSessionPrompt } from "../../../../src/harness/context/system-prompt/local.ts";
 import type { SystemPromptOptions } from "../../../../src/harness/context/system-prompt/options.ts";
-import { preparedSections } from "../../../../src/harness/context/system-prompt/sections.ts";
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import { prepareSystemPrompt } from "../../../../src/harness/context/system-prompt/current.ts";
 
 preserveEnv("PI_CODING_AGENT_DIR", "HOME", "USERPROFILE");
 const temp = useTempDir("o-pi-system-prompt-");
@@ -21,8 +22,10 @@ async function build(profile: string) {
 	const options: SystemPromptOptions = {
 		cwd: temp.path, selectedTools: [], hiddenTools: [], toolGuidelines: {}, appendSystemPrompt: "", sections: {}, contextFiles: [], skills: [],
 	};
-	await localSessionPrompt(profile).prepare(options, { cwd: temp.path, isProjectTrusted: () => true });
-	return Object.values(preparedSections(options)).join("\n");
+	const { updates } = await prepareSystemPrompt({
+		cwd: temp.path, isProjectTrusted: () => true, promptOptions: () => options,
+	}, localSessionPrompt(profile), []);
+	return getCurrentSystemPrompt(updates);
 }
 
 describe("system prompt", () => {

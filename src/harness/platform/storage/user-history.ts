@@ -94,9 +94,7 @@ export function buildInitialHistory(
 	}
 	indexed.sort((left, right) => left.timestamp - right.timestamp || left.index - right.index);
 	const texts = new Set<string>();
-	for (const entry of indexed) {
-		const text = normalizeHistoryText(entry.text);
-		if (text.length === 0) continue;
+	for (const { text } of indexed) {
 		texts.delete(text);
 		texts.add(text);
 	}
@@ -215,24 +213,25 @@ function readMatchingLine(line: Buffer, cwd: string, records: UserHistoryRecord[
 }
 
 function parseHistoryRecord(line: string): UserHistoryRecord | undefined {
+	let value: unknown;
 	try {
-		const value: unknown = JSON.parse(line);
-		if (!isRecord(value)) return undefined;
-		const { timestamp, cwd, session, text } = value;
-		if (
-			typeof timestamp !== "string"
-			|| !Number.isFinite(Date.parse(timestamp))
-			|| typeof cwd !== "string"
-			|| cwd.length === 0
-			|| typeof session !== "string"
-			|| session.length === 0
-			|| typeof text !== "string"
-			|| normalizeHistoryText(text).length === 0
-		) return undefined;
-		return { timestamp, cwd, session, text: text.trim() };
+		value = JSON.parse(line);
 	} catch {
 		return undefined;
 	}
+	if (!isRecord(value)) return undefined;
+	const { timestamp, cwd, session, text } = value;
+	if (
+		typeof timestamp !== "string"
+		|| !Number.isFinite(Date.parse(timestamp))
+		|| typeof cwd !== "string"
+		|| cwd.length === 0
+		|| typeof session !== "string"
+		|| session.length === 0
+		|| typeof text !== "string"
+	) return undefined;
+	const normalized = normalizeHistoryText(text);
+	return normalized ? { timestamp, cwd, session, text: normalized } : undefined;
 }
 
 async function compactHistoryFile(filePath: string): Promise<void> {

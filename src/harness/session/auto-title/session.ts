@@ -3,7 +3,6 @@ import { loadAutoTitleConfig, type AutoTitleConfig } from "./config.ts";
 
 export type AutoTitleState = "generating" | "complete" | undefined;
 export interface TitlePresentation {
-	signal?: AbortSignal;
 	changed?(state: AutoTitleState): void;
 }
 
@@ -23,7 +22,7 @@ export class SessionTitle {
 	private prompt: string | undefined;
 	private pending: AbortController | undefined;
 
-	constructor(private session: TitleSession, private ui: TitlePresentation) {}
+	constructor(private session: TitleSession, private ui: TitlePresentation, private signal: AbortSignal) {}
 
 	async start() {
 		this.close();
@@ -68,7 +67,7 @@ export class SessionTitle {
 		const pending = new AbortController();
 		this.pending = pending;
 		this.ui.changed?.("generating");
-		const signal = this.ui.signal ? AbortSignal.any([this.ui.signal, pending.signal]) : pending.signal;
+		const signal = AbortSignal.any([this.signal, pending.signal]);
 		try {
 			const title = await this.session.generate(config, messages, signal);
 			if (signal.aborted || this.session.name() !== name) return;

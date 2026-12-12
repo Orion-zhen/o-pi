@@ -20,17 +20,19 @@ export class SessionBindings {
 	readonly commands;
 	constructor(private session: WorkspaceSession, private config: SessionConfig) {
 		const { host, workspace } = config;
-		if (host.kind === "interactive") {
-			this.presence = new DiscordPresenceService();
-			this.attention = observeAttention(session.sessionManager, host.attention, () => session.settingsManager.notices);
+		if (host.kind === "subagent") {
+			this.commands = [] as const;
+			return;
 		}
+		this.presence = new DiscordPresenceService();
+		this.attention = observeAttention(session.sessionManager, host.attention, () => session.settingsManager.notices);
 		const port = {
 			appendEntry: (type: string, data: unknown) => session.appendEntry(type, data),
 			getActiveTools: () => session.loadout.getActiveToolNames(),
 			getAllTools: () => session.loadout.getAllTools(),
 		};
-		this.commands = host.kind === "subagent" ? [] : [
-			pruneCommand(port), speedCommand(session), presenceCommand(() => this.presence, workspace.site),
+		this.commands = [
+			pruneCommand(port), speedCommand(session), presenceCommand(this.presence, workspace.site),
 			usageCommand(host.usageService, (_, result) => host.usage(result)),
 		];
 	}

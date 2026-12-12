@@ -25,7 +25,7 @@ import type {
 interface LspCodeAnalysisPreparationInput {
 	readonly root: string;
 	readonly paths: readonly string[];
-	readonly signal?: AbortSignal;
+	readonly signal: AbortSignal;
 }
 
 /** 进程内 LSP 管理器：负责对外协调各个专用服务。 */
@@ -55,10 +55,10 @@ export class LspManager {
 	prepareCodeAnalysis(input: LspCodeAnalysisPreparationInput): Promise<void> {
 		return this.runtime.withClientOperation(async () => {
 			const workspace = await this.runtime.workspace(input.root);
-			if (workspace === undefined || input.signal?.aborted === true) return;
+			if (workspace === undefined || input.signal.aborted) return;
 			const servers = workspace.serversForPaths(input.paths);
 			const starting = Promise.all(servers.map(server => workspace.client(server).prewarm()));
-			await (input.signal ? waitUnlessAborted(starting, input.signal) : starting);
+			await waitUnlessAborted(starting, input.signal);
 		});
 	}
 

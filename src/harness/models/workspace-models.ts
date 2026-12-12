@@ -24,14 +24,14 @@ export class WorkspaceModels {
 		this.credentials = new FileCredentials(join(agentDir, "auth.json"));
 		const entries = new LockedEntries<ModelsStoreEntry>(join(agentDir, "models-store.json"));
 		this.collection = createModels({ credentials: this.credentials, modelsStore: {
-			read: async (id, options) => structuredClone((await entries.latest(options?.signal))[id]),
+			read: async (id, options) => (await entries.latest(options?.signal))[id],
 			write: async (id, entry, options) => { await entries.modify(id, async () => entry, options); },
 			delete: (id, options) => entries.delete(id, options),
 		} });
 		const generation = getBuiltinModelDataGeneratedAt();
 		for (const provider of builtinProviders()) this.providers.set(provider.id, provider.id === "radius" ? provider
-			: provider.id === "openrouter" ? withPersonalizedCatalog(provider, personalizeOpenRouterCatalog, undefined, generation)
-			: withRemoteCatalog(provider, undefined, generation));
+			: provider.id === "openrouter" ? withPersonalizedCatalog(provider, personalizeOpenRouterCatalog, generation)
+			: withRemoteCatalog(provider, generation));
 	}
 
 	private configure(id: string) {
@@ -52,8 +52,8 @@ export class WorkspaceModels {
 		for (const id of new Set([...this.collection.getProviders().map(p => p.id), ...this.providers.keys(), ...Object.keys(this.config.providers)])) this.configure(id);
 	}
 
-	async refresh(options: ModelsRefreshOptions = {}) {
-		const result = await this.collection.refresh({ ...options, allowNetwork: options.allowNetwork ?? process.env.PI_OFFLINE === undefined });
+	async refresh(options: ModelsRefreshOptions & { allowNetwork: boolean }) {
+		const result = await this.collection.refresh(options);
 		if (result.aborted) return result;
 		const seq = ++this.revision;
 		const available = this.collection.getAvailable(undefined, options);
@@ -73,9 +73,6 @@ export class WorkspaceModels {
 	getProviders() { return this.collection.getProviders(); }
 	getProvider(id: string) { return this.collection.getProvider(id); }
 	getAuth(provider: string, options?: Parameters<Models["getAuth"]>[1]) { return this.collection.getAuth(provider, options); }
-	async getApiKeyForProvider(provider: string) {
-		try { return (await this.getAuth(provider))?.auth.apiKey; } catch { return undefined; }
-	}
 	checkAuth(...args: Parameters<Models["checkAuth"]>) { return this.collection.checkAuth(...args); }
 	hasConfiguredAuth(provider: string) { return !!this.auth.get(provider); }
 

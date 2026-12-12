@@ -7,13 +7,12 @@ import { normalizeMountRoot, resolveNativeInputPath } from "../../../workspace/f
 import { rulePath, type ApprovalPaths } from "./path.ts";
 import type { FileApprovalRequest, WebFetchApprovalRequest, WebFetchTarget } from "../types.ts";
 
-export type ApprovalToolCall = Pick<ToolCallEvent, "type" | "toolCallId"> & (
+type ApprovalToolCall =
 	| { toolName: "bash"; input: ShellParams }
 	| { toolName: "powershell"; input: ShellParams }
 	| { toolName: "webfetch"; input: { url: string } }
 	| { toolName: "write"; input: WriteParams }
-	| { toolName: "edit"; input: EditParams }
-);
+	| { toolName: "edit"; input: EditParams };
 
 /** Pi 在 tool_call 前已按注册工具的 schema 校验参数。 */
 export function isApprovalToolCall(event: ToolCallEvent): event is ToolCallEvent & ApprovalToolCall {

@@ -1,5 +1,6 @@
 import { writeConfigs } from "../../helpers/configs.ts";
 import "../../harness/tools/approval/fixture.ts";
+import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { ProjectTrustStore } from "../../../src/harness/workspace/trust/store.ts";
 import { createCanvas } from "@napi-rs/canvas";
@@ -161,7 +162,6 @@ describe("GUI 会话宿主", () => {
 		manager.appendMessage(reply);
 		manager.appendUsage("cache_warm", "test", "test", usage);
 		const file = manager.getSessionFile();
-		if (!file) throw new Error("缺少会话文件");
 		await host.dispatch({ action: "openSession", path: file }, null);
 		expect(readSnapshot(host).stats).toEqual({ tokens: 4, cost: 0.25, costFromProvider: true });
 	});
@@ -310,10 +310,9 @@ describe("GUI 会话宿主", () => {
 		const manager = SessionManager.create(cwd);
 		const userId = manager.appendMessage({ role: "user", content: "原始问题", timestamp: 1 }).id;
 		const replyId = manager.appendMessage(assistant([{ type: "text", text: "废弃尝试" }], "error")).id;
-		manager.appendContextEdit(userId, { content: "模型实际问题" });
-		manager.appendContextEdit(replyId, null);
+		manager.omitFromContext(replyId);
+		appendPiReplacement(manager, userId, "模型实际问题");
 		const file = manager.getSessionFile();
-		if (!file) throw new Error("缺少会话文件");
 		await host.dispatch({ action: "openSession", path: file }, null);
 		const check = () => {
 			const snapshot = readSnapshot(host);
@@ -558,7 +557,6 @@ describe("GUI 会话宿主", () => {
 		manager.appendMessage({ ...reply, provider: "gui-fixture" });
 		manager.appendUsage("cache_warm", "gui-fixture", "test", { ...reply.usage, input: 2000, totalTokens: 2001 });
 		const file = manager.getSessionFile();
-		if (!file) throw new Error("缺少会话文件");
 		await host.dispatch({ action: "openSession", path: file }, null);
 		const feedback = () => events.filter(event => event.type === "feedback").map(event => event.message);
 		expect(feedback()).toEqual([]);
@@ -675,7 +673,7 @@ describe("GUI 会话宿主", () => {
 		const initial = path.join(temp.path, "initial-workspace");
 		await mkdir(initial);
 		host = new GuiHost().createClient();
-		new ProjectTrustStore(agentDir).set(initial, true);
+		new ProjectTrustStore(agentDir).setMany([{ path: initial, decision: true }]);
 		await host.host.start(initial);
 		await host.dispatch({ action: "sessions", all: false }, null);
 		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
@@ -695,7 +693,7 @@ describe("GUI 会话宿主", () => {
 		const denied = path.join(temp.path, "saved-untrusted");
 		await mkdir(denied);
 		await writeFile(path.join(denied, "AGENTS.md"), "Project instructions");
-		new ProjectTrustStore(agentDir).set(denied, false);
+		new ProjectTrustStore(agentDir).setMany([{ path: denied, decision: false }]);
 		const deniedFile = await storeSession({ cwd: denied, agentDir, provider: "gui-fixture" });
 		await host.dispatch({ action: "openSession", path: deniedFile }, null);
 		expect(readSnapshot(host).cwd).toBe(denied);

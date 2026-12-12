@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 
-import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "../register.ts";
+import type { RegisterWorkspaceTool } from "../register.ts";
 import { READ_RANGE_PATTERN } from "../../platform/text/read-ranges.ts";
 import { webFetchTelemetry } from "./telemetry/webfetch.ts";
 import { webSearchTelemetry } from "./telemetry/websearch.ts";
@@ -67,8 +67,7 @@ const webFetchParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
-export function createWebTools(add: AddWorkspaceTool, telemetry?: ToolTelemetrySink) {
-	const registerTool = workspaceRegistrar(add, telemetry);
+export function createWebTools(registerTool: RegisterWorkspaceTool) {
 	const runtime = createWebToolsRuntime();
 
 	registerTool({
@@ -125,7 +124,7 @@ export function createWebTools(add: AddWorkspaceTool, telemetry?: ToolTelemetryS
 					acceptsImages,
 				};
 				const result = await runtime.fetch(params, executionContext);
-				const media = acceptsImages ? (result.media ?? []) : [];
+				const media = result.media ?? [];
 				return {
 					content: [
 						{ type: "text" as const, text: result.content },

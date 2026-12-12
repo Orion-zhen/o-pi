@@ -63,7 +63,6 @@ export interface SessionConfig {
 }
 
 export interface PromptOptions {
-	expandPromptTemplates?: boolean;
 	images?: ImageContent[];
 	streamingBehavior?: "steer" | "followUp";
 	source?: "interactive" | "internal";

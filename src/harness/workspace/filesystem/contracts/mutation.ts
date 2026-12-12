@@ -32,6 +32,6 @@ export interface MutationOperations {
 	run<T>(
 		target: TargetRef,
 		options: MutationOptions,
-		prepare: (snapshot: MutationSnapshot) => PreparedMutation<T> | Promise<PreparedMutation<T>>,
+		prepare: (snapshot: MutationSnapshot) => Promise<PreparedMutation<T>>,
 	): Promise<CommittedMutation<T>>;
 }

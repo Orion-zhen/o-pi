@@ -29,7 +29,9 @@ async function runToolBenchmark(toolMode) {
 	try {
 		const started = performance.now();
 		const { createWebTools } = await loadTypeScript("src/harness/tools/web/register.ts");
-		close = createWebTools(tool => tools.set(tool.name, tool));
+		const { workspaceRegistrar } = await loadTypeScript("src/harness/tools/register.ts");
+		const register = workspaceRegistrar(tool => tools.set(tool.name, tool), { registerTool() {}, prepared() {} });
+		close = createWebTools(register);
 		const registered = performance.now();
 		const tool = tools.get(toolMode === "search" ? "websearch" : "webfetch");
 		if (tool === undefined) throw new Error(`${toolMode} was not registered`);

@@ -174,7 +174,7 @@ export interface WebFetchExecutionContext {
 	privateNetworkGrant?: import("../network/private-network-grant.ts").PrivateNetworkGrant;
 	signal?: AbortSignal;
 	onUpdate?: (partial: { content: string; details: WebFetchProgressDetails }) => void;
-	acceptsImages?: boolean;
+	acceptsImages: boolean;
 }
 
 export interface WebSearchExecutionContext {

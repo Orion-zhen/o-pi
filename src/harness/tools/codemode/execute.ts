@@ -16,7 +16,7 @@ import type { SessionEntry } from "../../session/history/types.ts";
 import { truncateText } from "../../platform/text/truncate.ts";
 import { combineUsage } from "../../models/requests/usage.ts";
 import { createModelGlobals } from "./models.ts";
-import { formatOutput, joinAdjacentText, formatError, saveImages, truncateOutput, valueText } from "./output.ts";
+import { formatOutput, joinAdjacentText, formatError, saveImages, truncateOutput } from "./output.ts";
 import {
 	CODEMODE_STORE_ENTRY_TYPE,
 	type CodemodeNestedCall,
@@ -73,15 +73,6 @@ function admitCodemodeWorkers(): void {
 function releaseCodemodeWorker(): void {
 	activeCodemodeWorkers--;
 	admitCodemodeWorkers();
-}
-
-function previewArgs(args: unknown): string {
-	if (args === undefined) return "";
-	try {
-		return truncateText(JSON.stringify(args) ?? "", ARGS_PREVIEW_CHARS);
-	} catch {
-		return "";
-	}
 }
 
 function isStoreEntryData(data: unknown): data is CodemodeStoreWrites {
@@ -150,7 +141,7 @@ export async function executeCodemode(
 			const record: CodemodeNestedCall = {
 				id: `${toolCallId}/?`,
 				name: tool.name,
-				args: previewArgs(args),
+				args: args === undefined ? "" : truncateText(JSON.stringify(args), ARGS_PREVIEW_CHARS),
 				status: "running",
 			};
 			calls.push(record);
@@ -239,7 +230,8 @@ export async function executeCodemode(
 			ctx.appendEntry(CODEMODE_STORE_ENTRY_TYPE, { set, delete: deleted });
 		}
 
-		if (result.value !== undefined) scriptOutput.push({ type: "text", text: valueText(result.value) });
+		const { value } = result;
+		if (value !== undefined) scriptOutput.push({ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) });
 	}
 	const items = formatOutput(scriptOutput);
 	if (!result.ok) items.push({ type: "text", text: `Script error:\n${formatError(result, calls)}` });

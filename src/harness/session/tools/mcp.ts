@@ -1,3 +1,4 @@
+import { ModelsError } from "@earendil-works/pi-ai";
 import { builtinEnabled } from "./catalog.ts";
 import { isMcpToolName, type WorkspaceMcp } from "../../tools/mcp/workspace.ts";
 import { connectSessionMcp, type McpContext, type SessionMcp } from "../../tools/mcp/session.ts";
@@ -37,7 +38,14 @@ export class WorkspaceMcpRuntime {
 		this.current = connectSessionMcp(this.workspace, config, loadout, {
 			cwd, selection: tools, ui: this.presentation.ui, notices: settingsManager.notices.mcp,
 			changed,
-			providerToken: provider => modelRuntime.getApiKeyForProvider(provider),
+			async providerToken(provider) {
+				try { return (await modelRuntime.getAuth(provider))?.auth.apiKey; }
+				catch (error) {
+					// SDK 把底层异常文本附在消息中，可能包含凭据或响应正文。
+					throw new Error(error instanceof ModelsError && error.code === "oauth"
+						? "Provider OAuth authentication failed." : "Could not resolve provider credentials.");
+				}
+			},
 		}, this.presentation.openUrl);
 	}
 

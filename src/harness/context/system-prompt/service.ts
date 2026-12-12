@@ -1,6 +1,6 @@
-import { hostSite, type WorkspaceSite } from "../../workspace/site.ts";
+import type { WorkspaceSite } from "../../workspace/site.ts";
 import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
-import type { SystemPromptOptions as PromptOptions } from "./options.ts";
+import type { PreparedPrompt, SystemPromptOptions as PromptOptions } from "./options.ts";
 import { discoverAgents } from "../../tools/subagent/profiles/discovery.ts";
 import type { ProjectSkillIndex } from "../skills/types.ts";
 import { collectModelInvocableSkillIndex } from "../skills/loader.ts";
@@ -9,7 +9,7 @@ import { escapeXml, normalizeLineEndings } from "./render.ts";
 
 export interface PromptWorkspace {
 	cwd: WorkspaceSite["cwd"];
-	prepare(options: PromptOptions, ctx: PromptContext): Promise<void>;
+	prepare(options: PromptOptions, ctx: PromptContext): Promise<PreparedPrompt | undefined>;
 }
 
 type PromptContext = { cwd: string; isProjectTrusted(): boolean };
@@ -18,30 +18,36 @@ export function workspacePrompt(site: WorkspaceSite, resources: {
 	profile?: string | undefined;
 	accepts?(ctx: PromptContext): boolean;
 	project?: ProjectSkillIndex | undefined;
-	loadInputs?(options: PromptOptions, ctx: PromptContext): Promise<void>;
-} = {}): PromptWorkspace {
+	loadInputs(options: Pick<PromptOptions, "customPrompt" | "appendSystemPrompt" | "contextFiles">, ctx: PromptContext): Promise<void>;
+}): PromptWorkspace {
+	const { platform } = site;
 	return { cwd: site.cwd, async prepare(options, ctx) {
 		if (resources.accepts && !resources.accepts(ctx)) return;
 		options.cwd = site.cwd(ctx);
-		// SDK 在扩展异常后仍可能提交请求。读取指令前先移除不属于工作区的上下文。
-		try {
-			if (resources.loadInputs) {
-				options.contextFiles = [];
-				delete options.sections.project_context;
-				await resources.loadInputs(options, ctx);
-			}
-		} finally {
-			const files = options.contextFiles;
-			if (resources.profile !== undefined) applyPromptSections(options, subagentRole(resources.profile), [], site.platform);
-			else await prepareRuntimePrompt(options, site.platform, resources.project, ctx);
-			if (files.length) {
-				options.sections.project_context = files.map(file => formatInstruction(file, options.cwd, site.platform)).join("\n\n");
-			}
+		const cwd = platform === "win32" ? options.cwd.replaceAll("\\", "/") : options.cwd;
+		// 读工作区指令前清除宿主上下文，cwd 固定为前言后的第一段。
+		const { cwd: _cwd, project_context: _project, ...other } = options.sections;
+		const sections = {
+			cwd: `Date: ${formatLocalDate(new Date())}\nOS: ${escapeXml(getSystemInfo(platform))}\nWorkspace: ${escapeXml(cwd)}`,
+			...other,
+		};
+		options.sections = sections;
+		options.contextFiles = [];
+		await resources.loadInputs(options, ctx);
+		const files = options.contextFiles;
+		const customPrompt = resources.profile === undefined ? mainRole(options) : subagentRole(resources.profile);
+		const skills = resources.profile === undefined ? collectModelInvocableSkillIndex(options.skills, ctx, resources.project) : [];
+		applyPromptSections(options, skills);
+		if (resources.profile === undefined && options.selectedTools.includes("subagent")) {
+			const { agents } = await discoverAgents();
+			if (agents.length > 0) options.sections.subagents = agents.map(agent => `- ${agent.name}: ${agent.description}`).join("\n");
 		}
+		if (files.length) {
+			options.sections.project_context = files.map(file => formatInstruction(file, options.cwd, platform)).join("\n\n");
+		}
+		return Object.assign(options, { customPrompt, sections });
 	} };
 }
-
-export const localPrompt = workspacePrompt(hostSite);
 
 type SkillIndex = Array<{ name: string; description: string }>;
 
@@ -57,15 +63,8 @@ const SKILL_POLICY = formatRules([
 ]);
 
 /** 使用 Pi 的命名段落持久化提示词，避免每轮强制替换 leading prompt。 */
-function applyPromptSections(
-	options: PromptOptions,
-	preamble: string,
-	skills: SkillIndex,
-	platform: NodeJS.Platform,
-	extraSections: Record<string, string> = {},
-): void {
-	const cwd = platform === "win32" ? options.cwd.replaceAll("\\", "/") : options.cwd;
-	const sections: Record<string, string> = { ...options.sections };
+function applyPromptSections(options: PromptOptions, skills: SkillIndex): void {
+	const { sections } = options;
 	if (options.selectedTools.length) sections.tool_policy = formatToolPolicy(options);
 	if (options.selectedTools.includes("subagent") && !options.hiddenTools.includes("subagent")) sections.subagent_policy = SUBAGENT_POLICY;
 	if (options.selectedTools.includes("skill") && skills.length > 0) {
@@ -74,14 +73,9 @@ function applyPromptSections(
 	}
 	const append = options.appendSystemPrompt.trim();
 	if (append) sections.append_system_prompt = normalizeLineEndings(append);
-	Object.assign(sections, extraSections);
-	// Pi 固定生成 cwd 段落，用同一段承载运行时信息，避免重复工作目录。
-	sections.cwd = `Date: ${formatLocalDate(new Date())}\nOS: ${escapeXml(getSystemInfo(platform))}\nWorkspace: ${escapeXml(cwd)}`;
-	options.customPrompt = preamble;
 	options.appendSystemPrompt = "";
 	options.contextFiles = [];
 	options.skills = [];
-	options.sections = sections;
 }
 
 function mainRole(options: PromptOptions): string {
@@ -128,15 +122,4 @@ function getSystemInfo(platform: NodeJS.Platform): string {
 
 function formatLocalDate(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-async function prepareRuntimePrompt(options: PromptOptions, platform: NodeJS.Platform,
-	project: ProjectSkillIndex | undefined, ctx: PromptContext): Promise<void> {
-	const extraSections: Record<string, string> = {};
-	if (options.selectedTools.includes("subagent")) {
-		const { agents } = await discoverAgents();
-		if (agents.length > 0) extraSections.subagents = agents.map((agent) => `- ${agent.name}: ${agent.description}`).join("\n");
-	}
-	const skills = collectModelInvocableSkillIndex(options.skills, ctx, project);
-	applyPromptSections(options, mainRole(options), skills, platform, extraSections);
 }

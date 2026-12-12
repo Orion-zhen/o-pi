@@ -18,9 +18,9 @@ async function start() {
 	const root = path.join(temp.path, "demo"), file = path.join(root, "SKILL.md");
 	await mkdir(path.join(root, "references"), { recursive: true });
 	await writeFile(file, "---\nname: demo\ndescription: Demo\n---\nUse the checklist.\n");
-	const ctx = { cwd: temp.path, sessionManager: SessionManager.inMemory(temp.path), isProjectTrusted: () => true };
+	const ctx = { cwd: temp.path, sessionManager: SessionManager.create(temp.path, temp.path), isProjectTrusted: () => true };
 	const documentAnalysis = vi.fn();
-	const tools = workspaceTools({ ...localSession(), openTools: () => bindWorkspaceTools(localFileRoutes(lspOperations({ documentAnalysis })), localLspCommands, prepareLocalShell) }, temp.path, ctx.sessionManager, file, "project");
+	const tools = workspaceTools({ ...localSession({ sharedLsp: true }), openTools: () => bindWorkspaceTools(localFileRoutes(lspOperations({ documentAnalysis })), localLspCommands, prepareLocalShell) }, temp.path, ctx.sessionManager, file, "project");
 	onTestFinished(() => tools.close(ctx));
 	return { root, documentAnalysis, session: ctx.sessionManager,
 		load: () => tools.load("demo", ctx),

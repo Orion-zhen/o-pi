@@ -1,5 +1,4 @@
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { Usage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "../../session/history/types.ts";
 import type { CacheStats, UsageGroup, UsageSource, UsageStats, UsageTotals } from "./types.ts";
 
@@ -22,21 +21,15 @@ function addUsage(totals: UsageTotals, usage: Usage): void {
 }
 
 /** 对话轮次和命中率只统计 assistant，不包含后台请求。 */
-export function summarizeUsage(messages: readonly AgentMessage[]): { usage: UsageStats; cache: CacheStats } {
+export function summarizeUsage(messages: readonly AssistantMessage[]): { usage: UsageStats; cache: CacheStats } {
 	const totals: UsageStats = emptyTotals();
 	const cache: CacheStats = {};
-	let last: Usage | undefined;
-	let turns = 0;
-	for (const message of messages) {
-		if (message.role !== "assistant") continue;
-		turns++;
-		last = message.usage;
-		addUsage(totals, last);
-	}
+	for (const message of messages) addUsage(totals, message.usage);
+	const last = messages.at(-1)?.usage;
 	if (last) {
 		const prompt = last.input + last.cacheRead + last.cacheWrite;
 		totals.lastTurnTokens = prompt + last.output;
-		totals.averageTokensPerAssistantTurn = totals.totalObservedTokens / turns;
+		totals.averageTokensPerAssistantTurn = totals.totalObservedTokens / messages.length;
 		totals.lastCostFromProvider = last.cost.totalFromProvider === true;
 		if (last.cost.total > 0 || totals.lastCostFromProvider) totals.lastCostUsd = last.cost.total;
 		if (prompt > 0) cache.latestHitRate = last.cacheRead / prompt * 100;
@@ -49,7 +42,7 @@ export function summarizeUsage(messages: readonly AgentMessage[]): { usage: Usag
 
 /** 保温是模型费用的子集。工具只计父结果，摘要按条目计一次。 */
 export function summarizeSessionUsage(entries: readonly SessionEntry[]) {
-	const messages: AgentMessage[] = [];
+	const messages: AssistantMessage[] = [];
 	const additional: Usage[] = [];
 	const groups = new Map<string, UsageGroup>();
 	const cacheWarming = { requests: 0, tokens: 0, costUsd: 0, costFromProvider: true };

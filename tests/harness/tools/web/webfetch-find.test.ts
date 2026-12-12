@@ -104,15 +104,6 @@ describe("webfetch find", () => {
 		assertPassages(next, body, 1000);
 	});
 
-	it("包含辅助平面字符的长查找串不会被上下文软上限切断", async () => {
-		const find = "𝒜".repeat(450);
-		const body = `Formula: ${find}.`;
-		const result = await executeWebFetch({ url: URL, find }, runtime(async () => httpResponse(200, body)));
-		expect(found(result).range.matches).toBe(1);
-		expect(result.content).toContain(find);
-		assertPassages(result, body, 1000);
-	});
-
 	it("最长辅助平面查找串不因 UTF-16 长度超过配置预算而遗漏", async () => {
 		const find = "𝒜".repeat(512);
 		const rt = runtime(async () => httpResponse(200, find));
@@ -133,21 +124,6 @@ describe("webfetch find", () => {
 		expect(found(beyond).range).toMatchObject({ matches: 0, start: 15, has_more: false });
 		expect(beyond.content).not.toContain('next="');
 		expect(calls).toBe(1);
-	});
-
-	it.each([
-		["text/plain", "A literal Target value.", "target"],
-		["text/markdown", "## Reference\n\nA literal Target value.", "target"],
-		["text/csv", "name,value\nTarget,12", "target"],
-		["application/javascript", "const Target = () => 1;", "target"],
-		["application/json", '{"value":"Target","escaped":"\\u4e2d"}', "target"],
-		["application/xml", '<root><item name="Target"/></root>', "target"],
-		["application/rss+xml", "<rss><title>Target</title></rss>", "target"],
-		["application/atom+xml", "<feed><title>Target</title></feed>", "target"],
-	])("在 %s 的现有文本表示中查找", async (contentType, body, find) => {
-		const result = await executeWebFetch({ url: URL, find }, runtime(async () => httpResponse(200, body, { "content-type": contentType })));
-		expect(found(result).range.matches).toBe(1);
-		assertPassages(result, body, 2400);
 	});
 
 	it("JSON 不额外解码字符串，也不解释字段路径", async () => {

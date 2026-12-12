@@ -23,7 +23,6 @@ export function compactionTests(context: () => {
 				manager.appendMessage({ ...reply, provider: "gui-fixture", timestamp: Date.now(), usage: { ...reply.usage, input: 120000, totalTokens: 120001 } });
 			}
 			const file = manager.getSessionFile();
-			if (!file) throw new Error("缺少会话文件");
 			await host.dispatch({ action: "openSession", path: file }, null);
 			await dispatchCurrent(host, { action: "settings", ...readSnapshot(host).settings, compaction: true, keepRecentTokens: 1 });
 			const summary = deferred<ModelResponse>();

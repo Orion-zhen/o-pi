@@ -30,7 +30,6 @@ it.each(["edit", "write"])("%s 的真实 diff 落盘恢复，不进入模型上�
 	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, data);
 	appendResult(manager, name);
 	const file = manager.getSessionFile();
-	if (!file) throw new Error("缺少会话文件");
 	const restored = SessionManager.open(file);
 	const history = new GuiHistory(new GuiPayloads()).project(restored);
 	const result = history.entries.flatMap((entry) => entry.messages).find((message) => message.role === "toolResult");
@@ -39,7 +38,7 @@ it.each(["edit", "write"])("%s 的真实 diff 落盘恢复，不进入模型上�
 });
 
 it("切换分支不会把另一分支的同名调用 diff 带入结果", () => {
-	const manager = SessionManager.inMemory();
+	const manager = SessionManager.create(temp.path, temp.path);
 	const root = manager.appendMessage(parent).id;
 	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, nestedMutation("code/1", "edit", { content: [], details: { diff } }));
 	const first = appendResult(manager);
@@ -68,7 +67,7 @@ it("子会话回放可查看脚本编辑产生的 diff", () => {
 });
 
 it("大 diff 使用既有载荷引用，不塞入历史快照", () => {
-	const manager = SessionManager.inMemory();
+	const manager = SessionManager.create(temp.path, temp.path);
 	manager.appendMessage(parent);
 	const large = "+ inserted line\n".repeat(10_000);
 	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, nestedMutation("code/1", "write", { content: [], details: { diff: large } }));

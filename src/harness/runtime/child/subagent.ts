@@ -40,7 +40,7 @@ async function runTask(task: ChildTask, approve: ParentApproval | undefined, rem
 			if (frame) process.stdout.write(JSON.stringify(frame) + "\n");
 		});
 		signal.throwIfAborted();
-		await session.prompt(`Task: ${task.task}`, { expandPromptTemplates: false });
+		await session.prompt(`Task: ${task.task}`);
 		await session.waitForIdle();
 	} finally {
 		signal.removeEventListener("abort", abort);

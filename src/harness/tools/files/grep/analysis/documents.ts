@@ -67,7 +67,7 @@ export class GrepDocuments {
 		return loaded.ok ? loaded.value.document : undefined;
 	}
 
-	async syntax(document: CodeDocument, signal = this.signal): Promise<SyntaxFileIndex> {
+	async syntax(document: CodeDocument, signal: AbortSignal): Promise<SyntaxFileIndex> {
 		const existing = this.analyses.get(document.path);
 		if (existing !== undefined && !existing.signal.aborted) return existing.pending;
 		const pending = this.parser.analyze([document], this.filesystem.identity, signal).then(([parsed]) => {

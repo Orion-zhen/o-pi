@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-mcp/oauth";
 import * as lockfile from "proper-lockfile";
 import { getAgentDir } from "../../../platform/storage/agent-paths.ts";
+import { isRecord } from "../../../platform/record.ts";
 import { withCredentialFile } from "./credential-file.ts";
 import { isClientMetadataDocumentCallback } from "../validate.ts";
 
@@ -29,10 +30,13 @@ const REFRESH_LOCK_RETRY_MS = 100;
 
 type StoredStates = Record<string, McpOAuthState>;
 
-function parseStates(content: string | undefined): StoredStates {
-	if (!content?.trim()) return {};
-	const parsed: unknown = JSON.parse(content);
-	return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as StoredStates) : {};
+function parseStates(content: string): StoredStates {
+	if (!content) return {};
+	let parsed: unknown;
+	try { parsed = JSON.parse(content); }
+	catch { throw new Error("Invalid JSON in mcp-auth.json."); }
+	if (!isRecord(parsed)) throw new Error("Expected an object in mcp-auth.json.");
+	return parsed as StoredStates;
 }
 
 function serializeStates(states: StoredStates): string {

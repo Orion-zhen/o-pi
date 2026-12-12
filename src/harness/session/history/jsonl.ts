@@ -1,7 +1,6 @@
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import type { CompactionEntry, FileEntry, SessionHeader } from "./types.ts";
-import { CURRENT_SESSION_VERSION } from "./types.ts";
 import { normalizePath } from "../../platform/storage/agent-paths.ts";
 
 function migrateV1ToV2(entries: FileEntry[]): void {
@@ -51,12 +50,8 @@ function migrateV2ToV3(entries: FileEntry[]): void {
 	}
 }
 
-export function migrateSessionEntries(entries: FileEntry[]): void {
-	const header = entries.find((e) => e.type === "session");
-	const version = header?.version ?? 1;
-
-	if (version >= CURRENT_SESSION_VERSION) return;
-
+export function migrateSessionEntries(entries: FileEntry[], header: SessionHeader): void {
+	const version = header.version ?? 1;
 	if (version < 2) migrateV1ToV2(entries);
 	if (version < 3) migrateV2ToV3(entries);
 }
@@ -87,7 +82,7 @@ export function parseSessionEntryLine(line: string): FileEntry | null {
 
 export function loadSessionFile(filePath: string) {
 	const resolvedFilePath = normalizePath(filePath);
-	if (!existsSync(resolvedFilePath)) return { entries: [], needsSeparator: false };
+	if (!existsSync(resolvedFilePath)) return;
 
 	const entries: FileEntry[] = [];
 	let pending = "";
@@ -122,7 +117,7 @@ export function loadSessionFile(filePath: string) {
 	}
 
 	const header = entries[0];
-	return { entries: header?.type === "session" && typeof header.id === "string" ? entries : [], needsSeparator: pending.length !== 0 };
+	if (header?.type === "session" && typeof header.id === "string") return { header, entries, needsSeparator: pending.length !== 0 };
 }
 
 export function getSessionHeaderCwd(header: SessionHeader): string | undefined {

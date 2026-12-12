@@ -3,7 +3,7 @@ import { Type } from "typebox";
 import { executeSkillLoad, findSkill, SkillLoadError } from "../context/skills/executor.ts";
 import type { IndexedSkill, SkillLoadDetails, SkillToolErrorDetails } from "../context/skills/types.ts";
 import type { ToolTelemetry } from "../observability/telemetry/types.ts";
-import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "./register.ts";
+import type { RegisterWorkspaceTool } from "./register.ts";
 
 const skillParameters = Type.Object(
 	{
@@ -18,8 +18,7 @@ const skillParameters = Type.Object(
 type SkillToolDetails = SkillLoadDetails | SkillToolErrorDetails;
 
 /** 模型只能加载当前索引中允许调用的技能。 */
-export function bindSkillTool(add: AddWorkspaceTool, appendEntry: EntryWriter["appendEntry"], telemetry: ToolTelemetrySink | undefined, skills: (ctx: { isProjectTrusted(): boolean }) => IndexedSkill[]) {
-	const registerTool = workspaceRegistrar(add, telemetry);
+export function bindSkillTool(registerTool: RegisterWorkspaceTool, appendEntry: EntryWriter["appendEntry"], skills: (ctx: { isProjectTrusted(): boolean }) => IndexedSkill[]) {
 	registerTool({
 		tool: {
 			name: "skill",

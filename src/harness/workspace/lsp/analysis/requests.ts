@@ -13,7 +13,7 @@ export function combinedStatus(statuses: readonly CodeAnalysisStatus[]): CodeAna
 export class AnalysisRequests {
 	private readonly operation: OperationDeadline;
 
-	constructor(signal: AbortSignal | undefined, timeoutMs: number) {
+	constructor(signal: AbortSignal, timeoutMs: number) {
 		this.operation = createOperationDeadline(signal, timeoutMs);
 	}
 

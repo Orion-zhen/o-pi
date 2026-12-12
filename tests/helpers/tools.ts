@@ -1,3 +1,6 @@
+import { workspaceRegistrar } from "../../src/harness/tools/register.ts";
+import type { RepairObservation } from "../../src/harness/tools/repair/types.ts";
+
 export interface CapturedResult {
 	content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
 	details?: unknown;
@@ -8,8 +11,6 @@ export interface CapturedResult {
 export interface CapturedTool {
 	name: string;
 	parameters?: unknown;
-	renderCall?: (args: unknown, theme: unknown, context: unknown) => { render(width: number): string[] };
-	renderResult?: (result: unknown, options: unknown, theme: unknown, context: unknown) => { render(width: number): string[] };
 	execute(
 		toolCallId: string,
 		params: unknown,
@@ -19,7 +20,8 @@ export interface CapturedTool {
 	): Promise<CapturedResult>;
 }
 
-export function captureTools<T = CapturedTool>() {
+export function captureTools<T = CapturedTool>(prepared: (event: RepairObservation) => void = () => {}) {
 	const registered: T[] = [];
-	return { registered, add(tool: unknown) { registered.push(tool as T); } };
+	function add(tool: unknown) { registered.push(tool as T); }
+	return { registered, register: workspaceRegistrar(add, { registerTool() {}, prepared }) };
 }

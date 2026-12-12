@@ -154,13 +154,17 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 		});
 
 		it("会话信息在回复、标签、新建和重载后自动更新，重连获得当前数据", async () => {
-			const { host, events } = context();
+			const { host, cwd, events } = context();
+			await rm(path.join(cwd, "input.txt"));
 			const latest = () => events.findLast((event) => event.type === "sessionStats");
 			const telemetry = () => events.findLast((event) => event.type === "telemetry");
 			await dispatchCurrent(host, { action: "prompt", text: "执行工具", images: [], files: [], behavior: "followUp" });
 			await expect.poll(latest).toMatchObject({
 				sessionId: readSnapshot(host).sessionId,
-				value: { session: { userTurns: 1 }, tools: { calls: 2 } },
+				value: { session: { userTurns: 1 }, tools: {
+					calls: 2, results: 2, successes: 1, failures: 1,
+					byName: [{ name: "read", calls: 1, failures: 1, outputChars: expect.any(Number) }, { name: "write", calls: 1 }],
+				} },
 			});
 			await expect.poll(telemetry).toMatchObject({ sessionId: readSnapshot(host).sessionId, value: { session_id: readSnapshot(host).sessionId, pending_calls: 0 } });
 			const replay: GuiHostEvent[] = [];

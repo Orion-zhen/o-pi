@@ -24,7 +24,7 @@ describe("lsp transport diagnostics", () => {
 		expect(await manager.afterMutation({ ...write, created: false, content: "" })).toMatchObject({ status: "timeout", items: [] });
 	});
 
-	it("同一 URI 排队保存时，排队期间收到的旧诊断不属于新正文", async () => {
+	it("同一 URI 排队保存时，排队期间收到的旧诊断不属于新正文", async ({ signal }) => {
 		const workspaceRoot = transport.workspace;
 		const filePath = path.join(workspaceRoot, "queued.ts");
 		const uri = pathToFileUri(filePath);
@@ -40,7 +40,7 @@ describe("lsp transport diagnostics", () => {
 			} },
 		});
 		const manager = await createManager(transport, fake, { diagnostics: { max_wait_seconds: 0.1, settle_seconds: 0 } });
-		const read = manager.documentAnalysis({ workspaceRoot, filePath, content: "bad();" });
+		const read = manager.documentAnalysis({ signal, workspaceRoot, filePath, content: "bad();" });
 		await reading.promise;
 		const save = manager.afterMutation({ workspaceRoot, filePath, content: "fixed();", created: false });
 		await new Promise<void>(resolve => setImmediate(resolve));

@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { lspManager as lspFileHooks } from "../../../../src/harness/workspace/lsp/index.ts";
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../../../src/harness/workspace/lsp/types.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
-import { localFileTools, executeTool, type ExecuteResult } from "./fixture.ts";
+import { localFileTools, executeTool } from "./fixture.ts";
+import { createTestSession } from "../../../helpers/session-manager.ts";
+import type { CapturedResult } from "../../../helpers/tools.ts";
 
 const cleanDiagnostics: DiagnosticsSummary = {
 	status: "clean",
@@ -21,7 +23,7 @@ describe("file-tools extension mutation progress", () => {
 	it("edit/write 在提交前报告实时 diff，并报告 LSP 后处理状态", async () => {
 		const { registered, files } = localFileTools();
 		const cwd = workspace.path;
-		const ctx = { cwd, sessionManager: { getSessionId: () => "mutation-progress", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };
+		const ctx = { cwd, sessionManager: createTestSession(cwd) };
 		const originalAfterMutation = lspFileHooks.afterMutation;
 		try {
 			for (const operation of [
@@ -46,7 +48,7 @@ describe("file-tools extension mutation progress", () => {
 					await gate;
 					return cleanDiagnostics;
 				};
-				const updates: ExecuteResult[] = [];
+				const updates: CapturedResult[] = [];
 				const toolCallId = `${operation.tool}-1`;
 				await files.messageEnd({ message: { role: "assistant", content: [
 					{ type: "toolCall", id: toolCallId, name: operation.tool, arguments: operation.params },
@@ -80,13 +82,13 @@ describe("file-tools extension mutation progress", () => {
 				]));
 			}
 
-			const failedUpdates: ExecuteResult[] = [];
+			const failedUpdates: CapturedResult[] = [];
 			await expect(executeTool(registered, "write", { path: ".", content: "invalid" }, ctx, undefined, (update) => failedUpdates.push(update)))
 				.resolves.toMatchObject({ details: { status: "failed" } });
 			expect(failedUpdates).toEqual([]);
 		} finally {
 			lspFileHooks.afterMutation = originalAfterMutation;
-			await Promise.resolve(files.close({}, {}));
+			await files.close({ reason: "quit" }, ctx);
 		}
 	});
 });

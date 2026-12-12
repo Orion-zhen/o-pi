@@ -35,7 +35,6 @@ describe("grep 生命周期", () => {
 		const cwd = context.workspace, started = deferredVoid();
 		await writeFile(path.join(cwd, "service.ts"), "export const target = true;\n");
 		const host = new LocalFileTools(lspOperations({ async codeAnalysis({ signal }) {
-			if (!signal) throw new Error("缺少取消信号");
 			started.resolve();
 			await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
 			return undefined;

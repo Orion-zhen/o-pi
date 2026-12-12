@@ -50,21 +50,13 @@ export function composeApiKeyAuth(
 				key: await interaction.prompt({ type: "secret", message: "Enter API key" }),
 			})),
 		check: async (input) => {
-			if (input.credential) {
-				if (inherited?.check) return inherited.check(input);
-				if (input.credential.key) return { type: "api_key", source: "stored credential" };
-				const resolved = await inherited?.resolve(input);
-				return resolved ? { type: "api_key", ...(resolved.source && { source: resolved.source }) } : undefined;
-			}
-			if (rawKey !== undefined) {
-				if (rawKey.startsWith("!")) return { type: "api_key", source: "configured API key" };
-				const envNames = getConfigValueEnvVarNames(rawKey);
-				for (const name of envNames) {
+			if (input.credential?.key) return { type: "api_key", source: "stored credential" };
+			if (!input.credential && rawKey !== undefined) {
+				for (const name of getConfigValueEnvVarNames(rawKey)) {
 					if ((await input.ctx.env(name)) === undefined) return undefined;
 				}
 				return { type: "api_key", source: "configured API key" };
 			}
-			if (inherited?.check) return inherited.check(input);
 			const resolved = await inherited?.resolve(input);
 			return resolved ? { type: "api_key", ...(resolved.source && { source: resolved.source }) } : undefined;
 		},

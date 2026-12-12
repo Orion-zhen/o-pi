@@ -6,7 +6,6 @@ import { useTestConfigs } from "../../../helpers/lifecycle.ts";
 import { invokeFile } from "../../../helpers/file-invocation.ts";
 import { LocalFileTools } from "../../../../src/harness/tools/files/workspace/local-tools.ts";
 import { isReadFileSuccess } from "../../../../src/harness/tools/files/read/guards.ts";
-import { formatReadTextContent } from "../../../../src/harness/tools/files/read/presenter.ts";
 import { formatCompactGrepResult } from "../../../../src/harness/tools/files/grep/presenter.ts";
 import { grepWorkspaceFiles } from "../../../helpers/grep-tool.ts";
 import { deferred } from "../../../helpers/async.ts";
@@ -229,13 +228,14 @@ describe("shared read/grep structure", () => {
 		const content = ["// 1", "// 2", "// 3", "// 4", "// 5", "function a() {}", "", "", "function b() {}", "", "", "function c() {}"]
 			.map((line) => line.startsWith("//") ? line.padEnd(padding, ".") : line).join("\n");
 		await writeFile(path.join(context.workspace, "code.ts"), content);
-		const read = readDetails(await tools.read());
+		const result = await tools.read();
+		const read = readDetails(result);
 		const segment = read.segments[0];
 		if (segment === undefined) throw new Error("missing read segment");
 		expect(segment.end_line).toBe(padding === 0 ? 8 : 4);
 		expect(read.continuation).toEqual({ lines: `${segment.end_line + 1}-12` });
 		expect(segment.structure?.remaining_symbols?.map((item) => item.line)).toEqual([6, 9, 12].filter((line) => line > segment.end_line));
-		expect(Buffer.byteLength(formatReadTextContent(read))).toBeLessThanOrEqual(1024);
+		expect(result.content[0]).toMatchObject({ text: expect.stringContaining("<remaining_symbols>") });
 	});
 
 	it("大纲关闭时不加载分析服务，partial read 的包围提示不受影响", async () => {

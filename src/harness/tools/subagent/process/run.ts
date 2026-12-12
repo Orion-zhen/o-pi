@@ -15,7 +15,7 @@ export interface ProcessRunOptions {
 	signal: AbortSignal;
 	onUpdate?: (progress: ProcessRunProgress) => void;
 	onUsage: (message: ModelUsage) => void;
-	onEvent?: (event: ChildEvent) => void;
+	onEvent: (event: ChildEvent) => void;
 }
 
 function spawnAgent(cwd: string, env: NodeJS.ProcessEnv): AgentProcess {
@@ -83,7 +83,7 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 				updated = progress.consume(event);
 			} catch { parseErrors++; return; }
 			deliver(() => {
-				onEvent?.(event);
+				onEvent(event);
 				if (event.type === "message_end" && event.message.role === "assistant") onUsage(event.message);
 			});
 			if (updated && !callbackError) scheduleProgress();

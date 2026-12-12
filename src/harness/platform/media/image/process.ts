@@ -3,7 +3,7 @@ import { convertImageBytesToPng } from "./convert.ts";
 import { formatDimensionNote, resizeImage } from "./resize.ts";
 
 export interface ProcessImageOptions {
-	autoResizeImages?: boolean;
+	autoResizeImages: boolean;
 	resizeOptions?: ModelImageResizeOptions;
 }
 
@@ -71,9 +71,8 @@ function conversionHint(from: string | undefined, to: string): string | undefine
 export async function processImage(
 	bytes: Uint8Array,
 	mimeType: string,
-	options?: ProcessImageOptions,
+	{ autoResizeImages, resizeOptions }: ProcessImageOptions,
 ): Promise<ProcessImageResult> {
-	const autoResizeImages = options?.autoResizeImages ?? true;
 	const normalized = await normalizeImage(bytes, mimeType);
 	if (!normalized) {
 		return {
@@ -83,7 +82,7 @@ export async function processImage(
 	}
 
 	if (autoResizeImages) {
-		const resized = await resizeImage(normalized.bytes, normalized.mimeType, options?.resizeOptions);
+		const resized = await resizeImage(normalized.bytes, normalized.mimeType, resizeOptions);
 		if (!resized) {
 			return {
 				ok: false,

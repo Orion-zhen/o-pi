@@ -1,56 +1,38 @@
-import { chmod, stat, utimes, writeFile } from "node:fs/promises";
+import { chmod, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { matchesDomainRule } from "../../../../src/harness/tools/web/network/url-utils.ts";
 import { NetscapeCookieStore } from "../../../../src/harness/tools/web/fetch/cookie-store.ts";
-import * as configModule from "../../../../src/harness/tools/web/config.ts";
 import { createWebFetchRuntime } from "../../../../src/harness/tools/web/fetch/webfetch-runtime.ts";
 import { defaultWebToolsConfig } from "./config-fixture.ts";
 import { httpResponse } from "../../../helpers/http.ts";
-import { useTempDir } from "../../../helpers/lifecycle.ts";
+import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
-let dir: string;
 const temp = useTempDir("o-pi-web-cookies-");
-
-beforeEach(() => {
-	dir = temp.path;
-});
+preserveEnv("PI_CODING_AGENT_DIR");
 
 describe("webfetch cookies", () => {
-	it("实现 exact 和 wildcard 域名匹配语义", () => {
-		expect(matchesDomainRule("example.com", ["example.com"])).toBe(true);
-		expect(matchesDomainRule("a.example.com", ["example.com"])).toBe(false);
-		expect(matchesDomainRule("a.example.com", ["*.example.com"])).toBe(true);
-		expect(matchesDomainRule("example.com", ["*.example.com"])).toBe(false);
-	});
-
-	it("只在未命中黑名单时加载 store，并复用并发加载", async () => {
+	it("按精确域名和通配符黑名单过滤实际请求中的 Cookie", async () => {
+		process.env.PI_CODING_AGENT_DIR = temp.path;
+		await writeFile(path.join(temp.path, "cookies.txt"), ".example.com\tTRUE\t/\tTRUE\t0\tsid\tsecret\n", { mode: 0o600 });
 		const config = defaultWebToolsConfig();
-		config.webfetch.cookies = { enabled: true, blacklist: ["other.com"] };
-		const loadPath = vi.spyOn(configModule, "defaultCookiePath").mockReturnValue(path.join(dir, "missing.txt"));
-
+		config.webfetch.cookies = { enabled: true, blacklist: ["docs.example.com", "*.private.example.com"] };
 		const runtime = createWebFetchRuntime({
-			bindFetch: () => async () => httpResponse(200, "page", { "content-type": "text/plain" }),
+			bindFetch: () => async (_url, init) => httpResponse(200, init.headers.Cookie ? "signed in" : "guest"),
 			loadConfig: async () => config,
 		});
 		try {
-			await runtime.fetch({ url: "https://other.com/" }, {});
-			expect(loadPath).not.toHaveBeenCalled();
-			const results = await Promise.all([
-				runtime.fetch({ url: "https://example.com/one" }, {}),
-				runtime.fetch({ url: "https://example.com/two" }, {}),
-			]);
-			expect(results.every((result) => result.details.status === "success")).toBe(true);
-			expect(loadPath).toHaveBeenCalledTimes(1);
-		} finally {
-			await runtime.close();
-			loadPath.mockRestore();
-		}
+			for (const [host, allowed] of [["docs.example.com", false], ["www.docs.example.com", true],
+				["private.example.com", true], ["www.private.example.com", false]] as const) {
+				const page = await runtime.fetch({ url: `https://${host}/` }, { acceptsImages: false });
+				expect(page.content).toContain(allowed ? "signed in" : "guest");
+				expect(page.details).toMatchObject({ authenticated: allowed });
+			}
+		} finally { await runtime.close(); }
 	});
 
 	it("解析 Netscape 和 HttpOnly 行，并按 domain/path/secure 匹配", async () => {
-		const file = path.join(dir, "cookies.txt");
+		const file = path.join(temp.path, "cookies.txt");
 		await writeFile(
 			file,
 			[
@@ -73,7 +55,7 @@ describe("webfetch cookies", () => {
 	});
 
 	it("Set-Cookie 只更新内存，文件变更后按磁盘重新加载", async () => {
-		const file = path.join(dir, "cookies.txt");
+		const file = path.join(temp.path, "cookies.txt");
 		await writeFile(file, ".example.com\tTRUE\t/\tFALSE\t0\ta\t1\n");
 		if (process.platform !== "win32") await chmod(file, 0o600);
 		const store = new NetscapeCookieStore(file);
@@ -89,10 +71,9 @@ describe("webfetch cookies", () => {
 	});
 
 	it.skipIf(process.platform === "win32")("Cookie 文件权限不安全时 fail closed", async () => {
-		const file = path.join(dir, "cookies.txt");
+		const file = path.join(temp.path, "cookies.txt");
 		await writeFile(file, ".example.com\tTRUE\t/\tFALSE\t0\ta\t1\n");
 		await chmod(file, 0o644);
-		expect(await stat(file)).toBeTruthy();
 		expect(await new NetscapeCookieStore(file).getCookieAccess(new URL("http://example.com/"))).toMatchObject({
 			status: "failed",
 			error: { code: "COOKIE_ERROR" },

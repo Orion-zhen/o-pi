@@ -26,7 +26,7 @@ export function previewPruneCost(model: Model<Api>, { raw, before, after, candid
 	const project = (messages: AgentMessage[]) => transformMessages(resolveTranscript(
 		normalizeContext({ messages: convertToLlm(messages) }), supportsPatches,
 	).messages, model);
-	const scope = { modelId: model.id, provider: model.provider, baseUrl: model.baseUrl };
+	const scope = { modelId: model.id };
 	const full = estimate(project(before), scope, candidates);
 	const pruned = estimate(project(after), scope);
 	const cached = Math.min(full.tokens, lastCacheableTokens(before));

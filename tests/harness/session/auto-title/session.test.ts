@@ -91,8 +91,7 @@ describe("共享会话 自动标题", () => {
 		expect(titleRequests[0]?.tools).toBeUndefined();
 		expect(titleRequests[0]).not.toHaveProperty("reasoning_effort");
 		expect(JSON.stringify(current.messages)).not.toContain("修复登录错误");
-		const file = current.sessionFile;
-		if (!file) throw new Error("Missing session file");
+		const file = current.sessionManager.getSessionFile();
 		const reopened = SessionManager.open(file);
 		expect(reopened.getSessionName()).toBe("修复登录错误");
 		expect(reopened.getEntries().filter(entry => entry.type === "usage")).toMatchObject([
@@ -236,8 +235,7 @@ describe("共享会话 自动标题", () => {
 		await expect.poll(() => titleRequests.length).toBe(1);
 		await current.prompt("第二次请求");
 		expect(current.sessionName).toBeUndefined();
-		const file = current.sessionFile;
-		if (!file) throw new Error("Missing session file");
+		const file = current.sessionManager.getSessionFile();
 		await runtime?.dispose();
 		const resumed = await start(SessionManager.open(file));
 		await resumed.prompt("恢复后继续");

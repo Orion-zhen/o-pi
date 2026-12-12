@@ -94,7 +94,7 @@ export interface LoadedLspConfig {
 }
 
 export interface LspConfigFailure {
-	path: string;
+	path?: string;
 	error: string;
 }
 export type LspConfigResult = LoadedLspConfig | LspConfigFailure;
@@ -137,7 +137,7 @@ export interface LspServerStatus {
 /** /lsp status 展示的全局状态。 */
 export interface LspStatus {
 	enabled: boolean;
-	config_path: string;
+	config_path?: string;
 	last_error?: string;
 	servers: LspServerStatus[];
 }

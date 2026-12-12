@@ -40,7 +40,7 @@ beforeEach(async () => {
 		webfetch: { media: { mode: "on" }, cookies: { enabled: false } },
 	}));
 	tools = captureTools();
-	close = createWebTools(tools.add);
+	close = createWebTools(tools.register);
 });
 afterEach(async () => {
 	await close();

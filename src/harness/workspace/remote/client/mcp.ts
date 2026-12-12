@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { McpHttpError, McpSessionExpiredError, mcpNamespace, parseJsonRpcMessage, type JsonRpcMessage, type McpTransport, type McpTransportSendOptions } from "@earendil-works/pi-mcp";
 import { EventEmitter } from "node:events";
 import { createDefaultTransport } from "../../../tools/mcp/client/transport.ts";
-import { updateMcpServerConfig } from "../../../tools/mcp/config.ts";
 import { sessionMcpConfig, type McpCatalog, type WorkspaceMcp } from "../../../tools/mcp/workspace.ts";
 import type { McpSendFailure } from "../protocol.ts";
 import type { RemoteSession } from "./session.ts";
@@ -81,16 +80,12 @@ export function remoteMcp(remote: RemoteSession, projectFile: string, trusted: (
 				}
 				// SDK 用 url 选择 HTTP 重试。地址只用于展示，空认证头让宿主不接管远端 OAuth。
 				const endpoint = transport === "http" ? { url: `worker:${name}`, headers: { Authorization: "" } } : { command: name };
-				servers.set(namespace, { name, scope: "project", source: projectFile, config: { ...endpoint, ...presentation } });
+				servers.set(namespace, { name, scope: "project", config: { ...endpoint, ...presentation } });
 			}
-			return { ...global, ...project, servers: [...servers.values()], errors };
+			return { servers: [...servers.values()], errors };
 		},
 		createTransport(entry, cwd, auth) {
 			return entry.scope === "project" ? new ProjectMcpTransport(remote, entry.name, "url" in entry.config) : createDefaultTransport(entry, cwd, auth);
-		},
-		updateConfig(entry, patch) {
-			if (entry.scope === "project") throw new Error(`远端 MCP 配置只读，请在远端编辑 ${projectFile}`);
-			updateMcpServerConfig(entry.source, entry.name, patch);
 		},
 	} satisfies WorkspaceMcp;
 }

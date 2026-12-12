@@ -81,7 +81,7 @@ afterEach(async () => {
 });
 
 async function createRuntime() {
-	const runtime = await openTestSession(SessionManager.inMemory(cwd));
+	const runtime = await openTestSession(SessionManager.create(cwd));
 	runtimes.push(runtime);
 	return runtime;
 }
@@ -113,16 +113,14 @@ describe("原生会话集成", () => {
 
 	it("无界面订阅时，脚本写入的 diff 只落盘一次且不进入模型上下文", async () => {
 		await writeFile(path.join(cwd, "input.txt"), "original BEFORE_SCRIPT\n");
-		const host = await openTestSession(SessionManager.create(cwd));
-		runtimes.push(host);
+		const host = await createRuntime();
 		host.session.loadout.setActiveToolsByName(["codemode", "read", "write"]);
 		const result = await call(host, { tool: "codemode", args: { code: `
 			await tools.read("input.txt");
 			await tools.write({ path: "input.txt", text: "replacement" });
 			text("done");` } });
 		expect(result.nestedCalls?.calls).toMatchObject([{ name: "read", status: "ok" }, { name: "write", status: "ok" }]);
-		const file = host.session.sessionFile;
-		if (!file) throw new Error("缺少会话文件");
+		const file = host.session.sessionManager.getSessionFile();
 		await disposeRuntimes();
 		const restored = SessionManager.open(file);
 		const mutations = restored.getBranch().filter(entry => entry.type === "custom" && entry.customType === NESTED_MUTATION_ENTRY);
@@ -273,27 +271,21 @@ describe("原生会话集成", () => {
 		expect(await readFile(path.join(cwd, "input.txt"))).toEqual(bytes);
 	});
 
-	it("skill 工具在删除旧工具结果后重新披露正文", async () => {
+	it("通过 /prune 裁剪技能加载记录后，重新调用 skill 会向模型披露正文", async () => {
 		const skillDir = path.join(agentDir, "skills", "demo");
 		await mkdir(skillDir, { recursive: true });
 		await writeFile(path.join(skillDir, "SKILL.md"), "---\nname: demo\ndescription: test skill\n---\nUnique skill body.\n");
-		reply = (request) => {
-			const lastUser = request.messages.findLastIndex((message) => message.role === "user");
-			return request.messages.slice(lastUser + 1).some((message) => message.role === "tool")
-				? { text: "loaded" } : { tool: "skill", args: { name: "demo" } };
-		};
-		const host = await createRuntime();
-		await host.session.prompt("load demo");
-		const manager = host.session.sessionManager;
-		const original = manager.getEntries().find((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "skill");
-		if (!original || original.type !== "message" || original.message.role !== "toolResult") throw new Error("skill result missing");
-		expect(JSON.stringify(original.message.content)).toContain("Unique skill body.");
-		manager.appendContextEdit(original.id, null);
-		host.session.recovery.refreshFinalizedContext();
-		await host.session.prompt("load demo again");
-		const latest = host.session.messages.findLast((message) => message.role === "toolResult" && message.toolName === "skill");
-		if (latest?.role !== "toolResult") throw new Error("skill result missing");
-		expect(JSON.stringify(latest.content)).toContain("Unique skill body.");
+		reply = request => request.messages.at(-1)?.role === "user"
+			? { tool: "skill", args: { name: "demo" } } : { text: "loaded" };
+		const active = await openInteractiveSessionForTest(cwd);
+		runtimes.push(active);
+		const send = (text: string) => active.dispatch({ action: "prompt", text, files: [], images: [], behavior: "followUp" });
+		await send("load demo");
+		expect(JSON.stringify(server.requests.at(-1)?.messages.at(-1)?.content)).toContain("Unique skill body.");
+		await send("/prune force");
+		await send("load demo again");
+		expect(JSON.stringify(server.requests.at(-2)?.messages)).not.toContain("Unique skill body.");
+		expect(JSON.stringify(server.requests.at(-1)?.messages.at(-1)?.content)).toContain("Unique skill body.");
 	});
 
 	it("订阅事件并完成真实文件工具回路", async () => {
@@ -418,18 +410,5 @@ describe("原生会话集成", () => {
 		expect(session.modelRuntime.hasConfiguredAuth("sdk-fixture")).toBe(true);
 		await restored.dispatch({ action: "logout", provider: "sdk-fixture" });
 		expect(session.modelRuntime.getAvailableSnapshot().some(model => model.provider === "sdk-fixture")).toBe(false);
-	});
-
-	it("会话替换重建工作目录服务，并让应用重新绑定会话", async () => {
-		const { session: oldSession, services: oldServices } = await createRuntime();
-		await disposeRuntimes();
-		const host = await createRuntime();
-		expect(host.session).not.toBe(oldSession);
-		expect(host.services).not.toBe(oldServices);
-		expect(host.cwd).toBe(cwd);
-		expect(host.session.model).toMatchObject({ provider: "sdk-fixture", id: "test" });
-		expect(host.session.sessionId).not.toBe(oldSession.sessionId);
-		await host.session.prompt("Run after session replacement");
-		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("written through SDK\n");
 	});
 });

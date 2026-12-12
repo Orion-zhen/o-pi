@@ -1,8 +1,24 @@
 import { mkdir, readFile } from "node:fs/promises";
-import { rmSync, chmodSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { mkdirSync, rmSync, chmodSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { lockSync } from "proper-lockfile";
+import { isRecord } from "../../platform/record.ts";
 import { isNotFound } from "./loader.ts";
+
+export function withConfigFileLock<T>(file: string, directoryMode: number, action: () => T) {
+	mkdirSync(path.dirname(file), { recursive: true, mode: directoryMode });
+	for (let attempt = 1; ; attempt++) {
+		let release;
+		try { release = lockSync(file, { realpath: false }); }
+		catch (error) {
+			if (attempt >= 10 || !isRecord(error) || error.code !== "ELOCKED") throw error;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+			continue;
+		}
+		try { return action(); } finally { release(); }
+	}
+}
 
 export async function readConfigText(file: string): Promise<string | null> {
 	try { return await readFile(file, "utf8"); }

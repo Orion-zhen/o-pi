@@ -22,7 +22,7 @@ interface ExecutorContext extends AgentSelectionContext {
 	askApproval?: AskSubagentApproval;
 	signal: AbortSignal | undefined;
 	onProgress?: SubagentProgressCallback;
-	observeRun?: ObserveSubagent;
+	observeRun: ObserveSubagent;
 	onUsage(message: ModelUsage, agent: string): void;
 }
 
@@ -42,7 +42,7 @@ export async function executeSubagent(request: SubagentTask, context: ExecutorCo
 			content: [{ type: "text", text: "Subagent running" }],
 			details: { ...base, status: "running", sessionFile, ...progress },
 		}));
-		const observer = context.observeRun?.(runId);
+		const observer = context.observeRun(runId);
 		const release = retainStoragePath(sessionFile);
 		let summary: ProcessRunOutput;
 		try {
@@ -53,10 +53,10 @@ export async function executeSubagent(request: SubagentTask, context: ExecutorCo
 				timeoutMs: config.timeoutSeconds * 1000,
 			}, {
 				signal, onUsage: message => context.onUsage(message, agent),
-				...(onUpdate && { onUpdate }), ...(observer && { onEvent: observer.event }),
+				onEvent: observer.event, ...(onUpdate && { onUpdate }),
 				...(context.askApproval && { askApproval: context.askApproval }),
 			});
-		} finally { release(); observer?.close(); }
+		} finally { release(); observer.close(); }
 		const details: SubagentCompletedResult = { ...base, ...summary, status: "completed",
 			...(existsSync(sessionFile) && { sessionFile }) };
 		const text = details.error === undefined

@@ -6,7 +6,8 @@ import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { lsParameters } from "./ls/schema.ts";
 import { findParameters } from "./find/schema.ts";
 import { grepParameters } from "./grep/schema.ts";
-import { readDeclaration, executeSessionRead } from "./read/tool.ts";
+import { readParameters } from "./read/schema.ts";
+import { readOutputSchema } from "./output/read-output.ts";
 import { writeParameters } from "./write/schema.ts";
 import { editParameters } from "./edit/schema.ts";
 import type { FileMutation } from "./workspace/local-tools.ts";
@@ -24,7 +25,7 @@ import { writeTelemetry } from "./telemetry/write.ts";
 import type { ToolOutcome } from "./shared/result.ts";
 import { findOutputSchema, grepOutputSchema } from "./output/search-output.ts";
 import { type MutationProgressDetails } from "./workspace/mutation/progress.ts";
-import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "../register.ts";
+import type { RegisterWorkspaceTool } from "../register.ts";
 import type { FileWorkspace } from "./workspace/bind.ts";
 
 function fileMutation(id: string, update: AgentToolUpdateCallback<MutationProgressDetails> | undefined): FileMutation {
@@ -34,8 +35,7 @@ function fileMutation(id: string, update: AgentToolUpdateCallback<MutationProgre
 	}) };
 }
 
-export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appendEntry"], workspace: FileWorkspace, telemetry?: ToolTelemetrySink) {
-	const registerTool = workspaceRegistrar(add, telemetry);
+export function createFileTools(registerTool: RegisterWorkspaceTool, append: EntryWriter["appendEntry"], workspace: FileWorkspace) {
 	const { observations: observationHosts, batches } = workspace;
 
 	async function runFileTool<C extends FileCall>(
@@ -97,9 +97,13 @@ export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appe
 
 	registerTool({
 		tool: {
-			...readDeclaration,
+			name: "read",
+			label: "read",
+			description: "Read one text, image or PDF file.",
+			parameters: readParameters,
+			outputSchema: readOutputSchema,
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				return executeSessionRead(workspace, ctx, params, signal);
+				return runFileTool(ctx, signal, ["read", params]);
 			},
 		},
 		repair: { singleStringField: "path", shape: "filePath" },

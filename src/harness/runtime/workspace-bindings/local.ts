@@ -8,16 +8,16 @@ import { bindWorkspaceTools, type HarnessWorkspace } from "../../session/workspa
 import { sessionMcpConfig } from "../../tools/mcp/workspace.ts";
 import { discoverAncestorPiSkillPaths } from "../../context/skills/discovery.ts";
 import { localAgentWorkspace } from "../../tools/subagent/workspace.ts";
-import { localPrompt } from "../../context/system-prompt/service.ts";
+import { localSessionPrompt } from "../../context/system-prompt/local.ts";
 import { userToolDefaults } from "../../tools/defaults/source.ts";
 import { captureGitRevision } from "../../observability/telemetry/revision.ts";
 
-export function localSession({ sharedLsp = false, prompt = localPrompt } = {}): HarnessWorkspace {
+export function localSession({ sharedLsp, profile }: { sharedLsp: boolean; profile?: string | undefined }): HarnessWorkspace {
 	const openTools = () => bindWorkspaceTools(localFileRoutes(lspManager), localLspCommands, prepareLocalShell);
 	const closeTools = async (reason: string) => { if (reason === "reload" || reason === "quit" && !sharedLsp) await localLspCommands.reload(); };
 	return {
 		userBash: (_shell, _ctx, shellPath) => createLocalBashOperations(shellPath === undefined ? {} : { shellPath }),
-		openTools, closeTools, site: hostSite, prompt, agentWorkspace: localAgentWorkspace,
+		openTools, closeTools, site: hostSite, prompt: localSessionPrompt(profile), agentWorkspace: localAgentWorkspace,
 		discoverProjectResources(cwd, resources) {
 			for (const path of discoverAncestorPiSkillPaths(cwd)) resources.extend("skills", path, "project");
 			for (const path of projectPromptPaths(cwd)) resources.extend("prompts", path, "project");

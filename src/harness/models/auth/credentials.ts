@@ -1,6 +1,4 @@
 import type { AuthOperationOptions, Credential, CredentialStore } from "@earendil-works/pi-ai";
-import { join } from "node:path";
-import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { resolveConfigValueUncached } from "../../workspace/config/resolve-value.ts";
 import { LockedEntries } from "./locked-entries.ts";
 
@@ -14,7 +12,7 @@ function resolveStoredKey(key: string, env?: Record<string, string>) {
 
 export class FileCredentials implements CredentialStore {
 	private entries: LockedEntries<Credential>;
-	constructor(path = join(getAgentDir(), "auth.json")) { this.entries = new LockedEntries(path); }
+	constructor(path: string) { this.entries = new LockedEntries(path); }
 
 	async read(provider: string, options?: AuthOperationOptions) {
 		const data = await this.entries.latest(options?.signal);

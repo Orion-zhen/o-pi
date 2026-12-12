@@ -14,15 +14,15 @@ import { executeSkillLoad, findSkill } from "../../src/harness/context/skills/ex
 import type { SessionManager } from "../../src/harness/session/history/manager.ts";
 
 export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager?: SessionManager, file?: string, scope: "user" | "project" = "user", approval?: ApprovalPresenter) {
-	const { registered, add } = captureTools();
+	const { registered, register } = captureTools();
 	const target = workspace.openTools(cwd);
 	const appendEntry = (type: string, data: unknown) => { manager?.appendCustomEntry(type, data); };
 	const gate = createApprovalGate({ onApproval() {}, appendEntry, appendUsage() {} }, target, { kind: "interactive", approval, store: new SessionApprovalStore() });
-	const files = createFileTools(add, appendEntry, target.files);
+	const files = createFileTools(register, appendEntry, target.files);
 	const local = file && loadSkillFromFile(file, { path: file, scope, source: "local", origin: "top-level" }).skill;
 	const skills = (ctx: { isProjectTrusted(): boolean }) => selectSkills(local ? [local] : [], ctx, workspace.project);
-	bindSkillTool(add, appendEntry, undefined, skills);
-	bindShellTools(add, target.shell);
+	bindSkillTool(register, appendEntry, skills);
+	bindShellTools(register, target.shell);
 	return {
 		registered, prompt: workspace.prompt,
 		discover: () => workspace.discoverProjectResources(cwd, new WorkspaceResources()),
@@ -42,7 +42,7 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 		files: files as Record<keyof typeof files, (...args: unknown[]) => unknown>,
 		async close(ctx: unknown, reason: "quit" | "reload" = "quit") {
 			await files.close({ type: "session_shutdown", reason }, ctx as GateContext);
-			await workspace.closeTools?.(reason);
+			await workspace.closeTools(reason);
 		},
 	};
 }

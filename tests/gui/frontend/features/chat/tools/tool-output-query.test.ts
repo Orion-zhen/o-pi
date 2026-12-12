@@ -3,7 +3,7 @@ import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GuiPayloads } from "../../../../../../src/gui/shared/projection/payloads.ts";
 import { GuiHistory } from "../../../../../../src/gui/shared/projection/history.ts";
-import { SessionManager } from "../../../../../../src/harness/session/history/manager.ts";
+import { createTestSession } from "../../../../../helpers/session-manager.ts";
 import { rawToolOutput } from "../../../../../../src/gui/shared/messages/output.ts";
 import type { GuiToolOutput, GuiToolResult, ToolOutput } from "../../../../../../src/gui/shared/messages/types.ts";
 import type { Query } from "../../../../../../src/gui/shared/protocol/queries.ts";
@@ -60,7 +60,7 @@ describe("大工具结果按需查询", () => {
 		await render(live);
 		const loaded = state.value;
 		expect(loaded && rawToolOutput(loaded)).toEqual({ content });
-		const manager = SessionManager.inMemory();
+		const manager = createTestSession();
 		manager.appendMessage({ role: "toolResult", toolCallId: "call", toolName: "extension", content, isError: false, timestamp: 1 });
 		const history = new GuiHistory(payloads).project(manager);
 		const message = history.entries.flatMap((entry) => entry.messages).find((item) => item.role === "toolResult");

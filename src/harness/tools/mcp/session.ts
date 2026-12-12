@@ -34,8 +34,24 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 	const toolOwners = new Map<string, string>();
 	let store: McpOAuthCredentialStore | undefined;
 	let log: McpServerLog | undefined;
-	const signedOut = new Map<McpServerConnection, string>();
-	const tokens = (c: McpServerConnection) => JSON.stringify(c.oauthUrl && c.credentials.tokens(c.name, c.oauthUrl) || null);
+	// 成功时记录令牌快照，读取失败记为 null，文件修复后再连接。
+	const signedOut = new Map<McpServerConnection, string | null>();
+	function credentialsChanged(connection: McpServerConnection): boolean {
+		const url = connection.oauthUrl;
+		if (signal.aborted || connection.state !== "needs-auth" || !url) {
+			signedOut.delete(connection);
+			return false;
+		}
+		const before = signedOut.get(connection);
+		let current: string | null;
+		try { current = JSON.stringify(connection.credentials.tokens(connection.name, url) ?? null); }
+		catch {
+			current = null;
+			if (ctx.notices && before !== null) ctx.ui.notify(`MCP server "${connection.name}" could not read mcp-auth.json.`, "warning");
+		}
+		signedOut.set(connection, current);
+		return before !== undefined && current !== null && before !== current;
+	}
 	let warned = false;
 	const checkDiscovery = () => {
 		if (!ctx.notices || warned) return;
@@ -45,7 +61,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 		const script = tools.some(t => t.name === "codemode");
 		if (script && active.includes("codemode") || tools.some(t => t.name === "tool_search") && (active.includes("tool_search") || exposures.has("deferred"))) return;
 		warned = true;
-		ctx.ui.notify(`MCP tools are only reachable from the codemode or tool_search tool, but neither is active${script && exposures.has("codemode") ? " (autoEnableCodemode is false)" : ""}; they cannot be called.`, "warning");
+		ctx.ui.notify("Some MCP tools are unavailable because neither codemode nor tool_search is active.", "warning");
 	};
 	checkDiscovery();
 	const enabled = servers.filter(isEnabled);
@@ -71,7 +87,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 				const connection = new api.McpServerConnection({ entry: server.entry, cwd: ctx.cwd, createTransport: options.createTransport ?? api.createDefaultTransport,
 					credentials: store ??= new api.McpOAuthCredentialStore(), log: log ??= new api.McpServerLog(join(getAgentDir(), "mcp.log")),
 					providerToken: ctx.providerToken, onTools: c => { if (!signal.aborted) { ctx.selection.discovered(c.name); registerTools(c); ctx.changed(); } },
-					onChange: c => { if (signal.aborted || c.state !== "needs-auth") signedOut.delete(c); else if (!signedOut.has(c)) signedOut.set(c, tokens(c)); },
+					onChange: credentialsChanged,
 				});
 				server.connection = connection;
 				await connection.getClient().catch(() => {
@@ -115,9 +131,8 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 			await waitForServers(waiting, cancel ? AbortSignal.any([cancel, signal]) : signal);
 		},
 		async turnStart() {
-			const changed = [...signedOut].filter(([c, before]) => tokens(c) !== before);
-			for (const [c] of changed) signedOut.delete(c);
-			if (changed.length) { await Promise.allSettled(changed.map(([c]) => c.reconnect())); checkDiscovery(); }
+			const changed = [...signedOut.keys()].filter(credentialsChanged);
+			if (changed.length) { await Promise.allSettled(changed.map(c => c.reconnect())); checkDiscovery(); }
 		},
 		complete: (prefix: string) => completeMcp(servers, prefix),
 		command: (args: string) => commands.run(args),

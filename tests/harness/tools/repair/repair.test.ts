@@ -11,11 +11,10 @@ import { captureTools } from "../../../helpers/tools.ts";
 
 function setup() {
 	const prepared = vi.fn<(event: RepairObservation) => void>();
-	const telemetry = { registerTool() {}, prepared };
-	const { registered, add } = captureTools<AgentTool>();
-	const session = localSession();
-	createFileTools(add, () => {}, session.openTools(process.cwd()).files, telemetry);
-	bindSubagent(add, { onApproval() {}, appendUsage() {}, getAllTools: () => [], getActiveTools: () => [], getThinkingLevel: () => "off" }, session.agentWorkspace, telemetry);
+	const { registered, register } = captureTools<AgentTool>(prepared);
+	const session = localSession({ sharedLsp: true });
+	createFileTools(register, () => {}, session.openTools(process.cwd()).files);
+	bindSubagent(register, { onApproval() {}, appendUsage() {}, getAllTools: () => [], getActiveTools: () => [], getThinkingLevel: () => "off" }, session.agentWorkspace, () => ({ event() {}, close() {} }));
 	function validated(name: string, rawArgs: JsonObject | string): unknown {
 		const tool = registered.find(item => item.name === name);
 		assert(tool?.prepareArguments, `Missing prepareArguments: ${name}`);

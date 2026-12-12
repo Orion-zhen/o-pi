@@ -32,7 +32,7 @@ function readPdfRangeLabel(pages: readonly Pick<ReadPdfPage, "number">[]): strin
 	return formatReadRanges(mergeReadRanges(pages.map((page) => ({ start: page.number, end: page.number }))));
 }
 
-export function formatReadTextContent(result: Pick<ReadSuccess, "segments">): string {
+function formatReadTextContent(result: ReadSuccess): string {
 	return result.segments.map((segment) => {
 		const structure = formatReadStructureContext(segment.structure);
 		let body = segment.content;

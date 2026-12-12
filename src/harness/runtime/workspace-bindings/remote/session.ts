@@ -28,10 +28,11 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 				profilePrompt === undefined ? directoryInstruction(agentDir, ["SYSTEM.md"]) : undefined,
 				directoryInstruction(agentDir, ["APPEND_SYSTEM.md"]), directoryInstruction(agentDir),
 			]);
+			const files = await workspace.promptFiles({ system: trusted && profilePrompt === undefined, append: trusted });
 			if (system) prompt.customPrompt = system.content;
 			prompt.appendSystemPrompt = append?.content ?? "";
 			if (personal) prompt.contextFiles.push(personal);
-			for (const file of await workspace.promptFiles({ system: trusted && profilePrompt === undefined, append: trusted })) {
+			for (const file of files) {
 				switch (workspace.paths.basename(file.path)) {
 					case "SYSTEM.md": prompt.customPrompt = file.content; break;
 					case "APPEND_SYSTEM.md": prompt.appendSystemPrompt = file.content; break;

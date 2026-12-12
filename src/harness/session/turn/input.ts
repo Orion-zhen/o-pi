@@ -74,10 +74,10 @@ export class SessionInput {
 		return [{ type: "text", text }, ...normalizedImages];
 	}
 
-	async preparePrompt(text: string, options?: PromptOptions): Promise<string | undefined> {
+	async preparePrompt(text: string): Promise<string | undefined> {
 		const task = await this.discloseSkill(text);
-		if (task === undefined) return;
-		return options?.expandPromptTemplates === false ? task : expandPromptTemplate(task, this.session.promptTemplates);
+		if (!task?.startsWith("/")) return task;
+		return expandPromptTemplate(task, this.session.promptTemplates);
 	}
 
 	async validateModelAndAuth(): Promise<void> {

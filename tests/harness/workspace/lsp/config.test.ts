@@ -36,7 +36,6 @@ it("用户配置替换默认服务，项目配置合并覆盖并保留未覆盖�
 	} });
 	const project = path.join(temp.path, ".pi", "configs", "lsp.jsonc");
 	await mkdir(path.dirname(project), { recursive: true });
-	await mkdir(path.dirname(project), { recursive: true });
 	await writeFile(project, JSON.stringify({
 		request_timeout_seconds: 0.9, diagnostics: { min_severity: "error" },
 		servers: { demo: { settings: { lint: { rules: ["new"] }, format: null }, languages: { demo: ["*.demo", "*.demo2"] } } },

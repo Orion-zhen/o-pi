@@ -1,7 +1,7 @@
 import type { ToolInfo } from "../discovery/directory.ts";
 import { Type } from "typebox";
 
-import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "../register.ts";
+import type { RegisterWorkspaceTool } from "../register.ts";
 import { workspaceShells } from "./runtime/platform.ts";
 import type { ShellCalls } from "./prepare.ts";
 import { shellOutputSchema } from "./output/schema.ts";
@@ -23,8 +23,7 @@ const shellParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
-export function bindShellTools(add: AddWorkspaceTool, shell: ShellCalls, telemetry?: ToolTelemetrySink) {
-	const registerTool = workspaceRegistrar(add, telemetry);
+export function bindShellTools(registerTool: RegisterWorkspaceTool, shell: ShellCalls) {
 	const shells = workspaceShells(shell.platform);
 	for (const name of shells) {
 		registerTool<typeof shellParameters, ShellToolDetails | undefined>({

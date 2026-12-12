@@ -69,7 +69,6 @@ it("重开父会话时只发送子任务摘要和回放入口，不重复传输�
 		sessionFile: "child.jsonl", output: text, stderr: "private log" };
 	manager.appendMessage({ role: "toolResult", toolName: "subagent", toolCallId: "call", timestamp: 101, content: [{ type: "text", text }], details, isError: false });
 	const file = manager.getSessionFile();
-	if (!file) throw new Error("缺少父会话文件");
 	const result = new GuiHistory(new GuiPayloads()).project(SessionManager.open(file)).entries.at(-1)?.messages[0];
 	if (result?.role !== "toolResult") throw new Error("缺少子代理结果");
 	expect(result.output.fullId).toBeUndefined();

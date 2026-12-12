@@ -30,7 +30,6 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		const content = [{ type: "text" as const, text: "保存在宿主的结果\n".repeat(9000) }];
 		manager.appendMessage({ ...result, content });
 		const file = manager.getSessionFile();
-		if (!file) throw new Error("会话未持久化");
 		const events: GuiHostEvent[] = [];
 		const unsubscribe = host.subscribe(event => events.push(event));
 		const connect = vi.spyOn(ssh, "openRemoteWorkspace").mockRejectedValue(new Error("测试主机不可达"));

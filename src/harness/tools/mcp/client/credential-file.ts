@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { lockSync } from "proper-lockfile";
 
-export function lockMcpFile(path: string): () => void {
+function lockMcpFile(path: string): () => void {
 	for (let attempt = 1; ; attempt++) {
 		try { return lockSync(path, {}); }
 		catch (error) {

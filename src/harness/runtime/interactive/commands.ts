@@ -83,7 +83,7 @@ export async function completeCommand(session: WorkspaceSession, text: string): 
 	if (!name) return [];
 	const prefix = match[2] ?? "";
 	const command = registeredCommand(session, name);
-	if (command) return "getArgumentCompletions" in command ? await command.getArgumentCompletions?.(prefix) ?? [] : [];
+	if (command) return "getArgumentCompletions" in command ? await command.getArgumentCompletions(prefix) ?? [] : [];
 	let items: Completion[];
 	switch (name) {
 		case "thinking":

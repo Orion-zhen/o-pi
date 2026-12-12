@@ -100,7 +100,6 @@ it("空会话、新建会话与旧分支都能原地追加并重新打开", asyn
 	const fresh = createWorkspaceManager({ cwd: workspace, sdkCwd: workspace });
 	for (const manager of [fresh, openHistoryManager(empty), openHistoryManager(file)]) {
 		const target = manager.getSessionFile();
-		if (!target) throw new Error("缺少会话文件");
 		if (target === file) manager.branch("edited");
 		else expect(manager.buildSessionProjection().messages).toEqual([]);
 		const parent = target === file ? "edited" : null;
@@ -140,7 +139,6 @@ it("选定分支导出保留附加字段，导入换会话身份但不换条目�
 	expect(imported.buildSessionProjection()).toEqual(original.buildSessionProjection());
 	expect(JSON.stringify(imported.buildSessionProjection().messages)).not.toContain("原始数据");
 	const target = imported.getSessionFile();
-	if (!target) throw new Error("缺少导入文件");
 	expect(openHistoryManager(target).getEntries()).toEqual(original.getBranch());
 	expect(await readFile(file)).toEqual(before);
 });
@@ -154,17 +152,11 @@ it("新建树与原地打开的 v3 树按相同分支续写、关闭后投影等
 		manager.appendMessage({ role: "user", content: "兄弟分支", timestamp: 2 });
 		manager.branch(root);
 		manager.appendThinkingLevelChange("high");
-		manager.appendContextEdit(root, { content: "模型前缀" });
 		manager.appendMessage({ role: "user", content: "续写", timestamp: 3 });
 	}
-	const reopen = (manager: typeof fresh) => {
-		const path = manager.getSessionFile();
-		if (!path) throw new Error("缺少会话文件");
-		return openHistoryManager(path);
-	};
-	const a = reopen(fresh), b = reopen(saved);
+	const a = openHistoryManager(fresh.getSessionFile()), b = openHistoryManager(saved.getSessionFile());
 	expect(a.getBranch().map(e => e.type)).toEqual(b.getBranch().map(e => e.type));
 	const { model, thinkingLevel, messages } = a.buildSessionProjection();
 	expect(b.buildSessionProjection()).toMatchObject({ model, thinkingLevel, messages });
-	expect(a.buildSessionProjection()).toMatchObject({ thinkingLevel: "high", messages: [{ content: "模型前缀" }, { content: "续写" }] });
+	expect(a.buildSessionProjection()).toMatchObject({ thinkingLevel: "high", messages: [{ content: "共同前缀" }, { content: "续写" }] });
 });

@@ -74,7 +74,7 @@ function createMeasurement(requestStartedAt: number | undefined): ActiveMeasurem
 function textTps(text: TextMeasurement | undefined, content: string, message: AssistantMessage): number | null {
 	// 单片段、缓冲后一次性返回或结束时改写正文，都无法推算生成区间。
 	if (!text || text.lastAt <= text.firstAt || text.text !== content) return null;
-	const scope = { provider: message.provider, modelId: message.model };
+	const scope = { modelId: message.model };
 	const tokens = countTextTokensSync(content, scope).tokens - countTextTokensSync(text.firstText, scope).tokens;
 	return tokens > 0 ? tokens * 1_000 / (text.lastAt - text.firstAt) : null;
 }

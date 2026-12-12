@@ -54,9 +54,7 @@ export class GuiSession {
 		private refreshHistory: () => void,
 		private attention: (event: Attention) => void,
 	) {
-		const file = manager.getSessionFile();
-		if (!file) throw new Error("GUI 会话必须有持久化路径。");
-		this.file = file;
+		this.file = manager.getSessionFile();
 		this.manager = manager;
 		this.awaitingMessage = (startEvent.reason === "startup" || startEvent.reason === "new")
 			&& !manager.getEntries().some((entry) => entry.type === "message");
@@ -66,7 +64,6 @@ export class GuiSession {
 		this.target = remoteLocation(this.cwd);
 		this.stamp = this.fileStamp();
 		const header = manager.getHeader();
-		if (!header) throw new Error("会话头不存在。");
 		this.summary = { sessionId: this.id, path: this.stamp === undefined ? null : this.file, cwd: this.cwd, title: manager.getSessionName() ?? "", state: "idle", completedAt: 0, modified: header.timestamp };
 	}
 

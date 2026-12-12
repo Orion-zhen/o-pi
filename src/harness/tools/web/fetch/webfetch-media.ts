@@ -68,7 +68,7 @@ export async function resolvePrimaryMedia(
 ): Promise<PrimaryMediaResult> {
 	const primary = conversion.directMedia ?? conversion.analysis.primaryMedia;
 	if (primary === undefined) return {};
-	if (options.context.acceptsImages !== true) {
+	if (!options.context.acceptsImages) {
 		return { omission: { kind: "primary_media", reason: "model_no_image_input" } };
 	}
 	if ("data" in primary) return { media: primary };

@@ -25,7 +25,7 @@ export interface McpToolDetails {
 }
 
 type ToolAnnotations = Partial<Record<typeof ANNOTATION_HINTS[number], boolean>>;
-export interface McpDefinition extends AgentTool<TSchema, McpToolDetails> {
+export interface McpDefinition<T extends TSchema = TSchema> extends AgentTool<T, McpToolDetails> {
 	exposure: McpExposure;
 	namespace?: DiscoveryNamespace;
 	annotations?: ToolAnnotations;

@@ -1,4 +1,4 @@
-import type { AuthEvent, AuthPrompt, AuthType, Models } from "@earendil-works/pi-ai";
+import type { AuthEvent, AuthPrompt, AuthType } from "@earendil-works/pi-ai";
 import type { ResolvedScope } from "../../models/selection/scope.ts";
 import type { WorkspaceRuntime } from "../open-session.ts";
 
@@ -6,31 +6,6 @@ export interface AuthPresentation {
 	prompt(prompt: AuthPrompt & { signal: AbortSignal }): Promise<string | undefined>;
 	notify(event: AuthEvent | null): void;
 	connected(provider: string): void;
-}
-
-export async function runLogin(
-	models: Pick<Models, "login">,
-	provider: string,
-	type: AuthType,
-	auth: AuthPresentation,
-	controller: AbortController,
-	getDeviceId: () => string,
-): Promise<void> {
-	const { signal } = controller;
-	await models.login(provider, type, {
-		signal,
-		notify: event => auth.notify(event),
-		prompt: async prompt => {
-			const promptSignal = prompt.signal ? AbortSignal.any([signal, prompt.signal]) : signal;
-			const value = await auth.prompt({ ...prompt, signal: promptSignal });
-			if (value !== undefined) return value;
-			// SDK 可单独关闭备用输入，只有用户取消才终止整个登录。
-			promptSignal.throwIfAborted();
-			controller.abort();
-			throw signal.reason;
-		},
-	}, { getDeviceId });
-	if (type === "oauth") auth.connected(provider);
 }
 
 function scopeIds(scope: ResolvedScope): string[] {
@@ -102,15 +77,15 @@ export class InteractiveModels {
 
 	// 启动和打开模型列表共享刷新。登录后的凭据已变化，必须单独刷新该服务。
 	refresh() {
-		if (process.env.PI_OFFLINE !== undefined) return Promise.resolve();
 		return this.catalogRefresh ??= this.refreshCatalog().finally(() => { this.catalogRefresh = undefined; });
 	}
 
 	private async refreshCatalog(provider?: string, loginSignal?: AbortSignal) {
+		if (process.env.PI_OFFLINE !== undefined) return;
 		const signal = AbortSignal.any([this.signal, AbortSignal.timeout(15_000), ...(loginSignal ? [loginSignal] : [])]);
 		const { session } = this.runtime;
 		const { aborted, errors } = await session.modelRuntime.refresh({
-			signal, ...(provider && { providers: [provider], force: true }),
+			signal, allowNetwork: true, ...(provider && { providers: [provider], force: true }),
 		});
 		if (aborted) return;
 		this.updateScope(this.runtime.resolveScopes());
@@ -128,9 +103,22 @@ export class InteractiveModels {
 		this.changed();
 		this.auth.notify({ type: "progress", message: "正在准备登录…" });
 		try {
-			await runLogin(session.modelRuntime, provider, type, this.auth, controller, () => session.settingsManager.getOrCreateDeviceId());
+			await session.modelRuntime.login(provider, type, {
+				signal,
+				notify: event => this.auth.notify(event),
+				prompt: async prompt => {
+					const promptSignal = prompt.signal ? AbortSignal.any([signal, prompt.signal]) : signal;
+					const value = await this.auth.prompt({ ...prompt, signal: promptSignal });
+					if (value !== undefined) return value;
+					// SDK 可单独关闭备用输入，只有用户取消才终止整个登录。
+					promptSignal.throwIfAborted();
+					controller.abort();
+					throw signal.reason;
+				},
+			}, { getDeviceId: () => session.settingsManager.getOrCreateDeviceId() });
+			if (type === "oauth") this.auth.connected(provider);
 			this.updateScope(this.runtime.resolveScopes());
-			if (process.env.PI_OFFLINE === undefined) await this.refreshCatalog(provider, signal);
+			await this.refreshCatalog(provider, signal);
 			signal.throwIfAborted();
 			const model = session.modelRuntime.getAvailableSnapshot().find(model => model.provider === provider);
 			if (!model) session.bindings.notify(`已登录 ${provider}，该服务没有可用的聊天模型。`, "warning");

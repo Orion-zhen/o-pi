@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { analyzeCodeFile } from "../../../../src/harness/workspace/code-index/parser.ts";
-import { SyntaxAnalysisAbortedError } from "../../../../src/harness/platform/syntax-tree/parser.ts";
 
 const text = "function run() { return 1; }\n";
 
@@ -17,6 +16,6 @@ describe("code parser failure boundaries", () => {
 	});
 
 	it("用户取消向上传播，不转换为解析失败", async () => {
-		await expect(analyzeCodeFile("main.ts", text, AbortSignal.abort())).rejects.toBeInstanceOf(SyntaxAnalysisAbortedError);
+		await expect(analyzeCodeFile("main.ts", text, AbortSignal.abort())).rejects.toThrow(/aborted/i);
 	});
 });

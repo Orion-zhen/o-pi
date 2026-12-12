@@ -24,8 +24,7 @@ export function useSuggestionNavigation(editor: RefObject<HTMLTextAreaElement | 
 		ref,
 		active,
 		enterSuggestions(event: KeyboardEvent<HTMLTextAreaElement>) {
-			const items = buttons();
-			focusSuggestion(event, event.key === "ArrowDown" ? items[0] : items.at(-1));
+			focusSuggestion(event, buttons()[0]);
 		},
 		onFocus(event: FocusEvent<HTMLUListElement>) {
 			if (event.target instanceof HTMLButtonElement) {

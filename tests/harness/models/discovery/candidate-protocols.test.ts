@@ -1,13 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fixtureModels } from "../fixtures.ts";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fetchModelCandidates } from "../../../../src/harness/models/discovery/fetch-candidates.ts";
 import type { ProviderConfig } from "../../../../src/harness/models/config/schema.ts";
-import { useTempDir } from "../../../helpers/lifecycle.ts";
+import { useModelServicesTestSetup } from "../test-support.ts";
 
-const temp = useTempDir("opi-native-candidates-");
-afterEach(() => vi.restoreAllMocks());
+const temp = useModelServicesTestSetup();
 async function setup(config: ProviderConfig) {
 	const modelsPath = path.join(temp.path, "models.json");
 	await writeFile(modelsPath, JSON.stringify({ providers: { local: { apiKey: "configured", ...config } } }), { mode: 0o600 });

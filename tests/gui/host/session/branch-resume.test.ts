@@ -93,7 +93,7 @@ it.each(["patch", "flat"])("GUI 从旧分支用 %s 调用 read，重启后按原
 		expect(await shownPrompt()).toBe("SYSTEM_ALPHA");
 		expect(server.requests).toHaveLength(0);
 		const sending = send('/branch-read "read the file"');
-		const expectedPrompt = expectedBranchPrompt(model, cwd.replaceAll("\\", "/"));
+		const expectedPrompt = expectedBranchPrompt(cwd.replaceAll("\\", "/"));
 		try {
 			await expect.poll(() => server.requests.length).toBe(1);
 			expect(await shownPrompt()).toBe(expectedPrompt);

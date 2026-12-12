@@ -358,9 +358,9 @@ function nestedShellCommand(depth: number): string {
 }
 
 function write(filePath: string) {
-	return { type: "tool_call" as const, toolName: "write" as const, toolCallId: "write-1", input: { path: filePath, content: "x" } };
+	return { toolName: "write" as const, input: { path: filePath, content: "x" } };
 }
 
 function edit(filePath: string) {
-	return { type: "tool_call" as const, toolName: "edit" as const, toolCallId: "edit-1", input: { path: filePath, edits: [{ old: "a", new: "b" }] } };
+	return { toolName: "edit" as const, input: { path: filePath, edits: [{ old: "a", new: "b" }] } };
 }

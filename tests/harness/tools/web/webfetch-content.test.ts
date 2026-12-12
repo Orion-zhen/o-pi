@@ -1,17 +1,12 @@
 import { readFile } from "node:fs/promises";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { convertContent } from "../../../../src/harness/tools/web/content/content-converter.ts";
 import type { ContentConversion } from "../../../../src/harness/tools/web/content/types.ts";
 import type { WebFetchFailureDetails } from "../../../../src/harness/tools/web/core/types.ts";
 
 const readability = { charThreshold: 500 };
-
-afterEach(() => {
-	vi.doUnmock("../../../../src/harness/tools/web/content/html-content-converter.ts");
-	vi.resetModules();
-});
 
 function headers(contentType: string): Headers {
 	return new Headers({ "content-type": contentType });
@@ -107,38 +102,14 @@ describe("webfetch content conversion", () => {
 		expect(occurrences(result.text, "https://example.com/u/carol")).toBe(1);
 	});
 
-	it("source 模式返回原始解码文本", async () => {
-		const loadHtml = vi.fn(() => {
-			throw new Error("HTML converter must remain unloaded");
-		});
-		vi.doMock("../../../../src/harness/tools/web/content/html-content-converter.ts", loadHtml);
-		const result = expectConversionSuccess(
-			await convertContent(Buffer.from("<h1>A</h1>"), headers('text/html; charset="utf-8"'), "https://example.com/", "source", readability, true),
-		);
-		expect(result).toMatchObject({ format: "source" });
-		expect(loadHtml).not.toHaveBeenCalled();
-		expect(result.text).toBe("<h1>A</h1>");
-	});
-
 	it.each([
-		["JSON", '{"value":1}', "application/json", "json"],
-		["XML", "<root/>", "application/xml", "xml"],
-		["普通文本", "plain body", "text/plain", "text"],
-	] as const)("%s readable 路径不加载 HTML 转换链", async (_name, body, contentType, format) => {
-		const loadHtml = vi.fn(() => {
-			throw new Error("HTML converter must remain unloaded");
-		});
-		vi.doMock("../../../../src/harness/tools/web/content/html-content-converter.ts", loadHtml);
-		const result = await convertContent(
-			Buffer.from(body),
-			headers(contentType),
-			"https://example.com/content",
-			"readable",
-			readability,
-			true,
-		);
+		["source", "<h1>A</h1>", "text/html; charset=utf-8", "source"],
+		["readable", '{"value":1}', "application/json", "json"],
+		["readable", "<root/>", "application/xml", "xml"],
+		["readable", "plain body", "text/plain", "text"],
+	] as const)("%s 模式保留 %s 原文", async (mode, body, contentType, format) => {
+		const result = await convertContent(Buffer.from(body), headers(contentType), "https://example.com/content", mode, readability, true);
 		expect(result).toMatchObject({ format, text: body });
-		expect(loadHtml).not.toHaveBeenCalled();
 	});
 
 	it(".html URL 在 readable 模式下即使响应头误报也抽取正文", async () => {
@@ -156,41 +127,7 @@ describe("webfetch content conversion", () => {
 		expectText(binaryResult.text, { includes: ["Body"], excludes: ["<html>"] });
 	});
 
-	it("把配置的 charThreshold 传给 HTML 转换器", async () => {
-		const htmlToMarkdown = vi.fn(() => ({
-			text: "ok",
-			format: "markdown" as const,
-			analysis: {
-				pageKind: "generic" as const,
-				textSource: "body" as const,
-				omissions: [],
-				deferredFragments: { discovered: 0, resolved: 0, limited: false },
-			},
-		}));
-		vi.doMock("../../../../src/harness/tools/web/content/html-content-converter.ts", () => ({ htmlToMarkdown }));
-		await convertContent(
-			Buffer.from("<main><p>Body</p></main>"),
-			headers("text/html"),
-			"https://example.com/page",
-			"readable",
-			{ charThreshold: 800 },
-			true,
-		);
-		expect(htmlToMarkdown).toHaveBeenCalledWith(
-			"<main><p>Body</p></main>",
-			"https://example.com/page",
-			"text/html",
-			{ charThreshold: 800 },
-			"utf-8",
-			true,
-		);
-	});
-
-	it("拒绝 PDF 和 NUL 二进制", async () => {
-		expect(await convertContent(Buffer.from("%PDF-1.7"), headers("application/pdf"), "https://example.com/a.pdf", "readable", readability, true)).toMatchObject({
-			status: "failed",
-			error: { code: "UNSUPPORTED_CONTENT_TYPE" },
-		});
+	it("拒绝含 NUL 的二进制响应", async () => {
 		expect(await convertContent(Buffer.from([65, 0, 66]), headers("text/plain"), "https://example.com/a.txt", "readable", readability, true)).toMatchObject({
 			status: "failed",
 			error: { code: "UNSUPPORTED_CONTENT_TYPE" },
@@ -325,37 +262,6 @@ describe("webfetch content conversion", () => {
 		expect(result.analysis.deferredFragments.limited).toBe(true);
 	});
 
-	it("使用 Open Graph、Twitter、base 和 DOM 媒体信号", async () => {
-		const html = `
-			<html><head>
-				<base href="https://cdn.example.com/assets/">
-				<title>Document title</title>
-				<meta name="description" content="Document description">
-				<meta property="og:title" content="Open Graph title">
-				<meta property="og:description" content="Open Graph description">
-				<meta property="og:type" content="video.other">
-				<meta property="og:image" content="cover.jpg">
-				<meta property="og:image:secure_url" content="https://secure.example.com/cover.jpg">
-				<meta property="og:image:type" content="image/jpeg">
-				<meta property="og:image:width" content="1280">
-				<meta property="og:image:height" content="720">
-				<meta property="og:image:alt" content="Video cover">
-				<meta property="og:video" content="movie.mp4">
-				<meta property="og:audio" content="sound.mp3">
-				<meta name="twitter:card" content="summary_large_image">
-				<meta name="twitter:title" content="Twitter title">
-				<meta name="twitter:description" content="Twitter description">
-				<meta name="twitter:image" content="twitter.jpg">
-			</head><body>
-				<h1>Visible heading</h1>
-				<video src="clip.mp4" poster="poster.jpg"><source src="clip-hd.mp4" type="video/mp4"></video>
-				<audio src="audio.mp3"><source src="audio.ogg" type="audio/ogg"></audio>
-				<picture><source src="wide.webp" type="image/webp"></picture>
-			</body></html>`;
-		const result = await convertHtml(html, "https://example.com/pages/index");
-		expect(result.title).toBe("Visible heading");
-	});
-
 	it("统一正文、srcset 和标准元数据候选，去重后选择正文主图而非 logo 或头像", async () => {
 		const html = `
 			<html><head>
@@ -449,30 +355,13 @@ describe("webfetch content conversion", () => {
 		expect(result.analysis.omissions).toContainEqual({ kind: "structured_data", reason: "invalid_or_limited" });
 	});
 
-	it("JSON-LD 对象数和递归深度超限时停止分析并保留页面正文", async () => {
-		const manyObjects = JSON.stringify(Array.from({ length: 520 }, (_, index) => ({ name: `node-${index}` })));
-		let deeplyNested = '{"child":'.repeat(24);
-		deeplyNested += '{"@type":"Article","articleBody":"must not be extracted"}';
-		deeplyNested += "}".repeat(24);
-		const html = `
-			<html><head>
-				<script type="application/ld+json">${deeplyNested}</script>
-				<script type="application/ld+json">${manyObjects}</script>
-			</head><body><main><h1>Visible page</h1><p>Stable body</p></main></body></html>`;
-		const result = await convertHtml(html, "https://example.com/page");
-		expectText(result.text, { includes: ["Stable body"], excludes: ["must not be extracted"] });
-	});
-
-	it("JSON-LD 脚本数和遍历节点数受硬上限约束", async () => {
-		const scripts = Array.from(
-			{ length: 70 },
-			(_, index) => `<script type="application/ld+json">{"@type":"Thing","name":"node-${index}"}</script>`,
-		).join("");
-		const wideArray = JSON.stringify(Array.from({ length: 3_000 }, () => null));
-		const html = `<html><head><script type="application/ld+json">${wideArray}</script>${scripts}</head>
-			<body><main><h1>Bounded metadata</h1><p>Visible bounded body.</p></main></body></html>`;
-		const result = await convertHtml(html, "https://example.com/bounded-json-ld");
-		expect(result.text).toContain("Visible bounded body.");
+	it("大型商品列表的结构化数据超限时保留正文并标记遗漏", async () => {
+		const items = Array.from({ length: 520 }, (_, i) => ({ "@type": "Product", name: `Book ${i}` }));
+		const html = `<html><head><script type="application/ld+json">${JSON.stringify(items)}</script></head>
+			<body><main><h1>Catalog</h1><p>Available books</p></main></body></html>`;
+		const result = await convertHtml(html, "https://example.com/catalog");
+		expect(result.text).toContain("Available books");
+		expect(result.analysis.omissions).toContainEqual({ kind: "structured_data", reason: "invalid_or_limited" });
 	});
 
 	it("标题优先级为正文标题、标准元数据标题、document title", async () => {

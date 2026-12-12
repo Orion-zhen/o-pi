@@ -13,7 +13,8 @@ import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-sch
 import type { SessionManager } from "./history/manager.ts";
 import type { CustomMessage } from "./history/messages.ts";
 import type { SessionEntry } from "./history/types.ts";
-import { readCurrentSystemPrompt } from "../context/system-prompt/current.ts";
+import { systemPromptUpdates } from "../context/system-prompt/sections.ts";
+import { prepareSystemPrompt, readCurrentSystemPrompt } from "../context/system-prompt/current.ts";
 import { SessionShell } from "./turn/bash.ts";
 import { SessionBindings } from "./observers.ts";
 import { resolveModelScope } from "../models/selection/scope.ts";
@@ -82,7 +83,7 @@ export class WorkspaceSession {
 				this.emit({ type: "entry_appended", entry });
 			}),
 			warn: message => this.bindings.notify(message, "warning"),
-		}, { ...host.title, signal: config.signal });
+		}, host.title, config.signal);
 		this.tools = bindWorkspaceExecution(this, this.config);
 		this.selection = new SessionSelection(this, workspace, host.ui);
 
@@ -254,22 +255,24 @@ export class WorkspaceSession {
 		return this.requestPrompt ?? this.agent.state.systemPrompt;
 	}
 
+	private promptContext(record: boolean) {
+		return {
+			cwd: this.cwd,
+			isProjectTrusted: () => this.settingsManager.isProjectTrusted(),
+			promptOptions: () => this.loadout.promptOptions(record),
+		};
+	}
+
 	readSystemPrompt() {
 		return readCurrentSystemPrompt({
-			cwd: this.cwd,
+			...this.promptContext(false),
 			live: this.requestPrompt,
 			sessionManager: this.sessionManager,
-			isProjectTrusted: () => this.settingsManager.isProjectTrusted(),
-			promptOptions: () => this.loadout.promptOptions(false),
 		}, this.config.workspace.prompt);
 	}
 
 	get messages(): AgentMessage[] {
 		return this.agent.state.messages;
-	}
-
-	get sessionFile(): string | undefined {
-		return this.sessionManager.getSessionFile();
 	}
 
 	get sessionId(): string {
@@ -309,10 +312,13 @@ export class WorkspaceSession {
 				if (this.abortRequested) break;
 				await this.agent.continue();
 			}
+			if (this.abortRequested) this.recovery.finishRetry(false, "Retry cancelled");
+		} catch (error) {
+			this.recovery.finishRetry(false, error instanceof Error ? error.message : String(error));
+			throw error;
 		} finally {
 			delete this.agent.prepareNextTurnWithContext;
 			this.requestPrompt = undefined;
-			if (this.abortRequested) this.recovery.finishCancelledRetry();
 			try {
 				this.flushPendingMessages();
 			} finally {
@@ -332,22 +338,17 @@ export class WorkspaceSession {
 		}
 
 		await this.mcp.current?.prepare(this.inputLifetime.signal);
-		const base = this.loadout.promptOptions(true);
-		await this.config.workspace.prompt.prepare(base, { cwd: this.cwd, isProjectTrusted: () => this.settingsManager.isProjectTrusted() });
-
-		const messages: AgentMessage[] = [input];
-		const updateMessage = this.loadout.preparePatch(base);
-		if (updateMessage) messages.unshift(updateMessage);
+		const { base, updates } = await prepareSystemPrompt(this.promptContext(true), this.config.workspace.prompt, this.messages);
 
 		this.agent.prepareNextTurnWithContext = async ({ context }) => {
 			const next = await this.recovery.compactBeforeNextAssistantResponse(context);
 			base.selectedTools = this.loadout.getActiveToolNames();
 			this.loadout.prepareDiscovery(base, true);
-			const patch = this.loadout.preparePatch(base, next.messages);
+			const messages = systemPromptUpdates(next.messages, base);
 			const { tools, model, thinkingLevel } = this.agent.state;
-			return { context: { ...next, tools: tools.slice() }, ...(patch && { messages: [patch] }), model, thinkingLevel };
+			return { context: { ...next, tools: tools.slice() }, messages, model, thinkingLevel };
 		};
-		return messages;
+		return [...updates, input];
 	}
 
 	async prompt(text: string, options?: PromptOptions): Promise<void> {
@@ -365,7 +366,7 @@ export class WorkspaceSession {
 
 		this.preparingInputs++;
 		try {
-			const prepared = await this.input.preparePrompt(text, options);
+			const prepared = await this.input.preparePrompt(text);
 			signal.throwIfAborted();
 			if (prepared === undefined) return;
 
@@ -430,7 +431,7 @@ export class WorkspaceSession {
 	}
 
 	restoreThinking() {
-		this.preferences.restore(this.sessionManager.getBranch(), this.model);
+		this.preferences.restore();
 	}
 
 	async setModel(model: Model<Api>): Promise<void> {
@@ -443,7 +444,7 @@ export class WorkspaceSession {
 		this.sessionManager.appendModelChange(model.provider, model.id);
 		if (!modelsAreEqual(previousModel, model)) {
 			this.setThinkingLevel(defaultThinkingLevel(model, this.modelRuntime, this.settingsManager));
-			this.preferences.selectModel(model);
+			this.preferences.selectModel();
 			this.bindings.presence?.onModelSelect(model);
 		}
 	}
@@ -455,7 +456,7 @@ export class WorkspaceSession {
 		this.agent.state.thinkingLevel = effective;
 		this.sessionManager.appendThinkingLevelChange(effective);
 		this.emit({ type: "thinking_level_changed", level: effective });
-		this.preferences.selectLevel(effective, model);
+		this.preferences.selectLevel();
 	}
 
 	getAvailableThinkingLevels(): ThinkingLevel[] {

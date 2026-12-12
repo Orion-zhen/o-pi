@@ -13,12 +13,12 @@ preserveEnv("OPI_TEST_TOKEN");
 function run(command: string, params: { workdir?: string; timeout?: number } = {}, branch: SessionEntry[] = [], signal?: AbortSignal, onUpdate?: () => void) {
 	const tool = registeredShellTool("powershell");
 	return tool.execute("ps-test", { command, ...params }, signal, onUpdate, { cwd: temp.path,
-		sessionManager: { getSessionId: () => path.basename(temp.path), getSessionFile: () => undefined, getBranch: () => branch } });
+		sessionManager: { getSessionId: () => path.basename(temp.path), getSessionFile: () => path.join(temp.path, "session.jsonl"), getBranch: () => branch } });
 }
 
 it("仅在 Windows 注册 PowerShell 工具", () => {
-	const { registered, add } = captureTools();
-	bindShellTools(add, localSession().openTools(process.cwd()).shell);
+	const { registered, register } = captureTools();
+	bindShellTools(register, localSession({ sharedLsp: true }).openTools(process.cwd()).shell);
 	expect(registered.map((tool) => tool.name).sort()).toEqual(process.platform === "win32" ? ["bash", "powershell"] : ["bash"]);
 });
 

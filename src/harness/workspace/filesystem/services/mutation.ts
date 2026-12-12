@@ -21,7 +21,7 @@ export interface WorkspaceMutationServiceOptions {
 	readonly queue: MutationQueue;
 	readonly context: FsOperationContext;
 	/** 成功提交后、释放目标队列前记录版本。 */
-	readonly onCommitted?: (receipt: MutationReceipt) => void;
+	readonly onCommitted: (receipt: MutationReceipt) => void;
 }
 
 type PreparedTarget = ResolvedTargetPath & { readonly parentMetadata?: NativeMetadata };
@@ -31,7 +31,7 @@ interface SnapshotState {
 	readonly metadata?: NativeMetadata;
 }
 
-type PrepareMutation<T> = (snapshot: MutationSnapshot) => PreparedMutation<T> | Promise<PreparedMutation<T>>;
+type PrepareMutation<T> = (snapshot: MutationSnapshot) => Promise<PreparedMutation<T>>;
 const REKEY = Symbol("rekey");
 const MAX_CANONICAL_KEY_ATTEMPTS = 4;
 
@@ -101,7 +101,7 @@ export class WorkspaceMutationService implements MutationOperations {
 			hash: contentHash(bytes), sizeBytes: bytes.byteLength, target, created: !snapshot.exists,
 			...(snapshot.exists ? { before: { hash: snapshot.hash, sizeBytes: snapshot.sizeBytes } } : {}),
 		};
-		this.options.onCommitted?.(receipt);
+		this.options.onCommitted(receipt);
 		return { receipt, prepared: prepared.prepared };
 	}
 

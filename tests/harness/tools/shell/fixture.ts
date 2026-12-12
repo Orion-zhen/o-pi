@@ -25,8 +25,8 @@ export function useShellWorkspace(prefix: string) {
 }
 
 export function registeredShellTool(name: ShellName) {
-	const { registered, add } = captureTools();
-	bindShellTools(add, localSession().openTools(process.cwd()).shell);
+	const { registered, register } = captureTools();
+	bindShellTools(register, localSession({ sharedLsp: true }).openTools(process.cwd()).shell);
 	const tool = registered.find((tool) => tool.name === name);
 	if (!tool) throw new Error(`未注册 ${name}`);
 	return tool;

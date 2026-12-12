@@ -3,7 +3,6 @@ import {
 	type BeforeToolCallContext, type BeforeToolCallResult, runToolCall,
 } from "@earendil-works/pi-agent-core";
 import { isMcpToolName } from "../../tools/mcp/workspace.ts";
-import type { SystemMessage } from "@earendil-works/pi-ai/compat";
 import type { ToolInfo, ToolExposure } from "../../tools/discovery/directory.ts";
 import { NestedToolCallRunner } from "../../tools/nested-calls.ts";
 import { nestedMutation, NESTED_MUTATION_ENTRY } from "../history/nested-mutation.ts";
@@ -11,8 +10,7 @@ import { ScriptDirectory } from "../../tools/discovery/codemode.ts";
 import { unavailablePowerShell } from "../../tools/shell/register.ts";
 import { bindDiscoveryTools, type BoundTool } from "./catalog.ts";
 import { normalizeToolResultImages } from "../../tools/result-images.ts";
-import type { SystemPromptOptions, SystemPromptModel } from "../../context/system-prompt/options.ts";
-import { preparedSections, systemPatch } from "../../context/system-prompt/sections.ts";
+import type { SystemPromptOptions } from "../../context/system-prompt/options.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 import type { McpDefinition } from "../../tools/mcp/catalog/definition.ts";
 import { canDeclareTool, needsToolSearch } from "../../tools/discovery/search.ts";
@@ -133,11 +131,6 @@ export class SessionTools {
 		},
 	});
 
-	private promptModel(): SystemPromptModel {
-		const { id, name, provider } = this.session.agent.state.model;
-		return { id, name, provider };
-	}
-
 	isHidden(name: string): boolean { return this.hiddenDeclarations.has(name); }
 
 	getActiveToolNames(): string[] {
@@ -214,7 +207,6 @@ export class SessionTools {
 			skills: [...this.session.resources.skills.values()],
 			selectedTools: this.getActiveToolNames(),
 			hiddenTools: [...this.hiddenDeclarations],
-			model: this.promptModel(),
 			toolGuidelines,
 			appendSystemPrompt: "",
 			sections: {},
@@ -222,14 +214,6 @@ export class SessionTools {
 		};
 		this.prepareDiscovery(options, record);
 		return options;
-	}
-
-	preparePatch(
-		options: SystemPromptOptions,
-		messages: AgentMessage[] = this.session.agent.state.messages,
-	): SystemMessage | undefined {
-		options.model = this.promptModel();
-		return systemPatch(messages, preparedSections(options));
 	}
 
 	filterHiddenDeclarations(messages: AgentMessage[]): AgentMessage[] {

@@ -5,6 +5,8 @@ export class SubagentSession {
 	private active = 0;
 	private limit = 0;
 
+	get closed() { return this.lifetime.signal.aborted; }
+
 	close(): void {
 		this.lifetime.abort(new DOMException("Subagent session shut down.", "AbortError"));
 	}

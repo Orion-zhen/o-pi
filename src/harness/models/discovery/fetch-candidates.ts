@@ -13,7 +13,7 @@ function httpFailure(status: number): ServiceConnectionCheck["status"] {
 }
 
 /** 通用列表协议直接查询服务。其他协议使用会话目录，不将目录可用误报为连接成功。 */
-export async function fetchModelCandidates(models: Pick<WorkspaceModels, "getProvider" | "getModels" | "getAuth">, id: string, config: ProviderConfig, signal: AbortSignal): Promise<{
+export async function fetchModelCandidates(models: WorkspaceModels, id: string, config: ProviderConfig, signal: AbortSignal): Promise<{
 	candidates: ModelCandidate[];
 	connection: ServiceConnectionCheck;
 }> {

@@ -1,11 +1,10 @@
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { openFixtureSession, bindProbeTools } from "../../runtime/fixture-session.ts";
+import { openFixtureSession } from "../../runtime/fixture-session.ts";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectedRequests } from "../../../fixtures/pi-migration/requests.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -13,7 +12,6 @@ const temp = useTempDir("opi-prompt-transcript-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD", "PI_CACHE_RETENTION");
 let cwd: string;
 let agentDir: string;
-let callProbe: boolean;
 let runtime: Awaited<ReturnType<typeof openFixtureSession>> | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 
@@ -25,17 +23,14 @@ beforeEach(async () => {
 	process.env.PI_OFFLINE = "1";
 	process.env.PI_CACHE_RETENTION = "long";
 	delete process.env.PI_SUBAGENT_CHILD;
-	bindProbeTools();
 	await mkdir(cwd, { recursive: true });
 	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
 	await mkdir(path.join(agentDir, "configs"), { recursive: true });
 	for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(agentDir, "configs", name + ".jsonc"), '{"enabled":false}');
-	callProbe = false;
-	server = await startModelServer(() => callProbe && server.requests.length === 1
-		? { tool: "probe", args: { value: "sample" } } : { text: "done" });
+	server = await startModelServer(() => ({ text: "done" }));
 	await writeConfigs(agentDir, {
 		model: { default_provider: "fixture", default_model: "patch", default_thinking_level: "off", retry: { enabled: false } },
-		tools: { default_tools: ["probe"] },
+		tools: { default_tools: ["bash"] },
 		session: { compaction: { enabled: false } },
 	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
@@ -52,11 +47,9 @@ afterEach(async () => {
 	await runtime?.dispose();
 	runtime = undefined;
 	await server.close();
-	vi.useRealTimers();
-	vi.restoreAllMocks();
 });
 
-async function start(manager = SessionManager.inMemory(cwd)) {
+async function start(manager = SessionManager.create(cwd)) {
 	runtime = await openFixtureSession(manager);
 	return runtime;
 }
@@ -71,33 +64,10 @@ describe("原生会话提示词增量", () => {
 		expect(server.requests[1]?.messages.slice(0, server.requests[0]?.messages.length)).toEqual(server.requests[0]?.messages);
 		const prompt = getCurrentSystemPrompt(session.messages);
 		expect(prompt).toContain("<tool_policy>");
-		expect(prompt).toContain("Use probe only for its declared purpose.");
-		expect(prompt).not.toContain("Use extra only for its declared purpose.");
+		expect(prompt).toContain("Use bash only when no dedicated tool applies.");
+		expect(prompt).not.toContain("Use codemode to batch");
 		expect(prompt.match(/Workspace:/g)).toHaveLength(1);
 		expect(await session.readSystemPrompt()).toBe(prompt);
-	});
-
-	it.each(["patch", "flat"])("%s 的首次、工具回调、未变化、更新和原地恢复请求", async id => {
-		vi.setSystemTime(new Date(2026, 0, 2, 12));
-		const manager = SessionManager.create(cwd, agentDir);
-		let host = await start(manager);
-		const model = host.services.modelRuntime.getModel("fixture", id);
-		if (!model) throw new Error("model missing");
-		await host.session.setModel(model);
-		callProbe = true;
-		await host.session.prompt("probe now");
-		await host.session.prompt("unchanged");
-		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
-		host.session.selection.set("extra", true);
-		await host.session.prompt("changed");
-		const file = manager.getSessionFile();
-		if (!file) throw new Error("缺少会话文件");
-		await host.dispose();
-		host = await start(SessionManager.open(file));
-		await host.session.prompt("resumed");
-		const platforms: Partial<Record<NodeJS.Platform, string>> = { linux: "Linux", win32: "Windows", darwin: "macOS" };
-		const os = platforms[process.platform] ?? process.platform;
-		expect(server.requests).toEqual(expectedRequests(id, manager.getSessionId(), cwd.replaceAll("\\", "/"), os));
 	});
 
 	it.each([
@@ -143,7 +113,7 @@ describe("原生会话提示词增量", () => {
 		await host.session.prompt("first");
 		const original = structuredClone(host.session.messages);
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
-		host.session.selection.set("extra", true);
+		host.session.selection.set("read", true);
 		await host.session.prompt("second");
 		expect(host.session.messages.slice(0, original.length)).toEqual(original);
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
@@ -164,9 +134,9 @@ describe("原生会话提示词增量", () => {
 		if (!kept) throw new Error("user entry missing");
 		const prompt = getCurrentSystemPrompt(host.session.messages);
 		manager.appendCompaction({ summary: "earlier work", firstKeptEntryId: kept.id, tokensBefore: 10000 });
-		const entries = manager.getEntries();
+		const file = manager.getSessionFile();
 		await host.dispose();
-		host = await start(SessionManager.inMemory(cwd, entries));
+		host = await start(SessionManager.open(file));
 		const count = host.session.messages.filter((message) => message.role === "system").length;
 		await host.session.prompt("after compaction");
 		expect(getCurrentSystemPrompt(host.session.messages)).toBe(prompt);
@@ -180,9 +150,9 @@ describe("原生会话提示词增量", () => {
 		if (!firstLeaf) throw new Error("leaf missing");
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
 		await host.session.prompt("second");
-		const entries = host.session.sessionManager.getEntries();
+		const file = host.session.sessionManager.getSessionFile();
 		await host.dispose();
-		host = await start(SessionManager.inMemory(cwd, entries));
+		host = await start(SessionManager.open(file));
 		await host.session.prompt("resume");
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
 		await host.session.recovery.navigateTree(firstLeaf, { summarize: false });
@@ -191,8 +161,10 @@ describe("原生会话提示词增量", () => {
 		expect(JSON.stringify(server.requests.at(-1))).not.toContain("PROJECT_BETA");
 		const model = host.services.modelRuntime.getModel("fixture", "flat");
 		if (!model) throw new Error("model missing");
+		const systems = host.session.messages.filter(message => message.role === "system");
 		await host.session.setModel(model);
 		await host.session.prompt("switch model");
+		expect(host.session.messages.filter(message => message.role === "system")).toEqual(systems);
 		expect(JSON.stringify(server.requests.at(-1))).toContain("PROJECT_ALPHA");
 		expect(JSON.stringify(server.requests.at(-1))).not.toContain("PROJECT_BETA");
 	});

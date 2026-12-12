@@ -1,8 +1,9 @@
 import type { AuthOperationOptions } from "@earendil-works/pi-ai";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lock, lockSync } from "proper-lockfile";
+import { isRecord } from "../../platform/record.ts";
 
 function contention(error: unknown) {
 	const code = error instanceof Error && "code" in error ? error.code : undefined;
@@ -28,7 +29,9 @@ export class LockedEntries<V> {
 
 	private load(): Record<string, V> {
 		const content = readFileSync(this.path, "utf8").replace(/^\uFEFF/, "");
-		return content ? JSON.parse(content) : {};
+		const entries: unknown = content ? JSON.parse(content) : {};
+		if (!isRecord(entries)) throw new Error(`Expected an object in ${basename(this.path)}.`);
+		return entries as Record<string, V>;
 	}
 
 	private async locked<T>(signal: AbortSignal | undefined, run: (check: () => void) => Promise<T>) {
@@ -62,20 +65,15 @@ export class LockedEntries<V> {
 			this.revision = this.fileRevision();
 			return this.snapshot;
 		};
-		try {
-			if (!revision) this.ensureFile();
-			// 模型目录会同时查询多个服务。首个读者更新快照后，其余读者只检查文件版本。
-			let release: () => void;
-			try { release = lockSync(this.path, { stale: 30_000 }); }
-			catch (error) {
-				if (!contention(error)) throw error;
-				return await this.locked(signal, async () => read());
-			}
-			try { return read(); } finally { release(); }
-		} catch (error) {
-			if (signal) throw error;
-			return this.snapshot;
+		if (!revision) this.ensureFile();
+		// 模型目录会同时查询多个服务。首个读者更新快照后，其余读者只检查文件版本。
+		let release: () => void;
+		try { release = lockSync(this.path, { stale: 30_000 }); }
+		catch (error) {
+			if (!contention(error)) throw error;
+			return this.locked(signal, async () => read());
 		}
+		try { return read(); } finally { release(); }
 	}
 
 	private save(data: Record<string, V>) {

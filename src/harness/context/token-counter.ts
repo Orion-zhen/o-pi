@@ -5,7 +5,7 @@ import ipaddr from "ipaddr.js";
 
 const REMOTE_TIMEOUT_MS = 350;
 export const ESTIMATED_IMAGE_TOKENS = 1200;
-export const REMOTE_TOKEN_CACHE_MAX_ENTRIES = 128;
+const REMOTE_TOKEN_CACHE_MAX_ENTRIES = 128;
 const remoteCache = new Map<string, TokenCount>();
 const unavailableRemoteBases = new Set<string>();
 
@@ -24,29 +24,24 @@ const bpeStates: Record<BpeMethod, BpeState> = {
 	o200k_harmony: { counter: undefined, load: undefined },
 };
 
-export type TokenCounterConfidence = "exact" | "high" | "medium" | "low";
-
 export interface TokenCounterScope {
-	provider?: string;
 	modelId?: string;
 	baseUrl?: string;
 }
 
-export interface TokenCount {
+interface TokenCount {
 	tokens: number;
-	confidence: TokenCounterConfidence;
-	method: BpeMethod | "remote_tokenize" | "content_estimate";
-	note: string;
+	confidence: "exact" | "high" | "low";
+	method: BpeMethod | "remote_tokenize";
 }
 
 interface BpeProfile {
 	method: BpeMethod;
-	confidence: TokenCounterConfidence;
-	note: string;
+	confidence: "high" | "low";
 }
 
 /** 优先使用本机或私网计数服务，本地计数与同步入口共用模型规则。 */
-export async function countTextTokens(text: string, scope: TokenCounterScope = {}): Promise<TokenCount> {
+export async function countTextTokens(text: string, scope: TokenCounterScope): Promise<TokenCount> {
 	const profile = resolveBpeProfile(scope);
 	if (text.length === 0) return { ...profile, tokens: 0, confidence: "exact" };
 
@@ -57,30 +52,19 @@ export async function countTextTokens(text: string, scope: TokenCounterScope = {
 }
 
 /** 同步计算模型可见文本，用于工具输出预算，不触发网络请求。 */
-export function countTextTokensSync(text: string, scope: TokenCounterScope = {}): TokenCount {
+export function countTextTokensSync(text: string, scope: TokenCounterScope): TokenCount {
 	const profile = resolveBpeProfile(scope);
 	if (text.length === 0) return { ...profile, tokens: 0, confidence: "exact" };
 	return bpeResult(text, profile, loadBpeCounterSync(profile.method));
 }
 
-export async function countContentTokens(content: string | Array<TextContent | ImageContent>, scope: TokenCounterScope = {}): Promise<TokenCount> {
-	if (typeof content === "string") return countTextTokens(content, scope);
+export async function countContentTokens(content: string | Array<TextContent | ImageContent>, scope: TokenCounterScope): Promise<number> {
+	if (typeof content === "string") return (await countTextTokens(content, scope)).tokens;
 	let total = 0;
-	let confidence: TokenCounterConfidence = "high";
-	const notes = new Set<string>();
 	for (const part of content) {
-		if (part.type === "image") {
-			total += ESTIMATED_IMAGE_TOKENS;
-			confidence = minConfidence(confidence, "low");
-			notes.add("image estimate");
-			continue;
-		}
-		const counted = await countTextTokens(part.text, scope);
-		total += counted.tokens;
-		confidence = minConfidence(confidence, counted.confidence);
-		notes.add(counted.note);
+		total += part.type === "image" ? ESTIMATED_IMAGE_TOKENS : (await countTextTokens(part.text, scope)).tokens;
 	}
-	return { tokens: total, confidence, method: "content_estimate", note: [...notes].join("; ") || "content estimate" };
+	return total;
 }
 
 function bpeResult(text: string, profile: BpeProfile, count: BpeCounter): TokenCount {
@@ -141,16 +125,14 @@ function resolveBpeProfile(scope: TokenCounterScope): BpeProfile {
 	// 库的编码表只列出覆盖项，已知聊天模型未列出时使用库的默认编码。
 	const method = modelEncodings[model] ?? (Object.hasOwn(chatModelParams, model) ? DEFAULT_ENCODING : undefined);
 	if (method === "o200k_base" || method === "cl100k_base" || method === "o200k_harmony") {
-		return { method, confidence: "high", note: "model BPE tokenizer" };
+		return { method, confidence: "high" };
 	}
-	return { method: "o200k_base", confidence: "low", note: "generic BPE estimate" };
+	return { method: "o200k_base", confidence: "low" };
 }
 
 async function countWithLocalTokenizer(text: string, scope: TokenCounterScope): Promise<TokenCount | undefined> {
-	if (!isLocalOrPrivateHttpUrl(scope.baseUrl)) return undefined;
-	const baseUrl = normalizeTokenizerBaseUrl(scope.baseUrl);
-	if (baseUrl === undefined) return undefined;
-	if (unavailableRemoteBases.has(baseUrl)) return undefined;
+	const baseUrl = localTokenizerBaseUrl(scope.baseUrl);
+	if (!baseUrl || unavailableRemoteBases.has(baseUrl)) return undefined;
 	const cacheKey = createHash("sha256").update(baseUrl).update("\0").update(scope.modelId ?? "").update("\0").update(text).digest("hex");
 	const cached = remoteCache.get(cacheKey);
 	if (cached !== undefined) {
@@ -162,12 +144,7 @@ async function countWithLocalTokenizer(text: string, scope: TokenCounterScope): 
 	for (const request of localTokenizerRequests(baseUrl, text, scope.modelId)) {
 		const tokens = await postTokenize(request.url, request.body);
 		if (tokens === undefined) continue;
-		const counted: TokenCount = {
-			tokens,
-			confidence: "high",
-			method: "remote_tokenize",
-			note: `local tokenizer ${request.kind}`,
-		};
+		const counted: TokenCount = { tokens, confidence: "high", method: "remote_tokenize" };
 		setRemoteCache(cacheKey, counted);
 		return counted;
 	}
@@ -184,10 +161,10 @@ function setRemoteCache(key: string, value: TokenCount): void {
 	}
 }
 
-function localTokenizerRequests(baseUrl: string, text: string, modelId: string | undefined): Array<{ kind: string; url: string; body: Record<string, unknown> }> {
+function localTokenizerRequests(baseUrl: string, text: string, modelId: string | undefined): Array<{ url: string; body: Record<string, unknown> }> {
 	return [
-		{ kind: "vLLM", url: `${baseUrl}/tokenize`, body: { model: modelId, prompt: text, add_special_tokens: false } },
-		{ kind: "OpenAI-compatible", url: `${baseUrl}/v1/tokenize`, body: { model: modelId, input: text, prompt: text, content: text } },
+		{ url: `${baseUrl}/tokenize`, body: { model: modelId, prompt: text, add_special_tokens: false } },
+		{ url: `${baseUrl}/v1/tokenize`, body: { model: modelId, input: text, prompt: text, content: text } },
 	];
 }
 
@@ -225,42 +202,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }
 
-function normalizeTokenizerBaseUrl(value: string | undefined): string | undefined {
-	if (!value) return undefined;
-	try {
-		const url = new URL(value);
-		if (url.pathname.endsWith("/v1")) url.pathname = url.pathname.slice(0, -3) || "/";
-		url.pathname = url.pathname.replace(/\/+$/, "");
-		url.search = "";
-		url.hash = "";
-		return url.toString().replace(/\/$/, "");
-	} catch {
-		return undefined;
-	}
-}
-
 /** 只允许本机/私网 tokenizer，避免向公网计费 provider 发送额外请求。 */
-export function isLocalOrPrivateHttpUrl(value: string | undefined): boolean {
-	if (!value) return false;
-	try {
-		const url = new URL(value);
-		if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-		const host = url.hostname.replace(/^\[|\]$/g, "");
-		if (host === "localhost" || host.endsWith(".localhost")) return true;
-		const range = ipaddr.parse(host).range();
-		return range === "loopback" || range === "private" || range === "linkLocal" || range === "uniqueLocal";
-	} catch {
-		return false;
+function localTokenizerBaseUrl(value: string | undefined): string | undefined {
+	if (!value) return;
+	const url = URL.parse(value);
+	if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return;
+	const host = url.hostname.replace(/^\[|\]$/g, "");
+	if (host !== "localhost" && !host.endsWith(".localhost")) {
+		try {
+			const range = ipaddr.parse(host).range();
+			if (range !== "loopback" && range !== "private" && range !== "linkLocal" && range !== "uniqueLocal") return;
+		} catch { return; }
 	}
-}
-
-const confidenceRank: Record<TokenCounterConfidence, number> = {
-	exact: 4,
-	high: 3,
-	medium: 2,
-	low: 1,
-};
-
-function minConfidence(left: TokenCounterConfidence, right: TokenCounterConfidence): TokenCounterConfidence {
-	return confidenceRank[left] <= confidenceRank[right] ? left : right;
+	if (url.pathname.endsWith("/v1")) url.pathname = url.pathname.slice(0, -3);
+	url.pathname = url.pathname.replace(/\/+$/, "");
+	url.search = "";
+	url.hash = "";
+	return url.toString().replace(/\/$/, "");
 }

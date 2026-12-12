@@ -41,7 +41,5 @@ export async function storeSession({
 		stopReason: "stop",
 		timestamp,
 	});
-	const file = manager.getSessionFile();
-	if (!file) throw new Error("历史会话未持久化");
-	return file;
+	return manager.getSessionFile();
 }

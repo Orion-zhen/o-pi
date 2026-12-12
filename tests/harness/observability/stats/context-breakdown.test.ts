@@ -1,111 +1,52 @@
-import type { ToolInfo } from "../../../../src/harness/tools/discovery/directory.ts";
-import type { Message } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
-import { countTextTokens } from "../../../../src/harness/context/token-counter.ts";
-import { buildContextBreakdown } from "../../../../src/harness/observability/stats/context-breakdown.ts";
-import { assistantToolCall, toolResult, userMessage } from "./message-fixtures.ts";
-import { SKILL_CONTEXT_MESSAGE } from "../../../../src/harness/context/skills/types.ts";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, it, onTestFinished } from "vitest";
+import { sessionStats } from "../../../../src/harness/observability/stats/collector.ts";
+import { configureModel } from "../../../gui/helpers/model-fixture.ts";
+import { writeConfigs } from "../../../helpers/configs.ts";
+import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
+import { startModelServer } from "../../../helpers/model-server.ts";
+import { openTestSession } from "../../../helpers/session.ts";
+import { createTestSession } from "../../../helpers/session-manager.ts";
 
-describe("stats context breakdown", () => {
-	it("把 system、tools、project、history、tool output 和 delta 拆成估算项", async () => {
-		const messages: Message[] = [
-			userMessage("older user message"),
-			assistantToolCall("read", { path: "src/a.ts" }, "assistant text"),
-			toolResult("read", "tool output text", false),
-			userMessage("latest user input"),
-		];
+const temp = useTempDir("opi-stats-");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 
-		const projectContext = '<project_context>\n<file path="AGENTS.md">\nProject rules\n</file>\n</project_context>';
-		const stats = await buildContextBreakdown({
-			model: undefined,
-			usage: { tokens: 1000, contextWindow: 4000, percent: 25 },
-			systemPrompt: `<tool_policy>Use tools</tool_policy>\n${projectContext}\n<subagents>\n- scout: inspect\n</subagents>`,
-			activeTools: ["read"],
-			allTools: [toolInfo("read", "Read file contents", { path: { type: "string", description: "File path to read" } })],
-			messages,
-		});
+it("上下文报告区分空会话、手动加载技能、工具对话和压缩后的用量", async () => {
+	setTestHome(temp.path);
+	process.env.PI_OFFLINE = "1";
+	const agentDir = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
+	const skill = path.join(agentDir, "skills", "review");
+	await mkdir(skill, { recursive: true });
+	await writeFile(path.join(skill, "SKILL.md"), "---\ndescription: 审查代码\n---\n先检查项目说明。");
+	await writeFile(path.join(temp.path, "AGENTS.md"), "使用中文回复。");
+	await writeFile(path.join(temp.path, "README.md"), "项目说明里的 <|endoftext|> 是普通文本。");
+	const server = await startModelServer(request => !request.tools?.length || request.messages.some(message => message.role === "tool")
+		? { text: "已读", usage: { prompt_tokens: 15999, completion_tokens: 1, total_tokens: 16000 } }
+		: { tool: "read", args: { path: "README.md" } });
+	onTestFinished(() => server.close());
+	await configureModel(agentDir, server.url, "fixture", { settings: { default_tools: ["read"] } });
+	await writeConfigs(agentDir, { resources: { default_project_trust: "always" }, session: { compaction: { enabled: false, keep_recent_tokens: 1 } } });
+	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
+	const { session, workspace, dispose } = await openTestSession(createTestSession(temp.path));
+	onTestFinished(dispose);
+	const report = async () => (await sessionStats(session, workspace)).context;
+	expect(await report()).toMatchObject({ percent: 0, contextWindow: 128000 });
 
-		expect(stats.confidence).toBe("mixed");
-		expect(stats.totalTokens).toBe(1000);
-		expect(stats.remainingTokens).toBe(3000);
-		expect(stats.items.map((item) => item.id)).toContain("tool_definitions");
-		expect(stats.items.find((item) => item.id === "project_context")?.tokens).toBe((await countTextTokens(projectContext)).tokens);
-		expect(stats.items.map((item) => item.id)).toContain("conversation_history");
-		expect(stats.items.map((item) => item.id)).toContain("tool_outputs");
-		expect(stats.items.map((item) => item.id)).toContain("current_user");
-		expect(stats.items.at(-1)?.id).toBe("unknown_delta");
-	});
+	await session.prompt("/skill:review");
+	const skills = (await report()).items.map(item => item.id);
+	expect(skills).toContain("skills");
+	expect(skills).not.toContain("conversation_history");
 
-	it.each([
-		{ tokens: null, percent: null },
-		{ tokens: 0, percent: 0 },
-	])("区分压缩后的未知占比和已知零占比：$percent", async ({ tokens, percent }) => {
-		const stats = await buildContextBreakdown({
-			model: undefined, usage: tokens === null ? { tokens, percent: null, contextWindow: 4000 } : { tokens, percent: 0, contextWindow: 4000 },
-			systemPrompt: "system", activeTools: [], allTools: [], messages: [],
-		});
-		expect(stats.contextWindow).toBe(4000);
-		if (percent === null) expect(stats).not.toHaveProperty("percent");
-		else expect(stats.percent).toBe(0);
-	});
-
-	it("native tool definitions 使用 active ToolInfo，且不从 system prompt 扣减", async () => {
-		const systemPrompt = "System prompt mentions available tools by short snippet.";
-		const stats = await buildContextBreakdown({
-			model: undefined,
-			usage: undefined,
-			systemPrompt,
-			activeTools: ["read"],
-			allTools: [
-				toolInfo("read", "Read file contents from disk and return structured text chunks", {
-					path: { type: "string", description: "Absolute or relative file path" },
-					offset: { type: "number", description: "Line offset" },
-					limit: { type: "number", description: "Maximum lines to read" },
-				}),
-			],
-			messages: [],
-		});
-
-		const system = stats.items.find((item) => item.id === "system");
-		const tools = stats.items.find((item) => item.id === "tool_definitions");
-
-		expect(system?.tokens).toBe((await countTextTokens(systemPrompt)).tokens);
-		expect(tools?.note).toBe("1 active tools");
-		expect(tools?.tokens).toBeGreaterThan(0);
-		expect(stats.confidence).toBe("estimated");
-		expect(stats.totalTokens).toBe((system?.tokens ?? 0) + (tools?.tokens ?? 0));
-	});
-
-	it("手动加载的技能只计入 skills，不重复计入对话历史", async () => {
-		const stats = await buildContextBreakdown({
-			model: undefined,
-			usage: undefined,
-			systemPrompt: "system",
-			allTools: [],
-			activeTools: [],
-			messages: [{ role: "custom", customType: SKILL_CONTEXT_MESSAGE, display: true, timestamp: 0,
-				content: '<invoked_skill root="skill://demo"/>\n\ndemo body' }, userMessage("first")],
-		});
-		const skill = stats.items.find((item) => item.id === "skills");
-		expect(skill?.tokens).toBeGreaterThan(0);
-		expect(skill?.note).toBe("1 manual disclosures");
-		const history = stats.items.find((item) => item.id === "conversation_history");
-		expect(history).toBeUndefined();
-		expect(stats.items.find((item) => item.id === "current_user")?.tokens).toBeGreaterThan(0);
-	});
-
+	await session.prompt("阅读项目说明");
+	const stats = await report();
+	expect(stats).toMatchObject({ confidence: "mixed", totalTokens: 16000, remainingTokens: 112000, percent: 12.5 });
+	expect(stats.items.map(item => item.id)).toEqual(expect.arrayContaining([
+		"system", "project_context", "tool_definitions", "skills", "conversation_history",
+		"tool_calls", "tool_outputs", "current_user", "unknown_delta",
+	]));
+	await session.recovery.compact();
+	const compacted = await report();
+	expect(compacted.confidence).toBe("estimated");
+	expect(compacted).not.toHaveProperty("percent");
 });
-
-function toolInfo(name: string, description: string, properties: Record<string, unknown>): ToolInfo {
-	return {
-		name,
-		exposure: "direct",
-		description,
-		parameters: {
-			type: "object",
-			properties,
-			required: Object.keys(properties),
-			additionalProperties: false,
-		},
-	};
-}

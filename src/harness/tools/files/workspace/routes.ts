@@ -48,7 +48,7 @@ type Route = { site: FileSite; mount?: FilesystemMount & { key: string } };
 export class FileRoutes {
 	private readonly approved = new WeakMap<object, { path: string; cwd: string; key: string | undefined }>();
 
-	constructor(readonly workspace: FileSite<WorkspaceEndpoint>, readonly personal: FileSite | undefined, private readonly projectId?: string) {}
+	constructor(readonly workspace: FileSite<WorkspaceEndpoint>, readonly personal: FileSite, private readonly projectId?: string) {}
 
 	skillSite(remoteWorkspace: string | undefined, isTrusted: () => boolean): FileSite | undefined {
 		if (remoteWorkspace === undefined) return this.personal;
@@ -79,7 +79,7 @@ export class FileRoutes {
 
 	resolveCall(ctx: FileContext, [tool, input]: FileCall) {
 		// 随包文档始终由宿主只读提供，远程会话也不依赖远端安装目录。
-		if (tool === "read" && input.path.startsWith("opi://docs/") && this.personal) {
+		if (tool === "read" && input.path.startsWith("opi://docs/")) {
 			const mount = { logicalRoot: "opi://docs", nativeRoot: join(installationRoot(), "docs") };
 			return { host: this.personal.host, cwd: this.personal.location.cwd(ctx), pathAccess: { mounts: [mount], managedSchemes: ["opi"] } };
 		}

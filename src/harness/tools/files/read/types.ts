@@ -51,7 +51,6 @@ export type ReadStructureSummary = Static<typeof symbol>;
 export type ReadStructureContext = Static<typeof structure>;
 export type ReadTextSegment = Static<typeof segment>;
 export type ReadSuccess = Static<typeof readTextResultSchema>;
-export type ReadImageSuccess = Static<typeof readImageResultSchema>;
 export type ReadPdfPage = Static<typeof page>;
 export type ReadPdfSuccess = Static<typeof readPdfResultSchema>;
 export type ReadFileSuccess = Static<typeof readResultSchema>;

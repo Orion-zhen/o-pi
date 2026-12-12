@@ -25,7 +25,7 @@ export class LspManagerRuntime {
 		const loaded = await this.loadWorkspace(root);
 		return "error" in loaded ? {
 			enabled: false,
-			config_path: loaded.path,
+			...(loaded.path !== undefined && { config_path: loaded.path }),
 			last_error: loaded.error,
 			servers: [],
 		} : loaded.status();

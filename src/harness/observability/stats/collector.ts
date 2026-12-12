@@ -42,7 +42,7 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 	};
 }
 
-export function collectTools(messages: AgentMessage[], activeCount: number, totalCount: number): ToolStats {
+function collectTools(messages: AgentMessage[], activeCount: number, totalCount: number): ToolStats {
 	const byName = new Map<string, { calls: number; failures: number; outputChars: number }>();
 	let calls = 0;
 	let successes = 0;

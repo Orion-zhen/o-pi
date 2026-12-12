@@ -9,7 +9,6 @@ export interface PromptTemplate {
 	argumentHint?: string;
 	content: string;
 	sourceInfo: SourceInfo;
-	filePath: string;
 }
 
 function parseCommandArgs(argsString: string): string[] {
@@ -136,15 +135,12 @@ export function loadTemplate(
 			...(argumentHint && { argumentHint }),
 			content: body,
 			sourceInfo,
-			filePath,
 		},
 		diagnostics,
 	};
 }
 
 export function expandPromptTemplate(text: string, templates: readonly PromptTemplate[]): string {
-	if (!text.startsWith("/")) return text;
-
 	const match = text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
 	if (!match) return text;
 

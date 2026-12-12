@@ -33,8 +33,8 @@ async function setup(text: string, symbol: DocumentSymbol[], options: Options = 
 	});
 	const manager = await createManager(transport, server);
 	const texts = new Map(Object.entries({ "main.ts": text, ...extra }));
-	const analyze = (signal?: AbortSignal, paths = ["main.ts"]) => manager.codeAnalysis({
-		...(signal === undefined ? {} : { signal }),
+	const analyze = (signal = new AbortController().signal, paths = ["main.ts"]) => manager.codeAnalysis({
+		signal,
 		root: transport.workspace, query: "run", targets: paths.map(path => ({ path, ranges: Array.from((texts.get(path) ?? "").matchAll(/run/g), match => {
 			const startByte = Buffer.byteLength(match.input.slice(0, match.index));
 			return { startByte, endByte: startByte + 3 };
@@ -308,7 +308,7 @@ describe("LSP relation evidence", () => {
 		await closed.promise;
 	});
 
-	it("关系请求结束后才关闭临时文档，并将并发新版查询排在同 URI 队列后", async () => {
+	it("关系请求结束后才关闭临时文档，并将并发新版查询排在同 URI 队列后", async ({ signal }) => {
 		const entered = deferred<void>();
 		const release = deferred<void>();
 		const oldText = "function run() { send(); }";
@@ -324,7 +324,7 @@ describe("LSP relation evidence", () => {
 		} });
 		const first = analyze();
 		await entered.promise;
-		const second = manager.documentAnalysis({ workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, "main.ts"), content: newText });
+		const second = manager.documentAnalysis({ signal, workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, "main.ts"), content: newText });
 		release.resolve();
 		expect((await first)?.results[0]?.file?.analysis.units[0]?.name).toBe("run");
 		expect(await second).toMatchObject([{ name: "run", signature: newText }]);

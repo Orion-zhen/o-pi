@@ -6,7 +6,7 @@ const ENV_VAR_NAME_PREFIX_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
 
 type TemplatePart = { type: "literal"; value: string } | { type: "env"; name: string };
 
-type ConfigValueReference = { type: "command"; config: string } | { type: "template"; parts: TemplatePart[] };
+type ConfigValueReference = { type: "command"; command: string } | { type: "template"; parts: TemplatePart[] };
 
 function appendLiteral(parts: TemplatePart[], value: string): void {
 	if (!value) return;
@@ -72,46 +72,20 @@ function parseConfigValueTemplate(config: string): TemplatePart[] {
 
 function parseConfigValueReference(config: string): ConfigValueReference {
 	if (config.startsWith("!")) {
-		return { type: "command", config };
+		return { type: "command", command: config.slice(1) };
 	}
 
 	return { type: "template", parts: parseConfigValueTemplate(config) };
 }
 
-function resolveEnvConfigValue(name: string, env?: Record<string, string>): string | undefined {
-	return env?.[name] || process.env[name] || undefined;
-}
-
-function getTemplateEnvVarNames(parts: TemplatePart[]): string[] {
-	const names: string[] = [];
-	for (const part of parts) {
-		if (part.type !== "env" || names.includes(part.name)) continue;
-		names.push(part.name);
-	}
-	return names;
-}
-
-function resolveTemplate(parts: TemplatePart[], env?: Record<string, string>): string | undefined {
-	let resolved = "";
-	for (const part of parts) {
-		if (part.type === "literal") {
-			resolved += part.value;
-			continue;
-		}
-		const envValue = resolveEnvConfigValue(part.name, env);
-		if (envValue === undefined) return undefined;
-		resolved += envValue;
-	}
-	return resolved;
-}
-
 export function getConfigValueEnvVarNames(config: string): string[] {
 	const reference = parseConfigValueReference(config);
-	return reference.type === "template" ? getTemplateEnvVarNames(reference.parts) : [];
-}
-
-export function getMissingConfigValueEnvVarNames(config: string, env?: Record<string, string>): string[] {
-	return getConfigValueEnvVarNames(config).filter((name) => resolveEnvConfigValue(name, env) === undefined);
+	if (reference.type === "command") return [];
+	const names = new Set<string>();
+	for (const part of reference.parts) {
+		if (part.type === "env") names.add(part.name);
+	}
+	return [...names];
 }
 
 function executeWithConfiguredShell(command: string): { executed: boolean; value: string | undefined } {
@@ -161,8 +135,7 @@ function executeWithDefaultShell(command: string): string | undefined {
 	}
 }
 
-function executeCommandUncached(commandConfig: string): string | undefined {
-	const command = commandConfig.slice(1);
+function executeCommandUncached(command: string): string | undefined {
 	return process.platform === "win32"
 		? (() => {
 				const configuredResult = executeWithConfiguredShell(command);
@@ -171,36 +144,39 @@ function executeCommandUncached(commandConfig: string): string | undefined {
 		: executeWithDefaultShell(command);
 }
 
-export function resolveConfigValueUncached(config: string, env?: Record<string, string>): string | undefined {
+function resolveConfigValue(config: string, env?: Record<string, string>): string | { command: string } | { missing: string[] } {
 	const reference = parseConfigValueReference(config);
 	if (reference.type === "command") {
-		return executeCommandUncached(reference.config);
+		return executeCommandUncached(reference.command) ?? { command: reference.command };
 	}
-	return resolveTemplate(reference.parts, env);
+
+	let resolved = "";
+	const missing = new Set<string>();
+	for (const part of reference.parts) {
+		if (part.type === "literal") {
+			resolved += part.value;
+			continue;
+		}
+		const value = env?.[part.name] || process.env[part.name];
+		if (value) resolved += value;
+		else missing.add(part.name);
+	}
+	return missing.size ? { missing: [...missing] } : resolved;
+}
+
+export function resolveConfigValueUncached(config: string, env?: Record<string, string>): string | undefined {
+	const result = resolveConfigValue(config, env);
+	return typeof result === "string" ? result : undefined;
 }
 
 export function resolveConfigValueOrThrow(config: string, description: string, env?: Record<string, string>): string {
-	const resolvedValue = resolveConfigValueUncached(config, env);
-	if (resolvedValue !== undefined) {
-		return resolvedValue;
+	const result = resolveConfigValue(config, env);
+	if (typeof result === "string") return result;
+	if ("command" in result) {
+		throw new Error(`Failed to resolve ${description} from shell command: ${result.command}`);
 	}
-
-	const reference = parseConfigValueReference(config);
-	if (reference.type === "command") {
-		throw new Error(`Failed to resolve ${description} from shell command: ${reference.config.slice(1)}`);
-	}
-
-	if (reference.type === "template") {
-		const missingEnvVars = getMissingConfigValueEnvVarNames(config, env);
-		if (missingEnvVars.length === 1) {
-			throw new Error(`Failed to resolve ${description} from environment variable: ${missingEnvVars[0]}`);
-		}
-		if (missingEnvVars.length > 1) {
-			throw new Error(`Failed to resolve ${description} from environment variables: ${missingEnvVars.join(", ")}`);
-		}
-	}
-
-	throw new Error(`Failed to resolve ${description}`);
+	const { missing } = result;
+	throw new Error(`Failed to resolve ${description} from environment variable${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}`);
 }
 
 export function resolveHeadersOrThrow(

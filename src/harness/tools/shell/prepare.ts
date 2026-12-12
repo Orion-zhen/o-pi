@@ -25,7 +25,7 @@ interface PreparedShell {
 export interface ShellWorkspace extends Pick<WorkspaceSite, "platform" | "paths" | "cwd"> {
 	skills: ShellSkillSite;
 	prepare(call: { shell: ShellName; command: string; source: string; cwd: string; timeout: number; config: ShellToolsConfig;
-		session: Omit<ShellSessionMetadata, "sessionFile">; hostSessionFile: string | undefined; signal: AbortSignal | undefined }): Promise<PreparedShell>;
+		session: Omit<ShellSessionMetadata, "sessionFile">; hostSessionFile: string; signal: AbortSignal | undefined }): Promise<PreparedShell>;
 }
 
 function powerShellCommand(source: string): string {

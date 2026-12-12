@@ -11,7 +11,7 @@ import type { ChildEvent, ChildTask } from "../../../../src/harness/tools/subage
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bindSubagent } from "../../../../src/harness/tools/subagent/register.ts";
 import { localAgentWorkspace } from "../../../../src/harness/tools/subagent/workspace.ts";
-import type { ObserveSubagent, SubagentProgressCallback, SubagentTask } from "../../../../src/harness/tools/subagent/types.ts";
+import type { SubagentProgressCallback, SubagentTask } from "../../../../src/harness/tools/subagent/types.ts";
 import { captureTools } from "../../../helpers/tools.ts";
 import { useTempDir, useTestConfigs } from "../../../helpers/lifecycle.ts";
 
@@ -34,17 +34,18 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-function session(observeRun?: ObserveSubagent) {
+function session() {
+	const observed: ChildEvent[] = [];
 	const appendUsage = vi.fn();
 	const state = { tools: ["find", "subagent"], thinking: "low" as import("@earendil-works/pi-agent-core").ThinkingLevel };
 	const ctx = { cwd: project.path, model: { id: "parent", provider: "test" }, sessionManager: { getBranch: () => [] }, isProjectTrusted: () => false };
-	const { registered, add } = captureTools();
-	const { close } = bindSubagent(add, { onApproval() {},
+	const { registered, register } = captureTools();
+	const { close } = bindSubagent(register, { onApproval() {},
 		appendUsage, getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "ls" }, { name: "subagent" }],
-		getActiveTools: () => state.tools, getThinkingLevel: () => state.thinking }, localAgentWorkspace, undefined, observeRun);
+		getActiveTools: () => state.tools, getThinkingLevel: () => state.thinking }, localAgentWorkspace, () => ({ event: event => observed.push(event), close() {} }));
 	const tool = registered.find(t => t.name === "subagent");
 	if (!tool) throw new Error("Missing subagent tool");
-	return { state, ctx, appendUsage,
+	return { state, ctx, appendUsage, observed,
 		shutdown: close,
 		run: (request: SubagentTask, signal?: AbortSignal, update?: SubagentProgressCallback) => tool.execute(request.task, request, signal, update, ctx) };
 }
@@ -120,8 +121,7 @@ it("按预设委派时保留任务原文，侧栏收到原始事件，工具返�
 		{ type: "tool_execution_start", toolName: "read", toolCallId: "r", args: { path: "a.ts" } },
 		{ type: "tool_execution_end", toolName: "read", toolCallId: "r", result: { content: [{ type: "text", text: "file" }] }, isError: false },
 		start(), end("检查完成", { thinkingLevel: "medium", usage: billed })];
-	const observed: ChildEvent[] = [];
-	const s = session(() => ({ event: e => observed.push(e), close() {} }));
+	const s = session();
 	onSpawn(child => { child.send(...events); child.close(); });
 	const progress = vi.fn<SubagentProgressCallback>();
 	await mkdir(path.join(project.path, "src"));
@@ -136,7 +136,7 @@ it("按预设委派时保留任务原文，侧栏收到原始事件，工具返�
 	expect(path.dirname(requested.sessionFile)).toBe(path.join(getAgentDir(), "subagent-runs", workspaceKey));
 	expect(requested).toMatchObject({ profile: agentFile, tools: ["read"], model: "configured", thinkingLevel: "high", task });
 	expect(args).not.toContain(task);
-	expect(observed).toEqual(events);
+	expect(s.observed).toEqual(events);
 	const snapshots = progress.mock.calls.map(([p]) => p.details);
 	expect(snapshots[0]?.status).toBe("pending");
 	expect(snapshots).toContainEqual(expect.objectContaining({ status: "running", currentTool: "read", sessionFile: requested.sessionFile }));
@@ -163,11 +163,14 @@ it.each(["tools:", 'tools: ""', "tools: unregistered"])('预设没有可用工�
 	expect(tasks.get("总结")?.tools).toEqual([]);
 });
 
-it("未知预设和越界任务目录不启动子进程", async () => {
+it("未知预设和越界目录不启动子进程，后续任务仍可使用并发名额", async () => {
+	await writeFile(configFile("subagent"), '{"max_concurrency":1}');
 	const s = session();
 	await expect(s.run({ profile: "missing", task: "inspect" })).rejects.toThrow('Unknown profile "missing"');
 	await expect(s.run({ cwd: "..", task: "inspect" })).rejects.toThrow("cwd escapes workspace");
 	expect(spawn).not.toHaveBeenCalled();
+	onSpawn(child => { child.send(start(), end("done")); child.close(); });
+	await expect(s.run({ task: "review" })).resolves.toMatchObject({ content: [{ text: "done" }] });
 });
 
 it("最后一轮没有正文时，不把上一轮工具调用前的说明交付给用户", async () => {
@@ -213,12 +216,16 @@ it("取消正在输出的任务时保留最新正文和 token 数", async () => 
 	expect(result).toMatchObject({ isError: true, details: { error: "subagent aborted", output: "部分正文", usage: { input: 10, output: 2 } } });
 });
 
-it("排队调用可单独取消；关闭会话停止剩余任务，不影响其他会话", async () => {
+it("排队调用可单独取消，关闭会话隔离迟到计费且不影响其他会话", async () => {
 	await writeFile(configFile("subagent"), '{"max_concurrency":1}');
 	const started = Promise.withResolvers<void>();
 	onSpawn((child, { task }) => {
-		if (task === "running") started.resolve();
-		else { child.send(start(), end("done")); child.close(); }
+		if (task !== "running") { child.send(start(), end("done")); child.close(); return; }
+		child.kill.mockImplementation(() => {
+			queueMicrotask(() => { child.send(start(), end("late", { usage: usage(5, 1) })); child.close(1); });
+			return true;
+		});
+		started.resolve();
 	});
 	const s = session(), other = session();
 	const running = s.run({ task: "running" });
@@ -232,9 +239,9 @@ it("排队调用可单独取消；关闭会话停止剩余任务，不影响其�
 	await s.shutdown();
 	await shutdown;
 	await expect(running).resolves.toMatchObject({ isError: true, details: { error: "subagent aborted" } });
+	expect(s.appendUsage).not.toHaveBeenCalled();
 	await expect(other.run({ task: "next" })).resolves.toMatchObject({ content: [{ text: "done" }] });
-	await expect(s.run({ task: "replaced" })).resolves.toMatchObject({ content: [{ text: "done" }] });
-	expect([...tasks.keys()]).toEqual(["running", "independent", "next", "replaced"]);
+	expect([...tasks.keys()]).toEqual(["running", "independent", "next"]);
 });
 
 it("配置的超时终止阻塞的子进程", async () => {

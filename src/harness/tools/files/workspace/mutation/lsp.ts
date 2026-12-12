@@ -13,13 +13,13 @@ export function bindFileLsp(invocation: FileToolsInvocation, lsp: LspFileOperati
 	const bridge = invocation.nativeBridge;
 	const root = bridge.rootIdentity;
 	const prepareCodeAnalysis: PrepareCodeAnalysis = async (input) => {
-		if (input.signal?.aborted === true) return;
+		if (input.signal.aborted) return;
 		const paths = input.paths.filter(isWorkspaceLogicalPath);
 		if (paths.length === 0) return;
 		await lsp.prepareCodeAnalysis({ ...input, root: root.nativePath, paths });
 	};
 	const analyzeCode: AnalyzeCode = async (input) => {
-		if (input.signal?.aborted === true || input.targets.some((target) => !isWorkspaceLogicalPath(target.path))) return undefined;
+		if (input.signal.aborted || input.targets.some((target) => !isWorkspaceLogicalPath(target.path))) return undefined;
 		return lsp.codeAnalysis({
 			...input,
 			root: root.nativePath,

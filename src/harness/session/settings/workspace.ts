@@ -6,10 +6,10 @@ import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { defaultShell, expandShell, savedToolEntries } from "../../tools/defaults/settings.ts";
 import { isToolModifier, resolveToolDefaults } from "../../tools/defaults/selection.ts";
 import { CONFIG_DEFINITIONS as definitions, parseConfigOverlay, readDefaultJsoncConfigSync, userAgentConfigPath, type ConfigDefinition } from "../../workspace/config/loader.ts";
-import { writeConfigFileSync } from "../../workspace/config/file.ts";
+import { withConfigFileLock, writeConfigFileSync } from "../../workspace/config/file.ts";
 import { mergeConfigValues } from "../../workspace/config/values.ts";
 import type { ProjectTrust } from "../../workspace/trust/project.ts";
-import { editUserConfig, locked, readText, type ConfigEdit } from "./file.ts";
+import { editUserConfig, readText, type ConfigEdit } from "./file.ts";
 import type { ModelPreferences, Notices, ResourcePreferences, SessionPreferences, ToolPreferences } from "./types.ts";
 
 class Preferences<T extends object> {
@@ -111,7 +111,7 @@ export class WorkspaceSettings {
 	}
 	getOrCreateDeviceId() {
 		const file = join(getAgentDir(), "state", "device-id");
-		return locked(file, () => {
+		return withConfigFileLock(file, 0o700, () => {
 			const existing = readText(file);
 			if (existing) return existing.trim();
 			const id = randomUUID();

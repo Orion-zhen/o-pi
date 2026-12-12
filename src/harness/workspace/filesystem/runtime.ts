@@ -26,7 +26,7 @@ export interface OpenWorkspaceOptions {
 	readonly policy: FilesystemPolicy;
 	readonly pathAccess?: FilesystemPathAccess;
 	readonly context?: FsOperationContext;
-	readonly onCommitted?: (receipt: MutationReceipt) => void;
+	readonly onCommitted: (receipt: MutationReceipt) => void;
 }
 
 export interface WorkspaceFileSystemLease {
@@ -80,7 +80,7 @@ export class FileSystemRuntime {
 					discovery: new WorkspaceDiscoveryService({ native: this.native, namespace, visibility, context }, metadata),
 					mutations: new WorkspaceMutationService({
 						native: this.native, namespace, queue: this.mutationQueue, context,
-						...(options.onCommitted === undefined ? {} : { onCommitted: options.onCommitted }),
+						onCommitted: options.onCommitted,
 					}),
 				},
 				context,

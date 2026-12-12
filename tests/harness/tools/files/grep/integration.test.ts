@@ -361,6 +361,6 @@ describe("grep integration", () => {
 		expect(result.truncated_by).toEqual([]);
 		expect(result.regions.every((region) => !("content" in region) && !("detail" in region))).toBe(true);
 		expect(result.regions.flatMap((region) => region.display_lines ?? []).every((line) => [...line.text].length <= 240)).toBe(true);
-		expect(countTextTokensSync(formatCompactGrepResult(result)).tokens).toBeGreaterThan(260);
+		expect(countTextTokensSync(formatCompactGrepResult(result), {}).tokens).toBeGreaterThan(260);
 	});
 });

@@ -23,15 +23,14 @@ function generateId(byId: { has(id: string): boolean }): string {
 }
 
 export class SessionManager {
-	private sessionId = "";
-	private sessionFile: string | undefined;
+	private header: SessionHeader;
+	private sessionFile: string;
 	private sessionDir: string;
 	private cwd: string;
-	private persist: boolean;
 	private needsSeparator = false;
 	private flushed = false;
 	private existingEmpty = false;
-	private fileEntries: FileEntry[] = [];
+	private fileEntries: FileEntry[];
 	private byId: Map<string, SessionEntry> = new Map();
 	private labelsById = new Map<string, LabelEntry>();
 	private leafId: string | null = null;
@@ -39,73 +38,45 @@ export class SessionManager {
 	private constructor(
 		cwd: string,
 		customSessionDir: string | undefined,
-		persist: boolean,
+		file?: string,
+		initial?: ReturnType<typeof loadSessionFile>,
 	) {
 		this.cwd = resolvePath(cwd);
-		this.sessionDir = persist ? (customSessionDir ? normalizePath(customSessionDir) : getDefaultSessionDirPath(this.cwd)) : "";
-		this.persist = persist;
+		this.sessionDir = customSessionDir ? normalizePath(customSessionDir) : getDefaultSessionDirPath(this.cwd);
+		this.header = initial?.header ?? this.newHeader();
+		this.sessionFile = file ?? this.newFilePath();
+		this.fileEntries = initial?.entries ?? [this.header];
+		this.buildIndex();
 	}
 
-	private attachFile(path: string, { entries, needsSeparator }: ReturnType<typeof loadSessionFile>): void {
-		if (entries.length) {
-			this.loadEntries(entries);
-			this.flushed = true;
-			this.needsSeparator = needsSeparator;
-			this.existingEmpty = false;
-		} else {
-			const info = statSync(path, { throwIfNoEntry: false });
-			if (info?.size) throw new Error(`Session file is not a valid pi session: ${path}`);
-			this.newSession();
-			this.existingEmpty = info !== undefined;
-		}
-		this.sessionFile = path;
-	}
-
-	newSession(options?: { parentSession: string }): void {
-		this.startSession([], null, options?.parentSession);
-	}
-
-	private startSession(entries: SessionEntry[], source: SessionHeader | null, parentSession?: string) {
-		this.sessionId = uuidv7();
-		const timestamp = new Date().toISOString();
-		const header: SessionHeader = {
-			...source,
-			type: "session",
-			version: CURRENT_SESSION_VERSION,
-			id: this.sessionId,
-			timestamp,
-			cwd: this.cwd,
+	private newHeader(source?: SessionHeader, parentSession?: string): SessionHeader {
+		return {
+			...source, type: "session", version: CURRENT_SESSION_VERSION, id: uuidv7(), timestamp: new Date().toISOString(), cwd: this.cwd,
 			...(parentSession !== undefined && { parentSession }),
 		};
-		this.fileEntries = [header, ...entries];
+	}
+
+	private newFilePath(): string {
+		const { timestamp, id } = this.header;
+		return join(this.sessionDir, `${timestamp.replace(/[:.]/g, "-")}_${id}.jsonl`);
+	}
+
+	newSession(options: { parentSession: string }): void {
+		this.startSession([], undefined, options.parentSession);
+	}
+
+	private startSession(entries: SessionEntry[], source?: SessionHeader, parentSession?: string) {
+		this.header = this.newHeader(source, parentSession);
+		this.sessionFile = this.newFilePath();
+		this.fileEntries = [this.header, ...entries];
 		this.buildIndex();
 		this.needsSeparator = false;
 		this.flushed = false;
 		this.existingEmpty = false;
-
-		if (this.persist) {
-			const fileTimestamp = timestamp.replace(/[:.]/g, "-");
-			this.sessionFile = join(this.getSessionDir(), `${fileTimestamp}_${this.sessionId}.jsonl`);
-		}
-	}
-
-	private loadEntries(entries: FileEntry[]): void {
-		const header = entries.find((e) => e.type === "session");
-
-		if (header) {
-			this.fileEntries = entries;
-			this.sessionId = header.id;
-
-			migrateSessionEntries(this.fileEntries);
-		} else {
-			this.newSession();
-			this.fileEntries = this.fileEntries.concat(entries);
-		}
-
-		this.buildIndex();
 	}
 
 	private buildIndex(): void {
+		migrateSessionEntries(this.fileEntries, this.header);
 		this.byId.clear();
 		this.labelsById.clear();
 		this.leafId = null;
@@ -115,7 +86,8 @@ export class SessionManager {
 		}
 	}
 
-	private writeInitialFile(file: string): void {
+	private writeInitialFile(): void {
+		const file = this.sessionFile;
 		mkdirSync(dirname(file), { recursive: true });
 		const fd = openSync(file, this.existingEmpty ? "r+" : "wx", 0o600);
 		try {
@@ -141,14 +113,14 @@ export class SessionManager {
 	}
 
 	getSessionId(): string {
-		return this.sessionId;
+		return this.header.id;
 	}
 
 	get persistedFile(): string | undefined {
 		return this.flushed || this.existingEmpty ? this.sessionFile : undefined;
 	}
 
-	getSessionFile(): string | undefined {
+	getSessionFile(): string {
 		return this.sessionFile;
 	}
 
@@ -159,11 +131,9 @@ export class SessionManager {
 	}
 
 	private persistEntry(entry: SessionEntry): void {
-		if (!this.sessionFile) return;
-
 		if (!this.flushed) {
 			if (!this.existingEmpty && !this.hasConversation()) return;
-			this.writeInitialFile(this.sessionFile);
+			this.writeInitialFile();
 			this.flushed = true;
 		} else {
 			appendFileSync(this.sessionFile, `${this.needsSeparator ? "\n" : ""}${JSON.stringify(entry)}\n`);
@@ -211,14 +181,11 @@ export class SessionManager {
 		return this.append({ type: "usage", ...this.entryBase(), kind, provider, model, usage, ...(note && { note }) });
 	}
 
-	appendCompaction(result: Pick<CompactionEntry, "summary" | "tokensBefore" | "details" | "usage"> & {
-		firstKeptEntryId: string | null;
-	}): CompactionEntry {
+	appendCompaction(result: Pick<CompactionEntry, "summary" | "firstKeptEntryId" | "tokensBefore" | "details" | "usage">): CompactionEntry {
 		const base = this.entryBase();
 		const systemMessage = getCurrentSystemMessage(this.buildSessionProjection().messages);
 		return this.append({
 			type: "compaction", ...base, ...result, fromHook: false,
-			firstKeptEntryId: result.firstKeptEntryId ?? base.id,
 			...(systemMessage && { systemMessage: { ...systemMessage, timestamp: Date.parse(base.timestamp) } }),
 		});
 	}
@@ -245,27 +212,8 @@ export class SessionManager {
 			...(details !== undefined && { details }) });
 	}
 
-	appendContextEdit(targetId: string, replacement: ContextEditEntry["replacement"]): ContextEditEntry {
-		const target = this.byId.get(targetId);
-		if (!target) throw new Error(`Entry ${targetId} not found`);
-		if (!this.getBranch().some((entry) => entry.id === targetId)) {
-			throw new Error(`Entry ${targetId} is not on the active branch`);
-		}
-		const editable =
-			target.type === "custom_message" ||
-			(target.type === "message" &&
-				(target.message.role === "user" ||
-					target.message.role === "assistant" ||
-					target.message.role === "toolResult"));
-		if (!editable) throw new Error(`Entry ${targetId} does not contribute editable model content`);
-		const targetRole = target.type === "message" ? target.message.role : "custom";
-		const normalizedReplacement =
-			replacement !== null &&
-			(targetRole === "assistant" || targetRole === "toolResult") &&
-			typeof replacement.content === "string"
-				? { content: [{ type: "text" as const, text: replacement.content }] }
-				: replacement;
-		return this.append({ type: "context_edit", ...this.entryBase(), targetId, replacement: normalizedReplacement });
+	omitFromContext(targetId: string): ContextEditEntry {
+		return this.append({ type: "context_edit", ...this.entryBase(), targetId, replacement: null });
 	}
 
 	getLeafId(): string | null {
@@ -284,7 +232,7 @@ export class SessionManager {
 		return this.labelsById.get(id)?.label;
 	}
 
-	appendLabelChange(targetId: string, label: string | undefined): LabelEntry {
+	appendLabelChange(targetId: string, label: string): LabelEntry {
 		if (!this.byId.has(targetId)) throw new Error(`Entry ${targetId} not found`);
 		return this.append({ type: "label", ...this.entryBase(), targetId, label });
 	}
@@ -309,8 +257,8 @@ export class SessionManager {
 		return buildSessionProjection(this.getBranch());
 	}
 
-	getHeader(): SessionHeader | null {
-		return this.fileEntries.find(e => e.type === "session") ?? null;
+	getHeader(): SessionHeader {
+		return this.header;
 	}
 
 	getEntryCount(): number {
@@ -369,32 +317,29 @@ export class SessionManager {
 			parentId = id;
 		}
 		this.startSession(entries, this.getHeader(), this.sessionFile);
-		if (this.sessionFile && this.hasConversation()) {
-			this.writeInitialFile(this.sessionFile);
+		if (this.hasConversation()) {
+			this.writeInitialFile();
 			this.flushed = true;
 		}
 	}
 
 	static create(cwd: string, sessionDir?: string): SessionManager {
-		const manager = new SessionManager(cwd, sessionDir, true);
-		manager.newSession();
-		return manager;
+		return new SessionManager(cwd, sessionDir);
 	}
 
 	static open(path: string, sessionDir?: string, cwdOverride?: string): SessionManager {
 		const resolvedPath = resolvePath(path);
 		const loaded = loadSessionFile(resolvedPath);
-		const header = loaded.entries[0];
-		const cwd = cwdOverride ?? (header?.type === "session" ? getSessionHeaderCwd(header) : undefined) ?? process.cwd();
-		const manager = new SessionManager(cwd, sessionDir, true);
-		manager.attachFile(resolvedPath, loaded);
-		return manager;
-	}
-
-	static inMemory(cwd: string = process.cwd(), entries?: FileEntry[]): SessionManager {
-		const manager = new SessionManager(cwd, undefined, false);
-		if (entries?.length) manager.loadEntries(entries);
-		else manager.newSession();
+		const cwd = cwdOverride ?? (loaded && getSessionHeaderCwd(loaded.header)) ?? process.cwd();
+		const manager = new SessionManager(cwd, sessionDir, resolvedPath, loaded);
+		if (loaded) {
+			manager.flushed = true;
+			manager.needsSeparator = loaded.needsSeparator;
+		} else {
+			const info = statSync(resolvedPath, { throwIfNoEntry: false });
+			if (info?.size) throw new Error(`Session file is not a valid pi session: ${resolvedPath}`);
+			manager.existingEmpty = info !== undefined;
+		}
 		return manager;
 	}
 
@@ -405,9 +350,9 @@ export class SessionManager {
 	): SessionManager {
 		const resolvedSourcePath = resolvePath(sourcePath);
 		const resolvedTargetCwd = resolvePath(targetCwd);
-		const { entries } = loadSessionFile(resolvedSourcePath);
-		const header = entries[0];
-		if (header?.type !== "session") throw new Error(`Cannot fork: source session file is empty or invalid: ${resolvedSourcePath}`);
+		const loaded = loadSessionFile(resolvedSourcePath);
+		if (!loaded) throw new Error(`Cannot fork: source session file is empty or invalid: ${resolvedSourcePath}`);
+		const { header, entries } = loaded;
 		const manager = SessionManager.create(resolvedTargetCwd, sessionDir);
 		manager.copyEntries({ ...header, parentSession: resolvedSourcePath, timestamp: new Date().toISOString() }, entries.slice(1));
 		return manager;
@@ -415,10 +360,11 @@ export class SessionManager {
 
 	/** 导入和跨工作区复制都创建新文件，保留来源条目身份。 */
 	copyEntries(header: SessionHeader, entries: FileEntry[]): void {
-		const file = this.sessionFile;
-		if (!file || this.flushed) throw new Error("复制目标必须是新会话。");
-		this.loadEntries([{ ...header, id: this.sessionId, cwd: this.cwd }, ...entries]);
-		this.writeInitialFile(file);
+		if (this.flushed) throw new Error("复制目标必须是新会话。");
+		this.header = { ...header, id: this.header.id, cwd: this.cwd };
+		this.fileEntries = [this.header, ...entries];
+		this.buildIndex();
+		this.writeInitialFile();
 		this.flushed = true;
 	}
 }

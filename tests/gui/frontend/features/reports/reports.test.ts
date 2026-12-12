@@ -45,7 +45,7 @@ describe("报告数据呈现", () => {
 	});
 
 	it("缺失的上下文用量不伪装为零占用", () => {
-		const doc = documentOf(createElement(StatsReport, { value: { ...statsReport, context: { confidence: "estimated", items: [], notes: [] } } }));
+		const doc = documentOf(createElement(StatsReport, { value: { ...statsReport, context: { confidence: "estimated", items: [] } } }));
 		expect(doc.querySelector('[aria-label="上下文占用"]')).toBeNull();
 	});
 

@@ -4,7 +4,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { SessionStartEvent, ToolCallEvent, ToolResultEvent } from "../events.ts";
 import { createApprovalGate } from "../../tools/approval/session.ts";
 import { createFileTools } from "../../tools/files/register.ts";
-import type { AddWorkspaceTool } from "../../tools/register.ts";
+import { workspaceRegistrar } from "../../tools/register.ts";
 import { bindShellTools } from "../../tools/shell/register.ts";
 import { bindSkillTool } from "../../tools/skill.ts";
 import { createWebTools } from "../../tools/web/register.ts";
@@ -32,22 +32,22 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 			ui: host.ui, hasUI: !child && !!host.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
 	}
 	const catalog = new Map<string, BoundTool>();
-	const add: AddWorkspaceTool = definition => {
+	const register = workspaceRegistrar(definition => {
 		const executor: BoundTool["executor"] = { ...definition,
 			execute: (id, args, signal, update) => definition.execute(id, args, signal, update, context(signal)) };
 		catalog.set(definition.name, { definition, executor });
-	};
+	}, telemetry);
 	const appendEntry = (type: string, data: unknown) => session.appendEntry(type, data);
 	const port = { onApproval: event => session.bindings.approval(event), appendEntry, appendUsage: ({ kind, provider, model, usage, note }) => {
 		const entry = sessionManager.appendUsage(kind, provider, model, usage, note);
 		session.emit({ type: "entry_appended", entry });
 	} } satisfies Parameters<typeof createApprovalGate>[0];
 	const gate = createApprovalGate(port, target, host);
-	bindShellTools(add, target.shell, telemetry);
-	const files = createFileTools(add, appendEntry, target.files, telemetry);
-	bindSkillTool(add, appendEntry, telemetry, () => session.skills);
-	const closeWeb = createWebTools(add, telemetry);
-	const subagent = child ? undefined : bindSubagent(add, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, telemetry, host.observeSubagent, host.approval);
+	bindShellTools(register, target.shell);
+	const files = createFileTools(register, appendEntry, target.files);
+	bindSkillTool(register, appendEntry, () => session.skills);
+	const closeWeb = createWebTools(register);
+	const subagent = child ? undefined : bindSubagent(register, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, host.observeSubagent, host.approval);
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
 		catalog, commands, context, assignedTools: child ? host.tools : undefined, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),
@@ -83,7 +83,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 		},
 		async close(reason: "reload" | "quit") {
 			try { await files.close({ type: "session_shutdown", reason }, context()); }
-			finally { await Promise.all([subagent?.close(), closeWeb(), telemetry.onSessionShutdown(), workspace.closeTools?.(reason)]); }
+			finally { await Promise.all([subagent?.close(), closeWeb(), telemetry.onSessionShutdown(), workspace.closeTools(reason)]); }
 		},
 	};
 }

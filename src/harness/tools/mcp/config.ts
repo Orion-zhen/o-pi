@@ -1,15 +1,13 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { lockMcpFile } from "./client/credential-file.ts";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMcpServerOverride, mcpNamespace } from "@earendil-works/pi-mcp";
-import type { McpServerEntry, LoadedMcpConfig, McpExposure } from "./types.ts";
+import type { McpServerEntry, LoadedMcpConfig } from "./types.ts";
 import { isRecord } from "../../platform/record.ts";
 import { validateMcpServerConfig } from "./validate.ts";
 
 const OVERRIDE_KEYS = ["enabled", "exposure", "toolExposure"];
 interface McpConfigState {
 	servers: Map<string, McpServerEntry>;
-	autoEnableCodemode?: boolean;
 	errors: string[];
 }
 
@@ -27,8 +25,9 @@ function readConfigFile(path: string, scope: "global" | "project", state: McpCon
 		errors.push(`${path}: expected an object with an "mcpServers" object`);
 		return;
 	}
-	if (typeof parsed.autoEnableCodemode === "boolean") state.autoEnableCodemode = parsed.autoEnableCodemode;
-	else if (parsed.autoEnableCodemode !== undefined) errors.push(`${path}: autoEnableCodemode must be a boolean`);
+	if (parsed.autoEnableCodemode !== undefined && typeof parsed.autoEnableCodemode !== "boolean") {
+		errors.push(`${path}: autoEnableCodemode must be a boolean`);
+	}
 	for (const [name, value] of Object.entries(parsed.mcpServers ?? {})) {
 		if (scope === "project" && isRecord(value) && isMcpServerOverride(value)) {
 			const base = servers.get(name);
@@ -40,7 +39,7 @@ function readConfigFile(path: string, scope: "global" | "project", state: McpCon
 			} else {
 				const config = validateMcpServerConfig(name, { ...base.config, ...value });
 				if (typeof config === "string") errors.push(`${path}: ${config}`);
-				else servers.set(name, { ...base, config, override: path });
+				else servers.set(name, { ...base, config });
 			}
 			continue;
 		}
@@ -59,34 +58,13 @@ function readConfigFile(path: string, scope: "global" | "project", state: McpCon
 			errors.push(`${path}: server "${name}": auth is only allowed in the global mcp.json`);
 			continue;
 		}
-		servers.set(name, { name, config, source: path, scope });
+		servers.set(name, { name, config, scope });
 	}
 }
 
 export function loadMcpConfig(options: { agentDir?: string; cwd: string; projectTrusted: boolean }): LoadedMcpConfig {
 	const state: McpConfigState = { servers: new Map(), errors: [] };
 	if (options.agentDir) readConfigFile(join(options.agentDir, "mcp.json"), "global", state);
-	const projectConfig = options.projectTrusted ? join(options.cwd, ".pi", "mcp.json") : undefined;
-	if (projectConfig) readConfigFile(projectConfig, "project", state);
-	return {
-		servers: [...state.servers.values()],
-		...(state.autoEnableCodemode === undefined ? {} : { autoEnableCodemode: state.autoEnableCodemode }),
-		errors: state.errors,
-		...(projectConfig ? { projectConfig } : {}),
-	};
-}
-
-/** 远端会话只能编辑宿主上的完整服务定义。 */
-export function updateMcpServerConfig(path: string, name: string, patch: { enabled?: boolean; exposure?: McpExposure }) {
-	const release = lockMcpFile(path);
-	try {
-		const document: unknown = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/u, ""));
-		const server = isRecord(document) && isRecord(document.mcpServers) && document.mcpServers[name];
-		if (!isRecord(server)) throw new Error(`${path} does not define MCP server "${name}"`);
-		if (patch.enabled === true) delete server.enabled;
-		else if (patch.enabled === false) server.enabled = false;
-		if (patch.exposure === "codemode") delete server.exposure;
-		else if (patch.exposure !== undefined) server.exposure = patch.exposure;
-		writeFileSync(path, JSON.stringify(document, null, 2) + "\n");
-	} finally { release(); }
+	if (options.projectTrusted) readConfigFile(join(options.cwd, ".pi", "mcp.json"), "project", state);
+	return { servers: [...state.servers.values()], errors: state.errors };
 }

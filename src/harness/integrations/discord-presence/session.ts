@@ -43,7 +43,7 @@ type PresenceContext = CommandNotifications & {
 	isIdle(): boolean;
 	sessionManager: { getSessionName(): string | undefined };
 };
-export function presenceCommand(getService: () => DiscordPresenceService | undefined, site: WorkspaceSite) {
+export function presenceCommand(current: DiscordPresenceService, site: WorkspaceSite) {
 	return {
 		name: COMMAND_NAME,
 		description: COMMAND_DESCRIPTION,
@@ -51,7 +51,7 @@ export function presenceCommand(getService: () => DiscordPresenceService | undef
 			const prefix = argumentPrefix.trim().toLowerCase();
 			const completions = [
 				...COMMAND_COMPLETIONS,
-				...(getService()?.profileNames() ?? []).map((profile) => `profile ${profile}`),
+				...current.profileNames().map((profile) => `profile ${profile}`),
 			];
 			const matches = completions
 				.filter((value) => value.startsWith(prefix))
@@ -59,8 +59,7 @@ export function presenceCommand(getService: () => DiscordPresenceService | undef
 			return matches.length === 0 ? null : matches;
 		},
 		async handler(args: string, ctx: PresenceContext) {
-			const current = getService();
-			if (!ctx.hasUI || !current) {
+			if (!ctx.hasUI) {
 				ctx.ui.notify("/presence requires an interactive UI", "error");
 				return;
 			}

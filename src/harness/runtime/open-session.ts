@@ -25,7 +25,6 @@ import type { HarnessWorkspace } from "../session/workspace.ts";
 import { localSession } from "./workspace-bindings/local.ts";
 import { createRemoteSession } from "./workspace-bindings/remote/session.ts";
 import type { RemoteWorkspace } from "../workspace/remote/workspace.ts";
-import { localSessionPrompt } from "../context/system-prompt/local.ts";
 import { WorkspaceResources } from "../context/resources/catalog.ts";
 import { isRemoteHistoryDir } from "./workspace-bindings/location.ts";
 
@@ -50,11 +49,11 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	signal.throwIfAborted();
 	const cwd = sessionManager.getCwd();
 	const agentDir = getAgentDir();
-	const remoteHistory = isRemoteHistoryDir(sessionManager.getSessionDir() || cwd);
+	const remoteHistory = isRemoteHistoryDir(sessionManager.getSessionDir());
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
 	const workspace = remote
 		? createRemoteSession(remote, cwd, child?.profilePrompt)
-		: localSession({ sharedLsp: host.kind === "interactive", prompt: localSessionPrompt(child?.profilePrompt) });
+		: localSession({ sharedLsp: host.kind === "interactive", profile: child?.profilePrompt });
 	const projectTrust = new ProjectTrust(options.trust, options.selectTrust, signal, remote);
 	const settingsManager = await WorkspaceSettings.open(cwd, projectTrust, signal);
 	const resources = new WorkspaceResources();

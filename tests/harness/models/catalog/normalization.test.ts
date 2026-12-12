@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { loadConfigFromText, providerConfig } from "../fixtures.ts";
+import { loadProvider } from "../fixtures.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
 
 const temp = useModelServicesTestSetup();
@@ -12,9 +12,7 @@ it.each([
 	["无效输出上限", { models: [{ id: "m", maxTokens: 0 }] }],
 	["无效默认思考等级", { models: [{ id: "m", defaultThinkingLevel: "turbo" }] }],
 ])("加载配置时拒绝%s，不泄露密钥", async (_name, overrides) => {
-	const result = loadConfigFromText(temp.path, JSON.stringify({ providers: {
-		gateway: providerConfig({ apiKey: "sk-secret", ...overrides }),
-	} }));
+	const result = loadProvider(temp.path, { apiKey: "sk-secret", ...overrides });
 	await expect(result).rejects.toThrow();
 	await expect(result).rejects.not.toThrow("sk-secret");
 });

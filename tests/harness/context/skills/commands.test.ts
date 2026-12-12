@@ -20,13 +20,13 @@ async function start(disabled = false) {
 	const write = (body: string, manualOnly = false) => writeFile(path.join(folder, "SKILL.md"),
 		`---\nname: demo\ndescription: Demo skill\ndisable-model-invocation: ${manualOnly}\n---\n${body}`);
 	await write("first version", disabled);
-	const sessionManager = SessionManager.inMemory(temp.path);
+	const sessionManager = SessionManager.create(temp.path);
 	const runtime = await openTestSession(sessionManager);
 	onTestFinished(() => runtime.dispose());
 	const notify = vi.spyOn(runtime.session.bindings, "notify").mockImplementation(() => {});
 	const disclosures = () => sessionManager.getBranch().filter(e => e.type === "custom_message").map(e => e.content);
 	const ctx = { isProjectTrusted: () => true, cwd: temp.path, sessionManager, ui: { notify } };
-	const tools = workspaceTools(localSession(), temp.path, sessionManager, path.join(folder, "SKILL.md"), "project");
+	const tools = workspaceTools(localSession({ sharedLsp: true }), temp.path, sessionManager, path.join(folder, "SKILL.md"), "project");
 	const tool = tools.registered.find(t => t.name === "skill");
 	if (!tool) throw new Error("Missing skill tool");
 	let calls = 0;

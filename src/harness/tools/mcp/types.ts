@@ -8,15 +8,11 @@ export type McpServerConfig = (McpStdioServerConfig | (McpHttpServerConfig & { a
 export interface McpServerEntry {
 	name: string;
 	config: McpServerConfig;
-	source: string;
-	scope?: "global" | "project" | "extension";
-	override?: string;
+	scope: "global" | "project";
 }
 export interface LoadedMcpConfig {
 	servers: McpServerEntry[];
-	autoEnableCodemode?: boolean;
 	errors: string[];
-	projectConfig?: string;
 }
 
 export const LIST_MCP_RESOURCES_TOOL = "list_mcp_resources";

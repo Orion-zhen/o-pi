@@ -14,10 +14,11 @@ export function workspaceMcp(root: string) {
 	let definitions: McpServerEntry[] = [];
 	const connections = new Map<string, { transport: McpTransport; stateless: boolean }>();
 	function catalog(): McpCatalog {
-		const { servers, errors, autoEnableCodemode } = loadMcpConfig({ cwd: root, projectTrusted: true });
+		const { servers, errors } = loadMcpConfig({ cwd: root, projectTrusted: true });
 		definitions = servers;
-		return { servers: servers.map(({ name, config }) => ({ name, transport: "url" in config ? "http" : "stdio", presentation: mcpPresentation(config) })),
-			errors, ...(autoEnableCodemode !== undefined && { autoEnableCodemode }) };
+		return { servers: servers.map(({ name, config }) => ({
+			name, transport: "url" in config ? "http" : "stdio", presentation: mcpPresentation(config),
+		})), errors };
 	}
 
 	async function open(id: string, name: string, signal: AbortSignal, reply: Reply) {

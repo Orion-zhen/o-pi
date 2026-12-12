@@ -1,14 +1,7 @@
 import type { Skill } from "../skills/types.ts";
 
-export interface SystemPromptModel {
-	id: string;
-	name: string;
-	provider: string;
-}
-
 export interface SystemPromptOptions {
 	cwd: string;
-	model?: SystemPromptModel;
 	customPrompt?: string;
 	selectedTools: string[];
 	hiddenTools: string[];
@@ -17,4 +10,9 @@ export interface SystemPromptOptions {
 	sections: Record<string, string>;
 	contextFiles: Array<{ path: string; content: string }>;
 	skills: Skill[];
+}
+
+export interface PreparedPrompt extends SystemPromptOptions {
+	customPrompt: string;
+	sections: Record<string, string> & { cwd: string };
 }

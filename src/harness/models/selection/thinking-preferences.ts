@@ -9,29 +9,31 @@ export class ThinkingLevelPreferences {
 	private activeModel: Model<Api> | undefined;
 	private readonly levels = new Map<string, ModelThinkingLevel>();
 
-	constructor(private readonly session: Pick<WorkspaceSession, "appendEntry" | "thinkingLevel" | "setThinkingLevel">) {}
+	constructor(private readonly session: WorkspaceSession) {}
 
-	restore(branch: readonly { type: string; customType?: string; data?: unknown }[], model: Model<Api> | undefined) {
+	restore() {
 		this.levels.clear();
-		for (const { type, customType, data } of branch) {
-			if (type !== "custom" || customType !== PREFERENCE || !isRecord(data)) continue;
-			const { provider, modelId, level } = data;
+		for (const entry of this.session.sessionManager.getBranch()) {
+			if (entry.type !== "custom" || entry.customType !== PREFERENCE || !isRecord(entry.data)) continue;
+			const { provider, modelId, level } = entry.data;
 			if (typeof provider !== "string" || !provider || typeof modelId !== "string" || !modelId) continue;
 			const saved = MODEL_THINKING_LEVELS.find(value => value === level);
 			if (saved) this.levels.set(`${provider}/${modelId}`, saved);
 		}
-		this.selectModel(model);
+		this.selectModel();
 	}
 
-	selectModel(model: Model<Api> | undefined) {
+	selectModel() {
+		const { model } = this.session;
 		this.activeModel = model;
 		if (!model) return;
 		const saved = this.levels.get(`${model.provider}/${model.id}`);
 		if (saved && saved !== this.session.thinkingLevel) this.session.setThinkingLevel(saved);
-		this.selectLevel(this.session.thinkingLevel, model);
+		this.selectLevel();
 	}
 
-	selectLevel(level: ModelThinkingLevel, model: Model<Api> | undefined) {
+	selectLevel() {
+		const { model, thinkingLevel: level } = this.session;
 		// 切换模型时先应用默认等级，等新模型激活后才记录实际等级。
 		if (!model || !modelsAreEqual(this.activeModel, model)) return;
 		const key = `${model.provider}/${model.id}`;

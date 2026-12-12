@@ -20,18 +20,16 @@ afterEach(async () => { await host.host.dispose(); });
 
 it("未选择工作区也能读取默认值、保存 GUI 设置并广播，不创建会话", async () => {
 	const initial = await host.query({ query: "guiConfig" }, null);
-	expect(initial).toMatchObject({ path: file, content: "", state: "ready", value: {
-		theme: "system", theme_color: "#007AFF", font_sizes: { ui: 14, chat: 16, code: 14 }, send_shortcut: "mod-enter", prevent_sleep_while_running: false, session_cache: { idle_limit: 3, idle_seconds: 60 },
-	} });
+	expect(initial).toMatchObject({ path: file, content: "", state: "ready", value: initial.defaults });
 	const events: GuiHostEvent[] = [];
 	host.subscribe((event) => events.push(event));
 	expect(events).toEqual([]);
 	host.replay((event) => events.push(event));
-	const content = '{\n // 自定义主题\n "theme": "dark",\n "theme_color": "#AF52DE",\n "font_sizes": {"chat": 20},\n "prevent_sleep_while_running": true,\n}\n';
+	const content = '{\n // 自定义主题\n "theme": "dark",\n "theme_color": "#AF52DE",\n "font_sizes": {"chat": 20},\n "prevent_sleep_while_running": false,\n}\n';
 	await host.dispatch({ action: "saveGuiConfig", original: "", content }, null);
 	expect(await readFile(file, "utf8")).toBe(content);
 	expect(events.filter((event) => event.type === "guiConfig").at(-1)).toMatchObject({ value: {
-		state: "ready", value: { theme: "dark", theme_color: "#AF52DE", font_sizes: { ui: 14, chat: 20, code: 14 }, prevent_sleep_while_running: true, open_file_links_externally: false },
+		state: "ready", value: { theme: "dark", theme_color: "#AF52DE", font_sizes: { ...initial.defaults.font_sizes, chat: 20 }, prevent_sleep_while_running: false },
 	} });
 	expect(events.filter((event) => event.type === "snapshot").map((event) => event.value)).toEqual([null]);
 });

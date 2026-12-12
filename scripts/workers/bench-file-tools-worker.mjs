@@ -13,7 +13,9 @@ async function runRegistrationBenchmark() {
 	const { createFileTools } = await loadTypeScript("src/harness/tools/files/register.ts");
 	const { bindFileWorkspace, localFileRoutes } = await loadTypeScript("src/harness/tools/files/workspace/bind.ts");
 	const { lspManager } = await loadTypeScript("src/harness/workspace/lsp/index.ts");
-	const files = createFileTools(tool => tools.set(tool.name, tool), () => {}, bindFileWorkspace(localFileRoutes(lspManager)));
+	const { workspaceRegistrar } = await loadTypeScript("src/harness/tools/register.ts");
+	const register = workspaceRegistrar(tool => tools.set(tool.name, tool), { registerTool() {}, prepared() {} });
+	const files = createFileTools(register, () => {}, bindFileWorkspace(localFileRoutes(lspManager)));
 	const registered = performance.now();
 	const ls = tools.get("ls");
 	if (ls === undefined) throw new Error("ls was not registered");

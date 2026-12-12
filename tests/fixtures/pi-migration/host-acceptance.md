@@ -16,7 +16,7 @@
 
 | 触发条件 | 重构后验收 | 证据与验证入口 |
 | --- | --- | --- |
-| 无 system 条目的旧对话、工具仅重排、模型切换、取消某条工具规则 | 打开旧对话不立刻补写 system。下一次真实请求才带所需指令。仅对相同工具重排不产生假更新。模型变化时检查 `<model>` 段。删除规则时也要检查旧段落确实消失。已有“添加工具 + 修改项目文件”用例不能代替删除和无变化用例 | 上游 `system-prompt-updates.test.ts`。扩展 opi `harness/context/system-prompt/session.test.ts` 的 HTTP 与 JSONL 双断言，同一天、相同工作区比较 |
+| 无 system 条目的旧对话、工具仅重排、模型切换、取消某条工具规则 | 打开旧对话不立刻补写 system。下一次真实请求才带所需指令。仅对相同工具重排不产生假更新。仅切换模型时不追加系统提示词。删除规则时也要检查旧段落确实消失。已有“添加工具 + 修改项目文件”用例不能代替删除和无变化用例 | 上游 `system-prompt-updates.test.ts`。扩展 opi `harness/context/system-prompt/session.test.ts` 的 HTTP 与 JSONL 双断言，同一天、相同工作区比较 |
 | `custom_message.display:false`、普通 `custom`、分支摘要、压缩摘要 | `display:false` 不等于“不发模型”。普通 `custom` 状态不能当 user 文本。两种摘要发给模型时有各自的 user 文本包裹。比较请求中的角色、完整正文和顺序，不只找摘要关键字 | 上游 `core/messages.ts:convertToLlm`。在现有 `tree.jsonl` 上派生隐藏自定义消息和分支摘要两个场景 |
 | 用户输入 `!` 或 `!!` 执行同一条 Shell 命令 | 两者均能作为 Shell 记录回看。只有 `!` 的命令与输出转成 user 消息发给模型，`!!` 的标记文本不进入聊天请求或压缩输入。流式工具回合中的 Shell 结果不能插进模型的调用/结果对之间。非零退出、取消和截断分别检查实际呈现，不伪造完整输出路径 | opi `gui/host/session/execution.ts` 调 SDK `recordBashResult/executeBash`。上游 `core/messages.ts`、`compaction.test.ts`。已有 opi Shell 导出再导入例，缺的是下一轮和摘要请求断言 |
 | 手动加载技能时不希望触发新一轮；工具回合还没结束就有额外上下文待发送 | 手动 `/skill:…` 后没有新的聊天请求。下一轮能看见技能正文且只出现一次。若当前允许在工具运行中加载，检查技能消息不会出现在 assistant 工具调用与配对结果之间。新建会话不继承旧技能正文 | opi `harness/context/skills/commands.ts` 传 `triggerTurn:false`，上游 `core/agent-session.ts` 在回合边界提交待发自定义消息。复用 opi `new-session-cases.ts` 的手动加载流程 |

@@ -5,11 +5,6 @@ import { writeOutputFile } from "./output-file.ts";
 import { formatSize, sliceHead, sliceTail } from "../../platform/text/truncate.ts";
 const CHARS_PER_TOKEN = 4;
 
-export function valueText(value: unknown): string {
-	if (typeof value === "string") return value;
-	return JSON.stringify(value) ?? String(value);
-}
-
 export function formatOutput(output: readonly CodemodeOutputItem[]): (TextContent | ImageContent)[] {
 	const total = output.filter((item) => item.type === "text" && !item.console).length;
 	const items: (TextContent | ImageContent)[] = [];

@@ -18,13 +18,13 @@ interface Prepared {
 }
 
 export function createPrepareArguments<T extends TObject>(
-	name: string, schema: T, options?: RepairOptions, observe?: (event: RepairObservation) => void,
+	name: string, schema: T, options: RepairOptions | undefined, observe: (event: RepairObservation) => void,
 ) {
 	const valid = compile(schema).check;
 	return (rawArgs: unknown): ToolArguments<T> => {
 		const prepared: Prepared = valid(rawArgs) ? { args: rawArgs, operations: [] } : repair(rawArgs, schema, options);
 		const { args, ...summary } = prepared;
-		observe?.({ toolName: name, rawArgs, status: summary.operations.length ? "repaired" : "accepted", ...summary });
+		observe({ toolName: name, rawArgs, status: summary.operations.length ? "repaired" : "accepted", ...summary });
 		// SDK 在 prepareArguments 返回后才校验参数。
 		return args as ToolArguments<T>;
 	};

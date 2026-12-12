@@ -4,7 +4,7 @@ import { configuredManager, createManager, createProtocolServer, send, tcpServer
 
 const transport = useTransportFixture();
 
-it("重复读取复用符号，超过文档上限后重新查询", async () => {
+it("重复读取复用符号，超过文档上限后重新查询", async ({ signal }) => {
 	const fake = await createProtocolServer(transport, {
 		capabilities: { documentSymbolProvider: true, textDocumentSync: 1 },
 		routes: { "textDocument/documentSymbol": (message, socket) => send(socket, { id: message.id, result: [{
@@ -14,7 +14,7 @@ it("重复读取复用符号，超过文档上限后重新查询", async () => {
 	});
 	const manager = await createManager(transport, fake, { max_open_documents: 1 });
 	for (const file of ["a.ts", "a.ts", "b.ts", "a.ts"]) {
-		const units = await manager.documentAnalysis({ workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, file), content: "function target() {}" });
+		const units = await manager.documentAnalysis({ signal, workspaceRoot: transport.workspace, filePath: path.join(transport.workspace, file), content: "function target() {}" });
 		expect(units).toMatchObject([{ name: "target", path: file }]);
 	}
 	expect(fake.methods.filter(method => method === "textDocument/documentSymbol")).toHaveLength(3);

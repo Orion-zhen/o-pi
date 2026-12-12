@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { sessionExport } from "../../../../src/gui/host/session/html.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
+import { appendPiReplacement } from "../../../helpers/session-manager.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
@@ -147,9 +148,8 @@ it("重开已编辑的溢出回复时按原条目 ID 隐藏失败尝试", async 
 		...assistant([{ type: "text", text: "ORIGINAL_FAILURE" }], "error"), provider, model: "basic",
 		errorMessage: "Input length exceeds the model's maximum context length of 128000 tokens",
 	});
-	manager.appendContextEdit(failed.id, { content: "EDITED_FAILURE" });
+	appendPiReplacement(manager, failed.id, "EDITED_FAILURE");
 	const file = manager.getSessionFile();
-	if (!file) throw new Error("缺少会话文件");
 	const client = await start(file);
 	await dispatchCurrent(client, { action: "settings", ...readSnapshot(client).settings, compaction: true });
 	await dispatchCurrent(client, prompt("CONTINUE"));
@@ -196,9 +196,11 @@ it("压缩保存 system、用量和保留区间，重开只向模型发送摘要
 	for (const value of ["FIRST_TO_SUMMARIZE", "VISIBLE_SHELL", "HIDDEN_SHELL"]) expect(messages).not.toContain(value);
 	expect(readSnapshot(client).context?.tokens).toBe(54);
 
-	const manager = client.selected?.execution?.runtime.session.sessionManager;
-	if (!manager || !kept) throw new Error("缺少保留条目");
-	manager.appendContextEdit(kept.id, { content: "EDITED_QUESTION" });
+	if (!kept) throw new Error("缺少保留条目");
+	await host.dispose();
+	appendPiReplacement(SessionManager.open(file), kept.id, "EDITED_QUESTION");
+	host = new GuiHost();
+	client = await start(file);
 	await dispatchCurrent(client, { action: "compact", instructions: "" });
 	const update = JSON.stringify(server.requests.at(-1)?.messages);
 	expect(update).toContain("<previous-summary>");
@@ -435,6 +437,60 @@ it("服务过载时重试，读取文件后才结束，保留失败记录且不�
 	expect(messages.match(/RETRY_QUESTION/g)).toHaveLength(1);
 	expect(messages).not.toContain("overloaded");
 	expect(readSnapshot(client).messages.at(-1)).toMatchObject({ content: [{ type: "text", text: "ANSWER" }] });
+});
+
+it("重试开始通知失败时报告原错并释放下一轮的重试额度", async () => {
+	const { session } = await startRetry(0.005);
+	const attempts: number[] = [];
+	const results: (string | undefined)[] = [];
+	session.subscribe(event => {
+		if (event.type === "auto_retry_start") {
+			attempts.push(event.attempt);
+			if (attempts.length === 1) throw new Error("重试通知失败");
+		}
+		if (event.type === "auto_retry_end") results.push(event.finalError);
+	});
+	await expect(session.prompt("FIRST")).rejects.toThrow("重试通知失败");
+	expect(session.isIdle).toBe(true);
+	expect(session.recovery.isRetrying).toBe(false);
+	vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ error: { message: "overloaded" } }, { status: 503 }));
+	await session.prompt("SECOND");
+	expect(attempts).toEqual([1, 1]);
+	expect(results).toEqual(["重试通知失败", undefined]);
+	expect(server.requests).toHaveLength(1);
+});
+
+it("退避取消的结束通知抛错时，会话仍会结算并结束等待", async () => {
+	const { session } = await startRetry(30);
+	session.subscribe(event => {
+		if (event.type === "auto_retry_end") throw new Error("重试结束通知失败");
+	});
+	const pending = session.prompt("FIRST");
+	await expect.poll(() => session.recovery.isRetrying).toBe(true);
+	const stopped = session.abort();
+	await expect(pending).rejects.toThrow("重试结束通知失败");
+	expect(session.isIdle).toBe(true);
+	await stopped;
+});
+
+it("重试请求进行中停止会话，只报告一次取消", async () => {
+	const { session } = await startRetry(0.005);
+	const results: boolean[] = [];
+	session.subscribe(event => {
+		if (event.type === "auto_retry_end") results.push(event.success);
+	});
+	const started = Promise.withResolvers<void>();
+	vi.mocked(globalThis.fetch).mockImplementationOnce(async (_url, init) => {
+		started.resolve();
+		return new Promise((_resolve, reject) => {
+			init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+		});
+	});
+	const pending = session.prompt("FIRST");
+	await started.promise;
+	await session.abort();
+	await pending;
+	expect(results).toEqual([false]);
 });
 
 it("在退避开始时停止会话，后续提问不再重发失败的请求", async () => {

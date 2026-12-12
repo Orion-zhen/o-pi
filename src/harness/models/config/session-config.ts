@@ -10,7 +10,8 @@ export class SessionModelConfig {
 
 	provider(id: string) { return this.current?.providers[id]; }
 
-	async reload(path = defaultModelsPath()) {
+	async reload() {
+		const path = defaultModelsPath();
 		let error: string | undefined;
 		try {
 			const warning = await ensure_private_config_permissions(path);

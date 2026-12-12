@@ -23,9 +23,9 @@ it("stdio 服务崩溃时搜索降级，状态保留 stderr 末尾的错误", as
 	expect(servers[0]?.last_error?.length).toBeLessThanOrEqual(1024);
 });
 
-it("reload 回收不响应退出通知的语言服务器", async () => {
+it("reload 回收不响应退出通知的语言服务器", async ({ signal }) => {
 	const { manager, metadata } = await start("stubborn");
-	await manager.prepareCodeAnalysis({ root: transport.workspace, paths: ["a.ts"] });
+	await manager.prepareCodeAnalysis({ signal, root: transport.workspace, paths: ["a.ts"] });
 	const pid = Number(await readFile(metadata, "utf8"));
 	expect(() => process.kill(pid, 0)).not.toThrow();
 	await manager.reload();

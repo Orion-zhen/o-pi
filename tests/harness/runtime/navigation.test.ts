@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { CODEX_SPEED_ENTRY, getCodexSpeed } from "../../../src/harness/models/codex-speed/state.ts";
 import { forkSession, newSessionFrom } from "../../../src/harness/runtime/navigation.ts";
+import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { openTestSession } from "../../helpers/session.ts";
@@ -22,7 +23,7 @@ it("新建继承当前模型偏好，分支沿用起点的偏好并按位置取�
 		openai: { api: "openai-completions", apiKey: "fixture", models: [{ id: "fixture", reasoning: true }] },
 	} }), { mode: 0o600 });
 
-	const history = SessionManager.create(cwd);
+	let history = SessionManager.create(cwd);
 	history.appendModelChange("openai", "fixture");
 	history.appendThinkingLevelChange("low");
 	history.appendCustomEntry(CODEX_SPEED_ENTRY, "fast");
@@ -30,10 +31,10 @@ it("新建继承当前模型偏好，分支沿用起点的偏好并按位置取�
 	const second = history.appendMessage({ role: "user", timestamp: 2, content: [
 		{ type: "text", text: "原" }, { type: "text", text: "文" },
 	] });
-	history.appendContextEdit(second.id, { content: "替换内容" });
+	appendPiReplacement(history, second.id, "替换内容");
+	history = SessionManager.open(history.getSessionFile());
 	history.appendCustomEntry(CODEX_SPEED_ENTRY, "ultrafast");
 	const file = history.getSessionFile();
-	if (!file) throw new Error("缺少会话文件");
 	const source = { file, cwd, sdkCwd: cwd };
 	const runtime = await openTestSession(history);
 	try {

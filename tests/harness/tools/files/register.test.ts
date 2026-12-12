@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { validateToolCall, type Tool } from "@earendil-works/pi-ai";
-import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import { createTestSession } from "../../../helpers/session-manager.ts";
 import { expect, it, vi } from "vitest";
 import { lspManager } from "../../../../src/harness/workspace/lsp/index.ts";
 import { createProtocolServer, diagnostic, send, tcpServer, useTransportFixture, writeConfig } from "../../workspace/lsp/transport/fixtures.ts";
@@ -21,7 +21,7 @@ it.each([
 it.each([false, true])("文件修改不受进度通知异常影响，并发和顺序诊断对应各自文件：%s", async (parallel) => {
 	const { registered, files } = localFileTools();
 	const cwd = transport.workspace;
-	const ctx = { cwd, sessionManager: { getSessionId: () => "batch", getBranch: () => [], getLeafId: () => null, getEntry: () => undefined } };
+	const ctx = { cwd, sessionManager: createTestSession(cwd) };
 	const diagnostics = (message: string) => ({
 		status: "errors" as const, file_errors: 1, file_warnings: 0, baseline: "unknown" as const,
 		items: [{ severity: "error" as const, line: 1, column: 1, message }],
@@ -64,7 +64,7 @@ it.each([false, true])("文件修改不受进度通知异常影响，并发和�
 
 it("同一批次多次写入同一文件时共享最终内容的诊断", async () => {
 	const cwd = transport.workspace;
-	const ctx = { cwd, sessionManager: SessionManager.inMemory(cwd) };
+	const ctx = { cwd, sessionManager: createTestSession(cwd) };
 	const { registered, files } = localFileTools();
 	let openedText: string | undefined;
 	const server = await createProtocolServer(transport, {
@@ -94,7 +94,7 @@ it("同一批次多次写入同一文件时共享最终内容的诊断", async (
 
 it("连续重载只保存有变化的文件观测，恢复后仍能继续编辑", async () => {
 	const cwd = transport.workspace;
-	const sessionManager = SessionManager.inMemory(cwd);
+	const sessionManager = createTestSession(cwd);
 	const ctx = { cwd, sessionManager };
 	const bind = () => localFileTools(sessionManager.appendCustomEntry.bind(sessionManager));
 	const first = bind();

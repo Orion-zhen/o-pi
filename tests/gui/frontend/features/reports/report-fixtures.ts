@@ -11,10 +11,10 @@ export const statsReport: StatsSnapshot = {
 	byModel: [{ kind: "model", provider: "anthropic", model: "Claude Sonnet", inputTokens: 12000, outputTokens: 3000,
 		cacheReadTokens: 32000, cacheWriteTokens: 3000, totalObservedTokens: 50000, costUsd: 0.245 }],
 	cache: { latestHitRate: 90, totalHitRate: 80, readWriteRatio: 10.7 },
-	context: { totalTokens: 50000, contextWindow: 200000, percent: 25, remainingTokens: 150000, confidence: "mixed", notes: [], items: [
-		{ id: "system", label: "system prompt", tokens: 10000, share: 20 },
-		{ id: "conversation_history", label: "conversation history", tokens: 15000, share: 30 },
-		{ id: "tool_outputs", label: "tool outputs", tokens: 25000, share: 50 },
+	context: { totalTokens: 50000, contextWindow: 200000, percent: 25, remainingTokens: 150000, confidence: "mixed", items: [
+		{ id: "system", tokens: 10000, share: 20 },
+		{ id: "conversation_history", tokens: 15000, share: 30 },
+		{ id: "tool_outputs", tokens: 25000, share: 50 },
 	] },
 	tools: { calls: 24, results: 24, successes: 23, failures: 1, activeCount: 8, totalCount: 10, byName: [
 		{ name: "read", calls: 16, failures: 0, outputChars: 48000 }, { name: "edit", calls: 8, failures: 1, outputChars: 2600 },

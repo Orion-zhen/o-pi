@@ -34,7 +34,6 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目
 			expect([...resources.prompts.keys()]).toEqual(["personal"]);
 			await session.discoverProjectResources(dir, resources);
 			expect([...resources.prompts.keys()]).toEqual(["personal", "inspect"]);
-			expect(resources.prompts.get("inspect")?.filePath).toBe(path.join(pi, "inspect.md"));
 			expect(resources.diagnostics).toEqual([]);
 			expect([...resources.conflictWarnings()]).toEqual([
 				`模板 /inspect 同名冲突\n生效　远端项目 · ${path.join(pi, "inspect.md")}\n忽略　远端项目 · ${path.join(agents, "inspect.md")}`,

@@ -34,16 +34,16 @@ export interface CodeAnalysisInput {
 	readonly targets: readonly CodeAnalysisTarget[];
 	readonly allowRelated: boolean;
 	readonly limit: number;
-	readonly signal?: AbortSignal;
+	readonly signal: AbortSignal;
 	/** 同一次分析内，同一路径始终使用同一份正文快照。 */
 	load(path: string): Promise<CodeDocument | undefined>;
 	/** 复用调用方的有界语法缓存，不触发额外文件读取。 */
-	syntax(document: CodeDocument, signal?: AbortSignal): Promise<SyntaxFileIndex>;
+	syntax(document: CodeDocument, signal: AbortSignal): Promise<SyntaxFileIndex>;
 }
 
 interface CodeAnalysisPreparationInput {
 	readonly paths: readonly string[];
-	readonly signal?: AbortSignal;
+	readonly signal: AbortSignal;
 }
 
 export type CodeAnalysisStatus = Static<typeof analysisStatus>;

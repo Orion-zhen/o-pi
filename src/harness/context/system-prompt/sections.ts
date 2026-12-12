@@ -1,17 +1,13 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getCurrentSystemMessage, type SystemMessage } from "@earendil-works/pi-ai";
-import type { SystemPromptOptions as PromptOptions } from "./options.ts";
+import type { PreparedPrompt } from "./options.ts";
 
-function renderModel({ id, name, provider }: NonNullable<PromptOptions["model"]>): string {
-	const details = name === id ? `provider: ${provider}` : `id: ${id}, provider: ${provider}`;
-	return `You are powered by the model ${name} (${details}).`;
-}
-
-export function preparedSections(options: PromptOptions): Record<string, string> {
-	const { customPrompt, model, cwd, sections } = options;
-	if (!customPrompt) throw new Error("提示词尚未装配。");
-	const raw = { ...(model && { model: renderModel(model) }), cwd: cwd.replaceAll("\\", "/"), ...sections };
-	return { preamble: customPrompt, ...Object.fromEntries(Object.entries(raw).filter(([, value]) => value).map(([name, text]) => [name, `<${name}>\n${text}\n</${name}>`])) };
+function preparedSections(options: PreparedPrompt): Record<string, string> {
+	const result: Record<string, string> = { preamble: options.customPrompt };
+	for (const [name, text] of Object.entries(options.sections)) {
+		if (text) result[name] = `<${name}>\n${text}\n</${name}>`;
+	}
+	return result;
 }
 
 function diffSystemPromptSections(
@@ -28,7 +24,7 @@ function diffSystemPromptSections(
 	return Object.keys(patch).length > 0 ? patch : undefined;
 }
 
-export function systemPatch(messages: AgentMessage[], sections: Record<string, string>): SystemMessage | undefined {
-	const changes = diffSystemPromptSections(getCurrentSystemMessage(messages)?.sections ?? {}, sections);
-	return changes ? { role: "system", content: "", sections: changes, timestamp: Date.now() } : undefined;
+export function systemPromptUpdates(messages: AgentMessage[], options: PreparedPrompt): SystemMessage[] {
+	const changes = diffSystemPromptSections(getCurrentSystemMessage(messages)?.sections ?? {}, preparedSections(options));
+	return changes ? [{ role: "system", content: "", sections: changes, timestamp: Date.now() }] : [];
 }

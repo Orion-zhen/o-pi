@@ -72,7 +72,7 @@ export class InteractiveInput {
 			if (route.kind === "builtin") return route;
 			presentation.changed();
 			if (route.kind === "bash") {
-				await session.bash.executeBash(route.command, { excludeFromContext: route.excludeFromContext });
+				await session.bash.executeBash(route.command, route.excludeFromContext);
 			} else if (route.kind === "command") {
 				const { command, args } = route;
 				const cancel = commandSignal(session, signal);

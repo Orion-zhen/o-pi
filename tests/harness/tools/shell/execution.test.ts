@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import { compile } from "@earendil-works/pi-schema";
 
@@ -20,14 +20,9 @@ beforeEach(() => {
 });
 
 describe("bash tool execution", () => {
-	it("扩展只注册执行定义，并统一标记失败结果", async () => {
-		const tool = registeredShellTool("bash");
-		expect(tool).toMatchObject({ name: "bash", executionMode: "sequential" });
-		expect(tool.renderCall).toBeUndefined();
-		expect(tool.renderResult).toBeUndefined();
-		const ctx = { cwd: workspace, sessionManager: { getSessionId: () => "bash-test", getSessionFile: () => undefined, getBranch: () => [] } };
-		await expect(tool.execute("failed", { command: "exit 7" }, undefined, undefined, ctx)).resolves.toMatchObject({ isError: true });
-		await expect(tool.execute("ok", { command: "printf ok" }, undefined, undefined, ctx)).resolves.toMatchObject({ isError: false });
+	it("按命令退出码标记工具调用成败", async () => {
+		await expect(runTool("exit 7")).resolves.toMatchObject({ isError: true });
+		await expect(runTool("printf ok")).resolves.toMatchObject({ isError: false });
 	});
 
 	it("参数 schema 在执行前拒绝越界 timeout", () => {
@@ -45,7 +40,7 @@ describe("bash tool execution", () => {
 		const sub = path.join(workspace, "packages", "app");
 		await mkdir(sub, { recursive: true });
 		const tool = registeredShellTool("bash");
-		const ctx = { cwd: workspace, sessionManager: { getSessionId: () => "workdir", getSessionFile: () => undefined, getBranch: () => [] } };
+		const ctx = { cwd: workspace, sessionManager: { getSessionId: () => "workdir", getSessionFile: () => path.join(workspace, "session.jsonl"), getBranch: () => [] } };
 		const run = (params: { command: string; workdir?: string }) => tool.execute("tool:workdir", params, undefined, undefined, ctx);
 
 		const nested = await run({ command: 'node -p "process.cwd()"', workdir: "packages/app" });
@@ -141,18 +136,10 @@ describe("bash tool execution", () => {
 		expect(result.content[0]?.text).not.toContain(skillRoot);
 	});
 
-	it("普通调用不读取技能分支，同一命令的多个定位符共用一次分支快照", async () => {
-		const getBranch = vi.fn(() => loadedSkill(workspace));
-		const ctx = { cwd: workspace, sessionManager: { getSessionId: () => path.basename(workspace), getSessionFile: () => undefined, getBranch } };
-		const tool = registeredShellTool("bash");
-		const run = (command: string) => tool.execute("locators", { command }, undefined, undefined, ctx);
-		expect((await run("printf plain")).content[0]?.text).toContain("plain");
-		expect(getBranch).not.toHaveBeenCalled();
-
+	it("多文件命令只解析实际参数里的技能定位符，保留输入正文", async () => {
 		for (const name of ["intro", "usage"]) await writeFile(path.join(workspace, `${name}.md`), `${name}\n`);
-		const result = await run("cat skill://demo/intro.md skill://demo/usage.md - <<'EOF'\nSee skill://demo/examples\nEOF");
+		const result = await runTool("cat skill://demo/intro.md skill://demo/usage.md - <<'EOF'\nSee skill://demo/examples\nEOF", loadedSkill(workspace));
 		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: "intro\nusage\nSee skill://demo/examples\n" });
-		expect(getBranch).toHaveBeenCalledTimes(1);
 	});
 
 	it("拒绝未加载、格式错误和动态拼接的 skill 路径且不执行命令", async () => {
@@ -265,6 +252,6 @@ async function createFakeVirtualEnvironment(directory: string): Promise<{ root: 
 function runTool(command: string, branch: SessionEntry[] = []) {
 	const tool = registeredShellTool("bash");
 	return tool.execute("tool:1", { command }, undefined, undefined, {
-		cwd: workspace, sessionManager: { getSessionId: () => "bash-test", getSessionFile: () => undefined, getBranch: () => branch },
+		cwd: workspace, sessionManager: { getSessionId: () => "bash-test", getSessionFile: () => path.join(workspace, "session.jsonl"), getBranch: () => branch },
 	});
 }

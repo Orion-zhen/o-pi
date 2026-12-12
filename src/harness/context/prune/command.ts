@@ -2,7 +2,7 @@ import type { EntryWriter } from "../../session/contracts.ts";
 import type { CommandNotifications, ToolContext } from "../../session/tools/context.ts";
 import { createInitialSystemMessage, toToolDeclaration } from "@earendil-works/pi-ai";
 
-import { formatPruneOutcome, type PruneNotice } from "./outcome.ts";
+import { formatPruneOutcome } from "./outcome.ts";
 import { PRUNE_STATE } from "./state.ts";
 import { PruneService, type PruneOperation, type PruneServicePort } from "./service.ts";
 
@@ -32,12 +32,7 @@ export function pruneCommand(pi: EntryWriter & ToolCatalog) {
 				ctx.ui.notify("usage: /prune [force|restore]", "error");
 				return;
 			}
-			let notice: PruneNotice;
-			try {
-				notice = formatPruneOutcome(await service.execute({ operation, model: ctx.model, port: createServicePort(pi, ctx) }));
-			} catch (error) {
-				notice = { message: `Prune failed: ${error instanceof Error ? error.message : String(error)}`, type: "error" };
-			}
+			const notice = formatPruneOutcome(await service.execute({ operation, model: ctx.model, port: createServicePort(pi, ctx) }));
 			ctx.ui.notify(notice.message, notice.type);
 		},
 	};

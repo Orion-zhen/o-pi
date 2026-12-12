@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import type { GateContext } from "../../../../src/harness/session/tools/context.ts";
 import type { ToolCallEvent } from "../../../../src/harness/session/events.ts";
-type ToolCallEventResult = { block: boolean; reason: string };
 import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
 import { bindShellTools } from "../../../../src/harness/tools/shell/register.ts";
 import { loadedSkill } from "../shell/fixture.ts";
@@ -19,13 +18,12 @@ import { answerForChoice } from "../../../../src/harness/tools/approval/runtime/
 import { SessionApprovalStore } from "../../../../src/harness/tools/approval/rules/store.ts";
 import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval/request/bash/parse.ts";
 import { buildPowerShellApprovalRequest } from "../../../../src/harness/tools/approval/request/powershell/parse.ts";
-import { buildFileApprovalRequest, type ApprovalToolCall } from "../../../../src/harness/tools/approval/request/tools.ts";
-import type { ApprovalRequest } from "../../../../src/harness/tools/approval/types.ts";
 import { readPrivateNetworkGrant } from "../../../../src/harness/tools/web/network/private-network-grant.ts";
 import { captureTools } from "../../../helpers/tools.ts";
 import { useTestConfigs, preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 let dir: string;
+let sessionManager: SessionManager;
 const temp = useTempDir("o-pi-approval-gate-");
 const configFile = useTestConfigs();
 preserveEnv("NODE_ENV", "OPI_REPORT", "CDPATH", "BASH_ENV", "DEPLOY_TOKEN");
@@ -33,6 +31,7 @@ preserveEnv("NODE_ENV", "OPI_REPORT", "CDPATH", "BASH_ENV", "DEPLOY_TOKEN");
 beforeEach(async () => {
 	process.env.NODE_ENV = "production";
 	dir = temp.path;
+	sessionManager = SessionManager.create(dir, dir);
 	await writeFile(configFile("shell-tools"), JSON.stringify({ environment: { inherit: true, remove_name_regex: ["^(?!(PATH|HOME|TEMP|TMP|SystemRoot|USERPROFILE|OPI_REPORT|BASH_ENV|CDPATH)$).+"] } }));
 	await writeFile(configFile("web-tools"), JSON.stringify({ network: { proxy: { enabled: false }, fake_ip_ranges: [] } }));
 });
@@ -49,8 +48,8 @@ describe("approval gate", () => {
 		const ui = fakeUi(["Allow once"], undefined, () => { process.env.OPI_REPORT = "changed"; });
 		const select = vi.spyOn(ui, "approval");
 		const context = ctx(ui);
-		const { registered, gate } = setupGate([], context.ui.approval);
-		expect(await gate.beforeCall(event, gateContext(context))).toBeUndefined();
+		const { registered, gate } = setupGate(context.ui.approval);
+		expect(await gate.beforeCall(event, context)).toBeUndefined();
 		expect(select.mock.calls[0]?.[0].detail).toMatchObject({ environment: { OPI_REPORT: "approved" } });
 		expect(JSON.stringify(event.input)).not.toContain("approved");
 		const tool = registered.find(tool => tool.name === event.toolName);
@@ -79,7 +78,7 @@ describe("approval gate", () => {
 		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: { pipeline: {
 			action: "deny", reason: "blocked pipeline", commands: { pair: { shell: "powershell", pipeline: [["Get-Item"], ["Out-String"]] } },
 		} } } } }));
-		const ui = fakeUi(["Allow for session", "Deny"]), context = ctx(ui), handler = captureGate();
+		const ui = fakeUi(["Allow for session", "Deny"]), context = ctx(ui), handler = setupGate(ui.approval).gate.beforeCall;
 		expect(await handler(event("GET-item a | Out-String"), context)).toMatchObject({ block: true, reason: expect.stringContaining("blocked pipeline") });
 		expect(await handler(event("function Report { Get-Item a | Out-String }; if ($run) { Report }"), context))
 			.toMatchObject({ block: true, reason: expect.stringContaining("blocked pipeline") });
@@ -97,8 +96,8 @@ describe("approval gate", () => {
 		await mkdir(path.join(dir, "sub"));
 		const context = ctx(fakeUi(["Allow once"], undefined, () => { process.env.OPI_REPORT = "after"; }));
 		const event = { type: "tool_call", toolName: "powershell", toolCallId: "snapshot", input: { command: "(Get-Location).Path; $env:OPI_REPORT", workdir: "sub" } } as const;
-		const { registered, gate } = setupGate([], context.ui.approval);
-		expect(await gate.beforeCall(event, gateContext(context))).toBeUndefined();
+		const { registered, gate } = setupGate(context.ui.approval);
+		expect(await gate.beforeCall(event, context)).toBeUndefined();
 		const tool = registered.find(tool => tool.name === event.toolName);
 		if (!tool) throw new Error("Missing PowerShell");
 		const result = await tool.execute(event.toolCallId, event.input, undefined, undefined, context);
@@ -115,7 +114,7 @@ describe("approval gate", () => {
 			action: "deny", reason: "禁止读取私有笔记", commands: { read: { command: ["Get-Content"], arg_globs: [pattern] } },
 		} } } } }));
 		const context = ctx(fakeUi([]));
-		context.sessionManager.getBranch = () => loadedSkill(root);
+		loadSkill(root);
 		const event = { type: "tool_call", toolName: "powershell", toolCallId: "skill-read", input: { command: "Get-Content 'skill://demo/notes.txt'" } } as const;
 		expect(await handle(event, context)).toEqual({ block: true, reason: 'Blocked by Approval Gate rule "private": 禁止读取私有笔记' });
 	});
@@ -128,7 +127,7 @@ describe("approval gate", () => {
 			action: "deny", reason: "保留原始报告", path_globs: [pattern],
 		} } } } }));
 		const context = ctx(fakeUi([]));
-		context.sessionManager.getBranch = () => loadedSkill(root);
+		loadSkill(root);
 		const event = { type: "tool_call", toolName: "powershell", toolCallId: "skill-log", input: { command: "if ($env:PI_SESSION_ID) { Write-Output $env:PI_SESSION_ID >>'skill://demo/report log.txt' }" } } as const;
 		expect(await handle(event, context)).toEqual({ block: true, reason: 'Blocked by Approval Gate rule "report": 保留原始报告' });
 	});
@@ -144,15 +143,14 @@ describe("approval gate", () => {
 		expect(await handle(bash(command), context)).toMatchObject({ block: true, reason: expect.stringContaining("fallback") });
 		const check = setupGate().gate.command.handler;
 		const notify = vi.spyOn(context.ui, "notify");
-		if (!check) throw new Error("missing approval-check");
-		await check(command, gateContext(context));
+		await check(command, context);
 		expect(notify).toHaveBeenCalledWith(expect.stringContaining("Decision: deny"), "warning");
 		expect(notify).toHaveBeenCalledWith(expect.stringContaining("fallback <- path_globs"), "warning");
 	});
 
 	it("不受管理的工具不加载审批配置", async () => {
 		await writeFile(configFile("approval-gate"), "{ invalid");
-		const handler = captureGate();
+		const handler = setupGate().gate.beforeCall;
 		expect(await handler({ type: "tool_call", toolCallId: "read", toolName: "read", input: { path: "file" } }, ctx(fakeUi([]))))
 			.toBeUndefined();
 		await expect(handler(bash("echo hello"), ctx(fakeUi([])))).rejects.toThrow();
@@ -162,9 +160,8 @@ describe("approval gate", () => {
 		const lookup = vi.spyOn(dns, "lookup").mockRejectedValue(new Error("unexpected DNS"));
 		try {
 			await writeFile(configFile("approval-gate"), '{ "enabled": false }');
-			const handler = captureGate();
 			const event = webfetch("http://approval.invalid/private");
-			expect(await handler(event, ctx(fakeUi([])))).toBeUndefined();
+			expect(await handle(event, ctx(fakeUi([])))).toBeUndefined();
 			expect(lookup).not.toHaveBeenCalled();
 			expect(readPrivateNetworkGrant(event.input)).toBeUndefined();
 		} finally {
@@ -177,7 +174,7 @@ describe("approval gate", () => {
 		const ui = fakeUi([outcome === "approved" ? "Allow once" : "Deny"], undefined, () => {
 			if (outcome === "error") throw new Error("UI unavailable");
 		});
-		const handler = captureGate(emitted);
+		const handler = setupGate(ui.approval, emitted).gate.beforeCall;
 		const event = webfetch("http://10.0.0.1/private");
 		const pending = handler(event, ctx(ui));
 		if (outcome === "error") await expect(pending).rejects.toThrow();
@@ -215,7 +212,7 @@ describe("approval gate", () => {
 
 	it("会话只放行同一目录内已批准的子命令", async () => {
 		const ui = fakeUi(["Allow for session", "Deny", "Deny"]);
-		const handler = captureGate();
+		const handler = setupGate(ui.approval).gate.beforeCall;
 		const context = ctx(ui);
 		expect(await handler(bash("echo first && git push origin main"), context)).toBeUndefined();
 		expect(await handler(bash("echo changed && git push origin main"), context)).toBeUndefined();
@@ -228,8 +225,8 @@ describe("approval gate", () => {
 
 	it("同一命令改用启动脚本后需重新审批", async () => {
 		delete process.env.BASH_ENV;
-		const handler = captureGate();
 		const ui = fakeUi(["Allow for session", "Deny"]);
+		const handler = setupGate(ui.approval).gate.beforeCall;
 		const context = ctx(ui);
 		expect(await handler(bash("git push origin main"), context)).toBeUndefined();
 		process.env.BASH_ENV = path.join(dir, "init.sh");
@@ -238,8 +235,8 @@ describe("approval gate", () => {
 	});
 
 	it("有待审批单元不能精确记忆时仅允许单次放行", async () => {
-		const handler = captureGate();
 		const ui = fakeUi(["Allow once", "Deny"]);
+		const handler = setupGate(ui.approval).gate.beforeCall;
 		const context = ctx(ui);
 		expect(await handler(bash('read output; git push origin main >"$output"'), context)).toBeUndefined();
 		expect(ui.selectOptions[0]).toEqual(["Allow once", "Deny", "Deny with instruction"]);
@@ -276,8 +273,8 @@ describe("approval gate", () => {
 		const file = systemPath("project", "app.conf");
 		const config = configFile("approval-gate");
 		await writeFile(config, JSON.stringify({ tools: { write: { default_action: "ask" }, edit: { default_action: "ask" } } }));
-		const handler = captureGate();
 		const ui = fakeUi(["Allow for session", "Deny", "Deny"]);
+		const handler = setupGate(ui.approval).gate.beforeCall;
 		const context = ctx(ui);
 		expect(await handler(write(file), context)).toBeUndefined();
 		expect(await handler(write(file), context)).toBeUndefined();
@@ -294,11 +291,10 @@ describe("approval gate", () => {
 			write: { facts: { "skill-modification": { path_globs, action: "ask", reason: "Review changes to agent skills." } } },
 			edit: { facts: { "skill-modification": { path_globs, action: "deny", reason: "locked" } } },
 		} }));
-		const handler = captureGate();
 		const ui = fakeUi(["Allow once"]);
-		const sessionManager = SessionManager.inMemory(dir);
-		for (const entry of loadedSkill(dir)) if (entry.type === "custom") sessionManager.appendCustomEntry(entry.customType, entry.data);
-		const context = { ...ctx(ui), sessionManager };
+		const handler = setupGate(ui.approval).gate.beforeCall;
+		loadSkill(dir);
+		const context = ctx(ui);
 		expect(await handler(write("skill://demo/SKILL.md"), context)).toBeUndefined();
 		expect(await handler(edit("skill://demo/SKILL.md"), context)).toMatchObject({ block: true, reason: expect.stringContaining("locked") });
 		expect(ui.selectCalls).toBe(1);
@@ -308,8 +304,8 @@ describe("approval gate", () => {
 		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { webfetch: { facts: {
 			"no-public": { action: "deny", network_scope: "public", reason: "intranet only" },
 		} } } }));
-		const handler = captureGate();
 		const ui = fakeUi(["Allow once"]);
+		const handler = setupGate(ui.approval).gate.beforeCall;
 		expect(await handler(webfetch("https://8.8.8.8/docs"), ctx(ui))).toMatchObject({ block: true, reason: expect.stringContaining("no-public") });
 		const event = webfetch("http://10.0.0.1/docs");
 		expect(await handler(event, ctx(ui))).toBeUndefined();
@@ -323,8 +319,8 @@ describe("approval gate", () => {
 		const lookup = vi.spyOn(resolver, "lookup");
 		try {
 			lookup.mockResolvedValueOnce([{ address: "8.8.8.8", family: 4 }]).mockResolvedValueOnce([{ address: "10.0.0.1", family: 4 }]);
-			const handler = captureGate();
 			const ui = fakeUi(["Allow for session", "Deny"]);
+			const handler = setupGate(ui.approval).gate.beforeCall;
 			const url = "http://service.test/docs";
 			expect(await handler(webfetch(url), ctx(ui))).toBeUndefined();
 			const event = webfetch(url);
@@ -346,7 +342,7 @@ describe("approval gate", () => {
 	it("webfetch 直连回环无需审批，并为当前调用固定地址", async () => {
 		const ui = fakeUi([]);
 		const event = webfetch("http://127.0.0.1:8080/private");
-		const handler = captureGate();
+		const handler = setupGate(ui.approval).gate.beforeCall;
 
 		expect(await handler(event, ctx(ui))).toBeUndefined();
 		expect(ui.selectCalls).toBe(0);
@@ -379,7 +375,7 @@ describe("approval gate", () => {
 
 	it("webfetch 私网 origin 可按会话记忆并为每次调用重新签发授权", async () => {
 		const ui = fakeUi(["Allow for session", "Deny"]);
-		const handler = captureGate();
+		const handler = setupGate(ui.approval).gate.beforeCall;
 		const first = webfetch("http://10.0.0.1:8080/first");
 		const second = webfetch("http://10.0.0.1:8080/second");
 
@@ -403,10 +399,9 @@ describe("approval gate", () => {
 	it("非交互 allow 策略为 webfetch 私网调用签发授权", async () => {
 		const configPath = configFile("approval-gate");
 		await writeFile(configPath, '{ "ui": { "non_interactive": "allow" } }');
-		const handler = captureGate();
 		const event = webfetch("http://10.0.0.1/private");
 
-		expect(await handler(event, ctx(fakeUi([]), false))).toBeUndefined();
+		expect(await handle(event, ctx(fakeUi([]), false))).toBeUndefined();
 		expect(readPrivateNetworkGrant(event.input)).toBeDefined();
 	});
 
@@ -424,10 +419,17 @@ describe("approval gate", () => {
 
 	it.each(["bash", "write", "edit"] as const)("%s 的审批内容移除控制序列并保留 Unicode", async (tool) => {
 		const payload = "审批内容\u001b[2J中文\u001b]0;injected-title\u0007\u001b_Ginjected-image\u001b\\\u001b]0;first\u001b\\保留\u001b]0;second\u001b\\";
+		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: {
+			shell: { default_action: "ask" }, write: { default_action: "ask" }, edit: { default_action: "ask" },
+		} }));
+		const file = systemPath("project", "文件");
 		const event = tool === "bash" ? bash(`echo '${payload}'`)
-			: tool === "write" ? { type: "tool_call" as const, toolName: tool, toolCallId: "write-preview", input: { path: "skill://demo/\u001b[2J文件", content: payload } }
-				: { type: "tool_call" as const, toolName: tool, toolCallId: "edit-preview", input: { path: "skill://demo/\u001b[2J文件", edits: [{ old: payload, new: "新内容" }] } };
-		const request = await requiredRequest(event);
+			: tool === "write" ? write(file, payload) : edit(file, payload);
+		const ui = fakeUi(["Deny"]);
+		const present = vi.spyOn(ui, "approval");
+		await handle(event, ctx(ui));
+		const request = present.mock.calls[0]?.[0];
+		if (!request) throw new Error("未收到审批请求");
 		const output = "units" in request ? approvalText(request.detail.command) : JSON.stringify(targetApprovalDetails(request));
 		expect(output).not.toMatch(/[\x1b\x07]/u);
 		expect(output).not.toContain("injected-title");
@@ -454,46 +456,34 @@ describe("approval gate", () => {
 		const context = { ...ctx(fakeUi([])), modelRegistry: { getAll: vi.fn(() => []), streamSimple: vi.fn() } };
 		const approval = vi.fn<ApprovalPresenter>(async () => ({ kind: "approved" }));
 		const branch = vi.spyOn(context.sessionManager, "getBranch");
-		expect(await setupGate([], approval).gate.beforeCall(event, gateContext(context))).toBeUndefined();
+		expect(await setupGate(approval).gate.beforeCall(event, context)).toBeUndefined();
 		expect(approval.mock.calls[0]?.[3].review).toBe("unavailable");
 		expect(branch).not.toHaveBeenCalled();
 		expect(context.modelRegistry.getAll).not.toHaveBeenCalled();
 	});
 });
 
-type DialogToolCall = Extract<ApprovalToolCall, { toolName: "bash" | "write" | "edit" }>;
-
-async function requiredRequest(event: DialogToolCall): Promise<ApprovalRequest> {
-	if (event.toolName === "bash") return buildBashApprovalRequest(event.input.command, { cwd: dir, command: event.input.command, env: {} }, { runtime: localApprovalPaths });
-	return buildFileApprovalRequest(event, dir, localApprovalPaths);
+function loadSkill(root: string) {
+	for (const entry of loadedSkill(root)) {
+		if (entry.type === "custom") sessionManager.appendCustomEntry(entry.customType, entry.data);
+	}
 }
 
 function systemPath(...segments: string[]): string {
 	return path.join(path.parse(dir).root, ...segments);
 }
 
-function handle(event: ToolCallEvent, context: TestContext): Promise<ToolCallEventResult | void> {
-	return captureGate()(event, context);
+function handle(event: ToolCallEvent, context: TestContext) {
+	return setupGate(context.hasUI ? context.ui.approval : undefined).gate.beforeCall(event, context);
 }
 
-function gateContext(ctx: TestContext): GateContext {
-	return { model: undefined, thinkingLevel: "off", signal: undefined, isProjectTrusted: () => true,
-		modelRegistry: { getAll: () => [], streamSimple: () => { throw new Error("未配置模型"); } },
-		...ctx, sessionManager: { getBranch: () => ctx.sessionManager.getBranch(), getSessionId: () => ctx.sessionManager.getSessionId(), getSessionFile: () => ctx.sessionManager.getSessionFile(), buildSessionProjection: () => SessionManager.inMemory().buildSessionProjection() } };
-}
-
-function setupGate(emitted: ApprovalStatusEvent[] = [], approval?: ApprovalPresenter, store = new SessionApprovalStore()) {
-	const tools = localSession().openTools(dir);
-	const { registered, add } = captureTools();
-	bindShellTools(add, tools.shell);
+function setupGate(approval?: ApprovalPresenter, emitted: ApprovalStatusEvent[] = []) {
+	const tools = localSession({ sharedLsp: true }).openTools(dir);
+	const { registered, register } = captureTools();
+	bindShellTools(register, tools.shell);
 	const gate = createApprovalGate({ onApproval: event => emitted.push(event), appendEntry() {}, appendUsage() {} },
-		tools, { kind: "interactive", store, approval });
+		tools, { kind: "interactive", store: new SessionApprovalStore(), approval });
 	return { gate, registered };
-}
-
-function captureGate(emitted?: ApprovalStatusEvent[]) {
-	const store = new SessionApprovalStore();
-	return (event: ToolCallEvent, ctx: TestContext) => setupGate(emitted, ctx.ui.approval, store).gate.beforeCall(event, gateContext(ctx));
 }
 
 function fakeUi(choices: string[], instruction?: string, onSelect?: () => void) {
@@ -511,22 +501,26 @@ function fakeUi(choices: string[], instruction?: string, onSelect?: () => void) 
 }
 
 type FakeUi = ReturnType<typeof fakeUi>;
-type TestContext = Pick<GateContext, "cwd" | "hasUI"> & { ui: FakeUi; sessionManager: Pick<GateContext["sessionManager"], "getSessionId" | "getSessionFile" | "getBranch"> };
+type TestContext = GateContext & { ui: FakeUi };
 
 function ctx(ui: FakeUi, interactive = true): TestContext {
-	return { cwd: dir, hasUI: interactive, ui, sessionManager: { getSessionId: () => "approval", getSessionFile: () => undefined, getBranch: () => [] } };
+	return {
+		cwd: dir, hasUI: interactive, ui, sessionManager, model: undefined, thinkingLevel: "off", signal: undefined,
+		isProjectTrusted: () => true,
+		modelRegistry: { getAll: () => [], streamSimple: () => { throw new Error("未配置模型"); } },
+	};
 }
 
-function bash(command: string) {
-	return { type: "tool_call", toolName: "bash", toolCallId: `bash-${command}`, input: { command } } satisfies DialogToolCall;
+function bash(command: string): ToolCallEvent {
+	return { type: "tool_call", toolName: "bash", toolCallId: `bash-${command}`, input: { command } };
 }
 
-function write(filePath: string): ToolCallEvent {
-	return { type: "tool_call", toolName: "write", toolCallId: `write-${filePath}`, input: { path: filePath, content: "x" } };
+function write(filePath: string, content = "x"): ToolCallEvent {
+	return { type: "tool_call", toolName: "write", toolCallId: `write-${filePath}`, input: { path: filePath, content } };
 }
 
-function edit(filePath: string): ToolCallEvent {
-	return { type: "tool_call", toolName: "edit", toolCallId: `edit-${filePath}`, input: { path: filePath, edits: [{ old: "a", new: "b" }] } };
+function edit(filePath: string, old = "a"): ToolCallEvent {
+	return { type: "tool_call", toolName: "edit", toolCallId: `edit-${filePath}`, input: { path: filePath, edits: [{ old, new: "b" }] } };
 }
 
 function webfetch(url: string): ToolCallEvent {

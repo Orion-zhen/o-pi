@@ -39,14 +39,14 @@ export async function executeWebFetch(params: WebFetchParams, runtime: ExecuteWe
 	if (mode === "image" && !mediaEnabled) {
 		return failureResult({ status: "failed", error: { code: "INVALID_ARGUMENT", message: "Image output is disabled by webfetch.media.mode." } });
 	}
-	if (mode === "image" && runtime.context.acceptsImages !== true) {
+	if (mode === "image" && !runtime.context.acceptsImages) {
 		return failureResult({ status: "failed", error: { code: "UNSUPPORTED_CONTENT_TYPE", message: "Current model does not support images. Use readable mode for text." } });
 	}
 	const textMode = mode === "source" ? "source" : "readable";
 	const finding = params.find !== undefined;
 	const firstPage = (params.offset ?? 0) === 0;
 	const includeMedia = !finding && firstPage && mediaEnabled;
-	const canReturnImages = includeMedia && textMode === "readable" && runtime.context.acceptsImages === true;
+	const canReturnImages = includeMedia && textMode === "readable" && runtime.context.acceptsImages;
 	const snapshotKey = snapshotKeyFor(requested, textMode, mediaEnabled, runtime.context.privateNetworkGrant);
 	const pdfKey = `pdf\0${snapshotKeyFor(requested, "readable", false, runtime.context.privateNetworkGrant)}`;
 	const useSnapshot = params.offset !== undefined || finding || params.pages !== undefined || mode === "image";

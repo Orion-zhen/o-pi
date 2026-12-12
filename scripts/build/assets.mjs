@@ -22,8 +22,6 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 	}
 	for (const directory of ["defaults", "schemas"]) await add(path.join(root, "agent", directory), `agent/${directory}`);
 	await add(path.join(root, "LICENSE"), "licenses/opi.txt");
-	await add(path.join(root, "src/harness/runtime/UPSTREAM.md"), "licenses/pi.md");
-	await add(path.join(root, "src/harness/tools/mcp/UPSTREAM.md"), "licenses/mcp.md");
 	if (!worker) {
 		if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh");
 		for (const name of ["README.md", "agent/models.example.jsonc"]) await add(path.join(root, name), name);

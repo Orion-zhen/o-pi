@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import { createTestSession } from "../../../helpers/session-manager.ts";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { GuiHistory } from "../../../../src/gui/shared/projection/history.ts";
 import { GuiStream } from "../../../../src/gui/host/projection/stream.ts";
@@ -47,7 +47,7 @@ it("并行工具从进度到完成再进入历史，大结果和图片保持可�
 	const tools = new GuiLiveTools(payloads);
 	const stream = new GuiStream(payloads);
 	const history = new GuiHistory(payloads);
-	const manager = SessionManager.inMemory();
+	const manager = createTestSession();
 	const content: ToolResultMessage["content"] = [
 		{ type: "text", text: "x".repeat(70_000) },
 		{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" },

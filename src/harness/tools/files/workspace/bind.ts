@@ -14,7 +14,7 @@ export function bindFileWorkspace(routes: FileRoutes) {
 	const configProvider = new FileToolsConfigProvider();
 	let disposed = false;
 	const observations: [string, FileEndpoint][] = [[FILE_TOOLS_OBSERVATION_STATE, host]];
-	if (personal && personal.host !== host) observations.push([`${FILE_TOOLS_OBSERVATION_STATE}.skills`, personal.host]);
+	if (personal.host !== host) observations.push([`${FILE_TOOLS_OBSERVATION_STATE}.skills`, personal.host]);
 
 	async function withConfig<T>(ctx: FileContext, target: FileEndpoint, cwd: string, signal: AbortSignal | undefined,
 		run: (options: FileToolsHostOpenOptions) => Promise<ToolOutcome<T>>): Promise<ToolOutcome<T>> {

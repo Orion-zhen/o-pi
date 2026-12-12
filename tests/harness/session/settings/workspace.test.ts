@@ -1,5 +1,6 @@
 import { parse } from "jsonc-parser";
-import { hasTrustRequiringProjectResources } from "../../../../src/harness/workspace/trust/store.ts";
+import { lockSync } from "proper-lockfile";
+import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../../../src/harness/workspace/trust/store.ts";
 import { hasRemoteSessionResources } from "../../../../src/harness/workspace/trust/remote.ts";
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -10,6 +11,25 @@ import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-settings-");
 preserveEnv("PI_CODING_AGENT_DIR");
+
+it("信任写入遵守已有文件锁，读取失败释放锁，修复后保留未修改的决定", async () => {
+	const store = new ProjectTrustStore(temp.path);
+	const file = join(temp.path, "trust.json");
+	const first = join(temp.path, "a"), second = join(temp.path, "b");
+	const trust = () => store.setMany([{ path: first, decision: true }]);
+	const original = JSON.stringify({ [second]: null });
+	await writeFile(file, original);
+	const release = lockSync(temp.path, { realpath: false, lockfilePath: `${file}.lock` });
+	try {
+		expect(trust).toThrowError(expect.objectContaining({ code: "ELOCKED" }));
+		expect(await readFile(file, "utf8")).toBe(original);
+	} finally { release(); }
+	await writeFile(file, '{"invalid":1}');
+	expect(trust).toThrow("Invalid trust store");
+	await writeFile(file, original);
+	trust();
+	expect(await readFile(file, "utf8")).toBe(`${JSON.stringify({ [first]: true, [second]: null }, null, 2)}\n`);
+});
 
 it("按原始模型标识合并项目压缩预算，保存默认模型使用下划线字段", async () => {
 	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");

@@ -9,10 +9,7 @@ export class SessionShell {
 
 	private readonly bashAbortControllers = new Set<AbortController>();
 	private pendingBashMessages: BashExecutionMessage[] = [];
-	async executeBash(
-		command: string,
-		options?: { excludeFromContext?: boolean },
-	): Promise<BashResult> {
+	async executeBash(command: string, excludeFromContext: boolean): Promise<BashResult> {
 		const abortController = new AbortController();
 		this.bashAbortControllers.add(abortController);
 
@@ -30,7 +27,7 @@ export class SessionShell {
 				},
 			);
 
-			this.recordBashResult(command, result, options);
+			this.recordBashResult(command, result, excludeFromContext);
 			return result;
 		} finally {
 			this.bashAbortControllers.delete(abortController);
@@ -38,7 +35,7 @@ export class SessionShell {
 		}
 	}
 
-	recordBashResult(command: string, result: BashResult, options?: { excludeFromContext?: boolean }): void {
+	private recordBashResult(command: string, result: BashResult, excludeFromContext: boolean): void {
 		const bashMessage: BashExecutionMessage = {
 			role: "bashExecution",
 			command,
@@ -49,7 +46,7 @@ export class SessionShell {
 			...(result.fullOutputPath !== undefined && { fullOutputPath: result.fullOutputPath }),
 			...(result.fullOutputError === undefined ? {} : { fullOutputError: result.fullOutputError }),
 			timestamp: Date.now(),
-			...(options?.excludeFromContext !== undefined && { excludeFromContext: options?.excludeFromContext }),
+			excludeFromContext,
 		};
 
 		if (this.session.isStreaming) {

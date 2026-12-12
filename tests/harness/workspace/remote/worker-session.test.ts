@@ -8,14 +8,16 @@ import { STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
 import { remoteMcp } from "../../../../src/harness/workspace/remote/client/mcp.ts";
 import { expect, it, onTestFinished } from "vitest";
 import { CONFIG_DEFINITIONS } from "../../../../src/harness/workspace/config/loader.ts";
+import { loadLspConfigResult } from "../../../../src/harness/workspace/lsp/config/loader.ts";
 import { openWorkerSession, type WorkerProcess } from "../../../../src/harness/workspace/remote/client/session.ts";
 import { RemoteFileTools } from "../../../../src/harness/workspace/remote/client/file-tools.ts";
 import { fileConfig } from "../../../helpers/file-config.ts";
 import { RemoteFileSystem } from "../../../../src/harness/workspace/remote/client/filesystem.ts";
 import { remoteProjectResources } from "../../../../src/harness/workspace/remote/client/project-resources.ts";
-import { useTempDir } from "../../../helpers/lifecycle.ts";
+import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const project = useTempDir("opi-worker-session-");
+preserveEnv("PI_CODING_AGENT_DIR");
 const worker = fileURLToPath(new URL("../../../../src/remote-worker/main.ts", import.meta.url));
 function launch(env = process.env): WorkerProcess {
 	return { child: spawn("bun", [worker], { stdio: "pipe", env, windowsHide: true }), label: "Worker",
@@ -73,6 +75,23 @@ it("远端 LSP 项目配置可缺省，写入后同一会话可读取", async ()
 		await expect(resources.configProject(CONFIG_DEFINITIONS.lsp)).resolves.toBeUndefined();
 		await writeFile(file, "{}");
 		await expect(resources.configProject(CONFIG_DEFINITIONS.lsp)).resolves.toEqual({ path: file, content: "{}" });
+	} finally { await session.dispose(); }
+});
+
+it("远端项目 LSP 配置读取失败不误报用户配置，仍可写入普通文件", async () => {
+	process.env.PI_CODING_AGENT_DIR = path.join(project.path, "agent");
+	const file = path.join(project.path, ".pi", "configs", "lsp.jsonc");
+	await mkdir(file, { recursive: true });
+	const { info, session } = await openWorkerSession(launch(), project.path);
+	try {
+		const resources = remoteProjectResources(session, info.paths);
+		const files = new RemoteFileTools(session, () => loadLspConfigResult(resources.configProject));
+		const report = await files.report(project.path, ["status"]);
+		expect(report.text).toContain(file);
+		expect(report.text).not.toContain("\nconfig: ");
+		const options = { config: await fileConfig(), sessionId: "lsp", pathAccess: { mounts: [], managedSchemes: [] } };
+		await expect(files.execute(["write", { path: "note.ts", content: "export {};" }], options)).resolves.toMatchObject({ status: "written" });
+		await files.dispose();
 	} finally { await session.dispose(); }
 });
 

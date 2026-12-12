@@ -4,7 +4,6 @@ import {
 	type ConfigProject,
 	configSchema,
 	loadConfigLayers,
-	userAgentConfigPath,
 	validateConfigLayer,
 } from "../../config/loader.ts";
 import { mergeConfigValues } from "../../config/values.ts";
@@ -63,7 +62,7 @@ export async function loadLspConfigResult(projectCwd?: ConfigProject): Promise<L
 	} catch (error) {
 		const path = error instanceof ConfigError ? error.details?.path : undefined;
 		return {
-			path: typeof path === "string" ? path : userAgentConfigPath(CONFIG_DEFINITIONS.lsp),
+			...(typeof path === "string" && { path }),
 			error: error instanceof Error ? error.message : String(error),
 		};
 	}

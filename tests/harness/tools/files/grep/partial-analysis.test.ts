@@ -1,11 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { formatCompactGrepResult } from "../../../../../src/harness/tools/files/grep/presenter.ts";
 import { useTestConfigs } from "../../../../helpers/lifecycle.ts";
-import { grepWorkspaceFiles } from "../../../../helpers/grep-tool.ts";
+import { LocalFileTools } from "../../../../../src/harness/tools/files/workspace/local-tools.ts";
+import { executeFile } from "../../../../helpers/file-invocation.ts";
 import { createGrepTestContext, expectGrepSuccess } from "./fixtures.ts";
 import { createManager, createProtocolServer, send, useTransportFixture } from "../../../workspace/lsp/transport/fixtures.ts";
 
@@ -38,13 +39,12 @@ async function setup(options: ServerOptions = {}, timeoutSeconds = 0.5) {
 		},
 	});
 	const manager = await createManager(transport, server, { request_timeout_seconds: timeoutSeconds });
+	const host = new LocalFileTools(manager);
+	onTestFinished(() => host.dispose());
 	return {
 		server,
-		search: (query = "Target", signal?: AbortSignal) => grepWorkspaceFiles(context.workspace, { query }, signal, {
-			lsp: {
-				prepareCodeAnalysis: (input) => manager.prepareCodeAnalysis(input),
-				codeAnalysis: (input) => manager.codeAnalysis(input),
-			},
+		search: (query = "Target", signal?: AbortSignal) => executeFile(["grep", { query }], {
+			host, cwd: context.workspace, sessionId: "search", ...(signal && { signal }),
 		}),
 	};
 }
@@ -139,14 +139,16 @@ describe("grep partial LSP analysis", () => {
 		expect(server.methods).not.toContain("shutdown");
 	});
 
-	it("引用请求失败时保留传入调用及其导航", async () => {
+	it("引用请求失败仍按调用关系排序并展示导航，调用被删后重新搜索不沿用旧关系", async () => {
 		await writeFile(path.join(context.workspace, "target.ts"), source);
-		await writeFile(path.join(context.workspace, "caller.ts"), "invoke();\n");
-		const caller = pathToFileURL(path.join(context.workspace, "caller.ts")).toString();
+		await writeFile(path.join(context.workspace, "another.ts"), source);
+		const callerFile = path.join(context.workspace, "caller.ts");
+		await writeFile(callerFile, "invoke();\n");
+		const caller = pathToFileURL(callerFile).toString();
+		const target = pathToFileURL(path.join(context.workspace, "target.ts")).toString();
 		const { search } = await setup({ routes: {
-			"textDocument/prepareCallHierarchy": (message, socket) => send(socket, { id: message.id, result: [{
-				...symbol, uri: pathToFileURL(path.join(context.workspace, "target.ts")).toString(),
-			}] }),
+			"textDocument/prepareCallHierarchy": (message, socket) => send(socket, { id: message.id,
+				result: JSON.stringify(message.params).includes(target) ? [{ ...symbol, uri: target }] : null }),
 			"callHierarchy/incomingCalls": (message, socket) => send(socket, { id: message.id, result: [{
 				from: { name: "caller", kind: 12, uri: caller,
 					range: { start: { line: 0, character: 0 }, end: { line: 0, character: 8 } },
@@ -162,6 +164,11 @@ describe("grep partial LSP analysis", () => {
 			relation_status: { incomingCalls: "ok", references: "unavailable" },
 			navigation: [{ kind: "caller", path: "caller.ts", line: 1, column: 1 }],
 		});
+		expect(formatCompactGrepResult(result)).toContain("caller: caller.ts:1:1");
+		expect(result.regions.map(region => region.path)).toEqual(["target.ts", "another.ts"]);
+		await writeFile(callerFile, "");
+		const updated = expectGrepSuccess(await search());
+		expect(updated.regions.find(region => region.path === "target.ts")?.roles).toEqual(["definition", "defined"]);
 	});
 
 	it("文档符号成功返回 null 时补充语法结构，不误判为 LSP 失败", async () => {

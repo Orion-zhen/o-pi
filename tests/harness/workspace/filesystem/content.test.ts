@@ -4,17 +4,20 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { fsValue } from "../../../../src/harness/workspace/filesystem/contracts/result.ts";
 import { NodeNativeFileSystem } from "../../../../src/harness/workspace/filesystem/platform/node/native-filesystem.ts";
-import { FileSystemRuntime } from "../../../../src/harness/workspace/filesystem/runtime.ts";
+import { FileToolsHost } from "../../../../src/harness/tools/files/runtime/host.ts";
+import { isFailed } from "../../../../src/harness/tools/files/shared/result.ts";
 import { fileConfig } from "../../../helpers/file-config.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 
 const workspace = useTempDir("o-pi-content-");
 
 async function openScan(input: string) {
-	const runtime = new FileSystemRuntime();
-	onTestFinished(() => runtime.dispose());
+	const host = new FileToolsHost();
+	onTestFinished(() => host.dispose());
 	const cwd = workspace.path;
-	const { filesystem, dispose } = fsValue(await runtime.open({ cwd, policy: (await fileConfig(cwd)).filesystem }));
+	const opened = await host.open({ cwd, sessionId: "scan", config: await fileConfig(cwd) });
+	if (isFailed(opened)) throw new Error(opened.error.message);
+	const { filesystem, dispose } = opened;
 	const file = fsValue(await filesystem.paths.resolveExisting(input, { expected: "file", followFinalSymlink: false }));
 	const scan = filesystem.content.scanLines(file, fsValue(await filesystem.metadata.stat(file)));
 	return { scan, dispose };

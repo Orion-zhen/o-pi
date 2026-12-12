@@ -2,9 +2,10 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { FileCredentials } from "../../../../src/harness/models/auth/credentials.ts";
-import { useTempDir } from "../../../helpers/lifecycle.ts";
+import { useModelServicesTestSetup } from "../test-support.ts";
+import { loadProvider } from "../fixtures.ts";
 
-const temp = useTempDir("opi-auth-");
+const temp = useModelServicesTestSetup();
 const token = (access: string) => ({ type: "oauth" as const, access, refresh: "fixture", expires: 100 });
 
 it("两个会话轮换凭据时串行读取最新值，等待中的取消不会覆盖已接受的写入", async () => {
@@ -52,4 +53,31 @@ it("保存同一个命令密钥后重新解析，列出凭据时不执行命令"
 	expect(await store.read("fixture")).toEqual({ type: "api_key", key: "first" });
 	await save();
 	expect(await store.read("fixture")).toEqual({ type: "api_key", key: "second" });
+});
+
+it("凭据文件损坏后拒绝旧快照，修复后按最新内容读取", async () => {
+	const path = join(temp.path, "auth.json");
+	const store = new FileCredentials(path);
+	await store.modify("fixture", async () => token("previous"));
+	await writeFile(path, '{"fixture":');
+	await expect(store.read("fixture")).rejects.toThrow(SyntaxError);
+	await expect(store.list({ signal: new AbortController().signal })).rejects.toThrow(SyntaxError);
+	for (const content of ["[]", "null", '"private-secret"']) {
+		await writeFile(path, content);
+		await expect(store.read("fixture")).rejects.toThrow(/auth\.json/);
+		await expect(store.modify("fixture", async () => token("updated"))).rejects.toThrow(/auth\.json/);
+		expect(await readFile(path, "utf8")).toBe(content);
+	}
+	await writeFile(path, "{}");
+	expect(await store.read("fixture")).toBeUndefined();
+});
+
+it("检查内置服务是否已配置时不运行密钥命令，请求凭据时才执行", async () => {
+	const marker = join(temp.path, "command.txt");
+	const apiKey = `!node -e "require('node:fs').writeFileSync(process.argv[1], 'called'); process.stdout.write('fixture')" "${marker}"`;
+	const { runtime } = await loadProvider(temp.path, { apiKey }, "openai");
+	expect(await runtime.checkAuth("openai")).toMatchObject({ type: "api_key" });
+	await expect(stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+	expect((await runtime.getAuth("openai"))?.auth.apiKey).toBe("fixture");
+	expect(await readFile(marker, "utf8")).toBe("called");
 });

@@ -28,7 +28,7 @@ export interface HarnessWorkspace {
 	agentWorkspace(ctx: AgentWorkspaceContext): AgentWorkspace;
 	userBash(shell: WorkspaceTools["shell"], ctx: ToolContext, shellPath?: string): BashOperations;
 	openTools(cwd: string): WorkspaceTools;
-	closeTools?(reason: "quit" | "reload"): Promise<void>;
+	closeTools(reason: "quit" | "reload"): Promise<void>;
 	discoverProjectResources(cwd: string, resources: WorkspaceResources): void | Promise<void>;
 	loadDefaults: LoadToolDefaults;
 	mcp: WorkspaceMcp;

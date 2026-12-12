@@ -1,65 +1,53 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
-import { projectPromptPaths, userPromptPaths } from "../../../../src/harness/context/templates/discovery.ts";
+import { expect, it, onTestFinished } from "vitest";
+import { openInteractiveSessionForTest } from "../../../helpers/interactive.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
+import { writeConfigs } from "../../../helpers/configs.ts";
 
-async function discover(cwd: string, trusted: boolean) {
-	return { promptPaths: [...userPromptPaths(), ...(trusted ? projectPromptPaths(cwd) : [])] };
+const temp = useTempDir("o-pi-prompt-resources-");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
+
+async function open(cwd: string, trusted: boolean) {
+	setTestHome(temp.path);
+	process.env.PI_OFFLINE = "1";
+	const agentDir = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
+	await writeConfigs(agentDir, { resources: { default_project_trust: trusted ? "always" : "never" } });
+	const active = await openInteractiveSessionForTest(cwd);
+	onTestFinished(() => active.dispose());
+	return active;
 }
 
-let dir: string;
-const temp = useTempDir("o-pi-prompt-resources-");
-preserveEnv("HOME", "USERPROFILE");
-
-beforeEach(() => {
-	dir = temp.path;
-	setTestHome(dir);
+it.each([true, false])("个人模板总是可用，项目模板和技能只从受信仓库加载（信任 %s）", async trusted => {
+	const project = path.join(temp.path, "repo");
+	const cwd = path.join(project, "packages", "app");
+	const personal = path.join(temp.path, ".agents", "prompts");
+	const prompts = path.join(project, ".agents", "prompts");
+	const skill = path.join(project, ".pi", "skills", "review");
+	const outside = path.join(temp.path, ".pi", "skills", "outside");
+	for (const dir of [cwd, path.join(project, ".git"), personal, prompts, skill, outside]) await mkdir(dir, { recursive: true });
+	await writeFile(path.join(personal, "ask.md"), "Ask $ARGUMENTS");
+	await writeFile(path.join(prompts, "plan.md"), "Plan $1");
+	await writeFile(path.join(skill, "SKILL.md"), "---\ndescription: Review changes\n---\nReview");
+	await writeFile(path.join(outside, "SKILL.md"), "---\ndescription: Outside repository\n---\nOutside");
+	const active = await open(cwd, trusted);
+	const commands = active.commands.map(command => command.name);
+	expect(commands).toContain("ask");
+	expect(commands.includes("plan")).toBe(trusted);
+	expect(commands.includes("skill:review")).toBe(trusted);
+	expect(commands).not.toContain("skill:outside");
+	expect(await active.runtime.session.input.preparePrompt('/plan "next release"')).toBe(trusted ? "Plan next release" : '/plan "next release"');
 });
 
-describe("agents prompt resource discovery", () => {
-	it("加载 ~/.agents/prompts 下的用户 prompt templates", async () => {
-		const prompt = path.join(dir, ".agents", "prompts", "ask.md");
-		await mkdir(path.dirname(prompt), { recursive: true });
-		await writeFile(prompt, "---\ndescription: Ask\n---\nAsk $ARGUMENTS");
+it.skipIf(process.platform === "win32")("项目只加载指向模板目录内的链接", async () => {
+	const project = path.join(temp.path, "repo");
+	const prompts = path.join(project, ".agents", "prompts");
+	await mkdir(path.join(prompts, "shared"), { recursive: true });
+	await writeFile(path.join(prompts, "shared", "ask.md"), "Ask");
+	await writeFile(path.join(project, "outside.md"), "Outside");
+	await symlink("shared/ask.md", path.join(prompts, "ask.md"));
+	await symlink("../../outside.md", path.join(prompts, "outside.md"));
 
-		expect(await discover(dir, false)).toEqual({ promptPaths: [prompt] });
-	});
-
-	it("projectTrusted 开启后加载祖先 .agents/prompts", async () => {
-		const project = path.join(dir, "repo");
-		const nested = path.join(project, "src");
-		const prompt = path.join(project, ".agents", "prompts", "plan.md");
-		await mkdir(path.join(project, ".git"), { recursive: true });
-		await mkdir(path.dirname(prompt), { recursive: true });
-		await mkdir(nested, { recursive: true });
-		await writeFile(prompt, "---\ndescription: Plan\n---\nPlan $1");
-
-		expect(await discover(nested, false)).toEqual({ promptPaths: [] });
-		expect(await discover(nested, true)).toEqual({ promptPaths: [prompt] });
-	});
-
-	it("项目扫描排除全局 ~/.agents/prompts", async () => {
-		const prompt = path.join(dir, ".agents", "prompts", "home.md");
-		await mkdir(path.dirname(prompt), { recursive: true });
-		await mkdir(path.join(dir, ".git"), { recursive: true });
-		await writeFile(prompt, "---\ndescription: Home\n---\nHome");
-
-		expect(await discover(dir, true)).toEqual({ promptPaths: [prompt] });
-	});
-
-	it.skipIf(process.platform === "win32")("项目模板链接可指向 .. 开头的子目录，越出模板目录则被忽略", async () => {
-		const project = path.join(dir, "repo");
-		const outside = path.join(dir, "outside.md");
-		const link = path.join(project, ".agents", "prompts", "outside.md");
-		const inside = path.join(path.dirname(link), "..shared", "ask.md");
-		const alias = path.join(path.dirname(link), "ask.md");
-		await writeFile(outside, "---\ndescription: Outside\n---\nOutside");
-		await mkdir(path.dirname(inside), { recursive: true });
-		await writeFile(inside, "Ask");
-		await symlink(inside, alias);
-		await symlink(outside, link);
-
-		expect(await discover(project, true)).toEqual({ promptPaths: [alias] });
-	});
+	const active = await open(project, true);
+	expect(active.runtime.session.promptTemplates.map(template => template.name)).toEqual(["ask"]);
 });

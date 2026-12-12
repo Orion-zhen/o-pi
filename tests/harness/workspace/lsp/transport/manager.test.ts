@@ -7,7 +7,7 @@ import { configuredManager, createManager, createFakeServer, createProtocolServe
 
 const transport = useTransportFixture();
 
-it("并发读取共享同一工作区的连接，不同工作区独立，reload 全部关闭", async () => {
+it("并发读取共享同一工作区的连接，不同工作区独立，reload 全部关闭", async ({ signal }) => {
 	const fake = await createProtocolServer(transport, {
 		capabilities: { documentSymbolProvider: true },
 		routes: { "textDocument/documentSymbol": (message, socket) => send(socket, { id: message.id, result: [{
@@ -19,7 +19,7 @@ it("并发读取共享同一工作区的连接，不同工作区独立，reload 
 	const manager = await createManager(transport, fake);
 	const roots = [transport.workspace, transport.configDir, transport.workspace];
 	const results = await Promise.all(roots.map(root => manager.documentAnalysis({
-		workspaceRoot: root, filePath: path.join(root, "a.ts"), content: "function outer() {\n  return 1;\n}\n",
+		signal, workspaceRoot: root, filePath: path.join(root, "a.ts"), content: "function outer() {\n  return 1;\n}\n",
 	})));
 	expect(results).toMatchObject(roots.map(() => [{ name: "outer", startLine: 1, endLine: 3 }]));
 	expect(fake.connections).toBe(2);
@@ -29,7 +29,7 @@ it("并发读取共享同一工作区的连接，不同工作区独立，reload 
 	for (const root of roots) expect((await manager.status(root)).servers).toEqual([]);
 });
 
-it("写入项目配置只通知已启动且订阅此路径的服务器", async () => {
+it("写入项目配置只通知已启动且订阅此路径的服务器", async ({ signal }) => {
 	const workspaceRoot = transport.workspace;
 	const responses = deferred<void>();
 	const watched = deferred<void>();
@@ -60,7 +60,7 @@ it("写入项目配置只通知已启动且订阅此路径的服务器", async (
 	const write = { workspaceRoot, filePath, content: "{}", created: false };
 	await manager.afterMutation(write);
 	expect(fake.connections).toBe(0);
-	await manager.prepareCodeAnalysis({ root: workspaceRoot, paths: ["a.ts"] });
+	await manager.prepareCodeAnalysis({ signal, root: workspaceRoot, paths: ["a.ts"] });
 	await responses.promise;
 	const response = (id: number) => fake.messages.find(m => m.id === id && !m.method);
 	expect(response(81)).toMatchObject({ result: [preferences] });

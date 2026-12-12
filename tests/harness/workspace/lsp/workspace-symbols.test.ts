@@ -32,12 +32,12 @@ async function search(manager: LspManager, query: string, files: Record<string, 
 }
 
 describe("工作区符号搜索", () => {
-	it("排除的工作区不启动读、写或搜索增强", async () => {
+	it("排除的工作区不启动读、写或搜索增强", async ({ signal }) => {
 		const fake = await createProtocolServer(transport, {});
 		const root = transport.workspace;
 		const manager = await managerWith({ ts: route(fake) }, { exclude_paths: [root] });
 		const document = { workspaceRoot: root, filePath: path.join(root, "a.ts"), content: "const a = 1;" };
-		expect(await manager.documentAnalysis(document)).toBeUndefined();
+		expect(await manager.documentAnalysis({ ...document, signal })).toBeUndefined();
 		expect(await manager.afterMutation({ ...document, created: true })).toBeUndefined();
 		expect(await search(manager, "target", { "a.ts": document.content })).toEqual([]);
 		expect(fake.connections).toBe(0);

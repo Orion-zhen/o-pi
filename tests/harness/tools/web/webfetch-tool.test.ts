@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { useWebFetchRuntime } from "./fetch-fixture.ts";
 import type {
-	CookieStore,
 	WebFetchOmission,
 	WebFetchResult,
 } from "../../../../src/harness/tools/web/core/types.ts";
@@ -37,24 +36,6 @@ function expectPrimaryMediaOmission(
 }
 
 describe("webfetch tool", () => {
-	it("无需交互即可发送认证请求", async () => {
-		const authenticatedStore: CookieStore = {
-			async getCookieAccess() {
-				return { header: "sid=secret" };
-			},
-			async storeFromResponse() {},
-		};
-		const rt = runtime(async () => httpResponse(200, "authenticated", { "content-type": "text/plain" }), {
-			cookieStore: authenticatedStore,
-		});
-		rt.config.webfetch.cookies.enabled = true;
-		rt.config.webfetch.cookies.blacklist = [];
-
-		const result = await executeWebFetch({ url: "https://example.com/private" }, rt);
-
-		expect(result.details).toMatchObject({ status: "success", authenticated: true });
-	});
-
 	it("为展开 Widget 保留最多 40 行、6000 字符的正文预览", async () => {
 		const body = Array.from({ length: 50 }, (_, index) => `line-${index.toString().padStart(2, "0")} ${"x".repeat(200)}`).join("\n");
 		const result = await executeWebFetch(

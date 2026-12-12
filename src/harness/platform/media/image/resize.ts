@@ -10,11 +10,6 @@ import {
 
 export type { ResizedImage } from "./resize-core.ts";
 
-function toTransferableBytes(input: Uint8Array): Uint8Array<ArrayBuffer> {
-
-	return new Uint8Array(input);
-}
-
 function isResizeImageWorkerResponse(value: unknown): value is ResizeImageWorkerResponse {
 	return (
 		value !== null && typeof value === "object" && "type" in value && value.type === IMAGE_RESIZE_WORKER_RESPONSE_TYPE
@@ -29,32 +24,15 @@ async function resizeImageInWorker(
 ): Promise<ResizedImage | null> {
 	const worker = new Worker(workerSpecifier);
 	try {
-		const inputBytesForWorker = toTransferableBytes(inputBytes);
+		const inputBytesForWorker = new Uint8Array(inputBytes);
 		return await new Promise<ResizedImage | null>((resolve, reject) => {
-			let settled = false;
-			const settle = (result: ResizedImage | null): void => {
-				if (settled) return;
-				settled = true;
-				resolve(result);
-			};
-			const fail = (error: Error): void => {
-				if (settled) return;
-				settled = true;
-				reject(error);
-			};
-
 			worker.on("message", (message: unknown) => {
-
 				if (!isResizeImageWorkerResponse(message)) return;
-				if ("error" in message) fail(new Error(message.error));
-				else settle(message.result);
+				if ("error" in message) reject(new Error(message.error));
+				else resolve(message.result);
 			});
-			worker.once("error", fail);
-			worker.once("exit", (code) => {
-				if (!settled) {
-					fail(new Error(`Image resize worker exited with code ${code}`));
-				}
-			});
+			worker.once("error", reject);
+			worker.once("exit", code => reject(new Error(`Image resize worker exited with code ${code}`)));
 			worker.postMessage(
 				{
 					inputBytes: inputBytesForWorker,

@@ -32,7 +32,7 @@ function runtime(hasUI = true) {
 	const ctx = { cwd: temp.path, hasUI, model: { id: "gpt", name: "GPT" }, isIdle: () => idle,
 		sessionManager: { getSessionName: () => "Session" }, ui: { notify } };
 	const service = new DiscordPresenceService();
-	const command = presenceCommand(() => service, hostSite);
+	const command = presenceCommand(service, hostSite);
 	return {
 		notify, service, complete: command.getArgumentCompletions,
 		start: () => service.startSession(startContext(ctx, hostSite)),

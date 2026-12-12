@@ -28,7 +28,7 @@ export function managerWorkspace(manager: SessionManager): string {
 	const cwd = manager.getCwd();
 	const dir = manager.getSessionDir();
 	const remote = isRemoteHistoryDir(dir) ? storedWorkspace(dir) : undefined;
-	const location = historyWorkspace(dir, manager.getHeader()?.cwd ?? cwd, remote);
+	const location = historyWorkspace(dir, manager.getHeader().cwd ?? cwd, remote);
 	if (location === undefined) throw new Error("会话与历史目录中的工作区不匹配。");
 	return remote ?? cwd;
 }

@@ -11,11 +11,6 @@ beforeEach(() => {
 	process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
 });
 const question = (content: string) => ({ role: "user" as const, content, timestamp: 1 });
-function pathOf(manager: SessionManager) {
-	const file = manager.getSessionFile();
-	if (!file) throw new Error("缺少持久化路径。");
-	return file;
-}
 
 it.each(["", "\n{\"type\":", "\n坏行\n{\"type\":"])('读取未终止的尾行 %j 不写文件，追加时隔开尾行', tail => {
 	const file = join(temp.path, "tail.jsonl");
@@ -46,7 +41,7 @@ it("打开空文件不改写，首条追加保留指定路径；非空的无效�
 
 it("首写与随后追加失败都不推进叶节点，重试不丢首条未回复的问题", () => {
 	const manager = SessionManager.create(temp.path);
-	const file = pathOf(manager);
+	const file = manager.getSessionFile();
 	const model = manager.appendModelChange("fixture", "patch").id;
 	const level = manager.appendThinkingLevelChange("high").id;
 	expect(existsSync(manager.getSessionDir())).toBe(false);
@@ -82,7 +77,7 @@ it("重命名后可重开，fork 保留工具、摘要和独立用量条目", ()
 	const abandoned = manager.appendUsage("cache_warm", "fixture", "patch", usage);
 	const leaf = manager.branchWithSummary(root, { summary: "另一条路径", usage }).id;
 	const file = join(dir, "renamed.jsonl");
-	renameSync(pathOf(manager), file);
+	renameSync(manager.getSessionFile(), file);
 	const reopened = SessionManager.open(file, dir);
 	expect(reopened.getEntries()).toEqual(manager.getEntries());
 	expect(reopened.getLeafEntry()).toMatchObject({ id: leaf, parentId: root, fromId: abandoned.id, usage });
@@ -90,6 +85,6 @@ it("重命名后可重开，fork 保留工具、摘要和独立用量条目", ()
 	expect(clone.getSessionId()).not.toBe(reopened.getSessionId());
 	expect(clone.getEntries()).toEqual(reopened.getEntries());
 	clone.createBranchedSession(leaf);
-	expect(SessionManager.open(pathOf(clone)).getBranch().map(e => e.id)).toEqual([root, leaf]);
+	expect(SessionManager.open(clone.getSessionFile()).getBranch().map(e => e.id)).toEqual([root, leaf]);
 	expect(reopened.getEntries().map(e => e.type)).toEqual(["message", "message", "compaction", "usage", "branch_summary"]);
 });

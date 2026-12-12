@@ -246,9 +246,9 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							submit();
 							return;
 						}
-						if (event.ctrlKey || event.metaKey) return;
-						if (event.key === "ArrowDown" || event.key === "ArrowUp") enterSuggestions(event);
-						if (event.key === "Tab" && requestFiles()) event.preventDefault();
+						if (event.key !== "Tab" || event.ctrlKey || event.metaKey) return;
+						enterSuggestions(event);
+						if (!event.defaultPrevented && requestFiles()) event.preventDefault();
 					}}
 				/>
 				<div className="composer-drop-hint" role="status" aria-hidden={fileDrop.state === "idle"}>

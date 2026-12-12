@@ -20,8 +20,8 @@ export function branchToolSelection(branch: readonly SessionEntry[], active: str
 	return applyToolModifiers(recorded, entries?.filter(isSearchModifier) ?? []);
 }
 
-export function isToolModifier(entry: unknown): boolean {
-	return typeof entry === "string" && (entry.startsWith("+") || entry.startsWith("-"));
+export function isToolModifier(entry: string): boolean {
+	return entry.startsWith("+") || entry.startsWith("-");
 }
 
 function applyToolModifiers(base: readonly string[], entries: readonly string[]): string[] {

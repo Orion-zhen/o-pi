@@ -1,7 +1,6 @@
 import readTool from "./read-tool.json" with { type: "json" };
 
 const role = "<role>You are an agent working with the user toward their goals. You ALWAYS respond in user's language.</role>";
-const modelSection = (model: string) => `<model>\nYou are powered by the model ${model} (provider: fixture).\n</model>`;
 const cwd = (workspace: string, os: string) => `<cwd>\nDate: 2026-01-02\nOS: ${os}\nWorkspace: ${workspace}\n</cwd>`;
 const policy = (extra = "") => `<tool_policy>
 - Use the narrowest suitable tool.
@@ -20,7 +19,7 @@ export function expectedRequests(model: string, sessionId: string, workspace: st
 	const probe = tool("probe");
 	const extra = tool("extra");
 	const probePolicy = (changed: boolean) => policy("\n- Use probe only for its declared purpose." + (changed ? "\n- Use extra only for its declared purpose." : ""));
-	const system = (changed: boolean) => ({ role: "system", content: [role, modelSection(model), cwd(workspace, os), probePolicy(changed), project(changed)].join("\n\n") });
+	const system = (changed: boolean) => ({ role: "system", content: [role, cwd(workspace, os), probePolicy(changed), project(changed)].join("\n\n") });
 	const first = [user("probe now")];
 	const callback = [...first,
 		{ role: "assistant", content: null, tool_calls: [{ id: "call-1", type: "function", function: { name: "probe", arguments: '{"value":"sample"}' } }] },
@@ -37,12 +36,12 @@ export function expectedRequests(model: string, sessionId: string, workspace: st
 	});
 }
 
-function branchSections(model: string, workspace: string, changed: boolean) {
-	return { preamble: role, model: modelSection(model), cwd: cwd(workspace, fixtureOS()),
+function branchSections(workspace: string, changed: boolean) {
+	return { preamble: role, cwd: cwd(workspace, fixtureOS()),
 			tool_policy: policy(), append_system_prompt: "<append_system_prompt>\nPERSONAL_APPEND\n</append_system_prompt>", project_context: project(changed) };
 }
 
-export const expectedBranchPrompt = (model: string, workspace: string) => ["SYSTEM_ALPHA", ...Object.values(branchSections(model, workspace, false))].join("\n\n");
+export const expectedBranchPrompt = (workspace: string) => ["SYSTEM_ALPHA", ...Object.values(branchSections(workspace, false))].join("\n\n");
 
 // 同一组指令和模型能力，改用 tree.jsonl 的 edited 分支与真实 read 声明。
 export function expectedBranchRequests(model: string, workspace: string) {
@@ -53,7 +52,7 @@ export function expectedBranchRequests(model: string, workspace: string) {
 		{ role: "tool", tool_call_id: "call-1", content: '<read path="input.txt" lines="1-1/1">\nBRANCH_READ_RESULT\n</read>' },
 	];
 	return [0, 1, 2, 3].map(turn => {
-		const sections = branchSections(model, workspace, !patch && turn === 3);
+		const sections = branchSections(workspace, !patch && turn === 3);
 		return { model, stream: true, store: false, prompt_cache_key: "old-session", prompt_cache_retention: "24h", stream_options: { include_usage: true },
 			fixture_option: "shared", tools: [readTool], messages: [
 				{ role: "system", content: ["SYSTEM_ALPHA", ...(patch ? [] : Object.values(sections))].join("\n\n") },

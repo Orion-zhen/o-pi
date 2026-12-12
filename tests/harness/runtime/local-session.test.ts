@@ -71,15 +71,18 @@ it.each(["patch", "flat"])("%s 原生请求与固定的五次 HTTP 请求一致"
 	bindProbeTools();
 	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
 	await open(manager, id);
-	expect(await session.readSystemPrompt()).toContain("PROJECT_ALPHA");
+	const preview = await session.readSystemPrompt();
+	expect(preview).toContain("PROJECT_ALPHA");
+	expect(preview).not.toContain("<model>");
+	expect(manager.getBranch().some(entry => entry.type === "message" && entry.message.role === "system")).toBe(false);
 	await session.prompt("probe now");
+	expect(server.requests[0]?.messages[0]?.content).toBe(preview);
 	await session.prompt("unchanged");
 	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
 	expect(await session.readSystemPrompt()).toContain("PROJECT_ALPHA");
 	session.selection.set("extra", true);
 	await session.prompt("changed");
 	const file = manager.getSessionFile();
-	if (!file) throw new Error("缺少会话文件");
 	const prefix = await readFile(file, "utf8");
 	await close();
 	await startApplication({ sessionFile: file }, new AbortController().signal, manager => open(manager, id === "patch" ? "flat" : "patch"));
@@ -100,7 +103,7 @@ it("原生会话从 auth.json 解析用户密钥，并在下一轮读取轮换�
 
 it("选择初始模型等待凭据轮换时取消启动，不等待持锁会话结束", async () => {
 	const held = deferred<void>(), release = deferred<void>(), reading = deferred<void>();
-	const update = new FileCredentials().modify("fixture", async () => {
+	const update = new FileCredentials(path.join(temp.path, "agent/auth.json")).modify("fixture", async () => {
 		held.resolve(); await release.promise;
 		return { type: "api_key", key: "rotated" };
 	});
@@ -215,7 +218,6 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 	const expected = operation === "发送" ? [["initial"], ["initial", "now"], ["initial", "now", "later"]] : [["initial"]];
 	expect(users).toEqual(expected.map(turn => turn.map(text => [{ type: "text", text }])));
 	const file = manager.getSessionFile();
-	if (!file) throw new Error("缺少会话文件");
 	await close();
 	const stored = SessionManager.open(file).getBranch().flatMap(e => e.type === "message" && e.message.role === "user" ? [e.message.content] : []);
 	expect(stored).toEqual(users.at(-1));
@@ -284,7 +286,6 @@ it("取消后等待 agent_end 的订阅者结算再关闭，重开只读到已�
 	try { await ended.promise; expect(closed).toBe(false); } finally { release.resolve(); }
 	await Promise.all([closing, prompt]);
 	const file = manager.getSessionFile();
-	if (!file) throw new Error("缺少会话文件");
 	expect(SessionManager.open(file).getBranch().at(-1)).toMatchObject({ type: "message", message: { role: "assistant", stopReason: "aborted" } });
 });
 

@@ -2,7 +2,7 @@ import { compact, type CompactionResult } from "../context/compaction/compact.ts
 import { prepareCompaction, type CompactionPreparation } from "../context/compaction/prepare.ts";
 import { branchToSummarize, generateBranchSummary } from "../context/compaction/branch.ts";
 import type { AgentContext, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
-import { type Api, contentText, retryDelayMs } from "@earendil-works/pi-ai";
+import { type Api, contentText, retryDelayMs, type RetryPolicy } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage, type Model,
 	isContextOverflow, isRecoverableLength, isRetryableAssistantError,
@@ -50,10 +50,8 @@ export class SessionRecovery {
 		if (message.role !== "assistant") return;
 		this.lastAssistantMessage = message;
 		if (message.stopReason !== "error" && message.stopReason !== "length") this.overflowRecoveryAttempted = false;
-		if (message.stopReason !== "error" && this.retryAttempt > 0) {
-			this.session.emit({ type: "auto_retry_end", success: true, attempt: this.retryAttempt });
-			this.retryAttempt = 0;
-		}
+		if (message.stopReason === "aborted") this.finishRetry(false, "Retry cancelled");
+		else if (message.stopReason !== "error") this.finishRetry(true);
 	}
 
 	async compactBeforeNextAssistantResponse(context: AgentContext): Promise<AgentContext> {
@@ -81,15 +79,16 @@ export class SessionRecovery {
 		return projection;
 	}
 
-	willRetryAfterAgentEnd(event: Extract<AgentEvent, { type: "agent_end" }>): boolean {
-		if (this.session.abortRequested) return false;
+	private retryOptions(message: AssistantMessage) {
+		const { errorMessage } = message;
+		if (!errorMessage || !isRetryableAssistantError(message) || isContextOverflow(message)) return;
 		const settings = this.session.settingsManager.getRetrySettings();
-		if (!settings.enabled || this.retryAttempt >= settings.maxRetries) {
-			return false;
-		}
+		if (settings.enabled && this.retryAttempt < settings.maxRetries) return { errorMessage, settings };
+	}
 
+	willRetryAfterAgentEnd(event: Extract<AgentEvent, { type: "agent_end" }>): boolean {
 		const message = event.messages.findLast(m => m.role === "assistant");
-		return !!message && this.isRetryableError(message);
+		return !this.session.abortRequested && !!message && !!this.retryOptions(message);
 	}
 
 	private entryId(message: AgentMessage): string {
@@ -111,7 +110,7 @@ export class SessionRecovery {
 			}
 		}
 		for (const target of targets) {
-			const entry = this.session.sessionManager.appendContextEdit(target, null);
+			const entry = this.session.sessionManager.omitFromContext(target);
 			this.session.emit({ type: "entry_appended", entry });
 		}
 		return this.refreshFinalizedContext();
@@ -149,30 +148,15 @@ export class SessionRecovery {
 	async handlePostAgentRun(): Promise<boolean> {
 		const message = this.lastAssistantMessage;
 		this.lastAssistantMessage = undefined;
-		if (this.session.abortRequested) {
-			this.finishCancelledRetry();
-			return false;
-		}
+		if (this.session.abortRequested) return false;
 		if (!message) return this.session.agent.hasQueuedMessages();
 
-		if (this.isRetryableError(message) && (await this.prepareRetry(message))) {
-			if (this.session.abortRequested) this.finishCancelledRetry();
+		const retry = this.retryOptions(message);
+		if (retry) {
+			await this.prepareRetry(message, retry.errorMessage, retry.settings);
 			return !this.session.abortRequested;
 		}
-		if (this.session.abortRequested) {
-			this.finishCancelledRetry();
-			return false;
-		}
-
-		if (message.stopReason === "error" && this.retryAttempt > 0) {
-			this.session.emit({
-				type: "auto_retry_end",
-				success: false,
-				attempt: this.retryAttempt,
-				...(message.errorMessage !== undefined && { finalError: message.errorMessage }),
-			});
-			this.retryAttempt = 0;
-		}
+		if (message.stopReason === "error") this.finishRetry(false, message.errorMessage);
 
 		if (await this.checkCompaction(message)) {
 			return !this.session.abortRequested;
@@ -314,11 +298,6 @@ export class SessionRecovery {
 		}
 	}
 
-	private isRetryableError(message: AssistantMessage): boolean {
-		if (isContextOverflow(message, this.session.model?.contextWindow ?? 0)) return false;
-		return isRetryableAssistantError(message);
-	}
-
 	private summaryRequest(task: SummaryTask, model: Model<Api>, customInstructions?: string): SummaryRequest {
 		const { kind, controller } = task;
 		return {
@@ -345,44 +324,27 @@ export class SessionRecovery {
 		};
 	}
 
-	finishCancelledRetry(): void {
+	finishRetry(success: boolean, finalError?: string) {
 		if (this.retryAttempt === 0) return;
 		const attempt = this.retryAttempt;
 		this.retryAttempt = 0;
-		this.session.emit({
-			type: "auto_retry_end",
-			success: false,
-			attempt,
-			finalError: "Retry cancelled",
-		});
+		this.session.emit({ type: "auto_retry_end", success, attempt, ...(finalError !== undefined && { finalError }) });
 	}
 
-	private async prepareRetry(message: AssistantMessage): Promise<boolean> {
-		const settings = this.session.settingsManager.getRetrySettings();
-		if (!settings.enabled || this.retryAttempt >= settings.maxRetries) return false;
-		this.retryAttempt++;
-
-		const delayMs = retryDelayMs(settings, this.retryAttempt);
-
-		this.omitRecoveryAttempt(message);
+	private async prepareRetry(message: AssistantMessage, errorMessage: string, settings: RetryPolicy) {
+		const attempt = ++this.retryAttempt;
+		const delayMs = retryDelayMs(settings, attempt);
 		this.retryAbortController = new AbortController();
+		const { signal } = this.retryAbortController;
 		try {
-			this.session.emit({
-				type: "auto_retry_start",
-				attempt: this.retryAttempt,
-				maxAttempts: settings.maxRetries,
-				delayMs,
-				errorMessage: message.errorMessage || "Unknown error",
+			this.omitRecoveryAttempt(message);
+			this.session.emit({ type: "auto_retry_start", attempt, maxAttempts: settings.maxRetries, delayMs, errorMessage });
+			await delay(delayMs, undefined, { signal }).catch(error => {
+				if (!signal.aborted) throw error;
 			});
-			await delay(delayMs, undefined, { signal: this.retryAbortController.signal });
-		} catch {
-			this.finishCancelledRetry();
-			return false;
 		} finally {
 			this.retryAbortController = undefined;
 		}
-
-		return true;
 	}
 
 	abortRetry(): void {

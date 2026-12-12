@@ -14,10 +14,8 @@ export async function lspReport(manager: LspManager, root: string, query: LspQue
 }
 
 function formatStatus(status: Awaited<ReturnType<LspManager["status"]>>): string {
-	const lines = [
-		`LSP ${status.enabled ? "enabled" : "disabled"}`,
-		`config: ${status.config_path}`,
-	];
+	const lines = [`LSP ${status.enabled ? "enabled" : "disabled"}`];
+	if (status.config_path !== undefined) lines.push(`config: ${status.config_path}`);
 	if (status.last_error !== undefined) lines.push(`last error: ${status.last_error}`);
 	if (status.servers.length === 0) {
 		lines.push("servers: none started");

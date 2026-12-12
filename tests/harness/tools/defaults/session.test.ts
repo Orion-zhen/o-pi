@@ -100,8 +100,7 @@ describe("工具选择与分支状态", () => {
 		let host = await start();
 		await host.session.prompt("使用直接工具");
 		expect(requestedTools()).toContain(name);
-		const file = host.session.sessionFile;
-		if (!file) throw new Error("缺少会话文件");
+		const file = host.session.sessionManager.getSessionFile();
 		await writeMcpFixture(cwd, { scriptOnly: true });
 		host = await start(file);
 		await expect.poll(() => host.controller.snapshot().tools.find(tool => tool.name === name)).toMatchObject({ exposure: "codemode" });
@@ -134,8 +133,7 @@ describe("工具选择与分支状态", () => {
 		for (const name of selected(host.controller)) host.controller.set(name, false);
 		await host.session.prompt("不用工具");
 		expect(requestedTools()).toEqual([]);
-		const file = host.session.sessionFile;
-		if (!file) throw new Error("缺少会话文件");
+		const file = host.session.sessionManager.getSessionFile();
 		host = await start(file);
 		await host.session.prompt("继续不用工具");
 		expect(requestedTools()).toEqual([]);
@@ -153,8 +151,7 @@ describe("工具选择与分支状态", () => {
 		await host.session.prompt("保存分支选择");
 		expect(requestedTools()).toEqual(["read", "write"]);
 		const systems = host.session.messages.filter(message => message.role === "system");
-		const file = host.session.sessionFile;
-		if (!file) throw new Error("缺少会话文件");
+		const file = host.session.sessionManager.getSessionFile();
 		host = await start();
 		await host.session.prompt("使用全局默认值");
 		expect(requestedTools()).toEqual(["codemode"]);
@@ -186,8 +183,8 @@ describe("工具选择与分支状态", () => {
 		host.controller.set("codemode", true);
 		await host.session.prompt("脚本分支");
 		const leaf = host.session.sessionManager.getLeafId();
-		const file = host.session.sessionFile;
-		if (!leaf || !file) throw new Error("缺少分支或会话文件");
+		const file = host.session.sessionManager.getSessionFile();
+		if (!leaf) throw new Error("缺少分支");
 		host.controller.set("codemode", false);
 		host = await start(file);
 		await host.session.prompt("恢复脚本分支");

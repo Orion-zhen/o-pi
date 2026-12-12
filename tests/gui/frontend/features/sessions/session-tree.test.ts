@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
-import { SessionManager } from "../../../../../src/harness/session/history/manager.ts";
+import { createTestSession } from "../../../../helpers/session-manager.ts";
 import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/history/types.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/context/skills/types.ts";
 import { sessionTree } from "../../../../../src/gui/frontend/features/sessions/tree.ts";
@@ -20,7 +20,8 @@ const skill: CustomMessageEntry<SkillLoadDetails> = {
 };
 
 function render(entry: SessionEntry) {
-	const manager = SessionManager.inMemory("/workspace", [{ type: "session", id: "fixture", version: 3, cwd: "/workspace", timestamp: entry.timestamp }, entry]);
+	const manager = createTestSession();
+	manager.copyEntries(manager.getHeader(), [entry]);
 	const history = new GuiHistory(new GuiPayloads()).project(manager);
 	return parseHTML(renderWithMemory(createElement(SessionTree, {
 		entries: history.entries, leafId: entry.id, send: async () => {}, locate() {},
@@ -29,7 +30,7 @@ function render(entry: SessionEntry) {
 
 describe("会话树遍历", () => {
 	it("长会话隐藏工具往返，保留用户消息和最终回复", () => {
-		const manager = SessionManager.inMemory();
+		const manager = createTestSession();
 		const userId = manager.appendMessage({ role: "user", content: "检查项目", timestamp: 0 }).id;
 		for (let index = 0; index < 1_100; index++) {
 			const id = `read-${index}`;
@@ -44,7 +45,7 @@ describe("会话树遍历", () => {
 	});
 
 	it("切换回旧分支后保留两条分支，工具结果后的回复归属原用户消息", () => {
-		const manager = SessionManager.inMemory();
+		const manager = createTestSession();
 		const userId = manager.appendMessage({ role: "user", content: "检查项目", timestamp: 0 }).id;
 		manager.appendMessage(assistant([call]));
 		manager.appendMessage(result);
@@ -59,7 +60,7 @@ describe("会话树遍历", () => {
 });
 
 it("多层分叉的连线和后续兄弟节点保持原有位置", () => {
-	const manager = SessionManager.inMemory();
+	const manager = createTestSession();
 	const root = manager.appendMessage({ role: "user", content: "分支起点", timestamp: 0 }).id;
 	const append = (text: string) => manager.appendMessage(assistant([{ type: "text", text }], "stop")).id;
 	const first = append("第一分支");
@@ -81,16 +82,15 @@ it("多层分叉的连线和后续兄弟节点保持原有位置", () => {
 
 describe("会话树技能消息", () => {
 	it("隐藏 system、usage 和 context_edit 节点，不隐藏被上下文删除的原始消息", () => {
-		const manager = SessionManager.inMemory();
+		const manager = createTestSession();
 		manager.appendMessage({ role: "system", content: "private instructions", timestamp: 0 });
 		const usage = assistant([]).usage;
 		manager.appendUsage("cache_warm", "test", "test", usage);
 		const userId = manager.appendMessage({ role: "user", content: "继续", timestamp: 1 }).id;
-		manager.appendContextEdit(userId, null);
+		const failed = manager.appendMessage(assistant([{ type: "text", text: "失败尝试" }], "error"));
+		manager.omitFromContext(failed.id);
 		const tree = sessionTree(new GuiHistory(new GuiPayloads()).project(manager).entries, manager.getLeafId());
-		expect(tree).toHaveLength(1);
-		expect(tree[0]?.entry.id).toBe(userId);
-		expect(tree[0]?.children).toEqual([]);
+		expect(tree).toMatchObject([{ entry: { id: userId }, children: [{ entry: { id: failed.id }, children: [] }] }]);
 	});
 
 	it("标题和图标表达技能，摘要只显示名称与引用方式", () => {

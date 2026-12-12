@@ -1,6 +1,6 @@
 # 词元估算
 
-`src/harness/context/token-counter.ts` 用于 harness 的上下文组成部分的估算、裁剪成本预览、grep 输出观测和子代理结果预算。
+`src/harness/context/token-counter.ts` 用于 harness 的上下文组成部分的估算、裁剪成本预览、grep 输出观测和正文生成速度测量。
 
 提供方已返回 `usage` 时优先使用该值。估算项在界面中使用 `~` 标记。
 
@@ -10,14 +10,13 @@
 countTextTokens(text, scope)
 countContentTokens(content, scope)
 countTextTokensSync(text, scope)
-isLocalOrPrivateHttpUrl(baseUrl)
 ```
 
-`scope` 可包含 `provider`、`modelId` 和 `baseUrl`。模型编码按 `modelId` 匹配，不根据提供方名称或兼容协议推断。
+`scope` 可包含 `modelId` 和 `baseUrl`。模型编码按 `modelId` 匹配，不根据提供方名称或兼容协议推断。
 
 异步计数保留本机或私网服务的 `/tokenize`、`/v1/tokenize` 探测，单次超时 350ms。该地址全部失败后，在当前进程中标记不可用，再使用本地计数。公网地址直接使用本地计数。
 
-同步计数不触发网络请求，与异步入口共用本地规则。grep 输出和子代理结果按消费输出的模型计数。
+同步计数不触发网络请求，与异步入口共用本地规则。grep 输出和正文生成速度按当前模型计数。
 
 ## 本地计数
 
@@ -37,4 +36,4 @@ isLocalOrPrivateHttpUrl(baseUrl)
 
 ## 返回值
 
-结果包含 `tokens`、`confidence`、`method` 和 `note`。文本方法为 `remote_tokenize`、`o200k_base`、`cl100k_base` 或 `o200k_harmony`，内容块合计使用 `content_estimate`。
+文本计数返回 `tokens`、`confidence` 和 `method`。本地服务计数使用 `remote_tokenize`，离线估算使用对应的 BPE 编码名。`countContentTokens` 直接返回文本和图片的词元总数。

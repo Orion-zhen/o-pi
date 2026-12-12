@@ -1,6 +1,6 @@
 import { getSystemMessageText, type Api, type Message, type Model } from "@earendil-works/pi-ai";
 import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
-import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import { createTestSession } from "../../../helpers/session-manager.ts";
 import { Type } from "typebox";
 import { expect, it, vi } from "vitest";
 import { pruneCommand } from "../../../../src/harness/context/prune/command.ts";
@@ -15,7 +15,7 @@ const call = (path: string) => ({ type: "toolCall" as const, id: `read-${path}`,
 const text = (text: string) => ({ type: "text" as const, text });
 
 function start(...messages: Message[]) {
-	const sessionManager = SessionManager.inMemory();
+	const sessionManager = createTestSession();
 	const append = (...batch: Message[]) => { for (const message of batch) sessionManager.appendMessage(message); };
 	append(...messages);
 	const notify = vi.fn(), waitForIdle = vi.fn(async () => {});

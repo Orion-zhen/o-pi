@@ -296,8 +296,8 @@ describe("edit", () => {
 				},
 			},
 		});
-		const { details } = expectFailure(result, "OLD_TEXT_NOT_FOUND").error;
-		expect(details?.reason === "anchor_candidates" && details.candidates.length).toBe(9);
+		const failure = expectFailure(result, "OLD_TEXT_NOT_FOUND");
+		expect(formatErrorModelResult(failure)).toContain('near line 2 text="');
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe(source);
 	});
 

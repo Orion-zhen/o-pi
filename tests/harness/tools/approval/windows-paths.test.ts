@@ -35,7 +35,7 @@ it.each([
 it("Windows 上审批远端写入和重定向时只使用 Linux 路径与 HOME", async () => {
 	const home = "/home/Dev", cwd = `${home}/repo`;
 	const remote = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: home, temporaryDirectory: "/tmp" });
-	const file = buildFileApprovalRequest({ toolName: "write", type: "tool_call", toolCallId: "w", input: { path: "~/repo/OUT", content: "" } }, cwd, remote);
+	const file = buildFileApprovalRequest({ toolName: "write", input: { path: "~/repo/OUT", content: "" } }, cwd, remote);
 	const command = 'echo ok >OUT';
 	const shell = await buildBashApprovalRequest(command, { command, cwd, env: {} }, { runtime: remote });
 	const redirect = shell.units.find(u => u.action === "write_redirect");

@@ -70,8 +70,7 @@ it("正文速度先于宿主事件发布，跨请求独立，并随会话落盘�
 	expect(partials).toEqual(observed);
 	expect(session.messages.filter((message) => message.role === "assistant").map(getAssistantPerformance)).toEqual(observed);
 
-	const file = session.sessionFile;
-	if (!file) throw new Error("会话未保存");
+	const file = session.sessionManager.getSessionFile();
 	await runtime?.dispose();
 	runtime = undefined;
 	const restored = await start(SessionManager.open(file));

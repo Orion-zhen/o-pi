@@ -54,12 +54,11 @@ export async function resizeImageInProcess(
 
 		const originalWidth = image.get_width();
 		const originalHeight = image.get_height();
-		const format = mimeType.split("/")[1] ?? "png";
 
 		if (originalWidth <= maxWidth && originalHeight <= maxHeight && inputBase64Size < maxBytes) {
 			return {
 				data: Buffer.from(inputBytes).toString("base64"),
-				mimeType: mimeType || `image/${format}`,
+				mimeType,
 				originalWidth,
 				originalHeight,
 				width: originalWidth,
@@ -82,30 +81,26 @@ export async function resizeImageInProcess(
 
 		const original = image;
 		const engine = photon;
-		function tryEncodings(width: number, height: number, jpegQualities: number[]): [EncodedCandidate, ...EncodedCandidate[]] {
+		const otherQualities = [85, 70, 55, 40].filter(quality => quality !== jpegQuality);
+		function tryEncodings(width: number, height: number): [EncodedCandidate, EncodedCandidate, ...EncodedCandidate[]] {
 			const resized = engine.resize(original, width, height, engine.SamplingFilter.Lanczos3);
-
 			try {
-				const candidates: [EncodedCandidate, ...EncodedCandidate[]] = [encodeCandidate(resized.get_bytes(), "image/png")];
-				for (const quality of jpegQualities) {
-					candidates.push(encodeCandidate(resized.get_bytes_jpeg(quality), "image/jpeg"));
-				}
-				return candidates;
+				const jpeg = (quality: number) => encodeCandidate(resized.get_bytes_jpeg(quality), "image/jpeg");
+				return [encodeCandidate(resized.get_bytes(), "image/png"), jpeg(jpegQuality), ...otherQualities.map(jpeg)];
 			} finally {
 				resized.free();
 			}
 		}
 
-		const qualitySteps = Array.from(new Set([jpegQuality, 85, 70, 55, 40]));
 		let currentWidth = targetWidth;
 		let currentHeight = targetHeight;
 
 		while (true) {
-			const [png, jpeg, ...lowerQualityJpegs] = tryEncodings(currentWidth, currentHeight, qualitySteps);
+			const [png, jpeg, ...otherJpegs] = tryEncodings(currentWidth, currentHeight);
 
-			const preferred = jpeg && jpeg.encodedSize < png.encodedSize ? [jpeg, png] : [png, jpeg];
-			for (const candidate of [...preferred, ...lowerQualityJpegs]) {
-				if (candidate && candidate.encodedSize < maxBytes) {
+			const preferred = jpeg.encodedSize < png.encodedSize ? [jpeg, png] : [png, jpeg];
+			for (const candidate of [...preferred, ...otherJpegs]) {
+				if (candidate.encodedSize < maxBytes) {
 					return {
 						data: candidate.data,
 						mimeType: candidate.mimeType,

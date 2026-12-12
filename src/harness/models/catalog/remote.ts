@@ -9,11 +9,12 @@ import {
 	type RefreshModelsContext,
 } from "@earendil-works/pi-ai";
 import { PI_BASELINE_VERSION } from "../../platform/pi-version.ts";
+import { isRecord } from "../../platform/record.ts";
 
-const DEFAULT_CATALOG_BASE_URL = "https://pi.dev";
+const CATALOG_BASE_URL = "https://pi.dev";
 const REMOTE_CATALOG_ATTEMPT_TIMEOUT_MS = 4_000;
-export const REMOTE_CATALOG_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
-export const REMOTE_CATALOG_MODEL_TYPES: readonly ModelType[] = ["chat", "image", "classifier"];
+const REMOTE_CATALOG_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const REMOTE_CATALOG_MODEL_TYPES: readonly ModelType[] = ["chat", "image", "classifier"];
 
 function mergeModels(baseline: readonly AnyModel[], dynamic: readonly AnyModel[]): readonly AnyModel[] {
 	if (!dynamic.length) return baseline;
@@ -74,34 +75,42 @@ function remoteModels(entry: ModelsStoreEntry | undefined, localGeneratedAt: num
 	return entry && isNewer(entry.lastModified, localGeneratedAt) ? entry.models : [];
 }
 
-async function requestCatalog(providerId: string, catalogBaseUrl: string, signal: AbortSignal, validator?: string): Promise<Response> {
-	const url = new URL(`/api/models/providers/${encodeURIComponent(providerId)}`, catalogBaseUrl);
+function transientNetworkError(error: unknown): boolean {
+	// Bun 直接提供错误码，Node 的 fetch 将网络错误放在 cause。
+	const cause = error instanceof Error ? error.cause ?? error : error;
+	return isRecord(cause) && typeof cause.code === "string" &&
+		["ECONNRESET", "EPIPE", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"].includes(cause.code);
+}
+
+async function requestCatalog(providerId: string, signal: AbortSignal, validator?: string): Promise<Response> {
+	const url = new URL(`/api/models/providers/${encodeURIComponent(providerId)}`, CATALOG_BASE_URL);
 	url.searchParams.set("types", REMOTE_CATALOG_MODEL_TYPES.join(","));
 	const headers = { accept: "application/json", "User-Agent": formatUserAgent({ userAgent: "detailed", version: PI_BASELINE_VERSION }),
 		...(validator && { "if-none-match": validator }) };
 	for (let attempt = 0; ; attempt++) {
 		signal.throwIfAborted();
 		const timeout = AbortSignal.timeout(REMOTE_CATALOG_ATTEMPT_TIMEOUT_MS);
+		let response: Response;
 		try {
-			const response = await fetch(url, { headers, signal: AbortSignal.any([signal, timeout]) });
-			if (attempt === 2 || ![408, 425, 429, 500, 502, 503, 504].includes(response.status)) return response;
-			await response.body?.cancel();
+			response = await fetch(url, { headers, signal: AbortSignal.any([signal, timeout]) });
 		} catch (error) {
 			signal.throwIfAborted();
-			if (attempt === 2 || (error instanceof Error && error.name === "AbortError" && !timeout.aborted)) throw error;
+			if (attempt === 2 || (!timeout.aborted && !transientNetworkError(error))) throw error;
+			continue;
 		}
+		if (attempt === 2 || ![408, 425, 429, 500, 502, 503, 504].includes(response.status)) return response;
+		await response.body?.cancel();
 	}
 }
 
-export type PersonalizeCatalog = (
+type PersonalizeCatalog = (
 	catalog: readonly AnyModel[],
 	context: RefreshModelsContext,
 ) => Promise<readonly AnyModel[]>;
 
 export function withRemoteCatalog(
 	provider: Provider,
-	catalogBaseUrl: string = DEFAULT_CATALOG_BASE_URL,
-	localGeneratedAt?: number,
+	localGeneratedAt: number | undefined,
 ): Provider {
 	const { baseline, publish, getModels, getAllModels } = modelCatalog(provider);
 	return {
@@ -118,7 +127,7 @@ export function withRemoteCatalog(
 				Date.now() - stored.checkedAt < REMOTE_CATALOG_REFRESH_INTERVAL_MS) return;
 
 			const validator = stored && stored.models.length > 0 ? stored.etag : undefined;
-			const response = await requestCatalog(provider.id, catalogBaseUrl, context.signal, validator);
+			const response = await requestCatalog(provider.id, context.signal, validator);
 			if (context.signal.aborted) return;
 			const checkedAt = Date.now();
 			if (response.status === 304 && stored) {
@@ -154,8 +163,7 @@ function migrateOpenRouterChatImageApi(models: readonly AnyModel[]): readonly An
 export function withPersonalizedCatalog(
 	provider: Provider,
 	personalize: PersonalizeCatalog,
-	catalogBaseUrl: string = DEFAULT_CATALOG_BASE_URL,
-	localGeneratedAt?: number,
+	localGeneratedAt: number | undefined,
 ): Provider {
 	const { baseline, publish, getModels, getAllModels } = modelCatalog(provider);
 	return {
@@ -168,7 +176,7 @@ export function withPersonalizedCatalog(
 			if (!context.allowNetwork || context.signal.aborted) return;
 			if (!context.force && context.stored?.checkedAt !== undefined && Date.now() - context.stored.checkedAt < REMOTE_CATALOG_REFRESH_INTERVAL_MS) return;
 
-			const response = await requestCatalog(provider.id, catalogBaseUrl, context.signal);
+			const response = await requestCatalog(provider.id, context.signal);
 			if (context.signal.aborted) return;
 			let remote: readonly AnyModel[] = [];
 			if (response.status !== 404 && response.status !== 501) {

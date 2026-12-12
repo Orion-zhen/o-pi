@@ -1,23 +1,18 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import * as lockfile from "proper-lockfile";
+import { withConfigFileLock } from "../config/file.ts";
 import { safeRealpath } from "../resources/paths.ts";
 import { pathsEqual, resolvePath } from "../../platform/storage/agent-paths.ts";
 
-export type ProjectTrustDecision = boolean | null;
-
-export interface ProjectTrustStoreEntry {
-	path: string;
-	decision: boolean;
-}
+type ProjectTrustDecision = boolean | null;
 
 export interface ProjectTrustUpdate {
 	path: string;
 	decision: ProjectTrustDecision;
 }
 
-type TrustFile = Record<string, boolean | null | undefined>;
+type TrustFile = Record<string, ProjectTrustDecision>;
 
 const TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES = [
 	"configs/session.jsonc", "configs/resources.jsonc", "configs/model.jsonc", "configs/tools.jsonc",
@@ -38,14 +33,12 @@ function findTrustFileKeys(data: TrustFile, path: string): string[] {
 	return Object.keys(data).filter((key) => pathsEqual(key, path));
 }
 
-function findNearestTrustEntry(data: TrustFile, cwd: string): ProjectTrustStoreEntry | null {
+function findNearestDecision(data: TrustFile, cwd: string): ProjectTrustDecision {
 	let currentDir = normalizeCwd(cwd);
 	while (true) {
 		for (const key of findTrustFileKeys(data, currentDir)) {
 			const value = data[key];
-			if (value === true || value === false) {
-				return { path: key, decision: value };
-			}
+			if (value !== null && value !== undefined) return value;
 		}
 
 		const parentDir = dirname(currentDir);
@@ -84,56 +77,8 @@ function readTrustFile(path: string): TrustFile {
 }
 
 function writeTrustFile(path: string, data: TrustFile): void {
-	const sorted: TrustFile = {};
-	for (const key of Object.keys(data).sort()) {
-		const value = data[key];
-		if (value === true || value === false || value === null) {
-			sorted[key] = value;
-		}
-	}
-	mkdirSync(dirname(path), { recursive: true });
+	const sorted = Object.fromEntries(Object.keys(data).sort().map(key => [key, data[key]]));
 	writeFileSync(path, `${JSON.stringify(sorted, null, 2)}\n`, "utf-8");
-}
-
-function acquireTrustLockSync(path: string): () => void {
-	const trustDir = dirname(path);
-	mkdirSync(trustDir, { recursive: true });
-	const maxAttempts = 10;
-	const delayMs = 20;
-	let lastError: unknown;
-
-	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-		try {
-			return lockfile.lockSync(trustDir, { realpath: false, lockfilePath: `${path}.lock` });
-		} catch (error) {
-			const code =
-				typeof error === "object" && error !== null && "code" in error
-					? String((error as { code?: unknown }).code)
-					: undefined;
-			if (code !== "ELOCKED" || attempt === maxAttempts) {
-				throw error;
-			}
-			lastError = error;
-			const start = Date.now();
-			while (Date.now() - start < delayMs) {
-				// 与其他进程共用上游的同步锁。
-			}
-		}
-	}
-
-	if (lastError instanceof Error) {
-		throw lastError;
-	}
-	throw new Error("Failed to acquire trust store lock");
-}
-
-function withTrustFileLock<T>(path: string, fn: () => T): T {
-	const release = acquireTrustLockSync(path);
-	try {
-		return fn();
-	} finally {
-		release();
-	}
 }
 
 export function hasTrustRequiringProjectResources(cwd: string): boolean {
@@ -172,22 +117,11 @@ export class ProjectTrustStore {
 	}
 
 	get(cwd: string): ProjectTrustDecision {
-		return this.getEntry(cwd)?.decision ?? null;
-	}
-
-	getEntry(cwd: string): ProjectTrustStoreEntry | null {
-		return withTrustFileLock(this.trustPath, () => {
-			const data = readTrustFile(this.trustPath);
-			return findNearestTrustEntry(data, cwd);
-		});
-	}
-
-	set(cwd: string, decision: ProjectTrustDecision): void {
-		this.setMany([{ path: cwd, decision }]);
+		return withConfigFileLock(this.trustPath, 0o777, () => findNearestDecision(readTrustFile(this.trustPath), cwd));
 	}
 
 	setMany(decisions: ProjectTrustUpdate[]): void {
-		withTrustFileLock(this.trustPath, () => {
+		withConfigFileLock(this.trustPath, 0o777, () => {
 			const data = readTrustFile(this.trustPath);
 			for (const { path, decision } of decisions) {
 				const key = normalizeCwd(path);

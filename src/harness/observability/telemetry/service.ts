@@ -174,6 +174,5 @@ function outputFacts(result: AgentToolResult<unknown>) {
 
 function detectsTruncation(value: unknown): boolean {
 	if (!isRecord(value)) return false;
-	if (value.truncated === true || value.output_state === "truncated" || value.output_state === "capture_truncated") return true;
-	return isRecord(value.truncation) && value.truncation.truncated === true;
+	return value.truncated === true || value.output_state === "truncated" || value.output_state === "capture_truncated";
 }

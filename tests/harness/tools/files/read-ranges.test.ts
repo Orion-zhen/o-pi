@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatReadModelResult, formatReadTextContent } from "../../../../src/harness/tools/files/read/presenter.ts";
+import { formatReadModelResult } from "../../../../src/harness/tools/files/read/presenter.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
 import { expectFailure } from "./result-fixtures.ts";
 
@@ -46,9 +46,7 @@ describe("read 多范围", () => {
 		await context.useConfig({ limits: { read_bytes: 1024 } });
 		await writeFile(path.join(context.workspace, "bytes.txt"), `${"a".repeat(600)}\nskip\n${"b".repeat(600)}\n`);
 		const result = await context.read({ path: "bytes.txt", lines: "1,3" });
-		expect(result).toMatchObject({ segments: [{ start_line: 1, end_line: 1 }], continuation: { lines: "3" } });
-		if (!("segments" in result)) throw new Error("read failed");
-		expect(Buffer.byteLength(formatReadTextContent(result))).toBeLessThanOrEqual(1024);
+		expect(result).toMatchObject({ segments: [{ content: `${"a".repeat(600)}\n` }], continuation: { lines: "3" } });
 		const next = await context.read({ path: "bytes.txt", lines: "3" });
 		expect(next).toMatchObject({ segments: [{ content: `${"b".repeat(600)}\n` }], truncated: false });
 	});

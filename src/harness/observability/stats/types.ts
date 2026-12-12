@@ -71,7 +71,6 @@ export interface ContextStats {
 	remainingTokens?: number;
 	confidence: "estimated" | "mixed";
 	items: ContextBreakdownItem[];
-	notes: string[];
 }
 
 /** 各来源的 token 数都是估算值。 */
@@ -87,10 +86,8 @@ export interface ContextBreakdownItem {
 		| "tool_outputs"
 		| "current_user"
 		| "unknown_delta";
-	label: string;
 	tokens: number;
 	share?: number;
-	note?: string;
 }
 
 /** 工具启用与调用统计；调用数据来自公开 session message。 */

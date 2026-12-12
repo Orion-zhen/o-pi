@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { parseSessionEntries } from "../../../../src/harness/session/history/jsonl.ts";
+import { join } from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { GuiHistory } from "../../../../src/gui/shared/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
@@ -15,7 +15,7 @@ const user = (content: string) => ({ role: "user" as const, content, timestamp: 
 
 describe("统一历史身份", () => {
 	it("空会话元数据不算正文，首条消息到达后不再为空", () => {
-		const manager = SessionManager.inMemory();
+		const manager = SessionManager.create(temp.path, temp.path);
 		manager.appendModelChange("test", "test");
 		const history = new GuiHistory(new GuiPayloads());
 		expect(hasContextMessages(history.project(manager))).toBe(false);
@@ -25,16 +25,17 @@ describe("统一历史身份", () => {
 		expect(hasContextMessages(history.project(manager))).toBe(false);
 		expect(contextMessages(history.project(manager))).toEqual([]);
 	});
-	it.each([undefined, "昨天", 1e20])("导入用户消息的时间 %j 不可展示时保留正文", (timestamp) => {
-		const entries = parseSessionEntries([
+	it("导入的历史问题未记录时间时保留正文", async () => {
+		const file = join(temp.path, "history.jsonl");
+		await writeFile(file, [
 			{ type: "session", version: 3, id: "fixture", cwd: temp.path, timestamp: "2026-09-28T00:00:00Z" },
-			{ type: "message", id: "question", parentId: null, timestamp: "2026-09-28T00:00:00Z", message: { role: "user", content: "历史问题", timestamp } },
+			{ type: "message", id: "question", parentId: null, timestamp: "2026-09-28T00:00:00Z", message: { role: "user", content: "历史问题" } },
 		].map((entry) => JSON.stringify(entry)).join("\n"));
-		const manager = SessionManager.inMemory(temp.path, entries);
+		const manager = SessionManager.open(file);
 		expect(contextMessages(new GuiHistory(new GuiPayloads()).project(manager))).toEqual([{ role: "user", content: "历史问题", timestamp: null }]);
 	});
 	it("切回已有分支时按该分支显示历史", () => {
-		const manager = SessionManager.inMemory();
+		const manager = SessionManager.create(temp.path, temp.path);
 		const first = manager.appendMessage(user("第一条")).id;
 		manager.appendMessage(user("第二条"));
 		const history = new GuiHistory(new GuiPayloads());
@@ -48,7 +49,6 @@ describe("统一历史身份", () => {
 		const manager = SessionManager.create(temp.path, temp.path);
 		manager.appendMessage(user("旧正文"));
 		const file = manager.getSessionFile();
-		if (!file) throw new Error("缺少会话文件");
 		const history = new GuiHistory(new GuiPayloads());
 		const before = history.project(manager);
 		await writeFile(file, (await readFile(file, "utf8")).replace("旧正文", "新正文"));
@@ -58,7 +58,7 @@ describe("统一历史身份", () => {
 		expect(before.entries.flatMap((entry) => entry.messages)).toEqual([user("旧正文")]);
 	});
 	it("压缩重排与相同时间戳不影响定位，正文只传一份", () => {
-		const manager = SessionManager.inMemory();
+		const manager = SessionManager.create(temp.path, temp.path);
 		const old = manager.appendMessage(user("已压缩的问题")).id;
 		const kept = manager.appendMessage(user("保留的问题")).id;
 		const answer = manager.appendMessage(assistant([{ type: "text", text: "唯一完整回复" }], "stop")).id;
@@ -76,9 +76,9 @@ describe("统一历史身份", () => {
 	});
 	it("带系统状态的压缩条目为每条消息保留相同的来源 ID，消息树只展示摘要", () => {
 		const timestamp = "2026-09-28T00:00:00.000Z";
-		const manager = SessionManager.inMemory("/workspace", [
-			{ type: "session", version: 3, id: "fixture", cwd: "/workspace", timestamp },
-			{ type: "compaction", id: "summary", parentId: null, timestamp, summary: "历史摘要", firstKeptEntryId: "", tokensBefore: 100,
+		const manager = SessionManager.create(temp.path, temp.path);
+		manager.copyEntries(manager.getHeader(), [
+			{ type: "compaction", id: "summary", parentId: null, timestamp, summary: "历史摘要", firstKeptEntryId: "summary", tokensBefore: 100,
 				systemMessage: { role: "system", content: "系统提示", timestamp: 100 } },
 		]);
 		const history = new GuiHistory(new GuiPayloads()).project(manager);
@@ -91,7 +91,7 @@ describe("统一历史身份", () => {
 		expect(sessionTree(history.entries, "summary")).toHaveLength(1);
 	});
 	it("追加消息和标签不会重新转换未变化的正文", () => {
-		const manager = SessionManager.inMemory();
+		const manager = SessionManager.create(temp.path, temp.path);
 		const first = manager.appendMessage(user("最初的问题")).id;
 		const history = new GuiHistory(new GuiPayloads());
 		const before = history.project(manager);

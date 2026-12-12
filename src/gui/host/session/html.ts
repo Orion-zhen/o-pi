@@ -8,9 +8,8 @@ import type { SessionExport } from "../../shared/session-export.ts";
 import { readGuiConfig } from "../config/preferences.ts";
 
 export async function sessionExport(manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">): Promise<SessionExport> {
-	const file = manager.getSessionFile();
 	const header = manager.getHeader();
-	if (!file || !header || !existsSync(file)) throw new Error("请先开始一段对话。");
+	if (!existsSync(manager.getSessionFile())) throw new Error("请先开始一段对话。");
 	const config = await readGuiConfig();
 	const { theme, theme_color, materials, fonts, font_sizes } = config.state === "ready" ? config.value : config.defaults;
 	return {

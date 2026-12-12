@@ -5,7 +5,7 @@ import type { SyntaxTreeDocument } from "./types.ts";
 
 const PARSE_DEADLINE_MS = 250;
 
-export class SyntaxAnalysisAbortedError extends Error {
+class SyntaxAnalysisAbortedError extends Error {
 	constructor() {
 		super("Tree-sitter analysis was aborted.");
 		this.name = "SyntaxAnalysisAbortedError";
