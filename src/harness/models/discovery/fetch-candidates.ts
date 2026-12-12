@@ -1,8 +1,7 @@
-import type { WorkspaceModels } from "../workspace-models.ts";
-import type { ProviderConfig } from "../config/schema.ts";
+import type { Models } from "@earendil-works/pi-ai";
 import type { ModelCandidate, ServiceConnectionCheck } from "./model-candidates.ts";
 import { catalogHeaders, catalogProtocol, catalogUrl, parseCandidatePage } from "./candidate-protocol.ts";
-import { serviceConnectionTimeoutMs } from "./service-connection.ts";
+import { catalogEndpoint, serviceConnectionTimeoutMs } from "./service-connection.ts";
 
 function httpFailure(status: number): ServiceConnectionCheck["status"] {
 	if (status === 401 || status === 403) return "auth-failed";
@@ -12,10 +11,10 @@ function httpFailure(status: number): ServiceConnectionCheck["status"] {
 	return "http-error";
 }
 
-/** 通用列表协议直接查询服务。其他协议使用会话目录，不将目录可用误报为连接成功。 */
-export async function fetchModelCandidates(models: WorkspaceModels, id: string, config: ProviderConfig, signal: AbortSignal): Promise<{
+/** 通用列表协议直接查询服务。其他协议使用本地目录，不将目录可用误报为连接成功。 */
+export async function fetchModelCandidates(models: Models, id: string, api: string | undefined, signal: AbortSignal): Promise<{
 	candidates: ModelCandidate[];
-	connection: ServiceConnectionCheck;
+	connection: ServiceConnectionCheck | { status: "unconfigured" };
 }> {
 	const started = performance.now();
 	let httpStatus: number | null = null;
@@ -24,20 +23,16 @@ export async function fetchModelCandidates(models: WorkspaceModels, id: string, 
 		candidates, connection: { status, httpStatus, checkedAt: Date.now(), latencyMs: Math.round(performance.now() - started) },
 	});
 	signal.throwIfAborted();
-	const provider = models.getProvider(id);
-	// 未声明 provider 级协议时，只从无歧义的模型连接继承，不猜测混合 API。
-	const catalog = models.getModels(id);
-	const first = catalog[0];
-	const inherited = first && catalog.every((model) => model.api === first.api && model.baseUrl === first.baseUrl) ? first : undefined;
-	const api = config.api ?? inherited?.api;
-	const address = config.baseUrl ?? provider?.baseUrl ?? inherited?.baseUrl;
-	const protocol = catalogProtocol(api);
-	if (!protocol || !address) {
-		const candidates = catalog.map(({ id, contextWindow, input }) => ({ id, contextWindow, input }));
-		return result(candidates.length ? "catalog" : "unsupported", candidates);
-	}
 	const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(serviceConnectionTimeoutMs)]);
 	try {
+		if (!await models.checkAuth(id, { signal: requestSignal })) return { candidates: [], connection: { status: "unconfigured" } };
+		const endpoint = catalogEndpoint(models.getProvider(id), api);
+		const protocol = catalogProtocol(endpoint.api);
+		const address = endpoint.baseUrl;
+		if (!protocol || !address) {
+			const candidates = models.getModels(id).map(({ id, contextWindow, input }) => ({ id, contextWindow, input }));
+			return result(candidates.length ? "catalog" : "unsupported", candidates);
+		}
 		const resolved = await models.getAuth(id, { signal: requestSignal });
 		if (!resolved) return result("auth-failed");
 		const headers = catalogHeaders(protocol, resolved.auth);

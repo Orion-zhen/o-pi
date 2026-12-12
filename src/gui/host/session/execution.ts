@@ -142,7 +142,7 @@ export class GuiExecution {
 		this.interactive.assertAvailable();
 		switch (query.query) {
 			case "modelServiceCatalog":
-				return this.interactive.track(this.context.modelServices.read(this.runtime.services.modelRuntime, query.provider, this.interactive.commandSignal));
+				return this.interactive.track(this.context.modelServices.read(this.runtime.services.modelRuntime, query, this.interactive.commandSignal));
 			case "complete": return this.interactive.track(this.interactive.complete(query.text));
 			case "settingsFile": return this.interactive.track(this.interactive.settingsFile());
 		}

@@ -125,6 +125,12 @@ export const modelsConfigSchema = Type.Object({
 export type ModelsConfig = Static<typeof modelsConfigSchema>;
 export type ProviderConfig = ModelsConfig["providers"][string];
 
+export function hasPiProviderSettings(config: ProviderConfig): boolean {
+	return !!(config.models?.length || config.baseUrl || config.headers || config.compat ||
+		(config.modelOverrides && Object.keys(config.modelOverrides).length) ||
+		config.apiKey || config.oauth || config.authHeader !== undefined);
+}
+
 /** 原生 modelOverrides 是最终用户覆盖层，扩展选项遵循同一顺序。 */
 export function modelOptions(provider: ProviderConfig, id: string) {
 	const model = provider.models?.find((entry) => entry.id === id);

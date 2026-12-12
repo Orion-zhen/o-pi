@@ -1,7 +1,7 @@
 import { defaultModelsPath, ensure_private_config_permissions, loadModelsConfig } from "./loader.ts";
 import type { ModelsConfig } from "./schema.ts";
 
-/** 请求、模型切换和候选查询使用同一次显式重载的配置。无效配置保留诊断，不阻止打开历史。 */
+/** 请求和模型切换使用同一次显式重载的配置。无效配置保留诊断，不阻止打开历史。 */
 export class SessionModelConfig {
 	private current: ModelsConfig | undefined;
 	constructor(private publish: (config: ModelsConfig | undefined, error?: string) => void) {}

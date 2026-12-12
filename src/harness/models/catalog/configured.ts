@@ -1,6 +1,6 @@
 import { type Model, type Api, type AnyModel, isModelType } from "@earendil-works/pi-ai";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
-import type { ProviderConfig } from "../config/schema.ts";
+import { hasPiProviderSettings, type ProviderConfig } from "../config/schema.ts";
 type ModelsJsonModelOverride = NonNullable<ProviderConfig["modelOverrides"]>[string];
 type ModelsJsonModel = NonNullable<ProviderConfig["models"]>[number];
 function mergeCompat(
@@ -131,18 +131,7 @@ function applyModelsJson(
 	if (config.oauth && !config.baseUrl) {
 		throw new Error(`Provider ${providerId}: "baseUrl" is required when "oauth" is set.`);
 	}
-	const hasOverrides = config.modelOverrides && Object.keys(config.modelOverrides).length > 0;
-	if (
-		!config.models?.length &&
-		!config.baseUrl &&
-		!config.headers &&
-		!config.compat &&
-		!hasOverrides &&
-		!(baseModels.length && (config.extraBody || config.dropParams)) &&
-		!config.apiKey &&
-		!config.oauth &&
-		config.authHeader === undefined
-	) {
+	if (!hasPiProviderSettings(config) && !(baseModels.length && (config.extraBody || config.dropParams))) {
 		throw new Error(
 			`Provider ${providerId}: must specify "baseUrl", "headers", "compat", "modelOverrides", or "models".`,
 		);

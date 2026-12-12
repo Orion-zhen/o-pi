@@ -2,11 +2,16 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { isNotFound } from "../../workspace/config/loader.ts";
-import { modelsConfigSchema, type ModelsConfig } from "./schema.ts";
-import { parseModelsDocument } from "./document.ts";
+import { modelsConfigSchema, type ModelsConfig, type ProviderConfig } from "./schema.ts";
+import { parseModelsDocument, type ConfigObject } from "./document.ts";
 import { createModelsValidator } from "./validation.ts";
 
 const validate = createModelsValidator(modelsConfigSchema);
+
+export function validateProviderConfig(id: string, provider: ConfigObject): ProviderConfig {
+	validate({ providers: { [id]: provider } });
+	return provider;
+}
 
 function invalidModelsConfig(path: string, reason: string): Error {
 	return new Error(`Invalid ${path}:\n${reason}`);

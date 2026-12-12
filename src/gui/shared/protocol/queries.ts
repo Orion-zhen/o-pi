@@ -1,4 +1,4 @@
-import { lit, num, str, union, type Static } from "@earendil-works/pi-schema";
+import { lit, map, num, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { GuiLiveTool, GuiShellApproval } from "./state.ts";
 import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "../workspace.ts";
@@ -22,7 +22,7 @@ export const querySchema = union([
 	object({ query: lit("mcpConfig") }),
 	object({ query: lit("sshConfig") }),
 	object({ query: lit("modelServices") }),
-	object({ query: lit("modelServiceCatalog"), provider: short }),
+	object({ query: lit("modelServiceCatalog"), provider: short, draft: opt(map(unknown())) }),
 	object({ query: lit("image"), id: short }),
 	object({ query: lit("approvalDetails"), id: short }),
 	object({ query: lit("subagentTranscript"), runId: short, offset: num({ minimum: 0 }) }),
@@ -40,6 +40,7 @@ export type GuiQuery = Static<typeof querySchema>;
 export type GlobalQuery = Extract<GuiQuery, { query: "guiConfig" | "moduleConfig" | "searchApiKeyAvailable" | "directories" | "mcpConfig" | "sshConfig" | "modelServices" | "storage" | "searchSessions" | "continueSessionSearch" }>;
 export type WorkspaceQuery = Extract<GuiQuery, { query: "workspaceFiles" | "workspaceGit" | "previewFile" | "lspServers" }>;
 export type SessionQuery = Exclude<GuiQuery, GlobalQuery | WorkspaceQuery | { query: "files" | "approvalDetails" }>;
+export type CatalogQuery = Extract<SessionQuery, { query: "modelServiceCatalog" }>;
 export interface GuiQueryResults {
 	searchSessions: SessionSearchPage;
 	continueSessionSearch: SessionSearchPage;

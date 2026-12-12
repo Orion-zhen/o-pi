@@ -1,16 +1,15 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { SessionManager as PiSessionManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, SessionManager as PiSessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { assert, expect, it, onTestFinished } from "vitest";
-import { SessionManager as OpiSessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { configureModel } from "../../../gui/helpers/model-fixture.ts";
-import { writeConfigs } from "../../../helpers/configs.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
-import { startModelServer, type ModelRequest } from "../../../helpers/model-server.ts";
-import { openTestSession } from "../../../helpers/session.ts";
+import { SessionManager as OpiSessionManager } from "../../src/harness/session/history/manager.ts";
+import { configureModel } from "../gui/helpers/model-fixture.ts";
+import { writeConfigs } from "../helpers/configs.ts";
+import { startModelServer, type ModelRequest } from "../helpers/model-server.ts";
+import { openTestSession } from "../helpers/session.ts";
+import { directions, usePiWorkspace } from "./workspace.ts";
 
-const temp = useTempDir("opi-pi-compat-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
+const workspace = usePiWorkspace();
 const keepRecentTokens = 256;
 // 让压缩保留区从本轮用户消息开始，覆盖完整的调用和结果。
 const readPrompt = "READ_FILE" + " keep".repeat(300);
@@ -21,7 +20,6 @@ async function open(history: History) {
 		const { session, dispose } = await openTestSession(history);
 		return { session, compact: () => session.recovery.compact(), [Symbol.asyncDispose]: dispose };
 	}
-	const { createAgentSession, SettingsManager } = await import("@earendil-works/pi-coding-agent");
 	const { session } = await createAgentSession({
 		sessionManager: history, tools: ["read"],
 		settingsManager: SettingsManager.inMemory({
@@ -76,15 +74,8 @@ function checkContinuation({ messages }: ModelRequest, edited: boolean) {
 	expect(JSON.stringify(messages)).not.toMatch(/COMMON_HISTORY|ORIGINAL_BRANCH|RAW_NOTE/);
 }
 
-it.runIf(process.env.OPI_TEST_PI === "1").each([
-	{ first: "Pi", second: "opi" }, { first: "opi", second: "Pi" },
-] as const)("$first → $second → $first 续聊，保留兄弟分支并回放压缩和上下文编辑", async ({ first, second }) => {
-	setTestHome(temp.path);
-	process.env.PI_OFFLINE = "1";
-	delete process.env.PI_SUBAGENT_CHILD;
-	const agentDir = process.env.PI_CODING_AGENT_DIR = join(temp.path, ".pi", "agent");
-	const cwd = join(temp.path, "workspace");
-	await mkdir(cwd);
+it.each(directions)("$first → $second → $first 续聊，保留兄弟分支并回放压缩和上下文编辑", async ({ first, second }) => {
+	const { agentDir, cwd } = workspace;
 	await writeFile(join(cwd, "input.txt"), "FILE_CONTENT");
 	const server = await startModelServer(({ messages, tools }) => {
 		if (!tools?.length) return { text: "HISTORY_SUMMARY" };
@@ -99,8 +90,7 @@ it.runIf(process.env.OPI_TEST_PI === "1").each([
 	await writeConfigs(agentDir, { session: { cache_warming: "off", compaction: { enabled: false, keep_recent_tokens: keepRecentTokens } } });
 	for (const name of ["auto-title", "discord-presence"]) await writeFile(join(agentDir, "configs", name + ".jsonc"), '{"enabled":false}');
 
-	const { SessionManager: Pi } = await import("@earendil-works/pi-coding-agent");
-	const managers = { Pi, opi: OpiSessionManager };
+	const managers = { Pi: PiSessionManager, opi: OpiSessionManager };
 	const created = managers[first].create(cwd);
 	const { fork, original } = await start(created);
 	const file = created.getSessionFile();

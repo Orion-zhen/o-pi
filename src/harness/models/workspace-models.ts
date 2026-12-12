@@ -2,8 +2,9 @@ import { join } from "node:path";
 import { createModels, type Api, type AuthCheck, type Model, type Models, type ModelsRefreshOptions, type ModelsStoreEntry, type Provider } from "@earendil-works/pi-ai";
 import { builtinProviders, getBuiltinModelDataGeneratedAt, radiusProvider } from "@earendil-works/pi-ai/providers/all";
 import { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/openrouter";
-import { modelOptions } from "./config/schema.ts";
+import { modelOptions, type ProviderConfig } from "./config/schema.ts";
 import { configuredProvider } from "./catalog/provider.ts";
+import { catalogEndpoint } from "./discovery/service-connection.ts";
 import { FileCredentials } from "./auth/credentials.ts";
 import { formatNoModelSelectedMessage } from "./auth/guidance.ts";
 import { LockedEntries } from "./auth/locked-entries.ts";
@@ -35,14 +36,30 @@ export class WorkspaceModels {
 			: withRemoteCatalog(provider, generation));
 	}
 
+	private buildProvider(id: string, config: ProviderConfig) {
+		const base = config.oauth === "radius" && config.baseUrl
+			? radiusProvider({ id, name: config.name ?? id, gateway: config.baseUrl.replace(/\/v1\/?$/u, "") })
+			: this.providers.get(id);
+		return configuredProvider(id, config, base);
+	}
+
+	previewProvider(id: string, config: ProviderConfig) {
+		const provider = this.buildProvider(id, config);
+		const address = catalogEndpoint(provider, config.api).baseUrl;
+		const sameAddress = address === catalogEndpoint(this.getProvider(id), this.config.provider(id)?.api).baseUrl;
+		// 新地址只能使用配置中明确指定的密钥，不继承原服务的登录凭据或环境密钥。
+		const preview = sameAddress ? createModels({ credentials: this.credentials }) : createModels();
+		preview.setProvider(sameAddress || config.apiKey ? provider : { ...provider, auth: {} });
+		return preview;
+	}
+
 	private configure(id: string) {
 		const config = this.config.provider(id);
 		let provider = this.providers.get(id);
 		this.errors.delete(id);
 		if (config) {
 			try {
-				if (config.oauth === "radius" && config.baseUrl) provider = radiusProvider({ id, name: config.name ?? id, gateway: config.baseUrl.replace(/\/v1\/?$/u, "") });
-				provider = configuredProvider(id, config, provider);
+				provider = this.buildProvider(id, config);
 			} catch (error) { this.errors.set(id, String(error)); }
 		}
 		if (provider) this.collection.setProvider(provider);

@@ -9,7 +9,9 @@ export default defineConfig({
 		env: { OPI_NO_NOTIFICATIONS: "1" },
 		testTimeout: 15_000,
 		setupFiles: ["./tests/helpers/worker-setup.ts"],
-		exclude: ["**/node_modules/**", "**/.git/**", "o-pet/**"],
+		...(process.env.OPI_TEST_PI === "1"
+			? { include: ["tests/pi/**/*.test.ts"] }
+			: { exclude: ["**/node_modules/**", "**/.git/**", "o-pet/**", "tests/pi/**"] }),
 		coverage: {
 			provider: "v8",
 			include: ["src/**/*.ts"],

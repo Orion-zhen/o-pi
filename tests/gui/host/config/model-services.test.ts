@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getApiProviders } from "@earendil-works/pi-ai/compat";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
+import { handleGuiRequest } from "../../../../src/gui/host/request.ts";
 import { parseModelsDocument } from "../../../../src/harness/models/config/document.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { dispatchCurrent, queryCurrent } from "../current-session.ts";
@@ -130,11 +131,11 @@ it("添加并保存后仍可获取候选、继续添加，统一重载才注册�
 	const document = await savedModels();
 	const content = editJsonc(document.content, ["providers", "local", "models", 1], candidates[0]);
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
-	expect(await catalog()).toMatchObject({ candidates, changes: "models", connection: { status: "connected" } });
+	expect(await catalog()).toMatchObject({ candidates, reloadRequired: true, connection: { status: "connected" } });
 	expect(fetch).toHaveBeenCalledTimes(2);
 	const second = editJsonc(content, ["providers", "local", "models", 2], candidates[2]);
 	await client.dispatch({ action: "saveModelServices", original: content, content: second }, null);
-	expect(await catalog()).toMatchObject({ candidates, changes: "models", connection: { status: "connected" } });
+	expect(await catalog()).toMatchObject({ candidates, reloadRequired: true, connection: { status: "connected" } });
 	expect(models().map(({ id }) => id)).toEqual(["model"]);
 	await dispatchCurrent(client, { action: "reload" });
 	expect(models().find(model => model.id === "second")).toBeDefined();
@@ -143,10 +144,63 @@ it("添加并保存后仍可获取候选、继续添加，统一重载才注册�
 	expect((await catalog()).candidates).toEqual(candidates);
 	const removed = editJsonc(second, ["providers", "local", "models", 1], undefined);
 	await client.dispatch({ action: "saveModelServices", original: second, content: removed }, null);
-	expect(await catalog()).toMatchObject({ candidates, changes: "models", connection: { status: "connected" } });
+	expect(await catalog()).toMatchObject({ candidates, reloadRequired: true, connection: { status: "connected" } });
 	await dispatchCurrent(client, { action: "reload" });
 	expect((await catalog()).candidates).toEqual(candidates);
 	expect(models().find(model => model.id === "remote")).toBeUndefined();
+});
+
+it("用新服务草稿获取候选，服务和模型一起保存，手动重载后才可用", async () => {
+	await startSession(provider);
+	const document = await savedModels();
+	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [{ id: "remote", context_length: 8192 }] }));
+	const config = { api: provider.api, baseUrl: "https://new.test/v1", apiKey: "draft-key", headers: { "X-Test": "draft" } };
+	const catalog = await queryCurrent(client, { query: "modelServiceCatalog", provider: "custom", draft: config });
+	expect(catalog.reloadRequired).toBe(false);
+	expect(catalog.candidates).toEqual([{ id: "remote", contextWindow: 8192 }]);
+	expect(String(fetch.mock.calls[0]?.[0])).toBe("https://new.test/v1/models");
+	const headers = new Headers(fetch.mock.calls[0]?.[1]?.headers);
+	expect(headers.get("Authorization")).toBe("Bearer draft-key");
+	expect(headers.get("X-Test")).toBe("draft");
+	expect((await savedModels()).content).toBe(document.content);
+	const customModels = () => readSnapshot(client).models.filter(model => model.provider === "custom");
+	expect(customModels()).toEqual([]);
+	const content = editJsonc(document.content, ["providers", "custom"], { ...config, models: catalog.candidates });
+	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
+	expect(customModels()).toEqual([]);
+	await dispatchCurrent(client, { action: "reload" });
+	expect(customModels()).toMatchObject([{ id: "remote", contextWindow: 8192 }]);
+});
+
+it("仅覆盖协议兼容选项的内置服务仍可继承 SDK 连接", async () => {
+	await startSession(provider);
+	const document = await savedModels();
+	const auth = path.join(path.dirname(document.path), "auth.json");
+	await writeFile(auth, JSON.stringify({ openai: { type: "api_key", key: "stored" } }));
+	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
+	const draft = { api: "openai-responses", compat: {} };
+	const catalog = await queryCurrent(client, { query: "modelServiceCatalog", provider: "openai", draft });
+	expect(catalog.connection.status).toBe("connected");
+	expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer stored");
+});
+
+it("草稿可继承模型连接，混合协议只读本地候选及其覆盖值", async () => {
+	await startSession(provider);
+	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id: "remote" }] }));
+	const first = { id: "first", api: provider.api, baseUrl: "https://first.test/v1", maxTokens: "1." };
+	const query = (models: object[]) => handleGuiRequest(client, "query", {
+		sessionId: client.selected?.id,
+		value: { query: "modelServiceCatalog", provider: "custom", draft: {
+			apiKey: "draft", models, modelOverrides: { first: { contextWindow: 4096, input: ["text", "image"] } },
+		} },
+	});
+	expect(await query([first])).toMatchObject({ connection: { status: "connected" }, candidates: [{ id: "remote" }] });
+	expect(String(fetch.mock.calls[0]?.[0])).toBe("https://first.test/v1/models");
+	const second = { id: "second", api: "anthropic-messages", baseUrl: "https://second.test" };
+	expect(await query([first, second])).toMatchObject({
+		connection: { status: "catalog" }, candidates: [{ id: "first", contextWindow: 4096, input: ["text", "image"] }, { id: "second" }],
+	});
+	expect(fetch).toHaveBeenCalledOnce();
 });
 
 it("磁盘模型字段损坏不影响检测已加载的连接", async () => {
@@ -155,7 +209,7 @@ it("磁盘模型字段损坏不影响检测已加载的连接", async () => {
 	await writeFile(document.path, editJsonc(document.content, ["providers", "local", "models", 0, "contextWindow"], -1));
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id: "candidate" }] }));
 	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({
-		changes: "models", candidates: [{ id: "candidate" }], connection: { status: "connected" },
+		reloadRequired: true, candidates: [{ id: "candidate" }], connection: { status: "connected" },
 	});
 });
 
@@ -167,10 +221,42 @@ it("服务已指定地址和协议时，模型排序和模型地址修改仅标�
 	const content = editJsonc(document.content, ["providers", "local", "models"], [{ ...two, baseUrl: "https://new.test/v1" }, one]);
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
-	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ changes: "models", connection: { status: "connected" } });
+	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ reloadRequired: true, connection: { status: "connected" } });
 });
 
-it("待重载时查询仍使用会话的地址和认证，重载后才切换连接", async () => {
+it("检测同名服务的连接草稿不替换会话的地址和认证", async () => {
+	await startSession(provider);
+	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [] }));
+	const query = { query: "modelServiceCatalog", provider: "local" } as const;
+	const draft = { ...provider, baseUrl: "https://draft.test/v1", apiKey: "draft", models: [{ id: "model", contextWindow: "1." }] };
+	expect(await queryCurrent(client, { ...query, draft })).toMatchObject({ reloadRequired: false, connection: { status: "connected" } });
+	await queryCurrent(client, query);
+	expect(fetch.mock.calls.map(([url, options]) => [String(url), new Headers(options?.headers).get("Authorization")])).toEqual([
+		["https://draft.test/v1/models", "Bearer draft"],
+		["http://localhost:8080/v1/models", "Bearer local"],
+	]);
+});
+
+it("新地址不使用旧地址的存储凭据，草稿检测保留已保存配置的重载提示", async () => {
+	await startSession(provider);
+	const document = await savedModels();
+	await writeFile(path.join(path.dirname(document.path), "auth.json"), JSON.stringify({ local: { type: "api_key", key: "stored" } }));
+	const saved = { ...provider, baseUrl: "https://new.test/v1", apiKey: "saved" };
+	const content = editJsonc(document.content, ["providers", "local"], saved);
+	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
+	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [] }));
+	const query = { query: "modelServiceCatalog", provider: "local" } as const;
+	await queryCurrent(client, query);
+	const draft = { api: provider.api, baseUrl: "https://draft.test/v1" };
+	expect(await queryCurrent(client, { ...query, draft })).toMatchObject({ reloadRequired: true, connection: { status: "unconfigured" } });
+	await queryCurrent(client, { ...query, draft: { ...draft, apiKey: "draft" } });
+	await queryCurrent(client, { ...query, draft: { ...provider, authHeader: true } });
+	expect(fetch.mock.calls.map(([, options]) => new Headers(options?.headers).get("Authorization"))).toEqual([
+		"Bearer saved", "Bearer draft", "Bearer stored",
+	]);
+});
+
+it("待重载时按已保存的地址和认证获取候选", async () => {
 	await startSession(provider);
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id: "remote" }] }));
 	const document = await savedModels();
@@ -179,19 +265,19 @@ it("待重载时查询仍使用会话的地址和认证，重载后才切换连�
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	const query = { query: "modelServiceCatalog", provider: "local" } as const;
 	expect(await queryCurrent(client, query)).toMatchObject({
-		candidates: [{ id: "remote" }], changes: "connection",
+		candidates: [{ id: "remote" }], reloadRequired: true,
 		connection: { status: "connected", httpStatus: 200, checkedAt: expect.any(Number), latencyMs: expect.any(Number) },
 	});
-	expect(String(fetch.mock.calls[0]?.[0])).toBe("http://localhost:8080/v1/models");
-	expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer local");
+	expect(String(fetch.mock.calls[0]?.[0])).toBe("https://new.test/v1/models");
+	expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer new-key");
 	fetch.mockResolvedValue(Response.json({ data: [{ id: "new-remote" }] }));
 	await dispatchCurrent(client, { action: "reload" });
-	expect(await queryCurrent(client, query)).toMatchObject({ candidates: [{ id: "new-remote" }], changes: "none", connection: { status: "connected" } });
+	expect(await queryCurrent(client, query)).toMatchObject({ candidates: [{ id: "new-remote" }], reloadRequired: false, connection: { status: "connected" } });
 	expect(String(fetch.mock.calls[1]?.[0])).toBe("https://new.test/v1/models");
 	expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe("Bearer new-key");
 });
 
-it("未配置认证时不请求服务，保存认证并重载后可获取候选", async () => {
+it("未配置认证时不请求服务，保存认证后即可获取候选", async () => {
 	await startSession({ ...provider, apiKey: undefined });
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [{ id: "remote" }] }));
 	const query = { query: "modelServiceCatalog", provider: "local" } as const;
@@ -199,26 +285,29 @@ it("未配置认证时不请求服务，保存认证并重载后可获取候选"
 	const document = await savedModels();
 	const content = editJsonc(document.content, ["providers", "local", "apiKey"], "new-key");
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
-	expect(await queryCurrent(client, query)).toMatchObject({ changes: "connection", connection: { status: "unconfigured" } });
 	expect(fetch).not.toHaveBeenCalled();
+	expect(await queryCurrent(client, query)).toMatchObject({ reloadRequired: true, candidates: [{ id: "remote" }], connection: { status: "connected" } });
 	await dispatchCurrent(client, { action: "reload" });
 	expect(await queryCurrent(client, query)).toMatchObject({ candidates: [{ id: "remote" }], connection: { status: "connected" } });
 	expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer new-key");
 });
 
-it("尚未加载的新服务明确提示初始化连接，不影响已有服务查询", async () => {
+it("先保存空服务即可获取候选，再保存模型，手动重载一次后可选", async () => {
 	await startSession(provider);
 	const document = await savedModels();
-	const content = editJsonc(document.content, ["providers", "new"], { ...provider, models: [] });
+	const content = editJsonc(document.content, ["providers", "new"], { api: provider.api, baseUrl: provider.baseUrl, apiKey: "new-key" });
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [{ id: "remote" }] }));
-	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "new" })).toMatchObject({
-		candidates: [], changes: "connection", connection: { status: "unavailable" },
-	});
-	expect(fetch).not.toHaveBeenCalled();
+	const catalog = await queryCurrent(client, { query: "modelServiceCatalog", provider: "new" });
+	expect(catalog).toMatchObject({ candidates: [{ id: "remote" }], reloadRequired: true, connection: { status: "connected" } });
+	expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer new-key");
+	const updated = editJsonc(content, ["providers", "new", "models"], catalog.candidates);
+	await client.dispatch({ action: "saveModelServices", original: content, content: updated }, null);
+	expect(readSnapshot(client).models.some(model => model.provider === "new")).toBe(false);
 	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ candidates: [{ id: "remote" }], connection: { status: "connected" } });
 	await dispatchCurrent(client, { action: "reload" });
-	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "new" })).toMatchObject({ candidates: [{ id: "remote" }], changes: "none" });
+	expect(readSnapshot(client).models).toContainEqual(expect.objectContaining({ provider: "new", id: "remote" }));
+	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "new" })).toMatchObject({ candidates: [{ id: "remote" }], reloadRequired: false });
 });
 
 it("候选获取失败或返回空列表不影响已配置模型和保存", async () => {
@@ -240,9 +329,9 @@ it("静态服务保存后提示重载，重载更新当前模型", async () => {
 	const document = await savedModels();
 	const content = editJsonc(document.content, ["providers", "local", "models", 0, "contextWindow"], 32768);
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
-	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ changes: "models" });
+	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ reloadRequired: true });
 	await dispatchCurrent(client, { action: "reload" });
-	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ changes: "none" });
+	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ reloadRequired: false });
 	expect(readSnapshot(client).model).toMatchObject({ id: "model", contextWindow: 32768 });
 });
 

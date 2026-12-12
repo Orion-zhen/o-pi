@@ -12,7 +12,7 @@ export const mcpClientRegistrations = [mcpDefaultRegistration, "dcr", "cimd"] as
 
 export function parseMcpConfig(content: string): McpConfig {
 	if (!content.trim()) throw new Error("MCP 配置不能为空，请使用 {} 清空配置。");
-	const value: unknown = JSON.parse(content);
+	const value: unknown = JSON.parse(content.replace(/^\uFEFF/u, ""));
 	if (!isRecord(value)) throw new Error("MCP 配置必须是 JSON 对象。");
 	if (value.mcpServers !== undefined && !isRecord(value.mcpServers)) throw new Error("mcpServers 必须是 JSON 对象。");
 	return value;

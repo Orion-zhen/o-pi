@@ -1,6 +1,6 @@
-# Pi 上游跟进与会话兼容
+# Pi 上游跟进与兼容性验证
 
-opi 独立维护运行时，按需移植 [Pi 上游](https://github.com/earendil-works/pi) 的功能和修复。每次审查都要检查 JSONL 会话兼容性。
+opi 独立维护运行时，按需移植 [Pi 上游](https://github.com/earendil-works/pi) 的功能和修复。每次审查都要验证共享配置、凭据、项目信任、模型缓存和 JSONL 会话的兼容性。
 
 ## 审查上游更新
 
@@ -8,10 +8,25 @@ opi 独立维护运行时，按需移植 [Pi 上游](https://github.com/earendil
 
 1. 比较上次完整审查的标签与目标标签。未指定目标时，使用最新稳定版。仅升级依赖时，从当前依赖版本开始比较。
 2. 获取完整的变更文件清单，逐项检查 `packages/coding-agent/` 和 opi 所用 Pi 依赖的相关源码及测试差异。必要时沿调用链核对默认值、执行顺序和错误处理。
-3. 单独检查 `packages/coding-agent/src/core/` 下的会话管理、消息和压缩逻辑，以及 `pi-ai` 和 `pi-agent-core` 的消息类型。即使文件头版本未变，也要核对条目字段、迁移和回放行为。
-4. 对照 [opi 运行时](runtime/README.md) 确认影响。优先处理会话不兼容、数据丢失和可复现的错误。跳过仅影响 TUI、CLI、外部扩展、包管理和对外 RPC 的改动。
+3. 核对 `packages/coding-agent/src/` 下 `core/` 和 `extensions/mcp/` 中共享文件的路径、字段、默认值、合并顺序和迁移规则。会话还要检查消息、压缩、回放逻辑及 `pi-ai` 和 `pi-agent-core` 的消息类型，即使文件头版本未变。
+4. 对照 [opi 运行时](runtime/README.md) 确认影响。优先处理共享文件不兼容、数据丢失和可复现的错误。跳过不影响共享文件且仅涉及 TUI、CLI、外部扩展、包管理或对外 RPC 的改动。
 5. 按[依赖升级](../../package.json)和源码移植两类列出候选项，注明上游提交、影响和验证方法。移植源码时保留来源、版权和许可声明。
 6. 完整审查后更新审查标签，记录尚未处理的兼容问题。若差异清单被截断或只审查了部分模块，列出未覆盖范围，保留原审查标签。双向验证通过后，单独记录 Pi 版本和对应的 opi 提交。
+
+## 共享文件兼容约定
+
+Pi 和 opi 使用同一用户目录，默认是 `~/.pi/agent/`。双方应能读取对方保存的文件，按相同规则解释共享字段。修改一项时保留无关条目、未知字段和未展开的密钥引用。私有扩展不要求另一端实现，但不能妨碍另一端加载共享内容。
+
+| 文件 | 验证内容 |
+| --- | --- |
+| `models.json` | 模型定义、覆盖项、认证优先级、请求头、opi 扩展和保存后的重载 |
+| `mcp.json`、项目 `.pi/mcp.json` | 本地与 HTTP 服务、认证、工具暴露规则、项目信任和同名覆盖 |
+| `auth.json` | API 密钥引用、OAuth 凭据轮换和删除 |
+| `mcp-auth.json` | 旧 URL 键迁移、同地址多账号隔离、令牌更新和注销 |
+| `trust.json` | 父目录信任继承、子目录拒绝和撤销 |
+| `models-store.json` | 一端刷新模型目录后，另一端离线恢复 |
+
+opi 不读写 Pi 的 `settings.json`。opi 专用配置放在 `configs/`，详见[配置分层](workspace/configuration.md)。
 
 ## JSONL 兼容约定
 
@@ -24,20 +39,22 @@ Pi 和 opi 应能先后打开同一份会话文件，在指定分支原地续聊
 
 ## 验证
 
-修改[会话存储与回放](../../src/harness/session/history/)后，运行定向测试。
-
-```bash
-bun run test tests/harness/session/history tests/gui/host/projection/history-projection.test.ts \
-  tests/harness/context/system-prompt/session.test.ts
-```
-
-[双向续聊测试](../../tests/harness/session/history/pi-compat.test.ts)使用临时用户目录、合成会话和本地模拟模型服务。常规测试跳过这组用例，构建和运行 opi 无需加载该包。
+审查 Pi 上游、升级 Pi 依赖或修改共享文件的读写与回放时，运行[兼容性测试套件](../../tests/pi/)。新增共享文件或改变共享字段语义时，同步补充用例。
 
 ```bash
 bun run test:pi
 ```
 
-测试分别按 `Pi → opi → Pi` 和 `opi → Pi → opi` 续写同一文件。中间一端从历史节点分支，调用 `read`、编辑上下文并压缩。原端重开后检查分支引用、压缩边界和系统快照，再从下一轮模型请求核对摘要、保留消息、编辑结果和工具调用配对。
+套件使用已安装的 `@earendil-works/pi-coding-agent` 和 opi 读写同一份临时文件。每个用例使用独立的用户目录、工作区和模拟数据。常规 `bun run test` 排除该目录，构建和运行 opi 无需加载 Pi 测试依赖。
+
+[会话测试](../../tests/pi/sessions.test.ts)分别按 `Pi → opi → Pi` 和 `opi → Pi → opi` 续写同一文件。中间一端从历史节点分支，调用 `read`、编辑上下文并压缩。原端重开后检查分支引用、压缩边界和系统快照，再从下一轮模型请求核对摘要、保留消息、编辑结果和工具调用配对。
+
+修改[会话存储与回放](../../src/harness/session/history/)后，另运行定向测试。
+
+```bash
+bun run test tests/harness/session/history tests/gui/host/projection/history-projection.test.ts \
+  tests/harness/context/system-prompt/session.test.ts
+```
 
 ## Pi 源码许可
 

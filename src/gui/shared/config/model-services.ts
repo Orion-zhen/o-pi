@@ -11,5 +11,5 @@ export type ModelServiceConnection = ServiceConnectionCheck | { status: "unavail
 export interface ModelServiceCatalog {
 	candidates: ModelCandidate[];
 	connection: ModelServiceConnection;
-	changes: "none" | "models" | "connection";
+	reloadRequired: boolean;
 }

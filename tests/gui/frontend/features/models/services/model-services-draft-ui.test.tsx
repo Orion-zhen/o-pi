@@ -116,7 +116,7 @@ function connectionFixture() {
 		api: "openai-completions", baseUrl: "http://localhost/v1", apiKey: "local", models: [{ id: "m" }],
 	} } });
 	const value: ModelServiceCatalog = {
-		candidates: [{ id: "m", contextWindow: 8192 }, { id: "remote" }], changes: "none",
+		candidates: [{ id: "m", contextWindow: 8192 }, { id: "remote" }], reloadRequired: false,
 		connection: { status: "connected", httpStatus: 200, checkedAt: Date.now(), latencyMs: 12 },
 	};
 	return {
@@ -153,27 +153,36 @@ it("收起的服务自动检测但不修改草稿，点击 badge 重测不会展
 	expect(badge()?.textContent).toBe("已连接");
 });
 
-it("连接修改后显示待保存，保存后显示待重载，重载后自动更新状态", async () => {
+it("连接草稿只在点击后检测，保存后显示待重载，重载后自动更新状态", async () => {
 	const fixture = connectionFixture();
 	await render(<View {...fixture} sessionId="first" />);
 	await click(button("编辑服务 local"));
 	await click(named("请求设置"));
 	await click(button("强制 Bearer 认证"));
 	expect(badge()?.textContent).toBe("待保存");
-	expect(badge()?.getAttribute("aria-disabled")).toBe("true");
-	expect(named("重新获取")?.disabled).toBe(true);
-	await click(badge());
+	expect(badge()?.getAttribute("aria-disabled")).toBe("false");
 	expect(fixture.catalogQuery).toHaveBeenCalledOnce();
-	fixture.catalogQuery.mockResolvedValueOnce({ ...fixture.value, changes: "connection" });
+	await click(named("获取模型"));
+	const draft = fixture.catalogQuery.mock.calls[1]?.[0].draft;
+	expect(draft).toMatchObject({ authHeader: true });
+	expect(draft).not.toHaveProperty("models");
+	expect(badge()?.textContent).toBe("已连接");
+	expect(document.querySelector(".service-form")?.textContent).toContain("1 个可添加的候选模型");
+	expect(fixture.send).not.toHaveBeenCalled();
+	fixture.catalogQuery.mockResolvedValueOnce({ ...fixture.value, reloadRequired: true });
 	await click(named("保存"));
-	expect(badge()?.textContent).toBe("待重载");
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
+	expect(badge()?.textContent).toBe("已连接");
+	expect(document.querySelector(".service-form > .service-tag")?.textContent).toBe("待重载");
+	await click(named("添加模型"));
+	await act(async () => document.querySelector<HTMLInputElement>('[aria-label="模型 ID"]')?.click());
+	expect(document.querySelector('[role="option"]')?.textContent).toBe("remote");
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
 	await render(<View {...fixture} sessionId="first" revision={1} ready={false} />);
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
 	expect(badge()?.getAttribute("aria-disabled")).toBe("true");
 	await render(<View {...fixture} sessionId="first" revision={1} ready />);
 	expect(badge()?.textContent).toBe("已连接");
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(4);
 });
 
 it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变化不重复检测", async () => {
@@ -184,7 +193,7 @@ it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变�
 	await click(button("编辑服务 local"));
 	const expectRetryDisabled = (disabled: boolean) => {
 		expect(badge()?.getAttribute("aria-disabled")).toBe(String(disabled));
-		expect(named("重新获取")?.disabled).toBe(disabled);
+		expect((named("获取模型") ?? named("重新获取"))?.disabled).toBe(disabled);
 	};
 	expectRetryDisabled(true);
 	await click(badge());
@@ -206,7 +215,7 @@ it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变�
 
 it("仅模型配置待重载时保留连接状态，表单单独提示重载", async () => {
 	const fixture = connectionFixture();
-	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, changes: "models" });
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, reloadRequired: true });
 	await render(<View {...fixture} sessionId="first" />);
 	expect(badge()?.textContent).toBe("已连接");
 	await click(button("编辑服务 local"));
@@ -214,16 +223,35 @@ it("仅模型配置待重载时保留连接状态，表单单独提示重载", a
 });
 
 it.each([
-	["unavailable", "connection", "待重载", "请先保存并重载新服务"],
-	["unconfigured", "none", "未配置认证", "请先配置认证"],
-] as const)("%s 检测结果与 %s 配置差异分别决定提示", async (status, changes, label, message) => {
+	["unavailable", "未检测", "未找到服务配置"],
+	["unconfigured", "未配置认证", "请先配置认证"],
+] as const)("%s 检测结果决定提示", async (status, label, message) => {
 	const fixture = connectionFixture();
-	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, candidates: [], changes, connection: { status } });
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, candidates: [], connection: { status } });
 	await render(<View {...fixture} sessionId="first" />);
 	expect(badge()?.textContent).toBe(label);
 	await click(button("编辑服务 local"));
 	expect(document.querySelector(".service-form")?.textContent).toContain(message);
 	expect(document.querySelector(".service-form > .service-tag")).toBeNull();
+});
+
+it("待重载提示独立于草稿检测，添加全部候选后不再提示选择", async () => {
+	const fixture = connectionFixture();
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, reloadRequired: true });
+	await render(<View {...fixture} sessionId="first" />);
+	await click(button("编辑服务 local"));
+	await click(named("请求设置"));
+	await click(button("强制 Bearer 认证"));
+	const reload = () => document.querySelector(".service-form > .service-tag")?.textContent;
+	expect(reload()).toBe("待重载");
+	await click(named("获取模型"));
+	expect(reload()).toBe("待重载");
+	await click(named("添加模型"));
+	await act(async () => document.querySelector<HTMLInputElement>('[aria-label="模型 ID"]')?.click());
+	await click(document.querySelector('[role="option"]'));
+	await act(async () => document.querySelector(".service-add")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+	expect(document.querySelector(".service-models")?.textContent).toContain("候选模型已全部添加");
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
 });
 
 it("查询失败显示安全文案，手动重试恢复连接状态", async () => {

@@ -11,7 +11,7 @@ async function setup(config: ProviderConfig) {
 	const modelsPath = path.join(temp.path, "models.json");
 	await writeFile(modelsPath, JSON.stringify({ providers: { local: { apiKey: "configured", ...config } } }), { mode: 0o600 });
 	const runtime = await fixtureModels(temp.path);
-	return { runtime, modelsPath, query: () => fetchModelCandidates(runtime, "local", config, new AbortController().signal) };
+	return { runtime, modelsPath, query: () => fetchModelCandidates(runtime.collection, "local", config.api, new AbortController().signal) };
 }
 
 it.each(["https://models.test", "https://models.test/v1", "https://models.test/v1/"])("Anthropic 自动匹配 %s 的地址、认证和分页", async (baseUrl) => {
@@ -93,7 +93,7 @@ it("已取消的候选查询不返回 原生目录", async () => {
 	const reason = new Error("cancelled");
 	controller.abort(reason);
 	const fetch = vi.spyOn(globalThis, "fetch");
-	await expect(fetchModelCandidates(runtime, "local", config, controller.signal)).rejects.toBe(reason);
+	await expect(fetchModelCandidates(runtime.collection, "local", config.api, controller.signal)).rejects.toBe(reason);
 	expect(fetch).not.toHaveBeenCalled();
 });
 

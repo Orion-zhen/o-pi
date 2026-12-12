@@ -12,9 +12,9 @@ const temp = useModelServicesTestSetup();
 async function setup(config: Record<string, unknown> = {}) {
 	const modelsPath = path.join(temp.path, "models.json");
 	await writeFile(modelsPath, JSON.stringify({ providers: { local: {
-		baseUrl: "https://models.test/v1", api: "openai-completions", apiKey: "configured", ...config,
+		...connection, apiKey: "configured", ...config,
 	} } }), { mode: 0o600 });
-	return fixtureModels(temp.path);
+	return (await fixtureModels(temp.path)).collection;
 }
 
 it("无模型定义也能读取候选，存储凭据优先于服务配置的密钥", async () => {
@@ -23,7 +23,7 @@ it("无模型定义也能读取候选，存储凭据优先于服务配置的密�
 	await credentials.modify("local", async () => ({ type: "api_key", key: "stored" }));
 	const runtime = await setup({ headers: { "X-Token": "$TOKEN" } });
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [{ id: "m" }] }));
-	const result = await fetchModelCandidates(runtime, "local", connection, new AbortController().signal);
+	const result = await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
 	expect(result).toMatchObject({ candidates: [{ id: "m" }], connection: { status: "connected", httpStatus: 200 } });
 	expect(Object.fromEntries(new Headers(fetch.mock.calls[0]?.[1]?.headers))).toEqual({ accept: "application/json", authorization: "Bearer stored", "x-token": "header-token" });
 	expect(runtime.getModels("local")).toEqual([]);
@@ -33,7 +33,7 @@ it("候选请求每次解析 provider 请求头，保留显式 Authorization", a
 	const token = path.join(temp.path, "token");
 	const command = path.join(temp.path, "header.cjs");
 	await writeFile(command, `process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(token)}, "utf8"));`);
-	const runtime = await setup({ headers: { Authorization: "Custom auth", "X-Token": `!"${process.execPath}" "${command}"` } });
+	const runtime = await setup({ baseUrl: "https://models.test/v1/", headers: { Authorization: "Custom auth", "X-Token": `!"${process.execPath}" "${command}"` } });
 	const headers: Headers[] = [];
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
 		headers.push(new Headers(init?.headers));
@@ -41,7 +41,7 @@ it("候选请求每次解析 provider 请求头，保留显式 Authorization", a
 	});
 	for (const value of ["first", "second"]) {
 		await writeFile(token, value);
-		await fetchModelCandidates(runtime, "local", { ...connection, baseUrl: "https://models.test/v1/" }, new AbortController().signal);
+		await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
 	}
 	expect(headers.map((value) => value.get("X-Token"))).toEqual(["first", "second"]);
 	expect(headers.map((value) => value.get("Authorization"))).toEqual(["Custom auth", "Custom auth"]);
@@ -52,7 +52,7 @@ it("认证命令失败仍返回脱敏状态，不发送候选请求", async () =
 	expect(await runtime.checkAuth("local")).toBeDefined();
 	await expect(runtime.getAuth("local")).rejects.toThrow("sk-secret");
 	const fetch = vi.spyOn(globalThis, "fetch");
-	const result = await fetchModelCandidates(runtime, "local", connection, new AbortController().signal);
+	const result = await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
 	expect(result).toMatchObject({ candidates: [], connection: { status: "auth-failed", httpStatus: null } });
 	expect(JSON.stringify(result)).not.toContain("sk-secret");
 	expect(fetch).not.toHaveBeenCalled();
@@ -63,7 +63,7 @@ it.each([
 ])("拒绝无法用作添加候选的响应 %j", async (payload) => {
 	const runtime = await setup();
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(payload));
-	expect(await fetchModelCandidates(runtime, "local", connection, new AbortController().signal)).toMatchObject({
+	expect(await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal)).toMatchObject({
 		candidates: [], connection: { status: "invalid-response", httpStatus: 200 },
 	});
 	expect(runtime.getModels("local")).toEqual([]);
@@ -75,7 +75,7 @@ it.each([
 	const runtime = await setup();
 	const response = new Response("sk-secret upstream details", { status: httpStatus });
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
-	const result = await fetchModelCandidates(runtime, "local", connection, new AbortController().signal);
+	const result = await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
 	expect(result).toMatchObject({ candidates: [], connection: { status, httpStatus, checkedAt: expect.any(Number), latencyMs: expect.any(Number) } });
 	expect(JSON.stringify(result)).not.toContain("sk-secret");
 	expect(response.bodyUsed).toBe(true);
@@ -84,7 +84,7 @@ it.each([
 it("空模型列表也表示已连接，HTML 页面不能确认连接", async () => {
 	const runtime = await setup();
 	vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ data: [] })).mockResolvedValueOnce(new Response("<html>login</html>"));
-	const query = () => fetchModelCandidates(runtime, "local", connection, new AbortController().signal);
+	const query = () => fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
 	expect(await query()).toMatchObject({ candidates: [], connection: { status: "connected" } });
 	expect(await query()).toMatchObject({ candidates: [], connection: { status: "invalid-response" } });
 });
@@ -93,9 +93,24 @@ it("认证成功后地址无效不误报认证失败，也不泄露地址", asyn
 	const config = { ...connection, baseUrl: "not-a-url?key=sk-secret" };
 	const runtime = await setup(config);
 	const fetch = vi.spyOn(globalThis, "fetch");
-	const result = await fetchModelCandidates(runtime, "local", config, new AbortController().signal);
+	const result = await fetchModelCandidates(runtime, "local", config.api, new AbortController().signal);
 	expect(result.connection.status).toBe("invalid-address");
 	expect(JSON.stringify(result)).not.toContain("sk-secret");
+	expect(fetch).not.toHaveBeenCalled();
+});
+
+it("候选查询的超时预算覆盖认证检查", async () => {
+	const runtime = await setup();
+	const timeout = new AbortController();
+	vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+	vi.spyOn(runtime, "checkAuth").mockImplementation(async (_, options) => {
+		timeout.abort();
+		options?.signal?.throwIfAborted();
+		return undefined;
+	});
+	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
+	const result = await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
+	expect(result.connection.status).toBe("timeout");
 	expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -109,7 +124,7 @@ it("探测超时返回超时状态", async () => {
 		signal.addEventListener("abort", () => reject(signal.reason), { once: true });
 		timeout.abort(new DOMException("timeout", "TimeoutError"));
 	}));
-	expect(await fetchModelCandidates(runtime, "local", connection, new AbortController().signal)).toMatchObject({
+	expect(await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal)).toMatchObject({
 		candidates: [], connection: { status: "timeout", httpStatus: null },
 	});
 });
@@ -124,7 +139,7 @@ it("会话取消中止候选网络请求", async () => {
 		started.resolve();
 	}));
 	const controller = new AbortController();
-	const request = fetchModelCandidates(runtime, "local", connection, controller.signal);
+	const request = fetchModelCandidates(runtime, "local", connection.api, controller.signal);
 	await started.promise;
 	controller.abort();
 	await expect(request).rejects.toThrow();

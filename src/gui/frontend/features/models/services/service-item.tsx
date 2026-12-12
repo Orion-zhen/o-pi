@@ -3,29 +3,13 @@ import { ChevronRight } from "lucide-react";
 import type { ChangeDraft } from "./service-draft.ts";
 import type { ConfigObject } from "../../../../../harness/models/config/document.ts";
 import type { DraftProvider } from "./model-settings.ts";
-import { sameServiceConnection } from "../../../../../harness/models/discovery/service-connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { ServiceForm } from "./service-form.tsx";
-import { ServiceConnectionBadge, type ServiceConnectionState } from "./service-connection-badge.tsx";
-import { useServiceCatalog, type CatalogSession, type ServiceCatalogState } from "./use-service-catalog.ts";
-
-function catalogMessage({ phase, value }: ServiceCatalogState): string {
-	const failed = "获取候选模型失败，可重试或手动填写模型 ID";
-	if (phase === "loading") return "获取候选模型…";
-	if (phase === "failed") return failed;
-	if (!value) return "";
-	switch (value.connection.status) {
-		case "connected": return "";
-		case "catalog": return "候选来自 Pi SDK 目录，未验证服务连接";
-		case "unsupported": return "不支持当前协议的远端模型查询，可手动填写模型 ID";
-		case "unavailable": return value.changes === "connection" ? "请先保存并重载新服务，再获取候选模型" : "";
-		case "unconfigured": return "请先配置认证，也可直接手动填写模型 ID";
-		default: return failed;
-	}
-}
+import { ServiceConnectionBadge } from "./service-connection-badge.tsx";
+import { useServiceCatalog, type CatalogSession } from "./use-service-catalog.ts";
 
 interface ServiceItemProps {
 	id: string;
@@ -39,15 +23,7 @@ interface ServiceItemProps {
 }
 
 export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, session, changeDraft }: ServiceItemProps) {
-	const connectionDirty = !sameServiceConnection(config, savedConfig);
-	const catalog = useServiceCatalog({ id, session, savedContent: JSON.stringify(savedConfig ?? null),
-		enabled: !connectionDirty, disabled });
-	const connection: ServiceConnectionState = !session ? { status: "unchecked" } : connectionDirty ? { status: "unsaved" }
-		: catalog.phase === "loading" ? { status: "checking" }
-		: catalog.value?.changes === "connection" ? { status: "reload-required" }
-		: catalog.value?.connection ?? { status: catalog.phase === "failed" ? "check-failed" : "unchecked" };
-	const status = !session ? "选择会话后获取候选模型"
-		: connectionDirty ? "请先保存并重载连接配置，再获取候选模型" : catalogMessage(catalog);
+	const catalog = useServiceCatalog({ id, session, savedConfig, config, disabled });
 	const name = config.name || id;
 	const address = config.baseUrl && URL.canParse(config.baseUrl) ? new URL(config.baseUrl).host : "";
 	const remove = () => changeDraft((current) => editJsonc(current, ["providers", id], undefined));
@@ -62,7 +38,7 @@ export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, 
 						<span>{config.api || "API 未设置"}</span>
 					</span>
 				</CollapsibleTrigger>
-				<ServiceConnectionBadge id={id} connection={connection} retry={catalog.retry}
+				<ServiceConnectionBadge id={id} connection={catalog.connection} retry={catalog.retry}
 					disabled={!catalog.canRetry} />
 				<div className="service-item-actions">
 					<ConfirmAction label={`删除服务 ${id}`} disabled={disabled} confirm={remove} />
@@ -74,7 +50,7 @@ export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, 
 				</div>
 			</div>
 			<CollapsibleContent lazy><ServiceForm id={id} config={config} disabled={disabled}
-				catalog={catalog} status={status} changeDraft={changeDraft} /></CollapsibleContent>
+				catalog={catalog} changeDraft={changeDraft} /></CollapsibleContent>
 		</article>
 	</Collapsible></Reveal>;
 }

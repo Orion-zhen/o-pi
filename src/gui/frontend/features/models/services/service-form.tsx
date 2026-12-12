@@ -18,22 +18,21 @@ interface ServiceFormProps {
 	config: DraftProvider;
 	disabled: boolean;
 	catalog: ServiceCatalogState;
-	status: string;
 	changeDraft: ChangeDraft;
 }
 
-export function ServiceForm({ id, config, disabled, catalog: state, status, changeDraft }: ServiceFormProps) {
+export function ServiceForm({ id, config, disabled, catalog, changeDraft }: ServiceFormProps) {
 	const apis = useContext(ModelApiChoicesContext);
-	const { value: catalog, canRetry, retry } = state;
-	const loading = state.phase === "loading";
-	const candidates = catalog?.candidates ?? [];
+	const { connection, canRetry, retry } = catalog;
+	const loading = connection.status === "checking";
+	const firstCheck = connection.status === "unchecked" || connection.status === "unsaved";
 	const compat = serviceCompatSettings(id, config);
 	const change: ChangeConfig = (path, value) => {
 		changeDraft((current) => editJsonc(current, ["providers", id, ...path], value));
 	};
 
 	return <div className="service-form">
-		{catalog?.changes === "models" && <span role="status" className="service-tag">待重载</span>}
+		{catalog.reloadRequired && <span role="status" className="service-tag">待重载</span>}
 		<div className="settings-fields">
 			<ServiceText label="服务名称" value={config.name} defaultValue={id} placeholder={id}
 				disabled={disabled} change={(value) => change(["name"], value)} />
@@ -49,9 +48,9 @@ export function ServiceForm({ id, config, disabled, catalog: state, status, chan
 			<ServiceBoolean label="强制 Bearer 认证" value={config.authHeader} defaultValue={false}
 				disabled={disabled} change={(value) => change(["authHeader"], value)} />
 		</div></Disclosure>
-		<ServiceModels providerId={id} provider={config} candidates={candidates} disabled={disabled} change={change} status={status}
+		<ServiceModels providerId={id} provider={config} catalog={catalog} disabled={disabled} change={change}
 			actions={<Button size="sm" variant="outline" disabled={!canRetry} onClick={retry}>
-				<MorphIcon icon={loading ? LoaderCircle : RefreshCw} spring="smooth" size="1em" className={loading ? "animate-spin" : undefined} />重新获取
+				<MorphIcon icon={loading ? LoaderCircle : RefreshCw} spring="smooth" size="1em" className={loading ? "animate-spin" : undefined} />{firstCheck ? "获取模型" : "重新获取"}
 			</Button>} />
 	</div>;
 }

@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Plus } from "lucide-react";
-import type { ModelCandidate } from "../../../../../harness/models/discovery/model-candidates.ts";
+import type { ServiceCatalogState } from "./use-service-catalog.ts";
 import { configuredModels, type DraftProvider } from "./model-settings.ts";
 import { modelSettingsView } from "./settings-view.ts";
 import { Feedback } from "@/ui/feedback.tsx";
@@ -11,14 +11,30 @@ import type { ChangeConfig } from "./service-draft.ts";
 import { AddServiceItem } from "./add-service-item.tsx";
 import { ModelItem } from "./model-item.tsx";
 
-export function ServiceModels({ providerId, provider, candidates, disabled, change, actions, status }: {
+function catalogMessage({ connection, candidates, draft, reloadRequired }: ServiceCatalogState, available: number) {
+	switch (connection.status) {
+		case "unchecked": return "选择可用会话后获取候选模型";
+		case "unsaved": return "可用当前配置获取候选模型，也可手动填写模型 ID";
+		case "checking": return "获取候选模型…";
+		case "connected":
+			if (!draft && !reloadRequired) return "";
+			if (!candidates.length) return "服务未返回模型，可手动填写模型 ID";
+			return available ? `有 ${available} 个可添加的候选模型，点击“添加模型”选择` : "候选模型已全部添加";
+		case "catalog": return "候选来自 Pi SDK 目录，未验证服务连接";
+		case "unsupported": return "不支持当前协议的远端模型查询，可手动填写模型 ID";
+		case "unavailable": return "未找到服务配置";
+		case "unconfigured": return "请先配置认证，也可直接手动填写模型 ID";
+		default: return "获取候选模型失败，可重试或手动填写模型 ID";
+	}
+}
+
+export function ServiceModels({ providerId, provider, catalog, disabled, change, actions }: {
 	providerId: string;
 	provider: DraftProvider;
-	candidates: ModelCandidate[];
+	catalog: ServiceCatalogState;
 	disabled: boolean;
 	change: ChangeConfig;
 	actions: ReactNode;
-	status: string;
 }) {
 	const [adding, setAdding] = useState(false);
 	const addButton = useRef<HTMLButtonElement>(null);
@@ -33,7 +49,8 @@ export function ServiceModels({ providerId, provider, candidates, disabled, chan
 		change(["models"], next);
 	};
 	const defined = new Set(ids);
-	const available = candidates.filter(({ id }) => !defined.has(id));
+	const available = catalog.candidates.filter(({ id }) => !defined.has(id));
+	const status = catalogMessage(catalog, available.length);
 	const add = (id: string) => {
 		const model = available.find((model) => model.id === id) ?? { id };
 		change(["models", definitions.length], model);
