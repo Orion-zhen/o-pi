@@ -34,7 +34,8 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 	const outputHint = defaults.maxTokens !== undefined ? `继承：${textValue(defaults.maxTokens)}`
 		: compat.api === "openai-completions" || compat.api === "openai-responses" ? "不限制（由服务端决定）" : "继承 SDK 输出预算";
 	const defaultLevel = fields.defaultThinkingLevel ?? defaults.defaultThinkingLevel;
-	const defaultUnavailable = defaultLevel !== undefined && !thinking.rows.some((row) => row.level === defaultLevel && row.available);
+	const levelAvailable = (level: string) => thinking.rows.some((row) => row.level === level && row.available);
+	const defaultUnavailable = defaultLevel !== undefined && !levelAvailable(defaultLevel);
 
 	return <Reveal layout="position"><Collapsible open={open} onOpenChange={setOpen} asChild>
 		<article className="service-model" aria-label={`模型 ${id}`}>
@@ -74,7 +75,7 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 					disabled={disabled} change={(value) => edit(["reasoning"], value)} />
 				<ServiceThinkingFormat settings={compat} disabled={disabled} change={edit} />
 				<ServiceChoice label="默认思考等级" value={fields.defaultThinkingLevel} defaultValue={defaults.defaultThinkingLevel}
-					options={thinking.rows.map((row) => [row.level, row.level, !row.available] as const)} unsetLabel="不指定"
+					options={thinking.rows.map((row) => row.level)} optionAvailable={levelAvailable} unsetLabel="不指定"
 					unavailable={!thinking.reasoning ? "开启思考能力后可设置默认等级。" : undefined}
 					hint={defaultUnavailable ? "已配置的等级当前不可选，运行时会自动调整。请改选或重置。" : undefined}
 					disabled={disabled} change={(value) => edit(["defaultThinkingLevel"], value)} />

@@ -38,7 +38,7 @@ test("编辑服务、增删模型和切换 JSON 共用草稿，保存与放弃�
 	const model = local.getByRole("article", { name: "模型 reasoning-model", exact: true });
 	await model.getByLabel("上下文 Token", { exact: true }).fill("65536");
 	await model.getByLabel("最大输出 Token", { exact: true }).fill("8192");
-	await model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "图片", exact: true }).click();
+	await model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "image", exact: true }).click();
 	await model.getByRole("switch", { name: "思考能力", exact: true }).check();
 	await selectSetting(page, "默认思考等级", "high");
 	await model.getByRole("button", { name: "采样参数", exact: true }).click();
@@ -95,8 +95,8 @@ test("表单显示实际默认值，修改及重置保留继承行为", async ({
 		await page.getByRole("option", { name: value, exact: true }).click();
 	};
 	await expect(toggle("思考能力")).not.toBeChecked();
-	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "文本", exact: true })).toHaveAttribute("aria-pressed", "true");
-	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "图片", exact: true })).toHaveAttribute("aria-pressed", "false");
+	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "text", exact: true })).toHaveAttribute("aria-pressed", "true");
+	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "image", exact: true })).toHaveAttribute("aria-pressed", "false");
 	await model.getByRole("button", { name: "协议兼容", exact: true }).click();
 	await expect(field("思考格式")).toHaveText("openai");
 	await expect(field("思考请求扩展")).toHaveCount(0);

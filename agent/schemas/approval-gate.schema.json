@@ -23,7 +23,14 @@
 			"additionalProperties": false,
 			"properties": {
 				"timeout_seconds": { "title": "审批超时（0 不超时）", "type": "integer", "minimum": 0, "maximum": 3600, "default": 0 },
-				"non_interactive": { "title": "无法交互时", "enum": ["block", "allow"], "default": "block" }
+				"non_interactive": {
+					"title": "无法交互时",
+					"oneOf": [
+						{ "const": "block", "title": "阻止" },
+						{ "const": "allow", "title": "放行" }
+					],
+					"default": "block"
+				}
 			}
 		},
 		"tools": {
@@ -38,7 +45,14 @@
 		}
 	},
 	"$defs": {
-		"defaultAction": { "enum": ["allow", "ask", "deny"], "default": "allow" },
+		"defaultAction": {
+			"oneOf": [
+				{ "const": "allow", "title": "允许" },
+				{ "const": "ask", "title": "询问" },
+				{ "const": "deny", "title": "拒绝" }
+			],
+			"default": "allow"
+		},
 		"shellName": { "enum": ["bash", "powershell"], "description": "仅匹配指定 Shell。省略时两种 Shell 均可匹配。" },
 		"factAction": { "enum": ["ask", "deny"] },
 		"reason": { "type": "string", "minLength": 1, "description": "合并后，ask 和 deny 规则必须有非空白原因。询问时在审批界面展示，拒绝时返回给代理。" },

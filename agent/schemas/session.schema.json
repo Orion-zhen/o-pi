@@ -2,33 +2,33 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"type": "object",
 	"additionalProperties": false,
+	"$defs": {
+		"queueMode": {
+			"oneOf": [
+				{ "const": "one-at-a-time", "title": "逐条发送" },
+				{ "const": "all", "title": "一次发送全部" }
+			]
+		}
+	},
 	"properties": {
 		"$schema": {
 			"type": "string"
 		},
 		"steering_mode": {
-			"type": "string",
 			"title": "运行中消息",
-			"enum": [
-				"one-at-a-time",
-				"all"
-			]
+			"allOf": [{ "$ref": "#/$defs/queueMode" }]
 		},
 		"follow_up_mode": {
-			"type": "string",
 			"title": "后续消息",
-			"enum": [
-				"one-at-a-time",
-				"all"
-			]
+			"allOf": [{ "$ref": "#/$defs/queueMode" }]
 		},
 		"cache_warming": {
 			"type": "string",
 			"title": "缓存保温",
-			"enum": [
-				"off",
-				"streaming",
-				"idle"
+			"oneOf": [
+				{ "const": "off", "title": "关闭" },
+				{ "const": "streaming", "title": "仅运行时" },
+				{ "const": "idle", "title": "空闲时继续" }
 			]
 		},
 		"compaction": {

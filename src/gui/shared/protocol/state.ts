@@ -11,9 +11,7 @@ import type { ApprovalUnit } from "../../../harness/tools/approval/types.ts";
 import type { GuiEntry, GuiMessage, GuiNestedCalls, GuiToolOutput } from "../messages/types.ts";
 import type { GuiToolSelectionItem } from "../config/mcp.ts";
 import type { ToolPreset } from "../../../harness/tools/defaults/types.ts";
-
-import { queueModes } from "../../../harness/runtime/interactive/actions.ts";
-export { queueModes };
+import type { queueModes } from "../../../harness/runtime/interactive/actions.ts";
 
 export type SessionTarget = { id: string } | { path: string };
 
@@ -121,7 +119,6 @@ export interface GuiSnapshot {
 	context: { tokens: number | null; contextWindow: number; percent: number | null } | null;
 	stats: { tokens: number; cost: number; costFromProvider: boolean };
 	queue: { steering: readonly string[]; followUp: readonly string[] };
-	cacheWarmingModes: readonly CacheWarmingMode[];
 	settings: {
 		cacheWarming: CacheWarmingMode;
 		compaction: boolean;

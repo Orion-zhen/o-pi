@@ -51,7 +51,6 @@ export function settingsTests(context: () => { host: GuiClient; agentDir: string
 			const file = path.join(agentDir, "configs/session.jsonc");
 			const before = JSON.parse(await readFile(file, "utf8"));
 			const snapshot = readSnapshot(host);
-			expect(snapshot.cacheWarmingModes).toEqual(CACHE_WARMING_MODES);
 			await dispatchCurrent(host, { action: "settings", ...snapshot.settings, cacheWarming: mode });
 			expect(readSnapshot(host).settings.cacheWarming).toBe(mode);
 			expect(JSON.parse(await readFile(file, "utf8"))).toEqual(mode === snapshot.settings.cacheWarming ? before : { ...before, cache_warming: mode });

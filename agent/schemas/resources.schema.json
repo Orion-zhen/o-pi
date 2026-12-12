@@ -9,10 +9,10 @@
 		"default_project_trust": {
 			"type": "string",
 			"title": "项目信任",
-			"enum": [
-				"ask",
-				"always",
-				"never"
+			"oneOf": [
+				{ "const": "ask", "title": "询问" },
+				{ "const": "always", "title": "总是信任" },
+				{ "const": "never", "title": "从不信任" }
 			]
 		},
 		"skills": {

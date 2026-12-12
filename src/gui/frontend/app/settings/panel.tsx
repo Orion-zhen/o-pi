@@ -60,7 +60,7 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 			case "appearance": return <GuiSettings title="界面外观" section="appearance" />;
 			case "conversation": return <>
 				<GuiSettings title="消息输入" section="conversation" />
-				{session ? <AgentSettings key={session.target.id} settings={session.snapshot.settings} cacheWarmingModes={session.snapshot.cacheWarmingModes} send={session.send} query={session.query} disabled={disabled} />
+				{session ? <AgentSettings key={session.target.id} settings={session.snapshot.settings} send={session.send} query={session.query} disabled={disabled} />
 					: <SettingsSection title="会话行为"><p className="settings-empty">未选择工作区</p></SettingsSection>}
 				{module("autoTitle", "自动标题")}
 			</>;

@@ -14,7 +14,7 @@ export function ServiceThinkingFormat({ settings, disabled, change }: {
 	const { api, own, defaults, templateKey } = settings;
 	return <>
 		{api === "openai-completions" && <ServiceChoice label="思考格式" value={own.thinkingFormat} defaultValue={defaults.thinkingFormat}
-			options={THINKING_FORMATS.map((format) => [format, format] as const)} disabled={disabled}
+			options={THINKING_FORMATS} disabled={disabled}
 			change={(value) => change(["compat", "thinkingFormat"], value)} />}
 		<AnimatePresence initial={false}>{templateKey && <Reveal key={templateKey} className="service-template-section">
 			<ServiceTemplateParams label={templateKey} value={own[templateKey]} defaultValue={defaults[templateKey]}

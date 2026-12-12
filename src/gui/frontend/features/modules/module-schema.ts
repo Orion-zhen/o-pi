@@ -10,8 +10,18 @@ export interface ModuleConfigField {
 	maximum?: number;
 	minLength?: number;
 	maxLength?: number;
-	options?: string[];
 	choices?: ModuleConfigChoice[];
+}
+
+function schemaChoices(node: unknown): ModuleConfigChoice[] | undefined {
+	if (!isRecord(node)) return;
+	if (Array.isArray(node.enum) && node.enum.every((value: unknown) => typeof value === "string")) {
+		return node.enum.map((value) => ({ value, label: value }));
+	}
+	if (Array.isArray(node.oneOf) && node.oneOf.every((choice: unknown): choice is { const: string; title?: string } =>
+		isRecord(choice) && typeof choice.const === "string" && (choice.title === undefined || typeof choice.title === "string"))) {
+		return node.oneOf.map(({ const: value, title }) => ({ value, label: title ?? value }));
+	}
 }
 
 /** 只收集表单使用的固定属性。allOf 先提供基础字段，本地节点可覆盖其标题。 */
@@ -33,19 +43,15 @@ export function moduleConfigFields(schema: Record<string, unknown>): Record<stri
 		const definition = variants.find((variant) => variant.type !== "null");
 		if (!definition) return;
 		const types = Array.isArray(definition.type) ? definition.type : [definition.type];
-		const options = Array.isArray(definition.enum) && definition.enum.every((value: unknown) => typeof value === "string") ? definition.enum : undefined;
-		const type = types.find((type) => type !== "null") ?? (options && "string");
+		const choices = schemaChoices(definition.type === "array" ? definition.items : definition);
+		const type = types.find((type) => type !== "null") ?? (choices && "string");
 		if (type === "string" || type === "boolean" || type === "integer" || type === "number" || type === "array") {
 			const field: ModuleConfigField = { type };
-			if (options) field.options = options;
+			if (choices) field.choices = choices;
 			if (types.includes("null") || variants.some((variant) => variant.type === "null")) field.nullable = true;
 			if ("default" in node) field.default = node.default;
 			for (const key of ["minimum", "maximum", "minLength", "maxLength"] as const) {
 				if (typeof definition[key] === "number") field[key] = definition[key];
-			}
-			if (isRecord(node.items) && Array.isArray(node.items.oneOf)
-				&& node.items.oneOf.every((choice: unknown): choice is { const: string; title: string } => isRecord(choice) && typeof choice.const === "string" && typeof choice.title === "string")) {
-				field.choices = node.items.oneOf.map(({ const: value, title: label }) => ({ value, label }));
 			}
 			fields[path] = field;
 		}

@@ -20,9 +20,9 @@
 				"windows": {
 					"type": "string",
 					"title": "Windows 默认终端",
-					"enum": [
-						"powershell",
-						"bash"
+					"oneOf": [
+						{ "const": "powershell", "title": "PowerShell" },
+						{ "const": "bash", "title": "Bash" }
 					]
 				},
 				"other": {

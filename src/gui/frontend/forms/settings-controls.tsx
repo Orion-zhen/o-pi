@@ -3,6 +3,8 @@ import { AnimatePresence } from "motion/react";
 import { RotateCcw } from "lucide-react";
 import { Code, List } from "lucide";
 import { MorphIcon } from "morphicons/react";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
+import { Label } from "@/ui/label.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -41,6 +43,17 @@ export function SettingsSourceButton({ file, source = false, disabled, onClick }
 			{source ? "表单" : <code className="settings-filename">{file.split(/[\\/]/).at(-1)}</code>}
 		</Button>
 	</Hint>;
+}
+
+export function SettingsChoice<T extends string>({ label, value, options, change, disabled }: {
+	label: string; value: string; options: readonly (T | { value: T; label: string })[]; change: (value: T) => void; disabled: boolean;
+}) {
+	return <RadioGroup className="settings-radio-group" orientation="horizontal" aria-label={label} value={value} onValueChange={(value) => change(value as T)} disabled={disabled}>
+		{options.map((option) => {
+			const { value, label } = typeof option === "string" ? { value: option, label: option } : option;
+			return <Label key={value} className="settings-radio-option"><RadioGroupItem value={value} />{label}</Label>;
+		})}
+	</RadioGroup>;
 }
 
 export function SettingsRow({ label, labelStatus, htmlFor, children, reset, disabled, description, layout = "inline" }: {

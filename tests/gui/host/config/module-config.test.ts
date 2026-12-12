@@ -32,18 +32,19 @@ it.each(moduleConfigIds)("无会话时读取和保存 %s 全局覆盖，不改�
 it("模块表单从随包 schema 读取选项、默认值和输入限制", async () => {
 	const web = moduleConfigFields((await host.query({ query: "moduleConfig", id: "webTools" }, null)).schema);
 	const { webfetch, websearch } = webSchema.properties;
-	expect(web["webfetch.media.mode"]?.options).toEqual(webfetch.properties.media.properties.mode.enum);
+	const choicesOf = (items: { const: string; title: string }[]) => items.map(({ const: value, title: label }) => ({ value, label }));
+	expect(web["webfetch.media.mode"]?.choices).toEqual(choicesOf(webfetch.properties.media.properties.mode.oneOf));
 	for (const key of ["primary_providers", "auxiliary_providers"] as const) {
-		const choices = websearch.properties[key].items.oneOf.map(({ const: value, title: label }) => ({ value, label }));
+		const choices = choicesOf(websearch.properties[key].items.oneOf);
 		expect(web[`websearch.${key}`]?.choices).toEqual(choices);
 	}
 	const { type, minimum, maximum, default: fallback } = websearch.properties.anysearch.properties.max_results;
 	expect(web["websearch.anysearch.max_results"]).toMatchObject({ type, minimum, maximum, default: fallback });
 	const approval = moduleConfigFields((await host.query({ query: "moduleConfig", id: "approvalGate" }, null)).schema);
-	expect(approval["ui.non_interactive"]?.options).toEqual(approvalSchema.properties.ui.properties.non_interactive.enum);
+	expect(approval["ui.non_interactive"]?.choices).toEqual(choicesOf(approvalSchema.properties.ui.properties.non_interactive.oneOf));
 	expect(approval["tools.write.default_action"]).toMatchObject({
 		title: approvalSchema.properties.tools.properties.write.properties.default_action.title,
-		options: approvalSchema.$defs.defaultAction.enum,
+		choices: choicesOf(approvalSchema.$defs.defaultAction.oneOf),
 	});
 });
 

@@ -14,6 +14,7 @@ import type { SessionListItem } from "./session-list.ts";
 import type { SessionSearchHit } from "../../../shared/session-search.ts";
 import { SearchExcerptText } from "./search-excerpt.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
+import { modifierKey } from "@/ui/input-mode.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
@@ -48,12 +49,11 @@ export const HistorySessionRow = memo(function HistorySessionRow({ item, entry, 
 	}, [editing, actionsDisabled]);
 	let controls;
 	if (path) {
-		const modifierKey = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘" : "Ctrl";
 		const rename = () => setEditing(true);
 		const autoTitle = () => run({ action: "autoTitleSession", path });
 		const remove = () => run({ action: "deleteSession", path });
 		controls = <div className="row-actions">
-			<IconButton label={`重命名会话 ${title}`} tooltip={`重命名 · ${modifierKey} 自动生成`} className="row-action-button" tabIndex={-1}
+			<IconButton label={`重命名会话 ${title}`} tooltip={`重命名 · ${modifierKey()} 自动生成`} className="row-action-button" tabIndex={-1}
 				disabled={controlsDisabled} onClick={event => event.ctrlKey || event.metaKey ? autoTitle() : rename()}><Pencil /></IconButton>
 			{canDelete && <ConfirmAction tabIndex={-1} label={`删除会话 ${title}`} disabled={controlsDisabled} allowShortcut confirm={remove} />}
 			{menu.render([

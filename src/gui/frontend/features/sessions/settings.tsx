@@ -1,19 +1,20 @@
 import { parseModuleObject } from "../../../shared/config/module-jsonc.ts";
 import { useId, useState } from "react";
-import { queueModes, type GuiSnapshot } from "../../../shared/protocol/state.ts";
+import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
+import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { Query } from "../../../shared/protocol/queries.ts";
 import type { GuiAction } from "../../../shared/protocol/actions.ts";
 import type { Send } from "@/connection/connection.ts";
 import { Switch } from "@/ui/switch.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
-import { Label } from "@/ui/label.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
+import { moduleConfigFields } from "@/features/modules/module-schema.ts";
 import { SettingsNumber } from "@/forms/number.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
-import { SettingsRow, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
+import { SettingsChoice, SettingsRow, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 
-const cacheLabels = { off: "关闭", streaming: "仅运行时", idle: "空闲时继续" };
+const fields = moduleConfigFields(sessionSchema);
+const modes = { steering: "steering_mode", followUp: "follow_up_mode", cacheWarming: "cache_warming" };
 
 function configError(content: string): string {
 	try {
@@ -27,8 +28,8 @@ type EditorState =
 	| { kind: "loading" }
 	| { kind: "file"; view: "source" | "form"; original: string; content: string };
 
-export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send, query, disabled }: {
-	settings: GuiSnapshot["settings"]; cacheWarmingModes: GuiSnapshot["cacheWarmingModes"];
+export function AgentSettings({ settings: savedSettings, send, query, disabled }: {
+	settings: GuiSnapshot["settings"];
 	send: Send<Extract<GuiAction, { action: "saveSettingsFile" | "settings" }>>; query: Query; disabled: boolean;
 }) {
 	const controlId = useId();
@@ -68,6 +69,15 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 			setError(error instanceof Error ? error.message : String(error));
 		}
 	};
+	const mode = (key: keyof typeof modes) => {
+		const field = fields[modes[key]];
+		if (!field?.title || !field.choices) throw new Error(`会话设置缺少选项: ${modes[key]}`);
+		const { title, choices } = field;
+		return <SettingsRow label={title} layout="choice">
+			<SettingsChoice label={title} value={settings[key]} options={choices} disabled={blocked}
+				change={(value) => change({ ...settings, [key]: value })} />
+		</SettingsRow>;
+	};
 	const toggles = (items: readonly (readonly ["compaction" | "autoResize" | "blockImages", string])[]) =>
 		items.map(([key, label]) => <SettingsRow key={key} label={label} htmlFor={`${controlId}-${key}`}>
 			<Switch id={`${controlId}-${key}`} aria-label={label} checked={settings[key]} disabled={blocked}
@@ -81,12 +91,7 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 			<Feedback message={sourceError} tone="error" />
 		</SettingsSection> : <>
 			<SettingsSection title="消息队列" actions={<SettingsSourceButton file="session.jsonc" disabled={loading || disabled || saving || formDirty} onClick={() => void openConfig()} />}>
-				<div className="settings-fields">{([["steering", "运行中消息"], ["followUp", "后续消息"]] as const).map(([key, label]) => <SettingsRow key={key} label={label} layout="choice">
-					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label={label} value={settings[key]} disabled={blocked}
-						onValueChange={(value) => change({ ...settings, [key]: value as typeof queueModes[number] })}>
-						{queueModes.map((mode) => <Label key={mode} className="settings-radio-option"><RadioGroupItem value={mode} />{mode === "one-at-a-time" ? "逐条发送" : "一起发送"}</Label>)}
-					</RadioGroup>
-				</SettingsRow>)}</div>
+				<div className="settings-fields">{mode("steering")}{mode("followUp")}</div>
 			</SettingsSection>
 			<SettingsSection title="图片处理"><div className="settings-fields">{toggles([["autoResize", "自动缩放图片"], ["blockImages", "阻止图片发送"]])}</div></SettingsSection>
 			<SettingsSection title="上下文压缩">
@@ -100,12 +105,7 @@ export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send
 				</div>
 			</SettingsSection>
 			<SettingsSection title="提示词缓存">
-				<div className="settings-fields"><SettingsRow label="缓存保温" layout="choice">
-					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label="缓存保温" value={settings.cacheWarming} disabled={blocked}
-						onValueChange={(value) => change({ ...settings, cacheWarming: value as GuiSnapshot["settings"]["cacheWarming"] })}>
-						{cacheWarmingModes.map((mode) => <Label key={mode} className="settings-radio-option"><RadioGroupItem value={mode} />{cacheLabels[mode]}</Label>)}
-					</RadioGroup>
-				</SettingsRow></div>
+				<div className="settings-fields">{mode("cacheWarming")}</div>
 			</SettingsSection>
 		</>}
 		<Feedback compact message={error} tone="error" />

@@ -1,12 +1,10 @@
-import { createContext, useContext, useId, type ReactNode } from "react";
+import { createContext, useContext, useId } from "react";
 import { MODEL_INPUT_MODALITIES, type ModelInputModality } from "@earendil-works/pi-ai/providers/model-schema";
 import { Input } from "@/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
-import { Label } from "@/ui/label.tsx";
 import { Switch } from "@/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
-import { SettingsRow } from "@/forms/settings-controls.tsx";
+import { SettingsChoice, SettingsRow } from "@/forms/settings-controls.tsx";
 
 export const textValue = (value: unknown): string => typeof value === "string" || typeof value === "number" ? String(value) : "";
 export const ModelApiChoicesContext = createContext<readonly string[]>([]);
@@ -40,7 +38,7 @@ export function ServiceText({ label, value, change, disabled, required = false, 
 export function ServiceApi({ value, defaultValue, change, disabled, label = "API 协议" }: FieldProps<string>) {
 	const apis = useContext(ModelApiChoicesContext);
 	return <ServiceChoice label={label} value={value} defaultValue={defaultValue} disabled={disabled} required
-		options={apis.map((api) => [api, api])} placeholder="选择 API 协议" change={change} />;
+		options={apis} placeholder="选择 API 协议" change={change} />;
 }
 
 export function ServiceNumber({ change, ...props }: FieldProps<string | number> & { placeholder?: string }) {
@@ -50,8 +48,9 @@ export function ServiceNumber({ change, ...props }: FieldProps<string | number> 
 	}} />;
 }
 
-export function ServiceChoice({ label, value, change, disabled, options, radio = false, required = false, defaultValue, unsetLabel, placeholder, unavailable, hint }: FieldProps<string> & AvailabilityProps & {
-	options: readonly (readonly [string, ReactNode, boolean?])[];
+export function ServiceChoice({ label, value, change, disabled, options, optionAvailable, radio = false, required = false, defaultValue, unsetLabel, placeholder, unavailable, hint }: FieldProps<string> & AvailabilityProps & {
+	options: readonly string[];
+	optionAvailable?: (option: string) => boolean;
 	radio?: boolean;
 	required?: boolean;
 	unsetLabel?: string;
@@ -59,9 +58,9 @@ export function ServiceChoice({ label, value, change, disabled, options, radio =
 }) {
 	const id = useId();
 	const description = unavailable ?? hint;
+	const blocked = disabled || Boolean(unavailable);
 	const effective = value ?? defaultValue;
 	const current = effective === undefined ? unsetLabel ? unset : "" : String(effective);
-	const choices = unsetLabel && defaultValue === undefined ? [[unset, unsetLabel] as const, ...options] : options;
 	const select = (next: string) => {
 		if (next === unset) change(undefined);
 		else change(required ? next : inheritedValue(next, defaultValue));
@@ -69,19 +68,19 @@ export function ServiceChoice({ label, value, change, disabled, options, radio =
 	return <SettingsRow label={label} layout={radio ? "choice" : "fluid"} disabled={disabled}
 		description={description && <span id={id}>{description}</span>}
 		{...(!required && { reset: { value: effective, defaultValue, apply: () => change(undefined) } })}>
-		{radio ? <RadioGroup className="settings-radio-group" orientation="horizontal" aria-label={label} aria-describedby={description ? id : undefined}
-			value={current} disabled={disabled || Boolean(unavailable)} onValueChange={select}>
-			{choices.map(([key, title, unavailable]) => <Label key={key} className="settings-radio-option"><RadioGroupItem value={key} disabled={unavailable} />{title}</Label>)}
-		</RadioGroup> : <Select value={current} disabled={disabled || Boolean(unavailable)} onValueChange={select}>
-			<SelectTrigger aria-label={label} aria-describedby={description ? id : undefined}>
-				<SelectValue placeholder={placeholder}>{choices.find(([key]) => key === current)?.[1] ?? (current || undefined)}</SelectValue>
-			</SelectTrigger>
-			<SelectContent>{choices.map(([key, title, unavailable]) => <SelectItem key={key} value={key} disabled={unavailable}>{title}</SelectItem>)}</SelectContent>
-		</Select>}
+		{radio ? <SettingsChoice label={label} value={current} options={options} disabled={blocked} change={select} />
+			: <Select value={current} disabled={blocked} onValueChange={select}>
+				<SelectTrigger aria-label={label} aria-describedby={description ? id : undefined}>
+					<SelectValue placeholder={placeholder}>{current === unset ? unsetLabel : current || undefined}</SelectValue>
+				</SelectTrigger>
+				<SelectContent>
+					{unsetLabel && defaultValue === undefined && <SelectItem value={unset}>{unsetLabel}</SelectItem>}
+					{options.map((option) => <SelectItem key={option} value={option} disabled={optionAvailable?.(option) === false}>{option}</SelectItem>)}
+				</SelectContent>
+			</Select>}
 	</SettingsRow>;
 }
 
-const inputLabels: Record<ModelInputModality, string> = { text: "文本", image: "图片" };
 const inputModalities = (value: unknown) => MODEL_INPUT_MODALITIES.filter((modality) => Array.isArray(value) && value.includes(modality));
 
 export function ServiceInput({ label, value, defaultValue, disabled, change }: FieldProps<ModelInputModality[]>) {
@@ -92,8 +91,8 @@ export function ServiceInput({ label, value, defaultValue, disabled, change }: F
 		<ToggleGroup type="multiple" variant="outline" className="gap-[var(--space-2)]" aria-label={label}
 			value={selected} disabled={disabled} onValueChange={(value) => change(inheritedValue(inputModalities(value), defaults))}>
 			{MODEL_INPUT_MODALITIES.map((modality) => <ToggleGroupItem key={modality} value={modality}
-				className="min-w-0 flex-1 font-normal" aria-label={inputLabels[modality]}>
-				{inputLabels[modality]}
+				className="min-w-0 flex-1 font-normal" aria-label={modality}>
+				{modality}
 			</ToggleGroupItem>)}
 		</ToggleGroup>
 	</SettingsRow>;

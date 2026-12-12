@@ -1,4 +1,3 @@
-import { CACHE_WARMING_MODES } from "../../../src/harness/models/requests/cache-warming-mode.ts";
 import type { GuiModel, GuiSnapshot } from "../../../src/gui/shared/protocol/state.ts";
 
 export function guiModelFixture(overrides: Partial<GuiModel> = {}): GuiModel {
@@ -20,7 +19,6 @@ export function guiSnapshot(): GuiSnapshot {
 		thinking: "off", thinkingLevels: ["off", "high"], context: null,
 		stats: { tokens: 0, cost: 0, costFromProvider: false },
 		queue: { steering: [], followUp: [] },
-		cacheWarmingModes: CACHE_WARMING_MODES,
 		settings: { cacheWarming: "idle", compaction: false, reserveTokens: 16384, keepRecentTokens: 20000, steering: "all", followUp: "all", autoResize: true, blockImages: false },
 		commands: [], tools: [], modelTools: [], toolDefaultsChanged: false, toolPreset: null, providers: [], bashCommand: null, bashOutput: "",
 	};

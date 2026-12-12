@@ -4,6 +4,7 @@ import type { ModelPreferences, Notices } from "../../../../src/harness/session/
 import approvalDefaults from "../../../harness/tools/approval/policy-fixture.json" with { type: "json" };
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
 import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
+import guiSchema from "../../../../agent/schemas/gui.schema.json" with { type: "json" };
 import modelSchema from "../../../../agent/schemas/model.schema.json" with { type: "json" };
 import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
 import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
@@ -169,6 +170,22 @@ it("子代理的默认思考等级可独立重置，不改动默认模型", asyn
 	expect(parse(action.content)).toEqual({ default_model });
 	await click(button(`重置${model}`));
 	expect(button(model)?.textContent).toBe(defaults.default_model ?? "使用当前模型");
+});
+
+it("审批选项按 schema 顺序显示标题，保存原值", async () => {
+	const schema = structuredClone(approvalGateSchema);
+	const field = schema.properties.ui.properties.non_interactive;
+	field.oneOf.reverse();
+	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content: "{}", defaults: JSON.stringify(approvalDefaults), schema });
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	const choices = [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${field.title}"] [role="radio"]`)];
+	expect(choices.map((choice) => choice.closest("label")?.textContent)).toEqual(field.oneOf.map(({ title }) => title));
+	await click(choices.find((choice) => choice.closest("label")?.textContent === "放行"));
+	await click(named("保存"));
+	const action = send.mock.calls[0]?.[0];
+	if (action?.action !== "saveModuleConfig") throw new Error("未保存审批配置");
+	expect(parse(action.content)).toEqual({ ui: { non_interactive: "allow" } });
 });
 
 it("审批思考等级按审批模型显示，重置为当前模型时不改写等级配置", async () => {
@@ -432,7 +449,27 @@ it("GUI 跨页表单与源码共享草稿，切换视图后统一保存", async 
 	expectDirty(false);
 });
 
+it.each([["MacIntel", "⌘", "⌘ Enter"], ["Win32", "Ctrl", "Ctrl+Enter"], ["Linux x86_64", "Ctrl", "Ctrl+Enter"]])(
+	"发送快捷键按 %s 显示键帽，保存 mod-enter", async (platform, key, label) => {
+		vi.stubGlobal("navigator", { platform });
+		const defaults = { ...readGuiDefaults(), send_shortcut: "enter" as const };
+		const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}", value: defaults, defaults };
+		const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+		await render(<View><GuiSettingsProvider document={base} send={send} query={vi.fn().mockResolvedValue(base)} disabled={false} refresh={vi.fn()}>
+			<Preferences title="消息输入" section="conversation" />
+		</GuiSettingsProvider></View>);
+		const shortcut = button(label);
+		expect([...shortcut?.querySelectorAll("kbd") ?? []].map((key) => key.textContent)).toEqual([key, "Enter"]);
+		await click(shortcut);
+		await click(named("保存"));
+		const action = send.mock.calls[0]?.[0];
+		if (action?.action !== "saveGuiConfig") throw new Error("缺少 GUI 保存操作");
+		expect(parse(action.content)).toEqual({ send_shortcut: "mod-enter" });
+	},
+);
+
 it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记", async () => {
+	vi.stubGlobal("navigator", { platform: "Win32" });
 	const defaults = readGuiDefaults();
 	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}\n", value: defaults, defaults };
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
@@ -445,7 +482,9 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	await click(button("磨砂材质"));
 	await click(button("执行任务时防止空闲睡眠"));
 	const shortcut = defaults.send_shortcut === "enter" ? "mod-enter" : "enter";
-	await click(named(shortcut === "enter" ? "Enter" : "Ctrl+Enter"));
+	const choices = document.querySelectorAll('[role="radiogroup"][aria-label="主题"] [role="radio"]');
+	expect([...choices].map((choice) => choice.textContent)).toEqual(guiSchema.properties.theme.oneOf.map(({ title }) => title));
+	await click(button(shortcut === "enter" ? "Enter" : "Ctrl+Enter"));
 	await click(button("Web 访问"));
 	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation,desktop");
 	await click(button("Web 访问"));

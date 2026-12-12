@@ -21,11 +21,11 @@ async function save(page: Page) {
 }
 async function expectOptions(page: Page, id: ModuleConfigId, path: string) {
 	const field = moduleField(id, path);
-	if (!field.options?.length) throw new Error(`缺少单选项 ${id}.${path}`);
+	if (!field.choices?.length) throw new Error(`缺少单选项 ${id}.${path}`);
 	const control = settings(page).getByRole("radiogroup", { name: field.title, exact: true });
-	await expect(control.getByRole("radio")).toHaveCount(field.options.length);
-	for (const option of field.options) await expect(control.getByRole("radio", { name: field.label(option), exact: true })).toBeVisible();
-	return { ...field, options: field.options, control };
+	await expect(control.getByRole("radio")).toHaveCount(field.choices.length);
+	for (const { label } of field.choices) await expect(control.getByRole("radio", { name: label, exact: true })).toBeVisible();
+	return { ...field, choices: field.choices, control };
 }
 
 test("模块单选组采用 schema 选项，网页图片设置可保存、刷新和重置", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -34,14 +34,15 @@ test("模块单选组采用 schema 选项，网页图片设置可保存、刷新
 	await open(page, "网络访问");
 	const media = await expectOptions(page, "webTools", "webfetch.media.mode");
 	const initial = readDefaultJsoncConfigSync<WebToolsConfig>(CONFIG_DEFINITIONS.webTools).webfetch.media.mode;
-	const mode = media.options.find(option => option !== initial);
-	if (!mode) throw new Error("网页图片缺少其他选项");
-	const radio = (value: string) => media.control.getByRole("radio", { name: media.label(value), exact: true });
-	await expect(radio(initial)).toBeChecked();
+	const initialChoice = media.choices.find(({ value }) => value === initial);
+	const mode = media.choices.find(({ value }) => value !== initial);
+	if (!initialChoice || !mode) throw new Error("网页图片缺少其他选项");
+	const radio = (name: string) => media.control.getByRole("radio", { name, exact: true });
+	await expect(radio(initialChoice.label)).toBeChecked();
 	await expect(settings(page).getByRole("switch", { name: moduleField("webTools", "webfetch.cookies.enabled").title, exact: true })).toBeVisible();
-	await radio(mode).check();
+	await radio(mode.label).check();
 	await save(page);
-	expect(parse(await readFile(file, "utf8"))).toEqual({ webfetch: { media: { mode } } });
+	expect(parse(await readFile(file, "utf8"))).toEqual({ webfetch: { media: { mode: mode.value } } });
 	await selectSettingsCategory(page, "权限审批");
 	for (const tool of ["write", "edit", "webfetch", "shell"]) await expectOptions(page, "approvalGate", `tools.${tool}.default_action`);
 	await selectSettingsCategory(page, "文件处理");
@@ -51,9 +52,9 @@ test("模块单选组采用 schema 选项，网页图片设置可保存、刷新
 
 	await page.reload();
 	await open(page, "网络访问");
-	await expect(radio(mode)).toBeChecked();
+	await expect(radio(mode.label)).toBeChecked();
 	await settings(page).getByRole("button", { name: `重置${media.title}`, exact: true }).click();
-	await expect(radio(initial)).toBeChecked();
+	await expect(radio(initialChoice.label)).toBeChecked();
 	await save(page);
 	expect(parse(await readFile(file, "utf8"))).not.toHaveProperty("webfetch.media.mode");
 });
@@ -90,7 +91,7 @@ test("Discord 展示内容来自配置，JSON 草稿中的自定义名称不被�
 	const { profiles } = readDefaultJsoncConfigSync<{ profiles: Record<string, unknown> }>(CONFIG_DEFINITIONS.discordPresence);
 	const profile = section.getByRole("combobox", { name: field.title, exact: true });
 	await profile.click();
-	await expect(page.getByRole("option")).toHaveText([...Object.keys(profiles).map(field.label), "custom"]);
+	await expect(page.getByRole("option")).toHaveText([...Object.keys(profiles), "custom"]);
 	await page.keyboard.press("Escape");
 	await selectSetting(page, field.title, "custom");
 	await section.getByRole("switch", { name: moduleField("discordPresence", "enabled").title, exact: true }).uncheck();

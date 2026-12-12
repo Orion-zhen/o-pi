@@ -30,8 +30,8 @@ it("表单直接选中实际值，渲染不把默认值写入草稿", async () =
 	await render(<TooltipProvider><ServiceModels providerId="local" provider={provider} candidates={[]} disabled={false} change={change} /></TooltipProvider>);
 	await act(async () => button("编辑模型 m")?.click());
 	expect(toggle("思考能力")?.getAttribute("aria-checked")).toBe("false");
-	expect(button("文本")?.getAttribute("aria-pressed")).toBe("true");
-	expect(button("图片")?.getAttribute("aria-pressed")).toBe("false");
+	expect(button("text")?.getAttribute("aria-pressed")).toBe("true");
+	expect(button("image")?.getAttribute("aria-pressed")).toBe("false");
 	expect(field("默认思考等级")?.textContent).toBe("不指定");
 	const maxTokens = document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]');
 	expect(maxTokens?.value).toBe("");
@@ -48,7 +48,7 @@ it("表单直接选中实际值，渲染不把默认值写入草稿", async () =
 	expect(field("思考编码")).toBeNull();
 	expect(change).not.toHaveBeenCalled();
 	expect(button("重置思考能力")).toBeNull();
-	await act(async () => button("图片")?.click());
+	await act(async () => button("image")?.click());
 	expect(change).toHaveBeenLastCalledWith(["models", 0, "input"], ["text", "image"]);
 });
 
@@ -62,8 +62,8 @@ it("模型覆盖继承模型定义及服务，服务地址改变后立即更新"
 	await expand("协议兼容");
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]')?.placeholder).toBe("继承：8192");
 	expect(toggle("思考能力")?.getAttribute("aria-checked")).toBe("true");
-	expect(button("文本")?.getAttribute("aria-pressed")).toBe("true");
-	expect(button("图片")?.getAttribute("aria-pressed")).toBe("true");
+	expect(button("text")?.getAttribute("aria-pressed")).toBe("true");
+	expect(button("image")?.getAttribute("aria-pressed")).toBe("true");
 	expect(field("思考格式")?.textContent).toBe("deepseek");
 	expect(radioValue("输出上限字段")).toBe("max_tokens");
 	expect(toggle("服务端存储")?.getAttribute("aria-checked")).toBe("true");

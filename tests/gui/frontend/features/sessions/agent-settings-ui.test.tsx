@@ -6,7 +6,7 @@ import { SettingsStateContext, useSettingsCoordinator } from "../../../../../src
 import { SettingsActions } from "../../../../../src/gui/frontend/forms/settings-controls.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
-import { CACHE_WARMING_MODES } from "../../../../../src/harness/models/requests/cache-warming-mode.ts";
+import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
 
 vi.mock("../../../../../src/gui/frontend/forms/source-editor.tsx", () => ({
 	SourceEditor: ({ label, value, disabled, onChange }: ComponentProps<typeof SourceEditor>) =>
@@ -26,7 +26,7 @@ function View({ send, query, current = settings }: Pick<ComponentProps<typeof Ag
 	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext value={state}>
 		<output data-dirty={state.dirty} />
-		<AgentSettings settings={current} cacheWarmingModes={CACHE_WARMING_MODES} send={send} query={query} disabled={false} />
+		<AgentSettings settings={current} send={send} query={query} disabled={false} />
 		<SettingsActions count={state.dirtyPages.size} saving={state.saving} blocked={state.blocked} disabled={false}
 			error={state.error} status={state.status} save={state.save} discard={state.discard} />
 	</SettingsStateContext></TooltipProvider>;
@@ -59,20 +59,26 @@ it("表单草稿阻止打开源码，改回原值取消修改，保存使用会�
 	expect(query).not.toHaveBeenCalled();
 });
 
-it("缓存保温选项按宿主顺序生成，修改、放弃和保存沿用表单草稿", async () => {
+it("消息队列和缓存保温显示 schema 标题，修改、放弃和保存沿用表单草稿", async () => {
 	const send = vi.fn<AgentSend>().mockResolvedValue(undefined);
 	const query = vi.fn();
 	await render(<View send={send} query={query} />);
-	const choices = () => [...document.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="缓存保温"] [role="radio"]')];
-	expect(choices().map((choice) => choice.closest("label")?.textContent)).toEqual(["关闭", "仅运行时", "空闲时继续"]);
-	const choice = choices().find((choice) => choice.closest("label")?.textContent === "关闭");
+	const { steering_mode, follow_up_mode, cache_warming } = sessionSchema.properties;
+	const choices = (title: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${title}"] [role="radio"]`)];
+	for (const { title } of [steering_mode, follow_up_mode]) {
+		expect(choices(title).map((choice) => choice.closest("label")?.textContent)).toEqual(["逐条发送", "一次发送全部"]);
+	}
+	const cache = () => choices(cache_warming.title);
+	expect(cache().map((choice) => choice.closest("label")?.textContent)).toEqual(cache_warming.oneOf.map(({ title }) => title));
+	const choice = cache().find((choice) => choice.closest("label")?.textContent === "关闭");
 	await click(choice);
 	expect(named("session.jsonc")?.disabled).toBe(true);
 	await click(named("放弃"));
-	expect(choices().find((choice) => choice.closest("label")?.textContent === "空闲时继续")?.getAttribute("aria-checked")).toBe("true");
+	expect(cache().find((choice) => choice.closest("label")?.textContent === "空闲时继续")?.getAttribute("aria-checked")).toBe("true");
 	await click(choice);
+	await click(choices(steering_mode.title).find((choice) => choice.closest("label")?.textContent === "一次发送全部"));
 	await click(named("保存"));
-	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", ...settings, cacheWarming: "off" });
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", ...settings, steering: "all", cacheWarming: "off" });
 	expect(query).not.toHaveBeenCalled();
 });
 

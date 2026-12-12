@@ -1,4 +1,3 @@
-import { CACHE_WARMING_MODES } from "../../../harness/models/requests/cache-warming-mode.ts";
 import { getCodexSpeed } from "../../../harness/models/codex-speed/state.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import type { WorkspaceRuntime } from "../../../harness/runtime/open-session.ts";
@@ -24,7 +23,6 @@ export function sessionStatus({ session, services }: WorkspaceRuntime) {
 		thinkingLevels: session.getAvailableThinkingLevels(),
 		context: session.recovery.getContextUsage() ?? null,
 		queue: session.input.queue,
-		cacheWarmingModes: CACHE_WARMING_MODES,
 		settings: {
 			cacheWarming: cache_warming,
 			compaction: compaction.enabled,

@@ -180,7 +180,15 @@
 					"type": "object",
 					"additionalProperties": false,
 					"properties": {
-						"mode": { "title": "网页图片", "enum": ["auto", "on", "off"], "default": "auto" },
+						"mode": {
+							"title": "网页图片",
+							"oneOf": [
+								{ "const": "auto", "title": "按需" },
+								{ "const": "on", "title": "开启" },
+								{ "const": "off", "title": "关闭" }
+							],
+							"default": "auto"
+						},
 						"response_bytes": { "type": "integer", "minimum": 65536, "maximum": 20971520, "default": 5242880 }
 					}
 				},

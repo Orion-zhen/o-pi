@@ -1,6 +1,6 @@
 import { mcpClientRegistrations, mcpObject, type McpIssue } from "../../../shared/config/mcp-validation.ts";
-import { SettingsDisclosure } from "@/forms/settings-controls.tsx";
-import { McpChoice, McpField, McpPairs, McpTextField, mcpText } from "./mcp-fields.tsx";
+import { SettingsChoice, SettingsDisclosure } from "@/forms/settings-controls.tsx";
+import { McpField, McpPairs, McpTextField, mcpText } from "./mcp-fields.tsx";
 import { mcpAuthModes, mcpId, type McpAuthMode, type McpPair, type EditableMcpServer } from "./mcp-draft.ts";
 
 export function McpAuthFields({ server, issues, change, disabled }: {
@@ -31,7 +31,7 @@ export function McpAuthFields({ server, issues, change, disabled }: {
 	};
 	return <>
 		<McpField inline label="认证方式" hint="自动模式在服务要求时使用 OAuth。切换认证方式会移除原认证头或提供商设置。">
-			<McpChoice disabled={disabled} label="认证方式" value={mode} options={mcpAuthModes} change={setMode} />
+			<SettingsChoice disabled={disabled} label="认证方式" value={mode} options={mcpAuthModes} change={setMode} />
 		</McpField>
 		{mode === "bearer" && <McpTextField label="Bearer Token" field="headers" value={mcpText(authorization?.value).slice(7)} secret
 			hint="可填写令牌或 ${TOKEN_ENV}。环境变量来自运行 opi 的进程。"
@@ -50,7 +50,7 @@ export function McpAuthFields({ server, issues, change, disabled }: {
 			<p className="settings-description">通常无需填写。提供 Authorization 或提供商凭据时，不使用 OAuth。</p>
 			<div className="mcp-form-grid">
 				<McpField inline label="客户端注册" field="oauth.clientRegistration" issues={issues}>
-					<McpChoice disabled={disabled} label="客户端注册" value={mcpText(oauth.clientRegistration ?? "auto")} options={mcpClientRegistrations} change={(value) => setOAuth("clientRegistration", value === "auto" ? "" : value)} />
+					<SettingsChoice disabled={disabled} label="客户端注册" value={mcpText(oauth.clientRegistration ?? "auto")} options={mcpClientRegistrations} change={(value) => setOAuth("clientRegistration", value === "auto" ? "" : value)} />
 				</McpField>
 				{([
 					["clientId", "客户端 ID"], ["clientSecret", "客户端密钥"], ["clientName", "客户端名称"], ["scope", "权限范围"],

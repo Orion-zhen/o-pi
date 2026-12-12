@@ -17,7 +17,7 @@ import { SourceEditor } from "@/forms/source-editor.tsx";
 import { moduleGroups, type ConfigField } from "./module-fields.ts";
 import { FieldControl } from "./field-control.tsx";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
-import { SettingsDisclosure, SettingsSection, SettingsRow, SettingsSourceButton } from "@/forms/settings-controls.tsx";
+import { SettingsChoice, SettingsDisclosure, SettingsSection, SettingsRow, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { SearchProviderSettings } from "./search-provider-settings.tsx";
 import { SearchApiKeyRow } from "./search-api-key-control.tsx";
@@ -78,26 +78,31 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		const configuredValue = valueAt(field.path);
 		const value = configuredValue === undefined ? defaultValue : configuredValue;
 		const locked = blocked || (field.enabledBy !== undefined && valueAt(field.enabledBy) !== true);
+		const row = { label, reset: { value, defaultValue, apply: () => change(field.path, undefined) }, disabled: locked };
+		if (!field.type && schema.type === "string" && schema.choices && !schema.nullable && typeof value === "string") {
+			return <SettingsRow key={field.path} {...row} layout="choice">
+				<SettingsChoice label={label} value={value} options={schema.choices} disabled={locked} change={(next) => change(field.path, next)} />
+			</SettingsRow>;
+		}
 		let options = field.type === "profile"
 			? [...new Set([defaults.profiles, parsed.overrides?.profiles].flatMap((profiles) =>
-				typeof profiles === "object" && profiles !== null && !Array.isArray(profiles) ? Object.keys(profiles) : []))]
-			: schema.options;
+				typeof profiles === "object" && profiles !== null && !Array.isArray(profiles) ? Object.keys(profiles) : []))].map((value) => ({ value, label: value }))
+			: schema.choices;
 		let displayValue = value;
 		let controlDisabled = locked;
 		if (field.type === "thinking") {
 			const configuredModel = valueAt(field.path.replace(/[^.]+$/, "model"));
 			const model = configuredModel === null ? currentModel : models.find((model) => `${model.provider}/${model.id}` === configuredModel);
-			options = model?.thinking.levels ?? [];
+			options = schema.choices?.filter(({ value }) => model?.thinking.levels.some((level) => level === value)) ?? [];
 			displayValue = typeof value === "string" ? model?.thinking.resolved[value] ?? "" : "";
 			controlDisabled ||= options.length === 0;
 		}
 		const control = <FieldControl field={field} label={label} schema={schema} value={displayValue} options={options} disabled={controlDisabled} models={models} change={(value) => change(field.path, value)} />;
-		const row = { label, reset: { value, defaultValue, apply: () => change(field.path, undefined) }, disabled: locked };
 		if (id === "webTools" && field.path.startsWith("websearch.") && field.path.endsWith(".api_key") && typeof value === "string") {
 			return <SearchApiKeyRow key={field.path} {...row} config={value} query={query}>{control}</SearchApiKeyRow>;
 		}
 		return <SettingsRow key={field.path} {...row}
-			layout={field.type === "radio" && options ? "choice" : schema.type === "array" ? "wide" : field.type === "model" || schema.type === "string" && !options ? "fluid" : "inline"}>
+			layout={schema.type === "array" ? "wide" : field.type === "model" || schema.type === "string" && !options ? "fluid" : "inline"}>
 			{control}
 		</SettingsRow>;
 	})}</div>;

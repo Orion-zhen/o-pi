@@ -26,7 +26,7 @@
 .about-identity img { inline-size: min(45%, 9em, 26dvb); aspect-ratio: 1; filter: drop-shadow(0 0.2em 0.4em var(--floating-shadow)); }
 .about-identity h2 { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.025em; }
 .about-details dd, .about-dependencies span { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.about-details .preference-row { align-items: baseline; gap: var(--space-1) var(--space-2); padding-block: var(--space-2); overflow-wrap: anywhere; }
+.about-details .preference-row { align-items: baseline; gap: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
 .about-details code { font-family: var(--font-mono); font-size: var(--text-small); user-select: all; }
 .about-dependencies { display: flex; flex: 1; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); }
 @container settings-panel (max-width: 48em) {

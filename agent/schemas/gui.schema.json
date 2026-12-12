@@ -22,7 +22,13 @@
 	},
 	"properties": {
 		"$schema": { "type": "string" },
-		"theme": { "enum": ["system", "light", "dark"] },
+		"theme": {
+			"oneOf": [
+				{ "const": "system", "title": "跟随系统" },
+				{ "const": "light", "title": "浅色" },
+				{ "const": "dark", "title": "深色" }
+			]
+		},
 		"theme_color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
 		"materials": {
 			"type": "object",
