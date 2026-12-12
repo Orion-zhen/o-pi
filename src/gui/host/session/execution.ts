@@ -15,6 +15,7 @@ import { runLogin } from "./login.ts";
 import { completeCommand, listCommands, rejectsAttachments, runBuiltin } from "./commands.ts";
 import { openView, consumeUsageCredit } from "./views.ts";
 import { sessionStatus } from "../projection/snapshot.ts";
+import { defaultAvailableModel } from "../../../harness/model-services/selection.ts";
 import { persistDefaultModel } from "./models.ts";
 import { GuiTranscript } from "../projection/transcript.ts";
 import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
@@ -55,6 +56,7 @@ export class GuiExecution {
 	private bashOutput = "";
 	private disposed = false;
 	private tasks = new Set<Promise<unknown>>();
+	private catalogRefresh: Promise<void> | undefined;
 	private loginController: AbortController | undefined;
 	private mcpLogin: Promise<void> | undefined;
 	readonly dialogs;
@@ -148,6 +150,7 @@ export class GuiExecution {
 			this.historyTexts = buildInitialHistory(records, messages, session.sessionId);
 		}
 		this.unsubscribe = session.subscribe((event) => {
+			if (event.type === "cache_warming_changed") return this.context.reports.refreshStats();
 			if (event.type === "message_start" && event.message.role === "user") this.context.submitted();
 			if (event.type === "tool_execution_end") this.dialogs.finishSudo(event.toolCallId);
 			if (event.type === "message_start" || event.type === "message_end" || event.type === "message_update"
@@ -173,7 +176,7 @@ export class GuiExecution {
 			commands: listCommands(this.commands), running: !this.runtime.session.isIdle || this.runtime.session.bash.isBashRunning || this.preparing > 0,
 			titleGeneration: this.titleGeneration ?? null,
 			scopedModels: this.modelScope.ids,
-			modelScopeChanged: this.modelScope.hasDefaultChanges(this.runtime),
+			modelScopeChanged: this.modelScope.hasDefaultChanges(),
 			modelServicesRevision: this.context.modelServices.revision,
 			remoteDisconnected, canSubmit: !this.changing && !remoteDisconnected,
 			canChangeSession: !this.changing && this.idle,
@@ -197,16 +200,36 @@ export class GuiExecution {
 		}
 	}
 
-	/** 联网刷新模型目录：未中断则推新快照，provider 级失败合并成一条 notice。 */
-	refreshModelCatalog(signal: AbortSignal): Promise<void> {
-		const refresh = async () => {
-			const { aborted, errors } = await this.runtime.services.modelRuntime.refresh({ signal });
-			if (aborted) return;
-			this.publish();
-			if (errors.size)
-				this.dialogs.notify(`模型列表刷新失败，已使用缓存: ${[...errors.keys()].join(", ")}`, "warning");
-		};
-		return this.track(refresh());
+	// 启动和打开模型面板共享刷新。登录后的凭据已变化，必须单独刷新该服务。
+	refreshModelCatalog(): Promise<void> {
+		if (process.env.PI_OFFLINE !== undefined) return Promise.resolve();
+		return this.catalogRefresh ??= this.track(this.refreshCatalog()).finally(() => { this.catalogRefresh = undefined; });
+	}
+
+	private updateModelScope(): void {
+		const { scope, defaultScope } = this.runtime.resolveScopes();
+		this.modelScope.initialize(scope, defaultScope);
+	}
+
+	private async refreshCatalog(provider?: string, loginSignal?: AbortSignal): Promise<void> {
+		const signal = AbortSignal.any([this.context.lifetime.signal, AbortSignal.timeout(15_000), ...(loginSignal ? [loginSignal] : [])]);
+		const { aborted, errors } = await this.runtime.services.modelRuntime.refresh({
+			signal, ...(provider && { providers: [provider], force: true }),
+		});
+		if (aborted) return;
+		this.updateModelScope();
+		this.publish();
+		if (errors.size) this.dialogs.notify(`模型列表刷新失败，已使用缓存: ${[...errors.keys()].join(", ")}`, "warning");
+	}
+
+	private async afterLogin(provider: string, signal: AbortSignal): Promise<void> {
+		this.updateModelScope();
+		if (process.env.PI_OFFLINE === undefined) await this.refreshCatalog(provider, signal);
+		signal.throwIfAborted();
+		const { session, services } = this.runtime;
+		const model = defaultAvailableModel(services.modelRuntime.getAvailableSnapshot().filter(model => model.provider === provider));
+		if (!model) this.dialogs.notify(`已登录 ${provider}，该服务没有可用的聊天模型。`, "warning");
+		else if (!session.model) await session.setModel(model);
 	}
 
 	withSession(client: SessionClient, callback: WithSession): Promise<void> {
@@ -266,6 +289,7 @@ export class GuiExecution {
 		if (this.changing) throw new Error("正在处理会话操作，请稍后再试。");
 		const { session, services } = this.runtime;
 		switch (action.action) {
+			case "refreshModelCatalog": return this.refreshModelCatalog();
 			case "view": await openView(this, action, this.context.commandController.signal); return;
 			case "consumeCodexCredit": return consumeUsageCredit(this, action, this.context.commandController.signal);
 			case "prompt": return this.prompt(action);
@@ -276,13 +300,15 @@ export class GuiExecution {
 				this.loginController = new AbortController();
 				this.publish();
 				this.emit({ type: "auth", value: { type: "progress", message: "正在准备登录…" } });
-				try { await runLogin(services.modelRuntime, action.provider, action.type, this.dialogs, (event) => this.emit(event), this.loginController, () => services.settingsManager.getOrCreateDeviceId()); }
-				catch (error) {
+				try {
+					await runLogin(services.modelRuntime, action.provider, action.type, this.dialogs, (event) => this.emit(event), this.loginController, () => services.settingsManager.getOrCreateDeviceId());
+					await this.afterLogin(action.provider, this.loginController.signal);
+				} catch (error) {
 					if (!this.loginController.signal.aborted || error !== this.loginController.signal.reason) throw error;
 				}
 				finally { this.loginController = undefined; this.emit({ type: "auth", value: null }); this.publish(); }
 				return;
-			case "logout": try { await services.modelRuntime.logout(action.provider); } finally { this.publish(); } return;
+			case "logout": try { await services.modelRuntime.logout(action.provider); } finally { this.updateModelScope(); this.publish(); } return;
 			case "compact":
 				if (session.recovery.isCompacting) throw new Error("压缩已在进行。");
 				try { await session.recovery.compact(action.instructions || undefined); } finally { this.publish(); } return;
@@ -363,9 +389,8 @@ export class GuiExecution {
 		const { session } = this.runtime;
 		// 重载内置服务期间，界面沿用最后一次完整的工具列表。
 		this.reloadingTools = session.selection.snapshot();
-		const pending = this.modelScope.hasDefaultChanges(this.runtime) ? this.modelScope.patterns(this.runtime) : undefined;
 		try {
-			const { scope, defaultScope } = await this.runtime.reload(this.context.commandController.signal, pending);
+			const { scope, defaultScope } = await this.runtime.reload(this.context.commandController.signal);
 			this.modelScope.initialize(scope, defaultScope);
 		} finally {
 			this.reloadingTools = undefined;
@@ -377,7 +402,7 @@ export class GuiExecution {
 		const session = runtime.session;
 		switch (action.action) {
 			case "navigate": {
-				const result = await session.recovery.navigateTree(action.entryId, { summarize: action.summarize });
+				const result = await session.recovery.navigateTree(action.entryId, action);
 				if (result.editorText) this.dialogs.context().setEditorText(result.editorText);
 				return;
 			}
@@ -387,7 +412,7 @@ export class GuiExecution {
 			case "model": {
 				const model = runtime.services.modelRuntime.getModel(action.provider, action.id);
 				if (!model) throw new Error("模型不存在。");
-				await session.setModel(model, { persist: false }); return;
+				await session.setModel(model); return;
 			}
 			case "thinking": session.setThinkingLevel(action.level); return;
 			case "codexSpeed":

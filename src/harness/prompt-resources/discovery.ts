@@ -17,7 +17,7 @@ export function projectPromptPaths(cwd: string): string[] {
 		.flatMap(dir => projectFiles(dir).map(file => file.path));
 }
 
-export function validTemplateName(name: string, windows: boolean): boolean {
+function validTemplateName(name: string, windows: boolean): boolean {
 	return name.endsWith(".md") && !(windows && (/[<>:"\\|?*\x00-\x1f]/u.test(name) || /^(?:aux|con|prn|nul|com[1-9]|lpt[1-9])\./iu.test(name)));
 }
 
@@ -27,8 +27,8 @@ export async function* projectPromptTemplates(cwd: string, windows: boolean): As
 	for (const dir of prompts) {
 		for (const file of projectFiles(dir, true)) {
 			const name = path.basename(file.path);
-			if (!validTemplateName(name, windows) || seen.has(name)) continue;
-			seen.add(name);
+			if (!validTemplateName(name, windows) || seen.has(file.real)) continue;
+			seen.add(file.real);
 			yield { path: file.path, content: await readProjectResourceText(file.real) };
 		}
 	}

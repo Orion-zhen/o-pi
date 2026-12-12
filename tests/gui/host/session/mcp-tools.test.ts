@@ -322,7 +322,7 @@ it.each(["response", "compaction"])("%s 期间扩展重载被拒绝，不丢失 
 	await dispatchCurrent(host, { action: "settings", ...readSnapshot(host).settings, keepRecentTokens: 1 });
 	const running = dispatchCurrent(host, operation === "response" ? prompt("保持响应") : { action: "compact", instructions: "" });
 	try {
-		await expect.poll(() => operation === "response" ? readSnapshot(host).streaming : readSnapshot(host).compacting).toBe(true);
+		await expect.poll(() => readSnapshot(host)).toMatchObject(operation === "response" ? { streaming: true } : { compacting: { kind: "compaction" } });
 		await expect(dispatchCurrent(host, { action: "reload" })).rejects.toThrow("等待当前操作结束");
 		expect(tool()).toMatchObject({ enabled: false, callable: false, available: true });
 	} finally { await running; }

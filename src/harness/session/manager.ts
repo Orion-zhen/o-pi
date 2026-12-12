@@ -153,6 +153,10 @@ export class SessionManager {
 		return this.sessionId;
 	}
 
+	get persistedFile(): string | undefined {
+		return this.flushed || this.existingEmpty ? this.sessionFile : undefined;
+	}
+
 	getSessionFile(): string | undefined {
 		return this.sessionFile;
 	}

@@ -2,7 +2,7 @@ import { mkdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { WorkspaceResources } from "../../../src/harness/project-resources/catalog.ts";
 import { describe, expect, it } from "vitest";
-import { collectModelInvocableSkillIndex, indexedSkills, loadSkill, selectSkills } from "../../../src/harness/skill-context/loader.ts";
+import { collectModelInvocableSkillIndex, loadSkill, selectSkills } from "../../../src/harness/skill-context/loader.ts";
 import { projectSkillHeaders, readProjectSkill } from "../../../src/harness/skill-context/project-headers.ts";
 import { RemoteProjectSkills } from "../../../src/harness/remote-workspaces/bindings/skills.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
@@ -32,7 +32,7 @@ describe("skill loader", () => {
 		await writeFile(path.join(original, "SKILL.md"), "---\ndescription: Review\n---\nbody\n");
 		await symlink(original, alias, "dir");
 		const skills = readSkills([alias]);
-		const [candidate] = indexedSkills(skills);
+		const [candidate] = selectSkills(skills, { isProjectTrusted: () => true });
 		if (!candidate) throw new Error("Missing local skill");
 		expect(candidate.name).toBe("review");
 		expect(await loadSkill(candidate)).toMatchObject({ body: "body", root: await realpath(original) });
@@ -54,18 +54,18 @@ describe("skill loader", () => {
 		expect(headers.every(file => !file.content.includes("private body"))).toBe(true);
 	});
 
-	it.skipIf(process.platform === "win32")("远端技能的 SDK 命令索引保留名称，撤销信任后排除暂存副本", async () => {
+	it.skipIf(process.platform === "win32")("远端技能索引保留名称，撤销信任后排除远端技能", async () => {
 		const project = new RemoteProjectSkills({ paths: path, skillSourceId: `test:${temp.path}`, readSkill: readProjectSkill, skillHeaders: () => Array.fromAsync(projectSkillHeaders(temp.path)) });
 		const dir = path.join(temp.path, ".pi", "skills");
 		await mkdir(dir, { recursive: true });
 		await mkdir(path.join(temp.path, ".git"));
 		await writeFile(path.join(dir, "SKILL.md"), '---\nname: "true"\ndescription: Remote skill\n---\nremote body');
 		try {
-			const [indexFile] = await project.discover(new Set(), (message) => { throw new Error(message); });
-			if (!indexFile) throw new Error("Missing SDK skill index");
-			const skills = readSkills([path.dirname(indexFile)]);
-			expect(skills.map(skill => skill.name)).toEqual(["true"]);
-			const [candidate] = selectSkills(indexedSkills(skills), { isProjectTrusted: () => true }, project);
+			const resources = new WorkspaceResources();
+			await project.discover(resources);
+			const skills = [...resources.skills.values()];
+			const [candidate] = selectSkills(skills, { isProjectTrusted: () => true }, project);
+			expect(candidate).toMatchObject({ name: "true", path: path.join(dir, "SKILL.md") });
 			if (!candidate) throw new Error("Missing remote skill");
 			expect((await loadSkill(candidate)).body).toBe("remote body");
 			expect(collectModelInvocableSkillIndex(skills, { isProjectTrusted: () => false }, project)).toEqual([]);
@@ -75,7 +75,7 @@ describe("skill loader", () => {
 			await symlink("moved.md", candidate.path);
 			await expect(loadSkill(candidate)).rejects.toThrow("Project skill path changed");
 		} finally {
-			await project.dispose();
+			project.clear();
 		}
 	});
 });

@@ -1,12 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ImageContent, TextContent, UserMessage } from "@earendil-works/pi-ai/compat";
-import { parseFrontmatter } from "../../project-resources/frontmatter.ts";
 import { parseSkillInvocation } from "../../skill-context/commands.ts";
 import { executeSkillLoad, findSkill } from "../../skill-context/executor.ts";
-import { indexedSkills, selectSkills } from "../../skill-context/loader.ts";
-import { SKILL_CONTEXT_MESSAGE, type ProjectSkillIndex } from "../../skill-context/types.ts";
-import { readFileSync } from "node:fs";
+import { SKILL_CONTEXT_MESSAGE } from "../../skill-context/types.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "../../model-services/auth-guidance.ts";
 import { expandPromptTemplate } from "../../prompt-resources/template.ts";
 import { processImage } from "../../media/image-process.ts";
@@ -14,7 +11,7 @@ import type { PromptOptions } from "./types.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
 export class SessionInput {
-	constructor(private session: WorkspaceSession, private project: ProjectSkillIndex | undefined) {}
+	constructor(private session: WorkspaceSession) {}
 
 	private steeringMessages: string[] = [];
 	private followUpMessages: string[] = [];
@@ -44,8 +41,7 @@ export class SessionInput {
 		const invocation = parseSkillInvocation(text);
 		if (!invocation) return text;
 		try {
-			const skills = selectSkills(indexedSkills([...this.session.resources.skills.values()]), this.session.settingsManager, this.project);
-			const result = await executeSkillLoad(this.session, this.session.sessionManager, { loadedBy: "manual", candidate: findSkill(skills, invocation.name) });
+			const result = await executeSkillLoad(this.session, this.session.sessionManager, { loadedBy: "manual", candidate: findSkill(this.session.skills, invocation.name) });
 			await this.session.sendCustomMessage({ customType: SKILL_CONTEXT_MESSAGE, content: result.content, display: true, details: result.details }, { triggerTurn: false });
 			return invocation.text || undefined;
 		} catch (error) {
@@ -61,7 +57,7 @@ export class SessionInput {
 		const normalizedImages: ImageContent[] = [];
 		const hints: string[] = [];
 		for (const image of images) {
-			const resize = this.session.recovery.limitsModel()?.inputLimits?.images?.resize;
+			const resize = this.session.model?.inputLimits?.images?.resize;
 			const processed = await processImage(Buffer.from(image.data, "base64"), image.mimeType, {
 				autoResizeImages: this.session.settingsManager.getImageAutoResize(),
 				...(resize && { resizeOptions: Object.fromEntries(Object.entries(resize).filter(([, value]) => value !== undefined)) }),
@@ -80,16 +76,9 @@ export class SessionInput {
 		text: string,
 		options?: PromptOptions,
 	): Promise<{ text: string; images: ImageContent[] | undefined } | undefined> {
-		const expandPromptTemplates = options?.expandPromptTemplates ?? true;
-
-		let expandedText = await this.discloseSkill(text);
-		if (expandedText === undefined) return;
-
-		if (expandPromptTemplates) {
-			expandedText = this.expandSkillCommand(expandedText);
-			expandedText = expandPromptTemplate(expandedText, this.session.promptTemplates);
-		}
-
+		const task = await this.discloseSkill(text);
+		if (task === undefined) return;
+		const expandedText = options?.expandPromptTemplates === false ? task : expandPromptTemplate(task, this.session.promptTemplates);
 		return { text: expandedText, images: options?.images };
 	}
 
@@ -148,27 +137,6 @@ export class SessionInput {
 		} catch (err) {
 			this.session.bindings.notify(`command:${commandName}: ${err}`, "error");
 			return true;
-		}
-	}
-
-	private expandSkillCommand(text: string): string {
-		if (!text.startsWith("/skill:")) return text;
-
-		const spaceIndex = text.indexOf(" ");
-		const skillName = spaceIndex === -1 ? text.slice(7) : text.slice(7, spaceIndex);
-		const args = spaceIndex === -1 ? "" : text.slice(spaceIndex + 1).trim();
-
-		const skill = this.session.resources.skills.get(skillName);
-		if (!skill) return text;
-
-		try {
-			const content = readFileSync(skill.filePath, "utf-8");
-			const body = parseFrontmatter(content).body.trim();
-			const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
-			return args ? `${skillBlock}\n\n${args}` : skillBlock;
-		} catch (err) {
-			this.session.bindings.notify(`${skill.filePath}: ${err}`, "error");
-			return text;
 		}
 	}
 

@@ -100,7 +100,7 @@ export class SessionTools {
 			isError, ...(result.structuredContent !== undefined && { structuredContent: result.structuredContent }), ...(result.usage && { usage: result.usage }) });
 		const content = result.content;
 
-		const resizeOptions = this.session.recovery.limitsModel()?.inputLimits?.images?.resize;
+		const resizeOptions = this.session.model?.inputLimits?.images?.resize;
 		const normalizedContent = await normalizeToolResultImages(content, {
 			autoResizeImages: this.session.settingsManager.getImageAutoResize(),
 			...(resizeOptions ? { resizeOptions } : {}),

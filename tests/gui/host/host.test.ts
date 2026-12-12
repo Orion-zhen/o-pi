@@ -25,7 +25,6 @@ import { compactionTests } from "./session/compaction-cases.ts";
 import { multiSessionTests } from "./session/multi-session-cases.ts";
 import { newSessionTests } from "./session/new-session-cases.ts";
 import { recoveryTests } from "./session/recovery-cases.ts";
-import { changelogTests } from "./changelog-cases.ts";
 import { settingsTests } from "./session/settings-cases.ts";
 import { notificationTests } from "./session/notification-cases.ts";
 import { loginTests } from "./session/login-cases.ts";
@@ -129,7 +128,6 @@ compactionTests(() => ({ host, cwd, setSummaryReply: (reply) => { titleReply = r
 multiSessionTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), setFirstTool: (reply) => { firstTool = reply; } }));
 newSessionTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent") }));
 recoveryTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), events }));
-changelogTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent") }));
 settingsTests(() => ({ host, agentDir: path.join(temp.path, ".pi", "agent") }));
 notificationTests(() => ({ host, agentDir: path.join(temp.path, ".pi", "agent") }));
 loginTests(() => ({ host, events }));
@@ -137,6 +135,25 @@ usageCreditTests(() => ({ host, events }));
 autoTitleTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), requests: chatRequests, setReply: (reply) => { titleReply = reply; } }));
 
 describe("GUI 会话宿主", () => {
+	it("离线不查询版本，多个连接共用一次 opi 版本检查", async () => {
+		const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ version: "99.0.0" }));
+		const online = new GuiHost();
+		try {
+			expect(await host.query({ query: "availableVersion" }, null)).toBeNull();
+			expect(request).not.toHaveBeenCalled();
+			vi.stubEnv("PI_OFFLINE", undefined);
+			vi.stubEnv("PI_SKIP_VERSION_CHECK", undefined);
+			for (const client of [online.createClient(), online.createClient()]) {
+				expect(await client.query({ query: "availableVersion" }, null)).toBe("99.0.0");
+			}
+			expect(request).toHaveBeenCalledExactlyOnceWith("https://raw.githubusercontent.com/Orion-zhen/o-pi/HEAD/package.json", expect.anything());
+		} finally {
+			request.mockRestore();
+			vi.unstubAllEnvs();
+			await online.dispose();
+		}
+	});
+
 	it("恢复会话时累计显示后台用量与费用来源", async () => {
 		expect(readSnapshot(host).stats).toEqual({ tokens: 0, cost: 0, costFromProvider: false });
 		const usage = assistant([]).usage;
@@ -291,32 +308,6 @@ describe("GUI 会话宿主", () => {
 		expect(subagent()).toMatchObject({ available: true, enabled: false });
 		expect(readSnapshot(host).modelTools).not.toContain("subagent");
 	});
-	it("虚拟模型保留选择，响应模型随路由变化并在重载后恢复", async () => {
-		const models = host.selected?.execution?.runtime.session.modelRuntime;
-		if (!models) throw new Error("缺少当前会话");
-		models.registerVirtualModel({ provider: "router", id: "auto", name: "Auto", route(request) {
-			const model = models.getModel("gui-fixture", request.reason === "user" ? "test" : "second");
-			if (!model) throw new Error("缺少路由目标模型");
-			return { model, thinkingLevel: "off" };
-		} });
-		await dispatchCurrent(host, { action: "model", provider: "router", id: "auto" });
-		expect(readSnapshot(host)).toMatchObject({ model: { provider: "router", id: "auto" }, routedModel: null });
-		await dispatchCurrent(host, prompt("检查 input.txt 并写入 output.txt"));
-		const check = () => {
-			expect(readSnapshot(host)).toMatchObject({
-				model: { provider: "router", id: "auto" },
-				routedModel: { model: { provider: "gui-fixture", id: "second" }, thinkingLevel: "off" },
-			});
-
-		};
-		check();
-		expect(chatRequests.filter((request) => request.tools).map((request) => request.model)).toEqual(["test", "second", "second"]);
-		await dispatchCurrent(host, { action: "reload" });
-		check();
-		await dispatchCurrent(host, { action: "model", provider: "gui-fixture", id: "test" });
-		expect(readSnapshot(host).routedModel).toBeNull();
-	});
-
 	it("上下文删除和替换不改写 GUI 历史，重载后仍能定位原始消息", async () => {
 		const manager = SessionManager.create(cwd);
 		const userId = manager.appendMessage({ role: "user", content: "原始问题", timestamp: 1 });
@@ -541,12 +532,19 @@ describe("GUI 会话宿主", () => {
 		await dispatchCurrent(host, { action: "reload" });
 		await dispatchCurrent(host, prompt("warm this prefix"));
 		expect(chatRequests[0]).not.toHaveProperty("max_completion_tokens");
+		const stats = () => events.findLast(event => event.type === "sessionStats")?.value;
+		await expect.poll(stats, { timeout: 3000 }).toMatchObject({
+			session: { sessionId: readSnapshot(host).sessionId, sessionFile: host.selected?.file, totalMessages: expect.any(Number) },
+			warming: { mode: "idle", state: "scheduled", nextWarmAt: expect.any(Number), decision: { action: "warm" } },
+		});
 		if (drop) {
 			await expect.poll(() => host.selected?.execution?.runtime.session.cacheWarmingStatus?.reason, { timeout: 5000 }).toBe("cache warming output limit disabled by dropParams");
+			await expect.poll(stats).toMatchObject({ warming: { state: "inactive", reason: "cache warming output limit disabled by dropParams" } });
 			expect(chatRequests).toHaveLength(1);
 		} else {
 			await expect.poll(() => chatRequests.length, { timeout: 5000 }).toBe(2);
 			expect(chatRequests[1]).toEqual({ ...chatRequests[0], max_completion_tokens: expect.any(Number) });
+			await expect.poll(stats).toMatchObject({ warming: { state: "scheduled" }, usage: { cacheWarming: { requests: 1 } } });
 		}
 	});
 
@@ -700,19 +698,6 @@ describe("GUI 会话宿主", () => {
 		expect(JSON.parse(await readFile(settingsFile, "utf8"))).toMatchObject({ enabledModels: scope });
 	});
 
-	it("调整模型顺序并保存时保留已有的逐模型思考配置", async () => {
-		const file = path.join(temp.path, ".pi", "agent", "settings.json");
-		await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")), enabledModels: ["gui-fixture/test:off", "gui-fixture/second"] }));
-		await host.host.dispose();
-		host = new GuiHost().createClient();
-		await host.host.start(cwd);
-		await dispatchCurrent(host, { action: "scopeModels", models: ["gui-fixture/second", "gui-fixture/test"] });
-		await dispatchCurrent(host, { action: "persistModels" });
-		expect(JSON.parse(await readFile(path.join(temp.path, ".pi", "agent", "settings.json"), "utf8"))).toMatchObject({
-			enabledModels: ["gui-fixture/second", "gui-fixture/test:off"],
-		});
-	});
-
 	it("会话切到后台后仍采纳指定模型的拒绝意见，并将理由交还主代理", async () => {
 		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "approval-gate.jsonc"), JSON.stringify({ ai_review: {
 			enabled: true, model: "gui-fixture/second", auto_apply_seconds: 1 }, ui: { timeout_seconds: 5 }, tools: { write: { default_action: "ask" } } }));
@@ -864,8 +849,9 @@ describe("GUI 会话宿主", () => {
 			.then(() => undefined, (error: unknown) => error);
 		try {
 			await Promise.race([summaryStarted.promise, task.then((value) => { throw new Error(`提前结束: ${String(value)}`); })]);
-			await expect.poll(() => events.findLast((event) => event.type === "snapshot")?.value?.compacting).toBe(true);
-			expect(readSnapshot(host)).toMatchObject({ compacting: true, running: true });
+			const compacting = { kind: operation === "compact" ? "compaction" : "branchSummary", retry: null };
+			await expect.poll(() => events.findLast(event => event.type === "snapshot")?.value?.compacting).toEqual(compacting);
+			expect(readSnapshot(host)).toMatchObject({ compacting, running: true });
 			const requests = chatRequests.length;
 			if (shutdown) await host.host.dispose();
 			else await dispatchCurrent(host, { action: "abort" });

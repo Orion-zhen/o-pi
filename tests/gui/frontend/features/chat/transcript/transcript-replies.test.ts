@@ -43,7 +43,7 @@ describe("回复末尾活动标记", () => {
 
 	it("压缩期间复用活动标记，仅当前回复显示压缩提示", () => {
 		const snapshot = source({ messages: [user, assistant([text("上一轮")], "stop"),
-			{ ...user, timestamp: 200 }, assistant([text("本轮完成")], "stop")], compacting: true });
+			{ ...user, timestamp: 200 }, assistant([text("本轮完成")], "stop")], compacting: { kind: "compaction", retry: null } });
 		const document = parseHTML(renderWithMemory(createElement(Transcript, { ...emptyTranscriptProps, source: snapshot, clear() {} }))).document;
 		const indicators = document.querySelectorAll(".reply-breathing");
 		expect(indicators).toHaveLength(1);
@@ -51,6 +51,17 @@ describe("回复末尾活动标记", () => {
 		expect(indicators[0]?.textContent).toBe("正在压缩上下文");
 		expect(document.querySelector(".reply-answer")?.textContent).toContain("上一轮");
 		expect(document.querySelectorAll(".reply-answer")[1]?.textContent).toContain("本轮完成");
+	});
+
+	it("分支总结重试时保留尝试次数，区分等待和请求中", () => {
+		const status = (retryAt: number | null) => {
+			const snapshot = source({ messages: [user, assistant([text("完成")], "stop")],
+				compacting: { kind: "branchSummary", retry: { attempt: 2, maxAttempts: 3, retryAt } } });
+			const doc = parseHTML(renderWithMemory(createElement(Transcript, { ...emptyTranscriptProps, source: snapshot, clear() {} }))).document;
+			return doc.querySelector(".reply-breathing")?.textContent;
+		};
+		expect(status(Date.now() + 8000)).toMatch(/分支总结失败，\d+ 秒后重试 · 2\/3/);
+		expect(status(null)).toBe("正在重新总结分支 · 2/3");
 	});
 
 	it.each(["stop", "aborted", "error"] as const)("结束状态 %s 不保留活动标记", (reason) => {
@@ -280,6 +291,17 @@ describe("整轮处理过程折叠", () => {
 	it("仅有 commentary 的回复不会被标为最终报告", () => {
 		expect(replies(source({ messages: [user, assistant([phase("仍在检查", "commentary")], "stop")] }))[0])
 			.toMatchObject({ state: "incomplete", answer: [], process: [{ text: "仍在检查" }] });
+	});
+
+	it("分支总结重试时保留尝试次数，区分等待和请求中", () => {
+		const status = (retryAt: number | null) => {
+			const snapshot = source({ messages: [user, assistant([text("完成")], "stop")],
+				compacting: { kind: "branchSummary", retry: { attempt: 2, maxAttempts: 3, retryAt } } });
+			const doc = parseHTML(renderWithMemory(createElement(Transcript, { ...emptyTranscriptProps, source: snapshot, clear() {} }))).document;
+			return doc.querySelector(".reply-breathing")?.textContent;
+		};
+		expect(status(Date.now() + 8000)).toMatch(/分支总结失败，\d+ 秒后重试 · 2\/3/);
+		expect(status(null)).toBe("正在重新总结分支 · 2/3");
 	});
 
 	it.each(["stop", "aborted", "error"] as const)("手动加载技能独立于上一轮 %s 回复，保留原回复状态和内容", (stopReason) => {

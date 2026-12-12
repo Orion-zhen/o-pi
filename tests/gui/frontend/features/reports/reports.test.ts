@@ -20,8 +20,28 @@ describe("报告数据呈现", () => {
 	it("会话统计区分上下文占比、缓存命中率和工具输出占比", () => {
 		const doc = documentOf(createElement(StatsReport, { value: statsReport }));
 		expect(doc.querySelector('[aria-label="上下文占用"]')?.getAttribute("value")).toBe("25");
+		const models = doc.querySelector('[aria-label="按响应模型统计"]');
+		expect(models?.textContent).toContain("anthropic/Claude Sonnet");
+		expect(models?.textContent).toContain("估算费用 $0.245");
+		expect(models?.textContent).toContain("缓存读取 32,000");
 		expect(doc.querySelector('[aria-label="对话累计缓存命中率"]')?.getAttribute("value")).toBe("80");
 		expect(doc.querySelector('[aria-label="工具输出"]')?.getAttribute("value")).toBe("50");
+	});
+
+	it("首次保温前显示计划和成本判断，细分用量保留零值，隐藏未报告的项", () => {
+		const doc = documentOf(createElement(StatsReport, { value: {
+			...statsReport, usage: { ...statsReport.usage, reasoningTokens: 0, cacheWrite1hTokens: 25 },
+			warming: { mode: "idle", state: "scheduled", nextWarmAt: 1800000000000, decision: {
+				action: "warm", economicsAvailable: true, warmCost: 0.02, missCost: 0.8, expectedSavings: 0.1, phase: "idle", continuationProbability: 0.15,
+			} },
+		} }));
+		const facts = Object.fromEntries([...doc.querySelectorAll(".report-facts dt")].map(node => [node.textContent, node.nextElementSibling?.textContent]));
+		expect(facts).toMatchObject({
+			当前状态: "已计划", 下次刷新: expect.any(String), 单次预计成本: "$0.02", 预计净节省: "$0.10",
+			"输出中的推理 Token": "0", "1 小时缓存写入 Token": "25", 工具结果数: "24",
+		});
+		expect(facts).not.toHaveProperty("输出中的图像 Token");
+		expect(facts).not.toHaveProperty("累计刷新");
 	});
 
 	it("缺失的上下文用量不伪装为零占用", () => {

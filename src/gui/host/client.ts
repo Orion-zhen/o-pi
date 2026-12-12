@@ -322,7 +322,6 @@ export class GuiClient {
 			case "saveModelServices": await saveModelServices(action.original, action.content); return;
 			case "saveModuleConfig": await saveModuleConfig(action.id, action.original, action.content); return;
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
-			case "startupChangelog": await this.host.changelog.finish(this.id, action.shown); return;
 			case "sessions":
 				this.allSessions = action.all;
 				await this.host.catalog.refresh(); return;
@@ -408,7 +407,6 @@ export class GuiClient {
 		if (query.query === "sshConfig") return readSshConfig();
 		if (query.query === "modelServices") return readModelServices();
 		if (query.query === "guiConfig") return readGuiConfig();
-		if (query.query === "startupChangelog") return this.host.changelog.read(this.id, this.host.localRoot);
 		if (query.query === "availableVersion") return this.host.checkVersion();
 		if (query.query === "moduleConfig") return readModuleConfig(query.id);
 		if (query.query === "searchApiKeyAvailable") return resolveSearchApiKey(query.config) !== undefined;
@@ -496,7 +494,6 @@ export class GuiClient {
 		this.unbind();
 		this.storage.dispose();
 		void this.host.track(this.search.close()).catch((error: unknown) => this.host.reportError(error));
-		this.host.changelog.release(this.id);
 		this.host.clients.delete(this);
 		this.host.catalog.schedule();
 		this.listeners.clear();

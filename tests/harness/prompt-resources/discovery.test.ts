@@ -1,12 +1,11 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { localSession } from "../../../src/harness/bindings/session.ts";
-import { userPromptPaths } from "../../../src/harness/prompt-resources/discovery.ts";
+import { projectPromptPaths, userPromptPaths } from "../../../src/harness/prompt-resources/discovery.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
 async function discover(cwd: string, trusted: boolean) {
-	return { promptPaths: [...userPromptPaths(), ...(trusted ? await localSession().templates().discover(cwd) : [])] };
+	return { promptPaths: [...userPromptPaths(), ...(trusted ? projectPromptPaths(cwd) : [])] };
 }
 
 let dir: string;

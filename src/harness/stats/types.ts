@@ -1,8 +1,13 @@
+import type { CacheWarmingStatus } from "../runtime/cache-warmer.ts";
+import type { CacheWarmingMode } from "../runtime/cache-warming-mode.ts";
+
 /** /stats 展示的当前会话只读快照。 */
 export interface StatsSnapshot {
 	session: SessionStats;
 	usage: UsageStats;
+	byModel: UsageGroup[];
 	cache: CacheStats;
+	warming: CacheWarmingStatus & { mode: CacheWarmingMode };
 	context: ContextStats;
 	tools: ToolStats;
 	generatedAt: string;
@@ -10,28 +15,42 @@ export interface StatsSnapshot {
 
 /** 会话、模型和运行状态；缺失字段由 renderer 隐藏。 */
 export interface SessionStats {
+	sessionId: string;
+	sessionFile: string | null;
+	totalMessages: number;
 	cwd: string;
 	modelId?: string;
 	modelProvider?: string;
 	modelReasoning?: boolean;
 	thinkingLevel: string;
-	usingSubscription?: boolean;
 	status: "ready" | "running";
 	userTurns: number;
 	assistantTurns: number;
 }
 
 /** 会话总用量包含后台请求，轮次指标只计 assistant。费用来源沿用 SDK。 */
-export interface UsageStats {
+export interface UsageTotals {
 	inputTokens: number;
 	outputTokens: number;
 	cacheReadTokens: number;
 	cacheWriteTokens: number;
+	reasoningTokens?: number;
+	imageOutputTokens?: number;
+	cacheWrite1hTokens?: number;
 	totalObservedTokens: number;
-	lastTurnTokens?: number;
-	averageTokensPerAssistantTurn?: number;
 	costUsd?: number;
 	costFromProvider?: boolean;
+}
+
+export type UsageGroup = UsageTotals & UsageSource;
+export type UsageSource = (
+	| { kind: "model"; provider: string; model: string }
+	| { kind: "summary" | "tool" }
+);
+
+export interface UsageStats extends UsageTotals {
+	lastTurnTokens?: number;
+	averageTokensPerAssistantTurn?: number;
 	lastCostUsd?: number;
 	lastCostFromProvider?: boolean;
 	cacheWarming?: { requests: number; tokens: number; costUsd: number; costFromProvider?: boolean };
@@ -79,6 +98,7 @@ export interface ToolStats {
 	activeCount: number;
 	totalCount: number;
 	calls: number;
+	results: number;
 	successes?: number;
 	failures?: number;
 	byName: Array<{

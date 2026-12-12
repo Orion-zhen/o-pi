@@ -40,7 +40,7 @@ subagent({ task: "定位认证入口", profile: "scout", cwd: "src" })
 
 默认文件见 [`subagent.jsonc`](../../../agent/defaults/subagent.jsonc)，用户文件为 `~/.pi/agent/configs/subagent.jsonc`。
 
-用户可通过 `default_thinking_level` 设置通用子代理和命名预设的默认思考等级。取值为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`。默认为 `null`，使用委派时主会话的当前思考等级。
+用户可通过 `default_thinking_level` 设置通用子代理和命名预设的默认思考等级。取值为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`。默认为 `null`，使用委派时主会话的当前思考等级。显式模型引用可附加思考等级，如 `provider/model:high`，优先于子代理默认值。完整模型 ID 匹配优先。
 
 `max_concurrency` 限制同一会话同时运行的子代理数，取值 1–128，默认为 8。超出上限的任务排队，不占用其他会话的名额。`timeout_seconds` 从子进程启动时计算，默认 1800 秒（30 分钟）。
 

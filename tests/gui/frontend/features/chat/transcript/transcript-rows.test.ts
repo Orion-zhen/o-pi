@@ -34,8 +34,8 @@ describe("流式历史分组", () => {
 			{ ...user, timestamp: 200 }, assistant([{ type: "text", text: "本轮完成" }], "stop")] });
 		await render(initial);
 		const history = rows[1];
-		await render({ ...initial, compacting: true });
-		expect(rows.at(-1)).toMatchObject({ state: "running", compacting: true });
+		await render({ ...initial, compacting: { kind: "compaction", retry: null } });
+		expect(rows.at(-1)).toMatchObject({ state: "running", compacting: { kind: "compaction", retry: null } });
 		expect(rows[1]).toBe(history);
 		await render(initial);
 		expect(rows.at(-1)).toMatchObject({ state: "completed", compacting: false });

@@ -30,7 +30,7 @@ export function compactionTests(context: () => {
 			setSummaryReply(() => summary.promise);
 			const task = dispatchCurrent(host, prompt("继续处理"));
 			try {
-				await expect.poll(() => readSnapshot(host).compacting).toBe(true);
+				await expect.poll(() => readSnapshot(host).compacting).toEqual({ kind: "compaction", retry: null });
 			} finally { summary.resolve({ text: "已完成文件检查" }); await task; }
 			await expect.poll(() => readSnapshot(host).compacting).toBe(false);
 			expect(readSnapshot(host).entries).toContainEqual(expect.objectContaining({ type: "compaction" }));

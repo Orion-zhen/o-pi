@@ -18,14 +18,13 @@ export interface SessionConfigData {
 	defaultProvider?: string;
 	defaultModel?: string;
 	defaultThinkingLevel?: ModelThinkingLevel;
-	modelThinkingLevels?: Record<string, ModelThinkingLevel>;
 	enabledModels?: string[];
 	thinkingBudgets?: AgentOptions["thinkingBudgets"];
 	transport?: AgentOptions["transport"];
 	steeringMode?: AgentOptions["steeringMode"];
 	followUpMode?: AgentOptions["followUpMode"];
 	compaction?: CompactionTokens & { enabled?: boolean; modelOverrides?: Record<string, CompactionTokens> };
-	branchSummary?: { reserveTokens?: number; skipPrompt?: boolean };
+	branchSummary?: { reserveTokens?: number };
 	retry?: {
 		enabled?: boolean;
 		maxRetries?: number;
@@ -40,13 +39,13 @@ export interface SessionConfigData {
 	codemode?: { inlineBudget?: number };
 	extensions?: string[];
 	skills?: string[];
+	enableSkillCommands?: boolean;
 	prompts?: string[];
 	images?: { autoResize?: boolean; blockImages?: boolean };
 	shellPath?: string;
 	shellCommandPrefix?: string;
 	theme?: string;
 	deviceId?: string;
-	lastChangelogVersion?: string;
 }
 
 function lock(file: string) {
@@ -66,11 +65,6 @@ function parse(file: string): SessionConfigData {
 	if (!isRecord(value)) throw new Error(`${file}: settings.json must be an object.`);
 	if ("queueMode" in value && !("steeringMode" in value)) { value.steeringMode = value.queueMode; delete value.queueMode; }
 	if (!("transport" in value) && typeof value.websockets === "boolean") { value.transport = value.websockets ? "websocket" : "sse"; delete value.websockets; }
-	if (typeof value.showCacheMissNotices === "boolean") {
-		const shown = value.showCacheMissNotices;
-		value.notices = { cacheMisses: shown, cacheWarming: shown, compactionCosts: shown, reasoningDrops: shown, ...(isRecord(value.notices) && value.notices) };
-	}
-	delete value.showCacheMissNotices;
 	if (isRecord(value.skills)) {
 		if (value.skills.enableSkillCommands !== undefined && value.enableSkillCommands === undefined) value.enableSkillCommands = value.skills.enableSkillCommands;
 		if (Array.isArray(value.skills.customDirectories) && value.skills.customDirectories.length) value.skills = value.skills.customDirectories;

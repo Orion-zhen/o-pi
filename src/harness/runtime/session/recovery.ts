@@ -1,7 +1,7 @@
 import { compact, type CompactionResult } from "./compaction/compact.ts";
 import { prepareCompaction, type CompactionPreparation } from "./compaction/prepare.ts";
 import { branchToSummarize, generateBranchSummary } from "./compaction/branch.ts";
-import type { AgentContext, AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { AgentContext, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Api, contentText, retryDelayMs } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage, type Model, type Usage,
@@ -9,9 +9,7 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { formatNoModelSelectedMessage } from "../../model-services/auth-guidance.ts";
 import { estimateContextTokens, calculateContextTokens, estimateProjectedContextTokens, estimateTokens, shouldCompact } from "./context-budget.ts";
-import { isVirtualModel } from "../../model-services/virtual-models.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { convertToLlm } from "../../session/convert.ts";
 import type { BranchSummaryEntry, ContextEditEntry, SessionEntry, SessionProjection } from "../../session/types.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
@@ -47,9 +45,10 @@ export class SessionRecovery {
 	branchSummaryController: AbortController | undefined = undefined;
 	private retryAbortController: AbortController | undefined = undefined;
 	private retryAttempt = 0;
-	failedResponse: AssistantMessage | undefined;
+	private summaryRetry: { attempt: number; maxAttempts: number; retryAt: number | null } | null = null;
 	private readonly entryIdsByMessage = new WeakMap<object, string>();
 	private lastAssistantMessage: AssistantMessage | undefined;
+
 	acceptMessage(message: AgentMessage, entryId: string | undefined) {
 		if (entryId) this.entryIdsByMessage.set(message, entryId);
 		if (message.role !== "assistant") return;
@@ -61,33 +60,12 @@ export class SessionRecovery {
 		}
 	}
 
-	private async summaryModel(
-		selectedModel: Model<Api>,
-		signal: AbortSignal,
-	): Promise<{
-		model: Model<Api>;
-		thinkingLevel: ThinkingLevel;
-	}> {
-		return isVirtualModel(selectedModel)
-			? await this.session.modelRuntime.resolveModel(selectedModel, convertToLlm(this.session.messages), {
-					reason: "direct",
-					thinkingLevel: this.session.thinkingLevel,
-					signal,
-				})
-			: { model: selectedModel, thinkingLevel: this.session.thinkingLevel };
-	}
-
 	private modelForMessage(message: AssistantMessage): Model<Api> | undefined {
 		const model = this.session.model;
-		if (model && isVirtualModel(model)) return this.session.modelRuntime.getPhysicalModel(message.provider, message.model);
 		return model?.provider === message.provider && model.id === message.model ? model : undefined;
 	}
 
-	limitsModel(): Model<Api> | undefined {
-		return this.session.routedModel?.model ?? this.session.model;
-	}
-
-	exceedsCompactionThreshold(model: Model<Api>, projection: SessionProjection): boolean {
+	private exceedsCompactionThreshold(model: Model<Api>, projection: SessionProjection): boolean {
 		if (model.contextWindow <= 0) return false;
 		return shouldCompact(
 			estimateProjectedContextTokens(projection, this.session.sessionManager.getBranch()).tokens,
@@ -100,7 +78,7 @@ export class SessionRecovery {
 		const projection = this.session.sessionManager.buildSessionProjection();
 
 		const model = this.session.model;
-		if (!model || isVirtualModel(model) || !this.exceedsCompactionThreshold(model, projection)) {
+		if (!model || !this.exceedsCompactionThreshold(model, projection)) {
 			return { ...context, messages: projection.messages };
 		}
 		await this.runAutoCompaction("threshold", false);
@@ -184,6 +162,12 @@ export class SessionRecovery {
 		this.refreshFinalizedContext();
 	}
 
+	get summaryStatus() {
+		if (!this.isCompacting) return false;
+		const kind = this.branchSummaryController ? "branchSummary" : "compaction";
+		return { kind, retry: this.summaryRetry } as const;
+	}
+
 	get isCompacting(): boolean {
 		return (
 			this.autoCompactionAbortController !== undefined ||
@@ -203,7 +187,6 @@ export class SessionRecovery {
 
 		if (this.isRetryableError(message) && (await this.prepareRetry(message))) {
 			if (this.session.abortRequested) this.finishCancelledRetry();
-			this.failedResponse = message;
 			return !this.session.abortRequested;
 		}
 		if (this.session.abortRequested) {
@@ -235,9 +218,8 @@ export class SessionRecovery {
 		signal: AbortSignal,
 		reason: "manual" | "threshold" | "overflow",
 	): Promise<CompactionResult> {
-		const request = await this.summaryModel(model, signal);
 		return compact(preparation, {
-			...request, signal, ...(customInstructions !== undefined && { customInstructions }),
+			model, thinkingLevel: this.session.thinkingLevel, signal, ...(customInstructions !== undefined && { customInstructions }),
 			streamFn: this.session.agent.streamFunction,
 			retry: this.session.settingsManager.getRetrySettings(),
 			callbacks: this.summarizationRetryCallbacks({ source: "compaction", reason }),
@@ -246,6 +228,7 @@ export class SessionRecovery {
 
 	private clearManualCompactionState(): void {
 		this.compactionAbortController = undefined;
+		this.summaryRetry = null;
 		this.session.resolveIdle();
 	}
 
@@ -405,9 +388,7 @@ export class SessionRecovery {
 
 			this.overflowRecoveryAttempted = true;
 			this.omitRecoveryAttempt(assistantMessage);
-			const retry = await this.runAutoCompaction("overflow", willRetry);
-			if (retry) this.failedResponse = assistantMessage;
-			return retry;
+			return this.runAutoCompaction("overflow", willRetry);
 		}
 
 		let contextTokens: number;
@@ -511,6 +492,7 @@ export class SessionRecovery {
 		} finally {
 			if (this.autoCompactionAbortController === abortController) {
 				this.autoCompactionAbortController = undefined;
+				this.summaryRetry = null;
 			}
 			this.session.resolveIdle();
 		}
@@ -534,6 +516,7 @@ export class SessionRecovery {
 	): RetryCallbacks {
 		return {
 			onRetryScheduled: (attempt, maxAttempts, delayMs, errorMessage) => {
+				this.summaryRetry = { attempt, maxAttempts, retryAt: Date.now() + delayMs };
 				this.session.emit({
 					type: "summarization_retry_scheduled",
 					attempt,
@@ -543,12 +526,14 @@ export class SessionRecovery {
 				});
 			},
 			onRetryAttemptStart: () => {
+				if (this.summaryRetry) this.summaryRetry = { ...this.summaryRetry, retryAt: null };
 				this.session.emit({
 					type: "summarization_retry_attempt_start",
 					...source,
 				});
 			},
 			onRetryFinished: () => {
+				this.summaryRetry = null;
 				this.session.emit({ type: "summarization_retry_finished" });
 			},
 		};
@@ -659,13 +644,13 @@ export class SessionRecovery {
 				const entries = branchToSummarize(this.session.sessionManager, oldLeafId, newLeafId);
 				if (entries.length) {
 					const signal = abortController.signal;
-					const branchSummarySettings = this.session.settingsManager.getBranchSummarySettings();
+					this.session.emit({ type: "branch_summary_start" });
 					const result = await generateBranchSummary(entries, {
-						...(await this.summaryModel(model, signal)),
+						model, thinkingLevel: this.session.thinkingLevel,
 						signal,
 						...(customInstructions !== undefined && { customInstructions }),
 						...(replaceInstructions !== undefined && { replaceInstructions }),
-						reserveTokens: branchSummarySettings.reserveTokens,
+						reserveTokens: this.session.settingsManager.getBranchSummaryReserveTokens(),
 						streamFn: this.session.agent.streamFunction,
 						retry: this.session.settingsManager.getRetrySettings(),
 						callbacks: this.summarizationRetryCallbacks({ source: "branchSummary" }),
@@ -718,13 +703,14 @@ export class SessionRecovery {
 		} finally {
 			if (this.branchSummaryController === abortController) {
 				this.branchSummaryController = undefined;
+				this.summaryRetry = null;
 			}
 			this.session.resolveIdle();
 		}
 	}
 
 	getContextUsage() {
-		const model = this.limitsModel();
+		const model = this.session.model;
 		if (!model) return undefined;
 
 		const contextWindow = model.contextWindow ?? 0;

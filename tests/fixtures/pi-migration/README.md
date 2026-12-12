@@ -44,7 +44,7 @@
 | 找会话、选分支、续写、导入新身份、离线浏览 | 移植 `core/session-manager.ts` 及 `test/session-manager/`、`test/session-context-edit.test.ts`（测试相对包目录）。改接 opi 目录索引和历史投影 | GUI `catalog/`、`projection/history.ts`、`session/files.ts` | 本组样本、`gui/host/{catalog,projection,storage}/` |
 | 压缩后续聊、分支摘要、导出 | 移植 `core/compaction/`、`core/session-export.ts`、`core/export-html/`，用原生会话树，不重建一份导出状态 | 会话操作、GUI 文件动作 | `gui/host/session/compaction-cases.ts`、上游 `test/{agent-session-compaction,compaction-serialization,export-html-system-messages}.test.ts` |
 | 启动、恢复、信任决策、工作区切换 | 移植 `core/{settings-manager,trust-manager}.ts` 所需语义。把 opi `GuiHost.start()`改接共享入口，界面先能答复信任交互 | `harness/runtime/`、GUI `session/project-trust.ts` | `gui/host/host.test.ts` 的信任与选项优先级 |
-| 自定义和内置模型、凭据、思考等级、重载、llama.cpp | 移植 `core/{model-config,provider-composer,model-registry,model-runtime,auth-storage}.ts` 与所用 `extensions/llama/`。改接 opi `harness/model-services/`，保留 pi-ai 协议和认证 | 会话创建、GUI `session/{models,model-services,login}.ts` | `harness/model-services/native-session.test.ts`、`gui/host/config/model-services.test.ts`、GUI 登录用例 |
+| 自定义和内置模型、凭据、思考等级、重载 | 移植 `core/{model-config,provider-composer,model-registry,model-runtime,auth-storage}.ts`。改接 opi `harness/model-services/`，保留 pi-ai 协议和认证 | 会话创建、GUI `session/{models,model-services,login}.ts` | `harness/model-services/native-session.test.ts`、`gui/host/config/model-services.test.ts`、GUI 登录用例 |
 | 生成指令、读取可信项目资源、技能与模板、`/system`、prune | 保留 `core/{system-prompt,skills,prompt-templates}.ts` 的数据语义。改由 opi `harness/{system-prompt,skill-context,prune}/` 直接组装，保留技能与模板发现而非 TS 扩展发现 | 每次请求准备、分支回放、命令 | 本组 HTTP 预期、`harness/{skill-context,prompt-resources,prune}/` |
 | 文件、Shell、LSP、Web、审批、修参及取消 | 改接 opi `extensions/workspace-tools.ts` 的实际工具及 `approval/`。补齐上游进程树、图像处理及 diff，直调与嵌套共用工作区路由 | 会话工具执行入口 | `harness/{file-tools,shell-tools,lsp,web-tools,tool-repair,approval}/`、`gui/host/session/approval-review.test.ts` |
 | Codemode、嵌套调用、仅脚本暴露 | `extensions/codemode/{execute,tool}.ts` 是宿主实现，沙箱与原始 worker 来自独立 `pi-codemode`。移植宿主行为，接 opi `tool-loadout/` 与嵌套 diff | 工具执行入口、构建资源、GUI 回放 | `gui/host/session/mcp-discovery.test.ts`、`gui/host/projection/nested-mutations.test.ts` |
@@ -279,7 +279,7 @@ bun run typecheck
 ## 阶段 6：日常 GUI 会话
 
 - `native-session` 项目禁止加载旧编码代理包，覆盖模型服务、GUI 会话、模型配置编辑、系统提示词和本地请求，共 208 项。`host.test.ts` 还加载远端工作区模块，继续在普通项目中运行，157 项通过，包括本机临时 SSH 服务的 5 项测试。
-- `daily-session.test.ts` 通过 GUI 编辑同一服务下的 Chat Completions 和 Responses 模型，使用两个本地 HTTP 地址核对模型、工具、输出上限和请求字段。重载后通配符包含新模型，重开保留选定模型、思考等级和工具。删除配置后重新选择可用模型。`native-session.test.ts` 另检查 Anthropic 端点、内置目录覆盖顺序、OAuth 和刷新能力。llama.cpp 登录使用模拟路由器响应，检查凭据落盘、目录更新与注销。
+- `daily-session.test.ts` 通过 GUI 编辑同一服务下的 Chat Completions 和 Responses 模型，使用两个本地 HTTP 地址核对模型、工具、输出上限和请求字段。重载后通配符包含新模型，重开保留选定模型、思考等级和工具。删除配置后重新选择可用模型。`native-session.test.ts` 另检查 Anthropic 端点、内置目录覆盖顺序、OAuth 和刷新能力。阶段 6 曾验证 llama.cpp 登录和发现。后续已删除专属接入，当前通过自定义服务验证兼容请求。
 - `local-session.test.ts` 读取旧压缩叶。`daily-session.test.ts` 检查新压缩条目的 system 快照、用量、保留边界、重新打开后的实际请求，以及编辑保留消息再压缩时对上一份摘要的使用。覆盖 `!` 和 `!!`、非零退出与截断日志、分支摘要、JSONL 当前分支与 HTML 整树、关闭登录、503 重试调用工具和退避期间停止。
 - Web 从打包的单文件启动。浏览器测试用 `/prune` 补全、`/name` 输入和 `/skill` 通知替换外部测试扩展，下载后直接打开 HTML 检查工具输出和回复。另在断网的无头 Chromium 中打开分支导出文件，切换到兄弟分支并核对正文。Desktop 检查 Linux AppImage 解包目录含导出模板，并在 Node 模式运行打包后端。
 
@@ -322,7 +322,7 @@ xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/
 独立 TUI 和 CLI 已由 `031ad7df` 移除。按[入口清理后的审计范围](../../../artifacts/pi-coding-agent-1.9.1/README.md)核对 Web、Desktop 和 remote-worker。
 
 - `@earendil-works/pi-coding-agent` 已从清单、安装树、构建、源码和测试中移除。对照上面的依赖核销入口，检查动态导入、相对路径、Desktop 后端、基准、测试启动脚本、锁文件与产物。历史说明仍保留包名。配置目录、`PI_CODING_AGENT_DIR` 与会话 JSONL 继续使用。
-- 应用版本取自根清单，`1.9.2` 接续原先的已读版本 `1.9.1`。变更日志、帮助、示例、主题和 HTML 模板取自本仓库。保留独立的 `pi-tui` 用于导出配色。Codemode worker、QuickJS 和 Photon 来自显式依赖。来源和许可见[运行时](../../../src/harness/runtime/UPSTREAM.md)与 [MCP](../../../src/harness/workspace/mcp/UPSTREAM.md)。
+- 应用版本取自根清单。GUI 仅提示可用的新版本，不再打包或展示更新日志。帮助、示例、主题和 HTML 模板取自本仓库。保留独立的 `pi-tui` 用于导出配色。Codemode worker、QuickJS 和 Photon 来自显式依赖。来源和许可见[运行时](../../../src/harness/runtime/UPSTREAM.md)与 [MCP](../../../src/harness/workspace/mcp/UPSTREAM.md)。
 - 检查目录包和 Desktop 解包资源，确认不含上游安装目录。将 Web 和 worker 的单文件及目录包复制到仓库外，运行 Web 帮助与 worker 的 `open-workspace` 请求。目录包分别用 Node 和 Bun 启动。远程工作区通过宿主只读访问 `opi://docs/reference/codemode/scripts.md`，本地和回环 SSH 均验证了读取、拒绝越界与拒绝写入。
 
 Linux x64、Bun 1.4.5、Node 22.23.5。工作副本起初不含依赖、锁文件、构建产物和既有二进制。使用临时 HOME 与独立配置目录，复用下载缓存，取消设置 `PI_PACKAGE_DIR`、`PI_CODING_AGENT_DIR`、`PI_OPI_RESOURCE_DIR` 和 `NODE_PATH`。
@@ -338,8 +338,10 @@ bun scripts/build.mjs tar web desktop remote-worker --dir
 bun run bench --quick --suites=lazy,file-tools,web-tools
 OPI_TEST_SSHD=1 OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/desktop tests/build tests/benchmark tests/gui/host tests/harness/{session,runtime,model-services,tool-defaults,remote-workspaces,stats,skill-context,prompt-resources,subagent,extensions,prune,media,filesystem} --maxWorkers 5
 bun run test tests/gui/frontend/features/mcp/mcp-config.test.ts
-bun run playwright test --config playwright.gui.config.ts tests/gui/frontend/app/welcome/changelog.e2e.ts tests/gui/frontend/features/chat/tools/codemode.e2e.ts tests/gui/frontend/app/browser.e2e.ts --project=desktop --grep 'codemode|新版本通知|真实工具、内置命令|会话图片' --workers=2
+bun run playwright test --config playwright.gui.config.ts tests/gui/frontend/app/welcome/version.e2e.ts tests/gui/frontend/features/chat/tools/codemode.e2e.ts tests/gui/frontend/app/browser.e2e.ts --project=desktop --grep 'codemode|新版本通知|真实工具、内置命令|会话图片' --workers=2
 xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/desktop/desktop-runtime.integration.ts
 ```
 
-类型检查、构建及快速基准通过。两组 Vitest 分别通过 886 项和 46 项，跳过 13 项。无头 Web 单文件 6 项通过，覆盖升级日志、脚本参考、嵌套调用、导出、图片与刷新恢复。通过 `OPI_GUI_TEST_BINARY` 指定调用目录包启动器的脚本，复验其中 3 项通过。Desktop 无窗口 2 项通过。版本检查使用模拟响应。未验证线上服务、可见桌面窗口、macOS、Windows 或 WSL。
+类型检查、构建及快速基准通过。两组 Vitest 分别通过 886 项和 46 项，跳过 13 项。无头 Web 单文件 6 项通过，覆盖版本通知、脚本参考、嵌套调用、导出、图片与刷新恢复。通过 `OPI_GUI_TEST_BINARY` 指定调用目录包启动器的脚本，复验其中 3 项通过。Desktop 无窗口 2 项通过。版本检查使用模拟响应。未验证线上服务、可见桌面窗口、macOS、Windows 或 WSL。
+
+移除启动日志后重建了 Web、Desktop 及其目录包。检查产物确认不含日志文件、查询与已读字段。类型检查通过，定向 Vitest 223 项、无头 Web 通知与反馈 10 项通过。

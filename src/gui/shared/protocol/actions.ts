@@ -31,6 +31,7 @@ export const actionSchema = union([
 	object({ action: lit("clearQueue") }),
 	object({ action: lit("persistTools") }),
 	object({ action: lit("persistModels") }),
+	object({ action: lit("refreshModelCatalog") }),
 	object({ action: lit("persistDefaultModel") }),
 	object({ action: lit("cancelLogin") }),
 	object({
@@ -55,7 +56,7 @@ export const actionSchema = union([
 	object({ action: lit("deleteSession"), path: short }),
 	object({ action: lit("fork"), entryId: short }),
 	object({ action: lit("restoreSession"), path: short }),
-	object({ action: lit("navigate"), entryId: short, summarize: bool() }),
+	object({ action: lit("navigate"), entryId: short, summarize: bool(), customInstructions: opt(text), replaceInstructions: opt(bool()) }),
 	object({ action: lit("label"), entryId: short, label: short }),
 	object({ action: lit("rename"), name: short }),
 	object({ action: lit("import"), content: text }),
@@ -98,21 +99,20 @@ export const actionSchema = union([
 	object({ action: lit("saveModelServices"), original: union([text, nul()]), content: text }),
 	object({ action: lit("saveModuleConfig"), id: moduleConfigId, original: text, content: text }),
 	object({ action: lit("saveGuiConfig"), original: text, content: text }),
-	object({ action: lit("startupChangelog"), shown: bool() }),
 	object({ action: lit("saveSettingsFile"), original: text, content: text }),
 ]);
 export type GuiAction = Static<typeof actionSchema>;
 export type DialogResponse = Omit<Extract<GuiAction, { action: "dialog" }>, "action">;
 export type GlobalAction = Extract<GuiAction, { action:
 	| "observe" | "cancelSessionSearch" | "removeStorage" | "saveMcpConfig" | "saveSshConfig" | "saveModelServices" | "saveModuleConfig"
-	| "saveGuiConfig" | "startupChangelog" | "sessions" | "openSession" | "deleteSession" | "removeWorkspace" | "renameSession" | "autoTitleSession"
+	| "saveGuiConfig" | "sessions" | "openSession" | "deleteSession" | "removeWorkspace" | "renameSession" | "autoTitleSession"
 }>;
 export type WorkspaceAction = Extract<GuiAction, { action: "workspace" }>;
 export type SessionCreationAction = Extract<GuiAction, { action: "new" | "fork" | "import" | "restoreSession" }>;
 export type SessionControlAction = Extract<GuiAction, { action: "clearNotices" | "abort" | "cancelLogin" }>;
 export type SessionAction = Exclude<GuiAction, GlobalAction | WorkspaceAction | SessionCreationAction | { action: "draft" | "dialog" }>;
 export type SessionMutation = Exclude<SessionAction, SessionControlAction | { action:
-	| "view" | "consumeCodexCredit" | "prompt" | "clearQueue" | "export" | "login" | "logout" | "compact"
+	| "refreshModelCatalog" | "view" | "consumeCodexCredit" | "prompt" | "clearQueue" | "export" | "login" | "logout" | "compact"
 }>;
 export interface GuiUsageResetResult {
 	outcome: UsageResetOutcome;

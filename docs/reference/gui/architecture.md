@@ -62,7 +62,7 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 
 | 目录 | 职责 |
 | --- | --- |
-| `app/` | 应用组装、布局、侧栏、全局弹窗、欢迎页与更新日志 |
+| `app/` | 应用组装、布局、侧栏、全局弹窗与欢迎页 |
 | `app/settings/` | 设置窗口、分类导航和编辑器组装 |
 | `connection/` | 宿主连接、事件订阅、请求、查询上下文和浏览器通知 |
 | `diagnostics/` | 前端异常采集、错误边界和诊断展示 |
@@ -110,6 +110,6 @@ MCP 源码保留原文，解析结果区分已解析和无效，重复键草稿�
 
 请求上下文通过 `buildSessionProjection()` 读取，应用 `context_edit`。聊天历史通过 `buildContextEntries()` 读取原始条目。
 
-模型路由由会话的 `WorkspaceModels` 处理。选择器保留所选模型，并展示 `WorkspaceSession.routedModel` 的最近成功响应模型与思考级别。图片生成和分类属于独立模型类型，通过 Codemode 的原生 `models` API 使用。
+模型目录由会话的 `WorkspaceModels` 管理。宿主在启动和打开模型管理时共享目录刷新，登录后单独刷新对应服务。会话统计按实际响应模型归集用量。图片生成和分类属于独立模型类型，通过 Codemode 的原生 `models` API 使用。
 
 测试方法见[运行时测试](../runtime/testing.md)。

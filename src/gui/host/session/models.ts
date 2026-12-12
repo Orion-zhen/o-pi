@@ -1,71 +1,45 @@
 import type { GuiRuntime } from "./runtime.ts";
 import type { ResolvedScope } from "../../../harness/model-services/scope.ts";
 
-function scopePatterns(scope: GuiRuntime["session"]["scopedModels"]): Map<string, string> {
-	return new Map(scope.map(({ model, thinkingLevel }) => {
-		const id = `${model.provider}/${model.id}`;
-		return [id, `${id}${thinkingLevel === undefined ? "" : `:${thinkingLevel}`}`];
-	}));
-}
-
-function scopeEntries(scope: ResolvedScope): Map<string, string> {
-	const entries = scopePatterns(scope.scopedModels);
+function scopeIds(scope: ResolvedScope): string[] {
+	const ids = scope.scopedModels.map(model => `${model.provider}/${model.id}`);
 	for (const diagnostic of scope.diagnostics) {
-		if (diagnostic.code === "no-match") entries.set(diagnostic.pattern, diagnostic.pattern);
+		if (diagnostic.code === "no-match" && !ids.includes(diagnostic.pattern)) ids.push(diagnostic.pattern);
 	}
-	return entries;
+	return ids;
 }
 
 export class GuiModelScope {
-	private selected = new Map<string, string>();
+	private configured: string[] = [];
+	private edited: string[] | undefined;
 	private defaults: string[] = [];
 
-	initialize(scope: ResolvedScope, defaults: ResolvedScope): void {
-		this.defaults = [...scopeEntries(defaults).values()];
-		this.selected = scopeEntries(scope);
-	}
+	// 项目配置与全局配置可以不同，只有用户手动编辑才暂停展开通配符。
+	get ids(): string[] { return this.edited ?? this.configured; }
+	get pending(): string[] | undefined { return this.edited; }
 
-	get ids(): string[] { return [...this.selected.keys()]; }
-
-	private entries(runtime: GuiRuntime): Map<string, string> {
-		const resolved = scopePatterns(runtime.session.scopedModels);
-		return new Map([...this.selected].map(([id, pattern]) => [id, resolved.get(id) ?? pattern]));
-	}
-
-	patterns(runtime: GuiRuntime): string[] {
-		return [...this.entries(runtime).values()];
+	initialize(scope: ResolvedScope, defaults: ResolvedScope, edited = this.edited): void {
+		this.defaults = scopeIds(defaults);
+		this.configured = scope === defaults ? this.defaults : scopeIds(scope);
+		this.edited = edited;
 	}
 
 	set(runtime: GuiRuntime, ids: string[]): void {
-		const available = new Map(
-			runtime.services.modelRuntime.getAvailableSnapshot().map((model) => [`${model.provider}/${model.id}`, model]),
-		);
-		const previous = new Map(
-			runtime.session.scopedModels.map((scoped) => [`${scoped.model.provider}/${scoped.model.id}`, scoped]),
-		);
-		const saved = this.entries(runtime);
-		const scope = ids.flatMap((id) => {
-			const model = available.get(id);
-			if (!model) {
-				if (!this.selected.has(id)) throw new Error(`模型不可用: ${id}`);
-				return [];
-			}
-			return [{ ...previous.get(id), model }];
-		});
-		runtime.session.setScopedModels(scope);
-		this.selected = new Map(ids.map((id) => [id, saved.get(id) ?? id]));
+		const available = new Set(runtime.services.modelRuntime.getAvailableSnapshot().map(model => `${model.provider}/${model.id}`));
+		for (const id of ids) if (!available.has(id) && !this.ids.includes(id)) throw new Error(`模型不可用: ${id}`);
+		this.edited = ids.length === this.configured.length && ids.every((id, index) => id === this.configured[index]) ? undefined : ids;
 	}
 
-	hasDefaultChanges(runtime: GuiRuntime): boolean {
-		const current = this.patterns(runtime);
-		return current.length !== this.defaults.length || current.some((pattern, index) => pattern !== this.defaults[index]);
+	hasDefaultChanges(): boolean {
+		return this.ids.length !== this.defaults.length || this.ids.some((id, index) => id !== this.defaults[index]);
 	}
 
 	async persist(runtime: GuiRuntime): Promise<void> {
-		const patterns = this.patterns(runtime);
-		runtime.services.settingsManager.setEnabledModels(patterns);
+		const ids = this.ids;
+		runtime.services.settingsManager.setEnabledModels(ids);
 		await flushModelSettings(runtime);
-		this.defaults = patterns;
+		this.defaults = this.configured = ids;
+		this.edited = undefined;
 	}
 }
 

@@ -167,9 +167,6 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 				</SelectContent>
 			</Select>
 			<ThinkingControl density="compact" snapshot={snapshot} change={(level) => change({ action: "thinking", level })} disabled={disabled} />
-			{snapshot.routedModel && <Hint content={`${snapshot.routedModel.model.provider}/${snapshot.routedModel.model.id}`}><span className="truncate text-xs text-muted-foreground" aria-label="最近响应模型">
-				→ {snapshot.routedModel.model.name}{snapshot.routedModel.thinkingLevel === undefined ? "" : ` · ${snapshot.routedModel.thinkingLevel}`}
-			</span></Hint>}
 		</div>
 	);
 }

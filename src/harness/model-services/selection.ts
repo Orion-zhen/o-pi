@@ -56,35 +56,46 @@ export interface InitialSelection {
 	thinkingLevel?: ModelThinkingLevel;
 }
 
-export function selectSessionModel(manager: SessionManager, settings: WorkspaceSettings, models: WorkspaceModels, initial?: InitialSelection) {
-	if (initial?.model) {
-		const scope = resolveModelScope([initial.model], models.getAvailableSnapshot());
-		const selected = scope.scopedModels[0];
-		if (!selected || scope.diagnostics.length || scope.scopedModels.length > 1) throw new Error(scope.diagnostics[0]?.message ?? `Ambiguous model: ${initial.model}`);
-		return { model: selected.model, thinking: clampThinkingLevel(selected.model, initial.thinkingLevel ?? selected.thinkingLevel ?? settings.getDefaultThinkingLevel() ?? "medium"), warning: undefined };
+function explicitModel(reference: string, available: readonly Model<Api>[]) {
+	let scope = resolveModelScope([reference], available);
+	let thinking: ModelThinkingLevel | undefined;
+	const separator = reference.lastIndexOf(":");
+	if (!scope.scopedModels.length && separator >= 0) {
+		thinking = MODEL_THINKING_LEVELS.find(value => value === reference.slice(separator + 1));
+		if (thinking) scope = resolveModelScope([reference.slice(0, separator)], available);
 	}
+	const model = scope.scopedModels[0];
+	if (!model || scope.diagnostics.length || scope.scopedModels.length > 1) throw new Error(scope.diagnostics[0]?.message ?? `Ambiguous model: ${reference}`);
+	return { model, thinking };
+}
+
+export function selectSessionModel(manager: SessionManager, settings: WorkspaceSettings, models: WorkspaceModels, favorite: Model<Api> | undefined, initial?: InitialSelection) {
+	const available = models.getAvailableSnapshot();
+	const explicit = initial?.model ? explicitModel(initial.model, available) : undefined;
 	const branch = manager.getBranch();
 	const context = manager.buildSessionContext();
-	const change = branch.findLast(entry => entry.type === "model_change");
-	// 虚拟模型的回复记载物理模型，恢复时优先使用显式选择。
-	const selected = change && models.getModel(change.provider, change.modelId)?.api === "pi-virtual" ? change : context.model;
+	const selected = context.model;
 	const saved = selected && models.getModel(selected.provider, selected.modelId);
 	const restored = saved && (!context.messages.length || models.hasConfiguredAuth(saved.provider)) ? saved : undefined;
 	const defaults = settings.getSettings();
 	const configured = defaults.defaultProvider && defaults.defaultModel && models.hasConfiguredAuth(defaults.defaultProvider)
 		? models.getModel(defaults.defaultProvider, defaults.defaultModel) : undefined;
-	const model = restored ?? configured ?? defaultAvailableModel(models.getAvailableSnapshot());
-	const level = initial?.thinkingLevel ?? (branch.some(entry => entry.type === "thinking_level_change") ? context.thinkingLevel
-		: (model && !context.messages.length ? settings.getModelThinkingLevel(model.provider, model.id) : undefined) ?? settings.getDefaultThinkingLevel() ?? "medium");
+	const model = explicit?.model ?? restored ?? configured ?? favorite ?? defaultAvailableModel(available);
+	const history = !explicit && restored && branch.some(entry => entry.type === "thinking_level_change") ? context.thinkingLevel : undefined;
+	const level = explicit?.thinking ?? initial?.thinkingLevel ?? history ?? defaultThinkingLevel(model, models, settings);
 	const recorded = MODEL_THINKING_LEVELS.find(value => value === level);
 	if (!recorded) throw new Error(`Unknown thinking level: ${level}`);
 	const thinking = model ? clampThinkingLevel(model, recorded) : "off";
-	const warning = !model ? "没有可用模型，请登录或配置模型服务。" : selected && !restored
+	const warning = !model ? "没有可用模型，请登录或配置模型服务。" : !explicit && selected && !restored
 		? `Could not restore model ${selected.provider}/${selected.modelId}. Using ${model.provider}/${model.id}` : undefined;
 	return { model, thinking, warning };
 }
 
-function defaultAvailableModel(available: readonly Model<Api>[]) {
+export function defaultThinkingLevel(model: Model<Api> | undefined, models: WorkspaceModels, settings: WorkspaceSettings) {
+	return (model && models.defaultThinking(model)) ?? settings.getDefaultThinkingLevel() ?? "medium";
+}
+
+export function defaultAvailableModel(available: readonly Model<Api>[]) {
 	for (const [provider, id] of Object.entries(defaultModelPerProvider)) {
 		const model = available.find(model => model.provider === provider && model.id === id);
 		if (model) return model;

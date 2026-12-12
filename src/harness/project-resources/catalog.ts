@@ -2,15 +2,24 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { loadSkillFromFile } from "../skill-context/local-skills.ts";
 import type { Skill } from "../system-prompt/options.ts";
-import { loadTemplateFromFile, type PromptTemplate } from "../prompt-resources/template.ts";
+import { loadTemplate, type PromptTemplate } from "../prompt-resources/template.ts";
 import { getPathComparisonKey, pathsEqual } from "../session/paths.ts";
 import type { WorkspaceSettings } from "../runtime/settings.ts";
+import type { ProjectText } from "./text.ts";
 import { collectAncestorDirs, safeRealpath } from "./paths.ts";
 import { configuredPaths, markdownPaths } from "./markdown-paths.ts";
 
 export type SourceInfo = Skill["sourceInfo"];
 export interface ResourceDiagnostic { type: "warning"; path: string; message: string }
 type Group = "skills" | "prompts";
+
+export function resourceSource(path: string, scope: SourceInfo["scope"], remote = false) {
+	return `${remote ? "远端项目" : scope === "user" ? "个人" : "项目"} · ${path}`;
+}
+
+export function fileSource({ sourceInfo: info }: Skill | PromptTemplate) {
+	return resourceSource(info.path, info.scope, info.source === "remote");
+}
 
 /** 只收集 Markdown。每个名称保留优先级最高的文件，不把远端会话存储目录当作项目。 */
 export class WorkspaceResources {
@@ -19,11 +28,34 @@ export class WorkspaceResources {
 	readonly diagnostics: ResourceDiagnostic[] = [];
 	private seen: Record<Group, Set<string>> = { skills: new Set(), prompts: new Set() };
 
-	private keep<T extends { name: string; filePath: string }>(map: Map<string, T>, item: T | null) {
+	private conflicts = new Map<string, { active: string; ignored: string[] }>();
+
+	conflict(group: Group, name: string, active: string, ignored: string) {
+		const label = group === "skills" ? `技能 /skill:${name}` : `模板 /${name}`;
+		const previous = this.conflicts.get(label);
+		this.conflicts.set(label, { active, ignored: [...(previous?.ignored ?? []), ignored] });
+	}
+
+	*conflictWarnings() {
+		for (const [label, { active, ignored }] of this.conflicts) {
+			yield `${label} 同名冲突\n生效　${active}\n忽略　${ignored.join("\n忽略　")}`;
+		}
+	}
+
+	private keep<T extends Skill | PromptTemplate>(group: Group, map: Map<string, T>, item: T | null) {
 		if (!item) return;
 		const existing = map.get(item.name);
-		if (existing) this.diagnostics.push({ type: "warning", path: item.filePath, message: `name "${item.name}" collision: ${existing.filePath}` });
+		if (existing) this.conflict(group, item.name, fileSource(existing), fileSource(item));
 		else map.set(item.name, item);
+	}
+
+	private addTemplate({ template, diagnostics }: ReturnType<typeof loadTemplate>) {
+		this.diagnostics.push(...diagnostics);
+		this.keep("prompts", this.prompts, template);
+	}
+
+	addRemoteTemplate(file: ProjectText, fileName: string) {
+		this.addTemplate(loadTemplate({ path: file.path, source: "remote", scope: "project", origin: "top-level" }, { fileName, content: file.content }));
 	}
 
 	private add(group: Group, info: SourceInfo) {
@@ -34,15 +66,14 @@ export class WorkspaceResources {
 		this.seen[group].add(key);
 		if (group === "skills") {
 			const { skill, diagnostics } = loadSkillFromFile(info.path, info);
-			this.diagnostics.push(...diagnostics); this.keep(this.skills, skill);
+			this.diagnostics.push(...diagnostics); this.keep("skills", this.skills, skill);
 		} else {
-			const { template, diagnostics } = loadTemplateFromFile(info.path, info);
-			this.diagnostics.push(...diagnostics); this.keep(this.prompts, template);
+			this.addTemplate(loadTemplate(info));
 		}
 	}
 
 	load(cwd: string, agentDir: string, settings: WorkspaceSettings, local: boolean) {
-		this.skills.clear(); this.prompts.clear(); this.diagnostics.length = 0;
+		this.skills.clear(); this.prompts.clear(); this.diagnostics.length = 0; this.conflicts.clear();
 		this.seen.skills.clear(); this.seen.prompts.clear();
 		const personal = join(homedir(), ".agents");
 		const scopes: { scope: "user" | "project"; baseDir: string; config: ReturnType<WorkspaceSettings["getSettings"]> }[] = [];
@@ -72,9 +103,9 @@ export class WorkspaceResources {
 		}
 	}
 
-	extend(group: Group, path: string, source: string) {
+	extend(group: Group, path: string, scope: "user" | "project") {
 		for (const file of markdownPaths(path, group === "skills" ? "pi-skills" : "prompts")) {
-			this.add(group, { path: file, source, scope: "temporary", origin: "top-level" });
+			this.add(group, { path: file, source: "workspace", scope, origin: "top-level" });
 		}
 	}
 }

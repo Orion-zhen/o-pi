@@ -208,6 +208,7 @@ export function withPersonalizedCatalog(
 				return;
 			}
 			if (!context.allowNetwork || context.signal.aborted) return;
+			if (!context.force && context.stored?.checkedAt !== undefined && Date.now() - context.stored.checkedAt < REMOTE_CATALOG_REFRESH_INTERVAL_MS) return;
 
 			const response = await requestCatalog(provider.id, catalogBaseUrl, context.signal);
 			if (context.signal.aborted) return;

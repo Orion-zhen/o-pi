@@ -1,5 +1,6 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { SessionRecovery } from "../../../harness/runtime/session/recovery.ts";
 import type { CacheWarmingMode } from "../../../harness/runtime/cache-warming-mode.ts";
 import type { AutoTitleState } from "../../../harness/auto-title/session.ts";
 import type { CodexSpeed } from "../../../harness/codex-speed/types.ts";
@@ -102,14 +103,13 @@ export interface GuiSnapshot {
 	liveTools: GuiLiveTool[];
 	streaming: boolean;
 	retrying: boolean;
-	compacting: boolean;
+	compacting: SessionRecovery["summaryStatus"];
 	contextEntryIds: string[];
 	history: string[];
 	streamingMessage: GuiMessage | null;
 	entries: GuiEntry[];
 	model: GuiModel | null;
 	codexSpeed: CodexSpeed | null;
-	routedModel: { model: GuiModel; thinkingLevel?: string } | null;
 	models: GuiModel[];
 	scopedModels: string[];
 	modelScopeChanged: boolean;
@@ -132,7 +132,7 @@ export interface GuiSnapshot {
 		autoResize: boolean;
 		blockImages: boolean;
 	};
-	commands: { name: string; description: string }[];
+	commands: { name: string; description: string; origin?: string }[];
 	tools: (GuiToolSelectionItem & { callable: boolean })[];
 	modelTools: string[];
 	toolDefaultsChanged: boolean | null;

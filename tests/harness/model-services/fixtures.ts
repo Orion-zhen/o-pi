@@ -18,7 +18,7 @@ export async function fixtureModels(dir: string) {
 	const config = new SessionModelConfig((_config, error) => { if (error) throw new Error(error); });
 	await config.reload(path.join(dir, "models.json"));
 	const runtime = new WorkspaceModels(dir, config);
-	runtime.setNativeProviders([]);
+	runtime.configureProviders();
 	return runtime;
 }
 

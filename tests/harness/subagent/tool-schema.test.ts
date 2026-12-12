@@ -19,7 +19,7 @@ it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不
 	const ui = { notify() {}, async select() { return undefined; }, async input() { return undefined; } };
 	try {
 		await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions",
-			apiKey: "fixture", baseUrl: server.url, models: [{ id: "test" }] } } }));
+			apiKey: "fixture", baseUrl: server.url, models: [{ id: "test", reasoning: true }] } } }));
 		await writeFile(path.join(agent, "settings.json"), JSON.stringify({ defaultTools: ["subagent", "read"] }));
 		await writeFile(path.join(cwd, "AGENTS.md"), "project-rules");
 		await writeFile(path.join(cwd, ".pi/SYSTEM.md"), "project-role");
@@ -31,11 +31,12 @@ it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不
 			event: { type: "session_start", reason: "startup" }, cachedScope: undefined, title: {},
 			...(mode === "preset" && { profilePrompt: "---\nname: scout\n---\nprofile-role" }),
 			mcp: { ui, changed() {}, openConfig() {}, openUrl() {} }, onModels() {},
-			presentation: { ui, parentApproval: undefined, tools: [] }, selection: { model: "fixture/test", thinkingLevel: "off" },
+			presentation: { ui, parentApproval: undefined, tools: [] }, selection: { model: mode === "preset" ? "fixture/test:high" : "fixture/test", thinkingLevel: "low" },
 		});
 		try {
 			const { session } = runtime;
 			await session.start();
+			expect(session.thinkingLevel).toBe(mode === "preset" ? "high" : "low");
 			expect(session.loadout.getToolDefinition("subagent")).toBeUndefined();
 			expect(session.tools.commands.some(c => c.name === "agents")).toBe(false);
 			await session.prompt("Task: inspect");

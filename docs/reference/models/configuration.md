@@ -43,7 +43,13 @@ provider 的 `dropParams` 与有效模型的 `dropParams` 依次应用，模型�
 
 `timeoutMs`、`maxRetries` 扩展已移除。请从旧配置中删除这两个字段，加载与保存会提示错误，不会静默忽略。请求超时与重试使用会话设置。
 
-只设置 `defaultThinkingLevel` 时直接处理模型选择事件，恢复会话保留历史等级。推理能力需显式声明 `reasoning: true`。
+新会话初选和切换模型时读取 `defaultThinkingLevel`，已有分支偏好优先。推理能力需显式声明 `reasoning: true`。
+
+## 代理和超时
+
+Web 在宿主机上读取 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。使用本地模型时，可将 `localhost,127.0.0.1` 加入 `NO_PROXY`。Desktop 的模型 HTTP 请求使用 Electron 系统代理。两端都忽略 `settings.json.httpProxy`。[网页工具](../web-tools/network.md)单独配置代理。
+
+会话模型请求优先使用单次请求的超时设置，其次使用 `settings.json` 的 `retry.provider.timeoutMs`，最后使用 `httpIdleTimeoutMs`（默认 300000 毫秒）。具体超时行为由模型协议实现决定，流式回复可手动停止。
 
 ## 认证
 

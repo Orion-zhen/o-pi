@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { NotificationErrorContext } from "@/ui/notifications.tsx";
 import { AnimatePresence } from "motion/react";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { ArrowDown, ArrowUp, Cpu, ListX, LoaderCircle, Search } from "lucide-react";
@@ -18,6 +19,8 @@ import { SearchInput } from "@/ui/search-input.tsx";
 import "./models.css";
 
 export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: GuiSnapshot; send: Send; disabled: boolean }) {
+	const notifyError = useContext(NotificationErrorContext);
+	useEffect(() => { void send({ action: "refreshModelCatalog" }).catch(notifyError); }, [send, notifyError]);
 	const [query, setQuery] = useState("");
 	const [saved, setSaved] = useState<string | null>(null);
 	const defaults = snapshot.defaultModel;

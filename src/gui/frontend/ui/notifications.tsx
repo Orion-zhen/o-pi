@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Collapsible, Toast } from "radix-ui";
 import { ChevronDown, X } from "lucide-react";
@@ -12,7 +12,7 @@ import { IconButton } from "./icon-button.tsx";
 const peek = 8;
 const toastTransition = { ...fade.transition, layout: settle };
 
-interface NotificationOptions { detailsMarkdown?: string; onShown?: () => void; session?: { id: string; open(): void } }
+interface NotificationOptions { session?: { id: string; open(): void } }
 export interface Notification extends NotificationOptions { id: number; message: string; tone: FeedbackTone }
 export const NotificationErrorContext = createContext<(error: unknown) => void>((error) => { throw error; });
 
@@ -23,7 +23,7 @@ export function useNotifications() {
 		const item = { id: ++sequence.current, message, tone, ...options };
 		setItems((items) => {
 			if (item.session) return [...items.filter((entry) => entry.session?.id !== item.session?.id), item];
-			return items.some((entry) => !entry.session && entry.message === message && entry.tone === tone && entry.detailsMarkdown === item.detailsMarkdown) ? items : [...items, item];
+			return items.some((entry) => !entry.session && entry.message === message && entry.tone === tone) ? items : [...items, item];
 		});
 	}, []);
 	const reportError = useCallback((error: unknown) => notify(error instanceof Error ? error.message : String(error), "error"), [notify]);
@@ -71,18 +71,10 @@ function NotificationToast({ item, depth, stackOpen, dismiss }: {
 	const present = useIsPresent();
 	const [expanded, setExpanded] = useState(false);
 	const detailsButton = useRef<HTMLButtonElement>(null);
-	useEffect(() => {
-		if (!item.onShown || !present || behind) return;
-		const shown = item.onShown;
-		const visible = () => { if (document.visibilityState === "visible") shown(); };
-		visible();
-		document.addEventListener("visibilitychange", visible);
-		return () => document.removeEventListener("visibilitychange", visible);
-	}, [item, present, behind]);
 	const message = item.message.trim();
 	const summary = message.replace(/[\r\n][\s\S]*/, "");
 	const { ref, overflow } = useTextOverflow(summary);
-	const hasDetails = expanded || item.detailsMarkdown !== undefined || summary !== message || overflow;
+	const hasDetails = expanded || summary !== message || overflow;
 	const description = <Toast.Description asChild><motion.span layout="position" transition={settle} ref={ref} className="toast-message">{summary}</motion.span></Toast.Description>;
 	return <Toast.Root forceMount asChild open={present} onOpenChange={(open) => { if (!open) dismiss(); }}
 		onEscapeKeyDown={(event) => {
@@ -100,7 +92,7 @@ function NotificationToast({ item, depth, stackOpen, dismiss }: {
 				{item.session ? <button type="button" className="toast-open" aria-label={`打开会话：${summary}`} onClick={item.session.open}>{description}</button> : description}
 				<AnimatePresence initial={false} mode="popLayout">
 					{expanded && <Collapsible.Content asChild forceMount><Fade layout="position" transition={toastTransition} className="toast-details">
-						<FeedbackDetails message={item.message} detailsMarkdown={item.detailsMarkdown} />
+						<FeedbackDetails message={item.message} />
 					</Fade></Collapsible.Content>}
 				</AnimatePresence>
 			</div>
@@ -109,7 +101,7 @@ function NotificationToast({ item, depth, stackOpen, dismiss }: {
 					<Collapsible.Trigger asChild><IconButton ref={detailsButton} size="icon-xs" label={expanded ? "收起详情" : "展开详情"}>
 						<motion.span className="inline-flex" animate={{ rotate: expanded ? 180 : 0 }} transition={settle}><ChevronDown /></motion.span>
 					</IconButton></Collapsible.Trigger>
-					<FeedbackCopy text={item.detailsMarkdown ?? item.message} iconOnly />
+					<FeedbackCopy text={item.message} iconOnly />
 				</>}
 				<Toast.Close asChild><IconButton size="icon-xs" label="关闭通知"><X /></IconButton></Toast.Close>
 			</motion.div>

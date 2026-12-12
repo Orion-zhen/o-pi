@@ -14,7 +14,7 @@ export interface TranscriptReply {
 	metrics: ReturnType<typeof replyMetrics>;
 	state: ReplyState;
 	retrying: boolean;
-	compacting: boolean;
+	compacting: TranscriptSource["compacting"];
 	items: TranscriptItem[];
 	process: ReturnType<typeof summarizeActivity>;
 	lastAnswer: Extract<TranscriptItem, { kind: "text" }> | undefined;
@@ -121,7 +121,7 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 	}
 	return rows.flatMap((row): TranscriptRow[] => {
 		if (row.kind === "message") return [row];
-		const active = row === current && (source.streaming || source.retrying || source.compacting);
+		const active = row === current && (source.streaming || source.retrying || !!source.compacting);
 		if (!row.items.length && !row.lastAssistant && !active) return [];
 		return [finishReply(row, source, active)];
 	});

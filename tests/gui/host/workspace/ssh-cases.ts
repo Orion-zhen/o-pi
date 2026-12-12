@@ -140,15 +140,20 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 				await mkdir(path.join(dir, ".pi/prompts"), { recursive: true });
 				await mkdir(path.join(dir, ".pi/skills", label.toLowerCase()), { recursive: true });
 				await writeFile(path.join(dir, ".pi/prompts/review.md"), `${label} $1`);
-				await writeFile(path.join(dir, ".pi/skills", label.toLowerCase(), "SKILL.md"), `---\nname: ${label.toLowerCase()}\ndescription: ${label} skill\n---\nbody`);
+				await writeFile(path.join(dir, ".pi/skills", label.toLowerCase(), "SKILL.md"), `---\nname: ${label.toLowerCase()}\ndescription: ${label} skill\n---\n${label} BODY`);
 			}
+			await mkdir(path.join(agentDir, "skills"), { recursive: true });
+			await writeFile(path.join(agentDir, "skills/remote.md"), "---\nname: remote\ndescription: Personal skill\n---\nLOCAL BODY");
 			const settingsFile = path.join(agentDir, "settings.json");
 			const settings = JSON.parse(await readFile(settingsFile, "utf8"));
 			await writeFile(settingsFile, JSON.stringify({ ...settings, defaultProjectTrust: "always", defaultTools: [] }));
 			await dispatchCurrent(host, { action: "workspace", path: `ssh://fixture${root}` });
-			const commands = readSnapshot(host).commands.map(c => c.name);
-			expect(commands).toContain("skill:remote");
-			expect(commands).not.toContain("skill:host");
+			const commands = readSnapshot(host).commands;
+			expect(commands).toContainEqual({ name: "skill:remote", description: "REMOTE skill", origin: `远端项目 · ${path.join(root, ".pi/skills/remote/SKILL.md")}` });
+			expect(commands).toContainEqual({ name: "review", description: "REMOTE $1", origin: `远端项目 · ${path.join(root, ".pi/prompts/review.md")}` });
+			expect(commands.some(c => c.name === "skill:host")).toBe(false);
+			await dispatchCurrent(host, prompt("/skill:remote"));
+			expect(readSnapshot(host).messages.at(-1)).toMatchObject({ role: "custom", view: "skill", content: expect.stringContaining("REMOTE BODY") });
 			await dispatchCurrent(host, { action: "toolPreset", preset: "no-tools" });
 			await dispatchCurrent(host, prompt('/review "two words"'));
 			expect(readSnapshot(host).messages.findLast(m => m.role === "user")).toMatchObject({ content: [{ type: "text", text: "REMOTE two words" }] });

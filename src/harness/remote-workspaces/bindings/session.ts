@@ -5,7 +5,6 @@ import { isRemoteSessionCwd } from "../session-state/cwd.ts";
 import type { RemoteWorkspace } from "../workspace.ts";
 import { FileRoutes } from "../../file-tools/pi/routes.ts";
 import { hostSite, type WorkspaceSite } from "../../workspace/site.ts";
-import { RemotePromptTemplates } from "./templates.ts";
 import { bindRemoteAgents } from "./subagents.ts";
 import { projectToolDefaults } from "./tool-defaults.ts";
 import type { HarnessWorkspace } from "../../bindings/session.ts";
@@ -46,7 +45,7 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 		const host = workspace.fileTools(() => { const ctx = context(); return loadLspConfigResult(ctx && site.configProject(ctx)); });
 		const personal = { host: new LocalFileTools(), location: hostSite };
 		const files = new FileRoutes({ host, location: site }, personal, project.id);
-		return bindWorkspaceTools(files, host, workspace.shell.prepare, project);
+		return bindWorkspaceTools(files, host, workspace.shell.prepare);
 	};
 	const userBash: HarnessWorkspace["userBash"] = (shell, ctx) => ({ exec: async (command, _cwd, options) => {
 		if (!ownsCwd(ctx.cwd)) throw new Error("Session belongs to a different workspace");
@@ -59,11 +58,14 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 			if (!ownsCwd(cwd)) throw new Error("Session belongs to a different workspace");
 			return openTools(() => ({ cwd }));
 		},
-		async closeTools() { await project.dispose(); },
+		async closeTools() { project.clear(); },
 		agentWorkspace: bindRemoteAgents(workspace, ownsCwd), prompt, project, site, gitRevision: workspace.gitRevision,
 		loadDefaults: projectToolDefaults(workspace, trustedProject),
 		mcp: workspace.mcp(trustedProject),
-		templates: () => new RemotePromptTemplates(workspace, ownsCwd),
-		skillPaths: (cwd, names, warn) => ownsCwd(cwd) ? project.discover(names, warn) : [],
+		async discoverProjectResources(cwd, resources) {
+			if (!ownsCwd(cwd)) return;
+			await project.discover(resources);
+			await workspace.promptTemplates(file => resources.addRemoteTemplate(file, workspace.paths.basename(file.path)));
+		},
 	} satisfies HarnessWorkspace;
 }

@@ -150,10 +150,18 @@ export class GuiDialogs {
 		for (const pending of [...this.pending.values()]) pending.finish(undefined);
 	}
 
-	notify(text: string, type: GuiNotice["type"] = "info"): void {
-		this.notices.push({ id: randomUUID(), type, text, anchor: this.tail() });
+	private resourceNotice: string | undefined;
+	resourceWarnings(warnings: string[]) {
+		if (this.resourceNotice) this.clearNotices([this.resourceNotice]);
+		this.resourceNotice = warnings.length ? this.notify(warnings.join("\n\n"), "warning") : undefined;
+	}
+
+	notify(text: string, type: GuiNotice["type"] = "info") {
+		const id = randomUUID();
+		this.notices.push({ id, type, text, anchor: this.tail() });
 		if (this.notices.length > 100) this.notices.shift();
 		this.emit({ type: "notices", value: [...this.notices] });
+		return id;
 	}
 
 	clearNotices(ids: string[]): void {

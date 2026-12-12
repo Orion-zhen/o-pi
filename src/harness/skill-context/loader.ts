@@ -14,18 +14,15 @@ const localSource: SkillCandidate["source"] = {
 	},
 };
 
-export function selectSkills<T extends SkillCandidate>(local: T[], ctx: TrustContext, project?: ProjectSkillIndex) {
+export function selectSkills(skills: readonly Skill[], ctx: TrustContext, project?: ProjectSkillIndex): IndexedSkill[] {
+	const local = skills.map(({ name, description, disableModelInvocation, filePath, sourceInfo }) => ({
+		name, description, disableModelInvocation, path: filePath, scope: sourceInfo.scope, source: localSource,
+	}));
 	return project?.select(local, ctx.isProjectTrusted()) ?? local;
 }
 
-export function indexedSkills(skills: readonly Skill[]): IndexedSkill[] {
-	return skills.map(({ name, description, disableModelInvocation, filePath, sourceInfo }) => ({
-		name, description, disableModelInvocation, path: filePath, scope: sourceInfo.scope, source: localSource,
-	}));
-}
-
 export function collectModelInvocableSkillIndex(skills: readonly Skill[], ctx: TrustContext, project?: ProjectSkillIndex) {
-	return selectSkills(indexedSkills(skills), ctx, project).filter(skill => !skill.disableModelInvocation)
+	return selectSkills(skills, ctx, project).filter(skill => !skill.disableModelInvocation)
 		.map(({ name, description }) => ({ name, description }));
 }
 

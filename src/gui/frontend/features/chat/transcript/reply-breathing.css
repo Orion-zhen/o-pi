@@ -12,6 +12,7 @@
 	transform-origin: center;
 	pointer-events: none;
 }
+.reply-breathing .reply-status-label { white-space: normal; }
 .reply-breathing > svg {
 	display: block;
 	flex: none;

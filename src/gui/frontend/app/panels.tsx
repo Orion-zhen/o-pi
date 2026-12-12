@@ -48,7 +48,10 @@ export function Panel({ ref, panel, snapshot, sessionList, send, canSubmit, clos
 			}} /></label>;
 			break;
 		case "system": body = <pre className="system-prompt">{panel.text}</pre>; break;
-		case "help": body = snapshot.commands.map((command) => <p key={command.name}><code>/{command.name}</code> {command.description}</p>); break;
+		case "help": body = snapshot.commands.map((command) => <p key={command.name}>
+			<code>/{command.name}</code> {command.description}
+			{command.origin && <span className="block text-muted-foreground text-[length:var(--text-caption)] [overflow-wrap:anywhere]">{command.origin}</span>}
+		</p>); break;
 		case "lastReply": body = <Content value={panel.text} />; break;
 		case "usage":
 			body = panel.value === "loading" ? <div className="report-inline report-empty" role="status">

@@ -61,6 +61,12 @@ it("手动加载模型不可用的技能并更新 /skill；只有加载成功才
 	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  demo · project · manual", "info");
 });
 
+it("手动技能只解析一次，任务中提到的技能命令保留原文", async () => {
+	const { input, sendMessage } = await start();
+	expect(await input("/skill:demo /skill:demo 如何使用")).toBe("/skill:demo 如何使用");
+	expect(sendMessage).toHaveBeenCalledTimes(1);
+});
+
 it("模型不能加载已改为仅手动的原件，也不能把资源地址当技能名", async () => {
 	const { agent, write, status, notify } = await start();
 	await write("manual only", true);

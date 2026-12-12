@@ -14,7 +14,6 @@ import { useSessionSearch } from "@/features/sessions/use-session-search.ts";
 import { useHostState } from "./use-host-state.ts";
 import { useConnection } from "@/connection/use-connection.ts";
 import { useGuiConfig } from "@/features/preferences/use-gui-config.ts";
-import { useStartupChangelog } from "./welcome/use-startup-changelog.ts";
 import { usePanels } from "./use-panels.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
 import type { SidebarView } from "./controls.ts";
@@ -108,7 +107,6 @@ export function useGui() {
 	useEffect(() => { if (connected) void refreshSessions(); }, [connected, refreshSessions]);
 	useWindowRefresh(connected, refreshSessions);
 	const snapshot = session?.state === "ready" ? session.snapshot : null;
-	useStartupChangelog(connected, snapshot, selectedId, globalQuery, globalSend, notify, setError);
 	const cwd = session?.target.cwd ?? "";
 	const workspaceMissing = session?.state === "offline" || host.workspaces.some((workspace) => workspace.path === cwd && workspace.exists === false);
 	const canCopySession = activity.some((item) => item.sessionId === selectedId && item.path !== null);

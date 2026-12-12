@@ -83,7 +83,7 @@ export class WorkspaceSettings {
 		return tools && resolveToolDefaults(DEFAULT_TOOL_NAMES, tools);
 	}
 	getDefaultThinkingLevel() { return this.settings.defaultThinkingLevel; }
-	getModelThinkingLevel(provider: string, id: string) { return this.settings.modelThinkingLevels?.[`${provider}/${id}`]; }
+	getEnableSkillCommands() { return this.settings.enableSkillCommands ?? true; }
 	getEnabledModels() { return this.settings.enabledModels; }
 	setEnabledModels(patterns: string[]) { this.update(g => { g.enabledModels = [...patterns]; }); }
 	setDefaultModelAndProvider(provider: string, model: string) { this.update(g => { g.defaultProvider = provider; g.defaultModel = model; }); }
@@ -122,14 +122,12 @@ export class WorkspaceSettings {
 		};
 		return { enabled: this.getCompactionEnabled(), reserveTokens: tokens("reserveTokens"), keepRecentTokens: tokens("keepRecentTokens") };
 	}
-	getBranchSummarySettings() { return { reserveTokens: 16384, skipPrompt: false, ...this.settings.branchSummary }; }
+	getBranchSummaryReserveTokens() { return this.settings.branchSummary?.reserveTokens ?? 16384; }
 	getRetryEnabled() { return this.settings.retry?.enabled ?? true; }
 	setRetryEnabled(value: boolean) { this.update(g => { (g.retry ??= {}).enabled = value; }); }
 	getRetrySettings() { const retry = this.settings.retry; return { enabled: this.getRetryEnabled(), maxRetries: retry?.maxRetries ?? 3, baseDelayMs: retry?.baseDelayMs ?? 2000, maxAgentDelayMs: retry?.maxAgentDelayMs ?? DEFAULT_MAX_AGENT_RETRY_DELAY_MS }; }
 	getProviderRetrySettings() { const provider = this.settings.retry?.provider; return { timeoutMs: provider?.timeoutMs, maxRetries: provider?.maxRetries, maxRetryDelayMs: provider?.maxRetryDelayMs ?? 60000 }; }
 	getHttpIdleTimeoutMs() { return timeout(this.settings.httpIdleTimeoutMs, "httpIdleTimeoutMs") ?? 300000; }
 	getWebSocketConnectTimeoutMs() { return timeout(this.settings.websocketConnectTimeoutMs, "websocketConnectTimeoutMs"); }
-	getLastChangelogVersion() { return this.settings.lastChangelogVersion; }
-	setLastChangelogVersion(version: string) { this.update(g => { g.lastChangelogVersion = version; }); }
 	getTheme() { const t = this.settings.theme; return typeof t === "string" && !t.includes("/") ? t : undefined; }
 }

@@ -1,7 +1,7 @@
 import { createLocalBashOperations, type BashOperations } from "../shell-tools/runtime/local-operations.ts";
 import type { ToolContext } from "../runtime/session/tool-context.ts";
 import { hostSite, type WorkspaceSite } from "../workspace/site.ts";
-import type { ProjectTemplates } from "./agents-prompts.ts";
+import type { WorkspaceResources } from "../project-resources/catalog.ts";
 import { projectPromptPaths } from "../prompt-resources/discovery.ts";
 import { localFileRoutes } from "../file-tools/pi/workspace.ts";
 import { prepareLocalShell } from "../shell-tools/local.ts";
@@ -25,9 +25,8 @@ export interface HarnessWorkspace {
 	userBash(shell: WorkspaceTools["shell"], ctx: ToolContext, shellPath?: string): BashOperations;
 	openTools(cwd: string): WorkspaceTools;
 	closeTools?(reason: "quit" | "reload"): Promise<void>;
-	skillPaths(cwd: string, existing: Set<string>, warn: (message: string) => void): string[] | Promise<string[]>;
+	discoverProjectResources(cwd: string, resources: WorkspaceResources): void | Promise<void>;
 	loadDefaults: LoadToolDefaults;
-	templates(): ProjectTemplates;
 	mcp: WorkspaceMcp;
 	gitRevision: typeof captureGitRevision;
 }
@@ -38,8 +37,10 @@ export function localSession({ sharedLsp = false, prompt = localPrompt } = {}): 
 	return {
 		userBash: (_shell, _ctx, shellPath) => createLocalBashOperations(shellPath === undefined ? {} : { shellPath }),
 		openTools, closeTools, site: hostSite, prompt, agentWorkspace: localAgentWorkspace,
-		templates: () => ({ discover: projectPromptPaths }),
-		skillPaths: discoverAncestorPiSkillPaths,
+		discoverProjectResources(cwd, resources) {
+			for (const path of discoverAncestorPiSkillPaths(cwd)) resources.extend("skills", path, "project");
+			for (const path of projectPromptPaths(cwd)) resources.extend("prompts", path, "project");
+		},
 		loadDefaults: userToolDefaults, mcp: { loadConfig: sessionMcpConfig }, gitRevision: captureGitRevision,
 	};
 }

@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { SessionStartEvent } from "./types.ts";
+import type { SessionConfig, SessionStartEvent } from "./types.ts";
 import { DiscordPresenceService } from "../../discord-presence/service.ts";
 import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../../bindings/discord-presence.ts";
 import { openPet } from "../../bindings/o-pet.ts";
@@ -13,6 +13,7 @@ import type { WorkspaceToolBindings } from "./workspace-tools.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
 export interface SessionPresentation {
+	resourceWarnings(warnings: string[]): void;
 	attention(value: Attention): void;
 	usage(value: UsageSnapshot | "aborted"): void;
 	usageService: UsageService;
@@ -26,7 +27,7 @@ export class SessionBindings {
 	private turn = 0;
 	readonly commands;
 	constructor(private session: WorkspaceSession, private tools: WorkspaceToolBindings, private presentation: SessionPresentation | undefined,
-		private discover: (warn: (message: string) => void) => Promise<void>) {
+		private discover: SessionConfig["discoverResources"]) {
 		this.commands = this.buildCommands();
 	}
 
@@ -59,7 +60,9 @@ export class SessionBindings {
 			catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
 		}
 		s.restoreThinking();
-		await this.discover(message => this.notify(message, "warning"));
+		const warnings = await this.discover();
+		if (this.presentation) this.presentation.resourceWarnings(warnings);
+		else for (const warning of warnings) this.notify(warning, "warning");
 		try { await s.title.start(); } catch (error) { this.notify(`Auto-title: ${error}`, "warning"); }
 	}
 

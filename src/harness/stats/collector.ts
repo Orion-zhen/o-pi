@@ -14,11 +14,13 @@ export interface StatsPiApi {
 }
 
 export interface StatsQueryPort {
+	sessionId: string;
+	sessionFile: string | null;
+	warming: StatsSnapshot["warming"];
 	cwd: string;
 	model: Model<Api> | undefined;
 	getEntries(): SessionEntry[];
 	getBranch(): SessionEntry[];
-	isUsingSubscription(): boolean;
 	isIdle(): boolean;
 	getContextUsage(): ContextUsage | undefined;
 	getSystemPrompt(): string;
@@ -30,7 +32,7 @@ export async function collectStatsSnapshot(port: StatsQueryPort, pi: StatsPiApi)
 	const entries = port.getEntries();
 	const branchEntries = port.getBranch();
 	const messages = entries.map((entry) => (entry.type === "message" ? entry.message : undefined)).filter((message): message is Message => message !== undefined);
-	const { usage, cache } = summarizeSessionUsage(entries);
+	const { usage, cache, byModel } = summarizeSessionUsage(entries);
 	const allTools = pi.getAllTools();
 	const model = port.model;
 	const contextUsage = port.getContextUsage();
@@ -40,10 +42,12 @@ export async function collectStatsSnapshot(port: StatsQueryPort, pi: StatsPiApi)
 
 	return {
 		session: {
+			sessionId: port.sessionId,
+			sessionFile: port.sessionFile,
+			totalMessages: messages.length,
 			cwd: port.cwd,
 			...(model && {
 				modelId: model.id, modelProvider: model.provider, modelReasoning: model.reasoning,
-				usingSubscription: port.isUsingSubscription(),
 			}),
 			thinkingLevel: pi.getThinkingLevel(),
 			status: port.isIdle() ? "ready" : "running",
@@ -51,7 +55,9 @@ export async function collectStatsSnapshot(port: StatsQueryPort, pi: StatsPiApi)
 			assistantTurns: entries.filter((entry) => entry.type === "message" && entry.message.role === "assistant").length,
 		},
 		usage,
+		byModel,
 		cache,
+		warming: port.warming,
 		context: await buildContextBreakdown({
 			usage: contextUsage,
 			systemPrompt: port.getSystemPrompt(),
@@ -94,6 +100,7 @@ export function collectTools(messages: Message[], activeCount: number, totalCoun
 		activeCount,
 		totalCount,
 		calls,
+		results: successes + failures,
 		...(successes + failures > 0 ? { successes, failures } : {}),
 		byName: [...byName.entries()]
 			.map(([name, value]) => ({

@@ -14,7 +14,7 @@ export async function openFixtureSession(manager: SessionManager, signal = new A
 		mcp: { ui, changed() {}, openConfig() {}, openUrl() {} },
 		presentation: { ui, approval: async () => ({ kind: "denied" }), store: new SessionApprovalStore(),
 			observeSubagent: () => { throw new Error("未预期的子代理调用"); } },
-		sessionPresentation: { usageService: new UsageService(), attention() {}, usage() {} }, onModels(_config, error) { if (error) throw new Error(error); },
+		sessionPresentation: { usageService: new UsageService(), resourceWarnings() {}, attention() {}, usage() {} }, onModels(_config, error) { if (error) throw new Error(error); },
 	});
 	await runtime.session.start();
 	return runtime;

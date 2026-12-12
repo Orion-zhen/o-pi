@@ -16,8 +16,6 @@ Desktop 和 Web 共用 React 界面与会话宿主。日常操作见 [GUI 使用
 
 模型与 MCP 的设置分别见[模型](../models/README.md)和 [MCP](../mcp/README.md)。通用模块设置沿用[配置分层](../runtime/configuration.md)。
 
-## opi 更新日志
+## 新版本检查
 
-宿主每次启动最多查询一次 GitHub 上 opi 默认分支的 `package.json`，有更高版本时显示通知。设置 `PI_OFFLINE` 或 `PI_SKIP_VERSION_CHECK` 可跳过联网检查。升级后首次以空会话启动时，通知显示已安装的版本。点击「详情」可展开随包 `CHANGELOG.md` 中的新增条目。
-
-GUI 用 `settings.json.lastChangelogVersion` 记录已读版本。首次使用只记录当前版本，升级通知实际展示后才更新记录。
+宿主每次启动最多查询一次 GitHub 上 opi 默认分支的 `package.json`，有更高版本时显示通知。设置 `PI_OFFLINE` 或 `PI_SKIP_VERSION_CHECK` 可跳过联网检查。

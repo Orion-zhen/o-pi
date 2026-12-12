@@ -48,7 +48,7 @@ export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null)
 			const { value } = route.request().postDataJSON() as { value: GuiQuery };
 			switch (value.query) {
 				case "guiConfig": await route.fulfill({ json: { state: "ready", path: "/fixture/gui.jsonc", content: "", defaults, value: defaults } }); return;
-				case "availableVersion": case "startupChangelog": case "workspaceGit": await route.fulfill({ json: null }); return;
+				case "availableVersion": case "workspaceGit": await route.fulfill({ json: null }); return;
 				case "workspaceFiles": case "complete": await route.fulfill({ json: [] }); return;
 				default: throw new Error(`回放未提供查询: ${value.query}`);
 			}

@@ -20,13 +20,12 @@ import { prepareSessionDeletion } from "./catalog/delete-session.ts";
 import { readWorkspaceGit } from "./workspace/workspace-git.ts";
 import type { WorkspaceGit } from "../shared/workspace.ts";
 import { readGuiConfig, readGuiDefaults } from "./config/preferences.ts";
-import { checkVersion, StartupChangelog } from "./changelog.ts";
+import { checkVersion } from "./version.ts";
 
 /** 共享服务与会话目录。执行资源的准入和收尾由逻辑会话管理。 */
 export class GuiHost {
 	readonly sessions = new Map<string, GuiSession>();
 	readonly clients = new Set<GuiClient>();
-	readonly changelog = new StartupChangelog();
 	private versionCheck: Promise<string | null> | undefined;
 	private projectTrust = new Map<string, boolean>();
 	private workbenchController = new AbortController();
@@ -120,21 +119,7 @@ export class GuiHost {
 		this.emit({ type: "workspaceRoot", path: session.cwd });
 		this.catalog.schedule();
 		for (const client of this.clients) if (!client.selected) void client.select(session).catch(error => client.reportError(error));
-		this.refreshModelCatalog(session);
-	}
-	/** 启动时给 initial 会话补一次联网刷新，不阻塞启动；关闭或超时即取消，失败只落 notice。 */
-	private refreshModelCatalog(session: GuiSession): void {
-		if (this.closed || process.env.PI_OFFLINE !== undefined) return;
-		const execution = session.execution;
-		if (!execution) return;
-		const controller = new AbortController();
-		const timeout = setTimeout(() => controller.abort(), 15_000);
-		timeout.unref();
-		this.track(
-			execution
-				.refreshModelCatalog(AbortSignal.any([controller.signal, this.workbenchSignal]))
-				.finally(() => clearTimeout(timeout)),
-		);
+		if (session.execution) void session.execution.refreshModelCatalog().catch(error => this.reportError(error));
 	}
 	applyGuiConfig(document: GuiConfigDocument): void {
 		if (document.state === "ready") {

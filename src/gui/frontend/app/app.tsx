@@ -5,6 +5,7 @@ import { MorphIcon } from "morphicons/react";
 import { StatusDot } from "@/ui/icon-shapes.ts";
 import { Crossfade, Fade, Reveal } from "@/ui/motion/animated.tsx";
 import { FeedbackHighlight } from "@/ui/feedback-highlight.tsx";
+import { useSummaryLabel } from "@/features/sessions/use-summary-label.ts";
 import { useConversation, conversationStatus } from "./use-conversation.ts";
 import { SessionConversation, ConversationPlaceholder } from "./conversation-content.tsx";
 import { RegionBoundary } from "@/diagnostics/region-boundary.tsx";
@@ -102,7 +103,7 @@ export function App() {
 		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
 	</main>;
 	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
-	const { label: state, spinning: active } = conversationStatus(gui, content, protocol);
+	const statusInfo = conversationStatus(gui, content, protocol);
 	return (
 		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider delayDuration={350}>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
@@ -137,10 +138,7 @@ export function App() {
 							) : (
 								<div className="session-heading" />
 							)}
-							<div role="status" className="connection-status" data-state={state}>
-								<MorphIcon icon={active ? LoaderCircle : StatusDot} spring="smooth" size="1em" className={active ? "animate-spin" : undefined} />
-								<Crossfade value={state}>{state}</Crossfade>
-							</div>
+							<ConnectionStatus {...statusInfo} />
 							{!connection.connected && (
 								<IconButton label="重新连接" onClick={connection.reconnect}>
 									<RefreshCw />
@@ -248,4 +246,12 @@ export function App() {
 			</StartupEntranceContext></ImagePreviewProvider>
 		</TooltipProvider></NotificationErrorContext>
 	);
+}
+
+function ConnectionStatus({ label, spinning, summary }: ReturnType<typeof conversationStatus>) {
+	const state = useSummaryLabel(summary ?? false) ?? label;
+	return <div role="status" className="connection-status" data-state={label}>
+		<MorphIcon icon={spinning ? LoaderCircle : StatusDot} spring="smooth" size="1em" className={spinning ? "animate-spin" : undefined} />
+		<Crossfade value={state}>{state}</Crossfade>
+	</div>;
 }

@@ -9,7 +9,7 @@ import type { SessionManager } from "../session/manager.ts";
 import type { UsageEntry } from "../session/types.ts";
 import type { CacheWarmingMode } from "./cache-warming-mode.ts";
 
-interface Status {
+export interface CacheWarmingStatus {
 	state: "inactive" | "scheduled" | "refreshing";
 	reason?: string;
 	nextWarmAt?: number;
@@ -33,7 +33,8 @@ interface Run {
 /** 每次正式会话请求替换上一条保温任务。摘要和保温请求自身不重置有效期。 */
 export class CacheWarmer {
 	private run: Run | undefined;
-	private inactive: Status = { state: "inactive", reason: "waiting for first request" };
+	private inactive: CacheWarmingStatus = { state: "inactive", reason: "waiting for first request" };
+	onStatusChanged?: () => void;
 	onWarmed?: (entry: UsageEntry) => void;
 	constructor(private send: SessionStream, private manager: SessionManager, private mode: () => CacheWarmingMode) {}
 
@@ -46,14 +47,14 @@ export class CacheWarmer {
 		return this.send(model, context, options);
 	}
 
-	get status(): Status {
+	get status(): CacheWarmingStatus {
 		if (this.mode() === "off") return { state: "inactive", reason: "cache warming disabled" };
 		const run = this.run;
 		if (!run) return this.inactive;
 		if (!run.current()) return { state: "inactive", reason: "conversation context changed" };
 		const decision = this.evaluate(run);
 		if (!decision.economicsAvailable && run.timer) return { state: "inactive", reason: "cache economics unavailable" };
-		return { state: run.timer ? "scheduled" : "refreshing", nextWarmAt: run.next, decision };
+		return run.timer ? { state: "scheduled", nextWarmAt: run.next, decision } : { state: "refreshing", decision };
 	}
 
 	private start(model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions, current: () => boolean) {
@@ -79,16 +80,20 @@ export class CacheWarmer {
 
 	onModeChanged() {
 		if (this.mode() === "off") this.stop("cache warming disabled");
+		else if (!this.run && this.inactive.reason === "cache warming disabled") this.stop("waiting for first request");
 		else if (this.mode() === "streaming" && this.run?.phase === "idle") this.stop("agent run settled");
 	}
 
-	cancel() { this.stop("inactive"); }
-
-	private stop(reason: string, stopped?: Pick<Status, "decision">) {
+	cancel() {
 		const run = this.run;
 		this.run = undefined;
 		if (run) { clearTimeout(run.timer); run.controller.abort(); }
+	}
+
+	private stop(reason: string, stopped?: Pick<CacheWarmingStatus, "decision">) {
+		this.cancel();
 		this.inactive = { state: "inactive", reason, ...stopped };
+		this.onStatusChanged?.();
 	}
 
 	private schedule(run: Run) {
@@ -100,6 +105,7 @@ export class CacheWarmer {
 		if (run.next > limit || Date.now() >= limit) return this.stop(idle ? "30-minute idle safety limit reached" : "one-hour safety limit reached");
 		run.timer = setTimeout(() => void this.refresh(run), Math.max(0, run.next - Date.now()));
 		run.timer.unref?.();
+		this.onStatusChanged?.();
 	}
 
 	private current(run: Run) {
@@ -126,6 +132,7 @@ export class CacheWarmer {
 		if (!this.current(run) || !this.inTime(run)) return;
 		const decision = this.evaluate(run);
 		if (decision.action === "stop") return this.stop(decision.economicsAvailable ? "expected savings below threshold" : "cache economics unavailable", { decision });
+		this.onStatusChanged?.();
 		try {
 			const message = await this.send(run.model, run.context, getCacheWarmingRequestOptions(run.options, run.controller.signal), reason => {
 				if (this.run === run) this.stop(reason);

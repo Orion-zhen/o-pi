@@ -1,20 +1,19 @@
 import { DEFAULT_COMPACTION_SETTINGS } from "../../../harness/runtime/settings.ts";
 import { CACHE_WARMING_MODES } from "../../../harness/runtime/cache-warming-mode.ts";
 import { getCodexSpeed } from "../../../harness/codex-speed/state.ts";
+import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import { guiModel, type GuiRuntime } from "../session/runtime.ts";
 
 /** 仅投影运行状态与配置。会话历史、工具和命令由各自的读取路径提供。 */
 export function sessionStatus({ session, services }: GuiRuntime) {
-	const routed = session.routedModel;
 	const defaults = services.settingsManager.getGlobalSettings();
 	const compaction = { ...DEFAULT_COMPACTION_SETTINGS, ...defaults.compaction };
 	return {
 		streaming: session.isStreaming,
 		retrying: session.recovery.isRetrying,
-		compacting: session.recovery.isCompacting,
+		compacting: session.recovery.summaryStatus,
 		model: session.model ? guiModel(session.model) : null,
 		codexSpeed: getCodexSpeed(session.model?.provider, session.sessionManager.getBranch()),
-		routedModel: routed ? { model: guiModel(routed.model), ...(routed.thinkingLevel === undefined ? {} : { thinkingLevel: routed.thinkingLevel }) } : null,
 		models: services.modelRuntime.getAvailableSnapshot().map(guiModel),
 		defaultModel: {
 			provider: defaults.defaultProvider ?? null,
@@ -41,5 +40,5 @@ export function sessionStatus({ session, services }: GuiRuntime) {
 			id: provider.id, name: provider.name, apiKey: provider.auth.apiKey?.login !== undefined,
 			oauth: provider.auth.oauth !== undefined, authenticated: services.modelRuntime.hasConfiguredAuth(provider.id),
 		})),
-	};
+	} satisfies Partial<GuiSnapshot>;
 }

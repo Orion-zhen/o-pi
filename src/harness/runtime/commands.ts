@@ -1,6 +1,7 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { WorkspaceSession } from "./session/workspace-session.ts";
 import type { HarnessWorkspace } from "../bindings/session.ts";
+import { fileSource, resourceSource } from "../project-resources/catalog.ts";
 import { collectStatsSnapshot } from "../stats/collector.ts";
 
 type Completion = { value: string; label: string; description?: string };
@@ -8,18 +9,25 @@ type Item = { name: string; description?: string };
 export interface CommandSource {
 	registered(): readonly Item[];
 	command(name: string): { name?: string; getArgumentCompletions?(prefix: string): Completion[] | null | Promise<Completion[] | null> } | undefined;
-	templates(): readonly Item[];
-	skills(): readonly Item[];
+	templates(): WorkspaceSession["promptTemplates"];
+	skills(): WorkspaceSession["skills"];
+	skillCommandsEnabled(): boolean;
 	thinking(): ThinkingLevel[];
 	name(): string | undefined;
 	lastReply(): string | undefined;
 }
 
 export function listCommands(source: CommandSource) {
-	const commands = new Map<string, { name: string; description: string }>();
-	for (const { name, description } of [...source.registered(), ...builtinCommands, ...source.templates(),
-		...source.skills().map(skill => ({ ...skill, name: `skill:${skill.name}` }))]) {
-		if (!commands.has(name)) commands.set(name, { name, description: description ?? "" });
+	const commands = new Map<string, { name: string; description: string; origin?: string }>();
+	function add({ name, description }: Item, origin?: string) {
+		if (!commands.has(name)) commands.set(name, { name, description: description ?? "", ...(origin && { origin }) });
+	}
+	for (const item of [...source.registered(), ...builtinCommands]) add(item);
+	for (const template of source.templates()) add(template, fileSource(template));
+	if (source.skillCommandsEnabled()) {
+		for (const skill of source.skills()) {
+			add({ name: `skill:${skill.name}`, description: skill.description }, resourceSource(skill.path, skill.scope, skill.source.id !== undefined));
+		}
 	}
 	return [...commands.values()];
 }
@@ -29,7 +37,8 @@ export function rejectsAttachments(source: CommandSource, text: string) {
 	const command = /^\/([^ ]+)/.exec(text)?.[1];
 	const template = /^\/(\S+)/.exec(text)?.[1];
 	return text.startsWith("!") || builtinCommands.some(item => item.name === builtin)
-		|| !!command && (source.command(command) !== undefined || source.skills().some(skill => `skill:${skill.name}` === command))
+		|| !!command && source.command(command) !== undefined
+		|| template?.startsWith("skill:") && source.skills().some(skill => `skill:${skill.name}` === template)
 		|| source.templates().some(item => item.name === template);
 }
 
@@ -86,7 +95,8 @@ export function sessionCommandSource({ session }: { session: WorkspaceSession })
 		registered: () => [...(session.mcp.command ? [session.mcp.command] : []), ...session.tools.commands, ...session.bindings.commands],
 		command: name => name === "mcp" ? session.mcp.command : session.tools.commands.find(c => c.name === name) ?? session.bindings.commands.find(c => c.name === name),
 		templates: () => session.promptTemplates,
-		skills: () => [...session.resources.skills.values()],
+		skills: () => session.skills,
+		skillCommandsEnabled: () => session.settingsManager.getEnableSkillCommands(),
 		thinking: () => session.getAvailableThinkingLevels(),
 		name: () => session.sessionName,
 		lastReply: () => session.getLastAssistantText(),
@@ -96,8 +106,11 @@ export function sessionCommandSource({ session }: { session: WorkspaceSession })
 export async function sessionStats(session: WorkspaceSession, workspace: HarnessWorkspace) {
 	const { sessionManager } = session;
 	const system = await session.readSystemPrompt();
-	return collectStatsSnapshot({ cwd: workspace.site.cwd({ cwd: session.cwd }), model: session.model, getEntries: () => sessionManager.getEntries(),
-		getBranch: () => sessionManager.getBranch(), isUsingSubscription: () => !!session.model && session.modelRuntime.isUsingOAuth(session.model.provider),
+	return collectStatsSnapshot({
+		sessionId: session.sessionId, sessionFile: sessionManager.persistedFile ?? null,
+		warming: { mode: session.settingsManager.getCacheWarmingMode(), ...session.cacheWarmingStatus },
+		cwd: workspace.site.cwd({ cwd: session.cwd }), model: session.model, getEntries: () => sessionManager.getEntries(),
+		getBranch: () => sessionManager.getBranch(),
 		isIdle: () => session.isIdle, getContextUsage: () => session.recovery.getContextUsage(), getSystemPrompt: () => system,
 		getSystemPromptOptions: () => session.loadout.promptOptions }, { getAllTools: () => session.loadout.getAllTools(),
 		getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel });

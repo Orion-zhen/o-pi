@@ -1,4 +1,4 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { expandPromptTemplate } from "../../../src/harness/prompt-resources/template.ts";
@@ -26,24 +26,20 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目
 		await writeFile(path.join(agents, "inspect.md"), "shadowed");
 
 		const workspace = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: cwd });
-		const templates = createRemoteSession(workspace, dir).templates();
-		const discover = async (trusted: boolean, state = dir) => ({ promptPaths: [...userPromptPaths(), ...(trusted ? await templates.discover(state) : [])] });
-		let staged: string[];
+		const session = createRemoteSession(workspace, dir);
+		const resources = new WorkspaceResources();
 		try {
-			expect(await discover(false)).toEqual({ promptPaths: [personal] });
-			expect(await discover(true, root)).toEqual({ promptPaths: [personal] });
-			const result = await discover(true);
-			if (!result || typeof result !== "object" || !("promptPaths" in result) || !Array.isArray(result.promptPaths)) throw new Error("未发现模板");
-			staged = result.promptPaths.filter(file => typeof file === "string" && file !== personal);
-			expect(staged.map(file => path.basename(file))).toEqual(["inspect.md"]);
-			const resources = new WorkspaceResources();
-			for (const file of staged) resources.extend("prompts", file, "project");
+			for (const file of userPromptPaths()) resources.extend("prompts", file, "user");
+			await session.discoverProjectResources(root, resources);
+			expect([...resources.prompts.keys()]).toEqual(["personal"]);
+			await session.discoverProjectResources(dir, resources);
+			expect([...resources.prompts.keys()]).toEqual(["personal", "inspect"]);
+			expect(resources.prompts.get("inspect")?.filePath).toBe(path.join(pi, "inspect.md"));
 			expect(resources.diagnostics).toEqual([]);
+			expect([...resources.conflictWarnings()]).toEqual([
+				`模板 /inspect 同名冲突\n生效　远端项目 · ${path.join(pi, "inspect.md")}\n忽略　远端项目 · ${path.join(agents, "inspect.md")}`,
+			]);
 			expect(expandPromptTemplate('/inspect "two words"', [...resources.prompts.values()]).trim()).toBe("Inspect two words with tests");
-		} finally {
-			try { await templates.dispose(); }
-			finally { await workspace.dispose(); }
-		}
-		for (const file of staged) await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+		} finally { await workspace.dispose(); }
 	} finally { await server.dispose(); }
 });

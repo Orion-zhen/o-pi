@@ -1,53 +1,40 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import type { RemoteWorkspace } from "../workspace.ts";
+import { fileSource, resourceSource, type WorkspaceResources } from "../../project-resources/catalog.ts";
 import { parseSkillFile, SkillFrontmatterError } from "../../skill-context/frontmatter.ts";
-import type { IndexedSkill, SkillCandidate } from "../../skill-context/types.ts";
+import type { IndexedSkill } from "../../skill-context/types.ts";
 
-/** 从本机 Markdown 索引发现斜杠命令。临时索引只含元数据，不保存正文或资源。 */
+/** 只索引远端技能头部，加载时再读取原件。 */
 export class RemoteProjectSkills {
 	get id() { return this.workspace.skillSourceId; }
 	private candidates = new Map<string, IndexedSkill>();
-	private indexDir?: string;
 
 	constructor(private readonly workspace: Pick<RemoteWorkspace, "skillSourceId" | "readSkill" | "skillHeaders" | "paths">) {}
 
-	isIndexFile(file: string): boolean {
-		return path.dirname(file) === this.indexDir;
+	select(local: IndexedSkill[], trusted: boolean): IndexedSkill[] {
+		if (!trusted) return local;
+		return [...this.candidates.values(), ...local.filter(skill => !this.candidates.has(skill.name))];
 	}
 
-	/** 暂存文件只供命令补全。仅在项目受信任时用远端原件覆盖同名技能。 */
-	select<T extends SkillCandidate>(local: readonly T[], trusted: boolean): (T | IndexedSkill)[] {
-		const originals = local.filter(skill => !this.isIndexFile(skill.path));
-		if (!trusted) return originals;
-		return [...this.candidates.values(), ...originals.filter(skill => !this.candidates.has(skill.name))];
-	}
-
-	async discover(existingNames: Set<string>, warn: (message: string) => void): Promise<string[]> {
-		await this.dispose();
+	async discover(resources: WorkspaceResources) {
 		const found = new Map<string, IndexedSkill>();
 		for (const { path: file, content } of await this.workspace.skillHeaders()) {
 			try {
 				const { name, description, disableModelInvocation } = parseSkillFile(content, this.workspace.paths.basename(this.workspace.paths.dirname(file)));
-				if (!found.has(name)) found.set(name, { name, description, disableModelInvocation, path: file, scope: "project", source: this });
+				const source = resourceSource(file, "project", true);
+				const existing = found.get(name);
+				if (existing) {
+					resources.conflict("skills", name, resourceSource(existing.path, "project", true), source);
+					continue;
+				}
+				found.set(name, { name, description, disableModelInvocation, path: file, scope: "project", source: this });
+				const local = resources.skills.get(name);
+				if (local) resources.conflict("skills", name, source, fileSource(local));
 			} catch (error) {
 				if (!(error instanceof SkillFrontmatterError)) throw error;
-				warn(`${file}: ${error.message}`);
+				resources.diagnostics.push({ type: "warning", path: file, message: error.message });
 			}
 		}
-		const paths: string[] = [];
-		try {
-			for (const skill of found.values()) {
-				if (existingNames.has(skill.name)) continue;
-				this.indexDir ??= await mkdtemp(path.join(tmpdir(), "opi-skill-index-"));
-				const file = path.join(this.indexDir, `skill-${paths.length}.md`);
-				await writeFile(file, `---\nname: ${JSON.stringify(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\ndisable-model-invocation: ${skill.disableModelInvocation}\n---\n`);
-				paths.push(file);
-			}
-			this.candidates = found;
-			return paths;
-		} catch (error) { await this.dispose(); throw error; }
+		this.candidates = found;
 	}
 
 	async readOriginal(file: string) {
@@ -55,9 +42,5 @@ export class RemoteProjectSkills {
 		return { path: file, root, fallbackName: this.workspace.paths.basename(root), content: new TextDecoder().decode(await this.workspace.readSkill(file)) };
 	}
 
-	async dispose() {
-		this.candidates.clear();
-		if (this.indexDir) await rm(this.indexDir, { recursive: true, force: true });
-		delete this.indexDir;
-	}
+	clear() { this.candidates.clear(); }
 }

@@ -1,8 +1,7 @@
 import type { EntryWriter } from "../runtime/session/contracts.ts";
 import { Type } from "typebox";
 import { executeSkillLoad, findSkill, SkillLoadError } from "../skill-context/executor.ts";
-import { selectSkills } from "../skill-context/loader.ts";
-import type { IndexedSkill, ProjectSkillIndex, SkillLoadDetails, SkillToolErrorDetails } from "../skill-context/types.ts";
+import type { IndexedSkill, SkillLoadDetails, SkillToolErrorDetails } from "../skill-context/types.ts";
 import type { ToolTelemetry } from "../telemetry/types.ts";
 import { workspaceRegistrar, type AddWorkspaceTool, type ToolTelemetrySink } from "./register-tool.ts";
 
@@ -18,8 +17,8 @@ const skillParameters = Type.Object(
 
 type SkillToolDetails = SkillLoadDetails | SkillToolErrorDetails;
 
-/** 注册模型与手动技能披露，并维护分支内的资源权限。 */
-export function bindSkillTool(add: AddWorkspaceTool, appendEntry: EntryWriter["appendEntry"], telemetry: ToolTelemetrySink | undefined, project: ProjectSkillIndex | undefined, skills: () => IndexedSkill[]) {
+/** 模型只能加载当前索引中允许调用的技能。 */
+export function bindSkillTool(add: AddWorkspaceTool, appendEntry: EntryWriter["appendEntry"], telemetry: ToolTelemetrySink | undefined, skills: (ctx: { isProjectTrusted(): boolean }) => IndexedSkill[]) {
 	const registerTool = workspaceRegistrar(add, telemetry);
 	registerTool({
 		tool: {
@@ -37,9 +36,8 @@ export function bindSkillTool(add: AddWorkspaceTool, appendEntry: EntryWriter["a
 							`Use a filesystem tool with path "${params.name}" instead.`,
 						);
 					}
-					const candidates = selectSkills(skills(), ctx, project);
 					const result = await executeSkillLoad({ appendEntry }, ctx.sessionManager, {
-						loadedBy: "agent", toolCallId, candidate: findSkill(candidates, params.name),
+						loadedBy: "agent", toolCallId, candidate: findSkill(skills(ctx), params.name),
 					});
 					return { content: [{ type: "text", text: result.content }], details: result.details };
 				} catch (error) {

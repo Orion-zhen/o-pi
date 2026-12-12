@@ -9,7 +9,9 @@
 - **本地项目**：从当前目录的 `.pi/skills`、祖先目录的 `.pi/skills` 和 `.agents/skills` 发现技能。非 Git 工作区查到文件系统根。扫描沿用 Pi 的递归、忽略和 `SKILL.md` 解析规则。
 - **SSH 项目**：在远端每层依次查找 `.pi/skills` 和 `.agents/skills`。非 Git 工作区只查工作目录。扫描跳过符号链接，遵循技能目录内的 `.gitignore`、`.ignore` 和 `.fdignore`。一次请求只返回技能头部，加载时才读取正文。
 
-`/reload` 刷新技能索引。
+在输入建议中悬停技能命令，或打开 `/help`，可查看生效文件的来源和路径。多个文件声明同一名称时，通知列出生效和忽略的文件。`/reload` 刷新索引和通知。
+
+`settings.json` 中的 `enableSkillCommands` 默认为 `true`。设为 `false` 后，补全列表和命令帮助隐藏 `/skill:<name>`。手动输入仍可加载技能，`/skill`、模型索引和模型调用不受影响。受信任的本地项目可在 `.pi/settings.json` 覆盖全局值。
 
 ## SKILL.md
 

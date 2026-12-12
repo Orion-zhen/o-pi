@@ -8,12 +8,12 @@ it("模型范围保留声明顺序，区分裸 ID 歧义、带斜线的服务名
 		...configuredProvider("fixture", provider(["both", "long/one", "model[1m]", "model1", "fresh"]), undefined).getModels(),
 		...configuredProvider("fixture/long", provider(["both", "one"]), undefined).getModels(),
 	];
-	const { scopedModels, diagnostics } = resolveModelScope(["fixture/long/one:high", "both", "model[1m]", "model1:unknown", "fixture/*:low", "absent"], available);
-	expect(scopedModels.map(({ model, thinkingLevel }) => [model.provider, model.id, thinkingLevel])).toEqual([
-		["fixture/long", "one", "high"], ["fixture", "both", undefined], ["fixture/long", "both", undefined],
-		["fixture", "model[1m]", undefined], ["fixture", "model1", undefined], ["fixture", "fresh", "low"],
+	const { scopedModels, diagnostics } = resolveModelScope(["fixture/long/one", "both", "model[1m]", "model1:high", "fixture/*", "absent"], available);
+	expect(scopedModels.map(model => [model.provider, model.id])).toEqual([
+		["fixture/long", "one"], ["fixture", "both"], ["fixture/long", "both"],
+		["fixture", "model[1m]"], ["fixture", "model1"], ["fixture", "fresh"],
 	]);
 	expect(diagnostics.map(({ pattern, code }) => [pattern, code])).toEqual([
-		["both", "ambiguous"], ["model1:unknown", "invalid-thinking-level"], ["absent", "no-match"],
+		["both", "ambiguous"], ["model1:high", "no-match"], ["absent", "no-match"],
 	]);
 });

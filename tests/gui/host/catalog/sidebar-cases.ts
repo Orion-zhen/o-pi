@@ -172,7 +172,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 			expect(readSnapshot(host).entries.find((entry) => entry.id === user.id)?.label).toBe("定位标记");
 			await dispatchCurrent(host, { action: "new" });
 			await dispatchCurrent(host, { action: "reload" });
-			await expect.poll(latest).toMatchObject({ sessionId: readSnapshot(host).sessionId, value: { session: { userTurns: 0 }, tools: { calls: 0 } } });
+			await expect.poll(latest).toMatchObject({ sessionId: readSnapshot(host).sessionId, value: { session: { userTurns: 0, sessionFile: null, totalMessages: 0 }, tools: { calls: 0, results: 0 } } });
 		});
 
 		it("压缩摘要可直接定位，已压缩的旧消息仍可只读预览", async () => {

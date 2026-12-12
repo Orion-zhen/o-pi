@@ -37,6 +37,11 @@ export class GuiReports {
 		if (tools !== this.tools) { this.tools = tools; this.telemetryDirty = true; }
 		this.enqueue();
 	}
+	refreshStats(): void {
+		if (!this.source) return;
+		this.statsDirty = true;
+		this.enqueue();
+	}
 	private enqueue(): void {
 		if (this.pending || this.timer || !this.statsDirty && !this.telemetryDirty) return;
 		this.timer = setTimeout(() => {
@@ -58,7 +63,7 @@ export class GuiReports {
 		if (statsDirty && this.readStats) {
 			try {
 				const value = await this.readStats();
-				if (this.source === source) { this.stats = { type: "sessionStats", sessionId, value }; this.publish(this.stats); }
+				if (this.source === source && !this.statsDirty) { this.stats = { type: "sessionStats", sessionId, value }; this.publish(this.stats); }
 			} catch (error) { if (this.source === source) this.reportError(error); }
 		}
 	}

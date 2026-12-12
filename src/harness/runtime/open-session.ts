@@ -3,7 +3,7 @@ import type { TitlePresentation } from "../auto-title/session.ts";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import { PI_ATTRIBUTION, type ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { SessionStartEvent } from "./session/types.ts";
-import { resolveModelScope, type ScopedModel } from "../model-services/scope.ts";
+import { resolveModelScope } from "../model-services/scope.ts";
 import { WorkspaceSettings } from "./settings.ts";
 import { loadWorkspaceServices, type WorkspaceServices } from "./session-services.ts";
 import { CacheWarmer } from "./cache-warmer.ts";
@@ -68,32 +68,31 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	signal.throwIfAborted();
 	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources);
 	const models = services.modelRuntime;
-	function resolveScopes(selected?: string[]) {
+	function resolveScopes() {
 		const defaults = settingsManager.getGlobalSettings().enabledModels ?? [];
-		const patterns = selected ?? settingsManager.getEnabledModels() ?? [];
+		const patterns = settingsManager.getEnabledModels() ?? [];
 		const available = models.getAvailableSnapshot();
 		const defaultScope = resolveModelScope(defaults, available);
 		const scope = patterns.length === defaults.length && patterns.every((pattern, index) => pattern === defaults[index])
 			? defaultScope : resolveModelScope(patterns, available);
 		return { scope, defaultScope };
 	}
-	const { scope, defaultScope } = resolveScopes(cachedScope);
-	const selection = selectSessionModel(sessionManager, settingsManager, models, options.selection);
+	const { scope, defaultScope } = resolveScopes();
+	const favorites = cachedScope ? resolveModelScope(cachedScope, models.getAvailableSnapshot()) : scope;
+	const selection = selectSessionModel(sessionManager, settingsManager, models, favorites.scopedModels[0], options.selection);
 	signal.throwIfAborted();
 
-	const { session, warning } = bindWorkspaceSession(services, sessionManager, selection, scope.scopedModels, workspace, telemetry, modelConfig, options);
-	const diagnostics = [...services.diagnostics, ...scope.diagnostics,
+	const { session, warning } = bindWorkspaceSession(services, sessionManager, selection, workspace, telemetry, modelConfig, options);
+	const diagnostics = [...services.diagnostics, ...favorites.diagnostics,
 		...(warning ? [{ type: "warning" as const, message: warning }] : []),
 	];
 	const systemPrompt = () => session.readSystemPrompt();
-	return { cwd, workspace, session, services, telemetry, systemPrompt, scope, defaultScope, diagnostics, async reload(signal: AbortSignal, selected?: string[]) {
+	return { cwd, workspace, session, services, telemetry, systemPrompt, scope, defaultScope, resolveScopes, diagnostics, async reload(signal: AbortSignal) {
 		const trusted = await projectTrust.known(cwd) ?? await projectTrust.decide(cwd, settingsManager.getDefaultProjectTrust());
 		signal.throwIfAborted();
 		settingsManager.setProjectTrusted(trusted);
 		await session.reload(signal);
-		const scopes = resolveScopes(selected);
-		session.setScopedModels(scopes.scope.scopedModels);
-		return scopes;
+		return resolveScopes();
 	}, async dispose() {
 		try {
 			await session.abort();
@@ -101,12 +100,12 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 			await session.bindings.close("quit");
 		} finally {
 			session.dispose();
-			await Promise.all([services.templates.dispose?.(), services.modelRuntime.settleCredentialWrites(), settingsManager.flush()]);
+			await Promise.all([services.modelRuntime.settleCredentialWrites(), settingsManager.flush()]);
 		}
 	} };
 }
 
-function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManager, selection: ReturnType<typeof selectSessionModel>, scopedModels: ScopedModel[], workspace: HarnessWorkspace,
+function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManager, selection: ReturnType<typeof selectSessionModel>, workspace: HarnessWorkspace,
 	telemetry: TelemetryService, modelConfig: SessionModelConfig, options: OpenSessionOptions) {
 	const { modelRuntime: models, settingsManager: settings } = services;
 	const { model, thinking, warning } = selection;
@@ -133,8 +132,8 @@ function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManag
 			return cache.stream(agent, model, context, request);
 		},
 	});
-	const session = new WorkspaceSession({ agent, tools: { workspace, telemetry, presentation: options.presentation, events: services.events }, cwd: services.cwd, resources: services.resources, presentation: options.sessionPresentation, reloadResources: services.reloadResources, discoverResources: services.discoverResources, scopedModels,
-		settingsManager: settings, modelRuntime: models, modelConfig, sessionManager: manager, cacheWarmer: cache, performance, title: { ...options.title, signal: options.signal }, mcp: options.mcp, workspaceMcp: workspace.mcp, projectSkills: workspace.project,
+	const session = new WorkspaceSession({ agent, tools: { workspace, telemetry, presentation: options.presentation, events: services.events }, cwd: services.cwd, resources: services.resources, presentation: options.sessionPresentation, reloadResources: services.reloadResources, discoverResources: services.discoverResources,
+		settingsManager: settings, modelRuntime: models, modelConfig, sessionManager: manager, cacheWarmer: cache, performance, title: { ...options.title, signal: options.signal }, mcp: options.mcp, workspaceMcp: workspace.mcp,
 		initialActiveToolNames: settings.getDefaultTools() ?? DEFAULT_TOOL_NAMES, sessionStartEvent: options.event }, workspace.prompt);
 
 	return { session, warning };

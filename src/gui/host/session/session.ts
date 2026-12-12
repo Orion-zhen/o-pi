@@ -283,7 +283,7 @@ export class GuiSession {
 		}
 		if (resources.state === "closing") return resources.task;
 		const manager = this.manager;
-		if (resources.state === "ready") this.scopedModels = resources.execution.modelScope.patterns(resources.execution.runtime);
+		if (resources.state === "ready") this.scopedModels = resources.execution.modelScope.pending;
 		else resources.context.close(reason);
 		const task = Promise.resolve().then(async () => {
 			// 被关闭的启动任务仍向发起方报告错误，启动阶段已自行清理资源。

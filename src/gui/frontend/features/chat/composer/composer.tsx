@@ -80,7 +80,8 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	const canPrompt = gui.canSubmit && !gui.workspaceMissing && hasContent && !attaching;
 	const setup = modelSetup(snapshot);
 	const queuedCount = snapshot.queue.steering.length + snapshot.queue.followUp.length;
-	const stopping = snapshot.compacting || running && (!hasContent || snapshot.remoteDisconnected);
+	const stopping = !!snapshot.compacting || running && (!hasContent || snapshot.remoteDisconnected);
+	const stopMode = snapshot.compacting ? (snapshot.compacting.kind === "branchSummary" ? "stop-summary" : "stop-compaction") : "stop";
 	const steering = behavior === "steer";
 	const behaviorIcon = steering ? CornerUpRight : ListEnd;
 	const behaviorLabel = steering ? "Steering" : "Follow-up";
@@ -161,7 +162,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				<motion.ul layoutScroll {...suggestions} className="suggestions" aria-label="输入建议">
 					{choices.map((choice) => (
 						<li key={choice.name}>
-							<Button
+							<Hint content={choice.origin}><Button
 								variant="ghost"
 								tabIndex={-1}
 								className="suggestion-command animated-background-target"
@@ -174,7 +175,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 								<AnimatedBackground active={activeSuggestion === `command:${choice.name}`} layoutId={suggestionHighlight} />
 								<span className="suggestion-label">/{choice.name}</span>
 								<span className="suggestion-description">{choice.description}</span>
-							</Button>
+							</Button></Hint>
 						</li>
 					))}
 					{argumentChoices.map((item) => (
@@ -297,7 +298,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
 						<ContextUsage snapshot={snapshot} />
 						<SendButton
-							mode={snapshot.compacting ? "stop-compaction" : stopping ? "stop" : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
+							mode={stopping ? stopMode : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
 							onActivate={stopping ? () => void send({ action: "abort" }).catch(reportError) : submit}
 							disabled={!connected || !stopping && !canPrompt}
 						/>

@@ -1,3 +1,4 @@
+import { WorkspaceResources } from "../../src/harness/project-resources/catalog.ts";
 import { captureTools } from "./tools.ts";
 import { createSessionEvents } from "../../src/harness/runtime/events.ts";
 import { createFileTools } from "../../src/harness/bindings/file-tools.ts";
@@ -7,7 +8,7 @@ import { createApprovalGate, type ApprovalPresenter } from "../../src/harness/bi
 import { lspCommand } from "../../src/harness/lsp/adapters/commands.ts";
 import type { HarnessWorkspace } from "../../src/harness/bindings/session.ts";
 import type { GateContext } from "../../src/harness/runtime/session/tool-context.ts";
-import { indexedSkills, selectSkills } from "../../src/harness/skill-context/loader.ts";
+import { selectSkills } from "../../src/harness/skill-context/loader.ts";
 import { loadSkillFromFile } from "../../src/harness/skill-context/local-skills.ts";
 import { executeSkillLoad, findSkill } from "../../src/harness/skill-context/executor.ts";
 import type { SessionManager } from "../../src/harness/session/manager.ts";
@@ -19,15 +20,15 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 	const gate = createApprovalGate({ events: createSessionEvents(), appendEntry, appendUsage() {} }, target, { approval, store: undefined });
 	const files = createFileTools(add, appendEntry, target.files);
 	const local = file && loadSkillFromFile(file, { path: file, scope, source: "local", origin: "top-level" }).skill;
-	const skills = () => indexedSkills(local ? [local] : []);
-	bindSkillTool(add, appendEntry, undefined, target.project, skills);
+	const skills = (ctx: { isProjectTrusted(): boolean }) => selectSkills(local ? [local] : [], ctx, workspace.project);
+	bindSkillTool(add, appendEntry, undefined, skills);
 	bindShellTools(add, target.shell);
 	return {
 		registered, prompt: workspace.prompt,
-		discover: () => workspace.skillPaths(cwd, new Set(skills().map(s => s.name)), message => { throw new Error(message); }),
+		discover: () => workspace.discoverProjectResources(cwd, new WorkspaceResources()),
 		load: (name: string, ctx: { isProjectTrusted(): boolean }) => {
 			if (!manager) throw new Error("技能加载需要会话");
-			const candidate = findSkill(selectSkills(skills(), ctx, target.project), name);
+			const candidate = findSkill(skills(ctx), name);
 			return executeSkillLoad({ appendEntry }, manager, { loadedBy: "manual", candidate });
 		},
 		lsp: lspCommand(target.lsp, target.site.cwd).handler,

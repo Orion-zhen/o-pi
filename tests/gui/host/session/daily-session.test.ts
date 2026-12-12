@@ -6,9 +6,10 @@ import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts
 import { SessionManager } from "../../../../src/harness/session/manager.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
+import { deferred } from "../../../helpers/async.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
-import { readDialogs, readSnapshot } from "../read-snapshot.ts";
+import { readDialogs, readSnapshot, replayEvents } from "../read-snapshot.ts";
 
 const temp = useTempDir("opi-daily-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
@@ -57,6 +58,38 @@ async function start(file?: string) {
 	if (file) await client.dispatch({ action: "openSession", path: file }, null);
 	return client;
 }
+
+it("重载更新技能补全和冲突来源，隐藏命令仍可手动加载", async () => {
+	const settings = join(agent, "settings.json");
+	const global = JSON.parse(await readFile(settings, "utf8"));
+	await writeFile(settings, JSON.stringify({ ...global, defaultProjectTrust: "always", defaultTools: ["skill"], enableSkillCommands: false }));
+	const project = join(cwd, ".pi");
+	for (const [dir, description] of [[agent, "PERSONAL"], [project, "PROJECT"]] as const) {
+		await mkdir(join(dir, "skills", "demo"), { recursive: true });
+		await writeFile(join(dir, "skills/demo/SKILL.md"), `---\nname: demo\ndescription: ${description}\n---\n${description} BODY`);
+	}
+	const client = await start();
+	const commands = () => readSnapshot(client).commands;
+	const notices = () => replayEvents(client).findLast(e => e.type === "notices")?.value.map(item => item.text) ?? [];
+	const personal = join(agent, "skills/demo/SKILL.md"), active = join(project, "skills/demo/SKILL.md");
+	expect(commands().some(c => c.name === "skill:demo")).toBe(false);
+	expect(commands().some(c => c.name === "skill")).toBe(true);
+	expect(notices()).toContain(`技能 /skill:demo 同名冲突\n生效　项目 · ${active}\n忽略　个人 · ${personal}`);
+	await expect(dispatchCurrent(client, { ...prompt("/skill:demo"), files: [{ name: "test.txt", text: "text" }] })).rejects.toThrow("命令不支持附件");
+	await dispatchCurrent(client, prompt("/skill:demo"));
+	expect(server.requests).toHaveLength(0);
+	expect(readSnapshot(client).messages.at(-1)).toMatchObject({ role: "custom", view: "skill", content: expect.stringContaining("PROJECT BODY") });
+	await dispatchCurrent(client, prompt("检查"));
+	expect(JSON.stringify(server.requests.at(-1)?.messages)).toContain("demo: PROJECT");
+	await writeFile(join(project, "settings.json"), '{"enableSkillCommands":true}');
+	await dispatchCurrent(client, { action: "reload" });
+	expect(commands()).toContainEqual({ name: "skill:demo", description: "PROJECT", origin: `项目 · ${active}` });
+	expect(notices().filter(text => text.includes("同名冲突"))).toHaveLength(1);
+	await rm(active);
+	await dispatchCurrent(client, { action: "reload" });
+	expect(notices().join("")).not.toContain("同名冲突");
+	expect(commands()).toContainEqual({ name: "skill:demo", description: "PERSONAL", origin: `个人 · ${personal}` });
+});
 
 it("GUI 编辑同一服务的第二个协议，切换、重载、重开后按选定模型请求独立地址", async () => {
 	const other = await startModelServer(() => ({ text: "RESPONSE" }));
@@ -187,38 +220,104 @@ it("关闭宿主时结束凭据输入，不写入未完成的登录", async () =
 	expect(JSON.parse(await readFile(join(agent, "auth.json"), "utf8"))).not.toHaveProperty(provider);
 });
 
-it("登录 llama.cpp 后立即显示路由器模型，注销后移除可用凭据", async () => {
+it("llama.cpp 仅通过自定义服务接入，按配置的地址和模型请求", async () => {
 	const client = await start();
-	vi.stubEnv("PI_OFFLINE", undefined);
-	vi.stubEnv("LLAMA_BASE_URL", undefined);
-	const router = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-		expect(new Headers(init?.headers).get("authorization")).toBe("Bearer secret");
-		if (String(url) === "https://router.test/models") return Response.json({
-			data: [{ id: "fixture", status: { value: "loaded" }, context_length: 16384 }],
-		});
-		if (String(url).startsWith("https://router.test/props")) return Response.json({ chat_template: "enable_thinking" });
-		throw new Error(String(url));
-	});
-	const provider = "llama.cpp";
-	const login = dispatchCurrent(client, { action: "login", provider, type: "api_key" });
-	for (const value of ["https://router.test/v1", "secret"]) {
-		await expect.poll(() => readDialogs(client).length).toBe(1);
-		const [dialog] = readDialogs(client);
-		if (!dialog) throw new Error("缺少登录输入框");
-		await dispatchCurrent(client, { action: "dialog", id: dialog.id, value });
-	}
-	await login;
-	expect(JSON.parse(await readFile(join(agent, "auth.json"), "utf8"))[provider]).toMatchObject({
-		type: "api_key", key: "secret", env: { LLAMA_BASE_URL: "https://router.test" },
-	});
-	expect(readSnapshot(client).models.filter(model => model.provider === provider)).toMatchObject([{ id: "fixture" }]);
-	expect(router.mock.calls.some(([url]) => String(url).includes("/props?model=fixture"))).toBe(true);
-	await dispatchCurrent(client, { action: "logout", provider });
-	expect(JSON.parse(await readFile(join(agent, "auth.json"), "utf8"))).not.toHaveProperty([provider]);
-	expect(readSnapshot(client).models.some(model => model.provider === provider)).toBe(false);
+	expect(client.selected?.execution?.runtime.services.modelRuntime.getProvider("llama.cpp")).toBeUndefined();
+	await writeFile(join(agent, "models.json"), JSON.stringify({ providers: {
+		"llama.cpp": { baseUrl: server.url, apiKey: "local", api: "openai-completions", models: [{ id: "local-model" }] },
+	} }));
+	await dispatchCurrent(client, { action: "reload" });
+	await dispatchCurrent(client, { action: "model", provider: "llama.cpp", id: "local-model" });
+	await dispatchCurrent(client, prompt("test"));
+	expect(server.requests.at(-1)?.model).toBe("local-model");
 });
 
-async function startRetry(baseDelayMs: number) {
+it.each([
+	{ defaultModel: "b", favorites: ["daily/a"] },
+	{ defaultModel: "missing", favorites: ["daily/b", "daily/a"] },
+])("默认模型 $defaultModel 优先，失效时按常用顺序回退，切回模型恢复分支偏好", async ({ defaultModel, favorites }) => {
+	await writeFile(join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: provider,
+		defaultModel, enabledModels: favorites, defaultThinkingLevel: "low" }));
+	await writeFile(join(agent, "models.json"), JSON.stringify({ providers: {
+		daily: { baseUrl: server.url, apiKey: "test", api: "openai-completions", models: [
+			{ id: "a", reasoning: true }, { id: "b", reasoning: true, defaultThinkingLevel: "high" },
+		] },
+	} }));
+	const client = await start();
+	expect(readSnapshot(client)).toMatchObject({ model: { id: "b" }, thinking: "high", scopedModels: favorites });
+	await dispatchCurrent(client, { action: "thinking", level: "medium" });
+	await dispatchCurrent(client, { action: "model", provider, id: "a" });
+	expect(readSnapshot(client).thinking).toBe("low");
+	await dispatchCurrent(client, { action: "model", provider, id: "b" });
+	expect(readSnapshot(client).thinking).toBe("medium");
+});
+
+async function loginOpenAI(client: ReturnType<GuiHost["createClient"]>) {
+	const login = dispatchCurrent(client, { action: "login", provider: "openai", type: "api_key" });
+	await expect.poll(() => readDialogs(client).length).toBe(1);
+	const [dialog] = readDialogs(client);
+	if (!dialog) throw new Error("缺少登录输入框");
+	await dispatchCurrent(client, { action: "dialog", id: dialog.id, value: "secret" });
+	await login;
+}
+
+function clearProviderCredentials() {
+	for (const key of Object.keys(process.env)) if (/(KEY|TOKEN|CREDENTIALS)$/.test(key)) vi.stubEnv(key, undefined);
+}
+
+it("首次登录选中可用模型并刷新通配符，保留原全局默认", async () => {
+	clearProviderCredentials();
+	await rm(join(agent, "models.json"));
+	await writeFile(join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: "never", defaultProvider: provider,
+		defaultModel: "missing", enabledModels: ["openai/*"] }));
+	const client = await start();
+	expect(readSnapshot(client).model).toBeNull();
+	await loginOpenAI(client);
+	const snapshot = readSnapshot(client);
+	expect(snapshot.model?.provider).toBe("openai");
+	expect(snapshot.scopedModels).toContain(`openai/${snapshot.model?.id}`);
+	expect(snapshot.defaultModel.id).toBe("missing");
+	expect(snapshot.modelScopeChanged).toBe(false);
+});
+
+it("登录仅联网刷新目标服务，目录失败仍可用静态模型且不替换当前选择", async () => {
+	clearProviderCredentials();
+	vi.stubEnv("ANTHROPIC_API_KEY", "fixture");
+	const client = await start();
+	vi.stubEnv("PI_OFFLINE", undefined);
+	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 403 }));
+	await loginOpenAI(client);
+	expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/api/models/providers/openai"]);
+	expect(readSnapshot(client).models.some(model => model.provider === "openai")).toBe(true);
+	expect(readSnapshot(client).model?.provider).toBe(provider);
+});
+
+it.each([false, true])("共享目录刷新并更新项目通配符，保留临时选择 %s", async edited => {
+	clearProviderCredentials();
+	vi.stubEnv("OPENAI_API_KEY", "fixture");
+	await writeFile(join(agent, "settings.json"), JSON.stringify({ defaultProjectTrust: "always", defaultProvider: provider, defaultModel: "basic" }));
+	await mkdir(join(cwd, ".pi"));
+	await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ enabledModels: ["openai/*"] }));
+	const client = await start();
+	vi.stubEnv("PI_OFFLINE", undefined);
+	const response = deferred<Response>();
+	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(() => response.promise);
+	const first = dispatchCurrent(client, { action: "refreshModelCatalog" });
+	const second = dispatchCurrent(client, { action: "refreshModelCatalog" });
+	await expect.poll(() => fetch.mock.calls.length).toBe(1);
+	if (edited) await dispatchCurrent(client, { action: "scopeModels", models: ["daily/basic"] });
+	const model = client.selected?.execution?.runtime.services.modelRuntime.getModels("openai")[0];
+	response.resolve(Response.json([{ ...model, id: "catalog-new" }], { headers: { "last-modified": "Tue, 01 Jan 2030 00:00:00 GMT" } }));
+	await Promise.all([first, second]);
+	expect(readSnapshot(client).models.some(model => model.id === "catalog-new")).toBe(true);
+	if (edited) expect(readSnapshot(client).scopedModels).toEqual(["daily/basic"]);
+	else expect(readSnapshot(client).scopedModels).toContain("openai/catalog-new");
+	expect(readSnapshot(client).modelScopeChanged).toBe(true);
+	await dispatchCurrent(client, { action: "refreshModelCatalog" });
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+async function startRetry(baseDelayMs: number, prepareSummary = false) {
 	const file = join(agent, "settings.json");
 	const settings = JSON.parse(await readFile(file, "utf8"));
 	settings.retry = { enabled: true, maxRetries: 1, baseDelayMs, provider: { maxRetries: 0 } };
@@ -226,9 +325,61 @@ async function startRetry(baseDelayMs: number) {
 	const client = await start();
 	const session = client.selected?.execution?.runtime.session;
 	if (!session) throw new Error("缺少会话");
+	if (prepareSummary) {
+		await dispatchCurrent(client, prompt("COMMON"));
+		await dispatchCurrent(client, prompt("OTHER_BRANCH"));
+	}
 	vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ error: { message: "overloaded" } }, { status: 503 }));
 	return { client, session };
 }
+
+it.each([false, true])("分支总结追加或替换要求，重试成功后清除进度，替换=%s", async replaceInstructions => {
+	const { client, session } = await startRetry(30, true);
+	const target = session.sessionManager.getBranch().find(e => e.type === "message" && e.message.role === "assistant");
+	if (!target) throw new Error("缺少分支");
+	const states: unknown[] = [];
+	session.subscribe(event => {
+		if (event.type.startsWith("summarization_retry_")) states.push(readSnapshot(client).compacting);
+	});
+	await dispatchCurrent(client, { action: "navigate", entryId: target.id, summarize: true, customInstructions: "重点保留结论", replaceInstructions });
+	expect(states).toEqual([
+		{ kind: "branchSummary", retry: { attempt: 1, maxAttempts: 1, retryAt: expect.any(Number) } },
+		{ kind: "branchSummary", retry: { attempt: 1, maxAttempts: 1, retryAt: null } },
+		{ kind: "branchSummary", retry: null },
+	]);
+	expect(readSnapshot(client).compacting).toBe(false);
+	const request = JSON.stringify(server.requests.at(-1)?.messages);
+	expect(request).toContain("重点保留结论");
+	expect(request.includes("Create a structured summary of this conversation branch")).toBe(!replaceInstructions);
+});
+
+it("分支总结退避时可重连和取消，保留原分支", async () => {
+	const { client, session } = await startRetry(30_000, true);
+	const old = session.sessionManager.getLeafId();
+	const target = session.sessionManager.getBranch().find(e => e.type === "message" && e.message.role === "assistant");
+	if (!target) throw new Error("缺少分支");
+	const pending = dispatchCurrent(client, { action: "navigate", entryId: target.id, summarize: true });
+	try {
+		await expect.poll(() => readSnapshot(client).compacting).toMatchObject({ kind: "branchSummary", retry: { attempt: 1 } });
+	} finally {
+		await dispatchCurrent(client, { action: "abort" });
+		await pending;
+	}
+	expect(readSnapshot(client)).toMatchObject({ compacting: false, leafId: old, running: false });
+	expect(server.requests).toHaveLength(2);
+});
+
+it("手动压缩耗尽重试次数后清理状态，允许再次压缩", async () => {
+	const { client } = await startRetry(10, true);
+	vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ error: { message: "overloaded" } }, { status: 503 }));
+	const states: unknown[] = [];
+	client.subscribe(event => { if (event.type === "snapshot" && event.value) states.push(event.value.compacting); });
+	await expect(dispatchCurrent(client, { action: "compact", instructions: "" })).rejects.toThrow("overloaded");
+	expect(states).toContainEqual({ kind: "compaction", retry: { attempt: 1, maxAttempts: 1, retryAt: expect.any(Number) } });
+	expect(readSnapshot(client).compacting).toBe(false);
+	await dispatchCurrent(client, { action: "compact", instructions: "" });
+	expect(readSnapshot(client).compacting).toBe(false);
+});
 
 it("服务过载时重试，读取文件后才结束，保留失败记录且不重复发送原问题", async () => {
 	await writeFile(join(cwd, "retry.txt"), "RETRY_TOOL_RESULT");

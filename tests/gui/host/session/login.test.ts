@@ -21,11 +21,11 @@ const oauth = (login: OAuthAuth["login"]): ProviderAuth => ({ oauth: {
 async function setup(auth: ProviderAuth) {
 	const credentials = new FileCredentials(join(temp.path, "auth.json"));
 	const models = new WorkspaceModels(temp.path, new SessionModelConfig(() => {}));
-	models.setNativeProviders([{
+	models.collection.setProvider({
 		id: "test", name: "Test", auth, getModels: () => [],
 		stream: () => { throw new Error("本测试不调用模型"); },
 		streamSimple: () => { throw new Error("本测试不调用模型"); },
-	}]);
+	});
 	const events: GuiHostEvent[] = [];
 	const emit = (event: GuiHostEvent) => { events.push(event); };
 	const dialogs = new GuiDialogs(emit, () => 0, { get: () => "", set: () => {} });

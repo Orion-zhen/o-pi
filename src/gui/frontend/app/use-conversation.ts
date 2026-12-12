@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import { connectionLabels } from "@/connection/connection.ts";
 import { locateTranscript } from "@/features/chat/transcript/transcript-location.ts";
 import type { useGui } from "./use-gui.ts";
@@ -18,13 +19,12 @@ export function useConversation({ connection, session, startupError, navigation 
 		loading: visible?.state === "loading" ? visible : null, error, label: chooseWorkspace ? "选择工作区" : "正在加载", spinning: !chooseWorkspace };
 }
 
-export function conversationStatus(gui: Gui, content: ReturnType<typeof useConversation>, protocol: string | undefined) {
+export function conversationStatus(gui: Gui, content: ReturnType<typeof useConversation>, protocol: string | undefined): { label: string; spinning?: boolean; summary?: GuiSnapshot["compacting"] } {
 	if (!gui.connection.connected) return { label: connectionLabels[gui.connection.status] };
 	if (content.state === "offline") return { label: `${protocol} 未连接` };
 	if (content.state === "ready" && content.snapshot.remoteDisconnected) return { label: `${protocol} 已断开` };
 	if (gui.session?.dialogs.length) return { label: "等待操作" };
 	if (content.state === "placeholder") return content.error !== null ? { label: "启动失败" } : content;
-	if (content.snapshot.compacting) return { label: "正在压缩上下文", spinning: true };
-	if (content.snapshot.running) return { label: "运行中", spinning: true };
+	if (content.snapshot.running) return { label: "运行中", spinning: true, summary: content.snapshot.compacting };
 	return { label: "就绪" };
 }

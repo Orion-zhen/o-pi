@@ -1,12 +1,10 @@
-import { modelsAreEqual, type Api, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
+import { modelsAreEqual, type Api, type Model } from "@earendil-works/pi-ai";
 import { minimatch } from "minimatch";
 
 type Chat = Model<Api>;
-export interface ScopedModel { model: Chat; thinkingLevel?: ModelThinkingLevel }
 export interface ResolvedScope {
-	scopedModels: ScopedModel[];
-	diagnostics: { type: "warning"; code: "no-match" | "ambiguous" | "invalid-thinking-level"; pattern: string; message: string }[];
+	scopedModels: Chat[];
+	diagnostics: { type: "warning"; code: "no-match" | "ambiguous"; pattern: string; message: string }[];
 }
 
 function bestMatch(text: string, pool: readonly Chat[]) {
@@ -39,48 +37,23 @@ function match(text: string, models: readonly Chat[], fuzzy: boolean): Chat[] {
 	return raw.length || !fuzzy ? raw : bestMatch(text, models);
 }
 
-function splitLevel(text: string) {
-	const colon = text.lastIndexOf(":");
-	if (colon < 0) return undefined;
-	const suffix = text.slice(colon + 1);
-	return { base: text.slice(0, colon), suffix, level: MODEL_THINKING_LEVELS.find(level => level === suffix) };
-}
-
 /** 全局范围与会话范围从同一份可用模型快照解析，保留顺序和无匹配诊断。 */
 export function resolveModelScope(patterns: readonly string[], models: readonly Chat[]): ResolvedScope {
-	const scopedModels: ScopedModel[] = [], diagnostics: ResolvedScope["diagnostics"] = [];
+	const scopedModels: Chat[] = [], diagnostics: ResolvedScope["diagnostics"] = [];
 	for (const pattern of patterns) {
-		let matches: Chat[], level: ModelThinkingLevel | undefined;
-		let wildcard = false;
-		if (/[*?\[]/.test(pattern)) {
-			const thinking = splitLevel(pattern);
-			level = thinking?.level;
-			const glob = thinking && level ? thinking.base : pattern;
-			matches = match(glob, models, false);
-			if (!matches.length) {
-				wildcard = true;
-				matches = models.filter(model => minimatch(`${model.provider}/${model.id}`, glob, { nocase: true }) || minimatch(model.id, glob, { nocase: true }));
-			}
-		} else {
-			let text = pattern.trim();
-			matches = match(text, models, true);
-			let warning: string | undefined;
-			while (!matches.length) {
-				const thinking = splitLevel(text);
-				if (!thinking) break;
-				if (!thinking.level) warning ??= `Invalid thinking level "${thinking.suffix}" in pattern "${text}". Using default instead.`;
-				level ??= thinking.level;
-				text = thinking.base;
-				matches = match(text, models, true);
-			}
-			if (matches.length && warning) { diagnostics.push({ type: "warning", code: "invalid-thinking-level", message: warning, pattern }); level = undefined; }
+		const text = pattern.trim();
+		const glob = /[*?\[]/.test(text);
+		let matches = match(text, models, !glob);
+		const wildcard = glob && !matches.length;
+		if (wildcard) {
+			matches = models.filter(model => minimatch(`${model.provider}/${model.id}`, text, { nocase: true }) || minimatch(model.id, text, { nocase: true }));
 		}
 		if (!matches.length) diagnostics.push({ type: "warning", code: "no-match", message: `No models match pattern "${pattern}"`, pattern });
 		else if (!wildcard && matches.length > 1) {
 			const providers = [...new Set(matches.map(m => m.provider))].sort((a, b) => a.localeCompare(b));
 			diagnostics.push({ type: "warning", code: "ambiguous", message: `Pattern "${pattern}" matches several providers: ${providers.join(", ")}. Use provider/id to choose one.`, pattern });
 		}
-		for (const model of matches) if (!scopedModels.some(m => modelsAreEqual(m.model, model))) scopedModels.push({ model, ...(level && { thinkingLevel: level }) });
+		for (const model of matches) if (!scopedModels.some(m => modelsAreEqual(m, model))) scopedModels.push(model);
 	}
 	return { scopedModels, diagnostics };
 }

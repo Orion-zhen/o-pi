@@ -5,7 +5,6 @@ import type { Agent, AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-w
 import type { ImageContent } from "@earendil-works/pi-ai/compat";
 import type { CompactionResult } from "./compaction/compact.ts";
 import type { SessionManager } from "../../session/manager.ts";
-import type { ScopedModel } from "../../model-services/scope.ts";
 import type { SessionEntry } from "../../session/types.ts";
 import type { CacheWarmer } from "../cache-warmer.ts";
 
@@ -25,13 +24,12 @@ export interface SessionConfig {
 	title: TitlePresentation;
 	mcp: import("./mcp.ts").McpPresentation;
 	workspaceMcp: import("../../workspace/mcp.ts").WorkspaceMcp;
-	projectSkills: import("../../skill-context/types.ts").ProjectSkillIndex | undefined;
-	discoverResources(warn: (message: string) => void): Promise<void>;
+	discoverResources(): Promise<string[]>;
 	resources: WorkspaceResources; reloadResources(): Promise<void>;
 	presentation: import("./bindings.ts").SessionPresentation | undefined;
 	tools: WorkspaceToolBindings;
 	agent: Agent; cwd: string; settingsManager: WorkspaceSettings; modelRuntime: WorkspaceModels; modelConfig: SessionModelConfig;
-	scopedModels: ScopedModel[]; cacheWarmer: CacheWarmer; sessionManager: SessionManager; initialActiveToolNames: string[];
+	cacheWarmer: CacheWarmer; sessionManager: SessionManager; initialActiveToolNames: string[];
 	performance: ReturnType<typeof createAssistantPerformanceTracker>; sessionStartEvent: SessionStartEvent;
 }
 
@@ -54,6 +52,8 @@ export type AgentSessionEvent =
 			steering: readonly string[];
 			followUp: readonly string[];
 	  }
+	| { type: "cache_warming_changed" }
+	| { type: "branch_summary_start" }
 	| { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
 	| { type: "entry_appended"; entry: SessionEntry }
 	| { type: "session_info_changed"; name: string | undefined }

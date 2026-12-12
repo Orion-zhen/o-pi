@@ -12,12 +12,15 @@
 |移除协议 · `./`|1|`rpc-entry`|明确删除，对外模式、传输和客户端见下表|
 |移除协议 · `modes/`|1|`json-event`|明确删除，对外模式、传输和客户端见下表|
 |移除协议 · `modes/rpc/`|4|`jsonl`、`rpc-client`、`rpc-mode`、`rpc-types`|明确删除，对外模式、传输和客户端见下表|
-|诊断与发布 · `./`|1|`package-manager-cli`|包管理命令已明确移除。|
-|诊断与发布 · `core/`|6|`bug-report`、`bug-report-upload`、`crash-log`、`experimental`、`output-guard`、`timings`|终端输出和启动计时在范围外。故障上报和实验选项见 [GUI 清单](gui.md)。|
-|诊断与发布 · `utils/`|5|`changelog`、`management-http`、`version-check`、`windows-self-update`、`zip`|GUI 仍使用原包的更新日志和版本检查。自更新命令已移除。|
+|移除包管理 · `./`|1|`package-manager-cli`|包管理命令已明确移除。|
+|本地诊断 · `core/`|2|`bug-report`、`crash-log`|由 [GUI 本地诊断](gui.md#本地诊断)替代。保留异常信息、调用栈、手动复制和桌面日志，不生成待提交的报告。|
+|移除在线提交 · `core/`|1|`bug-report-upload`|明确删除。诊断信息不自动上传，也不提供手动提交入口。|
+|其他诊断 · `core/`|3|`experimental`、`output-guard`、`timings`|未见上游实验性分析入口。终端输出保护和启动计时在范围外。|
+|版本检查 · `utils/`|1|`version-check`|`src/gui/host/version.ts` 只读取 opi 公开的版本信息，不发送诊断或会话内容。|
+|移除发布功能 · `utils/`|4|`changelog`、`management-http`、`windows-self-update`、`zip`|移除上游更新日志、自更新及配套的管理请求和打包工具。|
 |模型与凭据 · `cli/`|7|`auth-check`、`auth-command`、`auth-login`、`auth-logout`、`auth-terminal`、`credential-print`、`list-models`|独立认证命令、凭据输出和模型列表在范围外。GUI 登录及模型选择另计。|
-|模型与凭据 · `core/`|19|`auth-guidance`、`auth-storage`、`client-identity`、`http-dispatcher`、`model-config`、`model-registry`、`model-resolver`、`model-runtime`、`models-store`、`pi-ai-schemas`、`preferred-providers`、`provider-composer`、`provider-matching`、`radius`、`radius-mcp`、`remote-catalog-provider`、`resolve-config-value`、`runtime-credentials`、`virtual-models`|含部分和缺口，见模型清单|
-|模型与凭据 · `extensions/llama/`|6|`client`、`huggingface`、`index`、`model-kind`、`provider`、`ui`|保留原生提供方及发现。终端管理和下载入口已移除。|
+|模型与凭据 · `core/`|19|`auth-guidance`、`auth-storage`、`client-identity`、`http-dispatcher`、`model-config`、`model-registry`、`model-resolver`、`model-runtime`、`models-store`、`pi-ai-schemas`、`preferred-providers`、`provider-composer`、`provider-matching`、`radius`、`radius-mcp`、`remote-catalog-provider`、`resolve-config-value`、`runtime-credentials`、`virtual-models`|模型选择、认证和宿主网络取舍见[模型清单](models.md)。|
+|模型与凭据 · `extensions/llama/`|6|`client`、`huggingface`、`index`、`model-kind`、`provider`、`ui`|明确删除专属接入及管理功能。仅保留通用自定义服务。|
 |模型与凭据 · `modes/interactive/`|2|`model-catalog-refresh`、`model-search`|终端选择器在范围外。GUI 目录刷新和选择见[模型清单](models.md)。|
 |模型与凭据 · `utils/`|1|`pi-user-agent`|含部分和缺口，见模型清单|
 |工具与资源 · `core/`|9|`bash-executor`、`exec`、`mcp-config-schema`、`mcp-servers`、`nested-tool-calls`、`prompt-templates`、`resource-loader`、`skills`、`source-info`|静态绑定与替代，见[工具清单](tools.md)|
@@ -31,12 +34,13 @@
 |界面与导出 · `core/`|6|`footer-data-provider`、`key-id-schema`、`keybindings`、`keybindings-schema`、`session-export`、`slash-commands`|分支导出保留。终端状态栏与按键在范围外，界面操作见 [GUI 清单](gui.md)。|
 |界面与导出 · `core/export-html/`|4|`ansi-to-html`、`index`、`template`、`tool-renderer`|导出实现见 `src/harness/session/html.ts` 和 `assets/export-html/`。|
 |界面与导出 · `core/export-html/vendor/`|3|`highlight.min`、`marked-cjk-friendly.min`、`marked.min`|保留本地 HTML 导出依赖和许可。|
-|界面与导出 · `modes/interactive/`|8|`bug-report`、`chat-viewport`、`external-editor`、`interactive-mode`、`program-resume-reporter`、`program-status-reporter`、`session-share`、`tui-renderer`|终端主循环与交互在范围外。分享和故障上报见 [GUI 清单](gui.md)。|
+|移除在线提交 · `modes/interactive/`|2|`bug-report`、`session-share`|明确删除故障提交和在线会话分享。保留本地 JSONL 与 HTML 导出。|
+|界面与导出 · `modes/interactive/`|6|`chat-viewport`、`external-editor`、`interactive-mode`、`program-resume-reporter`、`program-status-reporter`、`tui-renderer`|终端主循环与交互在范围外。|
 |界面与导出 · `modes/interactive/components/`|46|`armin`、`assistant-message`、`auth-url`、`bash-execution`、`bordered-loader`、`branch-summary-message`、`compaction-summary-message`、`countdown-timer`、`custom-editor`、`custom-entry`、`custom-message`、`diff`、`dynamic-border`、`earendil-announcement`、`easter-egg-3d`、`easter-egg-3d.lazy`、`easter-egg-radius`、`first-time-setup`、`footer`、`index`、`keybinding-hints`、`login-dialog`、`markdown-transform`、`mermaid`、`model-selector`、`oauth-selector`、`pi-logo`、`provider-brand`、`radius-login-selector`、`scoped-models-selector`、`session-selector`、`session-selector-search`、`settings-selector`、`settings-submenu`、`show-images-selector`、`skill-invocation-message`、`status-indicator`、`theme-selector`、`themed-text`、`thinking-selector`、`tool-execution`、`tree-selector`、`trust-selector`、`user-message`、`user-message-selector`、`visual-truncate`|终端组件在范围外。WebUI 和 Desktop 使用共享 React 前端。|
 |界面与导出 · `modes/interactive/theme/`|5|`system-theme`、`theme`、`theme-controller`、`theme-schema`、`theme-tokens`|终端主题在范围外。HTML 导出读取配色，GUI 外观单独配置。|
 |界面与导出 · `utils/`|9|`ansi`、`clipboard`、`clipboard-command`、`clipboard-image`、`fs-watch`、`git`、`html`、`syntax-highlight`、`wsl`|按用途由 GUI、文件与平台服务承接。终端剪贴板和高亮在范围外。|
-|会话与请求 · `core/`|9|`agent-session`、`agent-session-runtime`、`agent-session-services`、`cache-stats`、`cache-warmer`、`messages`、`session-manager`、`system-prompt`、`usage-totals`|含部分和缺口，见运行时清单|
-|会话与请求 · `core/compaction/`|4|`branch-summarization`、`compaction`、`index`、`utils`|含部分和缺口，见运行时清单|
+|会话与请求 · `core/`|9|`agent-session`、`agent-session-runtime`、`agent-session-services`、`cache-stats`、`cache-warmer`、`messages`、`session-manager`、`system-prompt`、`usage-totals`|旧 XML 技能块的生成与专门展示已删除，见[运行时清单](runtime.md)。|
+|会话与请求 · `core/compaction/`|4|`branch-summarization`、`compaction`、`index`、`utils`|压缩、分支总结及重试见[运行时清单](runtime.md)。|
 |启动与设置 · `./`|4|`cli`、`config`、`main`、`migrations`|原命令行入口已移除。配置和旧数据迁移见 [GUI 清单](gui.md)。|
 |启动与设置 · `bun/`|4|`cli`、`restore-sandbox-env`、`runtime-setup`、`sandbox-env-setup`|Bun 运行环境由 `src/harness/runtime/environment.ts` 与构建脚本初始化。原命令行启动路径在范围外。|
 |启动与设置 · `cli/`|8|`agent-dir-arg`、`args`、`file-processor`、`initial-message`、`project-trust`、`session-picker`、`setup`、`startup-ui`|终端选项、初始消息与选择器在范围外。工作区、信任和目录选择由 GUI 承接。|

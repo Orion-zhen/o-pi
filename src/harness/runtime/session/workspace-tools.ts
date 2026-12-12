@@ -12,7 +12,6 @@ import { bindShellTools } from "../../bindings/shell-tools.ts";
 import { bindSkillTool } from "../../bindings/skill-context.ts";
 import { createWebTools } from "../../bindings/web-tools.ts";
 import { lspCommand } from "../../lsp/adapters/commands.ts";
-import { indexedSkills } from "../../skill-context/loader.ts";
 import { skillStatusCommand } from "../../skill-context/commands.ts";
 import type { TelemetryService } from "../../telemetry/service.ts";
 import type { NestedToolExecutionEvent } from "./nested-tool-calls.ts";
@@ -68,7 +67,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, p
 	const gate = createApprovalGate(port, target, presentation);
 	bindShellTools(add, target.shell, telemetry);
 	const files = createFileTools(add, appendEntry, target.files, telemetry);
-	bindSkillTool(add, appendEntry, telemetry, target.project, () => indexedSkills([...session.resources.skills.values()]));
+	bindSkillTool(add, appendEntry, telemetry, () => session.skills);
 	const closeWeb = createWebTools(add, telemetry);
 	const subagent = child ? undefined : bindSubagent(add, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, telemetry, presentation.observeSubagent, presentation.approval);
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];

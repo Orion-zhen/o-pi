@@ -11,7 +11,7 @@ function indexDocuments(root: string) {
 	const entries = new Map<string, Blob | null>();
 	for (const file of Bun.embeddedFiles) {
 		const name = file.name.split(path.sep).join("/");
-		if (!/^resources\/(?:README\.md$|CHANGELOG\.md$|docs\/)/.test(name)) continue;
+		if (!/^resources\/(?:README\.md$|docs\/)/.test(name)) continue;
 		const absolute = path.join(path.dirname(root), name);
 		entries.set(absolute, file);
 		for (let dir = path.dirname(absolute); dir !== root && !entries.has(dir); dir = path.dirname(dir)) entries.set(dir, null);

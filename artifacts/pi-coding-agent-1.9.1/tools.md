@@ -6,10 +6,12 @@
 
 |上游能力|结论|仓库路径及差异|
 |---|---|---|
-|`core/resource-loader.js` 用户和项目来源，发现、重载、去重、冲突诊断|改接，部分|`project-resources/catalog.ts`、`runtime/session-services.ts`。按真实路径去重，同名先到者优先，项目优先。诊断有对应，缺原完整来源菜单和统一冲突呈现。|
+|`core/resource-loader.js` 用户和项目来源，发现、重载、去重、冲突诊断|替代|`project-resources/catalog.ts`、`runtime/session-services.ts` 按真实路径去重。同名冲突按名称列出生效和忽略的文件，重载更新通知。可信远端项目技能优先于同名个人技能。|
+|原资源来源菜单|明确删除|GUI 在补全提示和 `/help` 中显示技能和模板的来源、原始路径，见 `runtime/commands.ts`。|
 |`core/package-manager.js` 本地资源路径的相对根、glob、排除与强制开关|改接|`project-resources/markdown-paths.ts`、`tool-loadout/builtin-source.ts`。支持 Markdown、!、+、-、路径匹配和内置名称过滤。npm、git 包解析、安装和包清单筛选明确删除。导出主题单独处理。|
 |`core/skills.js`、`utils/frontmatter.js` 的技能目录、SKILL.md、独立文件、祖先 .agents 与忽略规则|移植|`project-resources/{catalog,frontmatter,markdown-paths}.ts`、`skill-context/local-skills.ts`。读取个人与可信项目源，防目录循环，处理 .gitignore、.ignore、.fdignore，校验名称、描述及禁用模型调用。|
-|技能摘要、相对引用、手动加载、模型调用、重开|原有替代，部分|`skill-context/{loader,executor,state,commands}.ts`、`bindings/skill-context.ts`、`runtime/session/input.ts`。手动注入可不触发新回合。缺 enableSkillCommands 的消费和旧 XML 技能消息专门显示。|
+|技能摘要、相对引用、手动加载、模型调用、重开|替代|`skill-context/{loader,executor,state,commands}.ts`、`bindings/skill-context.ts`、`runtime/session/input.ts`。补全、手动加载和模型索引共用技能选择逻辑。单独加载不触发新回合。旧 XML 技能块[明确删除](runtime.md)。|
+|`enableSkillCommands` 技能命令发现|移植|默认开启。关闭后仅隐藏 `/skill:name` 补全和帮助条目，仍可手输。见[配置清单](settings.md)。|
 |`core/prompt-templates.js` 描述与参数提示、引号转义、$1 等位置参数、$@、$ARGUMENTS、默认值与切片|移植|`prompt-resources/template.ts`、`runtime/session/input.ts`。全局和可信项目、显式目录、自动文件发现与展开有对应。|
 |`core/system-prompt.js`、`core/resource-loader.js` 的 AGENTS、CLAUDE、SYSTEM 与 APPEND_SYSTEM|原有替代|`system-prompt/{local,context-files,project-context,service}.ts`。普通祖先指令与信任限制的 .pi 系统文件分开。变更与历史见[运行时](runtime.md)。|
 |外部 TS/JS 插件、发现事件、jiti、虚拟模块、工具覆盖、动态注册与卸载、通用 UI|明确删除|`TASK.md` 非目标、第 8 阶段。保留静态内置模块开关。接口和事件见[索引](index.md)。|
@@ -40,7 +42,7 @@
 
 |模块与行为|结论及证据|
 |---|---|
-|llama.cpp|原生服务接入、路由和管理范围见[模型清单](models.md)。|
+|llama.cpp|明确删除专属服务。通用自定义接入见[模型清单](models.md)。|
 |Codemode 的脚本声明、语法、默认关闭、内联预算、直接和仅脚本调用|`tool-loadout/codemode.ts`、`runtime/session/{tool-catalog,loadout}.ts`。固定 only，model-only 操作仍可直调。行为约定见[脚本工具参考](../../docs/reference/codemode/README.md)。|
 |脚本调度、取消、超时、worker 限额与回收、输出上限|`codemode/execute.ts`、`codemode/{resources,output,output-file}.ts`。接入独立沙箱。包括 @options 的 timeout_ms 和 max_output_tokens、共享名额和等待、失败或取消、长输出和图片文件。|
 |tools、text、image、console、return、exit、api、ALL_TOOLS、searchTools、describeTool、describeNamespace|`codemode/execute.ts` 构造可调用目录、工具签名与命名空间，接入脚本全局对象和输出。脚本发现不激活直接工具。结构化值优先，普通错误变异常。仅审宿主接入。|
@@ -48,7 +50,7 @@
 |models.getModelsOfType、getAvailableOfType、getModelOfType、classify、generateImages|`codemode/models.ts` 与 `codemode/execute.ts`。保留类型检查、并发管理、图片、用量与未展示提示。|
 |tool_search|`tool-loadout/{search,search-tool}.ts`。BM25、查询和 limit 校验、命名空间、未载入候选、下一请求声明和无候选隐藏。脚本改用 api。|
 |MCP 配置与传输|`workspace/mcp/{config,validate,transport,connection}.ts`。全局和可信项目、覆盖字段限制、命名冲突、stdio、流式 HTTP、参数、环境、cwd、请求头、认证来源和协议协商。旧 codemode-deferred 别名保留。|
-|MCP 认证、重连、撤销、日志|`workspace/mcp/{oauth,credential-file,command,connection,log}.ts`。OAuth 客户端设置、回调或粘贴、取消、凭据文件锁、提供方 token、重连、注销、日志轮换有对应。缺 Radius 登录后自动配置。|
+|MCP 认证、重连、撤销、日志|`workspace/mcp/{oauth,credential-file,command,connection,log}.ts`。OAuth 客户端设置、回调或粘贴、取消、凭据文件锁、提供方 token、重连、注销、日志轮换有对应。Radius 通过全局 MCP 表单设置 `auth.provider`，登录后不再单独提示配置。|
 |MCP 工具、命名空间、资源、图片和超长结果|`workspace/mcp/{definition,tools,resources}.ts`。工具参数与输出映射、命名、内容限制、文件输出、list_mcp_resources、list_mcp_resource_templates、read_mcp_resource，含游标和错误。|
 |MCP 连接迟到、列表改变、撤回、登录状态、会话关闭|`workspace/mcp/session.ts`、`runtime/session/mcp.ts`。直连候选首轮有限等待，按需等待、重建目录、重新授权与释放。|
 |MCP 暴露策略及分支开关|`workspace/mcp/{validate,choices,selection}.ts`。服务级、单工具、通配、direct/deferred/codemode/hidden、不可直接声明的 schema 和分支恢复。autoEnableCodemode 不切换模式是既有取舍，见 `docs/reference/mcp/README.md`。|

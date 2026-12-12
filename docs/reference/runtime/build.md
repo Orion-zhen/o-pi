@@ -71,7 +71,7 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 
 Web 和远程 worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。Web 也从二进制读取文档、HTML 导出模板及其配色。Web 直接提供内嵌的前端文件。
 
-`scripts/build/assets.mjs` 从仓库收集默认配置、schema、文档和许可。Web 和 Desktop 携带 opi 的 `CHANGELOG.md`、`docs/` 和 `assets/export-html/`，导出主题使用 `pi-tui` 的颜色转换。Codemode worker 来自 `pi-codemode/worker`，QuickJS 和图片处理 WASM 分别来自 `quickjs-wasi` 和 `@silvia-odwyer/photon-node`。远端 worker 不需要 GUI、导出模板或脚本沙箱。
+`scripts/build/assets.mjs` 从仓库收集默认配置、schema、文档和许可。Web 和 Desktop 携带 opi 的 `docs/` 和 `assets/export-html/`，导出主题使用 `pi-tui` 的颜色转换。Codemode worker 来自 `pi-codemode/worker`，QuickJS 和图片处理 WASM 分别来自 `quickjs-wasi` 和 `@silvia-odwyer/photon-node`。远端 worker 不需要 GUI、导出模板或脚本沙箱。
 
 模型通过 `read` 读取 `opi://docs/reference/codemode/scripts.md` 等随包文档。该路径只在文件读取工具中解析，由宿主提供，不能作为外部 Shell 路径。
 

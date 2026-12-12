@@ -8,7 +8,6 @@ import { Disclosure } from "./disclosure.tsx";
 import { Button } from "./button.tsx";
 import { Check, ClipboardX, Copy } from "lucide-react";
 import { IconButton } from "./icon-button.tsx";
-import { MarkdownText } from "./content/markdown.tsx";
 import { useClipboard } from "./use-clipboard.ts";
 import { useTextOverflow } from "./use-text-overflow.ts";
 import "./feedback.css";
@@ -38,9 +37,8 @@ export function Feedback({ message, tone = "info", variant = "inline", compact =
 	</Reveal>}</AnimatePresence>;
 }
 
-export function FeedbackDetails({ message, detailsMarkdown }: { message: string; detailsMarkdown?: string | undefined }) {
-	return detailsMarkdown === undefined ? <pre className="feedback-detail-body" tabIndex={0}>{message}</pre>
-		: <div className="feedback-detail-body message" tabIndex={0}><MarkdownText text={detailsMarkdown} /></div>;
+export function FeedbackDetails({ message }: { message: string }) {
+	return <pre className="feedback-detail-body" tabIndex={0}>{message}</pre>;
 }
 
 export function FeedbackCopy({ text, iconOnly = false }: { text: string; iconOnly?: boolean }) {

@@ -108,7 +108,7 @@ describe("文件拖入", () => {
 
 describe("输入框停止优先级", () => {
 	it.each(["", "保留这份草稿"])("压缩期间停止优先，草稿为 %j", async (draft) => {
-		const snapshot = { ...guiSnapshot(), running: true, canChangeSession: false, compacting: true };
+		const snapshot: ReturnType<typeof guiSnapshot> = { ...guiSnapshot(), running: true, canChangeSession: false, compacting: { kind: "compaction", retry: null } };
 		const views = new SessionViews();
 		const view = views.open({ id: snapshot.sessionId, path: `${snapshot.sessionId}.jsonl` });
 		const send = vi.fn(async () => {});

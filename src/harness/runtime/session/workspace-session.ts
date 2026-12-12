@@ -10,11 +10,6 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { combineUsage } from "./usage-totals.ts";
-import {
-	findLatestResponse, getBranchSelection,
-	getVirtualModelState, isVirtualModel, VIRTUAL_MODEL_STATE_ENTRY, type VirtualModelStateData,
-} from "../../model-services/virtual-models.ts";
-import { convertToLlm } from "../../session/convert.ts";
 import type { SessionManager } from "../../session/manager.ts";
 import type { CustomMessage } from "../../session/messages.ts";
 import type { SessionEntry } from "../../session/types.ts";
@@ -27,10 +22,11 @@ import { persistMessage, projectRequest, runSessionTurn } from "../session-turn.
 import { readCurrentSystemPrompt } from "../../system-prompt/current.ts";
 import { SessionShell } from "./bash.ts";
 import { SessionBindings } from "./bindings.ts";
-import { selectSessionModel } from "../../model-services/selection.ts";
+import { resolveModelScope } from "../../model-services/scope.ts";
+import { defaultThinkingLevel, selectSessionModel } from "../../model-services/selection.ts";
 import type { SessionModelConfig } from "../../model-services/session-config.ts";
-import { modelOptions } from "../../model-services/schema.ts";
 import type { WorkspaceSettings } from "../settings.ts";
+import { selectSkills } from "../../skill-context/loader.ts";
 import { SessionInput } from "./input.ts";
 import { bindWorkspaceExecution } from "./workspace-tools.ts";
 import { SessionSelection } from "./selection.ts";
@@ -54,7 +50,6 @@ export class WorkspaceSession {
 	readonly agent: Agent;
 	readonly sessionManager: SessionManager;
 	readonly settingsManager: WorkspaceSettings;
-	scopedModels: Array<{ model: Model<Api>; thinkingLevel?: ThinkingLevel }>;
 
 	private readonly unsubscribeAgent: () => void;
 	private inputLifetime = new AbortController();
@@ -84,12 +79,11 @@ export class WorkspaceSession {
 	private runSystemPromptOptions: NormalizedBuildSystemPromptOptions | undefined;
 
 	constructor(config: SessionConfig, private workspace: PromptWorkspace) {
-		this.input = new SessionInput(this, config.projectSkills);
+		this.input = new SessionInput(this);
 		this.agent = config.agent;
 		this.loadout = new SessionTools(this);
 		this.sessionManager = config.sessionManager;
 		this.settingsManager = config.settingsManager;
-		this.scopedModels = config.scopedModels;
 		this.resources = config.resources;
 		this.reloadResources = config.reloadResources;
 
@@ -98,6 +92,7 @@ export class WorkspaceSession {
 		this.modelConfig = config.modelConfig;
 		this.cacheWarmer = config.cacheWarmer;
 		this.mcp = new WorkspaceMcpRuntime(this, config.workspaceMcp, config.mcp);
+		this.cacheWarmer.onStatusChanged = () => this.emit({ type: "cache_warming_changed" });
 		this.cacheWarmer.onWarmed = (entry) => this.emit({ type: "entry_appended", entry });
 		this.performance = config.performance;
 
@@ -132,23 +127,6 @@ export class WorkspaceSession {
 		if (!this.tools.assignedTools) await this.selection.initialize(previousTools);
 	}
 
-	private recordSelection(): void {
-		const branch = this.sessionManager.getBranch();
-		this.recordModelSelection(branch);
-		this.recordThinkingLevel(branch);
-	}
-
-	private recordModelSelection(branch: SessionEntry[]): void {
-		const model = this.model;
-		if (!model) return;
-		const getModel = (provider: string, modelId: string) => this.modelRuntime.getModel(provider, modelId);
-		const recorded = getBranchSelection(branch, getModel);
-		if (!recorded || (recorded.provider === model.provider && recorded.modelId === model.id)) return;
-		const recordedModel = getModel(recorded.provider, recorded.modelId);
-		if (!isVirtualModel(model) && !(recordedModel && isVirtualModel(recordedModel))) return;
-		this.sessionManager.appendModelChange(model.provider, model.id);
-	}
-
 	private recordThinkingLevel(branch: SessionEntry[]): void {
 		const recorded = branch.findLast((entry) => entry.type === "thinking_level_change");
 		if (!recorded) return;
@@ -162,37 +140,11 @@ export class WorkspaceSession {
 	}
 
 	private installAgentRequestProjection(): void {
-		this.agent.prepareRequest = async (request, signal) => {
-			const failed = this.recovery.failedResponse;
-			this.recovery.failedResponse = undefined;
-			let context = projectRequest(this.sessionManager, request.context, this.agent);
-			const { model, thinkingLevel } = this.agent.state;
-			if (!isVirtualModel(model)) return { context, model, thinkingLevel };
-
-			const lastResponse = context.messages.findLastIndex((message) => message.role === "assistant");
-			const userTurn = context.messages.slice(lastResponse + 1).some((message) => message.role === "user");
-			const state = getVirtualModelState(this.sessionManager.getBranch(), model.provider, model.id);
-			const route = await this.modelRuntime.resolveModel(model, convertToLlm(context.messages), {
-				reason: failed ? "retry" : userTurn ? "user" : "continuation",
-				thinkingLevel,
-				...(signal && { signal }),
-				...(failed && { failed }),
-				state,
-			});
-			if (route.state !== undefined && route.state !== state) {
-				const data: VirtualModelStateData = { provider: model.provider, modelId: model.id, state: route.state };
-				const entry = this.sessionManager.getEntry(
-					this.sessionManager.appendCustomEntry(VIRTUAL_MODEL_STATE_ENTRY, data),
-				);
-				if (entry) this.emit({ type: "entry_appended", entry });
-			}
-
-			if (this.recovery.exceedsCompactionThreshold(route.model, this.sessionManager.buildSessionProjection())) {
-				await this.recovery.runAutoCompaction("threshold", false);
-				context = projectRequest(this.sessionManager, request.context, this.agent);
-			}
-			return { context, model: route.model, thinkingLevel: route.thinkingLevel };
-		};
+		this.agent.prepareRequest = request => ({
+			context: projectRequest(this.sessionManager, request.context, this.agent),
+			model: this.agent.state.model,
+			thinkingLevel: this.agent.state.thinkingLevel,
+		});
 	}
 
 	private installAgentNextTurnRefresh(): void {
@@ -323,6 +275,7 @@ export class WorkspaceSession {
 		this.inputLifetime.abort();
 		this.unsubscribeAgent();
 		this.eventListeners.clear();
+		delete this.cacheWarmer.onStatusChanged;
 		delete this.cacheWarmer.onWarmed;
 		this.cacheWarmer.cancel();
 		cleanupSessionResources(this.sessionId);
@@ -348,13 +301,6 @@ export class WorkspaceSession {
 
 	get thinkingLevel(): ThinkingLevel {
 		return this.agent.state.thinkingLevel;
-	}
-
-	get routedModel(): { model: Model<Api>; thinkingLevel?: ThinkingLevel } | undefined {
-		if (!this.model || !isVirtualModel(this.model)) return undefined;
-		const latest = findLatestResponse(this.agent.state.messages);
-		const model = latest && this.modelRuntime.getPhysicalModel(latest.provider, latest.model);
-		return model && { model, ...(latest?.thinkingLevel && { thinkingLevel: latest.thinkingLevel }) };
 	}
 
 	get isStreaming(): boolean {
@@ -404,8 +350,8 @@ export class WorkspaceSession {
 		return this.sessionManager.getSessionName();
 	}
 
-	setScopedModels(scopedModels: Array<{ model: Model<Api>; thinkingLevel?: ThinkingLevel }>): void {
-		this.scopedModels = scopedModels;
+	get skills() {
+		return selectSkills([...this.resources.skills.values()], this.settingsManager, this.toolBindings.workspace.project);
 	}
 
 	get promptTemplates() {
@@ -450,14 +396,12 @@ export class WorkspaceSession {
 		this.bash.flushPendingBashMessages();
 		this.flushPendingCustomMessages();
 
-		this.recovery.failedResponse = undefined;
-		this.recordSelection();
+		this.recordThinkingLevel(this.sessionManager.getBranch());
 
 		try {
 			if (!this.abortRequested) await runSessionTurn(this.agent, messages, () => this.abortRequested, () => this.recovery.handlePostAgentRun());
 		} finally {
 			if (this.abortRequested) this.recovery.finishCancelledRetry();
-			this.recovery.failedResponse = undefined;
 			this.runSystemPromptOptions = undefined;
 			this.requestPrompt = undefined;
 			this.bash.flushPendingBashMessages();
@@ -655,46 +599,22 @@ export class WorkspaceSession {
 		await this.loadout.settleNested();
 	}
 
-	async setModel(model: Model<Api>, options: { persist?: boolean } = {}): Promise<void> {
+	async setModel(model: Model<Api>): Promise<void> {
 		if (!(await this.modelRuntime.checkAuth(model.provider))) {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
 		const previousModel = this.model;
-		const thinkingLevel = this.settingsManager.getModelThinkingLevel(model.provider, model.id) ?? this.settingsManager.getDefaultThinkingLevel() ?? this.thinkingLevel;
 		this.agent.state.model = model;
 		this.sessionManager.appendModelChange(model.provider, model.id);
-		if (options.persist) {
-			this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);
-			this.addPersistedDefaultToNonEmptyScope(model);
-		}
-
-		this.setThinkingLevel(thinkingLevel);
-
 		if (!modelsAreEqual(previousModel, model)) {
-			const provider = this.modelConfig.provider(model.provider);
-			const preferred = provider && modelOptions(provider, model.id).defaultThinkingLevel;
-			if (preferred !== undefined) this.setThinkingLevel(preferred);
+			this.setThinkingLevel(defaultThinkingLevel(model, this.modelRuntime, this.settingsManager));
 			this.preferences.selectModel(model);
 			this.bindings.presence.onModelSelect(model);
 		}
 	}
 
-	private addPersistedDefaultToNonEmptyScope(model: Model<Api>): void {
-		if (this.scopedModels.length === 0) return;
-		if (this.scopedModels.some((scoped) => modelsAreEqual(scoped.model, model))) return;
-
-		this.scopedModels = [...this.scopedModels, { model }];
-
-		const enabledModels = this.settingsManager.getEnabledModels();
-		if (!enabledModels?.length) return;
-
-		const modelReference = `${model.provider}/${model.id}`;
-		if (enabledModels.some((pattern) => pattern.toLowerCase() === modelReference.toLowerCase())) return;
-		this.settingsManager.setEnabledModels([...enabledModels, modelReference]);
-	}
-
-	setThinkingLevel(level: ThinkingLevel, options: { persist?: boolean } = {}): void {
+	setThinkingLevel(level: ThinkingLevel): void {
 		const availableLevels = this.getAvailableThinkingLevels();
 		const effectiveLevel = availableLevels.includes(level) ? level : this.model ? clampThinkingLevel(this.model, level) : "off";
 
@@ -702,10 +622,6 @@ export class WorkspaceSession {
 		const isChanging = effectiveLevel !== previousLevel;
 
 		this.agent.state.thinkingLevel = effectiveLevel;
-
-		if (options.persist) {
-			this.settingsManager.setDefaultThinkingLevel(level);
-		}
 
 		if (isChanging) {
 			this.sessionManager.appendThinkingLevelChange(effectiveLevel);
@@ -769,7 +685,8 @@ export class WorkspaceSession {
 			this.agent.state.model = updated;
 			this.setThinkingLevel(this.thinkingLevel);
 		} else {
-			const { model, warning } = selectSessionModel(this.sessionManager, this.settingsManager, this.modelRuntime);
+			const favorites = resolveModelScope(this.settingsManager.getEnabledModels() ?? [], this.modelRuntime.getAvailableSnapshot());
+			const { model, warning } = selectSessionModel(this.sessionManager, this.settingsManager, this.modelRuntime, favorites.scopedModels[0]);
 			if (model) await this.setModel(model);
 			if (warning) this.bindings.notify(warning, "warning");
 		}

@@ -26,7 +26,7 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 	await add(path.join(root, "src/harness/workspace/mcp/UPSTREAM.md"), "licenses/mcp.md");
 	if (!worker) {
 		if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh");
-		for (const name of ["README.md", "CHANGELOG.md", "agent/models.example.jsonc", "agent/settings.example.jsonc"]) await add(path.join(root, name), name);
+		for (const name of ["README.md", "agent/models.example.jsonc", "agent/settings.example.jsonc"]) await add(path.join(root, name), name);
 		await add(path.join(root, "docs"), "docs");
 		await add(path.join(root, "assets/export-html"), "assets/export-html");
 	}

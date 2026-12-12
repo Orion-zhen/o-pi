@@ -1,6 +1,8 @@
 import { memo, useLayoutEffect, type CSSProperties } from "react";
 import { animate, motion, transform, useMotionValue, useTransform } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
+import { useSummaryLabel } from "../../sessions/use-summary-label.ts";
+import type { TranscriptSource } from "./transcript-items.ts";
 import { breathingSegments } from "./breathing-segments.ts";
 import { useReplyAnimation } from "./use-reply-animation.ts";
 import "./reply-breathing.css";
@@ -31,8 +33,8 @@ function shapeAt(progress: number): string {
 	return segment(progress - index);
 }
 
-export const ReplyBreathing = memo(function ReplyBreathing({ compacting }: { compacting: boolean }) {
-	const label = compacting ? "正在压缩上下文" : "正在处理";
+export const ReplyBreathing = memo(function ReplyBreathing({ compacting }: { compacting: TranscriptSource["compacting"] }) {
+	const label = useSummaryLabel(compacting) ?? "正在处理";
 	const { ref, playing } = useReplyAnimation<HTMLDivElement>(true);
 	const progress = useMotionValue(0);
 	const path = useTransform(progress, shapeAt);

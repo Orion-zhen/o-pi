@@ -23,7 +23,6 @@ export const querySchema = union([
 	object({ query: lit("sshConfig") }),
 	object({ query: lit("modelServices") }),
 	object({ query: lit("modelServiceCatalog"), provider: short }),
-	object({ query: lit("startupChangelog") }),
 	object({ query: lit("availableVersion") }),
 	object({ query: lit("image"), id: short }),
 	object({ query: lit("approvalDetails"), id: short }),
@@ -39,7 +38,7 @@ export const querySchema = union([
 	object({ query: lit("settingsFile") }),
 ]);
 export type GuiQuery = Static<typeof querySchema>;
-export type GlobalQuery = Extract<GuiQuery, { query: "guiConfig" | "moduleConfig" | "searchApiKeyAvailable" | "directories" | "startupChangelog" | "availableVersion" | "mcpConfig" | "sshConfig" | "modelServices" | "storage" | "searchSessions" | "continueSessionSearch" }>;
+export type GlobalQuery = Extract<GuiQuery, { query: "guiConfig" | "moduleConfig" | "searchApiKeyAvailable" | "directories" | "availableVersion" | "mcpConfig" | "sshConfig" | "modelServices" | "storage" | "searchSessions" | "continueSessionSearch" }>;
 export type WorkspaceQuery = Extract<GuiQuery, { query: "workspaceFiles" | "workspaceGit" | "previewFile" | "lspServers" }>;
 export type SessionQuery = Exclude<GuiQuery, GlobalQuery | WorkspaceQuery | { query: "files" | "approvalDetails" }>;
 export interface GuiQueryResults {
@@ -53,7 +52,6 @@ export interface GuiQueryResults {
 	moduleConfig: ModuleConfigDocument;
 	searchApiKeyAvailable: boolean;
 	guiConfig: GuiConfigDocument;
-	startupChangelog: GuiChangelog | null;
 	availableVersion: string | null;
 	image: string;
 	toolOutput: GuiToolResult;
@@ -69,11 +67,6 @@ export interface GuiQueryResults {
 	settingsFile: string;
 }
 export type Query<T extends GuiQuery = GuiQuery> = <Q extends T>(query: Q) => Promise<GuiQueryResults[Q["query"]]>;
-
-export interface GuiChangelog {
-	version: string;
-	markdown: string;
-}
 
 export interface GuiDirectories {
 	path: string;

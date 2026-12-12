@@ -23,6 +23,7 @@ const variants = {
 	steer: { label: "发送", icon: CornerUpRight },
 	"follow-up": { label: "发送", icon: ListEnd },
 	stop: { label: "停止", icon: FilledSquare },
+	"stop-summary": { label: "停止总结", icon: FilledSquare },
 	"stop-compaction": { label: "停止压缩", icon: FilledSquare },
 };
 

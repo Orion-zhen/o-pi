@@ -93,14 +93,15 @@ function substituteArgs(content: string, args: string[]): string {
 	);
 }
 
-export function loadTemplateFromFile(
-	filePath: string,
+export function loadTemplate(
 	sourceInfo: SourceInfo,
+	remote?: { fileName: string; content: string },
 ): { template: PromptTemplate | null; diagnostics: ResourceDiagnostic[] } {
+	const filePath = sourceInfo.path;
 	const diagnostics: ResourceDiagnostic[] = [];
 	let rawContent: string;
 	try {
-		rawContent = readFileSync(filePath, "utf-8");
+		rawContent = remote ? remote.content : readFileSync(filePath, "utf-8");
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "failed to read prompt template file";
 		diagnostics.push({ type: "warning", message, path: filePath });
@@ -117,7 +118,7 @@ export function loadTemplateFromFile(
 		return { template: null, diagnostics };
 	}
 
-	const name = basename(filePath).replace(/\.md$/, "");
+	const name = (remote ? remote.fileName : basename(filePath)).replace(/\.md$/, "");
 	let description = typeof frontmatter.description === "string" ? frontmatter.description : "";
 	if (!description) {
 		const firstLine = body.split("\n").find((line) => line.trim());

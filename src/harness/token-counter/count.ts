@@ -186,7 +186,6 @@ function setRemoteCache(key: string, value: TokenCount): void {
 
 function localTokenizerRequests(baseUrl: string, text: string, modelId: string | undefined): Array<{ kind: string; url: string; body: Record<string, unknown> }> {
 	return [
-		{ kind: "llama.cpp", url: `${baseUrl}/tokenize`, body: { content: text, add_special: false, parse_special: false } },
 		{ kind: "vLLM", url: `${baseUrl}/tokenize`, body: { model: modelId, prompt: text, add_special_tokens: false } },
 		{ kind: "OpenAI-compatible", url: `${baseUrl}/v1/tokenize`, body: { model: modelId, input: text, prompt: text, content: text } },
 	];

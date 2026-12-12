@@ -32,7 +32,7 @@ Web 和 Desktop 使用同一套 opi 会话运行时。独立依赖 `pi-agent-cor
 
 会话入口通过 `HarnessWorkspace`（`bindings/session.ts`）绑定工作区能力。工具只接收所需的文件、Shell 或项目资源接口。本地与远程会话通过 `bindWorkspaceExecution` 装配同一套工具和审批流程，通过 `workspacePrompt` 组装提示词。需要项目路径时使用 `site.cwd(ctx)` 和 `site.paths`。`ctx.cwd` 是会话目录，在远程会话中位于宿主，不能把它当作远端项目目录。
 
-本地实现直接调用文件系统和进程。`remote-workspaces/` 负责把整次操作交给 worker、检查连接和暂存命令模板与技能索引。宿主与工作区的资源划分见 [远程工作区](../remote-workspaces/README.md)。
+本地实现直接调用文件系统和进程。`remote-workspaces/` 负责把整次操作交给 worker、检查连接和读取项目模板与技能头部。宿主与工作区的资源划分见 [远程工作区](../remote-workspaces/README.md)。
 
 ## 命令行与协议
 

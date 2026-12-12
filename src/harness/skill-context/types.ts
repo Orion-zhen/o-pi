@@ -16,7 +16,7 @@ export interface SkillCandidate {
 }
 
 export interface ProjectSkillIndex {
-	select<T extends SkillCandidate>(skills: readonly T[], trusted: boolean): (T | IndexedSkill)[];
+	select(skills: IndexedSkill[], trusted: boolean): IndexedSkill[];
 }
 
 export interface IndexedSkill extends SkillCandidate {
