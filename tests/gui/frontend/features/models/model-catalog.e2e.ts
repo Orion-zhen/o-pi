@@ -1,3 +1,4 @@
+import { moduleField } from "../../../helpers/module-settings.ts";
 import { writeConfigs } from "../../../../helpers/configs.ts";
 import { modelSnapshot } from "../../../helpers/model-snapshot.ts";
 import { writeFile } from "node:fs/promises";
@@ -28,11 +29,12 @@ test.beforeEach(async ({ page, workspace: { agentDir } }) => {
 	});
 });
 
-test("搜索标题模型并用键盘选中", async ({ gui: { page } }) => {
+test("搜索标题模型并用键盘选中", async ({ gui: { page }, workspace: { agentDir } }) => {
+	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"model":null}');
 	if (test.info().project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "设置", exact: true }).click();
 	await selectSettingsCategory(page, "对话交互");
-	const model = page.getByRole("combobox", { name: "标题模型", exact: true });
+	const model = page.getByRole("combobox", { name: moduleField("autoTitle", "model").title, exact: true });
 	await model.click();
 	const search = page.getByRole("textbox", { name: "搜索模型" });
 	await search.fill("local/mini");

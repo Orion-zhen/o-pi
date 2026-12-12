@@ -23,7 +23,7 @@ describe("网页工具配置", () => {
 
 	it("重排搜索顺序并禁用一个提供方，其余配置不变", async () => {
 		const defaults = await loadWebToolsConfig();
-		const order = ["tavily", "exa_api", "brave_api", "exa_mcp"];
+		const order = defaults.websearch.primary_providers.toReversed();
 		await save({ websearch: { primary_providers: order, exa_api: { enabled: false } } });
 		const config = await loadWebToolsConfig();
 		expect(config.websearch.primary_providers).toEqual(order);
@@ -32,16 +32,18 @@ describe("网页工具配置", () => {
 	});
 
 	it("提供方可调整主辅角色，允许仅使用辅助组且限制独立覆盖", async () => {
+		const { websearch } = await loadWebToolsConfig();
+		const providers = [...websearch.primary_providers, ...websearch.auxiliary_providers];
 		await save({ websearch: {
-			primary_providers: [], auxiliary_providers: ["tinyfish", "brave_api", "exa_api", "tavily", "anysearch", "exa_mcp"],
+			primary_providers: [], auxiliary_providers: providers,
 			default_results: 12, tinyfish: { max_results: 3 },
 		} });
 		const config = await loadWebToolsConfig();
 		expect(config.websearch.primary_providers).toEqual([]);
-		expect(config.websearch.auxiliary_providers).toHaveLength(6);
+		expect(config.websearch.auxiliary_providers).toEqual(providers);
 		expect(config.websearch.default_results).toBe(12);
 		expect(config.websearch.tinyfish.max_results).toBe(3);
-		expect(config.websearch.brave_api.max_results).toBe(8);
+		expect(config.websearch.brave_api.max_results).toBe(websearch.brave_api.max_results);
 	});
 
 	it("配置改坏后不沿用旧超时，修复后使用新值", async () => {
@@ -53,11 +55,13 @@ describe("网页工具配置", () => {
 		expect((await loadWebToolsConfig()).webfetch.timeout_seconds).toBe(6);
 	});
 
-	it.each([
-		{ auxiliary_providers: ["tinyfish"] },
-		{ auxiliary_providers: ["tinyfish", "brave_api"] },
-	])("搜索分组不能遗漏或重复分配提供方: %j", async (websearch) => {
-		await save({ websearch });
+	it.each(["遗漏", "重复"])("搜索分组不能%s分配提供方", async (kind) => {
+		const { websearch } = await loadWebToolsConfig();
+		const providers = [...websearch.primary_providers, ...websearch.auxiliary_providers];
+		await save({ websearch: {
+			primary_providers: providers.slice(1),
+			auxiliary_providers: kind === "遗漏" ? [] : providers.slice(1, 2),
+		} });
 		await expect(loadWebToolsConfig()).rejects.toThrow("every provider exactly once");
 	});
 
@@ -67,7 +71,7 @@ describe("网页工具配置", () => {
 		{ enabled: true, http_proxy: "http://127.0.0.1:0" },
 		{ enabled: true, socks5_proxy: "socks5://127.0.0.1:65536" },
 	])("拒绝不能使用的代理 %j", async (proxy) => {
-		await save({ network: { proxy } });
+		await save({ network: { proxy: { http_proxy: "", https_proxy: "", socks5_proxy: "", ...proxy } } });
 		await expect(loadWebToolsConfig()).rejects.toThrow();
 	});
 

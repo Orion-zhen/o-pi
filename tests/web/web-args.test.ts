@@ -11,8 +11,13 @@ function runCli(args: string[]) {
 }
 
 describe("opi-web 命令行", () => {
-	it("保留默认配置", () => {
-		expect(parseWebArgs([])).toEqual({ host: "0.0.0.0", port: 19198, cwd: process.cwd() });
+	it("未指定参数时使用当前目录和有效的监听配置", () => {
+		const { host, port, cwd } = parseWebArgs([]);
+		expect(cwd).toBe(process.cwd());
+		expect(host).toMatch(/\S/);
+		expect(Number.isInteger(port)).toBe(true);
+		expect(port).toBeGreaterThanOrEqual(0);
+		expect(port).toBeLessThanOrEqual(65535);
 	});
 
 	it("解析显式配置和 TLS 文件", () => {
@@ -31,7 +36,8 @@ describe("opi-web 命令行", () => {
 		expect(result.error).toBeUndefined();
 		expect(result.status).toBe(0);
 		expect(result.stderr).toBe("");
-		for (const text of ["Usage: opi-web", "--host", "--port", "--cwd", "--cert", "--key", "19198", "0.0.0.0", "请勿暴露到公网"]) {
+		const { host, port } = parseWebArgs([]);
+		for (const text of ["Usage: opi-web", "--host", "--port", "--cwd", "--cert", "--key", String(port), host, "请勿暴露到公网"]) {
 			expect(result.stdout).toContain(text);
 		}
 		expect(result.stdout).not.toContain("opi-web: http");

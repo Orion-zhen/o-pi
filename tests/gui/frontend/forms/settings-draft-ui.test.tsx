@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import type { AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
+import type { ModelPreferences, Notices } from "../../../../src/harness/session/settings/types.ts";
 import approvalDefaults from "../../../harness/tools/approval/policy-fixture.json" with { type: "json" };
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
 import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
@@ -30,7 +32,11 @@ vi.mock("../../../../src/gui/frontend/forms/source-editor.tsx", () => ({
 }));
 
 const render = useReactFixture();
-const autoTitleDefaults = readFileSync(new URL("../../../../agent/defaults/auto-title.jsonc", import.meta.url), "utf8");
+const autoTitle = readDefaultJsoncConfigSync<AutoTitleConfig>(CONFIG_DEFINITIONS.autoTitle);
+const autoTitleDefaults = JSON.stringify(autoTitle);
+const autoFields = autoTitleSchema.properties;
+const autoToggle = autoFields.enabled.title;
+const reviewFields = approvalGateSchema.properties.ai_review.properties;
 let Preferences: typeof GuiSettings;
 beforeEach(async () => {
 	vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
@@ -66,55 +72,58 @@ it("模块开关改回初始值后无需保存，默认值隐藏重置", async (
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	expectDirty(false);
-	expect(button("重置自动生成标题")).toBeNull();
-	await click(button("自动生成标题"));
+	expect(button(`重置${autoToggle}`)).toBeNull();
+	await click(button(autoToggle));
 	expectDirty(true);
-	expect(button("重置自动生成标题")).not.toBeNull();
-	await click(button("自动生成标题"));
+	expect(button(`重置${autoToggle}`)).not.toBeNull();
+	await click(button(autoToggle));
 	expectDirty(false);
 	expect(send).not.toHaveBeenCalled();
 	await click(named("auto-title.jsonc"));
 	expect(document.querySelector<HTMLTextAreaElement>("textarea")?.defaultValue).toBe(content);
 });
 
-it("正文消息上限默认五条，自动命名关闭时仍可配置并保存", async () => {
-	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content: "{}",
+it("正文消息上限显示随包默认值，自动命名关闭时仍可配置并保存", async () => {
+	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content: '{"enabled":false}',
 		defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	const limit = () => document.querySelector<HTMLInputElement>('input[aria-label="正文消息上限"]');
-	expect(limit()?.value).toBe("5");
+	const limit = () => document.querySelector<HTMLInputElement>(`input[aria-label="${autoFields.max_messages.title}"]`);
+	expect(limit()?.value).toBe(String(autoTitle.max_messages));
 	expect(limit()?.getAttribute("type")).toBe("number");
-	expect(limit()?.getAttribute("min")).toBe("1");
+	expect(limit()?.getAttribute("min")).toBe(String(autoFields.max_messages.minimum));
 	expect(limit()?.getAttribute("step")).toBe("1");
 	expect(limit()?.disabled).toBe(false);
-	expect(button("标题模型")?.disabled).toBe(false);
+	expect(button(autoFields.model.title)?.disabled).toBe(false);
 	await click(named("auto-title.jsonc"));
 	const source = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="autoTitle 全局 JSONC"]');
 	if (!source) throw new Error("缺少配置源码编辑器");
-	await act(async () => { source.value = '{"max_messages":3}'; source.dispatchEvent(new window.Event("input", { bubbles: true })); });
+	const max_messages = autoTitle.max_messages === 3 ? 4 : 3;
+	await act(async () => { source.value = JSON.stringify({ enabled: false, max_messages }); source.dispatchEvent(new window.Event("input", { bubbles: true })); });
 	await click(named("表单"));
-	expect(limit()?.value).toBe("3");
+	expect(limit()?.value).toBe(String(max_messages));
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存模块配置");
-	expect(parse(action.content)).toEqual({ max_messages: 3 });
+	expect(parse(action.content)).toEqual({ enabled: false, max_messages });
 });
 
-it("可关闭默认启用的 Pi SDK 更新检查并开启用量提示，保存时保留自定义费用阈值", async () => {
-	const defaults = readFileSync(new URL("../../../../agent/defaults/notices.jsonc", import.meta.url), "utf8");
+it("切换 Pi SDK 更新检查和用量提示，保存时保留自定义费用阈值", async () => {
+	const defaults = readDefaultJsoncConfigSync<Notices>(CONFIG_DEFINITIONS.notices);
 	const content = '{"thresholds":{"cache_miss_cost_usd":0.025}}';
-	const query = vi.fn().mockResolvedValue({ path: "notices.jsonc", content, defaults, schema: noticesSchema });
+	const query = vi.fn().mockResolvedValue({ path: "notices.jsonc", content, defaults: JSON.stringify(defaults), schema: noticesSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="notices" title="消息通知" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	expect(button("启动时检查 Pi SDK 更新")?.getAttribute("aria-checked")).toBe("true");
-	await click(button("启动时检查 Pi SDK 更新"));
-	for (const label of ["缓存未命中提示", "缓存保温费用提示", "压缩与分支摘要费用提示"]) {
-		expect(button(label)?.getAttribute("aria-checked")).toBe("false");
-		await click(button(label));
+	const changes: Partial<Notices> = {};
+	for (const key of ["pi_sdk_update", "cache_misses", "cache_warming", "compaction_costs"] as const) {
+		const toggle = button(noticesSchema.properties[key].title);
+		expect(toggle?.getAttribute("aria-checked")).toBe(String(defaults[key]));
+		await click(toggle);
+		changes[key] = !defaults[key];
 	}
 	await click(named("提示阈值"));
-	const cost = document.querySelector<HTMLInputElement>('input[aria-label="额外费用提示阈值"]');
+	const label = noticesSchema.properties.thresholds.properties.cache_miss_cost_usd.title;
+	const cost = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
 	expect(cost?.getAttribute("aria-description")).toBe("$");
 	expect(cost?.nextElementSibling?.textContent).toBe("$");
 	expect(cost?.value).toBe("0.025");
@@ -122,37 +131,44 @@ it("可关闭默认启用的 Pi SDK 更新检查并开启用量提示，保存�
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存用量提示");
-	expect(parse(action.content)).toEqual({ pi_sdk_update: false, cache_misses: true, cache_warming: true, compaction_costs: true, thresholds: { cache_miss_cost_usd: 0.025 } });
+	expect(parse(action.content)).toEqual({ ...changes, thresholds: { cache_miss_cost_usd: 0.025 } });
 });
 
-it("模型偏好表单不展示新会话选项，关闭重试时保留聊天界面保存的模型配置", async () => {
-	const defaults = readFileSync(new URL("../../../../agent/defaults/model.jsonc", import.meta.url), "utf8");
+it("模型偏好表单不展示新会话选项，切换重试时保留聊天界面保存的模型配置", async () => {
+	const defaults = readDefaultJsoncConfigSync<ModelPreferences>(CONFIG_DEFINITIONS.model);
 	const preferences = { default_provider: "local", default_model: "mini", default_thinking_level: "high", enabled_models: ["local/mini"] };
-	const query = vi.fn().mockResolvedValue({ path: "model.jsonc", content: JSON.stringify(preferences), defaults, schema: modelSchema });
+	const query = vi.fn().mockResolvedValue({ path: "model.jsonc", content: JSON.stringify(preferences), defaults: JSON.stringify(defaults), schema: modelSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="model" title="模型偏好" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	expect(document.body.textContent).not.toMatch(/新建会话|默认模型|默认思考等级|常用模型/);
-	await click(button("自动重试"));
+	const fields = modelSchema.properties;
+	for (const label of ["新建会话", fields.default_model.title, fields.default_thinking_level.title, fields.enabled_models.title])
+		expect(document.body.textContent).not.toContain(label);
+	await click(button(fields.retry.properties.enabled.title));
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存模型配置");
-	expect(parse(action.content)).toEqual({ ...preferences, retry: { enabled: false } });
+	expect(parse(action.content)).toEqual({ ...preferences, retry: { enabled: !defaults.retry.enabled } });
 });
 
 it("子代理的默认思考等级可独立重置，不改动默认模型", async () => {
-	const defaults = readFileSync(new URL("../../../../agent/defaults/subagent.jsonc", import.meta.url), "utf8");
-	const query = vi.fn().mockResolvedValue({ path: "subagent.jsonc", content: '{"default_model":"local/worker","default_thinking_level":"high"}', defaults, schema: subagentSchema });
+	const defaults = readDefaultJsoncConfigSync<{ default_model: string | null; default_thinking_level: string | null }>(CONFIG_DEFINITIONS.subagent);
+	const model = subagentSchema.properties.default_model.title;
+	const thinking = subagentSchema.properties.default_thinking_level.title;
+	const default_model = defaults.default_model === "local/worker" ? "local/other" : "local/worker";
+	const default_thinking_level = defaults.default_thinking_level === "high" ? "low" : "high";
+	const content = JSON.stringify({ default_model, default_thinking_level });
+	const query = vi.fn().mockResolvedValue({ path: "subagent.jsonc", content, defaults: JSON.stringify(defaults), schema: subagentSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="subagent" title="子代理" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	expect(button("默认思考等级")?.textContent).toBe("high");
-	await click(button("重置默认思考等级"));
-	expect(button("默认思考等级")?.textContent).toBe("使用当前思考等级");
+	expect(button(thinking)?.textContent).toBe(default_thinking_level);
+	await click(button(`重置${thinking}`));
+	expect(button(thinking)?.textContent).toBe(defaults.default_thinking_level ?? "使用当前思考等级");
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存子代理配置");
-	expect(parse(action.content)).toEqual({ default_model: "local/worker" });
-	await click(button("重置默认模型"));
-	expect(button("默认模型")?.textContent).toBe("使用当前模型");
+	expect(parse(action.content)).toEqual({ default_model });
+	await click(button(`重置${model}`));
+	expect(button(model)?.textContent).toBe(defaults.default_model ?? "使用当前模型");
 });
 
 it("审批思考等级按审批模型显示，重置为当前模型时不改写等级配置", async () => {
@@ -162,11 +178,11 @@ it("审批思考等级按审批模型显示，重置为当前模型时不改写�
 	const review: GuiModel = { provider: "local", id: "review", name: "Review", contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
 	const current: GuiModel = { ...review, id: "session", name: "Session", thinking: { levels: ["off"], resolved: { xhigh: "off" } } };
 	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[current, review]} currentModel={current} /></View>);
-	expect(button("思考等级")?.textContent).toBe("xhigh");
+	expect(button(reviewFields.thinking_level.title)?.textContent).toBe("xhigh");
 	expectDirty(false);
-	await click(button("重置审批模型"));
-	expect(button("审批模型")?.textContent).toContain("使用当前模型");
-	expect(button("思考等级")?.textContent).toBe("off");
+	await click(button(`重置${reviewFields.model.title}`));
+	expect(button(reviewFields.model.title)?.textContent).toContain("使用当前模型");
+	expect(button(reviewFields.thinking_level.title)?.textContent).toBe("off");
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存审批配置");
@@ -174,18 +190,17 @@ it("审批思考等级按审批模型显示，重置为当前模型时不改写�
 });
 
 it("AI 审批可分别重置采纳延迟和两项历史上限，保存不改动其他配置", async () => {
-	const content = '{"ai_review":{"auto_apply_seconds":5,"max_turns":1,"max_tool_calls":0,"thinking_level":"high"}}';
+	const limits = { auto_apply_seconds: 5, max_turns: 1, max_tool_calls: 0 };
+	const content = JSON.stringify({ ai_review: { ...limits, thinking_level: "high" } });
 	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: JSON.stringify(approvalDefaults), schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	for (const [label, saved, fallback] of [
-		["自动采纳延迟（0 不自动采纳）", "5", approvalDefaults.ai_review.auto_apply_seconds],
-		["对话轮数上限", "1", approvalDefaults.ai_review.max_turns], ["历史工具调用数上限", "0", approvalDefaults.ai_review.max_tool_calls],
-	] as const) {
+	for (const key of ["auto_apply_seconds", "max_turns", "max_tool_calls"] as const) {
+		const label = reviewFields[key].title;
 		const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
-		expect(input?.value).toBe(saved);
+		expect(input?.value).toBe(String(limits[key]));
 		await click(button(`重置${label}`));
-		expect(input?.value).toBe(String(fallback));
+		expect(input?.value).toBe(String(approvalDefaults.ai_review[key]));
 	}
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
@@ -206,36 +221,36 @@ it("非法字段类型停留在源码，修复后恢复原有数字控件", asyn
 	expect(document.querySelector('[role="alert"]')?.textContent).toContain("max_messages");
 	await act(async () => { source.value = '{"max_messages":3}'; source.dispatchEvent(new window.Event("input", { bubbles: true })); });
 	await click(named("表单"));
-	expect(document.querySelector<HTMLInputElement>('input[aria-label="正文消息上限"]')?.value).toBe("3");
+	expect(document.querySelector<HTMLInputElement>(`input[aria-label="${autoFields.max_messages.title}"]`)?.value).toBe("3");
 	await click(named("保存"));
 	expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: "saveModuleConfig", content: '{"max_messages":3}' }));
 });
 
 it("模块保存失败保留草稿，放弃恢复原值，保存成功采用新基准", async () => {
-	const content = '{"enabled":true}';
+	const content = JSON.stringify({ enabled: !autoTitle.enabled });
 	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content,
 		defaults: autoTitleDefaults, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	await click(button("重置自动生成标题"));
+	await click(button(`重置${autoToggle}`));
 	expectDirty(true);
-	expect(button("重置自动生成标题")).toBeNull();
+	expect(button(`重置${autoToggle}`)).toBeNull();
 	await click(named("保存"));
 	expectDirty(true);
-	expect(button("自动生成标题")?.getAttribute("aria-checked")).toBe("false");
+	expect(button(autoToggle)?.getAttribute("aria-checked")).toBe(String(autoTitle.enabled));
 	await click(named("放弃"));
 	expectDirty(false);
-	expect(button("自动生成标题")?.getAttribute("aria-checked")).toBe("true");
-	await click(button("重置自动生成标题"));
+	expect(button(autoToggle)?.getAttribute("aria-checked")).toBe(String(!autoTitle.enabled));
+	await click(button(`重置${autoToggle}`));
 	await click(named("保存"));
 	const action = send.mock.calls[1]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存模块配置");
 	expect(action.original).toBe(content);
 	expect(parse(action.content)).toEqual({});
 	expectDirty(false);
-	await click(button("自动生成标题"));
+	await click(button(autoToggle));
 	expectDirty(true);
-	await click(button("自动生成标题"));
+	await click(button(autoToggle));
 	expectDirty(false);
 });
 
@@ -264,10 +279,10 @@ it("批量保存中不能放弃，单项失败不阻止后续文件，重试只�
 		<ModuleSettings id="autoTitle" title="自动标题" query={modules as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} />
 		<McpSettings query={mcp as Query<GlobalQuery>} send={send} disabled={false} />
 	</View>);
-	await click(button("自动生成标题")); await click(button("one"));
+	await click(button(autoToggle)); await click(button("one"));
 	await act(async () => { named("保存")?.click(); named("放弃")?.click(); });
 	expect(send).toHaveBeenCalledTimes(1);
-	expect(button("自动生成标题")?.getAttribute("aria-checked")).toBe("false");
+	expect(button(autoToggle)?.getAttribute("aria-checked")).toBe("false");
 	await act(async () => failure.reject(new Error("配置已被其他进程修改")));
 	expect(send.mock.calls.map(([action]) => action.action)).toEqual(["saveModuleConfig", "saveMcpConfig"]);
 	expect(document.body.textContent).toContain("未保存：自动标题：配置已被其他进程修改");
@@ -337,12 +352,12 @@ it("GUI 加载完成后可编辑，加载期间保留其它配置草稿", async 
 	await render(view(undefined));
 	expect(document.querySelector('[role="status"]')?.textContent).toBe("读取中…");
 	expect(button("执行任务时防止空闲睡眠")).toBeNull();
-	await click(button("自动生成标题"));
-	const moduleToggle = button("自动生成标题");
+	await click(button(autoToggle));
+	const moduleToggle = button(autoToggle);
 	await render(view(base));
-	expect(button("自动生成标题")).toBe(moduleToggle);
+	expect(button(autoToggle)).toBe(moduleToggle);
 	expectDirty(true);
-	await click(button("自动生成标题"));
+	await click(button(autoToggle));
 	expectDirty(false);
 	await click(button("执行任务时防止空闲睡眠"));
 	expectDirty(true);
@@ -429,7 +444,8 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	</GuiSettingsProvider></View>);
 	await click(button("磨砂材质"));
 	await click(button("执行任务时防止空闲睡眠"));
-	await click(named("Enter"));
+	const shortcut = defaults.send_shortcut === "enter" ? "mod-enter" : "enter";
+	await click(named(shortcut === "enter" ? "Enter" : "Ctrl+Enter"));
 	await click(button("Web 访问"));
 	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation,desktop");
 	await click(button("Web 访问"));
@@ -441,7 +457,7 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	expect(query).toHaveBeenCalledTimes(1);
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveGuiConfig") throw new Error("缺少 GUI 保存操作");
-	expect(parse(action.content)).toEqual({ materials: { enabled: !defaults.materials.enabled }, send_shortcut: "enter" });
+	expect(parse(action.content)).toEqual({ materials: { enabled: !defaults.materials.enabled }, send_shortcut: shortcut });
 	expectDirty(false);
 });
 

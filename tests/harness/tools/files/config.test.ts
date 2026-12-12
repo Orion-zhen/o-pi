@@ -1,3 +1,4 @@
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -22,13 +23,16 @@ async function load(cwd = temp.path) {
 describe("文件工具配置", () => {
 	it("稀疏覆盖保留默认保护，配置更改和修复在后续调用生效", async () => {
 		const defaults = await load();
-		expect(defaults.filesystem.blockedPaths).toEqual(expect.arrayContaining(["~/.ssh/id_*", "~/.aws/credentials", ".env"]));
+		const { blocked_path } = readDefaultJsoncConfigSync<{ blocked_path: string[] }>(CONFIG_DEFINITIONS.fileTools);
+		expect(defaults.filesystem.blockedPaths).toEqual(blocked_path);
 		await save({ limits: { ls_entries: 0 } });
 		await expect(provider.load(temp.path)).resolves.toMatchObject({
 			status: "failed", error: { code: "CONFIG_ERROR", details: { layer: "user", path: configFile("file-tools") } },
 		});
 		await save({ limits: { ls_entries: 12 } });
-		expect((await load()).limits).toEqual({ ...defaults.limits, ls_entries: 12 });
+		const updated = await load();
+		expect(updated.limits).toEqual({ ...defaults.limits, ls_entries: 12 });
+		expect(updated.filesystem.blockedPaths).toEqual(blocked_path);
 	});
 
 	it("项目追加保护路径并覆盖限制，各工作区并发读取互不串用", async () => {

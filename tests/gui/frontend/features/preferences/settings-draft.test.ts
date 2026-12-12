@@ -10,10 +10,11 @@ function initial(): ReadyGuiConfig {
 
 it("表单修改只更新草稿，嵌套字段保留默认值", () => {
 	const base = initial();
-	const draft = editPreference(base, ["font_sizes", "chat"], 20);
+	const chat = base.defaults.font_sizes.chat === 20 ? 21 : 20;
+	const draft = editPreference(base, ["font_sizes", "chat"], chat);
 	expect(base.content).toBe("");
-	expect(draft.value.font_sizes).toEqual({ ...base.defaults.font_sizes, chat: 20 });
-	expect(parse(draft.content)).toEqual({ font_sizes: { chat: 20 } });
+	expect(draft.value.font_sizes).toEqual({ ...base.defaults.font_sizes, chat });
+	expect(parse(draft.content)).toEqual({ font_sizes: { chat } });
 	expect(sectionChanged(base.value, draft.value, "appearance")).toBe(true);
 	expect(sectionChanged(base.value, draft.value, "conversation")).toBe(false);
 	const restored = editPreference(draft, ["font_sizes", "chat"], undefined);
@@ -50,24 +51,26 @@ it("深浅色不透明度独立修改和重置，不相互覆盖", () => {
 
 it("一次保存多个已编辑分区，保留未编辑分区的外部修改", () => {
 	const base = initial();
-	const draft = editPreference(editPreference(base, ["theme"], "dark"), ["send_shortcut"], "enter");
+	const theme = base.defaults.theme === "dark" ? "light" : "dark";
+	const send_shortcut = base.defaults.send_shortcut === "enter" ? "mod-enter" : "enter";
+	const draft = editPreference(editPreference(base, ["theme"], theme), ["send_shortcut"], send_shortcut);
 	const external = editPreference(base, ["desktop_web", "port"], 9000);
 	const saved = preferenceSave(base, draft, external);
 	expect(saved.original).toBe(external.content);
-	expect(parse(saved.content)).toEqual({ theme: "dark", send_shortcut: "enter", desktop_web: { port: 9000 } });
+	expect(parse(saved.content)).toEqual({ theme, send_shortcut, desktop_web: { port: 9000 } });
 });
 
 it("编辑期间外部文件损坏，保存保留原始版本供冲突检查", () => {
 	const base = initial();
-	const draft = editPreference(base, ["theme"], "dark");
+	const draft = editPreference(base, ["theme"], base.defaults.theme === "dark" ? "light" : "dark");
 	const external = readPreferenceSource(base, '{"theme":');
 	expect(preferenceSave(base, draft, external)).toEqual({ original: base.content, content: draft.content });
 });
 
 it("同页外部修改保留原始版本用于保存冲突检查", () => {
 	const base = initial();
-	const draft = editPreference(base, ["theme"], "dark");
-	const external = editPreference(base, ["theme"], "light");
+	const draft = editPreference(base, ["theme"], base.defaults.theme === "dark" ? "light" : "dark");
+	const external = editPreference(base, ["theme"], base.defaults.theme === "system" ? "light" : "system");
 	expect(preferenceSave(base, draft, external).original).toBe(base.content);
 });
 

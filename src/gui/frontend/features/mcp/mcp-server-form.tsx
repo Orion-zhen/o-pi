@@ -1,3 +1,4 @@
+import { DEFAULT_MCP_TIMEOUT_SECONDS } from "../../../../harness/tools/mcp/types.ts";
 import { useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
@@ -87,7 +88,7 @@ export function McpServerForm({ server, issues, disabled, change }: {
 				<McpField inline label="协议版本" field="protocol" issues={issues}>
 					<McpChoice disabled={disabled} label="协议版本" value={mcpText(config.protocol ?? "auto")} options={mcpProtocols} change={value => field("protocol", value === "auto" ? undefined : value)} />
 				</McpField>
-				<McpTextField label="请求超时" unit="秒" field="timeout" issues={issues} value={config.timeout} placeholder="60（默认）" numeric onChange={(value) => field("timeout", value === "" ? undefined : Number(value) || value)} />
+				<McpTextField label="请求超时" unit="秒" field="timeout" issues={issues} value={config.timeout} placeholder={`${DEFAULT_MCP_TIMEOUT_SECONDS}（默认）`} numeric onChange={(value) => field("timeout", value === "" ? undefined : Number(value) || value)} />
 				<McpField inline label="工具使用方式" field="exposure" issues={issues} hint="默认不直接声明工具，可通过脚本或搜索发现。始终提供会增加上下文占用。隐藏不会停止服务连接。">
 					<McpChoice disabled={disabled} label="工具使用方式" value={config.exposure === "codemode-deferred" ? "codemode" : mcpText(config.exposure ?? "codemode")} options={mcpExposures} change={(value) => field("exposure", value === "codemode" ? undefined : value)} />
 				</McpField>

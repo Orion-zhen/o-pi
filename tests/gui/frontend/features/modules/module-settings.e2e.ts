@@ -2,6 +2,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "jsonc-parser";
 import type { Page } from "@playwright/test";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../../src/harness/workspace/config/loader.ts";
+import type { ModuleConfigId } from "../../../../../src/gui/shared/config/modules.ts";
+import type { WebToolsConfig } from "../../../../../src/harness/tools/web/config-types.ts";
+import { moduleField } from "../../../helpers/module-settings.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { selectSetting, selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 
@@ -15,33 +19,41 @@ async function save(page: Page) {
 	await settings(page).getByRole("button", { name: "保存", exact: true }).click();
 	await expect(settings(page).locator(".settings-actions").getByRole("status")).toHaveAccessibleName("已保存");
 }
-async function expectOptions(page: Page, label: string, options: string[]) {
-	const control = settings(page).getByRole("radiogroup", { name: label, exact: true });
-	await expect(control.getByRole("radio")).toHaveCount(options.length);
-	for (const option of options) await expect(control.getByRole("radio", { name: option, exact: true })).toBeVisible();
+async function expectOptions(page: Page, id: ModuleConfigId, path: string) {
+	const field = moduleField(id, path);
+	if (!field.options?.length) throw new Error(`缺少单选项 ${id}.${path}`);
+	const control = settings(page).getByRole("radiogroup", { name: field.title, exact: true });
+	await expect(control.getByRole("radio")).toHaveCount(field.options.length);
+	for (const option of field.options) await expect(control.getByRole("radio", { name: field.label(option), exact: true })).toBeVisible();
+	return { ...field, options: field.options, control };
 }
 
-test("模块单选组采用 schema 选项，网页图片开启可保存、刷新和重置", async ({ gui: { page }, workspace: { agentDir } }) => {
+test("模块单选组采用 schema 选项，网页图片设置可保存、刷新和重置", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "configs", "web-tools.jsonc");
 	await writeFile(file, "{}\n");
 	await open(page, "网络访问");
-	await expectOptions(page, "网页图片", ["按需", "开启", "关闭"]);
-	await expect(settings(page).getByRole("switch", { name: "浏览器 Cookie" })).toBeVisible();
-	await selectSetting(page, "网页图片", "开启");
+	const media = await expectOptions(page, "webTools", "webfetch.media.mode");
+	const initial = readDefaultJsoncConfigSync<WebToolsConfig>(CONFIG_DEFINITIONS.webTools).webfetch.media.mode;
+	const mode = media.options.find(option => option !== initial);
+	if (!mode) throw new Error("网页图片缺少其他选项");
+	const radio = (value: string) => media.control.getByRole("radio", { name: media.label(value), exact: true });
+	await expect(radio(initial)).toBeChecked();
+	await expect(settings(page).getByRole("switch", { name: moduleField("webTools", "webfetch.cookies.enabled").title, exact: true })).toBeVisible();
+	await radio(mode).check();
 	await save(page);
-	expect(parse(await readFile(file, "utf8"))).toEqual({ webfetch: { media: { mode: "on" } } });
+	expect(parse(await readFile(file, "utf8"))).toEqual({ webfetch: { media: { mode } } });
 	await selectSettingsCategory(page, "权限审批");
-	for (const label of ["写入文件", "编辑文件", "读取网页", "执行 Shell"]) await expectOptions(page, label, ["允许", "询问", "拒绝"]);
+	for (const tool of ["write", "edit", "webfetch", "shell"]) await expectOptions(page, "approvalGate", `tools.${tool}.default_action`);
 	await selectSettingsCategory(page, "文件处理");
-	await expectOptions(page, "最低诊断级别", ["错误", "警告", "信息", "提示"]);
+	await expectOptions(page, "lsp", "diagnostics.min_severity");
 	await selectSettingsCategory(page, "工具调用");
-	await expectOptions(page, "Windows 默认终端", ["PowerShell", "Bash"]);
+	await expectOptions(page, "tools", "shell.windows");
 
 	await page.reload();
 	await open(page, "网络访问");
-	await expect(settings(page).getByRole("radiogroup", { name: "网页图片", exact: true }).getByRole("radio", { name: "开启", exact: true })).toBeChecked();
-	await settings(page).getByRole("button", { name: "重置网页图片", exact: true }).click();
-	await expect(settings(page).getByRole("radiogroup", { name: "网页图片", exact: true }).getByRole("radio", { name: "按需", exact: true })).toBeChecked();
+	await expect(radio(mode)).toBeChecked();
+	await settings(page).getByRole("button", { name: `重置${media.title}`, exact: true }).click();
+	await expect(radio(initial)).toBeChecked();
 	await save(page);
 	expect(parse(await readFile(file, "utf8"))).not.toHaveProperty("webfetch.media.mode");
 });
@@ -52,13 +64,15 @@ test("代码智能直接展示排除路径和请求超时，保存小数秒", as
 	await open(page, "文件处理");
 	const section = settings(page).getByRole("region", { name: "代码智能", exact: true });
 	await expect(section.getByText("高级选项")).toHaveCount(0);
-	await expect(section.getByText("排除路径", { exact: true })).toBeVisible();
-	const timeout = section.getByRole("spinbutton", { name: "请求超时" });
-	await expect(timeout).toHaveValue("5");
+	await expect(section.getByText(moduleField("lsp", "exclude_paths").title, { exact: true })).toBeVisible();
+	const timeout = section.getByRole("spinbutton", { name: moduleField("lsp", "request_timeout_seconds").title, exact: true });
+	const defaults = readDefaultJsoncConfigSync<{ request_timeout_seconds: number }>(CONFIG_DEFINITIONS.lsp);
+	await expect(timeout).toHaveValue(String(defaults.request_timeout_seconds));
 	await expect(timeout).toHaveAccessibleDescription("秒");
-	await timeout.fill("1.001");
+	const request_timeout_seconds = defaults.request_timeout_seconds === 1.001 ? 1.002 : 1.001;
+	await timeout.fill(String(request_timeout_seconds));
 	await save(page);
-	expect(parse(await readFile(file, "utf8"))).toEqual({ request_timeout_seconds: 1.001 });
+	expect(parse(await readFile(file, "utf8"))).toEqual({ request_timeout_seconds });
 });
 
 test("Discord 展示内容来自配置，JSON 草稿中的自定义名称不被丢弃", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -72,12 +86,14 @@ test("Discord 展示内容来自配置，JSON 草稿中的自定义名称不被�
 		profiles: { custom: { details: { idle: "Idle" }, state: "Custom", show_elapsed: false } },
 	}));
 	await section.getByRole("button", { name: "表单", exact: true }).click();
-	const profile = section.getByRole("combobox", { name: "展示内容", exact: true });
+	const field = moduleField("discordPresence", "profile");
+	const { profiles } = readDefaultJsoncConfigSync<{ profiles: Record<string, unknown> }>(CONFIG_DEFINITIONS.discordPresence);
+	const profile = section.getByRole("combobox", { name: field.title, exact: true });
 	await profile.click();
-	await expect(page.getByRole("option")).toHaveText(["精简", "标准", "详细", "custom"]);
+	await expect(page.getByRole("option")).toHaveText([...Object.keys(profiles).map(field.label), "custom"]);
 	await page.keyboard.press("Escape");
-	await selectSetting(page, "展示内容", "custom");
-	await section.getByRole("switch", { name: "显示 Discord 状态", exact: true }).uncheck();
+	await selectSetting(page, field.title, "custom");
+	await section.getByRole("switch", { name: moduleField("discordPresence", "enabled").title, exact: true }).uncheck();
 	await save(page);
 	expect(parse(await readFile(file, "utf8"))).toMatchObject({ enabled: false, profile: "custom", profiles: { custom: { state: "Custom" } } });
 	await page.reload();

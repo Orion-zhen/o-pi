@@ -68,7 +68,7 @@ async function start(manager = SessionManager.create(cwd, path.join(temp.path, "
 }
 
 async function config(value: Partial<AutoTitleConfig> = {}) {
-	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), JSON.stringify({ enabled: true, ...value }));
+	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), JSON.stringify({ enabled: true, model: null, thinking_level: "off", ...value }));
 }
 
 describe("共享会话 自动标题", () => {

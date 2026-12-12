@@ -38,13 +38,14 @@ describe("Discord presence 配置", () => {
 
 	it("空 details 替换全部订阅，图片配置仍递归合并", async () => {
 		const configPath = configFile("discord-presence");
+		const defaults = await loadDiscordPresenceConfig(temp.path);
 		await writeFile(configPath, JSON.stringify({
 			profiles: { standard: { details: {} } },
 			assets: { small: { activities: { reading: "custom-read" } } },
 		}));
 		const config = await loadDiscordPresenceConfig(temp.path);
 		expect(configuredProfile(config, "standard").details).toEqual({});
-		expect(config.assets.small.activities).toMatchObject({ reading: "custom-read", editing: "editing" });
+		expect(config.assets.small.activities).toEqual({ ...defaults.assets.small.activities, reading: "custom-read" });
 	});
 
 	it("支持选择用户定义的 profile", async () => {

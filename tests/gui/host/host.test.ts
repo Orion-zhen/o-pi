@@ -1,5 +1,7 @@
-import { writeConfigs } from "../../helpers/configs.ts";
 import "../../harness/tools/approval/fixture.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../src/harness/workspace/config/loader.ts";
+import type { ToolPreferences } from "../../../src/harness/session/settings/types.ts";
+import { writeConfigs } from "../../helpers/configs.ts";
 import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { ProjectTrustStore } from "../../../src/harness/workspace/trust/store.ts";
@@ -79,7 +81,7 @@ beforeEach(async () => {
 	await writeConfigs(agentDir, {
 		resources: { default_project_trust: "never" },
 		model: { default_provider: "gui-fixture", default_model: "test", default_thinking_level: "off", retry: { enabled: false } },
-		session: { compaction: { enabled: false } },
+		session: { compaction: { enabled: false }, images: { block_images: false } },
 		tools: {},
 	});
 	await writeFile(
@@ -104,7 +106,7 @@ beforeEach(async () => {
 		}),
 	);
 	await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
-	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
+	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false,"model":null}');
 	host = new GuiHost().createClient();
 	events = [];
 	host.subscribe((event) => events.push(event));
@@ -152,8 +154,9 @@ describe("GUI 会话宿主", () => {
 			expect.objectContaining({ id: "anthropic", apiKey: true, oauth: true }),
 		]));
 	});
-	const nonShellTools = ["edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
-	const defaultTools = [process.platform === "win32" ? "powershell" : "bash", ...nonShellTools];
+	const tools = readDefaultJsoncConfigSync<ToolPreferences>(CONFIG_DEFINITIONS.tools);
+	const shell = process.platform === "win32" ? tools.shell.windows : tools.shell.other;
+	const defaultTools = tools.default_tools.filter(name => name !== "tool_search").map(name => name === "$shell" ? shell : name);
 	it.each([
 		{ defaults: undefined, expected: defaultTools },
 		{ defaults: [], expected: [] },
@@ -300,7 +303,7 @@ describe("GUI 会话宿主", () => {
 	it("主任务结束后生成标题仍更新共享宿主快照与会话列表", async () => {
 		const reply = deferred<ModelResponse>();
 		titleReply = () => reply.promise;
-		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "auto-title.jsonc"), '{"enabled":true}');
+		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "auto-title.jsonc"), '{"enabled":true,"model":null}');
 		await dispatchCurrent(host, { action: "reload" });
 		await dispatchCurrent(host, prompt("检查 input.txt 并写入 output.txt"));
 		expect(readSnapshot(host).name).toBe("未命名会话");
@@ -313,7 +316,7 @@ describe("GUI 会话宿主", () => {
 
 	it("后台命名失败只通知一次，主会话仍可继续且不重复命名", async () => {
 		titleReply = () => ({ text: "" });
-		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "auto-title.jsonc"), '{"enabled":true}');
+		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "auto-title.jsonc"), '{"enabled":true,"model":null}');
 		await dispatchCurrent(host, { action: "reload" });
 		await dispatchCurrent(host, prompt("命名失败不应影响任务"));
 		await expect.poll(() => (events.findLast(event => event.type === "notices")?.value ?? []).filter((notice) => notice.text.startsWith("Auto-title:"))).toEqual([
@@ -330,7 +333,7 @@ describe("GUI 会话宿主", () => {
 	it("宿主退出取消尚未完成的后台命名，不等待命名超时", async () => {
 		const reply = deferred<ModelResponse>();
 		titleReply = () => reply.promise;
-		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "auto-title.jsonc"), '{"enabled":true}');
+		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "auto-title.jsonc"), '{"enabled":true,"model":null}');
 		await dispatchCurrent(host, { action: "reload" });
 		try {
 			await dispatchCurrent(host, prompt("执行后关闭宿主"));
@@ -493,6 +496,9 @@ describe("GUI 会话宿主", () => {
 
 	it("缓存未命中按重载后的阈值发送 Toast，分支摘要单独计费并重置缓存基线", async () => {
 		const feedback = () => events.filter(event => event.type === "feedback").map(event => event.message);
+		const original = '{"cache_misses":false}';
+		await host.dispatch({ action: "saveModuleConfig", id: "notices", original: "", content: original }, null);
+		await dispatchCurrent(host, { action: "reload" });
 		const usage = { prompt_tokens: 800, completion_tokens: 10, total_tokens: 810 };
 		const cached = { ...usage, prompt_tokens_details: { cached_tokens: 600 } };
 		firstTool = { text: "已缓存", usage: cached };
@@ -500,11 +506,11 @@ describe("GUI 会话宿主", () => {
 		const leaf = readSnapshot(host).leafId;
 		if (!leaf) throw new Error("缺少分支起点");
 		firstTool = { text: "重新计费", usage };
-		await dispatchCurrent(host, prompt("默认关闭"));
+		await dispatchCurrent(host, prompt("提示关闭"));
 		expect(feedback()).toEqual([]);
 		const content = JSON.stringify({ cache_misses: true, compaction_costs: true,
 			thresholds: { cache_miss_noise_tokens: 100, cache_miss_tokens: 800 } });
-		await host.dispatch({ action: "saveModuleConfig", id: "notices", original: "", content }, null);
+		await host.dispatch({ action: "saveModuleConfig", id: "notices", original, content }, null);
 		await dispatchCurrent(host, { action: "reload" });
 		await dispatchCurrent(host, prompt("再次未命中"));
 		expect(feedback()).toEqual(["缓存未命中，800 token 重新计费"]);
@@ -735,7 +741,9 @@ describe("GUI 会话宿主", () => {
 	it.each(["Allow once", "Deny", "abort", "timeout"])("子代理启动不询问，内部写入等待父会话审批：%s", async choice => {
 		const dir = path.join(temp.path, ".pi", "agent");
 		await mkdir(path.join(dir, "agents"), { recursive: true });
-		if (choice === "timeout") await writeFile(path.join(dir, "configs", "subagent.jsonc"), '{"timeout_seconds":3}');
+		await writeFile(path.join(dir, "configs", "subagent.jsonc"), JSON.stringify({
+			default_model: null, default_thinking_level: null, timeout_seconds: choice === "timeout" ? 3 : 60,
+		}));
 		await writeFile(path.join(dir, "agents", "worker.md"), "---\nname: worker\ndescription: 写入结果\ntools: read, write\n---\n执行任务。");
 		await writeFile(path.join(dir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
 		const output = path.join(cwd, "output.txt");

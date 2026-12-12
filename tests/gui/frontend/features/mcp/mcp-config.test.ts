@@ -1,3 +1,4 @@
+import { DEFAULT_MCP_TIMEOUT_SECONDS } from "../../../../../src/harness/tools/mcp/types.ts";
 import { describe, expect, it } from "vitest";
 import { mcpObject, parseMcpConfig, validateMcpConfig, validateMcpServer } from "../../../../../src/gui/shared/config/mcp-validation.ts";
 import { type McpServerDraft, changeMcpTransport, copyMcpServer, createMcpDraft, createMcpServer, importMcpServers, mcpDraftIssues, mcpId, mcpServerSummary, nextMcpName, mcpDraftValue } from "../../../../../src/gui/frontend/features/mcp/mcp-draft.ts";
@@ -72,9 +73,10 @@ it("请求超时改回默认值后保留原文，无需保存", () => {
 	const editor = mcpForm(savedMcpSource(content));
 	if (editor.mode !== "form") throw new Error("表单未加载");
 	const server = editable(editor.draft.servers[0]);
-	const changed = { ...editor, draft: { ...editor.draft, servers: [{ ...server, config: { ...server.config, timeout: 30 } }] } };
-	expect(JSON.parse(mcpEditorView(changed).content ?? "null").mcpServers.one.timeout).toBe(30);
-	const restored = { ...changed, draft: { ...changed.draft, servers: [{ ...server, config: { ...server.config, timeout: 60 } }] } };
+	const timeout = DEFAULT_MCP_TIMEOUT_SECONDS + 1;
+	const changed = { ...editor, draft: { ...editor.draft, servers: [{ ...server, config: { ...server.config, timeout } }] } };
+	expect(JSON.parse(mcpEditorView(changed).content ?? "null").mcpServers.one.timeout).toBe(timeout);
+	const restored = { ...changed, draft: { ...changed.draft, servers: [{ ...server, config: { ...server.config, timeout: DEFAULT_MCP_TIMEOUT_SECONDS } }] } };
 	expect(mcpEditorView(restored).content).toBe(content);
 });
 

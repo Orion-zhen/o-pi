@@ -64,23 +64,27 @@ it("字体链按用户顺序保存，未覆盖组继承默认值，空数组覆�
 });
 
 it.each([
-	[{ idle_limit: 0 }, { idle_limit: 0, idle_seconds: 60 }],
-	[{ idle_seconds: 30 }, { idle_limit: 3, idle_seconds: 30 }],
-])("修改会话回收策略时，未覆盖字段继承默认值: %j", async (session_cache, expected) => {
+	{ idle_limit: 0 }, { idle_seconds: 30 },
+])("修改会话回收策略时，未覆盖字段继承默认值: %j", async (session_cache) => {
+	const { defaults } = await host.query({ query: "guiConfig" }, null);
 	const content = JSON.stringify({ session_cache });
 	await host.dispatch({ action: "saveGuiConfig", original: "", content }, null);
 	expect(await readFile(file, "utf8")).toBe(content);
-	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { session_cache: expected } });
+	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({
+		state: "ready", value: { session_cache: { ...defaults.session_cache, ...session_cache } },
+	});
 });
 
 it.each([
-	[{ host: "0.0.0.0", port: 0 }, { enabled: false, host: "0.0.0.0", port: 0 }],
-	[{ host: "::1", port: 19199 }, { enabled: false, host: "::1", port: 19199 }],
-])("桌面 Web 访问可以指定监听地址并使用自动或固定端口: %j", async (desktop_web, expected) => {
+	{ host: "0.0.0.0", port: 0 }, { host: "::1", port: 19199 },
+])("桌面 Web 访问可以指定监听地址并使用自动或固定端口: %j", async (desktop_web) => {
+	const { defaults } = await host.query({ query: "guiConfig" }, null);
 	const content = JSON.stringify({ desktop_web });
 	await host.dispatch({ action: "saveGuiConfig", original: "", content }, null);
 	expect(await readFile(file, "utf8")).toBe(content);
-	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { desktop_web: expected } });
+	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({
+		state: "ready", value: { desktop_web: { ...defaults.desktop_web, ...desktop_web } },
+	});
 });
 
 it("外部变更后重新读取生效，旧编辑内容不能覆盖新文件", async () => {
@@ -94,7 +98,8 @@ it("外部变更后重新读取生效，旧编辑内容不能覆盖新文件", a
 it.each(['{"theme":', '{"materials":{"canvas":{"opacity":101}}}'])("非法配置可在编辑器中读取和修复，但不能保存: %s", async (content) => {
 	await expect(host.dispatch({ action: "saveGuiConfig", original: "", content }, null)).rejects.toThrow();
 	await writeFile(file, content);
-	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "error", content });
+	const broken = await host.query({ query: "guiConfig" }, null);
+	expect(broken).toMatchObject({ state: "error", content });
 	await host.dispatch({ action: "saveGuiConfig", original: content, content: "{}\n" }, null);
-	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: { theme: "system" } });
+	expect(await host.query({ query: "guiConfig" }, null)).toMatchObject({ state: "ready", value: broken.defaults });
 });

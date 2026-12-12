@@ -32,7 +32,9 @@ export function autoTitleTests(context: () => {
 		});
 
 		it("工具对话取最近五条正文，使用切换后的模型且不修改对话", async () => {
-			const { host, requests } = context();
+			const { host, agentDir, requests } = context();
+			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false,"model":null,"max_messages":5}');
+			await dispatchCurrent(host, { action: "reload" });
 			for (const text of ["第一轮", "第二轮", "第三轮"]) {
 				await dispatchCurrent(host, { action: "prompt", text, images: [], files: [], behavior: "followUp" });
 			}
@@ -49,7 +51,7 @@ export function autoTitleTests(context: () => {
 
 		it("导航回旧分支后按配置截取正文，不包含另一分支", async () => {
 			const { host, agentDir, requests } = context();
-			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"max_messages":2}');
+			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false,"model":null,"max_messages":2}');
 			await dispatchCurrent(host, { action: "reload" });
 			await dispatchCurrent(host, { action: "prompt", text: "较早的请求", images: [], files: [], behavior: "followUp" });
 			await dispatchCurrent(host, { action: "prompt", text: "分支前的请求", images: [], files: [], behavior: "followUp" });
@@ -116,7 +118,7 @@ export function autoTitleTests(context: () => {
 			await dispatchCurrent(host, { action: "reload" });
 			await expect(host.dispatch({ action: "autoTitleSession", path: file }, null)).rejects.toThrow("configuration is unavailable");
 			expect(readSnapshot(host).name).toBe("原标题");
-			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
+			await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false,"model":null}');
 			await dispatchCurrent(host, { action: "reload" });
 			setReply(() => ({ text: "重新生成的标题" }));
 			await host.dispatch({ action: "autoTitleSession", path: file }, null);

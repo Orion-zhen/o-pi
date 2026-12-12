@@ -35,7 +35,7 @@ import {
 import { PI_BASELINE_VERSION as VERSION } from "../../../platform/pi-version.ts";
 import { resolveConfigValueOrThrow } from "../../../workspace/config/resolve-value.ts";
 import { sliceTail } from "../../../platform/text/truncate.ts";
-import type { McpServerEntry } from "../types.ts";
+import { DEFAULT_MCP_TIMEOUT_SECONDS, type McpServerEntry } from "../types.ts";
 import type { McpServerLog } from "./log.ts";
 import { createMcpAuthProvider, type McpOAuthCredentialStore } from "./oauth.ts";
 import type { McpResourceServer } from "../catalog/resources.ts";
@@ -44,7 +44,6 @@ import type { McpToolCaller } from "../catalog/definition.ts";
 export { McpServerLog } from "./log.ts";
 export { McpOAuthCredentialStore, signInMcpServer } from "./oauth.ts";
 
-const DEFAULT_TIMEOUT_SECONDS = 60;
 const STDERR_TAIL_CHARS = 2_000;
 const CONNECT_RETRY_DELAYS_MS = [250, 1_000];
 const LISTEN_RETRY_DELAYS_MS = [1_000, 5_000, 30_000];
@@ -152,7 +151,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 	}
 
 	get timeoutMs(): number {
-		return (this.entry.config.timeout ?? DEFAULT_TIMEOUT_SECONDS) * 1000;
+		return (this.entry.config.timeout ?? DEFAULT_MCP_TIMEOUT_SECONDS) * 1000;
 	}
 
 	get oauthUrl(): string | undefined {

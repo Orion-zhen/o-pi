@@ -1,3 +1,6 @@
+import approvalSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
+import webSchema from "../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -19,7 +22,7 @@ afterEach(async () => { await host.host.dispose(); });
 it.each(moduleConfigIds)("无会话时读取和保存 %s 全局覆盖，不改默认配置", async (id) => {
 	const initial = await host.query({ query: "moduleConfig", id }, null);
 	expect(initial.content).toBeNull();
-	expect(parse(initial.defaults)).toBeTypeOf("object");
+	expect(parse(initial.defaults)).toEqual(readDefaultJsoncConfigSync(CONFIG_DEFINITIONS[id]));
 	const content = "{\n // 保留用户注释\n}\n";
 	await host.dispatch({ action: "saveModuleConfig", id, original: "", content }, null);
 	expect(await readFile(initial.path, "utf8")).toBe(content);
@@ -28,21 +31,19 @@ it.each(moduleConfigIds)("无会话时读取和保存 %s 全局覆盖，不改�
 
 it("模块表单从随包 schema 读取选项、默认值和输入限制", async () => {
 	const web = moduleConfigFields((await host.query({ query: "moduleConfig", id: "webTools" }, null)).schema);
-	expect(web).toMatchObject({
-		"webfetch.media.mode": { options: ["auto", "on", "off"] },
-	});
-	expect(web["websearch.primary_providers"]?.choices).toEqual([
-		{ value: "brave_api", label: "Brave" }, { value: "exa_api", label: "Exa" },
-		{ value: "exa_mcp", label: "Exa MCP" },
-		{ value: "tavily", label: "Tavily" },
-		{ value: "tinyfish", label: "TinyFish" }, { value: "anysearch", label: "AnySearch" },
-	]);
-	expect(web["websearch.auxiliary_providers"]?.choices).toEqual(web["websearch.primary_providers"]?.choices);
-	expect(web["websearch.anysearch.max_results"]).toMatchObject({ type: "integer", minimum: 1, maximum: 10, default: 5 });
+	const { webfetch, websearch } = webSchema.properties;
+	expect(web["webfetch.media.mode"]?.options).toEqual(webfetch.properties.media.properties.mode.enum);
+	for (const key of ["primary_providers", "auxiliary_providers"] as const) {
+		const choices = websearch.properties[key].items.oneOf.map(({ const: value, title: label }) => ({ value, label }));
+		expect(web[`websearch.${key}`]?.choices).toEqual(choices);
+	}
+	const { type, minimum, maximum, default: fallback } = websearch.properties.anysearch.properties.max_results;
+	expect(web["websearch.anysearch.max_results"]).toMatchObject({ type, minimum, maximum, default: fallback });
 	const approval = moduleConfigFields((await host.query({ query: "moduleConfig", id: "approvalGate" }, null)).schema);
-	expect(approval).toMatchObject({
-		"ui.non_interactive": { options: ["block", "allow"] },
-		"tools.write.default_action": { options: ["allow", "ask", "deny"] },
+	expect(approval["ui.non_interactive"]?.options).toEqual(approvalSchema.properties.ui.properties.non_interactive.enum);
+	expect(approval["tools.write.default_action"]).toMatchObject({
+		title: approvalSchema.properties.tools.properties.write.properties.default_action.title,
+		options: approvalSchema.$defs.defaultAction.enum,
 	});
 });
 
@@ -77,5 +78,5 @@ it("重置字段只删除覆盖，不写入默认值", async () => {
 	await host.dispatch({ action: "saveModuleConfig", id: "subagent", original: '{"max_concurrency":4}', content: '{}' }, null);
 	const config = await host.query({ query: "moduleConfig", id: "subagent" }, null);
 	expect(config.content).toBe('{}');
-	expect(parse(config.defaults)).toHaveProperty("max_concurrency", 8);
+	expect(parse(config.defaults)).toEqual(readDefaultJsoncConfigSync(CONFIG_DEFINITIONS.subagent));
 });

@@ -1,3 +1,7 @@
+import { moduleField } from "../../helpers/module-settings.ts";
+import { readGuiDefaults } from "../../../../src/gui/host/config/preferences.ts";
+import { settingsCategories } from "../../../../src/gui/frontend/app/settings/navigation.ts";
+import { moduleGroups } from "../../../../src/gui/frontend/features/modules/module-fields.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { version as reactVersion } from "react";
@@ -54,7 +58,7 @@ test("关于 opi 展示构建信息和实际打包的依赖版本", async ({ gui
 	expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
-test("设置按章节分组、逐行排列，所有布尔项使用无启用前缀的开关", async ({ gui: { page } }) => {
+test("设置按章节分组、逐行排列，布尔项开关名称与行标题一致", async ({ gui: { page } }) => {
 	await open(page);
 	await expect(settings(page).getByRole("switch", { name: "磨砂材质", exact: true })).toBeVisible();
 	await expectRows(settings(page).getByRole("region", { name: "主题配色", exact: true }), 2);
@@ -65,53 +69,64 @@ test("设置按章节分组、逐行排列，所有布尔项使用无启用前�
 		await settings(page).getByRole("heading", { name: "界面外观", exact: true }).scrollIntoViewIfNeeded();
 		await settings(page).screenshot({ path: test.info().outputPath(`settings-${colorScheme}.png`), animations: "disabled" });
 	}
-	for (const category of ["界面外观", "对话交互", "消息通知", "桌面应用", "模型偏好", "工具调用", "文件处理", "网络访问", "项目资源", "权限审批", "服务集成"]) {
+	for (const { id, label: category } of settingsCategories) {
+		if (["models", "agents", "ssh", "storage", "about"].includes(id)) continue;
 		await selectSettingsCategory(page, category);
 		const content = settings(page).getByRole("tabpanel", { name: category, exact: true });
 		await expect(content.getByRole("switch").first()).toBeAttached();
-		if (category === "消息通知") await expectRows(content.getByRole("region", { name: "会话提醒" }), 4);
+		if (id === "notices") {
+			const reminders = moduleGroups.notices.find(group => group.fields.some(field => field.path === "approval.enabled"));
+			if (!reminders) throw new Error("缺少会话提醒设置");
+			await expectRows(content.getByRole("region", { name: reminders.title }), reminders.fields.length);
+		}
 		await expect(content.getByRole("checkbox", { includeHidden: true })).toHaveCount(0);
-		await expect(content.getByRole("switch", { name: /启用/, includeHidden: true })).toHaveCount(0);
-		await expect(content.locator(".preference-label").filter({ hasText: "启用" })).toHaveCount(0);
+		const switches = await content.locator('.preference-row [role="switch"]').evaluateAll(controls => controls.map(control => ({
+			name: control.getAttribute("aria-label"),
+			title: control.closest(".preference-row")?.querySelector(".preference-label > label")?.textContent,
+		})));
+		for (const { name, title } of switches) expect(name).toBe(title);
 		expect(await content.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 	}
 });
 
 test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "configs", "gui.jsonc");
+	const defaults = readGuiDefaults();
 	await writeFile(file, "{}\n");
+	await writeFile(path.join(agentDir, "configs", "notices.jsonc"), JSON.stringify({ approval: { enabled: true }, completed: { enabled: true } }));
+	await writeFile(path.join(agentDir, "configs", "web-tools.jsonc"), JSON.stringify({ network: { proxy: { enabled: false } } }));
 	await open(page);
 	const panel = settings(page);
 	const material = panel.getByRole("switch", { name: "磨砂材质", exact: true });
-	await expect(material).toBeChecked();
+	await expect(material).toBeChecked({ checked: defaults.materials.enabled });
 	await material.press("Space");
-	await expect(material).not.toBeChecked();
-	await expect(panel.getByRole("switch", { name: "桌面背景透明", exact: true })).toBeDisabled();
+	await expect(material).toBeChecked({ checked: !defaults.materials.enabled });
+	await expect(panel.getByRole("switch", { name: "桌面背景透明", exact: true })).toBeEnabled({ enabled: !defaults.materials.enabled });
 	await panel.getByRole("button", { name: "放弃", exact: true }).click();
-	await expect(material).toBeChecked();
-	await expect(panel.getByRole("switch", { name: "桌面背景透明", exact: true })).toBeEnabled();
+	await expect(material).toBeChecked({ checked: defaults.materials.enabled });
+	await expect(panel.getByRole("switch", { name: "桌面背景透明", exact: true })).toBeEnabled({ enabled: defaults.materials.enabled });
 
 	await selectSettingsCategory(page, "消息通知");
-	const approval = panel.getByRole("switch", { name: "审批提醒", exact: true });
-	const silent = panel.getByRole("switch", { name: "审批提醒静音" });
+	const approval = panel.getByRole("switch", { name: moduleField("notices", "approval.enabled").title, exact: true });
+	const silent = panel.getByRole("switch", { name: moduleField("notices", "approval.silent").title, exact: true });
 	await expect(silent).toBeEnabled();
 	await approval.uncheck();
 	await expect(silent).toBeDisabled();
-	await expect(panel.getByRole("switch", { name: "任务完成提醒静音" })).toBeEnabled();
+	await expect(panel.getByRole("switch", { name: moduleField("notices", "completed.silent").title, exact: true })).toBeEnabled();
 	await approval.check();
 	await expect(silent).toBeEnabled();
 
 	await selectSettingsCategory(page, "桌面应用");
 	const web = panel.getByRole("switch", { name: "Web 访问", exact: true });
-	await expect(web).not.toBeChecked();
-	await expect(panel.getByRole("textbox", { name: "监听地址", exact: true })).toBeDisabled();
+	await expect(web).toBeChecked({ checked: defaults.desktop_web.enabled });
+	await expect(panel.getByRole("textbox", { name: "监听地址", exact: true })).toBeEnabled({ enabled: defaults.desktop_web.enabled });
 	await web.press("Space");
-	await expect(panel.getByRole("textbox", { name: "监听地址", exact: true })).toBeEnabled();
+	await expect(panel.getByRole("textbox", { name: "监听地址", exact: true })).toBeEnabled({ enabled: !defaults.desktop_web.enabled });
 
 	await selectSettingsCategory(page, "网络访问");
-	const proxy = panel.getByRole("switch", { name: "使用代理", exact: true });
+	const proxy = panel.getByRole("switch", { name: moduleField("webTools", "network.proxy.enabled").title, exact: true });
 	await proxy.check();
-	await expect(panel.getByRole("textbox", { name: "HTTP 代理", exact: true })).toBeEnabled();
+	await expect(panel.getByRole("textbox", { name: moduleField("webTools", "network.proxy.http_proxy").title, exact: true })).toBeEnabled();
 	await selectSettingsCategory(page, "对话交互");
 	const resize = panel.getByRole("switch", { name: "自动缩放图片", exact: true });
 	const original = await resize.isChecked();
@@ -122,12 +137,12 @@ test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async
 	await save.click();
 	await expect(panel.locator(".settings-actions").getByRole("status")).toHaveAccessibleName("已保存");
 	await expect(save).toBeDisabled();
-	expect(parse(await readFile(file, "utf8"))).toMatchObject({ desktop_web: { enabled: true } });
+	expect(parse(await readFile(file, "utf8"))).toMatchObject({ desktop_web: { enabled: !defaults.desktop_web.enabled } });
 
 	await page.reload();
 	await open(page);
 	await selectSettingsCategory(page, "桌面应用");
-	await expect(web).toBeChecked();
+	await expect(web).toBeChecked({ checked: !defaults.desktop_web.enabled });
 	await selectSettingsCategory(page, "网络访问");
 	await expect(proxy).toBeChecked();
 	await selectSettingsCategory(page, "对话交互");
@@ -135,6 +150,10 @@ test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async
 });
 
 test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gui: { page }, workspace: { agentDir } }) => {
+	const defaults = readGuiDefaults();
+	const initial = { theme: "light", send_shortcut: "mod-enter", materials: { enabled: true } };
+	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify(initial));
+	await page.reload();
 	await page.emulateMedia({ colorScheme: "light" });
 	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "设置", exact: true }).click();
@@ -151,8 +170,10 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	}
 	await expect(dark).toBeChecked();
 	await settings.getByRole("button", { name: "分区调整", exact: true }).click();
-	await settings.getByRole("spinbutton", { name: "内容画布不透明度", exact: true }).fill("82");
-	await settings.getByRole("spinbutton", { name: "内容画布模糊", exact: true }).fill("28");
+	const dark_opacity = defaults.materials.canvas.dark_opacity === 82 ? 83 : 82;
+	const blur = defaults.materials.canvas.blur === 28 ? 29 : 28;
+	await settings.getByRole("spinbutton", { name: "内容画布不透明度", exact: true }).fill(String(dark_opacity));
+	await settings.getByRole("spinbutton", { name: "内容画布模糊", exact: true }).fill(String(blur));
 	const bounds = await settings.boundingBox();
 	expect(bounds).not.toBeNull();
 	if (bounds) {
@@ -165,10 +186,15 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	await save.click();
 	await expect(settings.getByRole("status", { name: "已保存", exact: true })).toBeVisible();
 	await expect(save).toBeDisabled();
-	expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toMatchObject({ theme: "dark", send_shortcut: "enter", materials: { canvas: { dark_opacity: 82, blur: 28 } } });
+	const stored = parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"));
+	expect(stored).toEqual({
+		...(defaults.theme === "dark" ? {} : { theme: "dark" }),
+		...(defaults.send_shortcut === "enter" ? {} : { send_shortcut: "enter" }),
+		materials: { enabled: true, canvas: { dark_opacity, blur } },
+	});
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-	await expect(page.locator(".conversation-canvas")).toHaveCSS("backdrop-filter", /blur\(28px\)/);
+	await expect(page.locator(".conversation-canvas")).toHaveCSS("backdrop-filter", new RegExp(`blur\\(${blur}px\\)`));
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
 	await editor.fill("/name 结构迁移验证");
 	await editor.press("Enter");

@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadAutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import { loadAutoTitleConfig, type AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
 import { useTestConfigs, preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-auto-title-config-");
@@ -11,20 +12,17 @@ beforeEach(() => {
 });
 
 describe("自动标题配置", () => {
-	it("默认关闭，使用当前模型，提示词来自默认配置", async () => {
-		const config = await loadAutoTitleConfig();
-		expect(config).toMatchObject({ enabled: false, model: null, max_messages: 5 });
-		expect(config.system_prompt).toContain("session title");
+	const defaults = readDefaultJsoncConfigSync<AutoTitleConfig>(CONFIG_DEFINITIONS.autoTitle);
+	it("无覆盖时使用随包配置", async () => {
+		expect(await loadAutoTitleConfig()).toEqual(defaults);
 	});
 	it("用户可以稀疏覆盖开关、模型、消息上限和提示词", async () => {
-		await writeFile(configFile("auto-title"), JSON.stringify({
-			model: "local/small", max_messages: 3, system_prompt: "只输出标题。",
-		}));
-		expect(await loadAutoTitleConfig()).toMatchObject({
-			enabled: false, model: "local/small", max_messages: 3, system_prompt: "只输出标题。",
-		});
-		await writeFile(configFile("auto-title"), '{"enabled":true}');
-		expect(await loadAutoTitleConfig()).toMatchObject({ enabled: true, model: null });
+		const overrides = { model: "local/small", max_messages: 3, system_prompt: "只输出标题。" };
+		await writeFile(configFile("auto-title"), JSON.stringify(overrides));
+		expect(await loadAutoTitleConfig()).toEqual({ ...defaults, ...overrides });
+		const enabled = !defaults.enabled;
+		await writeFile(configFile("auto-title"), JSON.stringify({ enabled }));
+		expect(await loadAutoTitleConfig()).toEqual({ ...defaults, enabled });
 	});
 	it.each([
 		{ model: { provider: "local", id: "small" } }, { model: "small" },

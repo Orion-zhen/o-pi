@@ -1,3 +1,4 @@
+import { DEFAULT_MCP_TIMEOUT_SECONDS } from "../../../../harness/tools/mcp/types.ts";
 import { configDraftText } from "@/forms/use-config-draft.ts";
 import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
 import { mcpObject, parseMcpConfig, type McpConfig } from "../../../shared/config/mcp-validation.ts";
@@ -59,7 +60,7 @@ function comparableConfig({ mcpServers, ...root }: McpConfig): unknown {
 		if (!mcpObject(raw)) return [name, raw];
 		const value = { ...raw };
 		if (value.enabled === true) delete value.enabled;
-		if (value.timeout === 60) delete value.timeout;
+		if (value.timeout === DEFAULT_MCP_TIMEOUT_SECONDS) delete value.timeout;
 		if (value.exposure === "codemode" || value.exposure === "codemode-deferred") delete value.exposure;
 		if (value.type === "streamable-http" || value.type === undefined && typeof value.url === "string") value.type = "http";
 		else if (value.type === undefined && typeof value.command === "string") value.type = "stdio";

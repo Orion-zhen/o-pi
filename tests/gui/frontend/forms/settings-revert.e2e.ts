@@ -19,7 +19,7 @@ test("主题色失焦提交与原位 JSONC 编辑回到原值后禁用保存", a
 	const picker = page.getByLabel("主题色调色板", { exact: true });
 	const color = picker.getByRole("textbox", { name: "主题色 HEX", exact: true });
 	const originalColor = await color.inputValue();
-	await color.fill("#123456");
+	await color.fill(originalColor.toUpperCase() === "#123456" ? "#654321" : "#123456");
 	await color.press("Tab");
 	await expectDirty(page, true);
 	await color.fill(originalColor.toLowerCase());

@@ -1,3 +1,5 @@
+import { readGuiDefaults } from "../../../../../src/gui/host/config/preferences.ts";
+import { moduleField } from "../../../helpers/module-settings.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -13,13 +15,14 @@ test("主题色与字体同步更新草稿，统一保存前不写文件", async
 	const settings = page.getByRole("dialog", { name: "设置", exact: true });
 	const color = settings.getByRole("button", { name: "主题色", exact: true });
 	const originalColor = await color.innerText();
+	const nextColor = originalColor === "#34C759" ? "#FF9500" : "#34C759";
 	const primary = () => page.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"));
 	const originalPrimary = await primary();
 	await color.click();
 	await page.getByRole("button", { name: "主题色 #FF3B30", exact: true }).click();
 	await expect(color).toHaveText("#FF3B30");
-	await page.getByRole("button", { name: "主题色 #34C759", exact: true }).click();
-	await expect(color).toHaveText("#34C759");
+	await page.getByRole("button", { name: `主题色 ${nextColor}`, exact: true }).click();
+	await expect(color).toHaveText(nextColor);
 	await expect.poll(primary).not.toBe(originalPrimary);
 	await color.click();
 	await expect.poll(primary).toBe(originalPrimary);
@@ -27,7 +30,7 @@ test("主题色与字体同步更新草稿，统一保存前不写文件", async
 	await settings.getByRole("button", { name: "放弃", exact: true }).click();
 	await expect(color).toHaveText(originalColor);
 	await color.click();
-	await page.getByRole("button", { name: "主题色 #34C759", exact: true }).click();
+	await page.getByRole("button", { name: `主题色 ${nextColor}`, exact: true }).click();
 	await color.click();
 
 	const fonts = settings.getByRole("button", { name: "界面字体", exact: true });
@@ -56,7 +59,7 @@ test("主题色与字体同步更新草稿，统一保存前不写文件", async
 	await settings.getByRole("button", { name: "保存", exact: true }).click();
 	await expect(settings.getByRole("status", { name: "已保存", exact: true })).toBeVisible();
 	await expect(settings.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
-	expect(parse(await readFile(file, "utf8"))).toEqual({ theme_color: "#34C759", fonts: { ui: ["Updated Sans"] } });
+	expect(parse(await readFile(file, "utf8"))).toEqual({ theme_color: nextColor, fonts: { ui: ["Updated Sans"] } });
 });
 
 test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -71,24 +74,27 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await open();
 	const save = settings.getByRole("button", { name: "保存", exact: true });
 	await expect(save).toBeDisabled();
+	const defaults = readGuiDefaults();
 	const theme = settings.getByRole("radiogroup", { name: "主题", exact: true });
-	const dark = theme.getByRole("radio", { name: "深色", exact: true });
-	const light = theme.getByRole("radio", { name: "浅色", exact: true });
-	await dark.click();
-	await expect(dark).toBeChecked();
+	const changedTheme = defaults.theme === "dark" ? "light" : "dark";
+	const selected = theme.getByRole("radio", { name: changedTheme === "light" ? "浅色" : "深色", exact: true });
+	const other = theme.getByRole("radio", { name: changedTheme === "light" ? "深色" : "浅色", exact: true });
+	await selected.click();
+	await expect(selected).toBeChecked();
 	await selectSettingsCategory(page, "对话交互");
-	await selectSetting(page, "发送快捷键", "Enter");
+	const shortcut = defaults.send_shortcut === "enter" ? "mod-enter" : "enter";
+	await selectSetting(page, "发送快捷键", shortcut === "enter" ? "Enter" : "Ctrl+Enter");
 	expect(await stored()).toEqual({});
 	await save.click();
-	await expect(async () => expect(await stored()).toEqual({ theme: "dark", send_shortcut: "enter" })).toPass();
+	await expect.poll(stored).toEqual({ theme: changedTheme, send_shortcut: shortcut });
 	await selectSettingsCategory(page, "界面外观");
-	await light.click();
-	await expect(light).toBeChecked();
+	await other.click();
+	await expect(other).toBeChecked();
 	await settings.getByRole("button", { name: "关闭面板", exact: true }).click();
 	await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-	await expect(light).toBeChecked();
+	await expect(other).toBeChecked();
 	await settings.getByRole("button", { name: "放弃", exact: true }).click();
-	await expect(dark).toBeChecked();
+	await expect(selected).toBeChecked();
 	await expect(save).toBeDisabled();
 	await selectSettingsCategory(page, "桌面应用");
 	await settings.getByRole("switch", { name: "Web 访问", exact: true }).check();
@@ -96,20 +102,23 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await settings.getByRole("spinbutton", { name: "监听端口", exact: true }).fill("19200");
 	expect(await stored()).not.toHaveProperty("desktop_web");
 	await save.click();
-	await expect(async () => expect(await stored()).toMatchObject({ desktop_web: { enabled: true, host: "::1", port: 19200 } })).toPass();
+	await expect.poll(stored).toMatchObject({ desktop_web: {
+		...(defaults.desktop_web.enabled ? {} : { enabled: true }), host: "::1", port: 19200,
+	} });
 	await selectSettingsCategory(page, "子代理");
-	const parallel = settings.getByRole("spinbutton", { name: "子代理并发上限", exact: true });
-	await parallel.fill("6");
+	const parallel = settings.getByRole("spinbutton", { name: moduleField("subagent", "max_concurrency").title, exact: true });
+	const changed = await parallel.inputValue() === "6" ? "7" : "6";
+	await parallel.fill(changed);
 	await selectSettingsCategory(page, "对话交互");
 	await selectSettingsCategory(page, "子代理");
-	await expect(parallel).toHaveValue("6");
+	await expect(parallel).toHaveValue(changed);
 	await save.click();
 	await expect(save).toBeDisabled();
 	await settings.getByRole("button", { name: "关闭面板", exact: true }).click();
 	await page.reload();
-	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+	await expect(page.locator("html")).toHaveAttribute("data-theme", changedTheme);
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
 	await editor.fill("/name 快捷键验证");
-	await editor.press("Enter");
+	await editor.press(shortcut === "enter" ? "Enter" : "Control+Enter");
 	await expect(page.locator(".topbar").getByRole("button", { name: "快捷键验证", exact: true })).toBeVisible();
 });

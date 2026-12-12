@@ -1,5 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import type { ToolPreferences } from "../../../../src/harness/session/settings/types.ts";
 import { WorkspaceSettings } from "../../../../src/harness/session/settings/workspace.ts";
 import { beforeEach, expect, it } from "vitest";
 import { saveUserToolDefaults } from "../../../../src/harness/tools/defaults/config.ts";
@@ -8,6 +10,8 @@ import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-tool-defaults-");
 preserveEnv("PI_CODING_AGENT_DIR");
+const defaults = readDefaultJsoncConfigSync<ToolPreferences>(CONFIG_DEFINITIONS.tools);
+const shell = process.platform === "win32" ? defaults.shell.windows : defaults.shell.other;
 let agentDir: string;
 let settingsPath: string;
 
@@ -23,17 +27,21 @@ it("首次保存选择后，会话从全局设置读取默认工具", async () =
 });
 
 it("基础预设使用随包列表，本地按用户 Shell 设置展开，远端按目标平台展开", async () => {
-	await writeConfigs(agentDir, { tools: { default_tools: ["read"], shell: { windows: "bash" } } });
+	const windows = defaults.shell.windows === "powershell" ? "bash" : "powershell";
+	await writeConfigs(agentDir, { tools: { default_tools: ["read"], shell: { windows } } });
 	const settings = new WorkspaceSettings(temp.path, false);
-	expect(settings.toolPreset("win32", false).base).toContain("bash");
-	expect(settings.toolPreset("win32", true).base).toContain("powershell");
-	expect(settings.toolPreset("linux", true).base).toContain("bash");
-	expect(settings.toolPreset("darwin", true).base).toContain("bash");
+	for (const [platform, remote, expected] of [
+		["win32", false, windows], ["win32", true, defaults.shell.windows],
+		["linux", true, defaults.shell.other], ["darwin", true, defaults.shell.other],
+	] as const) {
+		expect(settings.toolPreset(platform, remote)).toMatchObject({
+			shell: expected, base: defaults.default_tools.map(name => name === "$shell" ? expected : name),
+		});
+	}
 	expect(settings.getDefaultTools().filter(name => name !== "tool_search")).toEqual(["read"]);
 });
 
 it("用户列表和项目增减项按工作区平台解析 Shell", async () => {
-	const shell = process.platform === "win32" ? "powershell" : "bash";
 	await writeConfigs(agentDir, { tools: { default_tools: ["read", "$shell"] } });
 	const settings = new WorkspaceSettings(temp.path, true);
 	expect(settings.getDefaultTools()).toContain(shell);
@@ -46,7 +54,6 @@ it("用户列表和项目增减项按工作区平台解析 Shell", async () => {
 });
 
 it("保存工具选择保留平台占位符和显式指定的 Shell", async () => {
-	const shell = process.platform === "win32" ? "powershell" : "bash";
 	for (const entries of [["$shell"], [shell], ["$shell", shell]]) {
 		await writeConfigs(agentDir, { tools: { default_tools: ["read", ...entries] } });
 		await saveUserToolDefaults(["write", shell]);

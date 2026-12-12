@@ -26,7 +26,14 @@ function connect(client: GuiClient) {
 export function notificationTests(context: () => { host: GuiClient; agentDir: string }) {
 	describe("会话提醒", () => {
 		preserveEnv("OPI_NO_NOTIFICATIONS");
-		beforeEach(() => { delete process.env.OPI_NO_NOTIFICATIONS; });
+		beforeEach(async () => {
+			delete process.env.OPI_NO_NOTIFICATIONS;
+			const { host, agentDir } = context();
+			await writeFile(path.join(agentDir, "configs", "notices.jsonc"), JSON.stringify({
+				completed: { enabled: true, silent: true }, approval: { enabled: true },
+			}));
+			await dispatchCurrent(host, { action: "reload" });
+		});
 
 		it("重载后按用户配置控制完成提醒和声音", async () => {
 			const { host, agentDir } = context();
@@ -38,7 +45,7 @@ export function notificationTests(context: () => { host: GuiClient; agentDir: st
 				await dispatchCurrent(host, { action: "reload" });
 				await dispatchCurrent(host, prompt("关闭完成通知"));
 				expect(connection.events).toEqual([]);
-				await writeFile(file, '{"completed":{"silent":false}}');
+				await writeFile(file, '{"completed":{"enabled":true,"silent":false}}');
 				await dispatchCurrent(host, { action: "reload" });
 				await dispatchCurrent(host, prompt("恢复完成通知"));
 				expect(connection.events).toEqual([{ type: "notification", value: expect.objectContaining({ kind: "completed", silent: false }) }]);

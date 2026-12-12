@@ -6,6 +6,8 @@ import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import type { SessionPreferences } from "../../../../src/harness/session/settings/types.ts";
 import { WorkspaceSettings } from "../../../../src/harness/session/settings/workspace.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -39,9 +41,10 @@ it("按原始模型标识合并项目压缩预算，保存默认模型使用下�
 	} });
 	const settings = new WorkspaceSettings(temp.path, true);
 	expect(settings.getCompactionSettings({ provider: "myProvider", id: "model-A" })).toMatchObject({ reserveTokens: 900, keepRecentTokens: 800 });
-	settings.setDefaultModel("myProvider", "model-A", "low");
+	const level = settings.model.defaults.default_thinking_level === "low" ? "high" : "low";
+	settings.setDefaultModel("myProvider", "model-A", level);
 	expect(parse(await readFile(join(agent, "configs/model.jsonc"), "utf8"))).toEqual({
-		default_provider: "myProvider", default_model: "model-A", default_thinking_level: "low",
+		default_provider: "myProvider", default_model: "model-A", default_thinking_level: level,
 	});
 });
 
@@ -67,27 +70,28 @@ it("信任决定控制项目覆盖，两次会话修改个人设置时保留另�
 	process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
 	const work = join(temp.path, "work"), file = join(process.env.PI_CODING_AGENT_DIR, "configs/session.jsonc");
 	await writeConfigs(process.env.PI_CODING_AGENT_DIR, { resources: { default_project_trust: "ask" } });
-	await writeFile(file, '{ // 用户设置\n "cache_warming":"off", "images":{"auto_resize":false}, }');
+	const { block_images, auto_resize } = readDefaultJsoncConfigSync<SessionPreferences>(CONFIG_DEFINITIONS.session).images;
+	await writeFile(file, `{ // 用户设置\n "cache_warming":"off", "images":{"auto_resize":${!auto_resize}}, }`);
 	await writeConfigs(join(work, ".pi"), {
-		resources: { default_project_trust: "always" }, session: { cache_warming: "idle", images: { block_images: true } },
+		resources: { default_project_trust: "always" }, session: { cache_warming: "idle", images: { block_images: !block_images } },
 	});
 	expect(hasTrustRequiringProjectResources(work)).toBe(true);
 	const settings = new WorkspaceSettings(work, false), other = new WorkspaceSettings(work, false);
-	expect(settings.getBlockImages()).toBe(false);
+	expect(settings.getBlockImages()).toBe(block_images);
 	settings.setProjectTrusted(true);
-	expect(settings.getBlockImages()).toBe(true);
-	expect(settings.getImageAutoResize()).toBe(false);
+	expect(settings.getBlockImages()).toBe(!block_images);
+	expect(settings.getImageAutoResize()).toBe(!auto_resize);
 	expect(settings.getCacheWarmingMode()).toBe("off");
 	expect(settings.getDefaultProjectTrust()).toBe("ask");
 	settings.setProjectTrusted(false);
-	expect(settings.getBlockImages()).toBe(false);
-	settings.session.save([[["images", "block_images"], true]]);
-	other.session.save([[["images", "auto_resize"], true]]);
+	expect(settings.getBlockImages()).toBe(block_images);
+	settings.session.save([[["images", "block_images"], !block_images]]);
+	other.session.save([[["images", "auto_resize"], auto_resize]]);
 	const text = await readFile(file, "utf8");
 	expect(text).toContain("// 用户设置");
-	expect(parse(text)).toEqual({ images: { block_images: true }, cache_warming: "off" });
+	expect(parse(text)).toEqual({ images: { block_images: !block_images }, cache_warming: "off" });
 	await settings.reload();
-	expect(settings.getImageAutoResize()).toBe(true);
+	expect(settings.getImageAutoResize()).toBe(auto_resize);
 });
 
 it("Pi 的用户和项目信息均不参与 opi 配置和信任判断", async () => {
@@ -96,14 +100,15 @@ it("Pi 的用户和项目信息均不参与 opi 配置和信任判断", async ()
 	await mkdir(agent);
 	await mkdir(project);
 	await writeFile(join(agent, "settings.json"), "{invalid");
-	await writeFile(join(project, "settings.json"), '{"images":{"block_images":true}}');
+	const { block_images, auto_resize } = readDefaultJsoncConfigSync<SessionPreferences>(CONFIG_DEFINITIONS.session).images;
+	await writeFile(join(project, "settings.json"), JSON.stringify({ images: { block_images: !block_images } }));
 	const settings = new WorkspaceSettings(temp.path, true);
-	expect(settings.getBlockImages()).toBe(false);
+	expect(settings.getBlockImages()).toBe(block_images);
 	expect(hasTrustRequiringProjectResources(temp.path)).toBe(false);
 	expect(hasRemoteSessionResources(temp.path, "worker")).toBe(false);
-	settings.session.save([[["images", "auto_resize"], false]]);
+	settings.session.save([[["images", "auto_resize"], !auto_resize]]);
 	expect(await readFile(join(agent, "settings.json"), "utf8")).toBe("{invalid");
-	expect(new WorkspaceSettings(temp.path, true).getImageAutoResize()).toBe(false);
+	expect(new WorkspaceSettings(temp.path, true).getImageAutoResize()).toBe(!auto_resize);
 });
 
 it("全局空工具列表上叠加项目增量，不重新启用全部工具；项目不能关闭用户提醒", async () => {
