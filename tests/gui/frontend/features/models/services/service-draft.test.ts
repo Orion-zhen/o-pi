@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { editModelsDocument, parseServiceDraft, serviceDraftChanged } from "../../../../../../src/gui/frontend/features/models/services/service-draft.ts";
-import { emptyModelsDocument } from "../../../../../../src/harness/model-services/document.ts";
-import { modelsConfigSchema } from "../../../../../../src/harness/model-services/schema.ts";
-import { createModelsValidator } from "../../../../../../src/harness/model-services/validation.ts";
+import { emptyModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
+import { modelsConfigSchema } from "../../../../../../src/harness/models/config/schema.ts";
+import { createModelsValidator } from "../../../../../../src/harness/models/config/validation.ts";
 
 const validate = createModelsValidator(modelsConfigSchema);
 const changed = (before: string, after: string) => serviceDraftChanged(

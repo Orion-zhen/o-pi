@@ -4,7 +4,7 @@ import { LoaderCircle, Save } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { LayoutGroup, motion } from "motion/react";
 import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
-import { isEditableTool, TOOL_PRESETS, type ToolPreset } from "../../../../../harness/tool-defaults/types.ts";
+import { isEditableTool, TOOL_PRESETS, type ToolPreset } from "../../../../../harness/tools/defaults/types.ts";
 import type { Send } from "@/connection/connection.ts";
 import type { GuiAction } from "../../../../shared/protocol/actions.ts";
 import { useOperation } from "@/connection/use-operation.ts";
@@ -17,7 +17,7 @@ import { settle } from "@/ui/motion/transitions.ts";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { McpExposureLabel } from "@/features/mcp/mcp-exposure.tsx";
-import { isRemoteLocation } from "../../../../../harness/remote-workspaces/connections/target.ts";
+import { isRemoteLocation } from "../../../../../harness/workspace/remote/connections/target.ts";
 
 type Tool = GuiSnapshot["tools"][number];
 type McpGroup = { name: string; enabled: boolean; tools: Tool[] };

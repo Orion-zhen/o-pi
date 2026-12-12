@@ -15,16 +15,17 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/harness/bindings/file-tools.ts` | 注册工具、绑定遥测和管理资源 |
-| `src/harness/file-tools/*/schema.ts` | 参数 schema，参数类型由 schema 推导 |
-| `src/harness/file-tools/*/types.ts` | 成功结果的结构定义，同时用于 TypeScript 类型推导和 SSH 解码校验 |
-| `src/harness/file-tools/pi/` | 会话、LSP、技能与媒体适配 |
-| `src/harness/file-tools/runtime/` | 主机、版本观测与 Bash 变更作用域 |
-| `src/harness/filesystem/contracts/` | 路径引用和能力契约 |
-| `src/harness/filesystem/kernel/` | 命名空间、身份和访问策略 |
-| `src/harness/filesystem/services/` | 元数据、内容、可见性、发现和修改 |
-| `src/harness/filesystem/platform/node/` | I/O 和修改队列 |
-| `src/harness/worker-runtime/` | 工作线程生命周期 |
+| `src/harness/tools/files/register.ts` | 注册工具、绑定遥测和管理资源 |
+| `src/harness/tools/files/*/schema.ts` | 参数 schema，参数类型由 schema 推导 |
+| `src/harness/tools/files/*/types.ts` | 成功结果的结构定义，同时用于 TypeScript 类型推导和 SSH 解码校验 |
+| `src/harness/tools/files/workspace/` | 会话路由、LSP、技能与媒体适配 |
+| `src/harness/tools/files/output/` | 生成模型可见的内容和结构化输出 |
+| `src/harness/tools/files/runtime/` | 主机、版本观测与 Bash 变更作用域 |
+| `src/harness/workspace/filesystem/contracts/` | 路径引用和能力契约 |
+| `src/harness/workspace/filesystem/kernel/` | 命名空间、身份和访问策略 |
+| `src/harness/workspace/filesystem/services/` | 元数据、内容、可见性、发现和修改 |
+| `src/harness/workspace/filesystem/platform/node/` | I/O 和修改队列 |
+| `src/harness/platform/workers/` | 工作线程生命周期 |
 
 ## 调用
 
@@ -46,7 +47,7 @@
 - `grep` 使用绑定范围与快照的代码分析端口。
 - `find` 在路径发现结果上执行本地 fzf 排名。
 
-LSP 通过受控快照加载器取得正文。`read/structure.ts` 决定包围符号与大纲展示，`grep/symbol-analysis.ts` 接纳逐文件结果并决定回退。
+LSP 通过受控快照加载器取得正文。`read/structure.ts` 决定包围符号与大纲展示，`grep/analysis/symbol-analysis.ts` 接纳逐文件结果并决定回退。
 
 ## 资源装配
 
@@ -54,7 +55,7 @@ LSP 通过受控快照加载器取得正文。`read/structure.ts` 决定包围�
 
 主工作区拥有 LSP、批次协调器和 Shell 变更窗口。SSH 会话中的宿主技能端点不使用项目 LSP。语言服务器、语法解析资源、图片和 PDF 按需加载。
 
-`find` 为无状态函数。`grep` 持有正文缓存、语法缓存和工作线程。语言和 WASM 路径由 `src/harness/syntax-tree/grammars.ts` 统一提供。
+`find` 为无状态函数。`grep` 持有正文缓存、语法缓存和工作线程。语言和 WASM 路径由 `src/harness/platform/syntax-tree/grammars.ts` 统一提供。
 
 ## 版本与修改
 
@@ -70,9 +71,9 @@ LSP 通过受控快照加载器取得正文。`read/structure.ts` 决定包围�
 
 ## 代码分析
 
-`code-index/parser.ts` 按文件解析语法。各语言提取器在同一次遍历中识别声明和调用点，调用点归属于最内层的函数。语法错误范围只在文件索引中保存一份。
+`workspace/code-index/parser.ts` 按文件解析语法。各语言提取器在同一次遍历中识别声明和调用点，调用点归属于最内层的函数。语法错误范围只在文件索引中保存一份。
 
-`code-index/structure.ts` 按声明锚点匹配 LSP 符号与语法单元。只有匹配唯一且范围相容时才合并。合并后优先使用 LSP 文档符号的范围，平面符号的位置不覆盖语法范围。语法缓存只保存正文快照的结构，调用等级、导航和关系状态只写入本次查询的结果。`SourceIndex` 统一转换 UTF-16 与 UTF-8 坐标。解析与 AST 分析共用固定截止时间，解析器和语法树在结束时释放。
+`workspace/code-index/units/structure.ts` 按声明锚点匹配 LSP 符号与语法单元。只有匹配唯一且范围相容时才合并。合并后优先使用 LSP 文档符号的范围，平面符号的位置不覆盖语法范围。语法缓存只保存正文快照的结构，调用等级、导航和关系状态只写入本次查询的结果。`SourceIndex` 统一转换 UTF-16 与 UTF-8 坐标。解析与 AST 分析共用固定截止时间，解析器和语法树在结束时释放。
 
 ## 关闭
 

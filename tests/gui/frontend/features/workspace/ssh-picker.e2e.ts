@@ -1,7 +1,7 @@
 import { readFile, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { SessionManager } from "../../../../../src/harness/session/manager.ts";
-import { prepareRemoteSessionDir } from "../../../../../src/harness/remote-workspaces/session-state/directory.ts";
+import { SessionManager } from "../../../../../src/harness/session/history/manager.ts";
+import { prepareRemoteSessionDir } from "../../../../../src/harness/workspace/remote/session-state/directory.ts";
 import { test, expect } from "../../../helpers/workspace.ts";
 import { startTestSshd } from "../../../../helpers/sshd.ts";
 import { startWebProcess } from "../../../../web/web-process.ts";

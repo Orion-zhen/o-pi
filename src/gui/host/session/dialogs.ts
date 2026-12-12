@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { DialogOptions, SessionUI } from "../../../harness/runtime/session/tool-context.ts";
+import type { DialogOptions, SessionUI } from "../../../harness/session/tools/context.ts";
 import { RETRY_APPROVAL_REVIEW, type GuiApprovalContent, type GuiShellApproval, type GuiDialog, type GuiDialogContent, type GuiNotice } from "../../shared/protocol/state.ts";
 import type { DialogResponse } from "../../shared/protocol/actions.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
-import { ALLOW_ONCE, DENY_WITH_INSTRUCTION, type ApprovalChoice } from "../../../harness/approval/dialog-types.ts";
-import { answerForChoice, answerForReview, type ApprovalAnswer } from "../../../harness/approval/runtime/interaction.ts";
-import { approvalText, approvalTarget, approvalEnvironment, approvalItemReason, targetApprovalDetails } from "../../../harness/approval/presentation.ts";
-import type { ApprovalPresentationArgs } from "../../../harness/bindings/approval-gate.ts";
-import { DialogTiming } from "../../../harness/approval/runtime/ai-review.ts";
+import { ALLOW_ONCE, DENY_WITH_INSTRUCTION, type ApprovalChoice } from "../../../harness/tools/approval/review/dialog-types.ts";
+import { answerForChoice, answerForReview, type ApprovalAnswer } from "../../../harness/tools/approval/runtime/interaction.ts";
+import { approvalText, approvalTarget, approvalEnvironment, approvalItemReason, targetApprovalDetails } from "../../../harness/tools/approval/presentation.ts";
+import type { ApprovalPresentationArgs } from "../../../harness/tools/approval/session.ts";
+import { DialogTiming } from "../../../harness/tools/approval/review/timing.ts";
 import { SudoPassword, type DialogOwner } from "./sudo-password.ts";
 
 const approvalLabels: Record<ApprovalChoice, string> = {

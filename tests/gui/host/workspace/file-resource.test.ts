@@ -26,7 +26,7 @@ describe("文件预览资源", () => {
 	it.each(["image", "pdf"])("%s 不按字节大小拒绝预览，只读取所需区间", async (kind) => {
 		const name = kind === "pdf" ? "large.pdf" : "large.png";
 		const file = path.join(cwd, name);
-		if (kind === "pdf") await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", file);
+		if (kind === "pdf") await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", file);
 		else await writeFile(file, png);
 		const size = 5 * 1024 ** 3;
 		await truncate(file, size);

@@ -8,7 +8,7 @@ import { useTempDir } from "../helpers/lifecycle.ts";
 
 const exec = promisify(execFile);
 const temp = useTempDir("opi-token-counter-build-");
-const source = fileURLToPath(new URL("../../src/harness/token-counter/count.ts", import.meta.url));
+const source = fileURLToPath(new URL("../../src/harness/context/token-counter.ts", import.meta.url));
 
 it.each(["binary", "node"] as const)("%s 产物在无 node_modules 的目录中冷启动分词", async (target) => {
 	const entry = path.join(temp.path, "entry.ts");

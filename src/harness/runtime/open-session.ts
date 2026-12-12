@@ -1,36 +1,37 @@
-import type { McpPresentation } from "./session/mcp.ts";
-import type { TitlePresentation } from "../auto-title/session.ts";
+import type { McpPresentation } from "../session/tools/mcp.ts";
+import type { TitlePresentation } from "../session/auto-title/session.ts";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import { PI_ATTRIBUTION, type ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
-import type { SessionStartEvent } from "./session/types.ts";
-import { resolveModelScope } from "../model-services/scope.ts";
-import { WorkspaceSettings } from "./settings.ts";
+import type { SessionStartEvent } from "../session/events.ts";
+import { resolveModelScope } from "../models/selection/scope.ts";
+import { WorkspaceSettings } from "../session/settings/workspace.ts";
 import { loadWorkspaceServices, type WorkspaceServices } from "./session-services.ts";
-import { CacheWarmer } from "./cache-warmer.ts";
-import { WorkspaceSession } from "./session/workspace-session.ts";
-import type { WorkspaceToolPresentation } from "./session/workspace-tools.ts";
-import { PI_BASELINE_VERSION } from "../model-services/version.ts";
-import { createAssistantPerformanceTracker } from "../message-performance/tracker.ts";
-import { remoteRequestMessages } from "../remote-workspaces/bindings/request-messages.ts";
-import { speedPayload } from "../codex-speed/state.ts";
-import { SessionModelConfig } from "../model-services/session-config.ts";
-import type { ModelsConfig } from "../model-services/schema.ts";
-import { selectSessionModel } from "../model-services/selection.ts";
-import type { SessionManager } from "../session/manager.ts";
-import { DEFAULT_TOOL_NAMES } from "../tool-defaults/selection.ts";
-import { createSessionAgent } from "./session-agent.ts";
+import { CacheWarmer } from "../models/requests/cache-warmer.ts";
+import { WorkspaceSession } from "../session/workspace-session.ts";
+import type { WorkspaceToolPresentation } from "../session/tools/execution.ts";
+import { PI_BASELINE_VERSION } from "../platform/pi-version.ts";
+import { createAssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
+import { remoteRequestMessages } from "./workspace-bindings/remote/request-messages.ts";
+import { speedPayload } from "../models/codex-speed/state.ts";
+import { SessionModelConfig } from "../models/config/session-config.ts";
+import type { ModelsConfig } from "../models/config/schema.ts";
+import { selectSessionModel } from "../models/selection/session.ts";
+import type { SessionManager } from "../session/history/manager.ts";
+import { DEFAULT_TOOL_NAMES } from "../tools/defaults/selection.ts";
+import { createSessionAgent } from "../session/turn/agent.ts";
 
-import { ProjectTrust } from "./project-trust.ts";
-import { getAgentDir } from "../session/paths.ts";
-import { TelemetryService } from "../telemetry/service.ts";
+import { ProjectTrust } from "../workspace/trust/project.ts";
+import { getAgentDir } from "../platform/storage/agent-paths.ts";
+import { TelemetryService } from "../observability/telemetry/service.ts";
 
-import { localSession, type HarnessWorkspace } from "../bindings/session.ts";
-import { createRemoteSession } from "../remote-workspaces/bindings/session.ts";
-import type { RemoteWorkspace } from "../remote-workspaces/workspace.ts";
-import { localSessionPrompt } from "../system-prompt/local.ts";
-import { WorkspaceResources } from "../project-resources/catalog.ts";
-import type { SessionPresentation } from "./session/bindings.ts";
-import { isRemoteHistoryDir } from "./workspace.ts";
+import type { HarnessWorkspace } from "../session/workspace.ts";
+import { localSession } from "./workspace-bindings/local.ts";
+import { createRemoteSession } from "./workspace-bindings/remote/session.ts";
+import type { RemoteWorkspace } from "../workspace/remote/workspace.ts";
+import { localSessionPrompt } from "../context/system-prompt/local.ts";
+import { WorkspaceResources } from "../context/resources/catalog.ts";
+import type { SessionPresentation } from "../session/observers.ts";
+import { isRemoteHistoryDir } from "./workspace-bindings/location.ts";
 
 interface OpenSessionOptions {
 	title: TitlePresentation;
@@ -44,7 +45,7 @@ interface OpenSessionOptions {
 	presentation: WorkspaceToolPresentation;
 	sessionPresentation?: SessionPresentation;
 	profilePrompt?: string;
-	selection?: import("../model-services/selection.ts").InitialSelection;
+	selection?: import("../models/selection/session.ts").InitialSelection;
 	onModels(config: ModelsConfig | undefined, error?: string): void;
 }
 

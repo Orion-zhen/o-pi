@@ -1,10 +1,10 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { lspReport } from "../harness/lsp/report.ts";
-import { LspManager } from "../harness/lsp/manager/manager.ts";
-import type { LspConfigResult } from "../harness/lsp/types.ts";
-import { WorkspaceFileTools } from "../harness/file-tools/pi/local-tools.ts";
-import type { FileContext, FileOperation, FileServiceRequest } from "../harness/remote-workspaces/protocol.ts";
-import type { TrackLspGroup } from "../harness/lsp/protocol/transport.ts";
+import { lspReport } from "../harness/workspace/lsp/report.ts";
+import { LspManager } from "../harness/workspace/lsp/manager/manager.ts";
+import type { LspConfigResult } from "../harness/workspace/lsp/types.ts";
+import { WorkspaceFileTools } from "../harness/tools/files/workspace/local-tools.ts";
+import type { FileContext, FileOperation, FileServiceRequest } from "../harness/workspace/remote/protocol.ts";
+import type { TrackLspGroup } from "../harness/workspace/lsp/protocol/transport.ts";
 import { stopProcessGroup } from "./process-group.ts";
 import type { Reply } from "./reply.ts";
 

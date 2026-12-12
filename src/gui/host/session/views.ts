@@ -1,5 +1,5 @@
-import { UsageRequestError, type UsageResetOutcome, type UsageSnapshot } from "../../../harness/usage/types.ts";
-import { UsageHttpError } from "../../../harness/usage/request.ts";
+import { UsageRequestError, type UsageResetOutcome, type UsageSnapshot } from "../../../harness/models/usage/types.ts";
+import { UsageHttpError } from "../../../harness/models/usage/request.ts";
 import type { GuiAction, GuiUsageResetResult } from "../../shared/protocol/actions.ts";
 import type { GuiExecution } from "./execution.ts";
 

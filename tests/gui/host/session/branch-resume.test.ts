@@ -2,13 +2,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { SessionManager } from "../../../../src/harness/session/manager.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { expectedBranchRequests, expectedBranchPrompt } from "../../../fixtures/pi-migration/requests.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { dispatchCurrent } from "../current-session.ts";
-import { ProjectTrustStore } from "../../../../src/harness/runtime/trust-store.ts";
+import { ProjectTrustStore } from "../../../../src/harness/workspace/trust/store.ts";
 import { readDialogs, readSnapshot } from "../read-snapshot.ts";
 
 const temp = useTempDir("opi-gui-resume-");

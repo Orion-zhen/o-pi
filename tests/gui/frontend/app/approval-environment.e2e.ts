@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
 import type { GuiQuery } from "../../../../src/gui/shared/protocol/queries.ts";
 import { localApprovalPaths } from "../../../helpers/approval-paths.ts";
-import { buildBashApprovalRequest } from "../../../../src/harness/approval/request/bash/parse.ts";
+import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval/request/bash/parse.ts";
 import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 

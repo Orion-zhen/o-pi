@@ -1,6 +1,6 @@
 import { BookOpen, ChevronRight } from "lucide-react";
 import { ActivityIcon } from "../tools/tool-display.tsx";
-import type { SkillLoadDetails } from "../../../../../harness/skill-context/types.ts";
+import type { SkillLoadDetails } from "../../../../../harness/context/skills/types.ts";
 import { skillLoaders, skillScopes } from "../../../../shared/messages/skill-facts.ts";
 import type { ToolDetails } from "../../../../shared/messages/tool-details.ts";
 import type { ToolOutput, ToolState } from "../../../../shared/messages/types.ts";

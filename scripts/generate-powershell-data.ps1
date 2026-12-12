@@ -105,7 +105,7 @@ $rows = foreach ($key in $groups.Keys | Sort-Object) {
     $names = ($groups[$key] | Sort-Object) -join ' '
     "`t[`"$target`", `"$params`", `"$result`", `"$names`"],"
 }
-$file = Join-Path $PSScriptRoot '../src/harness/approval/request/powershell/data-signatures.ts'
+$file = Join-Path $PSScriptRoot '../src/harness/tools/approval/request/powershell/data/signatures.ts'
 $header = "// 由 scripts/generate-powershell-data.ps1 生成，参考 PowerShell $($PSVersionTable.PSVersion) / .NET $([Environment]::Version)。", "export type DataType = $types;", '',
     'export const typeAliases: ReadonlyMap<string, string> = new Map(['
 $aliases = foreach ($entry in [psobject].Assembly.GetType('System.Management.Automation.TypeAccelerators')::Get.GetEnumerator() | Sort-Object Key) {

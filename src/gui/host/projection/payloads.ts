@@ -4,7 +4,7 @@ import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { payloadKey } from "../../shared/messages/output.ts";
 import { type GuiContent, type GuiImage, type GuiMessage, type GuiToolOutput, type GuiToolResult, type ToolOutput } from "../../shared/messages/types.ts";
 import { projectToolOutput } from "../../shared/messages/tool-output.ts";
-import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../../harness/skill-context/types.ts";
+import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../../harness/context/skills/types.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);

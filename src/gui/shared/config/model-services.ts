@@ -1,4 +1,4 @@
-import type { ModelCandidate, ServiceConnectionCheck } from "../../../harness/model-services/model-candidates.ts";
+import type { ModelCandidate, ServiceConnectionCheck } from "../../../harness/models/discovery/model-candidates.ts";
 
 export interface ModelServicesDocument {
 	path: string;

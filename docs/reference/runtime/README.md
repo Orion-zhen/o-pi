@@ -10,29 +10,39 @@ Web 和 Desktop 使用同一套 opi 会话运行时。独立依赖 `pi-agent-cor
 | `src/gui/` | 共享 React 界面、会话宿主、通信契约和 HTTP/WebSocket 服务 |
 | `src/web/` | 解析命令行参数，启动和关闭独立 Web 服务 |
 | `src/desktop/` | Electron 窗口、preload 和后台进程 |
+| `src/remote-worker/` | 在 SSH 或 WSL 工作区执行宿主提交的操作 |
 
-`src/harness/runtime/initialize.ts` 处理配置目录和进程初始化。`startApplication` 选择工作区并发布首个会话身份，界面可在装配完成前处理项目信任。`openWorkspaceSession` 统一加载设置、模型和工作区资源，创建 `WorkspaceSession`。`runtime/session/workspace-tools.ts` 装配工具和审批，`runtime/session/bindings.ts` 绑定会话事件和命令。
+`src/harness/runtime/initialize.ts` 处理配置目录和进程初始化。`startApplication` 选择工作区并发布首个会话身份，界面可在装配完成前处理项目信任。`runtime/open-session.ts` 中的 `openWorkspaceSession` 加载设置、模型和工作区资源，创建 `WorkspaceSession`。`session/tools/execution.ts` 装配工具和审批，`session/observers.ts` 绑定会话事件和命令。
 
-子代理和 Discord 协调进程共用 `src/harness/runtime/child-entry.ts` 分流。源码开发由 Bun 运行 `headless.ts`，单文件程序重启自身。Desktop 复用 `backend.mjs`：子代理运行在 Electron Utility Process 中，协调进程运行在 Electron 的 Node 模式下。
+子代理和 Discord 协调进程共用 `runtime/child/entry.ts` 分流。源码开发由 Bun 运行同目录的 `headless.ts`，单文件程序重启自身。Desktop 复用 `backend.mjs`。子代理运行在 Electron Utility Process 中，协调进程运行在 Electron 的 Node 模式下。
 
 `WorkspaceSession` 负责队列、取消、重试、压缩和持久化。`Agent` 通过 `prepareRequest` 取得分支消息与工具，执行结果和用量写回同一会话。GUI 的实例与连接管理见 [GUI 架构](../gui/architecture.md)。
 
 ## Harness 模块边界
 
-`src/harness/` 根目录只放模块目录。新的源码归入负责该行为的模块。跨模块调用使用具名入口，不经通用工具目录转接。
+`src/harness/` 根目录按职责划分。下表中的目录相对这个根目录。模块的命令、注册入口和专用类型与实现放在一起，跨模块直接导入负责该行为的文件。
 
-| 模块 | 职责 |
+| 目录 | 职责与查找入口 |
 | --- | --- |
-| `runtime/`、`bindings/` | 前者负责启动、会话和安装资源。后者把业务模块接入会话，组合工具注册、参数修复与遥测，不负责实现各工具的业务规则。 |
-| `config/` | 负责配置分层、校验、缓存和写入。`values.ts` 只合并、比较配置值，可在浏览器使用。 |
-| `project-resources/` | 确定项目资源查找路径、识别需要信任的资源、限量读取文本。`prompt-resources/` 和 `skill-context/` 分别解析提示词模板和技能。 |
-| `filesystem/`、`file-tools/` | 前者负责文件系统访问和路径补全。后者负责模型文件工具的参数、限额和结果。 |
-| `read-ranges/`、`token-counter/`、`git-worktree/` | 分别提供行页区间解析与合并、词元计数、工作树 Git 命令执行。各自独立于调用它们的工具或宿主。 |
-| `notification/`、`presentation/`、`storage/` | 分别负责会话提醒事件、终端控制字符清理、持久化状态。通知投递和界面实现由宿主负责。 |
+| [`runtime/`](../../../src/harness/runtime/) | 启动应用、打开会话和加载服务。`child/` 分派子进程，`workspace-bindings/` 定位工作区，将本地或远程能力绑定到会话。 |
+| [`session/`](../../../src/harness/session/) | `workspace-session.ts` 管理活跃会话。`turn/` 处理输入和回合，`tools/` 维护当前工具集和调用顺序，`history/` 读写 JSONL、回放分支并导出，`settings/` 管理会话设置。 |
+| [`tools/`](../../../src/harness/tools/) | 文件、Shell、网页、技能、子代理、Codemode 和 MCP 工具。共用机制按 `discovery/`、`defaults/`、`repair/` 和 `approval/` 划分。 |
+| [`context/`](../../../src/harness/context/) | `resources/` 管理技能和模板目录，`skills/`、`templates/` 和 `system-prompt/` 准备输入。`convert.ts` 转换模型消息，`budget.ts` 估算用量，`prune/` 裁剪工具事务，`compaction/` 生成摘要。 |
+| [`models/`](../../../src/harness/models/) | `config/` 和 `auth/` 读取模型配置与凭据，`discovery/` 探测服务，`catalog/` 构建目录，`selection/` 选择模型及思考等级，`requests/` 发送请求和预热缓存，`usage/` 查询提供方额度。 |
+| [`workspace/`](../../../src/harness/workspace/) | 工作区路径和执行能力。`config/` 合并配置，`trust/` 管理信任，`resources/` 查找并限量读取项目文件，`filesystem/`、`code-index/` 和 `lsp/` 提供文件与代码服务，`remote/` 负责连接和协议。 |
+| [`platform/`](../../../src/harness/platform/) | 安装资源、进程、存储、工作线程、媒体编解码、语法树和文本处理。这里的代码独立于会话和具体工具。 |
+| [`observability/`](../../../src/harness/observability/) | `stats/` 汇总会话用量和上下文组成，`message-performance/` 记录消息性能，`telemetry/` 采集调用事实并生成报告。 |
+| [`integrations/`](../../../src/harness/integrations/) | `attention.ts` 产生提醒事件，宿主负责投递。`discord-presence/` 和 `o-pet/` 维护外部应用连接并响应会话事件。 |
 
-会话入口通过 `HarnessWorkspace`（`bindings/session.ts`）绑定工作区能力。工具只接收所需的文件、Shell 或项目资源接口。本地与远程会话通过 `bindWorkspaceExecution` 装配同一套工具和审批流程，通过 `workspacePrompt` 组装提示词。需要项目路径时使用 `site.cwd(ctx)` 和 `site.paths`。`ctx.cwd` 是会话目录，在远程会话中位于宿主，不能把它当作远端项目目录。
+### 会话与执行端
 
-本地实现直接调用文件系统和进程。`remote-workspaces/` 负责把整次操作交给 worker、检查连接和读取项目模板与技能头部。宿主与工作区的资源划分见 [远程工作区](../remote-workspaces/README.md)。
+`session/workspace.ts` 定义 `HarnessWorkspace`。`runtime/workspace-bindings/local.ts` 和 `runtime/workspace-bindings/remote/session.ts` 提供两种实现。会话通过 `bindWorkspaceExecution` 装配同一套工具和审批流程，通过 `workspacePrompt` 组装提示词。工具只接收所需的文件、Shell 或项目资源接口。
+
+项目路径使用 `site.cwd(ctx)` 和 `site.paths`。`ctx.cwd` 是会话目录，远程会话的该目录位于宿主。`workspace/remote/client/` 把整次操作交给 worker。宿主与工作区的资源划分见[远程工作区](../remote-workspaces/README.md)。
+
+### 模型上下文与会话历史
+
+`session/history/projection.ts` 从持久化条目还原分支消息。`context/` 负责决定发给模型的内容和预算。例如，技能工具的声明在 `tools/skill.ts`，加载记录和可见性在 `context/skills/`。压缩时机、取消与重试由 `session/recovery.ts` 协调，截断点选择和摘要生成由 `context/compaction/` 负责。
 
 ## 命令行与协议
 
@@ -42,9 +52,7 @@ GUI 通过 HTTP/WebSocket 或 Electron IPC 传输操作和状态。[子代理](.
 
 ## 工具注册
 
-`src/harness/bindings/register-tool.ts` 组合工具定义、参数修复和遥测投影。执行结果同时提供模型可见的 `content` 和宿主使用的 `details`，支持结构化返回的工具还声明 `outputSchema`。
-
-GUI 展示结构化工具结果。
+文件、Shell、网页和子代理工具分别在 `tools/{files,shell,web,subagent}/register.ts` 声明。`tools/register.ts` 组合参数修复和遥测投影。`session/tools/execution.ts` 把工具绑定到工作区，`session/tools/loadout.ts` 根据本轮可见性生成工具目录。执行结果同时提供模型可见的 `content` 和宿主使用的 `details`，支持结构化返回的工具还声明 `outputSchema`。
 
 ## 专题
 

@@ -4,7 +4,7 @@ import { useSessionCommands } from "./use-session-commands.ts";
 import type { GlobalQuery, Query, WorkspaceQuery } from "../../shared/protocol/queries.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 import { notificationSessionLabel } from "../../shared/notification.ts";
-import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
+import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { useLayout } from "./use-layout.ts";

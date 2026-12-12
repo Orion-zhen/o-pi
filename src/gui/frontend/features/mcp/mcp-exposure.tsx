@@ -1,4 +1,4 @@
-import type { McpExposure } from "../../../../harness/workspace/mcp/types.ts";
+import type { McpExposure } from "../../../../harness/tools/mcp/types.ts";
 
 const labels = {
 	codemode: "脚本与按需发现",

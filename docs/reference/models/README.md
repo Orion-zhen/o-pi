@@ -72,4 +72,4 @@ llama.cpp 可按[自定义服务示例](examples.md)填写兼容地址、凭据�
 
 加速可能增加费用或套餐消耗，可用性取决于模型和账号。界面显示请求档位，实际服务由提供方决定。
 
-会话与配置实现位于 `src/harness/model-services/`、`thinking-level/` 和 `codex-speed/`。GUI 模型服务表单位于 `src/gui/frontend/features/models/services/`。
+`src/harness/models/workspace-models.ts` 管理工作区模型。其同级目录 `config/` 负责配置，`selection/` 负责模型选择和思考偏好，`codex-speed/` 负责请求档位。GUI 模型服务表单位于 `src/gui/frontend/features/models/services/`。

@@ -2,7 +2,7 @@ import { app } from "electron";
 import path from "node:path";
 import { stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { remoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
+import { remoteLocation } from "../../harness/workspace/remote/connections/target.ts";
 import type { GuiAction } from "../../gui/shared/protocol/actions.ts";
 
 type Navigation = Extract<GuiAction, { action: "workspace" | "openSession" }>;

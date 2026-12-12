@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ImageViewport } from "@/ui/media/image-viewport.tsx";
-import type { HeicPixels, HeicPixelsResult } from "../../../../../harness/media/heic.ts";
+import type { HeicPixels, HeicPixelsResult } from "../../../../../harness/platform/media/heic/types.ts";
 import type { HeicPreviewRequest } from "./heic-preview-worker.ts";
 
 type Frame = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; pixels: HeicPixels };

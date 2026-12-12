@@ -1,4 +1,4 @@
-import { isRemoteLocation } from "../../../../../harness/remote-workspaces/connections/target.ts";
+import { isRemoteLocation } from "../../../../../harness/workspace/remote/connections/target.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { Toolbar } from "radix-ui";
 import { resize } from "motion";

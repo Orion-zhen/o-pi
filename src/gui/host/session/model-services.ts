@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import pLimit from "p-limit";
-import type { WorkspaceModels } from "../../../harness/model-services/workspace-models.ts";
-import type { ModelsConfig } from "../../../harness/model-services/schema.ts";
-import { parseModelsDocument } from "../../../harness/model-services/document.ts";
-import { sameServiceConnection } from "../../../harness/model-services/service-connection.ts";
+import type { WorkspaceModels } from "../../../harness/models/workspace-models.ts";
+import type { ModelsConfig } from "../../../harness/models/config/schema.ts";
+import { parseModelsDocument } from "../../../harness/models/config/document.ts";
+import { sameServiceConnection } from "../../../harness/models/discovery/service-connection.ts";
 import type { ModelServiceCatalog } from "../../shared/config/model-services.ts";
 import { readModelServices } from "../config/model-services.ts";
-import { fetchModelCandidates } from "../../../harness/model-services/fetch-candidates.ts";
+import { fetchModelCandidates } from "../../../harness/models/discovery/fetch-candidates.ts";
 
 async function readCatalog(models: WorkspaceModels, loaded: ModelsConfig | undefined, id: string, signal: AbortSignal): Promise<ModelServiceCatalog> {
 	const document = await readModelServices();

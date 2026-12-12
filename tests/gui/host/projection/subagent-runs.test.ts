@@ -1,9 +1,9 @@
 import path from "node:path";
 import { expect, it } from "vitest";
-import { SessionManager } from "../../../../src/harness/session/manager.ts";
-import { localSessionStorageKey } from "../../../../src/harness/session/paths.ts";
-import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
-import { subagentSessionFile } from "../../../../src/harness/subagent/session-file.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import { localSessionStorageKey } from "../../../../src/harness/platform/storage/agent-paths.ts";
+import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../../src/harness/workspace/remote/session-state/directory.ts";
+import { subagentSessionFile } from "../../../../src/harness/tools/subagent/session-file.ts";
 import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";

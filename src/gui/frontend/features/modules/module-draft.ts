@@ -1,6 +1,7 @@
 import { parseModuleObject } from "../../../shared/config/module-jsonc.ts";
 import type { Validator } from "@earendil-works/pi-schema";
-import { isRecord, mergeConfigValues } from "../../../../harness/config/values.ts";
+import { isRecord } from "../../../../harness/platform/record.ts";
+import { mergeConfigValues } from "../../../../harness/workspace/config/values.ts";
 
 export function configAt(value: unknown, path: string): unknown {
 	for (const key of path.split(".")) {

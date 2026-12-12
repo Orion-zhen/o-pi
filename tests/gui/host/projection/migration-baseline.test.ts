@@ -1,4 +1,4 @@
-import { serializeSessionBranch } from "../../../../src/harness/session/export.ts";
+import { serializeSessionBranch } from "../../../../src/harness/session/history/export.ts";
 import { importSession } from "../../../../src/gui/host/session/files.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -7,8 +7,8 @@ import { beforeEach, expect, it } from "vitest";
 import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
-import { createWorkspaceManager, openHistoryManager } from "../../../../src/harness/runtime/workspace.ts";
-import { applyPersistedToolPruning } from "../../../../src/harness/prune/prune.ts";
+import { createWorkspaceManager, openHistoryManager } from "../../../../src/harness/runtime/workspace-bindings/location.ts";
+import { applyPersistedToolPruning } from "../../../../src/harness/context/prune/state.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-session-baseline-");

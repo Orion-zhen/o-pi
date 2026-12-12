@@ -1,14 +1,14 @@
-import { getAgentDir } from "../../../harness/session/paths.ts";
-import type { SessionManager } from "../../../harness/session/manager.ts";
-import { parseSessionEntries } from "../../../harness/session/jsonl.ts";
-import { serializeSessionBranch } from "../../../harness/session/export.ts";
+import { getAgentDir } from "../../../harness/platform/storage/agent-paths.ts";
+import type { SessionManager } from "../../../harness/session/history/manager.ts";
+import { parseSessionEntries } from "../../../harness/session/history/jsonl.ts";
+import { serializeSessionBranch } from "../../../harness/session/history/export.ts";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { createWorkspaceManager, isRemoteHistoryDir, storedWorkspace, type WorkspaceLocation } from "../../../harness/runtime/workspace.ts";
-import { replaceConfigFile } from "../../../harness/config/file.ts";
-import type { SessionConfigData } from "../../../harness/runtime/settings-file.ts";
-import { DEFAULT_COMPACTION_SETTINGS, type WorkspaceSettings } from "../../../harness/runtime/settings.ts";
-import type { WorkspaceSession } from "../../../harness/runtime/session/workspace-session.ts";
+import { createWorkspaceManager, isRemoteHistoryDir, storedWorkspace, type WorkspaceLocation } from "../../../harness/runtime/workspace-bindings/location.ts";
+import { replaceConfigFile } from "../../../harness/workspace/config/file.ts";
+import type { SessionConfigData } from "../../../harness/session/settings/file.ts";
+import { DEFAULT_COMPACTION_SETTINGS, type WorkspaceSettings } from "../../../harness/session/settings/workspace.ts";
+import type { WorkspaceSession } from "../../../harness/session/workspace-session.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 
 export async function exportSession(

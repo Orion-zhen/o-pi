@@ -1,11 +1,11 @@
 import { arr, bool, int, lit, nul, oneOf, opt, str, union, type Static } from "@earendil-works/pi-schema";
 import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
-import { CODEX_SPEEDS } from "../../../harness/codex-speed/types.ts";
-import type { UsageResetOutcome } from "../../../harness/usage/types.ts";
+import { CODEX_SPEEDS } from "../../../harness/models/codex-speed/types.ts";
+import type { UsageResetOutcome } from "../../../harness/models/usage/types.ts";
 import { moduleConfigId, object, short, text } from "./schema.ts";
-import { TOOL_PRESETS } from "../../../harness/tool-defaults/types.ts";
+import { TOOL_PRESETS } from "../../../harness/tools/defaults/types.ts";
 import { queueModes } from "./state.ts";
-import { CACHE_WARMING_MODES } from "../../../harness/runtime/cache-warming-mode.ts";
+import { CACHE_WARMING_MODES } from "../../../harness/models/requests/cache-warming-mode.ts";
 
 const tokenCount = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const navigationId = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));

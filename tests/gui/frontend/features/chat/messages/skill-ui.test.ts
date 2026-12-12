@@ -4,7 +4,7 @@ import { rawToolOutput } from "../../../../../../src/gui/shared/messages/output.
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../../src/harness/skill-context/types.ts";
+import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../../src/harness/context/skills/types.ts";
 import { GuiPayloads } from "../../../../../../src/gui/host/projection/payloads.ts";
 import { Message } from "../../../../../../src/gui/frontend/features/chat/messages/message.tsx";
 import { ToolActivity } from "../../../../../../src/gui/frontend/features/chat/tools/tool-activity.tsx";

@@ -1,4 +1,4 @@
-import { SessionManager } from "../../../../src/harness/session/manager.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { describe, expect, it } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";

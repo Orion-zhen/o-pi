@@ -1,5 +1,5 @@
-import { decodeHeic } from "../../../../../harness/media/heic-decode.ts";
-import type { HeicPixelsResult } from "../../../../../harness/media/heic.ts";
+import { decodeHeic } from "../../../../../harness/platform/media/heic/decode.ts";
+import type { HeicPixelsResult } from "../../../../../harness/platform/media/heic/types.ts";
 
 export type HeicPreviewRequest = { kind: "open"; url: string } | { kind: "select"; index: number };
 

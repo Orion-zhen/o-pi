@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
-import { SessionManager } from "../../../../src/harness/session/manager.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { deferred } from "../../../helpers/async.ts";

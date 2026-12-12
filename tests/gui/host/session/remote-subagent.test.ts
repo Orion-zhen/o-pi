@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
+import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../../src/harness/workspace/remote/session-state/directory.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { startTestSshd } from "../../../helpers/sshd.ts";

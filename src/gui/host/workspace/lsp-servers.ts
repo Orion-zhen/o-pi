@@ -1,4 +1,4 @@
-import { loadLspConfig } from "../../../harness/lsp/config/loader.ts";
+import { loadLspConfig } from "../../../harness/workspace/lsp/config/loader.ts";
 import type { GuiLspServers } from "../../shared/lsp.ts";
 import type { Worktree } from "./worktree.ts";
 

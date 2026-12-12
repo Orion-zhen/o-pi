@@ -91,7 +91,7 @@ it("GUI 完成 MCP 回调登录，重开复用凭据，注销后不再发送令�
 it("使用提供方令牌，过期后并发请求共用新连接，只重试临时失败的资源读取", async () => {
 	setTestHome(temp.path);
 	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
-	const { McpServerConnection, McpOAuthCredentialStore, createDefaultTransport } = await import("../../../../src/harness/workspace/mcp/connection.ts");
+	const { McpServerConnection, McpOAuthCredentialStore, createDefaultTransport } = await import("../../../../src/harness/tools/mcp/client/connection.ts");
 	const closed: string[] = [];
 	const headers: (string | undefined)[] = [];
 	let sessions = 0, expired = 0, reads = 0, writes = 0;

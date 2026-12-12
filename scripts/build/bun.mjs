@@ -15,7 +15,7 @@ await import(${JSON.stringify(path.join(root, "src", target, "main.ts"))});\n`);
 	const workers = [];
 	if (!worker) {
 		for (const [name, entry] of [
-			["image-resize-worker", path.join(root, "src/harness/media/image-resize-worker.ts")],
+			["image-resize-worker", path.join(root, "src/harness/platform/media/image/image-resize-worker.ts")],
 			["codemode-worker", "@earendil-works/pi-codemode/worker"],
 		]) {
 			const source = path.join(staging, name + ".ts");

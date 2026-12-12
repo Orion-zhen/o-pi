@@ -1,5 +1,5 @@
 import type { ImageAttachment, TextAttachment } from "@/features/sessions/session-views.ts";
-import { isHeicMimeType } from "../../../../../harness/media/heic.ts";
+import { isHeicMimeType } from "../../../../../harness/platform/media/heic/types.ts";
 import { convertHeicAttachment } from "./heic-attachment.ts";
 
 // 跨组件挂载保持唯一，局域网 HTTP 不依赖 randomUUID 安全上下文。

@@ -1,4 +1,4 @@
-import { WorkspaceModels } from "../../../../src/harness/model-services/workspace-models.ts";
+import { WorkspaceModels } from "../../../../src/harness/models/workspace-models.ts";
 import { expect, it, vi } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";

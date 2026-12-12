@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
-import type { Attention } from "../../../../src/harness/notification/attention.ts";
+import type { Attention } from "../../../../src/harness/integrations/attention.ts";
 import type { GuiControl } from "../../../../src/gui/shared/protocol/connection.ts";
 import { GuiChannel } from "../../../../src/gui/host/channel.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";

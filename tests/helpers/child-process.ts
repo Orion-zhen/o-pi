@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { openChildChannel } from "../../src/harness/subagent/channel.ts";
-import { ChildProgress } from "../../src/harness/subagent/progress.ts";
-import type { ChildEvent, ChildTask } from "../../src/harness/subagent/protocol.ts";
+import { openChildChannel } from "../../src/harness/tools/subagent/process/channel.ts";
+import { ChildProgress } from "../../src/harness/tools/subagent/process/progress.ts";
+import type { ChildEvent, ChildTask } from "../../src/harness/tools/subagent/process/protocol.ts";
 import { startModelServer } from "./model-server.ts";
 
 /** 两个宿主都执行同一任务，拒绝写入后继续读取流式回复与独立会话。 */

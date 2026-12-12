@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ReviewOpinion } from "../../../../src/harness/approval/dialog-types.ts";
+import type { ReviewOpinion } from "../../../../src/harness/tools/approval/review/dialog-types.ts";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
-import type { SingleTargetRequest } from "../../../../src/harness/approval/types.ts";
+import type { SingleTargetRequest } from "../../../../src/harness/tools/approval/types.ts";
 
 const request: SingleTargetRequest = { cwd: "/workspace", tool: "write", unit: { action: "write_file", remember: true, target: { kind: "path", value: "/workspace/file" } }, detail: { path: "/workspace/file", content: "content" } };
 function open(timeout?: number, delay = 1000) {

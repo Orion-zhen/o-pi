@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { NestedToolCallRecord, TextContent } from "@earendil-works/pi-ai";
-import type { SessionEntry } from "../../../harness/session/types.ts";
-import type { SkillLoadDetails } from "../../../harness/skill-context/types.ts";
+import type { SessionEntry } from "../../../harness/session/history/types.ts";
+import type { SkillLoadDetails } from "../../../harness/context/skills/types.ts";
 import type { ToolDetails } from "./tool-details.ts";
 
 export interface GuiImage {

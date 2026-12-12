@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, Menu, shell, type BrowserWindow } from "electron";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { relativePathWithin } from "../../harness/filesystem/kernel/access-policy.ts";
+import { relativePathWithin } from "../../harness/workspace/filesystem/kernel/access-policy.ts";
 import { localWorkspacePath } from "../../gui/host/workspace/worktree.ts";
 import type { DesktopDrop } from "../../gui/shared/protocol/desktop.ts";
 

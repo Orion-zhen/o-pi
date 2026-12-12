@@ -23,4 +23,4 @@
 - [上下文裁剪](prune.md)
 - [工具遥测](../telemetry/README.md)
 
-实现位于 `src/harness/stats/`、`usage/`、`prune/` 和 `token-counter/`。
+`src/harness/observability/stats/` 统计会话消耗，`src/harness/models/usage/` 查询提供方额度。上下文裁剪与词元计数分别位于 `src/harness/context/prune/` 和 `src/harness/context/token-counter.ts`。

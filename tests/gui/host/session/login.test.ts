@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { WorkspaceModels } from "../../../../src/harness/model-services/workspace-models.ts";
-import { SessionModelConfig } from "../../../../src/harness/model-services/session-config.ts";
+import { WorkspaceModels } from "../../../../src/harness/models/workspace-models.ts";
+import { SessionModelConfig } from "../../../../src/harness/models/config/session-config.ts";
 import { type OAuthAuth, type ProviderAuth } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { runLogin } from "../../../../src/gui/host/session/login.ts";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { deferred } from "../../../helpers/async.ts";
-import { FileCredentials } from "../../../../src/harness/model-services/credentials.ts";
+import { FileCredentials } from "../../../../src/harness/models/auth/credentials.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 import { join } from "node:path";
 

@@ -1,6 +1,6 @@
 import { summarizeActivity } from "./activity-summary.ts";
 import { replyMetrics } from "../messages/metrics.ts";
-import { getAssistantPerformance } from "../../../../../harness/message-performance/types.ts";
+import { getAssistantPerformance } from "../../../../../harness/observability/message-performance/types.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./transcript-items.ts";
 import type { ToolState } from "../../../../shared/messages/types.ts";

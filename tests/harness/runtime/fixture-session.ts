@@ -1,11 +1,11 @@
 import { Type } from "typebox";
 import { openWorkspaceSession } from "../../../src/harness/runtime/open-session.ts";
-import * as workspaceTools from "../../../src/harness/runtime/session/workspace-tools.ts";
+import * as workspaceTools from "../../../src/harness/session/tools/execution.ts";
 import { GuiDialogs } from "../../../src/gui/host/session/dialogs.ts";
-import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
-import { UsageService } from "../../../src/harness/usage/service.ts";
+import { SessionApprovalStore } from "../../../src/harness/tools/approval/rules/store.ts";
+import { UsageService } from "../../../src/harness/models/usage/service.ts";
 import { vi } from "vitest";
-import type { SessionManager } from "../../../src/harness/session/manager.ts";
+import type { SessionManager } from "../../../src/harness/session/history/manager.ts";
 
 export async function openFixtureSession(manager: SessionManager, signal = new AbortController().signal, selectTrust = async () => "仅本次不信任") {
 	const ui = new GuiDialogs(() => {}, () => 0, { get: () => "", set() {} }).context();

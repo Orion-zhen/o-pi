@@ -1,5 +1,5 @@
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
-import { WorkspaceModels } from "../../../src/harness/model-services/workspace-models.ts";
+import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
@@ -86,7 +86,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 
 	it("文件资源绑定客户端，支持 Range，刷新复用地址且旧版本不可混读", async () => {
 		const cwd = gui.workspaceRoot;
-		await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
+		await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
 		const preview = async () => {
 			const response = await fetch(`${server.url}/api/query`, { method: "POST", headers: headers(), body: body({ query: "previewFile", cwd, path: "document.pdf" }) });
 			expect(response.status).toBe(200);

@@ -29,7 +29,7 @@ import { SessionInspector } from "./session-inspector.tsx";
 import { SessionActions } from "@/features/sessions/session-actions.tsx";
 import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import { SessionHeading } from "@/features/sessions/session-heading.tsx";
-import { locationProtocol } from "../../../harness/remote-workspaces/connections/target.ts";
+import { locationProtocol } from "../../../harness/workspace/remote/connections/target.ts";
 import { useGui } from "./use-gui.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { StartupEntranceContext, type StartupRegion } from "./welcome/startup-entrance.tsx";

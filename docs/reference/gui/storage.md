@@ -8,7 +8,7 @@
 
 “子代理运行会话”按 JSONL 文件统计，默认目录为 `~/.pi/agent/subagent-runs/`，包含本地和远程工作区的子会话。删除记录后，父会话保留最终结果，但不能再从磁盘回放该子会话。
 
-应用写入位置和扫描共用 `src/harness/storage/paths.ts`。会话使用宿主的会话目录，Desktop 使用 Electron 目录与缓存 API。
+应用写入位置和扫描共用 `src/harness/platform/storage/paths.ts`。会话使用宿主的会话目录，Desktop 使用 Electron 目录与缓存 API。
 
 ## 删除
 

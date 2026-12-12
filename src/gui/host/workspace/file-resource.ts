@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
-import type { PreviewSource } from "../../../harness/filesystem/contracts/native.ts";
+import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
+import type { PreviewSource } from "../../../harness/workspace/filesystem/contracts/native.ts";
 import { localWorktree } from "./worktree.ts";
 
 export interface FileResource {

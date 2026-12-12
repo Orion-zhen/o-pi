@@ -1,4 +1,4 @@
-import type { LspStdioTransport, LspTcpTransport } from "../../harness/lsp/types.ts";
+import type { LspStdioTransport, LspTcpTransport } from "../../harness/workspace/lsp/types.ts";
 
 export interface GuiLspServer {
 	id: string;

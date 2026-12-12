@@ -1,4 +1,4 @@
-import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
+import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { useCallback, useMemo } from "react";
 import { AnimatePresence } from "motion/react";
 import type { useStartupMotion } from "./welcome/use-startup-motion.ts";

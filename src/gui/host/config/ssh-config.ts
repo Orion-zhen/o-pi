@@ -4,9 +4,9 @@ import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { replaceConfigFile } from "../../../harness/config/file.ts";
-import { isNotFound } from "../../../harness/config/loader.ts";
-import { sshProgram } from "../../../harness/remote-workspaces/connections/ssh/launch.ts";
+import { replaceConfigFile } from "../../../harness/workspace/config/file.ts";
+import { isNotFound } from "../../../harness/workspace/config/loader.ts";
+import { sshProgram } from "../../../harness/workspace/remote/connections/ssh/launch.ts";
 
 const run = promisify(execFile);
 const configPath = () => path.join(userInfo().homedir, ".ssh", "config");

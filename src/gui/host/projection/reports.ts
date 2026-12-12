@@ -1,7 +1,7 @@
-import type { SessionEntry } from "../../../harness/session/types.ts";
-import type { WorkspaceSession } from "../../../harness/runtime/session/workspace-session.ts";
-import type { StatsSnapshot } from "../../../harness/stats/types.ts";
-import type { LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
+import type { SessionEntry } from "../../../harness/session/history/types.ts";
+import type { WorkspaceSession } from "../../../harness/session/workspace-session.ts";
+import type { StatsSnapshot } from "../../../harness/observability/stats/types.ts";
+import type { LiveTelemetryReport } from "../../../harness/observability/telemetry/report/types.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 
 type ReportSource = { session: WorkspaceSession; entry: SessionEntry | undefined; idle: boolean };

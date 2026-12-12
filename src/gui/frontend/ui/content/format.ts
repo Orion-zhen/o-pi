@@ -1,4 +1,4 @@
-import { remoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
+import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 
 export function workspaceLabel(cwd: string): string {
 	const remote = remoteLocation(cwd);

@@ -1,4 +1,4 @@
-import { isSkillLoadDetails } from "../../../harness/skill-context/types.ts";
+import { isSkillLoadDetails } from "../../../harness/context/skills/types.ts";
 import { clean } from "../text.ts";
 import { subagentSummary, toolDetails, type ToolDetails } from "./tool-details.ts";
 import type { GuiToolResult, ToolOutput } from "./types.ts";

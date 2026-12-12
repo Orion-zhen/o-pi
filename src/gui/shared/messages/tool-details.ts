@@ -1,8 +1,8 @@
 import { arr, bool, compile, lit, num, obj, oneOf, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 
-import { isSubagentCard, type SubagentCard } from "../../../harness/subagent/card.ts";
+import { isSubagentCard, type SubagentCard } from "../../../harness/tools/subagent/card.ts";
 import { short } from "../protocol/schema.ts";
-import type { SkillLoadDetails } from "../../../harness/skill-context/types.ts";
+import type { SkillLoadDetails } from "../../../harness/context/skills/types.ts";
 
 // 只校验展示会读取的字段，扩展的其他数据原样保留。
 const pathKind = oneOf(["directory", "file", "symlink", "other"]);

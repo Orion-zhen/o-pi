@@ -1,8 +1,8 @@
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { opendir } from "node:fs/promises";
-import { previewFileStat, previewOpenFlags } from "../harness/filesystem/platform/node/preview-file.ts";
-import type { NativeDirectoryEntry } from "../harness/filesystem/contracts/native.ts";
-import type { PreviewFileStat } from "../harness/remote-workspaces/protocol.ts";
+import { previewFileStat, previewOpenFlags } from "../harness/workspace/filesystem/platform/node/preview-file.ts";
+import type { NativeDirectoryEntry } from "../harness/workspace/filesystem/contracts/native.ts";
+import type { PreviewFileStat } from "../harness/workspace/remote/protocol.ts";
 
 type Output = (bytes: Buffer) => Promise<void>;
 

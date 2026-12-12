@@ -7,7 +7,7 @@ import { Transcript } from "../../../../../../src/gui/frontend/features/chat/tra
 import type { TextContent, UserMessage } from "@earendil-works/pi-ai";
 import { transcriptReplies } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-replies.ts";
 import { assistant, call, result, source, emptyTranscriptProps } from "../../../../helpers/transcript-fixtures.ts";
-import { SKILL_CONTEXT_MESSAGE } from "../../../../../../src/harness/skill-context/types.ts";
+import { SKILL_CONTEXT_MESSAGE } from "../../../../../../src/harness/context/skills/types.ts";
 
 const user: UserMessage = { role: "user", content: "检查项目", timestamp: 1 };
 const text = (value: string): TextContent => ({ type: "text", text: value });

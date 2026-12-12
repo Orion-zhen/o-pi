@@ -1,4 +1,4 @@
-import type { WebFetchSuccessDetails, WebSearchSuccessDetails } from "../../../../../../src/harness/web-tools/core/types.ts";
+import type { WebFetchSuccessDetails, WebSearchSuccessDetails } from "../../../../../../src/harness/tools/web/core/types.ts";
 
 export const searchDetails: WebSearchSuccessDetails = {
 	status: "success", query: "React streaming UI", providers: ["brave_api", "tinyfish"], downloaded_bytes: 2048, duration_ms: 120, attempts: [],

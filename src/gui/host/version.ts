@@ -1,5 +1,5 @@
 import manifest from "../../../package.json" with { type: "json" };
-import { isRecord } from "../../harness/config/values.ts";
+import { isRecord } from "../../harness/platform/record.ts";
 
 export async function checkVersion(signal: AbortSignal): Promise<string | null> {
 	if (process.env.PI_OFFLINE !== undefined || process.env.PI_SKIP_VERSION_CHECK !== undefined) return null;

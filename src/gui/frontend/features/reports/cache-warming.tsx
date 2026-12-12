@@ -1,5 +1,5 @@
 import { useContext, type ReactNode } from "react";
-import type { StatsSnapshot } from "../../../../harness/stats/types.ts";
+import type { StatsSnapshot } from "../../../../harness/observability/stats/types.ts";
 import { ContentVisible } from "@/ui/collapsible.tsx";
 import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
 import { Facts, money, number, Section } from "./shared.tsx";

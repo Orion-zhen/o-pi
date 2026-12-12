@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Home } from "lucide-react";
 import { Check } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { remoteLocation, type RemoteTarget } from "../../../../harness/remote-workspaces/connections/target.ts";
+import { remoteLocation, type RemoteTarget } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
 import { workspaceActivities, type SessionActivity } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";

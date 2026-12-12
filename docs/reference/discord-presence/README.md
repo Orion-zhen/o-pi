@@ -50,4 +50,4 @@ Presence 将活动发布到宿主电脑上的 Discord Desktop。配置开启且 
 
 Unix 协调目录使用 0700，套接字尽力使用 0600。守护进程取得锁后才清理崩溃遗留的套接字。Windows 使用按用户区分的命名管道，由首个监听者独占。最后一个参与者退出后清除活动并关闭协调进程。升级时请先退出所有已开启 Presence 的旧会话，再启动新版本，以免混用不同版本的协调协议。
 
-Desktop 通过 Electron Node 模式启动共享 headless 入口，Web 重启自身二进制。实现位于 `src/harness/discord-presence/`。
+Desktop 通过 Electron Node 模式启动共享 headless 入口，Web 重启自身二进制。实现位于 `src/harness/integrations/discord-presence/`。

@@ -24,7 +24,7 @@ it("read PDF 经 GUI 宿主将按模型限制缩放的页面图片发送给模�
 	process.env.PI_OFFLINE = "1";
 	await mkdir(cwd);
 	await mkdir(path.join(agentDir, "configs"), { recursive: true });
-	await copyFile("tests/harness/file-tools/fixtures/read/vector.pdf", path.join(cwd, "document.pdf"));
+	await copyFile("tests/harness/tools/files/fixtures/read/vector.pdf", path.join(cwd, "document.pdf"));
 	model = await startModelServer((request) => request.messages.some((message) => message.role === "tool")
 		? { text: "PDF 验证完成" }
 		: { tool: "read", args: { path: "document.pdf", pages: "1" } });

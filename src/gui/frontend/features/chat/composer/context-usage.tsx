@@ -1,7 +1,7 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
 import { contextMessages } from "../transcript/transcript-location.ts";
-import { summarizeUsage } from "../../../../../harness/stats/usage.ts";
+import { summarizeUsage } from "../../../../../harness/observability/stats/usage.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 
 export function ContextUsage({ snapshot }: { snapshot: GuiSnapshot }) {

@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import type { AgentProcess, HostServices } from "../../../harness/runtime/host-services.ts";
+import type { AgentProcess, HostServices } from "../../../harness/platform/process/host-services.ts";
 import type { ProcessCommand, ProcessEvent, ServiceCall, ServiceReply, ServiceRequest, SocketOptions } from "./contract.ts";
 
 export type OpenWebSocket = (url: string, options: SocketOptions) => Promise<Electron.MessagePortMain>;

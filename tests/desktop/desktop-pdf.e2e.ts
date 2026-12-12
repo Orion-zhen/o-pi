@@ -9,7 +9,7 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 	model = await startModelServer((request) => request.messages.some((message) => message.role === "tool")
 		? { text: "已读取 PDF 的两页内容" }
 		: { tool: "read", args: { path: "document.pdf" } });
-	await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
+	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
 		defaultProjectTrust: "never", defaultProvider: "pdf-test", defaultModel: "test",

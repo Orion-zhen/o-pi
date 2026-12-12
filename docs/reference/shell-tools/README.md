@@ -99,4 +99,4 @@ Codemode 读取最多 1 MiB 的独立原始文本结果，超限保留头尾。�
 
 本地和 SSH 工作区的模型 Shell 都由 opi 处理执行、超时和取消。主 Shell 退出后，如果后台进程不再输出，执行器不会等它退出。需要把后台任务纳入命令的超时与取消时，在脚本中使用 `wait`。SSH 手动 `!` 由 worker 执行，逐块等待输出写入连接。日志创建或写入失败不改变命令状态和内存预览。需要保留日志时，结果用 `full_output_error` 返回失败原因，不提供日志路径。
 
-Shell 实现位于 `src/harness/shell-tools/`。`runtime/` 管理运行环境，`output/capture.ts` 保留内存中的输出窗口，`output/log.ts` 管理磁盘日志。`output/view.ts` 和 `output/preview.ts` 清理并渲染模型预览。
+Shell 实现位于 `src/harness/tools/shell/`。`runtime/` 管理运行环境，`output/capture.ts` 保留内存中的输出窗口，`output/log.ts` 管理磁盘日志。`output/view.ts` 和 `output/preview.ts` 清理并渲染模型预览。

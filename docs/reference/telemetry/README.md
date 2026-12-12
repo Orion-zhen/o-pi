@@ -63,4 +63,4 @@ bun scripts/generate-telemetry-report.mjs --input /path/to/runs --output /path/t
 
 `input(params)` 读取代理循环校验后的参数，`result(details)` 仅读取结果详情。两种投影都限制数量和长度。修复观察器只记录修复状态和操作摘要。
 
-采集实现位于 `src/harness/telemetry/`，报表实现在其 `report/` 子目录。排序含义见[文件工具排序](../file-tools/ranking.md)，计数方法见[词元估算](../statistics/token-counter.md)。
+采集实现位于 `src/harness/observability/telemetry/`，报表实现在其 `report/` 子目录。排序含义见[文件工具排序](../file-tools/ranking.md)，计数方法见[词元估算](../statistics/token-counter.md)。

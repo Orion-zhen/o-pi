@@ -1,6 +1,6 @@
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
-import { equalConfigValues } from "../../../../../harness/config/values.ts";
-import { configObject, type ConfigObject } from "../../../../../harness/model-services/document.ts";
+import { equalConfigValues } from "../../../../../harness/workspace/config/values.ts";
+import { configObject, type ConfigObject } from "../../../../../harness/models/config/document.ts";
 import { MERGED_COMPAT_FIELDS, serviceCompatSettings } from "./compat-settings.ts";
 import { modelLayers, type ModelSettings, type DraftFields, type DraftProvider } from "./model-settings.ts";
 import { thinkingSettings } from "./thinking-settings.ts";

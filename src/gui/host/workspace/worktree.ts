@@ -1,13 +1,13 @@
 import { homedir } from "node:os";
 import path from "node:path";
-import type { ConfigProject } from "../../../harness/config/loader.ts";
-import type { PreviewSource } from "../../../harness/filesystem/contracts/native.ts";
-import { checkDeletedWorkspacePath, resolveWorkspacePath } from "../../../harness/filesystem/kernel/workspace-path.ts";
-import { directoryExists, NodeNativeFileSystem } from "../../../harness/filesystem/platform/node/native-filesystem.ts";
-import type { CompletionWorkspace } from "../../../harness/filesystem/services/path-completion.ts";
-import { worktreeGit } from "../../../harness/git-worktree/command.ts";
-import { findLspExecutable } from "../../../harness/lsp/executable.ts";
-import { openPreviewFile } from "../../../harness/filesystem/platform/node/preview-file.ts";
+import type { ConfigProject } from "../../../harness/workspace/config/loader.ts";
+import type { PreviewSource } from "../../../harness/workspace/filesystem/contracts/native.ts";
+import { checkDeletedWorkspacePath, resolveWorkspacePath } from "../../../harness/workspace/filesystem/kernel/workspace-path.ts";
+import { directoryExists, NodeNativeFileSystem } from "../../../harness/workspace/filesystem/platform/node/native-filesystem.ts";
+import type { CompletionWorkspace } from "../../../harness/workspace/filesystem/services/path-completion.ts";
+import { worktreeGit } from "../../../harness/workspace/git-worktree.ts";
+import { findLspExecutable } from "../../../harness/workspace/lsp/executable.ts";
+import { openPreviewFile } from "../../../harness/workspace/filesystem/platform/node/preview-file.ts";
 
 export interface Worktree extends CompletionWorkspace {
 	configProject: ConfigProject;

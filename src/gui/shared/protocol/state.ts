@@ -1,16 +1,16 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { SessionRecovery } from "../../../harness/runtime/session/recovery.ts";
-import type { CacheWarmingMode } from "../../../harness/runtime/cache-warming-mode.ts";
-import type { AutoTitleState } from "../../../harness/auto-title/session.ts";
-import type { CodexSpeed } from "../../../harness/codex-speed/types.ts";
-import type { UsageSnapshot } from "../../../harness/usage/types.ts";
-import type { ApprovalVariable, ApprovalChoice, ReviewState } from "../../../harness/approval/dialog-types.ts";
-import type { targetApprovalDetails } from "../../../harness/approval/presentation.ts";
-import type { ApprovalUnit } from "../../../harness/approval/types.ts";
+import type { SessionRecovery } from "../../../harness/session/recovery.ts";
+import type { CacheWarmingMode } from "../../../harness/models/requests/cache-warming-mode.ts";
+import type { AutoTitleState } from "../../../harness/session/auto-title/session.ts";
+import type { CodexSpeed } from "../../../harness/models/codex-speed/types.ts";
+import type { UsageSnapshot } from "../../../harness/models/usage/types.ts";
+import type { ApprovalVariable, ApprovalChoice, ReviewState } from "../../../harness/tools/approval/review/dialog-types.ts";
+import type { targetApprovalDetails } from "../../../harness/tools/approval/presentation.ts";
+import type { ApprovalUnit } from "../../../harness/tools/approval/types.ts";
 import type { GuiEntry, GuiMessage, GuiNestedCalls, GuiToolOutput } from "../messages/types.ts";
 import type { GuiToolSelectionItem } from "../config/mcp.ts";
-import type { ToolPreset } from "../../../harness/tool-defaults/types.ts";
+import type { ToolPreset } from "../../../harness/tools/defaults/types.ts";
 
 export const queueModes = ["one-at-a-time", "all"] as const;
 

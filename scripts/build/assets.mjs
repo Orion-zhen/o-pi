@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { TREE_SITTER_LANGUAGES } from "../../src/harness/syntax-tree/grammars.ts";
+import { TREE_SITTER_LANGUAGES } from "../../src/harness/platform/syntax-tree/grammars.ts";
 import { runtimePlugin } from "./plugins.mjs";
 import { hostPlatform } from "./platform.mjs";
 import { prepareNativeModules } from "./native.mjs";
@@ -23,7 +23,7 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 	for (const directory of ["defaults", "schemas"]) await add(path.join(root, "agent", directory), `agent/${directory}`);
 	await add(path.join(root, "LICENSE"), "licenses/opi.txt");
 	await add(path.join(root, "src/harness/runtime/UPSTREAM.md"), "licenses/pi.md");
-	await add(path.join(root, "src/harness/workspace/mcp/UPSTREAM.md"), "licenses/mcp.md");
+	await add(path.join(root, "src/harness/tools/mcp/UPSTREAM.md"), "licenses/mcp.md");
 	if (!worker) {
 		if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh");
 		for (const name of ["README.md", "agent/models.example.jsonc", "agent/settings.example.jsonc"]) await add(path.join(root, name), name);
@@ -47,9 +47,9 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 	}
 
 	for (const [name, entry] of [
-		["parser-worker", path.join(root, "src/harness/file-tools/grep/parser-worker.ts")],
-		["regex-worker", path.join(root, "src/harness/file-tools/grep/regex-worker.ts")],
-		["heic-worker", path.join(root, "src/harness/media/heic-worker.ts")],
+		["parser-worker", path.join(root, "src/harness/tools/files/grep/analysis/parser-worker.ts")],
+		["regex-worker", path.join(root, "src/harness/tools/files/grep/scan/regex-worker.ts")],
+		["heic-worker", path.join(root, "src/harness/platform/media/heic/heic-worker.ts")],
 	]) {
 		const output = path.join(staging, "workers", `${name}.mjs`);
 		const result = await Bun.build({ entrypoints: [entry], target, format: "esm", minify: true, plugins: [runtimePlugin()] });

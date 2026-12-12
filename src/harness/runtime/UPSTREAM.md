@@ -4,13 +4,13 @@
 
 | 上游 | 本地 |
 | --- | --- |
-| `core/session-manager.ts`、`core/messages.ts`、`core/session-export.ts`、`config.ts`、`utils/paths.ts` | `src/harness/session/` 的 JSONL 读写、回放、导出与目录解析 |
-| `extensions/codemode/`、`../docs/codemode.md` | `src/harness/codemode/`、`src/harness/tool-loadout/codemode.ts`、`docs/reference/codemode/scripts.md` |
-| `core/agent-session.ts`、`core/settings-schema.ts` | `src/harness/runtime/session/{workspace-session,recovery,types}.ts`、`src/harness/runtime/settings-file.ts` |
-| `core/compaction/{compaction,branch-summarization,utils}.ts` | `src/harness/runtime/session/compaction/`、`src/harness/runtime/session/context-budget.ts` |
-| `core/model-{config,runtime,resolver}.ts` | `src/harness/model-services/` |
-| `core/bash-executor.ts`、`core/tools/truncate.ts`、`utils/{ansi,shell}.ts` | `src/harness/shell-tools/user-bash.ts`，ANSI 处理另保留 Sindre Sorhus 的 MIT 许可 |
-| `core/export-html/`、`modes/interactive/theme/`、`extensions/codemode/renderer.ts` | `src/harness/session/html.ts`、`assets/export-html/` |
+| `core/session-manager.ts`、`core/messages.ts`、`core/session-export.ts`、`config.ts`、`utils/paths.ts` | `src/harness/session/history/`、`src/harness/context/convert.ts`、`src/harness/platform/storage/agent-paths.ts` |
+| `extensions/codemode/`、`../docs/codemode.md` | `src/harness/tools/codemode/`、`src/harness/tools/discovery/codemode.ts`、`src/harness/platform/text/truncate.ts`、`docs/reference/codemode/scripts.md` |
+| `core/agent-session.ts`、`core/settings-schema.ts` | `src/harness/session/{workspace-session,recovery,events,options}.ts`、`src/harness/session/settings/file.ts` |
+| `core/compaction/{compaction,branch-summarization,utils}.ts` | `src/harness/context/compaction/`、`src/harness/context/budget.ts` |
+| `core/model-{config,runtime,resolver}.ts` | `src/harness/models/`、`src/harness/workspace/config/resolve-value.ts` |
+| `core/bash-executor.ts`、`core/tools/truncate.ts`、`utils/{ansi,shell}.ts` | `src/harness/tools/shell/user-bash.ts`，ANSI 处理另保留 Sindre Sorhus 的 MIT 许可 |
+| `core/export-html/`、`modes/interactive/theme/`、`extensions/codemode/renderer.ts` | `src/harness/session/history/html.ts`、`assets/export-html/` |
 
 压缩和分支摘要读取 opi 会话投影，使用当前会话的模型请求和重试策略。导出文件在浏览器中直接展示工具结果，模板依赖的许可保存在 `assets/export-html/vendor/`。上游许可如下。
 

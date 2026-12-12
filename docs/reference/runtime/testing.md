@@ -6,7 +6,7 @@
 
 ```bash
 bun run typecheck
-bun run vitest run tests/harness/<模块>
+bun run vitest run tests/harness/tools/files tests/harness/context
 ```
 
 `bun run test` 直接运行 Vitest，可附加测试目录或文件路径。
@@ -31,7 +31,7 @@ bun run typecheck
 bun run build
 bun run build:remote-worker
 bun scripts/build.mjs tar web desktop remote-worker --dir
-OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/host tests/harness/session
+OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/host tests/harness/session tests/harness/runtime
 ```
 
 检查安装树和发行资源，确认无需额外的 Pi 安装。Web 单文件和目录包应能在仓库外用 `--help` 启动，目录包须保留完整 `app/`。
@@ -42,12 +42,12 @@ OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/hos
 
 ```bash
 bun run build:remote-worker
-OPI_TEST_SSHD=1 bun run test tests/harness/remote-workspaces tests/gui/host/host.test.ts
+OPI_TEST_SSHD=1 bun run test tests/harness/workspace/remote tests/gui/host/host.test.ts
 ```
 
-原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/remote-workspaces/native-windows.test.ts`。
+原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/workspace/remote/native-windows.test.ts`。
 
-要从任意宿主验证只有 PowerShell 的 Windows 远端，将 `OPI_TEST_POWERSHELL_ONLY_SSH_TARGET` 设为该机的 SSH 别名，运行 `bun run vitest run tests/harness/remote-workspaces/powershell-only.test.ts`。
+要从任意宿主验证只有 PowerShell 的 Windows 远端，将 `OPI_TEST_POWERSHELL_ONLY_SSH_TARGET` 设为该机的 SSH 别名，运行 `bun run vitest run tests/harness/workspace/remote/powershell-only.test.ts`。
 
 ## Web 界面
 

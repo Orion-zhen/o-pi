@@ -1,0 +1,53 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { fsValue } from "../../../../src/harness/workspace/filesystem/contracts/result.ts";
+import { FileSystemRuntime } from "../../../../src/harness/workspace/filesystem/runtime.ts";
+import { fileConfig } from "../../../helpers/file-config.ts";
+import { useTempDir } from "../../../helpers/lifecycle.ts";
+
+const workspace = useTempDir("o-pi-content-");
+
+async function openScan(input: string) {
+	const runtime = new FileSystemRuntime();
+	onTestFinished(() => runtime.dispose());
+	const cwd = workspace.path;
+	const { filesystem, dispose } = fsValue(await runtime.open({ cwd, policy: (await fileConfig(cwd)).filesystem }));
+	const file = fsValue(await filesystem.paths.resolveExisting(input, { expected: "file", followFinalSymlink: false }));
+	const scan = fsValue(await filesystem.content.scanLines(file, fsValue(await filesystem.metadata.stat(file))));
+	return { scan, dispose };
+}
+
+describe("流式搜索文件内容", () => {
+	it("长行中的多字节字符和换行跨越读取边界时，保留行内容和字节位置", async () => {
+		const first = "x".repeat(65_535) + "β";
+		const second = "y".repeat(65_533);
+		await writeFile(path.join(workspace.path, "long.txt"), `${first}\n${second}\r\nend`);
+		const { scan } = await openScan("long.txt");
+		const lines = (await Array.fromAsync(scan)).map(fsValue);
+		expect(lines).toEqual([
+			{ line: 1, text: first, byteStart: 0, byteEnd: 65_537 },
+			{ line: 2, text: second, byteStart: 65_538, byteEnd: 131_071 },
+			{ line: 3, text: "end", byteStart: 131_073, byteEnd: 131_076 },
+		]);
+	});
+
+	it("流式扫描已打开的文件被改写时报告快照失效", async () => {
+		const file = path.join(workspace.path, "changing.txt");
+		await writeFile(file, "line\n");
+		const { scan } = await openScan("changing.txt");
+		await writeFile(file, "updated line\n");
+		expect((await Array.fromAsync(scan)).at(-1)).toMatchObject({ ok: false, error: { code: "changed-during-read" } });
+	});
+
+	it("首行返回后关闭租约会中断后续扫描", async () => {
+		await writeFile(path.join(workspace.path, "large.txt"), `first\n${"x".repeat(70_000)}\n`);
+		const { scan, dispose } = await openScan("large.txt");
+		const iterator = scan[Symbol.asyncIterator]();
+		expect(await iterator.next()).toMatchObject({ value: { ok: true, value: { text: "first" } } });
+		dispose();
+		expect(await iterator.next()).toMatchObject({ value: { ok: false, error: { code: "aborted" } } });
+		await iterator.return?.();
+	});
+});

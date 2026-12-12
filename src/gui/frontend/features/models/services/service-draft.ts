@@ -1,7 +1,7 @@
 import { applyEdits, modify } from "jsonc-parser";
-import { equalConfigValues } from "../../../../../harness/config/values.ts";
-import { parseModelsDocument, type ConfigPath, type ModelsDocument } from "../../../../../harness/model-services/document.ts";
-import type { ModelsConfig } from "../../../../../harness/model-services/schema.ts";
+import { equalConfigValues } from "../../../../../harness/workspace/config/values.ts";
+import { parseModelsDocument, type ConfigPath, type ModelsDocument } from "../../../../../harness/models/config/document.ts";
+import type { ModelsConfig } from "../../../../../harness/models/config/schema.ts";
 import { comparableModelsDocument } from "./settings-view.ts";
 
 export type ChangeConfig = (path: ConfigPath, value: unknown) => void;

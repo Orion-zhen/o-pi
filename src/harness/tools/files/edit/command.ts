@@ -1,0 +1,238 @@
+import type { FileToolLimits } from "../limits.ts";
+import type { ContentVersion, TextContent } from "../../../workspace/filesystem/contracts/content.ts";
+import type { MutationSnapshot } from "../../../workspace/filesystem/contracts/mutation.ts";
+import { decodeText } from "../../../workspace/filesystem/services/text.ts";
+import type { TargetRef } from "../../../workspace/filesystem/contracts/path.ts";
+import { FileSystemError } from "../../../workspace/filesystem/contracts/result.ts";
+import type { WorkspaceFileSystem } from "../../../workspace/filesystem/contracts/workspace.ts";
+import type { LspMutationBaseline as DiagnosticSnapshot, MutationLineRange } from "../../../workspace/lsp/types.ts";
+import {
+	captureMutationDiagnostics,
+	collectMutationDiagnostics,
+	type MutationDiagnosticsSource,
+} from "../shared/mutation-diagnostics.ts";
+import { fail, isFailed, mapFsError, type FailedResult, type ToolOutcome } from "../shared/result.ts";
+import { textDiff } from "../shared/text-diff.ts";
+import { validateReplacements } from "./validation.ts";
+import type { EditParams, EditPreviewSuccess, EditReplacement, EditSuccess } from "./types.ts";
+
+const encoder = new TextEncoder();
+const UTF8_BOM = new Uint8Array([0xef, 0xbb, 0xbf]);
+
+interface EditedContent {
+	readonly file: TextContent;
+	readonly updatedText: string;
+	readonly changedRanges: readonly MutationLineRange[];
+	readonly preview: EditPreviewSuccess;
+}
+
+interface PreparedEdit extends EditedContent {
+	readonly baseline: DiagnosticSnapshot | undefined;
+}
+
+class EditPreparationError extends Error {
+	constructor(readonly result: FailedResult) {
+		super(result.error.message);
+	}
+}
+
+interface EditObservationStore {
+	get(target: TargetRef): ContentVersion | undefined;
+}
+
+interface EditCommandContext {
+	readonly observation: EditObservationStore;
+	readonly diagnostics?: MutationDiagnosticsSource;
+	readonly onPrepared: (preview: EditPreviewSuccess) => void;
+	readonly filesystem: WorkspaceFileSystem;
+	readonly limits: Readonly<Pick<FileToolLimits, "edit_max_file_bytes">>;
+}
+
+/** Applies exact replacements against the queued current snapshot. */
+export async function editFile(params: EditParams, context: EditCommandContext): Promise<ToolOutcome<EditSuccess>> {
+	const target = await resolveEditMutationTarget(params.path, context.filesystem);
+	if (isFailed(target)) return target;
+
+	const mutated = await context.filesystem.mutations.run<PreparedEdit>(
+		target,
+		{
+			createParents: false,
+			maxBytes: context.limits.edit_max_file_bytes,
+		},
+		async (snapshot) => {
+			const file = validateSnapshot(snapshot, target, context);
+			if (isFailed(file)) throw new EditPreparationError(file);
+			const prepared = prepareEdit(file, target.displayPath, params.edits, context);
+			if (isFailed(prepared)) throw new EditPreparationError(prepared);
+			const bytes = buildTextBytes(prepared.updatedText, file.hasBom);
+			context.onPrepared(prepared.preview);
+			const baseline = await captureMutationDiagnostics(context.diagnostics, target);
+			return { bytes, prepared: { ...prepared, baseline } };
+		},
+	).catch((error: unknown) => {
+		if (error instanceof EditPreparationError) return error.result;
+		if (error instanceof FileSystemError) return mapMutationError(error.error);
+		throw error;
+	});
+	if (isFailed(mutated)) return mutated;
+	const { receipt, prepared } = mutated;
+	const { file: before, updatedText, changedRanges, preview, baseline } = prepared;
+	const result: EditSuccess = {
+		...preview,
+		status: "applied",
+		path: receipt.target.displayPath,
+		old_version: before.hash,
+		new_version: receipt.hash,
+		old_size_bytes: before.sizeBytes,
+		new_size_bytes: receipt.sizeBytes,
+	};
+	const diagnostics = await collectMutationDiagnostics(context.diagnostics, {
+		target: receipt.target,
+		content: updatedText,
+		created: false,
+		changedRanges,
+		...(baseline === undefined ? {} : { baseline }),
+	});
+	if (diagnostics !== undefined) result.lsp = { diagnostics };
+	return result;
+}
+
+function prepareEdit(
+	file: TextContent,
+	path: string,
+	edits: readonly EditReplacement[],
+	context: EditCommandContext,
+): ToolOutcome<EditedContent> {
+	const updated = applyReplacements(file.text, edits, path);
+	if (isFailed(updated)) return updated;
+	const outputError = validateTextSize(updated.text, file.hasBom, path, context.limits.edit_max_file_bytes);
+	if (outputError !== undefined) return outputError;
+	const rendered = textDiff(file.text, updated.text);
+	return {
+		file,
+		updatedText: updated.text,
+		changedRanges: updated.changedRanges,
+		preview: {
+			status: "preview", path, replacements: updated.replacements, diff: rendered.diff,
+			...(rendered.firstChangedLine === undefined ? {} : { firstChangedLine: rendered.firstChangedLine }),
+		},
+	};
+}
+
+async function resolveEditMutationTarget(
+	path: string,
+	filesystem: WorkspaceFileSystem,
+): Promise<ToolOutcome<TargetRef>> {
+	const target = await filesystem.paths.resolveTarget(path);
+	if (!target.ok) return mapFsError(target.error, { notFound: "file" });
+	if (target.value.existingKind === undefined) {
+		return fail("FILE_NOT_FOUND", "File does not exist.", { path: target.value.displayPath });
+	}
+	if (target.value.existingKind !== "file") {
+		return fail("NOT_A_FILE", "Path is not a regular file.", { path: target.value.displayPath });
+	}
+	return target.value;
+}
+
+function validateSnapshot(
+	snapshot: MutationSnapshot,
+	target: TargetRef,
+	context: EditCommandContext,
+): ToolOutcome<TextContent> {
+	if (!snapshot.exists) return fail("FILE_NOT_FOUND", "File does not exist.", { path: target.displayPath });
+	const file = decodeText(snapshot, target.displayPath);
+	if (!file.ok) return mapFsError(file.error, { notFound: "file" });
+	const expected = context.observation.get(target);
+	if (expected === undefined) {
+		return fail("READ_REQUIRED", "Read the file before editing it.", {
+			path: target.displayPath,
+			next: "Read the file, then create a new edit operation.",
+		});
+	}
+	if (expected.hash !== file.value.hash) {
+		return fail("STALE_READ", "The file changed after it was read. Read the file again before editing.", {
+			path: target.displayPath,
+			next: "Read the file again, then create a new edit operation.",
+			expected: expected.hash,
+			actual: file.value.hash,
+		});
+	}
+	return file.value;
+}
+
+function applyReplacements(
+	text: string,
+	replacements: readonly EditReplacement[],
+	path: string,
+): ToolOutcome<{ text: string; replacements: number; changedRanges: readonly MutationLineRange[] }> {
+	const matches = validateReplacements(text, replacements, path);
+	if (isFailed(matches)) return matches;
+	const outputChunks: string[] = [];
+	const changedRanges: MutationLineRange[] = [];
+	let cursor = 0;
+	let outputLine = 1;
+	for (const match of matches) {
+		const unchanged = text.slice(cursor, match.start);
+		outputChunks.push(unchanged);
+		outputLine += countLineFeeds(unchanged);
+
+		const startLine = outputLine;
+		outputChunks.push(match.replacement.new);
+		outputLine += countLineFeeds(match.replacement.new);
+		appendChangedRange(changedRanges, startLine, outputLine);
+		cursor = match.end;
+	}
+	outputChunks.push(text.slice(cursor));
+	return {
+		text: outputChunks.join(""),
+		replacements: matches.length,
+		changedRanges,
+	};
+}
+
+function buildTextBytes(text: string, hasBom: boolean): Uint8Array {
+	const body = encoder.encode(text);
+	if (!hasBom) return body;
+	const bytes = new Uint8Array(UTF8_BOM.byteLength + body.byteLength);
+	bytes.set(UTF8_BOM);
+	bytes.set(body, UTF8_BOM.byteLength);
+	return bytes;
+}
+
+function validateTextSize(text: string, hasBom: boolean, path: string, maxBytes: number): FailedResult | undefined {
+	const size = Buffer.byteLength(text, "utf8") + (hasBom ? UTF8_BOM.byteLength : 0);
+	if (size <= maxBytes) return undefined;
+	return fail("OUTPUT_LIMIT_EXCEEDED", "File exceeds the configured byte limit.", {
+		path,
+		details: { limit: maxBytes, size },
+	});
+}
+
+function countLineFeeds(text: string): number {
+	let count = 0;
+	for (let index = 0; index < text.length; index += 1) {
+		if (text.charCodeAt(index) === 10) count += 1;
+	}
+	return count;
+}
+
+function appendChangedRange(ranges: MutationLineRange[], startLine: number, endLine: number): void {
+	const previous = ranges.at(-1);
+	if (previous === undefined || startLine > previous.endLine + 1) {
+		ranges.push({ startLine, endLine });
+		return;
+	}
+	previous.endLine = Math.max(previous.endLine, endLine);
+}
+
+function mapMutationError(error: Parameters<typeof mapFsError>[0]): FailedResult {
+	if (error.code !== "changed-during-read") return mapFsError(error, { notFound: "file" });
+	const expected = typeof error.details?.["expected"] === "string" ? error.details["expected"] : undefined;
+	const actual = typeof error.details?.["actual"] === "string" ? error.details["actual"] : undefined;
+	return fail("STALE_READ", "The file changed after it was read. Read the file again before editing.", {
+		path: error.path,
+		next: "Read the file again, then create a new edit operation.",
+		...(expected === undefined ? {} : { expected }),
+		...(actual === undefined ? {} : { actual }),
+	});
+}

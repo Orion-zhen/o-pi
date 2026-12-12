@@ -3,7 +3,7 @@ import { moduleConfigFields } from "../../../../src/gui/frontend/features/module
 
 import { moduleGroups } from "../../../../src/gui/frontend/features/modules/module-fields.ts";
 import { moduleConfigIds } from "../../../../src/gui/shared/config/modules.ts";
-import { CONFIG_DEFINITIONS, configSchema } from "../../../../src/harness/config/loader.ts";
+import { CONFIG_DEFINITIONS, configSchema } from "../../../../src/harness/workspace/config/loader.ts";
 
 it("模块设置展示的字段都有非空 schema 标题", () => {
 	for (const id of moduleConfigIds) {

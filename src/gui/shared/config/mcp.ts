@@ -1,5 +1,5 @@
-import type { McpExposure } from "../../../harness/workspace/mcp/types.ts";
-import type { ToolSelectionItem } from "../../../harness/tool-defaults/types.ts";
+import type { McpExposure } from "../../../harness/tools/mcp/types.ts";
+import type { ToolSelectionItem } from "../../../harness/tools/defaults/types.ts";
 
 export interface McpConfigDocument {
 	path: string;

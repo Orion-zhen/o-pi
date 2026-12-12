@@ -1,9 +1,9 @@
 import { createElement } from "react";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
-import { SessionManager } from "../../../../../src/harness/session/manager.ts";
-import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/types.ts";
-import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/skill-context/types.ts";
+import { SessionManager } from "../../../../../src/harness/session/history/manager.ts";
+import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/history/types.ts";
+import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/context/skills/types.ts";
 import { sessionTree } from "../../../../../src/gui/frontend/features/sessions/tree.ts";
 import { GuiPayloads } from "../../../../../src/gui/host/projection/payloads.ts";
 import { GuiHistory } from "../../../../../src/gui/host/projection/history.ts";

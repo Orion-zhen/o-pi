@@ -1,12 +1,12 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { McpServerEntry } from "../harness/workspace/mcp/types.ts";
-import { isPlainRecord } from "../harness/file-tools/pi/guards.ts";
+import type { McpServerEntry } from "../harness/tools/mcp/types.ts";
+import { isRecord } from "../harness/platform/record.ts";
 import { isJsonRpcRequest, McpHttpError, McpSessionExpiredError, STATELESS_PROTOCOL_VERSION, type McpTransport } from "@earendil-works/pi-mcp";
-import { loadMcpConfig } from "../harness/workspace/mcp/config.ts";
-import { createDefaultTransport } from "../harness/workspace/mcp/transport.ts";
-import { mcpPresentation, type McpCatalog } from "../harness/workspace/mcp.ts";
-import type { McpRequest, McpSendFailure } from "../harness/remote-workspaces/protocol.ts";
+import { loadMcpConfig } from "../harness/tools/mcp/config.ts";
+import { createDefaultTransport } from "../harness/tools/mcp/client/transport.ts";
+import { mcpPresentation, type McpCatalog } from "../harness/tools/mcp/workspace.ts";
+import type { McpRequest, McpSendFailure } from "../harness/workspace/remote/protocol.ts";
 import type { Reply } from "./reply.ts";
 
 export function workspaceMcp(root: string) {
@@ -70,9 +70,9 @@ export function workspaceMcp(root: string) {
 				const statelessRequest = stateless && isJsonRpcRequest(message);
 				const params = statelessRequest ? message.params : undefined;
 				// 无状态协议把 roots/list 的答复放进下一次请求，路径须由工作区所在机器生成。
-				if (isPlainRecord(params) && isPlainRecord(params.inputResponses)) {
+				if (isRecord(params) && isRecord(params.inputResponses)) {
 					for (const [key, answer] of Object.entries(params.inputResponses)) {
-						if (isPlainRecord(answer) && Array.isArray(answer.roots)) params.inputResponses[key] = roots;
+						if (isRecord(answer) && Array.isArray(answer.roots)) params.inputResponses[key] = roots;
 					}
 				}
 				try { await transport.send(message, { signal, ...(headers && { headers }) }); }

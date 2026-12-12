@@ -2,7 +2,7 @@ import { performance } from "node:perf_hooks";
 import { loadTypeScript, writeJson } from "../benchmark/loader.mjs";
 
 const started = performance.now();
-const module = await loadTypeScript("src/harness/token-counter/count.ts");
+const module = await loadTypeScript("src/harness/context/token-counter.ts");
 const imported = performance.now();
 const firstO200k = await module.countTextTokens("benchmark English 中文 mixed input", { provider: "openai", modelId: "gpt-5" });
 const firstO200kCompleted = performance.now();

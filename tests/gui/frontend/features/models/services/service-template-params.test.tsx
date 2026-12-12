@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { ServiceModels } from "../../../../../../src/gui/frontend/features/models/services/service-models.tsx";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { editModelsDocument } from "../../../../../../src/gui/frontend/features/models/services/service-draft.ts";
-import { parseModelsDocument } from "../../../../../../src/harness/model-services/document.ts";
+import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 
 const render = useReactFixture();

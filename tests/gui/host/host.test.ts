@@ -1,13 +1,13 @@
-import "../../harness/approval/fixture.ts";
-import { SessionManager } from "../../../src/harness/session/manager.ts";
-import { ProjectTrustStore } from "../../../src/harness/runtime/trust-store.ts";
+import "../../harness/tools/approval/fixture.ts";
+import { SessionManager } from "../../../src/harness/session/history/manager.ts";
+import { ProjectTrustStore } from "../../../src/harness/workspace/trust/store.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import readTool from "../../fixtures/pi-migration/read-tool.json" with { type: "json" };
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UserHistoryStore } from "../../../src/harness/storage/user-history.ts";
+import { UserHistoryStore } from "../../../src/harness/platform/storage/user-history.ts";
 import { GuiHost } from "../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../src/gui/shared/protocol/events.ts";

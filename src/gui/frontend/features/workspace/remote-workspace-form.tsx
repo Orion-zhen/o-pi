@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
-import { connections, type RemoteProtocol } from "../../../../harness/remote-workspaces/connections/registry.ts";
-import { formatRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
+import { connections, type RemoteProtocol } from "../../../../harness/workspace/remote/connections/registry.ts";
+import { formatRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import { Button } from "@/ui/button.tsx";
 import { Input } from "@/ui/input.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";

@@ -3,7 +3,7 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { packagedBunFlags } from "../../src/harness/runtime/invocation.ts";
+import { packagedBunFlags } from "../../src/harness/platform/process/invocation.ts";
 
 const archive = promisify(execFile);
 

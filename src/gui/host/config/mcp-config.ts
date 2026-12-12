@@ -1,6 +1,6 @@
 import path from "node:path";
-import { getAgentDir } from "../../../harness/session/paths.ts";
-import { readConfigText, replaceConfigFile } from "../../../harness/config/file.ts";
+import { getAgentDir } from "../../../harness/platform/storage/agent-paths.ts";
+import { readConfigText, replaceConfigFile } from "../../../harness/workspace/config/file.ts";
 import type { McpConfigDocument } from "../../shared/config/mcp.ts";
 import { parseMcpConfig, validateMcpConfig } from "../../shared/config/mcp-validation.ts";
 

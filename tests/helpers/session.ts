@@ -1,6 +1,6 @@
 import { openWorkspaceSession } from "../../src/harness/runtime/open-session.ts";
-import { SessionApprovalStore } from "../../src/harness/approval/rules/store.ts";
-import type { SessionManager } from "../../src/harness/session/manager.ts";
+import { SessionApprovalStore } from "../../src/harness/tools/approval/rules/store.ts";
+import type { SessionManager } from "../../src/harness/session/history/manager.ts";
 
 export type TestSession = Awaited<ReturnType<typeof openWorkspaceSession>>;
 

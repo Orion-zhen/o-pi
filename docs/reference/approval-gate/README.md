@@ -117,4 +117,4 @@ GUI 用 Bot 图标和高亮边框标出建议的按钮。仅在启用自动采�
 
 命令显示配置策略、事实、分类器和组合，解析但不执行 Shell。
 
-[Bash 分析与规则](rules.md)记录解析、临时范围、路径匹配和会话授权。实现位于 `src/harness/approval/`，会话绑定入口为 `src/harness/bindings/approval-gate.ts`。
+[Bash 分析与规则](rules.md)记录解析、临时范围、路径匹配和会话授权。实现位于 `src/harness/tools/approval/`，会话绑定入口为 `src/harness/tools/approval/session.ts`。

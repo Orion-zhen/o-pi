@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CACHE_WARMING_MODES } from "../../../../src/harness/runtime/cache-warming-mode.ts";
+import { CACHE_WARMING_MODES } from "../../../../src/harness/models/requests/cache-warming-mode.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 import { dispatchCurrent } from "../current-session.ts";

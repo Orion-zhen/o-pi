@@ -1,4 +1,4 @@
-import { childRole, runChildProcess } from "../../harness/runtime/child-entry.ts";
+import { childRole, runChildProcess } from "../../harness/runtime/child/entry.ts";
 
 async function main(): Promise<void> {
 	const role = childRole();

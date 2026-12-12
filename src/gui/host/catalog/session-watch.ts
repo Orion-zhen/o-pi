@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs";
 import path from "node:path";
-import { remoteHistoryRoots } from "../../../harness/runtime/workspace.ts";
-import { getSessionsDir } from "../../../harness/session/paths.ts";
+import { remoteHistoryRoots } from "../../../harness/runtime/workspace-bindings/location.ts";
+import { getSessionsDir } from "../../../harness/platform/storage/agent-paths.ts";
 
 const missing = (error: unknown) => error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 

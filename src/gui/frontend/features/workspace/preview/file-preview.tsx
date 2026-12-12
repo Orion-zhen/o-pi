@@ -14,7 +14,7 @@ import { Feedback } from "@/ui/feedback.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { ImageViewer } from "@/ui/media/image-viewer.tsx";
-import { isHeicMimeType } from "../../../../../harness/media/heic.ts";
+import { isHeicMimeType } from "../../../../../harness/platform/media/heic/types.ts";
 import "./file-preview.css";
 
 const PdfPreview = lazy(() => import("./pdf-preview.tsx"));

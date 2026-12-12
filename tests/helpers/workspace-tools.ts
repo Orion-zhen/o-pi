@@ -1,17 +1,17 @@
-import { WorkspaceResources } from "../../src/harness/project-resources/catalog.ts";
+import { WorkspaceResources } from "../../src/harness/context/resources/catalog.ts";
 import { captureTools } from "./tools.ts";
-import { createSessionEvents } from "../../src/harness/runtime/events.ts";
-import { createFileTools } from "../../src/harness/bindings/file-tools.ts";
-import { bindSkillTool } from "../../src/harness/bindings/skill-context.ts";
-import { bindShellTools } from "../../src/harness/bindings/shell-tools.ts";
-import { createApprovalGate, type ApprovalPresenter } from "../../src/harness/bindings/approval-gate.ts";
-import { lspCommand } from "../../src/harness/lsp/adapters/commands.ts";
-import type { HarnessWorkspace } from "../../src/harness/bindings/session.ts";
-import type { GateContext } from "../../src/harness/runtime/session/tool-context.ts";
-import { selectSkills } from "../../src/harness/skill-context/loader.ts";
-import { loadSkillFromFile } from "../../src/harness/skill-context/local-skills.ts";
-import { executeSkillLoad, findSkill } from "../../src/harness/skill-context/executor.ts";
-import type { SessionManager } from "../../src/harness/session/manager.ts";
+import { createSessionEvents } from "../../src/harness/session/events.ts";
+import { createFileTools } from "../../src/harness/tools/files/register.ts";
+import { bindSkillTool } from "../../src/harness/tools/skill.ts";
+import { bindShellTools } from "../../src/harness/tools/shell/register.ts";
+import { createApprovalGate, type ApprovalPresenter } from "../../src/harness/tools/approval/session.ts";
+import { lspCommand } from "../../src/harness/workspace/lsp/commands.ts";
+import type { HarnessWorkspace } from "../../src/harness/session/workspace.ts";
+import type { GateContext } from "../../src/harness/session/tools/context.ts";
+import { selectSkills } from "../../src/harness/context/skills/loader.ts";
+import { loadSkillFromFile } from "../../src/harness/context/skills/local-skills.ts";
+import { executeSkillLoad, findSkill } from "../../src/harness/context/skills/executor.ts";
+import type { SessionManager } from "../../src/harness/session/history/manager.ts";
 
 export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager?: SessionManager, file?: string, scope: "user" | "project" = "user", approval?: ApprovalPresenter) {
 	const { registered, add } = captureTools();

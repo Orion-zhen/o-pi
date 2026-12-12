@@ -28,7 +28,7 @@ fzf 查询在范围相对路径上执行。动态规划选择得分最高的字�
 sourceScore = sourceWeight / (60 + sourceRank)
 ```
 
-权重位于 `src/harness/file-tools/grep/ranking.ts`。
+权重位于 `src/harness/tools/files/grep/ranking/score.ts`。
 
 ## 层级与字段分数
 

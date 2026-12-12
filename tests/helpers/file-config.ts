@@ -1,5 +1,5 @@
-import { FileToolsConfigProvider } from "../../src/harness/file-tools/config.ts";
-import { isFailed } from "../../src/harness/file-tools/shared/result.ts";
+import { FileToolsConfigProvider } from "../../src/harness/tools/files/config.ts";
+import { isFailed } from "../../src/harness/tools/files/shared/result.ts";
 
 export async function fileConfig(cwd?: string) {
 	const config = await new FileToolsConfigProvider().load(cwd);

@@ -55,4 +55,4 @@ GUI 工具面板提供服务总开关和单工具开关。关闭服务隐藏其�
 
 普通模式用 `tool_search` 加载可直接声明的延迟工具。参数名不被模型提供方接受的工具只能从脚本调用。GUI 的工具面板不能将它们设为直接工具，恢复会话时也不会向模型声明它们。脚本模式用 `api("服务名")` 查看工具，见 [Codemode](../codemode/README.md)。
 
-配置页的服务启停决定下次装配时是否连接。工具面板的开关仅影响当前分支的可见性和调用。连接管理位于 `src/harness/workspace/mcp/`，GUI 配置页位于 `src/gui/frontend/features/mcp/`。
+配置页的服务启停决定下次装配时是否连接。工具面板的开关仅影响当前分支的可见性和调用。连接管理位于 `src/harness/tools/mcp/client/`，工具声明和选择位于 `src/harness/tools/mcp/catalog/`，GUI 配置页位于 `src/gui/frontend/features/mcp/`。

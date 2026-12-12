@@ -28,7 +28,7 @@ async function runToolBenchmark(toolMode) {
 			: response("hello benchmark");
 	try {
 		const started = performance.now();
-		const { createWebTools } = await loadTypeScript("src/harness/bindings/web-tools.ts");
+		const { createWebTools } = await loadTypeScript("src/harness/tools/web/register.ts");
 		close = createWebTools(tool => tools.set(tool.name, tool));
 		const registered = performance.now();
 		const tool = tools.get(toolMode === "search" ? "websearch" : "webfetch");
@@ -67,7 +67,7 @@ async function runToolBenchmark(toolMode) {
 async function runHtmlBenchmark(scenario) {
 	const html = htmlFixture(scenario);
 	const started = performance.now();
-	const module = await loadTypeScript("src/harness/web-tools/content/html-content-converter.ts");
+	const module = await loadTypeScript("src/harness/tools/web/content/html-content-converter.ts");
 	const imported = performance.now();
 	const result = module.htmlToMarkdown(html, "https://example.com/page", "text/html", { charThreshold: 500 }, "utf-8", true);
 	const completed = performance.now();

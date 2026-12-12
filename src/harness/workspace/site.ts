@@ -1,8 +1,8 @@
-import type { ConfigProject } from "../config/loader.ts";
+import type { ConfigProject } from "./config/loader.ts";
 import { realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { getShellConfig } from "../runtime/shell-config.ts";
+import { getShellConfig } from "../platform/process/shell-config.ts";
 
 /** 工作目录、路径语义和环境均属于执行端。项目配置来源在会话入口绑定。 */
 export interface WorkspaceSite {

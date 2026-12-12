@@ -2,7 +2,7 @@ import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { StatusDot } from "@/ui/icon-shapes.ts";
 import type { ModelServiceConnection } from "../../../../shared/config/model-services.ts";
-import { serviceConnectionTimeoutMs } from "../../../../../harness/model-services/service-connection.ts";
+import { serviceConnectionTimeoutMs } from "../../../../../harness/models/discovery/service-connection.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 
 export type ServiceConnectionState = ModelServiceConnection | { status: "unchecked" | "checking" | "unsaved" | "reload-required" | "check-failed" };

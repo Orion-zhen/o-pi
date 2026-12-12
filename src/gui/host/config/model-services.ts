@@ -1,7 +1,7 @@
 import { getApiProviders } from "@earendil-works/pi-ai/compat";
-import { defaultModelsPath, parseModelsConfig } from "../../../harness/model-services/config.ts";
-import { modelsConfigSchema } from "../../../harness/model-services/schema.ts";
-import { readConfigText, replaceConfigFile } from "../../../harness/config/file.ts";
+import { defaultModelsPath, parseModelsConfig } from "../../../harness/models/config/loader.ts";
+import { modelsConfigSchema } from "../../../harness/models/config/schema.ts";
+import { readConfigText, replaceConfigFile } from "../../../harness/workspace/config/file.ts";
 import type { ModelServicesDocument } from "../../shared/config/model-services.ts";
 
 export async function readModelServices(): Promise<ModelServicesDocument> {

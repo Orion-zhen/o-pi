@@ -1,4 +1,4 @@
-import { isRecord } from "../../../../harness/config/values.ts";
+import { isRecord } from "../../../../harness/platform/record.ts";
 
 export interface ModuleConfigChoice { value: string; label: string }
 export interface ModuleConfigField {

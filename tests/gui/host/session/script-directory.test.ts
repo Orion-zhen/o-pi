@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { readTelemetryDirectory } from "../../../../src/harness/telemetry/report/read.ts";
+import { readTelemetryDirectory } from "../../../../src/harness/observability/telemetry/report/read.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";

@@ -2,6 +2,8 @@
 
 这组数据固定迁移前 opi 的行为。JSONL 均为手写样本，每行一个 JSON 对象。`read-tool.json` 是 GUI 首个真实 `read` 工具的 HTTP 声明。`requests.ts` 只组装预期 HTTP 请求，不导入任何包。不要用迁移后的实现重新生成预期。现有集成测试通过旧宿主**执行被测操作**。替换宿主时保留同一批输入和断言，不并行运行两个宿主来计算差异。
 
+以下阶段记录中的目录和验证命令保留迁移当时的路径。当前代码位置见 [Harness 模块边界](../../../docs/reference/runtime/README.md#harness-模块边界)，运行用例见[测试](../../../docs/reference/runtime/testing.md)。
+
 ## 源码来源
 
 - opi 基准提交：`874395b7a15baafc9734050a9958b03f0bb52d83`。本机安装的 `@earendil-works/pi-coding-agent` 为 `1.9.1`。同一安装中的 `pi-agent-core`、`pi-ai`、`pi-schema`、`pi-tui`、`pi-mcp`、间接依赖 `pi-codemode` 均为 `1.9.1`。`package.json` 固定六个直接 Pi 依赖，不依赖被忽略的本机 `bun.lock` 固定版本。
@@ -261,7 +263,7 @@ Linux 上三组分别通过 74、19 和 1 个用例，类型检查通过。未�
 
 ## 阶段 5：MCP、工具搜索与分支选择
 
-[移植文件和原始 MIT 许可](../../../src/harness/workspace/mcp/UPSTREAM.md)列出了固定版本的源码路径。Web 和 Desktop 本地会话通过 `WorkspaceMcpRuntime` 装配独立的 `pi-mcp`。同一服务的一批工具只发布一次目录，服务配置、分支开关和当前已加载工具分别保留。搜索使用 `pi-codemode` 的 BM25 排名。每次模型请求前，声明与发现提示使用同一份目录。
+[移植文件和原始 MIT 许可](../../../src/harness/tools/mcp/UPSTREAM.md)列出了固定版本的源码路径。Web 和 Desktop 本地会话通过 `WorkspaceMcpRuntime` 装配独立的 `pi-mcp`。同一服务的一批工具只发布一次目录，服务配置、分支开关和当前已加载工具分别保留。搜索使用 `pi-codemode` 的 BM25 排名。每次模型请求前，声明与发现提示使用同一份目录。
 
 - 工具搜索与脚本 MCP 的业务断言迁入 `mcp-discovery.test.ts`，通过 GUI 宿主、stdio 服务和本地模型 HTTP 请求验证，不解析 Pi JSON stdout。覆盖空查询、逐次加载、候选耗尽、脚本查询和真实 PNG 文件转交，以及长结果裁剪和脚本完整内容。
 - `mcp-discovery.test.ts` 和 `mcp-auth.test.ts` 在禁止加载旧 SDK 的项目中运行。覆盖项目信任、迟到与撤回、重载时替换选择、空分支重开、脚本专用 schema、进程退出、OAuth 登录与注销、凭据重用、HTTP 会话过期并发重连、资源重试和写入不重试。
@@ -322,7 +324,7 @@ xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/
 独立 TUI 和 CLI 已由 `031ad7df` 移除。按[入口清理后的审计范围](../../../artifacts/pi-coding-agent-1.9.1/README.md)核对 Web、Desktop 和 remote-worker。
 
 - `@earendil-works/pi-coding-agent` 已从清单、安装树、构建、源码和测试中移除。对照上面的依赖核销入口，检查动态导入、相对路径、Desktop 后端、基准、测试启动脚本、锁文件与产物。历史说明仍保留包名。配置目录、`PI_CODING_AGENT_DIR` 与会话 JSONL 继续使用。
-- 应用版本取自根清单。GUI 仅提示可用的新版本，不再打包或展示更新日志。帮助、示例、主题和 HTML 模板取自本仓库。保留独立的 `pi-tui` 用于导出配色。Codemode worker、QuickJS 和 Photon 来自显式依赖。来源和许可见[运行时](../../../src/harness/runtime/UPSTREAM.md)与 [MCP](../../../src/harness/workspace/mcp/UPSTREAM.md)。
+- 应用版本取自根清单。GUI 仅提示可用的新版本，不再打包或展示更新日志。帮助、示例、主题和 HTML 模板取自本仓库。保留独立的 `pi-tui` 用于导出配色。Codemode worker、QuickJS 和 Photon 来自显式依赖。来源和许可见[运行时](../../../src/harness/runtime/UPSTREAM.md)与 [MCP](../../../src/harness/tools/mcp/UPSTREAM.md)。
 - 检查目录包和 Desktop 解包资源，确认不含上游安装目录。将 Web 和 worker 的单文件及目录包复制到仓库外，运行 Web 帮助与 worker 的 `open-workspace` 请求。目录包分别用 Node 和 Bun 启动。远程工作区通过宿主只读访问 `opi://docs/reference/codemode/scripts.md`，本地和回环 SSH 均验证了读取、拒绝越界与拒绝写入。
 
 Linux x64、Bun 1.4.5、Node 22.23.5。工作副本起初不含依赖、锁文件、构建产物和既有二进制。使用临时 HOME 与独立配置目录，复用下载缓存，取消设置 `PI_PACKAGE_DIR`、`PI_CODING_AGENT_DIR`、`PI_OPI_RESOURCE_DIR` 和 `NODE_PATH`。

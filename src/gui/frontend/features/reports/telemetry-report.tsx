@@ -1,4 +1,4 @@
-import type { LiveTelemetryReport, AdoptionWindowStatistics, NumericSummary, RateSummary } from "../../../../harness/telemetry/report/types.ts";
+import type { LiveTelemetryReport, AdoptionWindowStatistics, NumericSummary, RateSummary } from "../../../../harness/observability/telemetry/report/types.ts";
 import { Bar, duration, Empty, Facts, Metrics, number, percent, ReportStamp, Section } from "./shared.tsx";
 
 import { Disclosure } from "@/ui/disclosure.tsx";

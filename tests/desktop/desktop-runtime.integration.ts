@@ -5,7 +5,7 @@ import { cp, readFile, writeFile } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import path from "node:path";
 import { test, expect } from "../gui/helpers/workspace.ts";
-import { readCoordinatorMessages, writeCoordinatorMessage } from "../../src/harness/discord-presence/coordinator-protocol.ts";
+import { readCoordinatorMessages, writeCoordinatorMessage } from "../../src/harness/integrations/discord-presence/coordinator/protocol.ts";
 
 const executable: unknown = createRequire(import.meta.url)("electron");
 if (typeof executable !== "string") throw new Error("缺少 Electron 可执行文件路径");

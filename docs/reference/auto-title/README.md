@@ -50,4 +50,4 @@ aaa
 
 手动改名、关闭、替换和重载会话时取消旧请求，过期结果丢弃。超时按失败报告，不作为静默取消。失败保留原名称并通知用户，主任务继续运行。
 
-实现位于 `src/harness/auto-title/`。
+实现位于 `src/harness/session/auto-title/`。

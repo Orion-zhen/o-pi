@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import type { GuiAction } from "../../../src/gui/shared/protocol/actions.ts";
 
 export const prompt = (text: string): Extract<GuiAction, { action: "prompt" }> => ({ action: "prompt", text, images: [], files: [], behavior: "followUp" });

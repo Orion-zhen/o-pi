@@ -1,5 +1,5 @@
-import { isRemoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
-import { directoryExists } from "../../../harness/filesystem/platform/node/native-filesystem.ts";
+import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
+import { directoryExists } from "../../../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 import type { GuiWorkspaceInfo } from "../../shared/protocol/state.ts";

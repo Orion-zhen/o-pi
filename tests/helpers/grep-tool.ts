@@ -1,6 +1,6 @@
-import { LocalFileTools } from "../../src/harness/file-tools/pi/local-tools.ts";
-import type { GrepParams } from "../../src/harness/file-tools/grep/types.ts";
-import type { LspFileOperations } from "../../src/harness/lsp/file-operations.ts";
+import { LocalFileTools } from "../../src/harness/tools/files/workspace/local-tools.ts";
+import type { GrepParams } from "../../src/harness/tools/files/grep/types.ts";
+import type { LspFileOperations } from "../../src/harness/workspace/lsp/file-operations.ts";
 import { executeFile } from "./file-invocation.ts";
 import { lspOperations } from "./lsp.ts";
 

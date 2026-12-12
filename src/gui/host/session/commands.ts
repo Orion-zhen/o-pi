@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { GuiAction } from "../../shared/protocol/actions.ts";
 import type { GuiPanel } from "../../shared/protocol/state.ts";
-import type { CommandSource } from "../../../harness/runtime/commands.ts";
-export { listCommands, completeCommand, rejectsAttachments, type CommandSource } from "../../../harness/runtime/commands.ts";
+import type { CommandSource } from "../../../harness/session/commands.ts";
+export { listCommands, completeCommand, rejectsAttachments, type CommandSource } from "../../../harness/session/commands.ts";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import type { GuiDialogs } from "./dialogs.ts";
 

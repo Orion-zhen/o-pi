@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ShieldX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ApprovalStatus, ChoiceButton } from "./approval-review.tsx";
-import type { ApprovalChoice } from "../../../harness/approval/dialog-types.ts";
+import type { ApprovalChoice } from "../../../harness/tools/approval/review/dialog-types.ts";
 import type { GuiApprovalContent, GuiDialogOption, GuiSudoStage } from "../../shared/protocol/state.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { Button } from "@/ui/button.tsx";

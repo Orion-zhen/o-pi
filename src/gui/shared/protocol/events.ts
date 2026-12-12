@@ -1,7 +1,7 @@
-import type { RemoteProtocol } from "../../../harness/remote-workspaces/connections/registry.ts";
-import type { Attention } from "../../../harness/notification/attention.ts";
-import type { StatsSnapshot } from "../../../harness/stats/types.ts";
-import type { LiveTelemetryReport } from "../../../harness/telemetry/report/types.ts";
+import type { RemoteProtocol } from "../../../harness/workspace/remote/connections/registry.ts";
+import type { Attention } from "../../../harness/integrations/attention.ts";
+import type { StatsSnapshot } from "../../../harness/observability/stats/types.ts";
+import type { LiveTelemetryReport } from "../../../harness/observability/telemetry/report/types.ts";
 import type { GuiConfigDocument } from "../config/preferences.ts";
 import type { GuiOfflineHistory, GuiSessionActivity, GuiSessionTab, GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo, GuiDialog, GuiNotice, GuiPanel } from "./state.ts";
 

@@ -1,6 +1,6 @@
 import { Notification, type BrowserWindow } from "electron";
 import type { GuiAttention } from "../../gui/shared/protocol/connection.ts";
-import type { Attention } from "../../harness/notification/attention.ts";
+import type { Attention } from "../../harness/integrations/attention.ts";
 import { notificationContent } from "../../gui/shared/notification.ts";
 
 const active = new Set<Notification>();

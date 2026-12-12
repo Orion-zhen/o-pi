@@ -1,4 +1,4 @@
-import { SKILL_CONTEXT_MESSAGE } from "../../../../../harness/skill-context/types.ts";
+import { SKILL_CONTEXT_MESSAGE } from "../../../../../harness/context/skills/types.ts";
 import type { GuiMessage, GuiStandaloneMessage } from "../../../../shared/messages/types.ts";
 import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
 import type { replyMetrics } from "../messages/metrics.ts";

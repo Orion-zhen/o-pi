@@ -1,4 +1,4 @@
-import type { Attention } from "../../harness/notification/attention.ts";
+import type { Attention } from "../../harness/integrations/attention.ts";
 
 export function notificationSessionLabel(event: Attention): string {
 	const text = (event.name?.trim() || event.firstMessage).replace(/\s+/gu, " ").trim() || "新会话";

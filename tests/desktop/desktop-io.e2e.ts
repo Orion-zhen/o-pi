@@ -5,7 +5,7 @@ import { test, expect } from "./desktop-fixture.ts";
 
 test.beforeEach(async ({ workspace: { cwd } }) => {
 	await writeFile(path.join(cwd, "pixel.png"), createCanvas(2, 2).toBuffer("image/png"));
-	await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
+	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
 });
 
 test("桌面文件协议支持 Range，打包的 PDF worker 能加载", async ({ gui: { page } }) => {

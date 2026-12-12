@@ -4,7 +4,7 @@ import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
 import type { GuiUsageResetResult } from "../../../shared/protocol/actions.ts";
-import type { BalanceUsage, PlanUsage, ProviderUsage, UsageProviderError, UsageResetOutcome, UsageSnapshot } from "../../../../harness/usage/types.ts";
+import type { BalanceUsage, PlanUsage, ProviderUsage, UsageProviderError, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";
 import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp } from "./shared.tsx";
 import { ResetCredits, type ResetCreditAction } from "./reset-credits.tsx";
 

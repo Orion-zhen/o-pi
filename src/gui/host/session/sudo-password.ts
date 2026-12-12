@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hostname, userInfo } from "node:os";
-import type { Askpass } from "../../../harness/shell-tools/runtime/askpass.ts";
+import type { Askpass } from "../../../harness/tools/shell/runtime/askpass.ts";
 import type { DialogResponse } from "../../shared/protocol/actions.ts";
 import type { GuiDialog, GuiSudoStage } from "../../shared/protocol/state.ts";
 

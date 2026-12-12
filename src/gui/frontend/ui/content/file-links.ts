@@ -1,4 +1,4 @@
-import { remoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
+import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import { createContext } from "react";
 
 export const FileLinksContext = createContext<{ cwd: string; openFile: (path: string) => void } | null>(null);

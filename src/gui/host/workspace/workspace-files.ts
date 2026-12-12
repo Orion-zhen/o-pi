@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileTypeFromBuffer } from "file-type";
-import { isHeicMimeType } from "../../../harness/media/heic.ts";
-import { isNativeError } from "../../../harness/filesystem/kernel/native-error.ts";
+import { isHeicMimeType } from "../../../harness/platform/media/heic/types.ts";
+import { isNativeError } from "../../../harness/workspace/filesystem/kernel/native-error.ts";
 import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../shared/workspace.ts";
 import type { Worktree } from "./worktree.ts";
 import { gitOutput } from "./workspace-git.ts";

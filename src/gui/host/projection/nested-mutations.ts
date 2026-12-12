@@ -1,8 +1,8 @@
-import type { SessionEntry } from "../../../harness/session/types.ts";
+import type { SessionEntry } from "../../../harness/session/history/types.ts";
 import type { GuiNestedCalls } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
 
-import { NESTED_MUTATION_ENTRY, type NestedMutation } from "../../../harness/storage/nested-mutation.ts";
+import { NESTED_MUTATION_ENTRY, type NestedMutation } from "../../../harness/session/history/nested-mutation.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);

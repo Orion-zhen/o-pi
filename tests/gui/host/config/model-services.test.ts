@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getApiProviders } from "@earendil-works/pi-ai/compat";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
-import { parseModelsDocument } from "../../../../src/harness/model-services/document.ts";
+import { parseModelsDocument } from "../../../../src/harness/models/config/document.ts";
 import { editModelsDocument } from "../../../../src/gui/frontend/features/models/services/service-draft.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { dispatchCurrent, queryCurrent } from "../current-session.ts";

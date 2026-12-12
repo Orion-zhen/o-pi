@@ -11,7 +11,7 @@ import { Hint } from "@/ui/tooltip.tsx";
 import { type ActivityState } from "@/features/sessions/use-session-activity.ts";
 import { ActivityBorder } from "@/features/sessions/activity-border.tsx";
 import { workspaceLabel } from "@/ui/content/format.ts";
-import { isRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
+import { isRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import { WorkspaceSelection, type WorkspaceSelectionMode, type WorkspaceSelectionView } from "./workspace-selection.tsx";
 
 export function WorkspacePicker({ gui, close, compact = false }: { gui: WorkspaceSelectionView; close: () => void; compact?: boolean }) {

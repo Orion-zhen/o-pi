@@ -3,7 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { useClipboard } from "@/ui/use-clipboard.ts";
 import { CacheWarming } from "./cache-warming.tsx";
-import type { ContextBreakdownItem, StatsSnapshot } from "../../../../harness/stats/types.ts";
+import type { ContextBreakdownItem, StatsSnapshot } from "../../../../harness/observability/stats/types.ts";
 import { AnimatedNumber } from "@/ui/motion/animated-number.tsx";
 import { Bar, duration, Empty, Facts, Metrics, money, number, percent, ReportStamp, Section } from "./shared.tsx";
 

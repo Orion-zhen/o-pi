@@ -7,7 +7,7 @@ import { applyEdits, modify } from "jsonc-parser";
 import { parseModuleDraft, configAt as at } from "./module-draft.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { moduleConfigFields } from "./module-schema.ts";
-import { equalConfigValues } from "../../../../harness/config/values.ts";
+import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
 import type { GuiModel } from "../../../shared/protocol/state.ts";
 import type { Query, GlobalQuery } from "../../../shared/protocol/queries.ts";
 import type { ModuleConfigDocument, ModuleConfigId } from "../../../shared/config/modules.ts";

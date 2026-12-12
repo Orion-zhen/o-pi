@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "../../../harness/session/manager.ts";
-import { summarizeSessionUsage } from "../../../harness/stats/usage.ts";
-import { NESTED_MUTATION_ENTRY } from "../../../harness/storage/nested-mutation.ts";
+import type { SessionManager } from "../../../harness/session/history/manager.ts";
+import { summarizeSessionUsage } from "../../../harness/observability/stats/usage.ts";
+import { NESTED_MUTATION_ENTRY } from "../../../harness/session/history/nested-mutation.ts";
 import { GuiHistory } from "./history.ts";
 import { GuiLiveTools } from "./live-tools.ts";
 import type { GuiPayloads } from "./payloads.ts";

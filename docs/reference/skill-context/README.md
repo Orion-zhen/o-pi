@@ -85,4 +85,4 @@ python "skill://review/scripts/check.py"
 
 动态拼接或交给解释器再次解析的代码字符串中的定位符会被拒绝。PowerShell 支持在函数和脚本块里的命令中使用静态路径，详见 [Shell 工具](../shell-tools/README.md#技能路径)。命令输出可能包含真实路径。
 
-`src/harness/skill-context/state.ts` 从当前分支恢复授权。文件工具将 `skill://` 挂载到技能所属的文件系统。Shell 由 `src/harness/shell-tools/skill-resource.ts` 解析当前文件系统上已存在的资源。
+`src/harness/context/skills/state.ts` 从当前分支恢复授权。文件工具将 `skill://` 挂载到技能所属的文件系统。Shell 由 `src/harness/tools/shell/skill-resource.ts` 解析当前文件系统上已存在的资源。

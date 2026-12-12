@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Plus } from "lucide-react";
-import type { ModelCandidate } from "../../../../../harness/model-services/model-candidates.ts";
+import type { ModelCandidate } from "../../../../../harness/models/discovery/model-candidates.ts";
 import { configuredModels, type DraftProvider } from "./model-settings.ts";
 import { modelSettingsView } from "./settings-view.ts";
 import { Feedback } from "@/ui/feedback.tsx";

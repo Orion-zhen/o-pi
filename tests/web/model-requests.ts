@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createModels } from "@earendil-works/pi-ai";
-import { configuredProvider } from "../../src/harness/model-services/catalog.ts";
-import { streamSessionModel } from "../../src/harness/model-services/stream.ts";
+import { configuredProvider } from "../../src/harness/models/catalog/provider.ts";
+import { streamSessionModel } from "../../src/harness/models/requests/stream.ts";
 import { initializeApplication } from "../../src/harness/runtime/initialize.ts";
 
 // 每个运行时在独立进程中初始化，避免修改 Vitest 自身的网络环境。

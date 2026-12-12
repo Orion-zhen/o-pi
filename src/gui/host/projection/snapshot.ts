@@ -1,6 +1,6 @@
-import { DEFAULT_COMPACTION_SETTINGS } from "../../../harness/runtime/settings.ts";
-import { CACHE_WARMING_MODES } from "../../../harness/runtime/cache-warming-mode.ts";
-import { getCodexSpeed } from "../../../harness/codex-speed/state.ts";
+import { DEFAULT_COMPACTION_SETTINGS } from "../../../harness/session/settings/workspace.ts";
+import { CACHE_WARMING_MODES } from "../../../harness/models/requests/cache-warming-mode.ts";
+import { getCodexSpeed } from "../../../harness/models/codex-speed/state.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
 import { guiModel, type GuiRuntime } from "../session/runtime.ts";
 

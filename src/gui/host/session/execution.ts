@@ -1,12 +1,12 @@
-import type { WorkspaceSession } from "../../../harness/runtime/session/workspace-session.ts";
-import type { SessionManager } from "../../../harness/session/manager.ts";
-import type { SessionStartEvent } from "../../../harness/runtime/session/types.ts";
-import { UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "../../../harness/storage/user-history.ts";
+import type { WorkspaceSession } from "../../../harness/session/workspace-session.ts";
+import type { SessionManager } from "../../../harness/session/history/manager.ts";
+import type { SessionStartEvent } from "../../../harness/session/events.ts";
+import { UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "../../../harness/platform/storage/user-history.ts";
 import type { GuiAction, GuiActionResult, SessionAction, SessionMutation } from "../../shared/protocol/actions.ts";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import type { SessionQuery, GuiQueryResults } from "../../shared/protocol/queries.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
-import type { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
+import type { SessionApprovalStore } from "../../../harness/tools/approval/rules/store.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import { createGuiRuntime, sessionCommandSource, type GuiRuntime } from "./runtime.ts";
 import { exportSession, readSettingsFile, saveCompactionTokens, saveSettingsFile } from "./files.ts";
@@ -15,13 +15,13 @@ import { runLogin } from "./login.ts";
 import { completeCommand, listCommands, rejectsAttachments, runBuiltin } from "./commands.ts";
 import { openView, consumeUsageCredit } from "./views.ts";
 import { sessionStatus } from "../projection/snapshot.ts";
-import { defaultAvailableModel } from "../../../harness/model-services/selection.ts";
+import { defaultAvailableModel } from "../../../harness/models/selection/session.ts";
 import { persistDefaultModel } from "./models.ts";
 import { GuiTranscript } from "../projection/transcript.ts";
-import { setCodexSpeed } from "../../../harness/codex-speed/state.ts";
-import { heicHints } from "../../../harness/media/heic.ts";
+import { setCodexSpeed } from "../../../harness/models/codex-speed/state.ts";
+import { heicHints } from "../../../harness/platform/media/heic/types.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
-import type { RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
+import type { RemoteWorkspace } from "../../../harness/workspace/remote/workspace.ts";
 
 type NavigationResult = Promise<{ cancelled: boolean }>;
 export interface SessionClient {

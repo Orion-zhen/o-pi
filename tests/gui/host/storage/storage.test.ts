@@ -1,6 +1,6 @@
-import { SessionManager } from "../../../../src/harness/session/manager.ts";
-import { localSessionStorageKey } from "../../../../src/harness/session/paths.ts";
-import { subagentSessionFile } from "../../../../src/harness/subagent/session-file.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import { localSessionStorageKey } from "../../../../src/harness/platform/storage/agent-paths.ts";
+import { subagentSessionFile } from "../../../../src/harness/tools/subagent/session-file.ts";
 import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
 import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
@@ -10,10 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { StorageEntry } from "../../../../src/gui/shared/storage.ts";
-import { JsonlTelemetryWriter } from "../../../../src/harness/telemetry/writer.ts";
-import { telemetryRunsDirectory, userHistoryPath } from "../../../../src/harness/storage/paths.ts";
-import { runBash } from "../../../harness/shell-tools/fixture.ts";
-import { UserHistoryStore } from "../../../../src/harness/storage/user-history.ts";
+import { JsonlTelemetryWriter } from "../../../../src/harness/observability/telemetry/writer.ts";
+import { telemetryRunsDirectory, userHistoryPath } from "../../../../src/harness/platform/storage/paths.ts";
+import { runBash } from "../../../harness/tools/shell/fixture.ts";
+import { UserHistoryStore } from "../../../../src/harness/platform/storage/user-history.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 

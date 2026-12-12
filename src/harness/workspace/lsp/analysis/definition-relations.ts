@@ -1,0 +1,45 @@
+import type { AnalyzedFileIndex, CodeAnalysisStatus, IndexedCodeUnit } from "../../code-index/types.ts";
+import type { CodeCallRelation, CodeRelation } from "../../code-index/relations/types.ts";
+import { touchesRange } from "../../code-index/source/range-index.ts";
+import { containsRange } from "../../code-index/units/structure.ts";
+import type { LspDocumentSession } from "../client/document-session.ts";
+import { combinedStatus } from "./requests.ts";
+import { relationTargetKey, type RelationLocations } from "./relation-locations.ts";
+
+const DEFINITION_LIMIT = 16;
+
+/** 只解析调用点，不对回调传参、变量赋值或动态表达式做数据流推断。 */
+export async function definitionRelations(session: LspDocumentSession, analysis: AnalyzedFileIndex, selected: readonly IndexedCodeUnit[], hierarchy: readonly CodeRelation[], locations: RelationLocations) {
+	const relations: CodeCallRelation[] = [];
+	const statuses = new Map<string, CodeAnalysisStatus[]>();
+	const owners = new Map(analysis.units.map((unit) => [unit.id, unit]));
+	let queried = 0;
+	for (const call of analysis.callSites ?? []) {
+		if (selected.length > 0 && !selected.some((unit) => containsRange(unit, call))) continue;
+		if (hierarchy.some((relation) => relation.kind === "call" && relation.source === "hierarchy" && relation.site?.path === analysis.path
+			&& containsRange(call, relation.site.range) && relation.status === "ok")) continue;
+		const position = call.lookupByte === undefined ? undefined : locations.current.index.positionForByte(call.lookupByte);
+		const parseError = (analysis.parseErrors ?? []).some((error) => touchesRange(error, call));
+		const result = position === undefined || parseError || queried >= DEFINITION_LIMIT
+			? { status: "skipped" as const }
+			: await session.definition(position);
+		if (result.status !== "skipped" && result.status !== "unsupported") queried += 1;
+		if (call.ownerId !== undefined) {
+			const values = statuses.get(call.ownerId) ?? [];
+			values.push(result.status);
+			statuses.set(call.ownerId, values);
+		}
+		if (result.status !== "ok" || result.value.length === 0) continue;
+		const site = locations.local(call.callee, call.ownerId);
+		const owner = call.ownerId === undefined ? undefined : owners.get(call.ownerId);
+		const caller = owner === undefined ? undefined : locations.local(owner.syntax?.nameRange ?? owner, owner.id);
+		const candidates = result.value.map((value) => "targetUri" in value
+			? { uri: value.targetUri, range: value.targetSelectionRange }
+			: value);
+		const unique = new Map(candidates.map((value) => [relationTargetKey(value.uri, value.range), value]));
+		const targets = [];
+		for (const candidate of unique.values()) targets.push(await locations.target(candidate.uri, candidate.range, false));
+		relations.push({ kind: "call", source: "definition", site, ...(caller && { caller }), targets, status: "ok", ambiguous: targets.length > 1 });
+	}
+	return { relations, statuses: new Map([...statuses].map(([id, values]) => [id, combinedStatus(values)])) };
+}

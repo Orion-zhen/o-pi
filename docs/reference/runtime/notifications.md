@@ -1,6 +1,6 @@
 # 会话提醒
 
-审批请求和正常任务完成可触发会话提醒。`src/harness/notification/attention.ts` 将事件转换为会话信息，各前端负责投递。
+审批请求和正常任务完成可触发会话提醒。`src/harness/integrations/attention.ts` 将事件转换为会话信息，各前端负责投递。
 
 ## 投递条件
 

@@ -1,10 +1,10 @@
-import { WorkspaceModels } from "../model-services/workspace-models.ts";
-import type { SessionModelConfig } from "../model-services/session-config.ts";
-import { createSessionEvents } from "./events.ts";
-import type { HarnessWorkspace } from "../bindings/session.ts";
-import { userPromptPaths } from "../prompt-resources/discovery.ts";
-import type { WorkspaceResources } from "../project-resources/catalog.ts";
-import type { WorkspaceSettings } from "./settings.ts";
+import { WorkspaceModels } from "../models/workspace-models.ts";
+import type { SessionModelConfig } from "../models/config/session-config.ts";
+import { createSessionEvents } from "../session/events.ts";
+import type { HarnessWorkspace } from "../session/workspace.ts";
+import { userPromptPaths } from "../context/templates/discovery.ts";
+import type { WorkspaceResources } from "../context/resources/catalog.ts";
+import type { WorkspaceSettings } from "../session/settings/workspace.ts";
 
 export type WorkspaceServices = Awaited<ReturnType<typeof loadWorkspaceServices>>;
 

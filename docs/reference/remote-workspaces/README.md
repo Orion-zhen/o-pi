@@ -4,7 +4,7 @@ opi 在宿主运行会话，通过 SSH 主机或 WSL 发行版中的 `opi-remote
 
 ## 连接与执行位置
 
-`src/harness/remote-workspaces/connections/registry.ts` 登记两种连接方式。各自的连接模块解析地址并启动目标系统 `PATH` 中预装的 worker：
+`src/harness/workspace/remote/connections/registry.ts` 登记两种连接方式。各自的连接模块解析地址并启动目标系统 `PATH` 中预装的 worker：
 
 | 连接模块 | 工作区地址 | 启动方式 |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
-import { isRecord } from "../../../harness/config/values.ts";
+import { isRecord } from "../../../harness/platform/record.ts";
 
 export function parseModuleObject(content: string): Record<string, unknown> {
 	const errors: ParseError[] = [];

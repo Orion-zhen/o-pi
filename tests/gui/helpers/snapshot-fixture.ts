@@ -1,4 +1,4 @@
-import { CACHE_WARMING_MODES } from "../../../src/harness/runtime/cache-warming-mode.ts";
+import { CACHE_WARMING_MODES } from "../../../src/harness/models/requests/cache-warming-mode.ts";
 import type { GuiModel, GuiSnapshot } from "../../../src/gui/shared/protocol/state.ts";
 
 export function guiModelFixture(overrides: Partial<GuiModel> = {}): GuiModel {

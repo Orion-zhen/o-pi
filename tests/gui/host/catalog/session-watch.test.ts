@@ -1,11 +1,11 @@
-import { openHistoryManager } from "../../../../src/harness/runtime/workspace.ts";
+import { openHistoryManager } from "../../../../src/harness/runtime/workspace-bindings/location.ts";
 import { appendFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuiSessionCatalog } from "../../../../src/gui/host/catalog/sessions.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
-import { availableRemoteProtocols } from "../../../../src/harness/remote-workspaces/connections/registry.ts";
-import { prepareRemoteSessionDir } from "../../../../src/harness/remote-workspaces/session-state/directory.ts";
+import { availableRemoteProtocols } from "../../../../src/harness/workspace/remote/connections/registry.ts";
+import { prepareRemoteSessionDir } from "../../../../src/harness/workspace/remote/session-state/directory.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";

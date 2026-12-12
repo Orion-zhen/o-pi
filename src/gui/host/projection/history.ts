@@ -1,7 +1,7 @@
-import { sessionEntryToContextMessages } from "../../../harness/session/projection.ts";
-import type { SessionEntry } from "../../../harness/session/types.ts";
-import type { SessionManager } from "../../../harness/session/manager.ts";
-import { readPruneEntry } from "../../../harness/prune/prune.ts";
+import { sessionEntryToContextMessages } from "../../../harness/session/history/projection.ts";
+import type { SessionEntry } from "../../../harness/session/history/types.ts";
+import type { SessionManager } from "../../../harness/session/history/manager.ts";
+import { readPruneEntry } from "../../../harness/context/prune/state.ts";
 import type { GuiEntry, GuiMessage, GuiNestedCalls } from "../../shared/messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
 import { NestedMutationPath, restoreNestedMutations } from "./nested-mutations.ts";

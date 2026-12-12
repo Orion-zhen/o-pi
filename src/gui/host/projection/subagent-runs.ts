@@ -1,10 +1,10 @@
-import { SessionManager } from "../../../harness/session/manager.ts";
+import { SessionManager } from "../../../harness/session/history/manager.ts";
 import path from "node:path";
 import { statSync } from "node:fs";
-import type { ChildEvent } from "../../../harness/subagent/protocol.ts";
+import type { ChildEvent } from "../../../harness/tools/subagent/process/protocol.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { subagentSessionFile } from "../../../harness/subagent/session-file.ts";
-import type { ObserveSubagent } from "../../../harness/subagent/types.ts";
+import { subagentSessionFile } from "../../../harness/tools/subagent/session-file.ts";
+import type { ObserveSubagent } from "../../../harness/tools/subagent/types.ts";
 import type { GuiMessage } from "../../shared/messages/types.ts";
 import type { GuiQueryResults } from "../../shared/protocol/queries.ts";
 import { projectBranchMessages } from "./history.ts";

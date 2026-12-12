@@ -10,9 +10,9 @@ if (process.argv[2] === "search") {
 async function runRegistrationBenchmark() {
 	const tools = new Map();
 	const started = performance.now();
-	const { createFileTools } = await loadTypeScript("src/harness/bindings/file-tools.ts");
-	const { bindFileWorkspace, localFileRoutes } = await loadTypeScript("src/harness/file-tools/pi/workspace.ts");
-	const { lspManager } = await loadTypeScript("src/harness/lsp/index.ts");
+	const { createFileTools } = await loadTypeScript("src/harness/tools/files/register.ts");
+	const { bindFileWorkspace, localFileRoutes } = await loadTypeScript("src/harness/tools/files/workspace/bind.ts");
+	const { lspManager } = await loadTypeScript("src/harness/workspace/lsp/index.ts");
 	const files = createFileTools(tool => tools.set(tool.name, tool), () => {}, bindFileWorkspace(localFileRoutes(lspManager)));
 	const registered = performance.now();
 	const ls = tools.get("ls");
@@ -35,12 +35,12 @@ async function runRegistrationBenchmark() {
 }
 
 async function runSearchBenchmark() {
-	const { findFiles } = await loadTypeScript("src/harness/file-tools/find/command.ts");
-	const { GrepTool } = await loadTypeScript("src/harness/file-tools/grep/command.ts");
-	const { FileToolsHost } = await loadTypeScript("src/harness/file-tools/runtime/host.ts");
-	const { NodeNativeFileSystem } = await loadTypeScript("src/harness/filesystem/platform/node/native-filesystem.ts");
+	const { findFiles } = await loadTypeScript("src/harness/tools/files/find/command.ts");
+	const { GrepTool } = await loadTypeScript("src/harness/tools/files/grep/command.ts");
+	const { FileToolsHost } = await loadTypeScript("src/harness/tools/files/runtime/host.ts");
+	const { NodeNativeFileSystem } = await loadTypeScript("src/harness/workspace/filesystem/platform/node/native-filesystem.ts");
 
-	const { FileToolsConfigProvider } = await loadTypeScript("src/harness/file-tools/config.ts");
+	const { FileToolsConfigProvider } = await loadTypeScript("src/harness/tools/files/config.ts");
 	const config = await new FileToolsConfigProvider().load(fromRoot(""));
 	if (config.status === "failed") throw new Error(config.error.message);
 	const host = new FileToolsHost();

@@ -1,4 +1,4 @@
-import { SessionManager } from "../../harness/session/manager.ts";
+import { SessionManager } from "../../harness/session/history/manager.ts";
 import path from "node:path";
 import { readLspServers } from "./workspace/lsp-servers.ts";
 import { randomUUID } from "node:crypto";
@@ -15,24 +15,24 @@ import type { GuiExecution, SessionClient, WithSession } from "./session/executi
 import { GuiChannel } from "./channel.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
 import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
-import { CODEX_SPEED_ENTRY, getCodexSpeed } from "../../harness/codex-speed/state.ts";
-import { resolveSearchApiKey } from "../../harness/web-tools/search-providers/api-key.ts";
+import { CODEX_SPEED_ENTRY, getCodexSpeed } from "../../harness/models/codex-speed/state.ts";
+import { resolveSearchApiKey } from "../../harness/tools/web/search-providers/api-key.ts";
 import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readSshConfig, saveSshConfig } from "./config/ssh-config.ts";
 import { readModelServices, saveModelServices } from "./config/model-services.ts";
 import { listDirectories } from "./workspace/directories.ts";
-import { completeWorkspacePaths } from "../../harness/filesystem/services/path-completion.ts";
+import { completeWorkspacePaths } from "../../harness/workspace/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../shared/file-reference.ts";
 import { importSession } from "./session/files.ts";
-import { directoryExists } from "../../harness/filesystem/platform/node/native-filesystem.ts";
+import { directoryExists } from "../../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { listWorkspaceFiles, previewWorkspaceFile } from "./workspace/workspace-files.ts";
-import type { RemoteWorkspace } from "../../harness/remote-workspaces/workspace.ts";
+import type { RemoteWorkspace } from "../../harness/workspace/remote/workspace.ts";
 import { FileResources, RESOURCE_BLOCK } from "./workspace/file-resource.ts";
 import { GuiStorage } from "./storage/service.ts";
 import { SessionSearchTask } from "./catalog/search-task.ts";
 import { readSessionPaths } from "./catalog/session-index.ts";
-import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
-import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "../../harness/runtime/workspace.ts";
+import { isRemoteLocation } from "../../harness/workspace/remote/connections/target.ts";
+import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace } from "../../harness/runtime/workspace-bindings/location.ts";
 
 interface SelectOptions {
 	draftFrom?: string | undefined;

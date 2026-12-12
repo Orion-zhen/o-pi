@@ -1,5 +1,5 @@
 import { initializeApplication } from "../../../harness/runtime/initialize.ts";
-import { setHostServices } from "../../../harness/runtime/host-services.ts";
+import { setHostServices } from "../../../harness/platform/process/host-services.ts";
 import { openServiceChannel } from "./client.ts";
 import { createDesktopWebSocket } from "./websocket-client.ts";
 

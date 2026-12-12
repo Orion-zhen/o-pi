@@ -1,7 +1,7 @@
-import type { StatsSnapshot } from "../../../../../src/harness/stats/types.ts";
-import type { UsageSnapshot } from "../../../../../src/harness/usage/types.ts";
-import { createLiveTelemetryReport } from "../../../../../src/harness/telemetry/report/live.ts";
-import type { CallRecord } from "../../../../../src/harness/telemetry/types.ts";
+import type { StatsSnapshot } from "../../../../../src/harness/observability/stats/types.ts";
+import type { UsageSnapshot } from "../../../../../src/harness/models/usage/types.ts";
+import { createLiveTelemetryReport } from "../../../../../src/harness/observability/telemetry/report/live.ts";
+import type { CallRecord } from "../../../../../src/harness/observability/telemetry/types.ts";
 
 export const statsReport: StatsSnapshot = {
 	generatedAt: "2026-09-15T10:00:00Z",

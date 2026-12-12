@@ -1,6 +1,6 @@
 import path from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { SessionManager } from "../../../../src/harness/session/manager.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { describe, expect, it, vi } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiDialog } from "../../../../src/gui/shared/protocol/state.ts";

@@ -18,6 +18,6 @@
 
 ## 注册与遥测
 
-`src/harness/bindings/register-tool.ts` 为工具绑定修复规则和遥测。默认采样为 `constrainedSampling: { type: "json_schema", strict: "prefer" }`，工具可覆盖。修复预检查使用 `pi-schema` 的 `compile().check()`，不转换类型。数值转换、可选字段的 `null` 清理和最终校验由代理循环处理。
+`src/harness/tools/register.ts` 为工具绑定修复规则和遥测。默认采样为 `constrainedSampling: { type: "json_schema", strict: "prefer" }`，工具可覆盖。修复预检查使用 `pi-schema` 的 `compile().check()`，不转换类型。数值转换、可选字段的 `null` 清理和最终校验由代理循环处理。
 
 `accepted` 表示修复层未改写参数，`repaired` 表示执行了修复。两者都不表示参数已通过代理循环校验。遥测报告修复操作。拆分搜索路径字符串时，还记录引号外实际使用的分隔符和去除前缀、去重后的路径数。例如 `"src src"` 记为 `scalar_to_array`，`"@src src"` 记为 `split_path_list`，因为去前缀前有两个不同路径。两者的分隔符都是空白，最终路径数都是 1。修复层不将原始参数落盘，遥测失败不阻断工具调用。

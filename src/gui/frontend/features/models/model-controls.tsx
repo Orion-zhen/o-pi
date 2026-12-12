@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Cpu } from "lucide-react";
 import { Rocket, Zap } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/codex-speed/types.ts";
+import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-speed/types.ts";
 import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { GuiAction } from "../../../shared/protocol/actions.ts";
 import type { FieldDensity } from "@/ui/control-size.ts";

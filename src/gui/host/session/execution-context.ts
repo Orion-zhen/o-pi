@@ -4,11 +4,11 @@ import { GuiDialogs } from "./dialogs.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
 import { GuiReports } from "../projection/reports.ts";
-import { UsageService } from "../../../harness/usage/service.ts";
+import { UsageService } from "../../../harness/models/usage/service.ts";
 import { GuiModelScope } from "./models.ts";
 import { GuiModelServices } from "./model-services.ts";
 import type { SessionClient } from "./execution.ts";
-import type { AutoTitleGenerator, AutoTitleState } from "../../../harness/auto-title/session.ts";
+import type { AutoTitleGenerator, AutoTitleState } from "../../../harness/session/auto-title/session.ts";
 
 /** 启动和执行共用交互通道，审批与取消不等待 SDK 就绪。 */
 export class GuiExecutionContext {

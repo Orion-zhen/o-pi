@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
-import { CONFIG_DEFINITIONS, projectAgentConfigPath, isNotFound } from "../harness/config/loader.ts";
-import { readProjectResource } from "../harness/project-resources/text.ts";
+import { CONFIG_DEFINITIONS, projectAgentConfigPath, isNotFound } from "../harness/workspace/config/loader.ts";
+import { readProjectResource } from "../harness/workspace/resources/text.ts";
 import type { Reply } from "./reply.ts";
 
 const definitions = Object.values(CONFIG_DEFINITIONS);

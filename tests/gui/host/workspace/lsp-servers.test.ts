@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { localWorktree } from "../../../../src/gui/host/workspace/worktree.ts";
 import { readLspServers } from "../../../../src/gui/host/workspace/lsp-servers.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
-import { createProtocolServer, useTransportFixture } from "../../../harness/lsp/transport/fixtures.ts";
+import { createProtocolServer, useTransportFixture } from "../../../harness/workspace/lsp/transport/fixtures.ts";
 
 const fixture = useTransportFixture();
 preserveEnv("PATH");

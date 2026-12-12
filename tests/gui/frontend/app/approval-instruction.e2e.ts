@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { localApprovalPaths } from "../../../helpers/approval-paths.ts";
-import { buildBashApprovalRequest } from "../../../../src/harness/approval/request/bash/parse.ts";
+import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval/request/bash/parse.ts";
 import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
 import type { GuiAction } from "../../../../src/gui/shared/protocol/actions.ts";
 import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";

@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { McpSettings } from "../../../../src/gui/frontend/features/mcp/mcp-settings.tsx";
 import { ModuleSettings } from "../../../../src/gui/frontend/features/modules/module-settings.tsx";
 import { ModelServicesSettings } from "../../../../src/gui/frontend/features/models/services/model-services-settings.tsx";
-import { modelsConfigSchema } from "../../../../src/harness/model-services/schema.ts";
+import { modelsConfigSchema } from "../../../../src/harness/models/config/schema.ts";
 import type { SourceEditor } from "../../../../src/gui/frontend/forms/source-editor.tsx";
 import { SettingsStateContext, useSettingsCoordinator } from "../../../../src/gui/frontend/forms/drafts.tsx";
 import { SettingsActions } from "../../../../src/gui/frontend/forms/settings-controls.tsx";

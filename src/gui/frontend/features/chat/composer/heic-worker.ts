@@ -1,4 +1,4 @@
-import { decodeHeic } from "../../../../../harness/media/heic-decode.ts";
+import { decodeHeic } from "../../../../../harness/platform/media/heic/decode.ts";
 import type { HeicAttachmentResult } from "./heic-attachment.ts";
 
 self.onmessage = async (event: MessageEvent<Uint8Array>) => {

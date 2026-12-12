@@ -1,5 +1,5 @@
 import type { GuiRuntime } from "./runtime.ts";
-import type { ResolvedScope } from "../../../harness/model-services/scope.ts";
+import type { ResolvedScope } from "../../../harness/models/selection/scope.ts";
 
 function scopeIds(scope: ResolvedScope): string[] {
 	const ids = scope.scopedModels.map(model => `${model.provider}/${model.id}`);

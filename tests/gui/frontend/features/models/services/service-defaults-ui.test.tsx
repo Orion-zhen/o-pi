@@ -1,7 +1,7 @@
 import { act, useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { DraftProvider } from "../../../../../../src/gui/frontend/features/models/services/model-settings.ts";
-import { parseModelsDocument } from "../../../../../../src/harness/model-services/document.ts";
+import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import { editModelsDocument } from "../../../../../../src/gui/frontend/features/models/services/service-draft.ts";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { ServiceCompat } from "../../../../../../src/gui/frontend/features/models/services/service-compat.tsx";

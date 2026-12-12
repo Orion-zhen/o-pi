@@ -68,4 +68,4 @@ Windows 本地工作区默认启用 `powershell`，也可手动启用 `bash`。L
 
 `CONFIG_DEFINITIONS` 集中声明路径、配置范围和项目专用 schema。加载器按 schema 路径和是否要求完整默认字段缓存校验器，统一使用 `ConfigError` 携带路径和校验详情，模块只处理自身的合并规则与语义检查。
 
-实现位于 `src/harness/config/`。GUI 文件编辑位于 `src/gui/host/config/`。字段约束见 [`agent/schemas/`](../../../agent/schemas/)，默认值见 [`agent/defaults/`](../../../agent/defaults/)。
+实现位于 `src/harness/workspace/config/`。GUI 文件编辑位于 `src/gui/host/config/`。字段约束见 [`agent/schemas/`](../../../agent/schemas/)，默认值见 [`agent/defaults/`](../../../agent/defaults/)。

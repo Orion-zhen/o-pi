@@ -1,13 +1,13 @@
-import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../harness/runtime/shell-config.ts";
-import { createLocalBashOperations, createLocalPowerShellOperations } from "../harness/shell-tools/runtime/local-operations.ts";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../harness/platform/process/shell-config.ts";
+import { createLocalBashOperations, createLocalPowerShellOperations } from "../harness/tools/shell/runtime/local-operations.ts";
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { runCapturedShell } from "../harness/shell-tools/captured-command.ts";
+import { runCapturedShell } from "../harness/tools/shell/captured-command.ts";
 import { modelShellEnvironment } from "./environment.ts";
 import { stopProcessGroup } from "./process-group.ts";
-import type { ModelShellRequest } from "../harness/remote-workspaces/protocol.ts";
+import type { ModelShellRequest } from "../harness/workspace/remote/protocol.ts";
 import type { Reply } from "./reply.ts";
 
 function spawnBash(executable: string | undefined, script: string, cwd: string) {

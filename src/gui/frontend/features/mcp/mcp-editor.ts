@@ -1,5 +1,5 @@
 import { configDraftText } from "@/forms/use-config-draft.ts";
-import { equalConfigValues } from "../../../../harness/config/values.ts";
+import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
 import { mcpObject, parseMcpConfig, type McpConfig } from "../../../shared/config/mcp-validation.ts";
 import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, mcpMapFields, type McpDraft } from "./mcp-draft.ts";
 

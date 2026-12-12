@@ -1,5 +1,5 @@
 import { applyEdits, modify, parse } from "jsonc-parser";
-import { equalConfigValues, mergeConfigValues } from "../../../../harness/config/values.ts";
+import { equalConfigValues, mergeConfigValues } from "../../../../harness/workspace/config/values.ts";
 import type { GuiConfigDocument, GuiPreferences } from "../../../shared/config/preferences.ts";
 import { parseGuiPreferences } from "../../../shared/config/gui-validation.ts";
 

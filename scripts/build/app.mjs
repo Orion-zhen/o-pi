@@ -19,7 +19,7 @@ process.env.PI_OPI_RESOURCE_DIR = fileURLToPath(new URL("./resources", import.me
 await import(${JSON.stringify(source)});\n`);
 	const entries = [[entry, desktop ? "backend.mjs" : "main.mjs"]];
 	if (!worker) entries.push([fileURLToPath(import.meta.resolve("@earendil-works/pi-codemode/worker")), "codemode-worker.js"],
-		[path.join(root, "src/harness/media/image-resize-worker.ts"), "image-resize-worker.js"]);
+		[path.join(root, "src/harness/platform/media/image/image-resize-worker.ts"), "image-resize-worker.js"]);
 	if (desktop) entries.push([path.join(root, "src/desktop/main.ts"), "main.mjs"],
 		[path.join(root, "src/desktop/bridge/preload.ts"), "preload.cjs"]);
 	for (const [source, filename] of entries) {

@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
-import { isRemoteLocation } from "../remote-workspaces/connections/target.ts";
-import type { SessionManager } from "../session/manager.ts";
-import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, type TakeRemoteWorkspace } from "./workspace.ts";
+import { isRemoteLocation } from "../workspace/remote/connections/target.ts";
+import type { SessionManager } from "../session/history/manager.ts";
+import { createWorkspaceManager, openHistoryManager, withWorkspaceLocation, type TakeRemoteWorkspace } from "./workspace-bindings/location.ts";
 
 /** 先发布会话身份供界面订阅，再等待可能要求信任答复的装配。 */
 export async function startApplication<T>(

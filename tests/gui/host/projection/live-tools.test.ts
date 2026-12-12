@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { SessionManager } from "../../../../src/harness/session/manager.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
 import { GuiStream } from "../../../../src/gui/host/projection/stream.ts";

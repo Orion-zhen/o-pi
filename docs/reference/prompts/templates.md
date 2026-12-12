@@ -45,4 +45,4 @@ argument-hint: "<范围> [关注点]"
 /review src "并发安全"
 ```
 
-GUI 会话用 `src/harness/project-resources/catalog.ts` 建立 Markdown 目录，用 `src/harness/prompt-resources/template.ts` 解析并展开模板。
+GUI 会话用 `src/harness/context/resources/catalog.ts` 建立 Markdown 目录，用 `src/harness/context/templates/template.ts` 解析并展开模板。

@@ -52,4 +52,4 @@ opi 将命名段落和工具声明写入分支的 system 消息，后续只追�
 
 ## 来源
 
-系统提示词合成位于 `src/harness/system-prompt/service.ts`，当前提示词读取位于 `current.ts`。命令模板见[提示词模板](templates.md)。
+系统提示词合成位于 `src/harness/context/system-prompt/service.ts`，当前提示词读取位于 `current.ts`。命令模板见[提示词模板](templates.md)。

@@ -6,7 +6,7 @@ import { Hint } from "@/ui/tooltip.tsx";
 import { GuiQueryContext } from "@/connection/query-context.ts";
 import { DisclosureMemory, DisclosureMemoryContext } from "@/ui/disclosure-memory.ts";
 import { Button } from "@/ui/button.tsx";
-import { subagentResponseModel } from "../../../harness/subagent/model.ts";
+import { subagentResponseModel } from "../../../harness/tools/subagent/profiles/model.ts";
 import { SubagentModel } from "@/features/chat/tools/subagent-progress.tsx";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";

@@ -1,11 +1,11 @@
 import { statSync, type Dirent } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { getSessionsDir } from "../../../harness/session/paths.ts";
+import { getSessionsDir } from "../../../harness/platform/storage/agent-paths.ts";
 import pLimit from "p-limit";
 import type { GuiSessionInfo } from "../../shared/protocol/state.ts";
-import { historyWorkspace, remoteHistoryRoots, storedWorkspace } from "../../../harness/runtime/workspace.ts";
-import { readSessionFile } from "../../../harness/session/summary-reader.ts";
+import { historyWorkspace, remoteHistoryRoots, storedWorkspace } from "../../../harness/runtime/workspace-bindings/location.ts";
+import { readSessionFile } from "../../../harness/session/history/summary-reader.ts";
 
 const missing = (error: unknown) => error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 async function directories(root: string): Promise<Dirent[]> {

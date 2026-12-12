@@ -1,8 +1,8 @@
 import { ChevronRight } from "lucide-react";
 import { editModelsDocument, type ChangeDraft } from "./service-draft.ts";
-import type { ConfigObject } from "../../../../../harness/model-services/document.ts";
+import type { ConfigObject } from "../../../../../harness/models/config/document.ts";
 import type { DraftProvider } from "./model-settings.ts";
-import { sameServiceConnection } from "../../../../../harness/model-services/service-connection.ts";
+import { sameServiceConnection } from "../../../../../harness/models/discovery/service-connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";

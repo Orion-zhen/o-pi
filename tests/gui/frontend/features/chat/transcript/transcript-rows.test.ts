@@ -2,7 +2,7 @@ import { createElement, useLayoutEffect } from "react";
 import { projectToolOutput } from "../../../../../../src/gui/shared/messages/tool-output.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { beforeEach, describe, expect, it } from "vitest";
-import { SKILL_CONTEXT_MESSAGE } from "../../../../../../src/harness/skill-context/types.ts";
+import { SKILL_CONTEXT_MESSAGE } from "../../../../../../src/harness/context/skills/types.ts";
 import { useTranscriptRows } from "../../../../../../src/gui/frontend/features/chat/transcript/use-transcript-rows.ts";
 import type { TranscriptSource } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-items.ts";
 import type { TranscriptRow } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-replies.ts";

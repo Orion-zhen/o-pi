@@ -6,7 +6,7 @@ import { userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { remoteLocation } from "../../src/harness/remote-workspaces/connections/target.ts";
+import { remoteLocation } from "../../src/harness/workspace/remote/connections/target.ts";
 
 export function sshTarget(input: string) {
 	const target = remoteLocation("ssh://" + input);

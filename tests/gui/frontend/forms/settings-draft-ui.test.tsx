@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import approvalDefaults from "../../../harness/approval/policy-fixture.json" with { type: "json" };
+import approvalDefaults from "../../../harness/tools/approval/policy-fixture.json" with { type: "json" };
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
 import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
 import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };

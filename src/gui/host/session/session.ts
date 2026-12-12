@@ -1,19 +1,19 @@
-import type { SessionManager } from "../../../harness/session/manager.ts";
+import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import { existsSync, statSync } from "node:fs";
-import type { SessionStartEvent } from "../../../harness/runtime/session/types.ts";
+import type { SessionStartEvent } from "../../../harness/session/events.ts";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
 import { GuiHistory } from "../projection/history.ts";
 import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protocol/state.ts";
-import type { Attention } from "../../../harness/notification/attention.ts";
-import { SessionApprovalStore } from "../../../harness/approval/rules/store.ts";
+import type { Attention } from "../../../harness/integrations/attention.ts";
+import { SessionApprovalStore } from "../../../harness/tools/approval/rules/store.ts";
 import { GuiExecution, type SessionClient } from "./execution.ts";
-import { localSessionStorageKey } from "../../../harness/session/paths.ts";
-import { remoteSessionStorageKey } from "../../../harness/remote-workspaces/session-state/directory.ts";
-import { remoteLocation } from "../../../harness/remote-workspaces/connections/target.ts";
+import { localSessionStorageKey } from "../../../harness/platform/storage/agent-paths.ts";
+import { remoteSessionStorageKey } from "../../../harness/workspace/remote/session-state/directory.ts";
+import { remoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
-import { connectWorkspace, managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../../../harness/runtime/workspace.ts";
+import { connectWorkspace, managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../../../harness/runtime/workspace-bindings/location.ts";
 import { GuiExecutionContext } from "./execution-context.ts";
 import type { SessionControlAction } from "../../shared/protocol/actions.ts";
 

@@ -1,5 +1,5 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { Attention } from "../../../harness/notification/attention.ts";
+import type { Attention } from "../../../harness/integrations/attention.ts";
 import { applyList, type ListPatch } from "./list-patch.ts";
 import type { GuiEvent } from "./events.ts";
 import type { GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo } from "./state.ts";

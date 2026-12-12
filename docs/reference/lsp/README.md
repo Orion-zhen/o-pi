@@ -31,4 +31,4 @@ GUI“设置 → 工具与代码 → LSP 服务器”检查已保存配置中的
 - [配置](configuration.md)：服务器、语言选择器、合并和参数。
 - [协议与增强](protocol.md)：同步、诊断、分析与连接生命周期。
 
-实现位于 `src/harness/lsp/`，文件工具适配位于 `src/harness/file-tools/pi/lsp.ts`。
+实现位于 `src/harness/workspace/lsp/`，文件工具适配位于 `src/harness/tools/files/workspace/mutation/lsp.ts`。
