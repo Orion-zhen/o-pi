@@ -1,0 +1,26 @@
+# 会话
+
+[运行时](../runtime/README.md)打开工作区后，由 [`WorkspaceSession`](../../../src/harness/session/workspace-session.ts) 管理输入、代理循环和历史。GUI 如何展示消息、切换分支和回收实例，见 [GUI 会话](../gui/sessions.md)。
+
+## 输入与队列
+
+`WorkspaceSession.prompt` 先交给 [`SessionInput`](../../../src/harness/session/turn/input.ts) 处理[技能调用](../context/skills.md#加载与分支)和[提示词模板](../context/templates.md)。只加载技能而未附任务时，不发起模型请求。
+
+- 空闲时，会话检查模型和凭据，准备[自动标题](auto-title.md)，再启动代理循环。
+- 流式响应期间，新消息按投递方式进入 `steering` 或 `followUp` 队列。SDK 负责投递，会话向界面发布两条队列的快照。图片按投递时的模型能力处理。
+
+## 请求与历史回放
+
+会话文件保存整棵历史树，一次模型请求只使用当前分支。查看请求内容时，需区分以下阶段：
+
+1. **回放分支**。`Agent.prepareRequest` 通过 [`SessionManager`](../../../src/harness/session/history/manager.ts) 从当前叶节点[还原消息](../../../src/harness/session/history/projection.ts)，并取得本轮模型、思考等级和工具。`compaction` 指定摘要、保留区间和可选的系统快照，`context_edit` 改变目标条目对模型的贡献。
+2. **准备模型输入**。`transformContext` 应用[裁剪记录](../context/prune.md)，过滤隐藏的[工具声明](../tools/README.md)，并保存本次请求的[系统提示词](../context/system-prompt.md)。[`convertToLlm`](../../../src/harness/context/convert.ts) 将会话消息转换成模型消息。
+3. **写回历史**。会话在 `message_end` 时追加用户、系统、助手和工具结果消息。嵌套写入的[差异](../../../src/harness/session/history/nested-mutation.ts)在工具事件发出前单独记录，供历史回放使用，不依赖界面订阅，也不进入模型上下文。用量的记账范围见[会话统计](../observability/stats.md)。
+
+JSONL 只用于持久化和回放。修改文件格式或回放逻辑时，遵循 [Pi 双向兼容约定](../upstream.md#jsonl-兼容约定)。
+
+## 压缩与重试
+
+[`SessionRecovery`](../../../src/harness/session/recovery.ts) 协调压缩时机、取消和重试。[上下文压缩](../../../src/harness/context/compaction/)负责选择截断点并生成摘要。`/compact` 可附带摘要要求。
+
+如果只想从模型上下文移除成对的工具调用和结果，使用 [`/prune`](../context/prune.md)。它保留原始历史。压缩已移除恢复所需的事务时，`/prune restore` 无法恢复该次裁剪。

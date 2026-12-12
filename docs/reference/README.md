@@ -1,52 +1,29 @@
-# Reference
+# 参考文档
 
-按模块查询配置、接口、运行行为和实现机制。操作步骤见[用户使用指南](../README.md#用户使用指南)。
+[命令索引](runtime/commands.md) · [配置分层](workspace/configuration.md) · [工具选择](tools/README.md#工具选择) · [用户使用指南](../README.md#用户使用指南)
 
-## 模块
+## 运行时与会话
 
-| 模块 | 内容 |
-| --- | --- |
-| [运行时](runtime/README.md) | 启动、会话装配、配置分层、构建、测试 |
-| [GUI](gui/README.md) | 设置、会话、文件、存储、连接、设计和诊断 |
-| [远程工作区](remote-workspaces/README.md) | SSH 与 WSL 连接、执行位置、项目信任和会话目录 |
-| [文件工具](file-tools/README.md) | `find`、`grep`、`read`、`write`、`edit` |
-| [Bash 与 PowerShell](shell-tools/README.md) | 执行环境、输出管理和技能路径 |
-| [网页工具](web-tools/README.md) | 搜索、抓取、网络策略和 Cookie |
-| [LSP](lsp/README.md) | 服务器配置、路由、诊断和代码关系 |
-| [审批](approval-gate/README.md) | 调用策略、Bash 分析和放行规则 |
-| [技能](skill-context/README.md) | 发现、加载、分支状态和 `skill://` |
-| [子代理](subagent/README.md) | 定义、任务委派、执行和输出 |
-| [提示词](prompts/README.md) | 系统提示词、工具字段和模板 |
-| [模型](models/README.md) | 提供方、认证、思考、请求体和调速 |
-| [Codemode](codemode/README.md) | 脚本调用、工具发现和结构化结果 |
-| [MCP](mcp/README.md) | 服务配置、认证和工具可见性 |
-| [自动标题](auto-title/README.md) | 命名配置和生命周期 |
-| [Discord Presence](discord-presence/README.md) | 活动状态、档位、模板和进程协调 |
-| [o-pet](o-pet/README.md) | 桌宠连接与端点 |
-| [遥测](telemetry/README.md) | 本地采集与报告 |
-| [统计与上下文](statistics/README.md) | 会话统计、用量、词元估算和裁剪 |
-
-## 命令索引
-
-在 GUI 输入框中执行以下命令。
-
-| 命令 | 作用 | 入口与说明 |
+| 主题 | 查阅内容 | 源码 |
 | --- | --- | --- |
-| `/tools` | 选择工具、保存默认值 | GUI 工具面板。见[工具选择](runtime/configuration.md#工具选择) |
-| `/system` | 查看当前系统提示词 | GUI 提示词窗口。见[提示词](prompts/README.md) |
-| `/skill` | 查看当前分支加载记录 | 界面通知。见[技能](skill-context/README.md) |
-| `/skill:<name>` | 加载技能 | 加载后写入上下文。见[技能](skill-context/README.md) |
-| `/agents` | 列出子代理 | 见[子代理](subagent/README.md) |
-| `/approval-check <command>` | 查看 Bash 审批判定 | 解析而不执行命令。见[审批](approval-gate/README.md) |
-| `/lsp status` | 查看 LSP 状态 | `/lsp` 为简写。见 [LSP](lsp/README.md) |
-| `/lsp reload` | 重置语言服务器 | 见 [LSP](lsp/README.md) |
-| `/lsp diagnostics [path]` | 查看已知诊断 | 见 [LSP](lsp/README.md) |
-| `/presence [操作]` | 控制 Discord 状态 | GUI。见 [Presence](discord-presence/README.md) |
-| `/codex-speed normal\|fast\|ultrafast` | 调整 OpenAI 请求档位 | 见[模型调速](models/README.md#请求档位) |
-| `/stats` | 会话统计 | GUI 信息栏。见[统计](statistics/README.md) |
-| `/usage [refresh]` | 套餐用量和 API 余额 | GUI 用量面板。见[用量](statistics/usage.md) |
-| `/telemetry` | 当前采集器报告 | GUI 信息栏。见[遥测](telemetry/README.md) |
-| `/prune [force\|restore]` | 裁剪或恢复工具事务 | 见[上下文裁剪](statistics/prune.md) |
-| `/mcp` | MCP 设置或状态 | 打开设置页或管理服务连接。见 [MCP](mcp/README.md) |
+| [运行时](runtime/README.md) | 启动、交互入口、本地与远程执行端、子进程 | [runtime](../../src/harness/runtime/) |
+| [会话](session/README.md) | 消息队列、请求、历史回放、压缩与重试、[自动标题](session/auto-title.md) | [session](../../src/harness/session/) |
+| 上下文 | [系统提示词](context/system-prompt.md)、[技能](context/skills.md)、[模板](context/templates.md)、[词元估算](context/token-counter.md)、[裁剪](context/prune.md) | [context](../../src/harness/context/) |
+| [模型](models/README.md) | [配置与认证](models/configuration.md)、[思考等级](models/thinking.md)、[请求体](models/payload.md)、[套餐用量与余额](models/usage.md) | [models](../../src/harness/models/) |
+| 统计与遥测 | [会话用量与缓存保温](observability/stats.md)、[工具调用与报告](observability/telemetry.md) | [observability](../../src/harness/observability/) |
+| 集成 | [消息通知](integrations/notifications.md)、[Discord Presence](integrations/discord-presence/README.md)、[o-pet](integrations/o-pet.md) | [integrations](../../src/harness/integrations/) |
 
-`/model`、`/thinking`、`/login`、`/logout`、`/new`、`/resume`、`/tree`、`/fork`、`/compact` 和 `/reload` 由会话宿主直接处理。GUI 的命令入口见“会话操作 → 命令帮助”。
+## 工具与工作区
+
+| 主题 | 查阅内容 | 源码 |
+| --- | --- | --- |
+| [工具](tools/README.md) | [文件](tools/files/README.md)、[Bash 与 PowerShell](tools/shell.md)、[网页](tools/web/README.md)、[子代理](tools/subagent/README.md) | [tools](../../src/harness/tools/) |
+| 调用与审批 | [Codemode](tools/codemode/README.md)、[脚本接口](tools/codemode/scripts.md)、[MCP](tools/mcp.md)、[审批](tools/approval/README.md)、[参数修复](tools/repair.md) | [工具装配](../../src/harness/session/tools/) |
+| 工作区 | [配置分层与项目信任](workspace/configuration.md)、[SSH 与 WSL](workspace/remote.md)、[路径与访问](workspace/paths.md)、[忽略规则](workspace/ignore.md)、[LSP](workspace/lsp/README.md) | [workspace](../../src/harness/workspace/) |
+| 平台 | [HEIC 解码](platform/heic.md) | [platform](../../src/harness/platform/) |
+
+## 界面与开发
+
+- [GUI](gui/README.md)：[会话](gui/sessions.md)、[工作区与文件](gui/workspace.md)、[设置](gui/configuration.md)、[存储](gui/storage.md)、[架构](gui/architecture.md)、[设计规范](gui/design.md)、[诊断](gui/diagnostics.md)。
+- [构建与资源](development/build.md) · [测试](development/testing.md) · [性能基准](development/benchmark.md)
+- [Pi 上游跟进与 JSONL 会话兼容](upstream.md)

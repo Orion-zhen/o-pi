@@ -14,4 +14,4 @@ Desktop 和 Web 共用 React 界面与会话宿主。日常操作见 [GUI 使用
 | [设计规范](design.md) | 配色、布局、控件和动效 |
 | [诊断](diagnostics.md) | 页面异常和桌面时间线 |
 
-模型与 MCP 的设置分别见[模型](../models/README.md)和 [MCP](../mcp/README.md)。通用模块设置沿用[配置分层](../runtime/configuration.md)。
+模型与 MCP 的设置分别见[模型](../models/README.md)和 [MCP](../tools/mcp.md)。通用模块设置沿用[配置分层](../workspace/configuration.md)。

@@ -1,6 +1,6 @@
 # 测试
 
-运行命令、环境要求和各类测试的范围见[测试 Reference](../docs/reference/runtime/testing.md)。仓库测试规则见 [AGENTS.md](../AGENTS.md)。
+运行命令、环境要求和各类测试的范围见[测试参考](../docs/reference/development/testing.md)。仓库测试规则见 [AGENTS.md](../AGENTS.md)。
 
 测试按主要验证对象对应 `src/` 的模块目录。GUI 前端继续按 `app/`、`features/`、`forms/`、`ui/` 等划分，宿主测试按 `host/` 的子模块划分。Web 和 Electron 测试分别位于 `web/`、`desktop/`，构建验证位于 `build/`。
 

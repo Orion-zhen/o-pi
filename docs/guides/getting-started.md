@@ -59,7 +59,7 @@ bun run dev:web
 
 `dev:web` 先构建前端，再启动 Web 后端。前端修改后重新运行该命令。
 
-`bun run build` 构建 Web 和 Desktop。远程工作区另需 `bun run build:remote-worker`。打包资源和构建选项见 [构建 Reference](../reference/runtime/build.md)。
+`bun run build` 构建 Web 和 Desktop。远程工作区另需 `bun run build:remote-worker`。打包资源和构建选项见[构建与资源](../reference/development/build.md)。
 
 ## 升级
 
@@ -72,6 +72,6 @@ bun install --no-save --no-cache
 bun run build
 ```
 
-仓库不提交锁文件，依赖版本以 `package.json` 为准。验证产物后再替换原程序，运行中的实例需要重启。验证命令见[测试](../reference/runtime/testing.md)。
+仓库不提交锁文件，依赖版本以 `package.json` 为准。验证产物后再替换原程序，运行中的实例需要重启。验证命令见[测试](../reference/development/testing.md)。
 
 opi 采用滚动更新，升级时重新构建或替换应用。工具和命令由 opi 静态装配，个人技能与命令模板继续从配置目录读取。

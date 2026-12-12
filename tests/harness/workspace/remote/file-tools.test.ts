@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { expect, it, onTestFinished } from "vitest";
+import { CODEMODE_DOCS_PATH } from "../../../../src/harness/tools/codemode/tool.ts";
 import { openRemoteWorkspace } from "../../../../src/harness/workspace/remote/workspace.ts";
 import { createRemoteSession } from "../../../../src/harness/runtime/workspace-bindings/remote/session.ts";
 import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
@@ -35,8 +36,7 @@ for (const site of ["local", "ssh"]) {
 	test(`${site}: 随包脚本参考可读，文档路径不能越界或写入`, async () => {
 		const { run, shutdown } = await openTools();
 		onTestFinished(shutdown);
-		const path = "opi://docs/reference/codemode/scripts.md";
-		expect(textResult(await run("read", { path }))).toContain("# Codemode");
+		expect(textResult(await run("read", { path: CODEMODE_DOCS_PATH }))).toContain("# Codemode");
 		expect((await run("read", { path: "opi://docs/../package.json" })).details).toMatchObject({ error: { code: "INVALID_PATH" } });
 		expect((await run("write", { path: "opi://docs/note.md", content: "blocked" })).details).toMatchObject({ error: { code: "INVALID_PATH" } });
 	});

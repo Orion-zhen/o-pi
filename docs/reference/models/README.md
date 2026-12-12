@@ -37,8 +37,9 @@ Google 候选过滤不支持 `generateContent` 的模型，并移除资源名的
 - [配置与认证](configuration.md)
 - [思考传递方式](thinking.md)
 - [请求体处理](payload.md)
-- [示例](examples.md)
-- [排障](troubleshooting.md)
+- [配置示例](examples.md)
+- [套餐用量与 API 余额](usage.md)
+- [模型排障](troubleshooting.md)
 
 仓库示例见 [`models.example.jsonc`](../../../agent/models.example.jsonc)。
 
@@ -52,9 +53,9 @@ Google 候选过滤不支持 `generateContent` 的模型，并移除资源名的
 
 启动时先读本地缓存。启动后和打开模型管理时按缓存时效更新目录。登录后刷新对应服务。设置 `PI_OFFLINE` 可关闭目录联网刷新。
 
-llama.cpp 可按[自定义服务示例](examples.md)填写兼容地址、凭据和模型 ID。没有内置登录或自动发现。服务端路由返回的实际模型用于会话统计，工具和摘要用量单列。
+llama.cpp 可按[自定义服务示例](examples.md)填写兼容地址、凭据和模型 ID。没有内置登录或自动发现。服务端路由返回的实际模型用于[会话统计](../observability/stats.md)，工具和摘要用量单列。
 
-图片生成与分类属于独立模型类型，通过 Codemode 的 `models` API 调用。
+图片生成与分类属于独立模型类型，通过 [Codemode 的 `models` API](../tools/codemode/scripts.md#models) 调用。
 
 ## 请求档位
 

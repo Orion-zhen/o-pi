@@ -4,7 +4,7 @@
 
 按错误中的实际文件路径检查 JSONC、字段名和类型。用户配置只保留需要覆盖的字段，默认值与 schema 位于仓库的 `agent/defaults/` 和 `agent/schemas/`。
 
-配置层级、环境变量和合并规则见[配置分层](../reference/runtime/configuration.md)。GUI 的 JSON 编辑入口可以修复损坏配置。保存冲突时先复制草稿，再重新读取文件。
+配置层级、环境变量和合并规则见[配置分层](../reference/workspace/configuration.md)。GUI 的 JSON 编辑入口可以修复损坏配置。保存冲突时先复制草稿，再重新读取文件。
 
 ## 模型不可用或请求失败
 
@@ -23,7 +23,7 @@ GUI 的候选列表需要服务支持 `GET <baseUrl>/models`。列表获取失�
 - `OLD_TEXT_NOT_UNIQUE`：使用错误返回的唯一上下文，或补充匹配文本。
 - `OLD_TEXT_NOT_FOUND`：检查原文和替换之间的依赖，按提示重试。
 
-输出截断时按结果中的续读范围或缩小搜索范围。完整行为见[文件工具](../reference/file-tools/README.md)。
+输出截断时按结果中的续读范围或缩小搜索范围。完整行为见[文件工具](../reference/tools/files/README.md)。
 
 ## LSP 没有结果
 
@@ -33,9 +33,9 @@ GUI“设置 → 文件处理 → LSP 服务器”可检查可执行文件位置
 
 ## 网页请求失败
 
-检查搜索引擎凭据、[网络代理](../reference/web-tools/network.md)和域名过滤。除直连本机回环外，私网网页默认需要审批。带 Cookie 的请求还需要域名允许列表和认证确认。
+检查搜索引擎凭据、[网络代理](../reference/tools/web/network.md)和域名过滤。除直连本机回环外，私网网页默认需要审批。带 Cookie 的请求还需要域名允许列表和认证确认。
 
-网页工具读取静态响应。结果中的 `partial` 表示存在未取得的内容，`next` 表示可以继续读取的文本位置。字段说明见 [webfetch](../reference/web-tools/webfetch.md)。
+网页工具读取静态响应。结果中的 `partial` 表示存在未取得的内容，`next` 表示可以继续读取的文本位置。字段说明见 [webfetch](../reference/tools/web/webfetch.md)。
 
 ## GUI 异常或卡顿
 

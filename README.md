@@ -22,14 +22,14 @@ bun run build:web
 | Desktop | `bun run build:desktop` | `dist/desktop/release/` 下的平台安装包 |
 | [远程工作区 worker](docs/guides/remote-workspaces.md)（SSH、WSL） | `bun run build:remote-worker` | `dist/remote-worker/opi-remote-worker` |
 
-要使用系统运行时，可用 `bun run tar:web`、`tar:remote-worker` 或 `tar:desktop` 生成 `.tar.zst`，加 `--dir` 则只生成可运行目录。前两种使用 Node 或 Bun，Desktop 使用 Electron。见[构建与资源](docs/reference/runtime/build.md#使用系统运行时)。
+要使用系统运行时，可用 `bun run tar:web`、`tar:remote-worker` 或 `tar:desktop` 生成 `.tar.zst`，加 `--dir` 则只生成可运行目录。前两种使用 Node 或 Bun，Desktop 使用 Electron。见[构建与资源](docs/reference/development/build.md#使用系统运行时)。
 
 构建和运行无需安装 Pi。配置和 JSONL 会话沿用 `~/.pi/agent/`，已有会话可原地续聊。完整步骤见[安装与启动](docs/guides/getting-started.md)。
 
 ## 文档
 
 - [用户使用指南](docs/README.md#用户使用指南)：安装、配置、Web 和 Desktop、远程访问和排障。
-- [Reference](docs/reference/README.md)：按模块查询配置、接口、行为和实现机制。
+- [参考文档](docs/reference/README.md)：按模块查询配置、接口、行为和实现机制。
 
 ## 搭配使用
 

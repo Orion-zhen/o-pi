@@ -28,9 +28,9 @@ ssh devbox 'chmod 755 ~/.local/bin/opi-remote-worker.new && mv ~/.local/bin/opi-
 ssh -o BatchMode=yes devbox 'command -v opi-remote-worker && command -v bash'
 ```
 
-单文件程序无需 Node.js 或 Bun。其他平台请替换[构建目标](../reference/runtime/build.md#交叉编译)和产物路径。Windows 将 `opi-remote-worker.exe` 放入登录用户的 `PATH`。不指定 `--target` 时构建宿主平台，产物在 `dist/remote-worker/`。
+单文件程序无需 Node.js 或 Bun。其他平台请替换[构建目标](../reference/development/build.md#交叉编译)和产物路径。Windows 将 `opi-remote-worker.exe` 放入登录用户的 `PATH`。不指定 `--target` 时构建宿主平台，产物在 `dist/remote-worker/`。
 
-如果远端已有 Node 或 Bun，也可安装[不含运行时的归档](../reference/runtime/build.md#使用系统运行时)。远端需要能解压 zstd 的 tar。更新前先关闭使用旧 worker 的工作区：
+如果远端已有 Node 或 Bun，也可安装[不含运行时的归档](../reference/development/build.md#使用系统运行时)。远端需要能解压 zstd 的 tar。更新前先关闭使用旧 worker 的工作区：
 
 ```bash
 bun run tar:remote-worker --target linux-x64
@@ -49,7 +49,7 @@ bun run build:remote-worker --target linux-x64
 wsl -d Ubuntu --exec sudo install -m 755 dist/linux-x64/remote-worker/opi-remote-worker /usr/local/bin/opi-remote-worker
 ```
 
-ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依赖发行版内 Node 或 Bun 的构建](../reference/runtime/build.md#使用系统运行时)。
+ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依赖发行版内 Node 或 Bun 的构建](../reference/development/build.md#使用系统运行时)。
 
 ## 打开项目
 
@@ -68,4 +68,4 @@ ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依�
 
 在 Web 或 Desktop 的会话列表中选择远程会话即可继续。打开历史会话时，宿主会自动重新连接对应的工作区。
 
-如果写文件或执行命令时断线，先检查远端结果再决定是否重试。opi 不会自动重放写入，也不会改在宿主执行。各工具的执行位置、配置来源和会话目录见[远程工作区参考](../reference/remote-workspaces/README.md)。
+如果写文件或执行命令时断线，先检查远端结果再决定是否重试。opi 不会自动重放写入，也不会改在宿主执行。各工具的执行位置、配置来源和会话目录见[远程工作区参考](../reference/workspace/remote.md)。

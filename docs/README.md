@@ -11,8 +11,6 @@
 | [浏览器远程访问](guides/remote-access.md) | 通过 SSH 隧道或 HTTPS 访问 Web 服务 |
 | [故障排查](guides/troubleshooting.md) | 配置错误、模型、LSP、界面与日志 |
 
-## Reference
+## 参考文档
 
-[按模块查阅](reference/README.md)。每个模块的首页介绍能力并链接到配置、接口和实现专题。
-
-配置路径与合并规则统一见[配置分层](reference/runtime/configuration.md)。命令语法与入口见 [Reference 命令索引](reference/README.md#命令索引)。
+[按模块查阅](reference/README.md)配置、接口、运行行为和源码入口。常用查询：[命令索引](reference/runtime/commands.md)、[配置分层](reference/workspace/configuration.md)、[工具选择](reference/tools/README.md#工具选择)、[构建与资源](reference/development/build.md)。

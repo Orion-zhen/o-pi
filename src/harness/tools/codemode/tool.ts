@@ -6,7 +6,7 @@ import type { SessionManager } from "../../session/history/manager.ts";
 import type { ToolInfo } from "../discovery/directory.ts";
 import type { CallTarget } from "../nested-calls.ts";
 
-export const CODEMODE_DOCS_PATH = "opi://docs/reference/codemode/scripts.md";
+export const CODEMODE_DOCS_PATH = "opi://docs/reference/tools/codemode/scripts.md";
 export type CodemodeToolInput = { code: string };
 export const CODEMODE_STORE_ENTRY_TYPE = "codemode-store";
 
