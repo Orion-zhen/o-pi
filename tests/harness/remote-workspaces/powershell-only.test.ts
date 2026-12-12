@@ -1,4 +1,5 @@
-import { SessionManager, type UserBashEventResult } from "@earendil-works/pi-coding-agent";
+import type { UserBashEventResult } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { expect, it } from "vitest";
 import { createRemoteSession } from "../../../src/harness/remote-workspaces/extensions/session.ts";
 import { registerWorkspaceTools } from "../../../src/harness/extensions/workspace-tools.ts";

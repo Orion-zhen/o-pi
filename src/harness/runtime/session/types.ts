@@ -28,7 +28,7 @@ export interface SessionConfig {
 	projectSkills: import("../../skill-context/types.ts").ProjectSkillIndex | undefined;
 	discoverResources(warn: (message: string) => void): Promise<void>;
 	resources: WorkspaceResources; reloadResources(): Promise<void>;
-	presentation: import("./bindings.ts").SessionPresentation;
+	presentation: import("./bindings.ts").SessionPresentation | undefined;
 	tools: WorkspaceToolBindings;
 	agent: Agent; cwd: string; settingsManager: WorkspaceSettings; modelRuntime: WorkspaceModels; modelConfig: SessionModelConfig;
 	scopedModels: ScopedModel[]; cacheWarmer: CacheWarmer; sessionManager: SessionManager; initialActiveToolNames: string[];

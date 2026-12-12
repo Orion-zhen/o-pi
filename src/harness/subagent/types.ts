@@ -1,5 +1,6 @@
 import type { Api, Model, ModelThinkingLevel, Usage } from "@earendil-works/pi-ai";
-import type { AgentToolResult, JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { ChildEvent } from "./protocol.ts";
 import type { CodexSpeed } from "../codex-speed/types.ts";
 
 export type ParentModel = Model<Api>;
@@ -70,7 +71,7 @@ export interface SubagentToolResult<D extends SubagentDetails = SubagentDetails>
 }
 
 export type SubagentProgressCallback = (snapshot: SubagentToolResult<Exclude<SubagentDetails, SubagentCompletedResult>>) => void;
-export type ObserveSubagent = (runId: string) => { event(event: JsonAgentSessionEvent): void; close(): void };
+export type ObserveSubagent = (runId: string) => { event(event: ChildEvent): void; close(): void };
 
 export interface ProcessRunInput {
 	sessionFile: string;

@@ -12,7 +12,7 @@ export interface AgentProcess {
 }
 
 export interface HostServices {
-	spawnAgent(args: string[], cwd: string, env: NodeJS.ProcessEnv): AgentProcess;
+	spawnAgent(cwd: string, env: NodeJS.ProcessEnv): AgentProcess;
 	resolveProxy(url: string, signal?: AbortSignal): Promise<string | undefined>;
 }
 

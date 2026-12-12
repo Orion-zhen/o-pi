@@ -27,7 +27,7 @@ function canRunTool(tool: ToolInfo): boolean {
 	return !workspaceTools.has(tool.name) || tool.sourceInfo.path === `<inline:${WORKSPACE_TOOLS}>`;
 }
 
-export function createRemoteSession(workspace: RemoteWorkspace, localState: string, options: Pick<Args, "systemPrompt" | "appendSystemPrompt"> & { contextFiles: boolean; skills: "off" | "explicit" | "discover" }) {
+export function createRemoteSession(workspace: RemoteWorkspace, localState: string, options: Pick<Args, "systemPrompt" | "appendSystemPrompt"> & { profilePrompt?: string | undefined; contextFiles: boolean; skills: "off" | "explicit" | "discover" }) {
 	const { skills, contextFiles: includeContext } = options;
 	const project = skills === "discover" ? new RemoteProjectSkills(workspace) : undefined;
 	const ownsCwd = (cwd: string) => isRemoteSessionCwd(cwd, localState);
@@ -39,10 +39,11 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 		project, accepts: ctx => ownsCwd(ctx.cwd),
 		async loadInputs(prompt, ctx) {
 			const trusted = ctx.isProjectTrusted();
-			const system = trusted && options.systemPrompt === undefined;
+			const system = trusted && options.systemPrompt === undefined && options.profilePrompt === undefined;
 			const append = trusted && options.appendSystemPrompt === undefined;
 			const agentDir = getAgentDir();
-			if (options.systemPrompt === undefined && prompt.customPrompt === undefined) {
+			if (options.profilePrompt !== undefined) prompt.customPrompt = options.profilePrompt;
+			else if (options.systemPrompt === undefined && prompt.customPrompt === undefined) {
 				const personal = await directoryInstruction(agentDir, ["SYSTEM.md"]);
 				if (personal) prompt.customPrompt = personal.content;
 			}

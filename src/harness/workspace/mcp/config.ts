@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { lockMcpFile } from "./credential-file.ts";
 import { join } from "node:path";
 import { isMcpServerOverride, mcpNamespace } from "@earendil-works/pi-mcp";
-import type { McpServerEntry, LoadedMcpConfig } from "./types.ts";
+import type { McpServerEntry, LoadedMcpConfig, McpExposure } from "./types.ts";
 import { isRecord } from "../../config/values.ts";
 import { validateMcpServerConfig } from "./validate.ts";
 
@@ -62,9 +63,9 @@ function readConfigFile(path: string, scope: "global" | "project", state: McpCon
 	}
 }
 
-export function loadMcpConfig(options: { agentDir: string; cwd: string; projectTrusted: boolean }): LoadedMcpConfig {
+export function loadMcpConfig(options: { agentDir?: string; cwd: string; projectTrusted: boolean }): LoadedMcpConfig {
 	const state: McpConfigState = { servers: new Map(), errors: [] };
-	readConfigFile(join(options.agentDir, "mcp.json"), "global", state);
+	if (options.agentDir) readConfigFile(join(options.agentDir, "mcp.json"), "global", state);
 	const projectConfig = options.projectTrusted ? join(options.cwd, ".pi", "mcp.json") : undefined;
 	if (projectConfig) readConfigFile(projectConfig, "project", state);
 	return {
@@ -73,4 +74,19 @@ export function loadMcpConfig(options: { agentDir: string; cwd: string; projectT
 		errors: state.errors,
 		...(projectConfig ? { projectConfig } : {}),
 	};
+}
+
+/** 远端会话只能编辑宿主上的完整服务定义。 */
+export function updateMcpServerConfig(path: string, name: string, patch: { enabled?: boolean; exposure?: McpExposure }) {
+	const release = lockMcpFile(path);
+	try {
+		const document: unknown = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/u, ""));
+		const server = isRecord(document) && isRecord(document.mcpServers) && document.mcpServers[name];
+		if (!isRecord(server)) throw new Error(`${path} does not define MCP server "${name}"`);
+		if (patch.enabled === true) delete server.enabled;
+		else if (patch.enabled === false) server.enabled = false;
+		if (patch.exposure === "codemode") delete server.exposure;
+		else if (patch.exposure !== undefined) server.exposure = patch.exposure;
+		writeFileSync(path, JSON.stringify(document, null, 2) + "\n");
+	} finally { release(); }
 }

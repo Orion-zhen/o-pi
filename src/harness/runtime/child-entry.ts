@@ -1,3 +1,4 @@
+import { hostServices } from "./host-services.ts";
 import { subagentChildMode } from "../subagent/constants.ts";
 import { daemonFlag } from "./invocation.ts";
 
@@ -16,6 +17,8 @@ export async function runChildProcess(role: ChildRole): Promise<void> {
 		await runCoordinator(endpoint);
 		return;
 	}
-	const { runPiCli } = await import("./cli.ts");
-	await runPiCli();
+	const { initializeApplication } = await import("./initialize.ts");
+	if (!hostServices) await initializeApplication();
+	const { runChild } = await import("../subagent/child.ts");
+	await runChild();
 }

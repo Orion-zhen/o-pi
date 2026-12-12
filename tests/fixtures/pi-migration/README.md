@@ -303,3 +303,26 @@ bun run test:desktop tests/desktop/desktop-runtime.integration.ts
 ```
 
 类型检查和构建通过。两组 Vitest 分别通过 754 项和 151 项，跳过两项 Windows 审批和一项 Windows 桌宠端点用例。无头 Web 两项、Desktop 无窗口一项通过。Playwright 使用本机已有的 Chromium Headless Shell 1255。未启动可见窗口，未连接生产模型服务或运行 WSL。
+
+## 阶段 7：子代理与远程工作区
+
+- 子代理与 GUI 共用 `openWorkspaceSession`。子进程从本机回环通道获取委派时的模型、思考等级、工具和任务，向父会话请求审批，按行发送增量事件和最终消息。独立 JSONL 留在宿主的父工作区目录。子代理和远程工作区测试已纳入禁止加载旧编码代理包的 `native-session` 项目。
+- `remote-subagent.test.ts` 在宿主状态目录、SSH 项目根目录和远端子目录放置不同的指令和文件。对照本地模型服务器收到的 6 次 HTTP 请求，核对个人指令、远端项目指令、工具声明、远端文件内容和父子历史隔离。项目 MCP 在远端子目录执行，全局 MCP 使用宿主配置。断线期间命令失败且宿主没有写入。重连后会话 ID 不变，`pwd` 返回远端根目录，子会话从 JSONL 回放。
+- GUI 宿主覆盖审批拒绝、父会话取消、等待审批超时和断线只读历史。打包的 Web 入口与 Desktop Utility Process 共用同一项拒绝写入的任务，检查工具进度、中文回复、用量、独立 JSONL 和磁盘状态。Desktop 宿主在输出管道读完后转发退出码。
+
+在 Linux 临时 HOME、代理目录和工作区执行以下验证。SSH 使用本机临时 sshd 和独立密钥，Desktop 使用隔离的 Xvfb，无可见窗口。
+
+```sh
+bun run typecheck
+bun run build:remote-worker
+bun run build:tui
+bun run build:web
+bun run build:desktop
+bun run tar:desktop --dir
+OPI_TEST_SSHD=1 OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run vitest run tests/harness/subagent tests/harness/remote-workspaces tests/gui/host/host.test.ts tests/gui/host/session/ tests/gui/host/projection/subagent-runs.test.ts tests/desktop/desktop-services.test.ts tests/web/web-child.test.ts tests/harness/runtime/local-session.test.ts tests/harness/model-services/ tests/harness/approval/
+OPI_TEST_SSHD=1 bun run vitest run tests/cli/ssh.test.ts
+bun run vitest run tests/cli/cli.test.ts -t '子代理|通用委派'
+xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/desktop/desktop-runtime.integration.ts
+```
+
+类型检查、四个构建目标和 Desktop 目录打包通过。第一组 Vitest 通过 822 项。当前环境没有 WSL、原生 Windows OpenSSH 和仅支持 PowerShell 的远端目标，这 3 项及 2 项 Windows 审批测试跳过。CLI 的 20 项 SSH 用例和筛选出的 4 项委派用例通过。Desktop 无窗口测试 2 项通过。TUI 与外部 CLI 入口切换留在阶段 8。

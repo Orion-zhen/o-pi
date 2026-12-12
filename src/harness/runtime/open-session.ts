@@ -42,7 +42,9 @@ interface OpenSessionOptions {
 	event: SessionStartEvent;
 	cachedScope: string[] | undefined;
 	presentation: WorkspaceToolPresentation;
-	sessionPresentation: SessionPresentation;
+	sessionPresentation?: SessionPresentation;
+	profilePrompt?: string;
+	selection?: import("../model-services/selection.ts").InitialSelection;
 	onModels(config: ModelsConfig | undefined, error?: string): void;
 }
 
@@ -54,7 +56,9 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	const agentDir = getAgentDir();
 	const remoteHistory = isRemoteHistoryDir(sessionManager.getSessionDir());
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
-	const workspace = remote ? createRemoteSession(remote, cwd, { contextFiles: true, skills: "discover" }) : localSession({ sharedLsp: true, prompt: localSessionPrompt });
+	const workspace = remote
+		? createRemoteSession(remote, cwd, { contextFiles: true, skills: "discover", profilePrompt: options.profilePrompt })
+		: localSession({ sharedLsp: !!options.sessionPresentation, prompt: localSessionPrompt(options.profilePrompt) });
 	const projectTrust = new ProjectTrust(options.trust, options.selectTrust, signal, remote);
 	const settingsManager = await WorkspaceSettings.open(cwd, projectTrust, signal);
 	const resources = new WorkspaceResources();
@@ -103,7 +107,7 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManager, scopedModels: ScopedModel[], workspace: HarnessWorkspace,
 	telemetry: TelemetryService, modelConfig: SessionModelConfig, options: OpenSessionOptions) {
 	const { modelRuntime: models, settingsManager: settings } = services;
-	const { model, thinking, warning } = selectSessionModel(manager, settings, models);
+	const { model, thinking, warning } = selectSessionModel(manager, settings, models, options.selection);
 	const performance = createAssistantPerformanceTracker();
 	const cache = new CacheWarmer(models.stream, manager, () => settings.getCacheWarmingMode());
 	const budgets = settings.getThinkingBudgets();

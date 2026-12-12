@@ -7,9 +7,8 @@ async function main(): Promise<void> {
 	const { initializeDesktopWorker } = await import("./services/runtime.ts");
 	const closeServices = await initializeDesktopWorker();
 	if (role === "subagent") {
-		await runChildProcess(role);
-		closeServices();
-		// SDK 已排空输出，结束 Utility Process 的宿主消息循环。
+		try { await runChildProcess(role); } finally { closeServices(); }
+		// 输出已排空，结束 Utility Process 的宿主消息循环。
 		process.exit();
 	}
 	const cwd = process.argv[2];

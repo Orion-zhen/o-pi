@@ -20,7 +20,7 @@ export class ProjectTrust {
 	async known(cwd: string): Promise<boolean | undefined> {
 		const cached = this.decisions.get(cwd);
 		if (cached !== undefined) return cached;
-		const required = this.remote ? hasRemoteSessionResources(cwd) || await this.remote.hasTrustResources() : hasTrustRequiringProjectResources(cwd);
+		const required = this.remote ? hasRemoteSessionResources(cwd, "host") || await this.remote.hasTrustResources() : hasTrustRequiringProjectResources(cwd);
 		if (!required) return this.store.get(cwd) ?? true;
 	}
 

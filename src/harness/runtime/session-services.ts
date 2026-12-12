@@ -3,7 +3,7 @@ import { createLlamaProvider } from "../model-services/llama/provider.ts";
 import { builtinSource } from "../tool-loadout/builtin-source.ts";
 import { WorkspaceModels } from "../model-services/workspace-models.ts";
 import type { SessionModelConfig } from "../model-services/session-config.ts";
-import { EventEmitter } from "node:events";
+import { createSessionEvents } from "./events.ts";
 import type { HarnessWorkspace } from "../extensions/session.ts";
 import { userPromptPaths } from "../prompt-resources/discovery.ts";
 import type { WorkspaceResources } from "../project-resources/catalog.ts";
@@ -23,11 +23,7 @@ export async function loadWorkspaceServices(cwd: string, agentDir: string, model
 		}
 		for (const item of resources.diagnostics) warn(`${item.path}: ${item.message}`);
 	};
-	const emitter = new EventEmitter();
-	const events = { emit: (name: string, value: unknown) => { emitter.emit(name, value); }, on(name: string, handler: (value: unknown) => void) {
-		emitter.on(name, handler);
-		return () => { emitter.off(name, handler); };
-	} };
+	const events = createSessionEvents();
 	const reloadResources = async () => {
 		await templates.dispose?.();
 		resources.load(cwd, agentDir, settingsManager, local);

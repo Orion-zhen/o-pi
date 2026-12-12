@@ -1,33 +1,52 @@
 import { randomUUID } from "node:crypto";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { McpHttpError, McpSessionExpiredError, mcpNamespace, parseJsonRpcMessage, type JsonRpcMessage, type McpTransport, type McpTransportSendOptions } from "@earendil-works/pi-mcp";
-import { DEFAULT_MAX_MESSAGE_BYTES, TransportEvents } from "../../../../node_modules/@earendil-works/pi-mcp/dist/transports/transport.js";
-import { createDefaultTransport } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
-import { updateMcpServerConfig } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/config.js";
+import { EventEmitter } from "node:events";
+import { createDefaultTransport } from "../../workspace/mcp/transport.ts";
+import { updateMcpServerConfig } from "../../workspace/mcp/config.ts";
 import { sessionMcpConfig, type McpCatalog, type WorkspaceMcp } from "../../workspace/mcp.ts";
 import type { McpSendFailure } from "../protocol.ts";
 import type { RemoteSession } from "./session.ts";
 
-/** 只转发 SDK 消息。worker 按服务名在工作区创建真正的传输。 */
-class ProjectMcpTransport extends TransportEvents implements McpTransport {
+const MCP_MESSAGE_LIMIT = 16 * 1024 * 1024;
+
+/** 只转发协议消息。worker 按服务名在工作区创建真正的传输。 */
+class ProjectMcpTransport implements McpTransport {
+	private readonly events = new EventEmitter<{ message: [JsonRpcMessage]; failure: [Error]; close: [] }>();
 	private readonly id = randomUUID();
 	private readonly lifetime = new AbortController();
 	private finished?: Promise<void>;
 
-	constructor(private readonly remote: RemoteSession, private readonly name: string, readonly sendsHeaders: boolean) { super(); }
+	constructor(private readonly remote: RemoteSession, private readonly name: string, readonly sendsHeaders: boolean) {}
+
+	onMessage(listener: (message: JsonRpcMessage) => void) {
+		this.events.on("message", listener);
+		return () => this.events.off("message", listener);
+	}
+	onError(listener: (error: Error) => void) {
+		this.events.on("failure", listener);
+		return () => this.events.off("failure", listener);
+	}
+	onClose(listener: () => void) {
+		this.events.once("close", listener);
+		return () => this.events.off("close", listener);
+	}
+	private emitError(error: unknown) {
+		this.events.emit("failure", error instanceof Error ? error : new Error(String(error)));
+	}
+
 	start() {
 		const ready = Promise.withResolvers<void>();
-		this.finished = this.remote.collect(["mcp", ["open", this.id, this.name]], DEFAULT_MAX_MESSAGE_BYTES, this.lifetime.signal, bytes => {
+		this.finished = this.remote.collect(["mcp", ["open", this.id, this.name]], MCP_MESSAGE_LIMIT, this.lifetime.signal, bytes => {
 			if (!bytes.length) ready.resolve();
-			else this.emitMessage(parseJsonRpcMessage(JSON.parse(bytes.toString())));
+			else this.events.emit("message", parseJsonRpcMessage(JSON.parse(bytes.toString())));
 		}).then(() => { ready.reject(new Error("Project MCP connection closed")); }, error => {
 			ready.reject(error);
 			if (!this.lifetime.signal.aborted) this.emitError(error);
-		}).finally(() => this.emitClose());
+		}).finally(() => this.events.emit("close"));
 		return ready.promise;
 	}
 	async send(message: JsonRpcMessage, { signal, headers }: McpTransportSendOptions = {}) {
-		const { bytes } = await this.remote.collect(["mcp", headers ? ["send", this.id, message, headers] : ["send", this.id, message]], DEFAULT_MAX_MESSAGE_BYTES, signal);
+		const { bytes } = await this.remote.collect(["mcp", headers ? ["send", this.id, message, headers] : ["send", this.id, message]], MCP_MESSAGE_LIMIT, signal);
 		if (!bytes.length) return;
 		const failure: McpSendFailure = JSON.parse(bytes.toString());
 		switch (failure.kind) {
@@ -42,14 +61,14 @@ class ProjectMcpTransport extends TransportEvents implements McpTransport {
 	async close() { this.lifetime.abort(); await this.finished; }
 }
 
-type McpContext = Pick<ExtensionContext, "cwd" | "isProjectTrusted">;
+type McpContext = Parameters<WorkspaceMcp["loadConfig"]>[0];
 
 export function remoteMcp(remote: RemoteSession, projectFile: string, trusted: (ctx: McpContext) => boolean) {
 	return {
 		async loadConfig(ctx: McpContext) {
 			const global = sessionMcpConfig(ctx, false);
 			if (!trusted(ctx)) return global;
-			const { bytes } = await remote.collect(["mcp", ["catalog"]], DEFAULT_MAX_MESSAGE_BYTES);
+			const { bytes } = await remote.collect(["mcp", ["catalog"]], MCP_MESSAGE_LIMIT);
 			const project: McpCatalog = JSON.parse(bytes.toString());
 			const servers = new Map(global.servers.map(entry => [mcpNamespace(entry.name), entry]));
 			const errors = [...global.errors, ...project.errors];

@@ -3,7 +3,7 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer, type Server } from "node:http";
-import { McpServerConnection, McpOAuthCredentialStore } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
+import { McpServerConnection, McpOAuthCredentialStore } from "../../../src/harness/workspace/mcp/connection.ts";
 import { STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
 import { remoteMcp } from "../../../src/harness/remote-workspaces/client/mcp.ts";
 import { expect, it, onTestFinished } from "vitest";

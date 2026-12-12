@@ -1,4 +1,4 @@
-import { type ExtensionCommandContext, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionCommandContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import type { PromptWorkspace } from "../system-prompt/service.ts";
 import { readCurrentSystemPrompt } from "../system-prompt/current.ts";

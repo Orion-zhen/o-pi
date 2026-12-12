@@ -730,9 +730,10 @@ describe("GUI 会话宿主", () => {
 		await expect(readFile(path.join(cwd, "output.txt"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
-	it.each(["Allow once", "Deny", "abort"])("子代理启动不询问，内部写入等待父会话审批：%s", async choice => {
+	it.each(["Allow once", "Deny", "abort", "timeout"])("子代理启动不询问，内部写入等待父会话审批：%s", async choice => {
 		const dir = path.join(temp.path, ".pi", "agent");
 		await mkdir(path.join(dir, "agents"), { recursive: true });
+		if (choice === "timeout") await writeFile(path.join(dir, "configs", "subagent.jsonc"), '{"timeout_seconds":3}');
 		await writeFile(path.join(dir, "agents", "worker.md"), "---\nname: worker\ndescription: 写入结果\ntools: read, write\n---\n执行任务。");
 		await writeFile(path.join(dir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
 		const output = path.join(cwd, "output.txt");
@@ -743,12 +744,13 @@ describe("GUI 会话宿主", () => {
 		if (!dialog) throw new Error("缺少子代理写入审批");
 		await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
 		if (choice === "abort") await dispatchCurrent(host, { action: "abort" });
-		else await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: choice });
+		else if (choice !== "timeout") await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: choice });
 		await task;
 		expect(readDialogs(host)).toEqual([]);
 		if (choice === "Allow once") expect(await readFile(output, "utf8")).toBe("GUI SDK result\n");
 		else {
 			await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
+			if (choice === "timeout") expect(JSON.stringify(chatRequests.at(-1)?.messages)).toContain("subagent timed out");
 			if (choice === "Deny") expect(chatRequests.some(req => JSON.stringify(req.messages).includes("User denied this tool call"))).toBe(true);
 		}
 	}, 20000);

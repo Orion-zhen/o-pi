@@ -3,17 +3,20 @@ import { once } from "node:events";
 import { createServer, request, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { json } from "node:stream/consumers";
+import type { ChildTask } from "./protocol.ts";
 import type { GatePrompt } from "../approval/dialog-types.ts";
 import type { ApprovalAnswer } from "../approval/runtime/interaction.ts";
 
 export type AskSubagentApproval = (prompt: GatePrompt, signal: AbortSignal) => Promise<ApprovalAnswer>;
-const endpointKey = "OPI_SUBAGENT_APPROVAL";
+const endpointKey = "OPI_SUBAGENT_CHANNEL";
 
-/** 子进程和 Desktop 工作进程均在宿主机运行。通道只在单次交互任务期间接受该进程的请求。 */
-export async function openApprovalChannel(ask: AskSubagentApproval, signal: AbortSignal) {
+/** 子进程和 Desktop 工作进程均在宿主机运行。通道只在单次任务期间接受该进程的请求。 */
+export async function openChildChannel(task: ChildTask, ask: AskSubagentApproval | undefined, signal: AbortSignal) {
 	const key = randomUUID();
 	const server = createServer(async (req, res) => {
-		if (req.method !== "POST" || req.headers.authorization !== key) { res.writeHead(403).end(); return; }
+		if (req.headers.authorization !== key) { res.writeHead(403).end(); return; }
+		if (req.method === "GET") { res.end(JSON.stringify({ task, interactive: !!ask })); return; }
+		if (!ask || req.method !== "POST") { res.writeHead(403).end(); return; }
 		const closed = new AbortController();
 		res.once("close", () => closed.abort());
 		const pending = AbortSignal.any([closed.signal, signal]);
@@ -38,19 +41,24 @@ export async function openApprovalChannel(ask: AskSubagentApproval, signal: Abor
 	};
 }
 
+export type ParentApproval = (prompt: GatePrompt, signal?: AbortSignal) => Promise<ApprovalAnswer>;
+
 /** 启动时取走通道凭据，不把它传给子代理运行的命令。 */
-export function takeParentApprovalChannel() {
-	const endpoint = process.env[endpointKey];
-	if (!endpoint) return;
-	delete process.env[endpointKey];
+export async function takeChildTask(env: NodeJS.ProcessEnv, signal: AbortSignal) {
+	const endpoint = env[endpointKey];
+	if (!endpoint) throw new Error("Missing subagent channel");
+	delete env[endpointKey];
 	const [port, key] = endpoint.split(":");
-	return async (prompt: GatePrompt, signal?: AbortSignal): Promise<ApprovalAnswer> => {
+	async function exchange(signal?: AbortSignal, prompt?: GatePrompt) {
 		const response = await new Promise<IncomingMessage>((resolve, reject) => {
-			const req = request({ host: "127.0.0.1", port: Number(port), method: "POST", headers: { authorization: key }, signal }, resolve);
+			const req = request({ host: "127.0.0.1", port: Number(port), method: prompt ? "POST" : "GET", headers: { authorization: key }, signal }, resolve);
 			req.once("error", reject);
 			req.end(JSON.stringify(prompt));
 		});
-		if (response.statusCode !== 200) { response.resume(); throw new Error("Subagent approval request failed"); }
-		return await json(response) as ApprovalAnswer;
-	};
+		if (response.statusCode !== 200) { response.resume(); throw new Error("Subagent channel request failed"); }
+		return json(response);
+	}
+	const { task, interactive } = await exchange(signal) as { task: ChildTask; interactive: boolean };
+	const approve = async (prompt: GatePrompt, signal?: AbortSignal) => await exchange(signal, prompt) as ApprovalAnswer;
+	return { task, approve: interactive ? approve : undefined };
 }

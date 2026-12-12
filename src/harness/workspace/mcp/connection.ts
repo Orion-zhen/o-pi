@@ -1,6 +1,6 @@
 import { errorMessage } from "./server.ts";
-import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+export { createDefaultTransport } from "./transport.ts";
+import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
@@ -25,7 +25,6 @@ import {
 	type ResourceTemplate,
 	STATELESS_PROTOCOL_VERSION,
 	StdioTransport,
-	StreamableHttpTransport,
 } from "@earendil-works/pi-mcp";
 import {
 	type McpAuthProvider,
@@ -34,7 +33,7 @@ import {
 	type OAuthChallenge,
 } from "@earendil-works/pi-mcp/oauth";
 import { PI_BASELINE_VERSION as VERSION } from "../../model-services/version.ts";
-import { resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../model-services/resolve-value.ts";
+import { resolveConfigValueOrThrow } from "../../model-services/resolve-value.ts";
 import { sliceTail } from "../../codemode/text.ts";
 import type { McpServerEntry } from "./types.ts";
 import type { McpServerLog } from "./log.ts";
@@ -75,41 +74,6 @@ function usesOAuth(entry: McpServerEntry): boolean {
 	const { config } = entry;
 	if (!("url" in config) || config.auth) return false;
 	return !Object.keys(config.headers ?? {}).some((header) => header.toLowerCase() === "authorization");
-}
-
-function expandHome(value: string): string {
-	if (value === "~") return homedir();
-	if (value.startsWith("~/") || (process.platform === "win32" && value.startsWith("~\\"))) {
-		return join(homedir(), value.slice(2));
-	}
-	return value;
-}
-
-export function createDefaultTransport(
-	entry: McpServerEntry,
-	cwd: string,
-	authProvider: AuthProvider | undefined,
-): McpTransport {
-	const { config, name } = entry;
-	if ("url" in config) {
-		const headers = resolveHeadersOrThrow(config.headers, `MCP server "${name}"`);
-		return new StreamableHttpTransport({
-			url: config.url,
-			...(headers && { headers }),
-			...(authProvider && { authProvider }),
-		});
-	}
-	const env: Record<string, string> = {};
-	for (const [key, value] of Object.entries(config.env ?? {})) {
-		env[key] = resolveConfigValueOrThrow(value, `MCP server "${name}" env "${key}"`);
-	}
-	return new StdioTransport({
-		command: expandHome(config.command),
-		...(config.args && { args: config.args.map(expandHome) }),
-		cwd: resolve(cwd, expandHome(config.cwd ?? ".")),
-		env,
-		stderr: "pipe",
-	});
 }
 
 async function withoutTemplates<T>(list: () => Promise<T>, empty: T): Promise<T> {

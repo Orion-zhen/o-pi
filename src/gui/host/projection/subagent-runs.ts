@@ -1,7 +1,7 @@
 import { SessionManager } from "../../../harness/session/manager.ts";
 import path from "node:path";
 import { statSync } from "node:fs";
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { ChildEvent } from "../../../harness/subagent/protocol.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { subagentSessionFile } from "../../../harness/subagent/session-file.ts";
 import type { ObserveSubagent } from "../../../harness/subagent/types.ts";
@@ -19,7 +19,7 @@ class LiveTranscript {
 	private partial: AssistantMessage | null = null;
 	private tools: GuiLiveTools;
 	constructor(private payloads: GuiPayloads) { this.tools = new GuiLiveTools(payloads); }
-	accept(event: JsonAgentSessionEvent) {
+	accept(event: ChildEvent) {
 		switch (event.type) {
 			case "message_start": this.partial = event.message.role === "assistant" ? event.message : null; break;
 			case "message_end": {

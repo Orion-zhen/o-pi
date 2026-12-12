@@ -77,7 +77,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 	}, 30000);
 	it("SSH CLI 仅在项目有受保护资源且未指定信任决定时触发 project_trust", async () => {
 		const root = await mkdtemp(path.join(tmpdir(), "opi-cli-trust-"));
-		const profile = await mkdtemp(path.join(server.dir, "trust-profile-"));
+		const profile = await mkdtemp(path.join(tmpdir(), "trust-profile-"));
 		const open = async (...flags: string[]) => {
 			const cli = exec(path.resolve("dist/tui/opi"), ["--ssh", `fixture:${root}`, "--offline", "--no-session", "--no-mcp", "--mode", "rpc", ...flags],
 				{ timeout: 10000, env: { ...process.env, PI_CODING_AGENT_DIR: profile } });
@@ -97,7 +97,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("SSH CLI 续聊与 RPC", () =>
 			await writeFile(system, "Project role");
 			expect(await open()).toContain("project trust requested");
 			expect(await open("--no-approve")).not.toContain("project trust requested");
-		} finally { await rm(root, { recursive: true, force: true }); }
+		} finally { await Promise.all([root, profile].map(dir => rm(dir, { recursive: true, force: true }))); }
 	});
 
 	it.each(["local", "ssh"])("%s 按 SDK 信任和 CLI 优先级选择提示词", async site => {

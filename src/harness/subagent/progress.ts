@@ -1,9 +1,9 @@
 import type { Usage } from "@earendil-works/pi-ai";
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { ChildEvent } from "./protocol.ts";
 import { subagentResponseModel, type SubagentResponseModel } from "./model.ts";
 
 /** 父卡片只保留当前动作。完整工具参数和结果属于子会话。 */
-export class PiJsonProgressAccumulator {
+export class ChildProgress {
 	private readonly committed = { input: 0, output: 0 };
 	private responseModel: SubagentResponseModel | undefined;
 	private turn: { usage?: Usage; textIndex?: number } | undefined;
@@ -12,7 +12,7 @@ export class PiJsonProgressAccumulator {
 	private error: string | undefined;
 	private readonly tools = new Map<string, string>();
 
-	consume(event: JsonAgentSessionEvent): boolean {
+	consume(event: ChildEvent): boolean {
 		switch (event.type) {
 			case "message_start":
 				if (event.message.role !== "assistant") return false;
@@ -63,6 +63,7 @@ export class PiJsonProgressAccumulator {
 	}
 
 	summary() {
+		const error = this.turn ? "Subagent protocol error: incomplete response" : this.error;
 		return {
 			...this.activity(), output: this.output,
 			usage: {
@@ -70,7 +71,7 @@ export class PiJsonProgressAccumulator {
 				output: this.committed.output + (this.turn?.usage?.output ?? 0),
 			},
 			...(this.stopReason !== undefined && { stopReason: this.stopReason }),
-			...(this.error !== undefined && { error: this.error }),
+			...(error !== undefined && { error }),
 		};
 	}
 }

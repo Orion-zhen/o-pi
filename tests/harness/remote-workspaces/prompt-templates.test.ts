@@ -1,7 +1,8 @@
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { expandPromptTemplate, loadPromptTemplates } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/prompt-templates.js";
+import { expandPromptTemplate } from "../../../src/harness/prompt-resources/template.ts";
+import { WorkspaceResources } from "../../../src/harness/project-resources/catalog.ts";
 import { createRemoteSession } from "../../../src/harness/remote-workspaces/extensions/session.ts";
 import agentsPrompts from "../../../src/harness/extensions/agents-prompts.ts";
 import { openRemoteWorkspace } from "../../../src/harness/remote-workspaces/workspace.ts";
@@ -11,7 +12,7 @@ import { startTestSshd } from "../../helpers/sshd.ts";
 
 preserveEnv("HOME", "USERPROFILE");
 
-it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目模板并由 SDK 展开", async () => {
+it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目模板并展开参数", async () => {
 	const server = await startTestSshd();
 	try {
 		const { dir, root } = server;
@@ -36,9 +37,10 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目
 			if (!result || typeof result !== "object" || !("promptPaths" in result) || !Array.isArray(result.promptPaths)) throw new Error("未发现模板");
 			staged = result.promptPaths.filter(file => typeof file === "string" && file !== personal);
 			expect(staged.map(file => path.basename(file))).toEqual(["inspect.md"]);
-			const { templates, diagnostics } = loadPromptTemplates({ cwd: dir, agentDir: dir, includeDefaults: false, promptPaths: staged });
-			expect(diagnostics).toEqual([]);
-			expect(expandPromptTemplate('/inspect "two words"', templates).trim()).toBe("Inspect two words with tests");
+			const resources = new WorkspaceResources();
+			for (const file of staged) resources.extend("prompts", file, "project");
+			expect(resources.diagnostics).toEqual([]);
+			expect(expandPromptTemplate('/inspect "two words"', [...resources.prompts.values()]).trim()).toBe("Inspect two words with tests");
 		} finally {
 			try { await handlers.get("session_shutdown")?.(); }
 			finally { await workspace.dispose(); }

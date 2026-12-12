@@ -325,6 +325,12 @@ export class SessionTools {
 				.filter((entry): entry is readonly [string, string[]] => entry !== undefined),
 		);
 
+		// 子任务的直接工具由委派时的快照决定，迟到的 MCP 服务也不能扩大选择。
+		const { assignedTools } = this.session.tools;
+		if (assignedTools) {
+			this.applyToolLoadout([...assignedTools, ...previousActiveToolNames]);
+			return;
+		}
 		const next = initial ? [...initial, "read"] : previousActiveToolNames;
 		for (const name of definitions.keys()) {
 			if ((initial || !previousActivatedOnRegistration.has(name)) && this.isActivatedOnRegistration(name)) next.push(name);

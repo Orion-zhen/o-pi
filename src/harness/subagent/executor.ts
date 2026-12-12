@@ -7,7 +7,7 @@ import { prepareAgent, type AgentSelectionContext } from "./prepare.ts";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { CodexSpeed } from "../codex-speed/types.ts";
 import type { ModelUsage } from "../stats/background-usage.ts";
-import type { AskSubagentApproval } from "./approval.ts";
+import type { AskSubagentApproval } from "./channel.ts";
 import type { SubagentSession } from "./execution-lifecycle.ts";
 import type { AgentWorkspace } from "./workspace.ts";
 import type {

@@ -1,12 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { showGatePrompt, type ApprovalPresenter } from "../approval/pi/dialog.ts";
-import { CODEX_SPEED_ENTRY, getCodexSpeed, supportsCodexSpeed } from "../codex-speed/state.ts";
+import { getCodexSpeed } from "../codex-speed/state.ts";
 import type { HarnessWorkspace } from "./session.ts";
 import type { ObserveSubagent, SubagentDetails } from "../subagent/types.ts";
 import { queryAgentsSummary } from "../subagent/commands.ts";
-import { subagentChildMode } from "../subagent/constants.ts";
-import { nestedMutation, NESTED_MUTATION_ENTRY } from "../storage/nested-mutation.ts";
 import { recordModelUsage } from "../stats/background-usage.ts";
 import { SubagentSession } from "../subagent/execution-lifecycle.ts";
 import { createRunId, executeSubagent } from "../subagent/executor.ts";
@@ -32,18 +30,6 @@ export function createSubagentExtension(
 	approvalPresenter?: ApprovalPresenter,
 ): (pi: ExtensionAPI, telemetry?: ToolTelemetrySink) => void {
 	return function subagentExtension(pi, telemetry): void {
-		if (subagentChildMode()) {
-			const speed = process.env.OPI_SUBAGENT_CODEX_SPEED;
-			if (speed) pi.on("session_start", (_event, ctx) => {
-				if (supportsCodexSpeed(ctx.model?.provider)) pi.appendEntry(CODEX_SPEED_ENTRY, speed);
-			});
-			pi.on("tool_execution_end", event => {
-				if (event.parentToolCallId === undefined || event.isError) return;
-				const mutation = nestedMutation(event.toolCallId, event.toolName, event.result);
-				if (mutation) pi.appendEntry(NESTED_MUTATION_ENTRY, mutation);
-			});
-			return;
-		}
 		const bound = bindSubagent(tool => pi.registerTool(tool), pi, workspace, telemetry, observeRun, approvalPresenter);
 		pi.registerCommand("agents", bound.command);
 		pi.on("session_shutdown", bound.close);

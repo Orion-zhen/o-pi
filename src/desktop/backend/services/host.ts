@@ -1,8 +1,9 @@
+import { finished } from "node:stream/promises";
 import { session, MessageChannelMain, utilityProcess, type ForkOptions, type MessagePortMain, type UtilityProcess } from "electron";
 import type { ProcessCommand, ProcessEvent, ServiceCall, ServiceReply, ServiceRequest } from "./contract.ts";
 import { serveWebSocket } from "./websocket-host.ts";
 
-/** 主进程创建所有 SDK 工作进程，并为每个进程绑定独立的服务通道。 */
+/** 主进程创建所有工作进程，并为每个进程绑定独立的服务通道。 */
 export function forkDesktopWorker(entry: string, args: string[], options: ForkOptions): UtilityProcess {
 	const child = utilityProcess.fork(entry, args, { ...options, session: session.defaultSession });
 	const { port1, port2 } = new MessageChannelMain();
@@ -44,7 +45,7 @@ export function forkDesktopWorker(entry: string, args: string[], options: ForkOp
 }
 
 function serveProcess(entry: string, port: MessagePortMain, request: Extract<ServiceRequest, { kind: "spawn" }>): () => void {
-	const child = forkDesktopWorker(entry, request.args, {
+	const child = forkDesktopWorker(entry, [], {
 		cwd: request.cwd, env: request.env, stdio: "pipe", serviceName: "opi-desktop subagent",
 	});
 	child.stdout?.on("data", (data: Buffer) => port.postMessage({ kind: "stdout", data } satisfies ProcessEvent));
@@ -55,8 +56,11 @@ function serveProcess(entry: string, port: MessagePortMain, request: Extract<Ser
 		if (signal === "SIGTERM") child.kill();
 		else if (child.pid !== undefined) process.kill(child.pid, signal);
 	};
-	child.once("exit", (code) => {
+	// exit 可能先于管道尾部数据到达，最后一轮结果必须在退出码之前转发。
+	const drained = Promise.allSettled([child.stdout, child.stderr].flatMap(stream => stream ? [finished(stream)] : []));
+	child.once("exit", async (code) => {
 		exited = true;
+		await drained;
 		port.postMessage({ kind: "exit", code } satisfies ProcessEvent);
 		port.close();
 	});

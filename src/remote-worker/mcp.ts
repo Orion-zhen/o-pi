@@ -1,10 +1,10 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { McpServerEntry } from "@earendil-works/pi-coding-agent";
+import type { McpServerEntry } from "../harness/workspace/mcp/types.ts";
 import { isPlainRecord } from "../harness/file-tools/pi/guards.ts";
 import { isJsonRpcRequest, McpHttpError, McpSessionExpiredError, STATELESS_PROTOCOL_VERSION, type McpTransport } from "@earendil-works/pi-mcp";
 import { loadMcpConfig } from "../harness/workspace/mcp/config.ts";
-import { createDefaultTransport } from "../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/runtime.js";
+import { createDefaultTransport } from "../harness/workspace/mcp/transport.ts";
 import { mcpPresentation, type McpCatalog } from "../harness/workspace/mcp.ts";
 import type { McpRequest, McpSendFailure } from "../harness/remote-workspaces/protocol.ts";
 import type { Reply } from "./reply.ts";
@@ -14,8 +14,7 @@ export function workspaceMcp(root: string) {
 	let definitions: McpServerEntry[] = [];
 	const connections = new Map<string, { transport: McpTransport; stateless: boolean }>();
 	function catalog(): McpCatalog {
-		// SDK 必查 agentDir/mcp.json。用可执行文件作为父路径，确保只加载项目配置。
-		const { servers, errors, autoEnableCodemode } = loadMcpConfig({ cwd: root, agentDir: process.execPath, projectTrusted: true });
+		const { servers, errors, autoEnableCodemode } = loadMcpConfig({ cwd: root, projectTrusted: true });
 		definitions = servers;
 		return { servers: servers.map(({ name, config }) => ({ name, transport: "url" in config ? "http" : "stdio", presentation: mcpPresentation(config) })),
 			errors, ...(autoEnableCodemode !== undefined && { autoEnableCodemode }) };
@@ -28,7 +27,7 @@ export function workspaceMcp(root: string) {
 		const ended = Promise.withResolvers<Error | void>();
 		const stop = () => ended.resolve();
 		const unsubscribe = transport.onMessage(message => {
-			// 会话 SDK 的 cwd 在宿主。服务询问工作目录时，返回真正的工作区。
+			// 会话的 cwd 在宿主。服务询问工作目录时，返回真正的工作区。
 			if (isJsonRpcRequest(message) && message.method === "roots/list") {
 				void transport.send({ jsonrpc: "2.0", id: message.id, result: roots }).catch(ended.resolve);
 				return;

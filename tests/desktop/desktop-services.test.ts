@@ -45,7 +45,7 @@ it.each([false, true])("子代理通道关闭（已收到退出码：%s）后结
 	vi.mocked(port1.postMessage).mockImplementationOnce(({ id }: ServiceCall) => {
 		port1.emit("message", { data: { id, kind: "port" }, ports: [channel] });
 	});
-	const child = host.spawnAgent([], process.cwd(), {});
+	const child = host.spawnAgent(process.cwd(), {});
 	const error = vi.fn(), close = vi.fn();
 	child.on("error", error).on("close", close);
 	const output = Promise.all([text(child.stdout), text(child.stderr)]);
@@ -64,7 +64,7 @@ it.each(["websocket", "spawn"] as const)("%s 创建失败返回请求错误，�
 	if (!root) throw new Error("缺少宿主通道");
 	if (kind === "spawn") vi.mocked(utilityProcess.fork).mockImplementationOnce(() => { throw new Error("spawn creation failed"); });
 	const request: ServiceRequest = kind === "websocket"
-		? { kind, url: "ws://example.test", options: {} } : { kind, args: [], cwd: "/work", env: {} };
+		? { kind, url: "ws://example.test", options: {} } : { kind, cwd: "/work", env: {} };
 	root.port1.emit("message", { data: { id: 7, request } satisfies ServiceCall });
 	expect(root.port1.postMessage).toHaveBeenCalledExactlyOnceWith({ id: 7, kind: "error", message: expect.stringContaining("creation failed") });
 	const service = channels[1];

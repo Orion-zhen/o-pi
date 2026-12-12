@@ -1,8 +1,9 @@
-import { clampThinkingLevel, type Api, type Model } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, type Api, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { SessionManager } from "../session/manager.ts";
 import type { WorkspaceSettings } from "../runtime/settings.ts";
+import { resolveModelScope } from "./scope.ts";
 import type { WorkspaceModels } from "./workspace-models.ts";
 
 const defaultModelPerProvider = {
@@ -50,7 +51,15 @@ const defaultModelPerProvider = {
 	"xiaomi-token-plan-sgp": "mimo-v2.6-pro",
 };
 
-export function selectSessionModel(manager: SessionManager, settings: WorkspaceSettings, models: WorkspaceModels) {
+export interface InitialSelection { model: string | undefined; thinkingLevel: ModelThinkingLevel }
+
+export function selectSessionModel(manager: SessionManager, settings: WorkspaceSettings, models: WorkspaceModels, initial?: InitialSelection) {
+	if (initial?.model) {
+		const scope = resolveModelScope([initial.model], models.getAvailableSnapshot());
+		const selected = scope.scopedModels[0];
+		if (!selected || scope.diagnostics.length || scope.scopedModels.length > 1) throw new Error(scope.diagnostics[0]?.message ?? `Ambiguous model: ${initial.model}`);
+		return { model: selected.model, thinking: clampThinkingLevel(selected.model, initial.thinkingLevel), warning: undefined };
+	}
 	const branch = manager.getBranch();
 	const context = manager.buildSessionContext();
 	const change = branch.findLast(entry => entry.type === "model_change");
@@ -62,8 +71,8 @@ export function selectSessionModel(manager: SessionManager, settings: WorkspaceS
 	const configured = defaults.defaultProvider && defaults.defaultModel && models.hasConfiguredAuth(defaults.defaultProvider)
 		? models.getModel(defaults.defaultProvider, defaults.defaultModel) : undefined;
 	const model = restored ?? configured ?? defaultAvailableModel(models.getAvailableSnapshot());
-	const level = branch.some(entry => entry.type === "thinking_level_change") ? context.thinkingLevel
-		: (model && !context.messages.length ? settings.getModelThinkingLevel(model.provider, model.id) : undefined) ?? settings.getDefaultThinkingLevel() ?? "medium";
+	const level = initial?.thinkingLevel ?? (branch.some(entry => entry.type === "thinking_level_change") ? context.thinkingLevel
+		: (model && !context.messages.length ? settings.getModelThinkingLevel(model.provider, model.id) : undefined) ?? settings.getDefaultThinkingLevel() ?? "medium");
 	const recorded = MODEL_THINKING_LEVELS.find(value => value === level);
 	if (!recorded) throw new Error(`Unknown thinking level: ${level}`);
 	const thinking = model ? clampThinkingLevel(model, recorded) : "off";

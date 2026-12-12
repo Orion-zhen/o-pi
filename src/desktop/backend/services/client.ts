@@ -42,7 +42,7 @@ export function openServiceChannel(port: Electron.MessagePortMain): { openWebSoc
 		}
 	}
 	return { openWebSocket: (url, options) => requestService({ kind: "websocket", url, options }), host: {
-		spawnAgent: (args, cwd, env) => new RemoteProcess(requestService({ kind: "spawn", args, cwd, env })),
+		spawnAgent: (cwd, env) => new RemoteProcess(requestService({ kind: "spawn", cwd, env })),
 		resolveProxy: async (url, signal) => systemProxyUrl(await requestService({ kind: "proxy", url }, signal)),
 	} };
 }

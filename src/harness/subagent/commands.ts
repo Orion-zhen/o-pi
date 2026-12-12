@@ -1,11 +1,10 @@
 import { discoverAgents, agentSettings } from "./agents.ts";
 import { loadSubagentConfig } from "./config.ts";
 import { formatModelReference } from "./model.ts";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { AgentDefinition, ParentModel, SubagentConfig } from "./types.ts";
 
 export async function queryAgentsSummary(
-	port: Pick<ExtensionAPI, "getAllTools">,
+	port: { getAllTools(): { name: string }[] },
 	model: ParentModel | undefined,
 ): Promise<string> {
 	const [config, { agents, warnings }] = await Promise.all([loadSubagentConfig(), discoverAgents()]);

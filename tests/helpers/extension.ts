@@ -1,4 +1,5 @@
-import { createEventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createSessionEvents } from "../../src/harness/runtime/events.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export type ExtensionHandler = (...args: unknown[]) => unknown;
 
@@ -32,7 +33,7 @@ export function registerExtension<TTool = CapturedExtensionTool>(
 	const listeners = new Map<string, Set<ExtensionHandler>>();
 	const commands = new Map<string, ExtensionHandler>();
 	const host: Partial<ExtensionAPI> = {
-		events: createEventBus(),
+		events: createSessionEvents(),
 		getCommands: () => [],
 		...api,
 		registerTool(tool) {

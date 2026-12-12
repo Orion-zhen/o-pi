@@ -129,7 +129,7 @@ export class WorkspaceSession {
 
 	async start(event = this.initialEvent, previousTools?: string[]) {
 		await this.bindings.start(event);
-		await this.selection.initialize(previousTools);
+		if (!this.tools.assignedTools) await this.selection.initialize(previousTools);
 	}
 
 	private recordSelection(): void {

@@ -25,7 +25,7 @@ export class SessionBindings {
 	private attention: ReturnType<typeof observeAttention> | undefined;
 	private turn = 0;
 	private readonly standardCommands;
-	constructor(private session: WorkspaceSession, private tools: WorkspaceToolBindings, private presentation: SessionPresentation,
+	constructor(private session: WorkspaceSession, private tools: WorkspaceToolBindings, private presentation: SessionPresentation | undefined,
 		private discover: (warn: (message: string) => void) => Promise<void>) {
 		this.standardCommands = this.buildCommands();
 	}
@@ -38,11 +38,13 @@ export class SessionBindings {
 	}
 
 	private buildCommands() {
+		const { presentation } = this;
+		if (!presentation) return [];
 		const s = this.session;
 		const port = { appendEntry: (type: string, data: unknown) => s.appendEntry(type, data), getActiveTools: () => s.loadout.getActiveToolNames(), getAllTools: () => s.loadout.getAllTools(), events: this.tools.events };
 		return [
 			pruneCommand(port), speedCommand(port), presenceCommand(() => this.presence, this.tools.workspace.site),
-			usageCommand(this.presentation.usageService, (_, result) => this.presentation.usage(result)),
+			usageCommand(presentation.usageService, (_, result) => presentation.usage(result)),
 		];
 	}
 
@@ -56,10 +58,12 @@ export class SessionBindings {
 		const s = this.session;
 		await s.mcp.start();
 		await s.tools.start(event);
-		this.attention = observeAttention(s.sessionManager, this.tools.events, this.presentation.attention);
-		this.pet = openPet(s.sessionId, this.tools.events);
-		try { await this.presence.startSession(startContext(this.context(), this.tools.workspace.site)); }
-		catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
+		if (this.presentation) {
+			this.attention = observeAttention(s.sessionManager, this.tools.events, this.presentation.attention);
+			this.pet = openPet(s.sessionId, this.tools.events);
+			try { await this.presence.startSession(startContext(this.context(), this.tools.workspace.site)); }
+			catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
+		}
 		s.restoreThinking();
 		await this.discover(message => this.notify(message, "warning"));
 		try { await s.title.start(); } catch (error) { this.notify(`Auto-title: ${error}`, "warning"); }

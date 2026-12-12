@@ -1,6 +1,7 @@
+import { childResult, probeChild } from "../helpers/child-process.ts";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
-import { cp } from "node:fs/promises";
+import { cp, readFile, writeFile } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import path from "node:path";
 import { test, expect } from "../gui/helpers/workspace.ts";
@@ -47,4 +48,27 @@ test("打包后端可在 Node 模式启动协调进程并正常退出，无需�
 			child.kill("SIGKILL");
 		});
 	}
+});
+
+test("无窗口 Utility Process 通过私有通道回传审批、进度及用量", async ({ workspace: { home, cwd, env } }) => {
+	const entry = path.resolve("dist/desktop/app/backend.mjs");
+	const launcher = path.join(home, "utility.cjs");
+	await writeFile(launcher, `
+		const { app, utilityProcess, MessageChannelMain } = require("electron");
+		const { finished } = require("node:stream/promises");
+		app.disableHardwareAcceleration();
+		app.whenReady().then(() => {
+			const child = utilityProcess.fork(process.argv.at(-1), [], { cwd: process.cwd(), env: process.env, stdio: "pipe" });
+			const { port1, port2 } = new MessageChannelMain();
+			child.postMessage(null, [port2]);
+			port1.start();
+			child.stdout.pipe(process.stdout);
+			child.stderr.pipe(process.stderr);
+			const drained = Promise.all([finished(child.stdout), finished(child.stderr)]);
+			child.once("exit", async code => { await drained; port1.close(); app.exit(code); });
+		});
+	`);
+	const result = await probeChild(executable, ["--no-sandbox", launcher, entry], cwd, env);
+	expect(result).toMatchObject(childResult);
+	await expect(readFile(path.join(cwd, "blocked.txt"))).rejects.toMatchObject({ code: "ENOENT" });
 });

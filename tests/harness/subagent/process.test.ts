@@ -4,7 +4,10 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
-import { getAgentDir, SessionManager, type JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../../../src/harness/session/paths.ts";
+import { SessionManager } from "../../../src/harness/session/manager.ts";
+import { takeChildTask } from "../../../src/harness/subagent/channel.ts";
+import type { ChildEvent, ChildTask } from "../../../src/harness/subagent/protocol.ts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
 import { localAgentWorkspace } from "../../../src/harness/subagent/workspace.ts";
@@ -19,9 +22,11 @@ vi.mock("node:child_process", async original => ({ ...await original<typeof impo
 const project = useTempDir("opi-delegate-");
 const configFile = useTestConfigs();
 let agentFile: string;
+const tasks = new Map<string, ChildTask>();
 
 beforeEach(async () => {
 	spawn.mockReset();
+	tasks.clear();
 	await mkdir(path.join(project.path, ".pi"));
 	agentFile = path.join(getAgentDir(), "agents", "review.md");
 	await mkdir(path.dirname(agentFile), { recursive: true });
@@ -47,15 +52,18 @@ class Child extends EventEmitter {
 	readonly stdout = new PassThrough();
 	readonly stderr = new PassThrough();
 	exitCode: number | null = null;
-	send(...events: JsonAgentSessionEvent[]) { for (const e of events) this.stdout.write(`${JSON.stringify(e)}\n`); }
+	send(...events: ChildEvent[]) { for (const e of events) this.stdout.write(`${JSON.stringify(e)}\n`); }
 	close(code = 0) { this.exitCode = code; this.emit("close", code); }
 	kill = vi.fn((_signal: NodeJS.Signals) => { queueMicrotask(() => this.close(1)); return true; });
 }
 
-function onSpawn(action: (child: Child, args: readonly string[]) => void) {
-	spawn.mockImplementation((_command, args) => {
+function onSpawn(action: (child: Child, task: ChildTask) => void) {
+	spawn.mockImplementation((_command, _args, options) => {
 		const child = new Child();
-		queueMicrotask(() => action(child, args));
+		void takeChildTask(options.env ?? {}, new AbortController().signal).then(({ task }) => {
+			tasks.set(task.task, task);
+			action(child, task);
+		});
 		return child;
 	});
 }
@@ -68,11 +76,11 @@ function assistant(content: AssistantMessage["content"], fields: Partial<Assista
 	return { role: "assistant", api: "openai-completions", provider: "test", model: "child", responseModel: "served-model",
 		content, stopReason: "stop", usage: usage(0, 0), timestamp: 1, ...fields };
 }
-function start(): JsonAgentSessionEvent { return { type: "message_start", message: assistant([], { stopReason: "pending" }) }; }
-function end(content: string | AssistantMessage["content"], fields: Partial<AssistantMessage> = {}): JsonAgentSessionEvent {
+function start(): ChildEvent { return { type: "message_start", message: assistant([], { stopReason: "pending" }) }; }
+function end(content: string | AssistantMessage["content"], fields: Partial<AssistantMessage> = {}): ChildEvent {
 	return { type: "message_end", message: assistant(typeof content === "string" ? [{ type: "text", text: content }] : content, fields) };
 }
-type Update = Extract<JsonAgentSessionEvent, { type: "message_update" }>;
+type Update = Extract<ChildEvent, { type: "message_update" }>;
 function update(assistantMessageEvent: Update["assistantMessageEvent"], tokens = usage(0, 0)): Update {
 	return { type: "message_update", assistantMessageEvent, usage: tokens };
 }
@@ -81,9 +89,9 @@ it("并发工具调用按会话排队，使用提交时的模型和工具", asyn
 	await writeFile(configFile("subagent"), '{"max_concurrency":2}');
 	const release = Promise.withResolvers<void>();
 	let running = 0, peak = 0;
-	onSpawn((child, args) => {
+	onSpawn((child, { task }) => {
 		peak = Math.max(peak, ++running);
-		void release.promise.then(() => { child.send(start(), end(args.at(-1)?.slice(6) ?? "")); running--; child.close(); });
+		void release.promise.then(() => { child.send(start(), end(task)); running--; child.close(); });
 	});
 	const s = session();
 	const first = s.run({ task: "first" }), second = s.run({ profile: "scout:review", task: "second" });
@@ -96,31 +104,22 @@ it("并发工具调用按会话排队，使用提交时的模型和工具", asyn
 	const results = await Promise.all([first, second, third, fourth]);
 	expect(peak).toBe(2);
 	expect(results.map(result => result.content[0]?.text)).toEqual(["first", "second", "third", "fourth"]);
-	function launch(task: string) {
-		const call = spawn.mock.calls.find(([, args]) => args.at(-1) === `Task: ${task}`);
-		if (!call) throw new Error(`Missing child: ${task}`);
-		return call[1];
-	}
-	const general = launch("first"), queued = launch("third");
-	expect(general).toContain("--no-approve");
-	expect(general).not.toContain("--system-prompt");
-	expect(general[general.indexOf("--tools") + 1]).toBe("find");
-	expect(queued[queued.indexOf("--tools") + 1]).toBe("ls");
-	expect(queued[queued.indexOf("--model") + 1]).toBe("test/second");
-	expect(queued[queued.indexOf("--thinking") + 1]).toBe("high");
-	expect(launch("fourth")).toContain("--no-tools");
+	expect(tasks.get("first")).toMatchObject({ trusted: false, tools: ["find"] });
+	expect(tasks.get("first")).not.toHaveProperty("profile");
+	expect(tasks.get("third")).toMatchObject({ tools: ["ls"], model: "test/second", thinkingLevel: "high" });
+	expect(tasks.get("fourth")?.tools).toEqual([]);
 });
 
 it("按预设委派时保留任务原文，侧栏收到原始事件，工具返回进度与结果并记录逐轮用量", async () => {
 	await writeFile(configFile("subagent"), '{"default_model":"configured","default_thinking_level":"high"}');
 	const task = '检查 "auth | tests"\n  再检查 docs';
 	const billed = { ...usage(12, 3), cacheRead: 4, totalTokens: 19, cost: { ...usage(0, 0).cost, total: 0.2, totalFromProvider: true } };
-	const events: JsonAgentSessionEvent[] = [start(), update({ type: "toolcall_start", id: "r", toolName: "read", contentIndex: 0 }),
+	const events: ChildEvent[] = [start(), update({ type: "toolcall_start", id: "r", toolName: "read", contentIndex: 0 }),
 		end([{ type: "toolCall", id: "r", name: "read", arguments: { path: "a.ts" } }], { stopReason: "toolUse", usage: usage(6, 2) }),
 		{ type: "tool_execution_start", toolName: "read", toolCallId: "r", args: { path: "a.ts" } },
 		{ type: "tool_execution_end", toolName: "read", toolCallId: "r", result: { content: [{ type: "text", text: "file" }] }, isError: false },
 		start(), end("检查完成", { thinkingLevel: "medium", usage: billed })];
-	const observed: JsonAgentSessionEvent[] = [];
+	const observed: ChildEvent[] = [];
 	const s = session(() => ({ event: e => observed.push(e), close() {} }));
 	onSpawn(child => { child.send(...events); child.close(); });
 	const progress = vi.fn<SubagentProgressCallback>();
@@ -131,16 +130,15 @@ it("按预设委派时保留任务原文，侧栏收到原始事件，工具返�
 	const [, args, options] = call;
 	expect(options.env?.PI_SUBAGENT_CHILD).toBe("preset");
 	const workspaceKey = path.basename(SessionManager.create(project.path).getSessionDir());
-	expect(path.dirname(args[args.indexOf("--session") + 1] ?? "")).toBe(path.join(getAgentDir(), "subagent-runs", workspaceKey));
-	expect(args[args.indexOf("--system-prompt") + 1]).toBe(agentFile);
-	expect(args[args.indexOf("--tools") + 1]).toBe("read");
-	expect(args[args.indexOf("--model") + 1]).toBe("configured");
-	expect(args[args.indexOf("--thinking") + 1]).toBe("high");
-	expect(args.at(-1)).toBe(`Task: ${task}`);
+	const requested = tasks.get(task);
+	if (!requested) throw new Error("Missing child task");
+	expect(path.dirname(requested.sessionFile)).toBe(path.join(getAgentDir(), "subagent-runs", workspaceKey));
+	expect(requested).toMatchObject({ profile: agentFile, tools: ["read"], model: "configured", thinkingLevel: "high", task });
+	expect(args).not.toContain(task);
 	expect(observed).toEqual(events);
 	const snapshots = progress.mock.calls.map(([p]) => p.details);
 	expect(snapshots[0]?.status).toBe("pending");
-	expect(snapshots).toContainEqual(expect.objectContaining({ status: "running", currentTool: "read", sessionFile: args[args.indexOf("--session") + 1] }));
+	expect(snapshots).toContainEqual(expect.objectContaining({ status: "running", currentTool: "read", sessionFile: requested.sessionFile }));
 	expect(snapshots.every(p => !("output" in p))).toBe(true);
 	expect(s.appendUsage.mock.calls).toMatchObject([[{ kind: "subagent", usage: usage(6, 2) }],
 		[{ kind: "subagent", note: "scout:review", provider: "test", model: "served-model", usage: billed }]]);
@@ -156,14 +154,12 @@ it("工具直接返回完整长正文，不创建结果目录", async () => {
 	expect(await readdir(path.join(project.path, ".pi"))).toEqual([]);
 });
 
-it.each(["tools:", 'tools: ""', "tools: unregistered"])('预设没有可用工具时以 --no-tools 执行：%s', async field => {
+it.each(["tools:", 'tools: ""', "tools: unregistered"])('预设没有可用工具时传空集合：%s', async field => {
 	await writeFile(agentFile, `---\nname: writer\ndescription: Writer\n${field}\n---\nSummarize.`);
 	onSpawn(child => { child.send(start(), end("摘要")); child.close(); });
 	const result = await session().run({ profile: "writer", task: "总结" });
 	expect(result.content[0]?.text).toBe("摘要");
-	const args = spawn.mock.calls[0]?.[1];
-	expect(args).toContain("--no-tools");
-	expect(args).not.toContain("--tools");
+	expect(tasks.get("总结")?.tools).toEqual([]);
 });
 
 it("未知预设和越界任务目录不启动子进程", async () => {
@@ -192,8 +188,16 @@ it("提供方报错时返回原因和子进程诊断", async () => {
 it("损坏的 JSONL 不作为成功结果，也不重试", async () => {
 	onSpawn(child => { child.stdout.write("not-json\n"); child.send(start(), end("done")); child.close(); });
 	const result = await session().run({ task: "inspect" });
-	expect(result).toMatchObject({ isError: true, details: { error: "Pi JSON protocol error: 1 malformed event" } });
+	expect(result).toMatchObject({ isError: true, details: { error: "Subagent protocol error: 1 malformed event" } });
 	expect(spawn).toHaveBeenCalledTimes(1);
+});
+
+it("未完成的流式正文不能作为成功结果", async () => {
+	onSpawn(child => {
+		child.send(start(), update({ type: "text_start", contentIndex: 0 }), update({ type: "text_delta", contentIndex: 0, delta: "未完成" }));
+		child.close();
+	});
+	expect(await session().run({ task: "inspect" })).toMatchObject({ isError: true, details: { error: "Subagent protocol error: incomplete response" } });
 });
 
 it("取消正在输出的任务时保留最新正文和 token 数", async () => {
@@ -211,8 +215,8 @@ it("取消正在输出的任务时保留最新正文和 token 数", async () => 
 it("排队调用可单独取消；关闭会话停止剩余任务，不影响其他会话", async () => {
 	await writeFile(configFile("subagent"), '{"max_concurrency":1}');
 	const started = Promise.withResolvers<void>();
-	onSpawn((child, args) => {
-		if (args.at(-1) === "Task: running") started.resolve();
+	onSpawn((child, { task }) => {
+		if (task === "running") started.resolve();
 		else { child.send(start(), end("done")); child.close(); }
 	});
 	const s = session(), other = session();
@@ -229,7 +233,7 @@ it("排队调用可单独取消；关闭会话停止剩余任务，不影响其�
 	await expect(running).resolves.toMatchObject({ isError: true, details: { error: "subagent aborted" } });
 	await expect(other.run({ task: "next" })).resolves.toMatchObject({ content: [{ text: "done" }] });
 	await expect(s.run({ task: "replaced" })).resolves.toMatchObject({ content: [{ text: "done" }] });
-	expect(spawn.mock.calls.map(([, args]) => args.at(-1))).toEqual(["Task: running", "Task: independent", "Task: next", "Task: replaced"]);
+	expect([...tasks.keys()]).toEqual(["running", "independent", "next", "replaced"]);
 });
 
 it("配置的超时终止阻塞的子进程", async () => {

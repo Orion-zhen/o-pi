@@ -2,7 +2,7 @@ import type { ExtensionAPI, ToolCallEvent } from "@earendil-works/pi-coding-agen
 import type { GateContext } from "../runtime/session/tool-context.ts";
 import { canPresent } from "../presentation/presenter.ts";
 import { showGatePrompt, type ApprovalPresenter } from "../approval/pi/dialog.ts";
-import { takeParentApprovalChannel } from "../subagent/approval.ts";
+import type { ParentApproval } from "../subagent/channel.ts";
 import { loadApprovalGateConfig } from "../approval/config.ts";
 import { hostSite, type WorkspaceSite } from "../workspace/site.ts";
 import { workspaceApprovalPaths } from "../approval/request/path.ts";
@@ -33,14 +33,20 @@ type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onA
 export type { ApprovalPresentationArgs, ApprovalPresenter } from "../approval/pi/dialog.ts";
 
 export default function approvalGateExtension(pi: ExtensionAPI, workspace: ApprovalWorkspace, present?: ApprovalPresenter, store?: SessionApprovalStore): void {
-	const gate = createApprovalGate(pi, workspace, present, store);
+	const gate = createApprovalGate(pi, workspace, { approval: present, store });
 	pi.registerCommand("approval-check", gate.command);
 	pi.on("tool_call", gate.beforeCall);
 }
 
-export function createApprovalGate(pi: Pick<ExtensionAPI, "events" | "appendEntry" | "appendUsage">, { shell: calls, site: workspace, files }: ApprovalWorkspace, present?: ApprovalPresenter, store = new SessionApprovalStore()) {
+type GatePresentation = { approval: ApprovalPresenter | undefined; store: SessionApprovalStore | undefined }
+	| { parentApproval: ParentApproval | undefined };
+
+export function createApprovalGate(pi: Pick<ExtensionAPI, "events" | "appendEntry" | "appendUsage">,
+	{ shell: calls, site: workspace, files }: ApprovalWorkspace, presentation: GatePresentation) {
+	const parentApproval = "parentApproval" in presentation ? presentation.parentApproval : undefined;
+	const present = "approval" in presentation ? presentation.approval : undefined;
+	const store = ("store" in presentation && presentation.store) || new SessionApprovalStore();
 	const paths = workspaceApprovalPaths(workspace);
-	const parentApproval = takeParentApprovalChannel();
 
 	async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: GateContext, sudoToolCallId?: string) {
 		const call = await calls.prepare(shell, input, ctx);

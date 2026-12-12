@@ -20,12 +20,16 @@ import type { BoundTool } from "./tool-catalog.ts";
 import type { GateContext, SessionUI } from "./tool-context.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
-export interface WorkspaceToolPresentation {
+export type WorkspaceToolPresentation = {
+	ui: SessionUI;
+	tools: string[];
+	parentApproval: import("../../subagent/channel.ts").ParentApproval | undefined;
+} | {
 	ui: SessionUI;
 	observeSubagent: ObserveSubagent;
 	approval: ApprovalPresenter;
 	store: SessionApprovalStore;
-}
+};
 export interface WorkspaceToolBindings {
 	workspace: HarnessWorkspace;
 	presentation: WorkspaceToolPresentation;
@@ -43,10 +47,11 @@ interface WorkspaceCommand {
 export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, presentation, telemetry, events }: WorkspaceToolBindings) {
 	const { cwd, sessionManager, modelRuntime, settingsManager } = session;
 	const target = workspace.openTools(cwd);
+	const child = "parentApproval" in presentation;
 	const modelRegistry = { getAll: () => [...modelRuntime.getModels()], streamSimple: modelRuntime.stream };
 	function context(signal = session.agent.signal): GateContext {
 		return { cwd, sessionManager, signal, model: session.model, thinkingLevel: session.thinkingLevel, modelRegistry,
-			ui: presentation.ui, mode: "rpc", hasUI: true, isProjectTrusted: () => settingsManager.isProjectTrusted() };
+			ui: presentation.ui, mode: child ? "print" : "rpc", hasUI: !child, isProjectTrusted: () => settingsManager.isProjectTrusted() };
 	}
 	const catalog = new Map<string, BoundTool>();
 	const sourceInfo = { path: "<inline:tools-runtime>", source: "inline", scope: "temporary", origin: "top-level" } as const;
@@ -60,15 +65,15 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, p
 		const entry = sessionManager.appendUsage(kind, provider, model, usage, note);
 		session.emit({ type: "entry_appended", entry });
 	} } satisfies Parameters<typeof createApprovalGate>[0];
-	const gate = createApprovalGate(port, target, presentation.approval, presentation.store);
+	const gate = createApprovalGate(port, target, presentation);
 	bindShellTools(add, target.shell, telemetry);
 	const files = createFileTools(add, appendEntry, target.files, telemetry);
 	bindSkillTool(add, appendEntry, telemetry, target.project, () => indexedSkills([...session.resources.skills.values()]));
 	const closeWeb = createWebTools(add, telemetry);
-	const subagent = bindSubagent(add, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, telemetry, presentation.observeSubagent, presentation.approval);
-	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, subagent.command];
+	const subagent = child ? undefined : bindSubagent(add, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, telemetry, presentation.observeSubagent, presentation.approval);
+	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
-		catalog, commands, context, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),
+		catalog, commands, context, assignedTools: child ? presentation.tools : undefined, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),
 		async start(event: SessionStartEvent) {
 			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => presentation.ui.notify(message, "warning") });
 			await files.start(event, context());
@@ -94,7 +99,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, p
 		},
 		async close(reason: "reload" | "quit") {
 			try { await files.close({ type: "session_shutdown", reason }, context()); }
-			finally { await Promise.all([subagent.close(), closeWeb(), telemetry.onSessionShutdown(), workspace.closeTools?.(reason)]); }
+			finally { await Promise.all([subagent?.close(), closeWeb(), telemetry.onSessionShutdown(), workspace.closeTools?.(reason)]); }
 		},
 	};
 }

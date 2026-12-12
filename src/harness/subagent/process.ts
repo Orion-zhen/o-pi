@@ -1,35 +1,34 @@
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { resolve as resolvePath } from "node:path";
+import { getAgentDir } from "../session/paths.ts";
+import type { ChildEvent, ChildTask } from "./protocol.ts";
 import { hostServices, type AgentProcess } from "../runtime/host-services.ts";
 import { childInvocation } from "../runtime/invocation.ts";
 import type { ModelUsage } from "../stats/background-usage.ts";
-import { openApprovalChannel, type AskSubagentApproval } from "./approval.ts";
-import { PiJsonProgressAccumulator } from "./json-progress.ts";
+import { openChildChannel, type AskSubagentApproval } from "./channel.ts";
+import { ChildProgress } from "./progress.ts";
 import type { ProcessRunOutput, ProcessRunProgress } from "./types.ts";
-
-export interface AgentLaunch { args: string[]; cwd: string; env: NodeJS.ProcessEnv }
 
 export interface ProcessRunOptions {
 	askApproval?: AskSubagentApproval;
 	signal: AbortSignal;
 	onUpdate?: (progress: ProcessRunProgress) => void;
 	onUsage: (message: ModelUsage) => void;
-	onEvent?: (event: JsonAgentSessionEvent) => void;
+	onEvent?: (event: ChildEvent) => void;
 }
 
-function spawnAgent({ args, cwd, env }: AgentLaunch, inherit: readonly string[], approvalEnv: NodeJS.ProcessEnv | undefined): AgentProcess {
-	const childEnv = { ...buildChildEnv(inherit), ...env, ...approvalEnv };
-	if (hostServices) return hostServices.spawnAgent(args, cwd, childEnv);
-	const invocation = childInvocation(args);
-	return spawn(invocation.command, invocation.args, { cwd, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
+function spawnAgent(cwd: string, env: NodeJS.ProcessEnv): AgentProcess {
+	if (hostServices) return hostServices.spawnAgent(cwd, env);
+	const invocation = childInvocation([]);
+	return spawn(invocation.command, invocation.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 }
 
-export async function runAgentProcess(timeoutMs: number, launch: AgentLaunch, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunOutput> {
+export async function runAgentProcess(timeoutMs: number, cwd: string, task: ChildTask, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunOutput> {
 	const { signal, askApproval, onUpdate, onUsage, onEvent } = options;
-	await using approval = askApproval && !signal.aborted ? await openApprovalChannel(askApproval, signal) : undefined;
-	const progress = new PiJsonProgressAccumulator();
-	if (signal.aborted) return { ...progress.summary(), durationMs: 0, exitCode: 1, error: "subagent aborted" };
+	await using channel = !signal.aborted ? await openChildChannel(task, askApproval, signal) : undefined;
+	const progress = new ChildProgress();
+	if (!channel || signal.aborted) return { ...progress.summary(), durationMs: 0, exitCode: 1, error: "subagent aborted" };
 
 	const start = Date.now();
 	const stdoutDecoder = new StringDecoder("utf8");
@@ -40,7 +39,8 @@ export async function runAgentProcess(timeoutMs: number, launch: AgentLaunch, op
 	let termination: "timeout" | "aborted" | undefined;
 
 	const exitCode = await new Promise<number>((resolve, reject) => {
-		const proc = spawnAgent(launch, inherit, approval?.env);
+		const proc = spawnAgent(cwd, { ...buildChildEnv(inherit), ...channel.env,
+			PI_CODING_AGENT_DIR: resolvePath(getAgentDir()), PI_SUBAGENT_CHILD: task.profile ? "preset" : "general" });
 		let closed = false, terminating = false;
 		let callbackError: { cause: unknown } | undefined;
 		let graceTimer: NodeJS.Timeout | undefined;
@@ -77,7 +77,7 @@ export async function runAgentProcess(timeoutMs: number, launch: AgentLaunch, op
 		}
 		function processJsonLine(line: string) {
 			if (callbackError || !line.trim()) return;
-			let event: JsonAgentSessionEvent, updated: boolean;
+			let event: ChildEvent, updated: boolean;
 			try {
 				event = parseJsonEvent(line);
 				updated = progress.consume(event);
@@ -132,11 +132,11 @@ function failureMessage(
 	processError: string | undefined,
 	parseErrors: number,
 ): string | undefined {
-	if (termination === "aborted" || progress.stopReason === "aborted") return "subagent aborted";
-	if (parseErrors > 0) return `Pi JSON protocol error: ${parseErrors} malformed event${parseErrors === 1 ? "" : "s"}`;
-	if (progress.stopReason === "length") return "subagent output truncated: model output token limit reached";
 	if (termination === "timeout") return "subagent timed out";
+	if (termination === "aborted" || progress.stopReason === "aborted") return "subagent aborted";
+	if (parseErrors > 0) return `Subagent protocol error: ${parseErrors} malformed event${parseErrors === 1 ? "" : "s"}`;
 	if (processError !== undefined) return processError;
+	if (progress.stopReason === "length") return "subagent output truncated: model output token limit reached";
 	if (progress.error !== undefined) return progress.error;
 	if (exitCode !== 0) return `subagent exited with code ${exitCode}`;
 	if (progress.stopReason === "error") return "subagent stopReason: error";
@@ -154,10 +154,10 @@ function buildChildEnv(inherit: readonly string[]): NodeJS.ProcessEnv {
 	return env;
 }
 
-function parseJsonEvent(line: string): JsonAgentSessionEvent {
+function parseJsonEvent(line: string): ChildEvent {
 	const value: unknown = JSON.parse(line);
 	if (typeof value !== "object" || value === null || Array.isArray(value) || typeof Reflect.get(value, "type") !== "string") {
-		throw new Error("Pi JSON event must be an object with a type");
+		throw new Error("Subagent event must be an object with a type");
 	}
-	return value as JsonAgentSessionEvent;
+	return value as ChildEvent;
 }

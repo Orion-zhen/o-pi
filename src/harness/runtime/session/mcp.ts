@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { McpCatalogTools } from "../../workspace/mcp/tools.ts";
 import { getAgentDir } from "../../session/paths.ts";
 import { builtinSource } from "../../tool-loadout/builtin-source.ts";
-import type { WorkspaceMcp } from "../../workspace/mcp.ts";
+import { isMcpToolName, type WorkspaceMcp } from "../../workspace/mcp.ts";
 import { connectSessionMcp, type McpContext, type SessionMcp } from "../../workspace/mcp/session.ts";
 import { McpToolSelection } from "../../workspace/mcp/selection.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
@@ -21,6 +21,8 @@ export class WorkspaceMcpRuntime {
 
 	async start() {
 		const { cwd, loadout, settingsManager, sessionManager, modelRuntime } = this.session;
+		const assigned = this.session.tools.assignedTools;
+		if (assigned && !assigned.some(name => isMcpToolName(name) || name === "tool_search" || name === "codemode")) return;
 		const source = builtinSource("mcp", settingsManager.getGlobalSettings().extensions ?? [], settingsManager.getProjectSettings().extensions ?? [], getAgentDir(), join(cwd, ".pi"));
 		if (!source) return;
 		const config = await Promise.resolve().then(() => this.workspace.loadConfig({ cwd, isProjectTrusted: () => settingsManager.isProjectTrusted() }))

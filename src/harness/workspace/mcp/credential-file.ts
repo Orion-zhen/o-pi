@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { lockSync } from "proper-lockfile";
 
-function acquire(path: string): () => void {
+export function lockMcpFile(path: string): () => void {
 	for (let attempt = 1; ; attempt++) {
 		try { return lockSync(path, {}); }
 		catch (error) {
@@ -16,7 +16,7 @@ function acquire(path: string): () => void {
 export function withCredentialFile<T>(path: string, fn: (current: string) => { result: T; next?: string }): T {
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	if (!existsSync(path)) writeFileSync(path, "", { flag: "a", mode: 0o600 });
-	const release = acquire(path);
+	const release = lockMcpFile(path);
 	try {
 		const { result, next } = fn(readFileSync(path, "utf8"));
 		if (next !== undefined) writeFileSync(path, next, { mode: 0o600 });
