@@ -9,7 +9,7 @@ export async function buildApp({ root, staging, target, platform, ui, appDir }) 
 	const desktop = target === "desktop";
 	const worker = target === "remote-worker";
 	await mkdir(appDir, { recursive: true });
-	await collectAssets(root, path.join(appDir, "resources"), { target: "node", platform, worker,
+	await collectAssets(root, path.join(appDir, "resources"), { target: "node", platform, worker, ui,
 		extra: target === "web" ? [[ui, "gui"]] : [],
 	});
 	const source = path.join(root, "src", target, desktop ? "backend/entry.ts" : "main.ts");

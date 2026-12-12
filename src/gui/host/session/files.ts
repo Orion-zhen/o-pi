@@ -9,10 +9,11 @@ import { replaceConfigFile } from "../../../harness/workspace/config/file.ts";
 import type { SessionConfigData } from "../../../harness/session/settings/file.ts";
 import { DEFAULT_COMPACTION_SETTINGS, type WorkspaceSettings } from "../../../harness/session/settings/workspace.ts";
 import type { WorkspaceSession } from "../../../harness/session/workspace-session.ts";
+import { exportHtml } from "./html.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 
 export async function exportSession(
-	session: Pick<WorkspaceSession, "sessionManager" | "sessionId" | "exportToHtml">,
+	session: Pick<WorkspaceSession, "sessionManager" | "sessionId" | "state">,
 	format: "jsonl" | "html",
 	emit: (event: GuiEvent) => void,
 ): Promise<void> {
@@ -20,7 +21,7 @@ export async function exportSession(
 		emit({ type: "download", name: `${session.sessionId}.jsonl`, mimeType: "application/x-ndjson", content: serializeSessionBranch(session.sessionManager) });
 		return;
 	}
-	emit({ type: "download", name: `${session.sessionId}.html`, content: await session.exportToHtml(), mimeType: "text/html" });
+	emit({ type: "download", name: `${session.sessionId}.html`, content: await exportHtml(session.sessionManager, session.state), mimeType: "text/html" });
 }
 
 async function importWorkspace(sdkCwd: string, current: WorkspaceLocation): Promise<WorkspaceLocation> {

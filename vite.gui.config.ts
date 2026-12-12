@@ -1,18 +1,27 @@
 import { fileURLToPath } from "node:url";
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { applicationNames } from "./scripts/build/names.ts";
+import { buildReader } from "./scripts/build/reader.ts";
 import { welcomeSvg } from "./scripts/welcome/plugin.ts";
 
+const alias = {
+	"@": fileURLToPath(new URL("./src/gui/frontend", import.meta.url)),
+	// 与显式 fontData 保持一致，避免额外打包 NewCM 字体。
+	"#default-font/svg/default.js": "@mathjax/mathjax-tex-font/js/svg/default.js",
+};
+const root = alias["@"];
+
 export default defineConfig({
-	root: "src/gui/frontend",
+	root,
 	base: "./",
 	plugins: [tailwindcss(), welcomeSvg(), applicationNames(), {
 		name: "gui-assets",
 		async writeBundle(options) {
 			if (!options.dir) throw new Error("缺少 GUI 输出目录。");
+			await writeFile(path.resolve(options.dir, "../reader.gz"), await buildReader(root, alias));
 			const source = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
 			const target = path.resolve(options.dir, "pdf");
 			await mkdir(target, { recursive: true });
@@ -22,11 +31,7 @@ export default defineConfig({
 			]);
 		},
 	}],
-	resolve: { alias: {
-		"@": fileURLToPath(new URL("./src/gui/frontend", import.meta.url)),
-		// 与显式 fontData 保持一致，避免额外打包 NewCM 字体。
-		"#default-font/svg/default.js": "@mathjax/mathjax-tex-font/js/svg/default.js",
-	} },
+	resolve: { alias },
 	build: {
 		outDir: "../../../dist/gui",
 		sourcemap: "hidden",

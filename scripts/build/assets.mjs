@@ -7,7 +7,7 @@ import { hostPlatform } from "./platform.mjs";
 import { prepareNativeModules } from "./native.mjs";
 
 const require = createRequire(import.meta.url);
-export async function collectAssets(root, staging, { target = "bun", platform = hostPlatform(), worker = false, extra = [] } = {}) {
+export async function collectAssets(root, staging, { target = "bun", platform = hostPlatform(), worker = false, ui, extra = [] } = {}) {
 	const files = [];
 	async function add(source, destination) {
 		const metadata = await stat(source);
@@ -28,7 +28,7 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 		if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh");
 		for (const name of ["README.md", "agent/models.example.jsonc", "agent/settings.example.jsonc"]) await add(path.join(root, name), name);
 		await add(path.join(root, "docs"), "docs");
-		await add(path.join(root, "assets/export-html"), "assets/export-html");
+		await add(path.join(ui, "../reader.gz"), "assets/reader.gz");
 	}
 	const wasmSpecs = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);
 	for (const spec of wasmSpecs) await add(require.resolve(spec), `wasm/${spec}`);

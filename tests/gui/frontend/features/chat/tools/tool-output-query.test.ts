@@ -1,8 +1,8 @@
 import { act, createElement, useLayoutEffect } from "react";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GuiPayloads } from "../../../../../../src/gui/host/projection/payloads.ts";
-import { GuiHistory } from "../../../../../../src/gui/host/projection/history.ts";
+import { GuiPayloads } from "../../../../../../src/gui/shared/projection/payloads.ts";
+import { GuiHistory } from "../../../../../../src/gui/shared/projection/history.ts";
 import { SessionManager } from "../../../../../../src/harness/session/history/manager.ts";
 import { rawToolOutput } from "../../../../../../src/gui/shared/messages/output.ts";
 import type { GuiToolOutput, GuiToolResult, ToolOutput } from "../../../../../../src/gui/shared/messages/types.ts";

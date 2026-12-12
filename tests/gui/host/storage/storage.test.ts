@@ -1,7 +1,7 @@
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { localSessionStorageKey } from "../../../../src/harness/platform/storage/agent-paths.ts";
 import { subagentSessionFile } from "../../../../src/harness/tools/subagent/session-file.ts";
-import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
+import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { mkdir, readFile, stat, unlink, utimes } from "node:fs/promises";

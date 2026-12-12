@@ -6,7 +6,7 @@
 | --- | --- |
 | `core/mcp-servers.ts`、`extensions/mcp/config.ts` | `tools/mcp/{types,validate,config}.ts` |
 | `extensions/mcp/{runtime,oauth,log}.ts`、`core/auth-storage.ts` 的文件锁逻辑 | `tools/mcp/client/{connection,transport,oauth,log,credential-file}.ts` |
-| `extensions/mcp/{index,tools,resources}.ts` | `tools/mcp/{session,command,server}.ts`、`tools/mcp/catalog/{tools,definition,resources}.ts`、`../../assets/export-html/template.js` |
+| `extensions/mcp/{index,tools,resources}.ts` | `tools/mcp/{session,command,server}.ts`、`tools/mcp/catalog/{tools,definition,resources}.ts` |
 | `extensions/tool-search/{index,tool}.ts`、`core/agent-session.ts` 的工具恢复逻辑 | `tools/discovery/{search,search-tool}.ts`、`session/tools/{loadout,selection}.ts` |
 
 opi 按会话直接绑定服务连接、工具目录和 GUI 交互。协议与认证使用独立的 `pi-mcp`，搜索排名使用 `pi-codemode`。原始许可如下。

@@ -3,8 +3,8 @@ import { AnimatePresence } from "motion/react";
 import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { StatusDot } from "@/ui/icon-shapes.ts";
-import { Crossfade, Fade, Reveal } from "@/ui/motion/animated.tsx";
-import { FeedbackHighlight } from "@/ui/feedback-highlight.tsx";
+import { Crossfade, Reveal } from "@/ui/motion/animated.tsx";
+import { TranscriptViewport } from "@/features/chat/transcript/transcript-viewport.tsx";
 import { useSummaryLabel } from "@/features/sessions/use-summary-label.ts";
 import { useConversation, conversationStatus } from "./use-conversation.ts";
 import { SessionConversation, ConversationPlaceholder } from "./conversation-content.tsx";
@@ -12,7 +12,6 @@ import { RegionBoundary } from "@/diagnostics/region-boundary.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { NotificationErrorContext, Notifications } from "@/ui/notifications.tsx";
 import {
-	ArrowDown,
 	Ellipsis,
 	PanelLeft,
 	PanelRight,
@@ -170,16 +169,13 @@ export function App() {
 						{auth.auth && session && <Reveal key="auth"><AuthBanner auth={auth.auth} url={auth.authUrl} deviceCode={auth.deviceCode} send={session.send} error={auth.error} onError={auth.setError} /></Reveal>}
 						</AnimatePresence>
 						<div className="transcript-shell">
-						<div className="transcript" ref={transcript.scroll} onScroll={transcript.onScroll} onClickCapture={transcript.onClickCapture} onWheel={transcript.onWheel} onTouchStart={transcript.onTouchStart} onPointerDown={transcript.onPointerDown} onKeyDown={transcript.onKeyDown}>
-							<div className="transcript-content" ref={transcript.content} key={sessionId ?? "loading"}>
-								{transcript.highlight && <FeedbackHighlight key={transcript.highlight.key} style={transcript.highlight.bounds} />}
-								<RegionBoundary scope="messages">
-									{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
-										: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} showWelcome={showWelcome} startup={startup}
+						<TranscriptViewport transcript={transcript} sessionId={sessionId ?? null} onLatest={() => { if (!preview) setLocation(undefined); }}>
+							<RegionBoundary scope="messages">
+								{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
+									: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} showWelcome={showWelcome} startup={startup}
 										clearLocation={() => setLocation(undefined)} transcript={transcript} />}
-								</RegionBoundary>
-							</div>
-						</div>
+							</RegionBoundary>
+						</TranscriptViewport>
 						<div className="conversation-resize-track" aria-label="对话宽度调整" onPointerMove={(event) => {
 							const track = event.currentTarget;
 							track.style.setProperty("--resize-y", `${event.clientY - track.getBoundingClientRect().top}px`);
@@ -190,11 +186,6 @@ export function App() {
 									return { value: transcript.content.current?.getBoundingClientRect().width ?? 0, min: max * 0.4, max, scale: edge === "left" ? -2 : 2 };
 								}} />)}
 						</div>
-						<AnimatePresence initial={false}>
-						{transcript.showLatest && <Fade className="jump-latest-region"><Button variant="outline" size="sm" className="jump-latest floating-surface" onClick={() => { if (!preview) setLocation(undefined); transcript.toLatest(); }}>
-							<ArrowDown />回到最新
-						</Button></Fade>}
-						</AnimatePresence>
 						</div>
 						{offline && <Feedback variant="banner" tone="warning" message={`${protocol} 未连接，当前仅可查看已保存的历史。${offline.connectionError}`}>
 							<Button variant="outline" size="sm" disabled={!connection.connected || connection.navigating} onClick={() => {

@@ -5,8 +5,8 @@ import { SessionManager } from "../../../../../src/harness/session/history/manag
 import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/history/types.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/context/skills/types.ts";
 import { sessionTree } from "../../../../../src/gui/frontend/features/sessions/tree.ts";
-import { GuiPayloads } from "../../../../../src/gui/host/projection/payloads.ts";
-import { GuiHistory } from "../../../../../src/gui/host/projection/history.ts";
+import { GuiPayloads } from "../../../../../src/gui/shared/projection/payloads.ts";
+import { GuiHistory } from "../../../../../src/gui/shared/projection/history.ts";
 import { assistant, call, result } from "../../../helpers/transcript-fixtures.ts";
 import { SessionTree } from "../../../../../src/gui/frontend/features/sessions/session-tree.tsx";
 import { renderWithMemory } from "../../../helpers/render.ts";

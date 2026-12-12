@@ -2,9 +2,9 @@ import type { SessionManager } from "../../../harness/session/history/manager.ts
 import { existsSync, statSync } from "node:fs";
 import type { SessionStartEvent } from "../../../harness/session/events.ts";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
-import { GuiPayloads } from "../projection/payloads.ts";
+import { GuiPayloads } from "../../shared/projection/payloads.ts";
 import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
-import { GuiHistory } from "../projection/history.ts";
+import { GuiHistory } from "../../shared/projection/history.ts";
 import type { GuiOfflineHistory, GuiSessionActivity } from "../../shared/protocol/state.ts";
 import type { Attention } from "../../../harness/integrations/attention.ts";
 import { SessionApprovalStore } from "../../../harness/tools/approval/rules/store.ts";

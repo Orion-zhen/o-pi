@@ -45,7 +45,6 @@ export interface SessionConfigData {
 	images?: { autoResize?: boolean; blockImages?: boolean };
 	shellPath?: string;
 	shellCommandPrefix?: string;
-	theme?: string;
 	deviceId?: string;
 }
 

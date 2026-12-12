@@ -1,9 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
 
-  // 导出 HTML 时使用暗色主题；可改为 "light" 或已安装的自定义主题名。
-  "theme": "dark",
-
   // 全局空列表关闭默认工具。使用内置默认集合时删除此字段。
   "defaultTools": [],
 

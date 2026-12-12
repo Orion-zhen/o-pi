@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
+import { GuiHistory } from "../../../../src/gui/shared/projection/history.ts";
 import { GuiStream } from "../../../../src/gui/host/projection/stream.ts";
 import { payloadKey } from "../../../../src/gui/shared/messages/output.ts";
 import { GuiLiveTools } from "../../../../src/gui/host/projection/live-tools.ts";
-import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
+import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 
 function start(id: string, name: string, args: unknown, parentToolCallId?: string) {
 	return { type: "tool_execution_start" as const, toolCallId: id, toolName: name, args,

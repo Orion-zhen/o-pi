@@ -707,12 +707,6 @@ export class WorkspaceSession {
 		this.bindings.presence.onSessionName(event.name);
 	}
 
-	async exportToHtml(): Promise<string> {
-		const { exportHtml } = await import("./history/html.ts");
-		return exportHtml(this.sessionManager, this.state, this.settingsManager.getTheme(),
-			name => this.loadout.getToolDefinition(name)?.label);
-	}
-
 	getLastAssistantText(): string | undefined {
 		const lastAssistant = this.messages
 			.slice()

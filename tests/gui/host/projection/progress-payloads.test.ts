@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rawToolOutput } from "../../../../src/gui/shared/messages/output.ts";
-import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
+import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 import type { GuiToolOutput } from "../../../../src/gui/shared/messages/types.ts";
 
 function reference(output: GuiToolOutput): string {

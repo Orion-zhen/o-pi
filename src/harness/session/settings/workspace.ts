@@ -129,5 +129,4 @@ export class WorkspaceSettings {
 	getProviderRetrySettings() { const provider = this.settings.retry?.provider; return { timeoutMs: provider?.timeoutMs, maxRetries: provider?.maxRetries, maxRetryDelayMs: provider?.maxRetryDelayMs ?? 60000 }; }
 	getHttpIdleTimeoutMs() { return timeout(this.settings.httpIdleTimeoutMs, "httpIdleTimeoutMs") ?? 300000; }
 	getWebSocketConnectTimeoutMs() { return timeout(this.settings.websocketConnectTimeoutMs, "websocketConnectTimeoutMs"); }
-	getTheme() { const t = this.settings.theme; return typeof t === "string" && !t.includes("/") ? t : undefined; }
 }

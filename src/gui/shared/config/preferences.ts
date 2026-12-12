@@ -3,12 +3,15 @@ export type MaterialRegion = typeof materialRegions[number];
 export interface MaterialSurface { opacity: number; darkOpacity: number; blur: number; saturation: number }
 export type GuiMaterials = { enabled: boolean; desktop: boolean } & Record<MaterialRegion, MaterialSurface>;
 
-export interface GuiPreferences {
+export interface GuiAppearance {
 	theme: "system" | "light" | "dark";
 	themeColor: string;
 	materials: GuiMaterials;
 	fonts: { ui: string[]; code: string[] };
 	fontSizes: { ui: number; chat: number; code: number };
+}
+
+export interface GuiPreferences extends GuiAppearance {
 	sendShortcut: "mod-enter" | "enter";
 	openFileLinksExternally: boolean;
 	preventSleepWhileRunning: boolean;

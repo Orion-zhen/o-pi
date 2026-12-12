@@ -3,7 +3,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import type { GuiSnapshot } from "../../../../src/gui/shared/protocol/state.ts";
 import { GuiChannel } from "../../../../src/gui/host/channel.ts";
-import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
+import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 import { GuiStream } from "../../../../src/gui/host/projection/stream.ts";
 import { GuiReceiver, type GuiDelivery, type GuiFrame } from "../../../../src/gui/shared/protocol/sync.ts";
 import { assistant, call } from "../../helpers/transcript-fixtures.ts";

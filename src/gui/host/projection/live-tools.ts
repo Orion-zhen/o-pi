@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { GuiLiveTool } from "../../shared/protocol/state.ts";
 import type { GuiNestedCall, GuiToolOutput } from "../../shared/messages/types.ts";
-import type { GuiPayloads } from "./payloads.ts";
+import type { GuiPayloads } from "../../shared/projection/payloads.ts";
 import { nestedMutation, type NestedMutation } from "../../../harness/session/history/nested-mutation.ts";
 
 type ToolEvent = Extract<AgentEvent, { type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" }> & { parentToolCallId?: string };

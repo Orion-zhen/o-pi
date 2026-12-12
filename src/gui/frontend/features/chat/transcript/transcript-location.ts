@@ -23,24 +23,27 @@ export function hasContextMessages(snapshot: ContextHistory): boolean {
 /** 旧分支和已压缩消息只读预览，不改变 SDK 的活动分支。 */
 export function locateTranscript(snapshot: History, target: string | undefined) {
 	const { byId, context } = indexHistory(snapshot);
-	const ancestors = (id: string | null): GuiEntry[] => {
-		const branch: GuiEntry[] = [];
-		let entry = id ? byId.get(id) : undefined;
-		while (entry) { branch.push(entry); entry = entry.parentId ? byId.get(entry.parentId) : undefined; }
-		return branch.reverse();
-	};
 	const entry = target ? byId.get(target) : undefined;
 	const preview = Boolean(entry && !(entry.messages.length && snapshot.contextEntryIds.includes(entry.id)));
-	const branch = ancestors(preview && target ? target : snapshot.leafId);
-	const entries = preview ? branch : context;
+	const located = locateBranch(byId, preview && target ? target : snapshot.leafId, preview ? undefined : context);
+	return { ...located, entriesById: byId, preview,
+		contextCount: preview ? context.reduce((count, entry) => count + entry.messages.length, 0) : located.messages.length,
+	};
+}
+
+export function locateBranch(byId: ReadonlyMap<string, GuiEntry>, leafId: string | null, context?: GuiEntry[]) {
+	const branch: GuiEntry[] = [];
+	let entry = leafId ? byId.get(leafId) : undefined;
+	while (entry) { branch.push(entry); entry = entry.parentId ? byId.get(entry.parentId) : undefined; }
+	branch.reverse();
+	const entries = context ?? branch;
 	const messages: GuiMessage[] = [];
 	const entryIds: string[] = [];
 	for (const entry of entries) for (const message of entry.messages) {
 		messages.push(message);
 		entryIds.push(entry.id);
 	}
-	return { messages, entryIds, entriesById: byId, preview,
-		contextCount: preview ? context.reduce((count, entry) => count + entry.messages.length, 0) : messages.length,
+	return { messages, entryIds,
 		prunedToolCallIds: new Set(branch.findLast((entry) => entry.prunedToolCallIds !== undefined)?.prunedToolCallIds ?? []),
 	};
 }

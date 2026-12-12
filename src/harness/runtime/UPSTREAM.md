@@ -10,9 +10,8 @@
 | `core/compaction/{compaction,branch-summarization,utils}.ts` | `src/harness/context/compaction/`、`src/harness/context/budget.ts` |
 | `core/model-{config,runtime,resolver}.ts` | `src/harness/models/`、`src/harness/workspace/config/resolve-value.ts` |
 | `core/bash-executor.ts`、`core/tools/truncate.ts`、`utils/{ansi,shell}.ts` | `src/harness/tools/shell/user-bash.ts`，ANSI 处理另保留 Sindre Sorhus 的 MIT 许可 |
-| `core/export-html/`、`modes/interactive/theme/`、`extensions/codemode/renderer.ts` | `src/harness/session/history/html.ts`、`assets/export-html/` |
 
-压缩和分支摘要读取 opi 会话投影，使用当前会话的模型请求和重试策略。导出文件在浏览器中直接展示工具结果，模板依赖的许可保存在 `assets/export-html/vendor/`。上游许可如下。
+压缩和分支摘要读取 opi 会话投影，使用当前会话的模型请求和重试策略。上游许可如下。
 
 MIT License
 

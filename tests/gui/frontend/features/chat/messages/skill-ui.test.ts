@@ -5,7 +5,7 @@ import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../../src/harness/context/skills/types.ts";
-import { GuiPayloads } from "../../../../../../src/gui/host/projection/payloads.ts";
+import { GuiPayloads } from "../../../../../../src/gui/shared/projection/payloads.ts";
 import { Message } from "../../../../../../src/gui/frontend/features/chat/messages/message.tsx";
 import { ToolActivity } from "../../../../../../src/gui/frontend/features/chat/tools/tool-activity.tsx";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";

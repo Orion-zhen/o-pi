@@ -1,9 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { payloadKey } from "../../shared/messages/output.ts";
-import { type GuiContent, type GuiImage, type GuiMessage, type GuiToolOutput, type GuiToolResult, type ToolOutput } from "../../shared/messages/types.ts";
-import { projectToolOutput } from "../../shared/messages/tool-output.ts";
+import { payloadKey } from "../messages/output.ts";
+import { type GuiContent, type GuiImage, type GuiMessage, type GuiToolOutput, type GuiToolResult, type ToolOutput } from "../messages/types.ts";
+import { projectToolOutput } from "../messages/tool-output.ts";
 import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../../harness/context/skills/types.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -54,7 +53,7 @@ export class GuiPayloads {
 		return output;
 	}
 	private imageReference(image: ImageContent, slot?: { id: string; version: number }): GuiImage {
-		const id = slot?.id ?? randomUUID();
+		const id = slot?.id ?? crypto.randomUUID();
 		this.images.set(id, image.data);
 		return { type: "image", mimeType: image.mimeType, imageId: slot ? `${id}/${slot.version}` : id };
 	}
@@ -65,7 +64,7 @@ export class GuiPayloads {
 	progress(toolCallId: string, name: string, output: ToolOutput): GuiToolOutput {
 		let slot = this.progressSlots.get(toolCallId);
 		if (!slot) {
-			slot = { id: randomUUID(), version: 0, images: [] };
+			slot = { id: crypto.randomUUID(), version: 0, images: [] };
 			this.progressSlots.set(toolCallId, slot);
 		}
 		slot.version++;
@@ -93,14 +92,14 @@ export class GuiPayloads {
 		const content: unknown = Array.isArray(output.content) ? output.content.map((block: unknown) => {
 			if (!record(block) || block.type !== "image" || typeof block.data !== "string" || typeof block.mimeType !== "string") return block;
 			return this.imageReference({ type: "image", data: block.data, mimeType: block.mimeType },
-				slot ? { id: slot.images[imageIndex++] ??= randomUUID(), version: slot.version } : undefined);
+				slot ? { id: slot.images[imageIndex++] ??= crypto.randomUUID(), version: slot.version } : undefined);
 		}) : output.content;
 		const raw = { content, details: output.details };
 		const value = projectToolOutput(name, raw);
 		const inline = fitsInline(value.view === "subagent" ? value : raw);
 		if (slot && (this.outputs.has(slot.id) || !inline)) this.outputs.set(slot.id, value);
 		if (inline) return { preview: value };
-		const id = slot ? `${slot.id}/${slot.version}` : randomUUID();
+		const id = slot ? `${slot.id}/${slot.version}` : crypto.randomUUID();
 		if (!slot) this.outputs.set(id, value);
 		if (value.view === "subagent") {
 			const d = value.details;

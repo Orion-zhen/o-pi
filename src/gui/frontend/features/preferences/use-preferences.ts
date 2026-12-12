@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { animateThemeChange } from "@/ui/theme/transition.ts";
-import type { GuiPreferences } from "../../../shared/config/preferences.ts";
+import type { GuiAppearance } from "../../../shared/config/preferences.ts";
 import { applyThemeColor } from "@/ui/theme/apply.ts";
 import { applyMaterials } from "@/ui/theme/materials.ts";
 
@@ -12,13 +12,13 @@ export function previewDesktopSystemTheme(origin: HTMLElement, update: () => voi
 	finally { systemThemeOrigin = undefined; }
 }
 
-let themePreview: GuiPreferences["theme"] | undefined;
+let themePreview: GuiAppearance["theme"] | undefined;
 const themeListeners = new Set<() => void>();
 function subscribeThemePreview(listener: () => void): () => void {
 	themeListeners.add(listener);
 	return () => { themeListeners.delete(listener); };
 }
-export function setThemePreview(theme: GuiPreferences["theme"] | undefined): void {
+export function setThemePreview(theme: GuiAppearance["theme"] | undefined): void {
 	themePreview = theme;
 	for (const listener of themeListeners) listener();
 }
@@ -33,7 +33,7 @@ export function fontFamily(fonts: readonly string[], kind: "ui" | "code"): strin
 }
 
 /** 应用于根节点，Portal 菜单和弹窗也共享配色与排版。 */
-export function usePreferences(value: GuiPreferences | undefined, reportError: (message: string) => void): void {
+export function usePreferences(value: GuiAppearance | undefined, reportError: (message: string) => void): void {
 	const preview = useSyncExternalStore(subscribeThemePreview, () => themePreview);
 	useLayoutEffect(() => {
 		if (value) applyMaterials(value.materials);

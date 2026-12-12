@@ -5,8 +5,8 @@ import { localSessionStorageKey } from "../../../../src/harness/platform/storage
 import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../../src/harness/workspace/remote/session-state/directory.ts";
 import { subagentSessionFile } from "../../../../src/harness/tools/subagent/session-file.ts";
 import { GuiSubagentRuns } from "../../../../src/gui/host/projection/subagent-runs.ts";
-import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
-import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
+import { GuiHistory } from "../../../../src/gui/shared/projection/history.ts";
+import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";

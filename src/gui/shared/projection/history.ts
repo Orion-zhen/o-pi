@@ -2,7 +2,7 @@ import { sessionEntryToContextMessages } from "../../../harness/session/history/
 import type { SessionEntry } from "../../../harness/session/history/types.ts";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import { readPruneEntry } from "../../../harness/context/prune/state.ts";
-import type { GuiEntry, GuiMessage, GuiNestedCalls } from "../../shared/messages/types.ts";
+import type { GuiEntry, GuiMessage, GuiNestedCalls } from "../messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
 import { NestedMutationPath, restoreNestedMutations } from "./nested-mutations.ts";
 
@@ -52,7 +52,16 @@ export class GuiHistory {
 		// 标签和上下文编辑也会追加条目，重载则更换 header。分支切换单独比较叶节点。
 		if (previous?.manager === manager && previous.header === header && previous.count === count && previous.leafId === leafId)
 			return previous.value;
-		const source = manager.getEntries();
+		const entries = this.projectEntries(manager.getEntries(), id => manager.getLabel(id));
+		if (entries.length !== this.entries.length || entries.some((entry, index) => entry !== this.entries[index])) this.entries = entries;
+		const ids = manager.buildContextEntries().map((entry) => entry.id);
+		if (ids.length !== this.contextEntryIds.length || ids.some((id, index) => id !== this.contextEntryIds[index])) this.contextEntryIds = ids;
+		const value = { entries: this.entries, contextEntryIds: this.contextEntryIds };
+		this.previous = { manager, header, count, leafId, value };
+		return value;
+	}
+
+	projectEntries(source: SessionEntry[], getLabel: (id: string) => string | undefined) {
 		const targets = new Map<string, GuiNestedCalls>();
 		for (const entry of source) {
 			if (this.cache.has(entry)) continue;
@@ -60,8 +69,8 @@ export class GuiHistory {
 			if (calls) targets.set(entry.id, calls);
 		}
 		const nested = restoreNestedMutations(source, targets, this.payloads);
-		const entries = source.map((entry) => {
-			const label = manager.getLabel(entry.id);
+		return source.map((entry) => {
+			const label = getLabel(entry.id);
 			let value = this.cache.get(entry);
 			if (!value) {
 				const pruned = readPruneEntry(entry);
@@ -73,11 +82,5 @@ export class GuiHistory {
 			this.cache.set(entry, value);
 			return value;
 		});
-		if (entries.length !== this.entries.length || entries.some((entry, index) => entry !== this.entries[index])) this.entries = entries;
-		const ids = manager.buildContextEntries().map((entry) => entry.id);
-		if (ids.length !== this.contextEntryIds.length || ids.some((id, index) => id !== this.contextEntryIds[index])) this.contextEntryIds = ids;
-		const value = { entries: this.entries, contextEntryIds: this.contextEntryIds };
-		this.previous = { manager, header, count, leafId, value };
-		return value;
 	}
 }

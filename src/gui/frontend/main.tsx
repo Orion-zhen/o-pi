@@ -4,16 +4,8 @@ import "@/diagnostics/diagnostics.css";
 import { applyMotionTokens } from "@/ui/motion/transitions.ts";
 import { applyThemeColor } from "@/ui/theme/apply.ts";
 import { DEFAULT_THEME_COLOR } from "@/ui/theme/palette.ts";
-import "@/ui/theme/theme.css";
-import "@/app/style.css";
+import "./chat-styles.ts";
 import "@/features/chat/composer/composer.css";
-import "@/features/chat/transcript/transcript.css";
-import "@/features/chat/tools/tools.css";
-import "@/features/chat/tools/rich-tools.css";
-import "@/ui/content/code.css";
-import "@/app/motion.css";
-import "@/ui/motion/motion-primitives.css";
-import "@/app/layout.css";
 
 applyMotionTokens();
 installGlobalDiagnostics();

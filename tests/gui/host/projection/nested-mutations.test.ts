@@ -1,8 +1,8 @@
 import path from "node:path";
 import { expect, it } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { GuiHistory } from "../../../../src/gui/host/projection/history.ts";
-import { GuiPayloads } from "../../../../src/gui/host/projection/payloads.ts";
+import { GuiHistory } from "../../../../src/gui/shared/projection/history.ts";
+import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 import { nestedMutation, NESTED_MUTATION_ENTRY } from "../../../../src/harness/session/history/nested-mutation.ts";
 import { localSessionStorageKey } from "../../../../src/harness/platform/storage/agent-paths.ts";
 import { subagentSessionFile } from "../../../../src/harness/tools/subagent/session-file.ts";

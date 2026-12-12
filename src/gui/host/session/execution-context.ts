@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiDialogs } from "./dialogs.ts";
-import { GuiPayloads } from "../projection/payloads.ts";
+import { GuiPayloads } from "../../shared/projection/payloads.ts";
 import { GuiSubagentRuns } from "../projection/subagent-runs.ts";
 import { GuiReports } from "../projection/reports.ts";
 import { UsageService } from "../../../harness/models/usage/service.ts";

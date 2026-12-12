@@ -2,9 +2,9 @@
 
 ## 配置与会话目录
 
-opi 沿用 `settings.json`、`models.json`、认证、导出主题和会话。默认目录是 `~/.pi/agent/`，通过 `PI_CODING_AGENT_DIR` 可改变该目录。`opi-web --agent-dir <目录>` 优先于环境变量。
+opi 沿用 `settings.json`、`models.json`、认证和会话。默认目录是 `~/.pi/agent/`，通过 `PI_CODING_AGENT_DIR` 可改变该目录。`opi-web --agent-dir <目录>` 优先于环境变量。
 
-编辑器 schema 位于 `https://pi.dev/schemas/`，对应 `settings.schema.json`、`models.schema.json` 和 `theme.schema.json`。
+编辑器 schema 位于 `https://pi.dev/schemas/`，对应 `settings.schema.json` 和 `models.schema.json`。
 
 [settings 示例](../../../agent/settings.example.jsonc)包含常用体验配置。模型扩展字段见[模型配置](../models/configuration.md)。
 

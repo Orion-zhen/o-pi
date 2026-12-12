@@ -7,9 +7,9 @@ import { subagentSessionFile } from "../../../harness/tools/subagent/session-fil
 import type { ObserveSubagent } from "../../../harness/tools/subagent/types.ts";
 import type { GuiMessage } from "../../shared/messages/types.ts";
 import type { GuiQueryResults } from "../../shared/protocol/queries.ts";
-import { projectBranchMessages } from "./history.ts";
+import { projectBranchMessages } from "../../shared/projection/history.ts";
 import { GuiLiveTools } from "./live-tools.ts";
-import type { GuiPayloads } from "./payloads.ts";
+import type { GuiPayloads } from "../../shared/projection/payloads.ts";
 
 type Page = GuiQueryResults["subagentTranscript"];
 

@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { sessionExport } from "../../../../src/gui/host/session/html.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
@@ -182,9 +183,11 @@ it("分支摘要引用原叶，HTML 保留兄弟分支，JSONL 仅含当前分�
 	const events: GuiHostEvent[] = [];
 	client.subscribe(event => events.push(event));
 	await dispatchCurrent(client, prompt("COMMON"));
-	const manager = client.selected?.execution?.runtime.session.sessionManager;
-	const target = manager?.getLeafId();
-	if (!manager || !target) throw new Error("缺少分支");
+	const session = client.selected?.execution?.runtime.session;
+	if (!session) throw new Error("缺少会话");
+	const manager = session.sessionManager;
+	const target = manager.getLeafId();
+	if (!target) throw new Error("缺少分支");
 	await dispatchCurrent(client, prompt("OTHER_BRANCH"));
 	const old = manager.getLeafId();
 	await dispatchCurrent(client, { action: "navigate", entryId: target, summarize: true });
@@ -193,22 +196,15 @@ it("分支摘要引用原叶，HTML 保留兄弟分支，JSONL 仅含当前分�
 	const request = JSON.stringify(server.requests.at(-1));
 	expect(request).toContain("SUMMARY");
 	expect(request).not.toContain("OTHER_BRANCH");
-	const download = async (format: "html" | "jsonl") => {
-		await dispatchCurrent(client, { action: "export", format });
-		const event = events.findLast(e => e.type === "download");
-		if (!event) throw new Error("缺少导出文件");
-		return event.content;
-	};
-	const jsonl = await download("jsonl");
+	await dispatchCurrent(client, { action: "export", format: "jsonl" });
+	const jsonl = events.findLast(e => e.type === "download")?.content;
 	expect(jsonl).toContain("CURRENT_BRANCH");
 	expect(jsonl).not.toContain("OTHER_BRANCH");
-	const html = await download("html");
-	const data = html.match(/<script id="session-data" type="application\/json">([^<]+)<\/script>/)?.[1];
-	if (!data) throw new Error("缺少 HTML 会话数据");
-	const tree = JSON.parse(Buffer.from(data, "base64").toString("utf8"));
+	const tree = await sessionExport(manager, session.state);
 	expect(tree.leafId).toBe(manager.getLeafId());
-	expect(tree.entries).toEqual(JSON.parse(JSON.stringify(manager.getEntries())));
-	expect(html).not.toMatch(/\{\{(?:MARKED_JS|JS|CSS|THEME_VARS|SESSION_DATA)\}\}/);
+	expect(tree.entries).toEqual(manager.getEntries());
+	expect(tree.appearance).toMatchObject({ theme: "system" });
+	expect(tree.appearance).not.toHaveProperty("desktopWeb");
 });
 
 it("关闭宿主时结束凭据输入，不写入未完成的登录", async () => {

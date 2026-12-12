@@ -10,7 +10,7 @@ import { defaultModelsPath } from "../../../src/harness/models/config/loader.ts"
 import type { WorkspaceSession } from "../../../src/harness/session/workspace-session.ts";
 import { deferred } from "../../helpers/async.ts";
 import { GuiTranscript } from "../../../src/gui/host/projection/transcript.ts";
-import { GuiPayloads } from "../../../src/gui/host/projection/payloads.ts";
+import { GuiPayloads } from "../../../src/gui/shared/projection/payloads.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { expectedRequests, fixtureOS } from "../../fixtures/pi-migration/requests.ts";

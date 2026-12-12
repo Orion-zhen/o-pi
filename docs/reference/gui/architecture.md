@@ -54,7 +54,7 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 | `host/` | 会话宿主、会话执行、文件系统与资源管理 |
 | `frontend/` | 浏览器和 Electron 渲染进程共用的 React 应用 |
 
-`shared/protocol/` 按操作、查询、状态、事件、连接、桌面桥接和增量同步拆分。消息与工具输出模型归 `shared/messages/`，配置契约归 `shared/config/`，诊断数据与校验归 `shared/diagnostics/`。仅供前端使用的会话树、消息指标和 Git 展示索引归对应业务模块，不因其是纯函数而放进共享层。
+`shared/protocol/` 按操作、查询、状态、事件、连接、桌面桥接和增量同步拆分。消息与工具输出模型归 `shared/messages/`，配置契约归 `shared/config/`，诊断数据与校验归 `shared/diagnostics/`。`shared/projection/` 将会话条目转换为聊天消息，供宿主和 HTML 离线阅读器共用。仅供前端使用的会话树、消息指标和 Git 展示索引归对应业务模块，不因其是纯函数而放进共享层。
 
 ### 前端
 
@@ -62,6 +62,7 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 
 | 目录 | 职责 |
 | --- | --- |
+| `reader.tsx` | 离线 HTML 入口，从内嵌会话树读取消息、图片和工具结果 |
 | `app/` | 应用组装、布局、侧栏、全局弹窗与欢迎页 |
 | `app/settings/` | 设置窗口、分类导航和编辑器组装 |
 | `connection/` | 宿主连接、事件订阅、请求、查询上下文和浏览器通知 |

@@ -156,14 +156,15 @@ test.describe("浏览器交互", () => {
 		await editor.fill("/export");
 		await editor.press("ControlOrMeta+Enter");
 		await (await download).saveAs(exported);
-		expect(await readFile(exported, "utf8")).toContain("session-data");
-		const data = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").getElementById("session-data")?.textContent, await readFile(exported, "utf8"));
-		const session = Buffer.from(data ?? "", "base64").toString("utf8");
-		expect(session).toContain("GUI 验证完成");
-		expect(session).toContain("标准交互验证");
+		await page.context().setOffline(true);
 		await page.goto(pathToFileURL(exported).href);
-		await expect(page.locator("#messages")).toContainText("GUI 验证完成");
-		await expect(page.locator("#messages")).toContainText("output.txt");
+		await expect(page).toHaveTitle("标准交互验证");
+		await expect(page.locator(".reply-answer").first()).toContainText("GUI 验证完成");
+		await expect(page.locator(".composer, .message-actions")).toHaveCount(0);
+		await process.first().click();
+		await activities.last().locator(":scope > .disclosure-trigger").click();
+		await page.locator(".activity-summary").filter({ hasText: "output.txt" }).click();
+		await expect(page.locator(".activity-body")).toContainText("GUI tools OK");
 		expect(await page.evaluate(() => typeof (globalThis as Record<string, unknown>)["require"])).toBe("undefined");
 	});
 

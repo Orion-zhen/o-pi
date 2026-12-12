@@ -2,9 +2,9 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import { summarizeSessionUsage } from "../../../harness/observability/stats/usage.ts";
 import { NESTED_MUTATION_ENTRY } from "../../../harness/session/history/nested-mutation.ts";
-import { GuiHistory } from "./history.ts";
+import { GuiHistory } from "../../shared/projection/history.ts";
 import { GuiLiveTools } from "./live-tools.ts";
-import type { GuiPayloads } from "./payloads.ts";
+import type { GuiPayloads } from "../../shared/projection/payloads.ts";
 import { GuiStream } from "./stream.ts";
 
 /** 流式正文和工具进度来自代理事件，已完成的消息只从会话树投影。 */
