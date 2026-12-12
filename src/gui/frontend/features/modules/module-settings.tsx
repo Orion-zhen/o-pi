@@ -15,7 +15,6 @@ import type { ConfigCommand } from "@/connection/connection.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { moduleGroups, type ConfigField } from "./module-fields.ts";
-import { ModelSelect } from "@/features/models/model-select.tsx";
 import { FieldControl } from "./field-control.tsx";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
 import { SettingsDisclosure, SettingsSection, SettingsRow, SettingsSourceButton } from "@/forms/settings-controls.tsx";
@@ -74,17 +73,6 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 			renderDetails={(prefix) => fields(Object.keys(metadata)
 				.filter((path) => path.startsWith(`${prefix}.`) && path !== `${prefix}.enabled`)
 				.map((path) => ({ path })))} />;
-		if (field.type === "sessionModel") {
-			const provider = valueAt("default_provider");
-			const model = valueAt(field.path);
-			const value = provider && model ? `${provider}/${model}` : null;
-			const reset = () => changeFields({ default_provider: undefined, default_model: undefined });
-			return <SettingsRow key={field.path} label={label} layout="fluid" disabled={blocked}
-				reset={{ value: [provider, model], defaultValue: [defaults.default_provider, defaults.default_model], apply: reset }}>
-				<ModelSelect label={label} models={models} value={value} emptyLabel="自动选择" disabled={blocked}
-					change={(next) => changeFields({ default_provider: next?.provider, default_model: next?.id })} />
-			</SettingsRow>;
-		}
 		const configuredDefault = at(defaults, field.path);
 		const defaultValue = configuredDefault === undefined ? schema.default : configuredDefault;
 		const configuredValue = valueAt(field.path);

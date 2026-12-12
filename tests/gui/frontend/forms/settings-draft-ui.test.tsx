@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import approvalDefaults from "../../../harness/tools/approval/policy-fixture.json" with { type: "json" };
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
 import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
+import modelSchema from "../../../../agent/schemas/model.schema.json" with { type: "json" };
 import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
 import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
 import noticesSchema from "../../../../agent/schemas/notices.schema.json" with { type: "json" };
@@ -120,6 +121,20 @@ it("用量提示可独立开启，保存时保留自定义费用阈值", async (
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存用量提示");
 	expect(parse(action.content)).toEqual({ cache_misses: true, cache_warming: true, compaction_costs: true, thresholds: { cache_miss_cost_usd: 0.025 } });
+});
+
+it("模型偏好表单不展示新会话选项，关闭重试时保留聊天界面保存的模型配置", async () => {
+	const defaults = readFileSync(new URL("../../../../agent/defaults/model.jsonc", import.meta.url), "utf8");
+	const preferences = { default_provider: "local", default_model: "mini", default_thinking_level: "high", enabled_models: ["local/mini"] };
+	const query = vi.fn().mockResolvedValue({ path: "model.jsonc", content: JSON.stringify(preferences), defaults, schema: modelSchema });
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View><ModuleSettings id="model" title="模型偏好" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	expect(document.body.textContent).not.toMatch(/新建会话|默认模型|默认思考等级|常用模型/);
+	await click(button("自动重试"));
+	await click(named("保存"));
+	const action = send.mock.calls[0]?.[0];
+	if (action?.action !== "saveModuleConfig") throw new Error("未保存模型配置");
+	expect(parse(action.content)).toEqual({ ...preferences, retry: { enabled: false } });
 });
 
 it("子代理的默认思考等级可独立重置，不改动默认模型", async () => {

@@ -2,7 +2,7 @@ import type { ModuleConfigId } from "../../../shared/config/modules.ts";
 
 export interface ConfigField {
 	path: string;
-	type?: "model" | "sessionModel" | "thinking" | "profile" | "searchProviders" | "radio";
+	type?: "model" | "thinking" | "profile" | "searchProviders" | "radio";
 	enabledBy?: string;
 	optionLabels?: Record<string, string>;
 	unit?: string;
@@ -32,7 +32,6 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 			] } },
 	],
 	model: [
-		{ title: "新建会话", fields: [field("default_model", "sessionModel"), field("default_thinking_level"), field("enabled_models")] },
 		{ title: "模型请求", fields: [
 			field("http_idle_timeout_seconds"), field("retry.enabled"),
 			{ path: "retry.max_retries", enabledBy: "retry.enabled" }, { path: "retry.base_delay_seconds", enabledBy: "retry.enabled" },
