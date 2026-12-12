@@ -17,6 +17,11 @@ const field = (path: string, type?: ConfigField["type"]): ConfigField =>
 export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 	notices: [
 		{ title: "会话提示", fields: [field("resources"), field("models"), field("mcp"), field("telemetry")] },
+		{ title: "用量提示", fields: [field("cache_misses"), field("cache_warming"), field("compaction_costs")],
+			disclosure: { title: "提示阈值", fields: [
+				field("thresholds.cache_miss_noise_tokens"), field("thresholds.cache_miss_tokens"),
+				field("thresholds.cache_miss_cost_usd"), field("thresholds.cache_idle_seconds"), field("thresholds.display_cost_usd"),
+			] } },
 		{ title: "会话提醒", fields: [field("approval.enabled"), { path: "approval.silent", enabledBy: "approval.enabled" },
 			field("completed.enabled"), { path: "completed.silent", enabledBy: "completed.enabled" }] },
 	],

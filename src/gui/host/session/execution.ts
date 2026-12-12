@@ -1,6 +1,7 @@
 import { formatRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import { InteractiveSession, type InteractiveOptions } from "../../../harness/runtime/interactive/session.ts";
+import { observeUsageNotices } from "../../../harness/runtime/interactive/usage-notices.ts";
 import { InvalidCommandArgument, type Navigation } from "../../../harness/runtime/interactive/commands.ts";
 import { sessionStats } from "../../../harness/observability/stats/collector.ts";
 import { createLiveTelemetryReport } from "../../../harness/observability/telemetry/report/live.ts";
@@ -67,6 +68,7 @@ export class GuiExecution {
 			this.dialogs.notify(`${remote.label} 已断开。重试命令或写入前，请先检查远端结果。`, "error");
 			this.schedule();
 		});
+		observeUsageNotices(session, message => this.emit({ type: "feedback", message, tone: "info" }));
 		session.subscribe(event => {
 			if (event.type === "bash_execution_start") {
 				this.bashCommand = event.command;

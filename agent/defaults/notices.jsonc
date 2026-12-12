@@ -4,6 +4,16 @@
 	"mcp": true,
 	"models": true,
 	"telemetry": true,
+	"cache_misses": false,
+	"cache_warming": false,
+	"compaction_costs": false,
+	"thresholds": {
+		"cache_miss_noise_tokens": 1024,
+		"cache_miss_tokens": 20000,
+		"cache_miss_cost_usd": 0.1,
+		"cache_idle_seconds": 300,
+		"display_cost_usd": 0.01
+	},
 	"approval": {
 		"enabled": true,
 		"silent": false

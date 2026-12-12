@@ -51,6 +51,16 @@ export interface Notices {
 	mcp: boolean;
 	models: boolean;
 	telemetry: boolean;
+	cache_misses: boolean;
+	cache_warming: boolean;
+	compaction_costs: boolean;
+	thresholds: {
+		cache_miss_noise_tokens: number;
+		cache_miss_tokens: number;
+		cache_miss_cost_usd: number;
+		cache_idle_seconds: number;
+		display_cost_usd: number;
+	};
 	approval: Reminder;
 	completed: Reminder;
 }

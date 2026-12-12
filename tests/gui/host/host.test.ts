@@ -521,9 +521,61 @@ describe("GUI 会话宿主", () => {
 		expect(events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([]);
 	});
 
+	it("缓存未命中按重载后的阈值发送 Toast，分支摘要单独计费并重置缓存基线", async () => {
+		const feedback = () => events.filter(event => event.type === "feedback").map(event => event.message);
+		const usage = { prompt_tokens: 800, completion_tokens: 10, total_tokens: 810 };
+		const cached = { ...usage, prompt_tokens_details: { cached_tokens: 600 } };
+		firstTool = { text: "已缓存", usage: cached };
+		await dispatchCurrent(host, prompt("第一轮"));
+		const leaf = readSnapshot(host).leafId;
+		if (!leaf) throw new Error("缺少分支起点");
+		firstTool = { text: "重新计费", usage };
+		await dispatchCurrent(host, prompt("默认关闭"));
+		expect(feedback()).toEqual([]);
+		const content = JSON.stringify({ cache_misses: true, compaction_costs: true,
+			thresholds: { cache_miss_noise_tokens: 100, cache_miss_tokens: 800 } });
+		await host.dispatch({ action: "saveModuleConfig", id: "notices", original: "", content }, null);
+		await dispatchCurrent(host, { action: "reload" });
+		await dispatchCurrent(host, prompt("再次未命中"));
+		expect(feedback()).toEqual(["缓存未命中，800 token 重新计费"]);
+		titleReply = () => ({ text: "分支摘要", usage });
+		await dispatchCurrent(host, { action: "navigate", entryId: leaf, summarize: true });
+		await dispatchCurrent(host, prompt("新分支首轮"));
+		expect(feedback()).toEqual(["缓存未命中，800 token 重新计费", "分支摘要计费 810 token"]);
+	});
+
+	it("恢复保温基线后可仅按费用提示，压缩汇总两次请求并重置基线", async () => {
+		const agent = path.join(temp.path, ".pi", "agent");
+		await writeConfigs(agent, { notices: { cache_misses: true, cache_warming: true, compaction_costs: true,
+			thresholds: { cache_miss_cost_usd: 0.005, display_cost_usd: 0.001 } } });
+		await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: {
+			"gui-fixture": { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
+				models: [{ id: "test", cost: { input: 5, cacheWrite: 5, cacheRead: 2, output: 5 } }] },
+		} }));
+		const manager = SessionManager.create(cwd);
+		manager.appendMessage({ role: "user", content: "第一轮", timestamp: Date.now() });
+		const reply = assistant([{ type: "text", text: "已处理" }], "stop");
+		manager.appendMessage({ ...reply, provider: "gui-fixture" });
+		manager.appendUsage("cache_warm", "gui-fixture", "test", { ...reply.usage, input: 2000, totalTokens: 2001 });
+		const file = manager.getSessionFile();
+		if (!file) throw new Error("缺少会话文件");
+		await host.dispatch({ action: "openSession", path: file }, null);
+		const feedback = () => events.filter(event => event.type === "feedback").map(event => event.message);
+		expect(feedback()).toEqual([]);
+		await dispatchCurrent(host, { action: "settings", ...readSnapshot(host).settings, keepRecentTokens: 1 });
+		firstTool = { text: "继续", usage: { prompt_tokens: 3000, completion_tokens: 1, total_tokens: 3001 } };
+		await dispatchCurrent(host, prompt("第二轮"));
+		expect(feedback()).toEqual(["缓存未命中，2,000 token 重新计费，预计多付 $0.006"]);
+		titleReply = vi.fn(() => ({ text: "压缩摘要", usage: { prompt_tokens: 390, completion_tokens: 10, total_tokens: 400 } }));
+		await dispatchCurrent(host, { action: "compact", instructions: "" });
+		expect(titleReply).toHaveBeenCalledTimes(2);
+		await dispatchCurrent(host, prompt("压缩后继续"));
+		expect(feedback().slice(1)).toEqual(["上下文压缩计费 800 token，约 $0.004"]);
+	});
+
 	it.each([false, true])("后台保温保留适配器预算，普通聊天不发送上限，显式删除上限=%s", async drop => {
 		const file = path.join(temp.path, ".pi", "agent", "models.json");
-		await writeConfigs(path.dirname(file), { session: { cache_warming: "idle", compaction: { enabled: false } } });
+		await writeConfigs(path.dirname(file), { session: { cache_warming: "idle", compaction: { enabled: false } }, notices: { cache_warming: true } });
 		await writeFile(file, JSON.stringify({ providers: { "gui-fixture": { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
 			modelOverrides: drop ? { test: { dropParams: ["max_completion_tokens"] } } : {},
 			models: [{ id: "test", promptCache: { short: 11, long: 11 }, cost: { input: 5, cacheWrite: 5, cacheRead: 0.1, output: 5 } }] } } }));
@@ -545,6 +597,7 @@ describe("GUI 会话宿主", () => {
 			expect(chatRequests[1]).toEqual({ ...chatRequests[0], max_completion_tokens: expect.any(Number) });
 			await expect.poll(stats).toMatchObject({ warming: { state: "scheduled" }, usage: { cacheWarming: { requests: 1 } } });
 		}
+		expect(events.filter(event => event.type === "feedback").map(event => event.message)).toEqual(drop ? [] : ["缓存保温费用 $5.000005"]);
 	});
 
 	it("/system 首次发送前预览、审批等待中和空闲回放均不触发请求", async () => {

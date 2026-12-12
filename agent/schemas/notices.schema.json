@@ -22,6 +22,49 @@
 			"type": "boolean",
 			"title": "遥测提示"
 		},
+		"cache_misses": {
+			"type": "boolean",
+			"title": "缓存未命中提示"
+		},
+		"cache_warming": {
+			"type": "boolean",
+			"title": "缓存保温费用提示"
+		},
+		"compaction_costs": {
+			"type": "boolean",
+			"title": "压缩与分支摘要费用提示"
+		},
+		"thresholds": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"cache_miss_noise_tokens": {
+					"type": "integer",
+					"minimum": 0,
+					"title": "忽略不超过此值的未命中 token 数"
+				},
+				"cache_miss_tokens": {
+					"type": "integer",
+					"minimum": 0,
+					"title": "未命中提示阈值（token）"
+				},
+				"cache_miss_cost_usd": {
+					"type": "number",
+					"minimum": 0,
+					"title": "额外费用提示阈值（美元）"
+				},
+				"cache_idle_seconds": {
+					"type": "number",
+					"minimum": 0,
+					"title": "标注空闲时长的阈值"
+				},
+				"display_cost_usd": {
+					"type": "number",
+					"minimum": 0,
+					"title": "未命中与摘要提示的最低显示金额（美元）"
+				}
+			}
+		},
 		"approval": {
 			"type": "object",
 			"additionalProperties": false,

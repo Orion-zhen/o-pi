@@ -188,7 +188,8 @@ export class SessionRecovery {
 		signal.throwIfAborted();
 		const result = await compact(preparation, this.summaryRequest(task, model, customInstructions));
 		signal.throwIfAborted();
-		this.session.sessionManager.appendCompaction(result);
+		const entry = this.session.sessionManager.appendCompaction(result);
+		this.session.emit({ type: "entry_appended", entry });
 		const { messages } = this.refreshFinalizedContext();
 		const estimatedTokensAfter = messages.reduce((sum, message) => sum + estimateTokens(message), 0);
 		return { ...result, estimatedTokensAfter };
@@ -421,7 +422,8 @@ export class SessionRecovery {
 					reserveTokens: settingsManager.getBranchSummaryReserveTokens(),
 				});
 				task.controller.signal.throwIfAborted();
-				sessionManager.branchWithSummary(newLeafId, result);
+				const entry = sessionManager.branchWithSummary(newLeafId, result);
+				this.session.emit({ type: "entry_appended", entry });
 			} catch (error) {
 				if (task.controller.signal.aborted) return;
 				throw error;

@@ -4,6 +4,7 @@ import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.j
 import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
 import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
 import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
+import noticesSchema from "../../../../agent/schemas/notices.schema.json" with { type: "json" };
 import { parse } from "jsonc-parser";
 import { act, useState, type ComponentProps, type ReactNode } from "react";
 import type { SourceEditor } from "../../../../src/gui/frontend/forms/source-editor.tsx";
@@ -97,6 +98,26 @@ it("正文消息上限默认五条，自动命名关闭时仍可配置并保存"
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存模块配置");
 	expect(parse(action.content)).toEqual({ max_messages: 3 });
+});
+
+it("用量提示可独立开启，保存时保留自定义费用阈值", async () => {
+	const defaults = readFileSync(new URL("../../../../agent/defaults/notices.jsonc", import.meta.url), "utf8");
+	const content = '{"thresholds":{"cache_miss_cost_usd":0.025}}';
+	const query = vi.fn().mockResolvedValue({ path: "notices.jsonc", content, defaults, schema: noticesSchema });
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View><ModuleSettings id="notices" title="提示与提醒" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	for (const label of ["缓存未命中提示", "缓存保温费用提示", "压缩与分支摘要费用提示"]) {
+		expect(button(label)?.getAttribute("aria-checked")).toBe("false");
+		await click(button(label));
+	}
+	await click(named("提示阈值"));
+	const cost = document.querySelector<HTMLInputElement>('input[aria-label="额外费用提示阈值（美元）"]');
+	expect(cost?.value).toBe("0.025");
+	expect(cost?.getAttribute("step")).toBe("any");
+	await click(named("保存"));
+	const action = send.mock.calls[0]?.[0];
+	if (action?.action !== "saveModuleConfig") throw new Error("未保存用量提示");
+	expect(parse(action.content)).toEqual({ cache_misses: true, cache_warming: true, compaction_costs: true, thresholds: { cache_miss_cost_usd: 0.025 } });
 });
 
 it("子代理的默认思考等级可独立重置，不改动默认模型", async () => {

@@ -16,6 +16,8 @@
 
 “对话与输入 → 会话维护”的缓存保温可选 `off`、`streaming` 或 `idle`，保存到全局 `~/.pi/agent/configs/session.jsonc` 的 `cache_warming`，不写入 GUI 配置。
 
+“对话与输入 → [用量提示](../runtime/notifications.md#用量提示)”可分别开启缓存未命中、缓存保温和摘要费用 Toast，展开“提示阈值”可调整触发条件和金额显示门槛。
+
 ## 基本字段
 
 | 字段 | 默认值 | 含义 |
