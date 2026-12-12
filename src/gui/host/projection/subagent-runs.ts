@@ -28,7 +28,7 @@ class LiveTranscript {
 				if (message.role === "toolResult") {
 					if (message.nestedCalls) {
 						message.nestedCalls = { ...message.nestedCalls, calls: message.nestedCalls.calls.map(call => {
-							const output = this.tools.outputFor(call.id);
+							const output = this.tools.retainNestedOutput(call.id);
 							return output ? { ...call, output } : call;
 						}) };
 					}
@@ -66,6 +66,7 @@ class LiveTranscript {
 			}
 		}
 	}
+	close() { this.tools.settle(); }
 	page(offset: number): Page {
 		return { messages: this.messages.slice(offset), streamingMessage: structuredClone(this.partial), liveTools: this.tools.project(), live: true };
 	}
@@ -78,7 +79,7 @@ export class GuiSubagentRuns {
 	observe: ObserveSubagent = id => {
 		const run = new LiveTranscript(this.payloads.child());
 		this.live.set(id, run);
-		return { event: e => run.accept(e), close: () => { this.live.delete(id); } };
+		return { event: e => run.accept(e), close: () => { run.close(); this.live.delete(id); } };
 	};
 	read(id: string, offset: number): Page {
 		const run = this.live.get(id);

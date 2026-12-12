@@ -1,4 +1,5 @@
 import "../../harness/tools/approval/fixture.ts";
+import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../src/harness/workspace/config/loader.ts";
 import type { ToolPreferences } from "../../../src/harness/session/settings/types.ts";
 import { writeConfigs } from "../../helpers/configs.ts";
@@ -6,7 +7,7 @@ import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { ProjectTrustStore } from "../../../src/harness/workspace/trust/store.ts";
 import { createCanvas } from "@napi-rs/canvas";
-import { readDialogs, readSnapshot } from "./read-snapshot.ts";
+import { readDialogs, readSnapshot, replayEvents } from "./read-snapshot.ts";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -372,7 +373,7 @@ describe("GUI 会话宿主", () => {
 			["/lsp", ["status", "reload", "diagnostics"]],
 			["/lsp re", ["reload"]],
 			["/export j", ["jsonl"]],
-			["/thinking", before.thinkingLevels],
+			["/thinking", before.model?.thinking.levels ?? [...MODEL_THINKING_LEVELS]],
 			["/unknown ", []],
 		];
 		for (const [text, expected] of cases) {
@@ -435,13 +436,9 @@ describe("GUI 会话宿主", () => {
 		await expect.poll(() => events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([
 			expect.objectContaining({ path: file, title: "自定义目录历史" }),
 		]);
-		const replay: GuiHostEvent[] = [];
-		const unsubscribe = host.subscribe((event) => replay.push(event));
-		host.replay((event) => replay.push(event));
-		expect(replay.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([
+		expect(replayEvents(host).find(event => event.type === "sessions")?.value).toEqual([
 			expect.objectContaining({ path: file }),
 		]);
-		unsubscribe();
 	});
 
 	it("索引保留完整工作目录，按活动时间排序且只传输列表元数据", async () => {
@@ -497,7 +494,7 @@ describe("GUI 会话宿主", () => {
 	it("缓存未命中按重载后的阈值发送 Toast，分支摘要单独计费并重置缓存基线", async () => {
 		const feedback = () => events.filter(event => event.type === "feedback").map(event => event.message);
 		const original = '{"cache_misses":false}';
-		await host.dispatch({ action: "saveModuleConfig", id: "notices", original: "", content: original }, null);
+		await host.dispatch({ action: "saveModuleConfig", id: "notices", original: null, content: original }, null);
 		await dispatchCurrent(host, { action: "reload" });
 		const usage = { prompt_tokens: 800, completion_tokens: 10, total_tokens: 810 };
 		const cached = { ...usage, prompt_tokens_details: { cached_tokens: 600 } };
@@ -799,13 +796,7 @@ describe("GUI 会话宿主", () => {
 		await dispatchCurrent(host, { action: "new" });
 		expect(readDialogs(host)).toEqual([]);
 		await host.dispatch({ action: "openSession", id: waitingSession }, null);
-		const replay: GuiHostEvent[] = [];
-		const unsubscribe = host.subscribe((event) => replay.push(event));
-		host.replay((event) => replay.push(event));
-		expect(replay.some((event) => event.type === "dialogs" && event.value.some((item) => item.id === dialog.id))).toBe(
-			true,
-		);
-		unsubscribe();
+		expect(readDialogs(host)[0]?.id).toBe(dialog.id);
 		await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: "Deny with instruction" });
 		const [instruction] = readDialogs(host);
 		if (instruction?.kind !== "toolApproval" || instruction.stage.kind !== "instruction") throw new Error("缺少说明阶段");

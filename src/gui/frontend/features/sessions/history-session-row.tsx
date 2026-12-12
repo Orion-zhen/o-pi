@@ -29,7 +29,7 @@ export const HistorySessionRow = memo(function HistorySessionRow({ item, entry, 
 	item: SessionListItem; openDisabled: boolean; actionsDisabled: boolean; error: string; run: (action: SessionRowAction) => void;
 	open: (item: SessionListItem) => void; animated: boolean;
 	entry: Pick<ComponentProps<"button">, "tabIndex" | "onFocus" | "onKeyDown">;
-	lists: StartupLists | null; match?: SessionSearchHit | undefined;
+	lists: StartupLists | null; match: SessionSearchHit | undefined;
 }) {
 	const { path, title, modified, selected, activity } = item;
 	const busy = activity !== undefined && activity.state !== "idle";

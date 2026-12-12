@@ -20,13 +20,14 @@ it("折叠父目录后刷新跳过隐藏的展开目录，重新展开时恢复�
 	let view: WorkbenchView;
 	function View() { view = useWorkbench("/workspace", true, false, query as Query<WorkspaceQuery>); return null; }
 	await render(createElement(View));
-	for (const path of ["src", "src/deep", "src/deep/leaf"]) await act(async () => view.toggleDirectory(path));
-	await act(async () => view.toggleDirectory("src"));
+	const toggle = (path: string) => act(async () => view.toggleDirectory(directory(path)));
+	for (const path of ["src", "src/deep", "src/deep/leaf"]) await toggle(path);
+	await toggle("src");
 	query.mockClear();
 	await act(async () => view.refresh());
 	const paths = () => query.mock.calls.flatMap(([request]) => request.query === "workspaceFiles" ? [request.path] : []);
 	expect(paths()).toEqual([""]);
 	query.mockClear();
-	await act(async () => view.toggleDirectory("src"));
+	await toggle("src");
 	expect(paths()).toEqual(["src", "src/deep", "src/deep/leaf"]);
 });

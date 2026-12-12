@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useSyncExterna
 import type { Query, WorkspaceQuery } from "../../../shared/protocol/queries.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { WorkspaceState, type WorkspacePane } from "./workspace-state.ts";
+import type { TreeEntry } from "./workspace-tree-rows.ts";
 
 function visibleExpanded(expanded: Set<string>) {
 	const visible = new Map<string, boolean>();
@@ -52,7 +53,7 @@ export function useWorkbench(cwd: string, enabled: boolean, running: boolean, qu
 		wasRunning.current = running;
 	}, [running]);
 	const closePreview = useCallback(() => scope.selectPreview(undefined), [scope]);
-	const toggleDirectory = useCallback((path: string, virtual = false) => {
+	const toggleDirectory = useCallback(({ path, virtual }: TreeEntry) => {
 		const { expanded, directories } = scope.read();
 		const next = new Set(expanded);
 		if (next.has(path)) next.delete(path); else next.add(path);

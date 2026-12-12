@@ -20,7 +20,6 @@ export function sessionStatus({ session, services }: WorkspaceRuntime) {
 			thinking: defaults.default_thinking_level,
 		},
 		thinking: session.thinkingLevel,
-		thinkingLevels: session.getAvailableThinkingLevels(),
 		context: session.recovery.getContextUsage() ?? null,
 		queue: session.input.queue,
 		settings: {

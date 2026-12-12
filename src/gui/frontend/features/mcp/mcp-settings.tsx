@@ -17,7 +17,7 @@ import { IconButton } from "@/ui/icon-button.tsx";
 import { SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { copyMcpServer, createMcpServer, mcpDraftIssues, mcpServerSummary, remoteMcpTransport, nextMcpName, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
-import { discardMcpEditor, mcpDraftChanged, mcpEditorView, mcpForm, readMcpSource, savedMcpSource } from "./mcp-editor.ts";
+import { discardMcpEditor, mcpEditorContent, mcpForm, readMcpSource, savedMcpSource } from "./mcp-editor.ts";
 import { McpServerForm } from "./mcp-server-form.tsx";
 import { McpImport } from "./mcp-import.tsx";
 import "./mcp-settings.css";
@@ -35,9 +35,8 @@ function McpEditor({ initial, send, disabled }: { initial: McpConfigDocument; se
 	const [expanded, setExpanded] = useState<number>();
 	const [importing, setImporting] = useState(false);
 	const sourceView = state.mode === "source";
-	const view = useMemo(() => mcpEditorView(state), [state]);
-	const { content, value } = view;
-	const dirty = content !== saved.content && (state.sourceEdited || mcpDraftChanged(saved.parsed.state === "parsed" ? saved.parsed.value : undefined, value));
+	const content = useMemo(() => mcpEditorContent(state, saved), [state, saved]);
+	const dirty = content !== saved.content;
 	const blocked = disabled || saving;
 	const sourceErrors = state.mode === "source" ? (state.parsed.state === "parsed" ? validateMcpConfig(state.parsed.value) : [state.parsed.message]) : [];
 	const servers = state.mode === "form" ? mcpDraftIssues(state.draft.servers) : [];
@@ -49,11 +48,11 @@ function McpEditor({ initial, send, disabled }: { initial: McpConfigDocument; se
 	};
 	useSettingsDraft("mcp", {
 		title: "MCP 服务", blocked: disabled,
-		plan: !dirty ? { state: "clean" } : view.state !== "parsed" || invalid ? { state: "invalid" } : { state: "ready", save: async () => {
-			await send({ action: "saveMcpConfig", original, content: view.content });
-			setOriginal(view.content);
+		plan: !dirty ? { state: "clean" } : content === undefined || invalid ? { state: "invalid" } : { state: "ready", save: async () => {
+			await send({ action: "saveMcpConfig", original, content });
+			setOriginal(content);
 			setState(state.mode === "form"
-				? { ...state, source: view.content, baselineDraft: state.draft, sourceEdited: false }
+				? { ...state, source: content, baselineDraft: state.draft, sourceEdited: false }
 				: { ...state, sourceEdited: false });
 		} },
 		discard,
@@ -107,7 +106,7 @@ function McpEditor({ initial, send, disabled }: { initial: McpConfigDocument; se
 			<Feedback message={content === undefined ? "请修正重复的服务名或键，再切换 JSON" : ""} tone="error" />
 		</>;
 	}
-	return <SettingsSection title="MCP 服务" source={sourceView} actions={<SettingsSourceButton file={initial.path} source={sourceView} disabled={blocked || sourceView && value === undefined} onClick={content === undefined ? undefined : () => {
+	return <SettingsSection title="MCP 服务" source={sourceView} actions={<SettingsSourceButton file={initial.path} source={sourceView} disabled={blocked || state.mode === "source" && state.parsed.state === "invalid"} onClick={content === undefined ? undefined : () => {
 		const source = !dirty ? saved : state.mode === "source" ? state : readMcpSource(content, state.sourceEdited);
 		setState(sourceView ? mcpForm(source) : source);
 		setImporting(false); setExpanded(undefined);

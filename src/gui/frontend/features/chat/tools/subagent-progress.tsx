@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import { Bot, ChevronRight } from "lucide-react";
 import { createContext, useContext, useId, type MouseEvent } from "react";
 import { AnimatePresence } from "motion/react";
@@ -5,7 +6,7 @@ import { Crossfade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { reveal } from "@/ui/motion/transitions.ts";
 import { ActivityIcon, toolStates } from "./tool-display.tsx";
 import type { GuiSubagentDetails } from "../../../../shared/messages/tool-details.ts";
-import { clean, record } from "@/ui/content/format.ts";
+import { clean } from "@/ui/content/format.ts";
 import type { ToolState } from "../../../../shared/messages/types.ts";
 
 export const OpenSubagent = createContext<((runId: string, agent: string, trigger: HTMLButtonElement) => void) | null>(null);
@@ -20,7 +21,7 @@ export function SubagentModel({ model, thinkingLevel, id }: { model: string | un
 type Draft = { args: unknown; state: ToolState };
 
 function draftCard({ args, state }: Draft): Omit<GuiSubagentDetails, "status"> & { status: ToolState } {
-	const input = record(args) ? args : {};
+	const input = isRecord(args) ? args : {};
 	const name = typeof input.profile === "string" ? clean(input.profile) : "";
 	return { agent: name || "子代理", task: typeof input.task === "string" ? input.task : "", status: state, warnings: [] };
 }
@@ -34,7 +35,7 @@ export function SubagentProgress(props: { details: GuiSubagentDetails } | Draft)
 	const label = status === "pending" ? "排队中" : status === "preparing" ? "准备中" : toolStates[status];
 	const runId = details.runId;
 	const onClick = runId && open ? (e: MouseEvent<HTMLButtonElement>) => open(runId, agent, e.currentTarget) : undefined;
-	return <div className="subagent-progress"><button type="button" className="subagent-task" data-state={status} disabled={!onClick} onClick={onClick}
+	return <div className="subagent-progress"><button type="button" className="subagent-task" disabled={!onClick} onClick={onClick}
 		aria-label={onClick ? `打开 ${agent} 子会话` : agent} aria-describedby={`${details.model ? `${id}-model ` : ""}${id}-state ${id}`}>
 		<span className="subagent-task-heading"><span className="subagent-identity">
 			<span className="subagent-name"><span className="subagent-avatar"><Bot aria-hidden="true" /></span><strong>{agent}</strong></span>

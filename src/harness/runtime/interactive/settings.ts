@@ -28,11 +28,11 @@ export function applySettings(session: WorkspaceSession, action: Settings) {
 
 const definition = CONFIG_DEFINITIONS.session;
 
-export async function readSettingsFile(): Promise<string> {
-	return await readConfigText(userAgentConfigPath(definition)) ?? "";
+export function readSettingsFile() {
+	return readConfigText(userAgentConfigPath(definition));
 }
 
-export async function saveSettingsFile(original: string, content: string): Promise<void> {
+export async function saveSettingsFile(original: string | null, content: string): Promise<void> {
 	const file = userAgentConfigPath(definition);
 	parseConfigOverlay(definition, "user", file, content);
 	await replaceConfigFile(file, original, content);

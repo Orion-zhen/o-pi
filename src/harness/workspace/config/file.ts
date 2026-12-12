@@ -27,8 +27,8 @@ export async function readConfigText(file: string): Promise<string | null> {
 
 export async function replaceConfigFile(
 	target: string, expected: string | null, content: string,
-	{ readCurrent = file => readFileSync(file, "utf8"), mode, signal, missing = "" }: {
-		readCurrent?: (file: string) => string; mode?: number; signal?: AbortSignal; missing?: "" | null;
+	{ readCurrent = file => readFileSync(file, "utf8"), mode, signal }: {
+		readCurrent?: (file: string) => string; mode?: number; signal?: AbortSignal;
 	} = {},
 ): Promise<void> {
 	signal?.throwIfAborted();
@@ -39,8 +39,8 @@ export async function replaceConfigFile(
 	try {
 		current = readCurrent(target);
 	} catch (error) {
-		if (isNotFound(error)) current = missing;
-		else throw error;
+		if (!isNotFound(error)) throw error;
+		current = null;
 	}
 	if (current !== expected) throw new Error("设置文件已被修改，请重新打开后编辑。");
 	writeConfigFileSync(target, content, mode);

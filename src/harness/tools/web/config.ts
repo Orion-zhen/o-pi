@@ -7,7 +7,8 @@ import {
 	mergeConfigLayers,
 } from "../../workspace/config/loader.ts";
 import { ConfigCache } from "../../workspace/config/cache.ts";
-import type { WebToolsConfig } from "./config-types.ts";
+import { validSearchProviderGroups, type WebToolsConfig } from "./config-types.ts";
+import { WEB_SEARCH_PROVIDER_IDS } from "./core/types.ts";
 import { guardPublicHttpUrlLiteral } from "./network/url-guard.ts";
 import { normalizeDomains } from "./search-providers/query.ts";
 
@@ -32,17 +33,10 @@ function materializeConfig(raw: WebToolsConfig): WebToolsConfig {
 	}
 	validateProxyConfig(config.network.proxy);
 	validateFakeIpRanges(config.network.fake_ip_ranges);
-	const providers = [...websearch.primary_providers, ...websearch.auxiliary_providers];
-	const providerCount = Object.values(websearch).filter((value) => typeof value === "object" && value !== null && "enabled" in value).length;
-	if (providers.length !== providerCount || new Set(providers).size !== providers.length) {
+	if (!validSearchProviderGroups(websearch.primary_providers, websearch.auxiliary_providers)) {
 		throw new ConfigError("websearch provider groups must contain every provider exactly once.");
 	}
-	validateProviderUrl("brave_api", config.websearch.brave_api.endpoint);
-	validateProviderUrl("exa_api", config.websearch.exa_api.endpoint);
-	validateProviderUrl("exa_mcp", config.websearch.exa_mcp.endpoint);
-	validateProviderUrl("tavily", config.websearch.tavily.endpoint);
-	validateProviderUrl("tinyfish", config.websearch.tinyfish.endpoint);
-	validateProviderUrl("anysearch", config.websearch.anysearch.endpoint);
+	for (const provider of WEB_SEARCH_PROVIDER_IDS) validateProviderUrl(provider, websearch[provider].endpoint);
 	return config;
 }
 

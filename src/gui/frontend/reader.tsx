@@ -2,10 +2,11 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Download, GitBranch, X } from "lucide-react";
 import type { SessionExport } from "../shared/session-export.ts";
-import type { GuiQuery, GuiQueryResults } from "../shared/protocol/queries.ts";
+import type { GuiQueryResults } from "../shared/protocol/queries.ts";
 import { GuiHistory } from "../shared/projection/history.ts";
 import { GuiPayloads } from "../shared/projection/payloads.ts";
-import { GuiQueryContext } from "@/connection/query-context.ts";
+import { PayloadQueryContext, type PayloadQuery } from "@/connection/query-context.ts";
+import { idleTranscript } from "@/features/chat/transcript/transcript-items.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import { TranscriptViewport } from "@/features/chat/transcript/transcript-viewport.tsx";
 import { locateBranch } from "@/features/chat/transcript/transcript-location.ts";
@@ -54,13 +55,9 @@ function JsonDetails({ value }: { value: unknown }) {
 	return <pre className="system-prompt">{JSON.stringify(value, null, 2)}</pre>;
 }
 
-function query<Q extends GuiQuery>(request: Q): Promise<GuiQueryResults[Q["query"]]>;
-async function query(request: GuiQuery) {
-	switch (request.query) {
-		case "image": return payloads.image(request.id);
-		case "toolOutput": return payloads.toolOutput(request.id);
-		default: throw new Error("离线会话无法访问工作区。");
-	}
+function query<Q extends PayloadQuery>(request: Q): Promise<GuiQueryResults[Q["query"]]>;
+async function query(request: PayloadQuery) {
+	return request.query === "image" ? payloads.image(request.id) : payloads.toolOutput(request.id);
 }
 
 function Reader() {
@@ -97,10 +94,10 @@ function Reader() {
 				</header>
 				<div className="conversation-canvas"><div className="transcript-shell">
 					<TranscriptViewport transcript={transcript} sessionId={leafId}>
-						<GuiQueryContext value={query}><DisclosureMemoryContext value={memory}>
-							<Transcript source={{ messages: branch.messages, models: [], streamingMessage: null, liveTools: [], streaming: false, retrying: false, compacting: false }}
-								entryIds={branch.entryIds} groups={[]} tail={branch.messages.length} clear={() => {}} prunedToolCallIds={branch.prunedToolCallIds} />
-						</DisclosureMemoryContext></GuiQueryContext>
+						<PayloadQueryContext value={query}><DisclosureMemoryContext value={memory}>
+							<Transcript source={{ ...idleTranscript, messages: branch.messages }}
+								entryIds={branch.entryIds} prunedToolCallIds={branch.prunedToolCallIds} />
+						</DisclosureMemoryContext></PayloadQueryContext>
 					</TranscriptViewport>
 				</div></div>
 			</main></div>

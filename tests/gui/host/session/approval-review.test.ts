@@ -5,7 +5,7 @@ import type { SingleTargetRequest } from "../../../../src/harness/tools/approval
 
 const request: SingleTargetRequest = { cwd: "/workspace", tool: "write", unit: { action: "write_file", remember: true, target: { kind: "path", value: "/workspace/file" } }, detail: { path: "/workspace/file", content: "content" } };
 function open(timeout?: number, delay = 1000) {
-	const dialogs = new GuiDialogs(() => {}, () => 0, { get: () => "", set() {} });
+	const dialogs = new GuiDialogs(() => {}, () => 0);
 	const result = Promise.withResolvers<ReviewOpinion>();
 	const run = vi.fn((_signal: AbortSignal) => result.promise);
 	const pending = dialogs.approve(request, { kind: "ask", reason: "write", items: [{ unit: request.unit, reason: "write" }] },

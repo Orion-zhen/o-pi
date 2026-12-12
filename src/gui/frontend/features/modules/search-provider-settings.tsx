@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, RotateCcw } from "lucide-react";
 import type { ModuleConfigChoice } from "./module-schema.ts";
+import { validSearchProviderGroups } from "../../../../harness/tools/web/config-types.ts";
+import { invalidSearchGroups } from "../../../shared/config/module-jsonc.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -34,9 +36,8 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 	const auxiliaryPath = `${providersPath}.auxiliary_providers`;
 	const primary = readOrder(valueAt(path), choices);
 	const auxiliary = readOrder(valueAt(auxiliaryPath), choices);
-	if (!primary || !auxiliary || !choices || new Set([...primary, ...auxiliary].map(({ value }) => value)).size !== choices.length
-		|| primary.length + auxiliary.length !== choices.length) {
-		return <Feedback message="搜索引擎分组无效，请恢复默认或编辑 JSONC" tone="error" />;
+	if (!primary || !auxiliary || !validSearchProviderGroups(primary.map(c => c.value), auxiliary.map(c => c.value))) {
+		return <Feedback message={invalidSearchGroups} tone="error" />;
 	}
 	const groups = [
 		{ path, label: "主搜索引擎", order: primary, otherPath: auxiliaryPath, other: auxiliary, target: "辅助" },
@@ -94,7 +95,7 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 }
 
 function readOrder(value: unknown, choices: readonly ModuleConfigChoice[] | undefined): ModuleConfigChoice[] | undefined {
-	if (!choices || !Array.isArray(value) || new Set(value).size !== value.length) return undefined;
+	if (!choices || !Array.isArray(value)) return undefined;
 	const order = value.map((id: unknown) => choices.find((choice) => choice.value === id));
 	return order.every((choice): choice is ModuleConfigChoice => choice !== undefined) ? order : undefined;
 }

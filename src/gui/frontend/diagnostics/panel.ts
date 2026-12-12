@@ -19,7 +19,6 @@ export function showDiagnostic(value: GuiDiagnostic): (status: string, detail?: 
 	const heading = document.createElement("h3");
 	heading.textContent = `${diagnosticKinds[value.kind]} / ${diagnosticScopes[value.scope]}`;
 	const message = document.createElement("p");
-	message.className = "diagnostic-message";
 	message.setAttribute("role", "alert");
 	message.textContent = errorSummary(value.message);
 	const detail = document.createElement("details");

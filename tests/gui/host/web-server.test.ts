@@ -123,11 +123,11 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 			const client = await connect(url);
 			expect((await fetch(url)).status).toBe(200);
 			const response = await fetch(`${url}/api/action`, {
-				method: "POST", headers: { ...headers(), Origin: url, "X-Opi-Client": client.id }, body: body({ action: "draft", text: "LAN" }),
+				method: "POST", headers: { ...headers(), Origin: url, "X-Opi-Client": client.id }, body: body({ action: "view", view: "system" }),
 			});
 			expect(response.status).toBe(204);
-			expect([...gui.clients].find((entry) => entry.id === client.id)?.readDraft(readSnapshot(local).sessionId)).toBe("LAN");
-			expect(local.readDraft(readSnapshot(local).sessionId)).toBe("");
+			await expect.poll(() => client.events.find(event => event.type === "panel")).toMatchObject({ panel: { kind: "system" } });
+			expect(peer.events.some(event => event.type === "panel")).toBe(false);
 		} finally { await lan.close(); }
 	});
 	it("WebSocket 拒绝跨站连接", async () => {
@@ -136,15 +136,17 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		expect(error.message).toContain("403");
 	});
 	it("同源操作绑定连接与目标会话，拒绝跨站请求和静态目录穿越", async () => {
-		const action = body({ action: "draft", text: "authorized" });
+		const action = body({ action: "view", view: "system" });
 		const denied = await fetch(`${server.url}/api/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: action });
 		expect(denied.status).toBe(403);
 		const crossSite = await fetch(`${server.url}/api/action`, { method: "POST", headers: { ...headers(), Origin: "https://evil.example" }, body: action });
 		expect(crossSite.status).toBe(403);
-		expect([...gui.clients].find((entry) => entry.id === peer.id)?.readDraft(readSnapshot(local).sessionId)).toBe("");
+		expect(peer.events.some(event => event.type === "panel")).toBe(false);
 		const accepted = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: action });
 		expect(accepted.status).toBe(204);
-		expect([...gui.clients].find((entry) => entry.id === peer.id)?.readDraft(readSnapshot(local).sessionId)).toBe("authorized");
+		await expect.poll(() => peer.events.find(event => event.type === "panel")).toMatchObject({ panel: { kind: "system" } });
+		const missingSession = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: body({ action: "view", view: "system" }, "missing") });
+		expect(missingSession.status).toBe(400);
 		const unbound = await fetch(`${server.url}/api/action`, { method: "POST", headers: { ...headers(), "X-Opi-Client": "missing" }, body: action });
 		expect(unbound.status).toBe(400);
 		const page = await fetch(server.url);

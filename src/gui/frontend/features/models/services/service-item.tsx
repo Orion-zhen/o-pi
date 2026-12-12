@@ -1,5 +1,6 @@
+import { editJsonc } from "@/forms/config-text.ts";
 import { ChevronRight } from "lucide-react";
-import { editModelsDocument, type ChangeDraft } from "./service-draft.ts";
+import type { ChangeDraft } from "./service-draft.ts";
 import type { ConfigObject } from "../../../../../harness/models/config/document.ts";
 import type { DraftProvider } from "./model-settings.ts";
 import { sameServiceConnection } from "../../../../../harness/models/discovery/service-connection.ts";
@@ -8,14 +9,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collap
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { ServiceForm } from "./service-form.tsx";
-import { textValue } from "./service-fields.tsx";
 import { ServiceConnectionBadge, type ServiceConnectionState } from "./service-connection-badge.tsx";
 import { useServiceCatalog, type CatalogSession, type ServiceCatalogState } from "./use-service-catalog.ts";
-
-function serviceAddress(value: unknown): string {
-	if (typeof value !== "string") return "";
-	try { return new URL(value).host; } catch { return ""; }
-}
 
 function catalogMessage({ phase, value }: ServiceCatalogState): string {
 	const failed = "获取候选模型失败，可重试或手动填写模型 ID";
@@ -53,9 +48,9 @@ export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, 
 		: catalog.value?.connection ?? { status: catalog.phase === "failed" ? "check-failed" : "unchecked" };
 	const status = !session ? "选择会话后获取候选模型"
 		: connectionDirty ? "请先保存并重载连接配置，再获取候选模型" : catalogMessage(catalog);
-	const name = textValue(config.name) || id;
-	const address = serviceAddress(config.baseUrl);
-	const remove = () => changeDraft((current) => editModelsDocument(current, ["providers", id], undefined));
+	const name = config.name || id;
+	const address = config.baseUrl && URL.canParse(config.baseUrl) ? new URL(config.baseUrl).host : "";
+	const remove = () => changeDraft((current) => editJsonc(current, ["providers", id], undefined));
 
 	return <Reveal><Collapsible open={open} onOpenChange={setOpen} asChild>
 		<article className="model-service" aria-label={`模型服务 ${id}`}>
@@ -64,7 +59,7 @@ export function ServiceItem({ id, config, disabled, open, setOpen, savedConfig, 
 					<strong className="service-summary-line">{name}{name !== id && <span>{id}</span>}</strong>
 					<span className="service-summary-line">
 						{address && <><span>{address}</span><span>·</span></>}
-						<span>{textValue(config.api) || "API 未设置"}</span>
+						<span>{config.api || "API 未设置"}</span>
 					</span>
 				</CollapsibleTrigger>
 				<ServiceConnectionBadge id={id} connection={connection} retry={catalog.retry}

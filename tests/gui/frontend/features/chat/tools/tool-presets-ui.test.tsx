@@ -29,6 +29,19 @@ it("禁用时不提交预设，点击已选预设不取消或重复提交", asyn
 	expect(send).not.toHaveBeenCalled();
 });
 
+it("按 MCP 服务展示统一或混合模式，单列共享资源", async () => {
+	const base = { description: "", mcp: true, available: true, enabled: true, callable: true, exposure: "codemode" } as const;
+	const tools: typeof snapshot.tools = [
+		{ ...base, name: "mcp__docs__read", mcpServer: { name: "docs", tool: "read", exposure: "codemode" } },
+		{ ...base, name: "mcp__docs__list", exposure: "direct", mcpServer: { name: "docs", tool: "list", exposure: "direct" } },
+		{ ...base, name: "mcp__files__read", mcpServer: { name: "files", tool: "read", exposure: "codemode" } },
+		{ ...base, name: "list_mcp_resources" },
+	];
+	await render(<ToolSelection snapshot={{ ...snapshot, tools }} send={vi.fn<Send>()} disabled={false} />);
+	expect([...document.querySelectorAll(".mcp-tool-group-mode")].map((node) => node.textContent)).toEqual(["混合", "脚本与按需发现(codemode)"]);
+	expect(document.querySelector(".mcp-shared-tools")?.textContent).toContain("list_mcp_resources");
+});
+
 it("受信任的 SSH 工作区显示项目保存入口", async () => {
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
 	await render(<ToolSelection snapshot={{ ...snapshot, cwd: "ssh://dev/project" }} send={send} disabled={false} />);

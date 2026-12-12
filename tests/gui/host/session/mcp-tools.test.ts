@@ -442,9 +442,12 @@ it("父脚本仍在运行时保存子调用耗时，完成并重载后仍可查�
 	response = { tool: "codemode", args: { code: `await tools.${probe}({}); await tools.${refresh}({}); text("done");` } };
 	const task = dispatchCurrent(host, prompt("查看子调用耗时"));
 	try {
-		await expect.poll(() => readSnapshot(host).liveTools.find((tool) => tool.toolName === "codemode")?.nestedCalls?.calls.find((call) => call.name === probe))
+		await expect.poll(() => readSnapshot(host).liveTools[0]?.nestedCalls?.calls.find(call => call.name === probe))
 			.toMatchObject({ status: "ok", durationMs: expect.any(Number) });
-		expect(readSnapshot(host).liveTools.map((tool) => tool.toolName)).toEqual(["codemode"]);
+		const { messages, liveTools } = readSnapshot(host);
+		const reply = messages.findLast(message => message.role === "assistant");
+		expect(liveTools).toHaveLength(1);
+		expect(reply?.content).toContainEqual(expect.objectContaining({ type: "toolCall", name: "codemode", id: liveTools[0]?.toolCallId }));
 	} finally { await writeFile(release, ""); await task; }
 	expect(readSnapshot(host).liveTools).toEqual([]);
 	const complete = readSnapshot(host).messages.find((message) => message.role === "toolResult" && message.toolName === "codemode");
@@ -536,7 +539,7 @@ it.each(["取消登录", "重连", "更换配置并重载", "关闭会话"])("�
 		await finished;
 		await expect.poll(() => closed, { timeout: 1000 }).toBe(true);
 		await login;
-		if (action !== "关闭会话") expect(readSnapshot(host).commandRunning).toBe(false);
+		if (action !== "关闭会话") expect(readSnapshot(host).running).toBe(false);
 	} finally {
 		oauth.closeAllConnections();
 		await new Promise<void>((resolve, reject) => oauth.close((error) => error ? reject(error) : resolve()));

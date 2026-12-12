@@ -19,18 +19,18 @@ beforeEach(() => {
 afterEach(async () => { await client.host.dispose(); });
 
 const load = () => client.query({ query: "sshConfig" }, null);
-const save = (original: string, content: string) => client.dispatch({ action: "saveSshConfig", original, content }, null);
+const save = (original: string | null, content: string) => client.dispatch({ action: "saveSshConfig", original, content }, null);
 
 it("首次保存创建 SSH 配置，OpenSSH 拒绝无效编辑时保留原文件", async () => {
 	const original = await load();
-	expect(original).toBe("");
+	expect(original).toBeNull();
 	const valid = "Host dev\n    Port 2222\n";
 	await save(original, valid);
 	if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 
 	const loaded = await load();
 	expect(loaded).toBe(valid);
-	await expect(save(loaded, loaded.replace("2222", "not-a-port"))).rejects.toThrow(/Bad port/);
+	await expect(save(loaded, valid.replace("2222", "not-a-port"))).rejects.toThrow(/Bad port/);
 	expect(await readFile(file, "utf8")).toBe(valid);
 });
 
@@ -41,8 +41,20 @@ it("保存时拒绝覆盖用户在外部编辑的 SSH 配置", async () => {
 	const external = `# 外部修改\n${original}`;
 	await writeFile(file, external);
 
-	await expect(save(original, original.replace("2222", "3333"))).rejects.toThrow("已被修改");
+	await expect(save(original, "Host dev\n    Port 3333\n")).rejects.toThrow("已被修改");
 	expect(await readFile(file, "utf8")).toBe(external);
+});
+
+it("SSH 配置缺失与空文件是不同版本", async () => {
+	const missing = await load();
+	await mkdir(path.dirname(file));
+	await writeFile(file, "");
+	await expect(save(missing, "# new")).rejects.toThrow("已被修改");
+	const empty = await load();
+	expect(empty).toBe("");
+	await rename(file, path.join(home.path, "moved"));
+	await expect(save(empty, "# new")).rejects.toThrow("已被修改");
+	expect(await load()).toBeNull();
 });
 
 it.skipIf(process.platform === "win32")("不通过 SSH 配置的符号链接读取或修改其他文件", async () => {
@@ -54,6 +66,6 @@ it.skipIf(process.platform === "win32")("不通过 SSH 配置的符号链接读�
 	await symlink(target, file);
 
 	await expect(load()).rejects.toThrow("不是普通文件");
-	await expect(save(original, original.replace("2222", "3333"))).rejects.toThrow("不是普通文件");
+	await expect(save(original, "Host dev\n    Port 3333\n")).rejects.toThrow("不是普通文件");
 	expect(await readFile(target, "utf8")).toBe(original);
 });

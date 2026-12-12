@@ -118,6 +118,8 @@ describe("GUI 存储清理", () => {
 		const second = await storeSession({ ...options, name: "第二个会话" });
 		const scanned = await entries();
 		const ids = [first, second].map((file) => entryAt(scanned, file).id);
+		const deleted: string[] = [];
+		client.subscribe(event => { if (event.type === "sessionsDeleted") deleted.push(...event.paths); });
 		const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 		const failure = Object.assign(new Error("文件被其他程序占用"), { code: "EBUSY" });
 		vi.mocked(unlink).mockImplementation(async (file) => {
@@ -126,6 +128,7 @@ describe("GUI 存储清理", () => {
 		});
 		try {
 			await expect(client.dispatch({ action: "removeStorage", ids }, null)).rejects.toMatchObject({ code: "EBUSY", message: failure.message });
+			expect(deleted).toEqual([first]);
 			await expect(readFile(first)).rejects.toMatchObject({ code: "ENOENT" });
 			expect(await readFile(second, "utf8")).toContain("第二个会话");
 		} finally { vi.mocked(unlink).mockImplementation(fs.unlink); }

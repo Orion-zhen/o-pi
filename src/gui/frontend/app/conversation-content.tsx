@@ -12,8 +12,11 @@ import { DisclosureMemoryContext } from "@/ui/disclosure-memory.ts";
 import { FileLinksContext, fileLinkResolver } from "@/ui/content/file-links.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import type { useConversation } from "./use-conversation.ts";
-import { GuiQueryContext } from "@/connection/query-context.ts";
-import type { TranscriptSource } from "@/features/chat/transcript/transcript-items.ts";
+import { useRemote } from "@/connection/use-remote.ts";
+import { ImagePreviewButton } from "@/ui/media/image-preview.tsx";
+import type { Query, WorkspaceQuery } from "../../shared/protocol/queries.ts";
+import { PayloadQueryContext } from "@/connection/query-context.ts";
+import { idleTranscript, type TranscriptSource } from "@/features/chat/transcript/transcript-items.ts";
 import type { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { LoaderCircle } from "lucide-react";
 import { NoticeGroupView, groupNotices } from "@/features/chat/messages/notices.tsx";
@@ -41,8 +44,21 @@ export function ConversationPlaceholder({ content, setError }: {
 	</>;
 }
 
+function WorkspaceImage({ query, cwd, path, label, hint }: { query: Query<WorkspaceQuery>; cwd: string; path: string; label: string; hint: string }) {
+	const load = useCallback(async () => {
+		const { content } = await query({ query: "previewFile", cwd, path });
+		return content.kind === "image" ? content.url : undefined;
+	}, [query, cwd, path]);
+	const { result } = useRemote(load);
+	if (result.state === "error") return <span role="alert">{result.message}</span>;
+	const src = result.state === "ready" ? result.value : undefined;
+	return <ImagePreviewButton src={src} alt={label} hint={hint}>
+		<img className="attachment" src={src} alt={label} loading="lazy" />
+	</ImagePreviewButton>;
+}
+
 export function SessionConversation({ navigation, editor, config, panels, session, showWelcome, startup, clearLocation, transcript }: Props) {
-	const { snapshot: history, notices, send, view, located, entryId: target } = session;
+	const { snapshot: history, notices, send, query, view, located, entryId: target } = session;
 	const snapshot = session.state === "ready" ? session.snapshot : null;
 	const { cwd, openFile, setError } = navigation;
 	const preferences = config.document;
@@ -50,24 +66,28 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 	const homeDirectory = snapshot?.homeDirectory;
 	const fileLinks = useMemo(() => {
 		if (homeDirectory === undefined) return null;
-		const resolve = fileLinkResolver(cwd, homeDirectory);
+		const links = {
+			resolve: fileLinkResolver(cwd, homeDirectory),
+			renderImage: (path: string, label: string, hint: string) => <WorkspaceImage query={query} cwd={cwd} path={path} label={label} hint={hint} />,
+		};
 		const desktop = openFileLinksExternally && !isRemoteLocation(cwd) && window.opi;
-		if (!desktop) return { cwd, resolve, openFile };
-		return { cwd, resolve, openFile(path: string) {
+		if (!desktop) return { ...links, openFile };
+		return { ...links, openFile(path: string) {
 			void desktop.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
 		} };
-	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally]);
-	const source = useMemo(() => ({ ...(snapshot && !located.preview ? snapshot : {
-		models: snapshot?.models ?? [], streamingMessage: null, liveTools: [], streaming: false, retrying: false, compacting: false,
-	}), messages: located.messages,
-	} satisfies TranscriptSource), [snapshot, located]);
+	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally, query]);
+	const source = useMemo<TranscriptSource>(() => ({
+		...(snapshot && !located.preview ? snapshot : idleTranscript),
+		models: snapshot?.models ?? idleTranscript.models, messages: located.messages,
+	}), [snapshot, located]);
 	const count = located.contextCount;
 	const noticeGroups = useMemo(() => groupNotices(notices), [notices]);
-	const inlineGroups = useMemo(() => located.preview ? [] : noticeGroups, [located.preview, noticeGroups]);
 	const noticeTail = count + (snapshot?.streamingMessage ? 1 : 0);
 	const clearNoticeGroup = useCallback((ids: string[]) => { void send({ action: "clearNotices", ids }).catch(setError); }, [send, setError]);
-	const inlineNotices = !located.preview && count > 0;
-	return <OpenSubagent value={panels.openSubagent}><GuiQueryContext value={session.query}>
+	const inlineNotices = useMemo(() => !located.preview && count > 0
+		? { groups: noticeGroups, tail: noticeTail, clear: clearNoticeGroup } : undefined,
+		[located.preview, count, noticeGroups, noticeTail, clearNoticeGroup]);
+	return <OpenSubagent value={panels.openSubagent}><PayloadQueryContext value={query}>
 		<AnimatePresence initial={false} mode="wait" presenceAffectsLayout={false}>
 			{snapshot && showWelcome && <Fade key={`welcome-${snapshot.sessionId}`} initial={false} className="welcome">
 				<WelcomeSurface {...startup}><Welcome snapshot={snapshot} editor={editor} canSubmit={navigation.canSubmit} setPanel={panels.setPanel} /></WelcomeSurface>
@@ -77,7 +97,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 				{located.preview && <div className="toolbar" role="status">正在只读预览历史分支或已压缩消息<Button variant="outline" onClick={() => { clearLocation(); requestAnimationFrame(transcript.followLatest); }}>返回当前会话</Button></div>}
 				<FileLinksContext value={fileLinks}><DisclosureMemoryContext value={view.disclosures}>
 					<MessageActionsProvider entries={located.entriesById} visible={snapshot !== null && !panels.sessionPanelOpen} send={send}>
-						<Transcript source={source} entryIds={located.entryIds} prunedToolCallIds={located.prunedToolCallIds} groups={inlineGroups} tail={noticeTail} clear={clearNoticeGroup} />
+						<Transcript source={source} entryIds={located.entryIds} prunedToolCallIds={located.prunedToolCallIds} notices={inlineNotices} />
 					</MessageActionsProvider>
 				</DisclosureMemoryContext></FileLinksContext>
 			</Fade>}
@@ -85,5 +105,5 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 		{snapshot && !located.preview && snapshot.bashCommand !== null && <BashExecution command={snapshot.bashCommand} output={snapshot.bashOutput} />}
 		<AnimatePresence initial={false}>{!inlineNotices && noticeGroups.map((group) =>
 			<NoticeGroupView key={group.anchor} group={group} live={group.anchor >= noticeTail} clear={clearNoticeGroup} />)}</AnimatePresence>
-	</GuiQueryContext></OpenSubagent>;
+	</PayloadQueryContext></OpenSubagent>;
 }

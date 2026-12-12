@@ -1,6 +1,7 @@
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { equalConfigValues } from "../../../../../harness/workspace/config/values.ts";
-import { configObject, type ConfigObject } from "../../../../../harness/models/config/document.ts";
+import { isRecord } from "../../../../../harness/platform/record.ts";
+import type { ConfigObject } from "../../../../../harness/models/config/document.ts";
 import { MERGED_COMPAT_FIELDS, serviceCompatSettings } from "./compat-settings.ts";
 import { modelLayers, type ModelSettings, type DraftFields, type DraftProvider } from "./model-settings.ts";
 import { thinkingSettings } from "./thinking-settings.ts";
@@ -18,7 +19,7 @@ function withoutDefaults(config: ConfigObject, defaults: ConfigObject, path = ""
 	for (const [key, value] of Object.entries(config)) {
 		const fallback = defaults[key];
 		const field = path ? `${path}.${key}` : key;
-		if (inheritedObjects.has(field) && configObject(value) && configObject(fallback)) {
+		if (inheritedObjects.has(field) && isRecord(value) && isRecord(fallback)) {
 			const nested = withoutDefaults(value, fallback, field);
 			if (Object.keys(nested).length) result[key] = nested;
 		} else if (!equalConfigValues(value, fallback)) {
@@ -44,7 +45,7 @@ export function modelSettingsView(providerId: string, provider: DraftProvider, m
 	const compat = serviceCompatSettings(providerId, provider, model);
 	const thinking = thinkingSettings(model.id, model.configured, defaults, compat.capabilities);
 	const overrides = withoutDefaults(model.configured, { ...defaults, compat: compat.defaults, samplingParams: defaults?.samplingParams ?? {} });
-	if (defaults && configObject(overrides.thinkingLevelMap)) {
+	if (defaults && isRecord(overrides.thinkingLevelMap)) {
 		const map = { ...overrides.thinkingLevelMap };
 		for (const row of thinking.rows) if (!row.modified) delete map[row.level];
 		if (Object.keys(map).length) overrides.thinkingLevelMap = map;

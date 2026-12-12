@@ -4,6 +4,6 @@ export type ModuleConfigId = typeof moduleConfigIds[number];
 export interface ModuleConfigDocument {
 	path: string;
 	content: string | null;
-	defaults: string;
+	defaults: Record<string, unknown>;
 	schema: Record<string, unknown>;
 }

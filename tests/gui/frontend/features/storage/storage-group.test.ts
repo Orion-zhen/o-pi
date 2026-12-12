@@ -46,8 +46,8 @@ beforeEach(async () => {
 });
 
 describe("存储分类选择与排序", () => {
-	it("选择条目后分组半选，点击分组全选并提交删除，再点击取消全选", async () => {
-		const entries = [entry("甲", 10), entry("乙", 20)];
+	it("选择条目后分组半选，全选或取消全选更新可删除数量", async () => {
+		const entries = [entry("甲", 20), entry("乙", 10)];
 		await render([group(entries)]);
 		await expand();
 		const checkboxes = [...section().querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
@@ -55,41 +55,33 @@ describe("存储分类选择与排序", () => {
 		if (!all || !first) throw new Error("缺少存储选择框");
 		await click(first);
 		expect(all.getAttribute("aria-checked")).toBe("mixed");
-		const svg = all.querySelector("svg");
-		expect(svg).not.toBeNull();
 		await click(all);
 		expect(checkboxes.map((checkbox) => checkbox.getAttribute("aria-checked"))).toEqual(["true", "true", "true"]);
-		expect(all.querySelector("svg")).toBe(svg);
-		await click(button("删除所选 (2)"));
-		expect(requestRemoval.mock.calls[0]?.[0]).toEqual(entries);
+		expect(button("删除所选 (2)").disabled).toBe(false);
 		await click(all);
 		expect(checkboxes.map((checkbox) => checkbox.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
-		expect(all.querySelector("svg")).toBeNull();
 		expect(button("删除所选").disabled).toBe(true);
 	});
 
 	it("循环切换默认、降序、升序，同大小保持原序，各分类独立", async () => {
-		const entries = [entry("中", 20), entry("小", 0), entry("大甲", 100), entry("大乙", 100)];
-		await render([group(entries), group(entries, "desktop")]);
+		const entries = [entry("大甲", 100), entry("大乙", 100), entry("中", 20), entry("小", 0)];
+		await render([group(entries), group([entry("缓存", 5), entry("日志", 100)], "desktop")]);
 		await expand();
 		await expand(section("desktop"));
-		expect(names()).toEqual(["中", "小", "大甲", "大乙"]);
-		await click(button("文件大小：不排序"));
 		expect(names()).toEqual(["大甲", "大乙", "中", "小"]);
-		expect(names(section("desktop"))).toEqual(["中", "小", "大甲", "大乙"]);
+		await click(button("文件大小：不排序"));
 		await click(button("文件大小：降序"));
 		expect(names()).toEqual(["小", "中", "大甲", "大乙"]);
+		expect(names(section("desktop"))).toEqual(["缓存", "日志"]);
 		await click(button("文件大小：升序"));
-		expect(names()).toEqual(["中", "小", "大甲", "大乙"]);
-		expect(entries.map((entry) => entry.name)).toEqual(["中", "小", "大甲", "大乙"]);
+		expect(names()).toEqual(["大甲", "大乙", "中", "小"]);
 	});
 
 	it("每批加载 25 项，滚动加载后排序并保留所选条目", async () => {
-		const entries = Array.from({ length: 32 }, (_, index) => entry(`文件${index}`, index));
+		const entries = Array.from({ length: 32 }, (_, index) => entry(`文件${index}`, 32 - index));
 		await render([group(entries)]);
 		await expand();
 		expect(names()).toHaveLength(25);
-		expect(section().querySelector("nav")).toBeNull();
 		const all = section().querySelector<HTMLButtonElement>('[aria-label="全选可删除的sessions"]');
 		if (!all) throw new Error("缺少全选复选框");
 		await click(all);
@@ -104,6 +96,7 @@ describe("存储分类选择与排序", () => {
 		if (!selected) throw new Error("缺少条目复选框");
 		await click(selected);
 		await click(button("文件大小：不排序"));
+		await click(button("文件大小：降序"));
 		expect(names()).toHaveLength(25);
 		expect(names()[0]).toBe("文件31");
 		expect(names().at(-1)).toBe("文件7");

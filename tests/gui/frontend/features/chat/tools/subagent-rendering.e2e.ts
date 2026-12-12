@@ -41,14 +41,14 @@ test("运行中检查真实 diff，关闭不取消，刷新父会话后仍可回
 	await expect(reader.getByRole("textbox")).toHaveCount(0);
 	await expect(reader.locator(".user-bubble")).toContainText("CHILD_EDIT");
 	const edit = reader.locator(".tool-activity").filter({ has: page.getByText("修改", { exact: true }) });
-	await expect(edit).toHaveAttribute("data-state", "completed");
+	await expect(edit.locator(".activity-summary")).toContainText("完成");
 	await expect(reader.locator("header .subagent-model")).toHaveText("subagent-test/test:high");
 	await edit.locator(".activity-summary").click();
 	await expect(edit.locator(".diff-block")).toContainText("value = 42");
 	await reader.getByRole("button", { name: "返回主会话" }).click();
 	await expect(card).toBeFocused();
 	await expect(card.locator(".subagent-model")).toHaveText("subagent-test/test:high");
-	await expect(card).toHaveAttribute("data-state", "running");
+	await expect(card).toContainText("执行中");
 	release();
 	await expect(page.locator(".reply-answer")).toContainText("主任务完成");
 	expect(await readFile(path.join(cwd, "src", "sample.ts"), "utf8")).toContain("value = 42");

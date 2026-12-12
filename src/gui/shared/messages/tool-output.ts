@@ -1,13 +1,10 @@
 import { isSkillLoadDetails } from "../../../harness/context/skills/types.ts";
+import { isRecord } from "../../../harness/platform/record.ts";
 import { clean } from "../text.ts";
 import { subagentSummary, toolDetails, type ToolDetails } from "./tool-details.ts";
 import type { GuiToolResult, ToolOutput } from "./types.ts";
 
-function record(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function classify(name: string, details: unknown): ToolDetails {
+function classify(name: string, details: Record<string, unknown>): ToolDetails {
 	switch (name) {
 		case "skill": if (isSkillLoadDetails(details)) return { view: "skill", details }; break;
 		case "read": if (toolDetails.read(details)) return { view: "read", details }; break;
@@ -18,7 +15,7 @@ function classify(name: string, details: unknown): ToolDetails {
 		case "websearch": if (toolDetails.websearch(details)) return { view: "websearch", details }; break;
 		case "webfetch": if (toolDetails.webfetch(details)) return { view: "webfetch", details }; break;
 	}
-	return { view: (name === "websearch" || name === "webfetch") && record(details) && details.status === "progress" ? "progress" : "raw" };
+	return { view: (name === "websearch" || name === "webfetch") && details.status === "progress" ? "progress" : "raw" };
 }
 
 function facts(name: string, result: ToolDetails, details: Record<string, unknown>): string {
@@ -45,16 +42,23 @@ function facts(name: string, result: ToolDetails, details: Record<string, unknow
 	return "";
 }
 
+function errorSummary(error: unknown, content: unknown): string {
+	if (isRecord(error) && typeof error.message === "string") return clean(error.message);
+	if (!Array.isArray(content)) return "";
+	for (const block of content) {
+		if (isRecord(block) && block.type === "text" && typeof block.text === "string")
+			return clean(block.text).split("\n").find(line => line.trim()) ?? "";
+	}
+	return "";
+}
+
 /** 扩展和历史记录只在投影边界解析。不能识别的结构保留原始数据，不进入富展示。 */
-export function projectToolOutput(name: string, output: ToolOutput): GuiToolResult {
-	const result = classify(name, output.details);
+export function projectToolOutput(name: string, output: ToolOutput, isError: boolean): GuiToolResult {
+	const details = isRecord(output.details) ? output.details : {};
+	const result = classify(name, details);
 	if (result.view === "subagent") return { ...result, content: [], facts: "",
 		error: clean(result.details.error ?? "").slice(0, 240), aborted: result.details.status === "stopped" };
-	const details = record(output.details) ? output.details : {};
-	const first = Array.isArray(output.content)
-		? output.content.find((block: unknown): block is { text: string } => record(block) && block.type === "text" && typeof block.text === "string") : undefined;
-	const error = record(details.error) && typeof details.error.message === "string" ? clean(details.error.message)
-		: first ? clean(first.text).match(/[^\n]*\S[^\n]*/)?.[0] ?? "" : "";
+	const error = isError ? errorSummary(details.error, output.content) : "";
 	return { ...output, ...result, facts: facts(name, result, details), error, aborted: details.status === "aborted" };
 }
 

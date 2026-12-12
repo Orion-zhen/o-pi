@@ -1,7 +1,8 @@
+import { readPreferenceSource } from "../../../../src/gui/shared/config/gui-validation.ts";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
 import type { AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
 import type { ModelPreferences, Notices } from "../../../../src/harness/session/settings/types.ts";
-import approvalDefaults from "../../../harness/tools/approval/policy-fixture.json" with { type: "json" };
+import type { ApprovalGateConfig } from "../../../../src/harness/tools/approval/types.ts";
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
 import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
 import guiSchema from "../../../../agent/schemas/gui.schema.json" with { type: "json" };
@@ -9,6 +10,7 @@ import modelSchema from "../../../../agent/schemas/model.schema.json" with { typ
 import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
 import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
 import noticesSchema from "../../../../agent/schemas/notices.schema.json" with { type: "json" };
+import webToolsSchema from "../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
 import { parse } from "jsonc-parser";
 import { act, useState, type ComponentProps, type ReactNode } from "react";
 import type { SourceEditor } from "../../../../src/gui/frontend/forms/source-editor.tsx";
@@ -21,7 +23,7 @@ import { ModuleSettings } from "../../../../src/gui/frontend/features/modules/mo
 import type { GuiSettings } from "../../../../src/gui/frontend/features/preferences/gui-settings.tsx";
 import { GuiSettingsProvider } from "../../../../src/gui/frontend/features/preferences/gui-settings-state.tsx";
 import { readGuiDefaults } from "../../../../src/gui/host/config/preferences.ts";
-import { editPreference, readPreferenceSource, type ReadyGuiConfig } from "../../../../src/gui/frontend/features/preferences/gui-settings-draft.ts";
+import { editPreference, type ReadyGuiConfig } from "../../../../src/gui/frontend/features/preferences/gui-settings-draft.ts";
 import type { GuiConfigDocument } from "../../../../src/gui/shared/config/preferences.ts";
 import type { GlobalQuery, Query } from "../../../../src/gui/shared/protocol/queries.ts";
 import type { ConfigCommand } from "../../../../src/gui/frontend/connection/connection.ts";
@@ -33,10 +35,10 @@ vi.mock("../../../../src/gui/frontend/forms/source-editor.tsx", () => ({
 }));
 
 const render = useReactFixture();
-const autoTitle = readDefaultJsoncConfigSync<AutoTitleConfig>(CONFIG_DEFINITIONS.autoTitle);
-const autoTitleDefaults = JSON.stringify(autoTitle);
+const autoTitle = readDefaultJsoncConfigSync<AutoTitleConfig & Record<string, unknown>>(CONFIG_DEFINITIONS.autoTitle);
 const autoFields = autoTitleSchema.properties;
 const autoToggle = autoFields.enabled.title;
+const approvalDefaults = readDefaultJsoncConfigSync<ApprovalGateConfig>(CONFIG_DEFINITIONS.approvalGate);
 const reviewFields = approvalGateSchema.properties.ai_review.properties;
 let Preferences: typeof GuiSettings;
 beforeEach(async () => {
@@ -69,7 +71,7 @@ function expectDirty(dirty: boolean) {
 it("模块开关改回初始值后无需保存，默认值隐藏重置", async () => {
 	const content = "{}";
 	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content,
-		defaults: autoTitleDefaults, schema: autoTitleSchema });
+		defaults: autoTitle, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	expectDirty(false);
@@ -86,7 +88,7 @@ it("模块开关改回初始值后无需保存，默认值隐藏重置", async (
 
 it("正文消息上限显示随包默认值，自动命名关闭时仍可配置并保存", async () => {
 	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content: '{"enabled":false}',
-		defaults: autoTitleDefaults, schema: autoTitleSchema });
+		defaults: autoTitle, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	const limit = () => document.querySelector<HTMLInputElement>(`input[aria-label="${autoFields.max_messages.title}"]`);
@@ -112,7 +114,7 @@ it("正文消息上限显示随包默认值，自动命名关闭时仍可配置�
 it("切换 Pi SDK 更新检查和用量提示，保存时保留自定义费用阈值", async () => {
 	const defaults = readDefaultJsoncConfigSync<Notices>(CONFIG_DEFINITIONS.notices);
 	const content = '{"thresholds":{"cache_miss_cost_usd":0.025}}';
-	const query = vi.fn().mockResolvedValue({ path: "notices.jsonc", content, defaults: JSON.stringify(defaults), schema: noticesSchema });
+	const query = vi.fn().mockResolvedValue({ path: "notices.jsonc", content, defaults, schema: noticesSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="notices" title="消息通知" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	const changes: Partial<Notices> = {};
@@ -138,7 +140,7 @@ it("切换 Pi SDK 更新检查和用量提示，保存时保留自定义费用�
 it("模型偏好表单不展示新会话选项，切换重试时保留聊天界面保存的模型配置", async () => {
 	const defaults = readDefaultJsoncConfigSync<ModelPreferences>(CONFIG_DEFINITIONS.model);
 	const preferences = { default_provider: "local", default_model: "mini", default_thinking_level: "high", enabled_models: ["local/mini"] };
-	const query = vi.fn().mockResolvedValue({ path: "model.jsonc", content: JSON.stringify(preferences), defaults: JSON.stringify(defaults), schema: modelSchema });
+	const query = vi.fn().mockResolvedValue({ path: "model.jsonc", content: JSON.stringify(preferences), defaults, schema: modelSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="model" title="模型偏好" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	const fields = modelSchema.properties;
@@ -158,7 +160,7 @@ it("子代理的默认思考等级可独立重置，不改动默认模型", asyn
 	const default_model = defaults.default_model === "local/worker" ? "local/other" : "local/worker";
 	const default_thinking_level = defaults.default_thinking_level === "high" ? "low" : "high";
 	const content = JSON.stringify({ default_model, default_thinking_level });
-	const query = vi.fn().mockResolvedValue({ path: "subagent.jsonc", content, defaults: JSON.stringify(defaults), schema: subagentSchema });
+	const query = vi.fn().mockResolvedValue({ path: "subagent.jsonc", content, defaults, schema: subagentSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="subagent" title="子代理" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	expect(button(thinking)?.textContent).toBe(default_thinking_level);
@@ -172,11 +174,28 @@ it("子代理的默认思考等级可独立重置，不改动默认模型", asyn
 	expect(button(model)?.textContent).toBe(defaults.default_model ?? "使用当前模型");
 });
 
+it("调整搜索顺序、分组和启用状态后保存网络配置", async () => {
+	const defaults = readDefaultJsoncConfigSync(CONFIG_DEFINITIONS.webTools);
+	const websearch = { primary_providers: ["brave_api", "exa_api", "tavily"], auxiliary_providers: ["exa_mcp", "tinyfish", "anysearch"] };
+	const query = vi.fn().mockResolvedValue({ path: "web-tools.jsonc", content: JSON.stringify({ websearch }), defaults, schema: webToolsSchema });
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View><ModuleSettings id="webTools" title="网络访问" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	expect(button("上移 Brave")?.disabled).toBe(true);
+	await click(button("上移 Exa"));
+	await click(button("设为辅助引擎 Tavily"));
+	expect(button("设为主引擎 Tavily")).not.toBeNull();
+	await click(button("Brave"));
+	await click(named("保存"));
+	const action = send.mock.calls[0]?.[0];
+	if (action?.action !== "saveModuleConfig") throw new Error("未保存网络配置");
+	expect(parse(action.content)).toEqual({ websearch: {
+		primary_providers: ["exa_api", "brave_api"], auxiliary_providers: [...websearch.auxiliary_providers, "tavily"], brave_api: { enabled: false },
+	} });
+});
+
 it("审批选项按 schema 顺序显示标题，保存原值", async () => {
-	const schema = structuredClone(approvalGateSchema);
-	const field = schema.properties.ui.properties.non_interactive;
-	field.oneOf.reverse();
-	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content: "{}", defaults: JSON.stringify(approvalDefaults), schema });
+	const field = approvalGateSchema.properties.ui.properties.non_interactive;
+	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content: "{}", defaults: approvalDefaults, schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	const choices = [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${field.title}"] [role="radio"]`)];
@@ -190,7 +209,7 @@ it("审批选项按 schema 顺序显示标题，保存原值", async () => {
 
 it("审批思考等级按审批模型显示，重置为当前模型时不改写等级配置", async () => {
 	const content = '{"ai_review":{"model":"local/review","thinking_level":"xhigh"}}';
-	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: JSON.stringify(approvalDefaults), schema: approvalGateSchema });
+	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: approvalDefaults, schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const review: GuiModel = { provider: "local", id: "review", name: "Review", contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
 	const current: GuiModel = { ...review, id: "session", name: "Session", thinking: { levels: ["off"], resolved: { xhigh: "off" } } };
@@ -209,7 +228,7 @@ it("审批思考等级按审批模型显示，重置为当前模型时不改写�
 it("AI 审批可分别重置采纳延迟和两项历史上限，保存不改动其他配置", async () => {
 	const limits = { auto_apply_seconds: 5, max_turns: 1, max_tool_calls: 0 };
 	const content = JSON.stringify({ ai_review: { ...limits, thinking_level: "high" } });
-	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: JSON.stringify(approvalDefaults), schema: approvalGateSchema });
+	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: approvalDefaults, schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	for (const key of ["auto_apply_seconds", "max_turns", "max_tool_calls"] as const) {
@@ -226,7 +245,7 @@ it("AI 审批可分别重置采纳延迟和两项历史上限，保存不改动�
 });
 
 it("非法字段类型停留在源码，修复后恢复原有数字控件", async () => {
-	const query = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitleDefaults, schema: autoTitleSchema });
+	const query = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitle, schema: autoTitleSchema });
 	const send = vi.fn();
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	await click(named("auto-title.jsonc"));
@@ -246,7 +265,7 @@ it("非法字段类型停留在源码，修复后恢复原有数字控件", asyn
 it("模块保存失败保留草稿，放弃恢复原值，保存成功采用新基准", async () => {
 	const content = JSON.stringify({ enabled: !autoTitle.enabled });
 	const query = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content,
-		defaults: autoTitleDefaults, schema: autoTitleSchema });
+		defaults: autoTitle, schema: autoTitleSchema });
 	const send = vi.fn<ConfigCommand>().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="autoTitle" title="自动标题" query={query as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} /></View>);
 	await click(button(`重置${autoToggle}`));
@@ -290,14 +309,15 @@ it("批量保存中不能放弃，单项失败不阻止后续文件，重试只�
 	const failure = Promise.withResolvers<void>();
 	const send = vi.fn<ConfigCommand>().mockReturnValueOnce(failure.promise).mockResolvedValue(undefined);
 	const modules = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "auto-title.jsonc", content: '{"enabled":true}',
-		defaults: autoTitleDefaults, schema: autoTitleSchema });
+		defaults: autoTitle, schema: autoTitleSchema });
 	const mcp = vi.fn<Query<GlobalQuery>>().mockResolvedValue({ path: "mcp.json", content: '{"mcpServers":{"one":{"command":"node"}}}' });
 	await render(<View>
 		<ModuleSettings id="autoTitle" title="自动标题" query={modules as Query<GlobalQuery>} send={send} disabled={false} models={[]} currentModel={null} />
 		<McpSettings query={mcp as Query<GlobalQuery>} send={send} disabled={false} />
 	</View>);
 	await click(button(autoToggle)); await click(button("one"));
-	await act(async () => { named("保存")?.click(); named("放弃")?.click(); });
+	await click(named("保存"));
+	expect(named("放弃")?.disabled).toBe(true);
 	expect(send).toHaveBeenCalledTimes(1);
 	expect(button(autoToggle)?.getAttribute("aria-checked")).toBe("false");
 	await act(async () => failure.reject(new Error("配置已被其他进程修改")));
@@ -361,7 +381,7 @@ it("GUI 加载完成后可编辑，加载期间保留其它配置草稿", async 
 	const defaults = readGuiDefaults();
 	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}", value: defaults, defaults };
 	const props = { send: vi.fn(), query: vi.fn(), disabled: false, refresh: vi.fn() };
-	const moduleQuery = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitleDefaults, schema: autoTitleSchema });
+	const moduleQuery = vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: "{}", defaults: autoTitle, schema: autoTitleSchema });
 	const view = (document: GuiConfigDocument | undefined) => <View><GuiSettingsProvider {...props} document={document}>
 		<Preferences title="桌面应用" section="desktop" />
 		<ModuleSettings id="autoTitle" title="自动标题" query={moduleQuery} send={props.send} disabled={false} models={[]} currentModel={null} />
@@ -500,9 +520,23 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	expectDirty(false);
 });
 
+it("GUI 文件缺失时打开空白源码不标记修改，首次保存传递缺失版本", async () => {
+	const defaults = readGuiDefaults();
+	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: null, value: defaults, defaults };
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	await render(<View><GuiSettingsProvider document={base} send={send} query={vi.fn()} disabled={false} refresh={vi.fn()}>
+		<Preferences title="桌面应用" section="desktop" /></GuiSettingsProvider></View>);
+	await click(named("gui.jsonc"));
+	expect(document.querySelector("textarea")?.defaultValue).toBe("");
+	expectDirty(false);
+	await inputSource("{}");
+	await click(named("保存"));
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "saveGuiConfig", original: null, content: "{}" });
+});
+
 it("GUI 源码保存后以新原文为基准放弃，并恢复表单的语义比较", async () => {
 	const defaults = readGuiDefaults();
-	const base: ReadyGuiConfig = { state: "ready", path: "gui.jsonc", content: "{}\n", value: defaults, defaults };
+	const base = { state: "ready", path: "gui.jsonc", content: "{}\n", value: defaults, defaults } satisfies ReadyGuiConfig;
 	let stored = base.content;
 	const send = vi.fn<ConfigCommand>(async (action) => {
 		if (action.action !== "saveGuiConfig") throw new Error("错误的保存操作");

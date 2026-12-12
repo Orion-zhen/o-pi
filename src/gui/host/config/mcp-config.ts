@@ -12,5 +12,5 @@ export async function readMcpConfig(): Promise<McpConfigDocument> {
 export async function saveMcpConfig(original: string | null, content: string): Promise<void> {
 	const errors = validateMcpConfig(parseMcpConfig(content));
 	if (errors.length) throw new Error(errors.join("\n"));
-	await replaceConfigFile(path.join(getAgentDir(), "mcp.json"), original, content, { missing: null });
+	await replaceConfigFile(path.join(getAgentDir(), "mcp.json"), original, content);
 }

@@ -15,7 +15,7 @@ beforeEach(() => {
 
 function Activity({ completedAt }: { completedAt: number }) {
 	const state = useSessionActivity([
-		{ sessionId: "task", cwd: "/work", path: null, title: "任务", state: "idle", modified: "", completedAt },
+		{ sessionId: "task", cwd: "/work", path: "/work/task.jsonl", title: "任务", state: "idle", modified: new Date(completedAt).toISOString(), completedAt },
 	], report);
 	useEffect(() => {
 		const read = () => state.markRead("task", completedAt);
@@ -59,13 +59,23 @@ it("恢复已有记录后无需重复阅读，删除会话只清除对应记录"
 	expect(storage.setItem).toHaveBeenCalledExactlyOnceWith("opi.read", '{"other":50}');
 });
 
-it("存储失败仍更新本地与原生已读状态，并报告错误", async () => {
-	storage.setItem.mockImplementation(() => { throw new Error("storage full"); });
+it("已读记录损坏时仍可阅读并写入新记录", async () => {
+	storage.getItem.mockReturnValue('{"task":');
+	await render(100);
+	expect(document.querySelector("output")?.textContent).toBe("未读");
+	await focus();
+	expect(storage.setItem).toHaveBeenCalledExactlyOnceWith("opi.read", '{"task":100}');
+});
+
+it("存储不可用时仍更新本地与原生已读状态，并报告写入错误", async () => {
+	const denied = () => { throw new Error("storage disabled"); };
+	storage.getItem.mockImplementation(denied);
+	storage.setItem.mockImplementation(denied);
 	await render(100);
 	await focus();
 	expect(document.querySelector("output")?.textContent).toBe("已读");
 	expect(markRead).toHaveBeenCalledExactlyOnceWith("task", 100);
-	expect(report).toHaveBeenCalledExactlyOnceWith("已读记录保存失败: Error: storage full");
+	expect(report).toHaveBeenCalledExactlyOnceWith("已读记录保存失败: Error: storage disabled");
 });
 
 it("Web 无桌面桥接时仍可阅读结果，尚无结果时不写入记录", async () => {

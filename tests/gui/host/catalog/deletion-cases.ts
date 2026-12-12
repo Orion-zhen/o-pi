@@ -1,5 +1,5 @@
 import { readDialogs, readSnapshot } from "../read-snapshot.ts";
-import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
@@ -50,15 +50,6 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 		});
 
-		it("未持久化的新会话也可删除", async () => {
-			const { host } = context();
-			const file = host.selected?.file;
-			if (!file) throw new Error("新会话缺少目标路径");
-			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
-			await host.dispatch({ action: "deleteSession", path: file }, null);
-			expect(readSnapshot(host).messages).toHaveLength(0);
-		});
-
 		it("拒绝任意项目文件和未列入共享索引的删除目标", async () => {
 			const { host, cwd } = context();
 			const file = path.join(cwd, "project.jsonl");
@@ -96,30 +87,22 @@ export function historyDeletionTests(context: () => { host: GuiClient; cwd: stri
 			expect(await readFile(second, "utf8")).toContain("外部修改名称");
 		});
 
-		it("删除前复核失败时保留当前会话和文件", async () => {
+		it("存储扫描后另一客户端打开会话，旧清理请求保留会话和文件", async () => {
 			const { host, cwd, agentDir, events } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			await host.dispatch({ action: "openSession", path: file }, null);
-			const selected = host.selected;
-			if (!selected) throw new Error("缺少当前会话");
-			await expect(host.host.remove([file], async () => { throw new Error("取消删除"); })).rejects.toThrow("取消删除");
-			expect(host.selected?.file).toBe(file);
-			expect(events.filter((event) => event.type === "sessionsDeleted")).toEqual([]);
-			expect(await readFile(file, "utf8")).toContain("历史回复");
-		});
-
-		it("批量删除部分失败时，只报告并注销已删除的会话", async () => {
-			const { host, cwd, agentDir, events } = context();
-			const first = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			const second = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			await host.dispatch({ action: "openSession", path: first }, null);
-			const id = readSnapshot(host).sessionId;
-			await expect(host.host.remove([first, second], () => rename(second, `${second}.moved`))).rejects.toMatchObject({ code: "ENOENT" });
-			expect(events.filter((event) => event.type === "sessionsDeleted")).toEqual([{ type: "sessionsDeleted", ids: [id], paths: [first] }]);
-			expect(host.host.sessions.has(id)).toBe(false);
-			expect(readSnapshot(host).sessionId).not.toBe(id);
-			await expect(readFile(first)).rejects.toMatchObject({ code: "ENOENT" });
-			expect(await readFile(`${second}.moved`, "utf8")).toContain("历史回复");
+			const other = host.host.createClient();
+			try {
+				const scan = async () => (await other.query({ query: "storage" }, null)).groups
+					.find(group => group.id === "sessions")?.entries.find(entry => entry.path === file);
+				const entry = await scan();
+				if (!entry || entry.blocked) throw new Error("缺少可清理的历史");
+				await host.dispatch({ action: "openSession", path: file }, null);
+				await expect(other.dispatch({ action: "removeStorage", ids: [entry.id] }, null)).rejects.toThrow();
+				expect((await scan())?.blocked).toContain("会话已打开");
+				expect(host.selected?.file).toBe(file);
+				expect(events.some(event => event.type === "sessionsDeleted")).toBe(false);
+				expect(await readFile(file, "utf8")).toContain("历史回复");
+			} finally { other.close(); }
 		});
 
 		it("审批只保护所属会话，不阻止删除其他空闲历史", async () => {

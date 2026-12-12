@@ -1,5 +1,5 @@
 import type { ModelAuth } from "@earendil-works/pi-ai";
-import { configObject } from "../config/document.ts";
+import { isRecord } from "../../platform/record.ts";
 import type { ModelCandidate } from "./model-candidates.ts";
 
 export type CatalogProtocol = "openai" | "anthropic" | "google";
@@ -41,12 +41,12 @@ export function catalogHeaders(protocol: CatalogProtocol, auth: ModelAuth): Head
 }
 
 export function parseCandidatePage(protocol: CatalogProtocol, payload: unknown): { candidates: ModelCandidate[]; cursor?: string } {
-	if (!configObject(payload)) throw new Error("模型列表不是对象");
+	if (!isRecord(payload)) throw new Error("模型列表不是对象");
 	const entries = protocol === "google" ? payload.models : payload.data;
 	if (!Array.isArray(entries)) throw new Error("模型列表缺少数组");
 	const candidates: ModelCandidate[] = [];
 	for (const entry of entries) {
-		if (!configObject(entry)) throw new Error("模型不是对象");
+		if (!isRecord(entry)) throw new Error("模型不是对象");
 		const rawId = protocol === "google" ? entry.name : entry.id;
 		if (typeof rawId !== "string") throw new Error("模型 ID 为空");
 		const id = protocol === "google" ? rawId.replace(/^models\//, "") : rawId;
@@ -57,7 +57,7 @@ export function parseCandidatePage(protocol: CatalogProtocol, payload: unknown):
 		const candidate: ModelCandidate = { id };
 		const context = protocol === "google" ? entry.inputTokenLimit : entry.context_length;
 		if (typeof context === "number" && Number.isFinite(context) && context > 0) candidate.contextWindow = context;
-		if (configObject(entry.architecture) && Array.isArray(entry.architecture.input_modalities) && entry.architecture.input_modalities.includes("image"))
+		if (isRecord(entry.architecture) && Array.isArray(entry.architecture.input_modalities) && entry.architecture.input_modalities.includes("image"))
 			candidate.input = ["text", "image"];
 		candidates.push(candidate);
 	}

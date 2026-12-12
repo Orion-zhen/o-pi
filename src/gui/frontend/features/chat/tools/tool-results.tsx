@@ -1,10 +1,11 @@
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import { File } from "lucide-react";
 import { diagnosticLines } from "../../../../../harness/tools/files/shared/mutation-presenter.ts";
 import { FileIcon } from "@/ui/file-icon.tsx";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { fileLanguage } from "@/ui/content/code-highlight.ts";
 import { Content } from "../messages/content.tsx";
-import { clean, record } from "@/ui/content/format.ts";
+import { clean } from "@/ui/content/format.ts";
 import type { ToolActivity } from "./activity.ts";
 import type { GuiToolResult } from "../../../../shared/messages/types.ts";
 import { WebFetchResult, WebSearchResult } from "./web-results.tsx";
@@ -14,20 +15,20 @@ const text = (value: unknown) => typeof value === "string" ? value : "";
 export function RawToolContent({ value }: { value: unknown }) {
 	if (Array.isArray(value)) return <>{value.map((block, index) => <RawToolContent key={index} value={block} />)}</>;
 	if (typeof value === "string") return <CodeBlock label="输出" text={clean(value)} />;
-	if (record(value) && value.type === "text") return <CodeBlock label="输出" text={clean(text(value.text))} />;
+	if (isRecord(value) && value.type === "text") return <CodeBlock label="输出" text={clean(text(value.text))} />;
 	return <Content value={value} />;
 }
 
 export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { output: GuiToolResult | undefined } }) {
 	const { output, state } = tool;
-	const args = record(tool.args) ? tool.args : {};
+	const args = isRecord(tool.args) ? tool.args : {};
 	if (tool.name === "bash" || tool.name === "powershell") return <>
 		{typeof args.command === "string" && <CodeBlock label="命令" language={tool.name} text={args.command} />}
 		{output && <RawToolContent value={output.content} />}
 	</>;
 	if (!output) {
 		if (tool.name === "write" && typeof args.content === "string") return <CodeBlock label="待写入内容" language={fileLanguage(text(args.path))} text={args.content} />;
-		if (tool.name === "edit" && Array.isArray(args.edits)) return <>{args.edits.filter(record).map((edit, index) => (
+		if (tool.name === "edit" && Array.isArray(args.edits)) return <>{args.edits.filter(isRecord).map((edit, index) => (
 			<CodeBlock key={index} label="拟修改" diff text={[
 				...text(edit.old).split("\n").map((line) => `-${line}`),
 				...text(edit.new).split("\n").map((line) => `+${line}`),

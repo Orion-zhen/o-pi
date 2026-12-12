@@ -113,7 +113,7 @@ it("首条消息与排队的 follow-up 同文时，直到实际投递才从队�
 			await session.prompt("same", { streamingBehavior: "followUp" });
 		}
 		if (event.type === "message_start" && event.message.role === "user") {
-			queues.push(session.input.queue.followUp);
+			queues.push(session.input.queue.followUp.map(item => item.text));
 		}
 	});
 	await session.prompt("same");
@@ -136,10 +136,11 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 		await entered.promise;
 		await session.prompt("later", { streamingBehavior: "followUp" });
 		await session.prompt("now", { streamingBehavior: "steer" });
-		expect(session.input.queue).toEqual({ steering: ["now"], followUp: ["later"] });
+		const queued = session.input.queue;
+		expect(queued).toMatchObject({ steering: [{ text: "now" }], followUp: [{ text: "later" }] });
 		expect(server.requests).toHaveLength(1);
 		if (operation === "取回后取消") {
-			expect(session.input.clearQueue()).toEqual({ steering: ["now"], followUp: ["later"] });
+			expect(session.input.clearQueue()).toEqual(queued);
 			const stopped = session.abort();
 			release.resolve();
 			await stopped;

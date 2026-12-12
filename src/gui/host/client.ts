@@ -9,7 +9,7 @@ import { type GuiHostEvent } from "../shared/protocol/events.ts";
 import type { GuiDelivery } from "../shared/protocol/sync.ts";
 import type { GuiHost } from "./host.ts";
 import type { GuiSession } from "./session/session.ts";
-import type { GuiExecution, SessionClient, WithSession } from "./session/execution.ts";
+import type { SessionClient } from "./session/execution-context.ts";
 import { GuiChannel } from "./channel.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
 import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
@@ -34,8 +34,6 @@ import { withWorkspaceLocation, RemoteConnectionError, type TakeRemoteWorkspace 
 interface SelectOptions {
 	draftFrom?: string | undefined;
 	takeRemote?: TakeRemoteWorkspace | undefined;
-	withSession?: WithSession | undefined;
-	selectedText?: string | undefined;
 }
 
 /** 每个连接独立导航。操作始终使用提交时的会话标识。 */
@@ -82,10 +80,9 @@ export class GuiClient {
 	get notificationDestination(): string | null { return this.attention?.destination ?? null; }
 	private navigation?: AbortController;
 	private lifetime = new AbortController();
-	private drafts = new Map<string, string>();
 	private lastViewed = new Map<string, string>();
 	private pendingSessions = new Map<string, GuiSession>();
-	private creating?: { cwd: string; task: Promise<{ cancelled: boolean }> };
+	private creating?: { cwd: string; task: Promise<void> };
 
 	constructor(readonly host: GuiHost) {
 		this.storage = new GuiStorage(host);
@@ -93,7 +90,6 @@ export class GuiClient {
 	}
 	receiveHostEvent(event: GuiHostEvent): void {
 		if (event.type === "sessionsDeleted") {
-			for (const id of event.ids) this.drafts.delete(id);
 			for (const [cwd, session] of this.pendingSessions) if (event.ids.includes(session.id)) this.pendingSessions.delete(cwd);
 			for (const [cwd, id] of this.lastViewed) if (event.ids.includes(id)) this.lastViewed.delete(cwd);
 		}
@@ -173,7 +169,7 @@ export class GuiClient {
 	async select(session: GuiSession, takeRemote?: TakeRemoteWorkspace) {
 		return this.selectTarget(session, this.beginNavigation(), { takeRemote });
 	}
-	private async selectTarget(session: GuiSession, signal: AbortSignal, { draftFrom, takeRemote, withSession, selectedText }: SelectOptions = {}) {
+	private async selectTarget(session: GuiSession, signal: AbortSignal, { draftFrom, takeRemote }: SelectOptions = {}) {
 		const previous = this.selected;
 		if (session !== previous) previous?.dialogs?.sudoFor(this.connection)?.close();
 		const refreshing = session.refreshCached();
@@ -182,18 +178,14 @@ export class GuiClient {
 		this.host.catalog.schedule();
 		if (session.pending) this.pendingSessions.set(session.cwd, session);
 		this.emit({ ...this.selectionEvent(), ...(draftFrom ? { draftFrom } : {}) });
-		this.emit({ type: "dialogs", value: [] });
-		this.emit({ type: "notices", value: [] });
 		this.emit({ type: "auth", value: null });
 		this.bind();
-		const client = this.forSession(session);
-		let execution: GuiExecution | undefined;
 		try {
 			if (refreshing) await refreshing;
-			if (signal.aborted) return { cancelled: true };
-			execution = await session.ensure(client, takeRemote);
+			if (signal.aborted) return;
+			await session.ensure(this.forSession(session), takeRemote);
 		} catch (error) {
-			if (signal.aborted) return { cancelled: true };
+			if (signal.aborted) return;
 			this.unbind();
 			this.selected = previous && this.host.sessions.get(previous.id);
 			this.host.catalog.schedule();
@@ -201,72 +193,50 @@ export class GuiClient {
 			this.bind();
 			throw error;
 		}
-		if (signal.aborted) return { cancelled: true };
+		if (signal.aborted) return;
 		this.lastViewed.set(session.cwd, session.id);
 		this.host.acceptInitial(session);
-		if (selectedText) this.emit({ type: "editor", sessionId: session.id, text: selectedText, mode: "replace" });
-		if (withSession) {
-			if (!execution) throw new Error("远程工作区未连接，当前会话只读。");
-			await execution.withSession(client, withSession);
-		}
-		return { cancelled: false };
 	}
 
-	readDraft(sessionId: string): string { return this.drafts.get(sessionId) ?? ""; }
 	forSession(session: GuiSession): SessionClient {
-		return {
-			readDraft: () => this.readDraft(session.id),
-			writeDraft: (text) => { if (this.host.sessions.get(session.id) === session) this.drafts.set(session.id, text); },
-			emit: (event) => { if (!this.closed && (event.type === "download" || event.type === "editor" || this.selected === session)) this.emit(event); },
-			newSession: (options) => this.newSession(session, options),
-			fork: (entryId, options) => this.fork(session, entryId, options),
-			switchSession: (file, options) => this.openSession({ path: file }, options),
+		return event => {
+			if (!this.closed && (event.type === "download" || event.type === "editor" || this.selected === session)) this.emit(event);
 		};
 	}
-	private async newSession(source: GuiSession, options?: Parameters<SessionClient["newSession"]>[0]) {
-		if (options) return this.createSession(source, options);
+	private async newSession(source: GuiSession) {
 		if (this.creating?.cwd === source.cwd) return this.creating.task;
 		const pending = this.pendingSessions.get(source.cwd);
 		const task = this.createSession(pending?.pending && !pending.removing ? pending : source);
 		this.creating = { cwd: source.cwd, task };
-		try { return await task; }
+		try { await task; }
 		finally { if (this.creating?.task === task) delete this.creating; }
 	}
-	private async createSession(source: GuiSession, options?: Parameters<SessionClient["newSession"]>[0]) {
+	private async createSession(source: GuiSession) {
 		const signal = this.beginNavigation();
-		const { manager, event } = await source.use(this.forSession(source), async execution =>
-			newSessionFrom(source, execution.runtime.session, options?.parentSession));
-		if (signal.aborted) return { cancelled: true };
-		if (options?.setup) {
-			await options.setup(manager);
-			if (signal.aborted) return { cancelled: true };
-		}
+		const { manager, event } = await source.use(this.forSession(source), execution => newSessionFrom(source, execution.runtime.session));
+		if (signal.aborted) return;
 		const session = this.host.register(manager, event);
-		const replacing = options === undefined && source.pending;
-		if (replacing) this.drafts.set(session.id, this.readDraft(source.id));
-		const result = await this.selectTarget(session, signal, { draftFrom: replacing ? source.id : undefined, withSession: options?.withSession });
-		if (!result.cancelled && replacing && source.pending && source.canRelease) {
-			if (this.host.initial === source) this.host.initial = session;
-			await this.host.remove([source.file]);
-		}
-		return result;
+		await this.selectTarget(session, signal, { draftFrom: source.pending ? source.id : undefined });
+		if (signal.aborted || !source.pending || !source.canRelease) return;
+		if (this.host.initial === source) this.host.initial = session;
+		await this.host.remove([source.file]);
 	}
-	private async openSession(target: SessionTarget, options?: Parameters<SessionClient["switchSession"]>[1]) {
+	private async openSession(target: SessionTarget) {
 		const signal = this.beginNavigation();
 		const session = "id" in target ? this.host.sessions.get(target.id) : await this.host.openFile(target.path);
-		if (signal.aborted) return { cancelled: true };
+		if (signal.aborted) return;
 		if (!session) throw new Error("会话已不存在。");
 		session.retryOfflineHistory();
-		return this.selectTarget(session, signal, options);
+		return this.selectTarget(session, signal);
 	}
-	private async fork(source: GuiSession, entryId: string, options?: Parameters<SessionClient["fork"]>[1]) {
+	private fork(source: GuiSession, entryId: string) {
 		const signal = this.beginNavigation();
-		return source.use(this.forSession(source), (execution) => execution.interactive.change(async () => {
-			if (signal.aborted) return { cancelled: true };
-			const { manager, event, selectedText } = forkSession(source, execution.runtime.session, entryId, options?.position);
+		return source.use(this.forSession(source), execution => execution.interactive.change(async () => {
+			if (signal.aborted) return;
+			const { manager, event, selectedText } = forkSession(source, execution.runtime.session, entryId);
 			const forked = this.host.register(manager, event);
-			const result = await this.selectTarget(forked, signal, { withSession: options?.withSession, selectedText });
-			return result.cancelled || selectedText === undefined ? result : { ...result, selectedText };
+			await this.selectTarget(forked, signal);
+			if (!signal.aborted && selectedText) this.emit({ type: "editor", sessionId: forked.id, text: selectedText, mode: "replace" });
 		}));
 	}
 
@@ -321,19 +291,14 @@ export class GuiClient {
 			case "autoTitleSession": {
 				const target = await this.host.openFile(action.path);
 				await target.refreshCached();
-				const client = this.forSession(target);
-				await target.use(client, (execution) => execution.generateTitle(client));
+				await target.use(this.forSession(target), execution => execution.interactive.generateTitle());
 				return;
 			}
 		}
 		const source = this.resolveSession(sessionId);
-		if (action.action === "draft") {
-			this.drafts.set(source.id, action.text);
-			return;
-		}
 		if (action.action === "rename" && source.offline) return this.host.rename(source.file, action.name, this);
-		if (action.action === "new") { await this.newSession(source); return; }
-		if (action.action === "fork") { await this.fork(source, action.entryId); return; }
+		if (action.action === "new") return this.newSession(source);
+		if (action.action === "fork") return this.fork(source, action.entryId);
 		if (action.action === "import") {
 			const signal = this.beginNavigation();
 			const manager = await importSession(action.content, source, signal);
@@ -357,11 +322,11 @@ export class GuiClient {
 		if (action.action === "clearNotices" || action.action === "abort" || action.action === "cancelLogin") return source.control(action, client);
 		if (action.action === "prompt") {
 			// 内置命令可能替换并释放 source，先结束本次占用。
-			const next = await source.use(client, execution => execution.dispatch(action, client));
+			const next = await source.use(client, execution => execution.dispatch(action));
 			if (next) await this.perform(next, source.id);
 			return;
 		}
-		return source.use(client, (execution) => execution.dispatch(action, client));
+		return source.use(client, (execution) => execution.dispatch(action));
 	}
 	query<Q extends GuiQuery>(query: Q, sessionId: string | null): Promise<GuiQueryResults[Q["query"]]>;
 	query(query: GuiQuery, sessionId: string | null): Promise<GuiQueryResults[GuiQuery["query"]]> {
@@ -405,13 +370,9 @@ export class GuiClient {
 			if (!session.dialogs) throw new Error("对话框已结束，请刷新当前状态。");
 			return session.dialogs.reveal(query.id);
 		}
-		const offline = session.offline;
-		if (offline && query.query === "subagentTranscript") return offline.runs.read(query.runId, query.offset);
-		if (offline && query.query === "image") return offline.payloads.image(query.id);
-		if (offline && query.query === "toolOutput") return offline.payloads.toolOutput(query.id);
 		if (query.query === "files") return session.withWorktree(this.forSession(session), async tree =>
 			(await completeWorkspacePaths(tree, query.prefix, canReferenceFile)).map(item => item.value));
-		return session.use(this.forSession(session), (execution) => execution.query(query));
+		return session.query(this.forSession(session), query);
 	}
 	private async selectWorkspace(input: string, base: string) {
 		const signal = this.beginNavigation();
@@ -441,7 +402,7 @@ export class GuiClient {
 			if (!file) throw error;
 			const session = await this.host.openFile(file);
 			signal.throwIfAborted();
-			session.showOffline(error.message);
+			session.rememberOffline(error.message);
 			await this.selectTarget(session, signal);
 		}
 	}

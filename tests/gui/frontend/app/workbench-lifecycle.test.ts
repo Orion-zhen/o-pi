@@ -5,12 +5,14 @@ import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { useGui } from "../../../../src/gui/frontend/app/use-gui.ts";
 import { readGuiDefaults } from "../../../../src/gui/host/config/preferences.ts";
+import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
 import { useReactFixture } from "../../helpers/react-fixture.ts";
 
 vi.mock("../../../../src/gui/frontend/connection/connection.ts", () => ({ connectGui: vi.fn() }));
-const render = useReactFixture(() => vi.resetAllMocks());
+const render = useReactFixture(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 
-it("连接就绪但未收到工作区时不读取文件，工作区失效与恢复控制后续读取", async () => {
+async function openGui() {
+	Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
 	vi.stubGlobal("localStorage", { getItem: () => null });
 	vi.stubGlobal("sessionStorage", { getItem: () => null });
 	Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false }) });
@@ -19,12 +21,12 @@ it("连接就绪但未收到工作区时不读取文件，工作区失效与恢�
 	const connection: GuiConnection = {
 		send: async () => { throw new Error("未提供操作"); },
 		query: async () => { throw new Error("未提供查询"); },
-		close() {},
+		close: vi.fn(),
 	};
-	vi.spyOn(connection, "send").mockResolvedValue(undefined);
+	const send = vi.spyOn(connection, "send").mockResolvedValue(undefined);
 	const query = vi.spyOn(connection, "query").mockImplementation(async (request) => {
 		switch (request.query) {
-			case "guiConfig": return { state: "ready", path: "/gui.jsonc", content: "", defaults, value: defaults };
+			case "guiConfig": return { state: "ready", path: "/gui.jsonc", content: null, defaults, value: defaults };
 			case "workspaceGit": return null;
 			case "workspaceFiles": return [];
 			default: throw new Error(`未提供查询: ${request.query}`);
@@ -35,32 +37,57 @@ it("连接就绪但未收到工作区时不读取文件，工作区失效与恢�
 	vi.mocked(connectGui).mockImplementation((onStatus, onEvent) => { emit = onEvent; onStatus("connected"); return connection; });
 	const receive = (event: GuiEvent) => act(async () => { emit(event); });
 	let gui: ReturnType<typeof useGui>;
-	const current = () => gui;
 	function View() { gui = useGui(); return null; }
 	await render(createElement(View));
-	expect(current().connection.connected).toBe(true);
-	expect(current().navigation.cwd).toBe("");
+	return { receive, send, close: connection.close, query, workspaceQueries, navigation: () => gui.navigation };
+}
+
+const session = { id: "first", cwd: "/workspace", path: "/sessions/first.jsonl" };
+it("选择工作区后开始读取文件，工作区失效时暂停，恢复后重新加载", async () => {
+	const { receive, query, workspaceQueries, navigation } = await openGui();
+	expect(navigation().cwd).toBe("");
 	expect(workspaceQueries()).toEqual([]);
 
 	await receive({ type: "workspaceRoot", path: "/workspace" });
 	expect(workspaceQueries()).toEqual([]);
-	expect(current().navigation.sessionAction).toBeUndefined();
-	await current().navigation.globalSend({ action: "saveMcpConfig", original: "", content: "{}" });
-	expect(connection.send).toHaveBeenLastCalledWith({ action: "saveMcpConfig", original: "", content: "{}" }, null);
-
-	await receive({ type: "selected", session: { id: "first", cwd: "/workspace", path: "/sessions/first.jsonl" } });
-	await current().navigation.sessionAction?.({ action: "new" });
-	expect(connection.send).toHaveBeenLastCalledWith({ action: "new" }, "first");
-	expect(workspaceQueries()).toHaveLength(2);
-	expect(current().navigation.workbench.directories[""]).toEqual({ state: "ready", value: [] });
-	expect(current().navigation.workbench.git).toEqual({ state: "ready", value: null });
+	await receive({ type: "selected", session });
+	expect(workspaceQueries()).toEqual([
+		{ query: "workspaceFiles", cwd: session.cwd, path: "" },
+		{ query: "workspaceGit", cwd: session.cwd },
+	]);
+	expect(navigation().workbench.directories[""]).toEqual({ state: "ready", value: [] });
+	expect(navigation().workbench.git).toEqual({ state: "ready", value: null });
 
 	query.mockClear();
-	await receive({ type: "workspaces", value: [{ path: "/workspace", exists: false }] });
+	await receive({ type: "workspaces", value: [{ path: session.cwd, exists: false }] });
+	expect(navigation().workspaceMissing).toBe(true);
 	expect(workspaceQueries()).toEqual([]);
 
-	await receive({ type: "workspaces", value: [{ path: "/workspace", exists: true }] });
+	await receive({ type: "workspaces", value: [{ path: session.cwd, exists: true }] });
 	expect(workspaceQueries()).toHaveLength(2);
-	expect(current().navigation.workbench.directories[""]).toEqual({ state: "ready", value: [] });
-	expect(current().navigation.workbench.git).toEqual({ state: "ready", value: null });
+	expect(navigation().workbench.directories[""]).toEqual({ state: "ready", value: [] });
+	expect(navigation().workbench.git).toEqual({ state: "ready", value: null });
+});
+
+it("窗口隐入后台时暂停刷新，恢复后按当前打开的会话列表刷新一次", async () => {
+	vi.useFakeTimers();
+	const { receive, send, close } = await openGui();
+	expect(send).toHaveBeenCalledWith({ action: "sessions", all: false }, null);
+	await receive({ type: "selected", session });
+	await receive({ type: "snapshot", value: { ...guiSnapshot(), sessionId: session.id, cwd: session.cwd } });
+	send.mockClear();
+	Object.defineProperty(document, "visibilityState", { value: "hidden" });
+	document.dispatchEvent(new window.Event("visibilitychange"));
+	await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+	expect(send.mock.calls).toEqual([[{ action: "observe", visible: false }, null]]);
+
+	Object.defineProperty(document, "visibilityState", { value: "visible" });
+	document.dispatchEvent(new window.Event("visibilitychange"));
+	window.dispatchEvent(new window.Event("focus"));
+	await receive({ type: "panel", panel: { kind: "sessions" } });
+	send.mockClear();
+	await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+	expect(send.mock.calls).toEqual([[{ action: "sessions", all: true }, null]]);
+	await render(null);
+	expect(close).toHaveBeenCalledOnce();
 });

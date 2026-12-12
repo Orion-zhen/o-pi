@@ -37,21 +37,19 @@ for (const text of ["", "先检查文件。"])
 		const initial = await shape.getAttribute("d");
 		await expect.poll(() => shape.getAttribute("d")).not.toBe(initial);
 		tool.resolve({ tool: "read", args: { path: "example.txt" }, text });
-		await expect(page.locator('.tool-activity[data-state="completed"]')).toBeVisible();
+		await expect(page.getByRole("button", { name: /^读取.*完成/ })).toBeVisible();
 		await expect.poll(() => model.requests.some((request) => request.messages?.some((message) => message.role === "tool"))).toBe(true);
 		if (text) {
-			const process = page.locator('.assistant-reply > .reply-process');
-			const summary = process.locator(':scope > .disclosure-trigger .reply-status-label');
-			const nested = process.locator('.reply-activity .reply-status-label');
+			const process = page.getByRole("button", { name: /^本轮过程/ });
+			const summary = process.locator(".reply-status-label");
+			const nested = page.locator(".reply-activity .reply-status-label");
 			await expect.poll(() => animationStates(nested)).toEqual(["running"]);
-			await process.locator(':scope > .disclosure-trigger').click();
-			await expect(process).toHaveAttribute("data-state", "closed");
+			await process.click();
+			await expect(process).toHaveAttribute("aria-expanded", "false");
 			await expect.poll(() => animationStates(nested)).toEqual(["paused"]);
 			await expect.poll(() => animationStates(summary)).toEqual(["running"]);
-			await process.locator(':scope > .disclosure-trigger').click();
-			await process.locator(':scope > [data-slot="collapsible-content"] > .collapse-content').evaluate(async (element) => {
-				await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
-			});
+			await process.click();
+			await expect(nested).toBeVisible();
 			await nested.scrollIntoViewIfNeeded();
 			await expect(nested).toBeInViewport();
 			await expect.poll(() => animationStates(nested)).toEqual(["running"]);

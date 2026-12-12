@@ -1,4 +1,5 @@
-import { mcpDuplicateKeys, mcpNameKey, mcpObject, parseMcpConfig, validateMcpServer, type McpConfig, type McpIssue, type McpObject } from "../../../shared/config/mcp-validation.ts";
+import { isRecord } from "../../../../harness/platform/record.ts";
+import { mcpDuplicateKeys, mcpNameKey, parseMcpConfig, validateMcpServer, type McpConfig, type McpIssue, type McpObject } from "../../../shared/config/mcp-validation.ts";
 
 export const mcpMapFields = ["env", "headers", "toolExposure"] as const;
 export type McpMapField = typeof mcpMapFields[number];
@@ -22,10 +23,10 @@ export function mcpId(): number { return nextId++; }
 
 export function createMcpServer(name: string, value: unknown): McpServerDraft {
 	const id = mcpId();
-	if (!mcpObject(value)) return { id, name, raw: value };
+	if (!isRecord(value)) return { id, name, raw: value };
 	const config = { ...value };
 	const maps: EditableMcpServer["maps"] = {};
-	for (const field of mcpMapFields) if (mcpObject(config[field])) {
+	for (const field of mcpMapFields) if (isRecord(config[field])) {
 		maps[field] = Object.entries(config[field]).map(([key, value]) => ({ id: mcpId(), key, value }));
 		delete config[field];
 	}

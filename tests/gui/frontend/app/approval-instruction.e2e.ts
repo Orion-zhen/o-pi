@@ -8,7 +8,7 @@ import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 test("拒绝推送并将说明返回给代理，原草稿不丢失", async ({ page }) => {
 	const channel = await replayTranscript(page, guiSnapshot());
-	const dialogs = new GuiDialogs((event) => channel.accept(event), () => 0, { get: () => "", set: () => {} });
+	const dialogs = new GuiDialogs((event) => channel.accept(event), () => 0);
 	const command = "git push origin main";
 	const request = await buildBashApprovalRequest(command, { command, cwd: "/project", env: {} }, { runtime: localApprovalPaths });
 	await page.route("**/api/action", async (route) => {

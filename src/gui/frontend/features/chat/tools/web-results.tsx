@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import { ExternalLink as LinkIcon, Globe } from "lucide-react";
 import type { GuiWebFetch, GuiWebSearch } from "../../../../shared/messages/tool-details.ts";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
@@ -5,7 +6,7 @@ import { Disclosure } from "@/ui/disclosure.tsx";
 import { Content } from "../messages/content.tsx";
 import { ExternalLink } from "@/ui/content/external-link.tsx";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
-import { clean, record } from "@/ui/content/format.ts";
+import { clean } from "@/ui/content/format.ts";
 
 function WebCard({ url, title, snippet, rank, provider }: { url: string; title?: string; snippet?: string; rank?: number; provider?: string }) {
 	const domain = URL.canParse(url) ? new URL(url).hostname : "";
@@ -29,7 +30,7 @@ export function WebSearchResult({ details }: { details: GuiWebSearch }) {
 
 export function WebFetchResult({ details, content }: { details: GuiWebFetch; content: unknown }) {
 	const range = details.range;
-	const images = Array.isArray(content) ? content.filter((block: unknown) => record(block) && block.type === "image") : [];
+	const images = Array.isArray(content) ? content.filter((block: unknown) => isRecord(block) && block.type === "image") : [];
 	return <div className="web-fetch-result">
 		<WebCard url={details.final_url} {...(details.title ? { title: details.title } : {})} />
 		<p className="tool-note">{range.kind === "find" ? `${range.matches} 处匹配 · ${range.passages.length} 个片段`

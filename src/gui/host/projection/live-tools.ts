@@ -23,21 +23,18 @@ export class GuiLiveTools {
 		const id = event.toolCallId;
 		if (event.type === "tool_execution_start") {
 			const rootId = event.parentToolCallId === undefined ? id : this.get(event.parentToolCallId).rootId;
-			this.calls.set(id, { rootId, value: { id, name: event.toolName, arguments: structuredClone(event.args), status: "unfinished" } });
+			this.calls.set(id, { rootId, value: { id, name: event.toolName, status: "unfinished",
+				...(rootId !== id && { arguments: structuredClone(event.args) }),
+			} });
 			return;
 		}
 		const current = this.get(id);
 		if (event.type === "tool_execution_update") {
-			this.calls.set(id, { ...current, value: { ...current.value, arguments: structuredClone(event.args),
+			this.calls.set(id, { ...current, value: { ...current.value,
 				output: this.payloads.progress(id, event.toolName, structuredClone(event.partialResult)) } });
 			return;
 		}
-		const root = current.rootId === id;
-		const mutation = root || event.isError ? undefined : nestedMutation(id, event.toolName, event.result);
-		let output: GuiToolOutput | undefined;
-		if (root) output = this.payloads.retainResult(id, event.toolName, structuredClone(event.result));
-		else if (mutation) output = this.payloads.complete(id, event.toolName, { content: [], details: { diff: mutation.diff } });
-		else if (event.isError) output = this.payloads.complete(id, event.toolName, structuredClone(event.result));
+		const output = this.finalOutput(current.rootId, event);
 		const { output: _progress, ...value } = current.value;
 		this.calls.set(id, { ...current, value: { ...value, name: event.toolName, status: event.isError ? "error" : "ok",
 			...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
@@ -45,10 +42,28 @@ export class GuiLiveTools {
 		} });
 	}
 
-	outputFor(id: string): GuiToolOutput | undefined { return this.calls.get(id)?.value.output; }
+	private finalOutput(rootId: string, event: Extract<ToolEvent, { type: "tool_execution_end" }>): GuiToolOutput | undefined {
+		const { toolCallId: id, toolName, result, isError } = event;
+		if (id === rootId) return this.payloads.retainResult(id, toolName, structuredClone(result), isError);
+		// 嵌套调用只临时展示失败和写入差异，父会话历史会从会话树恢复。
+		if (isError) return this.payloads.progress(id, toolName, structuredClone(result), true);
+		const mutation = nestedMutation(id, toolName, result);
+		if (mutation) return this.payloads.progress(id, toolName, { content: [], details: { diff: mutation.diff } });
+	}
 
-	settle(id: string): void {
-		for (const [callId, call] of this.calls) if (call.rootId === id) this.calls.delete(callId);
+	retainNestedOutput(id: string): GuiToolOutput | undefined {
+		const call = this.calls.get(id)?.value;
+		if (!call?.output || call.status === "unfinished") return;
+		this.payloads.detachProgress(id);
+		return call.output;
+	}
+
+	settle(id?: string): void {
+		for (const [callId, call] of this.calls) {
+			if (id !== undefined && call.rootId !== id) continue;
+			this.payloads.releaseProgress(callId);
+			this.calls.delete(callId);
+		}
 	}
 
 	private get(id: string): LiveCall {
@@ -62,7 +77,7 @@ export class GuiLiveTools {
 		const nested = new Map<string, GuiNestedCall[]>();
 		for (const { rootId, value } of this.calls.values()) {
 			if (value.id === rootId) tools.push({
-				toolCallId: value.id, toolName: value.name, args: value.arguments, output: value.output,
+				toolCallId: value.id, output: value.output,
 				...(value.status === "unfinished" ? {} : { completion: {
 					isError: value.status === "error", ...(value.durationMs === undefined ? {} : { durationMs: value.durationMs }),
 				} }),

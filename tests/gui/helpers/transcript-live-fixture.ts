@@ -1,10 +1,12 @@
 import path from "node:path";
-import { projectToolOutput } from "../../../src/gui/shared/messages/tool-output.ts";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { GuiPayloads } from "../../../src/gui/shared/projection/payloads.ts";
+import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
 import type { Page } from "@playwright/test";
 import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
 import type { GuiQuery } from "../../../src/gui/shared/protocol/queries.ts";
 import type { GuiSnapshot } from "../../../src/gui/shared/protocol/state.ts";
-import type { GuiEntry, GuiMessage } from "../../../src/gui/shared/messages/types.ts";
+import type { GuiEntry } from "../../../src/gui/shared/messages/types.ts";
 import { GuiChannel } from "../../../src/gui/host/channel.ts";
 import { readGuiDefaults } from "../../../src/gui/host/config/preferences.ts";
 import { assistant } from "./transcript-fixtures.ts";
@@ -12,8 +14,9 @@ import { guiSnapshot } from "./snapshot-fixture.ts";
 
 export function liveSnapshot(): GuiSnapshot {
 	const entries: GuiEntry[] = [];
-	const append = (message: GuiMessage & { timestamp: number }) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
-		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined });
+	const payloads = new GuiPayloads();
+	const append = (message: AgentMessage) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
+		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [payloads.message(message)], label: undefined });
 	append({ role: "user", content: "检查项目并持续报告进度", timestamp: 1 });
 	for (let index = 0; index < 220; index++) {
 		const file = `module-${index}.ts`;
@@ -23,9 +26,9 @@ export function liveSnapshot(): GuiSnapshot {
 			{ type: "toolCall", id: `read-${index}`, name: "read", arguments: { path: file } },
 		]), timestamp: index * 2 + 2 });
 		append({ role: "toolResult", toolCallId: `read-${index}`, toolName: "read", isError: false, timestamp: index * 2 + 3,
-			output: { preview: projectToolOutput("read", { content: [{ type: "text", text: code }], details: {
+			content: [{ type: "text", text: code }], details: {
 				path: file, total_lines: 60, segments: [{ content: code, start_line: 1, end_line: 60 }],
-			} }) } });
+			} });
 	}
 	const snapshot = guiSnapshot();
 	return {
@@ -47,7 +50,7 @@ export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null)
 		if (url.pathname === "/api/query") {
 			const { value } = route.request().postDataJSON() as { value: GuiQuery };
 			switch (value.query) {
-				case "guiConfig": await route.fulfill({ json: { state: "ready", path: "/fixture/gui.jsonc", content: "", defaults, value: defaults } }); return;
+				case "guiConfig": await route.fulfill({ json: { state: "ready", path: "/fixture/gui.jsonc", content: null, defaults, value: defaults } }); return;
 				case "workspaceGit": await route.fulfill({ json: null }); return;
 				case "workspaceFiles": case "complete": await route.fulfill({ json: [] }); return;
 				default: throw new Error(`回放未提供查询: ${value.query}`);
@@ -58,7 +61,10 @@ export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null)
 	const connected = Promise.withResolvers<GuiChannel>();
 	await page.routeWebSocket(`${origin.replace("http:", "ws:")}/api/events*`, (socket) => {
 		const channel = new GuiChannel((delivery) => socket.send(JSON.stringify(delivery)));
-		socket.onMessage((message) => { const { ack } = JSON.parse(String(message)) as { ack: number }; channel.acknowledge(ack); });
+		socket.onMessage((message) => {
+			const control = JSON.parse(String(message)) as GuiControl;
+			if (control.kind === "ack") channel.acknowledge(control.id);
+		});
 		socket.onClose(() => channel.close());
 		const events: GuiFrameEvent[] = [
 			{ type: "client", id: "fixture", serverId: "fixture-server" },

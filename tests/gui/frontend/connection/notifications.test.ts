@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import type { Attention } from "../../../../src/harness/integrations/attention.ts";
 import type { GuiControl } from "../../../../src/gui/shared/protocol/connection.ts";
+import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { GuiChannel } from "../../../../src/gui/host/channel.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { notificationDestination, showBrowserNotification } from "../../../../src/gui/frontend/connection/notifications.ts";
@@ -28,10 +30,10 @@ it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达
 	let receive: ((event: { data: string }) => void) | undefined;
 	let draw: FrameRequestCallback | undefined;
 	const channel = new GuiChannel((delivery) => receive?.({ data: JSON.stringify(delivery) }));
-	const send = vi.fn((data: string) => {
+	function send(data: string) {
 		const control = JSON.parse(data) as GuiControl;
 		if (control.kind === "ack") channel.acknowledge(control.id);
-	});
+	}
 	vi.stubGlobal("WebSocket", class {
 		static OPEN = 1;
 		readyState = 1;
@@ -48,15 +50,21 @@ it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达
 	const listener = vi.fn();
 	const connection = connectGui(vi.fn(), listener);
 	try {
-		for (let i = 0; i < 6; i++) { channel.accept({ type: "activity", value: [] }); await Promise.resolve(); }
+		const snapshot = { ...guiSnapshot(), running: true, streaming: true };
+		channel.accept({ type: "snapshot", value: snapshot });
+		for (const text of ["正", "正在", "正在读", "正在读取", "正在读取文件"]) {
+			await Promise.resolve();
+			channel.accept({ type: "stream", sessionId: snapshot.sessionId, appendOnly: true,
+				value: assistant([{ type: "text", text }], "pending") });
+		}
 		channel.accept({ type: "notification", value });
 		expect(listener).toHaveBeenCalledExactlyOnceWith({ type: "notification", value });
-		expect(send).not.toHaveBeenCalled();
 		draw?.(0);
-		expect(send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ kind: "ack", id: 4 }));
 		await Promise.resolve();
 		draw?.(1);
-		expect(send).toHaveBeenLastCalledWith(JSON.stringify({ kind: "ack", id: 5 }));
+		expect(listener.mock.calls.at(-1)?.[0]).toMatchObject({
+			type: "snapshot", value: { streamingMessage: { content: [{ text: "正在读取文件" }] } },
+		});
 	} finally { connection.close(); channel.close(); }
 });
 
@@ -89,8 +97,8 @@ it("浏览器通知使用首条消息摘要，点击定位会话，撤销权限�
 });
 
 it.each([
-	{ name: "  会话\n 标题  ", firstMessage: "首条消息", body: "会话 标题" },
-	{ name: "  ", firstMessage: " 首条\n 消息 ", body: "首条 消息" },
+	{ name: "会话  标题", firstMessage: "首条消息", body: "会话 标题" },
+	{ name: undefined, firstMessage: " 首条\n 消息 ", body: "首条 消息" },
 	{ name: undefined, firstMessage: "", body: "新会话" },
 	{ name: "😀".repeat(80), firstMessage: "", body: "😀".repeat(80) },
 	{ name: "😀".repeat(81), firstMessage: "", body: `${"😀".repeat(80)}…` },

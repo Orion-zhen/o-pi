@@ -1,5 +1,6 @@
 import { equalConfigValues } from "../../workspace/config/values.ts";
-import { configObject, type ConfigObject } from "../config/document.ts";
+import { isRecord } from "../../platform/record.ts";
+import type { ConfigObject } from "../config/document.ts";
 
 export const serviceConnectionTimeoutMs = 8_000;
 
@@ -10,7 +11,7 @@ function connectionFields(config: ConfigObject | undefined) {
 	const endpoints = new Set<string>();
 	if ((!api || !baseUrl) && Array.isArray(config.models)) {
 		for (const model of config.models) {
-			if (!configObject(model)) continue;
+			if (!isRecord(model)) continue;
 			const protocol = model.api ?? api;
 			const address = model.baseUrl ?? baseUrl;
 			// 未指定的连接可能由同名 SDK 模型提供。

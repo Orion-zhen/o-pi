@@ -16,18 +16,18 @@ function requireRegularFile(info: Stats) {
 	if (!info.isFile()) throw new Error("~/.ssh/config 不是普通文件。");
 }
 
-export async function readSshConfig(): Promise<string> {
+export async function readSshConfig(): Promise<string | null> {
 	const file = configPath();
 	try {
 		requireRegularFile(await lstat(file));
 		return decoder.decode(await readFile(file));
 	} catch (error) {
-		if (isNotFound(error)) return "";
+		if (isNotFound(error)) return null;
 		throw error;
 	}
 }
 
-export async function saveSshConfig(original: string, content: string): Promise<void> {
+export async function saveSshConfig(original: string | null, content: string): Promise<void> {
 	const file = configPath();
 	const program = sshProgram();
 	const directory = await mkdtemp(path.join(tmpdir(), "opi-ssh-config-"));

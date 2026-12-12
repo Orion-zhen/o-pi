@@ -115,7 +115,7 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 				</Button>
 			</div>
 			<p className="model-default-summary">
-				全局默认：{defaults.provider ?? "未设置提供方"} / {defaults.id ?? "未设置模型"} · {defaults.thinking ?? "未设置思考等级"}
+				全局默认：{defaults.provider ?? "未设置提供方"} / {defaults.id ?? "未设置模型"} · {defaults.thinking}
 			</p>
 			<div className="model-search">
 				<Search aria-hidden="true" />

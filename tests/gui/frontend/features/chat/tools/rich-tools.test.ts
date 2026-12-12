@@ -1,14 +1,13 @@
 import { createElement } from "react";
 import { projectToolOutput } from "../../../../../../src/gui/shared/messages/tool-output.ts";
-import { renderWithMemory } from "../../../../helpers/render.ts";
-import { parseHTML } from "linkedom";
+import { renderWithTooltip } from "../../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import { ToolResult } from "../../../../../../src/gui/frontend/features/chat/tools/tool-results.tsx";
 import { fetchDetails, searchDetails } from "./rich-tool-fixtures.ts";
 
 function render(name: string, details: unknown, content: unknown = []) {
-	const tool = { id: "rich-tool", name, args: {}, state: "completed" as const, output: projectToolOutput(name, { content, details }) };
-	return parseHTML(renderWithMemory(createElement(ToolResult, { tool }))).document;
+	const tool = { id: "rich-tool", name, args: {}, state: "completed" as const, output: projectToolOutput(name, { content, details }, false) };
+	return renderWithTooltip(createElement(ToolResult, { tool }));
 }
 
 it("编辑函数后，变更卡片也列出调用方的类型错误", () => {
@@ -39,6 +38,12 @@ describe("文件列表图标", () => {
 });
 
 describe("外部工具内容", () => {
+	it.each(["script.ps1", "module.psm1"])("读取 %s 时按 PowerShell 高亮", (path) => {
+		const content = "Get-ChildItem";
+		const doc = render("read", { path, total_lines: 1, segments: [{ content, start_line: 1, end_line: 1 }] });
+		expect(doc.querySelector("code.language-powershell")?.textContent).toContain(content);
+	});
+
 	it("历史 read 结果没有结构化详情时仍显示文件正文", () => {
 		const text = "export const answer = 42;";
 		const doc = render("read", undefined, [{ type: "text", text }]);
@@ -54,8 +59,8 @@ describe("外部工具内容", () => {
 		expect(doc.querySelector('a[href^="javascript:"]')).toBeNull();
 	});
 
-	it("网页查找只按片段数展示，不依赖片段坐标", () => {
-		const doc = render("webfetch", { ...fetchDetails, range: { kind: "find", matches: 3, passages: [{}, {}] } });
+	it("网页查找结果显示匹配数和片段数", () => {
+		const doc = render("webfetch", { ...fetchDetails, range: { kind: "find", matches: 3, passages: [{ start: 0, end: 100 }, { start: 300, end: 400 }] } });
 		expect(doc.querySelector(".web-fetch-result .tool-note")?.textContent).toContain("3 处匹配 · 2 个片段");
 	});
 

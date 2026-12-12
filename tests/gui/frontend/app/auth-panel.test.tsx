@@ -1,30 +1,21 @@
-import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { parseHTML } from "linkedom";
+import { act } from "react";
 import { expect, it, vi } from "vitest";
-import { Panel } from "../../../../src/gui/frontend/app/panels.tsx";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { ProviderAuth } from "../../../../src/gui/frontend/features/auth/provider-auth.tsx";
+import { useReactFixture } from "../../helpers/react-fixture.ts";
 
-vi.mock("../../../../src/gui/frontend/ui/panel-dialog.tsx", () => ({
-	PanelDialog: ({ children }: { children: ReactNode }) => children,
-}));
+const render = useReactFixture();
 
-it("认证页只显示 provider 支持的登录入口，已配置状态不影响登录能力", () => {
-	const snapshot = guiSnapshot();
-	snapshot.providers = [
-		{ id: "openai-codex", name: "Codex", apiKey: false, oauth: true, authenticated: true },
-		{ id: "key-only", name: "Key only", apiKey: true, oauth: false, authenticated: false },
+it("认证页按服务提供登录方式，已配置的服务可重新登录或退出", async () => {
+	const send = vi.fn(async () => {});
+	await render(<ProviderAuth providers={[
+		{ id: "openai-codex", name: "OpenAI Codex", apiKey: false, oauth: true, authenticated: true },
+		{ id: "deepseek", name: "DeepSeek", apiKey: true, oauth: false, authenticated: false },
 		{ id: "anthropic", name: "Anthropic", apiKey: true, oauth: true, authenticated: false },
-		{ id: "ambient", name: "Ambient", apiKey: false, oauth: false, authenticated: true },
-	];
-	const { document } = parseHTML(renderToStaticMarkup(<Panel ref={null} panel={{ kind: "auth" }} snapshot={snapshot}
-		sessionList={null} send={async () => { throw new Error("本测试不提交操作"); }} canSubmit close={() => {}} restoreFocus={() => {}} />));
-	expect([...document.querySelectorAll(".list-row")].map((row) =>
-		[...row.querySelectorAll("button")].map((button) => button.textContent),
-	)).toEqual([
-		["OAuth", "退出"],
-		["API Key"],
-		["API Key", "OAuth"],
-		["退出"],
+	]} send={send} disabled={false} />);
+	const rows = [...document.querySelectorAll(".list-row")];
+	expect(rows.map(row => [...row.querySelectorAll("button")].map(button => button.textContent))).toEqual([
+		["OAuth", "退出"], ["API Key"], ["API Key", "OAuth"],
 	]);
+	await act(async () => rows[1]?.querySelector("button")?.click());
+	expect(send).toHaveBeenCalledWith({ action: "login", provider: "deepseek", type: "api_key" });
 });

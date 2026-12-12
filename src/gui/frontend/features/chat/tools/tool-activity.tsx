@@ -43,7 +43,7 @@ function StandardToolActivity({ tool }: { tool: Activity }) {
 	const active = tool.state === "running" || tool.state === "preparing";
 	const error = tool.state === "failed" ? errorSummary(tool) : "";
 	return (
-		<section className="tool-activity" data-state={tool.state}>
+		<section className="tool-activity">
 			<Collapsible open={open} onOpenChange={setOpen}>
 			<ToolSummary tool={tool} open={open} />
 			<ActivityError>{error}</ActivityError>

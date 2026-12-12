@@ -76,7 +76,7 @@ export const WorkspaceTree = memo(function WorkspaceTree({ workbench, openFile, 
 			const { entry, depth, state: { change, descendants, ignored } } = row;
 			const open = workbench.expanded.has(entry.path);
 			const directory = entry.kind === "directory";
-			const toggle = () => workbench.toggleDirectory(entry.path, entry.virtual);
+			const toggle = () => workbench.toggleDirectory(entry);
 			const state = change ? gitStatusLabels[change.status] : descendants ? `${descendants} 个文件变更` : ignored ? "Git 忽略项" : "";
 			const navigation = list.entryProps(index);
 			const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

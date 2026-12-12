@@ -1,8 +1,8 @@
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
 import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 
 export const FileLinksContext = createContext<{
-	cwd: string;
+	renderImage(path: string, label: string, hint: string): ReactNode;
 	resolve(href: string): string | undefined;
 	openFile(path: string): void;
 } | null>(null);

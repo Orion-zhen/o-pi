@@ -8,7 +8,7 @@ import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 test("展开相关变量不读取敏感值，收起后变量和目标重新隐藏", async ({ page }) => {
 	const channel = await replayTranscript(page, guiSnapshot());
-	const dialogs = new GuiDialogs((event) => channel.accept(event), () => 0, { get: () => "", set: () => {} });
+	const dialogs = new GuiDialogs((event) => channel.accept(event), () => 0);
 	let reads = 0;
 	await page.route("**/api/query", async (route) => {
 		const { value } = route.request().postDataJSON() as { value: GuiQuery };

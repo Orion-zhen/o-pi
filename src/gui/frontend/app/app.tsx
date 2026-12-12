@@ -33,7 +33,6 @@ import { useGui } from "./use-gui.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { StartupEntranceContext, type StartupRegion } from "./welcome/startup-entrance.tsx";
 import { isTouchInput } from "@/ui/input-mode.ts";
-import { GuiQueryContext } from "@/connection/query-context.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -216,7 +215,7 @@ export function App() {
 			{panel?.kind === "settings" ? <RegionBoundary scope="settings" inline={false} key="settings" onFailure={panels.closePanel}>
 				<SettingsDialog ref={panelContent} close={panels.closePanel} initialCategory={panel.category} session={ready} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} disabled={!navigation.canChangeSession} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
 			</RegionBoundary> : panel && session?.state === "ready" && (
-				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><GuiQueryContext value={session.query}><Panel
+				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><Panel
 					ref={panelContent}
 					restoreFocus={restoreFocus}
 					panel={panel}
@@ -226,13 +225,13 @@ export function App() {
 					send={session.send}
 					canSubmit={navigation.canSubmit}
 					close={panels.closePanel}
-				/></GuiQueryContext></RegionBoundary>
+				/></RegionBoundary>
 			)}
 			</AnimatePresence>
 			<AnimatePresence mode="wait">
-			{session && dialog && <RegionBoundary scope="dialog" inline={false} key={dialog.id}><GuiQueryContext value={session.query}>
-				<Dialog restoreFocus={restoreFocus} dialog={dialog} send={session.send} />
-			</GuiQueryContext></RegionBoundary>}
+			{session && dialog && <RegionBoundary scope="dialog" inline={false} key={dialog.id}>
+				<Dialog restoreFocus={restoreFocus} dialog={dialog} send={session.send} reveal={() => session.query({ query: "approvalDetails", id: dialog.id })} />
+			</RegionBoundary>}
 			</AnimatePresence>
 			</StartupEntranceContext></ImagePreviewProvider>
 		</TooltipProvider></NotificationErrorContext>

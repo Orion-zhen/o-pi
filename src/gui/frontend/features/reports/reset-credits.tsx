@@ -46,7 +46,7 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 					const confirming = id !== undefined && confirmation.armed === id;
 					const pending = id !== undefined && action.pendingId === id;
 					const expired = credit.expiresAt !== undefined && Date.parse(credit.expiresAt) <= Date.parse(generatedAt);
-					return <li className="reset-credit-row" key={id ?? index}>
+					return <li key={id ?? index}>
 						{credit.status !== "available" && <span className="reset-credit-status">{credit.status}</span>}
 						<dl><dt>发放时间</dt><dd><time dateTime={credit.grantedAt}>{dateTime(credit.grantedAt, timeZone)}</time></dd></dl>
 						<dl><dt>到期时间</dt><dd>{credit.expiresAt === undefined ? "无到期时间" : <time dateTime={credit.expiresAt}>{dateTime(credit.expiresAt, timeZone)}</time>}</dd></dl>

@@ -1,8 +1,9 @@
+import { editJsonc } from "@/forms/config-text.ts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Plus } from "lucide-react";
 import type { Query } from "../../../../shared/protocol/queries.ts";
-import { editModelsDocument, parseServiceDraft, serviceDraftChanged } from "./service-draft.ts";
+import { parseServiceDraft, serviceDraftChanged } from "./service-draft.ts";
 import { emptyModelsDocument } from "../../../../../harness/models/config/document.ts";
 import { createModelsValidator } from "../../../../../harness/models/config/validation.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
@@ -13,7 +14,6 @@ import { Feedback } from "@/ui/feedback.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { SettingsHeading, SettingsSourceButton } from "@/forms/settings-controls.tsx";
-import { configDraftText } from "@/forms/use-config-draft.ts";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { AddServiceItem } from "./add-service-item.tsx";
@@ -36,7 +36,7 @@ export function ModelServicesSettings({ globalQuery, ...props }: Props) {
 }
 
 function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "globalQuery"> & { initial: ModelServicesDocument }) {
-	const editor = useTextConfigDraft(configDraftText(initial.content, emptyModelsDocument));
+	const editor = useTextConfigDraft(initial.content, emptyModelsDocument);
 	const { document, draft } = editor;
 	const { saving } = useSettingsState();
 	const [adding, setAdding] = useState(false);
@@ -54,10 +54,8 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 	const [resetKey, setResetKey] = useState(0);
 
 	async function save() {
-		return editor.save(draft, async (document, content) => {
-			await send({ action: "saveModelServices", original: document.original, content });
-			return configDraftText(content, emptyModelsDocument);
-		});
+		await send({ action: "saveModelServices", original: document.original, content: draft });
+		editor.markSaved();
 	}
 	function discard() {
 		editor.discard();
@@ -71,7 +69,7 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 		setAdding(false);
 	}
 	function addService(id: string) {
-		editor.change((current) => editModelsDocument(current, ["providers", id], { baseUrl: "", api: "" }));
+		editor.change((current) => editJsonc(current, ["providers", id], { baseUrl: "", api: "" }));
 		setExpanded(id);
 		setAdding(false);
 	}

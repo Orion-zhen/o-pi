@@ -1,5 +1,5 @@
 import type { Api, Model, ModelsSimpleStreamOptions, SamplingParams } from "@earendil-works/pi-ai";
-import { configObject } from "../config/document.ts";
+import { isRecord } from "../../platform/record.ts";
 import { modelOptions, type ProviderConfig } from "../config/schema.ts";
 
 type PayloadHook = NonNullable<ModelsSimpleStreamOptions["onPayload"]>;
@@ -30,21 +30,21 @@ function budgetField(api: Api, body: Record<string, unknown>): [field: string, p
 /** 只保留 pi-ai 为保温请求实际生成的预算，不把普通聊天的输出上限用于后台请求。 */
 export function warmPayload(transform: PayloadHook | undefined, provider: ProviderConfig | undefined, skip: (reason: string) => never): PayloadHook {
 	return async (raw, model) => {
-		const field = configObject(raw) && budgetField(model.api, raw);
+		const field = isRecord(raw) && budgetField(model.api, raw);
 		if (!field) return skip("cache warming output limit unavailable");
 		const [key, parent] = field;
 		const source = parent ? raw[parent] : raw;
-		const limit = configObject(source) && source[key];
+		const limit = isRecord(source) && source[key];
 		if (typeof limit !== "number" || !(limit > 0)) return skip("cache warming output limit unavailable");
 		const dropped = parent ?? key;
 		if (provider && (provider.dropParams?.includes(dropped) || modelOptions(provider, model.id).dropParams?.includes(dropped))) {
 			return skip("cache warming output limit disabled by dropParams");
 		}
 		const result = await transform?.(raw, model) ?? raw;
-		if (!configObject(result)) return skip("cache warming output limit unavailable");
+		if (!isRecord(result)) return skip("cache warming output limit unavailable");
 		if (parent) {
 			const container = result[parent];
-			if (!configObject(container)) return skip("cache warming output limit unavailable");
+			if (!isRecord(container)) return skip("cache warming output limit unavailable");
 			return { ...result, [parent]: { ...container, [key]: limit } };
 		}
 		const bounded = { ...result, [key]: limit };

@@ -1,22 +1,20 @@
+import { isRecord } from "../../../harness/platform/record.ts";
+import { isMcpExposure, resolveExposureAlias } from "../../../harness/tools/mcp/types.ts";
 import type { McpProtocolMode } from "@earendil-works/pi-mcp";
 
 export type McpObject = Record<string, unknown>;
 export type McpConfig = McpObject & { mcpServers?: McpObject };
 export type McpIssue = { field: string; message: string };
-export const mcpExposures = ["codemode", "deferred", "direct", "hidden"] as const;
 export const mcpTransports = ["stdio", "http"] as const;
 export const mcpProtocols = ["auto", "2026-07-28"] as const satisfies readonly McpProtocolMode[];
-export const mcpClientRegistrations = ["auto", "dcr", "cimd"] as const;
-
-export function mcpObject(value: unknown): value is McpObject {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export const mcpDefaultRegistration = "auto";
+export const mcpClientRegistrations = [mcpDefaultRegistration, "dcr", "cimd"] as const;
 
 export function parseMcpConfig(content: string): McpConfig {
 	if (!content.trim()) throw new Error("MCP 配置不能为空，请使用 {} 清空配置。");
 	const value: unknown = JSON.parse(content);
-	if (!mcpObject(value)) throw new Error("MCP 配置必须是 JSON 对象。");
-	if (value.mcpServers !== undefined && !mcpObject(value.mcpServers)) throw new Error("mcpServers 必须是 JSON 对象。");
+	if (!isRecord(value)) throw new Error("MCP 配置必须是 JSON 对象。");
+	if (value.mcpServers !== undefined && !isRecord(value.mcpServers)) throw new Error("mcpServers 必须是 JSON 对象。");
 	return value;
 }
 
@@ -27,7 +25,7 @@ function httpUrl(value: unknown): URL | undefined {
 }
 const loopback = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 const secure = (url: URL) => url.protocol === "https:" || loopback(url);
-const exposure = (value: unknown) => value === "codemode-deferred" || mcpExposures.some((item) => item === value);
+export const validMcpExposure = (value: unknown) => isMcpExposure(resolveExposureAlias(value));
 
 export function mcpDuplicateKeys(keys: readonly string[]): boolean {
 	return new Set(keys).size !== keys.length;
@@ -38,7 +36,7 @@ export function validateMcpServer(name: string, config: unknown): McpIssue[] {
 	const issues: McpIssue[] = [];
 	const error = (field: string, message: string) => { issues.push({ field, message }); };
 	if (!/^[A-Za-z0-9_-]+$/.test(name)) error("name", "名称只能包含英文字母、数字、_ 和 -。");
-	if (!mcpObject(config)) { error("", "服务配置必须是 JSON 对象，请通过 JSON 修复。"); return issues; }
+	if (!isRecord(config)) { error("", "服务配置必须是 JSON 对象，请通过 JSON 修复。"); return issues; }
 	const string = (field: string) => {
 		if (config[field] !== undefined && typeof config[field] !== "string") error(field, "必须是文本。");
 	};
@@ -46,11 +44,11 @@ export function validateMcpServer(name: string, config: unknown): McpIssue[] {
 	if (config.enabled !== undefined && typeof config.enabled !== "boolean") error("enabled", "启用状态必须是布尔值。");
 	if (config.timeout !== undefined && (typeof config.timeout !== "number" || !Number.isFinite(config.timeout) || config.timeout <= 0)) error("timeout", "超时必须是大于 0 的秒数。");
 	if (config.protocol !== undefined && !mcpProtocols.some(p => p === config.protocol)) error("protocol", "请选择有效的协议版本。");
-	if (config.exposure !== undefined && !exposure(config.exposure)) error("exposure", "请选择有效的工具使用方式。");
-	if (config.toolExposure !== undefined && (!mcpObject(config.toolExposure) || !Object.values(config.toolExposure).every(exposure))) error("toolExposure", "每条工具规则必须指定有效的使用方式。");
+	if (config.exposure !== undefined && !validMcpExposure(config.exposure)) error("exposure", "请选择有效的工具使用方式。");
+	if (config.toolExposure !== undefined && (!isRecord(config.toolExposure) || !Object.values(config.toolExposure).every(validMcpExposure))) error("toolExposure", "每条工具规则必须指定有效的使用方式。");
 	for (const field of ["env", "headers", "toolExposure"]) {
 		const value = config[field];
-		if (!mcpObject(value)) continue;
+		if (!isRecord(value)) continue;
 		const keys = Object.keys(value);
 		if (keys.includes("")) error(field, "名称不能为空。");
 		if (field === "headers" && mcpDuplicateKeys(keys.map((key) => key.toLowerCase()))) error(field, "请求头名称不能重复，不区分大小写。");
@@ -61,7 +59,7 @@ export function validateMcpServer(name: string, config: unknown): McpIssue[] {
 	else if (type !== undefined && type !== "streamable-http" && !mcpTransports.some((transport) => transport === type)) error("type", "连接类型必须是 stdio 或 HTTP。");
 	else if (!remote && !(typeof config.command === "string" && (type === undefined || type === "stdio"))) error("type", "请填写启动程序或 HTTP 服务地址。");
 	const map = (field: string) => {
-		if (config[field] !== undefined && (!mcpObject(config[field]) || !Object.values(config[field]).every((value) => typeof value === "string"))) error(field, "名称和值必须是文本。");
+		if (config[field] !== undefined && (!isRecord(config[field]) || !Object.values(config[field]).every((value) => typeof value === "string"))) error(field, "名称和值必须是文本。");
 	};
 	if (!remote) {
 		if (typeof config.command === "string" && !config.command.trim()) error("command", "请填写可执行程序，不要填写整条 shell 命令。");
@@ -73,7 +71,7 @@ export function validateMcpServer(name: string, config: unknown): McpIssue[] {
 	if (!url) error("url", "请输入 http:// 或 https:// 服务地址。");
 	map("headers");
 	if (config.auth !== undefined) {
-		if (!mcpObject(config.auth) || typeof config.auth.provider !== "string" || !config.auth.provider.trim()) error("auth.provider", "请填写提供商名称。");
+		if (!isRecord(config.auth) || typeof config.auth.provider !== "string" || !config.auth.provider.trim()) error("auth.provider", "请填写提供商名称。");
 		if (url && !secure(url)) error("url", "发送提供商凭据需要 HTTPS，本机回环地址除外。");
 	}
 	if (config.oauth !== undefined) validateOAuth(config.oauth, error);
@@ -81,7 +79,7 @@ export function validateMcpServer(name: string, config: unknown): McpIssue[] {
 }
 
 function validateOAuth(value: unknown, error: (field: string, message: string) => void): void {
-	if (!mcpObject(value)) { error("oauth", "OAuth 配置必须是 JSON 对象。"); return; }
+	if (!isRecord(value)) { error("oauth", "OAuth 配置必须是 JSON 对象。"); return; }
 	const issue = (field: string, message: string) => error(`oauth.${field}`, message);
 	for (const field of ["clientId", "clientSecret", "scope", "clientName"]) {
 		if (value[field] !== undefined && typeof value[field] !== "string") issue(field, "必须是文本。");

@@ -5,7 +5,6 @@ export interface ModuleConfigField {
 	type: "string" | "boolean" | "integer" | "number" | "array";
 	title?: string;
 	nullable?: boolean;
-	default?: unknown;
 	minimum?: number;
 	maximum?: number;
 	minLength?: number;
@@ -49,7 +48,6 @@ export function moduleConfigFields(schema: Record<string, unknown>): Record<stri
 			const field: ModuleConfigField = { type };
 			if (choices) field.choices = choices;
 			if (types.includes("null") || variants.some((variant) => variant.type === "null")) field.nullable = true;
-			if ("default" in node) field.default = node.default;
 			for (const key of ["minimum", "maximum", "minLength", "maxLength"] as const) {
 				if (typeof definition[key] === "number") field[key] = definition[key];
 			}

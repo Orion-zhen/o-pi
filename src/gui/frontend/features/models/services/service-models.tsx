@@ -17,8 +17,8 @@ export function ServiceModels({ providerId, provider, candidates, disabled, chan
 	candidates: ModelCandidate[];
 	disabled: boolean;
 	change: ChangeConfig;
-	actions?: ReactNode;
-	status?: string;
+	actions: ReactNode;
+	status: string;
 }) {
 	const [adding, setAdding] = useState(false);
 	const addButton = useRef<HTMLButtonElement>(null);

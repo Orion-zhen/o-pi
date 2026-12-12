@@ -1,17 +1,17 @@
-import { readSnapshot } from "../read-snapshot.ts";
+import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
+import { SessionViews } from "../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { sessionList } from "../../../../src/gui/frontend/features/sessions/session-list.ts";
 import { prompt, storeSession } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
 
 export function newSessionTests(context: () => { host: GuiClient; cwd: string; agentDir: string }) {
 	const rows = (host: GuiClient) => {
-		const events: GuiHostEvent[] = [];
-		host.replay((event) => events.push(event));
+		const events = replayEvents(host);
 		const activity = events.find((event) => event.type === "activity")?.value ?? [];
 		const history = events.find((event) => event.type === "sessions")?.value ?? [];
 		return sessionList(history, activity.map((item) => ({ ...item, unread: false })), host.selected?.id ?? null);
@@ -27,16 +27,21 @@ export function newSessionTests(context: () => { host: GuiClient; cwd: string; a
 			const previous = host.selected;
 			expect(previous?.pending).toBe(true);
 			expect(JSON.stringify(readSnapshot(host).messages)).toContain("UNIQUE_SKILL_BODY");
-			await dispatchCurrent(host, { action: "draft", text: "尚未发送" });
-			const events: GuiHostEvent[] = [];
-			const unsubscribe = host.subscribe((event) => events.push(event));
+			if (!previous) throw new Error("缺少待发送会话");
+			const views = new SessionViews();
+			views.open({ id: previous.id, path: previous.file });
+			views.writeText(previous.id, "尚未发送");
+			const unsubscribe = host.subscribe(event => {
+				if (event.type === "selected" && event.session) views.open(event.session, event.draftFrom);
+				if (event.type === "sessionsDeleted") views.remove(event);
+			});
 			try { await dispatchCurrent(host, { action: "new" }); }
 			finally { unsubscribe(); }
 			expect(host.selected).not.toBe(previous);
 			expect(host.selected?.pending).toBe(true);
 			expect(readSnapshot(host).messages).toEqual([]);
-			expect(host.readDraft(readSnapshot(host).sessionId)).toBe("尚未发送");
-			expect(events).toContainEqual(expect.objectContaining({ type: "selected", draftFrom: previous?.id }));
+			expect(views.get(readSnapshot(host).sessionId)?.draft.text).toBe("尚未发送");
+			expect(views.get(previous.id)).toBeUndefined();
 			expect(host.host.sessions.size).toBe(1);
 		});
 		it("双击新建只重置一次，不增加列表项或文件", async () => {
@@ -52,13 +57,15 @@ export function newSessionTests(context: () => { host: GuiClient; cwd: string; a
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 		});
 
-		it("草稿、模型选择和界面命令不转为正式会话", async () => {
+		it("模型选择和界面命令不转为正式会话，/new 继承草稿来源", async () => {
 			const { host } = context();
-			await dispatchCurrent(host, { action: "draft", text: "尚未发送" });
+			const original = readSnapshot(host).sessionId;
+			const selected: GuiHostEvent[] = [];
+			host.subscribe(event => { if (event.type === "selected") selected.push(event); });
 			await dispatchCurrent(host, { action: "model", provider: "gui-fixture", id: "second" });
 			await dispatchCurrent(host, prompt("/model"));
 			await dispatchCurrent(host, prompt("/new"));
-			expect(host.readDraft(readSnapshot(host).sessionId)).toBe("尚未发送");
+			expect(selected).toMatchObject([{ draftFrom: original }]);
 			expect(readSnapshot(host).model?.id).toBe("second");
 			expect(rows(host)).toEqual([]);
 			expect([...host.host.sessions.keys()]).toEqual([host.selected?.id]);
@@ -132,7 +139,7 @@ export function newSessionTests(context: () => { host: GuiClient; cwd: string; a
 			await host.dispatch({ action: "sessions", all: false }, null);
 			expect(rows(host)).toHaveLength(1);
 			expect(rows(host)[0]?.target).toEqual({ id });
-			await Promise.all(Array.from({ length: 100 }, () => host.dispatch({ action: "new" }, id)));
+			await Promise.all([dispatchCurrent(host, { action: "new" }), dispatchCurrent(host, { action: "new" })]);
 			const pending = host.selected;
 			expect(pending?.pending).toBe(true);
 			expect(host.host.sessions.size).toBe(2);

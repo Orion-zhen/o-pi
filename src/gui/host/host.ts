@@ -90,7 +90,6 @@ export class GuiHost {
 	async start(cwd: string, startupConfig?: Promise<GuiConfigDocument>): Promise<void> {
 		if (this.closed) throw new Error("宿主已关闭。");
 		return this.startup ??= this.startInitial(cwd, startupConfig).catch(error => {
-			this.startup = undefined;
 			if (!this.workbenchSignal.aborted || error !== this.workbenchSignal.reason) throw error;
 		});
 	}
@@ -197,8 +196,8 @@ export class GuiHost {
 		this.activityChanged();
 		return session;
 	}
-	newSession(workspace: WorkspaceLocation, event: SessionStartEvent = { type: "session_start", reason: "new" }): GuiSession {
-		return this.register(createWorkspaceManager(workspace), event);
+	newSession(workspace: WorkspaceLocation): GuiSession {
+		return this.register(createWorkspaceManager(workspace), { type: "session_start", reason: "new" });
 	}
 	async openFile(file: string): Promise<GuiSession> {
 		file = path.resolve(file);

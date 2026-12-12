@@ -12,29 +12,33 @@ import type { TranscriptReply, TranscriptRow } from "./transcript-replies.ts";
 import { useTranscriptRows } from "./use-transcript-rows.ts";
 import { NoticeGroupContent, type NoticeGroup } from "../messages/notices.tsx";
 
-type Row = TranscriptRow | { kind: "notices"; key: string; group: NoticeGroup };
-export const Transcript = memo(function Transcript({ source, entryIds, groups, tail, clear, prunedToolCallIds }: {
+interface InlineNotice { group: NoticeGroup; live: boolean; clear(ids: string[]): void }
+type Row = TranscriptRow | ({ kind: "notices"; key: string } & InlineNotice);
+const noEntries: (string | undefined)[] = [];
+const noPrunedTools = new Set<string>();
+
+export const Transcript = memo(function Transcript({ source, entryIds = noEntries, notices, prunedToolCallIds = noPrunedTools }: {
 	source: TranscriptSource;
-	entryIds: (string | undefined)[];
-	groups: NoticeGroup[];
-	tail: number;
-	clear: (ids: string[]) => void;
-	prunedToolCallIds: ReadonlySet<string>;
+	entryIds?: (string | undefined)[];
+	notices?: { groups: NoticeGroup[]; tail: number; clear(ids: string[]): void } | undefined;
+	prunedToolCallIds?: ReadonlySet<string>;
 }) {
 	const replies = useTranscriptRows(source, prunedToolCallIds);
 	const rows = useMemo(() => {
+		if (!notices?.groups.length) return replies;
 		const rows: Row[] = [...replies];
 		let inserted = 0;
-		for (const group of groups) {
+		for (const group of notices.groups) {
 			let index = 0;
 			for (const [i, row] of replies.entries()) {
 				if (rowLastIndex(row) < group.anchor) index = i + 1;
 				else break;
 			}
-			rows.splice(index + inserted++, 0, { kind: "notices", key: `notices:${group.anchor}`, group });
+			rows.splice(index + inserted++, 0, { kind: "notices", key: `notices:${group.anchor}`, group,
+				live: group.anchor >= notices.tail, clear: notices.clear });
 		}
 		return rows;
-	}, [replies, groups]);
+	}, [replies, notices]);
 	const initialCount = useRef(rows.length);
 	return <div className="transcript-rows">
 		<AnimatePresence initial={false} presenceAffectsLayout={false}>{rows.map((row, index) =>
@@ -42,14 +46,14 @@ export const Transcript = memo(function Transcript({ source, entryIds, groups, t
 				<AnimatePresence initial={false} presenceAffectsLayout={false}>
 					{row.kind === "message" ? <Message key={row.key} value={row.message} entryId={entryIds[row.messageIndex]} />
 						: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} />
-						: <InlineNotices key={row.group.latestId} group={row.group} live={row.group.anchor >= tail} clear={clear} />}
+						: <InlineNotices key={row.group.latestId} group={row.group} live={row.live} clear={row.clear} />}
 				</AnimatePresence>
 			</Fade>
 		)}</AnimatePresence>
 	</div>;
 });
 
-function InlineNotices({ group, live, clear }: { group: NoticeGroup; live: boolean; clear: (ids: string[]) => void }) {
+function InlineNotices({ group, live, clear }: InlineNotice) {
 	const [open, setOpen] = useAutoFold(`notices:${group.latestId}`, live);
 	return <NoticeGroupContent group={group} clear={clear} open={open} onOpenChange={setOpen} />;
 }

@@ -5,7 +5,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./transcript-items.ts";
 import type { ToolState } from "../../../../shared/messages/types.ts";
 
-export type ReplyState = "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
+type ReplyState = "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
 export interface TranscriptReply {
 	kind: "reply";
 	key: string;
@@ -115,10 +115,6 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 			if (message.errorMessage) reply.items.push({ key: `${key}:error`, messageIndex, kind: "error", text: message.errorMessage });
 		} else if (message.display !== false) reply.items.push({ key, kind: "message", messageIndex, message });
 	});
-	for (const event of source.liveTools) {
-		if (!calls.has(event.toolCallId) && !results.has(event.toolCallId))
-			(current ?? begin("live")).items.push(activity(event.toolCallId, event.toolName, event.args, "running", messages.length + offset));
-	}
 	return rows.flatMap((row): TranscriptRow[] => {
 		if (row.kind === "message") return [row];
 		const active = row === current && (source.streaming || source.retrying || !!source.compacting);

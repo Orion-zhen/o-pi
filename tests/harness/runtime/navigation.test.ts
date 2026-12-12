@@ -11,7 +11,7 @@ import { openTestSession } from "../../helpers/session.ts";
 const temp = useTempDir("opi-navigation-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 
-it("新建继承当前模型偏好，分支沿用起点的偏好并按位置取回用户原文", async () => {
+it("新建继承当前模型偏好，分支沿用起点的偏好并取回用户原文", async () => {
 	setTestHome(temp.path);
 	const cwd = temp.path;
 	const agent = join(cwd, "agent");
@@ -50,9 +50,6 @@ it("新建继承当前模型偏好，分支沿用起点的偏好并按位置取�
 		expect(before.selectedText).toBe("原文");
 		expect(before.manager.buildSessionProjection()).toMatchObject({ thinkingLevel: "low", messages: [first.message] });
 		expect(getCodexSpeed("openai", before.manager.getBranch())).toBe("fast");
-		const at = forkSession(source, session, second.id, "at");
-		expect(at.selectedText).toBeUndefined();
-		expect(at.manager.buildSessionProjection().messages).toEqual([first.message, second.message]);
 		expect(SessionManager.open(file).getEntries()).toEqual(history.getEntries());
 	} finally { await runtime.dispose(); }
 });

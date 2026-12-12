@@ -18,8 +18,7 @@ export function queueTests(context: () => { host: GuiClient; agentDir: string })
 			const views = new SessionViews();
 			if (!host.selected) throw new Error("缺少发起会话");
 			const view = views.open({ id, path: host.selected.file });
-			await dispatchCurrent(host, { action: "draft", text: "后端的旧草稿" });
-			views.writeText(id, "尚未同步的新草稿");
+			views.writeText(id, "当前草稿");
 			const restored: GuiHostEvent[] = [];
 			const unsubscribe = host.subscribe((event) => {
 				if (event.type !== "editor") return;
@@ -45,7 +44,7 @@ export function queueTests(context: () => { host: GuiClient; agentDir: string })
 				expect(readSnapshot(host).messages.filter((message) => message.role === "user")).toHaveLength(1);
 				const text = "第一条引导\n\n第二条引导\n\n下一条跟进";
 				expect(restored).toEqual(queued ? [{ type: "editor", sessionId: id, text, mode: "prepend" }] : []);
-				const expected = queued ? `${text}\n\n尚未同步的新草稿` : "尚未同步的新草稿";
+				const expected = queued ? `${text}\n\n当前草稿` : "当前草稿";
 				expect(view.draft.text).toBe(expected);
 				expect(otherEvents.filter((event) => event.type === "editor")).toEqual([]);
 			} finally {
@@ -56,7 +55,7 @@ export function queueTests(context: () => { host: GuiClient; agentDir: string })
 			}
 		});
 
-		it("运行中逐次入队和清空通过增量通道同步，旧快照保持不变", async () => {
+		it("同文消息入队具有独立身份，增量同步和清空不改变旧快照", async () => {
 			const { host, agentDir } = context();
 			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
 			const receiver = new GuiReceiver();
@@ -74,17 +73,19 @@ export function queueTests(context: () => { host: GuiClient; agentDir: string })
 				await expect.poll(() => readDialogs(host).length).toBe(1);
 				const initial = readSnapshot(host);
 				await dispatchCurrent(host, { action: "prompt", text: "第一条引导", images: [], files: [], behavior: "steer" });
-				await expect.poll(() => received.at(-1)?.queue).toEqual({ steering: ["第一条引导"], followUp: [] });
+				const firstMessage = { id: expect.any(Number), text: "第一条引导" };
+				await expect.poll(() => received.at(-1)?.queue).toEqual({ steering: [firstMessage], followUp: [] });
 				const first = readSnapshot(host);
-				await dispatchCurrent(host, { action: "prompt", text: "第二条引导", images: [], files: [], behavior: "steer" });
+				await dispatchCurrent(host, { action: "prompt", text: "第一条引导", images: [], files: [], behavior: "steer" });
 				await dispatchCurrent(host, { action: "prompt", text: "跟进消息", images: [], files: [], behavior: "followUp" });
-				const queued = { steering: ["第一条引导", "第二条引导"], followUp: ["跟进消息"] };
+				const queued = { steering: [first.queue.steering[0], firstMessage], followUp: [{ id: expect.any(Number), text: "跟进消息" }] };
 				await expect.poll(() => received.at(-1)?.queue).toEqual(queued);
 				const beforeClear = readSnapshot(host);
+				expect(new Set(beforeClear.queue.steering.map(item => item.id)).size).toBe(2);
 				await dispatchCurrent(host, { action: "clearQueue" });
 				await expect.poll(() => received.at(-1)?.queue).toEqual({ steering: [], followUp: [] });
 				expect(initial.queue).toEqual({ steering: [], followUp: [] });
-				expect(first.queue).toEqual({ steering: ["第一条引导"], followUp: [] });
+				expect(first.queue).toEqual({ steering: [firstMessage], followUp: [] });
 				expect(beforeClear.queue).toEqual(queued);
 			} finally {
 				connection.close();

@@ -1,13 +1,30 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CACHE_WARMING_MODES } from "../../../../src/harness/models/requests/cache-warming-mode.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import { readSnapshot } from "../read-snapshot.ts";
-import { dispatchCurrent } from "../current-session.ts";
+import { dispatchCurrent, queryCurrent } from "../current-session.ts";
 
 export function settingsTests(context: () => { host: GuiClient; agentDir: string }) {
 	describe("GUI 会话设置", () => {
+		it("会话源码保存识别外部创建和删除的空文件", async () => {
+			const { host, agentDir } = context();
+			const file = path.join(agentDir, "configs/session.jsonc");
+			const load = () => queryCurrent(host, { query: "settingsFile" });
+			const save = (original: string | null) => dispatchCurrent(host, { action: "saveSettingsFile", original, content: "{}" });
+			await unlink(file);
+			const missing = await load();
+			expect(missing).toBeNull();
+			await writeFile(file, "");
+			await expect(save(missing)).rejects.toThrow("已被修改");
+			const empty = await load();
+			expect(empty).toBe("");
+			await unlink(file);
+			await expect(save(empty)).rejects.toThrow("已被修改");
+			expect(await load()).toBeNull();
+		});
+
 		it("未配置全局工具时，重载保留手动选择，直到显式保存才清除差异", async () => {
 			const { host, agentDir } = context();
 			const changed = () => readSnapshot(host).toolDefaultsChanged;

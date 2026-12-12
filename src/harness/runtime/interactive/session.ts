@@ -220,7 +220,7 @@ export class InteractiveSession {
 		const { session } = this.runtime;
 		if (session.recovery.isCompacting) return session.recovery.abortSummary();
 		const { steering, followUp } = session.input.clearQueue();
-		const text = [...steering, ...followUp].join("\n\n");
+		const text = [...steering, ...followUp].map(item => item.text).join("\n\n");
 		if (text) this.presentation.editor(text, "prepend");
 		this.lifetime.cancel();
 		this.cancelLogin();

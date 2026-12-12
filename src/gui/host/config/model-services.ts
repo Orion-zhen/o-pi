@@ -13,5 +13,5 @@ export async function readModelServices(): Promise<ModelServicesDocument> {
 export async function saveModelServices(original: string | null, content: string): Promise<void> {
 	const path = defaultModelsPath();
 	parseModelsConfig(content, path);
-	await replaceConfigFile(path, original, content, { missing: null });
+	await replaceConfigFile(path, original, content);
 }

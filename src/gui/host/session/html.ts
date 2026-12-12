@@ -6,22 +6,18 @@ import type { SessionManager } from "../../../harness/session/history/manager.ts
 import type { SessionExport } from "../../shared/session-export.ts";
 import { readGuiConfig } from "../config/preferences.ts";
 
-export async function sessionExport(manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">): Promise<SessionExport> {
+export async function exportHtml(manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">) {
 	const header = manager.getHeader();
 	if (!existsSync(manager.getSessionFile())) throw new Error("请先开始一段对话。");
 	const config = await readGuiConfig();
 	const { theme, theme_color, materials, fonts, font_sizes } = config.state === "ready" ? config.value : config.defaults;
-	return {
+	const data: SessionExport = {
 		name: manager.getSessionName() ?? "未命名会话",
 		header, entries: manager.getEntries(), leafId: manager.getLeafId(),
 		systemPrompt: state.systemPrompt,
 		tools: state.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
 		appearance: { theme, theme_color, materials, fonts, font_sizes },
 	};
-}
-
-export async function exportHtml(manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">) {
-	const data = await sessionExport(manager, state);
 	const reader = await readFile(guiAssetPath("reader.gz"), "base64");
 	return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>opi</title><body><div id="root"></div>

@@ -16,17 +16,14 @@ import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 const fields = moduleConfigFields(sessionSchema);
 const modes = { steering: "steering_mode", followUp: "follow_up_mode", cacheWarming: "cache_warming" };
 
-function configError(content: string): string {
-	try {
-		parseModuleObject(content);
-		return "";
-	} catch (error) { return error instanceof Error ? error.message : String(error); }
-}
-
 type EditorState =
 	| { kind: "form"; value?: GuiSnapshot["settings"] }
 	| { kind: "loading" }
-	| { kind: "file"; view: "source" | "form"; original: string; content: string };
+	| { kind: "file"; view: "source" | "form"; original: string | null; content: string };
+
+function sourceEditor(original: string | null): EditorState {
+	return { kind: "file", view: "source", original, content: original ?? "" };
+}
 
 export function AgentSettings({ settings: savedSettings, send, query, disabled }: {
 	settings: GuiSnapshot["settings"];
@@ -36,8 +33,8 @@ export function AgentSettings({ settings: savedSettings, send, query, disabled }
 	const [editor, setEditor] = useState<EditorState>({ kind: "form" });
 	const settings = editor.kind === "form" ? editor.value ?? savedSettings : savedSettings;
 	const formDirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
-	const sourceDirty = editor.kind === "file" && editor.content !== editor.original;
-	const sourceError = editor.kind === "file" && sourceDirty ? configError(editor.content) : "";
+	const sourceDirty = editor.kind === "file" && editor.content !== (editor.original ?? "");
+	const sourceError = sourceDirty ? parseModuleObject(editor.content).error : "";
 	const loading = editor.kind === "loading";
 	const { saving } = useSettingsState();
 	const [error, setError] = useState("");
@@ -46,10 +43,10 @@ export function AgentSettings({ settings: savedSettings, send, query, disabled }
 		plan: !formDirty && !sourceDirty ? { state: "clean" } : sourceError ? { state: "invalid" } : { state: "ready", save: async () => {
 			if (editor.kind === "file") await send({ action: "saveSettingsFile", original: editor.original, content: editor.content });
 			else await send({ action: "settings", ...settings });
-			setEditor(editor.kind === "file" && editor.view === "source" ? { ...editor, original: editor.content } : { kind: "form" });
+			setEditor(editor.kind === "file" && editor.view === "source" ? sourceEditor(editor.content) : { kind: "form" });
 		} },
 		discard: () => {
-			setEditor(editor.kind === "file" && editor.view === "source" ? { ...editor, content: editor.original } : { kind: "form" });
+			setEditor(editor.kind === "file" && editor.view === "source" ? sourceEditor(editor.original) : { kind: "form" });
 			setError("");
 		},
 	});
@@ -62,8 +59,7 @@ export function AgentSettings({ settings: savedSettings, send, query, disabled }
 		if (editor.kind === "file") { setEditor({ ...editor, view: "source" }); return; }
 		setEditor({ kind: "loading" }); setError("");
 		try {
-			const content = await query({ query: "settingsFile" });
-			setEditor({ kind: "file", view: "source", original: content, content });
+			setEditor(sourceEditor(await query({ query: "settingsFile" })));
 		} catch (error) {
 			setEditor({ kind: "form" });
 			setError(error instanceof Error ? error.message : String(error));

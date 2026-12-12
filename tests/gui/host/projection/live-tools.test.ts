@@ -1,97 +1,93 @@
 import { expect, it } from "vitest";
 import { createTestSession } from "../../../helpers/session-manager.ts";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { GuiHistory } from "../../../../src/gui/shared/projection/history.ts";
-import { GuiStream } from "../../../../src/gui/host/projection/stream.ts";
-import { payloadKey } from "../../../../src/gui/shared/messages/output.ts";
+import { GuiTranscript } from "../../../../src/gui/host/projection/transcript.ts";
+import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { GuiLiveTools } from "../../../../src/gui/host/projection/live-tools.ts";
 import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 
-function start(id: string, name: string, args: unknown, parentToolCallId?: string) {
+function start<T>(id: string, name: string, args: T, parentToolCallId?: string) {
 	return { type: "tool_execution_start" as const, toolCallId: id, toolName: name, args,
 		...(parentToolCallId === undefined ? {} : { parentToolCallId }) };
 }
 
-it("脚本中的命令进度不改变旧快照，完成后保留耗时并清除进度", () => {
-	const tools = new GuiLiveTools(new GuiPayloads());
+it("脚本中命令的在途查询读取最新进度，脚本结算后释放日志", () => {
+	const payloads = new GuiPayloads();
+	const tools = new GuiLiveTools(payloads);
 	const args = { command: "bun test" };
-	tools.accept(start("code", "codemode", { code: 'text(await tools.bash({command:"bun test"}));' }));
-	tools.accept(start("code/1", "bash", args, "code"));
-	const initial = tools.project();
-	expect(tools.size).toBe(2);
-	const partialResult = { content: [{ type: "text" as const, text: "运行中" }] };
-	tools.accept({ type: "tool_execution_update", toolCallId: "code/1", toolName: "bash", parentToolCallId: "code", args, partialResult });
-	const progress = tools.project();
-	partialResult.content.push({ type: "text", text: "测试通过" });
-	tools.accept({ type: "tool_execution_update", toolCallId: "code/1", toolName: "bash", parentToolCallId: "code", args, partialResult });
-	expect(initial[0]?.nestedCalls?.calls[0]?.output).toBeUndefined();
-	expect(progress[0]?.nestedCalls?.calls[0]?.output).toMatchObject({ preview: { content: [{ text: "运行中" }] } });
-	expect(tools.project()).toMatchObject([{ toolCallId: "code", output: undefined, nestedCalls: { calls: [
-		{ id: "code/1", output: { preview: { content: [{ text: "运行中" }, { text: "测试通过" }] } } },
-	] } }]);
-	tools.accept({ type: "tool_execution_end", toolCallId: "code/1", toolName: "bash", parentToolCallId: "code", result: partialResult, isError: false, durationMs: 12 });
+	const nested = { toolCallId: "code/1", toolName: "bash", parentToolCallId: "code" };
+	tools.accept(start("code", "codemode", { code: 'await tools.bash({ command: "bun test" });' }));
+	tools.accept({ type: "tool_execution_start", ...nested, args });
+	const log = Array.from({ length: 3000 }, (_, i) => `PASS src/module-${i}.test.ts`).join("\n");
+	const first = { content: [{ type: "text", text: `[running 12.0s]\n\n${log}` }] };
+	tools.accept({ type: "tool_execution_update", ...nested, args, partialResult: first });
+	const previous = tools.project()[0]?.nestedCalls?.calls[0]?.output?.fullId;
+	if (!previous) throw new Error("缺少嵌套进度");
+	const latest = { content: [{ type: "text", text: `[running 12.3s]\n\n${log}\nTests passed` }] };
+	tools.accept({ type: "tool_execution_update", ...nested, args, partialResult: latest });
+	const id = tools.project()[0]?.nestedCalls?.calls[0]?.output?.fullId;
+	if (!id) throw new Error("缺少嵌套进度");
+	expect(id).not.toBe(previous);
+	expect(payloads.toolOutput(previous).content).toEqual(latest.content);
+	tools.accept({ type: "tool_execution_end", ...nested, result: { content: [{ type: "text", text: "测试通过" }] }, isError: false, durationMs: 12400 });
 	const finished = tools.project()[0]?.nestedCalls?.calls[0];
-	expect(finished).toMatchObject({ status: "ok", durationMs: 12 });
+	expect(finished).toMatchObject({ status: "ok", arguments: args, durationMs: 12400 });
 	expect(finished?.output).toBeUndefined();
-	expect(tools.size).toBe(2);
-	tools.accept({ type: "tool_execution_end", toolCallId: "code", toolName: "codemode", result: partialResult, isError: false });
-	expect(tools.project()).toMatchObject([{ toolCallId: "code", completion: { isError: false },
-		nestedCalls: { calls: [{ id: "code/1", status: "ok", durationMs: 12 }] } }]);
+	expect(payloads.toolOutput(id).content).toEqual(latest.content);
+	tools.accept({ type: "tool_execution_end", toolCallId: "code", toolName: "codemode", result: { content: [] }, isError: false });
 	expect(tools.size).toBe(0);
 	tools.settle("code");
 	expect(tools.project()).toEqual([]);
+	expect(() => payloads.toolOutput(id)).toThrow("工具结果已失效");
 });
 
-it("并行工具从进度到完成再进入历史，大结果和图片保持可读取", () => {
+it("并行写入和读取结束后，历史沿用完整差异和图片引用", () => {
 	const payloads = new GuiPayloads();
-	const tools = new GuiLiveTools(payloads);
-	const stream = new GuiStream(payloads);
-	const history = new GuiHistory(payloads);
 	const manager = createTestSession();
-	const content: ToolResultMessage["content"] = [
-		{ type: "text", text: "x".repeat(70_000) },
-		{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" },
-	];
-	tools.accept(start("fast", "extension", {}));
-	tools.accept(start("slow", "bash", {}));
-	tools.accept({ type: "tool_execution_update", toolCallId: "fast", toolName: "extension", args: {}, partialResult: { content } });
-	const progress = tools.project().find((tool) => tool.toolCallId === "fast")?.output;
-	if (!progress?.fullId) throw new Error("缺少进度引用");
-	const running = tools.project();
-	tools.accept({ type: "tool_execution_end", toolCallId: "fast", toolName: "extension", result: { content }, isError: false, durationMs: 12 });
-	const completed = tools.project();
-	const output = completed.find((tool) => tool.toolCallId === "fast")?.output;
-	if (!output?.fullId) throw new Error("缺少结果引用");
-	expect(running.every((tool) => tool.completion === undefined)).toBe(true);
-	expect(completed.find((tool) => tool.toolCallId === "fast")?.completion).toEqual({ isError: false, durationMs: 12 });
-	expect(tools.size).toBe(1);
-	expect(payloadKey(output.fullId)).toBe(payloadKey(progress.fullId));
-	expect(payloads.toolOutput(progress.fullId)).toBe(payloads.toolOutput(output.fullId));
-
-	tools.accept({ type: "tool_execution_end", toolCallId: "slow", toolName: "bash", result: { content: [] }, isError: false });
-	expect(tools.size).toBe(0);
-	const message: ToolResultMessage = { role: "toolResult", toolCallId: "fast", toolName: "extension", content, isError: false, durationMs: 12, timestamp: 1 };
-	stream.start(message);
-	const streaming = stream.project();
-	if (streaming?.role !== "toolResult") throw new Error("缺少流式结果消息");
-	expect(streaming.output).toBe(output);
-	manager.appendMessage(message);
-	stream.end();
-	tools.settle("fast");
-	expect(tools.project()).toMatchObject([{ toolCallId: "slow", completion: { isError: false } }]);
-	expect(tools.size).toBe(0);
-
-	const snapshot = history.project(manager);
-	const recorded = snapshot.entries.flatMap((entry) => entry.messages).find((item) => item.role === "toolResult");
-	expect(recorded?.output).toBe(output);
-	const projectedContent = payloads.toolOutput(output.fullId).content;
-	expect(projectedContent).toEqual([{ type: "text", text: "x".repeat(70_000) }, { type: "image", mimeType: "image/png", imageId: expect.any(String) }]);
-
-	manager.appendMessage({ ...message, toolCallId: "slow", toolName: "bash", content: [] });
-	tools.settle("slow");
-	history.project(manager);
-	expect(tools.project()).toEqual([]);
-
+	const transcript = new GuiTranscript(manager, payloads);
+	const write = start("save", "write", { path: "report.md", content: "x".repeat(70_000) });
+	const read = start("image", "read", { path: "image.png" });
+	manager.appendMessage(assistant([write, read].map(tool => ({
+		type: "toolCall", id: tool.toolCallId, name: tool.toolName, arguments: tool.args,
+	}))));
+	transcript.accept(write);
+	transcript.accept(read);
+	const diff = "+1 " + "x".repeat(70_000);
+	transcript.accept({ ...write, type: "tool_execution_update", partialResult: { content: [], details: { status: "writing", diff } } });
+	const running = transcript.snapshot().liveTools;
+	const progress = running[0]?.output?.fullId;
+	if (!progress) throw new Error("缺少进度引用");
+	const saved: ToolResultMessage = { role: "toolResult", toolCallId: "save", toolName: "write", isError: false, timestamp: 101, durationMs: 12,
+		content: [{ type: "text", text: "已写入 report.md" }], details: { diff } };
+	const loaded: ToolResultMessage = { role: "toolResult", toolCallId: "image", toolName: "read", isError: false, timestamp: 102,
+		content: [{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" }] };
+	transcript.accept({ type: "tool_execution_end", toolCallId: "save", toolName: "write",
+		result: { content: saved.content, details: saved.details }, isError: false, durationMs: 12 });
+	expect(transcript.liveToolCount).toBe(1);
+	expect(running[0]?.completion).toBeUndefined();
+	transcript.accept({ type: "tool_execution_end", toolCallId: "image", toolName: "read", result: { content: loaded.content }, isError: false });
+	const completed = transcript.snapshot().liveTools;
+	expect(completed[0]?.completion).toEqual({ isError: false, durationMs: 12 });
+	expect(transcript.liveToolCount).toBe(0);
+	const full = completed[0]?.output?.fullId;
+	if (!full) throw new Error("缺少差异引用");
+	expect(payloads.toolOutput(progress)).toEqual(payloads.toolOutput(full));
+	expect(payloads.toolOutput(full).details).toEqual({ diff });
+	for (const message of [saved, loaded]) {
+		transcript.accept({ type: "message_start", message });
+		const current = transcript.snapshot().streamingMessage;
+		manager.appendMessage(message);
+		transcript.accept({ type: "message_end", message });
+		expect(transcript.snapshot().entries.at(-1)?.messages[0]).toEqual(current);
+	}
+	const { entries, liveTools } = transcript.snapshot();
+	expect(liveTools).toEqual([]);
+	const results = entries.flatMap(entry => entry.messages).filter(message => message.role === "toolResult");
+	expect(results.map(result => result.output)).toEqual(completed.map(tool => tool.output));
+	const content = results[1]?.output.preview.content;
+	const image: unknown = Array.isArray(content) ? content[0] : undefined;
+	if (!image || typeof image !== "object" || !("imageId" in image) || typeof image.imageId !== "string") throw new Error("缺少图片引用");
+	expect(payloads.image(image.imageId)).toBe("aW1hZ2U=");
 });
 
 it("脚本编辑成功后实时显示真实 diff", () => {
@@ -107,16 +103,22 @@ it("脚本编辑成功后实时显示真实 diff", () => {
 });
 
 it("脚本中的命令失败时保留错误输出，结果消息到达后释放调用", () => {
-	const tools = new GuiLiveTools(new GuiPayloads());
+	const payloads = new GuiPayloads();
+	const tools = new GuiLiveTools(payloads);
 	tools.accept(start("code", "codemode", { code: 'await tools.bash({command:"bun test"});' }));
 	tools.accept(start("code/1", "bash", { command: "bun test" }, "code"));
-	const result = { content: [{ type: "text" as const, text: "测试失败" }], details: { status: "exited", exit_code: 1 } };
-	tools.accept({ type: "tool_execution_end", toolCallId: "code/1", toolName: "bash", parentToolCallId: "code", result, isError: true, durationMs: 5 });
-	expect(tools.project()[0]?.nestedCalls?.calls[0]).toMatchObject({ status: "error", durationMs: 5,
-		output: { preview: result } });
+	const header = "[exit=1 duration=0.25s output=complete]";
+	const result = { content: [{ type: "text" as const, text: header + "\n测试失败\n" + "x".repeat(70_000) }], details: { status: "exited", exit_code: 1 } };
+	tools.accept({ type: "tool_execution_end", toolCallId: "code/1", toolName: "bash", parentToolCallId: "code", result, isError: true, durationMs: 250 });
+	const call = tools.project()[0]?.nestedCalls?.calls[0];
+	expect(call).toMatchObject({ status: "error", durationMs: 250, output: { preview: { content: [], error: header, facts: "退出 1" } } });
+	const id = call?.output?.fullId;
+	if (!id) throw new Error("缺少错误输出");
+	expect(payloads.toolOutput(id)).toMatchObject(result);
 	tools.accept({ type: "tool_execution_end", toolCallId: "code", toolName: "codemode", result: { content: [{ type: "text", text: "Script failed" }] }, isError: true });
-	expect(tools.project()).toMatchObject([{ completion: { isError: true }, nestedCalls: { calls: [{ status: "error" }] } }]);
+	expect(tools.project()).toMatchObject([{ completion: { isError: true }, output: { preview: { error: "Script failed" } }, nestedCalls: { calls: [{ status: "error" }] } }]);
 	expect(tools.size).toBe(0);
 	tools.settle("code");
 	expect(tools.project()).toEqual([]);
+	expect(() => payloads.toolOutput(id)).toThrow("工具结果已失效");
 });

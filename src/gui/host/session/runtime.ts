@@ -9,9 +9,8 @@ import { exportSession } from "./files.ts";
 /** 会话交互由发起操作的客户端呈现，状态变化通知所有订阅者。 */
 export function guiPresentation(context: GuiExecutionContext): InteractivePresentation {
 	const { dialogs } = context;
-	const ui = dialogs.context();
 	return {
-		ui,
+		ui: dialogs.context(),
 		auth: loginPresentation(dialogs, event => context.emit(event)),
 		approval: (...args) => dialogs.approve(...args),
 		observeSubagent: context.subagents.observe,
@@ -22,10 +21,7 @@ export function guiPresentation(context: GuiExecutionContext): InteractivePresen
 		attention: value => context.emit({ type: "notification", value }),
 		usage: value => context.emit({ type: "panel", panel: { kind: "usage", value } }),
 		export: (session, format) => exportSession(session, format, event => context.emit(event)),
-		editor(text, mode) {
-			if (mode === "replace") ui.setEditorText(text);
-			else context.emit({ type: "editor", sessionId: context.id, text, mode });
-		},
+		editor: (text, mode) => context.emit({ type: "editor", sessionId: context.id, text, mode }),
 		show(view) {
 			const { kind } = view;
 			switch (kind) {

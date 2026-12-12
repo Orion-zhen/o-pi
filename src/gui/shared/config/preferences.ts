@@ -21,6 +21,7 @@ export interface GuiPreferences extends GuiAppearance {
 
 export type GuiConfigDocument = {
 	path: string;
-	content: string;
 	defaults: GuiPreferences;
-} & ({ state: "ready"; value: GuiPreferences } | { state: "error"; message: string });
+} & ({ state: "ready"; content: string | null; value: GuiPreferences } | { state: "error"; content: string; message: string });
+
+export type GuiConfigDraft = GuiConfigDocument & { content: string };

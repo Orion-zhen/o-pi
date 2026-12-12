@@ -1,33 +1,24 @@
-import { readFile } from "node:fs/promises";
-import { parseModuleObject } from "../../shared/config/module-jsonc.ts";
-import {
-	CONFIG_DEFINITIONS, configSchema,
-	userAgentConfigPath,
-} from "../../../harness/workspace/config/loader.ts";
-import { defaultAgentConfigPath } from "../../../harness/platform/installation.ts";
+import { parseModuleObject, validateModuleOverrides } from "../../shared/config/module-jsonc.ts";
+import { mergeConfigValues } from "../../../harness/workspace/config/values.ts";
+import { CONFIG_DEFINITIONS, configSchema, readDefaultJsoncConfigSync, userAgentConfigPath } from "../../../harness/workspace/config/loader.ts";
 import { readConfigText, replaceConfigFile } from "../../../harness/workspace/config/file.ts";
-import { type ModuleConfigId, type ModuleConfigDocument } from "../../shared/config/modules.ts";
-
-function paths(id: ModuleConfigId) {
-	const definition = CONFIG_DEFINITIONS[id];
-	return {
-		user: userAgentConfigPath(definition),
-		defaults: defaultAgentConfigPath(definition.fileName),
-	};
-}
+import type { ModuleConfigId, ModuleConfigDocument } from "../../shared/config/modules.ts";
 
 export async function readModuleConfig(id: ModuleConfigId): Promise<ModuleConfigDocument> {
-	const locations = paths(id);
-	const { schema } = configSchema(CONFIG_DEFINITIONS[id]);
-	const defaults = await readFile(locations.defaults, "utf8");
+	const definition = CONFIG_DEFINITIONS[id];
+	const path = userAgentConfigPath(definition);
 	return {
-		path: locations.user, content: await readConfigText(locations.user), defaults, schema,
+		path, content: await readConfigText(path),
+		defaults: readDefaultJsoncConfigSync(definition), schema: configSchema(definition).schema,
 	};
 }
 
-export async function saveModuleConfig(id: ModuleConfigId, original: string, content: string): Promise<void> {
-	const value = parseModuleObject(content);
-	const { validator } = configSchema(CONFIG_DEFINITIONS[id]);
-	if (!validator.check(value)) throw new Error(`配置不符合 schema: ${JSON.stringify(validator.errors(value))}`);
-	await replaceConfigFile(paths(id).user, original, content);
+export async function saveModuleConfig(id: ModuleConfigId, original: string | null, content: string): Promise<void> {
+	const definition = CONFIG_DEFINITIONS[id];
+	const parsed = parseModuleObject(content);
+	if (parsed.state === "invalid") throw new Error(parsed.error);
+	const { validator } = configSchema(definition);
+	const { error } = validateModuleOverrides(id, validator, parsed.value, () => mergeConfigValues(readDefaultJsoncConfigSync(definition), parsed.value));
+	if (error) throw new Error(error);
+	await replaceConfigFile(userAgentConfigPath(definition), original, content);
 }

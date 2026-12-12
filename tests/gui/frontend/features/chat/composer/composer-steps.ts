@@ -41,8 +41,8 @@ export async function exerciseComposerRunning(page: Page) {
 	const send = page.getByRole("button", { name: "发送", exact: true });
 	await editor.fill("验证停止输出");
 	await send.click();
-	const tool = page.locator(".tool-activity").filter({ has: page.getByText("运行", { exact: true }) });
-	await expect(tool).toHaveAttribute("data-state", "running");
+	const tool = page.locator(".activity-summary").filter({ has: page.getByText("运行", { exact: true }) });
+	await expect(tool).toContainText("执行中");
 	await editor.fill("引导消息");
 	await send.click();
 	await page.getByRole("button", { name: /^当前：Steering/ }).click();
@@ -54,6 +54,6 @@ export async function exerciseComposerRunning(page: Page) {
 	await page.getByRole("button", { name: "清空队列", exact: true }).click();
 	await expect(queue).toHaveCount(0);
 	await page.getByRole("button", { name: "停止", exact: true }).click();
-	await expect(tool).not.toHaveAttribute("data-state", "running");
+	await expect(tool).toContainText("已停止");
 	await expect(send).toBeDisabled();
 }

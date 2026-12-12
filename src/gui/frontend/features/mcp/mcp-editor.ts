@@ -1,7 +1,8 @@
-import { DEFAULT_MCP_TIMEOUT_SECONDS } from "../../../../harness/tools/mcp/types.ts";
-import { configDraftText } from "@/forms/use-config-draft.ts";
+import { isRecord } from "../../../../harness/platform/record.ts";
+import { DEFAULT_MCP_TIMEOUT_SECONDS, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
+import { configDraftText } from "@/forms/config-text.ts";
 import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
-import { mcpObject, parseMcpConfig, type McpConfig } from "../../../shared/config/mcp-validation.ts";
+import { mcpDefaultRegistration, parseMcpConfig, type McpConfig } from "../../../shared/config/mcp-validation.ts";
 import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, mcpMapFields, type McpDraft } from "./mcp-draft.ts";
 
 type ParsedMcp = { state: "parsed"; value: McpConfig } | { state: "invalid"; message: string };
@@ -57,44 +58,36 @@ export function discardMcpEditor(saved: McpSource, editor: McpEditor): McpEditor
 
 function comparableConfig({ mcpServers, ...root }: McpConfig): unknown {
 	return { ...root, mcpServers: Object.fromEntries(Object.entries(mcpServers ?? {}).map(([name, raw]) => {
-		if (!mcpObject(raw)) return [name, raw];
+		if (!isRecord(raw)) return [name, raw];
 		const value = { ...raw };
 		if (value.enabled === true) delete value.enabled;
 		if (value.timeout === DEFAULT_MCP_TIMEOUT_SECONDS) delete value.timeout;
-		if (value.exposure === "codemode" || value.exposure === "codemode-deferred") delete value.exposure;
+		if (resolveExposureAlias(value.exposure) === "codemode") delete value.exposure;
 		if (value.type === "streamable-http" || value.type === undefined && typeof value.url === "string") value.type = "http";
 		else if (value.type === undefined && typeof value.command === "string") value.type = "stdio";
 		for (const field of ["cwd", "description"]) if (value[field] === "") delete value[field];
 		if (Array.isArray(value.args) && !value.args.length) delete value.args;
 		for (const field of ["env", "headers", "toolExposure", "oauth"]) {
 			const entry = value[field];
-			if (!mcpObject(entry)) continue;
+			if (!isRecord(entry)) continue;
 			const map = { ...entry };
-			if (field === "oauth" && map.clientRegistration === "dcr") delete map.clientRegistration;
+			if (field === "oauth" && map.clientRegistration === mcpDefaultRegistration) delete map.clientRegistration;
 			if (!Object.keys(map).length) delete value[field];
 			// 工具通配规则按顺序匹配，不能像普通对象一样忽略键顺序。
-			else value[field] = field === "toolExposure" ? Object.entries(map).map(([key, exposure]) => [key, exposure === "codemode-deferred" ? "codemode" : exposure]) : map;
+			else value[field] = field === "toolExposure" ? Object.entries(map).map(([key, exposure]) => [key, resolveExposureAlias(exposure)]) : map;
 		}
 		return [name, value];
 	})) };
 }
 
-export function mcpDraftChanged(before: McpConfig | undefined, after: McpConfig | undefined): boolean {
-	return before === undefined || after === undefined || !equalConfigValues(comparableConfig(before), comparableConfig(after));
-}
-
-type McpEditorView =
-	| { state: "parsed"; content: string; value: McpConfig }
-	| { state: "invalid"; content: string; value: undefined; message: string }
-	| { state: "unserializable"; content: undefined; value: undefined };
-
-export function mcpEditorView(editor: McpEditor): McpEditorView {
-	if (editor.mode === "source") return editor.parsed.state === "parsed"
-		? { ...editor.parsed, content: editor.content }
-		: { ...editor.parsed, content: editor.content, value: undefined };
-	if (!mcpDraftSerializable(editor.draft)) return { state: "unserializable", content: undefined, value: undefined };
+/** 手写过源码时以该原文为基准，否则表单改回保存值后恢复文件原文。 */
+export function mcpEditorContent(editor: McpEditor, saved: McpSource): string | undefined {
+	if (editor.mode === "source") return editor.content;
+	if (!mcpDraftSerializable(editor.draft)) return undefined;
+	const baseline = !editor.sourceEdited && saved.parsed.state === "parsed"
+		? { content: saved.content, value: saved.parsed.value }
+		: { content: editor.source, value: mcpDraftValue(editor.baselineDraft) };
 	const value = mcpDraftValue(editor.draft);
-	// 比较实际配置，不包含行 ID 等界面状态。没有修改时保留原文格式。
-	const changed = mcpDraftChanged(mcpDraftValue(editor.baselineDraft), value);
-	return { state: "parsed", content: changed ? `${JSON.stringify(value, null, 2)}\n` : editor.source, value };
+	if (equalConfigValues(comparableConfig(baseline.value), comparableConfig(value))) return baseline.content;
+	return `${JSON.stringify(value, null, 2)}\n`;
 }

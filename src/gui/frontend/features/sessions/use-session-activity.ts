@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { isRecord } from "../../../../harness/platform/record.ts";
 import type { GuiSessionActivity } from "../../../shared/protocol/state.ts";
 
 export type SessionActivity = GuiSessionActivity & { unread: boolean };
@@ -18,16 +19,15 @@ export function workspaceActivities(items: SessionActivity[]): Map<string, Activ
 }
 
 function readSeen(): Record<string, number> {
-	const value: unknown = JSON.parse(sessionStorage.getItem("opi.read") ?? "{}");
-	if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("已读记录无效。");
+	let value: unknown;
+	try { value = JSON.parse(sessionStorage.getItem("opi.read") ?? "{}"); }
+	catch { return {}; }
+	if (!isRecord(value)) return {};
 	return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])));
 }
 
 export function useSessionActivity(items: GuiSessionActivity[], reportError: (message: string) => void) {
-	const [seen, setSeen] = useState<Record<string, number>>(() => {
-		try { return readSeen(); }
-		catch { return {}; }
-	});
+	const [seen, setSeen] = useState(readSeen);
 	const seenRef = useRef(seen);
 	const saveSeen = useCallback((next: Record<string, number>) => {
 		seenRef.current = next;

@@ -1,23 +1,15 @@
-import { useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Trash2 } from "lucide-react";
+import type { QueuedMessage } from "../../../../../harness/session/turn/input.ts";
 import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { AnimatedNumber } from "@/ui/motion/animated-number.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 
-function QueueRows({ messages, label }: { messages: readonly string[]; label: string }) {
-	const [list, setList] = useState(() => ({ items: messages.map((text, id) => ({ text, id })), nextId: messages.length }));
-	if (messages.length !== list.items.length || messages.some((text, index) => text !== list.items[index]?.text)) {
-		// 从头消费、尾部追加，按重叠部分保留身份，避免重复文本使用相同 key。
-		const start = list.items.findIndex((_, offset) => list.items.slice(offset).every((item, index) => item.text === messages[index]));
-		const remaining = start < 0 ? [] : list.items.slice(start);
-		let nextId = list.nextId;
-		setList({ items: messages.map((text, index) => remaining[index] ?? { text, id: nextId++ }), nextId });
-	}
+function QueueRows({ messages, label }: { messages: readonly QueuedMessage[]; label: string }) {
 	return <AnimatePresence initial={false} mode="popLayout">
-		{list.items.map(({ text, id }) => <ListItem key={id} exit={{ opacity: 0, x: -4 }}>
+		{messages.map(({ text, id }) => <ListItem key={id} exit={{ opacity: 0, x: -4 }}>
 			<div className="queue-item"><span className="queue-kind">{label}</span><span className="queue-message">{text || "（无文本）"}</span></div>
 		</ListItem>)}
 	</AnimatePresence>;

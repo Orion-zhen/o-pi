@@ -3,7 +3,6 @@ import { readDialogs, readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import * as filesystem from "../../../../src/harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { deferred } from "../../../helpers/async.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
@@ -71,20 +70,18 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			} finally { other.close(); }
 		});
 
-		it("重连时缓存失效也先重放目标导航，不回退到空工作区", async () => {
+		it("重连先重放导航，再读取外部修改过的同一条消息", async () => {
 			const { host } = context();
 			await dispatchCurrent(host, prompt("保存 A"));
 			const a = host.selected;
 			if (!a) throw new Error("缺少初始会话");
 			await dispatchCurrent(host, { action: "new" });
-			SessionManager.open(a.file).appendSessionInfo("外部写入的标题");
+			await writeFile(a.file, (await readFile(a.file, "utf8")).replace("保存 A", "外部更新的问题"));
 			const reconnect = host.host.createClient(a.id);
 			try {
-				const events: GuiHostEvent[] = [];
-				reconnect.replay((event) => events.push(event));
-				expect(events.find((event) => event.type === "selected")).toEqual({ type: "selected", session: { id: a.id, cwd: a.cwd, path: a.file } });
-				await reconnect.dispatch({ action: "openSession", id: a.id }, null);
-				expect(readSnapshot(reconnect).name).toBe("外部写入的标题");
+				expect(replayEvents(reconnect).find(event => event.type === "selected")?.session).toEqual({ id: a.id, cwd: a.cwd, path: a.file });
+				await expect.poll(() => readSnapshot(reconnect).messages.find(message => message.role === "user")?.content)
+					.toEqual([{ type: "text", text: "外部更新的问题" }]);
 			} finally { reconnect.close(); }
 		});
 
@@ -200,58 +197,29 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			} finally { second.close(); }
 		});
 
-		it("并发切换时只给胜出的扩展回调传入目标会话", async () => {
+		it("并发打开历史时仅选中最后一次请求的会话", async () => {
 			const { host, cwd, agentDir } = context();
 			const a = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "A" });
 			const b = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "B" });
-			for (const path of [a, b]) await host.dispatch({ action: "openSession", path }, null);
-			const source = host.selected;
-			if (!source) throw new Error("缺少发起会话");
-			const origin = host.forSession(source);
-			const called: [string, string | undefined][] = [];
-			const results = await Promise.all([a, b].map(file => origin.switchSession(file, {
-				withSession: async ctx => { called.push([file, ctx.sessionManager.getSessionFile()]); },
-			})));
-			expect(called).toEqual([[b, b]]);
-			expect(results).toEqual([{ cancelled: true }, { cancelled: false }]);
+			const selected: string[] = [];
+			host.subscribe(event => { if (event.type === "selected" && event.session) selected.push(event.session.path); });
+			await Promise.all([a, b].map(path => host.dispatch({ action: "openSession", path }, null)));
+			expect(selected).toEqual([b]);
+			expect(readSnapshot(host).name).toBe("B");
 		});
 
-		it("新建等待扩展初始化时，后续的历史导航优先", async () => {
+		it("新建尚未完成时打开历史，不再创建空白会话或顶替目标", async () => {
 			const { host, cwd, agentDir } = context();
-			const source = host.selected;
-			if (!source) throw new Error("缺少发起会话");
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
-			const origin = host.forSession(source);
-			const setup = Promise.withResolvers<void>();
-			const started = Promise.withResolvers<void>();
-			const withSession = vi.fn(async () => {});
-			const creating = origin.newSession({ setup: () => { started.resolve(); return setup.promise; }, withSession });
-			await started.promise;
-			try { await origin.switchSession(file); }
-			finally { setup.resolve(); }
-			expect(await creating).toEqual({ cancelled: true });
+			await Promise.all([
+				dispatchCurrent(host, { action: "new" }),
+				host.dispatch({ action: "openSession", path: file }, null),
+			]);
 			expect(host.selected?.file).toBe(file);
 			expect(host.host.sessions.size).toBe(2);
-			expect(withSession).not.toHaveBeenCalled();
 		});
 
-		it("扩展回调在新会话编辑草稿，并能继续导航", async () => {
-			const { host } = context();
-			const source = host.selected;
-			if (!source) throw new Error("缺少发起会话");
-			let created: string | undefined;
-			await host.forSession(source).newSession({ withSession: async ctx => {
-				created = ctx.sessionManager.getSessionId();
-				ctx.ui.setEditorText("新会话草稿");
-				await ctx.switchSession(source.file);
-			} });
-			expect(host.selected).toBe(source);
-			if (!created) throw new Error("未进入新会话");
-			expect(host.readDraft(created)).toBe("新会话草稿");
-			expect(host.readDraft(source.id)).toBe("");
-		});
-
-		it("创建分支不替换另一页面仍在查看的父会话", async () => {
+		it("创建分支只给发起页面回填原文，另一页面继续查看父会话", async () => {
 			const { host } = context();
 			await dispatchCurrent(host, prompt("父会话"));
 			const snapshot = readSnapshot(host);
@@ -260,14 +228,20 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			const second = host.host.createClient(snapshot.sessionId);
 			try {
 				await second.dispatch({ action: "openSession", id: snapshot.sessionId }, null);
+				const own: GuiHostEvent[] = [], other: GuiHostEvent[] = [];
+				host.subscribe(event => { if (event.type === "editor") own.push(event); });
+				second.subscribe(event => { if (event.type === "editor") other.push(event); });
 				await dispatchCurrent(host, { action: "fork", entryId: user.id });
-				expect(readSnapshot(host).sessionId).not.toBe(snapshot.sessionId);
+				const forked = readSnapshot(host).sessionId;
+				expect(forked).not.toBe(snapshot.sessionId);
+				expect(own).toEqual([{ type: "editor", sessionId: forked, text: "父会话", mode: "replace" }]);
+				expect(other).toEqual([]);
 				expect(readSnapshot(second).sessionId).toBe(snapshot.sessionId);
 				expect(readSnapshot(second).messages).toEqual(snapshot.messages);
 			} finally { second.close(); }
 		});
 
-		it("助手消息不能作为 before 起点，at 分支保留该消息", async () => {
+		it("助手消息不能作为分支起点，失败保留当前会话", async () => {
 			const { host, cwd, agentDir } = context();
 			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
 			await host.dispatch({ action: "openSession", path: file }, null);
@@ -275,11 +249,8 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			const snapshot = readSnapshot(host);
 			const reply = snapshot.entries.find((entry) => entry.messages.some((message) => message.role === "assistant"));
 			if (!source || !reply) throw new Error("缺少助手消息");
-			const origin = host.forSession(source);
-			await expect(origin.fork(reply.id, { position: "before" })).rejects.toThrow("分支起点不是有效消息");
+			await expect(dispatchCurrent(host, { action: "fork", entryId: reply.id })).rejects.toThrow("分支起点不是有效消息");
 			expect(host.selected).toBe(source);
-			await expect(origin.fork(reply.id, { position: "at" })).resolves.toEqual({ cancelled: false });
-			expect(host.selected).not.toBe(source);
 			expect(readSnapshot(host).messages).toEqual(snapshot.messages);
 		});
 
@@ -296,18 +267,16 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			await expect(readFile(original.file)).rejects.toMatchObject({ code: "ENOENT" });
 		});
 
-		it("缩短缓存时长后隐藏页面释放会话，恢复观察时仍有原历史和草稿", async () => {
+		it("缩短缓存时长后隐藏页面释放会话，恢复观察时仍有原会话和历史", async () => {
 			const { host } = context();
 			await dispatchCurrent(host, prompt("保存历史"));
 			const before = readSnapshot(host);
-			await dispatchCurrent(host, { action: "draft", text: "未发送的草稿" });
 			await host.dispatch({ action: "observe", visible: false }, null);
-			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
+			await host.dispatch({ action: "saveGuiConfig", original: null, content: '{"session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
 			await expect.poll(() => replayEvents(host).findLast(event => event.type === "snapshot")?.value).toBeNull();
 			await host.dispatch({ action: "observe", visible: true }, null);
 			expect(readSnapshot(host).sessionId).toBe(before.sessionId);
 			expect(readSnapshot(host).messages).toEqual(before.messages);
-			expect(host.readDraft(before.sessionId)).toBe("未发送的草稿");
 		});
 
 		it("缓存只保留最近一个空闲会话，较早的历史可从存储面板清理", async () => {
@@ -318,7 +287,7 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 			await dispatchCurrent(host, prompt("最近处理的会话"));
 			const second = host.selected?.file;
 			await dispatchCurrent(host, { action: "new" });
-			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"session_cache":{"idle_limit":1,"idle_seconds":0.025}}' }, null);
+			await host.dispatch({ action: "saveGuiConfig", original: null, content: '{"session_cache":{"idle_limit":1,"idle_seconds":0.025}}' }, null);
 			await expect.poll(async () => {
 				const storage = await host.query({ query: "storage" }, null);
 				const sessions = storage.groups.find(group => group.id === "sessions")?.entries;
@@ -329,7 +298,7 @@ export function multiSessionTests(context: () => { host: GuiClient; cwd: string;
 		it("空闲会话释放后仍保留会话授权，后台等待的审批仍能响应", async () => {
 			const { host, agentDir, cwd } = context();
 			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
-			await host.dispatch({ action: "saveGuiConfig", original: "", content: '{"session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
+			await host.dispatch({ action: "saveGuiConfig", original: null, content: '{"session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
 			const id = readSnapshot(host).sessionId;
 			const task = dispatchCurrent(host, prompt("首次写入"));
 			try {

@@ -1,6 +1,16 @@
 import type { McpHttpServerConfig, McpStdioServerConfig } from "@earendil-works/pi-mcp";
 
-export type McpExposure = "codemode" | "deferred" | "direct" | "hidden";
+export const MCP_EXPOSURES = ["codemode", "deferred", "direct", "hidden"] as const;
+export type McpExposure = typeof MCP_EXPOSURES[number];
+
+export function resolveExposureAlias(value: unknown): unknown {
+	return value === "codemode-deferred" ? "codemode" : value;
+}
+
+export function isMcpExposure(value: unknown): value is McpExposure {
+	return MCP_EXPOSURES.some(option => option === value);
+}
+
 export type McpServerConfig = (McpStdioServerConfig | (McpHttpServerConfig & { auth?: { provider: string } | undefined })) & {
 	exposure?: McpExposure;
 	toolExposure?: Record<string, McpExposure>;

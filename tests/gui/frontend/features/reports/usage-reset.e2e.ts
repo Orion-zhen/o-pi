@@ -73,7 +73,7 @@ test("重置卡在桌面、手机和大字号下不遮挡，按钮右对齐", as
 		for (const fontSize of ["100%", "200%"]) {
 			await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, fontSize);
 			await expect.poll(() => panel.evaluate((element) => {
-				const rows = Array.from(element.querySelectorAll(".reset-credit-row"));
+				const rows = Array.from(element.querySelectorAll(".reset-credits li"));
 				return element.scrollWidth <= element.clientWidth && rows.every((row) => {
 					const button = row.querySelector("button");
 					if (!button) return false;

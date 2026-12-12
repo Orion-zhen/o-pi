@@ -76,10 +76,10 @@ test("技能卡片、按需正文、会话树与按需查询", async ({ gui: { p
 
 	await send("验证模型主动加载技能");
 	await expect(page.locator(".reply-answer")).toContainText("技能验证完成");
-	const process = page.locator(".assistant-reply > .reply-process");
-	await expect(process).toHaveAttribute("data-state", "closed");
-	await process.locator(":scope > .disclosure-trigger").click();
-	const activity = process.locator(".reply-activity");
+	const process = page.getByRole("button", { name: /^本轮过程/ });
+	await expect(process).toHaveAttribute("aria-expanded", "false");
+	await process.click();
+	const activity = page.locator(".reply-activity");
 	await activity.locator(":scope > .disclosure-trigger").click();
 	const skill = activity.locator(".skill-activity");
 	await expect(skill.locator(".activity-state svg")).toBeVisible();

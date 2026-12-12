@@ -15,11 +15,6 @@ export function contextMessages(snapshot: ContextHistory): GuiMessage[] {
 	return indexHistory(snapshot).context.flatMap((entry) => entry.messages);
 }
 
-export function hasContextMessages(snapshot: ContextHistory): boolean {
-	const ids = new Set(snapshot.contextEntryIds);
-	return snapshot.entries.some((entry) => ids.has(entry.id) && entry.messages.length > 0);
-}
-
 /** 旧分支和已压缩消息只读预览，不改变 SDK 的活动分支。 */
 export function locateTranscript(snapshot: History, target: string | undefined) {
 	const { byId, context } = indexHistory(snapshot);

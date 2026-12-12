@@ -1,12 +1,12 @@
-import { parseModuleObject } from "../../../shared/config/module-jsonc.ts";
 import { useCallback, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import { applyEdits, modify } from "jsonc-parser";
+import { editJsonc } from "@/forms/config-text.ts";
 import { parseModuleDraft, configAt as at } from "./module-draft.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { moduleConfigFields } from "./module-schema.ts";
+import { isRecord } from "../../../../harness/platform/record.ts";
 import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
 import type { GuiModel } from "../../../shared/protocol/state.ts";
 import type { Query, GlobalQuery } from "../../../shared/protocol/queries.ts";
@@ -31,36 +31,40 @@ export function ModuleSettings({ query, ...props }: Props) {
 }
 
 function ModuleEditor({ initial, title, id, query, send, disabled, models, currentModel }: Props & { initial: ModuleConfigDocument }) {
-	const editor = useTextConfigDraft({ ...initial, content: initial.content ?? "{}\n", original: initial.content ?? "" });
+	const { defaults, schema } = initial;
+	const editor = useTextConfigDraft(initial.content, "{}\n");
 	const { document, draft } = editor;
 	const { saving } = useSettingsState();
 	const [source, setSource] = useState(false);
-	const defaults = useMemo(() => parseModuleObject(document.defaults), [document.defaults]);
-	const validator = useMemo(() => compile(document.schema), [document.schema]);
-	const metadata = useMemo(() => moduleConfigFields(document.schema), [document.schema]);
-	const saved = useMemo(() => parseModuleDraft(document.content, defaults, validator), [document.content, defaults, validator]);
-	const parsed = useMemo(() => parseModuleDraft(draft, defaults, validator), [draft, defaults, validator]);
-	const dirty = draft !== document.content && (editor.sourceEdited
-		|| saved.value === undefined || parsed.value === undefined || !equalConfigValues(saved.value, parsed.value));
+	const validator = useMemo(() => compile(schema), [schema]);
+	const metadata = useMemo(() => moduleConfigFields(schema), [schema]);
+	const saved = useMemo(() => parseModuleDraft(id, document.content, defaults, validator), [id, document.content, defaults, validator]);
+	const parsed = useMemo(() => draft === document.content ? saved : parseModuleDraft(id, draft, defaults, validator), [id, draft, document.content, saved, defaults, validator]);
+	const dirty = draft !== document.content && (editor.sourceEdited || !equalConfigValues(saved.value, parsed.value));
 	useSettingsDraft(id, {
 		title, blocked: disabled,
-		plan: !dirty ? { state: "clean" } : parsed.error ? { state: "invalid" } : { state: "ready", save: () => editor.save(draft, async (document, content) => {
-			await send({ action: "saveModuleConfig", id, original: document.original, content });
-			return { ...document, content, original: content };
-		}) },
+		plan: !dirty ? { state: "clean" } : parsed.error ? { state: "invalid" } : { state: "ready", save: async () => {
+			await send({ action: "saveModuleConfig", id, original: document.original, content: draft });
+			editor.markSaved();
+		} },
 		discard: editor.discard,
 	});
 	const blocked = disabled || saving;
+	const validSource = parsed.state === "parsed" && parsed.schemaValid;
+	const sourceButton = <SettingsSourceButton key="source" file={initial.path} source={source} disabled={blocked || source && !validSource} onClick={() => { if (!dirty) editor.discard(); setSource(!source); }} />;
+	if (source || parsed.state === "invalid" || !dirty && !validSource) return <div className="settings-module">
+		<SettingsSection key="main" title={title} actions={sourceButton} source={source}>
+			<Feedback message={parsed.error} tone="error" />
+			{source && <SourceEditor file={initial.path} label={`${id} 全局 JSONC`} value={draft} disabled={blocked} onChange={editor.changeSource} />}
+		</SettingsSection>
+	</div>;
 	const valueAt = (path: string) => at(parsed.value, path);
 	const changeFields = (changes: Record<string, unknown>) => {
 		let next = draft;
-		for (const [path, value] of Object.entries(changes)) {
-			next = applyEdits(next, modify(next, path.split("."), value, { formattingOptions: { insertSpaces: false, tabSize: 4 } }));
-		}
+		for (const [path, value] of Object.entries(changes)) next = editJsonc(next, path.split("."), value);
 		editor.change(next);
 	};
 	const change = (path: string, value: unknown) => changeFields({ [path]: value });
-	const sourceButton = <SettingsSourceButton key="source" file={document.path} source={source} disabled={blocked || source && parsed.error !== ""} onClick={() => { if (!dirty) editor.discard(); setSource(!source); }} />;
 	const displayField = (path: string) => {
 		const schema = metadata[path];
 		if (!schema?.title) throw new Error(`设置字段缺少 schema 标题: ${path}`);
@@ -73,10 +77,8 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 			renderDetails={(prefix) => fields(Object.keys(metadata)
 				.filter((path) => path.startsWith(`${prefix}.`) && path !== `${prefix}.enabled`)
 				.map((path) => ({ path })))} />;
-		const configuredDefault = at(defaults, field.path);
-		const defaultValue = configuredDefault === undefined ? schema.default : configuredDefault;
-		const configuredValue = valueAt(field.path);
-		const value = configuredValue === undefined ? defaultValue : configuredValue;
+		const defaultValue = at(defaults, field.path);
+		const value = valueAt(field.path);
 		const locked = blocked || (field.enabledBy !== undefined && valueAt(field.enabledBy) !== true);
 		const row = { label, reset: { value, defaultValue, apply: () => change(field.path, undefined) }, disabled: locked };
 		if (!field.type && schema.type === "string" && schema.choices && !schema.nullable && typeof value === "string") {
@@ -84,13 +86,14 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 				<SettingsChoice label={label} value={value} options={schema.choices} disabled={locked} change={(next) => change(field.path, next)} />
 			</SettingsRow>;
 		}
-		let options = field.type === "profile"
-			? [...new Set([defaults.profiles, parsed.overrides?.profiles].flatMap((profiles) =>
-				typeof profiles === "object" && profiles !== null && !Array.isArray(profiles) ? Object.keys(profiles) : []))].map((value) => ({ value, label: value }))
-			: schema.choices;
+		let options = schema.choices;
 		let displayValue = value;
 		let controlDisabled = locked;
-		if (field.type === "thinking") {
+		if (field.type === "profile") {
+			const profiles = valueAt("profiles");
+			if (!isRecord(profiles)) throw new Error("Discord 配置缺少 profiles");
+			options = Object.keys(profiles).map((value) => ({ value, label: value }));
+		} else if (field.type === "thinking") {
 			const configuredModel = valueAt(field.path.replace(/[^.]+$/, "model"));
 			const model = configuredModel === null ? currentModel : models.find((model) => `${model.provider}/${model.id}` === configuredModel);
 			options = schema.choices?.filter(({ value }) => model?.thinking.levels.some((level) => level === value)) ?? [];
@@ -107,10 +110,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		</SettingsRow>;
 	})}</div>;
 	return <div className="settings-module">
-		{source || parsed.state === "invalid" || !dirty && parsed.error !== "" ? <SettingsSection key="main" title={title} actions={sourceButton} source={source}>
-			<Feedback message={parsed.error} tone="error" />
-			{source && <SourceEditor file={document.path} label={`${id} 全局 JSONC`} value={draft} disabled={blocked} onChange={editor.changeSource} />}
-		</SettingsSection> : moduleGroups[id].map((group, index) =>
+		{moduleGroups[id].map((group, index) =>
 			<SettingsSection key={index === 0 ? "main" : group.title} title={group.title} actions={<>
 				{index === 0 && sourceButton}
 				{group.fields.filter((field) => field.type === "searchProviders").map((field) => {
@@ -122,7 +122,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 				})}
 			</>}>
 				{fields(group.fields)}
-				{index === 0 && <Feedback message={parsed.error} tone="error" />}
+				{index === 0 && !parsed.schemaValid && <Feedback message={parsed.error} tone="error" />}
 				{id === "approvalGate" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === false ? "权限审批已关闭。" : valueAt("ui.non_interactive") === "allow" ? "非交互操作将直接放行。" : ""} />}
 				{id === "discordPresence" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === true && valueAt("profile") === "detailed" ? "将向 Discord 展示项目名和文件名。" : ""} />}
 				{group.disclosure && <SettingsDisclosure title={group.disclosure.title}>{fields(group.disclosure.fields)}</SettingsDisclosure>}

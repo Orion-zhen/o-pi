@@ -104,6 +104,17 @@ it("无修改的源码退出后重新读取文件，不复用旧缓存", async (
 	expect(named("保存")?.disabled).toBe(true);
 });
 
+it.each([null, ""])("会话源码为 %j 时初始无修改，保存保留读取版本", async (original) => {
+	const send = vi.fn<AgentSend>().mockResolvedValue(undefined);
+	await render(<View send={send} query={vi.fn().mockResolvedValue(original)} />);
+	await click(named("session.jsonc"));
+	expect(source()?.defaultValue).toBe("");
+	expect(named("保存")?.disabled).toBe(true);
+	await input("{}");
+	await click(named("保存"));
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "saveSettingsFile", original, content: "{}" });
+});
+
 it("源码跨视图保留草稿，失败不清空，保存和放弃使用精确文本基准", async () => {
 	const original = "{}\n";
 	const content = '\n{ "images": { "auto_resize": false } }\n';

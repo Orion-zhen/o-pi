@@ -11,26 +11,36 @@ const defaults = readDefaultJsoncConfigSync<WebToolsConfig & Record<string, unkn
 
 it("网络设置继承未修改的代理字段，表单重置后恢复默认", () => {
 	const content = '// 自定义代理\n{"network":{"proxy":{"enabled":true,"http_proxy":"http://127.0.0.1:7890"}}}';
-	const draft = parseModuleDraft(content, defaults, validator);
+	const draft = parseModuleDraft("webTools", content, defaults, validator);
 	expect(draft.error).toBe("");
 	expect(draft.value).toMatchObject({ network: { proxy: {
 		...defaults.network.proxy, enabled: true, http_proxy: "http://127.0.0.1:7890",
 	} } });
 	const reset = applyEdits(content, modify(content, ["network", "proxy"], undefined, {}));
-	expect(parseModuleDraft(reset, defaults, validator).value).toEqual(defaults);
-	expect(parseModuleDraft("{}", defaults, validator).value).toEqual(defaults);
-	expect(parseModuleDraft("", defaults, validator).state).toBe("invalid");
+	expect(parseModuleDraft("webTools", reset, defaults, validator).value).toEqual(defaults);
+	expect(parseModuleDraft("webTools", "{}", defaults, validator).value).toEqual(defaults);
+	expect(parseModuleDraft("webTools", "", defaults, validator).state).toBe("invalid");
 });
 
 it("搜索引擎调整保留顺序，清空排除域名不会重新继承默认列表", () => {
 	const websearch = { primary_providers: defaults.websearch.primary_providers.toReversed(), exclude_domains: [] };
-	const draft = parseModuleDraft(JSON.stringify({ websearch }), defaults, validator);
+	const draft = parseModuleDraft("webTools", JSON.stringify({ websearch }), defaults, validator);
 	expect(draft.error).toBe("");
 	expect(draft.value).toMatchObject({ websearch });
 });
 
+it("搜索分组与另一组的默认值合并后不能遗漏或重复，草稿保留待修复的配置", () => {
+	const { primary_providers, auxiliary_providers } = defaults.websearch;
+	for (const order of [primary_providers.slice(1), [...primary_providers.slice(1), auxiliary_providers[0]]]) {
+		const websearch = { primary_providers: order };
+		const draft = parseModuleDraft("webTools", JSON.stringify({ websearch }), defaults, validator);
+		expect(draft.error).toContain("搜索引擎分组无效");
+		expect(draft.value).toMatchObject({ websearch: { ...websearch, auxiliary_providers } });
+	}
+});
+
 it("未完成的 JSONC 不伪装成默认配置", () => {
-	const draft = parseModuleDraft('{"network":', defaults, validator);
+	const draft = parseModuleDraft("webTools", '{"network":', defaults, validator);
 	expect(draft.value).toBeUndefined();
 	expect(draft.error).toContain("JSONC 错误");
 });

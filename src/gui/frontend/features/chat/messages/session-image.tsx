@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ImagePreviewButton } from "@/ui/media/image-preview.tsx";
-import { useGuiQuery } from "@/connection/query-context.ts";
+import { usePayloadQuery } from "@/connection/query-context.ts";
 
 export function SessionImage({ id, mime }: { id: string; mime: string }) {
-	const query = useGuiQuery();
+	const query = usePayloadQuery();
 	const element = useRef<HTMLImageElement>(null);
 	const [loaded, setLoaded] = useState<{ id: string; data: string }>();
 	const [error, setError] = useState("");

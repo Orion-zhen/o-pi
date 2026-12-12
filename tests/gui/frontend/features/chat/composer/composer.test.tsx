@@ -1,48 +1,64 @@
-import { act, createElement, createRef, type ComponentProps } from "react";
+import { act, createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../../../../../../src/gui/frontend/features/chat/composer/composer.tsx";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { guiModelFixture, guiSnapshot } from "../../../../helpers/snapshot-fixture.ts";
+import type { Query } from "../../../../../../src/gui/shared/protocol/queries.ts";
 import type { DesktopDrop } from "../../../../../../src/gui/shared/protocol/desktop.ts";
 
-function ready(snapshot: ReturnType<typeof guiSnapshot>, view: ReturnType<SessionViews["open"]>, send: ComponentProps<typeof Composer>["session"]["send"]): ComponentProps<typeof Composer>["session"] {
-	return { state: "ready", target: { id: snapshot.sessionId, cwd: snapshot.cwd, path: view.path }, view, snapshot, send,
-		dialogs: [], notices: [], stats: undefined, telemetry: undefined,
-		query: async () => { throw new Error("本测试不查询数据"); } };
+const renderRoot = useReactFixture(() => {
+	Reflect.deleteProperty(window, "opi");
+	vi.useRealTimers();
+});
+const query = vi.fn<Query>();
+beforeEach(() => {
+	vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
+	query.mockReset();
+});
+
+async function composer(draft = "", connected = true) {
+	const model = guiModelFixture();
+	const initial = { ...guiSnapshot(), model, models: [model] };
+	const views = new SessionViews();
+	const view = views.open({ id: initial.sessionId, path: `${initial.sessionId}.jsonl` });
+	views.writeText(view.id, draft);
+	const send = vi.fn(async () => {});
+	const gui = { connected, canSubmit: connected, workspaceMissing: false, views, editor: createRef<HTMLTextAreaElement>(), setPanel() {} };
+	const render = async (snapshot: ReturnType<typeof guiSnapshot>) => {
+		const target = { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` };
+		const current = views.open(target);
+		await renderRoot(<TooltipProvider><Composer key={target.id} ref={null} style={{}} gui={gui} contextCount={0}
+			session={{ state: "ready", target, view: current, snapshot, send, query: query as Query, dialogs: [], notices: [], stats: undefined, telemetry: undefined }}
+			preferences={undefined} referenceVersion={0} onSubmit={() => {}} /></TooltipProvider>);
+		return current;
+	};
+	await render(initial);
+	return { view, views, send, render, initial };
 }
 
-const renderRoot = useReactFixture(() => { Reflect.deleteProperty(window, "opi"); });
-beforeEach(() => { vi.stubGlobal("HTMLFormElement", window.HTMLFormElement); });
+function button(label: string) {
+	const element = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+	if (!element) throw new Error(`缺少按钮 ${label}`);
+	return element;
+}
+
+async function dropFiles(files: File[]) {
+	const card = document.querySelector(".composer-card");
+	if (!card) throw new Error("缺少拖入区域");
+	const event = new window.Event("drop", { bubbles: true, cancelable: true });
+	Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });
+	await act(async () => { card.dispatchEvent(event); });
+	expect(event.defaultPrevented).toBe(true);
+}
 
 describe("文件拖入", () => {
-	async function dropFiles(files: File[]) {
-		const card = document.querySelector(".composer-card");
-		if (!card) throw new Error("缺少拖入区域");
-		const event = new window.Event("drop", { bubbles: true, cancelable: true });
-		Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });
-		await act(async () => { card.dispatchEvent(event); });
-		expect(event.defaultPrevented).toBe(true);
-	}
-
 	async function drop(files: File[], plan?: DesktopDrop) {
-		const model = guiModelFixture();
-		const snapshot = { ...guiSnapshot(), model, models: [model] };
-		const views = new SessionViews();
-		const view = views.open({ id: snapshot.sessionId, path: `${snapshot.sessionId}.jsonl` });
-		views.writeText(view.id, "草稿");
-		const send = vi.fn(async () => {});
-		const prepareDrop = vi.fn(async () => plan);
-		if (plan) Object.defineProperty(window, "opi", { configurable: true, value: { prepareDrop } });
-		const gui: ComponentProps<typeof Composer>["gui"] = {
-			connected: true, canSubmit: true, workspaceMissing: false, views, editor: createRef<HTMLTextAreaElement>(), setPanel() {},
-		};
-		await renderRoot(createElement(TooltipProvider, null,
-			createElement(Composer, { ref: null, style: {}, gui, contextCount: 0, session: ready(snapshot, view, send), preferences: undefined, onSubmit() {} })));
+		const { view, views, send } = await composer("草稿");
+		if (plan) Object.defineProperty(window, "opi", { configurable: true, value: { prepareDrop: async () => plan } });
 		await dropFiles(files);
 		expect(document.querySelector('[role="alert"]')).toBeNull();
-		if (plan) expect(prepareDrop).toHaveBeenCalledExactlyOnceWith(snapshot.cwd, files);
 		return { view, views, send };
 	}
 
@@ -75,12 +91,10 @@ describe("文件拖入", () => {
 	it("文本附件可移除和单独发送，发送失败后仍以附件恢复", async () => {
 		const content = "@missing.txt\n# 标题\n$x$\n<script>内容</script>";
 		const { view, views, send } = await drop([new File(["移除"], "remove.txt"), new File([content], "notes.md")]);
-		const remove = document.querySelector<HTMLButtonElement>('button[aria-label="移除附件 remove.txt"]');
-		if (!remove) throw new Error("缺少移除按钮");
+		const remove = button("移除附件 remove.txt");
 		await act(async () => { remove.click(); views.writeText(view.id, ""); });
 		expect(view.draft.files).toHaveLength(1);
-		const submit = document.querySelector<HTMLButtonElement>('button[aria-label="发送"]');
-		if (!submit) throw new Error("缺少发送按钮");
+		const submit = button("发送");
 		expect(submit.disabled).toBe(false);
 		send.mockRejectedValueOnce(new Error("发送失败"));
 		await act(async () => submit.click());
@@ -94,8 +108,7 @@ describe("文件拖入", () => {
 		const { view, views, send } = await drop([new File(["旧附件"], "old.txt")]);
 		const failure = Promise.withResolvers<void>();
 		send.mockReturnValueOnce(failure.promise);
-		const submit = document.querySelector<HTMLButtonElement>('button[aria-label="发送"]');
-		if (!submit) throw new Error("缺少发送按钮");
+		const submit = button("发送");
 		await act(async () => submit.click());
 		expect(view.draft.files).toEqual([]);
 		await act(async () => views.writeText(view.id, "新输入"));
@@ -106,38 +119,127 @@ describe("文件拖入", () => {
 	});
 });
 
-describe("输入框停止优先级", () => {
-	it.each(["", "保留这份草稿"])("压缩期间停止优先，草稿为 %j", async (draft) => {
-		const snapshot: ReturnType<typeof guiSnapshot> = { ...guiSnapshot(), running: true, canChangeSession: false, compacting: { kind: "compaction", retry: null } };
-		const views = new SessionViews();
-		const view = views.open({ id: snapshot.sessionId, path: `${snapshot.sessionId}.jsonl` });
-		const send = vi.fn(async () => {});
-		const gui: ComponentProps<typeof Composer>["gui"] = {
-			connected: true, canSubmit: true, workspaceMissing: false, views,
-			editor: createRef<HTMLTextAreaElement>(), setPanel() {},
-		};
-		const onSubmit = vi.fn();
-		const render = () => renderRoot(createElement(TooltipProvider, null,
-			createElement(Composer, { ref: null, style: {}, gui, contextCount: 0, session: ready(snapshot, view, send), preferences: undefined, onSubmit })));
-		await render();
-		await act(async () => views.writeText(view.id, draft));
-		const stop = document.querySelector<HTMLButtonElement>('button[aria-label="停止压缩"]');
-		if (!stop) throw new Error("缺少停止压缩按钮");
-		expect(stop.disabled).toBe(false);
-		await act(async () => stop.click());
-		expect(send).toHaveBeenCalledWith({ action: "abort" });
-		expect(onSubmit).not.toHaveBeenCalled();
-		expect(view.draft.text).toBe(draft);
-		expect(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="消息"]')?.value).toBe(draft);
-		snapshot.compacting = false;
-		snapshot.running = false;
-		await render();
-		const submit = document.querySelector<HTMLButtonElement>('button[aria-label="发送"]');
-		expect(submit).not.toBeNull();
-		expect(submit?.disabled).toBe(!draft);
-		expect(view.draft.text).toBe(draft);
-		snapshot.running = true;
-		await render();
-		expect(document.querySelector(`button[aria-label="${draft ? "发送" : "停止"}"]`)).not.toBeNull();
+describe("读取附件", () => {
+	function delayedFile(name: string) {
+		const gate = Promise.withResolvers<ArrayBuffer>();
+		const file = new File(["pending"], name);
+		vi.spyOn(file, "arrayBuffer").mockReturnValue(gate.promise);
+		return { file, finish: (text: string) => act(async () => gate.resolve(new TextEncoder().encode(text).buffer)) };
+	}
+
+	it("并发读取文件时保留新输入，所有附件处理完才允许发送", async () => {
+		const { view, views } = await composer("草稿");
+		const first = delayedFile("first.txt");
+		const second = delayedFile("second.txt");
+		await dropFiles([first.file]);
+		await dropFiles([second.file]);
+		await act(async () => views.writeText(view.id, "读取期间编辑"));
+		await second.finish("second");
+		expect(button("发送").disabled).toBe(true);
+		await first.finish("first");
+		expect(button("发送").disabled).toBe(false);
+		expect(view.draft.text).toBe("读取期间编辑");
+		expect(view.draft.files).toMatchObject([{ name: "second.txt", text: "second" }, { name: "first.txt", text: "first" }]);
 	});
+
+	it("不支持的二进制附件报错后仍等待另一批文件", async () => {
+		const { view } = await composer("草稿");
+		const delayed = delayedFile("pending.txt");
+		await dropFiles([delayed.file]);
+		await dropFiles([new File([new Uint8Array([0])], "binary.bin")]);
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("不支持二进制附件");
+		expect(button("发送").disabled).toBe(true);
+		await delayed.finish("成功附件");
+		expect(button("发送").disabled).toBe(false);
+		expect(view.draft.files).toMatchObject([{ name: "pending.txt", text: "成功附件" }]);
+	});
+
+	it("切换会话取消未完成的读取和迟到的桌面拖入", async () => {
+		const plan = Promise.withResolvers<DesktopDrop>();
+		const insert: DesktopDrop = { kind: "insert", attachments: [0], references: [] };
+		const prepareDrop = vi.fn().mockResolvedValueOnce(insert).mockReturnValueOnce(plan.promise);
+		Object.defineProperty(window, "opi", { configurable: true, value: { prepareDrop } });
+		const { view, render, initial } = await composer();
+		const first = delayedFile("first.txt");
+		await dropFiles([first.file]);
+		const late = new File(["迟到附件"], "late.txt");
+		const read = vi.spyOn(late, "arrayBuffer");
+		await dropFiles([late]);
+		const next = await render({ ...initial, sessionId: "next" });
+		await first.finish("不应写入");
+		await act(async () => plan.resolve(insert));
+		expect(read).not.toHaveBeenCalled();
+		expect(view.draft.files).toEqual([]);
+		expect(next.draft.files).toEqual([]);
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+	});
+});
+
+describe("输入补全", () => {
+	async function tab() {
+		const editor = document.querySelector("textarea");
+		if (!editor) throw new Error("缺少编辑器");
+		// 无浏览器环境下 React 使用旧版输入事件监听器。
+		Object.assign(editor, { attachEvent() {}, detachEvent() {} });
+		editor.dispatchEvent(new window.Event("focusin", { bubbles: true }));
+		const event = new window.Event("keydown", { bubbles: true, cancelable: true });
+		Object.defineProperty(event, "key", { value: "Tab" });
+		await act(async () => { editor.dispatchEvent(event); });
+	}
+
+	it("普通草稿留在本地，停止输入后仅补全最后的命令", async () => {
+		vi.useFakeTimers();
+		const { view, views } = await composer("普通文本");
+		await act(() => vi.advanceTimersByTimeAsync(300));
+		expect(query).not.toHaveBeenCalled();
+		query.mockResolvedValueOnce([]);
+		await act(async () => views.writeText(view.id, "/l"));
+		await act(async () => views.writeText(view.id, "/lsp"));
+		await act(() => vi.advanceTimersByTimeAsync(250));
+		expect(query).toHaveBeenCalledExactlyOnceWith({ query: "complete", text: "/lsp" });
+	});
+
+	it("断开连接时跳过文件补全", async () => {
+		await composer("@file", false);
+		await tab();
+		expect(query).not.toHaveBeenCalled();
+	});
+
+	it("编辑后重新查询相同前缀，旧请求失败不覆盖新候选", async () => {
+		const first = Promise.withResolvers<string[]>();
+		query.mockReturnValueOnce(first.promise).mockResolvedValueOnce(["file.ts"]);
+		const { view, views } = await composer("@file");
+		await tab();
+		await act(async () => views.writeText(view.id, "@files"));
+		await act(async () => views.writeText(view.id, "@file"));
+		await tab();
+		await act(async () => first.reject(new Error("过时的读取失败")));
+		expect(document.querySelector(".suggestions")?.textContent).toBe("file.ts");
+		expect(document.body.textContent).not.toContain("过时的读取失败");
+	});
+
+	it("切换会话后同一前缀不会混入旧会话候选", async () => {
+		const first = Promise.withResolvers<string[]>();
+		query.mockReturnValueOnce(first.promise).mockResolvedValueOnce(["file-new.ts"]);
+		const { render, initial, views } = await composer("@file");
+		await tab();
+		const next = await render({ ...initial, sessionId: "next" });
+		await act(async () => views.writeText(next.id, "@file"));
+		await tab();
+		await act(async () => first.resolve(["file-old.ts"]));
+		expect(document.querySelector(".suggestions")?.textContent).toBe("file-new.ts");
+	});
+});
+
+it.each(["", "保留这份草稿"])("压缩期间停止优先，结束后保留草稿 %j", async (draft) => {
+	const { render, initial, view, send } = await composer(draft);
+	await render({ ...initial, running: true, canChangeSession: false, compacting: { kind: "compaction", retry: null } });
+	await act(async () => button("停止压缩").click());
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "abort" });
+	await render(initial);
+	expect(view.draft.text).toBe(draft);
+	expect(document.querySelector("textarea")?.value).toBe(draft);
+	expect(button("发送").disabled).toBe(!draft);
+	await render({ ...initial, running: true, canChangeSession: false });
+	expect(button(draft ? "发送" : "停止").disabled).toBe(false);
 });

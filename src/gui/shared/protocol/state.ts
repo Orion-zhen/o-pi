@@ -1,5 +1,6 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { SessionInput } from "../../../harness/session/turn/input.ts";
 import type { SessionRecovery } from "../../../harness/session/recovery.ts";
 import type { CacheWarmingMode } from "../../../harness/models/requests/cache-warming-mode.ts";
 import type { AutoTitleState } from "../../../harness/session/auto-title/session.ts";
@@ -32,9 +33,7 @@ export type GuiApprovalContent = { title: string; options: readonly GuiDialogOpt
 );
 export type GuiDialogContent = GuiApprovalContent | { title: string } & (
 	| { kind: "select"; options: readonly GuiDialogOption[] }
-	| { kind: "confirm"; message: string }
 	| { kind: "input" | "secret"; initial: string; placeholder: string }
-	| { kind: "editor"; initial: string }
 );
 export type GuiDialog<T extends GuiDialogContent = GuiDialogContent> = T & { id: string; deadline: number | null };
 export interface GuiNotice {
@@ -81,8 +80,6 @@ export interface GuiSessionInfo {
 }
 export interface GuiLiveTool {
 	toolCallId: string;
-	toolName: string;
-	args: unknown;
 	output: GuiToolOutput | undefined;
 	nestedCalls?: GuiNestedCalls;
 	completion?: { isError: boolean; durationMs?: number };
@@ -99,7 +96,6 @@ export interface GuiSnapshot {
 	canSubmit: boolean;
 	canChangeSession: boolean;
 	running: boolean;
-	commandRunning: boolean;
 	liveTools: GuiLiveTool[];
 	streaming: boolean;
 	retrying: boolean;
@@ -114,12 +110,11 @@ export interface GuiSnapshot {
 	scopedModels: string[];
 	modelScopeChanged: boolean;
 	modelServicesRevision: number;
-	defaultModel: { provider: string | null; id: string | null; thinking: ThinkingLevel | null };
+	defaultModel: { provider: string | null; id: string | null; thinking: ModelThinkingLevel };
 	thinking: ThinkingLevel;
-	thinkingLevels: ThinkingLevel[];
 	context: { tokens: number | null; contextWindow: number; percent: number | null } | null;
 	stats: { tokens: number; cost: number; costFromProvider: boolean };
-	queue: { steering: readonly string[]; followUp: readonly string[] };
+	queue: SessionInput["queue"];
 	settings: {
 		cacheWarming: CacheWarmingMode;
 		compaction: boolean;

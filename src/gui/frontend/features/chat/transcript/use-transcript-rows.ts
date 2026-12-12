@@ -21,12 +21,8 @@ export function useTranscriptRows(source: TranscriptSource, pruned: ReadonlySet<
 		const rows = offset === 0 ? [] : transcriptReplies({ ...source, messages: source.messages.slice(0, offset + 1),
 			streamingMessage: null, liveTools: [], streaming: false, retrying: false, compacting: false }, pruned)
 			.filter((row) => row.kind === "message" ? row.messageIndex < offset : row.messageIndices.every((index) => index < offset));
-		const tools = new Set([...calls, ...results].filter(([, index]) => index < offset).map(([id]) => id));
-		return { rows, offset, messages: source.messages.slice(offset), tools };
+		return { rows, offset, messages: source.messages.slice(offset) };
 	}, [source.messages, source.models, pruned]);
-	return useMemo(() => {
-		// 历史分组中的在途工具仍需接收进度，缺失结果本身不触发全量投影。
-		if (source.liveTools.some((event) => history.tools.has(event.toolCallId))) return transcriptReplies(source, pruned);
-		return [...history.rows, ...transcriptReplies({ ...source, messages: history.messages }, pruned, history.offset)];
-	}, [history, source.streamingMessage, source.liveTools, source.streaming, source.retrying, source.compacting, pruned]);
+	return useMemo(() => [...history.rows, ...transcriptReplies({ ...source, messages: history.messages }, pruned, history.offset)],
+		[history, source.streamingMessage, source.liveTools, source.streaming, source.retrying, source.compacting, pruned]);
 }

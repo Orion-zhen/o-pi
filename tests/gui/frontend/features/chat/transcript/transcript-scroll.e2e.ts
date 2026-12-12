@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { GuiEntry, GuiMessage } from "../../../../../../src/gui/shared/messages/types.ts";
-import { liveSnapshot, replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
+import { guiSnapshot } from "../../../../helpers/snapshot-fixture.ts";
+import { replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
 import { assistant } from "../../../../helpers/transcript-fixtures.ts";
 
 function scrollSnapshot(turns: number) {
@@ -14,7 +15,8 @@ function scrollSnapshot(turns: number) {
 		append({ ...assistant([{ type: "text", text: `回复-${index}\n\n` + "检查状态与组件边界。\n\n".repeat(4) }], "stop"), timestamp: index * 2 + 2 });
 	}
 	append({ role: "user", content: "继续输出", timestamp: turns * 2 + 1 });
-	return { ...liveSnapshot(), entries, contextEntryIds: entries.map((entry) => entry.id), leafId: entries.at(-1)?.id ?? null,
+	return { ...guiSnapshot(), streaming: true, running: true, canChangeSession: false,
+		entries, contextEntryIds: entries.map((entry) => entry.id), leafId: entries.at(-1)?.id ?? null,
 		streamingMessage: { ...assistant([{ type: "text", text: "新内容" }], "pending"), timestamp: turns * 2 + 2 } };
 }
 

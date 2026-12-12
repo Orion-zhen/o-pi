@@ -1,4 +1,10 @@
-import type { WebSearchProviderId } from "./core/types.ts";
+import { WEB_SEARCH_PROVIDER_IDS, type WebSearchProviderId } from "./core/types.ts";
+
+/** 各项已由 schema 或表单选项校验，合并两组后每个引擎必须恰好出现一次。 */
+export function validSearchProviderGroups(primary: readonly string[], auxiliary: readonly string[]): boolean {
+	const count = WEB_SEARCH_PROVIDER_IDS.length;
+	return primary.length + auxiliary.length === count && new Set([...primary, ...auxiliary]).size === count;
+}
 
 export interface SearchProviderConfig {
 	enabled: boolean;

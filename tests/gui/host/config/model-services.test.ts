@@ -1,3 +1,4 @@
+import { editJsonc } from "../../../../src/gui/frontend/forms/config-text.ts";
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -6,7 +7,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getApiProviders } from "@earendil-works/pi-ai/compat";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import { parseModelsDocument } from "../../../../src/harness/models/config/document.ts";
-import { editModelsDocument } from "../../../../src/gui/frontend/features/models/services/service-draft.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { dispatchCurrent, queryCurrent } from "../current-session.ts";
 
@@ -23,7 +23,7 @@ it("无会话时保存全局服务，保留注释、未知字段和非 OpenAI �
 	expect(initial.apis).toEqual(getApiProviders().map(({ api }) => api));
 	const source = '{\n// 中文注释\n"providers": {"local": {"api":"openai-completions", "baseUrl":"http://localhost/v1", "apiKey":"$KEY", "extra":true}, "anthropic": {"apiKey":"!secret-command"}}, "custom": 1\n}';
 	await client.dispatch({ action: "saveModelServices", original: null, content: source }, null);
-	const edited = editModelsDocument(source, ["providers", "local", "name"], "本地模型");
+	const edited = editJsonc(source, ["providers", "local", "name"], "本地模型");
 	await client.dispatch({ action: "saveModelServices", original: source, content: edited }, null);
 	expect(await readFile(initial.path, "utf8")).toBe(edited);
 	expect(edited).toContain("// 中文注释");
@@ -87,7 +87,7 @@ it("修复损坏配置后，拒绝覆盖外部修改", async () => {
 	await writeFile(document.path, "{");
 	expect((await client.query({ query: "modelServices" }, null)).content).toBe("{");
 	await client.dispatch({ action: "saveModelServices", original: "{", content: '{"providers":{}}' }, null);
-	const content = editModelsDocument('{"providers":{}}', ["providers", "local"], provider);
+	const content = editJsonc('{"providers":{}}', ["providers", "local"], provider);
 	const external = '{"providers":{"anthropic":{"apiKey":"$KEY"}}}';
 	await writeFile(document.path, external);
 	await expect(client.dispatch({ action: "saveModelServices", original: '{"providers":{}}', content }, null)).rejects.toThrow("已被修改");
@@ -128,11 +128,11 @@ it("添加并保存后仍可获取候选、继续添加，统一重载才注册�
 	const models = () => readSnapshot(client).models.filter(model => model.provider === "local");
 	expect(models().map(({ id }) => id)).toEqual(["model"]);
 	const document = await savedModels();
-	const content = editModelsDocument(document.content, ["providers", "local", "models", 1], candidates[0]);
+	const content = editJsonc(document.content, ["providers", "local", "models", 1], candidates[0]);
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	expect(await catalog()).toMatchObject({ candidates, changes: "models", connection: { status: "connected" } });
 	expect(fetch).toHaveBeenCalledTimes(2);
-	const second = editModelsDocument(content, ["providers", "local", "models", 2], candidates[2]);
+	const second = editJsonc(content, ["providers", "local", "models", 2], candidates[2]);
 	await client.dispatch({ action: "saveModelServices", original: content, content: second }, null);
 	expect(await catalog()).toMatchObject({ candidates, changes: "models", connection: { status: "connected" } });
 	expect(models().map(({ id }) => id)).toEqual(["model"]);
@@ -141,7 +141,7 @@ it("添加并保存后仍可获取候选、继续添加，统一重载才注册�
 	expect(models().find(model => model.id === "remote")).toMatchObject({ contextWindow: 32768 });
 	expect(models().find(model => model.id === "remote:high")).toBeUndefined();
 	expect((await catalog()).candidates).toEqual(candidates);
-	const removed = editModelsDocument(second, ["providers", "local", "models", 1], undefined);
+	const removed = editJsonc(second, ["providers", "local", "models", 1], undefined);
 	await client.dispatch({ action: "saveModelServices", original: second, content: removed }, null);
 	expect(await catalog()).toMatchObject({ candidates, changes: "models", connection: { status: "connected" } });
 	await dispatchCurrent(client, { action: "reload" });
@@ -152,7 +152,7 @@ it("添加并保存后仍可获取候选、继续添加，统一重载才注册�
 it("磁盘模型字段损坏不影响检测已加载的连接", async () => {
 	await startSession(provider);
 	const document = await savedModels();
-	await writeFile(document.path, editModelsDocument(document.content, ["providers", "local", "models", 0, "contextWindow"], -1));
+	await writeFile(document.path, editJsonc(document.content, ["providers", "local", "models", 0, "contextWindow"], -1));
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id: "candidate" }] }));
 	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({
 		changes: "models", candidates: [{ id: "candidate" }], connection: { status: "connected" },
@@ -164,7 +164,7 @@ it("服务已指定地址和协议时，模型排序和模型地址修改仅标�
 	const two = { id: "two", baseUrl: "https://two.test/v1" };
 	await startSession({ ...provider, models: [one, two] });
 	const document = await savedModels();
-	const content = editModelsDocument(document.content, ["providers", "local", "models"], [{ ...two, baseUrl: "https://new.test/v1" }, one]);
+	const content = editJsonc(document.content, ["providers", "local", "models"], [{ ...two, baseUrl: "https://new.test/v1" }, one]);
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
 	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ changes: "models", connection: { status: "connected" } });
@@ -174,8 +174,8 @@ it("待重载时查询仍使用会话的地址和认证，重载后才切换连�
 	await startSession(provider);
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id: "remote" }] }));
 	const document = await savedModels();
-	let content = editModelsDocument(document.content, ["providers", "local", "baseUrl"], "https://new.test/v1");
-	content = editModelsDocument(content, ["providers", "local", "apiKey"], "new-key");
+	let content = editJsonc(document.content, ["providers", "local", "baseUrl"], "https://new.test/v1");
+	content = editJsonc(content, ["providers", "local", "apiKey"], "new-key");
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	const query = { query: "modelServiceCatalog", provider: "local" } as const;
 	expect(await queryCurrent(client, query)).toMatchObject({
@@ -197,7 +197,7 @@ it("未配置认证时不请求服务，保存认证并重载后可获取候选"
 	const query = { query: "modelServiceCatalog", provider: "local" } as const;
 	expect(await queryCurrent(client, query)).toMatchObject({ candidates: [], connection: { status: "unconfigured" } });
 	const document = await savedModels();
-	const content = editModelsDocument(document.content, ["providers", "local", "apiKey"], "new-key");
+	const content = editJsonc(document.content, ["providers", "local", "apiKey"], "new-key");
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	expect(await queryCurrent(client, query)).toMatchObject({ changes: "connection", connection: { status: "unconfigured" } });
 	expect(fetch).not.toHaveBeenCalled();
@@ -209,7 +209,7 @@ it("未配置认证时不请求服务，保存认证并重载后可获取候选"
 it("尚未加载的新服务明确提示初始化连接，不影响已有服务查询", async () => {
 	await startSession(provider);
 	const document = await savedModels();
-	const content = editModelsDocument(document.content, ["providers", "new"], { ...provider, models: [] });
+	const content = editJsonc(document.content, ["providers", "new"], { ...provider, models: [] });
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [{ id: "remote" }] }));
 	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "new" })).toMatchObject({
@@ -238,7 +238,7 @@ it("静态服务保存后提示重载，重载更新当前模型", async () => {
 	await startSession(provider);
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
 	const document = await savedModels();
-	const content = editModelsDocument(document.content, ["providers", "local", "models", 0, "contextWindow"], 32768);
+	const content = editJsonc(document.content, ["providers", "local", "models", 0, "contextWindow"], 32768);
 	await client.dispatch({ action: "saveModelServices", original: document.content, content }, null);
 	expect(await queryCurrent(client, { query: "modelServiceCatalog", provider: "local" })).toMatchObject({ changes: "models" });
 	await dispatchCurrent(client, { action: "reload" });

@@ -1,9 +1,9 @@
-import { DEFAULT_MCP_TIMEOUT_SECONDS } from "../../../../harness/tools/mcp/types.ts";
+import { DEFAULT_MCP_TIMEOUT_SECONDS, MCP_EXPOSURES, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
 import { useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { Plus, Trash2 } from "lucide-react";
-import { mcpExposures, mcpProtocols, mcpTransports, type McpIssue } from "../../../shared/config/mcp-validation.ts";
+import { mcpProtocols, mcpTransports, type McpIssue } from "../../../shared/config/mcp-validation.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Input } from "@/ui/input.tsx";
@@ -90,7 +90,7 @@ export function McpServerForm({ server, issues, disabled, change }: {
 				</McpField>
 				<McpTextField label="请求超时" unit="秒" field="timeout" issues={issues} value={config.timeout} placeholder={`${DEFAULT_MCP_TIMEOUT_SECONDS}（默认）`} numeric onChange={(value) => field("timeout", value === "" ? undefined : Number(value) || value)} />
 				<McpField inline label="工具使用方式" field="exposure" issues={issues} hint="默认不直接声明工具，可通过脚本或搜索发现。始终提供会增加上下文占用。隐藏不会停止服务连接。">
-					<SettingsChoice disabled={disabled} label="工具使用方式" value={config.exposure === "codemode-deferred" ? "codemode" : mcpText(config.exposure ?? "codemode")} options={mcpExposures} change={(value) => field("exposure", value === "codemode" ? undefined : value)} />
+					<SettingsChoice disabled={disabled} label="工具使用方式" value={mcpText(resolveExposureAlias(config.exposure ?? "codemode"))} options={MCP_EXPOSURES} change={(value) => field("exposure", value === "codemode" ? undefined : value)} />
 				</McpField>
 				<McpField label="单工具规则" field="toolExposure" issues={issues} hint="填写服务原始工具名或 * 通配模式。精确名称优先，通配规则从上到下匹配。">
 					<McpPairs disabled={disabled} label="工具规则" kind="exposure" rows={server.maps.toolExposure ?? []} change={(rows) => pairs("toolExposure", rows)} />

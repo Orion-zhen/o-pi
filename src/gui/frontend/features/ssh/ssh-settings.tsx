@@ -5,7 +5,6 @@ import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
-import { useConfigDraft } from "@/forms/use-config-draft.ts";
 import { Button } from "@/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -19,15 +18,16 @@ import "./ssh-settings.css";
 const filename = "~/.ssh/config";
 
 export function SshSettings({ query, send, disabled }: { query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean }) {
-	const load = useCallback(async () => ({ content: await query({ query: "sshConfig" }) }), [query]);
+	const load = useCallback(() => query({ query: "sshConfig" }), [query]);
 	return <ConfigDocument title={filename} load={load}>
 		{(document) => <SshEditor initial={document} send={send} disabled={disabled} />}
 	</ConfigDocument>;
 }
 
-function SshEditor({ initial, send, disabled }: { initial: { content: string }; send: ConfigCommand; disabled: boolean }) {
-	const editor = useConfigDraft(initial, readSshDraft);
-	const { draft, document } = editor;
+function SshEditor({ initial, send, disabled }: { initial: string | null; send: ConfigCommand; disabled: boolean }) {
+	const [original, setOriginal] = useState(initial);
+	const saved = original ?? "";
+	const [draft, setDraft] = useState(() => readSshDraft(saved));
 	const { saving } = useSettingsState();
 	const blocked = disabled || saving;
 	const [search, setSearch] = useState("");
@@ -42,13 +42,13 @@ function SshEditor({ initial, send, disabled }: { initial: { content: string }; 
 	const content = useMemo(() => writeSshDraft(draft), [draft]);
 	useSettingsDraft("ssh", {
 		title: "SSH 配置", blocked: disabled,
-		plan: content === document.content ? { state: "clean" } : {
-			state: "ready", save: () => editor.save(content, async ({ content: original }, content) => {
+		plan: content === saved ? { state: "clean" } : {
+			state: "ready", save: async () => {
 				await send({ action: "saveSshConfig", original, content });
-				return { content };
-			}),
+				setOriginal(content);
+			},
 		},
-		discard: () => { editor.discard(); setOpen(null); },
+		discard: () => { setDraft(readSshDraft(saved)); setOpen(null); },
 	});
 	const filter = search.trim().toLowerCase();
 	const visible = draft.sections.flatMap((host, index) => {
@@ -58,10 +58,10 @@ function SshEditor({ initial, send, disabled }: { initial: { content: string }; 
 	});
 	const addHost = () => {
 		focus.current = draft.nextId;
-		editor.change(addSshHost);
+		setDraft(addSshHost);
 		setSearch(""); setOpen(draft.nextId);
 	};
-	const editHost = (id: number, change: (host: SshHost) => SshHost) => editor.change((value) => updateSshHost(value, id, change));
+	const editHost = (id: number, change: (host: SshHost) => SshHost) => setDraft((value) => updateSshHost(value, id, change));
 	return <div className="ssh-settings" ref={root}>
 		<code className="ssh-path">{filename}</code>
 		<div className="ssh-toolbar">
@@ -75,7 +75,7 @@ function SshEditor({ initial, send, disabled }: { initial: { content: string }; 
 				const name = host.pattern || "新主机";
 				const move = (direction: -1 | 1) => {
 					const apply = !blocked && !filter ? sshHostMove(draft, host, index, direction) : undefined;
-					return apply && (() => editor.change(apply()));
+					return apply && (() => setDraft(apply()));
 				};
 				const up = move(-1);
 				const down = move(1);
@@ -89,7 +89,7 @@ function SshEditor({ initial, send, disabled }: { initial: { content: string }; 
 						<IconButton label={`上移 ${name}`} tooltip="上移" size="icon-sm" disabled={!up} onClick={up}><ArrowUp /></IconButton>
 						<IconButton label={`下移 ${name}`} tooltip="下移" size="icon-sm" disabled={!down} onClick={down}><ArrowDown /></IconButton>
 						<IconButton label={`删除主机 ${name}`} tooltip="删除主机" size="icon-sm" className="text-destructive hover:text-destructive" disabled={blocked} onClick={() => {
-							editor.change((value) => removeSshHost(value, id));
+							setDraft((value) => removeSshHost(value, id));
 							if (open === id) setOpen(null);
 						}}><Trash2 /></IconButton>
 					</div>
@@ -97,7 +97,7 @@ function SshEditor({ initial, send, disabled }: { initial: { content: string }; 
 						<SshHostFields host={host} disabled={blocked}
 							change={(change) => editHost(id, change)} add={(key) => {
 								focus.current = draft.nextId;
-								editor.change((value) => addSshField(value, id, key));
+								setDraft((value) => addSshField(value, id, key));
 							}} />
 					</CollapsibleContent>
 				</motion.div></Collapsible>;

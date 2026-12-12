@@ -28,8 +28,7 @@ export class GuiDialogs {
 	private sudo?: SudoPassword;
 	private pending = new Map<string, PendingDialog>();
 	readonly notices: GuiNotice[] = [];
-	constructor(private readonly emit: (event: GuiEvent) => void, private readonly tail: () => number,
-		private readonly editor: { get(): string; set(value: string): void }) {}
+	constructor(private readonly emit: (event: GuiEvent) => void, private readonly tail: () => number) {}
 
 	list(): GuiDialog[] {
 		return [...this.pending.values()].map(({ dialog }) => dialog);
@@ -141,7 +140,6 @@ export class GuiDialogs {
 				return;
 			}
 		}
-		if (value !== null && dialog.kind === "confirm" && value !== "yes") throw new Error("无效确认。");
 		pending.finish(value ?? undefined, owner);
 	}
 
@@ -171,22 +169,11 @@ export class GuiDialogs {
 		this.emit({ type: "notices", value: [...this.notices] });
 	}
 
-	context(): SessionUI & {
-		confirm(title: string, message: string, opts?: DialogOptions): Promise<boolean>;
-		editor(title: string, prefill?: string): Promise<string | undefined>;
-		setEditorText(text: string): void;
-		pasteToEditor(text: string): void;
-		getEditorText(): string;
-	} {
+	context(): SessionUI {
 		return {
 			select: (title, options, opts) => this.ask({ kind: "select", title, options: options.map((value) => ({ label: value, value })) }, opts),
-			confirm: async (title, message, opts) => (await this.ask({ kind: "confirm", title, message }, opts)) === "yes",
 			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder: placeholder ?? "", initial: opts?.initial ?? "" }, opts),
-			editor: (title, prefill) => this.ask({ kind: "editor", title, initial: prefill ?? "" }),
 			notify: (message, type) => this.notify(message, type),
-			setEditorText: text => this.editor.set(text),
-			pasteToEditor: text => this.editor.set(this.editor.get() + text),
-			getEditorText: () => this.editor.get(),
 		};
 	}
 }

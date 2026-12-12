@@ -1,15 +1,12 @@
 import type { SessionEntry } from "../../../harness/session/history/types.ts";
+import { isRecord } from "../../../harness/platform/record.ts";
 import type { GuiNestedCalls } from "../messages/types.ts";
 import type { GuiPayloads } from "./payloads.ts";
 
 import { NESTED_MUTATION_ENTRY, type NestedMutation } from "../../../harness/session/history/nested-mutation.ts";
 
-function record(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function parseMutation(value: unknown): NestedMutation | undefined {
-	if (!record(value) || typeof value.toolCallId !== "string"
+	if (!isRecord(value) || typeof value.toolCallId !== "string"
 		|| (value.toolName !== "write" && value.toolName !== "edit") || typeof value.diff !== "string") return undefined;
 	return { toolCallId: value.toolCallId, toolName: value.toolName, diff: value.diff };
 }

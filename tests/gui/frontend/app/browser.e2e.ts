@@ -77,7 +77,7 @@ test.describe("浏览器交互", () => {
 				await editor.fill("验证悬停颜色");
 				await editor.press("ControlOrMeta+Enter");
 				await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
-				await page.locator(".assistant-reply > .reply-process > .disclosure-trigger").click();
+				await page.getByRole("button", { name: /^本轮过程/ }).click();
 				await page.locator(".reply-activity:has(.activity-summary) > .disclosure-trigger").first().click();
 			}
 			const activity = page.locator(".activity-summary").first();

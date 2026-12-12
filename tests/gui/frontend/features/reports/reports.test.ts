@@ -1,12 +1,10 @@
 import { act, createElement } from "react";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
-import { renderToStaticMarkup } from "react-dom/server";
-import { parseHTML } from "linkedom";
+import { renderWithTooltip as documentOf } from "../../../helpers/render.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StatsReport } from "../../../../../src/gui/frontend/features/reports/stats-report.tsx";
 import { ModelUsage } from "../../../../../src/gui/frontend/features/reports/stats-usage.tsx";
 import { UsageReport } from "../../../../../src/gui/frontend/features/reports/usage-report.tsx";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { TelemetryReport } from "../../../../../src/gui/frontend/features/reports/telemetry-report.tsx";
 import { createLiveTelemetryReport } from "../../../../../src/harness/observability/telemetry/report/live.ts";
 import { statsReport, telemetryReport, usageReport } from "./report-fixtures.ts";
@@ -16,7 +14,6 @@ const usageActions = {
 	onRefresh: async () => {},
 	onUse: async () => ({ outcome: "reset" as const, refreshed: true }),
 };
-const documentOf = (element: Parameters<typeof renderToStaticMarkup>[0]) => parseHTML(renderToStaticMarkup(createElement(TooltipProvider, null, element))).document;
 
 describe("报告指标切换", () => {
 	const render = useReactFixture();

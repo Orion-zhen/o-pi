@@ -32,7 +32,7 @@ export async function saveProjectToolDefaults(root: string, tools: readonly stri
 	const edits = modify(text, ["default_tools"], saved, { formattingOptions: { insertSpaces: true, tabSize: 2 } });
 	const content = bom + applyEdits(text, edits);
 	if (Buffer.byteLength(content) > PROJECT_RESOURCE_MAX_BYTES) throw new Error(`Workspace resource exceeds 1 MiB: ${file}`);
-	await replaceConfigFile(file, stat ? projectResourceVersion(stat) : "", content, {
+	await replaceConfigFile(file, stat ? projectResourceVersion(stat) : null, content, {
 		readCurrent: target => projectResourceVersion(lstatSync(target, { bigint: true })),
 		...(stat && { mode: Number(stat.mode & 0o777n) }), signal,
 	});

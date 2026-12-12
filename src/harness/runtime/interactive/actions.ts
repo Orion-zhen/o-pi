@@ -1,4 +1,4 @@
-import { arr, bool, int, lit, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
+import { arr, bool, int, lit, nul, obj, oneOf, opt, str, union, type Static } from "@earendil-works/pi-schema";
 import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
 import { CODEX_SPEEDS } from "../../models/codex-speed/types.ts";
 import type { UsageResetOutcome } from "../../models/usage/types.ts";
@@ -8,6 +8,7 @@ import { CACHE_WARMING_MODES } from "../../models/requests/cache-warming-mode.ts
 export const queueModes = ["one-at-a-time", "all"] as const;
 export const short = str({ maxLength: 4096 });
 const text = str();
+export const configEdit = { original: union([text, nul()]), content: text };
 const tokenCount = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const image = obj({
 	data: text,
@@ -45,7 +46,7 @@ const sessionMutations = [
 	obj({ action: lit("tool"), name: short, enabled: bool() }),
 	obj({ action: lit("toolPreset"), preset: oneOf(TOOL_PRESETS) }),
 	obj({ action: lit("mcpServers"), names: arr(short, { minItems: 1, maxItems: 1000, uniqueItems: true }), enabled: bool() }),
-	obj({ action: lit("saveSettingsFile"), original: text, content: text }),
+	obj({ action: lit("saveSettingsFile"), ...configEdit }),
 ] as const;
 export type SessionMutation = Static<typeof sessionMutations[number]>;
 

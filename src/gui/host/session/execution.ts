@@ -1,38 +1,25 @@
 import { formatRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
-import type { SessionManager } from "../../../harness/session/history/manager.ts";
-import { InteractiveSession, type InteractiveOptions } from "../../../harness/runtime/interactive/session.ts";
+import { InteractiveSession, type InteractiveOptions, type OperationResult } from "../../../harness/runtime/interactive/session.ts";
 import { observeUsageNotices } from "../../../harness/runtime/interactive/usage-notices.ts";
-import { InvalidCommandArgument, type Navigation } from "../../../harness/runtime/interactive/commands.ts";
-import { sessionStats } from "../../../harness/observability/stats/collector.ts";
-import { createLiveTelemetryReport } from "../../../harness/observability/telemetry/report/live.ts";
-import type { GuiActionResult, SessionAction } from "../../shared/protocol/actions.ts";
-import type { GuiHostEvent } from "../../shared/protocol/events.ts";
+import { InvalidCommandArgument } from "../../../harness/runtime/interactive/commands.ts";
+import type { SessionOperation } from "../../../harness/runtime/interactive/actions.ts";
+import { GuiReports } from "../projection/reports.ts";
 import type { SessionQuery, GuiQueryResults } from "../../shared/protocol/queries.ts";
 import type { GuiSnapshot } from "../../shared/protocol/state.ts";
-import type { GuiExecutionContext } from "./execution-context.ts";
+import type { GuiExecutionContext, SessionClient } from "./execution-context.ts";
 import { guiPresentation } from "./runtime.ts";
 import { sessionStatus } from "../projection/snapshot.ts";
 import { GuiTranscript } from "../projection/transcript.ts";
 import { localWorktree, type Worktree } from "../workspace/worktree.ts";
 
-type NavigationResult = Promise<{ cancelled: boolean }>;
-export interface SessionClient {
-	newSession(options?: { parentSession?: string; setup?(manager: SessionManager): Promise<void>; withSession?: WithSession }): NavigationResult;
-	fork(id: string, options?: { position?: "before" | "at"; withSession?: WithSession }): NavigationResult;
-	switchSession(file: string, options?: { withSession?: WithSession }): NavigationResult;
-	emit(event: GuiHostEvent): void;
-	readDraft(): string;
-	writeDraft(text: string): void;
-}
-export type WithSession = (ctx: Pick<SessionClient, "switchSession"> & { sessionManager: SessionManager; ui: ReturnType<GuiExecutionContext["dialogs"]["context"]> }) => Promise<void>;
-type ExecutionResult<A extends SessionAction = SessionAction> = A extends { action: "prompt" } ? Navigation | void : GuiActionResult<A>;
-type Listener = (event: GuiHostEvent) => void;
+type ExecutionQuery = Extract<SessionQuery, { query: "modelServiceCatalog" | "complete" | "settingsFile" }>;
 
 /** 将一个交互会话投影给多个客户端。 */
 export class GuiExecution {
 	private observed = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private transcript: GuiTranscript;
+	private reports: GuiReports;
 	private bashCommand: string | null = null;
 	private bashOutput = "";
 	private disposed = false;
@@ -44,23 +31,22 @@ export class GuiExecution {
 	get canRelease() { return this.interactive.canRelease && this.dialogs.list().length === 0; }
 	get running() { return !this.interactive.idle; }
 
-	static create(context: GuiExecutionContext, manager: SessionManager, client: SessionClient | undefined, options: InteractiveOptions) {
+	static create(context: GuiExecutionContext, client: SessionClient | undefined, options: InteractiveOptions) {
 		const initialize = async () => {
-			context.tail = () => manager.buildSessionProjection().messages.length;
-			const interactive = await InteractiveSession.open(manager, options, guiPresentation(context));
+			const interactive = await InteractiveSession.open(context.manager, options, guiPresentation(context));
 			try { return new GuiExecution(interactive, context); }
 			catch (error) { await interactive.dispose(); throw error; }
 		};
 		return client ? context.origin.run(client, initialize) : initialize();
 	}
 
-	private constructor(readonly interactive: InteractiveSession, private context: GuiExecutionContext) {
-		const { session, workspace, telemetry, cwd } = this.runtime;
+	private constructor(readonly interactive: InteractiveSession, readonly context: GuiExecutionContext) {
+		const { session, cwd } = this.runtime;
 		const { remote } = interactive;
 		this.tree = remote ?? localWorktree(cwd);
 		this.transcript = new GuiTranscript(session.sessionManager, context.payloads);
-		context.reports.bindTelemetry(() => createLiveTelemetryReport(telemetry.snapshot()));
-		context.reports.bindStats(() => sessionStats(session, workspace));
+		this.reports = new GuiReports(this.runtime, event => context.emit(event),
+			error => this.dialogs.notify(`会话信息读取失败: ${error instanceof Error ? error.message : String(error)}`, "error"));
 		context.tail = () => session.messages.length + (session.state.streamingMessage ? 1 : 0);
 		context.publish = () => this.publish();
 		if (remote) void remote.closed.then(() => {
@@ -68,7 +54,7 @@ export class GuiExecution {
 			this.dialogs.notify(`${remote.label} 已断开。重试命令或写入前，请先检查远端结果。`, "error");
 			this.schedule();
 		});
-		observeUsageNotices(session, message => this.emit({ type: "feedback", message, tone: "info" }));
+		observeUsageNotices(session, message => context.emit({ type: "feedback", message, tone: "info" }));
 		session.subscribe(event => {
 			if (event.type === "bash_execution_start") {
 				this.bashCommand = event.command;
@@ -80,14 +66,14 @@ export class GuiExecution {
 				this.bashOutput = "";
 				context.refreshSessions();
 			}
-			if (event.type === "cache_warming_changed") return this.context.reports.refreshStats();
+			if (event.type === "cache_warming_changed") return this.reports.refreshStats();
 			if (event.type === "message_start" && event.message.role === "user") this.context.submitted();
 			if (event.type === "tool_execution_end") this.dialogs.finishSudo(event.toolCallId);
 			if (event.type === "message_start" || event.type === "message_end" || event.type === "message_update"
 				|| event.type === "tool_execution_start" || event.type === "tool_execution_update" || event.type === "tool_execution_end") {
 				const appendOnly = this.transcript.accept(event);
 				if (appendOnly !== undefined) {
-					if (this.observed) this.emit(this.transcript.streamEvent(appendOnly));
+					if (this.observed) context.emit(this.transcript.streamEvent(appendOnly));
 					return;
 				}
 			}
@@ -97,18 +83,15 @@ export class GuiExecution {
 		context.refreshSessions();
 	}
 
-	emit(event: GuiHostEvent): void { this.context.emit(event); }
 	observe(value: boolean): void {
 		if (value === this.observed) return;
 		this.observed = value;
-		if (value) this.scheduleReports(); else this.context.reports.invalidate();
+		if (value) this.scheduleReports(); else this.reports.invalidate();
 	}
 
-	replay(listener: Listener): void {
-		listener({ type: "dialogs", value: this.dialogs.list() });
-		listener({ type: "notices", value: [...this.dialogs.notices] });
+	replay(listener: SessionClient): void {
 		listener({ type: "snapshot", value: this.snapshot() });
-		this.context.reports.replay(listener);
+		this.reports.replay(listener);
 	}
 
 	private snapshot(): GuiSnapshot {
@@ -122,7 +105,6 @@ export class GuiExecution {
 			modelServicesRevision: this.context.modelServices.revision,
 			remoteDisconnected: this.remote?.disconnected() === true, canSubmit: interactive.canSubmit,
 			canChangeSession: interactive.canChange,
-			commandRunning: interactive.input.running,
 			history: interactive.input.history, bashCommand: this.bashCommand, bashOutput: this.bashOutput,
 		};
 	}
@@ -131,34 +113,22 @@ export class GuiExecution {
 	}
 	private scheduleReports(): void {
 		if (!this.disposed && !this.interactive.isChanging && this.observed)
-			this.context.reports.schedule(this.runtime.session, this.transcript.liveToolCount);
+			this.reports.schedule(this.transcript.liveToolCount);
 	}
 	publish(): void {
 		if (this.disposed) return;
-		if (this.interactive.isChanging) this.context.reports.invalidate();
+		if (this.interactive.isChanging) this.reports.invalidate();
 		this.context.changed();
 		if (this.observed) {
-			this.emit({ type: "snapshot", value: this.snapshot() });
+			this.context.emit({ type: "snapshot", value: this.snapshot() });
 			this.scheduleReports();
 		}
 	}
 
 	refreshModelCatalog() { return this.interactive.dispatch({ action: "refreshModelCatalog" }); }
 
-	withSession(client: SessionClient, callback: WithSession): Promise<void> {
-		return this.interactive.track(this.context.origin.run(client, () => callback({
-			sessionManager: this.runtime.session.sessionManager, ui: this.dialogs.context(), switchSession: client.switchSession,
-		})));
-	}
-
-	generateTitle(client: SessionClient) {
-		return this.context.origin.run(client, () => this.interactive.generateTitle());
-	}
-
-	dispatch<A extends SessionAction>(action: A, client: SessionClient): Promise<ExecutionResult<A>>;
-	async dispatch(action: SessionAction, client: SessionClient): Promise<ExecutionResult> {
-		if (action.action === "clearNotices") return this.dialogs.clearNotices(action.ids);
-		try { return await this.context.origin.run(client, () => this.interactive.dispatch(action)); }
+	async dispatch<A extends SessionOperation>(action: A): Promise<OperationResult<A>> {
+		try { return await this.interactive.dispatch(action); }
 		catch (error) {
 			if (error instanceof InvalidCommandArgument) throw new Error("无效 GUI 操作参数。");
 			throw error;
@@ -168,20 +138,13 @@ export class GuiExecution {
 		}
 	}
 
-	query<Q extends SessionQuery>(query: Q): Promise<GuiQueryResults[Q["query"]]>;
-	query(query: SessionQuery): Promise<GuiQueryResults[SessionQuery["query"]]> {
-		if (this.disposed) return Promise.reject(new Error("会话实例已释放。"));
-		return this.interactive.track(this.readQuery(query));
-	}
-	private async readQuery(query: SessionQuery): Promise<GuiQueryResults[SessionQuery["query"]]> {
-		if (query.query === "subagentTranscript") return this.context.subagents.read(query.runId, query.offset);
-		if (query.query === "image") return this.context.payloads.image(query.id);
-		if (query.query === "toolOutput") return this.context.payloads.toolOutput(query.id);
+	query(query: ExecutionQuery): Promise<GuiQueryResults[ExecutionQuery["query"]]> {
 		this.interactive.assertAvailable();
 		switch (query.query) {
-			case "modelServiceCatalog": return this.context.modelServices.read(this.runtime.services.modelRuntime, query.provider, this.interactive.commandSignal);
-			case "complete": return this.interactive.complete(query.text);
-			case "settingsFile": return this.interactive.settingsFile();
+			case "modelServiceCatalog":
+				return this.interactive.track(this.context.modelServices.read(this.runtime.services.modelRuntime, query.provider, this.interactive.commandSignal));
+			case "complete": return this.interactive.track(this.interactive.complete(query.text));
+			case "settingsFile": return this.interactive.track(this.interactive.settingsFile());
 		}
 	}
 
@@ -189,6 +152,6 @@ export class GuiExecution {
 		if (this.disposed) return;
 		this.disposed = true;
 		clearTimeout(this.timer);
-		await Promise.all([this.context.reports.dispose(), this.interactive.dispose()]);
+		await Promise.all([this.reports.dispose(), this.interactive.dispose()]);
 	}
 }

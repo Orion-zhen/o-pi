@@ -11,12 +11,12 @@ export function guiModelFixture(overrides: Partial<GuiModel> = {}): GuiModel {
 export function guiSnapshot(): GuiSnapshot {
 	return {
 		cwd: "/fixture", homeDirectory: "/home/test", leafId: null, sessionId: "fixture", name: "测试会话", titleGeneration: null,
-		remoteDisconnected: false, canSubmit: true, canChangeSession: true, running: false, commandRunning: false,
+		remoteDisconnected: false, canSubmit: true, canChangeSession: true, running: false,
 		liveTools: [], streaming: false, retrying: false, compacting: false,
 		contextEntryIds: [], history: [], entries: [], streamingMessage: null,
 		model: null, codexSpeed: null, models: [], scopedModels: [], modelScopeChanged: false, modelServicesRevision: 0,
-		defaultModel: { provider: null, id: null, thinking: null },
-		thinking: "off", thinkingLevels: ["off", "high"], context: null,
+		defaultModel: { provider: null, id: null, thinking: "medium" },
+		thinking: "off", context: null,
 		stats: { tokens: 0, cost: 0, costFromProvider: false },
 		queue: { steering: [], followUp: [] },
 		settings: { cacheWarming: "idle", compaction: false, reserveTokens: 16384, keepRecentTokens: 20000, steering: "all", followUp: "all", autoResize: true, blockImages: false },

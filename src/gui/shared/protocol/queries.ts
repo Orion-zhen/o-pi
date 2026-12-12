@@ -45,7 +45,7 @@ export interface GuiQueryResults {
 	continueSessionSearch: SessionSearchPage;
 	storage: StorageSnapshot;
 	mcpConfig: McpConfigDocument;
-	sshConfig: string;
+	sshConfig: string | null;
 	modelServices: ModelServicesDocument;
 	modelServiceCatalog: ModelServiceCatalog;
 	moduleConfig: ModuleConfigDocument;
@@ -62,7 +62,7 @@ export interface GuiQueryResults {
 	lspServers: GuiLspServers;
 	previewFile: FilePreview;
 	complete: { value: string; label: string; description?: string }[];
-	settingsFile: string;
+	settingsFile: string | null;
 }
 export type Query<T extends GuiQuery = GuiQuery> = <Q extends T>(query: Q) => Promise<GuiQueryResults[Q["query"]]>;
 

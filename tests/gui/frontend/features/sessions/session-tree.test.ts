@@ -1,5 +1,4 @@
 import { createElement } from "react";
-import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { createTestSession } from "../../../../helpers/session-manager.ts";
 import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/history/types.ts";
@@ -9,7 +8,7 @@ import { GuiPayloads } from "../../../../../src/gui/shared/projection/payloads.t
 import { GuiHistory } from "../../../../../src/gui/shared/projection/history.ts";
 import { assistant, call, result } from "../../../helpers/transcript-fixtures.ts";
 import { SessionTree } from "../../../../../src/gui/frontend/features/sessions/session-tree.tsx";
-import { renderWithMemory } from "../../../helpers/render.ts";
+import { renderWithTooltip } from "../../../helpers/render.ts";
 
 const body = "先检查任务范围。";
 const header = '<invoked_skill root="skill://development"/>';
@@ -23,9 +22,9 @@ function render(entry: SessionEntry) {
 	const manager = createTestSession();
 	manager.copyEntries(manager.getHeader(), [entry]);
 	const history = new GuiHistory(new GuiPayloads()).project(manager);
-	return parseHTML(renderWithMemory(createElement(SessionTree, {
+	return renderWithTooltip(createElement(SessionTree, {
 		entries: history.entries, leafId: entry.id, send: async () => {}, locate() {},
-	}))).document;
+	}));
 }
 
 describe("会话树遍历", () => {
@@ -59,25 +58,20 @@ describe("会话树遍历", () => {
 	});
 });
 
-it("多层分叉的连线和后续兄弟节点保持原有位置", () => {
+it("多层分叉按会话顺序展示，各分支消息都有定位入口", () => {
 	const manager = createTestSession();
-	const root = manager.appendMessage({ role: "user", content: "分支起点", timestamp: 0 }).id;
-	const append = (text: string) => manager.appendMessage(assistant([{ type: "text", text }], "stop")).id;
-	const first = append("第一分支");
-	append("第一个子分支");
+	const ask = (content: string) => manager.appendMessage({ role: "user", content, timestamp: 0 }).id;
+	const root = ask("分析项目");
+	const first = manager.appendMessage(assistant([{ type: "text", text: "第一版分析" }], "stop")).id;
+	ask("检查依赖");
 	manager.branch(first);
-	append("第二个子分支");
+	ask("检查测试");
 	manager.branch(root);
-	append("第二分支");
-	manager.branch(root);
-	append("第三分支");
+	manager.appendMessage(assistant([{ type: "text", text: "第二版分析" }], "stop"));
 	const { entries } = new GuiHistory(new GuiPayloads()).project(manager);
-	const document = parseHTML(renderWithMemory(createElement(SessionTree, { entries, leafId: manager.getLeafId(), send: async () => {}, locate() {} }))).document;
-	const graphs = [...document.querySelectorAll(".tree-graph")];
-	expect(graphs.map((graph) => graph.getAttribute("width"))).toEqual(["18", "46", "60", "46", "32", "18"]);
-	expect(graphs.map((graph) => graph.querySelectorAll('path[d$="0V32"]').length)).toEqual([0, 2, 3, 2, 1, 0]);
-	expect([...graphs[0]?.querySelectorAll("path") ?? []].map((line) => line.getAttribute("d")))
-		.toEqual(["M9 16L37 32", "M9 16L23 32", "M9 16L9 32"]);
+	const document = renderWithTooltip(createElement(SessionTree, { entries, leafId: manager.getLeafId(), send: async () => {}, locate() {} }));
+	expect([...document.querySelectorAll('button[aria-label^="定位消息"]')].map((button) => button.textContent))
+		.toEqual(["分析项目", "第一版分析", "检查依赖", "检查测试", "第二版分析"]);
 });
 
 describe("会话树技能消息", () => {
@@ -93,17 +87,15 @@ describe("会话树技能消息", () => {
 		expect(tree).toMatchObject([{ entry: { id: userId }, children: [{ entry: { id: failed.id }, children: [] }] }]);
 	});
 
-	it("标题和图标表达技能，摘要只显示名称与引用方式", () => {
+	it("技能摘要只显示名称与引用方式，允许从该消息创建分支", () => {
 		const doc = render(skill);
-		expect(doc.toString()).not.toContain("invoked_skill");
-		expect(doc.toString()).not.toContain(body);
-		expect([...doc.querySelectorAll(".entry-actions button")].map((button) => button.getAttribute("aria-label")))
-			.toEqual(["复制", "切换到此处", "总结后切换", "创建分支", "编辑标签"]);
+		expect(doc.querySelector(".tree-message-preview")?.textContent).toBe("development · 手动引用");
+		expect(doc.querySelector('button[aria-label="创建分支"]')).not.toBeNull();
 	});
 
 	it("重复加载使用去重状态，不显示空正文或协议标签", () => {
 		const doc = render({ ...skill, content: header, details: { ...skill.details, deduplicated: true, chars: 0 } });
-		expect(doc.toString()).not.toContain("invoked_skill");
+		expect(doc.querySelector(".tree-message-preview")?.textContent).toBe("development · 已加载过，未重复注入");
 	});
 
 	it("其他扩展仍保留原始标题和摘要", () => {

@@ -27,7 +27,7 @@ export function useDisclosureMemory(key: string, initial: boolean | null) {
 		const saved = memory.get(key);
 		return saved === undefined ? initial : saved;
 	}, [memory, key, initial]);
-	const value = useSyncExternalStore(subscribe, read, read);
+	const value = useSyncExternalStore(subscribe, read);
 	const change = useCallback((next: boolean) => memory.set(key, next), [memory, key]);
 	return [value, change] as const;
 }

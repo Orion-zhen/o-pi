@@ -30,11 +30,11 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 	const { id, configured: fields } = model;
 	const manualIndex = model.kind === "definition" ? model.index : model.definition?.index;
 	const fieldPath = model.kind === "definition" ? ["models", model.index] : ["modelOverrides", id];
-	const name = textValue(fields.name) || textValue(defaults.name) || id;
+	const name = fields.name || defaults.name || id;
 	const sampling = fields.samplingParams ?? {};
 	const defaultSampling = defaults.samplingParams ?? {};
 	const edit: ChangeConfig = (path, value) => change([...fieldPath, ...path], value);
-	const outputHint = defaults.maxTokens !== undefined ? `继承：${textValue(defaults.maxTokens)}`
+	const outputHint = defaults.maxTokens !== undefined ? `继承：${defaults.maxTokens}`
 		: compat.api === "openai-completions" || compat.api === "openai-responses" ? "不限制（由服务端决定）" : "继承 SDK 输出预算";
 	const defaultLevel = fields.defaultThinkingLevel ?? defaults.defaultThinkingLevel;
 	const levelAvailable = (level: string) => thinking.rows.some((row) => row.level === level && row.available);
@@ -66,7 +66,7 @@ export function ModelItem({ model, settings, open, setOpen, disabled, change, mo
 				</div>
 			</div>
 			<CollapsibleContent lazy><div className="service-model-form">
-				<ServiceText label="模型名称" value={fields.name} defaultValue={defaults.name} placeholder={textValue(defaults.name)}
+				<ServiceText label="模型名称" value={fields.name} defaultValue={defaults.name} placeholder={defaults.name ?? ""}
 					disabled={disabled} change={(value) => edit(["name"], value)} />
 				<ServiceNumber label="上下文 Token" value={fields.contextWindow} defaultValue={defaults.contextWindow}
 					placeholder={textValue(defaults.contextWindow) || "继承 SDK"} disabled={disabled} change={(value) => edit(["contextWindow"], value)} />

@@ -5,6 +5,7 @@ import { MorphIcon } from "morphicons/react";
 import { LayoutGroup, motion } from "motion/react";
 import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
 import { isEditableTool, TOOL_PRESETS, type ToolPreset } from "../../../../../harness/tools/defaults/types.ts";
+import type { McpExposure } from "../../../../../harness/tools/mcp/types.ts";
 import type { Send } from "@/connection/connection.ts";
 import type { GuiAction } from "../../../../shared/protocol/actions.ts";
 import { useOperation } from "@/connection/use-operation.ts";
@@ -20,7 +21,7 @@ import { McpExposureLabel } from "@/features/mcp/mcp-exposure.tsx";
 import { isRemoteLocation } from "../../../../../harness/workspace/remote/connections/target.ts";
 
 type Tool = GuiSnapshot["tools"][number];
-type McpGroup = { name: string; enabled: boolean; tools: Tool[] };
+type McpGroup = { name: string; enabled: boolean; exposure: McpExposure | "mixed"; tools: Tool[] };
 type ChangeTool = (name: string, enabled: boolean) => void;
 const presetLabels: Record<ToolPreset, string> = {
 	vanilla: "Vanilla", "web-chat": "Web Chat", offline: "Offline", "no-tools": "No Tools",
@@ -93,9 +94,12 @@ function McpToolSelection({ tools, matches, query, send, disabled, changeTool }:
 	const shared: Tool[] = [];
 	for (const tool of tools) {
 		if (!tool.mcpServer) { shared.push(tool); continue; }
-		const name = tool.mcpServer.name;
+		const { name, exposure } = tool.mcpServer;
 		const group = servers.get(name);
-		if (group) group.tools.push(tool); else servers.set(name, { name, enabled: tool.available, tools: [tool] });
+		if (group) {
+			group.tools.push(tool);
+			if (group.exposure !== exposure) group.exposure = "mixed";
+		} else servers.set(name, { name, enabled: tool.available, exposure, tools: [tool] });
 	}
 	const visibleShared = shared.filter((tool) => matches.has(tool.name));
 	const visibleServers = [...servers.values()].filter(({ tools }) => tools.some((tool) => matches.has(tool.name)));
@@ -130,15 +134,12 @@ function McpToolGroup({ group, matches, query, changeTool, disabled, change }: {
 	change(names: string[], enabled: boolean): void;
 }) {
 	const id = useId();
-	const { name, tools, enabled } = group;
+	const { name, tools, enabled, exposure } = group;
 	const [expanded, setExpanded] = useState(false);
 	const [search, setSearch] = useState({ query, expanded: true });
 	// 搜索临时展开匹配服务，清空后恢复搜索前的折叠状态。
 	if (search.query !== query) setSearch({ query, expanded: true });
 	const visible = tools.filter((tool) => matches.has(tool.name));
-	const modes = new Set(tools.flatMap((tool) => tool.mcpServer ? [tool.mcpServer.exposure] : []));
-	const mode = modes.values().next().value;
-	const mixed = modes.size > 1;
 	const open = query ? search.expanded : expanded;
 	return <Collapsible className="mcp-tool-group" hidden={visible.length === 0}
 		open={open}
@@ -148,7 +149,7 @@ function McpToolGroup({ group, matches, query, changeTool, disabled, change }: {
 				onCheckedChange={(checked) => void change([name], checked === true)} />
 			<div className="mcp-tool-group-heading">
 				<label className="tool-name" htmlFor={id} data-disabled={disabled || undefined}><strong>{name}</strong></label>
-				<span className="mcp-tool-group-mode">{mixed ? "混合" : mode && <McpExposureLabel exposure={mode} />}</span>
+				<span className="mcp-tool-group-mode">{exposure === "mixed" ? "混合" : <McpExposureLabel exposure={exposure} />}</span>
 				<span className="mcp-tool-group-count">{enabled ? `${tools.filter((tool) => tool.enabled).length}/${tools.length} 已启用` : "本会话已关闭"}</span>
 			</div>
 			<CollapsibleTrigger className="mcp-tool-group-trigger" aria-label={`${open ? "收起" : "展开"} ${name}`}>
@@ -156,7 +157,7 @@ function McpToolGroup({ group, matches, query, changeTool, disabled, change }: {
 			</CollapsibleTrigger>
 		</div>
 		<CollapsibleContent lazy><div className="tool-selection-children mcp-tool-group-tools">
-			{visible.map((tool) => <ToolChoice key={tool.name} tool={tool} change={changeTool} disabled={disabled} nested={false} showExposure={mixed} />)}
+			{visible.map((tool) => <ToolChoice key={tool.name} tool={tool} change={changeTool} disabled={disabled} nested={false} showExposure={exposure === "mixed"} />)}
 		</div></CollapsibleContent>
 	</Collapsible>;
 }

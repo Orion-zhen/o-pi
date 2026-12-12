@@ -1,4 +1,4 @@
-import { readSnapshot } from "../read-snapshot.ts";
+import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { appendFile, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { locateTranscript } from "../../../../src/gui/frontend/features/chat/transcript/transcript-location.ts";
-import { storeSession } from "../../helpers/session-fixture.ts";
+import { prompt, storeSession } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
 
 export function sidebarTests(context: () => { host: GuiClient; cwd: string; agentDir: string; events: GuiHostEvent[] }) {
@@ -58,9 +58,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 			expect(listing).toMatchObject({ path: await realpath(cwd), parent: path.dirname(await realpath(cwd)) });
 			expect(listing.children.map((child) => child.name).sort()).toEqual(["子目录", "链接"].sort());
 			await dispatchCurrent(host, { action: "workspace", path: child });
-			const replay: GuiHostEvent[] = [];
-			host.replay((event) => replay.push(event));
-			expect(replay.find((event) => event.type === "workspaceRoot")).toEqual({ type: "workspaceRoot", path: cwd });
+			expect(replayEvents(host).find((event) => event.type === "workspaceRoot")).toEqual({ type: "workspaceRoot", path: cwd });
 			await expect(host.query({ query: "directories", path: path.join(cwd, "input.txt") }, null)).rejects.toMatchObject({ code: "ENOTDIR" });
 			expect(readSnapshot(host).cwd).toBe(child);
 		});
@@ -108,9 +106,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 			expect(events.filter((event) => event.type === "workspaces").at(-1)?.value).toEqual([expect.objectContaining({ path: cwd, exists: true })]);
 			expect(await readFile(source, "utf8")).toBe("project source\n");
 			await expect(host.dispatch({ action: "removeWorkspace", path: path.join(cwd, "unknown") }, null)).rejects.toThrow();
-			const replay: GuiHostEvent[] = [];
-			host.replay((event) => replay.push(event));
-			expect(replay.find((event) => event.type === "workspaces")).toEqual({ type: "workspaces", value: [expect.objectContaining({ path: cwd, exists: true })] });
+			expect(replayEvents(host).find((event) => event.type === "workspaces")).toEqual({ type: "workspaces", value: [expect.objectContaining({ path: cwd, exists: true })] });
 		});
 
 		it("重命名未打开的历史不会切换会话，拒绝索引之外的文件", async () => {
@@ -137,15 +133,14 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 
 		it("prune 完成后快照立即记录裁剪工具，不需新消息", async () => {
 			const { host } = context();
-			const action = (text: string) => ({ action: "prompt" as const, text, images: [], files: [], behavior: "followUp" as const });
-			await dispatchCurrent(host, action("执行工具"));
+			await dispatchCurrent(host, prompt("执行工具"));
 			const calls = readSnapshot(host).messages.flatMap((message) => message.role === "assistant"
 				? message.content.flatMap((block) => block.type === "toolCall" ? [block.id] : []) : []);
 			if (calls.length === 0) throw new Error("测试会话没有工具调用");
-			await dispatchCurrent(host, action("/prune force"));
+			await dispatchCurrent(host, prompt("/prune force"));
 			const pruned = readSnapshot(host);
 			expect([...locateTranscript(pruned, undefined).prunedToolCallIds]).toEqual(calls.sort());
-			await dispatchCurrent(host, action("/prune restore"));
+			await dispatchCurrent(host, prompt("/prune restore"));
 			const restored = readSnapshot(host);
 			expect([...locateTranscript(restored, undefined).prunedToolCallIds]).toEqual([]);
 			const checkpoint = pruned.entries.findLast((entry) => entry.prunedToolCallIds !== undefined)?.id;
@@ -158,7 +153,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 			await rm(path.join(cwd, "input.txt"));
 			const latest = () => events.findLast((event) => event.type === "sessionStats");
 			const telemetry = () => events.findLast((event) => event.type === "telemetry");
-			await dispatchCurrent(host, { action: "prompt", text: "执行工具", images: [], files: [], behavior: "followUp" });
+			await dispatchCurrent(host, prompt("执行工具"));
 			await expect.poll(latest).toMatchObject({
 				sessionId: readSnapshot(host).sessionId,
 				value: { session: { userTurns: 1 }, tools: {
@@ -167,9 +162,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 				} },
 			});
 			await expect.poll(telemetry).toMatchObject({ sessionId: readSnapshot(host).sessionId, value: { session_id: readSnapshot(host).sessionId, pending_calls: 0 } });
-			const replay: GuiHostEvent[] = [];
-			host.replay((event) => replay.push(event));
-			expect(replay.find((event) => event.type === "sessionStats")).toEqual(latest());
+			expect(replayEvents(host).find((event) => event.type === "sessionStats")).toEqual(latest());
 			const user = readSnapshot(host).entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
 			if (!user) throw new Error("缺少用户消息");
 			await dispatchCurrent(host, { action: "label", entryId: user.id, label: "定位标记" });
@@ -181,7 +174,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 
 		it("压缩摘要可直接定位，已压缩的旧消息仍可只读预览", async () => {
 			const { host } = context();
-			await dispatchCurrent(host, { action: "prompt", text: "待压缩的旧消息", images: [], files: [], behavior: "followUp" });
+			await dispatchCurrent(host, prompt("待压缩的旧消息"));
 			const before = readSnapshot(host);
 			const file = host.selected?.file;
 			const user = before.entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
@@ -204,7 +197,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 
 		it("聊天定位使用持久化条目 ID，旧分支只读预览而不改变活动分支", async () => {
 			const { host } = context();
-			await dispatchCurrent(host, { action: "prompt", text: "第一条分支", images: [], files: [], behavior: "followUp" });
+			await dispatchCurrent(host, prompt("第一条分支"));
 			const snapshot = readSnapshot(host);
 			const user = snapshot.entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
 			const answer = snapshot.entries.findLast((entry) => entry.type === "message" && entry.messages[0]?.role === "assistant");
@@ -214,7 +207,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 			expect(active.entryIds).toContain(user.id);
 			expect(active.entryIds).toContain(answer.id);
 			await dispatchCurrent(host, { action: "navigate", entryId: user.id, summarize: false });
-			await dispatchCurrent(host, { action: "prompt", text: "另一条分支", images: [], files: [], behavior: "followUp" });
+			await dispatchCurrent(host, prompt("另一条分支"));
 			const current = readSnapshot(host);
 			const preview = locateTranscript(current, answer.id);
 			expect(preview.preview).toBe(true);

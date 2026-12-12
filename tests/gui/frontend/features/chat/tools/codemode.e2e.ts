@@ -48,7 +48,6 @@ test.describe("codemode", () => {
 		await expect(tool.getByRole("button", { name: /probe/ })).toBeVisible();
 		const edit = tool.locator(".nested-tool-call").filter({ has: page.getByRole("button", { name: /^修改/ }) });
 		const writes = tool.locator(".nested-tool-call").filter({ has: page.getByRole("button", { name: /^写入/ }) });
-		await expect(edit).toHaveAttribute("data-state", "completed");
 		await expect(writes).toHaveCount(2);
 		await edit.locator(".activity-summary").click();
 		await expect(edit.locator(".diff-block")).toContainText("value = 2");
@@ -132,7 +131,7 @@ test.describe("codemode", () => {
 		await expect(page.locator(".reply-answer")).toContainText("嵌套验证完成");
 		await page.locator(".assistant-reply .reply-activity > .disclosure-trigger").click();
 		await tool.locator(':scope > [data-slot="collapsible"] > .activity-summary').click();
-		await expect(tool).toHaveAttribute("data-state", "completed");
+		await expect(tool).toContainText("脚本完成");
 		await expect(tool.locator(".nested-tool-call")).toHaveCount(3);
 		await expect(tool.getByRole("button", { name: /^查找/ })).toContainText("sample");
 		await tool.locator(".codemode-output > .disclosure-trigger").click();

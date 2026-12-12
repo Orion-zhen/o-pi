@@ -1,3 +1,5 @@
+import { isRecord } from "../../platform/record.ts";
+
 function stripJsonComments(input: string): string {
 	return input
 		.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (m) => (m[0] === '"' ? m : ""))
@@ -10,12 +12,8 @@ export type ConfigPath = (string | number)[];
 
 export const emptyModelsDocument = '{\n\t"providers": {}\n}\n';
 
-export function configObject(value: unknown): value is ConfigObject {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isModelsDocument(value: unknown): value is ModelsDocument {
-	return configObject(value) && configObject(value.providers) && Object.values(value.providers).every(configObject);
+	return isRecord(value) && isRecord(value.providers) && Object.values(value.providers).every(isRecord);
 }
 
 export function parseModelsDocument(content: string): ModelsDocument {

@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import { ChevronRight, CodeXml } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
@@ -7,7 +8,6 @@ import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
-import { record } from "@/ui/content/format.ts";
 import { ParameterValue } from "./tool-parameters.tsx";
 import { RawToolContent } from "./tool-results.tsx";
 import { ToolBody } from "./tool-body.tsx";
@@ -22,7 +22,7 @@ export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 	const calls = tool.nestedCalls?.calls ?? [];
 	const failures = calls.filter((call) => call.status === "error").length;
 	const error = tool.state === "failed" ? errorSummary(tool) : "";
-	return <section className="tool-activity codemode-activity" data-state={tool.state}>
+	return <section className="tool-activity codemode-activity">
 		<Collapsible open={open} onOpenChange={setExpanded}>
 			<CollapsibleTrigger className="activity-summary">
 				<CodeXml className="activity-icon" aria-hidden="true" /><span className="activity-label">codemode</span>
@@ -39,7 +39,7 @@ export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 						{calls.map((call) => <Reveal key={call.id}><NestedCallRow call={call} active={active} stopped={tool.state === "stopped"} /></Reveal>)}
 					</AnimatePresence></div>
 					{!active && tool.nestedCalls?.complete === false && <p className="tool-note">调用记录不完整，部分参数、调用或完成状态未保留。</p>}
-					{record(tool.args) && typeof tool.args.code === "string" && <Disclosure className="tool-parameters" summary="脚本" lazy>
+					{isRecord(tool.args) && typeof tool.args.code === "string" && <Disclosure className="tool-parameters" summary="脚本" lazy>
 						<CodeBlock label="JavaScript" language="javascript" text={tool.args.code} />
 					</Disclosure>}
 					{!active && tool.output && <Disclosure className="tool-parameters codemode-output" summary="输出给模型" lazy>
@@ -58,8 +58,7 @@ function NestedCallRow({ call, active, stopped }: { call: GuiNestedCall; active:
 	const tool: ToolActivity = { id: call.id, name: call.name, args: call.arguments, state, output: call.output, ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }) };
 	const open = expanded ?? state === "failed";
 	const error = call.status === "error" ? errorSummary(call) : "";
-	return <Collapsible className="tool-activity nested-tool-call" data-state={state}
-		open={open} onOpenChange={setExpanded}>
+	return <Collapsible className="tool-activity nested-tool-call" open={open} onOpenChange={setExpanded}>
 		<ToolSummary tool={tool} open={open} {...(state === "unavailable" ? { stateLabel: "未完成" } : {})} />
 		<ActivityError>{error}</ActivityError>
 		<CollapsibleContent lazy><div className="nested-call-details">

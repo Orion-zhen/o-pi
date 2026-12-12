@@ -11,9 +11,8 @@ import { createWorkspaceManager, isRemoteHistoryDir, openHistoryManager, storedW
 interface SessionLocation extends WorkspaceLocation { file: string }
 
 /** 同一工作区新建会话只继承模型、思考等级和速度。 */
-export function newSessionFrom(source: SessionLocation, session: WorkspaceSession, parentSession?: string) {
+export function newSessionFrom(source: SessionLocation, session: WorkspaceSession) {
 	const manager = createWorkspaceManager(source);
-	if (parentSession) manager.newSession({ parentSession });
 	const { model, thinkingLevel, sessionManager } = session;
 	if (model) manager.appendModelChange(model.provider, model.id);
 	manager.appendThinkingLevelChange(thinkingLevel);
@@ -22,20 +21,15 @@ export function newSessionFrom(source: SessionLocation, session: WorkspaceSessio
 	return { manager, event: { type: "session_start", reason: "new", previousSessionFile: source.file } as const };
 }
 
-/** 默认从用户消息之前分支，返回原文供编辑。显式指定 at 时保留所选条目。 */
-export function forkSession(source: SessionLocation, session: WorkspaceSession, entryId: string, position: "before" | "at" = "before") {
+/** 从用户消息之前分支，返回原文供编辑。 */
+export function forkSession(source: SessionLocation, session: WorkspaceSession, entryId: string) {
 	const entry = session.sessionManager.getEntry(entryId);
-	if (!entry) throw new Error("分支起点不是有效消息。");
-	let selectedText: string | undefined;
-	if (position === "before") {
-		if (entry.type !== "message" || entry.message.role !== "user") throw new Error("分支起点不是有效消息。");
-		selectedText = contentText(entry.message.content, "");
-	}
-	const target = position === "at" ? entry.id : entry.parentId;
+	if (entry?.type !== "message" || entry.message.role !== "user") throw new Error("分支起点不是有效消息。");
+	const selectedText = contentText(entry.message.content, "");
 	let manager: SessionManager;
-	if (target) {
+	if (entry.parentId) {
 		manager = openHistoryManager(source.file);
-		manager.createBranchedSession(target);
+		manager.createBranchedSession(entry.parentId);
 	} else {
 		manager = createWorkspaceManager(source);
 		manager.newSession({ parentSession: source.file });

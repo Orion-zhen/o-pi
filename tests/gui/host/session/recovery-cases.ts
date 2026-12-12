@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
-import { storeSession } from "../../helpers/session-fixture.ts";
-import { readSnapshot } from "../read-snapshot.ts";
+import { prompt, storeSession } from "../../helpers/session-fixture.ts";
+import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { dispatchCurrent } from "../current-session.ts";
 
 export function recoveryTests(context: () => { host: GuiClient; cwd: string; agentDir: string; events: GuiHostEvent[] }) {
@@ -21,9 +21,7 @@ export function recoveryTests(context: () => { host: GuiClient; cwd: string; age
 				const fresh = gui.createClient();
 				expect(fresh.selected).toBe(client.selected);
 				expect(gui.workspaceRoot).toBe(cwd);
-				const replay: GuiHostEvent[] = [];
-				fresh.replay(event => replay.push(event));
-				expect(replay.some(event => event.type === "startupError")).toBe(false);
+				expect(replayEvents(fresh).some(event => event.type === "startupError")).toBe(false);
 				await gui.catalog.refresh();
 				const file = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "外部写入" });
 				await expect.poll(() => gui.catalog.value?.some(item => item.path === file)).toBe(true);
@@ -42,14 +40,16 @@ export function recoveryTests(context: () => { host: GuiClient; cwd: string; age
 			expect(await readFile(file, "utf8")).toBe(content);
 		});
 
-		it("JSONL 导入缺少来源会话时不使用启动工作区", async () => {
+		it("选择文件期间来源会话已被删除，导入不会落到新会话", async () => {
 			const { host, cwd, agentDir } = context();
-			const content = await readFile(await storeSession({ cwd, agentDir, provider: "gui-fixture" }), "utf8");
-			const selected = host.selected;
-			const count = host.host.sessions.size;
-			await expect(host.dispatch({ action: "import", content }, null)).rejects.toThrow("请先选择有效会话");
-			expect(host.selected).toBe(selected);
-			expect(host.host.sessions.size).toBe(count);
+			const file = await storeSession({ cwd, agentDir, provider: "gui-fixture" });
+			await host.dispatch({ action: "openSession", path: file }, null);
+			const source = readSnapshot(host).sessionId;
+			const content = await readFile(file, "utf8");
+			await host.dispatch({ action: "deleteSession", path: file }, null);
+			const selected = readSnapshot(host).sessionId;
+			await expect(host.dispatch({ action: "import", content }, source)).rejects.toThrow("请先选择有效会话");
+			expect(readSnapshot(host).sessionId).toBe(selected);
 		});
 
 		it("JSONL 导入不把普通文件当作不存在的目录", async () => {
@@ -83,7 +83,7 @@ export function recoveryTests(context: () => { host: GuiClient; cwd: string; age
 			await dispatchCurrent(host, { action: "rename", name: "重命名仍可用" });
 			expect(readSnapshot(host).name).toBe("重命名仍可用");
 			const before = await readFile(first, "utf8");
-			await expect(dispatchCurrent(host, { action: "prompt", text: "不能发送", images: [], files: [], behavior: "followUp" })).rejects.toThrow("无法发送消息");
+			await expect(dispatchCurrent(host, prompt("不能发送"))).rejects.toThrow("无法发送消息");
 			expect(await readFile(first, "utf8")).toBe(before);
 			await host.dispatch({ action: "openSession", path: second }, null);
 			expect(readSnapshot(host).name).toBe("待恢复二");
@@ -110,7 +110,7 @@ export function recoveryTests(context: () => { host: GuiClient; cwd: string; age
 			expect(manager.getHeader()).toMatchObject({ cwd, parentSession: file });
 			expect(manager.getEntries()).toEqual(entries);
 			await host.dispatch({ action: "openSession", path: recovered.path }, null);
-			await dispatchCurrent(host, { action: "prompt", text: "继续读取并写入文件", images: [], files: [], behavior: "followUp" });
+			await dispatchCurrent(host, prompt("继续读取并写入文件"));
 			expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI SDK result\n");
 			expect(await readFile(file, "utf8")).toBe(original);
 			await expect(stat(missing)).rejects.toMatchObject({ code: "ENOENT" });

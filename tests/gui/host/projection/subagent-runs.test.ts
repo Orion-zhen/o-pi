@@ -9,7 +9,7 @@ import { GuiHistory } from "../../../../src/gui/shared/projection/history.ts";
 import { GuiPayloads } from "../../../../src/gui/shared/projection/payloads.ts";
 import { readSessionIndex } from "../../../../src/gui/host/catalog/session-index.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
-import { assistant } from "../../helpers/transcript-fixtures.ts";
+import { assistant, shell } from "../../helpers/transcript-fixtures.ts";
 
 const temp = useTempDir("opi-child-history-");
 preserveEnv("PI_CODING_AGENT_DIR");
@@ -36,27 +36,51 @@ it("本地和 SSH 工作区可回放子会话，历史列表只列父会话", as
 	expect((await readSessionIndex()).files.map(entry => entry.path)).toEqual([local.getSessionFile()]);
 });
 
+it("子会话中途关闭释放未完成的工具进度", () => {
+	const payloads = new GuiPayloads();
+	const reader = new GuiSubagentRuns(() => localSessionStorageKey(temp.path), payloads);
+	const run = reader.observe("live");
+	const tool = { toolCallId: shell.id, toolName: shell.name, args: shell.arguments };
+	run.event({ type: "message_end", message: assistant([shell]) });
+	run.event({ type: "tool_execution_start", ...tool });
+	run.event({ type: "tool_execution_update", ...tool, partialResult: { content: [{ type: "text", text: "x".repeat(70_000) }] } });
+	const id = reader.read("live", 0).liveTools[0]?.output?.fullId;
+	if (!id) throw new Error("缺少进度引用");
+	run.close();
+	expect(() => payloads.toolOutput(id)).toThrow("工具结果已失效");
+});
+
 it("子会话脚本结束时，嵌套记录只带回有展示结果的调用", () => {
-	const reader = new GuiSubagentRuns(() => localSessionStorageKey(temp.path), new GuiPayloads());
+	const payloads = new GuiPayloads();
+	const reader = new GuiSubagentRuns(() => localSessionStorageKey(temp.path), payloads);
 	const run = reader.observe("live");
 	const root = { toolCallId: "code", toolName: "codemode" };
-	run.event({ type: "tool_execution_start", ...root, args: {} });
-	const calls = [{ id: "code/1", name: "read", status: "ok" }, { id: "code/2", name: "edit", status: "ok" }] as const;
-	const diff = "-1 old\n+1 new";
-	for (const { id, name } of calls) {
+	const read = { path: "sample.ts" };
+	const edit = { ...read, edits: [{ old: "old", new: "new", replace_all: true }] };
+	const args = { code: `await tools.read(${JSON.stringify(read)}); await tools.edit(${JSON.stringify(edit)});` };
+	run.event({ type: "message_end", message: assistant([{ type: "toolCall", id: root.toolCallId, name: root.toolName, arguments: args }]) });
+	run.event({ type: "tool_execution_start", ...root, args });
+	const calls = [
+		{ id: "code/1", name: "read", arguments: read, status: "ok" as const },
+		{ id: "code/2", name: "edit", arguments: edit, status: "ok" as const },
+	];
+	const diff = "-1 " + "old ".repeat(9_000) + "\n+1 " + "new ".repeat(9_000);
+	for (const { id, name, arguments: args } of calls) {
 		const child = { parentToolCallId: root.toolCallId, toolCallId: id, toolName: name };
-		run.event({ type: "tool_execution_start", ...child, args: { path: "sample.ts" } });
+		run.event({ type: "tool_execution_start", ...child, args });
 		run.event({ type: "tool_execution_end", ...child, isError: false, result: { content: [], details: name === "edit" ? { diff } : {} } });
 	}
 	run.event({ type: "tool_execution_end", ...root, isError: false, result: { content: [] } });
-	run.event({ type: "message_end", message: { role: "toolResult", ...root, isError: false, content: [], timestamp: 1,
-		nestedCalls: { complete: true, calls: [...calls] } } });
-	const page = reader.read("live", 0);
+	run.event({ type: "message_end", message: { role: "toolResult", ...root, isError: false, content: [], timestamp: 101,
+		nestedCalls: { complete: true, calls } } });
+	const page = reader.read("live", 1);
 	const message = page.messages[0];
 	expect(page.liveTools).toEqual([]);
-	expect(message?.role === "toolResult" && message.nestedCalls?.calls).toEqual([
-		calls[0], { ...calls[1], output: expect.objectContaining({ preview: expect.objectContaining({ view: "diff", details: { diff } }) }) },
-	]);
+	if (message?.role !== "toolResult") throw new Error("缺少工具结果");
+	expect(message.nestedCalls?.calls).toEqual([calls[0], { ...calls[1], output: expect.any(Object) }]);
+	const id = message.nestedCalls?.calls[1]?.output?.fullId;
+	if (!id) throw new Error("缺少变更结果引用");
+	expect(payloads.toolOutput(id)).toMatchObject({ view: "diff", details: { diff } });
 	run.close();
 });
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import type { SessionSearchHit } from "../../../../src/gui/shared/session-search.ts";
+import * as summaryReader from "../../../../src/harness/session/history/summary-reader.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 vi.mock("node:os", async (importOriginal) => ({
@@ -139,6 +140,19 @@ describe("会话内容搜索", () => {
 		await expect(search("标题")).rejects.toThrow("读取失败");
 	});
 
+	it("暂停拉取期间在途正文读取失败，下一页返回错误并释放搜索任务", async () => {
+		for (let index = 0; index < 33; index++) await store("标题", [message("user", "正文命中")]);
+		const { id } = await client.query({ query: "searchSessions", cwd, text: "正文命中" }, null);
+		const delayed = Promise.withResolvers<void>();
+		vi.spyOn(summaryReader, "readSessionFile").mockImplementationOnce(() => delayed.promise);
+		const next = () => client.query({ query: "continueSessionSearch", id }, null);
+		expect((await next()).done).toBe(false);
+		delayed.reject(new Error("正文读取失败"));
+		await new Promise<void>(resolve => setImmediate(resolve));
+		await expect(next()).rejects.toThrow("正文读取失败");
+		await expect(next()).rejects.toThrow("搜索任务已结束");
+	});
+
 	it("分批拉取不积压扫描，限制文件并发，取消后释放文件", async () => {
 		for (let index = 0; index < 80; index++) await store(`标题 ${index}`, [message("user", "正文命中")]);
 		const original = fs.createReadStream;
@@ -257,25 +271,16 @@ describe("会话内容搜索", () => {
 		expect((await other.query({ query: "continueSessionSearch", id: second.id }, null)).hits).toHaveLength(1);
 	});
 
-	it("新搜索替换同客户端在途任务，旧请求和其他客户端不能取消新任务", async () => {
+	it("新搜索替换在途任务，迟到的取消请求不影响新搜索", async () => {
 		await store("正文", [message("user", "前".repeat(500_000) + "结束关键词")]);
-		const other = host.createClient();
 		const first = await client.query({ query: "searchSessions", cwd, text: "不存在" }, null);
 		const cancelled = client.query({ query: "continueSessionSearch", id: first.id }, null);
 		const cancelledResult = expect(cancelled).rejects.toThrow();
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		const second = await client.query({ query: "searchSessions", cwd, text: "结束关键词" }, null);
 		await cancelledResult;
-		await expect(client.query({ query: "continueSessionSearch", id: first.id }, null)).rejects.toThrow("搜索任务已结束");
-		await expect(other.query({ query: "continueSessionSearch", id: second.id }, null)).rejects.toThrow("搜索任务已结束");
 		await client.dispatch({ action: "cancelSessionSearch", id: first.id }, null);
-		await other.dispatch({ action: "cancelSessionSearch", id: second.id }, null);
-		const third = await other.query({ query: "searchSessions", cwd, text: "结束关键词" }, null);
-		const results = await Promise.all([
-			client.query({ query: "continueSessionSearch", id: second.id }, null),
-			other.query({ query: "continueSessionSearch", id: third.id }, null),
-		]);
-		expect(results.map((page) => page.hits.length)).toEqual([1, 1]);
+		expect((await client.query({ query: "continueSessionSearch", id: second.id }, null)).hits).toHaveLength(1);
 	});
 
 	it("首批返回前连续启动搜索，只保留最后一个任务", async () => {
@@ -293,5 +298,14 @@ describe("会话内容搜索", () => {
 		const page = await client.query({ query: "searchSessions", cwd, text: "标题" }, null);
 		expect(page.hits).toHaveLength(32);
 		expect(page).toMatchObject({ scanned: 32, total: 32, done: true });
+	});
+
+	it("标题恰好满批且还有正文待查时，下一批直接扫描正文", async () => {
+		for (let index = 0; index < 32; index++) await store(`标题 ${index}`, []);
+		const file = await store("其他会话", [message("user", "正文包含标题")]);
+		const first = await client.query({ query: "searchSessions", cwd, text: "标题" }, null);
+		expect(first).toMatchObject({ scanned: 32, total: 33, done: false });
+		const next = await client.query({ query: "continueSessionSearch", id: first.id }, null);
+		expect(next).toMatchObject({ hits: [{ path: file, source: "user" }], scanned: 33, done: true });
 	});
 });

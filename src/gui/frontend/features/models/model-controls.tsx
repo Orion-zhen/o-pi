@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Cpu } from "lucide-react";
 import { Rocket, Zap } from "lucide";
 import { MorphIcon } from "morphicons/react";
+import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-speed/types.ts";
 import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
 import type { GuiAction } from "../../../shared/protocol/actions.ts";
@@ -18,7 +19,6 @@ import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 
 const manageModels = "manage-models";
-const thinkingOrder = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 function CodexSpeedControl({ speed, change, disabled }: { speed: CodexSpeed; change: (speed: CodexSpeed) => void; disabled: boolean }) {
 	const present = useIsPresent();
@@ -67,28 +67,29 @@ function CodexSpeedControl({ speed, change, disabled }: { speed: CodexSpeed; cha
 export function ThinkingControl({
 	snapshot,
 	change,
-	disabled = false,
+	disabled,
 	density = "default",
 }: {
 	density?: FieldDensity;
 	snapshot: GuiSnapshot;
 	change: (level: GuiSnapshot["thinking"]) => void;
-	disabled?: boolean;
+	disabled: boolean;
 }) {
+	const levels = snapshot.model?.thinking.levels ?? MODEL_THINKING_LEVELS;
 	return (
 		<Select
 			value={snapshot.thinking}
 			disabled={disabled}
 			onValueChange={(value) => {
-				const level = snapshot.thinkingLevels.find((level) => level === value);
+				const level = levels.find((level) => level === value);
 				if (level) change(level);
 			}}
 		>
 			<SelectTrigger density={density} aria-label="思考级别"><SelectValue>
-				<TransitionPanel activeIndex={thinkingOrder.indexOf(snapshot.thinking)} axis="y">{snapshot.thinking}</TransitionPanel>
+				<TransitionPanel activeIndex={MODEL_THINKING_LEVELS.indexOf(snapshot.thinking)} axis="y">{snapshot.thinking}</TransitionPanel>
 			</SelectValue></SelectTrigger>
 			<SelectContent>
-				{snapshot.thinkingLevels.map((level) => (
+				{levels.map((level) => (
 					<SelectItem key={level} value={level}>{level}</SelectItem>
 				))}
 			</SelectContent>

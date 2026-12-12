@@ -22,11 +22,7 @@ export type AgentSessionEvent =
 			willRetry: boolean;
 	  }
 	| { type: "agent_settled"; aborted: boolean }
-	| {
-			type: "queue_update";
-			steering: readonly string[];
-			followUp: readonly string[];
-	  }
+	| { type: "queue_update" }
 	| { type: "cache_warming_changed" }
 	| { type: "branch_summary_start" }
 	| { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }

@@ -37,12 +37,12 @@ it("保存失败在模型区域保留原文，重试成功清除错误并恢复�
 	expect(save.disabled).toBe(false);
 });
 
-it("同一轮连续提交只执行一次，卸载不会取消已提交保存", async () => {
+it("模型保存期间禁止重复提交，关闭面板不中断写入", async () => {
 	const result = Promise.withResolvers<void>();
 	const persist = vi.fn(() => result.promise);
 	const save = await renderForSave(persist);
-	await act(async () => { save.click(); save.click(); });
-	expect(persist).toHaveBeenCalledTimes(1);
+	await act(async () => save.click());
+	expect(save.disabled).toBe(true);
 	await render(null);
 	await act(async () => result.resolve());
 	expect(persist).toHaveBeenCalledTimes(1);

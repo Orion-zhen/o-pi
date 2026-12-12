@@ -1,24 +1,24 @@
-import type { SetStateAction } from "react";
-import { useConfigDraft } from "./use-config-draft.ts";
+import { useState } from "react";
+import { configDraftText } from "./config-text.ts";
 
-const readDraft = (content: string) => ({ content, sourceEdited: false });
-
-/** 源码编辑保留格式修改，标记随草稿加载、保存和放弃一起重置。 */
-export function useTextConfigDraft<D extends { content: string }>(initial: D) {
-	const editor = useConfigDraft(initial, readDraft);
+/** 源码编辑保留格式修改，保存成功或放弃时重置标记。 */
+export function useTextConfigDraft(initial: string | null, template: string) {
+	const [document, setDocument] = useState(() => configDraftText(initial, template));
+	const [draft, change] = useState(document.content);
+	const [sourceEdited, setSourceEdited] = useState(false);
 	return {
-		...editor,
-		draft: editor.draft.content,
-		sourceEdited: editor.draft.sourceEdited,
-		change(update: SetStateAction<string>) {
-			editor.change((draft) => ({ ...draft, content: typeof update === "function" ? update(draft.content) : update }));
-		},
+		document, draft, change, sourceEdited,
 		changeSource(content: string) {
-			editor.change({ content, sourceEdited: content !== editor.document.content });
+			change(content);
+			setSourceEdited(content !== document.content);
 		},
-		async save(content: string, persist: (document: D, content: string) => Promise<D>) {
-			await editor.save(content, persist);
-			editor.change((draft) => ({ ...draft, sourceEdited: false }));
+		discard() {
+			change(document.content);
+			setSourceEdited(false);
+		},
+		markSaved() {
+			setDocument(configDraftText(draft, template));
+			setSourceEdited(false);
 		},
 	};
 }

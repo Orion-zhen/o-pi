@@ -2,7 +2,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
-import { mcpExposures, type McpIssue } from "../../../shared/config/mcp-validation.ts";
+import { MCP_EXPOSURES, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
+import { validMcpExposure, type McpIssue } from "../../../shared/config/mcp-validation.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
@@ -69,8 +70,8 @@ export function McpPairs({ label, rows, change, disabled, kind = "secret", hidde
 		<AnimatePresence initial={false}>{rows.filter((row) => row.id !== hiddenId).map((row, index) => <Reveal key={row.id}><div className="mcp-pair">
 			<Input aria-label={`${label}名称 ${index + 1}`} placeholder={kind === "exposure" ? "工具名称或 get_*" : "名称"} value={row.key} onChange={(event) => update(row.id, { key: event.target.value })} />
 			{kind === "exposure" ? <>
-				<SettingsChoice label={`${label}方式 ${index + 1}`} value={row.value === "codemode-deferred" ? "codemode" : mcpText(row.value)} options={mcpExposures} disabled={disabled} change={(value) => update(row.id, { value })} />
-				<Feedback message={row.value !== "codemode-deferred" && !mcpExposures.some((option) => option === row.value) ? `无效值：${mcpText(row.value) || "空"}` : ""} tone="error" />
+				<SettingsChoice label={`${label}方式 ${index + 1}`} value={mcpText(resolveExposureAlias(row.value))} options={MCP_EXPOSURES} disabled={disabled} change={(value) => update(row.id, { value })} />
+				<Feedback message={validMcpExposure(row.value) ? "" : `无效值：${mcpText(row.value) || "空"}`} tone="error" />
 			</> : <McpSecret label={`${label}值 ${index + 1}`} value={mcpText(row.value)} change={(value) => update(row.id, { value })} />}
 			<div className="mcp-row-actions">
 				{kind === "exposure" && <><IconButton size="icon-sm" label={`上移规则 ${index + 1}`} tooltip="上移规则" disabled={index === 0} onClick={() => move(row, index, -1)}><ArrowUp /></IconButton>
@@ -79,6 +80,6 @@ export function McpPairs({ label, rows, change, disabled, kind = "secret", hidde
 			</div>
 			<Feedback tone="warning" message={typeof row.value === "string" && row.value.startsWith("!") ? "命令取值：连接时执行，编辑时不执行。" : ""} />
 		</div></Reveal>)}</AnimatePresence>
-		<Button variant="outline" size="sm" className="mcp-add-row" onClick={() => change([...rows, { id: mcpId(), key: "", value: kind === "exposure" ? mcpExposures[0] : "" }])}><Plus />添加{label}</Button>
+		<Button variant="outline" size="sm" className="mcp-add-row" onClick={() => change([...rows, { id: mcpId(), key: "", value: kind === "exposure" ? MCP_EXPOSURES[0] : "" }])}><Plus />添加{label}</Button>
 	</div>;
 }

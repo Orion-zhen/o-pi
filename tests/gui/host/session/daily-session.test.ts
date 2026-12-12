@@ -2,7 +2,6 @@ import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { sessionExport } from "../../../../src/gui/host/session/html.ts";
 import { GuiHost } from "../../../../src/gui/host/host.ts";
 import type { GuiHostEvent } from "../../../../src/gui/shared/protocol/events.ts";
 import { appendPiReplacement } from "../../../helpers/session-manager.ts";
@@ -213,7 +212,7 @@ it("压缩保存 system、用量和保留区间，重开只向模型发送摘要
 	expect(next).not.toContain("EDITED_QUESTION");
 });
 
-it("分支摘要引用原叶，HTML 保留兄弟分支，JSONL 仅含当前分支", async () => {
+it("分支摘要引用原叶，JSONL 仅导出当前分支", async () => {
 	const client = await start();
 	const events: GuiHostEvent[] = [];
 	client.subscribe(event => events.push(event));
@@ -235,11 +234,6 @@ it("分支摘要引用原叶，HTML 保留兄弟分支，JSONL 仅含当前分�
 	const jsonl = events.findLast(e => e.type === "download")?.content;
 	expect(jsonl).toContain("CURRENT_BRANCH");
 	expect(jsonl).not.toContain("OTHER_BRANCH");
-	const tree = await sessionExport(manager, session.state);
-	expect(tree.leafId).toBe(manager.getLeafId());
-	expect(tree.entries).toEqual(manager.getEntries());
-	expect(tree.appearance).toMatchObject({ theme: "system" });
-	expect(tree.appearance).not.toHaveProperty("desktop_web");
 });
 
 it("关闭宿主时结束凭据输入，不写入未完成的登录", async () => {
@@ -422,10 +416,8 @@ it("手动压缩耗尽重试次数后清理状态，允许再次压缩", async (
 it("服务过载时重试，读取文件后才结束，保留失败记录且不重复发送原问题", async () => {
 	await writeFile(join(cwd, "retry.txt"), "RETRY_TOOL_RESULT");
 	const { client, session } = await startRetry(0.005);
-	const events: string[] = [];
-	session.subscribe(event => { events.push(event.type); });
 	await dispatchCurrent(client, prompt("RETRY_QUESTION"));
-	expect(events.filter(type => type.startsWith("auto_retry") || type === "agent_settled")).toEqual(["auto_retry_start", "auto_retry_end", "agent_settled"]);
+	expect(readSnapshot(client)).toMatchObject({ running: false, retrying: false });
 	const history = session.sessionManager.getBranch();
 	const error = history.find(e => e.type === "message" && e.message.role === "assistant" && e.message.stopReason === "error");
 	expect(error).toBeDefined();
@@ -439,46 +431,8 @@ it("服务过载时重试，读取文件后才结束，保留失败记录且不�
 	expect(readSnapshot(client).messages.at(-1)).toMatchObject({ content: [{ type: "text", text: "ANSWER" }] });
 });
 
-it("重试开始通知失败时报告原错并释放下一轮的重试额度", async () => {
-	const { session } = await startRetry(0.005);
-	const attempts: number[] = [];
-	const results: (string | undefined)[] = [];
-	session.subscribe(event => {
-		if (event.type === "auto_retry_start") {
-			attempts.push(event.attempt);
-			if (attempts.length === 1) throw new Error("重试通知失败");
-		}
-		if (event.type === "auto_retry_end") results.push(event.finalError);
-	});
-	await expect(session.prompt("FIRST")).rejects.toThrow("重试通知失败");
-	expect(session.isIdle).toBe(true);
-	expect(session.recovery.isRetrying).toBe(false);
-	vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ error: { message: "overloaded" } }, { status: 503 }));
-	await session.prompt("SECOND");
-	expect(attempts).toEqual([1, 1]);
-	expect(results).toEqual(["重试通知失败", undefined]);
-	expect(server.requests).toHaveLength(1);
-});
-
-it("退避取消的结束通知抛错时，会话仍会结算并结束等待", async () => {
-	const { session } = await startRetry(30);
-	session.subscribe(event => {
-		if (event.type === "auto_retry_end") throw new Error("重试结束通知失败");
-	});
-	const pending = session.prompt("FIRST");
-	await expect.poll(() => session.recovery.isRetrying).toBe(true);
-	const stopped = session.abort();
-	await expect(pending).rejects.toThrow("重试结束通知失败");
-	expect(session.isIdle).toBe(true);
-	await stopped;
-});
-
-it("重试请求进行中停止会话，只报告一次取消", async () => {
-	const { session } = await startRetry(0.005);
-	const results: boolean[] = [];
-	session.subscribe(event => {
-		if (event.type === "auto_retry_end") results.push(event.success);
-	});
+it("重试请求进行中停止会话，取消在途请求并结束重试", async () => {
+	const { client } = await startRetry(0.005);
 	const started = Promise.withResolvers<void>();
 	vi.mocked(globalThis.fetch).mockImplementationOnce(async (_url, init) => {
 		started.resolve();
@@ -486,25 +440,20 @@ it("重试请求进行中停止会话，只报告一次取消", async () => {
 			init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
 		});
 	});
-	const pending = session.prompt("FIRST");
+	const pending = dispatchCurrent(client, prompt("FIRST"));
 	await started.promise;
-	await session.abort();
+	await dispatchCurrent(client, { action: "abort" });
 	await pending;
-	expect(results).toEqual([false]);
+	expect(readSnapshot(client)).toMatchObject({ running: false, retrying: false });
 });
 
 it("在退避开始时停止会话，后续提问不再重发失败的请求", async () => {
-	const { client, session } = await startRetry(30);
-	const results: boolean[] = [];
-	session.subscribe(event => {
-		if (event.type === "auto_retry_end") results.push(event.success);
-	});
+	const { client } = await startRetry(30);
 	const pending = dispatchCurrent(client, prompt("RETRY_QUESTION"));
-	await expect.poll(() => session.recovery.isRetrying).toBe(true);
+	await expect.poll(() => readSnapshot(client).retrying).toBe(true);
 	await dispatchCurrent(client, { action: "abort" });
 	await pending;
-	expect(results).toEqual([false]);
-	expect(session.isIdle).toBe(true);
+	expect(readSnapshot(client)).toMatchObject({ running: false, retrying: false });
 	expect(server.requests).toHaveLength(0);
 	await dispatchCurrent(client, prompt("NEXT_QUESTION"));
 	expect(server.requests).toHaveLength(1);

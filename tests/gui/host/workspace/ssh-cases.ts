@@ -53,6 +53,14 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 			await dispatchCurrent(host, { action: "rename", name: "离线改名" });
 			expect(SessionManager.open(file).getSessionName()).toBe("离线改名");
 			expect(events.findLast(event => event.type === "offlineHistory")?.value.name).toBe("离线改名");
+			await host.dispatch({ action: "observe", visible: false }, null);
+			if (!host.selected) throw new Error("缺少离线会话");
+			await host.selected.release();
+			expect(host.selected.offline).toBeUndefined();
+			await expect(queryCurrent(host, { query: "subagentTranscript", runId: "saved-run", offset: 0 })).resolves.toMatchObject({
+				messages: [{ role: "user", content: "离线子任务" }], live: false,
+			});
+			expect(connect).toHaveBeenCalledTimes(1);
 		} finally { unsubscribe(); connect.mockRestore(); }
 	});
 

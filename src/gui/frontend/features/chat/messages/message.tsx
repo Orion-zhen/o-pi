@@ -20,7 +20,7 @@ export const BashExecution = memo(function BashExecution({ command, output, trun
 	</article>;
 });
 
-export const Message = memo(function Message({ value, entryId }: { value: GuiStandaloneMessage; entryId?: string | undefined }) {
+export const Message = memo(function Message({ value, entryId }: { value: GuiStandaloneMessage; entryId: string | undefined }) {
 	const role = value.role;
 	if (value.role === "bashExecution") return <BashExecution {...value} entryId={entryId} />;
 	if (value.role === "custom" && !value.display) return null;

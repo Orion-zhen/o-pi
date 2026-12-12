@@ -5,7 +5,7 @@ import { settle } from "@/ui/motion/transitions.ts";
 import { Monitor, Moon, RotateCcw, Sun } from "lucide-react";
 import { modifierKey } from "@/ui/input-mode.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { editPreference, resetSection, sectionChanged, type GuiSection } from "./gui-settings-draft.ts";
+import { editPreference, resetPreferences, sectionKeys, sectionChanged, type GuiSection } from "./gui-settings-draft.ts";
 import { useGuiSettings } from "./gui-settings-state.tsx";
 import { previewDesktopSystemTheme } from "./use-preferences.ts";
 import guiSchema from "../../../../../agent/schemas/gui.schema.json" with { type: "json" };
@@ -44,13 +44,13 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 		<AnimatePresence initial={false} mode="popLayout" anchorX="right">
 			{!editing && section !== "conversation" && document.state === "ready" && changed && <Fade key="reset" className="settings-heading-actions">
 				<IconButton size="icon-sm" label={`重置${title}`} tooltip="恢复默认" disabled={blocked}
-					onClick={() => update(document, resetSection(document, section))}><RotateCcw /></IconButton>
+					onClick={() => update(document, resetPreferences(document, sectionKeys[section]))}><RotateCcw /></IconButton>
 			</Fade>}
 		</AnimatePresence>
 	</div>;
 	if (editing || document.state === "error") return <div className="settings-module">
 		<SettingsSection title={title} actions={actions} source={editing}>
-			{editing && <SourceEditor file={document.path} label="GUI 设置 JSONC" value={document.content} disabled={blocked} onChange={(content) => changeSource(content, section)} />}
+			{editing && <SourceEditor file={document.path} label="GUI 设置 JSONC" value={document.content ?? ""} disabled={blocked} onChange={(content) => changeSource(content, section)} />}
 			<Feedback message={document.state === "error" ? document.message : ""} tone="error" />
 		</SettingsSection>
 	</div>;
@@ -73,7 +73,7 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 										else animateThemeChange(event.currentTarget, updateTheme);
 									}}>
 									<AnimatedBackground active={document.value.theme === value} layoutId={themeHighlightId} />
-									{Icon && <Icon aria-hidden="true" />}{title ?? value}
+									{Icon && <Icon aria-hidden="true" />}{title}
 								</ToggleGroupItem>;
 							})}
 						</ToggleGroup>
@@ -98,7 +98,7 @@ export function GuiSettings({ title, section }: { title: string; section: GuiSec
 				</SettingsSection>
 				<MaterialSettings value={document.value.materials} defaults={document.defaults.materials} theme={document.value.theme} disabled={blocked}
 					change={change}
-					reset={(region, keys) => update(document, keys.reduce((draft, key) => editPreference(draft, ["materials", region, key], undefined), document))} />
+					reset={(region, keys) => update(document, resetPreferences(document, keys, ["materials", region]))} />
 			</> : section === "desktop" ? <>
 			<SettingsSection title="桌面行为" actions={actions}><div className="settings-fields">
 				<SettingsRow label="执行任务时防止空闲睡眠" reset={{ value: document.value.prevent_sleep_while_running, defaultValue: document.defaults.prevent_sleep_while_running, apply: () => change(["prevent_sleep_while_running"], undefined) }} disabled={blocked}>

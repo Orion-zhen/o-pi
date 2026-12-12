@@ -69,9 +69,9 @@ export class SessionSearch {
 			if (excerpt && matcher.found.every(Boolean)) {
 				hits.push({ path: session.path, source: "title", excerpt }); scanned++;
 			} else remaining.push(session.path);
-			if (hits.length === batchSize && scanned < total) { yield { hits, scanned, total }; hits = []; }
+			if (hits.length === batchSize) { yield { hits, scanned, total }; hits = []; }
 		}
-		yield { hits, scanned, total };
+		if (hits.length || !scanned) yield { hits, scanned, total };
 		if (!remaining.length) return;
 		hits = [];
 
@@ -85,10 +85,7 @@ export class SessionSearch {
 				const entry = files.next();
 				if (entry.done) break;
 				const [index, file] = entry.value;
-				const task = this.read(() => searchFile(file, patterns, combined), combined).then((hit) => ({ index, hit }));
-				// 在暂停拉取或处理其他文件期间，拒绝仍由下面的消费循环接收。
-				void task.catch(() => {});
-				pending.set(index, task);
+				pending.set(index, this.read(() => searchFile(file, patterns, combined), combined).then(hit => ({ index, hit })));
 			}
 		};
 		try {

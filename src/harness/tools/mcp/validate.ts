@@ -1,8 +1,7 @@
 import { validateMcpServerConfig as validateMcpServerFields } from "@earendil-works/pi-mcp";
-import type { McpServerConfig, McpExposure } from "./types.ts";
+import { isMcpExposure, MCP_EXPOSURES, resolveExposureAlias, type McpServerConfig, type McpExposure } from "./types.ts";
 import { isRecord } from "../../platform/record.ts";
 
-const MCP_EXPOSURES = ["codemode", "deferred", "direct", "hidden"];
 function toolPatternRegExp(pattern: string): RegExp {
 	const source = pattern
 		.split("*")
@@ -15,16 +14,6 @@ export function isClientMetadataDocumentCallback(callbackUrl: string | undefined
 	if (callbackUrl === undefined) return true;
 	const url = new URL(callbackUrl);
 	return url.hostname !== "[::1]" && url.pathname === "/callback";
-}
-
-const EXPOSURE_VALUES: ReadonlySet<string> = new Set(MCP_EXPOSURES);
-
-function isExposure(value: unknown): value is McpExposure {
-	return typeof value === "string" && EXPOSURE_VALUES.has(value);
-}
-
-function resolveExposureAlias(value: unknown): unknown {
-	return value === "codemode-deferred" ? "codemode" : value;
 }
 
 function resolveExposureAliases(value: Record<string, unknown>): Record<string, unknown> {
@@ -52,11 +41,11 @@ export function getMcpToolExposure(config: McpServerConfig, toolName: string): M
 function checkExposures(entry: Record<string, unknown>): string | undefined {
 	const { exposure, toolExposure } = entry;
 	const exposures = MCP_EXPOSURES.map((value) => `"${value}"`).join(", ");
-	if (exposure !== undefined && !isExposure(exposure)) return `exposure must be one of ${exposures}`;
+	if (exposure !== undefined && !isMcpExposure(exposure)) return `exposure must be one of ${exposures}`;
 	if (toolExposure !== undefined) {
 		if (!isRecord(toolExposure)) return "toolExposure must map tool names to exposures";
 		for (const [tool, value] of Object.entries(toolExposure)) {
-			if (!isExposure(value)) return `toolExposure "${tool}" must be one of ${exposures}`;
+			if (!isMcpExposure(value)) return `toolExposure "${tool}" must be one of ${exposures}`;
 		}
 	}
 	return undefined;

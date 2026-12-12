@@ -1,13 +1,14 @@
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import type { ReactNode } from "react";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
-import { record, pretty } from "@/ui/content/format.ts";
+import { pretty } from "@/ui/content/format.ts";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { SessionImage } from "./session-image.tsx";
 
 export function Content({ value }: { value: unknown }): ReactNode {
 	if (typeof value === "string") return <MarkdownText text={value} />;
 	if (Array.isArray(value)) return value.map((block, index) => <Content key={index} value={block} />);
-	if (!record(value)) return <pre>{pretty(value)}</pre>;
+	if (!isRecord(value)) return <pre>{pretty(value)}</pre>;
 	if (value.type === "text" && typeof value.text === "string") return <MarkdownText text={value.text} />;
 	if (value.type === "thinking" && typeof value.thinking === "string")
 		return (

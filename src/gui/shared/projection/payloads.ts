@@ -4,10 +4,7 @@ import { payloadKey } from "../messages/output.ts";
 import { type GuiContent, type GuiImage, type GuiMessage, type GuiToolOutput, type GuiToolResult, type ToolOutput } from "../messages/types.ts";
 import { projectToolOutput } from "../messages/tool-output.ts";
 import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../../harness/context/skills/types.ts";
-
-function record(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord } from "../../../harness/platform/record.ts";
 
 const INLINE_LIMIT = 64_000;
 const oversized = Symbol("oversized");
@@ -43,7 +40,7 @@ export class GuiPayloads {
 	private pendingResults = new Map<string, GuiToolOutput>();
 
 	image(id: string): string {
-		const data = this.images.get(payloadKey(id));
+		const data = this.images.get(id);
 		if (data === undefined) throw new Error("图片已失效，请重新打开会话。");
 		return data;
 	}
@@ -52,70 +49,78 @@ export class GuiPayloads {
 		if (!output) throw new Error("工具结果已失效，请重新打开会话。");
 		return output;
 	}
-	private imageReference(image: ImageContent, slot?: { id: string; version: number }): GuiImage {
-		const id = slot?.id ?? crypto.randomUUID();
-		this.images.set(id, image.data);
-		return { type: "image", mimeType: image.mimeType, imageId: slot ? `${id}/${slot.version}` : id };
+	private imageReference(image: ImageContent): GuiImage {
+		const imageId = crypto.randomUUID();
+		this.images.set(imageId, image.data);
+		return { type: "image", mimeType: image.mimeType, imageId };
 	}
 	private content(content: string | (TextContent | ImageContent)[]): GuiContent {
 		return typeof content === "string" ? content : content.map((block) => block.type === "image" ? this.imageReference(block) : block);
 	}
 	/** 进度只保留最新载荷。版本变化触发重读，旧引用仍可用于在途请求。 */
-	progress(toolCallId: string, name: string, output: ToolOutput): GuiToolOutput {
+	progress(toolCallId: string, name: string, output: ToolOutput, isError = false): GuiToolOutput {
 		let slot = this.progressSlots.get(toolCallId);
 		if (!slot) {
 			slot = { id: crypto.randomUUID(), version: 0, images: [] };
 			this.progressSlots.set(toolCallId, slot);
 		}
 		slot.version++;
-		return this.output(name, output, slot);
+		return this.output(name, output, isError, slot);
 	}
-	complete(toolCallId: string, name: string, output: ToolOutput): GuiToolOutput {
+	/** 脱离临时进度表，载荷由结果消息接管或随调用释放。 */
+	detachProgress(toolCallId: string): ProgressSlot | undefined {
 		const slot = this.progressSlots.get(toolCallId);
-		if (slot) slot.version++;
-		const value = this.output(name, output, slot);
 		this.progressSlots.delete(toolCallId);
-		return value;
+		return slot;
+	}
+	releaseProgress(toolCallId: string): void {
+		const slot = this.detachProgress(toolCallId);
+		if (!slot) return;
+		this.outputs.delete(slot.id);
+		for (const id of slot.images) this.images.delete(id);
+	}
+	private complete(toolCallId: string, name: string, output: ToolOutput, isError: boolean): GuiToolOutput {
+		const slot = this.detachProgress(toolCallId);
+		if (slot) slot.version++;
+		return this.output(name, output, isError, slot);
 	}
 	/** 顶层结果供实时消息和历史共用，历史接管后释放暂存。 */
-	retainResult(toolCallId: string, name: string, output: ToolOutput): GuiToolOutput {
-		const value = this.complete(toolCallId, name, output);
+	retainResult(toolCallId: string, name: string, output: ToolOutput, isError: boolean): GuiToolOutput {
+		const value = this.complete(toolCallId, name, output, isError);
 		this.pendingResults.set(toolCallId, value);
 		return value;
 	}
 	releaseResult(toolCallId: string): void {
 		this.pendingResults.delete(toolCallId);
 	}
-	output(name: string, output: ToolOutput, slot?: ProgressSlot): GuiToolOutput {
+	output(name: string, output: ToolOutput, isError = false, slot?: ProgressSlot): GuiToolOutput {
 		// 工具结果的 content 是扩展边界，只识别顶层的标准图片块。
-		let imageIndex = 0;
 		const content: unknown = Array.isArray(output.content) ? output.content.map((block: unknown) => {
-			if (!record(block) || block.type !== "image" || typeof block.data !== "string" || typeof block.mimeType !== "string") return block;
-			return this.imageReference({ type: "image", data: block.data, mimeType: block.mimeType },
-				slot ? { id: slot.images[imageIndex++] ??= crypto.randomUUID(), version: slot.version } : undefined);
+			if (!isRecord(block) || block.type !== "image" || typeof block.data !== "string" || typeof block.mimeType !== "string") return block;
+			const image = this.imageReference({ type: "image", data: block.data, mimeType: block.mimeType });
+			slot?.images.push(image.imageId);
+			return image;
 		}) : output.content;
-		const raw = { content, details: output.details };
-		const value = projectToolOutput(name, raw);
-		const inline = fitsInline(value.view === "subagent" ? value : raw);
-		if (slot && (this.outputs.has(slot.id) || !inline)) this.outputs.set(slot.id, value);
-		if (inline) return { preview: value };
-		const id = slot ? `${slot.id}/${slot.version}` : crypto.randomUUID();
-		if (!slot) this.outputs.set(id, value);
+		const value = projectToolOutput(name, { content, details: output.details }, isError);
+		if (fitsInline(value)) {
+			if (slot && this.outputs.has(slot.id)) this.outputs.set(slot.id, value);
+			return { preview: value };
+		}
+		const key = slot?.id ?? crypto.randomUUID();
+		value.error = value.error.slice(0, 240);
+		this.outputs.set(key, value);
+		const id = slot ? `${key}/${slot.version}` : key;
 		if (value.view === "subagent") {
 			const d = value.details;
 			return { fullId: id, preview: { ...value, details: { ...d, agent: d.agent.slice(0, 240), task: d.task.slice(0, 320),
 				model: d.model?.slice(0, 240), thinkingLevel: d.thinkingLevel?.slice(0, 240),
 				error: value.error, warnings: [] } } };
 		}
-		const details = record(output.details) ? output.details : {};
-		const first = Array.isArray(content) ? content.find((block: unknown) => record(block) && block.type === "text") : undefined;
 		return {
 			fullId: id,
 			preview: {
-				facts: value.facts, aborted: value.aborted,
-				error: record(details.error) ? value.error : value.error.slice(0, 240),
-				content: record(first) && typeof first.text === "string" ? [{ type: "text", text: first.text.slice(0, 240) }] : [],
-				...(value.view === "skill" ? { view: "skill", details: value.details } : { view: "raw", details: { status: details.status, error: details.error } }),
+				facts: value.facts, aborted: value.aborted, error: value.error, content: [],
+				...(value.view === "skill" ? { view: "skill", details: value.details } : { view: "raw" }),
 			},
 		};
 	}
@@ -135,7 +140,7 @@ export class GuiPayloads {
 			case "toolResult": {
 				const { content, details, ...fields } = message;
 				return { ...fields, output: this.pendingResults.get(message.toolCallId)
-					?? this.complete(message.toolCallId, message.toolName, { content, details }) };
+					?? this.complete(message.toolCallId, message.toolName, { content, details }, message.isError) };
 			}
 			default: return message;
 		}

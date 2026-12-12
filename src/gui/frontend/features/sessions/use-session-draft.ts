@@ -5,7 +5,7 @@ import type { Draft, SessionViews, SessionViewState } from "./session-views.ts";
 export function useSessionDraft(record: SessionViewState, views: SessionViews) {
 	const subscribe = useCallback((listener: () => void) => views.subscribe(record, listener), [record, views]);
 	const read = useCallback(() => record.draft, [record]);
-	const draft = useSyncExternalStore(subscribe, read, read);
+	const draft = useSyncExternalStore(subscribe, read);
 	const update = useCallback(<K extends keyof Draft>(field: K, value: SetStateAction<Draft[K]>) => {
 		views.update(record, (draft) => ({ ...draft, [field]: typeof value === "function" ? value(draft[field]) : value }));
 	}, [record, views]);

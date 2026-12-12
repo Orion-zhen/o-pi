@@ -43,9 +43,9 @@ interface ComposerControls {
 	editor: RefObject<HTMLTextAreaElement | null>;
 	views: SessionViews;
 }
-export function Composer({ ref, style, gui, session, contextCount, preferences, onSubmit, referenceVersion = 0 }: {
+export function Composer({ ref, style, gui, session, contextCount, preferences, onSubmit, referenceVersion }: {
 	ref: Ref<HTMLElement>; style: MotionStyle; gui: ComposerControls; session: ReadySession; contextCount: number;
-	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion?: number;
+	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion: number;
 }) {
 	const { view, snapshot, send, query } = session;
 	const { draft, setDraft, images, setImages, files, setFiles, behavior, setBehavior } = useSessionDraft(view, gui.views);
@@ -70,9 +70,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	}, [editor]);
 	const { active: activeSuggestion, enterSuggestions, ...suggestions } = useSuggestionNavigation(editor);
 	const suggestionHighlight = useId();
-	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries({
-		draft, connected, send, query,
-	});
+	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries({ draft, connected, query });
 	const upload = useRef<HTMLInputElement>(null);
 	const fileDrop = useFileDrop();
 	const { attach, pending: attaching } = useAttachments(view, gui.views, setError);

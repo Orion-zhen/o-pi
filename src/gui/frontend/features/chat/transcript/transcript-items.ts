@@ -14,6 +14,10 @@ export function isReplyBoundary(message: GuiMessage): message is BoundaryMessage
 
 export type TranscriptSource = Pick<GuiSnapshot, "models" | "streamingMessage" | "liveTools" | "streaming" | "retrying" | "compacting"> & { messages: GuiMessage[] };
 
+export const idleTranscript = {
+	models: [], liveTools: [], streamingMessage: null, streaming: false, retrying: false, compacting: false,
+} satisfies Omit<TranscriptSource, "messages">;
+
 export type TranscriptItem = { key: string; messageIndex: number } & (
 	| { kind: "message"; message: GuiStandaloneMessage }
 	| { kind: "text"; text: string; answer: boolean; blockIndex: number; active: boolean;

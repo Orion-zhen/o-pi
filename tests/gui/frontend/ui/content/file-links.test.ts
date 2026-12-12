@@ -1,14 +1,13 @@
 import { createElement } from "react";
-import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { MarkdownText } from "../../../../../src/gui/frontend/ui/content/markdown.tsx";
 import { FileLinksContext, fileLinkResolver } from "../../../../../src/gui/frontend/ui/content/file-links.ts";
-import { renderWithMemory } from "../../../helpers/render.ts";
+import { renderWithTooltip } from "../../../helpers/render.ts";
 
 function render(text: string, cwd = "/workspace") {
 	const resolve = fileLinkResolver(cwd, "/home/me");
-	return parseHTML(renderWithMemory(createElement(FileLinksContext, { value: { cwd, resolve, openFile() {} } },
-		createElement(MarkdownText, { text })))).document;
+	return renderWithTooltip(createElement(FileLinksContext, { value: { resolve, openFile() {}, renderImage: (path, label, hint) => createElement("img", { src: path, alt: label, title: hint }) } },
+		createElement(MarkdownText, { text })));
 }
 
 describe("聊天文件链接", () => {
@@ -40,6 +39,14 @@ describe("聊天文件链接", () => {
 		expect(doc.querySelector("a")?.getAttribute("href")).toBe("./%E5%BC%95%E7%94%A8%20%E7%A9%BA%E6%A0%BC.md");
 	});
 
+	it("工作区图片交给文件预览，外部图片仍显示链接说明", () => {
+		const doc = render("![图示](./docs/demo.png) ![外部](https://example.com/example.png)");
+		expect(doc.querySelectorAll("img")).toHaveLength(1);
+		expect(doc.querySelector("img")?.getAttribute("src")).toBe("docs/demo.png");
+		expect(doc.querySelector("img")?.getAttribute("alt")).toBe("图示");
+		expect(doc.querySelector("p")?.textContent).toContain("[图片链接: 外部]");
+	});
+
 	it("网页、邮件链接继续在外部打开", () => {
 		const doc = render("[网站](https://example.com) [邮件](mailto:test@example.com)");
 		const links = [...doc.querySelectorAll("a")];
@@ -53,7 +60,7 @@ describe("聊天文件链接", () => {
 	it("不安全协议和无工作区上下文的文件链接保持普通文本", () => {
 		const doc = render("[脚本](javascript:alert%281%29) [数字脚本](javascript:42) [数据](data:text/html,test) [共享文件](file://server/share/file.txt)");
 		expect(doc.querySelectorAll("a")).toHaveLength(0);
-		const standalone = parseHTML(renderWithMemory(createElement(MarkdownText, { text: "[文件](file:///workspace/README.md)" }))).document;
+		const standalone = renderWithTooltip(createElement(MarkdownText, { text: "[文件](file:///workspace/README.md)" }));
 		expect(standalone.querySelectorAll("a")).toHaveLength(0);
 	});
 

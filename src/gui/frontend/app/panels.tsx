@@ -4,7 +4,7 @@ import type { ViewPanel } from "./use-panels.ts";
 import type { BoundAction } from "@/connection/connection.ts";
 import type { GuiActionResult } from "../../shared/protocol/actions.ts";
 import type { GuiPanel, GuiSnapshot } from "../../shared/protocol/state.ts";
-import { Content } from "@/features/chat/messages/content.tsx";
+import { MarkdownText } from "@/ui/content/markdown.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { ToolSelection } from "@/features/chat/tools/tool-selection.tsx";
 import { Input } from "@/ui/input.tsx";
@@ -52,7 +52,7 @@ export function Panel({ ref, panel, snapshot, sessionList, send, canSubmit, clos
 			<code>/{command.name}</code> {command.description}
 			{command.origin && <span className="block text-muted-foreground text-[length:var(--text-caption)] [overflow-wrap:anywhere]">{command.origin}</span>}
 		</p>); break;
-		case "lastReply": body = <Content value={panel.text} />; break;
+		case "lastReply": body = <MarkdownText text={panel.text} />; break;
 		case "usage":
 			body = panel.value === "loading" ? <div className="report-inline report-empty" role="status">
 				<LoaderCircle className="animate-spin shrink-0 size-[1em]" aria-hidden="true" /><span>正在查询用量…</span>

@@ -24,7 +24,7 @@ async function setup(auth: ProviderAuth) {
 	const credentials = new FileCredentials(join(agentDir, "auth.json"));
 	const events: GuiHostEvent[] = [];
 	const emit = (event: GuiHostEvent) => { events.push(event); };
-	const dialogs = new GuiDialogs(emit, () => 0, { get: () => "", set: () => {} });
+	const dialogs = new GuiDialogs(emit, () => 0);
 	const session = await openInteractiveSessionForTest(temp.path, { auth: loginPresentation(dialogs, emit) });
 	onTestFinished(() => session.dispose());
 	session.runtime.session.modelRuntime.collection.setProvider({

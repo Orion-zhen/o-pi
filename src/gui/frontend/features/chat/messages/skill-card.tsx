@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import { BookOpen, ChevronRight } from "lucide-react";
 import { ActivityIcon } from "../tools/tool-display.tsx";
 import type { SkillLoadDetails } from "../../../../../harness/context/skills/types.ts";
@@ -6,7 +7,7 @@ import type { ToolDetails } from "../../../../shared/messages/tool-details.ts";
 import type { ToolOutput, ToolState } from "../../../../shared/messages/types.ts";
 import { Content } from "./content.tsx";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
-import { pretty, record } from "@/ui/content/format.ts";
+import { pretty } from "@/ui/content/format.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
@@ -50,7 +51,7 @@ function SkillBody({ preview, fullId }: Pick<SkillCardProps, "preview" | "fullId
 	const details = resolved?.view === "skill" ? resolved.details : undefined;
 	const content = resolved?.content;
 	const text = typeof content === "string" ? content : Array.isArray(content)
-		? content.flatMap((block: unknown) => record(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n") : "";
+		? content.flatMap((block: unknown) => isRecord(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n") : "";
 	const boundary = details ? `<invoked_skill root="${details.root}"/>` : "";
 	const body = boundary && text.startsWith(boundary) ? text.slice(boundary.length).replace(/^\r?\n\r?\n/, "") : text;
 	return <div className="activity-body">
