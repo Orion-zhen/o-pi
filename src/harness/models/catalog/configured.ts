@@ -1,4 +1,5 @@
 import { type Model, type Api, type AnyModel, isModelType } from "@earendil-works/pi-ai";
+import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { ProviderConfig } from "../config/schema.ts";
 type ModelsJsonModelOverride = NonNullable<ProviderConfig["modelOverrides"]>[string];
 type ModelsJsonModel = NonNullable<ProviderConfig["models"]>[number];
@@ -50,7 +51,7 @@ function mergeSamplingParamsByThinkingLevel(
 ): Model<Api>["samplingParamsByThinkingLevel"] {
 	if (!override) return base;
 	const merged = { ...base };
-	for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const) {
+	for (const level of MODEL_THINKING_LEVELS) {
 		const params = override[level];
 		if (params) merged[level] = { ...base?.[level], ...params };
 	}
@@ -169,9 +170,13 @@ function applyModelsJson(
 	return models;
 }
 
-export function configuredModels(id: string, base: readonly AnyModel[], config: ProviderConfig) {
+export function configuredModels(id: string, base: readonly AnyModel[], config: ProviderConfig,
+	headersByModel: ReadonlyMap<string, Record<string, string>>) {
 	return applyModelsJson(id, base, config).map(model => {
+		if (!isModelType(model, "chat")) return model;
 		const override = config.modelOverrides?.[model.id];
-		return override && isModelType(model, "chat") ? applyModelOverride(model, override) : model;
+		const configured = override ? applyModelOverride(model, override) : model;
+		const headers = headersByModel.get(model.id);
+		return headers ? { ...configured, headers: { ...model.headers, ...headers } } : configured;
 	});
 }

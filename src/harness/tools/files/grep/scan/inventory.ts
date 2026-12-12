@@ -81,13 +81,6 @@ export async function buildScopeInventory(
 			state.scopeErrors.push({ path: scopeInput, error: resolved.error });
 			continue;
 		}
-		const visibility = await context.filesystem.visibility.evaluate(resolved, "search");
-		if (!visibility.ok) {
-			const failure = mapFsError(visibility.error, { path: resolved.displayPath });
-			if (failure.error.code === "OPERATION_ABORTED") return failure;
-			state.scopeErrors.push({ path: scopeInput, error: failure.error });
-			continue;
-		}
 		const scope: InventoryScope = {
 			input: scopeInput,
 			root: resolved,

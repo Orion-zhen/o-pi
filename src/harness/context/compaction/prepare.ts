@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { buildSessionProjection, sessionEntryToContextMessages } from "../../session/history/projection.ts";
-import type { ProjectedSessionEntry, SessionEntry } from "../../session/history/types.ts";
+import { sessionEntryToContextMessages } from "../../session/history/projection.ts";
+import type { ProjectedSessionEntry, SessionProjection } from "../../session/history/types.ts";
 import { estimateProjectedContextTokens, estimateTokens } from "../budget.ts";
 import { createFileOps, extractFileOpsFromMessage, restoreFileOps, type FileOperations } from "./conversation.ts";
 
@@ -120,25 +120,16 @@ function findProjectedCutPoint(
 }
 
 export function prepareCompaction(
-	pathEntries: SessionEntry[],
+	projection: SessionProjection,
 	settings: { keepRecentTokens: number },
 ): CompactionPreparation | undefined {
-	if (pathEntries.at(-1)?.type === "compaction") {
-		return undefined;
-	}
-
-	const projection = buildSessionProjection(pathEntries);
+	if (projection.branch.at(-1)?.type === "compaction") return;
 	const projectedEntries = projection.entries;
 
-	const prevCompactionIndex = projectedEntries.findIndex(
-		(entry) => entry.sourceEntry.type === "compaction" && entry.messages.length > 0,
-	);
-
-	const previous = projectedEntries[prevCompactionIndex]?.sourceEntry;
-	const previousSummary = previous?.type === "compaction" ? previous.summary : undefined;
-	const boundaryStart = prevCompactionIndex + 1;
+	const first = projectedEntries[0]?.sourceEntry;
+	const previous = first?.type === "compaction" ? first : undefined;
+	const boundaryStart = previous ? 1 : 0;
 	const boundaryEnd = projectedEntries.length;
-	const tokensBefore = estimateProjectedContextTokens(projection, pathEntries).tokens;
 	const cutPoint = findProjectedCutPoint(projectedEntries, boundaryStart, boundaryEnd, settings.keepRecentTokens);
 
 	const firstKeptEntry = projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;
@@ -158,7 +149,7 @@ export function prepareCompaction(
 	if (messagesToSummarize.length === 0 && turnPrefixMessages.length === 0) return undefined;
 
 	const fileOps = createFileOps();
-	if (previous?.type === "compaction") restoreFileOps(previous, fileOps);
+	if (previous) restoreFileOps(previous, fileOps);
 	for (const message of messagesToSummarize) extractFileOpsFromMessage(message, fileOps);
 	for (const message of turnPrefixMessages) extractFileOpsFromMessage(message, fileOps);
 
@@ -166,8 +157,8 @@ export function prepareCompaction(
 		firstKeptEntryId,
 		messagesToSummarize,
 		turnPrefixMessages,
-		tokensBefore,
-		previousSummary,
+		tokensBefore: estimateProjectedContextTokens(projection),
+		previousSummary: previous?.summary,
 		fileOps,
 	};
 }

@@ -1,4 +1,3 @@
-import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import type { ToolInfo } from "../../../../src/harness/tools/discovery/directory.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
@@ -9,11 +8,11 @@ import { SKILL_CONTEXT_MESSAGE } from "../../../../src/harness/context/skills/ty
 
 describe("stats context breakdown", () => {
 	it("把 system、tools、project、history、tool output 和 delta 拆成估算项", async () => {
-		const branchEntries: SessionEntry[] = [
-			entry("1", userMessage("older user message")),
-			entry("2", assistantToolCall("read", { path: "src/a.ts" }, "assistant text")),
-			entry("3", toolResult("read", "tool output text", false)),
-			entry("4", userMessage("latest user input")),
+		const messages: Message[] = [
+			userMessage("older user message"),
+			assistantToolCall("read", { path: "src/a.ts" }, "assistant text"),
+			toolResult("read", "tool output text", false),
+			userMessage("latest user input"),
 		];
 
 		const projectContext = '<project_context>\n<file path="AGENTS.md">\nProject rules\n</file>\n</project_context>';
@@ -21,10 +20,9 @@ describe("stats context breakdown", () => {
 			model: undefined,
 			usage: { tokens: 1000, contextWindow: 4000, percent: 25 },
 			systemPrompt: `<tool_policy>Use tools</tool_policy>\n${projectContext}\n<subagents>\n- scout: inspect\n</subagents>`,
-			contextFiles: [{ path: "AGENTS.md", content: "Project rules" }],
 			activeTools: ["read"],
 			allTools: [toolInfo("read", "Read file contents", { path: { type: "string", description: "File path to read" } })],
-			branchEntries,
+			messages,
 		});
 
 		expect(stats.confidence).toBe("mixed");
@@ -44,7 +42,7 @@ describe("stats context breakdown", () => {
 	])("区分压缩后的未知占比和已知零占比：$percent", async ({ tokens, percent }) => {
 		const stats = await buildContextBreakdown({
 			model: undefined, usage: tokens === null ? { tokens, percent: null, contextWindow: 4000 } : { tokens, percent: 0, contextWindow: 4000 },
-			systemPrompt: "system", contextFiles: [], activeTools: [], allTools: [], branchEntries: [],
+			systemPrompt: "system", activeTools: [], allTools: [], messages: [],
 		});
 		expect(stats.contextWindow).toBe(4000);
 		if (percent === null) expect(stats).not.toHaveProperty("percent");
@@ -57,7 +55,6 @@ describe("stats context breakdown", () => {
 			model: undefined,
 			usage: undefined,
 			systemPrompt,
-			contextFiles: [],
 			activeTools: ["read"],
 			allTools: [
 				toolInfo("read", "Read file contents from disk and return structured text chunks", {
@@ -66,7 +63,7 @@ describe("stats context breakdown", () => {
 					limit: { type: "number", description: "Maximum lines to read" },
 				}),
 			],
-			branchEntries: [],
+			messages: [],
 		});
 
 		const system = stats.items.find((item) => item.id === "system");
@@ -84,10 +81,10 @@ describe("stats context breakdown", () => {
 			model: undefined,
 			usage: undefined,
 			systemPrompt: "system",
-			contextFiles: [],
 			allTools: [],
 			activeTools: [],
-			branchEntries: [skillMessage("1", "<invoked_skill root=\"skill://demo\"/>\n\ndemo body"), entry("2", userMessage("first"))],
+			messages: [{ role: "custom", customType: SKILL_CONTEXT_MESSAGE, display: true, timestamp: 0,
+				content: '<invoked_skill root="skill://demo"/>\n\ndemo body' }, userMessage("first")],
 		});
 		const skill = stats.items.find((item) => item.id === "skills");
 		expect(skill?.tokens).toBeGreaterThan(0);
@@ -98,22 +95,6 @@ describe("stats context breakdown", () => {
 	});
 
 });
-
-function entry(id: string, message: Message): SessionEntry {
-	return { type: "message", id, parentId: id === "1" ? null : String(Number(id) - 1), timestamp: "2026-07-05T00:00:00.000Z", message };
-}
-
-function skillMessage(id: string, content: string): SessionEntry {
-	return {
-		type: "custom_message",
-		id,
-		parentId: id === "1" ? null : String(Number(id) - 1),
-		timestamp: "2026-07-05T00:00:00.000Z",
-		customType: SKILL_CONTEXT_MESSAGE,
-		content,
-		display: true,
-	};
-}
 
 function toolInfo(name: string, description: string, properties: Record<string, unknown>): ToolInfo {
 	return {
@@ -126,6 +107,5 @@ function toolInfo(name: string, description: string, properties: Record<string, 
 			required: Object.keys(properties),
 			additionalProperties: false,
 		},
-		sourceInfo: { path: `<builtin:${name}>`, source: "builtin", scope: "temporary", origin: "top-level" },
 	};
 }

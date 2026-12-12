@@ -94,11 +94,11 @@ it("force 只影响已完成的事务；新调用仍可见，连续 restore 逐�
 
 it("压缩移除部分已裁剪事务后，restore 报错且不写入部分恢复", async () => {
 	const { sessionManager, append, run, notify } = start(user("Read a"), assistant([call("a")]), toolResult("read-a", "A"), assistant([text("Done.")]));
-	const firstKept = sessionManager.appendMessage(user("Read b too"));
+	const firstKept = sessionManager.appendMessage(user("Read b too")).id;
 	append(assistant([call("b")]), toolResult("read-b", "B"), assistant([text("Done.")]));
 	await run("force");
 	expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Force-pruned 2 calls"), "info");
-	const compacted = sessionManager.appendCompaction("Read a", firstKept, 300);
+	const compacted = sessionManager.appendCompaction({ summary: "Read a", firstKeptEntryId: firstKept, tokensBefore: 300 }).id;
 	await run("restore");
 	expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("compaction removed"), "error");
 	expect(sessionManager.getLeafId()).toBe(compacted);

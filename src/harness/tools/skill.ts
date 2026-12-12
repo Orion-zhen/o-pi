@@ -26,7 +26,6 @@ export function bindSkillTool(add: AddWorkspaceTool, appendEntry: EntryWriter["a
 			exposure: "model-only",
 			label: "skill",
 			description: "Load one model-invocable skill by name.",
-			promptSnippet: "load one indexed skill",
 			parameters: skillParameters,
 			async execute(toolCallId, params, _signal, _onUpdate, ctx) {
 				try {

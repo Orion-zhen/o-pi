@@ -124,6 +124,7 @@ describe("read", () => {
 		await writeFile(path.join(workspace, "empty.txt"), "");
 		await writeFile(path.join(workspace, "nonewline.txt"), "one");
 		await writeFile(path.join(workspace, "crlf.txt"), "one\r\ntwo\r\n");
+		await writeFile(path.join(workspace, "mixed.txt"), "one\rtwo\r\nthree\nfour");
 		await writeFile(path.join(workspace, "bom.txt"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("one\n")]));
 		expect(await testContext.read({ path: "empty.txt" })).toMatchObject({
 			segments: [{ content: "", start_line: 1, end_line: 0 }],
@@ -136,6 +137,9 @@ describe("read", () => {
 			newline: "none",
 		});
 		expect(await testContext.read({ path: "crlf.txt" })).toMatchObject({ newline: "crlf" });
+		expect(await testContext.read({ path: "mixed.txt", lines: "2-3" })).toMatchObject({
+			segments: [{ content: "two\r\nthree\n" }], total_lines: 4, newline: "mixed",
+		});
 		expect(await testContext.read({ path: "bom.txt" })).toMatchObject({ segments: [{ content: "one\n" }], bom: true });
 	});
 

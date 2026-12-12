@@ -1,7 +1,7 @@
+import type { ModelImageResizeOptions } from "@earendil-works/pi-ai";
 import { parentPort } from "node:worker_threads";
 import {
 	IMAGE_RESIZE_WORKER_RESPONSE_TYPE,
-	type ImageResizeOptions,
 	type ResizeImageWorkerResponse,
 	resizeImageInProcess,
 } from "./resize-core.ts";
@@ -9,7 +9,7 @@ import {
 interface ResizeImageWorkerRequest {
 	inputBytes: Uint8Array;
 	mimeType: string;
-	options?: ImageResizeOptions;
+	options?: ModelImageResizeOptions;
 }
 
 function isResizeImageWorkerRequest(value: unknown): value is ResizeImageWorkerRequest {

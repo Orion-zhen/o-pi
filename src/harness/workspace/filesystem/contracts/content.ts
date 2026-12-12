@@ -2,8 +2,6 @@ import type { FileSnapshot } from "./metadata.ts";
 import type { FileRef } from "./path.ts";
 import type { FsResult } from "./result.ts";
 
-export type NewlineKind = "lf" | "crlf" | "mixed" | "none";
-
 export interface ContentVersion {
 	readonly hash: string;
 	readonly sizeBytes: number;
@@ -13,10 +11,8 @@ export interface ByteContent extends ContentVersion {
 	readonly bytes: Uint8Array;
 }
 
-export interface TextContent extends ByteContent {
+export interface TextContent extends ContentVersion {
 	readonly text: string;
-	readonly totalLines: number;
-	readonly newline: NewlineKind;
 	readonly hasBom: boolean;
 }
 
@@ -35,12 +31,8 @@ export interface ScannedLine {
 	readonly byteEnd: number;
 }
 
-export interface LineScan extends AsyncIterable<FsResult<ScannedLine>> {
-	close(): Promise<void>;
-}
-
 export interface ContentOperations {
 	readBytes(file: FileRef, options: ReadOptions): Promise<FsResult<ByteContent>>;
 	readText(file: FileRef, options: ReadOptions): Promise<FsResult<TextContent>>;
-	scanLines(file: FileRef, snapshot: FileSnapshot): Promise<FsResult<LineScan>>;
+	scanLines(file: FileRef, snapshot: FileSnapshot): AsyncIterable<FsResult<ScannedLine>>;
 }

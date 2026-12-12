@@ -12,7 +12,6 @@ export const readDeclaration = {
 	name: "read",
 	label: "read",
 	description: "Read one text, image or PDF file.",
-	promptSnippet: "read one file",
 	parameters: readParameters,
 	outputSchema: readOutputSchema,
 };

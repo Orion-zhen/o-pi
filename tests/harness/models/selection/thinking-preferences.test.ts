@@ -34,7 +34,7 @@ function createHarness(
 		appendEntry(customType: string, data: unknown) {
 			branch.push({ type: "custom", customType, data });
 		},
-		getThinkingLevel: () => currentLevel,
+		get thinkingLevel() { return currentLevel; },
 		setThinkingLevel(level: ModelThinkingLevel) {
 			currentLevel = normalize(level);
 		},

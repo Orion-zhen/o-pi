@@ -1,13 +1,8 @@
 import type { TextContent } from "../../../../workspace/filesystem/contracts/content.ts";
-import type { FileMetadata } from "../../../../workspace/filesystem/contracts/metadata.ts";
+import { sameFileSnapshot } from "../../../../workspace/filesystem/contracts/metadata.ts";
 import type { FsOperationContext } from "../../../../workspace/filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../../../workspace/filesystem/contracts/workspace.ts";
 import type { ScopedFile } from "./inventory.ts";
-
-interface CachedTextContent {
-	readonly content: TextContent;
-	readonly sizeBytes: number;
-}
 
 interface CacheLimits {
 	readonly bytes: number;
@@ -22,7 +17,7 @@ export interface GrepContentCacheLease {
 
 /** 跨 grep invocation 复用已稳定读取的正文；命中仍按当前路径和 snapshot 复验。 */
 export class GrepContentCache {
-	private readonly entries = new Map<string, CachedTextContent>();
+	private readonly entries = new Map<string, TextContent>();
 	private readonly activeLimits = new Map<symbol, CacheLimits>();
 	private capacityBytes = 0;
 	private capacityEntries = 0;
@@ -74,7 +69,7 @@ export class GrepContentCache {
 			return undefined;
 		}
 		if (operation.signal.aborted) return undefined;
-		if (!sameSnapshot(file, metadata.value)) {
+		if (!sameFileSnapshot(file.snapshot, metadata.value)) {
 			this.delete(key, cached);
 			return undefined;
 		}
@@ -82,7 +77,7 @@ export class GrepContentCache {
 		if (this.capacityBytes === 0 || this.entries.get(key) !== cached) return undefined;
 		this.entries.delete(key);
 		this.entries.set(key, cached);
-		return cached.content;
+		return cached;
 	}
 
 	private set(id: symbol, file: ScopedFile, filesystem: WorkspaceFileSystem, content: TextContent): void {
@@ -95,9 +90,8 @@ export class GrepContentCache {
 		const key = cacheKey(file, filesystem);
 		const current = this.entries.get(key);
 		if (current !== undefined) this.delete(key, current);
-		const cached = { content, sizeBytes: content.sizeBytes };
-		this.entries.set(key, cached);
-		this.usedBytes += cached.sizeBytes;
+		this.entries.set(key, content);
+		this.usedBytes += content.sizeBytes;
 		this.evictOverflow();
 	}
 
@@ -118,7 +112,7 @@ export class GrepContentCache {
 		}
 	}
 
-	private delete(key: string, cached: CachedTextContent): void {
+	private delete(key: string, cached: TextContent): void {
 		if (this.entries.get(key) !== cached) return;
 		this.entries.delete(key);
 		this.usedBytes -= cached.sizeBytes;
@@ -133,11 +127,4 @@ function cacheKey(file: ScopedFile, filesystem: WorkspaceFileSystem): string {
 		file.snapshot.version,
 		file.snapshot.sizeBytes,
 	].join("\0");
-}
-
-function sameSnapshot(file: ScopedFile, metadata: FileMetadata): boolean {
-	return metadata.kind === "file"
-		&& metadata.identity === file.snapshot.identity
-		&& metadata.version === file.snapshot.version
-		&& metadata.sizeBytes === file.snapshot.sizeBytes;
 }

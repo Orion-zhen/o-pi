@@ -1,78 +1,48 @@
-import type { SessionEntry } from "../../session/history/types.ts";
-import type { ContextUsage } from "../../context/budget.ts";
-import type { ToolInfo } from "../../tools/discovery/directory.ts";
-import type { BuildSystemPromptOptions } from "../../context/system-prompt/options.ts";
-import type { Api, Message, Model, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ToolResultMessage } from "@earendil-works/pi-ai";
+import type { WorkspaceSession } from "../../session/workspace-session.ts";
+import type { HarnessWorkspace } from "../../session/workspace.ts";
+import { contextUsage } from "../../context/budget.ts";
 import { buildContextBreakdown } from "./context-breakdown.ts";
 import type { StatsSnapshot, ToolStats } from "./types.ts";
 import { summarizeSessionUsage } from "./usage.ts";
 
-export interface StatsPiApi {
-	getAllTools(): ToolInfo[];
-	getActiveTools(): string[];
-	getThinkingLevel(): string;
-}
-
-export interface StatsQueryPort {
-	sessionId: string;
-	sessionFile: string | null;
-	warming: StatsSnapshot["warming"];
-	cwd: string;
-	model: Model<Api> | undefined;
-	getEntries(): SessionEntry[];
-	getBranch(): SessionEntry[];
-	isIdle(): boolean;
-	getContextUsage(): ContextUsage | undefined;
-	getSystemPrompt(): string;
-	getSystemPromptOptions(): BuildSystemPromptOptions;
-}
-
-/** 从 Pi 公开 API 读取当前会话统计，不写 session entry。 */
-export async function collectStatsSnapshot(port: StatsQueryPort, pi: StatsPiApi): Promise<StatsSnapshot> {
-	const entries = port.getEntries();
-	const branchEntries = port.getBranch();
-	const messages = entries.map((entry) => (entry.type === "message" ? entry.message : undefined)).filter((message): message is Message => message !== undefined);
+/** 用量和调用统计覆盖全会话，上下文统计只看当前分支。 */
+export async function sessionStats(session: WorkspaceSession, workspace: HarnessWorkspace): Promise<StatsSnapshot> {
+	const systemPrompt = await session.readSystemPrompt();
+	const { sessionManager, loadout, model, thinkingLevel } = session;
+	const entries = sessionManager.getEntries();
+	const projection = sessionManager.buildSessionProjection();
+	const messages = entries.flatMap(entry => entry.type === "message" ? [entry.message] : []);
 	const { usage, cache, byModel } = summarizeSessionUsage(entries);
-	const allTools = pi.getAllTools();
-	const model = port.model;
-	const contextUsage = port.getContextUsage();
-	const systemPromptOptions = port.getSystemPromptOptions();
-	const hidden = new Set(systemPromptOptions.hiddenTools);
-	const activeTools = pi.getActiveTools().filter((name) => !hidden.has(name));
+	const allTools = loadout.getAllTools();
+	const activeTools = loadout.getActiveToolNames().filter(name => !loadout.isHidden(name));
+	const contextWindow = model?.contextWindow ?? 0;
 
 	return {
 		session: {
-			sessionId: port.sessionId,
-			sessionFile: port.sessionFile,
+			sessionId: session.sessionId,
+			sessionFile: sessionManager.persistedFile ?? null,
 			totalMessages: messages.length,
-			cwd: port.cwd,
-			...(model && {
-				modelId: model.id, modelProvider: model.provider, modelReasoning: model.reasoning,
-			}),
-			thinkingLevel: pi.getThinkingLevel(),
-			status: port.isIdle() ? "ready" : "running",
-			userTurns: entries.filter((entry) => entry.type === "message" && entry.message.role === "user").length,
-			assistantTurns: entries.filter((entry) => entry.type === "message" && entry.message.role === "assistant").length,
+			cwd: workspace.site.cwd({ cwd: session.cwd }),
+			...(model && { modelId: model.id, modelProvider: model.provider, modelReasoning: model.reasoning }),
+			thinkingLevel,
+			status: session.isIdle ? "ready" : "running",
+			userTurns: messages.filter(m => m.role === "user").length,
+			assistantTurns: messages.filter(m => m.role === "assistant").length,
 		},
-		usage,
-		byModel,
-		cache,
-		warming: port.warming,
+		usage, byModel, cache,
+		warming: { mode: session.settingsManager.getCacheWarmingMode(), ...session.cacheWarmingStatus },
 		context: await buildContextBreakdown({
-			usage: contextUsage,
-			systemPrompt: port.getSystemPrompt(),
-			activeTools,
-			allTools,
-			branchEntries,
-			model,
-			contextFiles: systemPromptOptions.contextFiles ?? [],
+			usage: contextWindow > 0 ? contextUsage(projection, contextWindow) : undefined,
+			systemPrompt, activeTools, allTools, model, messages: projection.messages,
 		}),
 		tools: collectTools(messages, activeTools.length, allTools.length),
 		generatedAt: new Date().toISOString(),
 	};
 }
 
-export function collectTools(messages: Message[], activeCount: number, totalCount: number): ToolStats {
+export function collectTools(messages: AgentMessage[], activeCount: number, totalCount: number): ToolStats {
 	const byName = new Map<string, { calls: number; failures: number; outputChars: number }>();
 	let calls = 0;
 	let successes = 0;

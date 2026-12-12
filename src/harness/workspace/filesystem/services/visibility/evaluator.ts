@@ -1,7 +1,8 @@
 import type path from "node:path";
+import type { ExistingRef } from "../../contracts/path.ts";
 import type { VisibilityAnnotation, VisibilityPolicy } from "../../contracts/visibility.ts";
 import { CompiledPathRuleMatcher } from "../../kernel/access-policy.ts";
-import type { CompiledVisibilityRuleSet, MatchedIgnoreRule, VisibilityEvaluateInput } from "./model.ts";
+import type { CompiledVisibilityRuleSet, MatchedIgnoreRule } from "./model.ts";
 
 /** 只评估已加载的规则。调用方按目录增量加载规则文件。 */
 export class VisibilityEvaluator {
@@ -31,24 +32,24 @@ export class VisibilityEvaluator {
 		}
 	}
 
-	evaluate(input: VisibilityEvaluateInput): VisibilityAnnotation {
-		const searchDirectory = input.intent === "search" && input.kind === "directory";
-		if (this.configured.match(input) !== undefined) return { ignored: true, prune: searchDirectory, source: "file-tools.jsonc" };
-		const pathname = input.workspacePath;
-		if (pathname === undefined) return { ignored: false, prune: false };
+	evaluate(ref: ExistingRef, absolutePath: string): VisibilityAnnotation {
+		const directory = ref.kind === "directory";
+		if (this.configured.match({ ...ref, absolutePath }) !== undefined) return { ignored: true, prune: directory, source: "file-tools.jsonc" };
+		const pathname = ref.workspacePath;
+		if (pathname === undefined) return { ignored: false };
 		const tracked = this.tracked.has(this.caseInsensitive ? pathname.toLowerCase() : pathname);
 		for (const source of ["piignore", "gitignore", "builtin"] as const) {
 			let winner: MatchedIgnoreRule | undefined;
 			for (const set of this.sources[source]) {
 				if (!inside(pathname, set.baseDirectory) || pathname === set.baseDirectory) continue;
 				const relative = set.baseDirectory === "." ? pathname : pathname.slice(set.baseDirectory.length + 1);
-				winner = set.match(relative, input.kind === "directory", winner);
+				winner = set.match(relative, directory, winner);
 			}
 			if (!winner || (tracked && source === "gitignore" && !winner.negated)) continue;
-			const ignored = !winner.negated;
-			return { ignored, prune: ignored && searchDirectory && !this.mayIncludeDescendant(pathname), source: winner.source };
+			if (winner.negated) return { ignored: false };
+			return { ignored: true, prune: directory && !this.mayIncludeDescendant(pathname), source: winner.source };
 		}
-		return { ignored: false, prune: false };
+		return { ignored: false };
 	}
 
 	private mayIncludeDescendant(pathname: string): boolean {

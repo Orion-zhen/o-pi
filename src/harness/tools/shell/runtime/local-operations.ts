@@ -50,7 +50,7 @@ export interface BashOperations {
 	) => Promise<{ exitCode: number | null }>;
 }
 
-class ShellTimeoutError extends Error {
+export class ShellTimeoutError extends Error {
 	readonly shellExit: { exitCode: number; afterSeconds: number } | undefined;
 
 	constructor(timeout: number | undefined, shellExit: { exitCode: number; afterSeconds: number } | undefined) {
@@ -63,9 +63,7 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 	return {
 		exec: async (command, cwd, { onData, signal, timeout, env }) => {
 			const timeoutMs = resolveTimeoutMs(timeout);
-			if (signal?.aborted) {
-				throw new Error("aborted");
-			}
+			signal?.throwIfAborted();
 			const shellConfig = resolveShellConfig();
 			try {
 				await fsAccess(cwd, constants.F_OK);
@@ -124,9 +122,7 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 				}
 
 				const exitCode = await waitForChildProcess(child);
-				if (signal?.aborted) {
-					throw new Error("aborted");
-				}
+				signal?.throwIfAborted();
 
 				const signalCode = child.signalCode;
 				const resolvedExitCode = exitCode ?? (signalCode ? 128 + (osConstants.signals[signalCode] ?? 0) : 1);

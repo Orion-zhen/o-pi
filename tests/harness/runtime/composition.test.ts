@@ -207,6 +207,32 @@ describe("原生会话集成", () => {
 		expect(host.session.sessionManager.getEntries().slice(0, history.length)).toEqual(history);
 	});
 
+	it("排队期间切换模型，附件按投递时的模型限制缩放并写入历史", async () => {
+		reply = () => ({ text: "done" });
+		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
+			"sdk-fixture": { baseUrl: server.url, api: "openai-completions", apiKey: "fixture", models: [
+				{ id: "test", input: ["text", "image"] },
+				{ id: "small", input: ["text", "image"], inputLimits: { images: { resize: { maxWidth: 64 } } } },
+			] },
+		} }));
+		const { session } = await createRuntime();
+		const small = session.modelRuntime.getModel("sdk-fixture", "small");
+		if (!small) throw new Error("缺少小图模型");
+		const data = createCanvas(256, 128).toBuffer("image/png").toString("base64");
+		session.agent.subscribe(async event => {
+			if (event.type !== "agent_start") return;
+			await session.prompt("follow-up", { streamingBehavior: "followUp", images: [{ type: "image", data, mimeType: "image/png" }] });
+			await session.setModel(small);
+		});
+		await session.prompt("initial");
+		const entry = session.sessionManager.getBranch().findLast(e => e.type === "message" && e.message.role === "user");
+		if (entry?.type !== "message" || entry.message.role !== "user" || !Array.isArray(entry.message.content)) throw new Error("缺少排队消息");
+		const image = entry.message.content.find(block => block.type === "image");
+		if (!image) throw new Error("缺少附件");
+		expect((await loadImage(Buffer.from(image.data, "base64"))).width).toBe(64);
+		expect(session.input.queue.followUp).toEqual([]);
+	});
+
 	it.each([true, false])("HEIC 格式转换不受自动缩放开关影响（autoResize：%s）", async (autoResize) => {
 		const bytes = await readFile(new URL("../../fixtures/heic/split.heic", import.meta.url));
 		await writeFile(path.join(cwd, "input.txt"), bytes);

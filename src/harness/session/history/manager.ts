@@ -9,8 +9,8 @@ import type { CustomMessage, BashExecutionMessage } from "./messages.ts";
 import { CURRENT_SESSION_VERSION } from "./types.ts";
 import type {
 	SessionEntry, FileEntry, SessionHeader, CompactionEntry, BranchSummaryEntry, ContextEditEntry,
-	CustomEntry, CustomMessageEntry, LabelEntry, ModelChangeEntry, SessionContext, SessionInfoEntry, SessionMessageEntry,
-	SessionProjection, SessionTreeNode, ThinkingLevelChangeEntry, UsageEntry,
+	CustomEntry, CustomMessageEntry, LabelEntry, ModelChangeEntry, SessionInfoEntry, SessionMessageEntry,
+	SessionProjection, ThinkingLevelChangeEntry, UsageEntry,
 } from "./types.ts";
 
 function generateId(byId: { has(id: string): boolean }): string {
@@ -33,7 +33,7 @@ export class SessionManager {
 	private existingEmpty = false;
 	private fileEntries: FileEntry[] = [];
 	private byId: Map<string, SessionEntry> = new Map();
-	private labelsById = new Map<string, { label: string; labelTimestamp: string }>();
+	private labelsById = new Map<string, LabelEntry>();
 	private leafId: string | null = null;
 
 	private constructor(
@@ -46,14 +46,9 @@ export class SessionManager {
 		this.persist = persist;
 	}
 
-	setSessionFile(file: string): void {
-		const path = resolvePath(file);
-		this.attachFile(path, loadSessionFile(path));
-	}
-
 	private attachFile(path: string, { entries, needsSeparator }: ReturnType<typeof loadSessionFile>): void {
 		if (entries.length) {
-			this._loadEntries(entries);
+			this.loadEntries(entries);
 			this.flushed = true;
 			this.needsSeparator = needsSeparator;
 			this.existingEmpty = false;
@@ -66,21 +61,24 @@ export class SessionManager {
 		this.sessionFile = path;
 	}
 
-	newSession(options?: { parentSession: string }): string | undefined {
+	newSession(options?: { parentSession: string }): void {
+		this.startSession([], null, options?.parentSession);
+	}
+
+	private startSession(entries: SessionEntry[], source: SessionHeader | null, parentSession?: string) {
 		this.sessionId = uuidv7();
 		const timestamp = new Date().toISOString();
 		const header: SessionHeader = {
+			...source,
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
 			id: this.sessionId,
 			timestamp,
 			cwd: this.cwd,
-			...(options?.parentSession !== undefined && { parentSession: options.parentSession }),
+			...(parentSession !== undefined && { parentSession }),
 		};
-		this.fileEntries = [header];
-		this.byId.clear();
-		this.labelsById.clear();
-		this.leafId = null;
+		this.fileEntries = [header, ...entries];
+		this.buildIndex();
 		this.needsSeparator = false;
 		this.flushed = false;
 		this.existingEmpty = false;
@@ -89,10 +87,9 @@ export class SessionManager {
 			const fileTimestamp = timestamp.replace(/[:.]/g, "-");
 			this.sessionFile = join(this.getSessionDir(), `${fileTimestamp}_${this.sessionId}.jsonl`);
 		}
-		return this.sessionFile;
 	}
 
-	private _loadEntries(entries: FileEntry[]): void {
+	private loadEntries(entries: FileEntry[]): void {
 		const header = entries.find((e) => e.type === "session");
 
 		if (header) {
@@ -105,18 +102,16 @@ export class SessionManager {
 			this.fileEntries = this.fileEntries.concat(entries);
 		}
 
-		this._buildIndex();
+		this.buildIndex();
 	}
 
-	private _buildIndex(): void {
+	private buildIndex(): void {
 		this.byId.clear();
 		this.labelsById.clear();
 		this.leafId = null;
 		for (const entry of this.fileEntries) {
 			if (entry.type === "session") continue;
-			this.byId.set(entry.id, entry);
-			this.leafId = entry.id;
-			if (entry.type === "label") this.indexLabel(entry);
+			this.index(entry);
 		}
 	}
 
@@ -135,10 +130,6 @@ export class SessionManager {
 		} finally {
 			closeSync(fd);
 		}
-	}
-
-	isPersisted(): boolean {
-		return this.persist;
 	}
 
 	getCwd(): string {
@@ -161,17 +152,17 @@ export class SessionManager {
 		return this.sessionFile;
 	}
 
-	private _hasConversation(): boolean {
+	private hasConversation(): boolean {
 		return this.fileEntries.some(
 			(e) => e.type === "message" && (e.message.role === "user" || e.message.role === "assistant"),
 		);
 	}
 
-	_persist(entry: SessionEntry): void {
-		if (!this.persist || !this.sessionFile) return;
+	private persistEntry(entry: SessionEntry): void {
+		if (!this.sessionFile) return;
 
 		if (!this.flushed) {
-			if (!this.existingEmpty && !this._hasConversation()) return;
+			if (!this.existingEmpty && !this.hasConversation()) return;
 			this.writeInitialFile(this.sessionFile);
 			this.flushed = true;
 		} else {
@@ -180,136 +171,68 @@ export class SessionManager {
 		}
 	}
 
-	private _appendEntry(entry: SessionEntry): void {
-		const previousLeafId = this.leafId;
-		this.fileEntries.push(entry);
+	private index(entry: SessionEntry): void {
 		this.byId.set(entry.id, entry);
 		this.leafId = entry.id;
+		if (entry.type !== "label") return;
+		if (entry.label) this.labelsById.set(entry.targetId, entry);
+		else this.labelsById.delete(entry.targetId);
+	}
+
+	private entryBase(parentId = this.leafId) {
+		return { id: generateId(this.byId), parentId, timestamp: new Date().toISOString() };
+	}
+
+	private append<T extends SessionEntry>(entry: T): T {
+		this.fileEntries.push(entry);
 		try {
-			this._persist(entry);
+			this.persistEntry(entry);
 		} catch (error) {
 			this.fileEntries.pop();
-			this.byId.delete(entry.id);
-			this.leafId = previousLeafId;
 			throw error;
 		}
-	}
-
-	appendMessage(message: Message | CustomMessage | BashExecutionMessage): string {
-		const entry: SessionMessageEntry = {
-			type: "message",
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-			message,
-		};
-		this._appendEntry(entry);
-		return entry.id;
-	}
-
-	appendThinkingLevelChange(thinkingLevel: string): string {
-		const entry: ThinkingLevelChangeEntry = {
-			type: "thinking_level_change",
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-			thinkingLevel,
-		};
-		this._appendEntry(entry);
-		return entry.id;
-	}
-
-	appendModelChange(provider: string, modelId: string): string {
-		const entry: ModelChangeEntry = {
-			type: "model_change",
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-			provider,
-			modelId,
-		};
-		this._appendEntry(entry);
-		return entry.id;
-	}
-
-	appendUsage(kind: string, provider: string, model: string, usage: Usage, note?: string): UsageEntry {
-		const entry: UsageEntry = {
-			type: "usage",
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-			kind,
-			provider,
-			model,
-			usage,
-			...(note ? { note } : {}),
-		};
-		this._appendEntry(entry);
+		this.index(entry);
 		return entry;
 	}
 
-	appendCompaction<T = unknown>(
-		summary: string,
-		firstKeptEntryId: string | null,
-		tokensBefore: number,
-		details?: T,
-		fromHook?: boolean,
-		usage?: Usage,
-	): string {
-		const timestamp = new Date().toISOString();
+	appendMessage(message: Message | CustomMessage | BashExecutionMessage): SessionMessageEntry {
+		return this.append({ type: "message", ...this.entryBase(), message });
+	}
+
+	appendThinkingLevelChange(thinkingLevel: string): ThinkingLevelChangeEntry {
+		return this.append({ type: "thinking_level_change", ...this.entryBase(), thinkingLevel });
+	}
+
+	appendModelChange(provider: string, modelId: string): ModelChangeEntry {
+		return this.append({ type: "model_change", ...this.entryBase(), provider, modelId });
+	}
+
+	appendUsage(kind: string, provider: string, model: string, usage: Usage, note?: string): UsageEntry {
+		return this.append({ type: "usage", ...this.entryBase(), kind, provider, model, usage, ...(note && { note }) });
+	}
+
+	appendCompaction(result: Pick<CompactionEntry, "summary" | "tokensBefore" | "details" | "usage"> & {
+		firstKeptEntryId: string | null;
+	}): CompactionEntry {
+		const base = this.entryBase();
 		const systemMessage = getCurrentSystemMessage(this.buildSessionProjection().messages);
-		const id = generateId(this.byId);
-		const entry: CompactionEntry<T> = {
-			type: "compaction",
-			id,
-			parentId: this.leafId,
-			timestamp,
-			summary,
-			firstKeptEntryId: firstKeptEntryId ?? id,
-			tokensBefore,
-			...(details !== undefined && { details }),
-			...(usage && { usage }),
-			...(fromHook !== undefined && { fromHook }),
-			...(systemMessage ? { systemMessage: { ...systemMessage, timestamp: new Date(timestamp).getTime() } } : {}),
-		};
-		this._appendEntry(entry);
-		return entry.id;
+		return this.append({
+			type: "compaction", ...base, ...result, fromHook: false,
+			firstKeptEntryId: result.firstKeptEntryId ?? base.id,
+			...(systemMessage && { systemMessage: { ...systemMessage, timestamp: Date.parse(base.timestamp) } }),
+		});
 	}
 
-	appendCustomEntry(customType: string, data?: unknown): string {
-		const entry: CustomEntry = {
-			type: "custom",
-			customType,
-			data,
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-		};
-		this._appendEntry(entry);
-		return entry.id;
+	appendCustomEntry(customType: string, data?: unknown): CustomEntry {
+		return this.append({ type: "custom", ...this.entryBase(), customType, data });
 	}
 
-	appendSessionInfo(name: string): string {
-		const sanitizedName = name.replace(/[\r\n]+/g, " ").trim();
-		const entry: SessionInfoEntry = {
-			type: "session_info",
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-			name: sanitizedName,
-		};
-		this._appendEntry(entry);
-		return entry.id;
+	appendSessionInfo(name: string): SessionInfoEntry {
+		return this.append({ type: "session_info", ...this.entryBase(), name: name.replace(/[\r\n]+/g, " ").trim() });
 	}
 
 	getSessionName(): string | undefined {
-		for (let i = this.fileEntries.length - 1; i >= 0; i--) {
-			const entry = this.fileEntries[i];
-			if (entry?.type === "session_info") {
-				return entry.name?.trim() || undefined;
-			}
-		}
-		return undefined;
+		return this.fileEntries.findLast(entry => entry.type === "session_info")?.name?.trim() || undefined;
 	}
 
 	appendCustomMessageEntry<T = unknown>(
@@ -317,30 +240,12 @@ export class SessionManager {
 		content: string | (TextContent | ImageContent)[],
 		display: boolean,
 		details?: T,
-	): string {
-		const entry: CustomMessageEntry<T> = {
-			type: "custom_message",
-			customType,
-			content,
-			display,
-			...(details !== undefined && { details }),
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-		};
-		this._appendEntry(entry);
-		return entry.id;
+	): CustomMessageEntry<T> {
+		return this.append({ type: "custom_message", ...this.entryBase(), customType, content, display,
+			...(details !== undefined && { details }) });
 	}
 
-	appendContextEdit(targetId: string, replacement: ContextEditEntry["replacement"]): string {
-		if (
-			replacement !== null &&
-			(typeof replacement !== "object" ||
-				!("content" in replacement) ||
-				(typeof replacement.content !== "string" && !Array.isArray(replacement.content)))
-		) {
-			throw new Error("Context edit replacement must be null or contain string/array content");
-		}
+	appendContextEdit(targetId: string, replacement: ContextEditEntry["replacement"]): ContextEditEntry {
 		const target = this.byId.get(targetId);
 		if (!target) throw new Error(`Entry ${targetId} not found`);
 		if (!this.getBranch().some((entry) => entry.id === targetId)) {
@@ -360,16 +265,7 @@ export class SessionManager {
 			typeof replacement.content === "string"
 				? { content: [{ type: "text" as const, text: replacement.content }] }
 				: replacement;
-		const entry: ContextEditEntry = {
-			type: "context_edit",
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-			targetId,
-			replacement: normalizedReplacement,
-		};
-		this._appendEntry(entry);
-		return entry.id;
+		return this.append({ type: "context_edit", ...this.entryBase(), targetId, replacement: normalizedReplacement });
 	}
 
 	getLeafId(): string | null {
@@ -384,40 +280,13 @@ export class SessionManager {
 		return this.byId.get(id);
 	}
 
-	getChildren(parentId: string): SessionEntry[] {
-		const children: SessionEntry[] = [];
-		for (const entry of this.byId.values()) {
-			if (entry.parentId === parentId) {
-				children.push(entry);
-			}
-		}
-		return children;
-	}
-
-	private indexLabel({ targetId, label, timestamp }: LabelEntry): void {
-		if (label) this.labelsById.set(targetId, { label, labelTimestamp: timestamp });
-		else this.labelsById.delete(targetId);
-	}
-
 	getLabel(id: string): string | undefined {
 		return this.labelsById.get(id)?.label;
 	}
 
-	appendLabelChange(targetId: string, label: string | undefined): string {
-		if (!this.byId.has(targetId)) {
-			throw new Error(`Entry ${targetId} not found`);
-		}
-		const entry: LabelEntry = {
-			type: "label",
-			id: generateId(this.byId),
-			parentId: this.leafId,
-			timestamp: new Date().toISOString(),
-			targetId,
-			label,
-		};
-		this._appendEntry(entry);
-		this.indexLabel(entry);
-		return entry.id;
+	appendLabelChange(targetId: string, label: string | undefined): LabelEntry {
+		if (!this.byId.has(targetId)) throw new Error(`Entry ${targetId} not found`);
+		return this.append({ type: "label", ...this.entryBase(), targetId, label });
 	}
 
 	getBranch(fromId?: string): SessionEntry[] {
@@ -433,16 +302,11 @@ export class SessionManager {
 	}
 
 	buildContextEntries(): SessionEntry[] {
-		return buildContextEntries(this.getEntries(), this.leafId, this.byId);
+		return buildContextEntries(this.getBranch());
 	}
 
 	buildSessionProjection(): SessionProjection {
-		return buildSessionProjection(this.getEntries(), this.leafId, this.byId);
-	}
-
-	buildSessionContext(): SessionContext {
-		const { messages, thinkingLevel, model } = this.buildSessionProjection();
-		return { messages, thinkingLevel, model };
+		return buildSessionProjection(this.getBranch());
 	}
 
 	getHeader(): SessionHeader | null {
@@ -457,88 +321,27 @@ export class SessionManager {
 		return this.fileEntries.filter((e): e is SessionEntry => e.type !== "session");
 	}
 
-	getTree(): SessionTreeNode[] {
-		const entries = this.getEntries();
-		const nodeMap = new Map<string, SessionTreeNode>();
-		const roots: SessionTreeNode[] = [];
-
-		for (const entry of entries) {
-			nodeMap.set(entry.id, { entry, children: [], ...this.labelsById.get(entry.id) });
-		}
-
-		for (const node of nodeMap.values()) {
-			const entry = node.entry;
-			if (entry.parentId === null || entry.parentId === entry.id) {
-				roots.push(node);
-			} else {
-				const parent = nodeMap.get(entry.parentId);
-				if (parent) {
-					parent.children.push(node);
-				} else {
-					roots.push(node);
-				}
-			}
-		}
-
-		for (const node of nodeMap.values()) {
-			node.children.sort((a, b) => Date.parse(a.entry.timestamp) - Date.parse(b.entry.timestamp));
-		}
-
-		return roots;
+	branch(leafId: string | null): void {
+		if (leafId !== null && !this.byId.has(leafId)) throw new Error(`Entry ${leafId} not found`);
+		this.leafId = leafId;
 	}
 
-	branch(branchFromId: string): void {
-		if (!this.byId.has(branchFromId)) {
-			throw new Error(`Entry ${branchFromId} not found`);
-		}
-		this.leafId = branchFromId;
+	branchWithSummary(parentId: string | null, result: Pick<BranchSummaryEntry, "summary" | "details" | "usage">): BranchSummaryEntry {
+		if (parentId !== null && !this.byId.has(parentId)) throw new Error(`Entry ${parentId} not found`);
+		return this.append({ type: "branch_summary", ...this.entryBase(parentId), fromId: this.leafId ?? "root",
+			...result, fromHook: false });
 	}
 
-	resetLeaf(): void {
-		this.leafId = null;
-	}
-
-	branchWithSummary(
-		branchFromId: string | null,
-		summary: string,
-		details?: unknown,
-		fromHook?: boolean,
-		usage?: Usage,
-	): string {
-		if (branchFromId !== null && !this.byId.has(branchFromId)) {
-			throw new Error(`Entry ${branchFromId} not found`);
-		}
-		const fromId = this.leafId ?? "root";
-		const entry: BranchSummaryEntry = {
-			type: "branch_summary",
-			id: generateId(this.byId),
-			parentId: branchFromId,
-			timestamp: new Date().toISOString(),
-			fromId,
-			summary,
-			...(details !== undefined && { details }),
-			...(usage && { usage }),
-			...(fromHook !== undefined && { fromHook }),
-		};
-		this._appendEntry(entry);
-		return entry.id;
-	}
-
-	createBranchedSession(leafId: string): string | undefined {
-		return this.copyBranch(this, leafId);
-	}
-
-	private copyBranch(source: SessionManager, leafId: string) {
-		const previousSessionFile = source.sessionFile;
-		const path = source.getBranch(leafId);
+	createBranchedSession(leafId: string): void {
+		const path = this.getBranch(leafId);
 		if (path.length === 0) {
 			throw new Error(`Entry ${leafId} not found`);
 		}
 
-		const pathWithoutLabels: SessionEntry[] = [];
+		const entries: SessionEntry[] = [];
 		const replacementByLabelId = new Map<string, string>();
 		const pendingLabelIds: string[] = [];
-		let pathParentId: string | null = null;
+		let parentId: string | null = null;
 		for (const entry of path) {
 			if (entry.type === "label") {
 				pendingLabelIds.push(entry.id);
@@ -548,58 +351,28 @@ export class SessionManager {
 				replacementByLabelId.set(labelId, entry.id);
 			}
 			pendingLabelIds.length = 0;
-			pathWithoutLabels.push(
-				entry.type === "compaction"
-					? {
-							...entry,
-							parentId: pathParentId,
-							firstKeptEntryId:
-								entry.firstKeptEntryId === entry.id
-									? entry.id
-									: (replacementByLabelId.get(entry.firstKeptEntryId) ?? entry.firstKeptEntryId),
-						}
-					: { ...entry, parentId: pathParentId },
-			);
-			pathParentId = entry.id;
+			const copy = { ...entry, parentId };
+			if (copy.type === "compaction") {
+				// 压缩保留区从已删除的标签开始时，改为指向下一条实际记录。
+				copy.firstKeptEntryId = replacementByLabelId.get(copy.firstKeptEntryId) ?? copy.firstKeptEntryId;
+			}
+			entries.push(copy);
+			parentId = entry.id;
 		}
 
-		const newSessionId = uuidv7();
-		const timestamp = new Date().toISOString();
-		const fileTimestamp = timestamp.replace(/[:.]/g, "-");
-		const newSessionFile = join(this.getSessionDir(), `${fileTimestamp}_${newSessionId}.jsonl`);
-
-		const header: SessionHeader = {
-			...source.getHeader(),
-			type: "session",
-			version: CURRENT_SESSION_VERSION,
-			id: newSessionId,
-			timestamp,
-			cwd: this.cwd,
-			...(previousSessionFile && { parentSession: previousSessionFile }),
-		};
-
-		const pathEntryIds = new Set(pathWithoutLabels.map((e) => e.id));
-		const labelEntries: LabelEntry[] = [];
-		let parentId = pathParentId;
-		for (const [targetId, { label, labelTimestamp: timestamp }] of source.labelsById) {
+		const pathEntryIds = new Set(entries.map(entry => entry.id));
+		for (const [targetId, { label, timestamp }] of this.labelsById) {
 			if (!pathEntryIds.has(targetId)) continue;
 			const id = generateId(pathEntryIds);
-			labelEntries.push({ type: "label", id, parentId, timestamp, targetId, label });
+			entries.push({ type: "label", id, parentId, timestamp, targetId, label });
 			pathEntryIds.add(id);
 			parentId = id;
 		}
-		this.fileEntries = [header, ...pathWithoutLabels, ...labelEntries];
-		this.sessionId = newSessionId;
-		this.sessionFile = this.persist ? newSessionFile : undefined;
-		this._buildIndex();
-		this.existingEmpty = false;
-		this.needsSeparator = false;
-		this.flushed = false;
-		if (this.sessionFile && this._hasConversation()) {
+		this.startSession(entries, this.getHeader(), this.sessionFile);
+		if (this.sessionFile && this.hasConversation()) {
 			this.writeInitialFile(this.sessionFile);
 			this.flushed = true;
 		}
-		return this.sessionFile;
 	}
 
 	static create(cwd: string, sessionDir?: string): SessionManager {
@@ -620,7 +393,7 @@ export class SessionManager {
 
 	static inMemory(cwd: string = process.cwd(), entries?: FileEntry[]): SessionManager {
 		const manager = new SessionManager(cwd, undefined, false);
-		if (entries?.length) manager._loadEntries(entries);
+		if (entries?.length) manager.loadEntries(entries);
 		else manager.newSession();
 		return manager;
 	}
@@ -644,7 +417,7 @@ export class SessionManager {
 	copyEntries(header: SessionHeader, entries: FileEntry[]): void {
 		const file = this.sessionFile;
 		if (!file || this.flushed) throw new Error("复制目标必须是新会话。");
-		this._loadEntries([{ ...header, id: this.sessionId, cwd: this.cwd }, ...entries]);
+		this.loadEntries([{ ...header, id: this.sessionId, cwd: this.cwd }, ...entries]);
 		this.writeInitialFile(file);
 		this.flushed = true;
 	}

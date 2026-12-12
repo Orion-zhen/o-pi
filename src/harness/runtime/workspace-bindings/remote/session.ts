@@ -20,12 +20,12 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 		configProject: ctx => ownsCwd(ctx.cwd) ? workspace.configProject : undefined,
 		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting, bash: true, readEnvironment: workspace.shell.readEnvironment };
 	const prompt = workspacePrompt(site, {
-		project, accepts: ctx => ownsCwd(ctx.cwd),
+		project, profile: profilePrompt, accepts: ctx => ownsCwd(ctx.cwd),
 		async loadInputs(prompt, ctx) {
 			const trusted = ctx.isProjectTrusted();
 			const agentDir = getAgentDir();
 			const [system, append, personal] = await Promise.all([
-				profilePrompt === undefined ? directoryInstruction(agentDir, ["SYSTEM.md"]) : { content: profilePrompt },
+				profilePrompt === undefined ? directoryInstruction(agentDir, ["SYSTEM.md"]) : undefined,
 				directoryInstruction(agentDir, ["APPEND_SYSTEM.md"]), directoryInstruction(agentDir),
 			]);
 			if (system) prompt.customPrompt = system.content;

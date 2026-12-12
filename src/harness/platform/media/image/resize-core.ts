@@ -1,12 +1,6 @@
+import type { ModelImageResizeOptions } from "@earendil-works/pi-ai";
 import { applyExifOrientation } from "./exif-orientation.ts";
 import { loadPhoton } from "./photon.ts";
-
-export interface ImageResizeOptions {
-	maxWidth?: number; // Default: 2000
-	maxHeight?: number; // Default: 2000
-	maxBytes?: number; // Default: 4.5MB of base64 payload (below Anthropic's 5MB limit)
-	jpegQuality?: number; // Default: 80
-}
 
 export interface ResizedImage {
 	data: string; // base64
@@ -23,15 +17,6 @@ export const IMAGE_RESIZE_WORKER_RESPONSE_TYPE = "pi:image-resize-response";
 export type ResizeImageWorkerResponse =
 	| { type: typeof IMAGE_RESIZE_WORKER_RESPONSE_TYPE; result: ResizedImage | null }
 	| { type: typeof IMAGE_RESIZE_WORKER_RESPONSE_TYPE; error: string };
-
-const DEFAULT_MAX_BYTES = 4.5 * 1024 * 1024;
-
-const DEFAULT_OPTIONS: Required<ImageResizeOptions> = {
-	maxWidth: 2000,
-	maxHeight: 2000,
-	maxBytes: DEFAULT_MAX_BYTES,
-	jpegQuality: 80,
-};
 
 interface EncodedCandidate {
 	data: string;
@@ -51,9 +36,9 @@ function encodeCandidate(buffer: Uint8Array, mimeType: string): EncodedCandidate
 export async function resizeImageInProcess(
 	inputBytes: Uint8Array,
 	mimeType: string,
-	options?: ImageResizeOptions,
+	options?: ModelImageResizeOptions,
 ): Promise<ResizedImage | null> {
-	const opts = { ...DEFAULT_OPTIONS, ...options };
+	const { maxWidth = 2000, maxHeight = 2000, maxBytes = 4.5 * 1024 * 1024, jpegQuality = 80 } = options ?? {};
 	const inputBase64Size = Math.ceil(inputBytes.byteLength / 3) * 4;
 
 	const photon = await loadPhoton();
@@ -71,7 +56,7 @@ export async function resizeImageInProcess(
 		const originalHeight = image.get_height();
 		const format = mimeType.split("/")[1] ?? "png";
 
-		if (originalWidth <= opts.maxWidth && originalHeight <= opts.maxHeight && inputBase64Size < opts.maxBytes) {
+		if (originalWidth <= maxWidth && originalHeight <= maxHeight && inputBase64Size < maxBytes) {
 			return {
 				data: Buffer.from(inputBytes).toString("base64"),
 				mimeType: mimeType || `image/${format}`,
@@ -86,13 +71,13 @@ export async function resizeImageInProcess(
 		let targetWidth = originalWidth;
 		let targetHeight = originalHeight;
 
-		if (targetWidth > opts.maxWidth) {
-			targetHeight = Math.round((targetHeight * opts.maxWidth) / targetWidth);
-			targetWidth = opts.maxWidth;
+		if (targetWidth > maxWidth) {
+			targetHeight = Math.round((targetHeight * maxWidth) / targetWidth);
+			targetWidth = maxWidth;
 		}
-		if (targetHeight > opts.maxHeight) {
-			targetWidth = Math.round((targetWidth * opts.maxHeight) / targetHeight);
-			targetHeight = opts.maxHeight;
+		if (targetHeight > maxHeight) {
+			targetWidth = Math.round((targetWidth * maxHeight) / targetHeight);
+			targetHeight = maxHeight;
 		}
 
 		const original = image;
@@ -111,7 +96,7 @@ export async function resizeImageInProcess(
 			}
 		}
 
-		const qualitySteps = Array.from(new Set([opts.jpegQuality, 85, 70, 55, 40]));
+		const qualitySteps = Array.from(new Set([jpegQuality, 85, 70, 55, 40]));
 		let currentWidth = targetWidth;
 		let currentHeight = targetHeight;
 
@@ -120,7 +105,7 @@ export async function resizeImageInProcess(
 
 			const preferred = jpeg && jpeg.encodedSize < png.encodedSize ? [jpeg, png] : [png, jpeg];
 			for (const candidate of [...preferred, ...lowerQualityJpegs]) {
-				if (candidate && candidate.encodedSize < opts.maxBytes) {
+				if (candidate && candidate.encodedSize < maxBytes) {
 					return {
 						data: candidate.data,
 						mimeType: candidate.mimeType,

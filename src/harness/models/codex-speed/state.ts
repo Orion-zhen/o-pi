@@ -2,7 +2,6 @@ import type { SessionEntry } from "../../session/history/types.ts";
 import { isCodexSpeed, type CodexSpeed } from "./types.ts";
 
 export const CODEX_SPEED_ENTRY = "codex-speed";
-export const CODEX_SPEED_CHANGED = "opi:codex-speed-changed";
 
 export function supportsCodexSpeed(provider: string | undefined): boolean {
 	return provider === "openai" || provider === "openai-codex";
@@ -23,12 +22,10 @@ export function setCodexSpeed(
 	speed: CodexSpeed,
 	branch: readonly SessionEntry[],
 	appendEntry: (customType: string, data: CodexSpeed) => void,
-): boolean {
+): void {
 	const current = getCodexSpeed(provider, branch);
 	if (current === null) throw new Error("Codex speed requires openai or openai-codex.");
-	if (current === speed) return false;
-	appendEntry(CODEX_SPEED_ENTRY, speed);
-	return true;
+	if (current !== speed) appendEntry(CODEX_SPEED_ENTRY, speed);
 }
 
 export function speedPayload(source: unknown, provider: string | undefined, branch: readonly SessionEntry[]) {

@@ -4,7 +4,6 @@ import { getAgentDir } from "../../../../src/harness/platform/storage/agent-path
 import { expect, it, vi } from "vitest";
 import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
 import { bindSubagent } from "../../../../src/harness/tools/subagent/register.ts";
-import { createSessionEvents } from "../../../../src/harness/session/events.ts";
 import { useTempDir, useTestConfigs } from "../../../helpers/lifecycle.ts";
 
 const project = useTempDir("opi-agent-catalog-");
@@ -25,7 +24,7 @@ it("/agents 只列出用户预设、实际模型和可用工具，坏定义不�
 	await writeFile(path.join(userAgents, "writer.md"), preset("writer", "No tools", "tools:"));
 	await writeFile(invalid, preset("invalid", "Missing tools", ""));
 
-	const { command } = bindSubagent(() => {}, { events: createSessionEvents(), appendUsage() {}, getActiveTools: () => [], getThinkingLevel: () => "off",
+	const { command } = bindSubagent(() => {}, { onApproval() {}, appendUsage() {}, getActiveTools: () => [], getThinkingLevel: () => "off",
 		getAllTools: () => [{ name: "read" }, { name: "grep" }],
 	}, localSession().agentWorkspace);
 	const notify = vi.fn<(message: string) => void>();

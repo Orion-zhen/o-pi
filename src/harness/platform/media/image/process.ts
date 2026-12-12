@@ -1,11 +1,10 @@
+import type { ModelImageResizeOptions } from "@earendil-works/pi-ai";
 import { convertImageBytesToPng } from "./convert.ts";
-import { formatDimensionNote, type ImageResizeOptions, resizeImage } from "./resize.ts";
+import { formatDimensionNote, resizeImage } from "./resize.ts";
 
 export interface ProcessImageOptions {
-
 	autoResizeImages?: boolean;
-
-	resizeOptions?: ImageResizeOptions;
+	resizeOptions?: ModelImageResizeOptions;
 }
 
 export type ProcessImageResult =

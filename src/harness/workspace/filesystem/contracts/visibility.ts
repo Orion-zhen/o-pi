@@ -1,10 +1,5 @@
-import type { ExistingPathKind, ExistingRef } from "./path.ts";
+import type { DirectoryRef, ExistingPathKind, ExistingRef } from "./path.ts";
 import type { FsResult } from "./result.ts";
-
-export type VisibilityIntent =
-	| "list-entry"
-	| "search"
-	| "explicit-read";
 
 export type BuiltinIgnoreProfile = "none" | "minimal" | "performance";
 
@@ -25,11 +20,9 @@ export interface VisibilityPolicy {
 	readonly ignore: IgnoreConfig;
 }
 
-export interface VisibilityAnnotation {
-	readonly ignored: boolean;
-	readonly prune: boolean;
-	readonly source?: string;
-}
+export type VisibilityAnnotation =
+	| { readonly ignored: false }
+	| { readonly ignored: true; readonly source: string; readonly prune: boolean };
 
 export interface VisibilityDirectoryEntry {
 	readonly name: string;
@@ -37,10 +30,10 @@ export interface VisibilityDirectoryEntry {
 }
 
 export interface VisibilityOperations {
-	evaluate(ref: ExistingRef, intent: VisibilityIntent): Promise<FsResult<VisibilityAnnotation>>;
+	evaluate(ref: ExistingRef): Promise<FsResult<VisibilityAnnotation>>;
 	/** 复用调用方已有的目录快照，加载只影响该目录后代的 ignore 规则。 */
 	prepareDirectory(
-		directory: ExistingRef & { readonly kind: "directory" },
+		directory: DirectoryRef,
 		entries: readonly VisibilityDirectoryEntry[],
 	): Promise<FsResult<void>>;
 }

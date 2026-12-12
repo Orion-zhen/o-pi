@@ -34,7 +34,6 @@ export function bindSubagent(add: AddWorkspaceTool, pi: SubagentPort, workspace:
 			defaultActive: false,
 			label: "subagent",
 			description: "Delegate one task to a subagent with clean context.",
-			promptSnippet: "delegate a bounded task",
 			parameters: subagentParams,
 			execute(toolCallId, task, signal, onProgress, ctx) {
 				const owner = session;

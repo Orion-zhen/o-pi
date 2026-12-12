@@ -5,6 +5,7 @@ import type {
 	WebSearchCapability,
 	WebCapabilityOptions,
 } from "./core/runtime-types.ts";
+import { loadWebToolsConfig } from "./config.ts";
 import type { WebToolsConfig } from "./config-types.ts";
 import type { WebToolsRuntime } from "./core/types.ts";
 import { createNetworkDispatcher, networkConfigSignature, resolveWebProxy } from "./network/dispatcher.ts";
@@ -13,9 +14,7 @@ import type { PrivateNetworkGrant } from "./network/private-network-grant.ts";
 /** 按需初始化两条能力链，统一等待调用结束并释放共享 dispatcher。 */
 export function createWebToolsRuntime(): WebToolsRuntime {
 	const dispatchers = new Map<string, Dispatcher>();
-	const activeCalls = new Set<Promise<void>>();
-	let configModulePromise: Promise<typeof import("./config.ts")> | undefined;
-	let closed = false;
+	const activeCalls = new Set<Promise<unknown>>();
 	let closePromise: Promise<void> | undefined;
 	const sharedOptions: WebCapabilityOptions = {
 		bindFetch(network, grant) {
@@ -35,55 +34,38 @@ export function createWebToolsRuntime(): WebToolsRuntime {
 				return undici.fetch(url, { ...init, dispatcher });
 			};
 		},
-		loadConfig,
+		loadConfig: loadWebToolsConfig,
 	};
 	let searchRuntime: Promise<WebSearchCapability> | undefined;
 	let fetchRuntime: Promise<WebFetchCapability> | undefined;
 
-	async function loadConfig(): Promise<WebToolsConfig> {
-		configModulePromise ??= import("./config.ts");
-		return (await configModulePromise).loadWebToolsConfig();
-	}
-
-	function assertOpen(): void {
-		if (closed) throw new Error("web-tools runtime is closed");
-	}
-
 	function trackCall<T>(operation: () => Promise<T>): Promise<T> {
+		if (closePromise) throw new Error("web-tools runtime is closed");
 		const pending = operation();
-		const settled = pending.then(() => undefined, () => undefined);
-		activeCalls.add(settled);
-		void settled.then(() => {
-			activeCalls.delete(settled);
-		});
-		return pending;
+		activeCalls.add(pending);
+		return pending.finally(() => activeCalls.delete(pending));
 	}
 
 	return {
 		search(params, context) {
-			assertOpen();
 			return trackCall(async () => {
 				searchRuntime ??= import("./search/websearch-runtime.ts").then((module) => module.createWebSearchRuntime(sharedOptions));
 				return (await searchRuntime).search(params, context);
 			});
 		},
 		fetch(params, context) {
-			assertOpen();
 			return trackCall(async () => {
 				fetchRuntime ??= import("./fetch/webfetch-runtime.ts").then((module) => module.createWebFetchRuntime(sharedOptions));
 				return (await fetchRuntime).fetch(params, context);
 			});
 		},
 		close() {
-			if (closePromise !== undefined) return closePromise;
-			closed = true;
-			closePromise = closeRuntime();
-			return closePromise;
+			return closePromise ??= closeRuntime();
 		},
 	};
 
 	async function closeRuntime(): Promise<void> {
-		await Promise.all([...activeCalls]);
+		await Promise.allSettled(activeCalls);
 		const [search, fetch] = await Promise.all([settled(searchRuntime), settled(fetchRuntime)]);
 		await Promise.all([search?.close(), fetch?.close()]);
 		searchRuntime = undefined;

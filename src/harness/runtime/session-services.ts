@@ -1,6 +1,5 @@
 import { WorkspaceModels } from "../models/workspace-models.ts";
 import type { SessionModelConfig } from "../models/config/session-config.ts";
-import { createSessionEvents } from "../session/events.ts";
 import type { HarnessWorkspace } from "../session/workspace.ts";
 import { userPromptPaths } from "../context/templates/discovery.ts";
 import type { WorkspaceResources } from "../context/resources/catalog.ts";
@@ -16,7 +15,6 @@ export async function loadWorkspaceServices(cwd: string, agentDir: string, model
 		if (settingsManager.isProjectTrusted()) await workspace.discoverProjectResources(cwd, resources);
 		return [...resources.diagnostics.map(item => `${item.path}: ${item.message}`), ...resources.conflictWarnings()];
 	};
-	const events = createSessionEvents();
 	const reloadResources = async () => {
 		resources.load(cwd, agentDir, settingsManager, local);
 		modelRuntime.configureProviders();
@@ -28,5 +26,5 @@ export async function loadWorkspaceServices(cwd: string, agentDir: string, model
 	signal.throwIfAborted();
 	const error = modelRuntime.getError();
 	if (error) diagnostics.push({ type: "warning", message: `models.json error: ${error}` });
-	return { events, cwd, modelRuntime, settingsManager, resources, reloadResources, discoverResources, diagnostics };
+	return { cwd, modelRuntime, settingsManager, resources, reloadResources, discoverResources, diagnostics };
 }

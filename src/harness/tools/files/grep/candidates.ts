@@ -38,12 +38,6 @@ export interface LexicalTextAnchor {
 	readonly phrase: boolean;
 }
 
-export interface TextFileEvidence {
-	readonly path: string;
-	readonly matchedTerms: readonly string[];
-	readonly anchors: readonly LexicalTextAnchor[];
-}
-
 export interface RegionEvidence {
 	readonly source: RetrievalSource;
 	readonly rank: number;

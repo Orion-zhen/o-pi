@@ -1,23 +1,21 @@
 import { join } from "node:path";
 import type { LoadedMcpConfig } from "./types.ts";
-import type { SessionManager } from "../../session/history/manager.ts";
+import type { ToolSelection } from "../discovery/directory.ts";
 import { mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
 import type { McpOAuthCredentialStore, McpServerConnection, McpServerLog } from "./client/connection.ts";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
-import { isSearchableTool, pendingMcpNamespaces } from "../discovery/search.ts";
+import { isSearchableTool } from "../discovery/search.ts";
 import { mcpResourceTools as resourceTools, type WorkspaceMcp } from "./workspace.ts";
 import { completeMcp, McpCommands } from "./command.ts";
 import { discoverySection } from "./catalog/discovery.ts";
 import { configuredExposures, describeState, errorMessage, isDemoted, isEnabled, waitForServers, type McpServer } from "./server.ts";
 import type { McpToolSelection } from "./catalog/selection.ts";
-import type { McpCatalogTools } from "./catalog/tools.ts";
 
 const comparable = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** 每次装配独立持有连接、命名空间与登录任务。重载关闭旧实例后才发布新目录。 */
 export interface McpContext {
 	cwd: string;
-	sessionManager: SessionManager;
 	selection: McpToolSelection;
 	ui: {
 		notify(text: string, level: "info" | "warning" | "error"): void;
@@ -27,12 +25,11 @@ export interface McpContext {
 	changed(): void;
 	providerToken(provider: string): Promise<string | undefined>;
 }
-export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig, catalog: McpCatalogTools, ctx: McpContext, openUrl: (url: string) => void) {
+export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig, catalog: ToolSelection, ctx: McpContext, openUrl: (url: string) => void) {
 	const servers: McpServer[] = loaded.servers.map(entry => ({ entry }));
 	const lifetime = new AbortController();
 	const { signal } = lifetime;
 	const { pending } = ctx.selection;
-	pendingMcpNamespaces.set(ctx.sessionManager, pending);
 	const toolOwners = new Map<string, string>();
 	let store: McpOAuthCredentialStore | undefined;
 	let log: McpServerLog | undefined;
@@ -43,7 +40,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 		if (warned) return;
 		const exposures = new Set(servers.filter(isEnabled).flatMap(s => [...configuredExposures(s.entry), ...(s.connection?.tools.some(t => isDemoted(s.entry, t)) ? ["codemode"] : [])]));
 		if (!exposures.has("codemode") && !exposures.has("deferred")) return;
-		const tools = catalog.getAllTools().filter(t => t.reachesTools), active = catalog.getActiveTools();
+		const tools = catalog.getAllTools().filter(t => t.reachesTools), active = catalog.getActiveToolNames();
 		const script = tools.some(t => t.name === "codemode");
 		if (script && active.includes("codemode") || tools.some(t => t.name === "tool_search") && (active.includes("tool_search") || exposures.has("deferred"))) return;
 		warned = true;
@@ -65,7 +62,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 	else {
 		const runtime = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
 			const [api, { connectionTools }] = await Promise.all([import("./client/connection.ts"), import("./catalog/tools.ts")]);
-			return { api, registerTools: connectionTools(servers, catalog, toolOwners) };
+			return { api, registerTools: connectionTools(servers, catalog, toolOwners, ctx.selection.register) };
 		});
 		const starting = enabled.map(server => {
 			const ready = runtime.then(async ({ api, registerTools }) => {
@@ -88,7 +85,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 	let waited = false;
 	const commands = new McpCommands(servers, ctx.ui, signal, openUrl);
 	function section() {
-		const active = new Set(catalog.getActiveTools());
+		const active = new Set(catalog.getActiveToolNames());
 		if (active.has("codemode")) return discoverySection(pending, "codemode");
 		if (!active.has("tool_search")) return;
 		const searchable = new Map(pending);
@@ -110,7 +107,8 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 			checkDiscovery();
 		},
 		async beforeCall(name: string, args: Record<string, unknown>, cancel: AbortSignal | undefined) {
-			const tool = catalog.getAllTools().find(t => t.name === name);
+			if (!enabled.length) return;
+			const tool = catalog.getToolDefinition(name);
 			const reach = tool?.reachesTools?.(args), owner = toolOwners.get(name)?.split("\0", 1)[0];
 			const waiting = enabled.filter(s => reach === "all" || reach?.some(word => comparable(word).includes(comparable(mcpNamespace(s.entry.name)))) || resourceTools.has(name) || s.entry.name === owner);
 			await waitForServers(waiting, cancel ? AbortSignal.any([cancel, signal]) : signal);
@@ -124,7 +122,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 		command: (args: string) => commands.run(args),
 		cancelLogin: () => commands.cancelLogin(),
 		async close() {
-			lifetime.abort(); pendingMcpNamespaces.delete(ctx.sessionManager);
+			lifetime.abort();
 			await Promise.allSettled([commands.settle(), ...servers.flatMap(s => [s.ready, s.connection?.close()])]);
 		},
 	};

@@ -1,15 +1,6 @@
 import type { AgentEvent, AgentMessage, AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { CompactionResult } from "../context/compaction/compact.ts";
 import type { SessionEntry } from "./history/types.ts";
-import { EventEmitter } from "node:events";
-
-export function createSessionEvents() {
-	const emitter = new EventEmitter();
-	return { emit: (name: string, value: unknown) => { emitter.emit(name, value); }, on(name: string, handler: (value: unknown) => void) {
-		emitter.on(name, handler);
-		return () => { emitter.off(name, handler); };
-	} };
-}
 
 export interface SessionStartEvent {
 	type: "session_start";
@@ -70,7 +61,6 @@ export type AgentSessionEvent =
 
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
 
-export type EventBus = ReturnType<typeof createSessionEvents>;
 export type MessageEndEvent = Extract<AgentSessionEvent, { type: "message_end" }>;
 export type MessageUpdateEvent = Extract<AgentSessionEvent, { type: "message_update" }>;
 export type AgentSettledEvent = Extract<AgentSessionEvent, { type: "agent_settled" }>;

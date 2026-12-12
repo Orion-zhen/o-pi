@@ -5,7 +5,6 @@ import { fsFailure, fsSuccess, type FsOperationContext, type FsResult } from "..
 import type {
 	VisibilityAnnotation,
 	VisibilityDirectoryEntry,
-	VisibilityIntent,
 	VisibilityOperations,
 	VisibilityPolicy,
 } from "../../contracts/visibility.ts";
@@ -37,19 +36,13 @@ export class IncrementalVisibilityOperations implements VisibilityOperations {
 		this.evaluator = new VisibilityEvaluator(options.base, options.trackedPaths, options.policy, options.caseInsensitive, options.namespace.homeDirectory, options.namespace.pathApi);
 	}
 
-	async evaluate(ref: ExistingRef, intent: VisibilityIntent): Promise<FsResult<VisibilityAnnotation>> {
+	async evaluate(ref: ExistingRef): Promise<FsResult<VisibilityAnnotation>> {
 		if (this.options.context.signal.aborted) return aborted(ref.displayPath);
 		const identity = nativeIdentity(this.options.namespace, ref);
 		if (!identity.ok) return identity;
 		const prepared = await this.prepareParentRules(ref);
 		if (!prepared.ok) return prepared;
-		return fsSuccess(this.evaluator.evaluate({
-			displayPath: ref.displayPath,
-			absolutePath: identity.value.lexicalPath,
-			...(ref.workspacePath === undefined ? {} : { workspacePath: ref.workspacePath }),
-			kind: ref.kind,
-			intent,
-		}));
+		return fsSuccess(this.evaluator.evaluate(ref, identity.value.lexicalPath));
 	}
 
 	async prepareDirectory(directory: DirectoryRef, entries: readonly VisibilityDirectoryEntry[]): Promise<FsResult<void>> {

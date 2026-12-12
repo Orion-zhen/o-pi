@@ -1,3 +1,4 @@
+import { tokenizeText } from "../../../workspace/code-index/source/text.ts";
 import { normalizeSearchPaths, type SearchPaths } from "../shared/search-scopes.ts";
 import { fail, isFailed, type ToolOutcome } from "../shared/result.ts";
 import type { GrepParams, GrepQueryMode } from "./types.ts";
@@ -7,9 +8,9 @@ export interface QueryPlan {
 	readonly queryMode: GrepQueryMode;
 	readonly paths: SearchPaths;
 	readonly glob?: string;
-	readonly targetTerms: readonly string[];
+	readonly queryTerms: readonly string[];
 	readonly targetQuery: string;
-	readonly structuredQuery?: string;
+	readonly structured: boolean;
 	readonly regex: RegExp;
 }
 
@@ -35,16 +36,15 @@ export function createQueryPlan(params: GrepParams): ToolOutcome<QueryPlan> {
 			next: 'Fix the regex, or use mode="literal" for exact text.',
 		});
 	}
-	const targetTerms = lexicalTerms(params.query);
-	const structuredQuery = isStructuredQuery(params.query) ? params.query : undefined;
+	const targetQuery = lexicalTerms(params.query).join(" ");
 	return {
 		query: params.query,
 		queryMode,
 		paths,
 		...(params.glob === undefined ? {} : { glob: params.glob }),
-		targetTerms,
-		targetQuery: targetTerms.join(" "),
-		...(structuredQuery === undefined ? {} : { structuredQuery }),
+		queryTerms: [...tokenizeText(targetQuery).keys()],
+		targetQuery,
+		structured: isStructuredQuery(params.query),
 		regex,
 	};
 }

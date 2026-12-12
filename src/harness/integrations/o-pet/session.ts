@@ -1,11 +1,11 @@
-import type { EventBus, MessageUpdateEvent, MessageEndEvent, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExecutionEndEvent, AgentSettledEvent } from "../../session/events.ts";
-import { APPROVAL_STATUS_CHANNEL, type ApprovalStatusEvent } from "../../tools/approval/events.ts";
+import type { MessageUpdateEvent, MessageEndEvent, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExecutionEndEvent, AgentSettledEvent } from "../../session/events.ts";
+import type { ApprovalStatusEvent } from "../../tools/approval/events.ts";
 import { OPetClient } from "./client.ts";
 import { resolveOPetEndpoint } from "./endpoint.ts";
 
 const TOOL_PROGRESS_INTERVAL_MS = 1_500;
 
-export function openPet(sessionId: string, events: EventBus) {
+export function openPet(sessionId: string) {
 	let endpoint: string;
 	try { endpoint = resolveOPetEndpoint(); } catch { return; }
 	const client = new OPetClient(sessionId, endpoint);
@@ -29,12 +29,11 @@ export function openPet(sessionId: string, events: EventBus) {
 		}
 	}
 
-	const remove = events.on(APPROVAL_STATUS_CHANNEL, data => {
-		const event = data as ApprovalStatusEvent;
-		if (event.type === "requested") client.publish({ type: "approval_requested", toolCallId: event.toolCallId, toolName: event.toolName });
-		else client.publish({ type: "approval_resolved", toolCallId: event.toolCallId, outcome: event.outcome });
-	});
 	return {
+		approval(event: ApprovalStatusEvent) {
+			if (event.type === "requested") client.publish({ type: "approval_requested", toolCallId: event.toolCallId, toolName: event.toolName });
+			else client.publish({ type: "approval_resolved", toolCallId: event.toolCallId, outcome: event.outcome });
+		},
 		agent_start: () => {
 			startedAt = Date.now();
 			lastOutcome = "success";
@@ -70,6 +69,6 @@ export function openPet(sessionId: string, events: EventBus) {
 			toolNames.clear();
 			progressAt.clear();
 		},
-		close() { remove(); client.shutdown(); },
+		close() { client.shutdown(); },
 	};
 }

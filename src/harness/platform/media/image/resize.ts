@@ -1,14 +1,14 @@
+import type { ModelImageResizeOptions } from "@earendil-works/pi-ai";
 import { packaging } from "../../installation.ts";
 import { Worker } from "node:worker_threads";
 import {
 	IMAGE_RESIZE_WORKER_RESPONSE_TYPE,
-	type ImageResizeOptions,
 	type ResizedImage,
 	type ResizeImageWorkerResponse,
 	resizeImageInProcess,
 } from "./resize-core.ts";
 
-export type { ImageResizeOptions, ResizedImage } from "./resize-core.ts";
+export type { ResizedImage } from "./resize-core.ts";
 
 function toTransferableBytes(input: Uint8Array): Uint8Array<ArrayBuffer> {
 
@@ -25,7 +25,7 @@ async function resizeImageInWorker(
 	workerSpecifier: string | URL,
 	inputBytes: Uint8Array,
 	mimeType: string,
-	options?: ImageResizeOptions,
+	options?: ModelImageResizeOptions,
 ): Promise<ResizedImage | null> {
 	const worker = new Worker(workerSpecifier);
 	try {
@@ -72,7 +72,7 @@ async function resizeImageInWorker(
 export async function resizeImage(
 	inputBytes: Uint8Array,
 	mimeType: string,
-	options?: ImageResizeOptions,
+	options?: ModelImageResizeOptions,
 ): Promise<ResizedImage | null> {
 	const workerUrl = packaging === "binary" ? "./image-resize-worker.ts"
 		: new URL(packaging === "source" ? "./image-resize-worker.ts" : "./image-resize-worker.js", import.meta.url);

@@ -1,3 +1,4 @@
+import type { QueueMode } from "@earendil-works/pi-agent-core";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_MAX_AGENT_RETRY_DELAY_MS } from "@earendil-works/pi-ai/utils/retry";
@@ -11,7 +12,6 @@ import { readSettings, mergeSettings, type SessionConfigData } from "./file.ts";
 import type { ProjectTrust } from "../../workspace/trust/project.ts";
 
 type Scope = "global" | "project";
-type QueueMode = "all" | "one-at-a-time";
 export const DEFAULT_COMPACTION_SETTINGS = { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 };
 
 function timeout(value: unknown, name: string) {

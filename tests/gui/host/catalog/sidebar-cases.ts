@@ -185,7 +185,7 @@ export function sidebarTests(context: () => { host: GuiClient; cwd: string; agen
 			if (!file || !user || !answer) throw new Error("缺少持久化消息");
 			await dispatchCurrent(host, { action: "new" });
 			const manager = SessionManager.open(file);
-			const summary = manager.appendCompaction("压缩摘要", answer.id, 100);
+			const summary = manager.appendCompaction({ summary: "压缩摘要", firstKeptEntryId: answer.id, tokensBefore: 100 }).id;
 			await host.dispatch({ action: "openSession", path: file }, null);
 			const snapshot = readSnapshot(host);
 			const current = locateTranscript(snapshot, summary);

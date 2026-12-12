@@ -161,7 +161,7 @@ describe("原生会话提示词增量", () => {
 		const kept = manager.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user");
 		if (!kept) throw new Error("user entry missing");
 		const prompt = getCurrentSystemPrompt(host.session.messages);
-		manager.appendCompaction("earlier work", kept.id, 10000);
+		manager.appendCompaction({ summary: "earlier work", firstKeptEntryId: kept.id, tokensBefore: 10000 });
 		const entries = manager.getEntries();
 		await host.dispose();
 		host = await start(SessionManager.inMemory(cwd, entries));

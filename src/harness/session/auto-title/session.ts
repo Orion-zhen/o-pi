@@ -1,5 +1,4 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { subagentChildMode } from "../../tools/subagent/constants.ts";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "./config.ts";
 
 export type AutoTitleState = "generating" | "complete" | undefined;
@@ -30,7 +29,6 @@ export class SessionTitle {
 	async start() {
 		this.close();
 		this.ui.changed?.(undefined);
-		if (subagentChildMode()) return;
 		const config = await loadAutoTitleConfig();
 		if (config.enabled && this.session.name() === undefined && !this.session.hasUserHistory()) this.eligible = config;
 		this.ui.bind?.(() => {

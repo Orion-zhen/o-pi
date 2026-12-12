@@ -10,11 +10,11 @@ import type { SessionManager } from "../../../src/harness/session/history/manage
 export async function openFixtureSession(manager: SessionManager, signal = new AbortController().signal, selectTrust = async () => "仅本次不信任") {
 	const ui = new GuiDialogs(() => {}, () => 0, { get: () => "", set() {} }).context();
 	const runtime = await openWorkspaceSession(manager, { trust: new Map(), selectTrust, remote: undefined, signal,
-		event: { type: "session_start", reason: "startup" }, cachedScope: undefined, title: {},
-		mcp: { ui, changed() {}, openConfig() {}, openUrl() {} },
-		presentation: { ui, approval: async () => ({ kind: "denied" }), store: new SessionApprovalStore(),
-			observeSubagent: () => { throw new Error("未预期的子代理调用"); } },
-		sessionPresentation: { usageService: new UsageService(), resourceWarnings() {}, attention() {}, usage() {} }, onModels(_config, error) { if (error) throw new Error(error); },
+		event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
+		mcp: { changed() {}, openConfig() {}, openUrl() {} },
+		host: { kind: "gui", ui, title: {}, approval: async () => ({ kind: "denied" }), store: new SessionApprovalStore(),
+			observeSubagent: () => { throw new Error("未预期的子代理调用"); },
+			usageService: new UsageService(), resourceWarnings() {}, attention() {}, usage() {} }, onModels(_config, error) { if (error) throw new Error(error); },
 	});
 	await runtime.session.start();
 	return runtime;
@@ -27,8 +27,7 @@ export function bindProbeTools() {
 	const bind = workspaceTools.bindWorkspaceExecution;
 	vi.spyOn(workspaceTools, "bindWorkspaceExecution").mockImplementation((...args) => {
 		const tools = bind(...args);
-		for (const definition of probes) tools.catalog.set(definition.name, { definition, executor: definition,
-			sourceInfo: { path: "fixture", source: "inline", scope: "temporary", origin: "top-level" } });
+		for (const definition of probes) tools.catalog.set(definition.name, { definition, executor: definition });
 		return tools;
 	});
 }

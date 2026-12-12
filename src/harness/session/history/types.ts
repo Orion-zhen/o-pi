@@ -117,26 +117,14 @@ export type SessionEntry =
 
 export type FileEntry = SessionHeader | SessionEntry;
 
-export interface SessionTreeNode {
-	entry: SessionEntry;
-	children: SessionTreeNode[];
-	label?: string;
-	labelTimestamp?: string;
-}
-
 export interface ProjectedSessionEntry {
 	sourceEntry: SessionEntry;
 	messages: AgentMessage[];
 }
 
 export interface SessionProjection {
+	branch: SessionEntry[];
 	entries: ProjectedSessionEntry[];
-	messages: AgentMessage[];
-	thinkingLevel: string;
-	model: { provider: string; modelId: string } | null;
-}
-
-export interface SessionContext {
 	messages: AgentMessage[];
 	thinkingLevel: string;
 	model: { provider: string; modelId: string } | null;

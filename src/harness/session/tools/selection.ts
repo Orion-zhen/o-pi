@@ -11,8 +11,7 @@ export class SessionSelection {
 	private defaults: ToolDefaults | undefined;
 	private definition = (name: string) => this.session.loadout.getToolDefinition(name);
 	constructor(private session: WorkspaceSession, private workspace: HarnessWorkspace, private ui: ToolDefaultsContext["ui"]) {
-		this.selection = new ToolSelectionController({ getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(),
-			setActiveTools: names => session.loadout.setActiveToolsByName(names) }, workspace.site.platform);
+		this.selection = new ToolSelectionController(session.loadout, workspace.site.platform);
 	}
 
 	async initialize(previous?: string[]) {
@@ -31,7 +30,7 @@ export class SessionSelection {
 		const active = loadout.getActiveToolNames();
 		const selected = previous ?? branchToolSelection(sessionManager.getBranch(), active, base, this.defaults.entries);
 		const direct = mcp.tools?.list(active).filter(t => t.enabled && t.exposure === "direct").map(t => t.name) ?? [];
-		this.selection.refresh([...selected, ...direct], sessionManager, this.defaults);
+		this.selection.refresh([...selected, ...direct], this.defaults);
 		loadout.rememberMissingMcp(selected);
 	}
 
@@ -50,7 +49,7 @@ export class SessionSelection {
 	snapshot() {
 		const { session } = this;
 		const active = session.loadout.getActiveToolNames();
-		const all = this.selection.listTools(session.loadout.getAllTools(), active);
+		const all = this.selection.listTools(active);
 		const editable = all.filter(isEditableTool);
 		const mcpTools = this.session.mcp.tools?.list(active) ?? [];
 		const mcpNames = new Set(mcpTools.map(tool => tool.name));

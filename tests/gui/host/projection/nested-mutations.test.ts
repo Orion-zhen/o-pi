@@ -19,7 +19,7 @@ function appendResult(manager: SessionManager, name = "edit") {
 	return manager.appendMessage({
 		role: "toolResult", toolCallId: "code", toolName: "codemode", content: [], isError: false, timestamp: 101,
 		nestedCalls: { complete: true, calls: [{ id: "code/1", name, status: "ok", arguments: { path: "a.ts" } }] },
-	});
+	}).id;
 }
 
 it.each(["edit", "write"])("%s 的真实 diff 落盘恢复，不进入模型上下文", (name) => {
@@ -35,12 +35,12 @@ it.each(["edit", "write"])("%s 的真实 diff 落盘恢复，不进入模型上�
 	const history = new GuiHistory(new GuiPayloads()).project(restored);
 	const result = history.entries.flatMap((entry) => entry.messages).find((message) => message.role === "toolResult");
 	expect(result).toMatchObject({ nestedCalls: { calls: [{ output: { preview: { details: { diff } } } }] } });
-	expect(JSON.stringify(restored.buildSessionContext().messages)).not.toContain(diff);
+	expect(JSON.stringify(restored.buildSessionProjection().messages)).not.toContain(diff);
 });
 
 it("切换分支不会把另一分支的同名调用 diff 带入结果", () => {
 	const manager = SessionManager.inMemory();
-	const root = manager.appendMessage(parent);
+	const root = manager.appendMessage(parent).id;
 	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, nestedMutation("code/1", "edit", { content: [], details: { diff } }));
 	const first = appendResult(manager);
 	manager.branch(root);

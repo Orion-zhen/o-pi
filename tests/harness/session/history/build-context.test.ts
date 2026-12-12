@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildSessionContext, buildContextEntries } from "../../../../src/harness/session/history/projection.ts";
+import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
+import { buildSessionProjection, buildContextEntries } from "../../../../src/harness/session/history/projection.ts";
 import {
 	type BranchSummaryEntry,
 	type CompactionEntry,
@@ -65,10 +66,10 @@ function modelChange(id: string, parentId: string | null, provider: string, mode
 	return { type: "model_change", id, parentId, timestamp: "2025-01-01T00:00:00Z", provider, modelId };
 }
 
-describe("buildSessionContext", () => {
+describe("buildSessionProjection", () => {
 	describe("trivial cases", () => {
 		it("empty entries returns empty context", () => {
-			const ctx = buildSessionContext([]);
+			const ctx = buildSessionProjection([]);
 			expect(ctx.messages).toEqual([]);
 			expect(ctx.thinkingLevel).toBe("off");
 			expect(ctx.model).toBeNull();
@@ -76,7 +77,7 @@ describe("buildSessionContext", () => {
 
 		it("single user message", () => {
 			const entries: SessionEntry[] = [msg("1", null, "user", "hello")];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 			expect(ctx.messages).toHaveLength(1);
 			expect(ctx.messages[0]?.role).toBe("user");
 		});
@@ -88,7 +89,7 @@ describe("buildSessionContext", () => {
 				msg("3", "2", "user", "how are you"),
 				msg("4", "3", "assistant", "great"),
 			];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 			expect(ctx.messages).toHaveLength(4);
 			expect(ctx.messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
 		});
@@ -99,14 +100,14 @@ describe("buildSessionContext", () => {
 				thinkingLevel("2", "1", "high"),
 				msg("3", "2", "assistant", "thinking hard"),
 			];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 			expect(ctx.thinkingLevel).toBe("high");
 			expect(ctx.messages).toHaveLength(2);
 		});
 
 		it("tracks model from assistant message", () => {
 			const entries: SessionEntry[] = [msg("1", null, "user", "hello"), msg("2", "1", "assistant", "hi")];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 			expect(ctx.model).toEqual({ provider: "anthropic", modelId: "claude-test" });
 		});
 
@@ -116,7 +117,7 @@ describe("buildSessionContext", () => {
 				modelChange("2", "1", "openai", "gpt-4"),
 				msg("3", "2", "assistant", "hi"),
 			];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 
 			expect(ctx.model).toEqual({ provider: "anthropic", modelId: "claude-test" });
 		});
@@ -133,7 +134,7 @@ describe("buildSessionContext", () => {
 				msg("6", "5", "user", "third"),
 				msg("7", "6", "assistant", "response3"),
 			];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 
 			expect(ctx.messages).toHaveLength(5);
 			expect(ctx.messages[0]).toMatchObject({ summary: expect.stringContaining("Summary of first two turns") });
@@ -150,7 +151,7 @@ describe("buildSessionContext", () => {
 				compaction("3", "2", "Empty summary", "1"),
 				msg("4", "3", "user", "second"),
 			];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 
 			expect(ctx.messages).toHaveLength(4);
 			expect(ctx.messages[0]).toMatchObject({ summary: expect.stringContaining("Empty summary") });
@@ -166,7 +167,7 @@ describe("buildSessionContext", () => {
 				compaction("6", "5", "Second summary", "4"),
 				msg("7", "6", "user", "e"),
 			];
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 
 			expect(ctx.messages).toHaveLength(4);
 			expect(ctx.messages[0]).toMatchObject({ summary: expect.stringContaining("Second summary") });
@@ -185,7 +186,7 @@ describe("buildSessionContext", () => {
 			];
 
 			expect(buildContextEntries(entries).map((entry) => entry.id)).toEqual(["6", "4", "5", "7", "8"]);
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 			expect(ctx.messages.map((message) => message.role)).toEqual(["compactionSummary", "user", "assistant"]);
 		});
 
@@ -198,7 +199,7 @@ describe("buildSessionContext", () => {
 				compaction("5", "4", "Summary", "4"),
 			];
 
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 			expect(ctx.thinkingLevel).toBe("high");
 			expect(ctx.messages.map((message) => message.role)).toEqual(["compactionSummary", "user"]);
 		});
@@ -213,7 +214,7 @@ describe("buildSessionContext", () => {
 			entries.push(msg("last", parentId, "user", "last"));
 
 			expect(buildContextEntries(entries)).toHaveLength(200_003);
-			const ctx = buildSessionContext(entries);
+			const ctx = buildSessionProjection(entries);
 			expect(ctx.messages.map((message) => message.role)).toEqual(["compactionSummary", "user", "user"]);
 		});
 	});
@@ -228,11 +229,14 @@ describe("buildSessionContext", () => {
 				msg("4", "2", "user", "branch B"),
 			];
 
-			const ctxA = buildSessionContext(entries, "3");
+			const manager = SessionManager.inMemory("/workspace", entries);
+			manager.branch("3");
+			const ctxA = manager.buildSessionProjection();
 			expect(ctxA.messages).toHaveLength(3);
 			expect(ctxA.messages[2]).toMatchObject({ content: "branch A" });
 
-			const ctxB = buildSessionContext(entries, "4");
+			manager.branch("4");
+			const ctxB = manager.buildSessionProjection();
 			expect(ctxB.messages).toHaveLength(3);
 			expect(ctxB.messages[2]).toMatchObject({ content: "branch B" });
 		});
@@ -245,7 +249,9 @@ describe("buildSessionContext", () => {
 				branchSummary("4", "2", "Summary of abandoned work", "3"),
 				msg("5", "4", "user", "new direction"),
 			];
-			const ctx = buildSessionContext(entries, "5");
+			const manager = SessionManager.inMemory("/workspace", entries);
+			manager.branch("5");
+			const ctx = manager.buildSessionProjection();
 
 			expect(ctx.messages).toHaveLength(4);
 			expect(ctx.messages[2]).toMatchObject({ summary: expect.stringContaining("Summary of abandoned work") });
@@ -270,7 +276,9 @@ describe("buildSessionContext", () => {
 				msg("11", "10", "user", "better approach"),
 			];
 
-			const ctxMain = buildSessionContext(entries, "7");
+			const manager = SessionManager.inMemory("/workspace", entries);
+			manager.branch("7");
+			const ctxMain = manager.buildSessionProjection();
 			expect(ctxMain.messages).toHaveLength(5);
 			expect(ctxMain.messages[0]).toMatchObject({ summary: expect.stringContaining("Compacted history") });
 			expect(ctxMain.messages[1]).toMatchObject({ content: "q2" });
@@ -278,7 +286,8 @@ describe("buildSessionContext", () => {
 			expect(ctxMain.messages[3]).toMatchObject({ content: "q3" });
 			expect(ctxMain.messages[4]).toMatchObject({ content: [{ text: "r3" }] });
 
-			const ctxBranch = buildSessionContext(entries, "11");
+			manager.branch("11");
+			const ctxBranch = manager.buildSessionProjection();
 			expect(ctxBranch.messages).toHaveLength(5);
 			expect(ctxBranch.messages[0]).toMatchObject({ content: "start" });
 			expect(ctxBranch.messages[1]).toMatchObject({ content: [{ text: "r1" }] });
@@ -289,10 +298,10 @@ describe("buildSessionContext", () => {
 	});
 
 	describe("edge cases", () => {
-		it("uses last entry when leafId not found", () => {
-			const entries: SessionEntry[] = [msg("1", null, "user", "hello"), msg("2", "1", "assistant", "hi")];
-			const ctx = buildSessionContext(entries, "nonexistent");
-			expect(ctx.messages).toHaveLength(2);
+		it("拒绝不存在的叶节点并保留原分支", () => {
+			const manager = SessionManager.inMemory("/workspace", [msg("1", null, "user", "hello"), msg("2", "1", "assistant", "hi")]);
+			expect(() => manager.branch("nonexistent")).toThrow("Entry nonexistent not found");
+			expect(manager.buildSessionProjection().messages).toHaveLength(2);
 		});
 
 		it("handles orphaned entries gracefully", () => {
@@ -300,7 +309,9 @@ describe("buildSessionContext", () => {
 				msg("1", null, "user", "hello"),
 				msg("2", "missing", "assistant", "orphan"),
 			];
-			const ctx = buildSessionContext(entries, "2");
+			const manager = SessionManager.inMemory("/workspace", entries);
+			manager.branch("2");
+			const ctx = manager.buildSessionProjection();
 
 			expect(ctx.messages).toHaveLength(1);
 		});

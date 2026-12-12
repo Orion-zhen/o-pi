@@ -1,7 +1,6 @@
 import type { ToolSelection } from "../discovery/directory.ts";
-import type { SessionManager } from "../../session/history/manager.ts";
 import { workspaceShells } from "../shell/runtime/platform.ts";
-import { canDeclareTool, needsToolSearch } from "../discovery/search.ts";
+import { canDeclareTool } from "../discovery/search.ts";
 import { toolEntries } from "./settings.ts";
 import { resolveToolDefaults } from "./selection.ts";
 import { userDefaultBase, type ToolDefaults, type ToolDefinitionLookup } from "./source.ts";
@@ -15,19 +14,14 @@ function allowedSelection(names: readonly string[], editable: readonly ToolSelec
 
 export class ToolSelectionController {
 	private defaults: ToolDefaults | undefined;
-	private session: Pick<SessionManager, "getSessionId"> | undefined;
 
-	constructor(private readonly pi: ToolSelection, private readonly platform: NodeJS.Platform) {}
-
-	get canPersistDefaults(): boolean {
-		return this.defaults?.save !== undefined;
-	}
+	constructor(private readonly tools: ToolSelection & { isHidden(name: string): boolean }, private readonly platform: NodeJS.Platform) {}
 
 	/** 开关控制声明集合，不表示权限。脚本专用和延迟工具仍可嵌套调用。 */
-	listTools(tools = this.pi.getAllTools(), activeTools = this.pi.getActiveTools()): ToolSelectionItem[] {
+	listTools(activeTools: readonly string[]): ToolSelectionItem[] {
 		const active = new Set(activeTools);
-		const searchAvailable = active.has("tool_search") && needsToolSearch(tools, active, this.session);
-		return tools.filter(tool => tool.exposure !== "hidden").map((tool): ToolSelectionItem => {
+		const searchAvailable = active.has("tool_search") && !this.tools.isHidden("tool_search");
+		return this.tools.getAllTools().filter(tool => tool.exposure !== "hidden").map((tool): ToolSelectionItem => {
 			const { name, description, exposure } = tool;
 			const available = name === "tool_search" ? searchAvailable
 				: name === "powershell" ? workspaceShells(this.platform).includes("powershell") : canDeclareTool(tool);
@@ -36,13 +30,12 @@ export class ToolSelectionController {
 		});
 	}
 
-	refresh(initialTools: readonly string[], session: Pick<SessionManager, "getSessionId">, defaults: ToolDefaults): void {
+	refresh(initialTools: readonly string[], defaults: ToolDefaults): void {
 		this.defaults = defaults;
-		this.session = session;
-		const current = this.pi.getActiveTools();
+		const current = this.tools.getActiveToolNames();
 		const editable = this.editableTools(current);
 		// 即使名称相同，切换分支也可能改变待发现服务和隐藏声明。
-		this.pi.setActiveTools([...allowedSelection(initialTools, editable)]);
+		this.tools.setActiveToolsByName([...allowedSelection(initialTools, editable)]);
 	}
 
 	set(name: string, enabled: boolean): void {
@@ -50,7 +43,7 @@ export class ToolSelectionController {
 	}
 
 	setMatching(matches: (tool: ToolSelectionItem) => boolean, enabled: (tool: ToolSelectionItem) => boolean): void {
-		const current = this.pi.getActiveTools();
+		const current = this.tools.getActiveToolNames();
 		const editable = this.editableTools(current);
 		const targets = editable.filter(matches);
 		if (!targets.length) return;
@@ -75,15 +68,15 @@ export class ToolSelectionController {
 
 	async persistDefaults(): Promise<string> {
 		if (!this.defaults?.save) throw new Error("Tool defaults are unavailable.");
-		const selected = this.editableTools(this.pi.getActiveTools()).filter(tool => tool.enabled);
+		const selected = this.editableTools(this.tools.getActiveToolNames()).filter(tool => tool.enabled);
 		return this.defaults.save(selected.map(tool => tool.name));
 	}
 
 	private editableTools(active: string[]): ToolSelectionItem[] {
-		return this.listTools(this.pi.getAllTools(), active).filter(isEditableTool);
+		return this.listTools(active).filter(isEditableTool);
 	}
 
 	private commit(current: readonly string[], next: Set<string>): void {
-		if (next.size !== current.length || current.some(name => !next.has(name))) this.pi.setActiveTools([...next]);
+		if (next.size !== current.length || current.some(name => !next.has(name))) this.tools.setActiveToolsByName([...next]);
 	}
 }

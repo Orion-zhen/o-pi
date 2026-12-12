@@ -1,5 +1,5 @@
 import type { SessionEntry } from "../../../session/history/types.ts";
-import type { ToolNamespace } from "../../discovery/directory.ts";
+import type { DiscoveryNamespace } from "@earendil-works/pi-codemode/discovery";
 
 export const MCP_TOOL_CHOICES = "gui-mcp-tools";
 export const MCP_SERVER_CHOICES = "gui-mcp-servers";
@@ -19,7 +19,7 @@ export function readMcpChoices(branch: readonly SessionEntry[]) {
 	return { tools, servers };
 }
 
-export function mcpToolOwner(tool: { label: string; namespace?: ToolNamespace }) {
+export function mcpToolOwner(tool: { label: string; namespace?: DiscoveryNamespace }) {
 	if (!tool.namespace?.name.startsWith("mcp__")) return;
 	// 模型工具名可能经过清洗和截短，label 保留原始名称。
 	const separator = tool.label.indexOf("/");

@@ -1,6 +1,6 @@
 import type { TextContent } from "../../../workspace/filesystem/contracts/content.ts";
 import type { FileRef } from "../../../workspace/filesystem/contracts/path.ts";
-import { sliceText, type TextSlice } from "./slice.ts";
+import { describeText, sliceText, type TextSlice } from "./slice.ts";
 import { fail, isFailed, type ToolOutcome } from "../shared/result.ts";
 import type { ReadCommandContext } from "./command.ts";
 import { formatReadSegment, formatReadStructureContext } from "./presenter.ts";
@@ -15,7 +15,8 @@ export async function readTextRanges(
 	requested: readonly ReadRange[] | undefined,
 	context: ReadCommandContext,
 ): Promise<ToolOutcome<ReadSuccess>> {
-	const ranges = resolveReadRanges(requested, content.totalLines, "lines", file.displayPath);
+	const { totalLines, newline } = describeText(content.text);
+	const ranges = resolveReadRanges(requested, totalLines, "lines", file.displayPath);
 	if (isFailed(ranges)) return ranges;
 	const segments: ReadTextSegment[] = [];
 	let remainingBytes = context.limits.read_bytes;
@@ -77,11 +78,11 @@ export async function readTextRanges(
 	return {
 		path: file.displayPath,
 		segments,
-		total_lines: content.totalLines,
+		total_lines: totalLines,
 		size_bytes: content.sizeBytes,
 		version: content.hash,
 		encoding: "utf-8",
-		newline: content.newline,
+		newline,
 		bom: content.hasBom,
 		truncated: continuation !== undefined,
 		...(continuation === undefined ? {} : { continuation }),

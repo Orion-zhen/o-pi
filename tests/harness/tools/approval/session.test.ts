@@ -7,14 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import type { GateContext } from "../../../../src/harness/session/tools/context.ts";
 import type { ToolCallEvent } from "../../../../src/harness/session/events.ts";
-import { createSessionEvents } from "../../../../src/harness/session/events.ts";
 type ToolCallEventResult = { block: boolean; reason: string };
 import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
 import { bindShellTools } from "../../../../src/harness/tools/shell/register.ts";
 import { loadedSkill } from "../shell/fixture.ts";
 import { createApprovalGate, type ApprovalPresenter } from "../../../../src/harness/tools/approval/session.ts";
 import { localApprovalPaths } from "../../../helpers/approval-paths.ts";
-import { APPROVAL_STATUS_CHANNEL } from "../../../../src/harness/tools/approval/events.ts";
+import type { ApprovalStatusEvent } from "../../../../src/harness/tools/approval/events.ts";
 import { approvalText, approvalTarget, targetApprovalDetails } from "../../../../src/harness/tools/approval/presentation.ts";
 import { answerForChoice } from "../../../../src/harness/tools/approval/runtime/interaction.ts";
 import { SessionApprovalStore } from "../../../../src/harness/tools/approval/rules/store.ts";
@@ -174,7 +173,7 @@ describe("approval gate", () => {
 	});
 
 	it.each(["approved", "denied", "error"] as const)("审批状态事件成对发送: %s", async (outcome) => {
-		const emitted: Array<{ channel: string; data: unknown }> = [];
+		const emitted: ApprovalStatusEvent[] = [];
 		const ui = fakeUi([outcome === "approved" ? "Allow once" : "Deny"], undefined, () => {
 			if (outcome === "error") throw new Error("UI unavailable");
 		});
@@ -184,8 +183,8 @@ describe("approval gate", () => {
 		if (outcome === "error") await expect(pending).rejects.toThrow();
 		else await pending;
 		expect(emitted).toEqual([
-			{ channel: APPROVAL_STATUS_CHANNEL, data: { type: "requested", toolCallId: event.toolCallId, toolName: event.toolName } },
-			{ channel: APPROVAL_STATUS_CHANNEL, data: { type: "resolved", toolCallId: event.toolCallId, outcome: outcome === "approved" ? "approved" : "denied" } },
+			{ type: "requested", toolCallId: event.toolCallId, toolName: event.toolName },
+			{ type: "resolved", toolCallId: event.toolCallId, outcome: outcome === "approved" ? "approved" : "denied" },
 		]);
 		expect(readPrivateNetworkGrant(event.input) !== undefined).toBe(outcome === "approved");
 	});
@@ -483,19 +482,16 @@ function gateContext(ctx: TestContext): GateContext {
 		...ctx, sessionManager: { getBranch: () => ctx.sessionManager.getBranch(), getSessionId: () => ctx.sessionManager.getSessionId(), getSessionFile: () => ctx.sessionManager.getSessionFile(), buildSessionProjection: () => SessionManager.inMemory().buildSessionProjection() } };
 }
 
-function setupGate(emitted: Array<{ channel: string; data: unknown }> = [], approval?: ApprovalPresenter, store = new SessionApprovalStore()) {
+function setupGate(emitted: ApprovalStatusEvent[] = [], approval?: ApprovalPresenter, store = new SessionApprovalStore()) {
 	const tools = localSession().openTools(dir);
 	const { registered, add } = captureTools();
 	bindShellTools(add, tools.shell);
-	const events = createSessionEvents();
-	events.on(APPROVAL_STATUS_CHANNEL, data => emitted.push({ channel: APPROVAL_STATUS_CHANNEL, data }));
-	const gate = createApprovalGate({ events, appendEntry() {}, appendUsage() {} }, tools, {
-		store, approval,
-	});
+	const gate = createApprovalGate({ onApproval: event => emitted.push(event), appendEntry() {}, appendUsage() {} },
+		tools, { kind: "gui", store, approval });
 	return { gate, registered };
 }
 
-function captureGate(emitted?: Array<{ channel: string; data: unknown }>) {
+function captureGate(emitted?: ApprovalStatusEvent[]) {
 	const store = new SessionApprovalStore();
 	return (event: ToolCallEvent, ctx: TestContext) => setupGate(emitted, ctx.ui.approval, store).gate.beforeCall(event, gateContext(ctx));
 }

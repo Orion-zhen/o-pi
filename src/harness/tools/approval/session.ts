@@ -32,14 +32,15 @@ type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onA
 
 export type { ApprovalPresentationArgs, ApprovalPresenter } from "./review/dialog.ts";
 
-type GatePresentation = { approval: ApprovalPresenter | undefined; store: SessionApprovalStore | undefined }
-	| { parentApproval: ParentApproval | undefined };
+type GatePresentation = { kind: "gui"; approval: ApprovalPresenter | undefined; store: SessionApprovalStore }
+	| { kind: "subagent"; parentApproval: ParentApproval | undefined };
 
 export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 	{ shell: calls, site: workspace, files }: ApprovalWorkspace, presentation: GatePresentation) {
-	const parentApproval = "parentApproval" in presentation ? presentation.parentApproval : undefined;
-	const present = "approval" in presentation ? presentation.approval : undefined;
-	const store = ("store" in presentation && presentation.store) || new SessionApprovalStore();
+	const child = presentation.kind === "subagent";
+	const parentApproval = child ? presentation.parentApproval : undefined;
+	const present = child ? undefined : presentation.approval;
+	const store = child ? new SessionApprovalStore() : presentation.store;
 	const paths = workspaceApprovalPaths(workspace);
 
 	async function inspectShellCall(shell: ShellName, input: ShellParams, ctx: GateContext, sudoToolCallId?: string) {

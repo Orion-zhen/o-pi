@@ -66,11 +66,11 @@ const FIELD_PROFILE_CACHE = new WeakMap<CodeRegion, RegionFieldProfile>();
 
 /** 先按结构 tier 和 BM25F 相关性排序，来源分数只表达来源内局部 rank。 */
 export function rankCodeRegions(plan: QueryPlan, regions: readonly CodeRegion[]): RankedRegion[] {
-	const fieldScores = scoreFields(plan, regions);
-	const structuredTerms = structuredQueryTerms(plan);
+	const fieldScores = scoreFields(plan.queryTerms, regions);
+	const target = plan.structured ? normalizeSymbol(plan.query) : undefined;
 	const ranked: RankedRegion[] = [];
 	for (const region of regions) {
-		const signals = effectiveSignals(plan, region, structuredTerms);
+		const signals = effectiveSignals(target, region, plan.queryTerms);
 		const queryTier = bestTier(signals);
 		ranked.push({
 			...region,
@@ -158,29 +158,30 @@ function sourceContribution(evidence: RegionEvidence): number {
 }
 
 function effectiveSignals(
-	plan: QueryPlan,
+	target: string | undefined,
 	region: CodeRegion,
-	structuredTerms: readonly string[],
+	queryTerms: readonly string[],
 ): readonly [RankingSignal, ...RankingSignal[]] {
+	if (target === undefined) return region.signals;
 	const derived: RankingSignal[] = [];
-	const symbolMatch = classifySymbolMatch(plan, region.symbol, region.qualifiedSymbol);
-	if (region.symbolRole === "definition" && symbolMatch !== undefined) derived.push(symbolMatch);
-	if (structuredTerms.length > 0) {
+	if (region.symbolRole === "definition") {
+		const symbolMatch = classifySymbolMatch(target, region.symbol, region.qualifiedSymbol);
+		if (symbolMatch) derived.push(symbolMatch);
+	}
+	if (queryTerms.length > 0) {
 		const profile = fieldProfile(region);
-		if (fieldsContainAll(profile, ["symbol", "qualified"], structuredTerms)) derived.push("structured_symbol_match");
-		if (fieldsContainAll(profile, ["path"], structuredTerms)) derived.push("structured_path_match");
+		if (fieldsContainAll(profile, ["symbol", "qualified"], queryTerms)) derived.push("structured_symbol_match");
+		if (fieldsContainAll(profile, ["path"], queryTerms)) derived.push("structured_path_match");
 	}
 	return [...region.signals, ...derived];
 }
 
 /** 只对无正则操作符的名称或路径查询推导 symbol match。 */
-export function classifySymbolMatch(
-	plan: QueryPlan,
+function classifySymbolMatch(
+	target: string,
 	symbol: string | undefined,
 	qualifiedSymbol: string | undefined,
 ): SymbolMatchSignal | undefined {
-	const target = normalizeSymbol(plan.structuredQuery ?? "");
-	if (target.length === 0) return undefined;
 	const full = normalizeSymbol(qualifiedSymbol ?? symbol ?? "");
 	const leaf = normalizeSymbol(symbol === undefined ? lastSymbolSegment(full) : lastSymbolSegment(symbol));
 	if (full.length === 0 || leaf.length === 0) return undefined;
@@ -194,8 +195,7 @@ export function classifySymbolMatch(
 	return undefined;
 }
 
-function scoreFields(plan: QueryPlan, regions: readonly CodeRegion[]): ReadonlyMap<CodeRegion, number> {
-	const queryTerms = [...tokenizeText(plan.targetTerms.join(" ")).keys()];
+function scoreFields(queryTerms: readonly string[], regions: readonly CodeRegion[]): ReadonlyMap<CodeRegion, number> {
 	if (queryTerms.length === 0 || regions.length === 0) return new Map();
 	const profiles = regions.map((region) => ({ region, profile: fieldProfile(region) }));
 	const averageLength = Object.fromEntries(FIELD_NAMES.map((field) => [
@@ -261,10 +261,6 @@ function createFieldProfile(value: string): FieldProfile {
 		terms,
 		length: [...terms.values()].reduce((sum, count) => sum + count, 0),
 	};
-}
-
-function structuredQueryTerms(plan: QueryPlan): string[] {
-	return plan.structuredQuery === undefined ? [] : [...tokenizeText(plan.structuredQuery).keys()];
 }
 
 function fieldsContainAll(

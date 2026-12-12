@@ -89,7 +89,7 @@ export class GuiExecution {
 	}
 	get canRelease(): boolean {
 		return !this.changing && this.idle && this.tasks.size === 0 && this.dialogs.list().length === 0
-			&& this.runtime.session.input.getSteeringMessages().length === 0 && this.runtime.session.input.getFollowUpMessages().length === 0;
+			&& !this.runtime.session.agent.hasQueuedMessages();
 	}
 	get running(): boolean { return !this.idle; }
 
@@ -272,8 +272,7 @@ export class GuiExecution {
 			case "cancelLogin": this.loginController?.abort(); this.runtime.session.mcp.current?.cancelLogin(); return;
 			case "abort":
 				if (this.runtime.session.recovery.isCompacting) {
-					this.runtime.session.recovery.abortCompaction();
-					this.runtime.session.recovery.abortBranchSummary();
+					this.runtime.session.recovery.abortSummary();
 					return;
 				}
 				const { steering, followUp } = this.runtime.session.input.clearQueue();
@@ -402,8 +401,8 @@ export class GuiExecution {
 		const session = runtime.session;
 		switch (action.action) {
 			case "navigate": {
-				const result = await session.recovery.navigateTree(action.entryId, action);
-				if (result.editorText) this.dialogs.context().setEditorText(result.editorText);
+				const editorText = await session.recovery.navigateTree(action.entryId, action);
+				if (editorText) this.dialogs.context().setEditorText(editorText);
 				return;
 			}
 			case "label": session.sessionManager.appendLabelChange(action.entryId, action.label); return;
@@ -423,7 +422,7 @@ export class GuiExecution {
 			case "persistModels": await this.modelScope.persist(runtime); return;
 			case "persistDefaultModel": await persistDefaultModel(runtime); return;
 			case "settings":
-				session.recovery.setAutoCompactionEnabled(action.compaction); session.recovery.setAutoRetryEnabled(action.retry);
+				session.settingsManager.setCompactionEnabled(action.compaction); session.settingsManager.setRetryEnabled(action.retry);
 				session.setSteeringMode(action.steering); session.setFollowUpMode(action.followUp);
 				runtime.services.settingsManager.setImageAutoResize(action.autoResize); runtime.services.settingsManager.setBlockImages(action.blockImages);
 				session.setCacheWarmingMode(action.cacheWarming);

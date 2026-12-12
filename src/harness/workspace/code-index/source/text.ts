@@ -19,12 +19,6 @@ export function tokenizeText(value: string): Map<string, number> {
 	return result;
 }
 
-export function splitTokens(value: string): string[] {
-	const tokens = new Set<string>();
-	visitTokenOccurrences(value, (token) => { tokens.add(token); });
-	return [...tokens];
-}
-
 /** 按查询顺序匹配已归一化、去重的词。 */
 export function createTextTokenMatcher(queryTokens: readonly string[]): (value: string) => readonly string[] {
 	if (queryTokens.length === 0) return () => EMPTY_TEXT_TOKENS;

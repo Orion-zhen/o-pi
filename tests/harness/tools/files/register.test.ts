@@ -92,20 +92,30 @@ it("同一批次多次写入同一文件时共享最终内容的诊断", async (
 	} finally { await files.close({}, ctx); }
 });
 
-it("重载后可以继续编辑此前读过的文件", async () => {
+it("连续重载只保存有变化的文件观测，恢复后仍能继续编辑", async () => {
 	const cwd = transport.workspace;
 	const sessionManager = SessionManager.inMemory(cwd);
 	const ctx = { cwd, sessionManager };
-	const first = localFileTools(sessionManager.appendCustomEntry.bind(sessionManager));
+	const bind = () => localFileTools(sessionManager.appendCustomEntry.bind(sessionManager));
+	const first = bind();
 	await writeFile(join(cwd, "note.txt"), "before");
 	try {
 		expect(textResult(await executeTool(first.registered, "read", { path: "note.txt" }, ctx))).toContain("before");
 	} finally { await first.files.close({ reason: "reload" }, ctx); }
-	const reloaded = localFileTools();
+	const saved = sessionManager.getLeafId();
+	const unchanged = bind();
+	try {
+		await unchanged.files.start({ reason: "reload" }, ctx);
+		await executeTool(unchanged.registered, "read", { path: "note.txt" }, ctx);
+	} finally { await unchanged.files.close({ reason: "reload" }, ctx); }
+	expect(sessionManager.getLeafId()).toBe(saved);
+
+	const reloaded = bind();
 	try {
 		await reloaded.files.start({ reason: "reload" }, ctx);
 		const edit = await executeTool(reloaded.registered, "edit", { path: "note.txt", edits: [{ old: "before", new: "after" }] }, ctx);
 		expect(edit.details).toMatchObject({ status: "applied" });
 		expect(await readFile(join(cwd, "note.txt"), "utf8")).toBe("after");
-	} finally { await reloaded.files.close({}, ctx); }
+	} finally { await reloaded.files.close({ reason: "reload" }, ctx); }
+	expect(sessionManager.getLeafId()).not.toBe(saved);
 });

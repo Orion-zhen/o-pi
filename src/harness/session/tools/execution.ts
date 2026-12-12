@@ -1,39 +1,19 @@
 import { bindSubagent } from "../../tools/subagent/register.ts";
-import type { ObserveSubagent } from "../../tools/subagent/types.ts";
+import type { SessionConfig } from "../options.ts";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { SessionStartEvent, EventBus, ToolCallEvent, ToolResultEvent } from "../events.ts";
-import type { SessionApprovalStore } from "../../tools/approval/rules/store.ts";
-import { createApprovalGate, type ApprovalPresenter } from "../../tools/approval/session.ts";
+import type { SessionStartEvent, ToolCallEvent, ToolResultEvent } from "../events.ts";
+import { createApprovalGate } from "../../tools/approval/session.ts";
 import { createFileTools } from "../../tools/files/register.ts";
 import type { AddWorkspaceTool } from "../../tools/register.ts";
-import type { HarnessWorkspace } from "../workspace.ts";
 import { bindShellTools } from "../../tools/shell/register.ts";
 import { bindSkillTool } from "../../tools/skill.ts";
 import { createWebTools } from "../../tools/web/register.ts";
 import { lspCommand } from "../../workspace/lsp/commands.ts";
 import { skillStatusCommand } from "../../context/skills/commands.ts";
-import type { TelemetryService } from "../../observability/telemetry/service.ts";
 import type { NestedToolExecutionEvent } from "../../tools/nested-calls.ts";
 import type { BoundTool } from "./catalog.ts";
-import type { GateContext, SessionUI } from "./context.ts";
+import type { GateContext } from "./context.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
-
-export type WorkspaceToolPresentation = {
-	ui: SessionUI;
-	tools: string[];
-	parentApproval: import("../../tools/subagent/process/channel.ts").ParentApproval | undefined;
-} | {
-	ui: SessionUI;
-	observeSubagent: ObserveSubagent;
-	approval: ApprovalPresenter | undefined;
-	store: SessionApprovalStore;
-};
-export interface WorkspaceToolBindings {
-	workspace: HarnessWorkspace;
-	presentation: WorkspaceToolPresentation;
-	telemetry: TelemetryService;
-	events: EventBus;
-}
 
 interface WorkspaceCommand {
 	name: string;
@@ -42,38 +22,37 @@ interface WorkspaceCommand {
 	getArgumentCompletions?(prefix: string): { value: string; label: string; description: string }[];
 }
 
-export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, presentation, telemetry, events }: WorkspaceToolBindings) {
+export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, host, telemetry }: SessionConfig) {
 	const { cwd, sessionManager, modelRuntime, settingsManager } = session;
 	const target = workspace.openTools(cwd);
-	const child = "parentApproval" in presentation;
+	const child = host.kind === "subagent";
 	const modelRegistry = { getAll: () => [...modelRuntime.getModels()], streamSimple: modelRuntime.stream };
 	function context(signal = session.agent.signal): GateContext {
 		return { cwd, sessionManager, signal, model: session.model, thinkingLevel: session.thinkingLevel, modelRegistry,
-			ui: presentation.ui, hasUI: !child && !!presentation.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
+			ui: host.ui, hasUI: !child && !!host.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
 	}
 	const catalog = new Map<string, BoundTool>();
-	const sourceInfo = { path: "<inline:tools-runtime>", source: "inline", scope: "temporary", origin: "top-level" } as const;
 	const add: AddWorkspaceTool = definition => {
 		const executor: BoundTool["executor"] = { ...definition,
 			execute: (id, args, signal, update) => definition.execute(id, args, signal, update, context(signal)) };
-		catalog.set(definition.name, { definition, executor, sourceInfo });
+		catalog.set(definition.name, { definition, executor });
 	};
 	const appendEntry = (type: string, data: unknown) => session.appendEntry(type, data);
-	const port = { events, appendEntry, appendUsage: ({ kind, provider, model, usage, note }) => {
+	const port = { onApproval: event => session.bindings.approval(event), appendEntry, appendUsage: ({ kind, provider, model, usage, note }) => {
 		const entry = sessionManager.appendUsage(kind, provider, model, usage, note);
 		session.emit({ type: "entry_appended", entry });
 	} } satisfies Parameters<typeof createApprovalGate>[0];
-	const gate = createApprovalGate(port, target, presentation);
+	const gate = createApprovalGate(port, target, host);
 	bindShellTools(add, target.shell, telemetry);
 	const files = createFileTools(add, appendEntry, target.files, telemetry);
 	bindSkillTool(add, appendEntry, telemetry, () => session.skills);
 	const closeWeb = createWebTools(add, telemetry);
-	const subagent = child ? undefined : bindSubagent(add, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, telemetry, presentation.observeSubagent, presentation.approval);
+	const subagent = child ? undefined : bindSubagent(add, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, telemetry, host.observeSubagent, host.approval);
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
-		catalog, commands, context, assignedTools: child ? presentation.tools : undefined, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),
+		catalog, commands, context, assignedTools: child ? host.tools : undefined, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),
 		async start(event: SessionStartEvent) {
-			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => presentation.ui.notify(message, "warning") });
+			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => host.ui.notify(message, "warning") });
 			await files.start(event, context());
 		},
 		async beforeCall(event: ToolCallEvent, signal?: AbortSignal) {
@@ -90,7 +69,13 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, p
 		},
 		async observe(event: AgentEvent | NestedToolExecutionEvent, turnIndex = 0) {
 			switch (event.type) {
-				case "turn_start": telemetry.onTurnStart({ type: "turn_start", turnIndex, timestamp: Date.now() }, { thinking: session.thinkingLevel, ...(session.model && { model: { provider: session.model.provider, id: session.model.id } }) }); break;
+				case "turn_start": {
+					const model = session.model;
+					telemetry.onTurnStart({ type: "turn_start", turnIndex, timestamp: Date.now() }, {
+						thinking: session.thinkingLevel, ...(model && { model: { provider: model.provider, id: model.id } }),
+					});
+					break;
+				}
 				case "message_end": telemetry.onMessageEnd(event); await files.messageEnd(event); break;
 				case "tool_execution_start": telemetry.onToolExecutionStart(event); await files.toolStart(event); break;
 				case "tool_execution_end": await files.toolEnd(event); telemetry.onToolExecutionEnd(event); break;

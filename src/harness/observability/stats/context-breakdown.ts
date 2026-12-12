@@ -1,9 +1,6 @@
-import { buildSessionProjection } from "../../session/history/projection.ts";
 import { convertToLlm } from "../../context/convert.ts";
-import type { SessionEntry } from "../../session/history/types.ts";
 import type { ContextUsage } from "../../context/budget.ts";
 import type { ToolInfo } from "../../tools/discovery/directory.ts";
-import type { BuildSystemPromptOptions } from "../../context/system-prompt/options.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, ImageContent, Message, Model, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
@@ -14,10 +11,9 @@ import { SKILL_CONTEXT_MESSAGE } from "../../context/skills/types.ts";
 export interface ContextBreakdownInput {
 	usage: ContextUsage | undefined;
 	systemPrompt: string;
-	contextFiles: NonNullable<BuildSystemPromptOptions["contextFiles"]>;
 	activeTools: string[];
 	allTools: ToolInfo[];
-	branchEntries: SessionEntry[];
+	messages: AgentMessage[];
 	model: Model<Api> | undefined;
 }
 
@@ -34,7 +30,7 @@ export async function buildContextBreakdown(input: ContextBreakdownInput): Promi
 	const projectContextTokens = await estimateTokens(extractTaggedSection(input.systemPrompt, "project_context"), counter);
 	const subagentTokens = await estimateTokens(extractTaggedSection(input.systemPrompt, "subagents"), counter);
 	const systemTokens = clampKnown(systemPromptTokens - projectContextTokens - subagentTokens);
-	const projected = buildSessionProjection(input.branchEntries).messages;
+	const projected = input.messages;
 	const skillStats = await estimateSkillContext(projected, counter);
 	const messages = convertToLlm(projected.filter((message) => message.role !== "custom" || message.customType !== SKILL_CONTEXT_MESSAGE));
 	const messageStats = await estimateMessages(model ? transformMessages(messages, model) : messages, counter);
@@ -42,7 +38,7 @@ export async function buildContextBreakdown(input: ContextBreakdownInput): Promi
 	const items: ContextBreakdownItem[] = [
 		item("system", "system prompt", systemTokens, input.systemPrompt ? "runtime prompt" : undefined),
 		item("tool_definitions", "tool definitions", toolDefinitionTokens, activeToolInfos.length > 0 ? `${activeToolInfos.length} active tools` : undefined),
-		item("project_context", "project context", projectContextTokens, formatContextFilesNote(input.contextFiles)),
+		item("project_context", "project context", projectContextTokens, undefined),
 		item("subagents", "subagents", subagentTokens, subagentTokens > 0 ? "main-agent index" : undefined),
 		item("skills", "skills", skillStats.tokens, formatSkillContextNote(skillStats)),
 		item("conversation_history", "conversation history", messageStats.historyTokens, `${messageStats.historyMessages} messages`),
@@ -97,12 +93,6 @@ async function estimateToolDefinitions(activeTools: ToolInfo[], counter: TokenCo
 		parameters: tool.parameters,
 	}));
 	return estimateTokens(JSON.stringify(definitions), counter);
-}
-
-function formatContextFilesNote(files: ContextBreakdownInput["contextFiles"]): string | undefined {
-	if (files.length === 0) return undefined;
-	if (files.length === 1) return files[0]?.path;
-	return `${files.length} context files`;
 }
 
 interface SkillEstimate {

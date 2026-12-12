@@ -42,7 +42,7 @@ export function bindFileLsp(invocation: FileToolsInvocation, lsp: LspFileOperati
 			if (!isWorkspaceLogicalPath(diagnostic.path)) continue;
 			const file = await invocation.filesystem.paths.resolveExisting(diagnostic.path, { expected: "file", followFinalSymlink: false });
 			if (!file.ok || file.value.workspacePath === undefined) continue;
-			const visibility = await invocation.filesystem.visibility.evaluate(file.value, "search");
+			const visibility = await invocation.filesystem.visibility.evaluate(file.value);
 			if (visibility.ok && !visibility.value.ignored) related.push(diagnostic);
 		}
 		const { related: _related, ...summary } = result;

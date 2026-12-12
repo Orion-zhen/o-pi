@@ -43,16 +43,16 @@ it.each(["v1", "v2"])("旧格式 %s 从样本副本读取 GUI 与模型正文", 
 		: [{ role: "user", content: "V2_QUESTION" }, { role: "custom", content: "V2_NOTICE" }];
 	const history = new GuiHistory(new GuiPayloads()).project(manager);
 	expect(history.entries.flatMap(entry => entry.messages)).toMatchObject(expected);
-	expect(manager.buildSessionContext().messages).toMatchObject(expected);
+	expect(manager.buildSessionProjection().messages).toMatchObject(expected);
 	const parent = manager.getLeafId();
 	if (version === "v2") expect(parent).toBe("hook");
 	const prefix = await readFile(new URL(name, samples), "utf8");
 	expect(await readFile(copy, "utf8")).toBe(prefix);
 	const next = { role: "user" as const, content: "继续", timestamp: 3 };
-	const id = manager.appendMessage(next);
+	const id = manager.appendMessage(next).id;
 	const reopened = openHistoryManager(copy);
 	expect(reopened.getLeafEntry()).toMatchObject({ id, parentId: parent });
-	expect(reopened.buildSessionContext().messages).toMatchObject([...expected, next]);
+	expect(reopened.buildSessionProjection().messages).toMatchObject([...expected, next]);
 	expect((await readFile(copy, "utf8")).startsWith(prefix)).toBe(true);
 });
 
@@ -84,7 +84,7 @@ it.each(leaves)("$leaf: 区分 GUI 原文、当前分支和下一轮模型上下
 	expect(entries.find(entry => entry.id === "result")?.messages).toMatchObject([{ nestedCalls: { calls: [
 		{ id: "code/1", output: { preview: { details: { diff: "+ GUI_ONLY_DIFF" } } } },
 	] } }]);
-	const ctx = manager.buildSessionContext();
+	const ctx = manager.buildSessionProjection();
 	const next = applyPersistedToolPruning(ctx.messages, manager.getBranch());
 	expect(next).toMatchObject(messages);
 	expect(JSON.stringify(next)).not.toContain("GUI_ONLY_DIFF");
@@ -102,16 +102,16 @@ it("空会话、新建会话与旧分支都能原地追加并重新打开", asyn
 		const target = manager.getSessionFile();
 		if (!target) throw new Error("缺少会话文件");
 		if (target === file) manager.branch("edited");
-		else expect(manager.buildSessionContext().messages).toEqual([]);
+		else expect(manager.buildSessionProjection().messages).toEqual([]);
 		const parent = target === file ? "edited" : null;
 		const prefix = manager === fresh ? "" : await readFile(target, "utf8");
 		const question = { role: "user" as const, content: "CONTINUE", timestamp: 8 };
-		const id = manager.appendMessage(question);
+		const id = manager.appendMessage(question).id;
 		const reopened = openHistoryManager(target);
 		expect(reopened.getHeader()).toMatchObject({ version: 3, id: manager.getSessionId() });
 		expect(reopened.getLeafId()).toBe(id);
 		expect(reopened.getLeafEntry()).toMatchObject({ parentId: parent, message: question });
-		const next = applyPersistedToolPruning(reopened.buildSessionContext().messages, reopened.getBranch());
+		const next = applyPersistedToolPruning(reopened.buildSessionProjection().messages, reopened.getBranch());
 		expect(next).toMatchObject(target === file ? [alpha, edited, question] : [question]);
 		expect((await readFile(target, "utf8")).startsWith(prefix)).toBe(true);
 	}
@@ -127,7 +127,7 @@ it("选定分支导出保留附加字段，导入换会话身份但不换条目�
 	await writeFile(file, prefix);
 	const original = openHistoryManager(file);
 	original.branch("restored");
-	const state = original.appendCustomEntry("external-state", { nested: ["原始数据"] });
+	const state = original.appendCustomEntry("external-state", { nested: ["原始数据"] }).id;
 	const before = await readFile(file);
 	const serialized = serializeSessionBranch(original);
 	const imported = await importSession(serialized, { cwd: temp.path, sdkCwd: temp.path });
@@ -138,7 +138,7 @@ it("选定分支导出保留附加字段，导入换会话身份但不换条目�
 	expect(imported.getEntry("title")).toMatchObject({ external: ["标题附加字段"] });
 	expect(imported.getEntry("other-system")).toBeUndefined();
 	expect(imported.buildSessionProjection()).toEqual(original.buildSessionProjection());
-	expect(JSON.stringify(imported.buildSessionContext())).not.toContain("原始数据");
+	expect(JSON.stringify(imported.buildSessionProjection().messages)).not.toContain("原始数据");
 	const target = imported.getSessionFile();
 	if (!target) throw new Error("缺少导入文件");
 	expect(openHistoryManager(target).getEntries()).toEqual(original.getBranch());
@@ -149,7 +149,7 @@ it("新建树与原地打开的 v3 树按相同分支续写、关闭后投影等
 	const fresh = createWorkspaceManager({ cwd: temp.path, sdkCwd: temp.path });
 	const saved = openHistoryManager(empty);
 	for (const manager of [fresh, saved]) {
-		const root = manager.appendMessage({ role: "user", content: "共同前缀", timestamp: 1 });
+		const root = manager.appendMessage({ role: "user", content: "共同前缀", timestamp: 1 }).id;
 		manager.appendThinkingLevelChange("off");
 		manager.appendMessage({ role: "user", content: "兄弟分支", timestamp: 2 });
 		manager.branch(root);
@@ -164,6 +164,7 @@ it("新建树与原地打开的 v3 树按相同分支续写、关闭后投影等
 	};
 	const a = reopen(fresh), b = reopen(saved);
 	expect(a.getBranch().map(e => e.type)).toEqual(b.getBranch().map(e => e.type));
-	expect(a.buildSessionContext()).toEqual(b.buildSessionContext());
-	expect(a.buildSessionContext()).toMatchObject({ thinkingLevel: "high", messages: [{ content: "模型前缀" }, { content: "续写" }] });
+	const { model, thinkingLevel, messages } = a.buildSessionProjection();
+	expect(b.buildSessionProjection()).toMatchObject({ model, thinkingLevel, messages });
+	expect(a.buildSessionProjection()).toMatchObject({ thinkingLevel: "high", messages: [{ content: "模型前缀" }, { content: "续写" }] });
 });

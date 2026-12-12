@@ -13,7 +13,6 @@ import { bindSubagent } from "../../../../src/harness/tools/subagent/register.ts
 import { localAgentWorkspace } from "../../../../src/harness/tools/subagent/workspace.ts";
 import type { ObserveSubagent, SubagentProgressCallback, SubagentTask } from "../../../../src/harness/tools/subagent/types.ts";
 import { captureTools } from "../../../helpers/tools.ts";
-import { createSessionEvents } from "../../../../src/harness/session/events.ts";
 import { useTempDir, useTestConfigs } from "../../../helpers/lifecycle.ts";
 
 const { spawn } = vi.hoisted(() => ({
@@ -40,7 +39,7 @@ function session(observeRun?: ObserveSubagent) {
 	const state = { tools: ["find", "subagent"], thinking: "low" as import("@earendil-works/pi-agent-core").ThinkingLevel };
 	const ctx = { cwd: project.path, model: { id: "parent", provider: "test" }, sessionManager: { getBranch: () => [] }, isProjectTrusted: () => false };
 	const { registered, add } = captureTools();
-	const { close } = bindSubagent(add, { events: createSessionEvents(),
+	const { close } = bindSubagent(add, { onApproval() {},
 		appendUsage, getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "ls" }, { name: "subagent" }],
 		getActiveTools: () => state.tools, getThinkingLevel: () => state.thinking }, localAgentWorkspace, undefined, observeRun);
 	const tool = registered.find(t => t.name === "subagent");

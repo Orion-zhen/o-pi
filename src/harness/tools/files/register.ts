@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { EntryWriter } from "../../session/contracts.ts";
 import type { SessionStartEvent, MessageEndEvent, ToolExecutionStartEvent, ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent, SessionShutdownEvent } from "../../session/events.ts";
 import type { ToolContext } from "../../session/tools/context.ts";
@@ -53,7 +54,6 @@ export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appe
 			name: "ls",
 			label: "ls",
 			description: "List direct entries of one directory.",
-			promptSnippet: "list one directory",
 			parameters: lsParameters,
 			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 				return runFileTool(ctx, signal, ["ls", params]);
@@ -68,7 +68,6 @@ export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appe
 			name: "find",
 			label: "find",
 			description: "Fuzzy-search file and directory paths.",
-			promptSnippet: "fuzzy-search paths",
 			parameters: findParameters,
 			outputSchema: findOutputSchema,
 			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -85,7 +84,6 @@ export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appe
 			name: "grep",
 			label: "grep",
 			description: "Search texts in the codebase.",
-			promptSnippet: "locate relevant code",
 			parameters: grepParameters,
 			outputSchema: grepOutputSchema,
 			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -113,7 +111,6 @@ export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appe
 			name: "write",
 			label: "write",
 			description: "Create or overwrite one whole file.",
-			promptSnippet: "write one whole file",
 			parameters: writeParameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				return runFileTool(ctx, signal, ["write", params], fileMutation(toolCallId, onUpdate));
@@ -128,7 +125,6 @@ export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appe
 			name: "edit",
 			label: "edit",
 			description: "Edit one previously read or written file with exact replacements.",
-			promptSnippet: "edit one known file",
 			parameters: editParameters,
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				return runFileTool(ctx, signal, ["edit", params], fileMutation(toolCallId, onUpdate));
@@ -179,11 +175,12 @@ export function createFileTools(add: AddWorkspaceTool, append: EntryWriter["appe
 		},
 		close: async (event: SessionShutdownEvent, ctx: ToolContext) => {
 			try {
-				if (event.reason === "reload") {
-					for (const [key, owner] of observationHosts) {
-						const observations = await owner.sessionObservations(ctx.sessionManager.getSessionId());
-						if (observations.length) append(key, { observations });
-					}
+				if (event.reason !== "reload") return;
+				const branch = ctx.sessionManager.getBranch();
+				for (const [key, owner] of observationHosts) {
+					const observations = await owner.sessionObservations(ctx.sessionManager.getSessionId());
+					if (!observations.length || isDeepStrictEqual(observations, readPersistedObservations(branch, key))) continue;
+					append(key, { observations });
 				}
 			} finally {
 				await workspace.dispose();

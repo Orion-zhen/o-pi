@@ -87,7 +87,7 @@ export async function generateBranchSummary(entries: SessionEntry[], options: Su
 	const { messages, fileOps } = prepareBranchEntries(entries, tokenBudget);
 
 	if (messages.length === 0) {
-		return { summary: "No content to summarize" };
+		return { summary: "No content to summarize", details: { readFiles: [], modifiedFiles: [] } };
 	}
 
 	const llmMessages = convertToLlm(messages);
@@ -106,5 +106,5 @@ export async function generateBranchSummary(entries: SessionEntry[], options: Su
 	const { text, usage } = await summarize(promptText, "Branch summarization", options);
 	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
 	const summary = BRANCH_SUMMARY_PREAMBLE + text + formatFileOperations(readFiles, modifiedFiles);
-	return { summary, usage, readFiles, modifiedFiles };
+	return { summary, usage, details: { readFiles, modifiedFiles } };
 }

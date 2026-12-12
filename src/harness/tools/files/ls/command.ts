@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import type { FileToolLimits } from "../limits.ts";
 import type { DirectoryEntry } from "../../../workspace/filesystem/contracts/metadata.ts";
 import type { DirectoryRef } from "../../../workspace/filesystem/contracts/path.ts";
+import type { VisibilityAnnotation } from "../../../workspace/filesystem/contracts/visibility.ts";
 import type { FsOperationContext } from "../../../workspace/filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../../workspace/filesystem/contracts/workspace.ts";
 import { mapFsError, type ToolOutcome } from "../shared/result.ts";
@@ -36,9 +37,9 @@ export async function listDirectory(
 
 	const entries: LsEntry[] = [];
 	for (const entry of listed.value) {
-		const visibility = await context.filesystem.visibility.evaluate(entry.ref, "list-entry");
+		const visibility = await context.filesystem.visibility.evaluate(entry.ref);
 		if (!visibility.ok) return mapFsError(visibility.error);
-		entries.push(toLsEntry(resolved.value, entry, visibility.value.ignored, visibility.value.source));
+		entries.push(toLsEntry(resolved.value, entry, visibility.value));
 	}
 	entries.sort(compareEntries);
 
@@ -69,15 +70,14 @@ function truncationHint(entries: readonly LsEntry[], path: string): string {
 function toLsEntry(
 	directory: DirectoryRef,
 	entry: DirectoryEntry,
-	ignored: boolean,
-	ignoreSource: string | undefined,
+	visibility: VisibilityAnnotation,
 ): LsEntry {
 	return {
 		name: entry.name,
 		path: childDisplayPath(directory.displayPath, entry.name),
 		type: entry.ref.kind,
 		...(entry.linkTarget === undefined ? {} : { link_target: entry.linkTarget }),
-		...(ignored ? { ignored: true, ...(ignoreSource === undefined ? {} : { ignore_source: basename(ignoreSource) }) } : {}),
+		...(visibility.ignored && { ignored: true, ignore_source: basename(visibility.source) }),
 	};
 }
 

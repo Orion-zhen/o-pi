@@ -4,21 +4,20 @@ import { branchToSummarize, generateBranchSummary } from "../context/compaction/
 import type { AgentContext, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Api, contentText, retryDelayMs } from "@earendil-works/pi-ai";
 import {
-	type AssistantMessage, type Model, type Usage,
-	isContextOverflow, isRecoverableLength, isRetryableAssistantError, type RetryCallbacks,
+	type AssistantMessage, type Model,
+	isContextOverflow, isRecoverableLength, isRetryableAssistantError,
 } from "@earendil-works/pi-ai/compat";
 import { formatNoModelSelectedMessage } from "../models/auth/guidance.ts";
-import { contextUsage, estimateContextTokens, calculateContextTokens, estimateProjectedContextTokens, estimateTokens, shouldCompact } from "../context/budget.ts";
+import { contextUsage, estimateContextTokens, calculateContextTokens, estimateProjectedContextTokens, estimateTokens } from "../context/budget.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import type { BranchSummaryEntry, ContextEditEntry, SessionEntry, SessionProjection } from "./history/types.ts";
+import type { SessionEntry, SessionProjection } from "./history/types.ts";
+import type { SummaryRequest } from "../context/compaction/summary.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
-function estimateMessagesTokens(messages: AgentMessage[]): number {
-	let tokens = 0;
-	for (const message of messages) {
-		tokens += estimateTokens(message);
-	}
-	return tokens;
+interface SummaryTask {
+	kind: "manual" | "threshold" | "overflow" | "branchSummary";
+	controller: AbortController;
+	retry: { attempt: number; maxAttempts: number; retryAt: number | null } | null;
 }
 
 interface TreeNavigationTarget {
@@ -39,18 +38,15 @@ function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigationTarget 
 export class SessionRecovery {
 	constructor(private session: WorkspaceSession) {}
 
-	compactionAbortController: AbortController | undefined = undefined;
-	private autoCompactionAbortController: AbortController | undefined = undefined;
+	private summary: SummaryTask | undefined;
 	overflowRecoveryAttempted = false;
-	branchSummaryController: AbortController | undefined = undefined;
-	private retryAbortController: AbortController | undefined = undefined;
+	private retryAbortController: AbortController | undefined;
 	private retryAttempt = 0;
-	private summaryRetry: { attempt: number; maxAttempts: number; retryAt: number | null } | null = null;
-	private readonly entryIdsByMessage = new WeakMap<object, string>();
+	private readonly entryIdsByMessage = new WeakMap<AgentMessage, string>();
 	private lastAssistantMessage: AssistantMessage | undefined;
 
-	acceptMessage(message: AgentMessage, entryId: string | undefined) {
-		if (entryId) this.entryIdsByMessage.set(message, entryId);
+	acceptMessage(message: AgentMessage, entryId: string) {
+		this.entryIdsByMessage.set(message, entryId);
 		if (message.role !== "assistant") return;
 		this.lastAssistantMessage = message;
 		if (message.stopReason !== "error" && message.stopReason !== "length") this.overflowRecoveryAttempted = false;
@@ -60,37 +56,29 @@ export class SessionRecovery {
 		}
 	}
 
-	private modelForMessage(message: AssistantMessage): Model<Api> | undefined {
-		const model = this.session.model;
-		return model?.provider === message.provider && model.id === message.model ? model : undefined;
-	}
-
-	private exceedsCompactionThreshold(model: Model<Api>, projection: SessionProjection): boolean {
-		if (model.contextWindow <= 0) return false;
-		return shouldCompact(
-			estimateProjectedContextTokens(projection, this.session.sessionManager.getBranch()).tokens,
-			model.contextWindow,
-			this.session.settingsManager.getCompactionSettings(this.session.model),
-		);
-	}
-
 	async compactBeforeNextAssistantResponse(context: AgentContext): Promise<AgentContext> {
-		const projection = this.session.sessionManager.buildSessionProjection();
-
-		const model = this.session.model;
-		if (!model || !this.exceedsCompactionThreshold(model, projection)) {
-			return { ...context, messages: projection.messages };
-		}
-		await this.runAutoCompaction("threshold", false);
-		return { ...context, messages: this.session.sessionManager.buildSessionProjection().messages };
+		const { model, sessionManager, settingsManager } = this.session;
+		const projection = sessionManager.buildSessionProjection();
+		const current = { ...context, messages: projection.messages };
+		if (!model || model.contextWindow <= 0) return current;
+		const settings = settingsManager.getCompactionSettings(model);
+		if (!settings.enabled || estimateProjectedContextTokens(projection) <= model.contextWindow - settings.reserveTokens) return current;
+		await this.runAutoCompaction("threshold", false, projection);
+		return { ...context, messages: sessionManager.buildSessionProjection().messages };
 	}
 
-	refreshFinalizedContext(): void {
-		const projection = this.session.sessionManager.buildSessionProjection();
-		for (const entry of projection.entries) {
-			for (const message of entry.messages) this.entryIdsByMessage.set(message, entry.sourceEntry.id);
+	// 投影和实时追加都保留来源条目，重试时不依赖可能变化的消息下标。
+	trackProjection(projection: SessionProjection) {
+		for (const { sourceEntry, messages } of projection.entries) {
+			for (const message of messages) this.entryIdsByMessage.set(message, sourceEntry.id);
 		}
+	}
+
+	refreshFinalizedContext() {
+		const projection = this.session.sessionManager.buildSessionProjection();
+		this.trackProjection(projection);
 		this.session.agent.state.messages = projection.messages;
+		return projection;
 	}
 
 	willRetryAfterAgentEnd(event: Extract<AgentEvent, { type: "agent_end" }>): boolean {
@@ -100,80 +88,62 @@ export class SessionRecovery {
 			return false;
 		}
 
-		for (let i = event.messages.length - 1; i >= 0; i--) {
-			const message = event.messages[i];
-			if (message?.role === "assistant") {
-				return this.isRetryableError(message);
-			}
-		}
-		return false;
+		const message = event.messages.findLast(m => m.role === "assistant");
+		return !!message && this.isRetryableError(message);
 	}
 
-	private findPersistedMessageEntryId(message: AgentMessage): string | undefined {
-		const mapped = this.entryIdsByMessage.get(message);
-		if (mapped) return mapped;
-		for (const entry of [...this.session.sessionManager.getBranch()].reverse()) {
-			if (entry.type === "message" && entry.message === message) return entry.id;
-		}
-
-		const messageIndex = this.session.agent.state.messages.indexOf(message);
-		if (messageIndex < 0) return undefined;
-		const projection = this.session.sessionManager.buildSessionProjection();
-		let projectedIndex = 0;
-		for (const entry of projection.entries) {
-			for (let i = 0; i < entry.messages.length; i++) {
-				if (projectedIndex === messageIndex) {
-					this.entryIdsByMessage.set(message, entry.sourceEntry.id);
-					return entry.sourceEntry.id;
-				}
-				projectedIndex++;
-			}
-		}
-		return undefined;
+	private entryId(message: AgentMessage): string {
+		const id = this.entryIdsByMessage.get(message);
+		if (id === undefined) throw new Error("Cannot recover a message without a source entry");
+		return id;
 	}
 
-	private omitRecoveryAttempt(message: AssistantMessage): void {
-		const toolCallIds = new Set(message.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : [])));
-
-		const entryId = this.findPersistedMessageEntryId(message);
-		const messages = this.session.agent.state.messages;
-		const index = messages.findIndex(
-			(m) => m === message || (entryId !== undefined && this.entryIdsByMessage.get(m) === entryId),
-		);
-		const toolResults: AgentMessage[] = [];
-		for (const m of index < 0 ? [] : messages.slice(index + 1)) {
-			if (m.role === "assistant") break;
-			if (m.role === "toolResult" && toolCallIds.has(m.toolCallId)) toolResults.push(m);
+	private omitRecoveryAttempt(message: AssistantMessage) {
+		const entryId = this.entryId(message);
+		const targets = [entryId];
+		const toolCallIds = new Set(message.content.flatMap(block => block.type === "toolCall" ? [block.id] : []));
+		if (toolCallIds.size) {
+			const messages = this.session.agent.state.messages;
+			const index = messages.findIndex(m => this.entryIdsByMessage.get(m) === entryId);
+			for (const next of index < 0 ? [] : messages.slice(index + 1)) {
+				if (next.role === "assistant") break;
+				if (next.role === "toolResult" && toolCallIds.has(next.toolCallId)) targets.push(this.entryId(next));
+			}
 		}
-		const targets = [message, ...toolResults];
-		const targetIds = targets.map((target) => this.findPersistedMessageEntryId(target));
-		const unresolvedProjectedTarget = targets.some(
-			(target, index) => targetIds[index] === undefined && this.session.agent.state.messages.includes(target),
-		);
-		if (unresolvedProjectedTarget) {
-			throw new Error("Cannot persist recovery omission because a projected message has no source entry");
+		for (const target of targets) {
+			const entry = this.session.sessionManager.appendContextEdit(target, null);
+			this.session.emit({ type: "entry_appended", entry });
 		}
-		for (const targetId of targetIds) {
-			if (!targetId) continue;
-			const editId = this.session.sessionManager.appendContextEdit(targetId, null);
-			const entry = this.session.sessionManager.getEntry(editId);
-			if (entry) this.session.emit({ type: "entry_appended", entry });
-		}
-		this.refreshFinalizedContext();
+		return this.refreshFinalizedContext();
 	}
 
 	get summaryStatus() {
-		if (!this.isCompacting) return false;
-		const kind = this.branchSummaryController ? "branchSummary" : "compaction";
-		return { kind, retry: this.summaryRetry } as const;
+		if (!this.summary) return false;
+		const kind = this.summary.kind === "branchSummary" ? "branchSummary" : "compaction";
+		return { kind, retry: this.summary.retry } as const;
 	}
 
-	get isCompacting(): boolean {
-		return (
-			this.autoCompactionAbortController !== undefined ||
-			this.compactionAbortController !== undefined ||
-			this.branchSummaryController !== undefined
-		);
+	get isCompacting() {
+		return this.summary !== undefined;
+	}
+
+	get blocksPrompt() {
+		return this.summary?.kind === "manual" || this.summary?.kind === "branchSummary";
+	}
+
+	private startSummary(kind: SummaryTask["kind"]): SummaryTask {
+		if (this.summary) throw new Error("压缩已在进行。");
+		this.summary = { kind, controller: new AbortController(), retry: null };
+		return this.summary;
+	}
+
+	private finishSummary() {
+		this.summary = undefined;
+		this.session.resolveIdle();
+	}
+
+	abortSummary() {
+		this.summary?.controller.abort();
 	}
 
 	async handlePostAgentRun(): Promise<boolean> {
@@ -211,165 +181,73 @@ export class SessionRecovery {
 		return !this.session.abortRequested && this.session.agent.hasQueuedMessages();
 	}
 
-	private async runDefaultCompaction(
-		preparation: CompactionPreparation,
-		model: Model<Api>,
-		customInstructions: string | undefined,
-		signal: AbortSignal,
-		reason: "manual" | "threshold" | "overflow",
+	private async runCompaction(
+		task: SummaryTask, model: Model<Api>, preparation: CompactionPreparation, customInstructions?: string,
 	): Promise<CompactionResult> {
-		return compact(preparation, {
-			model, thinkingLevel: this.session.thinkingLevel, signal, ...(customInstructions !== undefined && { customInstructions }),
-			streamFn: this.session.agent.streamFunction,
-			retry: this.session.settingsManager.getRetrySettings(),
-			callbacks: this.summarizationRetryCallbacks({ source: "compaction", reason }),
-		});
-	}
-
-	private clearManualCompactionState(): void {
-		this.compactionAbortController = undefined;
-		this.summaryRetry = null;
-		this.session.resolveIdle();
+		const { signal } = task.controller;
+		signal.throwIfAborted();
+		const result = await compact(preparation, this.summaryRequest(task, model, customInstructions));
+		signal.throwIfAborted();
+		this.session.sessionManager.appendCompaction(result);
+		const { messages } = this.refreshFinalizedContext();
+		const estimatedTokensAfter = messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+		return { ...result, estimatedTokensAfter };
 	}
 
 	async compact(customInstructions?: string): Promise<CompactionResult> {
 		await this.session.abort();
-		this.compactionAbortController = new AbortController();
-		this.session.emit({ type: "compaction_start", reason: "manual" });
-
+		const task = this.startSummary("manual");
+		let result: CompactionResult | undefined;
+		let errorMessage: string | undefined;
 		try {
-			const model = this.session.model;
-			if (!model) {
-				throw new Error(formatNoModelSelectedMessage());
-			}
-
-			const settings = this.session.settingsManager.getCompactionSettings(model);
-			const pathEntries = this.session.sessionManager.getBranch();
-
-			const preparation = prepareCompaction(pathEntries, settings);
+			this.session.emit({ type: "compaction_start", reason: "manual" });
+			const { model, sessionManager, settingsManager } = this.session;
+			if (!model) throw new Error(formatNoModelSelectedMessage());
+			const projection = sessionManager.buildSessionProjection();
+			const preparation = prepareCompaction(projection, settingsManager.getCompactionSettings(model));
 			if (!preparation) {
-				const lastEntry = pathEntries[pathEntries.length - 1];
-				if (lastEntry?.type === "compaction") {
-					throw new Error("Already compacted");
-				}
-				throw new Error("Nothing to compact (session too small)");
+				throw new Error(projection.branch.at(-1)?.type === "compaction" ? "Already compacted" : "Nothing to compact (session too small)");
 			}
-
-			const { summary, firstKeptEntryId, tokensBefore, usage, details } = await this.runDefaultCompaction(
-				preparation,
-				model,
-				customInstructions,
-				this.compactionAbortController.signal,
-				"manual",
-			);
-
-			if (this.compactionAbortController.signal.aborted) {
-				throw new Error("Compaction cancelled");
-			}
-
-			this.session.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, false, usage);
-			this.refreshFinalizedContext();
-			const estimatedTokensAfter = estimateMessagesTokens(this.session.sessionManager.buildSessionProjection().messages);
-
-			const compactionResult: CompactionResult = {
-				summary,
-				firstKeptEntryId,
-				tokensBefore,
-				estimatedTokensAfter,
-				...(usage !== undefined && { usage }),
-				details,
-			};
-
-			this.clearManualCompactionState();
-			this.session.emit({
-				type: "compaction_end",
-				reason: "manual",
-				result: compactionResult,
-				aborted: false,
-				willRetry: false,
-			});
-			return compactionResult;
+			result = await this.runCompaction(task, model, preparation, customInstructions);
+			return result;
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			const aborted = this.compactionAbortController.signal.aborted;
-			const errorMessage = aborted ? undefined : `Compaction failed: ${message}`;
-			this.clearManualCompactionState();
-			this.session.emit({
-				type: "compaction_end",
-				reason: "manual",
-				result: undefined,
-				aborted,
-				willRetry: false,
-				...(errorMessage !== undefined && { errorMessage }),
-			});
+			if (!task.controller.signal.aborted) errorMessage = `Compaction failed: ${error instanceof Error ? error.message : String(error)}`;
 			throw error;
 		} finally {
-			this.clearManualCompactionState();
+			// 手动压缩结束事件的订阅者应能立即发起下一次操作。
+			this.finishSummary();
+			this.session.emit({ type: "compaction_end", reason: "manual", result, aborted: task.controller.signal.aborted,
+				willRetry: false, ...(errorMessage && { errorMessage }) });
 		}
-	}
-
-	abortCompaction(): void {
-		this.compactionAbortController?.abort();
-		this.autoCompactionAbortController?.abort();
-	}
-
-	abortBranchSummary(): void {
-		this.branchSummaryController?.abort();
 	}
 
 	async checkCompaction(assistantMessage: AssistantMessage, skipAbortedCheck = true): Promise<boolean> {
-		const settings = this.session.settingsManager.getCompactionSettings(this.session.model);
+		const { model, settingsManager, sessionManager } = this.session;
+		if (!model || (skipAbortedCheck && assistantMessage.stopReason === "aborted")) return false;
+		const settings = settingsManager.getCompactionSettings(model);
 		if (!settings.enabled) return false;
 
-		if (skipAbortedCheck && assistantMessage.stopReason === "aborted") return false;
+		const sameModel = model.provider === assistantMessage.provider && model.id === assistantMessage.model;
+		const { contextWindow } = model;
+		const projection = sessionManager.buildSessionProjection();
+		const { branch } = projection;
+		const compactionEntry = branch.findLast(entry => entry.type === "compaction");
+		if (compactionEntry && assistantMessage.timestamp <= Date.parse(compactionEntry.timestamp)) return false;
 
-		const messageModel = this.modelForMessage(assistantMessage);
-		const sameModel = messageModel !== undefined;
-		const contextWindow = (messageModel ?? this.session.model)?.contextWindow ?? 0;
-
-		const compactionEntry = this.session.sessionManager.getBranch().findLast(entry => entry.type === "compaction");
-		const assistantIsFromBeforeCompaction =
-			compactionEntry !== undefined && assistantMessage.timestamp <= new Date(compactionEntry.timestamp).getTime();
-		if (assistantIsFromBeforeCompaction) {
-			return false;
-		}
-
-		const currentProjection = this.session.sessionManager.buildSessionProjection();
-		const assistantEntryId = this.findPersistedMessageEntryId(assistantMessage);
-		const assistantIsProjected =
-			assistantEntryId === undefined ||
-			currentProjection.entries.some(
-				(entry) =>
-					entry.sourceEntry.id === assistantEntryId &&
-					entry.messages.some((message) => message.role === "assistant"),
-			);
-		const branch = this.session.sessionManager.getBranch();
-		const assistantIndex = assistantEntryId ? branch.findIndex((entry) => entry.id === assistantEntryId) : -1;
-		const entriesAfterAssistant = assistantIndex >= 0 ? branch.slice(assistantIndex + 1) : [];
+		const assistantEntryId = this.entryId(assistantMessage);
+		const assistantIsProjected = projection.entries.some(({ sourceEntry, messages }) =>
+			sourceEntry.id === assistantEntryId && messages.some(m => m.role === "assistant"));
+		const assistantIndex = branch.findIndex(entry => entry.id === assistantEntryId);
+		const entriesAfterAssistant = branch.slice(assistantIndex + 1);
 		const hasPostAssistantContextEdit = entriesAfterAssistant.some((entry) => entry.type === "context_edit");
-		const latestAssistantEdit = entriesAfterAssistant
-			.filter(
-				(entry): entry is ContextEditEntry => entry.type === "context_edit" && entry.targetId === assistantEntryId,
-			)
-			.at(-1);
-		const assistantRetainedForExplicitRecovery =
-			assistantEntryId === undefined ||
-			(!entriesAfterAssistant.some((entry) => entry.type === "compaction") &&
-				latestAssistantEdit?.replacement !== null);
-		const assistantUsageMatchesProjection = assistantIsProjected && !hasPostAssistantContextEdit;
-		const explicitOverflow = assistantMessage.stopReason === "error" && isContextOverflow(assistantMessage);
-		const contextOverflow =
-			sameModel &&
-			((explicitOverflow && assistantRetainedForExplicitRecovery) ||
-				(assistantUsageMatchesProjection && isContextOverflow(assistantMessage, contextWindow)));
-		const recoverableLength =
-			sameModel && assistantIsProjected && isRecoverableLength(assistantMessage, messageModel.maxTokens);
+		// 编辑会让旧用量失效，但保留下来的显式溢出错误仍可恢复。
+		const canRecover = sameModel && assistantIsProjected;
+		const explicitOverflow = assistantMessage.stopReason === "error" && !entriesAfterAssistant.some(entry => entry.type === "compaction")
+			&& isContextOverflow(assistantMessage);
+		const contextOverflow = canRecover && (explicitOverflow || (!hasPostAssistantContextEdit && isContextOverflow(assistantMessage, contextWindow)));
+		const recoverableLength = canRecover && isRecoverableLength(assistantMessage, model.maxTokens);
 		if (contextOverflow || recoverableLength) {
-			const willRetry = assistantMessage.stopReason !== "stop";
-
-			if (!willRetry) {
-				return await this.runAutoCompaction("overflow", false);
-			}
+			if (assistantMessage.stopReason === "stop") return this.runAutoCompaction("overflow", false, projection);
 
 			if (this.overflowRecoveryAttempted) {
 				const errorMessage = contextOverflow
@@ -381,160 +259,87 @@ export class SessionRecovery {
 					result: undefined,
 					aborted: false,
 					willRetry: false,
-					...(errorMessage !== undefined && { errorMessage }),
+					errorMessage,
 				});
 				return false;
 			}
 
 			this.overflowRecoveryAttempted = true;
-			this.omitRecoveryAttempt(assistantMessage);
-			return this.runAutoCompaction("overflow", willRetry);
+			const retained = this.omitRecoveryAttempt(assistantMessage);
+			return this.runAutoCompaction("overflow", true, retained);
 		}
 
 		let contextTokens: number;
-		const projection = currentProjection;
 		const hasContextEdits = projection.entries.some((entry) => entry.sourceEntry.type === "context_edit");
 		const directContextTokens = assistantMessage.usage ? calculateContextTokens(assistantMessage.usage) : 0;
 		if (hasContextEdits) {
-			contextTokens = estimateProjectedContextTokens(projection, branch).tokens;
+			contextTokens = estimateProjectedContextTokens(projection);
 		} else if (assistantMessage.stopReason === "error" || directContextTokens === 0) {
-			const messages = this.session.agent.state.messages;
-			const estimate = estimateContextTokens(messages);
-
-			if (estimate.lastUsageIndex !== null) {
-				const usageMsg = messages[estimate.lastUsageIndex];
-				if (
-					compactionEntry &&
-					usageMsg?.role === "assistant" &&
-					usageMsg.timestamp <= new Date(compactionEntry.timestamp).getTime()
-				) {
-					return false;
-				}
-			}
+			const estimate = estimateContextTokens(this.session.agent.state.messages);
+			if (compactionEntry && estimate.lastUsage && estimate.lastUsage.timestamp <= Date.parse(compactionEntry.timestamp)) return false;
 			contextTokens = estimate.tokens;
 		} else {
 			contextTokens = directContextTokens;
 		}
-		if (shouldCompact(contextTokens, contextWindow, settings)) {
-			return await this.runAutoCompaction("threshold", false);
+		if (contextTokens > contextWindow - settings.reserveTokens) {
+			return this.runAutoCompaction("threshold", false, projection);
 		}
 		return false;
 	}
 
-	async runAutoCompaction(reason: "overflow" | "threshold", willRetry: boolean): Promise<boolean> {
-		const model = this.session.model;
-		const settings = this.session.settingsManager.getCompactionSettings(model);
-		let abortController: AbortController | undefined;
-		let started = false;
+	private async runAutoCompaction(
+		reason: "overflow" | "threshold", willRetry: boolean, projection: SessionProjection,
+	): Promise<boolean> {
+		const { model, settingsManager } = this.session;
+		if (!model) return false;
+		const preparation = prepareCompaction(projection, settingsManager.getCompactionSettings(model));
+		if (!preparation) return false;
 
+		const task = this.startSummary(reason);
 		try {
-			if (!model) {
-				return false;
-			}
-
-			const pathEntries = this.session.sessionManager.getBranch();
-			const preparation = prepareCompaction(pathEntries, settings);
-			if (!preparation) {
-				return false;
-			}
-
-			abortController = new AbortController();
-			this.autoCompactionAbortController = abortController;
-			started = true;
 			this.session.emit({ type: "compaction_start", reason });
-			abortController.signal.throwIfAborted();
-
-			const { summary, firstKeptEntryId, tokensBefore, usage, details } = await this.runDefaultCompaction(
-				preparation,
-				model,
-				undefined,
-				abortController.signal,
-				reason,
-			);
-			abortController.signal.throwIfAborted();
-
-			this.session.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, false, usage);
-			this.refreshFinalizedContext();
-			const estimatedTokensAfter = estimateMessagesTokens(this.session.sessionManager.buildSessionProjection().messages);
-
-			const result: CompactionResult = {
-				summary,
-				firstKeptEntryId,
-				tokensBefore,
-				estimatedTokensAfter,
-				...(usage !== undefined && { usage }),
-				details,
-			};
+			const result = await this.runCompaction(task, model, preparation);
 			this.session.emit({ type: "compaction_end", reason, result, aborted: false, willRetry });
-
-			if (willRetry) return true;
-
-			return this.session.agent.hasQueuedMessages();
+			return willRetry || this.session.agent.hasQueuedMessages();
 		} catch (error) {
+			const aborted = task.controller.signal.aborted;
 			const message = error instanceof Error ? error.message : "compaction failed";
-			const aborted = abortController?.signal.aborted === true;
-			if (started) {
-				const errorMessage = aborted
-					? undefined
-					: reason === "overflow"
-						? `Context overflow recovery failed: ${message}`
-						: `Auto-compaction failed: ${message}`;
-				this.session.emit({
-					type: "compaction_end",
-					reason,
-					result: undefined,
-					aborted,
-					willRetry: false,
-					...(errorMessage !== undefined && { errorMessage }),
-				});
-			}
+			const prefix = reason === "overflow" ? "Context overflow recovery failed" : "Auto-compaction failed";
+			this.session.emit({ type: "compaction_end", reason, result: undefined, aborted, willRetry: false,
+				...(!aborted && { errorMessage: `${prefix}: ${message}` }) });
 			return false;
 		} finally {
-			if (this.autoCompactionAbortController === abortController) {
-				this.autoCompactionAbortController = undefined;
-				this.summaryRetry = null;
-			}
-			this.session.resolveIdle();
+			this.finishSummary();
 		}
 	}
 
-	setAutoCompactionEnabled(enabled: boolean): void {
-		this.session.settingsManager.setCompactionEnabled(enabled);
-	}
-
-	get autoCompactionEnabled(): boolean {
-		return this.session.settingsManager.getCompactionEnabled();
-	}
-
 	private isRetryableError(message: AssistantMessage): boolean {
-		if (isContextOverflow(message, (this.modelForMessage(message) ?? this.session.model)?.contextWindow ?? 0)) return false;
+		if (isContextOverflow(message, this.session.model?.contextWindow ?? 0)) return false;
 		return isRetryableAssistantError(message);
 	}
 
-	private summarizationRetryCallbacks(
-		source: { source: "branchSummary" } | { source: "compaction"; reason: "manual" | "threshold" | "overflow" },
-	): RetryCallbacks {
+	private summaryRequest(task: SummaryTask, model: Model<Api>, customInstructions?: string): SummaryRequest {
+		const { kind, controller } = task;
 		return {
-			onRetryScheduled: (attempt, maxAttempts, delayMs, errorMessage) => {
-				this.summaryRetry = { attempt, maxAttempts, retryAt: Date.now() + delayMs };
-				this.session.emit({
-					type: "summarization_retry_scheduled",
-					attempt,
-					maxAttempts,
-					delayMs,
-					errorMessage,
-				});
-			},
-			onRetryAttemptStart: () => {
-				if (this.summaryRetry) this.summaryRetry = { ...this.summaryRetry, retryAt: null };
-				this.session.emit({
-					type: "summarization_retry_attempt_start",
-					...source,
-				});
-			},
-			onRetryFinished: () => {
-				this.summaryRetry = null;
-				this.session.emit({ type: "summarization_retry_finished" });
+			model, thinkingLevel: this.session.thinkingLevel, signal: controller.signal,
+			...(customInstructions !== undefined && { customInstructions }),
+			streamFn: this.session.agent.streamFunction,
+			retry: this.session.settingsManager.getRetrySettings(),
+			callbacks: {
+				onRetryScheduled: (attempt, maxAttempts, delayMs, errorMessage) => {
+					task.retry = { attempt, maxAttempts, retryAt: Date.now() + delayMs };
+					this.session.emit({ type: "summarization_retry_scheduled", attempt, maxAttempts, delayMs, errorMessage });
+				},
+				onRetryAttemptStart: () => {
+					if (task.retry) task.retry = { ...task.retry, retryAt: null };
+					this.session.emit(kind === "branchSummary"
+						? { type: "summarization_retry_attempt_start", source: "branchSummary" }
+						: { type: "summarization_retry_attempt_start", source: "compaction", reason: kind });
+				},
+				onRetryFinished: () => {
+					task.retry = null;
+					this.session.emit({ type: "summarization_retry_finished" });
+				},
 			},
 		};
 	}
@@ -553,16 +358,8 @@ export class SessionRecovery {
 
 	private async prepareRetry(message: AssistantMessage): Promise<boolean> {
 		const settings = this.session.settingsManager.getRetrySettings();
-		if (!settings.enabled) {
-			return false;
-		}
-
+		if (!settings.enabled || this.retryAttempt >= settings.maxRetries) return false;
 		this.retryAttempt++;
-
-		if (this.retryAttempt > settings.maxRetries) {
-			this.retryAttempt--;
-			return false;
-		}
 
 		const delayMs = retryDelayMs(settings, this.retryAttempt);
 
@@ -595,124 +392,55 @@ export class SessionRecovery {
 		return this.retryAbortController !== undefined;
 	}
 
-	get autoRetryEnabled(): boolean {
-		return this.session.settingsManager.getRetryEnabled();
-	}
-
-	setAutoRetryEnabled(enabled: boolean): void {
-		this.session.settingsManager.setRetryEnabled(enabled);
-	}
-
 	async navigateTree(
 		targetId: string,
-		options: { summarize?: boolean; customInstructions?: string; replaceInstructions?: boolean; label?: string } = {},
-	): Promise<{ editorText?: string; cancelled: boolean; aborted?: boolean; summaryEntry?: BranchSummaryEntry }> {
+		options: { summarize: boolean; customInstructions?: string; replaceInstructions?: boolean },
+	): Promise<string | undefined> {
 		if (this.session.isStreaming || this.session.preparingInputs > 0) {
 			throw new Error("Wait for the current response to finish before navigating the session tree.");
 		}
 		if (this.isCompacting) {
-			throw new Error(
-				"Wait for the current compaction or tree navigation to finish before navigating the session tree.",
-			);
+			throw new Error("Wait for the current compaction or tree navigation to finish before navigating the session tree.");
 		}
+		const { sessionManager, model, settingsManager } = this.session;
+		const oldLeafId = sessionManager.getLeafId();
+		const target = sessionManager.getEntry(targetId);
+		if (!target) throw new Error(`Entry ${targetId} not found`);
+		const { newLeafId, editorText } = resolveTreeNavigationTarget(target);
+		if (targetId === oldLeafId && newLeafId === targetId) return;
 
-		const oldLeafId = this.session.sessionManager.getLeafId();
-		const targetEntry = this.session.sessionManager.getEntry(targetId);
-		if (!targetEntry) {
-			throw new Error(`Entry ${targetId} not found`);
-		}
-		const { newLeafId, editorText } = resolveTreeNavigationTarget(targetEntry);
-
-		if (targetId === oldLeafId && newLeafId === targetId) {
-			return { cancelled: false };
-		}
-
-		const model = this.session.model;
-		if (options.summarize && !model) {
-			throw new Error("No model available for summarization");
-		}
-
-		const { customInstructions, replaceInstructions, label } = options;
-		const abortController = new AbortController();
-		this.branchSummaryController = abortController;
-
-		try {
-			let summaryText: string | undefined;
-			let summaryDetails: unknown;
-			let summaryUsage: Usage | undefined;
-			if (model && options.summarize) {
-				const entries = branchToSummarize(this.session.sessionManager, oldLeafId, newLeafId);
-				if (entries.length) {
-					const signal = abortController.signal;
-					this.session.emit({ type: "branch_summary_start" });
-					const result = await generateBranchSummary(entries, {
-						model, thinkingLevel: this.session.thinkingLevel,
-						signal,
-						...(customInstructions !== undefined && { customInstructions }),
-						...(replaceInstructions !== undefined && { replaceInstructions }),
-						reserveTokens: this.session.settingsManager.getBranchSummaryReserveTokens(),
-						streamFn: this.session.agent.streamFunction,
-						retry: this.session.settingsManager.getRetrySettings(),
-						callbacks: this.summarizationRetryCallbacks({ source: "branchSummary" }),
-					});
-					signal.throwIfAborted();
-					summaryText = result.summary;
-					summaryUsage = result.usage;
-					summaryDetails = {
-						readFiles: result.readFiles || [],
-						modifiedFiles: result.modifiedFiles || [],
-					};
-				}
+		const entries = options.summarize ? branchToSummarize(sessionManager, oldLeafId, newLeafId) : [];
+		if (options.summarize && !model) throw new Error("No model available for summarization");
+		if (model && entries.length) {
+			const task = this.startSummary("branchSummary");
+			try {
+				this.session.emit({ type: "branch_summary_start" });
+				const result = await generateBranchSummary(entries, {
+					...this.summaryRequest(task, model, options.customInstructions),
+					...(options.replaceInstructions !== undefined && { replaceInstructions: options.replaceInstructions }),
+					reserveTokens: settingsManager.getBranchSummaryReserveTokens(),
+				});
+				task.controller.signal.throwIfAborted();
+				sessionManager.branchWithSummary(newLeafId, result);
+			} catch (error) {
+				if (task.controller.signal.aborted) return;
+				throw error;
+			} finally {
+				this.finishSummary();
 			}
-
-			let summaryEntry: BranchSummaryEntry | undefined;
-			if (summaryText) {
-				const summaryId = this.session.sessionManager.branchWithSummary(
-					newLeafId,
-					summaryText,
-					summaryDetails,
-					false,
-					summaryUsage,
-				);
-				summaryEntry = this.session.sessionManager.getEntry(summaryId) as BranchSummaryEntry;
-
-				if (label) {
-					this.session.sessionManager.appendLabelChange(summaryId, label);
-				}
-			} else if (newLeafId === null) {
-				this.session.sessionManager.resetLeaf();
-			} else {
-				this.session.sessionManager.branch(newLeafId);
-			}
-
-			if (label && !summaryText) {
-				this.session.sessionManager.appendLabelChange(targetId, label);
-			}
-
-			this.refreshFinalizedContext();
-			this.session.mcp.tools?.restore(this.session.sessionManager);
-
-			this.branchSummaryController = undefined;
-			this.session.restoreThinking();
-			this.session.selection.navigated();
-
-			return { ...(editorText !== undefined && { editorText }), cancelled: false, ...(summaryEntry && { summaryEntry }) };
-		} catch (error) {
-			if (abortController.signal.aborted) return { cancelled: true, aborted: true };
-			throw error;
-		} finally {
-			if (this.branchSummaryController === abortController) {
-				this.branchSummaryController = undefined;
-				this.summaryRetry = null;
-			}
-			this.session.resolveIdle();
+		} else {
+			sessionManager.branch(newLeafId);
 		}
+		this.refreshFinalizedContext();
+		this.session.mcp.tools?.restore(sessionManager);
+		this.session.restoreThinking();
+		this.session.selection.navigated();
+		return editorText;
 	}
 
 	getContextUsage() {
 		const contextWindow = this.session.model?.contextWindow ?? 0;
 		if (contextWindow <= 0) return undefined;
-		const { sessionManager } = this.session;
-		return contextUsage(sessionManager.buildSessionProjection(), sessionManager.getBranch(), contextWindow);
+		return contextUsage(this.session.sessionManager.buildSessionProjection(), contextWindow);
 	}
 }

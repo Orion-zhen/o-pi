@@ -67,12 +67,12 @@ describe("stats collector", () => {
 	it("保温和摘要计入总量，但不改变对话轮次与命中率，恢复后口径不变", () => {
 		const manager = SessionManager.inMemory();
 		const reply = assistant("answer", { input: 100, output: 10, cacheRead: 100, cacheWrite: 0, total: 210, cost: 1, fromProvider: true });
-		const id = manager.appendMessage(reply);
+		const id = manager.appendMessage(reply).id;
 		const baseline = summarizeSessionUsage(manager.getEntries());
 		const warming = { ...reply.usage, input: 0, output: 1, cacheRead: 500, totalTokens: 501,
 			cost: { ...reply.usage.cost, totalFromProvider: false } };
 		manager.appendUsage("cache_warm", "openai", "gpt-test", warming);
-		manager.appendCompaction("summary", id, 200, undefined, false, reply.usage);
+		manager.appendCompaction({ summary: "summary", firstKeptEntryId: id, tokensBefore: 200, usage: reply.usage });
 		const restored = SessionManager.inMemory(manager.getCwd(), manager.getEntries());
 		for (const session of [manager, restored]) {
 			const result = summarizeSessionUsage(session.getEntries());

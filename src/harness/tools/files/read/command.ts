@@ -54,10 +54,8 @@ export async function readFile(
 	}
 	const file = resolved.value;
 
-	const visibility = await context.filesystem.visibility.evaluate(file, "explicit-read");
+	const visibility = await context.filesystem.visibility.evaluate(file);
 	if (!visibility.ok) return mapFsError(visibility.error);
-	const { ignored, source } = visibility.value;
-	const ignoreSource = ignored && source !== undefined ? basename(source) : undefined;
 
 	const remember = context.observation.beginRead(file);
 	const loaded = await context.filesystem.content.readBytes(
@@ -70,9 +68,9 @@ export async function readFile(
 	const result = await readContent(file, loaded.value, ranges, context);
 	if (isFailed(result)) return result;
 	remember(loaded.value);
-	if (ignoreSource !== undefined) {
+	if (visibility.value.ignored) {
 		result.ignored = true;
-		result.ignore_source = ignoreSource;
+		result.ignore_source = basename(visibility.value.source);
 	}
 	return result;
 }

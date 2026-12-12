@@ -1,17 +1,16 @@
 import {
 	type AfterToolCallContext, type AfterToolCallResult, type AgentMessage, type AgentState,
-	type AgentToolCallOutcome, type BeforeToolCallContext, type BeforeToolCallResult, runToolCall,
+	type BeforeToolCallContext, type BeforeToolCallResult, runToolCall,
 } from "@earendil-works/pi-agent-core";
 import { isMcpToolName } from "../../tools/mcp/workspace.ts";
 import type { SystemMessage } from "@earendil-works/pi-ai/compat";
-import type { SourceInfo } from "../../workspace/resources/source.ts";
 import type { ToolInfo, ToolExposure } from "../../tools/discovery/directory.ts";
 import { NestedToolCallRunner } from "../../tools/nested-calls.ts";
 import { ScriptDirectory } from "../../tools/discovery/codemode.ts";
 import { unavailablePowerShell } from "../../tools/shell/register.ts";
 import { bindDiscoveryTools, type BoundTool } from "./catalog.ts";
 import { normalizeToolResultImages } from "../../tools/result-images.ts";
-import { normalizeBuildSystemPromptOptions, type NormalizedBuildSystemPromptOptions, type SystemPromptModel } from "../../context/system-prompt/options.ts";
+import type { SystemPromptOptions, SystemPromptModel } from "../../context/system-prompt/options.ts";
 import { preparedSections, systemPatch } from "../../context/system-prompt/sections.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 import type { McpDefinition } from "../../tools/mcp/catalog/definition.ts";
@@ -28,8 +27,8 @@ export class SessionTools {
 	private discovery = new Map<string, BoundTool>();
 	private mcp = new Map<string, BoundTool>();
 
-	stageMcpTool(definition: McpDefinition, sourceInfo: SourceInfo) {
-		this.mcp.set(definition.name, { definition, executor: definition, sourceInfo });
+	stageMcpTool(definition: McpDefinition) {
+		this.mcp.set(definition.name, { definition, executor: definition });
 	}
 
 	bindDiscovery() {
@@ -38,7 +37,7 @@ export class SessionTools {
 		this.discovery = bindDiscoveryTools(this.session);
 	}
 
-	prepareDiscovery(options: NormalizedBuildSystemPromptOptions, record: boolean) {
+	prepareDiscovery(options: SystemPromptOptions, record: boolean) {
 		const mcp = this.session.mcp.current?.section();
 		if (mcp) options.sections.mcp_servers = mcp;
 		else delete options.sections.mcp_servers;
@@ -63,13 +62,7 @@ export class SessionTools {
 
 	selectionForReload() { return [...this.getActiveToolNames(), ...this.pendingMcp]; }
 	private catalog = new Map<string, BoundTool>();
-	nestedToolCalls: NestedToolCallRunner | undefined;
-	private readonly runningNested = new Set<Promise<AgentToolCallOutcome>>();
-
-	async settleNested() { await Promise.allSettled(this.runningNested); }
 	private hiddenDeclarations: ReadonlySet<string> = new Set();
-	private toolPromptSnippets: Map<string, string> = new Map();
-	private toolPromptGuidelines: Map<string, string[]> = new Map();
 
 	installAgentToolHooks(): void {
 		this.session.agent.beforeToolCall = (context, signal) => this.beforeToolCall(context, undefined, signal);
@@ -109,45 +102,33 @@ export class SessionTools {
 		return normalizedContent === content ? undefined : { content: normalizedContent };
 	}
 
-	async executeNestedToolCall(
-		parentToolCallId: string,
-		name: string,
-		args: unknown,
-		options: import("../../tools/nested-calls.ts").NestedToolCallOptions,
-	): Promise<AgentToolCallOutcome> {
-		this.nestedToolCalls ??= new NestedToolCallRunner({
-			getTools: () => this.callable(),
-			isSequential: () => this.session.agent.toolExecution === "sequential",
-			runToolCall: (toolCall, parentId, signal, onUpdate) => {
-				const assistantMessage = this.session.findLastAssistantMessage();
-				if (!assistantMessage) {
-					return Promise.resolve({
-						toolCall,
-						result: { content: [{ type: "text", text: "No assistant message issued this call" }], details: {} },
-						isError: true,
-					});
-				}
-				return runToolCall(toolCall, {
-					tools: this.callable(),
-					assistantMessage,
-					context: { messages: this.session.agent.state.messages, tools: this.session.agent.state.tools },
-					beforeToolCall: (context) => this.beforeToolCall(context, parentId, signal),
-					afterToolCall: (context) => this.afterToolCall(context, parentId),
-					...(signal && { signal }),
-					onUpdate,
+	readonly nestedToolCalls = new NestedToolCallRunner({
+		isSequential: name => this.session.agent.toolExecution === "sequential" || this.catalog.get(name)?.executor.executionMode === "sequential",
+		runToolCall: (toolCall, parentId, signal, onUpdate) => {
+			const assistantMessage = this.session.findLastAssistantMessage();
+			if (!assistantMessage) {
+				return Promise.resolve({
+					toolCall,
+					result: { content: [{ type: "text", text: "No assistant message issued this call" }], details: {} },
+					isError: true,
 				});
-			},
-			emit: async (event) => {
-				await this.session.bindings.forward(event);
-				this.session.emit(event);
-			},
-		});
-		const call = this.nestedToolCalls.execute(parentToolCallId, name, args, options);
-		this.runningNested.add(call);
-		try { return await call; } finally { this.runningNested.delete(call); }
-	}
+			}
+			return runToolCall(toolCall, {
+				tools: this.callable(),
+				assistantMessage,
+				context: { messages: this.session.agent.state.messages, tools: this.session.agent.state.tools },
+				beforeToolCall: (context) => this.beforeToolCall(context, parentId, signal),
+				afterToolCall: (context) => this.afterToolCall(context, parentId),
+				signal, onUpdate,
+			});
+		},
+		emit: async (event) => {
+			await this.session.bindings.forward(event);
+			this.session.emit(event);
+		},
+	});
 
-	promptModel(): SystemPromptModel {
+	private promptModel(): SystemPromptModel {
 		const { id, name, provider } = this.session.agent.state.model;
 		return { id, name, provider };
 	}
@@ -163,7 +144,7 @@ export class SessionTools {
 	}
 
 	getAllTools(): ToolInfo[] {
-		const available: ToolInfo[] = Array.from(this.catalog.values()).map(({ definition, sourceInfo }) => ({
+		const available: ToolInfo[] = Array.from(this.catalog.values(), ({ definition }) => ({
 			name: definition.name,
 			description: definition.description,
 			parameters: definition.parameters,
@@ -173,7 +154,6 @@ export class SessionTools {
 			...(definition.namespace ? { namespace: definition.namespace } : {}),
 			...(definition.annotations ? { annotations: { ...definition.annotations } } : {}),
 			...(definition.reachesTools ? { reachesTools: definition.reachesTools } : {}),
-			sourceInfo,
 		}));
 		if (!this.catalog.has("powershell")) available.splice(available.filter(t => t.name === "read" || t.name === "bash").length, 0, unavailablePowerShell);
 		return available;
@@ -202,7 +182,7 @@ export class SessionTools {
 		});
 	}
 
-	private applyToolLoadout(toolNames: string[]): AgentTool[] {
+	private applyToolLoadout(toolNames: string[]): void {
 		const requested = new Set(toolNames);
 		const kept = this.getActiveToolNames().filter((name) => requested.has(name));
 		const tools = [...new Set([...kept, ...requested])].flatMap((name) => {
@@ -212,88 +192,55 @@ export class SessionTools {
 		const active = new Set(tools.map(tool => tool.name));
 		const hidden = new Set(tools.filter(tool => !canDeclareTool({ parameters: tool.parameters, exposure: this.getToolExposure(tool.name) })).map(t => t.name));
 		if (active.has("codemode")) {
-			this.directory.prepare({ declared: tools, getExposure: name => this.getToolExposure(name) });
-			for (const name of this.directory.hiddenNames) hidden.add(name);
+			for (const name of this.directory.prepare(active, name => this.getToolExposure(name))) hidden.add(name);
 		}
-		if (active.has("tool_search") && !needsToolSearch(this.getAllTools(), active, this.session.sessionManager)) hidden.add("tool_search");
+		if (active.has("tool_search") && !needsToolSearch(this.getAllTools(), active, !!this.session.mcp.tools?.pending.size)) hidden.add("tool_search");
 		this.hiddenDeclarations = hidden;
 		this.session.agent.state.tools = tools;
-		return tools;
 	}
 
-	private normalizePromptSnippet(text: string | undefined): string | undefined {
-		if (!text) return undefined;
-		const oneLine = text
-			.replace(/[\r\n]+/g, " ")
-			.replace(/\s+/g, " ")
-			.trim();
-		return oneLine.length > 0 ? oneLine : undefined;
-	}
-
-	private normalizePromptGuidelines(guidelines: string[] | undefined): string[] {
-		if (!guidelines || guidelines.length === 0) {
-			return [];
+	promptOptions(record: boolean): SystemPromptOptions {
+		const toolGuidelines: Record<string, string[]> = {};
+		for (const [name, { definition }] of this.catalog) {
+			if (definition.promptGuidelines) toolGuidelines[name] = definition.promptGuidelines;
 		}
-
-		const unique = new Set<string>();
-		for (const guideline of guidelines) {
-			const normalized = guideline.trim();
-			if (normalized.length > 0) {
-				unique.add(normalized);
-			}
-		}
-		return Array.from(unique);
-	}
-
-	get promptOptions(): NormalizedBuildSystemPromptOptions {
-		const toolSnippets: Record<string, string> = {};
-		for (const name of this.catalog.keys()) {
-			const snippet = this.toolPromptSnippets.get(name);
-
-			if (snippet) toolSnippets[name] = snippet;
-		}
-
-		return normalizeBuildSystemPromptOptions({
+		const options: SystemPromptOptions = {
 			cwd: this.session.cwd,
 			skills: [...this.session.resources.skills.values()],
 			selectedTools: this.getActiveToolNames(),
 			hiddenTools: [...this.hiddenDeclarations],
 			model: this.promptModel(),
-			toolSnippets,
-			toolGuidelines: Object.fromEntries(this.toolPromptGuidelines),
-		});
+			toolGuidelines,
+			appendSystemPrompt: "",
+			sections: {},
+			contextFiles: [],
+		};
+		this.prepareDiscovery(options, record);
+		return options;
 	}
 
 	preparePatch(
-		options: NormalizedBuildSystemPromptOptions,
+		options: SystemPromptOptions,
 		messages: AgentMessage[] = this.session.agent.state.messages,
 	): SystemMessage | undefined {
-		options.selectedTools = this.applyToolLoadout(options.selectedTools).map((tool) => tool.name);
-
-		options.hiddenTools = [...this.hiddenDeclarations];
-
 		options.model = this.promptModel();
 		return systemPatch(messages, preparedSections(options));
 	}
 
-	installHiddenDeclarationsProjection(): void {
-		const previousTransformContext = this.session.agent.transformContext;
-		this.session.agent.transformContext = async (messages, signal) => {
-			const transformed = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
-			const hidden = this.hiddenDeclarations;
-			if (hidden.size === 0) return transformed;
-			return transformed.map((message) => {
-				if (message.role !== "system" || (!message.toolsAdded && !message.toolsRemoved)) return message;
-				const { toolsAdded, toolsRemoved, ...rest } = message;
-				const added = toolsAdded?.filter((tool) => !hidden.has(tool.name)) ?? [];
-				const removed = toolsRemoved?.filter((tool) => !hidden.has(tool.name)) ?? [];
-				return {
-					...rest,
-					...(added.length > 0 ? { toolsAdded: added } : {}),
-					...(removed.length > 0 ? { toolsRemoved: removed } : {}),
-				};
-			});
-		};
+	filterHiddenDeclarations(messages: AgentMessage[]): AgentMessage[] {
+		const hidden = this.hiddenDeclarations;
+		if (hidden.size === 0) return messages;
+		return messages.map((message) => {
+			if (message.role !== "system" || (!message.toolsAdded && !message.toolsRemoved)) return message;
+			const { toolsAdded, toolsRemoved, ...rest } = message;
+			const added = toolsAdded?.filter((tool) => !hidden.has(tool.name)) ?? [];
+			const removed = toolsRemoved?.filter((tool) => !hidden.has(tool.name)) ?? [];
+			return {
+				...rest,
+				...(added.length > 0 ? { toolsAdded: added } : {}),
+				...(removed.length > 0 ? { toolsRemoved: removed } : {}),
+			};
+		});
 	}
 
 	refreshRegistry(initial?: string[]): void {
@@ -308,22 +255,6 @@ export class SessionTools {
 			const item = definitions.get(name);
 			return item ? [[name, item] as const] : [];
 		}));
-		this.toolPromptSnippets = new Map(
-			Array.from(this.catalog.values())
-				.map(({ definition }) => {
-					const snippet = this.normalizePromptSnippet(definition.promptSnippet);
-					return snippet ? ([definition.name, snippet] as const) : undefined;
-				})
-				.filter((entry): entry is readonly [string, string] => entry !== undefined),
-		);
-		this.toolPromptGuidelines = new Map(
-			Array.from(this.catalog.values())
-				.map(({ definition }) => {
-					const guidelines = this.normalizePromptGuidelines(definition.promptGuidelines);
-					return guidelines.length > 0 ? ([definition.name, guidelines] as const) : undefined;
-				})
-				.filter((entry): entry is readonly [string, string[]] => entry !== undefined),
-		);
 
 		// 子任务的直接工具由委派时的快照决定，迟到的 MCP 服务也不能扩大选择。
 		const { assignedTools } = this.session.tools;

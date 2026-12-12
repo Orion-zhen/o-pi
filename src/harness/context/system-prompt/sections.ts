@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getCurrentSystemMessage, type SystemMessage } from "@earendil-works/pi-ai";
-import type { NormalizedBuildSystemPromptOptions as PromptOptions } from "./options.ts";
+import type { SystemPromptOptions as PromptOptions } from "./options.ts";
 
 function renderModel({ id, name, provider }: NonNullable<PromptOptions["model"]>): string {
 	const details = name === id ? `provider: ${provider}` : `id: ${id}, provider: ${provider}`;

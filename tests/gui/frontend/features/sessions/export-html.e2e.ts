@@ -13,7 +13,7 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 	const user = manager.appendMessage({ role: "user", timestamp: 1, content: [
 		{ type: "text", text: "查看结果" },
 		{ type: "image", mimeType: "image/png", data: createCanvas(2, 2).toBuffer("image/png").toString("base64") },
-	] });
+	] }).id;
 	manager.appendMessage(assistant([call]));
 	manager.appendMessage({ ...result, content: [{ type: "text", text: "x".repeat(70_000) + "完整结果" }] });
 	manager.appendMessage(assistant([{ type: "text", text: "旧分支回复" }], "stop"));

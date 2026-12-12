@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
 
-import { createTextTokenMatcher, splitTokens } from "../../../../workspace/code-index/source/text.ts";
+import { createTextTokenMatcher } from "../../../../workspace/code-index/source/text.ts";
 import type { CodeDocument } from "../../../../workspace/code-index/types.ts";
 import { languageFromPath } from "../../../../platform/syntax-tree/grammars.ts";
 import type { ScannedLine } from "../../../../workspace/filesystem/contracts/content.ts";
@@ -8,7 +8,7 @@ import { scannedTextLines, utf8ByteOffset } from "../../../../workspace/filesyst
 import type { FsOperationContext, FsResult } from "../../../../workspace/filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../../../workspace/filesystem/contracts/workspace.ts";
 import { fail, mapFsError, type ToolOutcome } from "../../shared/result.ts";
-import type { LexicalTextAnchor, TextFileEvidence, TextHit } from "../candidates.ts";
+import type { LexicalTextAnchor, TextHit } from "../candidates.ts";
 import type { GrepDocuments, ScanSource } from "../analysis/documents.ts";
 import type { ScopeInventory, ScopedFile } from "./inventory.ts";
 import type { QueryPlan } from "../query-plan.ts";
@@ -40,7 +40,7 @@ export interface TextScanResult {
 	readonly analysisFiles: readonly ScannedCodeFile[];
 	readonly hits: readonly TextHit[];
 	readonly totalHits: number;
-	readonly fileEvidence: readonly TextFileEvidence[];
+	readonly anchors: readonly LexicalTextAnchor[];
 	readonly stats: TextScanStats;
 	readonly scopeErrors: readonly GrepScopeError[];
 }
@@ -54,7 +54,6 @@ export interface TextScannerContext {
 interface PreparedTextQuery {
 	readonly queryMode: QueryPlan["queryMode"];
 	readonly matcher: GrepLineMatcher;
-	readonly queryTerms: readonly string[];
 	readonly matchTerms: (line: string) => readonly string[];
 	readonly phrase: string;
 }
@@ -63,19 +62,25 @@ interface FileScanSuccess {
 	readonly document: CodeDocument | undefined;
 	readonly hits: TextHit[];
 	readonly totalHits: number;
-	readonly evidence: TextFileEvidence;
+	readonly matchedTermCount: number;
+	readonly anchors: LexicalTextAnchor[];
 	readonly totalAnchors: number;
 }
 
 /** 通过 filesystem line scan 产生 regex/literal 事实命中，并同步收集零命中回退所需的有界词法证据。 */
 export async function scanInventoryText(
 	inventory: ScopeInventory,
-	plan: Pick<QueryPlan, "queryMode" | "regex" | "targetTerms" | "targetQuery">,
+	plan: QueryPlan,
 	context: TextScannerContext,
 ): Promise<ToolOutcome<TextScanResult>> {
 	const matcher = new GrepLineMatcher(plan.regex, plan.queryMode === "literal");
 	try {
-		return await scanText(inventory, prepareTextQuery(plan, matcher), context);
+		return await scanText(inventory, {
+			queryMode: plan.queryMode,
+			matcher,
+			matchTerms: createTextTokenMatcher(plan.queryTerms),
+			phrase: plan.targetQuery.toLocaleLowerCase(),
+		}, context);
 	} catch (error) {
 		if (context.operation.signal.aborted || error instanceof WorkerTaskAbortedError) return aborted(inventory.scopes[0].input);
 		throw error;
@@ -86,14 +91,13 @@ export async function scanInventoryText(
 
 async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, context: TextScannerContext): Promise<ToolOutcome<TextScanResult>> {
 	const hits: TextHit[] = [];
-	const fileEvidence: TextFileEvidence[] = [];
+	const anchors: LexicalTextAnchor[] = [];
 	const codeEvidence = new Map<string, { document: CodeDocument | undefined; hits: number; priority: number }>();
 	const scopeErrors: GrepScopeError[] = [];
 	const skipped = { ...inventory.skipped };
 	let searchedFiles = 0;
 	let searchedBytes = 0;
 	let totalHits = 0;
-	let storedAnchors = 0;
 	let droppedTextHits = 0;
 	let droppedRelatedAnchors = 0;
 
@@ -128,19 +132,17 @@ async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, con
 			searchedFiles += 1;
 			searchedBytes += file.snapshot.sizeBytes;
 			totalHits += scanned.value.totalHits;
-			const retainedHits = scanned.value.hits.slice(0, Math.max(0, MAX_STORED_TEXT_HITS - hits.length));
+			const retainedHits = scanned.value.hits.slice(0, MAX_STORED_TEXT_HITS - hits.length);
 			hits.push(...retainedHits);
 			droppedTextHits += scanned.value.totalHits - retainedHits.length;
-			const retainedAnchors = scanned.value.evidence.anchors.slice(0, Math.max(0, MAX_STORED_LEXICAL_ANCHORS - storedAnchors));
-			const evidence = { ...scanned.value.evidence, anchors: retainedAnchors };
-			fileEvidence.push(evidence);
+			const retainedAnchors = scanned.value.anchors.slice(0, MAX_STORED_LEXICAL_ANCHORS - anchors.length);
+			anchors.push(...retainedAnchors);
 			if (languageFromPath(file.path) !== "text") {
 				const exact = (codeEvidence.get(file.path)?.hits ?? 0) + retainedHits.length;
 				const phrases = retainedAnchors.filter(anchor => anchor.phrase).length;
-				const priority = exact * 1_000_000 + phrases * 100_000 + evidence.matchedTerms.length * 10_000;
+				const priority = exact * 1_000_000 + phrases * 100_000 + scanned.value.matchedTermCount * 10_000;
 				codeEvidence.set(file.path, { document: scanned.value.document, hits: exact, priority });
 			}
-			storedAnchors += retainedAnchors.length;
 			droppedRelatedAnchors += scanned.value.totalAnchors - retainedAnchors.length;
 		}
 	}
@@ -155,7 +157,7 @@ async function scanText(inventory: ScopeInventory, query: PreparedTextQuery, con
 		analysisFiles,
 		hits,
 		totalHits,
-		fileEvidence,
+		anchors,
 		stats: {
 			searchedFiles,
 			searchedBytes,
@@ -222,15 +224,9 @@ async function scanFile(
 			if (appendLine(line)) await flush();
 		}
 	} else {
-		const opened = await context.filesystem.content.scanLines(file.ref, file.snapshot);
-		if (!opened.ok) return opened;
-		try {
-			for await (const result of opened.value) {
-				if (!result.ok) return result;
-				if (appendLine(result.value)) await flush();
-			}
-		} finally {
-			await opened.value.close();
+		for await (const result of context.filesystem.content.scanLines(file.ref, file.snapshot)) {
+			if (!result.ok) return result;
+			if (appendLine(result.value)) await flush();
 		}
 	}
 	await flush();
@@ -241,26 +237,9 @@ async function scanFile(
 			hits: fileHits,
 			totalHits,
 			totalAnchors,
-			evidence: {
-				path: file.path,
-				matchedTerms: query.queryTerms.filter((term) => matchedTerms.has(term)),
-				anchors,
-			},
+			matchedTermCount: matchedTerms.size,
+			anchors,
 		},
-	};
-}
-
-function prepareTextQuery(
-	plan: Pick<QueryPlan, "queryMode" | "regex" | "targetTerms" | "targetQuery">,
-	matcher: GrepLineMatcher,
-): PreparedTextQuery {
-	const queryTerms = uniqueLowerTerms(plan.targetTerms.flatMap(splitTokens));
-	return {
-		queryMode: plan.queryMode,
-		matcher,
-		queryTerms,
-		matchTerms: createTextTokenMatcher(queryTerms),
-		phrase: plan.targetQuery.trim().toLocaleLowerCase(),
 	};
 }
 
@@ -297,13 +276,9 @@ function createLexicalAnchor(
 		byteStart: line.byteStart,
 		byteEnd: line.byteEnd,
 		lineText: line.text,
-		matchedTerms: [...matchedTerms],
+		matchedTerms,
 		phrase,
 	};
-}
-
-function uniqueLowerTerms(terms: readonly string[]): string[] {
-	return [...new Set(terms.map((term) => term.toLocaleLowerCase()).filter((term) => term.length > 0))];
 }
 
 function aborted(path: string): ReturnType<typeof fail> {

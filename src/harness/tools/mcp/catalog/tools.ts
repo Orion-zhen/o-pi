@@ -7,9 +7,7 @@ import { createMcpResourceToolDefinitions } from "./resources.ts";
 import { getMcpToolExposure } from "../validate.ts";
 import { exposureOf, isDemoted, isEnabled, type McpServer } from "../server.ts";
 
-export type McpCatalogTools = ToolSelection & { registerTool(tool: McpDefinition): void };
-
-export function connectionTools(servers: McpServer[], catalog: McpCatalogTools, toolOwners: Map<string, string>) {
+export function connectionTools(servers: McpServer[], catalog: ToolSelection, toolOwners: Map<string, string>, register: (tool: McpDefinition) => void) {
 	const serverTools = new Map<string, Set<string>>();
 
 	const definitions = new Map<string, McpDefinition>();
@@ -62,13 +60,13 @@ export function connectionTools(servers: McpServer[], catalog: McpCatalogTools, 
 				readableResources: () => resourceServers().some((current) => current.name === server),
 			});
 			definitions.set(definition.name, definition);
-			catalog.registerTool(definition);
+			register(definition);
 		}
 		serverTools.set(server, current);
 
 		for (const name of previous) {
 			const definition = definitions.get(name);
-			if (!current.has(name) && definition) catalog.registerTool({ ...definition, exposure: "hidden" });
+			if (!current.has(name) && definition) register({ ...definition, exposure: "hidden" });
 		}
 		syncResourceTools();
 	};
@@ -88,10 +86,10 @@ export function connectionTools(servers: McpServer[], catalog: McpCatalogTools, 
 		const wasDirect = resourceToolsExposure === "direct";
 		resourceToolsExposure = next;
 		const resourceDefinitions = createMcpResourceToolDefinitions({ exposure: next, servers: resourceServers });
-		for (const definition of resourceDefinitions) catalog.registerTool(definition);
+		for (const definition of resourceDefinitions) register(definition);
 		if (wasDirect) {
 			const names = new Set(resourceDefinitions.map((definition) => definition.name));
-			catalog.setActiveTools(catalog.getActiveTools().filter((name) => !names.has(name)));
+			catalog.setActiveToolsByName(catalog.getActiveToolNames().filter((name) => !names.has(name)));
 		}
 	};
 

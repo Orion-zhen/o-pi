@@ -1,10 +1,27 @@
 import type { ResolvedReadRange } from "../../../platform/text/read-ranges.ts";
+import type { ReadSuccess } from "./types.ts";
 
 export interface TextSlice {
 	readonly content: string;
 	readonly startLine: number;
 	readonly endLine: number;
 	readonly truncated: boolean;
+}
+
+export function describeText(text: string) {
+	let totalLines = 0;
+	let newline: ReadSuccess["newline"] = "none";
+	let end = 0;
+	while (end < text.length) {
+		end = lineEnd(text, end);
+		totalLines++;
+		if (text[end - 1] === "\r") newline = "mixed";
+		else if (text[end - 1] === "\n") {
+			const kind = text[end - 2] === "\r" ? "crlf" : "lf";
+			newline = newline === "none" || newline === kind ? kind : "mixed";
+		}
+	}
+	return { totalLines, newline };
 }
 
 /** 保留行终止符。单行大于整个字节预算时返回 undefined。 */

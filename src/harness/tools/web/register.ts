@@ -7,8 +7,8 @@ import { webSearchTelemetry } from "./telemetry/websearch.ts";
 import {
 	type WebFetchProgressDetails,
 	type WebSearchProgressDetails,
-	type WebToolsRuntime,
 } from "./core/types.ts";
+import { createWebToolsRuntime } from "./runtime.ts";
 import { webSearchOutputSchema, webSearchStructuredOutput } from "./search/structured-output.ts";
 import { readPrivateNetworkGrant } from "./network/private-network-grant.ts";
 
@@ -67,34 +67,20 @@ const webFetchParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
-/** 注册轻量工具壳，执行时按需加载 runtime。 */
 export function createWebTools(add: AddWorkspaceTool, telemetry?: ToolTelemetrySink) {
 	const registerTool = workspaceRegistrar(add, telemetry);
-	let runtimePromise: Promise<WebToolsRuntime> | undefined;
-	let shuttingDown = false;
-	const getRuntime = (): Promise<WebToolsRuntime> => {
-		if (shuttingDown) return Promise.reject(new Error("web-tools runtime is shutting down"));
-		if (runtimePromise !== undefined) return runtimePromise;
-		const pending = loadDefaultRuntime();
-		runtimePromise = pending;
-		void pending.catch(() => {
-			if (runtimePromise === pending) runtimePromise = undefined;
-		});
-		return pending;
-	};
+	const runtime = createWebToolsRuntime();
 
 	registerTool({
 		tool: {
 			name: "websearch",
 			label: "websearch",
 			description: "Search the web; return page titles, URLs, and snippets.",
-			promptSnippet: "search the web",
 			promptGuidelines: [WEB_CONTENT_GUIDELINE],
 			parameters: webSearchParameters,
 			outputSchema: webSearchOutputSchema,
 			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 			async execute(_toolCallId, params, signal, onUpdate) {
-				const runtime = await getRuntime();
 				const result = await runtime.search(params, {
 					...(signal !== undefined ? { signal } : {}),
 					...(onUpdate
@@ -121,7 +107,6 @@ export function createWebTools(add: AddWorkspaceTool, telemetry?: ToolTelemetryS
 			name: "webfetch",
 			label: "webfetch",
 			description: "Read static HTTP(S) content: web text, images, or PDF text/pages.",
-			promptSnippet: "read a known URL",
 			promptGuidelines: [WEB_CONTENT_GUIDELINE],
 			parameters: webFetchParameters,
 			async execute(_toolCallId, params, signal, onUpdate, ctx) {
@@ -139,7 +124,6 @@ export function createWebTools(add: AddWorkspaceTool, telemetry?: ToolTelemetryS
 						: {}),
 					acceptsImages,
 				};
-				const runtime = await getRuntime();
 				const result = await runtime.fetch(params, executionContext);
 				const media = acceptsImages ? (result.media ?? []) : [];
 				return {
@@ -159,15 +143,5 @@ export function createWebTools(add: AddWorkspaceTool, telemetry?: ToolTelemetryS
 		telemetry: webFetchTelemetry,
 	});
 
-	return async () => {
-		shuttingDown = true;
-		const pending = runtimePromise;
-		runtimePromise = undefined;
-		if (pending !== undefined) await (await pending).close();
-	};
-}
-
-async function loadDefaultRuntime(): Promise<WebToolsRuntime> {
-	const { createWebToolsRuntime } = await import("./runtime.ts");
-	return createWebToolsRuntime();
+	return runtime.close;
 }

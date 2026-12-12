@@ -1,7 +1,7 @@
 import { hasStructuralRange } from "../../../../workspace/code-index/units/structure.ts";
 import { codeRegionMetadata } from "../analysis/unit-metadata.ts";
 import { compareCodeUnitNesting } from "../../../../workspace/code-index/units/declarations.ts";
-import { createTextTokenMatcher, tokenizeText } from "../../../../workspace/code-index/source/text.ts";
+import { createTextTokenMatcher } from "../../../../workspace/code-index/source/text.ts";
 import { compactDisplayLine, firstTermFocus } from "../output/display.ts";
 import {
 	createSemanticCodeRegion,
@@ -40,11 +40,10 @@ export function buildRankedRegions(
 	const relatedIds = new Set(semantic.flatMap(file => file.selectedIds));
 	const byId = new Map(relatedRegions(files, relatedIds).map(region => [region.id, region]));
 	const units = files.flatMap((file) => file.analysis.units).filter(hasStructuralRange);
-	const queryTerms = uniqueTerms(plan.targetTerms.length > 0 ? plan.targetTerms : [plan.query]);
-	const groupedAnchors = groupLexicalAnchors(scan.fileEvidence, units);
+	const groupedAnchors = groupLexicalAnchors(scan.anchors, units);
 	const entries = [
-		...anchoredUnitCandidates(groupedAnchors.byUnit, units, queryTerms, limits.grep_regional_display_limit),
-		...lexicalAnchorCandidates(groupedAnchors.outside, queryTerms),
+		...anchoredUnitCandidates(groupedAnchors, units, plan.queryTerms, limits.grep_regional_display_limit),
+		...lexicalAnchorCandidates(groupedAnchors.get(undefined) ?? [], plan.queryTerms),
 	];
 	mergeEntries(byId, entries);
 	const ranked = rankCodeRegions(plan, [...byId.values()]);
@@ -53,7 +52,7 @@ export function buildRankedRegions(
 }
 
 function anchoredUnitCandidates(
-	anchorsByUnit: ReadonlyMap<string, readonly LexicalTextAnchor[]>,
+	anchorsByUnit: ReadonlyMap<string | undefined, readonly LexicalTextAnchor[]>,
 	units: readonly GrepCodeUnit[],
 	queryTerms: readonly string[],
 	displayLimit: number,
@@ -63,8 +62,8 @@ function anchoredUnitCandidates(
 	const matchTerms = createTextTokenMatcher(queryTerms);
 	for (const item of units) {
 		const anchors = anchorsByUnit.get(item.id);
-		if (anchors === undefined || anchors.length === 0) continue;
-		const anchorTerms = new Set(anchors.flatMap((anchor) => anchor.matchedTerms.map(normalizeTerm)));
+		if (!anchors) continue;
+		const anchorTerms = new Set(anchors.flatMap(anchor => anchor.matchedTerms));
 		const declarationTerms = new Set(matchTerms(item.signature ?? ""));
 		const structureTerms = new Set([
 			...declarationTerms,
@@ -75,7 +74,7 @@ function anchoredUnitCandidates(
 		const highCoverage = anchors.some((anchor) => anchor.phrase)
 			|| (queryTerms.length > 1 && matchedTerms.length / queryTerms.length >= 0.6);
 		const displayLines = anchors
-			.filter((anchor) => !anchor.matchedTerms.every((term) => declarationTerms.has(normalizeTerm(term))))
+			.filter((anchor) => !anchor.matchedTerms.every(term => declarationTerms.has(term)))
 			.sort(compareAnchors)
 			.slice(0, displayLimit)
 			.map(anchorDisplayLine);
@@ -93,38 +92,12 @@ function anchoredUnitCandidates(
 	return result;
 }
 
-function groupLexicalAnchors(
-	evidence: readonly { readonly path: string; readonly anchors: readonly LexicalTextAnchor[] }[],
-	units: readonly GrepCodeUnit[],
-): { readonly byUnit: ReadonlyMap<string, readonly LexicalTextAnchor[]>; readonly outside: readonly LexicalTextAnchor[] } {
-	const unitsByPath = new Map<string, GrepCodeUnit[]>();
-	for (const item of units) {
-		const grouped = unitsByPath.get(item.path);
-		if (grouped === undefined) unitsByPath.set(item.path, [item]);
-		else grouped.push(item);
-	}
-	for (const grouped of unitsByPath.values()) {
-		grouped.sort(compareCodeUnitNesting);
-	}
-	const byUnit = new Map<string, LexicalTextAnchor[]>();
-	const outside: LexicalTextAnchor[] = [];
-	for (const file of evidence) {
-		for (const anchor of file.anchors) {
-			const enclosing = smallestEnclosingUnit(unitsByPath.get(file.path) ?? [], anchor);
-			if (enclosing === undefined) {
-				outside.push(anchor);
-				continue;
-			}
-			const grouped = byUnit.get(enclosing.id);
-			if (grouped === undefined) byUnit.set(enclosing.id, [anchor]);
-			else grouped.push(anchor);
-		}
-	}
-	return { byUnit, outside };
-}
-
-function smallestEnclosingUnit(units: readonly GrepCodeUnit[], anchor: LexicalTextAnchor): GrepCodeUnit | undefined {
-	return units.find((item) => item.startLine <= anchor.line && anchor.line <= item.endLine);
+/** 按最小包围单元分组，未归属的行单独作为文本候选。 */
+function groupLexicalAnchors(anchors: readonly LexicalTextAnchor[], units: readonly GrepCodeUnit[]) {
+	const unitsByPath = Map.groupBy(units, unit => unit.path);
+	for (const grouped of unitsByPath.values()) grouped.sort(compareCodeUnitNesting);
+	return Map.groupBy(anchors, ({ path, line }) =>
+		unitsByPath.get(path)?.find(unit => unit.startLine <= line && line <= unit.endLine)?.id);
 }
 
 function lexicalAnchorCandidates(
@@ -256,14 +229,6 @@ function compareLocalEntriesStable(left: LocalEntry, right: LocalEntry): number 
 	return compareString(left.region.path, right.region.path)
 		|| left.region.startLine - right.region.startLine
 		|| compareString(left.region.id, right.region.id);
-}
-
-function uniqueTerms(values: readonly string[]): string[] {
-	return [...new Set(values.flatMap((value) => [...tokenizeText(value).keys()]))];
-}
-
-function normalizeTerm(value: string): string {
-	return value.toLocaleLowerCase();
 }
 
 function unique<T>(values: readonly [T, ...T[]]): [T, ...T[]] {

@@ -23,13 +23,13 @@ it.each(["", "\n{\"type\":", "\n坏行\n{\"type\":"])('读取未终止的尾行 
 		+ JSON.stringify({ type: "message", id: "q", parentId: null, message: question("旧问题") }) + tail;
 	writeFileSync(file, prefix);
 	const manager = SessionManager.open(file);
-	expect(manager.buildSessionContext().messages).toEqual([question("旧问题")]);
+	expect(manager.buildSessionProjection().messages).toEqual([question("旧问题")]);
 	expect(readFileSync(file, "utf8")).toBe(prefix);
-	const id = manager.appendMessage(question("新问题"));
+	const id = manager.appendMessage(question("新问题")).id;
 	expect(readFileSync(file, "utf8").startsWith(prefix + '\n{"type":')).toBe(true);
 	const reopened = SessionManager.open(file);
 	expect(reopened.getBranch().map(e => e.id)).toEqual(["q", id]);
-	expect(reopened.buildSessionContext().messages).toEqual([question("旧问题"), question("新问题")]);
+	expect(reopened.buildSessionProjection().messages).toEqual([question("旧问题"), question("新问题")]);
 });
 
 it("打开空文件不改写，首条追加保留指定路径；非空的无效文件不被覆盖", () => {
@@ -47,24 +47,24 @@ it("打开空文件不改写，首条追加保留指定路径；非空的无效�
 it("首写与随后追加失败都不推进叶节点，重试不丢首条未回复的问题", () => {
 	const manager = SessionManager.create(temp.path);
 	const file = pathOf(manager);
-	const model = manager.appendModelChange("fixture", "patch");
-	const level = manager.appendThinkingLevelChange("high");
+	const model = manager.appendModelChange("fixture", "patch").id;
+	const level = manager.appendThinkingLevelChange("high").id;
 	expect(existsSync(manager.getSessionDir())).toBe(false);
 	mkdirSync(file, { recursive: true });
 	expect(() => manager.appendMessage(question("未写入"))).toThrow();
 	expect(manager.getLeafId()).toBe(level);
 	rmdirSync(file);
-	const first = manager.appendMessage(question("已写入"));
+	const first = manager.appendMessage(question("已写入")).id;
 	expect(SessionManager.open(file).getBranch().map(e => e.id)).toEqual([model, level, first]);
 	const prefix = readFileSync(file, "utf8");
 	renameSync(file, file + ".saved");
 	mkdirSync(file);
-	expect(() => manager.branchWithSummary(model, "未写入的分支摘要")).toThrow();
+	expect(() => manager.branchWithSummary(model, { summary: "未写入的分支摘要" })).toThrow();
 	expect(manager.getLeafId()).toBe(first);
 	expect(manager.getEntries().map(e => e.id)).toEqual([model, level, first]);
 	rmdirSync(file);
 	renameSync(file + ".saved", file);
-	const next = manager.appendMessage(question("继续"));
+	const next = manager.appendMessage(question("继续")).id;
 	const reopened = SessionManager.open(file);
 	expect(reopened.getLeafEntry()).toMatchObject({ id: next, parentId: first });
 	expect(readFileSync(file, "utf8").startsWith(prefix)).toBe(true);
@@ -74,13 +74,13 @@ it("重命名后可重开，fork 保留工具、摘要和独立用量条目", ()
 	const dir = join(temp.path, "shared");
 	const cwd = join(temp.path, "workspace");
 	const manager = SessionManager.create(cwd, dir);
-	const root = manager.appendMessage(question("question"));
+	const root = manager.appendMessage(question("question")).id;
 	const usage = { input: 10, output: 20, cacheRead: 30, cacheWrite: 40, totalTokens: 100,
 		cost: { input: 0.1, output: 0.2, cacheRead: 0.3, cacheWrite: 0.4, total: 1 } };
 	manager.appendMessage({ role: "toolResult", toolCallId: "call-1", toolName: "codemode", content: [], isError: false, usage, timestamp: 2 });
-	manager.appendCompaction("summary", root, 100, undefined, false, usage);
+	manager.appendCompaction({ summary: "summary", firstKeptEntryId: root, tokensBefore: 100, usage });
 	const abandoned = manager.appendUsage("cache_warm", "fixture", "patch", usage);
-	const leaf = manager.branchWithSummary(root, "另一条路径", undefined, false, usage);
+	const leaf = manager.branchWithSummary(root, { summary: "另一条路径", usage }).id;
 	const file = join(dir, "renamed.jsonl");
 	renameSync(pathOf(manager), file);
 	const reopened = SessionManager.open(file, dir);

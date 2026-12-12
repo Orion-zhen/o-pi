@@ -12,7 +12,7 @@ import type { GuiDialogs } from "./dialogs.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
 import type { GuiReports } from "../projection/reports.ts";
 import type { SessionApprovalStore } from "../../../harness/tools/approval/rules/store.ts";
-import { sessionStats } from "../../../harness/observability/stats/session.ts";
+import { sessionStats } from "../../../harness/observability/stats/collector.ts";
 export { sessionCommandSource } from "../../../harness/session/commands.ts";
 import type { GuiModelScope } from "./models.ts";
 import type { GuiModel } from "../../shared/protocol/state.ts";
@@ -37,11 +37,11 @@ export async function createGuiRuntime(
 	modelScope: GuiModelScope,
 ) {
 	const runtime = await openWorkspaceSession(sessionManager, { trust: bindings.trust, remote: bindings.remote, selectTrust: (title, choices) => bindings.dialogs.context().select(title, choices, { signal: bindings.signal }), signal: bindings.signal,
-		event: initialEvent, cachedScope, title: bindings.title,
-		mcp: { changed: bindings.toolsChanged, ui: bindings.dialogs.context(), openUrl: url => bindings.emit({ type: "auth", value: { type: "auth_url", url } }),
+		event: initialEvent, cachedScope,
+		mcp: { changed: bindings.toolsChanged, openUrl: url => bindings.emit({ type: "auth", value: { type: "auth_url", url } }),
 			openConfig: () => bindings.emit({ type: "panel", panel: { kind: "settings", category: "mcp" } }) },
-		presentation: { observeSubagent: bindings.observeSubagent, ui: bindings.dialogs.context(), approval: (...args) => bindings.dialogs.approve(...args), store: bindings.approvalStore },
-		sessionPresentation: { usageService: bindings.usageService, resourceWarnings: warnings => bindings.dialogs.resourceWarnings(warnings),
+		host: { kind: "gui", title: bindings.title, observeSubagent: bindings.observeSubagent, ui: bindings.dialogs.context(), approval: (...args) => bindings.dialogs.approve(...args), store: bindings.approvalStore,
+			usageService: bindings.usageService, resourceWarnings: warnings => bindings.dialogs.resourceWarnings(warnings),
 			attention: value => bindings.emit({ type: "notification", value }),
 			usage: value => bindings.emit({ type: "panel", panel: { kind: "usage", value } }) },
 		onModels(config, error) {

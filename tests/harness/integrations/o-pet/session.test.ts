@@ -1,8 +1,6 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { createSessionEvents } from "../../../../src/harness/session/events.ts";
 import type { MessageUpdateEvent } from "../../../../src/harness/session/events.ts";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { APPROVAL_STATUS_CHANNEL } from "../../../../src/harness/tools/approval/events.ts";
 import { openPet } from "../../../../src/harness/integrations/o-pet/session.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
 import { listenForPet, usePetEndpoint } from "./fixtures.ts";
@@ -18,8 +16,7 @@ const assistant: AssistantMessage = {
 
 async function openSession() {
 	const { messages } = await listenForPet();
-	const events = createSessionEvents();
-	const pet = openPet("session-from-pi", events);
+	const pet = openPet("session-from-pi");
 	if (!pet) throw new Error("没有桌宠连接");
 	const close = pet.close;
 	onTestFinished(close);
@@ -29,18 +26,18 @@ async function openSession() {
 		await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "goodbye" }));
 		return messages.slice(1, -1);
 	}
-	return { pet, events, finish };
+	return { pet, finish };
 }
 
 it.runIf(process.platform === "win32" || process.platform === "linux")("缺少默认端点配置时，会话启动但不绑定桌宠", () => {
 	delete process.env.O_PET_ENDPOINT;
 	delete process.env[process.platform === "win32" ? "USERNAME" : "XDG_RUNTIME_DIR"];
-	expect(openPet("session", createSessionEvents())).toBeUndefined();
+	expect(openPet("session")).toBeUndefined();
 
 });
 
 it("桌宠依次收到工具调用、审批、执行进度和下一轮回复", async () => {
-	const { pet, events, finish } = await openSession();
+	const { pet, finish } = await openSession();
 	vi.useFakeTimers({ toFake: ["Date"], now: 0 });
 	const update = (event: Extract<MessageUpdateEvent["assistantMessageEvent"], { contentIndex: number }>) =>
 		pet.message_update({ type: "message_update", message: event.partial, assistantMessageEvent: event });
@@ -56,8 +53,8 @@ it("桌宠依次收到工具调用、审批、执行进度和下一轮回复", a
 	update({ type: "toolcall_end", contentIndex: 1, partial: request, toolCall: call });
 	pet.message_end({ type: "message_end", message: request });
 	pet.tool_execution_start({ type: "tool_execution_start", ...tool });
-	events.emit(APPROVAL_STATUS_CHANNEL, { type: "requested", toolCallId, toolName });
-	events.emit(APPROVAL_STATUS_CHANNEL, { type: "resolved", toolCallId, outcome: "approved" });
+	pet.approval({ type: "requested", toolCallId, toolName });
+	pet.approval({ type: "resolved", toolCallId, outcome: "approved" });
 	for (const elapsed of [100, 300, 2_000]) {
 		vi.setSystemTime(elapsed);
 		pet.tool_execution_update({ type: "tool_execution_update", ...tool, partialResult: { content: [{ type: "text", text: "Building…" }] } });

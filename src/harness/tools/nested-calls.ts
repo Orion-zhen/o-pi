@@ -1,34 +1,25 @@
 import type {
-	AgentTool,
+	AgentEvent,
 	AgentToolCall,
 	AgentToolCallOutcome,
-	AgentToolResult,
-	AgentToolUpdateCallback,
+	RunToolCallOptions,
 } from "@earendil-works/pi-agent-core";
-import type { JsonObject, NestedToolCallRecord, NestedToolCalls, TextContent, Usage } from "@earendil-works/pi-ai";
+import { contentText, type JsonObject, type NestedToolCallRecord, type NestedToolCalls, type ToolResultMessage, type Usage } from "@earendil-works/pi-ai";
 import { combineUsage } from "../models/requests/usage.ts";
 
-export const NESTED_CALL_LIMITS = {
+const NESTED_CALL_LIMITS = {
 	maxCalls: 256,
 	maxArgumentBytesPerCall: 8 * 1024,
 	maxArgumentBytesTotal: 32 * 1024,
 	maxErrorChars: 500,
 } as const;
 
-const encoder = new TextEncoder();
-
-export interface NestedCallSummary {
-	calls: NestedToolCalls | undefined;
-	usage: Usage | undefined;
-}
-
-export class NestedCallRecorder {
+class NestedCallRecorder {
 	private readonly calls: NestedToolCallRecord[] = [];
-	private readonly startedAt = new Map<NestedToolCallRecord, number>();
 	private complete = true;
 	private argumentBytes = 0;
-
-	private usage: Usage | undefined;
+	nextId = 1;
+	usage: Usage | undefined;
 
 	start(toolCall: AgentToolCall): NestedToolCallRecord | undefined {
 		if (this.calls.length >= NESTED_CALL_LIMITS.maxCalls) {
@@ -36,8 +27,8 @@ export class NestedCallRecorder {
 			return undefined;
 		}
 		const record: NestedToolCallRecord = { id: toolCall.id, name: toolCall.name, status: "unfinished" };
-		const json = JSON.stringify(toolCall.arguments ?? {});
-		const bytes = encoder.encode(json).length;
+		const json = JSON.stringify(toolCall.arguments);
+		const bytes = Buffer.byteLength(json);
 		if (
 			bytes > NESTED_CALL_LIMITS.maxArgumentBytesPerCall ||
 			this.argumentBytes + bytes > NESTED_CALL_LIMITS.maxArgumentBytesTotal
@@ -49,179 +40,101 @@ export class NestedCallRecorder {
 			this.argumentBytes += bytes;
 		}
 		this.calls.push(record);
-		this.startedAt.set(record, performance.now());
 		return record;
 	}
 
-	finish(record: NestedToolCallRecord | undefined, isError: boolean, errorText: string): void {
+	finish(record: NestedToolCallRecord | undefined, startedAt: number, { isError, result }: AgentToolCallOutcome) {
+		if (result.usage) this.usage = this.usage ? combineUsage(this.usage, result.usage) : result.usage;
 		if (!record) return;
 		record.status = isError ? "error" : "ok";
-		record.durationMs = Math.round(performance.now() - (this.startedAt.get(record) ?? performance.now()));
-		this.startedAt.delete(record);
-		if (isError && errorText) record.error = errorText.slice(0, NESTED_CALL_LIMITS.maxErrorChars);
+		record.durationMs = Math.round(performance.now() - startedAt);
+		if (isError) {
+			const text = contentText(result.content);
+			if (text) record.error = text.slice(0, NESTED_CALL_LIMITS.maxErrorChars);
+		}
 	}
 
-	addUsage(usage: Usage): void {
-		this.usage = this.usage ? combineUsage(this.usage, usage) : usage;
-	}
-
-	get totalUsage(): Usage | undefined {
-		return this.usage;
-	}
-
-	snapshot(): NestedToolCalls | undefined {
-		if (this.calls.length === 0 && this.complete) return undefined;
+	snapshot(): NestedToolCalls {
 		const calls = this.calls.map((call) => ({ ...call }));
 		return { calls, complete: this.complete && calls.every((call) => call.status !== "unfinished") };
 	}
 }
 
-export interface NestedToolCallOptions {
-	signal?: AbortSignal;
-	onUpdate?: AgentToolUpdateCallback;
-}
+export type NestedToolExecutionEvent = Extract<AgentEvent, {
+	type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end";
+}> & { parentToolCallId: string };
 
-export type NestedToolExecutionEvent =
-	| { type: "tool_execution_start"; toolCallId: string; toolName: string; args: unknown; parentToolCallId: string }
-	| {
-			type: "tool_execution_update";
-			toolCallId: string;
-			toolName: string;
-			args: unknown;
-			partialResult: AgentToolResult<unknown>;
-			parentToolCallId: string;
-	  }
-	| {
-			type: "tool_execution_end";
-			toolCallId: string;
-			toolName: string;
-			result: AgentToolResult<unknown>;
-			isError: boolean;
-			durationMs?: number;
-			parentToolCallId: string;
-	  };
-
-export interface NestedToolCallHost {
-	getTools(): readonly AgentTool[];
-	isSequential(): boolean;
+interface NestedToolCallHost {
+	isSequential(name: string): boolean;
 	runToolCall(
 		toolCall: AgentToolCall,
 		parentToolCallId: string,
-		signal: AbortSignal | undefined,
-		onUpdate: (partialResult: AgentToolResult<unknown>) => Promise<void>,
+		signal: AbortSignal,
+		onUpdate: NonNullable<RunToolCallOptions["onUpdate"]>,
 	): Promise<AgentToolCallOutcome>;
 	emit(event: NestedToolExecutionEvent): Promise<void>;
 }
 
-interface CallScope {
-	recorder: NestedCallRecorder;
-	nextId: number;
-
-	holdsQueue: boolean;
-}
-
-function textOf(result: AgentToolResult<unknown>): string {
-	return (result.content ?? [])
-		.filter((block): block is TextContent => block.type === "text")
-		.map((block) => block.text)
-		.join("\n");
-}
-
 export class NestedToolCallRunner {
-	private readonly host: NestedToolCallHost;
+	private readonly scripts = new Map<string, NestedCallRecorder>();
+	private queueTail = Promise.resolve();
+	private readonly pending = new Set<Promise<AgentToolCallOutcome>>();
 
-	private readonly scopes = new Map<string, CallScope>();
+	constructor(private readonly host: NestedToolCallHost) {}
 
-	private queueTail: Promise<void> = Promise.resolve();
-
-	constructor(host: NestedToolCallHost) {
-		this.host = host;
+	async execute(parentToolCallId: string, name: string, args: unknown, signal: AbortSignal): Promise<AgentToolCallOutcome> {
+		const call = this.run(parentToolCallId, name, args, signal);
+		this.pending.add(call);
+		try { return await call; } finally { this.pending.delete(call); }
 	}
 
-	async execute(
-		callerId: string,
-		name: string,
-		args: unknown,
-		options: NestedToolCallOptions = {},
-	): Promise<AgentToolCallOutcome> {
-		let scope = this.scopes.get(callerId);
-		if (!scope) {
-			scope = { recorder: new NestedCallRecorder(), nextId: 1, holdsQueue: false };
-			this.scopes.set(callerId, scope);
+	async settle() { await Promise.allSettled(this.pending); }
+
+	private async run(parentToolCallId: string, name: string, args: unknown, signal: AbortSignal) {
+		let script = this.scripts.get(parentToolCallId);
+		if (!script) {
+			script = new NestedCallRecorder();
+			this.scripts.set(parentToolCallId, script);
 		}
 		const toolCall: AgentToolCall = {
 			type: "toolCall",
-			id: `${callerId}/${scope.nextId++}`,
+			id: `${parentToolCallId}/${script.nextId++}`,
 			name,
 			arguments: (args ?? {}) as AgentToolCall["arguments"],
 		};
-		const record = scope.recorder.start(toolCall);
+		const record = script.start(toolCall);
+		const startedAt = performance.now();
+		const identity = { toolCallId: toolCall.id, toolName: name, parentToolCallId };
+		await this.host.emit({ type: "tool_execution_start", ...identity, args: toolCall.arguments });
+
+		// 脚本之间共享串行工具队列，普通工具可并发执行。
+		const run = () => this.host.runToolCall(toolCall, parentToolCallId, signal, partialResult =>
+			this.host.emit({ type: "tool_execution_update", ...identity, args: toolCall.arguments, partialResult }));
+		const outcome = await (this.host.isSequential(name) ? this.enqueue(run) : run());
+		script.finish(record, startedAt, outcome);
 		await this.host.emit({
-			type: "tool_execution_start",
-			toolCallId: toolCall.id,
-			toolName: name,
-			args: toolCall.arguments,
-			parentToolCallId: callerId,
-		});
-
-		const exclusive =
-			!scope.holdsQueue &&
-			(this.host.isSequential() ||
-				this.host.getTools().find((tool) => tool.name === name)?.executionMode === "sequential");
-		let release: (() => void) | undefined;
-		if (exclusive) {
-			const previous = this.queueTail;
-			this.queueTail = new Promise((resolve) => {
-				release = resolve;
-			});
-			await previous;
-		}
-		this.scopes.set(toolCall.id, {
-			recorder: scope.recorder,
-			nextId: 1,
-			holdsQueue: scope.holdsQueue || exclusive,
-		});
-		let outcome: AgentToolCallOutcome;
-		try {
-			outcome = await this.host.runToolCall(toolCall, callerId, options.signal, async (partialResult) => {
-				options.onUpdate?.(partialResult);
-				await this.host.emit({
-					type: "tool_execution_update",
-					toolCallId: toolCall.id,
-					toolName: name,
-					args: toolCall.arguments,
-					partialResult,
-					parentToolCallId: callerId,
-				});
-			});
-		} finally {
-			this.scopes.delete(toolCall.id);
-			release?.();
-		}
-
-		scope.recorder.finish(record, outcome.isError, textOf(outcome.result));
-
-		if (outcome.result.usage) scope.recorder.addUsage(outcome.result.usage);
-		await this.host.emit({
-			type: "tool_execution_end",
-			toolCallId: toolCall.id,
-			toolName: name,
-			result: outcome.result,
-			isError: outcome.isError,
+			type: "tool_execution_end", ...identity,
+			result: outcome.result, isError: outcome.isError,
 			...(outcome.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
-			parentToolCallId: callerId,
 		});
 		return outcome;
 	}
 
-	takeRecord(toolCallId: string): NestedCallSummary | undefined {
-		const scope = this.scopes.get(toolCallId);
-		this.scopes.delete(toolCallId);
-		if (!scope) return undefined;
-		return { calls: scope.recorder.snapshot(), usage: scope.recorder.totalUsage };
+	private enqueue(run: () => Promise<AgentToolCallOutcome>) {
+		const pending = this.queueTail.then(run);
+		this.queueTail = pending.then(() => undefined, () => undefined);
+		return pending;
+	}
+
+	attachTo(message: ToolResultMessage) {
+		const script = this.scripts.get(message.toolCallId);
+		if (!script) return;
+		this.scripts.delete(message.toolCallId);
+		message.nestedCalls = script.snapshot();
+		if (script.usage) message.usage = message.usage ? combineUsage(message.usage, script.usage) : script.usage;
 	}
 
 	clear(): void {
-		this.scopes.clear();
+		this.scripts.clear();
 	}
 }

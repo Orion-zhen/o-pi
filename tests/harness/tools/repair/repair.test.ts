@@ -8,7 +8,6 @@ import { localSession } from "../../../../src/harness/runtime/workspace-bindings
 import { bindSubagent } from "../../../../src/harness/tools/subagent/register.ts";
 import type { RepairObservation } from "../../../../src/harness/tools/repair/types.ts";
 import { captureTools } from "../../../helpers/tools.ts";
-import { createSessionEvents } from "../../../../src/harness/session/events.ts";
 
 function setup() {
 	const prepared = vi.fn<(event: RepairObservation) => void>();
@@ -16,7 +15,7 @@ function setup() {
 	const { registered, add } = captureTools<AgentTool>();
 	const session = localSession();
 	createFileTools(add, () => {}, session.openTools(process.cwd()).files, telemetry);
-	bindSubagent(add, { events: createSessionEvents(), appendUsage() {}, getAllTools: () => [], getActiveTools: () => [], getThinkingLevel: () => "off" }, session.agentWorkspace, telemetry);
+	bindSubagent(add, { onApproval() {}, appendUsage() {}, getAllTools: () => [], getActiveTools: () => [], getThinkingLevel: () => "off" }, session.agentWorkspace, telemetry);
 	function validated(name: string, rawArgs: JsonObject | string): unknown {
 		const tool = registered.find(item => item.name === name);
 		assert(tool?.prepareArguments, `Missing prepareArguments: ${name}`);

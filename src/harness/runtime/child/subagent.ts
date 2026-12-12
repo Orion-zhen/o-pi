@@ -22,10 +22,10 @@ async function runTask(task: ChildTask, approve: ParentApproval | undefined, rem
 	const manager = SessionManager.open(task.sessionFile, remote ? cwd : undefined, cwd);
 	const runtime = await openWorkspaceSession(manager, {
 		remote, signal, trust: new Map(task.trusted === undefined ? [] : [[cwd, task.trusted]]), selectTrust: ui.select,
-		event: { type: "session_start", reason: "startup" }, cachedScope: undefined, title: {},
-		...(task.profile && { profilePrompt: await readFile(task.profile, "utf8") }),
-		mcp: { ui, changed() {}, openConfig() {}, openUrl() {} },
-		presentation: { ui, parentApproval: approve, tools: task.tools }, selection: task,
+		event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
+		mcp: { changed() {}, openConfig() {}, openUrl() {} },
+		host: { kind: "subagent", ui, parentApproval: approve, tools: task.tools, selection: task,
+			...(task.profile && { profilePrompt: await readFile(task.profile, "utf8") }) },
 		onModels(_config, error) { if (error) ui.notify(error); },
 	});
 	const { session } = runtime;

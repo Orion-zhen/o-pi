@@ -9,6 +9,7 @@ import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { deferred } from "../../../helpers/async.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
+import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { readDialogs, readSnapshot, replayEvents } from "../read-snapshot.ts";
 
@@ -128,6 +129,29 @@ it("GUI 编辑同一服务的第二个协议，切换、重载、重开后按选
 		expect(readSnapshot(client).models.some(model => model.provider === provider)).toBe(false);
 		expect(readSnapshot(client).model?.provider).not.toBe(provider);
 	} finally { await other.close(); }
+});
+
+it("重开已编辑的溢出回复时按原条目 ID 隐藏失败尝试", async () => {
+	const manager = SessionManager.create(cwd);
+	manager.appendMessage({ role: "user", content: "ORIGINAL_REQUEST", timestamp: 1 });
+	const failed = manager.appendMessage({
+		...assistant([{ type: "text", text: "ORIGINAL_FAILURE" }], "error"), provider, model: "basic",
+		errorMessage: "Input length exceeds the model's maximum context length of 128000 tokens",
+	});
+	manager.appendContextEdit(failed.id, { content: "EDITED_FAILURE" });
+	const file = manager.getSessionFile();
+	if (!file) throw new Error("缺少会话文件");
+	const client = await start(file);
+	await dispatchCurrent(client, { action: "settings", ...readSnapshot(client).settings, compaction: true });
+	await dispatchCurrent(client, prompt("CONTINUE"));
+	const history = SessionManager.open(file).getBranch();
+	expect(history).toContainEqual(failed);
+	expect(history).toContainEqual(expect.objectContaining({ type: "context_edit", targetId: failed.id, replacement: null }));
+	const request = JSON.stringify(server.requests.at(-1)?.messages);
+	expect(request).toContain("ORIGINAL_REQUEST");
+	expect(request).toContain("CONTINUE");
+	expect(request).not.toContain("ORIGINAL_FAILURE");
+	expect(request).not.toContain("EDITED_FAILURE");
 });
 
 it("压缩保存 system、用量和保留区间，重开只向模型发送摘要和保留的历史", async () => {

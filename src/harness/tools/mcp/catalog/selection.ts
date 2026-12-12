@@ -6,7 +6,6 @@ import type { McpServerConfig, McpExposure, LoadedMcpConfig } from "../types.ts"
 import type { McpDefinition } from "./definition.ts";
 import type { SessionManager } from "../../../session/history/manager.ts";
 import type { ToolSelectionItem } from "../../defaults/types.ts";
-import type { McpCatalogTools } from "./tools.ts";
 import { getMcpToolExposure } from "../validate.ts";
 
 type SelectionItem = ToolSelectionItem & { mcp: true; mcpServer?: { name: string; tool: string; exposure: McpExposure } };
@@ -20,7 +19,7 @@ export class McpToolSelection {
 	private readonly discovering = new Map<string, string>();
 	readonly pending = new Map<string, string>();
 
-	constructor(private catalog: Pick<McpCatalogTools, "registerTool"> & { appendEntry(type: string, data: Record<string, boolean>): void }, private changed: () => void, loaded: LoadedMcpConfig) {
+	constructor(private catalog: { registerTool(tool: McpDefinition): void; appendEntry(type: string, data: Record<string, boolean>): void }, private changed: () => void, loaded: LoadedMcpConfig) {
 		this.configuredServers = new Map(loaded.servers.map(({ name, config }) => [name, config]));
 		for (const entry of loaded.servers) {
 			if (entry.config.enabled !== false && [...configuredExposures(entry)].some(isIndirectExposure)) {

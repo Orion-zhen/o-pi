@@ -1,7 +1,8 @@
-import type { AgentToolCallOutcome, AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { TextContent, Usage } from "@earendil-works/pi-ai";
+import type { AgentToolCallOutcome, AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
+import { contentText, type Usage } from "@earendil-works/pi-ai";
 import {
 	type CodemodeResult,
+	type CodemodeStoreWrites,
 	CodemodeSandbox,
 	type CodemodeTool,
 	loadQuickJSWasm,
@@ -19,10 +20,8 @@ import { formatOutput, joinAdjacentText, formatError, saveImages, truncateOutput
 import {
 	CODEMODE_STORE_ENTRY_TYPE,
 	type CodemodeNestedCall,
-	type CodemodeStoreEntryData,
 	type CodemodeToolDetails,
 	type CodemodeToolInput,
-	type CodemodeToolOptions,
 	toCodemodeDeclaration,
 } from "./tool.ts";
 
@@ -86,16 +85,9 @@ function previewArgs(args: unknown): string {
 	}
 }
 
-function textOf(result: AgentToolResult<unknown>): string {
-	return (result.content ?? [])
-		.filter((block): block is TextContent => block.type === "text")
-		.map((block) => block.text)
-		.join("\n");
-}
-
-function isStoreEntryData(data: unknown): data is CodemodeStoreEntryData {
+function isStoreEntryData(data: unknown): data is CodemodeStoreWrites {
 	if (typeof data !== "object" || data === null) return false;
-	const { set, delete: deleted } = data as Partial<CodemodeStoreEntryData>;
+	const { set, delete: deleted } = data as Partial<CodemodeStoreWrites>;
 	return (
 		typeof set === "object" &&
 		set !== null &&
@@ -121,7 +113,7 @@ const DEFAULT_MAX_OUTPUT_TOKENS = 10_000;
 function toScriptValue(tool: ScriptTool, outcome: AgentToolCallOutcome): unknown {
 	const { result } = outcome;
 	if (tool.outputSchema && result.structuredContent !== undefined) return result.structuredContent;
-	const text = textOf(result);
+	const text = contentText(result.content);
 	if (outcome.isError) throw new Error(text || `Tool "${tool.name}" failed`);
 	return text;
 }
@@ -130,9 +122,8 @@ export async function executeCodemode(
 	toolCallId: string,
 	input: CodemodeToolInput,
 	signal: AbortSignal | undefined,
-	onUpdate: ((result: AgentToolResult<CodemodeToolDetails>) => void) | undefined,
+	onUpdate: AgentToolUpdateCallback<CodemodeToolDetails> | undefined,
 	ctx: ScriptContext,
-	options: CodemodeToolOptions,
 ): Promise<AgentToolResult<CodemodeToolDetails>> {
 	const startedAt = performance.now();
 	const { code, options: sourceOptions } = parseCodemodeSource(input.code);
@@ -153,12 +144,9 @@ export async function executeCodemode(
 
 	publish();
 
-	const callable = ctx.tools;
-
-	const guidelines = options.getToolGuidelines();
-	const sandboxTools: CodemodeTool[] = callable.map((tool) => ({
+	const sandboxTools: CodemodeTool[] = ctx.tools.map((tool) => ({
 		name: tool.name,
-		description: renderToolSample(toCodemodeDeclaration(tool, guidelines.get(tool.name))),
+		description: renderToolSample(toCodemodeDeclaration(tool, ctx.getToolDefinition(tool.name)?.promptGuidelines)),
 		execute: async (args, { signal: callSignal }) => {
 			const record: CodemodeNestedCall = {
 				id: `${toolCallId}/?`,
@@ -170,12 +158,12 @@ export async function executeCodemode(
 			publish();
 			const callStartedAt = performance.now();
 
-			const outcome = await ctx.executeTool(tool.name, args, { signal: callSignal });
+			const outcome = await ctx.executeTool(tool.name, args, callSignal);
 			record.id = outcome.toolCall.id;
 			record.durationMs = performance.now() - callStartedAt;
 			if (outcome.isError) {
 				record.status = callSignal.aborted ? "cancelled" : "error";
-				record.error = truncateText(textOf(outcome.result) || `Tool "${tool.name}" failed`, ERROR_PREVIEW_CHARS);
+				record.error = truncateText(contentText(outcome.result.content) || `Tool "${tool.name}" failed`, ERROR_PREVIEW_CHARS);
 			} else {
 				record.status = "ok";
 			}
@@ -216,7 +204,7 @@ export async function executeCodemode(
 		sandbox = new CodemodeSandbox({
 			tools: sandboxTools,
 			globals: [
-				...createDiscoveryGlobals(callable, options),
+				...createDiscoveryGlobals(ctx),
 				...createModelGlobals(ctx.modelRegistry, toolCallId, ctx.sessionManager.getSessionId(), calls, publish, addModelUsage, addGeneratedImages),
 			],
 			timeoutMs: Math.max(1, Math.round(deadline - waitedMs)),
@@ -249,7 +237,7 @@ export async function executeCodemode(
 	if (result.ok) {
 		const { set, delete: deleted } = result.storeWrites;
 		if (Object.keys(set).length > 0 || deleted.length > 0) {
-			options.appendEntry(CODEMODE_STORE_ENTRY_TYPE, { set, delete: deleted });
+			ctx.appendEntry(CODEMODE_STORE_ENTRY_TYPE, { set, delete: deleted });
 		}
 
 		if (result.value !== undefined) scriptOutput.push({ type: "text", text: valueText(result.value) });
@@ -281,15 +269,14 @@ export async function executeCodemode(
 	};
 }
 
-function createDiscoveryGlobals(tools: readonly ScriptTool[], options: CodemodeToolOptions): CodemodeTool[] {
+function createDiscoveryGlobals(ctx: ScriptContext): CodemodeTool[] {
 	let catalog: DiscoveryCatalog | undefined;
 	const buildCatalog = (): DiscoveryCatalog => {
-		const guidelines = options.getToolGuidelines();
 		const namespaces = new Map<string, DiscoveryNamespace>();
-		const catalogTools = tools.map((tool) => {
-			const namespace = options.getToolNamespace(tool.name);
+		const catalogTools = ctx.tools.map((tool) => {
+			const { namespace, promptGuidelines } = ctx.getToolDefinition(tool.name) ?? {};
 			if (namespace && !namespaces.has(namespace.name)) namespaces.set(namespace.name, namespace);
-			return { ...toCodemodeDeclaration(tool, guidelines.get(tool.name)), ...(namespace && { namespace: namespace.name }) };
+			return { ...toCodemodeDeclaration(tool, promptGuidelines), ...(namespace && { namespace: namespace.name }) };
 		});
 		return { tools: catalogTools, namespaces: [...namespaces.values()] };
 	};

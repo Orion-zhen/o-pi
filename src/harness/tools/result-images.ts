@@ -1,24 +1,16 @@
-import type { ImageContent, ModelImageResizeOptions, TextContent } from "@earendil-works/pi-ai";
-import { processImage } from "../platform/media/image/process.ts";
+import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import { processImage, type ProcessImageOptions } from "../platform/media/image/process.ts";
 
-export type ToolResultContent = TextContent | ImageContent;
-
-export interface NormalizeToolResultImagesOptions {
-
-	autoResizeImages?: boolean;
-
-	resizeOptions?: ModelImageResizeOptions;
-}
+type ToolResultContent = TextContent | ImageContent;
 
 export async function normalizeToolResultImages(
 	content: ToolResultContent[],
-	options?: NormalizeToolResultImagesOptions,
+	options: ProcessImageOptions,
 ): Promise<ToolResultContent[]> {
 	if (!content.some((block) => block.type === "image")) {
 		return content;
 	}
 
-	const autoResizeImages = options?.autoResizeImages ?? true;
 	const normalized: ToolResultContent[] = [];
 	let changed = false;
 
@@ -28,12 +20,8 @@ export async function normalizeToolResultImages(
 			continue;
 		}
 
-		const processed = await processImage(Buffer.from(block.data, "base64"), block.mimeType, {
-			autoResizeImages,
-			...(options?.resizeOptions && { resizeOptions: Object.fromEntries(Object.entries(options.resizeOptions).filter(([, value]) => value !== undefined)) }),
-		});
+		const processed = await processImage(Buffer.from(block.data, "base64"), block.mimeType, options);
 		if (!processed.ok) {
-
 			normalized.push(block);
 			continue;
 		}

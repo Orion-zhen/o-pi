@@ -7,11 +7,10 @@ import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle
 import { startModelServer } from "../../../helpers/model-server.ts";
 
 const temp = useTempDir("opi-child-tools-");
-preserveEnv("PI_SUBAGENT_CHILD", "HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
 
 it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不会被默认工具或 MCP 扩大", async mode => {
 	setTestHome(temp.path);
-	process.env.PI_SUBAGENT_CHILD = mode;
 	const agent = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
 	const cwd = path.join(temp.path, "project");
 	await Promise.all([mkdir(agent), mkdir(path.join(cwd, ".pi"), { recursive: true })]);
@@ -28,10 +27,11 @@ it.each(["general", "preset"])("%s 子会话不注册递归委派，空选择不
 		const manager = SessionManager.create(cwd);
 		const runtime = await openWorkspaceSession(manager, {
 			trust: new Map([[cwd, true]]), selectTrust: ui.select, remote: undefined, signal: new AbortController().signal,
-			event: { type: "session_start", reason: "startup" }, cachedScope: undefined, title: {},
-			...(mode === "preset" && { profilePrompt: "---\nname: scout\n---\nprofile-role" }),
-			mcp: { ui, changed() {}, openConfig() {}, openUrl() {} }, onModels() {},
-			presentation: { ui, parentApproval: undefined, tools: [] }, selection: { model: mode === "preset" ? "fixture/test:high" : "fixture/test", thinkingLevel: "low" },
+			event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
+			mcp: { changed() {}, openConfig() {}, openUrl() {} }, onModels() {},
+			host: { kind: "subagent", ui, parentApproval: undefined, tools: [],
+				...(mode === "preset" && { profilePrompt: "---\nname: scout\n---\nprofile-role" }),
+				selection: { model: mode === "preset" ? "fixture/test:high" : "fixture/test", thinkingLevel: "low" } },
 		});
 		try {
 			const { session } = runtime;

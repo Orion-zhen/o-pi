@@ -12,7 +12,7 @@ import type {
 	PathDiscovery,
 	PathDiscoveryEntryEvent,
 } from "../contracts/discovery.ts";
-import { toFileSnapshot, type MetadataOperations } from "../contracts/metadata.ts";
+import type { MetadataOperations } from "../contracts/metadata.ts";
 import type { DirectoryRef, ExistingRef, FileRef, SymlinkRef } from "../contracts/path.ts";
 import { fsFailure, fsSuccess, type FsError, type FsOperationContext, type FsResult } from "../contracts/result.ts";
 import type { VisibilityAnnotation, VisibilityOperations } from "../contracts/visibility.ts";
@@ -67,7 +67,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 			const child = await namespace.resolveChild(directory, entry.name);
 			if (!child.ok) return child;
 			const { ref, metadata } = child.value;
-			return fsSuccess({ ref, relativePath: namespace.relative(root, ref), fields: { snapshot: toFileSnapshot(metadata) } });
+			return fsSuccess({ ref, relativePath: namespace.relative(root, ref), fields: { snapshot: metadata } });
 		});
 	}
 
@@ -104,6 +104,8 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		options: DiscoveryOptions,
 		selector: GlobSelector | undefined,
 	): Promise<FsResult<Discovery>> {
+		const visibility = await this.dependencies.visibility.evaluate(root);
+		if (!visibility.ok) return visibility;
 		const identity = nativeIdentity(this.dependencies.namespace, root);
 		if (!identity.ok) return identity;
 		const relativePath = this.dependencies.namespace.pathApi.basename(identity.value.lexicalPath);
@@ -111,12 +113,10 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		if (options.entryBudget.remaining === 0) {
 			return fsSuccess(this.singleEvent(root, { type: "skip", path: root.displayPath, reason: "entry-limit" }));
 		}
-		const visibility = await this.dependencies.visibility.evaluate(root, "search");
-		if (!visibility.ok) return visibility;
 		const metadata = await this.metadata.stat(root);
 		if (!metadata.ok) return metadata;
 		const event: DiscoveryEntryEvent = {
-			type: "entry", ref: root, relativePath, snapshot: toFileSnapshot(metadata.value),
+			type: "entry", ref: root, relativePath, snapshot: metadata.value,
 		};
 		return fsSuccess(this.singleEvent(root, event));
 	}
@@ -128,7 +128,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		resolve: ResolveEntry<T>,
 	): Promise<FsResult<AsyncIterable<WalkEvent<T>>>> {
 		if (selector?.staticDirectoryPrefix !== undefined) {
-			const visibility = await this.dependencies.visibility.evaluate(root, "search");
+			const visibility = await this.dependencies.visibility.evaluate(root);
 			if (!visibility.ok) return visibility;
 		}
 		const start = await this.resolveStart(root, selector?.staticDirectoryPrefix);
@@ -138,7 +138,7 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		if (options.maxDepth !== undefined && start.value.depthOffset > options.maxDepth) {
 			return fsSuccess(this.singleEvent(root, { type: "skip", path: start.value.root.displayPath, reason: "depth-limit" }));
 		}
-		const visibility = await this.dependencies.visibility.evaluate(start.value.root, "search");
+		const visibility = await this.dependencies.visibility.evaluate(start.value.root);
 		if (!visibility.ok) return visibility;
 		const bypassVisibility = visibility.value.ignored;
 		const entries = await readDirectory(this.dependencies, start.value.root, bypassVisibility);
@@ -275,7 +275,7 @@ class DirectoryWalker<T extends object> {
 			? { type: "blocked", path: child.error.path } : { type: "error", error: child.error };
 		const { ref } = child.value;
 		if (ref.kind === "symlink") return { type: "symlink", ref };
-		const visibility = bypassVisibility ? fsSuccess({ ignored: false, prune: false }) : await this.dependencies.visibility.evaluate(ref, "search");
+		const visibility = bypassVisibility ? fsSuccess({ ignored: false } as const) : await this.dependencies.visibility.evaluate(ref);
 		if (!visibility.ok) return { type: "error", error: visibility.error };
 		return { type: "entry", ...child.value, visibility: visibility.value };
 	}

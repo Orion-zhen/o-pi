@@ -1,7 +1,3 @@
-import type { ExistingPathKind } from "../../contracts/path.ts";
-import type { VisibilityIntent } from "../../contracts/visibility.ts";
-import type { PathIdentity } from "../../kernel/access-policy.ts";
-
 export interface MatchedIgnoreRule {
 	readonly source: string;
 	readonly directoryOnly: boolean;
@@ -20,9 +16,4 @@ export interface CompiledVisibilityRuleSet {
 	readonly baseDirectory: string;
 	readonly hasNegatedRule: boolean;
 	match(relative: string, directory: boolean, previous: MatchedIgnoreRule | undefined): MatchedIgnoreRule | undefined;
-}
-
-export interface VisibilityEvaluateInput extends PathIdentity {
-	readonly kind: ExistingPathKind;
-	readonly intent: VisibilityIntent;
 }

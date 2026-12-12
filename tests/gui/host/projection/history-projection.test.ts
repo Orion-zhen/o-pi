@@ -21,7 +21,7 @@ describe("统一历史身份", () => {
 		expect(hasContextMessages(history.project(manager))).toBe(false);
 		manager.appendMessage(user("你好"));
 		expect(hasContextMessages(history.project(manager))).toBe(true);
-		manager.resetLeaf();
+		manager.branch(null);
 		expect(hasContextMessages(history.project(manager))).toBe(false);
 		expect(contextMessages(history.project(manager))).toEqual([]);
 	});
@@ -35,7 +35,7 @@ describe("统一历史身份", () => {
 	});
 	it("切回已有分支时按该分支显示历史", () => {
 		const manager = SessionManager.inMemory();
-		const first = manager.appendMessage(user("第一条"));
+		const first = manager.appendMessage(user("第一条")).id;
 		manager.appendMessage(user("第二条"));
 		const history = new GuiHistory(new GuiPayloads());
 		const before = history.project(manager);
@@ -52,18 +52,17 @@ describe("统一历史身份", () => {
 		const history = new GuiHistory(new GuiPayloads());
 		const before = history.project(manager);
 		await writeFile(file, (await readFile(file, "utf8")).replace("旧正文", "新正文"));
-		manager.setSessionFile(file);
-		const after = history.project(manager);
+		const after = history.project(SessionManager.open(file));
 		expect(after.contextEntryIds).toEqual(before.contextEntryIds);
 		expect(after.entries.flatMap((entry) => entry.messages)).toEqual([user("新正文")]);
 		expect(before.entries.flatMap((entry) => entry.messages)).toEqual([user("旧正文")]);
 	});
 	it("压缩重排与相同时间戳不影响定位，正文只传一份", () => {
 		const manager = SessionManager.inMemory();
-		const old = manager.appendMessage(user("已压缩的问题"));
-		const kept = manager.appendMessage(user("保留的问题"));
-		const answer = manager.appendMessage(assistant([{ type: "text", text: "唯一完整回复" }], "stop"));
-		const summary = manager.appendCompaction("上下文摘要", kept, 1000);
+		const old = manager.appendMessage(user("已压缩的问题")).id;
+		const kept = manager.appendMessage(user("保留的问题")).id;
+		const answer = manager.appendMessage(assistant([{ type: "text", text: "唯一完整回复" }], "stop")).id;
+		const summary = manager.appendCompaction({ summary: "上下文摘要", firstKeptEntryId: kept, tokensBefore: 1000 }).id;
 		const history = new GuiHistory(new GuiPayloads()).project(manager);
 		const snapshot = { ...history, leafId: manager.getLeafId() };
 		const current = locateTranscript(snapshot, kept);
@@ -93,7 +92,7 @@ describe("统一历史身份", () => {
 	});
 	it("追加消息和标签不会重新转换未变化的正文", () => {
 		const manager = SessionManager.inMemory();
-		const first = manager.appendMessage(user("最初的问题"));
+		const first = manager.appendMessage(user("最初的问题")).id;
 		const history = new GuiHistory(new GuiPayloads());
 		const before = history.project(manager);
 		manager.appendMessage(assistant([{ type: "text", text: "回复" }], "stop"));

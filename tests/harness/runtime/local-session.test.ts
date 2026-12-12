@@ -161,6 +161,30 @@ it("旧分支保留原始历史，裁剪后调用真实 read 并原地恢复", a
 	expect(JSON.stringify(server.requests.at(-1))).not.toContain("SCRIPT_OUTPUT");
 });
 
+it("提交后立即等待空闲，会等到输入处理和 SDK 回复都结束", async () => {
+	await open(SessionManager.create(cwd), "patch");
+	const pending = session.prompt("hello");
+	await session.waitForIdle();
+	expect(session.isIdle).toBe(true);
+	expect(session.getLastAssistantText()).toBe("done");
+	await pending;
+});
+
+it("首条消息与排队的 follow-up 同文时，直到实际投递才从队列移除", async () => {
+	await open(SessionManager.create(cwd), "patch");
+	const queues: (readonly string[])[] = [];
+	session.agent.subscribe(async event => {
+		if (event.type === "turn_start" && !queues.length) {
+			await session.prompt("same", { streamingBehavior: "followUp" });
+		}
+		if (event.type === "message_start" && event.message.role === "user") {
+			queues.push(session.input.queue.followUp);
+		}
+	});
+	await session.prompt("same");
+	expect(queues).toEqual([["same"], []]);
+	expect(server.requests.map(r => r.messages.filter(m => m.role === "user").length)).toEqual([1, 2]);
+});
 
 it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时队列与 HTTP 请求一致", async operation => {
 	const manager = SessionManager.create(cwd);
@@ -177,7 +201,7 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 		await entered.promise;
 		await session.prompt("later", { streamingBehavior: "followUp" });
 		await session.prompt("now", { streamingBehavior: "steer" });
-		expect({ steering: session.input.getSteeringMessages(), followUp: session.input.getFollowUpMessages() }).toEqual({ steering: ["now"], followUp: ["later"] });
+		expect(session.input.queue).toEqual({ steering: ["now"], followUp: ["later"] });
 		expect(server.requests).toHaveLength(1);
 		if (operation === "取回后取消") {
 			expect(session.input.clearQueue()).toEqual({ steering: ["now"], followUp: ["later"] });
@@ -186,7 +210,7 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 			await stopped;
 		}
 	} finally { release.resolve(); await pending; }
-	expect({ steering: session.input.getSteeringMessages(), followUp: session.input.getFollowUpMessages() }).toEqual({ steering: [], followUp: [] });
+	expect(session.input.queue).toEqual({ steering: [], followUp: [] });
 	const users = server.requests.map(r => r.messages.filter(m => m.role === "user").map(m => m.content));
 	const expected = operation === "发送" ? [["initial"], ["initial", "now"], ["initial", "now", "later"]] : [["initial"]];
 	expect(users).toEqual(expected.map(turn => turn.map(text => [{ type: "text", text }])));
@@ -292,4 +316,24 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 	expect(preview.includes("WORKSPACE_SKILL")).toBe(trusted);
 	expect(preview).not.toContain(trusted ? "PERSONAL_ROLE" : "WORKSPACE_ROLE");
 	expect(preview).not.toContain(trusted ? "PERSONAL_APPEND" : "WORKSPACE_APPEND");
+});
+
+it.skipIf(process.platform === "win32")("脚本并发提交的 Bash 按序执行，首条命令失败后仍可读取它写入的文件", async () => {
+	await writeFile(path.join(temp.path, "agent/configs/approval-gate.jsonc"), '{"enabled":false}');
+	await open(SessionManager.create(cwd), "patch");
+	session.loadout.setActiveToolsByName(["codemode", "bash"]);
+	first = { tool: "codemode", args: { code: `
+		const [write, read] = await Promise.all([
+			tools.bash({ command: "sleep 0.2; printf ready > result; exit 7" }),
+			tools.bash({ command: "cat result" }),
+		]);
+		text(write.exit_code + ":" + read.output);` } };
+	await session.prompt("执行命令并读取结果");
+	expect(server.requests[1]?.messages.findLast(m => m.role === "tool")?.content).toContain("7:ready");
+	expect(session.messages.find(message => message.role === "toolResult")).toMatchObject({
+		nestedCalls: { complete: true, calls: [
+			{ id: "call-1/1", name: "bash", status: "error" },
+			{ id: "call-1/2", name: "bash", status: "ok" },
+		] },
+	});
 });

@@ -3,7 +3,7 @@ import { fileConfig } from "../../../helpers/file-config.ts";
 import { access, appendFile, copyFile, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { normalizeBuildSystemPromptOptions, type BuildSystemPromptOptions } from "../../../../src/harness/context/system-prompt/options.ts";
+import type { SystemPromptOptions } from "../../../../src/harness/context/system-prompt/options.ts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { useTestConfigs } from "../../../helpers/lifecycle.ts";
 import { sshTarget, startTestSshd } from "../../../helpers/sshd.ts";
@@ -15,6 +15,10 @@ import { executeTool, textResult } from "../../tools/files/fixture.ts";
 import { createRemoteSession } from "../../../../src/harness/runtime/workspace-bindings/remote/session.ts";
 import { readCurrentSystemPrompt } from "../../../../src/harness/context/system-prompt/current.ts";
 import { openRemoteWorkspace, type RemoteWorkspace } from "../../../../src/harness/workspace/remote/workspace.ts";
+
+function promptOptions(input: { cwd: string } & Partial<SystemPromptOptions>): SystemPromptOptions {
+	return { selectedTools: [], hiddenTools: [], toolGuidelines: {}, appendSystemPrompt: "", sections: {}, contextFiles: [], skills: [], ...input };
+}
 
 it("SSH 入口拒绝无效别名和含换行符的路径", () => {
 	for (const input of ["", "dev@build", "[::1]", "-q:/tmp", ".:/tmp", "..:/tmp", "build:/tmp\nother"]) expect(() => sshTarget(input)).toThrow();
@@ -50,11 +54,11 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(SessionManager.open(ownSession).getCwd()).toBe(local);
 			expect(() => session.openTools(SessionManager.open(foreignSession).getCwd())).toThrow("different workspace");
 			const foreign = { ...ctx, cwd: other };
-			const options = normalizeBuildSystemPromptOptions({ cwd: other, selectedTools: ["read"], sections: { cwd: other } });
+			const options = promptOptions({ cwd: other, selectedTools: ["read"], sections: { cwd: other } });
 			const original = structuredClone(options);
 			await session.prompt.prepare(options, foreign);
 			expect(options).toEqual(original);
-			const localOptions = normalizeBuildSystemPromptOptions({ cwd: local });
+			const localOptions = promptOptions({ cwd: local });
 			const preview = structuredClone(localOptions);
 			await session.prompt.prepare(preview, foreign);
 			expect(preview).toEqual(localOptions);
@@ -63,15 +67,15 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	it.each([["linux", "Linux"], ["darwin", "macOS"]] as const)("重复预览 %s 工作区提示词使用远端平台，保留原始上下文与个人技能索引", async (platform, os) => {
 		const session = createRemoteSession({ ...workspace, platform }, dir);
 		const filePath = path.join(dir, "preview", "SKILL.md");
-		const base: BuildSystemPromptOptions = {
+		const base = promptOptions({
 			cwd: dir, selectedTools: ["skill"], customPrompt: "custom preview",
 			contextFiles: [{ path: path.join(dir, "AGENTS.md"), content: "host preview instruction" }],
 			skills: [{ name: "preview", description: "preview skill", filePath, baseDir: path.dirname(filePath),
 				sourceInfo: { path: filePath, source: "user", scope: "user", origin: "top-level" }, disableModelInvocation: false }],
-		};
+		});
 		const original = structuredClone(base);
-		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), isIdle: () => true,
-			isProjectTrusted: () => false, getSystemPrompt: () => "", getSystemPromptOptions: () => base };
+		const ctx = { cwd: dir, sessionManager: SessionManager.inMemory(dir), live: undefined,
+			isProjectTrusted: () => false, promptOptions: () => structuredClone(base) };
 		const first = await readCurrentSystemPrompt(ctx, session.prompt);
 		expect(first).toContain(`OS: ${os}\nWorkspace: ${root}`);
 		expect(first).toContain("preview: preview skill");
@@ -280,7 +284,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await writeFile(path.join(root, "private.txt"), "private marker");
 			await writeFile(path.join(root, "hidden.txt"), "hidden marker");
 			await writeFile(path.join(local, "AGENTS.md"), "personal instruction");
-			const options = normalizeBuildSystemPromptOptions({ cwd: local, sections: { cwd: "", project_context: "" }, selectedTools: ["read", "bash"] });
+			const options = promptOptions({ cwd: local, sections: { cwd: "", project_context: "" }, selectedTools: ["read", "bash"] });
 			const untrusted = structuredClone(options);
 			await tools.prompt.prepare(untrusted, { ...ctx, isProjectTrusted: () => false });
 			expect(untrusted.sections.project_context).toContain("personal instruction");
@@ -315,7 +319,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await writeFile(path.join(configs, "file-tools.jsonc"), "invalid JSONC");
 			expect((await executeTool(registered, "read", { path: name }, ctx)).details).toMatchObject({ error: { code: "CONFIG_ERROR" } });
 			await rm(path.join(configs, "file-tools.jsonc"));
-			const broken = normalizeBuildSystemPromptOptions({ cwd: local, sections: { cwd: "" }, contextFiles: [{ path: "AGENTS.md", content: "host context" }] });
+			const broken = promptOptions({ cwd: local, sections: { cwd: "" }, contextFiles: [{ path: "AGENTS.md", content: "host context" }] });
 			await writeFile(path.join(root, "instructions.md"), Buffer.alloc(1024 * 1024 + 1));
 			await expect(tools.prompt.prepare(broken, ctx)).rejects.toThrow("exceeds");
 			expect(broken.cwd).toBe(root);
@@ -446,7 +450,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(await readFile(path.join(local, "private"), "utf8")).toBe("outside the skill");
 			await expect(tool("read", { path: file })).rejects.toThrow("SSH connection closed");
 			expect(await tool("bash", { command: `cat ${resource}` })).toContain("another filesystem");
-			manager.resetLeaf();
+			manager.branch(null);
 			expect(await tool("read", { path: resource })).toContain("not authorized");
 		} finally { await tools.close(ctx); await connection.dispose(); }
 	});

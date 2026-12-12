@@ -310,8 +310,8 @@ describe("GUI 会话宿主", () => {
 	});
 	it("上下文删除和替换不改写 GUI 历史，重载后仍能定位原始消息", async () => {
 		const manager = SessionManager.create(cwd);
-		const userId = manager.appendMessage({ role: "user", content: "原始问题", timestamp: 1 });
-		const replyId = manager.appendMessage(assistant([{ type: "text", text: "废弃尝试" }], "error"));
+		const userId = manager.appendMessage({ role: "user", content: "原始问题", timestamp: 1 }).id;
+		const replyId = manager.appendMessage(assistant([{ type: "text", text: "废弃尝试" }], "error")).id;
 		manager.appendContextEdit(userId, { content: "模型实际问题" });
 		manager.appendContextEdit(replyId, null);
 		const file = manager.getSessionFile();

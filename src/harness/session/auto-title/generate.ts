@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { clampThinkingLevel, type Api, type Model } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, contentText, type Api, type Model } from "@earendil-works/pi-ai";
 import type { GateContext } from "../tools/context.ts";
 import type { ModelUsage } from "../../observability/stats/background-usage.ts";
 import type { AutoTitleConfig } from "./config.ts";
@@ -15,8 +15,7 @@ export async function generateTitle(
 	for (const message of messages.toReversed()) {
 		if (transcript.length === config.max_messages) break;
 		if (message.role !== "user" && message.role !== "assistant") continue;
-		const text = (typeof message.content === "string" ? message.content : message.content
-			.filter((part) => part.type === "text").map((part) => part.text).join("\n")).trim();
+		const text = contentText(message.content).trim();
 		if (text) transcript.push(`${message.role === "user" ? "User" : "Assistant"}:\n${truncate(text, 2000)}`);
 	}
 	if (!transcript.length) throw new Error("Auto-title requires user or assistant text.");
@@ -46,7 +45,7 @@ export async function generateTitle(
 	if (response.stopReason === "error" || response.stopReason === "aborted") {
 		throw new Error(response.errorMessage || `Auto-title request ${response.stopReason}.`);
 	}
-	const title = response.content.filter((part) => part.type === "text").map((part) => part.text).join("")
+	const title = contentText(response.content, "")
 		.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().replace(/^["'`“”‘’]+|["'`“”‘’]+$/gu, "")
 		.replace(/\s+/gu, " ").trim();
 	if (!title) throw new Error("Auto-title returned an empty title.");

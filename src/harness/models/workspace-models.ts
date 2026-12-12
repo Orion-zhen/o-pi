@@ -78,7 +78,6 @@ export class WorkspaceModels {
 	}
 	checkAuth(...args: Parameters<Models["checkAuth"]>) { return this.collection.checkAuth(...args); }
 	hasConfiguredAuth(provider: string) { return !!this.auth.get(provider); }
-	isUsingOAuth(provider: string) { return this.auth.get(provider)?.type === "oauth"; }
 
 	private async changeCredential<T>(id: string, signal: AbortSignal | undefined, fn: () => Promise<T>) {
 		const previous = this.credentialOperations.get(id);

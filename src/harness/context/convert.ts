@@ -16,7 +16,7 @@ export const BRANCH_SUMMARY_PREFIX = `The following is a summary of a branch tha
 
 export const BRANCH_SUMMARY_SUFFIX = `</summary>`;
 
-export function bashExecutionToText(msg: BashExecutionMessage): string {
+export function bashExecutionToText(msg: BashExecutionMessage, remote = false): string {
 	let text = `Ran \`${msg.command}\`\n`;
 	if (msg.output) {
 		text += `\`\`\`\n${msg.output}\n\`\`\``;
@@ -29,18 +29,19 @@ export function bashExecutionToText(msg: BashExecutionMessage): string {
 		text += `\n\nCommand exited with code ${msg.exitCode}`;
 	}
 	if (msg.truncated) {
-		text += `\n\n[${bashTruncationNote(msg)}]`;
+		text += `\n\n[${bashTruncationNote(msg, remote)}]`;
 	}
 	return text;
 }
 
-export function bashTruncationNote(msg: Pick<BashExecutionMessage, "fullOutputPath" | "fullOutputError">): string {
+export function bashTruncationNote(msg: Pick<BashExecutionMessage, "fullOutputPath" | "fullOutputError">, remote = false): string {
+	if (remote && msg.fullOutputPath) return "Output truncated. Could not save the full output: Full output is only available on the host";
 	if (msg.fullOutputPath) return `Output truncated. Full output: ${msg.fullOutputPath}`;
 	if (msg.fullOutputError) return `Output truncated. Could not save the full output: ${msg.fullOutputError}`;
 	return "Output truncated";
 }
 
-export function convertToLlm(messages: AgentMessage[], blockImages = false): Message[] {
+export function convertToLlm(messages: AgentMessage[], { blockImages = false, remote = false } = {}): Message[] {
 	const converted = messages
 		.map((m): Message | undefined => {
 			switch (m.role) {
@@ -51,7 +52,7 @@ export function convertToLlm(messages: AgentMessage[], blockImages = false): Mes
 					}
 					return {
 						role: "user",
-						content: [{ type: "text", text: bashExecutionToText(m) }],
+						content: [{ type: "text", text: bashExecutionToText(m, remote) }],
 						timestamp: m.timestamp,
 					};
 				case "custom": {

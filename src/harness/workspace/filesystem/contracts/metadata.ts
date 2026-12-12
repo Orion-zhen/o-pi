@@ -1,4 +1,4 @@
-import type { DirectoryRef, ExistingPathKind, ExistingRef } from "./path.ts";
+import type { DirectoryRef, ExistingRef, FileRef } from "./path.ts";
 import type { FsResult } from "./result.ts";
 
 export interface FileSnapshot {
@@ -9,17 +9,8 @@ export interface FileSnapshot {
 	readonly sizeBytes: number;
 }
 
-export interface FileMetadata extends FileSnapshot {
-	readonly kind: ExistingPathKind;
-}
-
-/** Projects backend metadata into the public snapshot used to bind later content reads. */
-export function toFileSnapshot(metadata: FileMetadata): FileSnapshot {
-	return {
-		identity: metadata.identity,
-		version: metadata.version,
-		sizeBytes: metadata.sizeBytes,
-	};
+export function sameFileSnapshot(left: FileSnapshot, right: FileSnapshot): boolean {
+	return left.identity === right.identity && left.version === right.version && left.sizeBytes === right.sizeBytes;
 }
 
 export interface DirectoryEntry {
@@ -29,6 +20,6 @@ export interface DirectoryEntry {
 }
 
 export interface MetadataOperations {
-	stat(ref: ExistingRef): Promise<FsResult<FileMetadata>>;
+	stat(ref: FileRef): Promise<FsResult<FileSnapshot>>;
 	list(directory: DirectoryRef): Promise<FsResult<readonly DirectoryEntry[]>>;
 }

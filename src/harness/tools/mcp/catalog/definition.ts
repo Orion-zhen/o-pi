@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ImageContent, JsonValue, TextContent } from "@earendil-works/pi-ai";
+import { contentText, type JsonValue } from "@earendil-works/pi-ai";
 import {
 	type CallToolResult,
 	createMcpResultSchema,
@@ -10,7 +10,7 @@ import {
 	toMcpModelContent,
 } from "@earendil-works/pi-mcp";
 import { Type, type TSchema } from "typebox";
-import type { ToolNamespace } from "../../discovery/directory.ts";
+import type { DiscoveryNamespace } from "@earendil-works/pi-codemode/discovery";
 import { READ_MCP_RESOURCE_TOOL, type McpExposure } from "../types.ts";
 import { writeOutputFile } from "../../codemode/output-file.ts";
 
@@ -27,7 +27,7 @@ export interface McpToolDetails {
 type ToolAnnotations = Partial<Record<typeof ANNOTATION_HINTS[number], boolean>>;
 export interface McpDefinition extends AgentTool<TSchema, McpToolDetails> {
 	exposure: McpExposure;
-	namespace?: ToolNamespace;
+	namespace?: DiscoveryNamespace;
 	annotations?: ToolAnnotations;
 	outputSchema: TSchema;
 }
@@ -40,13 +40,6 @@ export interface McpToolCaller {
 	callTool(name: string, args: Record<string, unknown>, options: McpRequestOptions): Promise<CallToolResult>;
 }
 
-function textOf(content: readonly (TextContent | ImageContent)[]): string {
-	return content
-		.filter((block): block is TextContent => block.type === "text")
-		.map((block) => block.text)
-		.join("\n");
-}
-
 async function convertMcpResult(
 	server: string,
 	tool: string,
@@ -57,7 +50,7 @@ async function convertMcpResult(
 		saveOutput: saveToTempFile,
 		...(readableResources ? { readResourceTool: READ_MCP_RESOURCE_TOOL } : {}),
 	});
-	if (result.isError && textOf(converted) === "") {
+	if (result.isError && contentText(converted) === "") {
 		converted.push({ type: "text", text: `MCP tool ${server}/${tool} returned an error` });
 	}
 	const { content, fullOutputPath } = await limitMcpContent(converted, saveToTempFile);
@@ -86,7 +79,7 @@ export function createMcpToolDefinition(options: {
 	tool: McpTool;
 	name: string;
 	exposure: McpExposure;
-	namespace: ToolNamespace;
+	namespace: DiscoveryNamespace;
 	timeoutMs: number;
 	getClient(): McpToolCaller;
 	readableResources(): boolean;

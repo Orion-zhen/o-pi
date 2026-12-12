@@ -33,7 +33,8 @@ it("脚本从会话目录选择模型，按真实地址分类和生成图片，�
 	}));
 	const run = (code: string) => executeCodemode("script", { code }, undefined, undefined, {
 		tools: [], modelRegistry: models, sessionManager: manager, executeTool() { throw new Error("脚本没有工作区工具"); },
-	}, { appendEntry: (name, data) => manager.appendCustomEntry(name, data), getToolNamespace: () => undefined, getToolGuidelines: () => new Map() });
+		appendEntry: (name, data) => manager.appendCustomEntry(name, data), getToolDefinition: () => undefined,
+	});
 	const result = await run(`
 		const [judge] = await models.getAvailableOfType("classifier", "fixture");
 		const [paint] = await models.getModelsOfType("image", "fixture");

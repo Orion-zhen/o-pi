@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 
 import type {
 	ByteContent,
-	NewlineKind,
 	ScannedLine,
 	TextContent,
 } from "../contracts/content.ts";
@@ -26,37 +25,11 @@ export function decodeUtf8(bytes: Uint8Array, path: string): FsResult<string> {
 	}
 }
 
-export function decodeText(content: ByteContent, path: string): FsResult<TextContent> {
-	const bomBytes = utf8BomLength(content.bytes);
-	const decoded = decodeUtf8(content.bytes.subarray(bomBytes), path);
+export function decodeText({ bytes, hash, sizeBytes }: ByteContent, path: string): FsResult<TextContent> {
+	const bomBytes = utf8BomLength(bytes);
+	const decoded = decodeUtf8(bytes.subarray(bomBytes), path);
 	if (!decoded.ok) return decoded;
-	return fsSuccess({ ...content, text: decoded.value, hasBom: bomBytes !== 0, ...describeText(decoded.value) });
-}
-
-function describeText(text: string): Pick<TextContent, "totalLines" | "newline"> {
-	let totalLines = 0;
-	let hasLf = false;
-	let hasCrlf = false;
-	let hasBareCr = false;
-	for (let index = 0; index < text.length; index += 1) {
-		if (text[index] === "\r") {
-			totalLines += 1;
-			if (text[index + 1] === "\n") {
-				hasCrlf = true;
-				index += 1;
-			} else hasBareCr = true;
-		} else if (text[index] === "\n") {
-			totalLines += 1;
-			hasLf = true;
-		}
-	}
-	if (text.length > 0 && text[text.length - 1] !== "\r" && text[text.length - 1] !== "\n") totalLines += 1;
-
-	let newline: NewlineKind = "none";
-	if (hasBareCr || (hasLf && hasCrlf)) newline = "mixed";
-	else if (hasCrlf) newline = "crlf";
-	else if (hasLf) newline = "lf";
-	return { totalLines, newline };
+	return fsSuccess({ text: decoded.value, hash, sizeBytes, hasBom: bomBytes !== 0 });
 }
 
 /** 在已稳定读取的正文上复用 streaming scan 的 logical-line 与 UTF-8 坐标语义。 */

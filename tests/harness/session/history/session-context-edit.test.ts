@@ -32,7 +32,7 @@ describe("session context edits", () => {
 	it("omits a target only from model projection", () => {
 		const session = SessionManager.inMemory();
 		session.appendMessage({ role: "user", content: "request", timestamp: Date.now() });
-		const assistantId = session.appendMessage(assistant("partial"));
+		const assistantId = session.appendMessage(assistant("partial")).id;
 		const result: ToolResultMessage = {
 			role: "toolResult",
 			toolCallId: "call-1",
@@ -42,7 +42,7 @@ describe("session context edits", () => {
 			isError: true,
 			timestamp: Date.now(),
 		};
-		const resultId = session.appendMessage(result);
+		const resultId = session.appendMessage(result).id;
 		session.appendContextEdit(assistantId, null);
 		session.appendContextEdit(resultId, null);
 
@@ -53,7 +53,7 @@ describe("session context edits", () => {
 
 	it("replaces only content and lets the latest edit win", () => {
 		const session = SessionManager.inMemory();
-		const targetId = session.appendMessage(assistant("original"));
+		const targetId = session.appendMessage(assistant("original")).id;
 		session.appendContextEdit(targetId, { content: [{ type: "text", text: "first" }] });
 		session.appendContextEdit(targetId, null);
 		session.appendContextEdit(targetId, { content: [{ type: "text", text: "restored" }] });
@@ -68,7 +68,7 @@ describe("session context edits", () => {
 
 	it("normalizes string replacements for array-only assistant and tool-result roles", () => {
 		const session = SessionManager.inMemory();
-		const assistantId = session.appendMessage(assistant("original"));
+		const assistantId = session.appendMessage(assistant("original")).id;
 		const resultId = session.appendMessage({
 			role: "toolResult",
 			toolCallId: "call-1",
@@ -76,14 +76,14 @@ describe("session context edits", () => {
 			content: [{ type: "text", text: "original result" }],
 			isError: false,
 			timestamp: Date.now(),
-		});
-		const assistantEditId = session.appendContextEdit(assistantId, { content: "assistant replacement" });
-		const resultEditId = session.appendContextEdit(resultId, { content: "result replacement" });
+		}).id;
+		const assistantEdit = session.appendContextEdit(assistantId, { content: "assistant replacement" });
+		const resultEdit = session.appendContextEdit(resultId, { content: "result replacement" });
 
-		expect(session.getEntry(assistantEditId)).toMatchObject({
+		expect(assistantEdit).toMatchObject({
 			replacement: { content: [{ type: "text", text: "assistant replacement" }] },
 		});
-		expect(session.getEntry(resultEditId)).toMatchObject({
+		expect(resultEdit).toMatchObject({
 			replacement: { content: [{ type: "text", text: "result replacement" }] },
 		});
 		const projected = session.buildSessionProjection().messages;
@@ -99,10 +99,8 @@ describe("session context edits", () => {
 
 	it("normalizes imported string replacements while projecting array-only roles", () => {
 		const session = SessionManager.inMemory();
-		const assistantId = session.appendMessage(assistant("original"));
-		const editId = session.appendContextEdit(assistantId, null);
-		const edit = session.getEntry(editId);
-		if (edit?.type !== "context_edit") throw new Error("expected context edit");
+		const assistantId = session.appendMessage(assistant("original")).id;
+		const edit = session.appendContextEdit(assistantId, null);
 		edit.replacement = { content: "imported replacement" };
 
 		expect(session.buildSessionProjection().messages[0]).toMatchObject({
@@ -113,7 +111,7 @@ describe("session context edits", () => {
 
 	it("keeps edits branch-relative", () => {
 		const session = SessionManager.inMemory();
-		const targetId = session.appendMessage({ role: "user", content: "original", timestamp: Date.now() });
+		const targetId = session.appendMessage({ role: "user", content: "original", timestamp: Date.now() }).id;
 		session.appendContextEdit(targetId, { content: "edited" });
 		expect(text(session.buildSessionProjection().messages[0] as { content: string })).toBe("edited");
 
@@ -124,7 +122,7 @@ describe("session context edits", () => {
 	it("uses a self-referencing compaction to retain no preceding entries", () => {
 		const session = SessionManager.inMemory();
 		session.appendMessage({ role: "user", content: "discarded", timestamp: Date.now() });
-		const compactionId = session.appendCompaction("exact handoff", null, 100);
+		const compactionId = session.appendCompaction({ summary: "exact handoff", firstKeptEntryId: null, tokensBefore: 100 }).id;
 		session.appendMessage({ role: "user", content: "after", timestamp: Date.now() });
 
 		const compaction = session.getEntry(compactionId);
@@ -143,8 +141,8 @@ describe("session context edits", () => {
 	it("applies post-compaction edits to retained pre-compaction entries", () => {
 		const session = SessionManager.inMemory();
 		session.appendMessage({ role: "user", content: "summarized", timestamp: Date.now() });
-		const retainedId = session.appendMessage({ role: "user", content: "original retained", timestamp: Date.now() });
-		session.appendCompaction("summary", retainedId, 100);
+		const retainedId = session.appendMessage({ role: "user", content: "original retained", timestamp: Date.now() }).id;
+		session.appendCompaction({ summary: "summary", firstKeptEntryId: retainedId, tokensBefore: 100 });
 		session.appendContextEdit(retainedId, { content: "edited retained" });
 
 		expect(
@@ -157,10 +155,10 @@ describe("session context edits", () => {
 	it("uses only the newest summary when a repeated compaction retains entries before the older compaction", () => {
 		const session = SessionManager.inMemory();
 		session.appendMessage({ role: "user", content: "summarized first", timestamp: Date.now() });
-		const retainedId = session.appendMessage({ role: "user", content: "retained", timestamp: Date.now() });
-		session.appendCompaction("first summary", retainedId, 100);
+		const retainedId = session.appendMessage({ role: "user", content: "retained", timestamp: Date.now() }).id;
+		session.appendCompaction({ summary: "first summary", firstKeptEntryId: retainedId, tokensBefore: 100 });
 		session.appendMessage(assistant("after first compaction"));
-		session.appendCompaction("second summary", retainedId, 80);
+		session.appendCompaction({ summary: "second summary", firstKeptEntryId: retainedId, tokensBefore: 80 });
 		session.appendMessage({ role: "user", content: "new tail ".repeat(100), timestamp: Date.now() });
 
 		const summaries = session
@@ -172,9 +170,9 @@ describe("session context edits", () => {
 	it("supports repeated retain-none compactions", () => {
 		const session = SessionManager.inMemory();
 		session.appendMessage({ role: "user", content: "discarded", timestamp: Date.now() });
-		session.appendCompaction("first handoff", null, 100);
+		session.appendCompaction({ summary: "first handoff", firstKeptEntryId: null, tokensBefore: 100 });
 		session.appendMessage({ role: "user", content: "also discarded", timestamp: Date.now() });
-		const secondId = session.appendCompaction("second handoff", null, 50);
+		const secondId = session.appendCompaction({ summary: "second handoff", firstKeptEntryId: null, tokensBefore: 50 }).id;
 
 		expect(session.getEntry(secondId)).toMatchObject({ firstKeptEntryId: secondId });
 		expect(

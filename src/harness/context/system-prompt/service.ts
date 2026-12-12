@@ -1,7 +1,6 @@
 import { hostSite, type WorkspaceSite } from "../../workspace/site.ts";
 import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
-import type { NormalizedBuildSystemPromptOptions as PromptOptions } from "./options.ts";
-import { subagentChildMode } from "../../tools/subagent/constants.ts";
+import type { SystemPromptOptions as PromptOptions } from "./options.ts";
 import { discoverAgents } from "../../tools/subagent/profiles/discovery.ts";
 import type { ProjectSkillIndex } from "../skills/types.ts";
 import { collectModelInvocableSkillIndex } from "../skills/loader.ts";
@@ -16,6 +15,7 @@ export interface PromptWorkspace {
 type PromptContext = { cwd: string; isProjectTrusted(): boolean };
 
 export function workspacePrompt(site: WorkspaceSite, resources: {
+	profile?: string | undefined;
 	accepts?(ctx: PromptContext): boolean;
 	project?: ProjectSkillIndex | undefined;
 	loadInputs?(options: PromptOptions, ctx: PromptContext): Promise<void>;
@@ -32,8 +32,9 @@ export function workspacePrompt(site: WorkspaceSite, resources: {
 			}
 		} finally {
 			const files = options.contextFiles;
-			await prepareRuntimePrompt(options, site.platform, resources.project, ctx);
-			if (options.forceSystemPrompt === undefined && files.length) {
+			if (resources.profile !== undefined) applyPromptSections(options, subagentRole(resources.profile), [], site.platform);
+			else await prepareRuntimePrompt(options, site.platform, resources.project, ctx);
+			if (files.length) {
 				options.sections.project_context = files.map(file => formatInstruction(file, options.cwd, site.platform)).join("\n\n");
 			}
 		}
@@ -89,9 +90,9 @@ function mainRole(options: PromptOptions): string {
 		: ROLE;
 }
 
-function subagentRole(options: PromptOptions): string {
-	if (!options.customPrompt) throw new Error("Subagent Agent Markdown is required.");
-	const { body } = parseFrontmatter(normalizeLineEndings(options.customPrompt));
+function subagentRole(profile: string): string {
+	if (!profile) throw new Error("Subagent Agent Markdown is required.");
+	const { body } = parseFrontmatter(normalizeLineEndings(profile));
 	return [
 		"<subagent_role>",
 		"You are a subagent working for the primary agent. Complete the assigned task within its scope and return the result to the primary agent. You ALWAYS respond in user's language.",
@@ -107,7 +108,6 @@ function formatToolPolicy(options: PromptOptions): string {
 		"Parallelize independent tool calls. Sequence dependent calls.",
 		"Retrieve again only if context is incomplete or stale.",
 		...tools.flatMap(name => options.toolGuidelines[name] ?? []),
-		...options.promptGuidelines,
 	]);
 }
 
@@ -132,7 +132,6 @@ function formatLocalDate(date: Date): string {
 
 async function prepareRuntimePrompt(options: PromptOptions, platform: NodeJS.Platform,
 	project: ProjectSkillIndex | undefined, ctx: PromptContext): Promise<void> {
-	if (subagentChildMode() === "preset") return applyPromptSections(options, subagentRole(options), [], platform);
 	const extraSections: Record<string, string> = {};
 	if (options.selectedTools.includes("subagent")) {
 		const { agents } = await discoverAgents();

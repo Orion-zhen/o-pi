@@ -1,6 +1,6 @@
+import { SessionApprovalStore } from "../../src/harness/tools/approval/rules/store.ts";
 import { WorkspaceResources } from "../../src/harness/context/resources/catalog.ts";
 import { captureTools } from "./tools.ts";
-import { createSessionEvents } from "../../src/harness/session/events.ts";
 import { createFileTools } from "../../src/harness/tools/files/register.ts";
 import { bindSkillTool } from "../../src/harness/tools/skill.ts";
 import { bindShellTools } from "../../src/harness/tools/shell/register.ts";
@@ -17,7 +17,7 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 	const { registered, add } = captureTools();
 	const target = workspace.openTools(cwd);
 	const appendEntry = (type: string, data: unknown) => { manager?.appendCustomEntry(type, data); };
-	const gate = createApprovalGate({ events: createSessionEvents(), appendEntry, appendUsage() {} }, target, { approval, store: undefined });
+	const gate = createApprovalGate({ onApproval() {}, appendEntry, appendUsage() {} }, target, { kind: "gui", approval, store: new SessionApprovalStore() });
 	const files = createFileTools(add, appendEntry, target.files);
 	const local = file && loadSkillFromFile(file, { path: file, scope, source: "local", origin: "top-level" }).skill;
 	const skills = (ctx: { isProjectTrusted(): boolean }) => selectSkills(local ? [local] : [], ctx, workspace.project);
