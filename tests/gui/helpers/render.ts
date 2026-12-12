@@ -5,7 +5,7 @@ import { beforeEach, vi } from "vitest";
 import { TooltipProvider } from "../../../src/gui/frontend/ui/tooltip.tsx";
 import { DisclosureMemoryContext, DisclosureMemory } from "../../../src/gui/frontend/ui/disclosure-memory.ts";
 import { PayloadQueryContext, type PayloadQuery } from "../../../src/gui/frontend/connection/query-context.ts";
-import type { Query } from "../../../src/gui/shared/protocol/queries.ts";
+import type { Query } from "../../../src/harness/runtime/presentation/protocol/queries.ts";
 import { useReactFixture } from "./react-fixture.ts";
 
 export function renderWithTooltip(element: ReactNode) {

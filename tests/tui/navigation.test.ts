@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
-import { assistant } from "../gui/helpers/transcript-fixtures.ts";
+import { assistant } from "../helpers/transcript-fixtures.ts";
 import { click, cwd, host, model, screen, shown, terminal, ui } from "./helpers.ts";
 
 async function openBranches() {
@@ -60,6 +60,17 @@ it("在分支面板添加标签后按标签搜索，清空标签时保留原消�
 	terminal.input("\x1b");
 	await shown("→ └─ · 你 旧问题");
 	expect(screen().join("\n")).not.toContain("待办");
+});
+
+it("切回用户提问时用原文替换草稿，避免下次提交拼入未发内容", async () => {
+	await openBranches();
+	terminal.input("\x1b");
+	terminal.type("未发草稿");
+	await shown("未发草稿");
+	await click("你 旧问题");
+	await click("切换到此处");
+	await expect.poll(() => screen().at(-3)).toContain("旧问题");
+	expect(screen().join("\n")).not.toContain("未发草稿");
 });
 
 it("总结后切换仅提交离开的分支与自定义要求", async () => {

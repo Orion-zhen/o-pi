@@ -1,4 +1,4 @@
-import type { ModuleConfigId } from "../../../shared/config/modules.ts";
+import type { ModuleConfigId } from "../../../../harness/runtime/presentation/config/modules.ts";
 
 export interface ConfigField<Path extends string = string> {
 	path: Path;

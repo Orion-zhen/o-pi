@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
-import type { GuiEntry, GuiMessage } from "../../../../../../src/gui/shared/messages/types.ts";
-import { guiSnapshot } from "../../../../helpers/snapshot-fixture.ts";
+import type { HistoryEntry, ChatMessage } from "../../../../../../src/harness/runtime/presentation/messages/types.ts";
+import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
-import { assistant } from "../../../../helpers/transcript-fixtures.ts";
+import { assistant } from "../../../../../helpers/transcript-fixtures.ts";
 
 function scrollSnapshot(turns: number) {
-	const entries: GuiEntry[] = [];
-	const append = (message: GuiMessage & { timestamp: number }) => entries.push({
+	const entries: HistoryEntry[] = [];
+	const append = (message: ChatMessage & { timestamp: number }) => entries.push({
 		id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
 	});
@@ -15,7 +15,7 @@ function scrollSnapshot(turns: number) {
 		append({ ...assistant([{ type: "text", text: `回复-${index}\n\n` + "检查状态与组件边界。\n\n".repeat(4) }], "stop"), timestamp: index * 2 + 2 });
 	}
 	append({ role: "user", content: "继续输出", timestamp: turns * 2 + 1 });
-	return { ...guiSnapshot(), streaming: true, running: true, canChangeSession: false,
+	return { ...sessionSnapshot(), streaming: true, running: true, canChangeSession: false,
 		entries, contextEntryIds: entries.map((entry) => entry.id), leafId: entries.at(-1)?.id ?? null,
 		streamingMessage: { ...assistant([{ type: "text", text: "新内容" }], "pending"), timestamp: turns * 2 + 2 } };
 }
@@ -67,7 +67,7 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 		for (const message of [
 			{ ...snapshot.streamingMessage, stopReason: "stop" },
 			{ role: "user", content: "追加一轮", timestamp: turns * 2 + 3 },
-		] satisfies GuiMessage[]) entries.push({
+		] satisfies ChatMessage[]) entries.push({
 			id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 			type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
 		});

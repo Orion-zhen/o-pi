@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { compile } from "@earendil-works/pi-schema";
+import { matchModels } from "../../models/selection/scope.ts";
 import type { WorkspaceSession } from "../../session/workspace-session.ts";
 import type { InteractivePresentation } from "./session.ts";
 import { fileSource, resourceSource } from "../../workspace/resources/source.ts";
@@ -8,8 +9,10 @@ import { short, type SessionOperation } from "./actions.ts";
 
 type Completion = { value: string; label: string; description?: string };
 type Item = { name: string; description?: string };
+export type ModelPanel = { kind: "model"; query?: string; section?: "scoped-models" | "thinking" };
 export type SessionView =
-	| { kind: "tools" | "stats" | "telemetry" | "sessions" | "tree" | "model" | "settings" | "auth" | "import" | "help" | "quit" | "mcp" }
+	| ModelPanel
+	| { kind: "tools" | "stats" | "telemetry" | "sessions" | "tree" | "settings" | "auth" | "import" | "help" | "quit" | "mcp" }
 	| { kind: "system" | "lastReply"; text: string };
 
 // 导航可能释放当前执行实例，交给调用方在本次操作结束后切换。
@@ -19,7 +22,7 @@ export type Navigation =
 	| { action: "fork"; entryId: string }
 	| { action: "import"; content: string };
 
-type CommandOperation = Extract<SessionOperation, { action: "view" | "rename" | "thinking" | "compact" | "export" | "reload" }>;
+type CommandOperation = Extract<SessionOperation, { action: "view" | "rename" | "model" | "thinking" | "compact" | "export" | "reload" }>;
 
 const builtinCommands = ([
 	["tools", "Enable/disable tools"],
@@ -120,10 +123,9 @@ export function resolveInput(session: WorkspaceSession, text: string, attachment
 	return { kind: "message" } as const;
 }
 
-export class InvalidCommandArgument extends Error {}
 const validArgument = compile(short).check;
 function argument(value: string) {
-	if (!validArgument(value)) throw new InvalidCommandArgument("无效命令参数。");
+	if (!validArgument(value)) throw new Error("无效命令参数。");
 	return value;
 }
 
@@ -147,9 +149,15 @@ export async function runBuiltin(
 			if (value) return { action: "rename", name: argument(value) };
 			return;
 		}
-		case "model": case "scoped-models": return show({ kind: "model" });
-		case "thinking": {
+		case "model": {
 			if (!args) return show({ kind: "model" });
+			const [model, other] = matchModels(args, session.modelRuntime.getAvailableSnapshot());
+			if (!model || other) return show({ kind: "model", query: args });
+			return { action: "model", provider: model.provider, id: model.id };
+		}
+		case "scoped-models": return show({ kind: "model", section: name });
+		case "thinking": {
+			if (!args) return show({ kind: "model", section: name });
 			const level = session.getAvailableThinkingLevels().find(level => level === args);
 			if (!level) throw new Error("无效思考级别。");
 			return { action: "thinking", level };

@@ -1,7 +1,7 @@
 import { fuzzyFilter, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui";
 import type { Workbench } from "../workbench/workbench.ts";
-import { fileReference, trailingFileReference } from "../../gui/shared/file-reference.ts";
-import type { GuiSnapshot } from "../../gui/shared/protocol/state.ts";
+import { fileReference, trailingFileReference } from "../../harness/runtime/presentation/file-reference.ts";
+import type { SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
 import { commands } from "../commands/catalog.ts";
 import { modelSuggestions } from "../commands/models.ts";
 
@@ -14,7 +14,7 @@ export class Completion implements AutocompleteProvider {
 		return this.suggested?.text === text && this.suggested.row === row && this.suggested.column === column;
 	}
 
-	private async command(text: string, snapshot: GuiSnapshot | null) {
+	private async command(text: string, snapshot: SessionSnapshot | null) {
 		const space = text.indexOf(" ");
 		if (space < 0) {
 			const query = text.slice(1);
@@ -24,10 +24,9 @@ export class Completion implements AutocompleteProvider {
 		}
 		if (!snapshot || text.startsWith("/panel ")) return null;
 		const prefix = text.slice(space + 1);
-		let items: AutocompleteItem[];
-		if (text.startsWith("/model ")) items = modelSuggestions(snapshot, prefix);
-		else if (text.startsWith("/export ")) items = [{ value: "jsonl", label: "jsonl" }].filter(item => item.value.startsWith(prefix));
-		else items = await this.ui.client.query({ query: "complete", text }, snapshot.sessionId);
+		let items = text.startsWith("/model ") ? modelSuggestions(snapshot, prefix)
+			: await this.ui.client.query({ query: "complete", text }, snapshot.sessionId);
+		if (text.startsWith("/export ")) items = items.filter(item => item.value === "jsonl");
 		return items.some(item => item.value === prefix) ? null : { prefix, items };
 	}
 

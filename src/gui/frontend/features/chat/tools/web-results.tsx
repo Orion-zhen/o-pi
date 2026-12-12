@@ -1,6 +1,6 @@
 import { isRecord } from "../../../../../harness/platform/record.ts";
 import { ExternalLink as LinkIcon, Globe } from "lucide-react";
-import type { GuiWebFetch, GuiWebSearch } from "../../../../shared/messages/tool-details.ts";
+import type { WebFetchView, WebSearchView } from "../../../../../harness/runtime/presentation/messages/tool-details.ts";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { Content } from "../messages/content.tsx";
@@ -22,13 +22,13 @@ function WebCard({ url, title, snippet, rank, provider }: { url: string; title?:
 	</article>;
 }
 
-export function WebSearchResult({ details }: { details: GuiWebSearch }) {
+export function WebSearchResult({ details }: { details: WebSearchView }) {
 	return details.results.length > 0
 		? <div className="web-results">{details.results.map((item) => <WebCard key={item.rank} {...item} />)}</div>
 		: <p className="tool-note">没有搜索结果</p>;
 }
 
-export function WebFetchResult({ details, content }: { details: GuiWebFetch; content: unknown }) {
+export function WebFetchResult({ details, content }: { details: WebFetchView; content: unknown }) {
 	const range = details.range;
 	const images = Array.isArray(content) ? content.filter((block: unknown) => isRecord(block) && block.type === "image") : [];
 	return <div className="web-fetch-result">

@@ -1,8 +1,8 @@
 import { app, session } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { StorageEntry, StorageGroup } from "../../gui/shared/storage.ts";
-import { inspectStorageTree, missingStorage, removeStorageTree, type StorageTree } from "../../gui/host/storage/files.ts";
+import type { StorageEntry, StorageGroup } from "../../harness/runtime/presentation/storage.ts";
+import { inspectStorageTree, missingStorage, removeStorageTree, type StorageTree } from "../../harness/runtime/host/storage/files.ts";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
 
 type Target = { kind: "cache" } | { kind: "diagnostics"; tree: StorageTree };

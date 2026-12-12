@@ -4,12 +4,13 @@ import {
 	HStack, TuiAltScreen, VStack, decodePrintableKey, isKeyRelease, isKeyRepeat, matchesKey, parseKey, sliceByColumn, visibleWidth,
 	type OverlayHandle, type Terminal, type TerminalColors, type TuiMouseEvent, type TuiStopOptions,
 } from "@earendil-works/pi-tui";
-import type { GuiClient } from "../../gui/host/client.ts";
-import type { GuiAction } from "../../gui/shared/protocol/actions.ts";
-import type { GuiNotice, GuiOfflineHistory, GuiSnapshot } from "../../gui/shared/protocol/state.ts";
-import { GuiReceiver, type GuiFrameEvent } from "../../gui/shared/protocol/sync.ts";
+import type { AppClient } from "../../harness/runtime/host/client.ts";
+import type { ClientAction } from "../../harness/runtime/presentation/protocol/actions.ts";
+import type { SessionNotice, OfflineHistory, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { HostEvent } from "../../harness/runtime/presentation/protocol/events.ts";
 import type { StatsSnapshot } from "../../harness/observability/stats/types.ts";
-import { cycleModel, cycleThinking, matchModel } from "../commands/models.ts";
+import { editDraft } from "../../harness/runtime/presentation/draft.ts";
+import { cycleModel, cycleThinking } from "../commands/models.ts";
 import { Composer } from "../composer/composer.ts";
 import { Popups } from "../overlays/popups.ts";
 import { SidePanel } from "../sidebar/side-panel.ts";
@@ -20,7 +21,7 @@ import { TopBar } from "./top-bar.ts";
 import { welcome } from "./welcome.ts";
 
 const dockWidth = 100;
-type Selection = Extract<GuiFrameEvent, { type: "selected" }>;
+type Selection = Extract<HostEvent, { type: "selected" }>;
 export type Action = "sessions" | "stats" | "panel" | "file" | "history" | "restore" | "abort" | "help" | "model" | "tools" | "thinking";
 
 export class Workbench extends TuiAltScreen {
@@ -36,12 +37,12 @@ export class Workbench extends TuiAltScreen {
 	private lastPress: { key: "escape" | "ctrl+c"; time: number } | undefined;
 
 	session: Selection["session"] = null;
-	history: GuiSnapshot | GuiOfflineHistory | null = null;
+	history: SessionSnapshot | OfflineHistory | null = null;
 	stats: StatsSnapshot | undefined;
-	notices: GuiNotice[] = [];
+	notices: SessionNotice[] = [];
 	private readonly drafts = new Map<string, string>();
 
-	constructor(terminal: Terminal, readonly client: GuiClient, private quit: () => void) {
+	constructor(terminal: Terminal, readonly client: Pick<AppClient, "connect" | "query" | "dispatch" | "closed">, private quit: () => void) {
 		super(terminal, true, undefined, { mouse: true, wheelScrollLines: "auto", scrollToEndIndicator: () => this.theme.selected(" ↓ 最新 ") });
 		const intro = () => terminal.rows >= 13 && terminal.columns >= 44 && !this.notices.length &&
 			!!this.snapshot && !this.snapshot.running && !this.snapshot.entries.some(entry => entry.messages.some(message => message.role !== "system"));
@@ -63,11 +64,8 @@ export class Workbench extends TuiAltScreen {
 			this.requestRender();
 			return { consume: true };
 		});
-		const receiver = new GuiReceiver();
-		const connection = this.client.connect(delivery => {
-			if (delivery.kind !== "frame") return;
-			for (const wire of delivery.events) this.accept(receiver.accept(wire));
-			connection.acknowledge(delivery.id);
+		const connection = this.client.connect(event => {
+			this.accept(event);
 			this.requestRender();
 		});
 		connection.attend({ focused: true, destination: null });
@@ -89,6 +87,7 @@ export class Workbench extends TuiAltScreen {
 	}
 
 	protected override beforeTerminalStop(options: TuiStopOptions) {
+		this.side.endSearch();
 		this.composer.stop();
 		super.beforeTerminalStop(options);
 	}
@@ -122,12 +121,12 @@ export class Workbench extends TuiAltScreen {
 		}
 	};
 
-	readonly send = async (...actions: GuiAction[]) => {
+	readonly send = async (...actions: ClientAction[]) => {
 		const id = this.sessionId;
 		for (const action of actions) {
 			try { await this.client.dispatch(action, id); }
 			catch (error) {
-				if (action.action === "prompt" && id) this.prependDraft(id, action.text);
+				if (action.action === "prompt" && id) this.writeDraft(id, action.text, "prepend");
 				return this.error(error);
 			}
 		}
@@ -135,27 +134,18 @@ export class Workbench extends TuiAltScreen {
 
 	submit(text: string, behavior: "steer" | "followUp") {
 		if (!text) return;
-		if (text === "/scoped-models") return this.popups.menu({ kind: "scoped-models" });
-		if (text.startsWith("/model ")) {
-			const query = text.slice(7).trim();
-			const match = matchModel(this.snapshot?.models ?? [], query);
-			if (match) return this.send({ action: "model", provider: match.provider, id: match.id });
-			return this.popups.menu({ kind: "model", query });
-		}
-		if (text === "/thinking") return this.activate("thinking");
 		if (text === "/panel") return this.activate("panel");
-		if (text === "/quit") return this.quit();
 		if (!this.snapshot?.canSubmit) {
+			if (text === "/quit") return this.quit();
 			this.composer.setText(text);
 			return this.flash("当前会话暂时无法发送");
 		}
-		if (/^\/export(?:\s|$)/.test(text) && text !== "/export jsonl") return this.flash("终端请使用 /export jsonl 导出会话");
 		this.composer.addToHistory(text);
 		this.transcript.scrollToEnd();
 		this.send({ action: "prompt", text, behavior, images: [], files: [] });
 	}
 
-	navigate(action: Extract<GuiAction, { action: "new" | "openSession" | "navigate" | "fork" }>) {
+	navigate(action: Extract<ClientAction, { action: "new" | "openSession" | "navigate" | "fork" }>) {
 		this.leavePanel();
 		this.send(action);
 	}
@@ -165,11 +155,10 @@ export class Workbench extends TuiAltScreen {
 		this.composer.insertTextAtCursor(text);
 	};
 
-	// 取回排队消息或从分支回到旧提问时，保留等待期间输入的内容。
-	private prependDraft(id: string, text: string) {
+	private writeDraft(id: string, text: string, mode: "replace" | "prepend") {
 		const current = id === this.sessionId;
-		const draft = current ? this.composer.getExpandedText() : this.drafts.get(id);
-		const value = draft ? text + "\n\n" + draft : text;
+		const draft = current ? this.composer.getExpandedText() : this.drafts.get(id) ?? "";
+		const value = editDraft(draft, text, mode);
 		if (current) this.composer.setText(value);
 		else this.drafts.set(id, value);
 	}
@@ -198,10 +187,15 @@ export class Workbench extends TuiAltScreen {
 		this.transcript.scrollToEnd();
 	}
 
-	private accept(event: GuiFrameEvent) {
+	private accept(event: HostEvent) {
 		this.side.accept(event);
 		switch (event.type) {
 			case "selected": return this.select(event);
+			case "stream": {
+				const snapshot = this.snapshot;
+				if (snapshot?.sessionId === event.sessionId) this.history = { ...snapshot, streamingMessage: event.value };
+				return;
+			}
 			case "snapshot": case "offlineHistory": {
 				const previous = this.snapshot;
 				if (!this.history && event.type === "snapshot" && event.value) {
@@ -210,9 +204,9 @@ export class Workbench extends TuiAltScreen {
 				this.history = event.value;
 				this.bar.update(previous);
 				if (!this.stopped) this.composer.update();
-				return this.popups.update(previous);
+				return this.popups.update();
 			}
-			case "editor": return this.prependDraft(event.sessionId, event.text);
+			case "editor": return this.writeDraft(event.sessionId, event.text, event.mode);
 			case "sessionStats":
 				if (event.sessionId === this.sessionId) this.stats = event.value;
 				return;
@@ -221,6 +215,7 @@ export class Workbench extends TuiAltScreen {
 			case "panel": {
 				const { panel } = event;
 				if (panel.kind === "sessions") return this.openPanel("sessions");
+				if (panel.kind === "model" && panel.section) return this.popups.menu({ kind: panel.section });
 				if (panel.kind !== "lastReply") return this.popups.menu(panel);
 				if (!panel.text) return this.flash("暂无回复");
 				this.terminal.write(`\x1b]52;c;${Buffer.from(panel.text).toString("base64")}\x07`);

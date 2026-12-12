@@ -2,15 +2,15 @@ import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { GlobalSend } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { SessionHistory } from "../../../../../src/gui/frontend/features/sessions/session-history.tsx";
-import { sessionList } from "../../../../../src/gui/frontend/features/sessions/session-list.ts";
-import type { SessionActivity } from "../../../../../src/gui/frontend/features/sessions/use-session-activity.ts";
+import { sessionList } from "../../../../../src/harness/runtime/presentation/session-list.ts";
+import type { SessionReadState } from "../../../../../src/gui/frontend/features/sessions/use-session-activity.ts";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 const render = useReactFixture();
 beforeEach(() => { vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style); });
 const item = { path: "/sessions/one.jsonl", cwd: "/project", title: "原标题", modified: "2026-09-19T00:00:00.000Z" };
-function history(send: GlobalSend, close: () => void, state?: SessionActivity["state"], unread = false) {
+function history(send: GlobalSend, close: () => void, state?: SessionReadState["state"], unread = false) {
 	const sessions = [item];
 	const activity = state ? [{ ...item, sessionId: "one", state, completedAt: unread ? Date.parse(item.modified) : 0, unread }] : [];
 	return render(<TooltipProvider><SessionHistory cwd={item.cwd} sessionRows={sessionList(sessions, activity, null)}

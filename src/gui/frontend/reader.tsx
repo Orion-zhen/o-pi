@@ -2,14 +2,14 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Download, GitBranch, X } from "lucide-react";
 import type { SessionExport } from "../shared/session-export.ts";
-import type { GuiQueryResults } from "../shared/protocol/queries.ts";
-import { GuiHistory } from "../shared/projection/history.ts";
-import { GuiPayloads } from "../shared/projection/payloads.ts";
+import type { ClientQueryResults } from "../../harness/runtime/presentation/protocol/queries.ts";
+import { SessionHistory } from "../../harness/runtime/presentation/projection/history.ts";
+import { MessagePayloads } from "../../harness/runtime/presentation/projection/payloads.ts";
 import { PayloadQueryContext, type PayloadQuery } from "@/connection/query-context.ts";
-import { idleTranscript } from "@/features/chat/transcript/transcript-items.ts";
+import { idleTranscript } from "../../harness/runtime/presentation/transcript/transcript-items.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import { TranscriptViewport } from "@/features/chat/transcript/transcript-viewport.tsx";
-import { locateBranch } from "@/features/chat/transcript/transcript-location.ts";
+import { locateBranch } from "../../harness/runtime/presentation/transcript/transcript-location.ts";
 import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { usePreferences } from "@/features/preferences/use-preferences.ts";
 import { SessionTree } from "@/features/sessions/session-tree.tsx";
@@ -28,14 +28,14 @@ import "@/features/sessions/sessions.css";
 
 declare const opiSession: SessionExport;
 const data = opiSession;
-const payloads = new GuiPayloads();
+const payloads = new MessagePayloads();
 const labels = new Map<string, string | undefined>();
 const latestChild = new Map<string, string>();
 for (const entry of data.entries) {
 	if (entry.type === "label") labels.set(entry.targetId, entry.label);
 	if (entry.parentId) latestChild.set(entry.parentId, entry.id);
 }
-const entries = new GuiHistory(payloads).projectEntries(data.entries, id => labels.get(id));
+const entries = new SessionHistory(payloads).projectEntries(data.entries, id => labels.get(id));
 const byId = new Map(entries.map(entry => [entry.id, entry]));
 const memory = new DisclosureMemory();
 
@@ -48,7 +48,7 @@ function JsonDetails({ value }: { value: unknown }) {
 	return <pre className="system-prompt">{JSON.stringify(value, null, 2)}</pre>;
 }
 
-function query<Q extends PayloadQuery>(request: Q): Promise<GuiQueryResults[Q["query"]]>;
+function query<Q extends PayloadQuery>(request: Q): Promise<ClientQueryResults[Q["query"]]>;
 async function query(request: PayloadQuery) {
 	return request.query === "image" ? payloads.image(request.id) : payloads.toolOutput(request.id);
 }

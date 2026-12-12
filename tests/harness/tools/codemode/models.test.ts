@@ -5,7 +5,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { summarizeSessionUsage } from "../../../../src/harness/observability/stats/usage.ts";
 import { openTestSession } from "../../../helpers/session.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
-import { configureModel } from "../../../gui/helpers/model-fixture.ts";
+import { configureModel } from "../../../helpers/model-fixture.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 

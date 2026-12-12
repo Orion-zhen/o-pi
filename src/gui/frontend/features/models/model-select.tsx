@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Check, ChevronDown, Search } from "lucide-react";
-import type { GuiModel } from "../../../shared/protocol/state.ts";
+import type { ModelInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { Button } from "@/ui/button.tsx";
 import { usePickerNavigation } from "@/ui/use-picker-navigation.ts";
@@ -10,12 +10,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import { ListScroll } from "@/ui/list-scroll.tsx";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { fade, settle } from "@/ui/motion/transitions.ts";
-import { modelKey, modelSearch } from "./model-catalog.ts";
+import { modelKey, modelSearch } from "../../../../harness/runtime/presentation/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 
 export function ModelSelect({ label, models, value, disabled, change }: {
-	label: string; models: GuiModel[]; value: string | null; disabled: boolean; change: (model: GuiModel | null) => void;
+	label: string; models: ModelInfo[]; value: string | null; disabled: boolean; change: (model: ModelInfo | null) => void;
 }) {
 	const emptyLabel = "使用当前模型";
 	const [open, setOpen] = useState(false);
@@ -23,7 +23,7 @@ export function ModelSelect({ label, models, value, disabled, change }: {
 	const navigation = usePickerNavigation(() => setOpen(false));
 	const visible = useMemo(() => modelSearch(filter).catalog(models), [models, filter]);
 	const selected = models.find((model) => modelKey(model) === value);
-	const pick = (next: GuiModel | null) => { change(next); setOpen(false); };
+	const pick = (next: ModelInfo | null) => { change(next); setOpen(false); };
 	return (
 		<Popover open={open} onOpenChange={(next) => { setOpen(next); setFilter(""); }}>
 			<Hint content={value ?? undefined} disabled={open}><PopoverTrigger asChild>

@@ -86,7 +86,7 @@ it("回调按实际副作用传递状态，也检查后续迭代读取的值", a
 
 it("类型检查的退出码在运行时决定是否执行后续测试，两条路径都要审批", async () => {
 	const guard = "bun run typecheck; if ($LASTEXITCODE) { exit $LASTEXITCODE }";
-	expect((await decide(`${guard}; bunx --no-install vitest run tests/gui/host/host.test.ts -t '启动自动加载历史'`)).kind).toBe("allow");
+	expect((await decide(`${guard}; bunx --no-install vitest run tests/harness/runtime/host/host.test.ts -t '启动自动加载历史'`)).kind).toBe("allow");
 	const pushApproval = { kind: "ask", items: [{ unit: { target: { value: "git push" } } }] };
 	expect(await decide(`${guard}; git push`)).toMatchObject(pushApproval);
 	expect(await decide("bun run typecheck; if ($LASTEXITCODE) { git push; exit $LASTEXITCODE }")).toMatchObject(pushApproval);

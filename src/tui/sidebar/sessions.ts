@@ -1,9 +1,8 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { sliceByColumn, truncateToWidth, visibleWidth, type SelectItem } from "@earendil-works/pi-tui";
-import { sessionList } from "../../gui/frontend/features/sessions/session-list.ts";
-import { compileSearch } from "../../gui/host/catalog/search-matcher.ts";
-import type { GuiSessionActivity, GuiSessionInfo } from "../../gui/shared/protocol/state.ts";
-import type { SearchExcerpt, SessionSearchHit } from "../../gui/shared/session-search.ts";
+import { searchSessions, sessionList } from "../../harness/runtime/presentation/session-list.ts";
+import { compileSearch } from "../../harness/runtime/presentation/search-matcher.ts";
+import type { SessionActivity, SessionInfo } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { SearchExcerpt, SessionSearchHit } from "../../harness/runtime/presentation/session-search.ts";
 import { bold, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 
@@ -17,50 +16,43 @@ export interface PanelRow extends PanelItem {
 }
 
 export class SessionList {
-	history: GuiSessionInfo[] = [];
-	activity: GuiSessionActivity[] = [];
+	history: SessionInfo[] = [];
+	activity: SessionActivity[] = [];
 	status = "";
 	error = "";
-	private controller: AbortController | undefined;
+	private cancel: (() => void) | undefined;
 	private hits = new Map<string, SessionSearchHit>();
 
 	constructor(private ui: Workbench, private changed: () => void) {}
 
 	filter(query: string | undefined) {
-		this.controller?.abort();
+		this.cancel?.();
+		this.cancel = undefined;
 		this.hits.clear();
 		this.error = this.status = "";
 		const cwd = this.ui.session?.cwd;
 		if (!cwd || !query) return;
 		this.status = "搜索中…";
-		const { host } = this.ui.client;
-		this.controller = new AbortController();
-		const signal = AbortSignal.any([host.workbenchSignal, this.controller.signal]);
-		void host.track(this.scan(cwd, query, signal));
-	}
-
-	private async scan(cwd: string, query: string, signal: AbortSignal) {
-		try {
-			// 标题就地匹配，停顿后再扫描当前工作区的会话文件。
-			await delay(250, undefined, { signal });
-			for await (const { hits, scanned, total } of this.ui.client.host.sessionSearch.search(cwd, query, signal)) {
-				if (signal.aborted) return;
+		this.cancel = searchSessions(cwd, query, {
+			query: request => this.ui.client.query(request, null),
+			cancel: id => this.ui.send({ action: "cancelSessionSearch", id }),
+			page: ({ hits, scanned, total, done }) => {
 				for (const hit of hits) this.hits.set(hit.path, hit);
-				this.status = scanned === total ? "" : `搜索中 ${scanned}/${total}`;
+				this.status = done ? "" : `搜索中 ${scanned}/${total}`;
 				this.changed();
-			}
-		} catch (error) {
-			if (signal.aborted) return;
-			this.error = line(error instanceof Error ? error.message : String(error));
-			this.status = "";
-			this.changed();
-		}
+			},
+			error: message => {
+				this.error = line(message);
+				this.status = "";
+				this.changed();
+			},
+		});
 	}
 
 	rows(query: string | undefined, current: string | undefined) {
 		const { history, activity, ui } = this;
 		const { accent, good, muted, warning } = ui.theme;
-		const items = sessionList(history, activity.map(item => ({ ...item, unread: false })), ui.sessionId);
+		const items = sessionList(history, activity, ui.sessionId);
 		const matchTitle = query ? compileSearch(query) : undefined;
 		const titles: PanelRow[] = [], messages: PanelRow[] = [];
 		// 未打开搜索框时显示新建入口，搜索框为空时仅显示已有会话。

@@ -25,7 +25,7 @@ TUI 另有 `/panel` 开关右侧面板。无参数的 `/thinking` 直接选择�
 
 | 命令 | 作用 |
 | --- | --- |
-| `/model` | 打开[模型管理](../models/README.md#选择与思考等级)。TUI 中可附加搜索词或完整的 `provider/model_id` 直接选用 |
+| `/model [搜索词或模型 ID]` | 指定 `provider/model_id` 或唯一的模型 ID 可直接选用。其他输入打开[模型管理](../models/README.md#选择与思考等级)并筛选 |
 | `/scoped-models` | 管理常用模型及其顺序。在 TUI 中按 `Ctrl+S` 保存常用列表 |
 | `/thinking [等级]` | 设置当前模型支持的思考等级，省略等级时打开模型管理 |
 | `/login`、`/logout` | 打开[提供方认证](../models/configuration.md#认证)界面 |

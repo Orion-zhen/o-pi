@@ -6,8 +6,8 @@ import { fade } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
-import { useSectionEntrance } from "./welcome/startup-entrance.tsx";
-import type { GuiSessionTab } from "../../shared/protocol/state.ts";
+import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
+import type { SessionTab } from "../../../harness/runtime/presentation/protocol/state.ts";
 import type { SidebarView } from "./use-gui.ts";
 import type { usePanels } from "./use-panels.ts";
 import type { SessionView } from "@/features/sessions/session-state.ts";
@@ -19,7 +19,7 @@ import "@/features/reports/reports.css";
 import "@/features/reports/inspector.css";
 import "./session-inspector.css";
 
-const tabs: { id: GuiSessionTab; title: string }[] = [
+const tabs: { id: SessionTab; title: string }[] = [
 	{ id: "tree", title: "会话树" }, { id: "stats", title: "会话统计" }, { id: "telemetry", title: "遥测" },
 ];
 
@@ -30,7 +30,7 @@ function ChildTab({ active, highlightId }: { active: boolean; highlightId: strin
 	</Tabs.Trigger>;
 }
 
-function SessionContent({ tab, session, locate }: { tab: GuiSessionTab; session: SessionView; locate: (entryId: string) => void }) {
+function SessionContent({ tab, session, locate }: { tab: SessionTab; session: SessionView; locate: (entryId: string) => void }) {
 	const loading = <p role="status">正在读取会话信息…</p>;
 	if (tab === "tree") {
 		const history = session.snapshot;

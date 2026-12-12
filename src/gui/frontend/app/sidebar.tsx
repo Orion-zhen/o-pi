@@ -6,7 +6,7 @@ import { MorphIcon } from "morphicons/react";
 import { motion } from "motion/react";
 import type { SidebarView } from "./use-gui.ts";
 import { SidebarWorkbench } from "./sidebar-workbench.tsx";
-import { useSectionEntrance } from "./welcome/startup-entrance.tsx";
+import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
 import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { WorkspacePicker } from "@/features/workspace/workspace-picker.tsx";

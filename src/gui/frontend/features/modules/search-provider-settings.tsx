@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronRight, RotateCcw } from "lucide-react";
 import type { ModuleConfigChoice } from "./module-schema.ts";
 import { validSearchProviderGroups } from "../../../../harness/tools/web/config-types.ts";
-import { invalidSearchGroups } from "../../../shared/config/module-jsonc.ts";
+import { invalidSearchGroups } from "../../../../harness/runtime/presentation/config/module-jsonc.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";

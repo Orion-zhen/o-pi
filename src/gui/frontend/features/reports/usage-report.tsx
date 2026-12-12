@@ -4,9 +4,9 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
-import type { GuiUsageResetResult } from "../../../shared/protocol/actions.ts";
+import type { UsageResetResult } from "../../../../harness/runtime/presentation/protocol/actions.ts";
 import type { BalanceUsage, PlanUsage, ProviderUsage, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";
-import { usageErrorText, usageMeter } from "../../../shared/usage.ts";
+import { usageErrorText, usageMeter } from "../../../../harness/runtime/presentation/usage.ts";
 import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp } from "./shared.tsx";
 import { ResetCredits, type ResetCreditAction } from "./reset-credits.tsx";
 
@@ -20,7 +20,7 @@ const resetMessages: Record<UsageResetOutcome, string> = {
 export function UsageReport({ value, onRefresh, onUse, disabled }: {
 	value: UsageSnapshot | "aborted";
 	onRefresh: () => Promise<void>;
-	onUse: (creditId: string, requestId: string) => Promise<GuiUsageResetResult>;
+	onUse: (creditId: string, requestId: string) => Promise<UsageResetResult>;
 	disabled: boolean;
 }) {
 	// 请求 ID 与面板同寿命，只有兑换结果明确后才更换。

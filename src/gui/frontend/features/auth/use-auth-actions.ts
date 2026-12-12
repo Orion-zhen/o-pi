@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
-import type { GuiEvent } from "../../../shared/protocol/events.ts";
+import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
+import type { ClientEvent } from "../../../../harness/runtime/presentation/protocol/events.ts";
 import { OAuthBrowser } from "./oauth-browser.ts";
 
-type LoginAction = Extract<GuiAction, { action: "login" | "prompt" }>;
-export function isLoginAction(action: GuiAction): action is LoginAction {
+type LoginAction = Extract<ClientAction, { action: "login" | "prompt" }>;
+export function isLoginAction(action: ClientAction): action is LoginAction {
 	return action.action === "login" || action.action === "prompt" && /^\/mcp\s+login(?:\s|$)/.test(action.text);
 }
 
 export function useAuthActions(closePanel: () => void) {
-	const [auth, setAuth] = useState<Extract<GuiEvent, { type: "auth" }>["value"]>();
+	const [auth, setAuth] = useState<Extract<ClientEvent, { type: "auth" }>["value"]>();
 	const [authUrl, setAuthUrl] = useState<string>();
 	const [deviceCode, setDeviceCode] = useState<string>();
 	const [error, setError] = useState("");
@@ -17,7 +17,7 @@ export function useAuthActions(closePanel: () => void) {
 	const pending = useRef<Promise<void> | undefined>(undefined);
 	const finish = useCallback(() => { browser.finish(); setAuth(undefined); setAuthUrl(undefined); setDeviceCode(undefined); setError(""); }, [browser]);
 	useEffect(() => () => browser.finish(), [browser]);
-	const receive = (event: GuiEvent) => {
+	const receive = (event: ClientEvent) => {
 		if (event.type === "dialogs" && event.value.length) browser.waitForInput();
 		if (event.type === "snapshot" && !event.value) setAuth(undefined);
 		if (event.type !== "auth") return;

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { fade, settle } from "@/ui/motion/transitions.ts";
-import type { GuiToolOutput, ToolState } from "../../../../shared/messages/types.ts";
+import type { ToolOutputView, ToolState } from "../../../../../harness/runtime/presentation/messages/types.ts";
 import { clean } from "@/ui/content/format.ts";
 
 export const toolStates: Record<ToolState, string> = {
@@ -17,7 +17,7 @@ const tools = {
 	subagent: { label: "子代理", icon: Bot }, codemode: { label: "codemode", icon: CodeXml },
 	bash: { label: "运行", icon: Terminal }, powershell: { label: "运行", icon: Terminal }, websearch: { label: "搜索网页", icon: Globe }, webfetch: { label: "读取网页", icon: Globe },
 };
-export function errorSummary(tool: { output?: GuiToolOutput | undefined; error?: string }): string {
+export function errorSummary(tool: { output?: ToolOutputView | undefined; error?: string }): string {
 	if (tool.error !== undefined) return clean(tool.error);
 	return tool.output?.preview.error ?? "";
 }

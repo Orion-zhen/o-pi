@@ -6,10 +6,10 @@ import { ListItem } from "@/ui/motion/animated.tsx";
 import { Cpu, ListX, LoaderCircle, Search } from "lucide-react";
 import { Check, LoaderCircle as LoaderCircleData, Play, Save } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import type { GuiModel, GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { ModelInfo, SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
-import { modelKey, modelSearch } from "./model-catalog.ts";
+import { modelIndex, modelKey, modelSearch } from "../../../../harness/runtime/presentation/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import { ThinkingControl } from "./model-controls.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -19,16 +19,18 @@ import { Checkbox } from "@/ui/checkbox.tsx";
 import { SearchInput } from "@/ui/search-input.tsx";
 import "./models.css";
 
-export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: GuiSnapshot; send: Send; disabled: boolean }) {
+export function ModelManager({ snapshot, send, disabled: blocked, initialQuery = "" }: {
+	snapshot: SessionSnapshot; send: Send; disabled: boolean; initialQuery?: string;
+}) {
 	const notifyError = useContext(NotificationErrorContext);
 	useEffect(() => { void send({ action: "refreshModelCatalog" }).catch(notifyError); }, [send, notifyError]);
-	const [query, setQuery] = useState("");
+	const [query, setQuery] = useState(initialQuery);
 	const [saved, setSaved] = useState<string | null>(null);
 	const defaults = snapshot.defaultModel;
 	const scope = snapshot.scopedModels;
 	const signature = JSON.stringify(scope);
 	const selected = new Set(scope);
-	const available = new Map(snapshot.models.map((model) => [modelKey(model), model]));
+	const available = modelIndex(snapshot.models);
 	const search = modelSearch(query);
 	const selectedModels = scope.map((id, index) => ({ id, index, model: available.get(id) }))
 		.filter(({ id, model }) => search.matches(id, model));
@@ -40,7 +42,7 @@ export function ModelManager({ snapshot, send, disabled: blocked }: { snapshot: 
 	const defaultSaved = state.state === "succeeded" && state.args[0].action === "persistDefaultModel";
 	const disabled = blocked || pending !== null;
 	const update = (models: string[]) => run({ action: "scopeModels", models });
-	const row = (id: string, model: GuiModel | undefined, index?: number) => {
+	const row = (id: string, model: ModelInfo | undefined, index?: number) => {
 		const active = model && snapshot.model?.provider === model.provider && snapshot.model.id === model.id;
 		const action = active ? "当前模型" : "使用模型";
 		const choose = model && (() => run({ action: "model", provider: model.provider, id: model.id }));

@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { Bot, Plus, RotateCw } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import type { ReviewState } from "../../../harness/tools/approval/review/dialog-types.ts";
-import { RETRY_APPROVAL_REVIEW, type GuiApprovalContent } from "../../shared/protocol/state.ts";
+import { RETRY_APPROVAL_REVIEW, type ApprovalContent } from "../../../harness/runtime/presentation/protocol/state.ts";
 import type { ResponseControls } from "./approval-actions.tsx";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -41,7 +41,7 @@ export function ApprovalStatus({ review, deadline, respond, pending }: ResponseC
 	</AnimatePresence></div>;
 }
 
-export function ChoiceButton({ option: { value, label }, review, respond, pending }: ResponseControls & { option: GuiApprovalContent["options"][number]; review: ReviewState | undefined }) {
+export function ChoiceButton({ option: { value, label }, review, respond, pending }: ResponseControls & { option: ApprovalContent["options"][number]; review: ReviewState | undefined }) {
 	const candidate = Boolean(review) && (value === "Allow once" || value === "Deny");
 	const ready = review?.kind === "ready" && value === (review.decision === "allow" ? "Allow once" : "Deny") ? review : undefined;
 	const style = useMemo(() => ready && ready.end !== null ? { animationDuration: `${ready.end - ready.start}ms`, animationDelay: `${-Math.max(0, Date.now() - ready.start)}ms` } : undefined, [ready?.start, ready?.end]);

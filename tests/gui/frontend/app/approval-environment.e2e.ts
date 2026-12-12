@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
-import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
-import type { GuiQuery } from "../../../../src/gui/shared/protocol/queries.ts";
+import { SessionDialogs } from "../../../../src/harness/runtime/host/session/dialogs.ts";
+import type { ClientQuery } from "../../../../src/harness/runtime/presentation/protocol/queries.ts";
 import { localApprovalPaths } from "../../../helpers/approval-paths.ts";
 import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval/request/bash/parse.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 test("展开相关变量不读取敏感值，收起后变量和目标重新隐藏", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
-	const dialogs = new GuiDialogs((event) => channel.accept(event), () => 0);
+	const channel = await replayTranscript(page, sessionSnapshot());
+	const dialogs = new SessionDialogs((event) => channel.accept(event), () => 0);
 	let reads = 0;
 	await page.route("**/api/query", async (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiQuery };
+		const { value } = route.request().postDataJSON() as { value: ClientQuery };
 		if (value.query !== "approvalDetails") return route.fallback();
 		reads++;
 		await route.fulfill({ json: dialogs.reveal(value.id) });

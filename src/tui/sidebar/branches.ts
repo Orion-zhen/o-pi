@@ -1,10 +1,10 @@
-import { buildSessionTree, messageText } from "../../gui/frontend/features/sessions/tree.ts";
-import type { GuiEntry } from "../../gui/shared/messages/types.ts";
+import { buildSessionTree, messageText } from "../../harness/runtime/presentation/tree.ts";
+import type { HistoryEntry } from "../../harness/runtime/presentation/messages/types.ts";
 import { bold, line } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 
 interface Branch {
-	entry: GuiEntry;
+	entry: HistoryEntry;
 	text: string;
 	user: boolean;
 	children: Branch[];

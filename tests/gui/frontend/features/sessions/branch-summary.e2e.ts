@@ -4,7 +4,7 @@ import path from "node:path";
 import { deferredVoid, type DeferredVoid } from "../../../../helpers/async.ts";
 import { startModelServer } from "../../../../helpers/model-server.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 
 let finish: DeferredVoid;
 let model: Awaited<ReturnType<typeof startModelServer>>;

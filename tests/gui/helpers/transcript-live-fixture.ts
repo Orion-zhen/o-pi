@@ -1,20 +1,20 @@
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { GuiPayloads } from "../../../src/gui/shared/projection/payloads.ts";
+import { MessagePayloads } from "../../../src/harness/runtime/presentation/projection/payloads.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
 import type { Page } from "@playwright/test";
 import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
-import type { GuiQuery } from "../../../src/gui/shared/protocol/queries.ts";
-import type { GuiSnapshot } from "../../../src/gui/shared/protocol/state.ts";
-import type { GuiEntry } from "../../../src/gui/shared/messages/types.ts";
+import type { ClientQuery } from "../../../src/harness/runtime/presentation/protocol/queries.ts";
+import type { SessionSnapshot } from "../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { HistoryEntry } from "../../../src/harness/runtime/presentation/messages/types.ts";
 import { GuiChannel } from "../../../src/gui/host/channel.ts";
-import { readGuiDefaults } from "../../../src/gui/host/config/preferences.ts";
-import { assistant } from "./transcript-fixtures.ts";
-import { guiSnapshot } from "./snapshot-fixture.ts";
+import { readGuiDefaults } from "../../../src/harness/runtime/host/config/preferences.ts";
+import { assistant } from "../../helpers/transcript-fixtures.ts";
+import { sessionSnapshot } from "../../helpers/snapshot-fixture.ts";
 
-export function liveSnapshot(): GuiSnapshot {
-	const entries: GuiEntry[] = [];
-	const payloads = new GuiPayloads();
+export function liveSnapshot(): SessionSnapshot {
+	const entries: HistoryEntry[] = [];
+	const payloads = new MessagePayloads();
 	const append = (message: AgentMessage) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [payloads.message(message)], label: undefined });
 	append({ role: "user", content: "检查项目并持续报告进度", timestamp: 1 });
@@ -30,7 +30,7 @@ export function liveSnapshot(): GuiSnapshot {
 				path: file, total_lines: 60, segments: [{ content: code, start_line: 1, end_line: 60 }],
 			} });
 	}
-	const snapshot = guiSnapshot();
+	const snapshot = sessionSnapshot();
 	return {
 		...snapshot, leafId: entries.at(-1)?.id ?? null, sessionId: "live-perf", name: "长轮次交互",
 		canChangeSession: false, running: true, streaming: true,
@@ -41,14 +41,14 @@ export function liveSnapshot(): GuiSnapshot {
 }
 
 /** 回放协议事件，保留正式 GUI、增量合并和浏览器渲染，不执行模型或工具。 */
-export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null) {
+export async function replayTranscript(page: Page, snapshot: SessionSnapshot | null) {
 	const origin = "http://127.0.0.1:43177";
 	const defaults = readGuiDefaults();
 	await page.route(`${origin}/**`, async (route) => {
 		const url = new URL(route.request().url());
 		if (url.pathname === "/api/action") { await route.fulfill({ json: null }); return; }
 		if (url.pathname === "/api/query") {
-			const { value } = route.request().postDataJSON() as { value: GuiQuery };
+			const { value } = route.request().postDataJSON() as { value: ClientQuery };
 			switch (value.query) {
 				case "guiConfig": await route.fulfill({ json: { state: "ready", path: "/fixture/gui.jsonc", content: null, defaults, value: defaults } }); return;
 				case "workspaceGit": await route.fulfill({ json: null }); return;

@@ -1,14 +1,14 @@
 import { test, expect } from "@playwright/test";
-import type { GuiSessionActivity } from "../../../../../src/gui/shared/protocol/state.ts";
-import { guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import type { SessionActivity } from "../../../../../src/harness/runtime/presentation/protocol/state.ts";
+import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 
 test("生成期间立即显示首条消息摘要，保留加载和完成动画", async ({ page }) => {
 	await page.clock.install({ time: 0 });
 	await page.clock.pauseAt(1000);
-	const snapshot = guiSnapshot();
+	const snapshot = sessionSnapshot();
 	const file = "/fixture/session.jsonl";
-	const activity: GuiSessionActivity = {
+	const activity: SessionActivity = {
 		sessionId: snapshot.sessionId, path: file, cwd: snapshot.cwd,
 		title: "", titleGeneration: "generating", state: "running", completedAt: 0, modified: new Date(0).toISOString(),
 	};

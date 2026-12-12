@@ -2,7 +2,7 @@ import { parse } from "jsonc-parser";
 import { editJsonc } from "@/forms/config-text.ts";
 import { isRecord } from "../../../../harness/platform/record.ts";
 import { equalConfigValues, mergeConfigValues } from "../../../../harness/workspace/config/values.ts";
-import type { GuiConfigDocument, GuiPreferences } from "../../../shared/config/preferences.ts";
+import type { GuiConfigDocument, GuiPreferences } from "../../../../harness/runtime/presentation/config/preferences.ts";
 
 export const guiSections = ["appearance", "conversation", "desktop"] as const;
 export type GuiSection = typeof guiSections[number];

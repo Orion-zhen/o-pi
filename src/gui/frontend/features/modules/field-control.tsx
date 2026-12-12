@@ -1,10 +1,10 @@
 import { useId, type ReactNode } from "react";
-import type { GuiModel } from "../../../shared/protocol/state.ts";
+import type { ModelInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
 import type { ModuleConfigChoice, ModuleConfigField } from "./module-schema.ts";
 import { Switch } from "@/ui/switch.tsx";
 import { Input } from "@/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
-import { modelKey } from "@/features/models/model-catalog.ts";
+import { modelKey } from "../../../../harness/runtime/presentation/model-catalog.ts";
 import { ModelSelect } from "@/features/models/model-select.tsx";
 import type { ConfigField } from "./module-fields.ts";
 import { SettingsChoice, SettingsRow } from "@/forms/settings-controls.tsx";
@@ -34,7 +34,7 @@ function SelectField({ label, value, options, emptyLabel, disabled, change, disp
 	</Select>;
 }
 
-function ThinkingSelect({ model, ...props }: ChoiceProps & { model: GuiModel | null | undefined }) {
+function ThinkingSelect({ model, ...props }: ChoiceProps & { model: ModelInfo | null | undefined }) {
 	if (!model) return <SelectField {...props} options={[]} disabled />;
 	const { value } = props;
 	const options = props.options.filter(option => model.thinking.levels.some(level => level === option.value));
@@ -45,7 +45,7 @@ function ThinkingSelect({ model, ...props }: ChoiceProps & { model: GuiModel | n
 
 export function ConfigRow({ field, schema, valueAt, models, currentModel, disabled, reset, change }: {
 	field: ConfigField; schema: ModuleConfigField & { title: string }; valueAt: (path: string) => unknown;
-	models: GuiModel[]; currentModel: GuiModel | null; disabled: boolean;
+	models: ModelInfo[]; currentModel: ModelInfo | null; disabled: boolean;
 	reset?: { defaultValue: unknown; apply: () => void } | undefined; change: (value: unknown) => void;
 }) {
 	const id = useId();

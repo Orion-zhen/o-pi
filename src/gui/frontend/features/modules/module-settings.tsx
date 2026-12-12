@@ -8,9 +8,9 @@ import { compile } from "@earendil-works/pi-schema";
 import { displayField, moduleConfigFields } from "./module-schema.ts";
 import { Input } from "@/ui/input.tsx";
 import { configAt as at, equalConfigValues } from "../../../../harness/workspace/config/values.ts";
-import type { GuiModel } from "../../../shared/protocol/state.ts";
-import type { Query, GlobalQuery } from "../../../shared/protocol/queries.ts";
-import type { ModuleConfigDocument, ModuleConfigId } from "../../../shared/config/modules.ts";
+import type { ModelInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { Query, GlobalQuery } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { ModuleConfigDocument, ModuleConfigId } from "../../../../harness/runtime/presentation/config/modules.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
@@ -23,7 +23,7 @@ import { SearchProviderSettings } from "./search-provider-settings.tsx";
 import { SearchApiKeyRow } from "./search-api-key-control.tsx";
 
 interface Props {
-	title: string; id: ModuleConfigId; query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean; models: GuiModel[]; currentModel: GuiModel | null;
+	title: string; id: ModuleConfigId; query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean; models: ModelInfo[]; currentModel: ModelInfo | null;
 }
 export function ModuleSettings({ query, ...props }: Props) {
 	const load = useCallback(() => query({ query: "moduleConfig", id: props.id }), [props.id, query]);

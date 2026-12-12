@@ -4,7 +4,7 @@ import type { SourceEditor } from "../../../../../../src/gui/frontend/forms/sour
 import { beforeEach, vi } from "vitest";
 import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import { modelsConfigSchema, type ProviderConfig } from "../../../../../../src/harness/models/config/schema.ts";
-import type { Query } from "../../../../../../src/gui/shared/protocol/queries.ts";
+import type { Query } from "../../../../../../src/harness/runtime/presentation/protocol/queries.ts";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { ModelServicesSettings } from "../../../../../../src/gui/frontend/features/models/services/model-services-settings.tsx";
 import { SettingsCategoryContext, SettingsStateContext, useSettingsCoordinator } from "../../../../../../src/gui/frontend/forms/drafts.tsx";

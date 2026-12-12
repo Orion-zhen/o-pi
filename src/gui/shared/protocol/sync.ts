@@ -1,12 +1,12 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Attention } from "../../../harness/integrations/attention.ts";
 import { applyList, type ListPatch } from "./list-patch.ts";
-import type { GuiEvent } from "./events.ts";
-import type { GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo } from "./state.ts";
+import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
+import type { SessionSnapshot, SessionInfo, WorkspaceInfo } from "../../../harness/runtime/presentation/protocol/state.ts";
 
 type Block = AssistantMessage["content"][number];
 type BlockPatch = { index: number; value: Block } | { index: number; field: "text" | "thinking"; delta: string };
-type StreamingPatch = { kind: "replace"; value: GuiSnapshot["streamingMessage"] } | {
+type StreamingPatch = { kind: "replace"; value: SessionSnapshot["streamingMessage"] } | {
 	kind: "content";
 	blocks: BlockPatch[];
 	length: number;
@@ -16,15 +16,16 @@ interface Tail<T> { keep: number; items: T[] }
 export interface GuiPatch {
 	type: "patch";
 	sessionId: string;
-	value: Partial<Omit<GuiSnapshot, "entries" | "streamingMessage">>;
-	entries?: Tail<GuiSnapshot["entries"][number]> | undefined;
+	value: Partial<Omit<SessionSnapshot, "entries" | "streamingMessage">>;
+	entries?: Tail<SessionSnapshot["entries"][number]> | undefined;
 	streamingMessage?: StreamingPatch | undefined;
 }
+export const WEB_SERVER_RESTARTED = 4001;
 export type GuiHandshake = { type: "client"; id: string; serverId: string };
-export type GuiFrameEvent = Exclude<GuiEvent, { type: "notification" }> | GuiHandshake;
+export type GuiFrameEvent = Exclude<ClientEvent, { type: "notification" }> | GuiHandshake;
 export type GuiWireEvent = GuiFrameEvent | GuiPatch
-	| { type: "sessionsPatch"; value: ListPatch<GuiSessionInfo> }
-	| { type: "workspacesPatch"; value: ListPatch<GuiWorkspaceInfo> };
+	| { type: "sessionsPatch"; value: ListPatch<SessionInfo> }
+	| { type: "workspacesPatch"; value: ListPatch<WorkspaceInfo> };
 export interface GuiFrame { kind: "frame"; id: number; events: GuiWireEvent[] }
 export type GuiDelivery = GuiFrame | { kind: "notification"; value: Attention };
 
@@ -35,7 +36,7 @@ function tail<T>(before: T[], after: T[]): Tail<T> | undefined {
 	return keep === before.length && keep === after.length ? undefined : { keep, items: after.slice(keep) };
 }
 
-function streamPatch(before: GuiSnapshot["streamingMessage"], after: GuiSnapshot["streamingMessage"], appendOnly: boolean): StreamingPatch | undefined {
+function streamPatch(before: SessionSnapshot["streamingMessage"], after: SessionSnapshot["streamingMessage"], appendOnly: boolean): StreamingPatch | undefined {
 	if (before === after) return undefined;
 	if (before?.role !== "assistant" || after?.role !== "assistant" || before.timestamp !== after.timestamp)
 		return { kind: "replace", value: after };
@@ -58,7 +59,7 @@ function streamPatch(before: GuiSnapshot["streamingMessage"], after: GuiSnapshot
 }
 
 /** 已完成消息沿用引用，只传变化的尾部。流式正文和思考只传新增字符。 */
-export function diffSnapshot(before: GuiSnapshot, after: GuiSnapshot, appendOnly: boolean): GuiPatch {
+export function diffSnapshot(before: SessionSnapshot, after: SessionSnapshot, appendOnly: boolean): GuiPatch {
 	const { entries, streamingMessage, ...fields } = after;
 	const value: GuiPatch["value"] = {};
 	for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
@@ -72,7 +73,7 @@ export function diffSnapshot(before: GuiSnapshot, after: GuiSnapshot, appendOnly
 	};
 }
 
-export function applyPatch(snapshot: GuiSnapshot, patch: GuiPatch): GuiSnapshot {
+export function applyPatch(snapshot: SessionSnapshot, patch: GuiPatch): SessionSnapshot {
 	let streamingMessage = snapshot.streamingMessage;
 	const change = patch.streamingMessage;
 	if (change?.kind === "replace") streamingMessage = change.value;
@@ -96,9 +97,9 @@ export function applyPatch(snapshot: GuiSnapshot, patch: GuiPatch): GuiSnapshot 
 }
 
 export class GuiReceiver {
-	private snapshot: GuiSnapshot | null = null;
-	private sessions: GuiSessionInfo[] | undefined;
-	private workspaces: GuiWorkspaceInfo[] | undefined;
+	private snapshot: SessionSnapshot | null = null;
+	private sessions: SessionInfo[] | undefined;
+	private workspaces: WorkspaceInfo[] | undefined;
 	accept(event: GuiWireEvent): GuiFrameEvent {
 		if (event.type === "sessions") this.sessions = event.value;
 		if (event.type === "workspaces") this.workspaces = event.value;

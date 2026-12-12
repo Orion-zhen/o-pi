@@ -3,13 +3,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { Send } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import { ToolSelection } from "../../../../../../src/gui/frontend/features/chat/tools/tool-selection.tsx";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
-import { guiSnapshot } from "../../../../helpers/snapshot-fixture.ts";
+import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 
 const render = useReactFixture();
 beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 });
-const snapshot = { ...guiSnapshot(), toolPreset: "vanilla" as const, toolDefaultsChanged: true };
+const snapshot = { ...sessionSnapshot(), toolPreset: "vanilla" as const, toolDefaultsChanged: true };
 function button(label: string): HTMLButtonElement {
 	const element = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label);
 	if (!element) throw new Error(`缺少按钮 ${label}`);

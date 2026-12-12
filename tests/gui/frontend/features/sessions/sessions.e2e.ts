@@ -1,7 +1,7 @@
 import { test, expect } from "../../../helpers/fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 import { clickRowAction } from "../../../helpers/row-actions.ts";
 
 let file: string;

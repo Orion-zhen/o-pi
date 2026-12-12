@@ -1,5 +1,5 @@
 import { memo } from "react";
-import type { GuiStandaloneMessage } from "../../../../shared/messages/types.ts";
+import type { StandaloneMessage } from "../../../../../harness/runtime/presentation/messages/types.ts";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { MessageIdentity } from "./message-meta.tsx";
 import { MessageFooter } from "./message-footer.tsx";
@@ -7,7 +7,7 @@ import { Content } from "./content.tsx";
 import { clean } from "@/ui/content/format.ts";
 import { SkillCard } from "./skill-card.tsx";
 
-type BashMessage = Extract<GuiStandaloneMessage, { role: "bashExecution" }>;
+type BashMessage = Extract<StandaloneMessage, { role: "bashExecution" }>;
 type BashProps = Pick<BashMessage, "command" | "output" | "fullOutputPath" | "fullOutputError"> & { truncated?: boolean; entryId?: string | undefined };
 
 export const BashExecution = memo(function BashExecution({ command, output, truncated, fullOutputPath, fullOutputError, entryId }: BashProps) {
@@ -20,7 +20,7 @@ export const BashExecution = memo(function BashExecution({ command, output, trun
 	</article>;
 });
 
-export const Message = memo(function Message({ value, entryId }: { value: GuiStandaloneMessage; entryId: string | undefined }) {
+export const Message = memo(function Message({ value, entryId }: { value: StandaloneMessage; entryId: string | undefined }) {
 	const role = value.role;
 	if (value.role === "bashExecution") return <BashExecution {...value} entryId={entryId} />;
 	if (value.role === "custom" && !value.display) return null;

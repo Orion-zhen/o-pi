@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
-import { assistant, call, result, shell } from "../gui/helpers/transcript-fixtures.ts";
+import { assistant, call, result, shell } from "../helpers/transcript-fixtures.ts";
 import { click, cwd, host, screen, shown, terminal, ui } from "./helpers.ts";
 
 it("收起时只显示调用和失败状态，展开后保留标题位置并显示原命令、输出与耗时", async () => {

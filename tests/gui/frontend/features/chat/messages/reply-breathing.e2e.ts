@@ -1,4 +1,4 @@
-import { configureModel } from "../../../../helpers/model-fixture.ts";
+import { configureModel } from "../../../../../helpers/model-fixture.ts";
 import type { Locator } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";

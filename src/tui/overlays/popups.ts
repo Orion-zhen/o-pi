@@ -1,21 +1,17 @@
 import type { AuthEvent } from "@earendil-works/pi-ai";
 import type { OverlayHandle } from "@earendil-works/pi-tui";
-import type { GuiDialog, GuiSnapshot } from "../../gui/shared/protocol/state.ts";
+import type { SessionDialog, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
 import { Popup, type PopupContent } from "../ui/popup.ts";
 import { line } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { authText, dialogContent } from "./dialogs.ts";
 import { menuContent, type Menu } from "./menus.ts";
 
-type RenderMenu = (snapshot: GuiSnapshot) => PopupContent;
-const menuFields = [
-	"tools", "modelTools", "toolDefaultsChanged", "settings", "models", "scopedModels", "modelScopeChanged",
-	"defaultModel", "model", "thinking", "providers", "commands",
-] as const;
+type RenderMenu = (snapshot: SessionSnapshot) => PopupContent;
 
 export class Popups {
 	private current: { view: Popup; handle: OverlayHandle; render: RenderMenu | undefined } | undefined;
-	private dialog: GuiDialog | undefined;
+	private dialog: SessionDialog | undefined;
 	private auth = "";
 	private loginLink = "";
 
@@ -78,13 +74,12 @@ export class Popups {
 		if (panel.kind === "model" || panel.kind === "scoped-models") this.ui.send({ action: "refreshModelCatalog" });
 	}
 
-	update(previous: GuiSnapshot | null) {
+	update() {
 		const { snapshot } = this.ui;
-		if (!this.current?.render || !snapshot) return;
-		if (menuFields.some(key => previous?.[key] !== snapshot[key])) this.current.view.update(this.current.render(snapshot));
+		if (this.current?.render && snapshot) this.current.view.update(this.current.render(snapshot));
 	}
 
-	updateDialog(dialog: GuiDialog | undefined) {
+	updateDialog(dialog: SessionDialog | undefined) {
 		const previous = this.dialog;
 		if (previous === dialog) return;
 		this.dialog = dialog;

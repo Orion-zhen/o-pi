@@ -1,3 +1,4 @@
+import { fileResourceUrl } from "../../../../shared/file-resource.ts";
 import { lazy, Suspense, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Fade } from "@/ui/motion/animated.tsx";
@@ -6,7 +7,7 @@ import { AlignLeft, WrapText } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { nativeFileEvents } from "../native-file.ts";
 import { ReferenceFileButton } from "../reference-file-button.tsx";
-import type { FilePreview as Preview } from "../../../../shared/workspace.ts";
+import type { FilePreview as Preview } from "../../../../../harness/runtime/presentation/workspace.ts";
 import type { Remote } from "@/connection/use-remote.ts";
 import { SourceCode } from "@/ui/content/source-code.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -27,15 +28,16 @@ function FileDocument({ preview, diff, wrap }: { preview: Preview; diff: boolean
 	const content = preview.content;
 	if (content.kind === "deleted") return <p className="file-hint">文件已删除。</p>;
 	if (content.kind === "unavailable") return <p className="file-hint">{content.reason}</p>;
+	if (content.kind === "text") return <div className="code-block file-code"><SourceCode path={preview.path} text={content.text} wrap={wrap} label="文件内容" /></div>;
+	const url = fileResourceUrl(content);
 	if (content.kind === "image") return isHeicMimeType(content.mime)
 		? <Suspense fallback={<p className="file-hint" role="status">正在加载 HEIC 查看器…</p>}>
-			<HeicPreview key={content.url} url={content.url} alt={preview.path} size={content.size} />
+			<HeicPreview key={url} url={url} alt={preview.path} size={content.size} />
 		</Suspense>
-		: <ImageViewer key={content.url} url={content.url} alt={preview.path} size={content.size} />;
-	if (content.kind === "pdf") return <Suspense fallback={<p className="file-hint" role="status">正在加载 PDF 阅读器…</p>}>
-		<PdfPreview url={content.url} size={content.size} />
+		: <ImageViewer key={url} url={url} alt={preview.path} size={content.size} />;
+	return <Suspense fallback={<p className="file-hint" role="status">正在加载 PDF 阅读器…</p>}>
+		<PdfPreview url={url} size={content.size} />
 	</Suspense>;
-	return <div className="code-block file-code"><SourceCode path={preview.path} text={content.text} wrap={wrap} label="文件内容" /></div>;
 }
 
 export function FilePreviewPanel({ cwd, setError, preview: selection, referenceFile, close }: {

@@ -1,9 +1,10 @@
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
-import type { GuiEvent } from "../../../shared/protocol/events.ts";
+import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
+import type { ClientEvent } from "../../../../harness/runtime/presentation/protocol/events.ts";
 import { DisclosureMemory } from "@/ui/disclosure-memory.ts";
+import { editDraft } from "../../../../harness/runtime/presentation/draft.ts";
 
-export type ImageAttachment = Readonly<Extract<GuiAction, { action: "prompt" }>["images"][number] & { id: number }>;
-export type TextAttachment = Readonly<Extract<GuiAction, { action: "prompt" }>["files"][number] & { id: number; size: number }>;
+export type ImageAttachment = Readonly<Extract<ClientAction, { action: "prompt" }>["images"][number] & { id: number }>;
+export type TextAttachment = Readonly<Extract<ClientAction, { action: "prompt" }>["files"][number] & { id: number; size: number }>;
 export interface Draft {
 	readonly text: string;
 	readonly images: readonly ImageAttachment[];
@@ -43,9 +44,7 @@ export class SessionViews {
 	get(id: string): SessionViewState | undefined { return this.records.get(id); }
 	writeText(id: string, text: string, mode: "replace" | "prepend" = "replace"): void {
 		const record = this.records.get(id);
-		if (record) this.update(record, (draft) => ({
-			text: mode === "prepend" ? [text, draft.text].filter((part) => part.trim()).join("\n\n") : text,
-		}));
+		if (record) this.update(record, draft => ({ text: editDraft(draft.text, text, mode) }));
 	}
 	appendReference(record: SessionViewState, reference: string): void {
 		this.update(record, ({ text }) => ({ text: `${text}${text && !/\s$/.test(text) ? " " : ""}${reference}` }));
@@ -55,7 +54,7 @@ export class SessionViews {
 		record.draft = { ...record.draft, ...change(record.draft) };
 		for (const listener of record.listeners) listener();
 	}
-	remove(event: Extract<GuiEvent, { type: "sessionsDeleted" }>): string[] {
+	remove(event: Extract<ClientEvent, { type: "sessionsDeleted" }>): string[] {
 		const ids = new Set(event.ids);
 		const paths = new Set(event.paths);
 		for (const record of this.records.values()) {

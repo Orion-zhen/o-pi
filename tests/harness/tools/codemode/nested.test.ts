@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { configureModel } from "../../../gui/helpers/model-fixture.ts";
+import { configureModel } from "../../../helpers/model-fixture.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { openTestSession } from "../../../helpers/session.ts";

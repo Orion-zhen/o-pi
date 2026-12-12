@@ -5,9 +5,9 @@ import { AnimatePresence } from "motion/react";
 import { Crossfade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { reveal } from "@/ui/motion/transitions.ts";
 import { ActivityIcon, toolStates } from "./tool-display.tsx";
-import type { GuiSubagentDetails } from "../../../../shared/messages/tool-details.ts";
+import type { SubagentDetails } from "../../../../../harness/runtime/presentation/messages/tool-details.ts";
 import { clean } from "@/ui/content/format.ts";
-import type { ToolState } from "../../../../shared/messages/types.ts";
+import type { ToolState } from "../../../../../harness/runtime/presentation/messages/types.ts";
 
 export const OpenSubagent = createContext<((runId: string, agent: string, trigger: HTMLButtonElement) => void) | null>(null);
 
@@ -20,13 +20,13 @@ export function SubagentModel({ model, thinkingLevel, id }: { model: string | un
 
 type Draft = { args: unknown; state: ToolState };
 
-function draftCard({ args, state }: Draft): Omit<GuiSubagentDetails, "status"> & { status: ToolState } {
+function draftCard({ args, state }: Draft): Omit<SubagentDetails, "status"> & { status: ToolState } {
 	const input = isRecord(args) ? args : {};
 	const name = typeof input.profile === "string" ? clean(input.profile) : "";
 	return { agent: name || "子代理", task: typeof input.task === "string" ? input.task : "", status: state, warnings: [] };
 }
 
-export function SubagentProgress(props: { details: GuiSubagentDetails } | Draft) {
+export function SubagentProgress(props: { details: SubagentDetails } | Draft) {
 	const open = useContext(OpenSubagent);
 	const id = useId();
 	const details = "details" in props ? props.details : draftCard(props);

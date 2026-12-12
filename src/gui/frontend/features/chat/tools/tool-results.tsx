@@ -6,8 +6,8 @@ import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { fileLanguage } from "@/ui/content/code-highlight.ts";
 import { Content } from "../messages/content.tsx";
 import { clean } from "@/ui/content/format.ts";
-import type { ToolActivity } from "./activity.ts";
-import type { GuiToolResult } from "../../../../shared/messages/types.ts";
+import type { ToolActivity } from "../../../../../harness/runtime/presentation/transcript/activity.ts";
+import type { ToolResultView } from "../../../../../harness/runtime/presentation/messages/types.ts";
 import { WebFetchResult, WebSearchResult } from "./web-results.tsx";
 
 const text = (value: unknown) => typeof value === "string" ? value : "";
@@ -19,7 +19,7 @@ export function RawToolContent({ value }: { value: unknown }) {
 	return <Content value={value} />;
 }
 
-export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { output: GuiToolResult | undefined } }) {
+export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { output: ToolResultView | undefined } }) {
 	const { output, state } = tool;
 	const args = isRecord(tool.args) ? tool.args : {};
 	if (tool.name === "bash" || tool.name === "powershell") return <>

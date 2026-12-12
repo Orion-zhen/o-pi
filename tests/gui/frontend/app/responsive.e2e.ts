@@ -1,9 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 
 for (const scale of ["root", "ui"] as const) test(`会话菜单在窄屏和短窗口下适应 ${scale} 大字号`, async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		for (const viewport of [{ width: 320, height: 480 }, { width: 1200, height: 300 }]) {
 			await page.setViewportSize(viewport);
@@ -31,7 +31,7 @@ for (const scale of ["root", "ui"] as const) test(`会话菜单在窄屏和短�
 });
 
 test("搜索输入与清空按钮在窄容器中各占空间，清空后恢复输入焦点", async ({ page }) => {
-	const snapshot = guiSnapshot();
+	const snapshot = sessionSnapshot();
 	snapshot.history = ["长输入历史".repeat(40), "其他记录"];
 	const channel = await replayTranscript(page, snapshot);
 	try {
@@ -63,7 +63,7 @@ test("搜索输入与清空按钮在窄容器中各占空间，清空后恢复�
 });
 
 test("输入对话框在大字号和短窗口下保留自然按钮宽度及可达操作", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		await page.setViewportSize({ width: 390, height: 300 });
 		channel.accept({ type: "dialogs", value: [{ id: "layout-input", kind: "input", title: "需要确认的长标题".repeat(8), placeholder: "输入备注", initial: "", deadline: null }] });

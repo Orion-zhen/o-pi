@@ -1,50 +1,18 @@
 # GUI 架构
 
-Web 与 Desktop 通过 `src/gui/host/` 接入 harness 的[交互入口](../runtime/README.md#交互入口)，共用 React 界面。
-
-## 宿主与会话
-
-| 对象 | 职责 |
-| --- | --- |
-| `GuiHost` | 会话索引、共享服务和资源管理 |
-| `GuiSession` | 逻辑会话身份、授权和执行实例归属 |
-| `GuiExecutionContext` | 启动与执行共用的审批、取消和客户端交互通道 |
-| `GuiExecution` | 绑定 `InteractiveSession`，路由客户端事件，投影快照、流式消息和按需读取的载荷 |
-| `GuiClient` | 客户端导航、订阅和操作路由 |
-
-`GuiHost.start()` 通过 `startApplication` 选择工作区和首个会话。首次打开和回收后重建时，`GuiExecution.create` 将 `guiPresentation` 和取消信号交给 `InteractiveSession.open`。
-
-切换页面只改变订阅。新建、分支和导入创建独立实例。harness 判断执行、队列及在途任务是否已结束，GUI 还检查订阅、占用和待答对话框，再决定能否回收。
-
-`GuiSession` 区分未加载、启动、就绪、只读历史和关闭阶段。SSH 连接失败时，已保存的会话直接从宿主文件投影消息和按需加载的载荷，不创建执行实例。就绪会话与离线历史共用图片、工具结果和子会话读取入口。启动阶段直接处理审批、取消与清通知，不等待启动任务。未加载或释放中的会话不会为控制操作创建执行实例。重载时会话先结清嵌套调用、关闭原有 MCP 连接和工具，再按更新后的配置重新装配。
-
-操作类型按全局、工作区、会话导航和会话执行划分。`GuiClient` 在请求入口解析目标会话，内部导航方法必须接收确定的会话对象，不回退到当前选择。工作台查询与文件资源授权绑定客户端选中的工作区。没有选中会话时拒绝读取。本机文件读取无需启动会话，SSH 补全和工作台查询占用目标会话的连接直到读取完成。GUI 使用 `ssh://别名/规范路径` 标识远程工作区。远程会话的 `cwd` 是宿主会话目录，不能用于访问远端项目文件。
-
-### 会话搜索
-
-搜索交互归 `frontend/features/sessions/`，协议定义启动查询、继续拉取和取消操作。每个 `GuiClient` 只持有当前搜索任务，新搜索替换旧搜索。`GuiHost` 中的搜索服务共享文件并发预算。搜索结果通过查询返回，不写入会话快照或向其他客户端广播。
-
-`host/catalog/session-search.ts` 组织候选和扫描，`src/harness/session/history/summary-reader.ts` 封装流式 JSONL 读取，`search-matcher.ts` 在有界文本窗口中查找关键词，保留 Unicode 码点边界和原文高亮区间。目录摘要复用读取器，只缓存列表元数据。每次搜索重新读取会话索引，先按标题返回命中项，再按需扫描剩余文件的正文。
-
-## 会话交互
-
-GUI 协议复用 harness 的会话操作定义，另行定义连接、导航和界面操作。`GuiClient` 确定目标会话，`GuiSession.use` 绑定发起方，`GuiExecution.dispatch` 只接收 harness 的会话操作。若命令返回导航请求，客户端结束对原会话的占用后，沿用按钮的导航路径。
-
-`GuiDialogs` 处理选择、输入和工具审批。会话状态广播给订阅者。面板、编辑器回填、登录提示和下载只发给操作发起方。聊天记录投影和重放只读会话历史。
-
-工具结果在投影时按展示所需字段校验，生成带 `view` 的判别联合和摘要。失败时提取错误信息。不能识别的详情保留原始正文，不进入富展示。`preview` 始终可直接展示。只有大结果附带 `fullId`，供展开时查询完整内容。原始数据检查器排除 GUI 展示元数据。
-
-对话框使用判别联合。选择框持有带标签的选项值，普通与密码输入框持有初始值和占位符，命令审批持有结构化审批内容。宿主接收对应对象，不通过空参数补齐其他类型的字段。响应值、过期对话框和重复消费在宿主边界校验。
+Web 与 Desktop 共用 React 界面，通过 `src/gui/host/` 连接 harness 的[交互宿主](../runtime/README.md#交互宿主)。
 
 ## 连接
 
-Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进程没有 Node 权限。该后端可按 `desktop_web` 配置同时提供 HTTP/WebSocket 服务，与窗口共用一个 `GuiHost`。
+Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进程没有 Node 权限。该后端可按 `desktop_web` 配置同时提供 HTTP/WebSocket 服务，与窗口共用一个 `AppHost`。
 
 独立 Web 使用 Bun 后端。浏览器通过同源 HTTP 操作和 WebSocket 订阅连接宿主。WebSocket 分配连接标识，HTTP 请求通过 `X-Opi-Client` 关联，并用 `{ sessionId, value }` 指定目标。
 
 连接标识用于路由，服务免登录。部署方式见[远程访问](../../guides/remote-access.md)。
 
-宿主通道将流式更新转为快照补丁，前端连接层还原快照并消费 Web 握手。界面订阅者不接收补丁或握手。绘制帧携带序号并等待确认，背压时合并状态。通知使用独立通道。重连重新建立全量基线，随后只发送变更记录和顺序变化。
+`connectGuiClient` 将流式更新转为快照补丁，前端连接层还原快照并消费 Web 握手。界面订阅者不接收补丁或握手。绘制帧携带序号并等待确认，背压时合并状态。通知使用独立通道。重连重新建立全量基线，随后只发送变更记录和顺序变化。
+
+工作区文件预览由宿主签发绑定客户端和工作区的令牌。GUI 用客户端标识与令牌构造资源 URL，处理 HTTP 响应和范围请求。
 
 ## 模块组织
 
@@ -52,11 +20,9 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 
 | 目录 | 职责 |
 | --- | --- |
-| `shared/` | 跨端契约与共享纯逻辑，不包含 Node、DOM 或 React 执行逻辑 |
-| `host/` | 会话宿主、会话执行、文件系统与资源管理 |
+| `shared/` | GUI 连接、桌面桥接、增量同步与诊断协议，以及界面共用的纯逻辑 |
+| `host/` | Web 服务、请求校验、增量传输、文件响应和离线 HTML 导出 |
 | `frontend/` | 浏览器和 Electron 渲染进程共用的 React 应用 |
-
-`shared/protocol/` 按操作、查询、状态、事件、连接、桌面桥接和增量同步拆分。消息与工具输出模型归 `shared/messages/`，配置契约归 `shared/config/`，诊断数据与校验归 `shared/diagnostics/`。`shared/projection/` 将会话条目转换为聊天消息，供宿主和 HTML 离线阅读器共用。仅供前端使用的会话树、消息指标和 Git 展示索引归对应业务模块，不因其是纯函数而放进共享层。
 
 ### 前端
 
@@ -88,7 +54,7 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 
 `connection/use-operation.ts` 持有单次操作的空闲、处理中、成功或失败状态，阻止同一操作重复提交。组件读取派生状态，不单独维护处理中标记和错误收尾。卸载使结果回调失效，但不取消已提交的后台任务。成功回调中的程序错误交给全局诊断，不转成请求失败。
 
-`connection/latest-request.ts` 集中管理最新读取的发布与失效，供普通读取、输入补全和界面配置刷新使用。会话搜索在同一个 effect 内分页、丢弃过期结果并释放后端任务。工作区状态按 `cwd` 独立创建，同一路径的合并刷新继续由 `WorkspaceState` 串行调度，不与最新请求策略混用。
+`connection/latest-request.ts` 集中管理最新读取的发布与失效，供普通读取、输入补全和界面配置刷新使用。会话搜索在 effect 中调用共享的 `searchSessions`，清理时取消任务。工作区状态按 `cwd` 独立创建，同一路径的合并刷新继续由 `WorkspaceState` 串行调度，不与最新请求策略混用。
 
 配置文件原文用 `null` 表示文件缺失，空字符串表示零字节文件。编辑器只在展示和初始化草稿时使用模板，保存操作的 `original` 保留读取版本，写入前复核外部修改。
 

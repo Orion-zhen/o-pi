@@ -1,21 +1,21 @@
 import { memo, useMemo, type ComponentProps } from "react";
 import { BookOpen } from "lucide-react";
-import { hasEntryActions, messageText, sessionTree, type EntryMessage, type GuiTreeNode } from "./tree.ts";
+import { hasEntryActions, messageText, sessionTree, type EntryMessage, type SessionTreeNode } from "../../../../harness/runtime/presentation/tree.ts";
 import { EntryActions } from "./entry-actions.tsx";
-import type { GuiEntry } from "../../../shared/messages/types.ts";
+import type { HistoryEntry } from "../../../../harness/runtime/presentation/messages/types.ts";
 import { clean } from "@/ui/content/format.ts";
-import { skillLoaders } from "../../../shared/messages/skill-facts.ts";
+import { skillLoaders } from "../../../../harness/runtime/presentation/messages/skill-facts.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
 import "./session-tree.css";
 
 interface GraphRow {
-	node: GuiTreeNode;
+	node: SessionTreeNode;
 	lane: number;
 	incoming: boolean;
 }
 
-function graphRows(roots: GuiTreeNode[]): GraphRow[] {
+function graphRows(roots: SessionTreeNode[]): GraphRow[] {
 	const pending: GraphRow[] = roots.map((node) => ({ node, lane: 0, incoming: false })).reverse();
 	const rows: GraphRow[] = [];
 	for (let row = pending.pop(); row; row = pending.pop()) {
@@ -27,7 +27,7 @@ function graphRows(roots: GuiTreeNode[]): GraphRow[] {
 }
 
 export const SessionTree = memo(function SessionTree({ entries, leafId, send, locate }: {
-	entries: GuiEntry[]; leafId: string | null; send: Send | undefined; locate: (id: string) => void;
+	entries: HistoryEntry[]; leafId: string | null; send: Send | undefined; locate: (id: string) => void;
 }) {
 	const rows = useMemo(() => graphRows(sessionTree(entries, leafId)), [entries, leafId]);
 	const list = useNavigableRows(rows, row => row.node.entry.id, 32);

@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
-import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
+import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { useSettingsDraft } from "@/forms/drafts.tsx";

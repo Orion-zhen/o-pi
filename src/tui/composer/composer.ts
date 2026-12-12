@@ -1,6 +1,6 @@
 import { Editor, Loader, matchesKey, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import type { GuiSnapshot } from "../../gui/shared/protocol/state.ts";
-import { toolStatus } from "../../gui/shared/tool-status.ts";
+import type { SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import { toolStatus } from "../../harness/runtime/presentation/tool-status.ts";
 import { ButtonRow } from "../ui/button-row.ts";
 import { contextIcon, line, toolIcons } from "../ui/theme.ts";
 import type { Action, Workbench } from "../workbench/workbench.ts";
@@ -9,7 +9,7 @@ import { Completion } from "./completion.ts";
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const tokens = (n: number) => compact.format(n).replace("K", "k");
 
-function activity({ compacting, retrying, bashCommand, liveTools, streamingMessage }: GuiSnapshot) {
+function activity({ compacting, retrying, bashCommand, liveTools, streamingMessage }: SessionSnapshot) {
 	if (compacting) {
 		const { kind, retry } = compacting;
 		const label = kind === "branchSummary" ? "总结分支" : "压缩上下文";
@@ -32,7 +32,7 @@ class Progress extends Loader {
 
 	private readonly started = performance.now();
 
-	status(snapshot: GuiSnapshot, width: number) {
+	status(snapshot: SessionSnapshot, width: number) {
 		const spinner = this.getRenderedIndicator();
 		const label = activity(snapshot);
 		const elapsed = Math.floor((performance.now() - this.started) / 1000);

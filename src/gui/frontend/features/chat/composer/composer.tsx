@@ -19,10 +19,10 @@ import { Feedback } from "@/ui/feedback.tsx";
 import { Textarea } from "@/ui/input.tsx";
 import { InputHistory } from "./input-history.tsx";
 import { SendButton } from "./send-button.tsx";
-import type { GuiPreferences } from "../../../../shared/config/preferences.ts";
+import type { GuiPreferences } from "../../../../../harness/runtime/presentation/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
-import type { GuiPanel } from "../../../../shared/protocol/state.ts";
-import { toolStatus } from "../../../../shared/tool-status.ts";
+import type { ClientPanel } from "../../../../../harness/runtime/presentation/protocol/state.ts";
+import { toolStatus } from "../../../../../harness/runtime/presentation/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";
@@ -32,7 +32,7 @@ import { useComposerQueries } from "./use-composer-queries.ts";
 import { useFileDrop } from "./use-file-drop.ts";
 import { useAttachments } from "./use-attachments.ts";
 import { AttachmentPreviews } from "./attachment-previews.tsx";
-import { fileReference, trailingFileReference } from "../../../../shared/file-reference.ts";
+import { fileReference, trailingFileReference } from "../../../../../harness/runtime/presentation/file-reference.ts";
 
 function watchToolbarLayout(element: HTMLDivElement | null) {
 	if (element) return resize(element, () => {
@@ -44,7 +44,7 @@ interface ComposerControls {
 	connected: boolean;
 	canSubmit: boolean;
 	workspaceMissing: boolean;
-	setPanel: (panel: GuiPanel | undefined) => void;
+	setPanel: (panel: ClientPanel | undefined) => void;
 	editor: RefObject<HTMLTextAreaElement | null>;
 	views: SessionViews;
 }

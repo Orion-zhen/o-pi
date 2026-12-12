@@ -6,11 +6,12 @@ import { createServer as createHttpsServer } from "node:https";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { WebSocketServer } from "ws";
-import type { GuiHost } from "./host.ts";
-import type { GuiClient } from "./client.ts";
+import type { AppHost } from "../../harness/runtime/host/host.ts";
+import type { AppClient } from "../../harness/runtime/host/client.ts";
 import { handleGuiRequest } from "./request.ts";
 import { controlSchema } from "../shared/protocol/connection.ts";
-import { WEB_SERVER_RESTARTED } from "../shared/protocol/events.ts";
+import { WEB_SERVER_RESTARTED } from "../shared/protocol/sync.ts";
+import { connectGuiClient } from "./channel.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { fileResourceResponse } from "./workspace/file-resource.ts";
 import { pipeline } from "node:stream/promises";
@@ -33,11 +34,11 @@ const assetTypes: Record<string, string> = {
 };
 
 export async function startWebServer(
-	gui: GuiHost,
+	gui: AppHost,
 	options: { host: string; port: number; assets: string; tls?: { cert: Buffer; key: Buffer } },
 ) {
 	const serverId = randomUUID();
-	const clients = new Map<string, GuiClient>();
+	const clients = new Map<string, AppClient>();
 	const protocol = options.tls ? "https" : "http";
 	function sameOrigin(request: IncomingMessage): boolean {
 		return request.headers.origin === `${protocol}://${request.headers.host}`;
@@ -115,7 +116,7 @@ export async function startWebServer(
 			if (previous !== null && previous !== serverId) return ws.close(WEB_SERVER_RESTARTED);
 			const client = gui.createClient(url.searchParams.get("session") ?? undefined);
 			clients.set(client.id, client);
-			const connection = client.connect((delivery) => {
+			const connection = connectGuiClient(client, (delivery) => {
 				if (ws.readyState !== ws.OPEN) return;
 				if (ws.bufferedAmount > MAX_BUFFERED_AMOUNT) return ws.close(1013, "Client too slow");
 				ws.send(JSON.stringify(delivery));

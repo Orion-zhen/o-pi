@@ -1,3 +1,4 @@
+import { fileResourceUrl } from "../../shared/file-resource.ts";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { useCallback, useMemo } from "react";
 import { AnimatePresence } from "motion/react";
@@ -14,9 +15,9 @@ import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import type { useConversation } from "./use-conversation.ts";
 import { useRemote } from "@/connection/use-remote.ts";
 import { ImagePreviewButton } from "@/ui/media/image-preview.tsx";
-import type { Query, WorkspaceQuery } from "../../shared/protocol/queries.ts";
+import type { Query, WorkspaceQuery } from "../../../harness/runtime/presentation/protocol/queries.ts";
 import { PayloadQueryContext } from "@/connection/query-context.ts";
-import { idleTranscript, type TranscriptSource } from "@/features/chat/transcript/transcript-items.ts";
+import { idleTranscript, type TranscriptSource } from "../../../harness/runtime/presentation/transcript/transcript-items.ts";
 import type { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { LoaderCircle } from "lucide-react";
 import { NoticeGroupView, groupNotices } from "@/features/chat/messages/notices.tsx";
@@ -47,7 +48,7 @@ export function ConversationPlaceholder({ content, setError }: {
 function WorkspaceImage({ query, cwd, path, label, hint }: { query: Query<WorkspaceQuery>; cwd: string; path: string; label: string; hint: string }) {
 	const load = useCallback(async () => {
 		const { content } = await query({ query: "previewFile", cwd, path });
-		return content.kind === "image" ? content.url : undefined;
+		return content.kind === "image" ? fileResourceUrl(content) : undefined;
 	}, [query, cwd, path]);
 	const { result } = useRemote(load);
 	if (result.state === "error") return <span role="alert">{result.message}</span>;

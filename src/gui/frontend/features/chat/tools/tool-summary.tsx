@@ -1,10 +1,10 @@
 import { ChevronRight } from "lucide-react";
-import { toolFacts } from "../../../../shared/messages/tool-facts.ts";
+import { toolFacts } from "../../../../../harness/runtime/presentation/messages/tool-facts.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { ActivityState, toolDisplay } from "./tool-display.tsx";
-import { toolTarget } from "./tool-target.ts";
-import type { ToolActivity } from "./activity.ts";
+import { toolTarget } from "../../../../../harness/runtime/presentation/transcript/tool-target.ts";
+import type { ToolActivity } from "../../../../../harness/runtime/presentation/transcript/activity.ts";
 
 export function ToolSummary({ tool, open, stateLabel }: { tool: ToolActivity; open: boolean; stateLabel?: string | undefined }) {
 	const { label, icon: Icon } = toolDisplay(tool.name);

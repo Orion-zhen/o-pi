@@ -13,8 +13,10 @@ if (role) await runChildProcess(role);
 else {
 	const values = parseWebArgs(process.argv.slice(2));
 	await initializeApplication(values.agentDir);
-	const [{ GuiHost }, { startWebServer }] = await Promise.all([import("../gui/host/host.ts"), import("../gui/host/web-server.ts")]);
-	const gui = new GuiHost();
+	const [{ AppHost }, { startWebServer }, { exportHtml }] = await Promise.all([
+		import("../harness/runtime/host/host.ts"), import("../gui/host/web-server.ts"), import("../gui/host/session/html.ts"),
+	]);
+	const gui = new AppHost(exportHtml);
 	const tls =
 		values.cert && values.key ? { cert: await readFile(values.cert), key: await readFile(values.key) } : undefined;
 	const server = await startWebServer(gui, {

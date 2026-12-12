@@ -1,5 +1,5 @@
 import { ExternalLink, ShieldCheck } from "lucide-react";
-import type { GuiEvent } from "../../../shared/protocol/events.ts";
+import type { ClientEvent } from "../../../../harness/runtime/presentation/protocol/events.ts";
 import type { Send } from "@/connection/connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { safeLink } from "@/ui/content/format.ts";
@@ -8,7 +8,7 @@ import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 
 export function AuthBanner({ auth, url, deviceCode, send, error, onError }: {
-	auth: NonNullable<Extract<GuiEvent, { type: "auth" }>["value"]>;
+	auth: NonNullable<Extract<ClientEvent, { type: "auth" }>["value"]>;
 	url: string | undefined;
 	deviceCode: string | undefined;
 	send: Send;

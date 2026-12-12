@@ -3,7 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { ChevronRight, Trash2 } from "lucide-react";
 import { ArrowDownWideNarrow, ArrowUpDown, ArrowUpNarrowWide } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import type { StorageEntry, StorageGroup } from "../../../shared/storage.ts";
+import type { StorageEntry, StorageGroup } from "../../../../harness/runtime/presentation/storage.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";

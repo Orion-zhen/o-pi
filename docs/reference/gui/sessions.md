@@ -1,6 +1,6 @@
 # GUI 会话
 
-GUI 从宿主的 `sessions/` 读取本地历史，从 `ssh-workspaces/` 读取 SSH 历史，Windows 宿主还从 `wsl-workspaces/` 读取 WSL 历史。列出远程历史时不连接工作区。含会话文件的目录缺少对应的 `.pi/ssh-target.json` 或 `.pi/wsl-target.json` 时，刷新会报告错误。打开远程历史会先连接对应的主机或发行版。连接失败时，界面保留当前会话，仍可阅读已保存的消息、展开工具结果和重命名。重新连接后可在原会话继续工作。每个逻辑会话在同一宿主内对应一个 `GuiSession`，客户端独立选择查看位置。
+GUI 从宿主的 `sessions/` 读取本地历史，从 `ssh-workspaces/` 读取 SSH 历史，Windows 宿主还从 `wsl-workspaces/` 读取 WSL 历史。列出远程历史时不连接工作区。含会话文件的目录缺少对应的 `.pi/ssh-target.json` 或 `.pi/wsl-target.json` 时，刷新会报告错误。打开远程历史会先连接对应的主机或发行版。连接失败时，界面保留当前会话，仍可阅读已保存的消息、展开工具结果和重命名。重新连接后可在原会话继续工作。每个逻辑会话在同一宿主内对应一个 `HostSession`，客户端独立选择查看位置。
 
 ## 项目信任
 
@@ -58,7 +58,7 @@ HTML 可用现代浏览器离线打开。阅读器复用主聊天区的消息、
 
 ## 实例回收
 
-`GuiSession` 保留身份与授权。可回收的 `GuiExecution` 持有界面投影和载荷，绑定的 `InteractiveSession` 管理 `WorkspaceSession` 和在途任务。
+`HostSession` 保留身份与授权。可回收的 `SessionExecution` 持有界面投影和载荷，绑定的 `InteractiveSession` 管理 `WorkspaceSession` 和在途任务。
 
 `session_cache.idle_seconds` 同时控制空闲门槛和扫描间隔。扫描将已超时且可安全释放的实例按最近使用时间排序，保留 `idle_limit` 个，释放其余实例。默认分别为 60 秒和 3。
 

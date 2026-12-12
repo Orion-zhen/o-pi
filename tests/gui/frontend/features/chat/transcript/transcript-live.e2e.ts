@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { liveSnapshot, replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
-import { assistant } from "../../../../helpers/transcript-fixtures.ts";
+import { assistant } from "../../../../../helpers/transcript-fixtures.ts";
 
 test("长轮次流式更新时，正在阅读的文件保持展开、选区和滚动位置", async ({ page, context }) => {
 	const snapshot = liveSnapshot();

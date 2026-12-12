@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDesktopLaunch } from "../../src/desktop/app/launch.ts";
-import type { GuiAction } from "../../src/gui/shared/protocol/actions.ts";
+import type { ClientAction } from "../../src/harness/runtime/presentation/protocol/actions.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 
 vi.mock("electron", async () => {
@@ -22,7 +22,7 @@ describe("Desktop 系统入口", () => {
 	it("冷启动等待后端，系统链接和第二实例依次导航并聚焦已有窗口", async () => {
 		process.argv = ["electron", "app", "--workspace", workspace];
 		const first = Promise.withResolvers<void>();
-		const open = vi.fn<(action: GuiAction) => Promise<void>>().mockResolvedValue(undefined).mockReturnValueOnce(first.promise);
+		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined).mockReturnValueOnce(first.promise);
 		const focus = vi.fn();
 		const report = vi.fn();
 		const launch = installDesktopLaunch(focus, report);
@@ -45,7 +45,7 @@ describe("Desktop 系统入口", () => {
 	it("启动参数与深链保留 SSH 路径原文，仅在外层系统链接解码一次", async () => {
 		const remote = "ssh://devbox/项目 %2F/app#1";
 		process.argv = ["electron", "app", "--workspace", remote];
-		const open = vi.fn<(action: GuiAction) => Promise<void>>().mockResolvedValue(undefined);
+		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
 		const report = vi.fn();
 		installDesktopLaunch(vi.fn(), report).ready(open);
 		app.emit("open-url", { preventDefault() {} }, `opi-desktop://workspace?path=${encodeURIComponent(remote)}`);
@@ -58,7 +58,7 @@ describe("Desktop 系统入口", () => {
 		await mkdir(directory);
 		await writeFile(file, "");
 		process.argv = ["electron", "app", pathToFileURL(file).href];
-		const open = vi.fn<(action: GuiAction) => Promise<void>>().mockResolvedValue(undefined);
+		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
 		const report = vi.fn();
 		const launch = installDesktopLaunch(vi.fn(), report);
 		launch.ready(open);
@@ -70,7 +70,7 @@ describe("Desktop 系统入口", () => {
 		expect(report).not.toHaveBeenCalled();
 	});
 	it("外部链接拒绝命令、额外参数和相对路径，之后仍能打开合法目标", async () => {
-		const open = vi.fn<(action: GuiAction) => Promise<void>>().mockResolvedValue(undefined);
+		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
 		const report = vi.fn();
 		const launch = installDesktopLaunch(vi.fn(), report);
 		launch.ready(open);
@@ -84,7 +84,7 @@ describe("Desktop 系统入口", () => {
 		expect(report).toHaveBeenCalledTimes(invalid.length);
 	});
 	it("文件已删除导致导航失败后，第二实例仍可打开工作区", async () => {
-		const open = vi.fn<(action: GuiAction) => Promise<void>>().mockResolvedValue(undefined);
+		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
 		const report = vi.fn();
 		const launch = installDesktopLaunch(vi.fn(), report);
 		launch.ready(open);

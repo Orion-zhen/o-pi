@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 import { useRemote } from "@/connection/use-remote.ts";
 import { ChevronRight, RefreshCw } from "lucide-react";
-import type { Query, WorkspaceQuery } from "../../../shared/protocol/queries.ts";
-import type { GuiLspServer } from "../../../shared/lsp.ts";
+import type { Query, WorkspaceQuery } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { LspServerInfo } from "../../../../harness/runtime/presentation/lsp.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
@@ -36,7 +36,7 @@ function WorkspaceServers({ cwd, query, connected, active }: Omit<Props, "cwd"> 
 	</SettingsSection>;
 }
 
-function ServerRow({ server }: { server: GuiLspServer }) {
+function ServerRow({ server }: { server: LspServerInfo }) {
 	const transport = server.transport;
 	const availability = transport.type === "tcp" ? "tcp" : transport.executable === null ? "missing" : "found";
 	return <Collapsible className="lsp-server" asChild><article aria-label={`LSP 服务器 ${server.id}`}>

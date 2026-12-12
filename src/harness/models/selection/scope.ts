@@ -16,7 +16,7 @@ function bestMatch(text: string, pool: readonly Chat[]) {
 	return best ? matches.filter(m => m.id === best.id) : [];
 }
 
-function match(text: string, models: readonly Chat[], fuzzy: boolean): Chat[] {
+export function matchModels(text: string, models: readonly Chat[], fuzzy = false): Chat[] {
 	text = text.trim().toLowerCase();
 	if (!text) return [];
 	const raw = models.filter(m => m.id.toLowerCase() === text);
@@ -43,7 +43,7 @@ export function resolveModelScope(patterns: readonly string[], models: readonly 
 	for (const pattern of patterns) {
 		const text = pattern.trim();
 		const glob = /[*?\[]/.test(text);
-		let matches = match(text, models, !glob);
+		let matches = matchModels(text, models, !glob);
 		const wildcard = glob && !matches.length;
 		if (wildcard) {
 			matches = models.filter(model => minimatch(`${model.provider}/${model.id}`, text, { nocase: true }) || minimatch(model.id, text, { nocase: true }));

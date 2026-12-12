@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { animate, cubicBezier, useMotionValue, useTransform } from "motion/react";
 import { fade, feedback, motionEase } from "@/ui/motion/transitions.ts";
-import { entranceInteraction } from "./startup-entrance.tsx";
+import { entranceInteraction } from "@/ui/motion/startup-entrance.tsx";
 import { welcomeComposerFadeDuration, welcomeContentDuration, welcomeContentStart, welcomeDuration } from "./welcome-timing.ts";
 
 const composerEase = cubicBezier(...motionEase);

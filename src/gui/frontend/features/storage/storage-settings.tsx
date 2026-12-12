@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { RefreshCw } from "lucide-react";
-import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
-import type { StorageGroup } from "../../../shared/storage.ts";
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
+import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { StorageGroup } from "../../../../harness/runtime/presentation/storage.ts";
+import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
@@ -16,7 +16,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 interface ManagedStorageGroup extends StorageGroup { clear(ids: string[]): Promise<void> }
 
 export function StorageSettings({ query, send, connected, active }: {
-	query: Query<GlobalQuery>; send: (action: Extract<GuiAction, { action: "removeStorage" }>) => Promise<void>; connected: boolean; active: boolean;
+	query: Query<GlobalQuery>; send: (action: Extract<ClientAction, { action: "removeStorage" }>) => Promise<void>; connected: boolean; active: boolean;
 }) {
 	const [groups, setGroups] = useState<ManagedStorageGroup[]>([]);
 	const [loading, setLoading] = useState(true);

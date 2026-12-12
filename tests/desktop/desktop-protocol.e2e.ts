@@ -1,5 +1,5 @@
 import { _electron as electron } from "@playwright/test";
-import { writeMcpFixture } from "../gui/helpers/mcp-fixture.ts";
+import { writeMcpFixture } from "../helpers/mcp-fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./desktop-fixture.ts";

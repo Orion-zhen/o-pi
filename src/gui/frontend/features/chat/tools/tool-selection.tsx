@@ -4,11 +4,11 @@ import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { LoaderCircle, Save } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { LayoutGroup, motion } from "motion/react";
-import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../../harness/runtime/presentation/protocol/state.ts";
 import { isEditableTool, TOOL_PRESETS, type ToolPreset } from "../../../../../harness/tools/defaults/types.ts";
 import type { McpExposure } from "../../../../../harness/tools/mcp/types.ts";
 import type { Send } from "@/connection/connection.ts";
-import type { GuiAction } from "../../../../shared/protocol/actions.ts";
+import type { ClientAction } from "../../../../../harness/runtime/presentation/protocol/actions.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
@@ -20,19 +20,19 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collap
 import { McpExposureLabel } from "@/features/mcp/mcp-exposure.tsx";
 import { isRemoteLocation } from "../../../../../harness/workspace/remote/connections/target.ts";
 
-type Tool = GuiSnapshot["tools"][number];
+type Tool = SessionSnapshot["tools"][number];
 type McpGroup = { name: string; enabled: boolean; exposure: McpExposure | "mixed"; visible: Tool[]; selected: number; total: number };
 type ChangeTool = (name: string, enabled: boolean) => void;
 const presetLabels: Record<ToolPreset, string> = {
 	vanilla: "Vanilla", "web-chat": "Web Chat", offline: "Offline", "no-tools": "No Tools",
 };
 
-export function ToolSelection({ snapshot, send, disabled: blocked }: { snapshot: Pick<GuiSnapshot, "cwd" | "tools" | "modelTools" | "toolDefaultsChanged" | "toolPreset">; send: Send; disabled: boolean }) {
+export function ToolSelection({ snapshot, send, disabled: blocked }: { snapshot: Pick<SessionSnapshot, "cwd" | "tools" | "modelTools" | "toolDefaultsChanged" | "toolPreset">; send: Send; disabled: boolean }) {
 	const remote = isRemoteLocation(snapshot.cwd);
 	const groupId = useId();
 	const [filter, setFilter] = useState("");
 	const [saved, setSaved] = useState(false);
-	const operation = useOperation((action: Extract<GuiAction, { action: "tool" | "toolPreset" | "persistTools" }>) => send(action), (_, action) => {
+	const operation = useOperation((action: Extract<ClientAction, { action: "tool" | "toolPreset" | "persistTools" }>) => send(action), (_, action) => {
 		if (action.action === "persistTools") setSaved(true);
 	});
 	const { run, error } = operation;

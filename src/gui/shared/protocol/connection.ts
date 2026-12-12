@@ -1,13 +1,8 @@
-import { bool, int, lit, nul, union, type Static } from "@earendil-works/pi-schema";
-import { object, short } from "./schema.ts";
-import type { GuiAction, GuiActionResult } from "./actions.ts";
-import type { GuiQuery, GuiQueryResults } from "./queries.ts";
+import { int, lit, union, type Static } from "@earendil-works/pi-schema";
+import { attentionSchema, object } from "../../../harness/runtime/presentation/protocol/schema.ts";
+import type { ClientAction, ClientActionResult } from "../../../harness/runtime/presentation/protocol/actions.ts";
+import type { ClientQuery, ClientQueryResults } from "../../../harness/runtime/presentation/protocol/queries.ts";
 
-const attentionSchema = object({
-	focused: bool(),
-	destination: union([short, nul()]),
-});
-export type GuiAttention = Static<typeof attentionSchema>;
 export const controlSchema = union([
 	object({ kind: lit("ack"), id: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }),
 	object({ kind: lit("attention"), value: attentionSchema }),
@@ -15,7 +10,7 @@ export const controlSchema = union([
 export type GuiControl = Static<typeof controlSchema>;
 
 export interface GuiConnection {
-	send<A extends GuiAction>(action: A, sessionId: string | null): Promise<GuiActionResult<A>>;
-	query<Q extends GuiQuery>(query: Q, sessionId: string | null): Promise<GuiQueryResults[Q["query"]]>;
+	send<A extends ClientAction>(action: A, sessionId: string | null): Promise<ClientActionResult<A>>;
+	query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]>;
 	close(): void;
 }

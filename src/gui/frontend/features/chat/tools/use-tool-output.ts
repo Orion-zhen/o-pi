@@ -1,13 +1,13 @@
 import { useContext, useEffect, useState } from "react";
-import type { GuiQueryResults } from "../../../../shared/protocol/queries.ts";
+import type { ClientQueryResults } from "../../../../../harness/runtime/presentation/protocol/queries.ts";
 import { ContentVisible } from "@/ui/collapsible.tsx";
-import { payloadKey } from "../../../../shared/messages/output.ts";
+import { payloadKey } from "../../../../../harness/runtime/presentation/messages/output.ts";
 import { usePayloadQuery } from "@/connection/query-context.ts";
 
 export function useToolOutput<P>(id: string | undefined, preview: P) {
 	const query = usePayloadQuery();
 	const visible = useContext(ContentVisible);
-	const [result, setResult] = useState<{ id: string; value: GuiQueryResults["toolOutput"] }>();
+	const [result, setResult] = useState<{ id: string; value: ClientQueryResults["toolOutput"] }>();
 	const [error, setError] = useState("");
 	useEffect(() => {
 		if (!id || !visible) return;

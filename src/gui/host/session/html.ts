@@ -6,13 +6,14 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { guiAssetPath } from "../../../harness/platform/installation.ts";
+import { join } from "node:path";
+import { installationRoot, packaging } from "../../../harness/platform/installation.ts";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import { markdownPlugins } from "../../shared/markdown.ts";
 import { sessionMarkdown } from "../../shared/projection/markdown.ts";
 import type { SessionExport } from "../../shared/session-export.ts";
-import { clean } from "../../shared/text.ts";
-import { readGuiConfig } from "../config/preferences.ts";
+import { clean } from "../../../harness/runtime/presentation/text.ts";
+import { readGuiConfig } from "../../../harness/runtime/host/config/preferences.ts";
 
 const compress = promisify(gzip);
 const markdown = unified().use(remarkParse).use(markdownPlugins);
@@ -45,9 +46,10 @@ export async function exportHtml(manager: SessionManager, state: Pick<AgentState
 		appearance: { theme, theme_color, materials, fonts, font_sizes },
 	};
 	const scripts = readerScripts(data.entries);
+	const directory = join(installationRoot(), packaging === "source" ? "dist" : "assets", "reader");
 	const [session, ...reader] = await Promise.all([
 		compress(JSON.stringify(data)).then(buffer => buffer.toString("base64")),
-		...scripts.map(name => readFile(guiAssetPath(`reader/${name}.gz`), "base64")),
+		...scripts.map(name => readFile(join(directory, `${name}.gz`), "base64")),
 	]);
 	return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>opi</title><body><div id="root"></div>

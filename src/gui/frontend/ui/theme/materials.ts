@@ -1,4 +1,4 @@
-import { materialRegions, type GuiMaterials } from "../../../shared/config/preferences.ts";
+import { materialRegions, type GuiMaterials } from "../../../../harness/runtime/presentation/config/preferences.ts";
 
 let saved: GuiMaterials | undefined;
 let preview: GuiMaterials | undefined;

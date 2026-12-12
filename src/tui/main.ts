@@ -22,10 +22,10 @@ async function main() {
 	if (!process.stdin.isTTY || !process.stdout.isTTY) command.error("opi 需要在交互式终端中运行。");
 	if (agentDir === "") command.error("配置目录不能为空。");
 	await initializeApplication(agentDir);
-	const [{ GuiHost }, { ProcessTerminal }, { Workbench }] = await Promise.all([
-		import("../gui/host/host.ts"), import("@earendil-works/pi-tui"), import("./workbench/workbench.ts"),
+	const [{ AppHost }, { ProcessTerminal }, { Workbench }] = await Promise.all([
+		import("../harness/runtime/host/host.ts"), import("@earendil-works/pi-tui"), import("./workbench/workbench.ts"),
 	]);
-	const host = new GuiHost();
+	const host = new AppHost();
 	const { promise, resolve: quit } = Promise.withResolvers<void>();
 	const ui = new Workbench(new ProcessTerminal(), host.createClient(), quit);
 	process.once("SIGINT", quit);

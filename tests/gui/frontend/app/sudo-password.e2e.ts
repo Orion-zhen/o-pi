@@ -1,20 +1,20 @@
 import { test, expect } from "@playwright/test";
-import type { GuiAction } from "../../../../src/gui/shared/protocol/actions.ts";
-import type { GuiDialog, GuiSudoStage } from "../../../../src/gui/shared/protocol/state.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import type { ClientAction } from "../../../../src/harness/runtime/presentation/protocol/actions.ts";
+import type { SessionDialog, SudoStage } from "../../../../src/harness/runtime/presentation/protocol/state.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 test("sudo 审批原位切换密码和重试，保留展开的命令及草稿", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	const command = `sudo ls ${"long-path/".repeat(30)}`;
-	const approval: GuiDialog = { kind: "shellApproval", id: "approval", stage: { kind: "choose" }, title: "执行 Bash 命令", deadline: null,
+	const approval: SessionDialog = { kind: "shellApproval", id: "approval", stage: { kind: "choose" }, title: "执行 Bash 命令", deadline: null,
 		approval: { shell: "bash", command, cwd: "/project", environment: [], items: [{ kind: "command", action: "execute", target: command, reason: "提升权限" }] },
 		options: [{ label: "允许一次", value: "Allow once" }, { label: "拒绝", value: "Deny" }, { label: "拒绝并说明", value: "Deny with instruction" }] };
-	const show = (stage: GuiSudoStage) => channel.accept({ type: "dialogs", value: [{ ...approval, stage }] });
+	const show = (stage: SudoStage) => channel.accept({ type: "dialogs", value: [{ ...approval, stage }] });
 	const password = (token: string, retry: boolean) => show({ kind: "prompting", token, account: "orion@devbox", retry });
-	const responses: GuiAction[] = [];
+	const responses: ClientAction[] = [];
 	await page.route("**/api/action", async (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		const { value } = route.request().postDataJSON() as { value: ClientAction };
 		if (value.action !== "dialog") { await route.fallback(); return; }
 		responses.push(value);
 		if (value.token === undefined) show({ kind: "waiting" });

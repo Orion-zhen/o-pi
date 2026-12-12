@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type 
 import { resize } from "motion";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronsRightLeftOffset, FolderOpen, Search } from "lucide-react";
-import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
+import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
 import type { DesktopBridge } from "../../../shared/protocol/desktop.ts";
-import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
+import type { WorkspaceInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
 import type { RemoteProtocol } from "../../../../harness/workspace/remote/connections/registry.ts";
 import { isRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
-import type { SessionActivity } from "@/features/sessions/use-session-activity.ts";
+import type { SessionReadState } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
@@ -25,9 +25,9 @@ import "./workspace-picker.css";
 
 export interface WorkspaceSelectionView {
 	cwd: string;
-	activity: SessionActivity[];
+	activity: SessionReadState[];
 	workspaceRoot: string;
-	workspaces: GuiWorkspaceInfo[];
+	workspaces: WorkspaceInfo[];
 	remoteProtocols: RemoteProtocol[];
 	globalSend: GlobalSend;
 	connected: boolean;

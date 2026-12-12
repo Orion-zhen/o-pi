@@ -1,11 +1,11 @@
 import { test, expect } from "@playwright/test";
-import type { GuiAction } from "../../../../src/gui/shared/protocol/actions.ts";
-import { guiModelFixture, guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import type { ClientAction } from "../../../../src/harness/runtime/presentation/protocol/actions.ts";
+import { modelFixture, sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 function snapshot() {
-	const model = guiModelFixture();
-	return { ...guiSnapshot(), model, models: [model], modelScopeChanged: true };
+	const model = modelFixture();
+	return { ...sessionSnapshot(), model, models: [model], modelScopeChanged: true };
 }
 
 test("错误通知去重并向下堆叠，查看完整错误时仍可编辑消息", async ({ page }) => {
@@ -43,7 +43,7 @@ test("其他会话的 Toast 不抢焦点，关闭不跳转，点击主体打开�
 	const channel = await replayTranscript(page, current);
 	const opened: string[] = [];
 	await page.route("**/api/action", async (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		const { value } = route.request().postDataJSON() as { value: ClientAction };
 		if (value.action !== "openSession" || !("id" in value)) return route.fallback();
 		opened.push(value.id);
 		channel.accept({ type: "selected", session: { id: value.id, cwd: current.cwd, path: `${value.id}.jsonl` } });
@@ -74,7 +74,7 @@ test("模型保存失败可查看和复制完整错误，重试成功后清除�
 	let saves = 0;
 	const failure = "模型配置未保存\nEACCES: permission denied, open '/workspace/models.json'\n    at writeFile (node:fs/promises:1208:14)\n    at saveConfig (/app/settings.ts:42:3)";
 	await page.route("**/api/action", async (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		const { value } = route.request().postDataJSON() as { value: ClientAction };
 		if (value.action !== "persistModels") { await route.fallback(); return; }
 		saves++;
 		if (saves === 1) await route.fulfill({ status: 500, body: failure });
@@ -186,9 +186,9 @@ for (const colorScheme of ["dark", "light"] as const) test(`聊天通知恢复�
 
 for (const choice of ["Deny", null]) test(`审批悬浮窗${choice === null ? "取消" : "拒绝"}后恢复草稿和焦点`, async ({ page }) => {
 	const channel = await replayTranscript(page, snapshot());
-	const responses: GuiAction[] = [];
+	const responses: ClientAction[] = [];
 	await page.route("**/api/action", async (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		const { value } = route.request().postDataJSON() as { value: ClientAction };
 		if (value.action !== "dialog") { await route.fallback(); return; }
 		responses.push(value);
 		channel.accept({ type: "dialogs", value: [] });

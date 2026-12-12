@@ -3,7 +3,7 @@ import { ShieldX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { ApprovalStatus, ChoiceButton } from "./approval-review.tsx";
 import type { ApprovalChoice } from "../../../harness/tools/approval/review/dialog-types.ts";
-import type { GuiApprovalContent, GuiDialogOption, GuiSudoStage } from "../../shared/protocol/state.ts";
+import type { ApprovalContent, DialogOption, SudoStage } from "../../../harness/runtime/presentation/protocol/state.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { Button } from "@/ui/button.tsx";
 import { clean } from "@/ui/content/format.ts";
@@ -14,13 +14,13 @@ import { settle } from "@/ui/motion/transitions.ts";
 
 export type ResponseControls = { respond: (value: string | null) => void; pending: boolean };
 
-export function Choices({ options, respond, pending }: { options: readonly GuiDialogOption[] } & ResponseControls) {
+export function Choices({ options, respond, pending }: { options: readonly DialogOption[] } & ResponseControls) {
 	return <div className="choices">{options.map(({ label, value }) =>
 		<Button variant="outline" key={value} disabled={pending} onClick={() => respond(value)}>{clean(label)}</Button>,
 	)}</div>;
 }
 
-export function ApprovalActions({ dialog, respond, pending, submit, deadline }: ResponseControls & { dialog: GuiApprovalContent; submit(value: string | null): Promise<void>; deadline: ReactNode }) {
+export function ApprovalActions({ dialog, respond, pending, submit, deadline }: ResponseControls & { dialog: ApprovalContent; submit(value: string | null): Promise<void>; deadline: ReactNode }) {
 	const { stage } = dialog;
 	const review = stage.kind === "choose" ? stage.review : undefined;
 	let actions: ReactNode;
@@ -59,7 +59,7 @@ function InstructionForm({ respond, pending }: ResponseControls) {
 	</form>;
 }
 
-function SudoPasswordForm({ prompt, submit }: { prompt: Exclude<GuiSudoStage, { kind: "waiting" }>; submit(value: string | null): Promise<void> }) {
+function SudoPasswordForm({ prompt, submit }: { prompt: Exclude<SudoStage, { kind: "waiting" }>; submit(value: string | null): Promise<void> }) {
 	const id = useId();
 	const { run, pending, error } = useOperation((form?: HTMLFormElement) => {
 		if (!form) return submit(null);

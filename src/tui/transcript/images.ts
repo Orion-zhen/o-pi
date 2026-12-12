@@ -1,10 +1,10 @@
 import { Image, getCapabilities, truncateToWidth } from "@earendil-works/pi-tui";
-import type { GuiImage } from "../../gui/shared/messages/types.ts";
+import type { MessageImage } from "../../harness/runtime/presentation/messages/types.ts";
 import { convertImageBytesToPng } from "../../harness/platform/media/image/convert.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { imagePreview } from "./image-preview.ts";
 
-async function renderImage(ui: Workbench, { imageId, mimeType }: GuiImage, width: number) {
+async function renderImage(ui: Workbench, { imageId, mimeType }: MessageImage, width: number) {
 	let data = await ui.client.query({ query: "image", id: imageId }, ui.sessionId);
 	const height = 14;
 	if (getCapabilities().images !== "kitty") return imagePreview(data, width, height);
@@ -18,7 +18,7 @@ async function renderImage(ui: Workbench, { imageId, mimeType }: GuiImage, width
 }
 
 export class InlineImages {
-	private cache = new WeakMap<GuiImage, { width: number; lines: readonly string[] }>();
+	private cache = new WeakMap<MessageImage, { width: number; lines: readonly string[] }>();
 	private pending = new Map<number, () => Promise<void>>();
 
 	constructor(private ui: Workbench, private redraw: () => void) {}
@@ -30,7 +30,7 @@ export class InlineImages {
 
 	beginLayout() { this.pending.clear(); }
 
-	place(image: GuiImage, row: number, columns: number) {
+	place(image: MessageImage, row: number, columns: number) {
 		const width = Math.min(64, columns);
 		const cached = this.cache.get(image);
 		if (cached?.width === width) return cached.lines;

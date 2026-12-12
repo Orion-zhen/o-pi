@@ -1,7 +1,7 @@
 import { AnimatePresence } from "motion/react";
 import { Trash2 } from "lucide-react";
 import type { QueuedMessage } from "../../../../../harness/session/turn/input.ts";
-import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../../harness/runtime/presentation/protocol/state.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { AnimatedNumber } from "@/ui/motion/animated-number.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
@@ -15,7 +15,7 @@ function QueueRows({ messages, label }: { messages: readonly QueuedMessage[]; la
 	</AnimatePresence>;
 }
 
-export function QueuedMessages({ queue, clear }: { queue: GuiSnapshot["queue"]; clear: () => void }) {
+export function QueuedMessages({ queue, clear }: { queue: SessionSnapshot["queue"]; clear: () => void }) {
 	return <Collapsible defaultOpen className="queue">
 		<div className="queue-heading">
 			<CollapsibleTrigger>待发送消息 (<AnimatedNumber value={queue.steering.length + queue.followUp.length} />)</CollapsibleTrigger>

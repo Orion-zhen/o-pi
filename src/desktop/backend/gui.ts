@@ -1,13 +1,15 @@
 import path from "node:path";
-import { GuiHost } from "../../gui/host/host.ts";
-import { readGuiConfig } from "../../gui/host/config/preferences.ts";
+import { exportHtml } from "../../gui/host/session/html.ts";
+import { AppHost } from "../../harness/runtime/host/host.ts";
+import { readGuiConfig } from "../../harness/runtime/host/config/preferences.ts";
 import { handleGuiRequest } from "../../gui/host/request.ts";
+import { connectGuiClient } from "../../gui/host/channel.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";
 
 const send = (message: BackendMessage) => process.parentPort.postMessage(message);
 
 export function runDesktopBackend(cwd: string): void {
-	const gui = new GuiHost();
+	const gui = new AppHost(exportHtml);
 	const client = gui.createClient();
 	const config = readGuiConfig();
 	const web = config.then(async (document) => {
@@ -56,12 +58,12 @@ export function runDesktopBackend(cwd: string): void {
 		});
 	}
 	const resourceReads = new Map<number, AbortController>();
-	let connection: ReturnType<typeof client.connect> | undefined;
+	let connection: ReturnType<typeof connectGuiClient> | undefined;
 	process.parentPort.on("message", ({ data }: { data: BackendCommand }) => {
 		switch (data.kind) {
 			case "attention": connection?.attend(data.value); return;
 			case "subscribe":
-				connection = client.connect((value) => send({ kind: "delivery", value, at: Date.now() }));
+				connection = connectGuiClient(client, value => send({ kind: "delivery", value, at: Date.now() }));
 				void client.dispatch({ action: "observe", visible: true }, null).catch((error: unknown) => gui.reportError(error));
 				return;
 			case "ack": connection?.acknowledge(data.id); return;

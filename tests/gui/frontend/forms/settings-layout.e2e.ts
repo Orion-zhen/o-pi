@@ -1,6 +1,6 @@
-import { configureModel } from "../../helpers/model-fixture.ts";
+import { configureModel } from "../../../helpers/model-fixture.ts";
 import { moduleField } from "../../helpers/module-settings.ts";
-import { readGuiDefaults } from "../../../../src/gui/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../src/harness/runtime/host/config/preferences.ts";
 import { settingsCategories } from "../../../../src/gui/frontend/app/settings/navigation.ts";
 import { moduleGroups } from "../../../../src/gui/frontend/features/modules/module-fields.ts";
 import { readFile, writeFile } from "node:fs/promises";

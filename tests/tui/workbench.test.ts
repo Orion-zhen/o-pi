@@ -8,11 +8,11 @@ import { SessionManager } from "../../src/harness/session/history/manager.ts";
 import type { ReviewOpinion } from "../../src/harness/tools/approval/review/dialog-types.ts";
 import type { FileApprovalRequest } from "../../src/harness/tools/approval/types.ts";
 import { contextIcon, toolIcons } from "../../src/tui/ui/theme.ts";
-import { configureModel } from "../gui/helpers/model-fixture.ts";
-import { storeSession } from "../gui/helpers/session-fixture.ts";
-import { assistant, call, result } from "../gui/helpers/transcript-fixtures.ts";
+import { configureModel } from "../helpers/model-fixture.ts";
+import { storeSession } from "../helpers/session-fixture.ts";
+import { assistant, call, result } from "../helpers/transcript-fixtures.ts";
 import { writeConfigs } from "../helpers/configs.ts";
-import { agentDir, click, cwd, host, model, screen, shown, terminal, ui } from "./helpers.ts";
+import { agentDir, click, cwd, host, model, reply, screen, shown, terminal, ui } from "./helpers.ts";
 
 it("答复项目信任后，顶栏显示会话名、工作目录和 Git 分支，回车提交消息", async () => {
 	execFileSync("git", ["init", "-q", "-b", "tui-branch"], { cwd, windowsHide: true });
@@ -56,6 +56,18 @@ it("答复项目信任后，顶栏显示会话名、工作目录和 Git 分支�
 	const request = model.requests.find(req => req.tools);
 	expect(JSON.stringify(request?.messages)).toContain("TUI_PROJECT_INSTRUCTION");
 	expect(request?.messages.at(-1)?.content).toEqual([{ type: "text", text: "测试问题" }]);
+});
+
+it("回复过程中追加正文，结束后只显示一次完整回复", async () => {
+	const chunks = ["分段", "回复", "第一行", "和", "第二行", "全部完成"];
+	reply.mockReturnValueOnce({ text: chunks.join(""), chunks, intervalMs: 100 });
+	await host.start(cwd);
+	await shown("就绪");
+	terminal.type("开始输出\r");
+	await shown("分段回复");
+	expect(screen()[0]).toContain("运行中");
+	await shown("就绪");
+	expect(screen().filter(row => row.includes(chunks.join("")))).toHaveLength(1);
 });
 
 it("从右栏恢复历史，缩窄后在浮窗切换统计和分支，再回到停靠栏新建会话", async () => {
@@ -159,6 +171,19 @@ it("模型和思考选择器定位当前值，快捷键切换档位不影响草�
 	terminal.input("\x1b[Z");
 	await shown("test:medium");
 	expect(screen().join("\n")).toContain("保留输入");
+});
+
+it("无参思考命令打开档位选择，带参数时直接切换档位", async () => {
+	await configureModel(agentDir, model.url, "tui-fixture", { reasoning: true, settings: { default_thinking_level: "medium" } });
+	await host.start(cwd);
+	await shown("test:medium");
+	terminal.type("/thinking\r");
+	await shown("筛选思考级别");
+	terminal.input("\x1b");
+	terminal.type("/thinking high\r");
+	await shown("test:high");
+	expect(ui.hasOverlay()).toBe(false);
+	expect(model.requests).toHaveLength(0);
 });
 
 it("模型选择保留范围筛选，按服务区分同名模型，只有显式保存才改变默认值", async () => {

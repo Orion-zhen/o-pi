@@ -4,8 +4,8 @@ import { Home } from "lucide-react";
 import { Check } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
-import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
-import { activityLabels, workspaceActivities, type SessionActivity } from "@/features/sessions/use-session-activity.ts";
+import type { WorkspaceInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import { activityLabels, workspaceActivities, type SessionReadState } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
 import { FilledShield, StatusDot } from "@/ui/icon-shapes.ts";
@@ -15,7 +15,7 @@ import { fade, listDepth, listDeparture } from "@/ui/motion/transitions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 
 export function WorkspaceOptionsList({ cwd, workspaceRoot, workspaces, activity, filter, remote, restore, disabled, select, remove }: {
-	cwd: string; workspaceRoot: string; workspaces: GuiWorkspaceInfo[]; activity: SessionActivity[];
+	cwd: string; workspaceRoot: string; workspaces: WorkspaceInfo[]; activity: SessionReadState[];
 	filter: string; remote: boolean; restore: boolean; disabled: boolean;
 	select(path: string): void; remove(path: string): void;
 }) {

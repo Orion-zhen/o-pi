@@ -2,7 +2,7 @@ import { isRecord } from "../../../../harness/platform/record.ts";
 import { DEFAULT_MCP_TIMEOUT_SECONDS, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
 import { configDraftText } from "@/forms/config-text.ts";
 import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
-import { mcpDefaultRegistration, parseMcpConfig, type McpConfig } from "../../../shared/config/mcp-validation.ts";
+import { mcpDefaultRegistration, parseMcpConfig, type McpConfig } from "../../../../harness/runtime/presentation/config/mcp-validation.ts";
 import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, type McpDraft } from "./mcp-draft.ts";
 
 type ParsedMcp = { state: "parsed"; value: McpConfig } | { state: "invalid"; message: string };

@@ -1,11 +1,9 @@
-import { readFile } from "node:fs/promises";
-import { guiAssetPath } from "../platform/installation.ts";
+import sdk from "@earendil-works/pi-agent-core/package.json" with { type: "json" };
 import { isRecord } from "../platform/record.ts";
 
 export async function piUpdateNotice(signal: AbortSignal): Promise<string | undefined> {
 	if (process.env.PI_OFFLINE !== undefined) return;
 	try {
-		const sdk: { name: string; version: string } = JSON.parse(await readFile(guiAssetPath("pi-sdk.json"), { encoding: "utf8", signal }));
 		const response = await fetch(`https://registry.npmjs.org/${sdk.name.replace("/", "%2f")}/latest`, {
 			signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
 		});

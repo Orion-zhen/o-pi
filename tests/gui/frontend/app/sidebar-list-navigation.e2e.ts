@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 test("用键盘跳到历史列表末尾，返回列表后打开该会话", async ({ page }, info) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		const sessions = Array.from({ length: 80 }, (_, i) => ({ title: `会话 ${i}`, cwd: "/fixture", path: `/fixture/${i}.jsonl`, modified: new Date(80 - i).toISOString() }));
 		channel.accept({ type: "sessions", value: sessions });
@@ -26,7 +26,7 @@ test("用键盘跳到历史列表末尾，返回列表后打开该会话", async
 });
 
 test("会话树按显示顺序上下导航，跳到虚拟列表末尾后仍能返回", async ({ page }) => {
-	const snapshot = guiSnapshot();
+	const snapshot = sessionSnapshot();
 	for (let i = 0; i < 120; i++) {
 		const id = `entry-${i}`;
 		snapshot.entries.push({ type: "message", id, parentId: snapshot.leafId, timestamp: new Date(i).toISOString(), label: undefined,
@@ -52,7 +52,7 @@ test("会话树按显示顺序上下导航，跳到虚拟列表末尾后仍能�
 });
 
 test("展开目录浏览文件，从变更列表引用路径到消息", async ({ page }, info) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		const path = "src/app.ts";
 		await page.route("**/api/query", async route => {

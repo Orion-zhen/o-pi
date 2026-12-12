@@ -1,6 +1,8 @@
+import { readFile, rename } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
-import { assistant } from "../gui/helpers/transcript-fixtures.ts";
+import { assistant } from "../helpers/transcript-fixtures.ts";
 import { click, cwd, host, model, quit, reply, screen, shown, terminal, ui } from "./helpers.ts";
 
 it("跟进和引导分开排队，取回时按投递顺序放在最新草稿前，当前回复继续", async () => {
@@ -74,6 +76,15 @@ it("只在空编辑器连续按 Esc 打开分支，Ctrl+C 清空草稿并防止�
 	expect(quit).not.toHaveBeenCalled();
 	terminal.input("\x03");
 	expect(quit).toHaveBeenCalledOnce();
+});
+
+it("工作目录被移走后仍可用 /quit 退出", async () => {
+	await host.start(cwd);
+	await shown("就绪");
+	await rename(cwd, cwd + "-moved");
+	terminal.type("/quit\r");
+	await expect.poll(() => quit.mock.calls.length).toBe(1);
+	expect(model.requests).toHaveLength(0);
 });
 
 it("按 Ctrl+方向键跳到相邻提问，独立于输入历史和滚动行数", async () => {
@@ -161,6 +172,20 @@ it("帮助展示新按键，在窄屏筛选命令后可直接填入草稿", asyn
 	terminal.input("\r");
 	await shown("/export jsonl");
 	expect(ui.hasOverlay()).toBe(false);
+});
+
+it("终端导出支持额外空格，选择不支持的 HTML 时提示改用 JSONL", async () => {
+	await host.start(cwd);
+	await shown("就绪");
+	const directory = vi.spyOn(process, "cwd").mockReturnValue(cwd);
+	try {
+		terminal.type("/export  jsonl\r");
+		await shown("已导出");
+		const content = await readFile(join(cwd, `${ui.sessionId}.jsonl`), "utf8");
+		expect(content).toContain(`"id":"${ui.sessionId}"`);
+		terminal.type("/export html\r");
+		await shown("仅支持 /export jsonl");
+	} finally { directory.mockRestore(); }
 });
 
 it("侧栏搜索中 Ctrl+C 返回编辑器，保留主输入框的草稿", async () => {

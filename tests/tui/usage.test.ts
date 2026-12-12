@@ -1,7 +1,7 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { expect, it, vi } from "vitest";
 import { UsageService } from "../../src/harness/models/usage/service.ts";
-import { usageReport } from "../gui/frontend/features/reports/report-fixtures.ts";
+import { usageReport } from "../helpers/report-fixtures.ts";
 import { cwd, host, screen, shown, terminal } from "./helpers.ts";
 
 it("/usage 展示剩余额度、重置卡和余额，缩窄终端后仍可逐项查看", async () => {

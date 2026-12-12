@@ -1,10 +1,10 @@
 import { useState } from "react";
 import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
 import { configAt } from "../../../../harness/workspace/config/values.ts";
-import { parseModuleObject } from "../../../shared/config/module-jsonc.ts";
-import type { GuiModel, GuiSnapshot } from "../../../shared/protocol/state.ts";
-import type { Query } from "../../../shared/protocol/queries.ts";
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
+import { parseModuleObject } from "../../../../harness/runtime/presentation/config/module-jsonc.ts";
+import type { ModelInfo, SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
 import type { Send } from "@/connection/connection.ts";
 import { Feedback } from "@/ui/feedback.tsx";
 import { ConfigRow } from "@/features/modules/field-control.tsx";
@@ -18,7 +18,7 @@ const fields = moduleConfigFields(sessionSchema);
 const groups = sessionGroups.map(({ title, fields: items }) => ({
 	title, fields: items.map(field => ({ ...field, schema: displayField(fields, field.path) })),
 }));
-type Changes = Extract<GuiAction, { action: "settings" }>["changes"];
+type Changes = Extract<ClientAction, { action: "settings" }>["changes"];
 type EditorState =
 	| { kind: "form"; changes: Changes }
 	| { kind: "loading" }
@@ -30,8 +30,8 @@ function sourceEditor(original: string | null): EditorState {
 }
 
 export function AgentSettings({ settings, models, currentModel, send, query, disabled }: {
-	settings: GuiSnapshot["settings"]; models: GuiModel[]; currentModel: GuiModel | null;
-	send: Send<Extract<GuiAction, { action: "saveSettingsFile" | "settings" }>>; query: Query; disabled: boolean;
+	settings: SessionSnapshot["settings"]; models: ModelInfo[]; currentModel: ModelInfo | null;
+	send: Send<Extract<ClientAction, { action: "saveSettingsFile" | "settings" }>>; query: Query; disabled: boolean;
 }) {
 	const [editor, setEditor] = useState<EditorState>(form);
 	const changes = editor.kind === "form" ? editor.changes : {};

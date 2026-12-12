@@ -1,4 +1,4 @@
-import { configureModel } from "../../../helpers/model-fixture.ts";
+import { configureModel } from "../../../../helpers/model-fixture.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { startModelServer } from "../../../../helpers/model-server.ts";
 

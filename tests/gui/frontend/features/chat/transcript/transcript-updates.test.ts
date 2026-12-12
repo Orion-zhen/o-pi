@@ -2,8 +2,8 @@ import { createElement } from "react";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
-import type { TranscriptSource } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-items.ts";
-import { assistant, call, result, source } from "../../../../helpers/transcript-fixtures.ts";
+import type { TranscriptSource } from "../../../../../../src/harness/runtime/presentation/transcript/transcript-items.ts";
+import { assistant, call, result, source } from "../../../../../helpers/transcript-fixtures.ts";
 
 const renderRoot = useChatFixture();
 const user = { role: "user", content: "检查项目", timestamp: 1 } as const;

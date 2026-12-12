@@ -1,31 +1,35 @@
+import { fileResourceUrl } from "../../../src/gui/shared/file-resource.ts";
 import { writeConfigs } from "../../helpers/configs.ts";
-import { readDialogs, readSnapshot } from "./read-snapshot.ts";
+import { readDialogs, readSnapshot } from "../../harness/runtime/host/read-snapshot.ts";
 import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
-import { GuiHost } from "../../../src/gui/host/host.ts";
-import type { GuiClient } from "../../../src/gui/host/client.ts";
+import { AppHost } from "../../../src/harness/runtime/host/host.ts";
+import type { AppClient } from "../../../src/harness/runtime/host/client.ts";
 import { startWebServer } from "../../../src/gui/host/web-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
-import type { GuiEvent } from "../../../src/gui/shared/protocol/events.ts";
-import type { FilePreview } from "../../../src/gui/shared/workspace.ts";
+import type { ClientEvent } from "../../../src/harness/runtime/presentation/protocol/events.ts";
+import type { FilePreview } from "../../../src/harness/runtime/presentation/workspace.ts";
 import { GuiReceiver, type GuiHandshake, type GuiDelivery } from "../../../src/gui/shared/protocol/sync.ts";
-import { startModelServer } from "../../helpers/model-server.ts";
+import { startTestSshd } from "../../helpers/sshd.ts";
+import { dispatchCurrent } from "../../harness/runtime/host/current-session.ts";
+import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 
 const temp = useTempDir("opi-web-boundary-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "OPI_NO_NOTIFICATIONS");
-let gui: GuiHost;
-let local: GuiClient;
+let gui: AppHost;
+let local: AppClient;
 let peer: Awaited<ReturnType<typeof connect>>;
 let server: Awaited<ReturnType<typeof startWebServer>>;
 let model: Awaited<ReturnType<typeof startModelServer>>;
+const reply = vi.fn<() => ModelResponse | Promise<ModelResponse>>();
 
 async function connect(url: string) {
-	const events: (GuiEvent | GuiHandshake)[] = [];
+	const events: (ClientEvent | GuiHandshake)[] = [];
 	const ws = new WebSocket(`${url.replace("http", "ws")}/api/events?session=${readSnapshot(local).sessionId}`, { headers: { Origin: url } });
 	const receiver = new GuiReceiver();
 	ws.on("message", (value) => {
@@ -54,14 +58,15 @@ beforeEach(async () => {
 		model: { default_provider: "web-fixture", default_model: "test" },
 		session: {},
 	});
-	model = await startModelServer(() => ({ text: "任务已完成" }));
+	reply.mockReset().mockReturnValue({ text: "任务已完成" });
+	model = await startModelServer(reply);
 	await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: {
 		"web-fixture": { api: "openai-completions", baseUrl: model.url, apiKey: "fixture", models: [{ id: "test", name: "test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] },
 	} }));
 	await writeFile(path.join(agent, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	const cwd = path.join(temp.path, "workspace");
 	await mkdir(cwd);
-	gui = new GuiHost();
+	gui = new AppHost();
 	local = gui.createClient();
 	await gui.start(cwd);
 	await writeFile(path.join(temp.path, "index.html"), "<!doctype html><title>GUI fixture</title>");
@@ -89,15 +94,24 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		expect(await head.text()).toBe("");
 	});
 
-	it("文件资源绑定客户端，支持 Range，刷新复用地址且旧版本不可混读", async () => {
-		const cwd = gui.workspaceRoot;
-		await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
+	it.each(["local", ...(process.env.OPI_TEST_SSHD === "1" ? ["ssh"] : [])])("%s 文件资源绑定客户端，支持 Range，刷新复用地址且旧版本不可混读", async mode => {
+		const sshd = mode === "ssh" ? await startTestSshd() : undefined;
+		const cwd = sshd ? "ssh://fixture" + sshd.root : gui.workspaceRoot;
+		if (sshd) {
+			onTestFinished(sshd.dispose);
+			const response = await fetch(server.url + "/api/action", {
+				method: "POST", headers: headers(), body: body({ action: "workspace", path: cwd }),
+			});
+			expect(response.status).toBe(204);
+		}
+		const file = path.join(sshd?.root ?? cwd, "document.pdf");
+		await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", file);
 		const preview = async () => {
-			const response = await fetch(`${server.url}/api/query`, { method: "POST", headers: headers(), body: body({ query: "previewFile", cwd, path: "document.pdf" }) });
+			const response = await fetch(`${server.url}/api/query`, { method: "POST", headers: headers(), body: body({ query: "previewFile", cwd, path: "document.pdf" }, null) });
 			expect(response.status).toBe(200);
 			const result = await response.json() as FilePreview;
 			if (result.content.kind !== "pdf") throw new Error("缺少 PDF 资源");
-			return result.content.url;
+			return fileResourceUrl(result.content);
 		};
 		const source = await preview();
 		expect(await preview()).toBe(source);
@@ -109,7 +123,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		wrongClient.searchParams.set("client", local.id);
 		expect((await fetch(wrongClient)).status).toBe(403);
 		expect((await fetch(`${server.url}${source}`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
-		await writeFile(path.join(cwd, "document.pdf"), "%PDF-1.7\nchanged\n");
+		await writeFile(file, "%PDF-1.7\nchanged\n");
 		expect((await fetch(`${server.url}${source}`)).status).toBe(409);
 		expect(await preview()).not.toBe(source);
 		peer.ws.close(); await once(peer.ws, "close");
@@ -173,6 +187,35 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 			await expect.poll(() => peer.events.filter((event) => event.type === "panel").at(-1)).toMatchObject({ panel: { kind: "usage", value: { providers: [{ id: "openai-codex", kind: "plan" }] } } });
 			expect(upstream.mock.calls.filter(([input]) => String(input).endsWith("/consume"))).toHaveLength(1);
 		} finally { auth.mockRestore(); upstream.mockRestore(); }
+	});
+
+	it("同文消息入队具有独立身份，增量同步和清空不改变旧快照", async () => {
+		const pending = Promise.withResolvers<ModelResponse>();
+		reply.mockReturnValueOnce(pending.promise);
+		const queue = () => peer.events.findLast(event => event.type === "snapshot")?.value?.queue;
+		const task = dispatchCurrent(local, { action: "prompt", text: "读取文件并写入结果", images: [], files: [], behavior: "followUp" });
+		try {
+			await expect.poll(() => model.requests.length).toBeGreaterThan(0);
+			const initial = readSnapshot(local);
+			await dispatchCurrent(local, { action: "prompt", text: "第一条引导", images: [], files: [], behavior: "steer" });
+			const firstMessage = { id: expect.any(Number), text: "第一条引导" };
+			await expect.poll(queue).toEqual({ steering: [firstMessage], followUp: [] });
+			const first = readSnapshot(local);
+			await dispatchCurrent(local, { action: "prompt", text: "第一条引导", images: [], files: [], behavior: "steer" });
+			await dispatchCurrent(local, { action: "prompt", text: "跟进消息", images: [], files: [], behavior: "followUp" });
+			const queued = { steering: [first.queue.steering[0], firstMessage], followUp: [{ id: expect.any(Number), text: "跟进消息" }] };
+			await expect.poll(queue).toEqual(queued);
+			const beforeClear = readSnapshot(local);
+			expect(new Set(beforeClear.queue.steering.map(item => item.id)).size).toBe(2);
+			await dispatchCurrent(local, { action: "clearQueue" });
+			await expect.poll(queue).toEqual({ steering: [], followUp: [] });
+			expect(initial.queue).toEqual({ steering: [], followUp: [] });
+			expect(first.queue).toEqual({ steering: [firstMessage], followUp: [] });
+			expect(beforeClear.queue).toEqual(queued);
+		} finally {
+			pending.resolve({ text: "完成" });
+			await task;
+		}
 	});
 
 	it("WebSocket 断开不取消凭据输入，重连可继续响应", async () => {

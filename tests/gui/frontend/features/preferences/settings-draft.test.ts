@@ -1,7 +1,7 @@
-import { readPreferenceSource } from "../../../../../src/gui/shared/config/gui-validation.ts";
+import { readPreferenceSource } from "../../../../../src/harness/runtime/presentation/config/gui-validation.ts";
 import { expect, it } from "vitest";
 import { parse } from "jsonc-parser";
-import { readGuiDefaults } from "../../../../../src/gui/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../../src/harness/runtime/host/config/preferences.ts";
 import { editPreference, resetPreferences, sectionKeys, sectionChanged, preferenceSave, type ReadyGuiConfig } from "../../../../../src/gui/frontend/features/preferences/gui-settings-draft.ts";
 
 function initial(): ReadyGuiConfig {

@@ -1,14 +1,14 @@
 import { compile, nul, union, unknown } from "@earendil-works/pi-schema";
-import { object, short } from "../shared/protocol/schema.ts";
-import { actionSchema } from "../shared/protocol/actions.ts";
-import { querySchema } from "../shared/protocol/queries.ts";
-import type { GuiClient } from "./client.ts";
+import { object, short } from "../../harness/runtime/presentation/protocol/schema.ts";
+import { actionSchema } from "../../harness/runtime/presentation/protocol/actions.ts";
+import { querySchema } from "../../harness/runtime/presentation/protocol/queries.ts";
+import type { AppClient } from "../../harness/runtime/host/client.ts";
 
 const isRequest = compile(object({ sessionId: union([short, nul()]), value: unknown() })).check;
 const isAction = compile(actionSchema).check;
 const isQuery = compile(querySchema).check;
 
-export function handleGuiRequest(client: GuiClient, kind: "action" | "query", input: unknown) {
+export function handleGuiRequest(client: AppClient, kind: "action" | "query", input: unknown) {
 	if (!isRequest(input)) throw new Error("无效 GUI 请求，缺少目标会话。");
 	const { value, sessionId } = input;
 	if (kind === "query") {

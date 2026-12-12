@@ -88,7 +88,7 @@ Desktop 包含 Electron 和应用资源，worker 与需要直接访问的原生�
 
 单文件程序和目录包在启动时将随包的 `resources/` 设为 `PI_OPI_RESOURCE_DIR`。子进程和 worker 继承该目录。源码运行始终从仓库读取资源，不使用继承的 `PI_OPI_RESOURCE_DIR`。编译产物关闭当前工作目录的 `.env` 和 `bunfig.toml` 自动加载，应用仍可读取用户进程环境。
 
-启动入口先分流 Discord 协调进程和无界面子代理。正常启动时，Web 和 TUI 在进程内创建 GUI 宿主，Desktop 在 Electron Utility Process 中运行后端。Desktop 子代理同样使用 Utility Process，协调进程则使用 Electron 的 Node 模式。
+启动入口先分流 Discord 协调进程和无界面子代理。正常启动时，Web 和 TUI 在进程内创建 `AppHost`，Desktop 在 Electron Utility Process 中运行后端。Desktop 子代理同样使用 Utility Process，协调进程则使用 Electron 的 Node 模式。
 
 ## TypeScript 与测试
 

@@ -1,5 +1,5 @@
-import type { GuiSessionActivity } from "../../gui/shared/protocol/state.ts";
-import type { FeedbackTone } from "../../gui/shared/protocol/events.ts";
+import type { SessionActivity } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { FeedbackTone } from "../../harness/runtime/presentation/protocol/events.ts";
 import type { GuiDelivery } from "../../gui/shared/protocol/sync.ts";
 import type { GuiControl } from "../../gui/shared/protocol/connection.ts";
 
@@ -17,7 +17,7 @@ export type BackendControl = GuiControl
 
 export type BackendCommand = BackendRequest | BackendControl | { kind: "dispose" };
 
-export type DesktopActivity = Pick<GuiSessionActivity, "sessionId" | "state" | "completedAt">;
+export type DesktopActivity = Pick<SessionActivity, "sessionId" | "state" | "completedAt">;
 
 export type BackendMessage =
 	| { kind: "ready" }

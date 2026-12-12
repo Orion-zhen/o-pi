@@ -9,9 +9,9 @@ import { buildBashApprovalRequest } from "../../../../../../src/harness/tools/ap
 import { buildPowerShellApprovalRequest } from "../../../../../../src/harness/tools/approval/request/powershell/parse.ts";
 import { evaluateShellGatePolicy } from "../../../../../../src/harness/tools/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../../../../src/harness/tools/approval/rules/store.ts";
-import { GuiDialogs } from "../../../../../../src/gui/host/session/dialogs.ts";
+import { SessionDialogs } from "../../../../../../src/harness/runtime/host/session/dialogs.ts";
 import { ShellApproval } from "../../../../../../src/gui/frontend/features/chat/tools/shell-approval.tsx";
-import type { GuiShellApproval } from "../../../../../../src/gui/shared/protocol/state.ts";
+import type { ShellApprovalDetails } from "../../../../../../src/harness/runtime/presentation/protocol/state.ts";
 
 const command = `printf '%s' '${"中文🧪".repeat(90)}<script>alert(1)</script>' > output.txt`;
 const request: ShellApprovalRequest = {
@@ -21,13 +21,13 @@ const request: ShellApprovalRequest = {
 const decision: Extract<ApprovalDecision, { kind: "ask" }> = {
 	kind: "ask", reason: "写入项目文件", items: request.units.map((unit) => ({ unit, reason: "写入项目文件" })),
 };
-function render(approval: GuiShellApproval) {
+function render(approval: ShellApprovalDetails) {
 	return parseHTML(renderToStaticMarkup(createElement(ShellApproval, { approval, reveal: vi.fn() }))).document;
 }
 
 describe("Shell 审批呈现", () => {
 	it("审批完整显示长命令和写入目标，允许一次后拒绝重复响应", async () => {
-		const dialogs = new GuiDialogs(() => {}, () => 0);
+		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const pending = dialogs.approve({ ...request, detail: { command: command.replace("中文🧪", "\x1b[31m中文🧪\x1b[0m") } },
 			decision, APPROVAL_OPTIONS, {});
 		const dialog = dialogs.list()[0];
@@ -48,7 +48,7 @@ describe("Shell 审批呈现", () => {
 	});
 
 	it("PowerShell 的命令和语法标识通过同一审批面板传递", async () => {
-		const dialogs = new GuiDialogs(() => {}, () => 0);
+		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const command = "git push origin main";
 		const request = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} }, localApprovalPaths);
 		const reason = "确认推送到远端";
@@ -71,7 +71,7 @@ describe("Shell 审批呈现", () => {
 			review: { match_all: true, action: "ask", reason: "确认读取", commands: [] },
 		} }, new SessionApprovalStore());
 		if (decision.kind !== "ask") throw new Error("读取应当询问");
-		const dialogs = new GuiDialogs(() => {}, () => 0);
+		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const pending = dialogs.approve(r, decision, ["Allow once", "Deny", "Deny with instruction"], {});
 		const [dialog] = dialogs.list();
 		if (dialog?.kind !== "shellApproval") throw new Error("缺少审批弹窗");
@@ -80,7 +80,7 @@ describe("Shell 审批呈现", () => {
 	});
 
 	it("免密 sudo 执行结束时关闭原审批，期间没有密码框", async () => {
-		const dialogs = new GuiDialogs(() => {}, () => 0);
+		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const request = await buildBashApprovalRequest("sudo id", { cwd: "/project", command: "sudo id", env: {} }, { runtime: localApprovalPaths, askpass: true });
 		const owner = { refreshDialogs() {} };
 		const pending = dialogs.approve(request, { kind: "ask", reason: "sudo", items: request.units.map((unit) => ({ unit, reason: "sudo" })) }, ["Allow once", "Deny", "Deny with instruction"], {}, "call");
@@ -94,7 +94,7 @@ describe("Shell 审批呈现", () => {
 	});
 
 	it.each(["bash", "powershell"])("%s 敏感环境值可查看，默认视图和路径都隐藏原值", async (shell) => {
-		const dialogs = new GuiDialogs(() => {}, () => 0);
+		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const expression = shell === "bash" ? "${ACCESS_TOKEN#label-}" : "$env:ACCESS_TOKEN";
 		const command = `${shell === "bash" ? "echo" : "Write-Output ok"} >"${expression}.log"`;
 		const call = { cwd: "/project", command, env: { ACCESS_TOKEN: "label-private-value" } };
@@ -115,7 +115,7 @@ describe("Shell 审批呈现", () => {
 	it("结构化审批沿用超时取消，不会自动批准", async () => {
 		vi.useFakeTimers();
 		try {
-			const dialogs = new GuiDialogs(() => {}, () => 0);
+			const dialogs = new SessionDialogs(() => {}, () => 0);
 			const pending = dialogs.approve(request, decision, APPROVAL_OPTIONS, { timeout: 1000 });
 			expect(dialogs.list()[0]?.deadline).toBe(Date.now() + 1000);
 			await vi.advanceTimersByTimeAsync(1000);
@@ -127,7 +127,7 @@ describe("Shell 审批呈现", () => {
 	it("拒绝后说明超时只跳过说明，原审批响应失效", async () => {
 		vi.useFakeTimers();
 		try {
-			const dialogs = new GuiDialogs(() => {}, () => 0);
+			const dialogs = new SessionDialogs(() => {}, () => 0);
 			const pending = dialogs.approve(request, decision, APPROVAL_OPTIONS, { timeout: 1000 });
 			const [approval] = dialogs.list();
 			if (!approval) throw new Error("缺少审批");
@@ -143,7 +143,7 @@ describe("Shell 审批呈现", () => {
 	});
 
 	it("拒绝写入文件时可查看拟写入内容并跳过说明", async () => {
-		const dialogs = new GuiDialogs(() => {}, () => 0);
+		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const unit: ApprovalUnit = { action: "write_file", target: { kind: "path", value: "/project/a.txt" }, remember: true };
 		const pending = dialogs.approve({ tool: "write", cwd: "/project", unit, detail: { path: "a.txt", content: "hello" } },
 			{ kind: "ask", reason: "write", items: [{ unit, reason: "write" }] }, APPROVAL_OPTIONS, {});
@@ -161,7 +161,7 @@ describe("Shell 审批呈现", () => {
 
 	it("仅在审批目标不同于完整命令时单列子命令", () => {
 		const command = "git push origin main";
-		const approval: GuiShellApproval = {
+		const approval: ShellApprovalDetails = {
 			shell: "bash", cwd: request.cwd, command, environment: [],
 			items: [{ kind: "command", action: "execute", target: command, reason: "需要确认执行" }],
 		};

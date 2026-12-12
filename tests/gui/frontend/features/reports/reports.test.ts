@@ -7,7 +7,7 @@ import { ModelUsage } from "../../../../../src/gui/frontend/features/reports/sta
 import { UsageReport } from "../../../../../src/gui/frontend/features/reports/usage-report.tsx";
 import { TelemetryReport } from "../../../../../src/gui/frontend/features/reports/telemetry-report.tsx";
 import { createLiveTelemetryReport } from "../../../../../src/harness/observability/telemetry/report/live.ts";
-import { statsReport, telemetryReport, usageReport } from "./report-fixtures.ts";
+import { statsReport, telemetryReport, usageReport } from "../../../../helpers/report-fixtures.ts";
 
 const usageActions = {
 	disabled: false,

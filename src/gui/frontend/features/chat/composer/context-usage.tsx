@@ -1,11 +1,11 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
-import type { GuiSnapshot } from "../../../../shared/protocol/state.ts";
-import { contextMessages } from "../transcript/transcript-location.ts";
+import type { SessionSnapshot } from "../../../../../harness/runtime/presentation/protocol/state.ts";
+import { contextMessages } from "../../../../../harness/runtime/presentation/transcript/transcript-location.ts";
 import { summarizeUsage } from "../../../../../harness/observability/stats/usage.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ContextRing } from "@/ui/context-ring.tsx";
 
-export function ContextUsage({ snapshot }: { snapshot: GuiSnapshot }) {
+export function ContextUsage({ snapshot }: { snapshot: SessionSnapshot }) {
 	const tokens = snapshot.context?.tokens;
 	const capacity = snapshot.model?.contextWindow;
 	const percent = snapshot.context?.percent;
@@ -32,7 +32,7 @@ export function ContextUsage({ snapshot }: { snapshot: GuiSnapshot }) {
 	);
 }
 
-function ContextCache({ snapshot }: { snapshot: GuiSnapshot }) {
+function ContextCache({ snapshot }: { snapshot: SessionSnapshot }) {
 	const { usage, cache } = summarizeUsage(contextMessages(snapshot).filter((message) => message.role === "assistant"));
 	const hitRate = (value: number | undefined) => value === undefined ? "暂无数据" : `${value.toFixed(1)}%`;
 	return <>

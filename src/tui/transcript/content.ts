@@ -1,5 +1,5 @@
-import { skillMarkdown } from "../../gui/shared/messages/skill-facts.ts";
-import type { GuiImage, GuiToolResult } from "../../gui/shared/messages/types.ts";
+import { skillMarkdown } from "../../harness/runtime/presentation/messages/skill-facts.ts";
+import type { MessageImage, ToolResultView } from "../../harness/runtime/presentation/messages/types.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 
 function contentText(value: unknown): string {
@@ -12,16 +12,16 @@ function contentText(value: unknown): string {
 	return JSON.stringify(value, null, 2) ?? "";
 }
 
-function isImage(value: unknown): value is GuiImage {
+function isImage(value: unknown): value is MessageImage {
 	return isRecord(value) && value.type === "image" && typeof value.imageId === "string" && typeof value.mimeType === "string";
 }
 
-export function inlineContent(value: unknown, fallback?: () => string): (string | GuiImage)[] {
+export function inlineContent(value: unknown, fallback?: () => string): (string | MessageImage)[] {
 	if (Array.isArray(value) && value.some(isImage)) return value.map(part => isImage(part) ? part : contentText(part));
 	return [fallback ? fallback() : contentText(value)];
 }
 
-export function toolOutputText(result: GuiToolResult): string {
+export function toolOutputText(result: ToolResultView): string {
 	if (result.view === "skill") return skillMarkdown(result.content, result.details);
 	if (result.view === "subagent") {
 		const { task, warnings, output, error } = result.details;

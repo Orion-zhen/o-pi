@@ -3,11 +3,11 @@ import { useOperation } from "@/connection/use-operation.ts";
 import { AnimatePresence, motion } from "motion/react";
 import { listDepth, settle } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
-import { useStartupLists } from "@/app/welcome/startup-entrance.tsx";
+import { useStartupLists } from "@/ui/motion/startup-entrance.tsx";
 import { ChevronRight, FolderClosed, RefreshCw } from "lucide-react";
-import type { GuiSessionInfo } from "../../../shared/protocol/state.ts";
+import type { SessionInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
-import type { SessionListItem } from "./session-list.ts";
+import type { SessionRow } from "./use-session-activity.ts";
 import type { SessionSearchResults } from "./use-session-search.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -22,8 +22,8 @@ import "./sessions.css";
 
 interface HistoryGui {
 	cwd: string;
-	sessionRows: SessionListItem[];
-	sessions: GuiSessionInfo[] | undefined;
+	sessionRows: SessionRow[];
+	sessions: SessionInfo[] | undefined;
 	sessionsLoading: boolean;
 	refreshSessions: () => Promise<void>;
 	send: GlobalSend;
@@ -70,9 +70,9 @@ export const SessionHistory = memo(function SessionHistory({ close, full = false
 });
 
 function SessionRows({ items, gui, close, search, startup }: {
-	items: SessionListItem[]; gui: HistoryGui; close: () => void; search: SessionSearchResults | undefined; startup: boolean;
+	items: SessionRow[]; gui: HistoryGui; close: () => void; search: SessionSearchResults | undefined; startup: boolean;
 }) {
-	const { run: open, pending: switching, error } = useOperation(async (item: SessionListItem) => {
+	const { run: open, pending: switching, error } = useOperation(async (item: SessionRow) => {
 		if (!item.selected) await gui.send({ action: "openSession", ...item.target });
 	}, close);
 	const [operations, setOperations] = useState(() => new Map<string, "pending" | { error: string }>());
@@ -87,12 +87,12 @@ function SessionRows({ items, gui, close, search, startup }: {
 		setOperations(current => { const next = new Map(current); next.delete(action.path); return next; });
 	};
 	const disabled = switching || !gui.connected;
-	const canOpen = (item: SessionListItem) => !disabled && (operations.get(item.key) !== "pending" || item.activity?.state === "waiting");
+	const canOpen = (item: SessionRow) => !disabled && (operations.get(item.key) !== "pending" || item.activity?.state === "waiting");
 	const matches = useMemo(() => new Map(search?.hits.map((hit) => [hit.path, hit])), [search?.hits]);
 	const searching = search !== undefined;
 	const visible = useMemo(() => {
 		if (!searching) return items;
-		const titles: SessionListItem[] = [], content: SessionListItem[] = [];
+		const titles: SessionRow[] = [], content: SessionRow[] = [];
 		for (const item of items) {
 			const match = item.path ? matches.get(item.path) : undefined;
 			if (match) (match.source === "title" ? titles : content).push(item);

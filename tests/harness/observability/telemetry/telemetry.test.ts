@@ -6,7 +6,7 @@ import { readTelemetryDirectory } from "../../../../src/harness/observability/te
 import { captureGitRevision } from "../../../../src/harness/observability/telemetry/revision.ts";
 import { TelemetryService } from "../../../../src/harness/observability/telemetry/service.ts";
 import { webFetchTelemetry } from "../../../../src/harness/tools/web/telemetry/webfetch.ts";
-import { assistant } from "../../../gui/helpers/transcript-fixtures.ts";
+import { assistant } from "../../../helpers/transcript-fixtures.ts";
 import { deferred } from "../../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 

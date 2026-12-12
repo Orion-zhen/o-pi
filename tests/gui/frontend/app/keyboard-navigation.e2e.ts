@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
-import { assistant } from "../../helpers/transcript-fixtures.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { assistant } from "../../../helpers/transcript-fixtures.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
-async function replayDesktop(page: Page, snapshot: ReturnType<typeof guiSnapshot>) {
+async function replayDesktop(page: Page, snapshot: ReturnType<typeof sessionSnapshot>) {
 	const channel = await replayTranscript(page, snapshot);
 	await page.evaluate(() => {
 		Object.defineProperty(window, "opi", { value: {
@@ -15,7 +15,7 @@ async function replayDesktop(page: Page, snapshot: ReturnType<typeof guiSnapshot
 }
 
 function codeConversation() {
-	const snapshot = guiSnapshot();
+	const snapshot = sessionSnapshot();
 	snapshot.entries = [
 		{ type: "message", id: "a", parentId: null, timestamp: new Date(1).toISOString(), label: undefined,
 			messages: [{ role: "user", content: "显示代码", timestamp: 1 }] },
@@ -84,7 +84,7 @@ test("从会话树定位后可以直接逐条浏览，F6 恢复上次浏览的�
 
 test("仅有隐藏消息时 Tab 不在空时间线停留，F6 仍能进入对话标题", async ({ page }, info) => {
 	test.skip(info.project.name !== "desktop");
-	const snapshot = guiSnapshot();
+	const snapshot = sessionSnapshot();
 	snapshot.entries = [{ type: "custom_message", id: "internal", parentId: null, timestamp: new Date(1).toISOString(), label: undefined,
 		messages: [{ role: "custom", view: "raw", customType: "internal", content: "hidden", display: false, timestamp: 1 }] }];
 	snapshot.leafId = "internal";
@@ -102,7 +102,7 @@ test("仅有隐藏消息时 Tab 不在空时间线停留，F6 仍能进入对话
 
 test("欢迎页操作不可用时 F6 跳过隐藏的移动菜单，聚焦会话标题", async ({ page }, info) => {
 	test.skip(info.project.name !== "desktop");
-	const channel = await replayDesktop(page, { ...guiSnapshot(), canSubmit: false });
+	const channel = await replayDesktop(page, { ...sessionSnapshot(), canSubmit: false });
 	try {
 		await expect(page.locator(".welcome button")).toBeDisabled();
 		await page.getByRole("textbox", { name: "搜索会话" }).press("F6");
@@ -111,7 +111,7 @@ test("欢迎页操作不可用时 F6 跳过隐藏的移动菜单，聚焦会话�
 });
 
 test("从菜单打开面板，关闭后返回对应的菜单按钮", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		const actions = page.getByRole("button", { name: "会话操作", exact: true });
 		await expect(actions).toBeEnabled();
@@ -130,7 +130,7 @@ test("从菜单打开面板，关闭后返回对应的菜单按钮", async ({ pa
 });
 
 test("字号放大后，键盘仍能看到换行的模型参数及完整焦点环", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("草稿");
@@ -152,7 +152,7 @@ test("字号放大后，键盘仍能看到换行的模型参数及完整焦点�
 });
 
 test("侧栏工具按排列方向移动，Tab 离开工具组", async ({ page }, info) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		const compact = info.project.name === "desktop";
 		await page.getByRole("button", { name: compact ? "收起侧栏" : "菜单", exact: true }).click();
@@ -177,7 +177,7 @@ test("侧栏工具按排列方向移动，Tab 离开工具组", async ({ page },
 
 test("桌面区域切换跳过已收起面板，关闭设置后回到原按钮", async ({ page }, info) => {
 	test.skip(info.project.name !== "desktop");
-	const channel = await replayDesktop(page, guiSnapshot());
+	const channel = await replayDesktop(page, sessionSnapshot());
 	try {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("草稿");
@@ -203,7 +203,7 @@ test("桌面区域切换跳过已收起面板，关闭设置后回到原按钮",
 });
 
 test("Tab 进入和离开命令候选，只有在列表内才用上下键选择", async ({ page }) => {
-	const channel = await replayTranscript(page, { ...guiSnapshot(), commands: [
+	const channel = await replayTranscript(page, { ...sessionSnapshot(), commands: [
 		{ name: "note", description: "记录" }, { name: "new", description: "新建" },
 	] });
 	try {

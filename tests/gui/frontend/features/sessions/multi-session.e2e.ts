@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { startModelServer, type ModelResponse } from "../../../../helpers/model-server.ts";
 import { deferred } from "../../../../helpers/async.ts";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 
 test.use({ actionTimeout: 15_000 });
 

@@ -2,8 +2,8 @@ import { useEffect, useMemo } from "react";
 import type { SessionState } from "@/features/sessions/session-state.ts";
 import type { GuiConnection } from "../../shared/protocol/connection.ts";
 import type { BoundAction } from "@/connection/connection.ts";
-import type { GuiActionResult } from "../../shared/protocol/actions.ts";
-import type { Query } from "../../shared/protocol/queries.ts";
+import type { ClientActionResult } from "../../../harness/runtime/presentation/protocol/actions.ts";
+import type { Query } from "../../../harness/runtime/presentation/protocol/queries.ts";
 import { isLoginAction, useAuthActions } from "@/features/auth/use-auth-actions.ts";
 
 export function useSessionCommands({ send, query, connected }: Pick<GuiConnection, "send" | "query"> & { connected: boolean }, session: SessionState | null, closePanel: () => void) {
@@ -13,8 +13,8 @@ export function useSessionCommands({ send, query, connected }: Pick<GuiConnectio
 	const id = session?.target.id ?? null;
 	const commands = useMemo(() => {
 		if (id === null) return null;
-		function dispatch<A extends BoundAction>(action: A): Promise<GuiActionResult<A>>;
-		function dispatch(action: BoundAction): Promise<GuiActionResult> {
+		function dispatch<A extends BoundAction>(action: A): Promise<ClientActionResult<A>>;
+		function dispatch(action: BoundAction): Promise<ClientActionResult> {
 			if (isLoginAction(action)) return login(action, () => send(action, id));
 			if (action.action === "dialog" && action.value !== null) resume();
 			return send(action, id);

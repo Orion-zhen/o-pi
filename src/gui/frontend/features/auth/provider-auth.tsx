@@ -1,17 +1,17 @@
 import { useContext, useState } from "react";
 import { NotificationErrorContext } from "@/ui/notifications.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
-import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
+import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
 import type { Send } from "@/connection/connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { AnimatePresence } from "motion/react";
 import { Crossfade, Fade } from "@/ui/motion/animated.tsx";
 
-export function ProviderAuth({ providers, send, disabled }: { providers: GuiSnapshot["providers"]; send: Send; disabled: boolean }) {
+export function ProviderAuth({ providers, send, disabled }: { providers: SessionSnapshot["providers"]; send: Send; disabled: boolean }) {
 	const notifyError = useContext(NotificationErrorContext);
 	const [error, setError] = useState("");
-	const run = async (action: Extract<GuiAction, { action: "login" | "logout" }>) => {
+	const run = async (action: Extract<ClientAction, { action: "login" | "logout" }>) => {
 		setError("");
 		try { await send(action); }
 		catch (error) {

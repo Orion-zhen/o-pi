@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, X } from "lucide-react";
-import type { GuiNotice } from "../../../../shared/protocol/state.ts";
+import type { SessionNotice } from "../../../../../harness/runtime/presentation/protocol/state.ts";
 import { clean } from "@/ui/content/format.ts";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
@@ -11,11 +11,11 @@ import { fade } from "@/ui/motion/transitions.ts";
 export interface NoticeGroup {
 	anchor: number;
 	latestId: string;
-	notices: GuiNotice[];
+	notices: SessionNotice[];
 }
 
 /** 同一锚点到达的连续通知合成一组。 */
-export function groupNotices(notices: GuiNotice[]): NoticeGroup[] {
+export function groupNotices(notices: SessionNotice[]): NoticeGroup[] {
 	const groups: NoticeGroup[] = [];
 	for (const notice of notices) {
 		const last = groups[groups.length - 1];

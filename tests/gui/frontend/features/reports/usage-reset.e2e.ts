@@ -1,10 +1,10 @@
 import { test, expect } from "@playwright/test";
-import type { GuiAction } from "../../../../../src/gui/shared/protocol/actions.ts";
-import { usageReport } from "./report-fixtures.ts";
-import { guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import type { ClientAction } from "../../../../../src/harness/runtime/presentation/protocol/actions.ts";
+import { usageReport } from "../../../../helpers/report-fixtures.ts";
+import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 
-type ConsumeAction = Extract<GuiAction, { action: "consumeCodexCredit" }>;
+type ConsumeAction = Extract<ClientAction, { action: "consumeCodexCredit" }>;
 const refreshed = {
 	...usageReport,
 	providers: usageReport.providers.map((provider) => provider.id === "openai-codex" && provider.kind === "plan" ? {
@@ -14,12 +14,12 @@ const refreshed = {
 };
 
 test("重置卡确认可取消，键盘确认后刷新额度和卡片", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	await expect(page.getByRole("button", { name: "测试会话", exact: true })).toBeVisible();
 	const release = Promise.withResolvers<void>();
 	const requests: ConsumeAction[] = [];
 	await page.route("**/api/action", async (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		const { value } = route.request().postDataJSON() as { value: ClientAction };
 		if (value.action === "consumeCodexCredit") {
 			requests.push(value);
 			await release.promise;
@@ -64,7 +64,7 @@ test("重置卡确认可取消，键盘确认后刷新额度和卡片", async ({
 });
 
 test("重置卡在桌面、手机和大字号下不遮挡，按钮右对齐", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	await expect(page.getByRole("button", { name: "测试会话", exact: true })).toBeVisible();
 	try {
 		channel.accept({ type: "panel", panel: { kind: "usage", value: usageReport } });

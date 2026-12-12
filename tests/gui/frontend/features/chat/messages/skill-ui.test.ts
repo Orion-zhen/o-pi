@@ -4,7 +4,7 @@ import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../../src/harness/context/skills/types.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
-import { assistant, source } from "../../../../helpers/transcript-fixtures.ts";
+import { assistant, source } from "../../../../../helpers/transcript-fixtures.ts";
 
 const body = "# 检查任务\n\n先收集证据，再修改代码。";
 const header = '<invoked_skill root="skill://debugging"/>';

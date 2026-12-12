@@ -1,7 +1,7 @@
 import { ArrowUpRight, CodeXml, FolderSearch, Terminal } from "lucide-react";
 import { motion } from "motion/react";
 import { welcomeStarterTransition } from "./welcome-timing.ts";
-import type { GuiPanel, GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { ClientPanel, SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
 import type { useEditor } from "../use-editor.ts";
 import { Button } from "@/ui/button.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";
@@ -14,8 +14,8 @@ const starters = [
 ];
 
 export function Welcome({ snapshot, editor, canSubmit, setPanel }: {
-	snapshot: GuiSnapshot; editor: Pick<ReturnType<typeof useEditor>, "input" | "setDraft">;
-	canSubmit: boolean; setPanel: (panel: GuiPanel) => void;
+	snapshot: SessionSnapshot; editor: Pick<ReturnType<typeof useEditor>, "input" | "setDraft">;
+	canSubmit: boolean; setPanel: (panel: ClientPanel) => void;
 }) {
 	const setup = modelSetup(snapshot);
 	return <>

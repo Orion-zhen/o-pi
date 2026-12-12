@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import type { GuiSessionActivity, GuiSessionInfo, GuiWorkspaceInfo } from "../../shared/protocol/state.ts";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import type { SessionActivity, SessionInfo, WorkspaceInfo } from "../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
 import { SessionViews } from "@/features/sessions/session-views.ts";
 import type { SessionState } from "@/features/sessions/session-state.ts";
 
@@ -8,10 +8,10 @@ export function useHostState() {
 	const [views] = useState(() => new SessionViews());
 	const [startupError, setStartupError] = useState<string | null>(null);
 	const [workspaceRoot, setWorkspaceRoot] = useState("");
-	const [remoteProtocols, setRemoteProtocols] = useState<Extract<GuiEvent, { type: "remoteProtocols" }>["value"]>([]);
-	const [workspaces, setWorkspaces] = useState<GuiWorkspaceInfo[]>([]);
-	const [activities, setActivities] = useState<GuiSessionActivity[]>([]);
-	const [sessions, setSessions] = useState<GuiSessionInfo[]>();
+	const [remoteProtocols, setRemoteProtocols] = useState<Extract<ClientEvent, { type: "remoteProtocols" }>["value"]>([]);
+	const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
+	const [activities, setActivities] = useState<SessionActivity[]>([]);
+	const [sessions, setSessions] = useState<SessionInfo[]>();
 	const [selection, setSelection] = useState<SessionState | null>(null);
 	// 同一帧可先切换会话再到达多条事件，不能等 React 重新渲染后才更新归属。
 	const current = useRef(selection);
@@ -19,7 +19,7 @@ export function useHostState() {
 		current.current = next;
 		setSelection(next);
 	}
-	function receive(event: GuiEvent) {
+	function receive(event: ClientEvent) {
 		const selected = current.current;
 		switch (event.type) {
 			case "startupError": setStartupError(event.message); break;
@@ -52,7 +52,7 @@ export function useHostState() {
 	return { host, views, receive };
 }
 
-function updateSession(session: SessionState, event: GuiEvent): SessionState | undefined {
+function updateSession(session: SessionState, event: ClientEvent): SessionState | undefined {
 	const { id } = session.target;
 	switch (event.type) {
 		case "offlineHistory":

@@ -1,9 +1,11 @@
+import { fileResourceUrl } from "../../../../src/gui/shared/file-resource.ts";
 import { copyFile, mkdir, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FileResources, fileResourceResponse, type FileResource } from "../../../../src/gui/host/workspace/file-resource.ts";
-import { localWorktree } from "../../../../src/gui/host/workspace/worktree.ts";
-import { previewWorkspaceFile } from "../../../../src/gui/host/workspace/workspace-files.ts";
+import { FileResources, type FileResource } from "../../../../src/harness/runtime/host/workspace/file-resource.ts";
+import { fileResourceResponse } from "../../../../src/gui/host/workspace/file-resource.ts";
+import { localWorktree } from "../../../../src/harness/runtime/host/workspace/worktree.ts";
+import { previewWorkspaceFile } from "../../../../src/harness/runtime/host/workspace/workspace-files.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-file-resource-");
@@ -80,13 +82,13 @@ describe("文件预览资源", () => {
 	it("授权绑定客户端和工作区，同一版本 URL 稳定且不能篡改", async () => {
 		await writeFile(path.join(cwd, "image.png"), png);
 		const value = await resource("image.png");
-		const owner = new FileResources("owner");
-		const url = owner.url(value);
-		expect(owner.url(value)).toBe(url);
+		const owner = new FileResources();
+		const url = fileResourceUrl({ clientId: "owner", token: owner.sign(value) });
+		expect(fileResourceUrl({ clientId: "owner", token: owner.sign(value) })).toBe(url);
 		const token = new URL(url, "http://localhost").searchParams.get("token") ?? "";
 		expect(owner.resolve(token, cwd)).toEqual(value);
 		expect(() => owner.resolve(token, path.dirname(cwd))).toThrow("工作区已切换");
-		expect(() => new FileResources("other").resolve(token, cwd)).toThrow("无效文件授权");
+		expect(() => new FileResources().resolve(token, cwd)).toThrow("无效文件授权");
 		expect(() => owner.resolve(`x${token}`, cwd)).toThrow("无效文件授权");
 	});
 

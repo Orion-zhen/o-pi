@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { expect, it, vi } from "vitest";
-import type { Query, WorkspaceQuery } from "../../../../../src/gui/shared/protocol/queries.ts";
-import type { WorkspaceEntry } from "../../../../../src/gui/shared/workspace.ts";
+import type { Query, WorkspaceQuery } from "../../../../../src/harness/runtime/presentation/protocol/queries.ts";
+import type { WorkspaceEntry } from "../../../../../src/harness/runtime/presentation/workspace.ts";
 import { useWorkbench, type WorkbenchView } from "../../../../../src/gui/frontend/features/workspace/use-workbench.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 

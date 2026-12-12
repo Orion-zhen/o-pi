@@ -5,7 +5,7 @@ import type { SourceEditor } from "../../../../../src/gui/frontend/forms/source-
 import { SettingsStateContext, useSettingsCoordinator } from "../../../../../src/gui/frontend/forms/drafts.tsx";
 import { SettingsActions } from "../../../../../src/gui/frontend/forms/settings-controls.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
-import { guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
 
@@ -20,7 +20,7 @@ beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 });
 const settings: ComponentProps<typeof AgentSettings>["settings"] = {
-	...guiSnapshot().settings, steering_mode: "one-at-a-time", follow_up_mode: "one-at-a-time",
+	...sessionSnapshot().settings, steering_mode: "one-at-a-time", follow_up_mode: "one-at-a-time",
 };
 type AgentSend = ComponentProps<typeof AgentSettings>["send"];
 function View({ send, query, current = settings }: Pick<ComponentProps<typeof AgentSettings>, "send" | "query"> & { current?: typeof settings }) {

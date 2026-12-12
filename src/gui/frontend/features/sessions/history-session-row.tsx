@@ -2,17 +2,15 @@ import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "re
 import { useRowActionMenu } from "@/ui/row-action-menu.tsx";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { fade, listDepth, listDeparture } from "@/ui/motion/transitions.ts";
-import { startupRow, type StartupLists } from "@/app/welcome/startup-entrance.tsx";
-import { sessionListTiming } from "@/app/welcome/welcome-timing.ts";
+import { sessionListTiming, startupRow, type StartupLists } from "@/ui/motion/startup-entrance.tsx";
 import { Pencil } from "lucide-react";
 import { MessageSquare } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { FilledMessageSquare, FilledShield } from "@/ui/icon-shapes.ts";
-import type { GlobalAction } from "../../../shared/protocol/actions.ts";
+import type { GlobalAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
 import { Feedback } from "@/ui/feedback.tsx";
-import { activityLabels, activityState } from "./use-session-activity.ts";
-import type { SessionListItem } from "./session-list.ts";
-import type { SessionSearchHit } from "../../../shared/session-search.ts";
+import { activityLabels, activityState, type SessionRow } from "./use-session-activity.ts";
+import type { SessionSearchHit } from "../../../../harness/runtime/presentation/session-search.ts";
 import { SearchExcerptText } from "./search-excerpt.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { modifierKey } from "@/ui/input-mode.ts";
@@ -27,8 +25,8 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "nu
 export type SessionRowAction = Extract<GlobalAction, { action: "renameSession" | "autoTitleSession" | "deleteSession" }>;
 
 export const HistorySessionRow = memo(function HistorySessionRow({ item, entry, lists, openDisabled, actionsDisabled, error, run, open, animated, match }: {
-	item: SessionListItem; openDisabled: boolean; actionsDisabled: boolean; error: string; run: (action: SessionRowAction) => void;
-	open: (item: SessionListItem) => void; animated: boolean;
+	item: SessionRow; openDisabled: boolean; actionsDisabled: boolean; error: string; run: (action: SessionRowAction) => void;
+	open: (item: SessionRow) => void; animated: boolean;
 	entry: Pick<ComponentProps<"button">, "tabIndex" | "onFocus" | "onKeyDown">;
 	lists: StartupLists | null; match: SessionSearchHit | undefined;
 }) {

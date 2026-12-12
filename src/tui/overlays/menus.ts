@@ -1,7 +1,7 @@
-import type { GuiAction } from "../../gui/shared/protocol/actions.ts";
-import type { GuiPanel, GuiSnapshot } from "../../gui/shared/protocol/state.ts";
+import type { ClientAction } from "../../harness/runtime/presentation/protocol/actions.ts";
+import type { ClientPanel, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
 import { isEditableTool } from "../../harness/tools/defaults/types.ts";
-import { toolStatus } from "../../gui/shared/tool-status.ts";
+import { toolStatus } from "../../harness/runtime/presentation/tool-status.ts";
 import { commands } from "../commands/catalog.ts";
 import type { Choice } from "../ui/choices.ts";
 import type { PopupContent } from "../ui/popup.ts";
@@ -10,20 +10,20 @@ import { shortcuts } from "./help.ts";
 import { modelSelector, scopedModelSelector, thinkingSelector } from "./model-selector.ts";
 import { usageText } from "./usage.ts";
 
-export type Menu = Exclude<GuiPanel, { kind: "sessions" | "lastReply" }>
-	| { kind: "thinking" } | { kind: "scoped-models"; focus?: string } | { kind: "model"; query?: string };
+export type Menu = Exclude<ClientPanel, { kind: "sessions" | "lastReply" }>
+	| { kind: "thinking" } | { kind: "scoped-models"; focus?: string };
 
 export function menuContent(
-	panel: Menu, snapshot: GuiSnapshot, { send, insert }: Workbench, submenu: (panel: Menu) => void,
+	panel: Menu, snapshot: SessionSnapshot, { send, insert }: Workbench, submenu: (panel: Menu) => void,
 ): PopupContent {
-	const action = (label: string, operation: GuiAction): Choice => ({ label, run: () => send(operation) });
+	const action = (label: string, operation: ClientAction): Choice => ({ label, run: () => send(operation) });
 	const link = (label: string, menu: Menu, value: string, detail: string): Choice =>
 		({ label, value, detail, run: () => submenu(menu) });
 	const { settings, model } = snapshot;
 	switch (panel.kind) {
 		case "model": return {
 			...modelSelector(snapshot, send, link("登录模型服务…", { kind: "auth" }, "›", "通过 API Key 或 OAuth 添加模型服务")),
-			...("query" in panel && { initialSearch: panel.query }),
+			...(panel.query && { initialSearch: panel.query }),
 			manage: (focus?: string) => submenu({ kind: "scoped-models", ...(focus && { focus }) }),
 		};
 		case "scoped-models": return { ...scopedModelSelector(snapshot, send), ...(panel.focus && { initialId: panel.focus }) };
@@ -44,7 +44,7 @@ export function menuContent(
 				title: "MCP 服务", search: "筛选服务", multiple: true,
 				choices: [...mcp].map(([name, checked]) => ({ ...action(name, { action: "mcpServers", names: [name], enabled: !checked }), checked })),
 			};
-			const setting = (label: string, checked: boolean, changes: Extract<GuiAction, { action: "settings" }>["changes"],
+			const setting = (label: string, checked: boolean, changes: Extract<ClientAction, { action: "settings" }>["changes"],
 				detail: string, value = checked ? "开启" : "关闭"): Choice =>
 				({ ...action(label, { action: "settings", changes }), checked, value, detail });
 			const queue = (label: string, key: "steering_mode" | "follow_up_mode", detail: string) => {

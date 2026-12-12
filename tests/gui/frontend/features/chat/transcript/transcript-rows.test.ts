@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
-import { assistant, call, source } from "../../../../helpers/transcript-fixtures.ts";
+import { assistant, call, source } from "../../../../../helpers/transcript-fixtures.ts";
 
 const user = { role: "user", content: "检查文件", timestamp: 1 } as const;
 const render = useChatFixture();

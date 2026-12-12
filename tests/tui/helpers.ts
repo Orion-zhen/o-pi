@@ -2,9 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProcessTerminal, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, expect, vi } from "vitest";
-import { GuiHost } from "../../src/gui/host/host.ts";
+import { AppHost } from "../../src/harness/runtime/host/host.ts";
 import { Workbench } from "../../src/tui/workbench/workbench.ts";
-import { configureModel } from "../gui/helpers/model-fixture.ts";
+import { configureModel } from "../helpers/model-fixture.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";
 import { startModelServer, type ModelResponse } from "../helpers/model-server.ts";
 
@@ -31,7 +31,7 @@ class TestTerminal extends ProcessTerminal {
 const temp = useTempDir("opi-tui-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 export let cwd: string, agentDir: string;
-export let host: GuiHost, terminal: TestTerminal, ui: Workbench;
+export let host: AppHost, terminal: TestTerminal, ui: Workbench;
 export const quit = vi.fn();
 export const reply = vi.fn<() => ModelResponse | Promise<ModelResponse>>();
 export let model: Awaited<ReturnType<typeof startModelServer>>;
@@ -49,7 +49,7 @@ beforeEach(async () => {
 	await configureModel(agentDir, model.url, "tui-fixture");
 	await writeFile(join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	await writeFile(join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-	host = new GuiHost();
+	host = new AppHost();
 	terminal = new TestTerminal();
 	ui = new Workbench(terminal, host.createClient(), quit);
 	ui.start();

@@ -1,7 +1,6 @@
-import { modelKey, modelSearch } from "../../gui/frontend/features/models/model-catalog.ts";
-import type { GuiAction } from "../../gui/shared/protocol/actions.ts";
-import type { GuiModel, GuiSnapshot } from "../../gui/shared/protocol/state.ts";
-import { modelCatalog } from "../commands/models.ts";
+import { modelCatalog, modelKey, modelSearch } from "../../harness/runtime/presentation/model-catalog.ts";
+import type { ClientAction } from "../../harness/runtime/presentation/protocol/actions.ts";
+import type { ModelInfo, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
 import type { Choice, ChoiceList } from "../ui/choices.ts";
 import type { PopupContent } from "../ui/popup.ts";
 import type { Workbench } from "../workbench/workbench.ts";
@@ -13,14 +12,14 @@ const thinking = {
 	high: "深入思考", xhigh: "更深入的思考", max: "最高思考强度",
 };
 
-function select(action: GuiAction, send: Send) {
+function select(action: ClientAction, send: Send) {
 	return {
 		run: () => send(action),
 		save: () => send(action, { action: "persistDefaultModel" }),
 	};
 }
 
-export function thinkingSelector(snapshot: GuiSnapshot, send: Send, fallback: Choice): PopupContent {
+export function thinkingSelector(snapshot: SessionSnapshot, send: Send, fallback: Choice): PopupContent {
 	return {
 		title: "思考级别", search: "筛选思考级别",
 		choices: snapshot.model ? snapshot.model.thinking.levels.map(level => ({
@@ -31,7 +30,7 @@ export function thinkingSelector(snapshot: GuiSnapshot, send: Send, fallback: Ch
 	};
 }
 
-function modelRow(model: GuiModel, snapshot: GuiSnapshot) {
+function modelRow(model: ModelInfo, snapshot: SessionSnapshot) {
 	const { provider, id, label, name, contextWindow, rank } = model;
 	const detail = [name, label, "上下文 " + contextWindow.toLocaleString("en-US")].filter(Boolean).join("  ·  ");
 	return {
@@ -40,9 +39,9 @@ function modelRow(model: GuiModel, snapshot: GuiSnapshot) {
 	};
 }
 
-export function modelSelector(snapshot: GuiSnapshot, send: Send, login: Choice) {
+export function modelSelector(snapshot: SessionSnapshot, send: Send, login: Choice) {
 	const { model, models } = snapshot;
-	const item = (entry: GuiModel) => ({
+	const item = (entry: ModelInfo) => ({
 		...modelRow(entry, snapshot), checked: model?.provider === entry.provider && model.id === entry.id,
 		...select({ action: "model", provider: entry.provider, id: entry.id }, send),
 	});
@@ -55,7 +54,7 @@ export function modelSelector(snapshot: GuiSnapshot, send: Send, login: Choice) 
 	};
 }
 
-export function scopedModelSelector(snapshot: GuiSnapshot, send: Send): PopupContent {
+export function scopedModelSelector(snapshot: SessionSnapshot, send: Send): PopupContent {
 	const { available, scoped } = modelCatalog(snapshot);
 	const ids = snapshot.scopedModels;
 	const included = new Set(ids);

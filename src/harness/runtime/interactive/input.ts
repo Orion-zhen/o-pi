@@ -56,6 +56,7 @@ export class InteractiveInput {
 	async submit(input: PromptInput, signal: AbortSignal) {
 		const { session, presentation, remote } = this;
 		const route = resolveInput(session, input.text, input.files.length + input.images.length > 0);
+		if (route.kind === "builtin" && route.name === "quit") return route;
 		this.preparing++;
 		let login: Promise<void> | undefined;
 		try {

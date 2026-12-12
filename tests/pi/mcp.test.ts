@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { assert, expect, it } from "vitest";
 import { createMcpServer } from "../../src/gui/frontend/features/mcp/mcp-draft.ts";
 import { mcpEditorContent, mcpForm, savedMcpSource } from "../../src/gui/frontend/features/mcp/mcp-editor.ts";
-import { readMcpConfig, saveMcpConfig } from "../../src/gui/host/config/mcp-config.ts";
+import { readMcpConfig, saveMcpConfig } from "../../src/harness/runtime/host/config/mcp-config.ts";
 import { loadMcpConfig } from "../../src/harness/tools/mcp/config.ts";
 import { getMcpToolExposure } from "../../src/harness/tools/mcp/validate.ts";
 import { mcp as pi } from "./upstream.ts";

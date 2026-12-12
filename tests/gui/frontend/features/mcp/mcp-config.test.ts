@@ -1,7 +1,7 @@
 import { isRecord } from "../../../../../src/harness/platform/record.ts";
 import { DEFAULT_MCP_TIMEOUT_SECONDS } from "../../../../../src/harness/tools/mcp/types.ts";
 import { expect, it } from "vitest";
-import { parseMcpConfig, validateMcpConfig } from "../../../../../src/gui/shared/config/mcp-validation.ts";
+import { parseMcpConfig, validateMcpConfig } from "../../../../../src/harness/runtime/presentation/config/mcp-validation.ts";
 import { type McpServerDraft, changeMcpTransport, copyMcpServer, createMcpDraft, createMcpServer, importMcpServers, mcpDraftIssues, mcpId, mcpServerSummary, nextMcpName, mcpDraftValue } from "../../../../../src/gui/frontend/features/mcp/mcp-draft.ts";
 import { parseMcpCommand } from "../../../../../src/gui/frontend/features/mcp/mcp-command.ts";
 import { discardMcpEditor, mcpEditorContent, mcpForm, readMcpSource, savedMcpSource } from "../../../../../src/gui/frontend/features/mcp/mcp-editor.ts";

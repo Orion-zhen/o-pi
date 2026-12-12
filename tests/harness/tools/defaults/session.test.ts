@@ -6,7 +6,7 @@ import { SessionManager } from "../../../../src/harness/session/history/manager.
 import { openTestSession, type TestSession } from "../../../helpers/session.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import { writeMcpFixture } from "../../../gui/helpers/mcp-fixture.ts";
+import { writeMcpFixture } from "../../../helpers/mcp-fixture.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 

@@ -1,7 +1,7 @@
 import { getBuiltinModelDataGeneratedAt } from "@earendil-works/pi-ai/providers/all";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { assert, expect, it, vi } from "vitest";
-import { saveModelServices } from "../../src/gui/host/config/model-services.ts";
+import { saveModelServices } from "../../src/harness/runtime/host/config/model-services.ts";
 import { fixtureModels } from "../harness/models/fixtures.ts";
 import { directions, usePiWorkspace } from "./workspace.ts";
 

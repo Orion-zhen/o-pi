@@ -1,14 +1,22 @@
 import { diffList } from "../shared/protocol/list-patch.ts";
-import type { GuiHostEvent } from "../shared/protocol/events.ts";
-import type { GuiSnapshot, GuiSessionInfo, GuiWorkspaceInfo } from "../shared/protocol/state.ts";
+import type { AppClient } from "../../harness/runtime/host/client.ts";
+import type { HostEvent } from "../../harness/runtime/presentation/protocol/events.ts";
+import type { SessionSnapshot, SessionInfo, WorkspaceInfo } from "../../harness/runtime/presentation/protocol/state.ts";
 import { diffSnapshot, type GuiDelivery, type GuiFrameEvent, type GuiHandshake, type GuiWireEvent } from "../shared/protocol/sync.ts";
+
+export function connectGuiClient(client: AppClient, send: (delivery: GuiDelivery) => void, serverId?: string) {
+	const channel = new GuiChannel(send);
+	const connection = client.connect(event => channel.accept(event), () => channel.close());
+	if (serverId !== undefined) channel.accept({ type: "client", id: client.id, serverId });
+	return { ...connection, acknowledge: (id: number) => channel.acknowledge(id) };
+}
 
 /** 有界发送窗口允许连续推送。窗口满时保留最新状态，不积压 token 事件。 */
 export class GuiChannel {
-	private current: Extract<GuiHostEvent, { type: "snapshot" | "offlineHistory" }> = { type: "snapshot", value: null };
-	private sent: GuiSnapshot | null = null;
-	private sessions: GuiSessionInfo[] | undefined;
-	private workspaces: GuiWorkspaceInfo[] | undefined;
+	private current: Extract<HostEvent, { type: "snapshot" | "offlineHistory" }> = { type: "snapshot", value: null };
+	private sent: SessionSnapshot | null = null;
+	private sessions: SessionInfo[] | undefined;
+	private workspaces: WorkspaceInfo[] | undefined;
 	private dirty = false;
 	// 本批混入替换后，发送时检查正文前缀。
 	private appendOnly = true;
@@ -20,7 +28,7 @@ export class GuiChannel {
 
 	constructor(private send: (delivery: GuiDelivery) => void) {}
 
-	accept(event: GuiHostEvent | GuiHandshake): void {
+	accept(event: HostEvent | GuiHandshake): void {
 		if (this.closed) return;
 		// 提醒不进入绘制流控窗口，后台页面可能暂停确认快照。
 		if (event.type === "notification") { this.send({ kind: "notification", value: event.value }); return; }

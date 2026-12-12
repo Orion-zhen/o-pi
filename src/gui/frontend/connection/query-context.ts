@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
-import type { GuiQuery, Query } from "../../shared/protocol/queries.ts";
+import type { ClientQuery, Query } from "../../../harness/runtime/presentation/protocol/queries.ts";
 
-export type PayloadQuery = Extract<GuiQuery, { query: "image" | "toolOutput" }>;
+export type PayloadQuery = Extract<ClientQuery, { query: "image" | "toolOutput" }>;
 export const PayloadQueryContext = createContext<Query<PayloadQuery> | undefined>(undefined);
 
 export function usePayloadQuery() {

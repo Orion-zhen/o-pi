@@ -4,7 +4,7 @@ import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx"
 import { ModelManager } from "../../../../../src/gui/frontend/features/models/model-manager.tsx";
 import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
-import { guiModelFixture, guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { modelFixture, sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 
 const render = useReactFixture();
 beforeEach(() => {
@@ -18,11 +18,19 @@ async function renderForSave(persist: () => Promise<void>) {
 		if (action.action === "persistModels") return persist();
 		expect(action).toEqual({ action: "refreshModelCatalog" });
 	};
-	await render(<TooltipProvider><ModelManager snapshot={{ ...guiSnapshot(), modelScopeChanged: true }} send={send} disabled={false} /></TooltipProvider>);
+	await render(<TooltipProvider><ModelManager snapshot={{ ...sessionSnapshot(), modelScopeChanged: true }} send={send} disabled={false} /></TooltipProvider>);
 	const save = document.querySelector<HTMLButtonElement>(".model-manager-footer button");
 	if (!save) throw new Error("缺少保存按钮");
 	return save;
 }
+
+it("按模型命令的搜索词筛选目录", async () => {
+	const send = vi.fn<Send>().mockResolvedValue(undefined);
+	const models = ["first", "second"].map(id => modelFixture({ id }));
+	await render(<TooltipProvider><ModelManager snapshot={{ ...sessionSnapshot(), models }} send={send} disabled={false} initialQuery="sec" /></TooltipProvider>);
+	expect(button("使用模型 test/second")).toBeTruthy();
+	expect(button("使用模型 test/first")).toBeNull();
+});
 
 it("保存失败在模型区域保留原文，重试成功清除错误并恢复按钮", async () => {
 	const failure = "EACCES: permission denied\n/workspace/models.json";
@@ -50,8 +58,8 @@ it("模型保存期间禁止重复提交，关闭面板不中断写入", async (
 
 it("已选模型按实际索引移动，目录外模型仍可排序，未选模型没有移动操作", async () => {
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
-	const snapshot = { ...guiSnapshot(), scopedModels: ["local/first", "local/missing", "local/last"],
-		models: ["first", "last", "other"].map((id) => guiModelFixture({ provider: "local", id, name: id, contextWindow: 1000 })) };
+	const snapshot = { ...sessionSnapshot(), scopedModels: ["local/first", "local/missing", "local/last"],
+		models: ["first", "last", "other"].map((id) => modelFixture({ provider: "local", id, name: id, contextWindow: 1000 })) };
 	const view = () => <TooltipProvider><ModelManager snapshot={snapshot} send={send} disabled={false} /></TooltipProvider>;
 	await render(view());
 	expect(button("上移 local/first")?.disabled).toBe(true);

@@ -1,9 +1,9 @@
-import { readPreferenceSource } from "../../../shared/config/gui-validation.ts";
+import { readPreferenceSource } from "../../../../harness/runtime/presentation/config/gui-validation.ts";
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
-import type { GuiConfigDocument, GuiConfigDraft } from "../../../shared/config/preferences.ts";
-import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
+import type { GuiConfigDocument, GuiConfigDraft } from "../../../../harness/runtime/presentation/config/preferences.ts";
+import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
 import { guiSections, preferenceSave, sectionChanged, type GuiSection, type ReadyGuiConfig, type ReadyGuiDraft } from "./gui-settings-draft.ts";
 import { setThemePreview } from "./use-preferences.ts";
 

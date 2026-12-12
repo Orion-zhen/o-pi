@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { createCanvas } from "@napi-rs/canvas";
 import { SessionManager } from "../../../../../src/harness/session/history/manager.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { assistant, call, result } from "../../../helpers/transcript-fixtures.ts";
+import { assistant, call, result } from "../../../../helpers/transcript-fixtures.ts";
 
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ theme: "dark", font_sizes: { chat: 18 } }));

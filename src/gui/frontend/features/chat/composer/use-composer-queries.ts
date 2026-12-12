@@ -1,12 +1,12 @@
 import { useLayoutEffect, useState } from "react";
-import type { GuiQueryResults, Query } from "../../../../shared/protocol/queries.ts";
-import { trailingFileReference } from "../../../../shared/file-reference.ts";
+import type { ClientQueryResults, Query } from "../../../../../harness/runtime/presentation/protocol/queries.ts";
+import { trailingFileReference } from "../../../../../harness/runtime/presentation/file-reference.ts";
 import { LatestRequest, type Remote } from "@/connection/latest-request.ts";
 
 export function useComposerQueries({ draft, connected, query }: {
 	draft: string; connected: boolean; query: Query;
 }) {
-	const [completions, setCompletions] = useState<Remote<GuiQueryResults["complete"]>>();
+	const [completions, setCompletions] = useState<Remote<ClientQueryResults["complete"]>>();
 	const [files, setFiles] = useState<Remote<string[]>>();
 	const [fileRequest] = useState(() => new LatestRequest());
 	useLayoutEffect(() => {

@@ -2,8 +2,8 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../../harness/context/skills/types.ts";
 import { sessionEntryToContextMessages } from "../../../harness/session/history/projection.ts";
 import type { SessionEntry } from "../../../harness/session/history/types.ts";
-import { skillMarkdown } from "../messages/skill-facts.ts";
-import { toolDetails } from "../messages/tool-details.ts";
+import { skillMarkdown } from "../../../harness/runtime/presentation/messages/skill-facts.ts";
+import { toolDetails } from "../../../harness/runtime/presentation/messages/tool-details.ts";
 
 /** 聊天记录中按 Markdown 显示的正文。工具原始输出、命令和隐藏内容不参与渲染。 */
 export function* sessionMarkdown(entries: readonly SessionEntry[]) {

@@ -1,21 +1,23 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { isRecord } from "../../../../harness/platform/record.ts";
-import type { GuiSessionActivity } from "../../../shared/protocol/state.ts";
+import type { SessionActivity } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionListItem } from "../../../../harness/runtime/presentation/session-list.ts";
 
-export type SessionActivity = GuiSessionActivity & { unread: boolean };
+export type SessionReadState = SessionActivity & { unread: boolean };
+export type SessionRow = SessionListItem<SessionReadState>;
 export type ActivityState = "running" | "waiting" | "unread" | "idle";
 
 export const activityLabels = { idle: undefined, waiting: "等待审批", running: "运行中", unread: "有未读结果" };
 const priority: Record<ActivityState, number> = { idle: 0, unread: 1, running: 2, waiting: 3 };
 
-export function activityState(item: SessionActivity | undefined): ActivityState {
+export function activityState(item: SessionReadState | undefined): ActivityState {
 	if (!item) return "idle";
 	if (item.state === "waiting") return "waiting";
 	if (item.state !== "idle") return "running";
 	return item.unread ? "unread" : "idle";
 }
 
-export function workspaceActivities(items: SessionActivity[]): Map<string, ActivityState> {
+export function workspaceActivities(items: SessionReadState[]): Map<string, ActivityState> {
 	const states = new Map<string, ActivityState>();
 	for (const item of items) {
 		const state = activityState(item);
@@ -33,7 +35,7 @@ function readSeen(): Record<string, number> {
 	return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])));
 }
 
-export function useSessionActivity(items: GuiSessionActivity[], reportError: (message: string) => void) {
+export function useSessionActivity(items: SessionActivity[], reportError: (message: string) => void) {
 	const [seen, setSeen] = useState(readSeen);
 	const seenRef = useRef(seen);
 	const saveSeen = useCallback((next: Record<string, number>) => {
@@ -47,7 +49,7 @@ export function useSessionActivity(items: GuiSessionActivity[], reportError: (me
 		saveSeen({ ...seenRef.current, [sessionId]: completedAt });
 		window.opi?.markRead(sessionId, completedAt);
 	}, [saveSeen]);
-	const activity = useMemo(() => items.map((item): SessionActivity => ({ ...item, unread: item.completedAt > (seen[item.sessionId] ?? 0) })), [items, seen]);
+	const activity = useMemo(() => items.map((item): SessionReadState => ({ ...item, unread: item.completedAt > (seen[item.sessionId] ?? 0) })), [items, seen]);
 	const forget = useCallback((ids: string[]) => {
 		const removed = new Set(ids);
 		saveSeen(Object.fromEntries(Object.entries(seenRef.current).filter(([id]) => !removed.has(id))));

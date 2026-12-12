@@ -1,10 +1,10 @@
-import { readPreferenceSource } from "../../../../src/gui/shared/config/gui-validation.ts";
+import { readPreferenceSource } from "../../../../src/harness/runtime/presentation/config/gui-validation.ts";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
 import type { AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
 import type { ModelPreferences, Notices } from "../../../../src/harness/session/settings/types.ts";
 import type { ApprovalGateConfig } from "../../../../src/harness/tools/approval/types.ts";
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
-import type { GuiModel } from "../../../../src/gui/shared/protocol/state.ts";
+import type { ModelInfo } from "../../../../src/harness/runtime/presentation/protocol/state.ts";
 import guiSchema from "../../../../agent/schemas/gui.schema.json" with { type: "json" };
 import modelSchema from "../../../../agent/schemas/model.schema.json" with { type: "json" };
 import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
@@ -22,10 +22,10 @@ import { McpSettings } from "../../../../src/gui/frontend/features/mcp/mcp-setti
 import { ModuleSettings } from "../../../../src/gui/frontend/features/modules/module-settings.tsx";
 import type { GuiSettings } from "../../../../src/gui/frontend/features/preferences/gui-settings.tsx";
 import { GuiSettingsProvider } from "../../../../src/gui/frontend/features/preferences/gui-settings-state.tsx";
-import { readGuiDefaults } from "../../../../src/gui/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../src/harness/runtime/host/config/preferences.ts";
 import { editPreference, type ReadyGuiConfig } from "../../../../src/gui/frontend/features/preferences/gui-settings-draft.ts";
-import type { GuiConfigDocument } from "../../../../src/gui/shared/config/preferences.ts";
-import type { GlobalQuery, Query } from "../../../../src/gui/shared/protocol/queries.ts";
+import type { GuiConfigDocument } from "../../../../src/harness/runtime/presentation/config/preferences.ts";
+import type { GlobalQuery, Query } from "../../../../src/harness/runtime/presentation/protocol/queries.ts";
 import type { ConfigCommand } from "../../../../src/gui/frontend/connection/connection.ts";
 import { useReactFixture } from "../../helpers/react-fixture.ts";
 
@@ -211,8 +211,8 @@ it("审批思考等级按审批模型显示，重置为当前模型时不改写�
 	const content = '{"ai_review":{"model":"local/review","thinking_level":"xhigh"}}';
 	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: approvalDefaults, schema: approvalGateSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
-	const review: GuiModel = { provider: "local", id: "review", name: "Review", contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
-	const current: GuiModel = { ...review, id: "session", name: "Session", thinking: { levels: ["off"], resolved: { xhigh: "off" } } };
+	const review: ModelInfo = { provider: "local", id: "review", name: "Review", contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
+	const current: ModelInfo = { ...review, id: "session", name: "Session", thinking: { levels: ["off"], resolved: { xhigh: "off" } } };
 	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[current, review]} currentModel={current} /></View>);
 	expect(button(reviewFields.thinking_level.title)?.textContent).toBe("xhigh");
 	expectDirty(false);

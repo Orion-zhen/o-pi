@@ -62,6 +62,6 @@ GUI 按父子关系展示调用，保留手动展开状态。已完成子调用�
 
 ## 打包与验证
 
-Web 单文件内嵌 `pi-codemode` worker 和 `quickjs-wasi` 的 WASM。Web 目录包和 Desktop 分发独立 worker 与 WASM。脚本可用 `await tools.read({path: "opi://docs/reference/tools/codemode/scripts.md"})` 读取随包参考，前提是已启用 `read`。MCP 发现与图片转交用例位于 `tests/gui/host/session/mcp-discovery.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
+Web 单文件内嵌 `pi-codemode` worker 和 `quickjs-wasi` 的 WASM。Web 目录包和 Desktop 分发独立 worker 与 WASM。脚本可用 `await tools.read({path: "opi://docs/reference/tools/codemode/scripts.md"})` 读取随包参考，前提是已启用 `read`。MCP 发现与图片转交用例位于 `tests/harness/runtime/host/session/mcp-discovery.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
 
 性能比较应采集实际请求中的工具声明与结果，注册定义估算无法代表 Codemode 最终目录成本。

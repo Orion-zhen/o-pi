@@ -53,4 +53,4 @@ opi 与 Pi 共用 `models.json`、`mcp.json`、认证和 JSONL 会话。默认�
 
 异步模块加载器在一次本地加载中只解析一次配置路径。读取前后比较文件指纹，最多读取三次以取得稳定快照。文件工具和网页工具分别缓存本地快照，同一快照的并发调用共用读取，每次返回独立副本。远端项目层不使用本地快照缓存。
 
-[`CONFIG_DEFINITIONS`](../../../src/harness/workspace/config/loader.ts) 声明各模块的文件名和项目覆盖范围。加载器按校验文件路径和是否要求完整默认字段缓存校验器，使用 `ConfigError` 携带路径和校验详情。另见 [GUI 配置编辑](../../../src/gui/host/config/)、[字段约束](../../../agent/schemas/)和[随包默认值](../../../agent/defaults/)。
+[`CONFIG_DEFINITIONS`](../../../src/harness/workspace/config/loader.ts) 声明各模块的文件名和项目覆盖范围。加载器按校验文件路径和是否要求完整默认字段缓存校验器，使用 `ConfigError` 携带路径和校验详情。另见 [宿主配置读写](../../../src/harness/runtime/host/config/)、[字段约束](../../../agent/schemas/)和[随包默认值](../../../agent/defaults/)。

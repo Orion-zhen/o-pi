@@ -1,7 +1,7 @@
 import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
-import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
 
-export function useSummaryLabel(summary: GuiSnapshot["compacting"]) {
+export function useSummaryLabel(summary: SessionSnapshot["compacting"]) {
 	const seconds = useSecondsUntil(summary ? summary.retry?.retryAt ?? null : null);
 	if (!summary) return;
 	const branch = summary.kind === "branchSummary";

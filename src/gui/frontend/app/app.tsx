@@ -32,7 +32,7 @@ import { locationProtocol } from "../../../harness/workspace/remote/connections/
 import { navigateRegion } from "./region-navigation.ts";
 import { useGui } from "./use-gui.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
-import { StartupEntranceContext, type StartupRegion } from "./welcome/startup-entrance.tsx";
+import { StartupEntranceContext, type StartupRegion } from "@/ui/motion/startup-entrance.tsx";
 import { isTouchInput } from "@/ui/input-mode.ts";
 import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";

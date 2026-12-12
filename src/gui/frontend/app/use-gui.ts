@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useEditor } from "./use-editor.ts";
 import { useSessionCommands } from "./use-session-commands.ts";
-import type { GlobalQuery, Query, WorkspaceQuery } from "../../shared/protocol/queries.ts";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import type { GlobalQuery, Query, WorkspaceQuery } from "../../../harness/runtime/presentation/protocol/queries.ts";
+import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
 import { notificationSessionLabel } from "../../shared/notification.ts";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { useLayout } from "./use-layout.ts";
 import { useSessionActivity } from "@/features/sessions/use-session-activity.ts";
-import { sessionList } from "@/features/sessions/session-list.ts";
+import { sessionList } from "../../../harness/runtime/presentation/session-list.ts";
 import { useSessionSearch } from "@/features/sessions/use-session-search.ts";
 import { useHostState } from "./use-host-state.ts";
 import { useConnection } from "@/connection/use-connection.ts";
@@ -32,7 +32,7 @@ export function useGui() {
 	const panels = usePanels(selectedId);
 	const { activity, markRead: recordRead, forget } = useSessionActivity(host.activities, setError);
 	const markRead = useCallback((id: string, completedAt: number) => { if (views.get(id)) recordRead(id, completedAt); }, [views, recordRead]);
-	const connection = useConnection((event: GuiEvent) => {
+	const connection = useConnection((event: ClientEvent) => {
 		const currentId = receive(event);
 		auth.receive(event);
 		switch (event.type) {

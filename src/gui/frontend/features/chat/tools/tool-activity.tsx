@@ -9,11 +9,11 @@ import { ToolSummary } from "./tool-summary.tsx";
 import { CodemodeActivity } from "./codemode-activity.tsx";
 import { ToolBody } from "./tool-body.tsx";
 import { ParameterValue } from "./tool-parameters.tsx";
-import { sameToolActivity, type ToolActivity as Activity } from "./activity.ts";
-import { toolTarget } from "./tool-target.ts";
+import { sameToolActivity, type ToolActivity as Activity } from "../../../../../harness/runtime/presentation/transcript/activity.ts";
+import { toolTarget } from "../../../../../harness/runtime/presentation/transcript/tool-target.ts";
 import { SubagentProgress } from "./subagent-progress.tsx";
 import { useToolOutput } from "./use-tool-output.ts";
-import type { GuiToolResult } from "../../../../shared/messages/types.ts";
+import type { ToolResultView } from "../../../../../harness/runtime/presentation/messages/types.ts";
 import { pretty } from "@/ui/content/format.ts";
 import { SkillCard } from "../messages/skill-card.tsx";
 
@@ -28,7 +28,7 @@ export const ToolActivity = memo(function ToolActivity({ tool }: { tool: Activit
 	return tool.name === "codemode" ? <CodemodeActivity tool={tool} /> : <StandardToolActivity tool={tool} />;
 }, (before, after) => sameToolActivity(before.tool, after.tool));
 
-function FullCardDetails({ id, preview }: { id: string; preview: GuiToolResult }) {
+function FullCardDetails({ id, preview }: { id: string; preview: ToolResultView }) {
 	const result = useToolOutput(id, preview);
 	return <AnimatePresence initial={false}>{result.state === "pending"
 		? <Reveal key={result.error ? "error" : "loading"} role={result.error ? "alert" : "status"}>{result.error || "正在读取卡片详情…"}</Reveal>

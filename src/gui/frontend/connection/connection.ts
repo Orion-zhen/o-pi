@@ -1,14 +1,14 @@
 import type { DesktopBridge } from "../../shared/protocol/desktop.ts";
-import type { GlobalAction, GuiAction, GuiActionResult, WorkspaceAction } from "../../shared/protocol/actions.ts";
+import type { GlobalAction, ClientAction, ClientActionResult, WorkspaceAction } from "../../../harness/runtime/presentation/protocol/actions.ts";
 import type { GuiConnection, GuiControl } from "../../shared/protocol/connection.ts";
-import { WEB_SERVER_RESTARTED, type GuiEvent } from "../../shared/protocol/events.ts";
-import type { GuiQuery, GuiQueryResults } from "../../shared/protocol/queries.ts";
-import { GuiReceiver, type GuiDelivery, type GuiFrame } from "../../shared/protocol/sync.ts";
+import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
+import type { ClientQuery, ClientQueryResults } from "../../../harness/runtime/presentation/protocol/queries.ts";
+import { GuiReceiver, WEB_SERVER_RESTARTED, type GuiDelivery, type GuiFrame } from "../../shared/protocol/sync.ts";
 import { diagnosticContext } from "@/diagnostics/diagnostics.ts";
 import { notificationDestination, NOTIFICATION_PERMISSION_CHANGED } from "./notifications.ts";
 
-export type BoundAction = Exclude<GuiAction, GlobalAction>;
-export type Send<A extends GuiAction = Exclude<BoundAction, { action: "consumeCodexCredit" }>> = (action: A) => Promise<void>;
+export type BoundAction = Exclude<ClientAction, GlobalAction>;
+export type Send<A extends ClientAction = Exclude<BoundAction, { action: "consumeCodexCredit" }>> = (action: A) => Promise<void>;
 export type GlobalSend = Send<GlobalAction | WorkspaceAction>;
 export type ConfigCommand = Send<Extract<GlobalAction, { action: `save${string}` }>>;
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "closed" | "restarted";
@@ -23,7 +23,7 @@ declare global {
 // 标签页内的自动和手动重连都属于同一个服务实例，刷新后重新绑定。
 let pageServerId: string | undefined;
 
-export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent: (event: GuiEvent) => void): GuiConnection {
+export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent: (event: ClientEvent) => void): GuiConnection {
 	let closed = false;
 	let clientId = "";
 	let selectedId = sessionStorage.getItem("opi.session");
@@ -38,7 +38,7 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 			frame = undefined;
 			const batch = pending;
 			pending = [];
-			let snapshot: Extract<GuiEvent, { type: "snapshot" | "offlineHistory" }> | undefined;
+			let snapshot: Extract<ClientEvent, { type: "snapshot" | "offlineHistory" }> | undefined;
 			for (const delivery of batch) for (const event of delivery.events) {
 				if (closed) return;
 				diagnosticContext({ deliveryId: delivery.id, lastEvent: event.type });
@@ -131,15 +131,15 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 	};
 	open();
 	return {
-		async send<A extends GuiAction>(value: A, sessionId: string | null): Promise<GuiActionResult<A>> {
+		async send<A extends ClientAction>(value: A, sessionId: string | null): Promise<ClientActionResult<A>> {
 			diagnosticContext({ lastAction: value.action });
 			const response = await post("action", { value, sessionId });
 			const result: unknown = value.action === "consumeCodexCredit" ? await response.json() : undefined;
-			return result as GuiActionResult<A>;
+			return result as ClientActionResult<A>;
 		},
-		async query<Q extends GuiQuery>(query: Q, sessionId: string | null): Promise<GuiQueryResults[Q["query"]]> {
+		async query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]> {
 			const value: unknown = await (await post("query", { value: query, sessionId })).json();
-			return value as GuiQueryResults[Q["query"]];
+			return value as ClientQueryResults[Q["query"]];
 		},
 		close() {
 			closed = true;

@@ -2,8 +2,8 @@ import {
 	Input, matchesKey, parseKey, ScrollView, SelectList, Text, truncateToWidth, visibleWidth,
 	type Component, type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
-import type { GuiSessionTab } from "../../gui/shared/protocol/state.ts";
-import type { GuiFrameEvent } from "../../gui/shared/protocol/sync.ts";
+import type { SessionTab } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { HostEvent } from "../../harness/runtime/presentation/protocol/events.ts";
 import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
 import { overlayHeight } from "../ui/popup.ts";
 import { closeIcon } from "../ui/theme.ts";
@@ -12,7 +12,7 @@ import { branchRows } from "./branches.ts";
 import { statsText, telemetryText } from "./reports.ts";
 import { panelLabel, SessionList, type PanelRow } from "./sessions.ts";
 
-type Tab = "sessions" | GuiSessionTab;
+type Tab = "sessions" | SessionTab;
 const tabs: { key: Tab; label: string }[] = [
 	{ key: "sessions", label: "会话" }, { key: "tree", label: "分支" },
 	{ key: "stats", label: "统计" }, { key: "telemetry", label: "遥测" },
@@ -51,7 +51,7 @@ export class SidePanel implements Component {
 		this.text.invalidate();
 	}
 
-	accept(event: GuiFrameEvent) {
+	accept(event: HostEvent) {
 		const { history } = this.ui;
 		const cwd = this.ui.session?.cwd;
 		switch (event.type) {

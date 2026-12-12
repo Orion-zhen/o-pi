@@ -2,8 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import type { Attention } from "../../../../src/harness/integrations/attention.ts";
 import type { GuiControl } from "../../../../src/gui/shared/protocol/connection.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
-import { assistant } from "../../helpers/transcript-fixtures.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { assistant } from "../../../helpers/transcript-fixtures.ts";
 import { GuiChannel } from "../../../../src/gui/host/channel.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { notificationDestination, showBrowserNotification } from "../../../../src/gui/frontend/connection/notifications.ts";
@@ -50,7 +50,7 @@ it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达
 	const listener = vi.fn();
 	const connection = connectGui(vi.fn(), listener);
 	try {
-		const snapshot = { ...guiSnapshot(), running: true, streaming: true };
+		const snapshot = { ...sessionSnapshot(), running: true, streaming: true };
 		channel.accept({ type: "snapshot", value: snapshot });
 		for (const text of ["正", "正在", "正在读", "正在读取", "正在读取文件"]) {
 			await Promise.resolve();

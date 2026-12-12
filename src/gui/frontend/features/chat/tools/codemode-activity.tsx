@@ -2,7 +2,7 @@ import { isRecord } from "../../../../../harness/platform/record.ts";
 import { ChevronRight, CodeXml } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import type { GuiNestedCall, GuiToolOutput, ToolState } from "../../../../shared/messages/types.ts";
+import type { NestedCallView, ToolOutputView, ToolState } from "../../../../../harness/runtime/presentation/messages/types.ts";
 import { ActivityError, ActivityState, errorSummary } from "./tool-display.tsx";
 import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
@@ -13,7 +13,7 @@ import { RawToolContent } from "./tool-results.tsx";
 import { ToolBody } from "./tool-body.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
 import { useToolOutput } from "./use-tool-output.ts";
-import type { ToolActivity } from "./activity.ts";
+import type { ToolActivity } from "../../../../../harness/runtime/presentation/transcript/activity.ts";
 
 export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 	const [expanded, setExpanded] = useDisclosureMemory(`tool:${tool.id}`, null);
@@ -51,7 +51,7 @@ export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 	</section>;
 }
 
-function NestedCallRow({ call, active, stopped }: { call: GuiNestedCall; active: boolean; stopped: boolean }) {
+function NestedCallRow({ call, active, stopped }: { call: NestedCallView; active: boolean; stopped: boolean }) {
 	const [expanded, setExpanded] = useDisclosureMemory(`nested:${call.id}`, null);
 	const state: ToolState = call.status === "ok" ? "completed" : call.status === "error" ? "failed"
 		: active ? "running" : stopped ? "stopped" : "unavailable";
@@ -73,7 +73,7 @@ function NestedCallRow({ call, active, stopped }: { call: GuiNestedCall; active:
 	</Collapsible>;
 }
 
-function CodemodeOutput({ output }: { output: GuiToolOutput }) {
+function CodemodeOutput({ output }: { output: ToolOutputView }) {
 	const loaded = useToolOutput(output.fullId, output.preview);
 	if (loaded.state === "pending") return <p className="tool-note" role={loaded.error ? "alert" : "status"}>{loaded.error || "正在读取工具结果…"}</p>;
 	return <RawToolContent value={loaded.value.content} />;

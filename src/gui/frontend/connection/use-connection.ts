@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { GuiConnection } from "../../shared/protocol/connection.ts";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
 import { connectGui, type ConnectionStatus } from "./connection.ts";
 import { download } from "@/ui/download.ts";
 import { showBrowserNotification } from "./notifications.ts";
 
-export function useConnection(receive: (event: GuiEvent) => void) {
+export function useConnection(receive: (event: ClientEvent) => void) {
 	const onReceive = useEffectEvent(receive);
 	const connection = useRef<GuiConnection | undefined>(undefined);
 	const [status, setStatus] = useState<ConnectionStatus>("connecting");

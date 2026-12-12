@@ -2,7 +2,7 @@ import { createContext, useCallback, useRef, useState, useSyncExternalStore } fr
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Collapsible, Toast } from "radix-ui";
 import { ChevronDown, X } from "lucide-react";
-import type { FeedbackTone } from "../../shared/protocol/events.ts";
+import type { FeedbackTone } from "../../../harness/runtime/presentation/protocol/events.ts";
 import { FeedbackCopy, FeedbackDetails, FeedbackIcon } from "./feedback.tsx";
 import { useTextOverflow } from "./use-text-overflow.ts";
 import { fade, settle } from "./motion/transitions.ts";

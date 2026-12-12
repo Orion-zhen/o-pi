@@ -2,9 +2,9 @@ import { createElement } from "react";
 import { renderWithTooltip } from "../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import { WorkspacePicker } from "../../../../../src/gui/frontend/features/workspace/workspace-picker.tsx";
-import { workspaceActivities, type SessionActivity } from "../../../../../src/gui/frontend/features/sessions/use-session-activity.ts";
+import { workspaceActivities, type SessionReadState } from "../../../../../src/gui/frontend/features/sessions/use-session-activity.ts";
 
-function activity(sessionId: string, cwd: string, state: SessionActivity["state"], unread = false): SessionActivity {
+function activity(sessionId: string, cwd: string, state: SessionReadState["state"], unread = false): SessionReadState {
 	return { sessionId, cwd, state, unread, path: `/sessions/${sessionId}.jsonl`, title: sessionId, completedAt: unread ? 1 : 0, modified: "2026-09-19T00:00:00.000Z" };
 }
 

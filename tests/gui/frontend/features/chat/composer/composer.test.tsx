@@ -4,8 +4,8 @@ import { Composer } from "../../../../../../src/gui/frontend/features/chat/compo
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
-import { guiModelFixture, guiSnapshot } from "../../../../helpers/snapshot-fixture.ts";
-import type { Query } from "../../../../../../src/gui/shared/protocol/queries.ts";
+import { modelFixture, sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
+import type { Query } from "../../../../../../src/harness/runtime/presentation/protocol/queries.ts";
 import type { DesktopDrop } from "../../../../../../src/gui/shared/protocol/desktop.ts";
 
 const renderRoot = useReactFixture(() => {
@@ -19,14 +19,14 @@ beforeEach(() => {
 });
 
 async function composer(draft = "", connected = true) {
-	const model = guiModelFixture();
-	const initial = { ...guiSnapshot(), model, models: [model] };
+	const model = modelFixture();
+	const initial = { ...sessionSnapshot(), model, models: [model] };
 	const views = new SessionViews();
 	const view = views.open({ id: initial.sessionId, path: `${initial.sessionId}.jsonl` });
 	views.writeText(view.id, draft);
 	const send = vi.fn(async () => {});
 	const gui = { connected, canSubmit: connected, workspaceMissing: false, views, editor: createRef<HTMLTextAreaElement>(), setPanel() {} };
-	const render = async (snapshot: ReturnType<typeof guiSnapshot>) => {
+	const render = async (snapshot: ReturnType<typeof sessionSnapshot>) => {
 		const target = { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` };
 		const current = views.open(target);
 		await renderRoot(<TooltipProvider><Composer key={target.id} ref={null} style={{}} gui={gui} contextCount={0}

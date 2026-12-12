@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir } from "node:fs/promises";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
@@ -15,8 +15,6 @@ const alias = {
 };
 const root = alias["@"];
 const info = buildInfo();
-const piSdk = info.dependencies.find(dependency => dependency.name === "@earendil-works/pi-agent-core");
-if (!piSdk) throw new Error("构建信息缺少 Pi SDK 版本");
 
 export default defineConfig({
 	root,
@@ -26,7 +24,6 @@ export default defineConfig({
 		name: "gui-assets",
 		async writeBundle(options) {
 			if (!options.dir) throw new Error("缺少 GUI 输出目录。");
-			await writeFile(path.resolve(options.dir, "../pi-sdk.json"), JSON.stringify(piSdk));
 			await buildReader(root, alias, path.resolve(options.dir, "../reader"));
 			const source = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
 			const target = path.resolve(options.dir, "pdf");

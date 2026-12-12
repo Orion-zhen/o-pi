@@ -1,9 +1,9 @@
 import { Markdown, ScrollView, Text, styleText, truncateToWidth, visibleWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
-import { idleTranscript, type TranscriptItem } from "../../gui/frontend/features/chat/transcript/transcript-items.ts";
-import { locateTranscript } from "../../gui/frontend/features/chat/transcript/transcript-location.ts";
-import { transcriptReplies } from "../../gui/frontend/features/chat/transcript/transcript-replies.ts";
-import { skillMarkdown } from "../../gui/shared/messages/skill-facts.ts";
-import type { GuiContent, GuiImage, GuiStandaloneMessage } from "../../gui/shared/messages/types.ts";
+import { idleTranscript, type TranscriptItem } from "../../harness/runtime/presentation/transcript/transcript-items.ts";
+import { locateTranscript } from "../../harness/runtime/presentation/transcript/transcript-location.ts";
+import { transcriptReplies } from "../../harness/runtime/presentation/transcript/transcript-replies.ts";
+import { skillMarkdown } from "../../harness/runtime/presentation/messages/skill-facts.ts";
+import type { MessageContent, MessageImage, StandaloneMessage } from "../../harness/runtime/presentation/messages/types.ts";
 import { bold, line, plain, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { inlineContent, toolOutputText } from "./content.ts";
@@ -162,18 +162,18 @@ export class Transcript extends ScrollView {
 		function append(rows: readonly string[]) {
 			for (const row of rows) lines.push(row);
 		}
-		function image(value: GuiImage, fill?: Tone) {
+		function image(value: MessageImage, fill?: Tone) {
 			for (const row of images.place(value, lines.length, inner)) {
 				lines.push(fill ? fill(margin + row + " ".repeat(width - padding - visibleWidth(row))) : margin + row);
 			}
 		}
-		function content(key: string, value: GuiContent, tone: "prompt" | "custom") {
+		function content(key: string, value: MessageContent, tone: "prompt" | "custom") {
 			for (const [index, part] of inlineContent(value).entries()) {
 				if (typeof part === "string") append(textRows(key + ":" + index, part, tone));
 				else image(part, theme[tone]);
 			}
 		}
-		function shell(key: string, command: string, output: string, result?: Extract<GuiStandaloneMessage, { role: "bashExecution" }>) {
+		function shell(key: string, command: string, output: string, result?: Extract<StandaloneMessage, { role: "bashExecution" }>) {
 			const tone = result?.excludeFromContext ? muted : theme.editor.shell;
 			const border = tone("─".repeat(width));
 			const rows = textRows(key, output.trimEnd(), muted);
@@ -198,7 +198,7 @@ export class Transcript extends ScrollView {
 				lines.push(border);
 			});
 		}
-		function message(key: string, item: GuiStandaloneMessage) {
+		function message(key: string, item: StandaloneMessage) {
 			if (item.role === "bashExecution") return shell(key, item.command, item.output, item);
 			if (item.role === "user") {
 				const pad = theme.prompt(blank);
@@ -210,7 +210,7 @@ export class Transcript extends ScrollView {
 			}
 			const pad = theme.custom(blank);
 			const label = (name: string) => violet(bold(`[${name}]`));
-			function custom(title: string, body?: GuiContent) {
+			function custom(title: string, body?: MessageContent) {
 				lines.push(pad);
 				heading(title + (body === undefined ? muted("  (Ctrl+O 展开)") : ""), theme.custom);
 				if (body !== undefined) {

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { StorageEntry, StorageGroup } from "../../../shared/storage.ts";
+import type { StorageEntry, StorageGroup } from "../../../../harness/runtime/presentation/storage.ts";
 import { Button } from "@/ui/button.tsx";
 import { Checkbox } from "@/ui/checkbox.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog.tsx";

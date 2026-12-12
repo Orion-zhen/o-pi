@@ -1,17 +1,17 @@
-import type { GuiAction } from "../../../../../src/gui/shared/protocol/actions.ts";
-import type { GuiQuery } from "../../../../../src/gui/shared/protocol/queries.ts";
+import type { ClientAction } from "../../../../../src/harness/runtime/presentation/protocol/actions.ts";
+import type { ClientQuery } from "../../../../../src/harness/runtime/presentation/protocol/queries.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 
 test("搜索已有 SSH 主机，修改地址并添加端口后保存", async ({ gui: { page } }) => {
 	const original = "Host devbox\n    HostName build.example.net # keep\n\nHost *\n    User alice\n";
 	await page.route("**/api/query", (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiQuery };
+		const { value } = route.request().postDataJSON() as { value: ClientQuery };
 		return value.query === "sshConfig" ? route.fulfill({ json: original }) : route.fallback();
 	});
-	const saves: GuiAction[] = [];
+	const saves: ClientAction[] = [];
 	await page.route("**/api/action", (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		const { value } = route.request().postDataJSON() as { value: ClientAction };
 		if (value.action !== "saveSshConfig") return route.fallback();
 		saves.push(value);
 		return route.fulfill({ status: 204 });

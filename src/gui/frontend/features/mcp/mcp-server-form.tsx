@@ -3,7 +3,7 @@ import { useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { Plus, Trash2 } from "lucide-react";
-import { mcpProtocols, mcpTransports, type McpIssue } from "../../../shared/config/mcp-validation.ts";
+import { mcpProtocols, mcpTransports, type McpIssue } from "../../../../harness/runtime/presentation/config/mcp-validation.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Input } from "@/ui/input.tsx";

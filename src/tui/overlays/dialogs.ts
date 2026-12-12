@@ -1,6 +1,6 @@
 import type { AuthEvent } from "@earendil-works/pi-ai";
-import type { DialogResponse } from "../../gui/shared/protocol/actions.ts";
-import { RETRY_APPROVAL_REVIEW, type GuiApprovalContent, type GuiDialog } from "../../gui/shared/protocol/state.ts";
+import type { DialogResponse } from "../../harness/runtime/presentation/protocol/actions.ts";
+import { RETRY_APPROVAL_REVIEW, type ApprovalContent, type SessionDialog } from "../../harness/runtime/presentation/protocol/state.ts";
 import type { PopupContent } from "../ui/popup.ts";
 import { bold, plain, type Theme } from "../ui/theme.ts";
 
@@ -13,7 +13,7 @@ export function authText(event: AuthEvent) {
 	}
 }
 
-function approvalText(dialog: GuiApprovalContent, { accent, diff, muted, teal }: Theme) {
+function approvalText(dialog: ApprovalContent, { accent, diff, muted, teal }: Theme) {
 	const rows = [muted("目录  ") + plain(dialog.approval.cwd)];
 	if (dialog.kind === "shellApproval") {
 		const { shell, command, items, environment } = dialog.approval;
@@ -41,7 +41,7 @@ function approvalText(dialog: GuiApprovalContent, { accent, diff, muted, teal }:
 	return rows.join("\n");
 }
 
-export function dialogContent(dialog: GuiDialog, auth: string, send: (reply: DialogResponse) => void): PopupContent {
+export function dialogContent(dialog: SessionDialog, auth: string, send: (reply: DialogResponse) => void): PopupContent {
 	const { id, title } = dialog;
 	const token = "stage" in dialog && "token" in dialog.stage ? { token: dialog.stage.token } : {};
 	const reply = (value: string | null) => send({ id, value, ...token });

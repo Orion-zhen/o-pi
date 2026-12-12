@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 import { clickRowAction } from "../../../helpers/row-actions.ts";
 
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {

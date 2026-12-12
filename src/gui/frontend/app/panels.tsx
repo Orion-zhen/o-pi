@@ -3,10 +3,10 @@ import { LoaderCircle } from "lucide-react";
 import type { ViewPanel } from "./use-panels.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import type { BoundAction, Send } from "@/connection/connection.ts";
-import type { GuiActionResult } from "../../shared/protocol/actions.ts";
+import type { ClientActionResult } from "../../../harness/runtime/presentation/protocol/actions.ts";
 import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import type { SidebarView } from "./use-gui.ts";
-import type { GuiSnapshot } from "../../shared/protocol/state.ts";
+import type { SessionSnapshot } from "../../../harness/runtime/presentation/protocol/state.ts";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { ToolSelection } from "@/features/chat/tools/tool-selection.tsx";
@@ -26,14 +26,14 @@ const titles: Record<PanelView["kind"], string> = {
 
 export function Panel({ panel, snapshot, history, send, canSubmit, ...dialog }: Pick<ComponentProps<typeof PanelDialog>, "ref" | "close" | "restoreFocus"> & {
 	panel: PanelView;
-	snapshot: GuiSnapshot;
+	snapshot: SessionSnapshot;
 	history: SidebarView["history"];
-	send<A extends BoundAction>(action: A): Promise<GuiActionResult<A>>;
+	send<A extends BoundAction>(action: A): Promise<ClientActionResult<A>>;
 	canSubmit: boolean;
 }) {
 	function content() {
 		switch (panel.kind) {
-			case "model": return <ModelManager snapshot={snapshot} send={send} disabled={!canSubmit} />;
+			case "model": return <ModelManager initialQuery={panel.query ?? ""} snapshot={snapshot} send={send} disabled={!canSubmit} />;
 			case "tools": return <ToolSelection snapshot={snapshot} send={send} disabled={!canSubmit} />;
 			case "sessions": return <SessionHistory {...history} close={dialog.close} full />;
 			case "auth": return <ProviderAuth providers={snapshot.providers} send={send} disabled={!canSubmit} />;

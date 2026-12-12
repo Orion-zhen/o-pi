@@ -1,5 +1,5 @@
 import type { GuiConnection } from "./connection.ts";
-import type { StorageGroup } from "../storage.ts";
+import type { StorageGroup } from "../../../harness/runtime/presentation/storage.ts";
 
 export type DesktopCommand = "new" | "settings" | "resume";
 export type DesktopDrop =

@@ -1,5 +1,5 @@
-import { parseModuleObject, validateModuleOverrides } from "../../../shared/config/module-jsonc.ts";
-import type { ModuleConfigId } from "../../../shared/config/modules.ts";
+import { parseModuleObject, validateModuleOverrides } from "../../../../harness/runtime/presentation/config/module-jsonc.ts";
+import type { ModuleConfigId } from "../../../../harness/runtime/presentation/config/modules.ts";
 import type { Validator } from "@earendil-works/pi-schema";
 import { mergeConfigValues } from "../../../../harness/workspace/config/values.ts";
 

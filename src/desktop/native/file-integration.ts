@@ -2,7 +2,7 @@ import { app, clipboard, dialog, Menu, shell, type BrowserWindow } from "electro
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { relativePathWithin } from "../../harness/workspace/filesystem/kernel/access-policy.ts";
-import { localFilePath } from "../../gui/host/workspace/worktree.ts";
+import { localFilePath } from "../../harness/runtime/host/workspace/worktree.ts";
 import type { DesktopDrop } from "../../gui/shared/protocol/desktop.ts";
 
 export async function chooseDirectory(window: BrowserWindow): Promise<string | null> {

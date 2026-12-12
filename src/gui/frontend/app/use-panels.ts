@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import type { GuiPanel, GuiSessionTab } from "../../shared/protocol/state.ts";
+import type { ClientPanel, SessionTab } from "../../../harness/runtime/presentation/protocol/state.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
 
-export type ViewPanel = GuiPanel | { kind: "usage"; value: "loading" };
+export type ViewPanel = ClientPanel | { kind: "usage"; value: "loading" };
 
 export function usePanels(sessionId: string | null) {
 	const [panel, setPanel] = useState<ViewPanel>();
-	const [sessionTab, setSessionTab] = useState<GuiSessionTab>("tree");
+	const [sessionTab, setSessionTab] = useState<SessionTab>("tree");
 	const [child, setChild] = useState<{ id: string; agent: string; trigger: HTMLButtonElement; sessionId: string | null }>();
-	const [activeTab, setActiveTab] = useState<GuiSessionTab | "file" | "child">("tree");
+	const [activeTab, setActiveTab] = useState<SessionTab | "file" | "child">("tree");
 	const [sessionPanelOpen, setSessionPanelOpen] = useState(() => !isTouchInput());
-	const selectTab = useCallback((tab: GuiSessionTab | "file" | "child") => {
+	const selectTab = useCallback((tab: SessionTab | "file" | "child") => {
 		setActiveTab(tab);
 		if (tab !== "file" && tab !== "child") setSessionTab(tab);
 	}, []);

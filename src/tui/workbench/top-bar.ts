@@ -1,8 +1,7 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { HStack, MouseRegion, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { readWorkspaceBranch } from "../../gui/host/workspace/workspace-git.ts";
-import type { GuiSnapshot } from "../../gui/shared/protocol/state.ts";
+import type { SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
 import { bold, branchIcon, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "./workbench.ts";
 
@@ -52,7 +51,7 @@ export class TopBar extends HStack {
 		return muted("…" + tail.replace(/^[^/\\]+(?=[/\\])/, "")) + branch;
 	}
 
-	update(previous: GuiSnapshot | null) {
+	update(previous: SessionSnapshot | null) {
 		const { snapshot } = this.ui;
 		if (!snapshot) this.branch = "";
 		else if (!previous || previous.running && !snapshot.running || previous.bashCommand !== null && snapshot.bashCommand === null) {
@@ -61,14 +60,12 @@ export class TopBar extends HStack {
 	}
 
 	private async refreshBranch(show = false) {
-		const { client } = this.ui;
-		const { selected, host } = client;
-		if (!selected || client.closed) return;
-		const task = selected.withWorktree(client, tree => readWorkspaceBranch(tree, host.workbenchSignal));
-		const branch = await host.track(task).catch(() => "");
-		if (client.selected !== selected || client.closed) return;
+		const { client, session } = this.ui;
+		if (!session || client.closed) return;
+		const branch = await client.query({ query: "workspaceBranch", cwd: session.cwd }, null).catch(() => "");
+		if (this.ui.session !== session || client.closed) return;
 		this.branch = branch;
-		if (show) this.ui.popups.show({ title: "工作区", text: [selected.cwd, branch].filter(Boolean).join("\n") });
+		if (show) this.ui.popups.show({ title: "工作区", text: [session.cwd, branch].filter(Boolean).join("\n") });
 		this.ui.requestRender();
 	}
 }

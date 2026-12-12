@@ -1,11 +1,11 @@
 import { act, createElement } from "react";
 import { expect, it, vi } from "vitest";
 import type { GuiConnection } from "../../../../src/gui/shared/protocol/connection.ts";
-import type { GuiEvent } from "../../../../src/gui/shared/protocol/events.ts";
+import type { ClientEvent } from "../../../../src/harness/runtime/presentation/protocol/events.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { useGui } from "../../../../src/gui/frontend/app/use-gui.ts";
-import { readGuiDefaults } from "../../../../src/gui/host/config/preferences.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { readGuiDefaults } from "../../../../src/harness/runtime/host/config/preferences.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { useReactFixture } from "../../helpers/react-fixture.ts";
 
 vi.mock("../../../../src/gui/frontend/connection/connection.ts", () => ({ connectGui: vi.fn() }));
@@ -17,7 +17,7 @@ async function openGui() {
 	vi.stubGlobal("sessionStorage", { getItem: () => null });
 	Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false }) });
 	const defaults = readGuiDefaults();
-	let emit: (event: GuiEvent) => void;
+	let emit: (event: ClientEvent) => void;
 	const connection: GuiConnection = {
 		send: async () => { throw new Error("未提供操作"); },
 		query: async () => { throw new Error("未提供查询"); },
@@ -35,7 +35,7 @@ async function openGui() {
 	const workspaceQueries = () => query.mock.calls.map(([request]) => request)
 		.filter((request) => request.query === "workspaceFiles" || request.query === "workspaceGit" || request.query === "previewFile");
 	vi.mocked(connectGui).mockImplementation((onStatus, onEvent) => { emit = onEvent; onStatus("connected"); return connection; });
-	const receive = (...events: GuiEvent[]) => act(async () => { events.forEach(emit); });
+	const receive = (...events: ClientEvent[]) => act(async () => { events.forEach(emit); });
 	let gui: ReturnType<typeof useGui>;
 	function View() { gui = useGui(); return null; }
 	await render(createElement(View));
@@ -50,9 +50,9 @@ it("同一帧切换会话后接收新快照，忽略旧会话的迟到快照和�
 	await receive(
 		{ type: "selected", session: next },
 		{ type: "sessionsDeleted", ids: [session.id], paths: [session.path] },
-		{ type: "snapshot", value: { ...guiSnapshot(), sessionId: next.id, cwd: next.cwd } },
+		{ type: "snapshot", value: { ...sessionSnapshot(), sessionId: next.id, cwd: next.cwd } },
 	);
-	await receive({ type: "snapshot", value: { ...guiSnapshot(), sessionId: session.id, cwd: session.cwd } });
+	await receive({ type: "snapshot", value: { ...sessionSnapshot(), sessionId: session.id, cwd: session.cwd } });
 	expect(selected()).toMatchObject({ state: "ready", snapshot: { sessionId: next.id } });
 	await selected()?.send({ action: "new" });
 	expect(send).toHaveBeenLastCalledWith({ action: "new" }, next.id);
@@ -91,7 +91,7 @@ it("窗口隐入后台时暂停刷新，恢复后按当前打开的会话列表�
 	const { receive, send, close } = await openGui();
 	expect(send).toHaveBeenCalledWith({ action: "sessions", all: false }, null);
 	await receive({ type: "selected", session });
-	await receive({ type: "snapshot", value: { ...guiSnapshot(), sessionId: session.id, cwd: session.cwd } });
+	await receive({ type: "snapshot", value: { ...sessionSnapshot(), sessionId: session.id, cwd: session.cwd } });
 	send.mockClear();
 	Object.defineProperty(document, "visibilityState", { value: "hidden" });
 	document.dispatchEvent(new window.Event("visibilitychange"));

@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
-import { guiModelFixture, guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { modelFixture, sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 
-const snapshot = () => ({ ...guiSnapshot(), model: guiModelFixture() });
+const snapshot = () => ({ ...sessionSnapshot(), model: modelFixture() });
 const sessions = (count: number) => Array.from({ length: count }, (_, index) => ({
 	path: `/fixture/session-${index}.jsonl`, cwd: "/fixture", title: `历史会话 ${index}`, modified: new Date(index).toISOString(),
 }));

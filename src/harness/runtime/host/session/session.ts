@@ -1,0 +1,317 @@
+import type { SessionManager } from "../../../session/history/manager.ts";
+import { existsSync, statSync } from "node:fs";
+import type { SessionStartEvent } from "../../../session/events.ts";
+import { MessagePayloads } from "../../presentation/projection/payloads.ts";
+import { SubagentRuns } from "../projection/subagent-runs.ts";
+import { SessionHistory } from "../../presentation/projection/history.ts";
+import type { OfflineHistory, SessionActivity } from "../../presentation/protocol/state.ts";
+import type { Attention } from "../../../integrations/attention.ts";
+import { SessionApprovalStore } from "../../../tools/approval/rules/store.ts";
+import { SessionExecution } from "./execution.ts";
+import { localSessionStorageKey } from "../../../platform/storage/agent-paths.ts";
+import { remoteSessionStorageKey } from "../../../workspace/remote/session-state/directory.ts";
+import { remoteLocation } from "../../../workspace/remote/connections/target.ts";
+import { localWorktree, type Worktree } from "../workspace/worktree.ts";
+import { managerWorkspace, openHistoryManager, RemoteConnectionError, type TakeRemoteWorkspace } from "../../workspace-bindings/location.ts";
+import type { HostEvent } from "../../presentation/protocol/events.ts";
+import type { AppClient } from "../client.ts";
+import { ExecutionContext, type SessionListener } from "./execution-context.ts";
+import type { SessionControlAction } from "../../presentation/protocol/actions.ts";
+import type { ClientQueryResults, SessionQuery } from "../../presentation/protocol/queries.ts";
+
+type Loaded =
+	| { state: "offline"; value: OfflineHistory; payloads: MessagePayloads; subagents: SubagentRuns }
+	| { state: "ready"; execution: SessionExecution };
+type Resources =
+	| { state: "unloaded"; connectionError?: string }
+	| { state: "starting"; context: ExecutionContext; task: Promise<Loaded> }
+	| Loaded
+	| { state: "closing"; task: Promise<void> };
+
+function requireExecution(loaded: Loaded) {
+	if (loaded.state === "offline") throw new Error("远程工作区未连接，当前会话只读。");
+	return loaded.execution;
+}
+
+/** 逻辑会话长期登记，执行资源可回收。所有占用和准入条件集中在此。 */
+export class HostSession {
+	readonly id: string;
+	readonly cwd: string;
+	readonly sdkCwd: string;
+	private readonly target: ReturnType<typeof remoteLocation>;
+	readonly sessionStorageKey = () => this.target ? remoteSessionStorageKey(this.target) : localSessionStorageKey(this.sdkCwd);
+	readonly file: string;
+	private manager: SessionManager | undefined;
+	private resources: Resources = { state: "unloaded" };
+	private approvalStore = new SessionApprovalStore();
+	private listeners = new Set<SessionListener>();
+	private holds = 0;
+	private closed = false;
+	private deleting = false;
+	private used = Date.now();
+	private wasRunning = false;
+	private summary: SessionActivity;
+	private scopedModels: string[] | undefined;
+	private stamp: string | undefined;
+	private awaitingMessage: boolean;
+
+	constructor(manager: SessionManager,
+		private projectTrust: Map<string, boolean>,
+		private startEvent: SessionStartEvent,
+		private notify: (activityChanged: boolean) => void,
+		readonly refreshHistory: () => void,
+		readonly attention: (event: Attention) => void,
+	) {
+		this.file = manager.getSessionFile();
+		this.manager = manager;
+		this.awaitingMessage = (startEvent.reason === "startup" || startEvent.reason === "new")
+			&& !manager.getEntries().some((entry) => entry.type === "message");
+		this.id = manager.getSessionId();
+		this.cwd = managerWorkspace(manager);
+		this.sdkCwd = manager.getCwd();
+		this.target = remoteLocation(this.cwd);
+		this.stamp = this.fileStamp();
+		const header = manager.getHeader();
+		this.summary = { sessionId: this.id, path: this.stamp === undefined ? null : this.file, cwd: this.cwd, title: manager.getSessionName() ?? "", state: "idle", completedAt: 0, modified: header.timestamp };
+	}
+
+	get execution(): SessionExecution | undefined {
+		return this.resources.state === "ready" ? this.resources.execution : undefined;
+	}
+	get offline() { return this.resources.state === "offline" ? this.resources : undefined; }
+	get dialogs() { return this.resources.state === "starting" ? this.resources.context.dialogs : this.execution?.dialogs; }
+	requireDialogs() {
+		const dialogs = this.dialogs;
+		if (!dialogs) throw new Error("对话框已结束，请刷新当前状态。");
+		return dialogs;
+	}
+	get activity(): SessionActivity { return this.summary; }
+	get pending(): boolean { return this.awaitingMessage; }
+	submitted(): void {
+		if (!this.awaitingMessage) return;
+		this.awaitingMessage = false;
+		this.notify(true);
+	}
+	get lastUsed(): number { return this.used; }
+	get observed(): boolean { return this.listeners.size > 0; }
+	get removing(): boolean { return this.deleting; }
+	get canRelease(): boolean {
+		if (this.closed || this.deleting || this.holds || this.observed) return false;
+		return this.resources.state === "offline" || this.execution?.canRelease === true;
+	}
+	get needsCollection(): boolean { return (this.resources.state === "ready" || this.resources.state === "offline") && !this.observed; }
+
+	readonly emit = (event: HostEvent) => {
+		for (const listener of this.listeners) listener(event);
+	};
+	subscribe(listener: SessionListener): () => void {
+		const first = !this.observed;
+		this.listeners.add(listener);
+		if (first) this.execution?.updateReports();
+		this.touch();
+		return () => {
+			this.listeners.delete(listener);
+			if (!this.observed) this.execution?.updateReports();
+			this.captureFile();
+			this.touch();
+		};
+	}
+	replay(listener: SessionListener): void {
+		const dialogs = this.dialogs;
+		listener({ type: "dialogs", value: dialogs?.list() ?? [] });
+		listener({ type: "notices", value: dialogs ? [...dialogs.notices] : [] });
+		if (this.execution) return this.execution.replay(listener);
+		listener(this.offline ? { type: "offlineHistory", value: this.offline.value } : { type: "snapshot", value: null });
+	}
+	private touch(): void { this.used = Date.now(); this.notify(false); }
+	changed(): void {
+		const execution = this.execution;
+		const running = execution?.running ?? false;
+		const completedAt = this.wasRunning && !running ? Math.max(Date.now(), this.summary.completedAt + 1) : this.summary.completedAt;
+		this.wasRunning = running;
+		const title = execution?.runtime.session.sessionName ?? this.summary.title;
+		const state = this.dialogs?.waiting ? "waiting" : this.resources.state === "starting" ? "loading" : running ? "running" : "idle";
+		const titleGeneration = execution?.context.titleGeneration;
+		const file = this.summary.path ?? (existsSync(this.file) ? this.file : null);
+		if (file !== this.summary.path || title !== this.summary.title || state !== this.summary.state || completedAt !== this.summary.completedAt || titleGeneration !== this.summary.titleGeneration) {
+			this.summary = { ...this.summary, path: file, title, state, completedAt, titleGeneration,
+				modified: completedAt !== this.summary.completedAt ? new Date(completedAt).toISOString() : this.summary.modified };
+			this.notify(true);
+		}
+	}
+
+	private readManager() {
+		if (!statSync(this.file).isFile()) throw new Error("会话记录不存在。");
+		const manager = openHistoryManager(this.file);
+		if (managerWorkspace(manager) !== this.cwd || manager.getSessionId() !== this.id) throw new Error("会话文件已被替换，请刷新列表。");
+		return manager;
+	}
+
+	rememberOffline(connectionError: string): void {
+		if (this.resources.state === "unloaded") this.resources = { state: "unloaded", connectionError };
+	}
+
+	private loadOffline(connectionError: string): Loaded {
+		const manager = this.readManager();
+		const payloads = new MessagePayloads();
+		const value = { ...new SessionHistory(payloads).project(manager), sessionId: this.id, leafId: manager.getLeafId(),
+			name: manager.getSessionName() ?? "未命名会话", connectionError };
+		this.resources = { state: "offline", value, payloads, subagents: new SubagentRuns(this.sessionStorageKey, payloads) };
+		this.stamp = this.fileStamp();
+		this.manager = undefined;
+		this.emit({ type: "offlineHistory", value });
+		return this.resources;
+	}
+
+	async ensure(client?: AppClient, takeRemote?: TakeRemoteWorkspace): Promise<Loaded> {
+		this.assertOpen();
+		this.touch();
+		while (this.resources.state === "closing") {
+			await this.resources.task;
+			this.assertOpen();
+		}
+		if (this.resources.state === "starting") return this.resources.task;
+		if (this.resources.state !== "unloaded") return this.resources;
+		if (this.resources.connectionError !== undefined) return this.loadOffline(this.resources.connectionError);
+		const context = new ExecutionContext(this, this.manager ?? this.readManager());
+		const task = SessionExecution.create(context, client, {
+			event: this.startEvent, trust: this.projectTrust, approvalStore: this.approvalStore,
+			cachedScope: this.scopedModels, lifetime: context.lifetime, takeRemote,
+		}).then(execution => {
+			const loaded = { state: "ready", execution } as const;
+			// 退出中的启动正常结算，但不重新挂载正在释放的资源。
+			if (!this.closed) {
+				this.resources = loaded;
+				this.startEvent = { type: "session_start", reason: "resume" };
+				execution.publish();
+			}
+			return loaded;
+		}).catch((error: unknown) => {
+			context.lifetime.close();
+			if (this.resources.state === "starting") {
+				this.resources = { state: "unloaded" };
+				this.changed();
+				if (error instanceof RemoteConnectionError && this.summary.path !== null) return this.loadOffline(error.message);
+			}
+			throw error;
+		});
+		this.resources = { state: "starting", context, task };
+		this.changed();
+		return task;
+	}
+	async control(action: SessionControlAction, client: AppClient): Promise<void> {
+		this.assertOpen();
+		if (action.action === "clearNotices") return this.dialogs?.clearNotices(action.ids);
+		if (this.resources.state === "ready") return this.use(client, execution => execution.dispatch(action));
+		if (this.resources.state === "starting" && action.action === "abort") this.resources.context.lifetime.cancel();
+	}
+	private assertOpen(): void {
+		if (this.closed || this.deleting) throw new Error("会话已关闭或正在删除。");
+	}
+	withWorktree<T>(client: AppClient, operation: (tree: Worktree) => Promise<T>): Promise<T> {
+		if (!this.target) return operation(localWorktree(this.cwd));
+		return this.use(client, execution => operation(execution.tree));
+	}
+	private async hold<T>(client: AppClient, operation: (loaded: Loaded) => T | Promise<T>): Promise<T> {
+		this.holds++;
+		try {
+			const loaded = await this.ensure(client);
+			return await operation(loaded);
+		} finally { this.holds--; this.captureFile(); this.touch(); }
+	}
+	use<T>(client: AppClient, operation: (execution: SessionExecution) => T | Promise<T>): Promise<T> {
+		return this.hold(client, loaded => {
+			const execution = requireExecution(loaded);
+			return execution.context.origin.run(client, operation, execution);
+		});
+	}
+	query(client: AppClient, query: SessionQuery) {
+		return this.hold<ClientQueryResults[SessionQuery["query"]]>(client, loaded => {
+			const { payloads, subagents } = loaded.state === "ready" ? loaded.execution.context : loaded;
+			switch (query.query) {
+				case "subagentTranscript": return subagents.read(query.runId, query.offset);
+				case "image": return payloads.image(query.id);
+				case "toolOutput": return payloads.toolOutput(query.id);
+				default: return requireExecution(loaded).query(query);
+			}
+		});
+	}
+	private fileStamp(): string | undefined {
+		const value = statSync(this.file, { throwIfNoEntry: false });
+		return value && `${value.dev}:${value.ino}:${value.size}:${value.mtimeMs}:${value.ctimeMs}`;
+	}
+	private captureFile(): void {
+		if (this.execution?.canRelease) this.stamp = this.fileStamp() ?? this.stamp;
+	}
+	retryOfflineHistory(): void {
+		if (this.resources.state === "offline" || this.resources.state === "unloaded") this.resources = { state: "unloaded" };
+	}
+	prepareReconnect(): Promise<void> | undefined {
+		this.retryOfflineHistory();
+		if (this.execution?.remote?.disconnected()) {
+			if (this.holds || !this.execution.canRelease) throw new Error("请先停止或等待当前操作结束，再重新连接远程工作区。");
+			return this.finish();
+		}
+	}
+	refreshCached(): Promise<void> | undefined {
+		if (this.canRelease && this.stamp !== this.fileStamp()) return this.release();
+	}
+	release(): Promise<void> {
+		if (!this.canRelease) return Promise.resolve();
+		if (this.resources.state !== "offline") return this.finish();
+		this.resources = { state: "unloaded", connectionError: this.resources.value.connectionError };
+		return Promise.resolve();
+	}
+
+	async rename(name: string, client: AppClient): Promise<void> {
+		this.assertOpen();
+		if (this.resources.state !== "unloaded" && this.resources.state !== "offline")
+			return this.use(client, execution => execution.dispatch({ action: "rename", name }));
+		if (this.manager && this.stamp === undefined && !existsSync(this.file)) this.manager.appendSessionInfo(name);
+		else { this.readManager().appendSessionInfo(name); this.manager = undefined; }
+		if (this.resources.state === "offline") {
+			this.stamp = this.fileStamp();
+			const value = { ...this.resources.value, name };
+			this.resources.value = value;
+			this.emit({ type: "offlineHistory", value });
+		}
+		this.summary = { ...this.summary, title: name };
+		this.notify(true);
+	}
+	reserveDeletion(): void {
+		this.assertOpen();
+		if (this.holds || this.resources.state === "starting" || this.resources.state === "closing" || this.resources.state === "ready" && !this.resources.execution.canRelease)
+			throw new Error("请先停止或等待对应会话的操作结束。");
+		this.deleting = true;
+	}
+	cancelDeletion(): void { this.deleting = false; }
+	prepareDeletion(): Promise<void> { return this.finish(); }
+	deleted(): void { this.closed = true; }
+	close(reason?: unknown): Promise<void> {
+		this.closed = true;
+		return this.finish(reason);
+	}
+
+	/** 准入由回收、删除、退出各自检查。这里只负责执行资源的收尾。 */
+	private finish(reason?: unknown): Promise<void> {
+		const resources = this.resources;
+		if (resources.state === "unloaded" || resources.state === "offline") {
+			this.resources = { state: "unloaded" };
+			return Promise.resolve();
+		}
+		if (resources.state === "closing") return resources.task;
+		const manager = this.manager;
+		if (resources.state === "ready") this.scopedModels = resources.execution.interactive.models.pending;
+		else resources.context.lifetime.close(reason);
+		const task = Promise.resolve().then(async () => {
+			// 被关闭的启动任务仍向发起方报告错误，启动阶段已自行清理资源。
+			const loaded = resources.state === "ready" ? resources : await resources.task.catch(() => undefined);
+			if (loaded?.state === "ready") await loaded.execution.dispose();
+			this.manager = this.stamp !== undefined || existsSync(this.file) ? undefined : manager;
+			this.resources = { state: "unloaded" };
+			this.changed();
+		});
+		this.resources = { state: "closing", task };
+		return task;
+	}
+}

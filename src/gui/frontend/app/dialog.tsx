@@ -2,7 +2,7 @@ import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
 import { useId, useState } from "react";
 import { Clock3, ShieldCheck } from "lucide-react";
 import { ApprovalActions, Choices, type ResponseControls } from "./approval-actions.tsx";
-import type { GuiDialog, GuiShellApproval } from "../../shared/protocol/state.ts";
+import type { SessionDialog, ShellApprovalDetails } from "../../../harness/runtime/presentation/protocol/state.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { clean } from "@/ui/content/format.ts";
@@ -13,9 +13,9 @@ import { Button } from "@/ui/button.tsx";
 import { Input } from "@/ui/input.tsx";
 import { Dialog as DialogRoot, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog.tsx";
 
-type RevealApproval = () => Promise<GuiShellApproval>;
+type RevealApproval = () => Promise<ShellApprovalDetails>;
 
-export function Dialog({ dialog, send, reveal, restoreFocus }: { dialog: GuiDialog; send: Send; reveal: RevealApproval; restoreFocus: () => void }) {
+export function Dialog({ dialog, send, reveal, restoreFocus }: { dialog: SessionDialog; send: Send; reveal: RevealApproval; restoreFocus: () => void }) {
 	const submit = (value: string | null) => send({ action: "dialog", id: dialog.id, value,
 		...("stage" in dialog && "token" in dialog.stage && { token: dialog.stage.token }),
 	});
@@ -43,7 +43,7 @@ function Deadline({ at, deny = false }: { at: number; deny?: boolean }) {
 	</p>;
 }
 
-function DialogBody({ dialog, respond, pending, submit, reveal }: { dialog: GuiDialog; reveal: RevealApproval; submit(value: string | null): Promise<void> } & ResponseControls) {
+function DialogBody({ dialog, respond, pending, submit, reveal }: { dialog: SessionDialog; reveal: RevealApproval; submit(value: string | null): Promise<void> } & ResponseControls) {
 	switch (dialog.kind) {
 		case "shellApproval": case "toolApproval": return <>
 			{dialog.kind === "shellApproval" ? <ShellApproval approval={dialog.approval} reveal={reveal} /> : <ToolApproval {...dialog} />}
@@ -55,7 +55,7 @@ function DialogBody({ dialog, respond, pending, submit, reveal }: { dialog: GuiD
 	}
 }
 
-function DialogInput({ dialog, respond, pending }: { dialog: Extract<GuiDialog, { kind: "input" | "secret" }> } & ResponseControls) {
+function DialogInput({ dialog, respond, pending }: { dialog: Extract<SessionDialog, { kind: "input" | "secret" }> } & ResponseControls) {
 	const formId = useId();
 	const [value, setValue] = useState(dialog.initial);
 	return <><form id={formId} className="dialog-form" onSubmit={(event) => { event.preventDefault(); respond(value); }}>

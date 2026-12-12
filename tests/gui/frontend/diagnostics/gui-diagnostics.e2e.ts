@@ -1,10 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { guiModelFixture, guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { modelFixture, sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 function emptySnapshot() {
-	const model = guiModelFixture();
-	return { ...guiSnapshot(), model, models: [model] };
+	const model = modelFixture();
+	return { ...sessionSnapshot(), model, models: [model] };
 }
 
 test("打开设置时资源加载失败只卸载弹窗，保留草稿且不发送消息", async ({ page }) => {

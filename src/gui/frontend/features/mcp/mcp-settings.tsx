@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { ChevronRight, Copy, Import, Plus, Server } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
-import { validateMcpConfig } from "../../../shared/config/mcp-validation.ts";
+import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import { validateMcpConfig } from "../../../../harness/runtime/presentation/config/mcp-validation.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
-import type { McpConfigDocument } from "../../../shared/config/mcp.ts";
+import type { McpConfigDocument } from "../../../../harness/runtime/presentation/config/mcp.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";

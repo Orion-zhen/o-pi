@@ -1,6 +1,6 @@
-import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
 
-export function modelSetup(snapshot: Pick<GuiSnapshot, "model" | "models">) {
+export function modelSetup(snapshot: Pick<SessionSnapshot, "model" | "models">) {
 	if (snapshot.models.length === 0) return {
 		kind: "auth",
 		title: "连接模型",

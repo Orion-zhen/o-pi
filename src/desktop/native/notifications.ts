@@ -1,12 +1,12 @@
 import { Notification, type BrowserWindow } from "electron";
-import type { GuiAttention } from "../../gui/shared/protocol/connection.ts";
+import type { ClientAttention } from "../../harness/runtime/presentation/protocol/schema.ts";
 import type { Attention } from "../../harness/integrations/attention.ts";
 import { notificationContent } from "../../gui/shared/notification.ts";
 
 const active = new Set<Notification>();
 
 /** 窗口焦点由主进程读取，订阅建立后重新上报。 */
-export function trackDesktopAttention(window: BrowserWindow, report: (value: GuiAttention) => void): () => void {
+export function trackDesktopAttention(window: BrowserWindow, report: (value: ClientAttention) => void): () => void {
 	const update = () => report({
 		focused: window.isFocused() && window.isVisible() && !window.isMinimized(),
 		destination: "desktop",

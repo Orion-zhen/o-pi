@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { createAgentSession, SessionManager as PiSessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { assert, expect, it, onTestFinished } from "vitest";
 import { SessionManager as OpiSessionManager } from "../../src/harness/session/history/manager.ts";
-import { configureModel } from "../gui/helpers/model-fixture.ts";
+import { configureModel } from "../helpers/model-fixture.ts";
 import { writeConfigs } from "../helpers/configs.ts";
 import { startModelServer, type ModelRequest } from "../helpers/model-server.ts";
 import { openTestSession } from "../helpers/session.ts";

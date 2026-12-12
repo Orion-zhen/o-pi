@@ -14,8 +14,10 @@ bun run vitest run tests/harness/tools/files tests/harness/context
 | 目录 | 范围 |
 | --- | --- |
 | `tests/harness/` | 业务模块、会话回放和工具流程 |
+| `tests/harness/runtime/host/` | 共享宿主、配置、会话与工作区流程 |
+| `tests/harness/runtime/presentation/` | 历史投影、消息分组、会话列表、会话树与模型目录 |
 | `tests/gui/frontend/` | 按前端模块组织的单元测试和 Web E2E |
-| `tests/gui/host/` | GUI 宿主、配置、会话与工作区流程 |
+| `tests/gui/host/` | 请求校验、增量同步、Web 服务与文件响应 |
 | `tests/gui/helpers/` | GUI 共享夹具 |
 | `tests/web/` | Web 服务和命令行入口 |
 | `tests/tui/` | 全屏终端、键鼠操作、会话和图片渲染 |
@@ -39,11 +41,11 @@ OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/hos
 
 ## SSH 工作区
 
-在 Linux 或 macOS 上，确保 `ssh`、`sshd` 和 `ssh-keygen` 在 `PATH` 中。测试在本机启动临时 SSH 服务，把构建产物放入测试账户的 `PATH`。部分用例还会在远端运行 Node.js 脚本。以下命令验证工作区连接、工具调用的传输量、取消和 GUI 续聊：
+在 Linux 或 macOS 上，确保 `ssh`、`sshd` 和 `ssh-keygen` 在 `PATH` 中。测试在本机启动临时 SSH 服务，把构建产物放入测试账户的 `PATH`。部分用例还会在远端运行 Node.js 脚本。以下命令验证工作区连接、工具调用的传输量、取消、远程续聊和文件预览：
 
 ```bash
 bun run build:remote-worker
-OPI_TEST_SSHD=1 bun run test tests/harness/workspace/remote tests/gui/host/host.test.ts
+OPI_TEST_SSHD=1 bun run test tests/harness/workspace/remote tests/harness/runtime/host tests/gui/host/web-server.test.ts
 ```
 
 原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/workspace/remote/native-windows.test.ts`。

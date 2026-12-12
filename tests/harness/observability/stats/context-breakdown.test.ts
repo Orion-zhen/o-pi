@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { sessionStats } from "../../../../src/harness/observability/stats/collector.ts";
-import { configureModel } from "../../../gui/helpers/model-fixture.ts";
+import { configureModel } from "../../../helpers/model-fixture.ts";
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";

@@ -1,7 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/workspace.ts";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 import { startWebProcess } from "../../../../web/web-process.ts";
 
 test("进入失效工作区，重命名并连续复制到已有工作区和其他目录，不自动切换", async ({ page, workspace: { home, cwd, agentDir, env } }, info) => {
