@@ -2,79 +2,41 @@ import { createElement } from "react";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { MarkdownText } from "../../../../../src/gui/frontend/ui/content/markdown.tsx";
-import { FileLinksContext, fileLinkPath } from "../../../../../src/gui/frontend/ui/content/file-links.ts";
+import { FileLinksContext, fileLinkResolver } from "../../../../../src/gui/frontend/ui/content/file-links.ts";
 import { renderWithMemory } from "../../../helpers/render.ts";
 
-function render(text: string) {
-	return parseHTML(renderWithMemory(createElement(FileLinksContext, { value: { cwd: "/workspace", openFile() {} } },
+function render(text: string, cwd = "/workspace") {
+	const resolve = fileLinkResolver(cwd, "/home/me");
+	return parseHTML(renderWithMemory(createElement(FileLinksContext, { value: { cwd, resolve, openFile() {} } },
 		createElement(MarkdownText, { text })))).document;
 }
 
-describe("文件链接解析", () => {
-	it.each([
-		["src/main.ts", "src/main.ts"],
-		["./src/../README.md", "README.md"],
-		["Makefile", "Makefile"],
-		["/workspace/src/main.ts", "src/main.ts"],
-		["file:///workspace/src/main.ts", "src/main.ts"],
-		["file://localhost/workspace/src/main.ts", "src/main.ts"],
-		["src/main.ts#L42-L48", "src/main.ts"],
-		["src/main.ts:42:3", "src/main.ts"],
-		["README.md:42", "README.md"],
-		["./Makefile:42", "Makefile"],
-		["file:///workspace/src/main.ts:42#L42", "src/main.ts"],
-		["README.md?raw=1#intro", "README.md"],
-		["%E5%BC%95%E7%94%A8%20%E7%A9%BA%E6%A0%BC.md", "引用 空格.md"],
-		["file:///workspace/%E5%BC%95%E7%94%A8%20%E7%A9%BA%E6%A0%BC.md", "引用 空格.md"],
-		["src/a%23b%3Fc.ts", "src/a#b?c.ts"],
-		["src/value%253A42", "src/value%3A42"],
-		["src/value%3A42", "src/value:42"],
-		["/workspace-copy/README.md", undefined],
-		["../README.md", undefined],
-		["src/../../README.md", undefined],
-		["%2E%2E/secret.txt", undefined],
-		["file:///workspace/../secret.txt", undefined],
-		["file://server/workspace/README.md", undefined],
-		["https://example.com/README.md", undefined],
-		["mailto:test@example.com", undefined],
-		["//example.com/README.md", undefined],
-		["javascript:alert(1)", undefined],
-		["javascript:42", undefined],
-		["data:text/html,test", undefined],
-		["vscode://file/workspace/README.md", undefined],
-		["#L42", undefined],
-		["?raw=1", undefined],
-		["", undefined],
-		[".", undefined],
-		["/workspace", undefined],
-		["bad%ZZ.md", undefined],
-		["src/a%00.ts", undefined],
-	])("%s -> %s", (href, expected) => {
-		expect(fileLinkPath(href, "/workspace")).toBe(expected);
-	});
-
-	it("兼容根目录工作区以及 Windows 工作区的盘符和分隔符", () => {
-		expect(fileLinkPath("/tmp/a.ts", "/")).toBe("tmp/a.ts");
-		for (const href of ["src/main.ts", "C:/work/src/main.ts:42", "c:\\work\\src\\main.ts", "file:///C:/work/src/main.ts#L42"])
-			expect(fileLinkPath(href, "C:\\work")).toBe("src/main.ts");
-		expect(fileLinkPath("D:/work/src/main.ts", "C:\\work")).toBeUndefined();
-		expect(fileLinkPath("../secret.txt", "C:\\work")).toBeUndefined();
-	});
-});
-
 describe("聊天文件链接", () => {
-	it("Markdown 文件链接渲染为可点击链接", () => {
-		const doc = render("查看 [源文件](src/main.ts:42) 和 [本地文件](file:///workspace/README.md#L1)。");
+	it("带行号的源码链接和文件 URI 指向工作区内的文件", () => {
+		const doc = render("查看 [源文件](src/main.ts:42:3) 和 [本地文件](file:///workspace/README.md#L1)。");
 		const links = [...doc.querySelectorAll("a")];
-		expect(links.map((link) => link.textContent)).toEqual(["源文件", "本地文件"]);
-		expect(links.map((link) => link.getAttribute("href"))).toEqual(["./src/main.ts", "./README.md"]);
-		expect(links.map((link) => link.getAttribute("target"))).toEqual([null, null]);
+		expect(links.map(link => link.getAttribute("href"))).toEqual(["./src/main.ts", "./README.md"]);
+	});
+
+	it("本机上级目录和主目录链接指向工作区外的文件", () => {
+		const doc = render("[日志](../server.log) [配置](~/.pi/settings.json)");
+		expect([...doc.querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual(["file:///server.log", "file:///home/me/.pi/settings.json"]);
+	});
+
+	it("Windows 链接区分工作区路径和其他盘符", () => {
+		const resolve = fileLinkResolver("C:\\work", "C:\\Users\\me");
+		expect(resolve("c:\\work\\src\\main.ts:42")).toBe("src/main.ts");
+		expect(resolve("file:///D:/tmp/test.png")).toBe("D:/tmp/test.png");
+	});
+
+	it.each(["ssh://dev/workspace", "wsl://Ubuntu/workspace"])("远程工作区 %s 只允许打开工作区内的文件", cwd => {
+		const doc = render("[源码](/workspace/src/main.ts) [外部](/tmp/diagram.png) [上级](../secret.txt)", cwd);
+		expect([...doc.querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual(["./src/main.ts"]);
 	});
 
 	it("引用式链接和中文空格路径保留标签并正确编码", () => {
 		const doc = render("[说明][doc]\n\n[doc]: /workspace/%E5%BC%95%E7%94%A8%20%E7%A9%BA%E6%A0%BC.md");
 		expect(doc.querySelector("a")?.textContent).toBe("说明");
-		expect(doc.querySelector("a")?.hasAttribute("title")).toBe(false);
 		expect(doc.querySelector("a")?.getAttribute("href")).toBe("./%E5%BC%95%E7%94%A8%20%E7%A9%BA%E6%A0%BC.md");
 	});
 
@@ -88,10 +50,9 @@ describe("聊天文件链接", () => {
 		}
 	});
 
-	it("越界路径、不安全协议和无工作区上下文的文件链接保持普通文本", () => {
-		const doc = render("[外部文件](/secret.txt) [脚本](javascript:alert%281%29) [数字脚本](javascript:42) [数据](data:text/html,test)");
+	it("不安全协议和无工作区上下文的文件链接保持普通文本", () => {
+		const doc = render("[脚本](javascript:alert%281%29) [数字脚本](javascript:42) [数据](data:text/html,test) [共享文件](file://server/share/file.txt)");
 		expect(doc.querySelectorAll("a")).toHaveLength(0);
-		expect(doc.querySelector("p")?.textContent).toContain("外部文件");
 		const standalone = parseHTML(renderWithMemory(createElement(MarkdownText, { text: "[文件](file:///workspace/README.md)" }))).document;
 		expect(standalone.querySelectorAll("a")).toHaveLength(0);
 	});

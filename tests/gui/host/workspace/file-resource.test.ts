@@ -15,7 +15,7 @@ const localResponse = (resource: FileResource, request: Request) => fileResource
 });
 const request = (range?: string, method = "GET") => new Request("http://localhost/api/file", { method, ...(range ? { headers: { Range: range } } : {}) });
 async function resource(name: string): Promise<FileResource> {
-	const { content } = await previewWorkspaceFile(localWorktree(cwd), name, signal, Promise.resolve(null));
+	const { content } = await previewWorkspaceFile(localWorktree(cwd), name, signal, async () => null);
 	if (content.kind !== "image" && content.kind !== "pdf") throw new Error("预期媒体文件");
 	return { cwd, path: name, mime: content.mime, size: content.size, version: content.version };
 }
@@ -98,7 +98,7 @@ describe("文件预览资源", () => {
 		await writeFile(path.join(temp.path, "outside.png"), png);
 		await rm(path.join(cwd, "image.png"));
 		await symlink(path.join(temp.path, "outside.png"), path.join(cwd, "image.png"));
-		await expect(localResponse(value, request())).rejects.toThrow("超出");
+		expect((await localResponse(value, request())).status).toBe(409);
 	});
 
 	it("读取中修改和主动取消会终止流", async () => {

@@ -2,8 +2,8 @@ import type { RunRecord } from "../types.ts";
 
 export interface LiveTelemetryReport {
 	report: TelemetryReport;
-	run_id?: string;
-	session_id?: string;
+	run_id: string;
+	session_id: string;
 	enabled: boolean;
 	pending_calls: number;
 }

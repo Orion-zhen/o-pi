@@ -9,7 +9,7 @@ import { MessageActionsProvider } from "@/features/chat/messages/message-footer.
 import { Feedback } from "@/ui/feedback.tsx";
 import { Button } from "@/ui/button.tsx";
 import { DisclosureMemoryContext } from "@/ui/disclosure-memory.ts";
-import { FileLinksContext } from "@/ui/content/file-links.ts";
+import { FileLinksContext, fileLinkResolver } from "@/ui/content/file-links.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import type { useConversation } from "./use-conversation.ts";
 import { GuiQueryContext } from "@/connection/query-context.ts";
@@ -47,11 +47,16 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 	const { cwd, openFile, setError } = navigation;
 	const preferences = config.document;
 	const openFileLinksExternally = preferences?.state === "ready" && preferences.value.open_file_links_externally;
-	const fileLinks = useMemo(() => ({ cwd, openFile: (path: string) => {
-		if (openFileLinksExternally && window.opi && !isRemoteLocation(cwd)) {
-			void window.opi.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
-		} else openFile(path);
-	} }), [cwd, openFile, setError, openFileLinksExternally]);
+	const homeDirectory = snapshot?.homeDirectory;
+	const fileLinks = useMemo(() => {
+		if (homeDirectory === undefined) return null;
+		const resolve = fileLinkResolver(cwd, homeDirectory);
+		const desktop = openFileLinksExternally && !isRemoteLocation(cwd) && window.opi;
+		if (!desktop) return { cwd, resolve, openFile };
+		return { cwd, resolve, openFile(path: string) {
+			void desktop.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
+		} };
+	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally]);
 	const source = useMemo(() => ({ ...(snapshot && !located.preview ? snapshot : {
 		models: snapshot?.models ?? [], streamingMessage: null, liveTools: [], streaming: false, retrying: false, compacting: false,
 	}), messages: located.messages,
@@ -70,7 +75,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 			{(count > 0 || located.preview) && <Fade className="flex min-w-0 flex-col" key={located.preview ? `${history.sessionId}:${target}` : history.sessionId}
 				onAnimationComplete={() => { if (target) transcript.toEntry(target); }}>
 				{located.preview && <div className="toolbar" role="status">正在只读预览历史分支或已压缩消息<Button variant="outline" onClick={() => { clearLocation(); requestAnimationFrame(transcript.followLatest); }}>返回当前会话</Button></div>}
-				<FileLinksContext value={snapshot ? fileLinks : null}><DisclosureMemoryContext value={view.disclosures}>
+				<FileLinksContext value={fileLinks}><DisclosureMemoryContext value={view.disclosures}>
 					<MessageActionsProvider entries={located.entriesById} visible={snapshot !== null && !panels.sessionPanelOpen} send={send}>
 						<Transcript source={source} entryIds={located.entryIds} prunedToolCallIds={located.prunedToolCallIds} groups={inlineGroups} tail={noticeTail} clear={clearNoticeGroup} />
 					</MessageActionsProvider>

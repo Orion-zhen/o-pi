@@ -6,18 +6,22 @@ import { test, expect } from "../../../helpers/fixture.ts";
 import { startModelServer } from "../../../../helpers/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
-test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
+test.beforeEach(async ({ workspace: { cwd, agentDir, home } }) => {
 	await mkdir(path.join(cwd, "src"));
 	await writeFile(path.join(cwd, "src/main.ts"), "export const answer = 42;\n");
 	await writeFile(path.join(cwd, "README.md"), "# 文件链接预览\n");
 	await writeFile(path.join(cwd, "引用 空格.md"), "中文和空格文件名\n");
 	await writeFile(path.join(cwd, "diagram.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><circle cx="450" cy="450" r="400"/></svg>');
+	await writeFile(path.join(home, "outside.txt"), "工作区外的文件\n");
+	const image = path.join(home, "示意图.svg");
+	await writeFile(image, '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"></svg>');
 	const text = [
 		"[相对路径](src/main.ts#L42)",
 		`[绝对路径](${path.join(cwd, "README.md")}:1)`,
 		`[文件 URI](${pathToFileURL(path.join(cwd, "引用 空格.md")).href})`,
 		"[不存在](missing.ts)",
-		"[越界](../secret.txt)",
+		"[上级文件](../outside.txt)",
+		`![外部图片](${pathToFileURL(image).href})`,
 		"[网站](https://example.invalid/document)",
 		"`src/main.ts`",
 		"![示意图](./diagram.svg) ![远程](https://example.invalid/image.png)",
@@ -28,14 +32,15 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 });
 test.afterEach(async () => { await model?.close(); });
 
-test("聊天 Markdown 图片展示工作区文件，悬停看路径、点击看大图", async ({ gui: { page } }) => {
+test("聊天 Markdown 展示工作区内外的本机图片，悬停看路径、点击看大图", async ({ gui: { page } }) => {
 	await page.getByRole("textbox", { name: "消息", exact: true }).fill("展示示意图");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	const image = page.getByRole("img", { name: "示意图", exact: true });
 	await expect(image).toHaveJSProperty("naturalWidth", 900);
+	await expect(page.getByRole("img", { name: "外部图片", exact: true })).toHaveJSProperty("naturalWidth", 120);
 	await expect(page.getByRole("img", { name: "远程" })).toHaveCount(0);
 	await image.hover();
-	await expect(page.getByRole("tooltip")).toHaveText("./diagram.svg");
+	await expect(page.getByRole("tooltip", { name: "./diagram.svg", exact: true })).toBeVisible();
 	await image.click();
 	await expect(page.getByRole("dialog", { name: "图片预览" })).toBeVisible();
 });
@@ -45,13 +50,13 @@ test("聊天文件链接打开右侧文件预览，刷新后仍可用且网页�
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	const reply = page.locator('.assistant-reply[data-state="completed"]');
 	await expect(reply).toContainText("文件 URI");
-	await expect(reply.getByRole("link", { name: "越界", exact: true })).toHaveCount(0);
 	const url = page.url();
 	const sidebar = page.getByRole("complementary", { name: "会话信息", exact: true });
 	for (const [label, name, content] of [
 		["相对路径", "main.ts", "export const answer = 42;"],
 		["绝对路径", "README.md", "# 文件链接预览"],
 		["文件 URI", "引用 空格.md", "中文和空格文件名"],
+		["上级文件", "outside.txt", "工作区外的文件"],
 	] as const) {
 		await reply.getByRole("link", { name: label, exact: true }).click();
 		await expect(sidebar).toHaveAttribute("data-open", "true");

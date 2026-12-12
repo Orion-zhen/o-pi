@@ -5,29 +5,31 @@ import { createTestSession } from "../../../helpers/session-manager.ts";
 import { summarizeSessionUsage, summarizeUsage } from "../../../../src/harness/observability/stats/usage.ts";
 
 describe("stats collector", () => {
-	it("空会话不产生费用或命中率，最后一轮零用量清除当前命中率", () => {
-		expect(summarizeSessionUsage([])).toEqual({
-			usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalObservedTokens: 0 },
-			cache: {}, byModel: [],
-		});
-		const { usage, cache } = summarizeUsage([
+	it("空会话没有对话轮次、费用或命中率", () => {
+		const { usage, turns, cache } = summarizeSessionUsage([]);
+		expect(turns).toBeNull();
+		expect(usage.costUsd).toBeUndefined();
+		expect(cache).toEqual({});
+	});
+
+	it("中断的请求缺少用量时只累计已知费用，不计算轮均费用", () => {
+		const { usage, cache, turns } = summarizeUsage([
 			assistant("cached", { input: 100, output: 10, cacheRead: 100, cacheWrite: 0, total: 210, cost: 1 }),
-			assistant("empty", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 }),
+			{ ...assistant("", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 }), stopReason: "aborted" },
 		]);
 		expect(usage.costUsd).toBe(1);
-		expect(usage).not.toHaveProperty("lastCostUsd");
-		expect(summarizeUsage([assistant("free", { input: 1, output: 1, cacheRead: 0, cacheWrite: 0,
-			total: 2, cost: 0, fromProvider: true })]).usage).toMatchObject({ costUsd: 0, lastCostUsd: 0, costFromProvider: true, lastCostFromProvider: true });
+		expect(turns?.last.costUsd).toBeUndefined();
+		expect(turns?.average.costUsd).toBeUndefined();
 		expect(cache).toEqual({ totalHitRate: 50 });
 	});
 
-	it("从 assistant usage 汇总 token、成本和 cache", () => {
+	it("汇总对话用量和命中率，服务商明确报告免费的轮次计入平均费用", () => {
 		const messages: AssistantMessage[] = [
-			assistant("a1", { input: 1000, output: 200, cacheRead: 3000, cacheWrite: 500, total: 4700, cost: 0.01, fromProvider: true }),
+			assistant("a1", { input: 1000, output: 200, cacheRead: 3000, cacheWrite: 500, total: 4700, cost: 0, fromProvider: true }),
 			assistant("a2", { input: 2000, output: 300, cacheRead: 6000, cacheWrite: 1000, total: 9300, cost: 0.02, fromProvider: true }),
 		];
 
-		const { usage, cache } = summarizeUsage(messages);
+		const { usage, cache, turns } = summarizeUsage(messages);
 
 		expect(usage).toMatchObject({
 			inputTokens: 3000,
@@ -35,10 +37,11 @@ describe("stats collector", () => {
 			cacheReadTokens: 9000,
 			cacheWriteTokens: 1500,
 			totalObservedTokens: 14000,
-			lastTurnTokens: 9300,
-			averageTokensPerAssistantTurn: 7000,
-			costUsd: 0.03, costFromProvider: true,
-			lastCostUsd: 0.02, lastCostFromProvider: true,
+			costUsd: 0.02, costFromProvider: true,
+		});
+		expect(turns).toEqual({
+			last: { tokens: 9300, costUsd: 0.02, costFromProvider: true },
+			average: { tokens: 7000, costUsd: 0.01, costFromProvider: true },
 		});
 		expect(cache.latestHitRate).toBeCloseTo(66.666, 2);
 		expect(cache.totalHitRate).toBeCloseTo(66.666, 2);
@@ -78,13 +81,13 @@ describe("stats collector", () => {
 		const restored = SessionManager.open(manager.getSessionFile());
 		const result = summarizeSessionUsage(restored.getEntries());
 		expect(result.cache).toEqual(baseline.cache);
+		expect(result.turns).toEqual(baseline.turns);
 		expect(result.byModel).toMatchObject([
 			{ model: "gpt-test", totalObservedTokens: 711, costUsd: 2, costFromProvider: false },
 			{ kind: "summary", totalObservedTokens: 210, costUsd: 1 },
 		]);
 		expect(result.usage).toMatchObject({
-			costUsd: 3, costFromProvider: false, totalObservedTokens: 921, lastTurnTokens: 210,
-			lastCostUsd: 1, lastCostFromProvider: true, averageTokensPerAssistantTurn: 210,
+			costUsd: 3, costFromProvider: false, totalObservedTokens: 921,
 			cacheWarming: { requests: 1, tokens: 501, costUsd: 1 },
 		});
 	});

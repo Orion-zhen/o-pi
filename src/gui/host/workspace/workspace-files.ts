@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileTypeFromBuffer } from "file-type";
 import { isHeicMimeType } from "../../../harness/platform/media/heic/types.ts";
+import type { PreviewSource } from "../../../harness/workspace/filesystem/contracts/native.ts";
 import { isNativeError } from "../../../harness/workspace/filesystem/kernel/native-error.ts";
 import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../shared/workspace.ts";
 import type { Worktree } from "./worktree.ts";
@@ -17,8 +18,7 @@ export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<W
 	})).sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name));
 }
 
-async function previewContent(cwd: Worktree, name: string, signal: AbortSignal): Promise<WorkspacePreview["content"]> {
-	const handle = await cwd.openPreview(name, signal);
+async function previewContent(handle: PreviewSource | null, signal: AbortSignal): Promise<WorkspacePreview["content"]> {
 	if (!handle) return { kind: "unavailable", reason: "仅支持预览普通文件。" };
 	try {
 		const prefix = Buffer.from(await handle.read(0, Math.min(8192, handle.size), signal));
@@ -43,20 +43,28 @@ async function previewContent(cwd: Worktree, name: string, signal: AbortSignal):
 	} finally { await handle.close(); }
 }
 
-export async function previewWorkspaceFile(cwd: Worktree, name: string, signal: AbortSignal, gitStatus: Promise<WorkspaceGit | null>): Promise<WorkspacePreview> {
+export async function previewWorkspaceFile(cwd: Worktree, name: string, signal: AbortSignal, gitStatus: () => Promise<WorkspaceGit | null>): Promise<WorkspacePreview> {
+	const absolute = cwd.paths.isAbsolute(name);
+	const file = await cwd.openPreview(name, signal).catch((error: unknown) => {
+		if (absolute || !isNativeError(error, "not-found")) throw error;
+		return { missing: error, external: false };
+	});
 	let diffError: string | undefined;
 	const gitFailed = (error: unknown) => {
 		signal.throwIfAborted();
 		diffError = error instanceof Error ? error.message : String(error);
 		return null;
 	};
-	const gitChange = gitStatus.catch(gitFailed).then(git => git?.changes.find(item => item.path === name));
-	const body = previewContent(cwd, name, signal).catch(async error => {
-		if (!isNativeError(error, "not-found") || (await gitChange)?.status !== "D") throw error;
+	const [content, git] = await Promise.all([
+		"missing" in file ? { kind: "deleted" } as const : previewContent(file.source, signal),
+		absolute || file.external ? null : gitStatus().catch(gitFailed),
+	]);
+	const change = git?.changes.find(item => item.path === name);
+	if ("missing" in file) {
+		if (change?.status !== "D") throw file.missing;
 		await cwd.checkDeletedPath(name, signal);
-		return { kind: "deleted" } as const;
-	});
-	const [content, change] = await Promise.all([body, gitChange]);
+	}
+
 	const diffs: WorkspacePreview["diffs"] = [];
 	if (change?.status === "?" && content.kind === "text") {
 		const lines = content.text.split("\n");

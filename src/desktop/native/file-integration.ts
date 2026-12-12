@@ -2,7 +2,7 @@ import { app, clipboard, dialog, Menu, shell, type BrowserWindow } from "electro
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { relativePathWithin } from "../../harness/workspace/filesystem/kernel/access-policy.ts";
-import { localWorkspacePath } from "../../gui/host/workspace/worktree.ts";
+import { localFilePath } from "../../gui/host/workspace/worktree.ts";
 import type { DesktopDrop } from "../../gui/shared/protocol/desktop.ts";
 
 export async function chooseDirectory(window: BrowserWindow): Promise<string | null> {
@@ -12,7 +12,7 @@ export async function chooseDirectory(window: BrowserWindow): Promise<string | n
 
 export async function desktopFile(cwd: unknown, name: unknown): Promise<string> {
 	if (typeof cwd !== "string" || !path.isAbsolute(cwd) || typeof name !== "string") throw new Error("无效文件路径");
-	return localWorkspacePath(cwd, name);
+	return localFilePath(cwd, name);
 }
 
 export async function openDesktopFile(file: string): Promise<void> {

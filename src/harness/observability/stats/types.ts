@@ -5,6 +5,7 @@ import type { CacheWarmingMode } from "../../models/requests/cache-warming-mode.
 export interface StatsSnapshot {
 	session: SessionStats;
 	usage: UsageStats;
+	turns: TurnStats | null;
 	byModel: UsageGroup[];
 	cache: CacheStats;
 	warming: CacheWarmingStatus & { mode: CacheWarmingMode };
@@ -49,11 +50,18 @@ export type UsageSource = (
 );
 
 export interface UsageStats extends UsageTotals {
-	lastTurnTokens?: number;
-	averageTokensPerAssistantTurn?: number;
-	lastCostUsd?: number;
-	lastCostFromProvider?: boolean;
-	cacheWarming?: { requests: number; tokens: number; costUsd: number; costFromProvider?: boolean };
+	cacheWarming?: { requests: number; tokens: number; costUsd?: number; costFromProvider?: boolean };
+}
+
+interface TurnUsage {
+	tokens: number;
+	costUsd?: number;
+	costFromProvider: boolean;
+}
+
+export interface TurnStats {
+	last: TurnUsage;
+	average: TurnUsage;
 }
 
 /** 对话请求的缓存命中率，单位为百分比。不包含后台保温。 */
@@ -102,7 +110,6 @@ export interface ToolStats {
 		name: string;
 		calls: number;
 		failures?: number;
-		durationMs?: number;
 		outputChars?: number;
 	}>;
 }

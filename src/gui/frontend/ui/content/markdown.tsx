@@ -9,7 +9,7 @@ import { ImagePreviewButton } from "../media/image-preview.tsx";
 import { Hint } from "../tooltip.tsx";
 import { CodeBlock } from "./code-block.tsx";
 import { MermaidBlock } from "./mermaid-block.tsx";
-import { FileLinksContext, fileLinkPath } from "./file-links.ts";
+import { FileLinksContext, fileLinkHref } from "./file-links.ts";
 import { remarkMath } from "./remark-math.ts";
 import { clean } from "./format.ts";
 import { ExternalLink } from "./external-link.tsx";
@@ -42,8 +42,8 @@ function MarkdownSpan({ node, children, ...props }: ComponentProps<"span"> & Ext
 
 function MarkdownLink({ href, children }: ComponentProps<"a">) {
 	const files = useContext(FileLinksContext);
-	const path = files && href ? fileLinkPath(href, files.cwd) : undefined;
-	if (files && path !== undefined) return <Hint content={path}><a href={`./${path.split("/").map(encodeURIComponent).join("/")}`} onClick={(event) => {
+	const path = href && files?.resolve(href);
+	if (files && path) return <Hint content={path}><a href={fileLinkHref(path)} onClick={(event) => {
 		event.preventDefault();
 		files.openFile(path);
 	}}>{children}</a></Hint>;
@@ -52,7 +52,7 @@ function MarkdownLink({ href, children }: ComponentProps<"a">) {
 
 function MarkdownImage({ src, alt }: ComponentProps<"img">) {
 	const files = useContext(FileLinksContext);
-	const path = files && typeof src === "string" && fileLinkPath(src, files.cwd);
+	const path = files && typeof src === "string" && files.resolve(src);
 	return path ? <WorkspaceImage cwd={files.cwd} path={path} label={alt || path} hint={src} /> : <span>[图片链接: {alt}]</span>;
 }
 

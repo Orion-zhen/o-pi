@@ -21,8 +21,8 @@ export interface TelemetryTurnContext {
 type TelemetryExecutionEndEvent = Omit<ToolExecutionEndEvent, "result"> & { result: AgentToolResult<unknown> };
 
 export interface TelemetryServiceSnapshot {
-	run_id?: string;
-	session_id?: string;
+	run_id: string;
+	session_id: string;
 	enabled: boolean;
 	pending_calls: number;
 	records: TelemetryRecord[];
@@ -40,7 +40,7 @@ export class TelemetryService {
 
 	snapshot(): TelemetryServiceSnapshot {
 		const run = this.#run;
-		if (!run) return { enabled: false, pending_calls: 0, records: [] };
+		if (!run) throw new Error("Telemetry session has not started");
 		return {
 			run_id: run.header.run_id, session_id: run.header.session_id, enabled: run.enabled,
 			pending_calls: run.pending.size, records: run.enabled ? structuredClone([run.header, ...run.calls]) : [],

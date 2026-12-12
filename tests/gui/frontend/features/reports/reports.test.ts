@@ -1,8 +1,10 @@
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StatsReport } from "../../../../../src/gui/frontend/features/reports/stats-report.tsx";
+import { ModelUsage } from "../../../../../src/gui/frontend/features/reports/stats-usage.tsx";
 import { UsageReport } from "../../../../../src/gui/frontend/features/reports/usage-report.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { TelemetryReport } from "../../../../../src/gui/frontend/features/reports/telemetry-report.tsx";
@@ -16,14 +18,54 @@ const usageActions = {
 };
 const documentOf = (element: Parameters<typeof renderToStaticMarkup>[0]) => parseHTML(renderToStaticMarkup(createElement(TooltipProvider, null, element))).document;
 
+describe("报告指标切换", () => {
+	const render = useReactFixture();
+	beforeEach(() => {
+		vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
+		vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
+	});
+
+	it("模型默认按 Token 排序，切换费用后未定价模型排在最后且不显示为免费", async () => {
+		await render(createElement(ModelUsage, { models: [...statsReport.byModel, {
+			kind: "model", provider: "local", model: "qwen", inputTokens: 59000, outputTokens: 1000,
+			cacheReadTokens: 0, cacheWriteTokens: 0, totalObservedTokens: 60000,
+		}] }));
+		const rows = () => Array.from(document.querySelectorAll("button[aria-expanded]"), row => row.textContent);
+		expect(rows()[0]).toContain("local/qwen");
+		const cost = document.querySelector<HTMLButtonElement>('[role="radio"][value="cost"]');
+		if (!cost) throw new Error("找不到费用指标");
+		await act(async () => cost.click());
+		const [priced, unknown] = rows();
+		expect(priced).toContain("anthropic/Claude Sonnet");
+		expect(priced).toContain("$0.245");
+		expect(unknown).toContain("暂无数据");
+	});
+
+	it("查看工具成功率，按错误次数重新排序后保持详情展开", async () => {
+		await render(createElement(TelemetryReport, { value: telemetryReport }));
+		expect(document.querySelector(".report-metrics")?.textContent).toContain("66.7%");
+		const tools = document.querySelector('[aria-label="工具表现"]');
+		const edit = tools?.querySelector<HTMLButtonElement>('button:has([aria-label="edit"])');
+		const errors = tools?.querySelector<HTMLButtonElement>('[role="radio"][value="errors"]');
+		if (!tools || !edit || !errors) throw new Error("找不到 edit 或错误次数");
+		expect(tools.querySelector("button[aria-expanded]")?.textContent).toContain("read");
+		await act(async () => edit.click());
+		await act(async () => errors.click());
+		const first = tools.querySelector("button[aria-expanded]");
+		expect(first?.textContent).toContain("edit");
+		expect(first?.getAttribute("aria-expanded")).toBe("true");
+	});
+});
+
 describe("报告数据呈现", () => {
 	it("会话统计区分上下文占比、缓存命中率和工具输出占比", () => {
 		const doc = documentOf(createElement(StatsReport, { value: statsReport }));
-		expect(doc.querySelector('[aria-label="上下文占用"]')?.getAttribute("value")).toBe("25");
-		const models = doc.querySelector('[aria-label="按响应模型统计"]');
-		expect(models?.textContent).toContain("anthropic/Claude Sonnet");
-		expect(models?.textContent).toContain("估算费用 $0.245");
-		expect(models?.textContent).toContain("缓存读取 32,000");
+		expect(doc.querySelector(".report-intro h2")?.textContent).toBe("anthropic/Claude Sonnet:high");
+		expect(doc.querySelector('[aria-label="上下文占用"]')?.textContent).toBe("25%");
+		expect(doc.querySelector('[aria-label="上下文窗口"]')?.textContent).toContain("总容量 200,000 Token");
+		const totals = doc.querySelector('[aria-label="用量与费用"]')?.textContent;
+		expect(totals).toContain("累计 Token50,000");
+		expect(totals).toContain("估算费用$0.245");
 		expect(doc.querySelector('[aria-label="对话累计缓存命中率"]')?.getAttribute("value")).toBe("80");
 		expect(doc.querySelector('[aria-label="工具输出"]')?.getAttribute("value")).toBe("50");
 	});
@@ -116,17 +158,13 @@ describe("报告数据呈现", () => {
 		expect(doc.querySelector("meter")).toBeNull();
 	});
 
-	it("遥测按调用样本计算成功率，而非平均各工具成功率", () => {
-		const doc = documentOf(createElement(TelemetryReport, { value: telemetryReport }));
-		expect(doc.querySelector(".report-metrics")?.textContent).toContain("66.7%");
-		expect(doc.querySelector('[aria-label="read"]')?.getAttribute("value")).toBe("100");
-		expect(doc.querySelector('[aria-label="edit"]')?.getAttribute("value")).toBe("50");
-	});
-
 	it("停用且没有调用时不显示虚构的成功率", () => {
-		const value = createLiveTelemetryReport({ enabled: false, pending_calls: 0, records: [] });
+		const value = createLiveTelemetryReport({ run_id: "run-test", session_id: "session-test", enabled: false, pending_calls: 0, records: [] });
 		const doc = documentOf(createElement(TelemetryReport, { value }));
 		expect(doc.querySelector(".report-metrics")?.textContent).not.toContain("%");
+		const details = doc.querySelector('[aria-label="采集详情"]')?.textContent;
+		expect(details).toContain("session-test");
+		expect(details).toContain("run-test");
 		expect(doc.querySelector("meter")).toBeNull();
 	});
 });

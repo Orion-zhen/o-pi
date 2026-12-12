@@ -391,7 +391,7 @@ export class GuiClient {
 					case "workspaceFiles": return listWorkspaceFiles(tree, query.path);
 					case "workspaceGit": return this.host.workspaceGit(query.cwd, tree);
 					case "previewFile": {
-						const preview = await previewWorkspaceFile(tree, query.path, this.host.workbenchSignal, this.host.workspaceGit(query.cwd, tree));
+						const preview = await previewWorkspaceFile(tree, query.path, this.host.workbenchSignal, () => this.host.workspaceGit(query.cwd, tree));
 						const { content } = preview;
 						if (content.kind !== "image" && content.kind !== "pdf") return { ...preview, content };
 						const url = this.resources.url({ cwd: query.cwd, path: query.path, version: content.version, mime: content.mime, size: content.size });

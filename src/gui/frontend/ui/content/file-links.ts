@@ -1,48 +1,62 @@
-import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import { createContext } from "react";
+import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 
-export const FileLinksContext = createContext<{ cwd: string; openFile: (path: string) => void } | null>(null);
+export const FileLinksContext = createContext<{
+	cwd: string;
+	resolve(href: string): string | undefined;
+	openFile(path: string): void;
+} | null>(null);
 
-function segments(value: string): string[] | undefined {
-	const parts: string[] = [];
-	for (const part of value.split("/")) {
-		if (!part || part === ".") continue;
-		if (part === "..") {
-			if (!parts.length) return;
-			parts.pop();
-		} else parts.push(part);
-	}
-	return parts;
+const drive = /^[a-z]:\//i;
+
+export function fileLinkHref(path: string) {
+	const encoded = path.split("/").map(encodeURIComponent).join("/");
+	if (path.startsWith("/")) return `file://${encoded}`;
+	if (drive.test(path)) return `file:///${encoded.replace("%3A", ":")}`;
+	return `./${encoded}`;
 }
 
-export function fileLinkPath(href: string, cwd: string): string | undefined {
-	cwd = remoteLocation(cwd)?.path ?? cwd;
+function linkTarget(href: string, windows: boolean) {
 	let target = href.trim();
-	if (!target || /^[#?]/.test(target) || /^(?:\/\/|\\\\)/.test(target)) return;
-	const windows = /^[a-z]:[/\\]/i.test(cwd);
-	if (/^file:/i.test(target)) {
-		try {
+	if (/^(?:\/\/|\\\\)/.test(target)) return;
+	try {
+		if (/^file:/i.test(target)) {
 			const url = new URL(target);
 			if (url.hostname) return;
 			target = url.pathname;
 			if (windows) target = target.replace(/^\/([a-z]:\/)/i, "$1");
-		} catch { return; }
-	} else {
-		target = target.replace(/[?#].*$/s, "");
-		const drive = /^[a-z]:[/\\]/i.test(target);
-		const fileLine = /^[^/\\:]+\.[^/\\:]+:\d+(?::\d+)?$/.test(target);
-		if (drive ? !windows : /^[a-z][a-z\d+.-]*:/i.test(target) && !fileLine) return;
-	}
-	target = target.replace(/:\d+(?::\d+)?$/, "");
-	try { target = decodeURIComponent(target); }
-	catch { return; }
-	if (!target || /[\x00-\x1f\x7f]/.test(target)) return;
-	if (windows) target = target.replace(/\\/g, "/");
-	const base = windows ? cwd.replace(/\\/g, "/") : cwd;
-	const absolute = target.startsWith("/") || (windows && /^[a-z]:\//i.test(target));
-	const root = segments(base);
-	const file = segments(absolute ? target : `${base}/${target}`);
-	if (!root || !file || file.length <= root.length) return;
-	if (!root.every((part, index) => windows ? part.toLowerCase() === file[index]?.toLowerCase() : part === file[index])) return;
-	return file.slice(root.length).join("/");
+		} else {
+			target = target.replace(/[?#].*$/s, "");
+			const fileLine = /^[^/\\:]+\.[^/\\:]+:\d+(?::\d+)?$/.test(target);
+			if (/^[a-z][a-z\d+.-]*:/i.test(target) && !fileLine && !(windows && /^[a-z]:[/\\]/i.test(target))) return;
+		}
+		target = decodeURIComponent(target.replace(/:\d+(?::\d+)?$/, ""));
+	} catch { return; }
+	if (windows) target = target.replaceAll("\\", "/");
+	if (!target || target.startsWith("//") || /[\x00-\x1f\x7f]/.test(target)) return;
+	return target.replace(/\/{2,}/g, "/");
+}
+
+export function fileLinkResolver(cwd: string, homeDirectory: string) {
+	const remote = remoteLocation(cwd);
+	const root = remote?.path ?? cwd;
+	const windows = /^[a-z]:[/\\]/i.test(root);
+	const slash = (path: string) => windows ? path.replaceAll("\\", "/") : path;
+	const base = slash(root).replace(/\/+$/, "") + "/";
+	const baseUrl = fileLinkHref(base);
+	const prefix = windows ? base.toLowerCase() : base;
+	return (href: string) => {
+		let target = linkTarget(href, windows);
+		if (!target) return;
+		if (!remote && target.startsWith("~/")) target = slash(homeDirectory).replace(/\/$/, "") + target.slice(1);
+		if (windows && target.startsWith("/")) target = base.slice(0, 2) + target;
+
+		// 文件 URL 折叠点段时保留盘符根。宿主判断实际文件归属。
+		const url = new URL(fileLinkHref(target), baseUrl);
+		const absolute = decodeURIComponent(url.pathname.slice(windows ? 1 : 0));
+		const key = windows ? absolute.toLowerCase() : absolute;
+		if (key === prefix.slice(0, -1) || absolute.endsWith("/")) return;
+		if (key.startsWith(prefix)) return absolute.slice(base.length);
+		if (!remote) return absolute;
+	};
 }

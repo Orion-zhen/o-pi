@@ -1,12 +1,23 @@
 import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "../../session/history/types.ts";
-import type { CacheStats, UsageGroup, UsageSource, UsageStats, UsageTotals } from "./types.ts";
+import type { CacheStats, TurnStats, UsageGroup, UsageSource, UsageStats, UsageTotals } from "./types.ts";
 
 function emptyTotals(): UsageTotals {
 	return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalObservedTokens: 0 };
 }
 
-function addUsage(totals: UsageTotals, usage: Usage): void {
+function hasCost({ cost }: Usage) {
+	return cost.total > 0 || cost.totalFromProvider === true;
+}
+
+function addCost(totals: Pick<UsageTotals, "costFromProvider" | "costUsd">, usage: Usage) {
+	totals.costFromProvider = totals.costFromProvider !== false && usage.cost.totalFromProvider === true;
+	if (!hasCost(usage)) return;
+	totals.costUsd = (totals.costUsd ?? 0) + usage.cost.total;
+	return totals.costUsd;
+}
+
+function addUsage(totals: UsageTotals, usage: Usage) {
 	totals.inputTokens += usage.input;
 	totals.outputTokens += usage.output;
 	totals.cacheReadTokens += usage.cacheRead;
@@ -15,29 +26,34 @@ function addUsage(totals: UsageTotals, usage: Usage): void {
 	if (usage.imageOutput !== undefined) totals.imageOutputTokens = (totals.imageOutputTokens ?? 0) + usage.imageOutput;
 	if (usage.cacheWrite1h !== undefined) totals.cacheWrite1hTokens = (totals.cacheWrite1hTokens ?? 0) + usage.cacheWrite1h;
 	totals.totalObservedTokens += usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
-	totals.costFromProvider = (totals.costFromProvider ?? true) && usage.cost.totalFromProvider === true;
-	if (usage.cost.total > 0 || usage.cost.totalFromProvider === true)
-		totals.costUsd = (totals.costUsd ?? 0) + usage.cost.total;
+	return addCost(totals, usage);
 }
 
 /** 对话轮次和命中率只统计 assistant，不包含后台请求。 */
-export function summarizeUsage(messages: readonly AssistantMessage[]): { usage: UsageStats; cache: CacheStats } {
-	const totals: UsageStats = emptyTotals();
+export function summarizeUsage(messages: readonly AssistantMessage[]): { usage: UsageStats; cache: CacheStats; turns: TurnStats | null } {
+	const usage = emptyTotals();
 	const cache: CacheStats = {};
-	for (const message of messages) addUsage(totals, message.usage);
 	const last = messages.at(-1)?.usage;
-	if (last) {
-		const prompt = last.input + last.cacheRead + last.cacheWrite;
-		totals.lastTurnTokens = prompt + last.output;
-		totals.averageTokensPerAssistantTurn = totals.totalObservedTokens / messages.length;
-		totals.lastCostFromProvider = last.cost.totalFromProvider === true;
-		if (last.cost.total > 0 || totals.lastCostFromProvider) totals.lastCostUsd = last.cost.total;
-		if (prompt > 0) cache.latestHitRate = last.cacheRead / prompt * 100;
+	if (!last) return { usage, cache, turns: null };
+
+	let completeCost: number | undefined = 0;
+	for (const message of messages) {
+		const subtotal = addUsage(usage, message.usage);
+		if (completeCost !== undefined) completeCost = subtotal;
 	}
-	const totalPrompt = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
-	if (totalPrompt > 0) cache.totalHitRate = totals.cacheReadTokens / totalPrompt * 100;
-	if (totals.cacheWriteTokens > 0) cache.readWriteRatio = totals.cacheReadTokens / totals.cacheWriteTokens;
-	return { usage: totals, cache };
+	const prompt = last.input + last.cacheRead + last.cacheWrite;
+	const totalPrompt = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+	if (prompt > 0) cache.latestHitRate = last.cacheRead / prompt * 100;
+	if (totalPrompt > 0) cache.totalHitRate = usage.cacheReadTokens / totalPrompt * 100;
+	if (usage.cacheWriteTokens > 0) cache.readWriteRatio = usage.cacheReadTokens / usage.cacheWriteTokens;
+
+	const turns: TurnStats = {
+		last: { tokens: prompt + last.output, costFromProvider: last.cost.totalFromProvider === true },
+		average: { tokens: usage.totalObservedTokens / messages.length, costFromProvider: usage.costFromProvider === true },
+	};
+	if (hasCost(last)) turns.last.costUsd = last.cost.total;
+	if (completeCost !== undefined) turns.average.costUsd = completeCost / messages.length;
+	return { usage, cache, turns };
 }
 
 /** 保温是模型费用的子集。工具只计父结果，摘要按条目计一次。 */
@@ -45,7 +61,7 @@ export function summarizeSessionUsage(entries: readonly SessionEntry[]) {
 	const messages: AssistantMessage[] = [];
 	const additional: Usage[] = [];
 	const groups = new Map<string, UsageGroup>();
-	const cacheWarming = { requests: 0, tokens: 0, costUsd: 0, costFromProvider: true };
+	const cacheWarming: NonNullable<UsageStats["cacheWarming"]> = { requests: 0, tokens: 0 };
 	function add(usage: Usage, source: UsageSource) {
 		const key = source.kind === "model" ? JSON.stringify([source.provider, source.model]) : source.kind;
 		const row = groups.get(key) ?? { ...source, ...emptyTotals() };
@@ -68,17 +84,15 @@ export function summarizeSessionUsage(entries: readonly SessionEntry[]) {
 			if (entry.kind === "cache_warm") {
 				cacheWarming.requests++;
 				cacheWarming.tokens += entry.usage.input + entry.usage.output + entry.usage.cacheRead + entry.usage.cacheWrite;
-				cacheWarming.costUsd += entry.usage.cost.total;
-				cacheWarming.costFromProvider &&= entry.usage.cost.totalFromProvider === true;
+				addCost(cacheWarming, entry.usage);
 			}
 		} else if ((entry.type === "compaction" || entry.type === "branch_summary") && entry.usage) {
 			additional.push(entry.usage);
 			add(entry.usage, { kind: "summary" });
 		}
 	}
-	const { usage, cache } = summarizeUsage(messages);
+	const { usage, cache, turns } = summarizeUsage(messages);
 	for (const extra of additional) addUsage(usage, extra);
 	if (cacheWarming.requests > 0) usage.cacheWarming = cacheWarming;
-	const byModel = [...groups.values()].sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0) || b.totalObservedTokens - a.totalObservedTokens);
-	return { usage, cache, byModel };
+	return { usage, cache, turns, byModel: [...groups.values()] };
 }

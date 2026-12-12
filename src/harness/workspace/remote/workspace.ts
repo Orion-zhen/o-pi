@@ -64,12 +64,14 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 		},
 		async gitRevision() { return readGitRevision(await session.request(["git-revision"])); },
 		realpathExisting,
-		async openPreview(name: string, signal: AbortSignal): Promise<PreviewSource | null> {
+		async openPreview(name: string, signal: AbortSignal) {
 			const stat = await native.previewStat(name, signal);
-			if (!stat) return null;
-			return { size: stat.sizeBytes, version: stat.version,
+			const source: PreviewSource | null = stat && {
+				size: stat.sizeBytes, version: stat.version,
 				read: (position, length, signal) => native.readPreview(name, stat.version, position, length, signal),
-				async close() {} };
+				async close() {},
+			};
+			return { source, external: false };
 		},
 		fileTools: (loadLsp: () => Promise<LspConfigResult>) => new RemoteFileTools(session, loadLsp),
 		closed: session.closed, disconnected: session.disconnected,

@@ -90,6 +90,7 @@ export interface GuiLiveTool {
 
 export interface GuiSnapshot {
 	cwd: string;
+	homeDirectory: string;
 	leafId: string | null;
 	sessionId: string;
 	name: string;

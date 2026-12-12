@@ -3,14 +3,15 @@ import type { UsageSnapshot } from "../../../../../src/harness/models/usage/type
 import { createLiveTelemetryReport } from "../../../../../src/harness/observability/telemetry/report/live.ts";
 import type { CallRecord } from "../../../../../src/harness/observability/telemetry/types.ts";
 
+const usage = { inputTokens: 4000, outputTokens: 10000, cacheReadTokens: 32000, cacheWriteTokens: 4000, totalObservedTokens: 50000, costUsd: 0.245 };
 export const statsReport: StatsSnapshot = {
 	generatedAt: "2026-09-15T10:00:00Z",
 	warming: { mode: "idle", state: "inactive", reason: "waiting for first request" },
 	session: { sessionId: "test-session", sessionFile: "/data/test-session.jsonl", totalMessages: 60, modelId: "Claude Sonnet", modelProvider: "anthropic", thinkingLevel: "high", status: "ready", userTurns: 12, assistantTurns: 24, cwd: "/workspace/project" },
-	usage: { inputTokens: 12000, outputTokens: 3000, cacheReadTokens: 32000, cacheWriteTokens: 3000, totalObservedTokens: 50000, costUsd: 0.245, lastTurnTokens: 5000, lastCostUsd: 0.012, averageTokensPerAssistantTurn: 2083 },
-	byModel: [{ kind: "model", provider: "anthropic", model: "Claude Sonnet", inputTokens: 12000, outputTokens: 3000,
-		cacheReadTokens: 32000, cacheWriteTokens: 3000, totalObservedTokens: 50000, costUsd: 0.245 }],
-	cache: { latestHitRate: 90, totalHitRate: 80, readWriteRatio: 10.7 },
+	usage,
+	turns: { last: { tokens: 5000, costUsd: 0.012, costFromProvider: false }, average: { tokens: usage.totalObservedTokens / 24, costUsd: usage.costUsd / 24, costFromProvider: false } },
+	byModel: [{ kind: "model", provider: "anthropic", model: "Claude Sonnet", ...usage }],
+	cache: { latestHitRate: 90, totalHitRate: 80, readWriteRatio: 8 },
 	context: { totalTokens: 50000, contextWindow: 200000, percent: 25, remainingTokens: 150000, confidence: "mixed", items: [
 		{ id: "system", tokens: 10000, share: 20 },
 		{ id: "conversation_history", tokens: 15000, share: 30 },

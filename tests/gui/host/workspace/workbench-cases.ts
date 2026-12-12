@@ -71,14 +71,15 @@ export function workbenchTests(context: () => { host: GuiClient; cwd: string }) 
 			} finally { await prompt; }
 		});
 
-		it("切换工作区后拒绝旧目录及越界读取，当前文件仍可预览", async () => {
+		it("切换工作区后拒绝旧请求，新工作区可预览本机目录内外的文件", async () => {
 			const { host, cwd } = context();
 			const next = path.join(cwd, "next");
 			await mkdir(next);
 			await writeFile(path.join(next, "next.txt"), "next workspace\n");
 			await dispatchCurrent(host, { action: "workspace", path: next });
 			await expect(host.query({ query: "previewFile", cwd, path: "input.txt" }, null)).rejects.toThrow();
-			await expect(host.query({ query: "previewFile", cwd: next, path: "../input.txt" }, null)).rejects.toThrow();
+			expect(await host.query({ query: "previewFile", cwd: next, path: path.join(cwd, "input.txt") }, null))
+				.toMatchObject({ content: { kind: "text", text: "input\n" } });
 			expect(await host.query({ query: "previewFile", cwd: next, path: "next.txt" }, null))
 				.toMatchObject({ content: { kind: "text", text: "next workspace\n" } });
 		});

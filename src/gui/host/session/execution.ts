@@ -115,7 +115,7 @@ export class GuiExecution {
 		const { interactive, runtime } = this;
 		return {
 			...sessionStatus(runtime), ...this.transcript.snapshot(), ...interactive.tools, cwd: this.remote ? formatRemoteLocation(this.remote.target) : runtime.cwd,
-			commands: interactive.commands, running: interactive.running,
+			homeDirectory: this.tree.homeDirectory, commands: interactive.commands, running: interactive.running,
 			titleGeneration: this.titleGeneration ?? null,
 			scopedModels: interactive.models.ids,
 			modelScopeChanged: interactive.models.hasDefaultChanges(),

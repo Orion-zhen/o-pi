@@ -64,5 +64,5 @@
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 30%, transparent);
 }
 .composer-card > .feedback-highlight { inset: -1px; border-radius: inherit; background: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 35%, transparent); }
-.context-usage circle { transition: stroke-dasharray var(--motion-duration-3) var(--motion-ease); }
-.report-bar meter::-webkit-meter-optimum-value { transition: width var(--motion-duration-3) var(--motion-ease); }
+:is(.context-usage, .report-ring) circle { transition: stroke-dasharray var(--motion-duration-3) var(--motion-ease); }
+.report-bar meter::-webkit-meter-optimum-value { transition: width var(--motion-duration-3) var(--motion-ease), background-color var(--motion-duration-2) var(--motion-ease); }

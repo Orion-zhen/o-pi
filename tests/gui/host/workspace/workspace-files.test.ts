@@ -19,7 +19,7 @@ const temp = useTempDir("opi-workspace-files-");
 let cwd: string;
 let tree: ReturnType<typeof localWorktree>;
 let host: GuiHost;
-const previewFile = (name: string) => previewWorkspaceFile(tree, name, host.workbenchSignal, host.workspaceGit(cwd, tree));
+const previewFile = (name: string) => previewWorkspaceFile(tree, name, host.workbenchSignal, () => host.workspaceGit(cwd, tree));
 const signal = new AbortController().signal;
 const git = async (...args: string[]) => promisify(execFile)("git", args, { cwd });
 const put = async (name: string, text: string | Buffer) => {
@@ -167,17 +167,15 @@ describe("工作台文件与 Git 只读流程", () => {
 		expect((await previewFile(name)).diffs[0]?.text).toContain("+literal file");
 	});
 
-	it("拒绝越界和外部符号链接，内部文件链接可读", async () => {
+	it("预览外部符号链接不显示仓库差异，文件树不能展开外部目录", async () => {
+		await repository();
 		await put("safe.txt", "inside\n");
 		await writeFile(path.join(temp.path, "secret.txt"), "outside\n");
 		await symlink(path.join(temp.path, "secret.txt"), path.join(cwd, "external"));
 		await symlink(path.join(temp.path), path.join(cwd, "external-dir"), "dir");
 		await symlink(path.join(cwd, "safe.txt"), path.join(cwd, "internal"));
-		await expect(previewFile("../secret.txt")).rejects.toThrow();
-		await expect(previewFile("external")).rejects.toThrow();
+		expect(await previewFile("external")).toMatchObject({ content: { kind: "text", text: "outside\n" }, diffs: [] });
 		await expect(listWorkspaceFiles(tree, "external-dir")).rejects.toThrow();
-		await expect(previewFile("external-dir/missing.txt")).rejects.toThrow();
-		await expect(previewFile(path.join(cwd, "safe.txt"))).rejects.toThrow();
 		expect((await previewFile("internal")).content).toEqual({ kind: "text", text: "inside\n" });
 	});
 

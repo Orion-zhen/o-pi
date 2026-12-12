@@ -16,6 +16,7 @@ import { StatsReport } from "@/features/reports/stats-report.tsx";
 import { TelemetryReport } from "@/features/reports/telemetry-report.tsx";
 import { FilePreviewPanel } from "@/features/workspace/preview/file-preview.tsx";
 import "@/features/reports/reports.css";
+import "@/features/reports/inspector.css";
 import "./session-inspector.css";
 
 const tabs: { id: GuiSessionTab; title: string }[] = [
@@ -29,6 +30,20 @@ function ChildTab({ active, highlightId }: { active: boolean; highlightId: strin
 	</Tabs.Trigger>;
 }
 
+function SessionContent({ tab, session, locate }: { tab: GuiSessionTab; session: SessionView; locate: (entryId: string) => void }) {
+	const loading = <p role="status">正在读取会话信息…</p>;
+	if (tab === "tree") {
+		const history = session.snapshot;
+		if (!history) return loading;
+		return <SessionTree entries={history.entries} leafId={history.leafId} send={session.state === "offline" ? undefined : session.send} locate={locate} />;
+	}
+	const report = tab === "stats" ? session.stats && <StatsReport value={session.stats} />
+		: session.telemetry && <TelemetryReport value={session.telemetry} />;
+	return <AnimatePresence initial={false} mode="popLayout">
+		<Fade key={report ? "report" : "loading"}>{report ?? loading}</Fade>
+	</AnimatePresence>;
+}
+
 export function SessionInspector({ session, panels, workspace, locate }: {
 	session: SessionView;
 	panels: Pick<ReturnType<typeof usePanels>, "sessionTab" | "activeTab" | "selectTab" | "child" | "closeSubagent" | "sessionPanelOpen">;
@@ -40,10 +55,8 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	const highlightId = useId();
 	const { selectTab } = panels;
 	const offline = session.state === "offline";
-	const history = session.snapshot;
 	const sessionTab = offline ? "tree" : panels.sessionTab;
 	const { workbench } = workspace;
-	const loading = <p role="status">正在读取会话信息…</p>;
 	const active = panels.activeTab === "child" && panels.child ? "child"
 		: panels.activeTab === "file" && workbench.preview && !offline ? "file" : sessionTab;
 	return <Tabs.Root asChild value={active} onValueChange={(value) => {
@@ -66,11 +79,9 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 			</Tabs.List>
 		</div>
 		<Tabs.Content value={sessionTab} forceMount asChild>
-			<Fade initial={false} animate={{ opacity: active === sessionTab ? 1 : 0 }} className="session-tab-body" data-list-scroll data-active={active === sessionTab} inert={active !== sessionTab} aria-hidden={active !== sessionTab}>
+			<Fade layoutScroll initial={false} animate={{ opacity: active === sessionTab ? 1 : 0 }} className="session-tab-body" data-list-scroll data-active={active === sessionTab} inert={active !== sessionTab} aria-hidden={active !== sessionTab}>
 			<TransitionPanel activeIndex={tabs.findIndex(({ id }) => id === sessionTab)}>
-				{sessionTab === "tree" ? history ? <SessionTree entries={history.entries} leafId={history.leafId} send={offline ? undefined : session.send} locate={locate} /> : loading
-					: sessionTab === "stats" ? session.stats ? <StatsReport value={session.stats} /> : loading
-					: session.telemetry ? <TelemetryReport value={session.telemetry} /> : loading}
+				<SessionContent tab={sessionTab} session={session} locate={locate} />
 			</TransitionPanel>
 			</Fade>
 		</Tabs.Content>

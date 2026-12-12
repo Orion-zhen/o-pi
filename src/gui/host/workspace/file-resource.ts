@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import type { PreviewSource } from "../../../harness/workspace/filesystem/contracts/native.ts";
-import { localWorktree } from "./worktree.ts";
+import { openPreviewFile } from "../../../harness/workspace/filesystem/platform/node/preview-file.ts";
+import { localFilePath } from "./worktree.ts";
 
 export interface FileResource {
 	cwd: string;
@@ -54,7 +55,7 @@ export async function fileResourceResponse(resource: FileResource | null, reques
 	if (isRemoteLocation(resource.cwd)) {
 		handle = { read: readRemote, async close() {} };
 	} else {
-		const source = await localWorktree(resource.cwd).openPreview(resource.path, request.signal);
+		const source = await openPreviewFile(await localFilePath(resource.cwd, resource.path), request.signal);
 		if (!source) return changed();
 		if (source.version !== resource.version) { await source.close(); return changed(); }
 		handle = source;

@@ -14,7 +14,7 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 	const entries = sessionManager.getEntries();
 	const projection = sessionManager.buildSessionProjection();
 	const messages = entries.flatMap(entry => entry.type === "message" ? [entry.message] : []);
-	const { usage, cache, byModel } = summarizeSessionUsage(entries);
+	const usage = summarizeSessionUsage(entries);
 	const allTools = loadout.getAllTools();
 	const activeTools = loadout.getActiveToolNames().filter(name => !loadout.isHidden(name));
 	const contextWindow = model?.contextWindow ?? 0;
@@ -31,7 +31,7 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 			userTurns: messages.filter(m => m.role === "user").length,
 			assistantTurns: messages.filter(m => m.role === "assistant").length,
 		},
-		usage, byModel, cache,
+		...usage,
 		warming: { mode: session.settingsManager.getCacheWarmingMode(), ...session.cacheWarmingStatus },
 		context: await buildContextBreakdown({
 			usage: contextWindow > 0 ? contextUsage(projection, contextWindow) : undefined,
@@ -72,14 +72,11 @@ function collectTools(messages: AgentMessage[], activeCount: number, totalCount:
 		calls,
 		results: successes + failures,
 		...(successes + failures > 0 ? { successes, failures } : {}),
-		byName: [...byName.entries()]
-			.map(([name, value]) => ({
-				name,
-				calls: value.calls,
-				...(value.failures > 0 ? { failures: value.failures } : {}),
-				...(value.outputChars > 0 ? { outputChars: value.outputChars } : {}),
-			}))
-			.sort((left, right) => right.calls - left.calls || left.name.localeCompare(right.name)),
+		byName: [...byName].map(([name, value]) => ({
+			name, calls: value.calls,
+			...(value.failures > 0 ? { failures: value.failures } : {}),
+			...(value.outputChars > 0 ? { outputChars: value.outputChars } : {}),
+		})),
 	};
 }
 
