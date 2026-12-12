@@ -47,6 +47,7 @@ export interface ResourcePreferences {
 
 type Reminder = { enabled: boolean; silent: boolean };
 export interface Notices {
+	pi_sdk_update: boolean;
 	resources: boolean;
 	mcp: boolean;
 	models: boolean;

@@ -101,12 +101,14 @@ it("正文消息上限默认五条，自动命名关闭时仍可配置并保存"
 	expect(parse(action.content)).toEqual({ max_messages: 3 });
 });
 
-it("用量提示可独立开启，保存时保留自定义费用阈值", async () => {
+it("可关闭默认启用的 Pi SDK 更新检查并开启用量提示，保存时保留自定义费用阈值", async () => {
 	const defaults = readFileSync(new URL("../../../../agent/defaults/notices.jsonc", import.meta.url), "utf8");
 	const content = '{"thresholds":{"cache_miss_cost_usd":0.025}}';
 	const query = vi.fn().mockResolvedValue({ path: "notices.jsonc", content, defaults, schema: noticesSchema });
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings id="notices" title="消息通知" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
+	expect(button("启动时检查 Pi SDK 更新")?.getAttribute("aria-checked")).toBe("true");
+	await click(button("启动时检查 Pi SDK 更新"));
 	for (const label of ["缓存未命中提示", "缓存保温费用提示", "压缩与分支摘要费用提示"]) {
 		expect(button(label)?.getAttribute("aria-checked")).toBe("false");
 		await click(button(label));
@@ -120,7 +122,7 @@ it("用量提示可独立开启，保存时保留自定义费用阈值", async (
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存用量提示");
-	expect(parse(action.content)).toEqual({ cache_misses: true, cache_warming: true, compaction_costs: true, thresholds: { cache_miss_cost_usd: 0.025 } });
+	expect(parse(action.content)).toEqual({ pi_sdk_update: false, cache_misses: true, cache_warming: true, compaction_costs: true, thresholds: { cache_miss_cost_usd: 0.025 } });
 });
 
 it("模型偏好表单不展示新会话选项，关闭重试时保留聊天界面保存的模型配置", async () => {

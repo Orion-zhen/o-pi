@@ -8,7 +8,7 @@
 | 默认模型、常用模型、思考等级、超时、重试 | `~/.pi/agent/configs/model.jsonc` |
 | 工具选择、内置功能、Codemode | `~/.pi/agent/configs/tools.jsonc` |
 | 项目信任、技能、模板 | `~/.pi/agent/configs/resources.jsonc` |
-| 会话提示和审批、完成提醒 | `~/.pi/agent/configs/notices.jsonc` |
+| Pi SDK 更新检查、会话提示和审批、完成提醒 | `~/.pi/agent/configs/notices.jsonc`，或 GUI 的“设置 → 消息通知” |
 | 自定义模型服务 | `~/.pi/agent/models.json`，或 GUI 的“设置 → 模型服务” |
 | GUI 外观和交互 | GUI 设置，或 `~/.pi/agent/configs/gui.jsonc` |
 | 文件工具、网页工具、审批等 | `~/.pi/agent/configs/<模块>.jsonc` |

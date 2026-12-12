@@ -7,6 +7,7 @@ import { isRemoteLocation } from "../../harness/workspace/remote/connections/tar
 import { createWorkspaceManager, openHistoryManager, type WorkspaceLocation } from "../../harness/runtime/workspace-bindings/location.ts";
 import { startApplication } from "../../harness/runtime/application.ts";
 import type { Attention } from "../../harness/integrations/attention.ts";
+import { piUpdateNotice } from "../../harness/integrations/pi-update.ts";
 import { existsSync } from "node:fs";
 import type { SessionStartEvent } from "../../harness/session/events.ts";
 import type { GuiEvent } from "../shared/protocol/events.ts";
@@ -47,6 +48,7 @@ export class GuiHost {
 	readonly sessionSearch = new SessionSearch();
 	private startup: Promise<void> | undefined;
 	private startupError: string | null = null;
+	private pendingPiUpdate: string | undefined;
 	workspaceRoot = "";
 	get localRoot() { return isRemoteLocation(this.workspaceRoot) || !this.workspaceRoot ? process.cwd() : this.workspaceRoot; }
 	initial: GuiSession | undefined;
@@ -116,6 +118,20 @@ export class GuiHost {
 		this.catalog.schedule();
 		for (const client of this.clients) if (!client.selected) void client.select(session).catch(error => client.reportError(error));
 		if (session.execution) void session.execution.refreshModelCatalog().catch(error => this.reportError(error));
+		if (session.execution?.runtime.session.settingsManager.notices.pi_sdk_update) {
+			void this.track(piUpdateNotice(this.workbenchSignal)).then(message => {
+				this.pendingPiUpdate = message;
+				this.deliverPiUpdate();
+			});
+		}
+	}
+	// 版本检查可能早于首个页面连接，留给第一个前台窗口显示一次。
+	deliverPiUpdate(): void {
+		if (!this.pendingPiUpdate) return;
+		const client = [...this.clients].find(client => client.focused);
+		if (!client) return;
+		client.emit({ type: "feedback", tone: "info", message: this.pendingPiUpdate });
+		this.pendingPiUpdate = undefined;
 	}
 	applyGuiConfig(document: GuiConfigDocument): void {
 		if (document.state === "ready") {

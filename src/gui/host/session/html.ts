@@ -1,8 +1,7 @@
 import type { AgentState } from "@earendil-works/pi-agent-core";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { installationRoot, packaging } from "../../../harness/platform/installation.ts";
+import { guiAssetPath } from "../../../harness/platform/installation.ts";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
 import type { SessionExport } from "../../shared/session-export.ts";
 import { readGuiConfig } from "../config/preferences.ts";
@@ -23,7 +22,7 @@ export async function sessionExport(manager: SessionManager, state: Pick<AgentSt
 
 export async function exportHtml(manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">) {
 	const data = await sessionExport(manager, state);
-	const reader = await readFile(join(installationRoot(), packaging === "source" ? "dist" : "assets", "reader.gz"), "base64");
+	const reader = await readFile(guiAssetPath("reader.gz"), "base64");
 	return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>opi</title><body><div id="root"></div>
 <script id="session-data" type="application/json">${Buffer.from(JSON.stringify(data)).toString("base64")}</script>

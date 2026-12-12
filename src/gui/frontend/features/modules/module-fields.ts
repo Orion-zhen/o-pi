@@ -20,6 +20,7 @@ const permission = (tool: string): ConfigField => ({
 
 export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 	notices: [
+		{ title: "更新提醒", fields: [field("pi_sdk_update")] },
 		{ title: "会话提醒", fields: [
 			field("approval.enabled"), { path: "approval.silent", enabledBy: "approval.enabled" },
 			field("completed.enabled"), { path: "completed.silent", enabledBy: "completed.enabled" },

@@ -10,6 +10,10 @@ export function installationRoot(): string {
 	return root;
 }
 
+export function guiAssetPath(name: string): string {
+	return path.join(installationRoot(), packaging === "source" ? "dist" : "assets", name);
+}
+
 export function defaultAgentConfigPath(fileName: string): string {
 	return path.join(installationRoot(), "agent", "defaults", fileName);
 }

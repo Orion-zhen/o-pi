@@ -1,4 +1,12 @@
-# 会话提醒
+# 消息通知
+
+## Pi SDK 更新检查
+
+Web 和 Desktop 默认在启动时后台检查一次。宿主将构建时实际安装的 `@earendil-works/pi-agent-core` 版本与 npm 的 `latest` 比较。发现更高的稳定版本时，首个前台窗口会用 Toast 显示最新版本号。重连、新建会话和 `/reload` 都不会重复检查。
+
+在“设置 → 消息通知 → 更新提醒”关闭“启动时检查 Pi SDK 更新”，或在 `~/.pi/agent/configs/notices.jsonc` 写入 `"pi_sdk_update": false`，下次启动就不会发起版本查询。设置 `PI_OFFLINE` 也会跳过检查。查询失败时不提示。
+
+## 会话提醒
 
 审批请求和正常任务完成可触发会话提醒。`src/harness/integrations/attention.ts` 将事件转换为会话信息，各前端负责投递。
 

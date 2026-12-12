@@ -14,15 +14,19 @@ const alias = {
 	"#default-font/svg/default.js": "@mathjax/mathjax-tex-font/js/svg/default.js",
 };
 const root = alias["@"];
+const info = buildInfo();
+const piSdk = info.dependencies.find(dependency => dependency.name === "@earendil-works/pi-agent-core");
+if (!piSdk) throw new Error("构建信息缺少 Pi SDK 版本");
 
 export default defineConfig({
 	root,
 	base: "./",
-	define: { __OPI_BUILD__: JSON.stringify(buildInfo()) },
+	define: { __OPI_BUILD__: JSON.stringify(info) },
 	plugins: [tailwindcss(), welcomeSvg(), applicationNames(), {
 		name: "gui-assets",
 		async writeBundle(options) {
 			if (!options.dir) throw new Error("缺少 GUI 输出目录。");
+			await writeFile(path.resolve(options.dir, "../pi-sdk.json"), JSON.stringify(piSdk));
 			await writeFile(path.resolve(options.dir, "../reader.gz"), await buildReader(root, alias));
 			const source = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
 			const target = path.resolve(options.dir, "pdf");

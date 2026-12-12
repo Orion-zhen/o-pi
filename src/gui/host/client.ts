@@ -136,7 +136,10 @@ export class GuiClient {
 		this.replay(receive);
 		if (serverId !== undefined) channel.accept({ type: "client", id: this.id, serverId });
 		return {
-			attend: (value: GuiAttention) => { this.attention = value; },
+			attend: (value: GuiAttention) => {
+				this.attention = value;
+				if (value.focused) this.host.deliverPiUpdate();
+			},
 			acknowledge: (id: number) => channel.acknowledge(id),
 			close: connection.close,
 		};

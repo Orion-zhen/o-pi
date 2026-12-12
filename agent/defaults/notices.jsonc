@@ -1,5 +1,6 @@
 {
 	"$schema": "../schemas/notices.schema.json",
+	"pi_sdk_update": true,
 	"resources": true,
 	"mcp": true,
 	"models": true,

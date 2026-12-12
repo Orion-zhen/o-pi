@@ -6,6 +6,10 @@
 		"$schema": {
 			"type": "string"
 		},
+		"pi_sdk_update": {
+			"type": "boolean",
+			"title": "启动时检查 Pi SDK 更新"
+		},
 		"resources": {
 			"type": "boolean",
 			"title": "资源加载提示"
