@@ -5,7 +5,7 @@ import type { UsageResetOutcome } from "../../models/usage/types.ts";
 import { TOOL_PRESETS } from "../../tools/defaults/types.ts";
 import { CACHE_WARMING_MODES } from "../../models/requests/cache-warming-mode.ts";
 
-export const queueModes = ["one-at-a-time", "all"] as const;
+const queueMode = oneOf(["one-at-a-time", "all"]);
 export const short = str({ maxLength: 4096 });
 const text = str();
 export const configEdit = { original: union([text, nul()]), content: text };
@@ -34,14 +34,18 @@ const sessionMutations = [
 	obj({ action: lit("scopeModels"), models: arr(short, { maxItems: 1000, uniqueItems: true }) }),
 	obj({
 		action: lit("settings"),
-		cacheWarming: oneOf(CACHE_WARMING_MODES),
-		compaction: bool(),
-		reserveTokens: tokenCount,
-		keepRecentTokens: tokenCount,
-		steering: oneOf(queueModes),
-		followUp: oneOf(queueModes),
-		autoResize: bool(),
-		blockImages: bool(),
+		changes: obj({
+			steering_mode: opt(queueMode),
+			follow_up_mode: opt(queueMode),
+			cache_warming: opt(oneOf(CACHE_WARMING_MODES)),
+			"images.auto_resize": opt(bool()),
+			"images.block_images": opt(bool()),
+			"compaction.enabled": opt(bool()),
+			"compaction.model": opt(union([str({ pattern: "^[^/\\s]+/[^\\s]+$" }), nul()])),
+			"compaction.thinking_level": opt(union([ModelThinkingLevelSchema, nul()])),
+			"compaction.reserve_tokens": opt(tokenCount),
+			"compaction.keep_recent_tokens": opt(tokenCount),
+		}),
 	}),
 	obj({ action: lit("tool"), name: short, enabled: bool() }),
 	obj({ action: lit("toolPreset"), preset: oneOf(TOOL_PRESETS) }),

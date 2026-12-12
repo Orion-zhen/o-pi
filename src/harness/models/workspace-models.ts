@@ -5,6 +5,7 @@ import { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/op
 import { modelOptions } from "./config/schema.ts";
 import { configuredProvider } from "./catalog/provider.ts";
 import { FileCredentials } from "./auth/credentials.ts";
+import { formatNoModelSelectedMessage } from "./auth/guidance.ts";
 import { LockedEntries } from "./auth/locked-entries.ts";
 import { withPersonalizedCatalog, withRemoteCatalog } from "./catalog/remote.ts";
 import type { SessionModelConfig } from "./config/session-config.ts";
@@ -66,8 +67,26 @@ export class WorkspaceModels {
 		const provider = this.config.provider(model.provider);
 		return provider && modelOptions(provider, model.id).defaultThinkingLevel;
 	}
+	isConfiguredFree(provider: string, id: string) {
+		const config = this.config.provider(provider);
+		if (!config) return false;
+		const { cost } = modelOptions(config, id);
+		if (cost?.input !== 0 || cost.output !== 0 || cost.cacheRead !== 0 || cost.cacheWrite !== 0) return false;
+		const model = this.getModel(provider, id);
+		return !!model && !model.cost.imageOutput && !model.cost.tiers?.length;
+	}
 	getAvailableSnapshot() { return this.available; }
 	getError() { return [...this.errors.values()].join("\n") || undefined; }
+	resolveModel(reference: string | null, current: Model<Api> | undefined) {
+		if (reference === null) {
+			if (!current) throw new Error(formatNoModelSelectedMessage());
+			return current;
+		}
+		const slash = reference.indexOf("/");
+		const model = this.getModel(reference.slice(0, slash), reference.slice(slash + 1));
+		if (!model) throw new Error(`Configured model is unavailable: ${reference}`);
+		return model;
+	}
 	getModel(provider: string, id: string) { return this.collection.getModel(provider, id); }
 	getModels(provider?: string) { return this.collection.getModels(provider); }
 	getProviders() { return this.collection.getProviders(); }

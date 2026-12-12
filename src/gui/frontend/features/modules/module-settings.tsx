@@ -3,11 +3,11 @@ import { RotateCcw } from "lucide-react";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { editJsonc } from "@/forms/config-text.ts";
-import { parseModuleDraft, configAt as at } from "./module-draft.ts";
+import { parseModuleDraft } from "./module-draft.ts";
 import { compile } from "@earendil-works/pi-schema";
-import { moduleConfigFields } from "./module-schema.ts";
-import { isRecord } from "../../../../harness/platform/record.ts";
-import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
+import { displayField, moduleConfigFields } from "./module-schema.ts";
+import { Input } from "@/ui/input.tsx";
+import { configAt as at, equalConfigValues } from "../../../../harness/workspace/config/values.ts";
 import type { GuiModel } from "../../../shared/protocol/state.ts";
 import type { Query, GlobalQuery } from "../../../shared/protocol/queries.ts";
 import type { ModuleConfigDocument, ModuleConfigId } from "../../../shared/config/modules.ts";
@@ -15,9 +15,9 @@ import type { ConfigCommand } from "@/connection/connection.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { moduleGroups, type ConfigField } from "./module-fields.ts";
-import { FieldControl } from "./field-control.tsx";
+import { ConfigRow } from "./field-control.tsx";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
-import { SettingsChoice, SettingsDisclosure, SettingsSection, SettingsRow, SettingsSourceButton } from "@/forms/settings-controls.tsx";
+import { SettingsDisclosure, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { SearchProviderSettings } from "./search-provider-settings.tsx";
 import { SearchApiKeyRow } from "./search-api-key-control.tsx";
@@ -65,13 +65,8 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		editor.change(next);
 	};
 	const change = (path: string, value: unknown) => changeFields({ [path]: value });
-	const displayField = (path: string) => {
-		const schema = metadata[path];
-		if (!schema?.title) throw new Error(`设置字段缺少 schema 标题: ${path}`);
-		return { schema, label: schema.title };
-	};
 	const fields = (items: ConfigField[]) => <div className="settings-fields">{items.map((field) => {
-		const { schema, label } = displayField(field.path);
+		const schema = displayField(metadata, field.path);
 		if (field.type === "searchProviders") return <SearchProviderSettings key={field.path} path={field.path} choices={schema.choices}
 			valueAt={valueAt} defaultAt={(path) => at(defaults, path)} change={change} changeGroups={changeFields} disabled={blocked}
 			renderDetails={(prefix) => fields(Object.keys(metadata)
@@ -80,34 +75,15 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		const defaultValue = at(defaults, field.path);
 		const value = valueAt(field.path);
 		const locked = blocked || (field.enabledBy !== undefined && valueAt(field.enabledBy) !== true);
-		const row = { label, reset: { value, defaultValue, apply: () => change(field.path, undefined) }, disabled: locked };
-		if (!field.type && schema.type === "string" && schema.choices && !schema.nullable && typeof value === "string") {
-			return <SettingsRow key={field.path} {...row} layout="choice">
-				<SettingsChoice label={label} value={value} options={schema.choices} disabled={locked} change={(next) => change(field.path, next)} />
-			</SettingsRow>;
-		}
-		let options = schema.choices;
-		let displayValue = value;
-		let controlDisabled = locked;
-		if (field.type === "profile") {
-			const profiles = valueAt("profiles");
-			if (!isRecord(profiles)) throw new Error("Discord 配置缺少 profiles");
-			options = Object.keys(profiles).map((value) => ({ value, label: value }));
-		} else if (field.type === "thinking") {
-			const configuredModel = valueAt(field.path.replace(/[^.]+$/, "model"));
-			const model = configuredModel === null ? currentModel : models.find((model) => `${model.provider}/${model.id}` === configuredModel);
-			options = schema.choices?.filter(({ value }) => model?.thinking.levels.some((level) => level === value)) ?? [];
-			displayValue = typeof value === "string" ? model?.thinking.resolved[value] ?? "" : "";
-			controlDisabled ||= options.length === 0;
-		}
-		const control = <FieldControl field={field} label={label} schema={schema} value={displayValue} options={options} disabled={controlDisabled} models={models} change={(value) => change(field.path, value)} />;
+		const reset = { defaultValue, apply: () => change(field.path, undefined) };
 		if (id === "webTools" && field.path.startsWith("websearch.") && field.path.endsWith(".api_key") && typeof value === "string") {
-			return <SearchApiKeyRow key={field.path} {...row} config={value} query={query}>{control}</SearchApiKeyRow>;
+			const label = schema.title;
+			return <SearchApiKeyRow key={field.path} label={label} reset={{ value, ...reset }} disabled={locked} config={value} query={query}>
+				<Input aria-label={label} value={value} disabled={locked} onChange={event => change(field.path, event.target.value)} />
+			</SearchApiKeyRow>;
 		}
-		return <SettingsRow key={field.path} {...row}
-			layout={schema.type === "array" ? "wide" : field.type === "model" || schema.type === "string" && !options ? "fluid" : "inline"}>
-			{control}
-		</SettingsRow>;
+		return <ConfigRow key={field.path} field={field} schema={schema} valueAt={valueAt} disabled={locked} reset={reset}
+			models={models} currentModel={currentModel} change={value => change(field.path, value)} />;
 	})}</div>;
 	return <div className="settings-module">
 		{moduleGroups[id].map((group, index) =>
@@ -116,7 +92,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 				{group.fields.filter((field) => field.type === "searchProviders").map((field) => {
 					const paths = [field.path, field.path.replace(/primary_providers$/, "auxiliary_providers")];
 					const changed = paths.some((path) => !equalConfigValues(valueAt(path), at(defaults, path)));
-					return changed && <IconButton key={field.path} label={`重置${displayField(field.path).label}`} tooltip="恢复默认分组和顺序" size="icon-sm"
+					return changed && <IconButton key={field.path} label={`重置${displayField(metadata, field.path).title}`} tooltip="恢复默认分组和顺序" size="icon-sm"
 						disabled={blocked}
 						onClick={() => changeFields(Object.fromEntries(paths.map((path) => [path, undefined])))}><RotateCcw /></IconButton>;
 				})}

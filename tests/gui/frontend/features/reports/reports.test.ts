@@ -58,8 +58,8 @@ describe("报告数据呈现", () => {
 	it("会话统计区分上下文占比、缓存命中率和工具输出占比", () => {
 		const doc = documentOf(createElement(StatsReport, { value: statsReport }));
 		expect(doc.querySelector(".report-intro h2")?.textContent).toBe("anthropic/Claude Sonnet:high");
-		expect(doc.querySelector('[aria-label="上下文占用"]')?.textContent).toBe("25%");
-		expect(doc.querySelector('[aria-label="上下文窗口"]')?.textContent).toContain("总容量 200,000 Token");
+		expect(doc.querySelector('[aria-label="上下文占用"]')?.getAttribute("aria-valuetext")).toBe("25%");
+		expect(doc.querySelector('[aria-label="上下文窗口"]')?.textContent).toContain("总容量 200,000");
 		const totals = doc.querySelector('[aria-label="用量与费用"]')?.textContent;
 		expect(totals).toContain("累计 Token50,000");
 		expect(totals).toContain("估算费用$0.245");

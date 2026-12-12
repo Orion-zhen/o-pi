@@ -19,7 +19,11 @@ export function guiSnapshot(): GuiSnapshot {
 		thinking: "off", context: null,
 		stats: { tokens: 0, cost: 0, costFromProvider: false },
 		queue: { steering: [], followUp: [] },
-		settings: { cacheWarming: "idle", compaction: false, reserveTokens: 16384, keepRecentTokens: 20000, steering: "all", followUp: "all", autoResize: true, blockImages: false },
+		settings: {
+			cache_warming: "idle", steering_mode: "all", follow_up_mode: "all",
+			compaction: { enabled: false, model: null, thinking_level: null, reserve_tokens: 16384, keep_recent_tokens: 20000, model_overrides: {} },
+			branch_summary: { reserve_tokens: 16384 }, images: { auto_resize: true, block_images: false },
+		},
 		commands: [], tools: [], modelTools: [], toolDefaultsChanged: false, toolPreset: null, providers: [], bashCommand: null, bashOutput: "",
 	};
 }

@@ -1,9 +1,8 @@
 import { readFileSync } from "node:fs";
 import { applyEdits, modify } from "jsonc-parser";
-import { isRecord } from "../../platform/record.ts";
 import { withConfigFileLock, writeConfigFileSync } from "../../workspace/config/file.ts";
 import { isNotFound, parseConfigOverlay, userAgentConfigPath, type ConfigDefinition } from "../../workspace/config/loader.ts";
-import { equalConfigValues } from "../../workspace/config/values.ts";
+import { configAt, equalConfigValues } from "../../workspace/config/values.ts";
 
 export function readText(path: string) {
 	try { return readFileSync(path, "utf8"); }
@@ -22,9 +21,8 @@ export function editUserConfig(definition: ConfigDefinition, defaults: object, c
 		const parse = () => parseConfigOverlay(definition, "user", file, text);
 		const current = parse();
 		for (const [path, value] of changes(current)) {
-			const at = (data: object) => path.reduce<unknown>((node, key) => isRecord(node) ? node[key] : undefined, data);
-			const override = equalConfigValues(value, at(defaults)) ? undefined : value;
-			if (equalConfigValues(override, at(current))) continue;
+			const override = equalConfigValues(value, configAt(defaults, path)) ? undefined : value;
+			if (equalConfigValues(override, configAt(current, path))) continue;
 			text = applyEdits(text, modify(text, path, override, { formattingOptions: { insertSpaces: false, tabSize: 4 } }));
 		}
 		const result = parse();

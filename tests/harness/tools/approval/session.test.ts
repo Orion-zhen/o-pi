@@ -453,13 +453,14 @@ describe("approval gate", () => {
 		process.env.DEPLOY_TOKEN = "fixture-value";
 		await writeFile(configFile("shell-tools"), JSON.stringify({ environment: { inherit: true, remove_name_regex: ["^(?!DEPLOY_TOKEN$).+"] } }));
 		await writeFile(configFile("approval-gate"), JSON.stringify({ ai_review: { enabled: true, model: "local/review" }, tools: { webfetch: { default_action: "ask" } } }));
-		const context = { ...ctx(fakeUi([])), modelRegistry: { getAll: vi.fn(() => []), streamSimple: vi.fn() } };
+		const context = ctx(fakeUi([]));
 		const approval = vi.fn<ApprovalPresenter>(async () => ({ kind: "approved" }));
 		const branch = vi.spyOn(context.sessionManager, "getBranch");
+		const resolve = vi.spyOn(context.modelRegistry, "resolveModel");
 		expect(await setupGate(approval).gate.beforeCall(event, context)).toBeUndefined();
 		expect(approval.mock.calls[0]?.[3].review).toBe("unavailable");
 		expect(branch).not.toHaveBeenCalled();
-		expect(context.modelRegistry.getAll).not.toHaveBeenCalled();
+		expect(resolve).not.toHaveBeenCalled();
 	});
 });
 
@@ -507,7 +508,7 @@ function ctx(ui: FakeUi, interactive = true): TestContext {
 	return {
 		cwd: dir, hasUI: interactive, ui, sessionManager, model: undefined, thinkingLevel: "off", signal: undefined,
 		isProjectTrusted: () => true,
-		modelRegistry: { getAll: () => [], streamSimple: () => { throw new Error("未配置模型"); } },
+		modelRegistry: { resolveModel: () => { throw new Error("未配置模型"); }, stream: vi.fn() },
 	};
 }
 

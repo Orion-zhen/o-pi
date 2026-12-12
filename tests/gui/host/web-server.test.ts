@@ -255,7 +255,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		const file = path.join(temp.path, "agent", "configs/session.jsonc");
 		const before = await readFile(file, "utf8");
 		const response = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(),
-			body: body({ action: "settings", ...readSnapshot(local).settings, cacheWarming: "unsupported" }) });
+			body: body({ action: "settings", changes: { cache_warming: "unsupported" } }) });
 		expect(response.status).toBe(400);
 		expect(await response.text()).toContain("无效 GUI 操作参数");
 		expect(await readFile(file, "utf8")).toBe(before);

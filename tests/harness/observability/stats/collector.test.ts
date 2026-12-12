@@ -1,8 +1,13 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { describe, expect, it } from "vitest";
+import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 import { createTestSession } from "../../../helpers/session-manager.ts";
-import { summarizeSessionUsage, summarizeUsage } from "../../../../src/harness/observability/stats/usage.ts";
+import { loadProvider } from "../../models/fixtures.ts";
+import { summarizeSessionUsage } from "../../../../src/harness/observability/stats/usage.ts";
+
+const temp = useTempDir("opi-stats-");
+preserveEnv("PI_CODING_AGENT_DIR");
 
 describe("stats collector", () => {
 	it("空会话没有对话轮次、费用或命中率", () => {
@@ -13,23 +18,24 @@ describe("stats collector", () => {
 	});
 
 	it("中断的请求缺少用量时只累计已知费用，不计算轮均费用", () => {
-		const { usage, cache, turns } = summarizeUsage([
-			assistant("cached", { input: 100, output: 10, cacheRead: 100, cacheWrite: 0, total: 210, cost: 1 }),
-			{ ...assistant("", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 }), stopReason: "aborted" },
-		]);
+		const manager = createTestSession();
+		manager.appendMessage({ role: "user", content: "分析问题", timestamp: 1 });
+		manager.appendMessage({ ...assistant("", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 }), stopReason: "aborted" });
+		manager.appendMessage({ role: "user", content: "继续", timestamp: 3 });
+		manager.appendMessage(assistant("回答", { input: 100, output: 10, cacheRead: 100, cacheWrite: 0, total: 210, cost: 1 }));
+		const { usage, turns } = summarizeSessionUsage(manager.getEntries());
 		expect(usage.costUsd).toBe(1);
-		expect(turns?.last.costUsd).toBeUndefined();
+		expect(turns?.last.costUsd).toBe(1);
 		expect(turns?.average.costUsd).toBeUndefined();
-		expect(cache).toEqual({ totalHitRate: 50 });
 	});
 
 	it("汇总对话用量和命中率，服务商明确报告免费的轮次计入平均费用", () => {
-		const messages: AssistantMessage[] = [
-			assistant("a1", { input: 1000, output: 200, cacheRead: 3000, cacheWrite: 500, total: 4700, cost: 0, fromProvider: true }),
-			assistant("a2", { input: 2000, output: 300, cacheRead: 6000, cacheWrite: 1000, total: 9300, cost: 0.02, fromProvider: true }),
-		];
-
-		const { usage, cache, turns } = summarizeUsage(messages);
+		const manager = createTestSession();
+		manager.appendMessage({ role: "user", content: "分析问题", timestamp: 1 });
+		manager.appendMessage(assistant("a1", { input: 1000, output: 200, cacheRead: 3000, cacheWrite: 500, total: 4700, cost: 0, fromProvider: true }));
+		manager.appendMessage({ role: "user", content: "比较方案", timestamp: 3 });
+		manager.appendMessage(assistant("a2", { input: 2000, output: 300, cacheRead: 6000, cacheWrite: 1000, total: 9300, cost: 0.02, fromProvider: true }));
+		const { usage, cache, turns } = summarizeSessionUsage(manager.getEntries());
 
 		expect(usage).toMatchObject({
 			inputTokens: 3000,
@@ -46,6 +52,22 @@ describe("stats collector", () => {
 		expect(cache.latestHitRate).toBeCloseTo(66.666, 2);
 		expect(cache.totalHitRate).toBeCloseTo(66.666, 2);
 		expect(cache.readWriteRatio).toBe(6);
+	});
+
+	it("重开会话区分免费对话模型和未定价的标题模型", async () => {
+		process.env.PI_CODING_AGENT_DIR = temp.path;
+		const { runtime } = await loadProvider(temp.path, {
+			models: [{ id: "free", cost: { input: 0, output: 1, cacheRead: 0, cacheWrite: 0 } }, { id: "title" }],
+			modelOverrides: { free: { cost: { output: 0 } } },
+		});
+		const manager = createTestSession();
+		const reply = assistant("回答", { input: 92, output: 138, cacheRead: 0, cacheWrite: 0, total: 230, cost: 0 });
+		manager.appendMessage({ role: "user", content: "分析问题", timestamp: 1 });
+		manager.appendMessage({ ...reply, provider: "gateway", model: "free" });
+		manager.appendUsage("auto_title", "gateway", "title", reply.usage);
+		const { byModel, turns } = summarizeSessionUsage(SessionManager.open(manager.getSessionFile()).getEntries(), runtime);
+		expect(byModel.map(row => row.costUsd)).toEqual([0, undefined]);
+		expect(turns?.average.costUsd).toBe(0);
 	});
 
 	it("实际响应按提供方和响应模型归组，与后台费用和会话总量对账", () => {

@@ -128,5 +128,8 @@ export type ProviderConfig = ModelsConfig["providers"][string];
 /** 原生 modelOverrides 是最终用户覆盖层，扩展选项遵循同一顺序。 */
 export function modelOptions(provider: ProviderConfig, id: string) {
 	const model = provider.models?.find((entry) => entry.id === id);
-	return { ...model, ...provider.modelOverrides?.[id] };
+	const override = provider.modelOverrides?.[id];
+	// 配置层只合并明确填写的费率，不使用模型目录为缺失价格补的零。
+	const cost = override?.cost ? { ...model?.cost, ...override.cost } : model?.cost;
+	return { ...model, ...override, cost };
 }

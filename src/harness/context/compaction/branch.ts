@@ -4,7 +4,7 @@ import type { SessionManager } from "../../session/history/manager.ts";
 import { projectContextEntry } from "../../session/history/projection.ts";
 import type { ContextEditEntry, SessionEntry } from "../../session/history/types.ts";
 import { estimateTokens } from "../budget.ts";
-import { computeFileLists, createFileOps, extractFileOpsFromMessage, formatFileOperations, restoreFileOps, serializeConversation } from "./conversation.ts";
+import { collectFiles, formatFileOperations, serializeConversation, summaryFiles, type FileLists } from "./conversation.ts";
 import { summarize, type SummaryRequest } from "./summary.ts";
 
 export function branchToSummarize(session: SessionManager, oldLeafId: string | null, newLeafId: string | null) {
@@ -15,34 +15,34 @@ export function branchToSummarize(session: SessionManager, oldLeafId: string | n
 
 function prepareBranchEntries(entries: SessionEntry[], tokenBudget: number) {
 	const messages: AgentMessage[] = [];
-	const fileOps = createFileOps();
+	const previous: FileLists[] = [];
 	let totalTokens = 0;
 	const edits = new Map<string, ContextEditEntry>();
 	for (const entry of entries) {
-		if (entry.type === "branch_summary") restoreFileOps(entry, fileOps);
+		if (entry.type === "branch_summary") previous.push(summaryFiles(entry));
 		if (entry.type === "context_edit") edits.set(entry.targetId, entry);
 	}
 	for (const entry of entries.toReversed()) {
 		// 压缩条目可能同时带有 system 快照，只把摘要发给模型。
-		const message = projectContextEntry(entry, edits.get(entry.id)).findLast(m => m.role !== "toolResult");
+		const message = projectContextEntry(entry, edits.get(entry.id)).at(-1);
 		if (!message) continue;
 
-		extractFileOpsFromMessage(message, fileOps);
+		// 工具结果只用于确认文件操作，不发送给分支摘要模型。
+		const tokens = message.role === "toolResult" ? 0 : estimateTokens(message);
 
-		const tokens = estimateTokens(message);
-
-		if (tokenBudget > 0 && totalTokens + tokens > tokenBudget) {
+		if (totalTokens + tokens > tokenBudget) {
 			if ((entry.type === "compaction" || entry.type === "branch_summary") && totalTokens < tokenBudget * 0.9) {
-				messages.unshift(message);
+				messages.push(message);
 			}
 			break;
 		}
 
-		messages.unshift(message);
+		messages.push(message);
 		totalTokens += tokens;
 	}
 
-	return { messages, fileOps };
+	messages.reverse();
+	return { messages: messages.filter(message => message.role !== "toolResult"), details: collectFiles(messages, previous) };
 }
 
 const BRANCH_SUMMARY_PREAMBLE = `The user explored a different conversation branch before returning here.
@@ -75,16 +75,14 @@ Use this EXACT format:
 - **[Decision]**: [Brief rationale]
 
 ## Next Steps
-1. [What should happen next to continue this work]
-
-Keep each section concise. Preserve exact file paths, function names, and error messages.`;
+1. [What should happen next to continue this work]`;
 
 export async function generateBranchSummary(entries: SessionEntry[], options: SummaryRequest & { reserveTokens: number; replaceInstructions?: boolean }) {
 	const { model, customInstructions, replaceInstructions, reserveTokens } = options;
-	const contextWindow = model.contextWindow || 128000;
-	const tokenBudget = contextWindow - reserveTokens;
+	const tokenBudget = model.contextWindow - reserveTokens;
+	if (tokenBudget <= 0) throw new Error(`branch_summary.reserve_tokens (${reserveTokens}) must be less than the model context window (${model.contextWindow}).`);
 
-	const { messages, fileOps } = prepareBranchEntries(entries, tokenBudget);
+	const { messages, details } = prepareBranchEntries(entries, tokenBudget);
 
 	if (messages.length === 0) {
 		return { summary: "No content to summarize", details: { readFiles: [], modifiedFiles: [] } };
@@ -101,10 +99,9 @@ export async function generateBranchSummary(entries: SessionEntry[], options: Su
 	} else {
 		instructions = BRANCH_SUMMARY_PROMPT;
 	}
-	const promptText = `<conversation>\n${conversationText}\n</conversation>\n\n${instructions}`;
+	const promptText = `${conversationText}\n\n${instructions}`;
 
 	const { text, usage } = await summarize(promptText, "Branch summarization", options);
-	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
-	const summary = BRANCH_SUMMARY_PREAMBLE + text + formatFileOperations(readFiles, modifiedFiles);
-	return { summary, usage, details: { readFiles, modifiedFiles } };
+	const summary = BRANCH_SUMMARY_PREAMBLE + text + formatFileOperations(details);
+	return { summary, usage, details };
 }

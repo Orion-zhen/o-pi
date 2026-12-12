@@ -5,6 +5,7 @@ import type { SourceEditor } from "../../../../../src/gui/frontend/forms/source-
 import { SettingsStateContext, useSettingsCoordinator } from "../../../../../src/gui/frontend/forms/drafts.tsx";
 import { SettingsActions } from "../../../../../src/gui/frontend/forms/settings-controls.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
 
@@ -19,14 +20,14 @@ beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 });
 const settings: ComponentProps<typeof AgentSettings>["settings"] = {
-	cacheWarming: "idle", compaction: true, reserveTokens: 16384, keepRecentTokens: 20000, steering: "one-at-a-time", followUp: "one-at-a-time", autoResize: true, blockImages: false,
+	...guiSnapshot().settings, steering_mode: "one-at-a-time", follow_up_mode: "one-at-a-time",
 };
 type AgentSend = ComponentProps<typeof AgentSettings>["send"];
 function View({ send, query, current = settings }: Pick<ComponentProps<typeof AgentSettings>, "send" | "query"> & { current?: typeof settings }) {
 	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext value={state}>
 		<output data-dirty={state.dirty} />
-		<AgentSettings settings={current} send={send} query={query} disabled={false} />
+		<AgentSettings settings={current} models={[]} currentModel={null} send={send} query={query} disabled={false} />
 		<SettingsActions count={state.dirtyPages.size} saving={state.saving} blocked={state.blocked} disabled={false}
 			error={state.error} status={state.status} save={state.save} discard={state.discard} />
 	</SettingsStateContext></TooltipProvider>;
@@ -55,7 +56,7 @@ it("表单草稿阻止打开源码，改回原值取消修改，保存使用会�
 	expect(named("session.jsonc")?.disabled).toBe(false);
 	await click(toggle());
 	await click(named("保存"));
-	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", ...settings, autoResize: false });
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", changes: { "images.auto_resize": false } });
 	expect(query).not.toHaveBeenCalled();
 });
 
@@ -78,7 +79,7 @@ it("消息队列和缓存保温显示 schema 标题，修改、放弃和保存�
 	await click(choice);
 	await click(choices(steering_mode.title).find((choice) => choice.closest("label")?.textContent === "一次发送全部"));
 	await click(named("保存"));
-	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", ...settings, steering: "all", cacheWarming: "off" });
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", changes: { steering_mode: "all", cache_warming: "off" } });
 	expect(query).not.toHaveBeenCalled();
 });
 
@@ -87,7 +88,7 @@ it("表单改回原值后跟随最新会话设置，不留下旧草稿", async (
 	await render(<View {...props} />);
 	await click(toggle());
 	await click(toggle());
-	await render(<View {...props} current={{ ...settings, autoResize: false }} />);
+	await render(<View {...props} current={{ ...settings, images: { ...settings.images, auto_resize: false } }} />);
 	expect(toggle()?.getAttribute("aria-checked")).toBe("false");
 	expect(named("保存")?.disabled).toBe(true);
 });

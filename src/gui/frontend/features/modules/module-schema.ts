@@ -12,6 +12,12 @@ export interface ModuleConfigField {
 	choices?: ModuleConfigChoice[];
 }
 
+export function displayField(fields: Record<string, ModuleConfigField>, path: string) {
+	const field = fields[path];
+	if (!field?.title) throw new Error(`设置字段缺少 schema 标题: ${path}`);
+	return { ...field, title: field.title };
+}
+
 function schemaChoices(node: unknown): ModuleConfigChoice[] | undefined {
 	if (!isRecord(node)) return;
 	if (Array.isArray(node.enum) && node.enum.every((value: unknown) => typeof value === "string")) {

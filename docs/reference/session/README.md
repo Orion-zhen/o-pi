@@ -23,4 +23,10 @@ JSONL 只用于持久化和回放。修改文件格式或回放逻辑时，遵�
 
 [`SessionRecovery`](../../../src/harness/session/recovery.ts) 协调压缩时机、取消和重试。[上下文压缩](../../../src/harness/context/compaction/)负责选择截断点并生成摘要。`/compact` 可附带摘要要求。
 
+在「设置 → 对话交互 → 上下文压缩」或 `configs/session.jsonc` 中设置 `compaction.model`（`provider/model`）和 `compaction.thinking_level`（`off`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`）。两项默认均为 `null`，分别沿用主会话的模型和思考等级。实际等级按压缩模型的能力调整。若配置等级与生效等级不同，界面同时显示两者。切换模型不会改写思考等级。指定模型不可用时，压缩报错，不切换到其他模型。
+
+这些设置适用于 `/compact`、自动压缩和溢出恢复，不影响主会话和分支摘要。触发阈值和近期对话保留量仍按主会话模型匹配 `compaction.model_overrides`。选择压缩模型时，确保它的上下文窗口能容纳待摘要的内容。
+
+分支摘要使用主会话模型。`branch_summary.reserve_tokens` 必须小于该模型的上下文窗口，否则生成摘要时会报错，当前分支保持不变。
+
 如果只想从模型上下文移除成对的工具调用和结果，使用 [`/prune`](../context/prune.md)。它保留原始历史。压缩已移除恢复所需的事务时，`/prune restore` 无法恢复该次裁剪。

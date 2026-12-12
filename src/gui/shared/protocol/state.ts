@@ -2,7 +2,7 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { SessionInput } from "../../../harness/session/turn/input.ts";
 import type { SessionRecovery } from "../../../harness/session/recovery.ts";
-import type { CacheWarmingMode } from "../../../harness/models/requests/cache-warming-mode.ts";
+import type { SessionPreferences } from "../../../harness/session/settings/types.ts";
 import type { AutoTitleState } from "../../../harness/session/auto-title/session.ts";
 import type { CodexSpeed } from "../../../harness/models/codex-speed/types.ts";
 import type { UsageSnapshot } from "../../../harness/models/usage/types.ts";
@@ -12,7 +12,6 @@ import type { ApprovalUnit } from "../../../harness/tools/approval/types.ts";
 import type { GuiEntry, GuiMessage, GuiNestedCalls, GuiToolOutput } from "../messages/types.ts";
 import type { GuiToolSelectionItem } from "../config/mcp.ts";
 import type { ToolPreset } from "../../../harness/tools/defaults/types.ts";
-import type { queueModes } from "../../../harness/runtime/interactive/actions.ts";
 
 export type SessionTarget = { id: string } | { path: string };
 
@@ -115,16 +114,7 @@ export interface GuiSnapshot {
 	context: { tokens: number | null; contextWindow: number; percent: number | null } | null;
 	stats: { tokens: number; cost: number; costFromProvider: boolean };
 	queue: SessionInput["queue"];
-	settings: {
-		cacheWarming: CacheWarmingMode;
-		compaction: boolean;
-		reserveTokens: number;
-		keepRecentTokens: number;
-		steering: typeof queueModes[number];
-		followUp: typeof queueModes[number];
-		autoResize: boolean;
-		blockImages: boolean;
-	};
+	settings: SessionPreferences;
 	commands: { name: string; description: string; origin?: string }[];
 	tools: (GuiToolSelectionItem & { callable: boolean })[];
 	modelTools: string[];

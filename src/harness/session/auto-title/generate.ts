@@ -19,15 +19,11 @@ export async function generateTitle(
 		if (text) transcript.push(`${message.role === "user" ? "User" : "Assistant"}:\n${truncate(text, 2000)}`);
 	}
 	if (!transcript.length) throw new Error("Auto-title requires user or assistant text.");
-	let model: Model<Api> | undefined = ctx.model;
-	if (config.model !== null) {
-		model = ctx.modelRegistry.getAll().find((candidate) => `${candidate.provider}/${candidate.id}` === config.model);
-	}
-	if (!model) throw new Error("Auto-title model is unavailable.");
+	const model = ctx.modelRegistry.resolveModel(config.model, ctx.model);
 	signal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
 	signal.throwIfAborted();
 	const reasoning = clampThinkingLevel(model, config.thinking_level);
-	const response = await ctx.modelRegistry.streamSimple(
+	const response = await ctx.modelRegistry.stream(
 		model,
 		{
 			systemPrompt: config.system_prompt,

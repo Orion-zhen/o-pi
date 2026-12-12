@@ -5,6 +5,8 @@
 	"cache_warming": "streaming",
 	"compaction": {
 		"enabled": true,
+		"model": null,
+		"thinking_level": null,
 		"reserve_tokens": 16384,
 		"keep_recent_tokens": 20000,
 		"model_overrides": {}

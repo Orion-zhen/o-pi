@@ -2,7 +2,7 @@ import { compact, type CompactionResult } from "../context/compaction/compact.ts
 import { prepareCompaction, type CompactionPreparation } from "../context/compaction/prepare.ts";
 import { branchToSummarize, generateBranchSummary } from "../context/compaction/branch.ts";
 import type { AgentContext, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
-import { type Api, contentText, retryDelayMs, type RetryPolicy } from "@earendil-works/pi-ai";
+import { type Api, clampThinkingLevel, contentText, retryDelayMs, type RetryPolicy } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage, type Model,
 	isContextOverflow, isRecoverableLength, isRetryableAssistantError,
@@ -298,13 +298,18 @@ export class SessionRecovery {
 		}
 	}
 
-	private summaryRequest(task: SummaryTask, model: Model<Api>, customInstructions?: string): SummaryRequest {
+	private summaryRequest(task: SummaryTask, current: Model<Api>, customInstructions?: string): SummaryRequest {
 		const { kind, controller } = task;
+		const { settingsManager, modelRuntime, thinkingLevel } = this.session;
+		const { compaction } = settingsManager.session.value;
+		const branch = kind === "branchSummary";
+		const model = branch ? current : modelRuntime.resolveModel(compaction.model, current);
 		return {
-			model, thinkingLevel: this.session.thinkingLevel, signal: controller.signal,
+			model, thinkingLevel: branch ? thinkingLevel : clampThinkingLevel(model, compaction.thinking_level ?? thinkingLevel),
+			signal: controller.signal,
 			...(customInstructions !== undefined && { customInstructions }),
 			streamFn: this.session.agent.streamFunction,
-			retry: this.session.settingsManager.getRetrySettings(),
+			retry: settingsManager.getRetrySettings(),
 			callbacks: {
 				onRetryScheduled: (attempt, maxAttempts, delayMs, errorMessage) => {
 					task.retry = { attempt, maxAttempts, retryAt: Date.now() + delayMs };

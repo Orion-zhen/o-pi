@@ -10,7 +10,7 @@
 | `bun run build:remote-worker` | SSH 与 WSL 共用的远程 worker 单文件程序，见[部署步骤](../../guides/remote-workspaces.md) |
 | `bun run build:web` | Web 单文件程序和内嵌前端 |
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
-| `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` 和 `dist/reader.gz` |
+| `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` 和 `dist/reader/` |
 | `bun run tar:web`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
 | `bun run tar:desktop` | 依赖系统 Electron 的 `.tar.zst` 包 |
 | `bun run tar:desktop --dir` | 只生成 `dist/desktop/app/` |
@@ -71,7 +71,7 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 
 Web 和远程 worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。Web 也从二进制读取文档和离线会话阅读器。Web 直接提供内嵌的前端文件。
 
-`scripts/build/assets.mjs` 从仓库收集默认配置、schema、文档和许可。Web 和 Desktop 携带 opi 的 `docs/` 和 `assets/reader.gz`。Vite 将聊天组件、样式、公式和图表渲染依赖打包成一个压缩脚本。Codemode worker 来自 `pi-codemode/worker`，QuickJS 和图片处理 WASM 分别来自 `quickjs-wasi` 和 `@silvia-odwyer/photon-node`。远端 worker 不需要 GUI、离线阅读器或脚本沙箱。
+`scripts/build/assets.mjs` 从仓库收集默认配置、schema、文档和许可。Web 和 Desktop 携带 opi 的 `docs/` 和 `assets/reader/`。Vite 分别压缩离线阅读器、公式和图表渲染脚本。导出 HTML 时，opi 压缩完整会话，按所有分支的 Markdown 内容嵌入所需的渲染脚本。Codemode worker 来自 `pi-codemode/worker`，QuickJS 和图片处理 WASM 分别来自 `quickjs-wasi` 和 `@silvia-odwyer/photon-node`。远端 worker 不需要 GUI、离线阅读器或脚本沙箱。
 
 模型通过 `read` 读取 `opi://docs/reference/tools/codemode/scripts.md` 等随包文档。该路径只在文件读取工具中解析，由宿主提供，不能作为外部 Shell 路径。
 

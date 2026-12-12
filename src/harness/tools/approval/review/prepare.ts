@@ -34,11 +34,10 @@ export function prepareReview(ctx: GateContext, config: ApprovalGateConfig["ai_r
 	return {
 		delay: config.auto_apply_seconds * 1000,
 		async run(signal) {
-			const model = config.model === null ? ctx.model : ctx.modelRegistry.getAll().find(m => `${m.provider}/${m.id}` === config.model);
-			if (!model) throw new Error("Approval model unavailable.");
+			const model = ctx.modelRegistry.resolveModel(config.model, ctx.model);
 			const reasoning = clampThinkingLevel(model, config.thinking_level);
 			const content = reviewContext(ctx.sessionManager.getBranch(), id, config, request, decision);
-			const result = await ctx.modelRegistry.streamSimple(model, { systemPrompt: reviewPrompt, tools: [submit], messages: [{ role: "user", content, timestamp: Date.now() }] },
+			const result = await ctx.modelRegistry.stream(model, { systemPrompt: reviewPrompt, tools: [submit], messages: [{ role: "user", content, timestamp: Date.now() }] },
 				{ signal, maxRetries: 0, ...(reasoning === "off" ? {} : { reasoning }) }).result();
 			signal.throwIfAborted();
 			recordUsage(result);

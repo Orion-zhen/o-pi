@@ -14,7 +14,7 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 	const entries = sessionManager.getEntries();
 	const projection = sessionManager.buildSessionProjection();
 	const messages = entries.flatMap(entry => entry.type === "message" ? [entry.message] : []);
-	const usage = summarizeSessionUsage(entries);
+	const usage = summarizeSessionUsage(entries, session.modelRuntime);
 	const allTools = loadout.getAllTools();
 	const activeTools = loadout.getActiveToolNames().filter(name => !loadout.isHidden(name));
 	const contextWindow = model?.contextWindow ?? 0;

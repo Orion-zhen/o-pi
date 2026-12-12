@@ -2,12 +2,10 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { sessionEntryToContextMessages } from "../../session/history/projection.ts";
 import type { ProjectedSessionEntry, SessionProjection } from "../../session/history/types.ts";
 import { estimateProjectedContextTokens, estimateTokens } from "../budget.ts";
-import { createFileOps, extractFileOpsFromMessage, restoreFileOps, type FileOperations } from "./conversation.ts";
+import { collectFiles, formatFileOperations, summaryFiles, type FileLists } from "./conversation.ts";
 
-function getMessagesFromProjectedEntryForCompaction(entry: ProjectedSessionEntry): AgentMessage[] {
-	if (entry.sourceEntry.type === "compaction") return [];
-
-	return entry.messages.filter((message) => message.role !== "system");
+function summaryMessages(entry: ProjectedSessionEntry) {
+	return entry.messages.filter(message => message.role !== "system");
 }
 
 function isTurnStartMessage(message: AgentMessage): boolean {
@@ -19,104 +17,61 @@ function isCutPointMessage(message: AgentMessage): boolean {
 	return message.role === "assistant" || isTurnStartMessage(message);
 }
 
-interface CutPointResult {
-	firstKeptEntryIndex: number;
-	turnStartIndex: number;
-	isSplitTurn: boolean;
-}
+type SummaryPlan =
+	| { kind: "history"; history: AgentMessage[] }
+	| { kind: "prefix"; prefix: AgentMessage[] }
+	| { kind: "both"; history: AgentMessage[]; prefix: AgentMessage[] };
 
 export interface CompactionPreparation {
 	firstKeptEntryId: string;
-	messagesToSummarize: AgentMessage[];
-	turnPrefixMessages: AgentMessage[];
 	tokensBefore: number;
 	previousSummary: string | undefined;
-	fileOps: FileOperations;
+	plan: SummaryPlan;
+	details: FileLists;
 }
 
-function isProjectedTurnStart(entry: ProjectedSessionEntry): boolean {
-	if (entry.sourceEntry.type === "compaction") return false;
-	return entry.messages.some(isTurnStartMessage);
+// 失败回复已被重试流程隐藏，避免把它当成需要保留的最后一轮。
+function recoveryStart(suffix: ProjectedSessionEntry[]) {
+	if (suffix.some(entry => entry.sourceEntry.type === "compaction" || entry.messages.length)) return;
+	if (!suffix.some(({ sourceEntry }) => sourceEntry.type === "message" && sourceEntry.message.role === "assistant")) return;
+	const omitted = new Set(suffix.filter(entry => sessionEntryToContextMessages(entry.sourceEntry).length).map(entry => entry.sourceEntry.id));
+	for (const { sourceEntry } of suffix) {
+		if (sourceEntry.type === "context_edit" && sourceEntry.replacement !== null && !omitted.has(sourceEntry.targetId)) return;
+	}
+	return suffix[0];
 }
 
-function findProjectedTurnStartIndex(entries: ProjectedSessionEntry[], entryIndex: number, startIndex: number): number {
-	for (let i = entryIndex; i >= startIndex; i--) {
-		const entry = entries[i];
-		if (entry && isProjectedTurnStart(entry)) return i;
-	}
-	return -1;
-}
-
-function findProjectedCutPoint(
-	entries: ProjectedSessionEntry[],
-	startIndex: number,
-	endIndex: number,
-	keepRecentTokens: number,
-): CutPointResult {
-	const cutPoints: number[] = [];
-	for (let i = startIndex; i < endIndex; i++) {
-		const entry = entries[i];
-		if (entry && entry.sourceEntry.type !== "compaction" && entry.messages.some(isCutPointMessage)) cutPoints.push(i);
-	}
-	const firstCut = cutPoints[0];
-	const lastCut = cutPoints.at(-1);
-	if (firstCut === undefined || lastCut === undefined) {
-		return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
-	}
-
-	let accumulatedTokens = 0;
+function findProjectedCutPoint(entries: ProjectedSessionEntry[], keepRecentTokens: number) {
+	let firstKept: ProjectedSessionEntry | undefined;
+	let tokens = 0;
 	let exceededBudget = false;
-	let cutIndex = firstCut;
-	for (let i = endIndex - 1; i >= startIndex; i--) {
-		const messageTokens = entries[i]?.messages.reduce((sum, message) => sum + estimateTokens(message), 0) ?? 0;
-		if (messageTokens === 0) continue;
-		accumulatedTokens += messageTokens;
-		if (accumulatedTokens >= keepRecentTokens) {
-			exceededBudget = true;
-			// 保留区间不能从工具结果开始，否则会丢失对应调用。
-			cutIndex = cutPoints.find((candidate) => candidate >= i) ?? lastCut;
-			break;
+	for (const entry of entries.toReversed()) {
+		// 保留区间不能从工具结果开始。若末尾只有结果，向前保留对应调用。
+		if (entry.messages.some(isCutPointMessage)) firstKept = entry;
+		for (const message of entry.messages) tokens += estimateTokens(message);
+		exceededBudget = tokens > 0 && tokens >= keepRecentTokens;
+		if (exceededBudget && firstKept) break;
+	}
+	if (!firstKept) return;
+
+	const cutIndex = entries.indexOf(firstKept);
+	const before = entries.slice(0, cutIndex);
+	const next = exceededBudget && recoveryStart(entries.slice(cutIndex + 1));
+	if (next) {
+		before.push(firstKept);
+		firstKept = next;
+	} else {
+		let previous = before.at(-1);
+		while (previous && previous.sourceEntry.type !== "compaction" && !previous.messages.length) {
+			firstKept = previous;
+			before.pop();
+			previous = before.at(-1);
 		}
 	}
-
-	const suffix = entries.slice(cutIndex + 1, endIndex);
-	const isIntrinsicallyVisible = (entry: ProjectedSessionEntry): boolean =>
-		entry.sourceEntry.type !== "context_edit" && sessionEntryToContextMessages(entry.sourceEntry).length > 0;
-	const isOmitted = (entry: ProjectedSessionEntry): boolean =>
-		isIntrinsicallyVisible(entry) && entry.messages.length === 0;
-	const omittedSuffixIds = new Set(suffix.filter(isOmitted).map((entry) => entry.sourceEntry.id));
-	const hasExternalReplacement = suffix.some(
-		(entry) =>
-			entry.sourceEntry.type === "context_edit" &&
-			entry.sourceEntry.replacement !== null &&
-			!omittedSuffixIds.has(entry.sourceEntry.targetId),
-	);
-	// 失败回复已被重试流程隐藏，避免把它当成需要保留的最后一轮。
-	const isRecoveryOmissionSuffix =
-		exceededBudget &&
-		!hasExternalReplacement &&
-		suffix.some(
-			(entry) =>
-				entry.sourceEntry.type === "message" && entry.sourceEntry.message.role === "assistant" && isOmitted(entry),
-		) &&
-		suffix.every(
-			(entry) => entry.sourceEntry.type !== "compaction" && (!isIntrinsicallyVisible(entry) || isOmitted(entry)),
-		);
-	if (isRecoveryOmissionSuffix) cutIndex++;
-
-	while (cutIndex > startIndex) {
-		const previous = entries[cutIndex - 1];
-		if (!previous || previous.sourceEntry.type === "compaction" || previous.messages.length > 0) break;
-		cutIndex--;
-	}
-	const first = entries[cutIndex];
-	const startsTurn = first && isProjectedTurnStart(first);
-	const turnStartIndex = startsTurn ? -1 : findProjectedTurnStartIndex(entries, cutIndex, startIndex);
-	return {
-		firstKeptEntryIndex: cutIndex,
-		turnStartIndex,
-		isSplitTurn: !startsTurn && turnStartIndex !== -1,
-	};
+	// 若截断点落在一轮中间，单独摘要该轮开头。没有轮次起点时全部归入历史。
+	const startsTurn = firstKept.messages.some(isTurnStartMessage);
+	const turnStart = startsTurn ? before.length : before.findLastIndex(entry => entry.messages.some(isTurnStartMessage));
+	return { firstKeptEntryId: firstKept.sourceEntry.id, before, historyEnd: turnStart < 0 ? before.length : turnStart };
 }
 
 export function prepareCompaction(
@@ -128,37 +83,25 @@ export function prepareCompaction(
 
 	const first = projectedEntries[0]?.sourceEntry;
 	const previous = first?.type === "compaction" ? first : undefined;
-	const boundaryStart = previous ? 1 : 0;
-	const boundaryEnd = projectedEntries.length;
-	const cutPoint = findProjectedCutPoint(projectedEntries, boundaryStart, boundaryEnd, settings.keepRecentTokens);
+	const cutPoint = findProjectedCutPoint(previous ? projectedEntries.slice(1) : projectedEntries, settings.keepRecentTokens);
+	if (!cutPoint) return;
+	const { firstKeptEntryId, before, historyEnd } = cutPoint;
+	const history = before.slice(0, historyEnd).flatMap(summaryMessages);
+	const prefix = before.slice(historyEnd).flatMap(summaryMessages);
+	if (!history.length && !prefix.length) return;
+	const plan: SummaryPlan = !history.length ? { kind: "prefix", prefix }
+		: !prefix.length ? { kind: "history", history } : { kind: "both", history, prefix };
 
-	const firstKeptEntry = projectedEntries[cutPoint.firstKeptEntryIndex]?.sourceEntry;
-	if (!firstKeptEntry?.id) return undefined;
-	const firstKeptEntryId = firstKeptEntry.id;
-	const historyEnd = cutPoint.isSplitTurn ? cutPoint.turnStartIndex : cutPoint.firstKeptEntryIndex;
-
-	const messagesToSummarize = projectedEntries
-		.slice(boundaryStart, historyEnd)
-		.flatMap(getMessagesFromProjectedEntryForCompaction);
-	const turnPrefixMessages = cutPoint.isSplitTurn
-		? projectedEntries
-				.slice(cutPoint.turnStartIndex, cutPoint.firstKeptEntryIndex)
-				.flatMap(getMessagesFromProjectedEntryForCompaction)
-		: [];
-
-	if (messagesToSummarize.length === 0 && turnPrefixMessages.length === 0) return undefined;
-
-	const fileOps = createFileOps();
-	if (previous) restoreFileOps(previous, fileOps);
-	for (const message of messagesToSummarize) extractFileOpsFromMessage(message, fileOps);
-	for (const message of turnPrefixMessages) extractFileOpsFromMessage(message, fileOps);
-
+	let previousSummary = previous?.summary;
+	const files = previous && summaryFiles(previous);
+	if (files && previousSummary) {
+		// 只移除与结构化记录完全一致的自生成尾注，不解析摘要正文。
+		const footer = formatFileOperations(files);
+		if (footer && previousSummary.endsWith(footer)) previousSummary = previousSummary.slice(0, -footer.length);
+	}
 	return {
-		firstKeptEntryId,
-		messagesToSummarize,
-		turnPrefixMessages,
+		firstKeptEntryId, plan, previousSummary,
 		tokensBefore: estimateProjectedContextTokens(projection),
-		previousSummary: previous?.summary,
-		fileOps,
+		details: collectFiles(history.concat(prefix), files ? [files] : []),
 	};
 }

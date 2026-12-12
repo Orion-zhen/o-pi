@@ -8,7 +8,12 @@ export interface SessionPreferences {
 	steering_mode: QueueMode;
 	follow_up_mode: QueueMode;
 	cache_warming: CacheWarmingMode;
-	compaction: Tokens & { enabled: boolean; model_overrides: Record<string, Partial<Tokens>> };
+	compaction: Tokens & {
+		enabled: boolean;
+		model: string | null;
+		thinking_level: ModelThinkingLevel | null;
+		model_overrides: Record<string, Partial<Tokens>>;
+	};
 	branch_summary: { reserve_tokens: number };
 	images: { auto_resize: boolean; block_images: boolean };
 }

@@ -25,16 +25,8 @@ import { TooltipProvider } from "@/ui/tooltip.tsx";
 import "./chat-styles.ts";
 import "@/features/sessions/sessions.css";
 
-function readSession(): SessionExport {
-	const encoded = document.getElementById("session-data")?.textContent;
-	if (!encoded) throw new Error("缺少会话数据。");
-	const binary = atob(encoded);
-	const bytes = new Uint8Array(binary.length);
-	for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-	return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-const data = readSession();
+declare const opiSession: SessionExport;
+const data = opiSession;
 const payloads = new GuiPayloads();
 const labels = new Map<string, string | undefined>();
 const latestChild = new Map<string, string>();

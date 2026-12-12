@@ -27,7 +27,7 @@ export default defineConfig({
 		async writeBundle(options) {
 			if (!options.dir) throw new Error("缺少 GUI 输出目录。");
 			await writeFile(path.resolve(options.dir, "../pi-sdk.json"), JSON.stringify(piSdk));
-			await writeFile(path.resolve(options.dir, "../reader.gz"), await buildReader(root, alias));
+			await buildReader(root, alias, path.resolve(options.dir, "../reader"));
 			const source = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
 			const target = path.resolve(options.dir, "pdf");
 			await mkdir(target, { recursive: true });

@@ -150,7 +150,7 @@ it("重开已编辑的溢出回复时按原条目 ID 隐藏失败尝试", async 
 	appendPiReplacement(manager, failed.id, "EDITED_FAILURE");
 	const file = manager.getSessionFile();
 	const client = await start(file);
-	await dispatchCurrent(client, { action: "settings", ...readSnapshot(client).settings, compaction: true });
+	await dispatchCurrent(client, { action: "settings", changes: { "compaction.enabled": true } });
 	await dispatchCurrent(client, prompt("CONTINUE"));
 	const history = SessionManager.open(file).getBranch();
 	expect(history).toContainEqual(failed);
@@ -210,6 +210,20 @@ it("压缩保存 system、用量和保留区间，重开只向模型发送摘要
 	expect(next.match(/<summary>/g)).toHaveLength(1);
 	expect(next).toContain("AFTER_COMPACTION");
 	expect(next).not.toContain("EDITED_QUESTION");
+});
+
+it("分支摘要预留量耗尽模型窗口时不发送请求，保留原分支", async () => {
+	await writeConfigs(agent, { session: { branch_summary: { reserve_tokens: 128000 } } });
+	const client = await start();
+	await dispatchCurrent(client, prompt("COMMON"));
+	const target = readSnapshot(client).leafId;
+	if (!target) throw new Error("缺少分支");
+	await dispatchCurrent(client, prompt("OTHER_BRANCH"));
+	const { leafId } = readSnapshot(client);
+	const before = server.requests.length;
+	await expect(dispatchCurrent(client, { action: "navigate", entryId: target, summarize: true })).rejects.toThrow("branch_summary.reserve_tokens");
+	expect(server.requests).toHaveLength(before);
+	expect(readSnapshot(client)).toMatchObject({ leafId, compacting: false });
 });
 
 it("分支摘要引用原叶，JSONL 仅导出当前分支", async () => {

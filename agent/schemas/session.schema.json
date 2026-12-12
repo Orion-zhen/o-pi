@@ -39,17 +39,31 @@
 					"type": "boolean",
 					"title": "自动压缩"
 				},
+				"model": {
+					"title": "压缩模型",
+					"anyOf": [
+						{ "type": "null" },
+						{ "type": "string", "pattern": "^[^/\\s]+/[^\\s]+$" }
+					]
+				},
+				"thinking_level": {
+					"title": "压缩思考等级",
+					"anyOf": [
+						{ "type": "null" },
+						{ "type": "string", "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"] }
+					]
+				},
 				"reserve_tokens": {
 					"type": "integer",
 					"minimum": 0,
 					"maximum": 9007199254740991,
-					"title": "压缩触发阈值（剩余量）"
+					"title": "剩余空间阈值"
 				},
 				"keep_recent_tokens": {
 					"type": "integer",
 					"minimum": 0,
 					"maximum": 9007199254740991,
-					"title": "保留近期对话"
+					"title": "近期对话保留量"
 				},
 				"model_overrides": {
 					"type": "object",

@@ -11,9 +11,19 @@ interface ConfigGroup {
 	fields: ConfigField[];
 	disclosure?: { title: string; fields: ConfigField[] };
 }
-const field = (path: string, type?: ConfigField["type"]): ConfigField =>
+const field = <Path extends string>(path: Path, type?: ConfigField["type"]): ConfigField & { path: Path } =>
 	({ path, ...(type ? { type } : {}) });
 const permission = (tool: string) => field(`tools.${tool}.default_action`);
+
+export const sessionGroups = [
+	{ title: "消息队列", fields: [field("steering_mode"), field("follow_up_mode")] },
+	{ title: "图片处理", fields: [field("images.auto_resize"), field("images.block_images")] },
+	{ title: "上下文压缩", fields: [
+		field("compaction.enabled"), field("compaction.model", "model"), field("compaction.thinking_level", "thinking"),
+		field("compaction.reserve_tokens"), field("compaction.keep_recent_tokens"),
+	] },
+	{ title: "提示词缓存", fields: [field("cache_warming")] },
+] satisfies ConfigGroup[];
 
 export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 	notices: [

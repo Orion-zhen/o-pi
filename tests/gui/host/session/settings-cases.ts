@@ -1,7 +1,6 @@
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CACHE_WARMING_MODES } from "../../../../src/harness/models/requests/cache-warming-mode.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 import { dispatchCurrent, queryCurrent } from "../current-session.ts";
@@ -63,16 +62,14 @@ export function settingsTests(context: () => { host: GuiClient; agentDir: string
 			expect(await readFile(project, "utf8")).toBe('{"default_tools":["read"]}');
 		});
 
-		it.each(CACHE_WARMING_MODES)("缓存预热 %s 沿用会话选项并写入全局配置，新会话恢复", async (mode) => {
+		it("修改缓存保温后保留其他配置，新会话沿用修改", async () => {
 			const { host, agentDir } = context();
 			const file = path.join(agentDir, "configs/session.jsonc");
 			const before = JSON.parse(await readFile(file, "utf8"));
-			const snapshot = readSnapshot(host);
-			await dispatchCurrent(host, { action: "settings", ...snapshot.settings, cacheWarming: mode });
-			expect(readSnapshot(host).settings.cacheWarming).toBe(mode);
-			expect(JSON.parse(await readFile(file, "utf8"))).toEqual(mode === snapshot.settings.cacheWarming ? before : { ...before, cache_warming: mode });
+			await dispatchCurrent(host, { action: "settings", changes: { cache_warming: "idle" } });
+			expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...before, cache_warming: "idle" });
 			await dispatchCurrent(host, { action: "new" });
-			expect(readSnapshot(host).settings.cacheWarming).toBe(mode);
+			expect(readSnapshot(host).settings.cache_warming).toBe("idle");
 		});
 	});
 }

@@ -3,7 +3,7 @@ import { Check, Copy } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { AnimatePresence } from "motion/react";
 import { Crossfade, Fade, Reveal } from "@/ui/motion/animated.tsx";
-import { settle } from "@/ui/motion/transitions.ts";
+import { feedback, settle } from "@/ui/motion/transitions.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ContextRing } from "@/ui/context-ring.tsx";
 import { useClipboard } from "@/ui/use-clipboard.ts";
@@ -30,11 +30,13 @@ function ContextWindow({ context }: { context: ContextStats }) {
 				initial={{ width: 0, opacity: 0 }} animate={{ width: "7em", opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={settle}
 				aria-label="上下文占用" aria-valuenow={Math.min(100, used)} aria-valuetext={percent(used)}>
 				<ContextRing className="size-full" percent={used} />
-				<strong>{changingText(percent(used))}</strong>
+				<strong><AnimatedNumber value={used} format={percent} transition={feedback} /></strong>
 			</Fade>}</AnimatePresence>
 			<div className="report-capacity">
-				<strong>{context.totalTokens !== undefined && context.confidence === "estimated" && "约 "}{changingText(number(context.totalTokens))}{context.totalTokens !== undefined && <small> Token</small>}</strong>
-				{context.contextWindow !== undefined && <small>总容量 {changingText(number(context.contextWindow))} Token</small>}
+				<strong>{context.totalTokens === undefined ? "暂无数据" : <>
+					{context.confidence === "estimated" && "约 "}<AnimatedNumber value={context.totalTokens} /><small> Token</small>
+				</>}</strong>
+				{context.contextWindow !== undefined && <small>总容量 <AnimatedNumber value={context.contextWindow} /> Token</small>}
 			</div>
 		</div>
 		<Section title="来源估算" summary={largest?.share === undefined ? "暂无数据" : `${contextLabels[largest.id]}占 ${percent(largest.share)}`}>

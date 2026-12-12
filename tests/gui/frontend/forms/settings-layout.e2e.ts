@@ -1,3 +1,4 @@
+import { configureModel } from "../../helpers/model-fixture.ts";
 import { moduleField } from "../../helpers/module-settings.ts";
 import { readGuiDefaults } from "../../../../src/gui/host/config/preferences.ts";
 import { settingsCategories } from "../../../../src/gui/frontend/app/settings/navigation.ts";
@@ -87,6 +88,28 @@ test("设置按章节分组、逐行排列，布尔项开关名称与行标题�
 		for (const { name, title } of switches) expect(name).toBe(title);
 		expect(await content.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 	}
+});
+
+test.describe("压缩模型配置", () => {
+	test.beforeEach(async ({ workspace: { agentDir } }) => {
+		await configureModel(agentDir, "http://127.0.0.1:1/v1", "local", { reasoning: false });
+		await writeFile(path.join(agentDir, "configs/session.jsonc"), '{"compaction":{"enabled":false,"model":"local/removed","thinking_level":"high"}}');
+	});
+
+	test("重置已失效的压缩模型并保存当前模型支持的思考等级", async ({ gui: { page }, workspace: { agentDir } }) => {
+		await open(page);
+		await selectSettingsCategory(page, "对话交互");
+		const panel = settings(page);
+		const thinking = panel.getByRole("combobox", { name: "压缩思考等级" });
+		await expect(thinking).toBeDisabled();
+		await panel.getByRole("button", { name: "重置压缩模型" }).click();
+		await expect(thinking).toHaveText("high（当前按 off 执行）");
+		await selectSetting(page, "压缩思考等级", "off");
+		await panel.getByRole("button", { name: "保存", exact: true }).click();
+		await expect(panel.getByRole("status", { name: "已保存", exact: true })).toBeVisible();
+		const saved = parse(await readFile(path.join(agentDir, "configs/session.jsonc"), "utf8"));
+		expect(saved.compaction).toEqual({ enabled: false, thinking_level: "off" });
+	});
 });
 
 test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async ({ gui: { page }, workspace: { agentDir } }) => {

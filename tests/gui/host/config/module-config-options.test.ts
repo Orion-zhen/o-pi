@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { configAt } from "../../../../src/gui/frontend/features/modules/module-draft.ts";
+import { configAt } from "../../../../src/harness/workspace/config/values.ts";
 import { moduleConfigFields } from "../../../../src/gui/frontend/features/modules/module-schema.ts";
 import { moduleGroups } from "../../../../src/gui/frontend/features/modules/module-fields.ts";
 import { moduleConfigIds } from "../../../../src/gui/shared/config/modules.ts";

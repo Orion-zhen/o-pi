@@ -1,10 +1,36 @@
 import type { AgentState } from "@earendil-works/pi-agent-core";
+import type { Nodes } from "mdast";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { guiAssetPath } from "../../../harness/platform/installation.ts";
 import type { SessionManager } from "../../../harness/session/history/manager.ts";
+import { markdownPlugins } from "../../shared/markdown.ts";
+import { sessionMarkdown } from "../../shared/projection/markdown.ts";
 import type { SessionExport } from "../../shared/session-export.ts";
+import { clean } from "../../shared/text.ts";
 import { readGuiConfig } from "../config/preferences.ts";
+
+const compress = promisify(gzip);
+const markdown = unified().use(remarkParse).use(markdownPlugins);
+
+function readerScripts(entries: SessionExport["entries"]) {
+	const scripts = new Set<"math" | "mermaid">();
+	function visit(node: Nodes) {
+		if (node.type === "code" && node.lang?.toLowerCase() === "mermaid") scripts.add("mermaid");
+		if (node.type === "inlineCode" && node.data?.hProperties?.dataMathSource) scripts.add("math");
+		if ("children" in node) node.children.forEach(visit);
+	}
+	for (const text of sessionMarkdown(entries)) {
+		const source = clean(text);
+		if (/[$\\]|`{3}|~{3}/.test(source)) visit(markdown.parse(source));
+		if (scripts.size === 2) break;
+	}
+	return [...scripts, "reader"];
+}
 
 export async function exportHtml(manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">) {
 	const header = manager.getHeader();
@@ -18,15 +44,22 @@ export async function exportHtml(manager: SessionManager, state: Pick<AgentState
 		tools: state.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
 		appearance: { theme, theme_color, materials, fonts, font_sizes },
 	};
-	const reader = await readFile(guiAssetPath("reader.gz"), "base64");
+	const scripts = readerScripts(data.entries);
+	const [session, ...reader] = await Promise.all([
+		compress(JSON.stringify(data)).then(buffer => buffer.toString("base64")),
+		...scripts.map(name => readFile(guiAssetPath(`reader/${name}.gz`), "base64")),
+	]);
 	return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>opi</title><body><div id="root"></div>
-<script id="session-data" type="application/json">${Buffer.from(JSON.stringify(data)).toString("base64")}</script>
+<script id="session-data" type="application/gzip">${session}</script>
 <script type="module">
-const compressed = await fetch("data:application/gzip;base64,${reader}");
-const stream = compressed.body.pipeThrough(new DecompressionStream("gzip"));
+async function unpack(data) {
+	const compressed = await fetch("data:application/gzip;base64," + data);
+	return new Response(compressed.body.pipeThrough(new DecompressionStream("gzip"))).text();
+}
+globalThis.opiSession = JSON.parse(await unpack(document.getElementById("session-data").textContent));
 const script = document.createElement("script");
-script.textContent = await new Response(stream).text();
+script.textContent = (await Promise.all(${JSON.stringify(reader)}.map(unpack))).join(";\\n");
 document.body.append(script);
 </script></body></html>`;
 }

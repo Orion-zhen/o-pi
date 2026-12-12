@@ -218,7 +218,7 @@ it("审批思考等级按审批模型显示，重置为当前模型时不改写�
 	expectDirty(false);
 	await click(button(`重置${reviewFields.model.title}`));
 	expect(button(reviewFields.model.title)?.textContent).toContain("使用当前模型");
-	expect(button(reviewFields.thinking_level.title)?.textContent).toBe("off");
+	expect(button(reviewFields.thinking_level.title)?.textContent).toBe("xhigh（当前按 off 执行）");
 	await click(named("保存"));
 	const action = send.mock.calls[0]?.[0];
 	if (action?.action !== "saveModuleConfig") throw new Error("未保存审批配置");

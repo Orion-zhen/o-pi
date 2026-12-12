@@ -27,5 +27,5 @@ export interface ToolContext {
 export interface GateContext extends ToolContext {
 	hasUI: boolean;
 	ui: SessionUI;
-	modelRegistry: { getAll(): Model<Api>[]; streamSimple: WorkspaceModels["stream"] };
+	modelRegistry: Pick<WorkspaceModels, "resolveModel" | "stream">;
 }

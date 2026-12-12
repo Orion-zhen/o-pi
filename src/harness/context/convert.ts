@@ -1,7 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import type { BashExecutionMessage } from "../session/history/messages.ts";
-export const COMPACTION_SUMMARY_PREFIX = `The conversation history before this point was compacted into the following summary:
+export const COMPACTION_SUMMARY_PREFIX = `Earlier messages were compacted into the checkpoint below.
+It reflects the state at the cutoff. Later messages may supersede it.
 
 <summary>
 `;

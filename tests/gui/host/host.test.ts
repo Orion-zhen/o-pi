@@ -96,7 +96,8 @@ beforeEach(async () => {
 					models: ["test", "second", "third"].map((id) => ({
 						id,
 						name: id,
-						reasoning: false,
+						reasoning: id === "third",
+						...(id === "third" && { compat: { supportsReasoningEffort: true }, thinkingLevelMap: { off: null, minimal: null } }),
 						input: ["text", "image"],
 						contextWindow: 128000,
 						maxTokens: 4096,
@@ -123,7 +124,7 @@ sidebarTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"),
 workbenchTests(() => ({ host, cwd }));
 sshWorkspaceTests(() => ({ host, cwd }));
 queueTests(() => ({ host, agentDir: path.join(temp.path, ".pi", "agent") }));
-compactionTests(() => ({ host, cwd, setSummaryReply: (reply) => { titleReply = reply; } }));
+compactionTests(() => ({ host, cwd, requests: chatRequests, setSummaryReply: (reply) => { titleReply = reply; } }));
 multiSessionTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), setFirstTool: (reply) => { firstTool = reply; } }));
 newSessionTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent") }));
 recoveryTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), events }));
@@ -534,7 +535,7 @@ describe("GUI 会话宿主", () => {
 		await host.dispatch({ action: "openSession", path: file }, null);
 		const feedback = () => events.filter(event => event.type === "feedback").map(event => event.message);
 		expect(feedback()).toEqual([]);
-		await dispatchCurrent(host, { action: "settings", ...readSnapshot(host).settings, keepRecentTokens: 1 });
+		await dispatchCurrent(host, { action: "settings", changes: { "compaction.keep_recent_tokens": 1 } });
 		firstTool = { text: "继续", usage: { prompt_tokens: 3000, completion_tokens: 1, total_tokens: 3001 } };
 		await dispatchCurrent(host, prompt("第二轮"));
 		await dispatchCurrent(host, prompt("同一响应模型"));
@@ -849,7 +850,7 @@ describe("GUI 会话宿主", () => {
 		{ operation: "navigate", shutdown: false },
 		{ operation: "navigate", shutdown: true },
 	] as const)("$operation 等待模型时取消，shutdown=$shutdown", async ({ operation, shutdown }) => {
-		await dispatchCurrent(host, { action: "settings", ...readSnapshot(host).settings, keepRecentTokens: 1 });
+		await dispatchCurrent(host, { action: "settings", changes: { "compaction.keep_recent_tokens": 1 } });
 		await dispatchCurrent(host, prompt("第一轮"));
 		const firstLeaf = readSnapshot(host).leafId;
 		if (!firstLeaf) throw new Error("缺少分支起点");

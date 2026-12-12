@@ -26,9 +26,8 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	const { cwd, sessionManager, modelRuntime, settingsManager } = session;
 	const target = workspace.openTools(cwd);
 	const child = host.kind === "subagent";
-	const modelRegistry = { getAll: () => [...modelRuntime.getModels()], streamSimple: modelRuntime.stream };
 	function context(signal = session.agent.signal): GateContext {
-		return { cwd, sessionManager, signal, model: session.model, thinkingLevel: session.thinkingLevel, modelRegistry,
+		return { cwd, sessionManager, signal, model: session.model, thinkingLevel: session.thinkingLevel, modelRegistry: modelRuntime,
 			ui: host.ui, hasUI: !child && !!host.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
 	}
 	const catalog = new Map<string, BoundTool>();
