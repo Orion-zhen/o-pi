@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ExtensionUIDialogOptions, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { DialogOptions, SessionUI } from "../../../harness/runtime/session/tool-context.ts";
 import { RETRY_APPROVAL_REVIEW, type GuiApprovalContent, type GuiShellApproval, type GuiDialog, type GuiDialogContent, type GuiNotice } from "../../shared/protocol/state.ts";
 import type { DialogResponse } from "../../shared/protocol/actions.ts";
 import type { GuiEvent } from "../../shared/protocol/events.ts";
@@ -28,7 +28,6 @@ export class GuiDialogs {
 	private sudo?: SudoPassword;
 	private pending = new Map<string, PendingDialog>();
 	readonly notices: GuiNotice[] = [];
-	private toolsExpanded = false;
 	constructor(private readonly emit: (event: GuiEvent) => void, private readonly tail: () => number,
 		private readonly editor: { get(): string; set(value: string): void }) {}
 
@@ -89,7 +88,7 @@ export class GuiDialogs {
 		return details();
 	}
 
-	ask(content: Exclude<GuiDialogContent, GuiApprovalContent>, opts?: ExtensionUIDialogOptions): Promise<string | undefined> {
+	ask(content: Exclude<GuiDialogContent, GuiApprovalContent>, opts?: DialogOptions): Promise<string | undefined> {
 		return new Promise(resolve => {
 			if (this.open(content, opts, resolve)) this.publish();
 		});
@@ -99,7 +98,7 @@ export class GuiDialogs {
 		this.emit({ type: "dialogs", value: this.list() });
 	}
 
-	private open<T extends GuiDialogContent>(content: T, opts: ExtensionUIDialogOptions | undefined,
+	private open<T extends GuiDialogContent>(content: T, opts: DialogOptions | undefined,
 		answer: (value: string | undefined, dialog: GuiDialog<T>, owner?: DialogOwner) => void, reveal?: () => GuiShellApproval) {
 		const id = randomUUID();
 		const dialog = { ...content, id, deadline: null };
@@ -164,48 +163,22 @@ export class GuiDialogs {
 		this.emit({ type: "notices", value: [...this.notices] });
 	}
 
-	context(): ExtensionUIContext {
-		const unsupported = (): never => {
-			throw new Error("此扩展使用了 GUI 不支持的终端组件。");
-		};
-		// GUI 没有终端状态栏，保留接口但不维护不可见的影子状态。
-		const ignore = () => {};
+	context(): SessionUI & {
+		confirm(title: string, message: string, opts?: DialogOptions): Promise<boolean>;
+		editor(title: string, prefill?: string): Promise<string | undefined>;
+		setEditorText(text: string): void;
+		pasteToEditor(text: string): void;
+		getEditorText(): string;
+	} {
 		return {
 			select: (title, options, opts) => this.ask({ kind: "select", title, options: options.map((value) => ({ label: value, value })) }, opts),
 			confirm: async (title, message, opts) => (await this.ask({ kind: "confirm", title, message }, opts)) === "yes",
 			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder: placeholder ?? "", initial: "" }, opts),
 			editor: (title, prefill) => this.ask({ kind: "editor", title, initial: prefill ?? "" }),
 			notify: (message, type) => this.notify(message, type),
-			setStatus: ignore,
-			setTitle: ignore,
-			setWorkingMessage: ignore,
-			setWorkingVisible: ignore,
-			setWorkingIndicator: unsupported,
-			setHiddenThinkingLabel: ignore,
-			setWidget: (_key, content) => { if (content !== undefined && !Array.isArray(content)) unsupported(); },
-			setEditorText: (text) => {
-				this.editor.set(text);
-			},
-			pasteToEditor: (text) => {
-				const value = this.editor.get() + text;
-				this.editor.set(value);
-			},
+			setEditorText: text => this.editor.set(text),
+			pasteToEditor: text => this.editor.set(this.editor.get() + text),
 			getEditorText: () => this.editor.get(),
-			onTerminalInput: unsupported,
-			setFooter: unsupported,
-			setHeader: unsupported,
-			custom: unsupported,
-			addAutocompleteProvider: unsupported,
-			setEditorComponent: unsupported,
-			getEditorComponent: () => undefined,
-			get theme() { return unsupported(); },
-			getAllThemes: () => [],
-			getTheme: () => undefined,
-			setTheme: () => ({ success: false, error: "GUI 不使用终端主题。" }),
-			getToolsExpanded: () => this.toolsExpanded,
-			setToolsExpanded: (expanded) => {
-				this.toolsExpanded = expanded;
-			},
 		};
 	}
 }

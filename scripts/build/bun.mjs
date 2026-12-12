@@ -6,7 +6,7 @@ import { runtimePlugin } from "./plugins.mjs";
 export async function buildBinary({ root, target, staging, ui, platform, output }) {
 	await mkdir(output, { recursive: true });
 	const worker = target === "remote-worker";
-	const resources = await collectAssets(root, staging, { platform, worker, extra: target === "web" ? [[ui, "gui"]] : [] });
+	const resources = await collectAssets(root, staging, { platform, worker, tui: target === "tui", extra: target === "web" ? [[ui, "gui"]] : [] });
 	const entry = path.join(staging, "entry.ts");
 	const imports = resources.map(source => `import ${JSON.stringify(source)} with { type: "file" };`);
 	const piSetup = worker ? "" : `process.env.PI_PACKAGE_DIR = import.meta.dir + "/pi";`;

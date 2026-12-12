@@ -7,7 +7,7 @@ import { createWorkspaceManager, openHistoryManager, type WorkspaceLocation } fr
 import { startApplication } from "../../harness/runtime/application.ts";
 import type { Attention } from "../../harness/notification/attention.ts";
 import { existsSync } from "node:fs";
-import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "../../harness/runtime/session/types.ts";
 import { PI_BASELINE_VERSION } from "../../harness/model-services/version.ts";
 import type { GuiEvent } from "../shared/protocol/events.ts";
 import type { GuiConfigDocument } from "../shared/config/preferences.ts";

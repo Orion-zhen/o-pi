@@ -1,7 +1,8 @@
 import { bindSubagent } from "../../extensions/subagent.ts";
 import type { ObserveSubagent } from "../../subagent/types.ts";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { EventBus, ExtensionUIContext, SessionStartEvent, ToolCallEvent, ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "./types.ts";
+import type { EventBus, ToolCallEvent, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import type { SessionApprovalStore } from "../../approval/rules/store.ts";
 import { createApprovalGate, type ApprovalPresenter } from "../../extensions/approval-gate.ts";
 import { createFileTools } from "../../extensions/file-tools.ts";
@@ -16,11 +17,11 @@ import { skillStatusCommand } from "../../skill-context/commands.ts";
 import type { TelemetryService } from "../../telemetry/service.ts";
 import type { NestedToolExecutionEvent } from "./nested-tool-calls.ts";
 import type { BoundTool } from "./tool-catalog.ts";
-import type { GateContext } from "./tool-context.ts";
+import type { GateContext, SessionUI } from "./tool-context.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
 export interface WorkspaceToolPresentation {
-	ui: ExtensionUIContext;
+	ui: SessionUI;
 	observeSubagent: ObserveSubagent;
 	approval: ApprovalPresenter;
 	store: SessionApprovalStore;

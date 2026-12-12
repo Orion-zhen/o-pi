@@ -1,11 +1,53 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { lockSync } from "proper-lockfile";
-import type { SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { AgentOptions } from "@earendil-works/pi-agent-core";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { CacheWarmingMode } from "./cache-warming-mode.ts";
 import { isRecord, mergeConfigValues } from "../config/values.ts";
 import { isToolModifier } from "../tool-defaults/selection.ts";
 
-export type SessionConfigData = ReturnType<SettingsManager["getSettings"]>;
+type CompactionTokens = {
+	reserveTokens?: number;
+	keepRecentTokens?: number;
+};
+
+/** 只声明会话读取的字段。保存时合并原文档，保留其余设置。 */
+export interface SessionConfigData {
+	defaultProjectTrust?: "always" | "never" | "ask";
+	defaultProvider?: string;
+	defaultModel?: string;
+	defaultThinkingLevel?: ModelThinkingLevel;
+	modelThinkingLevels?: Record<string, ModelThinkingLevel>;
+	enabledModels?: string[];
+	thinkingBudgets?: AgentOptions["thinkingBudgets"];
+	transport?: AgentOptions["transport"];
+	steeringMode?: AgentOptions["steeringMode"];
+	followUpMode?: AgentOptions["followUpMode"];
+	compaction?: CompactionTokens & { enabled?: boolean; modelOverrides?: Record<string, CompactionTokens> };
+	branchSummary?: { reserveTokens?: number; skipPrompt?: boolean };
+	retry?: {
+		enabled?: boolean;
+		maxRetries?: number;
+		baseDelayMs?: number;
+		maxAgentDelayMs?: number;
+		provider?: { timeoutMs?: number; maxRetries?: number; maxRetryDelayMs?: number };
+	};
+	httpIdleTimeoutMs?: number | string;
+	websocketConnectTimeoutMs?: number | string;
+	cacheWarming?: CacheWarmingMode;
+	defaultTools?: string[];
+	codemode?: { inlineBudget?: number };
+	extensions?: string[];
+	skills?: string[];
+	prompts?: string[];
+	images?: { autoResize?: boolean; blockImages?: boolean };
+	shellPath?: string;
+	shellCommandPrefix?: string;
+	theme?: string;
+	deviceId?: string;
+	lastChangelogVersion?: string;
+}
 
 function lock(file: string) {
 	for (let attempt = 1; ; attempt++) {

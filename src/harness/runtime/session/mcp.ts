@@ -48,11 +48,6 @@ export class WorkspaceMcpRuntime {
 			getArgumentCompletions: current.complete, handler: (args: string) => args.trim() ? current.command(args) : this.presentation.openConfig() };
 	}
 
-	rendererLabel(name: string) {
-		const match = this.current && /^mcp__(.+?)__(.+)$/.exec(name);
-		return match ? `${match[1]}/${match[2]}` : undefined;
-	}
-
 	async close() {
 		const current = this.current;
 		this.current = undefined;

@@ -1,3 +1,4 @@
+import type { CommandNotifications } from "../../runtime/session/tool-context.ts";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import type { WorkspaceSite } from "../../workspace/site.ts";
@@ -23,13 +24,13 @@ export function lspCommand(manager: LspCommands, cwd: WorkspaceSite["cwd"]) {
 			{ value: "reload", label: "reload", description: "重载 LSP 服务" },
 			{ value: "diagnostics", label: "diagnostics", description: "查看诊断，可追加文件路径" },
 		].filter((item) => item.value.startsWith(prefix.trimStart())),
-		async handler(args: string, ctx: Pick<ExtensionCommandContext, "cwd" | "ui">) {
+		async handler(args: string, ctx: Pick<ExtensionCommandContext, "cwd"> & CommandNotifications) {
 			await handleLspCommand(manager, cwd(ctx), args, ctx);
 		},
 	};
 }
 
-async function handleLspCommand(manager: LspCommands, root: string, args: string, ctx: Pick<ExtensionCommandContext, "ui">): Promise<void> {
+async function handleLspCommand(manager: LspCommands, root: string, args: string, ctx: CommandNotifications): Promise<void> {
 	const [command, ...rest] = args.trim().split(/\s+/).filter(Boolean);
 	if (command === "reload") {
 		await manager.reload();

@@ -12,7 +12,7 @@ function httpFailure(status: number): ServiceConnectionCheck["status"] {
 	return "http-error";
 }
 
-/** 通用列表协议直接查询服务。其他协议使用 SDK 目录，不将目录可用误报为连接成功。 */
+/** 通用列表协议直接查询服务。其他协议使用会话目录，不将目录可用误报为连接成功。 */
 export async function fetchModelCandidates(models: Pick<WorkspaceModels, "getProvider" | "getModels" | "getAuth">, id: string, config: ProviderConfig, signal: AbortSignal): Promise<{
 	candidates: ModelCandidate[];
 	connection: ServiceConnectionCheck;
@@ -33,7 +33,6 @@ export async function fetchModelCandidates(models: Pick<WorkspaceModels, "getPro
 	const address = config.baseUrl ?? provider?.baseUrl ?? inherited?.baseUrl;
 	const protocol = catalogProtocol(api);
 	if (!protocol || !address) {
-		// ModelRuntime.refresh 会重载配置，候选查询只读取当前会话目录。
 		const candidates = catalog.map(({ id, contextWindow, input }) => ({ id, contextWindow, input }));
 		return result(candidates.length ? "catalog" : "unsupported", candidates);
 	}

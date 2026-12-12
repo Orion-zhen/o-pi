@@ -5,14 +5,14 @@ export async function exerciseSuggestions(page: Page) {
 	const card = page.locator(".composer-card");
 	const suggestions = card.getByRole("list", { name: "输入建议", exact: true });
 	const height = await card.evaluate((element) => element.clientHeight);
-	await editor.fill("/gui-n");
+	await editor.fill("/prun");
 	await expect(suggestions).toBeVisible();
 	await expect.poll(() => card.evaluate((element) => element.clientHeight)).toBeGreaterThan(height);
 	await editor.press("ArrowDown");
-	await expect(suggestions.getByRole("button", { name: /^\/gui-note / })).toBeFocused();
+	await expect(suggestions.getByRole("button", { name: /^\/prune / })).toBeFocused();
 	await page.keyboard.press("Enter");
-	await suggestions.getByRole("button", { name: "todo", exact: true }).click();
-	await expect(editor).toHaveValue("/gui-note todo");
+	await suggestions.getByRole("button", { name: "restore", exact: true }).click();
+	await expect(editor).toHaveValue("/prune restore");
 	await editor.fill("@inp");
 	await editor.press("Tab");
 	await expect(suggestions.getByRole("button", { name: "input.ts", exact: true })).toBeVisible();

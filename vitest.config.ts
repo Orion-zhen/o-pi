@@ -2,7 +2,11 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { welcomeSvg } from "./scripts/welcome/plugin.ts";
 
-const nativeSession = ["tests/gui/host/session/mcp-auth.test.ts", "tests/gui/host/session/mcp-discovery.test.ts", "tests/gui/host/session/branch-resume.test.ts", "tests/harness/runtime/local-session.test.ts"];
+const nativeSession = [
+	"tests/harness/model-services/*.test.ts", "tests/harness/extensions/system-prompt-session.test.ts",
+	"tests/gui/host/config/model-services.test.ts",
+	"tests/gui/host/session/*.test.ts", "tests/harness/runtime/local-session.test.ts",
+];
 const excluded = ["**/node_modules/**", "**/.git/**", "o-pet/**"];
 
 export default defineConfig({

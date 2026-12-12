@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CACHE_WARMING_MODES } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
+import { CACHE_WARMING_MODES } from "../../../../src/harness/runtime/cache-warming-mode.ts";
 import type { GuiClient } from "../../../../src/gui/host/client.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 import { dispatchCurrent } from "../current-session.ts";
@@ -43,7 +43,7 @@ export function settingsTests(context: () => { host: GuiClient; agentDir: string
 			expect(await readFile(project, "utf8")).toBe('{"defaultTools":["read"]}');
 		});
 
-		it.each(CACHE_WARMING_MODES)("缓存预热 %s 沿用 SDK 选项并写入全局配置，新会话恢复", async (mode) => {
+		it.each(CACHE_WARMING_MODES)("缓存预热 %s 沿用会话选项并写入全局配置，新会话恢复", async (mode) => {
 			const { host, agentDir } = context();
 			const file = path.join(agentDir, "settings.json");
 			const before = JSON.parse(await readFile(file, "utf8"));

@@ -1,3 +1,4 @@
+import type { CommandNotifications } from "../runtime/session/tool-context.ts";
 import { createInitialSystemMessage, toToolDeclaration } from "@earendil-works/pi-ai";
 import type {
 	SessionEntry,
@@ -63,7 +64,7 @@ export function registerPruneCommand(pi: Omit<PruneApi, "on" | "registerEntryRen
 	pi.registerCommand(COMMAND_NAME, { ...command, async handler(args, ctx) { await command.handler(args, ctx); changed?.(ctx); } });
 }
 
-type PruneContext = Pick<ExtensionCommandContext, "ui" | "waitForIdle" | "sessionManager" | "getSystemPrompt" | "model">;
+type PruneContext = Pick<ExtensionCommandContext, "waitForIdle" | "sessionManager" | "getSystemPrompt" | "model"> & CommandNotifications;
 export function pruneCommand(pi: Pick<PruneApi, "appendEntry" | "getActiveTools" | "getAllTools">) {
 	const service = new PruneService();
 	return {

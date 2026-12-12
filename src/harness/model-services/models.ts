@@ -137,6 +137,7 @@ function applyModelsJson(
 		!config.headers &&
 		!config.compat &&
 		!hasOverrides &&
+		!(baseModels.length && (config.extraBody || config.dropParams)) &&
 		!config.apiKey &&
 		!config.oauth &&
 		config.authHeader === undefined

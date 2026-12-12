@@ -1,18 +1,18 @@
+import { compact, type CompactionResult } from "./compaction/compact.ts";
+import { prepareCompaction, type CompactionPreparation } from "./compaction/prepare.ts";
+import { branchToSummarize, generateBranchSummary } from "./compaction/branch.ts";
 import type { AgentContext, AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { type Api, contentText, retryDelayMs } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage, type Model, type Usage,
 	isContextOverflow, isRecoverableLength, isRetryableAssistantError, type RetryCallbacks,
 } from "@earendil-works/pi-ai/compat";
-import type { CompactionResult, ContextUsage } from "@earendil-works/pi-coding-agent";
 import { formatNoModelSelectedMessage } from "../../model-services/auth-guidance.ts";
-import type { CompactionPreparation } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/compaction/index.js";
 import { estimateContextTokens, calculateContextTokens, estimateProjectedContextTokens, estimateTokens, shouldCompact } from "./context-budget.ts";
 import { isVirtualModel } from "../../model-services/virtual-models.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { convertToLlm } from "../../session/convert.ts";
 import type { BranchSummaryEntry, ContextEditEntry, SessionEntry, SessionProjection } from "../../session/types.ts";
-import { sdkManager } from "../sdk-session-store.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
 function estimateMessagesTokens(messages: AgentMessage[]): number {
@@ -236,21 +236,12 @@ export class SessionRecovery {
 		reason: "manual" | "threshold" | "overflow",
 	): Promise<CompactionResult> {
 		const request = await this.summaryModel(model, signal);
-		const { compact } = await import("@earendil-works/pi-coding-agent");
-		return compact(
-			preparation,
-			request.model,
-			undefined,
-			undefined,
-			customInstructions,
-			signal,
-			request.thinkingLevel,
-			this.session.agent.streamFunction,
-			undefined,
-			this.session.settingsManager.getRetrySettings(),
-			this.summarizationRetryCallbacks({ source: "compaction", reason }),
-			undefined,
-		);
+		return compact(preparation, {
+			...request, signal, ...(customInstructions !== undefined && { customInstructions }),
+			streamFn: this.session.agent.streamFunction,
+			retry: this.session.settingsManager.getRetrySettings(),
+			callbacks: this.summarizationRetryCallbacks({ source: "compaction", reason }),
+		});
 	}
 
 	private clearManualCompactionState(): void {
@@ -272,7 +263,6 @@ export class SessionRecovery {
 			const settings = this.session.settingsManager.getCompactionSettings(model);
 			const pathEntries = this.session.sessionManager.getBranch();
 
-			const { prepareCompaction } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/compaction/index.js");
 			const preparation = prepareCompaction(pathEntries, settings);
 			if (!preparation) {
 				const lastEntry = pathEntries[pathEntries.length - 1];
@@ -462,7 +452,6 @@ export class SessionRecovery {
 			}
 
 			const pathEntries = this.session.sessionManager.getBranch();
-			const { prepareCompaction } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/compaction/index.js");
 			const preparation = prepareCompaction(pathEntries, settings);
 			if (!preparation) {
 				return false;
@@ -592,18 +581,16 @@ export class SessionRecovery {
 
 		const delayMs = retryDelayMs(settings, this.retryAttempt);
 
-		this.session.emit({
-			type: "auto_retry_start",
-			attempt: this.retryAttempt,
-			maxAttempts: settings.maxRetries,
-			delayMs,
-			errorMessage: message.errorMessage || "Unknown error",
-		});
-
 		this.omitRecoveryAttempt(message);
-
 		this.retryAbortController = new AbortController();
 		try {
+			this.session.emit({
+				type: "auto_retry_start",
+				attempt: this.retryAttempt,
+				maxAttempts: settings.maxRetries,
+				delayMs,
+				errorMessage: message.errorMessage || "Unknown error",
+			});
 			await delay(delayMs, undefined, { signal: this.retryAbortController.signal });
 		} catch {
 			this.finishCancelledRetry();
@@ -669,8 +656,7 @@ export class SessionRecovery {
 			let summaryDetails: unknown;
 			let summaryUsage: Usage | undefined;
 			if (model && options.summarize) {
-				const { collectEntriesForBranchSummary, generateBranchSummary } = await import("@earendil-works/pi-coding-agent");
-				const { entries } = collectEntriesForBranchSummary(sdkManager(this.session.sessionManager), oldLeafId, newLeafId);
+				const entries = branchToSummarize(this.session.sessionManager, oldLeafId, newLeafId);
 				if (entries.length) {
 					const signal = abortController.signal;
 					const branchSummarySettings = this.session.settingsManager.getBranchSummarySettings();
@@ -684,12 +670,7 @@ export class SessionRecovery {
 						retry: this.session.settingsManager.getRetrySettings(),
 						callbacks: this.summarizationRetryCallbacks({ source: "branchSummary" }),
 					});
-					if (result.aborted) {
-						return { cancelled: true, aborted: true };
-					}
-					if (result.error) {
-						throw new Error(result.error);
-					}
+					signal.throwIfAborted();
 					summaryText = result.summary;
 					summaryUsage = result.usage;
 					summaryDetails = {
@@ -731,6 +712,9 @@ export class SessionRecovery {
 			this.session.selection.navigated();
 
 			return { ...(editorText !== undefined && { editorText }), cancelled: false, ...(summaryEntry && { summaryEntry }) };
+		} catch (error) {
+			if (abortController.signal.aborted) return { cancelled: true, aborted: true };
+			throw error;
 		} finally {
 			if (this.branchSummaryController === abortController) {
 				this.branchSummaryController = undefined;
@@ -739,7 +723,7 @@ export class SessionRecovery {
 		}
 	}
 
-	getContextUsage(): ContextUsage | undefined {
+	getContextUsage() {
 		const model = this.limitsModel();
 		if (!model) return undefined;
 

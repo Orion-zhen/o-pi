@@ -9,7 +9,7 @@ import { prepareNativeModules } from "./native.mjs";
 
 const require = createRequire(import.meta.url);
 const piRoot = fileURLToPath(new URL("../", import.meta.resolve("@earendil-works/pi-coding-agent")));
-export async function collectAssets(root, staging, { target = "bun", platform = hostPlatform(), worker = false, extra = [] } = {}) {
+export async function collectAssets(root, staging, { target = "bun", platform = hostPlatform(), worker = false, tui = false, extra = [] } = {}) {
 	const files = [];
 	async function add(source, destination) {
 		const metadata = await stat(source);
@@ -30,7 +30,8 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 		for (const name of ["package.json", "README.md", "CHANGELOG.md", "docs", "examples"]) await add(path.join(piRoot, name), `pi/${name}`);
 		await add(path.join(piRoot, "dist/modes/interactive/theme"), target === "node" ? "pi/dist/modes/interactive/theme" : "pi/theme");
 		await add(path.join(piRoot, "dist/modes/interactive/assets"), target === "node" ? "pi/dist/modes/interactive/assets" : "pi/assets");
-		await add(path.join(piRoot, "dist/core/export-html"), target === "node" ? "pi/dist/core/export-html" : "pi/export-html");
+		if (!tui) await add(path.join(root, "assets/export-html"), "assets/export-html");
+		else await add(path.join(piRoot, "dist/core/export-html"), target === "node" ? "pi/dist/core/export-html" : "pi/export-html");
 	}
 	const wasmSpecs = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);
 	for (const spec of wasmSpecs) await add(require.resolve(spec), `wasm/${spec}`);

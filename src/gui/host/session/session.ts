@@ -1,6 +1,6 @@
 import type { SessionManager } from "../../../harness/session/manager.ts";
 import { existsSync, statSync } from "node:fs";
-import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "../../../harness/runtime/session/types.ts";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
 import { GuiPayloads } from "../projection/payloads.ts";
 import { GuiSubagentRuns } from "../projection/subagent-runs.ts";

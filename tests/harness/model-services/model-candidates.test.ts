@@ -1,7 +1,7 @@
+import { FileCredentials } from "../../../src/harness/model-services/credentials.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { fixtureModels } from "./fixtures.ts";
 import { afterEach, expect, it, vi } from "vitest";
 import { fetchModelCandidates } from "../../../src/harness/model-services/fetch-candidates.ts";
 import { deferred } from "../../helpers/async.ts";
@@ -14,27 +14,29 @@ async function setup(config: Record<string, unknown> = {}) {
 	const modelsPath = path.join(temp.path, "models.json");
 	await writeFile(modelsPath, JSON.stringify({ providers: { local: {
 		baseUrl: "https://models.test/v1", api: "openai-completions", apiKey: "configured", ...config,
-	} } }));
-	const credentials = new InMemoryCredentialStore();
-	const runtime = await ModelRuntime.create({ modelsPath, credentials, modelsStore: new InMemoryModelsStore(), allowModelNetwork: false, refreshOnCreate: false });
+	} } }), { mode: 0o600 });
+	const credentials = new FileCredentials(path.join(temp.path, "auth.json"));
+	const runtime = await fixtureModels(temp.path);
 	return { runtime, credentials };
 }
 
-it("无模型定义也能读取候选，认证使用 SDK 的存储及会话密钥优先级", async () => {
+it("无模型定义也能读取候选，认证优先使用会话密钥，其次为存储凭据", async () => {
 	vi.stubEnv("TOKEN", "header-token");
 	const { runtime, credentials } = await setup({ headers: { "X-Token": "$TOKEN" } });
 	await credentials.modify("local", async () => ({ type: "api_key", key: "stored" }));
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [{ id: "m" }] }));
-	const query = () => fetchModelCandidates(runtime, "local", connection, new AbortController().signal);
+	const query = (apiKey?: string) => fetchModelCandidates({
+		getProvider: id => runtime.getProvider(id), getModels: id => runtime.getModels(id),
+		getAuth: (id, opts) => runtime.getAuth(id, { ...opts, ...(apiKey && { apiKey }) }),
+	}, "local", connection, new AbortController().signal);
 	expect(await query()).toMatchObject({ candidates: [{ id: "m" }], connection: { status: "connected", httpStatus: 200 } });
 	expect(Object.fromEntries(new Headers(fetch.mock.calls[0]?.[1]?.headers))).toEqual({ accept: "application/json", authorization: "Bearer stored", "x-token": "header-token" });
-	await runtime.setRuntimeApiKey("local", "session-key");
-	await query();
+	await query("session-key");
 	expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe("Bearer session-key");
 	expect(runtime.getModels("local")).toEqual([]);
 });
 
-it("候选请求通过 SDK 每次解析 provider 请求头，保留显式 Authorization", async () => {
+it("候选请求每次解析 provider 请求头，保留显式 Authorization", async () => {
 	const token = path.join(temp.path, "token");
 	const command = path.join(temp.path, "header.cjs");
 	await writeFile(command, `process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(token)}, "utf8"));`);
@@ -54,7 +56,7 @@ it("候选请求通过 SDK 每次解析 provider 请求头，保留显式 Author
 
 it("认证命令失败仍返回脱敏状态，不发送候选请求", async () => {
 	const { runtime } = await setup({ apiKey: `!"${process.execPath}" -e "process.exit(1)" sk-secret` });
-	expect(runtime.getProviderAuthStatus("local").configured).toBe(true);
+	expect(await runtime.checkAuth("local")).toBeDefined();
 	await expect(runtime.getAuth("local")).rejects.toThrow("sk-secret");
 	const fetch = vi.spyOn(globalThis, "fetch");
 	const result = await fetchModelCandidates(runtime, "local", connection, new AbortController().signal);

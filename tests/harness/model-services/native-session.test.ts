@@ -24,6 +24,8 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 			if (!model) throw new Error("model missing");
 			await runtime.session.setModel(model);
 			await runtime.session.prompt("test");
+			expect(String(fetch.mock.calls.at(-1)?.[0])).toBe(id === "m"
+				? "https://gateway.example.test/v1/chat/completions" : "https://models.test/v1/messages?beta=true");
 			expect(sent.at(-1)).toHaveProperty("metadata.user_id", "test");
 			expect(sent.at(-1)).toHaveProperty("messages");
 			if (id === "claude") expect(sent.at(-1)).toHaveProperty("max_tokens", 16384);
@@ -31,10 +33,8 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 		expect(sent).toHaveLength(2);
 		await saveModelService(temp.path, providerConfig());
 		await runtime.reload();
+		expect(runtime.session.model).toMatchObject({ provider: "gateway", id: "m" });
 		expect(runtime.services.modelRuntime.getModels("gateway").map(({ id }) => id)).toEqual(["m"]);
-		const model = runtime.services.modelRuntime.getModel("gateway", "m");
-		if (!model) throw new Error("model missing after reload");
-		await runtime.session.setModel(model);
 		await runtime.session.prompt("reloaded");
 		expect(sent).toHaveLength(3);
 		expect(sent.at(-1)).not.toHaveProperty("metadata");
@@ -77,5 +77,27 @@ it("内置 Anthropic 仅添加请求字段时不要求重复连接信息，不�
 		await runtime.session.setModel(other);
 		await runtime.session.setModel(model);
 		expect(runtime.session.thinkingLevel).toBe("high");
+	} finally { await runtime.dispose(); }
+});
+
+it("内置目录先应用 models 再应用 modelOverrides，重载为仅请求选项时恢复原目录", async () => {
+	const provider = "anthropic";
+	const id = "claude-sonnet-4-6";
+	const runtime = await startModelSession(temp.path, {
+		models: [{ id, name: "Configured", contextWindow: 32000, maxTokens: 4000 }],
+		modelOverrides: { [id]: { name: "Final", maxTokens: 7000 } },
+	}, { providerId: provider, modelId: id });
+	try {
+		const models = runtime.services.modelRuntime;
+		const original = models.getProvider(provider);
+		expect(models.getModels(provider).filter(model => model.id === id)).toMatchObject([
+			{ api: "anthropic-messages", name: "Final", contextWindow: 32000, maxTokens: 7000 },
+		]);
+		await saveModelService(temp.path, { extraBody: { custom_param: true }, dropParams: ["temperature"] }, provider);
+		await runtime.reload();
+		expect(models.getError()).toBeUndefined();
+		expect(models.getModel(provider, id)?.name).not.toBe("Final");
+		expect(models.getProvider(provider)?.auth.oauth).toBe(original?.auth.oauth);
+		expect(models.getProvider(provider)?.refreshModels).toBe(original?.refreshModels);
 	} finally { await runtime.dispose(); }
 });

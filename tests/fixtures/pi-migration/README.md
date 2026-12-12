@@ -282,3 +282,24 @@ bun run typecheck
 ```
 
 第一组通过 309 项，跳过 7 项。TUI 构建成功，CLI 筛选的 16 项全部通过。类型检查通过。未运行浏览器、可见窗口或真实 SSH/WSL。远端传输和 TUI 宿主分别留待阶段 7、8。
+
+## 阶段 6：日常 GUI 会话
+
+- `native-session` 项目禁止加载旧编码代理包，覆盖模型服务、GUI 会话、模型配置编辑、系统提示词和本地请求，共 208 项。`host.test.ts` 还加载远端工作区模块，继续在普通项目中运行，157 项通过，包括本机临时 SSH 服务的 5 项测试。
+- `daily-session.test.ts` 通过 GUI 编辑同一服务下的 Chat Completions 和 Responses 模型，使用两个本地 HTTP 地址核对模型、工具、输出上限和请求字段。重载后通配符包含新模型，重开保留选定模型、思考等级和工具。删除配置后重新选择可用模型。`native-session.test.ts` 另检查 Anthropic 端点、内置目录覆盖顺序、OAuth 和刷新能力。llama.cpp 登录使用模拟路由器响应，检查凭据落盘、目录更新与注销。
+- `local-session.test.ts` 读取旧压缩叶。`daily-session.test.ts` 检查新压缩条目的 system 快照、用量、保留边界、重新打开后的实际请求，以及编辑保留消息再压缩时对上一份摘要的使用。覆盖 `!` 和 `!!`、非零退出与截断日志、分支摘要、JSONL 当前分支与 HTML 整树、关闭登录、503 重试调用工具和退避期间停止。
+- Web 从打包的单文件启动。浏览器测试用 `/prune` 补全、`/name` 输入和 `/skill` 通知替换外部测试扩展，下载后直接打开 HTML 检查工具输出和回复。另在断网的无头 Chromium 中打开分支导出文件，切换到兄弟分支并核对正文。Desktop 检查 Linux AppImage 解包目录含导出模板，并在 Node 模式运行打包后端。
+
+在 Linux 临时 HOME、代理目录与工作区执行以下验证。模块来源和许可见[会话运行时记录](../../../src/harness/runtime/UPSTREAM.md)。
+
+```sh
+bun run typecheck
+bun run build:remote-worker
+bun scripts/build.mjs tui web desktop
+OPI_TEST_SSHD=1 bun run vitest run tests/gui/host/host.test.ts tests/gui/host/session/ tests/gui/host/config/model-services.test.ts tests/harness/model-services/ tests/harness/extensions/system-prompt-session.test.ts tests/harness/runtime/local-session.test.ts tests/harness/approval/ --reporter=verbose
+bun run vitest run tests/harness/runtime/settings.test.ts tests/harness/extensions/{composition,thinking-preferences}.test.ts tests/harness/{auto-title,discord-presence,message-performance,o-pet,stats,usage}/ tests/gui/host/web-server.test.ts
+bun run playwright test --config playwright.gui.config.ts tests/gui/frontend/app/browser.e2e.ts --project=desktop -g '真实工具|运行时引导'
+bun run test:desktop tests/desktop/desktop-runtime.integration.ts
+```
+
+类型检查和构建通过。两组 Vitest 分别通过 754 项和 151 项，跳过两项 Windows 审批和一项 Windows 桌宠端点用例。无头 Web 两项、Desktop 无窗口一项通过。Playwright 使用本机已有的 Chromium Headless Shell 1255。未启动可见窗口，未连接生产模型服务或运行 WSL。

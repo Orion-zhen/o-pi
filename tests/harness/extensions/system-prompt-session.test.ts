@@ -1,21 +1,10 @@
 import { SessionManager } from "../../../src/harness/session/manager.ts";
-import { sdkManager } from "../../../src/harness/runtime/sdk-session-store.ts";
+import { openFixtureSession, bindProbeTools } from "../runtime/fixture-session.ts";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import {
-	createAgentSessionFromServices, createAgentSessionServices, createAgentSessionRuntime,
-	type AgentSessionRuntime,
-} from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectedRequests } from "../../fixtures/pi-migration/requests.ts";
-import prune from "../../../src/harness/extensions/prune.ts";
-import { createToolsExtension } from "../../../src/harness/extensions/cmd-slash-tools.ts";
-import { createSubagentExtension } from "../../../src/harness/extensions/subagent.ts";
-import { localAgentWorkspace } from "../../../src/harness/subagent/workspace.ts";
-import { localPrompt } from "../../../src/harness/system-prompt/service.ts";
-import systemPrompt from "../../../src/harness/extensions/system-prompt.ts";
 import { startModelServer } from "../../cli/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -23,11 +12,8 @@ const temp = useTempDir("opi-prompt-transcript-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD", "PI_CACHE_RETENTION");
 let cwd: string;
 let agentDir: string;
-let note: string;
-let activeTools: string[];
 let callProbe: boolean;
-let shown: string;
-let runtime: AgentSessionRuntime | undefined;
+let runtime: Awaited<ReturnType<typeof openFixtureSession>> | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 
 beforeEach(async () => {
@@ -38,16 +24,16 @@ beforeEach(async () => {
 	process.env.PI_OFFLINE = "1";
 	process.env.PI_CACHE_RETENTION = "long";
 	delete process.env.PI_SUBAGENT_CHILD;
-	note = "PROJECT_ALPHA";
-	activeTools = ["probe"];
-	shown = "";
+	bindProbeTools();
 	await mkdir(cwd, { recursive: true });
-	await mkdir(agentDir, { recursive: true });
+	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
+	await mkdir(path.join(agentDir, "configs"), { recursive: true });
+	for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(agentDir, "configs", name + ".jsonc"), '{"enabled":false}');
 	callProbe = false;
 	server = await startModelServer(() => callProbe && server.requests.length === 1
 		? { tool: "probe", args: { value: "sample" } } : { text: "done" });
 	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProvider: "fixture", defaultModel: "patch", defaultThinkingLevel: "off",
+		defaultProvider: "fixture", defaultModel: "patch", defaultThinkingLevel: "off", defaultTools: ["probe"],
 		compaction: { enabled: false }, retry: { enabled: false },
 	}));
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
@@ -57,7 +43,7 @@ beforeEach(async () => {
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			compat: { supportsMidConvoSystemMessages: id === "patch", supportsMidConvoToolAdditions: id === "patch" },
 		})),
-	} } }));
+	} } }), { mode: 0o600 });
 });
 
 afterEach(async () => {
@@ -65,46 +51,15 @@ afterEach(async () => {
 	runtime = undefined;
 	await server.close();
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 
 async function start(manager = SessionManager.inMemory(cwd)) {
-	runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
-		const services = await createAgentSessionServices({
-			cwd, agentDir,
-			resourceLoaderOptions: {
-				noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
-				extensionFactories: [
-					{ name: "prune", factory: prune },
-					{ name: "tools", factory: createToolsExtension({ platform: process.platform, startup: {},
-						loadDefaults: () => ({ scope: "user", base: ["probe"], entries: undefined }) }) },
-					{ name: "subagent", factory: createSubagentExtension({ agentWorkspace: localAgentWorkspace }) },
-					{ name: "prompt-inputs", factory: (pi) => {
-						for (const name of ["probe", "extra"]) pi.registerTool({
-							name, label: name, description: name, parameters: Type.Object({ value: Type.String() }),
-							promptGuidelines: [`Use ${name} only for its declared purpose.`],
-							async execute() { return { content: [{ type: "text", text: "ok" }], details: {} }; },
-						});
-						pi.on("before_agent_start", (event) => {
-							event.systemPromptOptions.contextFiles = [{ path: "AGENTS.md", content: note }];
-							event.systemPromptOptions.selectedTools = [...activeTools];
-						});
-					} },
-					{ name: "system-prompt", factory: (pi) => systemPrompt(pi, {
-						mode: "tui", show: async (_ctx, prompt) => { shown = prompt; },
-					}, localPrompt) },
-				],
-			},
-		});
-		return {
-			...await createAgentSessionFromServices({ services, sessionManager, ...(sessionStartEvent ? { sessionStartEvent } : {}) }),
-			services, diagnostics: services.diagnostics,
-		};
-	}, { cwd, agentDir, sessionManager: sdkManager(manager) });
-	await runtime.session.bindExtensions({ mode: "tui" });
+	runtime = await openFixtureSession(manager);
 	return runtime;
 }
 
-describe("SDK 提示词增量", () => {
+describe("原生会话提示词增量", () => {
 	it("相同指令不追加 system 消息，实际请求只包含精简提示词和启用工具规则", async () => {
 		const { session } = await start();
 		await session.prompt("first");
@@ -117,8 +72,7 @@ describe("SDK 提示词增量", () => {
 		expect(prompt).toContain("Use probe only for its declared purpose.");
 		expect(prompt).not.toContain("Use extra only for its declared purpose.");
 		expect(prompt.match(/Workspace:/g)).toHaveLength(1);
-		await session.prompt("/system");
-		expect(shown).toBe(prompt);
+		expect(await session.readSystemPrompt()).toBe(prompt);
 	});
 
 	it.each(["patch", "flat"])("%s 的首次、工具回调、未变化、更新和原地恢复请求", async id => {
@@ -131,9 +85,8 @@ describe("SDK 提示词增量", () => {
 		callProbe = true;
 		await host.session.prompt("probe now");
 		await host.session.prompt("unchanged");
-		note = "PROJECT_BETA";
-		activeTools = ["probe", "extra"];
-		host.session.setActiveToolsByName(activeTools);
+		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
+		host.session.selection.set("extra", true);
 		await host.session.prompt("changed");
 		const file = manager.getSessionFile();
 		if (!file) throw new Error("缺少会话文件");
@@ -168,12 +121,12 @@ describe("SDK 提示词增量", () => {
 
 	it("无命名预设时，委派指导仍随 subagent 工具启停", async () => {
 		const { session } = await start();
-		activeTools = ["probe", "subagent"];
+		session.selection.set("subagent", true);
 		await session.prompt("first");
 		const enabled = getCurrentSystemMessage(session.messages)?.sections;
 		expect(enabled?.subagent_policy).toBeTruthy();
 
-		activeTools = ["probe"];
+		session.selection.set("subagent", false);
 		await session.prompt("second");
 		const disabled = getCurrentSystemMessage(session.messages)?.sections;
 		expect(disabled).not.toHaveProperty("subagent_policy");
@@ -187,8 +140,8 @@ describe("SDK 提示词增量", () => {
 		await host.session.setModel(model);
 		await host.session.prompt("first");
 		const original = structuredClone(host.session.messages);
-		note = "PROJECT_BETA";
-		activeTools = ["probe", "extra"];
+		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
+		host.session.selection.set("extra", true);
 		await host.session.prompt("second");
 		expect(host.session.messages.slice(0, original.length)).toEqual(original);
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
@@ -202,7 +155,7 @@ describe("SDK 提示词增量", () => {
 	it("压缩快照恢复后保留项目指令，未变更的段落不再追加", async () => {
 		let host = await start();
 		await host.session.prompt("first");
-		note = "PROJECT_BETA";
+		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
 		await host.session.prompt("second");
 		const manager = host.session.sessionManager;
 		const kept = manager.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user");
@@ -223,15 +176,15 @@ describe("SDK 提示词增量", () => {
 		await host.session.prompt("first");
 		const firstLeaf = host.session.sessionManager.getLeafId();
 		if (!firstLeaf) throw new Error("leaf missing");
-		note = "PROJECT_BETA";
+		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
 		await host.session.prompt("second");
 		const entries = host.session.sessionManager.getEntries();
 		await host.dispose();
 		host = await start(SessionManager.inMemory(cwd, undefined, entries));
 		await host.session.prompt("resume");
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
-		await host.session.navigateTree(firstLeaf, { summarize: false });
-		note = "PROJECT_ALPHA";
+		await host.session.recovery.navigateTree(firstLeaf, { summarize: false });
+		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
 		await host.session.prompt("branch");
 		expect(JSON.stringify(server.requests.at(-1))).not.toContain("PROJECT_BETA");
 		const model = host.services.modelRuntime.getModel("fixture", "flat");

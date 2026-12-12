@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import { installationRoot, packaging } from "../../runtime/paths.ts";
 import path from "node:path";
-import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import type { BashOperations } from "./local-operations.ts";
 
 export type Askpass = (retry: boolean, signal: AbortSignal) => Promise<string | undefined>;
 

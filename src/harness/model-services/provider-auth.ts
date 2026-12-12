@@ -100,7 +100,7 @@ export function composeOAuthAuth(
 	config: ProviderConfig,
 ): OAuthAuth | undefined {
 	const oauth = base?.auth.oauth;
-	if (!oauth) return undefined;
+	if (!oauth || (!config.headers && !config.authHeader)) return oauth;
 	const rawHeaders = config.headers;
 	const authHeader = config.authHeader ?? false;
 	return {

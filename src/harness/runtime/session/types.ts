@@ -3,7 +3,7 @@ import type { WorkspaceModels } from "../../model-services/workspace-models.ts";
 import type { createAssistantPerformanceTracker } from "../../message-performance/tracker.ts";
 import type { Agent, AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai/compat";
-import type { CompactionResult, InputSource, SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { CompactionResult } from "./compaction/compact.ts";
 import type { SessionManager } from "../../session/manager.ts";
 import type { ScopedModel } from "../../model-services/scope.ts";
 import type { SessionEntry } from "../../session/types.ts";
@@ -14,6 +14,12 @@ import type { WorkspaceSettings } from "../settings.ts";
 import type { WorkspaceToolBindings } from "./workspace-tools.ts";
 
 import type { WorkspaceResources } from "../../project-resources/catalog.ts";
+
+export interface SessionStartEvent {
+	type: "session_start";
+	reason: "startup" | "reload" | "new" | "resume" | "fork";
+	previousSessionFile?: string;
+}
 
 export interface SessionConfig {
 	title: TitlePresentation;
@@ -84,6 +90,6 @@ export interface PromptOptions {
 	expandPromptTemplates?: boolean;
 	images?: ImageContent[];
 	streamingBehavior?: "steer" | "followUp";
-	source?: InputSource;
+	source?: "interactive" | "rpc" | "extension";
 }
 

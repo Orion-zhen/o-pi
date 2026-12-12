@@ -1,3 +1,4 @@
+import type { CommandNotifications } from "../runtime/session/tool-context.ts";
 import type { ExtensionCommandContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { canPresent, type Presenter } from "../presentation/presenter.ts";
@@ -21,7 +22,7 @@ export default function usageExtension(
 	}));
 }
 
-export function usageCommand<C extends UsageContext & Pick<ExtensionCommandContext, "ui">>(service: UsageService, show: (ctx: C, result: UsageSnapshot | "aborted") => void | Promise<void>) {
+export function usageCommand<C extends UsageContext & CommandNotifications>(service: UsageService, show: (ctx: C, result: UsageSnapshot | "aborted") => void | Promise<void>) {
 	return {
 		name: "usage",
 		description: COMMAND_DESCRIPTION,

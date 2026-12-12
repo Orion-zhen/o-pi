@@ -1,18 +1,13 @@
+import { openFixtureSession, bindProbeTools } from "./fixture-session.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Type } from "typebox";
 import { getCacheWarmingRequestOptions, normalizeContext } from "@earendil-works/pi-ai";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionManager } from "../../../src/harness/session/manager.ts";
 import { FileCredentials } from "../../../src/harness/model-services/credentials.ts";
 import { defaultModelsPath } from "../../../src/harness/model-services/config.ts";
-import { openWorkspaceSession } from "../../../src/harness/runtime/open-session.ts";
-import * as workspaceTools from "../../../src/harness/runtime/session/workspace-tools.ts";
 import type { WorkspaceSession } from "../../../src/harness/runtime/session/workspace-session.ts";
-import { GuiDialogs } from "../../../src/gui/host/session/dialogs.ts";
-import { SessionApprovalStore } from "../../../src/harness/approval/rules/store.ts";
-import { UsageService } from "../../../src/harness/usage/service.ts";
 import { deferred } from "../../helpers/async.ts";
 import { GuiTranscript } from "../../../src/gui/host/projection/transcript.ts";
 import { GuiPayloads } from "../../../src/gui/host/projection/payloads.ts";
@@ -29,26 +24,16 @@ let cwd: string;
 let first: ModelResponse;
 let authorization: (string | undefined)[];
 let session: WorkspaceSession;
-let runtime: Awaited<ReturnType<typeof openWorkspaceSession>> | undefined;
+let runtime: Awaited<ReturnType<typeof openFixtureSession>> | undefined;
 async function close() {
 	const opened = runtime;
 	runtime = undefined;
 	await opened?.dispose();
 }
 async function attach(manager: SessionManager, signal = new AbortController().signal, selectTrust = async () => "仅本次不信任") {
-	const ui = new GuiDialogs(() => {}, () => 0, { get: () => "", set() {} }).context();
-	runtime = await openWorkspaceSession(manager, { trust: new Map(), selectTrust, remote: undefined, signal,
-		event: { type: "session_start", reason: "startup" }, cachedScope: undefined, title: {},
-		mcp: { ui, changed() {}, openConfig() {}, openUrl() {} },
-		presentation: { ui, approval: { mode: "gui", show: async () => ({ kind: "denied" }) }, store: new SessionApprovalStore(),
-			observeSubagent: () => { throw new Error("未预期的子代理调用"); } },
-		sessionPresentation: { usageService: new UsageService(), attention() {}, usage() {} }, onModels(_config, error) { if (error) throw new Error(error); },
-	});
+	runtime = await openFixtureSession(manager, signal, selectTrust);
 	session = runtime.session;
-	await session.start();
 }
-const probes = ["probe", "extra"].map(name => ({ name, label: name, description: name, parameters: Type.Object({ value: Type.String() }),
-	promptGuidelines: [`Use ${name} only for its declared purpose.`], async execute() { return { content: [{ type: "text" as const, text: "ok" }], details: {} }; } }));
 
 beforeEach(async () => {
 	setTestHome(temp.path);
@@ -81,14 +66,7 @@ it.each(["patch", "flat"])("%s 原生请求与固定的五次 HTTP 请求一致"
 	vi.setSystemTime(new Date(2026, 0, 2, 12));
 	const manager = await startApplication({ cwd }, new AbortController().signal, manager => manager);
 	first = { tool: "probe", args: { value: "sample" } };
-	// 只有阶段 1 的固定请求需要这两个探针。会话、工具选择和执行均使用正式路径。
-	const bind = workspaceTools.bindWorkspaceExecution;
-	vi.spyOn(workspaceTools, "bindWorkspaceExecution").mockImplementation((...args) => {
-		const tools = bind(...args);
-		for (const definition of probes) tools.catalog.set(definition.name, { definition, executor: definition,
-			sourceInfo: { path: "fixture", source: "inline", scope: "temporary", origin: "top-level" } });
-		return tools;
-	});
+	bindProbeTools();
 	await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
 	await open(manager, id);
 	expect(await session.readSystemPrompt()).toContain("PROJECT_ALPHA");

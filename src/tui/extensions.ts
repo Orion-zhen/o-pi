@@ -16,7 +16,7 @@ type ReportContext = { ui: Pick<ExtensionCommandContext["ui"], "custom"> };
 const fullReport = { bodyRowsRatio: 0.8, fillBody: true, overlayOptions: { width: "90%", minWidth: 80 } } as const;
 const usageReport = { bodyRowsRatio: 0.72, fillBody: false, overlayOptions: { anchor: "center", width: "90%", minWidth: 110, margin: 1 } } as const;
 
-function tuiPresenter<T>(show: T): Presenter<T> { return { mode: "tui", show }; }
+function tuiPresenter<T>(show: T): Presenter<T> & { mode: "tui" } { return { mode: "tui", show }; }
 
 /** 终端入口装配呈现器，harness 不知道组件的路径和加载方式。 */
 export const presentation = {

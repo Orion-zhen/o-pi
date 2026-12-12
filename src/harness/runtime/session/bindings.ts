@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "./types.ts";
 import { DiscordPresenceService } from "../../discord-presence/service.ts";
 import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../../extensions/discord-presence.ts";
 import { openPet } from "../../extensions/o-pet.ts";

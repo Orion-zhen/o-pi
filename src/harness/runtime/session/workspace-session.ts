@@ -6,11 +6,9 @@ import type { Agent, AgentEvent, AgentMessage, AgentState, ThinkingLevel } from 
 import { type Api, getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage, type ImageContent, type Model, type SystemMessage, type TextContent,
-	clampThinkingLevel, cleanupSessionResources, getSupportedThinkingLevels, modelsAreEqual, resetApiProviders,
+	clampThinkingLevel, cleanupSessionResources, getSupportedThinkingLevels, modelsAreEqual,
 } from "@earendil-works/pi-ai/compat";
-import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
-import type { BeforeAgentStartTrigger } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/runner.js";
 import { combineUsage } from "./usage-totals.ts";
 import {
 	findLatestResponse, getBranchSelection,
@@ -25,11 +23,11 @@ import type { PromptWorkspace } from "../../system-prompt/service.ts";
 import { DEFAULT_TOOL_NAMES } from "../../tool-defaults/selection.ts";
 import type { CacheWarmer } from "../cache-warmer.ts";
 import type { CacheWarmingMode } from "../cache-warming-mode.ts";
-import { sdkManager } from "../sdk-session-store.ts";
 import { persistMessage, projectRequest, runSessionTurn } from "../session-turn.ts";
 import { readCurrentSystemPrompt } from "../../system-prompt/current.ts";
 import { SessionShell } from "./bash.ts";
 import { SessionBindings } from "./bindings.ts";
+import { selectSessionModel } from "../../model-services/selection.ts";
 import type { SessionModelConfig } from "../../model-services/session-config.ts";
 import { modelOptions } from "../../model-services/schema.ts";
 import type { WorkspaceSettings } from "../settings.ts";
@@ -38,7 +36,9 @@ import { bindWorkspaceExecution } from "./workspace-tools.ts";
 import { SessionSelection } from "./selection.ts";
 import { SessionTools } from "./loadout.ts";
 import { SessionRecovery } from "./recovery.ts";
-import type { PromptOptions, AgentSessionEvent, AgentSessionEventListener, SessionConfig } from "./types.ts";
+import type { PromptOptions, AgentSessionEvent, AgentSessionEventListener, SessionConfig, SessionStartEvent } from "./types.ts";
+
+type TurnInput = { messageType: "user"; prompt: string; images?: ImageContent[] } | { messageType: "custom"; message: CustomMessage };
 
 export class WorkspaceSession {
 	tools: ReturnType<typeof bindWorkspaceExecution>;
@@ -342,7 +342,8 @@ export class WorkspaceSession {
 	}
 
 	get model(): Model<Api> | undefined {
-		return this.agent.state.model;
+		const { provider, id } = this.agent.state.model;
+		return this.modelRuntime.getModel(provider, id);
 	}
 
 	get thinkingLevel(): ThinkingLevel {
@@ -432,7 +433,7 @@ export class WorkspaceSession {
 		};
 	}
 
-	private async startRun(trigger: BeforeAgentStartTrigger): Promise<void> {
+	private async startRun(trigger: TurnInput): Promise<void> {
 		this.isAgentRunActive = true;
 		this.abortRequested = false;
 		let messages: AgentMessage[];
@@ -465,7 +466,7 @@ export class WorkspaceSession {
 		}
 	}
 
-	private async prepareRun(trigger: BeforeAgentStartTrigger): Promise<AgentMessage[]> {
+	private async prepareRun(trigger: TurnInput): Promise<AgentMessage[]> {
 		const lastAssistant = this.findLastAssistantMessage();
 		if (lastAssistant) {
 			await this.recovery.checkCompaction(lastAssistant, false);
@@ -733,7 +734,7 @@ export class WorkspaceSession {
 		this.loadout.refreshRegistry(activeToolNames);
 	}
 
-	async reload(options?: { beforeSessionStart?: () => void | Promise<void> }): Promise<void> {
+	async reload(signal: AbortSignal): Promise<void> {
 		if (this.isStreaming) {
 			throw new Error("Wait for the current response to finish before reloading.");
 		}
@@ -751,7 +752,7 @@ export class WorkspaceSession {
 		await this.settingsManager.reload();
 		this.agent.steeringMode = this.settingsManager.getSteeringMode();
 		this.agent.followUpMode = this.settingsManager.getFollowUpMode();
-		resetApiProviders();
+		const current = this.model;
 		await this.modelConfig.reload();
 		await this.reloadResources();
 
@@ -760,7 +761,18 @@ export class WorkspaceSession {
 		this.tools = bindWorkspaceExecution(this, this.toolBindings);
 		this.bindRuntime([...this.loadout.getActiveToolNames(), ...addedDefaultTools]);
 
-		await options?.beforeSessionStart?.();
+		const result = await this.modelRuntime.refresh({ allowNetwork: false, signal });
+		signal.throwIfAborted();
+		if (result.errors.size) throw new AggregateError(result.errors.values(), "模型配置重载失败");
+		const updated = current && this.modelRuntime.getModel(current.provider, current.id);
+		if (updated) {
+			this.agent.state.model = updated;
+			this.setThinkingLevel(this.thinkingLevel);
+		} else {
+			const { model, warning } = selectSessionModel(this.sessionManager, this.settingsManager, this.modelRuntime);
+			if (model) await this.setModel(model);
+			if (warning) this.bindings.notify(warning, "warning");
+		}
 		await this.start({ type: "session_start", reason: "reload" }, previousTools);
 	}
 
@@ -777,31 +789,10 @@ export class WorkspaceSession {
 		this.bindings.presence.onSessionName(event.name);
 	}
 
-	async exportToHtml(outputPath?: string, options: { themeName?: string } = {}): Promise<string> {
-		const { exportSessionToHtml } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/export-html/index.js");
-		const { createToolHtmlRenderer } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/export-html/tool-renderer.js");
-		const { getThemeByName, theme } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
-		const themeName = [options.themeName, this.settingsManager.getTheme()].find(
-			(candidate) => candidate !== undefined && getThemeByName(candidate) !== undefined,
-		);
-
-		const { codemodeRenderers } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/extensions/codemode/renderer.js");
-		const { createMcpToolRenderers } = await import("../../session/mcp-renderer.ts");
-		const toolRenderer = createToolHtmlRenderer({
-			getToolRenderers: name => {
-				const label = this.mcp.rendererLabel(name);
-				const definition = this.loadout.getToolDefinition(name);
-				return name === "codemode" ? codemodeRenderers : label ? createMcpToolRenderers(definition?.label ?? label) : definition;
-			},
-			theme,
-			cwd: this.sessionManager.getCwd(),
-		});
-
-		return await exportSessionToHtml(sdkManager(this.sessionManager), this.state, {
-			...(outputPath !== undefined && { outputPath }),
-			...(themeName !== undefined && { themeName }),
-			toolRenderer,
-		});
+	async exportToHtml(): Promise<string> {
+		const { exportHtml } = await import("../../session/html.ts");
+		return exportHtml(this.sessionManager, this.state, this.settingsManager.getTheme(),
+			name => this.loadout.getToolDefinition(name)?.label);
 	}
 
 	getLastAssistantText(): string | undefined {

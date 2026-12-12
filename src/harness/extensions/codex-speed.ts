@@ -1,3 +1,4 @@
+import type { CommandNotifications } from "../runtime/session/tool-context.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { CODEX_SPEED_CHANGED, speedPayload, setCodexSpeed } from "../codex-speed/state.ts";
 import { CODEX_SPEEDS, isCodexSpeed } from "../codex-speed/types.ts";
@@ -13,7 +14,7 @@ export function speedCommand(pi: Pick<ExtensionAPI, "events" | "appendEntry">) {
 		getArgumentCompletions: (prefix: string) => CODEX_SPEEDS
 			.filter((speed) => speed.startsWith(prefix.trim()))
 			.map((speed) => ({ value: speed, label: speed })),
-		async handler(args: string, ctx: Pick<ExtensionContext, "ui" | "model" | "sessionManager">) {
+		async handler(args: string, ctx: Pick<ExtensionContext, "model" | "sessionManager"> & CommandNotifications) {
 			const speed = args.trim();
 			if (!isCodexSpeed(speed)) {
 				ctx.ui.notify("Usage: /codex-speed normal|fast|ultrafast", "error");

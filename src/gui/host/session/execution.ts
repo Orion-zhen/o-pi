@@ -1,6 +1,6 @@
 import type { WorkspaceSession } from "../../../harness/runtime/session/workspace-session.ts";
 import type { SessionManager } from "../../../harness/session/manager.ts";
-import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "../../../harness/runtime/session/types.ts";
 import { UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "../../../harness/storage/user-history.ts";
 import type { GuiAction, GuiActionResult, SessionAction, SessionMutation } from "../../shared/protocol/actions.ts";
 import type { GuiHostEvent } from "../../shared/protocol/events.ts";
@@ -363,9 +363,13 @@ export class GuiExecution {
 		const { session } = this.runtime;
 		// 重载内置服务期间，界面沿用最后一次完整的工具列表。
 		this.reloadingTools = session.selection.snapshot();
-		await this.runtime.reload(this.context.commandController.signal).finally(() => {
+		const pending = this.modelScope.hasDefaultChanges(this.runtime) ? this.modelScope.patterns(this.runtime) : undefined;
+		try {
+			const { scope, defaultScope } = await this.runtime.reload(this.context.commandController.signal, pending);
+			this.modelScope.initialize(scope, defaultScope);
+		} finally {
 			this.reloadingTools = undefined;
-		});
+		}
 	}
 
 	private async mutate(action: SessionMutation): Promise<void> {
@@ -433,7 +437,6 @@ export class GuiExecution {
 		try { await Promise.all([this.runtime.dispose(), Promise.allSettled([...this.tasks])]); }
 		finally { await this.remote?.dispose(); }
 		this.unsubscribe?.();
-		await this.runtime.services.settingsManager.flush();
 		await this.history.flush();
 		await infoClosed;
 	}

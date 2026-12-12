@@ -1,6 +1,7 @@
 import { test, expect } from "../../helpers/fixture.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { startModelServer } from "../../../cli/model-server.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import { exerciseComposerRunning, exerciseSuggestions } from "../features/chat/composer/composer-steps.ts";
@@ -12,15 +13,6 @@ let model: Awaited<ReturnType<typeof startModelServer>>;
 let richTools: Awaited<ReturnType<typeof prepareRichTools>>;
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 	await writeFile(path.join(cwd, "input.ts"), "export const answer = 42;\n");
-	await mkdir(path.join(agentDir, "extensions"));
-	await writeFile(path.join(agentDir, "extensions", "gui-note.ts"), `
-export default function (pi) {
-	pi.registerCommand("gui-note", { description: "Record a note", getArgumentCompletions: () => [{value: "todo", label: "todo"}], async handler(_args, ctx) {
-		const note = await ctx.ui.input("备注");
-		if (note) ctx.ui.notify(note);
-	} });
-}
-`);
 	richTools = await prepareRichTools(agentDir);
 	model = await startModelServer((request) => {
 		const rich = richTools.respond(request);
@@ -117,7 +109,7 @@ test.describe("浏览器交互", () => {
 		}
 	});
 
-	test("真实工具、扩展交互、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
+	test("真实工具、内置命令、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await exerciseSuggestions(page);
 		await editor.fill("验证真实工具");
@@ -137,20 +129,22 @@ test.describe("浏览器交互", () => {
 		await page.reload();
 		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 		await expect(process).toHaveAttribute("aria-expanded", "false");
-		await editor.fill("/gui-note");
+		await editor.fill("/name");
 		await editor.press("ControlOrMeta+Enter");
-		const dialog = page.getByRole("dialog", { name: "备注" });
+		const dialog = page.getByRole("dialog", { name: "会话名称" });
 		await dialog.getByLabel("输入内容").fill("标准交互验证");
 		await dialog.getByRole("button", { name: "提交", exact: true }).click();
-		await expect(page.locator(".notices")).toContainText("标准交互验证");
+		await expect(dialog).toHaveCount(0);
+		await expect(page.getByText("标准交互验证", { exact: true }).first()).toBeVisible();
+		await editor.fill("/skill");
+		await editor.press("ControlOrMeta+Enter");
+		await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 		await expect(page.locator(".notices .disclosure-trigger")).toHaveAttribute("data-state", "open");
 		await page.getByRole("button", { name: "清除通知" }).click();
 		await expect(page.locator(".notices")).toHaveCount(0);
-		await editor.fill("/gui-note");
+		await editor.fill("/skill");
 		await editor.press("ControlOrMeta+Enter");
-		await dialog.getByLabel("输入内容").fill("时间线通知");
-		await dialog.getByRole("button", { name: "提交", exact: true }).click();
-		await expect(page.locator(".notices")).toContainText("时间线通知");
+		await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 		await editor.fill("验证时间线");
 		await editor.press("ControlOrMeta+Enter");
 		await expect(page.locator(".notices .disclosure-trigger")).toHaveAttribute("data-state", "closed");
@@ -164,7 +158,12 @@ test.describe("浏览器交互", () => {
 		await (await download).saveAs(exported);
 		expect(await readFile(exported, "utf8")).toContain("session-data");
 		const data = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").getElementById("session-data")?.textContent, await readFile(exported, "utf8"));
-		expect(Buffer.from(data ?? "", "base64").toString("utf8")).toContain("GUI 验证完成");
+		const session = Buffer.from(data ?? "", "base64").toString("utf8");
+		expect(session).toContain("GUI 验证完成");
+		expect(session).toContain("标准交互验证");
+		await page.goto(pathToFileURL(exported).href);
+		await expect(page.locator("#messages")).toContainText("GUI 验证完成");
+		await expect(page.locator("#messages")).toContainText("output.txt");
 		expect(await page.evaluate(() => typeof (globalThis as Record<string, unknown>)["require"])).toBe("undefined");
 	});
 

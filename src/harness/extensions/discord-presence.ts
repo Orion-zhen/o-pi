@@ -1,3 +1,4 @@
+import type { CommandNotifications } from "../runtime/session/tool-context.ts";
 import type { ExtensionAPI, ExtensionContext, MessageUpdateEvent, MessageEndEvent } from "@earendil-works/pi-coding-agent";
 import type { WorkspaceSite } from "../workspace/site.ts";
 import { DiscordPresenceService, type PresenceStartContext } from "../discord-presence/service.ts";
@@ -60,7 +61,7 @@ export function presenceMessageEnd(service: DiscordPresenceService, event: Messa
 	service.onMessageAbort(String(event.message.timestamp));
 }
 
-type PresenceContext = Pick<ExtensionContext, "cwd" | "model" | "sessionManager" | "isIdle" | "hasUI" | "ui">;
+type PresenceContext = Pick<ExtensionContext, "cwd" | "model" | "sessionManager" | "isIdle" | "hasUI"> & CommandNotifications;
 export function presenceCommand(getService: () => DiscordPresenceService | undefined, site: WorkspaceSite) {
 	return {
 		name: COMMAND_NAME,
@@ -116,7 +117,7 @@ function parseProfile(command: string): string | undefined {
 	return /^profile\s+([a-z][a-z0-9_-]{0,31})$/u.exec(command)?.[1];
 }
 
-function notifyStatus(ctx: Pick<ExtensionContext, "ui">, service: DiscordPresenceService): void {
+function notifyStatus(ctx: CommandNotifications, service: DiscordPresenceService): void {
 	const status = service.status();
 	ctx.ui.notify(
 		`Discord presence: ${status.enabled ? "on" : "off"}; profile=${status.profile ?? "unavailable"}; connection=${status.connection}`,

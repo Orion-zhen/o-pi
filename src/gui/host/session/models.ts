@@ -81,7 +81,7 @@ export async function persistDefaultModel(runtime: GuiRuntime): Promise<void> {
 async function flushModelSettings(runtime: GuiRuntime): Promise<void> {
 	const settings = runtime.services.settingsManager;
 	await settings.flush();
-	// SDK 把写入失败放入错误队列，flush 本身不会拒绝。
+	// 设置写入失败时，flush 会将异常放入错误队列。
 	const errors = settings.drainErrors();
 	if (errors.length)
 		throw new AggregateError(

@@ -3,7 +3,7 @@ import type { SessionManager } from "../../../harness/session/manager.ts";
 import { openWorkspaceSession } from "../../../harness/runtime/open-session.ts";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
-import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "../../../harness/runtime/session/types.ts";
 import type { RemoteWorkspace } from "../../../harness/remote-workspaces/workspace.ts";
 import type { ObserveSubagent } from "../../../harness/subagent/types.ts";
 import type { UsageService } from "../../../harness/usage/service.ts";

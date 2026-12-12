@@ -2,7 +2,7 @@ import type { McpPresentation } from "./session/mcp.ts";
 import type { TitlePresentation } from "../auto-title/session.ts";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import { PI_ATTRIBUTION, type ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
-import type { SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionStartEvent } from "./session/types.ts";
 import { resolveModelScope, type ScopedModel } from "../model-services/scope.ts";
 import { WorkspaceSettings } from "./settings.ts";
 import { loadWorkspaceServices, type WorkspaceServices } from "./session-services.ts";
@@ -63,12 +63,16 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 	await modelConfig.reload();
 	signal.throwIfAborted();
 	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources);
-	const defaultPatterns = settingsManager.getGlobalSettings().enabledModels ?? [];
-	const patterns = cachedScope ?? settingsManager.getEnabledModels() ?? [];
-	const available = services.modelRuntime.getAvailableSnapshot();
-	const defaultScope = resolveModelScope(defaultPatterns, available);
-	const scope = patterns.length === defaultPatterns.length && patterns.every((pattern, index) => pattern === defaultPatterns[index])
-		? defaultScope : resolveModelScope(patterns, available);
+	function resolveScopes(selected?: string[]) {
+		const defaults = settingsManager.getGlobalSettings().enabledModels ?? [];
+		const patterns = selected ?? settingsManager.getEnabledModels() ?? [];
+		const available = services.modelRuntime.getAvailableSnapshot();
+		const defaultScope = resolveModelScope(defaults, available);
+		const scope = patterns.length === defaults.length && patterns.every((pattern, index) => pattern === defaults[index])
+			? defaultScope : resolveModelScope(patterns, available);
+		return { scope, defaultScope };
+	}
+	const { scope, defaultScope } = resolveScopes(cachedScope);
 	signal.throwIfAborted();
 
 	const { session, warning } = bindWorkspaceSession(services, sessionManager, scope.scopedModels, workspace, telemetry, modelConfig, options);
@@ -76,18 +80,14 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 		...(warning ? [{ type: "warning" as const, message: warning }] : []),
 	];
 	const systemPrompt = () => session.readSystemPrompt();
-	return { cwd, workspace, session, services, telemetry, systemPrompt, scope, defaultScope, diagnostics, async reload(signal: AbortSignal) {
+	return { cwd, workspace, session, services, telemetry, systemPrompt, scope, defaultScope, diagnostics, async reload(signal: AbortSignal, selected?: string[]) {
 		const trusted = await projectTrust.known(cwd) ?? await projectTrust.decide(cwd, settingsManager.getDefaultProjectTrust());
 		signal.throwIfAborted();
 		settingsManager.setProjectTrusted(trusted);
-		await session.reload({ beforeSessionStart: async () => {
-			const result = await services.modelRuntime.refresh({ allowNetwork: false, signal });
-			signal.throwIfAborted();
-			if (result.errors.size) throw new AggregateError(result.errors.values(), "模型配置重载失败");
-			const current = session.model;
-			const model = current && services.modelRuntime.getModel(current.provider, current.id);
-			if (model) session.agent.state.model = model;
-		} });
+		await session.reload(signal);
+		const scopes = resolveScopes(selected);
+		session.setScopedModels(scopes.scope.scopedModels);
+		return scopes;
 	}, async dispose() {
 		try {
 			await session.abort();
@@ -95,7 +95,7 @@ export async function openWorkspaceSession(sessionManager: SessionManager, optio
 			await session.bindings.close("quit");
 		} finally {
 			session.dispose();
-			await Promise.all([services.templates.dispose?.(), services.modelRuntime.settleCredentialWrites()]);
+			await Promise.all([services.templates.dispose?.(), services.modelRuntime.settleCredentialWrites(), settingsManager.flush()]);
 		}
 	} };
 }

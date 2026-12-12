@@ -5,6 +5,7 @@ import { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/op
 import { configuredProvider } from "./catalog.ts";
 import { FileCredentials } from "./credentials.ts";
 import { LockedEntries } from "./locked-entries.ts";
+import { LLAMA_PROVIDER_ID } from "./llama/provider.ts";
 import { withPersonalizedCatalog, withRemoteCatalog } from "./remote-catalog.ts";
 import type { SessionModelConfig } from "./session-config.ts";
 import { streamSessionModel, type SessionStream } from "./stream.ts";
@@ -83,13 +84,13 @@ export class WorkspaceModels {
 	hasConfiguredAuth(provider: string) { return !!this.auth.get(provider); }
 	isUsingOAuth(provider: string) { return this.auth.get(provider)?.type === "oauth"; }
 
-	private async changeCredential<T>(id: string, signal: AbortSignal | undefined, fn: () => Promise<T>) {
+	private async changeCredential<T>(id: string, signal: AbortSignal | undefined, fn: () => Promise<T>, allowNetwork = false) {
 		const previous = this.credentialOperations.get(id);
 		const change = (async () => {
 			await previous?.catch(() => {});
 			signal?.throwIfAborted();
 			const value = await fn();
-			const result = await this.refresh({ providers: [id], allowNetwork: false, ...(signal && { signal }) });
+			const result = await this.refresh({ providers: [id], allowNetwork, ...(signal && { signal }) });
 			signal?.throwIfAborted();
 			const error = result.errors.get(id);
 			if (error) throw error;
@@ -98,7 +99,11 @@ export class WorkspaceModels {
 		this.credentialOperations.set(id, change);
 		try { return await change; } finally { if (this.credentialOperations.get(id) === change) this.credentialOperations.delete(id); }
 	}
-	login(...args: Parameters<Models["login"]>) { return this.changeCredential(args[0], args[2].signal, () => this.collection.login(...args)); }
+	login(...args: Parameters<Models["login"]>) {
+		// llama.cpp 登录时才确定路由器地址，此前没有可供选择的目录。
+		const discover = args[0] === LLAMA_PROVIDER_ID && process.env.PI_OFFLINE === undefined;
+		return this.changeCredential(args[0], args[2].signal, () => this.collection.login(...args), discover);
+	}
 	logout(...args: Parameters<Models["logout"]>) { return this.changeCredential(args[0], args[1]?.signal, () => this.collection.logout(...args)); }
 	async settleCredentialWrites() { await Promise.allSettled(this.credentialOperations.values()); await this.credentials.settle(); }
 

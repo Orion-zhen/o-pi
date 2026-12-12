@@ -1,7 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { fixtureModels } from "./fixtures.ts";
 import { afterEach, expect, it, vi } from "vitest";
 import { fetchModelCandidates } from "../../../src/harness/model-services/fetch-candidates.ts";
 import type { ProviderConfig } from "../../../src/harness/model-services/schema.ts";
@@ -11,8 +10,8 @@ const temp = useTempDir("opi-native-candidates-");
 afterEach(() => vi.restoreAllMocks());
 async function setup(config: ProviderConfig) {
 	const modelsPath = path.join(temp.path, "models.json");
-	await writeFile(modelsPath, JSON.stringify({ providers: { local: { apiKey: "configured", ...config } } }));
-	const runtime = await ModelRuntime.create({ modelsPath, credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(), refreshOnCreate: false });
+	await writeFile(modelsPath, JSON.stringify({ providers: { local: { apiKey: "configured", ...config } } }), { mode: 0o600 });
+	const runtime = await fixtureModels(temp.path);
 	return { runtime, modelsPath, query: () => fetchModelCandidates(runtime, "local", config, new AbortController().signal) };
 }
 
@@ -55,7 +54,7 @@ it("只有模型级 API 和地址时按原生继承查询", async () => {
 	expect(String(fetch.mock.calls[0]?.[0])).toBe("https://models.test/v1/models");
 });
 
-it("混合连接不猜测协议，也不把 SDK 目录当作连接成功", async () => {
+it("混合连接不猜测协议，也不把 原生目录当作连接成功", async () => {
 	const { query } = await setup({ models: [
 		{ id: "claude", api: "anthropic-messages", baseUrl: "https://models.test" },
 		{ id: "gemini", api: "google-generative-ai", baseUrl: "https://other.test/v1beta" },
@@ -65,12 +64,12 @@ it("混合连接不猜测协议，也不把 SDK 目录当作连接成功", async
 	expect(fetch).not.toHaveBeenCalled();
 });
 
-it("未内置列表协议时只读 SDK 目录，不刷新或加载待重载的地址、认证和模型", async () => {
+it("未内置列表协议时只读 原生目录，不刷新或加载待重载的地址、认证和模型", async () => {
 	const config = { api: "azure-openai-responses", baseUrl: "https://models.test", models: [{ id: "m" }] };
 	const { runtime, query, modelsPath } = await setup(config);
 	await writeFile(modelsPath, JSON.stringify({ providers: { local: {
 		...config, baseUrl: "https://new.test", apiKey: "new-key", models: [{ id: "new-model" }],
-	} } }));
+	} } }), { mode: 0o600 });
 	const fetch = vi.spyOn(globalThis, "fetch");
 	const result = await query();
 	expect(runtime.getModel("local", "m")?.baseUrl).toBe(config.baseUrl);
@@ -88,7 +87,7 @@ it("没有列表协议且目录为空时，不发送猜测请求", async () => {
 	expect(fetch).not.toHaveBeenCalled();
 });
 
-it("已取消的候选查询不返回 SDK 目录", async () => {
+it("已取消的候选查询不返回 原生目录", async () => {
 	const config = { api: "azure-openai-responses", baseUrl: "https://models.test", models: [{ id: "m" }] };
 	const { runtime } = await setup(config);
 	const controller = new AbortController();

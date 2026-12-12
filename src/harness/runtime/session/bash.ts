@@ -1,4 +1,4 @@
-import type { BashResult } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/bash-executor.js";
+import { executeUserBash, type BashResult } from "../../shell-tools/user-bash.ts";
 import type { BashExecutionMessage } from "../../session/messages.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
@@ -20,8 +20,7 @@ export class SessionShell {
 		const resolvedCommand = prefix ? `${prefix}\n${command}` : command;
 
 		try {
-			const { executeBashWithOperations } = await import("../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/bash-executor.js");
-			const result = await executeBashWithOperations(
+			const result = await executeUserBash(
 				resolvedCommand,
 				this.session.sessionManager.getCwd(),
 				this.session.tools.userBash(shellPath),
