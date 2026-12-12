@@ -8,15 +8,12 @@ import { workspaceTools } from "./fixtures.ts";
 const temp = useTempDir("o-pi-visibility-integration-");
 
 describe("文件工具的可见性", () => {
-	it("软忽略目录在 ls 中标记，显式 read 和 edit 仍可访问", async () => {
+	it("软忽略目录中的文件仍可显式读取和编辑", async () => {
 		const run = workspaceTools(temp.path);
 		const file = path.join(temp.path, "dist", "schema.json");
 		await mkdir(path.dirname(file));
 		await writeFile(path.join(temp.path, ".piignore"), "dist/\n");
 		await writeFile(file, "{\"a\":1}\n");
-		expect(await run("ls", { path: "." })).toMatchObject({ entries: expect.arrayContaining([
-			expect.objectContaining({ name: "dist", ignored: true, ignore_source: ".piignore" }),
-		]) });
 		expect(await run("read", { path: "dist/schema.json" })).toMatchObject({
 			segments: [{ content: "{\"a\":1}\n" }], ignored: true, ignore_source: ".piignore",
 		});
@@ -33,15 +30,13 @@ describe("文件工具的可见性", () => {
 		expect(await run("find", { query: ".txt$" })).toMatchObject({ matches: [{ path: "pkg/generated/keep.txt" }] });
 	});
 
-	it("edit 修改 .piignore 后，下一次 ls 使用新规则", async () => {
+	it("edit 修改 .piignore 后，下一次 find 使用新规则", async () => {
 		const run = workspaceTools(temp.path);
 		await writeFile(path.join(temp.path, ".piignore"), "old.txt\n");
 		for (const name of ["old.txt", "new.txt"]) await writeFile(path.join(temp.path, name), name);
+		expect(await run("find", { query: ".txt$" })).toMatchObject({ matches: [{ path: "new.txt" }] });
 		await run("read", { path: ".piignore" });
 		expect(await run("edit", { path: ".piignore", edits: [{ old: "old.txt", new: "new.txt" }] })).toMatchObject({ status: "applied" });
-		const listed = await run("ls", { path: "." });
-		if ("error" in listed) throw new Error(listed.error.message);
-		expect(listed.entries.filter(entry => entry.ignored).map(entry => entry.name)).toEqual(["new.txt"]);
-		expect(listed.entries.map(entry => entry.name)).toContain("old.txt");
+		expect(await run("find", { query: ".txt$" })).toMatchObject({ matches: [{ path: "old.txt" }] });
 	});
 });

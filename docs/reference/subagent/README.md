@@ -10,7 +10,7 @@
 ---
 name: scout
 description: 查找实现位置和依赖关系
-tools: read, grep, find, ls
+tools: read, grep, find
 ---
 定位相关文件、符号和调用关系，返回可核查的结果。
 ```

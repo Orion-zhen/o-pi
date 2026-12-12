@@ -3,7 +3,7 @@ import { scanStaticPowerShellWord } from "../../../platform/syntax-tree/powershe
 import { stringProperty } from "./streaming.ts";
 import type { PresenceActivity, PresenceActivityKind } from "../types.ts";
 
-const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
+const SEARCH_TOOLS = new Set(["grep", "find"]);
 const BROWSE_TOOLS = new Set(["webfetch", "websearch"]);
 const FILE_ACTIVITY_KINDS = new Set<PresenceActivityKind>(["reading", "editing", "writing"]);
 

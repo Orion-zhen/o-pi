@@ -168,7 +168,7 @@ export function sshWorkspaceTests(context: () => { host: GuiClient; cwd: string 
 		const settings = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(path.join(getAgentDir(), "configs/resources.jsonc"), '{"default_project_trust":"always"}');
 		const original = JSON.stringify({ ...settings, default_tools: ["read", "-tool_search"] });
-		const defaults = ["bash", "edit", "find", "grep", "ls", "read", "skill", "webfetch", "websearch", "write"];
+		const defaults = ["bash", "edit", "find", "grep", "read", "skill", "webfetch", "websearch", "write"];
 		try {
 			await writeFile(file, original);
 			await dispatchCurrent(host, { action: "new" });

@@ -41,7 +41,7 @@ function session() {
 	const ctx = { cwd: project.path, model: { id: "parent", provider: "test" }, sessionManager: { getBranch: () => [] }, isProjectTrusted: () => false };
 	const { registered, register } = captureTools();
 	const { close } = bindSubagent(register, { onApproval() {},
-		appendUsage, getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "ls" }, { name: "subagent" }],
+		appendUsage, getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "grep" }, { name: "subagent" }],
 		getActiveTools: () => state.tools, getThinkingLevel: () => state.thinking }, localAgentWorkspace, () => ({ event: event => observed.push(event), close() {} }));
 	const tool = registered.find(t => t.name === "subagent");
 	if (!tool) throw new Error("Missing subagent tool");
@@ -97,7 +97,7 @@ it("并发工具调用按会话排队，使用提交时的模型和工具", asyn
 	});
 	const s = session();
 	const first = s.run({ task: "first" }), second = s.run({ profile: "scout:review", task: "second" });
-	s.state.thinking = "high"; s.state.tools = ["ls", "subagent"]; s.ctx.model = { id: "second", provider: "test" };
+	s.state.thinking = "high"; s.state.tools = ["grep", "subagent"]; s.ctx.model = { id: "second", provider: "test" };
 	const third = s.run({ task: "third" });
 	s.state.tools = ["subagent"];
 	const fourth = s.run({ task: "fourth" });
@@ -108,7 +108,7 @@ it("并发工具调用按会话排队，使用提交时的模型和工具", asyn
 	expect(results.map(result => result.content[0]?.text)).toEqual(["first", "second", "third", "fourth"]);
 	expect(tasks.get("first")).toMatchObject({ trusted: false, tools: ["find"] });
 	expect(tasks.get("first")).not.toHaveProperty("profile");
-	expect(tasks.get("third")).toMatchObject({ tools: ["ls"], model: "test/second", thinkingLevel: "high" });
+	expect(tasks.get("third")).toMatchObject({ tools: ["grep"], model: "test/second", thinkingLevel: "high" });
 	expect(tasks.get("fourth")?.tools).toEqual([]);
 });
 

@@ -5,13 +5,13 @@
 ```text
 会话工具与前端呈现
   -> 工具适配器
-  -> ls/read/write/edit/find/grep
+  -> read/write/edit/find/grep
   -> WorkspaceFileSystem
   -> 命名空间、访问策略与文件系统服务
   -> Node I/O
 ```
 
-六个工具通过 `WorkspaceFileSystem` 访问工作区。文件系统层负责路径、权限、可见性、快照与修改，工具负责参数、算法和结果。
+文件工具通过 `WorkspaceFileSystem` 访问工作区。文件系统层负责路径、权限、可见性、快照与修改，工具负责参数、算法和结果。
 
 | 路径 | 职责 |
 | --- | --- |

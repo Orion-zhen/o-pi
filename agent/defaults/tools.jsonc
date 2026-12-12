@@ -5,7 +5,6 @@
 		"$shell",
 		"edit",
 		"write",
-		"ls",
 		"find",
 		"grep",
 		"skill",

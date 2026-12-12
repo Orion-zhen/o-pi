@@ -13,7 +13,7 @@ bun run bench --suites=lazy
 | 套件 | 测量 |
 | --- | --- |
 | lazy | 分词器加载、首次计数和缓存命中 |
-| file-tools | 模块导入、注册和首次 ls |
+| file-tools | 模块导入、注册和首次 find |
 | file-search | 首次、后续、并发和宽范围搜索 |
 | code-index | 语法解析、批处理、worker 和内存 |
 | web-tools | 注册、调用、HTML 转换和内存 |

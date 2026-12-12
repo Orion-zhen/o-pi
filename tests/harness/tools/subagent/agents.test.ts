@@ -18,7 +18,7 @@ it("/agents 只列出用户预设、实际模型和可用工具，坏定义不�
 	await mkdir(userAgents, { recursive: true });
 	await mkdir(ignored, { recursive: true });
 	const invalid = path.join(userAgents, "invalid.md");
-	await writeFile(path.join(userAgents, "scout.md"), preset("scout", "User scout", "model: test/fast\ntools: read, ls, grep"));
+	await writeFile(path.join(userAgents, "scout.md"), preset("scout", "User scout", "model: test/fast\ntools: read, unregistered, grep"));
 	await writeFile(path.join(ignored, "review.md"), preset("review", "Project review", "tools: grep"));
 	await writeFile(path.join(userAgents, "writer.md"), preset("writer", "No tools", "tools:"));
 	await writeFile(invalid, preset("invalid", "Missing tools", ""));

@@ -1,6 +1,6 @@
 {
 	"$schema": "../schemas/file-tools.schema.json",
-	// 硬阻止：不能直接访问，也不会出现在 ls 结果中。
+	// 硬阻止：不能直接访问，也不会出现在搜索结果中。
 	"blocked_path": [
 		".git/",
 		"~/.ssh/id_*",
@@ -19,14 +19,13 @@
 		".env.local",
 		".env.production"
 	],
-	// 软忽略：ls/read 标记 ignored；不阻止显式 read/edit。
+	// 软忽略：允许显式读写，read 标记 ignored。
 	"ignored_path": [
 		".venv/",
 		"venv/",
 		"node_modules/"
 	],
 	"limits": {
-		"ls_entries": 200,
 		"read_lines": 3000,
 		"read_bytes": 51200,
 		"read_max_file_bytes": 16777216,

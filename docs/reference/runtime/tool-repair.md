@@ -4,7 +4,7 @@
 
 ## 修复规则
 
-- `ls`、`read`、`find`、`grep`、`websearch`、`webfetch` 和 shell 工具可将单字符串放入各自的 `path`、`query`、`url` 或 `command` 字段。
+- `read`、`find`、`grep`、`websearch`、`webfetch` 和 shell 工具可将单字符串放入各自的 `path`、`query`、`url` 或 `command` 字段。
 - `edit.edits` 和 `subagent.tasks` 接受 JSON 数组字符串，也可将单个对象转成一项数组。
 - `write` 将 `text` 或 `contents` 迁移到 `content`。`edit` 将根字段或 `edits` 元素中的 `oldText`、`newText` 迁移到 `old`、`new`。没有 `edits` 且根字段 `old`、`new` 均为字符串时，将两者组装成一项替换。已有正式字段优先，正文和替换文本保持原值。
 - 只有进入修复流程时才移除文件工具路径或 `subagent.tasks[].cwd` 开头的一个 `@`。单独的 `@` 保持不变。

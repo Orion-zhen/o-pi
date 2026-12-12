@@ -125,7 +125,6 @@ describe("文件工具的模型输出", () => {
 		const cwd = workspace.path;
 		await writeFile(join(cwd, "a.ts"), "const one = 1;\n", "utf8");
 		for (const [tool, params] of [
-			["ls", { path: "missing" }],
 			["find", { query: " " }],
 			["grep", { query: "[" }],
 			["read", { path: "missing.ts" }],

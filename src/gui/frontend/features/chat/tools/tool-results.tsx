@@ -65,20 +65,15 @@ export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { ou
 			{!output.details.regions.length && <p className="tool-note">没有匹配结果</p>}
 			<SearchNotes details={output.details} />
 		</>;
-		case "find": return <><PathList entries={output.details.matches} /><SearchNotes details={output.details} /></>;
-		case "ls": return <>
-			<PathList entries={output.details.entries.map((entry) => ({ path: entry.name, kind: entry.type }))} />
-			{output.details.truncated && <p className="tool-note">{output.details.continuation_hint}</p>}
+		case "find": return <>
+			{output.details.matches.length ? <ul className="path-list">{output.details.matches.map((entry, index) => <li key={index}>
+				<FileIcon name={entry.path} kind={entry.kind} /><code>{entry.path}</code>
+			</li>)}</ul> : <p className="tool-note">没有条目</p>}
+			<SearchNotes details={output.details} />
 		</>;
 		case "skill": case "raw": return <RawToolContent value={output.content} />;
 	}
 	output satisfies { view: "subagent" };
-}
-
-function PathList({ entries }: { entries: { path: string; kind: "directory" | "file" | "symlink" | "other" }[] }) {
-	return entries.length ? <ul className="path-list">{entries.map((entry, index) => <li key={index}>
-		<FileIcon name={entry.path} kind={entry.kind} /><code>{entry.path}</code>
-	</li>)}</ul> : <p className="tool-note">没有条目</p>;
 }
 
 function SearchNotes({ details }: { details: { truncated_by?: unknown[]; scope_errors?: { path: string; error?: { message: string } }[] } }) {

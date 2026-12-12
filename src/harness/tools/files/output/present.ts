@@ -2,7 +2,6 @@ import { countTextTokensSync } from "../../../context/token-counter.ts";
 import type { GrepDetails } from "../grep/types.ts";
 import { formatErrorModelResult } from "./model-output.ts";
 import { presentReadResult } from "./present-read.ts";
-import { formatCompactLsResult } from "../ls/presenter.ts";
 import { formatWriteModelResult } from "../write/presenter.ts";
 import { formatEditModelResult } from "../edit/presenter.ts";
 import { formatFindResult } from "../find/presenter.ts";
@@ -16,10 +15,6 @@ const content = (text: string) => [{ type: "text" as const, text }];
 type PresentedDetails = FileDetails & { grep: GrepDetails };
 const presenters: { [K in keyof FileDetails]: (details: FileDetails[K], modelId?: string) => AgentToolResult<PresentedDetails[K]> } = {
 	read: presentReadResult,
-	ls: result => {
-		const details = result.truncated ? { ...result, entryLimitReached: result.returned_entries } : result;
-		return { details, content: content(formatCompactLsResult(details)) };
-	},
 	find: details => ({ details, content: content(formatFindResult(details)), structuredContent: findStructuredOutput(details) }),
 	grep: (result, modelId) => {
 		const text = formatCompactGrepResult(result);

@@ -3,7 +3,6 @@ import type { EntryWriter } from "../../session/contracts.ts";
 import type { SessionStartEvent, MessageEndEvent, ToolExecutionStartEvent, ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent, SessionShutdownEvent } from "../../session/events.ts";
 import type { ToolContext } from "../../session/tools/context.ts";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
-import { lsParameters } from "./ls/schema.ts";
 import { findParameters } from "./find/schema.ts";
 import { grepParameters } from "./grep/schema.ts";
 import { readParameters } from "./read/schema.ts";
@@ -19,7 +18,6 @@ import { type WriteSuccess } from "./write/types.ts";
 import { editTelemetry } from "./telemetry/edit.ts";
 import { findTelemetry } from "./telemetry/find.ts";
 import { grepTelemetry } from "./telemetry/grep.ts";
-import { lsTelemetry } from "./telemetry/ls.ts";
 import { readTelemetry } from "./telemetry/read.ts";
 import { writeTelemetry } from "./telemetry/write.ts";
 import type { ToolOutcome } from "./shared/result.ts";
@@ -48,20 +46,6 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 		const result = await workspace.execute(ctx, call, signal, mutation);
 		return presentFileResult<C[0]>(call[0], result, modelId);
 	}
-
-	registerTool({
-		tool: {
-			name: "ls",
-			label: "ls",
-			description: "List direct entries of one directory.",
-			parameters: lsParameters,
-			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				return runFileTool(ctx, signal, ["ls", params]);
-			},
-		},
-		repair: { singleStringField: "path", shape: "filePath" },
-		telemetry: lsTelemetry,
-	});
 
 	registerTool({
 		tool: {

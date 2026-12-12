@@ -32,7 +32,7 @@ Presence 将活动发布到宿主电脑上的 Discord Desktop。配置开启且 
 
 模型开始一轮时显示 thinking，工具流式生成时切换到对应活动，结束后恢复仍在运行的上一个工具，全部结束后回到 thinking，任务结束后切到 idle。
 
-`grep`、`find` 和 `ls` 显示为搜索，`webfetch` 和 `websearch` 显示为浏览。未分类的工具使用 `other_tool`，默认展示原始工具名。
+`grep` 和 `find` 显示为搜索，`webfetch` 和 `websearch` 显示为浏览。未分类的工具使用 `other_tool`，默认展示原始工具名。
 
 文件名在路径字符串完整后提取。Bash 和 PowerShell 都等程序名完整后才展示。PowerShell 支持直接调用和 `&`、`.` 后的静态名称，只展示基本名。例如 `& 'C:\Program Files\Git\bin\git.exe' status` 显示 `Running git.exe`，`& $cmd` 显示 `Running command`。流式和执行事件使用同一规则，不发布命令参数。
 

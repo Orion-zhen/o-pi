@@ -75,9 +75,9 @@ describe("文件工具会话", () => {
 
 	it("关闭宿主取消在途调用并拒绝新调用", async () => {
 		const one = await session("one");
-		const opening = host.execute(["ls", {}], one);
+		const opening = host.execute(["find", { query: "file.txt" }], one);
 		host.dispose();
 		await expect(opening).resolves.toMatchObject({ error: { code: "OPERATION_ABORTED" } });
-		await expect(host.execute(["ls", {}], one)).resolves.toMatchObject({ error: { code: "OPERATION_ABORTED" } });
+		await expect(host.execute(["find", { query: "file.txt" }], one)).resolves.toMatchObject({ error: { code: "OPERATION_ABORTED" } });
 	});
 });

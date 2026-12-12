@@ -57,7 +57,7 @@ opi 模块的配置字段统一使用小写下划线命名（`snake_case`），�
 
 ```json
 {
-  "default_tools": ["read", "find", "grep", "ls", "write", "edit", "$shell"]
+  "default_tools": ["read", "find", "grep", "write", "edit", "$shell"]
 }
 ```
 

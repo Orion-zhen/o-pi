@@ -68,7 +68,7 @@ export class FileSystemRuntime {
 				namespace.rootIdentity.canonicalPath, options.policy.visibility, namespace, context,
 			);
 			if (signal.aborted) return runtimeClosed(options.cwd);
-			const metadata = new WorkspaceMetadataService(this.native, namespace, visibility, context);
+			const metadata = new WorkspaceMetadataService(this.native, namespace, context);
 			return fsSuccess({
 				filesystem: {
 					identity: namespace.rootIdentity.canonicalPath as WorkspaceIdentity,

@@ -25,13 +25,13 @@ describe("文件工具配置", () => {
 		const defaults = await load();
 		const { blocked_path } = readDefaultJsoncConfigSync<{ blocked_path: string[] }>(CONFIG_DEFINITIONS.fileTools);
 		expect(defaults.filesystem.blockedPaths).toEqual(blocked_path);
-		await save({ limits: { ls_entries: 0 } });
+		await save({ limits: { find_result_limit: 0 } });
 		await expect(provider.load(temp.path)).resolves.toMatchObject({
 			status: "failed", error: { code: "CONFIG_ERROR", details: { layer: "user", path: configFile("file-tools") } },
 		});
-		await save({ limits: { ls_entries: 12 } });
+		await save({ limits: { find_result_limit: 12 } });
 		const updated = await load();
-		expect(updated.limits).toEqual({ ...defaults.limits, ls_entries: 12 });
+		expect(updated.limits).toEqual({ ...defaults.limits, find_result_limit: 12 });
 		expect(updated.filesystem.blockedPaths).toEqual(blocked_path);
 	});
 
@@ -43,11 +43,11 @@ describe("文件工具配置", () => {
 			await mkdir(directory, { recursive: true });
 			await writeFile(path.join(directory, "file-tools.jsonc"), JSON.stringify({
 				blocked_path: ["project-block/"], ignored_path: ["project-ignore/"],
-				limits: { ls_entries: index + 1 }, ignore: { builtin_profile: "performance" },
+				limits: { find_result_limit: index + 1 }, ignore: { builtin_profile: "performance" },
 			}));
 		}));
 		const values = await Promise.all(roots.map(load));
-		expect(values.map((value) => value.limits.ls_entries)).toEqual([1, 2]);
+		expect(values.map((value) => value.limits.find_result_limit)).toEqual([1, 2]);
 		for (const value of values) expect(value).toMatchObject({
 			filesystem: {
 				blockedPaths: ["user-block/", "project-block/"],
@@ -58,11 +58,11 @@ describe("文件工具配置", () => {
 	});
 
 	it("用户范围读取本机用户配置，不应用项目覆盖", async () => {
-		await save({ limits: { ls_entries: 12 } });
+		await save({ limits: { find_result_limit: 12 } });
 		const project = path.join(temp.path, ".pi", "configs", "file-tools.jsonc");
 		await mkdir(path.dirname(project), { recursive: true });
 		await writeFile(project, "invalid JSONC");
-		await expect(provider.load()).resolves.toMatchObject({ limits: { ls_entries: 12 } });
+		await expect(provider.load()).resolves.toMatchObject({ limits: { find_result_limit: 12 } });
 		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed", error: { details: { path: project } } });
 	});
 
@@ -78,16 +78,16 @@ describe("文件工具配置", () => {
 		await expect(provider.load(remote)).resolves.toMatchObject({ filesystem: { blockedPaths: ["user"] } });
 	});
 
-	it("最近的 .pi 决定项目层，项目可覆盖文件数量限制", async () => {
-		await save({ blocked_path: ["user"], limits: { ls_entries: 12 } });
+	it("最近的 .pi 决定项目层，项目可覆盖查找结果数量限制", async () => {
+		await save({ blocked_path: ["user"], limits: { find_result_limit: 12 } });
 		const configs = path.join(temp.path, ".pi/configs");
 		await mkdir(configs, { recursive: true });
-		await writeFile(path.join(configs, "file-tools.jsonc"), JSON.stringify({ blocked_path: ["project"], limits: { ls_entries: 1 } }));
+		await writeFile(path.join(configs, "file-tools.jsonc"), JSON.stringify({ blocked_path: ["project"], limits: { find_result_limit: 1 } }));
 		const subdirectory = path.join(temp.path, "sub");
 		await mkdir(subdirectory);
-		expect(await provider.load(subdirectory)).toMatchObject({ filesystem: { blockedPaths: ["user", "project"] }, limits: { ls_entries: 1 } });
+		expect(await provider.load(subdirectory)).toMatchObject({ filesystem: { blockedPaths: ["user", "project"] }, limits: { find_result_limit: 1 } });
 		await mkdir(path.join(subdirectory, ".pi"));
-		expect(await provider.load(subdirectory)).toMatchObject({ filesystem: { blockedPaths: ["user"] }, limits: { ls_entries: 12 } });
+		expect(await provider.load(subdirectory)).toMatchObject({ filesystem: { blockedPaths: ["user"] }, limits: { find_result_limit: 12 } });
 	});
 
 	it.each(["piignore", "gitignore", "git_tracked_files_bypass"])("项目不能改写用户开关 %s", async (field) => {

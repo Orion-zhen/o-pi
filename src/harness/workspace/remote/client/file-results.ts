@@ -1,6 +1,5 @@
 import { Check } from "typebox/value";
 import { isReadFileSuccess } from "../../../tools/files/read/guards.ts";
-import { lsResultSchema } from "../../../tools/files/ls/types.ts";
 import { findResultSchema } from "../../../tools/files/find/types.ts";
 import { grepResultSchema } from "../../../tools/files/grep/types.ts";
 import { writeResultSchema } from "../../../tools/files/write/types.ts";
@@ -12,7 +11,6 @@ import type { ToolOutcome } from "../../../tools/files/shared/result.ts";
 
 const guards: { [K in keyof FileDetails]: (value: unknown) => value is FileDetails[K] } = {
 	read: isReadFileSuccess,
-	ls: value => Check(lsResultSchema, value),
 	find: value => Check(findResultSchema, value),
 	grep: value => Check(grepResultSchema, value),
 	write: value => Check(writeResultSchema, value),

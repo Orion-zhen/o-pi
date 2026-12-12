@@ -9,7 +9,7 @@
 | [运行时](runtime/README.md) | 启动、会话装配、配置分层、构建、测试 |
 | [GUI](gui/README.md) | 设置、会话、文件、存储、连接、设计和诊断 |
 | [远程工作区](remote-workspaces/README.md) | SSH 与 WSL 连接、执行位置、项目信任和会话目录 |
-| [文件工具](file-tools/README.md) | `ls`、`find`、`grep`、`read`、`write`、`edit` |
+| [文件工具](file-tools/README.md) | `find`、`grep`、`read`、`write`、`edit` |
 | [Bash 与 PowerShell](shell-tools/README.md) | 执行环境、输出管理和技能路径 |
 | [网页工具](web-tools/README.md) | 搜索、抓取、网络策略和 Cookie |
 | [LSP](lsp/README.md) | 服务器配置、路由、诊断和代码关系 |

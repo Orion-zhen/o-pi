@@ -5,7 +5,6 @@ import { short } from "../protocol/schema.ts";
 import type { SkillLoadDetails } from "../../../harness/context/skills/types.ts";
 
 // 只校验展示会读取的字段，扩展的其他数据原样保留。
-const pathKind = oneOf(["directory", "file", "symlink", "other"]);
 const searchNotes = {
 	truncated_by: opt(arr(unknown())),
 	scope_errors: opt(arr(obj({ path: str(), error: opt(obj({ message: str() }, { open: true })) }, { open: true }))),
@@ -30,11 +29,7 @@ const grep = obj({
 		display_lines: opt(arr(obj({ type: str(), line: opt(num()), text: str() }, { open: true }))),
 	}, { open: true })), ...searchNotes,
 }, { open: true });
-const find = obj({ matches: arr(obj({ path: str(), kind: pathKind }, { open: true })), ...searchNotes }, { open: true });
-const ls = obj({
-	entries: arr(obj({ name: str(), type: pathKind }, { open: true })),
-	truncated: bool(), continuation_hint: opt(str()),
-}, { open: true });
+const find = obj({ matches: arr(obj({ path: str(), kind: oneOf(["directory", "file"]) }, { open: true })), ...searchNotes }, { open: true });
 const webSearch = obj({
 	status: lit("success"),
 	results: arr(obj({ rank: num(), url: str(), title: str(), snippet: opt(str()), provider: opt(str()) }, { open: true })),
@@ -79,13 +74,12 @@ export type ToolDetails =
 	| { view: "diff"; details: Static<typeof diff> }
 	| { view: "grep"; details: Static<typeof grep> }
 	| { view: "find"; details: Static<typeof find> }
-	| { view: "ls"; details: Static<typeof ls> }
 	| { view: "websearch"; details: GuiWebSearch }
 	| { view: "webfetch"; details: GuiWebFetch }
 	| { view: "subagent"; details: GuiSubagentDetails };
 
 export const toolDetails = {
 	read: compile(read).check, diff: compile(diff).check, grep: compile(grep).check,
-	find: compile(find).check, ls: compile(ls).check,
+	find: compile(find).check,
 	websearch: compile(webSearch).check, webfetch: compile(webFetch).check, subagent: isSubagentCard,
 };

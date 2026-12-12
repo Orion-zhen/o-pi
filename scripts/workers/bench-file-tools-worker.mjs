@@ -17,8 +17,8 @@ async function runRegistrationBenchmark() {
 	const register = workspaceRegistrar(tool => tools.set(tool.name, tool), { registerTool() {}, prepared() {} });
 	const files = createFileTools(register, () => {}, bindFileWorkspace(localFileRoutes(lspManager)));
 	const registered = performance.now();
-	const ls = tools.get("ls");
-	if (ls === undefined) throw new Error("ls was not registered");
+	const find = tools.get("find");
+	if (find === undefined) throw new Error("find was not registered");
 	const ctx = {
 		cwd: fromRoot(""),
 		sessionManager: {
@@ -27,7 +27,7 @@ async function runRegistrationBenchmark() {
 		},
 	};
 	try {
-		const result = await ls.execute("benchmark", {}, undefined, undefined, ctx);
+		const result = await find.execute("benchmark", { query: "register.ts", path: ["src/harness/tools/files"] }, undefined, undefined, ctx);
 		if (result.details?.status === "failed") throw new Error(result.details.error.message);
 		const completed = performance.now();
 		console.log(JSON.stringify({ registrationMs: registered - started, firstToolMs: completed - registered }));

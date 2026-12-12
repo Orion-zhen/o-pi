@@ -1,4 +1,4 @@
-import type { DirectoryRef, ExistingRef, FileRef } from "./path.ts";
+import type { FileRef } from "./path.ts";
 import type { FsResult } from "./result.ts";
 
 export interface FileSnapshot {
@@ -13,13 +13,6 @@ export function sameFileSnapshot(left: FileSnapshot, right: FileSnapshot): boole
 	return left.identity === right.identity && left.version === right.version && left.sizeBytes === right.sizeBytes;
 }
 
-export interface DirectoryEntry {
-	readonly ref: ExistingRef;
-	readonly name: string;
-	readonly linkTarget?: string;
-}
-
 export interface MetadataOperations {
 	stat(ref: FileRef): Promise<FsResult<FileSnapshot>>;
-	list(directory: DirectoryRef): Promise<FsResult<readonly DirectoryEntry[]>>;
 }

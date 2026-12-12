@@ -1,7 +1,6 @@
 import type { LspFileOperations } from "../../../workspace/lsp/file-operations.ts";
 import { findFiles } from "../find/command.ts";
 import { GrepTool } from "../grep/command.ts";
-import { listDirectory } from "../ls/command.ts";
 import { FileToolsHost, type FileToolsHostOpenOptions } from "../runtime/host.ts";
 import { isFailed } from "../shared/result.ts";
 import {
@@ -30,7 +29,6 @@ export class LocalFileTools extends FileToolsHost {
 		const { lsp } = this;
 		try {
 			switch (call[0]) {
-				case "ls": return await listDirectory(call[1], opened);
 				case "find": return await findFiles(call[1], opened);
 				case "grep": return await this.grep.execute(call[1], { ...opened, ...(lsp && { analysis: bindFileLsp(opened, lsp) }) });
 				case "read": {

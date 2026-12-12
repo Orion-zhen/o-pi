@@ -1,10 +1,10 @@
 # 文件工具契约
 
-六个文件工具共用路径、版本、错误和输出约定。具体参数见[模块首页](README.md)。
+文件工具共用路径、版本、错误和输出约定。具体参数见[模块首页](README.md)。
 
 ## 输入
 
-ls、read、write、edit 接受单路径，find、grep 的 path 为非空数组，多个范围取并集。相对路径基于当前调用的 cwd。
+read、write、edit 接受单路径，find、grep 的 path 为非空数组，多个范围取并集。相对路径基于当前调用的 cwd。
 
 find 的 query 使用 fzf 语法，glob 独立筛选候选。grep 默认使用区分大小写的 ECMAScript 逐行正则，也可指定 literal。非法正则返回 `INVALID_REGEX`。
 
@@ -24,7 +24,6 @@ find 的 query 使用 fzf 语法，glob 独立筛选候选。grep 默认使用�
 
 | 工具 | 输出限制 |
 | --- | --- |
-| ls | 直属成员数 |
 | read | 文本行数、字节数和 PDF 页数 |
 | find | 遍历量、深度和结果数 |
 | grep | 遍历量、正文字节、深度、相关结果和总区域数 |

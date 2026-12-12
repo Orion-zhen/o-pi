@@ -67,7 +67,7 @@ skill://review
 skill://review/references/checklist.md
 ```
 
-已加载技能的根和后代可供六个文件工具访问。write 和 edit 可以修改技能。默认策略不因 `skill://` 路径要求确认。需要确认时，可为这两个工具配置匹配 `skill://**` 的路径事实，见[审批规则](../approval-gate/rules.md#路径规则)。
+已加载技能的根和后代可供文件工具访问。write 和 edit 可以修改技能。默认策略不因 `skill://` 路径要求确认。需要确认时，可为这两个工具配置匹配 `skill://**` 的路径事实，见[审批规则](../approval-gate/rules.md#路径规则)。
 
 `skill://review` 和 `skill://review/` 指向同一技能根，工具统一显示为 `skill://review`。只有根目录可带一个尾斜杠。解析时仍拒绝空路径段、`..`、百分号编码和越界符号链接。
 

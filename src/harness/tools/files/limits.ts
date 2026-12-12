@@ -1,5 +1,4 @@
 export interface FileToolLimits {
-	ls_entries: number;
 	read_lines: number;
 	read_bytes: number;
 	read_max_file_bytes: number;

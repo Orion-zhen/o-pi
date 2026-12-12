@@ -17,7 +17,7 @@ import type { McpDefinition } from "../../tools/mcp/catalog/definition.ts";
 import { canDeclareTool, isIndirectExposure, isSearchableTool } from "../../tools/discovery/search.ts";
 
 // 沿用旧会话的内置目录顺序，但只绑定当前工作区提供的执行器。
-const builtinOrder = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
+const builtinOrder = ["read", "bash", "powershell", "edit", "write", "grep", "find"];
 
 export class SessionTools {
 	constructor(private session: WorkspaceSession) {}

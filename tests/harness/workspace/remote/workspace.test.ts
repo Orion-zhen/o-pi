@@ -296,7 +296,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			expect(options.sections.project_context).toMatch(/parent project instruction[\s\S]*remote project instruction/u);
 			expect(options.sections.project_context).not.toContain("shadowed project instruction");
 			expect(options.sections.project_context).toMatch(/personal instruction[\s\S]*remote project instruction/u);
-			expect(await tool("ls", {})).toContain(name);
 			expect((await executeTool(registered, "read", { path: "private.txt" }, ctx)).details).toMatchObject({ error: { code: "PROTECTED_PATH" } });
 			expect((await executeTool(registered, "find", { query: "hidden.txt" }, ctx)).details).toMatchObject({ total_matches: 0 });
 			const untrustedContext = { ...ctx, isProjectTrusted: () => false };

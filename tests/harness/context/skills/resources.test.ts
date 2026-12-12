@@ -28,16 +28,14 @@ async function start() {
 	};
 }
 
-it("加载后可列出、搜索和读写资源；路径用规范的技能地址显示", async () => {
+it("加载后可搜索和读写资源，路径用规范的技能地址显示", async () => {
 	const { root, load, run, documentAnalysis, session } = await start();
 	const resource = "skill://demo/references/checklist.md";
 	const beforeLoad = session.appendMessage({ role: "user", content: "检查清单", timestamp: Date.now() }).id;
 	await writeFile(path.join(root, "references/checklist.md"), "before");
-	expect((await run("ls", { path: "skill://demo/" })).details).toMatchObject({ error: { code: "ACCESS_DENIED" } });
+	expect((await run("read", { path: resource })).details).toMatchObject({ error: { code: "ACCESS_DENIED" } });
 	await load();
-	const listed = await run("ls", { path: "skill://demo/" });
-	expect(listed.details).toMatchObject({ path: "skill://demo", entries: expect.arrayContaining([expect.objectContaining({ path: "skill://demo/references" })]) });
-	const found = await run("find", { query: "checklist", path: ["skill://demo"] });
+	const found = await run("find", { query: "checklist", path: ["skill://demo/"] });
 	expect(found.details).toMatchObject({ matches: [{ path: resource, kind: "file" }] });
 	const grepped = await run("grep", { query: "before", path: ["skill://demo/references", "skill://not-loaded"] });
 	expect(grepped.details).toMatchObject({
@@ -46,7 +44,7 @@ it("加载后可列出、搜索和读写资源；路径用规范的技能地址�
 	});
 	const read = await run("read", { path: resource });
 	expect(read.details).toMatchObject({ path: resource, skill_resource: { skill: "demo", path: "references/checklist.md" } });
-	for (const result of [listed, found, grepped, read]) expect(JSON.stringify(result)).not.toContain(root);
+	for (const result of [found, grepped, read]) expect(JSON.stringify(result)).not.toContain(root);
 	expect(documentAnalysis).not.toHaveBeenCalled();
 	expect((await run("edit", { path: resource, edits: [{ old: "before", new: "after" }] })).details).toMatchObject({ status: "applied", path: resource });
 	expect(await readFile(path.join(root, "references/checklist.md"), "utf8")).toBe("after");
@@ -54,7 +52,7 @@ it("加载后可列出、搜索和读写资源；路径用规范的技能地址�
 	expect((await run("write", { path: notes, content: "notes" })).details).toMatchObject({ status: "written", path: notes });
 	expect(await readFile(path.join(root, "references/notes.md"), "utf8")).toBe("notes");
 	for (const path of ["skill://demo//", "skill://demo/references/", "skill://demo/../other", "skill://demo/%2e%2e/other"]) {
-		expect((await run("ls", { path })).details).toMatchObject({ error: { code: "INVALID_PATH" } });
+		expect((await run("read", { path })).details).toMatchObject({ error: { code: "INVALID_PATH" } });
 	}
 	session.branch(beforeLoad);
 	expect((await run("read", { path: notes })).details).toMatchObject({ error: { code: "ACCESS_DENIED" } });
