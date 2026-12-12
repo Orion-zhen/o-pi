@@ -3,7 +3,7 @@
 ## 依赖
 
 ```text
-Pi 扩展与前端呈现
+会话工具与前端呈现
   -> 工具适配器
   -> ls/read/write/edit/find/grep
   -> WorkspaceFileSystem
@@ -15,10 +15,10 @@ Pi 扩展与前端呈现
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/harness/extensions/file-tools.ts` | 注册工具、绑定遥测和管理资源 |
+| `src/harness/bindings/file-tools.ts` | 注册工具、绑定遥测和管理资源 |
 | `src/harness/file-tools/*/schema.ts` | 参数 schema，参数类型由 schema 推导 |
 | `src/harness/file-tools/*/types.ts` | 成功结果的结构定义，同时用于 TypeScript 类型推导和 SSH 解码校验 |
-| `src/harness/file-tools/pi/` | Pi、LSP、技能与媒体适配 |
+| `src/harness/file-tools/pi/` | 会话、LSP、技能与媒体适配 |
 | `src/harness/file-tools/runtime/` | 主机、版本观测与 Bash 变更作用域 |
 | `src/harness/filesystem/contracts/` | 路径引用和能力契约 |
 | `src/harness/filesystem/kernel/` | 命名空间、身份和访问策略 |
@@ -42,7 +42,7 @@ Pi 扩展与前端呈现
 ## 工具端口
 
 - `read` 使用结构、图片和 PDF 端口，缺失路径建议由自身排名。`read` 和 `webfetch` 通过 `withPdf` 读页。文档绑定本次调用的取消信号，回调结束后释放。
-- `write`、`edit` 和编辑预览使用 SDK 的 `generateDiffString` 生成差异。写入和编辑通过 LSP 端口收集诊断。
+- `write`、`edit` 和编辑预览使用 `shared/display-diff.ts` 的 `generateDiffString` 生成差异。写入和编辑通过 LSP 端口收集诊断。
 - `grep` 使用绑定范围与快照的代码分析端口。
 - `find` 在路径发现结果上执行本地 fzf 排名。
 
@@ -50,7 +50,7 @@ LSP 通过受控快照加载器取得正文。`read/structure.ts` 决定包围�
 
 ## 资源装配
 
-每次扩展加载时绑定工作区端点。端点持有会话观测和 grep 缓存，SSH 在首次请求时打开 worker 文件服务。重载时按端点恢复已观察的文件版本。
+每次装配会话时绑定工作区端点。端点持有会话观测和 grep 缓存，SSH 在首次请求时打开 worker 文件服务。重载时按端点恢复已观察的文件版本。
 
 主工作区拥有 LSP、批次协调器和 Shell 变更窗口。SSH 会话中的宿主技能端点不使用项目 LSP。语言服务器、语法解析资源、图片和 PDF 按需加载。
 
@@ -64,9 +64,9 @@ LSP 通过受控快照加载器取得正文。`read/structure.ts` 决定包围�
 
 `mutations.run()` 返回提交回执和准备结果，返回即表示成功。准备和提交失败通过异常退出，文件工具边界仅转换已知领域错误，模型输出沿用原协议。查询保留 `FsResult`，用于搜索中的局部失败处理。
 
-SDK `withFileMutationQueue` 不提供等待取消和宿主关闭接口，因此此处保留可取消的目标队列。同批次写入全部提交后，批次协调器按文件合并诊断。批次为每次调用绑定状态和结果 Promise，失败转交给调用方，仅由命令的可选诊断边界隔离。
+文件系统按目标排队写入，支持取消等待和宿主关闭。同批次写入全部提交后，批次协调器按文件合并诊断。批次为每次调用绑定状态和结果 Promise，失败转交给调用方，仅由命令的可选诊断边界隔离。
 
-当前会话执行 Bash 时，扩展在命令前后稳定读取已观察文件。开始时版本仍一致的文件可以采纳命令期间的变化。作用域按调用时间归因，无法区分同期其他进程的写入。
+当前会话执行 Bash 时，文件工具在命令前后稳定读取已观察文件。开始时版本仍一致的文件可以采纳命令期间的变化。作用域按调用时间归因，无法区分同期其他进程的写入。
 
 ## 代码分析
 
@@ -76,4 +76,4 @@ SDK `withFileMutationQueue` 不提供等待取消和宿主关闭接口，因此�
 
 ## 关闭
 
-扩展关闭批次协调器和 Bash 变更作用域，释放 grep，再关闭主机与文件系统。主机关闭后拒绝新调用和未完成的打开操作。本机工作区在重载时关闭 LSP。退出时，非共享 LSP 随工作区关闭。远端 LSP 随 worker 的文件服务关闭。
+会话释放时关闭批次协调器和 Bash 变更作用域，释放 grep，再关闭主机与文件系统。主机关闭后拒绝新调用和未完成的打开操作。本机工作区在重载时关闭 LSP。退出时，非共享 LSP 随工作区关闭。远端 LSP 随 worker 的文件服务关闭。

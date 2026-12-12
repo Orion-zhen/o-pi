@@ -1,6 +1,6 @@
 # GUI 架构
 
-Web 与 Desktop 直接创建 Pi SDK runtime，共用 `src/gui/host/` 和 React 界面。
+Web 与 Desktop 使用 opi 的 `WorkspaceSession`，共用 `src/gui/host/` 和 React 界面。
 
 ## 宿主与会话
 
@@ -9,16 +9,16 @@ Web 与 Desktop 直接创建 Pi SDK runtime，共用 `src/gui/host/` 和 React �
 | `GuiHost` | 会话索引、共享服务和资源管理 |
 | `GuiSession` | 逻辑会话身份、授权和执行实例归属 |
 | `GuiExecutionContext` | 启动与执行共用的审批、取消和客户端交互通道 |
-| `GuiExecution` | 装配完成后创建的 SDK 执行实例、任务和载荷 |
+| `GuiExecution` | 装配完成后的会话执行实例、任务和载荷 |
 | `GuiClient` | 客户端导航、订阅和操作路由 |
 
-会话创建使用 `createAgentSessionServices`、`createAgentSessionFromServices` 和 `createAgentSessionRuntime`。提交、取消、引导与跟进分别调用 `prompt`、`abort`、`steer` 和 `followUp`。模型重载在 SDK 的 `beforeSessionStart` 中刷新目录与当前模型，扩展的 `session_start` 处理器读取更新后的状态。
+`GuiHost.start()` 通过 `startApplication` 选择工作区和首个会话。`createGuiRuntime` 将交互和审批通道传给 `openWorkspaceSession`。后续打开、回收后重建和子代理执行使用相同的会话装配逻辑。
 
 切换页面只改变订阅。新建、分支和导入创建独立实例。GUI 另外跟踪附件读取、命令和后台命名，以这些状态判断是否可以回收。
 
-`GuiSession` 区分未加载、启动、就绪、只读历史和关闭阶段。SSH 连接失败时，已保存的会话直接从宿主文件投影消息和按需加载的载荷，不创建 SDK 执行实例。启动阶段直接处理审批、取消与清通知，不等待启动任务。未加载或释放中的会话不会为控制操作创建执行实例。SDK 完成扩展加载后，装配边界确认必需的工具控制器，再创建就绪执行实例。控制器和 MCP 绑定通过可变引用接收重载更新，不另建异步握手。MCP 可以显式禁用，不属于初始化未完成。
+`GuiSession` 区分未加载、启动、就绪、只读历史和关闭阶段。SSH 连接失败时，已保存的会话直接从宿主文件投影消息和按需加载的载荷，不创建执行实例。启动阶段直接处理审批、取消与清通知，不等待启动任务。未加载或释放中的会话不会为控制操作创建执行实例。重载时会话先结清嵌套调用、关闭原有 MCP 连接和工具，再按更新后的配置重新装配。
 
-操作类型按全局、工作区、会话导航和会话执行划分。`GuiClient` 在请求入口解析目标会话，内部导航方法必须接收确定的会话对象，不回退到当前选择。草稿直接写入客户端状态。工作台查询与文件资源授权绑定客户端选中的工作区。没有选中会话时拒绝读取。本机文件读取不加载 SDK，SSH 补全和工作台查询占用目标会话的连接直到读取完成。GUI 使用 `ssh://别名/规范路径` 标识远程工作区。SDK 的 `cwd` 是宿主会话目录，不能用于访问远端项目文件。
+操作类型按全局、工作区、会话导航和会话执行划分。`GuiClient` 在请求入口解析目标会话，内部导航方法必须接收确定的会话对象，不回退到当前选择。草稿直接写入客户端状态。工作台查询与文件资源授权绑定客户端选中的工作区。没有选中会话时拒绝读取。本机文件读取无需启动会话，SSH 补全和工作台查询占用目标会话的连接直到读取完成。GUI 使用 `ssh://别名/规范路径` 标识远程工作区。远程会话的 `cwd` 是宿主会话目录，不能用于访问远端项目文件。
 
 ### 会话搜索
 
@@ -26,7 +26,7 @@ Web 与 Desktop 直接创建 Pi SDK runtime，共用 `src/gui/host/` 和 React �
 
 `host/catalog/session-search.ts` 组织候选和扫描，`session-reader.ts` 封装流式 JSONL 读取，`search-matcher.ts` 在有界文本窗口中查找关键词，保留 Unicode 码点边界和原文高亮区间。目录摘要复用读取器，只缓存列表元数据。搜索消费最近的目录快照，不为每次输入重新刷新目录。
 
-## 扩展交互
+## 会话交互
 
 GUI 宿主通过 `GuiDialogs` 处理选择、输入和工具审批。按钮发送类型化 GUI 操作，手动输入斜杠命令由会话分发。
 
@@ -51,7 +51,7 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 | 目录 | 职责 |
 | --- | --- |
 | `shared/` | 跨端契约与共享纯逻辑，不包含 Node、DOM 或 React 执行逻辑 |
-| `host/` | SDK 宿主、会话执行、文件系统与资源管理 |
+| `host/` | 会话宿主、会话执行、文件系统与资源管理 |
 | `frontend/` | 浏览器和 Electron 渲染进程共用的 React 应用 |
 
 `shared/protocol/` 按操作、查询、状态、事件、连接、桌面桥接和增量同步拆分。消息与工具输出模型归 `shared/messages/`，配置契约归 `shared/config/`，诊断数据与校验归 `shared/diagnostics/`。仅供前端使用的会话树、消息指标和 Git 展示索引归对应业务模块，不因其是纯函数而放进共享层。
@@ -110,6 +110,6 @@ MCP 源码保留原文，解析结果区分已解析和无效，重复键草稿�
 
 请求上下文通过 `buildSessionProjection()` 读取，应用 `context_edit`。聊天历史通过 `buildContextEntries()` 读取原始条目。
 
-虚拟模型路由交给 SDK。选择器保留所选模型，并展示 `AgentSession.routedModel` 的最近成功响应模型与思考级别。图片生成和分类属于独立模型类型，通过 Codemode 的原生 `models` API 使用。
+模型路由由会话的 `WorkspaceModels` 处理。选择器保留所选模型，并展示 `WorkspaceSession.routedModel` 的最近成功响应模型与思考级别。图片生成和分类属于独立模型类型，通过 Codemode 的原生 `models` API 使用。
 
 测试方法见[运行时测试](../runtime/testing.md)。

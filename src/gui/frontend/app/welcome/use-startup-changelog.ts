@@ -20,7 +20,7 @@ export function useStartupChangelog(connected: boolean, snapshot: GuiSnapshot | 
 				if (!value) return;
 				if (selected.current !== snapshot.sessionId) return send({ action: "startupChangelog", shown: false });
 				let acknowledged = false;
-				notify(`Pi 已更新至 v${value.version}`, "success", {
+				notify(`opi 已更新至 v${value.version}`, "success", {
 					detailsMarkdown: value.markdown,
 					onShown() {
 						if (acknowledged) return;

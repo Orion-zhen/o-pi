@@ -1,10 +1,10 @@
 # 模型
 
-模型、认证和思考等级由 Pi SDK 管理。GUI 提供模型选择与服务编辑。
+opi 使用 `WorkspaceModels` 管理模型目录和凭据，通过 `pi-ai` 发送协议请求。GUI 提供模型选择与服务编辑。
 
 ## 自定义服务
 
-服务配置使用 `~/.pi/agent/models.json`。所有服务沿用 SDK 原生配置、认证和 API 分派，opi 补充会话请求参数调整、默认思考等级和候选模型查询。支持 Pi 已注册的 API，不限于 OpenAI。
+服务配置使用 `~/.pi/agent/models.json`。可定义服务和模型，也可覆盖内置目录。协议由 `pi-ai` 提供，配置自定义服务无需提供方插件。恢复会话时按分支记录的提供方和模型 ID 选择模型。
 
 ```json
 {
@@ -26,7 +26,7 @@ GUI“设置 → 模型服务”可以编辑同一文件。候选查询按 API �
 | OpenAI Chat Completions、Responses、Mistral | `<baseUrl>/models` |
 | Anthropic Messages | `<baseUrl>/v1/models`，已有 `/v1` 时不重复添加 |
 | Google Gemini | `<baseUrl>/models`，地址须包含版本路径，例如 `/v1beta` |
-| 其他协议或混合连接 | 当前会话的 Pi SDK 模型目录，不触发刷新 |
+| 其他协议或混合连接 | 当前会话的模型目录，不触发刷新 |
 
 Google 候选过滤不支持 `generateContent` 的模型，并移除资源名的 `models/` 前缀。其他模型 ID 原样保留。
 
@@ -46,7 +46,7 @@ Google 候选过滤不支持 `generateContent` 的模型，并移除资源名的
 
 `thinking-preferences` 在当前分支内按模型记忆思考等级。切回模型时恢复该分支的选择。
 
-扩展可通过 `registerVirtualModel()` 注册路由。SDK 保存所选模型和路由状态，界面显示最近成功响应的实际模型与思考等级。费用使用实际响应和 SDK 汇总用量。
+会话保存所选模型和路由状态，界面显示最近成功响应的实际模型与思考等级。费用使用实际响应和会话汇总用量。
 
 图片生成与分类属于独立模型类型，通过 Codemode 的 `models` API 调用。
 

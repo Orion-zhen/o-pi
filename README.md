@@ -2,7 +2,7 @@
 
 Orion's Pi Agent.
 
-基于 Pi SDK 的编码代理，以精简上下文和专用工具，提升 Pi 编码代理的 Token 效率。
+Web 和 Desktop 共用的编码代理。opi 管理会话、上下文与工具，使用 `pi-agent-core` 运行代理循环，使用 `pi-ai` 连接模型服务。
 
 ## 快速开始
 
@@ -24,7 +24,7 @@ bun run build:web
 
 要使用系统运行时，可用 `bun run tar:web`、`tar:remote-worker` 或 `tar:desktop` 生成 `.tar.zst`，加 `--dir` 则只生成可运行目录。前两种使用 Node 或 Bun，Desktop 使用 Electron。见[构建与资源](docs/reference/runtime/build.md#使用系统运行时)。
 
-配置和会话沿用 `~/.pi/agent/`。完整步骤见[安装与启动](docs/guides/getting-started.md)。
+构建和运行无需安装 Pi。配置和 JSONL 会话沿用 `~/.pi/agent/`，已有会话可原地续聊。完整步骤见[安装与启动](docs/guides/getting-started.md)。
 
 ## 文档
 

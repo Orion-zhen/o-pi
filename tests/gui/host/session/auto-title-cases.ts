@@ -71,6 +71,7 @@ export function autoTitleTests(context: () => {
 			const directory = path.join(other, ".pi", "extensions");
 			const marker = path.join(other, "executed.txt");
 			await mkdir(directory, { recursive: true });
+			await writeFile(path.join(other, ".pi", "SYSTEM.md"), "project instructions");
 			await writeFile(path.join(directory, "project.ts"),
 				`import { writeFileSync } from 'node:fs'; export default function () { writeFileSync(${JSON.stringify(marker)}, 'executed'); }`);
 			const settingsFile = path.join(agentDir, "settings.json");

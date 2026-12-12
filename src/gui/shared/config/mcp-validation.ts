@@ -1,11 +1,11 @@
-import { STATELESS_PROTOCOL_VERSION } from "../../../../node_modules/@earendil-works/pi-mcp/dist/protocol/types.js";
+import type { McpProtocolMode } from "@earendil-works/pi-mcp";
 
 export type McpObject = Record<string, unknown>;
 export type McpConfig = McpObject & { mcpServers?: McpObject };
 export type McpIssue = { field: string; message: string };
 export const mcpExposures = ["codemode", "deferred", "direct", "hidden"] as const;
 export const mcpTransports = ["stdio", "http"] as const;
-export const mcpProtocols = ["auto", STATELESS_PROTOCOL_VERSION] as const;
+export const mcpProtocols = ["auto", "2026-07-28"] as const satisfies readonly McpProtocolMode[];
 export const mcpClientRegistrations = ["auto", "dcr", "cimd"] as const;
 
 export function mcpObject(value: unknown): value is McpObject {

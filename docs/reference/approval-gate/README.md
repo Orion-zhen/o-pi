@@ -57,7 +57,7 @@ GUI 展示结构化命令、敏感单元和文件内容。
 
 在 GUI 中选择「拒绝并说明」后，工具调用已被拒绝。原弹窗保留请求详情，底部切换为多行说明框。发送说明会把内容交给代理。跳过说明、按 Esc 或等待超时均不附加指令。
 
-审批扩展发出请求和完成事件，前端据此发送[系统通知](../runtime/notifications.md)。
+审批服务发出请求和完成事件，前端据此发送[系统通知](../runtime/notifications.md)。
 
 ## 配置
 
@@ -117,4 +117,4 @@ GUI 用 Bot 图标和高亮边框标出建议的按钮。仅在启用自动采�
 
 命令显示配置策略、事实、分类器和组合，解析但不执行 Shell。
 
-[Bash 分析与规则](rules.md)记录解析、临时范围、路径匹配和会话授权。实现位于 `src/harness/approval/`，Pi 入口为 `src/harness/extensions/approval-gate.ts`。
+[Bash 分析与规则](rules.md)记录解析、临时范围、路径匹配和会话授权。实现位于 `src/harness/approval/`，会话绑定入口为 `src/harness/bindings/approval-gate.ts`。

@@ -21,7 +21,7 @@ Desktop 默认仅在界面加载失败、整页渲染失败或渲染进程退出
 | 事件 | 含义 |
 | --- | --- |
 | `main_received` | 主进程收到操作，`submittedAt` 为页面提交时间 |
-| `backend_received` | SDK 后端收到请求 |
+| `backend_received` | 桌面后端收到请求 |
 | `user_available` | 后端首次观察到当前会话中的新用户消息 |
 | `user_snapshot` | 主进程收到包含用户消息的状态 |
 | `renderer_received` | 渲染进程收到推送 |

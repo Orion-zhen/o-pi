@@ -1,12 +1,12 @@
 # 模型配置与认证
 
-扩展与 SDK 共用 `models.json`。文件支持 UTF-8 BOM、`//` 行注释和尾逗号，不支持 `/* ... */` 块注释。GUI 保存后执行 `/reload` 或点击“重载资源”，应用到当前会话。
+GUI 和会话共用 `models.json`。文件支持 UTF-8 BOM、`//` 行注释和尾逗号，不支持 `/* ... */` 块注释。GUI 保存后执行 `/reload` 或点击“重载资源”，应用到当前会话。
 
 ## 原生字段
 
 provider 使用 Pi 原生 `baseUrl`、`api`、`apiKey`、`headers`、`compat`、`models` 和 `modelOverrides`。`models` 是包含 ID 的对象数组。
 
-`api` 支持 Pi 已注册的协议，包括 `anthropic-messages`、`google-generative-ai` 和自定义 API。模型可覆盖 provider 的 `api` 和 `baseUrl`。内置服务继续按 SDK 规则继承连接配置、模型目录和认证，opi 不替换 provider。
+`api` 支持 `pi-ai` 提供的协议，例如 `anthropic-messages` 和 `google-generative-ai`。模型可覆盖 provider 的 `api` 和 `baseUrl`。内置服务继续按模型目录规则继承连接配置、模型目录和认证，opi 不替换 provider。
 
 模型常用字段：
 
@@ -16,18 +16,18 @@ provider 使用 Pi 原生 `baseUrl`、`api`、`apiKey`、`headers`、`compat`、
 | `reasoning` | 是否支持思考 |
 | `thinkingLevelMap` | 等级可用性和提供方值 |
 | `input`、`inputLimits` | 输入类型和图片、请求大小限制 |
-| `contextWindow` | 上下文容量，SDK 默认 128000 |
+| `contextWindow` | 上下文容量，默认 128000 |
 | `maxTokens` | 请求输出上限，须大于 0 |
 | `cost`、`promptCache` | 费用和缓存信息 |
 | `samplingParams` | 采样参数 |
 | `samplingParamsByThinkingLevel` | 按思考等级覆盖采样参数 |
 | `headers`、`compat` | 请求头与兼容选项 |
 
-`models` 添加或替换同名的 SDK 模型。同一服务的 `models` 内不能重复定义同一个 ID。`modelOverrides` 可以覆盖同名模型的设置，但不能更改 `api` 或 `baseUrl`。这两个字段应写在服务或 `models` 定义中。SDK 先确定有效思考等级，再合并模型、等级和单次请求的采样参数。
+`models` 添加或替换目录中的同名模型。同一服务的 `models` 内不能重复定义同一个 ID。`modelOverrides` 可以覆盖同名模型的设置，但不能更改 `api` 或 `baseUrl`。这两个字段应写在服务或 `models` 定义中。会话先确定有效思考等级，再合并模型、等级和单次请求的采样参数。
 
 对于配置文件中的服务，Chat Completions 和 Responses 普通聊天仅在模型定义或覆盖显式设置 `maxTokens` 时发送输出上限。未设置时由服务端决定。GUI 和原生会话的缓存保温使用 `pi-ai` 适配器为保温请求生成的最小输出上限，不沿用普通聊天预算。如果 `dropParams` 明确删除适配器使用的上限字段，则不发送保温请求。独立标题和压缩请求继续使用各自预算。
 
-图片进入历史时由 SDK 按 `inputLimits.images` 处理，切换模型保留已有历史。
+图片进入历史时由会话按 `inputLimits.images` 处理，切换模型保留已有历史。
 
 ## 扩展字段
 
@@ -39,15 +39,15 @@ provider 使用 Pi 原生 `baseUrl`、`api`、`apiKey`、`headers`、`compat`、
 | `dropParams` | provider、model、modelOverrides | 删除请求字段 |
 | `defaultThinkingLevel` | model、modelOverrides | 选择模型时采用的等级 |
 
-provider 的 `dropParams` 与有效模型的 `dropParams` 依次应用，模型覆盖优先于模型定义。请求改写通过 Pi 的 `before_provider_request` 会话事件处理，不限制 API，也不额外要求声明 `baseUrl` 或 `api`。具体字段遵循对应适配器的 payload 格式。
+provider 的 `dropParams` 与有效模型的 `dropParams` 依次应用，模型覆盖优先于模型定义。会话通过 `applyRequestOptions` 改写请求体，不限制 API，也不额外要求声明 `baseUrl` 或 `api`。具体字段遵循对应适配器的 payload 格式。
 
-`timeoutMs`、`maxRetries` 扩展已移除。请从旧配置中删除这两个字段，加载与保存会提示错误，不会静默忽略。请求超时与重试使用 SDK 原生行为。
+`timeoutMs`、`maxRetries` 扩展已移除。请从旧配置中删除这两个字段，加载与保存会提示错误，不会静默忽略。请求超时与重试使用会话设置。
 
 只设置 `defaultThinkingLevel` 时直接处理模型选择事件，恢复会话保留历史等级。推理能力需显式声明 `reasoning: true`。
 
 ## 认证
 
-运行时密钥优先于存储凭据，存储凭据优先于配置密钥。SDK 统一处理 `models.json`、`auth.json` 和登录状态。
+运行时密钥优先于存储凭据，存储凭据优先于配置密钥。opi 统一处理 `models.json`、`auth.json` 和登录状态。
 
 | 值 | 解释 |
 | --- | --- |
@@ -68,7 +68,7 @@ chmod 600 ~/.pi/agent/models.json
 
 ## 兼容选项
 
-`compat` 使用 SDK 原生字段，未配置项采用 SDK 行为。`chatTemplateKwargs`、`chatTemplateArgs` 和提供方路由对象按原生规则合并。
+`compat` 使用 `pi-ai` 原生字段，未配置项采用 `pi-ai` 默认行为。`chatTemplateKwargs`、`chatTemplateArgs` 和提供方路由对象按原生规则合并。
 
 ```json
 {
@@ -80,16 +80,16 @@ chmod 600 ~/.pi/agent/models.json
 }
 ```
 
-Chat Completions 的标准格式直接设置 `compat.thinkingFormat`，未配置时继承或使用 SDK 检测结果。Responses 使用 SDK 原生 reasoning。思考配置见[思考传递](thinking.md)，改写顺序见[请求体](payload.md)。
+Chat Completions 的标准格式直接设置 `compat.thinkingFormat`，未配置时继承或使用 `pi-ai` 检测结果。Responses 使用 `pi-ai` 原生 reasoning。思考配置见[思考传递](thinking.md)，改写顺序见[请求体](payload.md)。
 
 ## GUI 模型服务
 
 加载配置或从 JSON 切换到表单前，必须通过语法和 schema 校验。无效配置留在源码编辑器中修正。表单编辑中的临时无效输入会提示错误并禁止保存，不自动切换到源码。
 
-仅有 `modelOverrides` 而没有本地模型定义时，表单不猜测 SDK 模型的默认值，显式修改仍需保存，也可重置为继承。
+仅有 `modelOverrides` 而没有本地模型定义时，表单不猜测目录模型的默认值，显式修改仍需保存，也可重置为继承。
 
-表单展示所有配置服务，API 选单从 SDK 注册表动态生成，只能选择已注册的协议。选中后明确写入 `api`，不提供省略字段或手动输入协议的选项。表单保留注释、未修改字段和其他服务配置。输入模型 ID 可筛选候选，也可手动添加。只有 `modelOverrides` 的 ID 也可加入 models。
+表单展示所有配置服务，API 选单从协议注册表动态生成，只能选择已注册的协议。选中后明确写入 `api`，不提供省略字段或手动输入协议的选项。表单保留注释、未修改字段和其他服务配置。输入模型 ID 可筛选候选，也可手动添加。只有 `modelOverrides` 的 ID 也可加入 models。
 
 候选请求使用当前会话已加载的地址、认证和 provider 请求头。首次添加服务或修改连接信息后，保存并重载再查询。服务已指定 `api` 和 `baseUrl` 时，调整模型顺序或修改模型地址不会中断候选查询。添加模型可以连续保存后统一重载。
 
-配置与会话不一致时显示“待重载”。候选使用 Pi 调用所需的模型 ID，只在用户添加模型时写入配置。Google 返回的 `models/` 资源前缀会移除。远端候选查询不会自动注册模型或改写配置。其他协议只读取当前会话的 SDK 目录，不触发联网刷新或配置重载。目录更新沿用 SDK 和会话启动时的刷新机制。
+配置与会话不一致时显示“待重载”。候选使用请求中的模型 ID，只在用户添加模型时写入配置。Google 返回的 `models/` 资源前缀会移除。远端候选查询不会自动注册模型或改写配置。其他协议只读取当前会话的模型目录，不触发联网刷新或配置重载。目录更新由会话在启动和重载时处理。

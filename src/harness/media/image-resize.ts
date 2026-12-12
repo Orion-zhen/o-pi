@@ -74,7 +74,7 @@ export async function resizeImage(
 	mimeType: string,
 	options?: ImageResizeOptions,
 ): Promise<ResizedImage | null> {
-	const workerUrl = packaging === "binary" ? "./src/utils/image-resize-worker.ts"
+	const workerUrl = packaging === "binary" ? "./image-resize-worker.ts"
 		: new URL(packaging === "source" ? "./image-resize-worker.ts" : "./image-resize-worker.js", import.meta.url);
 
 	try {

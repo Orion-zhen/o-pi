@@ -32,6 +32,15 @@ for (const site of ["local", "ssh"]) {
 		};
 	}
 
+	test(`${site}: 随包脚本参考可读，文档路径不能越界或写入`, async () => {
+		const { run, shutdown } = await openTools();
+		onTestFinished(shutdown);
+		const path = "opi://docs/reference/codemode/scripts.md";
+		expect(textResult(await run("read", { path }))).toContain("# Codemode");
+		expect((await run("read", { path: "opi://docs/../package.json" })).details).toMatchObject({ error: { code: "INVALID_PATH" } });
+		expect((await run("write", { path: "opi://docs/note.md", content: "blocked" })).details).toMatchObject({ error: { code: "INVALID_PATH" } });
+	});
+
 	test(`${site}: 修复用户配置后可以写入并读取文件`, async () => {
 		const { run, shutdown } = await openTools();
 		onTestFinished(shutdown);

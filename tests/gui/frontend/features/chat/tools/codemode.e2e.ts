@@ -8,11 +8,18 @@ import { startModelServer } from "../../../../../helpers/model-server.ts";
 test.describe("codemode", () => {
 	let model: Awaited<ReturnType<typeof startModelServer>>;
 	test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
-		model = await startModelServer((request) => request.messages?.some((message) => message.role === "tool")
-			? { text: "嵌套验证完成" }
-			: JSON.stringify(request.messages).includes("验证变更")
+		model = await startModelServer((request) => {
+			if (request.messages.some(message => message.role === "tool")) return { text: "嵌套验证完成" };
+			const input = JSON.stringify(request.messages);
+			if (input.includes("读取脚本参考")) {
+				const description = request.tools?.find(tool => tool.function.name === "codemode")?.function.description;
+				const path = description?.match(/opi:\/\/docs\/[^\s]+\.md/)?.[0];
+				return { tool: "codemode", args: { code: `text((await tools.read({path:${JSON.stringify(path)}})).slice(0, 100))` } };
+			}
+			return input.includes("验证变更")
 				? { tool: "codemode", args: { code: 'await tools.read({path:"sample.ts"}); await tools.edit({path:"sample.ts",edits:[{old:"value = 1",new:"value = 2"}]}); await tools.write({path:"created.ts",content:"export const created = 3;\\n"}); await tools.write({path:"sample.ts",content:"export const replaced = 4;\\n"}); await tools.mcp__fixture__probe({});' } }
-			: { tool: "codemode", args: { code: 'const r = await tools.find({query:"sample"}); try { await tools.read({path:"missing.ts"}); } catch {} await tools.mcp__fixture__probe({}); text(r.matches[0].path);' } });
+				: { tool: "codemode", args: { code: 'const r = await tools.find({query:"sample"}); try { await tools.read({path:"missing.ts"}); } catch {} await tools.mcp__fixture__probe({}); text(r.matches[0].path);' } };
+		});
 		const script = await writeMcpFixture(cwd, { delayMs: 2500 });
 		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: {
 			fixture: { command: process.execPath, args: [script], exposure: "codemode" },
@@ -24,6 +31,14 @@ test.describe("codemode", () => {
 		} });
 	});
 	test.afterEach(async () => { await model?.close(); });
+
+	test("按模型收到的路径读取随包脚本参考", async ({ gui: { page } }) => {
+		const editor = page.getByRole("textbox", { name: "消息", exact: true });
+		await editor.fill("读取脚本参考");
+		await editor.press("ControlOrMeta+Enter");
+		await expect(page.locator(".reply-answer")).toContainText("嵌套验证完成");
+		expect(model.requests.at(-1)?.messages.find(message => message.role === "tool")?.content).toContain("# Codemode");
+	});
 
 	test("write 和 edit 在执行中及刷新后展示真实 diff，不增加模型输出", async ({ gui: { page } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });

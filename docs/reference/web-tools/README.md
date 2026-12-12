@@ -31,4 +31,4 @@ bun scripts/bench-web-tools.mjs --runs=7
 
 基准覆盖模块加载、首次与后续调用、HTML 转换和内存，使用本地模拟响应。统一测量方法见[性能基准](../runtime/benchmark.md)。
 
-实现位于 `src/harness/web-tools/`，工具入口为 `src/harness/extensions/web-tools.ts`。
+实现位于 `src/harness/web-tools/`，工具入口为 `src/harness/bindings/web-tools.ts`。

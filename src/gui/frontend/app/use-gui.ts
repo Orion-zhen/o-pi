@@ -85,7 +85,7 @@ export function useGui() {
 		if (!connected || versionChecked.current) return;
 		versionChecked.current = true;
 		void globalQuery({ query: "availableVersion" }).then((version) => {
-			if (version) notify(`Pi v${version} 可用`, "info");
+			if (version) notify(`opi v${version} 可用`, "info");
 		}).catch(setError);
 	}, [connected, globalQuery, notify, setError]);
 	const observe = useEffectEvent(() => {

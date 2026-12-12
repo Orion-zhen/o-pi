@@ -1,14 +1,12 @@
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { TREE_SITTER_LANGUAGES } from "../../src/harness/syntax-tree/grammars.ts";
 import { runtimePlugin } from "./plugins.mjs";
 import { hostPlatform } from "./platform.mjs";
 import { prepareNativeModules } from "./native.mjs";
 
 const require = createRequire(import.meta.url);
-const piRoot = fileURLToPath(new URL("../", import.meta.resolve("@earendil-works/pi-coding-agent")));
 export async function collectAssets(root, staging, { target = "bun", platform = hostPlatform(), worker = false, extra = [] } = {}) {
 	const files = [];
 	async function add(source, destination) {
@@ -23,11 +21,13 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 		files.push(target);
 	}
 	for (const directory of ["defaults", "schemas"]) await add(path.join(root, "agent", directory), `agent/${directory}`);
+	await add(path.join(root, "LICENSE"), "licenses/opi.txt");
+	await add(path.join(root, "src/harness/runtime/UPSTREAM.md"), "licenses/pi.md");
+	await add(path.join(root, "src/harness/workspace/mcp/UPSTREAM.md"), "licenses/mcp.md");
 	if (!worker) {
 		if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh");
-		for (const name of ["package.json", "README.md", "LICENSE"]) await add(path.join(root, name), name);
+		for (const name of ["README.md", "CHANGELOG.md", "agent/models.example.jsonc", "agent/settings.example.jsonc"]) await add(path.join(root, name), name);
 		await add(path.join(root, "docs"), "docs");
-		for (const name of ["package.json", "README.md", "CHANGELOG.md", "docs", "examples"]) await add(path.join(piRoot, name), `pi/${name}`);
 		await add(path.join(root, "assets/export-html"), "assets/export-html");
 	}
 	const wasmSpecs = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);

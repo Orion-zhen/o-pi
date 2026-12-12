@@ -17,11 +17,11 @@
 
 采集器不保存提示词、工具结果正文、编辑文本、diff、搜索词和 Shell 命令原文。目标路径与 URL 等资源标识按投影规则保留。
 
-`duration_ms` 来自 SDK `tool_execution_end.durationMs`，表示 execute 耗时。未执行调用省略耗时，仍计入调用量和成功率。事件时间差与执行耗时应分开理解。
+`duration_ms` 来自代理事件 `tool_execution_end.durationMs`，表示 execute 耗时。未执行调用省略耗时，仍计入调用量和成功率。事件时间差与执行耗时应分开理解。
 
 嵌套调用保存 `parent_call_id`，计入工具执行统计，模型候选采用和助手批次分析排除脚本子调用。
 
-所选模型与实际响应模型分别记录。费用使用 SDK 汇总，避免重复累计嵌套用量。
+所选模型与实际响应模型分别记录。费用使用会话汇总，避免重复累计嵌套用量。
 
 ## 生命周期
 
@@ -61,6 +61,6 @@ bun scripts/generate-telemetry-report.mjs --input /path/to/runs --output /path/t
 - `targets`：调用访问的文件、目录、区域或 URL。
 - `candidates`：模型实际看到的候选及顺序。
 
-`input(params)` 读取 SDK 校验后的参数，`result(details)` 仅读取结果详情。两种投影都限制数量和长度。修复观察器只记录修复状态和操作摘要。
+`input(params)` 读取代理循环校验后的参数，`result(details)` 仅读取结果详情。两种投影都限制数量和长度。修复观察器只记录修复状态和操作摘要。
 
 采集实现位于 `src/harness/telemetry/`，报表实现在其 `report/` 子目录。排序含义见[文件工具排序](../file-tools/ranking.md)，计数方法见[词元估算](../statistics/token-counter.md)。

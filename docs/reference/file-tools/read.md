@@ -44,7 +44,7 @@ continuation.lines 保留所有未读请求区间，可直接用于下一次调�
 
 普通图片经过类型识别和格式、尺寸处理，以文本说明及原生 image 块返回。
 
-HEIC/HEIF 在 Worker 中解码主图并转成 PNG，不修改原文件。类型识别依据文件内容，原始 MIME、大小和版本仍保存在 details。多图文件附带仅返回主图的说明，旋转和镜像由解码器处理。解码上限为 6400 万像素，超过上限或无法解码时返回 `BINARY_FILE_UNSUPPORTED`。格式转换不受 `images.autoResize` 控制，尺寸处理继续交给 SDK。
+HEIC/HEIF 在 Worker 中解码主图并转成 PNG，不修改原文件。类型识别依据文件内容，原始 MIME、大小和版本仍保存在 details。多图文件附带仅返回主图的说明，旋转和镜像由解码器处理。解码上限为 6400 万像素，超过上限或无法解码时返回 `BINARY_FILE_UNSUPPORTED`。格式转换不受 `images.autoResize` 控制，尺寸由会话按模型能力处理。
 
 PDF 按选定物理页顺序返回页码标记和图片：
 
@@ -59,7 +59,7 @@ PDF 按选定物理页顺序返回页码标记和图片：
 
 PDF 通过图片供模型阅读，扫描件也按页面图像处理。加密或损坏文档返回 BINARY_FILE_UNSUPPORTED，details 指明处理阶段。
 
-图片进入历史后由 SDK 处理 API 适配。Chat Completions 将工具图片投影为临时用户图片消息，Responses 使用工具图片。裁剪工具事务也会移除后续请求中的对应图片。
+图片进入历史后由 `pi-ai` 处理 API 适配。Chat Completions 将工具图片投影为临时用户图片消息，Responses 使用工具图片。裁剪工具事务也会移除后续请求中的对应图片。
 
 ## 预算与路径
 

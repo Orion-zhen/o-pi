@@ -6,7 +6,7 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| [运行时](runtime/README.md) | 入口、SDK、配置分层、扩展、构建、测试 |
+| [运行时](runtime/README.md) | 启动、会话装配、配置分层、构建、测试 |
 | [GUI](gui/README.md) | 设置、会话、文件、存储、连接、设计和诊断 |
 | [远程工作区](remote-workspaces/README.md) | SSH 与 WSL 连接、执行位置、项目信任和会话目录 |
 | [文件工具](file-tools/README.md) | `ls`、`find`、`grep`、`read`、`write`、`edit` |
@@ -47,6 +47,6 @@
 | `/usage [refresh]` | 套餐用量和 API 余额 | GUI 用量面板。见[用量](statistics/usage.md) |
 | `/telemetry` | 当前采集器报告 | GUI 信息栏。见[遥测](telemetry/README.md) |
 | `/prune [force\|restore]` | 裁剪或恢复工具事务 | 见[上下文裁剪](statistics/prune.md) |
-| `/mcp` | MCP 设置或状态 | GUI 打开设置页，其他入口沿用 SDK。见 [MCP](mcp/README.md) |
+| `/mcp` | MCP 设置或状态 | 打开设置页或管理服务连接。见 [MCP](mcp/README.md) |
 
-`/model`、`/thinking`、`/login`、`/logout`、`/new`、`/resume`、`/tree`、`/fork`、`/compact` 和 `/reload` 沿用 Pi。GUI 的命令入口见“会话操作 → 命令帮助”。
+`/model`、`/thinking`、`/login`、`/logout`、`/new`、`/resume`、`/tree`、`/fork`、`/compact` 和 `/reload` 由会话宿主直接处理。GUI 的命令入口见“会话操作 → 命令帮助”。

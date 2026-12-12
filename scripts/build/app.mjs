@@ -12,13 +12,10 @@ export async function buildApp({ root, staging, target, platform, ui, appDir }) 
 	await collectAssets(root, path.join(appDir, "resources"), { target: "node", platform, worker,
 		extra: target === "web" ? [[ui, "gui"]] : [],
 	});
-	const piRoot = new URL("../", import.meta.resolve("@earendil-works/pi-coding-agent"));
-	const piFile = relative => fileURLToPath(new URL(relative, piRoot));
 	const source = path.join(root, "src", target, desktop ? "backend/entry.ts" : "main.ts");
 	const entry = path.join(staging, "entry.ts");
 	await writeFile(entry, `import { fileURLToPath } from "node:url";
 process.env.PI_OPI_RESOURCE_DIR = fileURLToPath(new URL("./resources", import.meta.url));
-${worker ? "" : `process.env.PI_PACKAGE_DIR = fileURLToPath(new URL("./resources/pi", import.meta.url));`}
 await import(${JSON.stringify(source)});\n`);
 	const entries = [[entry, desktop ? "backend.mjs" : "main.mjs"]];
 	if (!worker) entries.push([fileURLToPath(import.meta.resolve("@earendil-works/pi-codemode/worker")), "codemode-worker.js"],
@@ -36,10 +33,10 @@ await import(${JSON.stringify(source)});\n`);
 	if (desktop) {
 		await cp(ui, path.join(appDir, "ui"), { recursive: true });
 		await cp(path.join(root, "assets/icons"), path.join(appDir, "icons"), { recursive: true });
-		const { version } = JSON.parse(await readFile(piFile("package.json"), "utf8"));
+		const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 		const electron = JSON.parse(await readFile(path.join(root, "node_modules/electron/package.json"), "utf8")).version;
 		manifest = { ...manifest, name: "opi-desktop", productName: "opi-desktop", desktopName: "opi-desktop.desktop",
-			version, main: "main.mjs", description: "opi-desktop SDK host", author: "Orion", license: "AGPL-3.0-only", engines: { electron } };
+			version, main: "main.mjs", description: "opi-desktop", author: "Orion", license: "AGPL-3.0-only", engines: { electron } };
 	}
 	await writeFile(path.join(appDir, "package.json"), JSON.stringify(manifest, null, 2));
 }

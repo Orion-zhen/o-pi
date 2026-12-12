@@ -1,18 +1,16 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
-import type { SettingsManager } from "@earendil-works/pi-coding-agent";
+import manifest from "../../../../../package.json" with { type: "json" };
+import type { SessionConfigData } from "../../../../../src/harness/runtime/settings-file.ts";
 
-type Settings = ReturnType<SettingsManager["getGlobalSettings"]>;
+const current = manifest.version;
 
 test("新版本通知自动消失，升级日志通过通知详情展开", async ({ gui: { page }, workspace: { agentDir } }, info) => {
 	const file = path.join(agentDir, "settings.json");
-	const stored = async (): Promise<Settings> => JSON.parse(await readFile(file, "utf8"));
-	const text = await readFile(path.resolve("node_modules/@earendil-works/pi-coding-agent/CHANGELOG.md"), "utf8");
-	const [current, previous] = [...text.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((match) => match[1]);
-	if (!current || !previous) throw new Error("SDK 更新日志缺少版本条目。");
+	const stored = async (): Promise<SessionConfigData> => JSON.parse(await readFile(file, "utf8"));
 	await expect.poll(async () => (await stored()).lastChangelogVersion).toBe(current);
-	await writeFile(file, JSON.stringify({ ...await stored(), lastChangelogVersion: previous }));
+	await writeFile(file, JSON.stringify({ ...await stored(), lastChangelogVersion: "1.9.1" }));
 	const release = Promise.withResolvers<void>();
 	await page.route("**/api/query", async (route) => {
 		const { value } = route.request().postDataJSON();
@@ -22,12 +20,12 @@ test("新版本通知自动消失，升级日志通过通知详情展开", async
 	});
 	await page.reload();
 	const notifications = page.locator(".toast");
-	const available = notifications.filter({ hasText: "Pi v99.0.0 可用" });
-	const toast = notifications.filter({ hasText: `Pi 已更新至 v${current}` });
+	const available = notifications.filter({ hasText: "opi v99.0.0 可用" });
+	const toast = notifications.filter({ hasText: `opi 已更新至 v${current}` });
 	await expect(available).toBeVisible();
 	release.resolve();
 	await expect(notifications).toHaveCount(2);
-	await expect(toast.getByText(`Pi 已更新至 v${current}`, { exact: true })).toBeVisible();
+	await expect(toast.getByText(`opi 已更新至 v${current}`, { exact: true })).toBeVisible();
 	await toast.hover();
 	await expect(available.locator(".toast-countdown")).toHaveCSS("animation-play-state", "paused");
 	await expect(toast.locator(".toast-countdown")).toHaveCSS("animation-play-state", "paused");

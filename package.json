@@ -1,5 +1,6 @@
 {
 	"name": "opi",
+	"version": "1.9.2",
 	"engines": {
 		"bun": ">=1.4.0"
 	},
@@ -29,6 +30,7 @@
 		"@playwright/test": "latest",
 		"@resvg/resvg-js": "latest",
 		"@tailwindcss/vite": "latest",
+		"@types/hast": "latest",
 		"@types/node": "latest",
 		"@types/picomatch": "latest",
 		"@types/react": "latest",
@@ -62,7 +64,6 @@
 		"@earendil-works/pi-agent-core": "1.9.1",
 		"@earendil-works/pi-ai": "1.9.1",
 		"@earendil-works/pi-codemode": "1.9.1",
-		"@earendil-works/pi-coding-agent": "1.9.1",
 		"@earendil-works/pi-mcp": "1.9.1",
 		"@earendil-works/pi-schema": "1.9.1",
 		"@earendil-works/pi-tui": "1.9.1",

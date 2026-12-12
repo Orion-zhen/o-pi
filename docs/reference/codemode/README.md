@@ -10,7 +10,7 @@ Web 和 Desktop 共用脚本工具声明和目录生成逻辑。Codemode 默认�
 { "defaultTools": ["+codemode"] }
 ```
 
-也可使用 `/tools`。恢复会话时，增减选择作用于历史工具集合。
+也可使用 `/tools`。新会话读取默认值，已有会话恢复当前分支的工具选择。
 
 开启后，已列入脚本目录的普通工具通过脚本调用，model-only 工具仍由模型直接调用。关闭后恢复普通声明并保留其他工具选择。
 
@@ -54,12 +54,12 @@ GUI 会话直接管理服务连接、等待、认证和取消。配置和可见�
 
 嵌套调用与直接调用经过同一套参数校验、审批和结果处理。QuickJS 限制脚本环境，宿主工具继续使用进程的文件、网络与执行权限。`models.*` 使用模型运行时，不经过工具审批。
 
-GUI 按父子关系展示调用，保留手动展开状态。已完成子调用从 SDK nestedCalls 恢复，成功写入的 diff 另存界面专用会话条目。
+GUI 按父子关系展示调用，保留手动展开状态。已完成子调用从工具结果的 `nestedCalls` 恢复，成功写入的 diff 另存界面专用会话条目。
 
-遥测记录 parent_call_id，费用读取 SDK 汇总的父结果。嵌套记录的耗时可能含排队和审批，应与工具 execute 耗时分开使用。
+遥测记录 parent_call_id，费用读取父结果汇总。嵌套记录的耗时可能含排队和审批，应与工具 execute 耗时分开使用。
 
 ## 打包与验证
 
-Bun 产物内嵌 QuickJS WASM 和 worker，Desktop 分发独立 worker 与 WASM。MCP 发现与图片转交用例位于 `tests/gui/host/session/mcp-discovery.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
+Web 单文件内嵌 `pi-codemode` worker 和 `quickjs-wasi` 的 WASM。Web 目录包和 Desktop 分发独立 worker 与 WASM。脚本可用 `await tools.read({path: "opi://docs/reference/codemode/scripts.md"})` 读取随包参考，前提是已启用 `read`。MCP 发现与图片转交用例位于 `tests/gui/host/session/mcp-discovery.test.ts`，GUI 交互位于 `tests/gui/frontend/features/chat/tools/codemode.e2e.ts`。
 
 性能比较应采集实际请求中的工具声明与结果，注册定义估算无法代表 Codemode 最终目录成本。

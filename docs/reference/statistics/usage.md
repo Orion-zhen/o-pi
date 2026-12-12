@@ -19,7 +19,7 @@ GUI 在用量面板中展示查询结果。
 | OpenCode Go `opencode-go` | Go 订阅覆盖的 API Key 对应的 5 小时、周和月额度 |
 | DeepSeek `deepseek` | API key 对应的官方余额 |
 
-凭据通过 SDK `getProviderAuth()` 获取，未配置项隐藏。DeepSeek 可使用 `DEEPSEEK_API_KEY`，金额保留原币种与精度。
+凭据通过会话的 `getProviderAuth()` 获取，未配置项隐藏。DeepSeek 可使用 `DEEPSEEK_API_KEY`，金额保留原币种与精度。
 
 MiniMax [国际站](https://platform.minimax.io/docs/m-plan/faq)使用 `MINIMAX_API_KEY`，[国内站](https://platform.minimax.cn/docs/m-plan/faq)使用 `MINIMAX_CN_API_KEY`。请配置对应站点的订阅 Key，不能使用按量付费 Key。Scale 不设 5 小时限额，只展示周额度。
 

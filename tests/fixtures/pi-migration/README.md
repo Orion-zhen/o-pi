@@ -316,3 +316,30 @@ xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/
 ```
 
 类型检查、应用构建和 Desktop 目录打包通过。第一组 Vitest 通过 822 项。当前环境没有 WSL、原生 Windows OpenSSH 和仅支持 PowerShell 的远端目标，这 3 项及 2 项 Windows 审批测试跳过。Desktop 无窗口测试 2 项通过。
+
+## 阶段 9：断开安装与打包依赖
+
+独立 TUI 和 CLI 已由 `031ad7df` 移除。按[入口清理后的审计范围](../../../artifacts/pi-coding-agent-1.9.1/README.md)核对 Web、Desktop 和 remote-worker。
+
+- `@earendil-works/pi-coding-agent` 已从清单、安装树、构建、源码和测试中移除。对照上面的依赖核销入口，检查动态导入、相对路径、Desktop 后端、基准、测试启动脚本、锁文件与产物。历史说明仍保留包名。配置目录、`PI_CODING_AGENT_DIR` 与会话 JSONL 继续使用。
+- 应用版本取自根清单，`1.9.2` 接续原先的已读版本 `1.9.1`。变更日志、帮助、示例、主题和 HTML 模板取自本仓库。保留独立的 `pi-tui` 用于导出配色。Codemode worker、QuickJS 和 Photon 来自显式依赖。来源和许可见[运行时](../../../src/harness/runtime/UPSTREAM.md)与 [MCP](../../../src/harness/workspace/mcp/UPSTREAM.md)。
+- 检查目录包和 Desktop 解包资源，确认不含上游安装目录。将 Web 和 worker 的单文件及目录包复制到仓库外，运行 Web 帮助与 worker 的 `open-workspace` 请求。目录包分别用 Node 和 Bun 启动。远程工作区通过宿主只读访问 `opi://docs/reference/codemode/scripts.md`，本地和回环 SSH 均验证了读取、拒绝越界与拒绝写入。
+
+Linux x64、Bun 1.4.5、Node 22.23.5。工作副本起初不含依赖、锁文件、构建产物和既有二进制。使用临时 HOME 与独立配置目录，复用下载缓存，取消设置 `PI_PACKAGE_DIR`、`PI_CODING_AGENT_DIR`、`PI_OPI_RESOURCE_DIR` 和 `NODE_PATH`。
+
+```bash
+bun install
+bun pm ls --all
+bun run typecheck
+bun run build:web
+bun run build:desktop
+bun run build:remote-worker
+bun scripts/build.mjs tar web desktop remote-worker --dir
+bun run bench --quick --suites=lazy,file-tools,web-tools
+OPI_TEST_SSHD=1 OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/desktop tests/build tests/benchmark tests/gui/host tests/harness/{session,runtime,model-services,tool-defaults,remote-workspaces,stats,skill-context,prompt-resources,subagent,extensions,prune,media,filesystem} --maxWorkers 5
+bun run test tests/gui/frontend/features/mcp/mcp-config.test.ts
+bun run playwright test --config playwright.gui.config.ts tests/gui/frontend/app/welcome/changelog.e2e.ts tests/gui/frontend/features/chat/tools/codemode.e2e.ts tests/gui/frontend/app/browser.e2e.ts --project=desktop --grep 'codemode|新版本通知|真实工具、内置命令|会话图片' --workers=2
+xvfb-run -a bun run playwright test --config playwright.desktop.config.ts tests/desktop/desktop-runtime.integration.ts
+```
+
+类型检查、构建及快速基准通过。两组 Vitest 分别通过 886 项和 46 项，跳过 13 项。无头 Web 单文件 6 项通过，覆盖升级日志、脚本参考、嵌套调用、导出、图片与刷新恢复。通过 `OPI_GUI_TEST_BINARY` 指定调用目录包启动器的脚本，复验其中 3 项通过。Desktop 无窗口 2 项通过。版本检查使用模拟响应。未验证线上服务、可见桌面窗口、macOS、Windows 或 WSL。

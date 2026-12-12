@@ -1,6 +1,6 @@
 # 构建与资源
 
-构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。Pi 依赖版本由 `package.json` 指定。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
+构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。opi 的应用版本和 Pi 底层依赖版本分别由根目录 `package.json` 的 `version` 和 `dependencies` 指定。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
 
 ## 目标
 
@@ -71,7 +71,9 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 
 Web 和远程 worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。Web 也从二进制读取文档、HTML 导出模板及其配色。Web 直接提供内嵌的前端文件。
 
-本地会话的文件工具可以按提示中的路径读取内嵌文档，例如 `pi/docs/codemode.md`，也可以列出和搜索内嵌文档与示例。这些路径只读，不能交给外部 shell 当作安装目录。
+`scripts/build/assets.mjs` 从仓库收集默认配置、schema、文档和许可。Web 和 Desktop 携带 opi 的 `CHANGELOG.md`、`docs/` 和 `assets/export-html/`，导出主题使用 `pi-tui` 的颜色转换。Codemode worker 来自 `pi-codemode/worker`，QuickJS 和图片处理 WASM 分别来自 `quickjs-wasi` 和 `@silvia-odwyer/photon-node`。远端 worker 不需要 GUI、导出模板或脚本沙箱。
+
+模型通过 `read` 读取 `opi://docs/reference/codemode/scripts.md` 等随包文档。该路径只在文件读取工具中解析，由宿主提供，不能作为外部 Shell 路径。
 
 Bun 负责加载原生模块。在 Linux 上，加载 `.node` 文件时 Bun 会将其写入临时目录。Unix 上的 `sudo` 不能执行二进制内的脚本。Web 仅在使用 sudo 密码助手时将脚本写入私有临时目录，命令结束后删除。
 
@@ -81,7 +83,7 @@ Desktop 包含 Electron 和应用资源，worker 与需要直接访问的原生�
 
 ## 启动环境
 
-单文件程序和目录包在加载 Pi 配置模块前设置 `PI_OPI_RESOURCE_DIR`。子进程和 worker 继承该目录。源码运行始终从仓库读取资源，不使用继承的 `PI_OPI_RESOURCE_DIR`。编译产物关闭当前工作目录的 `.env` 和 `bunfig.toml` 自动加载，用户进程环境仍传给 Pi。
+单文件程序和目录包在启动时将随包的 `resources/` 设为 `PI_OPI_RESOURCE_DIR`。子进程和 worker 继承该目录。源码运行始终从仓库读取资源，不使用继承的 `PI_OPI_RESOURCE_DIR`。编译产物关闭当前工作目录的 `.env` 和 `bunfig.toml` 自动加载，应用仍可读取用户进程环境。
 
 启动入口先分流 Discord 协调进程和无界面子代理。正常启动时，Web 创建 GUI 宿主，Desktop 在 Electron Utility Process 中运行后端。Desktop 子代理同样使用 Utility Process，协调进程则使用 Electron 的 Node 模式。
 

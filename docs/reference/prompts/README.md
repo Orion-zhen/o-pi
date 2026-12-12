@@ -18,7 +18,9 @@ append_system_prompt
 
 空段落省略。`SYSTEM.md` 替换默认角色，`APPEND_SYSTEM.md` 追加指令，项目 `AGENTS.md` 进入项目规则。
 
-Pi 将命名段落和工具声明写入会话，后续追加变更。支持中途系统消息的模型保留这些段落，其他模型由 SDK 合并。
+opi 将命名段落和工具声明写入分支的 system 消息，后续只追加变化。支持中途更新的模型接收增量，其他模型使用合并后的有效指令和工具集。
+
+每次请求从当前叶节点回放历史。`compaction` 提供摘要、保留区间和可选的 system 快照，`context_edit` 改变目标条目对模型的贡献。分支上的 prune 记录成对移除工具调用和结果，restore 恢复对应事务。这些操作保留 GUI 中的原始消息。
 
 `/system` 在运行中读取实际请求投影，空闲时读取分支中已持久化的指令，首次输入前预览合成结果。
 
@@ -30,11 +32,11 @@ Pi 将命名段落和工具声明写入会话，后续追加变更。支持中�
 | `label` | 界面短标签 |
 | `description` | 模型可见能力说明 |
 | `parameters` | 参数 schema |
-| `promptSnippet` | Pi 默认提示词和 Codemode 目录使用的摘要 |
+| `promptSnippet` | 工具用途摘要 |
 | `promptGuidelines` | 工具贡献的长期使用规则 |
 | `execute` | 执行逻辑，返回模型内容与宿主数据 |
 
-已启用且对模型可见的工具，其 `promptGuidelines` 进入 `tool_policy`。`subagent` 启用且可见时，系统提示词单独加入 `subagent_policy`，无需命名预设。工具能力和参数由原生声明提供。Codemode 的目录由 SDK 生成，见 [Codemode](../codemode/README.md)。
+已启用且对模型可见的工具，其 `promptGuidelines` 进入 `tool_policy`。`subagent` 启用且可见时，系统提示词单独加入 `subagent_policy`，无需命名预设。工具能力和参数由原生声明提供。opi 按当前工具选择与暴露方式生成脚本目录，见 [Codemode](../codemode/README.md)。
 
 ## 写法
 

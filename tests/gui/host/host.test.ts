@@ -4,7 +4,7 @@ import { ProjectTrustStore } from "../../../src/harness/runtime/trust-store.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import readTool from "../../fixtures/pi-migration/read-tool.json" with { type: "json" };
 import { readDialogs, readSnapshot } from "./read-snapshot.ts";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserHistoryStore } from "../../../src/harness/storage/user-history.ts";
@@ -35,7 +35,7 @@ import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts
 import { dispatchCurrent, queryCurrent } from "./current-session.ts";
 
 const temp = useTempDir("opi-gui-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "TMPDIR", "TEMP", "TMP");
 let host: GuiClient;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 let cwd: string;
@@ -47,7 +47,11 @@ let chatRequests: ModelRequest[];
 
 beforeEach(async () => {
 	setTestHome(temp.path);
-	cwd = await mkdtemp(path.join(process.cwd(), ".gui-test-"));
+	// 工作区写入应进入审批，父子进程的临时目录都与工作区分开。
+	cwd = path.join(temp.path, "workspace");
+	const tmp = path.join(temp.path, "tmp");
+	await mkdir(tmp);
+	process.env.TMPDIR = process.env.TEMP = process.env.TMP = tmp;
 	const agentDir = path.join(temp.path, ".pi", "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_OFFLINE = "1";
@@ -114,7 +118,6 @@ beforeEach(async () => {
 afterEach(async () => {
 	await host?.host.dispose();
 	await server?.close();
-	await rm(cwd, { recursive: true, force: true });
 });
 
 historyDeletionTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), events }));
@@ -610,6 +613,7 @@ describe("GUI 会话宿主", () => {
 		const agentDir = path.join(temp.path, ".pi", "agent");
 		const file = await storeSession({ cwd: other, agentDir, provider: "gui-fixture", name: "待确认项目" });
 		await mkdir(path.join(other, ".pi", "extensions"), { recursive: true });
+		await writeFile(path.join(other, ".pi", "SYSTEM.md"), "project instructions");
 		const marker = path.join(other, "executed.txt");
 		await writeFile(path.join(other, ".pi", "extensions", "project.ts"),
 			`import {writeFileSync} from 'node:fs'; export default function () { writeFileSync(${JSON.stringify(marker)}, 'executed'); }`);
@@ -824,6 +828,7 @@ describe("GUI 会话宿主", () => {
 		settings["defaultProjectTrust"] = "ask";
 		await writeFile(settingsFile, JSON.stringify(settings));
 		await mkdir(path.join(cwd, ".pi", "extensions"), { recursive: true });
+		await writeFile(path.join(cwd, ".pi", "SYSTEM.md"), "project instructions");
 		const marker = path.join(cwd, "extension-executed.txt");
 		await writeFile(
 			path.join(cwd, ".pi", "extensions", "project.ts"),

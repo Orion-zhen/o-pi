@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { installationRoot } from "../../runtime/paths.ts";
 import type { SessionManager } from "../../session/manager.ts";
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import type { FilesystemMount, FilesystemPathAccess } from "../../filesystem/contracts/access.ts";
@@ -76,6 +78,11 @@ export class FileRoutes {
 	}
 
 	resolveCall(ctx: FileContext, [tool, input]: FileCall) {
+		// 随包文档始终由宿主只读提供，远程会话也不依赖远端安装目录。
+		if (tool === "read" && input.path.startsWith("opi://docs/") && this.personal) {
+			const mount = { logicalRoot: "opi://docs", nativeRoot: join(installationRoot(), "docs") };
+			return { host: this.personal.host, cwd: this.personal.location.cwd(ctx), pathAccess: { mounts: [mount], managedSchemes: ["opi"] } };
+		}
 		const paths = typeof input.path === "string" ? [input.path] : input.path ?? [];
 		const approved = this.approved.get(input);
 		if (approved && approved.path !== input.path) return fail("ACCESS_DENIED", "File path changed after approval.", { path: approved.path });

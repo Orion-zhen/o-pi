@@ -8,7 +8,6 @@ import { startApplication } from "../../harness/runtime/application.ts";
 import type { Attention } from "../../harness/notification/attention.ts";
 import { existsSync } from "node:fs";
 import type { SessionStartEvent } from "../../harness/runtime/session/types.ts";
-import { PI_BASELINE_VERSION } from "../../harness/model-services/version.ts";
 import type { GuiEvent } from "../shared/protocol/events.ts";
 import type { GuiConfigDocument } from "../shared/config/preferences.ts";
 import { lspManager } from "../../harness/lsp/index.ts";
@@ -21,7 +20,7 @@ import { prepareSessionDeletion } from "./catalog/delete-session.ts";
 import { readWorkspaceGit } from "./workspace/workspace-git.ts";
 import type { WorkspaceGit } from "../shared/workspace.ts";
 import { readGuiConfig, readGuiDefaults } from "./config/preferences.ts";
-import { StartupChangelog } from "./changelog.ts";
+import { checkVersion, StartupChangelog } from "./changelog.ts";
 
 /** 共享服务与会话目录。执行资源的准入和收尾由逻辑会话管理。 */
 export class GuiHost {
@@ -81,7 +80,7 @@ export class GuiHost {
 	}
 
 	checkVersion(): Promise<string | null> {
-		return this.versionCheck ??= import("../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/version-check.js").then(api => api.checkForNewPiVersion(PI_BASELINE_VERSION)).then((release) => release?.version ?? null);
+		return this.versionCheck ??= checkVersion(this.workbenchSignal);
 	}
 	createClient(sessionId?: string): GuiClient {
 		if (this.closed) throw new Error("宿主已关闭。");

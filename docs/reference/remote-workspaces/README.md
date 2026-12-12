@@ -17,7 +17,7 @@ opi 在宿主运行会话，通过 SSH 主机或 WSL 发行版中的 `opi-remote
 
 | 功能 | 执行位置与行为 |
 | --- | --- |
-| 文件工具 | `read`、`ls`、`find`、`grep`、`write`、`edit` 的普通路径均指向远端，包括绝对路径。worker 直接在远端遍历、匹配、裁剪结果、校验版本和提交写入。搜索不传候选文件原文。显式读取图片或 PDF 时，回传选中的图片或页面。`skill://` 指向当前分支加载的[技能原件](../skill-context/README.md#资源路径)。 |
+| 文件工具 | `read`、`ls`、`find`、`grep`、`write`、`edit` 的普通路径均指向远端，包括绝对路径。worker 直接在远端遍历、匹配、裁剪结果、校验版本和提交写入。搜索不传候选文件原文。显式读取图片或 PDF 时，回传选中的图片或页面。`skill://` 指向当前分支加载的[技能原件](../skill-context/README.md#资源路径)。`read` 通过 `opi://docs/` 读取宿主随包文档。 |
 | Shell | 模型 Shell 在远端运行。Windows 默认启用 `powershell`，也可启用 `bash`。Linux 和 macOS 只提供 `bash`。内置 `!` 始终运行远端 Bash，不随模型工具选择而改变。两者的环境和日志位置见 [Shell 工具](../shell-tools/README.md#执行环境)。 |
 | 子代理 | 在宿主调用模型，在远端读写文件、运行命令。任务可指定工作区内的子目录。worker 解析真实路径，拒绝工作区外的目录，包括指向外部的符号链接。最终正文直接返回，不写入远端结果文件。 |
 | 语言服务器 | 合并宿主用户和工作区项目的 [LSP 配置](../lsp/README.md)，worker 启动语言服务器或连接 TCP 服务，在远端处理文档和诊断。 |
@@ -32,7 +32,7 @@ GUI 只读远端 MCP 配置。要修改项目服务，请在远端编辑 `.pi/mc
 
 ## 配置与项目信任
 
-worker 使用 Pi SDK 的原生规则判断是否需要询问信任。仅有 `AGENTS.md` 或 `.pi/configs/` 不会触发询问。项目的 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md` 等 SDK 受保护资源会触发信任流程。Web 和 Desktop 新建或重载会话时沿用已有会话决定。没有会话决定且发现受保护资源时，才进入项目信任流程。
+worker 检查远端项目资源，宿主按会话决定和信任策略处理。仅有 `AGENTS.md` 或 `.pi/configs/` 不会触发询问。项目的 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md` 等受保护资源会触发信任流程。Web 和 Desktop 新建或重载会话时沿用已有会话决定。没有会话决定且发现受保护资源时，才进入项目信任流程。
 
 模型凭据、子代理预设和其他用户配置来自宿主。远端项目按资源类型加载：
 

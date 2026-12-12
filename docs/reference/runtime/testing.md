@@ -13,7 +13,7 @@ bun run vitest run tests/harness/<模块>
 
 | 目录 | 范围 |
 | --- | --- |
-| `tests/harness/` | 业务模块和 SDK 工具流程 |
+| `tests/harness/` | 业务模块、会话回放和工具流程 |
 | `tests/gui/frontend/` | 按前端模块组织的单元测试和 Web E2E |
 | `tests/gui/host/` | GUI 宿主、配置、会话与工作区流程 |
 | `tests/gui/helpers/` | GUI 共享夹具 |
@@ -22,7 +22,19 @@ bun run vitest run tests/harness/<模块>
 | `tests/build/` | 构建产物验证 |
 | `tests/helpers/` | 共享测试辅助代码 |
 
-模型流程使用本地 HTTP 服务，配置和认证通过临时 HOME 隔离。
+模型流程使用本地 HTTP 服务，配置和认证通过临时 HOME 隔离。验证发行构建时，从没有 `node_modules`、`dist` 和锁文件的工作副本安装，使用空 HOME。审批测试为父子进程设置独立于工作区的临时目录。
+
+```bash
+bun install
+bun pm ls --all
+bun run typecheck
+bun run build
+bun run build:remote-worker
+bun scripts/build.mjs tar web desktop remote-worker --dir
+OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/host tests/harness/session
+```
+
+检查安装树和发行资源，确认无需额外的 Pi 安装。Web 单文件和目录包应能在仓库外用 `--help` 启动，目录包须保留完整 `app/`。
 
 ## SSH 工作区
 
@@ -42,7 +54,7 @@ OPI_TEST_SSHD=1 bun run test tests/harness/remote-workspaces tests/gui/host/host
 需要验证页面交互或打包资源时，选择对应文件运行无头测试：
 
 ```bash
-bun run test:gui tests/gui/frontend/features/preferences/preferences.e2e.ts --project=desktop
+bun run test:gui tests/gui/frontend/app/welcome/changelog.e2e.ts tests/gui/frontend/features/chat/tools/codemode.e2e.ts --project=desktop
 ```
 
 此处 `desktop` 是浏览器大屏视口，`phone` 是窄屏视口。`test:gui` 构建回放测试读取的 `dist/gui/` 和集成测试启动的 Web 程序，再使用已安装的 Playwright Chromium 运行用例。窄屏测试覆盖布局，触摸与真机兼容需要另行验证。
@@ -55,7 +67,7 @@ bun run test:gui tests/gui/frontend/features/preferences/preferences.e2e.ts --pr
 xvfb-run -a bun run test:desktop tests/desktop/desktop-protocol.e2e.ts
 ```
 
-仅检查打包后端的 Node 模式启动与退出时，可选择不创建窗口的用例：
+检查打包后端的 Node 模式和 Utility Process 时，可选择不创建窗口的用例：
 
 ```bash
 bun run test:desktop tests/desktop/desktop-runtime.integration.ts

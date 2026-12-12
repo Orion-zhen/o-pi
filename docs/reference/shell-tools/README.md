@@ -4,7 +4,7 @@
 
 ## 解释器选择
 
-`powershell` 仅在 Windows 可用，解释器由 Pi SDK 选择。依次检查 `where pwsh.exe`、`%ProgramFiles%\PowerShell\7\pwsh.exe`、`where powershell.exe`、`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`，使用第一个找到的解释器。
+`powershell` 仅在 Windows 可用，解释器由 opi 选择。依次检查 `where pwsh.exe`、`%ProgramFiles%\PowerShell\7\pwsh.exe`、`where powershell.exe`、`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`，使用第一个找到的解释器。
 
 启动时不探测解释器。执行命令时找不到 PowerShell 会报错，不会改用 Bash。命令执行失败也不会换解释器重试。
 
@@ -33,11 +33,11 @@
 
 ## 执行环境
 
-本地工具过滤宿主环境，并将 Pi 的 `bin` 目录加入 `PATH`。Linux 和 macOS SSH 工作区从非交互会话的 `PATH` 查找 Bash。Windows worker 按 Pi SDK 的规则查找所选解释器。模型 Shell 在远端应用宿主的环境继承与过滤配置，按远端工作目录选择虚拟环境。审批和执行使用同一份环境设置和虚拟环境路径。Windows 按大小写不敏感方式匹配变量名，其他平台区分大小写。
+本地工具过滤宿主环境，并将 Pi 的 `bin` 目录加入 `PATH`。Linux 和 macOS SSH 工作区从非交互会话的 `PATH` 查找 Bash。Windows worker 按相同规则查找所选解释器。模型 Shell 在远端应用宿主的环境继承与过滤配置，按远端工作目录选择虚拟环境。审批和执行使用同一份环境设置和虚拟环境路径。Windows 按大小写不敏感方式匹配变量名，其他平台区分大小写。
 
 每次调用更新 `PI_SESSION_ID`、`PI_PROVIDER`、`PI_MODEL` 和 `PI_REASONING_LEVEL`。本地执行启用会话文件暴露且文件存在时设置 `PI_SESSION_FILE`。会话文件保存在宿主，SSH 命令环境清除该变量。缺失的可选值会清除。
 
-这些变量只用于模型 Shell 工具。用户 `!` 和 `!!` 使用 SDK 的执行流程。在 SSH 工作区，内置手动命令始终运行 Bash，继承远端 worker 的环境。
+这些变量只用于模型 Shell 工具。用户 `!` 和 `!!` 使用用户 Shell 执行流程。在 SSH 工作区，内置手动命令始终运行 Bash，继承远端 worker 的环境。
 
 虚拟环境须包含 `pyvenv.cfg` 和可执行 Python。首个有效环境的 `bin` 或 `Scripts` 放到 PATH 首位，同时设置 `VIRTUAL_ENV`、`PIP_REQUIRE_VIRTUALENV=1` 并删除 `PYTHONHOME`。候选相对路径按工作目录解析，空数组关闭探测。
 
@@ -93,10 +93,10 @@ Codemode 读取最多 1 MiB 的独立原始文本结果，超限保留头尾。�
 
 本地模型命令的日志位于 `<tmp>/o-pi/shell/<session-id>/<tool-call-id>.log`。目录请求 `0700`，文件请求 `0600`，Windows 按平台权限处理。如果会话或调用标识转成文件名后为空、`.` 或 `..`，命令仍会执行，但不创建日志。
 
-在 SSH 工作区，模型 Shell 将日志写入远端系统临时目录下的 `opi-output-*` 文件，可用 `read` 查看。保留的文件由远端临时文件策略或用户清理。手动 `!` 命令不同：Pi 将截断输出的完整日志保存在宿主，仅供用户查看。要让模型读取完整输出，可将其重定向到远端文件，如 `!make test > test.log 2>&1`。
+在 SSH 工作区，模型 Shell 将日志写入远端系统临时目录下的 `opi-output-*` 文件，可用 `read` 查看。保留的文件由远端临时文件策略或用户清理。手动 `!` 命令不同：宿主将截断输出的完整日志保存在宿主，仅供用户查看。要让模型读取完整输出，可将其重定向到远端文件，如 `!make test > test.log 2>&1`。
 
 命令成功且模型、脚本输出均完整时删除日志。压缩、截断、非零退出、超时或取消会保留日志，模型状态头只在截断或捕获不完整时显示路径。
 
-本地和 SSH 工作区的模型 Shell 都使用 Pi SDK 处理执行、超时和取消。主 Shell 退出后，如果后台进程不再输出，SDK 不会等它退出。需要把后台任务纳入命令的超时与取消时，在脚本中使用 `wait`。SSH 手动 `!` 由 worker 执行，逐块等待输出写入连接。日志创建或写入失败不改变命令状态和内存预览。需要保留日志时，结果用 `full_output_error` 返回失败原因，不提供日志路径。
+本地和 SSH 工作区的模型 Shell 都由 opi 处理执行、超时和取消。主 Shell 退出后，如果后台进程不再输出，执行器不会等它退出。需要把后台任务纳入命令的超时与取消时，在脚本中使用 `wait`。SSH 手动 `!` 由 worker 执行，逐块等待输出写入连接。日志创建或写入失败不改变命令状态和内存预览。需要保留日志时，结果用 `full_output_error` 返回失败原因，不提供日志路径。
 
 Shell 实现位于 `src/harness/shell-tools/`。`runtime/` 管理运行环境，`output/capture.ts` 保留内存中的输出窗口，`output/log.ts` 管理磁盘日志。`output/view.ts` 和 `output/preview.ts` 清理并渲染模型预览。

@@ -1,16 +1,16 @@
 # 思考传递方式
 
-思考控制使用 SDK 原生配置。`reasoning` 声明思考能力，`thinkingLevelMap` 定义等级可用性和提供方值。
+思考控制使用 `pi-ai` 原生配置。`reasoning` 声明思考能力，`thinkingLevelMap` 定义等级可用性和提供方值。
 
 ## Chat Completions
 
-`compat.thinkingFormat` 选择 SDK 编码。优先级为 modelOverrides、models、provider，均未配置时由 SDK 根据服务商和地址选择。
+`compat.thinkingFormat` 选择 `pi-ai` 编码。优先级为 modelOverrides、models、provider，均未配置时由 `pi-ai` 根据服务商和地址选择。
 
 支持 openai、openrouter、deepseek、together、baseten、zai、qwen、chat-template、qwen-chat-template 和 string-thinking。Ant Ling 使用 deepseek 格式，通过 `thinking.type` 开关思考。
 
 chat-template 使用 `compat.chatTemplateKwargs`，baseten 使用 `compat.chatTemplateArgs`。模板参数按参数名继承，同名参数的值整体替换。覆盖变量对象时，省略 `omitWhenOff` 表示不再启用该选项。
 
-变量由 SDK 展开：
+变量由 `pi-ai` 展开：
 
 ```json
 {
@@ -30,11 +30,11 @@ chat-template 使用 `compat.chatTemplateKwargs`，baseten 使用 `compat.chatTe
 
 ## Responses
 
-使用 SDK 原生 `reasoning`，等级值由 `thinkingLevelMap` 映射。`compat.thinkingFormat` 不参与 Responses 编码。
+使用 `pi-ai` 原生 `reasoning`，等级值由 `thinkingLevelMap` 映射。`compat.thinkingFormat` 不参与 Responses 编码。
 
 ## 等级与模型
 
-未显式配置等级映射时采用 SDK 默认规则。推理模型的 off、minimal、low、medium、high 默认可用，xhigh 和 max 需要显式启用。映射值为 null 表示该等级不可用。
+未显式配置等级映射时采用 `pi-ai` 默认规则。推理模型的 off、minimal、low、medium、high 默认可用，xhigh 和 max 需要显式启用。映射值为 null 表示该等级不可用。
 
 模型 ID 按配置原样发送，不随思考等级变化。GUI 按 `/models` 返回的原始 ID 展示候选，不从名称推导能力或等级。
 
@@ -42,7 +42,7 @@ chat-template 使用 `compat.chatTemplateKwargs`，baseten 使用 `compat.chatTe
 
 Chat Completions 显示“思考格式”选择器，模型内位于“思考能力”下方。选择结果写入 `compat.thinkingFormat`，重置删除本层覆盖并恢复继承。Responses 不显示此选择器。
 
-模型的有效 API 不是 `openai-completions` 或 `openai-responses` 时，不显示 OpenAI 协议控件，也不推导这两种协议的默认值。思考等级映射表仍可编辑，未配置的映射使用 SDK 默认值。原配置保留并交由 SDK 处理，默认思考等级仍可设置。
+模型的有效 API 不是 `openai-completions` 或 `openai-responses` 时，不显示 OpenAI 协议控件，也不推导这两种协议的默认值。思考等级映射表仍可编辑，未配置的映射使用 `pi-ai` 默认值。原配置保留并交由 `pi-ai` 处理，默认思考等级仍可设置。
 
 `chatTemplateKwargs` 和 `chatTemplateArgs` 使用参数表单，表头为“模板参数”和“取值类型”。参数名、变量名和 `omitWhenOff` 保留英文标识。可快捷添加 `enable_thinking`、`reasoning_effort` 和布尔值为 `true` 的 `preserve_thinking`，也可新增自定义参数。取值支持三种 `thinking.*` 变量，以及 string、number、boolean、null。
 

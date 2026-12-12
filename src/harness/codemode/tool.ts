@@ -3,9 +3,8 @@ import type { CodemodeJsonSchema, CodemodeTool } from "@earendil-works/pi-codemo
 import type { Models } from "@earendil-works/pi-ai";
 import type { SessionManager } from "../session/manager.ts";
 import type { DiscoveryNamespace } from "@earendil-works/pi-codemode/discovery";
-import { join } from "node:path";
-import { installationRoot } from "../runtime/paths.ts";
-export const CODEMODE_DOCS_PATH = join(installationRoot(), "docs/reference/codemode/scripts.md");
+
+export const CODEMODE_DOCS_PATH = "opi://docs/reference/codemode/scripts.md";
 export type ScriptTool = AgentState["tools"][number];
 export type CodemodeToolInput = { code: string };
 export const CODEMODE_STORE_ENTRY_TYPE = "codemode-store";

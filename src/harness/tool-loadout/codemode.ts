@@ -43,7 +43,7 @@ export class ScriptDirectory {
 export function scriptTool(getAllTools: () => ToolInfo[], appendEntry: (name: string, data: CodemodeStoreEntryData) => void) {
 	return {
 		name: "codemode", label: "codemode", parameters, defaultActive: false, exposure: "model-only" as const,
-		description: `${CODEMODE_DESCRIPTION}\n\`models\`: classifiers and image generation, described in the same file. When a script does not work as described: ${CODEMODE_DOCS_PATH}.`,
+		description: `${CODEMODE_DESCRIPTION}\n\`models\`: classifiers and image generation. Script reference: ${CODEMODE_DOCS_PATH}`,
 		promptSnippet: "Run JavaScript that calls other tools",
 		promptGuidelines: ["Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls."],
 		reachesTools({ code }: Record<string, unknown>): "all" | string[] {

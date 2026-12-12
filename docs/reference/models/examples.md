@@ -38,6 +38,6 @@
 }
 ```
 
-两个示例的 `compat.thinkingFormat` 用于 Chat Completions。Responses 使用 SDK 原生编码，等级映射见[思考传递](thinking.md)。
+两个示例的 `compat.thinkingFormat` 用于 Chat Completions。Responses 使用 `pi-ai` 原生编码，等级映射见[思考传递](thinking.md)。
 
 压缩预算和全局思考默认值放在 Pi 原生 settings.json 中。

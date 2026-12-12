@@ -1,8 +1,8 @@
 # 配置分层
 
-## Pi 原生配置
+## 配置与会话目录
 
-Pi 管理 `settings.json`、`models.json`、认证、导出主题和会话。默认目录是 `~/.pi/agent/`，通过 `PI_CODING_AGENT_DIR` 可改变该目录。`opi-web --agent-dir <目录>` 优先于环境变量。
+opi 沿用 `settings.json`、`models.json`、认证、导出主题和会话。默认目录是 `~/.pi/agent/`，通过 `PI_CODING_AGENT_DIR` 可改变该目录。`opi-web --agent-dir <目录>` 优先于环境变量。
 
 编辑器 schema 位于 `https://pi.dev/schemas/`，对应 `settings.schema.json`、`models.schema.json` 和 `theme.schema.json`。
 
@@ -18,7 +18,7 @@ Pi 管理 `settings.json`、`models.json`、认证、导出主题和会话。默
 项目/.pi/configs/<name>.jsonc
 ```
 
-默认层随应用发布。用户层和项目层填写覆盖字段，文件可以省略。打包程序的默认层来自提取或随包分发的资源目录。
+默认层随应用发布。用户层和项目层填写覆盖字段，文件可以省略。打包程序的默认层来自内嵌或随包分发的资源目录。
 
 所有模块都从当前 Pi 配置目录的 `configs/` 读取用户配置。`discord-presence`、`file-tools` 和 `lsp` 还支持项目配置：从工作目录向上找到最近的 `.pi` 目录，读取其中的 `configs/<name>.jsonc`。查找与 Git 边界无关。
 
@@ -36,7 +36,7 @@ Pi 管理 `settings.json`、`models.json`、认证、导出主题和会话。默
 
 SSH 会话从宿主读取默认配置和用户配置，从远端工作区读取模块的项目配置，与本地一样不要求项目信任。文件工具、LSP 和 Discord Presence 沿用各自的项目层合并规则。项目路径在工作区一端解析，不从宿主启动目录查找。
 
-本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具声明和原生模型配置组合保留 SDK 扩展接口的 TypeBox 类型边界。
+本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具参数与模型配置使用 TypeBox 描述。
 
 加载器接受 UTF-8 BOM。非法 JSONC、未知字段、错误类型和语义错误会使配置加载失败。模块决定如何呈现错误，例如文件工具返回 `CONFIG_ERROR`。
 
@@ -46,7 +46,7 @@ GUI 编辑器从同一份文件原文生成表单与错误信息。保存时校�
 
 ## 工具选择
 
-本地工作区使用 Pi 的 `settings.json.defaultTools`：
+本地工作区读取 `settings.json.defaultTools`：
 
 - 未配置：采用注册时的默认启用状态。
 - 工具名列表：替换默认集合。

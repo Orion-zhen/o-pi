@@ -1,6 +1,6 @@
 # Discord Presence
 
-Presence 将活动发布到 SDK 后端电脑上的 Discord Desktop。配置开启且 `ctx.hasUI` 为 true 时启用，支持 Web 和 Desktop。
+Presence 将活动发布到宿主电脑上的 Discord Desktop。配置开启且 `ctx.hasUI` 为 true 时启用，支持 Web 和 Desktop。
 
 默认配置已启用，使用内置应用 ID。Discord Desktop 需正在运行并允许分享活动。
 

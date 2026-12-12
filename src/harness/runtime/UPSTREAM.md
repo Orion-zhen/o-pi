@@ -4,6 +4,8 @@
 
 | 上游 | 本地 |
 | --- | --- |
+| `core/session-manager.ts`、`core/messages.ts`、`core/session-export.ts`、`config.ts`、`utils/paths.ts` | `src/harness/session/` 的 JSONL 读写、回放、导出与目录解析 |
+| `extensions/codemode/`、`../docs/codemode.md` | `src/harness/codemode/`、`src/harness/tool-loadout/codemode.ts`、`docs/reference/codemode/scripts.md` |
 | `core/agent-session.ts`、`core/settings-schema.ts` | `src/harness/runtime/session/{workspace-session,recovery,types}.ts`、`src/harness/runtime/settings-file.ts` |
 | `core/compaction/{compaction,branch-summarization,utils}.ts` | `src/harness/runtime/session/compaction/`、`src/harness/runtime/session/context-budget.ts` |
 | `core/model-{config,runtime,resolver}.ts`、`extensions/llama/` | `src/harness/model-services/` |
