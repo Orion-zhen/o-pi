@@ -15,16 +15,20 @@ async function gitPrefix(cwd: Worktree, signal: AbortSignal): Promise<string | n
 	return result.output.trimEnd();
 }
 
+export async function readWorkspaceBranch(cwd: Worktree, signal: AbortSignal) {
+	const branch = await cwd.worktreeGit(["symbolic-ref", "--quiet", "--short", "HEAD"], signal);
+	if (branch.code === 0) return branch.output.trimEnd();
+	if (branch.code === 1) return `detached ${(await gitOutput(cwd, ["rev-parse", "--short", "HEAD"], signal)).trimEnd()}`;
+	throw new Error(branch.output.trim());
+}
+
 export async function readWorkspaceGit(cwd: Worktree, signal: AbortSignal): Promise<WorkspaceGit | null> {
 	const prefix = await gitPrefix(cwd, signal);
 	if (prefix === null) return null;
 	const [branch, output] = await Promise.all([
-		cwd.worktreeGit(["symbolic-ref", "--quiet", "--short", "HEAD"], signal),
+		readWorkspaceBranch(cwd, signal),
 		gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", "."], signal),
 	]);
-	if (branch.code !== 0 && branch.code !== 1) throw new Error(branch.output.trim());
-	const label = branch.code === 0 ? branch.output.trimEnd()
-		: `detached ${ (await gitOutput(cwd, ["rev-parse", "--short", "HEAD"], signal)).trimEnd() }`;
 	const relative = (name: string) => posix.relative(`/${prefix}`, `/${name}`);
 	const changes: GitChange[] = [];
 	const ignored: string[] = [];
@@ -47,5 +51,5 @@ export async function readWorkspaceGit(cwd: Worktree, signal: AbortSignal): Prom
 		else status = "M";
 		changes.push({ path: name, status, ...(original === undefined ? {} : { originalPath: relative(original) }) });
 	}
-	return { branch: label, changes, ignored };
+	return { branch, changes, ignored };
 }

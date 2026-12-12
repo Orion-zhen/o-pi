@@ -22,6 +22,7 @@ import { SendButton } from "./send-button.tsx";
 import type { GuiPreferences } from "../../../../shared/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
 import type { GuiPanel } from "../../../../shared/protocol/state.ts";
+import { toolStatus } from "../../../../shared/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";
@@ -60,10 +61,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	const running = snapshot.running;
 	const commandMode = draft.startsWith("!");
 	const commandLabel = draft.startsWith("!!") ? "执行命令且不加入模型上下文" : "执行命令";
-	const codemode = snapshot.modelTools.includes("codemode");
-	const toolCount = codemode ? snapshot.tools.filter((tool) => tool.name !== "codemode"
-		&& (tool.callable || tool.exposure === "model-only" && tool.enabled)).length : snapshot.modelTools.length;
-	const mcpEnabled = snapshot.tools.some((tool) => tool.mcp && tool.enabled);
+	const { codemode, toolCount, mcpEnabled } = toolStatus(snapshot);
 	const toolIcon = codemode ? CodeXml : mcpEnabled ? Blocks : Wrench;
 	const [error, setError] = useState("");
 	const reportError = (error: unknown) => setError(error instanceof Error ? error.message : String(error));

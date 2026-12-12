@@ -5,7 +5,7 @@
 /usage refresh
 ```
 
-GUI 在用量面板中展示查询结果。
+GUI 和 TUI 的用量面板按服务商展示套餐剩余额度、重置时间、重置卡明细和 API 余额。TUI 会随终端宽度调整布局，可用方向键滚动或用 PgUp / PgDn 翻页，退出面板后输入 `/usage refresh` 刷新。
 
 ## 提供方
 

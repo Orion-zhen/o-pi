@@ -1,6 +1,8 @@
 # 命令索引
 
-在 GUI 输入框中执行。`<...>` 表示必填参数，`[...]` 表示可选参数。命令、技能调用和模板不接受附件。输入 `/help` 可查看当前会话的命令和资源来源。
+在 GUI 或 [TUI](../../guides/getting-started.md#tui) 输入框中执行。`<...>` 表示必填参数，`[...]` 表示可选参数。命令、技能调用和模板不接受附件。输入 `/help` 可查看当前会话的命令和资源来源。
+
+TUI 另有 `/panel` 开关右侧面板。无参数的 `/thinking` 直接选择思考等级。`/copy` 用 OSC 52 请求终端复制最后一条回复，需要终端允许操作剪贴板。输入框中按 `Ctrl+X` 优先复制选区，无选区时等同于 `/copy`。导出请用 `/export jsonl`，文件写入启动 `opi` 的目录，同名文件不会被覆盖。
 
 ## 会话与界面
 
@@ -23,7 +25,8 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `/model`、`/scoped-models` | 打开[模型管理](../models/README.md#选择与思考等级) |
+| `/model` | 打开[模型管理](../models/README.md#选择与思考等级)。TUI 中可附加搜索词或完整的 `provider/model_id` 直接选用 |
+| `/scoped-models` | 管理常用模型及其顺序。在 TUI 中按 `Ctrl+S` 保存常用列表 |
 | `/thinking [等级]` | 设置当前模型支持的思考等级，省略等级时打开模型管理 |
 | `/login`、`/logout` | 打开[提供方认证](../models/configuration.md#认证)界面 |
 | `/codex-speed normal\|fast\|ultrafast` | 切换 [OpenAI 请求档位](../models/README.md#请求档位) |

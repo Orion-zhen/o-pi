@@ -64,7 +64,7 @@ export const sessionOperations = [
 		behavior: oneOf(["steer", "followUp"]),
 	}),
 	obj({ action: lit("abort") }),
-	obj({ action: lit("clearQueue") }),
+	obj({ action: lit("clearQueue"), restore: opt(bool()) }),
 	obj({ action: lit("refreshModelCatalog") }),
 	obj({ action: lit("cancelLogin") }),
 	obj({

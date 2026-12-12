@@ -184,7 +184,7 @@ export class InteractiveSession {
 					default: return this.perform(next);
 				}
 			}
-			case "clearQueue": session.input.clearQueue(); this.presentation.changed(); return;
+			case "clearQueue": this.clearQueue(action.restore); this.presentation.changed(); return;
 			case "refreshModelCatalog": return this.models.refresh();
 			case "login": return this.models.login(action.provider, action.type);
 			case "logout": return this.models.logout(action.provider);
@@ -216,12 +216,17 @@ export class InteractiveSession {
 		this.runtime.session.mcp.current?.cancelLogin();
 	}
 
+	private clearQueue(restore = false) {
+		const { steering, followUp } = this.runtime.session.input.clearQueue();
+		if (!restore) return;
+		const text = [...steering, ...followUp].map(item => item.text).join("\n\n");
+		if (text) this.presentation.editor(text, "prepend");
+	}
+
 	private async stop() {
 		const { session } = this.runtime;
 		if (session.recovery.isCompacting) return session.recovery.abortSummary();
-		const { steering, followUp } = session.input.clearQueue();
-		const text = [...steering, ...followUp].map(item => item.text).join("\n\n");
-		if (text) this.presentation.editor(text, "prepend");
+		this.clearQueue(true);
 		this.lifetime.cancel();
 		this.cancelLogin();
 		session.bash.abortBash();

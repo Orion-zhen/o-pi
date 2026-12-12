@@ -18,6 +18,7 @@ bun run vitest run tests/harness/tools/files tests/harness/context
 | `tests/gui/host/` | GUI 宿主、配置、会话与工作区流程 |
 | `tests/gui/helpers/` | GUI 共享夹具 |
 | `tests/web/` | Web 服务和命令行入口 |
+| `tests/tui/` | 全屏终端、键鼠操作、会话和图片渲染 |
 | `tests/desktop/` | Electron 单元测试、原生 E2E 和后端集成测试 |
 | `tests/build/` | 构建产物验证 |
 | `tests/helpers/` | 共享测试辅助代码 |
@@ -30,11 +31,11 @@ bun pm ls --all
 bun run typecheck
 bun run build
 bun run build:remote-worker
-bun scripts/build.mjs tar web desktop remote-worker --dir
+bun scripts/build.mjs tar web desktop tui remote-worker --dir
 OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/host tests/harness/session tests/harness/runtime
 ```
 
-检查安装树和发行资源，确认无需额外的 Pi 安装。Web 单文件和目录包应能在仓库外用 `--help` 启动，目录包须保留完整 `app/`。
+检查安装树和发行资源，确认无需额外的 Pi 安装。Web 和 TUI 的单文件及目录包应能在仓库外用 `--help` 启动，目录包须保留完整 `app/`。
 
 ## SSH 工作区
 

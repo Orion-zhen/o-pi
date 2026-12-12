@@ -12,16 +12,17 @@ const { values, positionals } = parseArgs({
 const tar = positionals[0] === "tar";
 if (tar) positionals.shift();
 if (values.help) {
-	console.log(`bun scripts/build.mjs [tar] [web desktop remote-worker] [--target <platform>] [--dir | --level <1-22>]
-默认构建 Web 和 Desktop。仅指定 --target 时构建 Web。
+	console.log(`bun scripts/build.mjs [tar] [web desktop tui remote-worker] [--target <platform>] [--dir | --level <1-22>]
+默认构建 Web、Desktop 和 TUI。仅指定 --target 时构建 Web。
 remote-worker 单独构建。
 平台: ${supportedPlatforms.join(", ")}
 tar 使用系统运行时，输出 .tar.zst。仅 tar 支持 --dir（跳过压缩）或 --level <1-22>（zstd 压缩等级）。`);
 	process.exit(0);
 }
-const targets = positionals.length === 0 ? (values.target === undefined ? ["web", "desktop"] : ["web"]) : [...new Set(positionals)];
+const applications = ["web", "desktop", "tui"];
+const targets = positionals.length === 0 ? (values.target === undefined ? applications : ["web"]) : [...new Set(positionals)];
 for (const target of targets) {
-	if (!["web", "desktop", "remote-worker"].includes(target)) throw new Error(`未知构建目标: ${target}`);
+	if (!applications.includes(target) && target !== "remote-worker") throw new Error(`未知构建目标: ${target}`);
 }
 if (values.dir && !tar) throw new Error("--dir 仅用于 tar 命令。");
 const level = values.level;
@@ -45,13 +46,16 @@ const dist = path.join(root, "dist");
 await mkdir(dist, { recursive: true });
 const staging = await mkdtemp(path.join(dist, ".build-"));
 try {
-	let ui;
+	let gui;
 	for (const target of targets) {
-		if ((target === "desktop" || target === "web") && ui === undefined) {
-			ui = path.join(staging, "gui");
+		const needsGui = target === "desktop" || target === "web";
+		if (needsGui && gui === undefined) {
+			gui = path.join(staging, "gui");
 			const { build } = await import("vite");
-			await build({ configFile: path.join(root, "vite.gui.config.ts"), build: { outDir: ui } });
+			await build({ configFile: path.join(root, "vite.gui.config.ts"), build: { outDir: gui } });
 		}
+		const ui = needsGui ? gui : undefined;
+		const name = target === "tui" ? "opi" : `opi-${target}`;
 		const output = path.join(dist, ...(values.target === undefined ? [] : [platform.name]), target);
 		if (tar || target === "desktop") {
 			const work = path.join(staging, target);
@@ -61,14 +65,14 @@ try {
 			await buildApp({ root, staging: work, appDir, target, platform, ui });
 			if (tar) {
 				const { publishTar } = await import("./build/tar.mjs");
-				await publishTar({ appDir, target, platform, output, level: level === undefined ? undefined : Number(level), directoryOnly: values.dir === true });
+				await publishTar({ appDir, target, name, platform, output, level: level === undefined ? undefined : Number(level), directoryOnly: values.dir === true });
 			} else {
 				const { packageDesktop } = await import("./build/desktop.mjs");
 				await packageDesktop({ appDir, platform, output });
 			}
 		} else {
 			const { buildBinary } = await import("./build/bun.mjs");
-			await buildBinary({ root, target, staging: path.join(staging, target), ui, platform, output });
+			await buildBinary({ root, target, name, staging: path.join(staging, target), ui, platform, output });
 		}
 	}
 } finally {

@@ -1,6 +1,6 @@
 # 运行时
 
-Web 和 Desktop 共用 [GUI 宿主](../gui/architecture.md)和[会话运行时](../session/README.md)。`pi-agent-core` 提供代理循环，`pi-ai` 处理模型协议与认证，`pi-schema` 负责校验。
+Web、Desktop 和 TUI 共用 [GUI 宿主](../gui/architecture.md)和[会话运行时](../session/README.md)。`pi-agent-core` 提供代理循环，`pi-ai` 处理模型协议与认证，`pi-schema` 负责校验。
 
 ## 启动与会话装配
 
@@ -8,6 +8,7 @@ Web 和 Desktop 共用 [GUI 宿主](../gui/architecture.md)和[会话运行时](
 | --- | --- |
 | [Web](../../../src/web/) | 解析 `opi-web` 参数，启动和关闭独立 Web 服务。参数见 `opi-web --help`。 |
 | [Desktop](../../../src/desktop/) | 管理 Electron 窗口、预加载脚本与后台进程，接收工作区或会话打开请求。 |
+| [TUI](../../../src/tui/) | `opi` 使用 pi-tui 全屏渲染，在进程内连接会话宿主，处理键盘和鼠标输入。 |
 | [GUI](../../../src/gui/) | 通过 HTTP/WebSocket 或 Electron IPC 在 React 界面与会话宿主之间传递操作和状态。 |
 | [Harness](../../../src/harness/) | 创建会话，绑定模型、工具和工作区。各模块职责见[参考文档首页](../README.md)。 |
 | [远端 worker](../../../src/remote-worker/) | 通过标准输入输出接收工作区操作，在 SSH 主机或 WSL 发行版中执行。 |
@@ -32,4 +33,4 @@ Web 和 Desktop 共用 [GUI 宿主](../gui/architecture.md)和[会话运行时](
 
 子代理和 Discord 协调进程共用 [`child/entry.ts`](../../../src/harness/runtime/child/entry.ts) 分流。源码开发时 Bun 运行同目录的 `headless.ts`，单文件程序重启自身。Desktop 复用 `backend.mjs`，子代理运行在 Electron Utility Process 中，协调进程运行在 Electron 的 Node 模式下。子代理通过私有通道接收任务与审批，向父进程报告进度。分发方式见[构建与资源](../development/build.md)。
 
-应用不提供独立终端、对外 Pi RPC 或 JSON 事件流，也不发现或执行外部扩展。技能和模板作为 Markdown 资源读取。
+应用不提供对外 Pi RPC 或 JSON 事件流，也不发现或执行外部扩展。技能和模板作为 Markdown 资源读取。

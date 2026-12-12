@@ -127,7 +127,9 @@ export interface GuiSnapshot {
 export type GuiOfflineHistory = Pick<GuiSnapshot, "sessionId" | "name" | "entries" | "contextEntryIds" | "leafId"> & { connectionError: string };
 export type GuiSessionTab = "tree" | "stats" | "telemetry";
 export type GuiPanel =
-	| { kind: "model" | "tools" | "sessions" | "auth" | "import" | "help" }
+	| { kind: "model" | "tools" | "auth" | "import" | "help" }
+	| { kind: "sessions" }
 	| { kind: "settings"; category?: "mcp" }
-	| { kind: "system" | "lastReply"; text: string }
+	| { kind: "system"; text: string }
+	| { kind: "lastReply"; text: string }
 	| { kind: "usage"; value: UsageSnapshot | "aborted" };

@@ -4,7 +4,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [安装与启动](guides/getting-started.md) | 构建 Web 和 Desktop、开发运行、升级 |
+| [安装与启动](guides/getting-started.md) | 构建 Web、Desktop 和 TUI，开发运行与升级 |
 | [配置](guides/configuration.md) | 模型、工具、模块和项目配置 |
 | [GUI](guides/gui.md) | 工作区、会话、文件、模型和设置 |
 | [远程工作区](guides/remote-workspaces.md) | 通过 SSH 或 WSL 打开项目、继续会话 |

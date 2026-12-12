@@ -5,20 +5,10 @@ import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
 import type { GuiUsageResetResult } from "../../../shared/protocol/actions.ts";
-import type { BalanceUsage, PlanUsage, ProviderUsage, UsageProviderError, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";
+import type { BalanceUsage, PlanUsage, ProviderUsage, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";
+import { usageErrorText, usageMeter } from "../../../shared/usage.ts";
 import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp } from "./shared.tsx";
 import { ResetCredits, type ResetCreditAction } from "./reset-credits.tsx";
-
-function errorText(error: UsageProviderError): string {
-	switch (error.code) {
-		case "auth": return "认证失败，请检查凭据或重新登录。";
-		case "timeout": return "查询超时，请稍后重试。";
-		case "http": return `服务商返回 HTTP ${error.httpStatus}，请稍后重试。`;
-		case "response_too_large": return "服务商响应过大，无法读取用量。";
-		case "invalid_response": return "服务商返回了无法识别的用量数据。";
-		case "request_failed": return "查询失败，请检查网络后重试。";
-	}
-}
 
 const resetMessages: Record<UsageResetOutcome, string> = {
 	reset: "重置卡已使用，Codex 额度已重置。",
@@ -74,7 +64,7 @@ function ProviderCard({ provider, timeZone, generatedAt, resetAction }: { provid
 			{subtitle && <span className="usage-provider-subtitle">{subtitle}</span>}
 		</header>
 		<div className="report-section-body">
-			{provider.kind === "error" ? <Feedback compact message={errorText(provider.error)} tone="error" />
+			{provider.kind === "error" ? <Feedback compact message={usageErrorText(provider.error)} tone="error" />
 				: provider.kind === "balance" ? <ApiBalance value={provider} /> : <>
 					<PlanDetails value={provider} timeZone={timeZone} />
 					{provider.resetCredits !== undefined && <ResetCredits value={provider.resetCredits} timeZone={timeZone} generatedAt={generatedAt} action={resetAction} />}
@@ -86,9 +76,9 @@ function ProviderCard({ provider, timeZone, generatedAt, resetAction }: { provid
 function PlanDetails({ value, timeZone }: { value: PlanUsage; timeZone: string }) {
 	return <>
 		{value.windows.length === 0 ? <Empty>服务商暂未提供额度窗口。</Empty> : <div className="report-bars">{value.windows.map((window, index) => {
-			const remaining = window.usedPercent === undefined ? undefined : 100 - window.usedPercent;
+			const { remaining, tone } = usageMeter(window.usedPercent);
 			return <div className="report-usage-window" key={index}>
-				<Bar label={[window.sectionLabel, window.label].filter(Boolean).join(" · ")} value={remaining} text={remaining === undefined ? "用量暂不可用" : `剩余 ${percent(remaining)}`} tone={remaining === undefined || remaining > 20 ? "success" : remaining > 5 ? "warning" : "danger"} />
+				<Bar label={[window.sectionLabel, window.label].filter(Boolean).join(" · ")} value={remaining} text={remaining === undefined ? "用量暂不可用" : `剩余 ${percent(remaining)}`} tone={tone} />
 				<dl className="usage-reset">
 					<dt>重置时间</dt>
 					<dd>{window.resetsAt === undefined ? "未提供" : <time dateTime={window.resetsAt}>{dateTime(window.resetsAt, timeZone)}</time>}</dd>

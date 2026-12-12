@@ -7,8 +7,7 @@ import { packagedBunFlags } from "../../src/harness/platform/process/invocation.
 
 const archive = promisify(execFile);
 
-export async function publishTar({ appDir, target, platform, output, level, directoryOnly }) {
-	const name = `opi-${target}`;
+export async function publishTar({ appDir, target, name, platform, output, level, directoryOnly }) {
 	const desktop = target === "desktop";
 	const runtimes = desktop ? ["electron"] : ["node", "bun"];
 	const entry = desktop ? "." : "main.mjs";

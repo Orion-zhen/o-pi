@@ -3,7 +3,7 @@ import path from "node:path";
 import { collectAssets } from "./assets.mjs";
 import { runtimePlugin } from "./plugins.mjs";
 
-export async function buildBinary({ root, target, staging, ui, platform, output }) {
+export async function buildBinary({ root, target, name, staging, ui, platform, output }) {
 	await mkdir(output, { recursive: true });
 	const worker = target === "remote-worker";
 	const resources = await collectAssets(root, path.join(staging, "resources"), { platform, worker, ui, extra: target === "web" ? [[ui, "gui"]] : [] });
@@ -23,7 +23,6 @@ await import(${JSON.stringify(path.join(root, "src", target, "main.ts"))});\n`);
 			workers.push(source);
 		}
 	}
-	const name = `opi-${target}`;
 	const result = await Bun.build({
 		entrypoints: [entry, ...workers],
 		root: staging,

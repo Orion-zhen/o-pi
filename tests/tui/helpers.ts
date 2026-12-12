@@ -1,0 +1,78 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { ProcessTerminal, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { afterEach, beforeEach, expect, vi } from "vitest";
+import { GuiHost } from "../../src/gui/host/host.ts";
+import { Workbench } from "../../src/tui/workbench/workbench.ts";
+import { configureModel } from "../gui/helpers/model-fixture.ts";
+import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";
+import { startModelServer, type ModelResponse } from "../helpers/model-server.ts";
+
+class TestTerminal extends ProcessTerminal {
+	width = 128;
+	height = 32;
+	input: (data: string) => void = () => {};
+	resize: () => void = () => {};
+
+	override get columns() { return this.width; }
+	override get rows() { return this.height; }
+	override start(input: (data: string) => void, resize: () => void) {
+		this.input = input;
+		this.resize = resize;
+	}
+	override stop() {}
+	override write() {}
+	override hideCursor() {}
+	override showCursor() {}
+
+	type(text: string) { for (const char of text) this.input(char); }
+}
+
+const temp = useTempDir("opi-tui-");
+preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
+export let cwd: string, agentDir: string;
+export let host: GuiHost, terminal: TestTerminal, ui: Workbench;
+export const quit = vi.fn();
+export const reply = vi.fn<() => ModelResponse | Promise<ModelResponse>>();
+export let model: Awaited<ReturnType<typeof startModelServer>>;
+
+beforeEach(async () => {
+	setTestHome(temp.path);
+	cwd = join(temp.path, "project");
+	agentDir = join(temp.path, "agent");
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	process.env.PI_OFFLINE = "1";
+	await mkdir(cwd);
+	quit.mockClear();
+	reply.mockReset().mockReturnValue({ thinking: "读取\n分析\n归纳\n思考末行", text: "已收到问题", chunks: ["已收到", "问题"] });
+	model = await startModelServer(reply);
+	await configureModel(agentDir, model.url, "tui-fixture");
+	await writeFile(join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
+	await writeFile(join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
+	host = new GuiHost();
+	terminal = new TestTerminal();
+	ui = new Workbench(terminal, host.createClient(), quit);
+	ui.start();
+});
+
+afterEach(async () => {
+	ui.stop({ preserveScreen: true });
+	try { await host.dispose(); }
+	finally { await model.close(); }
+});
+
+export const screen = () => ui.getScreenLines().map(stripTerminalSequences);
+export const shown = (text: string) => expect.poll(() => screen().join("\n"), { timeout: 5000 }).toContain(text);
+
+// 以终端格定位，经过 pi-tui 的 SGR 解码和实际命中测试。
+export async function click(text: string) {
+	await shown(text);
+	const rows = screen();
+	const y = rows.findIndex(row => row.includes(text));
+	const row = rows[y];
+	if (!row) throw new Error(`未找到 ${text}`);
+	const x = visibleWidth(row.slice(0, row.indexOf(text)));
+	const mouse = `\x1b[<0;${x + 1};${y + 1}`;
+	terminal.input(mouse + "M");
+	terminal.input(mouse + "m");
+}

@@ -26,7 +26,11 @@ export async function collectAssets(root, staging, { target = "bun", platform = 
 		if (platform.os !== "win32") await add(path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh");
 		for (const name of ["README.md", "agent/models.example.jsonc"]) await add(path.join(root, name), name);
 		await add(path.join(root, "docs"), "docs");
-		for (const name of ["reader", "pi-sdk.json"]) await add(path.join(ui, "..", name), `assets/${name}`);
+		if (ui) {
+			for (const name of ["reader", "pi-sdk.json"]) await add(path.join(ui, "..", name), `assets/${name}`);
+		} else {
+			await add(require.resolve("@earendil-works/pi-agent-core/package.json"), "assets/pi-sdk.json");
+		}
 	}
 	const wasmSpecs = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);
 	for (const spec of wasmSpecs) await add(require.resolve(spec), `wasm/${spec}`);

@@ -1,6 +1,7 @@
 import { Check, Flame, LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import type { UsageResetCredits } from "../../../../harness/models/usage/types.ts";
+import { canUseResetCredit, expiryDistance } from "../../../shared/usage.ts";
 import { Button } from "@/ui/button.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { useConfirmation } from "@/ui/use-confirmation.ts";
@@ -10,19 +11,6 @@ export interface ResetCreditAction {
 	use(creditId: string): void;
 	disabled: boolean;
 	pendingId: string | undefined;
-}
-
-function expiryDistance(expiresAt: string | undefined, generatedAt: string): string {
-	if (expiresAt === undefined) return "无到期时间";
-	const ms = Date.parse(expiresAt) - Date.parse(generatedAt);
-	if (ms <= 0) return "已到期";
-	const minutes = Math.floor(ms / 60000);
-	if (minutes === 0) return "不足 1 分钟";
-	const hours = Math.floor(minutes / 60);
-	const days = Math.floor(hours / 24);
-	if (days > 0) return `${days} 天 ${hours % 24} 小时`;
-	if (hours > 0) return `${hours} 小时 ${minutes % 60} 分钟`;
-	return `${minutes} 分钟`;
 }
 
 export function ResetCredits({ value, timeZone, generatedAt, action }: {
@@ -40,7 +28,6 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 					const id = credit.id;
 					const confirming = id !== undefined && confirmation.armed === id;
 					const pending = id !== undefined && action.pendingId === id;
-					const expired = credit.expiresAt !== undefined && Date.parse(credit.expiresAt) <= Date.parse(generatedAt);
 					return <li key={id ?? index}>
 						{credit.status !== "available" && <span className="reset-credit-status">{credit.status}</span>}
 						<dl><dt>发放时间</dt><dd><time dateTime={credit.grantedAt}>{dateTime(credit.grantedAt, timeZone)}</time></dd></dl>
@@ -50,7 +37,7 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 							{...confirmation.props(id, () => action.use(id))}
 							variant="outline" size="sm" className="reset-credit-use"
 							data-confirming={confirming || pending}
-							disabled={action.disabled || credit.status !== "available" || expired || value.availableCount === 0}
+							disabled={action.disabled || !canUseResetCredit(credit, value.availableCount, generatedAt)}
 							aria-busy={pending}
 						>
 							<MorphIcon icon={pending ? LoaderCircle : confirming ? Check : Flame} spring="smooth" size="1em"
