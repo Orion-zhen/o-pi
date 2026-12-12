@@ -1,6 +1,5 @@
 {
 	"name": "opi",
-	"version": "1.9.2",
 	"engines": {
 		"bun": ">=1.4.0"
 	},

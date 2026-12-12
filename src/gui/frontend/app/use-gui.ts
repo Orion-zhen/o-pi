@@ -78,15 +78,6 @@ export function useGui() {
 	useEffect(() => window.opi?.onCommand(desktopCommand), []);
 	const globalQuery = useCallback<Query<GlobalQuery | WorkspaceQuery>>((request) => readQuery(request, null), [readQuery]);
 	const config = useGuiConfig(connected, globalQuery, setError);
-	const versionChecked = useRef(false);
-	const { notify } = notifications;
-	useEffect(() => {
-		if (!connected || versionChecked.current) return;
-		versionChecked.current = true;
-		void globalQuery({ query: "availableVersion" }).then((version) => {
-			if (version) notify(`opi v${version} 可用`, "info");
-		}).catch(setError);
-	}, [connected, globalQuery, notify, setError]);
 	const observe = useEffectEvent(() => {
 		void globalSend({ action: "observe", visible: document.visibilityState === "visible" }).catch((error: unknown) => setError(String(error)));
 	});

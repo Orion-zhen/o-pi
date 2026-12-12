@@ -1,6 +1,6 @@
 # 构建与资源
 
-构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。opi 的应用版本和 Pi 底层依赖版本分别由根目录 `package.json` 的 `version` 和 `dependencies` 指定。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
+构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。opi 采用滚动更新，GUI 在构建时记录 Git Commit ID、构建时间和直接运行依赖的实际安装版本。桌面包使用 UTC 构建日期填写 electron-builder 要求的版本字段。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
 
 ## 目标
 

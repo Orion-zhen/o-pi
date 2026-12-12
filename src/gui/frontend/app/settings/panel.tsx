@@ -20,6 +20,7 @@ import { ModelServicesSettings } from "@/features/models/services/model-services
 import { StorageSettings } from "@/features/storage/storage-settings.tsx";
 import { SshSettings } from "@/features/ssh/ssh-settings.tsx";
 import { SettingsActions, SettingsHeading, SettingsSection } from "@/forms/settings-controls.tsx";
+import { About } from "./about.tsx";
 import { settingsCategories, settingsGroups, type SettingsCategory } from "./navigation.ts";
 import { SettingsCategoryContext, SettingsStateContext, type useSettingsCoordinator } from "@/forms/drafts.tsx";
 import "./settings.css";
@@ -81,6 +82,7 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 			</>;
 			case "ssh": return <SshSettings query={globalQuery} send={dispatch} disabled={!connected} />;
 			case "storage": return <StorageSettings query={globalQuery} send={dispatch} connected={connected} active={category === "storage"} />;
+			case "about": return <About />;
 		}
 	};
 	return <SettingsStateContext value={state}>
@@ -114,7 +116,10 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 			</aside>
 			{settingsCategories.map(({ id, label }) => <Tabs.Content key={id} value={id} forceMount asChild><motion.div className="settings-content" layoutScroll>
 				<SettingsCategoryContext value={id}><div className="gui-settings" data-direction={direction}>
-					{visited.has(id) && <>{id !== "storage" && id !== "models" && <SettingsHeading title={label} />}{content(id)}</>}
+					{visited.has(id) && <>
+						{!["storage", "models", "about"].includes(id) && <SettingsHeading title={label} />}
+						{content(id)}
+					</>}
 				</div></SettingsCategoryContext>
 			</motion.div></Tabs.Content>)}
 		</Tabs.Root>

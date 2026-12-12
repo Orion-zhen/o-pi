@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { version as reactVersion } from "react";
 import { parse } from "jsonc-parser";
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../../helpers/fixture.ts";
@@ -32,6 +33,26 @@ async function expectRows(section: Locator, count: number) {
 		expect(Math.abs(current.right - previous.right)).toBeLessThan(1);
 	}
 }
+
+test("关于 opi 展示构建信息和实际打包的依赖版本", async ({ gui: { page } }) => {
+	await open(page);
+	await selectSettingsCategory(page, "关于 opi");
+	const panel = settings(page).getByRole("tabpanel", { name: "关于 opi" });
+	await expect(panel.getByRole("heading", { name: "opi", exact: true })).toBeVisible();
+	await expect(panel.getByText(/^版本\s*\d/)).toHaveCount(0);
+	await expect(panel.getByText(/^[a-f0-9]{40}$/)).toBeVisible();
+	await expect(panel.locator("time")).toHaveText(/\d{4}年\d+月\d+日 \d{2}:\d{2}:\d{2}/);
+	const sdk = panel.getByRole("region", { name: "Pi SDK" });
+	await expect(sdk.getByText("@earendil-works/pi-ai", { exact: true })).toBeVisible();
+	await expect(sdk.getByText("@earendil-works/pi-agent-core", { exact: true })).toBeVisible();
+	await panel.getByRole("button", { name: /其他依赖/ }).click();
+	await expect(panel.getByText("@earendil-works/pi-ai", { exact: true })).toHaveCount(1);
+	await expect(panel.getByText("@earendil-works/pi-coding-agent", { exact: true })).toHaveCount(0);
+	const react = panel.getByRole("term").filter({ hasText: /^react$/ });
+	await expect(react).toBeVisible();
+	await expect(react.locator("+ dd")).toHaveText(reactVersion);
+	expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
 
 test("设置按章节分组、逐行排列，所有布尔项使用无启用前缀的开关", async ({ gui: { page } }) => {
 	await open(page);

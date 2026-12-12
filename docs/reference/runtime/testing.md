@@ -54,7 +54,7 @@ OPI_TEST_SSHD=1 bun run test tests/harness/workspace/remote tests/gui/host/host.
 需要验证页面交互或打包资源时，选择对应文件运行无头测试：
 
 ```bash
-bun run test:gui tests/gui/frontend/app/welcome/version.e2e.ts tests/gui/frontend/features/chat/tools/codemode.e2e.ts --project=desktop
+bun run test:gui tests/gui/frontend/forms/settings-layout.e2e.ts tests/gui/frontend/features/chat/tools/codemode.e2e.ts --project=desktop
 ```
 
 此处 `desktop` 是浏览器大屏视口，`phone` 是窄屏视口。`test:gui` 构建回放测试读取的 `dist/gui/` 和集成测试启动的 Web 程序，再使用已安装的 Playwright Chromium 运行用例。窄屏测试覆盖布局，触摸与真机兼容需要另行验证。

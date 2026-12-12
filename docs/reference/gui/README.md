@@ -15,7 +15,3 @@ Desktop 和 Web 共用 React 界面与会话宿主。日常操作见 [GUI 使用
 | [诊断](diagnostics.md) | 页面异常和桌面时间线 |
 
 模型与 MCP 的设置分别见[模型](../models/README.md)和 [MCP](../mcp/README.md)。通用模块设置沿用[配置分层](../runtime/configuration.md)。
-
-## 新版本检查
-
-宿主每次启动最多查询一次 GitHub 上 opi 默认分支的 `package.json`，有更高版本时显示通知。设置 `PI_OFFLINE` 或 `PI_SKIP_VERSION_CHECK` 可跳过联网检查。

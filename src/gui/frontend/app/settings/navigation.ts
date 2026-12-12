@@ -1,5 +1,5 @@
 import {
-	Bell, Blocks, Bot, Cpu, Files, FolderCog, Globe, HardDrive, Link2, MessageSquare, Monitor, Palette, Shield, SlidersHorizontal, Wrench,
+	Bell, Blocks, Bot, Cpu, Files, FolderCog, Globe, HardDrive, Info, Link2, MessageSquare, Monitor, Palette, Shield, SlidersHorizontal, Wrench,
 } from "lucide-react";
 
 export const settingsGroups = [
@@ -25,6 +25,7 @@ export const settingsGroups = [
 		{ id: "connections", label: "服务集成", icon: Blocks },
 		{ id: "ssh", label: "SSH 配置", icon: Link2 },
 		{ id: "storage", label: "存储管理", icon: HardDrive },
+		{ id: "about", label: "关于 opi", icon: Info },
 	] },
 ] as const;
 

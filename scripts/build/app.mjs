@@ -33,7 +33,8 @@ await import(${JSON.stringify(source)});\n`);
 	if (desktop) {
 		await cp(ui, path.join(appDir, "ui"), { recursive: true });
 		await cp(path.join(root, "assets/icons"), path.join(appDir, "icons"), { recursive: true });
-		const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+		// electron-builder 要求三段版本号，桌面包使用 UTC 构建日期。
+		const version = new Date().toISOString().slice(0, 10).split("-").map(Number).join(".");
 		const electron = JSON.parse(await readFile(path.join(root, "node_modules/electron/package.json"), "utf8")).version;
 		manifest = { ...manifest, name: "opi-desktop", productName: "opi-desktop", desktopName: "opi-desktop.desktop",
 			version, main: "main.mjs", description: "opi-desktop", author: "Orion", license: "AGPL-3.0-only", engines: { electron } };

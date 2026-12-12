@@ -145,6 +145,8 @@ test("导出成功通知自动消失，不打断消息编辑", async ({ page }) 
 		const toast = page.locator(".toast");
 		await expect(toast).toContainText("已导出 report.md");
 		await expect(editor).toBeFocused();
+		await toast.hover();
+		await expect(toast.locator(".toast-countdown")).toHaveCSS("animation-play-state", "paused");
 		await page.mouse.move(0, 0);
 		await page.clock.fastForward(4000);
 		await expect(toast).toHaveCount(0);

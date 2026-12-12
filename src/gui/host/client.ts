@@ -376,7 +376,6 @@ export class GuiClient {
 		if (query.query === "sshConfig") return readSshConfig();
 		if (query.query === "modelServices") return readModelServices();
 		if (query.query === "guiConfig") return readGuiConfig();
-		if (query.query === "availableVersion") return this.host.checkVersion();
 		if (query.query === "moduleConfig") return readModuleConfig(query.id);
 		if (query.query === "searchApiKeyAvailable") return resolveSearchApiKey(query.config) !== undefined;
 		if (query.query === "directories") return listDirectories(path.resolve(this.host.localRoot, query.path));

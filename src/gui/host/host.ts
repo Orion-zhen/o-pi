@@ -21,13 +21,11 @@ import { prepareSessionDeletion } from "./catalog/delete-session.ts";
 import { readWorkspaceGit } from "./workspace/workspace-git.ts";
 import type { WorkspaceGit } from "../shared/workspace.ts";
 import { readGuiConfig, readGuiDefaults } from "./config/preferences.ts";
-import { checkVersion } from "./version.ts";
 
 /** 共享服务与会话目录。执行资源的准入和收尾由逻辑会话管理。 */
 export class GuiHost {
 	readonly sessions = new Map<string, GuiSession>();
 	readonly clients = new Set<GuiClient>();
-	private versionCheck: Promise<string | null> | undefined;
 	private projectTrust = new Map<string, boolean>();
 	private workbenchController = new AbortController();
 	readonly workbenchSignal = this.workbenchController.signal;
@@ -79,9 +77,6 @@ export class GuiHost {
 		}
 	}
 
-	checkVersion(): Promise<string | null> {
-		return this.versionCheck ??= checkVersion(this.workbenchSignal);
-	}
 	createClient(sessionId?: string): GuiClient {
 		if (this.closed) throw new Error("宿主已关闭。");
 		const client = new GuiClient(this);

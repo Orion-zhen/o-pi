@@ -25,7 +25,7 @@ it("连接就绪但未收到工作区时不读取文件，工作区失效与恢�
 	const query = vi.spyOn(connection, "query").mockImplementation(async (request) => {
 		switch (request.query) {
 			case "guiConfig": return { state: "ready", path: "/gui.jsonc", content: "", defaults, value: defaults };
-			case "availableVersion": case "workspaceGit": return null;
+			case "workspaceGit": return null;
 			case "workspaceFiles": return [];
 			default: throw new Error(`未提供查询: ${request.query}`);
 		}

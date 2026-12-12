@@ -131,25 +131,6 @@ usageCreditTests(() => ({ host, events }));
 autoTitleTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), requests: chatRequests, setReply: (reply) => { titleReply = reply; } }));
 
 describe("GUI 会话宿主", () => {
-	it("离线不查询版本，多个连接共用一次 opi 版本检查", async () => {
-		const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ version: "99.0.0" }));
-		const online = new GuiHost();
-		try {
-			expect(await host.query({ query: "availableVersion" }, null)).toBeNull();
-			expect(request).not.toHaveBeenCalled();
-			vi.stubEnv("PI_OFFLINE", undefined);
-			vi.stubEnv("PI_SKIP_VERSION_CHECK", undefined);
-			for (const client of [online.createClient(), online.createClient()]) {
-				expect(await client.query({ query: "availableVersion" }, null)).toBe("99.0.0");
-			}
-			expect(request).toHaveBeenCalledExactlyOnceWith("https://raw.githubusercontent.com/Orion-zhen/o-pi/HEAD/package.json", expect.anything());
-		} finally {
-			request.mockRestore();
-			vi.unstubAllEnvs();
-			await online.dispose();
-		}
-	});
-
 	it("恢复会话时累计显示后台用量与费用来源", async () => {
 		expect(readSnapshot(host).stats).toEqual({ tokens: 0, cost: 0, costFromProvider: false });
 		const usage = assistant([]).usage;

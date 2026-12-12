@@ -3,6 +3,7 @@ import { cp, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+import { buildInfo } from "./scripts/build/info.ts";
 import { applicationNames } from "./scripts/build/names.ts";
 import { buildReader } from "./scripts/build/reader.ts";
 import { welcomeSvg } from "./scripts/welcome/plugin.ts";
@@ -17,6 +18,7 @@ const root = alias["@"];
 export default defineConfig({
 	root,
 	base: "./",
+	define: { __OPI_BUILD__: JSON.stringify(buildInfo()) },
 	plugins: [tailwindcss(), welcomeSvg(), applicationNames(), {
 		name: "gui-assets",
 		async writeBundle(options) {
