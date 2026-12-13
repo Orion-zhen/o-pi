@@ -1,11 +1,10 @@
 import type { MessageEndEvent, SessionStartEvent, ToolExecutionEndEvent, ToolExecutionStartEvent, ToolResultEvent, TurnStartEvent } from "../../session/events.ts";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { randomUUID } from "node:crypto";
-import type { RepairObservation } from "../../tools/repair/types.ts";
 import { isRecord } from "../../platform/record.ts";
 import { lineCount, mergeFacts, safeProject } from "./projection.ts";
 import { TelemetryRun, type PendingCall, type Projectors, type ReadRevision } from "./run.ts";
-import type { CallRecord, Fields, TelemetryRecord } from "./types.ts";
+import type { CallRecord, Fields, RepairObservation, TelemetryRecord } from "./types.ts";
 
 export interface TelemetrySessionContext {
 	cwd: string;
@@ -31,6 +30,7 @@ export interface TelemetryServiceSnapshot {
 export class TelemetryService {
 	readonly #tools = new Map<string, Projectors>();
 	#run?: TelemetryRun;
+	onChange: (() => void) | undefined;
 
 	constructor(private readonly readRevision: ReadRevision) {}
 
@@ -53,9 +53,12 @@ export class TelemetryService {
 			type: "run", run_id: randomUUID(), at: new Date().toISOString(),
 			session_id: context.sessionId, reason: event.reason, cwd: context.cwd,
 		}, this.readRevision, () => {
-			if (this.#run === run) context.notify("Telemetry disabled for this run after a write failure.");
+			if (this.#run !== run) return;
+			this.onChange?.();
+			if (!run.enabled) context.notify("Telemetry disabled for this run after a write failure.");
 		});
 		this.#run = run;
+		this.onChange?.();
 	}
 
 	onTurnStart(event: TurnStartEvent, context: TelemetryTurnContext): void {
@@ -95,6 +98,7 @@ export class TelemetryService {
 		};
 		run.pending.set(event.toolCallId, pending);
 		run.pendingByArgs.set(event.args, pending);
+		this.onChange?.();
 	}
 
 	prepared(observation: RepairObservation): void {
@@ -145,6 +149,7 @@ export class TelemetryService {
 			...((output.truncated || facts.fields?.truncated === true) && { truncated: true }),
 			...(call.repair && { repair: call.repair }), ...facts,
 		});
+		this.onChange?.();
 	}
 
 	async onSessionShutdown(): Promise<void> { await this.#run?.close(); }

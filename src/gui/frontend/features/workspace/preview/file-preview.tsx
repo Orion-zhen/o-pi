@@ -7,7 +7,7 @@ import { AlignLeft, WrapText } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { nativeFileEvents } from "../native-file.ts";
 import { ReferenceFileButton } from "../reference-file-button.tsx";
-import type { FilePreview as Preview } from "../../../../../harness/runtime/presentation/workspace.ts";
+import type { FilePreview as Preview } from "../../../../../protocol/workspace.ts";
 import type { Remote } from "@/connection/use-remote.ts";
 import { SourceCode } from "@/ui/content/source-code.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";

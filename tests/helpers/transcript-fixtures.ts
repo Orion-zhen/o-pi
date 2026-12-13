@@ -1,8 +1,8 @@
 import type { AssistantMessage, TextContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SKILL_CONTEXT_MESSAGE } from "../../src/harness/context/skills/types.ts";
-import { MessagePayloads } from "../../src/harness/runtime/presentation/projection/payloads.ts";
-import { idleTranscript, type TranscriptSource } from "../../src/harness/runtime/presentation/transcript/transcript-items.ts";
+import { AttachmentStore } from "../../src/transcript/attachment-store.ts";
+import { idleTranscript, type TranscriptSource } from "../../src/transcript/items.ts";
 
 export function assistant(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"] = "toolUse"): AssistantMessage {
 	return {
@@ -16,7 +16,7 @@ export const result: ToolResultMessage = { role: "toolResult", toolCallId: call.
 export function source(value: Partial<Omit<TranscriptSource, "messages" | "streamingMessage">> & {
 	messages?: AgentMessage[]; streamingMessage?: AgentMessage | null;
 }): TranscriptSource {
-	const payloads = new MessagePayloads();
+	const payloads = new AttachmentStore();
 	return { ...idleTranscript, ...value,
 		messages: (value.messages ?? []).map((message) => payloads.message(message)),
 		streamingMessage: value.streamingMessage ? payloads.message(structuredClone(value.streamingMessage)) : null,

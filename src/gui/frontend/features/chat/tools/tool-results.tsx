@@ -5,17 +5,17 @@ import { FileIcon } from "@/ui/file-icon.tsx";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { fileLanguage } from "@/ui/content/code-highlight.ts";
 import { Content } from "../messages/content.tsx";
-import { clean } from "@/ui/content/format.ts";
-import type { ToolActivity } from "../../../../../harness/runtime/presentation/transcript/activity.ts";
-import type { ToolResultView } from "../../../../../harness/runtime/presentation/messages/types.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
+import type { ToolActivity } from "../../../../../transcript/tool-activity.ts";
+import type { ToolResultView } from "../../../../../protocol/messages.ts";
 import { WebFetchResult, WebSearchResult } from "./web-results.tsx";
 
 const text = (value: unknown) => typeof value === "string" ? value : "";
 
 export function RawToolContent({ value }: { value: unknown }) {
 	if (Array.isArray(value)) return <>{value.map((block, index) => <RawToolContent key={index} value={block} />)}</>;
-	if (typeof value === "string") return <CodeBlock label="输出" text={clean(value)} />;
-	if (isRecord(value) && value.type === "text") return <CodeBlock label="输出" text={clean(text(value.text))} />;
+	if (typeof value === "string") return <CodeBlock label="输出" text={stripAnsi(value)} />;
+	if (isRecord(value) && value.type === "text") return <CodeBlock label="输出" text={stripAnsi(text(value.text))} />;
 	return <Content value={value} />;
 }
 

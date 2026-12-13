@@ -1,4 +1,5 @@
 import { validateMcpServerConfig as validateMcpServerFields } from "@earendil-works/pi-mcp";
+import { isClientMetadataDocumentCallback, isSecureHttpUrl } from "./auth-urls.ts";
 import { isMcpExposure, MCP_EXPOSURES, resolveExposureAlias, type McpServerConfig, type McpExposure } from "./types.ts";
 import { isRecord } from "../../platform/record.ts";
 
@@ -8,12 +9,6 @@ function toolPatternRegExp(pattern: string): RegExp {
 		.map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
 		.join(".*");
 	return new RegExp(`^${source}$`);
-}
-
-export function isClientMetadataDocumentCallback(callbackUrl: string | undefined): boolean {
-	if (callbackUrl === undefined) return true;
-	const url = new URL(callbackUrl);
-	return url.hostname !== "[::1]" && url.pathname === "/callback";
 }
 
 function resolveExposureAliases(value: Record<string, unknown>): Record<string, unknown> {
@@ -51,15 +46,12 @@ function checkExposures(entry: Record<string, unknown>): string | undefined {
 	return undefined;
 }
 
-const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
-
 function checkAuth(auth: unknown, url: string): string | undefined {
 	if (auth === undefined) return undefined;
 	if (!isRecord(auth) || typeof auth.provider !== "string" || !auth.provider) {
 		return "auth.provider must be a provider name";
 	}
-	const parsed = new URL(url);
-	if (parsed.protocol !== "https:" && !LOOPBACK_HOSTS.includes(parsed.hostname)) {
+	if (!isSecureHttpUrl(new URL(url))) {
 		return "auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]";
 	}
 	return undefined;

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useState, type ComponentProps } from "react";
-import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
 import { ContentVisible } from "@/ui/collapsible.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { useRemote } from "@/connection/use-remote.ts";

@@ -1,4 +1,4 @@
-import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
 
 export function download(event: Extract<ClientEvent, { type: "download" }>): void {
 	const url = URL.createObjectURL(new Blob([event.content], { type: event.mimeType }));

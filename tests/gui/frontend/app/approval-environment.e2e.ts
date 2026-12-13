@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { SessionDialogs } from "../../../../src/harness/runtime/host/session/dialogs.ts";
-import type { ClientQuery } from "../../../../src/harness/runtime/presentation/protocol/queries.ts";
+import { SessionDialogs } from "../../../../src/host/sessions/dialogs.ts";
+import type { ClientQuery } from "../../../../src/protocol/queries.ts";
 import { localApprovalPaths } from "../../../helpers/approval-paths.ts";
 import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval/request/bash/parse.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";

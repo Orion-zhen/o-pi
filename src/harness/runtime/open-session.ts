@@ -1,31 +1,30 @@
-import type { McpPresentation } from "../session/tools/mcp.ts";
-import type { SessionHost } from "../session/options.ts";
 import { Agent } from "@earendil-works/pi-agent-core";
 import type { ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
-import type { SessionStartEvent } from "../session/events.ts";
-import { resolveModelScope } from "../models/selection/scope.ts";
-import { WorkspaceSettings } from "../session/settings/workspace.ts";
-import { loadWorkspaceServices, type WorkspaceServices } from "./session-services.ts";
-import { CacheWarmer } from "../models/requests/cache-warmer.ts";
-import { WorkspaceSession } from "../session/workspace-session.ts";
-import { createAssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
 import { convertToLlm } from "../context/convert.ts";
+import { WorkspaceResources } from "../context/resources/catalog.ts";
 import { speedPayload } from "../models/codex-speed/state.ts";
-import { SessionModelConfig } from "../models/config/session-config.ts";
 import type { ModelsConfig } from "../models/config/schema.ts";
+import { SessionModelConfig } from "../models/config/session-config.ts";
+import { CacheWarmer } from "../models/requests/cache-warmer.ts";
+import { modelRequestOptions } from "../models/requests/options.ts";
+import { resolveModelScope } from "../models/selection/scope.ts";
 import { selectSessionModel } from "../models/selection/session.ts";
-import type { SessionManager } from "../session/history/manager.ts";
-
-import { ProjectTrust } from "../workspace/trust/project.ts";
-import { getAgentDir } from "../platform/storage/agent-paths.ts";
+import { WorkspaceModels } from "../models/workspace-models.ts";
+import { createAssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
 import { TelemetryService } from "../observability/telemetry/service.ts";
-
-import type { HarnessWorkspace } from "../session/workspace.ts";
+import { getAgentDir } from "../platform/storage/agent-paths.ts";
+import type { SessionStartEvent } from "../session/events.ts";
+import { isRemoteHistoryDir } from "../session/history/location.ts";
+import type { SessionManager } from "../session/history/manager.ts";
+import type { SessionHost } from "../session/options.ts";
+import { WorkspaceSettings } from "../session/settings/workspace.ts";
+import type { McpPresentation } from "../session/tools/mcp.ts";
+import { WorkspaceSession } from "../session/workspace-session.ts";
+import { initialToolNames } from "../tools/defaults/config.ts";
+import type { RemoteWorkspace } from "../workspace/remote/workspace.ts";
+import { ProjectTrust } from "../workspace/trust/project.ts";
 import { localSession } from "./workspace-bindings/local.ts";
 import { createRemoteSession } from "./workspace-bindings/remote/session.ts";
-import type { RemoteWorkspace } from "../workspace/remote/workspace.ts";
-import { WorkspaceResources } from "../context/resources/catalog.ts";
-import { isRemoteHistoryDir } from "./workspace-bindings/location.ts";
 
 export type WorkspaceRuntime = Awaited<ReturnType<typeof openWorkspaceSession>>;
 
@@ -33,7 +32,6 @@ interface OpenSessionOptions {
 	host: SessionHost;
 	mcp: Omit<McpPresentation, "ui">;
 	trust: Map<string, boolean>;
-	selectTrust(title: string, choices: string[]): Promise<string | undefined>;
 	remote: RemoteWorkspace | undefined;
 	signal: AbortSignal;
 	event: SessionStartEvent;
@@ -42,90 +40,94 @@ interface OpenSessionOptions {
 }
 
 /** 界面先挂载信任交互，再打开工作区。每次恢复或重建只创建一个 Agent。 */
-export async function openWorkspaceSession(sessionManager: SessionManager, options: OpenSessionOptions) {
+export async function openWorkspaceSession(manager: SessionManager, options: OpenSessionOptions) {
 	const { remote, signal, cachedScope, host } = options;
 	const child = host.kind === "subagent" ? host : undefined;
 	signal.throwIfAborted();
-	const cwd = sessionManager.getCwd();
+	const cwd = manager.getCwd();
 	const agentDir = getAgentDir();
-	const remoteHistory = isRemoteHistoryDir(sessionManager.getSessionDir());
+	const remoteHistory = isRemoteHistoryDir(manager.getSessionDir());
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
 	const workspace = remote
 		? createRemoteSession(remote, cwd, child?.profilePrompt)
 		: localSession({ sharedLsp: host.kind === "interactive", profile: child?.profilePrompt });
-	const projectTrust = new ProjectTrust(options.trust, options.selectTrust, signal, remote);
-	const settingsManager = await WorkspaceSettings.open(cwd, projectTrust, signal);
-	const resources = new WorkspaceResources();
-	const telemetry = new TelemetryService(workspace.gitRevision);
+	const projectTrust = new ProjectTrust(options.trust, (title, choices) => host.ui.select(title, choices, { signal }), signal, remote);
+	const settings = await WorkspaceSettings.open(cwd, projectTrust, signal);
 	const modelConfig = new SessionModelConfig(options.onModels);
 	await modelConfig.reload();
 	signal.throwIfAborted();
-	const services = await loadWorkspaceServices(cwd, agentDir, modelConfig, settingsManager, signal, !remoteHistory, workspace, resources);
-	const models = services.modelRuntime;
+
+	const resources = new WorkspaceResources();
+	const loadResources = () => resources.load(cwd, agentDir, settings, !remote);
+	const models = new WorkspaceModels(agentDir, modelConfig);
+	loadResources();
+	models.configureProviders();
+	await models.refresh({ allowNetwork: false, signal });
+	signal.throwIfAborted();
+
 	function resolveScopes() {
-		const defaults = settingsManager.model.global.enabled_models;
-		const patterns = settingsManager.getEnabledModels();
+		const { global, project } = settings.model;
 		const available = models.getAvailableSnapshot();
-		const defaultScope = resolveModelScope(defaults, available);
-		const scope = patterns.length === defaults.length && patterns.every((pattern, index) => pattern === defaults[index])
-			? defaultScope : resolveModelScope(patterns, available);
+		const defaultScope = resolveModelScope(global.enabled_models, available);
+		const scope = project.enabled_models ? resolveModelScope(project.enabled_models, available) : defaultScope;
 		return { scope, defaultScope };
 	}
 	const { scope, defaultScope } = resolveScopes();
 	const favorites = cachedScope ? resolveModelScope(cachedScope, models.getAvailableSnapshot()) : scope;
-	const selection = selectSessionModel(sessionManager.getBranch(), settingsManager, models, favorites.scopedModels[0], child?.selection);
-	signal.throwIfAborted();
+	const context = manager.buildSessionProjection();
+	const { model, thinking, warning } = selectSessionModel(context, settings.model.value, models, favorites.scopedModels[0], child?.selection);
+	const diagnostics: string[] = [];
+	const error = models.getError();
+	if (error) diagnostics.push(`models.json error: ${error}`);
+	if (settings.notices.models) {
+		diagnostics.push(...favorites.diagnostics.map(item => item.message));
+		if (warning) diagnostics.push(warning);
+	}
 
-	const { session, warning } = bindWorkspaceSession(services, sessionManager, selection, workspace, telemetry, modelConfig, options);
-	const diagnostics = [...services.diagnostics, ...(settingsManager.notices.models ? favorites.diagnostics : []),
-		...(warning && settingsManager.notices.models ? [{ type: "warning" as const, message: warning }] : []),
-	];
-	const systemPrompt = () => session.readSystemPrompt();
-	return { cwd, workspace, session, services, telemetry, systemPrompt, scope, defaultScope, resolveScopes, diagnostics, async reload(signal: AbortSignal) {
-		const trusted = await projectTrust.known(cwd) ?? await projectTrust.decide(cwd, settingsManager.getDefaultProjectTrust());
-		signal.throwIfAborted();
-		settingsManager.setProjectTrusted(trusted);
-		await session.reload(signal);
-		return resolveScopes();
-	}, async dispose() {
-		try {
-			await session.abort();
-			await session.mcp.close();
-			await session.bindings.close("quit");
-		} finally {
-			session.dispose();
-			await services.modelRuntime.settleCredentialWrites();
-		}
-	} };
-}
-
-function bindWorkspaceSession(services: WorkspaceServices, manager: SessionManager, selection: ReturnType<typeof selectSessionModel>, workspace: HarnessWorkspace,
-	telemetry: TelemetryService, modelConfig: SessionModelConfig, options: OpenSessionOptions) {
-	const { modelRuntime: models, settingsManager: settings } = services;
-	const { model, thinking, warning, context, hasThinking } = selection;
+	const telemetry = new TelemetryService(workspace.gitRevision);
 	const performance = createAssistantPerformanceTracker();
-	const cache = new CacheWarmer(models.stream, manager, () => settings.getCacheWarmingMode());
+	const cache = new CacheWarmer(models.stream, manager, () => settings.session.global.cache_warming);
 	const agent = new Agent({
 		sessionId: manager.getSessionId(),
 		initialState: { ...(model && { model }), thinkingLevel: thinking, messages: context.messages },
-		convertToLlm: messages => convertToLlm(messages, { blockImages: settings.getBlockImages(), remote: !!options.remote }),
-		steeringMode: settings.getSteeringMode(), followUpMode: settings.getFollowUpMode(),
+		convertToLlm: messages => convertToLlm(messages, { blockImages: settings.session.value.images.block_images, remote: !!remote }),
+		steeringMode: settings.session.value.steering_mode, followUpMode: settings.session.value.follow_up_mode,
 		onPayload: payload => speedPayload(payload, agent.state.model.provider, manager.getBranch()) ?? payload,
 		streamFn(model, context, options) {
 			const request: ModelsSimpleStreamOptions = {
-				...settings.getModelRequestSettings(options),
+				...modelRequestOptions(settings.model.value, options),
 				transformHeaders: headers => { performance.startRequest(); return headers; },
 			};
 			return cache.stream(agent, model, context, request);
 		},
 	});
 	if (model && !context.model) manager.appendModelChange(model.provider, model.id);
-	if (!hasThinking) manager.appendThinkingLevelChange(thinking);
+	if (context.thinkingLevel === undefined) manager.appendThinkingLevelChange(thinking);
 	const session = new WorkspaceSession({
-		...services, agent, workspace, telemetry, modelConfig, sessionManager: manager, cacheWarmer: cache, performance,
-		host: options.host, signal: options.signal, mcp: { ...options.mcp, ui: options.host.ui },
-		initialActiveToolNames: options.remote ? settings.toolPreset(workspace.site.platform, true).base : settings.getDefaultTools(), sessionStartEvent: options.event,
+		sessionManager: manager, modelRuntime: models, settingsManager: settings, resources, loadResources,
+		agent, workspace, telemetry, modelConfig, cacheWarmer: cache, performance,
+		host, signal, mcp: { ...options.mcp, ui: host.ui }, sessionStartEvent: options.event,
+		initialActiveToolNames: initialToolNames(settings.tools, workspace.site.platform, !!remote),
 	});
 	session.recovery.trackProjection(context);
-	return { session, warning };
+
+	async function reload(signal: AbortSignal) {
+		const trusted = await projectTrust.known(cwd) ?? await projectTrust.decide(cwd, settings.resources.global.default_project_trust);
+		signal.throwIfAborted();
+		await session.reload(signal, trusted);
+		return resolveScopes();
+	}
+
+	async function dispose() {
+		try {
+			await session.abort();
+			await session.mcp.close();
+			await session.bindings.close("quit");
+		} finally {
+			session.dispose();
+			await models.settleCredentialWrites();
+		}
+	}
+
+	return { workspace, session, telemetry, scope, defaultScope, resolveScopes, diagnostics, reload, dispose };
 }

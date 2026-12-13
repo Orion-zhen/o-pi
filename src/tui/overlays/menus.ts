@@ -1,7 +1,8 @@
-import type { ClientAction } from "../../harness/runtime/presentation/protocol/actions.ts";
-import type { ClientPanel, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientAction } from "../../protocol/actions.ts";
+import type { ClientPanel } from "../../protocol/panels.ts";
+import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { isEditableTool } from "../../harness/tools/defaults/types.ts";
-import { toolStatus } from "../../harness/runtime/presentation/tool-status.ts";
+import { toolStatus } from "../../client/tool-status.ts";
 import { commands } from "../commands/catalog.ts";
 import type { Choice } from "../ui/choices.ts";
 import type { PopupContent } from "../ui/popup.ts";

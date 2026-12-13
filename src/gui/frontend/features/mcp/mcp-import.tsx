@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { mcpNameKey } from "../../../../harness/runtime/presentation/config/mcp-validation.ts";
+import { mcpNameKey } from "../../../../harness/tools/mcp/editor.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Switch } from "@/ui/switch.tsx";

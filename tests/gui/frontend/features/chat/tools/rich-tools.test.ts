@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { projectToolOutput } from "../../../../../../src/harness/runtime/presentation/messages/tool-output.ts";
+import { projectToolOutput } from "../../../../../../src/transcript/tool-output.ts";
 import { renderWithTooltip } from "../../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import { ToolResult } from "../../../../../../src/gui/frontend/features/chat/tools/tool-results.tsx";

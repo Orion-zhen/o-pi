@@ -9,9 +9,9 @@ import { buildBashApprovalRequest } from "../../../../../../src/harness/tools/ap
 import { buildPowerShellApprovalRequest } from "../../../../../../src/harness/tools/approval/request/powershell/parse.ts";
 import { evaluateShellGatePolicy } from "../../../../../../src/harness/tools/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../../../../src/harness/tools/approval/rules/store.ts";
-import { SessionDialogs } from "../../../../../../src/harness/runtime/host/session/dialogs.ts";
+import { SessionDialogs } from "../../../../../../src/host/sessions/dialogs.ts";
 import { ShellApproval } from "../../../../../../src/gui/frontend/features/chat/tools/shell-approval.tsx";
-import type { ShellApprovalDetails } from "../../../../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { ShellApprovalDetails } from "../../../../../../src/protocol/dialogs.ts";
 
 const command = `printf '%s' '${"中文🧪".repeat(90)}<script>alert(1)</script>' > output.txt`;
 const request: ShellApprovalRequest = {

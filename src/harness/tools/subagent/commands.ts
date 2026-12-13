@@ -1,7 +1,8 @@
-import { discoverAgents, agentSettings } from "./profiles/discovery.ts";
+import { discoverAgents, type AgentDefinition } from "../../context/resources/agents.ts";
+import { agentSettings } from "./profiles/prepare.ts";
 import { loadSubagentConfig } from "./config.ts";
 import { formatModelReference } from "./profiles/model.ts";
-import type { AgentDefinition, ParentModel, SubagentConfig } from "./types.ts";
+import type { ParentModel, SubagentConfig } from "./types.ts";
 
 export async function queryAgentsSummary(
 	port: { getAllTools(): { name: string }[] },

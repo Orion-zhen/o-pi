@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import type { HostEvent } from "../../../src/harness/runtime/presentation/protocol/events.ts";
-import type { SessionSnapshot } from "../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { HostEvent } from "../../../src/protocol/events.ts";
+import type { SessionSnapshot } from "../../../src/protocol/session-snapshot.ts";
 import { GuiChannel } from "../../../src/gui/host/channel.ts";
-import { MessagePayloads } from "../../../src/harness/runtime/presentation/projection/payloads.ts";
-import { MessageStream } from "../../../src/harness/runtime/host/projection/stream.ts";
+import { AttachmentStore } from "../../../src/transcript/attachment-store.ts";
+import { MessageStream } from "../../../src/host/updates/message-stream.ts";
 import { GuiReceiver, type GuiDelivery, type GuiFrame } from "../../../src/gui/shared/protocol/sync.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { sessionSnapshot } from "../../helpers/snapshot-fixture.ts";
@@ -34,7 +34,7 @@ it("取消自动标题后，JSON 增量清除正在生成的状态", async () =>
 });
 
 it("发送窗口满时合并追加，确认后以最后发送状态生成补丁，重连从完整基线继续", async () => {
-	const stream = new MessageStream(new MessagePayloads());
+	const stream = new MessageStream(new AttachmentStore());
 	const partial = assistant([{ type: "text", text: "提前生成的其他正文" }], "pending");
 	stream.start(partial);
 	stream.update({ type: "text_start", contentIndex: 0, partial });

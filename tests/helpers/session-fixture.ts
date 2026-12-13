@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
-import type { ClientAction } from "../../src/harness/runtime/presentation/protocol/actions.ts";
+import type { ClientAction } from "../../src/protocol/actions.ts";
 
 export const prompt = (text: string): Extract<ClientAction, { action: "prompt" }> => ({ action: "prompt", text, images: [], files: [], behavior: "followUp" });
 

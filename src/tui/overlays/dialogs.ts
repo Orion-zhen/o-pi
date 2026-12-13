@@ -1,6 +1,6 @@
 import type { AuthEvent } from "@earendil-works/pi-ai";
-import type { DialogResponse } from "../../harness/runtime/presentation/protocol/actions.ts";
-import { RETRY_APPROVAL_REVIEW, type ApprovalContent, type SessionDialog } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { DialogResponse } from "../../protocol/actions.ts";
+import { RETRY_APPROVAL_REVIEW, type ApprovalContent, type SessionDialog } from "../../protocol/dialogs.ts";
 import type { PopupContent } from "../ui/popup.ts";
 import { bold, plain, type Theme } from "../ui/theme.ts";
 

@@ -9,11 +9,11 @@ import { ToolSummary } from "./tool-summary.tsx";
 import { CodemodeActivity } from "./codemode-activity.tsx";
 import { ToolBody } from "./tool-body.tsx";
 import { ParameterValue } from "./tool-parameters.tsx";
-import { sameToolActivity, type ToolActivity as Activity } from "../../../../../harness/runtime/presentation/transcript/activity.ts";
-import { toolTarget } from "../../../../../harness/runtime/presentation/transcript/tool-target.ts";
+import { sameToolActivity, type ToolActivity as Activity } from "../../../../../transcript/tool-activity.ts";
+import { toolTarget } from "../../../../../transcript/tool-target.ts";
 import { SubagentProgress } from "./subagent-progress.tsx";
 import { useToolOutput } from "./use-tool-output.ts";
-import type { ToolResultView } from "../../../../../harness/runtime/presentation/messages/types.ts";
+import type { ToolResultView } from "../../../../../protocol/messages.ts";
 import { pretty } from "@/ui/content/format.ts";
 import { SkillCard } from "../messages/skill-card.tsx";
 

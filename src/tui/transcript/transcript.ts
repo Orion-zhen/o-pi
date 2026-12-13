@@ -1,9 +1,9 @@
 import { Markdown, ScrollView, Text, styleText, truncateToWidth, visibleWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
-import { idleTranscript, type TranscriptItem } from "../../harness/runtime/presentation/transcript/transcript-items.ts";
-import { locateTranscript } from "../../harness/runtime/presentation/transcript/transcript-location.ts";
-import { transcriptReplies } from "../../harness/runtime/presentation/transcript/transcript-replies.ts";
-import { skillMarkdown } from "../../harness/runtime/presentation/messages/skill-facts.ts";
-import type { MessageContent, MessageImage, StandaloneMessage } from "../../harness/runtime/presentation/messages/types.ts";
+import { idleTranscript, type TranscriptItem } from "../../transcript/items.ts";
+import { locateTranscript } from "../../transcript/locate.ts";
+import { transcriptReplies } from "../../transcript/replies.ts";
+import { skillMarkdown } from "../../transcript/skill-message.ts";
+import type { MessageContent, MessageImage, StandaloneMessage } from "../../protocol/messages.ts";
 import { bold, line, plain, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { inlineContent, toolOutputText } from "./content.ts";

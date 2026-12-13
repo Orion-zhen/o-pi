@@ -12,8 +12,8 @@ import type { SessionManager } from "../../../harness/session/history/manager.ts
 import { markdownPlugins } from "../../shared/markdown.ts";
 import { sessionMarkdown } from "../../shared/projection/markdown.ts";
 import type { SessionExport } from "../../shared/session-export.ts";
-import { clean } from "../../../harness/runtime/presentation/text.ts";
-import { readGuiConfig } from "../../../harness/runtime/host/config/preferences.ts";
+import { stripAnsi } from "../../../transcript/strip-ansi.ts";
+import { readGuiConfig } from "../../../host/config/preferences.ts";
 
 const compress = promisify(gzip);
 const markdown = unified().use(remarkParse).use(markdownPlugins);
@@ -26,7 +26,7 @@ function readerScripts(entries: SessionExport["entries"]) {
 		if ("children" in node) node.children.forEach(visit);
 	}
 	for (const text of sessionMarkdown(entries)) {
-		const source = clean(text);
+		const source = stripAnsi(text);
 		if (/[$\\]|`{3}|~{3}/.test(source)) visit(markdown.parse(source));
 		if (scripts.size === 2) break;
 	}

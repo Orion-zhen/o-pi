@@ -1,7 +1,7 @@
 import { AnimatePresence } from "motion/react";
 import { Trash2 } from "lucide-react";
 import type { QueuedMessage } from "../../../../../harness/session/turn/input.ts";
-import type { SessionSnapshot } from "../../../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../../protocol/session-snapshot.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { AnimatedNumber } from "@/ui/motion/animated-number.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";

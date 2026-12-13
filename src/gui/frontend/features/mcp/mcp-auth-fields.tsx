@@ -1,5 +1,5 @@
 import { isRecord } from "../../../../harness/platform/record.ts";
-import { mcpClientRegistrations, mcpDefaultRegistration, type McpIssue } from "../../../../harness/runtime/presentation/config/mcp-validation.ts";
+import { mcpClientRegistrations, mcpDefaultRegistration, type McpIssue } from "../../../../harness/tools/mcp/editor.ts";
 import { SettingsChoice, SettingsDisclosure } from "@/forms/settings-controls.tsx";
 import { McpField, McpPairs, McpTextField, mcpText } from "./mcp-fields.tsx";
 import { mcpAuthModes, mcpId, type McpAuthMode, type McpPair, type EditableMcpServer } from "./mcp-draft.ts";

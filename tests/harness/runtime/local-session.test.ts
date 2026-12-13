@@ -12,7 +12,7 @@ import type { WorkspaceSession } from "../../../src/harness/session/workspace-se
 import { deferred } from "../../helpers/async.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
-import { startApplication } from "../../../src/harness/runtime/application.ts";
+import { withInitialSession } from "../../../src/host/startup.ts";
 
 const temp = useTempDir("opi-native-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_CACHE_RETENTION", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
@@ -61,6 +61,23 @@ async function open(manager: SessionManager, cacheWarming?: "idle") {
 	});
 	await attach(manager);
 }
+
+it("恢复时只为没有思考记录的分支应用默认等级，保留明确选择的 off", async () => {
+	await writeFile(defaultModelsPath(), JSON.stringify({ providers: { fixture: {
+		api: "openai-completions", apiKey: "fixture", baseUrl: server.url, models: [{ id: "patch", reasoning: true }],
+	} } }));
+	await writeConfigs(path.join(temp.path, "agent"), { model: { default_thinking_level: "high" } });
+	for (const saved of [undefined, "off"] as const) {
+		const history = SessionManager.create(cwd);
+		history.appendModelChange("fixture", "patch");
+		if (saved) history.appendThinkingLevelChange(saved);
+		history.appendMessage({ role: "user", content: "继续", timestamp: 1 });
+		await attach(SessionManager.open(history.getSessionFile()));
+		expect(session.thinkingLevel).toBe(saved ?? "high");
+		expect(session.sessionManager.getBranch().filter(entry => entry.type === "thinking_level_change")).toHaveLength(1);
+		await close();
+	}
+});
 
 it("原生会话从 auth.json 解析用户密钥，并在下一轮读取轮换后的凭据", async () => {
 	const store = path.join(temp.path, "agent/auth.json");
@@ -234,7 +251,7 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 	});
 	const signal = new AbortController().signal;
 	const ask = vi.fn(async () => trusted ? "仅本次信任" : "仅本次不信任");
-	await startApplication({ cwd }, signal, manager => attach(manager, signal, ask));
+	await withInitialSession(cwd, signal, manager => attach(manager, signal, ask));
 	const preview = await session.readSystemPrompt();
 	await session.prompt("check resource scope");
 	expect(ask).toHaveBeenCalledOnce();

@@ -1,5 +1,5 @@
 import { isRecord } from "../../../../harness/platform/record.ts";
-import { mcpDuplicateKeys, mcpNameKey, parseMcpConfig, validateMcpServer, type McpConfig, type McpIssue, type McpObject } from "../../../../harness/runtime/presentation/config/mcp-validation.ts";
+import { mcpDuplicateKeys, mcpNameKey, parseMcpConfig, validateMcpServer, type McpConfig, type McpIssue, type McpObject } from "../../../../harness/tools/mcp/editor.ts";
 
 const mcpMapFields = ["env", "headers", "toolExposure"] as const;
 export type McpMapField = typeof mcpMapFields[number];

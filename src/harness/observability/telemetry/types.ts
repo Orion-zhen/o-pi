@@ -1,5 +1,4 @@
 import { arr, bool, int, lit, map, nul, num, obj, oneOf, opt, str, union, type Static } from "@earendil-works/pi-schema";
-import { repairOperations } from "../../tools/repair/types.ts";
 
 const text = str();
 const positive = int({ minimum: 1 });
@@ -33,10 +32,25 @@ const git = union([
 ]);
 const batch = obj({ id: text, size: positive, index: nonNegativeInt });
 const model = obj({ provider: text, id: text });
+const repairOperations = [
+	"single_string_to_object", "root_alias", "object_array_from_fields", "json_string_to_array", "object_to_array",
+	"nested_alias", "strip_path_prefix", "scalar_to_array", "split_path_list", "drop_unknown_field",
+] as const;
 const repair = obj({
 	status: oneOf(["accepted", "repaired"]), operations: arr(oneOf(repairOperations)),
 	fanout: opt(obj({ field: text, count: positive, separator: oneOf(["scalar", "comma", "whitespace", "newline", "mixed"]) })),
 });
+type Repair = Static<typeof repair>;
+export type RepairOperation = Repair["operations"][number];
+export type RepairFanout = NonNullable<Repair["fanout"]> & { field: "path" };
+export type RepairObservation = {
+	toolName: string;
+	rawArgs: unknown;
+	status: Repair["status"];
+	operations: readonly RepairOperation[];
+	fanout?: RepairFanout;
+};
+
 const base = { run_id: text, at: text };
 const run = obj({
 	...base, type: lit("run"), session_id: text, reason: oneOf(["startup", "reload", "new", "resume", "fork"]), cwd: text, git: opt(git),

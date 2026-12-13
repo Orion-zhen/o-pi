@@ -1,7 +1,7 @@
-import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
-import type { ClientEvent } from "../../../../harness/runtime/presentation/protocol/events.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
+import type { ClientEvent } from "../../../../protocol/events.ts";
 import { DisclosureMemory } from "@/ui/disclosure-memory.ts";
-import { editDraft } from "../../../../harness/runtime/presentation/draft.ts";
+import { editDraft } from "../../../../client/draft.ts";
 
 export type ImageAttachment = Readonly<Extract<ClientAction, { action: "prompt" }>["images"][number] & { id: number }>;
 export type TextAttachment = Readonly<Extract<ClientAction, { action: "prompt" }>["files"][number] & { id: number; size: number }>;

@@ -58,7 +58,7 @@ HTML 可用现代浏览器离线打开。阅读器复用主聊天区的消息、
 
 ## 实例回收
 
-`HostSession` 保留身份与授权。可回收的 `SessionExecution` 持有界面投影和载荷，绑定的 `InteractiveSession` 管理 `WorkspaceSession` 和在途任务。
+[`HostSession`](../runtime/README.md#交互宿主) 保留身份与授权，按需加载或释放 `InteractiveSession`。后者管理 `WorkspaceSession` 和在途任务。
 
 `session_cache.idle_seconds` 同时控制空闲门槛和扫描间隔。扫描将已超时且可安全释放的实例按最近使用时间排序，保留 `idle_limit` 个，释放其余实例。默认分别为 60 秒和 3。
 

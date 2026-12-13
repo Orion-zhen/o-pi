@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
-import type { ClientEvent } from "../../../../harness/runtime/presentation/protocol/events.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
+import type { ClientEvent } from "../../../../protocol/events.ts";
 import { OAuthBrowser } from "./oauth-browser.ts";
 
 type LoginAction = Extract<ClientAction, { action: "login" | "prompt" }>;

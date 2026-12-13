@@ -1,5 +1,6 @@
 import type { Api, Model, ModelThinkingLevel, Usage } from "@earendil-works/pi-ai";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AgentDefinition } from "../../context/resources/agents.ts";
 import type { ChildEvent } from "./process/protocol.ts";
 import type { CodexSpeed } from "../../models/codex-speed/types.ts";
 
@@ -10,19 +11,6 @@ export interface SubagentConfig {
 	defaultThinkingLevel?: ModelThinkingLevel;
 	maxConcurrency: number;
 	timeoutSeconds: number;
-}
-
-export interface AgentDefinition {
-	name: string;
-	description: string;
-	model?: string;
-	tools: string[];
-	filePath: string;
-}
-
-export interface AgentDiscovery {
-	agents: AgentDefinition[];
-	warnings: string[];
 }
 
 export interface SubagentTask {

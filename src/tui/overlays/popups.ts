@@ -1,6 +1,7 @@
 import type { AuthEvent } from "@earendil-works/pi-ai";
 import type { OverlayHandle } from "@earendil-works/pi-tui";
-import type { SessionDialog, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionDialog } from "../../protocol/dialogs.ts";
+import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { Popup, type PopupContent } from "../ui/popup.ts";
 import { line } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
@@ -51,7 +52,7 @@ export class Popups {
 	}
 
 	inputHistory() {
-		const history = this.ui.snapshot?.history;
+		const history = this.ui.snapshot?.inputHistory;
 		if (!history?.length) return this.ui.flash("暂无输入历史");
 		this.show({
 			title: "输入历史", search: "搜索历史输入 · 选中后插入光标处",

@@ -59,4 +59,4 @@ TUI 另有 `/panel` 开关右侧面板。无参数的 `/thinking` 直接选择�
 | `/telemetry` | 查看[当前采集器报告](../observability/telemetry.md) |
 | `/presence [操作]` | 查看或调整 [Discord 活动状态](../integrations/discord-presence/README.md#命令) |
 
-[命令发现与解析](../../../src/harness/runtime/interactive/commands.ts)按 MCP、工具、会话服务、内置命令、模板、技能的顺序列出命令。同名时列表只保留首项。关闭 `enable_skill_commands` 只隐藏技能补全和帮助项，仍可手动输入 `/skill:<名称>`。
+[命令发现与解析](../../../src/host/interaction/commands.ts)按 MCP、工具、会话服务、内置命令、模板、技能的顺序列出命令。同名时列表只保留首项。关闭 `enable_skill_commands` 只隐藏技能补全和帮助项，仍可手动输入 `/skill:<名称>`。

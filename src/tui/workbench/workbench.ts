@@ -4,12 +4,13 @@ import {
 	HStack, TuiAltScreen, VStack, decodePrintableKey, isKeyRelease, isKeyRepeat, matchesKey, parseKey, sliceByColumn, visibleWidth,
 	type OverlayHandle, type Terminal, type TerminalColors, type TuiMouseEvent, type TuiStopOptions,
 } from "@earendil-works/pi-tui";
-import type { AppClient } from "../../harness/runtime/host/client.ts";
-import type { ClientAction } from "../../harness/runtime/presentation/protocol/actions.ts";
-import type { SessionNotice, OfflineHistory, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
-import type { HostEvent } from "../../harness/runtime/presentation/protocol/events.ts";
+import type { AppClient } from "../../host/client.ts";
+import type { ClientAction } from "../../protocol/actions.ts";
+import type { SessionNotice } from "../../protocol/dialogs.ts";
+import type { OfflineHistory, SessionSnapshot } from "../../protocol/session-snapshot.ts";
+import type { HostEvent } from "../../protocol/events.ts";
 import type { StatsSnapshot } from "../../harness/observability/stats/types.ts";
-import { editDraft } from "../../harness/runtime/presentation/draft.ts";
+import { editDraft } from "../../client/draft.ts";
 import { cycleModel, cycleThinking } from "../commands/models.ts";
 import { Composer } from "../composer/composer.ts";
 import { Popups } from "../overlays/popups.ts";
@@ -199,7 +200,7 @@ export class Workbench extends TuiAltScreen {
 			case "snapshot": case "offlineHistory": {
 				const previous = this.snapshot;
 				if (!this.history && event.type === "snapshot" && event.value) {
-					for (const item of event.value.history) this.composer.addToHistory(item);
+					for (const item of event.value.inputHistory) this.composer.addToHistory(item);
 				}
 				this.history = event.value;
 				this.bar.update(previous);

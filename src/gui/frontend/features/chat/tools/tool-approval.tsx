@@ -1,4 +1,4 @@
-import type { ApprovalContent } from "../../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ApprovalContent } from "../../../../../protocol/dialogs.ts";
 
 export function ToolApproval({ approval, reason }: Extract<ApprovalContent, { kind: "toolApproval" }>) {
 	return <section className="approval-details" aria-label="调用详情" tabIndex={0}>

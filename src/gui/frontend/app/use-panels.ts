@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ClientPanel, SessionTab } from "../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientPanel, SessionTab } from "../../../protocol/panels.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
 
 export type ViewPanel = ClientPanel | { kind: "usage"; value: "loading" };

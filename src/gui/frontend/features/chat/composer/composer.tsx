@@ -19,10 +19,10 @@ import { Feedback } from "@/ui/feedback.tsx";
 import { Textarea } from "@/ui/input.tsx";
 import { InputHistory } from "./input-history.tsx";
 import { SendButton } from "./send-button.tsx";
-import type { GuiPreferences } from "../../../../../harness/runtime/presentation/config/preferences.ts";
+import type { GuiPreferences } from "../../../../../protocol/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
-import type { ClientPanel } from "../../../../../harness/runtime/presentation/protocol/state.ts";
-import { toolStatus } from "../../../../../harness/runtime/presentation/tool-status.ts";
+import type { ClientPanel } from "../../../../../protocol/panels.ts";
+import { toolStatus } from "../../../../../client/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";
@@ -32,7 +32,7 @@ import { useComposerQueries } from "./use-composer-queries.ts";
 import { useFileDrop } from "./use-file-drop.ts";
 import { useAttachments } from "./use-attachments.ts";
 import { AttachmentPreviews } from "./attachment-previews.tsx";
-import { fileReference, trailingFileReference } from "../../../../../harness/runtime/presentation/file-reference.ts";
+import { fileReference, trailingFileReference } from "../../../../../client/file-reference.ts";
 
 function watchToolbarLayout(element: HTMLDivElement | null) {
 	if (element) return resize(element, () => {
@@ -234,7 +234,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 								event.target.value = "";
 							}}
 						/>
-						<InputHistory history={snapshot.history} select={setDraft} focusEditor={() => editor.current?.focus()} />
+						<InputHistory history={snapshot.inputHistory} select={setDraft} focusEditor={() => editor.current?.focus()} />
 						<ToolbarIconButton tooltip={`工具 · ${codemode ? "codemode" : "普通模式"}${mcpEnabled ? " · MCP 已启用" : ""}`}
 							disabled={!gui.canSubmit}
 							size="sm"

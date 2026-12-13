@@ -4,9 +4,9 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
-import type { UsageResetResult } from "../../../../harness/runtime/presentation/protocol/actions.ts";
+import type { UsageResetResult } from "../../../../protocol/actions.ts";
 import type { BalanceUsage, PlanUsage, ProviderUsage, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";
-import { usageErrorText, usageMeter } from "../../../../harness/runtime/presentation/usage.ts";
+import { usageErrorText, usageMeter } from "../../../../client/usage.ts";
 import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp } from "./shared.tsx";
 import { ResetCredits, type ResetCreditAction } from "./reset-credits.tsx";
 

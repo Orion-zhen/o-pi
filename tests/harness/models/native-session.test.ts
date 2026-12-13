@@ -20,7 +20,7 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 	});
 	try {
 		for (const id of ["m", "claude"]) {
-			const model = runtime.services.modelRuntime.getModel("gateway", id);
+			const model = runtime.session.modelRuntime.getModel("gateway", id);
 			if (!model) throw new Error("model missing");
 			await runtime.session.setModel(model);
 			await runtime.session.prompt("test");
@@ -34,7 +34,7 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 		await saveModelService(temp.path, providerConfig());
 		await runtime.reload();
 		expect(runtime.session.model).toMatchObject({ provider: "gateway", id: "m" });
-		expect(runtime.services.modelRuntime.getModels("gateway").map(({ id }) => id)).toEqual(["m"]);
+		expect(runtime.session.modelRuntime.getModels("gateway").map(({ id }) => id)).toEqual(["m"]);
 		await runtime.session.prompt("reloaded");
 		expect(sent).toHaveLength(3);
 		expect(sent.at(-1)).not.toHaveProperty("metadata");
@@ -64,7 +64,7 @@ it("内置 Anthropic 仅添加请求字段时不要求重复连接信息，不�
 		modelOverrides: { "claude-sonnet-4-6": { defaultThinkingLevel: "high" } },
 	}, { providerId: "anthropic", modelId: "claude-opus-4-6" });
 	try {
-		const models = runtime.services.modelRuntime;
+		const models = runtime.session.modelRuntime;
 		const original = models.getProvider("anthropic");
 		expect(original?.auth.oauth).toBeDefined();
 		expect(original?.refreshModels).toBeDefined();
@@ -88,7 +88,7 @@ it("内置目录先应用 models 再应用 modelOverrides，重载为仅请求�
 		modelOverrides: { [id]: { name: "Final", maxTokens: 7000 } },
 	}, { providerId: provider, modelId: id });
 	try {
-		const models = runtime.services.modelRuntime;
+		const models = runtime.session.modelRuntime;
 		const original = models.getProvider(provider);
 		expect(models.getModels(provider).filter(model => model.id === id)).toMatchObject([
 			{ api: "anthropic-messages", name: "Final", contextWindow: 32000, maxTokens: 7000 },

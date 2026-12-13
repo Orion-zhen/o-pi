@@ -2,8 +2,8 @@ import {
 	Input, matchesKey, parseKey, ScrollView, SelectList, Text, truncateToWidth, visibleWidth,
 	type Component, type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
-import type { SessionTab } from "../../harness/runtime/presentation/protocol/state.ts";
-import type { HostEvent } from "../../harness/runtime/presentation/protocol/events.ts";
+import type { SessionTab } from "../../protocol/panels.ts";
+import type { HostEvent } from "../../protocol/events.ts";
 import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
 import { overlayHeight } from "../ui/popup.ts";
 import { closeIcon } from "../ui/theme.ts";

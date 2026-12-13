@@ -68,6 +68,17 @@ describe("原生会话提示词增量", () => {
 		expect(await session.readSystemPrompt()).toBe(prompt);
 	});
 
+	it("主会话只列出子代理预设的名称和说明，正文留给子代理", async () => {
+		const dir = path.join(temp.path, "agent", "agents");
+		await mkdir(dir, { recursive: true });
+		await writeFile(path.join(dir, "review.md"), "---\nname: scout\ndescription: Inspect changes\ntools: read\n---\nCHILD_ONLY");
+		const { session } = await start();
+		session.selection.set("subagent", true);
+		await session.prompt("first");
+		expect(getCurrentSystemMessage(session.messages)?.sections?.subagents).toContain("- scout: Inspect changes");
+		expect(getCurrentSystemPrompt(session.messages)).not.toContain("CHILD_ONLY");
+	});
+
 	it("无命名预设时，委派指导仍随 subagent 工具启停", async () => {
 		const { session } = await start();
 		session.selection.set("subagent", true);
@@ -84,7 +95,7 @@ describe("原生会话提示词增量", () => {
 
 	it.each(["patch", "flat"])("%s 模型更新项目规则和工具，不重写已保存的前缀", async (id) => {
 		const host = await start();
-		const model = host.services.modelRuntime.getModel("fixture", id);
+		const model = host.session.modelRuntime.getModel("fixture", id);
 		if (!model) throw new Error("model missing");
 		await host.session.setModel(model);
 		await host.session.prompt("first");
@@ -136,7 +147,7 @@ describe("原生会话提示词增量", () => {
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
 		await host.session.prompt("branch");
 		expect(JSON.stringify(server.requests.at(-1))).not.toContain("PROJECT_BETA");
-		const model = host.services.modelRuntime.getModel("fixture", "flat");
+		const model = host.session.modelRuntime.getModel("fixture", "flat");
 		if (!model) throw new Error("model missing");
 		const systems = host.session.messages.filter(message => message.role === "system");
 		await host.session.setModel(model);

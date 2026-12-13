@@ -2,10 +2,10 @@ import { fileResourceUrl } from "../../../../src/gui/shared/file-resource.ts";
 import { copyFile, mkdir, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FileResources, type FileResource } from "../../../../src/harness/runtime/host/workspace/file-resource.ts";
+import { FileResources, type FileResource } from "../../../../src/host/workspace/file-resource.ts";
 import { fileResourceResponse } from "../../../../src/gui/host/workspace/file-resource.ts";
-import { localWorktree } from "../../../../src/harness/runtime/host/workspace/worktree.ts";
-import { previewWorkspaceFile } from "../../../../src/harness/runtime/host/workspace/workspace-files.ts";
+import { localWorktree } from "../../../../src/harness/workspace/worktree.ts";
+import { previewWorkspaceFile } from "../../../../src/host/workspace/workspace-files.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-file-resource-");

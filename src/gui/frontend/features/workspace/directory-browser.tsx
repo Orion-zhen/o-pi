@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { ArrowUp, Folder, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fade, ListItem } from "@/ui/motion/animated.tsx";
-import type { GlobalQuery, DirectoryListing, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { GlobalQuery, DirectoryListing, Query } from "../../../../protocol/queries.ts";
 import { useRemote } from "@/connection/use-remote.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";

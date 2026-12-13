@@ -1,5 +1,5 @@
 import { Notification, type BrowserWindow } from "electron";
-import type { ClientAttention } from "../../harness/runtime/presentation/protocol/schema.ts";
+import type { ClientAttention } from "../../protocol/schema.ts";
 import type { Attention } from "../../harness/integrations/attention.ts";
 import { notificationContent } from "../../gui/shared/notification.ts";
 

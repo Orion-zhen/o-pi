@@ -2,7 +2,7 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { handleGuiRequest } from "../../../src/gui/host/request.ts";
-import { AppHost } from "../../../src/harness/runtime/host/host.ts";
+import { AppHost } from "../../../src/host/app-host.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { configureModel } from "../../helpers/model-fixture.ts";
 

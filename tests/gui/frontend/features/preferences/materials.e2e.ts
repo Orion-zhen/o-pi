@@ -4,7 +4,7 @@ import { parse } from "jsonc-parser";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
-import { readGuiDefaults } from "../../../../../src/harness/runtime/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../../src/host/config/preferences.ts";
 
 const { materials: defaults, theme, theme_color } = readGuiDefaults();
 const draftOpacity = defaults.sidebar.opacity === 20 ? 21 : 20;

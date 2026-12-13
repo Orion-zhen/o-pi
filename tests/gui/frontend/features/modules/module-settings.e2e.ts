@@ -3,7 +3,7 @@ import path from "node:path";
 import { parse } from "jsonc-parser";
 import type { Page } from "@playwright/test";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../../src/harness/workspace/config/loader.ts";
-import type { ModuleConfigId } from "../../../../../src/harness/runtime/presentation/config/modules.ts";
+import type { ModuleConfigId } from "../../../../../src/protocol/config/modules.ts";
 import type { WebToolsConfig } from "../../../../../src/harness/tools/web/config-types.ts";
 import { moduleField } from "../../../helpers/module-settings.ts";
 import { test, expect } from "../../../helpers/fixture.ts";

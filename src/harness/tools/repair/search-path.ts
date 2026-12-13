@@ -1,4 +1,4 @@
-import type { RepairFanout, RepairOperation } from "./types.ts";
+import type { RepairFanout, RepairOperation } from "../../observability/telemetry/types.ts";
 
 type Separator = RepairFanout["separator"];
 const MAX_PATHS = 32;

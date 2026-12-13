@@ -1,10 +1,22 @@
-import { agentSettings, discoverAgents } from "./discovery.ts";
+import { discoverAgents, type AgentDefinition } from "../../../context/resources/agents.ts";
 import { formatModelReference } from "./model.ts";
 import type { ParentModel, SubagentConfig } from "../types.ts";
 
 export interface AgentSelectionContext {
 	availableTools: ReadonlySet<string>;
 	currentModel: ParentModel | undefined;
+}
+
+export function agentSettings(
+	agent: AgentDefinition,
+	config: SubagentConfig,
+	availableTools: ReadonlySet<string>,
+	parentModel: string | undefined,
+) {
+	return {
+		model: agent.model ?? config.defaultModel ?? parentModel,
+		tools: agent.tools.filter(tool => availableTools.has(tool)),
+	};
 }
 
 export async function prepareAgent(name: string | undefined, config: SubagentConfig,

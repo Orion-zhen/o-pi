@@ -1,6 +1,6 @@
 import { fuzzyFilter } from "@earendil-works/pi-tui";
-import { modelCatalog, modelKey } from "../../harness/runtime/presentation/model-catalog.ts";
-import type { SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import { modelCatalog, modelKey } from "../../client/model-catalog.ts";
+import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { line } from "../ui/theme.ts";
 
 export function modelSuggestions(snapshot: SessionSnapshot, prefix: string) {

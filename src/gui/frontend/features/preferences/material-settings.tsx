@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { materialRegions, type GuiMaterials, type GuiPreferences, type MaterialRegion, type MaterialSurface } from "../../../../harness/runtime/presentation/config/preferences.ts";
+import { materialRegions, type GuiMaterials, type GuiPreferences, type MaterialRegion, type MaterialSurface } from "../../../../protocol/config/preferences.ts";
 import { previewMaterials } from "@/ui/theme/materials.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Switch } from "@/ui/switch.tsx";

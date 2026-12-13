@@ -2,7 +2,7 @@ import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { GlobalSend } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { SessionHistory } from "../../../../../src/gui/frontend/features/sessions/session-history.tsx";
-import { sessionList } from "../../../../../src/harness/runtime/presentation/session-list.ts";
+import { sessionList } from "../../../../../src/client/session-list.ts";
 import type { SessionReadState } from "../../../../../src/gui/frontend/features/sessions/use-session-activity.ts";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";

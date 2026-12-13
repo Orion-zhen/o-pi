@@ -1,20 +1,20 @@
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { MessagePayloads } from "../../../src/harness/runtime/presentation/projection/payloads.ts";
+import { AttachmentStore } from "../../../src/transcript/attachment-store.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
 import type { Page } from "@playwright/test";
 import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
-import type { ClientQuery } from "../../../src/harness/runtime/presentation/protocol/queries.ts";
-import type { SessionSnapshot } from "../../../src/harness/runtime/presentation/protocol/state.ts";
-import type { HistoryEntry } from "../../../src/harness/runtime/presentation/messages/types.ts";
+import type { ClientQuery } from "../../../src/protocol/queries.ts";
+import type { SessionSnapshot } from "../../../src/protocol/session-snapshot.ts";
+import type { HistoryEntry } from "../../../src/protocol/messages.ts";
 import { GuiChannel } from "../../../src/gui/host/channel.ts";
-import { readGuiDefaults } from "../../../src/harness/runtime/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../src/host/config/preferences.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { sessionSnapshot } from "../../helpers/snapshot-fixture.ts";
 
 export function liveSnapshot(): SessionSnapshot {
 	const entries: HistoryEntry[] = [];
-	const payloads = new MessagePayloads();
+	const payloads = new AttachmentStore();
 	const append = (message: AgentMessage) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [payloads.message(message)], label: undefined });
 	append({ role: "user", content: "检查项目并持续报告进度", timestamp: 1 });

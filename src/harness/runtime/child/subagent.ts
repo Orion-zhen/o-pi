@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { CODEX_SPEED_ENTRY, supportsCodexSpeed } from "../../models/codex-speed/state.ts";
 import { prepareRemoteSessionDir } from "../../workspace/remote/session-state/directory.ts";
 import { openWorkspaceSession } from "../open-session.ts";
-import { connectWorkspace } from "../workspace-bindings/location.ts";
+import { connectWorkspace } from "../workspace-bindings/connect.ts";
 import { SessionManager } from "../../session/history/manager.ts";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import type { RemoteWorkspace } from "../../workspace/remote/workspace.ts";
@@ -20,7 +20,7 @@ async function runTask(task: ChildTask, approve: ParentApproval | undefined, rem
 	// 远端身份由宿主工作区目录确定，子任务记录始终另存于父工作区的 subagent-runs。
 	const manager = SessionManager.open(task.sessionFile, remote ? cwd : undefined, cwd);
 	const runtime = await openWorkspaceSession(manager, {
-		remote, signal, trust: new Map(task.trusted === undefined ? [] : [[cwd, task.trusted]]), selectTrust: ui.select,
+		remote, signal, trust: new Map(task.trusted === undefined ? [] : [[cwd, task.trusted]]),
 		event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
 		mcp: { changed() {}, openConfig() {}, openUrl() {} },
 		host: { kind: "subagent", ui, parentApproval: approve, tools: task.tools, selection: task,

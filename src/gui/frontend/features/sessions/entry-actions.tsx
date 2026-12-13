@@ -2,7 +2,7 @@ import { useContext, useState, type ReactNode } from "react";
 import { ArrowRight, Check, GitBranch, ListCollapse, Tag, X } from "lucide-react";
 import { Check as CheckIcon, Copy } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import type { HistoryEntry } from "../../../../harness/runtime/presentation/messages/types.ts";
+import type { HistoryEntry } from "../../../../protocol/messages.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { NotificationErrorContext } from "@/ui/notifications.tsx";
@@ -13,7 +13,7 @@ import { Checkbox } from "@/ui/checkbox.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import { Input, Textarea } from "@/ui/input.tsx";
 import { useClipboard } from "@/ui/use-clipboard.ts";
-import { messageText, type EntryMessage } from "../../../../harness/runtime/presentation/tree.ts";
+import { messageText, type EntryMessage } from "../../../../transcript/session-tree.ts";
 import "./entry-actions.css";
 
 function BranchSummary({ entryId, send }: { entryId: string; send: Send }) {

@@ -1,5 +1,5 @@
 import { workspaceRegistrar } from "../../src/harness/tools/register.ts";
-import type { RepairObservation } from "../../src/harness/tools/repair/types.ts";
+import type { RepairObservation } from "../../src/harness/observability/telemetry/types.ts";
 
 export interface CapturedResult {
 	content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;

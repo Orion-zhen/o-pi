@@ -32,7 +32,7 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 			assistantTurns: messages.filter(m => m.role === "assistant").length,
 		},
 		...usage,
-		warming: { mode: session.settingsManager.getCacheWarmingMode(), ...session.cacheWarmingStatus },
+		warming: { mode: session.settingsManager.session.global.cache_warming, ...session.cacheWarmingStatus },
 		context: await buildContextBreakdown({
 			usage: contextWindow > 0 ? contextUsage(projection, contextWindow) : undefined,
 			systemPrompt, activeTools, allTools, model, messages: projection.messages,

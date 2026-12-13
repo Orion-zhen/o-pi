@@ -1,10 +1,10 @@
 import { memo, useMemo, type ComponentProps } from "react";
 import { BookOpen } from "lucide-react";
-import { hasEntryActions, messageText, sessionTree, type EntryMessage, type SessionTreeNode } from "../../../../harness/runtime/presentation/tree.ts";
+import { hasEntryActions, messageText, sessionTree, type EntryMessage, type SessionTreeNode } from "../../../../transcript/session-tree.ts";
 import { EntryActions } from "./entry-actions.tsx";
-import type { HistoryEntry } from "../../../../harness/runtime/presentation/messages/types.ts";
-import { clean } from "@/ui/content/format.ts";
-import { skillLoaders } from "../../../../harness/runtime/presentation/messages/skill-facts.ts";
+import type { HistoryEntry } from "../../../../protocol/messages.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
+import { skillLoaders } from "../../../../transcript/skill-message.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
 import "./session-tree.css";
@@ -65,7 +65,7 @@ const entryTitles: Record<EntryMessage["role"], string> = {
 
 function MessagePreview({ message }: { message: EntryMessage }) {
 	const content = messageText(message, "preview");
-	const text = clean(content || (message.role === "assistant" ? message.errorMessage ?? "" : ""))
+	const text = stripAnsi(content || (message.role === "assistant" ? message.errorMessage ?? "" : ""))
 		.replace(/\s+/g, " ").trim();
 	const preview = text.length > 160 ? `${text.slice(0, 160)}…` : text;
 	return <p className="tree-message-preview">{preview || "无消息正文"}</p>;

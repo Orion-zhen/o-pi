@@ -1,6 +1,6 @@
 import type { UtilityProcess } from "electron";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
-import type { FileResource } from "../../harness/runtime/host/workspace/file-resource.ts";
+import type { FileResource } from "../../host/workspace/file-resource.ts";
 import type { BackendCall, BackendCommand, BackendControl, BackendMessage, BackendRequest } from "./contract.ts";
 
 export class BackendClient {

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
 import { configAt } from "../../../../harness/workspace/config/values.ts";
-import { parseModuleObject } from "../../../../harness/runtime/presentation/config/module-jsonc.ts";
-import type { ModelInfo, SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
-import type { Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
-import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
+import { parseModuleObject } from "../../../../client/config/module-jsonc.ts";
+import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { Query } from "../../../../protocol/queries.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
 import type { Send } from "@/connection/connection.ts";
 import { Feedback } from "@/ui/feedback.tsx";
 import { ConfigRow } from "@/features/modules/field-control.tsx";

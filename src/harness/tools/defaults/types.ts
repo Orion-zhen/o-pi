@@ -1,5 +1,12 @@
 import type { ToolInfo } from "../discovery/directory.ts";
 
+export interface ToolPreferences {
+	default_tools: string[];
+	shell: { windows: "powershell" | "bash"; other: "bash" };
+	extensions: string[];
+	codemode: { inline_budget: number; max_workers: number; max_output_tokens: number };
+}
+
 export type ToolSelectionItem = Pick<ToolInfo, "name" | "description" | "exposure"> & (
 	| { available: true; enabled: boolean }
 	| { available: false; enabled: false }

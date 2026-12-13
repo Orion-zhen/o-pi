@@ -1,8 +1,8 @@
 import type { DesktopBridge } from "../../shared/protocol/desktop.ts";
-import type { GlobalAction, ClientAction, ClientActionResult, WorkspaceAction } from "../../../harness/runtime/presentation/protocol/actions.ts";
+import type { GlobalAction, ClientAction, ClientActionResult, WorkspaceAction } from "../../../protocol/actions.ts";
 import type { GuiConnection, GuiControl } from "../../shared/protocol/connection.ts";
-import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
-import type { ClientQuery, ClientQueryResults } from "../../../harness/runtime/presentation/protocol/queries.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
+import type { ClientQuery, ClientQueryResults } from "../../../protocol/queries.ts";
 import { GuiReceiver, WEB_SERVER_RESTARTED, type GuiDelivery, type GuiFrame } from "../../shared/protocol/sync.ts";
 import { diagnosticContext } from "@/diagnostics/diagnostics.ts";
 import { notificationDestination, NOTIFICATION_PERMISSION_CHANGED } from "./notifications.ts";

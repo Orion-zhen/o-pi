@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { FeedbackTone } from "../../../harness/runtime/presentation/protocol/events.ts";
+import type { FeedbackTone } from "../../../protocol/events.ts";
 import { AnimatePresence, useIsPresent } from "motion/react";
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide";
 import { MorphIcon } from "morphicons/react";

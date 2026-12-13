@@ -1,7 +1,7 @@
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
 import type { PreparedPrompt, SystemPromptOptions as PromptOptions } from "./options.ts";
-import { discoverAgents } from "../../tools/subagent/profiles/discovery.ts";
+import { discoverAgents } from "../resources/agents.ts";
 import type { ProjectSkillIndex } from "../skills/types.ts";
 import { collectModelInvocableSkillIndex } from "../skills/loader.ts";
 import { formatInstruction } from "./project-context.ts";

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import type { ClientAction } from "../../../../../src/harness/runtime/presentation/protocol/actions.ts";
+import type { ClientAction } from "../../../../../src/protocol/actions.ts";
 import { usageReport } from "../../../../helpers/report-fixtures.ts";
 import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";

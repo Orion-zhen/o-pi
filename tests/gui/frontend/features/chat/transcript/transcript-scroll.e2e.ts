@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import type { HistoryEntry, ChatMessage } from "../../../../../../src/harness/runtime/presentation/messages/types.ts";
+import type { HistoryEntry, ChatMessage } from "../../../../../../src/protocol/messages.ts";
 import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
 import { assistant } from "../../../../../helpers/transcript-fixtures.ts";

@@ -7,7 +7,7 @@ import { Fade } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
-import type { SessionTab } from "../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionTab } from "../../../protocol/panels.ts";
 import type { SidebarView } from "./use-gui.ts";
 import type { usePanels } from "./use-panels.ts";
 import type { SessionView } from "@/features/sessions/session-state.ts";

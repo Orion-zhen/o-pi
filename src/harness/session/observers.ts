@@ -4,6 +4,7 @@ import type { SessionStartEvent } from "./events.ts";
 import { DiscordPresenceService } from "../integrations/discord-presence/service.ts";
 import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../integrations/discord-presence/session.ts";
 import { openPet } from "../integrations/o-pet/session.ts";
+import { userPromptPaths } from "../context/templates/discovery.ts";
 import { pruneCommand } from "../context/prune/command.ts";
 import { speedCommand } from "../models/codex-speed/command.ts";
 import { usageCommand } from "../models/usage/command.ts";
@@ -60,8 +61,11 @@ export class SessionBindings {
 			catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
 		}
 		s.restoreThinking();
-		const resources = await this.config.discoverResources();
-		const warnings = s.settingsManager.notices.resources ? resources : [];
+		const { resources, settingsManager } = s;
+		for (const path of userPromptPaths()) resources.extend("prompts", path, "user");
+		if (settingsManager.isProjectTrusted()) await workspace.discoverProjectResources(s.cwd, resources);
+		const warnings = settingsManager.notices.resources
+			? [...resources.diagnostics.map(item => `${item.path}: ${item.message}`), ...resources.conflictWarnings()] : [];
 		if (host.kind === "interactive") host.resourceWarnings(warnings);
 		else for (const warning of warnings) this.notify(warning, "warning");
 		try { await s.title?.start(); } catch (error) { this.notify(`Auto-title: ${error}`, "warning"); }

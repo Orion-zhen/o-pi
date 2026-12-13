@@ -41,7 +41,7 @@ it("会话恢复保留思考等级，用户切换模型时才应用定义及覆�
 	try {
 		expect(runtime.session.thinkingLevel).toBe("off");
 		for (const [id, expected] of [["other", "high"], ["m", "minimal"], ["initial", "off"]] as const) {
-			const model = runtime.services.modelRuntime.getModel("gateway", id);
+			const model = runtime.session.modelRuntime.getModel("gateway", id);
 			if (!model) throw new Error("model missing");
 			await runtime.session.setModel(model);
 			expect(runtime.session.thinkingLevel).toBe(expected);

@@ -8,7 +8,7 @@ import { ReferenceFileButton } from "./reference-file-button.tsx";
 import { startupRow, useStartupLists, type StartupLists } from "@/ui/motion/startup-entrance.tsx";
 import { FileIcon } from "@/ui/file-icon.tsx";
 import { gitStatusLabels, indexWorkspaceGit } from "./git.ts";
-import { type WorkspaceGit } from "../../../../harness/runtime/presentation/workspace.ts";
+import { type WorkspaceGit } from "../../../../protocol/workspace.ts";
 import type { WorkbenchView } from "./use-workbench.ts";
 import { workspaceTreeRows } from "./workspace-tree-rows.ts";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";

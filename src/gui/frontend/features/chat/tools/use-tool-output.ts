@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from "react";
-import type { ClientQueryResults } from "../../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { ClientQueryResults } from "../../../../../protocol/queries.ts";
 import { ContentVisible } from "@/ui/collapsible.tsx";
-import { payloadKey } from "../../../../../harness/runtime/presentation/messages/output.ts";
+import { payloadKey } from "../../../../../transcript/output-reference.ts";
 import { usePayloadQuery } from "@/connection/query-context.ts";
 
 export function useToolOutput<P>(id: string | undefined, preview: P) {

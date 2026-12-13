@@ -1,8 +1,10 @@
 import { sliceByColumn, truncateToWidth, visibleWidth, type SelectItem } from "@earendil-works/pi-tui";
-import { searchSessions, sessionList } from "../../harness/runtime/presentation/session-list.ts";
-import { compileSearch } from "../../harness/runtime/presentation/search-matcher.ts";
-import type { SessionActivity, SessionInfo } from "../../harness/runtime/presentation/protocol/state.ts";
-import type { SearchExcerpt, SessionSearchHit } from "../../harness/runtime/presentation/session-search.ts";
+import { sessionList } from "../../client/session-list.ts";
+import { searchSessions } from "../../client/session-search.ts";
+import { compileSearchTerms } from "../../client/match-search-terms.ts";
+import type { SessionActivity } from "../../protocol/session-snapshot.ts";
+import type { SessionInfo } from "../../harness/session/history/types.ts";
+import type { SearchExcerpt, SessionSearchHit } from "../../protocol/session-search.ts";
 import { bold, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 
@@ -53,7 +55,7 @@ export class SessionList {
 		const { history, activity, ui } = this;
 		const { accent, good, muted, warning } = ui.theme;
 		const items = sessionList(history, activity, ui.sessionId);
-		const matchTitle = query ? compileSearch(query) : undefined;
+		const matchTitle = query ? compileSearchTerms(query) : undefined;
 		const titles: PanelRow[] = [], messages: PanelRow[] = [];
 		// 未打开搜索框时显示新建入口，搜索框为空时仅显示已有会话。
 		if (query === undefined) titles.push({ value: "new", label: accent("+") + " 新建会话", run: () => ui.navigate({ action: "new" }) });

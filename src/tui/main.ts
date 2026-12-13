@@ -23,7 +23,7 @@ async function main() {
 	if (agentDir === "") command.error("配置目录不能为空。");
 	await initializeApplication(agentDir);
 	const [{ AppHost }, { ProcessTerminal }, { Workbench }] = await Promise.all([
-		import("../harness/runtime/host/host.ts"), import("@earendil-works/pi-tui"), import("./workbench/workbench.ts"),
+		import("../host/app-host.ts"), import("@earendil-works/pi-tui"), import("./workbench/workbench.ts"),
 	]);
 	const host = new AppHost();
 	const { promise, resolve: quit } = Promise.withResolvers<void>();

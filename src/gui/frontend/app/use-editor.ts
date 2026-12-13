@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { SessionViews, SessionViewState } from "@/features/sessions/session-views.ts";
-import { fileReference } from "../../../harness/runtime/presentation/file-reference.ts";
+import { fileReference } from "../../../client/file-reference.ts";
 
 export function useEditor(view: SessionViewState | undefined, views: SessionViews, reportError: (error: unknown) => void) {
 	const input = useRef<HTMLTextAreaElement>(null);

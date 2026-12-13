@@ -1,5 +1,5 @@
-import type { ClientAction } from "../../../../../src/harness/runtime/presentation/protocol/actions.ts";
-import type { ClientQuery } from "../../../../../src/harness/runtime/presentation/protocol/queries.ts";
+import type { ClientAction } from "../../../../../src/protocol/actions.ts";
+import type { ClientQuery } from "../../../../../src/protocol/queries.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 

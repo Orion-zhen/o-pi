@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import type { Send } from "@/connection/connection.ts";
-import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
-import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import { NotificationErrorContext } from "@/ui/notifications.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { SessionNameInput } from "./session-name-input.tsx";

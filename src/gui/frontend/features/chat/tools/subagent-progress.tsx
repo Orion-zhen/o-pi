@@ -5,9 +5,9 @@ import { AnimatePresence } from "motion/react";
 import { Crossfade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { reveal } from "@/ui/motion/transitions.ts";
 import { ActivityIcon, toolStates } from "./tool-display.tsx";
-import type { SubagentDetails } from "../../../../../harness/runtime/presentation/messages/tool-details.ts";
-import { clean } from "@/ui/content/format.ts";
-import type { ToolState } from "../../../../../harness/runtime/presentation/messages/types.ts";
+import type { SubagentDetails } from "../../../../../protocol/tool-details.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
+import type { ToolState } from "../../../../../protocol/messages.ts";
 
 export const OpenSubagent = createContext<((runId: string, agent: string, trigger: HTMLButtonElement) => void) | null>(null);
 
@@ -22,7 +22,7 @@ type Draft = { args: unknown; state: ToolState };
 
 function draftCard({ args, state }: Draft): Omit<SubagentDetails, "status"> & { status: ToolState } {
 	const input = isRecord(args) ? args : {};
-	const name = typeof input.profile === "string" ? clean(input.profile) : "";
+	const name = typeof input.profile === "string" ? stripAnsi(input.profile) : "";
 	return { agent: name || "子代理", task: typeof input.task === "string" ? input.task : "", status: state, warnings: [] };
 }
 
@@ -31,7 +31,7 @@ export function SubagentProgress(props: { details: SubagentDetails } | Draft) {
 	const id = useId();
 	const details = "details" in props ? props.details : draftCard(props);
 	const { task, status } = details;
-	const agent = clean(details.agent);
+	const agent = stripAnsi(details.agent);
 	const label = status === "pending" ? "排队中" : status === "preparing" ? "准备中" : toolStates[status];
 	const runId = details.runId;
 	const onClick = runId && open ? (e: MouseEvent<HTMLButtonElement>) => open(runId, agent, e.currentTarget) : undefined;
@@ -42,10 +42,10 @@ export function SubagentProgress(props: { details: SubagentDetails } | Draft) {
 			<SubagentModel id={`${id}-model`} model={details.model} thinkingLevel={details.thinkingLevel} /></span>
 			<span id={`${id}-state`} className="subagent-task-state"><ActivityIcon state={status} /><Crossfade value={status}>{label}</Crossfade></span>
 			<AnimatePresence initial={false}>{onClick && <InlineFade className="subagent-nav"><ChevronRight aria-hidden="true" /></InlineFade>}</AnimatePresence></span>
-		<span id={id} className="subagent-task-description">{clean(task)}</span>
+		<span id={id} className="subagent-task-description">{stripAnsi(task)}</span>
 		<AnimatePresence initial={false}>
-			{details.output && <InlineFade key="output" {...reveal} className="subagent-line"><span className="subagent-current">{clean(details.output)}</span></InlineFade>}
-			{details.error && <InlineFade key="error" {...reveal} className="subagent-line" role="alert"><span className="subagent-error">{clean(details.error)}</span></InlineFade>}
+			{details.output && <InlineFade key="output" {...reveal} className="subagent-line"><span className="subagent-current">{stripAnsi(details.output)}</span></InlineFade>}
+			{details.error && <InlineFade key="error" {...reveal} className="subagent-line" role="alert"><span className="subagent-error">{stripAnsi(details.error)}</span></InlineFade>}
 		</AnimatePresence>
-	</button><AnimatePresence initial={false}>{details.warnings.map(warning => <Reveal key={warning}><p className="subagent-warning">{clean(warning)}</p></Reveal>)}</AnimatePresence></div>;
+	</button><AnimatePresence initial={false}>{details.warnings.map(warning => <Reveal key={warning}><p className="subagent-warning">{stripAnsi(warning)}</p></Reveal>)}</AnimatePresence></div>;
 }

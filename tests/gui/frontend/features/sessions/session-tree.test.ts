@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createTestSession } from "../../../../helpers/session-manager.ts";
 import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/history/types.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/context/skills/types.ts";
-import { MessagePayloads } from "../../../../../src/harness/runtime/presentation/projection/payloads.ts";
-import { SessionHistory } from "../../../../../src/harness/runtime/presentation/projection/history.ts";
+import { AttachmentStore } from "../../../../../src/transcript/attachment-store.ts";
+import { TranscriptHistory } from "../../../../../src/transcript/history.ts";
 import { assistant } from "../../../../helpers/transcript-fixtures.ts";
 import { SessionTree } from "../../../../../src/gui/frontend/features/sessions/session-tree.tsx";
 import { renderWithTooltip } from "../../../helpers/render.ts";
@@ -20,7 +20,7 @@ const skill: CustomMessageEntry<SkillLoadDetails> = {
 function render(entry: SessionEntry) {
 	const manager = createTestSession();
 	manager.copyEntries(manager.getHeader(), [entry]);
-	const history = new SessionHistory(new MessagePayloads()).project(manager);
+	const history = new TranscriptHistory(new AttachmentStore()).project(manager);
 	return renderWithTooltip(createElement(SessionTree, {
 		entries: history.entries, leafId: entry.id, send: async () => {}, locate() {},
 	}));
@@ -36,7 +36,7 @@ it("多层分叉按会话顺序展示，各分支消息都有定位入口", () =
 	ask("检查测试");
 	manager.branch(root);
 	manager.appendMessage(assistant([{ type: "text", text: "第二版分析" }], "stop"));
-	const { entries } = new SessionHistory(new MessagePayloads()).project(manager);
+	const { entries } = new TranscriptHistory(new AttachmentStore()).project(manager);
 	const document = renderWithTooltip(createElement(SessionTree, { entries, leafId: manager.getLeafId(), send: async () => {}, locate() {} }));
 	expect([...document.querySelectorAll('button[aria-label^="定位消息"]')].map((button) => button.textContent))
 		.toEqual(["分析项目", "第一版分析", "检查依赖", "检查测试", "第二版分析"]);

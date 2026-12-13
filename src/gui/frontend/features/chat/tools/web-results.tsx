@@ -1,24 +1,24 @@
 import { isRecord } from "../../../../../harness/platform/record.ts";
 import { ExternalLink as LinkIcon, Globe } from "lucide-react";
-import type { WebFetchView, WebSearchView } from "../../../../../harness/runtime/presentation/messages/tool-details.ts";
+import type { WebFetchView, WebSearchView } from "../../../../../protocol/tool-details.ts";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { Content } from "../messages/content.tsx";
 import { ExternalLink } from "@/ui/content/external-link.tsx";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
-import { clean } from "@/ui/content/format.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
 
 function WebCard({ url, title, snippet, rank, provider }: { url: string; title?: string; snippet?: string; rank?: number; provider?: string }) {
 	const domain = URL.canParse(url) ? new URL(url).hostname : "";
 	return <article className="web-card">
 		<ExternalLink href={url} className="web-card-link">
-			<span className="web-card-source"><Globe aria-hidden="true" />{domain || clean(url)}
+			<span className="web-card-source"><Globe aria-hidden="true" />{domain || stripAnsi(url)}
 				{provider !== undefined && <span className="web-card-provider">{provider}</span>}
 				{rank !== undefined && <span className="web-card-rank">{rank}</span>}<LinkIcon aria-hidden="true" />
 			</span>
-			<span className="web-card-title">{clean(title || url)}</span>
+			<span className="web-card-title">{stripAnsi(title || url)}</span>
 		</ExternalLink>
-		{snippet && <p className="web-card-snippet">{clean(snippet)}</p>}
+		{snippet && <p className="web-card-snippet">{stripAnsi(snippet)}</p>}
 	</article>;
 }
 
@@ -40,7 +40,7 @@ export function WebFetchResult({ details, content }: { details: WebFetchView; co
 		{details.completeness === "partial" && <p className="web-partial">仅取得部分静态内容，动态或嵌入内容可能未包含。</p>}
 		{details.preview && <Disclosure className="web-preview" summary={range.kind === "find" ? "匹配片段预览" : "页面预览"}>
 			{details.format === "markdown" ? <div className="message web-preview-content"><MarkdownText text={details.preview} /></div>
-				: <CodeBlock label="网页预览" text={clean(details.preview)} language={details.format === "source" || details.format === "xml" ? "markup" : details.format} />}
+				: <CodeBlock label="网页预览" text={stripAnsi(details.preview)} language={details.format === "source" || details.format === "xml" ? "markup" : details.format} />}
 			<p className="tool-note">短预览，完整返回内容见原始数据。</p>
 		</Disclosure>}
 		{images.length > 0 && <Content value={images} />}

@@ -1,7 +1,8 @@
 import { ArrowUpRight, CodeXml, FolderSearch, Terminal } from "lucide-react";
 import { motion } from "motion/react";
 import { welcomeStarterTransition } from "./welcome-timing.ts";
-import type { ClientPanel, SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientPanel } from "../../../../protocol/panels.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { useEditor } from "../use-editor.ts";
 import { Button } from "@/ui/button.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";

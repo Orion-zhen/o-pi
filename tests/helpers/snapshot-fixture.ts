@@ -1,4 +1,4 @@
-import type { ModelInfo, SessionSnapshot } from "../../src/harness/runtime/presentation/protocol/state.ts";
+import type { ModelInfo, SessionSnapshot } from "../../src/protocol/session-snapshot.ts";
 
 export function modelFixture(overrides: Partial<ModelInfo> = {}): ModelInfo {
 	return {
@@ -13,7 +13,7 @@ export function sessionSnapshot(): SessionSnapshot {
 		cwd: "/fixture", homeDirectory: "/home/test", leafId: null, sessionId: "fixture", name: "测试会话", titleGeneration: null,
 		remoteDisconnected: false, canSubmit: true, canChangeSession: true, running: false,
 		liveTools: [], streaming: false, retrying: false, compacting: false,
-		contextEntryIds: [], history: [], entries: [], streamingMessage: null,
+		contextEntryIds: [], inputHistory: [], entries: [], streamingMessage: null,
 		model: null, codexSpeed: null, models: [], scopedModels: [], modelScopeChanged: false, modelServicesRevision: 0,
 		defaultModel: { provider: null, id: null, thinking: "medium" },
 		thinking: "off", context: null,

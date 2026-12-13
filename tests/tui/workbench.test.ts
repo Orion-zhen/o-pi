@@ -208,7 +208,7 @@ it("模型选择保留范围筛选，按服务区分同名模型，只有显式�
 	await shown("另一模型");
 	terminal.input("\r");
 	await shown("second/test:medium");
-	const defaults = () => host.initial?.execution?.runtime.services.settingsManager.model.global;
+	const defaults = () => host.initial?.interactive?.runtime.session.settingsManager.model.global;
 	expect(defaults()?.default_provider).toBe("tui-fixture");
 	terminal.input("\x0c");
 	await shown("选择模型");
@@ -238,7 +238,7 @@ it("管理常用模型时可连续勾选、排序和保存，选用与循环切�
 	await shown("→ ✓ alpha");
 	await click("○ beta");
 	await shown("→ ✓ beta");
-	const defaults = () => host.initial?.execution?.runtime.services.settingsManager.model.global;
+	const defaults = () => host.initial?.interactive?.runtime.session.settingsManager.model.global;
 	expect(defaults()?.enabled_models).toEqual([]);
 	terminal.input("\x1b[1;3A");
 	await expect.poll(() => screen().join("\n")).toMatch(/→ ✓ beta[\s\S]*✓ alpha/);

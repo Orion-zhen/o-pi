@@ -1,4 +1,4 @@
-import { readGuiDefaults } from "../../../../../src/harness/runtime/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../../src/host/config/preferences.ts";
 import { moduleField } from "../../../helpers/module-settings.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";

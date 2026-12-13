@@ -1,10 +1,10 @@
-import { compile, nul, union, unknown } from "@earendil-works/pi-schema";
-import { object, short } from "../../harness/runtime/presentation/protocol/schema.ts";
-import { actionSchema } from "../../harness/runtime/presentation/protocol/actions.ts";
-import { querySchema } from "../../harness/runtime/presentation/protocol/queries.ts";
-import type { AppClient } from "../../harness/runtime/host/client.ts";
+import { compile, nul, obj, union, unknown } from "@earendil-works/pi-schema";
+import { short } from "../../protocol/schema.ts";
+import { actionSchema } from "../../protocol/actions.ts";
+import { querySchema } from "../../protocol/queries.ts";
+import type { AppClient } from "../../host/client.ts";
 
-const isRequest = compile(object({ sessionId: union([short, nul()]), value: unknown() })).check;
+const isRequest = compile(obj({ sessionId: union([short, nul()]), value: unknown() })).check;
 const isAction = compile(actionSchema).check;
 const isQuery = compile(querySchema).check;
 

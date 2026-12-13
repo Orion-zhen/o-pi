@@ -1,5 +1,5 @@
 import { fileGitState, type WorkspaceGitIndex } from "./git.ts";
-import { type WorkspaceEntry } from "../../../../harness/runtime/presentation/workspace.ts";
+import { type WorkspaceEntry } from "../../../../protocol/workspace.ts";
 import type { WorkbenchView } from "./use-workbench.ts";
 
 export interface TreeEntry extends WorkspaceEntry { virtual?: boolean }

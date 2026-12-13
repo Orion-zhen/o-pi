@@ -3,9 +3,9 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { fileGitState, indexWorkspaceGit } from "../../../../../src/gui/frontend/features/workspace/git.ts";
 import { workspaceTreeRows } from "../../../../../src/gui/frontend/features/workspace/workspace-tree-rows.ts";
-import { listWorkspaceFiles } from "../../../../../src/harness/runtime/host/workspace/workspace-files.ts";
-import { readWorkspaceGit } from "../../../../../src/harness/runtime/host/workspace/workspace-git.ts";
-import { localWorktree } from "../../../../../src/harness/runtime/host/workspace/worktree.ts";
+import { listWorkspaceFiles } from "../../../../../src/host/workspace/workspace-files.ts";
+import { readWorkspaceGit } from "../../../../../src/host/workspace/workspace-git.ts";
+import { localWorktree } from "../../../../../src/harness/workspace/worktree.ts";
 import { createWorkspaceRepository } from "../../../../helpers/git.ts";
 import { useTempDir } from "../../../../helpers/lifecycle.ts";
 

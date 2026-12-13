@@ -1,6 +1,6 @@
 import { useContext, useRef, useState } from "react";
 import { AppWindow, BookOpen, Braces, BrainCog, Ellipsis, FolderInput, Import } from "lucide-react";
-import type { ClientPanel } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientPanel } from "../../../../protocol/panels.ts";
 import type { Send } from "@/connection/connection.ts";
 import { NotificationErrorContext, type useNotifications } from "@/ui/notifications.tsx";
 import { PopoverAnchor } from "@/ui/popover.tsx";

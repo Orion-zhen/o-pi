@@ -47,11 +47,9 @@ export interface SessionConfig {
 	workspace: HarnessWorkspace;
 	telemetry: TelemetryService;
 	mcp: import("./tools/mcp.ts").McpPresentation;
-	discoverResources(): Promise<string[]>;
 	resources: WorkspaceResources;
-	reloadResources(): Promise<void>;
+	loadResources(): void;
 	agent: Agent;
-	cwd: string;
 	settingsManager: WorkspaceSettings;
 	modelRuntime: WorkspaceModels;
 	modelConfig: SessionModelConfig;

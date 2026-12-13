@@ -1,10 +1,11 @@
-import { readPreferenceSource } from "../../../../src/harness/runtime/presentation/config/gui-validation.ts";
+import { readPreferenceSource } from "../../../../src/client/config/gui-preferences.ts";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
 import type { AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
-import type { ModelPreferences, Notices } from "../../../../src/harness/session/settings/types.ts";
+import type { ModelPreferences } from "../../../../src/harness/models/config/preferences.ts";
+import type { Notices } from "../../../../src/harness/session/settings/types.ts";
 import type { ApprovalGateConfig } from "../../../../src/harness/tools/approval/types.ts";
 import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
-import type { ModelInfo } from "../../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { ModelInfo } from "../../../../src/protocol/session-snapshot.ts";
 import guiSchema from "../../../../agent/schemas/gui.schema.json" with { type: "json" };
 import modelSchema from "../../../../agent/schemas/model.schema.json" with { type: "json" };
 import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
@@ -22,10 +23,10 @@ import { McpSettings } from "../../../../src/gui/frontend/features/mcp/mcp-setti
 import { ModuleSettings } from "../../../../src/gui/frontend/features/modules/module-settings.tsx";
 import type { GuiSettings } from "../../../../src/gui/frontend/features/preferences/gui-settings.tsx";
 import { GuiSettingsProvider } from "../../../../src/gui/frontend/features/preferences/gui-settings-state.tsx";
-import { readGuiDefaults } from "../../../../src/harness/runtime/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../src/host/config/preferences.ts";
 import { editPreference, type ReadyGuiConfig } from "../../../../src/gui/frontend/features/preferences/gui-settings-draft.ts";
-import type { GuiConfigDocument } from "../../../../src/harness/runtime/presentation/config/preferences.ts";
-import type { GlobalQuery, Query } from "../../../../src/harness/runtime/presentation/protocol/queries.ts";
+import type { GuiConfigDocument } from "../../../../src/protocol/config/preferences.ts";
+import type { GlobalQuery, Query } from "../../../../src/protocol/queries.ts";
 import type { ConfigCommand } from "../../../../src/gui/frontend/connection/connection.ts";
 import { useReactFixture } from "../../helpers/react-fixture.ts";
 

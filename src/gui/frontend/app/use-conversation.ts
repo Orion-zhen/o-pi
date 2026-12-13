@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import type { SessionSnapshot } from "../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionSnapshot } from "../../../protocol/session-snapshot.ts";
 import { connectionLabels } from "@/connection/connection.ts";
-import { locateTranscript } from "../../../harness/runtime/presentation/transcript/transcript-location.ts";
+import { locateTranscript } from "../../../transcript/locate.ts";
 import type { useGui } from "./use-gui.ts";
 
 type Gui = ReturnType<typeof useGui>;

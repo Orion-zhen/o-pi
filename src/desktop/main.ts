@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, protocol, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
-import type { ClientEvent } from "../harness/runtime/presentation/protocol/events.ts";
+import type { ClientEvent } from "../protocol/events.ts";
 import { desktopScheme, installDesktopLaunch, parseLaunchUrl } from "./app/launch.ts";
 import { installDesktopPower } from "./app/power.ts";
 import { resolveShellEnvironment } from "./app/shell-environment.ts";

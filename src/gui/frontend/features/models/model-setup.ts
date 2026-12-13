@@ -1,4 +1,4 @@
-import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 
 export function modelSetup(snapshot: Pick<SessionSnapshot, "model" | "models">) {
 	if (snapshot.models.length === 0) return {

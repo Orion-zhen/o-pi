@@ -1,9 +1,9 @@
 import { createElement } from "react";
-import { projectToolOutput } from "../../../../../../src/harness/runtime/presentation/messages/tool-output.ts";
+import { projectToolOutput } from "../../../../../../src/transcript/tool-output.ts";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
-import type { ToolActivity } from "../../../../../../src/harness/runtime/presentation/transcript/activity.ts";
-import { transcriptReplies } from "../../../../../../src/harness/runtime/presentation/transcript/transcript-replies.ts";
+import type { ToolActivity } from "../../../../../../src/transcript/tool-activity.ts";
+import { transcriptReplies } from "../../../../../../src/transcript/replies.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { ToolActivity as ToolActivityView } from "../../../../../../src/gui/frontend/features/chat/tools/tool-activity.tsx";
 import { Message } from "../../../../../../src/gui/frontend/features/chat/messages/message.tsx";

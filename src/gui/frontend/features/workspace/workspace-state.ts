@@ -1,4 +1,4 @@
-import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "../../../../harness/runtime/presentation/workspace.ts";
+import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "../../../../protocol/workspace.ts";
 import type { Remote } from "@/connection/use-remote.ts";
 
 export type WorkspacePane = "sessions" | "files";

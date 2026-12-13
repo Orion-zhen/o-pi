@@ -386,7 +386,7 @@ export class SessionRecovery {
 				const result = await generateBranchSummary(entries, {
 					...this.summaryRequest(task, model, options.customInstructions),
 					...(options.replaceInstructions !== undefined && { replaceInstructions: options.replaceInstructions }),
-					reserveTokens: settingsManager.getBranchSummaryReserveTokens(),
+					reserveTokens: settingsManager.session.value.branch_summary.reserve_tokens,
 				});
 				task.controller.signal.throwIfAborted();
 				const entry = sessionManager.branchWithSummary(newLeafId, result);

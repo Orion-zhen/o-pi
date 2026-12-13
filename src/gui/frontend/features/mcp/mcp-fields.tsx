@@ -4,7 +4,7 @@ import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { MCP_EXPOSURES, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
-import { validMcpExposure, type McpIssue } from "../../../../harness/runtime/presentation/config/mcp-validation.ts";
+import { validMcpExposure, type McpIssue } from "../../../../harness/tools/mcp/editor.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";

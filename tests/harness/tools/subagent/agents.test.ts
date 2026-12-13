@@ -31,3 +31,17 @@ it("/agents 只列出用户预设、实际模型和可用工具，坏定义不�
 	expect(text).not.toContain("Project review");
 	expect(text).toContain(`${invalid}: tools is required.`);
 });
+
+it("/agents 按文件名保留首个同名预设，按预设名列出结果并提示重复文件", async () => {
+	const dir = path.join(getAgentDir(), "agents");
+	await mkdir(dir, { recursive: true });
+	const duplicate = path.join(dir, "03.md");
+	await writeFile(duplicate, preset("writer", "Ignored", "tools:"));
+	await writeFile(path.join(dir, "02.md"), preset("scout", "Inspect", "tools: read"));
+	await writeFile(path.join(dir, "01.md"), preset("writer", "Write", "tools:"));
+
+	const text = await queryAgentsSummary({ getAllTools: () => [{ name: "read" }] }, undefined);
+	expect(text).toMatch(/^scout - Inspect[\s\S]*\nwriter - Write/);
+	expect(text).not.toContain("writer - Ignored");
+	expect(text).toContain(`Duplicate agent ignored: writer (${duplicate})`);
+});

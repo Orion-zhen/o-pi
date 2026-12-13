@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { assert, expect, it, onTestFinished } from "vitest";
 import { editJsonc } from "../../src/gui/frontend/forms/config-text.ts";
-import { readModelServices, saveModelServices } from "../../src/harness/runtime/host/config/model-services.ts";
+import { readModelServices, saveModelServices } from "../../src/host/config/model-services.ts";
 import { parseModelsDocument } from "../../src/harness/models/config/document.ts";
 import { fixtureModels } from "../harness/models/fixtures.ts";
 import { preserveEnv } from "../helpers/lifecycle.ts";

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, X } from "lucide-react";
-import type { SessionNotice } from "../../../../../harness/runtime/presentation/protocol/state.ts";
-import { clean } from "@/ui/content/format.ts";
+import type { SessionNotice } from "../../../../../protocol/dialogs.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -44,7 +44,7 @@ export function NoticeGroupContent({ group, clear, open, onOpenChange }: {
 				<IconButton label="清除通知" onClick={() => clear(group.notices.map((notice) => notice.id))}><X /></IconButton>
 			</div>
 			<CollapsibleContent>
-				<AnimatePresence initial={false}>{group.notices.map((notice) => <motion.pre {...fade} className={notice.type} key={notice.id}>{clean(notice.text)}</motion.pre>)}</AnimatePresence>
+				<AnimatePresence initial={false}>{group.notices.map((notice) => <motion.pre {...fade} className={notice.type} key={notice.id}>{stripAnsi(notice.text)}</motion.pre>)}</AnimatePresence>
 			</CollapsibleContent>
 		</Collapsible>
 	</Reveal>;

@@ -1,0 +1,89 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { SessionInput } from "../harness/session/turn/input.ts";
+import type { SessionRecovery } from "../harness/session/recovery.ts";
+import type { SessionPreferences } from "../harness/session/settings/types.ts";
+import type { AutoTitleState } from "../harness/session/auto-title/session.ts";
+import type { CodexSpeed } from "../harness/models/codex-speed/types.ts";
+import type { HistoryEntry, ChatMessage, NestedCallsView, ToolOutputView } from "./messages.ts";
+import type { ToolSelectionItem } from "./config/mcp.ts";
+import type { ToolPreset } from "../harness/tools/defaults/types.ts";
+
+export type SessionTarget = { id: string } | { path: string };
+export interface ModelInfo {
+	provider: string;
+	id: string;
+	name: string;
+	label?: string;
+	rank?: number;
+	contextWindow: number;
+	thinking: {
+		levels: ModelThinkingLevel[];
+		resolved: Record<string, ModelThinkingLevel>;
+	};
+}
+export interface WorkspaceInfo {
+	path: string;
+	exists: boolean | null;
+	home?: { username: string; suffix: string };
+}
+export interface SessionActivity {
+	sessionId: string;
+	/** 未落盘时为 null。首次落盘后保留路径，以区分外部删除与未落盘。 */
+	path: string | null;
+	cwd: string;
+	/** 运行实例的显式名称。历史列表优先采用磁盘摘要。 */
+	title: string;
+	titleGeneration?: AutoTitleState;
+	state: "loading" | "running" | "waiting" | "idle";
+	completedAt: number;
+	modified: string;
+}
+export interface LiveTool {
+	toolCallId: string;
+	output: ToolOutputView | undefined;
+	nestedCalls?: NestedCallsView;
+	completion?: { isError: boolean; durationMs?: number };
+}
+
+export interface SessionSnapshot {
+	cwd: string;
+	homeDirectory: string;
+	leafId: string | null;
+	sessionId: string;
+	name: string;
+	titleGeneration: Exclude<AutoTitleState, undefined> | null;
+	remoteDisconnected: boolean;
+	canSubmit: boolean;
+	canChangeSession: boolean;
+	running: boolean;
+	liveTools: LiveTool[];
+	streaming: boolean;
+	retrying: boolean;
+	compacting: SessionRecovery["summaryStatus"];
+	contextEntryIds: string[];
+	inputHistory: string[];
+	streamingMessage: ChatMessage | null;
+	entries: HistoryEntry[];
+	model: ModelInfo | null;
+	codexSpeed: CodexSpeed | null;
+	models: ModelInfo[];
+	scopedModels: string[];
+	modelScopeChanged: boolean;
+	modelServicesRevision: number;
+	defaultModel: { provider: string | null; id: string | null; thinking: ModelThinkingLevel };
+	thinking: ThinkingLevel;
+	context: { tokens: number | null; contextWindow: number; percent: number | null } | null;
+	stats: { tokens: number; cost: number; costFromProvider: boolean };
+	queue: SessionInput["queue"];
+	settings: SessionPreferences;
+	commands: { name: string; description: string; origin?: string }[];
+	tools: (ToolSelectionItem & { callable: boolean })[];
+	modelTools: string[];
+	toolDefaultsChanged: boolean | null;
+	toolPreset: ToolPreset | null;
+	providers: { id: string; name: string; apiKey: boolean; oauth: boolean; authenticated: boolean }[];
+	bashCommand: string | null;
+	bashOutput: string;
+}
+export type OfflineHistory = Pick<SessionSnapshot, "sessionId" | "name" | "entries" | "contextEntryIds" | "leafId"> & { connectionError: string };

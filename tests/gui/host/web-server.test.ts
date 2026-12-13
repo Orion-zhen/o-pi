@@ -1,22 +1,22 @@
 import { fileResourceUrl } from "../../../src/gui/shared/file-resource.ts";
 import { writeConfigs } from "../../helpers/configs.ts";
-import { readDialogs, readSnapshot } from "../../harness/runtime/host/read-snapshot.ts";
+import { readDialogs, readSnapshot } from "../../host/read-snapshot.ts";
 import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
-import { AppHost } from "../../../src/harness/runtime/host/host.ts";
-import type { AppClient } from "../../../src/harness/runtime/host/client.ts";
+import { AppHost } from "../../../src/host/app-host.ts";
+import type { AppClient } from "../../../src/host/client.ts";
 import { startWebServer } from "../../../src/gui/host/web-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
-import type { ClientEvent } from "../../../src/harness/runtime/presentation/protocol/events.ts";
-import type { FilePreview } from "../../../src/harness/runtime/presentation/workspace.ts";
+import type { ClientEvent } from "../../../src/protocol/events.ts";
+import type { FilePreview } from "../../../src/protocol/workspace.ts";
 import { GuiReceiver, type GuiHandshake, type GuiDelivery } from "../../../src/gui/shared/protocol/sync.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
-import { dispatchCurrent } from "../../harness/runtime/host/current-session.ts";
+import { dispatchCurrent } from "../../host/current-session.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 
 const temp = useTempDir("opi-web-boundary-");

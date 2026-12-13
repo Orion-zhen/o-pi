@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createFileTools } from "../../../../src/harness/tools/files/register.ts";
 import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
 import { bindSubagent } from "../../../../src/harness/tools/subagent/register.ts";
-import type { RepairObservation } from "../../../../src/harness/tools/repair/types.ts";
+import type { RepairObservation } from "../../../../src/harness/observability/telemetry/types.ts";
 import { captureTools } from "../../../helpers/tools.ts";
 
 function setup() {

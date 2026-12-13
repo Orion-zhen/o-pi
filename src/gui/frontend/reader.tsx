@@ -2,14 +2,14 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Download, GitBranch, X } from "lucide-react";
 import type { SessionExport } from "../shared/session-export.ts";
-import type { ClientQueryResults } from "../../harness/runtime/presentation/protocol/queries.ts";
-import { SessionHistory } from "../../harness/runtime/presentation/projection/history.ts";
-import { MessagePayloads } from "../../harness/runtime/presentation/projection/payloads.ts";
+import type { ClientQueryResults } from "../../protocol/queries.ts";
+import { TranscriptHistory } from "../../transcript/history.ts";
+import { AttachmentStore } from "../../transcript/attachment-store.ts";
 import { PayloadQueryContext, type PayloadQuery } from "@/connection/query-context.ts";
-import { idleTranscript } from "../../harness/runtime/presentation/transcript/transcript-items.ts";
+import { idleTranscript } from "../../transcript/items.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import { TranscriptViewport } from "@/features/chat/transcript/transcript-viewport.tsx";
-import { locateBranch } from "../../harness/runtime/presentation/transcript/transcript-location.ts";
+import { locateBranch } from "../../transcript/locate.ts";
 import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { usePreferences } from "@/features/preferences/use-preferences.ts";
 import { SessionTree } from "@/features/sessions/session-tree.tsx";
@@ -28,14 +28,14 @@ import "@/features/sessions/sessions.css";
 
 declare const opiSession: SessionExport;
 const data = opiSession;
-const payloads = new MessagePayloads();
+const payloads = new AttachmentStore();
 const labels = new Map<string, string | undefined>();
 const latestChild = new Map<string, string>();
 for (const entry of data.entries) {
 	if (entry.type === "label") labels.set(entry.targetId, entry.label);
 	if (entry.parentId) latestChild.set(entry.parentId, entry.id);
 }
-const entries = new SessionHistory(payloads).projectEntries(data.entries, id => labels.get(id));
+const entries = new TranscriptHistory(payloads).projectEntries(data.entries, id => labels.get(id));
 const byId = new Map(entries.map(entry => [entry.id, entry]));
 const memory = new DisclosureMemory();
 

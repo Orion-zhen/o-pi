@@ -1,9 +1,9 @@
 import { BookOpen, ChevronRight } from "lucide-react";
 import { ActivityIcon } from "../tools/tool-display.tsx";
 import type { SkillLoadDetails } from "../../../../../harness/context/skills/types.ts";
-import { skillLoaders, skillMarkdown, skillScopes } from "../../../../../harness/runtime/presentation/messages/skill-facts.ts";
-import type { ToolDetails } from "../../../../../harness/runtime/presentation/messages/tool-details.ts";
-import type { ToolOutput, ToolState } from "../../../../../harness/runtime/presentation/messages/types.ts";
+import { skillLoaders, skillMarkdown, skillScopes } from "../../../../../transcript/skill-message.ts";
+import type { ToolDetails } from "../../../../../protocol/tool-details.ts";
+import type { ToolOutput, ToolState } from "../../../../../protocol/messages.ts";
 import { Content } from "./content.tsx";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
 import { pretty } from "@/ui/content/format.ts";

@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import type { CatalogQuery, Query } from "../../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { CatalogQuery, Query } from "../../../../../protocol/queries.ts";
 import { catalogConfig, connectionKey } from "../../../../../harness/models/discovery/service-connection.ts";
 import type { ConfigObject } from "../../../../../harness/models/config/document.ts";
 import type { DraftProvider } from "./model-settings.ts";
-import type { ModelServiceCatalog, ModelServiceConnection } from "../../../../../harness/runtime/presentation/config/model-services.ts";
+import type { ModelServiceCatalog, ModelServiceConnection } from "../../../../../protocol/config/model-services.ts";
 
 export interface CatalogSession {
 	snapshot: { sessionId: string; modelServicesRevision: number; canSubmit: boolean };

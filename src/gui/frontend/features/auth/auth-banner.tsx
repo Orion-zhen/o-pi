@@ -1,5 +1,5 @@
 import { ExternalLink, ShieldCheck } from "lucide-react";
-import type { ClientEvent } from "../../../../harness/runtime/presentation/protocol/events.ts";
+import type { ClientEvent } from "../../../../protocol/events.ts";
 import type { Send } from "@/connection/connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { safeLink } from "@/ui/content/format.ts";

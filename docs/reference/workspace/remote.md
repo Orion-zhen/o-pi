@@ -13,6 +13,8 @@ opi 在宿主运行会话，通过 SSH 主机或 WSL 发行版中的 `opi-remote
 
 共享客户端 `client/` 接管启动器提供的子进程。`openWorkerSession` 通过标准输入输出握手，校验远端平台、工作区根目录、主目录和临时目录。握手失败或取消时，客户端回收子进程。握手成功后，工作区负责关闭连接。
 
+[工作区](../../../src/harness/workspace/remote/workspace.ts) 提供连接、远端路径、文件系统和项目资源。[会话装配](../../../src/harness/runtime/workspace-bindings/remote/session.ts) 将同一条连接交给[文件工具](../../../src/harness/tools/files/workspace/remote-tools.ts)、[Shell](../../../src/harness/tools/shell/remote.ts) 和 [MCP](../../../src/harness/tools/mcp/remote.ts)。每类工具各自编解码请求与结果。
+
 后续请求、结果和取消消息复用同一条连接。目录项和项目资源发现结果按 JSON 记录传输：一条记录可跨多个 `data` 帧，以 `update` 帧结束。worker 随连接退出，不监听端口。断线时，已发出但未收到结果的操作报告为结果未知。opi 不自动重放写入，也不回退到宿主执行。
 
 | 功能 | 执行位置与行为 |

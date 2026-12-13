@@ -26,7 +26,7 @@ export class TelemetryRun {
 	#initializing?: Promise<void>;
 	#closing?: Promise<void>;
 
-	constructor(readonly header: RunRecord, private readonly readRevision: ReadRevision, private readonly notifyFailure: () => void) {}
+	constructor(readonly header: RunRecord, private readonly readRevision: ReadRevision, private readonly onChange: () => void) {}
 
 	get collecting(): boolean { return this.enabled && this.#closing === undefined; }
 
@@ -49,7 +49,7 @@ export class TelemetryRun {
 			const git = await this.readRevision(this.header.cwd).catch(() => undefined);
 			this.#writer = writer;
 			if (!this.enabled) return;
-			if (git) this.header.git = git;
+			if (git) { this.header.git = git; this.onChange(); }
 			writer.append(this.header);
 			for (const call of this.calls) writer.append(call);
 		} catch {
@@ -72,7 +72,7 @@ export class TelemetryRun {
 		this.enabled = false;
 		this.clearPending();
 		this.calls.length = 0;
-		this.notifyFailure();
+		this.onChange();
 	}
 
 	private clearPending(): void {

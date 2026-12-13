@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GlobalSend } from "@/connection/connection.ts";
-import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
-import type { SessionSearchHit } from "../../../../harness/runtime/presentation/session-search.ts";
-import { searchSessions } from "../../../../harness/runtime/presentation/session-list.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
+import type { SessionSearchHit } from "../../../../protocol/session-search.ts";
+import { searchSessions } from "../../../../client/session-search.ts";
 
 export type SessionSearchResults = { hits: SessionSearchHit[] } & (
 	| { state: "searching"; scanned: number; total: number }

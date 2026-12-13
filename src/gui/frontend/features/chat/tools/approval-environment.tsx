@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { ChevronRight, Eye, EyeOff } from "lucide-react";
-import type { ShellApprovalDetails } from "../../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ShellApprovalDetails } from "../../../../../protocol/dialogs.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { Button } from "@/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";

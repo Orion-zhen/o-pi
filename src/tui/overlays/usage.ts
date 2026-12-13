@@ -1,5 +1,5 @@
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { canUseResetCredit, expiryDistance, usageErrorText, usageMeter } from "../../harness/runtime/presentation/usage.ts";
+import { canUseResetCredit, expiryDistance, usageErrorText, usageMeter } from "../../client/usage.ts";
 import type { UsageSnapshot, UsageWindow } from "../../harness/models/usage/types.ts";
 import { bold, line, type Theme } from "../ui/theme.ts";
 

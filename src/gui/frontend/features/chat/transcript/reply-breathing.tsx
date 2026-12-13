@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, type CSSProperties } from "react";
 import { animate, motion, transform, useMotionValue, useTransform } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { useSummaryLabel } from "../../sessions/use-summary-label.ts";
-import type { TranscriptSource } from "../../../../../harness/runtime/presentation/transcript/transcript-items.ts";
+import type { TranscriptSource } from "../../../../../transcript/items.ts";
 import { breathingSegments } from "./breathing-segments.ts";
 import { useReplyAnimation } from "./use-reply-animation.ts";
 import "./reply-breathing.css";

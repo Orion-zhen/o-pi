@@ -1,6 +1,6 @@
-import { modelCatalog, modelKey, modelSearch } from "../../harness/runtime/presentation/model-catalog.ts";
-import type { ClientAction } from "../../harness/runtime/presentation/protocol/actions.ts";
-import type { ModelInfo, SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import { modelCatalog, modelKey, modelSearch } from "../../client/model-catalog.ts";
+import type { ClientAction } from "../../protocol/actions.ts";
+import type { ModelInfo, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { Choice, ChoiceList } from "../ui/choices.ts";
 import type { PopupContent } from "../ui/popup.ts";
 import type { Workbench } from "../workbench/workbench.ts";

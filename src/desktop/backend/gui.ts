@@ -1,7 +1,7 @@
 import path from "node:path";
 import { exportHtml } from "../../gui/host/session/html.ts";
-import { AppHost } from "../../harness/runtime/host/host.ts";
-import { readGuiConfig } from "../../harness/runtime/host/config/preferences.ts";
+import { AppHost } from "../../host/app-host.ts";
+import { readGuiConfig } from "../../host/config/preferences.ts";
 import { handleGuiRequest } from "../../gui/host/request.ts";
 import { connectGuiClient } from "../../gui/host/channel.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";

@@ -22,7 +22,7 @@ import * as lockfile from "proper-lockfile";
 import { getAgentDir } from "../../../platform/storage/agent-paths.ts";
 import { isRecord } from "../../../platform/record.ts";
 import { withCredentialFile } from "./credential-file.ts";
-import { isClientMetadataDocumentCallback } from "../validate.ts";
+import { isClientMetadataDocumentCallback } from "../auth-urls.ts";
 
 const REFRESH_LOCK_STALE_MS = 20_000;
 const REFRESH_LOCK_WAIT_MS = 25_000;

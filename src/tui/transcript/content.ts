@@ -1,5 +1,5 @@
-import { skillMarkdown } from "../../harness/runtime/presentation/messages/skill-facts.ts";
-import type { MessageImage, ToolResultView } from "../../harness/runtime/presentation/messages/types.ts";
+import { skillMarkdown } from "../../transcript/skill-message.ts";
+import type { MessageImage, ToolResultView } from "../../protocol/messages.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 
 function contentText(value: unknown): string {

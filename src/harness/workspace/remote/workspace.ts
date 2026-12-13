@@ -2,11 +2,7 @@ import type { PreviewSource } from "../filesystem/contracts/native.ts";
 import { checkDeletedWorkspacePath, resolveWorkspacePath } from "../filesystem/kernel/workspace-path.ts";
 import type { GitRevision } from "../../observability/telemetry/types.ts";
 import { isRecord } from "../../platform/record.ts";
-import type { LspConfigResult } from "../lsp/types.ts";
-import { RemoteFileTools } from "./client/file-tools.ts";
 import type { RemoteTarget } from "./connections/target.ts";
-import { remoteMcp } from "./client/mcp.ts";
-import { remoteShell } from "./client/shell.ts";
 import { RemoteFileSystem } from "./client/filesystem.ts";
 import { readRemoteAbsolutePath } from "./client/path.ts";
 import { openWorkerSession } from "./client/session.ts";
@@ -30,7 +26,7 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 		label: `${worker.label} ${target.authority}`,
 		agentEnvironment: launcher.agentEnvironment,
 		skillSourceId: launcher.skillSourceId(target.authority, info.root),
-		native,
+		native, worker: session,
 		workspacePath: (name: string) => resolveWorkspacePath(info.root, name, info.paths, realpathExisting),
 		checkDeletedPath: (name: string, signal: AbortSignal) => checkDeletedWorkspacePath(info.root, name, info.paths, target => realpathExisting(target, signal)),
 		async isWorkspaceDirectory(signal: AbortSignal) {
@@ -45,13 +41,11 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 			return result;
 		},
 		...remoteProjectResources(session, info.paths),
-		mcp: (trusted: Parameters<typeof remoteMcp>[2]) => remoteMcp(session, `${target.authority}:${info.paths.join(info.root, ".pi", "mcp.json")}`, trusted),
 		async resolveAgentCwd(input: string, signal?: AbortSignal) {
 			const cwd = await session.request(["agent-cwd", input], undefined, signal);
 			signal?.throwIfAborted();
 			return readRemoteAbsolutePath(cwd, info.paths);
 		},
-		shell: remoteShell(session, info.paths),
 		async worktreeGit(args: string[], signal: AbortSignal) {
 			const { value: code, bytes } = await session.collect(["worktree-git", args], 4 * 1024 * 1024, signal);
 			signal.throwIfAborted();
@@ -73,7 +67,6 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 			};
 			return { source, external: false };
 		},
-		fileTools: (loadLsp: () => Promise<LspConfigResult>) => new RemoteFileTools(session, loadLsp),
 		closed: session.closed, disconnected: session.disconnected,
 		dispose: session.dispose,
 	};

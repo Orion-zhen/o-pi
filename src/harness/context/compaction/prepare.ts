@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { sessionEntryToContextMessages } from "../../session/history/projection.ts";
+import { sessionEntryToContextMessages } from "../messages.ts";
 import type { ProjectedSessionEntry, SessionProjection } from "../../session/history/types.ts";
 import { estimateProjectedContextTokens, estimateTokens } from "../budget.ts";
 import { collectFiles, formatFileOperations, summaryFiles, type FileLists } from "./conversation.ts";

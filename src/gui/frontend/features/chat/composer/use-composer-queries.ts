@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
-import type { ClientQueryResults, Query } from "../../../../../harness/runtime/presentation/protocol/queries.ts";
-import { trailingFileReference } from "../../../../../harness/runtime/presentation/file-reference.ts";
+import type { ClientQueryResults, Query } from "../../../../../protocol/queries.ts";
+import { trailingFileReference } from "../../../../../client/file-reference.ts";
 import { LatestRequest, type Remote } from "@/connection/latest-request.ts";
 
 export function useComposerQueries({ draft, connected, query }: {

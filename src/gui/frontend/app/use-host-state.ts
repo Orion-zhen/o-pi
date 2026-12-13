@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import type { SessionActivity, SessionInfo, WorkspaceInfo } from "../../../harness/runtime/presentation/protocol/state.ts";
-import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
+import type { SessionActivity, WorkspaceInfo } from "../../../protocol/session-snapshot.ts";
+import type { SessionInfo } from "../../../harness/session/history/types.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
 import { SessionViews } from "@/features/sessions/session-views.ts";
 import type { SessionState } from "@/features/sessions/session-state.ts";
 

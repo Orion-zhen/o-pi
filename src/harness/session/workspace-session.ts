@@ -67,7 +67,7 @@ export class WorkspaceSession {
 		this.sessionManager = config.sessionManager;
 		this.settingsManager = config.settingsManager;
 		this.resources = config.resources;
-		this.cwd = config.cwd;
+		this.cwd = this.sessionManager.getCwd();
 		this.modelRuntime = config.modelRuntime;
 		this.mcp = new WorkspaceMcpRuntime(this, workspace.mcp, config.mcp);
 		cacheWarmer.onStatusChanged = () => this.emit({ type: "cache_warming_changed" });
@@ -229,8 +229,9 @@ export class WorkspaceSession {
 	}
 
 	applyPreferences(): void {
-		this.agent.steeringMode = this.settingsManager.getSteeringMode();
-		this.agent.followUpMode = this.settingsManager.getFollowUpMode();
+		const { steering_mode, follow_up_mode } = this.settingsManager.session.value;
+		this.agent.steeringMode = steering_mode;
+		this.agent.followUpMode = follow_up_mode;
 		this.config.cacheWarmer.onModeChanged();
 	}
 
@@ -439,7 +440,7 @@ export class WorkspaceSession {
 		this.agent.state.model = model;
 		this.sessionManager.appendModelChange(model.provider, model.id);
 		if (!modelsAreEqual(previousModel, model)) {
-			this.setThinkingLevel(defaultThinkingLevel(model, this.modelRuntime, this.settingsManager));
+			this.setThinkingLevel(defaultThinkingLevel(model, this.modelRuntime, this.settingsManager.model.value));
 			this.preferences.selectModel();
 			this.bindings.presence?.onModelSelect(model);
 		}
@@ -465,7 +466,7 @@ export class WorkspaceSession {
 		this.loadout.refreshRegistry(activeToolNames);
 	}
 
-	async reload(signal: AbortSignal): Promise<void> {
+	async reload(signal: AbortSignal, trusted?: boolean): Promise<void> {
 		if (this.isStreaming) {
 			throw new Error("Wait for the current response to finish before reloading.");
 		}
@@ -475,14 +476,15 @@ export class WorkspaceSession {
 
 		await this.loadout.nestedToolCalls.settle();
 		const previousTools = this.loadout.selectionForReload();
-		await this.settingsManager.reload();
+		this.settingsManager.reload(trusted);
 		this.title?.close();
 		await this.mcp.close();
 		await this.bindings.close("reload");
 		this.applyPreferences();
 		const current = this.model;
 		await this.config.modelConfig.reload();
-		await this.config.reloadResources();
+		this.config.loadResources();
+		this.modelRuntime.configureProviders();
 
 		this.tools = bindWorkspaceExecution(this, this.config);
 		this.bindRuntime(previousTools);
@@ -495,8 +497,8 @@ export class WorkspaceSession {
 			this.agent.state.model = updated;
 			this.setThinkingLevel(this.thinkingLevel);
 		} else {
-			const favorites = resolveModelScope(this.settingsManager.getEnabledModels(), this.modelRuntime.getAvailableSnapshot());
-			const { model, warning } = selectSessionModel(this.sessionManager.getBranch(), this.settingsManager, this.modelRuntime, favorites.scopedModels[0]);
+			const favorites = resolveModelScope(this.settingsManager.model.value.enabled_models, this.modelRuntime.getAvailableSnapshot());
+			const { model, warning } = selectSessionModel(this.sessionManager.buildSessionProjection(), this.settingsManager.model.value, this.modelRuntime, favorites.scopedModels[0]);
 			if (model) await this.setModel(model);
 			if (warning && this.settingsManager.notices.models) this.bindings.notify(warning, "warning");
 		}

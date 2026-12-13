@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import type { ConfigCommand } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import type { CatalogSession } from "../../../../../../src/gui/frontend/features/models/services/use-service-catalog.ts";
-import type { ModelServiceCatalog } from "../../../../../../src/harness/runtime/presentation/config/model-services.ts";
+import type { ModelServiceCatalog } from "../../../../../../src/protocol/config/model-services.ts";
 import { deferred } from "../../../../../helpers/async.ts";
 import { button, click, named, render, serviceQuery, View } from "./model-services-fixture.tsx";
 

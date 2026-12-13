@@ -1,6 +1,6 @@
 import { Editor, Loader, matchesKey, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import type { SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
-import { toolStatus } from "../../harness/runtime/presentation/tool-status.ts";
+import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
+import { toolStatus } from "../../client/tool-status.ts";
 import { ButtonRow } from "../ui/button-row.ts";
 import { contextIcon, line, toolIcons } from "../ui/theme.ts";
 import type { Action, Workbench } from "../workbench/workbench.ts";

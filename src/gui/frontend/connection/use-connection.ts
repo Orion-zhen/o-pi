@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { GuiConnection } from "../../shared/protocol/connection.ts";
-import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
 import { connectGui, type ConnectionStatus } from "./connection.ts";
 import { download } from "@/ui/download.ts";
 import { showBrowserNotification } from "./notifications.ts";

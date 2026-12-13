@@ -1,7 +1,8 @@
 import type { Send } from "@/connection/connection.ts";
-import type { ClientEvent } from "../../../../harness/runtime/presentation/protocol/events.ts";
-import type { Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
-import type { SessionDialog, SessionNotice, OfflineHistory, SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientEvent } from "../../../../protocol/events.ts";
+import type { Query } from "../../../../protocol/queries.ts";
+import type { SessionDialog, SessionNotice } from "../../../../protocol/dialogs.ts";
+import type { OfflineHistory, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { SessionViewState } from "./session-views.ts";
 
 export type SessionState = {

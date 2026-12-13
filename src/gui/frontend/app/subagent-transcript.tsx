@@ -8,11 +8,11 @@ import { DisclosureMemory, DisclosureMemoryContext } from "@/ui/disclosure-memor
 import { Button } from "@/ui/button.tsx";
 import { subagentResponseModel } from "../../../harness/tools/subagent/profiles/model.ts";
 import { SubagentModel } from "@/features/chat/tools/subagent-progress.tsx";
-import { idleTranscript } from "../../../harness/runtime/presentation/transcript/transcript-items.ts";
+import { idleTranscript } from "../../../transcript/items.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
-import type { ChatMessage } from "../../../harness/runtime/presentation/messages/types.ts";
-import type { Query, ClientQueryResults } from "../../../harness/runtime/presentation/protocol/queries.ts";
+import type { ChatMessage } from "../../../protocol/messages.ts";
+import type { Query, ClientQueryResults } from "../../../protocol/queries.ts";
 
 export function SubagentTranscript({ runId, agent, query, close }: { runId: string; agent: string; query: Query; close(): void }) {
 	const title = useId();

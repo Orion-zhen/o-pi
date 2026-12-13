@@ -20,6 +20,11 @@ export function withConfigFileLock<T>(file: string, directoryMode: number, actio
 	}
 }
 
+export function readConfigTextSync(path: string) {
+	try { return readFileSync(path, "utf8"); }
+	catch (error) { if (isNotFound(error)) return null; throw error; }
+}
+
 export async function readConfigText(file: string): Promise<string | null> {
 	try { return await readFile(file, "utf8"); }
 	catch (error) { if (isNotFound(error)) return null; throw error; }

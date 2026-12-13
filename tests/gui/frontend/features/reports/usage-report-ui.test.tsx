@@ -1,6 +1,6 @@
 import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { UsageResetResult } from "../../../../../src/harness/runtime/presentation/protocol/actions.ts";
+import type { UsageResetResult } from "../../../../../src/protocol/actions.ts";
 import { UsageReport } from "../../../../../src/gui/frontend/features/reports/usage-report.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";

@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 import { useRemote } from "@/connection/use-remote.ts";
 import { ChevronRight, RefreshCw } from "lucide-react";
-import type { Query, WorkspaceQuery } from "../../../../harness/runtime/presentation/protocol/queries.ts";
-import type { LspServerInfo } from "../../../../harness/runtime/presentation/lsp.ts";
+import type { Query, WorkspaceQuery } from "../../../../protocol/queries.ts";
+import type { LspServerInfo } from "../../../../protocol/lsp.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";

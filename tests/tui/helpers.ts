@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProcessTerminal, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, expect, vi } from "vitest";
-import { AppHost } from "../../src/harness/runtime/host/host.ts";
+import { AppHost } from "../../src/host/app-host.ts";
 import { Workbench } from "../../src/tui/workbench/workbench.ts";
 import { configureModel } from "../helpers/model-fixture.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";

@@ -1,7 +1,7 @@
 import { compile } from "@earendil-works/pi-schema";
 import { Type, type TObject, type TSchema } from "typebox";
 import { repairSearchPath, stripPathPrefix } from "./search-path.ts";
-import type { RepairFanout, RepairObservation, RepairOperation } from "./types.ts";
+import type { RepairFanout, RepairObservation, RepairOperation } from "../../observability/telemetry/types.ts";
 
 type Args = Record<string, unknown>;
 export type ToolArguments<T extends TObject> = Parameters<import("@earendil-works/pi-agent-core").AgentTool<T>["execute"]>[1];

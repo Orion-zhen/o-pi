@@ -1,3 +1,4 @@
+import { isRecord } from "../../platform/record.ts";
 import { parseSessionEntryLine } from "./jsonl.ts";
 import { createReadStream } from "node:fs";
 
@@ -8,22 +9,21 @@ type SessionRecord =
 	| { type: "other" };
 type ReadRecord = (entry: SessionRecord) => boolean;
 const string = (value: unknown): string => typeof value === "string" ? value : "";
-const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function* textBlocks(content: unknown): Generator<string> {
 	if (typeof content === "string") yield content;
 	else if (Array.isArray(content)) {
-		for (const block of content) if (object(block) && block.type === "text" && typeof block.text === "string") yield block.text;
+		for (const block of content) if (isRecord(block) && block.type === "text" && typeof block.text === "string") yield block.text;
 	}
 }
 
 function readLine(line: string, read: ReadRecord): boolean {
 	const entry: unknown = parseSessionEntryLine(line);
-	if (!object(entry)) return false;
+	if (!isRecord(entry)) return false;
 	if (entry.type === "session") return read({ type: "session", cwd: string(entry.cwd), timestamp: string(entry.timestamp) });
 	if (entry.type === "session_info") return read({ type: "session_info", name: string(entry.name) });
 	const message = entry.message;
-	if (entry.type === "message" && object(message) && (message.role === "user" || message.role === "assistant")) {
+	if (entry.type === "message" && isRecord(message) && (message.role === "user" || message.role === "assistant")) {
 		const timestamp = typeof message.timestamp === "number" ? message.timestamp : Date.parse(string(entry.timestamp));
 		return read({ type: "message", role: message.role, timestamp, texts: textBlocks(message.content) });
 	}

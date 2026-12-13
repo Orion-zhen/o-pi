@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { HStack, MouseRegion, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import type { SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { bold, branchIcon, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "./workbench.ts";
 

@@ -1,10 +1,10 @@
 import { useId, type ReactNode } from "react";
-import type { ModelInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ModelInfo } from "../../../../protocol/session-snapshot.ts";
 import type { ModuleConfigChoice, ModuleConfigField } from "./module-schema.ts";
 import { Switch } from "@/ui/switch.tsx";
 import { Input } from "@/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
-import { modelKey } from "../../../../harness/runtime/presentation/model-catalog.ts";
+import { modelKey } from "../../../../client/model-catalog.ts";
 import { ModelSelect } from "@/features/models/model-select.tsx";
 import type { ConfigField } from "./module-fields.ts";
 import { SettingsChoice, SettingsRow } from "@/forms/settings-controls.tsx";

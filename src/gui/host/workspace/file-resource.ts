@@ -1,8 +1,8 @@
-import { RESOURCE_BLOCK, type FileResource } from "../../../harness/runtime/host/workspace/file-resource.ts";
+import { RESOURCE_BLOCK, type FileResource } from "../../../host/workspace/file-resource.ts";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import type { PreviewSource } from "../../../harness/workspace/filesystem/contracts/native.ts";
 import { openPreviewFile } from "../../../harness/workspace/filesystem/platform/node/preview-file.ts";
-import { localFilePath } from "../../../harness/runtime/host/workspace/worktree.ts";
+import { localFilePath } from "../../../harness/workspace/worktree.ts";
 
 function byteRange(value: string, size: number): [number, number] | undefined {
 	const match = /^bytes=(\d*)-(\d*)$/.exec(value);

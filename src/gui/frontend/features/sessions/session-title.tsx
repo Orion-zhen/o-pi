@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { animate, motion, useMotionValue } from "motion/react";
-import type { SessionActivity } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionActivity } from "../../../../protocol/session-snapshot.ts";
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const characters = (text: string) => Array.from(segmenter.segment(text), ({ segment }) => segment);

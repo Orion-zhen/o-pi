@@ -1,6 +1,11 @@
 import os from "node:os";
 import path from "node:path";
 
+export function within(root: string, file: string): boolean {
+	const relative = path.relative(root, file);
+	return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
 const storageDirectory = () => path.join(os.homedir(), ".pi");
 const userCacheDirectory = () => path.join(storageDirectory(), "cache");
 export const resourceCacheDirectory = () => path.join(userCacheDirectory(), "opi");

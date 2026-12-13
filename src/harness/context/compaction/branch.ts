@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { convertToLlm } from "../convert.ts";
 import type { SessionManager } from "../../session/history/manager.ts";
-import { projectContextEntry } from "../../session/history/projection.ts";
+import { projectContextEntry } from "../messages.ts";
 import type { ContextEditEntry, SessionEntry } from "../../session/history/types.ts";
 import { estimateTokens } from "../budget.ts";
 import { collectFiles, formatFileOperations, serializeConversation, summaryFiles, type FileLists } from "./conversation.ts";

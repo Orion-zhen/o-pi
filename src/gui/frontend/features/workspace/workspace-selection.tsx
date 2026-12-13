@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type 
 import { resize } from "motion";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronsRightLeftOffset, FolderOpen, Search } from "lucide-react";
-import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
 import type { DesktopBridge } from "../../../shared/protocol/desktop.ts";
-import type { WorkspaceInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { WorkspaceInfo } from "../../../../protocol/session-snapshot.ts";
 import type { RemoteProtocol } from "../../../../harness/workspace/remote/connections/registry.ts";
 import { isRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { GlobalSend } from "@/connection/connection.ts";

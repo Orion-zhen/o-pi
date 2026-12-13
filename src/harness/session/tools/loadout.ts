@@ -100,7 +100,7 @@ export class SessionTools {
 
 		const resizeOptions = this.session.model?.inputLimits?.images?.resize;
 		const normalizedContent = await normalizeToolResultImages(content, {
-			autoResizeImages: this.session.settingsManager.getImageAutoResize(),
+			autoResizeImages: this.session.settingsManager.session.value.images.auto_resize,
 			...(resizeOptions ? { resizeOptions } : {}),
 		});
 

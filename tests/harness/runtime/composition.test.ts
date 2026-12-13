@@ -1,6 +1,6 @@
 import { writeConfigs } from "../../helpers/configs.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
-import type { SessionView } from "../../../src/harness/runtime/interactive/commands.ts";
+import type { SessionView } from "../../../src/host/interaction/commands.ts";
 import { NESTED_MUTATION_ENTRY } from "../../../src/harness/session/history/nested-mutation.ts";
 import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { openInteractiveSessionForTest } from "../../helpers/interactive.ts";
@@ -197,11 +197,11 @@ describe("原生会话集成", () => {
 			] },
 		} }), { mode: 0o600 });
 		const host = await createRuntime();
-		const selected = host.services.modelRuntime.getModel("sdk-fixture", "test");
+		const selected = host.session.modelRuntime.getModel("sdk-fixture", "test");
 		if (!selected) throw new Error("vision model missing");
 		await host.session.setModel(selected);
 		expect(host.session.model?.inputLimits).toEqual({ images: { resize: { maxWidth: 2300, maxHeight: 2300 } } });
-		host.services.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
+		host.session.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
 		const image: ImageContent = { type: "image", data: bytes.toString("base64"), mimeType: "image/png" };
 		await host.session.prompt("Read image", { images: [image] });
 		const images = host.session.messages.flatMap((message) =>
@@ -212,7 +212,7 @@ describe("原生会话集成", () => {
 			expect(decoded.width).toBe(autoResize ? 2300 : 2400);
 		}
 		const history = structuredClone(host.session.sessionManager.getEntries());
-		const small = host.services.modelRuntime.getModel("sdk-fixture", "small");
+		const small = host.session.modelRuntime.getModel("sdk-fixture", "small");
 		if (!small) throw new Error("small model missing");
 		await host.session.setModel(small);
 		await host.session.prompt("Next image", { images: [image] });
@@ -259,7 +259,7 @@ describe("原生会话集成", () => {
 			] },
 		} }));
 		const host = await createRuntime();
-		host.services.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
+		host.session.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
 		await host.session.prompt("Read image");
 		const result = host.session.messages.find((message) => message.role === "toolResult" && message.toolName === "read");
 		if (!result || result.role !== "toolResult") throw new Error("缺少 read 结果");

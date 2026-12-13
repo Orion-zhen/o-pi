@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
-import type { ClientAction } from "../../../../src/harness/runtime/presentation/protocol/actions.ts";
-import type { SessionDialog, SudoStage } from "../../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { ClientAction } from "../../../../src/protocol/actions.ts";
+import type { SessionDialog, SudoStage } from "../../../../src/protocol/dialogs.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 

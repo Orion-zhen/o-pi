@@ -5,7 +5,7 @@ import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.t
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { modelFixture, sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
-import type { Query } from "../../../../../../src/harness/runtime/presentation/protocol/queries.ts";
+import type { Query } from "../../../../../../src/protocol/queries.ts";
 import type { DesktopDrop } from "../../../../../../src/gui/shared/protocol/desktop.ts";
 
 const renderRoot = useReactFixture(() => {

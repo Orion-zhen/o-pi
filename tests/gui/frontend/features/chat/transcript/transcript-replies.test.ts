@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { useChatFixture } from "../../../../helpers/render.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
-import { transcriptReplies } from "../../../../../../src/harness/runtime/presentation/transcript/transcript-replies.ts";
+import { transcriptReplies } from "../../../../../../src/transcript/replies.ts";
 import { assistant, call, manualSkill, result, source, text, thinking, user } from "../../../../../helpers/transcript-fixtures.ts";
 
 const mount = useChatFixture();

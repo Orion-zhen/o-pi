@@ -27,7 +27,7 @@ it.each(["general", "preset"])("%s 子会话的空工具选择不会被默认工
 		await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { probe: { command: process.execPath, args: [script, script], exposure: "direct" } } }));
 		const manager = SessionManager.create(cwd);
 		const runtime = await openWorkspaceSession(manager, {
-			trust: new Map([[cwd, true]]), selectTrust: ui.select, remote: undefined, signal: new AbortController().signal,
+			trust: new Map([[cwd, true]]), remote: undefined, signal: new AbortController().signal,
 			event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
 			mcp: { changed() {}, openConfig() {}, openUrl() {} }, onModels() {},
 			host: { kind: "subagent", ui, parentApproval: undefined, tools: [],

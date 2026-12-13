@@ -1,9 +1,7 @@
 import { clampThinkingLevel, type Api, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
-
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
-import type { SessionEntry } from "../../session/history/types.ts";
-import { buildSessionProjection } from "../../session/history/projection.ts";
-import type { WorkspaceSettings } from "../../session/settings/workspace.ts";
+import type { SessionProjection } from "../../session/history/types.ts";
+import type { ModelPreferences } from "../config/preferences.ts";
 import { resolveModelScope } from "./scope.ts";
 import type { WorkspaceModels } from "../workspace-models.ts";
 
@@ -25,28 +23,39 @@ function explicitModel(reference: string, available: readonly Model<Api>[]) {
 	return { model, thinking };
 }
 
-export function selectSessionModel(branch: SessionEntry[], settings: WorkspaceSettings, models: WorkspaceModels, favorite: Model<Api> | undefined, initial?: InitialSelection) {
+export function selectSessionModel(
+	context: SessionProjection, defaults: ModelPreferences, models: WorkspaceModels, favorite: Model<Api> | undefined, initial?: InitialSelection,
+) {
+	function select(model: Model<Api> | undefined, level?: string, warning?: string) {
+		const requested = level ?? defaultThinkingLevel(model, models, defaults);
+		const recorded = MODEL_THINKING_LEVELS.find(value => value === requested);
+		if (!recorded) throw new Error(`Unknown thinking level: ${requested}`);
+		return { model, thinking: model ? clampThinkingLevel(model, recorded) : "off" as const, warning };
+	}
+
 	const available = models.getAvailableSnapshot();
-	const explicit = initial?.model ? explicitModel(initial.model, available) : undefined;
-	const context = buildSessionProjection(branch);
-	const hasThinking = branch.some(entry => entry.type === "thinking_level_change");
-	const selected = context.model;
-	const saved = selected && models.getModel(selected.provider, selected.modelId);
-	const restored = saved && (!context.messages.length || models.hasConfiguredAuth(saved.provider)) ? saved : undefined;
-	const defaults = settings.model.value;
-	const configured = defaults.default_provider && defaults.default_model && models.hasConfiguredAuth(defaults.default_provider)
-		? models.getModel(defaults.default_provider, defaults.default_model) : undefined;
-	const model = explicit?.model ?? restored ?? configured ?? favorite ?? available[0];
-	const history = !explicit && restored && hasThinking ? context.thinkingLevel : undefined;
-	const level = explicit?.thinking ?? initial?.thinkingLevel ?? history ?? defaultThinkingLevel(model, models, settings);
-	const recorded = MODEL_THINKING_LEVELS.find(value => value === level);
-	if (!recorded) throw new Error(`Unknown thinking level: ${level}`);
-	const thinking = model ? clampThinkingLevel(model, recorded) : "off";
-	const warning = !model ? "没有可用模型，请登录或配置模型服务。" : !explicit && selected && !restored
-		? `Could not restore model ${selected.provider}/${selected.modelId}. Using ${model.provider}/${model.id}` : undefined;
-	return { model, thinking, warning, context, hasThinking };
+	if (initial?.model) {
+		const { model, thinking } = explicitModel(initial.model, available);
+		return select(model, thinking ?? initial.thinkingLevel);
+	}
+
+	const saved = context.model;
+	if (saved) {
+		const model = models.getModel(saved.provider, saved.modelId);
+		if (model && (!context.messages.length || models.hasConfiguredAuth(model.provider))) {
+			return select(model, initial?.thinkingLevel ?? context.thinkingLevel);
+		}
+	}
+
+	const { default_provider, default_model } = defaults;
+	const configured = default_provider && default_model && models.hasConfiguredAuth(default_provider)
+		? models.getModel(default_provider, default_model) : undefined;
+	const model = configured ?? favorite ?? available[0];
+	if (!model) return select(undefined, initial?.thinkingLevel, "没有可用模型，请登录或配置模型服务。");
+	const warning = saved ? `Could not restore model ${saved.provider}/${saved.modelId}. Using ${model.provider}/${model.id}` : undefined;
+	return select(model, initial?.thinkingLevel, warning);
 }
 
-export function defaultThinkingLevel(model: Model<Api> | undefined, models: WorkspaceModels, settings: WorkspaceSettings) {
-	return (model && models.defaultThinking(model)) ?? settings.getDefaultThinkingLevel();
+export function defaultThinkingLevel(model: Model<Api> | undefined, models: WorkspaceModels, defaults: ModelPreferences) {
+	return (model && models.defaultThinking(model)) ?? defaults.default_thinking_level;
 }

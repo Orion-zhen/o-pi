@@ -1,7 +1,8 @@
 import { diffList } from "../shared/protocol/list-patch.ts";
-import type { AppClient } from "../../harness/runtime/host/client.ts";
-import type { HostEvent } from "../../harness/runtime/presentation/protocol/events.ts";
-import type { SessionSnapshot, SessionInfo, WorkspaceInfo } from "../../harness/runtime/presentation/protocol/state.ts";
+import type { AppClient } from "../../host/client.ts";
+import type { HostEvent } from "../../protocol/events.ts";
+import type { SessionSnapshot, WorkspaceInfo } from "../../protocol/session-snapshot.ts";
+import type { SessionInfo } from "../../harness/session/history/types.ts";
 import { diffSnapshot, type GuiDelivery, type GuiFrameEvent, type GuiHandshake, type GuiWireEvent } from "../shared/protocol/sync.ts";
 
 export function connectGuiClient(client: AppClient, send: (delivery: GuiDelivery) => void, serverId?: string) {

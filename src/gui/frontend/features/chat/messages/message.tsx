@@ -1,10 +1,10 @@
 import { memo } from "react";
-import type { StandaloneMessage } from "../../../../../harness/runtime/presentation/messages/types.ts";
+import type { StandaloneMessage } from "../../../../../protocol/messages.ts";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { MessageIdentity } from "./message-meta.tsx";
 import { MessageFooter } from "./message-footer.tsx";
 import { Content } from "./content.tsx";
-import { clean } from "@/ui/content/format.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
 import { SkillCard } from "./skill-card.tsx";
 
 type BashMessage = Extract<StandaloneMessage, { role: "bashExecution" }>;
@@ -14,7 +14,7 @@ export const BashExecution = memo(function BashExecution({ command, output, trun
 	return <article className="message bashExecution" data-entry-id={entryId}>
 		<header><strong>bashExecution</strong></header>
 		<CodeBlock label="命令" language="bash" text={command} />
-		<CodeBlock label="输出" text={clean(output)} />
+		<CodeBlock label="输出" text={stripAnsi(output)} />
 		{truncated && <p>输出已截断{fullOutputPath ? `，完整日志：${fullOutputPath}` : fullOutputError ? `，无法保存完整日志：${fullOutputError}` : ""}</p>}
 		<MessageFooter entryId={entryId} />
 	</article>;

@@ -19,6 +19,6 @@ export async function startModelSession(dir: string, provider: Record<string, un
 	await mkdir(configs, { recursive: true });
 	for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(configs, `${name}.jsonc`), '{"enabled":false}');
 	const active = await openInteractiveSessionForTest(dir);
-	const { services, session } = active.runtime;
-	return { services, session, reload: () => active.dispatch({ action: "reload" }), dispose: () => active.dispose() };
+	const { session } = active.runtime;
+	return { session, reload: () => active.dispatch({ action: "reload" }), dispose: () => active.dispose() };
 }

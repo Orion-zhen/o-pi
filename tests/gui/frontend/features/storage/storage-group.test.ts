@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { StorageEntry, StorageGroup } from "../../../../../src/harness/runtime/presentation/storage.ts";
+import type { StorageEntry, StorageGroup } from "../../../../../src/protocol/storage.ts";
 let TooltipProvider: typeof import("../../../../../src/gui/frontend/ui/tooltip.tsx")["TooltipProvider"];
 let StorageGroupView: typeof import("../../../../../src/gui/frontend/features/storage/storage-group.tsx")["StorageGroupView"];
 

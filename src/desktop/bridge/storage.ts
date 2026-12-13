@@ -1,8 +1,8 @@
 import { app, session } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { StorageEntry, StorageGroup } from "../../harness/runtime/presentation/storage.ts";
-import { inspectStorageTree, missingStorage, removeStorageTree, type StorageTree } from "../../harness/runtime/host/storage/files.ts";
+import type { StorageEntry, StorageGroup } from "../../protocol/storage.ts";
+import { inspectStorageTree, missingStorage, removeStorageTree, verifyStorageTree, type StorageTree } from "../../harness/platform/storage/tree.ts";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
 
 type Target = { kind: "cache" } | { kind: "diagnostics"; tree: StorageTree };
@@ -30,7 +30,7 @@ export class DesktopStorage {
 			const targets = new Map<string, Target>([[cache.id, { kind: "cache" }]]);
 			for (const file of [this.diagnostics.file, this.diagnostics.archiveFile]) {
 				try {
-					const tree = await inspectStorageTree(path.dirname(file), file, new AbortController().signal);
+					const tree = await inspectStorageTree(path.dirname(file), file);
 					const entry: StorageEntry = {
 						id: randomUUID(), name: path.basename(file), path: file, bytes: tree.bytes, files: tree.files, modified: tree.modified,
 						blocked: file === this.diagnostics.file ? "当前 GUI 诊断日志" : tree.blocked,
@@ -57,8 +57,7 @@ export class DesktopStorage {
 			for (const { id, target } of targets) {
 				if (target.kind === "cache") await session.defaultSession.clearCache();
 				else await this.diagnostics.manageFiles(async () => {
-					const tree = await inspectStorageTree(target.tree.root, target.tree.file, new AbortController().signal);
-					if (tree.canonicalRoot !== target.tree.canonicalRoot || tree.version !== target.tree.version) throw new Error("诊断日志已轮转，请刷新后重新确认。");
+					const tree = await verifyStorageTree(target.tree, "诊断日志已轮转，请刷新后重新确认。");
 					removeStorageTree(tree);
 				});
 				this.targets.delete(id);

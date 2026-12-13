@@ -1,6 +1,6 @@
 import { ApprovalEnvironment } from "./approval-environment.tsx";
 import { memo, useState } from "react";
-import type { ShellApprovalDetails } from "../../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ShellApprovalDetails } from "../../../../../protocol/dialogs.ts";
 import { SyntaxHighlighter } from "@/ui/content/code-highlight.ts";
 import "./shell-approval.css";
 

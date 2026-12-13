@@ -65,7 +65,7 @@ export class SessionInput {
 		const hints: string[] = [];
 		for (const image of images) {
 			const processed = await processImage(Buffer.from(image.data, "base64"), image.mimeType, {
-				autoResizeImages: this.session.settingsManager.getImageAutoResize(),
+				autoResizeImages: this.session.settingsManager.session.value.images.auto_resize,
 				...(resize && { resizeOptions: resize }),
 			});
 			if (!processed.ok) {

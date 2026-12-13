@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
-import type { SessionInfo } from "../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { SessionInfo } from "../../../src/harness/session/history/types.ts";
 import { GuiChannel } from "../../../src/gui/host/channel.ts";
 import { GuiReceiver, type GuiDelivery } from "../../../src/gui/shared/protocol/sync.ts";
 

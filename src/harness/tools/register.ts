@@ -4,9 +4,8 @@ import type { GateContext } from "../session/tools/context.ts";
 import type { ToolMetadata } from "./discovery/directory.ts";
 import type { TObject } from "typebox";
 import { createPrepareArguments, type RepairOptions, type ToolArguments } from "./repair/repair.ts";
-import type { RepairObservation } from "./repair/types.ts";
 import type { TelemetryService } from "../observability/telemetry/service.ts";
-import type { ToolTelemetry } from "../observability/telemetry/types.ts";
+import type { RepairObservation, ToolTelemetry } from "../observability/telemetry/types.ts";
 
 const PREFERRED_STRICT_SAMPLING = {
 	type: "json_schema",

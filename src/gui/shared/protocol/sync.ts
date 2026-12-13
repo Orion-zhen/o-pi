@@ -1,8 +1,9 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Attention } from "../../../harness/integrations/attention.ts";
 import { applyList, type ListPatch } from "./list-patch.ts";
-import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
-import type { SessionSnapshot, SessionInfo, WorkspaceInfo } from "../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
+import type { SessionSnapshot, WorkspaceInfo } from "../../../protocol/session-snapshot.ts";
+import type { SessionInfo } from "../../../harness/session/history/types.ts";
 
 type Block = AssistantMessage["content"][number];
 type BlockPatch = { index: number; value: Block } | { index: number; field: "text" | "thinking"; delta: string };

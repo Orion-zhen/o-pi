@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { animateThemeChange } from "@/ui/theme/transition.ts";
-import type { GuiAppearance } from "../../../../harness/runtime/presentation/config/preferences.ts";
+import type { GuiAppearance } from "../../../../protocol/config/preferences.ts";
 import { applyThemeColor } from "@/ui/theme/apply.ts";
 import { applyMaterials } from "@/ui/theme/materials.ts";
 

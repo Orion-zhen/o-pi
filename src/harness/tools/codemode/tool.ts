@@ -53,7 +53,7 @@ export function toCodemodeDeclaration(tool: ToolInfo): DiscoveryTool {
 export type PendingNamespace = DiscoveryNamespace & { wait(signal: AbortSignal): Promise<void> };
 
 export interface ScriptContext {
-	config: import("../../session/settings/types.ts").ToolPreferences["codemode"];
+	config: import("../defaults/types.ts").ToolPreferences["codemode"];
 	appendEntry(customType: string, data: CodemodeStoreWrites): void;
 	readonly tools: readonly ToolInfo[];
 	readonly pending: readonly PendingNamespace[];

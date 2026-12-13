@@ -1,6 +1,6 @@
 # GUI 架构
 
-Web 与 Desktop 共用 React 界面，通过 `src/gui/host/` 连接 harness 的[交互宿主](../runtime/README.md#交互宿主)。
+Web 与 Desktop 共用 React 界面，通过 `src/gui/host/` 连接与 TUI 共用的[交互宿主](../runtime/README.md#交互宿主)。
 
 ## 连接
 

@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { configAt } from "../../../../../src/harness/workspace/config/values.ts";
 import { moduleConfigFields } from "../../../../../src/gui/frontend/features/modules/module-schema.ts";
 import { moduleGroups } from "../../../../../src/gui/frontend/features/modules/module-fields.ts";
-import { moduleConfigIds } from "../../../../../src/harness/runtime/presentation/config/modules.ts";
+import { moduleConfigIds } from "../../../../../src/protocol/config/modules.ts";
 import { CONFIG_DEFINITIONS, configSchema, readDefaultJsoncConfigSync } from "../../../../../src/harness/workspace/config/loader.ts";
 
 it("模块设置展示的字段都有非空 schema 标题和随包默认值", () => {

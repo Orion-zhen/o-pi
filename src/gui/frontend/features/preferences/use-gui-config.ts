@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
-import type { GuiConfigDocument } from "../../../../harness/runtime/presentation/config/preferences.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
+import type { GuiConfigDocument } from "../../../../protocol/config/preferences.ts";
 import { usePreferences } from "./use-preferences.ts";
 import { LatestRequest } from "@/connection/latest-request.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";

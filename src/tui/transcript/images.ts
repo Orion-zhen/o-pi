@@ -1,5 +1,5 @@
 import { Image, getCapabilities, truncateToWidth } from "@earendil-works/pi-tui";
-import type { MessageImage } from "../../harness/runtime/presentation/messages/types.ts";
+import type { MessageImage } from "../../protocol/messages.ts";
 import { convertImageBytesToPng } from "../../harness/platform/media/image/convert.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { imagePreview } from "./image-preview.ts";

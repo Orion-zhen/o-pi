@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDesktopLaunch } from "../../src/desktop/app/launch.ts";
-import type { ClientAction } from "../../src/harness/runtime/presentation/protocol/actions.ts";
+import type { ClientAction } from "../../src/protocol/actions.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 
 vi.mock("electron", async () => {

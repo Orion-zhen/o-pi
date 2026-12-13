@@ -2,7 +2,7 @@ import { isRecord } from "../../../../../harness/platform/record.ts";
 import { ChevronRight, CodeXml } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import type { NestedCallView, ToolOutputView, ToolState } from "../../../../../harness/runtime/presentation/messages/types.ts";
+import type { NestedCallView, ToolOutputView, ToolState } from "../../../../../protocol/messages.ts";
 import { ActivityError, ActivityState, errorSummary } from "./tool-display.tsx";
 import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
@@ -13,7 +13,7 @@ import { RawToolContent } from "./tool-results.tsx";
 import { ToolBody } from "./tool-body.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
 import { useToolOutput } from "./use-tool-output.ts";
-import type { ToolActivity } from "../../../../../harness/runtime/presentation/transcript/activity.ts";
+import type { ToolActivity } from "../../../../../transcript/tool-activity.ts";
 
 export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 	const [expanded, setExpanded] = useDisclosureMemory(`tool:${tool.id}`, null);

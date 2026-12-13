@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSessionSearch } from "../../../../../src/gui/frontend/features/sessions/use-session-search.ts";
 import { SearchExcerptText } from "../../../../../src/gui/frontend/features/sessions/search-excerpt.tsx";
 import type { GlobalSend } from "../../../../../src/gui/frontend/connection/connection.ts";
-import type { GlobalQuery, Query } from "../../../../../src/harness/runtime/presentation/protocol/queries.ts";
-import type { SessionSearchPage } from "../../../../../src/harness/runtime/presentation/session-search.ts";
+import type { GlobalQuery, Query } from "../../../../../src/protocol/queries.ts";
+import type { SessionSearchPage } from "../../../../../src/protocol/session-search.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { deferred } from "../../../../helpers/async.ts";
 

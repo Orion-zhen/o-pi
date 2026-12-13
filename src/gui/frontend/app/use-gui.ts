@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useEditor } from "./use-editor.ts";
 import { useSessionCommands } from "./use-session-commands.ts";
-import type { GlobalQuery, Query, WorkspaceQuery } from "../../../harness/runtime/presentation/protocol/queries.ts";
-import type { ClientEvent } from "../../../harness/runtime/presentation/protocol/events.ts";
+import type { GlobalQuery, Query, WorkspaceQuery } from "../../../protocol/queries.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
 import { notificationSessionLabel } from "../../shared/notification.ts";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { useLayout } from "./use-layout.ts";
 import { useSessionActivity } from "@/features/sessions/use-session-activity.ts";
-import { sessionList } from "../../../harness/runtime/presentation/session-list.ts";
+import { sessionList } from "../../../client/session-list.ts";
 import { useSessionSearch } from "@/features/sessions/use-session-search.ts";
 import { useHostState } from "./use-host-state.ts";
 import { useConnection } from "@/connection/use-connection.ts";

@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";
-import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+import { parseJsonc } from "./jsonc.ts";
 import { ancestorDirectories } from "../resources/paths.ts";
 import type { ProjectText } from "../resources/text.ts";
 import { agentSchemaPath, defaultAgentConfigPath } from "../../platform/installation.ts";
@@ -58,13 +58,12 @@ export const CONFIG_DEFINITIONS = {
 };
 
 function parseLayer<K extends ConfigLayerKind>(definition: ConfigDefinition, source: LayerPath<K>, text: string): ConfigLayer<K> {
-	const errors: ParseError[] = [];
-	const value: unknown = parse(text.replace(/^\uFEFF/u, ""), errors, { allowTrailingComma: true });
+	const { value, errors } = parseJsonc(text);
 	const label = `${definition.label} ${source.kind} config`;
 	const details = { layer: source.kind, path: source.path };
 	const first = errors[0];
 	if (first) throw new ConfigError(`${label} is not valid JSONC.`, {
-		...details, error: printParseErrorCode(first.error), offset: first.offset,
+		...details, error: first.error, offset: first.offset,
 	});
 	if (!isRecord(value)) throw new ConfigError(`${label} must be an object.`, details);
 	return { ...source, value };

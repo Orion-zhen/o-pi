@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { fade, settle } from "@/ui/motion/transitions.ts";
-import type { ToolOutputView, ToolState } from "../../../../../harness/runtime/presentation/messages/types.ts";
-import { clean } from "@/ui/content/format.ts";
+import type { ToolOutputView, ToolState } from "../../../../../protocol/messages.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
 
 export const toolStates: Record<ToolState, string> = {
 	preparing: "生成参数", pending: "等待执行", running: "执行中", completed: "完成", failed: "执行失败", stopped: "已停止", unavailable: "无执行结果",
@@ -18,7 +18,7 @@ const tools = {
 	bash: { label: "运行", icon: Terminal }, powershell: { label: "运行", icon: Terminal }, websearch: { label: "搜索网页", icon: Globe }, webfetch: { label: "读取网页", icon: Globe },
 };
 export function errorSummary(tool: { output?: ToolOutputView | undefined; error?: string }): string {
-	if (tool.error !== undefined) return clean(tool.error);
+	if (tool.error !== undefined) return stripAnsi(tool.error);
 	return tool.output?.preview.error ?? "";
 }
 

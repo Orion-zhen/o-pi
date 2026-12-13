@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { RefreshCw } from "lucide-react";
-import type { GlobalQuery, Query } from "../../../../harness/runtime/presentation/protocol/queries.ts";
-import type { StorageGroup } from "../../../../harness/runtime/presentation/storage.ts";
-import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
+import type { StorageGroup } from "../../../../protocol/storage.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";

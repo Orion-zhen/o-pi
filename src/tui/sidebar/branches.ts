@@ -1,5 +1,5 @@
-import { buildSessionTree, messageText } from "../../harness/runtime/presentation/tree.ts";
-import type { HistoryEntry } from "../../harness/runtime/presentation/messages/types.ts";
+import { buildSessionTree, messageText } from "../../transcript/session-tree.ts";
+import type { HistoryEntry } from "../../protocol/messages.ts";
 import { bold, line } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 

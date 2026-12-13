@@ -5,7 +5,7 @@ import { listDepth, settle } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { useStartupLists } from "@/ui/motion/startup-entrance.tsx";
 import { ChevronRight, FolderClosed, RefreshCw } from "lucide-react";
-import type { SessionInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionInfo } from "../../../../harness/session/history/types.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import type { SessionRow } from "./use-session-activity.ts";
 import type { SessionSearchResults } from "./use-session-search.ts";

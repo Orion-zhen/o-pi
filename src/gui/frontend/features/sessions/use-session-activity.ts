@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { isRecord } from "../../../../harness/platform/record.ts";
-import type { SessionActivity } from "../../../../harness/runtime/presentation/protocol/state.ts";
-import type { SessionListItem } from "../../../../harness/runtime/presentation/session-list.ts";
+import type { SessionActivity } from "../../../../protocol/session-snapshot.ts";
+import type { SessionListItem } from "../../../../client/session-list.ts";
 
 export type SessionReadState = SessionActivity & { unread: boolean };
 export type SessionRow = SessionListItem<SessionReadState>;

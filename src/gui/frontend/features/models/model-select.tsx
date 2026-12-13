@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Check, ChevronDown, Search } from "lucide-react";
-import type { ModelInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ModelInfo } from "../../../../protocol/session-snapshot.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { Button } from "@/ui/button.tsx";
 import { usePickerNavigation } from "@/ui/use-picker-navigation.ts";
@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import { ListScroll } from "@/ui/list-scroll.tsx";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { fade, settle } from "@/ui/motion/transitions.ts";
-import { modelKey, modelSearch } from "../../../../harness/runtime/presentation/model-catalog.ts";
+import { modelKey, modelSearch } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 

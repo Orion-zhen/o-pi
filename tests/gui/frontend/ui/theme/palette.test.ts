@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { generatePalette } from "../../../../../src/gui/frontend/ui/theme/palette.ts";
 import { alpha, composite, contrast, hex, toHex } from "../../../../../src/gui/frontend/ui/theme/color.ts";
-import { readGuiDefaults } from "../../../../../src/harness/runtime/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../../src/host/config/preferences.ts";
 
 for (const mode of ["light", "dark"] as const) {
 	it.each(["#007AFF", "#AF52DE", "#FFFFFF", "#000000"])(`${mode} 主题色 %s 保持文字对比度与独立交互状态`, (seed) => {

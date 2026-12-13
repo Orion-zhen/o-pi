@@ -1,10 +1,10 @@
 import { act, createElement } from "react";
 import { expect, it, vi } from "vitest";
 import type { GuiConnection } from "../../../../src/gui/shared/protocol/connection.ts";
-import type { ClientEvent } from "../../../../src/harness/runtime/presentation/protocol/events.ts";
+import type { ClientEvent } from "../../../../src/protocol/events.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { useGui } from "../../../../src/gui/frontend/app/use-gui.ts";
-import { readGuiDefaults } from "../../../../src/harness/runtime/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../src/host/config/preferences.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { useReactFixture } from "../../helpers/react-fixture.ts";
 

@@ -1,5 +1,5 @@
 import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
-import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 
 export function useSummaryLabel(summary: SessionSnapshot["compacting"]) {
 	const seconds = useSecondsUntil(summary ? summary.retry?.retryAt ?? null : null);

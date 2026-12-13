@@ -13,7 +13,7 @@ it("切回模型和回到旧分支时恢复各自的思考等级，重载后遵�
 	const { session } = runtime;
 	try {
 		const original = session.model;
-		const other = runtime.services.modelRuntime.getModel("gateway", "other");
+		const other = runtime.session.modelRuntime.getModel("gateway", "other");
 		if (!original || !other) throw new Error("缺少测试模型");
 		session.setThinkingLevel("high");
 		const question = session.sessionManager.appendMessage({ role: "user", content: "旧分支问题", timestamp: 1 });

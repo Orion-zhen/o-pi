@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { SessionDialog } from "../../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { SessionDialog } from "../../../../src/protocol/dialogs.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 

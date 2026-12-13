@@ -1,4 +1,5 @@
 import path from "node:path";
+import { within } from "./paths.ts";
 
 const active = new Set<{ file: string }>();
 
@@ -10,9 +11,5 @@ export function retainStoragePath(file: string): () => void {
 }
 
 export function storagePathInUse(file: string): boolean {
-	const target = path.resolve(file);
-	return [...active].some(({ file }) => {
-		const relative = path.relative(target, file);
-		return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-	});
+	return active.values().some(entry => within(file, entry.file));
 }

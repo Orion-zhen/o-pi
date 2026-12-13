@@ -1,8 +1,8 @@
 import { useContext, useState } from "react";
 import { NotificationErrorContext } from "@/ui/notifications.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
-import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { Send } from "@/connection/connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { AnimatePresence } from "motion/react";

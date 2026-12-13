@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useSyncExternalStore } from "react";
-import type { Query, WorkspaceQuery } from "../../../../harness/runtime/presentation/protocol/queries.ts";
+import type { Query, WorkspaceQuery } from "../../../../protocol/queries.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { WorkspaceState, type WorkspacePane } from "./workspace-state.ts";
 import type { TreeEntry } from "./workspace-tree-rows.ts";

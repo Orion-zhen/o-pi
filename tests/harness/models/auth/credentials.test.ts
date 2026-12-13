@@ -1,6 +1,7 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { getOrCreateDeviceId } from "../../../../src/harness/models/auth/device-id.ts";
 import { FileCredentials } from "../../../../src/harness/models/auth/credentials.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
 import { loadProvider } from "../fixtures.ts";
@@ -80,4 +81,13 @@ it("检查内置服务是否已配置时不运行密钥命令，请求凭据时�
 	await expect(stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
 	expect((await runtime.getAuth("openai"))?.auth.apiKey).toBe("fixture");
 	expect(await readFile(marker, "utf8")).toBe("called");
+});
+
+it("设备标识跨会话保留，不创建用户偏好或 Pi 设置", async () => {
+	const agent = temp.path;
+	const id = getOrCreateDeviceId();
+	expect(getOrCreateDeviceId()).toBe(id);
+	expect(await readFile(join(agent, "state/device-id"), "utf8")).toBe(id);
+	await expect(readFile(join(agent, "settings.json"))).rejects.toMatchObject({ code: "ENOENT" });
+	await expect(readFile(join(agent, "configs/session.jsonc"))).rejects.toMatchObject({ code: "ENOENT" });
 });

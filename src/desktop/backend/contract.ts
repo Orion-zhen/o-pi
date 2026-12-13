@@ -1,5 +1,5 @@
-import type { SessionActivity } from "../../harness/runtime/presentation/protocol/state.ts";
-import type { FeedbackTone } from "../../harness/runtime/presentation/protocol/events.ts";
+import type { SessionActivity } from "../../protocol/session-snapshot.ts";
+import type { FeedbackTone } from "../../protocol/events.ts";
 import type { GuiDelivery } from "../../gui/shared/protocol/sync.ts";
 import type { GuiControl } from "../../gui/shared/protocol/connection.ts";
 

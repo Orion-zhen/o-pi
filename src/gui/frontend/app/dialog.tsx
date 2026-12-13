@@ -2,10 +2,10 @@ import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
 import { useId, useState } from "react";
 import { Clock3, ShieldCheck } from "lucide-react";
 import { ApprovalActions, Choices, type ResponseControls } from "./approval-actions.tsx";
-import type { SessionDialog, ShellApprovalDetails } from "../../../harness/runtime/presentation/protocol/state.ts";
+import type { SessionDialog, ShellApprovalDetails } from "../../../protocol/dialogs.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
-import { clean } from "@/ui/content/format.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
 import { Feedback } from "@/ui/feedback.tsx";
 import { ShellApproval } from "@/features/chat/tools/shell-approval.tsx";
 import { ToolApproval } from "@/features/chat/tools/tool-approval.tsx";
@@ -28,7 +28,7 @@ export function Dialog({ dialog, send, reveal, restoreFocus }: { dialog: Session
 			onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
 			<DialogHeader>
 				{!approval && <DialogDescription className="flex items-center gap-2"><ShieldCheck className="size-4" />{dialog.kind === "select" ? "请选择" : "需要输入"}</DialogDescription>}
-				<DialogTitle className="dialog-title">{approval && <ShieldCheck aria-hidden="true" className="size-[1em] shrink-0" />}{clean(dialog.title)}</DialogTitle>
+				<DialogTitle className="dialog-title">{approval && <ShieldCheck aria-hidden="true" className="size-[1em] shrink-0" />}{stripAnsi(dialog.title)}</DialogTitle>
 			</DialogHeader>
 			{!approval && dialog.deadline !== null && <Deadline at={dialog.deadline} />}
 			<DialogBody dialog={dialog} reveal={reveal} respond={respond} pending={pending} submit={submit} />
@@ -60,7 +60,7 @@ function DialogInput({ dialog, respond, pending }: { dialog: Extract<SessionDial
 	const [value, setValue] = useState(dialog.initial);
 	return <><form id={formId} className="dialog-form" onSubmit={(event) => { event.preventDefault(); respond(value); }}>
 		<Input aria-label="输入内容" autoFocus autoComplete="off" type={dialog.kind === "secret" ? "password" : "text"}
-			placeholder={clean(dialog.placeholder)} disabled={pending} value={value} onChange={(event) => setValue(event.target.value)} />
+			placeholder={stripAnsi(dialog.placeholder)} disabled={pending} value={value} onChange={(event) => setValue(event.target.value)} />
 	</form><div className="dialog-actions">
 		<Button variant="outline" disabled={pending} onClick={() => respond(null)}>取消</Button>
 		<Button type="submit" form={formId} disabled={pending}>提交</Button>

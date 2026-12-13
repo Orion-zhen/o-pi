@@ -5,7 +5,7 @@ import { Hint } from "../tooltip.tsx";
 import { CodeBlock } from "./code-block.tsx";
 import { MermaidBlock } from "./mermaid-block.tsx";
 import { FileLinksContext, fileLinkHref } from "./file-links.ts";
-import { clean } from "./format.ts";
+import { stripAnsi } from "./format.ts";
 import { ExternalLink } from "./external-link.tsx";
 import { TextReveal, RevealedText, rehypeTextReveal } from "./text-reveal.tsx";
 import "./math.css";
@@ -16,7 +16,7 @@ export function StreamingText({ text, active }: { text: string; active: boolean 
 	if (active && !revealMounted) setRevealMounted(true);
 	const content = <MarkdownText text={text} reveal={revealMounted} />;
 	return <Streaming value={active}>
-		<div className="streaming-markdown">{revealMounted ? <TextReveal text={clean(text)} active={active}>{content}</TextReveal> : content}</div>
+		<div className="streaming-markdown">{revealMounted ? <TextReveal text={stripAnsi(text)} active={active}>{content}</TextReveal> : content}</div>
 	</Streaming>;
 }
 
@@ -71,5 +71,5 @@ function MarkdownCode({ children: child }: ComponentProps<"pre">) {
 const revealPlugins = [rehypeTextReveal];
 export const MarkdownText = memo(function MarkdownText({ text, reveal = false }: { text: string; reveal?: boolean }) {
 	return <Markdown remarkPlugins={markdownPlugins} rehypePlugins={reveal ? revealPlugins : undefined}
-		components={markdownComponents} urlTransform={markdownUrl}>{clean(text)}</Markdown>;
+		components={markdownComponents} urlTransform={markdownUrl}>{stripAnsi(text)}</Markdown>;
 });

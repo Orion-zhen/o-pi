@@ -1,9 +1,9 @@
 import { act, createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MessagePayloads } from "../../../../../../src/harness/runtime/presentation/projection/payloads.ts";
-import { SessionHistory } from "../../../../../../src/harness/runtime/presentation/projection/history.ts";
-import type { ToolOutputView, ToolResultView } from "../../../../../../src/harness/runtime/presentation/messages/types.ts";
-import type { Query } from "../../../../../../src/harness/runtime/presentation/protocol/queries.ts";
+import { AttachmentStore } from "../../../../../../src/transcript/attachment-store.ts";
+import { TranscriptHistory } from "../../../../../../src/transcript/history.ts";
+import type { ToolOutputView, ToolResultView } from "../../../../../../src/protocol/messages.ts";
+import type { Query } from "../../../../../../src/protocol/queries.ts";
 import type { PayloadQuery } from "../../../../../../src/gui/frontend/connection/query-context.ts";
 import { ToolActivity } from "../../../../../../src/gui/frontend/features/chat/tools/tool-activity.tsx";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
@@ -12,7 +12,7 @@ import { createTestSession } from "../../../../../helpers/session-manager.ts";
 
 const query = vi.fn<Query<PayloadQuery>>();
 const renderRoot = useChatFixture(query as Query<PayloadQuery>);
-let payloads: MessagePayloads;
+let payloads: AttachmentStore;
 const large = (text: string) => ({ content: [{ type: "text" as const, text: text.repeat(70_000) }] });
 const progress = (text: string) => payloads.progress(shell.id, shell.name, large(text));
 const output = () => document.querySelector('pre[aria-label="输出"]')?.textContent;
@@ -22,7 +22,7 @@ function render(value: ToolOutputView, state: "running" | "completed" = "running
 }
 
 beforeEach(() => {
-	payloads = new MessagePayloads();
+	payloads = new AttachmentStore();
 	query.mockReset().mockImplementation(async ({ id }) => payloads.toolOutput(id));
 });
 
@@ -58,7 +58,7 @@ describe("大工具结果按需查询", () => {
 		const manager = createTestSession();
 		manager.appendMessage(assistant([shell]));
 		manager.appendMessage({ role: "toolResult", toolCallId: shell.id, toolName: shell.name, content, isError: false, timestamp: 1 });
-		const message = new SessionHistory(payloads).project(manager).entries.flatMap((entry) => entry.messages).find((item) => item.role === "toolResult");
+		const message = new TranscriptHistory(payloads).project(manager).entries.flatMap((entry) => entry.messages).find((item) => item.role === "toolResult");
 		if (!message) throw new Error("缺少历史结果");
 		await render(message.output, "completed");
 		expect(query).toHaveBeenCalledOnce();

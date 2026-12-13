@@ -1,7 +1,7 @@
 import { fuzzyFilter, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui";
 import type { Workbench } from "../workbench/workbench.ts";
-import { fileReference, trailingFileReference } from "../../harness/runtime/presentation/file-reference.ts";
-import type { SessionSnapshot } from "../../harness/runtime/presentation/protocol/state.ts";
+import { fileReference, trailingFileReference } from "../../client/file-reference.ts";
+import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { commands } from "../commands/catalog.ts";
 import { modelSuggestions } from "../commands/models.ts";
 

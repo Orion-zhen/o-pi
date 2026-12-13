@@ -126,6 +126,13 @@ export interface SessionProjection {
 	branch: SessionEntry[];
 	entries: ProjectedSessionEntry[];
 	messages: AgentMessage[];
-	thinkingLevel: string;
+	thinkingLevel: string | undefined;
 	model: { provider: string; modelId: string } | null;
+}
+
+export interface SessionInfo {
+	path: string;
+	cwd: string;
+	title: string;
+	modified: string;
 }

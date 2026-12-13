@@ -1,3 +1,6 @@
+import { RemoteFileTools } from "../../../tools/files/workspace/remote-tools.ts";
+import { remoteMcp } from "../../../tools/mcp/remote.ts";
+import { remoteShell } from "../../../tools/shell/remote.ts";
 import { getAgentDir } from "../../../platform/storage/agent-paths.ts";
 import { LocalFileTools } from "../../../tools/files/workspace/local-tools.ts";
 import { directoryInstruction } from "../../../context/system-prompt/project-context.ts";
@@ -14,12 +17,14 @@ import { RemoteProjectSkills } from "./skills.ts";
 
 export function createRemoteSession(workspace: RemoteWorkspace, localState: string, profilePrompt?: string) {
 	const project = new RemoteProjectSkills(workspace);
+	const shell = remoteShell(workspace);
+	const mcpFile = `${workspace.target.authority}:${workspace.paths.join(workspace.root, ".pi", "mcp.json")}`;
 	const ownsCwd = (cwd: string) => isRemoteSessionCwd(cwd, localState);
 	const trustedProject = (ctx: { cwd: string; isProjectTrusted(): boolean }) => ownsCwd(ctx.cwd) && ctx.isProjectTrusted();
 	const site: WorkspaceSite = { platform: workspace.platform, paths: workspace.paths, cwd: () => workspace.root, label: workspace.label,
 		configProject: ctx => ownsCwd(ctx.cwd) ? workspace.configProject : undefined,
 		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting,
-		bash: true, hasPowerShell: workspace.hasPowerShell, readEnvironment: workspace.shell.readEnvironment };
+		bash: true, hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment };
 	const prompt = workspacePrompt(site, {
 		project, profile: profilePrompt, accepts: ctx => ownsCwd(ctx.cwd),
 		async loadInputs(prompt, ctx) {
@@ -42,27 +47,25 @@ export function createRemoteSession(workspace: RemoteWorkspace, localState: stri
 			}
 		},
 	});
-	const openTools = (context: () => { cwd: string } | undefined) => {
-		const host = workspace.fileTools(() => { const ctx = context(); return loadLspConfigResult(ctx && site.configProject(ctx)); });
-		const personal = { host: new LocalFileTools(), location: hostSite };
-		const files = new FileRoutes({ host, location: site }, personal, project.id);
-		return bindWorkspaceTools(files, host, workspace.shell.prepare);
-	};
-	const userBash: HarnessWorkspace["userBash"] = (shell, ctx) => ({ exec: async (command, _cwd, options) => {
+	const userBash: HarnessWorkspace["userBash"] = (tools, ctx) => ({ exec: async (command, _cwd, options) => {
 		if (!ownsCwd(ctx.cwd)) throw new Error("Session belongs to a different workspace");
-		const script = await shell.resolveSkills("bash", { command }, ctx, options.signal);
+		const script = await tools.resolveSkills("bash", { command }, ctx, options.signal);
 		if (script.kind === "error") throw new Error(script.message);
-		return workspace.shell.execBash(script.command, options.onData, options.signal);
+		return shell.execBash(script.command, options.onData, options.signal);
 	} });
 	return {
-		userBash, openTools(cwd: string) {
+		userBash,
+		openTools(cwd) {
 			if (!ownsCwd(cwd)) throw new Error("Session belongs to a different workspace");
-			return openTools(() => ({ cwd }));
+			const host = new RemoteFileTools(workspace.worker, () => loadLspConfigResult(workspace.configProject));
+			const personal = { host: new LocalFileTools(), location: hostSite };
+			const files = new FileRoutes({ host, location: site }, personal, project.id);
+			return bindWorkspaceTools(files, host, shell.prepare);
 		},
 		async closeTools() { project.clear(); },
 		agentWorkspace: bindRemoteAgents(workspace, ownsCwd), prompt, project, site, gitRevision: workspace.gitRevision,
 		loadDefaults: projectToolDefaults(workspace, trustedProject),
-		mcp: workspace.mcp(trustedProject),
+		mcp: remoteMcp(workspace.worker, mcpFile, trustedProject),
 		async discoverProjectResources(cwd, resources) {
 			if (!ownsCwd(cwd)) return;
 			await project.discover(resources);

@@ -7,14 +7,14 @@ import { Rocket, Zap } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-speed/types.ts";
-import type { SessionSnapshot } from "../../../../harness/runtime/presentation/protocol/state.ts";
-import type { ClientAction } from "../../../../harness/runtime/presentation/protocol/actions.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { controlShift, listDepth, settle } from "@/ui/motion/transitions.ts";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue, ToolbarSelectTrigger } from "@/ui/select.tsx";
-import { modelCatalog, modelKey } from "../../../../harness/runtime/presentation/model-catalog.ts";
+import { modelCatalog, modelKey } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 

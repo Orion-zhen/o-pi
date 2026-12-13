@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { transcriptReplies } from "../../../../../harness/runtime/presentation/transcript/transcript-replies.ts";
-import { idleTranscript, isReplyBoundary, type TranscriptSource } from "../../../../../harness/runtime/presentation/transcript/transcript-items.ts";
+import { transcriptReplies } from "../../../../../transcript/replies.ts";
+import { idleTranscript, isReplyBoundary, type TranscriptSource } from "../../../../../transcript/items.ts";
 
 /** 流式更新只投影最后一个消息组，历史分组不随每段输出重新构造。 */
 export function useTranscriptRows(source: TranscriptSource, pruned: ReadonlySet<string>) {

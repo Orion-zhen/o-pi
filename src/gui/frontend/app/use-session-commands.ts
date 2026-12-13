@@ -2,8 +2,8 @@ import { useEffect, useMemo } from "react";
 import type { SessionState } from "@/features/sessions/session-state.ts";
 import type { GuiConnection } from "../../shared/protocol/connection.ts";
 import type { BoundAction } from "@/connection/connection.ts";
-import type { ClientActionResult } from "../../../harness/runtime/presentation/protocol/actions.ts";
-import type { Query } from "../../../harness/runtime/presentation/protocol/queries.ts";
+import type { ClientActionResult } from "../../../protocol/actions.ts";
+import type { Query } from "../../../protocol/queries.ts";
 import { isLoginAction, useAuthActions } from "@/features/auth/use-auth-actions.ts";
 
 export function useSessionCommands({ send, query, connected }: Pick<GuiConnection, "send" | "query"> & { connected: boolean }, session: SessionState | null, closePanel: () => void) {

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 import { modelFixture, sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
-import type { SessionSnapshot } from "../../../../../src/harness/runtime/presentation/protocol/state.ts";
+import type { SessionSnapshot } from "../../../../../src/protocol/session-snapshot.ts";
 
 function welcomeSnapshot(): SessionSnapshot {
 	const model = modelFixture();

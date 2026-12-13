@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { Bot, Plus, RotateCw } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import type { ReviewState } from "../../../harness/tools/approval/review/dialog-types.ts";
-import { RETRY_APPROVAL_REVIEW, type ApprovalContent } from "../../../harness/runtime/presentation/protocol/state.ts";
+import { RETRY_APPROVAL_REVIEW, type ApprovalContent } from "../../../protocol/dialogs.ts";
 import type { ResponseControls } from "./approval-actions.tsx";
 import { Button } from "@/ui/button.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";

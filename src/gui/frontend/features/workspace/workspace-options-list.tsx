@@ -4,7 +4,7 @@ import { Home } from "lucide-react";
 import { Check } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
-import type { WorkspaceInfo } from "../../../../harness/runtime/presentation/protocol/state.ts";
+import type { WorkspaceInfo } from "../../../../protocol/session-snapshot.ts";
 import { activityLabels, workspaceActivities, type SessionReadState } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
