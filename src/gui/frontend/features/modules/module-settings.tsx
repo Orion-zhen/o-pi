@@ -8,7 +8,7 @@ import { compile } from "@earendil-works/pi-schema";
 import { displayField, moduleConfigFields } from "./module-schema.ts";
 import { Input } from "@/ui/input.tsx";
 import { configAt as at, equalConfigValues } from "../../../../harness/config/values.ts";
-import type { ModelInfo } from "../../../../protocol/session-snapshot.ts";
+import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { Query, GlobalQuery } from "../../../../protocol/queries.ts";
 import type { ModuleConfigDocument, ModuleConfigId } from "../../../../protocol/config/modules.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
@@ -16,6 +16,7 @@ import { ConfigDocument } from "@/forms/config-document.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { moduleGroups, type ConfigField } from "./module-fields.ts";
 import { ConfigRow } from "./field-control.tsx";
+import { DefaultToolsRow } from "./default-tools-row.tsx";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
 import { SettingsDisclosure, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
@@ -23,14 +24,15 @@ import { SearchProviderSettings } from "./search-provider-settings.tsx";
 import { SearchApiKeyRow } from "./search-api-key-control.tsx";
 
 interface Props {
-	title: string; id: ModuleConfigId; query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean; models: ModelInfo[]; currentModel: ModelInfo | null;
+	title: string; id: ModuleConfigId; query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean;
+	models: ModelInfo[]; currentModel: ModelInfo | null; tools?: SessionSnapshot["tools"];
 }
 export function ModuleSettings({ query, ...props }: Props) {
 	const load = useCallback(() => query({ query: "moduleConfig", id: props.id }), [props.id, query]);
 	return <ConfigDocument title={props.title} load={load}>{(initial) => <ModuleEditor {...props} query={query} initial={initial} />}</ConfigDocument>;
 }
 
-function ModuleEditor({ initial, title, id, query, send, disabled, models, currentModel }: Props & { initial: ModuleConfigDocument }) {
+function ModuleEditor({ initial, title, id, query, send, disabled, models, currentModel, tools = [] }: Props & { initial: ModuleConfigDocument }) {
 	const { defaults, schema } = initial;
 	const editor = useTextConfigDraft(initial.content, "{}\n");
 	const { document, draft } = editor;
@@ -73,6 +75,8 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		const defaultValue = at(defaults, field.path);
 		const value = valueAt(field.path);
 		const locked = blocked || (field.enabledBy !== undefined && valueAt(field.enabledBy) !== true);
+		if (field.type === "defaultTools") return <DefaultToolsRow key={field.path} label={schema.title} tools={tools} disabled={locked}
+			value={value} defaultValue={defaultValue} change={value => change(field.path, value)} />;
 		const reset = { defaultValue, apply: () => change(field.path, undefined) };
 		if (id === "webTools" && field.path.startsWith("websearch.") && field.path.endsWith(".api_key") && typeof value === "string") {
 			const label = schema.title;

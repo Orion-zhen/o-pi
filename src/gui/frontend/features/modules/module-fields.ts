@@ -2,7 +2,7 @@ import type { ModuleConfigId } from "../../../../protocol/config/modules.ts";
 
 export interface ConfigField<Path extends string = string> {
 	path: Path;
-	type?: "model" | "thinking" | "profile" | "searchProviders";
+	type?: "model" | "thinking" | "profile" | "searchProviders" | "defaultTools";
 	enabledBy?: string;
 	unit?: string;
 }
@@ -48,7 +48,7 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		group("任务执行", ["max_concurrency", "timeout_seconds"]),
 	],
 	tools: [
-		group("工具选择", ["default_tools", "extensions"]),
+		group("工具选择", [{ path: "default_tools", type: "defaultTools" }, "extensions"]),
 		group("Codemode", [{ path: "codemode.inline_budget", unit: "token" }, "codemode.max_workers", "codemode.max_output_tokens"]),
 	],
 	shellTools: [

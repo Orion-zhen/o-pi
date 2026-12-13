@@ -54,7 +54,7 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 		});
 	};
 	const module = (id: ModuleConfigId, title: string) => <ModuleSettings id={id} title={title} query={globalQuery} send={dispatch}
-		disabled={!connected} models={snapshot?.models ?? []} currentModel={snapshot?.model ?? null} />;
+		disabled={!connected} models={snapshot?.models ?? []} currentModel={snapshot?.model ?? null} tools={snapshot?.tools ?? []} />;
 	const content = (id: SettingsCategory) => {
 		switch (id) {
 			case "appearance": return <GuiSettings title="界面外观" section="appearance" />;
