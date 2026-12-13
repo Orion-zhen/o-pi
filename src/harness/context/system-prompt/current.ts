@@ -13,7 +13,6 @@ interface PromptContext {
 
 export async function prepareSystemPrompt(ctx: PromptContext, workspace: PromptWorkspace, messages: AgentMessage[]) {
 	const base = await workspace.prepare(ctx.promptOptions(), ctx);
-	if (!base) throw new Error("Session belongs to a different workspace");
 	return { base, updates: systemPromptUpdates(messages, base) };
 }
 

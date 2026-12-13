@@ -7,7 +7,7 @@ export async function openFixtureSession(manager: SessionManager, signal = new A
 	const runtime = await openWorkspaceSession(manager, { trust: new Map(), remote: undefined, signal,
 		event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
 		mcp: { changed() {}, openUrl() {} },
-		host: { kind: "interactive", ui, title: {}, approval: async () => ({ kind: "denied" }), store: new SessionApprovalStore(),
+		host: { kind: "interactive", ui, title: { changed() {} }, approval: async () => ({ kind: "denied" }), store: new SessionApprovalStore(),
 			observeSubagent: () => { throw new Error("未预期的子代理调用"); },
 			resourceWarnings() {}, attention() {} }, onModels(_config, error) { if (error) throw new Error(error); },
 	});

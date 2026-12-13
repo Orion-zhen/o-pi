@@ -1,11 +1,9 @@
 import type { TitlePresentation } from "./auto-title/session.ts";
 import type { WorkspaceModels } from "../models/workspace-models.ts";
-import type { createAssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { SessionManager } from "./history/manager.ts";
 import type { CacheWarmer } from "../models/requests/cache-warmer.ts";
-import type { SessionModelConfig } from "../models/config/session-config.ts";
 import type { WorkspaceSettings } from "./settings/workspace.ts";
 import type { HarnessWorkspace } from "./workspace.ts";
 import type { Attention } from "../integrations/attention.ts";
@@ -24,7 +22,7 @@ export type SessionHost = {
 	ui: SessionUI;
 	title: TitlePresentation;
 	observeSubagent: ObserveSubagent;
-	approval: ApprovalPresenter | undefined;
+	approval: ApprovalPresenter;
 	store: SessionApprovalStore;
 	resourceWarnings(warnings: string[]): void;
 	attention(value: Attention): void;
@@ -32,7 +30,7 @@ export type SessionHost = {
 	kind: "subagent";
 	ui: SessionUI;
 	tools: string[];
-	parentApproval: ParentApproval | undefined;
+	parentApproval: ParentApproval;
 	profilePrompt?: string;
 	selection: InitialSelection;
 };
@@ -48,16 +46,13 @@ export interface SessionConfig {
 	agent: Agent;
 	settingsManager: WorkspaceSettings;
 	modelRuntime: WorkspaceModels;
-	modelConfig: SessionModelConfig;
 	cacheWarmer: CacheWarmer;
 	sessionManager: SessionManager;
 	initialActiveToolNames: string[];
-	performance: ReturnType<typeof createAssistantPerformanceTracker>;
 	sessionStartEvent: SessionStartEvent;
 }
 
 export interface PromptOptions {
 	images?: ImageContent[];
 	streamingBehavior?: "steer" | "followUp";
-	source?: "interactive" | "internal";
 }

@@ -18,7 +18,7 @@
 | `src/harness/tools/files/register.ts` | 注册工具、绑定遥测和管理资源 |
 | `src/harness/tools/files/*/schema.ts` | 参数 schema，参数类型由 schema 推导 |
 | `src/harness/tools/files/*/types.ts` | 成功结果的结构定义，同时用于 TypeScript 类型推导和远端响应解码校验 |
-| `src/harness/tools/files/workspace/` | 会话路由、LSP、技能与媒体适配 |
+| `src/harness/tools/files/workspace/` | 会话路由、LSP 与技能适配 |
 | `src/harness/tools/files/output/` | 生成模型可见的内容和结构化输出 |
 | `src/harness/tools/files/runtime/` | 主机、版本观测与 Bash 变更作用域 |
 | `src/harness/workspace/filesystem/contracts/` | 路径引用和能力契约 |
@@ -42,7 +42,7 @@
 
 ## 工具端口
 
-- `read` 使用结构、图片和 PDF 端口，缺失路径建议由自身排名。`read` 和 `webfetch` 通过 `withPdf` 读页。文档绑定本次调用的取消信号，回调结束后释放。
+- `read` 按文件类型选择文本、图片或 PDF 处理，缺失路径建议由自身排名。`read` 和 `webfetch` 通过 `withPdf` 读页。文档绑定本次调用的取消信号，回调结束后释放。
 - `write`、`edit` 和编辑预览使用 `shared/display-diff.ts` 的 `generateDiffString` 生成差异。写入和编辑通过 LSP 端口收集诊断。
 - `grep` 使用绑定范围与快照的代码分析端口。
 - `find` 在路径发现结果上执行本地 fzf 排名。

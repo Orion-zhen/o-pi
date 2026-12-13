@@ -47,7 +47,7 @@ export async function executeBash(executable: string | undefined, command: strin
 
 export function createModelShell(bashPath: string | undefined) {
 	const shells = {
-		bash: createLocalBashOperations(bashPath === undefined ? undefined : { shellPath: bashPath }),
+		bash: createLocalBashOperations(bashPath),
 		powershell: createLocalPowerShellOperations(),
 	};
 	return async (call: ModelShellRequest, signal: AbortSignal, { update, json }: Reply) => {

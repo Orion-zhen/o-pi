@@ -169,9 +169,9 @@ it.each(["deferred", "direct"])("%s 服务总开关保留单工具选择和排�
 	expect(await readFile(mcpFile, "utf8")).toBe(original);
 });
 
-it("direct 工具参数无法直接声明时，只能从脚本发现和调用", async () => {
+it.each(["direct", "deferred", "codemode"])("%s 工具参数无法直接声明时，只能从脚本发现和调用", async exposure => {
 	await writeMcpFixture(temp.path, { scriptOnly: true });
-	await start("direct", false);
+	await start(exposure, false);
 	expect(readSnapshot(host).modelTools).not.toContain("tool_search");
 	await dispatchCurrent(host, prompt("普通模式"));
 	const declared = chatRequests[0]?.tools?.map(tool => tool.function.name);

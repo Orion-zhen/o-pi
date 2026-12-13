@@ -9,66 +9,34 @@ interface TextMeasurement {
 	lastAt: number;
 }
 
-interface ActiveMeasurement {
-	requestStartedAt: number | undefined;
-	firstThinkingAt?: number;
-	firstTextAt?: number;
-	texts: Map<number, TextMeasurement>;
-	bodyTps: Record<number, number | null>;
-}
+/** 按正文块记录到达时间，只在正文结束时分词。 */
+export class AssistantPerformanceTracker {
+	private texts = new Map<number, TextMeasurement>();
+	private bodyTps: Record<number, number | null> = {};
 
-/** 两端共用流式观测。只在正文结束时分词，避免分词开销影响到达时间。 */
-export function createAssistantPerformanceTracker() {
-	let requestStartedAt: number | undefined;
-	let active = createMeasurement(undefined);
-
-	return {
-		startRequest(): void {
-			requestStartedAt = performance.now();
-		},
-
-		startMessage(): void {
-			active = createMeasurement(requestStartedAt);
-			requestStartedAt = undefined;
-		},
-
-		updateMessage(message: AssistantMessage, event: AssistantMessageEvent): void {
+	updateMessage(message: MeasuredAssistantMessage, event: AssistantMessageEvent) {
+		if (event.type === "text_delta" && event.delta.length > 0) {
 			const at = performance.now();
-			if (event.type === "thinking_delta" && event.delta.trim().length > 0) {
-				active.firstThinkingAt ??= at;
-			} else if (event.type === "thinking_end" && event.content.trim().length > 0) {
-				active.firstThinkingAt ??= at;
-			} else if (event.type === "text_delta" && event.delta.length > 0) {
-				if (event.delta.trim().length > 0) active.firstTextAt ??= at;
-				const text = active.texts.get(event.contentIndex);
-				if (text) {
-					text.text += event.delta;
-					text.lastAt = at;
-				} else {
-					active.texts.set(event.contentIndex, { firstText: event.delta, text: event.delta, firstAt: at, lastAt: at });
-				}
-			} else if (event.type === "text_end") {
-				if (event.content.trim().length > 0) active.firstTextAt ??= at;
-				active.bodyTps[event.contentIndex] = textTps(active.texts.get(event.contentIndex), event.content, message);
-				publish(active, message, event.partial);
+			const text = this.texts.get(event.contentIndex);
+			if (text) {
+				text.text += event.delta;
+				text.lastAt = at;
+			} else {
+				this.texts.set(event.contentIndex, { firstText: event.delta, text: event.delta, firstAt: at, lastAt: at });
 			}
-		},
+		} else if (event.type === "text_end") {
+			this.bodyTps[event.contentIndex] = textTps(this.texts.get(event.contentIndex), event.content, message);
+			this.texts.delete(event.contentIndex);
+			const partial: MeasuredAssistantMessage = event.partial;
+			message.opiPerformance = partial.opiPerformance = { bodyTps: { ...this.bodyTps } };
+		}
+	}
 
-		endMessage(message: AssistantMessage): void {
-			publish(active, message);
-			requestStartedAt = undefined;
-			active = createMeasurement(undefined);
-		},
-
-		reset(): void {
-			requestStartedAt = undefined;
-			active = createMeasurement(undefined);
-		},
-	};
-}
-
-function createMeasurement(requestStartedAt: number | undefined): ActiveMeasurement {
-	return { requestStartedAt, texts: new Map(), bodyTps: {} };
+	endMessage(message: MeasuredAssistantMessage) {
+		message.opiPerformance = { bodyTps: this.bodyTps };
+		this.texts.clear();
+		this.bodyTps = {};
+	}
 }
 
 function textTps(text: TextMeasurement | undefined, content: string, message: AssistantMessage): number | null {
@@ -77,18 +45,4 @@ function textTps(text: TextMeasurement | undefined, content: string, message: As
 	const scope = { modelId: message.model };
 	const tokens = countTextTokensSync(content, scope).tokens - countTextTokensSync(text.firstText, scope).tokens;
 	return tokens > 0 ? tokens * 1_000 / (text.lastAt - text.firstAt) : null;
-}
-
-function publish(active: ActiveMeasurement, ...messages: MeasuredAssistantMessage[]): void {
-	const { requestStartedAt, firstTextAt, firstThinkingAt } = active;
-	const firstVisibleAt = firstThinkingAt === undefined ? firstTextAt
-		: firstTextAt === undefined ? firstThinkingAt : Math.min(firstThinkingAt, firstTextAt);
-	const latency = (at: number | undefined) => at === undefined || requestStartedAt === undefined ? null : at - requestStartedAt;
-	// 扩展事件先于 GUI 和会话落盘。元数据随消息保存，不依赖全局缓存。
-	const measurement = {
-		bodyTps: { ...active.bodyTps },
-		ttftWithThinkingMs: latency(firstVisibleAt),
-		ttftWithoutThinkingMs: latency(firstTextAt),
-	};
-	for (const message of messages) message.opiPerformance = measurement;
 }

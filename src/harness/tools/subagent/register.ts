@@ -24,7 +24,7 @@ const subagentParams = Type.Object(
 	{ additionalProperties: false },
 );
 
-export function bindSubagent(registerTool: RegisterWorkspaceTool, pi: SubagentPort, workspace: (ctx: AgentWorkspaceContext) => AgentWorkspace, observeRun: ObserveSubagent, approvalPresenter?: ApprovalPresenter) {
+export function bindSubagent(registerTool: RegisterWorkspaceTool, pi: SubagentPort, workspace: (ctx: AgentWorkspaceContext) => AgentWorkspace, observeRun: ObserveSubagent, approvalPresenter: ApprovalPresenter) {
 	const session = new SubagentSession();
 	registerTool<typeof subagentParams, SubagentDetails>({
 		tool: {
@@ -36,16 +36,14 @@ export function bindSubagent(registerTool: RegisterWorkspaceTool, pi: SubagentPo
 			execute(toolCallId, task, signal, onProgress, ctx) {
 				const runId = createRunId();
 				return executeSubagent(task, {
-					session, workspace: workspace(ctx), currentModel: ctx.model, currentThinkingLevel: pi.getThinkingLevel(),
+					session, workspace: workspace(ctx), currentModel: ctx.model, currentThinkingLevel: ctx.thinkingLevel,
 					codexSpeed: task.profile === undefined ? getCodexSpeed(ctx.model?.provider, ctx.sessionManager.getBranch()) : null,
-					availableTools: new Set(task.profile === undefined ? pi.getActiveTools() : pi.getAllTools().map(tool => tool.name)),
+					availableTools: new Set(task.profile === undefined ? pi.loadout.getActiveToolNames() : pi.loadout.getAllTools().map(tool => tool.name)),
 					signal, observeRun, ...(onProgress && { onProgress }),
 					onUsage: (message, agent) => {
 						if (!session.closed) recordModelUsage(pi, "subagent", message, agent);
 					},
-					...(ctx.hasUI && approvalPresenter && {
-						askApproval: (prompt, signal) => showGatePrompt(pi, ctx, approvalPresenter, { ...prompt, id: `${runId}:${prompt.id}` }, toolCallId, signal),
-					}),
+					askApproval: (prompt, signal) => showGatePrompt(pi, ctx, approvalPresenter, { ...prompt, id: `${runId}:${prompt.id}` }, toolCallId, signal),
 				}, runId);
 			},
 		},
@@ -56,7 +54,7 @@ export function bindSubagent(registerTool: RegisterWorkspaceTool, pi: SubagentPo
 		name: "agents",
 		description: "List available subagents",
 		handler: async (_args: string, ctx: Pick<GateContext, "model"> & { ui: Pick<GateContext["ui"], "notify"> }) => {
-			ctx.ui.notify(await queryAgentsSummary(pi, ctx.model), "info");
+			ctx.ui.notify(await queryAgentsSummary(pi.loadout, ctx.model), "info");
 		},
 	} };
 }

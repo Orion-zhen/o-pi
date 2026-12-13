@@ -1,13 +1,12 @@
 import { constants } from "node:fs";
 import { access as fsAccess } from "node:fs/promises";
-import { constants as osConstants } from "node:os";
-import { spawn } from "child_process";
+import { spawn } from "node:child_process";
 import { join, delimiter, win32 } from "node:path";
 import { getAgentDir } from "../../../platform/storage/agent-paths.ts";
 import { waitForChildProcess } from "./wait-process.ts";
 import { getShellConfig, getPowerShellConfig, SHELL_COMMAND_ENV_VAR, type ShellConfig } from "../../../platform/process/shell-config.ts";
-import { killProcessTree, trackDetachedChildPid, untrackDetachedChildPid } from "./process-tree.ts";
-export function getShellEnv(): NodeJS.ProcessEnv {
+
+function getShellEnv(): NodeJS.ProcessEnv {
 	const binDir = join(getAgentDir(), "bin");
 	const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
 	const currentPath = process.env[pathKey] ?? "";
@@ -20,24 +19,8 @@ export function getShellEnv(): NodeJS.ProcessEnv {
 		[pathKey]: updatedPath,
 	};
 }
-const MAX_TIMEOUT_MS = 2_147_483_647;
-const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
-
-function resolveTimeoutMs(timeout: number | undefined): number | undefined {
-	if (timeout === undefined) return undefined;
-	if (!Number.isFinite(timeout) || timeout <= 0) {
-		throw new Error("Invalid timeout: must be a finite number of seconds");
-	}
-
-	const timeoutMs = timeout * 1000;
-	if (timeoutMs > MAX_TIMEOUT_MS) {
-		throw new Error(`Invalid timeout: maximum is ${MAX_TIMEOUT_SECONDS} seconds`);
-	}
-	return timeoutMs;
-}
 
 export interface BashOperations {
-
 	exec: (
 		command: string,
 		cwd: string,
@@ -47,22 +30,16 @@ export interface BashOperations {
 			timeout?: number;
 			env?: NodeJS.ProcessEnv;
 		},
-	) => Promise<{ exitCode: number | null }>;
+	) => Promise<{ exitCode: number }>;
 }
 
-export class ShellTimeoutError extends Error {
-	readonly shellExit: { exitCode: number; afterSeconds: number } | undefined;
+const UTF8_OUTPUT_PREFIX = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n";
+const WINDOWS_POWERSHELL_EXIT_SUFFIX =
+	'\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and ("$($Error[0].FullyQualifiedErrorId)" -like "NativeCommandError*")) { exit 0 }\nexit 1';
 
-	constructor(timeout: number | undefined, shellExit: { exitCode: number; afterSeconds: number } | undefined) {
-		super(`timeout:${timeout}`);
-		this.shellExit = shellExit;
-	}
-}
-
-export function createLocalShellOperations(shellName: string, resolveShellConfig: () => ShellConfig): BashOperations {
+function createLocalShellOperations(shellName: "bash" | "PowerShell", resolveShellConfig: () => ShellConfig): BashOperations {
 	return {
 		exec: async (command, cwd, { onData, signal, timeout, env }) => {
-			const timeoutMs = resolveTimeoutMs(timeout);
 			signal?.throwIfAborted();
 			const shellConfig = resolveShellConfig();
 			try {
@@ -71,6 +48,11 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 				throw new Error(`Working directory does not exist: ${cwd}\nCannot execute ${shellName} commands.`);
 			}
 
+			signal?.throwIfAborted();
+			if (shellName === "PowerShell") {
+				const legacy = win32.basename(shellConfig.shell).toLowerCase() === "powershell.exe";
+				command = UTF8_OUTPUT_PREFIX + command + (legacy ? WINDOWS_POWERSHELL_EXIT_SUFFIX : "");
+			}
 			const transport = shellConfig.commandTransport ?? "argv";
 			const commandFromStdin = transport === "stdin";
 			const shellEnv = env ?? getShellEnv();
@@ -89,82 +71,15 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 				child.stdin?.on("error", () => {});
 				child.stdin?.end(command);
 			}
-			if (child.pid) trackDetachedChildPid(child.pid);
-			const startedAt = performance.now();
-			let shellExitedAfterMs: number | undefined;
-			child.once("exit", () => {
-				shellExitedAfterMs = performance.now() - startedAt;
-			});
-			let timedOut = false;
-			let exitedBeforeDeadlineAfterMs: number | undefined;
-			let timeoutHandle: NodeJS.Timeout | undefined;
-			const onAbort = () => {
-				if (child.pid) killProcessTree(child.pid);
-			};
-
-			try {
-
-				if (timeoutMs !== undefined) {
-					timeoutHandle = setTimeout(() => {
-						timedOut = true;
-						exitedBeforeDeadlineAfterMs = shellExitedAfterMs;
-
-						if (child.pid) killProcessTree(child.pid);
-					}, timeoutMs);
-				}
-
-				child.stdout?.on("data", onData);
-				child.stderr?.on("data", onData);
-
-				if (signal) {
-					if (signal.aborted) onAbort();
-					else signal.addEventListener("abort", onAbort, { once: true });
-				}
-
-				const exitCode = await waitForChildProcess(child);
-				signal?.throwIfAborted();
-
-				const signalCode = child.signalCode;
-				const resolvedExitCode = exitCode ?? (signalCode ? 128 + (osConstants.signals[signalCode] ?? 0) : 1);
-				if (timedOut) {
-					throw new ShellTimeoutError(
-						timeout,
-						exitedBeforeDeadlineAfterMs !== undefined
-							? { exitCode: resolvedExitCode, afterSeconds: Math.round(exitedBeforeDeadlineAfterMs / 100) / 10 }
-							: undefined,
-					);
-				}
-				return { exitCode: resolvedExitCode };
-			} finally {
-				if (child.pid) untrackDetachedChildPid(child.pid);
-				if (timeoutHandle) clearTimeout(timeoutHandle);
-				if (signal) signal.removeEventListener("abort", onAbort);
-			}
+			return waitForChildProcess(child, onData, signal, timeout);
 		},
 	};
 }
 
-export function createLocalBashOperations(options?: { shellPath?: string }): BashOperations {
-	return createLocalShellOperations("bash", () => getShellConfig(options?.shellPath));
+export function createLocalBashOperations(shellPath?: string): BashOperations {
+	return createLocalShellOperations("bash", () => getShellConfig(shellPath));
 }
-const UTF8_OUTPUT_PREFIX = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n";
 
-const WINDOWS_POWERSHELL_EXIT_SUFFIX =
-	'\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and ("$($Error[0].FullyQualifiedErrorId)" -like "NativeCommandError*")) { exit 0 }\nexit 1';
 export function createLocalPowerShellOperations(): BashOperations {
-	return {
-		exec: async (command, cwd, options) => {
-			const shellConfig = getPowerShellConfig();
-
-			const suffix =
-				win32.basename(shellConfig.shell).toLowerCase() === "powershell.exe" && !command.endsWith("`")
-					? WINDOWS_POWERSHELL_EXIT_SUFFIX
-					: "";
-			return createLocalShellOperations("PowerShell", () => shellConfig).exec(
-				`${UTF8_OUTPUT_PREFIX}${command}${suffix}`,
-				cwd,
-				options,
-			);
-		},
-	};
+	return createLocalShellOperations("PowerShell", getPowerShellConfig);
 }

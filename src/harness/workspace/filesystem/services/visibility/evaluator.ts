@@ -6,8 +6,8 @@ import type { CompiledVisibilityRuleSet, MatchedIgnoreRule } from "./model.ts";
 
 /** 只评估已加载的规则。调用方按目录增量加载规则文件。 */
 export class VisibilityEvaluator {
-	private readonly sources: Record<CompiledVisibilityRuleSet["sourceType"], CompiledVisibilityRuleSet[]> = {
-		builtin: [], gitignore: [], piignore: [],
+	private readonly sources: Record<CompiledVisibilityRuleSet["sourceType"], Map<string, CompiledVisibilityRuleSet>> = {
+		builtin: new Map(), gitignore: new Map(), piignore: new Map(),
 	};
 	private readonly negatedBases = new Set<string>();
 	private readonly tracked: ReadonlySet<string>;
@@ -24,10 +24,7 @@ export class VisibilityEvaluator {
 
 	addRules(rules: readonly CompiledVisibilityRuleSet[]): void {
 		for (const set of rules) {
-			const source = this.sources[set.sourceType];
-			source.push(set);
-			// 只需保证祖先排在后代之前。兄弟目录的规则不会同时匹配同一路径。
-			source.sort((a, b) => baseLength(a) - baseLength(b));
+			this.sources[set.sourceType].set(set.baseDirectory, set);
 			if (set.hasNegatedRule) this.negatedBases.add(set.baseDirectory);
 		}
 	}
@@ -36,32 +33,27 @@ export class VisibilityEvaluator {
 		const directory = ref.kind === "directory";
 		if (this.configured.match({ ...ref, absolutePath }) !== undefined) return { ignored: true, prune: directory, source: "file-tools.jsonc" };
 		const pathname = ref.workspacePath;
-		if (pathname === undefined) return { ignored: false };
+		if (pathname === undefined || pathname === ".") return { ignored: false };
+		// 每个目录每种来源至多一份规则，按祖先顺序匹配即可。
+		const ancestors = ["."];
+		for (let slash = pathname.indexOf("/"); slash >= 0; slash = pathname.indexOf("/", slash + 1)) {
+			ancestors.push(pathname.slice(0, slash));
+		}
 		const tracked = this.tracked.has(this.caseInsensitive ? pathname.toLowerCase() : pathname);
 		for (const source of ["piignore", "gitignore", "builtin"] as const) {
 			let winner: MatchedIgnoreRule | undefined;
-			for (const set of this.sources[source]) {
-				if (!inside(pathname, set.baseDirectory) || pathname === set.baseDirectory) continue;
-				const relative = set.baseDirectory === "." ? pathname : pathname.slice(set.baseDirectory.length + 1);
-				winner = set.match(relative, directory, winner);
+			const rules = this.sources[source];
+			if (!rules.size) continue;
+			for (const base of ancestors) {
+				const set = rules.get(base);
+				if (!set) continue;
+				winner = set.match(base === "." ? pathname : pathname.slice(base.length + 1), directory, winner);
 			}
 			if (!winner || (tracked && source === "gitignore" && !winner.negated)) continue;
 			if (winner.negated) return { ignored: false };
-			return { ignored: true, prune: directory && !this.mayIncludeDescendant(pathname), source: winner.source };
+			const prune = directory && !this.negatedBases.has(pathname) && !ancestors.some(base => this.negatedBases.has(base));
+			return { ignored: true, prune, source: winner.source };
 		}
 		return { ignored: false };
 	}
-
-	private mayIncludeDescendant(pathname: string): boolean {
-		for (const base of this.negatedBases) if (inside(`${pathname}/child`, base)) return true;
-		return false;
-	}
-}
-
-function baseLength(set: CompiledVisibilityRuleSet): number {
-	return set.baseDirectory === "." ? 0 : set.baseDirectory.length;
-}
-
-function inside(path: string, base: string): boolean {
-	return base === "." || path === base || path.startsWith(`${base}/`);
 }

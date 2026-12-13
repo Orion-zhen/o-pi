@@ -2,13 +2,19 @@ import { runtimeConfigFailure } from "../core/runtime-errors.ts";
 import type { WebFetchCapability, WebCapabilityOptions } from "../core/runtime-types.ts";
 import { SnapshotCache } from "./snapshot-cache.ts";
 import type { CookieStore } from "../core/types.ts";
+import { defaultCookiePath } from "../config.ts";
 import type { WebToolsConfig } from "../config-types.ts";
 import { executeWebFetch } from "./webfetch-tool.ts";
 
-/** Fetch-only session state. Search-only sessions never import CookieJar or the fetch execution graph. */
+/** 首次允许发送 Cookie 的请求才加载 CookieJar。 */
 export function createWebFetchRuntime(options: WebCapabilityOptions): WebFetchCapability {
 	const snapshots = new SnapshotCache();
-	const cookieStore = createLazyCookieStore();
+	let store: Promise<CookieStore> | undefined;
+	const cookies = () => store ??= import("./cookie-store.ts").then(({ NetscapeCookieStore }) => new NetscapeCookieStore(defaultCookiePath()));
+	const cookieStore: CookieStore = {
+		async getCookieAccess(url) { return (await cookies()).getCookieAccess(url); },
+		async storeFromResponse(url, headers) { return (await cookies()).storeFromResponse(url, headers); },
+	};
 
 	return {
 		async fetch(params, context) {
@@ -28,38 +34,7 @@ export function createWebFetchRuntime(options: WebCapabilityOptions): WebFetchCa
 		},
 		async close() {
 			snapshots.clear();
-			cookieStore.clear();
+			store = undefined;
 		},
 	};
-}
-
-interface LazyCookieStore extends CookieStore {
-	clear(): void;
-}
-
-function createLazyCookieStore(): LazyCookieStore {
-	let storePromise: Promise<CookieStore> | undefined;
-	const getStore = (): Promise<CookieStore> => {
-		if (storePromise !== undefined) return storePromise;
-		storePromise = createCookieStore();
-		return storePromise;
-	};
-	return {
-		async getCookieAccess(url) {
-			return (await getStore()).getCookieAccess(url);
-		},
-		async storeFromResponse(url, headers) {
-			return (await getStore()).storeFromResponse(url, headers);
-		},
-		clear() {
-			storePromise = undefined;
-		},
-	};
-}
-
-async function createCookieStore(): Promise<CookieStore> {
-	const storeModule = import("./cookie-store.ts");
-	const resolvedPath = (await import("../config.ts")).defaultCookiePath();
-	const { NetscapeCookieStore } = await storeModule;
-	return new NetscapeCookieStore(resolvedPath);
 }

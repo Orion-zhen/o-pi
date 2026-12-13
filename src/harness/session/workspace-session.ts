@@ -1,3 +1,4 @@
+import { AssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
 import { WorkspaceMcpRuntime } from "./tools/mcp.ts";
 import { ThinkingLevelPreferences } from "../models/selection/thinking-preferences.ts";
 import { SessionTitle } from "./auto-title/session.ts";
@@ -5,7 +6,7 @@ import { generateTitle } from "./auto-title/generate.ts";
 import type { Agent, AgentEvent, AgentMessage, AgentState, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
 	type Api, type AssistantMessage, type Model, type UserMessage, clampThinkingLevel, cleanupSessionResources,
-	contentText, getCurrentSystemPrompt, getSupportedThinkingLevels, modelsAreEqual,
+	contentText, getCurrentSystemPrompt, modelsAreEqual,
 } from "@earendil-works/pi-ai";
 import { applyPersistedToolPruning } from "../context/prune/state.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadResult } from "../context/skills/types.ts";
@@ -51,12 +52,11 @@ export class WorkspaceSession {
 	abortRequested = false;
 	private idleWait: PromiseWithResolvers<void> | undefined;
 	private pendingCustomMessages: CustomMessage[] = [];
-	private readonly preferences = new ThinkingLevelPreferences(this);
-	private isEmittingAgentSettled = false;
-	private readonly deferredSettledActions: Array<() => Promise<void>> = [];
+	readonly thinkingPreferences = new ThinkingLevelPreferences(this);
 	readonly resources: SessionConfig["resources"];
 	readonly cwd: string;
 	readonly modelRuntime: SessionConfig["modelRuntime"];
+	private readonly performance = new AssistantPerformanceTracker();
 	private requestPrompt: string | undefined;
 
 	constructor(private readonly config: SessionConfig) {
@@ -127,71 +127,62 @@ export class WorkspaceSession {
 	}
 
 	resolveIdle(): void {
-		if (!this.isIdle || this.isEmittingAgentSettled) return;
+		if (!this.isIdle) return;
 		this.idleWait?.resolve();
 		this.idleWait = undefined;
 	}
 
-	private async emitAgentSettled(): Promise<void> {
-		this.config.cacheWarmer.onAgentSettled();
+	private finishRun(prepared: boolean): void {
 		this.isAgentRunActive = false;
-		this.isEmittingAgentSettled = true;
 		try {
+			if (!prepared) return;
+			this.config.cacheWarmer.onAgentSettled();
 			const aborted = this.abortRequested;
 			this.bindings.settled(aborted);
 			this.emit({ type: "agent_settled", aborted });
-		} finally {
-			this.isEmittingAgentSettled = false;
-		}
-
-		try {
-			for (const action of this.deferredSettledActions.splice(0)) await action();
 		} finally {
 			this.resolveIdle();
 		}
 	}
 
 	private handleAgentEvent = async (event: AgentEvent): Promise<void> => {
-		const { performance } = this.config;
 		switch (event.type) {
 			case "agent_start":
 				if (this.abortRequested) this.agent.abort();
 				break;
 			case "turn_start":
-				performance.reset();
 				await this.mcp.current?.turnStart();
 				break;
 			case "message_start": {
 				const { message } = event;
 				if (message.role === "user") {
 					this.recovery.overflowRecoveryAttempted = false;
+					const prompt = message.content;
 					await this.input.deliver(message);
-					this.title?.userMessage(message.timestamp);
-				} else if (message.role === "assistant") {
-					performance.startMessage();
+					this.title?.userMessage(contentText(prompt, ""), message.timestamp);
 				} else if (message.role === "toolResult") {
 					this.loadout.nestedToolCalls.attachTo(message);
 				}
 				break;
 			}
 			case "message_update":
-				if (event.message.role === "assistant") performance.updateMessage(event.message, event.assistantMessageEvent);
+				if (event.message.role === "assistant") this.performance.updateMessage(event.message, event.assistantMessageEvent);
 				break;
 			case "message_end":
-				if (event.message.role === "assistant") performance.endMessage(event.message);
+				if (event.message.role === "assistant") this.performance.endMessage(event.message);
 				break;
 			case "agent_end":
 				this.loadout.nestedToolCalls.clear();
 				break;
 		}
 		await this.bindings.forward(event);
-		this.emit(event.type === "agent_end" ? { ...event, willRetry: this.recovery.willRetryAfterAgentEnd(event) } : event);
+		this.emit(event);
 
 		if (event.type === "message_end") {
 			const { message } = event;
 			if (message.role === "user" || message.role === "system" || message.role === "assistant" || message.role === "toolResult") {
 				const entry = this.sessionManager.appendMessage(message);
-				this.recovery.acceptMessage(message, entry.id);
+				if (message.role === "assistant") this.recovery.acceptAssistant(message, entry.id);
 			}
 		}
 
@@ -276,6 +267,12 @@ export class WorkspaceSession {
 		return this.agent.state.messages;
 	}
 
+	refreshContext() {
+		const projection = this.sessionManager.buildSessionProjection();
+		this.agent.state.messages = projection.messages;
+		return projection;
+	}
+
 	get sessionId(): string {
 		return this.sessionManager.getSessionId();
 	}
@@ -309,38 +306,27 @@ export class WorkspaceSession {
 				if (this.abortRequested) break;
 				await this.agent.continue();
 			}
-			if (this.abortRequested) this.recovery.finishRetry(false, "Retry cancelled");
-		} catch (error) {
-			this.recovery.finishRetry(false, error instanceof Error ? error.message : String(error));
-			throw error;
 		} finally {
+			this.recovery.finishRetry();
 			delete this.agent.prepareNextTurnWithContext;
 			this.requestPrompt = undefined;
 			try {
 				this.flushPendingMessages();
 			} finally {
-				if (prepared) await this.emitAgentSettled();
-				else {
-					this.isAgentRunActive = false;
-					this.resolveIdle();
-				}
+				this.finishRun(prepared);
 			}
 		}
 	}
 
 	private async prepareRun(input: UserMessage): Promise<AgentMessage[]> {
-		const lastAssistant = this.findLastAssistantMessage();
-		if (lastAssistant) {
-			await this.recovery.checkCompaction(lastAssistant, false);
-		}
+		await this.recovery.checkCompaction();
 
 		await this.mcp.current?.prepare(this.inputLifetime.signal);
 		const { base, updates } = await prepareSystemPrompt(this.promptContext(true), this.config.workspace.prompt, this.messages);
 
 		this.agent.prepareNextTurnWithContext = async ({ context }) => {
 			const next = await this.recovery.compactBeforeNextAssistantResponse(context);
-			base.selectedTools = this.loadout.getActiveToolNames();
-			this.loadout.prepareDiscovery(base, true);
+			this.loadout.prepareDiscovery(base.sections, true);
 			const messages = systemPromptUpdates(next.messages, base);
 			const { tools, model, thinkingLevel } = this.agent.state;
 			return { context: { ...next, tools: tools.slice() }, messages, model, thinkingLevel };
@@ -349,10 +335,6 @@ export class WorkspaceSession {
 	}
 
 	async prompt(text: string, options?: PromptOptions): Promise<void> {
-		if (this.isEmittingAgentSettled) {
-			this.deferredSettledActions.push(() => this.prompt(text, options));
-			return;
-		}
 		const { signal } = this.inputLifetime;
 		signal.throwIfAborted();
 		if (this.recovery.blocksPrompt) {
@@ -376,7 +358,6 @@ export class WorkspaceSession {
 				content: [{ type: "text", text: prepared }, ...(options?.images ?? [])],
 			};
 			if (this.isStreaming) return this.input.queuePrompt(message, options?.streamingBehavior);
-			this.title?.prepare(options?.source === "internal" ? undefined : prepared);
 			return this.startRun(message);
 		} finally {
 			this.preparingInputs--;
@@ -399,7 +380,7 @@ export class WorkspaceSession {
 			appMessage.display,
 			appMessage.details,
 		);
-		this.recovery.refreshFinalizedContext();
+		this.refreshContext();
 		this.emit({ type: "message_start", message: appMessage });
 		this.emit({ type: "message_end", message: appMessage });
 	}
@@ -422,13 +403,9 @@ export class WorkspaceSession {
 	}
 
 	async waitForIdle(): Promise<void> {
-		if (!this.isIdle || this.isEmittingAgentSettled) await (this.idleWait ??= Promise.withResolvers<void>()).promise;
+		if (!this.isIdle) await (this.idleWait ??= Promise.withResolvers<void>()).promise;
 		await this.agent.waitForIdle();
 		await this.loadout.nestedToolCalls.settle();
-	}
-
-	restoreThinking() {
-		this.preferences.restore();
 	}
 
 	async setModel(model: Model<Api>): Promise<void> {
@@ -441,7 +418,7 @@ export class WorkspaceSession {
 		this.sessionManager.appendModelChange(model.provider, model.id);
 		if (!modelsAreEqual(previousModel, model)) {
 			this.setThinkingLevel(defaultThinkingLevel(model, this.modelRuntime, this.settingsManager.model.value));
-			this.preferences.selectModel();
+			this.thinkingPreferences.selectModel();
 			this.bindings.presence?.onModelSelect(model);
 		}
 	}
@@ -453,12 +430,7 @@ export class WorkspaceSession {
 		this.agent.state.thinkingLevel = effective;
 		this.sessionManager.appendThinkingLevelChange(effective);
 		this.emit({ type: "thinking_level_changed", level: effective });
-		this.preferences.selectLevel();
-	}
-
-	getAvailableThinkingLevels(): ThinkingLevel[] {
-		const model = this.model;
-		return model ? getSupportedThinkingLevels(model) : [...MODEL_THINKING_LEVELS];
+		this.thinkingPreferences.selectLevel();
 	}
 
 	private bindRuntime(activeToolNames: string[]): void {
@@ -466,7 +438,7 @@ export class WorkspaceSession {
 		this.loadout.refreshRegistry(activeToolNames);
 	}
 
-	async reload(signal: AbortSignal, trusted?: boolean): Promise<void> {
+	async reload(signal: AbortSignal, trusted: boolean): Promise<void> {
 		if (this.isStreaming) {
 			throw new Error("Wait for the current response to finish before reloading.");
 		}
@@ -482,9 +454,8 @@ export class WorkspaceSession {
 		await this.bindings.close("reload");
 		this.applyPreferences();
 		const current = this.model;
-		await this.config.modelConfig.reload();
+		await this.modelRuntime.reload();
 		this.config.loadResources();
-		this.modelRuntime.configureProviders();
 
 		this.tools = bindWorkspaceExecution(this, this.config);
 		this.bindRuntime(previousTools);

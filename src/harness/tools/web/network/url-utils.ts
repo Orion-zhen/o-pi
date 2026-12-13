@@ -50,12 +50,8 @@ export function normalizeSearchText(value: string): string {
 }
 
 export function normalizeSearchResultUrl(value: string): URL | undefined {
-	let url: URL;
-	try {
-		url = new URL(value);
-	} catch {
-		return undefined;
-	}
+	const url = URL.parse(value);
+	if (!url) return undefined;
 	if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
 	if (url.username !== "" || url.password !== "") return undefined;
 	url.hash = "";

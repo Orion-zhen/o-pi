@@ -1,9 +1,10 @@
+import { isRecord } from "../../../platform/record.ts";
 import type { WebSearchErrorCode, WebSearchItem, WebSearchProviderId } from "../core/types.ts";
 import { normalizeSearchResultUrl, normalizeSearchText, stripTerminalControls } from "../network/url-utils.ts";
 import type { SearchProviderFailure, SearchProviderResult } from "./types.ts";
 
 export function normalizeProviderResponse(id: WebSearchProviderId, raw: unknown, downloadedBytes: number): SearchProviderResult {
-	if (!record(raw)) {
+	if (!isRecord(raw)) {
 		return searchFailure("PARSE_FAILED", id === "exa_mcp" ? "exa_mcp returned an invalid search response." : `${id} response is not an object.`);
 	}
 	const rows = responseRows(id, raw);
@@ -11,7 +12,7 @@ export function normalizeProviderResponse(id: WebSearchProviderId, raw: unknown,
 	const results: WebSearchItem[] = [];
 	const seen = new Set<string>();
 	for (const row of rows) {
-		if (!record(row)) continue;
+		if (!isRecord(row)) continue;
 		const rawUrl = string(row["url"]);
 		const url = rawUrl === undefined ? undefined : normalizeSearchResultUrl(rawUrl)?.toString();
 		if (url === undefined || seen.has(url)) continue;
@@ -32,12 +33,12 @@ function responseRows(id: WebSearchProviderId, raw: Record<string, unknown>): un
 	switch (id) {
 		case "brave_api": {
 			const grounding = raw["grounding"];
-			if (!record(grounding)) return [];
-			return [...array(grounding["generic"]), ...(record(grounding["poi"]) ? [grounding["poi"]] : []), ...array(grounding["map"])];
+			if (!isRecord(grounding)) return [];
+			return [...array(grounding["generic"]), ...(isRecord(grounding["poi"]) ? [grounding["poi"]] : []), ...array(grounding["map"])];
 		}
 		case "anysearch": {
 			const data = raw["data"];
-			return raw["code"] === 0 && record(data) ? data["results"] : undefined;
+			return raw["code"] === 0 && isRecord(data) ? data["results"] : undefined;
 		}
 		case "exa_mcp":
 		case "exa_api":
@@ -72,6 +73,5 @@ export function searchFailure(code: WebSearchErrorCode, message: string, httpSta
 	return { status: "failed", error: { code, message }, ...(httpStatus === undefined ? {} : { http_status: httpStatus }) };
 }
 
-function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function array(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
 function string(value: unknown): string | undefined { return typeof value === "string" && value.trim() ? value : undefined; }

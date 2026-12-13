@@ -25,7 +25,6 @@ export interface ToolContext {
 	sessionManager: Pick<SessionManager, "getBranch" | "getSessionId" | "getSessionFile" | "buildSessionProjection">;
 }
 export interface GateContext extends ToolContext {
-	hasUI: boolean;
 	ui: SessionUI;
 	modelRegistry: Pick<WorkspaceModels, "resolveModel" | "stream">;
 }

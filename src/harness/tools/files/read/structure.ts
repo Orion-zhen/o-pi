@@ -17,7 +17,7 @@ export function readStructureContext(
 			&& unit.startLine < range.startLine && unit.endLine >= range.endLine)
 			.sort(compareCodeUnitNesting).map(summary).find((value) => value !== undefined);
 		if (enclosing !== undefined) result.enclosing_symbol = enclosing;
-	} else if (maxSymbols > 0) {
+	} else {
 		const topLevel = analysis.units.filter((unit) => unit.parentId === undefined
 			&& (hasStructuralRange(unit) || unit.symbol?.type === "location" && unit.qualifiedName === undefined))
 			.map(summary).filter((value) => value !== undefined);

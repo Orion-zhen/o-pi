@@ -11,20 +11,10 @@ import {
 	ThinkingLevelMapSchema,
 } from "./pi-ai-schemas.ts";
 
-const SamplingParamsSchema = Type.Record(Type.String(), Type.Unknown());
-const SamplingParamsByThinkingLevelSchema = Type.Object(
-	{
-		off: Type.Optional(SamplingParamsSchema),
-		minimal: Type.Optional(SamplingParamsSchema),
-		low: Type.Optional(SamplingParamsSchema),
-		medium: Type.Optional(SamplingParamsSchema),
-		high: Type.Optional(SamplingParamsSchema),
-		xhigh: Type.Optional(SamplingParamsSchema),
-		max: Type.Optional(SamplingParamsSchema),
-	},
+const SamplingParamsByThinkingLevelSchema = Type.Partial(
+	Type.Record(Type.Enum(MODEL_THINKING_LEVELS), Type.Record(Type.String(), Type.Unknown())),
 	{ description: "samplingParams per thinking level, merged over samplingParams." },
 );
-
 const SamplingParamsFieldSchema = Type.Record(Type.String(), Type.Unknown(), {
 	description: "Fields merged into every request body. Applies only to OpenAI-compatible APIs.",
 });
@@ -32,59 +22,43 @@ const HeadersSchema = Type.Record(Type.String(), Type.String(), {
 	description: "Request headers. Values resolve like apiKey.",
 });
 
-const ModelFieldDescriptions = {
-	name: "Display name, also matched by model patterns.",
-	reasoning: "Whether the model supports thinking.",
-	contextWindow: "Context window in tokens.",
-	maxTokens: "Maximum output tokens.",
-} as const;
-
-const modelExtensions = {
+const modelFields = {
 	defaultThinkingLevel: Type.Optional(Type.Enum(MODEL_THINKING_LEVELS)),
 	dropParams: Type.Optional(Type.Array(Type.String())),
+	name: Type.Optional(Type.String({ minLength: 1, description: "Display name, also matched by model patterns." })),
+	thinkingLevelMap: Type.Optional(ThinkingLevelMapSchema),
+	inputLimits: Type.Optional(ModelInputLimitsSchema),
+	promptCache: Type.Optional(ModelPromptCacheSchema),
+	samplingParams: Type.Optional(SamplingParamsFieldSchema),
+	samplingParamsByThinkingLevel: Type.Optional(SamplingParamsByThinkingLevelSchema),
+	headers: Type.Optional(HeadersSchema),
+	compat: Type.Optional(ProviderCompatSchema),
 };
 
+const reasoning = { description: "Whether the model supports thinking." };
+const contextWindow = { exclusiveMinimum: 0, description: "Context window in tokens." };
+const maxTokens = { exclusiveMinimum: 0, description: "Maximum output tokens." };
+
 const ModelDefinitionSchema = Type.Object({
-	...modelExtensions,
 	id: Type.String({ minLength: 1, description: "Model ID sent to the API." }),
-	name: Type.Optional(Type.String({ minLength: 1, description: ModelFieldDescriptions.name })),
 	api: Type.Optional(Type.String({ minLength: 1, description: "Overrides the provider api." })),
 	baseUrl: Type.Optional(Type.String({ minLength: 1, description: "Overrides the provider baseUrl." })),
-	reasoning: Type.Optional(Type.Boolean({ default: false, description: ModelFieldDescriptions.reasoning })),
-	thinkingLevelMap: Type.Optional(ThinkingLevelMapSchema),
+	...modelFields,
+	reasoning: Type.Optional(Type.Boolean({ ...reasoning, default: false })),
 	input: Type.Optional(Type.Array(ModelInputModalitySchema, { default: ["text"] })),
-	inputLimits: Type.Optional(ModelInputLimitsSchema),
 	cost: Type.Optional(ModelCostSchema),
-	promptCache: Type.Optional(ModelPromptCacheSchema),
-	contextWindow: Type.Optional(
-		Type.Number({ exclusiveMinimum: 0, default: 128000, description: ModelFieldDescriptions.contextWindow }),
-	),
-	maxTokens: Type.Optional(
-		Type.Number({ exclusiveMinimum: 0, default: 16384, description: ModelFieldDescriptions.maxTokens }),
-	),
-	samplingParams: Type.Optional(SamplingParamsFieldSchema),
-	samplingParamsByThinkingLevel: Type.Optional(SamplingParamsByThinkingLevelSchema),
-	headers: Type.Optional(HeadersSchema),
-	compat: Type.Optional(ProviderCompatSchema),
+	contextWindow: Type.Optional(Type.Number({ ...contextWindow, default: 128000 })),
+	maxTokens: Type.Optional(Type.Number({ ...maxTokens, default: 16384 })),
 });
 
+// 覆盖层只应用用户给出的字段，允许单独覆盖某项费率。
 const ModelOverrideSchema = Type.Object({
-	...modelExtensions,
-	name: Type.Optional(Type.String({ minLength: 1, description: ModelFieldDescriptions.name })),
-	reasoning: Type.Optional(Type.Boolean({ description: ModelFieldDescriptions.reasoning })),
-	thinkingLevelMap: Type.Optional(ThinkingLevelMapSchema),
+	...modelFields,
+	reasoning: Type.Optional(Type.Boolean(reasoning)),
 	input: Type.Optional(Type.Array(ModelInputModalitySchema)),
-	inputLimits: Type.Optional(ModelInputLimitsSchema),
 	cost: Type.Optional(PartialModelCostSchema),
-	promptCache: Type.Optional(ModelPromptCacheSchema),
-	contextWindow: Type.Optional(
-		Type.Number({ exclusiveMinimum: 0, description: ModelFieldDescriptions.contextWindow }),
-	),
-	maxTokens: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: ModelFieldDescriptions.maxTokens })),
-	samplingParams: Type.Optional(SamplingParamsFieldSchema),
-	samplingParamsByThinkingLevel: Type.Optional(SamplingParamsByThinkingLevelSchema),
-	headers: Type.Optional(HeadersSchema),
-	compat: Type.Optional(ProviderCompatSchema),
+	contextWindow: Type.Optional(Type.Number(contextWindow)),
+	maxTokens: Type.Optional(Type.Number(maxTokens)),
 });
 
 const ProviderConfigSchema = Type.Object({

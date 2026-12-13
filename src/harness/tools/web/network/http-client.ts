@@ -10,10 +10,11 @@ import type {
 import { mimeFromContentType, supportedImageMimeFromHeader } from "../content/image-types.ts";
 import { classifyNetworkError, networkErrorMessage } from "./errors.ts";
 import { validateRequestUrl } from "./network-policy.ts";
-import { cancelBody, readLimitedResponseBody, responseContentLength } from "./response-body.ts";
+import { cancelBody, readLimitedResponseBody, responseContentLength, waitWithSignal } from "./response-body.ts";
 import { matchesDomainRule } from "./url-utils.ts";
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const IMAGE_ACCEPT = "image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1";
 const HTML_ACCEPT_HEADER = "text/html, application/xhtml+xml;q=0.9, */*;q=0.1";
 const ACCEPT_HEADER = "text/markdown, text/plain;q=0.9, application/json;q=0.9, application/xml;q=0.8, text/html;q=0.8, */*;q=0.1";
 
@@ -25,16 +26,10 @@ export interface HttpClientOptions {
 	startedAt: number;
 }
 
-export interface HttpResourceOptions {
-	accept?: string;
-	preferHtmlForFragment?: boolean;
-	maxBytes?: number;
-	imageMaxBytes?: number;
-	omitSupportedImageBody?: boolean;
-}
+type HttpResource = "primary-image" | { preferHtmlForFragment: boolean; omitSupportedImageBody: boolean };
 
 /** 首次目标由调用边界校验，重定向在请求链内逐跳校验。 */
-export async function fetchHttpUrl(requested: ValidatedUrl, options: HttpClientOptions, resource: HttpResourceOptions): Promise<HttpFetchResult> {
+export async function fetchHttpUrl(requested: ValidatedUrl, options: HttpClientOptions, resource: HttpResource): Promise<HttpFetchResult> {
 	const deadline = createDeadline(options.config.webfetch.timeout_seconds * 1000);
 	const requestSignal = options.context.signal === undefined ? deadline.signal : AbortSignal.any([options.context.signal, deadline.signal]);
 	try {
@@ -47,7 +42,7 @@ export async function fetchHttpUrl(requested: ValidatedUrl, options: HttpClientO
 async function fetchWithinDeadline(
 	requested: ValidatedUrl,
 	options: HttpClientOptions,
-	resource: HttpResourceOptions,
+	resource: HttpResource,
 	signal: AbortSignal,
 ): Promise<HttpFetchResult> {
 	let current = requested;
@@ -70,8 +65,10 @@ async function fetchWithinDeadline(
 		};
 	}
 
+	const abortCode = () => options.context.signal?.aborted ? "ABORTED" : "TIMEOUT";
+
 	function networkFailure(error: unknown): HttpFetchResult {
-		const code = signal.aborted ? abortCode(signal, options.context.signal) : classifyNetworkError(error, options.context.signal);
+		const code = signal.aborted ? abortCode() : classifyNetworkError(error, options.context.signal);
 		return failure({ status: "failed", error: { code, message: networkErrorMessage(error) } });
 	}
 
@@ -102,29 +99,29 @@ async function fetchWithinDeadline(
 			const cookiesAllowed = options.config.webfetch.cookies.enabled
 				&& !matchesDomainRule(currentUrl.hostname, options.config.webfetch.cookies.blacklist);
 			const cookieAccess: CookieAccess | WebFetchFailureDetails = cookiesAllowed
-				? await waitForAbort(options.cookieStore.getCookieAccess(currentUrl), signal)
+				? await waitWithSignal(signal, () => options.cookieStore.getCookieAccess(currentUrl))
 				: {};
 			if ("status" in cookieAccess) return failure(cookieAccess);
 			if (cookieAccess.header !== undefined) authenticated = true;
 
 			let response: WebHttpResponse;
 			try {
-				response = await waitForAbort(options.fetchImpl(currentUrl, {
+				response = await waitWithSignal(signal, () => options.fetchImpl(currentUrl, {
 					method: "GET",
 					redirect: "manual",
 					signal,
 					headers: {
 						"User-Agent": options.config.webfetch.user_agent,
-						Accept: resource.accept ?? (resource.preferHtmlForFragment && fragment !== "" ? HTML_ACCEPT_HEADER : ACCEPT_HEADER),
+						Accept: resource === "primary-image" ? IMAGE_ACCEPT : resource.preferHtmlForFragment && fragment !== "" ? HTML_ACCEPT_HEADER : ACCEPT_HEADER,
 						"Accept-Encoding": "gzip, deflate, br",
 						...(cookieAccess.header !== undefined ? { Cookie: cookieAccess.header } : {}),
 					},
-				}), signal);
+				}));
 			} catch (error) {
 				return networkFailure(error);
 			}
 			const saveCookies = () => cookiesAllowed
-				? waitForAbort(options.cookieStore.storeFromResponse(currentUrl, response.headers.getSetCookie()), signal)
+				? waitWithSignal(signal, () => options.cookieStore.storeFromResponse(currentUrl, response.headers.getSetCookie()))
 				: Promise.resolve(undefined);
 
 			if (REDIRECT_STATUSES.has(response.status)) {
@@ -146,7 +143,7 @@ async function fetchWithinDeadline(
 			}
 
 			if (
-				resource.omitSupportedImageBody === true
+				resource !== "primary-image" && resource.omitSupportedImageBody
 				&& response.status >= 200 && response.status < 300
 				&& supportedImageMimeFromHeader(response.headers.get("content-type")) !== undefined
 			) {
@@ -167,8 +164,8 @@ async function fetchWithinDeadline(
 					redirect_count: redirectCount,
 				},
 			});
-			const imageResponse = mimeFromContentType(response.headers.get("content-type")).startsWith("image/");
-			const maxBytes = resource.maxBytes ?? (imageResponse ? resource.imageMaxBytes : undefined) ?? options.config.webfetch.limits.response_bytes;
+			const imageResponse = resource === "primary-image" || mimeFromContentType(response.headers.get("content-type")).startsWith("image/");
+			const maxBytes = imageResponse ? options.config.webfetch.media.response_bytes : options.config.webfetch.limits.response_bytes;
 			let lastUpdate = 0;
 			const body = await readLimitedResponseBody(response, {
 				maxBytes,
@@ -190,7 +187,7 @@ async function fetchWithinDeadline(
 				},
 			});
 			if (body.status === "failed") {
-				const code = body.code === "ABORTED" ? abortCode(signal, options.context.signal) : body.code;
+				const code = body.code === "ABORTED" ? abortCode() : body.code;
 				return failure({ status: "failed", error: { code, message: body.message } }, response.status);
 			}
 			// 普通响应仍在正文读取成功后更新 Cookie，超限或下载失败不更新。
@@ -216,23 +213,6 @@ function createDeadline(durationMs: number): { signal: AbortSignal; dispose: () 
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(new DOMException("webfetch deadline exceeded.", "TimeoutError")), durationMs);
 	return { signal: controller.signal, dispose: () => clearTimeout(timer) };
-}
-
-function waitForAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-	if (signal.aborted) return Promise.reject(signal.reason);
-	return new Promise((resolve, reject) => {
-		const onAbort = () => reject(signal.reason);
-		const cleanup = () => signal.removeEventListener("abort", onAbort);
-		signal.addEventListener("abort", onAbort, { once: true });
-		void promise.then(
-			(value) => { cleanup(); resolve(value); },
-			(error: unknown) => { cleanup(); reject(error); },
-		);
-	});
-}
-
-function abortCode(signal: AbortSignal, userSignal: AbortSignal | undefined): "TIMEOUT" | "ABORTED" {
-	return userSignal?.aborted === true ? "ABORTED" : signal.aborted ? "TIMEOUT" : "ABORTED";
 }
 
 function previewText(bytes: Uint8Array): string {

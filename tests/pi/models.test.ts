@@ -34,7 +34,7 @@ it("models.json: 两端解析相同的模型、覆盖项和认证引用，opi �
 		});
 		expect((await runtime.getAuth("gateway"))?.auth).toMatchObject({ apiKey: "fixture", headers: { "X-Key": "fixture" } });
 	}
-	expect(opi.getModels("gateway")).toEqual(pi.getModels("gateway"));
+	expect(opi.collection.getModels("gateway")).toEqual(pi.getModels("gateway"));
 
 	const { content } = await readModelServices();
 	assert(content);
@@ -50,7 +50,7 @@ it("models.json: 两端解析相同的模型、覆盖项和认证引用，opi �
 	expect(pi.getError()).toBeUndefined();
 	expect(pi.getModel("gateway", "chat")?.maxTokens).toBe(8192);
 	const reloaded = await fixtureModels(workspace.agentDir);
-	expect(reloaded.getModels("gateway")).toEqual(pi.getModels("gateway"));
+	expect(reloaded.collection.getModels("gateway")).toEqual(pi.getModels("gateway"));
 	const chat = reloaded.getModel("gateway", "chat");
 	assert(chat);
 	expect(reloaded.defaultThinking(chat)).toBe("low");
@@ -97,7 +97,7 @@ it("models.json: 内置服务仅含 opi 请求扩展时提示补充 Pi 原生字
 	await pi.refresh({ allowNetwork: false });
 	expect(pi.getError()).toBeUndefined();
 	const opi = await fixtureModels(workspace.agentDir);
-	expect(opi.getModels("anthropic")).toEqual(pi.getModels("anthropic"));
+	expect(opi.collection.getModels("anthropic")).toEqual(pi.getModels("anthropic"));
 	await expect(saveModelServices(source, incompatible)).rejects.toThrow(/anthropic.*Pi.*headers/);
 	expect((await readModelServices()).content).toBe(source);
 });

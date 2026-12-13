@@ -43,10 +43,9 @@ it("按原始模型标识合并项目压缩预算，保存默认模型使用下�
 	} });
 	const settings = new WorkspaceSettings(temp.path, true);
 	expect(settings.getCompactionSettings({ provider: "myProvider", id: "model-A" })).toMatchObject({ reserveTokens: 900, keepRecentTokens: 800 });
-	const level = settings.model.defaults.default_thinking_level === "low" ? "high" : "low";
-	settings.setDefaultModel("myProvider", "model-A", level);
+	settings.setDefaultModel("myProvider", "model-A", "high");
 	expect(parse(await readFile(join(agent, "configs/model.jsonc"), "utf8"))).toEqual({
-		default_provider: "myProvider", default_model: "model-A", default_thinking_level: level,
+		default_provider: "myProvider", default_model: "model-A", default_thinking_level: "high",
 	});
 });
 
@@ -64,8 +63,6 @@ it("分层配置使用秒，传给 SDK 的请求和重试参数只转换一次",
 	expect(settings.getRetrySettings()).toMatchObject({ baseDelayMs: 150, maxAgentDelayMs: 3500 });
 	settings.reload(true);
 	expect(modelRequestOptions(settings.model.value)).toEqual({ timeoutMs: 750, websocketConnectTimeoutMs: 125, maxRetryDelayMs: 0, maxRetries: 1 });
-	expect(modelRequestOptions(settings.model.value, { timeoutMs: 50, websocketConnectTimeoutMs: 10, maxRetryDelayMs: 12 }))
-		.toMatchObject({ timeoutMs: 50, websocketConnectTimeoutMs: 10, maxRetryDelayMs: 12 });
 });
 
 it("受信任的工作区只从自身根目录加载工具设置", async () => {

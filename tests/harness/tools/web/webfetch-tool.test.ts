@@ -123,7 +123,7 @@ describe("webfetch tool", () => {
 		expect(result.details.range).toMatchObject({ start: 10, end: 10, total: 10, has_more: false });
 	});
 
-	it.each(["invalid?token=test-secret", "https://demo:test-secret@example.com/"])("URL 校验失败不回显输入：%s", async url => {
+	it.each(["invalid?token=test-secret", "https://demo:test-secret@example.com/", "file:///etc/passwd"])("URL 校验失败不回显输入：%s", async url => {
 		const fetch = vi.fn<WebHttpFetch>();
 		const result = await executeWebFetch({ url }, runtime(fetch));
 		expect(result.details).toMatchObject({ status: "failed", error: { code: "INVALID_URL" } });
@@ -153,8 +153,9 @@ describe("webfetch tool", () => {
 
 	it("整个 redirect 链和正文读取共享一个 deadline，并区分用户取消", async () => {
 		let calls = 0;
+		const cancel = vi.fn(async () => undefined);
 		const hanging = {
-			getReader: () => ({ read: () => new Promise<never>(() => undefined), cancel: async () => undefined }),
+			getReader: () => ({ read: () => new Promise<never>(() => undefined), cancel }),
 			cancel: async () => undefined,
 		};
 		const fetchImpl: WebHttpFetch = async () => {
@@ -171,6 +172,7 @@ describe("webfetch tool", () => {
 			const timedOut = await pending;
 			expect(timedOut.details).toMatchObject({ status: "failed", error: { code: "TIMEOUT" }, redirect_count: 2 });
 			expect(calls).toBe(3);
+			expect(cancel).toHaveBeenCalledOnce();
 		} finally {
 			vi.useRealTimers();
 		}

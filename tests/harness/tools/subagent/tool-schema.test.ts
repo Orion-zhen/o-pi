@@ -30,7 +30,7 @@ it.each(["general", "preset"])("%s 子会话的空工具选择不会被默认工
 			trust: new Map([[cwd, true]]), remote: undefined, signal: new AbortController().signal,
 			event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
 			mcp: { changed() {}, openUrl() {} }, onModels() {},
-			host: { kind: "subagent", ui, parentApproval: undefined, tools: [],
+			host: { kind: "subagent", ui, parentApproval: async () => ({ kind: "denied" }), tools: [],
 				...(mode === "preset" && { profilePrompt: "---\nname: scout\n---\nprofile-role" }),
 				selection: { model: mode === "preset" ? "fixture/test:high" : "fixture/test", thinkingLevel: "low" } },
 		});
@@ -46,8 +46,6 @@ it.each(["general", "preset"])("%s 子会话的空工具选择不会被默认工
 		expect(content).toContain("project-rules");
 		expect(content).toContain(mode === "preset" ? "profile-role" : "project-role");
 		expect(content).not.toContain(mode === "preset" ? "project-role" : "profile-role");
-		const file = manager.getSessionFile();
-		if (!file) throw new Error("子会话未保存");
-		expect(await readFile(file, "utf8")).toContain("Task: inspect");
+		expect(await readFile(manager.getSessionFile(), "utf8")).toContain("Task: inspect");
 	} finally { await server.close(); }
 });

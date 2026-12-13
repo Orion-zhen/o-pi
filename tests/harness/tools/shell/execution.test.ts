@@ -199,6 +199,11 @@ describe("bash tool execution", () => {
 		expect(aborted.structuredContent).toMatchObject({ status: "aborted", exit_code: null });
 	});
 
+	it.skipIf(process.platform === "win32")("后台占用输出管道但保持静默时按 shell 退出码结束", async () => {
+		const result = await runBash(workspace, "(sleep 1) & exit 7", { timeout: 0.5 });
+		expect(result.details).toMatchObject({ status: "exited", exit_code: 7 });
+	});
+
 	it.skipIf(process.platform === "win32")("shell 已退出但后台持续输出导致超时，保留退出码和退出时间", async () => {
 		const result = await runBash(workspace, "(for i in {1..100}; do printf 'background\\n'; sleep 0.05; done) & exit 7", { timeout: 0.5 });
 		expect(result.details).toMatchObject({ status: "timed_out", exit_code: 7, shell_exit_after_seconds: expect.any(Number) });

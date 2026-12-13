@@ -97,7 +97,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 			</>}>
 				{fields(group.fields)}
 				{index === 0 && !parsed.schemaValid && <Feedback message={parsed.error} tone="error" />}
-				{id === "approvalGate" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === false ? "权限审批已关闭。" : valueAt("ui.non_interactive") === "allow" ? "非交互操作将直接放行。" : ""} />}
+				{id === "approvalGate" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === false ? "权限审批已关闭。" : ""} />}
 				{id === "discordPresence" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === true && valueAt("profile") === "detailed" ? "将向 Discord 展示项目名和文件名。" : ""} />}
 				{group.disclosure && <SettingsDisclosure title={group.disclosure.title}>{fields(group.disclosure.fields)}</SettingsDisclosure>}
 			</SettingsSection>)}

@@ -152,7 +152,7 @@ async function withProjectConnection(config: { url: string } | { command: string
 	await writeFile(projectFile, JSON.stringify({ mcpServers: { fixture: config } }));
 	const { session } = await openWorkerSession(launch(), root);
 	try {
-		const mcp = remoteMcp(session, projectFile, () => true);
+		const mcp = remoteMcp(session, projectFile);
 		const entry = (await mcp.loadConfig({ cwd: root, isProjectTrusted: () => true })).servers.find(e => e.name === "fixture");
 		if (!entry) throw new Error("项目服务未加载");
 		const connection = new McpServerConnection({

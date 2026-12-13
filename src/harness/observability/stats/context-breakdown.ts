@@ -1,7 +1,6 @@
 import { convertToLlm } from "../../context/convert.ts";
 import type { ContextUsage } from "../../context/budget.ts";
-import type { ToolInfo } from "../../tools/discovery/directory.ts";
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, AgentState } from "@earendil-works/pi-agent-core";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
 import { countContentTokens, type TokenCounterScope } from "../../context/token-counter.ts";
@@ -11,8 +10,7 @@ import { SKILL_CONTEXT_MESSAGE } from "../../context/skills/types.ts";
 interface ContextBreakdownInput {
 	usage: ContextUsage | undefined;
 	systemPrompt: string;
-	activeTools: string[];
-	allTools: ToolInfo[];
+	activeTools: AgentState["tools"];
 	messages: AgentMessage[];
 	model: Model<Api> | undefined;
 }
@@ -21,11 +19,10 @@ interface ContextBreakdownInput {
 export async function buildContextBreakdown(input: ContextBreakdownInput): Promise<ContextStats> {
 	const totalTokens = input.usage?.tokens ?? undefined;
 	const contextWindow = input.usage?.contextWindow;
-	const activeToolInfos = selectActiveToolInfos(input.allTools, input.activeTools);
 	const model = input.model;
 	const counter: TokenCounterScope = model ? { modelId: model.id, baseUrl: model.baseUrl } : {};
 	const systemPromptTokens = await countContentTokens(input.systemPrompt, counter);
-	const toolDefinitionTokens = await estimateToolDefinitions(activeToolInfos, counter);
+	const toolDefinitionTokens = await estimateToolDefinitions(input.activeTools, counter);
 	const projectContextTokens = await countContentTokens(extractTaggedSection(input.systemPrompt, "project_context"), counter);
 	const subagentTokens = await countContentTokens(extractTaggedSection(input.systemPrompt, "subagents"), counter);
 	const systemTokens = systemPromptTokens - projectContextTokens - subagentTokens;
@@ -69,7 +66,7 @@ function item(id: ContextBreakdownItem["id"], tokens: number): ContextBreakdownI
 	return { id, tokens: Math.round(tokens) };
 }
 
-async function estimateToolDefinitions(activeTools: ToolInfo[], counter: TokenCounterScope): Promise<number> {
+async function estimateToolDefinitions(activeTools: AgentState["tools"], counter: TokenCounterScope): Promise<number> {
 	if (activeTools.length === 0) return 0;
 	const definitions = activeTools.map((tool) => ({
 		name: tool.name,
@@ -82,11 +79,6 @@ async function estimateToolDefinitions(activeTools: ToolInfo[], counter: TokenCo
 function extractTaggedSection(text: string, tag: string): string {
 	const pattern = new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`, "i");
 	return text.match(pattern)?.[0] ?? "";
-}
-
-function selectActiveToolInfos(allTools: ToolInfo[], activeToolNames: string[]): ToolInfo[] {
-	const toolsByName = new Map(allTools.map((tool) => [tool.name, tool]));
-	return activeToolNames.map((name) => toolsByName.get(name)).filter((tool): tool is ToolInfo => tool !== undefined);
 }
 
 async function estimateMessages(messages: Message[], counter: TokenCounterScope) {

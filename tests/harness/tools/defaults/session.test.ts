@@ -53,7 +53,7 @@ async function excludeSearch() {
 async function start(file?: string) {
 	await runtime?.dispose();
 	runtime = await openTestSession(file ? SessionManager.open(file) : SessionManager.create(cwd));
-	return { session: runtime.session, controller: runtime.session.selection };
+	return { session: runtime.session, reload: runtime.reload, controller: runtime.session.selection };
 }
 
 function selected(controller: TestSession["session"]["selection"]): string[] {
@@ -111,19 +111,19 @@ describe("工具选择与分支状态", () => {
 
 	it("配置排除搜索后，重载保留排除项和会话选择", async () => {
 		await excludeSearch();
-		const { session, controller } = await start();
+		const { session, controller, reload } = await start();
 		controller.set("write", true);
 		await session.prompt("使用显式排除");
 		expect(requestedTools()).toEqual(["read", "write"]);
-		await session.reload(new AbortController().signal);
+		await reload(new AbortController().signal);
 		await session.prompt("重载后继续");
 		expect(requestedTools()).toEqual(["read", "write"]);
 	});
 
 	it("首次请求前重载保留选择，不启用未选工具", async () => {
-		const { session, controller } = await start();
+		const { session, controller, reload } = await start();
 		controller.set("bash", false);
-		await session.reload(new AbortController().signal);
+		await reload(new AbortController().signal);
 		await session.prompt("沿用当前选择");
 		expect(requestedTools()).toEqual(["read", "write"]);
 	});

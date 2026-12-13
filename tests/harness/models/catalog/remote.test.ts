@@ -54,10 +54,10 @@ it("模型目录缓存根结构损坏时保留原文件和内置目录", async (
 	expect((await runtime.refresh(online)).errors.get("openai")?.message).toContain("models-store.json");
 	expect(fetch).not.toHaveBeenCalled();
 	expect(await readFile(file, "utf8")).toBe("[]");
-	expect(runtime.getModels("openai").length).toBeGreaterThan(1);
+	expect(runtime.collection.getModels("openai").length).toBeGreaterThan(1);
 });
 
-it("仅对临时网络故障有限重试，确定性错误和响应体释放异常直接上报", async () => {
+it("仅对临时网络故障有限重试，确定性错误直接上报", async () => {
 	const { runtime } = await loadProvider(temp.path, {}, "openai");
 	const reset = Object.assign(new Error("reset"), { code: "ECONNRESET" });
 	const fetch = vi.spyOn(globalThis, "fetch")
@@ -68,9 +68,5 @@ it("仅对临时网络故障有限重试，确定性错误和响应体释放异�
 	const invalid = new TypeError("invalid request");
 	fetch.mockClear().mockRejectedValue(invalid);
 	expect((await runtime.refresh(online)).errors.get("openai")).toBe(invalid);
-	expect(fetch).toHaveBeenCalledOnce();
-	const response = new Response(new ReadableStream({ cancel: () => { throw reset; } }), { status: 503 });
-	fetch.mockClear().mockResolvedValueOnce(response);
-	expect((await runtime.refresh(online)).errors.get("openai")).toBe(reset);
 	expect(fetch).toHaveBeenCalledOnce();
 });

@@ -1,11 +1,10 @@
-import { isMcpInputSchemaDeclarable, type Tool as McpTool } from "@earendil-works/pi-mcp";
 import type { McpServerEntry, McpExposure } from "./types.ts";
 import type { McpServerConnection } from "./client/connection.ts";
-import { getMcpToolExposure } from "./validate.ts";
 
 export interface McpServer {
 	entry: McpServerEntry;
 	exposures: Set<McpExposure>;
+	demoted: string[];
 	connection?: McpServerConnection;
 	ready?: Promise<void>;
 	startupError?: string;
@@ -28,9 +27,6 @@ export function configuredExposures(entry: McpServerEntry): Set<McpExposure> {
 	return new Set([exposureOf(entry), ...Object.values(entry.config.toolExposure ?? {})]);
 }
 
-export function isDemoted(entry: McpServerEntry, tool: McpTool): boolean {
-	return getMcpToolExposure(entry.config, tool.name) === "direct" && !isMcpInputSchemaDeclarable(tool.inputSchema);
-}
 export function describeState(server: McpServer): string {
 	const connection = server.connection;
 	if (!connection) return server.startupError ?? "starting";

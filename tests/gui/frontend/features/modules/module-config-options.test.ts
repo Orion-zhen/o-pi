@@ -35,7 +35,6 @@ it("模块表单从随包 schema 读取选项和输入限制", () => {
 	const { type, minimum, maximum } = websearch.properties.anysearch.properties.max_results;
 	expect(web["websearch.anysearch.max_results"]).toMatchObject({ type, minimum, maximum });
 	const approval = moduleConfigFields(configSchema(CONFIG_DEFINITIONS.approvalGate).schema);
-	expect(approval["ui.non_interactive"]?.choices).toEqual(choicesOf(approvalSchema.properties.ui.properties.non_interactive.oneOf));
 	expect(approval["tools.write.default_action"]).toMatchObject({
 		title: approvalSchema.properties.tools.properties.write.properties.default_action.title,
 		choices: choicesOf(approvalSchema.$defs.defaultAction.oneOf),

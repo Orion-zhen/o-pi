@@ -26,19 +26,17 @@ function configure(config: object) {
 	return writeFile(path.join(temp.path, ".pi", "configs", "discord-presence.jsonc"), JSON.stringify(config));
 }
 
-function runtime(hasUI = true) {
+function runtime() {
 	const notify = vi.fn();
-	let idle = true;
-	const ctx = { cwd: temp.path, hasUI, model: { id: "gpt", name: "GPT" }, isIdle: () => idle,
-		sessionManager: { getSessionName: () => "Session" }, ui: { notify } };
+	const ctx = { cwd: temp.path, model: { id: "gpt", name: "GPT" }, isIdle: true, sessionName: "Session" };
 	const service = new DiscordPresenceService();
-	const command = presenceCommand(service, hostSite);
+	const command = presenceCommand(service, ctx, hostSite);
 	return {
 		notify, service, complete: command.getArgumentCompletions,
 		start: () => service.startSession(startContext(ctx, hostSite)),
-		turn() { idle = false; service.onTurnStart(); },
-		settle() { idle = true; service.onAgentSettled(); },
-		command: (args: string) => command.handler(args, ctx),
+		turn() { ctx.isIdle = false; service.onTurnStart(); },
+		settle() { ctx.isIdle = true; service.onAgentSettled(); },
+		command: (args: string) => command.handler(args, { ui: { notify } }),
 	};
 }
 

@@ -11,6 +11,8 @@ export interface ToolMetadata {
 export interface ToolInfo extends ToolMetadata {
 	name: string;
 	unavailable?: boolean;
+	/** MCP 参数名不符合模型接口限制，仍可在脚本中调用。 */
+	scriptOnly?: true;
 	description: string;
 	parameters: object;
 	outputSchema?: object;

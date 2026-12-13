@@ -10,8 +10,7 @@
 		"max_tool_calls": 20
 	},
 	"ui": {
-		"timeout_seconds": 0,
-		"non_interactive": "block"
+		"timeout_seconds": 0
 	},
 	// 事实和组合按「领域.行为」命名，commands 下用局部短名。按 ID 覆盖字段，设为 false 可禁用。
 	// ProgramFiles(x86) 不保证存在，默认配置保留该目录的标准路径模式。

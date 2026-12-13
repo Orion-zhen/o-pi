@@ -5,7 +5,7 @@ import type { WorkspaceFileSystem } from "../../../../workspace/filesystem/contr
 import { languageFromPath } from "../../../../platform/syntax-tree/grammars.ts";
 import type { GrepContentCacheLease } from "../scan/content-cache.ts";
 import type { ScopeInventory, ScopedFile } from "../scan/inventory.ts";
-import { GrepSyntax, type ParsedGrepDocument } from "./syntax.ts";
+import type { GrepSyntax } from "./syntax.ts";
 
 export interface ScanSource {
 	readonly text: string;
@@ -70,9 +70,10 @@ export class GrepDocuments {
 	async syntax(document: CodeDocument, signal: AbortSignal): Promise<SyntaxFileIndex> {
 		const existing = this.analyses.get(document.path);
 		if (existing !== undefined && !existing.signal.aborted) return existing.pending;
-		const pending = this.parser.analyze([document], this.filesystem.identity, signal).then(([parsed]) => {
+		const pending = this.parser.analyze([document], this.filesystem.identity, signal).then(results => {
+			const [parsed] = results;
 			if (parsed === undefined) throw new Error("Missing syntax analysis");
-			return parsed.analysis;
+			return parsed;
 		});
 		const task = { signal, pending };
 		this.analyses.set(document.path, task);
@@ -84,24 +85,24 @@ export class GrepDocuments {
 		}
 	}
 
-	async analyze(documents: readonly CodeDocument[]): Promise<ParsedGrepDocument<SyntaxFileIndex>[]> {
+	async analyze(documents: readonly CodeDocument[]): Promise<SyntaxFileIndex[]> {
 		const pending: CodeDocument[] = [];
-		const existing: Array<Promise<ParsedGrepDocument<SyntaxFileIndex>>> = [];
+		const existing: Promise<SyntaxFileIndex>[] = [];
 		for (const document of documents) {
 			const task = this.analyses.get(document.path);
-			if (task !== undefined && !task.signal.aborted) existing.push(task.pending.then((analysis) => ({ document, analysis })));
+			if (task && !task.signal.aborted) existing.push(task.pending);
 			else pending.push(document);
 		}
-		const fresh = await this.parser.analyze(pending, this.filesystem.identity, this.signal);
-		for (const { document, analysis } of fresh) this.analyses.set(document.path, { signal: this.signal, pending: Promise.resolve(analysis) });
-		return [...fresh, ...await Promise.all(existing)];
+		const results = await this.parser.analyze(pending, this.filesystem.identity, this.signal);
+		for (const task of existing) results.push(await task);
+		return results;
 	}
 
 	private async readText(file: ScopedFile): Promise<FsResult<TextContent>> {
-		const cached = await this.contentCache.get(file, this.filesystem, { signal: this.signal });
+		const cached = await this.contentCache.get(file);
 		if (cached !== undefined) return { ok: true, value: cached };
 		const loaded = await this.filesystem.content.readText(file.ref, { maxBytes: this.maxFileBytes, expectedSnapshot: file.snapshot });
-		if (loaded.ok) this.contentCache.set(file, this.filesystem, loaded.value);
+		if (loaded.ok) this.contentCache.set(file, loaded.value);
 		return loaded;
 	}
 }

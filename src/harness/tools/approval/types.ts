@@ -150,7 +150,6 @@ export interface ApprovalGateConfig {
 	};
 	ui: {
 		timeout_seconds: number;
-		non_interactive: "block" | "allow";
 	};
 	tools: {
 		shell: ShellPolicyConfig;

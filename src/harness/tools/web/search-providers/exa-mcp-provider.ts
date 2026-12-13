@@ -1,18 +1,13 @@
 import { JSON_RPC_ERROR_CODES, McpClient, McpError, McpHttpError, McpTimeoutError, StreamableHttpTransport } from "@earendil-works/pi-mcp";
 
-import type { WebToolsConfig } from "../config-types.ts";
+import type { SearchProviderConfig } from "../config-types.ts";
 import { classifyNetworkError } from "../network/errors.ts";
-import type { WebHttpFetch } from "../network/types.ts";
 import { classifyHttpStatus, normalizeProviderResponse, searchFailure } from "./response.ts";
 import { createExaMcpFetch, ExaMcpHttpError } from "./exa-mcp-http.ts";
 import { resolveDateBounds } from "./query.ts";
 import type { NormalizedSearchParams, SearchProviderContext, SearchProviderResult } from "./types.ts";
 
-export async function searchExaMcp(options: {
-	config: WebToolsConfig["websearch"]["exa_mcp"];
-	fetchImpl: WebHttpFetch;
-}, params: NormalizedSearchParams, context: SearchProviderContext): Promise<SearchProviderResult> {
-	const { config } = options;
+export async function searchExaMcp(config: SearchProviderConfig, params: NormalizedSearchParams, context: SearchProviderContext): Promise<SearchProviderResult> {
 	const now = Date.now();
 	const remaining = context.deadlineAt - now;
 	if (remaining <= 0) return searchFailure("TIMEOUT", "websearch deadline exceeded.");
@@ -27,17 +22,17 @@ export async function searchExaMcp(options: {
 	const transport = new StreamableHttpTransport({
 		url: endpoint, openGetStream: false, reconnect: { maxRetries: 0 }, maxMessageBytes: config.response_bytes,
 		fetch: createExaMcpFetch({
-			...options, signal, maxBytes: config.response_bytes,
+			fetchImpl: context.fetchImpl, signal, maxBytes: config.response_bytes,
 			onFailure: error => controller.abort(error),
 			onBytes(bytes) {
 				downloadedBytes += bytes;
-				if (!closing) context.onUpdate?.({ content: `Downloading ${downloadedBytes} bytes...`, details: { status: "progress", phase: "downloading", received_bytes: downloadedBytes } });
+				if (!closing) context.onUpdate({ content: `Downloading ${downloadedBytes} bytes...`, details: { status: "progress", phase: "downloading", received_bytes: downloadedBytes } });
 			},
 		}),
 	});
 	const client = new McpClient({ name: "opi", version: "1.0.0", requestTimeoutMs: timeoutMs });
 	client.onError(error => controller.abort(error));
-	context.onUpdate?.({ content: "Searching...", details: { status: "progress", phase: "requesting" } });
+	context.onUpdate({ content: "Searching...", details: { status: "progress", phase: "requesting" } });
 	try {
 		await client.connect(transport);
 		const { after, before } = resolveDateBounds(params.dates, now);
@@ -47,7 +42,7 @@ export async function searchExaMcp(options: {
 			...(params.includeDomains.length > 0 && { includeDomains: params.includeDomains }),
 			...(params.excludeDomains.length > 0 && { excludeDomains: params.excludeDomains }),
 		}, { signal });
-		context.onUpdate?.({ content: "Parsing results...", details: { status: "progress", phase: "parsing" } });
+		context.onUpdate({ content: "Parsing results...", details: { status: "progress", phase: "parsing" } });
 		const text = result.content.filter(item => item.type === "text").map(item => item.text).join("\n");
 		if (result.isError) {
 			const status = /error \((\d{3})\)/.exec(text)?.[1];
@@ -59,7 +54,7 @@ export async function searchExaMcp(options: {
 		const raw: unknown = JSON.parse(text);
 		return normalizeProviderResponse("exa_mcp", raw, downloadedBytes);
 	} catch (error) {
-		if (context.userSignal?.aborted) return searchFailure("ABORTED", "websearch request was aborted.");
+		if (context.userSignal.aborted) return searchFailure("ABORTED", "websearch request was aborted.");
 		if (timeout.aborted || Date.now() >= context.deadlineAt) return searchFailure("TIMEOUT", "websearch deadline exceeded.");
 		return failureFromError(controller.signal.aborted ? controller.signal.reason : error);
 	} finally {

@@ -1,14 +1,10 @@
 import { classifyNetworkError } from "../network/errors.ts";
 import { readLimitedResponseBody } from "../network/response-body.ts";
-import type { WebHttpFetch, WebHttpResponse } from "../network/types.ts";
+import type { WebHttpResponse } from "../network/types.ts";
 import type { SearchProviderConfig } from "../config-types.ts";
 import { filteredLexicalQuery, resolveDateBounds } from "./query.ts";
 import { classifyHttpStatus, normalizeProviderResponse, searchFailure } from "./response.ts";
 import type { NormalizedSearchParams, ResolvedApiProvider, SearchDateQuery, SearchProviderContext, SearchProviderFailure, SearchProviderResult } from "./types.ts";
-
-type ApiProviderOptions = ResolvedApiProvider & {
-	fetchImpl: WebHttpFetch;
-};
 
 interface ProviderRequest {
 	url: URL;
@@ -20,13 +16,13 @@ interface ProviderRequest {
 type ProviderHttpResult = { status: "success"; httpStatus: number; bytes: Uint8Array } | SearchProviderFailure;
 
 /** 配置和已解析凭据属于本次请求，提供方不保留会话状态。 */
-export async function searchApiProvider(options: ApiProviderOptions, params: NormalizedSearchParams, context: SearchProviderContext): Promise<SearchProviderResult> {
+export async function searchApiProvider(options: ResolvedApiProvider, params: NormalizedSearchParams, context: SearchProviderContext): Promise<SearchProviderResult> {
 	const now = Date.now();
 	const remaining = context.deadlineAt - now;
 	if (remaining <= 0) return searchFailure("TIMEOUT", "websearch deadline exceeded.");
 	const timeout = AbortSignal.timeout(Math.min(options.config.timeout_seconds * 1000, remaining));
 	const signal = AbortSignal.any([context.signal, timeout]);
-	context.onUpdate?.({ content: "Searching...", details: { status: "progress", phase: "requesting" } });
+	context.onUpdate({ content: "Searching...", details: { status: "progress", phase: "requesting" } });
 	let response = await send(buildProviderRequest(options, params, now));
 	if (response.status === "success" && options.id === "anysearch" && options.key !== undefined
 		&& (response.httpStatus === 401 || response.httpStatus === 402 || response.httpStatus === 403)) {
@@ -39,7 +35,7 @@ export async function searchApiProvider(options: ApiProviderOptions, params: Nor
 		const error = classifyHttpStatus(response.httpStatus, text);
 		return searchFailure(error.code, error.message, response.httpStatus);
 	}
-	context.onUpdate?.({ content: "Parsing results...", details: { status: "progress", phase: "parsing" } });
+	context.onUpdate({ content: "Parsing results...", details: { status: "progress", phase: "parsing" } });
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(text);
@@ -52,24 +48,24 @@ export async function searchApiProvider(options: ApiProviderOptions, params: Nor
 		let response: WebHttpResponse;
 		try {
 			signal.throwIfAborted();
-			response = await options.fetchImpl(request.url, {
+			response = await context.fetchImpl(request.url, {
 				method: request.method, redirect: "manual", signal,
 				headers: request.headers,
 				...(request.body === undefined ? {} : { body: request.body }),
 			});
 		} catch (error) {
-			const networkCode = context.userSignal?.aborted ? "ABORTED" : signal.aborted ? "TIMEOUT" : classifyNetworkError(error);
+			const networkCode = context.userSignal.aborted ? "ABORTED" : signal.aborted ? "TIMEOUT" : classifyNetworkError(error);
 			const code = networkCode === "BLOCKED_ADDRESS" ? "CONNECTION_FAILED" : networkCode;
 			return searchFailure(code, sanitizeError(error, options.key));
 		}
 		const body = await readLimitedResponseBody(response, {
 			maxBytes: options.config.response_bytes, signal,
 			onProgress(receivedBytes) {
-				context.onUpdate?.({ content: `Downloading ${receivedBytes} bytes...`, details: { status: "progress", phase: "downloading", received_bytes: receivedBytes } });
+				context.onUpdate({ content: `Downloading ${receivedBytes} bytes...`, details: { status: "progress", phase: "downloading", received_bytes: receivedBytes } });
 			},
 		});
 		if (body.status === "failed") {
-			const code = body.code === "ABORTED" && !context.userSignal?.aborted ? "TIMEOUT" : body.code;
+			const code = body.code === "ABORTED" && !context.userSignal.aborted ? "TIMEOUT" : body.code;
 			return searchFailure(code, body.message, response.status);
 		}
 		return { status: "success", httpStatus: response.status, bytes: body.bytes };

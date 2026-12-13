@@ -1,13 +1,10 @@
+import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 import type { RegisterWorkspaceTool } from "../register.ts";
 import { READ_RANGE_PATTERN } from "../../platform/text/read-ranges.ts";
 import { webFetchTelemetry } from "./telemetry/webfetch.ts";
 import { webSearchTelemetry } from "./telemetry/websearch.ts";
-import {
-	type WebFetchProgressDetails,
-	type WebSearchProgressDetails,
-} from "./core/types.ts";
 import { createWebToolsRuntime } from "./runtime.ts";
 import { webSearchOutputSchema, webSearchStructuredOutput } from "./search/structured-output.ts";
 import { readPrivateNetworkGrant } from "./network/private-network-grant.ts";
@@ -67,6 +64,17 @@ const webFetchParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
+function webContext<T>(signal: AbortSignal | undefined, update: AgentToolUpdateCallback<T> | undefined) {
+	return {
+		...(signal && { signal }),
+		...(update && {
+			onUpdate({ content, details }: { content: string; details: T }) {
+				update({ content: [{ type: "text", text: content }], details });
+			},
+		}),
+	};
+}
+
 export function createWebTools(registerTool: RegisterWorkspaceTool) {
 	const runtime = createWebToolsRuntime();
 
@@ -80,16 +88,7 @@ export function createWebTools(registerTool: RegisterWorkspaceTool) {
 			outputSchema: webSearchOutputSchema,
 			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 			async execute(_toolCallId, params, signal, onUpdate) {
-				const result = await runtime.search(params, {
-					...(signal !== undefined ? { signal } : {}),
-					...(onUpdate
-						? {
-								onUpdate(partial: { content: string; details: WebSearchProgressDetails }) {
-									onUpdate({ content: [{ type: "text", text: partial.content }], details: partial.details });
-								},
-							}
-						: {}),
-				});
+				const result = await runtime.search(params, webContext(signal, onUpdate));
 				return {
 					content: [{ type: "text", text: result.content }], details: result.details,
 					isError: result.details.status === "failed",
@@ -109,21 +108,12 @@ export function createWebTools(registerTool: RegisterWorkspaceTool) {
 			promptGuidelines: [WEB_CONTENT_GUIDELINE],
 			parameters: webFetchParameters,
 			async execute(_toolCallId, params, signal, onUpdate, ctx) {
-				const acceptsImages = ctx.model?.input.includes("image") === true;
 				const privateNetworkGrant = readPrivateNetworkGrant(params);
-				const executionContext = {
-					...(privateNetworkGrant !== undefined ? { privateNetworkGrant } : {}),
-					...(signal !== undefined ? { signal } : {}),
-					...(onUpdate
-						? {
-								onUpdate: (partial: { content: string; details: WebFetchProgressDetails }) => {
-									onUpdate({ content: [{ type: "text", text: partial.content }], details: partial.details });
-								},
-							}
-						: {}),
-					acceptsImages,
-				};
-				const result = await runtime.fetch(params, executionContext);
+				const result = await runtime.fetch(params, {
+					...webContext(signal, onUpdate),
+					...(privateNetworkGrant && { privateNetworkGrant }),
+					acceptsImages: ctx.model?.input.includes("image") === true,
+				});
 				const media = result.media ?? [];
 				return {
 					content: [

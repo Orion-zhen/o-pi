@@ -7,7 +7,7 @@ import { isIndirectExposure, isSearchableTool } from "../discovery/search.ts";
 import { mcpResourceTools as resourceTools, type WorkspaceMcp } from "./workspace.ts";
 import { completeMcp, McpCommands } from "./command.ts";
 import { discoverySection, serverNamespace } from "./catalog/discovery.ts";
-import { configuredExposures, describeState, errorMessage, isDemoted, isEnabled, reconnect, waitForNamespace, waitForServers, type McpServer, type StartedServer } from "./server.ts";
+import { configuredExposures, describeState, errorMessage, isEnabled, reconnect, waitForNamespace, waitForServers, type McpServer, type StartedServer } from "./server.ts";
 import type { McpToolSelection } from "./catalog/selection.ts";
 
 /** 每次装配独立持有连接、命名空间与登录任务。重载关闭旧实例后才发布新目录。 */
@@ -25,7 +25,7 @@ export interface McpContext {
 	providerToken(provider: string): Promise<string | undefined>;
 }
 export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig, catalog: ToolSelection, ctx: McpContext, openUrl: (url: string) => void) {
-	const servers: McpServer[] = loaded.servers.map(entry => ({ entry, exposures: configuredExposures(entry) }));
+	const servers: McpServer[] = loaded.servers.map(entry => ({ entry, exposures: configuredExposures(entry), demoted: [] }));
 	const enabled = servers.filter(isEnabled);
 	const direct = enabled.filter(s => s.exposures.has("direct"));
 	const indirect = enabled.filter(s => s.exposures.values().some(isIndirectExposure));
@@ -55,7 +55,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 		if (!ctx.notices || warned) return;
 		const active = catalog.getActiveToolNames();
 		if (active.includes("codemode") || active.includes("tool_search")) return;
-		if (!indirect.length && !direct.some(s => s.connection?.tools.some(t => isDemoted(s.entry, t)))) return;
+		if (!indirect.length && !direct.some(s => s.demoted.length)) return;
 		warned = true;
 		ctx.ui.notify("Some MCP tools are unavailable because neither codemode nor tool_search is active.", "warning");
 	};
@@ -74,8 +74,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 		const problems = loaded.errors.map(error => `config: ${error}`);
 		for (const s of servers) {
 			if (s.connection?.state === "needs-auth" || s.connection?.state === "failed") problems.push(`${s.entry.name}: ${describeState(s)}`);
-			const demoted = s.connection?.tools.filter(tool => isDemoted(s.entry, tool));
-			if (demoted?.length) problems.push(`${s.entry.name}: ${demoted.map(t => t.name).join(", ")} only reachable from codemode (parameter names providers reject)`);
+			if (s.demoted.length) problems.push(`${s.entry.name}: ${s.demoted.join(", ")} only reachable from codemode (parameter names providers reject)`);
 		}
 		if (ctx.notices && problems.length) ctx.ui.notify(`MCP servers need attention:\n${problems.map(p => `  ${p}`).join("\n")}`, "warning");
 	};
@@ -95,7 +94,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 					entry: server.entry, cwd: ctx.cwd, credentials, log, providerToken: ctx.providerToken,
 					createTransport: options.createTransport ?? api.createDefaultTransport,
 					onTools() {
-						registerTools(started);
+						started.demoted = registerTools(started);
 						ctx.changed();
 					},
 					onChange(previous) {
@@ -162,8 +161,12 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 			await Promise.all(waiting);
 			checkDiscovery();
 		},
-		complete: (prefix: string) => completeMcp(servers, prefix),
-		command: (args: string) => commands.run(args),
+		selection: ctx.selection,
+		command: {
+			name: "mcp", description: "管理 MCP 服务：登录、注销或重连",
+			getArgumentCompletions: (prefix: string) => completeMcp(servers, prefix),
+			handler: (args: string) => commands.run(args),
+		},
 		cancelLogin: () => commands.cancelLogin(),
 		async close() {
 			lifetime.abort();

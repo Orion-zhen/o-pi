@@ -194,20 +194,6 @@ it("调整搜索顺序、分组和启用状态后保存网络配置", async () =
 	} });
 });
 
-it("审批选项按 schema 顺序显示标题，保存原值", async () => {
-	const field = approvalGateSchema.properties.ui.properties.non_interactive;
-	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content: "{}", defaults: approvalDefaults, schema: approvalGateSchema });
-	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
-	await render(<View><ModuleSettings id="approvalGate" title="权限审批" query={query} send={send} disabled={false} models={[]} currentModel={null} /></View>);
-	const choices = [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${field.title}"] [role="radio"]`)];
-	expect(choices.map((choice) => choice.closest("label")?.textContent)).toEqual(field.oneOf.map(({ title }) => title));
-	await click(choices.find((choice) => choice.closest("label")?.textContent === "放行"));
-	await click(named("保存"));
-	const action = send.mock.calls[0]?.[0];
-	if (action?.action !== "saveModuleConfig") throw new Error("未保存审批配置");
-	expect(parse(action.content)).toEqual({ ui: { non_interactive: "allow" } });
-});
-
 it("审批思考等级按审批模型显示，重置为当前模型时不改写等级配置", async () => {
 	const content = '{"ai_review":{"model":"local/review","thinking_level":"xhigh"}}';
 	const query = vi.fn().mockResolvedValue({ path: "approval-gate.jsonc", content, defaults: approvalDefaults, schema: approvalGateSchema });

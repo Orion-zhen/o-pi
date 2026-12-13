@@ -14,7 +14,7 @@ export interface WorkspaceSite {
 	hasPowerShell: boolean;
 	label?: string;
 	cwd(ctx: { cwd: string }): string;
-	configProject(ctx: { cwd: string }): ConfigProject | undefined;
+	configProject(ctx: { cwd: string }): ConfigProject;
 	realpathExisting(path: string, signal?: AbortSignal): Promise<string>;
 	readEnvironment(names: readonly string[], signal?: AbortSignal): Promise<NodeJS.ProcessEnv>;
 }

@@ -1,16 +1,13 @@
 import { Agent } from "@earendil-works/pi-agent-core";
-import type { ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import { convertToLlm } from "../context/convert.ts";
 import { WorkspaceResources } from "../context/resources/catalog.ts";
 import { speedPayload } from "../models/codex-speed/state.ts";
 import type { ModelsConfig } from "../models/config/schema.ts";
-import { SessionModelConfig } from "../models/config/session-config.ts";
 import { CacheWarmer } from "../models/requests/cache-warmer.ts";
 import { modelRequestOptions } from "../models/requests/options.ts";
 import { resolveModelScope } from "../models/selection/scope.ts";
 import { selectSessionModel } from "../models/selection/session.ts";
 import { WorkspaceModels } from "../models/workspace-models.ts";
-import { createAssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
 import { TelemetryService } from "../observability/telemetry/service.ts";
 import { getAgentDir } from "../platform/storage/agent-paths.ts";
 import type { SessionStartEvent } from "../session/events.ts";
@@ -49,19 +46,17 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 	const remoteHistory = isRemoteHistoryDir(manager.getSessionDir());
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
 	const workspace = remote
-		? createRemoteSession(remote, cwd, child?.profilePrompt)
+		? createRemoteSession(remote, child?.profilePrompt)
 		: localSession({ sharedLsp: host.kind === "interactive", profile: child?.profilePrompt });
 	const projectTrust = new ProjectTrust(options.trust, (title, choices) => host.ui.select(title, choices, { signal }), signal, remote);
 	const settings = await WorkspaceSettings.open(cwd, projectTrust, signal);
-	const modelConfig = new SessionModelConfig(options.onModels);
-	await modelConfig.reload();
+	const models = new WorkspaceModels(agentDir, options.onModels);
+	await models.reload();
 	signal.throwIfAborted();
 
 	const resources = new WorkspaceResources();
 	const loadResources = () => resources.load(cwd, agentDir, settings, !remote);
-	const models = new WorkspaceModels(agentDir, modelConfig);
 	loadResources();
-	models.configureProviders();
 	await models.refresh({ allowNetwork: false, signal });
 	signal.throwIfAborted();
 
@@ -85,7 +80,6 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 	}
 
 	const telemetry = new TelemetryService(workspace.gitRevision);
-	const performance = createAssistantPerformanceTracker();
 	const cache = new CacheWarmer(models.stream, manager, () => settings.session.global.cache_warming);
 	const agent = new Agent({
 		sessionId: manager.getSessionId(),
@@ -94,22 +88,17 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 		steeringMode: settings.session.value.steering_mode, followUpMode: settings.session.value.follow_up_mode,
 		onPayload: payload => speedPayload(payload, agent.state.model.provider, manager.getBranch()) ?? payload,
 		streamFn(model, context, options) {
-			const request: ModelsSimpleStreamOptions = {
-				...modelRequestOptions(settings.model.value, options),
-				transformHeaders: headers => { performance.startRequest(); return headers; },
-			};
-			return cache.stream(agent, model, context, request);
+			return cache.stream(agent, model, context, { ...options, ...modelRequestOptions(settings.model.value) });
 		},
 	});
 	if (model && !context.model) manager.appendModelChange(model.provider, model.id);
 	if (context.thinkingLevel === undefined) manager.appendThinkingLevelChange(thinking);
 	const session = new WorkspaceSession({
 		sessionManager: manager, modelRuntime: models, settingsManager: settings, resources, loadResources,
-		agent, workspace, telemetry, modelConfig, cacheWarmer: cache, performance,
+		agent, workspace, telemetry, cacheWarmer: cache,
 		host, signal, mcp: { ...options.mcp, ui: host.ui }, sessionStartEvent: options.event,
 		initialActiveToolNames: initialToolNames(settings.tools, workspace.site.platform, !!remote),
 	});
-	session.recovery.trackProjection(context);
 
 	async function reload(signal: AbortSignal) {
 		const trusted = await projectTrust.known(cwd) ?? await projectTrust.decide(cwd, settings.resources.global.default_project_trust);

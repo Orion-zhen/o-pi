@@ -2,11 +2,11 @@ import { createMcpToolName } from "@earendil-works/pi-mcp";
 import type { McpExposure } from "../types.ts";
 import type { ToolSelection } from "../../discovery/directory.ts";
 import { serverNamespace } from "./discovery.ts";
-import { createMcpToolDefinition, toToolExposure } from "./definition.ts";
+import { createMcpToolDefinition } from "./definition.ts";
 import type { McpToolSelection } from "./selection.ts";
 import { createMcpResourceToolDefinitions } from "./resources.ts";
 import { getMcpToolExposure } from "../validate.ts";
-import { exposureOf, isDemoted, type McpServer, type StartedServer } from "../server.ts";
+import { exposureOf, type McpServer, type StartedServer } from "../server.ts";
 
 export function connectionTools(enabled: McpServer[], catalog: ToolSelection, selection: McpToolSelection) {
 	const resourceServers = () => enabled.flatMap(({ entry, connection }) =>
@@ -30,6 +30,7 @@ export function connectionTools(enabled: McpServer[], catalog: ToolSelection, se
 	return (server: StartedServer) => {
 		const { entry, connection } = server;
 		const namespace = serverNamespace(entry, connection.instructions);
+		const demoted: string[] = [];
 		const current = new Set<string>();
 		const plain = new Set<string>(), ambiguous = new Set<string>();
 		for (const tool of new Set(connection.tools.map(tool => tool.name))) {
@@ -46,8 +47,7 @@ export function connectionTools(enabled: McpServer[], catalog: ToolSelection, se
 			current.add(name);
 			const exposure = getMcpToolExposure(entry.config, tool.name);
 			const definition = createMcpToolDefinition({
-				server: entry.name, tool, name, namespace,
-				exposure: isDemoted(entry, tool) ? "codemode" : toToolExposure(exposure),
+				server: entry.name, tool, name, namespace, exposure,
 				timeoutMs: connection.timeoutMs,
 				getClient() {
 					if (connection.state === "connected" && !connection.tools.some(offered => offered.name === tool.name)) {
@@ -57,9 +57,11 @@ export function connectionTools(enabled: McpServer[], catalog: ToolSelection, se
 				},
 				readableResources: () => resourceServers().includes(connection),
 			});
+			if (exposure === "direct" && definition.scriptOnly) demoted.push(tool.name);
 			selection.register(definition, { server, tool: tool.name, exposure });
 		}
 		selection.withdrawMissing(server, current);
 		syncResourceTools();
+		return demoted;
 	};
 }

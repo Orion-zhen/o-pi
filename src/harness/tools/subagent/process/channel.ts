@@ -11,12 +11,12 @@ export type AskSubagentApproval = (prompt: GatePrompt, signal: AbortSignal) => P
 const endpointKey = "OPI_SUBAGENT_CHANNEL";
 
 /** 子进程和 Desktop 工作进程均在宿主机运行。通道只在单次任务期间接受该进程的请求。 */
-export async function openChildChannel(task: ChildTask, ask: AskSubagentApproval | undefined, signal: AbortSignal) {
+export async function openChildChannel(task: ChildTask, ask: AskSubagentApproval, signal: AbortSignal) {
 	const key = randomUUID();
 	const server = createServer(async (req, res) => {
 		if (req.headers.authorization !== key) { res.writeHead(403).end(); return; }
-		if (req.method === "GET") { res.end(JSON.stringify({ task, interactive: !!ask })); return; }
-		if (!ask || req.method !== "POST") { res.writeHead(403).end(); return; }
+		if (req.method === "GET") { res.end(JSON.stringify(task)); return; }
+		if (req.method !== "POST") { res.writeHead(403).end(); return; }
 		const closed = new AbortController();
 		res.once("close", () => closed.abort());
 		const pending = AbortSignal.any([closed.signal, signal]);
@@ -58,7 +58,7 @@ export async function takeChildTask(env: NodeJS.ProcessEnv, signal: AbortSignal)
 		if (response.statusCode !== 200) { response.resume(); throw new Error("Subagent channel request failed"); }
 		return json(response);
 	}
-	const { task, interactive } = await exchange(signal) as { task: ChildTask; interactive: boolean };
+	const task = await exchange(signal) as ChildTask;
 	const approve = async (prompt: GatePrompt, signal?: AbortSignal) => await exchange(signal, prompt) as ApprovalAnswer;
-	return { task, approve: interactive ? approve : undefined };
+	return { task, approve };
 }

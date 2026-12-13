@@ -1,3 +1,4 @@
+import type { WebHttpFetch } from "../network/types.ts";
 import type { SearchProviderConfig } from "../config-types.ts";
 import type { WebSearchErrorCode, WebSearchExecutionContext, WebSearchItem, WebSearchProviderId } from "../core/types.ts";
 
@@ -30,8 +31,9 @@ export type ResolvedSearchProvider = ResolvedApiProvider | { id: "exa_mcp"; conf
 /** 提供方执行上下文，进度由具体提供方映射到工具更新。 */
 export interface SearchProviderContext {
 	signal: AbortSignal;
-	userSignal?: AbortSignal;
-	onUpdate?: WebSearchExecutionContext["onUpdate"];
+	userSignal: AbortSignal;
+	fetchImpl: WebHttpFetch;
+	onUpdate: NonNullable<WebSearchExecutionContext["onUpdate"]>;
 	deadlineAt: number;
 }
 
@@ -44,10 +46,3 @@ export interface SearchProviderFailure {
 export type SearchProviderResult =
 	| { status: "success"; results: WebSearchItem[]; downloadedBytes: number }
 	| SearchProviderFailure;
-
-/** 提供方只执行请求，连接资源由共享 dispatcher 管理。 */
-export interface WebSearchProvider {
-	id: WebSearchProviderId;
-	maxResults: number;
-	search(params: NormalizedSearchParams, context: SearchProviderContext): Promise<SearchProviderResult>;
-}

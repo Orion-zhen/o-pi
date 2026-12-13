@@ -38,7 +38,7 @@ export class CacheWarmer {
 	onWarmed?: (entry: UsageEntry) => void;
 	constructor(private send: SessionStream, private manager: SessionManager, private mode: () => CacheWarmingMode) {}
 
-	stream(agent: Agent, model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions = {}) {
+	stream(agent: Agent, model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions) {
 		if (options.sessionId === this.manager.getSessionId()) {
 			const prefix = agent.state.messages.slice();
 			this.start(model, context, options, () => agent.state.model.provider === model.provider && agent.state.model.id === model.id

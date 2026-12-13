@@ -15,7 +15,7 @@ interface Frame {
 }
 
 /** 同一次深度优先遍历提取声明和调用点，调用归属从函数节点开始。 */
-export function extractSyntax({ root, check }: SyntaxTreeDocument, rules: LanguageExtractor, file: { id: string; path: string },
+export function extractSyntax({ root, check }: SyntaxTreeDocument, rules: LanguageExtractor, path: string,
 	text: string, source: SourceIndex, errors: RangeIndex<SourceRange>) {
 	const units: SyntaxCodeUnit[] = [];
 	const callSites: CodeCallSite[] = [];
@@ -50,9 +50,9 @@ export function extractSyntax({ root, check }: SyntaxTreeDocument, rules: Langua
 
 	function addUnit(raw: RawUnit): string {
 		const range = source.range(raw.startChar, raw.endChar);
-		const id = createSymbolId({ fileId: file.id, kind: raw.kind, symbolName: raw.qualifiedName ?? "", startByte: range.startByte });
+		const id = createSymbolId({ path, kind: raw.kind, symbolName: raw.qualifiedName ?? "", startByte: range.startByte });
 		units.push({
-			id, path: file.path, kind: raw.kind, ...range,
+			id, path, kind: raw.kind, ...range,
 			...(raw.name !== undefined && { name: raw.name }),
 			...(raw.qualifiedName !== undefined && { qualifiedName: raw.qualifiedName }),
 			signature: compactDeclaration(text.slice(raw.startChar, raw.declarationEndChar)),

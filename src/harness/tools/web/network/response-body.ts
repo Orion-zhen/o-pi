@@ -1,70 +1,68 @@
 import type { WebHttpBodyReader, WebHttpHeaders, WebHttpResponse } from "./types.ts";
 
-/** 共享受限正文读取结果；失败码保持通用，由调用工具映射到自身错误结构。 */
-export type ResponseBodyReadResult =
-	| {
-			status: "success";
-			bytes: Uint8Array;
-	  }
-	| {
-			status: "failed";
-			code: "RESPONSE_TOO_LARGE" | "ABORTED" | "CONNECTION_FAILED";
-			message: string;
-	  };
+type ResponseBodyReadResult =
+	| { status: "success"; bytes: Uint8Array }
+	| { status: "failed"; code: "RESPONSE_TOO_LARGE" | "ABORTED" | "CONNECTION_FAILED"; message: string };
 
-/** 读取有上限的响应正文；调用方负责把通用错误映射到具体工具的 details。 */
+/** 网络和 Cookie 操作都可能在取消后才结束。读取正文时同时关闭流。 */
+export async function waitWithSignal<T>(signal: AbortSignal, start: () => Promise<T>, reader?: WebHttpBodyReader): Promise<T> {
+	signal.throwIfAborted();
+	const stopped = Promise.withResolvers<never>();
+	const abort = () => {
+		stopped.reject(signal.reason);
+		if (reader) cancelBody(reader);
+	};
+	signal.addEventListener("abort", abort, { once: true });
+	try { return await Promise.race([start(), stopped.promise]); }
+	finally { signal.removeEventListener("abort", abort); }
+}
+
+/** 下载前检查声明的大小，下载时另按实际字节数限流。 */
 export async function readLimitedResponseBody(
 	response: WebHttpResponse,
-	options: {
+	{ maxBytes, signal, onProgress }: {
 		maxBytes: number;
 		onProgress?: (receivedBytes: number) => void;
 		signal: AbortSignal;
 	},
 ): Promise<ResponseBodyReadResult> {
-	const expected = responseContentLength(response.headers);
-	if (options.signal.aborted) return abortedResult(options.signal.reason);
-	if (expected !== undefined && expected > options.maxBytes) {
-		cancelBody(response.body);
-		return {
-			status: "failed",
-			code: "RESPONSE_TOO_LARGE",
-			message: `response exceeded ${options.maxBytes} bytes.`,
-		};
+	function tooLarge(resource: { cancel(): Promise<void> } | null): ResponseBodyReadResult {
+		cancelBody(resource);
+		return { status: "failed", code: "RESPONSE_TOO_LARGE", message: `response exceeded ${maxBytes} bytes.` };
 	}
-	if (response.body === null) return { status: "success", bytes: new Uint8Array() };
+	if (signal.aborted) {
+		cancelBody(response.body);
+		return { status: "failed", code: "ABORTED", message: errorMessage(signal.reason) };
+	}
+	const expected = responseContentLength(response.headers);
+	if (expected !== undefined && expected > maxBytes) return tooLarge(response.body);
+	if (!response.body) return { status: "success", bytes: new Uint8Array() };
 
 	const reader = response.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
 	try {
-		while (true) {
-			const { done, value } = await readWithSignal(reader, options.signal);
-			if (done) break;
-			total += value.byteLength;
-			if (total > options.maxBytes) {
-				cancelBody(reader);
-				return {
-					status: "failed",
-					code: "RESPONSE_TOO_LARGE",
-					message: `response exceeded ${options.maxBytes} bytes.`,
-				};
+		return await waitWithSignal<ResponseBodyReadResult>(signal, async () => {
+			const chunks: Uint8Array[] = [];
+			let total = 0;
+			while (true) {
+				const { done, value } = await reader.read();
+				signal.throwIfAborted();
+				if (done) break;
+				total += value.byteLength;
+				if (total > maxBytes) return tooLarge(reader);
+				chunks.push(value);
+				onProgress?.(total);
 			}
-			chunks.push(value);
-			options.onProgress?.(total);
-		}
+			const bytes = new Uint8Array(total);
+			let offset = 0;
+			for (const chunk of chunks) {
+				bytes.set(chunk, offset);
+				offset += chunk.byteLength;
+			}
+			return { status: "success", bytes };
+		}, reader);
 	} catch (error) {
-		if (options.signal.aborted) return abortedResult(error);
-		return { status: "failed", code: "CONNECTION_FAILED", message: errorMessage(error) };
+		return { status: "failed", code: signal.aborted ? "ABORTED" : "CONNECTION_FAILED", message: errorMessage(error) };
 	}
-
-	if (options.signal.aborted) return abortedResult(options.signal.reason);
-	const bytes = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return { status: "success", bytes };
 }
 
 export function cancelBody(resource: { cancel(): Promise<void> } | null): void {
@@ -72,40 +70,8 @@ export function cancelBody(resource: { cancel(): Promise<void> } | null): void {
 	try {
 		void resource.cancel().catch(() => undefined);
 	} catch {
-		// Cleanup must not replace the read result.
+		// 清理失败不覆盖主结果。
 	}
-}
-
-async function readWithSignal(
-	reader: WebHttpBodyReader,
-	signal: AbortSignal,
-): Promise<ReadableStreamReadResult<Uint8Array>> {
-	if (signal.aborted) {
-		cancelBody(reader);
-		throw signal.reason;
-	}
-	return new Promise((resolve, reject) => {
-		const onAbort = () => {
-			cancelBody(reader);
-			reject(signal.reason);
-		};
-		const cleanup = () => signal.removeEventListener("abort", onAbort);
-		signal.addEventListener("abort", onAbort, { once: true });
-		void reader.read().then(
-			(value) => {
-				cleanup();
-				resolve(value);
-			},
-			(error: unknown) => {
-				cleanup();
-				reject(error);
-			},
-		);
-	});
-}
-
-function abortedResult(error: unknown): ResponseBodyReadResult {
-	return { status: "failed", code: "ABORTED", message: errorMessage(error) };
 }
 
 export function responseContentLength(headers: WebHttpHeaders): number | undefined {

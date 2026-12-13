@@ -4,7 +4,7 @@ import { createTextTokenMatcher } from "../../../../workspace/code-index/source/
 import type { CodeDocument } from "../../../../workspace/code-index/types.ts";
 import { languageFromPath } from "../../../../platform/syntax-tree/grammars.ts";
 import type { ScannedLine } from "../../../../workspace/filesystem/contracts/content.ts";
-import { scannedTextLines, utf8ByteOffset } from "../../../../workspace/filesystem/services/text.ts";
+import { scannedTextLines } from "../../../../workspace/filesystem/services/text.ts";
 import type { FsOperationContext, FsResult } from "../../../../workspace/filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../../../workspace/filesystem/contracts/workspace.ts";
 import { fail, mapFsError, type ToolOutcome } from "../../shared/result.ts";
@@ -189,8 +189,7 @@ async function scanFile(
 		if (match !== undefined) {
 			totalHits += 1;
 			if (fileHits.length < MAX_STORED_TEXT_HITS) {
-				const hit = createTextHit(file.path, line, match, query.queryMode);
-				if (hit !== undefined) fileHits.push(hit);
+				fileHits.push(createTextHit(file.path, line, match, query.queryMode));
 			}
 		}
 		const lineTerms = query.matchTerms(line.text);
@@ -248,15 +247,14 @@ function createTextHit(
 	line: ScannedLine,
 	match: LineMatch,
 	queryMode: QueryPlan["queryMode"],
-): TextHit | undefined {
-	const startByte = utf8ByteOffset(line.text, match.start);
-	const endByte = utf8ByteOffset(line.text, match.end);
-	if (startByte === undefined || endByte === undefined) return undefined;
+): TextHit {
+	// 本地和工作线程都以 Unicode 正则匹配，起止位置必在码点边界。
+	const byteStart = line.byteStart + Buffer.byteLength(line.text.slice(0, match.start));
 	return {
 		path,
 		line: line.line,
-		byteStart: line.byteStart + startByte,
-		byteEnd: line.byteStart + endByte,
+		byteStart,
+		byteEnd: byteStart + Buffer.byteLength(line.text.slice(match.start, match.end)),
 		matchStart: match.start,
 		matchEnd: match.end,
 		matchMode: queryMode,

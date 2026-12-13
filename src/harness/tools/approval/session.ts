@@ -32,14 +32,12 @@ type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onA
 
 export type { ApprovalPresentationArgs, ApprovalPresenter } from "./review/dialog.ts";
 
-type GatePresentation = { kind: "interactive"; approval: ApprovalPresenter | undefined; store: SessionApprovalStore }
-	| { kind: "subagent"; parentApproval: ParentApproval | undefined };
+type GatePresentation = { kind: "interactive"; approval: ApprovalPresenter; store: SessionApprovalStore }
+	| { kind: "subagent"; parentApproval: ParentApproval };
 
 export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 	{ shell: calls, site: workspace, files }: ApprovalWorkspace, presentation: GatePresentation) {
 	const child = presentation.kind === "subagent";
-	const parentApproval = child ? presentation.parentApproval : undefined;
-	const present = child ? undefined : presentation.approval;
 	const store = child ? new SessionApprovalStore() : presentation.store;
 	const paths = workspaceApprovalPaths(workspace);
 
@@ -84,7 +82,6 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 	};
 	const beforeCall = async (event: ToolCallEvent, ctx: GateContext) => {
 		if (!isApprovalToolCall(event)) return;
-		const presenter = ctx.hasUI ? present : undefined;
 		let site: WorkspaceSite;
 		let prepare: () => PreparedApproval | Promise<PreparedApproval>;
 		switch (event.toolName) {
@@ -104,20 +101,19 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 				break;
 			case "bash": case "powershell":
 				site = workspace;
-				prepare = () => inspectShellCall(event.toolName, event.input, ctx, presenter && event.toolCallId);
+				prepare = () => inspectShellCall(event.toolName, event.input, ctx, child ? undefined : event.toolCallId);
 		}
 		const config = await loadApprovalGateConfig(site, ctx.signal);
 		if (!config.enabled) return;
 		const prepared = await prepare();
 		if ("error" in prepared) return { block: true, reason: prepared.error };
 
-		const ask: ParentApproval | undefined = parentApproval ?? (presenter && ((prompt, signal) =>
-			showGatePrompt(pi, ctx, presenter, prompt, event.parentToolCallId ?? event.toolCallId, signal, prepared.sudoToolCallId)));
-		const outcome = await authorize(prepared.request, config, store, ask ? (request, decision, options, opts) => {
+		const outcome = await authorize(prepared.request, config, store, (request, decision, options, opts) => {
 			const prompt = { request, decision, options, id: event.toolCallId, review: config.ai_review,
 				...(site.label && { label: site.label }), ...(opts?.timeout !== undefined && { timeout: opts.timeout }) };
-			return ask(prompt, ctx.signal);
-		} : undefined);
+			return child ? presentation.parentApproval(prompt, ctx.signal)
+				: showGatePrompt(pi, ctx, presentation.approval, prompt, event.parentToolCallId ?? event.toolCallId, ctx.signal, prepared.sudoToolCallId);
+		});
 		if (outcome.kind === "blocked") {
 			if (config.ai_review.enabled && event.toolName !== "webfetch") pi.appendEntry(DENIED_ENTRY, event.toolCallId);
 			return { block: true, reason: outcome.reason };

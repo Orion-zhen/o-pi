@@ -10,7 +10,7 @@ import { startModelServer } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { deferred } from "../../helpers/async.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
-import { assistant } from "../../helpers/transcript-fixtures.ts";
+import { assistant, call, result } from "../../helpers/transcript-fixtures.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { readDialogs, readSnapshot, replayEvents } from "../read-snapshot.ts";
 
@@ -162,6 +162,24 @@ it("重开已编辑的溢出回复时按原条目 ID 隐藏失败尝试", async 
 	expect(request).not.toContain("EDITED_FAILURE");
 });
 
+it("重开被截断的工具调用时，连同 Pi 编辑过的工具结果一起隐藏", async () => {
+	const manager = SessionManager.create(cwd);
+	manager.appendMessage({ role: "user", content: "READ", timestamp: 1 });
+	const failed = manager.appendMessage({ ...assistant([call], "length"), provider, model: "basic" });
+	const output = manager.appendMessage(result);
+	appendPiReplacement(manager, output.id, "EDITED_RESULT");
+	const file = manager.getSessionFile();
+	const client = await start(file);
+	await dispatchCurrent(client, { action: "settings", changes: { "compaction.enabled": true } });
+	await dispatchCurrent(client, prompt("CONTINUE"));
+	const history = SessionManager.open(file).getBranch();
+	const hidden = history.flatMap(entry => entry.type === "context_edit" && entry.replacement === null ? [entry.targetId] : []);
+	expect(hidden).toEqual([failed.id, output.id]);
+	const request = JSON.stringify(server.requests.at(-1)?.messages);
+	expect(request).toContain("CONTINUE");
+	expect(request).not.toContain("EDITED_RESULT");
+});
+
 it("压缩保存 system、用量和保留区间，重开只向模型发送摘要和保留的历史", async () => {
 	let client = await start();
 	await dispatchCurrent(client, prompt("!printf VISIBLE_SHELL"));
@@ -261,7 +279,7 @@ it("关闭宿主时结束凭据输入，不写入未完成的登录", async () =
 
 it("llama.cpp 仅通过自定义服务接入，按配置的地址和模型请求", async () => {
 	const client = await start();
-	expect(client.selected?.interactive?.runtime.session.modelRuntime.getProvider("llama.cpp")).toBeUndefined();
+	expect(client.selected?.interactive?.runtime.session.modelRuntime.collection.getProvider("llama.cpp")).toBeUndefined();
 	await writeFile(join(agent, "models.json"), JSON.stringify({ providers: {
 		"llama.cpp": { baseUrl: server.url, apiKey: "local", api: "openai-completions", models: [{ id: "local-model" }] },
 	} }));
@@ -352,7 +370,7 @@ it.each([false, true])("共享目录刷新并更新项目通配符，保留临�
 	const second = dispatchCurrent(client, { action: "refreshModelCatalog" });
 	await expect.poll(() => fetch.mock.calls.length).toBe(1);
 	if (edited) await dispatchCurrent(client, { action: "scopeModels", models: ["daily/basic"] });
-	const model = client.selected?.interactive?.runtime.session.modelRuntime.getModels("openai")[0];
+	const model = client.selected?.interactive?.runtime.session.modelRuntime.getAvailableSnapshot().find(model => model.provider === "openai");
 	response.resolve(Response.json([{ ...model, id: "catalog-new" }], { headers: { "last-modified": "Tue, 01 Jan 2030 00:00:00 GMT" } }));
 	await Promise.all([first, second]);
 	expect(readSnapshot(client).models.some(model => model.id === "catalog-new")).toBe(true);

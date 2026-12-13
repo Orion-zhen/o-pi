@@ -203,7 +203,7 @@ it("MCP 凭据为空时允许匿名请求，凭据损坏或刷新失败时停止
 		expect(headers).toHaveLength(2);
 		expect(notices.at(-1)).toMatch(/fixture.*credential/i);
 
-		const oauth = active.runtime.session.modelRuntime.getProvider("anthropic")?.auth.oauth;
+		const oauth = active.runtime.session.modelRuntime.collection.getProvider("anthropic")?.auth.oauth;
 		if (!oauth) throw new Error("缺少 OAuth");
 		using refresh = vi.spyOn(oauth, "refresh").mockRejectedValue(new Error("private-secret"));
 		await writeFile(file, JSON.stringify({ anthropic: { type: "oauth", access: "expired", refresh: "fixture", expires: 0 } }));

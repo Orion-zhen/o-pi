@@ -1,5 +1,6 @@
+import { searchApiProvider } from "./api-provider.ts";
 import type { WebSearchProviderAttempt, WebSearchProviderId, WebSearchProviderRole, WebSearchSuccessDetails } from "../core/types.ts";
-import type { NormalizedSearchParams, SearchProviderContext, SearchProviderFailure, SearchProviderResult, WebSearchProvider } from "./types.ts";
+import type { NormalizedSearchParams, SearchProviderContext, SearchProviderFailure, SearchProviderResult, ResolvedSearchProvider } from "./types.ts";
 
 type ProviderOutcome = { result: SearchProviderResult; attempt: WebSearchProviderAttempt };
 
@@ -8,8 +9,8 @@ export type SearchRouterResult =
 	| (SearchProviderFailure & { provider?: WebSearchProviderId; attempts: WebSearchProviderAttempt[] });
 
 interface SearchProviderGroups {
-	primary: readonly WebSearchProvider[];
-	auxiliary: readonly WebSearchProvider[];
+	primary: readonly ResolvedSearchProvider[];
+	auxiliary: readonly ResolvedSearchProvider[];
 }
 
 /** 主组串行回退，辅助组并发补充。合并顺序不依赖请求完成顺序。 */
@@ -55,7 +56,7 @@ export async function searchProviders(providers: SearchProviderGroups, params: N
 	}
 }
 
-async function searchPrimary(providers: readonly WebSearchProvider[], params: NormalizedSearchParams, context: SearchProviderContext): Promise<ProviderOutcome[]> {
+async function searchPrimary(providers: readonly ResolvedSearchProvider[], params: NormalizedSearchParams, context: SearchProviderContext): Promise<ProviderOutcome[]> {
 	const outcomes: ProviderOutcome[] = [];
 	for (const provider of providers) {
 		const outcome = await request(provider, "primary", params, context);
@@ -67,11 +68,14 @@ async function searchPrimary(providers: readonly WebSearchProvider[], params: No
 	return outcomes;
 }
 
-async function request(provider: WebSearchProvider, role: WebSearchProviderRole, params: NormalizedSearchParams, context: SearchProviderContext): Promise<ProviderOutcome | undefined> {
+async function request(provider: ResolvedSearchProvider, role: WebSearchProviderRole, params: NormalizedSearchParams, context: SearchProviderContext): Promise<ProviderOutcome | undefined> {
 	if (interruption(context) !== undefined) return undefined;
 	const started = Date.now();
-	const limit = Math.min(params.limit, provider.maxResults);
-	const response = await provider.search({ ...params, limit }, context);
+	const limit = Math.min(params.limit, provider.config.max_results);
+	const query = { ...params, limit };
+	const response = provider.id === "exa_mcp"
+		? await (await import("./exa-mcp-provider.ts")).searchExaMcp(provider.config, query, context)
+		: await searchApiProvider(provider, query, context);
 	const stopped = interruption(context);
 	const result: SearchProviderResult = stopped ?? (response.status === "success"
 		? { ...response, results: response.results.filter((item) => matchesDomains(item.url, params)).slice(0, limit) }
@@ -91,7 +95,7 @@ function matchesDomains(rawUrl: string, params: NormalizedSearchParams): boolean
 }
 
 function interruption(context: SearchProviderContext): SearchProviderFailure | undefined {
-	if (context.userSignal?.aborted) return { status: "failed", error: { code: "ABORTED", message: "websearch request was aborted." } };
+	if (context.userSignal.aborted) return { status: "failed", error: { code: "ABORTED", message: "websearch request was aborted." } };
 	if (Date.now() >= context.deadlineAt) return { status: "failed", error: { code: "TIMEOUT", message: "websearch deadline exceeded." } };
 	if (context.signal.aborted) return { status: "failed", error: { code: "ABORTED", message: "websearch request was aborted." } };
 	return undefined;

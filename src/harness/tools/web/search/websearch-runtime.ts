@@ -3,10 +3,9 @@ import type { WebSearchCapability, WebCapabilityOptions } from "../core/runtime-
 import type { WebSearchProviderId } from "../core/types.ts";
 import { abortedSearch, SearchFlights, searchFlightKey } from "./search-flights.ts";
 import { resolveSearchApiKey } from "../search-providers/api-key.ts";
-import { searchApiProvider } from "../search-providers/api-provider.ts";
 import { normalizeSearchParams } from "../search-providers/query.ts";
 import { searchProviders } from "../search-providers/router.ts";
-import type { ResolvedSearchProvider, WebSearchProvider } from "../search-providers/types.ts";
+import type { ResolvedSearchProvider } from "../search-providers/types.ts";
 import type { WebToolsConfig } from "../config-types.ts";
 import { webSearchResult } from "./websearch-tool.ts";
 
@@ -38,24 +37,12 @@ export function createWebSearchRuntime(options: WebCapabilityOptions): WebSearch
 			const startedAt = Date.now();
 			const key = searchFlightKey(normalized, config, [...primary, ...auxiliary]);
 			requesting();
-			const fetchImpl = options.bindFetch(config.network);
-			const bindProvider = (provider: ResolvedSearchProvider): WebSearchProvider => ({
-				id: provider.id, maxResults: provider.config.max_results,
-				async search(params, context) {
-					if (provider.id === "exa_mcp") {
-						const { searchExaMcp } = await import("../search-providers/exa-mcp-provider.ts");
-						return searchExaMcp({ config: provider.config, fetchImpl }, params, context);
-					}
-					return searchApiProvider({ ...provider, fetchImpl }, params, context);
-				},
-			});
 			const routed = await searches.run(key, context, ({ signal: userSignal, onUpdate }) => {
 				// 超时属于共享任务，后来加入的调用不重置预算。
 				const deadlineAt = startedAt + config.websearch.total_deadline_seconds * 1000;
 				const deadlineSignal = AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()));
-				return searchProviders({
-					primary: primary.map(bindProvider), auxiliary: auxiliary.map(bindProvider),
-				}, normalized, {
+				return searchProviders({ primary, auxiliary }, normalized, {
+					fetchImpl: options.bindFetch(config.network),
 					signal: AbortSignal.any([userSignal, deadlineSignal]), userSignal,
 					onUpdate, deadlineAt,
 				});

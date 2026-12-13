@@ -260,8 +260,8 @@ export class InteractiveSession {
 			case "persistDefaultModel": return this.models.persistDefault();
 			case "settings": return applySettings(session, action);
 			case "mcpServers":
-				if (!session.mcp.tools) throw new Error("MCP 已禁用。");
-				session.mcp.tools.setServers(action.names, action.enabled);
+				if (!session.mcp.current) throw new Error("MCP 已禁用。");
+				session.mcp.current.selection.setServers(action.names, action.enabled);
 				return;
 			case "tool": return session.selection.set(action.name, action.enabled);
 			case "toolPreset": return session.selection.setPreset(action.preset);

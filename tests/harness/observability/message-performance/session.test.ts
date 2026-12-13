@@ -4,7 +4,7 @@ import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { openTestSession, type TestSession } from "../../../helpers/session.ts";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { getAssistantPerformance, type AssistantPerformance } from "../../../../src/harness/observability/message-performance/types.ts";
+import { getAssistantPerformance } from "../../../../src/harness/observability/message-performance/types.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -53,8 +53,8 @@ async function start(manager = SessionManager.create(cwd, path.join(temp.path, "
 
 it("正文速度先于宿主事件发布，跨请求独立，并随会话落盘恢复", async () => {
 	const session = await start();
-	const observed: Array<AssistantPerformance | undefined> = [];
-	const partials: Array<AssistantPerformance | undefined> = [];
+	const observed: Array<ReturnType<typeof getAssistantPerformance>> = [];
+	const partials: Array<ReturnType<typeof getAssistantPerformance>> = [];
 	session.subscribe((event) => {
 		if (event.type !== "message_update" || event.message.role !== "assistant" || event.assistantMessageEvent.type !== "text_end") return;
 		observed.push(getAssistantPerformance(event.message));
@@ -65,7 +65,6 @@ it("正文速度先于宿主事件发布，跨请求独立，并随会话落盘�
 
 	expect(observed).toHaveLength(2);
 	expect(observed[0]?.bodyTps[0]).toBeGreaterThan(0);
-	expect(observed[0]?.ttftWithoutThinkingMs).toBeGreaterThanOrEqual(0);
 	expect(observed[1]?.bodyTps[0]).toBeNull();
 	expect(partials).toEqual(observed);
 	expect(session.messages.filter((message) => message.role === "assistant").map(getAssistantPerformance)).toEqual(observed);

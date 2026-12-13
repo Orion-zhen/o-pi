@@ -38,11 +38,11 @@ function session() {
 	const observed: ChildEvent[] = [];
 	const appendUsage = vi.fn();
 	const state = { tools: ["find", "subagent"], thinking: "low" as import("@earendil-works/pi-agent-core").ThinkingLevel };
-	const ctx = { cwd: project.path, model: { id: "parent", provider: "test" }, sessionManager: { getBranch: () => [] }, isProjectTrusted: () => false };
+	const ctx = { cwd: project.path, get thinkingLevel() { return state.thinking; }, model: { id: "parent", provider: "test" }, sessionManager: { getBranch: () => [] }, isProjectTrusted: () => false };
 	const { registered, register } = captureTools();
 	const { close } = bindSubagent(register, { onApproval() {},
-		appendUsage, getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "grep" }, { name: "subagent" }],
-		getActiveTools: () => state.tools, getThinkingLevel: () => state.thinking }, localAgentWorkspace, () => ({ event: event => observed.push(event), close() {} }));
+		appendUsage, loadout: { getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "grep" }, { name: "subagent" }],
+		getActiveToolNames: () => state.tools } }, localAgentWorkspace, () => ({ event: event => observed.push(event), close() {} }), async () => ({ kind: "denied" }));
 	const tool = registered.find(t => t.name === "subagent");
 	if (!tool) throw new Error("Missing subagent tool");
 	return { state, ctx, appendUsage, observed,

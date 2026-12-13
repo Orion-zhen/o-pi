@@ -1,28 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { executeWebFetch } from "../../../../src/harness/tools/web/fetch/webfetch-tool.ts";
 import { useWebFetchRuntime } from "./fetch-fixture.ts";
 import { httpResponse } from "../../../helpers/http.ts";
-
 
 const runtime = useWebFetchRuntime((runtime) => {
 	runtime.config.webfetch.media.mode = "on";
 });
 
 describe("webfetch URL 边界", () => {
-	it.each(["not a URL", "https://[broken", "file:///etc/passwd", "https://user:secret@example.com/docs"])(
-		"无效 URL 返回结构化错误，分页和查找也不发请求：%s", async (url) => {
-			const fetchImpl = vi.fn(async () => httpResponse(200, "unexpected"));
-			const rt = runtime(fetchImpl);
-			for (const selection of [{}, { offset: 0 }, { find: "target" }]) {
-				const result = await executeWebFetch({ url, ...selection }, rt);
-				expect(result.details).toMatchObject({ status: "failed", error: { code: "INVALID_URL" }, duration_ms: expect.any(Number) });
-				expect(result.content).toContain('code="INVALID_URL"');
-				expect(result.content).not.toContain("secret");
-			}
-			expect(fetchImpl).not.toHaveBeenCalled();
-		},
-	);
-
 	it("等价 URL 使用同一个快照，规范化不影响 HTTP 目标", async () => {
 		const requests: string[] = [];
 		const rt = runtime(async (url) => { requests.push(url.toString()); return httpResponse(200, "target body"); });

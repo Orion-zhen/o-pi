@@ -3,6 +3,7 @@ import { contentText, type JsonValue } from "@earendil-works/pi-ai";
 import {
 	type CallToolResult,
 	createMcpResultSchema,
+	isMcpInputSchemaDeclarable,
 	limitMcpContent,
 	type McpRequestOptions,
 	type Tool as McpTool,
@@ -27,6 +28,7 @@ export interface McpToolDetails {
 type ToolAnnotations = Partial<Record<typeof ANNOTATION_HINTS[number], boolean>>;
 export interface McpDefinition<T extends TSchema = TSchema> extends AgentTool<T, McpToolDetails> {
 	exposure: McpExposure;
+	scriptOnly?: true;
 	namespace?: DiscoveryNamespace;
 	annotations?: ToolAnnotations;
 	outputSchema: TSchema;
@@ -87,6 +89,7 @@ export function createMcpToolDefinition(options: {
 	const { server, tool } = options;
 	const title = tool.title ?? tool.annotations?.title;
 	const annotations = toToolAnnotations(tool);
+	const scriptOnly = !isMcpInputSchemaDeclarable(tool.inputSchema);
 	const label = `${server}/${tool.name}`;
 	return {
 		name: options.name,
@@ -94,7 +97,8 @@ export function createMcpToolDefinition(options: {
 		description: tool.description?.trim() || title || `MCP tool ${tool.name} from server ${server}`,
 		parameters: Type.Unsafe(normalizeMcpInputSchema(tool.inputSchema)),
 		outputSchema: Type.Unsafe(createMcpResultSchema(tool.outputSchema)),
-		exposure: options.exposure,
+		exposure: scriptOnly && options.exposure === "direct" ? "codemode" : toToolExposure(options.exposure),
+		...(scriptOnly && { scriptOnly: true }),
 		namespace: options.namespace,
 		...(annotations ? { annotations } : {}),
 		async execute(_toolCallId, params, signal, onUpdate) {

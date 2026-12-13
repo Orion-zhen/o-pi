@@ -1,5 +1,5 @@
 import type { AgentToolCallOutcome, AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
-import { contentText, type Usage } from "@earendil-works/pi-ai";
+import { contentText } from "@earendil-works/pi-ai";
 import {
 	type CodemodeResult,
 	type CodemodeStoreWrites,
@@ -15,7 +15,6 @@ import { getCodemodeWorkerSpecifier, getQuickJSWasmPath } from "./resources.ts";
 import type { ScriptContext } from "./tool.ts";
 import type { SessionEntry } from "../../session/history/types.ts";
 import { truncateText } from "../../platform/text/truncate.ts";
-import { combineUsage } from "../../models/requests/usage.ts";
 import { createModelGlobals } from "./models.ts";
 import { formatOutput, joinAdjacentText, formatError, saveImages, truncateOutput } from "./output.ts";
 import {
@@ -117,16 +116,6 @@ export async function executeCodemode(
 	const { code, options: sourceOptions } = parseCodemodeSource(input.code);
 	const calls: CodemodeNestedCall[] = [];
 
-	let modelUsage: Usage | undefined;
-
-	let generatedImages = 0;
-	const addGeneratedImages = (count: number) => {
-		generatedImages += count;
-	};
-	const addModelUsage = (usage: Usage) => {
-		modelUsage = modelUsage ? combineUsage(modelUsage, usage) : usage;
-	};
-
 	const snapshot = (): CodemodeToolDetails => ({ calls: calls.map((call) => ({ ...call })) });
 	const publish = () => onUpdate?.({ content: [], details: snapshot() });
 
@@ -154,6 +143,7 @@ export async function executeCodemode(
 	}
 
 	const { tools, pendingNamespaces, resolvePending, globals } = scriptDirectory(ctx);
+	const { globals: modelGlobals, summary } = createModelGlobals(ctx, toolCallId, calls, publish);
 	const sandboxTools: CodemodeTool[] = tools.map(tool => ({
 		name: tool.name,
 		description: renderToolSample(toCodemodeDeclaration(tool)),
@@ -191,10 +181,7 @@ export async function executeCodemode(
 		const workerUrl = getCodemodeWorkerSpecifier();
 		sandbox = new CodemodeSandbox({
 			tools: sandboxTools,
-			globals: [
-				...globals,
-				...createModelGlobals(ctx.modelRegistry, toolCallId, ctx.sessionManager.getSessionId(), calls, publish, addModelUsage, addGeneratedImages),
-			],
+			globals: [...globals, ...modelGlobals],
 			timeoutMs: Math.max(1, Math.round(deadline - waitedMs)),
 			memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES,
 			wasm: loadQuickJSWasm(getQuickJSWasmPath()),
@@ -236,6 +223,7 @@ export async function executeCodemode(
 	}
 	const items = formatOutput(scriptOutput);
 	if (!result.ok) items.push({ type: "text", text: `Script error:\n${formatError(result, calls)}` });
+	const { generatedImages } = summary;
 	if (generatedImages > 0 && !items.some((item) => item.type === "image")) {
 		items.push({
 			type: "text",
@@ -256,7 +244,7 @@ export async function executeCodemode(
 	return {
 		content: [{ type: "text", text: header }, ...output],
 		details,
-		...(modelUsage ? { usage: modelUsage } : {}),
+		...(summary.usage && { usage: summary.usage }),
 		...(result.ok ? {} : { isError: true }),
 	};
 }

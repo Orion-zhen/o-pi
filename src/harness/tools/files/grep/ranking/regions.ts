@@ -12,8 +12,9 @@ import {
 import type { FileToolLimits } from "../../limits.ts";
 import type { QueryPlan } from "../query-plan.ts";
 import { rankCodeRegions } from "./score.ts";
-import { relatedRegions, verifiedRegions, type SemanticRegionizedFile } from "../analysis/regionizer.ts";
-import type { GrepCodeUnit, ParsedGrepDocument } from "../analysis/syntax.ts";
+import type { GrepFileAnalysis } from "../analysis/symbol-analysis.ts";
+import { relatedRegions, verifiedRegions } from "../analysis/regionizer.ts";
+import type { GrepCodeUnit } from "../analysis/syntax.ts";
 import type { TextScanResult } from "../scan/text-scanner.ts";
 import type { GrepDisplayLine } from "../types.ts";
 
@@ -26,16 +27,14 @@ interface LocalEntry {
 export function buildRankedRegions(
 	plan: QueryPlan,
 	scan: TextScanResult,
-	files: readonly ParsedGrepDocument[],
-	semantic: readonly SemanticRegionizedFile[],
+	files: readonly GrepFileAnalysis[],
 	limits: Pick<FileToolLimits, "grep_related_result_limit" | "grep_regional_display_limit">,
 ): { regions: RankedRegion[]; droppedRelated: number } {
 	if (scan.totalHits > 0) {
 		const regions = new Map(verifiedRegions(scan.hits, files).map(region => [region.id, region]));
 		return { regions: rankCodeRegions(plan, [...regions.values()]), droppedRelated: 0 };
 	}
-	const relatedIds = new Set(semantic.flatMap(file => file.selectedIds));
-	const byId = new Map(relatedRegions(files, relatedIds).map(region => [region.id, region]));
+	const byId = new Map(relatedRegions(files).map(region => [region.id, region]));
 	const units = files.flatMap((file) => file.analysis.units).filter(hasStructuralRange);
 	const groupedAnchors = groupLexicalAnchors(scan.anchors, units);
 	const entries = [

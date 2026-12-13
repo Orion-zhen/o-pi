@@ -73,13 +73,13 @@ export class InteractiveInput {
 				await session.bash.executeBash(route.command, route.excludeFromContext);
 			} else if (route.kind === "command") {
 				const { command, args } = route;
-				const cancel = commandSignal(session, signal);
+				const ctx = session.tools.context(commandSignal(session, signal));
 				if (command.name === "mcp") {
-					const task = Promise.resolve(command.run(args, cancel));
+					const task = command.handler(args, ctx);
 					if (isMcpLogin(args)) this.mcpLogin = login = task;
 					await task;
 				} else {
-					try { await command.run(args, cancel); }
+					try { await command.handler(args, ctx); }
 					catch (error) { session.bindings.notify(`command:${command.name}: ${error}`, "error"); }
 				}
 			} else {

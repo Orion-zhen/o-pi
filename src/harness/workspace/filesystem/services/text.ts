@@ -8,7 +8,6 @@ import type {
 import { fsFailure, fsSuccess, type FsResult } from "../contracts/result.ts";
 
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const encoder = new TextEncoder();
 
 export function contentHash(bytes: Uint8Array): string {
 	return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -43,7 +42,7 @@ export function* scannedTextLines(text: string): Generator<ScannedLine> {
 		if (char !== "\r" && char !== "\n") continue;
 		const terminatorChars = char === "\r" && text[index + 1] === "\n" ? 2 : 1;
 		const lineText = text.slice(startChar, index);
-		const byteLength = encoder.encode(lineText).byteLength;
+		const byteLength = Buffer.byteLength(lineText);
 		yield {
 			line,
 			text: lineText,
@@ -61,25 +60,11 @@ export function* scannedTextLines(text: string): Generator<ScannedLine> {
 			line,
 			text: lineText,
 			byteStart: startByte,
-			byteEnd: startByte + encoder.encode(lineText).byteLength,
+			byteEnd: startByte + Buffer.byteLength(lineText),
 		};
 	}
 }
 
-/** 将合法 UTF-16 code-unit 边界转换为正文 UTF-8 byte 位置。 */
-export function utf8ByteOffset(text: string, codeUnitOffset: number): number | undefined {
-	if (!Number.isSafeInteger(codeUnitOffset) || codeUnitOffset < 0 || codeUnitOffset > text.length) return undefined;
-	if (splitsSurrogatePair(text, codeUnitOffset)) return undefined;
-	return encoder.encode(text.slice(0, codeUnitOffset)).byteLength;
-}
-
 export function utf8BomLength(bytes: Uint8Array): number {
 	return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
-}
-
-function splitsSurrogatePair(text: string, offset: number): boolean {
-	if (offset <= 0 || offset >= text.length) return false;
-	const previous = text.charCodeAt(offset - 1);
-	const current = text.charCodeAt(offset);
-	return previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff;
 }

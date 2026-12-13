@@ -11,10 +11,9 @@ import { buildRankedRegions } from "./ranking/regions.ts";
 import { packGrepResults } from "./output/packer.ts";
 import { createQueryPlan, type QueryPlan } from "./query-plan.ts";
 import { compactGrepSkippedFiles } from "./scan/skipped.ts";
-import { completeAnalysis } from "./analysis/regionizer.ts";
 import { GrepDocuments } from "./analysis/documents.ts";
 import { GrepSyntax } from "./analysis/syntax.ts";
-import { analyzeSymbols } from "./analysis/symbol-analysis.ts";
+import { analyzeFiles } from "./analysis/symbol-analysis.ts";
 import { scanInventoryText, type TextScanStats } from "./scan/text-scanner.ts";
 import type { GrepParams, GrepScopeError, GrepStats, GrepSuccess } from "./types.ts";
 
@@ -36,6 +35,7 @@ export class GrepTool {
 		const plan = createQueryPlan(params);
 		if (isFailed(plan)) return plan;
 		const contentCache = this.contentCache.acquire(
+			context.filesystem, context.operation.signal,
 			context.limits.grep_content_cache_bytes,
 			context.limits.grep_content_cache_entries,
 		);
@@ -73,18 +73,16 @@ export class GrepTool {
 		if (context.operation.signal.aborted) return aborted();
 		const scope = successfulScopeState(plan, inventory, scanned.scopeErrors);
 		if (isFailed(scope)) return scope;
-		const symbols = await analyzeSymbols(plan, documents, scanned, context);
-		if (isFailed(symbols)) return symbols;
-		const analysis = await completeAnalysis(documents, symbols.syntaxFiles, symbols.files, context.operation.signal);
+		const analysis = await analyzeFiles(plan, documents, scanned, context);
 		if (isFailed(analysis)) return analysis;
-		const candidates = buildRankedRegions(plan, scanned, analysis.files, symbols.files, context.limits);
+		const candidates = buildRankedRegions(plan, scanned, analysis.files, context.limits);
 		return packGrepResults({
 			query: plan.query,
 			queryMode: plan.queryMode,
 			paths: scope.paths,
 			scopeErrors: scope.errors,
 			...candidates,
-			analysis: symbols.coverage,
+			analysis: analysis.coverage,
 			structureIssues: analysis.files.flatMap((file) => structureIssues(file.analysis)),
 			stats: grepStats(inventory, scanned.stats, scanned.totalHits, analysis.files.length, analysis.astSkippedOversizedFiles),
 			truncationReasons: inventory.truncationReasons,

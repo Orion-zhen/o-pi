@@ -15,7 +15,7 @@ const ui = {
 	async input() { return undefined; },
 };
 
-async function runTask(task: ChildTask, approve: ParentApproval | undefined, remote: RemoteWorkspace | undefined, signal: AbortSignal) {
+async function runTask(task: ChildTask, approve: ParentApproval, remote: RemoteWorkspace | undefined, signal: AbortSignal) {
 	const cwd = remote ? await prepareRemoteSessionDir(getAgentDir(), remote.target) : process.cwd();
 	// 远端身份由宿主工作区目录确定，子任务记录始终另存于父工作区的 subagent-runs。
 	const manager = SessionManager.open(task.sessionFile, remote ? cwd : undefined, cwd);

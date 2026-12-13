@@ -1,3 +1,4 @@
+import { isRecord } from "../../platform/record.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { Type, type TObject, type TSchema } from "typebox";
 import { repairSearchPath, stripPathPrefix } from "./search-path.ts";
@@ -36,7 +37,7 @@ function repair(raw: unknown, schema: TObject, options: RepairOptions | undefine
 	if (typeof raw === "string" && options?.singleStringField) {
 		args = { [options.singleStringField]: raw };
 		operations.push("single_string_to_object");
-	} else if (isObject(raw)) {
+	} else if (isRecord(raw)) {
 		args = structuredClone(raw);
 	} else {
 		return { args: raw, operations };
@@ -81,7 +82,7 @@ function repairEdit(args: Args, operations: RepairOperation[]): void {
 	}
 	repairArrayField(args, "edits", operations);
 	if (Array.isArray(args.edits)) {
-		for (const entry of args.edits) if (isObject(entry)) renameEditFields(entry, "nested_alias");
+		for (const entry of args.edits) if (isRecord(entry)) renameEditFields(entry, "nested_alias");
 	}
 	repairPath(args, "path", operations);
 }
@@ -107,7 +108,7 @@ function repairArrayField(args: Args, key: "path" | "edits", operations: RepairO
 	if (typeof value === "string" && value.trimStart().startsWith("[")) {
 		try { args[key] = JSON.parse(value) as unknown; } catch { return; }
 		operations.push("json_string_to_array");
-	} else if (key !== "path" && isObject(value)) {
+	} else if (key !== "path" && isRecord(value)) {
 		args[key] = [value];
 		operations.push("object_to_array");
 	}
@@ -118,7 +119,7 @@ function cleanUnknownFields(schema: TSchema, value: unknown, operations: RepairO
 		for (const item of value) cleanUnknownFields(schema.items, item, operations);
 		return;
 	}
-	if (!Type.IsObject(schema) || !isObject(value) || schema.required?.some(key => !Object.hasOwn(value, key))) return;
+	if (!Type.IsObject(schema) || !isRecord(value) || schema.required?.some(key => !Object.hasOwn(value, key))) return;
 	for (const [key, child] of Object.entries(schema.properties)) cleanUnknownFields(child, value[key], operations);
 	if (!("additionalProperties" in schema) || schema.additionalProperties !== false) return;
 	for (const key of Object.keys(value)) {
@@ -126,8 +127,4 @@ function cleanUnknownFields(schema: TSchema, value: unknown, operations: RepairO
 		delete value[key];
 		operations.push("drop_unknown_field");
 	}
-}
-
-function isObject(value: unknown): value is Args {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

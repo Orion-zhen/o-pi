@@ -11,9 +11,9 @@ export async function openTestSession(manager: SessionManager, kind: "interactiv
 		remote: undefined, cachedScope: undefined,
 		trust: new Map(), onModels() {},
 		mcp: { changed() {}, openUrl() {} },
-		host: kind === "subagent" ? { kind, ui, parentApproval: undefined, tools: [], selection: {} } : {
-			kind, ui, title: {}, resourceWarnings() {}, attention() {},
-			approval: undefined, store: new SessionApprovalStore(), observeSubagent() { return { event() {}, close() {} }; } },
+		host: kind === "subagent" ? { kind, ui, parentApproval: async () => ({ kind: "denied" }), tools: [], selection: {} } : {
+			kind, ui, title: { changed() {} }, resourceWarnings() {}, attention() {},
+			approval: async () => ({ kind: "denied" }), store: new SessionApprovalStore(), observeSubagent() { return { event() {}, close() {} }; } },
 	});
 	try { await runtime.session.start(); }
 	catch (err) { await runtime.dispose(); throw err; }

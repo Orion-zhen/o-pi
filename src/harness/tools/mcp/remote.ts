@@ -62,11 +62,11 @@ class ProjectMcpTransport implements McpTransport {
 
 type McpContext = Parameters<WorkspaceMcp["loadConfig"]>[0];
 
-export function remoteMcp(remote: RemoteSession, projectFile: string, trusted: (ctx: McpContext) => boolean) {
+export function remoteMcp(remote: RemoteSession, projectFile: string) {
 	return {
 		async loadConfig(ctx: McpContext) {
 			const global = sessionMcpConfig(ctx, false);
-			if (!trusted(ctx)) return global;
+			if (!ctx.isProjectTrusted()) return global;
 			const { bytes } = await remote.collect(["mcp", ["catalog"]], MCP_MESSAGE_LIMIT);
 			const project: McpCatalog = JSON.parse(bytes.toString());
 			const servers = new Map(global.servers.map(entry => [mcpNamespace(entry.name), entry]));

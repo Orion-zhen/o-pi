@@ -1,28 +1,29 @@
 import { join } from "node:path";
-import { createModels, type Api, type AuthCheck, type Model, type Models, type ModelsRefreshOptions, type ModelsStoreEntry, type Provider } from "@earendil-works/pi-ai";
+import { createModels, type Api, type Model, type Models, type ModelsRefreshOptions, type ModelsStoreEntry, type Provider } from "@earendil-works/pi-ai";
 import { builtinProviders, getBuiltinModelDataGeneratedAt, radiusProvider } from "@earendil-works/pi-ai/providers/all";
 import { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/openrouter";
-import { modelOptions, type ProviderConfig } from "./config/schema.ts";
+import { modelOptions, type ModelsConfig, type ProviderConfig } from "./config/schema.ts";
 import { configuredProvider } from "./catalog/provider.ts";
 import { catalogEndpoint } from "./discovery/service-connection.ts";
 import { FileCredentials } from "./auth/credentials.ts";
 import { formatNoModelSelectedMessage } from "./auth/guidance.ts";
 import { LockedEntries } from "./auth/locked-entries.ts";
 import { withPersonalizedCatalog, withRemoteCatalog } from "./catalog/remote.ts";
-import type { SessionModelConfig } from "./config/session-config.ts";
+import { defaultModelsPath, loadModelsConfig } from "./config/loader.ts";
 import { streamSessionModel, type SessionStream } from "./requests/stream.ts";
 
 export class WorkspaceModels {
 	readonly collection;
 	private credentials: FileCredentials;
-	private providers = new Map<string, Provider>();
-	private auth = new Map<string, AuthCheck | undefined>();
+	private builtins = new Map<string, Provider>();
+	private config: ModelsConfig["providers"] = {};
+	private authenticated = new Set<string>();
 	private available: readonly Model<Api>[] = [];
 	private credentialOperations = new Map<string, Promise<unknown>>();
-	private errors = new Map<string, string>();
+	private errors: string[] = [];
 	private revision = 0;
 
-	constructor(agentDir: string, private config: SessionModelConfig) {
+	constructor(private agentDir: string, private publish: (config: ModelsConfig | undefined, error?: string) => void) {
 		this.credentials = new FileCredentials(join(agentDir, "auth.json"));
 		const entries = new LockedEntries<ModelsStoreEntry>(join(agentDir, "models-store.json"));
 		this.collection = createModels({ credentials: this.credentials, modelsStore: {
@@ -31,7 +32,7 @@ export class WorkspaceModels {
 			delete: (id, options) => entries.delete(id, options),
 		} });
 		const generation = getBuiltinModelDataGeneratedAt();
-		for (const provider of builtinProviders()) this.providers.set(provider.id, provider.id === "radius" ? provider
+		for (const provider of builtinProviders()) this.builtins.set(provider.id, provider.id === "radius" ? provider
 			: provider.id === "openrouter" ? withPersonalizedCatalog(provider, personalizeOpenRouterCatalog, generation)
 			: withRemoteCatalog(provider, generation));
 	}
@@ -39,53 +40,63 @@ export class WorkspaceModels {
 	private buildProvider(id: string, config: ProviderConfig) {
 		const base = config.oauth === "radius" && config.baseUrl
 			? radiusProvider({ id, name: config.name ?? id, gateway: config.baseUrl.replace(/\/v1\/?$/u, "") })
-			: this.providers.get(id);
+			: this.builtins.get(id);
 		return configuredProvider(id, config, base);
 	}
 
 	previewProvider(id: string, config: ProviderConfig) {
 		const provider = this.buildProvider(id, config);
 		const address = catalogEndpoint(provider, config.api).baseUrl;
-		const sameAddress = address === catalogEndpoint(this.getProvider(id), this.config.provider(id)?.api).baseUrl;
+		const sameAddress = address === catalogEndpoint(this.collection.getProvider(id), this.config[id]?.api).baseUrl;
 		// 新地址只能使用配置中明确指定的密钥，不继承原服务的登录凭据或环境密钥。
 		const preview = sameAddress ? createModels({ credentials: this.credentials }) : createModels();
 		preview.setProvider(sameAddress || config.apiKey ? provider : { ...provider, auth: {} });
 		return preview;
 	}
 
-	private configure(id: string) {
-		const config = this.config.provider(id);
-		let provider = this.providers.get(id);
-		this.errors.delete(id);
-		if (config) {
-			try {
-				provider = this.buildProvider(id, config);
-			} catch (error) { this.errors.set(id, String(error)); }
+	/** 目录和请求使用同一份配置。无效配置保留诊断，不阻止打开历史。 */
+	async reload() {
+		let config: ModelsConfig | undefined;
+		let error: string | undefined;
+		try { config = await loadModelsConfig(defaultModelsPath(this.agentDir)); }
+		catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+		this.config = config?.providers ?? {};
+		this.errors = [];
+		const existing = this.collection.getProviders().map(provider => provider.id);
+		for (const id of new Set([...existing, ...this.builtins.keys(), ...Object.keys(this.config)])) {
+			const settings = this.config[id];
+			let provider = this.builtins.get(id);
+			if (settings) {
+				try { provider = this.buildProvider(id, settings); }
+				catch (cause) { this.errors.push(String(cause)); }
+			}
+			if (provider) this.collection.setProvider(provider);
+			else this.collection.deleteProvider(id);
 		}
-		if (provider) this.collection.setProvider(provider);
-		else this.collection.deleteProvider(id);
-	}
-
-	configureProviders() {
-		for (const id of new Set([...this.collection.getProviders().map(p => p.id), ...this.providers.keys(), ...Object.keys(this.config.providers)])) this.configure(id);
+		this.publish(config, error);
 	}
 
 	async refresh(options: ModelsRefreshOptions & { allowNetwork: boolean }) {
 		const result = await this.collection.refresh(options);
 		if (result.aborted) return result;
 		const seq = ++this.revision;
-		const available = this.collection.getAvailable(undefined, options);
-		const [list, checks] = await Promise.all([available, Promise.all(this.collection.getProviders().map(async p => [p.id, await this.collection.checkAuth(p.id, options)] as const))]);
-		if (seq === this.revision) { this.auth = new Map(checks); this.available = list; }
+		// 已认证的服务可能没有聊天模型，登录状态不能仅从可用目录推断。
+		const checks = this.collection.getProviders().map(async ({ id }) =>
+			await this.collection.checkAuth(id, options) ? id : undefined);
+		const [available, providers] = await Promise.all([this.collection.getAvailable(undefined, options), Promise.all(checks)]);
+		if (seq === this.revision) {
+			this.authenticated = new Set(providers.filter(id => id !== undefined));
+			this.available = available;
+		}
 		return result;
 	}
 
 	defaultThinking(model: Model<Api>) {
-		const provider = this.config.provider(model.provider);
+		const provider = this.config[model.provider];
 		return provider && modelOptions(provider, model.id).defaultThinkingLevel;
 	}
 	isConfiguredFree(provider: string, id: string) {
-		const config = this.config.provider(provider);
+		const config = this.config[provider];
 		if (!config) return false;
 		const { cost } = modelOptions(config, id);
 		if (cost?.input !== 0 || cost.output !== 0 || cost.cacheRead !== 0 || cost.cacheWrite !== 0) return false;
@@ -93,7 +104,7 @@ export class WorkspaceModels {
 		return !!model && !model.cost.imageOutput && !model.cost.tiers?.length;
 	}
 	getAvailableSnapshot() { return this.available; }
-	getError() { return [...this.errors.values()].join("\n") || undefined; }
+	getError() { return this.errors.join("\n") || undefined; }
 	resolveModel(reference: string | null, current: Model<Api> | undefined) {
 		if (reference === null) {
 			if (!current) throw new Error(formatNoModelSelectedMessage());
@@ -107,12 +118,10 @@ export class WorkspaceModels {
 		throw new Error(`Configured model is unavailable: ${reference}`);
 	}
 	getModel(provider: string, id: string) { return this.collection.getModel(provider, id); }
-	getModels(provider?: string) { return this.collection.getModels(provider); }
 	getProviders() { return this.collection.getProviders(); }
-	getProvider(id: string) { return this.collection.getProvider(id); }
 	getAuth(provider: string, options?: Parameters<Models["getAuth"]>[1]) { return this.collection.getAuth(provider, options); }
 	checkAuth(...args: Parameters<Models["checkAuth"]>) { return this.collection.checkAuth(...args); }
-	hasConfiguredAuth(provider: string) { return !!this.auth.get(provider); }
+	hasConfiguredAuth(provider: string) { return this.authenticated.has(provider); }
 
 	private async changeCredential<T>(id: string, signal: AbortSignal | undefined, fn: () => Promise<T>) {
 		const previous = this.credentialOperations.get(id);
@@ -136,7 +145,7 @@ export class WorkspaceModels {
 	async settleCredentialWrites() { await Promise.allSettled(this.credentialOperations.values()); await this.credentials.settle(); }
 
 	stream: SessionStream = (model, context, options, skipWarm) => {
-		const config = this.config.provider(model.provider);
+		const config = this.config[model.provider];
 		return streamSessionModel(this.collection, model, context, options, skipWarm, config);
 	};
 }

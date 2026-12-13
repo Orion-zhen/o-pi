@@ -3,7 +3,7 @@ import { loadAutoTitleConfig, type AutoTitleConfig } from "./config.ts";
 
 export type AutoTitleState = "generating" | "complete" | undefined;
 export interface TitlePresentation {
-	changed?(state: AutoTitleState): void;
+	changed(state: AutoTitleState): void;
 }
 
 interface TitleSession {
@@ -19,14 +19,13 @@ interface TitleSession {
 export class SessionTitle {
 	private config: AutoTitleConfig | undefined;
 	private eligible = false;
-	private prompt: string | undefined;
 	private pending: AbortController | undefined;
 
 	constructor(private session: TitleSession, private ui: TitlePresentation, private signal: AbortSignal) {}
 
 	async start() {
 		this.close();
-		this.ui.changed?.(undefined);
+		this.ui.changed(undefined);
 		const config = this.config = await loadAutoTitleConfig();
 		if (config.enabled && this.session.name() === undefined && !this.session.hasUserHistory()) this.eligible = true;
 	}
@@ -37,13 +36,10 @@ export class SessionTitle {
 		await this.generate(this.config, this.session.branchMessages());
 	}
 
-	prepare(text: string | undefined) { this.prompt = text; }
-
-	userMessage(timestamp: number) {
-		const { eligible, config, prompt } = this;
-		if (!eligible || !config || prompt === undefined) return;
+	userMessage(prompt: string, timestamp: number) {
+		const { config } = this;
+		if (!this.eligible || !config) return;
 		this.eligible = false;
-		this.prompt = undefined;
 		if (!prompt.trim() || this.session.name() !== undefined) return;
 		void this.generate(config, [{ role: "user", content: prompt, timestamp }]).catch((error: unknown) => {
 			this.session.warn(`Auto-title: ${error instanceof Error ? error.message : String(error)}`);
@@ -51,11 +47,10 @@ export class SessionTitle {
 	}
 
 	private cancel() {
-		this.prompt = undefined;
 		if (!this.pending) return;
 		this.pending.abort();
 		this.pending = undefined;
-		this.ui.changed?.(undefined);
+		this.ui.changed(undefined);
 	}
 
 	rename() { this.eligible = false; this.cancel(); }
@@ -66,7 +61,7 @@ export class SessionTitle {
 		const name = this.session.name();
 		const pending = new AbortController();
 		this.pending = pending;
-		this.ui.changed?.("generating");
+		this.ui.changed("generating");
 		const signal = AbortSignal.any([this.signal, pending.signal]);
 		try {
 			const title = await this.session.generate(config, messages, signal);
@@ -74,11 +69,11 @@ export class SessionTitle {
 			this.pending = undefined;
 			let state: AutoTitleState;
 			try { this.session.rename(title); state = "complete"; }
-			finally { this.ui.changed?.(state); }
+			finally { this.ui.changed(state); }
 		} catch (error) {
 			if (!signal.aborted) throw error;
 		} finally {
-			if (this.pending === pending) { this.pending = undefined; this.ui.changed?.(undefined); }
+			if (this.pending === pending) { this.pending = undefined; this.ui.changed(undefined); }
 		}
 	}
 }

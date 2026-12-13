@@ -10,7 +10,7 @@ export const CODEMODE_DOCS_PATH = "opi://docs/reference/harness/tools/codemode-s
 export type CodemodeToolInput = { code: string };
 export const CODEMODE_STORE_ENTRY_TYPE = "codemode-store";
 
-export type CodemodeModelRuntime = Pick<
+type CodemodeModelRuntime = Pick<
 	Models,
 	"getModelsOfType" | "getAvailableOfType" | "getModelOfType" | "classify" | "generateImages"
 >;

@@ -141,7 +141,7 @@ describe("approval gate", () => {
 		const command = 'echo >"${OPI_REPORT:-fallback}"';
 		const context = ctx(fakeUi([]));
 		expect(await handle(bash(command), context)).toMatchObject({ block: true, reason: expect.stringContaining("fallback") });
-		const check = setupGate().gate.command.handler;
+		const check = setupGate(context.ui.approval).gate.command.handler;
 		const notify = vi.spyOn(context.ui, "notify");
 		await check(command, context);
 		expect(notify).toHaveBeenCalledWith(expect.stringContaining("Decision: deny"), "warning");
@@ -150,7 +150,7 @@ describe("approval gate", () => {
 
 	it("不受管理的工具不加载审批配置", async () => {
 		await writeFile(configFile("approval-gate"), "{ invalid");
-		const handler = setupGate().gate.beforeCall;
+		const handler = setupGate(fakeUi([]).approval).gate.beforeCall;
 		expect(await handler({ type: "tool_call", toolCallId: "read", toolName: "read", input: { path: "file" } }, ctx(fakeUi([]))))
 			.toBeUndefined();
 		await expect(handler(bash("echo hello"), ctx(fakeUi([])))).rejects.toThrow();
@@ -187,14 +187,13 @@ describe("approval gate", () => {
 	});
 
 	it.each([
-		["用户拒绝", ["Deny"], true, undefined],
-		["用户附带指令拒绝", ["Deny with instruction"], true, "open a PR instead"],
-		["无 UI", [], false, undefined],
-	] as const)("%s 时 fail closed", async (_name, choices, interactive, instruction) => {
-		const ui = fakeUi([...choices], instruction);
-		const result = await handle(bash("git push origin main"), ctx(ui, interactive));
+		["Deny", undefined],
+		["Deny with instruction", "open a PR instead"],
+	] as const)("拒绝推送时阻止执行：%s", async (choice, instruction) => {
+		const ui = fakeUi([choice], instruction);
+		const result = await handle(bash("git push origin main"), ctx(ui));
 		expect(result?.block).toBe(true);
-		expect(ui.selectCalls).toBe(interactive ? 1 : 0);
+		expect(ui.selectCalls).toBe(1);
 		if (instruction) expect(result?.reason).toContain(instruction);
 	});
 
@@ -389,22 +388,6 @@ describe("approval gate", () => {
 		expect(readPrivateNetworkGrant(other.input)).toBeUndefined();
 	});
 
-	it("webfetch 私网 URL 在无 UI 时保持阻止且不签发授权", async () => {
-		const event = webfetch("http://10.0.0.1/private");
-		const result = await handle(event, ctx(fakeUi([]), false));
-		expect(result).toMatchObject({ block: true, reason: expect.stringContaining("Approval required") });
-		expect(readPrivateNetworkGrant(event.input)).toBeUndefined();
-	});
-
-	it("非交互 allow 策略为 webfetch 私网调用签发授权", async () => {
-		const configPath = configFile("approval-gate");
-		await writeFile(configPath, '{ "ui": { "non_interactive": "allow" } }');
-		const event = webfetch("http://10.0.0.1/private");
-
-		expect(await handle(event, ctx(fakeUi([]), false))).toBeUndefined();
-		expect(readPrivateNetworkGrant(event.input)).toBeDefined();
-	});
-
 	it("组合拒绝时不询问，只返回规则 ID 和配置原因", async () => {
 		const reason = "项目配置不得对外传输。";
 		await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: {
@@ -475,11 +458,11 @@ function systemPath(...segments: string[]): string {
 }
 
 function handle(event: ToolCallEvent, context: TestContext) {
-	return setupGate(context.hasUI ? context.ui.approval : undefined).gate.beforeCall(event, context);
+	return setupGate(context.ui.approval).gate.beforeCall(event, context);
 }
 
-function setupGate(approval?: ApprovalPresenter, emitted: ApprovalStatusEvent[] = []) {
-	const tools = localSession({ sharedLsp: true }).openTools(dir);
+function setupGate(approval: ApprovalPresenter, emitted: ApprovalStatusEvent[] = []) {
+	const tools = localSession({ sharedLsp: true }).openTools();
 	const { registered, register } = captureTools();
 	bindShellTools(register, tools.shell);
 	const gate = createApprovalGate({ onApproval: event => emitted.push(event), appendEntry() {}, appendUsage() {} },
@@ -504,9 +487,9 @@ function fakeUi(choices: string[], instruction?: string, onSelect?: () => void) 
 type FakeUi = ReturnType<typeof fakeUi>;
 type TestContext = GateContext & { ui: FakeUi };
 
-function ctx(ui: FakeUi, interactive = true): TestContext {
+function ctx(ui: FakeUi): TestContext {
 	return {
-		cwd: dir, hasUI: interactive, ui, sessionManager, model: undefined, thinkingLevel: "off", signal: undefined,
+		cwd: dir, ui, sessionManager, model: undefined, thinkingLevel: "off", signal: undefined,
 		isProjectTrusted: () => true,
 		modelRegistry: { resolveModel: () => { throw new Error("未配置模型"); }, stream: vi.fn() },
 	};

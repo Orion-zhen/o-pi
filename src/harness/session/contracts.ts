@@ -1,4 +1,3 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { ApprovalStatusEvent } from "../tools/approval/events.ts";
 
@@ -9,4 +8,6 @@ export interface EntryWriter {
 	appendEntry(type: string, data: unknown): void;
 }
 export type ApprovalPort = UsageRecorder & { onApproval(event: ApprovalStatusEvent): void };
-export type SubagentPort = ApprovalPort & { getActiveTools(): string[]; getAllTools(): { name: string }[]; getThinkingLevel(): ThinkingLevel };
+export type SubagentPort = ApprovalPort & {
+	loadout: { getActiveToolNames(): string[]; getAllTools(): { name: string }[] };
+};

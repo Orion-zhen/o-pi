@@ -1,14 +1,6 @@
 import type { WebHttpFetch } from "../network/types.ts";
 import type { WebToolsConfig } from "../config-types.ts";
-
-import type {
-	WebFetchExecutionContext,
-	WebFetchParams,
-	WebFetchResult,
-	WebSearchExecutionContext,
-	WebSearchParams,
-	WebSearchResult,
-} from "./types.ts";
+import type { WebFetchExecutionContext, WebToolsRuntime } from "./types.ts";
 
 export interface WebCapabilityOptions {
 	bindFetch(
@@ -18,12 +10,5 @@ export interface WebCapabilityOptions {
 	loadConfig(): Promise<WebToolsConfig>;
 }
 
-export interface WebSearchCapability {
-	search(params: WebSearchParams, context: WebSearchExecutionContext): Promise<WebSearchResult>;
-	close(): Promise<void>;
-}
-
-export interface WebFetchCapability {
-	fetch(params: WebFetchParams, context: WebFetchExecutionContext): Promise<WebFetchResult>;
-	close(): Promise<void>;
-}
+export type WebSearchCapability = Pick<WebToolsRuntime, "search" | "close">;
+export type WebFetchCapability = Pick<WebToolsRuntime, "fetch" | "close">;

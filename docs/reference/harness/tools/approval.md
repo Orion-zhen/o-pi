@@ -67,8 +67,7 @@ GUI 展示结构化命令、敏感单元和文件内容。
 | --- | --- |
 | `enabled` | 总开关 |
 | `ui.timeout_seconds` | 审批超时，单位为秒，0 表示不超时 |
-| `ui.non_interactive` | 无界面时 block 或 allow，默认 block |
-| `ai_review.enabled` | AI 辅助审批，默认关闭。在 GUI 和 TUI 审批对话框中运行，无界面调用沿用原策略 |
+| `ai_review.enabled` | AI 辅助审批，默认关闭。在 GUI 和 TUI 审批对话框中运行 |
 | `ai_review.model` | `null` 使用当前会话模型，也可指定 `provider/model` |
 | `ai_review.thinking_level` | 按审批模型支持的等级调整，默认 `off` 取最低可用等级。不继承或改变主会话的思考等级 |
 | `ai_review.auto_apply_seconds` | 收到建议后等待多少秒再自动采纳。默认 `0`，只展示建议 |

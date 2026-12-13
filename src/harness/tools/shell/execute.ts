@@ -1,4 +1,5 @@
-import { type BashOperations, ShellTimeoutError } from "./runtime/local-operations.ts";
+import type { BashOperations } from "./runtime/local-operations.ts";
+import { ShellTimeoutError } from "./runtime/wait-process.ts";
 
 export interface ShellCommand {
 	command: string;
@@ -9,7 +10,7 @@ export interface ShellCommand {
 }
 
 type ShellOutcome =
-	| { status: "exited"; exit_code: number | null }
+	| { status: "exited"; exit_code: number }
 	| { status: "aborted" | "timed_out"; exit_code: null }
 	| { status: "timed_out"; exit_code: number; shell_exit_after_seconds: number };
 

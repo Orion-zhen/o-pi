@@ -2,7 +2,6 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts";
-import { SessionModelConfig } from "../../../src/harness/models/config/session-config.ts";
 import { vi } from "vitest";
 
 export function providerConfig(overrides: Record<string, unknown> = {}, providerId = "gateway"): Record<string, unknown> {
@@ -13,10 +12,8 @@ export function providerConfig(overrides: Record<string, unknown> = {}, provider
 }
 
 export async function fixtureModels(dir: string) {
-	const config = new SessionModelConfig((_config, error) => { if (error) throw new Error(error); });
-	await config.reload();
-	const runtime = new WorkspaceModels(dir, config);
-	runtime.configureProviders();
+	const runtime = new WorkspaceModels(dir, (_config, error) => { if (error) throw new Error(error); });
+	await runtime.reload();
 	return runtime;
 }
 
@@ -25,7 +22,7 @@ export async function loadProvider(dir: string, overrides: Record<string, unknow
 	const runtime = await fixtureModels(dir);
 	const error = runtime.getError();
 	if (error) throw new Error(error);
-	const provider = runtime.getProvider(providerId);
+	const provider = runtime.collection.getProvider(providerId);
 	if (!provider) throw new Error("provider missing");
 	return { provider, runtime };
 }

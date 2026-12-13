@@ -34,7 +34,7 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 		await saveModelService(temp.path, providerConfig());
 		await runtime.reload();
 		expect(runtime.session.model).toMatchObject({ provider: "gateway", id: "m" });
-		expect(runtime.session.modelRuntime.getModels("gateway").map(({ id }) => id)).toEqual(["m"]);
+		expect(runtime.session.modelRuntime.getModel("gateway", "claude")).toBeUndefined();
 		await runtime.session.prompt("reloaded");
 		expect(sent).toHaveLength(3);
 		expect(sent.at(-1)).not.toHaveProperty("metadata");
@@ -65,16 +65,10 @@ it("内置 Anthropic 仅添加请求字段时不要求重复连接信息，不�
 	}, { providerId: "anthropic", modelId: "claude-opus-4-6" });
 	try {
 		const models = runtime.session.modelRuntime;
-		const original = models.getProvider("anthropic");
-		expect(original?.auth.oauth).toBeDefined();
-		expect(original?.refreshModels).toBeDefined();
 		await runtime.reload();
-		expect(models.getProvider("anthropic")?.auth.oauth).toBeDefined();
-		expect(models.getProvider("anthropic")?.refreshModels).toBe(original?.refreshModels);
+		expect(models.collection.getProvider("anthropic")?.auth.oauth).toBeDefined();
 		const model = models.getModel("anthropic", "claude-sonnet-4-6");
-		const other = models.getModels("anthropic").find((entry) => entry.id !== model?.id);
-		if (!model || !other) throw new Error("native model missing");
-		await runtime.session.setModel(other);
+		if (!model) throw new Error("native model missing");
 		await runtime.session.setModel(model);
 		expect(runtime.session.thinkingLevel).toBe("high");
 	} finally { await runtime.dispose(); }
@@ -89,15 +83,12 @@ it("内置目录先应用 models 再应用 modelOverrides，重载为仅请求�
 	}, { providerId: provider, modelId: id });
 	try {
 		const models = runtime.session.modelRuntime;
-		const original = models.getProvider(provider);
-		expect(models.getModels(provider).filter(model => model.id === id)).toMatchObject([
-			{ api: "anthropic-messages", name: "Final", contextWindow: 32000, maxTokens: 7000 },
-		]);
+		expect(models.getModel(provider, id)).toMatchObject({
+			api: "anthropic-messages", name: "Final", contextWindow: 32000, maxTokens: 7000,
+		});
 		await saveModelService(temp.path, { extraBody: { custom_param: true }, dropParams: ["temperature"] }, provider);
 		await runtime.reload();
 		expect(models.getError()).toBeUndefined();
-		expect(models.getModel(provider, id)?.name).not.toBe("Final");
-		expect(models.getProvider(provider)?.auth.oauth).toBe(original?.auth.oauth);
-		expect(models.getProvider(provider)?.refreshModels).toBe(original?.refreshModels);
+		expect(models.getModel(provider, id)).toMatchObject({ api: "anthropic-messages", name: expect.stringContaining("Sonnet") });
 	} finally { await runtime.dispose(); }
 });

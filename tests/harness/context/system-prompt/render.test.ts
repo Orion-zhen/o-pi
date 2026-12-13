@@ -21,7 +21,7 @@ beforeEach(async () => {
 
 async function build(profile?: string, cwd = temp.path) {
 	const options: SystemPromptOptions = {
-		cwd, selectedTools: [], hiddenTools: [], toolGuidelines: {}, appendSystemPrompt: "", sections: {}, contextFiles: [], skills: [],
+		selectedTools: [], visibleTools: [], toolGuidelines: [], discovery: {}, skills: [],
 	};
 	const { updates } = await prepareSystemPrompt({
 		cwd, isProjectTrusted: () => true, promptOptions: () => options,

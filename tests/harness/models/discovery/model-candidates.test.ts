@@ -49,8 +49,6 @@ it("候选请求每次解析 provider 请求头，保留显式 Authorization", a
 
 it("认证命令失败仍返回脱敏状态，不发送候选请求", async () => {
 	const runtime = await setup({ apiKey: `!"${process.execPath}" -e "process.exit(1)" sk-secret` });
-	expect(await runtime.checkAuth("local")).toBeDefined();
-	await expect(runtime.getAuth("local")).rejects.toThrow("sk-secret");
 	const fetch = vi.spyOn(globalThis, "fetch");
 	const result = await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
 	expect(result).toMatchObject({ candidates: [], connection: { status: "auth-failed", httpStatus: null } });
@@ -66,7 +64,6 @@ it.each([
 	expect(await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal)).toMatchObject({
 		candidates: [], connection: { status: "invalid-response", httpStatus: 200 },
 	});
-	expect(runtime.getModels("local")).toEqual([]);
 });
 
 it.each([

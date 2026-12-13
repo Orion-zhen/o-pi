@@ -138,7 +138,7 @@ describe("file-tools lsp hooks", () => {
 		}
 	});
 
-	it("grep 为零命中 related 查询向 LSP 传递过滤后的实际路径", async () => {
+	it("grep 为零命中查询仅传递可分析文件，空目录跳过 LSP", async () => {
 		await mkdir(path.join(workspace, "mixed"));
 		await writeFile(path.join(workspace, "mixed", "a.ts"), "export const target = 1;\n");
 		await writeFile(path.join(workspace, "mixed", "b.py"), "target = 1\n");
@@ -155,13 +155,13 @@ describe("file-tools lsp hooks", () => {
 		await grepWorkspaceFiles(workspace, { path: ["mixed"], query: "references to MissingTarget" }, controller.signal, { lsp: hooks });
 		await grepWorkspaceFiles(workspace, { path: ["mixed"], query: "references to MissingTarget", glob: "*.ts" }, undefined, { lsp: hooks });
 		await mkdir(path.join(workspace, "empty"));
-		await grepWorkspaceFiles(workspace, { path: ["empty"], query: "references to MissingTarget" }, undefined, { lsp: hooks });
+		const empty = await grepWorkspaceFiles(workspace, { path: ["empty"], query: "references to MissingTarget" }, undefined, { lsp: hooks });
+		expect(empty).toMatchObject({ status: "success", regions: [] });
 		expect(seenPaths).toEqual([
 			["mixed/a.ts", "mixed/b.py"],
 			["mixed/a.ts"],
-			[],
 		]);
-		expect(seenSignals).toHaveLength(3);
+		expect(seenSignals).toHaveLength(2);
 		expect(seenSignals.every((signal) => signal instanceof AbortSignal)).toBe(true);
 	});
 

@@ -51,7 +51,7 @@ afterEach(async () => {
 async function execute(name: string, params: Record<string, unknown>, vision = false) {
 	const tool = tools.registered.find((tool) => tool.name === name);
 	if (!tool) throw new Error(`缺少工具 ${name}`);
-	return tool.execute(name, params, undefined, undefined, { hasUI: false, model: { input: vision ? ["text", "image"] : ["text"] } });
+	return tool.execute(name, params, undefined, undefined, { model: { input: vision ? ["text", "image"] : ["text"] } });
 }
 async function approved(pathname: string, extra: Record<string, unknown> = {}) {
 	const params = { url: `${origin}${pathname}`, ...extra };

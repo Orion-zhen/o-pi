@@ -12,7 +12,7 @@ export function openInteractiveSessionForTest(cwd: string, overrides: Partial<In
 	}, {
 		ui: { notify() {}, async select() { return undefined; }, async input() { return undefined; } },
 		auth: { notify() {}, connected() {}, async prompt() { return undefined; } },
-		title: {}, approval: async () => ({ kind: "denied" }),
+		title: { changed() {} }, approval: async () => ({ kind: "denied" }),
 		observeSubagent() { throw new Error("未预期的子代理调用"); },
 		resourceWarnings() {}, attention() {}, usage() {},
 		changed() {}, system() {}, editor() {}, async export() {},

@@ -30,7 +30,7 @@ import type { BashOperations } from "./runtime/local-operations.ts";
 import { createCaptureLog } from "./output/log.ts";
 import { takeTailBytes } from "./output/utf8.ts";
 
-export type BashResult = Omit<BashExecutionMessage, "role" | "command" | "timestamp" | "excludeFromContext">;
+type BashResult = Omit<BashExecutionMessage, "role" | "command" | "timestamp" | "excludeFromContext">;
 
 const MAX_BYTES = 50 * 1024;
 const MAX_LINES = 2000;
@@ -117,7 +117,7 @@ export async function executeUserBash(command: string, cwd: string, operations: 
 		pending = split.pending;
 		append(split.complete);
 	}
-	let exitCode: number | null = null;
+	let exitCode: number | undefined;
 	try {
 		({ exitCode } = await operations.exec(command, cwd, { signal, onData }));
 	} catch (error) {
@@ -134,6 +134,6 @@ export async function executeUserBash(command: string, cwd: string, operations: 
 	const output = tail(raw);
 	const truncated = discarded || output !== raw;
 	const saved = truncated ? await log.finish() : await log.discard();
-	return { output, exitCode: cancelled ? undefined : exitCode ?? undefined, cancelled, truncated,
+	return { output, exitCode: cancelled ? undefined : exitCode, cancelled, truncated,
 		...(saved && (saved.kind === "unavailable" ? { fullOutputError: saved.error } : { fullOutputPath: saved.path })) };
 }

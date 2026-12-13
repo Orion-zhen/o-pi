@@ -26,12 +26,10 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("受信任的 SSH 会话发现项目
 		await writeFile(path.join(agents, "inspect.md"), "shadowed");
 
 		const workspace = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: cwd });
-		const session = createRemoteSession(workspace, dir);
+		const session = createRemoteSession(workspace);
 		const resources = new WorkspaceResources();
 		try {
 			for (const file of userPromptPaths()) resources.extend("prompts", file, "user");
-			await session.discoverProjectResources(root, resources);
-			expect([...resources.prompts.keys()]).toEqual(["personal"]);
 			await session.discoverProjectResources(dir, resources);
 			expect([...resources.prompts.keys()]).toEqual(["personal", "inspect"]);
 			expect(resources.diagnostics).toEqual([]);

@@ -11,9 +11,7 @@ import type {
 import type { ContentConversion } from "../content/types.ts";
 import type { HttpFetchSuccess } from "../network/types.ts";
 
-const IMAGE_ACCEPT = "image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1";
-
-export interface PrimaryMediaResult {
+interface PrimaryMediaResult {
 	media?: WebFetchMedia;
 	omission?: WebFetchOmission;
 }
@@ -74,7 +72,7 @@ export async function resolvePrimaryMedia(
 	if ("data" in primary) return { media: primary };
 	const requested = validateRequestUrl(primary.url, options.context.privateNetworkGrant?.origin);
 	if ("status" in requested) return { omission: { kind: "primary_media", reason: "media_fetch_failed" } };
-	const fetched = await fetchHttpUrl(requested, options, { accept: IMAGE_ACCEPT, maxBytes: options.config.webfetch.media.response_bytes });
+	const fetched = await fetchHttpUrl(requested, options, "primary-image");
 	if (fetched.status === "failed") {
 		return {
 			omission: {

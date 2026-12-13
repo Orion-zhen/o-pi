@@ -12,9 +12,9 @@ import { selectSkills } from "../../src/harness/context/skills/loader.ts";
 import { executeSkillLoad, findSkill } from "../../src/harness/context/skills/executor.ts";
 import type { SessionManager } from "../../src/harness/session/history/manager.ts";
 
-export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager?: SessionManager, file?: string, scope: "user" | "project" = "user", approval?: ApprovalPresenter) {
+export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager?: SessionManager, file?: string, scope: "user" | "project" = "user", approval: ApprovalPresenter = async () => ({ kind: "denied" })) {
 	const { registered, register } = captureTools();
-	const target = workspace.openTools(cwd);
+	const target = workspace.openTools();
 	const appendEntry = (type: string, data: unknown) => { manager?.appendCustomEntry(type, data); };
 	const gate = createApprovalGate({ onApproval() {}, appendEntry, appendUsage() {} }, target, { kind: "interactive", approval, store: new SessionApprovalStore() });
 	const files = createFileTools(register, appendEntry, target.files);

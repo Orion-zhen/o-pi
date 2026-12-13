@@ -22,8 +22,8 @@ for (const site of ["local", "ssh"]) {
 		if (server) onTestFinished(() => server.dispose());
 		const ws = server && await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: server.root });
 		if (ws) onTestFinished(() => ws.dispose());
-		const workspace = ws ? createRemoteSession(ws, temp.path) : localSession({ sharedLsp: true });
-		const ctx = { cwd: temp.path, sessionManager: SessionManager.create(temp.path, temp.path), isProjectTrusted: () => false, hasUI: false };
+		const workspace = ws ? createRemoteSession(ws) : localSession({ sharedLsp: true });
+		const ctx = { cwd: temp.path, sessionManager: SessionManager.create(temp.path, temp.path), isProjectTrusted: () => false };
 		const tools = workspaceTools(workspace, temp.path);
 		const { registered } = tools;
 		return {
@@ -117,7 +117,7 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("预装 worker 在远端扫描和改
 		await writeFile(path.join(root, "other.ts"), "export {};\n");
 		const ws = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: root });
 		const ctx = { cwd: dir, sessionManager: SessionManager.create(dir, dir), isProjectTrusted: () => false };
-		const tools = workspaceTools(createRemoteSession(ws, dir), dir);
+		const tools = workspaceTools(createRemoteSession(ws), dir);
 		const { registered } = tools;
 		const tool = (name: string, args: unknown) => executeTool(registered, name, args, ctx);
 		try {

@@ -20,13 +20,12 @@ function candidatesFor(servers: McpServer[], action: Action) {
 
 export function completeMcp(servers: McpServer[], prefix: string) {
 	const [word, name, ...rest] = prefix.trimStart().split(/\s+/);
-	if (rest.length) return null;
+	if (rest.length) return [];
 	if (name === undefined) return actions.filter(s => s.startsWith(word ?? "")).map(s => ({ value: `${s} `, label: s }));
 	const action = actions.find(a => a === word);
-	if (!action) return null;
-	const matches = candidatesFor(servers, action).filter(({ server }) => server.entry.name.startsWith(name))
+	if (!action) return [];
+	return candidatesFor(servers, action).filter(({ server }) => server.entry.name.startsWith(name))
 		.map(({ server }) => ({ value: `${action} ${server.entry.name}`, label: server.entry.name, description: describeState(server) }));
-	return matches.length ? matches : null;
 }
 
 export const isMcpLogin = (args: string) => /^login(?:\s|$)/.test(args.trim());

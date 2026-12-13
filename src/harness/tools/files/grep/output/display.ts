@@ -12,21 +12,11 @@ export function compactDisplayLine(
 	const start = codePointOffset(text, focusStart);
 	const end = Math.max(start, codePointOffset(text, focusEnd));
 	const focusMiddle = Math.floor((start + end) / 2);
-	let sliceStart = Math.max(0, focusMiddle - Math.floor((limit - 6) / 2));
-	let sliceEnd = Math.min(points.length, sliceStart + limit - 6);
-	if (sliceEnd - sliceStart < limit - 6) sliceStart = Math.max(0, sliceEnd - (limit - 6));
-	const prefix = sliceStart > 0 ? "..." : "";
-	const suffix = sliceEnd < points.length ? "..." : "";
-	const available = limit - [...prefix, ...suffix].length;
-	let remaining = available - (sliceEnd - sliceStart);
-	const growLeft = Math.min(sliceStart, Math.floor(remaining / 2));
-	sliceStart -= growLeft;
-	remaining -= growLeft;
-	const growRight = Math.min(points.length - sliceEnd, remaining);
-	sliceEnd += growRight;
-	remaining -= growRight;
-	sliceStart -= Math.min(sliceStart, remaining);
-	return `${prefix}${points.slice(sliceStart, sliceEnd).join("")}${suffix}`;
+	const middleWidth = limit - 6;
+	const left = focusMiddle - Math.floor(middleWidth / 2);
+	if (left <= 0) return points.slice(0, limit - 3).join("") + "...";
+	if (left + middleWidth >= points.length) return "..." + points.slice(3 - limit).join("");
+	return "..." + points.slice(left, left + middleWidth).join("") + "...";
 }
 
 export function firstTermFocus(text: string, terms: readonly string[]): { readonly start: number; readonly end: number } {

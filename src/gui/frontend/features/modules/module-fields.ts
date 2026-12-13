@@ -75,7 +75,7 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		group("资源加载", ["enable_skill_commands", "skills", "prompts"]),
 	],
 	approvalGate: [
-		group("审批策略", ["enabled", "ui.timeout_seconds", "ui.non_interactive"]),
+		group("审批策略", ["enabled", "ui.timeout_seconds"]),
 		group("默认权限", ["shell", "write", "edit", "webfetch"].map((tool) => `tools.${tool}.default_action`)),
 		group("AI 辅助审批", [
 			"ai_review.enabled", { path: "ai_review.model", type: "model" }, { path: "ai_review.thinking_level", type: "thinking" },

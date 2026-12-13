@@ -2,6 +2,7 @@ import { ModelsError } from "@earendil-works/pi-ai";
 import { builtinEnabled } from "./catalog.ts";
 import { isMcpToolName, type WorkspaceMcp } from "../../tools/mcp/workspace.ts";
 import { connectSessionMcp, type McpContext, type SessionMcp } from "../../tools/mcp/session.ts";
+import type { LoadedMcpConfig } from "../../tools/mcp/types.ts";
 import { McpToolSelection } from "../../tools/mcp/catalog/selection.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
@@ -13,7 +14,6 @@ export interface McpPresentation {
 
 export class WorkspaceMcpRuntime {
 	current: SessionMcp | undefined;
-	tools: McpToolSelection | undefined;
 	constructor(private session: WorkspaceSession, private workspace: WorkspaceMcp, private presentation: McpPresentation) {}
 
 	async start() {
@@ -21,18 +21,15 @@ export class WorkspaceMcpRuntime {
 		const assigned = this.session.tools.assignedTools;
 		if (assigned && !assigned.some(name => isMcpToolName(name) || name === "tool_search" || name === "codemode")) return;
 		if (!builtinEnabled(this.session, "mcp")) return;
-		const config = await Promise.resolve().then(() => this.workspace.loadConfig({ cwd, isProjectTrusted: () => settingsManager.isProjectTrusted() }))
-			.catch((error: unknown) => ({ servers: [], errors: [String(error)] }));
+		let config: LoadedMcpConfig;
+		try { config = await this.workspace.loadConfig({ cwd, isProjectTrusted: () => settingsManager.isProjectTrusted() }); }
+		catch (error) { config = { servers: [], errors: [String(error)] }; }
 		// 每次服务发布或切换选择后，一次性更新整个目录，包括空目录。
 		const changed = () => {
 			loadout.refreshRegistry();
 			this.presentation.changed();
 		};
-		const tools = new McpToolSelection({
-			registerTool: definition => loadout.stageMcpTool(definition),
-			appendEntry: (type, data) => this.session.appendEntry(type, data),
-		}, changed);
-		this.tools = tools;
+		const tools = new McpToolSelection(this.session, changed);
 		this.current = connectSessionMcp(this.workspace, config, loadout, {
 			cwd, selection: tools, ui: this.presentation.ui, notices: settingsManager.notices.mcp,
 			changed,
@@ -49,19 +46,12 @@ export class WorkspaceMcpRuntime {
 				}
 			},
 		}, this.presentation.openUrl);
-		tools.restore(sessionManager);
-	}
-
-	get command() {
-		const current = this.current;
-		if (current) return { name: "mcp", description: "管理 MCP 服务：登录、注销或重连",
-			getArgumentCompletions: current.complete, handler: current.command };
+		tools.restore(sessionManager.getBranch());
 	}
 
 	async close() {
 		const current = this.current;
 		this.current = undefined;
-		this.tools = undefined;
 		await current?.close();
 	}
 }

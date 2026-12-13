@@ -15,7 +15,7 @@ async function setup(config: ProviderConfig) {
 }
 
 it.each(["https://models.test", "https://models.test/v1", "https://models.test/v1/"])("Anthropic 自动匹配 %s 的地址、认证和分页", async (baseUrl) => {
-	const { runtime, query } = await setup({ api: "anthropic-messages", baseUrl });
+	const { query } = await setup({ api: "anthropic-messages", baseUrl });
 	const requests: { url: string; headers: Headers }[] = [];
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
 		requests.push({ url: String(url), headers: new Headers(init?.headers) });
@@ -27,7 +27,6 @@ it.each(["https://models.test", "https://models.test/v1", "https://models.test/v
 	expect(requests[0]?.headers.get("x-api-key")).toBe("configured");
 	expect(requests[0]?.headers.get("anthropic-version")).toBe("2023-06-01");
 	expect(requests[0]?.headers.has("Authorization")).toBe(false);
-	expect(runtime.getModels("local")).toEqual([]);
 });
 
 it("Google 使用版本地址与专用认证，处理分页、资源名前缀和生成能力", async () => {

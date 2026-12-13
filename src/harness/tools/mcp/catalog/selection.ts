@@ -2,7 +2,8 @@ import { readMcpChoices, MCP_TOOL_CHOICES, MCP_SERVER_CHOICES } from "./choices.
 import type { McpExposure } from "../types.ts";
 import type { StartedServer } from "../server.ts";
 import type { McpDefinition } from "./definition.ts";
-import type { SessionManager } from "../../../session/history/manager.ts";
+import type { EntryWriter } from "../../../session/contracts.ts";
+import type { SessionEntry } from "../../../session/history/types.ts";
 import type { ToolSelectionItem } from "../../defaults/types.ts";
 import { isIndirectExposure } from "../../discovery/search.ts";
 
@@ -15,7 +16,7 @@ export class McpToolSelection {
 	private tools = new Map<string, Choice>();
 	private choices = readMcpChoices([]);
 
-	constructor(private catalog: { registerTool(tool: McpDefinition): void; appendEntry(type: string, data: Record<string, boolean>): void }, private changed: () => void) {}
+	constructor(private session: EntryWriter, private changed: () => void) {}
 
 	serverEnabled(name: string): boolean { return this.choices.servers.get(name) !== false; }
 	ownerOf(name: string) { return this.tools.get(name)?.owner; }
@@ -24,16 +25,17 @@ export class McpToolSelection {
 		return !owner || this.serverEnabled(owner.server.entry.name);
 	}
 
-	private apply(tool: Choice) {
-		const { definition } = tool;
-		const enabled = this.available(tool) && this.choices.tools.get(definition.name) !== false;
-		this.catalog.registerTool(enabled ? definition : { ...definition, exposure: "hidden" });
+	/** 发布目录时应用分支开关，原始定义仍供面板和重连使用。 */
+	*definitions(): IterableIterator<McpDefinition> {
+		for (const tool of this.tools.values()) {
+			const { definition } = tool;
+			const enabled = this.available(tool) && this.choices.tools.get(definition.name) !== false;
+			yield enabled ? definition : { ...definition, exposure: "hidden" };
+		}
 	}
 
 	register(definition: McpDefinition, owner?: Owner) {
-		const tool = { definition, owner };
-		this.tools.set(definition.name, tool);
-		this.apply(tool);
+		this.tools.set(definition.name, { definition, owner });
 	}
 
 	withdrawMissing(server: StartedServer, current: ReadonlySet<string>) {
@@ -62,8 +64,7 @@ export class McpToolSelection {
 		if (!tool) return false;
 		if (tool.definition.exposure === "hidden" || !this.available(tool)) return true;
 		this.choices.tools.set(name, enabled);
-		this.apply(tool);
-		this.catalog.appendEntry(MCP_TOOL_CHOICES, Object.fromEntries(this.choices.tools));
+		this.session.appendEntry(MCP_TOOL_CHOICES, Object.fromEntries(this.choices.tools));
 		this.changed();
 		return true;
 	}
@@ -74,14 +75,12 @@ export class McpToolSelection {
 		const changed = new Set(names.filter(name => servers.has(name) && this.serverEnabled(name) !== enabled));
 		if (!changed.size) return;
 		for (const name of changed) this.choices.servers.set(name, enabled);
-		for (const tool of this.tools.values()) if (tool.owner && changed.has(tool.owner.server.entry.name)) this.apply(tool);
-		this.catalog.appendEntry(MCP_SERVER_CHOICES, Object.fromEntries(this.choices.servers));
+		this.session.appendEntry(MCP_SERVER_CHOICES, Object.fromEntries(this.choices.servers));
 		this.changed();
 	}
 
-	restore(manager: SessionManager): void {
-		this.choices = readMcpChoices(manager.getBranch());
-		for (const tool of this.tools.values()) this.apply(tool);
+	restore(branch: readonly SessionEntry[]): void {
+		this.choices = readMcpChoices(branch);
 		this.changed();
 	}
 }

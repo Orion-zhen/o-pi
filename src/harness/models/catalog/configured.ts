@@ -1,48 +1,27 @@
 import { type Model, type Api, type AnyModel, isModelType } from "@earendil-works/pi-ai";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { hasPiProviderSettings, type ProviderConfig } from "../config/schema.ts";
-type ModelsJsonModelOverride = NonNullable<ProviderConfig["modelOverrides"]>[string];
-type ModelsJsonModel = NonNullable<ProviderConfig["models"]>[number];
-function mergeCompat(
-	base: Model<Api>["compat"],
-	override: Model<Api>["compat"] | ModelsJsonModelOverride["compat"],
-): Model<Api>["compat"] {
+
+type ModelOverride = NonNullable<ProviderConfig["modelOverrides"]>[string];
+type ModelDefinition = NonNullable<ProviderConfig["models"]>[number];
+
+function mergeCompat(base: ProviderConfig["compat"], override: ProviderConfig["compat"]): Model<Api>["compat"] {
 	if (!override) return base;
-	const merged = { ...base, ...override } as NonNullable<Model<Api>["compat"]>;
-	const baseNested = base as Record<string, unknown> | undefined;
-	const overrideNested = override as Record<string, unknown>;
-	const mergedNested = merged as Record<string, unknown>;
+	const merged = { ...base, ...override };
 	for (const key of ["openRouterRouting", "vercelGatewayRouting", "chatTemplateKwargs", "chatTemplateArgs"] as const) {
-		const baseValue = baseNested?.[key];
-		const overrideValue = overrideNested[key];
-		if (
-			(typeof baseValue === "object" && baseValue !== null) ||
-			(typeof overrideValue === "object" && overrideValue !== null)
-		) {
-			mergedNested[key] = { ...(baseValue as object | undefined), ...(overrideValue as object | undefined) };
-		}
+		if (base?.[key] && override[key]) Object.assign(merged, { [key]: { ...base[key], ...override[key] } });
 	}
 	return merged;
 }
 
-function mergeInputLimits(
-	base: Model<Api>["inputLimits"],
-	override: ModelsJsonModelOverride["inputLimits"],
-): Model<Api>["inputLimits"] {
+function mergeInputLimits(base: Model<Api>["inputLimits"], override: ModelOverride["inputLimits"]) {
 	if (!override) return base;
-	return {
-		...base,
-		...override,
-		images: override.images
-			? {
-					...base?.images,
-					...override.images,
-					resize: override.images.resize
-						? { ...base?.images?.resize, ...override.images.resize }
-						: base?.images?.resize,
-				}
-			: base?.images,
-	};
+	const limits = { ...base, ...override };
+	if (override.images) {
+		limits.images = { ...base?.images, ...override.images };
+		if (override.images.resize) limits.images.resize = { ...base?.images?.resize, ...override.images.resize };
+	}
+	return limits;
 }
 
 function mergeSamplingParamsByThinkingLevel(
@@ -58,7 +37,7 @@ function mergeSamplingParamsByThinkingLevel(
 	return merged;
 }
 
-function applyModelOverride(model: Model<Api>, override: ModelsJsonModelOverride): Model<Api> {
+function applyModelOverride(model: Model<Api>, override: ModelOverride): Model<Api> {
 	const compat = mergeCompat(model.compat, override.compat);
 	const inputLimits = mergeInputLimits(model.inputLimits, override.inputLimits);
 	const sampling = mergeSamplingParamsByThinkingLevel(model.samplingParamsByThinkingLevel, override.samplingParamsByThinkingLevel);
@@ -80,9 +59,9 @@ function applyModelOverride(model: Model<Api>, override: ModelsJsonModelOverride
 
 function modelFromJson(
 	providerId: string,
-	definition: ModelsJsonModel,
+	definition: ModelDefinition,
 	providerConfig: ProviderConfig,
-	defaults: Model<Api> | undefined,
+	defaults: AnyModel | undefined,
 ): Model<Api> {
 	const api = definition.api ?? providerConfig.api ?? defaults?.api;
 	if (!api) {
@@ -113,14 +92,9 @@ function modelFromJson(
 	};
 }
 
-function findModelDefaults(models: readonly AnyModel[], modelId: string, api?: Api): Model<Api> | undefined {
-	const chatModels = models.filter((model) => isModelType(model, "chat"));
-	return (
-		chatModels.find((model) => model.id === modelId) ??
-		(api ? chatModels.find((model) => model.api === api) : undefined) ??
-		chatModels.find((model) => model.api === "openai-completions") ??
-		chatModels[0]
-	);
+function defaultChat(models: readonly AnyModel[], api: Api | undefined) {
+	const chat = models.filter(model => isModelType(model, "chat"));
+	return chat.find(model => model.api === api) ?? chat.find(model => model.api === "openai-completions") ?? chat[0];
 }
 
 function applyModelsJson(
@@ -151,7 +125,7 @@ function applyModelsJson(
 	});
 	for (const definition of config.models ?? []) {
 		const existingIndex = models.findIndex((model) => isModelType(model, "chat") && model.id === definition.id);
-		const defaults = findModelDefaults(models, definition.id, definition.api ?? config.api);
+		const defaults = existingIndex >= 0 ? models[existingIndex] : defaultChat(models, definition.api ?? config.api);
 		const model = modelFromJson(providerId, definition, config, defaults);
 		if (existingIndex >= 0) models[existingIndex] = model;
 		else models.push(model);

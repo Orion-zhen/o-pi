@@ -11,7 +11,6 @@ export interface ToolDefaults {
 }
 
 export interface ToolDefaultsContext {
-	cwd: string;
 	isProjectTrusted(): boolean;
 	ui: { notify(message: string, type: "error"): void };
 }

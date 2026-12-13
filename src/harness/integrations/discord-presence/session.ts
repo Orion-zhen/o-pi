@@ -3,8 +3,6 @@ import type { CommandNotifications } from "../../session/tools/context.ts";
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import { DiscordPresenceService, type PresenceStartContext } from "./service.ts";
 
-const COMMAND_NAME = "presence";
-const COMMAND_DESCRIPTION = "Control Discord rich presence.";
 const COMMAND_COMPLETIONS = ["on", "off", "status", "reload"] as const;
 
 export function presenceMessageUpdate(service: DiscordPresenceService, event: MessageUpdateEvent) {
@@ -36,39 +34,34 @@ export function presenceMessageEnd(service: DiscordPresenceService, event: Messa
 	service.onMessageAbort(String(event.message.timestamp));
 }
 
-type PresenceContext = CommandNotifications & {
+interface PresenceSession {
 	cwd: string;
 	model: PresenceStartContext["model"];
-	hasUI: boolean;
-	isIdle(): boolean;
-	sessionManager: { getSessionName(): string | undefined };
-};
-export function presenceCommand(current: DiscordPresenceService, site: WorkspaceSite) {
+	isIdle: boolean;
+	sessionName: string | undefined;
+}
+
+export function presenceCommand(current: DiscordPresenceService, session: PresenceSession, site: WorkspaceSite) {
 	return {
-		name: COMMAND_NAME,
-		description: COMMAND_DESCRIPTION,
+		name: "presence",
+		description: "Control Discord rich presence.",
 		getArgumentCompletions: (argumentPrefix: string) => {
 			const prefix = argumentPrefix.trim().toLowerCase();
 			const completions = [
 				...COMMAND_COMPLETIONS,
 				...current.profileNames().map((profile) => `profile ${profile}`),
 			];
-			const matches = completions
+			return completions
 				.filter((value) => value.startsWith(prefix))
 				.map((value) => ({ label: value, value }));
-			return matches.length === 0 ? null : matches;
 		},
-		async handler(args: string, ctx: PresenceContext) {
-			if (!ctx.hasUI) {
-				ctx.ui.notify("/presence requires an interactive UI", "error");
-				return;
-			}
+		async handler(args: string, ctx: CommandNotifications) {
 			const command = args.trim().toLowerCase();
 			switch (command) {
 				case "": case "status": break;
-				case "on": await current.enable(startContext(ctx, site)); break;
+				case "on": await current.enable(startContext(session, site)); break;
 				case "off": await current.disable(); break;
-				case "reload": await current.reload(startContext(ctx, site)); break;
+				case "reload": await current.reload(startContext(session, site)); break;
 				default: {
 					const profile = parseProfile(command);
 					if (profile === undefined) {
@@ -83,13 +76,13 @@ export function presenceCommand(current: DiscordPresenceService, site: Workspace
 	};
 }
 
-export function startContext(ctx: PresenceContext, site: WorkspaceSite): PresenceStartContext {
+export function startContext(ctx: PresenceSession, site: WorkspaceSite): PresenceStartContext {
 	const cwd = site.cwd(ctx);
 	return {
 		project: site.paths.basename(cwd) || cwd, configProject: site.configProject(ctx),
 		model: ctx.model,
-		sessionName: ctx.sessionManager.getSessionName(),
-		idle: ctx.isIdle(),
+		sessionName: ctx.sessionName,
+		idle: ctx.isIdle,
 	};
 }
 

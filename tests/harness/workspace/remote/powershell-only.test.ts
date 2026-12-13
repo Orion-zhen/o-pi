@@ -14,7 +14,7 @@ it.runIf(target)("只有 PowerShell 的 Windows 工作区可运行模型工具�
 	const ws = await openRemoteWorkspace(sshTarget(target));
 	try {
 		expect(ws.platform).toBe("win32");
-		const session = createRemoteSession(ws, temp.path);
+		const session = createRemoteSession(ws);
 		const tools = workspaceTools(session, temp.path);
 		const { registered } = tools;
 		const ctx = { cwd: temp.path, sessionManager: SessionManager.create(temp.path, temp.path), isProjectTrusted: () => false };

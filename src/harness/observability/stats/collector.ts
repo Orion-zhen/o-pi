@@ -15,8 +15,8 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 	const projection = sessionManager.buildSessionProjection();
 	const messages = entries.flatMap(entry => entry.type === "message" ? [entry.message] : []);
 	const usage = summarizeSessionUsage(entries, session.modelRuntime);
-	const allTools = loadout.getAllTools();
-	const activeTools = loadout.getActiveToolNames().filter(name => !loadout.isHidden(name));
+	const toolCount = loadout.getAllTools().length;
+	const activeTools = session.state.tools.filter(tool => !loadout.isHidden(tool.name));
 	const contextWindow = model?.contextWindow ?? 0;
 
 	return {
@@ -35,9 +35,9 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 		warming: { mode: session.settingsManager.session.global.cache_warming, ...session.cacheWarmingStatus },
 		context: await buildContextBreakdown({
 			usage: contextWindow > 0 ? contextUsage(projection, contextWindow) : undefined,
-			systemPrompt, activeTools, allTools, model, messages: projection.messages,
+			systemPrompt, activeTools, model, messages: projection.messages,
 		}),
-		tools: collectTools(messages, activeTools.length, allTools.length),
+		tools: collectTools(messages, activeTools.length, toolCount),
 		generatedAt: new Date().toISOString(),
 	};
 }

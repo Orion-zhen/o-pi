@@ -1,5 +1,4 @@
-import type { AgentEvent, AgentMessage, AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { CompactionResult } from "../context/compaction/compact.ts";
+import type { AgentEvent, AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "./history/types.ts";
 
 export interface SessionStartEvent {
@@ -15,12 +14,7 @@ type WithParentToolCallId<E> = E extends {
 	: E;
 
 export type AgentSessionEvent =
-	| WithParentToolCallId<Exclude<AgentEvent, { type: "agent_end" }>>
-	| {
-			type: "agent_end";
-			messages: AgentMessage[];
-			willRetry: boolean;
-	  }
+	| WithParentToolCallId<AgentEvent>
 	| { type: "agent_settled"; aborted: boolean }
 	| { type: "queue_update" }
 	| { type: "cache_warming_changed" }
@@ -32,26 +26,13 @@ export type AgentSessionEvent =
 	| {
 			type: "compaction_end";
 			reason: "manual" | "threshold" | "overflow";
-			result: CompactionResult | undefined;
 			aborted: boolean;
-			willRetry: boolean;
 			errorMessage?: string;
 	  }
-	| { type: "auto_retry_start"; attempt: number; maxAttempts: number; delayMs: number; errorMessage: string }
-	| { type: "auto_retry_end"; success: boolean; attempt: number; finalError?: string }
-	| {
-			type: "summarization_retry_scheduled";
-			attempt: number;
-			maxAttempts: number;
-			delayMs: number;
-			errorMessage: string;
-	  }
-	| { type: "summarization_retry_attempt_start"; source: "branchSummary" }
-	| {
-			type: "summarization_retry_attempt_start";
-			source: "compaction";
-			reason: "manual" | "threshold" | "overflow";
-	  }
+	| { type: "auto_retry_start" }
+	| { type: "auto_retry_end" }
+	| { type: "summarization_retry_scheduled" }
+	| { type: "summarization_retry_attempt_start" }
 	| { type: "summarization_retry_finished" }
 	| { type: "bash_execution_start"; command: string }
 	| { type: "bash_execution_update"; delta: string }

@@ -1,14 +1,18 @@
 import type { AnyModel, ClassifierContext, ImagesContext, ImagesOptions, ModelType, ModelTypeMap, Usage } from "@earendil-works/pi-ai";
-import type { CodemodeTool } from "@earendil-works/pi-codemode";
-import { CODEMODE_DOCS_PATH, type CodemodeNestedCall, type CodemodeModelRuntime } from "./tool.ts";
+import type { CodemodeTool, CodemodeToolContext } from "@earendil-works/pi-codemode";
+import pLimit from "p-limit";
+import { isRecord } from "../../platform/record.ts";
+import { combineUsage } from "../../models/requests/usage.ts";
+import { CODEMODE_DOCS_PATH, type CodemodeNestedCall, type ScriptContext } from "./tool.ts";
 import { truncateText } from "../../platform/text/truncate.ts";
-const ERROR_PREVIEW_CHARS = 500;
 
+const ERROR_PREVIEW_CHARS = 500;
 const MAX_CONCURRENT_MODEL_CALLS = 4;
-const MODEL_TYPES: ReadonlySet<string> = new Set<ModelType>(["chat", "image", "classifier"]);
+const MODEL_TYPES = ["chat", "image", "classifier"] as const;
 
 function toModelType(value: unknown): ModelType {
-	if (typeof value === "string" && MODEL_TYPES.has(value)) return value as ModelType;
+	const type = MODEL_TYPES.find(type => type === value);
+	if (type) return type;
 	throw new Error(`Unknown model type ${JSON.stringify(value)}. Use "chat", "image", or "classifier".`);
 }
 
@@ -19,8 +23,7 @@ function toProvider(value: unknown): string | undefined {
 }
 
 function toModelInfo(model: AnyModel): Record<string, unknown> {
-	const info: Record<string, unknown> = { ...model };
-	delete info.headers;
+	const { headers: _headers, ...info } = model;
 	return info;
 }
 
@@ -28,7 +31,9 @@ function withArticle(word: string): string {
 	return `${/^[aeiou]/.test(word) ? "an" : "a"} ${word}`;
 }
 
-type ScriptValue = { readonly [key: string]: unknown } | null | undefined;
+function isImageBlock(block: unknown): boolean {
+	return isRecord(block) && block.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string";
+}
 
 function describeValue(value: unknown): string {
 	if (value === undefined || value === null) return String(value);
@@ -44,49 +49,41 @@ function describeValue(value: unknown): string {
 const CLASSIFIER_CONTEXT_SHAPE =
 	'{ state: { ... }, images?: [{ type: "image", data: <base64>, mimeType }], questions: { <id>: { type: "choice", instructions, criteria: { <label>: <meaning> } } | { type: "score", instructions, criteria: [<lowest level>, ..., <highest level>] } | { type: "bool", instructions, criteria: { true: <meaning>, false: <meaning> } } } }';
 
+function contextObject(context: unknown, fail: (problem: string) => Error) {
+	if (!isRecord(context)) throw fail(`expects a context object as its second argument, got ${describeValue(context)}`);
+	return context;
+}
+
 function checkClassifierContext(context: unknown): ClassifierContext {
 	const fail = (problem: string) =>
 		new Error(
 			`models.classify() ${problem}. Expected context: ${CLASSIFIER_CONTEXT_SHAPE}. See "Classify" in ${CODEMODE_DOCS_PATH}.`,
 		);
-	if (typeof context !== "object" || context === null || Array.isArray(context)) {
-		throw fail(`expects a context object as its second argument, got ${describeValue(context)}`);
-	}
-	const { state, images, questions } = context as Record<string, unknown>;
-	if (typeof state !== "object" || state === null || Array.isArray(state)) {
+	const { state, images, questions } = contextObject(context, fail);
+	if (!isRecord(state)) {
 		throw fail(`context.state must be an object, got ${describeValue(state)}`);
 	}
 	if (images !== undefined) {
 		if (!Array.isArray(images)) throw fail(`context.images must be an array, got ${describeValue(images)}`);
-		images.forEach((image: ScriptValue, index) => {
-			if (image?.type !== "image" || typeof image.data !== "string" || typeof image.mimeType !== "string") {
+		images.forEach((image: unknown, index) => {
+			if (!isImageBlock(image)) {
 				throw fail(`context.images[${index}] must be an image block, got ${describeValue(image)}`);
 			}
 		});
 	}
-	if (
-		typeof questions !== "object" ||
-		questions === null ||
-		Array.isArray(questions) ||
-		Object.keys(questions).length === 0
-	) {
+	if (!isRecord(questions) || Object.keys(questions).length === 0) {
 		throw fail(`context.questions must map question IDs to questions, got ${describeValue(questions)}`);
 	}
 	const isStrings = (values: unknown[]) => values.length > 0 && values.every((value) => typeof value === "string");
 	for (const [id, question] of Object.entries(questions)) {
 		const at = `context.questions.${id}`;
-		if (typeof question !== "object" || question === null || Array.isArray(question)) {
+		if (!isRecord(question)) {
 			throw fail(`${at} must be a question object, got ${describeValue(question)}`);
 		}
-		const { type, instructions, criteria } = question as Record<string, unknown>;
+		const { type, instructions, criteria } = question;
 		if (typeof instructions !== "string") throw fail(`${at}.instructions must be a string`);
 		if (type === "choice") {
-			if (
-				typeof criteria !== "object" ||
-				criteria === null ||
-				Array.isArray(criteria) ||
-				!isStrings(Object.values(criteria))
-			) {
+			if (!isRecord(criteria) || !isStrings(Object.values(criteria))) {
 				throw fail(`${at} is a "choice" question, so criteria must map each label to its meaning`);
 			}
 		} else if (type === "score") {
@@ -94,8 +91,7 @@ function checkClassifierContext(context: unknown): ClassifierContext {
 				throw fail(`${at} is a "score" question, so criteria must list the levels as strings, lowest first`);
 			}
 		} else if (type === "bool") {
-			const labels = criteria as ScriptValue;
-			if (typeof labels?.true !== "string" || typeof labels.false !== "string") {
+			if (!isRecord(criteria) || typeof criteria.true !== "string" || typeof criteria.false !== "string") {
 				throw fail(`${at} is a "bool" question, so criteria must be { true: string, false: string }`);
 			}
 		} else {
@@ -110,16 +106,13 @@ function checkImagesContext(context: unknown): ImagesContext {
 		new Error(
 			`models.generateImages() ${problem}. Expected context: { input: [{ type: "text", text: <prompt> }, ...optional { type: "image", data: <base64>, mimeType } references] }. See "Generate images" in ${CODEMODE_DOCS_PATH}.`,
 		);
-	if (typeof context !== "object" || context === null || Array.isArray(context)) {
-		throw fail(`expects a context object as its second argument, got ${describeValue(context)}`);
-	}
-	const { input } = context as Record<string, unknown>;
+	const { input } = contextObject(context, fail);
 	if (!Array.isArray(input) || input.length === 0) {
 		throw fail(`context.input must be a non-empty array of blocks, got ${describeValue(input)}`);
 	}
-	input.forEach((block: ScriptValue, index) => {
-		if (block?.type === "text" && typeof block.text === "string") return;
-		if (block?.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string") return;
+	input.forEach((block: unknown, index) => {
+		if (isRecord(block) && block.type === "text" && typeof block.text === "string") return;
+		if (isImageBlock(block)) return;
 		throw fail(`context.input[${index}] must be a text or image block, got ${describeValue(block)}`);
 	});
 	return context as ImagesContext;
@@ -127,7 +120,7 @@ function checkImagesContext(context: unknown): ImagesContext {
 
 type CodemodeImagesOptions = Pick<ImagesOptions, "aspectRatio" | "size">;
 
-const IMAGES_OPTION_KEYS = new Set(["aspectRatio", "size"]);
+const IMAGES_OPTION_KEYS = ["aspectRatio", "size"] as const;
 
 function checkImagesOptions(options: unknown): CodemodeImagesOptions | undefined {
 	if (options === undefined || options === null) return undefined;
@@ -135,24 +128,17 @@ function checkImagesOptions(options: unknown): CodemodeImagesOptions | undefined
 		new Error(
 			`models.generateImages() ${problem}. Expected options: { aspectRatio?, size? }. See "Generate images" in ${CODEMODE_DOCS_PATH}.`,
 		);
-	if (typeof options !== "object" || Array.isArray(options)) {
+	if (!isRecord(options)) {
 		throw fail(`expects an options object as its third argument, got ${describeValue(options)}`);
 	}
-	const record = options as Record<string, unknown>;
-	const unknownKey = Object.keys(record).find((key) => !IMAGES_OPTION_KEYS.has(key));
+	const unknownKey = Object.keys(options).find(key => !IMAGES_OPTION_KEYS.some(field => field === key));
 	if (unknownKey !== undefined) throw fail(`does not accept options.${unknownKey}`);
 	const checked: CodemodeImagesOptions = {};
-	if (record.aspectRatio !== undefined) {
-		if (typeof record.aspectRatio !== "string" || record.aspectRatio.trim().length === 0) {
-			throw fail(`options.aspectRatio must be a non-empty string, got ${describeValue(record.aspectRatio)}`);
-		}
-		checked.aspectRatio = record.aspectRatio.trim();
-	}
-	if (record.size !== undefined) {
-		if (typeof record.size !== "string" || record.size.trim().length === 0) {
-			throw fail(`options.size must be a non-empty string, got ${describeValue(record.size)}`);
-		}
-		checked.size = record.size.trim();
+	for (const key of IMAGES_OPTION_KEYS) {
+		const value = options[key];
+		if (value === undefined) continue;
+		if (typeof value !== "string" || !value.trim()) throw fail(`options.${key} must be a non-empty string, got ${describeValue(value)}`);
+		checked[key] = value.trim();
 	}
 	return Object.keys(checked).length > 0 ? checked : undefined;
 }
@@ -163,31 +149,15 @@ interface ModelCallResult {
 	usage?: Usage;
 }
 
-function createLimiter(limit: number): <T>(run: () => Promise<T>) => Promise<T> {
-	let active = 0;
-	const waiting: (() => void)[] = [];
-	return async (run) => {
-		if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
-		active++;
-		try {
-			return await run();
-		} finally {
-			active--;
-			waiting.shift()?.();
-		}
-	};
-}
-
 export function createModelGlobals(
-	models: CodemodeModelRuntime,
+	{ modelRegistry: models, sessionManager }: ScriptContext,
 	toolCallId: string,
-	sessionId: string | undefined,
 	calls: CodemodeNestedCall[],
 	publish: () => void,
-	addUsage: (usage: Usage) => void,
-	addGeneratedImages: (count: number) => void,
-): CodemodeTool[] {
-	const limit = createLimiter(MAX_CONCURRENT_MODEL_CALLS);
+) {
+	const sessionId = sessionManager.getSessionId();
+	const summary: { usage?: Usage; generatedImages: number } = { generatedImages: 0 };
+	const limit = pLimit(MAX_CONCURRENT_MODEL_CALLS);
 	let callCount = 0;
 
 	const runModelCall = async <TType extends "classifier" | "image", TContext, TResult extends ModelCallResult>(
@@ -198,9 +168,7 @@ export function createModelGlobals(
 		run: (resolved: ModelTypeMap[TType], context: TContext) => Promise<TResult>,
 	): Promise<TResult> => {
 		const listHint = `List the ${type} models you can use with models.getAvailableOfType("${type}").`;
-		const given = model as ScriptValue;
-		if (typeof given?.provider !== "string" || typeof given.id !== "string") {
-
+		if (!isRecord(model) || typeof model.provider !== "string" || typeof model.id !== "string") {
 			const undefinedHint =
 				model === undefined || model === null
 					? " models.getModelOfType() returns undefined for an unknown provider or id."
@@ -209,13 +177,12 @@ export function createModelGlobals(
 				`${name}() expects ${withArticle(type)} model as its first argument, got ${describeValue(model)}.${undefinedHint} ${listHint}`,
 			);
 		}
-		const provider = given.provider;
-		const id = given.id;
+		const { provider, id } = model;
 		const ref = `${provider}/${id}`;
 		const resolved = models.getModelOfType(type, provider, id);
 		if (!resolved) {
-			const actualType = [...MODEL_TYPES].find(
-				(other) => other !== type && models.getModelOfType(other as ModelType, provider, id) !== undefined,
+			const actualType = MODEL_TYPES.find(
+				(other) => other !== type && models.getModelOfType(other, provider, id) !== undefined,
 			);
 			throw new Error(
 				actualType
@@ -240,53 +207,51 @@ export function createModelGlobals(
 		if (result.errorMessage) record.error = truncateText(result.errorMessage, ERROR_PREVIEW_CHARS);
 		if (result.usage) {
 			record.cost = result.usage.cost.total;
-			addUsage(result.usage);
+			summary.usage = summary.usage ? combineUsage(summary.usage, result.usage) : result.usage;
 		}
 		publish();
 		return result;
 	};
-	const implementations: Record<string, CodemodeTool["execute"]> = {
-		"models.getModelsOfType": (args) => {
-			const [type, provider] = args as unknown[];
-			return models.getModelsOfType(toModelType(type), toProvider(provider)).map(toModelInfo);
-		},
-		"models.getAvailableOfType": async (args, { signal }) => {
-			const [type, provider] = args as unknown[];
+	const implementations: Record<string, (args: unknown[], context: CodemodeToolContext) => unknown> = {
+		"models.getModelsOfType": ([type, provider]) =>
+			models.getModelsOfType(toModelType(type), toProvider(provider)).map(toModelInfo),
+		"models.getAvailableOfType": async ([type, provider], { signal }) => {
 			const available = await models.getAvailableOfType(toModelType(type), toProvider(provider), { signal });
 			return available.map(toModelInfo);
 		},
 		"models.getModelOfType": (args) => {
-			const [type, provider, id] = args as unknown[];
+			const [type, provider, id] = args;
 			if (typeof provider !== "string" || typeof id !== "string") {
 				throw new Error(
-					`models.getModelOfType(type, provider, id) expects three strings, got (${(args as unknown[]).map(describeValue).join(", ")}). The provider and the id are separate arguments, for example models.getModelOfType("classifier", "typesafe", "jev-latest").`,
+					`models.getModelOfType(type, provider, id) expects three strings, got (${args.map(describeValue).join(", ")}). The provider and the id are separate arguments, for example models.getModelOfType("classifier", "typesafe", "jev-latest").`,
 				);
 			}
 			const model = models.getModelOfType(toModelType(type), provider, id);
 			return model === undefined ? undefined : toModelInfo(model);
 		},
 		"models.classify": (args, { signal }) =>
-			runModelCall("models.classify", "classifier", args as unknown[], checkClassifierContext, (resolved, context) =>
-				models.classify(resolved, context, { signal, ...(sessionId ? { sessionId } : {}) }),
+			runModelCall("models.classify", "classifier", args, checkClassifierContext, (resolved, context) =>
+				models.classify(resolved, context, { signal, sessionId }),
 			),
 		"models.generateImages": (args, { signal }) => {
-			const [, , rawOptions] = args as unknown[];
+			const [, , rawOptions] = args;
 			return runModelCall(
 				"models.generateImages",
 				"image",
-				args as unknown[],
+				args,
 				(context) => ({ context: checkImagesContext(context), options: checkImagesOptions(rawOptions) }),
 				async (resolved, { context, options }) => {
 					const result = await models.generateImages(resolved, context, {
 						...options,
 						signal,
-						...(sessionId ? { sessionId } : {}),
+						sessionId,
 					});
-					addGeneratedImages(result.output.filter((block) => block.type === "image").length);
+					summary.generatedImages += result.output.filter(block => block.type === "image").length;
 					return result;
 				},
 			);
 		},
 	};
-	return Object.entries(implementations).map(([name, execute]) => ({ name, spread: true, execute }));
+	const globals: CodemodeTool[] = Object.entries(implementations).map(([name, execute]) => ({ name, spread: true, execute }));
+	return { globals, summary };
 }

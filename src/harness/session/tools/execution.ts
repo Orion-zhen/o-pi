@@ -15,20 +15,20 @@ import type { BoundTool } from "./catalog.ts";
 import type { GateContext } from "./context.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
-interface WorkspaceCommand {
+export interface WorkspaceCommand {
 	name: string;
 	description: string;
 	handler(args: string, ctx: GateContext): Promise<void>;
-	getArgumentCompletions?(prefix: string): { value: string; label: string; description: string }[];
+	getArgumentCompletions?(prefix: string): { value: string; label: string; description?: string }[];
 }
 
 export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, host, telemetry }: SessionConfig) {
 	const { cwd, sessionManager, modelRuntime, settingsManager } = session;
-	const target = workspace.openTools(cwd);
+	const target = workspace.openTools();
 	const child = host.kind === "subagent";
 	function context(signal = session.agent.signal): GateContext {
 		return { cwd, sessionManager, signal, model: session.model, thinkingLevel: session.thinkingLevel, modelRegistry: modelRuntime,
-			ui: host.ui, hasUI: !child && !!host.approval, isProjectTrusted: () => settingsManager.isProjectTrusted() };
+			ui: host.ui, isProjectTrusted: () => settingsManager.isProjectTrusted() };
 	}
 	const catalog = new Map<string, BoundTool>();
 	const register = workspaceRegistrar(definition => {
@@ -47,7 +47,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	const files = createFileTools(register, appendEntry, target.files);
 	bindSkillTool(register, appendEntry, () => session.skills);
 	const closeWeb = createWebTools(register);
-	const subagent = child ? undefined : bindSubagent(register, { ...port, getAllTools: () => session.loadout.getAllTools(), getActiveTools: () => session.loadout.getActiveToolNames(), getThinkingLevel: () => session.thinkingLevel }, workspace.agentWorkspace, host.observeSubagent, host.approval);
+	const subagent = child ? undefined : bindSubagent(register, { ...port, loadout: session.loadout }, workspace.agentWorkspace, host.observeSubagent, host.approval);
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
 		catalog, commands, context, assignedTools: child ? host.tools : undefined, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),

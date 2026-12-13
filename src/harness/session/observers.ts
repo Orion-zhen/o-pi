@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import type { WorkspaceCommand } from "./tools/execution.ts";
 import type { SessionConfig } from "./options.ts";
 import type { SessionStartEvent } from "./events.ts";
 import { DiscordPresenceService } from "../integrations/discord-presence/service.ts";
@@ -16,22 +17,14 @@ export class SessionBindings {
 	private pet: ReturnType<typeof openPet>;
 	private attention: ReturnType<typeof observeAttention> | undefined;
 	private turn = 0;
-	readonly commands;
+	private readonly services: WorkspaceCommand[] = [];
 	constructor(private session: WorkspaceSession, private config: SessionConfig) {
 		const { host, workspace } = config;
-		if (host.kind === "subagent") {
-			this.commands = [] as const;
-			return;
-		}
+		if (host.kind === "subagent") return;
 		this.presence = new DiscordPresenceService();
 		this.attention = observeAttention(session.sessionManager, host.attention, () => session.settingsManager.notices);
-		const port = {
-			appendEntry: (type: string, data: unknown) => session.appendEntry(type, data),
-			getActiveTools: () => session.loadout.getActiveToolNames(),
-			getAllTools: () => session.loadout.getAllTools(),
-		};
-		this.commands = [
-			pruneCommand(port), presenceCommand(this.presence, workspace.site),
+		this.services = [
+			pruneCommand(session), presenceCommand(this.presence, session, workspace.site),
 			{ name: "compact", description: "压缩上下文", async handler(args: string) {
 				await session.recovery.compact(args.trim() || undefined);
 			} },
@@ -43,11 +36,9 @@ export class SessionBindings {
 		this.pet?.approval(event);
 	}
 
-	context(signal = this.session.agent.signal) {
-		const s = this.session;
-		return { ...s.tools.context(signal), sessionManager: s.sessionManager, modelRegistry: {
-			getProviderAuth: (provider: string) => s.modelRuntime.getAuth(provider),
-		}, waitForIdle: () => s.waitForIdle(), isIdle: () => s.isIdle, getSystemPrompt: () => s.systemPrompt };
+	get commands(): WorkspaceCommand[] {
+		const { mcp, tools } = this.session;
+		return [...(mcp.current ? [mcp.current.command] : []), ...tools.commands, ...this.services];
 	}
 
 	async start(event: SessionStartEvent) {
@@ -57,10 +48,10 @@ export class SessionBindings {
 		const { host, workspace } = this.config;
 		if (this.presence) {
 			this.pet = openPet(s.sessionId);
-			try { await this.presence.startSession(startContext(this.context(), workspace.site)); }
+			try { await this.presence.startSession(startContext(s, workspace.site)); }
 			catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
 		}
-		s.restoreThinking();
+		s.thinkingPreferences.restore(s.sessionManager.getBranch());
 		const { resources, settingsManager } = s;
 		for (const path of userPromptPaths()) resources.extend("prompts", path, "user");
 		if (settingsManager.isProjectTrusted()) await workspace.discoverProjectResources(s.cwd, resources);

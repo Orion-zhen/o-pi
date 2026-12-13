@@ -19,7 +19,7 @@ interface ExecutorContext extends AgentSelectionContext {
 	workspace: AgentWorkspace;
 	currentThinkingLevel: ModelThinkingLevel;
 	codexSpeed: CodexSpeed | null;
-	askApproval?: AskSubagentApproval;
+	askApproval: AskSubagentApproval;
 	signal: AbortSignal | undefined;
 	onProgress?: SubagentProgressCallback;
 	observeRun: ObserveSubagent;
@@ -54,7 +54,7 @@ export async function executeSubagent(request: SubagentTask, context: ExecutorCo
 			}, {
 				signal, onUsage: message => context.onUsage(message, agent),
 				onEvent: observer.event, ...(onUpdate && { onUpdate }),
-				...(context.askApproval && { askApproval: context.askApproval }),
+				askApproval: context.askApproval,
 			});
 		} finally { release(); observer.close(); }
 		const details: SubagentCompletedResult = { ...base, ...summary, status: "completed",

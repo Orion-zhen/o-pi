@@ -10,10 +10,6 @@ export interface GrepParseFile {
 	readonly path: string;
 	readonly text: string;
 }
-export interface GrepParsedFile<T extends GrepParseFile> {
-	readonly file: T;
-	readonly analysis: SyntaxFileIndex;
-}
 type GrepParserWorkerPool = WorkerTaskPool<GrepParseFile[], SyntaxFileIndex[]>;
 
 const MAIN_THREAD_MAX_PARSE_BYTES = 256 * 1024;
@@ -40,26 +36,22 @@ function shouldOffloadGrepParsing(files: readonly GrepParseFile[], workerWarm: b
 	return startupMs + localMs / workers + transferMs < localMs;
 }
 
-/** grep 独占解析器与 worker，返回值始终绑定原始任务。 */
+/** 本地和 worker 均按输入顺序返回语法索引。 */
 export class GrepParser {
 	private pool: GrepParserWorkerPool | undefined;
 	private disposed = false;
 
-	async analyzeFiles<T extends GrepParseFile>(files: readonly T[], signal: AbortSignal): Promise<GrepParsedFile<T>[]> {
+	async analyzeFiles(files: readonly GrepParseFile[], signal: AbortSignal): Promise<SyntaxFileIndex[]> {
 		if (this.disposed || signal.aborted) throw new AbortGrepParse();
 		if (!shouldOffloadGrepParsing(files, this.pool !== undefined)) return analyzeLocally(files, signal);
 		try {
 			const pool = this.pool ??= new WorkerTaskPool(new URL("./parser-worker.ts", import.meta.url), GREP_CONCURRENCY);
-			const batches = chunk(files, GREP_PARSER_BATCH_SIZE);
-			return (await Promise.all(batches.map(async (batch) => {
-				const request = batch.map(({ path, text }) => ({ path, text }));
-				const values = new Map((await pool.run(request, signal)).map((analysis) => [analysis.path, analysis]));
-				return batch.map((file) => {
-					const analysis = values.get(file.path);
-					if (analysis === undefined) throw new Error(`grep parser worker omitted ${file.path}`);
-					return { file, analysis };
-				});
-			}))).flat();
+			const batches: Promise<SyntaxFileIndex[]>[] = [];
+			for (let start = 0; start < files.length; start += GREP_PARSER_BATCH_SIZE) {
+				const batch = files.slice(start, start + GREP_PARSER_BATCH_SIZE);
+				batches.push(pool.run(batch.map(({ path, text }) => ({ path, text })), signal));
+			}
+			return (await Promise.all(batches)).flat();
 		} catch (error) {
 			if (this.disposed || signal.aborted) throw new AbortGrepParse();
 			throw error;
@@ -76,17 +68,11 @@ export class GrepParser {
 
 export class AbortGrepParse extends Error {}
 
-async function analyzeLocally<T extends GrepParseFile>(files: readonly T[], signal: AbortSignal): Promise<GrepParsedFile<T>[]> {
-	const result: GrepParsedFile<T>[] = [];
+async function analyzeLocally(files: readonly GrepParseFile[], signal: AbortSignal): Promise<SyntaxFileIndex[]> {
+	const result: SyntaxFileIndex[] = [];
 	for (const file of files) {
 		if (signal.aborted) throw new AbortGrepParse();
-		result.push({ file, analysis: await analyzeCodeFile(file.path, file.text, signal) });
+		result.push(await analyzeCodeFile(file.path, file.text, signal));
 	}
-	return result;
-}
-
-function chunk<T>(values: readonly T[], size: number): T[][] {
-	const result: T[][] = [];
-	for (let index = 0; index < values.length; index += size) result.push(values.slice(index, index + size));
 	return result;
 }

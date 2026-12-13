@@ -21,11 +21,11 @@ function start(...messages: Message[]) {
 	const notify = vi.fn(), waitForIdle = vi.fn(async () => {});
 	const command = pruneCommand({
 		appendEntry: sessionManager.appendCustomEntry.bind(sessionManager),
-		getActiveTools: () => ["read"], getAllTools: () => [read, { ...read, name: "write" }],
+		sessionManager, waitForIdle, systemPrompt: prompt,
+		loadout: { getActiveToolNames: () => ["read"], getAllTools: () => [read, { ...read, name: "write" }] },
 	}).handler;
-	const ctx = { mode: "gui", sessionManager, ui: { notify }, waitForIdle, getSystemPrompt: () => prompt };
 	return { sessionManager, append, notify, waitForIdle,
-		run: (args: string, model?: Model<Api>) => command(args, { ...ctx, model }),
+		run: (args: string, model?: Model<Api>) => command(args, { ui: { notify }, model }),
 		expectContext: async (expected: Message[]) => {
 			const messages = sessionManager.buildSessionProjection().messages;
 			const result = applyPersistedToolPruning(messages, sessionManager.getBranch());

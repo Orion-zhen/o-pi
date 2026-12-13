@@ -9,7 +9,7 @@ const renderRoot = useChatFixture();
 const user = { role: "user", content: "检查项目", timestamp: 1 } as const;
 const completed = {
 	...assistant([{ type: "text", text: "已检查组件" }, call]),
-	opiPerformance: { bodyTps: { 0: 2 }, ttftWithThinkingMs: 100, ttftWithoutThinkingMs: 100 },
+	opiPerformance: { bodyTps: { 0: 2 } },
 };
 const initial = source({ messages: [user, completed, result], streaming: true });
 function render(source: TranscriptSource, entryIds = ["user", "checked", "result"], prunedToolCallIds = new Set<string>()) {
@@ -23,7 +23,7 @@ describe("当前轮次中的稳定内容", () => {
 		expect(document.querySelector(".reply-metrics")).toBeNull();
 
 		const firstEnded = { ...message,
-			opiPerformance: { bodyTps: { 0: 10 }, ttftWithThinkingMs: 100, ttftWithoutThinkingMs: 100 } };
+			opiPerformance: { bodyTps: { 0: 10 } } };
 		await render(source({ messages: [user], streaming: true, streamingMessage: firstEnded }));
 		expect(document.body.textContent).not.toContain("速度");
 
@@ -44,7 +44,7 @@ describe("当前轮次中的稳定内容", () => {
 		await render(source({ messages: [user], streaming: true, streamingMessage: message }));
 		expect(document.querySelector(".reply-metrics")).toBeNull();
 		const ended = { ...message, stopReason: "toolUse" as const, usage: { ...message.usage, output: 42, totalTokens: 43 },
-			opiPerformance: { bodyTps: { 0: 2 }, ttftWithThinkingMs: 100, ttftWithoutThinkingMs: 100 } };
+			opiPerformance: { bodyTps: { 0: 2 } } };
 		await render(source({ messages: [user, ended], streaming: true,
 			liveTools: [{ toolCallId: call.id, output: undefined }] }));
 		expect(document.querySelector(".reply-metrics")?.textContent).toContain("输出 42");

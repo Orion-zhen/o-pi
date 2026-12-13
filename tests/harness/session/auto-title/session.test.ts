@@ -3,7 +3,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { openTestSession, type TestSession } from "../../../helpers/session.ts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../../../helpers/model-server.ts";
 import { deferred } from "../../../helpers/async.ts";
@@ -245,11 +245,11 @@ describe("共享会话 自动标题", () => {
 		expect(titleRequests).toHaveLength(1);
 	});
 
-	it.each(["disabled", "named", "child", "internal"])("跳过 %s 会话或请求", async (kind) => {
+	it.each(["disabled", "named", "child"])("跳过 %s 会话或请求", async (kind) => {
 		if (kind === "disabled") await config({ enabled: false });
 		const current = await start(undefined, kind === "child" ? "subagent" : "interactive");
 		if (kind === "named") current.setSessionName("已有标题");
-		await current.prompt("处理登录问题", { source: kind === "internal" ? "internal" : "interactive" });
+		await current.prompt("处理登录问题");
 		expect(titleRequests).toHaveLength(0);
 	});
 
@@ -257,7 +257,8 @@ describe("共享会话 自动标题", () => {
 		const current = await start();
 		await current.prompt("用户请求");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
-		await current.reload(new AbortController().signal);
+		assert(runtime);
+		await runtime.reload(new AbortController().signal);
 		await current.prompt("继续");
 		expect(titleRequests).toHaveLength(1);
 	});
@@ -268,7 +269,8 @@ describe("共享会话 自动标题", () => {
 		const current = await start();
 		await current.prompt("旧任务");
 		await expect.poll(() => titleRequests.length).toBe(1);
-		await current.reload(new AbortController().signal);
+		assert(runtime);
+		await runtime.reload(new AbortController().signal);
 		reply.resolve({ text: "过期标题" });
 		await current.prompt("继续");
 		expect(current.sessionName).toBeUndefined();

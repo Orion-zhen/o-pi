@@ -1,6 +1,7 @@
 import { modelsAreEqual, type Api, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { isRecord } from "../../platform/record.ts";
+import type { SessionEntry } from "../../session/history/types.ts";
 import type { WorkspaceSession } from "../../session/workspace-session.ts";
 
 const PREFERENCE = "thinking-level-preference";
@@ -11,9 +12,9 @@ export class ThinkingLevelPreferences {
 
 	constructor(private readonly session: WorkspaceSession) {}
 
-	restore() {
+	restore(branch: readonly SessionEntry[]) {
 		this.levels.clear();
-		for (const entry of this.session.sessionManager.getBranch()) {
+		for (const entry of branch) {
 			if (entry.type !== "custom" || entry.customType !== PREFERENCE || !isRecord(entry.data)) continue;
 			const { provider, modelId, level } = entry.data;
 			if (typeof provider !== "string" || !provider || typeof modelId !== "string" || !modelId) continue;

@@ -159,7 +159,7 @@ describe("原生会话集成", () => {
 		const host = await createRuntime();
 		await call(host, { tool: "read", args: { path: "input.txt" } });
 		if (changed) await writeFile(path.join(cwd, "input.txt"), "external\n");
-		await host.session.reload(new AbortController().signal);
+		await host.reload(new AbortController().signal);
 		const result = await call(host, { tool: "edit", args: {
 			path: "input.txt", edits: [{ old: changed ? "external" : "SDK fixture", new: "updated" }],
 		} });

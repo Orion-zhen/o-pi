@@ -2,6 +2,7 @@ import type { ToolInfo } from "../discovery/directory.ts";
 import { Type } from "typebox";
 
 import type { RegisterWorkspaceTool } from "../register.ts";
+import type { ShellName } from "./runtime/platform.ts";
 import type { ShellCalls } from "./prepare.ts";
 import { shellOutputSchema } from "./output/schema.ts";
 import { shellTelemetry } from "./telemetry.ts";
@@ -22,16 +23,22 @@ const shellParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
+function shellMetadata(name: ShellName) {
+	return {
+		name, label: name,
+		description: `Run commands in ${name}.`,
+		promptGuidelines: [`Use ${name} only when no dedicated tool applies.`],
+		parameters: shellParameters,
+		outputSchema: shellOutputSchema,
+	};
+}
+
 export function bindShellTools(registerTool: RegisterWorkspaceTool, shell: ShellCalls) {
 	for (const name of ["bash", "powershell"] as const) {
 		if (name === "powershell" && !shell.hasPowerShell) continue;
 		registerTool<typeof shellParameters, ShellToolDetails | undefined>({
 			tool: {
-				name, label: name,
-				description: `Run commands in ${name}.`,
-				promptGuidelines: [`Use ${name} only when no dedicated tool applies.`],
-				parameters: shellParameters,
-				outputSchema: shellOutputSchema,
+				...shellMetadata(name),
 				executionMode: "sequential",
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					const result = await shell.execute(name, params, ctx, {
@@ -55,13 +62,5 @@ export function bindShellTools(registerTool: RegisterWorkspaceTool, shell: Shell
 
 // 保留不可用项的展示信息，不为它创建本机执行器。
 export const unavailablePowerShell: ToolInfo = {
-	name: "powershell", exposure: "direct", unavailable: true,
-	description: "Execute a PowerShell command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.",
-	promptGuidelines: ["You can inspect PI_* environment variables for current model and session details."],
-	parameters: Type.Object({ command: Type.String({ description: "Shell command to execute" }), timeout: Type.Optional(Type.Number({ description: "Timeout in seconds (optional, no default timeout)" })) }),
-	outputSchema: Type.Object({ output: Type.String({ description: "Combined stdout and stderr, possibly truncated" }), truncated: Type.Boolean(),
-		full_output_path: Type.Optional(Type.String({ description: "Full output, when truncated" })),
-		full_output_error: Type.Optional(Type.String({ description: "Why the full output could not be saved, when truncated and saving failed" })),
-		exit_code: Type.Number(), wall_time_seconds: Type.Number(),
-	}),
+	...shellMetadata("powershell"), exposure: "direct", unavailable: true,
 };

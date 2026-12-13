@@ -14,7 +14,7 @@ it.each(directions)("models-store.json: $first 刷新目录，$second 离线恢�
 		opi: () => fixtureModels(workspace.agentDir),
 	};
 	const writer = await open[first]();
-	const model = writer.getModels("openai")[0];
+	const model = writer.getModel("openai", "gpt-5");
 	assert(model);
 	const entry = { ...model, id: "compat-catalog-model", name: "兼容性测试" };
 	const modified = new Date((getBuiltinModelDataGeneratedAt() ?? Date.now()) + 1000);

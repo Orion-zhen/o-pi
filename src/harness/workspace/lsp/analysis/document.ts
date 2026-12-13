@@ -1,5 +1,5 @@
 import type { DocumentSymbol, SymbolInformation } from "vscode-languageserver-protocol";
-import { createFileIdentity, createSymbolId } from "../../code-index/source/identity.ts";
+import { createSymbolId } from "../../code-index/source/identity.ts";
 import type { SourceIndex } from "../../code-index/source/source-index.ts";
 import { containsRange } from "../../code-index/units/structure.ts";
 import { compactDeclaration } from "../../code-index/source/text.ts";
@@ -10,7 +10,6 @@ import { fileUriToPath } from "../protocol/uri.ts";
 
 /** 按当前文档快照校验 LSP 符号，保留层级和选择范围。 */
 export function analyzeLspDocument(document: { path: string; filePath: string }, index: SourceIndex, symbols: LspDocumentSymbols): SymbolCodeUnit[] | undefined {
-	const fileId = createFileIdentity(document.path).id;
 	const units = new Map<string, SymbolCodeUnit>();
 	if (!symbols.every(symbol => visit(symbol))) return undefined;
 	return [...units.values()].sort((left, right) => left.startByte - right.startByte
@@ -38,7 +37,7 @@ export function analyzeLspDocument(document: { path: string; filePath: string },
 		const line = index.lineAt(range.startLine - 1);
 		const signature = compactDeclaration(line.text);
 		const unit: SymbolCodeUnit = {
-			id: `lsp:${createSymbolId({ fileId, kind, symbolName: qualifiedName ?? symbol.name, startByte: range.startByte })}`,
+			id: `lsp:${createSymbolId({ path: document.path, kind, symbolName: qualifiedName ?? symbol.name, startByte: range.startByte })}`,
 			path: document.path, kind, name: symbol.name, ...range, symbol: structure,
 			...(parentId === undefined ? {} : { parentId }),
 			...(qualifiedName === undefined ? {} : { qualifiedName }),

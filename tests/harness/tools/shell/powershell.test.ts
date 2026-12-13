@@ -19,7 +19,7 @@ function run(command: string, params: { workdir?: string; timeout?: number } = {
 
 it("根据 PATH 注册 PowerShell 工具", () => {
 	const { registered, register } = captureTools();
-	bindShellTools(register, localSession({ sharedLsp: true }).openTools(process.cwd()).shell);
+	bindShellTools(register, localSession({ sharedLsp: true }).openTools().shell);
 	expect(registered.map((tool) => tool.name).sort()).toEqual(findPowerShell() ? ["bash", "powershell"] : ["bash"]);
 });
 

@@ -11,7 +11,7 @@ import { ChildProgress } from "./progress.ts";
 import type { ProcessRunOutput, ProcessRunProgress } from "../types.ts";
 
 export interface ProcessRunOptions {
-	askApproval?: AskSubagentApproval;
+	askApproval: AskSubagentApproval;
 	signal: AbortSignal;
 	onUpdate?: (progress: ProcessRunProgress) => void;
 	onUsage: (message: ModelUsage) => void;

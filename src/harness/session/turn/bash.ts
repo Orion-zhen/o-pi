@@ -1,6 +1,6 @@
 import { normalizePath } from "../../platform/storage/agent-paths.ts";
 import { loadShellToolsConfig } from "../../tools/shell/runtime/config.ts";
-import { executeUserBash, type BashResult } from "../../tools/shell/user-bash.ts";
+import { executeUserBash } from "../../tools/shell/user-bash.ts";
 import type { BashExecutionMessage } from "../history/messages.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
@@ -9,7 +9,8 @@ export class SessionShell {
 
 	private readonly bashAbortControllers = new Set<AbortController>();
 	private pendingBashMessages: BashExecutionMessage[] = [];
-	async executeBash(command: string, excludeFromContext: boolean): Promise<BashResult> {
+
+	async executeBash(command: string, excludeFromContext: boolean): Promise<void> {
 		const abortController = new AbortController();
 		this.bashAbortControllers.add(abortController);
 
@@ -19,7 +20,7 @@ export class SessionShell {
 			this.session.emit({ type: "bash_execution_start", command });
 			const result = await executeUserBash(
 				resolvedCommand,
-				this.session.sessionManager.getCwd(),
+				this.session.cwd,
 				this.session.tools.userBash(shellPath ? normalizePath(shellPath) : undefined),
 				{
 					onChunk: delta => this.session.emit({ type: "bash_execution_update", delta }),
@@ -27,40 +28,21 @@ export class SessionShell {
 				},
 			);
 
-			this.recordBashResult(command, result, excludeFromContext);
-			return result;
+			const message: BashExecutionMessage = { role: "bashExecution", command, ...result, timestamp: Date.now(), excludeFromContext };
+			if (this.session.isStreaming) {
+				this.pendingBashMessages.push(message);
+				return;
+			}
+			this.session.sessionManager.appendMessage(message);
+			this.session.refreshContext();
 		} finally {
 			this.bashAbortControllers.delete(abortController);
 			this.session.emit({ type: "bash_execution_end" });
 		}
 	}
 
-	private recordBashResult(command: string, result: BashResult, excludeFromContext: boolean): void {
-		const bashMessage: BashExecutionMessage = {
-			role: "bashExecution",
-			command,
-			output: result.output,
-			exitCode: result.exitCode,
-			cancelled: result.cancelled,
-			truncated: result.truncated,
-			...(result.fullOutputPath !== undefined && { fullOutputPath: result.fullOutputPath }),
-			...(result.fullOutputError === undefined ? {} : { fullOutputError: result.fullOutputError }),
-			timestamp: Date.now(),
-			excludeFromContext,
-		};
-
-		if (this.session.isStreaming) {
-			this.pendingBashMessages.push(bashMessage);
-		} else {
-			this.session.sessionManager.appendMessage(bashMessage);
-			this.session.recovery.refreshFinalizedContext();
-		}
-	}
-
 	abortBash(): void {
-		for (const abortController of [...this.bashAbortControllers]) {
-			abortController.abort();
-		}
+		for (const controller of this.bashAbortControllers) controller.abort();
 	}
 
 	get isBashRunning(): boolean {
@@ -74,6 +56,6 @@ export class SessionShell {
 			this.session.sessionManager.appendMessage(bashMessage);
 		}
 		this.pendingBashMessages = [];
-		this.session.recovery.refreshFinalizedContext();
+		this.session.refreshContext();
 	}
 }

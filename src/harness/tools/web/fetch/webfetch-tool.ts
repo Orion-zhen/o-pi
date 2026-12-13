@@ -147,7 +147,6 @@ async function readPage(
 	options: HttpClientOptions,
 ): Promise<WebFetchPage | WebFetchPdf | WebFetchFailureDetails> {
 	const fetched = await fetchHttpUrl(requested, options, {
-		imageMaxBytes: options.config.webfetch.media.response_bytes,
 		preferHtmlForFragment: mode === "readable",
 		omitSupportedImageBody: !canReturnImages,
 	});

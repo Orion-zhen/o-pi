@@ -16,7 +16,7 @@ export function localSession({ sharedLsp, profile }: { sharedLsp: boolean; profi
 	const openTools = () => bindWorkspaceTools(localFileRoutes(lspManager), localLspCommands, prepareLocalShell);
 	const closeTools = async (reason: string) => { if (reason === "reload" || reason === "quit" && !sharedLsp) await localLspCommands.reload(); };
 	return {
-		userBash: (_shell, _ctx, shellPath) => createLocalBashOperations(shellPath === undefined ? {} : { shellPath }),
+		userBash: (_shell, _ctx, shellPath) => createLocalBashOperations(shellPath),
 		openTools, closeTools, site: hostSite, prompt: localSessionPrompt(profile), agentWorkspace: localAgentWorkspace,
 		discoverProjectResources(cwd, resources) {
 			for (const path of discoverAncestorPiSkillPaths(cwd)) resources.extend("skills", path, "project");

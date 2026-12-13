@@ -23,9 +23,5 @@ export const ModelInputModalitySchema = Type.Unsafe<ModelInputModality>(ModelInp
 export const ModelPromptCacheSchema = Type.Unsafe<ModelPromptCache>(ModelPromptCacheJsonSchema);
 export const ThinkingLevelMapSchema = Type.Unsafe<ThinkingLevelMap>(ThinkingLevelMapJsonSchema);
 
-export const PartialModelCostSchema = Type.Unsafe<Partial<ModelCost>>(withoutRequired(ModelCostJsonSchema));
-
-function withoutRequired(schema: object): object {
-	const { required: _required, ...rest } = schema as { required?: unknown };
-	return rest;
-}
+const { required: _required, ...partialCost } = ModelCostJsonSchema;
+export const PartialModelCostSchema = Type.Unsafe<Partial<ModelCost>>(partialCost);

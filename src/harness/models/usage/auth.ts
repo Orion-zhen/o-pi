@@ -2,7 +2,7 @@ import type { AuthResult } from "@earendil-works/pi-ai";
 import { UsageRequestError, type UsageProviderId } from "./types.ts";
 
 export interface UsageContext {
-	modelRegistry: { getProviderAuth(provider: string): Promise<AuthResult | undefined> };
+	models: { getAuth(provider: string): Promise<AuthResult | undefined> };
 	signal: AbortSignal | undefined;
 }
 
@@ -15,7 +15,7 @@ export interface UsageCredentials {
 
 export async function getUsageHeaders(context: UsageContext, source: UsageCredentials): Promise<Record<string, string> | undefined> {
 	try {
-		const result = await context.modelRegistry.getProviderAuth(source.id);
+		const result = await context.models.getAuth(source.id);
 		if (!result || (result.source === "OAuth") !== (source.auth === "oauth")) return undefined;
 		const token = source.token ? source.token(result.auth) : result.auth.apiKey;
 		if (typeof token !== "string" || token.length === 0) throw new UsageRequestError("auth");

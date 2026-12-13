@@ -10,7 +10,6 @@ export interface CompactionResult {
 	summary: string;
 	firstKeptEntryId: string;
 	tokensBefore: number;
-	estimatedTokensAfter?: number;
 	usage: Usage;
 	details: FileLists;
 }

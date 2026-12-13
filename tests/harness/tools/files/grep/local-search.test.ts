@@ -3,6 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { formatCompactGrepResult } from "../../../../../src/harness/tools/files/grep/presenter.ts";
+import { LocalFileTools } from "../../../../../src/harness/tools/files/workspace/local-tools.ts";
+import { executeFile } from "../../../../helpers/file-invocation.ts";
 import { grepWorkspaceFiles } from "../../../../helpers/grep-tool.ts";
 import {
 	assertStrictMatches,
@@ -14,6 +16,23 @@ import {
 const testContext = createGrepTestContext();
 
 describe("grep local search", () => {
+	it("工作线程解析技能脚本时保留原始逻辑路径和函数归属", async () => {
+		await testContext.useConfig({ grep_ast_max_file_bytes: 300_000 });
+		const script = "export function example() { return 'needle'; }\n" + " ".repeat(262_144);
+		await writeFile(path.join(testContext.outside, "example.ts"), script);
+		const host = new LocalFileTools();
+		const logicalRoot = "skill://demo";
+		try {
+			const search = (query: string) => executeFile(["grep", { path: [logicalRoot], query }], {
+				host, cwd: testContext.workspace, sessionId: "search",
+				pathAccess: { mounts: [{ logicalRoot, nativeRoot: testContext.outside }], managedSchemes: ["skill"] },
+			});
+			const region = { path: "skill://demo/example.ts", symbol: "example" };
+			expect(await search("needle")).toMatchObject({ regions: [region] });
+			expect(await search("example needle")).toMatchObject({ regions: [region] });
+		} finally { host.dispose(); }
+	});
+
 	it.each([
 		["ts", "export function target() { return 'needle'; }"],
 		["tsx", "export function target() { return <div>needle</div>; }"],

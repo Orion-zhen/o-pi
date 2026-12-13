@@ -6,7 +6,6 @@ import type { WebToolsConfig } from "../config-types.ts";
 import type { WebSearchExecutionContext } from "../core/types.ts";
 import { networkConfigSignature } from "../network/dispatcher.ts";
 
-type SearchCaller = Pick<WebSearchExecutionContext, "signal" | "onUpdate">;
 type SharedSearch = (context: {
 	signal: AbortSignal;
 	onUpdate: NonNullable<WebSearchExecutionContext["onUpdate"]>;
@@ -32,7 +31,7 @@ export class SearchFlights {
 		await Promise.all(this.active);
 	}
 
-	run(key: string, caller: SearchCaller, execute: SharedSearch): Promise<SearchRouterResult> {
+	run(key: string, caller: WebSearchExecutionContext, execute: SharedSearch): Promise<SearchRouterResult> {
 		if (caller.signal?.aborted) return Promise.resolve(abortedSearch());
 		const flight = this.inFlight.get(key) ?? this.start(key, execute);
 		return new Promise((resolve, reject) => {

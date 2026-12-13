@@ -2,7 +2,6 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { SystemMessage } from "@earendil-works/pi-ai/compat";
 import type { SessionEntry } from "../history/types.ts";
 import { isMcpToolName } from "../../tools/mcp/workspace.ts";
-import { canDeclareTool } from "../../tools/discovery/search.ts";
 import { toolPreset, userToolEntries } from "../../tools/defaults/config.ts";
 import { matchingToolPreset, presetIncludes } from "../../tools/defaults/presets.ts";
 import { applyToolModifiers, isSearchModifier, resolveToolDefaults } from "../../tools/defaults/entries.ts";
@@ -11,7 +10,7 @@ import { isEditableTool, type ToolPreset, type ToolSelectionItem } from "../../t
 import type { WorkspaceSession } from "../workspace-session.ts";
 import type { HarnessWorkspace } from "../workspace.ts";
 
-function branchToolSelection(branch: SessionEntry[], active: string[], base: string[], entries: string[] | undefined) {
+function branchToolSelection(branch: readonly SessionEntry[], active: string[], base: string[], entries: string[] | undefined) {
 	let systems: SystemMessage[] = [];
 	for (const entry of branch) {
 		if (entry.type === "compaction" && entry.systemMessage) systems = [entry.systemMessage];
@@ -45,22 +44,23 @@ export class SessionSelection {
 		this.defaults = await this.workspace.loadDefaults({
 			preset, base: [...preset.base, ...active.filter(isMcpToolName)],
 			settings: session.settingsManager.tools,
-			ctx: { cwd: session.cwd, isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.ui },
+			ctx: { isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.ui },
 		});
-		this.restore(this.defaults.base, previous);
+		this.restore(session.sessionManager.getBranch(), this.defaults.base, previous);
 	}
 
-	navigated() { this.restore(this.session.loadout.getActiveToolNames()); }
-
-	private restore(base: string[], previous?: string[]) {
+	restore(branch: readonly SessionEntry[], base?: string[], previous?: string[]) {
 		if (!this.defaults) throw new Error("工具选择尚未初始化。");
-		const { loadout, sessionManager, mcp } = this.session;
+		const { loadout } = this.session;
 		const active = loadout.getActiveToolNames();
-		const selected = previous ?? branchToolSelection(sessionManager.getBranch(), active, base, this.defaults.entries);
-		const direct = mcp.tools?.list(active).filter(t => t.enabled && t.exposure === "direct").map(t => t.name) ?? [];
+		const selected = previous ?? branchToolSelection(branch, active, base ?? active, this.defaults.entries);
 		// 即使名称相同，切换分支也可能改变待发现服务和隐藏声明。
 		const editable = this.listTools(active).filter(isEditableTool);
-		loadout.setActiveToolsByName([...allowedSelection([...selected, ...direct], editable)]);
+		const next = allowedSelection(selected, editable);
+		for (const tool of editable) {
+			if (tool.enabled && tool.exposure === "direct" && isMcpToolName(tool.name)) next.add(tool.name);
+		}
+		loadout.setActiveToolsByName([...next]);
 		loadout.rememberMissingMcp(selected);
 	}
 
@@ -71,22 +71,20 @@ export class SessionSelection {
 		const searchAvailable = active.has("tool_search") && !loadout.isHidden("tool_search");
 		return loadout.getAllTools().filter(tool => tool.exposure !== "hidden").map((tool): ToolSelectionItem => {
 			const { name, description, exposure } = tool;
-			const available = name === "tool_search" ? searchAvailable : !tool.unavailable && canDeclareTool(tool);
+			const available = name === "tool_search" ? searchAvailable : !tool.unavailable && !tool.scriptOnly;
 			return available ? { name, description, exposure, available: true, enabled: active.has(name) }
 				: { name, description, exposure, available: false, enabled: false };
 		});
 	}
 
 	set(name: string, enabled: boolean) {
-		if (this.session.mcp.tools?.set(name, enabled)) return;
+		if (this.session.mcp.current?.selection.set(name, enabled)) return;
 		this.setMatching(tool => tool.name === name, () => enabled);
 	}
 
 	setPreset(preset: ToolPreset) {
-		const active = this.session.loadout.getActiveToolNames();
-		const mcpNames = new Set(this.session.mcp.tools?.list(active).map(tool => tool.name));
 		const { base } = this.preset;
-		this.setMatching(tool => !mcpNames.has(tool.name), tool => presetIncludes(base, preset, tool));
+		this.setMatching(tool => !isMcpToolName(tool.name), tool => presetIncludes(base, preset, tool));
 	}
 
 	private setMatching(matches: (tool: ToolSelectionItem) => boolean, enabled: (tool: ToolSelectionItem) => boolean) {
@@ -129,16 +127,14 @@ export class SessionSelection {
 		const active = session.loadout.getActiveToolNames();
 		const all = this.listTools(active);
 		const editable = all.filter(isEditableTool);
-		const mcpTools = session.mcp.tools?.list(active) ?? [];
-		const mcpNames = new Set(mcpTools.map(tool => tool.name));
-		const ordinary = all.filter(tool => !mcpNames.has(tool.name));
-		const callable = new Set(session.loadout.getCallableToolNames());
-		const descriptions = new Map(session.state.tools.map(tool => [tool.name, tool.description]));
+		const mcpTools = session.mcp.current?.selection.list(active) ?? [];
+		const ordinary = all.filter(tool => !isMcpToolName(tool.name));
+		const callable = new Set(session.loadout.callable(new Set(active)).map(tool => tool.name));
 		return {
-			tools: [...ordinary, ...mcpTools].map(tool => ({ ...tool, description: descriptions.get(tool.name) ?? tool.description, callable: callable.has(tool.name) })),
+			tools: [...ordinary, ...mcpTools].map(tool => ({ ...tool, callable: callable.has(tool.name) })),
 			modelTools: active.filter(name => !session.loadout.isHidden(name)),
 			toolDefaultsChanged: this.defaultChanges(editable),
-			toolPreset: matchingToolPreset(this.preset.base, editable.filter(tool => !mcpNames.has(tool.name))),
+			toolPreset: matchingToolPreset(this.preset.base, ordinary.filter(isEditableTool)),
 		};
 	}
 }

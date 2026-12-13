@@ -10,6 +10,10 @@ export class InteractiveUsage {
 	private service = new UsageService();
 	constructor(private session: WorkspaceSession, private show: (value: UsageSnapshot | "aborted") => void) {}
 
+	private context(signal: AbortSignal): UsageContext {
+		return { models: this.session.modelRuntime, signal: commandSignal(this.session, signal) };
+	}
+
 	private async load(context: UsageContext, refresh: boolean) {
 		try { return await this.service.load(context, refresh); }
 		catch (error) {
@@ -19,12 +23,12 @@ export class InteractiveUsage {
 	}
 
 	async view(refresh: boolean, signal: AbortSignal) {
-		const context = this.session.bindings.context(commandSignal(this.session, signal));
+		const context = this.context(signal);
 		this.show(await this.load(context, refresh));
 	}
 
 	async consume(action: UsageResetRequest, signal: AbortSignal): Promise<UsageResetResult> {
-		const context = this.session.bindings.context(commandSignal(this.session, signal));
+		const context = this.context(signal);
 		let outcome: UsageResetOutcome;
 		try { outcome = await this.service.consumeCodexCredit(context, action); }
 		catch (error) { throw new Error(resetFailure(error)); }

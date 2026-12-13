@@ -1,22 +1,17 @@
-import type { AnalyzedFileIndex, CodeDocument, QueryCodeUnit, SyntaxFileIndex } from "../../../../workspace/code-index/types.ts";
+import type { CodeDocument, QueryCodeUnit, SyntaxFileIndex } from "../../../../workspace/code-index/types.ts";
 import { AbortGrepParse, GrepParser } from "./parser-pool.ts";
 
 const AST_CACHE_MAX_ENTRIES = 2_048;
 
 export type GrepCodeUnit = SyntaxFileIndex["units"][number] | QueryCodeUnit;
 
-export interface ParsedGrepDocument<T extends AnalyzedFileIndex = AnalyzedFileIndex<GrepCodeUnit>> {
-	readonly document: CodeDocument;
-	readonly analysis: T;
-}
-
 /** 跨调用只缓存正文派生的语法，不保存查询关系。 */
 export class GrepSyntax {
 	private readonly parser = new GrepParser();
 	private readonly cache = new Map<string, SyntaxFileIndex>();
 
-	async analyze(documents: readonly CodeDocument[], filesystemId: string, signal: AbortSignal): Promise<ParsedGrepDocument<SyntaxFileIndex>[]> {
-		const results: ParsedGrepDocument<SyntaxFileIndex>[] = [];
+	async analyze(documents: readonly CodeDocument[], filesystemId: string, signal: AbortSignal): Promise<SyntaxFileIndex[]> {
+		const results: SyntaxFileIndex[] = [];
 		const pending: Array<CodeDocument & { readonly cacheKey: string }> = [];
 		for (const document of documents) {
 			const cacheKey = [filesystemId, document.path, document.hash].join("\0");
@@ -25,20 +20,22 @@ export class GrepSyntax {
 			else {
 				this.cache.delete(cacheKey);
 				this.cache.set(cacheKey, cached);
-				results.push({ document, analysis: cached });
+				results.push(cached);
 			}
 		}
+		if (!pending.length) return results;
 		try {
-			for (const { file, analysis } of await this.parser.analyzeFiles(pending, signal)) {
+			const parsed = await this.parser.analyzeFiles(pending, signal);
+			for (const [index, file] of pending.entries()) {
+				const analysis = parsed[index];
+				if (!analysis) throw new Error(`grep parser omitted ${file.path}`);
 				this.cache.set(file.cacheKey, analysis);
-				results.push({ document: file, analysis });
 			}
+			for (const analysis of parsed) results.push(analysis);
 		} catch (error) {
 			if (signal.aborted || error instanceof AbortGrepParse) throw error;
 			// worker 失败只取消结构增强，不在主线程重试。
-			for (const document of pending) results.push({ document, analysis: {
-				path: document.path, status: "error", units: [],
-			} });
+			for (const { path } of pending) results.push({ path, status: "error", units: [] });
 		}
 		while (this.cache.size > AST_CACHE_MAX_ENTRIES) {
 			const oldest = this.cache.keys().next();

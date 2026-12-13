@@ -1,18 +1,14 @@
 import type { Skill } from "../skills/types.ts";
 
 export interface SystemPromptOptions {
-	cwd: string;
-	customPrompt?: string;
 	selectedTools: string[];
-	hiddenTools: string[];
-	toolGuidelines: Record<string, string[]>;
-	appendSystemPrompt: string;
-	sections: Record<string, string>;
-	contextFiles: Array<{ path: string; content: string }>;
+	visibleTools: string[];
+	toolGuidelines: string[];
+	discovery: { mcp_servers?: string; codemode?: string };
 	skills: Skill[];
 }
 
-export interface PreparedPrompt extends SystemPromptOptions {
+export interface PreparedPrompt {
 	customPrompt: string;
-	sections: Record<string, string> & { cwd: string };
+	sections: Record<string, string>;
 }

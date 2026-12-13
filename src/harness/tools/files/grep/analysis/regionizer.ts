@@ -1,7 +1,5 @@
 import { enclosingCodeUnits } from "../../../../workspace/code-index/units/enclosing.ts";
 import { hasStructuralRange } from "../../../../workspace/code-index/units/structure.ts";
-import type { CodeDocument } from "../../../../workspace/code-index/types.ts";
-import { fail, type ToolOutcome } from "../../shared/result.ts";
 import {
 	createSemanticCodeRegion,
 	createVerifiedCodeRegion,
@@ -11,53 +9,20 @@ import {
 	type TextHit,
 	type VerifiedCodeRegion,
 } from "../candidates.ts";
-import type { GrepDocuments } from "./documents.ts";
-import type { GrepCodeUnit, ParsedGrepDocument } from "./syntax.ts";
-import type { ScannedCodeFile } from "../scan/text-scanner.ts";
-import { AbortGrepParse } from "./parser-pool.ts";
+import type { GrepFileAnalysis } from "./symbol-analysis.ts";
+import type { GrepCodeUnit } from "./syntax.ts";
 import { codeRegionMetadata } from "./unit-metadata.ts";
 
-export interface SemanticRegionizedFile extends ParsedGrepDocument {
-	readonly selectedIds: readonly string[];
-}
-
-export async function completeAnalysis(
-	documents: GrepDocuments,
-	syntaxFiles: readonly ScannedCodeFile[],
-	semantic: readonly SemanticRegionizedFile[],
-	signal: AbortSignal,
-): Promise<ToolOutcome<{ files: ParsedGrepDocument[]; astSkippedOversizedFiles: number }>> {
-	if (signal.aborted) return aborted();
-	const combined = new Map<string, ParsedGrepDocument>(semantic.map(file => [file.document.path, file]));
-	const prepared: CodeDocument[] = [];
-	let astSkippedOversizedFiles = 0;
-	for (const file of syntaxFiles) {
-		if (file.size > documents.maxFileBytes) astSkippedOversizedFiles++;
-		else if (file.document !== undefined) prepared.push(file.document);
-	}
-	try {
-		for (const { document, analysis } of await documents.analyze(prepared)) {
-			if (analysis.status === "parsed") combined.set(document.path, { document, analysis });
-		}
-	} catch (error) {
-		if (signal.aborted || error instanceof AbortGrepParse) return aborted();
-		throw error;
-	}
-	if (signal.aborted) return aborted();
-	const files = [...combined.values()].sort((left, right) => compareString(left.document.path, right.document.path));
-	return { files, astSkippedOversizedFiles };
-}
-
 /** 将已接纳的代码单元映射为区域，未归属的正文命中保留为文本。 */
-export function verifiedRegions(hits: readonly TextHit[], files: readonly ParsedGrepDocument[]): VerifiedCodeRegion[] {
+export function verifiedRegions(hits: readonly TextHit[], files: readonly GrepFileAnalysis[]): VerifiedCodeRegion[] {
 	const hitsByPath = Map.groupBy(hits, hit => hit.path);
 	const regions: VerifiedCodeRegion[] = [];
-	for (const { document, analysis } of files) {
-		const fileHits = hitsByPath.get(document.path);
+	for (const { analysis } of files) {
+		const fileHits = hitsByPath.get(analysis.path);
 		if (fileHits === undefined) continue;
 		const units = new Map(analysis.units.map(unit => [unit.id, unit]));
 		regions.push(...parsedRegions(fileHits, units));
-		hitsByPath.delete(document.path);
+		hitsByPath.delete(analysis.path);
 	}
 	for (const fileHits of hitsByPath.values()) {
 		for (const hit of fileHits) regions.push(textRegion(hit));
@@ -65,13 +30,13 @@ export function verifiedRegions(hits: readonly TextHit[], files: readonly Parsed
 	return regions.sort(compareRegions);
 }
 
-export function relatedRegions(files: readonly ParsedGrepDocument[], relatedIds: ReadonlySet<string>): SemanticMainRegion[] {
-	if (relatedIds.size === 0) return [];
+export function relatedRegions(files: readonly GrepFileAnalysis[]): SemanticMainRegion[] {
 	const regions: SemanticMainRegion[] = [];
-	for (const file of files) {
-		const units = new Map(file.analysis.units.map(unit => [unit.id, unit]));
-		for (const unit of file.analysis.units) {
-			if (!relatedIds.has(unit.id)) continue;
+	for (const { analysis, selectedIds } of files) {
+		if (!selectedIds.length) continue;
+		const units = new Map(analysis.units.map(unit => [unit.id, unit]));
+		for (const unit of analysis.units) {
+			if (!selectedIds.includes(unit.id)) continue;
 			regions.push(createSemanticCodeRegion({
 				...codeRegionMetadata(unit, units),
 				symbolRole: "definition",
@@ -111,7 +76,6 @@ function parsedRegions(
 		const end = metadata.declarationEndByte;
 		regions.push(createVerifiedCodeRegion({
 			...metadata,
-			path: hits[0].path,
 			symbolRole: end !== undefined && hits.some(hit => hit.byteStart < end) ? "definition" : "enclosing",
 			...(unit.navigation === undefined ? {} : { navigation: unit.navigation }),
 			signals: ["verified_enclosing_region"],
@@ -141,8 +105,4 @@ function textEvidence(matchMode: TextHit["matchMode"]): RegionEvidence {
 
 function compareString(left: string, right: string): number {
 	return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function aborted() {
-	return fail("OPERATION_ABORTED", "grep was aborted.");
 }

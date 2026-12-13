@@ -1,6 +1,6 @@
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAssistantPerformanceTracker } from "../../../../src/harness/observability/message-performance/tracker.ts";
+import { AssistantPerformanceTracker } from "../../../../src/harness/observability/message-performance/tracker.ts";
 import { getAssistantPerformance } from "../../../../src/harness/observability/message-performance/types.ts";
 
 let now = 0;
@@ -11,11 +11,9 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("共享正文计时", () => {
-	it("正文分块结算，排除首字等待与中间思考，TTFT 保留思考和正文口径", () => {
-		const tracker = createAssistantPerformanceTracker();
+	it("正文分块结算，排除首字等待与中间思考", () => {
+		const tracker = new AssistantPerformanceTracker();
 		const message = assistantMessage();
-		tracker.startRequest();
-		tracker.startMessage();
 		now = 100;
 		tracker.updateMessage(message, update(message, "thinking_delta", "summary"));
 		tracker.updateMessage(message, { type: "thinking_end", contentIndex: 0, content: "summary", partial: message });
@@ -36,17 +34,13 @@ describe("共享正文计时", () => {
 		message.stopReason = "stop";
 		tracker.endMessage(message);
 
-		expect(first).toEqual({ bodyTps: { 1: 10 }, ttftWithThinkingMs: 100, ttftWithoutThinkingMs: 500 });
-		expect(getAssistantPerformance(message)).toEqual({
-			bodyTps: { 1: 10, 3: 5 }, ttftWithThinkingMs: 100, ttftWithoutThinkingMs: 500,
-		});
+		expect(first).toEqual({ bodyTps: { 1: 10 } });
+		expect(getAssistantPerformance(message)).toEqual({ bodyTps: { 1: 10, 3: 5 } });
 	});
 
 	it("Responses 结束事件改写正文时不使用旧片段估算速度", () => {
-		const tracker = createAssistantPerformanceTracker();
+		const tracker = new AssistantPerformanceTracker();
 		const message = assistantMessage();
-		tracker.startRequest();
-		tracker.startMessage();
 		now = 100;
 		tracker.updateMessage(message, update(message, "text_delta", "Hello"));
 		now = 200;
@@ -60,10 +54,8 @@ describe("共享正文计时", () => {
 	});
 
 	it("用户取消生成时不补算未结束的正文", () => {
-		const tracker = createAssistantPerformanceTracker();
+		const tracker = new AssistantPerformanceTracker();
 		const message = assistantMessage();
-		tracker.startRequest();
-		tracker.startMessage();
 		now = 100;
 		tracker.updateMessage(message, update(message, "text_delta", "Hello"));
 		now = 200;
@@ -72,22 +64,6 @@ describe("共享正文计时", () => {
 		tracker.endMessage(message);
 
 		expect(getAssistantPerformance(message)?.bodyTps).toEqual({});
-	});
-
-	it("请求重试后从最近一次请求计算首字等待", () => {
-		const tracker = createAssistantPerformanceTracker();
-		const message = assistantMessage();
-		tracker.startRequest();
-		now = 1_000;
-		tracker.startRequest();
-		tracker.startMessage();
-		now = 1_200;
-		tracker.updateMessage(message, update(message, "text_delta", "Hello"));
-		tracker.updateMessage(message, { type: "text_end", contentIndex: 0, content: "Hello", partial: message });
-		message.stopReason = "stop";
-		tracker.endMessage(message);
-
-		expect(getAssistantPerformance(message)?.ttftWithoutThinkingMs).toBe(200);
 	});
 });
 
