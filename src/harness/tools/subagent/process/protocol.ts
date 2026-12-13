@@ -3,8 +3,7 @@ import type { AgentSessionEvent } from "../../../session/events.ts";
 import type { RemoteTarget } from "../../../workspace/remote/connections/target.ts";
 import type { ProcessRunInput } from "../types.ts";
 
-export interface ChildTask extends Omit<ProcessRunInput, "agent" | "timeoutMs" | "cwd"> {
-	profile?: string;
+export interface ChildTask extends Omit<ProcessRunInput, "timeoutMs" | "cwd"> {
 	remote?: RemoteTarget;
 	trusted?: boolean;
 }

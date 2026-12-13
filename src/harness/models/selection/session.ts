@@ -2,25 +2,12 @@ import { clampThinkingLevel, type Api, type Model, type ModelThinkingLevel } fro
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { SessionProjection } from "../../session/history/types.ts";
 import type { ModelPreferences } from "../config/preferences.ts";
-import { resolveModelScope } from "./scope.ts";
+import { resolveModelReference } from "./reference.ts";
 import type { WorkspaceModels } from "../workspace-models.ts";
 
 export interface InitialSelection {
 	model?: string | undefined;
 	thinkingLevel?: ModelThinkingLevel;
-}
-
-function explicitModel(reference: string, available: readonly Model<Api>[]) {
-	let scope = resolveModelScope([reference], available);
-	let thinking: ModelThinkingLevel | undefined;
-	const separator = reference.lastIndexOf(":");
-	if (!scope.scopedModels.length && separator >= 0) {
-		thinking = MODEL_THINKING_LEVELS.find(value => value === reference.slice(separator + 1));
-		if (thinking) scope = resolveModelScope([reference.slice(0, separator)], available);
-	}
-	const model = scope.scopedModels[0];
-	if (!model || scope.diagnostics.length || scope.scopedModels.length > 1) throw new Error(scope.diagnostics[0]?.message ?? `Ambiguous model: ${reference}`);
-	return { model, thinking };
 }
 
 export function selectSessionModel(
@@ -35,7 +22,8 @@ export function selectSessionModel(
 
 	const available = models.getAvailableSnapshot();
 	if (initial?.model) {
-		const { model, thinking } = explicitModel(initial.model, available);
+		const { model, thinking, error } = resolveModelReference(initial.model, available);
+		if (!model) throw new Error(error);
 		return select(model, thinking ?? initial.thinkingLevel);
 	}
 

@@ -1,4 +1,4 @@
-import { arr, bool, lit, nul, obj, opt, union, type Static } from "@earendil-works/pi-schema";
+import { arr, bool, lit, nul, obj, oneOf, opt, union, type Static } from "@earendil-works/pi-schema";
 import { sessionActions, type SessionInterrupt, type UsageResetResult } from "./session-actions.ts";
 import { configEdit, moduleConfigId, requestId, short, text } from "./schema.ts";
 
@@ -16,6 +16,7 @@ const globalActions = [
 	obj({ action: lit("removeStorage"), ids: arr(short, { minItems: 1, maxItems: 1000, uniqueItems: true }) }),
 	obj({ action: lit("saveMcpConfig"), ...configEdit }),
 	obj({ action: lit("saveSshConfig"), ...configEdit }),
+	obj({ action: lit("saveSubagentProfile"), source: oneOf(["pi", "agents"]), file: short, original: configEdit.original, content: union([text, nul()]) }),
 	obj({ action: lit("saveModelServices"), ...configEdit }),
 	obj({ action: lit("saveModuleConfig"), id: moduleConfigId, ...configEdit }),
 	obj({ action: lit("saveGuiConfig"), ...configEdit }),

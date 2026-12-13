@@ -13,13 +13,14 @@ import { bindSubagent } from "../../../../src/harness/tools/subagent/register.ts
 import { localAgentWorkspace } from "../../../../src/harness/tools/subagent/workspace.ts";
 import type { SubagentProgressCallback, SubagentTask } from "../../../../src/harness/tools/subagent/types.ts";
 import { captureTools } from "../../../helpers/tools.ts";
-import { useTempDir, useTestConfigs } from "../../../helpers/lifecycle.ts";
+import { useTempDir, useTestConfigs, useTestHome } from "../../../helpers/lifecycle.ts";
 
 const { spawn } = vi.hoisted(() => ({
 	spawn: vi.fn<(command: string, args: readonly string[], options: SpawnOptionsWithoutStdio) => Child>(),
 }));
 vi.mock("node:child_process", async original => ({ ...await original<typeof import("node:child_process")>(), spawn }));
 const project = useTempDir("opi-delegate-");
+useTestHome();
 const configFile = useTestConfigs();
 let agentFile: string;
 const tasks = new Map<string, ChildTask>();
@@ -134,7 +135,8 @@ it("按预设委派时保留任务原文，侧栏收到原始事件，工具返�
 	const requested = tasks.get(task);
 	if (!requested) throw new Error("Missing child task");
 	expect(path.dirname(requested.sessionFile)).toBe(path.join(getAgentDir(), "subagent-runs", workspaceKey));
-	expect(requested).toMatchObject({ profile: agentFile, tools: ["read"], model: "configured", thinkingLevel: "high", task });
+	expect(requested).toMatchObject({ task, tools: ["read"], model: "configured", thinkingLevel: "high",
+		profile: { body: "Review the changes.", projectContext: true } });
 	expect(args).not.toContain(task);
 	expect(s.observed).toEqual(events);
 	const snapshots = progress.mock.calls.map(([p]) => p.details);
@@ -155,12 +157,12 @@ it("工具直接返回完整长正文，不创建结果目录", async () => {
 	expect(await readdir(path.join(project.path, ".pi"))).toEqual([]);
 });
 
-it.each(["tools:", 'tools: ""', "tools: unregistered"])('预设没有可用工具时传空集合：%s', async field => {
-	await writeFile(agentFile, `---\nname: writer\ndescription: Writer\n${field}\n---\nSummarize.`);
+it("纯文本预设不加载项目上下文，配置的工具不可用时仍能委派", async () => {
+	await writeFile(agentFile, "---\nname: writer\ndescription: Writer\ntools: unavailable\nproject-context: false\n---\nSummarize.");
 	onSpawn(child => { child.send(start(), end("摘要")); child.close(); });
 	const result = await session().run({ profile: "writer", task: "总结" });
 	expect(result.content[0]?.text).toBe("摘要");
-	expect(tasks.get("总结")?.tools).toEqual([]);
+	expect(tasks.get("总结")).toMatchObject({ tools: [], profile: { body: "Summarize.", projectContext: false } });
 });
 
 it("未知预设和越界目录不启动子进程，后续任务仍可使用并发名额", async () => {

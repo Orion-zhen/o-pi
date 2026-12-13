@@ -1,6 +1,7 @@
 import { lit, map, num, obj, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { LiveTool } from "./session-snapshot.ts";
+import type { AgentFile } from "../harness/context/resources/agent-profile.ts";
 import type { ShellApprovalDetails } from "./dialogs.ts";
 import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "./workspace.ts";
 import type { GuiConfigDocument } from "./config/preferences.ts";
@@ -22,6 +23,7 @@ const globalQueries = [
 	obj({ query: lit("guiConfig") }),
 	obj({ query: lit("mcpConfig") }),
 	obj({ query: lit("sshConfig") }),
+	obj({ query: lit("subagentProfiles") }),
 	obj({ query: lit("modelServices") }),
 	obj({ query: lit("directories"), path: short }),
 ] as const;
@@ -65,6 +67,7 @@ export interface ClientQueryResults {
 	storage: StorageSnapshot;
 	mcpConfig: McpConfigDocument;
 	sshConfig: string | null;
+	subagentProfiles: { files: AgentFile[]; warnings: string[] };
 	modelServices: ModelServicesDocument;
 	modelServiceCatalog: ModelServiceCatalog;
 	moduleConfig: ModuleConfigDocument;

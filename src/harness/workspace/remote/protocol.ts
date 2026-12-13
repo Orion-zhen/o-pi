@@ -8,7 +8,6 @@ import type { LspConfigResult } from "../lsp/types.ts";
 import type { ShellName } from "../../tools/shell/runtime/platform.ts";
 import type { ShellLimits } from "../../tools/shell/runtime/config.ts";
 import type { ShellSessionMetadata } from "../../tools/shell/runtime/environment.ts";
-import type { PromptFileSelection } from "../../context/system-prompt/project-context.ts";
 import type { GitRevision } from "../../observability/telemetry/types.ts";
 
 export interface PreviewFileStat {
@@ -64,7 +63,7 @@ export interface ModelShellRequest {
 }
 
 export type ProjectResourceRequest =
-	| [op: "project-prompt", inputs: PromptFileSelection]
+	| [op: "prompt-files", includeSystem: boolean]
 	| [op: "skill-headers"]
 	| [op: "prompt-templates", windowsHost: boolean];
 

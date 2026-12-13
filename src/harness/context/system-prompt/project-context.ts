@@ -27,16 +27,14 @@ export async function directoryInstruction(dir: string, names = contextNames, se
 	}
 }
 
-export interface PromptFileSelection { system: boolean; append: boolean }
-
-export async function* workspacePromptFiles(root: string, inputs: PromptFileSelection) {
+export async function* workspacePromptFiles(root: string, includeSystem: boolean) {
 	const seen = new Set<string>();
 	for (const dir of projectInstructionDirs(root)) {
 		const file = await directoryInstruction(dir, contextNames, seen);
 		if (file) yield file;
 	}
-	for (const [enabled, name] of [[inputs.system, "SYSTEM.md"], [inputs.append, "APPEND_SYSTEM.md"]] as const) {
-		if (!enabled) continue;
+	if (!includeSystem) return;
+	for (const name of ["SYSTEM.md", "APPEND_SYSTEM.md"]) {
 		const file = await directoryInstruction(path.join(root, ".pi"), [name]);
 		if (file) yield file;
 	}

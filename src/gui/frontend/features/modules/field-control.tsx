@@ -66,7 +66,8 @@ export function ConfigRow({ field, schema, valueAt, models, currentModel, disabl
 	if (schema.type !== "string" || !validString)
 		throw new Error(`设置字段缺少有效的展示值: ${field.path}`);
 
-	if (field.type === "model") return row(<ModelSelect label={label} disabled={disabled} models={models} value={value} change={model => change(model && modelKey(model))} />, "fluid");
+	if (field.type === "model") return row(<ModelSelect label={label} emptyLabel="使用当前模型" disabled={disabled} models={models}
+		value={value} change={model => change(model && modelKey(model))} />, "fluid");
 	if (field.type === "profile") {
 		const profiles = valueAt("profiles");
 		if (!isRecord(profiles)) throw new Error("Discord 配置缺少 profiles");

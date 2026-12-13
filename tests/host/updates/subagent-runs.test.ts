@@ -27,9 +27,9 @@ it("本地和 SSH 工作区可回放子会话，历史列表只列父会话", as
 		const file = subagentSessionFile(storageKey(), runId);
 		expect(file).toBe(path.join(agentDir, "subagent-runs", workspace, `${runId}.jsonl`));
 		const manager = SessionManager.open(file, path.dirname(file), cwd);
-		manager.appendMessage({ role: "user", content: "Task: 检查项目", timestamp: 2 });
+		manager.appendMessage({ role: "user", content: "检查项目", timestamp: 2 });
 		const reader = new SubagentRuns(storageKey, new AttachmentStore());
-		expect(reader.read(runId, 0)).toMatchObject({ messages: [{ role: "user", content: "Task: 检查项目" }], live: false });
+		expect(reader.read(runId, 0)).toMatchObject({ messages: [{ role: "user", content: "检查项目" }], live: false });
 	}
 	const reader = new SubagentRuns(() => localSessionStorageKey(temp.path), new AttachmentStore());
 	expect(() => reader.read("../ssh-run", 0)).toThrow("Invalid subagent run ID");

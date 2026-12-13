@@ -9,12 +9,13 @@ import { FileRoutes } from "../../../tools/files/workspace/routes.ts";
 import { hostSite, type WorkspaceSite } from "../../../workspace/site.ts";
 import { bindRemoteAgents } from "./subagents.ts";
 import { projectToolDefaults } from "./tool-defaults.ts";
+import type { AgentInstructions } from "../../../context/resources/agent-profile.ts";
 import { workspacePrompt } from "../../../context/system-prompt/service.ts";
 import { bindWorkspaceTools, type HarnessWorkspace } from "../../../session/workspace.ts";
 import { loadLspConfigResult } from "../../../workspace/lsp/config/loader.ts";
 import { RemoteProjectSkills } from "./skills.ts";
 
-export function createRemoteSession(workspace: RemoteWorkspace, profilePrompt?: string) {
+export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentInstructions) {
 	const project = new RemoteProjectSkills(workspace);
 	const shell = remoteShell(workspace);
 	const mcpFile = `${workspace.target.authority}:${workspace.paths.join(workspace.root, ".pi", "mcp.json")}`;
@@ -23,15 +24,15 @@ export function createRemoteSession(workspace: RemoteWorkspace, profilePrompt?: 
 		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting,
 		bash: true, hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment };
 	const prompt = workspacePrompt(site, {
-		project, profile: profilePrompt,
-		async loadInputs(ctx) {
-			const trusted = ctx.isProjectTrusted();
+		project, profile,
+		async loadInputs(ctx, includeSystem) {
 			const agentDir = getAgentDir();
 			const [system, append, personal] = await Promise.all([
-				profilePrompt === undefined ? directoryInstruction(agentDir, ["SYSTEM.md"]) : undefined,
-				directoryInstruction(agentDir, ["APPEND_SYSTEM.md"]), directoryInstruction(agentDir),
+				includeSystem ? directoryInstruction(agentDir, ["SYSTEM.md"]) : undefined,
+				includeSystem ? directoryInstruction(agentDir, ["APPEND_SYSTEM.md"]) : undefined,
+				directoryInstruction(agentDir),
 			]);
-			const files = await workspace.promptFiles({ system: trusted && profilePrompt === undefined, append: trusted });
+			const files = await workspace.promptFiles(includeSystem && ctx.isProjectTrusted());
 			const inputs = { system: system?.content, append: append?.content, files: personal ? [personal] : [] };
 			for (const file of files) {
 				switch (workspace.paths.basename(file.path)) {

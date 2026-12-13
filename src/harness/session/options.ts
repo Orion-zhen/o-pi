@@ -14,6 +14,7 @@ import type { ObserveSubagent } from "../tools/subagent/types.ts";
 import type { ParentApproval } from "../tools/subagent/process/channel.ts";
 import type { InitialSelection } from "../models/selection/session.ts";
 import type { TelemetryService } from "../observability/telemetry/service.ts";
+import type { AgentInstructions } from "../context/resources/agent-profile.ts";
 import type { WorkspaceResources } from "../context/resources/catalog.ts";
 import type { SessionStartEvent } from "./events.ts";
 
@@ -31,7 +32,7 @@ export type SessionHost = {
 	ui: SessionUI;
 	tools: string[];
 	parentApproval: ParentApproval;
-	profilePrompt?: string;
+	profile?: AgentInstructions | undefined;
 	selection: InitialSelection;
 };
 

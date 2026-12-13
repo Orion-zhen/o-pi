@@ -39,7 +39,7 @@ export async function probeChild(command: string, args: string[], cwd: string, e
 			if (frame.type === "tool_execution_start") tools.push(frame.toolName);
 		}
 		const record = await readFile(sessionFile, "utf8");
-		return { approvals, tools, ...progress.summary(), task: record.includes("Task: check\\n中文"), denied: record.includes("User denied this tool call") };
+		return { approvals, tools, ...progress.summary(), task: record.includes(JSON.stringify(task.task)), denied: record.includes("User denied this tool call") };
 	} finally {
 		await channel[Symbol.asyncDispose]();
 		await model.close();

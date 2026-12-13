@@ -14,9 +14,10 @@ const highlighting = HighlightStyle.define([
 	{ tag: [tags.comment], color: "var(--muted-foreground)", fontStyle: "italic" },
 ]);
 
-export default function SourceCodeEditor({ label, value, disabled, onChange }: {
-	label: string; value: string; disabled: boolean; onChange: (value: string) => void;
+export default function SourceCodeEditor({ file, label, value, disabled, onChange }: {
+	file: string; label: string; value: string; disabled: boolean; onChange: (value: string) => void;
 }) {
+	const markdown = file.endsWith(".md");
 	const view = useRef<EditorView>(null);
 	const editable = useRef(new Compartment());
 	const props = useRef({ value, disabled, onChange });
@@ -24,8 +25,9 @@ export default function SourceCodeEditor({ label, value, disabled, onChange }: {
 		doc: props.current.value,
 		extensions: [
 			lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
-			javascriptLanguage.configure({ top: "SingleExpression" }), syntaxHighlighting(highlighting),
-			indentOnInput(), indentUnit.of("\t"), EditorState.tabSize.of(4), bracketMatching(),
+			markdown ? EditorView.lineWrapping : [javascriptLanguage.configure({ top: "SingleExpression" }), syntaxHighlighting(highlighting),
+				indentOnInput(), indentUnit.of("\t"), bracketMatching()],
+			EditorState.tabSize.of(4),
 			keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
 			EditorView.contentAttributes.of({ "aria-label": label, "aria-multiline": "true", spellcheck: "false" }),
 			editable.current.of(EditorState.readOnly.of(props.current.disabled)),
@@ -33,7 +35,7 @@ export default function SourceCodeEditor({ label, value, disabled, onChange }: {
 				if (update.docChanged) props.current.onChange(update.state.doc.toString());
 			}),
 		],
-	}), [label]);
+	}), [label, markdown]);
 	const mount = useCallback((host: HTMLDivElement) => {
 		const editor = new EditorView({ parent: host, state: createState() });
 		view.current = editor;

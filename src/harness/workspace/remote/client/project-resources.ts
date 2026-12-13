@@ -1,4 +1,3 @@
-import type { PromptFileSelection } from "../../../context/system-prompt/project-context.ts";
 import type { ConfigDefinition } from "../../../config/loader.ts";
 import type path from "node:path";
 import type { ProjectResourceRequest } from "../protocol.ts";
@@ -42,7 +41,7 @@ export function remoteProjectResources(session: RemoteSession, paths: typeof pat
 			const { bytes } = await session.collect(["save-project-tool-defaults", tools], PROJECT_RESOURCE_MAX_BYTES);
 			return toolNames(JSON.parse(bytes.toString()));
 		},
-		promptFiles: (inputs: PromptFileSelection) => texts(["project-prompt", inputs]),
+		promptFiles: (includeSystem: boolean) => texts(["prompt-files", includeSystem]),
 		skillHeaders: () => texts(["skill-headers"]),
 		async readSkill(file: string): Promise<Buffer> {
 			const { bytes } = await session.collect(["skill-content", file], PROJECT_RESOURCE_MAX_BYTES);

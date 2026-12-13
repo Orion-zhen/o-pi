@@ -1,31 +1,24 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
-import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
-
+import { describe, expect, it } from "vitest";
+import { useTestConfigs, useTestHome } from "../../../helpers/lifecycle.ts";
+import { getAgentDir } from "../../../../src/harness/platform/storage/agent-paths.ts";
 import { localSessionPrompt } from "../../../../src/harness/context/system-prompt/local.ts";
 import type { SystemPromptOptions } from "../../../../src/harness/context/system-prompt/options.ts";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { prepareSystemPrompt } from "../../../../src/harness/context/system-prompt/current.ts";
 
-preserveEnv("PI_CODING_AGENT_DIR", "HOME", "USERPROFILE");
-const temp = useTempDir("o-pi-system-prompt-");
+const temp = useTestHome();
+useTestConfigs();
 
-beforeEach(async () => {
-	const agentDir = temp.path;
-	process.env.PI_CODING_AGENT_DIR = path.join(agentDir, "agent");
-	setTestHome(agentDir);
-	await mkdir(path.join(agentDir, "agent", "agents"), { recursive: true });
-});
-
-async function build(profile?: string, cwd = temp.path) {
+async function build(cwd: string) {
 	const options: SystemPromptOptions = {
 		selectedTools: [], visibleTools: [], toolGuidelines: [], discovery: {}, skills: [],
 	};
 	const { updates } = await prepareSystemPrompt({
 		cwd, isProjectTrusted: () => true, promptOptions: () => options,
-	}, localSessionPrompt(profile), []);
+	}, localSessionPrompt(), []);
 	return getCurrentSystemPrompt(updates);
 }
 
@@ -35,9 +28,9 @@ describe("system prompt", () => {
 		const cwd = path.join(temp.path, "project");
 		await mkdir(cwd);
 		await writeFile(file, "SHARED_RULE");
-		await symlink(file, path.join(temp.path, "agent", "AGENTS.md"));
+		await symlink(file, path.join(getAgentDir(), "AGENTS.md"));
 		await writeFile(path.join(cwd, "AGENTS.md"), "SHARED_RULE");
-		expect((await build(undefined, cwd)).match(/SHARED_RULE/g)).toHaveLength(2);
+		expect((await build(cwd)).match(/SHARED_RULE/g)).toHaveLength(2);
 	});
 
 	it("内嵌 worktree 的同名指令替代主仓库指令", async () => {
@@ -49,18 +42,8 @@ describe("system prompt", () => {
 		git("worktree", "add", "-q", "--detach", "feature");
 		const cwd = path.join(temp.path, "feature");
 		await writeFile(path.join(cwd, "AGENTS.md"), "FEATURE_RULE");
-		const prompt = await build(undefined, cwd);
+		const prompt = await build(cwd);
 		expect(prompt).toContain("FEATURE_RULE");
 		expect(prompt).not.toContain("MAIN_RULE");
-	});
-
-	it("子代理提示词采用 Agent Markdown 正文，不包含 frontmatter", async () => {
-		const prompt = await build("---\nname: scout\ndescription: Scout agent\n---\nInspect the workspace.");
-		expect(prompt).toContain("Inspect the workspace.");
-		expect(prompt).not.toContain("description: Scout agent");
-	});
-
-	it("命名预设缺少 Agent Markdown 时拒绝启动", async () => {
-		await expect(build("")).rejects.toThrow();
 	});
 });

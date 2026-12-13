@@ -46,8 +46,8 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 	const remoteHistory = isRemoteHistoryDir(manager.getSessionDir());
 	if (remoteHistory !== !!remote) throw new Error("会话与工作区执行端不匹配。");
 	const workspace = remote
-		? createRemoteSession(remote, child?.profilePrompt)
-		: localSession({ sharedLsp: host.kind === "interactive", profile: child?.profilePrompt });
+		? createRemoteSession(remote, child?.profile)
+		: localSession({ sharedLsp: host.kind === "interactive", profile: child?.profile });
 	const projectTrust = new ProjectTrust(options.trust, (title, choices) => host.ui.select(title, choices, { signal }), signal, remote);
 	const settings = await WorkspaceSettings.open(cwd, projectTrust, signal);
 	const models = new WorkspaceModels(agentDir, options.onModels);

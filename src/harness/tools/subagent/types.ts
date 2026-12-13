@@ -1,6 +1,6 @@
 import type { Api, Model, ModelThinkingLevel, Usage } from "@earendil-works/pi-ai";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { AgentDefinition } from "../../context/resources/agents.ts";
+import type { AgentInstructions } from "../../context/resources/agent-profile.ts";
 import type { ChildEvent } from "./process/protocol.ts";
 import type { CodexSpeed } from "../../models/codex-speed/types.ts";
 
@@ -63,7 +63,7 @@ export type ObserveSubagent = (runId: string) => { event(event: ChildEvent): voi
 
 export interface ProcessRunInput {
 	sessionFile: string;
-	agent: AgentDefinition | undefined;
+	profile?: AgentInstructions | undefined;
 	thinkingLevel: ModelThinkingLevel;
 	codexSpeed: CodexSpeed | null;
 	task: string;

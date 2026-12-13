@@ -14,10 +14,9 @@ import { modelKey, modelSearch } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 
-export function ModelSelect({ label, models, value, disabled, change }: {
-	label: string; models: ModelInfo[]; value: string | null; disabled: boolean; change: (model: ModelInfo | null) => void;
+export function ModelSelect({ label, models, value, disabled, change, emptyLabel }: {
+	label: string; models: ModelInfo[]; value: string | null; disabled: boolean; change: (model: ModelInfo | null) => void; emptyLabel: string;
 }) {
-	const emptyLabel = "使用当前模型";
 	const [open, setOpen] = useState(false);
 	const [filter, setFilter] = useState("");
 	const navigation = usePickerNavigation(() => setOpen(false));

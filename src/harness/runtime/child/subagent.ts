@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { CODEX_SPEED_ENTRY, supportsCodexSpeed } from "../../models/codex-speed/state.ts";
 import { prepareRemoteSessionDir } from "../../workspace/remote/session-state/directory.ts";
 import { openWorkspaceSession } from "../open-session.ts";
@@ -23,8 +22,7 @@ async function runTask(task: ChildTask, approve: ParentApproval, remote: RemoteW
 		remote, signal, trust: new Map(task.trusted === undefined ? [] : [[cwd, task.trusted]]),
 		event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
 		mcp: { changed() {}, openUrl() {} },
-		host: { kind: "subagent", ui, parentApproval: approve, tools: task.tools, selection: task,
-			...(task.profile && { profilePrompt: await readFile(task.profile, "utf8") }) },
+		host: { kind: "subagent", ui, parentApproval: approve, tools: task.tools, selection: task, profile: task.profile },
 		onModels(_config, error) { if (error) ui.notify(error); },
 	});
 	const { session } = runtime;
@@ -40,7 +38,7 @@ async function runTask(task: ChildTask, approve: ParentApproval, remote: RemoteW
 			if (frame) process.stdout.write(JSON.stringify(frame) + "\n");
 		});
 		signal.throwIfAborted();
-		await session.prompt(`Task: ${task.task}`);
+		await session.prompt(task.task);
 		await session.waitForIdle();
 	} finally {
 		signal.removeEventListener("abort", abort);

@@ -1,51 +1,61 @@
-import { writeConfigs } from "../../../helpers/configs.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
+import { getAgentDir } from "../../../../src/harness/platform/storage/agent-paths.ts";
 import { openWorkspaceSession } from "../../../../src/harness/runtime/open-session.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
+import { loadSubagentConfig } from "../../../../src/harness/tools/subagent/config.ts";
+import { prepareAgent } from "../../../../src/harness/tools/subagent/profiles/prepare.ts";
+import { useTestConfigs, useTestHome } from "../../../helpers/lifecycle.ts";
+import { configureModel } from "../../../helpers/model-fixture.ts";
 import { startModelServer } from "../../../helpers/model-server.ts";
 
-const temp = useTempDir("opi-child-tools-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR");
+const home = useTestHome();
+useTestConfigs();
 
-it.each(["general", "preset"])("%s 子会话的空工具选择不会被默认工具或 MCP 扩大", async mode => {
-	setTestHome(temp.path);
-	const agent = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
-	const cwd = path.join(temp.path, "project");
-	await Promise.all([mkdir(agent), mkdir(path.join(cwd, ".pi"), { recursive: true })]);
+it.each(["general", "preset", "isolated"])("%s 子会话按委派配置加载指令，不额外启用默认工具或 MCP", async mode => {
+	const agent = getAgentDir();
+	const cwd = path.join(home.path, "project");
+	await mkdir(path.join(cwd, ".pi"), { recursive: true });
+	await writeFile(path.join(agent, "AGENTS.md"), "personal-rules");
+	await writeFile(path.join(cwd, "AGENTS.md"), "project-rules");
+	await writeFile(path.join(agent, "APPEND_SYSTEM.md"), "personal-append");
+	await writeFile(path.join(cwd, ".pi/SYSTEM.md"), "project-role");
+	const name = mode === "general" ? undefined : "scout";
+	if (name) {
+		await mkdir(path.join(agent, "agents"));
+		const context = mode === "isolated" ? "project-context: false\n" : "";
+		await writeFile(path.join(agent, "agents/scout.md"), `---\nname: scout\ndescription: Inspect files\nmodel: fixture/test:high\ntools:\n${context}---\nprofile-role`);
+	}
+	const script = path.resolve("tests/helpers/slow-mcp.mjs");
+	await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { probe: { command: process.execPath, args: [script, script], exposure: "direct" } } }));
 	const server = await startModelServer(() => ({ text: "done" }));
-	const ui = { notify() {}, async select() { return undefined; }, async input() { return undefined; } };
 	try {
-		await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions",
-			apiKey: "fixture", baseUrl: server.url, models: [{ id: "test", reasoning: true }] } } }));
-		await writeConfigs(agent, { tools: { default_tools: ["subagent", "read"] } });
-		await writeFile(path.join(cwd, "AGENTS.md"), "project-rules");
-		await writeFile(path.join(cwd, ".pi/SYSTEM.md"), "project-role");
-		const script = path.resolve("tests/helpers/slow-mcp.mjs");
-		await writeFile(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { probe: { command: process.execPath, args: [script, script], exposure: "direct" } } }));
-		const manager = SessionManager.create(cwd);
-		const runtime = await openWorkspaceSession(manager, {
+		await configureModel(agent, server.url, "fixture", { reasoning: true, settings: { default_tools: ["subagent", "read"] } });
+		const { profile, tools, model } = await prepareAgent(name, await loadSubagentConfig(), {
+			availableTools: new Set(name ? ["read", "subagent"] : ["subagent"]), currentModel: undefined,
+		});
+		const ui = { notify() {}, async select() { return undefined; }, async input() { return undefined; } };
+		const runtime = await openWorkspaceSession(SessionManager.create(cwd), {
 			trust: new Map([[cwd, true]]), remote: undefined, signal: new AbortController().signal,
 			event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
 			mcp: { changed() {}, openUrl() {} }, onModels() {},
-			host: { kind: "subagent", ui, parentApproval: async () => ({ kind: "denied" }), tools: [],
-				...(mode === "preset" && { profilePrompt: "---\nname: scout\n---\nprofile-role" }),
-				selection: { model: mode === "preset" ? "fixture/test:high" : "fixture/test", thinkingLevel: "low" } },
+			host: { kind: "subagent", ui, parentApproval: async () => ({ kind: "denied" }), tools, profile, selection: { model, thinkingLevel: "low" } },
 		});
 		try {
-			const { session } = runtime;
-			await session.start();
-			expect(session.thinkingLevel).toBe(mode === "preset" ? "high" : "low");
-			await session.prompt("Task: inspect");
+			await runtime.session.start();
+			expect(runtime.session.thinkingLevel).toBe(name ? "high" : "low");
+			await runtime.session.prompt("inspect");
 		} finally { await runtime.dispose(); }
 		const request = server.requests[0];
 		expect(request?.tools ?? []).toEqual([]);
 		const content = JSON.stringify(request?.messages);
-		expect(content).toContain("project-rules");
-		expect(content).toContain(mode === "preset" ? "profile-role" : "project-role");
-		expect(content).not.toContain(mode === "preset" ? "project-role" : "profile-role");
-		expect(await readFile(manager.getSessionFile(), "utf8")).toContain("Task: inspect");
+		expect(request?.messages.at(-1)).toMatchObject({ role: "user", content: [{ type: "text", text: "inspect" }] });
+		if (name) {
+			expect(content).toContain("profile-role");
+			expect(content).not.toContain("description: Inspect files");
+		}
+		for (const rule of ["project-role", "personal-append"]) expect(content.includes(rule)).toBe(!name);
+		for (const rule of ["personal-rules", "project-rules"]) expect(content.includes(rule)).toBe(mode !== "isolated");
 	} finally { await server.close(); }
 });

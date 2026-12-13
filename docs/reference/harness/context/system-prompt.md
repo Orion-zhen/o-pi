@@ -12,10 +12,10 @@
 | 工具 | `tool_policy` 汇总长期规则，`mcp_servers` 或 `codemode` 提供[工具发现](../tools/codemode.md#工具发现)信息 |
 | 技能 | `skill_policy` 和 `skills` 提供加载规则与[技能索引](skills.md)，索引只列名称和描述，正文按需加载 |
 | 子代理 | `subagent_policy` 定义协作规则，`subagents` 列出[预设](../tools/subagent.md)的名称和描述 |
-| 追加指令 | `APPEND_SYSTEM.md` 写入 `append_system_prompt` |
+| 追加指令 | 主会话和通用子代理将 `APPEND_SYSTEM.md` 写入 `append_system_prompt` |
 | 项目规则 | `AGENTS.md` 等指令文件写入 `project_context` |
 
-项目规则先读取个人指令，再从文件系统根目录逐级读取到工作目录。同一文件通过软链接出现在多处时，只保留首次读取的路径。宿主和远程工作区分别按实际路径去重，Windows 上忽略路径大小写。
+[子代理预设](../tools/subagent.md#定义)设为 `project-context: false` 时跳过整个 `project_context` 段。否则，项目规则先读取个人指令，再从文件系统根目录逐级读取到工作目录。同一文件通过软链接出现在多处时，只保留首次读取的路径。宿主和远程工作区分别按实际路径去重，Windows 上忽略路径大小写。
 
 opi 将命名段落和工具声明写入分支的 `system` 消息，后续只追加变化。支持中途更新的模型接收增量，其他模型使用合并后的有效指令和工具集。
 

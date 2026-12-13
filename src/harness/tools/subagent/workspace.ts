@@ -20,7 +20,7 @@ export function localAgentWorkspace(ctx: AgentWorkspaceContext): AgentWorkspace 
 		sessionStorageKey: () => localSessionStorageKey(cwd),
 		resolveCwd: async input => resolveAgentCwd(await realpath(cwd), input),
 		async runProcess(input, options) {
-			if (input.agent) return launchSubagent(input, options, undefined);
+			if (input.profile) return launchSubagent(input, options, undefined);
 			const trusted = ctx.isProjectTrusted();
 			// 子目录可能包含独立的 .pi 资源，不把父目录的授权扩大到子目录。
 			const reuseTrust = !trusted || input.cwd === await realpath(cwd);

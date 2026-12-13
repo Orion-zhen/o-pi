@@ -11,7 +11,7 @@ export function bindRemoteAgents(workspace: RemoteWorkspace) {
 			sessionStorageKey: () => remoteSessionStorageKey(workspace.target),
 			resolveCwd: workspace.resolveAgentCwd,
 			runProcess(input, options) {
-				const reuseTrust = !!input.agent || !trusted || input.cwd === workspace.root;
+				const reuseTrust = !!input.profile || !trusted || input.cwd === workspace.root;
 				return launchSubagent(input, options, reuseTrust ? trusted : undefined, { workspace, hostCwd });
 			},
 		};

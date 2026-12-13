@@ -28,6 +28,13 @@ export function useTempDir(prefix: string): TempDir {
 	};
 }
 
+export function useTestHome() {
+	const home = useTempDir("opi-home-");
+	preserveEnv("HOME", "USERPROFILE");
+	beforeEach(() => setTestHome(home.path));
+	return home;
+}
+
 export function useTestConfigs() {
 	const agent = useTempDir("opi-agent-");
 	preserveEnv("PI_CODING_AGENT_DIR");

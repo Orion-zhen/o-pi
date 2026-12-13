@@ -3,33 +3,33 @@ import path from "node:path";
 import { getAgentDir } from "../../../../src/harness/platform/storage/agent-paths.ts";
 import { expect, it } from "vitest";
 import { queryAgentsSummary } from "../../../../src/harness/tools/subagent/commands.ts";
-import { useTempDir, useTestConfigs } from "../../../helpers/lifecycle.ts";
+import { useTestHome, useTestConfigs } from "../../../helpers/lifecycle.ts";
 
-const project = useTempDir("opi-agent-catalog-");
 useTestConfigs();
+const home = useTestHome();
 
 function preset(name: string, description: string, fields: string) {
 	return `---\nname: ${name}\ndescription: ${description}\n${fields}\n---\nFollow the task.`;
 }
 
-it("/agents 只列出用户预设、实际模型和可用工具，坏定义不隐藏有效预设", async () => {
-	const userAgents = path.join(getAgentDir(), "agents");
-	const ignored = path.join(project.path, ".pi", "agents");
-	await mkdir(userAgents, { recursive: true });
-	await mkdir(ignored, { recursive: true });
-	const invalid = path.join(userAgents, "invalid.md");
-	await writeFile(path.join(userAgents, "scout.md"), preset("scout", "User scout", "model: test/fast\ntools: read, unregistered, grep"));
-	await writeFile(path.join(ignored, "review.md"), preset("review", "Project review", "tools: grep"));
-	await writeFile(path.join(userAgents, "writer.md"), preset("writer", "No tools", "tools:"));
-	await writeFile(invalid, preset("invalid", "Missing tools", ""));
+it("/agents 按名称优先使用有效的 Pi 预设，坏定义不遮挡共享预设", async () => {
+	const pi = path.join(getAgentDir(), "agents");
+	const shared = path.join(home.path, ".agents", "agents");
+	await mkdir(pi, { recursive: true });
+	await mkdir(shared, { recursive: true });
+	const invalid = path.join(pi, "writer.md");
+	await writeFile(path.join(pi, "scout.md"), preset("scout", "User scout", "model: test/fast\ntools: read, unregistered, grep"));
+	await writeFile(path.join(shared, "reader.md"), preset("scout", "Shared scout", "tools: read"));
+	await writeFile(path.join(shared, "writer.md"), preset("writer", "No tools", "tools:"));
+	await writeFile(invalid, preset("writer", "Writer", 'tools: write\nproject-context: "false"'));
 
 	const text = await queryAgentsSummary({ getAllTools: () => [{ name: "read" }, { name: "grep" }] }, undefined);
 	expect(text).toContain("scout - User scout");
 	expect(text).toContain("model: test/fast\n  tools: read, grep");
 	expect(text).toContain("writer - No tools");
 	expect(text).toContain("tools: (none)");
-	expect(text).not.toContain("Project review");
-	expect(text).toContain(`${invalid}: tools is required.`);
+	expect(text).not.toContain("Shared scout");
+	expect(text).toContain(`${invalid}: project-context must be a boolean.`);
 });
 
 it("/agents 按文件名保留首个同名预设，按预设名列出结果并提示重复文件", async () => {

@@ -33,7 +33,7 @@ export async function executeSubagent(request: SubagentTask, context: ExecutorCo
 	onProgress?.({ content: [{ type: "text", text: "Subagent pending" }], details: { ...identity, status: "pending", warnings: [] } });
 	const config = await loadSubagentConfig();
 	return context.session.run(config.maxConcurrency, context.signal, async signal => {
-		const { agent: preset, tools, model, warnings } = await prepareAgent(request.profile, config, context);
+		const { profile, tools, model, warnings } = await prepareAgent(request.profile, config, context);
 		const cwd = await workspace.resolveCwd(request.cwd ?? ".", signal);
 		signal.throwIfAborted();
 		const sessionFile = subagentSessionFile(workspace.sessionStorageKey(), runId);
@@ -48,7 +48,7 @@ export async function executeSubagent(request: SubagentTask, context: ExecutorCo
 		try {
 			onUpdate?.({ durationMs: 0 });
 			summary = await workspace.runProcess({
-				sessionFile, agent: preset, task: request.task, model, tools, cwd, codexSpeed: context.codexSpeed,
+				sessionFile, profile, task: request.task, model, tools, cwd, codexSpeed: context.codexSpeed,
 				thinkingLevel: config.defaultThinkingLevel ?? context.currentThinkingLevel,
 				timeoutMs: config.timeoutSeconds * 1000,
 			}, {

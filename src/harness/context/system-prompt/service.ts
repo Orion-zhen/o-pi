@@ -1,6 +1,6 @@
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import type { ProjectText } from "../../workspace/resources/text.ts";
-import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
+import type { AgentInstructions } from "../resources/agent-profile.ts";
 import type { PreparedPrompt, SystemPromptOptions as PromptOptions } from "./options.ts";
 import { discoverAgents } from "../resources/agents.ts";
 import type { ProjectSkillIndex } from "../skills/types.ts";
@@ -15,9 +15,9 @@ export interface PromptWorkspace {
 type PromptContext = { cwd: string; isProjectTrusted(): boolean };
 
 export function workspacePrompt(site: WorkspaceSite, resources: {
-	profile?: string | undefined;
+	profile: AgentInstructions | undefined;
 	project?: ProjectSkillIndex | undefined;
-	loadInputs(ctx: PromptContext): Promise<{ system: string | undefined; append: string | undefined; files: ProjectText[] }>;
+	loadInputs(ctx: PromptContext, includeSystem: boolean): Promise<{ system: string | undefined; append: string | undefined; files: ProjectText[] }>;
 }): PromptWorkspace {
 	const { platform } = site;
 	const { profile } = resources;
@@ -28,26 +28,25 @@ export function workspacePrompt(site: WorkspaceSite, resources: {
 			cwd: `Date: ${formatLocalDate(new Date())}\nOS: ${escapeXml(getSystemInfo(platform))}\nWorkspace: ${escapeXml(cwd)}`,
 			...options.discovery,
 		};
-		const { system, append, files } = await resources.loadInputs(ctx);
-		const main = profile === undefined;
-		const customPrompt = main ? mainRole(system) : subagentRole(profile);
+		const inputs = profile?.projectContext === false ? undefined : await resources.loadInputs(ctx, !profile);
+		const customPrompt = profile ? subagentRole(profile.body) : mainRole(inputs?.system);
 		if (options.selectedTools.length) sections.tool_policy = formatToolPolicy(options.toolGuidelines);
 		if (options.visibleTools.includes("subagent")) sections.subagent_policy = SUBAGENT_POLICY;
-		if (main && options.selectedTools.includes("skill")) {
+		if (!profile && options.selectedTools.includes("skill")) {
 			const skills = collectModelInvocableSkillIndex(options.skills, ctx, resources.project);
 			if (skills.length) {
 				sections.skill_policy = SKILL_POLICY;
 				sections.skills = formatSkillIndex(skills);
 			}
 		}
-		const extra = append?.trim();
+		const extra = inputs?.append?.trim();
 		if (extra) sections.append_system_prompt = normalizeLineEndings(extra);
-		if (main && options.selectedTools.includes("subagent")) {
+		if (options.selectedTools.includes("subagent")) {
 			const { agents } = await discoverAgents();
 			if (agents.length > 0) sections.subagents = agents.map(agent => `- ${agent.name}: ${agent.description}`).join("\n");
 		}
-		if (files.length) {
-			sections.project_context = files.map(file => formatInstruction(file, cwd, platform)).join("\n\n");
+		if (inputs?.files.length) {
+			sections.project_context = inputs.files.map(file => formatInstruction(file, cwd, platform)).join("\n\n");
 		}
 		return { customPrompt, sections };
 	} };
@@ -72,13 +71,11 @@ function mainRole(system: string | undefined): string {
 		: ROLE;
 }
 
-function subagentRole(profile: string): string {
-	if (!profile) throw new Error("Subagent Agent Markdown is required.");
-	const { body } = parseFrontmatter(normalizeLineEndings(profile));
+function subagentRole(body: string): string {
 	return [
 		"<subagent_role>",
 		"You are a subagent working for the primary agent. Complete the assigned task within its scope and return the result to the primary agent. You ALWAYS respond in user's language.",
-		...(body.trim() ? ["", body.trim()] : []),
+		...(body ? ["", body] : []),
 		"</subagent_role>",
 	].join("\n");
 }

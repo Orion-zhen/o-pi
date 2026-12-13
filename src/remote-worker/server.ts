@@ -62,7 +62,7 @@ export function openWorkspace(input: string): BoundWorkspace {
 				if (!Array.isArray(tools) || !tools.every(name => typeof name === "string")) throw new Error("Invalid tool selection");
 				return json(await saveProjectToolDefaults(root, tools, signal));
 			}
-			case "project-prompt": return records(workspacePromptFiles(root, request[1]));
+			case "prompt-files": return records(workspacePromptFiles(root, request[1]));
 			case "skill-headers": return records(projectSkillHeaders(root));
 			case "prompt-templates": return records(projectPromptTemplates(root, request[1]));
 			case "agent-cwd": return resolveAgentCwd(root, request[1]);

@@ -57,6 +57,23 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		expect(await readCurrentSystemPrompt(ctx, session.prompt)).toBe(first);
 		expect(base).toEqual(original);
 	});
+	it("命名预设跳过系统指令，关闭项目上下文时不再请求远端指令", async () => {
+		const rules = path.join(root, "CLAUDE.md");
+		const append = path.join(root, ".pi/APPEND_SYSTEM.md");
+		await mkdir(path.dirname(append), { recursive: true });
+		try {
+			await writeFile(rules, "remote rule");
+			await writeFile(append, "remote append");
+			const promptFiles = vi.fn(workspace.promptFiles);
+			const prepare = (projectContext: boolean) => createRemoteSession({ ...workspace, promptFiles }, { body: "Inspect files.", projectContext })
+				.prompt.prepare(promptOptions(["read"]), { cwd: dir, isProjectTrusted: () => true });
+			const { sections } = await prepare(true);
+			expect(sections.project_context).toContain("remote rule");
+			expect(sections.append_system_prompt).toBeUndefined();
+			await prepare(false);
+			expect(promptFiles).toHaveBeenCalledTimes(1);
+		} finally { await Promise.all([rm(rules, { force: true }), rm(append, { force: true })]); }
+	});
 	it("子代理按工作区解析真实目录，拒绝工作区外的链接和普通文件", async () => {
 		const child = path.join(root, "agent-child");
 		await mkdir(child);

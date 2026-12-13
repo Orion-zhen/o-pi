@@ -19,6 +19,7 @@ import { McpSettings } from "@/features/mcp/mcp-settings.tsx";
 import { ModelServicesSettings } from "@/features/models/services/model-services-settings.tsx";
 import { StorageSettings } from "@/features/storage/storage-settings.tsx";
 import { SshSettings } from "@/features/ssh/ssh-settings.tsx";
+import { SubagentProfilesSettings } from "@/features/subagent/profile-settings.tsx";
 import { SettingsActions, SettingsHeading, SettingsSection } from "@/forms/settings-controls.tsx";
 import { About } from "./about.tsx";
 import { settingsCategories, settingsGroups, type SettingsCategory } from "./navigation.ts";
@@ -73,7 +74,11 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={category === "files"} />
 			</>;
 			case "web": return module("webTools", "网络访问");
-			case "agents": return module("subagent", "子代理");
+			case "agents": return <>
+				{module("subagent", "子代理")}
+				<SubagentProfilesSettings query={globalQuery} send={dispatch} disabled={!connected || saving}
+					models={snapshot?.models ?? []} tools={snapshot?.tools ?? []} />
+			</>;
 			case "resources": return module("resources", "项目资源");
 			case "security": return module("approvalGate", "权限审批");
 			case "connections": return <>

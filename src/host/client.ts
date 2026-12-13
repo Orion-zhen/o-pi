@@ -16,6 +16,8 @@ import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
 import { resolveSearchApiKey } from "../harness/tools/web/search-providers/api-key.ts";
 import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readSshConfig, saveSshConfig } from "./config/ssh-config.ts";
+import { readAgentFiles } from "../harness/context/resources/agents.ts";
+import { saveSubagentProfile } from "./config/subagent-profiles.ts";
 import { readModelServices, saveModelServices } from "./config/model-services.ts";
 import { listDirectories } from "./workspace/directories.ts";
 import { completeWorkspacePaths } from "../harness/workspace/filesystem/services/path-completion.ts";
@@ -259,6 +261,7 @@ export class AppClient implements HostConnection {
 			case "removeStorage": return this.host.manageStorage(() => this.storage.remove(action.ids));
 			case "saveMcpConfig": return saveMcpConfig(action.original, action.content);
 			case "saveSshConfig": return saveSshConfig(action.original, action.content);
+			case "saveSubagentProfile": return saveSubagentProfile(action.source, action.file, action.original, action.content);
 			case "saveModelServices": return saveModelServices(action.original, action.content);
 			case "saveModuleConfig": return saveModuleConfig(action.id, action.original, action.content);
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
@@ -317,6 +320,7 @@ export class AppClient implements HostConnection {
 		if (query.query === "storage") return this.host.manageStorage(() => this.storage.read());
 		if (query.query === "mcpConfig") return readMcpConfig();
 		if (query.query === "sshConfig") return readSshConfig();
+		if (query.query === "subagentProfiles") return readAgentFiles();
 		if (query.query === "modelServices") return readModelServices();
 		if (query.query === "guiConfig") return readGuiConfig();
 		if (query.query === "moduleConfig") return readModuleConfig(query.id);

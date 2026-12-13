@@ -23,7 +23,7 @@ export async function prepareAgent(name: string | undefined, config: SubagentCon
 	{ availableTools, currentModel }: AgentSelectionContext) {
 	const parentModel = formatModelReference(currentModel);
 	if (name === undefined) return {
-		agent: undefined, model: config.defaultModel ?? parentModel,
+		profile: undefined, model: config.defaultModel ?? parentModel,
 		tools: [...availableTools].filter(tool => tool !== "subagent"), warnings: [],
 	};
 
@@ -33,5 +33,6 @@ export async function prepareAgent(name: string | undefined, config: SubagentCon
 		const available = agents.map(candidate => candidate.name).join(", ") || "none";
 		throw new Error(`Unknown profile "${name}". Available profiles: ${available}.`);
 	}
-	return { agent, ...agentSettings(agent, config, availableTools, parentModel), warnings };
+	const profile = { body: agent.body.trim(), projectContext: agent.projectContext };
+	return { profile, ...agentSettings(agent, config, availableTools, parentModel), warnings };
 }

@@ -2,7 +2,7 @@ import { parseCommand } from "../../harness/context/commands.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { short } from "../../protocol/schema.ts";
 import { CODEX_SPEEDS, isCodexSpeed } from "../../harness/models/codex-speed/types.ts";
-import { matchModels } from "../../harness/models/selection/scope.ts";
+import { matchModels } from "../../harness/models/selection/reference.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { line } from "../ui/theme.ts";

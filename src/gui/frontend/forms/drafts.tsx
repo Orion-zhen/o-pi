@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useOperation } from "@/connection/use-operation.ts";
 
-type DraftPlan = { state: "clean" } | { state: "invalid" } | { state: "ready"; save: () => Promise<void> };
+export type DraftPlan = { state: "clean" } | { state: "invalid" } | { state: "ready"; save: () => Promise<void> };
 type DraftState = { title: string; blocked: boolean; plan: DraftPlan; discard: () => void };
 type RegisteredDraft = {
 	blocked: boolean;
