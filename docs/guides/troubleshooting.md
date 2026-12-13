@@ -4,7 +4,7 @@
 
 按错误中的实际文件路径检查 JSONC、字段名和类型。用户配置只保留需要覆盖的字段，默认值与 schema 位于仓库的 `agent/defaults/` 和 `agent/schemas/`。
 
-配置层级、环境变量和合并规则见[配置分层](../reference/workspace/configuration.md)。GUI 的 JSON 编辑入口可以修复损坏配置。保存冲突时先复制草稿，再重新读取文件。
+配置层级、环境变量和合并规则见[配置分层](../reference/harness/configuration.md)。GUI 的 JSON 编辑入口可以修复损坏配置。保存冲突时先复制草稿，再重新读取文件。
 
 ## 模型不可用或请求失败
 
@@ -13,7 +13,7 @@
 3. 保存后重载当前会话。
 4. 检查服务返回的错误，以及思考、采样和输出上限配置。
 
-GUI 的候选列表需要服务支持 `GET <baseUrl>/models`。列表获取失败时可以手动填写模型 ID。详细检查见[模型排障](../reference/models/troubleshooting.md)。
+GUI 的候选列表需要服务支持 `GET <baseUrl>/models`。列表获取失败时可以手动填写模型 ID。详细检查见[模型排障](../reference/harness/models/troubleshooting.md)。
 
 ## 文件工具拒绝访问或编辑
 
@@ -23,19 +23,19 @@ GUI 的候选列表需要服务支持 `GET <baseUrl>/models`。列表获取失�
 - `OLD_TEXT_NOT_UNIQUE`：使用错误返回的唯一上下文，或补充匹配文本。
 - `OLD_TEXT_NOT_FOUND`：检查原文和替换之间的依赖，按提示重试。
 
-输出截断时按结果中的续读范围或缩小搜索范围。完整行为见[文件工具](../reference/tools/files/README.md)。
+输出截断时按结果中的续读范围或缩小搜索范围。完整行为见[文件工具](../reference/harness/tools/files/README.md)。
 
 ## LSP 没有结果
 
-运行 `/lsp status`，查看配置路径、状态和 `last_error`。确认语言服务器位于后端 PATH 中，命令参数和语言选择器正确。
+运行 `/lsp status`，查看配置路径、状态和 `last_error`。确认语言服务器位于工作区所在机器的 `PATH` 中，命令参数和[语言选择器](../reference/harness/workspace/lsp-configuration.md#语言与选择器)正确。
 
 GUI“设置 → 文件处理 → LSP 服务器”可检查可执行文件位置。修复后运行 `/lsp reload`，下次文件工具调用会重新连接。
 
 ## 网页请求失败
 
-检查搜索引擎凭据、[网络代理](../reference/tools/web/network.md)和域名过滤。除直连本机回环外，私网网页默认需要审批。带 Cookie 的请求还需要域名允许列表和认证确认。
+检查搜索引擎凭据、[网络代理](../reference/harness/tools/web.md#网络配置)和域名过滤。除直连本机回环外，私网网页默认需要审批。需要登录态时，检查 [Cookie 文件、域名黑名单和过期时间](../reference/harness/tools/web.md#cookie)。
 
-网页工具读取静态响应。结果中的 `partial` 表示存在未取得的内容，`next` 表示可以继续读取的文本位置。字段说明见 [webfetch](../reference/tools/web/webfetch.md)。
+网页工具读取静态响应。结果中的 `partial` 表示存在未取得的内容，`next` 表示可以继续读取的文本位置。字段说明见 [webfetch](../reference/harness/tools/webfetch.md)。
 
 ## GUI 异常或卡顿
 

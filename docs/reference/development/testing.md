@@ -24,6 +24,7 @@ bun run vitest run tests/harness/tools/files tests/harness/context
 | `tests/desktop/` | Electron 单元测试、原生 E2E 和后端集成测试 |
 | `tests/build/` | 构建产物验证 |
 | `tests/helpers/` | 共享测试辅助代码 |
+| [`tests/pi/`](../../../tests/pi/) | Pi 与 opi 的[双向兼容验证](upstream.md#验证)，通过 `bun run test:pi` 单独运行 |
 
 模型流程使用本地 HTTP 服务，配置和认证通过临时 HOME 隔离。验证发行构建时，从没有 `node_modules`、`dist` 和锁文件的工作副本安装，使用空 HOME。审批测试为父子进程设置独立于工作区的临时目录。
 

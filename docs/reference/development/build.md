@@ -74,9 +74,9 @@ Desktop 使用 electron-builder 按目标系统和架构打包：
 
 Web、TUI 和远程 worker 保留内嵌资源的目录结构，直接读取配置、WASM、PDF 资源和后台脚本，不创建 `~/.pi/cache/opi/`。Web 和 TUI 也从二进制读取文档。只有 Web 单文件包含前端和离线会话阅读器。
 
-`scripts/build/assets.mjs` 从仓库收集默认配置、schema、文档和许可。Web 和 Desktop 携带 opi 的 `docs/` 和 `assets/reader/`。Vite 分别压缩离线阅读器、公式和图表渲染脚本。导出 HTML 时，opi 压缩完整会话，按所有分支的 Markdown 内容嵌入所需的渲染脚本。Codemode worker 来自 `pi-codemode/worker`，QuickJS 和图片处理 WASM 分别来自 `quickjs-wasi` 和 `@silvia-odwyer/photon-node`。远端 worker 不需要 GUI、离线阅读器或脚本沙箱。
+[资源收集脚本](../../../scripts/build/assets.mjs)从仓库收集默认配置、schema、文档和许可。Web、Desktop 和 TUI 携带 `docs/`，Web 和 Desktop 另带 `assets/reader/`。Vite 分别压缩离线阅读器、公式和图表渲染脚本。导出 HTML 时，opi 压缩完整会话，按所有分支的 Markdown 内容嵌入所需的渲染脚本。Codemode worker 来自 `pi-codemode/worker`，QuickJS 和图片处理 WASM 分别来自 `quickjs-wasi` 和 `@silvia-odwyer/photon-node`。远端 worker 不需要 GUI、离线阅读器或脚本沙箱。
 
-模型通过 `read` 读取 `opi://docs/reference/tools/codemode/scripts.md` 等随包文档。该路径只在文件读取工具中解析，由宿主提供，不能作为外部 Shell 路径。
+模型通过 `read` 读取 `opi://docs/reference/harness/tools/codemode-scripts.md` 等随包文档。该路径只在文件读取工具中解析，由宿主提供，不能作为外部 Shell 路径。
 
 Bun 负责加载原生模块。在 Linux 上，加载 `.node` 文件时 Bun 会将其写入临时目录。Unix 上的 `sudo` 不能执行二进制内的脚本。Web 和 TUI 仅在使用 sudo 密码助手时将脚本写入私有临时目录，命令结束后删除。
 

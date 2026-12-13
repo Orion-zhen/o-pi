@@ -13,4 +13,6 @@
 
 ## 参考文档
 
-[按模块查阅](reference/README.md)配置、接口、运行行为和源码入口。常用查询：[命令索引](reference/runtime/commands.md)、[配置分层](reference/workspace/configuration.md)、[工具选择](reference/tools/README.md#工具选择)、[构建与资源](reference/development/build.md)。
+[按源码模块查阅](reference/README.md)应用入口、客户端协议、宿主和代理运行时。
+
+[命令索引](reference/host/commands.md) · [配置分层](reference/harness/configuration.md) · [工具选择](reference/harness/tools/README.md#工具选择) · [构建与资源](reference/development/build.md)

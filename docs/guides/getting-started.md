@@ -98,7 +98,7 @@ bun run build:tui
 
 TUI 根据终端返回的背景色调整明暗配色。无法读取背景色时，用户消息左侧显示竖线。Git 分支、关闭按钮和底栏图标使用 Nerd Fonts 字形。工具图标在普通模式下为扳手，启用 MCP 时为拼块，Codemode 下为代码符号。
 
-在 `/tools`、`/mcp` 和 `/settings` 中可直接输入筛选，点击选项、按空格或 `Enter` 连续切换开关。`Esc` 返回上级或关闭浮窗。工具选择即时作用于当前会话，需要保存为默认值时在 `/tools` 中按 `Ctrl+S`。更多操作见[命令索引](../reference/runtime/commands.md)。
+在 `/tools`、`/mcp` 和 `/settings` 中可直接输入筛选，点击选项、按空格或 `Enter` 连续切换开关。`Esc` 返回上级或关闭浮窗。工具选择即时作用于当前会话，需要保存为默认值时在 `/tools` 中按 `Ctrl+S`。更多操作见[命令索引](../reference/host/commands.md)。
 
 ## 配置与会话
 

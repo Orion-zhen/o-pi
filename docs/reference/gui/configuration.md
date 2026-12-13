@@ -25,7 +25,7 @@
 
 “对话交互 → 提示词缓存”的缓存保温可选 `off`、`streaming` 或 `idle`，保存到全局 `~/.pi/agent/configs/session.jsonc` 的 `cache_warming`，不写入 GUI 配置。
 
-“消息通知 → [用量提示](../integrations/notifications.md#用量提示)”可分别开启缓存未命中、缓存保温和摘要费用 Toast，展开“提示阈值”可调整触发条件和金额显示门槛。
+“消息通知 → [用量提示](../harness/integrations/notifications.md#用量提示)”可分别开启缓存未命中、缓存保温和摘要费用 Toast，展开“提示阈值”可调整触发条件和金额显示门槛。
 
 ## 基本字段
 
@@ -103,4 +103,4 @@ macOS 使用 vibrancy，Windows 11 22H2 起使用 Acrylic，Linux 的窗口背�
 
 ## 宿主设置
 
-Desktop Web 的使用步骤见[远程访问](../../guides/remote-access.md)。实例回收规则见[会话](sessions.md#实例回收)。`session_cache` 通过 JSON 编辑，保存后更新宿主策略。
+Desktop Web 的使用步骤见[远程访问](../../guides/remote-access.md)。实例回收规则见[会话](../host/README.md#实例回收)。`session_cache` 通过 JSON 编辑，保存后更新宿主策略。

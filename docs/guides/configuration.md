@@ -22,7 +22,7 @@ opi 模块的配置字段统一使用小写下划线命名（`snake_case`），�
 
 时长统一以秒为单位，字段以 `_seconds` 结尾。从毫秒配置升级时，需将数值除以 1000。例如，LSP 的诊断稳定等待时间写作 `"settle_seconds": 0.15`。
 
-设置 `PI_CODING_AGENT_DIR`，或启动 `opi-web` 时传入 `--agent-dir <目录>`，即可切换 Pi 原生配置、opi 模块配置和网页工具的 Cookie 文件。各模块的相对路径见[配置分层](../reference/workspace/configuration.md)。
+设置 `PI_CODING_AGENT_DIR`，或启动 `opi-web`、`opi` 时传入 `--agent-dir <目录>`，即可切换 Pi 原生配置、opi 模块配置和网页工具的 Cookie 文件。各模块的相对路径见[配置分层](../reference/harness/configuration.md)。
 
 ## 添加模型服务
 
@@ -45,7 +45,7 @@ opi 模块的配置字段统一使用小写下划线命名（`snake_case`），�
 
 将地址和 ID 替换为服务实际值。示例中的 `local` 是占位密钥，适合允许此认证值的本地服务。密钥可写成环境变量引用，如 `"$MODEL_API_KEY"`。
 
-思考参数、后缀路由和请求体配置见[模型参考](../reference/models/README.md)。
+思考参数、后缀路由和请求体配置见[模型参考](../reference/harness/models/README.md)。
 
 ## 选择默认工具
 
@@ -69,7 +69,7 @@ opi 模块的配置字段统一使用小写下划线命名（`snake_case`），�
 { "default_tools": ["+codemode", "-$shell"] }
 ```
 
-默认值和分支恢复规则见[工具选择](../reference/tools/README.md#工具选择)。工具开关不替代[操作审批](../reference/tools/approval/README.md)。
+默认值和分支恢复规则见[工具选择](../reference/harness/tools/README.md#工具选择)。工具开关不替代[操作审批](../reference/harness/tools/approval.md)。
 
 ## 修改模块设置
 
@@ -95,4 +95,4 @@ GUI 设置也可编辑这些模块。修改先保存在草稿中，点击“保�
 { "enabled": false }
 ```
 
-项目规则写入 `AGENTS.md`。可复用技能放在技能目录，重复任务放在提示词模板目录，见[技能](../reference/context/skills.md)和[模板](../reference/context/templates.md)。
+项目规则写入 `AGENTS.md`。可复用技能放在技能目录，重复任务放在提示词模板目录，见[技能](../reference/harness/context/skills.md)和[模板](../reference/harness/context/templates.md)。
