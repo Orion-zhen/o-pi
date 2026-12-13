@@ -7,7 +7,7 @@ export function useComposerQueries({ draft, connected, query }: {
 	draft: string; connected: boolean; query: Query;
 }) {
 	const [completions, setCompletions] = useState<Remote<ClientQueryResults["complete"]>>();
-	const [files, setFiles] = useState<Remote<string[]>>();
+	const [files, setFiles] = useState<Remote<ClientQueryResults["files"]>>();
 	const [fileRequest] = useState(() => new LatestRequest());
 	useLayoutEffect(() => {
 		setFiles(undefined);

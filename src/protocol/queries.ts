@@ -75,7 +75,7 @@ export interface ClientQueryResults {
 	subagentTranscript: { messages: ChatMessage[]; streamingMessage: AssistantMessage | null; liveTools: LiveTool[]; live: boolean };
 	approvalDetails: ShellApprovalDetails;
 	directories: DirectoryListing;
-	files: string[];
+	files: { label: string; value: string }[];
 	workspaceFiles: WorkspaceEntry[];
 	workspaceGit: WorkspaceGit | null;
 	workspaceBranch: string;

@@ -5,7 +5,7 @@ import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.t
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { modelFixture, sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
-import type { Query } from "../../../../../../src/protocol/queries.ts";
+import type { ClientQueryResults, Query } from "../../../../../../src/protocol/queries.ts";
 import type { DesktopDrop } from "../../../../../../src/gui/shared/protocol/desktop.ts";
 
 const renderRoot = useReactFixture(() => {
@@ -206,27 +206,30 @@ describe("输入补全", () => {
 	});
 
 	it("编辑后重新查询相同前缀，旧请求失败不覆盖新候选", async () => {
-		const first = Promise.withResolvers<string[]>();
-		query.mockReturnValueOnce(first.promise).mockResolvedValueOnce(["file.ts"]);
-		const { view, views } = await composer("@file");
+		const first = Promise.withResolvers<ClientQueryResults["files"]>();
+		query.mockReturnValueOnce(first.promise).mockResolvedValueOnce([{ label: "file one.ts", value: "src/file one.ts" }]);
+		const { view, views } = await composer("@src/file");
 		await tab();
-		await act(async () => views.writeText(view.id, "@files"));
-		await act(async () => views.writeText(view.id, "@file"));
+		await act(async () => views.writeText(view.id, "@src/files"));
+		await act(async () => views.writeText(view.id, "@src/file"));
 		await tab();
 		await act(async () => first.reject(new Error("过时的读取失败")));
-		expect(document.querySelector(".suggestions")?.textContent).toBe("file.ts");
+		const suggestion = document.querySelector<HTMLButtonElement>(".suggestions button");
+		expect(suggestion?.textContent).toBe("src/file one.ts");
 		expect(document.body.textContent).not.toContain("过时的读取失败");
+		await act(async () => suggestion?.click());
+		expect(view.draft.text).toBe('@"src/file one.ts" ');
 	});
 
 	it("切换会话后同一前缀不会混入旧会话候选", async () => {
-		const first = Promise.withResolvers<string[]>();
-		query.mockReturnValueOnce(first.promise).mockResolvedValueOnce(["file-new.ts"]);
+		const first = Promise.withResolvers<ClientQueryResults["files"]>();
+		query.mockReturnValueOnce(first.promise).mockResolvedValueOnce([{ label: "file-new.ts", value: "file-new.ts" }]);
 		const { render, initial, views } = await composer("@file");
 		await tab();
 		const next = await render({ ...initial, sessionId: "next" });
 		await act(async () => views.writeText(next.id, "@file"));
 		await tab();
-		await act(async () => first.resolve(["file-old.ts"]));
+		await act(async () => first.resolve([{ label: "file-old.ts", value: "file-old.ts" }]));
 		expect(document.querySelector(".suggestions")?.textContent).toBe("file-new.ts");
 	});
 });

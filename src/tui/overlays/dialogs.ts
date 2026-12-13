@@ -47,19 +47,20 @@ export function dialogContent(dialog: SessionDialog, auth: string, send: (reply:
 	const reply = (value: string | null) => send({ id, value, ...token });
 	const cancel = () => reply(null);
 	if (!("options" in dialog)) return {
-		title: auth ? "登录" : "输入", text: auth ? `${auth}\n${title}` : title, cancel,
-		field: { initial: dialog.initial, placeholder: dialog.placeholder, secret: dialog.kind === "secret", submit: reply },
+		kind: "field", title: auth ? "登录" : "输入", text: auth ? `${auth}\n${title}` : title, cancel,
+		initial: dialog.initial, placeholder: dialog.placeholder, secret: dialog.kind === "secret", submit: reply,
 	};
-	const choices = dialog.options.map(({ label, value }) => ({ label, run: () => reply(value) }));
-	if (dialog.kind === "select") return { title: "请选择", text: title, choices, cancel };
+	const options = () => dialog.options.map(({ label, value }) => ({ kind: "action" as const, label, run: () => reply(value) }));
+	if (dialog.kind === "select") return { kind: "menu", title: "请选择", text: title, choices: options(), cancel };
 	const { stage } = dialog;
-	if (stage.kind === "instruction") return { title, cancel, field: { placeholder: "拒绝理由或后续指示", submit: reply } };
+	if (stage.kind === "instruction") return { kind: "field", title, cancel, placeholder: "拒绝理由或后续指示", submit: reply };
 	if (stage.kind === "prompting") return {
-		title: "sudo", text: stage.account, cancel, field: { secret: true, placeholder: stage.retry ? "请重新输入密码" : "密码", submit: reply },
+		kind: "field", title: "sudo", text: stage.account, cancel, secret: true, placeholder: stage.retry ? "请重新输入密码" : "密码", submit: reply,
 	};
-	if (stage.kind === "waiting" || stage.kind === "submitted") return { title, text: "等待 sudo 认证…", cancel };
+	if (stage.kind === "waiting" || stage.kind === "submitted") return { kind: "text", title, text: "等待 sudo 认证…", cancel };
 	const { review } = stage;
-	if (review?.kind === "unavailable" && review.retryable) choices.push({ label: "重试审查", run: () => reply(RETRY_APPROVAL_REVIEW) });
+	const choices = options();
+	if (review?.kind === "unavailable" && review.retryable) choices.push({ kind: "action", label: "重试审查", run: () => reply(RETRY_APPROVAL_REVIEW) });
 	const text = (theme: Theme) => {
 		const details: string[] = [];
 		if (dialog.deadline) details.push(theme.warning(`${new Date(dialog.deadline).toLocaleTimeString()} 超时`));
@@ -73,5 +74,5 @@ export function dialogContent(dialog: SessionDialog, auth: string, send: (reply:
 		details.push(approvalText(dialog, theme));
 		return details.join("\n\n");
 	};
-	return { title, text, choices, cancel };
+	return { kind: "menu", title, text, choices, cancel };
 }

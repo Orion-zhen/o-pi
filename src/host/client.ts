@@ -345,8 +345,7 @@ export class AppClient implements HostConnection {
 		}
 		const session = this.resolveSession(sessionId);
 		if (query.query === "approvalDetails") return session.requireDialogs().reveal(query.id);
-		if (query.query === "files") return session.withWorktree(this, async tree =>
-			(await completeWorkspacePaths(tree, query.prefix, canReferenceFile)).map(item => item.value));
+		if (query.query === "files") return session.withWorktree(this, tree => completeWorkspacePaths(tree, query.prefix, canReferenceFile));
 		return session.query(this, query);
 	}
 	private async selectWorkspace(input: string, base: string) {

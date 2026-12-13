@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { projectToolOutput } from "../../../src/host/history/tool-output.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
-import { transcriptReplies } from "../../../src/client/chat/replies.ts";
+import { prepareTranscript, transcriptReplies } from "../../../src/client/chat/replies.ts";
 import { assistant, call, manualSkill, result, shell, source, text, thinking, user } from "../../helpers/transcript-fixtures.ts";
 
 const phase = (value: string, phase: "commentary" | "final_answer"): TextContent => ({
@@ -10,6 +10,34 @@ const phase = (value: string, phase: "commentary" | "final_answer"): TextContent
 const replies = (value: ReturnType<typeof source>) => transcriptReplies(value, new Set()).filter((row) => row.kind === "reply");
 
 describe("回复分组和状态", () => {
+	it("流式接续时保留历史状态、裁剪标记和消息索引", () => {
+		const snapshot = source({ messages: [user, assistant([call]), result, { ...user, content: "继续", timestamp: 2 }],
+			streamingMessage: assistant([text("正在检查")], "pending"), streaming: true });
+		const project = prepareTranscript(snapshot.messages, snapshot.models, new Set([call.id]));
+		const rows = project(snapshot);
+		expect(rows[1]).toMatchObject({ state: "continued", items: [{ pruned: true }] });
+		expect(rows[3]).toMatchObject({ state: "running", messageIndices: [4], items: [{ text: "正在检查" }] });
+		const next = project({ ...snapshot, streamingMessage: assistant([text("正在检查文件")], "pending") });
+		expect(next[1]).toBe(rows[1]);
+		expect(next[3]).toMatchObject({ items: [{ text: "正在检查文件" }] });
+	});
+
+	it("导入的工具结果跨过消息分组时仍只关联到原调用一次", () => {
+		const snapshot = source({ messages: [user, assistant([call]), manualSkill, result, assistant([text("完成")], "stop")] });
+		const project = prepareTranscript(snapshot.messages, snapshot.models, new Set());
+		const tools = project(snapshot).flatMap(row => row.kind === "reply" ? row.items : []).filter(item => item.kind === "tool");
+		expect(tools).toMatchObject([{ messageIndex: 1, tool: { id: call.id, state: "completed", args: call.arguments } }]);
+	});
+
+	it("导入会话不同轮次复用调用 ID 时，各自显示本轮工具结果", () => {
+		const next = { ...call, arguments: { path: "other.ts" } };
+		const snapshot = source({ messages: [user, assistant([call]), result, { ...user, timestamp: 2 },
+			assistant([next]), { ...result, content: [text("other content")] }] });
+		const rows = prepareTranscript(snapshot.messages, snapshot.models, new Set())(snapshot);
+		const tools = rows.flatMap(row => row.kind === "reply" ? row.items : []).filter(item => item.kind === "tool");
+		expect(tools.map(({ tool }) => tool.output?.preview.content)).toEqual([result.content, [text("other content")]]);
+	});
+
 	it.each([false, true])("并行读取时先完成的结果立即显示状态和耗时（失败 %s）", (isError) => {
 		const second = { ...call, id: "read-2", arguments: { path: "other.ts" } };
 		const output = { preview: projectToolOutput("read", isError ? { content: [text("File not found")] } : result, isError) };

@@ -17,10 +17,7 @@ function marker(theme: Theme, change?: GitChange) {
 
 export class FileList {
 	private readonly scope: WorkspaceState;
-	current: string | undefined;
-	private otherView: string | undefined;
-	private paths: Remote<string[]> | undefined;
-	private search: AbortController | undefined;
+	private paths: { controller: AbortController; result: Remote<string[]> } | undefined;
 
 	constructor(private ui: Workbench, cwd: string, private changed: () => void) {
 		this.scope = new WorkspaceState(cwd, request => ui.client.query(request, null));
@@ -32,40 +29,36 @@ export class FileList {
 
 	cancel() {
 		this.scope.cancel();
-		this.filter(undefined);
+		this.clearPaths();
 	}
 
 	refresh(query?: string) {
+		this.clearPaths();
 		this.scope.refresh();
-		if (query) {
-			this.filter(undefined);
-			this.filter(query);
-		}
+		if (query) this.filter(query);
 	}
 
-	toggleChanges(current: string | undefined) {
-		this.current = this.otherView ?? current;
-		this.otherView = current;
+	toggleChanges() {
 		this.scope.update({ onlyChanges: !this.changes });
-		this.scope.refresh();
-		return this.current;
+		this.refresh();
+	}
+
+	private clearPaths() {
+		this.paths?.controller.abort();
+		this.paths = undefined;
 	}
 
 	filter(query: string | undefined) {
-		if (query === undefined) {
-			this.search?.abort();
-			this.search = this.paths = undefined;
-			return;
-		}
-		if (!query || this.changes || this.search) return;
-		const request = this.search = new AbortController();
-		this.paths = { state: "loading" };
+		if (query === undefined) return this.clearPaths();
+		if (!query || this.changes || this.paths) return;
+		const controller = new AbortController();
+		this.paths = { controller, result: { state: "loading" } };
 		const finish = (result: Remote<string[]>) => {
-			if (request.signal.aborted) return;
-			this.paths = result;
+			if (controller.signal.aborted) return;
+			this.paths = { controller, result };
 			this.changed();
 		};
-		void this.ui.client.workspacePaths(this.scope.cwd, request.signal).then(
+		void this.ui.client.workspacePaths(this.scope.cwd, controller.signal).then(
 			value => finish({ state: "ready", value }),
 			error => finish({ state: "error", message: error instanceof Error ? error.message : String(error) }),
 		);
@@ -97,9 +90,10 @@ export class FileList {
 				rows.push(this.file(change.path, `${stage} ${marker(theme, change)} ${line(change.path)}`, change));
 			}
 		} else if (query) {
-			if (this.paths?.state === "error") empty = theme.danger(line(this.paths.message));
-			else if (this.paths?.state !== "ready") empty = theme.muted("搜索中…");
-			else for (const path of fuzzyFilter(this.paths.value, query, path => path).slice(0, 200)) {
+			const paths = this.paths?.result;
+			if (paths?.state === "error") empty = theme.danger(line(paths.message));
+			else if (paths?.state !== "ready") empty = theme.muted("搜索中…");
+			else for (const path of fuzzyFilter(paths.value, query, path => path).slice(0, 200)) {
 				const change = index.changes.get(path);
 				rows.push(this.file(path, `${marker(theme, change)} ${line(path)}`, change));
 			}

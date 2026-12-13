@@ -25,7 +25,6 @@ import { line, Theme } from "../ui/theme.ts";
 import { TopBar } from "./top-bar.ts";
 import { welcome } from "./welcome.ts";
 
-const dockWidth = 100;
 type Selection = Extract<HostEvent, { type: "selected" }>;
 export type Action = "panel" | "tree" | "sessions" | "files" | "stats" | "telemetry" | "file" | "history" | "restore" | "abort"
 	| "help" | "model" | "tools" | "thinking" | "settings" | "copy" | "quit";
@@ -38,7 +37,7 @@ export class Workbench extends TuiAltScreen {
 	private readonly transcript = new Transcript(this);
 	private readonly main: VStack;
 	private composer = new Composer(this);
-	private sideOpen: boolean | undefined;
+	private panel: "auto" | "open" | "closed" = "auto";
 	private floating: OverlayHandle | undefined;
 	private lastPress: { key: "escape" | "ctrl+c"; time: number } | undefined;
 
@@ -62,7 +61,7 @@ export class Workbench extends TuiAltScreen {
 		]);
 		this.setLayoutRoot(new HStack([
 			{ component: this.main, basis: 64, grow: 2 },
-			{ component: this.side, basis: 36, grow: 1, maxSize: 56, visible: () => !!this.sideOpen && !this.side.floating },
+			{ component: this.side, basis: 36, grow: 1, maxSize: 56, visible: () => this.docked },
 		]));
 		this.setFocus(this.composer);
 		this.onTerminalColorSchemeChange(() => this.refreshTheme());
@@ -85,13 +84,12 @@ export class Workbench extends TuiAltScreen {
 		return this.history && "canSubmit" in this.history ? this.history : null;
 	}
 
-	get busy() { return Boolean(this.snapshot?.running || this.snapshot?.compacting); }
+	get busy() { return this.snapshot?.running === true; }
 
 	override start() {
 		super.start();
 		this.setTerminalColorSchemeNotifications(true);
 		this.refreshTheme();
-		this.composer.update();
 	}
 
 	protected override beforeTerminalStop(options: TuiStopOptions) {
@@ -124,15 +122,15 @@ export class Workbench extends TuiAltScreen {
 				this.setFocus(this.composer);
 				return this.composer.startReference();
 			case "history": return this.popups.inputHistory();
-			case "panel": return this.sideOpen ? this.leavePanel(true) : this.openPanel(this.side.tab);
+			case "panel": return this.panel === "open" ? this.leavePanel(true) : this.openPanel(this.side.tab);
 			case "tree": case "stats": case "sessions": case "files": return this.openPanel(name);
 			case "quit": return this.quit();
 			case "copy": return void this.copyReply().catch(this.error);
 			case "telemetry": return this.popups.show({
-				title: "遥测", preferredWidth: 68,
+				kind: "text", title: "遥测", preferredWidth: 68,
 				text: (theme, width) => this.telemetry ? telemetryText(this.telemetry, theme, width) : theme.muted("暂无数据"),
 			});
-			default: return this.popups.menu({ kind: name });
+			default: return this.popups.panel({ kind: name });
 		}
 	};
 
@@ -204,10 +202,10 @@ export class Workbench extends TuiAltScreen {
 	}
 
 	private select({ session, draftFrom }: Selection) {
-		this.composer.clipboard.cancel();
 		if (this.session) {
 			this.drafts.set(this.session.id, this.composer.draft);
 			// 取消旧补全，替换编辑器以隔离撤销记录和粘贴缓冲区。
+			this.composer.clipboard.cancel();
 			this.composer.stop();
 			this.composer.setText("");
 			this.main.removeChild(this.composer);
@@ -222,10 +220,12 @@ export class Workbench extends TuiAltScreen {
 		this.notices = [];
 		this.popups.reset();
 		this.bar.resetBranch();
-		const source = draftFrom ?? session?.id;
-		const draft = source ? this.drafts.get(source) : undefined;
-		this.composer.draft = { text: draft?.text ?? "", images: draft ? [...draft.images] : [] };
-		if (session) this.drafts.delete(session.id);
+		if (session) {
+			// 首次绑定沿用加载期间的输入，切换会话时新编辑器本身就是空的。
+			const draft = this.drafts.get(draftFrom ?? session.id);
+			if (draft) this.composer.draft = { text: draft.text, images: [...draft.images] };
+			this.drafts.delete(session.id);
+		}
 		this.setFocus(this.composer);
 		this.resetTextSelection();
 		this.transcript.scrollToEnd();
@@ -250,7 +250,7 @@ export class Workbench extends TuiAltScreen {
 				if (!next) this.bar.resetBranch();
 				else if (!previous || previous.running && !next.running || previous.bashCommand !== null && next.bashCommand === null) {
 					void this.bar.refreshBranch();
-					if (this.sideOpen) this.side.refreshFiles();
+					if (this.panel === "open") this.side.refreshFiles();
 				}
 				if (!this.stopped) this.composer.update();
 				return this.popups.update();
@@ -261,7 +261,7 @@ export class Workbench extends TuiAltScreen {
 				return;
 			case "sessionsDeleted": for (const id of event.ids) this.drafts.delete(id); return;
 			case "notices": this.notices = event.value; return;
-			case "panel": return this.popups.menu(event.panel);
+			case "panel": return this.popups.panel(event.panel);
 			case "telemetry":
 				if (event.sessionId === this.sessionId) this.telemetry = event.value;
 				return;
@@ -281,42 +281,51 @@ export class Workbench extends TuiAltScreen {
 		if (!this.client.closed) this.popups.error(error);
 	};
 
+	private get docked() { return this.panel === "open" && !this.side.floating; }
+
 	private openPanel(tab: SidePanel["tab"]) {
-		this.sideOpen = true;
+		this.panel = "open";
 		this.side.select(tab);
-		if (this.terminal.columns >= dockWidth) this.setFocus(this.side);
+		this.setFocus(this.side);
+		this.syncPanel();
 		this.requestRender();
 	}
 
 	leavePanel(hide = false) {
 		this.side.endSearch();
-		if (hide || this.side.floating) this.sideOpen = false;
-		// 立即移除浮窗，避免同一批输入的后续按键被 pi-tui 转回浮窗。
-		this.floating?.hide();
-		this.floating = undefined;
+		if (hide || this.side.floating) this.panel = "closed";
+		this.syncPanel();
 		this.setFocus(this.composer);
 		this.requestRender();
 	}
 
-	protected override doRender() {
-		// 窄屏首次启动时收起侧栏，缩放时保留已打开的页签。
+	// 开关时同步挂载，确保同一批输入中的后续按键立即交给新焦点。
+	private syncPanel() {
 		const { side, terminal } = this;
-		side.floating = terminal.columns < dockWidth;
-		if (!side.floating) this.sideOpen ??= true;
-		if (side.floating && this.sideOpen) {
-			if (!this.hasOverlay()) this.floating = this.showOverlay(side, {
-				get width() { return Math.min(overlayWidth(terminal.columns), side.preferredWidth); }, margin: 1,
-			});
-		} else if (this.floating) {
+		if (!side.floating && this.panel === "auto") this.panel = "open";
+		if (this.panel !== "open" || !side.floating) {
+			if (!this.floating) return;
+			const focused = this.floating.isFocused();
 			this.floating.hide();
 			this.floating = undefined;
+			if (focused && this.docked) this.setFocus(side);
+			return;
 		}
+		if (this.hasOverlay()) return;
+		this.floating = this.showOverlay(side, {
+			get width() { return Math.min(overlayWidth(terminal.columns), side.preferredWidth); }, margin: 1,
+		});
+	}
+
+	protected override doRender() {
+		// pi-tui 通过请求重绘通知缩放和上层浮窗关闭。
+		this.syncPanel();
 		super.doRender();
 	}
 
 	protected override compositeOverlays(lines: string[], width: number, height: number) {
 		// pi-tui 合成 HStack 时跳过整条 Kitty 图片行，补回同一行的停靠栏。
-		if (this.sideOpen && !this.side.floating) {
+		if (this.docked) {
 			for (const [row, value] of lines.entries()) {
 				const side = this.side.dockedLines[row];
 				if (side && value.includes("\x1b_G")) lines[row] = sliceByColumn(value, 0, width - visibleWidth(side), true) + side;

@@ -13,25 +13,21 @@ interface Branch {
 function openBranch(ui: Workbench, { entry: { id: entryId, label }, text, user }: Branch) {
 	const content = { title: label || `消息 ${entryId}`, text };
 	const { popups, snapshot } = ui;
-	if (!snapshot || snapshot.remoteDisconnected) return popups.show(content);
+	if (!snapshot || snapshot.remoteDisconnected) return popups.show({ kind: "text", ...content });
 	popups.show({
-		...content, choices: [
-			{ label: "切换到此处", run: () => ui.navigate({ action: "navigate", entryId, summarize: false }) },
-			...(user ? [{ label: "创建分支并编辑", run: () => ui.navigate({ action: "fork", entryId }) }] : []),
-			{ label: "总结后切换", run: () => popups.show({
-				title: "总结要求", field: {
-					placeholder: "留空使用默认总结指令",
-					submit: value => {
-						const customInstructions = value.trim();
-						ui.navigate({ action: "navigate", entryId, summarize: true, ...(customInstructions && { customInstructions }) });
-					},
+		kind: "menu", ...content, choices: [
+			{ kind: "action", label: "切换到此处", run: () => ui.navigate({ action: "navigate", entryId, summarize: false }) },
+			...(user ? [{ kind: "action" as const, label: "创建分支并编辑", run: () => ui.navigate({ action: "fork", entryId }) }] : []),
+			{ kind: "action", label: "总结后切换", run: () => popups.show({
+				kind: "field", title: "总结要求", placeholder: "留空使用默认总结指令",
+				submit: value => {
+					const customInstructions = value.trim();
+					ui.navigate({ action: "navigate", entryId, summarize: true, ...(customInstructions && { customInstructions }) });
 				},
 			}) },
-			{ label: "编辑标签", run: () => popups.show({
-				title: "分支标签", field: {
-					initial: label ?? "", placeholder: "留空清除标签",
-					submit: value => ui.send({ action: "label", entryId, label: value.trim() }),
-				},
+			{ kind: "action", label: "编辑标签", run: () => popups.show({
+				kind: "field", title: "分支标签", initial: label ?? "", placeholder: "留空清除标签",
+				submit: value => ui.send({ action: "label", entryId, label: value.trim() }),
 			}) },
 		],
 	});

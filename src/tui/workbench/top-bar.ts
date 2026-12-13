@@ -10,7 +10,7 @@ function status({ muted, danger, warning, accent, good }: Theme, history: Workbe
 	if (history.remoteDisconnected) return danger("● 已断开");
 	if (history.compacting) return warning(history.compacting.kind === "branchSummary" ? "◐ 总结中" : "◐ 压缩中");
 	if (history.retrying) return warning("◐ 重试中");
-	if (history.running || history.bashCommand !== null) return accent("● 运行中");
+	if (history.running) return accent("● 运行中");
 	return good("●") + muted(" 就绪");
 }
 

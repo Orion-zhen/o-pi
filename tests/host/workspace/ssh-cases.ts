@@ -256,9 +256,9 @@ export function sshWorkspaceTests(context: () => { host: AppClient; cwd: string 
 			await remote.dispatch({ action: "openSession", path: file }, null);
 			expect(readSnapshot(remote)).toMatchObject({ cwd: location, sessionId: id });
 			expect(JSON.stringify(readSnapshot(remote).messages)).toContain("remote marker");
-			expect(await queryCurrent(remote, { query: "files", prefix: "out" })).toEqual(["output.txt"]);
+			expect(await queryCurrent(remote, { query: "files", prefix: "out" })).toEqual([{ label: "output.txt", value: "output.txt" }]);
 			for (const name of ['quoted".txt', `quoted'".txt`]) await writeFile(path.join(sshd.root, name), "");
-			expect(await queryCurrent(remote, { query: "files", prefix: "quoted" })).toEqual(['quoted".txt']);
+			expect(await queryCurrent(remote, { query: "files", prefix: "quoted" })).toEqual([{ label: 'quoted".txt', value: 'quoted".txt' }]);
 			await writeFile(path.join(sshd.root, "remote-lsp"), "", { mode: 0o700 });
 			await writeFile(path.join(getAgentDir(), "configs", "lsp.jsonc"), JSON.stringify({ servers: {
 				remote: { command: ["./remote-lsp"], languages: { python: "*.py" } },

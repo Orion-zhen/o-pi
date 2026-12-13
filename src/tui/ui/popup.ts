@@ -7,15 +7,19 @@ import { ButtonRow } from "./button-row.ts";
 import { ChoiceList, measure, type ChoiceMenu } from "./choices.ts";
 import { bold, closeIcon, line, plain, type Theme } from "./theme.ts";
 
-export type PopupContent = {
+type PopupText = string | ((theme: Theme, width: number) => string);
+interface PopupBase {
 	title: string;
 	preferredWidth?: number;
-	text?: string | ((theme: Theme, width: number) => string);
+	text?: PopupText;
+	waitForDisplay?: true;
 	cancel?(): void;
-} & (ChoiceMenu & { field?: never } | {
-	choices?: never;
-	field?: { initial?: string; placeholder: string; secret?: boolean; submit(value: string): void };
-});
+}
+
+export type MenuContent = PopupBase & ChoiceMenu & { kind: "menu" };
+export type PopupContent = MenuContent
+	| PopupBase & { kind: "text"; text: PopupText }
+	| PopupBase & { kind: "field"; initial?: string; placeholder: string; secret?: boolean; submit(value: string): void };
 
 // 为四周的会话内容留出空间，pi-tui 另保证至少一格外边距。
 export const overlayWidth = (columns: number) => Math.round(columns * 0.86);
@@ -41,18 +45,21 @@ export class Popup implements Component {
 		private ui: Workbench, private content: PopupContent,
 		private close: () => void, private back?: () => void,
 	) {
-		const menu = this.menu;
+		const { menu, field } = this;
 		this.scoped = Boolean(menu?.scoped);
 		if (typeof content.text === "string") this.text.setText(plain(content.text));
-		this.input = new Input({ prompt: "› ", placeholder: line(content.field?.placeholder ?? menu?.search ?? ""), placeholderStyle: ui.theme.muted });
-		this.input.setValue(line(content.field?.initial ?? menu?.initialSearch ?? ""));
-		this.input.onSubmit = value => {
+		this.input = new Input({ prompt: "› ", placeholder: line(field?.placeholder ?? menu?.search ?? ""), placeholderStyle: ui.theme.muted });
+		this.input.setValue(line(field?.initial ?? menu?.initialSearch ?? ""));
+		if (field) this.input.onSubmit = value => {
 			this.close();
-			content.field?.submit(value);
+			field.submit(value);
 		};
 	}
 
-	update(content: PopupContent) {
+	private get menu() { return this.content.kind === "menu" ? this.content : undefined; }
+	private get field() { return this.content.kind === "field" ? this.content : undefined; }
+
+	update(content: MenuContent) {
 		this.content = content;
 		this.invalidate();
 	}
@@ -65,23 +72,20 @@ export class Popup implements Component {
 	}
 
 	get width() {
-		const inputWidth = this.content.field?.secret ? 0 : visibleWidth(this.input.getValue()) + 8;
+		const inputWidth = this.field?.secret ? 0 : visibleWidth(this.input.getValue()) + 8;
 		return Math.min(overlayWidth(this.ui.terminal.columns), Math.max(inputWidth, this.preferredWidth ??= this.measure()));
 	}
 
 	private measure() {
 		if (this.content.preferredWidth !== undefined) return this.content.preferredWidth;
-		const { title, field, text } = this.content;
+		const { title, text } = this.content;
+		const { field } = this;
 		const { choices, search, hint, manage } = this.menu ?? {};
 		const body = typeof text === "function" ? text(this.ui.theme, 68) : plain(text ?? "");
 		const paragraph = body.split("\n").reduce((widest, row) => Math.max(widest, visibleWidth(row)), 0);
 		const prompt = Math.max(visibleWidth(field?.initial ?? ""), visibleWidth(field?.placeholder ?? search ?? ""));
 		return Math.max(manage || hint ? 66 : 42, visibleWidth(line(title)) + 10, paragraph + 4, prompt + 8,
 			visibleWidth(hint ?? "") + 6, choices ? measure(choices).width : 0);
-	}
-
-	private get menu() {
-		return this.content.choices ? this.content : undefined;
 	}
 
 	private filter(page: number, reset = false) {
@@ -94,8 +98,8 @@ export class Popup implements Component {
 		list.onSelect = () => {
 			const item = list.current;
 			if (!item) return;
-			if (item.save && this.back) this.back();
-			else if (!list.canToggle) this.close();
+			if (item.kind === "pick") (this.back ?? this.close)();
+			if (item.kind === "action") this.close();
 			item.run();
 		};
 	}
@@ -106,15 +110,19 @@ export class Popup implements Component {
 	}
 
 	handleInput(data: string) {
-		const { input, list, body } = this;
+		const { input, body, content } = this;
 		const key = parseKey(data);
 		if (key === "escape") return this.back ? this.back() : this.cancel();
 		if (key === "ctrl+c") {
-			if (!list?.menu.search || !input.getValue()) return this.cancel();
+			if (!this.menu?.search || !input.getValue()) return this.cancel();
 			input.setValue("");
-			return this.filter(list.page, true);
+			if (this.list) this.filter(this.list.page, true);
+			return;
 		}
-		if (this.tooSmall) return;
+		// 用户打开的菜单可立即筛选，宿主弹窗须先显示再接受确认。
+		if (this.tooSmall || content.waitForDisplay && !this.inner) return;
+		if (content.kind === "menu" && !this.list) this.layout(this.width);
+		const { list } = this;
 		if (this.scrollable) {
 			if (key === "pageUp") return body.scrollBy(-body.viewportHeight);
 			if (key === "pageDown") return body.scrollBy(body.viewportHeight);
@@ -122,7 +130,7 @@ export class Popup implements Component {
 		if (!list) {
 			if (key === "up") return body.scrollBy(-1);
 			if (key === "down") return body.scrollBy(1);
-			if (this.content.field) return input.handleInput(data);
+			if (content.kind === "field") return input.handleInput(data);
 			if (key === "enter") this.cancel();
 			return;
 		}
@@ -130,7 +138,7 @@ export class Popup implements Component {
 		const { menu, current } = list;
 		if (key && menu.shortcut?.(key, list)) return;
 		if (menu.manage && key === "ctrl+g") return menu.manage(current?.id);
-		if (current?.use && key === "ctrl+enter") {
+		if (current?.kind === "toggle" && current.use && key === "ctrl+enter") {
 			this.close();
 			return current.use();
 		}
@@ -139,12 +147,12 @@ export class Popup implements Component {
 			return this.filter(list.page, true);
 		}
 		if (key === "ctrl+s") {
-			if (!current?.save) return menu.save?.run();
+			if (current?.kind !== "pick") return menu.save?.run();
 			(this.back ?? this.close)();
-			return current.save();
+			return current.setDefault();
 		}
 		const query = input.getValue();
-		if (list.canToggle && key === "space" && (!menu.shortcut || !query)) return list.handleInput("\r");
+		if (current?.kind === "toggle" && key === "space" && (!menu.spaceInSearch || !query)) return current.run();
 		if (menu.search && key !== "enter") {
 			input.handleInput(data);
 			if (query !== input.getValue()) return this.filter(list.page, true);
@@ -163,7 +171,7 @@ export class Popup implements Component {
 				if (offset < 6 || (offset >= 13) !== this.scoped) this.handleInput("\t");
 			}
 		} else if (type === "wheel" && (y < this.listRow || !this.list)) this.body.scrollBy(event.wheelDelta ?? 0);
-		else if (y === this.fieldRow && !this.content.field?.secret) this.input.handleMouse({ ...inner, y: 0 });
+		else if (y === this.fieldRow && !this.field?.secret) this.input.handleMouse({ ...inner, y: 0 });
 		else if (y === event.height - 1) {
 			if (type === "click" && button === "left") {
 				const key = this.buttons?.at(x - 3);
@@ -196,21 +204,19 @@ export class Popup implements Component {
 		this.buttons = hints;
 		const item = this.list?.current;
 		const menu = this.list?.menu;
-		if (this.content.field || item) hints.add(key("Enter", this.list?.canToggle ? "切换" : item?.save ? "选用" : "确认"), "\r");
+		if (this.field || item) hints.add(key("Enter", item?.kind === "toggle" ? "切换" : item?.kind === "pick" ? "选用" : "确认"), "\r");
 		hints.add(key("Esc", this.back ? "返回" : "关闭"), "\x1b");
 		if (menu?.save) hints.add(key("Ctrl+S", width < 42 ? "保存" : menu.save.label), "\x13");
-		else if (item?.save) hints.add(key("Ctrl+S", width < 42 ? "默认" : "设为默认"), "\x13");
-		if (item?.use) hints.add(key("Ctrl+Enter", "选用"), "\x1b[13;5u");
+		else if (item?.kind === "pick") hints.add(key("Ctrl+S", width < 42 ? "默认" : "设为默认"), "\x13");
+		if (item?.kind === "toggle" && item.use) hints.add(key("Ctrl+Enter", "选用"), "\x1b[13;5u");
 		if (menu?.manage) hints.add(key("Ctrl+G", "管理常用"), "\x07");
 		if (this.scrollable) hints.add(muted(`PgUp/Dn  ${this.body.scrollTop + this.body.viewportHeight}/${bodyLength}`));
 		return accent("╰─ ") + hints.text + accent(" " + "─".repeat(width - hints.width - 5) + "╯");
 	}
 
-	render(width: number) {
-		if (this.tooSmall) return [truncateToWidth("请放大终端", width, "")];
-		const { field, choices } = this.content;
-		const search = this.menu?.search;
-		const { accent, field: input, muted, panel } = this.ui.theme;
+	private layout(width: number) {
+		const { field, menu } = this;
+		const { search, choices } = menu ?? {};
 		const inner = width - 4;
 		const resized = this.inner !== inner;
 		this.inner = inner;
@@ -218,24 +224,33 @@ export class Popup implements Component {
 		const body = this.body.render(inner);
 		const rows = overlayHeight(this.ui.terminal.rows);
 		const inset = rows >= 16;
-		const separator = rows >= 10 && Boolean(search || body.length && (field || choices));
+		const beforeInput = rows >= 10 && Boolean(body.length && (search ? inset : field || choices));
+		const afterInput = rows >= 10 && Boolean(search);
 		const detail = rows >= 10 && choices?.some(item => item.detail);
-		const hint = inset && this.menu?.hint;
-		const bodyGap = Boolean(search && body.length && inset);
+		const hint = inset && menu?.hint;
 		// 固定控件以外的行由正文和选项共享，短列表收起空行，长列表按可用高度翻页。
-		const available = rows - 2 - (inset ? 2 : 0) - Number(Boolean(search || field)) - Number(separator)
-			- (detail ? 2 : 0) - (hint ? 1 : 0) - Number(bodyGap);
+		const available = rows - 2 - (inset ? 2 : 0) - Number(Boolean(search || field))
+			- Number(beforeInput) - Number(afterInput) - (detail ? 2 : 0) - (hint ? 1 : 0);
 		const page = Math.max(1, available - Math.min(search ? Math.ceil(available / 2) + 1 : 4, body.length));
 		if (choices && (resized || this.list?.page !== page)) this.filter(page);
 		const items = this.list?.render(inner).slice(0, page) ?? [];
 		const viewport = available - items.length;
 		this.body.updateLayout(body.length, viewport, () => this.ui.requestRender());
 		this.scrollable = body.length > viewport;
+		return { inner, body, inset, beforeInput, afterInput, detail, hint, items, viewport };
+	}
+
+	render(width: number) {
+		if (this.tooSmall) return [truncateToWidth("请放大终端", width, "")];
+		const { inner, body, inset, beforeInput, afterInput, detail, hint, items, viewport } = this.layout(width);
+		const { field } = this;
+		const search = this.menu?.search;
+		const { accent, field: input, muted, panel } = this.ui.theme;
 		const lines = [this.header(width)];
 		const add = (value = "") => lines.push(accent("│") + " " + truncateToWidth(value, inner, "…", true) + " " + accent("│"));
 		if (inset) add();
 		for (const value of body.slice(this.body.scrollTop, this.body.scrollTop + viewport)) add(value);
-		if (separator && !search || bodyGap) add();
+		if (beforeInput) add();
 		if (field || search) {
 			this.fieldRow = lines.length;
 			this.input.focused = this.focused;
@@ -243,7 +258,7 @@ export class Popup implements Component {
 				add(input("› " + "•".repeat(Math.min(this.input.getValue().length, Math.max(0, inner - 3))) + CURSOR_MARKER));
 			} else add(input(this.input.render(inner)[0] ?? ""));
 		}
-		if (separator && search) add();
+		if (afterInput) add();
 		this.listRow = lines.length;
 		for (const item of items) add(item);
 		if (detail) {

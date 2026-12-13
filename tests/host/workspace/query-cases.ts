@@ -14,7 +14,7 @@ export function workspaceQueryTests(context: () => { host: AppClient; cwd: strin
 			const prefix = "it's here/";
 			await mkdir(path.join(cwd, prefix));
 			for (const name of ['say "yes"', "two\nlines", "ok.txt"]) await writeFile(path.join(cwd, prefix, name), "");
-			expect(await queryCurrent(host, { query: "files", prefix })).toEqual([prefix + "ok.txt"]);
+			expect(await queryCurrent(host, { query: "files", prefix })).toEqual([{ label: "ok.txt", value: prefix + "ok.txt" }]);
 		});
 
 		it("LSP 查询检查当前工作区的命令，切换后拒绝旧目录", async () => {

@@ -172,7 +172,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 						suggestion(`command:${name}`, `/${name}`, () => `/${name} `, { description, hint: origin }))}
 					{argumentChoices.map(({ label, value, description }) =>
 						suggestion(`argument:${value}`, label, () => `${draft.replace(/\s.*$/s, "")} ${value}`, { description: description || undefined }))}
-					{fileChoices.map(file => suggestion(`file:${file}`, file, () =>
+					{fileChoices.map(({ value: file }) => suggestion(`file:${file}`, file, () =>
 						view.draft.text.replace(trailingFileReference, () => fileReference(file, file.endsWith("/"))), { hint: file }))}
 				</motion.ul>
 				</Reveal>}

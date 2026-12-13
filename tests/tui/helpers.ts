@@ -9,21 +9,28 @@ import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";
 import { startModelServer, type ModelResponse } from "../helpers/model-server.ts";
 
 class TestTerminal extends ProcessTerminal {
-	width = 128;
-	height = 32;
+	private width = 128;
+	private height = 32;
+	readonly writes: string[] = [];
 	input: (data: string) => void = () => {};
-	resize: () => void = () => {};
+	private onResize: () => void = () => {};
 
 	override get columns() { return this.width; }
 	override get rows() { return this.height; }
 	override start(input: (data: string) => void, resize: () => void) {
 		this.input = input;
-		this.resize = resize;
+		this.onResize = resize;
 	}
 	override stop() {}
-	override write(_data: string) {}
+	override write(data: string) { this.writes.push(data); }
 	override hideCursor() {}
 	override showCursor() {}
+
+	resize(width: number, height = this.height) {
+		this.width = width;
+		this.height = height;
+		this.onResize();
+	}
 
 	type(text: string) { for (const char of text) this.input(char); }
 }
@@ -44,7 +51,7 @@ beforeEach(async () => {
 	process.env.PI_OFFLINE = "1";
 	await mkdir(cwd);
 	quit.mockClear();
-	reply.mockReset().mockReturnValue({ thinking: "读取\n分析\n归纳\n思考末行", text: "已收到问题", chunks: ["已收到", "问题"] });
+	reply.mockReset().mockReturnValue({ text: "已收到问题" });
 	model = await startModelServer(reply);
 	await configureModel(agentDir, model.url, "tui-fixture", { images: true });
 	await writeFile(join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
@@ -52,8 +59,13 @@ beforeEach(async () => {
 	host = new AppHost();
 	terminal = new TestTerminal();
 	ui = new Workbench(terminal, host.createClient(), quit);
-	ui.start();
 });
+
+export async function start() {
+	ui.start();
+	await host.start(cwd);
+	await expect.poll(() => screen()[0], { timeout: 5000 }).toContain("就绪");
+}
 
 afterEach(async () => {
 	ui.stop({ preserveScreen: true });

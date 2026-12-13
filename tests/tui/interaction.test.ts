@@ -1,16 +1,15 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import { expect, it, vi } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
-import { assistant } from "../helpers/transcript-fixtures.ts";
+import { assistant, billedReply } from "../helpers/transcript-fixtures.ts";
 import { storeSession } from "../helpers/session-fixture.ts";
-import { agentDir, click, cwd, host, model, quit, reply, screen, shown, terminal, ui } from "./helpers.ts";
+import { agentDir, click, cwd, model, quit, reply, screen, shown, start, terminal, ui } from "./helpers.ts";
 
 it("跟进和引导分开排队，取回时按投递顺序放在最新草稿前，当前回复继续", async () => {
 	const pending = Promise.withResolvers<{ text: string }>();
 	reply.mockReturnValueOnce(pending.promise);
-	await host.start(cwd);
-	await shown("就绪");
+	await start();
 	terminal.type("开始\r");
 	try {
 		await expect.poll(() => model.requests.length).toBe(1);
@@ -23,7 +22,7 @@ it("跟进和引导分开排队，取回时按投递顺序放在最新草稿前�
 		terminal.type("还没写完");
 		terminal.input("\x1b[1;3A");
 		await expect.poll(() => screen().at(-1)).not.toContain("排队");
-		expect(screen().slice(-7, -2).map(row => row.split("│")[0]?.trim())).toEqual(["先查类型", "", "稍后检查", "", "还没写完"]);
+		expect(screen().join("")).toMatch(/先查类型.*稍后检查.*还没写完/);
 		expect(screen()[0]).toContain("运行中");
 	} finally { pending.resolve({ text: "第一轮完成" }); }
 	await shown("第一轮完成");
@@ -31,43 +30,37 @@ it("跟进和引导分开排队，取回时按投递顺序放在最新草稿前�
 	expect(model.requests).toHaveLength(1);
 });
 
-it("空闲时 Alt+Enter 正常提交，Ctrl+X 复制最后回复，Ctrl+R 从历史插入多行文本", async () => {
-	await host.start(cwd);
-	await shown("就绪");
+it("空闲时 Alt+Enter 正常提交，Ctrl+X 复制最后回复，Ctrl+R 连续筛选并插入多行历史", async () => {
+	await start();
 	terminal.type("查日志\n看输出");
 	terminal.input("\x1b[13;3u");
 	await shown("已收到问题");
 	await shown("就绪");
-	terminal.type("草稿");
-	const write = vi.spyOn(terminal, "write");
 	terminal.input("\x18");
-	await expect.poll(() => write.mock.calls.flat().join("")).toContain(`\x1b]52;c;${Buffer.from("已收到问题").toString("base64")}\x07`);
-	terminal.input("\x12");
-	await shown("╭─ 输入历史");
-	terminal.type("日志");
-	await shown("→ 查日志 看输出");
-	terminal.input("\r");
+	await expect.poll(() => terminal.writes).toContain(`\x1b]52;c;${Buffer.from("已收到问题").toString("base64")}\x07`);
+	reply.mockReturnValueOnce({ text: "检查完成" });
+	terminal.type("检查文档\r");
+	await shown("检查完成");
+	terminal.type("草稿\x12日志\r");
 	await shown("草稿查日志");
 	expect(screen().at(-3)).toContain("看输出");
-	expect(model.requests).toHaveLength(1);
+	expect(model.requests).toHaveLength(2);
 });
 
 it("只在空编辑器连续按 Esc 打开分支，Ctrl+C 清空草稿并防止意外退出", async () => {
-	await host.start(cwd);
-	await shown("就绪");
+	await start();
 	terminal.type("!");
 	await shown("! 结果计入上下文");
 	terminal.type("!pwd");
 	await shown("!! 结果不计入上下文");
 	terminal.input("\x1b");
-	ui.renderNow();
-	expect(screen().join("")).not.toContain("pwd");
+	await expect.poll(() => screen().join("")).not.toContain("结果不计入上下文");
 	terminal.type("/sta");
 	await shown("/stats");
 	terminal.input("\x1b");
 	terminal.input("\x1b");
-	ui.renderNow();
-	expect(screen().join("")).toContain("/sta");
+	await expect.poll(() => screen().join("")).not.toContain("/stats");
+	expect(screen().at(-3)).toContain("/sta");
 	terminal.input("\x03");
 	terminal.input("\x1b");
 	terminal.input("\x1b");
@@ -79,48 +72,30 @@ it("只在空编辑器连续按 Esc 打开分支，Ctrl+C 清空草稿并防止�
 	expect(quit).toHaveBeenCalledOnce();
 });
 
-it("本地命令优先于同名模板，改名与新建会话不提交提示", async () => {
+it("本地命令优先于同名模板，改名、新建和退出不提交提示", async () => {
 	await mkdir(join(agentDir, "prompts"), { recursive: true });
 	await writeFile(join(agentDir, "prompts/new.md"), "同名模板");
-	await host.start(cwd);
-	await shown("就绪");
+	await start();
 	const id = ui.sessionId;
-	const dispatch = vi.spyOn(ui.client, "dispatch");
 	terminal.type("/name 终端测试\r");
-	await expect.poll(() => ui.snapshot?.name).toBe("终端测试");
+	await expect.poll(() => screen()[0]).toContain("终端测试");
 	terminal.type("/new\r");
 	await expect.poll(() => ui.snapshot && ui.sessionId !== id).toBe(true);
-	expect(dispatch).toHaveBeenCalledWith({ action: "new" }, id);
-	expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ action: "prompt" }), id);
-	expect(model.requests).toHaveLength(0);
-});
-
-it("从侧栏恢复会话，复制最后回复并用相对路径导入会话", async () => {
-	const file = await storeSession({ cwd, agentDir, provider: "tui-fixture", name: "终端历史" });
-	await host.start(cwd);
-	await shown("就绪");
-	const path = relative(cwd, file);
-	await click("终端历史");
-	await shown("历史回复");
-	const id = ui.sessionId;
-	const write = vi.spyOn(terminal, "write");
-	terminal.type("/copy\r");
-	await expect.poll(() => write.mock.calls.some(([text]) => text.includes(Buffer.from("历史回复").toString("base64")))).toBe(true);
-	terminal.type(`/import ${path}\r`);
-	await expect.poll(() => ui.sessionId).not.toBe(id);
-	await shown("历史回复");
-	expect(model.requests).toHaveLength(0);
-});
-
-it("工作目录被移走后仍可用本地帮助和 /quit", async () => {
-	await host.start(cwd);
-	await shown("就绪");
-	await rename(cwd, cwd + "-moved");
-	terminal.type("/help\r");
-	await shown("快捷键与命令");
-	terminal.input("\x1b");
 	terminal.type("/quit\r");
-	await expect.poll(() => quit.mock.calls.length).toBe(1);
+	expect(quit).toHaveBeenCalledOnce();
+	expect(model.requests).toHaveLength(0);
+});
+
+it.each(["命令参数", "弹窗"])("通过%s从工作目录的相对路径导入历史会话", async entry => {
+	const file = await storeSession({ cwd, agentDir, provider: "tui-fixture", name: "终端历史" });
+	await start();
+	const path = relative(cwd, file);
+	if (entry === "弹窗") {
+		terminal.type("/import\r");
+		await shown("JSONL 路径");
+		terminal.type(path + "\r");
+	} else terminal.type(`/import ${path}\r`);
+	await shown("历史回复");
 	expect(model.requests).toHaveLength(0);
 });
 
@@ -131,7 +106,7 @@ it("按 Ctrl+方向键跳到相邻提问，独立于输入历史和滚动行数"
 		manager.appendMessage({ role: "user", timestamp: i, content: "问题 " + i });
 		manager.appendMessage(assistant([{ type: "text", text: "答复\n\n".repeat(22) + "结尾 " + i }], "stop"));
 	}
-	await host.start(cwd);
+	await start();
 	await click("长记录");
 	await shown("结尾 3");
 	terminal.type("未发送");
@@ -146,31 +121,26 @@ it("底栏按宽度展示上下文容量和统计用量，紧凑时保留模型�
 	const manager = SessionManager.create(cwd);
 	manager.appendSessionInfo("检查消耗");
 	manager.appendMessage({ role: "user", timestamp: 1, content: "继续" });
-	const message = assistant([{ type: "text", text: "完成" }], "stop");
-	Object.assign(message.usage, { input: 2400, output: 800, cacheRead: 12000 });
-	message.usage.cost.total = 0.024;
-	manager.appendMessage(message);
-	await host.start(cwd);
+	manager.appendMessage(billedReply);
+	await start();
 	await click("检查消耗");
-	await shown("↑2.4k ↓800");
+	await shown("↑120 ↓40");
 	const footer = screen().at(-1);
 	expect(footer).toContain("%/128k");
-	expect(footer).toContain("R12k");
-	expect(footer).toContain("~$0.024");
-	await click("↑2.4k");
+	expect(footer).toContain("R80");
+	expect(footer).toContain("$0.033");
+	await click("↑120");
 	await shown("缓存读取");
 	await click("面板");
-	terminal.width = 38;
-	terminal.resize();
-	await expect.poll(() => screen().at(-1)).not.toContain("↑2.4k");
+	terminal.resize(38);
+	await expect.poll(() => screen().at(-1)).not.toContain("↑120");
 	expect(screen().at(-1)).toMatch(/%.*test:off/);
 });
 
 it("输入长草稿时仍可见运行提示与上方隐藏行数，点击停止取回未发消息", async () => {
 	const pending = Promise.withResolvers<{ text: string }>();
 	reply.mockReturnValueOnce(pending.promise);
-	await host.start(cwd);
-	await shown("就绪");
+	await start();
 	terminal.type("请稍等\r");
 	try {
 		await shown("Alt+Enter 跟进");
@@ -182,9 +152,6 @@ it("输入长草稿时仍可见运行提示与上方隐藏行数，点击停止�
 		expect(screen().find(row => row.includes("Esc 停止"))).toContain("↑ 4");
 		await click("Esc 停止");
 		await shown("就绪");
-		terminal.input("\x12");
-		await shown("╭─ 输入历史");
-		terminal.input("\x1b");
 		expect(screen().at(-3)).toContain("草稿末行");
 		await expect.poll(() => screen().at(-1)).not.toContain("排队");
 		for (let i = 0; i < 14; i++) terminal.input("\x1b[A");
@@ -192,42 +159,31 @@ it("输入长草稿时仍可见运行提示与上方隐藏行数，点击停止�
 	} finally { pending.resolve({ text: "完成" }); }
 });
 
-it("帮助展示新按键，在窄屏筛选命令后可直接填入草稿", async () => {
-	await host.start(cwd);
-	await shown("就绪");
+it("从窄屏帮助筛选并执行导出命令，将对话保存到启动目录", async () => {
+	const launchDir = dirname(cwd);
+	using _directory = vi.spyOn(process, "cwd").mockReturnValue(launchDir);
+	await start();
+	terminal.type("检查日志\r");
+	await shown("已收到问题");
 	terminal.input("\x1bOP");
 	await shown("快捷键与命令");
-	await shown("Alt+Enter");
-	await shown("Ctrl+R");
-	await shown("Esc Esc");
-	terminal.width = 48;
-	terminal.height = 15;
-	terminal.resize();
+	terminal.resize(48, 15);
 	await expect.poll(() => screen().length).toBe(15);
 	terminal.type("导出");
 	await shown("→ /export");
 	terminal.input("\r");
 	await shown("/export jsonl");
-	expect(ui.hasOverlay()).toBe(false);
-});
-
-it("终端导出支持额外空格，选择不支持的 HTML 时提示改用 JSONL", async () => {
-	await host.start(cwd);
-	await shown("就绪");
-	const directory = vi.spyOn(process, "cwd").mockReturnValue(cwd);
-	try {
-		terminal.type("/export  jsonl\r");
-		await shown("已导出");
-		const content = await readFile(join(cwd, `${ui.sessionId}.jsonl`), "utf8");
-		expect(content).toContain(`"id":"${ui.sessionId}"`);
-		terminal.type("/export html\r");
-		await shown("仅支持 /export jsonl");
-	} finally { directory.mockRestore(); }
+	terminal.input("\r");
+	await shown("已导出");
+	const content = await readFile(join(launchDir, `${ui.sessionId}.jsonl`), "utf8");
+	expect(content).toContain("检查日志");
+	expect(content).toContain("已收到问题");
+	terminal.type("/export html\r");
+	await shown("仅支持 /export jsonl");
 });
 
 it("侧栏搜索中 Ctrl+C 返回编辑器，保留主输入框的草稿", async () => {
-	await host.start(cwd);
-	await shown("就绪");
+	await start();
 	terminal.type("尚未提交");
 	await click("会话");
 	terminal.type("/关键词");

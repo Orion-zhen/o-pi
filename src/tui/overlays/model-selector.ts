@@ -2,7 +2,7 @@ import { modelCatalog, modelKey, modelSearch } from "../../client/model-catalog.
 import type { ClientAction } from "../../protocol/actions.ts";
 import type { ModelInfo, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { Choice, ChoiceList } from "../ui/choices.ts";
-import type { PopupContent } from "../ui/popup.ts";
+import type { MenuContent } from "../ui/popup.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 
 type Send = Workbench["send"];
@@ -14,14 +14,15 @@ const thinking = {
 
 function select(action: ClientAction, send: Send) {
 	return {
+		kind: "pick" as const,
 		run: () => send(action),
-		save: () => send(action, { action: "persistDefaultModel" }),
+		setDefault: () => send(action, { action: "persistDefaultModel" }),
 	};
 }
 
-export function thinkingSelector(snapshot: SessionSnapshot, send: Send, fallback: Choice): PopupContent {
+export function thinkingSelector(snapshot: SessionSnapshot, send: Send, fallback: Choice): MenuContent {
 	return {
-		title: "思考级别", search: "筛选思考级别",
+		kind: "menu", title: "思考级别", search: "筛选思考级别",
 		choices: snapshot.model ? snapshot.model.thinking.levels.map(level => ({
 			label: level, checked: snapshot.thinking === level, isDefault: snapshot.defaultModel.thinking === level,
 			description: thinking[level], detail: "Shift+Tab  在会话中循环切换思考级别",
@@ -39,22 +40,22 @@ function modelRow(model: ModelInfo, snapshot: SessionSnapshot) {
 	};
 }
 
-export function modelSelector(snapshot: SessionSnapshot, send: Send, login: Choice) {
+export function modelSelector(snapshot: SessionSnapshot, send: Send, login: Choice): MenuContent {
 	const { model, models } = snapshot;
 	const item = (entry: ModelInfo) => ({
 		...modelRow(entry, snapshot), checked: model?.provider === entry.provider && model.id === entry.id,
 		...select({ action: "model", provider: entry.provider, id: entry.id }, send),
 	});
 	const { scoped } = modelCatalog(snapshot);
-	const priority = (row: Choice) => row.checked ? 0 : row.isDefault ? 1 : 2;
+	const priority = (row: ReturnType<typeof item>) => row.checked ? 0 : row.isDefault ? 1 : 2;
 	const choices = modelSearch("").catalog(models).map(item).sort((a, b) => priority(a) - priority(b));
 	return {
-		title: "选择模型", search: "筛选模型、服务或标签", choices: [...choices, login],
+		kind: "menu", title: "选择模型", search: "筛选模型、服务或标签", choices: [...choices, login],
 		...(scoped.length && { scoped: scoped.map(item) }),
 	};
 }
 
-export function scopedModelSelector(snapshot: SessionSnapshot, send: Send): PopupContent {
+export function scopedModelSelector(snapshot: SessionSnapshot, send: Send): MenuContent {
 	const { available, scoped } = modelCatalog(snapshot);
 	const ids = snapshot.scopedModels;
 	const included = new Set(ids);
@@ -68,7 +69,7 @@ export function scopedModelSelector(snapshot: SessionSnapshot, send: Send): Popu
 	const choices = ordered.map((id): Choice => {
 		const model = available.get(id);
 		const checked = included.has(id);
-		const toggle = { checked, run: () => change([id], !checked) };
+		const toggle = { kind: "toggle" as const, checked, run: () => change([id], !checked) };
 		if (!model) return { ...toggle, id, label: id, description: "不可用", detail: "该模型不可用，可从常用列表中移除。" };
 		const row = modelRow(model, snapshot);
 		if (snapshot.model && modelKey(snapshot.model) === id) row.description += "  · 当前";
@@ -92,8 +93,8 @@ export function scopedModelSelector(snapshot: SessionSnapshot, send: Send): Popu
 		return true;
 	}
 	return {
-		title: `常用模型  ·  已选 ${scoped.length}${snapshot.modelScopeChanged ? "  · 未保存" : ""}`,
-		search: "按模型或服务筛选", multiple: true, choices, shortcut,
+		kind: "menu", title: `常用模型  ·  已选 ${scoped.length}${snapshot.modelScopeChanged ? "  · 未保存" : ""}`,
+		search: "按模型或服务筛选", spaceInSearch: true, choices, shortcut,
 		hint: "Ctrl+A 全选   Ctrl+X 清空   Ctrl+P 同服务   Alt+↑↓ 排序",
 		...(snapshot.modelScopeChanged && { save: { label: "保存常用", run: () => send({ action: "persistModels" }) } }),
 	};

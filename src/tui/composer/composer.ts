@@ -127,7 +127,6 @@ export class Composer extends Editor {
 	}
 
 	protected override renderTopBorder(width: number, hidden: number) {
-		this.statusWidth = 0;
 		const { loader, borderColor } = this;
 		const { snapshot } = this.ui;
 		if (!loader || !snapshot) {
@@ -166,7 +165,7 @@ export class Composer extends Editor {
 			const queued = snapshot.queue.steering.length + snapshot.queue.followUp.length;
 			// 常用入口至少为模型名留五列，额外统计只用完整模型名之外的空白。
 			row.add(teal(icon) + muted(` ${toolCount}`), "tools", 5);
-			const capacity = snapshot.context?.contextWindow ?? model?.contextWindow;
+			const capacity = snapshot.context?.contextWindow;
 			const context = (alert ?? accent)(contextIcon) + (alert ?? muted)(percent == null ? " —" : ` ${percent.toFixed(1)}%`);
 			const reserve = visibleWidth(label);
 			const size = capacity ? "/" + tokens(capacity) : "";
@@ -213,12 +212,14 @@ export class Composer extends Editor {
 	}
 
 	override render(width: number) {
+		this.statusWidth = 0;
+		this.imageButtons = undefined;
+		this.buttons = undefined;
 		if (width < 6) return ["…"];
 		this.listWidth = width;
 		const mode = this.getText().trimStart().startsWith("!") ? "shell" : this.ui.snapshot?.thinking ?? "off";
 		this.borderColor = this.focused ? this.ui.theme.editor[mode] : this.ui.theme.rule;
 		const rows = super.render(width);
-		this.imageButtons = undefined;
 		if (this.images.length || this.clipboard.pending) rows.push(this.imageRow(width));
 		this.footerRow = rows.length;
 		rows.push(this.footer(width));

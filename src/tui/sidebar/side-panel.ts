@@ -22,15 +22,15 @@ const navigationKeys = ["up", "down", "pageUp", "pageDown", "enter", "tab", "shi
 export class SidePanel implements Component {
 	readonly capturesViewportInput = true;
 	focused = false;
-	floating = false;
 	tab: Tab = "sessions";
 	private readonly sessions: SessionList;
 	private questions = false;
 	private readonly text = new Text("", 0, 0);
 	private readonly scroll = new ScrollView(this.text);
 	private search: Input | undefined;
-	private current: string | undefined;
-	private cached: { rows: PanelRow[]; page: number; view: SelectList } | undefined;
+	// 文件树和 Git 变更各自记住位置，其他列表只在当前页内保留。
+	private selected: { files?: string; changes?: string; temporary?: string } = {};
+	private cached: { rows: PanelRow[]; page: number; view: SelectList; jump(index: number): void } | undefined;
 	private inner = 0;
 	private tabWidth = 0;
 	private closeColumn = 0;
@@ -42,14 +42,14 @@ export class SidePanel implements Component {
 		this.sessions = new SessionList(ui, this.changed);
 	}
 
+	get floating() { return this.ui.terminal.columns < 100; }
+
 	private changed = () => {
 		this.invalidate();
 		this.ui.requestRender();
 	};
 
 	invalidate() {
-		// 缩放或筛选会重建列表，结果暂时为空时仍保留上一次的选中项。
-		this.current = this.cached?.view.getSelectedItem()?.value ?? this.current;
 		this.cached = undefined;
 		this.text.invalidate();
 	}
@@ -59,14 +59,14 @@ export class SidePanel implements Component {
 		const cwd = this.ui.session?.cwd;
 		switch (event.type) {
 			case "selected": {
+				this.resetTab();
 				const next = event.session?.cwd;
 				if (next !== this.files?.cwd) {
 					this.files?.cancel();
 					this.files = next ? new FileList(this.ui, next, this.changed) : undefined;
-					this.cached = this.current = undefined;
+					this.selected = {};
 				}
-				if (this.tab === "files") return this.endSearch();
-				return this.select(this.tab);
+				return;
 			}
 			case "snapshot": case "offlineHistory":
 				if (this.tab === "tree" && (history?.entries !== event.value?.entries || history?.leafId !== event.value?.leafId)) this.invalidate();
@@ -88,19 +88,22 @@ export class SidePanel implements Component {
 	endSearch() {
 		if (!this.search) return;
 		this.search = undefined;
+		if (this.tab === "files") delete this.selected.temporary;
 		this.filter();
-		if (this.tab === "files") this.current = this.files?.current;
+	}
+
+	private resetTab() {
+		this.endSearch();
+		delete this.selected.temporary;
+		this.questions = false;
+		this.scroll.scrollToStart();
+		this.invalidate();
 	}
 
 	select(tab: Tab) {
-		this.endSearch();
-		if (this.tab === "files" && this.files) this.files.current = this.cached?.view.getSelectedItem()?.value ?? this.current;
+		this.resetTab();
 		this.tab = tab;
-		this.questions = false;
-		this.cached = undefined;
-		this.current = tab === "files" ? this.files?.current : undefined;
 		this.refreshFiles();
-		this.scroll.scrollToStart();
 	}
 
 	private get page() {
@@ -119,16 +122,22 @@ export class SidePanel implements Component {
 		this.invalidate();
 	}
 
+	private get listKey() {
+		if (this.tab !== "files" || this.search) return "temporary";
+		return this.files?.changes ? "changes" : "files";
+	}
+
 	private get list() {
 		if (this.tab === "stats") return;
 		const page = this.page;
 		if (this.cached?.page === page) return this.cached;
-		if (this.cached) this.invalidate();
 		const { theme } = this.ui;
-		const files = this.tab === "files" ? this.files?.rows(this.query, this.current) : undefined;
+		const key = this.listKey;
+		const current = this.selected[key];
+		const files = this.tab === "files" ? this.files?.rows(this.query, current) : undefined;
 		const { rows, index } = this.tab === "files" ? files ?? { rows: [], index: 0 }
-			: this.tab === "tree" ? branchRows(this.ui, this.questions, this.query, this.current)
-			: this.sessions.rows(this.query, this.current);
+			: this.tab === "tree" ? branchRows(this.ui, this.questions, this.query, current)
+			: this.sessions.rows(this.query, current);
 		const listTheme = theme.listTheme(() => this.inner);
 		const view = new SelectList(rows, rows.length > page ? Math.max(1, page - 1) : page, {
 			...listTheme,
@@ -138,9 +147,16 @@ export class SidePanel implements Component {
 		}, {
 			truncatePrimary: ({ item, maxWidth }) => this.tab === "files" ? fileLabel(item.label, maxWidth) : panelLabel(item, maxWidth, theme),
 		});
-		view.setSelectedIndex(index);
+		// SelectList 只在用户移动时通知，程序定位也要保存选中项。空列表保留原位置。
+		view.onSelectionChange = item => { this.selected[key] = item.value; };
+		const jump = (index: number) => {
+			view.setSelectedIndex(index);
+			const item = view.getSelectedItem();
+			if (item) this.selected[key] = item.value;
+		};
+		jump(index);
 		view.onSelect = ({ value }) => rows.find(row => row.value === value)?.run();
-		this.cached = { rows, page, view };
+		this.cached = { rows, page, view, jump };
 		return this.cached;
 	}
 
@@ -177,8 +193,9 @@ export class SidePanel implements Component {
 		if (this.tab === "files" && this.files) {
 			if (key === "ctrl+g") {
 				this.endSearch();
-				this.invalidate();
-				this.current = this.files.toggleChanges(this.current);
+				const path = this.selected[this.listKey];
+				this.files.toggleChanges();
+				if (path) this.selected[this.listKey] ??= path;
 				return;
 			}
 			if (key === "@") {
@@ -189,10 +206,8 @@ export class SidePanel implements Component {
 			}
 		}
 		if (!this.search && key === "/" && this.acceptsSearchInput(key)) {
-			if (this.tab === "files" && this.files) {
-				this.invalidate();
-				this.files.current = this.current;
-			}
+			const current = this.selected[this.listKey];
+			if (current) this.selected.temporary = current;
 			const placeholder = this.tab === "sessions" ? "搜索标题和正文" : this.tab === "files" ? "搜索文件路径" : "搜索分支";
 			this.search = new Input({ prompt: "/ ", placeholder, placeholderStyle: this.ui.theme.muted });
 			return this.filter();
@@ -210,11 +225,11 @@ export class SidePanel implements Component {
 			if (tab) this.select(tab.key);
 			return;
 		}
-		const list = this.list?.view;
+		const list = this.list;
 		// 部分终端的 CSI 1~ / 4~ 仅能由 matchesKey 识别。
-		if (matchesKey(data, "home")) return list ? list.setSelectedIndex(0) : this.scroll.scrollToStart();
-		if (matchesKey(data, "end")) return list ? list.setSelectedIndex(Infinity) : this.scroll.scrollToEnd();
-		if (list) return list.handleInput(data);
+		if (matchesKey(data, "home")) return list ? list.jump(0) : this.scroll.scrollToStart();
+		if (matchesKey(data, "end")) return list ? list.jump(Infinity) : this.scroll.scrollToEnd();
+		if (list) return list.view.handleInput(data);
 		if (key === "up") this.scroll.scrollBy(-1);
 		if (key === "down") this.scroll.scrollBy(1);
 		if (key === "pageUp") this.scroll.scrollBy(-this.page);

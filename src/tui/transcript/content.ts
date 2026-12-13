@@ -1,5 +1,5 @@
 import { skillMarkdown } from "../../client/chat/skill-message.ts";
-import type { MessageImage, ToolResultView } from "../../protocol/messages.ts";
+import type { MessageContent, MessageImage, ToolResultView } from "../../protocol/messages.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 
 function contentText(value: unknown): string {
@@ -12,13 +12,29 @@ function contentText(value: unknown): string {
 	return JSON.stringify(value, null, 2) ?? "";
 }
 
+export function messageParts(content: MessageContent) {
+	if (typeof content === "string") return [content];
+	// 纯文本块共用一段 Markdown，含图时按原顺序排版。
+	if (content.every(block => block.type === "text")) return [content.map(block => block.text).join("\n")];
+	return content.map(block => block.type === "text" ? block.text : block);
+}
+
 function isImage(value: unknown): value is MessageImage {
 	return isRecord(value) && value.type === "image" && typeof value.imageId === "string" && typeof value.mimeType === "string";
 }
 
-export function inlineContent(value: unknown, fallback?: () => string): (string | MessageImage)[] {
-	if (Array.isArray(value) && value.some(isImage)) return value.map(part => isImage(part) ? part : contentText(part));
-	return [fallback ? fallback() : contentText(value)];
+export function toolPreview(result: ToolResultView | undefined) {
+	const images: MessageImage[] = [];
+	if (!result) return { text: "", images };
+	if (Array.isArray(result.content)) {
+		const parts: unknown[] = [];
+		for (const part of result.content) {
+			if (isImage(part)) images.push(part);
+			else parts.push(part);
+		}
+		if (images.length) return { text: contentText(parts), images };
+	}
+	return { text: toolOutputText(result), images };
 }
 
 export function toolOutputText(result: ToolResultView): string {

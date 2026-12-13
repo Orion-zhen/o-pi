@@ -37,8 +37,7 @@ export class Completion implements AutocompleteProvider {
 			if (reference && snapshot) {
 				const path = reference.replace(/^@["']?/, "");
 				const files = await this.ui.client.query({ query: "files", prefix: path }, snapshot.sessionId);
-				const start = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
-				const items = files.map(file => ({ label: file.slice(start), value: fileReference(file, file.endsWith("/")) }));
+				const items = files.map(({ label, value }) => ({ label, value: fileReference(value, value.endsWith("/")) }));
 				suggestions = { prefix: reference, items };
 			} else if (lines.length === 1 && text.startsWith("/") && column === text.length) {
 				suggestions = await this.command(text, snapshot);

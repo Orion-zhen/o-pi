@@ -16,6 +16,8 @@
 
 [对话框](../../src/protocol/dialogs.ts)按 `kind` 区分载荷。选择框提供标签和值，普通和密码输入框提供初始值和占位符，工具与 Shell 审批携带审批详情及当前阶段。
 
+文件补全查询 `files` 返回 `{ label, value }[]`。宿主按工作区的路径规则拆分目录和文件名。`label` 是候选名称，`value` 保留用户输入的目录前缀，目录候选以 `/` 结尾。
+
 ## 打开会话
 
 1. 客户端调用 `dispatch({ action: "openSession", path }, null)`。宿主通过 `selected` 告知所选会话的 ID、工作区和历史路径。

@@ -63,28 +63,28 @@ export function runLocal(ui: Workbench, { name, args }: NonNullable<ReturnType<t
 				if (value) void send({ action: "rename", name: value });
 			};
 			if (args) return rename(args);
-			return popups.show({ title: "会话名称", field: { placeholder: snapshot?.name ?? "", submit: rename } });
+			return popups.show({ kind: "field", title: "会话名称", placeholder: snapshot?.name ?? "", submit: rename });
 		}
 		case "model": {
 			const [model, other] = matchModels(args, snapshot?.models ?? []);
-			if (!model || other) return popups.menu({ kind: "model", query: args });
+			if (!model || other) return popups.panel({ kind: "model", query: args });
 			return send({ action: "model", provider: model.provider, id: model.id });
 		}
-		case "scoped-models": return popups.menu({ kind: name });
+		case "scoped-models": return popups.panel({ kind: name });
 		case "thinking": {
 			if (!args) return ui.activate("thinking");
 			const level = snapshot?.model?.thinking.levels.find(value => value === args);
 			return level ? send({ action: "thinking", level }) : ui.flash("无效思考级别。");
 		}
 		case "codex-speed": return isCodexSpeed(args) ? send({ action: "codexSpeed", speed: args }) : ui.flash("用法: /codex-speed normal|fast|ultrafast");
-		case "login": case "logout": return popups.menu({ kind: "auth" });
-		case "mcp": return popups.menu({ kind: "settings", category: "mcp" });
+		case "login": case "logout": return popups.panel({ kind: "auth" });
+		case "mcp": return popups.panel({ kind: "settings", category: "mcp" });
 		case "system": return send({ action: "view", view: "system" });
 		case "usage":
 			if (args && args !== "refresh") return ui.flash("用法: /usage [refresh]");
 			return send({ action: "view", view: "usage", refresh: !!args });
 		case "export": return args === "jsonl" ? send({ action: "export", format: "jsonl" }) : ui.flash("终端仅支持 /export jsonl。");
-		case "import": return args ? send({ action: "import", path: args }) : popups.menu({ kind: "import" });
+		case "import": return args ? send({ action: "import", path: args }) : popups.panel({ kind: "import" });
 	}
 	name satisfies never;
 }
