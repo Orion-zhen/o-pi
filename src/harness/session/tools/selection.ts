@@ -3,7 +3,7 @@ import type { SystemMessage } from "@earendil-works/pi-ai/compat";
 import type { SessionEntry } from "../history/types.ts";
 import { isMcpToolName } from "../../tools/mcp/workspace.ts";
 import { matchingToolPreset, presetIncludes } from "../../tools/defaults/presets.ts";
-import { applyToolModifiers, isSearchModifier, resolveToolDefaults } from "../../tools/defaults/entries.ts";
+import { resolveToolDefaults } from "../../tools/defaults/entries.ts";
 import type { ToolDefaults, ToolDefaultsContext } from "../../tools/defaults/source.ts";
 import { isEditableTool, type ToolPreset, type ToolSelectionItem } from "../../tools/defaults/types.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
@@ -18,7 +18,7 @@ function branchToolSelection(branch: readonly SessionEntry[], active: string[], 
 	if (!systems.length) return resolveToolDefaults(base, entries);
 	const recorded = getCurrentTools(systems).map(tool => tool.name);
 	if (active.includes("tool_search") && !recorded.includes("tool_search")) recorded.push("tool_search");
-	return applyToolModifiers(recorded, entries?.filter(isSearchModifier) ?? []);
+	return recorded;
 }
 
 function allowedSelection(names: string[], editable: ToolSelectionItem[]) {
@@ -102,11 +102,11 @@ export class SessionSelection {
 		const { defaults } = this;
 		if (!defaults?.save) return null;
 		if (defaults.scope === "project") {
-			const expected = new Set(resolveToolDefaults(defaults.base, defaults.entries));
+			const expected = new Set(defaults.entries ?? defaults.base);
 			return editable.some(tool => tool.enabled !== expected.has(tool.name));
 		}
-		const base = defaults.base.filter(name => editable.some(tool => tool.name === name));
-		const expected = new Set(resolveToolDefaults(base, this.session.settingsManager.tools.user.default_tools));
+		const user = this.session.settingsManager.tools.user.default_tools;
+		const expected = new Set(user ?? defaults.base.filter(name => editable.some(tool => tool.name === name)));
 		expected.delete("tool_search");
 		const current = editable.filter(tool => tool.enabled);
 		return current.length !== expected.size || current.some(tool => !expected.has(tool.name));
@@ -117,7 +117,6 @@ export class SessionSelection {
 		if (!defaults?.save) throw new Error("Tool defaults are unavailable.");
 		const selected = this.listTools(session.loadout.getActiveToolNames()).filter(tool => isEditableTool(tool) && tool.enabled);
 		await defaults.save(selected.map(tool => tool.name));
-		if (defaults.scope === "user") session.settingsManager.reload();
 	}
 
 	snapshot() {

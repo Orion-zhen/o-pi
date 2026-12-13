@@ -40,7 +40,6 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await writeConfigs(agentDir, {
 			resources: { default_project_trust: "never" },
 			model: { default_provider: "gui-test", default_model: "test", enabled_models: ["gui-test/test"], retry: { enabled: false } },
-			tools: { default_tools: ["+bash"] },
 			session: { compaction: { enabled: false } },
 		});
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {

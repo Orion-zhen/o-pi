@@ -4,7 +4,7 @@ import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from 
 import { isRecord } from "../../platform/record.ts";
 import { replaceConfigFile } from "../../config/file.ts";
 import { PROJECT_RESOURCE_MAX_BYTES, projectResourceVersion, readProjectResource } from "../../workspace/resources/text.ts";
-import { savedToolEntries, toolEntries } from "./entries.ts";
+import { manualToolNames, toolEntries } from "./entries.ts";
 
 const emptySettings = "{}\n";
 
@@ -29,8 +29,8 @@ export async function readProjectToolDefaults(root: string): Promise<string[] | 
 }
 
 export async function saveProjectToolDefaults(root: string, tools: readonly string[], signal: AbortSignal): Promise<string[]> {
-	const { file, bom, text, entries, stat } = await readProjectSettings(root);
-	const saved = savedToolEntries(tools, entries);
+	const { file, bom, text, stat } = await readProjectSettings(root);
+	const saved = manualToolNames(tools);
 	const edits = modify(text, ["default_tools"], saved, { formattingOptions: { insertSpaces: true, tabSize: 2 } });
 	const content = bom + applyEdits(text, edits);
 	if (Buffer.byteLength(content) > PROJECT_RESOURCE_MAX_BYTES) throw new Error(`Workspace resource exceeds 1 MiB: ${file}`);

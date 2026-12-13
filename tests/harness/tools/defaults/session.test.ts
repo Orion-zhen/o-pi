@@ -44,12 +44,6 @@ afterEach(async () => {
 	await server.close();
 });
 
-async function excludeSearch() {
-	const file = path.join(agentDir, "configs/tools.jsonc");
-	const settings = JSON.parse(await readFile(file, "utf8"));
-	await writeFile(file, JSON.stringify({ ...settings, default_tools: ["read", "-tool_search"] }));
-}
-
 async function start(file?: string) {
 	await runtime?.dispose();
 	runtime = await openTestSession(file ? SessionManager.open(file) : SessionManager.create(cwd));
@@ -109,11 +103,10 @@ describe("工具选择与分支状态", () => {
 		expect(requestedTools()).not.toContain(name);
 	});
 
-	it("配置排除搜索后，重载保留排除项和会话选择", async () => {
-		await excludeSearch();
+	it("首次请求后重载保留会话选择", async () => {
 		const { session, controller, reload } = await start();
-		controller.set("write", true);
-		await session.prompt("使用显式排除");
+		controller.set("bash", false);
+		await session.prompt("使用手动选择");
 		expect(requestedTools()).toEqual(["read", "write"]);
 		await reload(new AbortController().signal);
 		await session.prompt("重载后继续");
@@ -129,7 +122,6 @@ describe("工具选择与分支状态", () => {
 	});
 
 	it("恢复空工具分支时不启用未选工具，但允许手动选择", async () => {
-		await excludeSearch();
 		let host = await start();
 		for (const name of selected(host.controller)) host.controller.set(name, false);
 		await host.session.prompt("不用工具");

@@ -61,13 +61,7 @@ opi 模块的配置字段统一使用小写下划线命名（`snake_case`），�
 }
 ```
 
-所有平台默认启用 `bash`。要改用 PowerShell，可将列表中的 `bash` 替换为 `powershell`。
-
-显式列表替换默认集合。只写 `+name` 或 `-name` 时，在默认集合上增减。以下配置启用脚本调用并移除 `bash`。
-
-```json
-{ "default_tools": ["+codemode", "-bash"] }
-```
+`default_tools` 列出要启用的全部普通工具。所有平台默认启用 `bash`。要改用 PowerShell，可将列表中的 `bash` 替换为 `powershell`。
 
 默认值和分支恢复规则见[工具选择](../reference/harness/tools/README.md#工具选择)。工具开关不替代[操作审批](../reference/harness/tools/approval.md)。
 

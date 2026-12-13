@@ -6,7 +6,7 @@ import { configAt, equalConfigValues, mergeConfigValues } from "./values.ts";
 type ConfigEdit = [path: string[], value: unknown];
 
 /** 锁内重读，只修改指定字段。恢复出厂值时移除覆盖，保留其余字段与注释。 */
-export function editUserConfig(definition: ConfigDefinition, defaults: object, changes: (current: Record<string, unknown>) => ConfigEdit[]) {
+function editUserConfig(definition: ConfigDefinition, defaults: object, changes: ConfigEdit[]) {
 	const file = userAgentConfigPath(definition);
 	return withConfigFileLock(file, 0o700, () => {
 		const original = readConfigTextSync(file) ?? "{}\n";
@@ -14,7 +14,7 @@ export function editUserConfig(definition: ConfigDefinition, defaults: object, c
 		let text = original.slice(bom.length);
 		const parse = () => parseConfigOverlay(definition, "user", file, text);
 		const current = parse();
-		for (const [path, value] of changes(current)) {
+		for (const [path, value] of changes) {
 			const override = equalConfigValues(value, configAt(defaults, path)) ? undefined : value;
 			if (equalConfigValues(override, configAt(current, path))) continue;
 			text = applyEdits(text, modify(text, path, override, { formattingOptions: { insertSpaces: false, tabSize: 4 } }));
@@ -52,7 +52,7 @@ export class Preferences<T extends object> {
 	}
 
 	save(changes: ConfigEdit[]) {
-		if (changes.length) this.merge(editUserConfig(this.definition, this.defaults, () => changes));
+		if (changes.length) this.merge(editUserConfig(this.definition, this.defaults, changes));
 	}
 
 	private merge(user: object) {

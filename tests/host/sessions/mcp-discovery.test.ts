@@ -30,14 +30,14 @@ const name = (tool: string) => `mcp__fixture__${tool}`;
 const declarations = (i: number) => model.requests.at(i)?.tools?.map(t => t.function.name) ?? [];
 const result = (i: number) => model.requests.at(i)?.messages.findLast(m => m.role === "tool")?.content;
 
-async function open({ defaults = [], image, trusted = false, tools = ["alpha", "beta", "gamma"] }: { defaults?: string[]; image?: string; trusted?: boolean; tools?: string[] } = {}) {
+async function open({ defaults = [], extensions, image, trusted = false, tools = ["alpha", "beta", "gamma"] }: { defaults?: string[]; extensions?: string[]; image?: string; trusted?: boolean; tools?: string[] } = {}) {
 	const agent = path.join(temp.path, "agent"), fixture = path.join(temp.path, "records.mjs");
 	await mkdir(path.join(agent, "configs"), { recursive: true });
 	for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(agent, "configs", `${config}.jsonc`), '{"enabled":false}');
 	await writeConfigs(agent, {
 		resources: { default_project_trust: trusted ? "always" : "never" },
 		model: { default_provider: "fixture", default_model: "test" },
-		tools: { default_tools: defaults },
+		tools: { default_tools: defaults, extensions },
 		session: { compaction: { enabled: false } },
 	});
 	await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: model.url, models: [{ id: "test", input: ["text", "image"] }] } } }), { mode: 0o600 });
@@ -86,7 +86,7 @@ it("搜索无匹配时不声明无关工具", async () => {
 });
 
 it("显式禁用搜索且没有脚本入口时，延迟服务只提示一次不可用", async () => {
-	const client = await open({ defaults: ["read", "-tool_search"] });
+	const client = await open({ defaults: ["read"], extensions: ["-builtin:tool-search"] });
 	await dispatchCurrent(client, prompt("读取项目"));
 	await dispatchCurrent(client, prompt("继续"));
 	expect(declarations(-1)).toEqual(["read"]);

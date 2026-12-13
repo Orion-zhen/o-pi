@@ -16,15 +16,15 @@ it("读取未配置的项目不创建文件，显式保存空列表后读回空�
 	await expect(readProjectToolDefaults(root.path)).resolves.toEqual([]);
 });
 
-it("更新项目默认工具时保留 BOM、注释、其他字段和搜索开关", async () => {
+it("更新项目默认工具时保留 BOM、注释和其他字段，不保存自动搜索", async () => {
 	const file = path.join(root.path, ".pi/configs/tools.jsonc");
 	await mkdir(path.dirname(file), { recursive: true });
-	await writeFile(file, '\uFEFF{\n  // 项目设置\n  "extensions": [],\n  "default_tools": ["read", "-tool_search"],\n}\n');
-	await saveProjectToolDefaults(root.path, ["write"], signal);
+	await writeFile(file, '\uFEFF{\n  // 项目设置\n  "extensions": [],\n  "default_tools": ["read"],\n}\n');
+	await saveProjectToolDefaults(root.path, ["write", "tool_search"], signal);
 	const saved = await readFile(file, "utf8");
 	expect(saved.startsWith("\uFEFF")).toBe(true);
 	expect(saved).toContain("// 项目设置");
-	expect(parse(saved.slice(1))).toEqual({ extensions: [], default_tools: ["write", "-tool_search"] });
+	expect(parse(saved.slice(1))).toEqual({ extensions: [], default_tools: ["write"] });
 });
 
 it("保存默认工具时不覆盖未写完整的项目设置", async () => {

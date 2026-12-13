@@ -161,8 +161,6 @@ describe("会话宿主", () => {
 		{ defaults: undefined, expected: defaultTools },
 		{ defaults: [], expected: [] },
 		{ defaults: ["read"], expected: ["read"] },
-
-		{ defaults: ["read", "bash", "-bash", "+find"], expected: ["find", "read"] },
 	])("初始工具集合尊重 opi 默认和显式配置：$defaults", async ({ defaults, expected }) => {
 		const file = path.join(temp.path, ".pi", "agent", "configs/tools.jsonc");
 		const settings = JSON.parse(await readFile(file, "utf8"));

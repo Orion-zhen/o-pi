@@ -45,7 +45,7 @@ export function settingsTests(context: () => { host: AppClient; agentDir: string
 			const { host, agentDir } = context();
 			const file = path.join(agentDir, "configs/tools.jsonc");
 			const global = JSON.parse(await readFile(file, "utf8"));
-			await writeFile(file, JSON.stringify({ ...global, default_tools: ["-write"] }));
+			await writeFile(file, JSON.stringify({ ...global, default_tools: ["read", "bash"] }));
 			await writeFile(path.join(agentDir, "configs/resources.jsonc"), '{"default_project_trust":"always"}');
 			const cwd = path.join(readSnapshot(host).cwd, "tool-defaults-project");
 			const dir = path.join(cwd, ".pi");

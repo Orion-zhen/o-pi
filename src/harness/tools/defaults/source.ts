@@ -22,5 +22,6 @@ export type LoadToolDefaults = (input: {
 
 export const userToolDefaults: LoadToolDefaults = ({ settings, base }) => ({
 	scope: "user", base,
-	get entries() { return localToolEntries(settings); }, save: saveUserToolDefaults,
+	get entries() { return localToolEntries(settings); },
+	save: tools => saveUserToolDefaults(settings, tools),
 });

@@ -123,10 +123,10 @@ it("Pi 的用户和项目信息均不参与 opi 配置和信任判断", async ()
 	expect(new WorkspaceSettings(temp.path, true).session.value.images.auto_resize).toBe(!auto_resize);
 });
 
-it("全局空工具列表上叠加项目增量，不重新启用全部工具；项目不能关闭用户提醒", async () => {
+it("项目可覆盖全局空工具列表，但不能关闭用户提醒", async () => {
 	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
 	await writeConfigs(agent, { tools: { default_tools: [] }, notices: { approval: { enabled: true } } });
-	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["+codemode"] }, notices: { approval: { enabled: false } } });
+	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["codemode"] }, notices: { approval: { enabled: false } } });
 	const settings = new WorkspaceSettings(temp.path, true);
 	expect(initialToolNames(settings.tools, false).filter(name => name !== "tool_search")).toEqual(["codemode"]);
 	expect(settings.notices.approval.enabled).toBe(true);

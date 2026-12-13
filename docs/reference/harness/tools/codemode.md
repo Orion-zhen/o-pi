@@ -4,10 +4,10 @@ Codemode 默认关闭，开启后固定使用 `only` 模式。脚本接口见[�
 
 ## 启用
 
-在 `~/.pi/agent/configs/tools.jsonc` 中加入：
+在 `~/.pi/agent/configs/tools.jsonc` 的 `default_tools` 列表中添加 `codemode`，保留需要的其他工具。例如：
 
 ```json
-{ "default_tools": ["+codemode"] }
+{ "default_tools": ["read", "find", "grep", "codemode"] }
 ```
 
 TUI 可使用 `/tools`。新会话读取默认值，已有会话恢复当前分支的工具选择。
