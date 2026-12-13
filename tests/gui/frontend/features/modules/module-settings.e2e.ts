@@ -47,8 +47,6 @@ test("模块单选组采用 schema 选项，网页图片设置可保存、刷新
 	for (const tool of ["write", "edit", "webfetch", "shell"]) await expectOptions(page, "approvalGate", `tools.${tool}.default_action`);
 	await selectSettingsCategory(page, "文件处理");
 	await expectOptions(page, "lsp", "diagnostics.min_severity");
-	await selectSettingsCategory(page, "工具调用");
-	await expectOptions(page, "tools", "shell.windows");
 
 	await page.reload();
 	await open(page, "网络访问");

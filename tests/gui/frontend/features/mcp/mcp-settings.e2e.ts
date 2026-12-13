@@ -345,9 +345,9 @@ test("空文件可以切换编辑视图，不产生未保存修改", async ({ gu
 test("共用草稿接口的普通 JSONC 设置仍能保存、放弃与重新读取", async ({ gui: { page } }) => {
 	await open(page);
 	await selectSettingsCategory(page, "工具调用");
-	const section = settings(page).getByRole("region", { name: "终端执行", exact: true });
+	const section = settings(page).getByRole("region", { name: "手动命令", exact: true });
 	await section.getByRole("button", { name: "shell-tools.jsonc", exact: true }).click();
-	const source = section.getByLabel("shellTools 全局 JSONC", { exact: true });
+	const source = settings(page).getByLabel("shellTools 全局 JSONC", { exact: true });
 	const content = '{ "default_timeout_seconds": 42 }';
 	await source.fill(content);
 	const save = settings(page).getByRole("button", { name: "保存", exact: true });

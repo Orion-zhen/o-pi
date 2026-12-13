@@ -48,12 +48,12 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		group("任务执行", ["max_concurrency", "timeout_seconds"]),
 	],
 	tools: [
-		group("工具选择", ["default_tools", "extensions", "shell.windows"]),
+		group("工具选择", ["default_tools", "extensions"]),
 		group("Codemode", [{ path: "codemode.inline_budget", unit: "token" }, "codemode.max_workers", "codemode.max_output_tokens"]),
 	],
 	shellTools: [
-		group("终端执行", ["shell_path", "shell_command_prefix", "default_timeout_seconds"]),
-		group("运行环境", ["python_venv_paths", "environment.inherit", "environment.expose_pi_session_file"]),
+		group("手动命令", ["shell_path", "shell_command_prefix"]),
+		group("终端环境", ["default_timeout_seconds", "python_venv_paths", "environment.inherit", "environment.expose_pi_session_file"]),
 	],
 	fileTools: [
 		group("文件访问", ["blocked_path", "ignored_path", "limits.read_outline_symbols"]),

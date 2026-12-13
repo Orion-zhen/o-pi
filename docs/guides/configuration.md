@@ -57,16 +57,16 @@ opi 模块的配置字段统一使用小写下划线命名（`snake_case`），�
 
 ```json
 {
-  "default_tools": ["read", "find", "grep", "write", "edit", "$shell"]
+  "default_tools": ["read", "find", "grep", "write", "edit", "bash"]
 }
 ```
 
-`$shell` 跟随工作区平台，Windows 默认使用 `powershell`，Linux 和 macOS 默认使用 `bash`。也可以直接写具体工具名。工具面板保存默认选择时保留 `$shell`。
+所有平台默认启用 `bash`。要改用 PowerShell，可将列表中的 `bash` 替换为 `powershell`。
 
-显式列表替换默认集合。只写 `+name` 或 `-name` 时，在默认集合上增减。以下配置启用脚本调用并移除平台默认 Shell。
+显式列表替换默认集合。只写 `+name` 或 `-name` 时，在默认集合上增减。以下配置启用脚本调用并移除 `bash`。
 
 ```json
-{ "default_tools": ["+codemode", "-$shell"] }
+{ "default_tools": ["+codemode", "-bash"] }
 ```
 
 默认值和分支恢复规则见[工具选择](../reference/harness/tools/README.md#工具选择)。工具开关不替代[操作审批](../reference/harness/tools/approval.md)。

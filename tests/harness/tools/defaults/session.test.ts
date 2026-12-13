@@ -73,7 +73,7 @@ describe("工具选择与分支状态", () => {
 		expect(requestedTools()).toContain("powershell");
 	});
 
-	it.runIf(process.platform === "win32" && findPowerShell())("导航到首次请求前的节点保留手动选择的 Bash", async () => {
+	it.runIf(findPowerShell())("导航到首次请求前的节点保留手动选择的 PowerShell", async () => {
 		const file = path.join(agentDir, "configs/tools.jsonc");
 		const { default_tools: _defaults, ...settings } = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(file, JSON.stringify(settings));
@@ -81,14 +81,14 @@ describe("工具选择与分支状态", () => {
 		const beforeRequest = session.sessionManager.getLeafId();
 		if (!beforeRequest) throw new Error("缺少会话起始节点");
 		await session.prompt("使用默认工具");
-		expect(requestedTools()).toContain("powershell");
-		expect(requestedTools()).not.toContain("bash");
-		controller.set("powershell", false);
-		controller.set("bash", true);
-		await session.recovery.navigateTree(beforeRequest, { summarize: false });
-		await session.prompt("使用手动选择的工具");
 		expect(requestedTools()).toContain("bash");
 		expect(requestedTools()).not.toContain("powershell");
+		controller.set("bash", false);
+		controller.set("powershell", true);
+		await session.recovery.navigateTree(beforeRequest, { summarize: false });
+		await session.prompt("使用手动选择的工具");
+		expect(requestedTools()).toContain("powershell");
+		expect(requestedTools()).not.toContain("bash");
 	});
 
 	it("恢复会话时 MCP 参数变为仅脚本可用，不会沿用旧的直接声明", async () => {

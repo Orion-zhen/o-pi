@@ -97,7 +97,7 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 		sessionManager: manager, modelRuntime: models, settingsManager: settings, resources, loadResources,
 		agent, workspace, telemetry, cacheWarmer: cache,
 		host, signal, mcp: { ...options.mcp, ui: host.ui }, sessionStartEvent: options.event,
-		initialActiveToolNames: initialToolNames(settings.tools, workspace.site.platform, !!remote),
+		initialActiveToolNames: initialToolNames(settings.tools, !!remote),
 	});
 
 	async function reload(signal: AbortSignal) {

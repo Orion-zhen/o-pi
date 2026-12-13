@@ -156,8 +156,7 @@ describe("会话宿主", () => {
 		]));
 	});
 	const tools = readDefaultJsoncConfigSync<ToolPreferences>(CONFIG_DEFINITIONS.tools);
-	const shell = process.platform === "win32" ? tools.shell.windows : tools.shell.other;
-	const defaultTools = tools.default_tools.filter(name => name !== "tool_search").map(name => name === "$shell" ? shell : name);
+	const defaultTools = tools.default_tools.filter(name => name !== "tool_search");
 	it.each([
 		{ defaults: undefined, expected: defaultTools },
 		{ defaults: [], expected: [] },

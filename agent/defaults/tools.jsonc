@@ -2,7 +2,7 @@
 	"$schema": "../schemas/tools.schema.json",
 	"default_tools": [
 		"read",
-		"$shell",
+		"bash",
 		"edit",
 		"write",
 		"find",
@@ -12,10 +12,6 @@
 		"websearch",
 		"tool_search"
 	],
-	"shell": {
-		"windows": "powershell",
-		"other": "bash"
-	},
 	"extensions": [],
 	"codemode": {
 		"inline_budget": 0,

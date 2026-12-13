@@ -13,27 +13,6 @@
 			},
 			"title": "默认工具"
 		},
-		"shell": {
-			"type": "object",
-			"additionalProperties": false,
-			"properties": {
-				"windows": {
-					"type": "string",
-					"title": "Windows 默认终端",
-					"oneOf": [
-						{ "const": "powershell", "title": "PowerShell" },
-						{ "const": "bash", "title": "Bash" }
-					]
-				},
-				"other": {
-					"type": "string",
-					"title": "其他平台默认终端",
-					"enum": [
-						"bash"
-					]
-				}
-			}
-		},
 		"extensions": {
 			"type": "array",
 			"items": {

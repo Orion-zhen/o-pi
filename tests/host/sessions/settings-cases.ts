@@ -37,8 +37,7 @@ export function settingsTests(context: () => { host: AppClient; agentDir: string
 			expect(changed()).toBe(false);
 			const saved = JSON.parse(await readFile(path.join(agentDir, "configs/tools.jsonc"), "utf8")).default_tools;
 			expect(saved).toContain("read");
-			expect(saved).toContain("$shell");
-			expect(saved).not.toContain(process.platform === "win32" ? "powershell" : "bash");
+			expect(saved).toContain("bash");
 			expect(saved).not.toContain("write");
 		});
 

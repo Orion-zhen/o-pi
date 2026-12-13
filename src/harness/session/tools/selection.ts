@@ -2,7 +2,6 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { SystemMessage } from "@earendil-works/pi-ai/compat";
 import type { SessionEntry } from "../history/types.ts";
 import { isMcpToolName } from "../../tools/mcp/workspace.ts";
-import { toolPreset, userToolEntries } from "../../tools/defaults/config.ts";
 import { matchingToolPreset, presetIncludes } from "../../tools/defaults/presets.ts";
 import { applyToolModifiers, isSearchModifier, resolveToolDefaults } from "../../tools/defaults/entries.ts";
 import type { ToolDefaults, ToolDefaultsContext } from "../../tools/defaults/source.ts";
@@ -33,16 +32,15 @@ export class SessionSelection {
 
 	constructor(private session: WorkspaceSession, private workspace: HarnessWorkspace, private ui: ToolDefaultsContext["ui"]) {}
 
-	private get preset() {
-		return toolPreset(this.session.settingsManager.tools, this.workspace.site.platform, !!this.workspace.project);
+	private get baseTools() {
+		return this.session.settingsManager.tools.defaults.default_tools;
 	}
 
 	async initialize(previous?: string[]) {
 		const { session } = this;
 		const active = session.loadout.getActiveToolNames();
-		const preset = this.preset;
 		this.defaults = await this.workspace.loadDefaults({
-			preset, base: [...preset.base, ...active.filter(isMcpToolName)],
+			base: [...this.baseTools, ...active.filter(isMcpToolName)],
 			settings: session.settingsManager.tools,
 			ctx: { isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.ui },
 		});
@@ -83,7 +81,7 @@ export class SessionSelection {
 	}
 
 	setPreset(preset: ToolPreset) {
-		const { base } = this.preset;
+		const base = this.baseTools;
 		this.setMatching(tool => !isMcpToolName(tool.name), tool => presetIncludes(base, preset, tool));
 	}
 
@@ -108,7 +106,7 @@ export class SessionSelection {
 			return editable.some(tool => tool.enabled !== expected.has(tool.name));
 		}
 		const base = defaults.base.filter(name => editable.some(tool => tool.name === name));
-		const expected = new Set(resolveToolDefaults(base, userToolEntries(this.session.settingsManager.tools)));
+		const expected = new Set(resolveToolDefaults(base, this.session.settingsManager.tools.user.default_tools));
 		expected.delete("tool_search");
 		const current = editable.filter(tool => tool.enabled);
 		return current.length !== expected.size || current.some(tool => !expected.has(tool.name));
@@ -134,7 +132,7 @@ export class SessionSelection {
 			tools: [...ordinary, ...mcpTools].map(tool => ({ ...tool, callable: callable.has(tool.name) })),
 			modelTools: active.filter(name => !session.loadout.isHidden(name)),
 			toolDefaultsChanged: this.defaultChanges(editable),
-			toolPreset: matchingToolPreset(this.preset.base, ordinary.filter(isEditableTool)),
+			toolPreset: matchingToolPreset(this.baseTools, ordinary.filter(isEditableTool)),
 		};
 	}
 }

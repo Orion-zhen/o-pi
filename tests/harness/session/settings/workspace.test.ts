@@ -128,6 +128,6 @@ it("全局空工具列表上叠加项目增量，不重新启用全部工具；�
 	await writeConfigs(agent, { tools: { default_tools: [] }, notices: { approval: { enabled: true } } });
 	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["+codemode"] }, notices: { approval: { enabled: false } } });
 	const settings = new WorkspaceSettings(temp.path, true);
-	expect(initialToolNames(settings.tools, process.platform, false).filter(name => name !== "tool_search")).toEqual(["codemode"]);
+	expect(initialToolNames(settings.tools, false).filter(name => name !== "tool_search")).toEqual(["codemode"]);
 	expect(settings.notices.approval.enabled).toBe(true);
 });

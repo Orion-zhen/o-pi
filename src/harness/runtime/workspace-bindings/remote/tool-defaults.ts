@@ -1,13 +1,12 @@
 import type { LoadToolDefaults, ToolDefaults } from "../../../tools/defaults/source.ts";
 import type { RemoteWorkspace } from "../../../workspace/remote/workspace.ts";
-import { expandShell, portableTools } from "../../../tools/defaults/entries.ts";
 
 export function projectToolDefaults(workspace: RemoteWorkspace): LoadToolDefaults {
-	return async ({ ctx, base, preset }) => {
+	return async ({ ctx, base }) => {
 		let entries: string[] | undefined;
 		const defaults: ToolDefaults = {
 			scope: "project", base,
-			get entries() { return entries && expandShell(entries, preset.shell); },
+			get entries() { return entries; },
 		};
 		if (!ctx.isProjectTrusted()) return defaults;
 		try { entries = await workspace.readToolDefaults(); }
@@ -16,7 +15,7 @@ export function projectToolDefaults(workspace: RemoteWorkspace): LoadToolDefault
 			return defaults;
 		}
 		defaults.save = async tools => {
-			entries = await workspace.saveToolDefaults(portableTools(tools, entries, preset));
+			entries = await workspace.saveToolDefaults(tools);
 		};
 		return defaults;
 	};

@@ -1,6 +1,5 @@
 import type { Preferences } from "../../config/preferences.ts";
 import { localToolEntries, saveUserToolDefaults } from "./config.ts";
-import type { ToolPresetConfig } from "./entries.ts";
 import type { ToolPreferences } from "./types.ts";
 
 export interface ToolDefaults {
@@ -18,7 +17,6 @@ export interface ToolDefaultsContext {
 export type LoadToolDefaults = (input: {
 	settings: Preferences<ToolPreferences>;
 	ctx: ToolDefaultsContext;
-	preset: ToolPresetConfig;
 	base: string[];
 }) => ToolDefaults | Promise<ToolDefaults>;
 

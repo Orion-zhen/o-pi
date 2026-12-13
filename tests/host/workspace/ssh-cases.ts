@@ -188,7 +188,7 @@ export function sshWorkspaceTests(context: () => { host: AppClient; cwd: string 
 			expect(readSnapshot(remote).toolDefaultsChanged).toBe(false);
 			const selected = defaults.filter(name => name !== "edit");
 			const projectFile = path.join(sshd.root, ".pi/configs/tools.jsonc");
-			expect(JSON.parse(await readFile(projectFile, "utf8")).default_tools.toSorted()).toEqual(selected.map(name => name === "bash" ? "$shell" : name));
+			expect(JSON.parse(await readFile(projectFile, "utf8")).default_tools.toSorted()).toEqual(selected);
 			await dispatchCurrent(remote, { action: "tool", name: "websearch", enabled: false });
 			expect(await readFile(file, "utf8")).toBe(original);
 			await dispatchCurrent(remote, { action: "reload" });
