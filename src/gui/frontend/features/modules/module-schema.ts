@@ -1,4 +1,4 @@
-import { configAt } from "../../../../harness/workspace/config/values.ts";
+import { configAt } from "../../../../harness/config/values.ts";
 import { isRecord } from "../../../../harness/platform/record.ts";
 
 export interface ModuleConfigChoice { value: string; label: string }

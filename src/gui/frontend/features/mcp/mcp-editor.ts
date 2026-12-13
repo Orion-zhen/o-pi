@@ -1,7 +1,7 @@
 import { isRecord } from "../../../../harness/platform/record.ts";
 import { DEFAULT_MCP_TIMEOUT_SECONDS, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
 import { configDraftText } from "@/forms/config-text.ts";
-import { equalConfigValues } from "../../../../harness/workspace/config/values.ts";
+import { equalConfigValues } from "../../../../harness/config/values.ts";
 import { mcpDefaultRegistration, parseMcpConfig, type McpConfig } from "../../../../harness/tools/mcp/editor.ts";
 import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, type McpDraft } from "./mcp-draft.ts";
 

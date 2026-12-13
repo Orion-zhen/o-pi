@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../../src/harness/config/loader.ts";
 import type { WebToolsConfig } from "../../../../../src/harness/tools/web/config-types.ts";
 import { compile } from "@earendil-works/pi-schema";
 import schema from "../../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
@@ -43,4 +43,12 @@ it("未完成的 JSONC 不伪装成默认配置", () => {
 	const draft = parseModuleDraft("webTools", '{"network":', defaults, validator);
 	expect(draft.value).toBeUndefined();
 	expect(draft.error).toContain("JSONC 错误");
+});
+
+it("非对象不能进入表单，字段类型错误时保留草稿供修复", () => {
+	const array = parseModuleDraft("webTools", "[]", defaults, validator);
+	expect(array).toMatchObject({ state: "invalid", value: undefined });
+	const draft = parseModuleDraft("webTools", '{"websearch":{"primary_providers":null}}', defaults, validator);
+	expect(draft).toMatchObject({ state: "parsed", schemaValid: false, value: { websearch: { primary_providers: null } } });
+	expect(draft.error).toContain("schema");
 });

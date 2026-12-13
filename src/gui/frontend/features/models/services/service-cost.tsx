@@ -1,6 +1,6 @@
 import { createContext, useState } from "react";
 import { AnimatePresence } from "motion/react";
-import { equalConfigValues } from "../../../../../harness/workspace/config/values.ts";
+import { equalConfigValues } from "../../../../../harness/config/values.ts";
 import { SettingsNumber } from "@/forms/number.tsx";
 import { SettingsChoice, SettingsRow } from "@/forms/settings-controls.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";

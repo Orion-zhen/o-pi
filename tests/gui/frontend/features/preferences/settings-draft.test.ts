@@ -1,4 +1,4 @@
-import { readPreferenceSource } from "../../../../../src/client/config/gui-preferences.ts";
+import { parseGuiConfig } from "../../../../../src/protocol/config/parse-preferences.ts";
 import { expect, it } from "vitest";
 import { parse } from "jsonc-parser";
 import { readGuiDefaults } from "../../../../../src/host/config/preferences.ts";
@@ -69,7 +69,7 @@ it("保存表单保留同分区未改动的 JSONC 注释，外部分区并发修
 			"canvas": { "opacity": 82 }
 		}
 	}`;
-	const base = readPreferenceSource(initial(), source);
+	const base = parseGuiConfig(initial(), source);
 	if (base.state !== "ready") throw new Error(base.message);
 	const theme = editPreference(base, ["theme"], "light");
 	expect(preferenceSave(base, theme, base).content).toBe(source.replace('"dark"', '"light"'));
@@ -83,7 +83,7 @@ it("保存表单保留同分区未改动的 JSONC 注释，外部分区并发修
 it("编辑期间外部文件损坏，保存保留原始版本供冲突检查", () => {
 	const base = initial();
 	const draft = editPreference(base, ["theme"], base.defaults.theme === "dark" ? "light" : "dark");
-	const external = readPreferenceSource(base, '{"theme":');
+	const external = parseGuiConfig(base, '{"theme":');
 	expect(preferenceSave(base, draft, external)).toEqual({ original: base.content, content: draft.content });
 });
 

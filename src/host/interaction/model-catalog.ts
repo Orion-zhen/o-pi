@@ -4,7 +4,7 @@ import type { WorkspaceModels } from "../../harness/models/workspace-models.ts";
 import type { ModelsConfig } from "../../harness/models/config/schema.ts";
 import { parseModelsDocument } from "../../harness/models/config/document.ts";
 import { defaultModelsPath, validateProviderConfig } from "../../harness/models/config/loader.ts";
-import { readConfigText } from "../../harness/workspace/config/file.ts";
+import { readConfigText } from "../../harness/config/file.ts";
 import type { CatalogQuery } from "../../protocol/queries.ts";
 import { catalogConfig, connectionKey } from "../../harness/models/discovery/service-connection.ts";
 import type { ModelServiceCatalog } from "../../protocol/config/model-services.ts";

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReplyMetrics } from "../../../../../../src/gui/frontend/features/chat/messages/message-meta.tsx";
-import { transcriptReplies } from "../../../../../../src/transcript/replies.ts";
+import { transcriptReplies } from "../../../../../../src/client/chat/replies.ts";
 import { assistant, billedReply, call, result, source, user } from "../../../../../helpers/transcript-fixtures.ts";
 
 const first = assistant([call]);

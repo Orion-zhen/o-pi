@@ -1,6 +1,6 @@
 # GUI 架构
 
-Web 与 Desktop 共用 React 界面，通过 `src/gui/host/` 连接与 TUI 共用的[交互宿主](../runtime/README.md#交互宿主)。
+Web 与 Desktop 共用 React 界面，通过 [GUI 后端](../../../src/gui/backend/)访问[交互宿主](../../../src/host/)。TUI 在进程内直接调用同一套[宿主接口](../runtime/README.md#交互宿主)。
 
 ## 连接
 
@@ -21,7 +21,7 @@ Desktop 通过受限 preload 桥接连接 Electron utility process。渲染进�
 | 目录 | 职责 |
 | --- | --- |
 | `shared/` | GUI 连接、桌面桥接、增量同步与诊断协议，以及界面共用的纯逻辑 |
-| `host/` | Web 服务、请求校验、增量传输、文件响应和离线 HTML 导出 |
+| `backend/` | Web 服务、请求校验、增量传输、文件响应和离线 HTML 导出 |
 | `frontend/` | 浏览器和 Electron 渲染进程共用的 React 应用 |
 
 ### 前端
@@ -68,7 +68,7 @@ MCP 源码保留原文，解析结果区分已解析和无效，重复键草稿�
 
 ### 依赖与文件规则
 
-- `shared/` 不依赖 `host/` 或 `frontend/`，包括类型引用。宿主与前端不互相导入实现，通过共享契约通信。
+- `shared/` 不依赖 `backend/`、`frontend/` 或 `src/host/`，包括类型引用。GUI 后端与前端通过共享契约通信，双方不互相导入实现。
 - `app/` 组合功能，`features/` 不引用 `app/`。同时组合会话、文件预览和报告的侧栏属于应用层。
 - `ui/` 不引用业务模块或连接模块。`forms/` 不引用具体编辑器或应用导航。组件就近声明所需属性，不依赖应用状态总类型。
 - 功能之间允许明确、单向的复用。共享会话草稿、模型选择器等能力保留在所属功能，不统一提升到公共层。

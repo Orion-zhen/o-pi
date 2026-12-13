@@ -5,8 +5,8 @@ import { localSessionStorageKey } from "../../../src/harness/platform/storage/ag
 import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../src/harness/workspace/remote/session-state/directory.ts";
 import { subagentSessionFile } from "../../../src/harness/tools/subagent/session-file.ts";
 import { SubagentRuns } from "../../../src/host/updates/subagent-runs.ts";
-import { TranscriptHistory } from "../../../src/transcript/history.ts";
-import { AttachmentStore } from "../../../src/transcript/attachment-store.ts";
+import { TranscriptHistory } from "../../../src/host/history/projection.ts";
+import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
 import { readSessionIndex } from "../../../src/harness/session/history/catalog.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 import { assistant, shell } from "../../helpers/transcript-fixtures.ts";

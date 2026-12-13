@@ -1,6 +1,6 @@
-import { readConfigText, replaceConfigFile } from "../../harness/workspace/config/file.ts";
-import { CONFIG_DEFINITIONS, parseConfigOverlay, userAgentConfigPath } from "../../harness/workspace/config/loader.ts";
-import { configAt } from "../../harness/workspace/config/values.ts";
+import { readConfigText, replaceConfigFile } from "../../harness/config/file.ts";
+import { CONFIG_DEFINITIONS, parseConfigOverlay, userAgentConfigPath } from "../../harness/config/loader.ts";
+import { configAt } from "../../harness/config/values.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
 import type { SessionAction } from "../../protocol/session-actions.ts";
 

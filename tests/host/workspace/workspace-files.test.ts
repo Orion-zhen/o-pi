@@ -8,7 +8,7 @@ import { listWorkspaceFiles, previewWorkspaceFile } from "../../../src/host/work
 import { startTestSshd } from "../../helpers/sshd.ts";
 import { openRemoteWorkspace } from "../../../src/harness/workspace/remote/workspace.ts";
 import { completeWorkspacePaths } from "../../../src/harness/workspace/filesystem/services/path-completion.ts";
-import { canReferenceFile } from "../../../src/client/file-reference.ts";
+import { canReferenceFile } from "../../../src/protocol/workspace.ts";
 import { localWorktree } from "../../../src/harness/workspace/worktree.ts";
 import { readWorkspaceGit } from "../../../src/host/workspace/workspace-git.ts";
 import { createWorkspaceRepository } from "../../helpers/git.ts";

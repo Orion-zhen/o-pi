@@ -1,13 +1,13 @@
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { AttachmentStore } from "../../../src/transcript/attachment-store.ts";
+import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
 import type { Page } from "@playwright/test";
 import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
 import type { ClientQuery } from "../../../src/protocol/queries.ts";
 import type { SessionSnapshot } from "../../../src/protocol/session-snapshot.ts";
 import type { HistoryEntry } from "../../../src/protocol/messages.ts";
-import { GuiChannel } from "../../../src/gui/host/channel.ts";
+import { GuiChannel } from "../../../src/gui/backend/channel.ts";
 import { readGuiDefaults } from "../../../src/host/config/preferences.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { sessionSnapshot } from "../../helpers/snapshot-fixture.ts";

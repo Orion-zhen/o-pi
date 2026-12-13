@@ -1,9 +1,8 @@
-import { join } from "node:path";
 import type { Model, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { milliseconds } from "../../platform/time.ts";
 import type { ToolPreferences } from "../../tools/defaults/types.ts";
-import { CONFIG_DEFINITIONS as definitions } from "../../workspace/config/loader.ts";
-import { Preferences } from "../../workspace/config/preferences.ts";
+import { CONFIG_DEFINITIONS as definitions } from "../../config/loader.ts";
+import { Preferences } from "../../config/preferences.ts";
 import type { ProjectTrust } from "../../workspace/trust/project.ts";
 import type { ModelPreferences } from "../../models/config/preferences.ts";
 import type { Notices, ResourcePreferences, SessionPreferences } from "./types.ts";
@@ -29,9 +28,9 @@ export class WorkspaceSettings {
 
 	isProjectTrusted() { return this.trusted; }
 	reload(trusted = this.trusted) {
-		const root = trusted ? join(this.cwd, ".pi", "configs") : undefined;
+		const projectRoot = trusted ? this.cwd : undefined;
 		// 先校验所有模块，任一文件出错时保留完整的上次配置。
-		const apply = [this.session, this.model, this.tools, this.resources, this.notifications].map(module => module.prepare(root));
+		const apply = [this.session, this.model, this.tools, this.resources, this.notifications].map(module => module.prepare(projectRoot));
 		for (const commit of apply) commit();
 		this.trusted = trusted;
 	}

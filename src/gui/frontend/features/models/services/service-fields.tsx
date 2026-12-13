@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { MODEL_INPUT_MODALITIES, type ModelInputModality } from "@earendil-works/pi-ai/providers/model-schema";
-import { equalConfigValues } from "../../../../../harness/workspace/config/values.ts";
+import { equalConfigValues } from "../../../../../harness/config/values.ts";
 import { Input } from "@/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
 import { Switch } from "@/ui/switch.tsx";

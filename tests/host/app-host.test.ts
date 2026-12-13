@@ -1,6 +1,6 @@
 import "../harness/tools/approval/fixture.ts";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../src/harness/config/loader.ts";
 import type { ToolPreferences } from "../../src/harness/tools/defaults/types.ts";
 import { writeConfigs } from "../helpers/configs.ts";
 import { appendPiReplacement } from "../helpers/session-manager.ts";
@@ -19,7 +19,7 @@ import { startModelServer, type ModelResponse, type ModelRequest } from "../help
 import { deferred } from "../helpers/async.ts";
 import { prompt, storeSession } from "../helpers/session-fixture.ts";
 import { assistant } from "../helpers/transcript-fixtures.ts";
-import { locateTranscript } from "../../src/transcript/locate.ts";
+import { locateTranscript } from "../../src/client/chat/locate.ts";
 import { historyDeletionTests } from "./catalog/deletion-cases.ts";
 import { sidebarTests } from "./catalog/sidebar-cases.ts";
 import { sshWorkspaceTests } from "./workspace/ssh-cases.ts";

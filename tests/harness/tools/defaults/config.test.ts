@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import type { ToolPreferences } from "../../../../src/harness/tools/defaults/types.ts";
 import { WorkspaceSettings } from "../../../../src/harness/session/settings/workspace.ts";
 import { beforeEach, expect, it } from "vitest";

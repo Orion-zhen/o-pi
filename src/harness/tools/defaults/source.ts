@@ -1,4 +1,4 @@
-import type { Preferences } from "../../workspace/config/preferences.ts";
+import type { Preferences } from "../../config/preferences.ts";
 import { localToolEntries, saveUserToolDefaults } from "./config.ts";
 import type { ToolPresetConfig } from "./entries.ts";
 import type { ToolPreferences } from "./types.ts";

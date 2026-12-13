@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
 import type { SessionSearchHit, SessionSearchPage } from "../../protocol/session-search.ts";
-import { compileSearchTerms } from "../../client/match-search-terms.ts";
+import { compileSearchTerms } from "../../protocol/match-search-terms.ts";
 import { readSessionFile } from "../../harness/session/history/summary-reader.ts";
 import { readSessionIndex } from "../../harness/session/history/catalog.ts";
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
-import { readConfigTextSync, withConfigFileLock, writeConfigFileSync } from "../../workspace/config/file.ts";
+import { readConfigTextSync, withConfigFileLock, writeConfigFileSync } from "../../config/file.ts";
 
 export function getOrCreateDeviceId() {
 	const file = join(getAgentDir(), "state", "device-id");

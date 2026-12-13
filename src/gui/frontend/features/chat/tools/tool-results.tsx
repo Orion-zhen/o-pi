@@ -6,7 +6,7 @@ import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { fileLanguage } from "@/ui/content/code-highlight.ts";
 import { Content } from "../messages/content.tsx";
 import { stripAnsi } from "@/ui/content/format.ts";
-import type { ToolActivity } from "../../../../../transcript/tool-activity.ts";
+import type { ToolActivity } from "../../../../../client/chat/tool-activity.ts";
 import type { ToolResultView } from "../../../../../protocol/messages.ts";
 import { WebFetchResult, WebSearchResult } from "./web-results.tsx";
 

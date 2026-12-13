@@ -1,7 +1,7 @@
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { localSessionStorageKey } from "../../../src/harness/platform/storage/agent-paths.ts";
 import { subagentSessionFile } from "../../../src/harness/tools/subagent/session-file.ts";
-import { AttachmentStore } from "../../../src/transcript/attachment-store.ts";
+import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
 import { SubagentRuns } from "../../../src/host/updates/subagent-runs.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import fs from "node:fs";

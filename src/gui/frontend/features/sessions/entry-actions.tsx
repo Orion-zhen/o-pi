@@ -13,7 +13,7 @@ import { Checkbox } from "@/ui/checkbox.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import { Input, Textarea } from "@/ui/input.tsx";
 import { useClipboard } from "@/ui/use-clipboard.ts";
-import { messageText, type EntryMessage } from "../../../../transcript/session-tree.ts";
+import { messageText, type EntryMessage } from "../../../../client/chat/session-tree.ts";
 import "./entry-actions.css";
 
 function BranchSummary({ entryId, send }: { entryId: string; send: Send }) {

@@ -28,3 +28,7 @@ export interface WorkspacePreview {
 export interface FilePreview extends Omit<WorkspacePreview, "content"> {
 	content: Exclude<WorkspacePreview["content"], FileMedia> | (FileMedia & { clientId: string; token: string });
 }
+
+export function canReferenceFile(path: string): boolean {
+	return !/[\r\n]/.test(path) && !(path.includes('"') && path.includes("'"));
+}

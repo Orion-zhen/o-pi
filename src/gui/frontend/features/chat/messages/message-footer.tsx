@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { HistoryEntry } from "../../../../../protocol/messages.ts";
 import type { Send } from "@/connection/connection.ts";
 import { EntryActions } from "../../sessions/entry-actions.tsx";
-import { entryMessage, hasEntryActions, type EntryMessage } from "../../../../../transcript/session-tree.ts";
+import { entryMessage, hasEntryActions, type EntryMessage } from "../../../../../client/chat/session-tree.ts";
 import { listDepth, motionDuration, motionEase } from "@/ui/motion/transitions.ts";
 
 interface MessageActions { entries: ReadonlyMap<string, HistoryEntry>; visible: boolean; send: Send }

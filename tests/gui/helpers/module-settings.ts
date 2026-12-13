@@ -1,6 +1,6 @@
 import { moduleConfigFields } from "../../../src/gui/frontend/features/modules/module-schema.ts";
 import type { ModuleConfigId } from "../../../src/protocol/config/modules.ts";
-import { CONFIG_DEFINITIONS, configSchema } from "../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, configSchema } from "../../../src/harness/config/loader.ts";
 
 export function moduleField(id: ModuleConfigId, path: string) {
 	const schema = moduleConfigFields(configSchema(CONFIG_DEFINITIONS[id]).schema)[path];

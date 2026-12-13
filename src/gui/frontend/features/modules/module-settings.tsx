@@ -7,7 +7,7 @@ import { parseModuleDraft } from "./module-draft.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { displayField, moduleConfigFields } from "./module-schema.ts";
 import { Input } from "@/ui/input.tsx";
-import { configAt as at, equalConfigValues } from "../../../../harness/workspace/config/values.ts";
+import { configAt as at, equalConfigValues } from "../../../../harness/config/values.ts";
 import type { ModelInfo } from "../../../../protocol/session-snapshot.ts";
 import type { Query, GlobalQuery } from "../../../../protocol/queries.ts";
 import type { ModuleConfigDocument, ModuleConfigId } from "../../../../protocol/config/modules.ts";

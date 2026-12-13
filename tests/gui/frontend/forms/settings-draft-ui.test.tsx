@@ -1,5 +1,5 @@
-import { readPreferenceSource } from "../../../../src/client/config/gui-preferences.ts";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import { parseGuiConfig } from "../../../../src/protocol/config/parse-preferences.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import type { AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
 import type { ModelPreferences } from "../../../../src/harness/models/config/preferences.ts";
 import type { Notices } from "../../../../src/harness/session/settings/types.ts";
@@ -547,7 +547,7 @@ it("GUI 源码保存后以新原文为基准放弃，并恢复表单的语义比
 	function SavedView() {
 		const [latest, setLatest] = useState<GuiConfigDocument>(base);
 		return <View><GuiSettingsProvider document={latest} send={send} query={vi.fn()} disabled={false}
-			refresh={async () => { setLatest(readPreferenceSource(base, stored)); }}>
+			refresh={async () => { setLatest(parseGuiConfig(base, stored)); }}>
 			<Preferences title="桌面应用" section="desktop" />
 		</GuiSettingsProvider></View>;
 	}

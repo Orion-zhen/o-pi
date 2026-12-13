@@ -52,7 +52,7 @@ bun run test:pi
 修改[会话存储与回放](../../src/harness/session/history/)后，另运行定向测试。
 
 ```bash
-bun run test tests/harness/session/history tests/transcript/history.test.ts \
+bun run test tests/harness/session/history tests/host/history/projection.test.ts \
   tests/harness/context/system-prompt/session.test.ts
 ```
 

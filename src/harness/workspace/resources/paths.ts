@@ -2,16 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { lstat } from "node:fs/promises";
 import { isNativeError } from "../filesystem/kernel/native-error.ts";
-
-/** 从工作目录到文件系统根，按就近顺序遍历。 */
-export function* ancestorDirectories(cwd: string) {
-	for (let dir = path.resolve(cwd);;) {
-		yield dir;
-		const parent = path.dirname(dir);
-		if (parent === dir) return;
-		dir = parent;
-	}
-}
+import { ancestorDirectories } from "../../platform/storage/paths.ts";
 
 /** 从 cwd 向上收集目录；位于 Git 仓库内时止于仓库根。 */
 export function collectAncestorDirs(startDir: string, ...segments: string[]): string[] {

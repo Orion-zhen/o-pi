@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { StdioTransport, StreamableHttpTransport, type AuthProvider, type McpTransport } from "@earendil-works/pi-mcp";
-import { resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../../workspace/config/resolve-value.ts";
+import { resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../../config/resolve-value.ts";
 import type { McpServerEntry } from "../types.ts";
 
 function expandHome(value: string): string {

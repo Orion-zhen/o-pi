@@ -1,6 +1,6 @@
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../workspace/config/loader.ts";
-import { editUserConfig, type Preferences } from "../../workspace/config/preferences.ts";
-import { mergeConfigValues } from "../../workspace/config/values.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../config/loader.ts";
+import { editUserConfig, type Preferences } from "../../config/preferences.ts";
+import { mergeConfigValues } from "../../config/values.ts";
 import { defaultShell, expandShell, isToolModifier, portableTools, resolveToolDefaults, savedToolEntries, toolEntries } from "./entries.ts";
 import type { ToolPreferences } from "./types.ts";
 

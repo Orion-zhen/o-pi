@@ -1,4 +1,4 @@
-import { equalConfigValues } from "../../../../../harness/workspace/config/values.ts";
+import { equalConfigValues } from "../../../../../harness/config/values.ts";
 import { parseModelsDocument, type ConfigPath, type ModelsDocument } from "../../../../../harness/models/config/document.ts";
 import type { ModelsConfig } from "../../../../../harness/models/config/schema.ts";
 import { comparableModelsDocument } from "./settings-view.ts";

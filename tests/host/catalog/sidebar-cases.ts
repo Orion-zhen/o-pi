@@ -6,7 +6,7 @@ import { SessionManager } from "../../../src/harness/session/history/manager.ts"
 import { AppHost } from "../../../src/host/app-host.ts";
 import type { AppClient } from "../../../src/host/client.ts";
 import type { HostEvent } from "../../../src/protocol/events.ts";
-import { locateTranscript } from "../../../src/transcript/locate.ts";
+import { locateTranscript } from "../../../src/client/chat/locate.ts";
 import { prompt, storeSession } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
 

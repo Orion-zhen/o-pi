@@ -1,4 +1,4 @@
-import { skillMarkdown } from "../../transcript/skill-message.ts";
+import { skillMarkdown } from "../../client/chat/skill-message.ts";
 import type { MessageImage, ToolResultView } from "../../protocol/messages.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 

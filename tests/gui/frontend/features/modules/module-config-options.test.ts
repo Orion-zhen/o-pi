@@ -1,11 +1,11 @@
 import approvalSchema from "../../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
 import webSchema from "../../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
 import { expect, it } from "vitest";
-import { configAt } from "../../../../../src/harness/workspace/config/values.ts";
+import { configAt } from "../../../../../src/harness/config/values.ts";
 import { moduleConfigFields } from "../../../../../src/gui/frontend/features/modules/module-schema.ts";
 import { moduleGroups } from "../../../../../src/gui/frontend/features/modules/module-fields.ts";
 import { moduleConfigIds } from "../../../../../src/protocol/config/modules.ts";
-import { CONFIG_DEFINITIONS, configSchema, readDefaultJsoncConfigSync } from "../../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, configSchema, readDefaultJsoncConfigSync } from "../../../../../src/harness/config/loader.ts";
 
 it("模块设置展示的字段都有非空 schema 标题和随包默认值", () => {
 	for (const id of moduleConfigIds) {

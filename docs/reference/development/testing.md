@@ -14,11 +14,10 @@ bun run vitest run tests/harness/tools/files tests/harness/context
 | 目录 | 范围 |
 | --- | --- |
 | `tests/harness/` | 业务模块、会话回放和工具流程 |
-| `tests/host/` | 共享宿主、配置、会话与工作区流程 |
-| `tests/client/` | 会话列表与模型目录 |
-| `tests/transcript/` | 历史转换、附件、消息分组与会话树 |
+| `tests/host/` | 共享宿主、配置、会话、历史转换、附件与工作区流程 |
+| `tests/client/` | 会话列表、模型目录、消息分组与会话树 |
 | `tests/gui/frontend/` | 按前端模块组织的单元测试和 Web E2E |
-| `tests/gui/host/` | 请求校验、增量同步、Web 服务与文件响应 |
+| `tests/gui/backend/` | 请求校验、增量同步、Web 服务与文件响应 |
 | `tests/gui/helpers/` | GUI 共享夹具 |
 | `tests/web/` | Web 服务和命令行入口 |
 | `tests/tui/` | 全屏终端、键鼠操作、会话和图片渲染 |
@@ -35,7 +34,7 @@ bun run typecheck
 bun run build
 bun run build:remote-worker
 bun scripts/build.mjs tar web desktop tui remote-worker --dir
-OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/host tests/harness/session tests/harness/runtime tests/host
+OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/backend tests/harness/session tests/harness/runtime tests/host
 ```
 
 检查安装树和发行资源，确认无需额外的 Pi 安装。Web 和 TUI 的单文件及目录包应能在仓库外用 `--help` 启动，目录包须保留完整 `app/`。
@@ -46,7 +45,7 @@ OPI_GUI_TEST_BINARY="$PWD/dist/web/opi-web" bun run test tests/web tests/gui/hos
 
 ```bash
 bun run build:remote-worker
-OPI_TEST_SSHD=1 bun run test tests/harness/workspace/remote tests/host tests/gui/host/web-server.test.ts
+OPI_TEST_SSHD=1 bun run test tests/harness/workspace/remote tests/host tests/gui/backend/web-server.test.ts
 ```
 
 原生 Windows 上，将 `OPI_TEST_WINDOWS_SSH_TARGET` 设为已预装 worker 并配置非交互认证的 Linux 或 macOS 主机别名，再运行 `bun run vitest run tests/harness/workspace/remote/native-windows.test.ts`。

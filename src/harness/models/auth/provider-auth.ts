@@ -1,6 +1,6 @@
 import type { ApiKeyAuth, AuthContext, Provider, ModelAuth, OAuthAuth, ProviderHeaders, AuthResult, AuthInteraction } from "@earendil-works/pi-ai";
 import type { ProviderConfig } from "../config/schema.ts";
-import { getConfigValueEnvVarNames, resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../workspace/config/resolve-value.ts";
+import { getConfigValueEnvVarNames, resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../config/resolve-value.ts";
 function withConfiguredAuth(
 	auth: ModelAuth,
 	headers: Record<string, string> | undefined,

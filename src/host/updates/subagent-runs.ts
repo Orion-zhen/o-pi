@@ -7,10 +7,10 @@ import { subagentSessionFile } from "../../harness/tools/subagent/session-file.t
 import type { ObserveSubagent } from "../../harness/tools/subagent/types.ts";
 import type { ChatMessage } from "../../protocol/messages.ts";
 import type { ClientQueryResults } from "../../protocol/queries.ts";
-import { projectBranchMessages } from "../../transcript/history.ts";
+import { projectBranchMessages } from "../history/projection.ts";
 import { streamBlock } from "./message-stream.ts";
 import { LiveTools } from "./live-tools.ts";
-import type { AttachmentStore } from "../../transcript/attachment-store.ts";
+import type { AttachmentStore } from "../history/attachment-store.ts";
 
 type Page = ClientQueryResults["subagentTranscript"];
 

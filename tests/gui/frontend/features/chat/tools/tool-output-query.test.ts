@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AttachmentStore } from "../../../../../../src/transcript/attachment-store.ts";
-import { TranscriptHistory } from "../../../../../../src/transcript/history.ts";
+import { AttachmentStore } from "../../../../../../src/host/history/attachment-store.ts";
+import { TranscriptHistory } from "../../../../../../src/host/history/projection.ts";
 import type { ToolOutputView, ToolResultView } from "../../../../../../src/protocol/messages.ts";
 import type { Query } from "../../../../../../src/protocol/queries.ts";
 import type { PayloadQuery } from "../../../../../../src/gui/frontend/connection/query-context.ts";

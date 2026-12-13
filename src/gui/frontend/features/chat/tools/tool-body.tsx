@@ -1,12 +1,12 @@
 import { memo } from "react";
-import { rawToolOutput } from "../../../../../transcript/output-reference.ts";
+import { rawToolOutput } from "../../../../../protocol/output-reference.ts";
 import { type ToolResultView } from "../../../../../protocol/messages.ts";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { pretty } from "@/ui/content/format.ts";
 import { useToolOutput } from "./use-tool-output.ts";
 import { ParameterValue } from "./tool-parameters.tsx";
 import { ToolResult } from "./tool-results.tsx";
-import type { ToolActivity } from "../../../../../transcript/tool-activity.ts";
+import type { ToolActivity } from "../../../../../client/chat/tool-activity.ts";
 
 /** 普通调用和嵌套调用共用结果渲染及大载荷按需读取。 */
 export function ToolBody({ tool }: { tool: ToolActivity }) {

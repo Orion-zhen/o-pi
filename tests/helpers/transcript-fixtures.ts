@@ -1,8 +1,8 @@
 import type { AssistantMessage, TextContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SKILL_CONTEXT_MESSAGE } from "../../src/harness/context/skills/types.ts";
-import { AttachmentStore } from "../../src/transcript/attachment-store.ts";
-import { idleTranscript, type TranscriptSource } from "../../src/transcript/items.ts";
+import { AttachmentStore } from "../../src/host/history/attachment-store.ts";
+import { idleTranscript, type TranscriptSource } from "../../src/client/chat/items.ts";
 
 export function assistant(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"] = "toolUse"): AssistantMessage {
 	return {

@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, configSchema, readDefaultJsoncConfigSync } from "../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, configSchema, readDefaultJsoncConfigSync } from "../../../src/harness/config/loader.ts";
 import type { WebToolsConfig } from "../../../src/harness/tools/web/config-types.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -60,7 +60,7 @@ it("拒绝旧版本覆盖，允许读取损坏配置后修复", async () => {
 	expect(await readFile(file, "utf8")).toBe("{}");
 });
 
-it.each(["", "{", '{"max_concurrency":0}'])("拒绝非法配置 %s", async (content) => {
+it.each(["", "{", "[]", '{"max_concurrency":0}'])("拒绝非法配置 %s", async (content) => {
 	await expect(host.dispatch({ action: "saveModuleConfig", id: "subagent", original: null, content }, null)).rejects.toThrow();
 	expect((await host.query({ query: "moduleConfig", id: "subagent" }, null)).content).toBeNull();
 });

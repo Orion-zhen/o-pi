@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
-import { projectToolOutput } from "../../../../../../src/transcript/tool-output.ts";
+import { projectToolOutput } from "../../../../../../src/host/history/tool-output.ts";
 import { ToolActivity } from "../../../../../../src/gui/frontend/features/chat/tools/tool-activity.tsx";
-import type { ToolActivity as Activity } from "../../../../../../src/transcript/tool-activity.ts";
+import type { ToolActivity as Activity } from "../../../../../../src/client/chat/tool-activity.ts";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 
 const tool: Activity = {

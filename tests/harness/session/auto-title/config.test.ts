@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
 import { useTestConfigs, preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 

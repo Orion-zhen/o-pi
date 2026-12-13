@@ -33,7 +33,7 @@ import {
 	type OAuthChallenge,
 } from "@earendil-works/pi-mcp/oauth";
 import { PI_AI_VERSION } from "@earendil-works/pi-ai";
-import { resolveConfigValueOrThrow } from "../../../workspace/config/resolve-value.ts";
+import { resolveConfigValueOrThrow } from "../../../config/resolve-value.ts";
 import { sliceTail } from "../../../platform/text/truncate.ts";
 import { DEFAULT_MCP_TIMEOUT_SECONDS, type McpServerEntry } from "../types.ts";
 import type { McpServerLog } from "./log.ts";

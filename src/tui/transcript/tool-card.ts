@@ -1,7 +1,7 @@
 import { Box, Spacer, Text, TruncatedText, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { sameToolActivity } from "../../transcript/tool-activity.ts";
-import { toolTarget } from "../../transcript/tool-target.ts";
-import type { TranscriptItem } from "../../transcript/items.ts";
+import { sameToolActivity } from "../../client/chat/tool-activity.ts";
+import { toolTarget } from "../../client/chat/tool-target.ts";
+import type { TranscriptItem } from "../../client/chat/items.ts";
 import type { MessageImage } from "../../protocol/messages.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 import { bold, line, plain, type Theme } from "../ui/theme.ts";

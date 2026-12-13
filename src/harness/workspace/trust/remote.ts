@@ -1,7 +1,8 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { ancestorDirectories, safeRealpath } from "../resources/paths.ts";
+import { ancestorDirectories } from "../../platform/storage/paths.ts";
+import { safeRealpath } from "../resources/paths.ts";
 
 const resourceExists = (file: string) => statSync(file, { throwIfNoEntry: false }) !== undefined;
 

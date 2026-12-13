@@ -17,7 +17,7 @@ import { useRemote } from "@/connection/use-remote.ts";
 import { ImagePreviewButton } from "@/ui/media/image-preview.tsx";
 import type { Query, WorkspaceQuery } from "../../../protocol/queries.ts";
 import { PayloadQueryContext } from "@/connection/query-context.ts";
-import { idleTranscript, type TranscriptSource } from "../../../transcript/items.ts";
+import { idleTranscript, type TranscriptSource } from "../../../client/chat/items.ts";
 import type { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { LoaderCircle } from "lucide-react";
 import { NoticeGroupView, groupNotices } from "@/features/chat/messages/notices.tsx";

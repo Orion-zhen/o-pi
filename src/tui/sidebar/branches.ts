@@ -1,4 +1,4 @@
-import { buildSessionTree, messageText } from "../../transcript/session-tree.ts";
+import { buildSessionTree, messageText } from "../../client/chat/session-tree.ts";
 import type { HistoryEntry } from "../../protocol/messages.ts";
 import { bold, line } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";

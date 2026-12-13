@@ -3,7 +3,7 @@ import {
 	ConfigError,
 	configSchema,
 	loadMergedConfig,
-} from "../../workspace/config/loader.ts";
+} from "../../config/loader.ts";
 import { approvalGlobDirectory, resolvePathGlobs } from "./rules/path-match.ts";
 import type { WorkspaceSite } from "../../workspace/site.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";

@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
-import { isNotFound } from "../../workspace/config/loader.ts";
+import { isNotFound } from "../../config/loader.ts";
 import { modelsConfigSchema, type ModelsConfig, type ProviderConfig } from "./schema.ts";
 import { parseModelsDocument, type ConfigObject } from "./document.ts";
 import { createModelsValidator } from "./validation.ts";

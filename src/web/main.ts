@@ -14,7 +14,7 @@ else {
 	const values = parseWebArgs(process.argv.slice(2));
 	await initializeApplication(values.agentDir);
 	const [{ AppHost }, { startWebServer }, { exportHtml }] = await Promise.all([
-		import("../host/app-host.ts"), import("../gui/host/web-server.ts"), import("../gui/host/session/html.ts"),
+		import("../host/app-host.ts"), import("../gui/backend/web-server.ts"), import("../gui/backend/session/html.ts"),
 	]);
 	const gui = new AppHost(exportHtml);
 	const tls =

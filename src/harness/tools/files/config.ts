@@ -4,8 +4,8 @@ import {
 	ConfigError,
 	type ConfigLayers,
 	type ConfigProject,
-} from "../../workspace/config/loader.ts";
-import { ConfigCache } from "../../workspace/config/cache.ts";
+} from "../../config/loader.ts";
+import { ConfigCache } from "../../config/cache.ts";
 import type { FilesystemPolicy } from "../../workspace/filesystem/contracts/policy.ts";
 import type { BuiltinIgnoreProfile } from "../../workspace/filesystem/contracts/visibility.ts";
 import type { FileToolLimits } from "./limits.ts";

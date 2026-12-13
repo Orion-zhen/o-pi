@@ -4,7 +4,7 @@ import type { Attention } from "../../../../src/harness/integrations/attention.t
 import type { GuiControl } from "../../../../src/gui/shared/protocol/connection.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { assistant } from "../../../helpers/transcript-fixtures.ts";
-import { GuiChannel } from "../../../../src/gui/host/channel.ts";
+import { GuiChannel } from "../../../../src/gui/backend/channel.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { notificationDestination, showBrowserNotification } from "../../../../src/gui/frontend/connection/notifications.ts";
 

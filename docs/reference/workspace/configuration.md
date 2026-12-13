@@ -47,10 +47,12 @@ opi 与 Pi 共用 `models.json`、`mcp.json`、认证和 JSONL 会话。默认�
 
 加载器接受 UTF-8 BOM、注释和尾逗号。非法 JSONC、未知字段、错误类型和语义错误会使加载失败。会话设置先校验所有模块，任一文件出错时保留上次设置。其他模块自行呈现错误，例如文件工具返回 `CONFIG_ERROR`。
 
-本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具参数与模型配置使用 TypeBox 描述。GUI 编辑器从同一份文件原文生成表单和错误信息。保存时校验字段、检查原文版本，再原子替换文件。生效时机见各模块文档。
+本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具参数与模型配置使用 TypeBox 描述。[GUI 编辑器](../../../src/gui/frontend/forms/config-text.ts)从同一份文件原文生成表单和错误信息。前端预览和宿主保存共用 [GUI 偏好解析](../../../src/protocol/config/parse-preferences.ts)和[搜索引擎分组校验](../../../src/harness/tools/web/search-providers/groups.ts)。保存时校验字段、检查原文版本，再原子替换文件。生效时机见各模块文档。
 
 ## 加载与缓存
 
 异步模块加载器在一次本地加载中只解析一次配置路径。读取前后比较文件指纹，最多读取三次以取得稳定快照。文件工具和网页工具分别缓存本地快照，同一快照的并发调用共用读取，每次返回独立副本。远端项目层不使用本地快照缓存。
 
-[`CONFIG_DEFINITIONS`](../../../src/harness/workspace/config/loader.ts) 声明各模块的文件名和项目覆盖范围。加载器按校验文件路径和是否要求完整默认字段缓存校验器，使用 `ConfigError` 携带路径和校验详情。另见 [宿主配置读写](../../../src/host/config/)、[字段约束](../../../agent/schemas/)和[随包默认值](../../../agent/defaults/)。
+[`harness/config`](../../../src/harness/config/) 负责通用配置读写。[加载器](../../../src/harness/config/loader.ts)通过 `CONFIG_DEFINITIONS` 声明各模块的文件名和项目覆盖范围，按校验文件路径和是否要求完整默认字段缓存校验器，使用 `ConfigError` 携带路径和校验详情。
+
+[会话设置](../../../src/harness/session/settings/workspace.ts)根据项目信任决定是否将工作区根目录交给 [`Preferences`](../../../src/harness/config/preferences.ts) 加载项目层。工具和模型分别解释各自的配置字段。[宿主](../../../src/host/config/)处理客户端的配置查询与保存请求。另见[字段约束](../../../agent/schemas/)和[随包默认值](../../../agent/defaults/)。

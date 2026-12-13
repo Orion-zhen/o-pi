@@ -7,7 +7,7 @@ import { writeConfigs } from "../../../helpers/configs.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import type { SessionPreferences } from "../../../../src/harness/session/settings/types.ts";
 import { initialToolNames } from "../../../../src/harness/tools/defaults/config.ts";
 import { WorkspaceSettings } from "../../../../src/harness/session/settings/workspace.ts";
@@ -66,6 +66,19 @@ it("分层配置使用秒，传给 SDK 的请求和重试参数只转换一次",
 	expect(modelRequestOptions(settings.model.value)).toEqual({ timeoutMs: 750, websocketConnectTimeoutMs: 125, maxRetryDelayMs: 0, maxRetries: 1 });
 	expect(modelRequestOptions(settings.model.value, { timeoutMs: 50, websocketConnectTimeoutMs: 10, maxRetryDelayMs: 12 }))
 		.toMatchObject({ timeoutMs: 50, websocketConnectTimeoutMs: 10, maxRetryDelayMs: 12 });
+});
+
+it("受信任的工作区只从自身根目录加载工具设置", async () => {
+	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
+	const workspace = join(temp.path, "work");
+	await mkdir(workspace);
+	await writeConfigs(agent, { tools: { default_tools: ["read"] } });
+	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["write"] } });
+	const settings = new WorkspaceSettings(workspace, true);
+	expect(settings.tools.value.default_tools).toEqual(["read"]);
+	await writeConfigs(join(workspace, ".pi"), { tools: { default_tools: ["grep"] } });
+	settings.reload();
+	expect(settings.tools.value.default_tools).toEqual(["grep"]);
 });
 
 it("信任决定控制项目覆盖，两次会话修改个人设置时保留另一方写入的嵌套字段", async () => {

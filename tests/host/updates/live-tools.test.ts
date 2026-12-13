@@ -4,7 +4,7 @@ import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { SessionTranscript } from "../../../src/host/updates/transcript.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { LiveTools } from "../../../src/host/updates/live-tools.ts";
-import { AttachmentStore } from "../../../src/transcript/attachment-store.ts";
+import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
 
 function start<T>(id: string, name: string, args: T, parentToolCallId?: string) {
 	return { type: "tool_execution_start" as const, toolCallId: id, toolName: name, args,

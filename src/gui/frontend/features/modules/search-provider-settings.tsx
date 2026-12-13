@@ -2,8 +2,8 @@ import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useState, type ReactNode } from "react";
 import { ChevronRight, RotateCcw } from "lucide-react";
 import type { ModuleConfigChoice } from "./module-schema.ts";
-import { validSearchProviderGroups } from "../../../../harness/tools/web/config-types.ts";
-import { invalidSearchGroups } from "../../../../client/config/module-jsonc.ts";
+import { validSearchProviderGroups } from "../../../../harness/tools/web/search-providers/groups.ts";
+import { invalidSearchGroups } from "./module-draft.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -37,7 +37,9 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 	const auxiliaryPath = `${providersPath}.auxiliary_providers`;
 	const primary = readOrder(valueAt(path), choices);
 	const auxiliary = readOrder(valueAt(auxiliaryPath), choices);
-	if (!primary || !auxiliary || !validSearchProviderGroups(primary.map(c => c.value), auxiliary.map(c => c.value))) {
+	if (!primary || !auxiliary || !validSearchProviderGroups({
+		primary_providers: primary.map(c => c.value), auxiliary_providers: auxiliary.map(c => c.value),
+	})) {
 		return <Feedback message={invalidSearchGroups} tone="error" />;
 	}
 	const groups = [

@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import type { ChildEvent } from "../../harness/tools/subagent/process/protocol.ts";
 import type { ChatMessage } from "../../protocol/messages.ts";
-import type { AttachmentStore } from "../../transcript/attachment-store.ts";
+import type { AttachmentStore } from "../history/attachment-store.ts";
 
 type ContentEvent = Extract<AssistantMessageEvent, { contentIndex: number }>;
 type Block = AssistantMessage["content"][number];

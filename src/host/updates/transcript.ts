@@ -1,9 +1,9 @@
 import type { AgentSessionEvent } from "../../harness/session/events.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import { summarizeSessionUsage } from "../../harness/observability/stats/usage.ts";
-import { TranscriptHistory } from "../../transcript/history.ts";
+import { TranscriptHistory } from "../history/projection.ts";
 import { LiveTools } from "./live-tools.ts";
-import type { AttachmentStore } from "../../transcript/attachment-store.ts";
+import type { AttachmentStore } from "../history/attachment-store.ts";
 import { MessageStream } from "./message-stream.ts";
 
 /** 流式正文和工具进度来自代理事件，已完成的消息只从会话树投影。 */

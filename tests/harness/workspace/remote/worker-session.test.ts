@@ -7,7 +7,7 @@ import { McpServerConnection, McpOAuthCredentialStore, McpServerLog } from "../.
 import { STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
 import { remoteMcp } from "../../../../src/harness/tools/mcp/remote.ts";
 import { expect, it, onTestFinished } from "vitest";
-import { CONFIG_DEFINITIONS } from "../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS } from "../../../../src/harness/config/loader.ts";
 import { loadLspConfigResult } from "../../../../src/harness/workspace/lsp/config/loader.ts";
 import { openWorkerSession, type WorkerProcess } from "../../../../src/harness/workspace/remote/client/session.ts";
 import { RemoteFileTools } from "../../../../src/harness/tools/files/workspace/remote-tools.ts";

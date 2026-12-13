@@ -1,4 +1,4 @@
-import type { ConfigProject } from "./config/loader.ts";
+import type { ConfigProject } from "../config/loader.ts";
 import { realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";

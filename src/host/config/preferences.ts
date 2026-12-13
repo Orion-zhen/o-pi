@@ -1,6 +1,6 @@
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync, userAgentConfigPath } from "../../harness/workspace/config/loader.ts";
-import { readConfigText, replaceConfigFile } from "../../harness/workspace/config/file.ts";
-import { readPreferenceSource } from "../../client/config/gui-preferences.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync, userAgentConfigPath } from "../../harness/config/loader.ts";
+import { readConfigText, replaceConfigFile } from "../../harness/config/file.ts";
+import { parseGuiConfig } from "../../protocol/config/parse-preferences.ts";
 import type { GuiConfigDocument, GuiPreferences } from "../../protocol/config/preferences.ts";
 
 const definition = CONFIG_DEFINITIONS.gui;
@@ -16,12 +16,12 @@ export async function readGuiConfig(): Promise<GuiConfigDocument> {
 	const defaults = readGuiDefaults();
 	const content = await readConfigText(path);
 	return content === null ? { path, content, defaults, state: "ready", value: defaults }
-		: readPreferenceSource({ path, defaults }, content);
+		: parseGuiConfig({ path, defaults }, content);
 }
 
 export async function saveGuiConfig(original: string | null, content: string): Promise<GuiConfigDocument> {
 	const path = userAgentConfigPath(definition);
-	const document = readPreferenceSource({ path, defaults: readGuiDefaults() }, content);
+	const document = parseGuiConfig({ path, defaults: readGuiDefaults() }, content);
 	if (document.state === "error") throw new Error(document.message);
 	await replaceConfigFile(path, original, content);
 	return document;

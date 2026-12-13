@@ -9,7 +9,7 @@ export function workspaceLabel(cwd: string): string {
 export function pretty(value: unknown): string {
 	return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
 }
-export { stripAnsi } from "../../../../transcript/strip-ansi.ts";
+export { stripAnsi } from "../../../../harness/platform/text/strip-ansi.ts";
 export function safeLink(url: string): boolean {
 	try {
 		return ["https:", "http:", "mailto:"].includes(new URL(url).protocol);

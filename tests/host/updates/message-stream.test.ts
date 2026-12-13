@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { AttachmentStore } from "../../../src/transcript/attachment-store.ts";
+import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
 import { MessageStream } from "../../../src/host/updates/message-stream.ts";
 import { assistant, call } from "../../helpers/transcript-fixtures.ts";
 

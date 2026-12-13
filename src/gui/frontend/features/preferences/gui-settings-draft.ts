@@ -1,7 +1,7 @@
 import { parse } from "jsonc-parser";
 import { editJsonc } from "@/forms/config-text.ts";
 import { isRecord } from "../../../../harness/platform/record.ts";
-import { equalConfigValues, mergeConfigValues } from "../../../../harness/workspace/config/values.ts";
+import { equalConfigValues, mergeConfigValues } from "../../../../harness/config/values.ts";
 import type { GuiConfigDocument, GuiPreferences } from "../../../../protocol/config/preferences.ts";
 
 export const guiSections = ["appearance", "conversation", "desktop"] as const;

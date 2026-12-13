@@ -1,10 +1,10 @@
 import { memo, useMemo, type ComponentProps } from "react";
 import { BookOpen } from "lucide-react";
-import { hasEntryActions, messageText, sessionTree, type EntryMessage, type SessionTreeNode } from "../../../../transcript/session-tree.ts";
+import { hasEntryActions, messageText, sessionTree, type EntryMessage, type SessionTreeNode } from "../../../../client/chat/session-tree.ts";
 import { EntryActions } from "./entry-actions.tsx";
 import type { HistoryEntry } from "../../../../protocol/messages.ts";
 import { stripAnsi } from "@/ui/content/format.ts";
-import { skillLoaders } from "../../../../transcript/skill-message.ts";
+import { skillLoaders } from "../../../../client/chat/skill-message.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
 import "./session-tree.css";

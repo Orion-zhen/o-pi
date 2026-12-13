@@ -1,7 +1,7 @@
 import type { ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExecutionEndEvent } from "../../harness/session/events.ts";
 import type { LiveTool } from "../../protocol/session-snapshot.ts";
 import type { NestedCallView, ToolOutputView } from "../../protocol/messages.ts";
-import type { AttachmentStore } from "../../transcript/attachment-store.ts";
+import type { AttachmentStore } from "../history/attachment-store.ts";
 import { nestedMutation } from "../../harness/session/history/nested-mutation.ts";
 
 type ToolEvent = ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolExecutionEndEvent;

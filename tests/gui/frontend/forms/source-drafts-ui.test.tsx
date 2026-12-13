@@ -1,5 +1,5 @@
 import { getApiProviders } from "@earendil-works/pi-ai/compat";
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
 import webToolsSchema from "../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
 import { act, type ComponentProps, type ReactNode } from "react";

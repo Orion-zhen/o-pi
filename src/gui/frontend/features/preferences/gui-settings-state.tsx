@@ -1,4 +1,4 @@
-import { readPreferenceSource } from "../../../../client/config/gui-preferences.ts";
+import { parseGuiConfig } from "../../../../protocol/config/parse-preferences.ts";
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
@@ -63,7 +63,7 @@ export function GuiSettingsProvider({ document: latest, send, query, disabled, r
 		},
 		changeSource: (content, section) => {
 			const base = draft?.base ?? latest;
-			setDraft(content === (base.content ?? "") ? undefined : { kind: "source", base, document: readPreferenceSource(base, content), section });
+			setDraft(content === (base.content ?? "") ? undefined : { kind: "source", base, document: parseGuiConfig(base, content), section });
 		},
 	};
 	return <Context value={state}>{children}</Context>;

@@ -1,7 +1,7 @@
 import path from "node:path";
 import picomatch from "picomatch";
 
-import { ConfigError } from "../../config/loader.ts";
+import { ConfigError } from "../../../config/loader.ts";
 import type { LspServerConfig } from "../types.ts";
 
 type LanguageMatcher = (relativePath: string) => string | undefined;

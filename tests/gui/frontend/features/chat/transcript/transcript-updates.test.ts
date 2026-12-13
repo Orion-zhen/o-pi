@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
-import type { TranscriptSource } from "../../../../../../src/transcript/items.ts";
+import type { TranscriptSource } from "../../../../../../src/client/chat/items.ts";
 import { assistant, call, result, source } from "../../../../../helpers/transcript-fixtures.ts";
 
 const renderRoot = useChatFixture();

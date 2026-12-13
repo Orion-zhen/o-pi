@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import path from "node:path";
-import type { ConfigProject } from "./config/loader.ts";
+import type { ConfigProject } from "../config/loader.ts";
 import type { PreviewSource } from "./filesystem/contracts/native.ts";
 import { relativePathWithin } from "./filesystem/kernel/access-policy.ts";
 import { checkDeletedWorkspacePath, resolveWorkspacePath } from "./filesystem/kernel/workspace-path.ts";

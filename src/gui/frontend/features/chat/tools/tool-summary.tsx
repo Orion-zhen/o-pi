@@ -2,8 +2,8 @@ import { ChevronRight } from "lucide-react";
 import { Hint } from "@/ui/tooltip.tsx";
 import { CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { ActivityState, toolDisplay } from "./tool-display.tsx";
-import { toolTarget } from "../../../../../transcript/tool-target.ts";
-import type { ToolActivity } from "../../../../../transcript/tool-activity.ts";
+import { toolTarget } from "../../../../../client/chat/tool-target.ts";
+import type { ToolActivity } from "../../../../../client/chat/tool-activity.ts";
 
 function toolFacts(tool: ToolActivity): string {
 	const args = tool.args;

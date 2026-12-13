@@ -13,7 +13,7 @@ import { RawToolContent } from "./tool-results.tsx";
 import { ToolBody } from "./tool-body.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
 import { useToolOutput } from "./use-tool-output.ts";
-import type { ToolActivity } from "../../../../../transcript/tool-activity.ts";
+import type { ToolActivity } from "../../../../../client/chat/tool-activity.ts";
 
 export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 	const [expanded, setExpanded] = useDisclosureMemory(`tool:${tool.id}`, null);

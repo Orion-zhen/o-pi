@@ -3,6 +3,7 @@ import { readLspServers } from "./workspace/lsp-servers.ts";
 import { readWorkspaceBranch } from "./workspace/workspace-git.ts";
 import { randomUUID } from "node:crypto";
 import type { ClientAction, ClientActionResult } from "../protocol/actions.ts";
+import type { HostConnection } from "../protocol/connection.ts";
 import type { ClientQuery, ClientQueryResults } from "../protocol/queries.ts";
 import type { SessionTarget } from "../protocol/session-snapshot.ts";
 import type { ClientAttention } from "../protocol/schema.ts";
@@ -17,7 +18,7 @@ import { readSshConfig, saveSshConfig } from "./config/ssh-config.ts";
 import { readModelServices, saveModelServices } from "./config/model-services.ts";
 import { listDirectories } from "./workspace/directories.ts";
 import { completeWorkspacePaths } from "../harness/workspace/filesystem/services/path-completion.ts";
-import { canReferenceFile } from "../client/file-reference.ts";
+import { canReferenceFile } from "../protocol/workspace.ts";
 import { forkSession, importSession, newSessionFrom, restoreSession } from "./sessions/create.ts";
 import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { listWorkspaceFiles, previewWorkspaceFile } from "./workspace/workspace-files.ts";
@@ -36,7 +37,7 @@ interface SelectOptions {
 }
 
 /** 每个连接独立导航。操作始终使用提交时的会话标识。 */
-export class AppClient {
+export class AppClient implements HostConnection {
 	readonly id = randomUUID();
 	private readonly resources = new FileResources();
 	private readonly storage: HostStorage;

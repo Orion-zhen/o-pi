@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { withConfigFileLock } from "../config/file.ts";
+import { withConfigFileLock } from "../../config/file.ts";
 import { safeRealpath } from "../resources/paths.ts";
 import { pathsEqual, resolvePath } from "../../platform/storage/agent-paths.ts";
 

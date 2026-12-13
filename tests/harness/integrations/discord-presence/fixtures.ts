@@ -1,4 +1,4 @@
-import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/workspace/config/loader.ts";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import type { CoordinatedPresenceConfig } from "../../../../src/harness/integrations/discord-presence/coordinator/protocol.ts";
 import type { DiscordRpcConnection } from "../../../../src/harness/integrations/discord-presence/coordinator/transport.ts";
 import type { DiscordActivityPayload, DiscordPresenceConfig, PresenceProfileConfig } from "../../../../src/harness/integrations/discord-presence/types.ts";

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
-import { configAt } from "../../../../harness/workspace/config/values.ts";
-import { parseModuleObject } from "../../../../client/config/module-jsonc.ts";
+import { configAt } from "../../../../harness/config/values.ts";
+import { parseConfigDraft } from "@/forms/config-text.ts";
 import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { Query } from "../../../../protocol/queries.ts";
 import type { ClientAction } from "../../../../protocol/actions.ts";
@@ -37,7 +37,7 @@ export function AgentSettings({ settings, models, currentModel, send, query, dis
 	const changes = editor.kind === "form" ? editor.changes : {};
 	const formDirty = Object.keys(changes).length > 0;
 	const sourceDirty = editor.kind === "file" && editor.content !== (editor.original ?? "");
-	const sourceError = sourceDirty ? parseModuleObject(editor.content).error : "";
+	const sourceError = sourceDirty ? parseConfigDraft(editor.content).error : "";
 	const loading = editor.kind === "loading";
 	const [error, setError] = useState("");
 	const locked = useSettingsDraft("agent", {

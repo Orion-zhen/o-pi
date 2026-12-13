@@ -14,7 +14,7 @@ import type {
 
 export interface PresenceStartContext {
 	project: string;
-	configProject: import("../../workspace/config/loader.ts").ConfigProject | undefined;
+	configProject: import("../../config/loader.ts").ConfigProject | undefined;
 	model: { id: string; name: string } | undefined;
 	sessionName: string | undefined;
 	idle: boolean;

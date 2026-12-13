@@ -3,8 +3,8 @@ import {
 	ConfigError,
 	type ConfigProject,
 	loadValidatedConfigLayers,
-} from "../../workspace/config/loader.ts";
-import { mergeConfigValues } from "../../workspace/config/values.ts";
+} from "../../config/loader.ts";
+import { mergeConfigValues } from "../../config/values.ts";
 import { PRESENCE_TEMPLATE_KEYS, PRESENCE_TEMPLATE_PATTERN, type DiscordPresenceConfig, type PresenceProfileConfig, type SelectedPresenceProfile } from "./types.ts";
 
 const TEMPLATE_KEYS = new Set<string>(PRESENCE_TEMPLATE_KEYS);

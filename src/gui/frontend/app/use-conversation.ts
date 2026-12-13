@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { SessionSnapshot } from "../../../protocol/session-snapshot.ts";
 import { connectionLabels } from "@/connection/connection.ts";
-import { locateTranscript } from "../../../transcript/locate.ts";
+import { locateTranscript } from "../../../client/chat/locate.ts";
 import type { useGui } from "./use-gui.ts";
 
 type Gui = ReturnType<typeof useGui>;

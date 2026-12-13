@@ -1,6 +1,6 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import type { SessionSnapshot } from "../../../../../protocol/session-snapshot.ts";
-import { contextMessages } from "../../../../../transcript/locate.ts";
+import { contextMessages } from "../../../../../client/chat/locate.ts";
 import { summarizeUsage } from "../../../../../harness/observability/stats/usage.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ContextRing } from "@/ui/context-ring.tsx";

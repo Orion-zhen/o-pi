@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from "node:path";
 import { getPathComparisonKey, pathsEqual, resolvePath } from "../../platform/storage/agent-paths.ts";
-import { ancestorDirectories } from "../../workspace/resources/paths.ts";
+import { ancestorDirectories } from "../../platform/storage/paths.ts";
 import type { ProjectText } from "../../workspace/resources/text.ts";
 import { contextNames, projectInstructionDirs } from "./project-context.ts";
 

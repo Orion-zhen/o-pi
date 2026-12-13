@@ -1,9 +1,9 @@
 import path from "node:path";
-import { exportHtml } from "../../gui/host/session/html.ts";
+import { exportHtml } from "../../gui/backend/session/html.ts";
 import { AppHost } from "../../host/app-host.ts";
 import { readGuiConfig } from "../../host/config/preferences.ts";
-import { handleGuiRequest } from "../../gui/host/request.ts";
-import { connectGuiClient } from "../../gui/host/channel.ts";
+import { handleGuiRequest } from "../../gui/backend/request.ts";
+import { connectGuiClient } from "../../gui/backend/channel.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";
 
 const send = (message: BackendMessage) => process.parentPort.postMessage(message);
@@ -16,7 +16,7 @@ export function runDesktopBackend(cwd: string): void {
 		if (document.state === "error") throw new Error(document.message);
 		const { enabled, host, port } = document.value.desktop_web;
 		if (!enabled) return;
-		const { startWebServer } = await import("../../gui/host/web-server.ts");
+		const { startWebServer } = await import("../../gui/backend/web-server.ts");
 		const server = await startWebServer(gui, { host, port, assets: path.join(import.meta.dirname, "ui") });
 		console.log(`opi-desktop web: ${server.url}/`);
 		return server;

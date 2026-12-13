@@ -19,18 +19,19 @@ Web、Desktop 和 TUI 共用[交互宿主](#交互宿主)。宿主通过 harness
 
 ## 模块边界
 
-`harness` 提供 coding agent 的运行能力。子代理可直接在工作区中运行任务。GUI 和 TUI 通过 `host` 交互，harness 不依赖宿主、客户端、聊天记录展示或界面协议。
+GUI 和 TUI 复用 `client` 的交互与展示逻辑，通过 `protocol` 定义的操作、查询和事件与 `host` 通信。客户端与宿主分别依赖协议，协议不导入两端实现。宿主直接调用 `harness` 驱动会话，子代理也可独立使用 `harness`。
 
 | 模块 | 职责 |
 | --- | --- |
-| [`harness/runtime/`](../../../src/harness/runtime/) | 初始化进程，装配模型、工具、上下文与工作区，运行子代理。 |
-| [`harness/session/history/`](../../../src/harness/session/history/) | 读写 JSONL，识别历史归属、建立索引、选择分支、校验和删除历史文件。 |
+| [`client/`](../../../src/client/) | GUI 和 TUI 共用的草稿、会话列表、搜索和模型选择逻辑。 |
+| [`client/chat/`](../../../src/client/chat/) | 根据快照和流式消息组织回复、工具活动与会话树，定位分支和消息。 |
+| [`protocol/`](../../../src/protocol/) | 定义 [HostConnection](../../../src/protocol/connection.ts)、操作、查询、事件和快照。操作和查询按目标分组，从校验规则推导类型。 |
 | [`host/`](../../../src/host/) | 管理客户端、会话与订阅，打开工作区，调度搜索与刷新，决定资源何时可释放。 |
 | [`host/interaction/`](../../../src/host/interaction/) | 处理用户输入和命令，记录输入历史，管理交互任务与取消。 |
 | [`host/updates/`](../../../src/host/updates/) | 订阅运行中的会话，推送快照、流式正文、工具进度和统计报告。 |
-| [`protocol/`](../../../src/protocol/) | 定义操作、查询、事件和快照。操作和查询按目标分组，从校验规则推导类型。 |
-| [`transcript/`](../../../src/transcript/) | 将历史条目转成聊天消息，管理图片和大结果引用，组织回复与会话树。宿主和离线 HTML 阅读器共用历史转换。 |
-| [`client/`](../../../src/client/) | GUI 和 TUI 共用的草稿、会话列表、搜索和模型选择逻辑。宿主也复用文件引用、关键词匹配和配置校验规则。 |
+| [`host/history/`](../../../src/host/history/) | 将历史条目转成协议消息，管理图片和大结果引用。离线 HTML 阅读器也直接复用这部分转换。 |
+| [`harness/runtime/`](../../../src/harness/runtime/) | 初始化进程，装配模型、工具、上下文与工作区，运行子代理。 |
+| [`harness/session/history/`](../../../src/harness/session/history/) | 读写 JSONL，识别历史归属、建立索引、选择分支、校验和删除历史文件。 |
 
 以[存储管理](../gui/storage.md)为例，[`protocol/storage.ts`](../../../src/protocol/storage.ts) 描述列表、大小和禁用原因，[`host/storage/`](../../../src/host/storage/) 选择扫描范围、核对占用和扫描标识，[`platform/storage/`](../../../src/harness/platform/storage/) 提供路径、文件树检查和删除操作。Desktop 的专属目录沿用相同的文件检查逻辑。
 
@@ -51,13 +52,13 @@ Web、Desktop 和 TUI 共用[交互宿主](#交互宿主)。宿主通过 harness
 
 操作类型按全局、工作区、会话导航和会话执行划分。`AppClient` 在请求入口解析目标会话，内部导航方法必须接收确定的会话对象，不回退到当前选择。工作区查询与文件资源授权绑定客户端选中的工作区。没有选中会话时拒绝读取。本机文件读取无需启动会话，SSH 补全和工作区查询占用目标会话的连接直到读取完成。宿主使用 `ssh://别名/规范路径` 标识远程工作区。远程会话的 `cwd` 是宿主会话目录，不能用于访问远端项目文件。
 
-TUI 通过 `AppClient.connect` 在进程内接收快照和流式事件。Web 与 Desktop 由 [GUI 通道](../gui/architecture.md#连接)处理增量同步。JSONL 导出由宿主完成，GUI 在创建宿主时提供 HTML 导出能力。各入口沿用 `gui.jsonc` 的 `session_cache` 设置。
+`AppClient` 实现 `HostConnection`。TUI 通过 `connect` 在进程内接收快照和流式事件。Web 与 Desktop 由 [GUI 通道](../gui/architecture.md#连接)处理增量同步。JSONL 导出由宿主完成，GUI 在创建宿主时提供 HTML 导出能力。各入口沿用 `gui.jsonc` 的 `session_cache` 设置。
 
 ### 会话搜索
 
 两端共用 [`searchSessions`](../../../src/client/session-search.ts) 处理防抖、分页和取消。客户端在首个请求前生成搜索序号，宿主按序号忽略迟到的请求。每个 `AppClient` 只持有当前搜索任务，新搜索替换旧搜索。`AppHost` 中的搜索服务共享文件并发预算。搜索结果通过查询返回，不写入会话快照或向其他客户端广播。
 
-[`scan-sessions.ts`](../../../src/host/search/scan-sessions.ts) 组织候选和扫描，[`summary-reader.ts`](../../../src/harness/session/history/summary-reader.ts) 封装流式 JSONL 读取，[`match-search-terms.ts`](../../../src/client/match-search-terms.ts) 在有界文本窗口中查找关键词，保留 Unicode 码点边界和原文高亮区间。目录摘要复用读取器，只缓存列表元数据。每次搜索重新读取会话索引，先按标题返回命中项，再按需扫描剩余文件的正文。
+[`scan-sessions.ts`](../../../src/host/search/scan-sessions.ts) 组织候选和扫描，[`summary-reader.ts`](../../../src/harness/session/history/summary-reader.ts) 封装流式 JSONL 读取，[`match-search-terms.ts`](../../../src/protocol/match-search-terms.ts) 在有界文本窗口中查找关键词，保留 Unicode 码点边界和原文高亮区间。目录摘要复用读取器，只缓存列表元数据。每次搜索重新读取会话索引，先按标题返回命中项，再按需扫描剩余文件的正文。
 
 ### 会话交互
 

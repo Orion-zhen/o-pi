@@ -4,7 +4,7 @@ import {
 	HStack, TuiAltScreen, VStack, decodePrintableKey, isKeyRelease, isKeyRepeat, matchesKey, parseKey, sliceByColumn, visibleWidth,
 	type OverlayHandle, type Terminal, type TerminalColors, type TuiMouseEvent, type TuiStopOptions,
 } from "@earendil-works/pi-tui";
-import type { AppClient } from "../../host/client.ts";
+import type { HostConnection } from "../../protocol/connection.ts";
 import type { ClientAction } from "../../protocol/actions.ts";
 import type { SessionNotice } from "../../protocol/dialogs.ts";
 import type { OfflineHistory, SessionSnapshot } from "../../protocol/session-snapshot.ts";
@@ -43,7 +43,7 @@ export class Workbench extends TuiAltScreen {
 	notices: SessionNotice[] = [];
 	private readonly drafts = new Map<string, string>();
 
-	constructor(terminal: Terminal, readonly client: Pick<AppClient, "connect" | "query" | "dispatch" | "closed">, private quit: () => void) {
+	constructor(terminal: Terminal, readonly client: HostConnection, private quit: () => void) {
 		super(terminal, true, undefined, { mouse: true, wheelScrollLines: "auto", scrollToEndIndicator: () => this.theme.selected(" ↓ 最新 ") });
 		const intro = () => terminal.rows >= 13 && terminal.columns >= 44 && !this.notices.length &&
 			!!this.snapshot && !this.snapshot.running && !this.snapshot.entries.some(entry => entry.messages.some(message => message.role !== "system"));

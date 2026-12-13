@@ -5,8 +5,8 @@ import {
 	configSchema,
 	loadConfigLayers,
 	validateConfigLayer,
-} from "../../config/loader.ts";
-import { mergeConfigValues } from "../../config/values.ts";
+} from "../../../config/loader.ts";
+import { mergeConfigValues } from "../../../config/values.ts";
 import { compileServerRoutes } from "./routing.ts";
 import type { LoadedLspConfig, LspConfig, LspConfigResult, LspJsonValue, LspLanguageRoute, LspServerConfig, LspTransport } from "../types.ts";
 

@@ -10,11 +10,11 @@ import { Message } from "../messages/message.tsx";
 import { MessageIdentity, ReplyMetrics } from "../messages/message-meta.tsx";
 import { MessageFooter } from "../messages/message-footer.tsx";
 import { ToolActivity } from "../tools/tool-activity.tsx";
-import { summarizeActivity } from "../../../../../transcript/activity-summary.ts";
+import { summarizeActivity } from "../../../../../client/chat/activity-summary.ts";
 import { ReplyStatusLabel } from "./reply-status-label.tsx";
-import { sameToolActivity } from "../../../../../transcript/tool-activity.ts";
-import type { TranscriptItem } from "../../../../../transcript/items.ts";
-import type { TranscriptReply } from "../../../../../transcript/replies.ts";
+import { sameToolActivity } from "../../../../../client/chat/tool-activity.ts";
+import type { TranscriptItem } from "../../../../../client/chat/items.ts";
+import type { TranscriptReply } from "../../../../../client/chat/replies.ts";
 
 type TextItem = Extract<TranscriptItem, { kind: "text" }>;
 interface Actions { showActions: boolean; entryId: string | undefined }

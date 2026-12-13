@@ -1,6 +1,6 @@
 import type { AppClient } from "../../src/host/client.ts";
 import type { HostEvent } from "../../src/protocol/events.ts";
-import { locateTranscript } from "../../src/transcript/locate.ts";
+import { locateTranscript } from "../../src/client/chat/locate.ts";
 
 export function replayEvents(client: AppClient) {
 	const events: HostEvent[] = [];

@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../../harness/context/skills/types.ts";
 import { sessionEntryToContextMessages } from "../../../harness/context/messages.ts";
 import type { SessionEntry } from "../../../harness/session/history/types.ts";
-import { skillMarkdown } from "../../../transcript/skill-message.ts";
+import { skillMarkdown } from "../../../client/chat/skill-message.ts";
 import { toolDetails } from "../../../protocol/tool-details.ts";
 
 /** 聊天记录中按 Markdown 显示的正文。工具原始输出、命令和隐藏内容不参与渲染。 */

@@ -1,6 +1,6 @@
 import { isModelType, type Api, type Model, type Provider, type StreamOptions, type TranscriptContext } from "@earendil-works/pi-ai";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
-import { resolveConfigValueOrThrow } from "../../workspace/config/resolve-value.ts";
+import { resolveConfigValueOrThrow } from "../../config/resolve-value.ts";
 import { configuredModels } from "./configured.ts";
 import { composeApiKeyAuth, composeOAuthAuth } from "../auth/provider-auth.ts";
 import type { ProviderConfig } from "../config/schema.ts";

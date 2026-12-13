@@ -5,9 +5,10 @@ import {
 	CONFIG_DEFINITIONS,
 	ConfigError,
 	mergeConfigLayers,
-} from "../../workspace/config/loader.ts";
-import { ConfigCache } from "../../workspace/config/cache.ts";
-import { validSearchProviderGroups, type WebToolsConfig } from "./config-types.ts";
+} from "../../config/loader.ts";
+import { ConfigCache } from "../../config/cache.ts";
+import type { WebToolsConfig } from "./config-types.ts";
+import { validSearchProviderGroups } from "./search-providers/groups.ts";
 import { WEB_SEARCH_PROVIDER_IDS } from "./core/types.ts";
 import { guardPublicHttpUrlLiteral } from "./network/url-guard.ts";
 import { normalizeDomains } from "./search-providers/query.ts";
@@ -33,7 +34,7 @@ function materializeConfig(raw: WebToolsConfig): WebToolsConfig {
 	}
 	validateProxyConfig(config.network.proxy);
 	validateFakeIpRanges(config.network.fake_ip_ranges);
-	if (!validSearchProviderGroups(websearch.primary_providers, websearch.auxiliary_providers)) {
+	if (!validSearchProviderGroups(websearch)) {
 		throw new ConfigError("websearch provider groups must contain every provider exactly once.");
 	}
 	for (const provider of WEB_SEARCH_PROVIDER_IDS) validateProviderUrl(provider, websearch[provider].endpoint);

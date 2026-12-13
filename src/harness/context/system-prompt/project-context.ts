@@ -3,7 +3,7 @@ import { realpath, stat } from "node:fs/promises";
 import { getPathComparisonKey } from "../../platform/storage/agent-paths.ts";
 import { isNativeError } from "../../workspace/filesystem/kernel/native-error.ts";
 import { readProjectResourceText, type ProjectText } from "../../workspace/resources/text.ts";
-import { ancestorDirectories } from "../../workspace/resources/paths.ts";
+import { ancestorDirectories } from "../../platform/storage/paths.ts";
 import { escapeXml, normalizeLineEndings } from "./render.ts";
 
 export const contextNames = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];

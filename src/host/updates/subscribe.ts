@@ -1,7 +1,7 @@
 import type { InteractiveSession } from "../interaction/interactive-session.ts";
 import { observeUsageNotices } from "../interaction/usage-notices.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
-import type { AttachmentStore } from "../../transcript/attachment-store.ts";
+import type { AttachmentStore } from "../history/attachment-store.ts";
 import type { HostSession, SessionListener } from "../sessions/host-session.ts";
 import type { SessionDialogs } from "../sessions/dialogs.ts";
 import { SessionReports } from "./reports.ts";

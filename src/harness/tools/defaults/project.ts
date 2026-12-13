@@ -1,15 +1,15 @@
 import { lstatSync, realpathSync } from "node:fs";
-import path from "node:path";
+import { CONFIG_DEFINITIONS, projectConfigPath } from "../../config/loader.ts";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { isRecord } from "../../platform/record.ts";
-import { replaceConfigFile } from "../../workspace/config/file.ts";
+import { replaceConfigFile } from "../../config/file.ts";
 import { PROJECT_RESOURCE_MAX_BYTES, projectResourceVersion, readProjectResource } from "../../workspace/resources/text.ts";
 import { savedToolEntries, toolEntries } from "./entries.ts";
 
 const emptySettings = "{}\n";
 
 async function readProjectSettings(root: string) {
-	const config = path.join(root, ".pi", "configs", "tools.jsonc");
+	const config = projectConfigPath(root, CONFIG_DEFINITIONS.tools);
 	if (!lstatSync(config, { throwIfNoEntry: false })) return { file: config, bom: "", text: emptySettings, entries: undefined, stat: undefined };
 	const file = realpathSync.native(config);
 	const { bytes, stat } = await readProjectResource(file);

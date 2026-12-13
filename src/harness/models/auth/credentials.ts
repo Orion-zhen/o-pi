@@ -1,5 +1,5 @@
 import type { AuthOperationOptions, Credential, CredentialStore } from "@earendil-works/pi-ai";
-import { resolveConfigValueUncached } from "../../workspace/config/resolve-value.ts";
+import { resolveConfigValueUncached } from "../../config/resolve-value.ts";
 import { LockedEntries } from "./locked-entries.ts";
 
 const commands = new Map<string, string | undefined>();
