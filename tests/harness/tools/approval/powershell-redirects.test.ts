@@ -6,7 +6,7 @@ import { resolvePathGlobs } from "../../../../src/harness/tools/approval/rules/p
 import { evaluateShellGatePolicy } from "../../../../src/harness/tools/approval/rules/policy.ts";
 import { SessionApprovalStore } from "../../../../src/harness/tools/approval/rules/store.ts";
 
-const site = workspaceApprovalPaths({ bash: true, paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "C:\\Temp" });
+const site = workspaceApprovalPaths({ paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "C:\\Temp" });
 function inspect(command: string) {
 	return buildPowerShellApprovalRequest(command, { command, cwd: "C:/Temp/repo", env: {} }, site);
 }

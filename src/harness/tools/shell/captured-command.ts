@@ -1,4 +1,5 @@
-import { executeShell, type ShellCommand } from "./execute.ts";
+import { executeShell } from "./execute.ts";
+import type { ShellCommand } from "./runtime/spawn.ts";
 import { shellStructuredPreview } from "./output/structured.ts";
 import { OutputWindow } from "./output/capture.ts";
 import { createCaptureLog, type CaptureLocation } from "./output/log.ts";
@@ -10,7 +11,7 @@ import type { ShellExecutionResult, ShellToolDetails } from "./types.ts";
 const UPDATE_THROTTLE_MS = 100;
 
 /** 在命令所在机器落盘并生成预览，两种工作区共用输出预算与保留规则。 */
-export async function runCapturedShell(command: ShellCommand & { limits: ShellLimits }, location: CaptureLocation, signal?: AbortSignal, onUpdate?: (text: string) => void): Promise<ShellExecutionResult> {
+export async function runCapturedShell(command: ShellCommand & { timeout: number; limits: ShellLimits }, location: CaptureLocation, signal?: AbortSignal, onUpdate?: (text: string) => void): Promise<ShellExecutionResult> {
 	const { limits } = command;
 	const startedAt = Date.now();
 	const window = new OutputWindow(limits);

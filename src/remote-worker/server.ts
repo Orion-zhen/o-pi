@@ -4,7 +4,7 @@ import { resolveWorkspacePath } from "../harness/workspace/filesystem/kernel/wor
 import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { isFullyQualifiedPath } from "../harness/workspace/filesystem/kernel/access-policy.ts";
+import { isFullyQualifiedPath } from "../harness/platform/storage/paths.ts";
 import { captureGitRevision } from "../harness/observability/telemetry/revision.ts";
 import { findPowerShell } from "../harness/platform/process/shell-config.ts";
 import { resolvePythonVirtualEnvironment } from "../harness/tools/shell/runtime/environment.ts";
@@ -17,8 +17,8 @@ import { projectSkillHeaders, readProjectSkill } from "../harness/context/skills
 import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tools/defaults/project.ts";
 import { workspaceMcp } from "./mcp.ts";
 import { workspaceFiles } from "./file-service.ts";
-import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
-import { createModelShell, executeBash } from "./command.ts";
+import { shellEnvironmentVariables, modelShellEnvironment } from "./environment.ts";
+import { createWorkerShell } from "./command.ts";
 import type { BoundWorkspace } from "./stdio.ts";
 import { listDirectory, regularFileStat, readVersionedFile } from "./files.ts";
 import { sendProjectConfig } from "./project-config.ts";
@@ -38,11 +38,10 @@ function resolveWorkspaceDirectories(input: string) {
 
 export function openWorkspace(input: string): BoundWorkspace {
 	const { root, homeDirectory } = resolveWorkspaceDirectories(input);
-	const bashPath = process.platform === "win32" ? undefined : resolveBashExecutable();
+	const shell = createWorkerShell(root);
 	const workspacePath = (name: string) => resolveWorkspacePath(root, name, path, realpath);
 	const files = workspaceFiles(root);
 	const mcp = workspaceMcp(root);
-	const modelShell = createModelShell(bashPath);
 
 	const handle: BoundWorkspace["handle"] = async (request, signal, reply) => {
 		const { output, json, record } = reply;
@@ -75,11 +74,11 @@ export function openWorkspace(input: string): BoundWorkspace {
 				await output(Buffer.from(text));
 				return code;
 			}
-			case "bash": return executeBash(bashPath, request[1], root, signal, output);
+			case "bash": return shell.manual(request[1], request[2], signal, output);
 			case "model-shell": {
 				const call = request[1];
 				if (call?.shell !== "bash" && call?.shell !== "powershell") throw new Error("Unknown model shell");
-				return modelShell(call, signal, reply);
+				return shell.model(call, signal, reply);
 			}
 			case "workspace-is-directory": return directoryExists(root, signal);
 			case "list": return records(listDirectory(request[1]));

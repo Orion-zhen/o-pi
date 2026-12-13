@@ -1,8 +1,8 @@
 import type { WorkspaceSite } from "../../../workspace/site.ts";
 import path from "node:path";
 
-export function workspaceApprovalPaths(site: Pick<WorkspaceSite, "homeDirectory" | "temporaryDirectory" | "paths" | "bash">) {
-	return { pathApi: site.paths, get bash() { return site.bash; }, get homeDirectory() { return site.homeDirectory; },
+export function workspaceApprovalPaths(site: Pick<WorkspaceSite, "homeDirectory" | "temporaryDirectory" | "paths">) {
+	return { pathApi: site.paths, get homeDirectory() { return site.homeDirectory; },
 		isTemporaryPath: temporaryPathChecker(site.temporaryDirectory, site.paths) };
 }
 

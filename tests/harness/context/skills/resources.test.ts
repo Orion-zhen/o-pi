@@ -5,7 +5,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { localFileRoutes } from "../../../../src/harness/tools/files/workspace/bind.ts";
 import { bindWorkspaceTools } from "../../../../src/harness/session/workspace.ts";
 import { localLspCommands } from "../../../../src/harness/workspace/lsp/index.ts";
-import { prepareLocalShell } from "../../../../src/harness/tools/shell/local.ts";
+import { localShell } from "../../../../src/harness/tools/shell/local.ts";
 import { executeTool } from "../../tools/files/fixture.ts";
 import { workspaceTools } from "../../../helpers/workspace-tools.ts";
 import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
@@ -20,7 +20,7 @@ async function start() {
 	await writeFile(file, "---\nname: demo\ndescription: Demo\n---\nUse the checklist.\n");
 	const ctx = { cwd: temp.path, sessionManager: SessionManager.create(temp.path, temp.path), isProjectTrusted: () => true };
 	const documentAnalysis = vi.fn();
-	const tools = workspaceTools({ ...localSession({ sharedLsp: true }), openTools: () => bindWorkspaceTools(localFileRoutes(lspOperations({ documentAnalysis })), localLspCommands, prepareLocalShell) }, temp.path, ctx.sessionManager, file, "project");
+	const tools = workspaceTools({ ...localSession({ sharedLsp: true }), openTools: () => bindWorkspaceTools(localFileRoutes(lspOperations({ documentAnalysis })), localLspCommands, localShell) }, temp.path, ctx.sessionManager, file, "project");
 	onTestFinished(() => tools.close(ctx));
 	return { root, documentAnalysis, session: ctx.sessionManager,
 		load: () => tools.load("demo", ctx),

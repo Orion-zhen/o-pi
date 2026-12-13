@@ -22,10 +22,14 @@ interface PreparedShell {
 	withAskpass?(command: string, ask: Askpass): RunShell;
 }
 
-export interface ShellWorkspace extends Pick<WorkspaceSite, "hasPowerShell" | "paths" | "cwd"> {
-	skills: ShellSkillSite;
+export interface ShellBackend {
+	runUserBash(command: string, ctx: ToolContext, onData: (data: Buffer) => void, skills: ShellSkillSite): Promise<number>;
 	prepare(call: { shell: ShellName; command: string; source: string; cwd: string; timeout: number; config: ShellToolsConfig;
 		session: Omit<ShellSessionMetadata, "sessionFile">; hostSessionFile: string; signal: AbortSignal | undefined }): Promise<PreparedShell>;
+}
+
+interface ShellWorkspace extends ShellBackend, Pick<WorkspaceSite, "hasPowerShell" | "paths" | "cwd"> {
+	skills: ShellSkillSite;
 }
 
 function powerShellCommand(source: string): string {
@@ -34,25 +38,22 @@ function powerShellCommand(source: string): string {
 if ($?) { exit 0 }
 if ($PSVersionTable.PSVersion.Major -eq 5 -and $LASTEXITCODE -eq 0 -and $Error[0].FullyQualifiedErrorId -like 'NativeCommandError*') { exit 0 }
 exit 1`;
-	return `. ([scriptblock]::Create('${script.replace(/['\u2018-\u201b]/gu, "$&$&")}'))`;
+	return `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8
+. ([scriptblock]::Create('${script.replace(/['\u2018-\u201b]/gu, "$&$&")}'))`;
 }
 
 export function createShellCalls(site: ShellWorkspace) {
 	// Pi 在 tool_call 和 execute 中使用同一个参数对象。只执行一次已经审批的快照。
 	const saved = new WeakMap<ShellParams, RunShell>();
 
-	function resolveSkills(shell: ShellName, params: ShellParams, ctx: ToolContext, signal?: AbortSignal) {
-		return resolveShellSkillPaths(shell, params, ctx, site.skills, signal);
-	}
-
 	async function prepare(shell: ShellName, params: ShellParams, ctx: ToolContext, signal = ctx.signal) {
-		const script = await resolveSkills(shell, params, ctx, signal);
+		const script = await resolveShellSkillPaths(shell, params, ctx, site.skills, signal);
 		if (script.kind === "error") return script;
 		const config = await loadShellToolsConfig();
 		const cwd = site.paths.resolve(site.cwd(ctx), script.workdir ?? ".");
 		const { sessionManager, model, thinkingLevel } = ctx;
-		const session = { sessionId: sessionManager.getSessionId(),
-			...(model && { provider: model.provider, model: model.id }), ...(thinkingLevel !== undefined && { reasoningLevel: thinkingLevel }) };
+		const session = { sessionId: sessionManager.getSessionId(), reasoningLevel: thinkingLevel,
+			...(model && { provider: model.provider, model: model.id }) };
 		const command = shell === "powershell" ? powerShellCommand(script.command) : script.command;
 		const bound = await site.prepare({ shell, command, source: params.command, cwd, config, session, hostSessionFile: sessionManager.getSessionFile(), signal,
 			timeout: params.timeout ?? config.default_timeout_seconds });
@@ -63,7 +64,10 @@ export function createShellCalls(site: ShellWorkspace) {
 	}
 
 	return {
-		hasPowerShell: site.hasPowerShell, prepare, resolveSkills,
+		hasPowerShell: site.hasPowerShell, prepare,
+		runUserBash(command: string, ctx: ToolContext, onData: (data: Buffer) => void) {
+			return site.runUserBash(command, ctx, onData, site.skills);
+		},
 		async execute(shell: ShellName, input: ShellParams, ctx: ToolContext, runtime: ExecuteShellRuntime) {
 			const approved = saved.get(input);
 			if (approved) {

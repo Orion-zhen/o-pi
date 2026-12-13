@@ -20,6 +20,7 @@ const globalQueries = [
 	obj({ query: lit("continueSessionSearch"), id: requestId }),
 	obj({ query: lit("moduleConfig"), id: moduleConfigId }),
 	obj({ query: lit("searchApiKeyAvailable"), config: short }),
+	obj({ query: lit("bashAvailable"), config: short }),
 	obj({ query: lit("guiConfig") }),
 	obj({ query: lit("mcpConfig") }),
 	obj({ query: lit("sshConfig") }),
@@ -72,6 +73,7 @@ export interface ClientQueryResults {
 	modelServiceCatalog: ModelServiceCatalog;
 	moduleConfig: ModuleConfigDocument;
 	searchApiKeyAvailable: boolean;
+	bashAvailable: boolean;
 	guiConfig: GuiConfigDocument;
 	image: string;
 	toolOutput: ToolResultView;

@@ -21,7 +21,7 @@ import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
 import { SettingsDisclosure, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
 import { SearchProviderSettings } from "./search-provider-settings.tsx";
-import { SearchApiKeyRow } from "./search-api-key-control.tsx";
+import { AvailabilityRow } from "./availability-row.tsx";
 
 interface Props {
 	title: string; id: ModuleConfigId; query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean;
@@ -78,11 +78,15 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		if (field.type === "defaultTools") return <DefaultToolsRow key={field.path} label={schema.title} tools={tools} disabled={locked}
 			value={value} defaultValue={defaultValue} change={value => change(field.path, value)} />;
 		const reset = { defaultValue, apply: () => change(field.path, undefined) };
-		if (id === "webTools" && field.path.startsWith("websearch.") && field.path.endsWith(".api_key") && typeof value === "string") {
-			const label = schema.title;
-			return <SearchApiKeyRow key={field.path} label={label} reset={{ value, ...reset }} disabled={locked} config={value} query={query}>
-				<Input aria-label={label} value={value} disabled={locked} onChange={event => change(field.path, event.target.value)} />
-			</SearchApiKeyRow>;
+		const bash = id === "shellTools" && field.path === "bash_path";
+		const apiKey = id === "webTools" && field.path.startsWith("websearch.") && field.path.endsWith(".api_key");
+		if ((bash || apiKey) && (typeof value === "string" || value === null)) {
+			const config = value ?? "";
+			return <AvailabilityRow key={field.path} label={schema.title} reset={{ value, ...reset }} disabled={locked}
+				check={bash ? "bashAvailable" : "searchApiKeyAvailable"} config={config} query={query}>
+				<Input aria-label={schema.title} value={config} disabled={locked}
+					onChange={({ target }) => change(field.path, bash && !target.value ? null : target.value)} />
+			</AvailabilityRow>;
 		}
 		return <ConfigRow key={field.path} field={field} schema={schema} valueAt={valueAt} disabled={locked} reset={reset}
 			models={models} currentModel={currentModel} change={value => change(field.path, value)} />;

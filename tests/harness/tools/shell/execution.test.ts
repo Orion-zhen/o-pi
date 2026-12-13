@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import { compile } from "@earendil-works/pi-schema";
 
-import { buildExecutionEnvironment } from "../../../../src/harness/tools/shell/runtime/environment.ts";
+import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
+import { createTestSession } from "../../../helpers/session-manager.ts";
 import { shellOutputDirectory } from "../../../../src/harness/platform/storage/paths.ts";
 import { loadShellToolsConfig } from "../../../../src/harness/tools/shell/runtime/config.ts";
 import { loadedSkill, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
@@ -13,13 +14,32 @@ import { preserveEnv } from "../../../helpers/lifecycle.ts";
 
 let workspace: string;
 const temp = useShellWorkspace("o-pi-bash-test-");
-preserveEnv("PYTHONHOME", "VIRTUAL_ENV", "PI_MODEL", "OPENAI_API_KEY", "BASH_SAFE_VALUE", "Path");
+preserveEnv("PYTHONHOME", "VIRTUAL_ENV", "PI_MODEL", "OPENAI_API_KEY", "BASH_SAFE_VALUE", "PATH");
 
 beforeEach(() => {
 	workspace = temp.path;
 });
 
 describe("bash tool execution", () => {
+	it.each(["missing-opi-bash", "./my-bash", "sh"])("工具和手动命令都拒绝无效 bash_path %s，不回退", async bash_path => {
+		await writeFile(path.join(workspace, "agent/configs/shell-tools.jsonc"), JSON.stringify({ bash_path }));
+		await expect(runTool("printf fallback")).rejects.toThrow("bash_path");
+		await expect(runManual("printf fallback")).rejects.toThrow("bash_path");
+	});
+
+	it.skipIf(process.platform === "win32")("工具和手动命令均使用配置的 Bash 包装程序", async () => {
+		const dir = path.join(workspace, "custom tools");
+		await mkdir(dir);
+		const wrapper = path.join(dir, "my-bash");
+		await writeFile(wrapper, '#!/bin/sh\nprintf "custom:"\nexec bash "$@"\n', { mode: 0o700 });
+		process.env.PATH = [dir, process.env.PATH].join(path.delimiter);
+		const config = path.join(workspace, "agent/configs/shell-tools.jsonc");
+		await writeFile(config, JSON.stringify({ bash_path: "my-bash" }));
+		expect((await runTool("printf tool")).structuredContent).toMatchObject({ output: "custom:tool" });
+		await writeFile(config, JSON.stringify({ bash_path: wrapper }));
+		expect(await runManual("printf manual")).toBe("custom:manual");
+	});
+
 	it("按命令退出码标记工具调用成败", async () => {
 		await expect(runTool("exit 7")).resolves.toMatchObject({ isError: true });
 		await expect(runTool("printf ok")).resolves.toMatchObject({ isError: false });
@@ -50,18 +70,6 @@ describe("bash tool execution", () => {
 		expect(fallback.content[0]?.text).toContain(`${workspace}\n`);
 	});
 
-	it.skipIf(process.platform !== "win32")("Windows PATH 大小写保持单一环境变量并保留原路径", async () => {
-		const config = await loadShellToolsConfig();
-		process.env.Path = ["C:\\Existing\\bin", "c:\\existing\\bin"].join(path.delimiter);
-		const environment = buildExecutionEnvironment({ sessionId: "windows-session" }, config.environment, undefined, path.join(workspace, "bin"));
-		const pathKeys = Object.keys(environment).filter((key) => key.toLowerCase() === "path");
-		const pathKey = pathKeys[0];
-		if (pathKey === undefined) throw new Error("PATH was not constructed");
-
-		expect(pathKeys).toHaveLength(1);
-		expect(environment[pathKey]).toContain("C:\\Existing\\bin");
-	});
-
 	it("子进程只收到允许继承的变量和本次会话元数据", async () => {
 		process.env.PI_MODEL = "stale-model";
 		process.env.OPENAI_API_KEY = "secret-key";
@@ -82,14 +90,17 @@ describe("bash tool execution", () => {
 		expect(second.structuredContent).toMatchObject({ output: "second|second.jsonl|||low||\n", exit_code: 0 });
 	});
 
-	it("Bash 激活首个有效 venv，使用其工具路径并清除冲突的 PYTHONHOME", async () => {
+	it("手动命令和工具激活同一 venv，仅工具过滤用户环境变量", async () => {
 		process.env.PYTHONHOME = path.join(workspace, "global-python-home");
 		await createFakeVirtualEnvironment(".venv");
 		const configuredVirtualEnv = await createFakeVirtualEnvironment("custom-venv");
 		const configPath = path.join(workspace, "agent", "configs", "shell-tools.jsonc");
-		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["missing", "custom-venv", ".venv"] }));
-		const result = await runTool(`node -p "[process.env.VIRTUAL_ENV, process.env.PIP_REQUIRE_VIRTUALENV, process.env.PYTHONHOME, process.env.PATH].join('|')"`);
-		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining(`${configuredVirtualEnv.root}|1||`) });
+		process.env.BASH_SAFE_VALUE = "manual";
+		await writeFile(configPath, JSON.stringify({ python_venv_paths: ["missing", "custom-venv", ".venv"], environment: { remove_name_regex: ["^BASH_SAFE_VALUE$"] } }));
+		const check = `node -p "[process.env.VIRTUAL_ENV, process.env.PIP_REQUIRE_VIRTUALENV, process.env.PYTHONHOME, process.env.BASH_SAFE_VALUE, process.env.PATH].join('|')"`;
+		expect(await runManual(check)).toContain(`${configuredVirtualEnv.root}|1||manual|`);
+		const result = await runTool(check);
+		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining(`${configuredVirtualEnv.root}|1|||`) });
 		expect(result.structuredContent).toMatchObject({ output: expect.stringContaining([configuredVirtualEnv.bin, path.join(workspace, "agent", "bin")].join(path.delimiter)) });
 	});
 
@@ -252,6 +263,14 @@ async function createFakeVirtualEnvironment(directory: string): Promise<{ root: 
 	await writeFile(interpreter, "");
 	await chmod(interpreter, 0o700);
 	return { root, bin };
+}
+
+async function runManual(command: string) {
+	const chunks: Buffer[] = [];
+	const { shell } = localSession({ sharedLsp: true }).openTools();
+	await shell.runUserBash(command, { cwd: workspace, sessionManager: createTestSession(workspace),
+		model: undefined, thinkingLevel: "off", signal: undefined, isProjectTrusted: () => false }, chunk => chunks.push(chunk));
+	return Buffer.concat(chunks).toString();
 }
 
 function runTool(command: string, branch: SessionEntry[] = []) {

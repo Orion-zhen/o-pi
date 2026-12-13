@@ -1,19 +1,38 @@
 import path from "node:path";
-import { createLocalBashOperations, createLocalPowerShellOperations } from "./runtime/local-operations.ts";
+import { getBashConfig, getPowerShellConfig } from "../../platform/process/shell-config.ts";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { runCapturedShell } from "./captured-command.ts";
-import type { ExecuteShellRuntime } from "./types.ts";
+import type { ShellBackend } from "./prepare.ts";
 import { withAskpass, type Askpass } from "./runtime/askpass.ts";
-import { buildExecutionEnvironment, resolvePythonVirtualEnvironment } from "./runtime/environment.ts";
-import type { ShellWorkspace } from "./prepare.ts";
+import { loadShellToolsConfig } from "./runtime/config.ts";
+import { buildExecutionEnvironment, buildUserEnvironment, resolvePythonVirtualEnvironment } from "./runtime/environment.ts";
+import { runShell } from "./runtime/wait-process.ts";
+import type { ExecuteShellRuntime } from "./types.ts";
 
-export const prepareLocalShell: ShellWorkspace["prepare"] = async ({ shell, command, cwd, config, timeout, session, hostSessionFile }) => {
+const runUserBash: ShellBackend["runUserBash"] = async (command, { cwd, signal }, onData) => {
+	const config = await loadShellToolsConfig();
+	const shell = getBashConfig(config.bash_path);
+	const venv = await resolvePythonVirtualEnvironment(cwd, config.python_venv_paths);
+	const env = buildUserEnvironment(venv, path.join(getAgentDir(), "bin"));
+	return runShell({ shell, command, cwd, env }, onData, signal);
+};
+
+const prepare: ShellBackend["prepare"] = async ({ shell: name, command, cwd, config, timeout, session, hostSessionFile }) => {
+	const shell = name === "bash" ? getBashConfig(config.bash_path) : getPowerShellConfig();
 	const venv = await resolvePythonVirtualEnvironment(cwd, config.python_venv_paths);
 	const env = buildExecutionEnvironment({ ...session, sessionFile: hostSessionFile }, config.environment, venv, path.join(getAgentDir(), "bin"));
-	const operations = shell === "bash" ? createLocalBashOperations() : createLocalPowerShellOperations();
-	function bind(command: string, ask?: Askpass) {
-		const prepared = { command, cwd, env, timeout, limits: config.limits, operations: ask ? withAskpass(operations, ask) : operations };
-		return ({ toolCallId, signal, onUpdate }: ExecuteShellRuntime) => runCapturedShell(prepared, { sessionId: session.sessionId, toolCallId }, signal, onUpdate);
+	const prepared = { shell, cwd, timeout, limits: config.limits };
+	function capture(command: string, env: NodeJS.ProcessEnv, { toolCallId, signal, onUpdate }: ExecuteShellRuntime) {
+		return runCapturedShell({ ...prepared, command, env }, { sessionId: session.sessionId, toolCallId }, signal, onUpdate);
 	}
-	return { env, run: bind(command), ...(shell === "bash" && (process.platform === "linux" || process.platform === "darwin") && { withAskpass: bind }) };
+	const run = (runtime: ExecuteShellRuntime) => capture(command, env, runtime);
+	if (name !== "bash" || (process.platform !== "linux" && process.platform !== "darwin")) return { env, run };
+	return {
+		env, run,
+		withAskpass(script: string, ask: Askpass) {
+			return (runtime: ExecuteShellRuntime) => withAskpass(ask, runtime.signal, extra => capture(script, { ...env, ...extra }, runtime));
+		},
+	};
 };
+
+export const localShell = { prepare, runUserBash };

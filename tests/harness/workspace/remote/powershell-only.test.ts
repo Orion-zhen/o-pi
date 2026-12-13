@@ -22,8 +22,7 @@ it.runIf(target)("只有 PowerShell 的 Windows 工作区可运行模型工具�
 		expect(await tools.approve({ type: "tool_call", toolName: "powershell", toolCallId: "ps", input }, ctx)).toBeUndefined();
 		const result = await executeTool(registered, "powershell", input, ctx);
 		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining(ctx.sessionManager.getSessionId()) });
-		const manual = tools.bash(ctx);
-		await expect(manual.exec(input.command, temp.path, { onData() {} })).rejects.toThrow(/bash/i);
+		await expect(tools.bash("pwd", ctx, () => {})).rejects.toThrow(/bash/i);
 		expect(await executeTool(registered, "powershell", { command: "Write-Output (Get-Location).Path" }, ctx))
 			.toMatchObject({ structuredContent: { exit_code: 0, output: expect.stringContaining(ws.root) } });
 	} finally { await ws.dispose(); }

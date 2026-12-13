@@ -1,6 +1,5 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { createLocalBashOperations } from "../../../../src/harness/tools/shell/runtime/local-operations.ts";
 import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import { beforeEach } from "vitest";
 import { SKILL_CONTEXT_ENTRY } from "../../../../src/harness/context/skills/types.ts";
@@ -9,7 +8,7 @@ import { bindShellTools } from "../../../../src/harness/tools/shell/register.ts"
 import type { ShellName } from "../../../../src/harness/tools/shell/runtime/platform.ts";
 import { captureTools } from "../../../helpers/tools.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
-import { runCapturedShell } from "../../../../src/harness/tools/shell/captured-command.ts";
+import { localShell } from "../../../../src/harness/tools/shell/local.ts";
 import { loadShellToolsConfig, type ShellLimits } from "../../../../src/harness/tools/shell/runtime/config.ts";
 import type { ExecuteShellRuntime } from "../../../../src/harness/tools/shell/types.ts";
 
@@ -41,7 +40,9 @@ export async function runBash(cwd: string, command: string, options: Pick<Execut
 	timeout?: number; limits?: Partial<ShellLimits>;
 } = {}) {
 	const config = await loadShellToolsConfig();
-	return runCapturedShell({ command, cwd, env: process.env, timeout: options.timeout ?? config.default_timeout_seconds,
-		limits: { ...config.limits, ...options.limits }, operations: createLocalBashOperations(),
-	}, { sessionId: "session", toolCallId: "capture" }, options.signal, options.onUpdate);
+	const { timeout = config.default_timeout_seconds, limits, ...runtime } = options;
+	const call = await localShell.prepare({ shell: "bash", command, source: command, cwd, timeout, signal: runtime.signal,
+		config: { ...config, limits: { ...config.limits, ...limits } }, session: { sessionId: "session", reasoningLevel: "off" },
+		hostSessionFile: path.join(cwd, "session.jsonl") });
+	return call.run({ toolCallId: "capture", ...runtime });
 }

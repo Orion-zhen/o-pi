@@ -7,6 +7,7 @@
 | 队列、图片、压缩、缓存保温 | `~/.pi/agent/configs/session.jsonc` |
 | 默认模型、常用模型、思考等级、超时、重试 | `~/.pi/agent/configs/model.jsonc` |
 | 工具选择、内置功能、Codemode | `~/.pi/agent/configs/tools.jsonc` |
+| [Bash 解释器和虚拟环境](../reference/harness/tools/shell.md#解释器选择) | `~/.pi/agent/configs/shell-tools.jsonc` |
 | 项目信任、技能、模板 | `~/.pi/agent/configs/resources.jsonc` |
 | Pi SDK 更新检查、会话提示和审批、完成提醒 | `~/.pi/agent/configs/notices.jsonc`，或 GUI 的“设置 → 消息通知” |
 | 自定义模型服务 | `~/.pi/agent/models.json`，或 GUI 的“设置 → 模型服务” |
@@ -14,7 +15,9 @@
 | 文件工具、网页工具、审批等 | `~/.pi/agent/configs/<模块>.jsonc` |
 | MCP 服务 | `~/.pi/agent/mcp.json`，或 GUI 的“设置 → 服务集成” |
 
-opi 不读写 Pi 的用户或项目 `settings.json`，也不会自动迁移。升级时只需按上表将想保留的字段写入对应模块。`shell_path` 和 `shell_command_prefix` 移至 `configs/shell-tools.jsonc`。模型服务、MCP、凭据和会话继续与 Pi 共享。
+opi 不读写 Pi 的用户或项目 `settings.json`，也不会自动迁移。升级时只需按上表将想保留的字段写入对应模块。模型服务、MCP、凭据和会话继续与 Pi 共享。
+
+升级时请从 `shell-tools.jsonc` 删除 `shell_path` 和 `shell_command_prefix`，即使它们的值是 `null`。要指定 Bash，请改用 `bash_path`。需要命令前缀时，请将初始化逻辑写入兼容 Bash 的包装程序。
 
 [随包默认配置](../../agent/defaults/)展示了各模块的出厂设置。用户文件支持注释和尾逗号，删除覆盖字段即可恢复默认。
 

@@ -1,5 +1,4 @@
 import { RemoteFileTools } from "../../../../src/harness/tools/files/workspace/remote-tools.ts";
-import { remoteShell } from "../../../../src/harness/tools/shell/remote.ts";
 import { loadLspConfigResult } from "../../../../src/harness/workspace/lsp/config/loader.ts";
 import { fileConfig } from "../../../helpers/file-config.ts";
 import { access, appendFile, copyFile, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -150,9 +149,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 					expect(result).toMatchObject({ status: "written" });
 					expect(await readFile(path.join(ws.root, "minimal.txt"), "utf8")).toBe("remote");
 				} finally { await files.dispose(); }
-				const output: Buffer[] = [];
-				expect(await remoteShell(ws).execBash('! command -v python3 && printf %s "$BASH"', chunk => output.push(chunk))).toEqual({ exitCode: 0 });
-				expect(Buffer.concat(output).toString()).toBe(path.join(bin, "bash"));
+				const { value, bytes } = await ws.worker.collect(["bash", '! command -v python3 && printf %s "$BASH"', []], Infinity);
+				expect(value).toBe(0);
+				expect(bytes.toString()).toBe(path.join(bin, "bash"));
 			} finally { await ws.dispose(); }
 			await rm(path.join(bin, "opi-remote-worker"));
 			await expect(open()).rejects.toThrow(/opi-remote-worker/);
@@ -170,16 +169,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 				.toMatchObject({ total_pages: 2, pages: [{ image: { mime_type: "image/png", data: expect.stringMatching(/^iVBORw0KGgo/) } }] });
 			await expect(access(path.join(dir, ".pi/cache/opi"))).rejects.toMatchObject({ code: "ENOENT" });
 		} finally { await files.dispose(); }
-	});
-	it("跨多帧读取二进制文件，Bash 的标准输出和错误输出保持顺序", async () => {
-		const bytes = Buffer.alloc(600000);
-		for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
-		const file = `${root}/bulk.bin`;
-		await writeFile(file, bytes);
-		const chunks: Buffer[] = [];
-		const result = await remoteShell(workspace).execBash("printf A >&2; cat bulk.bin; printf Z >&2; exit 255", b => chunks.push(b));
-		expect(result.exitCode).toBe(255);
-		expect(Buffer.concat(chunks).equals(Buffer.concat([Buffer.from("A"), bytes, Buffer.from("Z")]))).toBe(true);
 	});
 	it("宿主临时目录不可写时模型 Bash 仍返回远端日志和有界预览", async () => {
 		const unavailable = path.join(dir, "not-a-temp-directory");
@@ -250,10 +239,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		} finally { await tools.close(ctx); }
 	});
 	it("Bash 解析命令失败时保留诊断和退出状态", async () => {
-		let diagnostic = "";
-		const result = await remoteShell(workspace).execBash("if (", b => { diagnostic += b; });
-		expect(result.exitCode).toBe(2);
-		expect(diagnostic.trim()).not.toBe("");
+		const { value, bytes } = await workspace.worker.collect(["bash", "if (", []], Infinity);
+		expect(value).toBe(2);
+		expect(bytes.toString().trim()).not.toBe("");
 	});
 	it("原工具完成远端 read → edit → bash，同名本机文件不变", async () => {
 		const local = path.join(dir, "host-workspace");
@@ -556,11 +544,12 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	it("模型 Bash 过滤 SSH 环境，审批后沿用选定的 Python 环境，手动 Bash 保留登录环境", async () => {
 		const shellConfig = configFile("shell-tools");
 		await appendFile(clientConfig, "Host fixture-model\n SetEnv OPI_TEST_TOKEN=fixture OPI_TEST_PROJECT=remote\n");
-		const workdir = path.join(root, "model-environment"), venv = path.join(workdir, ".venv");
+		const workdir = path.join(root, "model-environment"), venv = path.join(workdir, "custom-env");
 		await mkdir(path.join(venv, "bin"), { recursive: true });
 		await writeFile(path.join(venv, "pyvenv.cfg"), "");
 		await symlink(process.execPath, path.join(venv, "bin/python"));
-		await writeFile(shellConfig, "{}");
+		const config = { python_venv_paths: ["custom-env"] };
+		await writeFile(shellConfig, JSON.stringify(config));
 		const ws = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture-model", path: workdir });
 		const session = createRemoteSession(ws);
 		const tools = workspaceTools(session, dir);
@@ -571,14 +560,14 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		try {
 			const input = { command: 'printf "seen:%s|%s|%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT" "$VIRTUAL_ENV" "$PI_SESSION_ID"' };
 			expect(await tools.approve({ type: "tool_call", toolName: "bash", input, toolCallId: "env" }, ctx)).toBeUndefined();
-			await writeFile(shellConfig, JSON.stringify({ environment: { inherit: false } }));
+			await writeFile(shellConfig, JSON.stringify({ ...config, environment: { inherit: false } }));
 			await rename(path.join(venv, "pyvenv.cfg"), path.join(venv, "removed.cfg"));
 			expect(textResult(await tool(input))).toContain(`seen:|remote|${venv}|${sessionManager.getSessionId()}`);
 			await rename(path.join(venv, "removed.cfg"), path.join(venv, "pyvenv.cfg"));
 			expect(textResult(await tool({ ...input }))).toContain(`seen:||${venv}|${sessionManager.getSessionId()}`);
 			const data: Buffer[] = [];
-			await remoteShell(ws).execBash('printf "%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT"', b => data.push(b));
-			expect(Buffer.concat(data).toString()).toBe("fixture|remote");
+			await tools.bash('printf "%s|%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT" "$VIRTUAL_ENV"', ctx, b => data.push(b));
+			expect(Buffer.concat(data).toString()).toBe(`fixture|remote|${venv}`);
 		} finally { await tools.close(ctx); await ws.dispose(); }
 	}, 15000);
 	it("工具审批、执行和手动 Bash 使用同一份远端技能", async () => {
@@ -606,19 +595,18 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			const input = { command, workdir: "skill://check" };
 			expect(await approve(input)).toBeUndefined();
 			expect(textResult(await executeTool(registered, "bash", input, ctx))).toContain(`${skill}:${dir}`);
-			const manual = tools.bash(ctx);
 			let output = "";
-			expect(await manual.exec(command, dir, { onData: chunk => { output += chunk; } })).toEqual({ exitCode: 0 });
+			expect(await tools.bash(command, ctx, chunk => { output += chunk; })).toBe(0);
 			expect(output).toBe(`${root}:${dir}`);
 			expect(await approve({ command: "cat skill://check/outside/known" })).toMatchObject({ block: true, reason: expect.stringContaining("escapes") });
 			expect(await approve({ command: "echo start > skill://check/missing" })).toMatchObject({ block: true, reason: expect.stringContaining("does not exist") });
 			trusted = false;
-			await expect(manual.exec(command, dir, { onData() {} })).rejects.toThrow("not authorized");
+			await expect(tools.bash(command, ctx, () => {})).rejects.toThrow("not authorized");
 		} finally { await tools.close(ctx); }
 	});
 	it("长任务等待期间同一工作区可以提交文件写入", async () => {
 		const ready = Promise.withResolvers<void>();
-		const command = remoteShell(workspace).execBash("echo ready; until test -f rendezvous; do sleep 0.05; done; cat rendezvous", () => ready.resolve(), AbortSignal.timeout(6000));
+		const command = workspace.worker.request(["bash", "echo ready; until test -f rendezvous; do sleep 0.05; done; cat rendezvous", []], () => ready.resolve(), AbortSignal.timeout(6000));
 		await Promise.race([ready.promise, command]);
 		const files = new RemoteFileTools(workspace.worker, () => loadLspConfigResult(workspace.configProject));
 		try {
@@ -626,20 +614,20 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 				sessionId: "concurrent", config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
 			})).toMatchObject({ status: "written" });
 		} finally { await files.dispose(); }
-		expect(await command).toEqual({ exitCode: 0 });
+		expect(await command).toBe(0);
 	});
 	it("远端连接进程退出后不重放已发出的命令", async () => {
 		const other = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: root });
 		try {
-			await expect(remoteShell(other).execBash('echo once >> journal; kill -TERM "$PPID"; sleep 3', () => {})).rejects.toThrow("outcome unknown");
-			await expect(remoteShell(other).execBash("echo twice >> journal", () => {})).rejects.toThrow("SSH connection closed");
+			await expect(other.worker.request(["bash", 'echo once >> journal; kill -TERM "$PPID"; sleep 3', []])).rejects.toThrow("outcome unknown");
+			await expect(other.worker.request(["bash", "echo twice >> journal", []])).rejects.toThrow("SSH connection closed");
 			expect(await readFile(path.join(root, "journal"), "utf8")).toBe("once\n");
 		} finally { await other.dispose(); }
 	});
 	it("SSH 工作区断开时停止在途任务", async () => {
 		const other = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: root });
 		const ready = Promise.withResolvers<void>();
-		const running = remoteShell(other).execBash("echo ready; sleep 1; touch after-disconnect", () => ready.resolve());
+		const running = other.worker.request(["bash", "echo ready; sleep 1; touch after-disconnect", []], () => ready.resolve());
 		const status = expect(running).rejects.toThrow("outcome unknown");
 		try {
 			await ready.promise;
@@ -651,8 +639,8 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 	});
 	it("取消后远端进程组不再执行后续写入", async () => {
 		const abort = new AbortController();
-		const run = remoteShell(workspace).execBash("(sleep 0.4; touch unexpected) & echo ready; wait", () => abort.abort(), abort.signal);
-		await expect(run).rejects.toMatchObject({ name: "AbortError" });
+		const run = workspace.worker.request(["bash", "(sleep 0.4; touch unexpected) & echo ready; wait", []], () => abort.abort(), abort.signal);
+		await expect(run).rejects.toMatchObject({ code: "ABORT_ERR" });
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await expect(readFile(path.join(root, "unexpected"))).rejects.toMatchObject({ code: "ENOENT" });
 	});

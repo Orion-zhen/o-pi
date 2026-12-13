@@ -1,5 +1,5 @@
 import { execSync, spawnSync } from "node:child_process";
-import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../platform/process/shell-config.ts";
+import { findBash, SHELL_COMMAND_ENV_VAR } from "../platform/process/shell-config.ts";
 
 /** $$ 和 $! 转义单字符，无效的 ${...} 整段保留，不展开其中的变量。 */
 function expandTemplate(config: string, lookup: (name: string) => string): string {
@@ -23,24 +23,22 @@ export function getConfigValueEnvVarNames(config: string): string[] {
 
 function executeCommandUncached(command: string): string | undefined {
 	if (process.platform !== "win32") return executeWithDefaultShell(command);
-	try {
-		const { shell, args, commandTransport = "argv" } = getShellConfig();
-		const stdin = commandTransport === "stdin";
-		const result = spawnSync(shell, commandTransport === "argv" ? [...args, command] : args, {
-			encoding: "utf-8",
-			env: commandTransport === "env" ? { ...process.env, [SHELL_COMMAND_ENV_VAR]: command } : undefined,
-			input: stdin ? command : undefined,
-			timeout: 10000,
-			stdio: [stdin ? "pipe" : "ignore", "pipe", "ignore"],
-			windowsHide: true,
-		});
-		// 只有找不到配置的 shell 才回退，命令执行失败不能重跑。
-		if (result.error && "code" in result.error && result.error.code === "ENOENT") return executeWithDefaultShell(command);
-		if (result.error || result.status !== 0) return undefined;
-		return result.stdout.trim() || undefined;
-	} catch {
-		return executeWithDefaultShell(command);
-	}
+	const bash = findBash(null);
+	if ("error" in bash) return executeWithDefaultShell(command);
+	const { executable, args, transport } = bash;
+	const stdin = transport === "stdin";
+	const result = spawnSync(executable, transport === "argv" ? [...args, command] : args, {
+		encoding: "utf-8",
+		env: transport === "env" ? { ...process.env, [SHELL_COMMAND_ENV_VAR]: command } : undefined,
+		input: stdin ? command : undefined,
+		timeout: 10000,
+		stdio: [stdin ? "pipe" : "ignore", "pipe", "ignore"],
+		windowsHide: true,
+	});
+	// 探测后解释器可能已被移除。命令一旦启动就不重跑。
+	if (result.error && "code" in result.error && result.error.code === "ENOENT") return executeWithDefaultShell(command);
+	if (result.error || result.status !== 0) return undefined;
+	return result.stdout.trim() || undefined;
 }
 
 function executeWithDefaultShell(command: string): string | undefined {
@@ -49,6 +47,7 @@ function executeWithDefaultShell(command: string): string | undefined {
 			encoding: "utf-8",
 			timeout: 10000,
 			stdio: ["ignore", "pipe", "ignore"],
+			windowsHide: true,
 		});
 		return output.trim() || undefined;
 	} catch {

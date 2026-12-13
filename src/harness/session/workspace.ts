@@ -4,13 +4,11 @@ import type { PromptWorkspace } from "../context/system-prompt/service.ts";
 import type { captureGitRevision } from "../observability/telemetry/revision.ts";
 import type { LoadToolDefaults } from "../tools/defaults/source.ts";
 import type { WorkspaceMcp } from "../tools/mcp/workspace.ts";
-import type { BashOperations } from "../tools/shell/runtime/local-operations.ts";
 import type { AgentWorkspace, AgentWorkspaceContext } from "../tools/subagent/workspace.ts";
 import type { WorkspaceSite } from "../workspace/site.ts";
-import type { ToolContext } from "./tools/context.ts";
 import type { FileRoutes } from "../tools/files/workspace/routes.ts";
 import type { ShellSkillSite } from "../tools/shell/skill-resource.ts";
-import { createShellCalls, type ShellWorkspace } from "../tools/shell/prepare.ts";
+import { createShellCalls, type ShellBackend } from "../tools/shell/prepare.ts";
 import { bindFileWorkspace, type FileWorkspace } from "../tools/files/workspace/bind.ts";
 import type { LspCommands } from "../workspace/lsp/commands.ts";
 import type { ApprovalWorkspace } from "../tools/approval/session.ts";
@@ -26,7 +24,6 @@ export interface HarnessWorkspace {
 	site: WorkspaceSite;
 	prompt: PromptWorkspace;
 	agentWorkspace(ctx: AgentWorkspaceContext): AgentWorkspace;
-	userBash(shell: WorkspaceTools["shell"], ctx: ToolContext, shellPath?: string): BashOperations;
 	openTools(): WorkspaceTools;
 	closeTools(reason: "quit" | "reload"): Promise<void>;
 	discoverProjectResources(cwd: string, resources: WorkspaceResources): void | Promise<void>;
@@ -35,7 +32,7 @@ export interface HarnessWorkspace {
 	gitRevision: typeof captureGitRevision;
 }
 
-export function bindWorkspaceTools(routes: FileRoutes, lsp: LspCommands, prepare: ShellWorkspace["prepare"]): WorkspaceTools {
+export function bindWorkspaceTools(routes: FileRoutes, lsp: LspCommands, { prepare, runUserBash }: ShellBackend): WorkspaceTools {
 	const site = routes.workspace.location;
 	const skills: ShellSkillSite = {
 		paths: site.paths, realpathExisting: site.realpathExisting,
@@ -45,5 +42,5 @@ export function bindWorkspaceTools(routes: FileRoutes, lsp: LspCommands, prepare
 			return owner ? "Shell cannot access skills on another filesystem. Use file tools instead." : "Skill is not authorized in this workspace.";
 		},
 	};
-	return { site, shell: createShellCalls({ ...site, prepare, skills }), files: bindFileWorkspace(routes), lsp };
+	return { site, shell: createShellCalls({ ...site, prepare, runUserBash, skills }), files: bindFileWorkspace(routes), lsp };
 }

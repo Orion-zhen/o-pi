@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { WorkspaceInfo } from "../protocol.ts";
-import { isFullyQualifiedPath } from "../../filesystem/kernel/access-policy.ts";
+import { isFullyQualifiedPath } from "../../../platform/storage/paths.ts";
 
 function readRemotePathString(value: unknown): string {
 	if (typeof value !== "string" || value.includes("\0")) throw new Error("Invalid remote path");

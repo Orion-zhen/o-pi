@@ -26,7 +26,6 @@
  * SOFTWARE.
  */
 import type { BashExecutionMessage } from "../../session/history/messages.ts";
-import type { BashOperations } from "./runtime/local-operations.ts";
 import { createCaptureLog } from "./output/log.ts";
 import { takeTailBytes } from "./output/utf8.ts";
 
@@ -86,14 +85,13 @@ function tail(output: string) {
 }
 
 /** 用户直接执行的命令保留连续输出，超限时单独保存完整日志。 */
-export async function executeUserBash(command: string, cwd: string, operations: BashOperations,
-	{ signal, onChunk }: { signal: AbortSignal; onChunk(text: string): void }): Promise<BashResult> {
+export async function captureUserBash(run: (onData: (data: Buffer) => void) => Promise<number>,
+	signal: AbortSignal, onChunk: (text: string) => void): Promise<BashResult> {
 	const decoder = new TextDecoder();
 	const chunks: string[] = [];
 	let pending = "";
 	let bytes = 0;
 	let discarded = false;
-	let accepting = true;
 	const log = await createCaptureLog({ temporary: true }, Infinity);
 	function append(raw: string) {
 		const text = raw.replace(ansiRegex, "").replace(/[\x00-\x08\x0B-\x1F\uFFF9-\uFFFB]/g, "");
@@ -112,22 +110,19 @@ export async function executeUserBash(command: string, cwd: string, operations: 
 		onChunk(text);
 	}
 	function onData(data: Buffer) {
-		if (!accepting) return;
 		const split = splitIncompleteAnsiSuffix(pending + decoder.decode(data, { stream: true }));
 		pending = split.pending;
 		append(split.complete);
 	}
 	let exitCode: number | undefined;
 	try {
-		({ exitCode } = await operations.exec(command, cwd, { signal, onData }));
+		exitCode = await run(onData);
 	} catch (error) {
 		if (!signal.aborted) {
-			accepting = false;
 			await log.discard();
 			throw error;
 		}
 	}
-	accepting = false;
 	const cancelled = signal.aborted;
 	append(pending + decoder.decode());
 	const raw = chunks.join("");

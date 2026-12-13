@@ -1,176 +1,96 @@
-import { accessSync, constants } from "node:fs";
-import { delimiter, resolve, win32 } from "node:path";
+import { spawnSync } from "node:child_process";
+import path, { basename, delimiter, relative, resolve, win32 } from "node:path";
 import which from "which";
-import { spawnSync } from "child_process";
+import { isFullyQualifiedPath } from "../storage/paths.ts";
 
 export interface ShellConfig {
-	shell: string;
+	executable: string;
 	args: string[];
-	commandTransport?: "argv" | "stdin" | "env";
+	transport: "argv" | "stdin" | "env";
 }
 
+const windows = process.platform === "win32";
 export const SHELL_COMMAND_ENV_VAR = "PI_BASH_COMMAND";
-
-function isLegacyWslBashPath(path: string): boolean {
-	const normalized = win32.normalize(path).toLowerCase();
-	const systemRoot = process.env.SystemRoot;
-	if (systemRoot) {
-		if (!/^[a-z]:[\\/]/i.test(systemRoot)) return false;
-		return ["System32", "Sysnative"].some(
-			(directory) => normalized === win32.join(systemRoot, directory, "bash.exe").toLowerCase(),
-		);
-	}
-
-	return /^[a-z]:\\windows\\(?:system32|sysnative)\\bash\.exe$/.test(normalized);
-}
-
 const WINDOWS_ENV_COMMAND_RUNNER = `: "\${${SHELL_COMMAND_ENV_VAR}?pi: the command was not passed in ${SHELL_COMMAND_ENV_VAR}}"; eval -- "unset ${SHELL_COMMAND_ENV_VAR}; $${SHELL_COMMAND_ENV_VAR}"`;
 
-function getBashShellConfig(shell: string): ShellConfig {
-	if (isLegacyWslBashPath(shell)) return { shell, args: ["-s"], commandTransport: "stdin" };
-	if (process.platform === "win32" && isWindowsBashPath(shell)) {
-		return { shell, args: ["-c", WINDOWS_ENV_COMMAND_RUNNER], commandTransport: "env" };
+function bashConfig(executable: string): ShellConfig {
+	if (!windows) return { executable, args: ["-c"], transport: "argv" };
+	const file = win32.normalize(executable).toLowerCase();
+	const root = process.env.SystemRoot;
+	if (root && ["System32", "Sysnative"].some(dir => file === win32.join(root, dir, "bash.exe").toLowerCase())) {
+		return { executable, args: ["-s"], transport: "stdin" };
 	}
-	return { shell, args: ["-c"] };
+	if (file.split("\\").includes("windowsapps")) return { executable, args: ["-c"], transport: "argv" };
+	return { executable, args: ["-c", WINDOWS_ENV_COMMAND_RUNNER], transport: "env" };
 }
 
-function isWindowsBashPath(path: string): boolean {
-	const segments = win32.normalize(path).toLowerCase().split("\\");
-	const name = segments.pop();
-	return (name === "bash.exe" || name === "bash") && !segments.includes("windowsapps");
+function executableAt(file: string) {
+	const match = which.sync(file, { nothrow: true, pathExt: ".EXE" });
+	return match && !relative(file, match) ? file : undefined;
 }
 
-function shellPathExists(path: string): boolean {
-	try {
-		accessSync(path, constants.F_OK);
-		return true;
-	} catch {
-		return false;
+function findExecutableOnPath(name: string) {
+	// Windows 的 which 会先搜索当前目录，这里只查 PATH。
+	for (const entry of process.env.PATH?.split(delimiter) ?? []) {
+		const directory = windows && /^".*"$/.test(entry) ? entry.slice(1, -1) : entry;
+		if (!directory) continue;
+		const file = which.sync(resolve(directory, name), { nothrow: true, pathExt: ".EXE" });
+		if (file) return file;
 	}
 }
 
-function findExecutableOnPath(executable: string): string | null {
-	if (process.platform === "win32") {
-
-		try {
-			const result = spawnSync("where", [executable], {
-				encoding: "utf-8",
-				timeout: 5000,
-				windowsHide: true,
-			});
-			if (result.status === 0 && result.stdout) {
-				const firstMatch = result.stdout.trim().split(/\r?\n/)[0];
-				if (firstMatch && shellPathExists(firstMatch)) {
-					return firstMatch;
-				}
-			}
-		} catch {
-
-		}
-		return null;
-	}
-
-	try {
-		const result = spawnSync("which", [executable], { encoding: "utf-8", timeout: 5000 });
-		if (result.status === 0 && result.stdout) {
-			const firstMatch = result.stdout.trim().split(/\r?\n/)[0];
-			if (firstMatch) {
-				return firstMatch;
-			}
-		}
-	} catch {
-
-	}
-	return null;
-}
-
-const GIT_FOR_WINDOWS_SHELL_SUFFIX = win32.join("usr", "bin", "sh.exe");
-
-function findGitBashOfGitOnPath(): string | null {
+function findGitBash() {
 	const git = findExecutableOnPath("git.exe");
-	if (!git) return null;
+	if (!git) return;
 	const result = spawnSync(git, ["var", "GIT_SHELL_PATH"], { encoding: "utf-8", timeout: 5000, windowsHide: true });
-	if (result.status !== 0) return null;
-	const gitShell = win32.normalize(result.stdout.trim());
-	if (!gitShell.toLowerCase().endsWith(`\\${GIT_FOR_WINDOWS_SHELL_SUFFIX}`)) return null;
-	const bash = win32.join(gitShell.slice(0, -GIT_FOR_WINDOWS_SHELL_SUFFIX.length), "bin", "bash.exe");
-	return shellPathExists(bash) ? bash : null;
+	if (result.status !== 0) return;
+	const shell = win32.normalize(result.stdout.trim());
+	const suffix = "usr\\bin\\sh.exe";
+	if (!shell.toLowerCase().endsWith(`\\${suffix}`)) return;
+	return executableAt(win32.join(shell.slice(0, -suffix.length), "bin", "bash.exe"));
 }
 
-export function getShellConfig(customShellPath?: string): ShellConfig {
-
-	if (customShellPath) {
-		if (shellPathExists(customShellPath)) {
-			return getBashShellConfig(customShellPath);
-		}
-		throw new Error(`Custom shell path not found: ${customShellPath}`);
+function detectBash() {
+	if (!windows) return executableAt("/bin/bash") ?? findExecutableOnPath("bash");
+	for (const root of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]) {
+		if (!root) continue;
+		const file = executableAt(win32.join(root, "Git", "bin", "bash.exe"));
+		if (file) return file;
 	}
-
-	if (process.platform === "win32") {
-
-		const paths: string[] = [];
-		const programFiles = process.env.ProgramFiles;
-		if (programFiles) {
-			paths.push(`${programFiles}\\Git\\bin\\bash.exe`);
-		}
-		const programFilesX86 = process.env["ProgramFiles(x86)"];
-		if (programFilesX86) {
-			paths.push(`${programFilesX86}\\Git\\bin\\bash.exe`);
-		}
-
-		for (const path of paths) {
-			if (shellPathExists(path)) {
-				return getBashShellConfig(path);
-			}
-		}
-
-		const gitBash = findGitBashOfGitOnPath();
-		if (gitBash) {
-			return getBashShellConfig(gitBash);
-		}
-
-		const bashOnPath = findExecutableOnPath("bash.exe");
-		if (bashOnPath) {
-			return getBashShellConfig(bashOnPath);
-		}
-
-		throw new Error(
-			`No bash shell found. Options:\n` +
-				`  1. Install Git for Windows: https://git-scm.com/download/win\n` +
-				`  2. Add your bash to PATH (Cygwin, MSYS2, etc.)\n` +
-				"  3. Set shell_path in configs/shell-tools.jsonc\n\n" +
-				`Searched Git Bash in:\n${paths.map((p) => `  ${p}`).join("\n")}\n` +
-				"  the Git for Windows installation of git.exe on PATH",
-		);
-	}
-
-	if (shellPathExists("/bin/bash")) {
-		return getBashShellConfig("/bin/bash");
-	}
-
-	const bashOnPath = findExecutableOnPath("bash");
-	if (bashOnPath) {
-		return getBashShellConfig(bashOnPath);
-	}
-
-	return { shell: "sh", args: ["-c"] };
+	return findGitBash() ?? findExecutableOnPath("bash.exe");
 }
 
-export const POWERSHELL_ARGS = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"] as const;
+export function findBash(bashPath: string | null): ShellConfig | { error: string } {
+	if (bashPath === null) {
+		const file = detectBash();
+		return file ? bashConfig(file) : { error: "Bash not found. Install Bash or set bash_path in configs/shell-tools.jsonc." };
+	}
+	const absolute = isFullyQualifiedPath(bashPath, path);
+	if (!absolute && basename(bashPath) !== bashPath) return { error: `bash_path must be an absolute path or a name in PATH: ${bashPath}` };
+	const file = absolute ? executableAt(bashPath) : findExecutableOnPath(bashPath);
+	if (!file) return { error: `Bash executable not found (bash_path): ${bashPath}` };
+	if (/^sh(?:\.exe)?$/iu.test(basename(file))) return { error: `bash_path requires Bash, not sh: ${file}` };
+	return bashConfig(file);
+}
+
+export function getBashConfig(bashPath: string | null = null): ShellConfig {
+	const result = findBash(bashPath);
+	if ("error" in result) throw new Error(result.error);
+	return result;
+}
+
+export function getLoginBashConfig(): ShellConfig {
+	const file = findExecutableOnPath("bash");
+	if (!file) throw new Error("Remote workspace requires Bash in PATH");
+	return bashConfig(file);
+}
 
 export function findPowerShell() {
-	const directories = process.env.PATH?.split(delimiter) ?? [];
-	for (const name of ["pwsh", "powershell"]) {
-		for (const directory of directories) {
-			const file = which.sync(resolve(directory, name), { nothrow: true, pathExt: ".EXE" });
-			if (file) return file;
-		}
-	}
+	return findExecutableOnPath("pwsh") ?? findExecutableOnPath("powershell");
 }
 
 export function getPowerShellConfig(): ShellConfig {
-	const shell = findPowerShell();
-	if (!shell) throw new Error("No pwsh or powershell executable found in PATH.");
-
-	return { shell, args: [...POWERSHELL_ARGS] };
+	const executable = findPowerShell();
+	if (!executable) throw new Error("No pwsh or powershell executable found in PATH.");
+	return { executable, args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"], transport: "argv" };
 }

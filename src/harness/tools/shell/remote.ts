@@ -1,8 +1,10 @@
 import { Check } from "typebox/value";
 import type { RemoteShellEnvironment, RemoteShellSettings } from "../../workspace/remote/protocol.ts";
 import { shellResultSchema } from "./output/schema.ts";
-import type { ShellWorkspace } from "./prepare.ts";
+import type { ShellBackend } from "./prepare.ts";
+import { resolveShellSkillPaths } from "./skill-paths.ts";
 import { isOrdinaryVariable } from "../approval/request/bash/startup.ts";
+import { loadShellToolsConfig } from "./runtime/config.ts";
 import type { ShellName } from "./runtime/platform.ts";
 import type { RemoteWorkspace } from "../../workspace/remote/workspace.ts";
 import { readRemoteAbsolutePath } from "../../workspace/remote/client/path.ts";
@@ -27,7 +29,7 @@ function decodeEnvironment(bytes: Buffer): NodeJS.ProcessEnv {
 }
 
 export function remoteShell({ worker: session, paths }: RemoteWorkspace) {
-	const prepare: ShellWorkspace["prepare"] = async ({ shell, command, source, cwd, config, session: metadata, signal, timeout }) => {
+	const prepare: ShellBackend["prepare"] = async ({ shell, command, source, cwd, config, session: metadata, signal, timeout }) => {
 		const settings: RemoteShellSettings = { inherit: config.environment.inherit, removeNames: config.environment.remove_name_regex.map(rule => rule.source), session: metadata };
 		const { value: root, bytes } = await session.collect(["shell-environment", startupNames(shell, [source, command]), cwd, config.python_venv_paths, settings], Infinity, signal);
 		signal?.throwIfAborted();
@@ -41,14 +43,17 @@ export function remoteShell({ worker: session, paths }: RemoteWorkspace) {
 			return result;
 		} };
 	};
+	const runUserBash: ShellBackend["runUserBash"] = async (command, ctx, onData, skills) => {
+		const script = await resolveShellSkillPaths("bash", { command }, ctx, skills, ctx.signal);
+		if (script.kind === "error") throw new Error(script.message);
+		const config = await loadShellToolsConfig();
+		const exitCode = await session.request(["bash", script.command, config.python_venv_paths], onData, ctx.signal);
+		ctx.signal?.throwIfAborted();
+		if (typeof exitCode !== "number" || !Number.isInteger(exitCode)) throw new Error("Missing remote exit status");
+		return exitCode;
+	};
 	return {
-		prepare,
-		async execBash(command: string, onData: (bytes: Buffer) => void, signal?: AbortSignal) {
-			const exitCode = await session.request(["bash", command], onData, signal);
-			signal?.throwIfAborted();
-			if (typeof exitCode !== "number" || !Number.isInteger(exitCode)) throw new Error("Missing remote exit status");
-			return { exitCode };
-		},
+		prepare, runUserBash,
 		async readEnvironment(names: readonly string[], signal?: AbortSignal) {
 			const { bytes } = await session.collect(["environment", names], Infinity, signal);
 			signal?.throwIfAborted();

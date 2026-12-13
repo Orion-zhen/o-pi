@@ -1,4 +1,4 @@
-import { isFullyQualifiedPath } from "../../../../../workspace/filesystem/kernel/access-policy.ts";
+import { isFullyQualifiedPath } from "../../../../../platform/storage/paths.ts";
 import { rulePath } from "../../path.ts";
 import type { SyntaxNode } from "../../../../../platform/syntax-tree/types.ts";
 import type { ShellArgv } from "../../../types.ts";

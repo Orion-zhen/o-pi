@@ -294,7 +294,7 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 
 	it.runIf(process.platform === "linux")("过滤掉 TMPDIR 后远端文件与 Bash 审批仍使用同一远端临时根", async () => {
 		const file = path.join(runtimeTempChild, "out");
-		const remote = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/remote/home", temporaryDirectory: "/remote/temp" });
+		const remote = workspaceApprovalPaths({ paths: path.posix, homeDirectory: "/remote/home", temporaryDirectory: "/remote/temp" });
 		expect(buildFileApprovalRequest(write(file), cwd, remote).unit.effect_scope).toBeUndefined();
 		expect(buildFileApprovalRequest(edit("/remote/temp/job/out"), cwd, remote).unit.effect_scope).toBe("temporary");
 		const command = 'echo value > out; rm out';
@@ -306,7 +306,7 @@ cat > "${path.join(runtimeTempChild, "output.txt")}"
 	});
 
 	it.each(["relative-temp", "/"])("远端临时根 %s 不产生路径豁免", async (temporaryDirectory) => {
-		const remote = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory });
+		const remote = workspaceApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory });
 		const command = "echo ok > out";
 		const cwd = "/app/relative-temp";
 		expect(buildFileApprovalRequest(write("out"), cwd, remote).unit.effect_scope).toBeUndefined();

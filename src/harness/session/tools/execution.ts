@@ -6,6 +6,7 @@ import { createApprovalGate } from "../../tools/approval/session.ts";
 import { createFileTools } from "../../tools/files/register.ts";
 import { workspaceRegistrar } from "../../tools/register.ts";
 import { bindShellTools } from "../../tools/shell/register.ts";
+import { captureUserBash } from "../../tools/shell/user-bash.ts";
 import { bindSkillTool } from "../../tools/skill.ts";
 import { createWebTools } from "../../tools/web/register.ts";
 import { lspCommand } from "../../workspace/lsp/commands.ts";
@@ -50,7 +51,10 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	const subagent = child ? undefined : bindSubagent(register, { ...port, loadout: session.loadout }, workspace.agentWorkspace, host.observeSubagent, host.approval);
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
-		catalog, commands, context, assignedTools: child ? host.tools : undefined, userBash: (path?: string) => workspace.userBash(target.shell, context(), path),
+		catalog, commands, context, assignedTools: child ? host.tools : undefined,
+		runUserBash(command: string, signal: AbortSignal, onChunk: (text: string) => void) {
+			return captureUserBash(onData => target.shell.runUserBash(command, context(signal), onData), signal, onChunk);
+		},
 		async start(event: SessionStartEvent) {
 			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => { if (settingsManager.notices.telemetry) host.ui.notify(message, "warning"); } });
 			await files.start(event, context());

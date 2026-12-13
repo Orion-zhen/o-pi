@@ -41,7 +41,7 @@ function initialVariables(bash: boolean): Map<string, ResolvedShellValue> {
 	return new Map(bash ? BASH_NUMBERS.map((name) => [name, shellArgumentValue(NUMERIC_FIELD)]) : []);
 }
 
-export type BashRuntime = Pick<BashAnalysisContext, "bash" | "pathApi" | "isTemporaryPath">;
+export type BashRuntime = Pick<BashAnalysisContext, "pathApi" | "isTemporaryPath">;
 
 export async function analyzeBashScript(
 	script: string,
@@ -49,19 +49,18 @@ export async function analyzeBashScript(
 	output: Pick<BashAnalysisState, "units" | "pipelines" | "signal">,
 	startup: StartupFacts | undefined,
 	inspectSudo: boolean,
-	{ bash, pathApi, isTemporaryPath }: BashRuntime,
+	{ pathApi, isTemporaryPath }: BashRuntime,
 ): Promise<{ askpassCommand: string | undefined } | undefined> {
-	const canNarrow = startup !== undefined && bash;
-	const variables = initialVariables(bash);
-	if (canNarrow) variables.set("IFS", shellArgumentValue(DEFAULT_IFS));
+	const variables = initialVariables(true);
+	if (startup) variables.set("IFS", shellArgumentValue(DEFAULT_IFS));
 	try {
 		const askpassCommand = await analyzeScript(script, {
-			functionNames: new Set(), definitions: new Map(), plainBindings: canNarrow, bash,
+			functionNames: new Set(), definitions: new Map(), plainBindings: startup !== undefined, bash: true,
 			pathApi, isTemporaryPath, cwd: [{ value: cwd, temporary: isTemporaryPath(cwd) }],
 			variables, exitTrap: undefined,
 			gitEnvKnown: startup !== undefined && !Object.keys(startup.env).some(name => gitScopeVariable.test(name)),
 			...(startup && { usedEnvironment: startup.used }),
-		}, 0, output, startup ? { startup: { ...startup, canNarrow, inspectSudo } } : {});
+		}, 0, output, startup ? { startup: { ...startup, inspectSudo } } : {});
 		return { askpassCommand };
 	} catch (error) {
 		if (error instanceof IncompleteBashAnalysis || error instanceof SyntaxAnalysisTimeoutError) return;
@@ -73,7 +72,7 @@ async function analyzeScript(
 	script: string, entry: BashAnalysisContext, depth: number, output: Pick<BashAnalysisState, "units" | "pipelines" | "signal">,
 	{ inherited, startup, cleanChild }: {
 		inherited?: Pick<BashAnalysisState, "functions" | "attributedDeclarations">;
-		startup?: StartupFacts & { canNarrow: boolean; inspectSudo: boolean };
+		startup?: StartupFacts & { inspectSudo: boolean };
 		cleanChild?: boolean;
 	},
 ): Promise<string | undefined> {
@@ -92,7 +91,7 @@ async function analyzeScript(
 		const context = {
 			...entry,
 			functionNames: new Set([...entry.functionNames, ...state.functions.keys()]),
-			simpleSites: startup?.canNarrow ? simpleExpansionSites(document.root.namedChildren, document.check, entry.pathApi.sep === "/")
+			simpleSites: startup ? simpleExpansionSites(document.root.namedChildren, document.check, entry.pathApi.sep === "/")
 				: cleanChild ? initialRedirectSites(document.root.namedChildren) : undefined,
 		};
 		if (startup) seedStartupVariables(document.root, document.check, context.variables, startup.env);

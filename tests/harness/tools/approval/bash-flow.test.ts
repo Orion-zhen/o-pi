@@ -33,7 +33,7 @@ it.each([
 
 it("已选中的 if 分支不再审批后面的 elif 和 else，但继续检查分支后的写入", async () => {
 	const command = 'if true; then file=report; elif git push; then file=published; else git push; fi; echo >"$file"';
-	const runtime = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+	const runtime = workspaceApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
 	const request = await buildBashApprovalRequest(command, { command, cwd: "/repo", env: {} }, { runtime });
 	expect(decide(request).kind).toBe("allow");
 	expect(decide(request, withPathFact("**/report")).kind).toBe("deny");
@@ -91,7 +91,7 @@ it.skipIf(process.platform === "win32")("case 按可达写入目标审批", asyn
 
 it.skipIf(process.platform !== "linux")("相同启动条件下，SSH Bash 与本地 Bash 生成相同的审批事实和决定", async () => {
 	const config = withPathFact(`${commandCwd}/protected`);
-	const workspace = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+	const workspace = workspaceApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
 	for (const [command, env] of [
 		["cat report", {}], ["git push", {}], ['echo >"$OUT"', { OUT: "protected" }],
 		['case "$MODE" in dev) echo >report;; *) echo >protected;; esac', { MODE: "dev" }],

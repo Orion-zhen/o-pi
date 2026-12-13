@@ -1,4 +1,3 @@
-import { remoteShell } from "../../../../src/harness/tools/shell/remote.ts";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { availableRemoteProtocols } from "../../../../src/harness/workspace/remote/connections/registry.ts";
@@ -44,9 +43,9 @@ it.runIf(process.platform === "win32" && distro)("通过 wsl.exe 在发行版主
 	const ws = await openRemoteWorkspace({ protocol: "wsl", authority: distro, path: "~" });
 	try {
 		expect(ws.platform).toBe("linux");
-		const output: Buffer[] = [];
-		expect(await remoteShell(ws).execBash("pwd -P", chunk => output.push(chunk))).toEqual({ exitCode: 0 });
-		expect(Buffer.concat(output).toString().trimEnd()).toBe(ws.target.path);
+		const { value, bytes } = await ws.worker.collect(["bash", "pwd -P", []], Infinity);
+		expect(value).toBe(0);
+		expect(bytes.toString().trimEnd()).toBe(ws.target.path);
 		const dir = await prepareRemoteSessionDir(profile.path, ws.target);
 		const resumed = await openRemoteWorkspace(readRemoteSessionTarget(profile.path, dir));
 		try { expect(resumed.target).toEqual(ws.target); } finally { await resumed.dispose(); }

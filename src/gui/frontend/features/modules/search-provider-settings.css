@@ -17,5 +17,3 @@
 .search-provider-actions { display: flex; flex-wrap: wrap; margin-inline-start: auto; align-items: center; gap: var(--space-1); }
 .search-provider-actions > [data-slot="switch"] { margin-inline: var(--space-2); }
 .search-provider-details { padding-block-end: var(--space-3); }
-.search-api-key-control { display: flex; flex-direction: column; gap: var(--space-1); }
-.search-api-key-control > [role="status"] { color: var(--muted-foreground); font-size: var(--text-small); }

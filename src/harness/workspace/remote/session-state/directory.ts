@@ -4,7 +4,7 @@ import path from "node:path";
 import { isRemoteSessionCwd } from "./cwd.ts";
 import { remoteProtocols, type RemoteProtocol } from "../connections/registry.ts";
 import type { RemoteTarget } from "../connections/target.ts";
-import { isFullyQualifiedPath } from "../../filesystem/kernel/access-policy.ts";
+import { isFullyQualifiedPath } from "../../../platform/storage/paths.ts";
 
 const markerFile = (protocol: RemoteProtocol) => path.join(".pi", `${protocol}-target.json`);
 

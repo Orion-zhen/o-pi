@@ -1,7 +1,7 @@
 import path from "node:path";
 import picomatch from "picomatch";
 import { ConfigError } from "../../../config/loader.ts";
-import { isFullyQualifiedPath } from "../../../workspace/filesystem/kernel/access-policy.ts";
+import { isFullyQualifiedPath } from "../../../platform/storage/paths.ts";
 import type { ShellUnit, GeneratedFile, NumericFileName, PathGlob } from "../types.ts";
 import type { Match } from "./command-match.ts";
 

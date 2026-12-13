@@ -32,7 +32,7 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 			return executeSkillLoad({ appendEntry }, manager, { loadedBy: "manual", candidate });
 		},
 		lsp: lspCommand(target.lsp, target.site.cwd).handler,
-		bash: (ctx: unknown) => workspace.userBash(target.shell, ctx as GateContext),
+		bash: (command: string, ctx: unknown, onData: (data: Buffer) => void) => target.shell.runUserBash(command, ctx as GateContext, onData),
 		async approve(event: unknown, ctx: unknown) {
 			const call = event as Parameters<typeof gate.beforeCall>[0];
 			const blocked = await gate.beforeCall(call, ctx as GateContext);

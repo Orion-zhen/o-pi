@@ -1,6 +1,3 @@
-import { normalizePath } from "../../platform/storage/agent-paths.ts";
-import { loadShellToolsConfig } from "../../tools/shell/runtime/config.ts";
-import { executeUserBash } from "../../tools/shell/user-bash.ts";
 import type { BashExecutionMessage } from "../history/messages.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
@@ -15,18 +12,10 @@ export class SessionShell {
 		this.bashAbortControllers.add(abortController);
 
 		try {
-			const { shell_path: shellPath, shell_command_prefix: prefix } = await loadShellToolsConfig();
-			const resolvedCommand = prefix ? `${prefix}\n${command}` : command;
 			this.session.emit({ type: "bash_execution_start", command });
-			const result = await executeUserBash(
-				resolvedCommand,
-				this.session.cwd,
-				this.session.tools.userBash(shellPath ? normalizePath(shellPath) : undefined),
-				{
-					onChunk: delta => this.session.emit({ type: "bash_execution_update", delta }),
-					signal: abortController.signal,
-				},
-			);
+			const result = await this.session.tools.runUserBash(command, abortController.signal, delta => {
+				this.session.emit({ type: "bash_execution_update", delta });
+			});
 
 			const message: BashExecutionMessage = { role: "bashExecution", command, ...result, timestamp: Date.now(), excludeFromContext };
 			if (this.session.isStreaming) {

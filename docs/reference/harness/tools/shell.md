@@ -4,6 +4,20 @@
 
 ## 解释器选择
 
+本地 `bash` 工具和手动命令 `!`、`!!` 共用 `~/.pi/agent/configs/shell-tools.jsonc` 中的 `bash_path`。例如：
+
+```jsonc
+{
+  "bash_path": "my-bash"
+}
+```
+
+- 程序名按 opi 进程的 `PATH` 查找。
+- 绝对路径必须指向可执行文件，Windows 上需写明 `.exe`，如 `"D:/Tools/Git/bin/bash.exe"`。
+- 省略或设为 `null` 时自动探测。显式指定的程序不可用时，命令报错，不切换解释器。
+
+只支持 Bash 或兼容 Bash 的包装程序。找不到 Bash 时不会降级到 `sh`。远程工作区使用远端机器上的 Bash，不使用本机的 `bash_path`。
+
 opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershell`。找到任一解释器即可启用 `powershell` 工具。执行失败时不会切换解释器重试。
 
 ## 参数与配置
@@ -20,6 +34,7 @@ opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershe
 
 | 字段 | 含义 |
 | --- | --- |
+| `bash_path` | 本地 Bash 可执行文件的名称或绝对路径 |
 | `python_venv_paths` | 按顺序探测的 Python 虚拟环境 |
 | `environment.inherit` | 继承当前进程环境 |
 | `environment.remove_name_regex` | 删除匹配名称的继承变量 |
@@ -35,7 +50,7 @@ opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershe
 
 每次调用更新 `PI_SESSION_ID`、`PI_PROVIDER`、`PI_MODEL` 和 `PI_REASONING_LEVEL`。本地执行启用会话文件暴露且文件存在时设置 `PI_SESSION_FILE`。会话文件保存在宿主，远端命令环境清除该变量。缺失的可选值会清除。
 
-这些变量只用于模型 Shell 工具。用户 `!` 和 `!!` 使用用户 Shell 执行流程。在远程工作区，内置手动命令始终运行 Bash，继承远端 worker 的环境。
+这些会话变量和环境过滤规则只用于模型 Shell 工具。手动命令继承执行端的用户环境，与模型工具按相同规则激活虚拟环境。手动命令不经过模型工具审批，输出连续显示。
 
 虚拟环境须包含 `pyvenv.cfg` 和可执行 Python。首个有效环境的 `bin` 或 `Scripts` 放到 PATH 首位，同时设置 `VIRTUAL_ENV`、`PIP_REQUIRE_VIRTUALENV=1` 并删除 `PYTHONHOME`。候选相对路径按工作目录解析，空数组关闭探测。
 

@@ -10,7 +10,7 @@ import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval
 
 vi.mock("node:path", async (load) => ({ default: (await load<typeof import("node:path")>()).win32 }));
 
-const windows = { bash: true, paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" };
+const windows = { paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" };
 const runtime = workspaceApprovalPaths(windows);
 const pathGlobs = (...patterns: string[]) => resolvePathGlobs(patterns, "path", { ...windows, bindings: [] });
 
@@ -34,7 +34,7 @@ it.each([
 
 it("Windows 上审批远端写入和重定向时只使用 Linux 路径与 HOME", async () => {
 	const home = "/home/Dev", cwd = `${home}/repo`;
-	const remote = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: home, temporaryDirectory: "/tmp" });
+	const remote = workspaceApprovalPaths({ paths: path.posix, homeDirectory: home, temporaryDirectory: "/tmp" });
 	const file = buildFileApprovalRequest({ toolName: "write", input: { path: "~/repo/OUT", content: "" } }, cwd, remote);
 	const command = 'echo ok >OUT';
 	const shell = await buildBashApprovalRequest(command, { command, cwd, env: {} }, { runtime: remote });
@@ -54,7 +54,7 @@ it("Windows 宿主按远端 Linux 环境选择 Bash case 分支", async () => {
 	const host = process.platform;
 	Object.defineProperty(process, "platform", { value: "win32" });
 	try {
-		const workspace = workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+		const workspace = workspaceApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
 		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: { MODE: "dev" } }, { runtime: workspace });
 		expect(request.units.filter(unit => unit.action === "write_redirect").map(unit => unit.target.value)).toEqual(["/app/report"]);
 	} finally { Object.defineProperty(process, "platform", { value: host }); }

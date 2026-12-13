@@ -342,27 +342,34 @@ test("空文件可以切换编辑视图，不产生未保存修改", async ({ gu
 	await expect(mcp(page).getByRole("article")).toHaveCount(0);
 });
 
-test("共用草稿接口的普通 JSONC 设置仍能保存、放弃与重新读取", async ({ gui: { page } }) => {
+test("Bash 路径失焦后提示未找到，仍可保存、放弃修改并重新读取", async ({ gui: { page } }) => {
 	await open(page);
 	await selectSettingsCategory(page, "工具调用");
-	const section = settings(page).getByRole("region", { name: "手动命令", exact: true });
-	await section.getByRole("button", { name: "shell-tools.jsonc", exact: true }).click();
-	const source = settings(page).getByLabel("shellTools 全局 JSONC", { exact: true });
-	const content = '{ "default_timeout_seconds": 42 }';
-	await source.fill(content);
+	const section = settings(page).getByRole("region", { name: "终端环境", exact: true });
+	const bash = section.getByLabel("Bash 路径", { exact: true });
+	await bash.fill("missing-opi-bash");
+	await expect(section).not.toContainText("未找到");
+	await bash.blur();
+	await expect(section).toContainText("未找到");
 	const save = settings(page).getByRole("button", { name: "保存", exact: true });
 	await save.click();
 	await expect(save).toBeDisabled();
-	await source.fill('{"default_timeout_seconds":43}');
+	await section.getByRole("button", { name: "shell-tools.jsonc", exact: true }).click();
+	const source = settings(page).getByLabel("shellTools 全局 JSONC", { exact: true });
+	await source.fill("{}");
 	await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
-	await expect(source).toHaveText(content);
+	await expect(source).toContainText("missing-opi-bash");
 	await settings(page).getByRole("button", { name: "关闭面板", exact: true }).click();
 	await page.reload();
 	await open(page);
 	await selectSettingsCategory(page, "工具调用");
-	await section.getByRole("button", { name: "shell-tools.jsonc", exact: true }).click();
-	await expect(source).toHaveText(content);
+	await expect(bash).toHaveValue("missing-opi-bash");
+	await expect(section).toContainText("未找到");
 	await expect(save).toBeDisabled();
+	await bash.clear();
+	await bash.blur();
+	await expect(section).not.toContainText("未找到");
+	await expect(save).toBeEnabled();
 });
 
 test("损坏 JSON 可修复，外部修改冲突不丢失表单草稿", async ({ gui: { page }, workspace: { agentDir } }) => {

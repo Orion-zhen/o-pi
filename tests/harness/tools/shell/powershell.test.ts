@@ -38,6 +38,14 @@ describe.runIf(findPowerShell())("PowerShell 本地后端", () => {
 		await expect(readFile(path.join(temp.path, "started.txt"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
+	it("Bash 路径无效时 PowerShell 仍按原生命令退出状态判断成败", async () => {
+		await writeFile(path.join(temp.path, "agent/configs/shell-tools.jsonc"), '{"bash_path":"missing-opi-bash"}');
+		const success = await run(`Write-Output '中文'; node -e "console.error('notice')" 2>&1`);
+		expect(success.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining("中文") });
+		expect(success.structuredContent).toMatchObject({ output: expect.stringContaining("notice") });
+		expect((await run(`node -e "process.exit(3)"`)).structuredContent).toMatchObject({ exit_code: 1 });
+	});
+
 	it("按 workdir、过滤环境和预算执行真实命令，失败保留完整日志", async () => {
 		process.env.OPI_TEST_TOKEN = "private-value";
 		await writeFile(path.join(temp.path, "agent", "configs", "shell-tools.jsonc"), '{"limits":{"failure_output_bytes":1024}}');

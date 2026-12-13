@@ -1,6 +1,6 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { getOrCreateDeviceId } from "../../../../src/harness/models/auth/device-id.ts";
 import { FileCredentials } from "../../../../src/harness/models/auth/credentials.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
@@ -54,6 +54,25 @@ it("保存同一个命令密钥后重新解析，列出凭据时不执行命令"
 	expect(await store.read("fixture")).toEqual({ type: "api_key", key: "first" });
 	await save();
 	expect(await store.read("fixture")).toEqual({ type: "api_key", key: "second" });
+});
+
+it.runIf(process.platform === "win32")("未安装 Bash 时用系统 Shell 解析命令密钥", async () => {
+	vi.stubEnv("ProgramFiles", temp.path);
+	vi.stubEnv("ProgramFiles(x86)", temp.path);
+	vi.stubEnv("PATH", temp.path);
+	vi.stubEnv("OPI_TEST_KEY", "fixture-key");
+	const store = new FileCredentials(join(temp.path, "auth.json"));
+	await store.modify("fixture", async () => ({ type: "api_key", key: "!echo %OPI_TEST_KEY%" }));
+	expect(await store.read("fixture")).toEqual({ type: "api_key", key: "fixture-key" });
+});
+
+it("命令密钥执行失败后不切换解释器重跑", async () => {
+	const store = new FileCredentials(join(temp.path, "auth.json"));
+	const marker = join(temp.path, "attempts");
+	const key = `!node -e "require('node:fs').appendFileSync(process.argv[1], 'x'); process.exit(1)" "${marker}"`;
+	await store.modify("fixture", async () => ({ type: "api_key", key }));
+	expect(await store.read("fixture")).toEqual({ type: "api_key" });
+	expect(await readFile(marker, "utf8")).toBe("x");
 });
 
 it("凭据文件损坏后拒绝旧快照，修复后按最新内容读取", async () => {

@@ -22,7 +22,7 @@ export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentI
 	const site: WorkspaceSite = { platform: workspace.platform, paths: workspace.paths, cwd: () => workspace.root, label: workspace.label,
 		configProject: () => workspace.configProject,
 		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting,
-		bash: true, hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment };
+		hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment };
 	const prompt = workspacePrompt(site, {
 		project, profile,
 		async loadInputs(ctx, includeSystem) {
@@ -44,18 +44,12 @@ export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentI
 			return inputs;
 		},
 	});
-	const userBash: HarnessWorkspace["userBash"] = (tools, ctx) => ({ exec: async (command, _cwd, options) => {
-		const script = await tools.resolveSkills("bash", { command }, ctx, options.signal);
-		if (script.kind === "error") throw new Error(script.message);
-		return shell.execBash(script.command, options.onData, options.signal);
-	} });
 	return {
-		userBash,
 		openTools() {
 			const host = new RemoteFileTools(workspace.worker, () => loadLspConfigResult(workspace.configProject));
 			const personal = { host: new LocalFileTools(), location: hostSite };
 			const files = new FileRoutes({ host, location: site }, personal, project.id);
-			return bindWorkspaceTools(files, host, shell.prepare);
+			return bindWorkspaceTools(files, host, shell);
 		},
 		async closeTools() { project.clear(); },
 		agentWorkspace: bindRemoteAgents(workspace), prompt, project, site, gitRevision: workspace.gitRevision,

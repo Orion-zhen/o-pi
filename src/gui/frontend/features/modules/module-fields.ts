@@ -52,8 +52,7 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		group("Codemode", [{ path: "codemode.inline_budget", unit: "token" }, "codemode.max_workers", "codemode.max_output_tokens"]),
 	],
 	shellTools: [
-		group("手动命令", ["shell_path", "shell_command_prefix"]),
-		group("终端环境", ["default_timeout_seconds", "python_venv_paths", "environment.inherit", "environment.expose_pi_session_file"]),
+		group("终端环境", ["bash_path", "default_timeout_seconds", "python_venv_paths", "environment.inherit", "environment.expose_pi_session_file"]),
 	],
 	fileTools: [
 		group("文件访问", ["blocked_path", "ignored_path", "limits.read_outline_symbols"]),

@@ -10,7 +10,7 @@ export interface ShellSessionMetadata {
 	sessionFile?: string;
 	provider?: string;
 	model?: string;
-	reasoningLevel?: string;
+	reasoningLevel: string;
 }
 
 const windows = process.platform === "win32";
@@ -38,6 +38,17 @@ export function buildExecutionEnvironment(
 		PI_MODEL: session.model,
 		PI_REASONING_LEVEL: session.reasoningLevel,
 	};
+	return shellEnvironment(config, overrides, virtualEnv, managedBin);
+}
+
+export function buildUserEnvironment(virtualEnv: string | undefined, managedBin?: string) {
+	return shellEnvironment({ inherit: true, remove_name_regex: [] }, {}, virtualEnv, managedBin);
+}
+
+function shellEnvironment(
+	config: Pick<ShellToolsConfig["environment"], "inherit" | "remove_name_regex">,
+	overrides: NodeJS.ProcessEnv, virtualEnv: string | undefined, managedBin?: string,
+): NodeJS.ProcessEnv {
 	if (virtualEnv !== undefined) {
 		overrides.PYTHONHOME = undefined;
 		overrides.VIRTUAL_ENV = virtualEnv;

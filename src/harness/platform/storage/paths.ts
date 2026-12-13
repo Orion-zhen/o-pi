@@ -11,6 +11,11 @@ export function* ancestorDirectories(cwd: string) {
 	}
 }
 
+/** Win32 的单根路径依赖当前盘符，不能独立标识文件。 */
+export function isFullyQualifiedPath(value: string, paths: typeof path.posix): boolean {
+	return paths.sep === "\\" ? /^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/iu.test(value) : paths.isAbsolute(value);
+}
+
 export function within(root: string, file: string): boolean {
 	const relative = path.relative(root, file);
 	return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);

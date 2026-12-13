@@ -13,6 +13,7 @@ import type { AppHost } from "./app-host.ts";
 import type { HostSession } from "./sessions/host-session.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
 import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
+import { findBash } from "../harness/platform/process/shell-config.ts";
 import { resolveSearchApiKey } from "../harness/tools/web/search-providers/api-key.ts";
 import { readMcpConfig, saveMcpConfig } from "./config/mcp-config.ts";
 import { readSshConfig, saveSshConfig } from "./config/ssh-config.ts";
@@ -325,6 +326,7 @@ export class AppClient implements HostConnection {
 		if (query.query === "guiConfig") return readGuiConfig();
 		if (query.query === "moduleConfig") return readModuleConfig(query.id);
 		if (query.query === "searchApiKeyAvailable") return resolveSearchApiKey(query.config) !== undefined;
+		if (query.query === "bashAvailable") return !("error" in findBash(query.config || null));
 		if (query.query === "directories") return listDirectories(path.resolve(this.host.localRoot, query.path));
 		if ("cwd" in query) {
 			const session = this.requireSelection();

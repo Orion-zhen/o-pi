@@ -81,7 +81,7 @@ it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审�
 		return { XDG_CONFIG_HOME: "/remote/config" };
 	} });
 	async function decide(command: string) {
-		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: {} }, { runtime: workspaceApprovalPaths({ bash: true, paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" }) });
+		const request = await buildBashApprovalRequest(command, { command, cwd: "/app", env: {} }, { runtime: workspaceApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" }) });
 		return evaluateGatePolicy(request, config, new SessionApprovalStore()).kind;
 	}
 	expect(await decide("systemctl restart example")).toBe(platform === "linux" ? "ask" : "allow");
@@ -92,7 +92,7 @@ it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审�
 });
 
 it("远端 PowerShell 审批使用远端盘符、工作目录和临时目录", async () => {
-	const site = workspaceApprovalPaths({ bash: true, paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "D:\\Temp" });
+	const site = workspaceApprovalPaths({ paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "D:\\Temp" });
 	const command = "Write-Output x > local.log; Write-Output x > $env:OUTFILE";
 	const call = { command, cwd: "C:\\Projects\\My App", env: { OutFile: "D:\\Temp\\out.log" } };
 	const request = await buildPowerShellApprovalRequest(command, call, site);
@@ -184,7 +184,7 @@ it("PowerShell 重定向到受保护文件时拒绝，无法确定写入目标�
 });
 
 it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件", async () => {
-	const site = workspaceApprovalPaths({ bash: true, paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" });
+	const site = workspaceApprovalPaths({ paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" });
 	await writeFile(configFile("approval-gate"), JSON.stringify({ tools: { shell: { facts: {
 		protected: { action: "deny", reason: "保护报告", path_globs: ["C:/reports/run-314.log"] },
 	} } } }));

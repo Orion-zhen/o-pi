@@ -55,14 +55,37 @@ it("手动 Bash 执行多行长命令并返回输出和退出码", async () => {
 	const { session } = await openWorkerSession(launch(), project.path);
 	try {
 		const script = `value='${"x".repeat(9000)}'\nprintf '%s' "\${#value}"\nexit 23`;
-		await expect(session.collect(["bash", script], 100)).resolves.toEqual({ value: 23, bytes: Buffer.from("9000") });
+		await expect(session.collect(["bash", script, []], 100)).resolves.toEqual({ value: 23, bytes: Buffer.from("9000") });
+	} finally { await session.dispose(); }
+});
+
+it("手动 Bash 退出后仍按顺序发完跨帧输出，再返回退出码", async () => {
+	const payload = Buffer.alloc(512 * 1024);
+	for (let i = 0; i < payload.length; i++) payload[i] = i % 251;
+	await writeFile(path.join(project.path, "bulk.bin"), payload);
+	const { session } = await openWorkerSession(launch(), project.path);
+	try {
+		const command = "printf A >&2; cat bulk.bin; printf Z >&2; exit 255";
+		const { bytes, value } = await session.collect(["bash", command, []], payload.length + 2);
+		expect(value).toBe(255);
+		expect(bytes.equals(Buffer.concat([Buffer.from("A"), payload, Buffer.from("Z")]))).toBe(true);
+	} finally { await session.dispose(); }
+});
+
+it("取消手动 Bash 后同一连接仍能执行命令", async () => {
+	const { session } = await openWorkerSession(launch(), project.path);
+	const controller = new AbortController();
+	try {
+		const running = session.request(["bash", "echo ready; sleep 30", []], () => controller.abort(), controller.signal);
+		await expect(running).rejects.toMatchObject({ code: "ABORT_ERR" });
+		await expect(session.request(["bash", "exit 4", []])).resolves.toBe(4);
 	} finally { await session.dispose(); }
 });
 
 it.skipIf(process.platform === "win32")("登录 PATH 的首项目录不存在时仍可使用后续 Bash", async () => {
 	const env = { ...process.env, PATH: `${path.join(project.path, "missing")}${path.delimiter}${process.env.PATH}` };
 	const { session } = await openWorkerSession(launch(env), project.path);
-	try { await expect(session.request(["bash", "exit 23"])).resolves.toBe(23); }
+	try { await expect(session.request(["bash", "exit 23", []])).resolves.toBe(23); }
 	finally { await session.dispose(); }
 });
 

@@ -1,5 +1,4 @@
 import { RemoteFileTools } from "../../../../src/harness/tools/files/workspace/remote-tools.ts";
-import { remoteShell } from "../../../../src/harness/tools/shell/remote.ts";
 import { loadLspConfigResult } from "../../../../src/harness/workspace/lsp/config/loader.ts";
 import { fileConfig } from "../../../helpers/file-config.ts";
 import { randomUUID } from "node:crypto";
@@ -19,8 +18,8 @@ it.runIf(process.platform === "win32" && target)("原生 Windows OpenSSH 通过�
 			sessionId: "windows", pathAccess: { mounts: [], managedSchemes: [] }, config: await fileConfig(),
 		});
 		expect(result).toMatchObject({ status: "written" });
-		const chunks: Buffer[] = [];
-		expect(await remoteShell(ws).execBash(`cat ${file}`, b => chunks.push(b))).toEqual({ exitCode: 0 });
-		expect(Buffer.concat(chunks).toString()).toBe("中文\n");
-	} finally { try { await files.dispose(); await remoteShell(ws).execBash(`rm -f -- ${file}`, () => {}); } finally { await ws.dispose(); } }
+		const { value, bytes } = await ws.worker.collect(["bash", `cat ${file}`, []], 100);
+		expect(value).toBe(0);
+		expect(bytes.toString()).toBe("中文\n");
+	} finally { try { await files.dispose(); await ws.worker.request(["bash", `rm -f -- ${file}`, []]); } finally { await ws.dispose(); } }
 }, 20000);
