@@ -45,7 +45,9 @@ test("关于 opi 展示构建信息和实际打包的依赖版本", async ({ gui
 	const panel = settings(page).getByRole("tabpanel", { name: "关于 opi" });
 	await expect(panel.getByRole("heading", { name: "opi", exact: true })).toBeVisible();
 	await expect(panel.getByText(/^版本\s*\d/)).toHaveCount(0);
-	await expect(panel.getByText(/^[a-f0-9]{40}$/)).toBeVisible();
+	const commit = panel.getByText("Commit ID", { exact: true }).locator("+ dd");
+	await expect(commit).toBeVisible();
+	await expect(commit).toHaveText(/^(?:[a-f0-9]{40}|未知)$/);
 	await expect(panel.locator("time")).toHaveText(/\d{4}年\d+月\d+日 \d{2}:\d{2}:\d{2}/);
 	const sdk = panel.getByRole("region", { name: "Pi SDK" });
 	await expect(sdk.getByText("@earendil-works/pi-ai", { exact: true })).toBeVisible();

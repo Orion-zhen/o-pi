@@ -3,23 +3,14 @@ export const supportedPlatforms = [
 	"windows-x64", "windows-arm64", "darwin-x64", "darwin-arm64",
 ];
 
-export function resolvePlatform(name) {
+export function resolvePlatform(target) {
+	const hostOS = process.platform === "win32" ? "windows" : process.platform;
+	const hostMusl = hostOS === "linux" && !process.report.getReport().header.glibcVersionRuntime;
+	const host = `${hostOS}-${process.arch}${hostMusl ? "-musl" : ""}`;
+	const name = target ?? host;
 	if (!supportedPlatforms.includes(name)) throw new Error(`不支持的目标平台: ${name}。可选: ${supportedPlatforms.join(", ")}`);
 	const [system, arch, variant] = name.split("-");
 	const os = system === "windows" ? "win32" : system;
-	const libc = os === "linux" ? (variant === "musl" ? "musl" : "glibc") : undefined;
-	return {
-		name,
-		os,
-		arch,
-		libc,
-		bunTarget: `bun-${name}`,
-		nativeSuffix: [os, arch, libc === "glibc" ? "gnu" : libc, ...(os === "win32" ? ["msvc"] : [])].filter(Boolean).join("-"),
-	};
-}
-
-export function hostPlatform() {
-	const system = process.platform === "win32" ? "windows" : process.platform;
-	const musl = system === "linux" && !process.report.getReport().header.glibcVersionRuntime;
-	return resolvePlatform(`${system}-${process.arch}${musl ? "-musl" : ""}`);
+	const abi = { win32: "-msvc", darwin: "", linux: variant === "musl" ? "-musl" : "-gnu" };
+	return { name, os, arch, isHost: name === host, musl: variant === "musl", bunTarget: `bun-${name}`, nativeSuffix: `${os}-${arch}${abi[os]}` };
 }

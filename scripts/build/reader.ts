@@ -1,8 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { build, type AliasOptions, type Plugin } from "vite";
 import tailwindcss from "@tailwindcss/vite";
+import { waitForBuilds } from "./parallel.ts";
 
 const renderers = [
 	{ id: "math", name: "opiMath", method: "renderFormula" },
@@ -21,6 +22,7 @@ const inlineRenderers: Plugin = {
 };
 
 export async function buildReader(root: string, alias: AliasOptions, dir: string) {
+	await rm(dir, { recursive: true, force: true });
 	await mkdir(dir, { recursive: true });
 	async function bundle({ id, name, entry }: { id: string; name: string; entry: string }) {
 		const reader = id === "reader";
@@ -35,11 +37,12 @@ export async function buildReader(root: string, alias: AliasOptions, dir: string
 		});
 		const output = Array.isArray(result) && result[0]?.output;
 		if (!output) throw new Error(`缺少构建产物: ${entry}`);
-		const script = output.find(item => item.type === "chunk");
-		const style = output.find(item => item.type === "asset" && item.fileName.endsWith(".css"));
-		if (!script || (reader && !style) || output.length !== (reader ? 2 : 1)) throw new Error(`离线脚本产物不完整或包含外部资源: ${entry}`);
-		const css = style?.type === "asset" ? `document.head.appendChild(document.createElement("style")).textContent=${JSON.stringify(style.source)};\n` : "";
+		const [script, style] = output;
+		if (output.length !== (reader ? 2 : 1) || (style && (style.type !== "asset" || !style.fileName.endsWith(".css")))) {
+			throw new Error(`离线脚本产物不完整或包含外部资源: ${entry}`);
+		}
+		const css = style ? `document.head.appendChild(document.createElement("style")).textContent=${JSON.stringify(style.source)};\n` : "";
 		await writeFile(path.join(dir, `${id}.gz`), gzipSync(css + script.code));
 	}
-	await Promise.all([bundle({ id: "reader", name: "opiReader", entry: "reader.tsx" }), ...renderers.map(bundle)]);
+	await waitForBuilds([bundle({ id: "reader", name: "opiReader", entry: "reader.tsx" }), ...renderers.map(bundle)]);
 }

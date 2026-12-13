@@ -48,7 +48,6 @@ interface EditCommandContext {
 	readonly limits: Readonly<Pick<FileToolLimits, "edit_max_file_bytes">>;
 }
 
-/** Applies exact replacements against the queued current snapshot. */
 export async function editFile(params: EditParams, context: EditCommandContext): Promise<ToolOutcome<EditSuccess>> {
 	const target = await resolveEditMutationTarget(params.path, context.filesystem);
 	if (isFailed(target)) return target;
@@ -177,8 +176,9 @@ function applyReplacements(
 		outputLine += countLineFeeds(unchanged);
 
 		const startLine = outputLine;
-		outputChunks.push(match.replacement.new);
-		outputLine += countLineFeeds(match.replacement.new);
+		const inserted = adaptLineEndings(text, match.start, match.end, match.replacement.new);
+		outputChunks.push(inserted);
+		outputLine += countLineFeeds(inserted);
 		appendChangedRange(changedRanges, startLine, outputLine);
 		cursor = match.end;
 	}
@@ -188,6 +188,21 @@ function applyReplacements(
 		replacements: matches.length,
 		changedRanges,
 	};
+}
+
+function adaptLineEndings(text: string, start: number, end: number, replacement: string): string {
+	if (!replacement.includes("\n")) return replacement;
+	let next = text.indexOf("\n", start);
+	let current = next === -1 ? text.lastIndexOf("\n") : next;
+	if (current === -1) return replacement;
+	// 逐个沿用匹配范围内的换行，新增行沿用最后一种。单行匹配使用所在行的换行。
+	return replacement.replace(/\r?\n/gu, () => {
+		if (next !== -1 && next < end) {
+			current = next;
+			next = text.indexOf("\n", next + 1);
+		}
+		return text[current - 1] === "\r" ? "\r\n" : "\n";
+	});
 }
 
 function buildTextBytes(text: string, hasBom: boolean): Uint8Array {

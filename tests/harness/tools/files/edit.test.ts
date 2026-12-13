@@ -455,6 +455,16 @@ describe("edit", () => {
 		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("external\n");
 	});
 
+	it("混合换行不区分 LF 与 CRLF，批量替换保留各处换行", async () => {
+		const target = path.join(workspace, "mixed.txt");
+		await writeFile(target, "a\r\nb\n中\r\na\nb");
+		await testContext.read({ path: "mixed.txt" });
+		const edit = { old: "a\nb", new: "A\nB" };
+		expectFailure(await testContext.edit({ path: "mixed.txt", edits: [edit] }), "OLD_TEXT_NOT_UNIQUE");
+		await testContext.edit({ path: "mixed.txt", edits: [{ ...edit, replace_all: true }] });
+		expect(await readFile(target, "utf8")).toBe("A\r\nB\n中\r\nA\nB");
+	});
+
 	it("保留 UTF-8 BOM、CRLF 和无尾部换行", async () => {
 		await writeFile(path.join(workspace, "bom.txt"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("old\n")]));
 		await writeFile(path.join(workspace, "crlf.txt"), "a\r\nb\r\n");
@@ -465,8 +475,8 @@ describe("edit", () => {
 		if (!("version" in bom) || !("version" in crlf) || !("version" in nonewline)) throw new Error("read failed");
 
 		await testContext.edit({ path: "bom.txt", edits: [{ old: "old", new: "new" }] });
-		await testContext.edit({ path: "crlf.txt", edits: [{ old: "a\r\n", new: "A\r\n" }] });
-		await testContext.edit({ path: "nonewline.txt", edits: [{ old: "b", new: "B" }] });
+		await testContext.edit({ path: "crlf.txt", edits: [{ old: "a\n", new: "A\n" }] });
+		await testContext.edit({ path: "nonewline.txt", edits: [{ old: "a\r\nb", new: "a\r\nB" }] });
 
 		expect(await readFile(path.join(workspace, "bom.txt"))).toEqual(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("new\n")]));
 		expect(await readFile(path.join(workspace, "crlf.txt"), "utf8")).toBe("A\r\nb\r\n");

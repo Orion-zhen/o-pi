@@ -9,9 +9,11 @@ export function applicationNames(): Plugin {
 		name: "application-names",
 		apply: "build",
 		enforce: "post",
-		async transform(code, id) {
-			if (!id.startsWith(sourceRoot) || !/\.[cm]?[jt]sx?$/.test(id)) return;
-			return transform(code, { loader: "js", target: "esnext", keepNames: true, sourcemap: "external", sourcefile: id });
+		transform: {
+			filter: { id: new RegExp(`^${RegExp.escape(sourceRoot)}.*\\.[cm]?[jt]sx?$`) },
+			handler(code, id) {
+				return transform(code, { loader: "js", target: "esnext", keepNames: true, sourcemap: "external", sourcefile: id });
+			},
 		},
 	};
 }

@@ -18,7 +18,11 @@
 | `bun run dev:desktop` | 重新构建应用目录，成功后启动 Electron |
 | `bun run dev:tui` | 用 Bun 直接运行 `src/tui/main.ts`，无需构建 GUI |
 
-默认输出到 `dist/<应用>/`，指定 `--target` 时输出到 `dist/<平台>/<应用>/`。单文件、安装包、运行时归档和未压缩目录可并存。同一次构建的 Web 和 Desktop 共用前端和离线阅读器构建产物，结束时删除临时资源。
+默认输出到 `dist/<应用>/`，指定 `--target` 时输出到 `dist/<平台>/<应用>/`。单文件、安装包、运行时归档和未压缩目录可并存。构建脚本在同一次构建中复用资源清单和原生模块，按 Bun 和 Node 分别编译共享 worker。桌面安装包与单文件程序并行构建。
+
+Web 和 Desktop 共用前端和离线阅读器。`bun scripts/build.mjs gui web` 同时保留前端目录、离线阅读器和 Web 单文件程序，供 `test:gui` 使用。省略 `gui` 时，构建结束后删除临时前端和阅读器目录。
+
+前端源码映射单独保存到 `dist/gui-maps/`，指定平台时保存到 `dist/<平台>/gui-maps/`，不随应用分发。下次构建同一输出目录的前端时会替换映射。需要保留排错信息时，请将映射与对应的程序一起归档。
 
 Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
 
@@ -63,6 +67,7 @@ Web、TUI 和远程 worker 使用 Bun 原生的 `compile.target`。Windows 文�
 Desktop 使用 electron-builder 按目标系统和架构打包：
 
 - Linux、Windows 和 macOS 分别生成 AppImage、NSIS 安装程序 `.exe` 和 DMG，位于 `dist/<平台>/desktop/release/`。
+- Windows 使用完整 NSIS 安装包，不生成差分更新文件。默认压缩等级为 4，可用环境变量 `ELECTRON_BUILDER_COMPRESSION_LEVEL` 调整。
 - Linux 交叉构建 Windows 安装包需要在 PATH 中安装系统 Wine。构建脚本设置 `USE_SYSTEM_WINE=true`，不下载 Wine，不使用 Docker。不要设置覆盖系统 Wine 的 `ELECTRON_BUILDER_WINE_TOOLSET_DIR`。
 - Electron 不支持 Linux musl。macOS 安装包需在 macOS 上构建，Linux 安装包需在 Linux 或 macOS 上构建。
 

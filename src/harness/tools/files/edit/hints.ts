@@ -88,15 +88,16 @@ function lineNumber(text: string, offset: number): number {
 
 /** 精确匹配失败时只生成提示，不放宽替换条件。 */
 export function buildEditNotFoundRecovery(
+	original: string,
 	text: string,
 	old: string,
 	previous: readonly EditReplacement[],
 ): EditNotFoundRecovery {
 	const afterEditIndex = findIntroducingEdit(text, old, previous);
 	if (afterEditIndex !== undefined) return { kind: "dependent", afterEditIndex };
-	const formatCandidate = findUniqueFormatCandidate(text, old);
+	const formatCandidate = findUniqueFormatCandidate(original, old);
 	if (formatCandidate !== undefined) return { kind: "format", candidate: formatCandidate };
-	const candidates = buildAnchorCandidates(text, old);
+	const candidates = buildAnchorCandidates(original, old);
 	return candidates.length === 0 ? { kind: "none" } : { kind: "anchors", candidates };
 }
 
@@ -105,7 +106,8 @@ function findIntroducingEdit(text: string, old: string, previous: readonly EditR
 	for (const [index, replacement] of previous.entries()) {
 		const starts = findAll(simulated, replacement.old);
 		if (starts.length === 0 || (starts.length > 1 && replacement.replace_all !== true)) return undefined;
-		simulated = simulated.replaceAll(replacement.old, () => replacement.new);
+		const inserted = replacement.new.replaceAll("\r\n", "\n");
+		simulated = simulated.replaceAll(replacement.old, () => inserted);
 		if (simulated.includes(old)) return index;
 	}
 	return undefined;
