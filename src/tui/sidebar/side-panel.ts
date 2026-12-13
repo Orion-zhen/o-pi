@@ -35,6 +35,7 @@ export class SidePanel implements Component {
 	private inner = 0;
 	private tabWidth = 0;
 	private closeColumn = 0;
+	private branchHint: { y: number; width: number } | undefined;
 	dockedLines: string[] = [];
 
 	constructor(private ui: Workbench) {
@@ -91,7 +92,8 @@ export class SidePanel implements Component {
 
 	private get page() {
 		const { rows } = this.ui.terminal;
-		return Math.max(1, this.floating ? overlayHeight(rows) - 5 : rows - 3);
+		const height = this.floating ? overlayHeight(rows) - 5 : rows - 3;
+		return Math.max(1, height - Number(this.showBranchHint));
 	}
 
 	private get query() {
@@ -143,8 +145,8 @@ export class SidePanel implements Component {
 		return Boolean(this.search) || (this.tab === "sessions" || this.tab === "tree") && key === "/";
 	}
 
-	private get branchHint() {
-		return this.tab === "tree" && !this.search ? this.ui.theme.key("Ctrl+U", this.questions ? "显示全部" : "只看提问") : "";
+	private get showBranchHint() {
+		return this.tab === "tree" && !this.search;
 	}
 
 	private toggleQuestions() {
@@ -195,7 +197,7 @@ export class SidePanel implements Component {
 			else if (tab) this.select(tab.key);
 		} else if (this.search && row === -1 && type === "press") {
 			this.search.handleMouse({ ...event, y: 0, x: x - 2, width: this.inner });
-		} else if (row === -1 && type === "click" && button === "left" && x >= 4 && x < 4 + visibleWidth(this.branchHint)) {
+		} else if (this.branchHint?.y === y && type === "click" && button === "left" && x >= 2 && x < 2 + this.branchHint.width) {
 			this.toggleQuestions();
 		} else if (type === "wheel" || row >= 0 && row < this.page) {
 			const list = this.list?.view;
@@ -229,9 +231,6 @@ export class SidePanel implements Component {
 		if (this.search) {
 			this.search.focused = this.focused;
 			add(field(this.search.render(inner)[0] ?? ""));
-		} else if (this.tab === "tree") {
-			const hint = this.branchHint;
-			add(rule("─ ") + hint + rule(" " + "─".repeat(Math.max(0, inner - visibleWidth(hint) - 3))));
 		} else add(rule("─".repeat(inner)));
 		const list = this.list?.view;
 		if (!list) this.text.setText(this.report(inner) ?? muted("暂无数据"));
@@ -240,6 +239,12 @@ export class SidePanel implements Component {
 		if (!list) this.scroll.updateLayout(body.length, page, () => this.ui.requestRender());
 		const start = list ? 0 : this.scroll.scrollTop;
 		for (let i = 0; i < page; i++) add(body[start + i] ?? "");
+		this.branchHint = undefined;
+		if (this.showBranchHint) {
+			const hint = key("Ctrl+U", this.questions ? "显示全部" : "只看提问");
+			this.branchHint = { y: lines.length, width: visibleWidth(hint) };
+			add(hint);
+		}
 		if (!this.focused) add(key("F6", "聚焦面板"));
 		else if (this.search && this.sessions.error) add(danger("搜索失败 " + this.sessions.error));
 		else if (this.search) add((this.sessions.status || key("Enter", "打开")) + "  " + key("Esc", "退出搜索"));

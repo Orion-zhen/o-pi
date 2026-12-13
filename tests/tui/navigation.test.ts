@@ -25,8 +25,10 @@ async function openBranches() {
 it("分叉平级排列，优先当前路径，隐藏叶节点和提问筛选都定位到最近可见祖先", async () => {
 	await openBranches();
 	await shown("→ │  ● [进度] 新回复");
-	const panel = screen().join("\n");
-	expect(panel).toMatch(/├─ • 你 新问题[\s\S]+└─ · 你 旧问题/);
+	const rows = screen();
+	expect(rows.at(-2)).toContain("Ctrl+U 只看提问");
+	expect(rows.at(-1)).toContain("Esc 返回");
+	expect(rows.join("\n")).toMatch(/├─ • 你 新问题[\s\S]+└─ · 你 旧问题/);
 	terminal.input("\x15");
 	await shown("→ ├─ ● 你 新问题");
 	expect(screen().join("\n")).not.toContain("[进度]");
@@ -35,6 +37,7 @@ it("分叉平级排列，优先当前路径，隐藏叶节点和提问筛选都�
 	await shown("→ └─ · 你 旧问题");
 	terminal.type("/旧 回复");
 	await shown("→ · 旧回复");
+	expect(screen().join("\n")).not.toContain("Ctrl+U");
 	terminal.input("\r");
 	await shown("切换到此处");
 });
@@ -44,6 +47,8 @@ it("在分支面板添加标签后按标签搜索，清空标签时保留原消�
 	terminal.width = 76;
 	terminal.resize();
 	await expect.poll(() => ui.hasOverlay()).toBe(true);
+	await click("Ctrl+U 只看提问");
+	await shown("Ctrl+U 显示全部");
 	await click("你 旧问题");
 	await click("编辑标签");
 	await shown("分支标签");

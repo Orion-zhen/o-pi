@@ -94,9 +94,9 @@ export class Workbench extends TuiAltScreen {
 	}
 
 	private refreshTheme() {
-		const apply = ({ background }: TerminalColors) => {
-			if (!background || this.stopped) return;
-			this.theme.update(background);
+		const apply = (colors: TerminalColors) => {
+			if (this.stopped) return;
+			this.theme.update(colors);
 			this.invalidate();
 			this.requestRender();
 		};

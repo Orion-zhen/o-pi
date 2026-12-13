@@ -413,6 +413,36 @@ it("审批建议到达时保留用户已经选中的拒绝操作", async () => {
 	await expect(answer).resolves.toEqual({ kind: "denied" });
 });
 
+it("跟随终端调色板并修正低对比度文字，切换后未收到色表时退回 ANSI 索引", async () => {
+	const original = getCapabilities();
+	setCapabilities({ ...original, trueColor: true });
+	try {
+		const { theme } = ui;
+		expect(theme.panel("内容")).toBe("内容");
+		terminal.input("\x1b]10;#eeeeee\x07");
+		terminal.input("\x1b]11;#000000\x07");
+		const colors = ["#000000", "#ff8899", "#77ee88", "#222222", "#99ccff", "#ee99ff", "#66eeee", "#eeeeee"];
+		for (const [index, color] of colors.concat(colors).entries()) terminal.input(`\x1b]4;${index};${color}\x07`);
+		terminal.input("\x1b[?1;2c");
+		await expect.poll(() => theme.accent("标题")).toContain("\x1b[38;2;153;204;255m");
+		expect(theme.good("成功")).toContain("\x1b[38;2;119;238;136m");
+		// 黑底上至少要达到 #757575，灰字的对比度才有 4.5:1。
+		const gray = theme.warning("警告").match(/\x1b\[38;2;(\d+);\1;\1m/);
+		expect(Number(gray?.[1])).toBeGreaterThanOrEqual(117);
+		expect(theme.success("结果")).not.toEqual(theme.failure("结果"));
+		const panel = theme.panel("内容");
+		expect(panel).toContain("\x1b[48;2;");
+		expect(panel).not.toContain("\x1b[48;2;0;0;0m");
+		terminal.input("\x1b[?997;2n");
+		terminal.input("\x1b]10;#88aacc\x07");
+		terminal.input("\x1b]11;#000000\x07");
+		terminal.input("\x1b[?1;2c");
+		await expect.poll(() => theme.accent("标题")).toContain("\x1b[38;5;4m");
+		expect(theme.panel("内容")).not.toEqual(panel);
+		expect(theme.panel("内容")).toContain("\x1b[48;2;");
+	} finally { setCapabilities(original); }
+});
+
 it("终端切换明暗配色时保留模型筛选和草稿，浮窗与侧栏的关闭图标均可点击", async () => {
 	function background(hex: string) {
 		terminal.input("\x1b]11;" + hex + "\x07");

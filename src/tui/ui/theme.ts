@@ -1,8 +1,8 @@
 import {
-	backgroundAnsi, colorToOklch, colorToRgb, foregroundAnsi, getTerminalColorMode, mixColors, parseColor, rgbColor, stripTerminalSequences,
-	styleTextWithAnsi, truncateToWidth, type Color, type RgbColor, type SelectListTheme,
+	stripTerminalSequences, styleTextWithAnsi, truncateToWidth, type SelectListTheme, type TerminalColors,
 } from "@earendil-works/pi-tui";
 import { diffWordsWithSpace } from "diff";
+import { palette } from "./palette.ts";
 
 // Nerd Fonts 图标，后面的空格为非 Mono 字体留出空间。
 export const closeIcon = "\uea76";
@@ -11,54 +11,6 @@ export const contextIcon = "\uebe4";
 export const toolIcons = { normal: "\uf0ad", codemode: "\ueac4", mcp: "\ueae6" };
 
 export const bold = (text: string) => styleTextWithAnsi(text, undefined, undefined, { bold: true });
-
-function palette(background?: RgbColor) {
-	const mode = getTerminalColorMode();
-	const bg = background && rgbColor(background.r, background.g, background.b);
-	const light = bg && colorToOklch(bg).l > 0.6;
-	const ink = parseColor(light ? "#172037" : "#eef3ff");
-	function mix(amount: number, color = ink) {
-		if (!bg) return;
-		const value = mixColors(bg, color, amount, "srgb");
-		if (mode === "truecolor") return value;
-		// 256 色的色立方在近黑和近白处跨度很大，薄底色和灰字用连续灰阶。
-		const { r, g, b } = colorToRgb(value);
-		const gray = Math.round((r + 2 * g + b) / 4);
-		return rgbColor(gray, gray, gray);
-	}
-	const color = (dark: string, bright: string, ansi: number) => parseColor(bg ? light ? bright : dark : ansi);
-	const fg = (value?: Color) => value && foregroundAnsi(value, mode);
-	const fill = (value?: Color) => value && backgroundAnsi(value, mode);
-	const border = (dark: string, bright: string, ansi: number) => {
-		const code = fg(color(dark, bright, ansi));
-		return (text: string) => styleTextWithAnsi(text, code, undefined, {});
-	};
-	const blue = color("#89bbff", "#115db7", 12);
-	const violet = color("#c1a8ff", "#7346b1", 5);
-	const green = color("#7cd6a4", "#17764b", 2);
-	const red = color("#ff8c94", "#bc3044", 1);
-	return {
-		// Pi 编辑器用边线表示思考档位，命令模式单独使用绿色。
-		editor: {
-			off: border("okhsl(229 8% 49%)", "okhsl(223 5% 80%)", 8),
-			minimal: border("okhsl(232 20% 52%)", "okhsl(229 14% 78%)", 8),
-			low: border("okhsl(232 45% 54%)", "okhsl(232 33% 76%)", 6),
-			medium: border("okhsl(263 59% 56%)", "okhsl(264 48% 74%)", 12),
-			high: border("okhsl(295 73% 59%)", "okhsl(295 62% 72%)", 5),
-			xhigh: border("okhsl(337 81% 61%)", "okhsl(337 74% 70%)", 13),
-			max: border("okhsl(20 99% 63%)", "okhsl(20 98% 68%)", 3),
-			shell: border("okhsl(159 64% 65%)", "okhsl(159 74% 55%)", 2),
-		},
-		accent: fg(blue), teal: fg(color("#76d6cc", "#006e72", 6)), violet: fg(violet),
-		good: fg(green), warning: fg(color("#f2c17c", "#935709", 3)),
-		danger: fg(red),
-		muted: fg(mix(light ? 0.67 : 0.64)), rule: fg(mix(0.22) ?? parseColor(8)),
-		panel: fill(mix(0.045)), field: fill(mix(0.085)), custom: fill(mix(0.085, violet)),
-		selection: fill(mix(light ? 0.13 : 0.19, blue)),
-		prompt: fill(mix(0.115, blue)), success: fill(mix(0.095, green)), failure: fill(mix(0.12, red)),
-		backdrop: fg(mix(0.35)),
-	};
-}
 
 // 裁切与内嵌选中项都会重置背景，恢复外层颜色让整行底色连续。
 function surface(text: string, bg: string | undefined) {
@@ -90,8 +42,8 @@ function highlightReplacements(rows: string[]) {
 export class Theme {
 	private colors = palette();
 
-	update(background: RgbColor) {
-		this.colors = palette(background);
+	update(colors: TerminalColors) {
+		this.colors = palette(colors);
 	}
 
 	get editor() { return this.colors.editor; }
