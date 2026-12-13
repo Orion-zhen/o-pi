@@ -56,7 +56,6 @@ export class InteractiveInput {
 	async submit(input: PromptInput, signal: AbortSignal) {
 		const { session, handlers, remote } = this;
 		const route = resolveInput(session, input.text, input.files.length + input.images.length > 0);
-		if (route.kind === "builtin" && route.name === "quit") return route;
 		this.preparing++;
 		let login: Promise<void> | undefined;
 		try {
@@ -69,8 +68,6 @@ export class InteractiveInput {
 				this.history = [...this.history.filter(entry => entry !== text), text].slice(-USER_HISTORY_LIMIT);
 				void this.store.append({ cwd: session.cwd, session: session.sessionId, text }).catch((error: unknown) => this.historyError(error));
 			}
-			// 内置命令可能要求会话空闲，先结束输入准备再分发。
-			if (route.kind === "builtin") return route;
 			handlers.changed();
 			if (route.kind === "bash") {
 				await session.bash.executeBash(route.command, route.excludeFromContext);

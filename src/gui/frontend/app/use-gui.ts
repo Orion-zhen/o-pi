@@ -58,7 +58,6 @@ export function useGui() {
 			case "feedback": notifications.notify(event.message, event.tone); break;
 			case "guiConfig": config.accept(event.value); break;
 			case "panel": panels.setPanel(event.panel); break;
-			case "sessionTab": panels.selectTab(event.tab); panels.setSessionPanelOpen(true); break;
 			case "editor":
 				views.writeText(event.sessionId, event.text, event.mode);
 				if (currentId === event.sessionId && !isTouchInput()) editor.input.current?.focus();
@@ -84,13 +83,12 @@ export function useGui() {
 		return () => document.removeEventListener("visibilitychange", observe);
 	}, [connected, globalSend, setError]);
 	const [sessionsLoading, setSessionsLoading] = useState(false);
-	const allSessions = panels.panel?.kind === "sessions";
 	const refreshSessions = useCallback(async () => {
 		setSessionsLoading(true);
-		try { await globalSend({ action: "sessions", all: allSessions }); }
+		try { await globalSend({ action: "sessions" }); }
 		catch (error) { setError(String(error)); }
 		finally { setSessionsLoading(false); }
-	}, [globalSend, allSessions, setError]);
+	}, [globalSend, setError]);
 	useWindowRefresh(connected, refreshSessions);
 	const snapshot = session?.state === "ready" ? session.snapshot : null;
 	const cwd = session?.target.cwd ?? "";

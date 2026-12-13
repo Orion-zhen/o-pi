@@ -1,6 +1,6 @@
 import { useContext, useRef, useState } from "react";
 import { AppWindow, BookOpen, Braces, BrainCog, Ellipsis, FolderInput, Import } from "lucide-react";
-import type { ClientPanel } from "../../../../protocol/panels.ts";
+import type { ViewPanel } from "@/app/use-panels.ts";
 import type { Send } from "@/connection/connection.ts";
 import { NotificationErrorContext, type useNotifications } from "@/ui/notifications.tsx";
 import { PopoverAnchor } from "@/ui/popover.tsx";
@@ -16,11 +16,11 @@ export function SessionActions({ workspace, canSubmit, canCopySession, send, set
 	canSubmit: boolean;
 	canCopySession: boolean;
 	send: Send;
-	setPanel: (panel: ClientPanel | undefined) => void;
+	setPanel: (panel: ViewPanel | undefined) => void;
 	notifications: Pick<ReturnType<typeof useNotifications>, "notify">;
 }) {
 	const notifyError = useContext(NotificationErrorContext);
-	const nextAction = useRef<ClientPanel | "restore" | undefined>(undefined);
+	const nextAction = useRef<ViewPanel | "restore" | undefined>(undefined);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const upload = useRef<HTMLInputElement>(null);
 	const [mode, setMode] = useState<WorkspaceSelectionMode>("closed");

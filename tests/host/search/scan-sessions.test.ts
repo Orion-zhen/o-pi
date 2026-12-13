@@ -124,7 +124,7 @@ describe("会话内容搜索", () => {
 
 	it("不手动刷新也能搜索外部新增和改名，不返回已删除的标题命中", async () => {
 		const file = await store("旧标题", []);
-		await client.dispatch({ action: "sessions", all: false }, null);
+		await client.dispatch({ action: "sessions" }, null);
 		await fs.promises.appendFile(file, '{"type":"session_info","name":"外部改名"}\n');
 		expect((await search("外部改名")).map((hit) => hit.path)).toEqual([file]);
 		const added = await store("外部新增", []);
@@ -135,7 +135,7 @@ describe("会话内容搜索", () => {
 
 	it("读取失败显示错误，不返回旧目录快照", async () => {
 		await store("标题", []);
-		await client.dispatch({ action: "sessions", all: false }, null);
+		await client.dispatch({ action: "sessions" }, null);
 		vi.spyOn(fs, "createReadStream").mockImplementation(() => { throw new Error("读取失败"); });
 		syncBuiltinESMExports();
 		await expect(search("标题")).rejects.toThrow("读取失败");

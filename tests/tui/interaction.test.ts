@@ -1,9 +1,10 @@
-import { readFile, rename } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { expect, it, vi } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
 import { assistant } from "../helpers/transcript-fixtures.ts";
-import { click, cwd, host, model, quit, reply, screen, shown, terminal, ui } from "./helpers.ts";
+import { storeSession } from "../helpers/session-fixture.ts";
+import { agentDir, click, cwd, host, model, quit, reply, screen, shown, terminal, ui } from "./helpers.ts";
 
 it("跟进和引导分开排队，取回时按投递顺序放在最新草稿前，当前回复继续", async () => {
 	const pending = Promise.withResolvers<{ text: string }>();
@@ -78,10 +79,46 @@ it("只在空编辑器连续按 Esc 打开分支，Ctrl+C 清空草稿并防止�
 	expect(quit).toHaveBeenCalledOnce();
 });
 
-it("工作目录被移走后仍可用 /quit 退出", async () => {
+it("本地命令优先于同名模板，改名与新建会话不提交提示", async () => {
+	await mkdir(join(agentDir, "prompts"), { recursive: true });
+	await writeFile(join(agentDir, "prompts/new.md"), "同名模板");
+	await host.start(cwd);
+	await shown("就绪");
+	const id = ui.sessionId;
+	const dispatch = vi.spyOn(ui.client, "dispatch");
+	terminal.type("/name 终端测试\r");
+	await expect.poll(() => ui.snapshot?.name).toBe("终端测试");
+	terminal.type("/new\r");
+	await expect.poll(() => ui.snapshot && ui.sessionId !== id).toBe(true);
+	expect(dispatch).toHaveBeenCalledWith({ action: "new" }, id);
+	expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ action: "prompt" }), id);
+	expect(model.requests).toHaveLength(0);
+});
+
+it("从侧栏恢复会话，复制最后回复并用相对路径导入会话", async () => {
+	const file = await storeSession({ cwd, agentDir, provider: "tui-fixture", name: "终端历史" });
+	await host.start(cwd);
+	await shown("就绪");
+	const path = relative(cwd, file);
+	await click("终端历史");
+	await shown("历史回复");
+	const id = ui.sessionId;
+	const write = vi.spyOn(terminal, "write");
+	terminal.type("/copy\r");
+	await expect.poll(() => write.mock.calls.some(([text]) => text.includes(Buffer.from("历史回复").toString("base64")))).toBe(true);
+	terminal.type(`/import ${path}\r`);
+	await expect.poll(() => ui.sessionId).not.toBe(id);
+	await shown("历史回复");
+	expect(model.requests).toHaveLength(0);
+});
+
+it("工作目录被移走后仍可用本地帮助和 /quit", async () => {
 	await host.start(cwd);
 	await shown("就绪");
 	await rename(cwd, cwd + "-moved");
+	terminal.type("/help\r");
+	await shown("快捷键与命令");
+	terminal.input("\x1b");
 	terminal.type("/quit\r");
 	await expect.poll(() => quit.mock.calls.length).toBe(1);
 	expect(model.requests).toHaveLength(0);

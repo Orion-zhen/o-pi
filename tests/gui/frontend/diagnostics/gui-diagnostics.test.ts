@@ -113,7 +113,7 @@ it("刷新会话列表不会覆盖诊断中的当前会话", async () => {
 		if (!receive) throw new Error("缺少连接订阅");
 		receive({ kind: "frame", id: 8, events: [{ type: "selected", session: { id: "selected-session", cwd: "/workspace", path: "/selected.jsonl" } }] });
 		await Promise.resolve();
-		await connection.send({ action: "sessions", all: false }, null);
+		await connection.send({ action: "sessions" }, null);
 		reportDiagnostic("script", "application", new Error("刷新后的异常"));
 		expect(report).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "selected-session", lastAction: "sessions", deliveryId: 8 }));
 	} finally { connection.close(); }

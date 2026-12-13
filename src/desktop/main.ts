@@ -113,7 +113,6 @@ async function startDesktop(): Promise<void> {
 					return;
 				}
 				const events = delivery.events.filter((event) => {
-					if (event.type === "close") { app.quit(); return false; }
 					if (event.type !== "download") return true;
 					void saveDownload(event, client).catch((error: unknown) => client.send({ kind: "feedback", message: `导出失败：${error instanceof Error ? error.message : String(error)}`, tone: "error" }));
 					return false;

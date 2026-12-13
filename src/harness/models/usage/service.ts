@@ -5,7 +5,7 @@ import { UsageRequestError, type UsageResetRequest, type UsageResetOutcome, type
 
 const CACHE_TTL_MS = 60_000;
 
-/** 为 /usage 提供短期内存缓存和并发请求合并。缓存中不含凭据。 */
+/** 短期缓存用量查询结果，合并并发请求。缓存中不含凭据。 */
 export class UsageService {
 	private cached: { loadedAt: number; snapshot: UsageSnapshot } | undefined;
 	private inFlight: Promise<UsageSnapshot> | undefined;

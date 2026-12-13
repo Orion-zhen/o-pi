@@ -1,8 +1,8 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { fileGitState, indexWorkspaceGit } from "../../../../../src/gui/frontend/features/workspace/git.ts";
-import { workspaceTreeRows } from "../../../../../src/gui/frontend/features/workspace/workspace-tree-rows.ts";
+import { fileGitState, indexWorkspaceGit } from "../../../../../src/client/workspace/git.ts";
+import { workspaceTreeRows } from "../../../../../src/client/workspace/workspace-tree-rows.ts";
 import { listWorkspaceFiles } from "../../../../../src/host/workspace/workspace-files.ts";
 import { readWorkspaceGit } from "../../../../../src/host/workspace/workspace-git.ts";
 import { localWorktree } from "../../../../../src/harness/workspace/worktree.ts";

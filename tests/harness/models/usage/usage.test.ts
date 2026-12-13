@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { UsageService } from "../../../../src/harness/models/usage/service.ts";
-import { codexAuth, usageCommand, usageContext } from "./fixtures.ts";
+import { codexAuth, usageContext } from "./fixtures.ts";
 
 const context = usageContext({
 	anthropic: { source: "OAuth", auth: { apiKey: "claude-token" } },
@@ -83,20 +83,14 @@ it("隔离服务商错误，补充接口不可用时仍返回主接口的额度"
 	expect(JSON.stringify(providers)).not.toMatch(/private upstream body|claude-token/);
 });
 
-it("仅配置订阅服务商的 API key 时，/usage 显示空状态且不请求 OAuth 端点", async () => {
+it("仅配置订阅服务商的 API key 时，用量查询返回空列表且不请求 OAuth 端点", async () => {
 	const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("不应发送请求"));
-	const notify = vi.fn();
-	const ctx = { ...usageContext({ anthropic: { source: "ANTHROPIC_API_KEY", auth: { apiKey: "key" } } }), ui: { notify } };
-	const show = vi.fn();
-	const usage = usageCommand(show);
-	await usage("--refresh", ctx);
-	expect(notify).toHaveBeenLastCalledWith("Usage: /usage [refresh]", "warning");
-	await usage("", ctx);
-	expect(show).toHaveBeenCalledWith(expect.objectContaining({ providers: [] }));
+	const ctx = usageContext({ anthropic: { source: "ANTHROPIC_API_KEY", auth: { apiKey: "key" } } });
+	expect(await new UsageService().load(ctx, false)).toMatchObject({ providers: [] });
 	expect(fetch).not.toHaveBeenCalled();
 });
 
-it("等待重置卡明细时取消 /usage，通知取消而不是展示部分报告", async () => {
+it("等待重置卡明细时取消查询，不返回部分报告", async () => {
 	const controller = new AbortController();
 	const started = Promise.withResolvers<void>();
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -106,10 +100,8 @@ it("等待重置卡明细时取消 /usage，通知取消而不是展示部分报
 		started.resolve();
 		return new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
 	});
-	const show = vi.fn();
-	const result = usageCommand(show)("", { ...usageContext({ "openai-codex": codexAuth }, controller.signal), ui: { notify() {} } });
+	const result = new UsageService().load(usageContext({ "openai-codex": codexAuth }, controller.signal), false);
 	await started.promise;
 	controller.abort();
-	await result;
-	expect(show).toHaveBeenCalledWith("aborted");
+	await expect(result).rejects.toMatchObject({ code: "aborted" });
 });

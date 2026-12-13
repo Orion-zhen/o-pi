@@ -48,3 +48,9 @@ export async function writeMcpFixture(directory: string, options: { delayMs?: nu
 	`);
 	return file;
 }
+
+export async function writeMcpChoices(agentDir: string) {
+	const script = await writeMcpFixture(agentDir);
+	const server = { command: process.execPath, args: [script], exposure: "direct" };
+	await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { first: server, second: server } }));
+}

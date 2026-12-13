@@ -24,14 +24,6 @@ async function renderForSave(persist: () => Promise<void>) {
 	return save;
 }
 
-it("按模型命令的搜索词筛选目录", async () => {
-	const send = vi.fn<Send>().mockResolvedValue(undefined);
-	const models = ["first", "second"].map(id => modelFixture({ id }));
-	await render(<TooltipProvider><ModelManager snapshot={{ ...sessionSnapshot(), models }} send={send} disabled={false} initialQuery="sec" /></TooltipProvider>);
-	expect(button("使用模型 test/second")).toBeTruthy();
-	expect(button("使用模型 test/first")).toBeNull();
-});
-
 it("保存失败在模型区域保留原文，重试成功清除错误并恢复按钮", async () => {
 	const failure = "EACCES: permission denied\n/workspace/models.json";
 	const persist = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error(failure)).mockResolvedValue(undefined);

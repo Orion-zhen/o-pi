@@ -1,7 +1,6 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { HStack, MouseRegion, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { bold, branchIcon, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "./workbench.ts";
 
@@ -32,7 +31,7 @@ export class TopBar extends HStack {
 	constructor(private ui: Workbench) {
 		super([], { gap: 1 });
 		this.addChild(button(() => "  " + bold(line(ui.history?.name || "会话")), () => ui.activate("sessions")), { minSize: 12, maxSize: 36 });
-		this.addChild(button(width => this.location(width), () => this.refreshBranch(true)),
+		this.addChild(button(width => this.location(width), () => ui.activate("files")),
 			{ grow: 1, shrink: 2, minSize: 14, visible: ({ width }) => width >= 42 });
 		this.addChild(button(() => status(ui.theme, ui.history), () => ui.activate("stats")), { shrink: 0 });
 		this.addChild(button(() => ui.theme.accent(" 面板 "), () => ui.activate("panel")), { shrink: 0 });
@@ -51,21 +50,14 @@ export class TopBar extends HStack {
 		return muted("…" + tail.replace(/^[^/\\]+(?=[/\\])/, "")) + branch;
 	}
 
-	update(previous: SessionSnapshot | null) {
-		const { snapshot } = this.ui;
-		if (!snapshot) this.branch = "";
-		else if (!previous || previous.running && !snapshot.running || previous.bashCommand !== null && snapshot.bashCommand === null) {
-			void this.refreshBranch();
-		}
-	}
+	resetBranch() { this.branch = ""; }
 
-	private async refreshBranch(show = false) {
+	async refreshBranch() {
 		const { client, session } = this.ui;
 		if (!session || client.closed) return;
 		const branch = await client.query({ query: "workspaceBranch", cwd: session.cwd }, null).catch(() => "");
 		if (this.ui.session !== session || client.closed) return;
 		this.branch = branch;
-		if (show) this.ui.popups.show({ title: "工作区", text: [session.cwd, branch].filter(Boolean).join("\n") });
 		this.ui.requestRender();
 	}
 }

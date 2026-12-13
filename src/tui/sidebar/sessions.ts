@@ -14,6 +14,7 @@ interface PanelItem extends SelectItem {
 }
 
 export interface PanelRow extends PanelItem {
+	reference?(): void;
 	run(): void;
 }
 

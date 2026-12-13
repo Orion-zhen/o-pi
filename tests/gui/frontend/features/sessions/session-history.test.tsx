@@ -11,10 +11,10 @@ const render = useReactFixture();
 beforeEach(() => { vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style); });
 const item = { path: "/sessions/one.jsonl", cwd: "/project", title: "原标题", modified: "2026-09-19T00:00:00.000Z" };
 function history(send: GlobalSend, close: () => void, state?: SessionReadState["state"], unread = false) {
-	const sessions = [item];
+	const sessions = [item, { ...item, path: "/sessions/two.jsonl", cwd: "/other", title: "其他工作区" }];
 	const activity = state ? [{ ...item, sessionId: "one", state, completedAt: unread ? Date.parse(item.modified) : 0, unread }] : [];
 	return render(<TooltipProvider><SessionHistory cwd={item.cwd} sessionRows={sessionList(sessions, activity, null)}
-		send={send} close={close} connected full sessions={sessions} sessionsLoading={false} refreshSessions={async () => {}} /></TooltipProvider>);
+		send={send} close={close} connected sessions={sessions} sessionsLoading={false} refreshSessions={async () => {}} /></TooltipProvider>);
 }
 function button(label: string) {
 	const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
@@ -27,6 +27,12 @@ async function requestTitle(modifier: "ctrlKey" | "metaKey") {
 	const event = Object.assign(new window.Event("click", { bubbles: true }), { [modifier]: true });
 	await act(async () => { rename().dispatchEvent(event); });
 }
+
+it("只显示当前工作区的会话", async () => {
+	await history(vi.fn(), vi.fn());
+	expect(open().textContent).toContain(item.title);
+	expect(document.body.textContent).not.toContain("其他工作区");
+});
 
 it("列表卸载后迟到的打开结果不再关闭后续界面", async () => {
 	const result = Promise.withResolvers<void>();

@@ -4,7 +4,7 @@ import { configEdit, moduleConfigId, requestId, short, text } from "./schema.ts"
 
 const navigationId = opt(requestId);
 const globalActions = [
-	obj({ action: lit("sessions"), all: bool() }),
+	obj({ action: lit("sessions") }),
 	obj({ action: lit("cancelSessionSearch"), id: requestId }),
 	obj({ action: lit("removeWorkspace"), path: short }),
 	obj({ action: lit("openSession"), path: short, navigationId }),
@@ -42,6 +42,7 @@ export const actionSchema = union([
 	obj({ action: lit("fork"), entryId: short }),
 	obj({ action: lit("restoreSession"), path: short }),
 	obj({ action: lit("import"), content: text }),
+	obj({ action: lit("import"), path: short }),
 ]);
 export type ClientAction = Static<typeof actionSchema>;
 export type { UsageResetResult };

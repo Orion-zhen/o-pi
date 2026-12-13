@@ -29,17 +29,10 @@ export function sessionHandlers(owner: HostSession, dialogs: SessionDialogs, sub
 			if (format === "jsonl") send({ type: "download", name: `${sessionId}.jsonl`, mimeType: "application/x-ndjson", content: serializeSessionBranch(sessionManager) });
 			else {
 				const exportHtml = owner.requestingClient?.host.exportHtml;
-				if (!exportHtml) throw new Error("当前界面仅支持 /export jsonl。");
+				if (!exportHtml) throw new Error("当前界面仅支持导出 JSONL。");
 				send({ type: "download", name: `${sessionId}.html`, mimeType: "text/html", content: await exportHtml(sessionManager, state) });
 			}
 		},
-		show(view) {
-			switch (view.kind) {
-				case "tree": case "stats": case "telemetry": return send({ type: "sessionTab", tab: view.kind });
-				case "quit": return send({ type: "close" });
-				case "mcp": return send({ type: "panel", panel: { kind: "settings", category: "mcp" } });
-				default: return send({ type: "panel", panel: view });
-			}
-		},
+		system: text => send({ type: "panel", panel: { kind: "system", text } }),
 	};
 }

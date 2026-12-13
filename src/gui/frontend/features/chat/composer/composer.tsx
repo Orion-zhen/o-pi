@@ -21,7 +21,7 @@ import { InputHistory } from "./input-history.tsx";
 import { SendButton } from "./send-button.tsx";
 import type { GuiPreferences } from "../../../../../protocol/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
-import type { ClientPanel } from "../../../../../protocol/panels.ts";
+import type { ViewPanel } from "@/app/use-panels.ts";
 import { toolStatus } from "../../../../../client/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
@@ -44,7 +44,7 @@ interface ComposerControls {
 	connected: boolean;
 	canSubmit: boolean;
 	workspaceMissing: boolean;
-	setPanel: (panel: ClientPanel | undefined) => void;
+	setPanel: (panel: ViewPanel | undefined) => void;
 	editor: RefObject<HTMLTextAreaElement | null>;
 	views: SessionViews;
 }

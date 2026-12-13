@@ -44,10 +44,9 @@ test.describe("HEIC 附件与命令", () => {
 		await expect(page.locator(".message.assistant").last()).toContainText("HEIC verified");
 		const requestCount = model.requests.length;
 		await attach();
-		await rejectAttachment("/export jsonl", "发送");
-		const download = page.waitForEvent("download", { timeout: 15_000 });
+		await rejectAttachment("/skill", "发送");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		expect((await download).suggestedFilename()).toMatch(/\.jsonl$/);
+		await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 
 		await attach();
 		await rejectAttachment("!printf heic-shell", "执行命令");
@@ -59,9 +58,9 @@ test.describe("HEIC 附件与命令", () => {
 		await expect(editor).toHaveValue("!printf heic-shell");
 
 		await attach();
-		await rejectAttachment("/name 原样参数", "发送");
+		await rejectAttachment("/approval-check echo 原样参数", "发送");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		await expect(page.locator(".session-heading .session-title-target")).toHaveText("原样参数");
+		await expect(editor).toHaveValue("");
 		expect(model.requests).toHaveLength(requestCount);
 	});
 });

@@ -29,7 +29,7 @@ it.each(["general", "preset"])("%s 子会话的空工具选择不会被默认工
 		const runtime = await openWorkspaceSession(manager, {
 			trust: new Map([[cwd, true]]), remote: undefined, signal: new AbortController().signal,
 			event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
-			mcp: { changed() {}, openConfig() {}, openUrl() {} }, onModels() {},
+			mcp: { changed() {}, openUrl() {} }, onModels() {},
 			host: { kind: "subagent", ui, parentApproval: undefined, tools: [],
 				...(mode === "preset" && { profilePrompt: "---\nname: scout\n---\nprofile-role" }),
 				selection: { model: mode === "preset" ? "fixture/test:high" : "fixture/test", thinkingLevel: "low" } },

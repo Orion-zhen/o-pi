@@ -24,12 +24,11 @@ function halfBlocks(bytes: Uint8Array, columns: number) {
 	return lines;
 }
 
-export async function imagePreview(data: string, width: number, height: number): Promise<string[] | null> {
+export async function imagePreview(bytes: Uint8Array, width: number, height: number): Promise<string[] | null> {
 	const photon = await loadPhoton();
 	if (!photon) return null;
 	const owned: PhotonImageType[] = [];
 	try {
-		const bytes = Buffer.from(data, "base64");
 		const raw = photon.PhotonImage.new_from_byteslice(bytes);
 		owned.push(raw);
 		const image = applyExifOrientation(photon, raw, bytes);

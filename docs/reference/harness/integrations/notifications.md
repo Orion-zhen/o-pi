@@ -2,7 +2,7 @@
 
 ## Pi SDK 更新检查
 
-首个交互会话就绪后，[宿主](../../host/README.md)默认在后台检查一次，将构建时实际安装的 `@earendil-works/pi-agent-core` 版本与 npm 的 `latest` 比较。发现更高的稳定版本时，首个前台客户端显示最新版本号。重连、新建会话和 `/reload` 都不会重复检查。
+首个交互会话就绪后，[宿主](../../host/README.md)默认在后台检查一次，将构建时实际安装的 `@earendil-works/pi-agent-core` 版本与 npm 的 `latest` 比较。发现更高的稳定版本时，首个前台客户端显示最新版本号。重连、新建会话和重载资源都不会重复检查。
 
 在“设置 → 消息通知 → 更新提醒”关闭“启动时检查 Pi SDK 更新”，或在 `~/.pi/agent/configs/notices.jsonc` 写入 `"pi_sdk_update": false`，下次启动就不会发起版本查询。设置 `PI_OFFLINE` 也会跳过检查。查询失败时不提示。
 
@@ -38,13 +38,13 @@ Web 同浏览器标签页共享投递标识，每个事件选择一个标签页�
 }
 ```
 
-`approval` 和 `completed` 各自支持 `enabled` 和 `silent`。关闭提醒不影响审批流程。`resources`、`models`、`mcp`、`telemetry` 控制会话内的自动提示。用户主动执行命令的反馈和运行错误仍会显示。修改后新建会话或执行 `/reload` 生效。
+`approval` 和 `completed` 各自支持 `enabled` 和 `silent`。关闭提醒不影响审批流程。`resources`、`models`、`mcp`、`telemetry` 控制会话内的自动提示。用户主动执行命令的反馈和运行错误仍会显示。修改后新建会话或重载资源生效。
 
 设置 `OPI_NO_NOTIFICATIONS=1` 关闭审批和任务完成提醒。系统权限、勿扰模式和平台应用身份继续生效。
 
 ## 用量提示
 
-在 GUI 的“设置 → 消息通知 → 用量提示”中按需开启，展开“提示阈值”调整门槛。也可以编辑 `~/.pi/agent/configs/notices.jsonc`。三项默认关闭，保存后执行 `/reload` 或新建会话生效。正在查看该会话的窗口会收到自动消失的 Toast。用量提示不发系统通知，恢复会话时不重播。
+在 GUI 的“设置 → 消息通知 → 用量提示”中按需开启，展开“提示阈值”调整门槛。也可以编辑 `~/.pi/agent/configs/notices.jsonc`。三项默认关闭，保存后重载资源或新建会话生效。正在查看该会话的窗口会收到自动消失的 Toast。用量提示不发系统通知，恢复会话时不重播。
 
 | 开关 | 提示内容 |
 | --- | --- |

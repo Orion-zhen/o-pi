@@ -6,6 +6,7 @@ import { isNativeError } from "../../harness/workspace/filesystem/kernel/native-
 import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../protocol/workspace.ts";
 import type { Worktree } from "../../harness/workspace/worktree.ts";
 import { gitOutput } from "./workspace-git.ts";
+import { RESOURCE_BLOCK, type FileResource } from "./file-resource.ts";
 
 const MAX_PREVIEW = 512 * 1024;
 
@@ -18,6 +19,46 @@ export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<W
 	})).sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name));
 }
 
+export async function workspacePaths(tree: Worktree, signal: AbortSignal) {
+	const result = await tree.worktreeGit(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], signal);
+	if (result.code === 0) return [...new Set(result.output.split("\0").filter(Boolean))];
+	if (result.code !== 128 || !result.output.includes("not a git repository")) throw new Error(result.output.trim());
+	const paths: string[] = [];
+	const directories = [""];
+	for (const directory of directories) {
+		signal.throwIfAborted();
+		const entries = await tree.native.readdir(tree.paths.join(tree.root, directory), { signal });
+		for (const { name, kind } of entries) {
+			if (name === ".git") continue;
+			const relative = path.posix.join(directory, name);
+			if (kind === "directory") directories.push(relative);
+			else paths.push(relative);
+		}
+	}
+	return paths;
+}
+
+async function previewBytes(handle: PreviewSource, signal: AbortSignal, prefix?: Buffer) {
+	const buffer = Buffer.alloc(handle.size);
+	let length = prefix?.copy(buffer) ?? 0;
+	while (length < buffer.length) {
+		signal.throwIfAborted();
+		const chunk = await handle.read(length, Math.min(RESOURCE_BLOCK, buffer.length - length), signal);
+		if (!chunk.length) throw new Error("文件在读取期间发生变化，请刷新预览。");
+		buffer.set(chunk, length); length += chunk.length;
+	}
+	return buffer;
+}
+
+export async function readImageResource(tree: Worktree, resource: FileResource, signal: AbortSignal) {
+	if (resource.size > 16 * 1024 * 1024) throw new Error("图片超过 16 MiB，未加载预览。");
+	const { source } = await tree.openPreview(resource.path, signal);
+	try {
+		if (!source || source.version !== resource.version) throw new Error("文件已变化，请刷新预览。");
+		return await previewBytes(source, signal);
+	} finally { await source?.close(); }
+}
+
 async function previewContent(handle: PreviewSource | null, signal: AbortSignal): Promise<WorkspacePreview["content"]> {
 	if (!handle) return { kind: "unavailable", reason: "仅支持预览普通文件。" };
 	try {
@@ -28,15 +69,7 @@ async function previewContent(handle: PreviewSource | null, signal: AbortSignal)
 		if (mime && (isHeicMimeType(mime) || ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/pdf"].includes(mime)))
 			return { kind: mime === "application/pdf" ? "pdf" : "image", mime, size: handle.size, version: handle.version };
 		if (handle.size > MAX_PREVIEW) return { kind: "unavailable", reason: "文件超过 512 KiB，未加载预览。" };
-		const buffer = Buffer.alloc(handle.size);
-		prefix.copy(buffer);
-		let length = prefix.length;
-		while (length < buffer.length) {
-			signal.throwIfAborted();
-			const chunk = await handle.read(length, buffer.length - length, signal);
-			if (!chunk.length) throw new Error("文件在读取期间发生变化，请刷新预览。");
-			buffer.set(chunk, length); length += chunk.length;
-		}
+		const buffer = await previewBytes(handle, signal, prefix);
 		if (buffer.includes(0)) return { kind: "unavailable", reason: "二进制文件不支持文本预览。" };
 		try { return { kind: "text", text: new TextDecoder("utf-8", { fatal: true }).decode(buffer) }; }
 		catch { return { kind: "unavailable", reason: "文件不是 UTF-8 文本。" }; }

@@ -7,6 +7,8 @@ import type { ClientAttention } from "./schema.ts";
 export interface HostConnection {
 	readonly id: string;
 	readonly closed: boolean;
+	workspacePaths(cwd: string, signal: AbortSignal): Promise<string[]>;
+	readImageResource(token: string, signal: AbortSignal): Promise<Uint8Array>;
 	connect(receive: (event: HostEvent) => void, onClose?: () => void): {
 		attend(value: ClientAttention): void;
 		close(): void;

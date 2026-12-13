@@ -8,6 +8,7 @@ export function shortcuts(theme: Theme, width: number): string {
 		[compact ? "Ctrl+J" : "Shift+Enter", compact ? "换行" : "换行或 Ctrl+J", "Alt+↑", compact ? "取回" : "取回排队消息"],
 		["Tab", "补全", "@", "引用路径"],
 		["Ctrl+R", "输入历史", "Ctrl+X", compact ? "复制" : "复制选区或回复"],
+		["Ctrl+V", "粘贴图片", "Backspace", compact ? "删图" : "文首删除末图"],
 		["Ctrl+L", "选择模型", "Ctrl+P", "切换模型"],
 		["Shift+Tab", compact ? "思考等级" : "切换思考等级", "Ctrl+T", "显示思考"],
 		["Ctrl+O", "工具输出", "Ctrl+↑/↓", "跳转提问"],

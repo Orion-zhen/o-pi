@@ -78,7 +78,7 @@ describe("工作区文件与 Git 只读流程", () => {
 		expect(status?.changes).toEqual(expect.arrayContaining([
 			{ path: "src/修改.ts", status: "M" }, { path: "new 中文.txt", status: "?" },
 			{ path: "docs/deleted.md", status: "D" },
-			{ path: "renamed name.txt", originalPath: "old name.txt", status: "R" },
+			{ path: "renamed name.txt", originalPath: "old name.txt", status: "R", staged: "only" },
 		]));
 		expect(status?.ignored).toContain("node_modules");
 		expect(status?.changes.filter(change => change.path.startsWith("src/"))).toHaveLength(1);
@@ -100,6 +100,7 @@ describe("工作区文件与 Git 只读流程", () => {
 		await git("add", "src/修改.ts");
 		await put("src/修改.ts", "working\n");
 		const before = (await git("status", "--porcelain=v1")).stdout;
+		expect((await readWorkspaceGit(tree, signal))?.changes).toEqual([{ path: "src/修改.ts", status: "M", staged: "partial" }]);
 		const preview = await previewFile("src/修改.ts");
 		expect(preview.diffs.map((part) => part.title)).toEqual(["已暂存", "未暂存"]);
 		expect(preview.diffs[0]?.text).toContain("+staged");
@@ -119,7 +120,7 @@ describe("工作区文件与 Git 只读流程", () => {
 		expect((await readWorkspaceGit(localWorktree(linked), signal))?.changes).toEqual([{ path: "src/修改.ts", status: "M" }]);
 		await git("mv", "src/修改.ts", "src/新名字.ts");
 		expect((await readWorkspaceGit(localWorktree(path.join(linked, "src")), signal))?.changes).toEqual([
-			{ path: "新名字.ts", originalPath: "修改.ts", status: "R" },
+			{ path: "新名字.ts", originalPath: "修改.ts", status: "R", staged: "partial" },
 		]);
 	});
 

@@ -118,7 +118,7 @@ test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", changedTheme);
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("/name 快捷键验证");
+	await editor.fill("/skill");
 	await editor.press(shortcut === "enter" ? "Enter" : "Control+Enter");
-	await expect(page.locator(".topbar").getByRole("button", { name: "快捷键验证", exact: true })).toBeVisible();
+	await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 });

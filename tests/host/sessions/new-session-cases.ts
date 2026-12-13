@@ -21,7 +21,7 @@ export function newSessionTests(context: () => { host: AppClient; cwd: string; a
 			const skillDir = path.join(agentDir, "skills", "oops");
 			await mkdir(skillDir, { recursive: true });
 			await writeFile(path.join(skillDir, "SKILL.md"), "---\nname: oops\ndescription: Test skill\n---\nUNIQUE_SKILL_BODY\n");
-			await dispatchCurrent(host, prompt("/reload"));
+			await dispatchCurrent(host, { action: "reload" });
 			await dispatchCurrent(host, prompt("/skill:oops"));
 			const previous = host.selected;
 			expect(previous?.pending).toBe(true);
@@ -46,7 +46,7 @@ export function newSessionTests(context: () => { host: AppClient; cwd: string; a
 			const { host } = context();
 			const initial = host.selected;
 			await Promise.all([dispatchCurrent(host, { action: "new" }), dispatchCurrent(host, { action: "new" })]);
-			await host.dispatch({ action: "sessions", all: false }, null);
+			await host.dispatch({ action: "sessions" }, null);
 			expect(host.selected).not.toBe(initial);
 			expect(host.host.sessions.size).toBe(1);
 			expect(rows(host)).toEqual([]);
@@ -55,14 +55,13 @@ export function newSessionTests(context: () => { host: AppClient; cwd: string; a
 			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
 		});
 
-		it("模型选择和界面命令不转为正式会话，/new 继承草稿来源", async () => {
+		it("模型选择不转为正式会话，新建会话继承草稿来源", async () => {
 			const { host } = context();
 			const original = readSnapshot(host).sessionId;
 			const selected: HostEvent[] = [];
 			host.subscribe(event => { if (event.type === "selected") selected.push(event); });
 			await dispatchCurrent(host, { action: "model", provider: "gui-fixture", id: "second" });
-			await dispatchCurrent(host, prompt("/model"));
-			await dispatchCurrent(host, prompt("/new"));
+			await dispatchCurrent(host, { action: "new" });
 			expect(selected).toMatchObject([{ draftFrom: original }]);
 			expect(readSnapshot(host).model?.id).toBe("second");
 			expect(rows(host)).toEqual([]);
@@ -122,11 +121,11 @@ export function newSessionTests(context: () => { host: AppClient; cwd: string; a
 			const { host } = context();
 			await dispatchCurrent(host, prompt("!printf shell-only"));
 			const id = readSnapshot(host).sessionId;
-			await host.dispatch({ action: "sessions", all: false }, null);
+			await host.dispatch({ action: "sessions" }, null);
 			expect(host.host.catalog.value).toEqual([]);
 			expect(rows(host)).toEqual([expect.objectContaining({ target: { id }, path: null })]);
 			await dispatchCurrent(host, prompt("保存为真实历史"));
-			await host.dispatch({ action: "sessions", all: false }, null);
+			await host.dispatch({ action: "sessions" }, null);
 			expect(rows(host)).toEqual([expect.objectContaining({ target: { id }, path: host.selected?.file })]);
 		});
 
@@ -134,7 +133,7 @@ export function newSessionTests(context: () => { host: AppClient; cwd: string; a
 			const { host } = context();
 			const id = readSnapshot(host).sessionId;
 			await dispatchCurrent(host, prompt("第一条真实消息"));
-			await host.dispatch({ action: "sessions", all: false }, null);
+			await host.dispatch({ action: "sessions" }, null);
 			expect(rows(host)).toHaveLength(1);
 			expect(rows(host)[0]?.target).toEqual({ id });
 			await Promise.all([dispatchCurrent(host, { action: "new" }), dispatchCurrent(host, { action: "new" })]);

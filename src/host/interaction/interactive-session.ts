@@ -1,7 +1,7 @@
 import type { SessionQuery, ClientQueryResults } from "../../protocol/queries.ts";
 import { ModelServices } from "./model-catalog.ts";
 import { setCodexSpeed } from "../../harness/models/codex-speed/state.ts";
-import { UsageService } from "../../harness/models/usage/service.ts";
+import type { UsageSnapshot } from "../../harness/models/usage/types.ts";
 import type { SessionStartEvent } from "../../harness/session/events.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import type { SessionHost } from "../../harness/session/options.ts";
@@ -9,22 +9,24 @@ import type { WorkspaceSession } from "../../harness/session/workspace-session.t
 import type { SessionApprovalStore } from "../../harness/tools/approval/rules/store.ts";
 import type { RemoteTarget } from "../../harness/workspace/remote/connections/target.ts";
 import type { RemoteWorkspace } from "../../harness/workspace/remote/workspace.ts";
-import type { SessionMutation, SessionAction, UsageResetResult } from "../../protocol/session-actions.ts";
-import { completeCommand, commandSignal, listCommands, registeredCommand, runBuiltin, type Navigation, type SessionView } from "./commands.ts";
+import type { ClientActionResult } from "../../protocol/actions.ts";
+import type { SessionMutation, SessionAction } from "../../protocol/session-actions.ts";
+import { completeCommand, listCommands } from "./commands.ts";
 import { InteractiveInput } from "./input.ts";
 import { InteractiveModels, type AuthHandlers } from "./models.ts";
 import { openWorkspaceSession, type WorkspaceRuntime } from "../../harness/runtime/open-session.ts";
 import { readSettingsFile, applySettings, saveSettingsFile } from "./settings.ts";
-import { consumeUsageCredit } from "./usage.ts";
+import { InteractiveUsage } from "./usage.ts";
 import { connectWorkspace } from "../../harness/runtime/workspace-bindings/connect.ts";
 import type { TakeRemoteWorkspace } from "../workspace/open.ts";
 
 type InteractiveHost = Extract<SessionHost, { kind: "interactive" }>;
 
-export interface InteractionHandlers extends Omit<InteractiveHost, "kind" | "store" | "usageService"> {
+export interface InteractionHandlers extends Omit<InteractiveHost, "kind" | "store"> {
 	auth: AuthHandlers;
 	changed(): void;
-	show(view: SessionView): void;
+	system(text: string): void;
+	usage(value: UsageSnapshot | "aborted"): void;
 	editor(text: string, mode: "replace" | "prepend"): void;
 	export(session: WorkspaceSession, format: "jsonl" | "html"): Promise<void>;
 }
@@ -61,15 +63,13 @@ interface InteractiveOptions {
 	takeRemote?: TakeRemoteWorkspace | undefined;
 }
 
-type SessionActionResult<A extends SessionAction = SessionAction> =
-	A extends { action: "prompt" } ? Navigation | void : A extends { action: "consumeCodexCredit" } ? UsageResetResult : void;
-
-type InteractiveQuery = Extract<SessionQuery, { query: "modelServiceCatalog" | "complete" | "settingsFile" }>;
+type InteractiveQuery = Extract<SessionQuery, { query: "modelServiceCatalog" | "complete" | "settingsFile" | "lastReply" }>;
 
 /** 每个交互会话独占一个工作区会话，统一处理输入、命令、查询和取消。 */
 export class InteractiveSession {
 	readonly models: InteractiveModels;
 	readonly input: InteractiveInput;
+	private usage: InteractiveUsage;
 	private tasks = new Set<Promise<unknown>>();
 	private changing = false;
 	private reloading: {
@@ -82,12 +82,12 @@ export class InteractiveSession {
 		readonly remote: RemoteWorkspace | undefined,
 		private handlers: InteractionHandlers,
 		private lifetime: InteractionLifetime,
-		private usageService: UsageService,
 		readonly modelServices: ModelServices,
 		cachedScope: string[] | undefined,
 	) {
 		this.models = new InteractiveModels(runtime, cachedScope, lifetime.signal, handlers.changed, handlers.auth);
 		this.input = new InteractiveInput(runtime.session, remote, handlers);
+		this.usage = new InteractiveUsage(runtime.session, handlers.usage);
 	}
 
 	static async open(manager: SessionManager, options: InteractiveOptions, handlers: InteractionHandlers) {
@@ -95,18 +95,16 @@ export class InteractiveSession {
 		const { signal } = lifetime;
 		const { ui, auth } = handlers;
 		const remote = options.takeRemote?.() ?? (target && await connectWorkspace(target, lifetime.commandSignal));
-		const usageService = new UsageService();
 		const modelServices = new ModelServices();
 		let runtime: WorkspaceRuntime | undefined;
 		try {
 			if (remote && remote.root !== target?.path) throw new Error("远程工作区路径已变化，请重新连接。");
 			runtime = await openWorkspaceSession(manager, {
 				remote, signal, event, trust, cachedScope,
-				host: { ...handlers, kind: "interactive", store: options.approvalStore, usageService },
+				host: { ...handlers, kind: "interactive", store: options.approvalStore },
 				mcp: {
 					changed: handlers.changed,
 					openUrl: url => auth.notify({ type: "auth_url", url }),
-					openConfig: () => handlers.show({ kind: "mcp" }),
 				},
 				onModels(config, error) {
 					modelServices.bind(config);
@@ -114,7 +112,7 @@ export class InteractiveSession {
 				},
 			});
 			for (const message of new Set(runtime.diagnostics)) ui.notify(message, "warning");
-			const active = new InteractiveSession(runtime, remote, handlers, lifetime, usageService, modelServices, cachedScope);
+			const active = new InteractiveSession(runtime, remote, handlers, lifetime, modelServices, cachedScope);
 			await active.input.load();
 			signal.throwIfAborted();
 			await runtime.session.start();
@@ -159,49 +157,33 @@ export class InteractiveSession {
 		switch (query.query) {
 			case "modelServiceCatalog": return this.track(this.modelServices.read(this.runtime.session.modelRuntime, query, this.commandSignal));
 			case "complete": return this.track(completeCommand(this.runtime.session, query.text));
+			case "lastReply": return Promise.resolve(this.runtime.session.getLastAssistantText() ?? "");
 			case "settingsFile": return this.track(readSettingsFile());
 		}
 	}
 
-	dispatch<A extends SessionAction>(action: A): Promise<SessionActionResult<A>>;
-	dispatch(action: SessionAction): Promise<SessionActionResult> {
+	dispatch<A extends SessionAction>(action: A): Promise<ClientActionResult<A>>;
+	dispatch(action: SessionAction): Promise<ClientActionResult<SessionAction>> {
 		return this.track(this.perform(action));
 	}
 
-	private async perform(action: SessionAction): Promise<SessionActionResult> {
+	private async perform(action: SessionAction): Promise<ClientActionResult<SessionAction>> {
 		const { session } = this.runtime;
 		this.assertAvailable(action.action === "cancelLogin" || action.action === "abort");
 		switch (action.action) {
 			case "cancelLogin": return this.cancelLogin();
 			case "abort": return this.stop();
-			case "prompt": {
-				const signal = this.commandSignal;
-				const builtin = await this.input.submit(action, signal);
-				if (!builtin) return;
-				signal.throwIfAborted();
-				const next = await runBuiltin(session, this.handlers, builtin, signal);
-				signal.throwIfAborted();
-				if (!next) return;
-				switch (next.action) {
-					case "new": case "fork": case "openSession": case "import": return next;
-					default: return this.perform(next);
-				}
-			}
+			case "prompt": return this.input.submit(action, this.commandSignal);
 			case "clearQueue": this.clearQueue(action.restore); this.handlers.changed(); return;
 			case "refreshModelCatalog": return this.models.refresh();
 			case "login": return this.models.login(action.provider, action.type);
 			case "logout": return this.models.logout(action.provider);
-			case "view": {
-				if (action.view === "system") return this.handlers.show({ kind: "system", text: await session.readSystemPrompt() });
-				const command = registeredCommand(session, action.view);
-				if (!command) throw new Error(`视图不可用: ${action.view}`);
-				return command.run(action.refresh ? "refresh" : "", commandSignal(session, this.commandSignal));
-			}
-			case "consumeCodexCredit":
-				return consumeUsageCredit(session, { usage: this.handlers.usage, usageService: this.usageService }, action, this.commandSignal);
+			case "view":
+				if (action.view === "system") return this.handlers.system(await session.readSystemPrompt());
+				return this.usage.view(action.refresh ?? false, this.commandSignal);
+			case "consumeCodexCredit": return this.usage.consume(action, this.commandSignal);
 			case "export": return this.handlers.export(session, action.format);
 			case "compact":
-				if (session.recovery.isCompacting) throw new Error("压缩已在进行。");
 				try { await session.recovery.compact(action.instructions || undefined); } finally { this.handlers.changed(); }
 				return;
 		}

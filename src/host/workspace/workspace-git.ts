@@ -49,7 +49,10 @@ export async function readWorkspaceGit(cwd: Worktree, signal: AbortSignal): Prom
 		else if (xy.includes("D")) status = "D";
 		else if (xy.includes("A")) status = "A";
 		else status = "M";
-		changes.push({ path: name, status, ...(original === undefined ? {} : { originalPath: relative(original) }) });
+		const change: GitChange = { path: name, status };
+		if (status !== "?" && status !== "U" && xy[0] !== " ") change.staged = xy[1] === " " ? "only" : "partial";
+		if (original !== undefined) change.originalPath = relative(original);
+		changes.push(change);
 	}
 	return { branch, changes, ignored };
 }

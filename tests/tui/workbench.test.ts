@@ -26,7 +26,7 @@ it("答复项目信任后，顶栏显示会话名、工作目录和 Git 分支�
 	expect(ui.hasOverlay()).toBe(true);
 	terminal.type("终端会话\r");
 	await shown("tui-branch");
-	await expect.poll(() => screen()[0]).toContain("终端会话");
+	await expect.poll(() => ui.snapshot?.name).toBe("终端会话");
 	const [header] = screen();
 	for (const text of ["project", "tui-branch", "就绪"]) expect(header).toContain(text);
 	expect(header).toMatch(/面板.*会话.*分支.*统计/);
@@ -99,6 +99,21 @@ it("从右栏恢复历史，缩窄后在浮窗切换统计和分支，再回到�
 	expect(screen().join("\n")).not.toContain("历史回复");
 	await click("上次对话");
 	await shown("尚未发出的草稿");
+});
+
+it("遥测只在独立浮窗中打开，关闭后保留统计页签", async () => {
+	await host.start(cwd);
+	await shown("未命名会话");
+	expect(screen()[0]).not.toContain("遥测");
+	await click("统计");
+	await shown("对话轮次");
+	terminal.input("\x1b");
+	terminal.type("/telemetry\r");
+	await shown("本次运行");
+	expect(ui.hasOverlay()).toBe(true);
+	terminal.input("\x1b");
+	await expect.poll(() => ui.hasOverlay()).toBe(false);
+	await shown("对话轮次");
 });
 
 it("在会话和分支中搜索，Esc 退出搜索后普通输入回到草稿", async () => {

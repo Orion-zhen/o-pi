@@ -58,7 +58,7 @@ async function manageMcp(servers: McpServer[], args: string, ui: McpContext["ui"
 	const [word, name, ...extra] = args.trim().split(/\s+/);
 	const action = actions.find(a => a === word);
 	if (!action || extra.length) {
-		ui.notify("Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp reconnect [server]", "warning");
+		ui.notify("Usage: /mcp login [server], /mcp logout [server], /mcp reconnect [server]", "warning");
 		return;
 	}
 	const requested = name ? servers.filter(s => s.entry.name === name) : servers;

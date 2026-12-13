@@ -6,7 +6,7 @@
 
 宿主从用户目录的 `sessions/` 读取本地历史，从 `ssh-workspaces/` 读取 SSH 历史，Windows 宿主还读取 `wsl-workspaces/`。枚举[远程历史](../remote-worker.md#会话与输入路径)无需连接远端。含会话文件的目录缺少对应的 `.pi/ssh-target.json` 或 `.pi/wsl-target.json` 时，刷新会报错。
 
-[`SessionCatalog`](../../../src/host/catalog/session-catalog.ts) 每次刷新都从磁盘[读取索引](../../../src/harness/session/history/catalog.ts)，已发布的列表只供界面重放。通常只解析各客户端当前工作区的摘要，其他工作区只读文件头。打开全部会话或[存储管理](storage.md)时才按需读取全部摘要。关闭全部会话面板后恢复按工作区读取。
+[`SessionCatalog`](../../../src/host/catalog/session-catalog.ts) 每次刷新都从磁盘[读取索引](../../../src/harness/session/history/catalog.ts)，已发布的列表只供界面重放。列表只解析各客户端当前工作区的摘要，其他工作区只读文件头。[存储管理](storage.md)单独读取全部摘要。
 
 - [目录监听](../../../src/host/catalog/session-watch.ts)将 100 毫秒内的变更合并为一次刷新。读取期间收到变更再读一轮。目录删除、重建或替换后重新监听，监听失败会报错。关闭宿主时释放监听。
 - 连接、切换、重命名、回复结束和窗口回到前台也会触发刷新。标题以磁盘为准，缺失的空闲历史不会从旧状态恢复。尚未落盘的纯 Shell 会话只出现在运行会话中。

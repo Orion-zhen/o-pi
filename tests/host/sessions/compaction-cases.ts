@@ -22,7 +22,7 @@ export function compactionTests(context: () => {
 			} });
 			await dispatchCurrent(host, { action: "reload" });
 			await dispatchCurrent(host, prompt("读取 input.txt 并写入 output.txt"));
-			await dispatchCurrent(host, { action: "compact", instructions: "保留文件路径" });
+			await dispatchCurrent(host, prompt("/compact 保留文件路径"));
 			expect(requests.at(-1)).toMatchObject({ model: "third", reasoning_effort: "high" });
 			await dispatchCurrent(host, prompt("检查输出"));
 			expect(requests.at(-1)?.model).toBe("test");

@@ -8,7 +8,6 @@ import type { WorkspaceSession } from "../workspace-session.ts";
 export interface McpPresentation {
 	ui: McpContext["ui"];
 	changed(): void;
-	openConfig(): void;
 	openUrl(url: string): void;
 }
 
@@ -55,8 +54,8 @@ export class WorkspaceMcpRuntime {
 
 	get command() {
 		const current = this.current;
-		if (current) return { name: "mcp", description: "Manage MCP servers: sign in, reconnect, enable or disable, and change exposure",
-			getArgumentCompletions: current.complete, handler: (args: string) => args.trim() ? current.command(args) : this.presentation.openConfig() };
+		if (current) return { name: "mcp", description: "管理 MCP 服务：登录、注销或重连",
+			getArgumentCompletions: current.complete, handler: current.command };
 	}
 
 	async close() {

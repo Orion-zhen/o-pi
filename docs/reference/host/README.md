@@ -24,7 +24,7 @@ Web、Desktop 和 TUI 通过[客户端协议](../protocol.md)访问宿主。每�
 `AppClient.dispatch` 确定目标会话，`HostSession.withInteractive` 记录发起方并在操作期间保留实例，`InteractiveSession.dispatch` 执行操作。切换会话只改变该客户端的订阅，已提交的任务继续执行。
 
 - 输入框提交原文和附件。[`input.ts`](../../../src/host/interaction/input.ts) 检查目录，记录输入历史并组装附件。输入框通过 `SessionSnapshot.inputHistory` 取回原文。普通消息进入 [`WorkspaceSession.prompt`](../harness/session.md#输入与队列)，`!` 和 `!!` 交给工作区的 Bash。
-- 按钮直接提交[会话操作](../../../src/protocol/session-actions.ts)。[命令](commands.md)也可以触发同一操作，例如 `/name 示例` 和改名按钮都执行 `rename`。若命令要求切换会话，先释放对原会话的占用，再执行导航。
+- GUI 按钮和 [TUI 本地命令](commands.md#tui-专用)直接提交[结构化操作](../../../src/protocol/actions.ts)。例如点击会话标题改名和在终端输入 `/name 示例` 都提交 `rename`。宿主只解析运行时提供的通用命令。
 - [`create.ts`](../../../src/host/sessions/create.ts) 处理新建、分支、复制和导入。同工作区新建会话只继承模型、思考等级和请求档位。分支从选中的用户消息之前开始，原文返回输入框。
 - 工作区查询与文件资源授权绑定当前选中的工作区。未选择会话时拒绝读取。本地文件读取无需加载执行实例，远程补全和文件查询会保留连接直到读取结束。
 

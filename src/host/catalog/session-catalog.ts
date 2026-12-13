@@ -8,7 +8,7 @@ import { watchSessionDirectory } from "./session-watch.ts";
 interface CatalogOptions {
 	publish: (sessions: SessionInfo[], workspaces: WorkspaceInfo[], invalidated: string[] | null) => void;
 	protectedWorkspaces: () => string[];
-	scope: () => readonly string[] | undefined;
+	scope: () => readonly string[];
 	reportError: (error: unknown) => void;
 }
 

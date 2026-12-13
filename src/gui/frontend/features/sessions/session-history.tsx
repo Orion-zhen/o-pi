@@ -4,20 +4,16 @@ import { AnimatePresence, motion } from "motion/react";
 import { listDepth, settle } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { useStartupLists } from "@/ui/motion/startup-entrance.tsx";
-import { ChevronRight, FolderClosed, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import type { SessionInfo } from "../../../../harness/session/history/types.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import type { SessionRow } from "./use-session-activity.ts";
 import type { SessionSearchResults } from "./use-session-search.ts";
-import { Hint } from "@/ui/tooltip.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { HistorySessionRow, type SessionRowAction } from "./history-session-row.tsx";
 import { ListScroll } from "@/ui/list-scroll.tsx";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
-import { workspaceLabel } from "@/ui/content/format.ts";
 import "./sessions.css";
 
 interface HistoryGui {
@@ -30,20 +26,13 @@ interface HistoryGui {
 	connected: boolean;
 }
 
-export const SessionHistory = memo(function SessionHistory({ close, full = false, search, ...gui }: HistoryGui & {
-	close: () => void; full?: boolean; search?: SessionSearchResults | undefined;
+export const SessionHistory = memo(function SessionHistory({ close, search, ...gui }: HistoryGui & {
+	close: () => void; search?: SessionSearchResults | undefined;
 }) {
-	const groups = useMemo(() => {
-		const groups = Map.groupBy(gui.sessionRows, row => row.cwd);
-		if (!gui.cwd) return [...groups];
-		// 无历史记录时也保留当前工作区，并排在最前面。
-		const current = groups.get(gui.cwd) ?? [];
-		groups.delete(gui.cwd);
-		return [[gui.cwd, current] as const, ...groups];
-	}, [gui.sessionRows, gui.cwd]);
-	return <section className={`session-history${full ? "" : " session-history-flat"}`} aria-label="历史会话">
+	const items = useMemo(() => gui.sessionRows.filter(row => row.cwd === gui.cwd), [gui.sessionRows, gui.cwd]);
+	return <section className="session-history" aria-label="历史会话">
 		<div className="history-heading">
-			<h2>{full ? "全部会话" : "会话"}</h2>
+			<h2>会话</h2>
 			<IconButton label="刷新会话" disabled={gui.sessionsLoading || !gui.connected} onClick={() => void gui.refreshSessions()}>
 				<RefreshCw className={gui.sessionsLoading ? "animate-spin" : undefined} />
 			</IconButton>
@@ -52,25 +41,17 @@ export const SessionHistory = memo(function SessionHistory({ close, full = false
 		<Feedback compact message={search?.state === "error" ? search.message : ""} tone="error" />
 		<ListScroll className="history-scroll">
 			<AnimatePresence initial={false} mode="wait">
-			<Fade key={search ? "search" : "sessions"}>
-			<Feedback message={!gui.sessions || full && gui.sessionsLoading ? "正在读取历史会话…" : ""} />
-			{groups.filter(([cwd]) => full || cwd === gui.cwd).map(([cwd, items]) => {
-				const rows = <SessionRows items={items} gui={gui} close={close} search={search} startup={!full && !search && gui.sessions !== undefined} />;
-				return full ? <Collapsible key={cwd} defaultOpen className="workspace-sessions">
-					<Hint content={cwd}><CollapsibleTrigger asChild><Button variant="ghost" className="workspace-toggle">
-						<ChevronRight className="workspace-chevron" /><FolderClosed /><span className="workspace-label">{workspaceLabel(cwd) || "未记录工作区"}</span>
-					</Button></CollapsibleTrigger></Hint>
-					<CollapsibleContent>{rows}</CollapsibleContent>
-				</Collapsible> : <div key={cwd}>{rows}</div>;
-			})}
-			</Fade>
+				<Fade key={search ? "search" : "sessions"}>
+					<Feedback message={!gui.sessions ? "正在读取历史会话…" : ""} />
+					<SessionRows items={items} gui={gui} close={close} search={search} />
+				</Fade>
 			</AnimatePresence>
 		</ListScroll>
 	</section>;
 });
 
-function SessionRows({ items, gui, close, search, startup }: {
-	items: SessionRow[]; gui: HistoryGui; close: () => void; search: SessionSearchResults | undefined; startup: boolean;
+function SessionRows({ items, gui, close, search }: {
+	items: SessionRow[]; gui: HistoryGui; close: () => void; search: SessionSearchResults | undefined;
 }) {
 	const { run: open, pending: switching, error } = useOperation(async (item: SessionRow) => {
 		if (!item.selected) await gui.send({ action: "openSession", ...item.target });
@@ -101,7 +82,7 @@ function SessionRows({ items, gui, close, search, startup }: {
 	}, [items, searching, matches]);
 	const visibleKeys = useMemo(() => new Set(visible.map((item) => item.key)), [visible]);
 	const list = useNavigableRows(visible, item => item.key, search ? 64 : 44, 20, canOpen);
-	const { lists, ...interaction } = useStartupLists("sessions", startup, list.rows.map((row) => row.key), list.root);
+	const { lists, ...interaction } = useStartupLists("sessions", !search && gui.sessions !== undefined, list.rows.map((row) => row.key), list.root);
 	const rows = list.rows.map(({ item, index }) => {
 		const operation = operations.get(item.key);
 		// Motion 复用行节点时不会补调新增的 ref，普通布局也需登记测量节点。

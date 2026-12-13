@@ -1,4 +1,3 @@
-import { UsageService } from "../../src/harness/models/usage/service.ts";
 import { openWorkspaceSession } from "../../src/harness/runtime/open-session.ts";
 import { SessionApprovalStore } from "../../src/harness/tools/approval/rules/store.ts";
 import type { SessionManager } from "../../src/harness/session/history/manager.ts";
@@ -11,9 +10,9 @@ export async function openTestSession(manager: SessionManager, kind: "interactiv
 		event: { type: "session_start", reason: "startup" }, signal: new AbortController().signal,
 		remote: undefined, cachedScope: undefined,
 		trust: new Map(), onModels() {},
-		mcp: { changed() {}, openUrl() {}, openConfig() {} },
+		mcp: { changed() {}, openUrl() {} },
 		host: kind === "subagent" ? { kind, ui, parentApproval: undefined, tools: [], selection: {} } : {
-			kind, ui, title: {}, usageService: new UsageService(), resourceWarnings() {}, attention() {}, usage() {},
+			kind, ui, title: {}, resourceWarnings() {}, attention() {},
 			approval: undefined, store: new SessionApprovalStore(), observeSubagent() { return { event() {}, close() {} }; } },
 	});
 	try { await runtime.session.start(); }

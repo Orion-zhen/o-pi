@@ -32,8 +32,8 @@ test("原生保存和外链通过限定桥接执行，渲染进程没有 Node �
 	await editor.fill("!printf desktop-export");
 	await editor.press("ControlOrMeta+Enter");
 	await expect(page.locator(".message.bashExecution").last()).toContainText("desktop-export");
-	await editor.fill("/export");
-	await editor.press("ControlOrMeta+Enter");
+	await page.getByRole("button", { name: "会话操作", exact: true }).click();
+	await page.getByRole("menuitem", { name: "导出 HTML", exact: true }).click();
 	await expect(async () => expect(await readFile(exported, "utf8")).toContain("session-data")).toPass();
 	await page.evaluate(async () => {
 		if (!window.opi) throw new Error("缺少桌面连接");

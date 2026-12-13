@@ -1,5 +1,7 @@
 # 用量与余额
 
+GUI 点击侧栏的“用量情况”，TUI 使用以下命令：
+
 ```text
 /usage
 /usage refresh

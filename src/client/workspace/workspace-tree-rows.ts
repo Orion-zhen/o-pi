@@ -1,6 +1,6 @@
 import { fileGitState, type WorkspaceGitIndex } from "./git.ts";
-import { type WorkspaceEntry } from "../../../../protocol/workspace.ts";
-import type { WorkbenchView } from "./use-workbench.ts";
+import type { WorkspaceEntry } from "../../protocol/workspace.ts";
+import type { Remote } from "../latest-request.ts";
 
 export interface TreeEntry extends WorkspaceEntry { virtual?: boolean }
 export type TreeRow = { key: string; depth: number } & (
@@ -8,7 +8,7 @@ export type TreeRow = { key: string; depth: number } & (
 	| { kind: "entry"; entry: TreeEntry; position: number; siblings: number; state: ReturnType<typeof fileGitState> }
 );
 
-export function workspaceTreeRows(directories: WorkbenchView["directories"], expanded: Set<string>, git: WorkspaceGitIndex): TreeRow[] {
+export function workspaceTreeRows(directories: Record<string, Remote<WorkspaceEntry[]>>, expanded: Set<string>, git: WorkspaceGitIndex): TreeRow[] {
 	const rows: TreeRow[] = [];
 	const visit = (path: string, depth: number, virtual = false) => {
 		const remote = directories[path];

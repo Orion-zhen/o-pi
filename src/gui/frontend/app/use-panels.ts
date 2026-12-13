@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ClientPanel, SessionTab } from "../../../protocol/panels.ts";
+import type { ClientPanel } from "../../../protocol/panels.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
 
-export type ViewPanel = ClientPanel | { kind: "usage"; value: "loading" };
+export type SessionTab = "tree" | "stats" | "telemetry";
+export type ViewPanel = ClientPanel | { kind: "usage"; value: "loading" }
+	| { kind: "settings" } | { kind: "model" | "tools" | "auth" | "help" };
 
 export function usePanels(sessionId: string | null) {
 	const [panel, setPanel] = useState<ViewPanel>();

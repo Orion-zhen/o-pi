@@ -5,6 +5,9 @@ export async function exerciseSuggestions(page: Page) {
 	const card = page.locator(".composer-card");
 	const suggestions = card.getByRole("list", { name: "输入建议", exact: true });
 	const height = await card.evaluate((element) => element.clientHeight);
+	await editor.fill("/");
+	await expect(suggestions.getByRole("button", { name: /^\/compact / })).toBeVisible();
+	await expect(suggestions.getByRole("button", { name: /^\/(new|name|model|usage|export|quit) / })).toHaveCount(0);
 	await editor.fill("/prun");
 	await expect(suggestions).toBeVisible();
 	await expect.poll(() => card.evaluate((element) => element.clientHeight)).toBeGreaterThan(height);

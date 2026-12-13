@@ -24,27 +24,18 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			await expect.poll(latest).toEqual([]);
 		});
 
-		it("各页面的当前工作区共同决定范围，全部会话页面关闭后恢复按工作区读取", async () => {
+		it("各页面的当前工作区共同决定范围，关闭页面后缩小读取范围", async () => {
 			const { host, cwd, agentDir, events } = context();
 			const otherCwd = path.join(cwd, "other-scope");
 			const first = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "当前历史" });
 			const second = await storeSession({ cwd: otherCwd, agentDir, provider: "gui-fixture", name: "另一工作区" });
 			const paths = () => events.filter((event) => event.type === "sessions").at(-1)?.value.map((session) => session.path).sort();
-			await host.dispatch({ action: "sessions", all: false }, null);
+			await host.dispatch({ action: "sessions" }, null);
 			expect(paths()).toEqual([first]);
 			const other = host.host.createClient();
 			try {
 				await dispatchCurrent(other, { action: "workspace", path: otherCwd });
 				await expect.poll(paths).toEqual([first, second].sort());
-				await dispatchCurrent(other, { action: "workspace", path: cwd });
-				await other.dispatch({ action: "sessions", all: true }, null);
-				expect(paths()).toEqual([first, second].sort());
-				await other.dispatch({ action: "openSession", id: readSnapshot(other).sessionId }, null);
-				await host.host.catalog.refresh();
-				expect(paths()).toEqual([first, second].sort());
-				await other.dispatch({ action: "sessions", all: false }, null);
-				expect(paths()).toEqual([first]);
-				await other.dispatch({ action: "sessions", all: true }, null);
 			} finally { other.close(); }
 			await expect.poll(paths).toEqual([first]);
 		});
@@ -70,7 +61,7 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			const second = await storeSession({ cwd: missing, agentDir, provider: "gui-fixture" });
 			const retained = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "保留历史" });
 			await rm(missing, { recursive: true });
-			await host.dispatch({ action: "sessions", all: false }, null);
+			await host.dispatch({ action: "sessions" }, null);
 			expect(events.filter((event) => event.type === "workspaces").at(-1)?.value).toContainEqual(expect.objectContaining({ path: missing, exists: false }));
 			await host.dispatch({ action: "removeWorkspace", path: missing }, null);
 			expect(events.filter((event) => event.type === "workspaces").at(-1)?.value).not.toContainEqual(expect.objectContaining({ path: missing }));
@@ -84,7 +75,7 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			restarted.subscribe((event) => replay.push(event));
 			try {
 				await restarted.host.start(cwd);
-				await restarted.dispatch({ action: "sessions", all: false }, null);
+				await restarted.dispatch({ action: "sessions" }, null);
 				expect(replay.filter((event) => event.type === "workspaces").at(-1)?.value).not.toContainEqual(expect.objectContaining({ path: missing }));
 				await expect(dispatchCurrent(restarted, { action: "workspace", path: missing })).rejects.toThrow("工作目录不存在或不是文件夹");
 			} finally { await restarted.host.dispose(); }
@@ -102,7 +93,7 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			await expect(host.dispatch({ action: "removeWorkspace", path: cwd }, null)).rejects.toThrow();
 			await dispatchCurrent(host, { action: "workspace", path: cwd });
 			await host.dispatch({ action: "removeWorkspace", path: other }, null);
-			await host.dispatch({ action: "sessions", all: false }, null);
+			await host.dispatch({ action: "sessions" }, null);
 			expect(events.filter((event) => event.type === "workspaces").at(-1)?.value).toEqual([expect.objectContaining({ path: cwd, exists: true })]);
 			expect(await readFile(source, "utf8")).toBe("project source\n");
 			await expect(host.dispatch({ action: "removeWorkspace", path: path.join(cwd, "unknown") }, null)).rejects.toThrow();

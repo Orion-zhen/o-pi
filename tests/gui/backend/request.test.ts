@@ -19,6 +19,14 @@ beforeEach(() => {
 });
 afterEach(async () => { await client.host.dispose(); vi.restoreAllMocks(); });
 
+it("图片附件可超过八张", async () => {
+	const dispatch = vi.spyOn(client, "dispatch").mockResolvedValue(undefined);
+	const images = Array.from({ length: 9 }, () => ({ mimeType: "image/png", data: "iVBORw==" }));
+	const value = { action: "prompt", text: "", images, files: [], behavior: "steer" };
+	await handleGuiRequest(client, "action", { sessionId: "test", value });
+	expect(dispatch).toHaveBeenCalledWith(value, "test");
+});
+
 it("模块保存协议保留缺失版本，拒绝覆盖外部创建或删除的空文件", async () => {
 	const id = "autoTitle";
 	const load = () => client.query({ query: "moduleConfig", id }, null);

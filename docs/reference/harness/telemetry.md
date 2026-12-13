@@ -35,7 +35,7 @@
 /telemetry
 ```
 
-GUI 在会话信息页显示实时报告，TUI 在侧栏显示。实时与离线报告共用分析器。
+GUI 在会话信息栏的“遥测”页显示实时报告，TUI 用上述命令打开浮窗。实时与离线报告共用分析器。
 
 ```bash
 bun scripts/generate-telemetry-report.mjs --input /path/to/runs --output /path/to/report

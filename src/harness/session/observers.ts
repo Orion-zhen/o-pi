@@ -6,8 +6,6 @@ import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContex
 import { openPet } from "../integrations/o-pet/session.ts";
 import { userPromptPaths } from "../context/templates/discovery.ts";
 import { pruneCommand } from "../context/prune/command.ts";
-import { speedCommand } from "../models/codex-speed/command.ts";
-import { usageCommand } from "../models/usage/command.ts";
 import { observeAttention } from "../integrations/attention.ts";
 import type { ApprovalStatusEvent } from "../tools/approval/events.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
@@ -33,8 +31,10 @@ export class SessionBindings {
 			getAllTools: () => session.loadout.getAllTools(),
 		};
 		this.commands = [
-			pruneCommand(port), speedCommand(session), presenceCommand(this.presence, workspace.site),
-			usageCommand(host.usageService, (_, result) => host.usage(result)),
+			pruneCommand(port), presenceCommand(this.presence, workspace.site),
+			{ name: "compact", description: "压缩上下文", async handler(args: string) {
+				await session.recovery.compact(args.trim() || undefined);
+			} },
 		];
 	}
 

@@ -46,6 +46,7 @@ const sessionQueries = [
 	obj({ query: lit("toolOutput"), id: short }),
 	obj({ query: lit("complete"), text: short }),
 	obj({ query: lit("settingsFile") }),
+	obj({ query: lit("lastReply") }),
 ] as const;
 export type SessionQuery = Static<typeof sessionQueries[number]>;
 
@@ -82,6 +83,7 @@ export interface ClientQueryResults {
 	previewFile: FilePreview;
 	complete: { value: string; label: string; description?: string }[];
 	settingsFile: string | null;
+	lastReply: string;
 }
 export type Query<T extends ClientQuery = ClientQuery> = <Q extends T>(query: Q) => Promise<ClientQueryResults[Q["query"]]>;
 

@@ -11,9 +11,9 @@ export type BoundAction = Exclude<ClientAction, GlobalAction>;
 export type Send<A extends ClientAction = Exclude<BoundAction, { action: "consumeCodexCredit" }>> = (action: A) => Promise<void>;
 export type GlobalSend = Send<GlobalAction | WorkspaceAction>;
 export type ConfigCommand = Send<Extract<GlobalAction, { action: `save${string}` }>>;
-export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "closed" | "restarted";
+export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "restarted";
 export const connectionLabels: Record<ConnectionStatus, string> = {
-	connecting: "连接中", connected: "已连接", disconnected: "已断开，后台任务不会因此停止", closed: "会话已关闭", restarted: "请刷新页面",
+	connecting: "连接中", connected: "已连接", disconnected: "已断开，后台任务不会因此停止", restarted: "请刷新页面",
 };
 
 declare global {

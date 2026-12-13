@@ -1,5 +1,4 @@
 import "../harness/tools/approval/fixture.ts";
-import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../src/harness/config/loader.ts";
 import type { ToolPreferences } from "../../src/harness/tools/defaults/types.ts";
 import { writeConfigs } from "../helpers/configs.ts";
@@ -173,7 +172,7 @@ describe("会话宿主", () => {
 		expect(readSnapshot(host).modelTools.toSorted()).toEqual(expected.toSorted());
 		expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...settings, ...(defaults === undefined ? {} : { default_tools: defaults }) });
 	});
-	it("工具面板与统计命令在重载前后不启动模型，并保留未发送的工具选择", async () => {
+	it("重载保留工具选择，命令目录只提供业务命令和资源", async () => {
 		const leaf = readSnapshot(host).leafId;
 		if (!leaf) throw new Error("缺少初始叶节点");
 		await dispatchCurrent(host, { action: "tool", name: "read", enabled: false });
@@ -181,12 +180,9 @@ describe("会话宿主", () => {
 		for (const reload of [false, true]) {
 			if (reload) await dispatchCurrent(host, { action: "reload" });
 			expect(readSnapshot(host).modelTools).not.toContain("read");
-			for (const name of ["tools", "stats", "telemetry"]) {
-				expect(readSnapshot(host).commands.filter(item => item.name === name)).toHaveLength(1);
-				const offset = events.length;
-				await dispatchCurrent(host, prompt(`/${name}`));
-				expect(events.slice(offset)).toContainEqual(name === "tools" ? { type: "panel", panel: { kind: "tools" } } : { type: "sessionTab", tab: name });
-			}
+			const names = readSnapshot(host).commands.map(item => item.name);
+			expect(names).toEqual(expect.arrayContaining(["compact", "prune", "skill", "agents", "approval-check", "lsp", "presence", "mcp"]));
+			for (const name of ["new", "tools", "stats", "telemetry", "help", "model", "usage", "codex-speed", "export", "quit"]) expect(names).not.toContain(name);
 		}
 		expect(chatRequests).toEqual([]);
 	});
@@ -195,7 +191,7 @@ describe("会话宿主", () => {
 		await dispatchCurrent(host, prompt("second"));
 		await dispatchCurrent(host, prompt(" first "));
 		expect(readSnapshot(host).inputHistory).toEqual(["second", "first"]);
-		await dispatchCurrent(host, prompt("/tools"));
+		await dispatchCurrent(host, prompt("/skill"));
 		expect(readSnapshot(host).inputHistory).toEqual(["second", "first"]);
 		await dispatchCurrent(host, { action: "reload" });
 		expect(readSnapshot(host).inputHistory).toEqual(["second", "first"]);
@@ -244,7 +240,7 @@ describe("会话宿主", () => {
 		if (!image) throw new Error("缺少历史图片");
 		expect(await queryCurrent(host, { query: "image", id: image.imageId })).toBe(data);
 	});
-	it.each(["!printf command", "/name 不应改名", "/lsp status"])("添加文本附件后执行命令会拒绝且不产生副作用：%s", async (text) => {
+	it.each(["!printf command", "/compact\n保留问题", "/lsp status"])("添加文本附件后执行命令会拒绝且不产生副作用：%s", async (text) => {
 		const before = readSnapshot(host);
 		await expect(dispatchCurrent(host, { ...prompt(text), files: [{ name: "notes.txt", text: "附件原文" }] }))
 			.rejects.toThrow("命令不支持附件，请移除附件后再执行。");
@@ -253,11 +249,6 @@ describe("会话宿主", () => {
 		expect(after.messages).toEqual(before.messages);
 		expect(after.inputHistory).toEqual(before.inputHistory);
 		expect(chatRequests).toEqual([]);
-	});
-	it("斜杠命令生成的操作仍拒绝超长会话名称", async () => {
-		const before = readSnapshot(host).name;
-		await expect(dispatchCurrent(host, prompt(`/name ${"x".repeat(4097)}`))).rejects.toThrow("无效命令参数");
-		expect(readSnapshot(host).name).toBe(before);
 	});
 	it("提示词模板携带文本附件时在 SDK 展开前拒绝", async () => {
 		const directory = path.join(temp.path, ".pi", "agent", "prompts");
@@ -368,13 +359,13 @@ describe("会话宿主", () => {
 		expect(chatRequests).toHaveLength(0);
 	});
 
-	it("内建和扩展命令补全不执行命令或写入历史", async () => {
+	it("业务命令补全不执行命令或写入历史", async () => {
 		const before = readSnapshot(host);
 		const cases: [string, string[]][] = [
 			["/lsp", ["status", "reload", "diagnostics"]],
 			["/lsp re", ["reload"]],
-			["/export j", ["jsonl"]],
-			["/thinking", before.model?.thinking.levels ?? [...MODEL_THINKING_LEVELS]],
+			["/export j", []],
+			["/thinking", []],
 			["/unknown ", []],
 		];
 		for (const [text, expected] of cases) {
@@ -402,7 +393,7 @@ describe("会话宿主", () => {
 		expect(chatRequests).toHaveLength(0);
 	});
 
-	it("读取共享目录中各工作区的已有历史，不需要导入", async () => {
+	it("切换工作区后读取共享目录的已有历史，不需要导入", async () => {
 		delete process.env.PI_CODING_AGENT_DIR;
 		const file = await storeSession({
 			cwd: path.join(cwd, "other-project"),
@@ -411,13 +402,11 @@ describe("会话宿主", () => {
 			name: "已有会话",
 		});
 		const original = await readFile(file, "utf8");
-		await host.dispatch({ action: "sessions", all: false }, null);
+		await host.dispatch({ action: "sessions" }, null);
 		expect(host.host.catalog.value).toEqual([]);
 		expect(events.some((event) => event.type === "panel")).toBe(false);
-		await dispatchCurrent(host, prompt("/resume"));
-		expect(events.some((event) => event.type === "panel" && event.panel.kind === "sessions")).toBe(true);
-		expect(host.host.catalog.value).toEqual([]);
-		await host.dispatch({ action: "sessions", all: true }, null);
+		await dispatchCurrent(host, { action: "workspace", path: path.join(cwd, "other-project") });
+		await host.dispatch({ action: "sessions" }, null);
 		expect(events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([
 			expect.objectContaining({ path: file, cwd: path.join(cwd, "other-project"), title: "已有会话" }),
 		]);
@@ -446,7 +435,11 @@ describe("会话宿主", () => {
 		const options = { agentDir: path.join(temp.path, ".pi", "agent"), provider: "gui-fixture" };
 		const first = await storeSession({ ...options, cwd: path.join(cwd, "a", "project"), name: "较早会话", timestamp: 1000 });
 		const second = await storeSession({ ...options, cwd: path.join(cwd, "b", "project"), text: "未命名\n历史问题", timestamp: 2000 });
-		await host.dispatch({ action: "sessions", all: true }, null);
+		const other = host.host.createClient();
+		await host.dispatch({ action: "openSession", path: first }, null);
+		await other.dispatch({ action: "openSession", path: second }, null);
+		await host.dispatch({ action: "sessions" }, null);
+		other.close();
 		const items = events.filter((event) => event.type === "sessions").at(-1)?.value;
 		expect(items).toEqual([
 			{ path: second, cwd: path.join(cwd, "b", "project"), title: "未命名 历史问题", modified: new Date(2000).toISOString() },
@@ -465,7 +458,7 @@ describe("会话宿主", () => {
 		expect(await readFile(path.join(other, "output.txt"), "utf8")).toBe("GUI SDK result\n");
 		await expect(readFile(path.join(cwd, "output.txt"))).rejects.toMatchObject({ code: "ENOENT" });
 		await Promise.all([
-			host.dispatch({ action: "sessions", all: false }, null),
+			host.dispatch({ action: "sessions" }, null),
 			dispatchCurrent(host, { action: "rename", name: "已重命名" }),
 		]);
 		await expect.poll(() => events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([
@@ -479,16 +472,15 @@ describe("会话宿主", () => {
 	});
 
 	it("历史文件被外部删除后，打开失败不改变当前选择，刷新移除失效记录", async () => {
-		const other = path.join(cwd, "removed-workspace");
-		const file = await storeSession({ cwd: other, agentDir: path.join(temp.path, ".pi", "agent"), provider: "gui-fixture" });
+		const file = await storeSession({ cwd, agentDir: path.join(temp.path, ".pi", "agent"), provider: "gui-fixture" });
 		const id = readSnapshot(host).sessionId;
-		await host.dispatch({ action: "sessions", all: true }, null);
+		await host.dispatch({ action: "sessions" }, null);
 		expect(events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([expect.objectContaining({ path: file })]);
 		await rm(file);
 		await expect(host.dispatch({ action: "openSession", path: file }, null)).rejects.toMatchObject({ code: "ENOENT" });
 		expect(readSnapshot(host).sessionId).toBe(id);
 		await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
-		await host.dispatch({ action: "sessions", all: true }, null);
+		await host.dispatch({ action: "sessions" }, null);
 		expect(events.filter((event) => event.type === "sessions").at(-1)?.value).toEqual([]);
 	});
 
@@ -576,12 +568,12 @@ describe("会话宿主", () => {
 		expect(events.filter(event => event.type === "feedback").map(event => event.message)).toEqual(drop ? [] : ["缓存保温费用 $5.000005"]);
 	});
 
-	it("/system 首次发送前预览、审批等待中和空闲回放均不触发请求", async () => {
+	it("系统提示词首次发送前预览、审批等待中和空闲回放均不触发请求", async () => {
 		const config = path.join(temp.path, ".pi", "agent", "configs", "approval-gate.jsonc");
 		await writeFile(config, '{"tools":{"write":{"default_action":"ask"}}}');
 		const system = async () => {
 			const start = events.length;
-			await dispatchCurrent(host, prompt("/system"));
+			await dispatchCurrent(host, { action: "view", view: "system" });
 			const panel = events.slice(start).find(e => e.type === "panel")?.panel;
 			if (panel?.kind !== "system") throw new Error("未显示系统提示词");
 			return panel.text;
@@ -610,12 +602,8 @@ describe("会话宿主", () => {
 		expect(JSON.stringify(readSnapshot(host))).not.toContain("private-fixture-secret");
 		const file = host.selected?.file;
 		if (!file) throw new Error("缺少会话路径");
-		for (const command of ["/stats", "/system", "/tools", "/usage", "/telemetry", "/model", "/scoped-models", "/tree"])
-			await dispatchCurrent(host, prompt(command));
-		expect(events.filter((event) => event.type === "panel").map((event) => event.panel.kind))
-			.toEqual(["system", "tools", "usage", "model", "model"]);
-		expect(events.filter((event) => event.type === "sessionTab").map((event) => event.tab))
-			.toEqual(["stats", "telemetry", "tree"]);
+		for (const view of ["system", "usage"] as const) await dispatchCurrent(host, { action: "view", view });
+		expect(events.filter((event) => event.type === "panel").map((event) => event.panel.kind)).toEqual(["system", "usage"]);
 		await dispatchCurrent(host, { action: "tool", name: "websearch", enabled: false });
 		expect(readSnapshot(host).tools.find((tool) => tool.name === "websearch")?.enabled).toBe(false);
 		await dispatchCurrent(host, { action: "new" });
@@ -645,13 +633,13 @@ describe("会话宿主", () => {
 		host = new AppHost().createClient();
 		new ProjectTrustStore(agentDir).setMany([{ path: initial, decision: true }]);
 		await host.host.start(initial);
-		await host.dispatch({ action: "sessions", all: false }, null);
+		await host.dispatch({ action: "sessions" }, null);
 		await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 		const switching = host.dispatch({ action: "openSession", path: file }, null);
 		await expect.poll(() => readDialogs(host).length).toBe(1);
 		const dialog = readDialogs(host)[0];
 		if (!dialog) throw new Error("缺少项目信任确认");
-		await host.dispatch({ action: "sessions", all: false }, null);
+		await host.dispatch({ action: "sessions" }, null);
 		await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: "仅本次不信任" });
 		await switching;
 		expect(readSnapshot(host).cwd).toBe(other);
@@ -670,14 +658,16 @@ describe("会话宿主", () => {
 		expect(readDialogs(host)).toEqual([]);
 	});
 
-	it("模型命令直接选用完整或唯一的 ID，搜索词交给界面筛选", async () => {
-		await dispatchCurrent(host, prompt("/model gui-fixture/second"));
-		expect(readSnapshot(host).model?.id).toBe("second");
-		await dispatchCurrent(host, prompt("/model third"));
-		expect(readSnapshot(host).model?.id).toBe("third");
-		await dispatchCurrent(host, prompt("/model sec"));
-		expect(readSnapshot(host).model?.id).toBe("third");
-		expect(events.filter(event => event.type === "panel")).toEqual([{ type: "panel", panel: { kind: "model", query: "sec" } }]);
+	it("移除的界面命令名可用于模板，不再触发导航", async () => {
+		const directory = path.join(temp.path, ".pi", "agent", "prompts");
+		await mkdir(directory, { recursive: true });
+		await writeFile(path.join(directory, "new.md"), "创建 $1");
+		await dispatchCurrent(host, { action: "reload" });
+		const before = readSnapshot(host);
+		expect(before.commands.find(item => item.name === "new")?.origin).toContain("new.md");
+		await dispatchCurrent(host, prompt("/new 示例"));
+		expect(readSnapshot(host).sessionId).toBe(before.sessionId);
+		expect(JSON.stringify(readSnapshot(host).messages)).toContain("创建 示例");
 	});
 
 	it("模型范围修改仅影响会话，显式保存顺序并在重启后恢复，直接切换不改默认或范围", async () => {
@@ -801,7 +791,7 @@ describe("会话宿主", () => {
 		await expect.poll(() => readDialogs(host).length).toBe(1);
 		const dialog = readDialogs(host)[0];
 		if (!dialog) throw new Error("Missing approval");
-		await host.dispatch({ action: "sessions", all: false }, null);
+		await host.dispatch({ action: "sessions" }, null);
 		expect(readDialogs(host)[0]?.id).toBe(dialog.id);
 		const waitingSession = readSnapshot(host).sessionId;
 		await dispatchCurrent(host, { action: "new" });

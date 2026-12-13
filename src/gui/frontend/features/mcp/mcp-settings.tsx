@@ -72,7 +72,7 @@ function McpEditor({ initial, send, disabled }: { initial: McpConfigDocument; se
 		setExpanded(undefined);
 	};
 	return <SettingsSection title="MCP 服务" actions={<SettingsSourceButton file={initial.path} disabled={blocked} onClick={openSource} />}>
-		<p className="settings-description">全局配置 · 新会话或 /reload 后生效。此处开关不表示连接状态。</p>
+		<p className="settings-description">全局配置 · 新建会话或重载资源后生效。此处开关不表示连接状态。</p>
 		<div className="mcp-toolbar"><span className="settings-description">{draft.servers.length} 个服务</span>
 			<div className="settings-action-buttons"><Button variant="outline" size="sm" disabled={blocked} onClick={() => setImporting(!importing)}><Import />导入配置</Button>
 				<Button size="sm" disabled={blocked} onClick={() => add()}><Plus />添加服务</Button></div>

@@ -28,15 +28,14 @@ import "./settings.css";
 type Selection = { category: SettingsCategory; direction: number; visited: Set<SettingsCategory> };
 const categories = settingsCategories.map(({ id }) => id);
 
-export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, connected, refreshGuiConfig, coordinator, initialCategory }: {
+export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, connected, refreshGuiConfig, coordinator }: {
 	session: ReadySession | null; guiConfig: GuiConfigDocument | undefined;
 	dispatch: GlobalSend; globalQuery: Query<GlobalQuery | WorkspaceQuery>;
 	disabled: boolean; connected: boolean; refreshGuiConfig: () => Promise<void>;
 	coordinator: ReturnType<typeof useSettingsCoordinator>;
-	initialCategory?: "mcp" | undefined;
 }) {
 	useEffect(() => { void refreshGuiConfig(); }, [refreshGuiConfig]);
-	const initial = initialCategory === "mcp" ? "connections" : "appearance";
+	const initial = "appearance";
 	const [{ category, direction, visited }, setSelection] = useState<Selection>(() => ({
 		category: initial, direction: 0, visited: new Set([initial]),
 	}));

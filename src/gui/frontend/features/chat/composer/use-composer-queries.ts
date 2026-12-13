@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import type { ClientQueryResults, Query } from "../../../../../protocol/queries.ts";
 import { trailingFileReference } from "../../../../../client/file-reference.ts";
-import { LatestRequest, type Remote } from "@/connection/latest-request.ts";
+import { LatestRequest, type Remote } from "../../../../../client/latest-request.ts";
 
 export function useComposerQueries({ draft, connected, query }: {
 	draft: string; connected: boolean; query: Query;

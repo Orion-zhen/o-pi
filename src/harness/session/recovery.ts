@@ -180,6 +180,7 @@ export class SessionRecovery {
 	}
 
 	async compact(customInstructions?: string): Promise<CompactionResult> {
+		if (this.isCompacting) throw new Error("压缩已在进行。");
 		await this.session.abort();
 		const task = this.startSummary("manual");
 		let result: CompactionResult | undefined;

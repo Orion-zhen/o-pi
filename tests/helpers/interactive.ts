@@ -15,7 +15,7 @@ export function openInteractiveSessionForTest(cwd: string, overrides: Partial<In
 		title: {}, approval: async () => ({ kind: "denied" }),
 		observeSubagent() { throw new Error("未预期的子代理调用"); },
 		resourceWarnings() {}, attention() {}, usage() {},
-		changed() {}, show() {}, editor() {}, async export() {},
+		changed() {}, system() {}, editor() {}, async export() {},
 		...overrides,
 	}));
 }

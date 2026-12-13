@@ -102,7 +102,8 @@ export function recoveryTests(context: () => { host: AppClient; cwd: string; age
 			await dispatchCurrent(host, { action: "restoreSession", path: cwd });
 			expect(readSnapshot(host)).toMatchObject({ sessionId: sourceId, cwd: missing });
 			expect(await readFile(file, "utf8")).toBe(original);
-			await host.dispatch({ action: "sessions", all: true }, null);
+			await dispatchCurrent(host, { action: "workspace", path: cwd });
+			await host.dispatch({ action: "sessions" }, null);
 			const recovered = events.findLast((event) => event.type === "sessions")?.value.find((session) => session.cwd === cwd && session.title === "待恢复");
 			if (!recovered) throw new Error("复制后的会话未出现在目标工作区");
 			const manager = SessionManager.open(recovered.path);

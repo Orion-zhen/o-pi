@@ -7,6 +7,7 @@ export type GitStatus = "M" | "A" | "D" | "R" | "C" | "U" | "?";
 export interface GitChange {
 	path: string;
 	status: GitStatus;
+	staged?: "only" | "partial";
 	originalPath?: string;
 }
 export interface WorkspaceGit {

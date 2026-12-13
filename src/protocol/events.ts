@@ -4,7 +4,7 @@ import type { StatsSnapshot } from "../harness/observability/stats/types.ts";
 import type { LiveTelemetryReport } from "../harness/observability/telemetry/report/types.ts";
 import type { GuiConfigDocument } from "./config/preferences.ts";
 import type { OfflineHistory, SessionActivity, SessionSnapshot, WorkspaceInfo } from "./session-snapshot.ts";
-import type { SessionTab, ClientPanel } from "./panels.ts";
+import type { ClientPanel } from "./panels.ts";
 import type { SessionDialog, SessionNotice } from "./dialogs.ts";
 import type { SessionInfo } from "../harness/session/history/types.ts";
 
@@ -24,7 +24,6 @@ export type ClientEvent =
 	| { type: "remoteProtocols"; value: RemoteProtocol[] }
 	| { type: "sessionStats"; sessionId: string; value: StatsSnapshot }
 	| { type: "telemetry"; sessionId: string; value: LiveTelemetryReport }
-	| { type: "sessionTab"; tab: SessionTab }
 	| { type: "offlineHistory"; value: OfflineHistory }
 	| { type: "snapshot"; value: SessionSnapshot | null }
 	| { type: "sessions"; value: SessionInfo[] }
@@ -35,8 +34,7 @@ export type ClientEvent =
 	| { type: "panel"; panel: ClientPanel }
 	| { type: "editor"; sessionId: string; text: string; mode: "replace" | "prepend" }
 	| { type: "download"; name: string; content: string; mimeType: string }
-	| { type: "auth"; value: import("@earendil-works/pi-ai").AuthEvent | null }
-	| { type: "close" };
+	| { type: "auth"; value: import("@earendil-works/pi-ai").AuthEvent | null };
 
 export type HostEvent = ClientEvent
 	// appendOnly 标记相对上次投影的纯追加，不进入传输协议。

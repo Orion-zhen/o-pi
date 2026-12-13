@@ -86,10 +86,10 @@ it("选择工作区后开始读取文件，工作区失效时暂停，恢复后�
 	expect(navigation().workbench.git).toEqual({ state: "ready", value: null });
 });
 
-it("窗口隐入后台时暂停刷新，恢复后按当前打开的会话列表刷新一次", async () => {
+it("窗口隐入后台时暂停刷新，恢复后刷新当前工作区的会话列表一次", async () => {
 	vi.useFakeTimers();
 	const { receive, send, close } = await openGui();
-	expect(send).toHaveBeenCalledWith({ action: "sessions", all: false }, null);
+	expect(send).toHaveBeenCalledWith({ action: "sessions" }, null);
 	await receive({ type: "selected", session });
 	await receive({ type: "snapshot", value: { ...sessionSnapshot(), sessionId: session.id, cwd: session.cwd } });
 	send.mockClear();
@@ -101,10 +101,9 @@ it("窗口隐入后台时暂停刷新，恢复后按当前打开的会话列表�
 	Object.defineProperty(document, "visibilityState", { value: "visible" });
 	document.dispatchEvent(new window.Event("visibilitychange"));
 	window.dispatchEvent(new window.Event("focus"));
-	await receive({ type: "panel", panel: { kind: "sessions" } });
 	send.mockClear();
 	await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-	expect(send.mock.calls).toEqual([[{ action: "sessions", all: true }, null]]);
+	expect(send.mock.calls).toEqual([[{ action: "sessions" }, null]]);
 	await render(null);
 	expect(close).toHaveBeenCalledOnce();
 });

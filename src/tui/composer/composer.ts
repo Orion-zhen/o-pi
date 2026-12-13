@@ -1,9 +1,12 @@
 import { Editor, Loader, matchesKey, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
+import type { PromptInput } from "../../protocol/session-actions.ts";
+import { fileReference } from "../../client/file-reference.ts";
 import { toolStatus } from "../../client/tool-status.ts";
 import { ButtonRow } from "../ui/button-row.ts";
 import { contextIcon, line, toolIcons } from "../ui/theme.ts";
 import type { Action, Workbench } from "../workbench/workbench.ts";
+import { ImageClipboard } from "./clipboard.ts";
 import { Completion } from "./completion.ts";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -44,7 +47,16 @@ class Progress extends Loader {
 	}
 }
 
+export type Draft = Pick<PromptInput, "text" | "images">;
+
 export class Composer extends Editor {
+	images: Draft["images"] = [];
+	private imageButtons: ButtonRow<number> | undefined;
+	readonly clipboard = new ImageClipboard(result => {
+		if (typeof result === "string") this.ui.flash(result);
+		else this.images.push(result);
+		this.ui.requestRender();
+	});
 	private loader: Progress | undefined;
 	private statusWidth = 0;
 	private listWidth = 0;
@@ -60,7 +72,28 @@ export class Composer extends Editor {
 		this.onSubmit = text => ui.submit(text, this.followUp ? "followUp" : "steer");
 	}
 
+	get draft(): Draft {
+		return { text: this.getExpandedText(), images: this.images };
+	}
+
+	set draft({ text, images }: Draft) {
+		this.setText(text);
+		this.images = images;
+	}
+
 	override handleInput(data: string) {
+		if (matchesKey(data, "ctrl+v")) {
+			this.clipboard.start(this.ui.terminal);
+			return;
+		}
+		if (this.images.length && matchesKey(data, "backspace")) {
+			const { line, col } = this.getCursor();
+			if (!line && !col) {
+				this.images.pop();
+				return;
+			}
+		}
+		this.disableSubmit = this.clipboard.pending;
 		// 让 Editor 统一处理候选确认、长粘贴展开与提交后的撤销栈清理。
 		this.followUp = matchesKey(data, "alt+enter") || matchesKey(data, "ctrl+q");
 		const key = this.followUp ? "\r" : data;
@@ -75,9 +108,11 @@ export class Composer extends Editor {
 		super.handleInput(key);
 	}
 
-	startReference() {
+	startReference(path?: string) {
 		const { line, col } = this.getCursor();
-		if (/\S$/.test(this.getLines()[line]?.slice(0, col) ?? "")) this.insertTextAtCursor(" ");
+		const space = /\S$/.test(this.getLines()[line]?.slice(0, col) ?? "");
+		if (path) return this.insertTextAtCursor((space ? " " : "") + fileReference(path));
+		if (space) this.insertTextAtCursor(" ");
 		this.handleInput("@");
 	}
 
@@ -158,12 +193,33 @@ export class Composer extends Editor {
 		return truncateToWidth(row.text + " ", width, "");
 	}
 
+	private imageRow(width: number) {
+		const row = new ButtonRow<number>(width, 1);
+		this.imageButtons = row;
+		const pending = this.clipboard.pending ? "读取图片…" : "";
+		let room = width - (pending ? visibleWidth(pending) + 1 : 0);
+		let start = this.images.length;
+		while (start > 0) {
+			const size = visibleWidth(`[图片 ${start}]`);
+			if (size > room) break;
+			room -= size + 1;
+			start--;
+		}
+		for (let i = start; i < this.images.length; i++) {
+			row.add(this.ui.theme.accent(`[图片 ${i + 1}]`), i);
+		}
+		if (pending) row.add(this.ui.theme.muted(pending));
+		return row.text || truncateToWidth(pending || `图片 ×${this.images.length}`, width);
+	}
+
 	override render(width: number) {
 		if (width < 6) return ["…"];
 		this.listWidth = width;
 		const mode = this.getText().trimStart().startsWith("!") ? "shell" : this.ui.snapshot?.thinking ?? "off";
 		this.borderColor = this.focused ? this.ui.theme.editor[mode] : this.ui.theme.rule;
 		const rows = super.render(width);
+		this.imageButtons = undefined;
+		if (this.images.length || this.clipboard.pending) rows.push(this.imageRow(width));
 		this.footerRow = rows.length;
 		rows.push(this.footer(width));
 		return rows;
@@ -172,6 +228,11 @@ export class Composer extends Editor {
 	override handleMouse(event: TuiMouseEvent) {
 		const { x, y, button, type } = event;
 		if (button === "left" && (type === "click" || type === "press")) {
+			if (y === this.footerRow - 1 && this.imageButtons) {
+				const index = this.imageButtons.at(x);
+				if (type === "click" && index !== undefined) this.images.splice(index, 1);
+				return { handled: true };
+			}
 			let action: Action | undefined;
 			if (y === 0 && x >= 3 && x < 3 + this.statusWidth) action = "abort";
 			if (y === this.footerRow) action = this.buttons?.at(x);

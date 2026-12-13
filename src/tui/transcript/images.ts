@@ -7,10 +7,11 @@ import { imagePreview } from "./image-preview.ts";
 async function renderImage(ui: Workbench, { imageId, mimeType }: MessageImage, width: number) {
 	let data = await ui.client.query({ query: "image", id: imageId }, ui.sessionId);
 	const height = 14;
-	if (getCapabilities().images !== "kitty") return imagePreview(data, width, height);
+	if (getCapabilities().images !== "kitty") return imagePreview(Buffer.from(data, "base64"), width, height);
 	if (mimeType !== "image/png") {
-		const png = await convertImageBytesToPng(Buffer.from(data, "base64"));
-		if (!png) return imagePreview(data, width, height);
+		const bytes = Buffer.from(data, "base64");
+		const png = await convertImageBytesToPng(bytes);
+		if (!png) return imagePreview(bytes, width, height);
 		data = Buffer.from(png).toString("base64");
 	}
 	const image = new Image(data, "image/png", { fallbackColor: ui.theme.muted }, { maxWidthCells: width, maxHeightCells: height });

@@ -21,7 +21,7 @@ class TestTerminal extends ProcessTerminal {
 		this.resize = resize;
 	}
 	override stop() {}
-	override write() {}
+	override write(_data: string) {}
 	override hideCursor() {}
 	override showCursor() {}
 
@@ -46,7 +46,7 @@ beforeEach(async () => {
 	quit.mockClear();
 	reply.mockReset().mockReturnValue({ thinking: "读取\n分析\n归纳\n思考末行", text: "已收到问题", chunks: ["已收到", "问题"] });
 	model = await startModelServer(reply);
-	await configureModel(agentDir, model.url, "tui-fixture");
+	await configureModel(agentDir, model.url, "tui-fixture", { images: true });
 	await writeFile(join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	await writeFile(join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 	host = new AppHost();

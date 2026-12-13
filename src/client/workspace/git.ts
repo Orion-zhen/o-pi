@@ -1,4 +1,4 @@
-import type { GitStatus, GitChange, WorkspaceGit, WorkspaceEntry } from "../../../../protocol/workspace.ts";
+import type { GitStatus, GitChange, WorkspaceGit, WorkspaceEntry } from "../../protocol/workspace.ts";
 
 export const gitStatusLabels: Record<GitStatus, string> = {
 	M: "已修改", A: "已添加", D: "已删除", R: "已重命名", C: "已复制", U: "冲突", "?": "未跟踪",

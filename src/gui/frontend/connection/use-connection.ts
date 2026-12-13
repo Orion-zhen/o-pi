@@ -18,8 +18,7 @@ export function useConnection(receive: (event: ClientEvent) => void) {
 			if (status !== "connected") setNavigation(null);
 			setStatus(status);
 		}, (event) => {
-			if (event.type === "close") { client.close(); setNavigation(null); setStatus("closed"); }
-			else if (event.type === "navigationComplete") finishNavigation(event.id);
+			if (event.type === "navigationComplete") finishNavigation(event.id);
 			else if (event.type === "notification") showBrowserNotification(event.value, () => {
 				void client.send({ action: "openSession", id: event.value.sessionId }, null)
 					.catch((error: unknown) => onReceive({ type: "feedback", message: String(error), tone: "error" }));

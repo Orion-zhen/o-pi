@@ -1,3 +1,4 @@
+import { writeMcpChoices } from "../helpers/mcp-fixture.ts";
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { createServer } from "node:net";
 import { cp, writeFile } from "node:fs/promises";
@@ -108,7 +109,8 @@ test("端口被占用时报告启动失败，桌面会话仍可执行", async ({
 	} finally { await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve())); }
 });
 
-test("双端共享运行输出和审批，浏览器刷新不停止任务，退出 Desktop 关闭服务", async ({ workspace: { home, env, agentDir }, page: remote }) => {
+test("双端共享运行输出和选择对话框，浏览器刷新不停止任务，退出 Desktop 关闭服务", async ({ workspace: { home, env, agentDir }, page: remote }) => {
+	await writeMcpChoices(agentDir);
 	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktop_web: { enabled: true, host: "127.0.0.1", port } }));
 	const desktop = await startDesktop(home, env);
 	await expect.poll(health).toBe(200);
@@ -128,17 +130,16 @@ test("双端共享运行输出和审批，浏览器刷新不停止任务，退�
 	await editor.press("ControlOrMeta+Enter");
 	await expect(desktop.locator(".message.bashExecution").last()).toContainText("browser-finished");
 	await expect(remote.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
-	const confirmation = prompt(desktop, "/name");
-	await expect(desktop.getByRole("dialog", { name: "会话名称", exact: true })).toBeVisible();
-	await expect(remote.getByRole("dialog", { name: "会话名称", exact: true })).toBeVisible();
+	const confirmation = prompt(desktop, "/mcp reconnect");
+	await expect(desktop.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();
+	await expect(remote.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();
 	await remote.reload();
-	const dialog = remote.getByRole("dialog", { name: "会话名称", exact: true });
-	await dialog.getByLabel("输入内容").fill("浏览器已确认");
-	await dialog.getByRole("button", { name: "提交", exact: true }).click();
+	const dialog = remote.getByRole("dialog", { name: "MCP server", exact: true });
+	await dialog.getByRole("button", { name: "first", exact: true }).click();
 	await confirmation;
-	await expect(desktop.getByRole("dialog", { name: "会话名称", exact: true })).toHaveCount(0);
-	await expect(desktop.locator(".session-heading .session-title-target")).toHaveText("浏览器已确认");
-	await expect(remote.locator(".session-heading .session-title-target")).toHaveText("浏览器已确认");
+	await expect(desktop.getByRole("dialog", { name: "MCP server", exact: true })).toHaveCount(0);
+	await expect(desktop.locator(".notices")).toContainText('Reconnected to MCP server "first"');
+	await expect(remote.locator(".notices")).toContainText('Reconnected to MCP server "first"');
 	await stopDesktop();
 	await expect.poll(health).toBe(0);
 });

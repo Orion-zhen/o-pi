@@ -1,6 +1,5 @@
 import { writeConfigs } from "../../helpers/configs.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
-import type { SessionView } from "../../../src/host/interaction/commands.ts";
 import { NESTED_MUTATION_ENTRY } from "../../../src/harness/session/history/nested-mutation.ts";
 import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { openInteractiveSessionForTest } from "../../helpers/interactive.ts";
@@ -318,7 +317,7 @@ describe("原生会话集成", () => {
 			await expect.poll(() => server.requests.length).toBe(1);
 			await send("跟进");
 			await send("引导", "steer");
-			await expect(send("/reload")).rejects.toThrow("等待当前操作结束");
+			await expect(active.dispatch({ action: "reload" })).rejects.toThrow("等待当前操作结束");
 			await active.dispatch({ action: "abort" });
 			await running;
 			expect(edits).toEqual(["prepend 引导\n\n跟进"]);
@@ -351,24 +350,19 @@ describe("原生会话集成", () => {
 
 	it("交互会话统一分发命令和显式操作，文本附件只拼入消息正文", async () => {
 		reply = () => ({ text: "done" });
-		const shown: SessionView[] = [];
-		const active = await openInteractiveSessionForTest(cwd, { show(view) { shown.push(view); } });
+		const active = await openInteractiveSessionForTest(cwd);
 		runtimes.push(active);
 		const { session } = active.runtime;
 		const send = (text: string, files: { name: string; text: string }[] = []) =>
 			active.dispatch({ action: "prompt", text, files, images: [], behavior: "followUp" });
-		await send("/name 命令命名");
-		expect(session.sessionName).toBe("命令命名");
 		await active.dispatch({ action: "rename", name: "操作命名" });
 		const files = [{ name: "notes.md", text: "\uFEFF附件原文" }];
-		await expect(send("/name 不应改名", files)).rejects.toThrow("命令不支持附件");
+		await expect(send("/compact 压缩", files)).rejects.toThrow("命令不支持附件");
 		expect(session.sessionName).toBe("操作命名");
-		await send("/tools");
-		expect(shown).toEqual([{ kind: "tools" }]);
-		expect(await send("/new")).toEqual({ action: "new" });
+		await send("/skill");
 		await mkdir(path.join(agentDir, "prompts"));
 		await writeFile(path.join(agentDir, "prompts", "inspect.md"), "检查 $1");
-		await send("/reload");
+		await active.dispatch({ action: "reload" });
 		expect(active.commands.some(command => command.name === "inspect")).toBe(true);
 		expect(server.requests).toEqual([]);
 		await send("/inspect 模板");

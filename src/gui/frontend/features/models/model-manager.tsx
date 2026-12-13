@@ -19,12 +19,12 @@ import { Checkbox } from "@/ui/checkbox.tsx";
 import { SearchInput } from "@/ui/search-input.tsx";
 import "./models.css";
 
-export function ModelManager({ snapshot, send, disabled: blocked, initialQuery = "" }: {
-	snapshot: SessionSnapshot; send: Send; disabled: boolean; initialQuery?: string;
+export function ModelManager({ snapshot, send, disabled: blocked }: {
+	snapshot: SessionSnapshot; send: Send; disabled: boolean;
 }) {
 	const notifyError = useContext(NotificationErrorContext);
 	useEffect(() => { void send({ action: "refreshModelCatalog" }).catch(notifyError); }, [send, notifyError]);
-	const [query, setQuery] = useState(initialQuery);
+	const [query, setQuery] = useState("");
 	const [saved, setSaved] = useState<string | null>(null);
 	const defaults = snapshot.defaultModel;
 	const scope = snapshot.scopedModels;

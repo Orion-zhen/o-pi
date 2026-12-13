@@ -219,7 +219,7 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	await expect(page.locator(".conversation-canvas")).toHaveCSS("backdrop-filter", new RegExp(`blur\\(${blur}px\\)`));
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("/name 结构迁移验证");
+	await editor.fill("/skill");
 	await editor.press("Enter");
-	await expect(page.locator(".topbar .session-name")).toHaveAccessibleName("结构迁移验证");
+	await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 });

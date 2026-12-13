@@ -1,29 +1,37 @@
 import { UsageRequestError, type UsageResetOutcome, type UsageResetRequest, type UsageSnapshot } from "../../harness/models/usage/types.ts";
 import { UsageHttpError } from "../../harness/models/usage/request.ts";
+import type { UsageContext } from "../../harness/models/usage/auth.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
-import type { SessionHost } from "../../harness/session/options.ts";
+import { UsageService } from "../../harness/models/usage/service.ts";
 import type { UsageResetResult } from "../../protocol/session-actions.ts";
 import { commandSignal } from "./commands.ts";
 
-type UsageHost = Pick<Extract<SessionHost, { kind: "interactive" }>, "usageService" | "usage">;
+export class InteractiveUsage {
+	private service = new UsageService();
+	constructor(private session: WorkspaceSession, private show: (value: UsageSnapshot | "aborted") => void) {}
 
-export async function consumeUsageCredit(session: WorkspaceSession, host: UsageHost, action: UsageResetRequest, signal: AbortSignal): Promise<UsageResetResult> {
-	const context = session.bindings.context(commandSignal(session, signal));
-	let resetOutcome: UsageResetOutcome;
-	try {
-		resetOutcome = await host.usageService.consumeCodexCredit(context, action);
-	} catch (error) {
-		throw new Error(resetFailure(error));
+	private async load(context: UsageContext, refresh: boolean) {
+		try { return await this.service.load(context, refresh); }
+		catch (error) {
+			if (!(error instanceof UsageRequestError) || error.code !== "aborted") throw error;
+			return "aborted" as const;
+		}
 	}
-	let value: UsageSnapshot;
-	try {
-		value = await host.usageService.load(context, true);
-	} catch (error) {
-		if (!(error instanceof UsageRequestError) || error.code !== "aborted") throw error;
-		return { outcome: resetOutcome, refreshed: false };
+
+	async view(refresh: boolean, signal: AbortSignal) {
+		const context = this.session.bindings.context(commandSignal(this.session, signal));
+		this.show(await this.load(context, refresh));
 	}
-	host.usage(value);
-	return { outcome: resetOutcome, refreshed: true };
+
+	async consume(action: UsageResetRequest, signal: AbortSignal): Promise<UsageResetResult> {
+		const context = this.session.bindings.context(commandSignal(this.session, signal));
+		let outcome: UsageResetOutcome;
+		try { outcome = await this.service.consumeCodexCredit(context, action); }
+		catch (error) { throw new Error(resetFailure(error)); }
+		const value = await this.load(context, true);
+		if (value !== "aborted") this.show(value);
+		return { outcome, refreshed: value !== "aborted" };
+	}
 }
 
 function resetFailure(error: unknown): string {

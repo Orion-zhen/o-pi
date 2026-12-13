@@ -11,7 +11,9 @@ import { shortcuts } from "./help.ts";
 import { modelSelector, scopedModelSelector, thinkingSelector } from "./model-selector.ts";
 import { usageText } from "./usage.ts";
 
-export type Menu = Exclude<ClientPanel, { kind: "sessions" | "lastReply" }>
+export type Menu = ClientPanel
+	| { kind: "model"; query?: string } | { kind: "tools" | "auth" | "import" | "help" }
+	| { kind: "settings"; category?: "mcp" }
 	| { kind: "thinking" } | { kind: "scoped-models"; focus?: string };
 
 export function menuContent(
@@ -96,7 +98,7 @@ export function menuContent(
 		};
 		case "system": return { title: "系统提示词", text: panel.text };
 		case "import": return { title: "导入会话", field: { placeholder: "JSONL 路径", submit: path => {
-			if (path.trim()) send({ action: "prompt", text: "/import " + path, images: [], files: [], behavior: "steer" });
+			if (path.trim()) send({ action: "import", path: path.trim() });
 		} } };
 		case "usage": return { title: "用量", preferredWidth: 96, text: usageText(panel.value) };
 	}

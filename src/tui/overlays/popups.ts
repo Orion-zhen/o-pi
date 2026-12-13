@@ -2,6 +2,8 @@ import type { AuthEvent } from "@earendil-works/pi-ai";
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import type { SessionDialog } from "../../protocol/dialogs.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
+import type { WorkspaceState } from "../../client/workspace/workspace-state.ts";
+import { FilePreviewView } from "./file-preview.ts";
 import { Popup, type PopupContent } from "../ui/popup.ts";
 import { line } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
@@ -11,7 +13,7 @@ import { menuContent, type Menu } from "./menus.ts";
 type RenderMenu = (snapshot: SessionSnapshot) => PopupContent;
 
 export class Popups {
-	private current: { view: Popup; handle: OverlayHandle; render: RenderMenu | undefined } | undefined;
+	private current: { view: Popup | FilePreviewView; handle: OverlayHandle; render: RenderMenu | undefined } | undefined;
 	private dialog: SessionDialog | undefined;
 	private auth = "";
 	private loginLink = "";
@@ -21,6 +23,7 @@ export class Popups {
 	get handle() { return this.current?.handle; }
 
 	private close = () => {
+		if (this.current?.view instanceof FilePreviewView) this.current.view.dispose();
 		this.handle?.hide();
 		this.current = undefined;
 	};
@@ -36,9 +39,13 @@ export class Popups {
 		return true;
 	}
 
-	private present(view: Popup, render?: RenderMenu) {
-		this.handle?.hide();
+	private present(view: Popup | FilePreviewView, render?: RenderMenu) {
+		this.close();
 		this.current = { view, render, handle: this.ui.showOverlay(view, { get width() { return view.width; }, margin: 1 }) };
+	}
+
+	preview(scope: WorkspaceState, path: string, diff: boolean) {
+		if (!this.dialog) this.present(new FilePreviewView(this.ui, scope, path, diff, this.close));
 	}
 
 	show(content: PopupContent) {
@@ -77,7 +84,7 @@ export class Popups {
 
 	update() {
 		const { snapshot } = this.ui;
-		if (this.current?.render && snapshot) this.current.view.update(this.current.render(snapshot));
+		if (this.current?.render && snapshot && this.current.view instanceof Popup) this.current.view.update(this.current.render(snapshot));
 	}
 
 	updateDialog(dialog: SessionDialog | undefined) {
@@ -87,7 +94,7 @@ export class Popups {
 		if (!dialog) return this.close();
 		const content = dialogContent(dialog, this.auth, reply => this.ui.send({ action: "dialog", ...reply }));
 		// 审查建议只更新选项，切换到输入或认证阶段时重新创建浮窗。
-		if (this.current && previous?.id === dialog.id && content.choices) this.current.view.update(content);
+		if (this.current?.view instanceof Popup && previous?.id === dialog.id && content.choices) this.current.view.update(content);
 		else this.present(new Popup(this.ui, content, this.close));
 	}
 

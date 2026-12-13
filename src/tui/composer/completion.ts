@@ -2,8 +2,7 @@ import { fuzzyFilter, type AutocompleteItem, type AutocompleteProvider, type Aut
 import type { Workbench } from "../workbench/workbench.ts";
 import { fileReference, trailingFileReference } from "../../client/file-reference.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
-import { commands } from "../commands/catalog.ts";
-import { modelSuggestions } from "../commands/models.ts";
+import { commands, completeLocal } from "../commands/catalog.ts";
 
 export class Completion implements AutocompleteProvider {
 	private suggested?: { text: string; row: number; column: number };
@@ -22,11 +21,10 @@ export class Completion implements AutocompleteProvider {
 			const items = fuzzyFilter(commands(snapshot?.commands ?? []), query, item => item.value.slice(1));
 			return { prefix: text, items };
 		}
-		if (!snapshot || text.startsWith("/panel ")) return null;
+		if (!snapshot) return null;
 		const prefix = text.slice(space + 1);
-		let items = text.startsWith("/model ") ? modelSuggestions(snapshot, prefix)
-			: await this.ui.client.query({ query: "complete", text }, snapshot.sessionId);
-		if (text.startsWith("/export ")) items = items.filter(item => item.value === "jsonl");
+		const items = completeLocal(snapshot, text.slice(1, space), prefix)
+			?? await this.ui.client.query({ query: "complete", text }, snapshot.sessionId);
 		return items.some(item => item.value === prefix) ? null : { prefix, items };
 	}
 

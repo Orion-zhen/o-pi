@@ -1,5 +1,5 @@
 import {
-	stripTerminalSequences, styleTextWithAnsi, truncateToWidth, type SelectListTheme, type TerminalColors,
+	sliceByColumn, stripTerminalSequences, styleTextWithAnsi, truncateToWidth, visibleWidth, type SelectListTheme, type TerminalColors,
 } from "@earendil-works/pi-tui";
 import { diffWordsWithSpace } from "diff";
 import { palette } from "./palette.ts";
@@ -79,6 +79,14 @@ export class Theme {
 			description: this.muted, scrollInfo: this.muted, noMatch: () => this.muted("  无匹配项"),
 		};
 	}
+}
+
+export function fileLabel(label: string, width: number) {
+	const size = visibleWidth(label);
+	if (size <= width) return label;
+	const head = Math.min(12, Math.floor(width / 3));
+	const tail = Math.max(0, width - head - 1);
+	return sliceByColumn(label, 0, head, true) + "…" + sliceByColumn(label, size - tail, tail, true);
 }
 
 export function plain(text: string) {

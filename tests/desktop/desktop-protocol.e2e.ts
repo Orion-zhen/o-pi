@@ -1,26 +1,27 @@
 import { _electron as electron } from "@playwright/test";
-import { writeMcpFixture } from "../helpers/mcp-fixture.ts";
+import { writeMcpChoices, writeMcpFixture } from "../helpers/mcp-fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./desktop-fixture.ts";
 
-test("从输入框发送改名命令，在弹窗提交后继续执行", async ({ gui: { page } }) => {
+test.beforeEach(async ({ workspace: { agentDir } }) => { await writeMcpChoices(agentDir); });
+
+test("从输入框发送重连命令，选择 MCP 服务后继续执行", async ({ gui: { page } }) => {
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("/name");
+	await editor.fill("/mcp reconnect");
 	await editor.press("ControlOrMeta+Enter");
-	const dialog = page.getByRole("dialog", { name: "会话名称", exact: true });
-	await dialog.getByLabel("输入内容").fill("通信正常");
-	await dialog.getByRole("button", { name: "提交", exact: true }).click();
-	await expect(page.locator(".session-heading .session-title-target")).toHaveText("通信正常");
+	const dialog = page.getByRole("dialog", { name: "MCP server", exact: true });
+	await dialog.getByRole("button", { name: "first", exact: true }).click();
+	await expect(page.locator(".notices")).toContainText('Reconnected to MCP server "first"');
 });
 
 test("后端异常退出会拒绝等待中的请求和新请求", async ({ gui: { app, page } }) => {
 	const operation = page.evaluate(async () => {
 		if (!window.opi) throw new Error("缺少桌面连接");
-		return window.opi.send({ action: "prompt", text: "/name", images: [], files: [], behavior: "steer" }, sessionStorage.getItem("opi.session"))
+		return window.opi.send({ action: "prompt", text: "/mcp reconnect", images: [], files: [], behavior: "steer" }, sessionStorage.getItem("opi.session"))
 			.then(() => "completed", String);
 	});
-	await expect(page.getByRole("dialog", { name: "会话名称", exact: true })).toBeVisible();
+	await expect(page.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();
 	await app.evaluate(({ app, dialog }) => {
 		dialog.showErrorBox = (title, content) => { process.env.OPI_TEST_BACKEND_EXIT = `${title}: ${content}`; };
 		const backend = app.getAppMetrics().find((metric) => metric.name === "opi-desktop SDK");

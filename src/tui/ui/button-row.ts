@@ -1,7 +1,7 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 // 按实际显示列记录点击范围，留白和被省略的按钮不响应点击。
-export class ButtonRow<T extends string> {
+export class ButtonRow<T> {
 	text = "";
 	width = 0;
 	private buttons: { from: number; to: number; action: T }[] = [];
@@ -17,7 +17,7 @@ export class ButtonRow<T extends string> {
 		const from = this.width + gap;
 		this.text += " ".repeat(gap) + label;
 		this.width = from + visibleWidth(label);
-		if (action) this.buttons.push({ from, to: this.width, action });
+		if (action !== undefined) this.buttons.push({ from, to: this.width, action });
 	}
 
 	at(x: number) {

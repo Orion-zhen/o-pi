@@ -112,7 +112,7 @@ test.describe("浏览器交互", () => {
 		}
 	});
 
-	test("真实工具、内置命令、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
+	test("真实工具、技能命令、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await exerciseSuggestions(page);
 		await editor.fill("验证真实工具");
@@ -132,12 +132,10 @@ test.describe("浏览器交互", () => {
 		await page.reload();
 		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 		await expect(process).toHaveAttribute("aria-expanded", "false");
-		await editor.fill("/name");
-		await editor.press("ControlOrMeta+Enter");
-		const dialog = page.getByRole("dialog", { name: "会话名称" });
-		await dialog.getByLabel("输入内容").fill("标准交互验证");
-		await dialog.getByRole("button", { name: "提交", exact: true }).click();
-		await expect(dialog).toHaveCount(0);
+		await page.locator(".session-heading button.session-name").click();
+		const name = page.getByRole("textbox", { name: "会话名称", exact: true });
+		await name.fill("标准交互验证");
+		await name.press("Enter");
 		await expect(page.getByText("标准交互验证", { exact: true }).first()).toBeVisible();
 		await editor.fill("/skill");
 		await editor.press("ControlOrMeta+Enter");
@@ -156,8 +154,8 @@ test.describe("浏览器交互", () => {
 		expect(timeline.join(",")).toContain("reply,notice,user");
 		const exported = path.join(cwd, "export.html");
 		const download = page.waitForEvent("download");
-		await editor.fill("/export");
-		await editor.press("ControlOrMeta+Enter");
+		await page.getByRole("button", { name: "会话操作", exact: true }).click();
+		await page.getByRole("menuitem", { name: "导出 HTML", exact: true }).click();
 		await (await download).saveAs(exported);
 		await page.context().setOffline(true);
 		await page.goto(pathToFileURL(exported).href);

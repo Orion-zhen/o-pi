@@ -44,7 +44,7 @@ worker 不监听端口，随工作区连接关闭而退出。断线时，已发�
 
 ## 会话与输入路径
 
-[宿主](../../src/host/workspace/open.ts)用 `HostSession.cwd` 标识工作区，例如 `ssh://devbox/srv/app`。`HostSession.sdkCwd` 和 `WorkspaceSession.cwd` 指向宿主上的会话目录，供输入历史、`/resume` 和 `/import` 解析路径。项目文件始终由 worker 在远端解析。
+[宿主](../../src/host/workspace/open.ts)用 `HostSession.cwd` 标识工作区，例如 `ssh://devbox/srv/app`。`HostSession.sdkCwd` 和 `WorkspaceSession.cwd` 指向宿主上的会话目录，供输入历史和 `/import` 解析路径。项目文件始终由 worker 在远端解析。
 
 [会话目录](../../src/harness/workspace/remote/session-state/directory.ts)按连接方式、SSH 别名或 WSL 发行版名称、远端真实路径划分。
 

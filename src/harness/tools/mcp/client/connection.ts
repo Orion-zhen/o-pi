@@ -69,7 +69,7 @@ function isTransientError(error: unknown): boolean {
 
 function signInRequiredMessage(entry: McpServerEntry): string {
 	const provider = "url" in entry.config ? entry.config.auth?.provider : undefined;
-	return `MCP server "${entry.name}" requires sign-in. Run ${provider ? `/login ${provider}` : "/mcp"} to sign in.`;
+	return `MCP server "${entry.name}" requires sign-in. ${provider ? `Sign in to ${provider}.` : `Run /mcp login ${entry.name}.`}`;
 }
 
 function usesOAuth(entry: McpServerEntry): boolean {

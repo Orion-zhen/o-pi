@@ -1,3 +1,4 @@
+import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 import { configureModel } from "../../../../helpers/model-fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -113,12 +114,13 @@ test.describe("MCP", () => {
 		// 脚本模式通过搜索结果发现 MCP 工具，不直接声明它们。
 		expect(JSON.stringify(model.requests.at(-1)?.tools)).not.toContain(name);
 		expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).toContain(name);
-		await editor.fill("/mcp");
-		await editor.press("ControlOrMeta+Enter");
+		if (test.info().project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
+		await page.getByRole("button", { name: "设置", exact: true }).click();
+		await selectSettingsCategory(page, "服务集成");
 		const settings = page.getByRole("dialog", { name: "设置", exact: true });
 		await settings.getByRole("region", { name: "MCP 服务", exact: true }).getByRole("button", { name: "mcp.json", exact: true }).click();
 		const config = settings.getByRole("textbox", { name: "全局 MCP JSON", exact: true });
-		await expect(config).toHaveValue(original);
+		await expect(config).toHaveText(original);
 		await expect(settings.getByRole("button", { name: "重连", exact: true })).toHaveCount(0);
 		await config.fill("{}");
 		expect(await readFile(file, "utf8")).toBe(original);

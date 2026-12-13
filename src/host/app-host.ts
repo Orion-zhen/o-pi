@@ -40,11 +40,7 @@ export class AppHost {
 		},
 		protectedWorkspaces: () => [this.workspaceRoot, ...[...this.sessions.values()]
 			.filter((session) => session.observed || session.activity.state !== "idle").map((session) => session.cwd)],
-		scope: () => {
-			const clients = [...this.clients];
-			return clients.some((client) => client.allSessions) ? undefined
-				: clients.length ? clients.map((client) => client.selected?.cwd ?? this.workspaceRoot) : [this.workspaceRoot];
-		},
+		scope: () => this.clients.size ? Array.from(this.clients, client => client.selected?.cwd ?? this.workspaceRoot) : [this.workspaceRoot],
 		reportError: (error) => { if (!this.closed) this.reportError(error); },
 	});
 	readonly sessionSearch = new SessionSearch();

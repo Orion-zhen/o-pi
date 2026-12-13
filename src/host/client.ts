@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { readLspServers } from "./workspace/lsp-servers.ts";
 import { readWorkspaceBranch } from "./workspace/workspace-git.ts";
@@ -21,7 +22,7 @@ import { completeWorkspacePaths } from "../harness/workspace/filesystem/services
 import { canReferenceFile } from "../protocol/workspace.ts";
 import { forkSession, importSession, newSessionFrom, restoreSession } from "./sessions/create.ts";
 import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
-import { listWorkspaceFiles, previewWorkspaceFile } from "./workspace/workspace-files.ts";
+import { listWorkspaceFiles, previewWorkspaceFile, readImageResource, workspacePaths } from "./workspace/workspace-files.ts";
 import { FileResources, RESOURCE_BLOCK } from "./workspace/file-resource.ts";
 import { HostStorage } from "./storage/service.ts";
 import { SessionSearchTask } from "./search/search-task.ts";
@@ -43,7 +44,6 @@ export class AppClient implements HostConnection {
 	private readonly storage: HostStorage;
 	private readonly search: SessionSearchTask;
 	selected: HostSession | undefined;
-	allSessions = false;
 	private listeners = new Set<(event: HostEvent) => void>();
 	private unsubscribe: (() => void) | undefined;
 	get closed() { return this.lifetime.signal.aborted; }
@@ -71,6 +71,15 @@ export class AppClient implements HostConnection {
 		if (this.closed) throw new Error("客户端已断开。");
 		const session = this.requireSelection();
 		return { session, resource: this.resources.resolve(token, session.cwd) };
+	}
+	async workspacePaths(cwd: string, signal: AbortSignal) {
+		const session = this.requireSelection();
+		if (session.cwd !== cwd) throw new Error("工作区已切换，请重新搜索。");
+		return this.host.track(session.withWorktree(this, tree => workspacePaths(tree, AbortSignal.any([signal, this.lifetime.signal]))));
+	}
+	async readImageResource(token: string, signal: AbortSignal) {
+		const { session, resource } = this.resolveFileResource(token);
+		return this.host.track(session.withWorktree(this, tree => readImageResource(tree, resource, AbortSignal.any([signal, this.lifetime.signal]))));
 	}
 	async openFileResource(token: string, signal: AbortSignal) {
 		const { session, resource } = this.resolveFileResource(token);
@@ -251,9 +260,7 @@ export class AppClient implements HostConnection {
 			case "saveModelServices": return saveModelServices(action.original, action.content);
 			case "saveModuleConfig": return saveModuleConfig(action.id, action.original, action.content);
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
-			case "sessions":
-				this.allSessions = action.all;
-				return this.host.catalog.refresh();
+			case "sessions": return this.host.catalog.refresh();
 			case "openSession": case "workspace": {
 				if (action.action === "openSession") await this.openSession(action);
 				else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd);
@@ -282,7 +289,8 @@ export class AppClient implements HostConnection {
 		if (action.action === "fork") return this.fork(source, action.entryId);
 		if (action.action === "import") {
 			const signal = this.beginNavigation();
-			const manager = await importSession(action.content, source, signal);
+			const content = "content" in action ? action.content : await readFile(path.resolve(source.sdkCwd, action.path), { encoding: "utf8", signal });
+			const manager = await importSession(content, source, signal);
 			if (!signal.aborted) await this.select(this.host.register(manager), { signal });
 			return;
 		}
@@ -294,12 +302,7 @@ export class AppClient implements HostConnection {
 		}
 		if (action.action === "dialog") return source.requireDialogs().respond(action, source === this.selected ? this.connection : undefined);
 		if (action.action === "clearNotices" || action.action === "abort" || action.action === "cancelLogin") return source.control(action, this);
-		if (action.action === "prompt") {
-			// 内置命令可能替换并释放 source，先结束本次占用。
-			const next = await source.withInteractive(this, interactive => interactive.dispatch(action).finally(source.refreshHistory));
-			if (next) await this.perform(next, source.id);
-			return;
-		}
+		if (action.action === "prompt") return source.withInteractive(this, interactive => interactive.dispatch(action).finally(source.refreshHistory));
 		return source.withInteractive(this, interactive => interactive.dispatch(action));
 	}
 	query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]>;

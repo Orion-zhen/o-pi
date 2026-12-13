@@ -101,7 +101,7 @@ describe("会话列表按范围直读磁盘", () => {
 			const stream = original(...args); streams.push(stream); return stream;
 		});
 		syncBuiltinESMExports();
-		let scope: string[] | undefined = [cwd];
+		let scope = [cwd];
 		const catalog = createCatalog({ scope: () => scope });
 		try {
 			await catalog.refresh();
@@ -112,7 +112,7 @@ describe("会话列表按范围直读磁盘", () => {
 			expect(await readSessionPaths(otherCwd)).toEqual(new Set([other]));
 			expect(streams.find((stream) => stream.path === other)?.bytesRead).toBeLessThan(1024 * 1024);
 			streams.length = 0;
-			scope = undefined;
+			scope = [cwd, otherCwd];
 			await catalog.refresh();
 			expect(catalog.value).toHaveLength(2);
 			expect(streams.find((stream) => stream.path === other)?.bytesRead).toBeGreaterThan(1024 * 1024);

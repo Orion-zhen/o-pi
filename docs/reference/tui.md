@@ -6,7 +6,7 @@
 
 [`Workbench`](../../src/tui/workbench/workbench.ts) 直接通过 [`HostConnection`](protocol.md) 接收会话快照、流式消息和只读历史。它复用[客户端逻辑](client.md)组织回复、搜索会话和编辑草稿。切换会话时按会话 ID 保存草稿，重建输入框以隔离补全、撤销记录和粘贴缓冲区。
 
-输入框将消息和[命令](host/commands.md)交给宿主处理。`/panel` 在终端内直接开关[侧栏](../../src/tui/sidebar/)，可查看会话、分支、统计和遥测。模型选择、登录和审批由[弹窗](../../src/tui/overlays/)处理。
+输入框先匹配[终端命令](../../src/tui/commands/catalog.ts)，在本地打开界面或向宿主提交结构化操作。普通消息和[通用命令](host/commands.md)按原文提交。`/panel` 开关[侧栏](../../src/tui/sidebar/)，可查看会话、分支、文件和统计。模型选择、登录和审批由[弹窗](../../src/tui/overlays/)处理。
 
 ## 终端命令
 

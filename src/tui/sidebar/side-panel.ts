@@ -2,21 +2,21 @@ import {
 	Input, matchesKey, parseKey, ScrollView, SelectList, Text, truncateToWidth, visibleWidth,
 	type Component, type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
-import type { SessionTab } from "../../protocol/panels.ts";
 import type { HostEvent } from "../../protocol/events.ts";
-import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
 import { overlayHeight } from "../ui/popup.ts";
-import { closeIcon } from "../ui/theme.ts";
+import { closeIcon, fileLabel } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
+import { ButtonRow } from "../ui/button-row.ts";
+import { FileList } from "./files.ts";
 import { branchRows } from "./branches.ts";
-import { statsText, telemetryText } from "./reports.ts";
+import { statsText } from "../ui/reports.ts";
 import { panelLabel, SessionList, type PanelRow } from "./sessions.ts";
 
-type Tab = "sessions" | SessionTab;
-const tabs: { key: Tab; label: string }[] = [
+const tabs = [
 	{ key: "sessions", label: "会话" }, { key: "tree", label: "分支" },
-	{ key: "stats", label: "统计" }, { key: "telemetry", label: "遥测" },
-];
+	{ key: "files", label: "文件" }, { key: "stats", label: "统计" },
+] as const;
+type Tab = typeof tabs[number]["key"];
 const navigationKeys = ["up", "down", "pageUp", "pageDown", "enter", "tab", "shift+tab"];
 
 export class SidePanel implements Component {
@@ -26,7 +26,6 @@ export class SidePanel implements Component {
 	tab: Tab = "sessions";
 	private readonly sessions: SessionList;
 	private questions = false;
-	private telemetry: LiveTelemetryReport | undefined;
 	private readonly text = new Text("", 0, 0);
 	private readonly scroll = new ScrollView(this.text);
 	private search: Input | undefined;
@@ -35,15 +34,18 @@ export class SidePanel implements Component {
 	private inner = 0;
 	private tabWidth = 0;
 	private closeColumn = 0;
-	private branchHint: { y: number; width: number } | undefined;
+	private shortcuts: { y: number; buttons: ButtonRow<string> } | undefined;
+	private files: FileList | undefined;
 	dockedLines: string[] = [];
 
 	constructor(private ui: Workbench) {
-		this.sessions = new SessionList(ui, () => {
-			this.invalidate();
-			ui.requestRender();
-		});
+		this.sessions = new SessionList(ui, this.changed);
 	}
+
+	private changed = () => {
+		this.invalidate();
+		this.ui.requestRender();
+	};
 
 	invalidate() {
 		// 缩放或筛选会重建列表，结果暂时为空时仍保留上一次的选中项。
@@ -56,12 +58,16 @@ export class SidePanel implements Component {
 		const { history } = this.ui;
 		const cwd = this.ui.session?.cwd;
 		switch (event.type) {
-			case "selected":
-				this.telemetry = undefined;
+			case "selected": {
+				const next = event.session?.cwd;
+				if (next !== this.files?.cwd) {
+					this.files?.cancel();
+					this.files = next ? new FileList(this.ui, next, this.changed) : undefined;
+					this.cached = this.current = undefined;
+				}
+				if (this.tab === "files") return this.endSearch();
 				return this.select(this.tab);
-			case "telemetry":
-				if (event.sessionId === this.ui.sessionId) this.telemetry = event.value;
-				return;
+			}
 			case "snapshot": case "offlineHistory":
 				if (this.tab === "tree" && (history?.entries !== event.value?.entries || history?.leafId !== event.value?.leafId)) this.invalidate();
 				return;
@@ -75,25 +81,32 @@ export class SidePanel implements Component {
 		if (this.tab === "sessions") this.invalidate();
 	}
 
+	refreshFiles() {
+		if (this.tab === "files") this.files?.refresh(this.query);
+	}
+
 	endSearch() {
 		if (!this.search) return;
 		this.search = undefined;
 		this.filter();
+		if (this.tab === "files") this.current = this.files?.current;
 	}
 
 	select(tab: Tab) {
 		this.endSearch();
+		if (this.tab === "files" && this.files) this.files.current = this.cached?.view.getSelectedItem()?.value ?? this.current;
 		this.tab = tab;
 		this.questions = false;
 		this.cached = undefined;
-		this.current = undefined;
+		this.current = tab === "files" ? this.files?.current : undefined;
+		this.refreshFiles();
 		this.scroll.scrollToStart();
 	}
 
 	private get page() {
 		const { rows } = this.ui.terminal;
 		const height = this.floating ? overlayHeight(rows) - 5 : rows - 3;
-		return Math.max(1, height - Number(this.showBranchHint));
+		return Math.max(1, height - Number(this.showShortcuts));
 	}
 
 	private get query() {
@@ -102,25 +115,28 @@ export class SidePanel implements Component {
 
 	private filter() {
 		if (this.tab === "sessions") this.sessions.filter(this.query);
+		if (this.tab === "files") this.files?.filter(this.query);
 		this.invalidate();
 	}
 
 	private get list() {
-		if (this.tab !== "tree" && this.tab !== "sessions") return;
+		if (this.tab === "stats") return;
 		const page = this.page;
 		if (this.cached?.page === page) return this.cached;
 		if (this.cached) this.invalidate();
 		const { theme } = this.ui;
-		const { rows, index } = this.tab === "tree"
-			? branchRows(this.ui, this.questions, this.query, this.current)
+		const files = this.tab === "files" ? this.files?.rows(this.query, this.current) : undefined;
+		const { rows, index } = this.tab === "files" ? files ?? { rows: [], index: 0 }
+			: this.tab === "tree" ? branchRows(this.ui, this.questions, this.query, this.current)
 			: this.sessions.rows(this.query, this.current);
 		const listTheme = theme.listTheme(() => this.inner);
 		const view = new SelectList(rows, rows.length > page ? Math.max(1, page - 1) : page, {
 			...listTheme,
-			noMatch: () => this.sessions.status || this.sessions.error ? "" : theme.muted(this.search ? "  无匹配项" : "暂无消息"),
+			noMatch: () => this.tab === "files" ? files?.empty ?? theme.muted("请先选择会话")
+				: this.sessions.status || this.sessions.error ? "" : theme.muted(this.search ? "  无匹配项" : "暂无消息"),
 			selectedText: text => this.focused ? listTheme.selectedText(text) : text.replace(/^→ /, "  "),
 		}, {
-			truncatePrimary: ({ item, maxWidth }) => panelLabel(item, maxWidth, theme),
+			truncatePrimary: ({ item, maxWidth }) => this.tab === "files" ? fileLabel(item.label, maxWidth) : panelLabel(item, maxWidth, theme),
 		});
 		view.setSelectedIndex(index);
 		view.onSelect = ({ value }) => rows.find(row => row.value === value)?.run();
@@ -137,16 +153,16 @@ export class SidePanel implements Component {
 
 	private report(width: number) {
 		const { stats, theme } = this.ui;
-		return this.tab === "stats" ? stats && statsText(stats, theme, width)
-			: this.telemetry && telemetryText(this.telemetry, theme, width);
+		return stats && statsText(stats, theme, width);
 	}
 
 	acceptsSearchInput(key: string | undefined) {
-		return Boolean(this.search) || (this.tab === "sessions" || this.tab === "tree") && key === "/";
+		if (this.search || this.tab === "files" && key === "@") return true;
+		return key === "/" && this.tab !== "stats";
 	}
 
-	private get showBranchHint() {
-		return this.tab === "tree" && !this.search;
+	private get showShortcuts() {
+		return (this.tab === "tree" || this.tab === "files") && !this.search;
 	}
 
 	private toggleQuestions() {
@@ -158,8 +174,26 @@ export class SidePanel implements Component {
 		const key = parseKey(data);
 		if (key === "escape") return this.search ? this.endSearch() : this.ui.leavePanel();
 		if (!this.search && this.tab === "tree" && key === "ctrl+u") return this.toggleQuestions();
-		if (!this.search && this.acceptsSearchInput(key)) {
-			const placeholder = this.tab === "sessions" ? "搜索标题和正文" : "搜索分支";
+		if (this.tab === "files" && this.files) {
+			if (key === "ctrl+g") {
+				this.endSearch();
+				this.invalidate();
+				this.current = this.files.toggleChanges(this.current);
+				return;
+			}
+			if (key === "@") {
+				const list = this.list;
+				const item = list?.rows.find(row => row.value === list.view.getSelectedItem()?.value);
+				if (item?.reference) return item.reference();
+				return this.ui.flash("请选择可引用的文件");
+			}
+		}
+		if (!this.search && key === "/" && this.acceptsSearchInput(key)) {
+			if (this.tab === "files" && this.files) {
+				this.invalidate();
+				this.files.current = this.current;
+			}
+			const placeholder = this.tab === "sessions" ? "搜索标题和正文" : this.tab === "files" ? "搜索文件路径" : "搜索分支";
 			this.search = new Input({ prompt: "/ ", placeholder, placeholderStyle: this.ui.theme.muted });
 			return this.filter();
 		}
@@ -197,8 +231,9 @@ export class SidePanel implements Component {
 			else if (tab) this.select(tab.key);
 		} else if (this.search && row === -1 && type === "press") {
 			this.search.handleMouse({ ...event, y: 0, x: x - 2, width: this.inner });
-		} else if (this.branchHint?.y === y && type === "click" && button === "left" && x >= 2 && x < 2 + this.branchHint.width) {
-			this.toggleQuestions();
+		} else if (this.shortcuts?.y === y && type === "click" && button === "left") {
+			const key = this.shortcuts.buttons.at(x - 2);
+			if (key) this.handleInput(key);
 		} else if (type === "wheel" || row >= 0 && row < this.page) {
 			const list = this.list?.view;
 			if (list) {
@@ -239,11 +274,16 @@ export class SidePanel implements Component {
 		if (!list) this.scroll.updateLayout(body.length, page, () => this.ui.requestRender());
 		const start = list ? 0 : this.scroll.scrollTop;
 		for (let i = 0; i < page; i++) add(body[start + i] ?? "");
-		this.branchHint = undefined;
-		if (this.showBranchHint) {
-			const hint = key("Ctrl+U", this.questions ? "显示全部" : "只看提问");
-			this.branchHint = { y: lines.length, width: visibleWidth(hint) };
-			add(hint);
+		this.shortcuts = undefined;
+		if (this.showShortcuts) {
+			const buttons = new ButtonRow<string>(inner, 2);
+			if (this.tab === "files") {
+				buttons.add(key("Enter", this.files?.changes ? "差异" : "打开"), "\r");
+				buttons.add(key("@", "引用"), "@");
+				buttons.add(key("Ctrl+G", this.files?.changes ? "全部" : "变更"), "\x07");
+			} else buttons.add(key("Ctrl+U", this.questions ? "显示全部" : "只看提问"), "\x15");
+			this.shortcuts = { y: lines.length, buttons };
+			add(buttons.text);
 		}
 		if (!this.focused) add(key("F6", "聚焦面板"));
 		else if (this.search && this.sessions.error) add(danger("搜索失败 " + this.sessions.error));

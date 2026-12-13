@@ -37,7 +37,7 @@ export function welcome({ theme: { accent, teal, muted }, activate }: Workbench)
 		...logo.map(([o, p, i], index) => centered(row => row.add(accent(o) + "  " + p + "  " + (index === 0 ? teal(i) : i)))),
 		new Spacer(),
 		centered(row => {
-			row.add(link(accent("/resume"), "会话"), "sessions");
+			row.add(link(accent("/panel"), "面板"), "panel");
 			row.add(link(accent("/model"), "模型"), "model");
 			row.add(link(accent("/tools"), "工具"), "tools");
 		}),

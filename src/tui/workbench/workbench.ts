@@ -4,26 +4,31 @@ import {
 	HStack, TuiAltScreen, VStack, decodePrintableKey, isKeyRelease, isKeyRepeat, matchesKey, parseKey, sliceByColumn, visibleWidth,
 	type OverlayHandle, type Terminal, type TerminalColors, type TuiMouseEvent, type TuiStopOptions,
 } from "@earendil-works/pi-tui";
+import { canReferenceFile } from "../../protocol/workspace.ts";
 import type { HostConnection } from "../../protocol/connection.ts";
 import type { ClientAction } from "../../protocol/actions.ts";
 import type { SessionNotice } from "../../protocol/dialogs.ts";
 import type { OfflineHistory, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { HostEvent } from "../../protocol/events.ts";
 import type { StatsSnapshot } from "../../harness/observability/stats/types.ts";
+import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
 import { editDraft } from "../../client/draft.ts";
+import { localCommand, runLocal } from "../commands/catalog.ts";
 import { cycleModel, cycleThinking } from "../commands/models.ts";
-import { Composer } from "../composer/composer.ts";
+import { Composer, type Draft } from "../composer/composer.ts";
 import { Popups } from "../overlays/popups.ts";
 import { SidePanel } from "../sidebar/side-panel.ts";
 import { Transcript } from "../transcript/transcript.ts";
 import { overlayWidth } from "../ui/popup.ts";
+import { telemetryText } from "../ui/reports.ts";
 import { line, Theme } from "../ui/theme.ts";
 import { TopBar } from "./top-bar.ts";
 import { welcome } from "./welcome.ts";
 
 const dockWidth = 100;
 type Selection = Extract<HostEvent, { type: "selected" }>;
-export type Action = "sessions" | "stats" | "panel" | "file" | "history" | "restore" | "abort" | "help" | "model" | "tools" | "thinking";
+export type Action = "panel" | "tree" | "sessions" | "files" | "stats" | "telemetry" | "file" | "history" | "restore" | "abort"
+	| "help" | "model" | "tools" | "thinking" | "settings" | "copy" | "quit";
 
 export class Workbench extends TuiAltScreen {
 	readonly theme = new Theme();
@@ -40,8 +45,9 @@ export class Workbench extends TuiAltScreen {
 	session: Selection["session"] = null;
 	history: SessionSnapshot | OfflineHistory | null = null;
 	stats: StatsSnapshot | undefined;
+	private telemetry: LiveTelemetryReport | undefined;
 	notices: SessionNotice[] = [];
-	private readonly drafts = new Map<string, string>();
+	private readonly drafts = new Map<string, Draft>();
 
 	constructor(terminal: Terminal, readonly client: HostConnection, private quit: () => void) {
 		super(terminal, true, undefined, { mouse: true, wheelScrollLines: "auto", scrollToEndIndicator: () => this.theme.selected(" ↓ 最新 ") });
@@ -61,6 +67,7 @@ export class Workbench extends TuiAltScreen {
 		this.setFocus(this.composer);
 		this.onTerminalColorSchemeChange(() => this.refreshTheme());
 		this.addInputListener(data => {
+			if (this.composer.clipboard.consume(data)) return { consume: true };
 			if (isKeyRelease(data) || !this.shortcut(data)) return;
 			this.requestRender();
 			return { consume: true };
@@ -89,6 +96,7 @@ export class Workbench extends TuiAltScreen {
 
 	protected override beforeTerminalStop(options: TuiStopOptions) {
 		this.side.endSearch();
+		this.composer.clipboard.cancel();
 		this.composer.stop();
 		super.beforeTerminalStop(options);
 	}
@@ -117,7 +125,13 @@ export class Workbench extends TuiAltScreen {
 				return this.composer.startReference();
 			case "history": return this.popups.inputHistory();
 			case "panel": return this.sideOpen ? this.leavePanel(true) : this.openPanel(this.side.tab);
-			case "stats": case "sessions": return this.openPanel(name);
+			case "tree": case "stats": case "sessions": case "files": return this.openPanel(name);
+			case "quit": return this.quit();
+			case "copy": return void this.copyReply().catch(this.error);
+			case "telemetry": return this.popups.show({
+				title: "遥测", preferredWidth: 68,
+				text: (theme, width) => this.telemetry ? telemetryText(this.telemetry, theme, width) : theme.muted("暂无数据"),
+			});
 			default: return this.popups.menu({ kind: name });
 		}
 	};
@@ -127,23 +141,39 @@ export class Workbench extends TuiAltScreen {
 		for (const action of actions) {
 			try { await this.client.dispatch(action, id); }
 			catch (error) {
-				if (action.action === "prompt" && id) this.writeDraft(id, action.text, "prepend");
+				if (action.action === "prompt" && id) this.writeDraft(id, action.text, "prepend", action.images);
 				return this.error(error);
 			}
 		}
 	};
 
+	private async copyReply() {
+		const text = await this.client.query({ query: "lastReply" }, this.sessionId);
+		if (!text) return this.flash("暂无回复");
+		this.terminal.write(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`);
+		this.flash("已请求终端复制最后回复");
+	}
+
 	submit(text: string, behavior: "steer" | "followUp") {
-		if (!text) return;
-		if (text === "/panel") return this.activate("panel");
+		const { images } = this.composer;
+		if (!text && !images.length) return;
+		const command = localCommand(text, this.snapshot);
+		if (command) {
+			if (images.length) {
+				this.composer.setText(text);
+				return this.flash("命令不支持附件，请移除附件后再执行。");
+			}
+			this.composer.addToHistory(text);
+			return runLocal(this, command);
+		}
 		if (!this.snapshot?.canSubmit) {
-			if (text === "/quit") return this.quit();
 			this.composer.setText(text);
 			return this.flash("当前会话暂时无法发送");
 		}
-		this.composer.addToHistory(text);
+		if (text) this.composer.addToHistory(text);
+		this.composer.images = [];
 		this.transcript.scrollToEnd();
-		this.send({ action: "prompt", text, behavior, images: [], files: [] });
+		this.send({ action: "prompt", text, behavior, images, files: [] });
 	}
 
 	navigate(action: Extract<ClientAction, { action: "new" | "openSession" | "navigate" | "fork" }>) {
@@ -151,22 +181,32 @@ export class Workbench extends TuiAltScreen {
 		this.send(action);
 	}
 
+	referenceFile(path: string) {
+		if (!canReferenceFile(path)) return this.flash("此文件名不能表示为 @ 引用。");
+		this.leavePanel();
+		this.composer.startReference(path);
+	}
+
 	readonly insert = (text: string) => {
 		this.leavePanel();
 		this.composer.insertTextAtCursor(text);
 	};
 
-	private writeDraft(id: string, text: string, mode: "replace" | "prepend") {
+	private writeDraft(id: string, text: string, mode: "replace" | "prepend", images: Draft["images"] = []) {
 		const current = id === this.sessionId;
-		const draft = current ? this.composer.getExpandedText() : this.drafts.get(id) ?? "";
-		const value = editDraft(draft, text, mode);
-		if (current) this.composer.setText(value);
+		const draft = current ? this.composer.draft : this.drafts.get(id);
+		const value = {
+			text: editDraft(draft?.text ?? "", text, mode),
+			images: mode === "prepend" && draft ? [...images, ...draft.images] : images,
+		};
+		if (current) this.composer.draft = value;
 		else this.drafts.set(id, value);
 	}
 
 	private select({ session, draftFrom }: Selection) {
+		this.composer.clipboard.cancel();
 		if (this.session) {
-			this.drafts.set(this.session.id, this.composer.getExpandedText());
+			this.drafts.set(this.session.id, this.composer.draft);
 			// 取消旧补全，替换编辑器以隔离撤销记录和粘贴缓冲区。
 			this.composer.stop();
 			this.composer.setText("");
@@ -178,11 +218,14 @@ export class Workbench extends TuiAltScreen {
 		this.session = session;
 		this.history = null;
 		this.stats = undefined;
+		this.telemetry = undefined;
 		this.notices = [];
 		this.popups.reset();
-		this.bar.update(null);
+		this.bar.resetBranch();
 		const source = draftFrom ?? session?.id;
-		this.composer.setText(source ? this.drafts.get(source) ?? "" : "");
+		const draft = source ? this.drafts.get(source) : undefined;
+		this.composer.draft = { text: draft?.text ?? "", images: draft ? [...draft.images] : [] };
+		if (session) this.drafts.delete(session.id);
 		this.setFocus(this.composer);
 		this.resetTextSelection();
 		this.transcript.scrollToEnd();
@@ -203,7 +246,12 @@ export class Workbench extends TuiAltScreen {
 					for (const item of event.value.inputHistory) this.composer.addToHistory(item);
 				}
 				this.history = event.value;
-				this.bar.update(previous);
+				const next = this.snapshot;
+				if (!next) this.bar.resetBranch();
+				else if (!previous || previous.running && !next.running || previous.bashCommand !== null && next.bashCommand === null) {
+					void this.bar.refreshBranch();
+					if (this.sideOpen) this.side.refreshFiles();
+				}
 				if (!this.stopped) this.composer.update();
 				return this.popups.update();
 			}
@@ -213,16 +261,10 @@ export class Workbench extends TuiAltScreen {
 				return;
 			case "sessionsDeleted": for (const id of event.ids) this.drafts.delete(id); return;
 			case "notices": this.notices = event.value; return;
-			case "panel": {
-				const { panel } = event;
-				if (panel.kind === "sessions") return this.openPanel("sessions");
-				if (panel.kind === "model" && panel.section) return this.popups.menu({ kind: panel.section });
-				if (panel.kind !== "lastReply") return this.popups.menu(panel);
-				if (!panel.text) return this.flash("暂无回复");
-				this.terminal.write(`\x1b]52;c;${Buffer.from(panel.text).toString("base64")}\x07`);
-				return this.flash("已请求终端复制最后回复");
-			}
-			case "sessionTab": return this.openPanel(event.tab);
+			case "panel": return this.popups.menu(event.panel);
+			case "telemetry":
+				if (event.sessionId === this.sessionId) this.telemetry = event.value;
+				return;
 			case "dialogs": return this.popups.updateDialog(event.value[0]);
 			case "auth": return this.popups.updateAuth(event.value);
 			case "download": {
@@ -232,7 +274,6 @@ export class Workbench extends TuiAltScreen {
 			case "feedback": return event.tone === "error" ? this.error(event.message) : this.flash(line(event.message));
 			case "sessionAttention":
 				return this.flash(line(`${event.value.kind === "approval" ? "等待审批" : "已完成"}  ${event.value.name || event.value.firstMessage}`));
-			case "close": return this.quit();
 		}
 	}
 
@@ -310,7 +351,8 @@ export class Workbench extends TuiAltScreen {
 			else if (this.busy) this.activate("abort");
 			else if (last?.key === key && Date.now() - last.time < 1000) this.quit();
 			else {
-				composer.setText("");
+				composer.clipboard.cancel();
+				composer.draft = { text: "", images: [] };
 				this.lastPress = { key, time: Date.now() };
 				this.flash("再按 Ctrl+C 退出", 1000);
 			}
@@ -325,9 +367,9 @@ export class Workbench extends TuiAltScreen {
 		} else if (side.focused) {
 			if (!side.acceptsSearchInput(key) && (decodePrintableKey(data) || data.startsWith("\x1b[200~") || /^[^\x00-\x1f\x7f]+$/.test(data))) this.leavePanel();
 			return false;
-		} else if (key === "ctrl+d" && !composer.getText()) this.quit();
+		} else if (key === "ctrl+d" && !composer.getText() && !composer.images.length && !composer.clipboard.pending) this.quit();
 		else if (key === "ctrl+x" && snapshot) {
-			void this.client.dispatch({ action: "prompt", text: "/copy", behavior: "steer", images: [], files: [] }, this.sessionId).catch(this.error);
+			this.activate("copy");
 		} else if (snapshot && (key === "ctrl+p" || key === "shift+ctrl+p" || key === "alt+p")) {
 			const model = cycleModel(snapshot, key === "ctrl+p" ? 1 : -1);
 			if (model) this.send({ action: "model", provider: model.provider, id: model.id });
@@ -340,9 +382,10 @@ export class Workbench extends TuiAltScreen {
 		else if (key === "alt+up" || key === "alt+q") this.activate("restore");
 		else if (key === "escape" && !composer.isShowingAutocomplete()) {
 			const draft = composer.getText().trim();
-			if (this.busy) this.activate("abort");
+			if (composer.clipboard.pending) composer.clipboard.cancel();
+			else if (this.busy) this.activate("abort");
 			else if (draft.startsWith("!")) composer.setText("");
-			else if (!draft && !isKeyRepeat(data)) {
+			else if (!draft && !composer.images.length && !isKeyRepeat(data)) {
 				if (last?.key === key && Date.now() - last.time < 500) this.openPanel("tree");
 				else this.lastPress = { key, time: Date.now() };
 			}

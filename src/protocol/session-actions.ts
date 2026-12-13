@@ -63,7 +63,7 @@ export const sessionActions = [
 	obj({
 		action: lit("prompt"),
 		text,
-		images: arr(image, { maxItems: 8 }),
+		images: arr(image),
 		files: arr(obj({ name: short, text })),
 		behavior: oneOf(["steer", "followUp"]),
 	}),

@@ -6,6 +6,7 @@ import path from "node:path";
 export async function configureModel(agentDir: string, baseUrl: string, provider: string, options: {
 	name?: string;
 	reasoning?: boolean;
+	images?: boolean;
 	apiKey?: string;
 	settings?: Record<string, unknown>;
 } = {}): Promise<void> {
@@ -17,7 +18,7 @@ export async function configureModel(agentDir: string, baseUrl: string, provider
 	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { [provider]: {
 		api: "openai-completions", baseUrl, apiKey: options.apiKey ?? "fixture",
-		models: [{ id: "test", name: options.name ?? "Test", reasoning: options.reasoning, input: ["text"],
+		models: [{ id: "test", name: options.name ?? "Test", reasoning: options.reasoning, input: options.images ? ["text", "image"] : ["text"],
 			contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
 	} } }));
 }

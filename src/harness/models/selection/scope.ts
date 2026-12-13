@@ -7,7 +7,9 @@ export interface ResolvedScope {
 	diagnostics: { type: "warning"; code: "no-match" | "ambiguous"; pattern: string; message: string }[];
 }
 
-function bestMatch(text: string, pool: readonly Chat[]) {
+type Candidate = Pick<Chat, "provider" | "id" | "name"> & { rank?: number };
+
+function bestMatch<T extends Candidate>(text: string, pool: readonly T[]) {
 	const matches = pool.filter(m => m.id.toLowerCase().includes(text) || m.name?.toLowerCase().includes(text));
 	const rank = Math.min(...matches.map(m => m.rank ?? 0));
 	const ranked = matches.filter(m => (m.rank ?? 0) === rank);
@@ -16,7 +18,7 @@ function bestMatch(text: string, pool: readonly Chat[]) {
 	return best ? matches.filter(m => m.id === best.id) : [];
 }
 
-export function matchModels(text: string, models: readonly Chat[], fuzzy = false): Chat[] {
+export function matchModels<T extends Candidate>(text: string, models: readonly T[], fuzzy = false): T[] {
 	text = text.trim().toLowerCase();
 	if (!text) return [];
 	const raw = models.filter(m => m.id.toLowerCase() === text);

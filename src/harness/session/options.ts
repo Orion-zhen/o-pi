@@ -9,8 +9,6 @@ import type { SessionModelConfig } from "../models/config/session-config.ts";
 import type { WorkspaceSettings } from "./settings/workspace.ts";
 import type { HarnessWorkspace } from "./workspace.ts";
 import type { Attention } from "../integrations/attention.ts";
-import type { UsageService } from "../models/usage/service.ts";
-import type { UsageSnapshot } from "../models/usage/types.ts";
 import type { SessionUI } from "./tools/context.ts";
 import type { SessionApprovalStore } from "../tools/approval/rules/store.ts";
 import type { ApprovalPresenter } from "../tools/approval/session.ts";
@@ -30,8 +28,6 @@ export type SessionHost = {
 	store: SessionApprovalStore;
 	resourceWarnings(warnings: string[]): void;
 	attention(value: Attention): void;
-	usage(value: UsageSnapshot | "aborted"): void;
-	usageService: UsageService;
 } | {
 	kind: "subagent";
 	ui: SessionUI;

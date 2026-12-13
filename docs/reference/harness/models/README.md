@@ -54,6 +54,8 @@ llama.cpp 可按[自定义服务示例](examples.md)填写兼容地址、凭据�
 
 ## 请求档位
 
+GUI 在输入框底部选择档位，TUI 使用以下命令：
+
 ```text
 /codex-speed normal|fast|ultrafast
 ```

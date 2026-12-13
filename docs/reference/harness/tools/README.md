@@ -1,6 +1,6 @@
 # 工具
 
-`/tools` 控制会话选择哪些工具。模型能否直接调用某个工具，还取决于工具的暴露方式和 Codemode 状态。调用能否执行由[审批](approval.md)和工作区策略决定。
+GUI 在输入框下方打开工具选择器，TUI 输入 `/tools`。模型能否直接调用某个工具，还取决于工具的暴露方式和 Codemode 状态。调用能否执行由[审批](approval.md)和工作区策略决定。
 
 | 工具 | 接口与行为 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 ## 工具选择
 
-新会话从 [`tools.jsonc`](../../../../agent/defaults/tools.jsonc) 的 `default_tools` 取得默认值。`/tools` 可临时调整当前选择。保存时只更新目标文件的 `default_tools`，不改动其他字段。操作示例见[配置指南](../../../guides/configuration.md#选择默认工具)。
+新会话从 [`tools.jsonc`](../../../../agent/defaults/tools.jsonc) 的 `default_tools` 取得默认值。工具选择器可临时调整当前选择。保存时只更新目标文件的 `default_tools`，不改动其他字段。操作示例见[配置指南](../../../guides/configuration.md#选择默认工具)。
 
 | 工作区 | 默认值来源 | 保存位置 |
 | --- | --- | --- |
@@ -26,7 +26,7 @@
 - `$shell` 按工作区平台展开为 `shell.windows` 或 `shell.other`。`+$shell` 和 `-$shell` 分别添加和移除平台默认 Shell。Windows 默认启用 `powershell`，Linux 和 macOS 默认启用 `bash`。各平台都可以在 `PATH` 中有 `pwsh` 或 `powershell` 时启用 `powershell`。保存时保留占位符和显式选择的工具名。
 - `tool_search` 随[候选工具](codemode.md#工具发现)自动管理，不作为普通工具保存。已有的 `+tool_search` 或 `-tool_search` 策略会保留。保存空选择并保留策略时，列表以 `"read", "-read"` 开头，抵消后为空，避免只有增减项时继承默认工具。
 
-`/reload` 保留重载前的选择，即使尚未发送请求。保存按钮比较当前选择与写入目标的默认值，重载不会把未保存的选择当作默认值。切换模型不改变选择。
+重载资源保留重载前的选择，即使尚未发送请求。保存按钮比较当前选择与写入目标的默认值，重载不会把未保存的选择当作默认值。切换模型不改变选择。
 
 重新打开会话或切到已有请求的分支时，普通工具沿用该分支最后一次请求的选择，包括空选择。新增工具仍可手动启用。分支恢复逻辑见 [`selection.ts`](../../../../src/harness/session/tools/selection.ts)。
 

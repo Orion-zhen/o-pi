@@ -1,6 +1,6 @@
 # 会话统计
 
-`/stats` 在 GUI 会话信息栏或 TUI 侧栏显示统计。GUI 会话详情提供消息总数、会话 ID 和已落盘的文件路径，ID 和路径可复制。工具调用和工具结果分别计数。
+GUI 在会话信息栏查看“会话统计”，TUI 输入 `/stats` 打开统计侧栏。GUI 会话详情提供消息总数、会话 ID 和已落盘的文件路径，ID 和路径可复制。工具调用和工具结果分别计数。
 
 当前分支的上下文分项使用会话请求投影，遵循上下文编辑、压缩和跨模型思考过滤。分项词元由[计数器](context/token-counter.md)估算并带 `~` 标记。
 
@@ -16,4 +16,4 @@
 
 [`sessionStats()`](../../../src/harness/observability/stats/) 生成可序列化快照，界面只负责展示。
 
-查询提供方的套餐用量或 API 余额用 [`/usage`](models/usage.md)。查看工具调用记录和报告用 [`/telemetry`](telemetry.md)。
+套餐用量和 API 余额见[用量与余额](models/usage.md)。工具调用记录和报告见[本地遥测](telemetry.md)。

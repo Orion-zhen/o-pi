@@ -24,10 +24,9 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 test("离线 HTML 沿用聊天外观并可浏览分支、图片和长工具结果", async ({ gui: { page }, workspace: { cwd } }, info) => {
 	if (info.project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "导出测试", exact: true }).click();
-	const editor = page.getByRole("textbox", { name: "消息", exact: true });
 	const download = page.waitForEvent("download");
-	await editor.fill("/export");
-	await editor.press("ControlOrMeta+Enter");
+	await page.getByRole("button", { name: "会话操作", exact: true }).click();
+	await page.getByRole("menuitem", { name: "导出 HTML", exact: true }).click();
 	const file = path.join(cwd, "会话.html");
 	await (await download).saveAs(file);
 	await page.context().setOffline(true);

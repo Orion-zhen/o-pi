@@ -77,7 +77,7 @@ export function connectSessionMcp(options: WorkspaceMcp, loaded: LoadedMcpConfig
 			const demoted = s.connection?.tools.filter(tool => isDemoted(s.entry, tool));
 			if (demoted?.length) problems.push(`${s.entry.name}: ${demoted.map(t => t.name).join(", ")} only reachable from codemode (parameter names providers reject)`);
 		}
-		if (ctx.notices && problems.length) ctx.ui.notify(`MCP servers need attention:\n${problems.map(p => `  ${p}`).join("\n")}\nRun /mcp to fix.`, "warning");
+		if (ctx.notices && problems.length) ctx.ui.notify(`MCP servers need attention:\n${problems.map(p => `  ${p}`).join("\n")}`, "warning");
 	};
 	if (!enabled.length) report();
 	else {

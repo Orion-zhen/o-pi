@@ -1,7 +1,7 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { StatsSnapshot } from "../../harness/observability/stats/types.ts";
 import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
-import { bold, line, type Theme } from "../ui/theme.ts";
+import { bold, line, type Theme } from "./theme.ts";
 
 function pair(width: number, label: string, value: string | number) {
 	return label + " ".repeat(Math.max(2, width - visibleWidth(label) - visibleWidth(String(value)))) + value;
