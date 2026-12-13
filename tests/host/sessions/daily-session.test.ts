@@ -63,6 +63,21 @@ async function start(file?: string) {
 	return client;
 }
 
+it("技能加载失败不发送任务，改用已安装的技能后展开任务模板", async () => {
+	const skill = join(agent, "skills", "review");
+	await mkdir(skill, { recursive: true });
+	await writeFile(join(skill, "SKILL.md"), "---\nname: review\ndescription: 审查代码\n---\n先检查测试覆盖。");
+	await mkdir(join(agent, "prompts"));
+	await writeFile(join(agent, "prompts", "check.md"), "审查 $1 的改动，重点检查 ${@:2}");
+	const client = await start();
+	await dispatchCurrent(client, prompt("/skill:missing 检查代码"));
+	expect(server.requests).toHaveLength(0);
+	await dispatchCurrent(client, prompt('/skill:review\n  /check "src/app shell" 登录 退出'));
+	const messages = server.requests.at(-1)?.messages;
+	expect(JSON.stringify(messages)).toContain("先检查测试覆盖。");
+	expect(messages?.at(-1)?.content).toEqual([{ type: "text", text: "审查 src/app shell 的改动，重点检查 登录 退出" }]);
+});
+
 it("重载更新技能补全和冲突来源，隐藏命令仍可手动加载", async () => {
 	const settings = join(agent, "configs/resources.jsonc");
 	const global = JSON.parse(await readFile(settings, "utf8"));

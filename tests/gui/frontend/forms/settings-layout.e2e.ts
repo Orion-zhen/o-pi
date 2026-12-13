@@ -148,15 +148,19 @@ test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async
 
 	await selectSettingsCategory(page, "网络访问");
 	const proxy = panel.getByRole("switch", { name: moduleField("webTools", "network.proxy.enabled").title, exact: true });
+	const save = panel.getByRole("button", { name: "保存", exact: true });
 	await proxy.check();
-	await expect(panel.getByRole("textbox", { name: moduleField("webTools", "network.proxy.http_proxy").title, exact: true })).toBeEnabled();
+	await expect(panel.getByText(/至少填写一个代理地址/)).toBeVisible();
+	await expect(save).toBeDisabled();
+	const endpoint = panel.getByRole("textbox", { name: moduleField("webTools", "network.proxy.http_proxy").title, exact: true });
+	await endpoint.fill("http://127.0.0.1:7890");
+	await expect(save).toBeEnabled();
 	await selectSettingsCategory(page, "对话交互");
 	const resize = panel.getByRole("switch", { name: "自动缩放图片", exact: true });
 	const original = await resize.isChecked();
 	await resize.press("Space");
 	await expect(resize).toBeChecked({ checked: !original });
 	expect(parse(await readFile(file, "utf8"))).toEqual({});
-	const save = panel.getByRole("button", { name: "保存", exact: true });
 	await save.click();
 	await expect(panel.locator(".settings-actions").getByRole("status")).toHaveAccessibleName("已保存");
 	await expect(save).toBeDisabled();

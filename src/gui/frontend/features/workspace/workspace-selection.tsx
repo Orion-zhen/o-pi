@@ -26,7 +26,6 @@ import "./workspace-picker.css";
 export interface WorkspaceSelectionView {
 	cwd: string;
 	activity: SessionReadState[];
-	workspaceRoot: string;
 	workspaces: WorkspaceInfo[];
 	remoteProtocols: RemoteProtocol[];
 	globalSend: GlobalSend;
@@ -103,7 +102,7 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 		</ToggleGroup>
 		<TransitionPanel activeIndex={page === "local" ? 0 : 1}>
 			<SearchInput ref={search} icon={Search} aria-label="筛选工作区" placeholder="筛选工作区" value={filter} onValueChange={setFilter} />
-			<WorkspaceOptionsList cwd={gui.cwd} workspaceRoot={gui.workspaceRoot} workspaces={gui.workspaces} activity={gui.activity}
+			<WorkspaceOptionsList cwd={gui.cwd} workspaces={gui.workspaces} activity={gui.activity}
 				filter={filter} remote={page === "remote"} restore={restore} disabled={disabled} select={select} remove={remove} />
 			{page === "local" ? <Button variant="outline" disabled={disabled} onClick={browse}><FolderOpen />打开文件夹</Button>
 				: firstProtocol && <Button ref={addButton} variant="outline" disabled={disabled}

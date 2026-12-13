@@ -18,7 +18,7 @@ describe("工作区切换边框", () => {
 	])("$state: $items", ({ items, state }) => {
 		for (const compact of [false, true]) {
 			const document = renderWithTooltip(createElement(WorkspacePicker, {
-				gui: { cwd: "/a", activity: items, workspaceRoot: "/a", workspaces: [], remoteProtocols: ["ssh"],
+				gui: { cwd: "/a", activity: items, workspaces: [], remoteProtocols: ["ssh"],
 					connected: true, globalSend: async () => {}, globalQuery: async () => { throw new Error("不应查询"); } },
 				close: () => {}, compact,
 			}));

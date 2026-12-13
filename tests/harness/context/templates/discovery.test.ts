@@ -36,7 +36,6 @@ it.each([true, false])("个人模板总是可用，项目模板和技能只从�
 	expect(commands.includes("plan")).toBe(trusted);
 	expect(commands.includes("skill:review")).toBe(trusted);
 	expect(commands).not.toContain("skill:outside");
-	expect(await active.runtime.session.input.preparePrompt('/plan "next release"')).toBe(trusted ? "Plan next release" : '/plan "next release"');
 });
 
 it.skipIf(process.platform === "win32")("项目只加载指向模板目录内的链接", async () => {
@@ -52,15 +51,6 @@ it.skipIf(process.platform === "win32")("项目只加载指向模板目录内的
 	expect([...active.runtime.session.resources.prompts.keys()]).toEqual(["ask"]);
 });
 
-it("模板保留未闭合引号，空参数使用默认值，切片中的参数不再次展开", async () => {
-	const personal = path.join(temp.path, ".agents", "prompts");
-	await mkdir(personal, { recursive: true });
-	await writeFile(path.join(personal, "review.md"), '$1 | ${2:-默认} | ${@:3:2} | $5');
-	const { runtime } = await open(temp.path, false);
-	const input = String.raw`/review "a \"b\"" '' '$1' "未闭合 参数`;
-	expect(await runtime.session.input.preparePrompt(input)).toBe('a "b" | 默认 | $1 "未闭合 | 参数');
-});
-
 it("模板按路径开关过滤，同名时项目模板优先", async () => {
 	const project = path.join(temp.path, "project");
 	const root = path.join(project, ".pi");
@@ -72,6 +62,6 @@ it("模板按路径开关过滤，同名时项目模板优先", async () => {
 	await writeFile(path.join(root, "prompts", "skip.md"), "忽略");
 	await writeConfigs(root, { resources: { prompts: ["prompts", "!*.md", "+prompts/review.md", "+prompts/skip.md", "-prompts/skip.md"] } });
 	const active = await open(project, true);
-	expect(await active.runtime.session.input.preparePrompt("/review")).toBe("项目");
+	expect(active.commands.find(command => command.name === "review")?.description).toBe("项目");
 	expect(active.commands.some(command => command.name === "skip")).toBe(false);
 });

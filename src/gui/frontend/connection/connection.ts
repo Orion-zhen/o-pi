@@ -1,5 +1,5 @@
 import type { DesktopBridge } from "../../shared/protocol/desktop.ts";
-import type { GlobalAction, ClientAction, ClientActionResult, WorkspaceAction } from "../../../protocol/actions.ts";
+import type { GlobalAction, ClientAction, ClientActionResult, VoidAction, WorkspaceAction } from "../../../protocol/actions.ts";
 import type { GuiConnection, GuiControl } from "../../shared/protocol/connection.ts";
 import type { ClientEvent } from "../../../protocol/events.ts";
 import type { ClientQuery, ClientQueryResults } from "../../../protocol/queries.ts";
@@ -8,7 +8,7 @@ import { diagnosticContext } from "@/diagnostics/diagnostics.ts";
 import { notificationDestination, NOTIFICATION_PERMISSION_CHANGED } from "./notifications.ts";
 
 export type BoundAction = Exclude<ClientAction, GlobalAction>;
-export type Send<A extends ClientAction = Exclude<BoundAction, { action: "consumeCodexCredit" }>> = (action: A) => Promise<void>;
+export type Send<A extends VoidAction = Extract<BoundAction, VoidAction>> = (action: A) => Promise<void>;
 export type GlobalSend = Send<GlobalAction | WorkspaceAction>;
 export type ConfigCommand = Send<Extract<GlobalAction, { action: `save${string}` }>>;
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "restarted";
@@ -134,7 +134,7 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 		async send<A extends ClientAction>(value: A, sessionId: string | null): Promise<ClientActionResult<A>> {
 			diagnosticContext({ lastAction: value.action });
 			const response = await post("action", { value, sessionId });
-			const result: unknown = value.action === "consumeCodexCredit" ? await response.json() : undefined;
+			const result: unknown = response.status === 204 ? undefined : await response.json();
 			return result as ClientActionResult<A>;
 		},
 		async query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]> {

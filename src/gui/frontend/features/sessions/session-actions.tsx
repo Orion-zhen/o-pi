@@ -1,6 +1,5 @@
 import { useContext, useRef, useState } from "react";
 import { AppWindow, BookOpen, Braces, BrainCog, Ellipsis, FolderInput, Import } from "lucide-react";
-import type { ViewPanel } from "@/app/use-panels.ts";
 import type { Send } from "@/connection/connection.ts";
 import { NotificationErrorContext, type useNotifications } from "@/ui/notifications.tsx";
 import { PopoverAnchor } from "@/ui/popover.tsx";
@@ -16,11 +15,11 @@ export function SessionActions({ workspace, canSubmit, canCopySession, send, set
 	canSubmit: boolean;
 	canCopySession: boolean;
 	send: Send;
-	setPanel: (panel: ViewPanel | undefined) => void;
+	setPanel: (panel: { kind: "help" }) => void;
 	notifications: Pick<ReturnType<typeof useNotifications>, "notify">;
 }) {
 	const notifyError = useContext(NotificationErrorContext);
-	const nextAction = useRef<ViewPanel | "restore" | undefined>(undefined);
+	const nextAction = useRef<"help" | "restore" | undefined>(undefined);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const upload = useRef<HTMLInputElement>(null);
 	const [mode, setMode] = useState<WorkspaceSelectionMode>("closed");
@@ -44,13 +43,13 @@ export function SessionActions({ workspace, canSubmit, canCopySession, send, set
 			if (action === "restore") {
 				event.preventDefault();
 				setMode("list");
-			} else if (action) setPanel(action);
+			} else if (action) setPanel({ kind: action });
 		}}>
 			<DropdownMenuLabel>当前会话</DropdownMenuLabel>
 			<DropdownMenuItem onSelect={() => void send({ action: "view", view: "system" }).catch(notifyError)}>
 				<BrainCog />系统提示词
 			</DropdownMenuItem>
-			<DropdownMenuItem onSelect={() => { nextAction.current = { kind: "help" }; }}><BookOpen />命令帮助</DropdownMenuItem>
+			<DropdownMenuItem onSelect={() => { nextAction.current = "help"; }}><BookOpen />命令帮助</DropdownMenuItem>
 			<DropdownMenuSeparator />
 			{canCopySession && <DropdownMenuItem onSelect={() => { nextAction.current = "restore"; }}><FolderInput />复制到别处</DropdownMenuItem>}
 			<DropdownMenuItem disabled={!canSubmit} onSelect={() => upload.current?.click()}><Import />导入会话</DropdownMenuItem>

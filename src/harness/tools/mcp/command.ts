@@ -1,3 +1,4 @@
+import { isMcpLogin } from "../../context/commands.ts";
 import type { McpContext } from "./session.ts";
 import { McpSignInCancelledError } from "@earendil-works/pi-mcp/oauth";
 import { describeState, errorMessage, reconnect, waitForServers, type McpServer, type StartedServer } from "./server.ts";
@@ -27,8 +28,6 @@ export function completeMcp(servers: McpServer[], prefix: string) {
 	return candidatesFor(servers, action).filter(({ server }) => server.entry.name.startsWith(name))
 		.map(({ server }) => ({ value: `${action} ${server.entry.name}`, label: server.entry.name, description: describeState(server) }));
 }
-
-export const isMcpLogin = (args: string) => /^login(?:\s|$)/.test(args.trim());
 
 // 同一会话只有一个认证交互。新管理动作先结清旧登录，再操作连接和凭据。
 export class McpCommands {

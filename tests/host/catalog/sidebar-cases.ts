@@ -29,15 +29,18 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			const otherCwd = path.join(cwd, "other-scope");
 			const first = await storeSession({ cwd, agentDir, provider: "gui-fixture", name: "当前历史" });
 			const second = await storeSession({ cwd: otherCwd, agentDir, provider: "gui-fixture", name: "另一工作区" });
-			const paths = () => events.filter((event) => event.type === "sessions").at(-1)?.value.map((session) => session.path).sort();
+			const paths = () => events.findLast(event => event.type === "sessions")?.value.map(session => session.path).sort();
+			const inUse = () => events.findLast(event => event.type === "workspaces")?.value.filter(item => item.inUse).map(item => item.path);
 			await host.dispatch({ action: "sessions" }, null);
 			expect(paths()).toEqual([first]);
 			const other = host.host.createClient();
 			try {
 				await dispatchCurrent(other, { action: "workspace", path: otherCwd });
 				await expect.poll(paths).toEqual([first, second].sort());
+				expect(inUse()).toEqual([cwd, otherCwd]);
 			} finally { other.close(); }
 			await expect.poll(paths).toEqual([first]);
+			expect(inUse()).toEqual([cwd]);
 		});
 		it("浏览真实目录和目录链接，切换后仍重放启动目录，不返回普通文件", async () => {
 			const { host, cwd } = context();
@@ -98,6 +101,24 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			expect(await readFile(source, "utf8")).toBe("project source\n");
 			await expect(host.dispatch({ action: "removeWorkspace", path: path.join(cwd, "unknown") }, null)).rejects.toThrow();
 			expect(replayEvents(host).find((event) => event.type === "workspaces")).toEqual({ type: "workspaces", value: [expect.objectContaining({ path: cwd, exists: true })] });
+		});
+
+		it("移除工作区期间其他客户端重新选中历史时保留会话和文件", async () => {
+			const { host, cwd, agentDir } = context();
+			const other = path.join(cwd, "正在切换");
+			const file = await storeSession({ cwd: other, agentDir, provider: "gui-fixture" });
+			const viewer = host.host.createClient();
+			try {
+				await viewer.dispatch({ action: "openSession", path: file }, null);
+				const id = readSnapshot(viewer).sessionId;
+				await viewer.dispatch({ action: "workspace", path: cwd }, null);
+				await Promise.all([
+					expect(host.dispatch({ action: "removeWorkspace", path: other }, null)).rejects.toThrow("当前工作区"),
+					viewer.dispatch({ action: "workspace", path: other }, null),
+				]);
+				expect(readSnapshot(viewer).sessionId).toBe(id);
+				expect(await readFile(file, "utf8")).toContain("历史问题");
+			} finally { viewer.close(); }
 		});
 
 		it("重命名未打开的历史不会切换会话，拒绝索引之外的文件", async () => {

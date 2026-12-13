@@ -1,13 +1,13 @@
 # 命令索引
 
-在输入框输入 `/` 查看命令。GUI 的帮助在“会话操作 → 命令帮助”，[TUI](../../guides/getting-started.md#tui) 按 `F1` 或输入 `/help`。`<...>` 表示必填参数，`[...]` 表示可选参数。命令、技能调用和模板不接受附件。
+在输入框输入 `/` 查看命令。GUI 的帮助在“会话操作 → 命令帮助”，[TUI](../../guides/getting-started.md#tui) 按 `F1` 或输入 `/help`。`<...>` 表示必填参数，`[...]` 表示可选参数。宿主先按[输入原文识别命令](../../../src/harness/context/commands.ts)，只为普通消息组装附件。命令、技能调用和模板不接受附件。即使技能尚未安装或名称不合法，`/skill:` 后紧跟非空名称也会被识别为技能调用。
 
 ## GUI 和 TUI 通用
 
 | 命令 | 作用 |
 | --- | --- |
 | `/skill` | 查看当前分支的[技能加载记录](../harness/context/skills.md#加载与分支) |
-| `/skill:<名称> [任务]` | 加载技能，有任务时继续处理 |
+| `/skill:<名称> [任务]` | 加载成功后才处理任务。任务可展开一次模板，不会再次加载技能 |
 | `/<模板名> [参数]` | 展开[提示词模板](../harness/context/templates.md) |
 | `/compact [要求]` | [压缩上下文](../harness/session.md#压缩与重试)，可指定摘要要求 |
 | `/prune [force\|restore]` | 评估是否[裁剪工具事务](../harness/context/prune.md)，或强制裁剪、恢复上一次裁剪 |
@@ -19,7 +19,9 @@
 | `/presence [操作]` | 查看或调整 [Discord 活动状态](../harness/integrations/discord-presence.md#命令) |
 | `!<命令>`、`!!<命令>` | 在工作区执行 Bash。两者都记录结果，`!!` 将结果排除在模型上下文之外 |
 
-[宿主](../../../src/host/interaction/commands.ts)按 MCP、工具、会话服务、模板、技能的顺序列出命令。同名时列表只保留首项。关闭 `enable_skill_commands` 只隐藏技能补全和帮助项，仍可手动输入 `/skill:<名称>`。
+[宿主](../../../src/host/interaction/commands.ts)按 MCP、工具、会话服务、模板、技能的顺序列出命令。同名时只保留首项。参数补全只查询已绑定的 MCP、工具和会话服务命令。
+
+`/skill:<名称>` 优先于同名模板，命令列表也会排除这类模板。关闭 `enable_skill_commands` 只隐藏技能补全和帮助项，仍可手动输入 `/skill:<名称>`。
 
 ## TUI 专用
 

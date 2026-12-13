@@ -41,11 +41,22 @@ it("保存前按生效配置检查搜索分组，允许所有引擎移到辅助�
 	const { primary_providers, auxiliary_providers } = websearch;
 	const save = (groups: object) => host.dispatch({ action: "saveModuleConfig", id: "webTools", original: null,
 		content: JSON.stringify({ websearch: groups }) }, null);
-	await expect(save({ primary_providers: [] })).rejects.toThrow("搜索引擎分组无效");
-	await expect(save({ auxiliary_providers: [...auxiliary_providers.slice(1), primary_providers[0]] })).rejects.toThrow("搜索引擎分组无效");
+	await expect(save({ primary_providers: [] })).rejects.toThrow("every provider exactly once");
+	await expect(save({ auxiliary_providers: [...auxiliary_providers.slice(1), primary_providers[0]] })).rejects.toThrow("every provider exactly once");
 	const groups = { primary_providers: [], auxiliary_providers: [...primary_providers, ...auxiliary_providers] };
 	await save(groups);
 	expect((await host.query({ query: "moduleConfig", id: "webTools" }, null)).content).toBe(JSON.stringify({ websearch: groups }));
+});
+
+it("域名冲突时保留原文件，修复后按原文保存", async () => {
+	const save = (original: string | null, content: string) => host.dispatch({ action: "saveModuleConfig", id: "webTools", original, content }, null);
+	const domains = (...exclude_domains: string[]) => JSON.stringify({ websearch: { include_domains: ["Example.org"], exclude_domains } });
+	const original = domains();
+	await save(null, original);
+	await expect(save(original, domains("*.example.org"))).rejects.toThrow(/overlap/);
+	const content = domains("*.example.net");
+	await save(original, content);
+	expect((await host.query({ query: "moduleConfig", id: "webTools" }, null)).content).toBe(content);
 });
 
 it("拒绝旧版本覆盖，允许读取损坏配置后修复", async () => {

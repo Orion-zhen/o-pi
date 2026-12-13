@@ -240,7 +240,7 @@ describe("会话宿主", () => {
 		if (!image) throw new Error("缺少历史图片");
 		expect(await queryCurrent(host, { query: "image", id: image.imageId })).toBe(data);
 	});
-	it.each(["!printf command", "/compact\n保留问题", "/lsp status"])("添加文本附件后执行命令会拒绝且不产生副作用：%s", async (text) => {
+	it.each(["!printf command", "/compact\n保留问题", "/lsp status", "/skill:missing 检查"])("添加文本附件后执行命令会拒绝且不产生副作用：%s", async (text) => {
 		const before = readSnapshot(host);
 		await expect(dispatchCurrent(host, { ...prompt(text), files: [{ name: "notes.txt", text: "附件原文" }] }))
 			.rejects.toThrow("命令不支持附件，请移除附件后再执行。");
@@ -250,13 +250,14 @@ describe("会话宿主", () => {
 		expect(after.inputHistory).toEqual(before.inputHistory);
 		expect(chatRequests).toEqual([]);
 	});
-	it("提示词模板携带文本附件时在 SDK 展开前拒绝", async () => {
+	it("携带图片的提示词模板在展开前被拒绝", async () => {
 		const directory = path.join(temp.path, ".pi", "agent", "prompts");
 		await mkdir(directory, { recursive: true });
 		await writeFile(path.join(directory, "attachment-template.md"), "请审查：$ARGUMENTS");
 		await dispatchCurrent(host, { action: "reload" });
 		const before = readSnapshot(host);
-		await expect(dispatchCurrent(host, { ...prompt("/attachment-template 检查"), files: [{ name: "notes.txt", text: "附件原文" }] }))
+		const data = createCanvas(1, 1).toBuffer("image/png").toString("base64");
+		await expect(dispatchCurrent(host, { ...prompt("/attachment-template 检查"), images: [{ mimeType: "image/png", data }] }))
 			.rejects.toThrow("命令不支持附件，请移除附件后再执行。");
 		expect(readSnapshot(host).messages).toEqual(before.messages);
 		expect(readSnapshot(host).inputHistory).toEqual(before.inputHistory);

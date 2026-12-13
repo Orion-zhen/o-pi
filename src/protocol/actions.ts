@@ -46,4 +46,6 @@ export const actionSchema = union([
 ]);
 export type ClientAction = Static<typeof actionSchema>;
 export type { UsageResetResult };
-export type ClientActionResult<A extends ClientAction = ClientAction> = A extends { action: "consumeCodexCredit" } ? UsageResetResult : void;
+interface ActionResults { consumeCodexCredit: UsageResetResult }
+export type VoidAction = Exclude<ClientAction, { action: keyof ActionResults }>;
+export type ClientActionResult<A extends ClientAction = ClientAction> = A extends { action: infer K extends keyof ActionResults } ? ActionResults[K] : void;

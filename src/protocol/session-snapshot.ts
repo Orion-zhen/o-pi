@@ -25,6 +25,7 @@ export interface ModelInfo {
 export interface WorkspaceInfo {
 	path: string;
 	exists: boolean | null;
+	inUse?: true;
 	home?: { username: string; suffix: string };
 }
 export interface SessionActivity {

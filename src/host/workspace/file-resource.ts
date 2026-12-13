@@ -1,4 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { PreviewSource } from "../../harness/workspace/filesystem/contracts/native.ts";
+import { localWorktree, type Worktree } from "../../harness/workspace/worktree.ts";
 
 export interface FileResource {
 	cwd: string;
@@ -9,6 +11,22 @@ export interface FileResource {
 }
 
 export const RESOURCE_BLOCK = 64 * 1024;
+export type ResourceRead = PreviewSource["read"];
+type ResourceMetadata = Pick<FileResource, "version" | "size" | "mime">;
+/** 本机文件在响应进程打开一次。远端路径留在宿主，每段读取重新核对令牌。 */
+export type AuthorizedFile = FileResource | (ResourceMetadata & { remote: true });
+
+export async function openVersionedPreview(tree: Worktree, resource: FileResource, signal: AbortSignal) {
+	const { source } = await tree.openPreview(resource.path, signal);
+	if (source?.version === resource.version) return source;
+	await source?.close();
+	return null;
+}
+
+export async function openResource(resource: AuthorizedFile, signal: AbortSignal, read: ResourceRead): Promise<Pick<PreviewSource, "read" | "close"> | null> {
+	if ("remote" in resource) return { read, async close() {} };
+	return openVersionedPreview(localWorktree(resource.cwd), resource, signal);
+}
 
 /** 每个客户端独立签名，刷新同一版本时令牌不变，不保留文件或授权缓存。 */
 export class FileResources {

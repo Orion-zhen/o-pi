@@ -22,7 +22,7 @@ beforeEach(async () => {
 	agentDir = path.join(temp.path, "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	publish.mockClear(); errors.mockClear();
-	catalog = new SessionCatalog({ publish, protectedWorkspaces: () => [cwd], scope: () => [cwd], reportError: errors });
+	catalog = new SessionCatalog({ publish, protectedWorkspaces: () => new Set([cwd]), scope: () => [cwd], reportError: errors });
 	catalog.watch();
 	await catalog.refresh();
 });

@@ -12,6 +12,38 @@ export function modelCatalog({ models, scopedModels }: SessionSnapshot) {
 	return { available, scoped };
 }
 
+export function sameModel(candidate: SessionSnapshot["model"] | SessionSnapshot["defaultModel"], model: ModelInfo) {
+	return candidate?.provider === model.provider && candidate.id === model.id;
+}
+
+export type ScopeRow =
+	| { id: string; index: number; model: ModelInfo | undefined }
+	| { id: string; index: undefined; model: ModelInfo };
+
+/** 管理列表保留不可用项和原始索引。快速切换只使用 modelCatalog 中可用的常用模型。 */
+export function modelScope(snapshot: SessionSnapshot, query?: string) {
+	const { scopedModels: ids, models } = snapshot;
+	const available = modelIndex(models);
+	const included = new Set(ids);
+	const search = query === undefined ? undefined : modelSearch(query);
+	const selected = ids.map((id, index) => ({ id, index, model: available.get(id) }))
+		.filter(({ id, model }) => !search || search.matches(id, model));
+	const remaining = models.filter(model => !included.has(modelKey(model)));
+	const others = (search ? search.catalog(remaining) : remaining)
+		.map(model => ({ id: modelKey(model), index: undefined, model }));
+	function change(targets: string[], add: boolean) {
+		const selection = new Set(targets);
+		return [...(add ? included.union(selection) : included.difference(selection))];
+	}
+	function toggleProvider(id: string) {
+		const provider = available.get(id)?.provider;
+		if (!provider) return;
+		const group = models.filter(model => model.provider === provider).map(modelKey);
+		return change(group, !group.every(key => included.has(key)));
+	}
+	return { ids, selected, others, change, toggleProvider };
+}
+
 export function modelSearch(query: string) {
 	const text = query.trim().toLowerCase();
 	const terms = text.split(/\s+/);

@@ -181,6 +181,21 @@ it("模型选择保留范围筛选，按服务区分同名模型，只有显式�
 	await shown("second/test:high");
 });
 
+it("循环切换跳过不可用的常用模型，全选时保留它并按目录顺序追加其他模型", async () => {
+	const service = { api: "openai-completions", baseUrl: model.url, apiKey: "fixture", models: [{ id: "test" }] };
+	await writeFile(join(agentDir, "models.json"), JSON.stringify({ providers: {
+		"tui-fixture": service, zebra: service, alpha: service,
+	} }));
+	await writeConfigs(agentDir, { model: { default_provider: "tui-fixture", default_model: "test", enabled_models: ["tui-fixture/test", "missing/other"] } });
+	await start();
+	terminal.input("\x10");
+	await shown("没有其他可切换的模型");
+	terminal.type("/scoped-models\r");
+	await shown("已选 2");
+	terminal.input("\x01");
+	await expect.poll(() => ui.snapshot?.scopedModels).toEqual(["tui-fixture/test", "missing/other", "zebra/test", "alpha/test"]);
+});
+
 it("管理常用模型时可连续勾选、排序和保存，选用与循环切换保留草稿和启动默认值", async () => {
 	await writeFile(join(agentDir, "models.json"), JSON.stringify({ providers: {
 		"tui-fixture": { api: "openai-completions", baseUrl: model.url, apiKey: "fixture",

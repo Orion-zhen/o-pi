@@ -1,4 +1,5 @@
-import { modelCatalog, modelKey, modelSearch } from "../../client/model-catalog.ts";
+import { moveItem } from "../../client/reorder.ts";
+import { modelCatalog, modelKey, modelScope, modelSearch, sameModel } from "../../client/model-catalog.ts";
 import type { ClientAction } from "../../protocol/actions.ts";
 import type { ModelInfo, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { Choice, ChoiceList } from "../ui/choices.ts";
@@ -36,15 +37,15 @@ function modelRow(model: ModelInfo, snapshot: SessionSnapshot) {
 	const detail = [name, label, "上下文 " + contextWindow.toLocaleString("en-US")].filter(Boolean).join("  ·  ");
 	return {
 		id: modelKey(model), label: id, description: `[${provider}]`, detail, rank: rank ?? 0,
-		isDefault: snapshot.defaultModel.provider === provider && snapshot.defaultModel.id === id,
+		isDefault: sameModel(snapshot.defaultModel, model),
 	};
 }
 
 export function modelSelector(snapshot: SessionSnapshot, send: Send, login: Choice): MenuContent {
-	const { model, models } = snapshot;
-	const item = (entry: ModelInfo) => ({
-		...modelRow(entry, snapshot), checked: model?.provider === entry.provider && model.id === entry.id,
-		...select({ action: "model", provider: entry.provider, id: entry.id }, send),
+	const { models } = snapshot;
+	const item = (model: ModelInfo) => ({
+		...modelRow(model, snapshot), checked: sameModel(snapshot.model, model),
+		...select({ action: "model", provider: model.provider, id: model.id }, send),
 	});
 	const { scoped } = modelCatalog(snapshot);
 	const priority = (row: ReturnType<typeof item>) => row.checked ? 0 : row.isDefault ? 1 : 2;
@@ -56,44 +57,34 @@ export function modelSelector(snapshot: SessionSnapshot, send: Send, login: Choi
 }
 
 export function scopedModelSelector(snapshot: SessionSnapshot, send: Send): MenuContent {
-	const { available, scoped } = modelCatalog(snapshot);
-	const ids = snapshot.scopedModels;
-	const included = new Set(ids);
+	const { ids, selected, others, change, toggleProvider } = modelScope(snapshot);
 	const update = (models: string[]) => send({ action: "scopeModels", models });
-	const change = (targets: string[], add: boolean) => {
-		const selection = new Set(targets);
-		update([...(add ? included.union(selection) : included.difference(selection))]);
-	};
-	// 已配置但暂不可用的模型留在原位，只有用户明确移除时才删掉。
-	const ordered = [...ids, ...available.keys().filter(id => !included.has(id))];
-	const choices = ordered.map((id): Choice => {
-		const model = available.get(id);
-		const checked = included.has(id);
-		const toggle = { kind: "toggle" as const, checked, run: () => change([id], !checked) };
+	const choices = [...selected, ...others].map(({ id, model, index }): Choice => {
+		const checked = index !== undefined;
+		const toggle = { kind: "toggle" as const, checked, run: () => update(change([id], !checked)) };
 		if (!model) return { ...toggle, id, label: id, description: "不可用", detail: "该模型不可用，可从常用列表中移除。" };
 		const row = modelRow(model, snapshot);
-		if (snapshot.model && modelKey(snapshot.model) === id) row.description += "  · 当前";
+		if (sameModel(snapshot.model, model)) row.description += "  · 当前";
 		return { ...row, ...toggle, use: () => send({ action: "model", provider: model.provider, id: model.id }) };
 	});
 	function shortcut(key: string, list: ChoiceList) {
 		const id = list.current?.id;
 		if (!id) return false;
 		if (key === "ctrl+a" || key === "ctrl+x") {
-			change(list.choices.flatMap(choice => choice.id ?? []), key === "ctrl+a");
+			update(change(list.choices.flatMap(choice => choice.id ?? []), key === "ctrl+a"));
 		} else if (key === "ctrl+p") {
-			const provider = available.get(id)?.provider;
-			const group = snapshot.models.filter(model => model.provider === provider).map(modelKey);
-			if (group.length) change(group, !group.every(key => included.has(key)));
+			const next = toggleProvider(id);
+			if (next) update(next);
 		} else if (key === "alt+up" || key === "alt+down") {
 			const index = ids.indexOf(id);
 			const next = index + (key === "alt+up" ? -1 : 1);
 			if (index < 0 || next < 0 || next >= ids.length) return true;
-			update(ids.toSpliced(index, 1).toSpliced(next, 0, id));
+			update(moveItem(ids, index, next));
 		} else return false;
 		return true;
 	}
 	return {
-		kind: "menu", title: `常用模型  ·  已选 ${scoped.length}${snapshot.modelScopeChanged ? "  · 未保存" : ""}`,
+		kind: "menu", title: `常用模型  ·  已选 ${ids.length}${snapshot.modelScopeChanged ? "  · 未保存" : ""}`,
 		search: "按模型或服务筛选", spaceInSearch: true, choices, shortcut,
 		hint: "Ctrl+A 全选   Ctrl+X 清空   Ctrl+P 同服务   Alt+↑↓ 排序",
 		...(snapshot.modelScopeChanged && { save: { label: "保存常用", run: () => send({ action: "persistModels" }) } }),

@@ -17,7 +17,7 @@ let agentDir: string;
 let cwd: string;
 const errors = vi.fn();
 const createCatalog = (options: Partial<ConstructorParameters<typeof SessionCatalog>[0]> = {}) => new SessionCatalog({
-	publish: () => {}, protectedWorkspaces: () => [cwd], scope: () => [cwd], reportError: errors, ...options,
+	publish: () => {}, protectedWorkspaces: () => new Set([cwd]), scope: () => [cwd], reportError: errors, ...options,
 });
 beforeEach(() => {
 	errors.mockClear();

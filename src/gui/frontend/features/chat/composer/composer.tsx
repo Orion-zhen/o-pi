@@ -21,7 +21,7 @@ import { InputHistory } from "./input-history.tsx";
 import { SendButton } from "./send-button.tsx";
 import type { GuiPreferences } from "../../../../../protocol/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
-import type { ViewPanel } from "@/app/use-panels.ts";
+import { parseShellCommand } from "../../../../../harness/context/commands.ts";
 import { toolStatus } from "../../../../../client/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
@@ -44,7 +44,7 @@ interface ComposerControls {
 	connected: boolean;
 	canSubmit: boolean;
 	workspaceMissing: boolean;
-	setPanel: (panel: ViewPanel | undefined) => void;
+	setPanel: (panel: { kind: "model" | "tools" | "auth" }) => void;
 	editor: RefObject<HTMLTextAreaElement | null>;
 	views: SessionViews;
 }
@@ -59,8 +59,9 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	const setDraft = (text: string) => views.update(view, () => ({ text }));
 	const initialReferenceVersion = useRef(referenceVersion);
 	const running = snapshot.running;
-	const commandMode = draft.startsWith("!");
-	const commandLabel = draft.startsWith("!!") ? "执行命令且不加入模型上下文" : "执行命令";
+	const shell = parseShellCommand(draft);
+	const commandMode = !!shell;
+	const commandLabel = shell?.excludeFromContext ? "执行命令且不加入模型上下文" : "执行命令";
 	const { codemode, toolCount, mcpEnabled } = toolStatus(snapshot);
 	const toolIcon = codemode ? CodeXml : mcpEnabled ? Blocks : Wrench;
 	const [error, setError] = useState("");

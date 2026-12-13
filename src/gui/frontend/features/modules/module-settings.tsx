@@ -48,9 +48,9 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 		} },
 		discard: editor.discard,
 	});
-	const validSource = parsed.state === "parsed" && parsed.schemaValid;
-	const sourceButton = <SettingsSourceButton key="source" file={initial.path} source={source} disabled={blocked || source && !validSource} onClick={() => { if (!dirty) editor.discard(); setSource(!source); }} />;
-	if (source || parsed.state === "invalid" || !dirty && !validSource) return <div className="settings-module">
+	const canShowForm = parsed.state === "parsed" && parsed.schemaValid;
+	const sourceButton = <SettingsSourceButton key="source" file={initial.path} source={source} disabled={blocked || source && !canShowForm} onClick={() => { if (!dirty) editor.discard(); setSource(!source); }} />;
+	if (source || parsed.state === "invalid" || !dirty && !canShowForm) return <div className="settings-module">
 		<SettingsSection key="main" title={title} actions={sourceButton} source={source}>
 			<Feedback message={parsed.error} tone="error" />
 			{source && <SourceEditor file={initial.path} label={`${id} 全局 JSONC`} value={draft} disabled={blocked} onChange={editor.changeSource} />}
@@ -96,7 +96,7 @@ function ModuleEditor({ initial, title, id, query, send, disabled, models, curre
 				})}
 			</>}>
 				{fields(group.fields)}
-				{index === 0 && !parsed.schemaValid && <Feedback message={parsed.error} tone="error" />}
+				{index === 0 && parsed.formError && <Feedback message={parsed.formError} tone="error" />}
 				{id === "approvalGate" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === false ? "权限审批已关闭。" : ""} />}
 				{id === "discordPresence" && index === 0 && <Feedback tone="warning" message={valueAt("enabled") === true && valueAt("profile") === "detailed" ? "将向 Discord 展示项目名和文件名。" : ""} />}
 				{group.disclosure && <SettingsDisclosure title={group.disclosure.title}>{fields(group.disclosure.fields)}</SettingsDisclosure>}

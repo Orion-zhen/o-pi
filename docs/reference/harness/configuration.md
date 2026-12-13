@@ -47,7 +47,9 @@ opi 与 Pi 共用 `models.json`、`mcp.json`、认证和 JSONL 会话。默认�
 
 加载器接受 UTF-8 BOM、注释和尾逗号。非法 JSONC、未知字段、错误类型和语义错误会使加载失败。会话设置先校验所有模块，任一文件出错时保留上次设置。其他模块自行呈现错误，例如文件工具返回 `CONFIG_ERROR`。
 
-本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具参数与模型配置使用 TypeBox 描述。[GUI 编辑器](../../../src/gui/frontend/forms/config-text.ts)从同一份文件原文生成表单和错误信息。前端预览和宿主保存共用 [GUI 偏好解析](../../../src/protocol/config/parse-preferences.ts)和[搜索引擎分组校验](../../../src/harness/tools/web/search-providers/groups.ts)。保存时校验字段、检查原文版本，再原子替换文件。生效时机见各模块文档。
+本地配置和 GUI 协议使用 `pi-schema` 校验，不启用类型转换。工具参数与模型配置使用 TypeBox 描述。前端预览和宿主保存共用 [GUI 偏好解析](../../../src/protocol/config/parse-preferences.ts)。
+
+[宿主保存模块配置](../../../src/host/config/module-config.ts)时先校验用户覆盖。只有网页工具还需读取默认层，用 [`mergeConfigValues`](../../../src/harness/config/values.ts) 合并后校验。宿主、[模块草稿](../../../src/gui/frontend/features/modules/module-draft.ts)和运行时共用 [`resolveWebToolsConfig`](../../../src/harness/tools/web/config-validation.ts) 检查搜索引擎分组、域名冲突、代理、IP 范围和服务地址。校验通过后，宿主检查原文版本，再以原子操作将用户提交的原文写入文件。生效时机见各模块文档。
 
 ## 加载与缓存
 

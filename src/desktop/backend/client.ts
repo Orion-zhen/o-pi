@@ -1,6 +1,6 @@
 import type { UtilityProcess } from "electron";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
-import type { FileResource } from "../../host/workspace/file-resource.ts";
+import type { AuthorizedFile } from "../../host/workspace/file-resource.ts";
 import type { BackendCall, BackendCommand, BackendControl, BackendMessage, BackendRequest } from "./contract.ts";
 
 export class BackendClient {
@@ -26,7 +26,7 @@ export class BackendClient {
 	}
 
 	request(request: Extract<BackendCall, { kind: "resourceBlock" }> & { signal: AbortSignal }): Promise<Uint8Array>;
-	request(request: { kind: "resource"; token: string; signal: AbortSignal }): Promise<FileResource | null>;
+	request(request: { kind: "resource"; token: string; signal: AbortSignal }): Promise<AuthorizedFile | null>;
 	request(request: { kind: "activeSessions" }): Promise<number>;
 	request(request: { kind: "action" | "query"; value: unknown }, submittedAt?: number): Promise<unknown>;
 	async request({ signal, ...request }: BackendCall & { signal?: AbortSignal }, submittedAt?: number): Promise<unknown> {

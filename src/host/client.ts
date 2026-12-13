@@ -20,10 +20,10 @@ import { readModelServices, saveModelServices } from "./config/model-services.ts
 import { listDirectories } from "./workspace/directories.ts";
 import { completeWorkspacePaths } from "../harness/workspace/filesystem/services/path-completion.ts";
 import { canReferenceFile } from "../protocol/workspace.ts";
-import { forkSession, importSession, newSessionFrom, restoreSession } from "./sessions/create.ts";
+import { forkSession, newSessionFrom, prepareImport, prepareRestore } from "./sessions/create.ts";
 import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { listWorkspaceFiles, previewWorkspaceFile, readImageResource, workspacePaths } from "./workspace/workspace-files.ts";
-import { FileResources, RESOURCE_BLOCK } from "./workspace/file-resource.ts";
+import { type AuthorizedFile, FileResources, RESOURCE_BLOCK } from "./workspace/file-resource.ts";
 import { HostStorage } from "./storage/service.ts";
 import { SessionSearchTask } from "./search/search-task.ts";
 import { readSessionPaths } from "../harness/session/history/catalog.ts";
@@ -81,11 +81,12 @@ export class AppClient implements HostConnection {
 		const { session, resource } = this.resolveFileResource(token);
 		return this.host.track(session.withWorktree(this, tree => readImageResource(tree, resource, AbortSignal.any([signal, this.lifetime.signal]))));
 	}
-	async openFileResource(token: string, signal: AbortSignal) {
+	async openFileResource(token: string, signal: AbortSignal): Promise<AuthorizedFile | null> {
 		const { session, resource } = this.resolveFileResource(token);
 		if (!isRemoteLocation(resource.cwd)) return resource;
+		const { version, size, mime } = resource;
 		const stat = await session.withRemote(this, ({ native }) => native.previewStat(resource.path, signal));
-		return stat?.version === resource.version ? resource : null;
+		return stat?.version === version ? { remote: true, version, size, mime } : null;
 	}
 	readResourceBlock(token: string, position: number, length: number, signal: AbortSignal) {
 		const { session, resource } = this.resolveFileResource(token);
@@ -169,6 +170,7 @@ export class AppClient implements HostConnection {
 		this.emit(this.selectionEvent());
 	}
 	async select(session: HostSession, { signal = this.beginNavigation(), draftFrom, takeRemote }: SelectOptions = {}) {
+		if (session.removing) throw new Error("会话正在删除。");
 		const previous = this.selected;
 		if (session !== previous) previous?.dialogs?.sudoFor(this.connection)?.close();
 		const refreshing = session.refreshCached();
@@ -186,7 +188,7 @@ export class AppClient implements HostConnection {
 		} catch (error) {
 			if (signal.aborted) return;
 			this.unbind();
-			this.selected = previous && this.host.sessions.get(previous.id);
+			this.selected = previous && !previous.removing ? this.host.sessions.get(previous.id) : undefined;
 			this.host.catalog.schedule();
 			this.emit(this.selectionEvent());
 			this.bind();
@@ -268,14 +270,7 @@ export class AppClient implements HostConnection {
 				return;
 			}
 			case "deleteSession": return this.host.remove([action.path]);
-			case "removeWorkspace": {
-				if (action.path === this.host.workspaceRoot || [...this.host.clients].some((client) => client.selected?.cwd === action.path))
-					throw new Error("不能移除启动目录或当前工作区。");
-				const files = await readSessionPaths(action.path);
-				for (const session of this.host.sessions.values()) if (session.cwd === action.path) files.add(session.file);
-				if (!files.size) throw new Error("工作区已不在列表中。");
-				return this.host.remove([...files]);
-			}
+			case "removeWorkspace": return this.host.removeWorkspace(action.path);
 			case "renameSession": return this.host.rename(action.path, action.name, this);
 			case "autoTitleSession": {
 				const target = await this.host.openFile(action.path);
@@ -290,13 +285,16 @@ export class AppClient implements HostConnection {
 		if (action.action === "import") {
 			const signal = this.beginNavigation();
 			const content = "content" in action ? action.content : await readFile(path.resolve(source.sdkCwd, action.path), { encoding: "utf8", signal });
-			const manager = await importSession(content, source, signal);
+			const copy = await prepareImport(content, source);
+			const manager = await this.host.copySession(copy, signal);
 			if (!signal.aborted) await this.select(this.host.register(manager), { signal });
 			return;
 		}
 		if (action.action === "restoreSession") {
 			return source.withInteractive(this, interactive => interactive.change(async () => {
-				await restoreSession(source, action.path, this.lifetime.signal);
+				const { signal } = this.lifetime;
+				const copy = await prepareRestore(source, action.path, signal);
+				await this.host.copySession(copy, signal);
 				await this.host.catalog.refresh();
 			}));
 		}

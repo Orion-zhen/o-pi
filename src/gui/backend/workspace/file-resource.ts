@@ -1,8 +1,4 @@
-import { RESOURCE_BLOCK, type FileResource } from "../../../host/workspace/file-resource.ts";
-import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
-import type { PreviewSource } from "../../../harness/workspace/filesystem/contracts/native.ts";
-import { openPreviewFile } from "../../../harness/workspace/filesystem/platform/node/preview-file.ts";
-import { localFilePath } from "../../../harness/workspace/worktree.ts";
+import { openResource, RESOURCE_BLOCK, type AuthorizedFile, type ResourceRead } from "../../../host/workspace/file-resource.ts";
 
 function byteRange(value: string, size: number): [number, number] | undefined {
 	const match = /^bytes=(\d*)-(\d*)$/.exec(value);
@@ -14,20 +10,11 @@ function byteRange(value: string, size: number): [number, number] | undefined {
 }
 
 /** Web 和 Electron 共用有背压的读取，每个分段均核验同一文件版本。 */
-export async function fileResourceResponse(resource: FileResource | null, request: Request, readRemote: PreviewSource["read"]): Promise<Response> {
+export async function fileResourceResponse(resource: AuthorizedFile | null, request: Request, read: ResourceRead): Promise<Response> {
 	if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405 });
 	request.signal.throwIfAborted();
-	const changed = () => new Response("文件已变化，请刷新预览。", { status: 409 });
-	if (!resource) return changed();
-	let handle: Pick<PreviewSource, "read" | "close">;
-	if (isRemoteLocation(resource.cwd)) {
-		handle = { read: readRemote, async close() {} };
-	} else {
-		const source = await openPreviewFile(await localFilePath(resource.cwd, resource.path), request.signal);
-		if (!source) return changed();
-		if (source.version !== resource.version) { await source.close(); return changed(); }
-		handle = source;
-	}
+	const handle = resource && await openResource(resource, request.signal, read);
+	if (!resource || !handle) return new Response("文件已变化，请刷新预览。", { status: 409 });
 	let closing: Promise<void> | undefined;
 	const close = () => closing ??= handle.close();
 	try {

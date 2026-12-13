@@ -23,7 +23,7 @@ it("网络设置继承未修改的代理字段，表单重置后恢复默认", (
 });
 
 it("搜索引擎调整保留顺序，清空排除域名不会重新继承默认列表", () => {
-	const websearch = { primary_providers: defaults.websearch.primary_providers.toReversed(), exclude_domains: [] };
+	const websearch = { primary_providers: defaults.websearch.primary_providers.toReversed(), include_domains: ["Example.org"], exclude_domains: [] };
 	const draft = parseModuleDraft("webTools", JSON.stringify({ websearch }), defaults, validator);
 	expect(draft.error).toBe("");
 	expect(draft.value).toMatchObject({ websearch });
@@ -37,6 +37,13 @@ it("搜索分组与另一组的默认值合并后不能遗漏或重复，草稿�
 		expect(draft.error).toContain("搜索引擎分组无效");
 		expect(draft.value).toMatchObject({ websearch: { ...websearch, auxiliary_providers } });
 	}
+});
+
+it("按规范化后的域名检查冲突，保留草稿中的原值", () => {
+	const websearch = { include_domains: ["Example.org"], exclude_domains: ["*.example.org"] };
+	const draft = parseModuleDraft("webTools", JSON.stringify({ websearch }), defaults, validator);
+	expect(draft.error).toContain("包含域名和排除域名不能重叠");
+	expect(draft.value).toMatchObject({ websearch });
 });
 
 it("未完成的 JSONC 不伪装成默认配置", () => {

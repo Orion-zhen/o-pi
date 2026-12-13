@@ -1,12 +1,14 @@
 import { contentText, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
-import { parseSkillInvocation } from "../../context/skills/commands.ts";
 import { executeSkillLoad, findSkill } from "../../context/skills/executor.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "../../models/auth/guidance.ts";
-import { expandPromptTemplate } from "../../context/templates/template.ts";
+import { expandPromptTemplate, expandTemplate, type PromptTemplate } from "../../context/templates/template.ts";
 import { processImage } from "../../platform/media/image/process.ts";
 import type { PromptOptions } from "../options.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
+export type ResolvedPrompt = string
+	| { kind: "skill"; name: string; task: string }
+	| { kind: "template"; template: PromptTemplate; args: string };
 export type QueuedMessage = Readonly<{ id: number; text: string }>;
 type Queue = { steering: QueuedMessage[]; followUp: QueuedMessage[] };
 
@@ -47,16 +49,18 @@ export class SessionInput {
 		return snapshot;
 	}
 
-	private async discloseSkill(text: string) {
-		const invocation = parseSkillInvocation(text);
-		if (!invocation) return text;
+	async preparePrompt(prompt: ResolvedPrompt): Promise<string | undefined> {
+		if (typeof prompt === "string") return prompt;
+		if (prompt.kind === "template") return expandTemplate(prompt.template, prompt.args);
 		try {
-			const result = await executeSkillLoad(this.session, this.session.sessionManager, { loadedBy: "manual", candidate: findSkill(this.session.skills, invocation.name) });
+			const candidate = findSkill(this.session.skills, prompt.name);
+			const result = await executeSkillLoad(this.session, this.session.sessionManager, { loadedBy: "manual", candidate });
 			this.session.appendSkillContext(result);
-			return invocation.text || undefined;
 		} catch (error) {
 			this.session.bindings.notify(error instanceof Error ? error.message : "skill loading failed.", "error");
+			return;
 		}
+		if (prompt.task) return expandPromptTemplate(prompt.task, this.session.resources.prompts);
 	}
 
 	private async promptContent(text: string, images: ImageContent[]): Promise<UserMessage["content"]> {
@@ -77,12 +81,6 @@ export class SessionInput {
 		}
 		if (hints.length) text += "\n\n" + hints.join("\n");
 		return [{ type: "text", text }, ...normalizedImages];
-	}
-
-	async preparePrompt(text: string): Promise<string | undefined> {
-		const task = await this.discloseSkill(text);
-		if (!task?.startsWith("/")) return task;
-		return expandPromptTemplate(task, this.session.resources.prompts);
 	}
 
 	async validateModelAndAuth(): Promise<void> {

@@ -38,11 +38,11 @@ export function forkSession(source: SessionLocation, session: WorkspaceSession, 
 	return { manager, selectedText, event: { type: "session_start", reason: "fork", previousSessionFile: source.file } as const };
 }
 
-export function restoreSession(source: SessionLocation, target: string, signal: AbortSignal) {
+export function prepareRestore(source: SessionLocation, target: string, signal: AbortSignal) {
 	return withWorkspaceLocation(target, source.cwd, signal, async ({ cwd, sdkCwd }) => {
 		if (!(await stat(sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
 		signal.throwIfAborted();
-		return SessionManager.forkFrom(source.file, sdkCwd, isRemoteLocation(cwd) ? sdkCwd : undefined);
+		return { cwd, write: () => SessionManager.forkFrom(source.file, sdkCwd, isRemoteLocation(cwd) ? sdkCwd : undefined) };
 	});
 }
 
@@ -57,13 +57,17 @@ async function importWorkspace(sdkCwd: string, current: WorkspaceLocation): Prom
 	return { cwd: isRemoteHistoryDir(cwd) ? storedWorkspace(cwd) : cwd, sdkCwd };
 }
 
-export async function importSession(content: string, current: WorkspaceLocation, signal?: AbortSignal): Promise<SessionManager> {
+export async function prepareImport(content: string, current: WorkspaceLocation) {
 	const entries = parseSessionEntries(content);
 	const header = entries[0];
 	if (header?.type !== "session" || typeof header.cwd !== "string") throw new Error("无效会话 JSONL，缺少 session header。");
 	const workspace = await importWorkspace(header.cwd, current);
-	signal?.throwIfAborted();
-	const manager = createWorkspaceManager(workspace);
-	manager.copyEntries(header, entries.slice(1));
-	return manager;
+	return {
+		cwd: workspace.cwd,
+		write() {
+			const manager = createWorkspaceManager(workspace);
+			manager.copyEntries(header, entries.slice(1));
+			return manager;
+		},
+	};
 }

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { listWorkspaces } from "./workspaces.ts";
+import { readWorkspaces } from "./workspaces.ts";
 import type { WorkspaceInfo } from "../../protocol/session-snapshot.ts";
 import type { SessionInfo } from "../../harness/session/history/types.ts";
 import { readSessionIndex } from "../../harness/session/history/catalog.ts";
@@ -7,7 +7,7 @@ import { watchSessionDirectory } from "./session-watch.ts";
 
 interface CatalogOptions {
 	publish: (sessions: SessionInfo[], workspaces: WorkspaceInfo[], invalidated: string[] | null) => void;
-	protectedWorkspaces: () => string[];
+	protectedWorkspaces: () => ReadonlySet<string>;
 	scope: () => readonly string[];
 	reportError: (error: unknown) => void;
 }
@@ -16,6 +16,7 @@ interface CatalogOptions {
 export class SessionCatalog {
 	value: SessionInfo[] | undefined;
 	workspaces: WorkspaceInfo[] | undefined;
+	private workspacesFor?: (active: ReadonlySet<string>) => WorkspaceInfo[];
 	private pending: Promise<void> | undefined;
 	// undefined 表示无需读取，空集只更新列表，null 使所有工作区的搜索失效。
 	private changedDirectories: Set<string> | null | undefined;
@@ -24,6 +25,15 @@ export class SessionCatalog {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(private options: CatalogOptions) {}
+
+	updateUsage(): WorkspaceInfo[] | undefined {
+		if (!this.workspacesFor || !this.workspaces) return;
+		const active = this.options.protectedWorkspaces();
+		const pinned = this.workspaces.filter(item => item.inUse);
+		if (pinned.length === active.size && pinned.every(item => active.has(item.path))) return;
+		this.workspaces = this.workspacesFor(active);
+		return this.workspaces;
+	}
 
 	watch(): void {
 		this.unwatch = watchSessionDirectory((directory) => this.schedule(directory), this.options.reportError);
@@ -59,8 +69,11 @@ export class SessionCatalog {
 				const changed = this.changedDirectories;
 				this.changedDirectories = undefined;
 				const { sessions, files } = await readSessionIndex(this.options.scope());
-				const workspaces = await listWorkspaces(files.map((file) => file.cwd), this.options.protectedWorkspaces());
+				const paths = new Set(files.map(file => file.cwd));
+				const workspacesFor = await readWorkspaces(paths, this.options.protectedWorkspaces());
 				if (this.closed) return;
+				this.workspacesFor = workspacesFor;
+				const workspaces = workspacesFor(this.options.protectedWorkspaces());
 				// 删除和替换也要通知旧工作区，不保存额外的文件索引。
 				const invalidated = changed === null ? null : [...new Set([...(this.value ?? []), ...files]
 					.filter((file) => changed.has(path.dirname(file.path))).map((file) => file.cwd))];

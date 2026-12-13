@@ -22,7 +22,7 @@ import { resolveModelScope } from "../models/selection/scope.ts";
 import { defaultThinkingLevel, selectSessionModel } from "../models/selection/session.ts";
 import type { WorkspaceSettings } from "./settings/workspace.ts";
 import { selectSkills } from "../context/skills/loader.ts";
-import { SessionInput } from "./turn/input.ts";
+import { SessionInput, type ResolvedPrompt } from "./turn/input.ts";
 import { bindWorkspaceExecution } from "./tools/execution.ts";
 import { SessionSelection } from "./tools/selection.ts";
 import { SessionTools } from "./tools/loadout.ts";
@@ -334,7 +334,7 @@ export class WorkspaceSession {
 		return [...updates, input];
 	}
 
-	async prompt(text: string, options?: PromptOptions): Promise<void> {
+	async prompt(input: ResolvedPrompt, options?: PromptOptions): Promise<void> {
 		const { signal } = this.inputLifetime;
 		signal.throwIfAborted();
 		if (this.recovery.blocksPrompt) {
@@ -345,7 +345,7 @@ export class WorkspaceSession {
 
 		this.preparingInputs++;
 		try {
-			const prepared = await this.input.preparePrompt(text);
+			const prepared = await this.input.preparePrompt(input);
 			signal.throwIfAborted();
 			if (prepared === undefined) return;
 

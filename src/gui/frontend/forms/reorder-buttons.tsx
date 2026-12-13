@@ -1,3 +1,4 @@
+import { moveItem } from "../../../client/reorder.ts";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { IconButton } from "@/ui/icon-button.tsx";
 
@@ -5,9 +6,7 @@ export function ReorderButtons<T>({ label, kind = "", items, index, disabled, ch
 	label: string; kind?: string; items: readonly T[]; index: number; disabled: boolean; change: (next: T[]) => void;
 }) {
 	function move(target: number) {
-		const next = [...items];
-		next.splice(target, 0, ...next.splice(index, 1));
-		change(next);
+		change(moveItem(items, index, target));
 	}
 	return <>
 		<IconButton label={`上移${kind} ${label}`} tooltip={`上移${kind}`} size="icon-sm"

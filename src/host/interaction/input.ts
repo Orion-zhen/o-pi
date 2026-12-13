@@ -2,10 +2,10 @@ import { contentText } from "@earendil-works/pi-ai";
 import { heicHints } from "../../harness/platform/media/heic/types.ts";
 import { USER_HISTORY_LIMIT, UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "./input-history.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
-import { isMcpLogin } from "../../harness/tools/mcp/command.ts";
+import { isMcpLogin } from "../../harness/context/commands.ts";
 import { directoryExists } from "../../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import type { RemoteWorkspace } from "../../harness/workspace/remote/workspace.ts";
-import { commandSignal, resolveInput } from "./commands.ts";
+import { commandSignal, resolveCommand } from "./commands.ts";
 import type { PromptInput } from "../../protocol/session-actions.ts";
 import type { InteractionHandlers } from "./interactive-session.ts";
 
@@ -55,7 +55,8 @@ export class InteractiveInput {
 
 	async submit(input: PromptInput, signal: AbortSignal) {
 		const { session, handlers, remote } = this;
-		const route = resolveInput(session, input.text, input.files.length + input.images.length > 0);
+		const route = resolveCommand(session, input.text);
+		if (route && (input.files.length || input.images.length)) throw new Error("命令不支持附件，请移除附件后再执行。");
 		this.preparing++;
 		let login: Promise<void> | undefined;
 		try {
@@ -69,9 +70,9 @@ export class InteractiveInput {
 				void this.store.append({ cwd: session.cwd, session: session.sessionId, text }).catch((error: unknown) => this.historyError(error));
 			}
 			handlers.changed();
-			if (route.kind === "bash") {
+			if (route?.kind === "bash") {
 				await session.bash.executeBash(route.command, route.excludeFromContext);
-			} else if (route.kind === "command") {
+			} else if (route?.kind === "command") {
 				const { command, args } = route;
 				const ctx = session.tools.context(commandSignal(session, signal));
 				if (command.name === "mcp") {
@@ -83,7 +84,7 @@ export class InteractiveInput {
 					catch (error) { session.bindings.notify(`command:${command.name}: ${error}`, "error"); }
 				}
 			} else {
-				await session.prompt(messageText(input), {
+				await session.prompt(route ?? messageText(input), {
 					images: input.images.map(({ data, mimeType }) => ({ type: "image", data, mimeType })),
 					streamingBehavior: input.behavior,
 				});

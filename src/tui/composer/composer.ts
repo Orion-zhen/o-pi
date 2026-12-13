@@ -1,6 +1,7 @@
 import { Editor, Loader, matchesKey, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { PromptInput } from "../../protocol/session-actions.ts";
+import { parseShellCommand } from "../../harness/context/commands.ts";
 import { fileReference } from "../../client/file-reference.ts";
 import { toolStatus } from "../../client/tool-status.ts";
 import { ButtonRow } from "../ui/button-row.ts";
@@ -72,6 +73,11 @@ export class Composer extends Editor {
 		this.onSubmit = text => ui.submit(text, this.followUp ? "followUp" : "steer");
 	}
 
+	get input() {
+		const text = this.getExpandedText().trim();
+		return { text, shell: parseShellCommand(text) };
+	}
+
 	get draft(): Draft {
 		return { text: this.getExpandedText(), images: this.images };
 	}
@@ -127,12 +133,14 @@ export class Composer extends Editor {
 	}
 
 	protected override renderTopBorder(width: number, hidden: number) {
+		const { snapshot, theme } = this.ui;
+		const { shell } = this.input;
+		const mode = shell ? "shell" : snapshot?.thinking ?? "off";
+		this.borderColor = this.focused ? theme.editor[mode] : theme.rule;
 		const { loader, borderColor } = this;
-		const { snapshot } = this.ui;
 		if (!loader || !snapshot) {
-			const text = this.getText().trimStart();
-			if (hidden || !text.startsWith("!")) return super.renderTopBorder(width, hidden);
-			const label = text.startsWith("!!") ? "!! 结果不计入上下文" : "! 结果计入上下文";
+			if (hidden || !shell) return super.renderTopBorder(width, hidden);
+			const label = shell.excludeFromContext ? "!! 结果不计入上下文" : "! 结果计入上下文";
 			const room = width - visibleWidth(label) - 4;
 			return room > 0 ? borderColor("── " + label + " " + "─".repeat(room)) : super.renderTopBorder(width, hidden);
 		}
@@ -217,8 +225,6 @@ export class Composer extends Editor {
 		this.buttons = undefined;
 		if (width < 6) return ["…"];
 		this.listWidth = width;
-		const mode = this.getText().trimStart().startsWith("!") ? "shell" : this.ui.snapshot?.thinking ?? "off";
-		this.borderColor = this.focused ? this.ui.theme.editor[mode] : this.ui.theme.rule;
 		const rows = super.render(width);
 		if (this.images.length || this.clipboard.pending) rows.push(this.imageRow(width));
 		this.footerRow = rows.length;

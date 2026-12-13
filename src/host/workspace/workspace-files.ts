@@ -6,7 +6,7 @@ import { isNativeError } from "../../harness/workspace/filesystem/kernel/native-
 import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../protocol/workspace.ts";
 import type { Worktree } from "../../harness/workspace/worktree.ts";
 import { gitOutput } from "./workspace-git.ts";
-import { RESOURCE_BLOCK, type FileResource } from "./file-resource.ts";
+import { openVersionedPreview, RESOURCE_BLOCK, type FileResource } from "./file-resource.ts";
 
 const MAX_PREVIEW = 512 * 1024;
 
@@ -52,11 +52,10 @@ async function previewBytes(handle: PreviewSource, signal: AbortSignal, prefix?:
 
 export async function readImageResource(tree: Worktree, resource: FileResource, signal: AbortSignal) {
 	if (resource.size > 16 * 1024 * 1024) throw new Error("图片超过 16 MiB，未加载预览。");
-	const { source } = await tree.openPreview(resource.path, signal);
-	try {
-		if (!source || source.version !== resource.version) throw new Error("文件已变化，请刷新预览。");
-		return await previewBytes(source, signal);
-	} finally { await source?.close(); }
+	const source = await openVersionedPreview(tree, resource, signal);
+	if (!source) throw new Error("文件已变化，请刷新预览。");
+	try { return await previewBytes(source, signal); }
+	finally { await source.close(); }
 }
 
 async function previewContent(handle: PreviewSource | null, signal: AbortSignal): Promise<WorkspacePreview["content"]> {

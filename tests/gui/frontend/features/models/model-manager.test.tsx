@@ -48,6 +48,16 @@ it("模型保存期间禁止重复提交，关闭面板不中断写入", async (
 	expect(persist).toHaveBeenCalledTimes(1);
 });
 
+it("可切换到另一提供方的同名模型", async () => {
+	const send = vi.fn<Send>().mockResolvedValue(undefined);
+	const snapshot = { ...sessionSnapshot(), model: modelFixture({ provider: "zebra" }),
+		models: ["zebra", "alpha"].map(provider => modelFixture({ provider })) };
+	await render(<TooltipProvider><ModelManager snapshot={snapshot} send={send} disabled={false} /></TooltipProvider>);
+	expect(button("当前模型 zebra/test")?.disabled).toBe(true);
+	await act(async () => button("使用模型 alpha/test")?.click());
+	expect(send).toHaveBeenCalledWith({ action: "model", provider: "alpha", id: "test" });
+});
+
 it("已选模型按实际索引移动，目录外模型仍可排序，未选模型没有移动操作", async () => {
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
 	const snapshot = { ...sessionSnapshot(), scopedModels: ["local/first", "local/missing", "local/last"],

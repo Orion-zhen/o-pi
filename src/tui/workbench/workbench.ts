@@ -390,11 +390,11 @@ export class Workbench extends TuiAltScreen {
 		} else if (key === "ctrl+r") this.activate("history");
 		else if (key === "alt+up" || key === "alt+q") this.activate("restore");
 		else if (key === "escape" && !composer.isShowingAutocomplete()) {
-			const draft = composer.getText().trim();
+			const { text, shell } = composer.input;
 			if (composer.clipboard.pending) composer.clipboard.cancel();
 			else if (this.busy) this.activate("abort");
-			else if (draft.startsWith("!")) composer.setText("");
-			else if (!draft && !composer.images.length && !isKeyRepeat(data)) {
+			else if (shell) composer.setText("");
+			else if (!text && !composer.images.length && !isKeyRepeat(data)) {
 				if (last?.key === key && Date.now() - last.time < 500) this.openPanel("tree");
 				else this.lastPress = { key, time: Date.now() };
 			}

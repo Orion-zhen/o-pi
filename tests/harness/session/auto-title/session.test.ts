@@ -106,12 +106,12 @@ describe("共享会话 自动标题", () => {
 		await mkdir(dir, { recursive: true });
 		await writeFile(path.join(dir, "SKILL.md"), "---\nname: review\ndescription: 审查代码\n---\n检查代码逻辑。\n");
 		const current = await start();
-		await current.prompt("/skill:review");
+		await current.prompt({ kind: "skill", name: "review", task: "" });
 		expect(titleRequests).toHaveLength(0);
 		expect(current.messages.some((message) => message.role === "user")).toBe(false);
 		expect(JSON.stringify(current.messages)).toContain("检查代码逻辑。");
 
-		await current.prompt("/skill:review  \n  修复登录接口的 500 错误");
+		await current.prompt({ kind: "skill", name: "review", task: "修复登录接口的 500 错误" });
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
 		expect(titleRequests).toHaveLength(1);
 		expect(titleRequests[0]?.messages.at(-1)).toMatchObject({ role: "user", content: "<transcript>\nUser:\n修复登录接口的 500 错误\n</transcript>" });

@@ -18,12 +18,17 @@ import type { GuiConfigDocument } from "../protocol/config/preferences.ts";
 import { lspManager } from "../harness/workspace/lsp/index.ts";
 import { HostSession } from "./sessions/host-session.ts";
 import { SessionCatalog } from "./catalog/session-catalog.ts";
+import { readSessionPaths } from "../harness/session/history/catalog.ts";
 import { assertWritableHistoryFile, prepareSessionDeletion } from "../harness/session/history/maintenance.ts";
 import { SessionSearch } from "./search/scan-sessions.ts";
 import { AppClient } from "./client.ts";
 import { readWorkspaceGit } from "./workspace/workspace-git.ts";
 import type { WorkspaceGit } from "../protocol/workspace.ts";
 import { readGuiConfig, readGuiDefaults } from "./config/preferences.ts";
+
+type Removal =
+	| { kind: "workspace"; indexed: Set<string> }
+	| { kind: "files"; navigation: Promise<void>[]; verify: (() => Promise<void>) | undefined };
 
 /** 共享服务与会话目录。执行资源的准入和收尾由逻辑会话管理。 */
 export class AppHost {
@@ -38,8 +43,7 @@ export class AppHost {
 			this.emit({ type: "sessions", value }); this.emit({ type: "workspaces", value: workspaces });
 			if (invalidated === null || invalidated.length) this.emit({ type: "historyInvalidated", workspaces: invalidated });
 		},
-		protectedWorkspaces: () => [this.workspaceRoot, ...[...this.sessions.values()]
-			.filter((session) => session.observed || session.activity.state !== "idle").map((session) => session.cwd)],
+		protectedWorkspaces: () => this.protectedWorkspaces(),
 		scope: () => this.clients.size ? Array.from(this.clients, client => client.selected?.cwd ?? this.workspaceRoot) : [this.workspaceRoot],
 		reportError: (error) => { if (!this.closed) this.reportError(error); },
 	});
@@ -57,6 +61,7 @@ export class AppHost {
 	private activityPending = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private deleting = new Set<string>();
+	private removingWorkspace: string | undefined;
 	private cache = readGuiDefaults().session_cache;
 
 	constructor(readonly exportHtml?: (manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">) => Promise<string>) {}
@@ -180,7 +185,10 @@ export class AppHost {
 		this.activityPending = true;
 		queueMicrotask(() => {
 			this.activityPending = false;
-			if (!this.closed) this.emit({ type: "activity", value: this.activity });
+			if (this.closed) return;
+			this.emit({ type: "activity", value: this.activity });
+			const workspaces = this.catalog.updateUsage();
+			if (workspaces) this.emit({ type: "workspaces", value: workspaces });
 		});
 	}
 	register(manager: SessionManager, event: SessionStartEvent = { type: "session_start", reason: "resume" }): HostSession {
@@ -191,7 +199,11 @@ export class AppHost {
 			return existing;
 		}
 		const session = new HostSession(manager, this.projectTrust, event,
-			(changed) => { if (changed) this.activityChanged(); this.scheduleCollection(); }, () => this.catalog.schedule(), (value) => this.notifyAttention(value));
+			(changed) => {
+				if (changed) this.activityChanged();
+				this.scheduleCollection();
+			}, () => this.catalog.schedule(), (value) => this.notifyAttention(value));
+		this.assertWorkspaceOpen(session.cwd);
 		this.sessions.set(session.id, session);
 		this.activityChanged();
 		return session;
@@ -249,9 +261,44 @@ export class AppHost {
 			await this.catalog.refresh();
 		});
 	}
+	private assertWorkspaceOpen(cwd: string) {
+		if (cwd === this.removingWorkspace) throw new Error("工作区正在移除。");
+	}
+	copySession(copy: { cwd: string; write(): SessionManager }, signal: AbortSignal) {
+		this.assertWorkspaceOpen(copy.cwd);
+		return this.changeHistory(async () => {
+			signal.throwIfAborted();
+			return copy.write();
+		});
+	}
+	private protectedWorkspaces() {
+		const paths = new Set<string>();
+		if (this.workspaceRoot) paths.add(this.workspaceRoot);
+		for (const client of this.clients) if (client.selected) paths.add(client.selected.cwd);
+		for (const session of this.sessions.values()) if (session.activity.state !== "idle") paths.add(session.cwd);
+		return paths;
+	}
+	private assertRemovable(cwd: string) {
+		if (this.protectedWorkspaces().has(cwd)) throw new Error("不能移除启动目录、当前工作区或有任务的工作区。");
+	}
+	async removeWorkspace(cwd: string): Promise<void> {
+		this.assertRemovable(cwd);
+		await this.changeHistory(async () => {
+			const indexed = await readSessionPaths(cwd);
+			// 扫描期间其他客户端可能切换工作区。复核后同步预留全部会话，直到删除结束。
+			this.assertRemovable(cwd);
+			const files = new Set(indexed);
+			for (const session of this.sessions.values()) if (session.cwd === cwd) files.add(session.file);
+			if (!files.size) throw new Error("工作区已不在列表中。");
+			this.removingWorkspace = cwd;
+			try { await this.removeFiles(files, { kind: "workspace", indexed }); }
+			finally { this.removingWorkspace = undefined; }
+		});
+	}
 	async remove(files: string[], verify?: () => Promise<void>): Promise<void> {
 		const navigation: Promise<void>[] = [];
-		try { await this.changeHistory(() => this.removeFiles(files, navigation, verify)); }
+		const normalized = new Set(files.map(file => path.resolve(file)));
+		try { await this.changeHistory(() => this.removeFiles(normalized, { kind: "files", navigation, verify })); }
 		finally { await Promise.all(navigation); }
 	}
 	private async replaceDeleted(session: HostSession): Promise<void> {
@@ -266,15 +313,15 @@ export class AppHost {
 			client.reportError(`打开替代会话失败：${error instanceof Error ? error.message : String(error)}`);
 		})));
 	}
-	private async removeFiles(files: string[], navigation: Promise<void>[], verify?: () => Promise<void>) {
-		const normalized = new Set(files.map(file => path.resolve(file)));
-		const affected = [...this.sessions.values()].filter((session) => normalized.has(session.file));
+	private async removeFiles(files: Set<string>, target: Removal) {
+		const affected = [...this.sessions.values()].filter(session => files.has(session.file));
 		try {
 			for (const session of affected) session.reserveDeletion();
-			for (const file of normalized) this.deleting.add(file);
-			const plan = await prepareSessionDeletion([...normalized], new Set(affected.map((session) => session.file)));
+			for (const file of files) this.deleting.add(file);
+			const indexed = target.kind === "workspace" ? target.indexed : await readSessionPaths();
+			const plan = await prepareSessionDeletion([...files], new Set(affected.map(session => session.file)), indexed);
 			await plan.verify();
-			await verify?.();
+			if (target.kind === "files") await target.verify?.();
 			for (const session of affected) await session.prepareDeletion();
 			const removed = new Set<string>();
 			try { await plan.remove((file) => removed.add(file)); }
@@ -283,10 +330,12 @@ export class AppHost {
 				for (const session of deleted) { session.deleted(); this.sessions.delete(session.id); }
 				if (removed.size) this.emit({ type: "sessionsDeleted", ids: deleted.map((session) => session.id), paths: [...removed] });
 				this.activityChanged();
-				for (const session of deleted) navigation.push(this.replaceDeleted(session).catch(error => this.reportError(error)));
+				if (target.kind === "files") {
+					for (const session of deleted) target.navigation.push(this.replaceDeleted(session).catch(error => this.reportError(error)));
+				}
 			}
 		} finally {
-			for (const file of normalized) this.deleting.delete(file);
+			for (const file of files) this.deleting.delete(file);
 			for (const session of affected) session.cancelDeletion();
 			await this.catalog.refresh();
 		}

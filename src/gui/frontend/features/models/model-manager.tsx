@@ -6,10 +6,10 @@ import { ListItem } from "@/ui/motion/animated.tsx";
 import { Cpu, ListX, LoaderCircle, Search } from "lucide-react";
 import { Check, LoaderCircle as LoaderCircleData, Play, Save } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
-import { modelIndex, modelKey, modelSearch } from "../../../../client/model-catalog.ts";
+import { modelScope, sameModel, type ScopeRow } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import { ThinkingControl } from "./model-controls.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -27,14 +27,8 @@ export function ModelManager({ snapshot, send, disabled: blocked }: {
 	const [query, setQuery] = useState("");
 	const [saved, setSaved] = useState<string | null>(null);
 	const defaults = snapshot.defaultModel;
-	const scope = snapshot.scopedModels;
+	const { ids: scope, selected, others, change } = modelScope(snapshot, query);
 	const signature = JSON.stringify(scope);
-	const selected = new Set(scope);
-	const available = modelIndex(snapshot.models);
-	const search = modelSearch(query);
-	const selectedModels = scope.map((id, index) => ({ id, index, model: available.get(id) }))
-		.filter(({ id, model }) => search.matches(id, model));
-	const otherModels = search.catalog(snapshot.models.filter((model) => !selected.has(modelKey(model))));
 	const { state, run, error } = useOperation((action: Parameters<Send>[0]) => send(action).then(() => signature), (saved, action) => {
 		if (action.action === "persistModels") setSaved(saved);
 	});
@@ -42,13 +36,13 @@ export function ModelManager({ snapshot, send, disabled: blocked }: {
 	const defaultSaved = state.state === "succeeded" && state.args[0].action === "persistDefaultModel";
 	const disabled = blocked || pending !== null;
 	const update = (models: string[]) => run({ action: "scopeModels", models });
-	const row = (id: string, model: ModelInfo | undefined, index?: number) => {
-		const active = model && snapshot.model?.provider === model.provider && snapshot.model.id === model.id;
+	const row = ({ id, model, index }: ScopeRow) => {
+		const active = model && sameModel(snapshot.model, model);
 		const action = active ? "当前模型" : "使用模型";
 		const choose = model && (() => run({ action: "model", provider: model.provider, id: model.id }));
 		return <ListItem className={`model-row${model ? "" : " model-row-unavailable"}`} key={id}>
 			<Checkbox aria-label={`已选模型 ${id}`} checked={index !== undefined} disabled={disabled}
-				onCheckedChange={(checked) => update(checked === true ? [...scope, id] : scope.filter((value) => value !== id))} />
+				onCheckedChange={(checked) => update(change([id], checked === true))} />
 			<div className="model-name">
 				<strong>{model ? <ModelTitle model={model} /> : id}</strong>
 				<small>{model ? id : "不可用"}</small>
@@ -94,9 +88,9 @@ export function ModelManager({ snapshot, send, disabled: blocked }: {
 				</IconButton>
 			</div>
 			<div className="model-catalog">
-				{group("已选模型", selectedModels.map(({ id, model, index }) => row(id, model, index)),
+				{group("已选模型", selected.map(row),
 					scope.length ? "没有匹配的已选模型。" : "添加常用模型后，可在输入框中快速切换。")}
-				{group("可用模型", otherModels.map((model) => row(modelKey(model), model)),
+				{group("可用模型", others.map(row),
 					snapshot.models.length ? "没有其他匹配的模型。" : "暂无可用模型，请先配置认证。")}
 			</div>
 			<footer className="model-manager-footer">

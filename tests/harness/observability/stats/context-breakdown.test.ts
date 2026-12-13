@@ -33,7 +33,7 @@ it("上下文报告区分空会话、手动加载技能、工具对话和压缩�
 	const report = async () => (await sessionStats(session, workspace)).context;
 	expect(await report()).toMatchObject({ percent: 0, contextWindow: 128000 });
 
-	await session.prompt("/skill:review");
+	await session.prompt({ kind: "skill", name: "review", task: "" });
 	const skills = (await report()).items.map(item => item.id);
 	expect(skills).toContain("skills");
 	expect(skills).not.toContain("conversation_history");

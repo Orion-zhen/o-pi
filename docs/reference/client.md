@@ -14,4 +14,4 @@
 
 - [会话列表](../../src/client/session-list.ts)按文件路径合并历史摘要和活动状态。尚未落盘的会话用 ID 标识，列表按修改时间倒序排列。[搜索](../../src/client/session-search.ts)等待输入停顿 250 毫秒后逐页请求，取消时停止接收旧结果。扫描规则见[宿主历史与搜索](host/history.md)。
 - [草稿](../../src/client/draft.ts)按 `editor` 事件的 `mode` 更新。`replace` 替换正文，`prepend` 将取回的消息放在已有正文之前。[文件引用](../../src/client/file-reference.ts)为含空格的路径添加引号，补全目录时保留后续输入位置。
-- [模型目录](../../src/client/model-catalog.ts)以 `provider/id` 为键，按 `scopedModels` 顺序列出可用的常用模型。搜索优先匹配完整标识，再匹配模型 ID 或名称，随后是前缀和包含匹配。
+- [模型目录](../../src/client/model-catalog.ts)以 `provider/id` 为键，管理列表按 `scopedModels` 原始顺序保留并统计不可用项，快速切换只使用可用项。搜索优先匹配完整标识，再匹配模型 ID 或名称，随后是前缀和包含匹配。

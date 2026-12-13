@@ -38,33 +38,20 @@ async function start(disabled = false) {
 		return result;
 	};
 	return { agent, write, notify, disclosures, sessionManager,
-		input: async (text: string) => runtime.session.input.preparePrompt(text),
+		manual: () => runtime.session.prompt({ kind: "skill", name: "demo", task: "" }),
 		status: () => skillStatusCommand.handler("", ctx),
 	};
-
 }
 
-it("手动加载模型不可用的技能并更新 /skill；只有加载成功才继续任务", async () => {
-	const { agent, input, status, notify, disclosures, write } = await start(true);
+it("手动加载模型不可用的技能并更新 /skill", async () => {
+	const { agent, manual, status, notify, disclosures } = await start(true);
 	await status();
 	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  none", "info");
-	expect(await input("/skill:missing 检查代码")).toBeUndefined();
-	expect(notify).toHaveBeenLastCalledWith('skill "missing" was not found.', "error");
-	expect(disclosures()).toEqual([]);
-	await write("updated");
 	expect((await agent()).details).toMatchObject({ error: { code: "SKILL_NOT_LOADABLE" } });
-	expect(await input("/skill:demo")).toBeUndefined();
-	expect(disclosures().at(-1)).toBe(`${header}\n\nupdated`);
-	expect(await input("/skill:demo 检查代码")).toBe("检查代码");
-	expect(disclosures().at(-1)).toBe(header);
+	await manual();
+	expect(disclosures().at(-1)).toBe(`${header}\n\nfirst version`);
 	await status();
 	expect(notify).toHaveBeenLastCalledWith("Disclosed skills:\n  demo · project · manual", "info");
-});
-
-it("手动技能只解析一次，任务中提到的技能命令保留原文", async () => {
-	const { input, disclosures } = await start();
-	expect(await input("/skill:demo /skill:demo 如何使用")).toBe("/skill:demo 如何使用");
-	expect(disclosures()).toHaveLength(1);
 });
 
 it("模型不能加载已改为仅手动的原件，也不能把资源地址当技能名", async () => {
@@ -77,12 +64,12 @@ it("模型不能加载已改为仅手动的原件，也不能把资源地址当�
 });
 
 it("跨入口只披露一次正文；prune 移除工具结果或文件版本变化后重新披露", async () => {
-	const { agent, input, disclosures, sessionManager, write } = await start();
+	const { agent, manual, disclosures, sessionManager, write } = await start();
 	expect((await agent()).content[0]?.text).toBe(`${header}\n\nfirst version`);
-	await input("/skill:demo");
+	await manual();
 	expect(disclosures().at(-1)).toBe(header);
 	sessionManager.appendCustomEntry(PRUNE_STATE, pruneState(["skill-1"]));
-	await input("/skill:demo");
+	await manual();
 	expect(disclosures().at(-1)).toBe(`${header}\n\nfirst version`);
 	expect((await agent()).content[0]?.text).toBe(header);
 	await write("second version");

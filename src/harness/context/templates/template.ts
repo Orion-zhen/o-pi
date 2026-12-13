@@ -1,3 +1,4 @@
+import { parseCommand, type SlashCommand } from "../commands.ts";
 import type { SourceInfo } from "../../workspace/resources/source.ts";
 
 export interface PromptTemplate extends SourceInfo {
@@ -20,14 +21,19 @@ export function promptTemplate(
 	return { ...source, name, description, ...(typeof hint === "string" && hint && { argumentHint: hint }), content: body };
 }
 
-export function expandPromptTemplate(text: string, templates: ReadonlyMap<string, PromptTemplate>): string {
-	const match = /^\/(\S+)(?:\s+(.*))?$/s.exec(text);
-	const name = match?.[1];
-	if (!name) return text;
-	const template = templates.get(name);
-	if (!template) return text;
+export function resolveTemplate(command: SlashCommand, templates: ReadonlyMap<string, PromptTemplate>) {
+	const template = templates.get(command.name);
+	if (template) return { kind: "template" as const, template, args: command.args };
+}
 
-	const args = parseCommandArgs(match[2] ?? "");
+export function expandPromptTemplate(text: string, templates: ReadonlyMap<string, PromptTemplate>): string {
+	const command = parseCommand(text);
+	const invocation = command && resolveTemplate(command, templates);
+	return invocation ? expandTemplate(invocation.template, invocation.args) : text;
+}
+
+export function expandTemplate(template: PromptTemplate, input: string): string {
+	const args = parseCommandArgs(input);
 	const all = args.join(" ");
 	const value = (key: string) => key === "@" || key === "ARGUMENTS" ? all : args[Number(key) - 1] ?? "";
 	return template.content.replace(

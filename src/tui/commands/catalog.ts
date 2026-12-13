@@ -1,3 +1,4 @@
+import { parseCommand } from "../../harness/context/commands.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { short } from "../../protocol/schema.ts";
 import { CODEX_SPEEDS, isCodexSpeed } from "../../harness/models/codex-speed/types.ts";
@@ -42,10 +43,10 @@ export function completeLocal(snapshot: SessionSnapshot, name: string, prefix: s
 }
 
 export function localCommand(text: string, snapshot: SessionSnapshot | null) {
-	const match = /^\/(\S+)(?:\s+(.*))?$/s.exec(text.trim());
-	const name = match?.[1];
-	if (!name) return;
-	const args = match[2] ?? "";
+	const command = parseCommand(text.trim());
+	if (!command) return;
+	const { name } = command;
+	const args = command.args.trimStart();
 	if (isLocal(name)) return { name, args };
 	if (name === "mcp" && !args && snapshot?.commands.some(item => item.name === name && !item.origin)) return { name, args } as const;
 }

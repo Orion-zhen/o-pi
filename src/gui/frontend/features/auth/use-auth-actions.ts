@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClientAction } from "../../../../protocol/actions.ts";
 import type { ClientEvent } from "../../../../protocol/events.ts";
+import { isMcpLogin, parseCommand } from "../../../../harness/context/commands.ts";
 import { OAuthBrowser } from "./oauth-browser.ts";
 
 type LoginAction = Extract<ClientAction, { action: "login" | "prompt" }>;
 export function isLoginAction(action: ClientAction): action is LoginAction {
-	return action.action === "login" || action.action === "prompt" && /^\/mcp\s+login(?:\s|$)/.test(action.text);
+	if (action.action !== "prompt") return action.action === "login";
+	const command = parseCommand(action.text);
+	return command?.name === "mcp" && isMcpLogin(command.args);
 }
 
 export function useAuthActions(closePanel: () => void) {

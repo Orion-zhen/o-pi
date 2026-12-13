@@ -8,13 +8,8 @@ import { ancestorDirectories } from "../platform/storage/paths.ts";
 import { agentSchemaPath, defaultAgentConfigPath } from "../platform/installation.ts";
 import { isRecord } from "../platform/record.ts";
 import { mergeConfigValues } from "./values.ts";
-
-export class ConfigError extends Error {
-	constructor(message: string, readonly details?: Record<string, unknown>) {
-		super(message);
-		this.name = "ConfigError";
-	}
-}
+import { ConfigError } from "./error.ts";
+export { ConfigError };
 
 export type ConfigProject = string | ((definition: ConfigDefinition) => Promise<{ path: string; content: string } | undefined>);
 

@@ -20,8 +20,7 @@ export async function assertWritableHistoryFile(file: string): Promise<void> {
 }
 
 // 整批验证后再删除，宿主登记但尚未落盘的会话只需释放。
-export async function prepareSessionDeletion(files: string[], registeredFiles: ReadonlySet<string>) {
-	const indexed = await readSessionPaths();
+export async function prepareSessionDeletion(files: string[], registeredFiles: ReadonlySet<string>, indexed: ReadonlySet<string>) {
 	const targets: { file: string; stamp: Awaited<ReturnType<typeof inspectHistoryFile>> }[] = [];
 	for (const file of files) {
 		if (indexed.has(file)) {

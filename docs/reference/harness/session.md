@@ -4,7 +4,7 @@
 
 ## 输入与队列
 
-`WorkspaceSession.prompt` 先交给 [`SessionInput`](../../../src/harness/session/turn/input.ts) 处理[技能调用](context/skills.md#加载与分支)和[提示词模板](context/templates.md)。只加载技能而未附任务时，不发起模型请求。
+[宿主](../../../src/host/interaction/commands.ts)识别命令后，向 `WorkspaceSession.prompt` 提交普通文本、[技能调用](context/skills.md#加载与分支)或[提示词模板](context/templates.md)。[`SessionInput`](../../../src/harness/session/turn/input.ts) 加载技能或展开模板，不再解析普通文本。只加载技能而未附任务时，不发起模型请求。
 
 - 空闲时，会话检查模型和凭据，准备[自动标题](#自动标题)，再启动代理循环。
 - 流式响应期间，新消息按投递方式进入 `steering` 或 `followUp` 队列。SDK 负责投递，会话向界面发布两条队列的快照。图片按投递时的模型能力处理。

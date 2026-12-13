@@ -1,4 +1,3 @@
-import { isValidSkillName } from "./frontmatter.ts";
 import { loadedSkillsByName } from "./state.ts";
 
 type SkillStatusContext = import("../../session/tools/context.ts").CommandNotifications & { sessionManager: Pick<import("../../session/history/manager.ts").SessionManager, "getBranch"> };
@@ -21,9 +20,6 @@ function showSkillStatus(ctx: SkillStatusContext): void {
 	ctx.ui.notify(["Disclosed skills:", ...(lines.length > 0 ? lines : ["  none"])].join("\n"), "info");
 }
 
-export function parseSkillInvocation(text: string): { name: string; text: string } | undefined {
-	const match = text.match(/^\/skill:([^\s]+)(?:\s+|$)/);
-	const name = match?.[1];
-	if (match === null || name === undefined || !isValidSkillName(name)) return undefined;
-	return { name, text: text.slice(match[0].length) };
+export function skillCommandName(command: string) {
+	return /^skill:(\S+)$/.exec(command)?.[1];
 }

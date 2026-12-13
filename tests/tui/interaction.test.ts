@@ -47,6 +47,23 @@ it("空闲时 Alt+Enter 正常提交，Ctrl+X 复制最后回复，Ctrl+R 连续
 	expect(model.requests).toHaveLength(2);
 });
 
+it("粘贴长 Shell 命令后可用 Esc 清空，再次粘贴提交时执行完整命令", async () => {
+	terminal.resize(80);
+	await start();
+	const command = "echo " + "x".repeat(1024);
+	const paste = `\x1b[200~  !!${command}\n\x1b[201~`;
+	terminal.input(paste);
+	await shown("!! 结果不计入上下文");
+	terminal.input("\x1b");
+	await expect.poll(() => screen().join("")).not.toContain("结果不计入上下文");
+	terminal.input(paste);
+	terminal.input("\r");
+	await expect.poll(() => ui.snapshot?.entries.at(-1)?.messages.at(-1)).toMatchObject({
+		role: "bashExecution", command, excludeFromContext: true, exitCode: 0,
+	});
+	expect(model.requests).toHaveLength(0);
+});
+
 it("只在空编辑器连续按 Esc 打开分支，Ctrl+C 清空草稿并防止意外退出", async () => {
 	await start();
 	terminal.type("!");

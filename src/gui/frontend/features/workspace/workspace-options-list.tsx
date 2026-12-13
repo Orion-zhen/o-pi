@@ -14,8 +14,8 @@ import { Fade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { fade, listDepth, listDeparture } from "@/ui/motion/transitions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 
-export function WorkspaceOptionsList({ cwd, workspaceRoot, workspaces, activity, filter, remote, restore, disabled, select, remove }: {
-	cwd: string; workspaceRoot: string; workspaces: WorkspaceInfo[]; activity: SessionReadState[];
+export function WorkspaceOptionsList({ cwd, workspaces, activity, filter, remote, restore, disabled, select, remove }: {
+	cwd: string; workspaces: WorkspaceInfo[]; activity: SessionReadState[];
 	filter: string; remote: boolean; restore: boolean; disabled: boolean;
 	select(path: string): void; remove(path: string): void;
 }) {
@@ -27,7 +27,7 @@ export function WorkspaceOptionsList({ cwd, workspaceRoot, workspaces, activity,
 	return <ListScroll><div role="listbox" aria-label="工作区列表" className="workspace-list" data-remote={remote}>
 		<AnimatePresence initial={false}>{[...groups].map(([key, entries]) => <Reveal key={key} role="group" aria-label={key}>
 			{entries[0]?.target && <div className="workspace-host"><bdi>{entries[0].target.authority}</bdi><span>{entries[0].target.protocol.toUpperCase()}</span></div>}
-			<AnimatePresence initial={false}>{entries.map(({ path, exists, home, target }) => {
+			<AnimatePresence initial={false}>{entries.map(({ path, exists, home, target, inUse }) => {
 				const state = states.get(path) ?? "idle";
 				const status = activityLabels[state];
 				return <motion.div key={path} initial={{ height: 0, paddingBottom: 0 }} animate={{ height: "auto", paddingBottom: "var(--space-1)" }}
@@ -42,7 +42,7 @@ export function WorkspaceOptionsList({ cwd, workspaceRoot, workspaces, activity,
 								spring="smooth" size="1em" data-activity={state} {...(path === cwd || !status ? {} : { label: status })}
 								className={path === cwd ? undefined : state === "waiting" ? "approval-marker" : "workspace-option-status"} /></InlineFade>}</AnimatePresence>
 						</Button></Hint>
-						{!restore && path !== workspaceRoot && path !== cwd && state === "idle" && <div className="row-actions">
+						{!restore && !inUse && path !== cwd && state === "idle" && <div className="row-actions">
 							<ConfirmAction label={`移除工作区 ${path}`} tooltip="删除全部会话" disabled={disabled} confirm={() => remove(path)} />
 						</div>}
 					</Fade>
