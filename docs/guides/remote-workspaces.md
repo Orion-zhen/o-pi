@@ -55,8 +55,11 @@ ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依�
 
 | 入口 | SSH 主机 | WSL 发行版 |
 | --- | --- | --- |
+| TUI | `opi --ssh devbox:~/repo/app` | `opi --wsl Ubuntu:~/repo/app` |
 | Web | `opi-web --cwd ssh://devbox:~/repo/app` | `opi-web --cwd wsl://Ubuntu:~/repo/app` |
 | Desktop | `opi-desktop --workspace ssh://devbox:~/repo/app` | `opi-desktop --workspace wsl://Ubuntu:~/repo/app` |
+
+TUI 的 `--ssh`、`--wsl` 和 `--cwd` 只能选一个。`--wsl` 仅在 Windows 上可用。只传主机别名或发行版名称即可打开主目录，例如 `opi --ssh devbox` 或 `opi --wsl Ubuntu`。
 
 路径由目标系统解析。省略路径或填写 `~` 会打开登录用户的主目录。`repo/app` 和 `~/repo/app` 都从该目录算起。绝对路径使用目标系统的格式，如 `/srv/app` 或 `ssh://winbox:C:/My Projects/app`。`ssh://devbox/srv/app` 指向绝对路径 `/srv/app`。
 

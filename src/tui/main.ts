@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { Command } from "commander";
+import { parseTuiArgs } from "./args.ts";
 import { childRole, runChildProcess } from "../harness/runtime/child/entry.ts";
 import { initializeApplication } from "../harness/runtime/initialize.ts";
 
@@ -12,15 +12,8 @@ else await main().catch((error: unknown) => {
 });
 
 async function main() {
-	const command = new Command("opi")
-		.description("启动 opi 全屏终端界面")
-		.option("--cwd <PATH>", "本机目录或远程工作区地址", process.cwd())
-		.option("--agent-dir <PATH>", "配置目录，优先于 PI_CODING_AGENT_DIR")
-		.helpOption("-h, --help", "显示帮助")
-		.parse();
-	const { cwd, agentDir } = command.opts<{ cwd: string; agentDir?: string }>();
-	if (!process.stdin.isTTY || !process.stdout.isTTY) command.error("opi 需要在交互式终端中运行。");
-	if (agentDir === "") command.error("配置目录不能为空。");
+	const { cwd, agentDir } = parseTuiArgs(process.argv.slice(2));
+	if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("opi 需要在交互式终端中运行。");
 	await initializeApplication(agentDir);
 	const [{ AppHost }, { ProcessTerminal }, { Workbench }] = await Promise.all([
 		import("../host/app-host.ts"), import("@earendil-works/pi-tui"), import("./workbench/workbench.ts"),

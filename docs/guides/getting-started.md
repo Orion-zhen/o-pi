@@ -58,7 +58,9 @@ bun run build:tui
 ./dist/tui/opi --cwd /path/to/project
 ```
 
-省略 `--cwd` 时使用当前目录。把 `dist/tui` 加入 `PATH` 后可直接运行 `opi`。Windows 单文件程序名为 `opi.exe`。使用系统 Node 或 Bun 时，可用 `bun run tar:tui` 打包，或用 `bun run tar:tui --dir` 生成 `dist/tui/app/`。
+不指定工作区时使用当前目录。用 `opi --ssh devbox:~/repo/app` 打开[远程工作区](remote-workspaces.md#打开项目)。在 Windows 上还可用 `opi --wsl Ubuntu:~/repo/app`。省略 `:路径` 时打开远端用户的主目录，例如 `opi --ssh devbox`。
+
+把 `dist/tui` 加入 `PATH` 后可直接运行 `opi`。Windows 单文件程序名为 `opi.exe`。使用系统 Node 或 Bun 时，可用 `bun run tar:tui` 打包，或用 `bun run tar:tui --dir` 生成 `dist/tui/app/`。
 
 全屏界面左侧是对话和输入框，右侧是可切换的面板。终端宽度达到 100 列时默认停靠面板。窄屏启动时面板收起，打开后居中悬浮。缩放窗口会保留已打开的面板和当前页签。
 
