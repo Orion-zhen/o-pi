@@ -1,3 +1,4 @@
+import { isInlineImageMime } from "../../../platform/media/image/types.ts";
 import { convertImageBytesToPng } from "../../../platform/media/image/convert.ts";
 import { convertHeicToPng } from "../../../platform/media/heic/convert.ts";
 import { heicHints, isHeicMimeType } from "../../../platform/media/heic/types.ts";
@@ -10,7 +11,7 @@ export async function processInlineImage(bytes: Uint8Array, mimeType: string, si
 		return { data: base64(converted.bytes), mimeType: "image/png", hints: heicHints(converted.imageCount) };
 	}
 
-	if (["image/png", "image/jpeg", "image/gif", "image/webp"].includes(mimeType)) return { data: base64(bytes), mimeType, hints: [] };
+	if (isInlineImageMime(mimeType)) return { data: base64(bytes), mimeType, hints: [] };
 
 	const converted = await convertImageBytesToPng(bytes);
 	if (converted === null) return undefined;

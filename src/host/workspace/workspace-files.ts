@@ -1,6 +1,5 @@
 import path from "node:path";
-import { fileTypeFromBuffer } from "file-type";
-import { isHeicMimeType } from "../../harness/platform/media/heic/types.ts";
+import { decodeFileText, detectFileMedia, FILE_HEADER_SIZE } from "../../harness/platform/media/file-content.ts";
 import type { PreviewSource } from "../../harness/workspace/filesystem/contracts/native.ts";
 import { isNativeError } from "../../harness/workspace/filesystem/kernel/native-error.ts";
 import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../protocol/workspace.ts";
@@ -39,6 +38,7 @@ export async function workspacePaths(tree: Worktree, signal: AbortSignal) {
 }
 
 async function previewBytes(handle: PreviewSource, signal: AbortSignal, prefix?: Buffer) {
+	if (prefix?.length === handle.size) return prefix;
 	const buffer = Buffer.alloc(handle.size);
 	let length = prefix?.copy(buffer) ?? 0;
 	while (length < buffer.length) {
@@ -58,20 +58,21 @@ export async function readImageResource(tree: Worktree, resource: FileResource, 
 	finally { await source.close(); }
 }
 
+function isSvg(prefix: Buffer) {
+	return /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE\s+svg[^>]*>\s*)?<svg[\s>]/i.test(prefix.toString("utf8"));
+}
+
 async function previewContent(handle: PreviewSource | null, signal: AbortSignal): Promise<WorkspacePreview["content"]> {
 	if (!handle) return { kind: "unavailable", reason: "仅支持预览普通文件。" };
 	try {
-		const prefix = Buffer.from(await handle.read(0, Math.min(8192, handle.size), signal));
-		const type = await fileTypeFromBuffer(prefix);
-		const svg = (!type || type.mime === "application/xml") && /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE\s+svg[^>]*>\s*)?<svg[\s>]/i.test(prefix.toString("utf8"));
-		const mime = svg ? "image/svg+xml" : type?.mime;
-		if (mime && (isHeicMimeType(mime) || ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/pdf"].includes(mime)))
-			return { kind: mime === "application/pdf" ? "pdf" : "image", mime, size: handle.size, version: handle.version };
+		const prefix = Buffer.from(await handle.read(0, Math.min(FILE_HEADER_SIZE, handle.size), signal));
+		const media = await detectFileMedia(prefix);
+		if (media.kind === "binary") return { kind: "unavailable", reason: "二进制文件不支持文本预览。" };
+		const mime = media.mime ?? (isSvg(prefix) ? "image/svg+xml" : undefined);
+		if (mime) return { kind: media.kind === "pdf" ? "pdf" : "image", mime, size: handle.size, version: handle.version };
 		if (handle.size > MAX_PREVIEW) return { kind: "unavailable", reason: "文件超过 512 KiB，未加载预览。" };
-		const buffer = await previewBytes(handle, signal, prefix);
-		if (buffer.includes(0)) return { kind: "unavailable", reason: "二进制文件不支持文本预览。" };
-		try { return { kind: "text", text: new TextDecoder("utf-8", { fatal: true }).decode(buffer) }; }
-		catch { return { kind: "unavailable", reason: "文件不是 UTF-8 文本。" }; }
+		const text = await decodeFileText(await previewBytes(handle, signal, prefix));
+		return text === undefined ? { kind: "unavailable", reason: "二进制文件或无法识别的文本编码，不能预览。" } : { kind: "text", text };
 	} finally { await handle.close(); }
 }
 

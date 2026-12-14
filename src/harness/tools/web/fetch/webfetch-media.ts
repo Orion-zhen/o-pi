@@ -1,6 +1,8 @@
 import { fetchHttpUrl, type HttpClientOptions } from "../network/http-client.ts";
 import { validateRequestUrl } from "../network/network-policy.ts";
-import { mimeFromContentType, SUPPORTED_IMAGE_TYPES } from "../content/image-types.ts";
+import { detectFileSignature } from "../../../platform/media/file-content.ts";
+import { isInlineImageMime } from "../../../platform/media/image/types.ts";
+import { responseMimeType } from "../network/response-body.ts";
 import type {
 	WebFetchFailureDetails,
 	WebFetchMedia,
@@ -23,7 +25,7 @@ export async function directImageConversion(
 	maxBytes: number,
 	mediaEnabled: boolean,
 ): Promise<ContentConversion | WebFetchFailureDetails | undefined> {
-	const declaredMime = mimeFromContentType(http.headers.get("content-type"));
+	const declaredMime = responseMimeType(http.headers);
 	const declaredImage = declaredMime.startsWith("image/");
 	if (mode !== "readable" || !(declaredMime === "" || declaredMime === "application/octet-stream" || declaredImage)) return undefined;
 	if (http.bodyOmitted === "skipped_image_body") {
@@ -87,9 +89,8 @@ export async function resolvePrimaryMedia(
 }
 
 async function detectImageMime(bytes: Uint8Array): Promise<string | undefined> {
-	const { fileTypeFromBuffer } = await import("file-type");
-	const detected = await fileTypeFromBuffer(bytes);
-	return detected !== undefined && SUPPORTED_IMAGE_TYPES.has(detected.mime) ? detected.mime : undefined;
+	const detected = await detectFileSignature(bytes);
+	return detected && isInlineImageMime(detected.mime) ? detected.mime : undefined;
 }
 
 function failure(code: WebFetchFailureDetails["error"]["code"], message: string): WebFetchFailureDetails {

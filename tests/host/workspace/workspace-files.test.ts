@@ -155,6 +155,20 @@ describe("工作区文件与 Git 只读流程", () => {
 		await expect(previewFile("docs/deleted.md")).rejects.toThrow("超出当前工作区");
 	});
 
+	it("APNG 按 PNG 预览，保留原始图片资源", async () => {
+		const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAgAAAAAAAAAAAAEAAgAA5keNuAAAABVJREFUeJxjZGBg+M/AwALEjP//AwATKAQDQlIAKwAAABpmY1RMAAAAAQAAAAIAAAABAAAAAAAAAAEAAQACAADKPgahAAAAE2ZkQVQAAAACeJxj/N/AwPj/PwALiAOA7NvXgAAAAABJRU5ErkJggg==", "base64");
+		await put("animation.png", image);
+		expect((await previewFile("animation.png")).content).toMatchObject({ kind: "image", mime: "image/png", size: image.length });
+	});
+
+	it("预览 UTF-16 和 GB18030 配置文件中的中文", async () => {
+		const text = "[settings]\nname=中文\n";
+		await put("settings.ini", Buffer.from(`\ufeff${text}`, "utf16le"));
+		await put("legacy.ini", Buffer.from("[settings]\nname=\xd6\xd0\xce\xc4\n", "latin1"));
+		for (const name of ["settings.ini", "legacy.ini"])
+			expect((await previewFile(name)).content).toEqual({ kind: "text", text });
+	});
+
 	it("文本边界完整预览，超限和非法编码明确拒绝，取消会终止读取", async () => {
 		for (const size of [0, 8192, 512 * 1024]) {
 			const text = "x".repeat(size);

@@ -5,7 +5,7 @@ import type { ByteContent } from "../../../workspace/filesystem/contracts/conten
 import type { FileRef } from "../../../workspace/filesystem/contracts/path.ts";
 import { fail, isFailed, mapFsError, type ToolOutcome } from "../shared/result.ts";
 import { decodeText } from "../../../workspace/filesystem/services/text.ts";
-import { detectFileType } from "./media.ts";
+import { detectFileSignature } from "../../../platform/media/file-content.ts";
 import { suggestPaths } from "./path-suggestions.ts";
 import { PdfError, type PdfDocument, withPdf } from "../../../platform/media/pdf.ts";
 import { formatReadRanges, parseReadRanges, type ReadRange } from "../../../platform/text/read-ranges.ts";
@@ -69,9 +69,9 @@ export async function readFile(
 async function readContent(
 	file: FileRef, content: ByteContent, selection: ReadSelection | undefined, context: ReadCommandContext,
 ): Promise<ToolOutcome<ReadFileSuccess>> {
-	const detected = await detectFileType(content.bytes);
+	const detected = await detectFileSignature(content.bytes);
 	if (context.operation.signal.aborted) return aborted(file.displayPath);
-	if (detected?.kind === "image") {
+	if (detected?.mime.startsWith("image/")) {
 		if (selection) {
 			return fail("INVALID_OPERATION", "Range parameters do not apply to image files.", { path: file.displayPath });
 		}
@@ -105,12 +105,13 @@ async function readContent(
 	if (selection?.field === "lines" && detected) {
 		return fail("INVALID_OPERATION", "Line ranges apply only to text files.", { path: file.displayPath });
 	}
-	if (selection?.field === "pages" && detected?.kind !== "pdf") {
+	if (detected?.mime === "application/pdf") return readPdf(file.displayPath, content, selection?.ranges, context);
+	if (selection?.field === "pages") {
 		return fail("INVALID_OPERATION", "Page ranges apply only to PDF files.", { path: file.displayPath });
 	}
-	if (detected?.kind === "pdf") return readPdf(file.displayPath, content, selection?.ranges, context);
 	if (detected) {
-		return fail("BINARY_FILE_UNSUPPORTED", `${detected.kind} files are not supported by read.`, {
+		const kind = detected.mime.startsWith("audio/") ? "audio" : detected.mime.startsWith("video/") ? "video" : "other";
+		return fail("BINARY_FILE_UNSUPPORTED", `${kind} files are not supported by read.`, {
 			path: file.displayPath,
 			details: { mime_type: detected.mime, extension: detected.ext },
 		});

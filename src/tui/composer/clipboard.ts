@@ -1,11 +1,11 @@
 import type { Terminal } from "@earendil-works/pi-tui";
+import { INLINE_IMAGE_TYPES } from "../../harness/platform/media/image/types.ts";
 import type { PromptInput } from "../../protocol/session-actions.ts";
 
 type Image = PromptInput["images"][number];
-const formats = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 const prefix = "\x1b]5522;";
-const request = Buffer.from(formats.join(" ")).toString("base64");
-const mimeFields = new Map(formats.map(type => [`mime=${Buffer.from(type).toString("base64")}`, type]));
+const request = Buffer.from(INLINE_IMAGE_TYPES.join(" ")).toString("base64");
+const mimeFields = new Map(INLINE_IMAGE_TYPES.map(type => [`mime=${Buffer.from(type).toString("base64")}`, type]));
 
 export class ImageClipboard {
 	private fragment = "";

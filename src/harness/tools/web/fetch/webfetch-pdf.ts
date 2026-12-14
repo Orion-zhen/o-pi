@@ -4,7 +4,7 @@ import type { WebFetchPdf } from "../content/types.ts";
 import type { SnapshotStatus, WebFetchMedia, WebFetchOmission, WebFetchRange, WebFetchResult, WebFetchSuccessDetails } from "../core/types.ts";
 import type { HttpClientOptions } from "../network/http-client.ts";
 import type { HttpFetchSuccess } from "../network/types.ts";
-import { mimeFromContentType } from "../content/image-types.ts";
+import { responseMimeType } from "../network/response-body.ts";
 import type { SnapshotCache } from "./snapshot-cache.ts";
 import { emptySelection, selectText, type FetchIntent, type TextSelection, type TextWindow } from "./text-selection.ts";
 import { failureResult, preview, successContent } from "./webfetch-result.ts";
@@ -14,7 +14,7 @@ const MAX_TEXT_PAGES = 500;
 const MAX_TEXT_CHARS = 5_000_000;
 
 export function isPdfResponse(response: HttpFetchSuccess): boolean {
-	return mimeFromContentType(response.headers.get("content-type")) === "application/pdf"
+	return responseMimeType(response.headers) === "application/pdf"
 		|| Buffer.from(response.body.subarray(0, 5)).toString("ascii") === "%PDF-";
 }
 

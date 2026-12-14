@@ -1,5 +1,6 @@
 import { arr, bool, int, lit, nul, obj, oneOf, opt, str, union, type Static } from "@earendil-works/pi-schema";
 import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
+import { INLINE_IMAGE_TYPES } from "../harness/platform/media/image/types.ts";
 import { CODEX_SPEEDS } from "../harness/models/codex-speed/types.ts";
 import type { UsageResetOutcome } from "../harness/models/usage/types.ts";
 import { TOOL_PRESETS } from "../harness/tools/defaults/types.ts";
@@ -10,7 +11,7 @@ const queueMode = oneOf(["one-at-a-time", "all"]);
 const tokenCount = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const image = obj({
 	data: text,
-	mimeType: oneOf(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+	mimeType: oneOf(INLINE_IMAGE_TYPES),
 	imageCount: opt(int({ minimum: 1 })),
 });
 

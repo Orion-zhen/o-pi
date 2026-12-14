@@ -74,6 +74,10 @@ export function cancelBody(resource: { cancel(): Promise<void> } | null): void {
 	}
 }
 
+export function responseMimeType(headers: WebHttpHeaders): string {
+	return headers.get("content-type")?.replace(/;.*/s, "").trim().toLowerCase() ?? "";
+}
+
 export function responseContentLength(headers: WebHttpHeaders): number | undefined {
 	const value = headers.get("content-length");
 	if (value === null) return undefined;

@@ -33,11 +33,11 @@ test("上传和拖入附件后可预览原文、切换折行、复制和移除�
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
 	await expect(preview).toBeFocused();
-	await editor.evaluate((element) => {
+	await editor.evaluate((element, bytes) => {
 		const data = new DataTransfer();
-		data.items.add(new File(["补充说明\n"], "notes.txt", { type: "text/plain" }));
+		data.items.add(new File([new Uint8Array(bytes)], "notes.txt", { type: "text/plain" }));
 		element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
-	});
+	}, [...Buffer.from("\ufeff补充说明\n", "utf16le")]);
 	const dropped = page.getByRole("button", { name: "预览附件 notes.txt", exact: true });
 	await dropped.click();
 	const notes = page.getByRole("dialog", { name: "notes.txt", exact: true });

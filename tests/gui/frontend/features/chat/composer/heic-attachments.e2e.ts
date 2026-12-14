@@ -82,7 +82,7 @@ test("文件选择、粘贴和拖入 HEIC 均预览为 PNG，附件及 read 图�
 
 	await editor.evaluate((element, bytes) => {
 		const data = new DataTransfer();
-		data.items.add(new File([new Uint8Array(bytes)], "renamed.bin", { type: "image/heic" }));
+		data.items.add(new File([new Uint8Array(bytes)], "image", { type: "application/octet-stream" }));
 		element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
 	}, [...await fixture("rotated")]);
 	await expect(previews).toHaveCount(2);

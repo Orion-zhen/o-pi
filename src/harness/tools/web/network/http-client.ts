@@ -7,10 +7,10 @@ import type {
 	WebFetchExecutionContext,
 	WebFetchFailureDetails,
 } from "../core/types.ts";
-import { mimeFromContentType, supportedImageMimeFromHeader } from "../content/image-types.ts";
+import { isInlineImageMime } from "../../../platform/media/image/types.ts";
 import { classifyNetworkError, networkErrorMessage } from "./errors.ts";
 import { validateRequestUrl } from "./network-policy.ts";
-import { cancelBody, readLimitedResponseBody, responseContentLength, waitWithSignal } from "./response-body.ts";
+import { cancelBody, readLimitedResponseBody, responseContentLength, responseMimeType, waitWithSignal } from "./response-body.ts";
 import { matchesDomainRule } from "./url-utils.ts";
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -142,10 +142,11 @@ async function fetchWithinDeadline(
 				continue;
 			}
 
+			const mime = responseMimeType(response.headers);
 			if (
 				resource !== "primary-image" && resource.omitSupportedImageBody
 				&& response.status >= 200 && response.status < 300
-				&& supportedImageMimeFromHeader(response.headers.get("content-type")) !== undefined
+				&& isInlineImageMime(mime)
 			) {
 				cancelBody(response.body);
 				const cookieError = await saveCookies();
@@ -164,7 +165,7 @@ async function fetchWithinDeadline(
 					redirect_count: redirectCount,
 				},
 			});
-			const imageResponse = resource === "primary-image" || mimeFromContentType(response.headers.get("content-type")).startsWith("image/");
+			const imageResponse = resource === "primary-image" || mime.startsWith("image/");
 			const maxBytes = imageResponse ? options.config.webfetch.media.response_bytes : options.config.webfetch.limits.response_bytes;
 			let lastUpdate = 0;
 			const body = await readLimitedResponseBody(response, {

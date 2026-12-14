@@ -86,6 +86,7 @@
 		"gpt-tokenizer": "latest",
 		"ignore": "latest",
 		"ipaddr.js": "latest",
+		"jschardet": "latest",
 		"jsonc-parser": "latest",
 		"libheif-js": "latest",
 		"linkedom": "latest",
