@@ -61,7 +61,11 @@ OPI_TEST_SSHD=1 bun run test tests/harness/workspace/remote tests/host tests/gui
 bun run test:gui tests/gui/frontend/forms/settings-layout.e2e.ts tests/gui/frontend/features/chat/tools/codemode.e2e.ts --project=desktop
 ```
 
-此处 `desktop` 是浏览器大屏视口，`phone` 是窄屏视口。`test:gui` 构建回放测试读取的 `dist/gui/` 和集成测试启动的 Web 程序，再使用已安装的 Playwright Chromium 运行用例。窄屏测试覆盖布局，触摸与真机兼容需要另行验证。
+`desktop` 和 `phone` 分别使用大屏和窄屏视口。窄屏测试覆盖布局，触摸与真机兼容需要另行验证。
+
+`test:gui` 构建回放测试读取的 `dist/gui/` 和集成测试启动的 Web 程序，再依次查找系统安装的 Chrome、Edge、Chromium、Brave 和 Vivaldi，使用找到的第一个浏览器。macOS 和 Windows 查找常用安装目录，Linux 查找 `PATH`。
+
+未找到系统浏览器时，测试使用 Playwright 已安装的 Chromium 或无头模式专用的 Chromium Headless Shell。测试不会自动下载浏览器。如果两者都未安装，可运行 `bun run playwright install --only-shell chromium`。
 
 ## Electron
 

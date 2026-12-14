@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
 
+import type { HostServices } from "../../../platform/process/host-services.ts";
 import { skipNativeIoError } from "../../../workspace/filesystem/kernel/native-error.ts";
 import type { ShellToolsConfig } from "./config.ts";
 
@@ -21,6 +22,10 @@ export function compileEnvironmentNamePattern(source: string): RegExp {
 
 function comparisonKey(value: string): string {
 	return windows ? value.toLowerCase() : value;
+}
+
+function isRemoved(name: string, rules: readonly RegExp[]) {
+	return rules.some(rule => rule.test(name));
 }
 
 function virtualEnvironmentBin(root: string): string {
@@ -60,7 +65,7 @@ function shellEnvironment(
 	if (config.inherit) {
 		const managed = new Set(Object.keys(overrides).map(comparisonKey));
 		for (const [name, value] of Object.entries(process.env)) {
-			if (managed.has(comparisonKey(name)) || config.remove_name_regex.some(rule => rule.test(name))) continue;
+			if (managed.has(comparisonKey(name)) || isRemoved(name, config.remove_name_regex)) continue;
 			env[name] = value;
 		}
 	}
@@ -76,6 +81,36 @@ function shellEnvironment(
 	if (managedBin && !inherited?.split(path.delimiter).some(entry => comparisonKey(entry) === comparisonKey(managedBin))) prefix.push(managedBin);
 	if (prefix.length) env[pathKey] = [...prefix, inherited].filter(Boolean).join(path.delimiter);
 	return env;
+}
+
+function proxyNames(name: string) {
+	return windows ? [name] : [name, name.toLowerCase()];
+}
+
+export async function applySystemProxy(
+	env: NodeJS.ProcessEnv, rules: readonly RegExp[], resolveProxy: HostServices["resolveProxy"], signal?: AbortSignal,
+) {
+	const windowsKeys = windows ? new Set(Object.keys(env).map(comparisonKey)) : undefined;
+	const has = (name: string) => windowsKeys ? windowsKeys.has(comparisonKey(name)) : Object.hasOwn(env, name);
+	if (proxyNames("ALL_PROXY").some(has)) return;
+
+	function writableNames(name: string) {
+		const names = proxyNames(name);
+		return names.some(key => has(key) || isRemoved(key, rules)) ? [] : names;
+	}
+
+	// Shell 启动前不知道目标地址，只查询代表性 URL 的代理路由，不发送请求。
+	const httpNames = writableNames("HTTP_PROXY");
+	const httpsNames = writableNames("HTTPS_PROXY");
+	const [http, https] = await Promise.all([
+		httpNames.length ? resolveProxy("http://example.com/", signal) : undefined,
+		httpsNames.length ? resolveProxy("https://example.com/", signal) : undefined,
+	]);
+	if (!http && !https) return;
+
+	if (http) for (const name of httpNames) env[name] = http;
+	if (https) for (const name of httpsNames) env[name] = https;
+	for (const name of writableNames("NO_PROXY")) env[name] = "localhost,127.0.0.1,::1";
 }
 
 export async function resolvePythonVirtualEnvironment(cwd: string, configuredPaths: readonly string[]): Promise<string | undefined> {

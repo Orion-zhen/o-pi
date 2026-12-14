@@ -88,9 +88,17 @@ async function packageDesktop({ appDir, output }) {
 async function buildBinaries(jobs, assets) {
 	if (!jobs.length) return;
 	const bun = await withWorkers(assets, "bun");
+	// Bun 在当前目录留下 .bun-build 文件。等并行的 GUI 构建结束后再切换目录。
+	await assets.gui;
+	const cwd = process.cwd();
 	for (const job of jobs) {
 		const resources = await writeAssets(bun, job.target, job.staging);
-		await buildBinary({ ...job, resources });
+		process.chdir(job.staging);
+		try {
+			await buildBinary({ ...job, resources });
+		} finally {
+			process.chdir(cwd);
+		}
 	}
 }
 

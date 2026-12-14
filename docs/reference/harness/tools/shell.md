@@ -54,6 +54,17 @@ opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershe
 
 虚拟环境须包含 `pyvenv.cfg` 和可执行 Python。首个有效环境的 `bin` 或 `Scripts` 放到 PATH 首位，同时设置 `VIRTUAL_ENV`、`PIP_REQUIRE_VIRTUALENV=1` 并删除 `PYTHONHOME`。候选相对路径按工作目录解析，空数组关闭探测。
 
+## Desktop 系统代理
+
+启用环境继承时，Desktop 在每次准备本地 `bash` 或 `powershell` 工具调用时，按系统代理设置补充 `HTTP_PROXY` 和 `HTTPS_PROXY`。代理变更从下次调用生效，不影响已准备或运行中的命令。
+
+- 保留已有的代理变量，无论变量名是大写还是小写。已有 `ALL_PROXY` 时不再补充协议代理。
+- 新增代理时，`NO_PROXY` 默认为 `localhost,127.0.0.1,::1`。可用 `NO_PROXY` 指定其他直连地址。
+- 非 Windows 平台同时设置大写和小写变量。`environment.remove_name_regex` 命中任一写法时，两种写法都不补充。
+- 系统代理解析失败时，命令不会启动。
+
+Shell 启动前无法确定命令的目标地址。Desktop 分别查询 `http://example.com/` 和 `https://example.com/` 的代理路由，不向这两个地址发送请求。固定环境变量无法完整表达 PAC 分流和系统绕过规则。命令是否使用代理取决于程序对环境变量的支持。
+
 ## 技能路径
 
 已加载技能可以使用完整的静态参数：
