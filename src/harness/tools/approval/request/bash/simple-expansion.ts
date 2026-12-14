@@ -51,17 +51,16 @@ export function initialRedirectSites(statements: readonly SyntaxNode[]): Set<num
 	return sites;
 }
 
-function scalar(source: string, context: BashAnalysisContext): string | undefined {
+function scalar(source: string, context: BashAnalysisContext, names?: ReadonlySet<string>): string | undefined {
 	const match = parameter.exec(source);
 	const name = match?.[1] ?? match?.[2];
-	if (!name || !isOrdinaryVariable(name)) return undefined;
+	if (!name || (names && !names.has(name)) || !isOrdinaryVariable(name)) return undefined;
 	const value = readVariable(name, context);
 	return value !== undefined && value !== UNSET && !("choices" in value) && !value.value.includes("\0") ? value.value : undefined;
 }
 
-export function singleField(node: SyntaxNode, context: BashAnalysisContext): string | undefined {
-	if (!context.simpleSites?.has(node.id)) return undefined;
-	const value = scalar(node.text, context);
+export function plainField(source: string, context: BashAnalysisContext, names?: ReadonlySet<string>): string | undefined {
+	const value = scalar(source, context, names);
 	return value !== undefined && isPlainPathField(value) ? value : undefined;
 }
 

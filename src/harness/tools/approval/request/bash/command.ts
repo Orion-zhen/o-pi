@@ -8,6 +8,7 @@ import {
 	TEMPORARY_DIRECTORY_PATH,
 	TEMPORARY_FILE_PATH,
 	absoluteHome,
+	hasDefaultIFS,
 	isSyntheticTemporaryPath,
 	resolvePath,
 	resolveShellToken,
@@ -17,7 +18,7 @@ import {
 	type WordUse,
 } from "./state.ts";
 import { temporaryGitDirectories } from "../../rules/command-syntax.ts";
-import { singleField } from "./simple-expansion.ts";
+import { plainField } from "./simple-expansion.ts";
 import { NUMERIC_FIELD, commandWords, normalizeCommandNode } from "./syntax.ts";
 
 const SHELL_PROGRAMS = new Set(["bash", "dash", "ksh", "sh", "zsh"]);
@@ -235,8 +236,14 @@ function resolveCommand(node: SyntaxNode, context: BashAnalysisContext) {
 		return args.map(literal => ({ ...word, literal }));
 	});
 	let exactWords = true;
+	const loopVariables = context.loopVariables && hasDefaultIFS(context) ? context.loopVariables : undefined;
 	const values = words.map((word, index) => {
 		if (word.literal !== undefined) return { value: word.literal, field: word.literal };
+		const field = loopVariables && plainField(word.source, context, loopVariables);
+		if (field !== undefined) {
+			contextResolved = true;
+			return { value: field, field };
+		}
 		const resolve = (use: "argument" | "pattern") => word.source === word.node.text
 			? resolveShellWord(word.node, context, use)
 			: resolveShellToken(word.source, context, use);
@@ -312,7 +319,7 @@ export function resolveShellWord(
 	context: BashAnalysisContext,
 	use: WordUse = "argument",
 ): ResolvedShellValue | undefined {
-	const field = singleField(node, context);
+	const field = context.simpleSites?.has(node.id) ? plainField(node.text, context) : undefined;
 	if (field !== undefined) return shellArgumentValue(field);
 	const temporary = temporaryPathAssignment(node, context);
 	if (temporary !== undefined) {

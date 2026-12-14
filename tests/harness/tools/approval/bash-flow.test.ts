@@ -54,6 +54,32 @@ it("间接调用的各个候选命令都参与审批，不能单独记忆", asyn
 	}
 });
 
+it("有限循环中的裸命令名按每轮取值审批，保留脚本参数", async () => {
+	const script = 'console.log(process.versions.bun || process.version)';
+	const request = await bashRequest(`for runtime in bun node; do $runtime -e '${script}'; done`);
+	expect(decide(request).kind).toBe("allow");
+	expect(request.units).toMatchObject(["bun", "node"].map(program => ({ commands: [[program, "-e", script]], remember: false })));
+	fixture.config.tools.shell.facts.custom = { action: "deny", reason: "禁止执行脚本", commands: [{ classifier: "node", command: ["node", "-e"] }] };
+	expect(decide(request)).toMatchObject({ kind: "deny", rule_name: "custom" });
+});
+
+it("嵌套有限循环按每轮的命令名和子命令匹配规则", async () => {
+	const request = await bashRequest('for cmd in echo git; do for op in status push; do $cmd ${op}; done; done');
+	expect(decide(request)).toMatchObject({ kind: "ask", reason: "确认发布目标", items: [{ unit: { commands: [["git", "push"]] } }] });
+});
+
+it.each([
+	'for cmd in "bun node"; do $cmd -v; done',
+	'for cmd in "*.sh"; do $cmd -v; done',
+	'for cmd in ""; do $cmd -v; done',
+	'for cmd in $(list); do $cmd -v; done',
+	'IFS=n; for cmd in node; do $cmd -v; done',
+	'for cmd in bun node; do $cmd -v; IFS=n; done',
+	'for cmd in node; do read cmd; $cmd -v; done',
+])("循环命令名无法确定为单个字段时仍要求确认：%s", async command => {
+	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", reason: "确认动态命令" });
+});
+
 it("按分支选择子脚本时，管道规则仍能拒绝其中一个脚本", async () => {
 	const nested = await bashRequest('if test -f release; then script="git archive HEAD | gzip"; else script="git status"; fi; bash -c "$script"');
 	fixture.config.tools.shell.facts.archive = { action: "deny", reason: "禁止打包", commands: [

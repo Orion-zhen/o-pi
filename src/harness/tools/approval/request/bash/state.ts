@@ -159,6 +159,10 @@ export function displayTemporaryPath(value: string): string {
 
 export type WordUse = "argument" | "pattern" | "assignment" | "redirect" | "numeric-redirect";
 
+export function hasDefaultIFS(context: BashAnalysisContext): boolean {
+	return context.plainBindings && plainParameter("IFS", context)?.value === DEFAULT_IFS;
+}
+
 export function resolveShellToken(
 	source: string,
 	context: BashAnalysisContext,
@@ -171,7 +175,7 @@ export function resolveShellToken(
 	if (tilde && (use === "assignment" && source.includes(":~") || /[<>()]/u.test(source))) return undefined;
 	const redirect = use === "redirect" || use === "numeric-redirect";
 	const plainPaths = use === "redirect" && context.plainBindings && context.pathApi.sep === "/";
-	const defaultIFS = use === "numeric-redirect" || redirect && context.plainBindings && plainParameter("IFS", context)?.value === DEFAULT_IFS;
+	const defaultIFS = use === "numeric-redirect" || redirect && hasDefaultIFS(context);
 	let bare = false;
 	const decoded = expandShellWord(source, {
 		ansiQuotes: context.bash,

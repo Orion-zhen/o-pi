@@ -28,6 +28,7 @@ export interface BashAnalysisContext {
 	plainBindings: boolean;
 	bash: boolean;
 	readonly simpleSites?: ReadonlySet<number> | undefined;
+	readonly loopVariables?: ReadonlySet<string> | undefined;
 	usedEnvironment?: Map<string, string | null>;
 	gitEnvKnown: boolean;
 	cwd: Directories;

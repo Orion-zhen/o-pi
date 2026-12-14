@@ -387,20 +387,22 @@ async function analyzeForStatement(
 	if (!values || !allDefined(values) || variable !== "IFS" && !isOrdinaryVariable(variable)) {
 		return analyzeUncertainLoop(node, [body], context, state);
 	}
+	const loopVariables = new Set(context.loopVariables).add(variable);
+	async function iterate(paths: Paths, value: ResolvedShellValue): Promise<Paths> {
+		for (const path of paths) path.variables.set(variable, value);
+		const outcomes = await analyzeNode(body, paths.map(path => ({ ...path, loopVariables })), state);
+		return outcomes.map(path => ({ ...path, loopVariables: context.loopVariables }));
+	}
 	if (traceableBlock(body, context, state.check) && isOrdinaryVariable(variable)) {
 		let paths = [cloneContext(context)];
-		for (const value of values) {
-			for (const path of paths) path.variables.set(variable, value);
-			paths = await analyzeNode(body, paths, state);
-		}
+		for (const value of values) paths = await iterate(paths, value);
 		return paths;
 	}
 	const iterations: Paths = [context];
 	let prior: Paths = [];
 	for (const value of values) {
 		const entry = joinPaths([cloneContext(context), ...prior]);
-		for (const path of entry) path.variables.set(variable, value);
-		prior = await analyzeNode(body, entry, state);
+		prior = await iterate(entry, value);
 		iterations.push(...prior);
 	}
 	const paths = joinPaths(iterations);
