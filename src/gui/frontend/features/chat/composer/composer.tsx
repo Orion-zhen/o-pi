@@ -255,16 +255,14 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							<MorphIcon icon={behaviorIcon} spring="smooth" size="1em" /><span className="message-behavior-label"><Crossfade value={behavior}>{behaviorLabel}</Crossfade></span>
 						</ToolbarIconButton>
 					</Toolbar.Root>
-					<div className="composer-controls">
-						<ModelControls snapshot={snapshot} change={(action) => { setError(""); void send(action).catch(reportError); }}
-							disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
-						<ContextUsage snapshot={snapshot} />
-						<SendButton
-							mode={stopping ? stopMode : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
-							onActivate={stopping ? () => void send({ action: "abort" }).catch(reportError) : submit}
-							disabled={!connected || !stopping && !canPrompt}
-						/>
-					</div>
+					<ModelControls snapshot={snapshot} change={(action) => { setError(""); void send(action).catch(reportError); }}
+						disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
+					<ContextUsage snapshot={snapshot} />
+					<SendButton
+						mode={stopping ? stopMode : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
+						onActivate={stopping ? () => void send({ action: "abort" }).catch(reportError) : submit}
+						disabled={!connected || !stopping && !canPrompt}
+					/>
 				</div>
 			</div>
 		</motion.footer>

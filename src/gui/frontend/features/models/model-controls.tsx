@@ -10,9 +10,10 @@ import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-
 import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { ClientAction } from "../../../../protocol/actions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
+import { Crossfade } from "@/ui/motion/animated.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
-import { controlShift, listDepth, settle } from "@/ui/motion/transitions.ts";
+import { controlShift, listDepth } from "@/ui/motion/transitions.ts";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue, ToolbarSelectTrigger } from "@/ui/select.tsx";
 import { modelCatalog, modelKey } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
@@ -89,7 +90,6 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 	change: (action: Extract<ClientAction, { action: "model" | "thinking" | "codexSpeed" }>) => void;
 }) {
 	const manageOnClose = useRef(false);
-	const { text: name, width: nameWidth } = useTextWidth();
 	const { available, scoped: models } = modelCatalog(snapshot);
 	const current = snapshot.model ? modelKey(snapshot.model) : "";
 	if (snapshot.model && !models.some((model) => modelKey(model) === current))
@@ -109,9 +109,7 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 				if (model) change({ action: "model", provider: model.provider, id: model.id });
 			}}>
 				<Hint content={current || "选择模型"}><ToolbarSelectTrigger disabled={disabled} className="model-control" aria-label="模型">
-					<motion.span initial={false} animate={{ width: nameWidth ?? "auto" }} transition={settle}>
-						<span ref={name} className="model-control-name"><TextMorph>{snapshot.model?.name ?? "选择模型"}</TextMorph></span>
-					</motion.span>
+					<Crossfade value={snapshot.model?.name ?? "选择模型"} />
 				</ToolbarSelectTrigger></Hint>
 				<SelectContent onCloseAutoFocus={() => {
 					if (!manageOnClose.current) return;

@@ -45,12 +45,12 @@ export function SettingsToolField({ label, tools, value, disabled, toggle }: {
 		</div>
 		<CollapsibleContent lazy>
 			<ul className="settings-tool-options"><AnimatePresence initial={false} mode="popLayout">
-				{options.map(name => <ListItem key={name}><label title={available.get(name)}>
+				{options.map(name => <ListItem key={name} layoutDependency={query}><label title={available.get(name)}>
 					<ToolName name={name} />
 					<Checkbox aria-label={name} disabled={disabled} checked={value.includes(name)} onCheckedChange={on => toggle(name, on === true)} />
 					{!available.has(name) && <span className="settings-description">当前不可用</span>}
 				</label></ListItem>)}
-				{!options.length && <ListItem key="" className="settings-empty">{query ? "没有匹配的工具" : "当前没有可用工具"}</ListItem>}
+				{!options.length && <ListItem key="" layoutDependency={query} className="settings-empty">{query ? "没有匹配的工具" : "当前没有可用工具"}</ListItem>}
 			</AnimatePresence></ul>
 		</CollapsibleContent>
 	</Collapsible>;

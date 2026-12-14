@@ -55,14 +55,12 @@ export const SidebarWorkbench = memo(function SidebarWorkbench({ gui, close }: {
 					<Toolbar.Button asChild><Button variant="ghost" className="files-toggle hover:bg-transparent active:bg-transparent" aria-label={filesOpen ? "收起文件区" : "展开文件区"} aria-expanded={filesOpen}
 						onClick={() => { setFilesOpen(!filesOpen); if (!filesOpen) setPane("files"); }}>
 						<ChevronRight data-open={filesOpen} /><span>文件</span>
-					</Button></Toolbar.Button>
-					{git && <>
-						<Hint content={git.branch}><span className="git-branch">
+						{git && <Hint content={git.branch}><span className="git-branch">
 							<GitBranch aria-hidden="true" /><span>{git.branch}</span>
-						</span></Hint>
-						<ToolbarIconButton label="显示文件变更" size="icon-sm" className="file-changes-toggle" aria-pressed={onlyChanges}
-							onClick={() => { setOnlyChanges(!onlyChanges); setFilesOpen(true); setPane("files"); }}><FileDiff /><span>{git.changes.length}</span></ToolbarIconButton>
-					</>}
+						</span></Hint>}
+					</Button></Toolbar.Button>
+					{git && <ToolbarIconButton label="显示文件变更" size="icon-sm" className="file-changes-toggle" aria-pressed={onlyChanges}
+						onClick={() => { setOnlyChanges(!onlyChanges); setFilesOpen(true); setPane("files"); }}><FileDiff /><span>{git.changes.length}</span></ToolbarIconButton>}
 					<ToolbarIconButton label="刷新文件" size="icon-sm" disabled={!gui.cwd || !gui.connected || gui.workspaceMissing} onClick={workbench.refresh}><RefreshCw /></ToolbarIconButton>
 					<ToolbarIconButton label="折叠全部目录" size="icon-sm" disabled={gui.workspaceMissing || onlyChanges || !workbench.expanded.size} onClick={workbench.collapseAll}><FoldVertical /></ToolbarIconButton>
 				</Toolbar.Root>
