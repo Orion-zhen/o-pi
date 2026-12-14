@@ -49,7 +49,11 @@ async function dropFiles(files: File[]) {
 	if (!card) throw new Error("缺少拖入区域");
 	const event = new window.Event("drop", { bubbles: true, cancelable: true });
 	Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });
-	await act(async () => { card.dispatchEvent(event); });
+	await act(async () => {
+		card.dispatchEvent(event);
+		// 首次识别文件签名和非 UTF-8 编码时会按需加载模块。
+		await vi.dynamicImportSettled();
+	});
 	expect(event.defaultPrevented).toBe(true);
 }
 
@@ -120,23 +124,25 @@ describe("文件拖入", () => {
 });
 
 describe("读取附件", () => {
-	function delayedFile(name: string) {
-		const gate = Promise.withResolvers<ArrayBuffer>();
-		const file = new File(["pending"], name);
-		vi.spyOn(file, "arrayBuffer").mockReturnValue(gate.promise);
-		return { file, finish: (text: string) => act(async () => gate.resolve(new TextEncoder().encode(text).buffer)) };
+	function delayedFile(name: string, text: string) {
+		const gate = Promise.withResolvers<void>();
+		const file = new File([text], name);
+		const header = file.slice();
+		vi.spyOn(header, "arrayBuffer").mockImplementation(() => gate.promise.then(() => file.arrayBuffer()));
+		vi.spyOn(file, "slice").mockReturnValue(header);
+		return { file, finish: () => act(async () => gate.resolve()) };
 	}
 
 	it("并发读取文件时保留新输入，所有附件处理完才允许发送", async () => {
 		const { view, views } = await composer("草稿");
-		const first = delayedFile("first.txt");
-		const second = delayedFile("second.txt");
+		const first = delayedFile("first.txt", "first");
+		const second = delayedFile("second.txt", "second");
 		await dropFiles([first.file]);
 		await dropFiles([second.file]);
 		await act(async () => views.writeText(view.id, "读取期间编辑"));
-		await second.finish("second");
+		await second.finish();
 		expect(button("发送").disabled).toBe(true);
-		await first.finish("first");
+		await first.finish();
 		expect(button("发送").disabled).toBe(false);
 		expect(view.draft.text).toBe("读取期间编辑");
 		expect(view.draft.files).toMatchObject([{ name: "second.txt", text: "second" }, { name: "first.txt", text: "first" }]);
@@ -144,12 +150,12 @@ describe("读取附件", () => {
 
 	it("不支持的二进制附件报错后仍等待另一批文件", async () => {
 		const { view } = await composer("草稿");
-		const delayed = delayedFile("pending.txt");
+		const delayed = delayedFile("pending.txt", "成功附件");
 		await dropFiles([delayed.file]);
 		await dropFiles([new File([new Uint8Array([0])], "binary.bin")]);
 		expect(document.querySelector('[role="alert"]')?.textContent).toContain("不支持二进制附件");
 		expect(button("发送").disabled).toBe(true);
-		await delayed.finish("成功附件");
+		await delayed.finish();
 		expect(button("发送").disabled).toBe(false);
 		expect(view.draft.files).toMatchObject([{ name: "pending.txt", text: "成功附件" }]);
 	});
@@ -160,15 +166,12 @@ describe("读取附件", () => {
 		const prepareDrop = vi.fn().mockResolvedValueOnce(insert).mockReturnValueOnce(plan.promise);
 		Object.defineProperty(window, "opi", { configurable: true, value: { prepareDrop } });
 		const { view, render, initial } = await composer();
-		const first = delayedFile("first.txt");
+		const first = delayedFile("first.txt", "不应写入");
 		await dropFiles([first.file]);
-		const late = new File(["迟到附件"], "late.txt");
-		const read = vi.spyOn(late, "arrayBuffer");
-		await dropFiles([late]);
+		await dropFiles([new File(["迟到附件"], "late.txt")]);
 		const next = await render({ ...initial, sessionId: "next" });
-		await first.finish("不应写入");
+		await first.finish();
 		await act(async () => plan.resolve(insert));
-		expect(read).not.toHaveBeenCalled();
 		expect(view.draft.files).toEqual([]);
 		expect(next.draft.files).toEqual([]);
 		expect(document.querySelector('[role="alert"]')).toBeNull();

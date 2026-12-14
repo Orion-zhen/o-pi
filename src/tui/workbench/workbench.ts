@@ -6,7 +6,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { canReferenceFile } from "../../protocol/workspace.ts";
 import type { HostConnection } from "../../protocol/connection.ts";
-import type { ClientAction } from "../../protocol/actions.ts";
+import type { ClientAction, ReportKind } from "../../protocol/actions.ts";
 import type { SessionNotice } from "../../protocol/dialogs.ts";
 import type { OfflineHistory, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { HostEvent } from "../../protocol/events.ts";
@@ -45,6 +45,7 @@ export class Workbench extends TuiAltScreen {
 	history: SessionSnapshot | OfflineHistory | null = null;
 	stats: StatsSnapshot | undefined;
 	private telemetry: LiveTelemetryReport | undefined;
+	private report: ReportKind | undefined;
 	notices: SessionNotice[] = [];
 	private readonly drafts = new Map<string, Draft>();
 
@@ -129,7 +130,7 @@ export class Workbench extends TuiAltScreen {
 			case "telemetry": return this.popups.show({
 				kind: "text", title: "遥测", preferredWidth: 68,
 				text: (theme, width) => this.telemetry ? telemetryText(this.telemetry, theme, width) : theme.muted("暂无数据"),
-			});
+			}, "telemetry");
 			default: return this.popups.panel({ kind: name });
 		}
 	};
@@ -320,6 +321,12 @@ export class Workbench extends TuiAltScreen {
 	protected override doRender() {
 		// pi-tui 通过请求重绘通知缩放和上层浮窗关闭。
 		this.syncPanel();
+		const report = this.popups.kind === "telemetry" ? "telemetry"
+			: this.panel === "open" && this.side.tab === "stats" ? "sessionStats" : undefined;
+		if (this.report !== report) {
+			this.report = report;
+			void this.client.dispatch({ action: "observe", visible: true, ...(report && { report }) }, null).catch(this.error);
+		}
 		super.doRender();
 	}
 
@@ -335,7 +342,7 @@ export class Workbench extends TuiAltScreen {
 	}
 
 	protected override dispatchMouseToOverlay(event: TuiMouseEvent) {
-		const bounds = (this.popups.handle ?? this.floating)?.getBounds();
+		const bounds = this.popups.kind ? this.popups.bounds : this.floating?.getBounds();
 		if (!bounds || event.x >= bounds.col && event.x < bounds.col + bounds.width && event.y >= bounds.row && event.y < bounds.row + bounds.height) {
 			return super.dispatchMouseToOverlay(event);
 		}
@@ -348,7 +355,7 @@ export class Workbench extends TuiAltScreen {
 		const last = this.lastPress;
 		this.lastPress = undefined;
 		const { composer, side, snapshot } = this;
-		if (this.popups.handle || !composer.focused && !side.focused) return false;
+		if (this.popups.kind || !composer.focused && !side.focused) return false;
 		// 旧终端的 ESC p 同时匹配 Alt+↑，优先作为反向切换模型。
 		const key = matchesKey(data, "alt+p") ? "alt+p" : parseKey(data);
 		if ((key === "ctrl+c" || key === "ctrl+x") && this.hasActiveSelection()) {

@@ -1,6 +1,7 @@
 import type { AgentSessionEvent } from "../../harness/session/events.ts";
+import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
-import { summarizeSessionUsage } from "../../harness/observability/stats/usage.ts";
+import { emptyTotals, type Pricing, summarizeSessionUsage } from "../../harness/observability/stats/usage.ts";
 import { TranscriptHistory } from "../history/projection.ts";
 import { LiveTools } from "./live-tools.ts";
 import type { AttachmentStore } from "../history/attachment-store.ts";
@@ -11,8 +12,12 @@ export class SessionTranscript {
 	private history: TranscriptHistory;
 	private tools: LiveTools;
 	private stream: MessageStream;
-	constructor(private manager: SessionManager, payloads: AttachmentStore) {
-		this.history = new TranscriptHistory(payloads);
+	private stats: SessionSnapshot["stats"] = emptyTotals();
+	constructor(private manager: SessionManager, payloads: AttachmentStore, models: Pricing) {
+		this.history = new TranscriptHistory(payloads, entries => {
+			const { usage, cache } = summarizeSessionUsage(entries, models);
+			this.stats = { ...usage, ...(cache.latestHitRate !== undefined && { latestHitRate: cache.latestHitRate }) };
+		});
 		this.tools = new LiveTools(payloads);
 		this.stream = new MessageStream(payloads);
 	}
@@ -40,11 +45,10 @@ export class SessionTranscript {
 	}
 
 	snapshot() {
-		const { usage } = summarizeSessionUsage(this.manager.getEntries());
+		const history = this.history.project(this.manager);
 		return {
 			sessionId: this.manager.getSessionId(), leafId: this.manager.getLeafId(), name: this.manager.getSessionName() ?? "未命名会话",
-			...this.history.project(this.manager), liveTools: this.tools.project(), streamingMessage: this.stream.project(),
-			stats: { tokens: usage.totalObservedTokens, cost: usage.costUsd ?? 0, costFromProvider: usage.costFromProvider === true },
+			...history, stats: this.stats, liveTools: this.tools.project(), streamingMessage: this.stream.project(),
 		};
 	}
 }

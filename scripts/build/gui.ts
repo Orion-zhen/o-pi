@@ -1,10 +1,15 @@
-import { cp, mkdir, rename, rm } from "node:fs/promises";
+import { cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { build } from "vite";
+import { hashedAsset } from "../../src/gui/backend/web-assets.ts";
 import config from "../../vite.gui.config.ts";
 import { waitForBuilds } from "./parallel.ts";
 import { buildReader } from "./reader.ts";
+
+const compress = promisify(gzip);
 
 export async function buildGui(dir: string, output: string) {
 	const outDir = path.join(dir, "gui");
@@ -24,7 +29,12 @@ export async function buildGui(dir: string, output: string) {
 	const maps = path.join(output, "gui-maps");
 	await rm(maps, { recursive: true, force: true });
 	await mkdir(maps, { recursive: true });
-	const mappings = result.output.filter(item => item.fileName.endsWith(".map"));
-	await waitForBuilds(mappings.map(({ fileName }) => rename(path.join(outDir, fileName), path.join(maps, path.basename(fileName)))));
+	await waitForBuilds(result.output.map(async item => {
+		const file = path.join(outDir, item.fileName);
+		if (file.endsWith(".map")) await rename(file, path.join(maps, path.basename(file)));
+		else if (hashedAsset.test(item.fileName)) {
+			await writeFile(file + ".gz", await compress(item.type === "chunk" ? item.code : item.source));
+		}
+	}));
 	return result;
 }

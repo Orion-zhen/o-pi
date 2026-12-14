@@ -2,7 +2,7 @@ import { availableParallelism } from "node:os";
 import type { SessionSearchHit, SessionSearchPage } from "../../protocol/session-search.ts";
 import { compileSearchTerms } from "../../protocol/match-search-terms.ts";
 import { readSessionFile } from "../../harness/session/history/summary-reader.ts";
-import { readSessionIndex } from "../../harness/session/history/catalog.ts";
+import { readSessionIndex, sessionSummaries, type SessionSummaryCache } from "../../harness/session/history/catalog.ts";
 
 export type SearchBatch = Omit<SessionSearchPage, "done">;
 const concurrency = Math.max(4, Math.min(8, Math.floor(availableParallelism() / 2)));
@@ -27,6 +27,8 @@ async function searchFile(file: string, match: ReturnType<typeof compileSearchTe
 
 /** 所有客户端共享文件并发预算，查询之间不共享正文或匹配状态。 */
 export class SessionSearch {
+	constructor(private summaries: SessionSummaryCache) {}
+
 	private active = 0;
 	private waiting = new Set<() => void>();
 	private async read<T>(operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
@@ -46,8 +48,10 @@ export class SessionSearch {
 
 	async *search(cwd: string, text: string, signal: AbortSignal): AsyncGenerator<SearchBatch, void> {
 		const match = compileSearchTerms(text);
-		const { sessions } = await readSessionIndex([cwd], signal,
-			(file, reader) => this.read(() => readSessionFile(file, reader, signal), signal));
+		const sessions = sessionSummaries(await readSessionIndex([cwd], signal, {
+			cache: this.summaries,
+			read: (file, reader) => this.read(() => readSessionFile(file, reader, signal), signal),
+		}));
 		signal.throwIfAborted();
 		const remaining: string[] = [];
 		let hits: SessionSearchHit[] = [];

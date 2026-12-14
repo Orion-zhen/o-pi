@@ -8,8 +8,10 @@ import type { StatsSnapshot, ToolStats } from "./types.ts";
 import { summarizeSessionUsage } from "./usage.ts";
 
 /** 用量和调用统计覆盖全会话，上下文统计只看当前分支。 */
-export async function sessionStats(session: WorkspaceSession, workspace: HarnessWorkspace): Promise<StatsSnapshot> {
+export async function sessionStats(session: WorkspaceSession, workspace: HarnessWorkspace, signal: AbortSignal): Promise<StatsSnapshot> {
+	signal.throwIfAborted();
 	const systemPrompt = await session.readSystemPrompt();
+	signal.throwIfAborted();
 	const { sessionManager, loadout, model, thinkingLevel } = session;
 	const entries = sessionManager.getEntries();
 	const projection = sessionManager.buildSessionProjection();
@@ -36,7 +38,7 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 		context: await buildContextBreakdown({
 			usage: contextWindow > 0 ? contextUsage(projection, contextWindow) : undefined,
 			systemPrompt, activeTools, model, messages: projection.messages,
-		}),
+		}, signal),
 		tools: collectTools(messages, activeTools.length, toolCount),
 		generatedAt: new Date().toISOString(),
 	};
@@ -88,6 +90,16 @@ function ensureToolStats(map: Map<string, { calls: number; failures: number; out
 	return created;
 }
 
+const outputChars = new WeakMap<ToolResultMessage["content"], number>();
+
 function countContentChars(content: ToolResultMessage["content"]): number {
-	return content.reduce((total, part) => total + (part.type === "text" ? [...part.text].length : part.data.length), 0);
+	const cached = outputChars.get(content);
+	if (cached !== undefined) return cached;
+	let chars = 0;
+	for (const part of content) {
+		if (part.type === "image") chars += part.data.length;
+		else for (const _ of part.text) chars++;
+	}
+	outputChars.set(content, chars);
+	return chars;
 }

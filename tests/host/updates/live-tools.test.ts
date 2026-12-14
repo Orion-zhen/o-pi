@@ -43,7 +43,7 @@ it("脚本中命令的在途查询读取最新进度，脚本结算后释放日�
 it("并行写入和读取结束后，历史沿用完整差异和图片引用", () => {
 	const payloads = new AttachmentStore();
 	const manager = createTestSession();
-	const transcript = new SessionTranscript(manager, payloads);
+	const transcript = new SessionTranscript(manager, payloads, { isConfiguredFree: () => false });
 	const write = start("save", "write", { path: "report.md", content: "x".repeat(70_000) });
 	const read = start("image", "read", { path: "image.png" });
 	manager.appendMessage(assistant([write, read].map(tool => ({

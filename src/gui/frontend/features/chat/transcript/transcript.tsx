@@ -39,16 +39,23 @@ export const Transcript = memo(function Transcript({ source, entryIds = noEntrie
 	if (!rows.length) return null;
 	return <TranscriptNavigation>
 		<AnimatePresence initial={false} presenceAffectsLayout={false}>{rows.map((row, index) =>
-			<Fade initial={index < initialCount.current ? false : fade.initial} key={row.key} className="transcript-row" data-first={index === 0}
-				role="article" tabIndex={-1} aria-label={`消息 ${index + 1}`} aria-description="上下键浏览，回车进入操作，Esc 返回消息">
-				<AnimatePresence initial={false} presenceAffectsLayout={false}>
-					{row.kind === "message" ? <Message key={row.key} value={row.message} entryId={entryIds[row.messageIndex]} />
-						: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} />
-						: <InlineNotices key={row.group.latestId} group={row.group} live={row.live} clear={row.clear} />}
-				</AnimatePresence>
-			</Fade>
+			<TimelineRow key={row.key} row={row} index={index} animate={index >= initialCount.current} entryIds={entryIds} />
 		)}</AnimatePresence>
 	</TranscriptNavigation>;
+});
+
+// 流式追加时已完成的行保持引用不变，连同行内动画一起复用。
+const TimelineRow = memo(function TimelineRow({ row, index, animate, entryIds }: {
+	row: Row; index: number; animate: boolean; entryIds: (string | undefined)[];
+}) {
+	return <Fade initial={animate ? fade.initial : false} className="transcript-row" data-first={index === 0}
+		role="article" tabIndex={-1} aria-label={`消息 ${index + 1}`} aria-description="上下键浏览，回车进入操作，Esc 返回消息">
+		<AnimatePresence initial={false} presenceAffectsLayout={false}>
+			{row.kind === "message" ? <Message key={row.key} value={row.message} entryId={entryIds[row.messageIndex]} />
+				: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} />
+				: <InlineNotices key={row.group.latestId} group={row.group} live={row.live} clear={row.clear} />}
+		</AnimatePresence>
+	</Fade>;
 });
 
 function InlineNotices({ group, live, clear }: InlineNotice) {

@@ -23,7 +23,7 @@ import type { TakeRemoteWorkspace } from "../workspace/open.ts";
 import type { HostEvent } from "../../protocol/events.ts";
 import type { AppClient } from "../client.ts";
 import { sessionHandlers } from "./handlers.ts";
-import type { SessionControlAction } from "../../protocol/actions.ts";
+import type { ReportKind, SessionControlAction } from "../../protocol/actions.ts";
 import type { ClientQueryResults, SessionQuery } from "../../protocol/queries.ts";
 
 export type SessionListener = (event: HostEvent) => void;
@@ -56,7 +56,7 @@ export class HostSession {
 	private manager: SessionManager | undefined;
 	private resources: Resources = { state: "unloaded" };
 	private approvalStore = new SessionApprovalStore();
-	private listeners = new Set<SessionListener>();
+	private listeners = new Map<SessionListener, ReportKind | undefined>();
 	private holds = 0;
 	private closed = false;
 	private deleting = false;
@@ -116,25 +116,34 @@ export class HostSession {
 	get needsCollection(): boolean { return (this.resources.state === "ready" || this.resources.state === "offline") && !this.observed; }
 
 	readonly emit = (event: HostEvent) => {
-		for (const listener of this.listeners) listener(event);
+		for (const [listener, report] of this.listeners) {
+			if ((event.type === "sessionStats" || event.type === "telemetry") && report !== event.type) continue;
+			listener(event);
+		}
 	};
-	subscribe(listener: SessionListener): () => void {
-		const first = !this.observed;
-		this.listeners.add(listener);
-		if (first) this.updates?.updateReports();
+	get reportKinds() { return new Set(this.listeners.values()); }
+	setReport(listener: SessionListener, report: ReportKind | undefined): void {
+		if (this.listeners.get(listener) === report) return;
+		this.listeners.set(listener, report);
+		this.updates?.updateReports();
+		this.updates?.reports.replay(listener, report);
+	}
+	subscribe(listener: SessionListener, report: ReportKind | undefined): () => void {
+		this.listeners.set(listener, report);
+		this.updates?.updateReports();
 		this.touch();
 		return () => {
 			this.listeners.delete(listener);
-			if (!this.observed) this.updates?.updateReports();
+			this.updates?.updateReports();
 			this.captureFile();
 			this.touch();
 		};
 	}
-	replay(listener: SessionListener): void {
+	replay(listener: SessionListener, report: ReportKind | undefined): void {
 		const dialogs = this.dialogs;
 		listener({ type: "dialogs", value: dialogs?.list() ?? [] });
 		listener({ type: "notices", value: dialogs ? [...dialogs.notices] : [] });
-		if (this.updates) return this.updates.replay(listener);
+		if (this.updates) return this.updates.replay(listener, report);
 		listener(this.offline ? { type: "offlineHistory", value: this.offline.value } : { type: "snapshot", value: null });
 	}
 	private touch(): void { this.used = Date.now(); this.notify(false); }

@@ -6,7 +6,7 @@ import { getSessionsDir } from "../../harness/platform/storage/agent-paths.ts";
 const missing = (error: unknown) => error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 
 /** 父目录监听负责历史根目录的首次创建、删除和替换。 */
-export function watchSessionDirectory(changed: (directory: string | null) => void, reportError: (error: unknown) => void): () => void {
+export function watchSessionDirectory(changed: (directory: string | null, file?: string) => void, reportError: (error: unknown) => void): () => void {
 	const root = getSessionsDir();
 	const parent = path.dirname(root);
 	const roots = [root, ...remoteHistoryRoots()];
@@ -46,7 +46,7 @@ export function watchSessionDirectory(changed: (directory: string | null) => voi
 		}
 		for (const dir of directories) {
 			if (!watchers.has(dir)) observe(dir, (_, file) => {
-				if (!file || file.endsWith(".jsonl")) changed(dir);
+				if (!file || file.endsWith(".jsonl")) changed(dir, file ?? undefined);
 			});
 		}
 	}
@@ -54,7 +54,7 @@ export function watchSessionDirectory(changed: (directory: string | null) => voi
 	function connect(dir: string) {
 		if (dir !== root) return observe(dir, (event, name) => {
 			if (!name || event === "rename" && name.split(path.sep).length <= 2) changed(null);
-			else if (name.endsWith(".jsonl")) changed(path.dirname(path.join(dir, name)));
+			else if (name.endsWith(".jsonl")) changed(path.dirname(path.join(dir, name)), path.basename(name));
 		}, true);
 		observe(root, (_, name) => {
 			syncLocal(name);

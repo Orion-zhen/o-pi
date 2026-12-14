@@ -102,7 +102,7 @@ export function sshWorkspaceTests(context: () => { host: AppClient; cwd: string 
 		const copy = path.join(path.dirname(local.file), "copied.jsonl");
 		await mkdir(path.dirname(copy), { recursive: true });
 		await writeFile(copy, JSON.stringify({ type: "session", version: 3, id: "copied", timestamp: new Date().toISOString(), cwd: dir }) + "\n");
-		expect((await readSessionIndex()).files.map(entry => entry.path)).not.toContain(copy);
+		expect((await readSessionIndex()).map(entry => entry.path)).not.toContain(copy);
 		await expect(host.dispatch({ action: "openSession", path: copy }, null)).rejects.toThrow("工作区不匹配");
 		expect(host.selected).toBe(local);
 	});
@@ -219,7 +219,7 @@ export function sshWorkspaceTests(context: () => { host: AppClient; cwd: string 
 			const temporary = await connect.mock.results[0]?.value;
 			expect(temporary?.disconnected()).toBe(true);
 			expect(host.selected).toBe(source);
-			expect((await readSessionIndex([location])).sessions).toHaveLength(1);
+			expect((await readSessionIndex([location])).filter(entry => entry.summary)).toHaveLength(1);
 		} finally { connect.mockRestore(); try { await host.host.dispose(); } finally { await sshd.dispose(); } }
 	});
 
@@ -250,7 +250,7 @@ export function sshWorkspaceTests(context: () => { host: AppClient; cwd: string 
 			const file = remote.selected?.file;
 			if (!file) throw new Error("缺少 SSH 会话文件");
 			expect(SessionManager.open(file).getCwd()).toBe(path.dirname(file));
-			expect((await readSessionIndex([location])).sessions).toEqual([expect.objectContaining({ cwd: location, path: file })]);
+			expect((await readSessionIndex([location])).filter(entry => entry.summary)).toEqual([expect.objectContaining({ cwd: location, path: file })]);
 			const id = readSnapshot(remote).sessionId;
 			await dispatchCurrent(remote, { action: "new" });
 			await remote.dispatch({ action: "openSession", path: file }, null);

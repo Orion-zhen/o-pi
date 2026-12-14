@@ -59,7 +59,7 @@ describe("磁盘变更自动推送历史目录", () => {
 		const host = new AppHost();
 		try { await host.rename(file, "离线会话", host.createClient()); }
 		finally { await host.dispose(); }
-		expect((await readSessionIndex([location])).sessions[0]).toMatchObject({ cwd: location, title: "离线会话" });
+		expect((await readSessionIndex([location]))[0]?.summary).toMatchObject({ cwd: location, title: "离线会话" });
 		await rm(path.join(agentDir, `${protocol}-workspaces`), { recursive: true });
 		await expect.poll(() => catalog.workspaces?.some(w => w.path === location)).toBe(false);
 	});

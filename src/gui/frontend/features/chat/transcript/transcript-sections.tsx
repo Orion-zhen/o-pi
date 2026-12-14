@@ -120,7 +120,9 @@ const Activity = memo(function Activity({ id, items, tracking, animateInitial }:
 }) {
 	const [open, setOpen] = useAutoFold(`activity:${id}`, tracking);
 	const { counts, pruned } = summarizeActivity(items);
-	return <Disclosure className="reply-process reply-activity" open={open} onOpenChange={setOpen} summary={<>
+	// 历史组首次展开才挂载工具。实时新增的组仍在到达时播放入场动画。
+	return <Disclosure className="reply-process reply-activity" lazy={!animateInitial}
+		data-entry-ids={items.map(item => item.entryId).filter(Boolean).join(" ")} open={open} onOpenChange={setOpen} summary={<>
 		<ReplyStatusLabel className={`pruned-text${pruned ? " pruned-text-active" : ""}`} active={tracking}>思考与工具</ReplyStatusLabel>
 		<span className={`reply-counts pruned-text${pruned ? " pruned-text-active" : ""}`}>{counts}</span>
 	</>}><div className="reply-process-content"><AnimatePresence initial={animateInitial}>

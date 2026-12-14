@@ -323,7 +323,7 @@ it("审批弹窗显示前忽略回车，建议到达时保留用户选中的拒�
 		if (event.type !== "dialogs" || !event.value.length) return;
 		unsubscribe();
 		terminal.input("\r");
-	});
+	}, undefined);
 	terminal.type("写入 notes.txt\r");
 	try {
 		await shown("正在审查");

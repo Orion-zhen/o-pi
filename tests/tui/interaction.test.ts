@@ -154,6 +154,21 @@ it("底栏按宽度展示上下文容量和统计用量，紧凑时保留模型�
 	expect(screen().at(-1)).toMatch(/%.*test:off/);
 });
 
+it.each([false, true])("底栏和统计页区分未定价与零费用，服务商返回费用：%s", async totalFromProvider => {
+	const manager = SessionManager.create(cwd);
+	manager.appendSessionInfo("费用检查");
+	const message = assistant([{ type: "text", text: "完成" }], "stop");
+	message.usage.cost.totalFromProvider = totalFromProvider;
+	manager.appendMessage(message);
+	await start();
+	await click("费用检查");
+	await shown("↑1 ↓1");
+	expect(screen().at(-1)?.includes("$0.000")).toBe(totalFromProvider);
+	await click("统计");
+	await shown("对话轮次");
+	expect(screen().join("\n").includes("$0.0000")).toBe(totalFromProvider);
+});
+
 it("输入长草稿时仍可见运行提示与上方隐藏行数，点击停止取回未发消息", async () => {
 	const pending = Promise.withResolvers<{ text: string }>();
 	reply.mockReturnValueOnce(pending.promise);

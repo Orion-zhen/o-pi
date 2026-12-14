@@ -137,6 +137,19 @@ describe("grep text search", () => {
 		expect(firstRegion(semantic)).toMatchObject({ kind: "text", query_match: "semantic", matched_by: ["lexical"] });
 	});
 
+	it("按英文词组查找带缩写的函数名", async () => {
+		await writeFile(path.join(testContext.workspace, "service.ts"), "export function startHTTPServer() {}\n");
+		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "http server" }));
+		expect(firstRegion(result)).toMatchObject({ path: "service.ts", symbol: "startHTTPServer" });
+	});
+
+	it("用中文短语搜索函数内的注释时展示匹配行", async () => {
+		await writeFile(path.join(testContext.workspace, "service.ts"), "function setup() {\n  // 工作区 配置\n}\n");
+		const result = expectGrepSuccess(await grepWorkspaceFiles(testContext.workspace, { query: "工作区-配置" }));
+		expect(firstRegion(result)).toMatchObject({ path: "service.ts", kind: "text", start_line: 2 });
+		expect(formatCompactGrepResult(result)).toContain("工作区 配置");
+	});
+
 	it("同文件 text region 只在模型文本中分组，候选和结果限制仍逐行计算", async () => {
 		await testContext.useConfig({ grep_result_limit: 2, grep_regional_display_limit: 1 });
 		await writeFile(path.join(testContext.workspace, "grouped.conf"), [

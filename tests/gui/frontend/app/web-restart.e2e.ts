@@ -21,7 +21,7 @@ test("启动目录不存在时显示错误，选择有效目录后退出错误�
 	} finally { await page.context().close(); await backend.close(); }
 });
 
-test("同一服务断线后继续会话，服务重启后旧标签页提示刷新", async ({ page, workspace: { cwd, env } }) => {
+test("同一服务断线后恢复会话和报告订阅，服务重启后旧标签页提示刷新", async ({ page, workspace: { cwd, env } }, info) => {
 	let backend = startWebProcess(cwd, env);
 	try {
 		const drop = Promise.withResolvers<() => void>();
@@ -34,12 +34,18 @@ test("同一服务断线后继续会话，服务重启后旧标签页提示刷�
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await expect(editor).toBeEditable();
 		await editor.fill("保留草稿");
+		const report = page.getByRole("tabpanel", { name: "会话统计" }).getByRole("button", { name: "会话详情" });
+		if (info.project.name === "desktop") {
+			await page.getByRole("tab", { name: "会话统计" }).click();
+			await expect(report).toBeVisible();
+		}
 		const reconnect = page.waitForEvent("websocket");
 		(await drop.promise)();
 		await expect(page.getByRole("heading", { name: "正在加载" })).toBeVisible();
 		await reconnect;
 		await expect(page.locator(".connection-status")).toHaveText("就绪");
 		await expect(editor).toHaveValue("保留草稿");
+		if (info.project.name === "desktop") await expect(report).toBeVisible();
 		await backend.close();
 		backend = startWebProcess(cwd, env, { port: new URL(url).port });
 		await backend.ready();

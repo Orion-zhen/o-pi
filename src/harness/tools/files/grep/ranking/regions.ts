@@ -35,16 +35,26 @@ export function buildRankedRegions(
 		return { regions: rankCodeRegions(plan, [...regions.values()]), droppedRelated: 0 };
 	}
 	const byId = new Map(relatedRegions(files).map(region => [region.id, region]));
-	const units = files.flatMap((file) => file.analysis.units).filter(hasStructuralRange);
-	const groupedAnchors = groupLexicalAnchors(scan.anchors, units);
-	const entries = [
-		...anchoredUnitCandidates(groupedAnchors, units, plan.queryTerms, limits.grep_regional_display_limit),
-		...lexicalAnchorCandidates(groupedAnchors.get(undefined) ?? [], plan.queryTerms),
-	];
-	mergeEntries(byId, entries);
+	mergeEntries(byId, lexicalCandidates(plan, scan.anchors, files, limits.grep_regional_display_limit));
 	const ranked = rankCodeRegions(plan, [...byId.values()]);
 	const regions = ranked.slice(0, limits.grep_related_result_limit);
 	return { regions, droppedRelated: ranked.length - regions.length };
+}
+
+function lexicalCandidates(
+	plan: QueryPlan,
+	anchors: readonly LexicalTextAnchor[],
+	files: readonly GrepFileAnalysis[],
+	displayLimit: number,
+): LocalEntry[] {
+	if (plan.queryTerms.length === 0) return lexicalAnchorCandidates(anchors, plan);
+	const paths = new Set(anchors.map(anchor => anchor.path));
+	const units = files.filter(file => paths.has(file.analysis.path)).flatMap(file => file.analysis.units).filter(hasStructuralRange);
+	const grouped = groupLexicalAnchors(anchors, units);
+	return [
+		...anchoredUnitCandidates(grouped, units, plan.queryTerms, displayLimit),
+		...lexicalAnchorCandidates(grouped.get(undefined) ?? [], plan),
+	];
 }
 
 function anchoredUnitCandidates(
@@ -72,7 +82,7 @@ function anchoredUnitCandidates(
 			.filter((anchor) => !anchor.matchedTerms.every(term => declarationTerms.has(term)))
 			.sort(compareAnchors)
 			.slice(0, displayLimit)
-			.map(anchorDisplayLine);
+			.map(anchor => anchorDisplayLine(anchor, anchor.matchedTerms));
 		const quality = matchedTerms.length * 1_000
 			+ anchors.reduce((score, anchor) => score + anchor.matchedTerms.length * 100 + (anchor.phrase ? 250 : 0), 0)
 			- Math.max(0, item.endLine - item.startLine);
@@ -99,7 +109,7 @@ function groupLexicalAnchors(anchors: readonly LexicalTextAnchor[], units: reado
 
 function lexicalAnchorCandidates(
 	anchors: readonly LexicalTextAnchor[],
-	queryTerms: readonly string[],
+	{ queryTerms, targetQuery }: QueryPlan,
 ): LocalEntry[] {
 	const result: LocalEntry[] = [];
 	for (const anchor of anchors) {
@@ -117,7 +127,7 @@ function lexicalAnchorCandidates(
 				endByte: anchor.byteEnd,
 				kind: "text",
 				signals: [highCoverage ? "lexical_high_coverage" : "lexical"],
-				displayLines: [anchorDisplayLine(anchor)],
+				displayLines: [anchorDisplayLine(anchor, anchor.matchedTerms.length ? anchor.matchedTerms : [targetQuery])],
 			}),
 		});
 	}
@@ -154,8 +164,8 @@ function passesCoverage(matched: number, total: number): boolean {
 	return matched >= Math.max(2, Math.ceil(total * 0.6));
 }
 
-function anchorDisplayLine(anchor: LexicalTextAnchor): GrepDisplayLine {
-	const focus = firstTermFocus(anchor.lineText, anchor.matchedTerms);
+function anchorDisplayLine(anchor: LexicalTextAnchor, terms: readonly string[]): GrepDisplayLine {
+	const focus = firstTermFocus(anchor.lineText, terms);
 	return { line: anchor.line, text: compactDisplayLine(anchor.lineText, focus.start, focus.end), type: "evidence" };
 }
 

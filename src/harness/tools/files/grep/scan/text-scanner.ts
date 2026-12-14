@@ -55,6 +55,7 @@ interface PreparedTextQuery {
 	readonly queryMode: QueryPlan["queryMode"];
 	readonly matcher: GrepLineMatcher;
 	readonly matchTerms: (line: string) => readonly string[];
+	readonly prefilter: readonly string[] | undefined;
 	readonly phrase: string;
 }
 
@@ -79,6 +80,8 @@ export async function scanInventoryText(
 			queryMode: plan.queryMode,
 			matcher,
 			matchTerms: createTextTokenMatcher(plan.queryTerms),
+			// 限制每行的子串扫描次数。受语言环境影响的非 ASCII 词仍逐个标识符匹配。
+			prefilter: plan.queryTerms.length <= 8 && plan.queryTerms.every(term => /^[\w$]+$/.test(term)) ? plan.queryTerms : undefined,
 			phrase: plan.targetQuery.toLocaleLowerCase(),
 		}, context);
 	} catch (error) {
@@ -192,10 +195,12 @@ async function scanFile(
 				fileHits.push(createTextHit(file.path, line, match, query.queryMode));
 			}
 		}
+		if (!query.phrase) return;
+		const normalized = line.text.toLocaleLowerCase();
+		const hasPhrase = normalized.includes(query.phrase);
+		if (!hasPhrase && query.prefilter && !query.prefilter.some(term => normalized.includes(term))) return;
 		const lineTerms = query.matchTerms(line.text);
 		for (const term of lineTerms) matchedTerms.add(term);
-		const hasPhrase = query.phrase.length > 0
-			&& line.text.toLocaleLowerCase().includes(query.phrase);
 		if (lineTerms.length > 0 || hasPhrase) {
 			totalAnchors += 1;
 			if (anchors.length < MAX_ANCHORS_PER_FILE) {

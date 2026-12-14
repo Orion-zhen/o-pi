@@ -5,8 +5,9 @@ import ipaddr from "ipaddr.js";
 
 const REMOTE_TIMEOUT_MS = 350;
 export const ESTIMATED_IMAGE_TOKENS = 1200;
-const REMOTE_TOKEN_CACHE_MAX_ENTRIES = 128;
-const remoteCache = new Map<string, TokenCount>();
+// 仅缓存统计用的计数和摘要，避免持有会话正文。同步工具预算不走此缓存。
+const TOKEN_CACHE_MAX_ENTRIES = 2048;
+const tokenCache = new Map<string, TokenCount>();
 const unavailableRemoteBases = new Set<string>();
 
 type BpeMethod = "o200k_base" | "cl100k_base" | "o200k_harmony";
@@ -26,7 +27,11 @@ const bpeStates: Record<BpeMethod, BpeState> = {
 
 export interface TokenCounterScope {
 	modelId?: string;
+}
+
+export interface StatsCounterScope extends TokenCounterScope {
 	baseUrl?: string;
+	signal: AbortSignal;
 }
 
 interface TokenCount {
@@ -41,14 +46,30 @@ interface BpeProfile {
 }
 
 /** 优先使用本机或私网计数服务，本地计数与同步入口共用模型规则。 */
-export async function countTextTokens(text: string, scope: TokenCounterScope): Promise<TokenCount> {
+export async function countTextTokens(text: string, scope: StatsCounterScope): Promise<TokenCount> {
+	scope.signal.throwIfAborted();
 	const profile = resolveBpeProfile(scope);
 	if (text.length === 0) return { ...profile, tokens: 0, confidence: "exact" };
 
-	const remote = await countWithLocalTokenizer(text, scope);
-	if (remote !== undefined) return remote;
-
-	return bpeResult(text, profile, await loadBpeCounter(profile.method));
+	const key = createHash("sha256").update(scope.baseUrl ?? "").update("\0").update(scope.modelId ?? "").update("\0").update(text).digest("hex");
+	const cached = tokenCache.get(key);
+	if (cached) {
+		tokenCache.delete(key);
+		tokenCache.set(key, cached);
+		return cached;
+	}
+	let result = await countWithLocalTokenizer(text, scope);
+	if (!result) {
+		const count = await loadBpeCounter(profile.method);
+		scope.signal.throwIfAborted();
+		result = bpeResult(text, profile, count);
+	}
+	tokenCache.set(key, result);
+	if (tokenCache.size > TOKEN_CACHE_MAX_ENTRIES) {
+		const oldest = tokenCache.keys().next().value;
+		if (oldest !== undefined) tokenCache.delete(oldest);
+	}
+	return result;
 }
 
 /** 同步计算模型可见文本，用于工具输出预算，不触发网络请求。 */
@@ -58,7 +79,7 @@ export function countTextTokensSync(text: string, scope: TokenCounterScope): Tok
 	return bpeResult(text, profile, loadBpeCounterSync(profile.method));
 }
 
-export async function countContentTokens(content: string | Array<TextContent | ImageContent>, scope: TokenCounterScope): Promise<number> {
+export async function countContentTokens(content: string | Array<TextContent | ImageContent>, scope: StatsCounterScope): Promise<number> {
 	if (typeof content === "string") return (await countTextTokens(content, scope)).tokens;
 	let total = 0;
 	for (const part of content) {
@@ -130,35 +151,16 @@ function resolveBpeProfile(scope: TokenCounterScope): BpeProfile {
 	return { method: "o200k_base", confidence: "low" };
 }
 
-async function countWithLocalTokenizer(text: string, scope: TokenCounterScope): Promise<TokenCount | undefined> {
+async function countWithLocalTokenizer(text: string, scope: StatsCounterScope): Promise<TokenCount | undefined> {
 	const baseUrl = localTokenizerBaseUrl(scope.baseUrl);
 	if (!baseUrl || unavailableRemoteBases.has(baseUrl)) return undefined;
-	const cacheKey = createHash("sha256").update(baseUrl).update("\0").update(scope.modelId ?? "").update("\0").update(text).digest("hex");
-	const cached = remoteCache.get(cacheKey);
-	if (cached !== undefined) {
-		remoteCache.delete(cacheKey);
-		remoteCache.set(cacheKey, cached);
-		return cached;
-	}
-
 	for (const request of localTokenizerRequests(baseUrl, text, scope.modelId)) {
-		const tokens = await postTokenize(request.url, request.body);
-		if (tokens === undefined) continue;
-		const counted: TokenCount = { tokens, confidence: "high", method: "remote_tokenize" };
-		setRemoteCache(cacheKey, counted);
-		return counted;
+		const tokens = await postTokenize(request.url, request.body, scope.signal);
+		scope.signal.throwIfAborted();
+		if (tokens !== undefined) return { tokens, confidence: "high", method: "remote_tokenize" };
 	}
 	unavailableRemoteBases.add(baseUrl);
 	return undefined;
-}
-
-function setRemoteCache(key: string, value: TokenCount): void {
-	remoteCache.set(key, value);
-	while (remoteCache.size > REMOTE_TOKEN_CACHE_MAX_ENTRIES) {
-		const oldest = remoteCache.keys().next().value;
-		if (oldest === undefined) return;
-		remoteCache.delete(oldest);
-	}
 }
 
 function localTokenizerRequests(baseUrl: string, text: string, modelId: string | undefined): Array<{ url: string; body: Record<string, unknown> }> {
@@ -168,22 +170,18 @@ function localTokenizerRequests(baseUrl: string, text: string, modelId: string |
 	];
 }
 
-async function postTokenize(url: string, body: Record<string, unknown>): Promise<number | undefined> {
-	const controller = new AbortController();
-	const timeout = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+async function postTokenize(url: string, body: Record<string, unknown>, signal: AbortSignal): Promise<number | undefined> {
 	try {
 		const response = await fetch(url, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(body),
-			signal: controller.signal,
+			signal: AbortSignal.any([signal, AbortSignal.timeout(REMOTE_TIMEOUT_MS)]),
 		});
 		if (!response.ok) return undefined;
 		return parseTokenizeResponse(await response.json());
 	} catch {
 		return undefined;
-	} finally {
-		clearTimeout(timeout);
 	}
 }
 

@@ -51,7 +51,13 @@ test("完成一轮后手动加载技能，刷新和下一轮都不改变卡片�
 	await send("开始下一轮任务");
 	await expect(page.locator(".reply-answer")).toContainText(["技能验证完成", "技能验证完成"]);
 	await expect.poll(order).toEqual(["user", "reply", "skill", "user", "reply"]);
-	await expect(page.locator(".assistant-reply .skill-activity")).toHaveCount(2);
+	for (const reply of await page.locator(".assistant-reply").all()) {
+		await reply.getByRole("button", { name: /^本轮过程/ }).click();
+		await reply.getByRole("button", { name: /^思考与工具/ }).click();
+		const skill = reply.locator(".skill-activity");
+		await expect(skill).toHaveCount(1);
+		await expect(skill).toContainText("gui-model");
+	}
 	await page.reload();
 	await expect.poll(order).toEqual(["user", "reply", "skill", "user", "reply"]);
 	await expect(page.locator(".assistant-reply .skill-message")).toHaveCount(0);

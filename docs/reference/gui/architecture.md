@@ -35,7 +35,8 @@
 
 - [`use-gui.ts`](../../../src/gui/frontend/app/use-gui.ts) 按会话、导航、编辑器、面板、配置、连接和认证组织接口。`use-editor.ts` 管理草稿交互与文件引用，`use-session-commands.ts` 通过 `send` 提交会话操作并保留返回值。全局历史和工作区导航不附带当前会话 ID。
 - [`use-host-state.ts`](../../../src/gui/frontend/app/use-host-state.ts) 在事件入口维护当前会话、快照、草稿、对话框和报告。离线时可浏览历史，只有就绪会话挂载输入区。`SessionViews` 按会话保存草稿、附件与阅读位置。替换空会话时，宿主通过 `draftFrom` 指示前端继承草稿。
-- 入队消息的 ID 用来区分内容相同的消息，不写入历史。会话折叠状态通过 `useSyncExternalStore` 订阅，订阅时写入默认值，渲染时只读。
+- 入队消息的 ID 用来区分内容相同的消息，不写入历史。会话折叠状态按键通过 `useSyncExternalStore` 订阅，订阅时写入默认值，渲染时只读。历史工具组首次展开时挂载，定位消息时先展开所属工具组。
+- [流式 Markdown](../../../src/gui/frontend/ui/content/streaming-markdown.ts) 复用已结束的顶层块，保留新增内容在全文中的位置。正文改写或出现链接、脚注定义时重新解析全文。
 - [`use-operation.ts`](../../../src/gui/frontend/connection/use-operation.ts) 维护单次操作状态并阻止重复提交。卸载后不再调用结果回调，后台任务继续。成功回调自身抛出的错误交给[全局诊断](diagnostics.md)。
 - [`latest-request.ts`](../../../src/gui/frontend/connection/latest-request.ts) 只发布最新读取、输入补全和配置刷新结果。[会话搜索](../host/history.md#历史搜索)在 effect 清理时取消。`WorkspaceState` 按 `cwd` 合并刷新，同一路径串行执行。
 

@@ -27,7 +27,7 @@ function codeConversation() {
 	return snapshot;
 }
 
-test("时间线按消息导航，进入代码块操作后可返回原消息并跳过其他操作", async ({ page }) => {
+test("时间线按消息导航，进入代码块操作后可返回原消息并跳过其他操作", async ({ page }, info) => {
 	const channel = await replayTranscript(page, codeConversation());
 	try {
 		const rows = page.locator(".transcript-row");
@@ -57,6 +57,8 @@ test("时间线按消息导航，进入代码块操作后可返回原消息并�
 		await page.keyboard.press("Escape");
 		await expect(rows.last()).toBeFocused();
 		await page.keyboard.press("ArrowUp");
+		// 窄屏滚到首条消息会在时间线后插入新的 Tab 停靠点。
+		if (info.project.name === "phone") await expect(page.getByRole("button", { name: "回到最新", exact: true })).toBeVisible();
 		await page.keyboard.press("Tab");
 		await expect(page.locator(".transcript :focus")).toHaveCount(0);
 		await page.keyboard.press("Shift+Tab");

@@ -1,6 +1,7 @@
-import { createContext, isValidElement, lazy, memo, Suspense, useContext, useState, type ComponentProps } from "react";
+import { createContext, isValidElement, lazy, memo, Suspense, useContext, useMemo, useState, type ComponentProps } from "react";
 import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type UrlTransform } from "react-markdown";
 import { markdownPlugins } from "../../../shared/markdown.ts";
+import { streamingMarkdown } from "./streaming-markdown.ts";
 import { Hint } from "../tooltip.tsx";
 import { CodeBlock } from "./code-block.tsx";
 import { MermaidBlock } from "./mermaid-block.tsx";
@@ -70,6 +71,8 @@ function MarkdownCode({ children: child }: ComponentProps<"pre">) {
 
 const revealPlugins = [rehypeTextReveal];
 export const MarkdownText = memo(function MarkdownText({ text, reveal = false }: { text: string; reveal?: boolean }) {
-	return <Markdown remarkPlugins={markdownPlugins} rehypePlugins={reveal ? revealPlugins : undefined}
+	const streaming = useContext(Streaming);
+	const plugins = useMemo(() => streaming ? [...markdownPlugins, streamingMarkdown()] : markdownPlugins, [streaming]);
+	return <Markdown remarkPlugins={plugins} rehypePlugins={reveal ? revealPlugins : undefined}
 		components={markdownComponents} urlTransform={markdownUrl}>{stripAnsi(text)}</Markdown>;
 });

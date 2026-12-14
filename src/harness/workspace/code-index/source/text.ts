@@ -4,6 +4,7 @@ const EMPTY_TEXT_TOKENS: readonly string[] = [];
 
 export function compactDeclaration(value: string): string {
 	const compact = value.replace(/\s+/gu, " ").trim();
+	if (compact.length <= DECLARATION_CODE_POINT_LIMIT) return compact;
 	const points = [...compact];
 	return points.length <= DECLARATION_CODE_POINT_LIMIT
 		? compact
@@ -41,11 +42,8 @@ function visitTokenOccurrences(value: string, visit: (token: string) => boolean 
 		if (visit(raw) === false) return;
 		// 小写标识符和数字无法再拆出新词，跳过常见情况的额外正则扫描。
 		if (/^[a-z0-9]+$/u.test(raw)) continue;
-		const parts = raw
-			.replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
-			.replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")
-			.split(/[^A-Za-z0-9]+/u)
-			.filter(Boolean);
-		for (const part of parts) if (visit(part) === false) return;
+		// 在分隔符、驼峰和缩写末尾直接切词，避免构造带空格的中间字符串。
+		const parts = raw.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/);
+		for (const part of parts) if (part && visit(part) === false) return;
 	}
 }

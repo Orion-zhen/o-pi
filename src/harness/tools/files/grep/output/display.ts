@@ -7,6 +7,7 @@ export function compactDisplayLine(
 	focusEnd = focusStart,
 ): string {
 	const limit = DISPLAY_CODE_POINT_LIMIT;
+	if (text.length <= limit) return text;
 	const points = [...text];
 	if (points.length <= limit) return text;
 	const start = codePointOffset(text, focusStart);

@@ -17,7 +17,7 @@ export function sessionSnapshot(): SessionSnapshot {
 		model: null, codexSpeed: null, models: [], scopedModels: [], modelScopeChanged: false, modelServicesRevision: 0,
 		defaultModel: { provider: null, id: null, thinking: "medium" },
 		thinking: "off", context: null,
-		stats: { tokens: 0, cost: 0, costFromProvider: false },
+		stats: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalObservedTokens: 0 },
 		queue: { steering: [], followUp: [] },
 		settings: {
 			cache_warming: "idle", steering_mode: "all", follow_up_mode: "all",

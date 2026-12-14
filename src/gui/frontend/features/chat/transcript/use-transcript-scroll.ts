@@ -131,10 +131,14 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 		},
 		toEntry: (id: string) => {
 			const selector = CSS.escape(id);
-			const target = content.current?.querySelector<HTMLElement>(`.reply-answer [data-entry-id="${selector}"]`) ??
-				content.current?.querySelector<HTMLElement>(`.reply-body [data-entry-id="${selector}"]`) ??
-				content.current?.querySelector<HTMLElement>(`[data-entry-id="${selector}"]`) ??
-				content.current?.querySelector<HTMLElement>(`[data-entry-ids~="${selector}"]`);
+			const entry = `[data-entry-id="${selector}"]`;
+			const group = `[data-entry-ids~="${selector}"]`;
+			const target = content.current?.querySelector<HTMLElement>(`.reply-answer ${entry}`) ??
+				content.current?.querySelector<HTMLElement>(`.reply-body ${entry}`) ??
+				content.current?.querySelector<HTMLElement>(entry) ??
+				// 尚未挂载的工具先定位到折叠容器，展开后再取具体条目。
+				content.current?.querySelector<HTMLElement>(`.reply-activity${group} .collapse-content`) ??
+				content.current?.querySelector<HTMLElement>(group);
 			if (!target) return;
 			interrupt();
 			mode.current = "paused";
@@ -154,7 +158,7 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 			requestAnimationFrame(() => {
 				// 展开后的尺寸稳定再定位，反向操作取消的过渡也视为结束。
 				const animations = expanding.flatMap((body) => body.getAnimations().map((animation) => animation.finished));
-				void Promise.allSettled(animations).then(() => centerTarget(target, version));
+				void Promise.allSettled(animations).then(() => centerTarget(target.querySelector<HTMLElement>(entry) ?? target, version));
 			});
 		},
 		onScroll: () => {

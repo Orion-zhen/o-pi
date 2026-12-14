@@ -164,7 +164,10 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			const { host, cwd, events } = context();
 			await rm(path.join(cwd, "input.txt"));
 			const latest = () => events.findLast((event) => event.type === "sessionStats");
-			const telemetry = () => events.findLast((event) => event.type === "telemetry");
+			const other = host.host.createClient(host.selected?.id);
+			const telemetry = () => replayEvents(other).find((event) => event.type === "telemetry");
+			await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
+			await other.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
 			await dispatchCurrent(host, prompt("执行工具"));
 			await expect.poll(latest).toMatchObject({
 				sessionId: readSnapshot(host).sessionId,
@@ -175,6 +178,11 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			});
 			await expect.poll(telemetry).toMatchObject({ sessionId: readSnapshot(host).sessionId, value: { session_id: readSnapshot(host).sessionId, pending_calls: 0 } });
 			expect(replayEvents(host).find((event) => event.type === "sessionStats")).toEqual(latest());
+			expect(events.some(event => event.type === "telemetry")).toBe(false);
+			expect(replayEvents(other).some(event => event.type === "sessionStats")).toBe(false);
+			await other.dispatch({ action: "observe", visible: true }, null);
+			expect(telemetry()).toBeUndefined();
+			other.close();
 			const user = readSnapshot(host).entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
 			if (!user) throw new Error("缺少用户消息");
 			await dispatchCurrent(host, { action: "label", entryId: user.id, label: "定位标记" });

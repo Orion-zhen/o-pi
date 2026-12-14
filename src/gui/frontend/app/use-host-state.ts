@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { SessionActivity, WorkspaceInfo } from "../../../protocol/session-snapshot.ts";
 import type { SessionInfo } from "../../../harness/session/history/types.ts";
+import type { ReportKind } from "../../../protocol/actions.ts";
 import type { ClientEvent } from "../../../protocol/events.ts";
 import { SessionViews } from "@/features/sessions/session-views.ts";
 import type { SessionState } from "@/features/sessions/session-state.ts";
@@ -20,7 +21,7 @@ export function useHostState() {
 		current.current = next;
 		setSelection(next);
 	}
-	function receive(event: ClientEvent) {
+	function receive(event: ClientEvent, report: ReportKind | undefined) {
 		const selected = current.current;
 		switch (event.type) {
 			case "startupError": setStartupError(event.message); break;
@@ -43,7 +44,7 @@ export function useHostState() {
 				break;
 			}
 			default: {
-				const next = selected && updateSession(selected, event);
+				const next = selected && updateSession(selected, event, report);
 				if (next) select(next);
 			}
 		}
@@ -53,7 +54,7 @@ export function useHostState() {
 	return { host, views, receive };
 }
 
-function updateSession(session: SessionState, event: ClientEvent): SessionState | undefined {
+function updateSession(session: SessionState, event: ClientEvent, report: ReportKind | undefined): SessionState | undefined {
 	const { id } = session.target;
 	switch (event.type) {
 		case "offlineHistory":
@@ -63,8 +64,8 @@ function updateSession(session: SessionState, event: ClientEvent): SessionState 
 			if (!event.value) return { ...session, state: "loading", snapshot: null };
 			if (event.value.sessionId === id) return { ...session, state: "ready", snapshot: event.value };
 			break;
-		case "sessionStats": if (event.sessionId === id) return { ...session, stats: event.value }; break;
-		case "telemetry": if (event.sessionId === id) return { ...session, telemetry: event.value }; break;
+		case "sessionStats": if (event.type === report && event.sessionId === id) return { ...session, stats: event.value }; break;
+		case "telemetry": if (event.type === report && event.sessionId === id) return { ...session, telemetry: event.value }; break;
 		case "dialogs": return { ...session, dialogs: event.value };
 		case "notices": return { ...session, notices: event.value };
 	}

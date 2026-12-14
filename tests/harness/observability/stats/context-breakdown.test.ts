@@ -30,7 +30,8 @@ it("上下文报告区分空会话、手动加载技能、工具对话和压缩�
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 	const { session, workspace, dispose } = await openTestSession(createTestSession(temp.path));
 	onTestFinished(dispose);
-	const report = async () => (await sessionStats(session, workspace)).context;
+	const { signal } = new AbortController();
+	const report = async () => (await sessionStats(session, workspace, signal)).context;
 	expect(await report()).toMatchObject({ percent: 0, contextWindow: 128000 });
 
 	await session.prompt({ kind: "skill", name: "review", task: "" });

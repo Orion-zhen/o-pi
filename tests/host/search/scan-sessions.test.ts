@@ -133,9 +133,24 @@ describe("会话内容搜索", () => {
 		expect(await search("外部改名")).toEqual([]);
 	});
 
-	it("读取失败显示错误，不返回旧目录快照", async () => {
-		await store("标题", []);
+	it("搜索复用列表标题，文件被替换后按新标题匹配", async () => {
+		const file = await store("原来标题", [message("user", "正文关键词")]);
 		await client.dispatch({ action: "sessions" }, null);
+		const read = vi.spyOn(fs, "createReadStream");
+		syncBuiltinESMExports();
+		expect(await search("原来标题")).toMatchObject([{ path: file, source: "title" }]);
+		expect(read).not.toHaveBeenCalled();
+		expect(await search("正文关键词")).toMatchObject([{ path: file, source: "user" }]);
+		await writeFile(file + ".tmp", (await fs.promises.readFile(file, "utf8")).replace("原来标题", "替换标题"));
+		await fs.promises.rename(file + ".tmp", file);
+		expect(await search("替换标题")).toMatchObject([{ path: file, source: "title" }]);
+		expect(await search("原来标题")).toEqual([]);
+	});
+
+	it("变更后读取失败显示错误，不返回旧目录快照", async () => {
+		const file = await store("标题", []);
+		await client.dispatch({ action: "sessions" }, null);
+		await fs.promises.appendFile(file, '{"type":"session_info","name":"新标题"}\n');
 		vi.spyOn(fs, "createReadStream").mockImplementation(() => { throw new Error("读取失败"); });
 		syncBuiltinESMExports();
 		await expect(search("标题")).rejects.toThrow("读取失败");

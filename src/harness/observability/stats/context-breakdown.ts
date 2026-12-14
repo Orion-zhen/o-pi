@@ -3,7 +3,7 @@ import type { ContextUsage } from "../../context/budget.ts";
 import type { AgentMessage, AgentState } from "@earendil-works/pi-agent-core";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
-import { countContentTokens, type TokenCounterScope } from "../../context/token-counter.ts";
+import { countContentTokens, type StatsCounterScope } from "../../context/token-counter.ts";
 import type { ContextBreakdownItem, ContextStats } from "./types.ts";
 import { SKILL_CONTEXT_MESSAGE } from "../../context/skills/types.ts";
 
@@ -16,11 +16,11 @@ interface ContextBreakdownInput {
 }
 
 /** 基于 Pi 公开 session/context 数据生成当前请求窗口的估算拆分。 */
-export async function buildContextBreakdown(input: ContextBreakdownInput): Promise<ContextStats> {
+export async function buildContextBreakdown(input: ContextBreakdownInput, signal: AbortSignal): Promise<ContextStats> {
 	const totalTokens = input.usage?.tokens ?? undefined;
 	const contextWindow = input.usage?.contextWindow;
 	const model = input.model;
-	const counter: TokenCounterScope = model ? { modelId: model.id, baseUrl: model.baseUrl } : {};
+	const counter: StatsCounterScope = { signal, ...(model && { modelId: model.id, baseUrl: model.baseUrl }) };
 	const systemPromptTokens = await countContentTokens(input.systemPrompt, counter);
 	const toolDefinitionTokens = await estimateToolDefinitions(input.activeTools, counter);
 	const projectContextTokens = await countContentTokens(extractTaggedSection(input.systemPrompt, "project_context"), counter);
@@ -66,7 +66,7 @@ function item(id: ContextBreakdownItem["id"], tokens: number): ContextBreakdownI
 	return { id, tokens: Math.round(tokens) };
 }
 
-async function estimateToolDefinitions(activeTools: AgentState["tools"], counter: TokenCounterScope): Promise<number> {
+async function estimateToolDefinitions(activeTools: AgentState["tools"], counter: StatsCounterScope): Promise<number> {
 	if (activeTools.length === 0) return 0;
 	const definitions = activeTools.map((tool) => ({
 		name: tool.name,
@@ -81,7 +81,7 @@ function extractTaggedSection(text: string, tag: string): string {
 	return text.match(pattern)?.[0] ?? "";
 }
 
-async function estimateMessages(messages: Message[], counter: TokenCounterScope) {
+async function estimateMessages(messages: Message[], counter: StatsCounterScope) {
 	let historyTokens = 0;
 	let toolCallTokens = 0;
 	let toolOutputTokens = 0;

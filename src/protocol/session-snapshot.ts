@@ -1,3 +1,4 @@
+import type { UsageTotals } from "../harness/observability/stats/types.ts";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { SessionInput } from "../harness/session/turn/input.ts";
@@ -75,7 +76,7 @@ export interface SessionSnapshot {
 	defaultModel: { provider: string | null; id: string | null; thinking: ModelThinkingLevel };
 	thinking: ThinkingLevel;
 	context: { tokens: number | null; contextWindow: number; percent: number | null } | null;
-	stats: { tokens: number; cost: number; costFromProvider: boolean };
+	stats: UsageTotals & { latestHitRate?: number };
 	queue: SessionInput["queue"];
 	settings: SessionPreferences;
 	commands: { name: string; description: string; origin?: string }[];

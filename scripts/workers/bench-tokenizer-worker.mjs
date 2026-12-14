@@ -1,16 +1,17 @@
 import { performance } from "node:perf_hooks";
 import { loadTypeScript, writeJson } from "../benchmark/loader.mjs";
 
+const { signal } = new AbortController();
 const started = performance.now();
 const module = await loadTypeScript("src/harness/context/token-counter.ts");
 const imported = performance.now();
-const firstO200k = await module.countTextTokens("benchmark English 中文 mixed input", { modelId: "gpt-5" });
+const firstO200k = await module.countTextTokens("benchmark English 中文 mixed input", { signal, modelId: "gpt-5" });
 const firstO200kCompleted = performance.now();
-const warmO200k = await module.countTextTokens("second benchmark input", { modelId: "gpt-5" });
+const warmO200k = await module.countTextTokens("second benchmark input", { signal, modelId: "gpt-5" });
 const warmO200kCompleted = performance.now();
-const firstCl100k = await module.countTextTokens("benchmark legacy GPT tokenizer", { modelId: "gpt-4" });
+const firstCl100k = await module.countTextTokens("benchmark legacy GPT tokenizer", { signal, modelId: "gpt-4" });
 const firstCl100kCompleted = performance.now();
-const warmCl100k = await module.countTextTokens("second legacy GPT input", { modelId: "gpt-4" });
+const warmCl100k = await module.countTextTokens("second legacy GPT input", { signal, modelId: "gpt-4" });
 const warmCl100kCompleted = performance.now();
 if (firstO200k.method !== "o200k_base" || warmO200k.method !== "o200k_base") throw new Error("o200k benchmark used an unexpected tokenizer");
 if (firstCl100k.method !== "cl100k_base" || warmCl100k.method !== "cl100k_base") throw new Error("cl100k benchmark used an unexpected tokenizer");

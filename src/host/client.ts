@@ -3,7 +3,7 @@ import path from "node:path";
 import { readLspServers } from "./workspace/lsp-servers.ts";
 import { readWorkspaceBranch } from "./workspace/workspace-git.ts";
 import { randomUUID } from "node:crypto";
-import type { ClientAction, ClientActionResult } from "../protocol/actions.ts";
+import type { ClientAction, ClientActionResult, ReportKind } from "../protocol/actions.ts";
 import type { HostConnection } from "../protocol/connection.ts";
 import type { ClientQuery, ClientQueryResults } from "../protocol/queries.ts";
 import type { SessionTarget } from "../protocol/session-snapshot.ts";
@@ -51,6 +51,7 @@ export class AppClient implements HostConnection {
 	private unsubscribe: (() => void) | undefined;
 	get closed() { return this.lifetime.signal.aborted; }
 	private observing = true;
+	private report: ReportKind | undefined;
 	private connection?: { refreshDialogs(): void; close(): void };
 	private attention: ClientAttention | null = null;
 	get focused(): boolean { return this.attention?.focused === true; }
@@ -119,7 +120,7 @@ export class AppClient implements HostConnection {
 	replay(listener: (event: HostEvent) => void): void {
 		this.host.replay(listener);
 		listener(this.selectionEvent());
-		if (this.selected) this.selected.replay((event) => listener(this.withPrivateDialog(event)));
+		if (this.selected) this.selected.replay((event) => listener(this.withPrivateDialog(event)), this.report);
 		else listener({ type: "snapshot", value: null });
 	}
 	connect(receive: (event: HostEvent) => void, onClose?: () => void) {
@@ -155,8 +156,8 @@ export class AppClient implements HostConnection {
 	private unbind(): void { this.unsubscribe?.(); this.unsubscribe = undefined; }
 	private bind(): void {
 		if (!this.observing || !this.selected || this.unsubscribe) return;
-		this.unsubscribe = this.selected.subscribe(this.emit);
-		this.selected.replay(this.emit);
+		this.unsubscribe = this.selected.subscribe(this.emit, this.report);
+		this.selected.replay(this.emit, this.report);
 	}
 	private beginNavigation(): AbortSignal {
 		if (this.closed) throw new Error("客户端已断开。");
@@ -247,7 +248,11 @@ export class AppClient implements HostConnection {
 		if (this.closed) throw new Error("客户端已断开。");
 		switch (action.action) {
 			case "observe": {
-				if (this.observing === action.visible) return;
+				this.report = action.visible ? action.report : undefined;
+				if (this.observing === action.visible) {
+					if (this.unsubscribe) this.selected?.setReport(this.emit, this.report);
+					return;
+				}
 				this.observing = action.visible;
 				if (!action.visible) return this.unbind();
 				const session = this.selected;
@@ -266,7 +271,7 @@ export class AppClient implements HostConnection {
 			case "saveModelServices": return saveModelServices(action.original, action.content);
 			case "saveModuleConfig": return saveModuleConfig(action.id, action.original, action.content);
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
-			case "sessions": return this.host.catalog.refresh();
+			case "sessions": return this.host.catalog.refresh(action);
 			case "openSession": case "workspace": {
 				if (action.action === "openSession") await this.openSession(action);
 				else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd);

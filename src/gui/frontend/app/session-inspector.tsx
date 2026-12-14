@@ -7,9 +7,8 @@ import { Fade } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
-import type { SessionTab } from "@/app/use-panels.ts";
 import type { SidebarView } from "./use-gui.ts";
-import type { usePanels } from "./use-panels.ts";
+import { inspectorTab, type usePanels, type SessionTab } from "./use-panels.ts";
 import type { SessionView } from "@/features/sessions/session-state.ts";
 import { SessionTree } from "@/features/sessions/session-tree.tsx";
 import { StatsReport } from "@/features/reports/stats-report.tsx";
@@ -57,8 +56,7 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	const offline = session.state === "offline";
 	const sessionTab = offline ? "tree" : panels.sessionTab;
 	const { workbench } = workspace;
-	const active = panels.activeTab === "child" && panels.child ? "child"
-		: panels.activeTab === "file" && workbench.preview && !offline ? "file" : sessionTab;
+	const active = inspectorTab(panels, offline, Boolean(workbench.preview));
 	return <Tabs.Root asChild value={active} onValueChange={(value) => {
 		if (value === "file" || value === "child") selectTab(value);
 		else {

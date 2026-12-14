@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
-import { useChatFixture } from "../../../../helpers/render.ts";
+import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { transcriptReplies } from "../../../../../../src/client/chat/replies.ts";
 import { assistant, call, manualSkill, result, source, text, thinking, user } from "../../../../../helpers/transcript-fixtures.ts";
@@ -47,6 +47,8 @@ describe("整轮处理过程折叠", () => {
 	it("导入的历史消息分隔调用和结果时，历史与当前分组仍只展示一个已完成工具", async () => {
 		const snapshot = source({ messages: [user, assistant([call]), manualSkill, result, assistant([text("完成")], "stop")] });
 		await mount(createElement(Transcript, { source: snapshot }));
+		expect(document.querySelector(".reply-activity .activity-summary")).toBeNull();
+		await clickButton(".reply-activity > .disclosure-trigger");
 		const reads = [...document.querySelectorAll(".activity-summary")].filter((summary) => summary.textContent.includes("读取"));
 		expect(reads).toHaveLength(1);
 		expect(reads[0]?.textContent).toContain("完成");

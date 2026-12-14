@@ -25,7 +25,7 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 		const count = request.messages.filter((message) => message.role === "tool").length;
 		if (count === 0) return { thinking: "先确认输入文件", text: "我先检查输入文件", tool: "read", args: { path: "input.ts" } };
 		if (count === 1) return { thinking: "输入已确认，写入结果", text: "接下来写入验证结果", tool: "write", args: { path: "output.txt", content: "GUI tools OK\n" } };
-		return { text: "GUI 验证完成" };
+		return { text: "GUI 验证完成", usage: { prompt_tokens: 120, completion_tokens: 8, total_tokens: 128 } };
 	});
 	await writeConfigs(agentDir, {
 		resources: { default_project_trust: "never" },
@@ -77,7 +77,7 @@ test.describe("浏览器交互", () => {
 				await editor.press("ControlOrMeta+Enter");
 				await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 				await page.getByRole("button", { name: /^本轮过程/ }).click();
-				await page.locator(".reply-activity:has(.activity-summary) > .disclosure-trigger").first().click();
+				await page.getByRole("button", { name: /^思考与工具.*工具调用/ }).first().click();
 			}
 			const activity = page.locator(".activity-summary").first();
 			await expect.poll(async () => {
@@ -114,10 +114,19 @@ test.describe("浏览器交互", () => {
 	test("真实工具、技能命令、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await exerciseSuggestions(page);
+		const usage = page.getByRole("button", { name: /^上下文占用/ });
+		const details = page.getByRole("dialog", { name: "上下文详情" });
+		await usage.click();
+		await expect(details).toContainText("累计 tokens");
+		await expect(details).not.toContainText("费用");
+		await page.keyboard.press("Escape");
 		await editor.fill("验证真实工具");
 		await editor.press("ControlOrMeta+Enter");
 		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI tools OK\n");
+		await usage.click();
+		await expect(details).toContainText("估算费用$0.0000");
+		await page.keyboard.press("Escape");
 		const process = page.getByRole("button", { name: /^本轮过程/ });
 		await expect(process).toHaveAttribute("aria-expanded", "false");
 		await process.click();

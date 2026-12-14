@@ -1,10 +1,12 @@
 import { obj, lit, union, type Static } from "@earendil-works/pi-schema";
+import { observation } from "../../../protocol/actions.ts";
 import { attentionSchema, requestId } from "../../../protocol/schema.ts";
 import type { HostConnection } from "../../../protocol/connection.ts";
 
 export const controlSchema = union([
 	obj({ kind: lit("ack"), id: requestId }),
 	obj({ kind: lit("attention"), value: attentionSchema }),
+	obj({ kind: lit("observe"), ...observation }),
 ]);
 export type GuiControl = Static<typeof controlSchema>;
 

@@ -134,8 +134,23 @@ usageCreditTests(() => ({ host, events }));
 autoTitleTests(() => ({ host, cwd, agentDir: path.join(temp.path, ".pi", "agent"), requests: chatRequests, setReply: (reply) => { titleReply = reply; } }));
 
 describe("会话宿主", () => {
+	it("统计未完成时切换到遥测，立即更新遥测且丢弃迟到的统计", async () => {
+		const session = host.selected?.interactive?.runtime.session;
+		if (!session) throw new Error("缺少当前会话");
+		const prompt = deferred<string>();
+		const read = vi.spyOn(session, "readSystemPrompt").mockReturnValueOnce(prompt.promise);
+		try {
+			await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
+			await expect.poll(() => read).toHaveBeenCalled();
+			await host.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
+			await expect.poll(() => events.some(event => event.type === "telemetry")).toBe(true);
+		} finally { prompt.resolve("旧统计"); }
+		await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
+		await expect.poll(() => events.filter(event => event.type === "sessionStats").length).toBe(1);
+	});
+
 	it("恢复会话时累计显示后台用量与费用来源", async () => {
-		expect(readSnapshot(host).stats).toEqual({ tokens: 0, cost: 0, costFromProvider: false });
+		expect(readSnapshot(host).stats).toEqual({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalObservedTokens: 0 });
 		const usage = assistant([]).usage;
 		usage.cost.total = 0.25;
 		usage.cost.totalFromProvider = true;
@@ -146,7 +161,7 @@ describe("会话宿主", () => {
 		manager.appendUsage("cache_warm", "test", "test", usage);
 		const file = manager.getSessionFile();
 		await host.dispatch({ action: "openSession", path: file }, null);
-		expect(readSnapshot(host).stats).toEqual({ tokens: 4, cost: 0.25, costFromProvider: true });
+		expect(readSnapshot(host).stats).toMatchObject({ totalObservedTokens: 4, costUsd: 0.25, costFromProvider: true, latestHitRate: 0 });
 	});
 	it("认证能力区分仅 OAuth、仅 API Key 和两者兼有的 provider", () => {
 		expect(readSnapshot(host).providers).toEqual(expect.arrayContaining([
@@ -547,6 +562,7 @@ describe("会话宿主", () => {
 			models: [{ id: "test", promptCache: { short: 11, long: 11 }, cost: { input: 5, cacheWrite: 5, cacheRead: 0.1, output: 5 } }] } } }));
 		firstTool = { text: "done", usage: { prompt_tokens: 1000000, completion_tokens: 1, total_tokens: 1000001 } };
 		await dispatchCurrent(host, { action: "reload" });
+		await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
 		await dispatchCurrent(host, prompt("warm this prefix"));
 		expect(chatRequests[0]).not.toHaveProperty("max_completion_tokens");
 		const stats = () => events.findLast(event => event.type === "sessionStats")?.value;

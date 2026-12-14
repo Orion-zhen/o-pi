@@ -76,8 +76,8 @@ function publicRegion(candidate: RankedRegion, displayLimit: number, navigation:
 		...(candidate.relationStatus === undefined ? {} : { relation_status: candidate.relationStatus }),
 		...(candidate.symbol === undefined ? {} : { symbol: candidate.symbol }),
 		...(candidate.enclosingSymbol === undefined ? {} : { enclosing_symbol: candidate.enclosingSymbol }),
-		...(candidate.context === undefined ? {} : { context: boundedDeclaration(candidate.context) }),
-		...(candidate.context !== undefined || candidate.declaration === undefined ? {} : { declaration: boundedDeclaration(candidate.declaration) }),
+		...(candidate.context === undefined ? {} : { context: candidate.context }),
+		...(candidate.context !== undefined || candidate.declaration === undefined ? {} : { declaration: candidate.declaration }),
 		query_match: candidate.queryMatch,
 		...(roles.length === 0 ? {} : { roles }),
 		matched_by: [...candidate.matchedBy],
@@ -165,9 +165,4 @@ function rankingDiagnostics(
 
 function uniqueFileCount(regions: readonly RankedRegion[]): number {
 	return new Set(regions.map((region) => region.path)).size;
-}
-
-function boundedDeclaration(value: string): string {
-	const points = [...value];
-	return points.length <= 240 ? value : `${points.slice(0, 237).join("")}...`;
 }

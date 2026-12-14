@@ -87,11 +87,18 @@ export function FocusMotion() {
 		return () => controller.abort();
 	}, []);
 
-	// 动画结束后由控件自己的 CSS 继续显示焦点，随布局变化自动贴合。
+	// 只在动画覆盖的控件上隐藏静态焦点样式，切换目标或动画结束时恢复。
+	const covered = indicators.find(item => !item.leaving)?.target.element;
+	useLayoutEffect(() => {
+		if (!covered) return;
+		covered.dataset.focusIndicator = "";
+		return () => { delete covered.dataset.focusIndicator; };
+	}, [covered]);
+
 	return indicators.map(item => {
 		const { id, target, box, from, leaving } = item;
 		const offset = parseFloat(box.outlineOffset);
-		return createPortal(<motion.span aria-hidden="true" data-leaving={leaving} className={target.fill ? "focus-fill" : "focus-ring"}
+		return createPortal(<motion.span aria-hidden="true" className={target.fill ? "focus-fill" : "focus-ring"}
 			initial={from ?? (leaving ? box : { ...box, outlineOffset: `${offset + 3}px`, opacity: 0 })}
 			animate={leaving ? { ...box, outlineOffset: `${offset - 2}px`, opacity: 0 } : { ...box, opacity: 1 }}
 			transition={leaving ? focusMotion.leave : from ? focusMotion.move : focusMotion.enter}

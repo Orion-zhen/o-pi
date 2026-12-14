@@ -3,7 +3,8 @@ import { analyzeCodeFile } from "../../../../workspace/code-index/parser.ts";
 import type { SyntaxFileIndex } from "../../../../workspace/code-index/types.ts";
 import { WorkerTaskPool } from "../../../../platform/workers/worker-task-pool.ts";
 
-const GREP_CONCURRENCY = Math.max(1, Math.floor(availableParallelism() / 2));
+// 每个 worker 都持有独立的 Tree-sitter 运行时和语法模块。
+const GREP_CONCURRENCY = Math.max(1, Math.min(8, Math.floor(availableParallelism() / 2)));
 const GREP_PARSER_BATCH_SIZE = 32;
 
 export interface GrepParseFile {

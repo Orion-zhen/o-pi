@@ -3,11 +3,11 @@ import type { WorkspaceModels } from "../../models/workspace-models.ts";
 import type { SessionEntry } from "../../session/history/types.ts";
 import type { CacheStats, TurnStats, UsageGroup, UsageSource, UsageStats, UsageTotals } from "./types.ts";
 
-function emptyTotals(): UsageTotals {
+export function emptyTotals(): UsageTotals {
 	return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalObservedTokens: 0 };
 }
 
-type Pricing = Pick<WorkspaceModels, "isConfiguredFree">;
+export type Pricing = Pick<WorkspaceModels, "isConfiguredFree">;
 
 function resolveCost({ cost, totalTokens }: Usage, source?: UsageSource, models?: Pricing) {
 	if (cost.total > 0 || cost.totalFromProvider) return cost.total;

@@ -28,7 +28,7 @@ export class TranscriptHistory {
 	private value: { entries: HistoryEntry[]; contextEntryIds: string[] } = { entries: [], contextEntryIds: [] };
 	private leafId: string | null = null;
 
-	constructor(private payloads: AttachmentStore) {}
+	constructor(private payloads: AttachmentStore, private onAppend?: (entries: SessionEntry[]) => void) {}
 
 	project(manager: SessionManager) {
 		const leafId = manager.getLeafId();
@@ -36,7 +36,12 @@ export class TranscriptHistory {
 		const appended = manager.getEntryCount() !== previous.entries.length;
 		if (!appended && this.leafId === leafId) return previous;
 
-		const entries = appended ? this.projectEntries(manager.getEntries(), id => manager.getLabel(id)) : previous.entries;
+		let entries = previous.entries;
+		if (appended) {
+			const source = manager.getEntries();
+			entries = this.projectEntries(source, id => manager.getLabel(id));
+			this.onAppend?.(source);
+		}
 		const ids = manager.buildContextEntries().map(entry => entry.id);
 		const unchanged = ids.length === previous.contextEntryIds.length && ids.every((id, index) => id === previous.contextEntryIds[index]);
 		this.leafId = leafId;

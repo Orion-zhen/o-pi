@@ -16,7 +16,7 @@
 .report-error, .report-footnote p { padding-block: var(--space-3); }
 .inspector-report .report-metrics { gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .inspector-report .report-metrics:has(+ .report-composition) { display: flex; flex-wrap: wrap; }
-.inspector-report .report-metrics:has(+ .report-composition) > div { flex: 1 1 8em; min-inline-size: min-content; max-inline-size: 100%; overflow-wrap: break-word; }
+.inspector-report .report-metrics:has(+ .report-composition) > .report-metric { flex: 1 1 8em; min-inline-size: min-content; max-inline-size: 100%; overflow-wrap: break-word; }
 .inspector-report .report-metric { background: none; border: 0; padding: 0; }
 .inspector-report .report-metric dd, .report-capacity strong { font-weight: 600; font-size: 1.5em; letter-spacing: -0.02em; }
 .inspector-report .report-section { padding-block: 0; border: 0; border-radius: 0; background: none; }

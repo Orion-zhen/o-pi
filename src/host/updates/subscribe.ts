@@ -1,3 +1,4 @@
+import type { ReportKind } from "../../protocol/actions.ts";
 import type { InteractiveSession } from "../interaction/interactive-session.ts";
 import { observeUsageNotices } from "../interaction/usage-notices.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
@@ -12,7 +13,7 @@ import { SessionTranscript } from "./transcript.ts";
 export function subscribeSession(owner: HostSession, interactive: InteractiveSession, dialogs: SessionDialogs, payloads: AttachmentStore) {
 	const { runtime, remote } = interactive;
 	const { session } = runtime;
-	const transcript = new SessionTranscript(session.sessionManager, payloads);
+	const transcript = new SessionTranscript(session.sessionManager, payloads, session.modelRuntime);
 	const reports = new SessionReports(runtime, owner.emit,
 		error => dialogs.notify(`会话信息读取失败: ${error instanceof Error ? error.message : String(error)}`, "error"));
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +38,7 @@ export function subscribeSession(owner: HostSession, interactive: InteractiveSes
 			bashOutput = "";
 			owner.refreshHistory();
 		}
-		if (event.type === "cache_warming_changed") return reports.refreshStats();
+		if (event.type === "cache_warming_changed") return reports.refreshStats(true);
 		if (event.type === "message_start" && event.message.role === "user") owner.submitted();
 		if (event.type === "tool_execution_end") dialogs.finishSudo(event.toolCallId);
 		const appendOnly = transcript.accept(event);
@@ -68,22 +69,24 @@ export function subscribeSession(owner: HostSession, interactive: InteractiveSes
 		if (!timer && !disposed) timer = setTimeout(() => { timer = undefined; owner.publishSnapshot(); }, 0);
 	}
 
+	let changing: boolean | undefined;
 	function updateReports() {
-		if (!owner.observed || interactive.isChanging) reports.invalidate();
-		else reports.schedule();
+		changing = interactive.isChanging;
+		reports.setSubscriptions(changing ? undefined : owner.reportKinds);
 	}
 
 	function publish() {
 		if (disposed) return;
 		if (owner.observed) owner.emit({ type: "snapshot", value: snapshot() });
-		updateReports();
+		if (changing !== interactive.isChanging) updateReports();
+		else reports.refreshStats();
 	}
 
 	return {
-		publish, updateReports,
-		replay(listener: SessionListener) {
+		publish, updateReports, reports,
+		replay(listener: SessionListener, report: ReportKind | undefined) {
 			listener({ type: "snapshot", value: snapshot() });
-			reports.replay(listener);
+			reports.replay(listener, report);
 		},
 		dispose() {
 			disposed = true;

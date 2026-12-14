@@ -12,21 +12,22 @@ import { authText, dialogContent } from "./dialogs.ts";
 import { menuContent, type Menu } from "./menus.ts";
 import { usageText } from "./usage.ts";
 
-type PanelUpdate = "static" | ((snapshot: SessionSnapshot) => void);
+type PopupState = { kind: "popup" | "telemetry" } | { kind: "panel"; update?: (snapshot: SessionSnapshot) => void };
 
 export class Popups {
-	private current: { view: Popup | FilePreviewView; handle: OverlayHandle; panel: PanelUpdate | undefined } | undefined;
+	private current: PopupState & { view: Popup | FilePreviewView; handle: OverlayHandle } | undefined;
 	private dialog: SessionDialog | undefined;
 	private auth = "";
 	private loginLink = "";
 
 	constructor(private ui: Workbench) {}
 
-	get handle() { return this.current?.handle; }
+	get kind() { return this.current?.kind; }
+	get bounds() { return this.current?.handle.getBounds(); }
 
 	private close = () => {
 		if (this.current?.view instanceof FilePreviewView) this.current.view.dispose();
-		this.handle?.hide();
+		this.current?.handle.hide();
 		this.current = undefined;
 	};
 
@@ -41,22 +42,22 @@ export class Popups {
 		return true;
 	}
 
-	private present(view: Popup | FilePreviewView, panel?: PanelUpdate) {
+	private present(view: Popup | FilePreviewView, state: PopupState = { kind: "popup" }) {
 		this.close();
-		this.current = { view, panel, handle: this.ui.showOverlay(view, { get width() { return view.width; }, margin: 1 }) };
+		this.current = { ...state, view, handle: this.ui.showOverlay(view, { get width() { return view.width; }, margin: 1 }) };
 	}
 
 	preview(scope: WorkspaceState, path: string, diff: boolean) {
 		if (!this.dialog) this.present(new FilePreviewView(this.ui, scope, path, diff, this.close));
 	}
 
-	show(content: PopupContent) {
-		if (!this.dialog) this.present(new Popup(this.ui, content, this.close));
+	show(content: PopupContent, kind: "popup" | "telemetry" = "popup") {
+		if (!this.dialog) this.present(new Popup(this.ui, content, this.close), { kind });
 	}
 
 	error(error: unknown) {
 		const message = error instanceof Error ? error.message : String(error);
-		if (this.dialog || this.current?.panel) this.ui.flash(line(message));
+		if (this.dialog || this.kind === "panel") this.ui.flash(line(message));
 		else this.show({ kind: "text", title: "操作失败", text: message });
 	}
 
@@ -72,7 +73,7 @@ export class Popups {
 	panel(panel: Menu | ClientPanel | { kind: "import" }, back?: () => void) {
 		if (this.dialog) return;
 		if (!this.ui.snapshot) return this.ui.flash("会话尚未就绪");
-		const show = (content: PopupContent) => this.present(new Popup(this.ui, content, this.close), "static");
+		const show = (content: PopupContent) => this.present(new Popup(this.ui, content, this.close), { kind: "panel" });
 		switch (panel.kind) {
 			case "system": return show({ kind: "text", title: "系统提示词", text: panel.text });
 			case "usage": return show({ kind: "text", title: "用量", preferredWidth: 96, text: usageText(panel.value) });
@@ -88,19 +89,18 @@ export class Popups {
 		const restore = () => {
 			if (!this.ui.snapshot) return;
 			update(this.ui.snapshot);
-			this.present(view, update);
+			this.present(view, { kind: "panel", update });
 		};
 		const render = (snapshot: SessionSnapshot) => menuContent(panel, snapshot, this.ui, child => this.panel(child, restore));
 		const view = new Popup(this.ui, render(this.ui.snapshot), this.close, back);
 		const update = (snapshot: SessionSnapshot) => view.update(render(snapshot));
-		this.present(view, update);
+		this.present(view, { kind: "panel", update });
 		if (panel.kind === "model" || panel.kind === "scoped-models") this.ui.send({ action: "refreshModelCatalog" });
 	}
 
 	update() {
 		const { snapshot } = this.ui;
-		const update = this.current?.panel;
-		if (snapshot && typeof update === "function") update(snapshot);
+		if (snapshot && this.current?.kind === "panel") this.current.update?.(snapshot);
 	}
 
 	updateDialog(dialog: SessionDialog | undefined) {

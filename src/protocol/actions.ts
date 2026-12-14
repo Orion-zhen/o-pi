@@ -2,14 +2,17 @@ import { arr, bool, lit, nul, obj, oneOf, opt, union, type Static } from "@earen
 import { sessionActions, type SessionInterrupt, type UsageResetResult } from "./session-actions.ts";
 import { configEdit, moduleConfigId, requestId, short, text } from "./schema.ts";
 
+const reportKind = oneOf(["sessionStats", "telemetry"]);
+export type ReportKind = Static<typeof reportKind>;
+export const observation = { visible: bool(), report: opt(reportKind) };
 const navigationId = opt(requestId);
 const globalActions = [
-	obj({ action: lit("sessions") }),
+	obj({ action: lit("sessions"), force: opt(lit(true)) }),
 	obj({ action: lit("cancelSessionSearch"), id: requestId }),
 	obj({ action: lit("removeWorkspace"), path: short }),
 	obj({ action: lit("openSession"), path: short, navigationId }),
 	obj({ action: lit("openSession"), id: short, navigationId }),
-	obj({ action: lit("observe"), visible: bool() }),
+	obj({ action: lit("observe"), ...observation }),
 	obj({ action: lit("renameSession"), path: short, name: short }),
 	obj({ action: lit("autoTitleSession"), path: short }),
 	obj({ action: lit("deleteSession"), path: short }),

@@ -11,7 +11,9 @@ const workerPort = parentPort;
 workerPort.on("message", async (files: GrepParseFile[]) => {
 	let response: WorkerTaskResponse<SyntaxFileIndex[]>;
 	try {
-		const result = await Promise.all(files.map((file) => analyzeCodeFile(file.path, file.text)));
+		// 逐棵释放语法树，避免同一线程内的其他文件占用当前文件的分析时限。
+		const result: SyntaxFileIndex[] = [];
+		for (const file of files) result.push(await analyzeCodeFile(file.path, file.text));
 		response = { result };
 	} catch (error) {
 		response = { error: error instanceof Error ? error.message : String(error) };

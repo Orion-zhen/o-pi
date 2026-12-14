@@ -3,7 +3,6 @@ import { once } from "node:events";
 import { json } from "node:stream/consumers";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 import type { AppHost } from "../../host/app-host.ts";
@@ -14,6 +13,7 @@ import { WEB_SERVER_RESTARTED } from "../shared/protocol/sync.ts";
 import { connectGuiClient } from "./channel.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { fileResourceResponse } from "./workspace/file-resource.ts";
+import { assetEncodings, hashedAsset, readAsset } from "./web-assets.ts";
 import { pipeline } from "node:stream/promises";
 
 const validateControl = compile(controlSchema).check;
@@ -89,15 +89,21 @@ export async function startWebServer(
 			const target = path.resolve(options.assets, relative);
 			const check = path.relative(options.assets, target);
 			if (check.startsWith("..") || path.isAbsolute(check)) return response.writeHead(403).end();
-			let data: Buffer;
-			try {
-				data = await readFile(target);
-			} catch (error) {
-				if (error instanceof Error && "code" in error && ["ENOENT", "EISDIR"].includes(String(error.code))) return response.writeHead(404).end();
-				throw error;
+			const immutable = hashedAsset.test(relative);
+			const head = request.method === "HEAD";
+			const { preferGzip, allowIdentity } = assetEncodings(request.headers["accept-encoding"]);
+			const gzip = immutable && preferGzip ? await readAsset(target + ".gz", head) : undefined;
+			const asset = gzip ?? await readAsset(target, head || !allowIdentity);
+			if (!asset) return response.writeHead(404).end();
+			if (!gzip && !allowIdentity) return response.writeHead(406, { Vary: "Accept-Encoding" }).end();
+			if (immutable) {
+				response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+				response.setHeader("Vary", "Accept-Encoding");
 			}
+			if (gzip) response.setHeader("Content-Encoding", "gzip");
+			response.setHeader("Content-Length", asset.size);
 			response.setHeader("Content-Type", assetTypes[path.extname(target)] ?? "application/octet-stream");
-			response.end(request.method === "HEAD" ? undefined : data);
+			response.end(asset.data);
 		} catch (error) {
 			if (response.headersSent || response.destroyed) return response.destroy();
 			response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end(error instanceof Error ? error.message : String(error));
@@ -125,8 +131,10 @@ export async function startWebServer(
 				try {
 					const value: unknown = JSON.parse(data.toString());
 					if (!validateControl(value)) throw new Error("Invalid control message");
-					if (value.kind === "ack") connection.acknowledge(value.id);
-					else connection.attend(value.value);
+					if (value.kind === "ack") return connection.acknowledge(value.id);
+					if (value.kind === "attention") return connection.attend(value.value);
+					const { kind, ...state } = value;
+					void client.dispatch({ action: kind, ...state }, null).catch(error => client.reportError(error));
 				} catch { ws.close(1008, "Invalid control message"); }
 			});
 			ws.on("error", () => ws.terminate());

@@ -5,6 +5,7 @@ import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
 import { AppHost } from "../../../src/host/app-host.ts";
@@ -87,11 +88,35 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		const response = await fetch(`${server.url}/${filename}`);
 		expect(response.status).toBe(200);
 		expect(response.headers.get("content-type")).toBe(contentType);
+		expect(response.headers.get("cache-control")).toBe("no-store");
 		expect(Buffer.from(await response.arrayBuffer())).toEqual(await readFile(source));
 		const head = await fetch(`${server.url}/${filename}`, { method: "HEAD" });
 		expect(head.status).toBe(200);
 		expect(head.headers.get("content-type")).toBe(contentType);
 		expect(await head.text()).toBe("");
+	});
+
+	it("仅按内容哈希长期缓存脚本和样式，按请求编码提供预压缩内容或原文", async () => {
+		const assets = path.join(temp.path, "assets");
+		await mkdir(assets);
+		const script = "console.log('hello')";
+		const compressed = gzipSync(script);
+		const filename = "app-BKX_d-9v.js";
+		await writeFile(path.join(assets, filename), script);
+		await writeFile(path.join(assets, filename + ".gz"), compressed);
+		const request = (encoding: string) => fetch(`${server.url}/assets/${filename}`, { headers: { "Accept-Encoding": encoding } });
+		const response = await request("gzip, deflate, br");
+		expect(response.headers.get("content-type")).toBe("text/javascript");
+		expect(response.headers.get("content-encoding")).toBe("gzip");
+		expect(response.headers.get("content-length")).toBe(String(compressed.length));
+		expect(response.headers.get("vary")).toBe("Accept-Encoding");
+		expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+		expect(await response.text()).toBe(script);
+
+		const plain = await request("identity");
+		expect(plain.headers.get("content-encoding")).toBeNull();
+		expect(await plain.text()).toBe(script);
+		expect((await request("br, identity;q=0")).status).toBe(406);
 	});
 
 	it.each(["local", ...(process.env.OPI_TEST_SSHD === "1" ? ["ssh"] : [])])("%s 文件资源绑定客户端，支持 Range，刷新复用地址且旧版本不可混读", async mode => {
@@ -158,12 +183,14 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		expect(peer.events.some(event => event.type === "panel")).toBe(false);
 		const accepted = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: action });
 		expect(accepted.status).toBe(204);
+		expect(accepted.headers.get("cache-control")).toBe("no-store");
 		await expect.poll(() => peer.events.find(event => event.type === "panel")).toMatchObject({ panel: { kind: "system" } });
 		const missingSession = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: body({ action: "view", view: "system" }, "missing") });
 		expect(missingSession.status).toBe(400);
 		const unbound = await fetch(`${server.url}/api/action`, { method: "POST", headers: { ...headers(), "X-Opi-Client": "missing" }, body: action });
 		expect(unbound.status).toBe(400);
 		const page = await fetch(server.url);
+		expect(page.headers.get("cache-control")).toBe("no-store");
 		expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
 		expect(page.headers.get("referrer-policy")).toBe("no-referrer");
 		expect((await fetch(`${server.url}/%2e%2e%2fpackage.json`)).status).toBe(403);
@@ -263,6 +290,14 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		await report(false);
 		await run();
 		expect(peer.events.filter((event) => event.type === "notification")).toHaveLength(1);
+	});
+
+	it("WebSocket 在切换面板后推送对应的报告", async () => {
+		const send = (control: GuiControl) => peer.ws.send(JSON.stringify(control));
+		send({ kind: "observe", visible: true, report: "sessionStats" });
+		await expect.poll(() => peer.events.some(event => event.type === "sessionStats")).toBe(true);
+		send({ kind: "observe", visible: true, report: "telemetry" });
+		await expect.poll(() => peer.events.some(event => event.type === "telemetry")).toBe(true);
 	});
 
 	it("WebSocket 拒绝畸形关注消息", async () => {

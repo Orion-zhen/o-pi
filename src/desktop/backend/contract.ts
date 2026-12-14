@@ -10,7 +10,7 @@ export type BackendCall =
 	| { kind: "activeSessions" };
 export type BackendRequest = BackendCall & { id: number; traced: boolean };
 
-export type BackendControl = GuiControl
+export type BackendControl = Exclude<GuiControl, { kind: "observe" }>
 	| { kind: "cancelResource"; id: number }
 	| { kind: "subscribe" | "unsubscribe" }
 	| { kind: "feedback"; message: string; tone: FeedbackTone };

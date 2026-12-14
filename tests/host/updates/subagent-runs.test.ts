@@ -33,7 +33,7 @@ it("本地和 SSH 工作区可回放子会话，历史列表只列父会话", as
 	}
 	const reader = new SubagentRuns(() => localSessionStorageKey(temp.path), new AttachmentStore());
 	expect(() => reader.read("../ssh-run", 0)).toThrow("Invalid subagent run ID");
-	expect((await readSessionIndex()).files.map(entry => entry.path)).toEqual([local.getSessionFile()]);
+	expect((await readSessionIndex()).map(entry => entry.path)).toEqual([local.getSessionFile()]);
 });
 
 it("子会话中途关闭释放未完成的工具进度", () => {

@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { expect, it } from "vitest";
 import { preserveEnv, useTempDir } from "../helpers/lifecycle.ts";
 
@@ -18,6 +19,10 @@ it("GUI 生产构建清理旧阅读器、单独保存映射、保留排错名称
 	const ui = path.join(staging, "gui");
 	const files = await readdir(ui, { recursive: true });
 	expect(files.filter(file => file.endsWith(".map"))).toEqual([]);
+	for (const name of files.filter(file => /\.(?:js|css)$/.test(file) && path.dirname(file) === "assets")) {
+		const file = path.join(ui, name);
+		expect(gunzipSync(await readFile(file + ".gz")).equals(await readFile(file)), name).toBe(true);
+	}
 	const maps = await readdir(path.join(temp.path, "gui-maps"));
 	expect(maps.some(name => name.startsWith("index-") && name.endsWith(".js.map"))).toBe(true);
 	expect(maps.some(name => name.includes("worker-") && name.endsWith(".js.map"))).toBe(true);

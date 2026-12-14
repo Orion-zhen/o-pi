@@ -47,7 +47,7 @@ export class AppHost {
 		scope: () => this.clients.size ? Array.from(this.clients, client => client.selected?.cwd ?? this.workspaceRoot) : [this.workspaceRoot],
 		reportError: (error) => { if (!this.closed) this.reportError(error); },
 	});
-	readonly sessionSearch = new SessionSearch();
+	readonly sessionSearch = new SessionSearch(this.catalog.summaries);
 	private startup: Promise<void> | undefined;
 	private startupError: string | null = null;
 	private pendingPiUpdate: string | undefined;

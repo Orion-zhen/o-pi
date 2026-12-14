@@ -32,7 +32,8 @@ export function storageSources(): StorageSource[] {
 		{
 			id: "sessions", title: "会话历史",
 			paths: [getSessionsDir(), ...remoteHistoryRoots()], async candidates(signal) {
-				return (await readSessionIndex(undefined, signal)).sessions.map((entry) => candidate(historyRoot(path.dirname(entry.path)), entry.path, entry.title));
+				const entries = await readSessionIndex(undefined, signal);
+				return entries.flatMap(({ path: file, summary }) => summary ? [candidate(historyRoot(path.dirname(file)), file, summary.title)] : []);
 			},
 		},
 		{

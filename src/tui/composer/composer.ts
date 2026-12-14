@@ -158,7 +158,7 @@ export class Composer extends Editor {
 	// 底栏排在补全列表之后，保持编辑器和候选项的原生鼠标坐标。
 	private footer(width: number) {
 		const { muted, danger, warning, accent, teal } = this.ui.theme;
-		const { snapshot, stats } = this.ui;
+		const { snapshot } = this.ui;
 		const model = snapshot?.model;
 		const level = model && snapshot ? ":" + snapshot.thinking : "";
 		const space = width - level.length - 1;
@@ -181,16 +181,14 @@ export class Composer extends Editor {
 			const fits = row.width + visibleWidth(context + size + (queue && "   " + queue)) + 5 + reserve <= space;
 			row.add(context + (fits ? muted(size) : ""), "stats", 5);
 			if (queue) row.add(warning(queue), "restore", 5);
-			if (stats) {
-				const { usage, cache } = stats;
-				if (usage.inputTokens || usage.outputTokens) {
-					row.add(muted(`↑${tokens(usage.inputTokens)} ↓${tokens(usage.outputTokens)}`), "stats", reserve);
-				}
-				if (usage.cacheReadTokens) row.add(muted("R" + tokens(usage.cacheReadTokens)), "stats", reserve);
-				if (usage.cacheWriteTokens) row.add(muted("W" + tokens(usage.cacheWriteTokens)), "stats", reserve);
-				if (usage.cacheReadTokens && cache.latestHitRate !== undefined) row.add(muted(`命中 ${cache.latestHitRate.toFixed(1)}%`), "stats", reserve);
-				if (usage.costUsd) row.add(muted((usage.costFromProvider ? "$" : "~$") + usage.costUsd.toFixed(3)), "stats", reserve);
+			const usage = snapshot.stats;
+			if (usage.inputTokens || usage.outputTokens) {
+				row.add(muted(`↑${tokens(usage.inputTokens)} ↓${tokens(usage.outputTokens)}`), "stats", reserve);
 			}
+			if (usage.cacheReadTokens) row.add(muted("R" + tokens(usage.cacheReadTokens)), "stats", reserve);
+			if (usage.cacheWriteTokens) row.add(muted("W" + tokens(usage.cacheWriteTokens)), "stats", reserve);
+			if (usage.cacheReadTokens && usage.latestHitRate !== undefined) row.add(muted(`命中 ${usage.latestHitRate.toFixed(1)}%`), "stats", reserve);
+			if (usage.costUsd !== undefined) row.add(muted((usage.costFromProvider ? "$" : "~$") + usage.costUsd.toFixed(3)), "stats", reserve);
 		}
 		const available = Math.max(1, space - row.width - (row.width ? 2 : 0));
 		if (model && visibleWidth(label) > available) label = line(model.id);

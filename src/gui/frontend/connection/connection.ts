@@ -129,14 +129,19 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 		if (!response.ok) throw new Error(await response.text());
 		return response;
 	};
+	function send<A extends ClientAction>(value: A, sessionId: string | null): Promise<ClientActionResult<A>>;
+	async function send(value: ClientAction, sessionId: string | null): Promise<ClientActionResult> {
+		diagnosticContext({ lastAction: value.action });
+		if (value.action === "observe") {
+			const { action, ...state } = value;
+			return control({ kind: action, ...state });
+		}
+		const response = await post("action", { value, sessionId });
+		return response.status === 204 ? undefined : response.json();
+	}
 	open();
 	return {
-		async send<A extends ClientAction>(value: A, sessionId: string | null): Promise<ClientActionResult<A>> {
-			diagnosticContext({ lastAction: value.action });
-			const response = await post("action", { value, sessionId });
-			const result: unknown = response.status === 204 ? undefined : await response.json();
-			return result as ClientActionResult<A>;
-		},
+		send,
 		async query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]> {
 			const value: unknown = await (await post("query", { value: query, sessionId })).json();
 			return value as ClientQueryResults[Q["query"]];

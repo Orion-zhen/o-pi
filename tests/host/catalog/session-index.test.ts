@@ -45,7 +45,7 @@ describe("会话列表按范围直读磁盘", () => {
 			fs.rmSync(directory, { recursive: true });
 			return read(directory);
 		});
-		expect((await readSessionIndex()).files).toEqual([{ path: local, cwd }]);
+		expect(await readSessionIndex()).toMatchObject([{ path: local, cwd }]);
 	});
 
 	it("清除标题后取首条问题，按最后消息时间排序", async () => {
@@ -53,21 +53,25 @@ describe("会话列表按范围直读磁盘", () => {
 		SessionManager.open(file).appendSessionInfo("");
 		const other = path.join(temp.path, "other");
 		const second = await storeSession({ cwd: other, agentDir, provider: "test", text: "多行\n问题 " + "文".repeat(200), timestamp: 2000 });
-		expect((await readSessionIndex()).sessions).toEqual([
-			{ path: second, cwd: other, title: "多行 问题 " + "文".repeat(154), modified: new Date(2000).toISOString() },
-			{ path: file, cwd, title: "历史问题", modified: new Date(1000).toISOString() },
-		]);
+		const catalog = createCatalog({ scope: () => [cwd, other] });
+		try {
+			await catalog.refresh();
+			expect(catalog.value).toEqual([
+				{ path: second, cwd: other, title: "多行 问题 " + "文".repeat(154), modified: new Date(2000).toISOString() },
+				{ path: file, cwd, title: "历史问题", modified: new Date(1000).toISOString() },
+			]);
+		} finally { await catalog.dispose(); }
 	});
 
 	it("长记录跨读取块，跳过损坏行并读取没有换行符的完整尾行", async () => {
 		const text = '多行\n问题 "引号" \\ 路径 𠮷😀 '.repeat(20_000);
 		const file = await storeSession({ cwd, agentDir, provider: "test", text, timestamp: 1000 });
 		await fs.promises.appendFile(file, '\r\nnull\r\n[]\r\n{"type":"session_info","name":"损坏标题"}bad\r\n');
-		expect((await readSessionIndex([cwd])).sessions).toEqual([{
+		expect((await readSessionIndex([cwd])).map(entry => entry.summary)).toEqual([{
 			path: file, cwd, title: text.replace(/\s+/g, " ").slice(0, 160), modified: new Date(1000).toISOString(),
 		}]);
 		await fs.promises.appendFile(file, JSON.stringify({ type: "session_info", name: "完整尾行标题" }));
-		expect((await readSessionIndex([cwd])).sessions).toEqual([{
+		expect((await readSessionIndex([cwd])).map(entry => entry.summary)).toEqual([{
 			path: file, cwd, title: "完整尾行标题", modified: new Date(1000).toISOString(),
 		}]);
 	});
@@ -84,6 +88,7 @@ describe("会话列表按范围直读磁盘", () => {
 		try {
 			await catalog.refresh();
 			expect(catalog.workspaces?.map(({ path }) => path)).toEqual([cwd, newer, older]);
+			expect([...await readSessionPaths(newer)]).toEqual([latest, previous]);
 			SessionManager.open(file).appendSessionInfo("更新标题");
 			await utimes(file, 4, 4);
 			await catalog.refresh();
@@ -120,7 +125,24 @@ describe("会话列表按范围直读磁盘", () => {
 			scope = [cwd];
 			await catalog.refresh();
 			expect(catalog.value).toHaveLength(1);
-			expect(streams.find((stream) => stream.path === other)?.bytesRead).toBeLessThan(1024 * 1024);
+			expect(streams).toHaveLength(0);
+			await catalog.refresh({ force: true });
+			expect(streams.some(stream => stream.path === current)).toBe(true);
+		} finally { await catalog.dispose(); }
+	});
+
+	it("会话文件链接改指后，刷新显示新目标的标题", async () => {
+		const file = await store("普通会话");
+		const link = path.join(path.dirname(file), "linked.jsonl");
+		const catalog = createCatalog();
+		try {
+			for (const name of ["原会话", "新会话"]) {
+				const target = await storeSession({ cwd, agentDir: path.join(temp.path, "external"), provider: "test", name });
+				await fs.promises.symlink(target, link);
+				await catalog.refresh();
+				expect(catalog.value?.find(item => item.path === link)?.title).toBe(name);
+				await rm(link);
+			}
 		} finally { await catalog.dispose(); }
 	});
 

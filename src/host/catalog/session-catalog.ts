@@ -2,7 +2,7 @@ import path from "node:path";
 import { readWorkspaces } from "./workspaces.ts";
 import type { WorkspaceInfo } from "../../protocol/session-snapshot.ts";
 import type { SessionInfo } from "../../harness/session/history/types.ts";
-import { readSessionIndex } from "../../harness/session/history/catalog.ts";
+import { readSessionIndex, sessionSummaries, type SessionSummaryCache } from "../../harness/session/history/catalog.ts";
 import { watchSessionDirectory } from "./session-watch.ts";
 
 interface CatalogOptions {
@@ -14,6 +14,7 @@ interface CatalogOptions {
 
 /** 合并自动刷新，保留读取期间的变更。已发布状态只供 UI 重放，不作为磁盘查询来源。 */
 export class SessionCatalog {
+	readonly summaries: SessionSummaryCache = new Map();
 	value: SessionInfo[] | undefined;
 	workspaces: WorkspaceInfo[] | undefined;
 	private workspacesFor?: (active: ReadonlySet<string>) => WorkspaceInfo[];
@@ -36,15 +37,19 @@ export class SessionCatalog {
 	}
 
 	watch(): void {
-		this.unwatch = watchSessionDirectory((directory) => this.schedule(directory), this.options.reportError);
+		this.unwatch = watchSessionDirectory((directory, file) => this.schedule(directory, file), this.options.reportError);
 	}
 
 	/** 无参数只更新列表范围。目录变更使对应工作区搜索失效，null 表示整个历史目录。 */
-	schedule(directory?: string | null): void {
+	schedule(directory?: string | null, file?: string): void {
 		if (this.closed) return;
 		if (this.changedDirectories === undefined) this.changedDirectories = new Set();
 		if (directory === null) this.changedDirectories = null;
-		else if (directory !== undefined) this.changedDirectories?.add(directory);
+		else if (directory !== undefined) {
+			this.changedDirectories?.add(directory);
+			if (file) this.summaries.delete(path.join(directory, file));
+			else for (const key of this.summaries.keys()) if (path.dirname(key) === directory) this.summaries.delete(key);
+		}
 		if (this.pending || this.timer) return;
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
@@ -52,12 +57,13 @@ export class SessionCatalog {
 		}, 100);
 	}
 
-	/** 显式刷新立即读取，并使正文搜索失效。 */
-	refresh(): Promise<void> {
+	/** 立即复核磁盘并使正文搜索失效。仅手动刷新强制重读所有摘要。 */
+	refresh({ force }: { force?: true } = {}): Promise<void> {
 		if (this.closed) return Promise.resolve();
 		clearTimeout(this.timer);
 		this.timer = undefined;
 		this.changedDirectories = null;
+		if (force) this.summaries.clear();
 		return this.flush();
 	}
 
@@ -68,14 +74,19 @@ export class SessionCatalog {
 			while (this.changedDirectories !== undefined && !this.closed) {
 				const changed = this.changedDirectories;
 				this.changedDirectories = undefined;
-				const { sessions, files } = await readSessionIndex(this.options.scope());
-				const paths = new Set(files.map(file => file.cwd));
+				// 只清扫本轮开始时已有的槽，保留并发搜索新建或替换的槽。
+				const stale = new Map(this.summaries);
+				const entries = await readSessionIndex(this.options.scope(), undefined, { cache: this.summaries });
+				for (const entry of entries) stale.delete(entry.path);
+				for (const [file, slot] of stale) if (this.summaries.get(file) === slot) this.summaries.delete(file);
+				const sessions = sessionSummaries(entries);
+				const paths = new Set(entries.sort((a, b) => b.mtime - a.mtime).map(entry => entry.cwd));
 				const workspacesFor = await readWorkspaces(paths, this.options.protectedWorkspaces());
 				if (this.closed) return;
 				this.workspacesFor = workspacesFor;
 				const workspaces = workspacesFor(this.options.protectedWorkspaces());
-				// 删除和替换也要通知旧工作区，不保存额外的文件索引。
-				const invalidated = changed === null ? null : [...new Set([...(this.value ?? []), ...files]
+				// 删除和替换也要通知旧工作区。
+				const invalidated = changed === null ? null : [...new Set([...(this.value ?? []), ...entries]
 					.filter((file) => changed.has(path.dirname(file.path))).map((file) => file.cwd))];
 				this.workspaces = workspaces;
 				this.value = sessions;
@@ -89,5 +100,6 @@ export class SessionCatalog {
 		this.unwatch?.();
 		clearTimeout(this.timer);
 		if (this.pending) await Promise.allSettled([this.pending]);
+		this.summaries.clear();
 	}
 }

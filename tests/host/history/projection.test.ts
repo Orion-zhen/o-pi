@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { TranscriptHistory } from "../../../src/host/history/projection.ts";
+import { SessionTranscript } from "../../../src/host/updates/transcript.ts";
 import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
 import { sessionTree } from "../../../src/client/chat/session-tree.ts";
 import { contextMessages, locateTranscript } from "../../../src/client/chat/locate.ts";
@@ -22,6 +23,19 @@ describe("统一历史身份", () => {
 		].map((entry) => JSON.stringify(entry)).join("\n"));
 		const manager = SessionManager.open(file);
 		expect(contextMessages(new TranscriptHistory(new AttachmentStore()).project(manager))).toEqual([{ role: "user", content: "历史问题", timestamp: null }]);
+	});
+	it("切换分支保留累计用量，新增后台请求时更新免费模型费用", () => {
+		const manager = SessionManager.create(temp.path, temp.path);
+		const transcript = new SessionTranscript(manager, new AttachmentStore(), { isConfiguredFree: () => true });
+		expect(transcript.snapshot().stats.costUsd).toBeUndefined();
+		const first = manager.appendMessage(user("第一条")).id;
+		const answer = assistant([{ type: "text", text: "回复" }], "stop");
+		manager.appendMessage(answer);
+		expect(transcript.snapshot().stats.totalObservedTokens).toBe(2);
+		manager.branch(first);
+		expect(transcript.snapshot().stats).toMatchObject({ totalObservedTokens: 2, costUsd: 0 });
+		manager.appendUsage("auto_title", answer.provider, answer.model, answer.usage);
+		expect(transcript.snapshot().stats).toMatchObject({ totalObservedTokens: 4, costUsd: 0 });
 	});
 	it("切回已有分支时按该分支显示历史", () => {
 		const manager = SessionManager.create(temp.path, temp.path);

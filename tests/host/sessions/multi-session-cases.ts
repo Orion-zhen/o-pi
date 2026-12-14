@@ -274,6 +274,7 @@ export function multiSessionTests(context: () => { host: AppClient; cwd: string;
 			const code = 'await Promise.allSettled(["one", "two"].map(path => tools.write({ path, content: "x" })))';
 			setFirstTool({ tool: "codemode", args: { code } });
 			const telemetry = () => replayEvents(host).find(event => event.type === "telemetry")?.value;
+			await host.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
 			const task = dispatchCurrent(host, prompt("写入两个文件"));
 			try {
 				await expect.poll(() => readDialogs(host)[0], { timeout: 5000 }).toMatchObject({ kind: "toolApproval", approval: { tool: "write" } });
@@ -285,7 +286,7 @@ export function multiSessionTests(context: () => { host: AppClient; cwd: string;
 				await expect.poll(telemetry).toMatchObject(expected);
 				await host.dispatch({ action: "observe", visible: false }, null);
 				expect(telemetry()).toBeUndefined();
-				await host.dispatch({ action: "observe", visible: true }, null);
+				await host.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
 				await expect.poll(telemetry).toMatchObject(expected);
 			} finally { await dispatchCurrent(host, { action: "abort" }); await task; }
 		});

@@ -14,7 +14,7 @@ import { useSessionSearch } from "@/features/sessions/use-session-search.ts";
 import { useHostState } from "./use-host-state.ts";
 import { useConnection } from "@/connection/use-connection.ts";
 import { useGuiConfig } from "@/features/preferences/use-gui-config.ts";
-import { usePanels } from "./use-panels.ts";
+import { inspectorTab, usePanels } from "./use-panels.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import type { DesktopCommand } from "../../shared/protocol/desktop.ts";
@@ -33,7 +33,7 @@ export function useGui() {
 	const { activity, markRead: recordRead, forget } = useSessionActivity(host.activities, setError);
 	const markRead = useCallback((id: string, completedAt: number) => { if (views.get(id)) recordRead(id, completedAt); }, [views, recordRead]);
 	const connection = useConnection((event: ClientEvent) => {
-		const currentId = receive(event);
+		const currentId = receive(event, report);
 		auth.receive(event);
 		switch (event.type) {
 			case "sessionAttention": {
@@ -75,17 +75,10 @@ export function useGui() {
 	useEffect(() => window.opi?.onCommand(desktopCommand), []);
 	const globalQuery = useCallback<Query<GlobalQuery | WorkspaceQuery>>((request) => readQuery(request, null), [readQuery]);
 	const config = useGuiConfig(connected, globalQuery, setError);
-	useEffect(() => {
-		if (!connected) return;
-		const observe = () => { void globalSend({ action: "observe", visible: document.visibilityState === "visible" }).catch(setError); };
-		observe();
-		document.addEventListener("visibilitychange", observe);
-		return () => document.removeEventListener("visibilitychange", observe);
-	}, [connected, globalSend, setError]);
 	const [sessionsLoading, setSessionsLoading] = useState(false);
-	const refreshSessions = useCallback(async () => {
+	const refreshSessions = useCallback(async (force = false) => {
 		setSessionsLoading(true);
-		try { await globalSend({ action: "sessions" }); }
+		try { await globalSend({ action: "sessions", ...(force && { force }) }); }
 		catch (error) { setError(String(error)); }
 		finally { setSessionsLoading(false); }
 	}, [globalSend, setError]);
@@ -97,6 +90,18 @@ export function useGui() {
 	const layout = useLayout(setError);
 	const sessionSearch = useSessionSearch(cwd, connected, globalQuery, globalSend, setError);
 	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing && (!isRemoteLocation(cwd) || Boolean(snapshot && !snapshot.remoteDisconnected)), activity.some((item) => item.cwd === cwd && item.state !== "idle"), globalQuery);
+	const tab = panels.sessionPanelOpen && snapshot && inspectorTab(panels, false, Boolean(workbench.preview));
+	const report = tab === "stats" ? "sessionStats" : tab === "telemetry" ? "telemetry" : undefined;
+	useEffect(() => {
+		if (!connected) return;
+		const observe = () => {
+			const visible = document.visibilityState === "visible";
+			void globalSend({ action: "observe", visible, ...(visible && report && { report }) }).catch(setError);
+		};
+		observe();
+		document.addEventListener("visibilitychange", observe);
+		return () => document.removeEventListener("visibilitychange", observe);
+	}, [connected, globalSend, report, setError]);
 	const openFile = useCallback((path: string) => { workbench.openFile(path); panels.selectTab("file"); panels.setSessionPanelOpen(true); }, [workbench.openFile, panels.selectTab]);
 	const { referenceFile } = editor;
 	const canSubmit = connected && snapshot?.canSubmit === true;
@@ -112,7 +117,7 @@ export function useGui() {
 	}, [canSubmit, send, panels.setPanel, setError]));
 	const sessionRows = useMemo(() => sessionList(host.sessions ?? [], activity, selectedId), [host.sessions, activity, selectedId]);
 	const history = useMemo(() => ({
-		cwd, sessionRows, sessions: host.sessions, sessionsLoading, refreshSessions, send: globalSend, connected,
+		cwd, sessionRows, sessions: host.sessions, sessionsLoading, refreshSessions: () => refreshSessions(true), send: globalSend, connected,
 	}), [cwd, sessionRows, host.sessions, sessionsLoading, refreshSessions, globalSend, connected]);
 	const navigation = useMemo(() => ({
 		cwd, workspaceMissing, activity, history, connected, canSubmit, canChangeSession, usageLoading, openUsage,

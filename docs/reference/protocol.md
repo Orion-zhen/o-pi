@@ -18,6 +18,8 @@
 
 文件补全查询 `files` 返回 `{ label, value }[]`。宿主按工作区的路径规则拆分目录和文件名。`label` 是候选名称，`value` 保留用户输入的目录前缀，目录候选以 `/` 结尾。
 
+客户端通过 `observe` 上报可见性。只在查看详细报告时指定 `report` 为 `sessionStats` 或 `telemetry`。同一会话的多个客户端可分别订阅，宿主按报告类型共用计算，最后一个订阅结束时停止刷新。基础用量、费用和最近一次缓存命中率随会话快照发送。Web 客户端通过 WebSocket 按序发送 `observe`，重连后重新上报当前状态。
+
 ## 打开会话
 
 1. 客户端调用 `dispatch({ action: "openSession", path }, null)`。宿主通过 `selected` 告知所选会话的 ID、工作区和历史路径。

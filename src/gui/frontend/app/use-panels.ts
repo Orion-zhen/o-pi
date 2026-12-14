@@ -30,3 +30,9 @@ export function usePanels(sessionId: string | null) {
 	}, [sessionId]);
 	return { child: child?.sessionId === sessionId ? child : undefined, openSubagent, closeSubagent, panel, setPanel, closePanel, sessionTab, activeTab, selectTab, sessionPanelOpen, setSessionPanelOpen };
 }
+
+export function inspectorTab(panels: Pick<ReturnType<typeof usePanels>, "activeTab" | "sessionTab" | "child">, offline: boolean, preview: boolean) {
+	if (panels.activeTab === "child" && panels.child) return "child";
+	if (offline) return "tree";
+	return panels.activeTab === "file" && preview ? "file" : panels.sessionTab;
+}

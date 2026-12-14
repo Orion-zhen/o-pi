@@ -17,7 +17,7 @@ it.each(["binary", "node"] as const)("%s 产物在无 node_modules 的目录中�
 try {
 	const results = [];
 	for (const modelId of ["gpt-5", "gpt-4", "gpt-oss-120b"]) {
-		const scope = { modelId };
+		const scope = { modelId, signal: new AbortController().signal };
 		const first = process.argv[2] === "async-first"
 			? await countTextTokens("hello world", scope)
 			: countTextTokensSync("hello world", scope);
