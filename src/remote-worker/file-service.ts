@@ -45,7 +45,6 @@ class FileService {
 			}
 			case "end-mutation": await this.host.endMutation(request[1], request[2]); break;
 			case "batch": this.host.batches.capture(request[1]); break;
-			case "started": this.host.batches.started(request[1]); break;
 			case "ended": this.host.batches.ended(request[1]); break;
 			case "lsp-report": return json(await lspReport(this.lsp, this.cwd, request[1]));
 			case "lsp-reload": this.config = request[1]; await this.lsp.reload(); break;

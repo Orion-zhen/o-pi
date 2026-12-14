@@ -7,6 +7,7 @@ import type {
 import { contentText, type JsonObject, type NestedToolCallRecord, type NestedToolCalls, type ToolResultMessage, type Usage } from "@earendil-works/pi-ai";
 import { combineUsage } from "../models/requests/usage.ts";
 import type { ToolInfo } from "./discovery/directory.ts";
+import { ToolScheduler } from "./scheduler.ts";
 
 const NESTED_CALL_LIMITS = {
 	maxCalls: 256,
@@ -81,25 +82,18 @@ interface NestedToolCallHost {
 
 export class NestedToolCallRunner {
 	private readonly scripts = new Map<string, NestedCallRecorder>();
-	private queueTail = Promise.resolve();
-	private readonly pending = new Set<Promise<AgentToolCallOutcome>>();
+	private readonly scheduler = new ToolScheduler();
 
 	constructor(private readonly host: NestedToolCallHost) {}
 
-	async execute(parentToolCallId: string, target: CallTarget, args: unknown, signal: AbortSignal): Promise<AgentToolCallOutcome> {
-		const call = this.run(parentToolCallId, target, args, signal);
-		this.pending.add(call);
-		try { return await call; } finally { this.pending.delete(call); }
-	}
-
-	async settle() { await Promise.allSettled(this.pending); }
+	settle() { return this.scheduler.settle(); }
 
 	private async publish(event: NestedToolExecutionEvent) {
 		await this.host.observe(event);
 		this.host.emit(event);
 	}
 
-	private async run(parentToolCallId: string, target: CallTarget, args: unknown, signal: AbortSignal) {
+	execute(parentToolCallId: string, target: CallTarget, args: unknown, signal: AbortSignal) {
 		let script = this.scripts.get(parentToolCallId);
 		if (!script) {
 			script = new NestedCallRecorder();
@@ -112,40 +106,35 @@ export class NestedToolCallRunner {
 			arguments: (args ?? {}) as AgentToolCall["arguments"],
 		};
 		const record = script.start(toolCall);
-		const startedAt = performance.now();
 		const identity = { toolCallId: toolCall.id, parentToolCallId };
-		const start = { type: "tool_execution_start" as const, ...identity, toolName: toolCall.name, args: toolCall.arguments };
-		const finish = async (outcome: AgentToolCallOutcome) => {
+		const invoke = async (): Promise<AgentToolCallOutcome> => {
+			const start = { type: "tool_execution_start" as const, ...identity, toolName: toolCall.name, args: toolCall.arguments };
+			if ("resolve" in target) {
+				// 界面先展示等待，遥测的起止事件必须使用同一工具名。
+				this.host.emit(start);
+				try { toolCall.name = await target.resolve(); }
+				catch (error) {
+					await this.host.observe(start);
+					const text = error instanceof Error ? error.message : String(error);
+					return { toolCall, isError: true, result: { content: [{ type: "text", text }], details: {} } };
+				}
+				if (record) record.name = toolCall.name;
+				await this.host.observe({ ...start, toolName: toolCall.name });
+			} else await this.publish(start);
+
+			return this.host.runToolCall(toolCall, parentToolCallId, signal, partialResult =>
+				this.publish({ type: "tool_execution_update", ...identity, toolName: toolCall.name, args: toolCall.arguments, partialResult }));
+		};
+		return this.scheduler.run(this.host.isSequential(target.name), async () => {
+			const startedAt = performance.now();
+			const outcome = await invoke();
 			script.finish(record, startedAt, outcome);
 			await this.publish({
 				type: "tool_execution_end", ...identity, toolName: toolCall.name, result: outcome.result, isError: outcome.isError,
 				...(outcome.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
 			});
 			return outcome;
-		};
-
-		if ("resolve" in target) {
-			// 界面先展示等待，遥测的起止事件必须使用同一工具名。
-			this.host.emit(start);
-			try { toolCall.name = await target.resolve(); }
-			catch (error) {
-				await this.host.observe(start);
-				const text = error instanceof Error ? error.message : String(error);
-				return finish({ toolCall, isError: true, result: { content: [{ type: "text", text }], details: {} } });
-			}
-			if (record) record.name = toolCall.name;
-			await this.host.observe({ ...start, toolName: toolCall.name });
-		} else await this.publish(start);
-
-		const run = () => this.host.runToolCall(toolCall, parentToolCallId, signal, partialResult =>
-			this.publish({ type: "tool_execution_update", ...identity, toolName: toolCall.name, args: toolCall.arguments, partialResult }));
-		return finish(await (this.host.isSequential(toolCall.name) ? this.enqueue(run) : run()));
-	}
-
-	private enqueue(run: () => Promise<AgentToolCallOutcome>) {
-		const pending = this.queueTail.then(run);
-		this.queueTail = pending.then(() => undefined, () => undefined);
-		return pending;
+		});
 	}
 
 	attachTo(message: ToolResultMessage) {

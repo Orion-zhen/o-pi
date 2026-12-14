@@ -30,6 +30,14 @@ GUI 在输入框下方打开工具选择器，TUI 输入 `/tools`。模型能否
 
 重新打开会话或切到已有请求的分支时，普通工具沿用该分支最后一次请求的选择，包括空选择。新增工具仍可手动启用。分支恢复逻辑见 [`selection.ts`](../../../../src/harness/session/tools/selection.ts)。
 
+## 执行顺序
+
+同一条模型回复中的工具按调用顺序分组。连续的并行工具可以同时执行，`bash` 和 `powershell` 各自独占一组。前一组全部结束后，下一组才开始审批和执行。例如，三个 `subagent` 后接两条 `bash` 时，三个子代理可以并发运行，随后两条命令依次执行。工具失败不阻止后续组，取消则停止尚未执行的调用。
+
+[模型调用](../../../../src/harness/session/tools/model-calls.ts)在执行前检查整条回复。调用 ID 缺失或重复时拒绝整批调用。截断的回复由 Pi SDK 逐条返回错误。文件修改只在同一并行组内合并诊断。事件转发失败时，等待已启动的调用结束，不再启动下一组。
+
+Codemode 嵌套调用按提交顺序遵循相同规则，使用独立于外层调用的[队列](../../../../src/harness/tools/scheduler.ts)。
+
 ## 注册与执行
 
 1. 文件、Shell、网页和子代理工具在各自目录的 `register.ts` 中声明。[`tools/register.ts`](../../../../src/harness/tools/register.ts) 绑定[参数修复](repair.md)和[遥测](../telemetry.md)。

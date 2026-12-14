@@ -49,11 +49,6 @@ describe("file-tools extension mutation progress", () => {
 					return cleanDiagnostics;
 				};
 				const updates: CapturedResult[] = [];
-				const toolCallId = `${operation.tool}-1`;
-				await files.messageEnd({ message: { role: "assistant", content: [
-					{ type: "toolCall", id: toolCallId, name: operation.tool, arguments: operation.params },
-				] } });
-				await files.toolStart({ toolCallId });
 				const pending = executeTool(registered, operation.tool, operation.params, ctx, undefined, (update) => updates.push(update));
 				await vi.waitFor(() => {
 					expect(updates).toEqual(expect.arrayContaining([

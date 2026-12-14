@@ -72,10 +72,9 @@ export class RemoteFileTools {
 	async restoreSession(session: string, entries: readonly ObservationEntry[]) { await this.control(["restore", session, entries]); }
 	readonly batches = {
 		capture: async (ids: string[]) => {
-			for (const id of ids) this.batchIds.add(id);
 			await this.control(["batch", ids]);
+			for (const id of ids) this.batchIds.add(id);
 		},
-		started: async (id: string) => { if (this.batchIds.has(id)) await this.control(["started", id]); },
 		ended: async (id: string) => { if (this.batchIds.delete(id)) await this.control(["ended", id]); },
 	};
 	async report(_root: string, query: LspQuery): Promise<LspReport> {

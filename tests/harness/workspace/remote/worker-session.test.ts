@@ -277,7 +277,6 @@ it("同批远端写入可以分别开启和关闭进度", async () => {
 		const options = { config: await fileConfig(), sessionId: "batch", pathAccess: { mounts: [], managedSchemes: [] } };
 		const statuses: string[] = [];
 		await files.batches.capture(["a", "b"]);
-		await Promise.all([files.batches.started("a"), files.batches.started("b")]);
 		const results = await Promise.all([
 			files.execute(["write", { path: "a.txt", content: "first" }], options, { id: "a", onUpdate: event => statuses.push(event.status) }),
 			files.execute(["write", { path: "b.txt", content: "second" }], options, { id: "b", onUpdate: undefined }),

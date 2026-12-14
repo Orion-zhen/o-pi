@@ -29,7 +29,6 @@ export interface FileEndpoint {
 export interface WorkspaceEndpoint extends FileEndpoint {
 	batches: {
 		capture(ids: string[]): void | Promise<void>;
-		started(id: string): void | Promise<void>;
 		ended(id: string): void | Promise<void>;
 	};
 	mayTrackMutation(session: string): boolean;

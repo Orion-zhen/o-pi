@@ -36,18 +36,14 @@ it.each([false, true])("文件修改不受进度通知异常影响，并发和�
 	try {
 		await writeFile(join(cwd, "b.ts"), "before\n");
 		await executeTool(registered, "read", { path: "b.ts" }, ctx);
-		await files.messageEnd({ message: {
-			role: "assistant", content: calls.map((call) => ({ type: "toolCall", ...call, arguments: {} })),
-		} });
+		if (parallel) await files.captureGroup(calls);
 		const write = registered.find((tool) => tool.name === "write");
 		const edit = registered.find((tool) => tool.name === "edit");
 		if (!write || !edit) throw new Error("文件工具未注册");
 		const runWrite = () => write.execute("a", { path: "a.ts", content: "updated\n" }, undefined, onUpdate, ctx);
 		const runEdit = () => edit.execute("b", { path: "b.ts", edits: [{ old: "before", new: "updated" }] }, undefined, onUpdate, ctx);
-		await files.toolStart({ toolCallId: "a" });
 		const a = runWrite();
 		if (!parallel) await a;
-		await files.toolStart({ toolCallId: "b" });
 		const results = await Promise.all([a, runEdit()]);
 		expect(onUpdate.mock.calls.map(([update]) => update)).toEqual(expect.arrayContaining([
 			expect.objectContaining({ details: expect.objectContaining({ status: "writing", diff: expect.any(String) }) }),
@@ -81,9 +77,7 @@ it("同一批次多次写入同一文件时共享最终内容的诊断", async (
 		if (!write) throw new Error("未注册 write");
 		const ids = ["one", "two"];
 		const calls = [...ids, "blocked"];
-		await files.messageEnd({ message: { role: "assistant",
-			content: calls.map(id => ({ type: "toolCall", id, name: "write", arguments: {} })) } });
-		for (const toolCallId of calls) await files.toolStart({ toolCallId });
+		await files.captureGroup(calls.map(id => ({ id, name: "write" })));
 		await files.toolEnd({ toolCallId: "blocked" });
 		const results = await Promise.all(ids.map(id => write.execute(id, { path: "a.ts", content: id }, undefined, undefined, ctx)));
 		const finalContent = await readFile(join(cwd, "a.ts"), "utf8");

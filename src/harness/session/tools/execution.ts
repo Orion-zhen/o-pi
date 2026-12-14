@@ -52,6 +52,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
 		catalog, commands, context, assignedTools: child ? host.tools : undefined,
+		captureGroup: files.captureGroup,
 		runUserBash(command: string, signal: AbortSignal, onChunk: (text: string) => void) {
 			return captureUserBash(onData => target.shell.runUserBash(command, context(signal), onData), signal, onChunk);
 		},
@@ -80,8 +81,8 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 					});
 					break;
 				}
-				case "message_end": telemetry.onMessageEnd(event); await files.messageEnd(event); break;
-				case "tool_execution_start": telemetry.onToolExecutionStart(event); await files.toolStart(event); break;
+				case "message_end": telemetry.onMessageEnd(event); break;
+				case "tool_execution_start": telemetry.onToolExecutionStart(event); break;
 				case "tool_execution_end": await files.toolEnd(event); telemetry.onToolExecutionEnd(event); break;
 			}
 		},

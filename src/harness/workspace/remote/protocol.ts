@@ -31,7 +31,7 @@ export type FileControlOperation =
 	| ["end-mutation", id: string, finished: boolean]
 	| ["restore", sessionId: string, entries: readonly ObservationEntry[]]
 	| ["lsp-reload", config: LspConfigResult]
-	| ["batch", ids: string[]] | ["started" | "ended", id: string];
+	| ["batch", ids: string[]] | ["ended", id: string];
 
 export interface WorkspaceInfo {
 	readonly platform: NodeJS.Platform;

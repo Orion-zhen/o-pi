@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { EntryWriter } from "../../session/contracts.ts";
-import type { SessionStartEvent, MessageEndEvent, ToolExecutionStartEvent, ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent, SessionShutdownEvent } from "../../session/events.ts";
+import type { SessionStartEvent, ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent, SessionShutdownEvent } from "../../session/events.ts";
 import type { ToolContext } from "../../session/tools/context.ts";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { findParameters } from "./find/schema.ts";
@@ -133,14 +133,10 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 			}
 		},
 
-		messageEnd: async (event: MessageEndEvent) => {
-			if (event.message.role !== "assistant") return;
-			const ids = event.message.content.flatMap((item) =>
-				item.type === "toolCall" && (item.name === "write" || item.name === "edit") ? [item.id] : []);
-			if (ids.length >= 2) await batches.capture(ids);
+		captureGroup(group: readonly { name: string; id: string }[]) {
+			const ids = group.filter(call => call.name === "write" || call.name === "edit").map(call => call.id);
+			if (ids.length >= 2) return batches.capture(ids);
 		},
-		toolStart: (event: ToolExecutionStartEvent) => batches.started(event.toolCallId),
-		// 嵌套调用在入队前发出 execution_start，参数校验和审批钩子才位于执行队列内。
 		beforeCall: async (event: ToolCallEvent, ctx: ToolContext) => {
 			if (event.toolName !== "bash" && event.toolName !== "powershell") return;
 			if (event.parentToolCallId !== undefined) nestedShells.set(event.toolCallId, { parent: event.parentToolCallId, done: Promise.withResolvers() });

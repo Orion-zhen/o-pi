@@ -3,7 +3,6 @@ import type { LspDiagnosticsSummary } from "../../../../workspace/lsp/types.ts";
 
 interface MutationBatch {
 	pending: Set<string>;
-	awaitingStart: number;
 	inputs: LspMutationInput[];
 	diagnostics: PromiseWithResolvers<readonly (LspDiagnosticsSummary | undefined)[]>;
 }
@@ -23,14 +22,9 @@ export class MutationBatchCoordinator {
 	capture(ids: readonly string[]): void {
 		if (this.disposed) return;
 		const batch: MutationBatch = {
-			pending: new Set(ids), awaitingStart: ids.length, inputs: [], diagnostics: Promise.withResolvers(),
+			pending: new Set(ids), inputs: [], diagnostics: Promise.withResolvers(),
 		};
 		for (const id of ids) this.calls.set(id, batch);
-	}
-
-	started(id: string): void {
-		const batch = this.calls.get(id);
-		if (batch) batch.awaitingStart--;
 	}
 
 	ended(id: string): void {
@@ -44,11 +38,6 @@ export class MutationBatchCoordinator {
 	invocation(id: string): MutationBatchInvocation | undefined {
 		const batch = this.calls.get(id);
 		if (!batch) return;
-		// 并行执行会在首个 execute 前发出全部启动事件。顺序执行直接使用单文件诊断。
-		if (batch.awaitingStart > 0) {
-			for (const pendingId of batch.pending) this.calls.delete(pendingId);
-			return;
-		}
 		return {
 			lsp: (input) => {
 				if (this.disposed) return Promise.resolve(undefined);

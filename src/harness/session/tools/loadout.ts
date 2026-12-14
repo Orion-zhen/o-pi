@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
 	type AfterToolCallContext, type AfterToolCallResult, type AgentMessage,
-	type BeforeToolCallContext, type BeforeToolCallResult, runToolCall,
+	type BeforeToolCallContext, type BeforeToolCallResult, runToolCall, type ToolCallHooks,
 } from "@earendil-works/pi-agent-core";
 import { isMcpToolName } from "../../tools/mcp/workspace.ts";
 import type { ToolInfo } from "../../tools/discovery/directory.ts";
@@ -59,9 +59,15 @@ export class SessionTools {
 	private catalog = new Map<string, BoundTool>();
 	private hiddenDeclarations = new Set<string>();
 
-	installAgentToolHooks(): void {
-		this.session.agent.beforeToolCall = (context, signal) => this.beforeToolCall(context, undefined, signal);
-		this.session.agent.afterToolCall = (context) => this.afterToolCall(context);
+	isSequential(name: string) {
+		return this.catalog.get(name)?.executionMode === "sequential";
+	}
+
+	hooks(parentId?: string): ToolCallHooks {
+		return {
+			beforeToolCall: (context, signal) => this.beforeToolCall(context, parentId, signal),
+			afterToolCall: context => this.afterToolCall(context, parentId),
+		};
 	}
 
 	private async beforeToolCall(
@@ -97,7 +103,7 @@ export class SessionTools {
 	}
 
 	readonly nestedToolCalls = new NestedToolCallRunner({
-		isSequential: name => this.session.agent.toolExecution === "sequential" || this.catalog.get(name)?.executionMode === "sequential",
+		isSequential: name => this.isSequential(name),
 		runToolCall: (toolCall, parentId, signal, onUpdate) => {
 			const assistantMessage = this.session.findLastAssistantMessage();
 			assert(assistantMessage);
@@ -105,9 +111,7 @@ export class SessionTools {
 				tools: this.callable(),
 				assistantMessage,
 				context: { messages: this.session.agent.state.messages, tools: this.session.agent.state.tools },
-				beforeToolCall: (context) => this.beforeToolCall(context, parentId, signal),
-				afterToolCall: (context) => this.afterToolCall(context, parentId),
-				signal, onUpdate,
+				...this.hooks(parentId), signal, onUpdate,
 			});
 		},
 		observe: event => this.session.bindings.forward(event),

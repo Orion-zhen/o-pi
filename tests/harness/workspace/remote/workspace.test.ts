@@ -455,7 +455,6 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		async function writeNote(content: string) {
 			const input = { path: "skill://review/approved.txt", content };
 			const event = { type: "tool_call", toolName: "write", toolCallId: "write-1", input };
-			await tools.files.toolStart(event, ctx);
 			try {
 				expect(await tools.approve(event, ctx)).toBeUndefined();
 				const result = await executeTool(registered, "write", input, ctx);

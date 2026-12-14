@@ -8,7 +8,15 @@ export interface ModelRequest {
 	tools?: Array<{ function: { name: string; description?: string; parameters?: unknown } }>;
 }
 
-export type ModelResponse = ({ text: string } | { tool: string; args: Record<string, unknown>; text?: string }) & { finish?: "length" | "content_filter"; thinking?: string; chunks?: string[]; intervalMs?: number; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } };
+interface ModelToolCall { tool: string; args: Record<string, unknown>; id?: string }
+export type ModelResponse = ({ text: string } | ModelToolCall | { calls: ModelToolCall[] }) & {
+	text?: string;
+	finish?: "length" | "content_filter";
+	thinking?: string;
+	chunks?: string[];
+	intervalMs?: number;
+	usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+};
 
 /** 模拟模型 HTTP 边界，Provider、工具和会话全部走正式实现。 */
 export async function startModelServer(respond: (request: ModelRequest, headers: IncomingHttpHeaders) => ModelResponse | Promise<ModelResponse>) {
@@ -36,9 +44,12 @@ export async function startModelServer(respond: (request: ModelRequest, headers:
 				response.end();
 				return;
 			}
-			const delta = "tool" in reply
-				? { role: "assistant", content: reply.text, tool_calls: [{ index: 0, id: `call-${requestNumber}`, type: "function", function: { name: reply.tool, arguments: JSON.stringify(reply.args) } }] }
-				: { role: "assistant", content: reply.text };
+			const calls = "calls" in reply ? reply.calls : "tool" in reply ? [reply] : [];
+			const tool_calls = calls.map(({ tool, args, id }, index) => ({
+				index, id: id ?? `call-${requestNumber}${index ? `-${index}` : ""}`, type: "function", function: { name: tool, arguments: JSON.stringify(args) },
+			}));
+			const delta = { role: "assistant", content: reply.text, ...(calls.length && { tool_calls }) };
+			const finish_reason = reply.finish ?? (calls.length ? "tool_calls" : "stop");
 			response.writeHead(200, { "content-type": "text/event-stream" });
 			if (reply.thinking) response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: { role: "assistant", reasoning_content: reply.thinking }, finish_reason: null }] })}\n\n`);
 			const deltas = reply.chunks ? reply.chunks.map((content) => ({ role: "assistant", content })) : [delta];
@@ -47,7 +58,7 @@ export async function startModelServer(respond: (request: ModelRequest, headers:
 				response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: value, finish_reason: null }] })}\n\n`);
 				if (reply.intervalMs) await delay(reply.intervalMs);
 			}
-			response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: {}, finish_reason: "tool" in reply ? "tool_calls" : reply.finish ?? "stop" }], usage: reply.usage })}\n\n`);
+			response.write(`data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: "test", choices: [{ index: 0, delta: {}, finish_reason }], usage: reply.usage })}\n\n`);
 			response.end("data: [DONE]\n\n");
 		} catch (error) {
 			response.writeHead(500).end(String(error));

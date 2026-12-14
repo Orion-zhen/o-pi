@@ -26,6 +26,7 @@ import { SessionInput, type ResolvedPrompt } from "./turn/input.ts";
 import { bindWorkspaceExecution } from "./tools/execution.ts";
 import { SessionSelection } from "./tools/selection.ts";
 import { SessionTools } from "./tools/loadout.ts";
+import { ModelToolCalls } from "./tools/model-calls.ts";
 import { SessionRecovery } from "./recovery.ts";
 import type { AgentSessionEvent, AgentSessionEventListener } from "./events.ts";
 import type { PromptOptions, SessionConfig } from "./options.ts";
@@ -58,6 +59,7 @@ export class WorkspaceSession {
 	readonly modelRuntime: SessionConfig["modelRuntime"];
 	private readonly performance = new AssistantPerformanceTracker();
 	private requestPrompt: string | undefined;
+	private modelCalls: ModelToolCalls | undefined;
 
 	constructor(private readonly config: SessionConfig) {
 		const { host, workspace, cacheWarmer } = config;
@@ -88,7 +90,6 @@ export class WorkspaceSession {
 		this.selection = new SessionSelection(this, workspace, host.ui);
 
 		this.unsubscribeAgent = this.agent.subscribe(this.handleAgentEvent);
-		this.loadout.installAgentToolHooks();
 		this.installAgentHooks();
 		this.bindRuntime(config.initialActiveToolNames);
 	}
@@ -112,7 +113,8 @@ export class WorkspaceSession {
 		this.agent.prepareRequest = ({ context }) => {
 			const { tools, model, thinkingLevel } = this.agent.state;
 			const { messages } = this.sessionManager.buildSessionProjection();
-			return { context: { ...context, messages, tools: tools.slice() }, model, thinkingLevel };
+			this.modelCalls = new ModelToolCalls(this, { tools, messages });
+			return { context: { ...context, messages, tools: this.modelCalls.delegates() }, model, thinkingLevel };
 		};
 		this.agent.transformContext = async messages => {
 			const pruned = applyPersistedToolPruning(messages, this.sessionManager.getBranch());
@@ -145,13 +147,24 @@ export class WorkspaceSession {
 		}
 	}
 
-	private handleAgentEvent = async (event: AgentEvent): Promise<void> => {
+	async publish(event: AgentEvent) {
+		await this.bindings.forward(event);
+		this.emit(event);
+	}
+
+	private handleAgentEvent = async (event: AgentEvent, signal: AbortSignal): Promise<void> => {
 		switch (event.type) {
 			case "agent_start":
 				if (this.abortRequested) this.agent.abort();
 				break;
 			case "turn_start":
 				await this.mcp.current?.turnStart();
+				break;
+			case "tool_execution_start":
+				if (this.modelCalls) return;
+				break;
+			case "tool_execution_end":
+				if (this.modelCalls) return this.modelCalls.end(event);
 				break;
 			case "message_start": {
 				const { message } = event;
@@ -161,6 +174,7 @@ export class WorkspaceSession {
 					await this.input.deliver(message);
 					this.title?.userMessage(contentText(prompt, ""), message.timestamp);
 				} else if (message.role === "toolResult") {
+					await this.modelCalls?.commit(message);
 					this.loadout.nestedToolCalls.attachTo(message);
 				}
 				break;
@@ -169,14 +183,17 @@ export class WorkspaceSession {
 				if (event.message.role === "assistant") this.performance.updateMessage(event.message, event.assistantMessageEvent);
 				break;
 			case "message_end":
-				if (event.message.role === "assistant") this.performance.endMessage(event.message);
+				if (event.message.role === "assistant") {
+					this.performance.endMessage(event.message);
+					if (!this.modelCalls?.prepare(event.message, signal)) this.modelCalls = undefined;
+				}
 				break;
 			case "agent_end":
+				this.modelCalls = undefined;
 				this.loadout.nestedToolCalls.clear();
 				break;
 		}
-		await this.bindings.forward(event);
-		this.emit(event);
+		await this.publish(event);
 
 		if (event.type === "message_end") {
 			const { message } = event;
