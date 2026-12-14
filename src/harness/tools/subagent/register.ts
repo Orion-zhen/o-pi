@@ -16,9 +16,9 @@ const subagentParams = Type.Object(
 	{
 		task: Type.String({
 			minLength: 1,
-			description: "Include the goal and any needed facts, decisions, or constraints.",
+			description: "Self-contained task including essential context from this conversation.",
 		}),
-		profile: Type.Optional(Type.String({ minLength: 1, description: "Omit for fresh context alone. Name a profile for its role." })),
+		profile: Type.Optional(Type.String({ minLength: 1, description: "Omit for fresh session alone. Name a profile for its role." })),
 		cwd: Type.Optional(Type.String({ description: "Workspace-relative directory; default workspace." })),
 	},
 	{ additionalProperties: false },
@@ -31,7 +31,7 @@ export function bindSubagent(registerTool: RegisterWorkspaceTool, pi: SubagentPo
 			name: "subagent",
 			exposure: "model-only",
 			label: "subagent",
-			description: "Delegate one task to a subagent with clean context.",
+			description: "Delegate one task to a subagent in a fresh session.",
 			parameters: subagentParams,
 			execute(toolCallId, task, signal, onProgress, ctx) {
 				const runId = createRunId();
